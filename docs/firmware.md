@@ -1,0 +1,102 @@
+# Firmware and recovery
+
+These experiments target disposable QEMU ARM64 `virt` disks with 512-byte sectors. Keep every guest isolated. The pre-boot server uses HTTP on a restricted virtual network. No image here is intended for physical hardware.
+
+## Choose a boot path
+
+| Path | System disk | Recovery |
+| --- | --- | --- |
+| Direct Linux boot | Temporary settings disk | The [network lab](testing.md) loads the kernel and initramfs directly. |
+| [U-Boot](../platform/uboot/ab.env) | 145 MiB | Embedded Rescue starts even when Linux cannot boot. The default build offers diagnostics. A provisioned build also supports browser installation and repair. |
+| [EFI loader](../platform/efi/loader/boot.mbt) | 193 MiB | A third Linux slot, R, holds a separate recovery system. |
+
+The [image builder](../tools/virt-image.sh) creates a device identity, calibration data and a public update key outside the system slots. Each factory build creates a new device identity. Signing keys, lab credentials, provisioned firmware and factory images stay in `_build/`. Do not share them or attach them to bug reports.
+
+## Boot and update rules
+
+The confirmed slot is recorded in sector 8. Sector 9 requests a one-time boot. The firmware consumes that request before handing control to Linux. A successful trial must be confirmed within 90 seconds. Otherwise the system reboots into the previous confirmed slot. This deadline is independent of the 30-second network settings trial.
+
+A factory reset clears saved wired and Wi-Fi settings. It preserves the device identity and both system slots. On the direct U-Boot image, files in `/data` also survive a reset. If the router cannot mount that partition, it reports the failure and leaves the partition untouched.
+
+| Offset | Direct U-Boot | EFI |
+| --- | --- | --- |
+| Below 1 MiB | Partition table, boot records, board identity | Partition table, boot records, board identity |
+| 1 MiB | 16 MiB persistent data | 16 MiB EFI system partition |
+| 17 MiB | 32 MiB settings | 32 MiB settings |
+| 49 and 97 MiB | 48 MiB each for A and B | 48 MiB each for A and B |
+| 145 MiB | End of disk | 48 MiB recovery slot |
+
+The [update builder](../tools/virt-update.sh) produces two distinct formats.
+
+- `.olst` contains an RSA signature over a complete `OLST` slot image with a header, kernel and padded initramfs. EFI uses this format. Direct slot images also have an `OLIM` marker, component hashes and a release label.
+- `.olup` contains an RSA-signed `OLUP` manifest and the exact direct-boot slot bytes. The [streaming reader](../libs/model/rescue/stream.mbt) checks each 128 KiB block against an ordered SHA-256 digest. A partial final block uses its actual length. The [manager](../apps/manager/internal/dashboard/update.mbt) writes the inactive slot and requests a trial only after verification.
+
+The direct layout uses the `OLRCvirt-a64` marker. Unsupported media must be recreated from a fresh image. Renaming a package does not convert it. Signature checks cover update packages. Secure Boot, rollback protection against older signed releases and physical flash recovery are outside the verified scope.
+
+## Reproduce the tests
+
+Build the [guests and lab](testing.md#build-the-guests) first. Use the [system workflow](../.github/workflows/guest.yml) for the Ubuntu dependency list. Firmware also needs the AArch64 GCC cross toolchain, Python 3 and development headers, SWIG, GnuTLS development files, unzip, device tree tools, mtools, sfdisk and EDK II for ARM64. Run the sections in order from the same shell. The commands keep firmware selection local to each test.
+
+### Embedded diagnostics and direct upgrades
+
+```sh
+export PATH="$PWD/_build/qemu/bin:$PATH"
+tools/rescue.sh
+node --test tests/e2e/rescue.test.mjs
+tools/rescue.sh --direct
+tools/virt-image.sh --direct
+tools/virt-update.sh test-2 --direct
+OPENLEPUS_UBOOT="$PWD/_build/direct.bin" node --test tests/e2e/rescue.test.mjs
+OPENLEPUS_UBOOT="$PWD/_build/direct.bin" OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 \
+  node --test tests/e2e/routing.test.mjs
+```
+
+[Read-only diagnostics](../tests/e2e/rescue.test.mjs) distinguish missing, damaged, ambiguous and unrecognized disks. An initial probe reads a few sectors. Only a full read of the supported disk can report that every byte is zero. The [system tests](../tests/e2e/routing.test.mjs) exercise confirmation after reboot, failures during an update, resets, damaged media and preservation of persistent data.
+
+### Offline installation and browser repair
+
+Keep the direct image and packages from the preceding section.
+
+```sh
+tools/rescue.sh --media-test
+node --test tests/e2e/media.test.mjs
+tools/rescue.sh --recovery
+tools/virt-update.sh test-2 --direct --pad-test
+OPENLEPUS_UBOOT="$PWD/_build/recovery.bin" OPENLEPUS_BROWSER_INSTALL=1 OPENLEPUS_UPDATE=1 \
+  node --test --test-name-pattern='isolated IPv4|browser repair' tests/e2e/routing.test.mjs
+```
+
+The [offline tests](../tests/e2e/media.test.mjs) use temporary files. The [browser tests](../tests/e2e/recovery.mjs) use a per-board approval code and a disposable virtual disk. Installation requires a blank supported target or a matching interrupted installation. Repair preserves identity and settings and writes the inactive slot.
+
+### Streaming memory checks
+
+The two runs above use the same kernel and user space. The first upgrades Linux with a standard package. The second adds 12 MiB of padding to the compressed archive before signing `test-2`. It installs the original factory package, then uses the larger package for a Linux upgrade and a separate browser repair. Both upgrades require confirmation and another reboot. Run `tools/virt-update.sh test-2 --direct` to restore the standard package.
+
+The table shows one local run on ARM64 QEMU 10.0.13 with Chrome. Package sizes include the signature and manifest.
+
+| Measurement | Standard | Padded | Test requirement |
+| --- | ---: | ---: | ---: |
+| Package size | 19,026,240 bytes | 31,612,224 bytes | Matches the verified length |
+| Rescue operation | Install | Repair | Completes successfully |
+| Rescue peak heap | 19,967 bytes | 20,446 bytes | Below 64 KiB |
+| EFI upload buffer | 128 KiB | 128 KiB | Exactly 128 KiB |
+| Linux manager peak resident memory | 2,308 KiB | 2,328 KiB | Below 12 MiB |
+
+Rescue tracks runtime heap allocations separately from the upload buffer, the 128 KiB disk readback buffer and the network stack. Installation and repair exercise different paths, so the heap difference cannot be attributed to package size alone. Linux reports the manager's `VmHWM` after verification. This includes other requests in the same process and excludes the HTTPS proxy, kernel page cache and browser. These thresholds catch accidental whole-package buffering in the virtual lab. They do not predict total device memory use.
+
+For an uncached kernel build with the full trial windows, enable `clean_kernel` and `full_trials` in the [ARM64 system workflow](../.github/workflows/guest.yml) and leave `compare_qemu` off.
+
+### EFI recovery
+
+Set `firmware` to the ARM64 EDK II image on your host. The Ubuntu workflow uses `/usr/share/AAVMF/AAVMF_CODE.fd`.
+
+```sh
+firmware=/usr/share/qemu/edk2-aarch64-code.fd
+tools/rescue-probe.sh "$firmware"
+tools/virt-image.sh --efi
+tools/virt-update.sh test-2 --efi
+OPENLEPUS_EFI="$firmware" OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 \
+  node --test tests/e2e/routing.test.mjs
+```
+
+The [HTTP probe](../tests/http-probe/main.mbt) runs the parser on the host and in firmware. Its heap accounting covers requested runtime allocations only. The EFI suite exercises normal and one-shot boots, trial expiry, factory reset and repair through slot R. It checks both the selected slot and the arguments Linux received.
