@@ -1,0 +1,74 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "openlepus/model/rescue"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn has_header(Bytes) -> Bool
+
+pub fn supported(Bytes, Bytes) -> Bool
+
+// Errors
+
+// Types and methods
+pub(all) struct Bundle {
+  kernel : Int32
+  archive : Int32
+  archive_offset : Int32
+}
+pub fn Bundle::parse(Bytes, Int32) -> Self?
+pub fn Bundle::update(Bytes, Int32) -> Self?
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Media {
+  Missing
+  Unverified
+  Blank
+  Incomplete
+  Unsupported
+  Damaged
+  Recognized
+  Unreadable
+  Multiple
+}
+pub fn Media::action(Self) -> Int32
+pub fn Media::code(Self) -> String
+pub fn Media::message(Self, english~ : Bool) -> String
+
+pub struct StreamCursor {
+  plan : StreamPlan
+  // private fields
+}
+pub fn StreamCursor::consume(Self, Int32, Bytes, BytesView) -> Int32?
+pub fn StreamCursor::needed(Self) -> Int32
+pub fn StreamCursor::new(Bytes, Int32) -> Self?
+
+pub struct StreamPlan {
+  payload : Int32
+  blocks : Int32
+  prefix : Int32
+}
+pub fn StreamPlan::parse(Bytes, Int32) -> Self?
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Transfer {
+  Sending
+  Waiting
+  Verifying
+  Writing
+  Installed
+  Repaired
+  Denied
+  Invalid
+  WrongDisk
+  Failed
+  Interrupted
+}
+pub fn Transfer::message(Self, english~ : Bool) -> String
+pub fn Transfer::parse(String) -> Self
+
+// Type aliases
+
+// Traits

@@ -1,0 +1,57 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "openlepus/model/service"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Event {
+  Stopped
+  Started
+  Applied
+  Confirmed
+  RolledBack
+  Published
+  Failed
+  Recovered
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Metrics {
+  published : UInt64
+  failures : UInt64
+}
+
+type Runtime[C, S]
+pub fn[C, S] Runtime::apply(Self[C, S], C) -> UInt64?
+pub fn[C, S] Runtime::config(Self[C, S]) -> C
+pub fn[C, S] Runtime::confirm(Self[C, S], UInt64) -> Bool
+pub fn[C, S] Runtime::new(C, accepts~ : (C) -> Bool) -> Self[C, S]?
+pub fn[C, S] Runtime::publish(Self[C, S], UInt64, S?) -> Bool
+pub fn[C, S] Runtime::rollback(Self[C, S], UInt64) -> Bool
+pub fn[C, S] Runtime::since(Self[C, S], UInt64) -> Snapshot[S]?
+pub fn[C, S] Runtime::snapshot(Self[C, S]) -> Snapshot[S]
+pub fn[C, S] Runtime::start(Self[C, S]) -> Unit
+pub fn[C, S] Runtime::stop(Self[C, S]) -> Unit
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Snapshot[S] {
+  epoch : UInt64
+  revision : UInt64
+  event : Event
+  running : Bool
+  failed : Bool
+  trial : Bool
+  value : S?
+  metrics : Metrics
+}
+
+// Type aliases
+
+// Traits

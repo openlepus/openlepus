@@ -1,0 +1,27 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "openlepus/services/feed"
+
+import {
+  "openlepus/model",
+  "openlepus/model/service",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+type Hub
+pub fn Hub::Hub(async () -> @model.SystemStatus, network? : async () -> @model.NetworkSample?, interval_ms? : Int32) -> Self
+pub fn Hub::connect(Self) -> Subscription
+pub fn Hub::metrics(Self) -> @service.Metrics
+pub async fn Hub::run(Self) -> Unit
+
+type Subscription
+pub fn Subscription::apply(Self, @model.Command) -> Unit
+pub fn Subscription::close(Self) -> Unit
+pub async fn Subscription::next(Self) -> @model.Frame
+
+// Type aliases
+
+// Traits

@@ -1,0 +1,9 @@
+# Build output and downloaded dependencies
+_build/
+.mooncakes/
+
+# Private planning, research, and development notes
+/.local/
+
+# Browser integration test dependencies
+node_modules/

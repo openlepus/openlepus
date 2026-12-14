@@ -1,0 +1,119 @@
+///|
+test "commands use named topics and preserve order" {
+  assert_eq(@model.WS_PATH, "/api/v1/ws")
+  let text =
+    #|{"type":"subscribe","topics":["system.hostname","system.uptime","system.memory"]}
+  let command : @model.Command = Subscribe([Hostname, Uptime, Memory])
+  assert_true(@model.decode_command(text) == command)
+  assert_true(@json.parse(command.encode()) == @json.parse(text))
+  let remove : @model.Command = Unsubscribe([Memory])
+  assert_true(@model.decode_command(remove.encode()) == remove)
+  let refresh : @model.Command = Refresh
+  assert_true(@model.decode_command(refresh.encode()) == refresh)
+}
+
+///|
+test "snapshots preserve 64-bit counters, updates omit unchanged readings" {
+  let text =
+    #|{"type":"snapshot","revision":"18446744073709551615","data":{
+    #|  "system.hostname":"openlepus-demo",
+    #|  "system.uptime":"125",
+    #|  "system.memory":{"total_bytes":"8589934592","available_bytes":"6442450944"}
+    #|}}
+  let readings : @model.Values = {
+    hostname: Some("openlepus-demo"),
+    uptime_seconds: Some(125UL),
+    network: None,
+    memory: Some({ total_bytes: 8589934592UL, available_bytes: 6442450944UL, }),
+  }
+  let snapshot : @model.Frame = Snapshot(18446744073709551615UL, readings)
+  assert_true(@model.decode_frame(text) == snapshot)
+  assert_true(@json.parse(snapshot.encode()) == @json.parse(text))
+  let uptime : @model.Values = {
+    hostname: None,
+    uptime_seconds: Some(0UL),
+    network: None,
+    memory: None,
+  }
+  let update : @model.Frame = Update(2UL, uptime)
+  let delta =
+    #|{"type":"update","revision":"2","data":{"system.uptime":"0"}}
+  assert_true(@model.decode_frame(delta) == update)
+  assert_true(@json.parse(update.encode()) == @json.parse(delta))
+  let selected : @model.Frame = Snapshot(1UL, uptime)
+  assert_true(@model.decode_frame(selected.encode()) == selected)
+}
+
+///|
+test "control frames have no data or revision" {
+  let heartbeat : @model.Frame = Heartbeat
+  let failure : @model.Frame = Unavailable
+  assert_eq(heartbeat.encode(), "{\"type\":\"heartbeat\"}")
+  assert_eq(failure.encode(), "{\"type\":\"unavailable\"}")
+  assert_true(@model.decode_frame(heartbeat.encode()) == heartbeat)
+  assert_true(@model.decode_frame(failure.encode()) == failure)
+}
+
+///|
+test "empty, mistyped and unknown topics reject the entire command" {
+  let invalid : Array[Json] = [
+    { "type": "invalid" },
+    { "type": "subscribe" },
+    { "type": "subscribe", "topics": [] },
+    { "type": "unsubscribe", "topics": [""] },
+    { "type": "subscribe", "topics": ["system.uptime", "unknown"] },
+    { "type": "subscribe", "topics": [42] },
+    { "type": "unsubscribe", "topics": "system.memory" },
+    { "type": "refresh", "topics": ["system.hostname"] },
+  ]
+  for cmd in invalid {
+    try @model.decode_command(cmd.stringify()) catch {
+      _ => ()
+    } noraise {
+      _ => fail("accepted invalid command")
+    }
+  }
+}
+
+///|
+fn reject_frame(text : String) -> Unit raise {
+  try @model.decode_frame(text) catch {
+    _ => ()
+  } noraise {
+    _ => fail("accepted invalid frame: \{text}")
+  }
+}
+
+///|
+test "invalid payloads never become partial updates" {
+  reject_frame("{")
+  reject_frame("[]")
+  reject_frame("{\"type\":\"heartbeat\",\"type\":\"unavailable\"}")
+  reject_frame("{\"type\":\"heartbeat\",\"revision\":\"0\"}")
+  let invalid : Array[Json] = [
+    Json::empty_object(),
+    { "system.uptime": "1", "future": "unknown" },
+    { "system.hostname": " " },
+    { "system.hostname": false },
+    { "system.uptime": 1 },
+    { "system.memory": { "total_bytes": "1" } },
+    { "system.memory": { "total_bytes": "1", "available_bytes": "2" } },
+    { "system.memory": { "total_bytes": 5, "available_bytes": "2" } },
+    { "system.memory": { "total_bytes": "5", "available_bytes": "1_0" } },
+  ]
+  for data in invalid {
+    let frame : Json = { "type": "update", "revision": "1", "data": data }
+    reject_frame(frame.stringify())
+  }
+}
+
+///|
+test "revisions and uptime require full precision decimal strings" {
+  let frame =
+    #|{"type":"snapshot","revision":"1","data":{"system.uptime":"2"}}
+  reject_frame(frame.replace(old="\"1\"", new="1"))
+  for bad in ["", "-1", " 2", "0x10", "1_0", "18446744073709551616"] {
+    reject_frame(frame.replace(old="1", new=bad))
+    reject_frame(frame.replace(old="2", new=bad))
+  }
+}
