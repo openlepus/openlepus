@@ -1,6 +1,7 @@
 import {
   "openlepus/model",
   "openlepus/model/service",
+  "openlepus/services/metrics",
   "moonbitlang/core/async",
   "moonbitlang/core/set",
 }

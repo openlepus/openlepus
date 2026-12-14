@@ -4,6 +4,7 @@ package "openlepus/services/feed"
 import {
   "openlepus/model",
   "openlepus/model/service",
+  "openlepus/services/metrics",
 }
 
 // Values
@@ -12,7 +13,7 @@ import {
 
 // Types and methods
 type Hub
-pub fn Hub::Hub(async () -> @model.SystemStatus, network? : async () -> @model.NetworkSample?, interval_ms? : Int32) -> Self
+pub fn Hub::Hub(async () -> @model.SystemStatus, network? : async () -> @metrics.NetworkReading?, interval_ms? : Int32) -> Self
 pub fn Hub::connect(Self) -> Subscription
 pub fn Hub::metrics(Self) -> @service.Metrics
 pub fn Hub::network_changed(Self) -> Unit

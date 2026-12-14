@@ -52,14 +52,17 @@ async fn State::health(self : State) -> Array[@model.ServiceStatus]? {
 }
 
 ///|
-pub async fn snapshot() -> @model.NetworkSample? {
+pub async fn snapshot() -> @metrics.NetworkReading? {
   guard is_router() else { return None }
   guard @fs.read_text(live.path(Ports)).split(" ").to_array() is [wan, lan] else {
     return None
   }
   let (deadline, settings) = active_settings()
   let radio = Some(wireless_status()) catch { _ => None }
-  Some({
+  let wan = wan.to_owned()
+  let port = counters(wan, settings.wan + "/24")
+  let sample = @metrics.wan_counters(wan, port)
+  let state : @model.NetworkSample = {
     wired_request: wired.queued(deadline),
     wireless_request: if radio is Some(status) {
       wireless.queued(status.deadline)
@@ -75,11 +78,13 @@ pub async fn snapshot() -> @model.NetworkSample? {
     },
     slot: slot(),
     trial: trial_boot(),
-    wan: counters(wan.to_owned(), settings.wan + "/24"),
+    wan: port,
+    traffic: None,
     lan: counters(lan.to_owned(), settings.lan + "/24"),
     online: @fs.read_text(live.path(Link)) == "up",
     leases: leases(),
     settings,
     deadline,
-  })
+  }
+  Some({ state, sample, })
 }

@@ -95,6 +95,9 @@ pub fn Subscription::apply(
   if before == 0 {
     self.hub.attach(self.id, self.mailbox)
   }
+  if network_active && !self.hub.wants_network() {
+    self.hub.last_wan = None
+  }
   if self.mailbox.source == Events {
     self.mailbox.offer(EventsOnly)
     return

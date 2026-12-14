@@ -11,6 +11,7 @@ fn network_fixture() -> @model.NetworkSample {
     trial: false,
     wan: port,
     lan: port,
+    traffic: None,
     online: true,
     leases: [],
     settings: @model.Settings::initial(),

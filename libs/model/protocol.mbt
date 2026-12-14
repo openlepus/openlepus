@@ -93,6 +93,7 @@ pub(all) struct NetworkSample {
   trial : Bool
   wan : PortStatus
   lan : PortStatus
+  traffic : WanRate?
   online : Bool
   leases : Array[Lease]
   settings : Settings

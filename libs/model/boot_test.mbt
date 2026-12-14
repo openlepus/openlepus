@@ -42,6 +42,7 @@ test "network snapshots from before health reporting remain readable" {
   }
   let status : @model.NetworkSample = @json.from_json(previous)
   assert_eq(status.health, None)
+  assert_eq(status.traffic, None)
   assert_eq(status.wireless, None)
   assert_eq(status.slot, Some(Recovery))
 }

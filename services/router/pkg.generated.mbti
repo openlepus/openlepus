@@ -4,6 +4,7 @@ package "openlepus/services/router"
 import {
   "moonbitlang/core/debug",
   "openlepus/model",
+  "openlepus/services/metrics",
 }
 
 // Values
@@ -27,7 +28,7 @@ pub async fn restarting() -> Bool
 
 pub fn slot() -> @model.BootSlot?
 
-pub async fn snapshot() -> @model.NetworkSample?
+pub async fn snapshot() -> @metrics.NetworkReading?
 
 pub async fn trial_boot() -> Bool
 

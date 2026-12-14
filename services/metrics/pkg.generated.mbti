@@ -11,11 +11,17 @@ pub async fn collect() -> @model.SystemStatus
 
 pub async fn uptime_seconds() -> UInt64
 
+pub async fn wan_counters(String, @model.PortStatus) -> @model.WanCounters?
+
 // Errors
 #derive(@debug.Debug)
 type MetricError
 
 // Types and methods
+pub(all) struct NetworkReading {
+  state : @model.NetworkSample
+  sample : @model.WanCounters?
+}
 
 // Type aliases
 
