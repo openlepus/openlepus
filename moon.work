@@ -1,6 +1,8 @@
 members = [
   "./apps/dashboard",
+  "./apps/init",
   "./apps/manager",
+  "./apps/network",
   "./libs/model",
   "./services",
 ]

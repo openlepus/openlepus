@@ -1,0 +1,176 @@
+----
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/env",
+}
+----
+
+///|
+async fn run(
+  command : String,
+  args : Array[String],
+  env~ : Map[String, String] = {},
+) -> Unit {
+  @process.run(command, args, extra_env=env, accepted_exit_code=code => {
+    code == 0
+  })
+  |> ignore
+}
+
+///|
+/// Native core 1.0.0-rc2 loads OpenSSL dynamically even for a plain WS
+/// handshake. Use core's own portable digest in this build's WebSocket
+/// package only. Do not change TLS or the installed toolchain.
+async fn prepare_core(sdk : String, temp : String) -> Unit {
+  let src = sdk + "/lib/core"
+  let dst = temp + "/lib/core"
+  let version = @fs.read_text(src + "/moon.mod")
+  guard version.contains("version = \"1.0.0-rc2+ca74ebe6d\"") else {
+    fail("Review the static WebSocket adapter for this SDK before building")
+  }
+  @fs.mkdir(dst, recursive=true)
+  for path in ["bin", "include", "lib/runtime"] {
+    @fs.symlink(target=sdk + "/" + path, temp + "/" + path)
+  }
+  let args = ["-RL"]
+  for entry in @fs.readdir(src) {
+    if entry != "_build" {
+      args.push(src + "/" + entry)
+    }
+  }
+  args.push(dst)
+  run("cp", args)
+  let utils = dst + "/async/websocket/utils.mbt"
+  let source = @fs.read_text(utils)
+  let portable = @fs.read_text(
+    dst + "/async/internal/tls_util/crypto_util.wasm.mbt",
+  )
+  let call = "@tls_util.sha1(combined_bytes)"
+  guard source.contains(call) &&
+    portable.find("fn sha1_rotate_left(") is Some(start) &&
+    portable.contains("pub fn sha1(input : Bytes)") else {
+    fail("Unexpected WebSocket or portable digest sources")
+  }
+  let helper = portable[start:]
+    .to_owned()
+    .replace(old="pub fn sha1(", new="fn sha1(")
+  @fs.write_text(
+    utils,
+    source.replace(old=call, new="sha1(combined_bytes)") +
+    "\n///|\n// Static build: reuse the digest from core/async/internal/tls_util/crypto_util.wasm.mbt.\n" +
+    helper,
+  )
+  run("moon", ["-C", dst, "bundle", "--target", "native"])
+}
+
+///|
+async fn unpack(
+  root : String,
+  folder : String,
+  name : String,
+  digest : String,
+) -> Unit {
+  let path = "_build/" + name
+  let cached = @fs.exists(path)
+  let input = if cached { path } else { path + ".part" }
+  if !cached {
+    run("curl", [
+      "-fsSL",
+      "--retry",
+      "3",
+      "-o",
+      input,
+      "https://deb.debian.org/debian/pool/main/" + folder + "/" + name,
+    ])
+  }
+  let check = @process.run("sha256sum", [input], stdout=Collect, accepted_exit_code=c => {
+    c == 0
+  })
+  guard check.stdout_text().has_prefix(digest + "  ") else {
+    fail("SHA-256 mismatch: " + input)
+  }
+  if !cached {
+    @fs.rename(input, path)
+  }
+  @fs.mkdir(root, recursive=true, allow_existing=true)
+  let data = @process.Cmd("ar", ["p", path, "data.tar.xz"], accepted_exit_code=c => {
+    c == 0
+  })
+  data
+  .pipe(
+    @process.Cmd("tar", ["-xJ", "-C", root], accepted_exit_code=c => c == 0),
+  )
+  .run()
+  |> ignore
+}
+
+///|
+async fn main {
+  let args = @env.args()
+  let guest = args.length() == 3 && args[2] == "guest"
+  guard (args.length() == 2 || guest) &&
+    @fs.realpath(args[1]).strip_suffix("/bin/moon") is Some(sdk) else {
+    fail("Usage: moon run tools/arm64.mbtx -- /path/to/bin/moon [guest]")
+  }
+  let temp = @fs.tmpdir(prefix="openlepus-core")
+  defer @fs.remove(temp, recursive=true)
+  let root = temp + "/sysroot"
+  unpack(
+    root, "m/musl", "musl-dev_1.2.5-3.1~deb13u1_arm64.deb", "384ea029e3694baac696d3993d93246f9a4b3741c493697e1ceb7256d8820748",
+  )
+  unpack(
+    root, "c/cross-toolchain-base", "linux-libc-dev-arm64-cross_6.1.4-1cross1_all.deb",
+    "66457f015d16b7d372db6591cff38db0da928362ff2ea1fa75491e28f6904d81",
+  )
+  // Debian's ARM64 musl uses compiler builtins for long double formatting.
+  unpack(
+    root, "g/gcc-12-cross", "libgcc-12-dev-arm64-cross_12.2.0-14cross1_all.deb",
+    "ff1324e262bae2c3aad685c2ed52bd531ab0a2a337a0fe35c3b720947d55b2ba",
+  )
+  prepare_core(sdk.to_owned(), temp)
+  run("moon", ["build", "apps/dashboard", "--target", "wasm-gc"])
+  run("moon", ["build", "tools/arm64cc.mbtx", "--target", "native"])
+  let cc = @fs.realpath("_build") + "/aarch64-linux-musl-clang"
+  run("cp", [
+    "tools/_build/arm64cc.mbtx/native/debug/build/single/single.exe", cc,
+  ])
+  let programs = if guest {
+    [
+      ("init", "init", "init"),
+      ("manager/guest", "guest", "guest"),
+      ("network", "network", "lab"),
+    ]
+  } else {
+    [("manager/fixture", "fixture", "router")]
+  }
+  let build = ["build"]
+  for (pkg, _, _) in programs {
+    build.push("apps/" + pkg)
+  }
+  build.append([
+    "--target", "native", "--release", "--target-dir", "_build/aarch64/clang",
+  ])
+  run("moon", build, env={
+    "MOON_TOOLCHAIN_ROOT": temp,
+    "MOON_CC": cc,
+    "OPENLEPUS_SYSROOT": root,
+  })
+  for (pkg, binary, file) in programs {
+    run("llvm-strip", [
+      "-o",
+      "_build/aarch64/" + file,
+      "_build/aarch64/clang/native/release/build/openlepus/" +
+      pkg +
+      "/" +
+      binary +
+      ".exe",
+    ])
+  }
+  if guest {
+    run("_build/kernel/out/usr/gen_init_cpio", [
+      "-t", "0", "-o", "_build/kernel/initramfs.cpio", "platform/linux/initramfs.list",
+    ])
+    println("Guest archive: _build/kernel/initramfs.cpio")
+  }
+}

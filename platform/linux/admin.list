@@ -1,0 +1,34 @@
+dir /state 0700 0 0
+dir /var 0755 0 0
+dir /var/lib 0755 0 0
+dir /var/lib/nginx 0755 0 0
+dir /var/lib/nginx/tmp 0755 0 0
+dir /run/nginx 0755 0 0
+file /usr/sbin/nginx _build/lab/usr/sbin/nginx 0755 0 0
+file /usr/lib/libcrypto.so.3 _build/lab/usr/lib/libcrypto.so.3 0755 0 0
+file /usr/lib/libssl.so.3 _build/lab/usr/lib/libssl.so.3 0755 0 0
+file /usr/lib/libpcre2-8.so.0 _build/lab/usr/lib/libpcre2-8.so.0 0755 0 0
+file /usr/lib/libz.so.1 _build/lab/usr/lib/libz.so.1 0755 0 0
+file /etc/admin.crt _build/admin/server.crt 0644 0 0
+file /etc/admin.key _build/admin/server.key 0600 0 0
+file /etc/admin.users _build/admin/users 0400 65534 65534
+file /etc/admin.conf platform/linux/admin.conf 0644 0 0
+dir /sbin 0755 0 0
+dir /usr/bin 0755 0 0
+slink /var/run /run 0777 0 0
+dir /run/wifi 0700 0 0
+file /sbin/ip _build/lab/sbin/ip 0755 0 0
+file /usr/sbin/iw _build/lab/usr/sbin/iw 0755 0 0
+file /usr/sbin/hostapd _build/lab/usr/sbin/hostapd 0755 0 0
+file /usr/bin/hostapd_cli _build/lab/usr/bin/hostapd_cli 0755 0 0
+file /sbin/wpa_supplicant _build/lab/sbin/wpa_supplicant 0755 0 0
+file /sbin/wpa_cli _build/lab/sbin/wpa_cli 0755 0 0
+file /usr/lib/libdbus-1.so.3 _build/lab/usr/lib/libdbus-1.so.3 0755 0 0
+file /usr/lib/libcap.so.2 _build/lab/usr/lib/libcap.so.2 0755 0 0
+file /usr/lib/libelf.so.1 _build/lab/usr/lib/libelf.so.1 0755 0 0
+file /usr/lib/libnl-3.so.200 _build/lab/usr/lib/libnl-3.so.200 0755 0 0
+file /usr/lib/libnl-genl-3.so.200 _build/lab/usr/lib/libnl-genl-3.so.200 0755 0 0
+file /usr/lib/libpcsclite.so.1 _build/lab/usr/lib/libpcsclite.so.1 0755 0 0
+file /usr/lib/libpcsclite_real.so.1 _build/lab/usr/lib/libpcsclite_real.so.1 0755 0 0
+file /usr/lib/libzstd.so.1 _build/lab/usr/lib/libzstd.so.1 0755 0 0
+file /run/wifi/initial _build/admin/wireless 0600 0 0

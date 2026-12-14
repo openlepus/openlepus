@@ -1,0 +1,72 @@
+----
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+}
+----
+
+///|
+fn number(text : String, low : Int32, high : Int32) -> Int32 raise {
+  guard text.iter().all(c => c.is_ascii_digit()) &&
+    @string.parse_int(text, radix=10) is n &&
+    n >= low &&
+    n <= high else {
+    fail("Expected a decimal number from \{low} to \{high}")
+  }
+  n
+}
+
+///|
+async fn main {
+  let args = @env.args()
+  guard args.length() <= 3 else { fail("usage: virt.mbtx [port [ram_mib]]") }
+  let port = number(args.get(1).unwrap_or("8787"), 1024, 65535)
+  let ram = number(args.get(2).unwrap_or("512"), 128, 4096)
+  let kernel = "_build/kernel/out/arch/arm64/boot/Image"
+  let archive = "_build/kernel/initramfs.cpio"
+  guard @fs.exists(kernel) && @fs.exists(archive) else {
+    fail("Build the kernel and guest archive first (see docs/testing.md)")
+  }
+  // Forward the same port on both sides so Host and Origin validation is unchanged.
+  let forward = "tcp:127.0.0.1:\{port}-10.0.2.15:\{port}"
+  let cmdline = "console=ttyAMA0 rdinit=/init ip=10.0.2.15:::255.255.255.0::eth0:off OPENLEPUS_PORT=\{port}"
+  println("Host dashboard  http://127.0.0.1:\{port}/")
+  println("Serial console  status  restart  reboot  poweroff")
+  @process.run(
+    "qemu-system-aarch64",
+    [
+      "-machine",
+      "virt,accel=tcg",
+      "-cpu",
+      "cortex-a57",
+      "-m",
+      "\{ram}M",
+      "-nodefaults",
+      "-no-user-config",
+      "-display",
+      "none",
+      "-monitor",
+      "none",
+      "-serial",
+      "stdio",
+      "-netdev",
+      "user,id=lan,restrict=on,hostfwd=\{forward}",
+      "-device",
+      "virtio-net-device,netdev=lan",
+      "-device",
+      "virtio-rng-device",
+      "-kernel",
+      kernel,
+      "-initrd",
+      archive,
+      "-append",
+      cmdline,
+    ],
+    stdin=Inherit,
+    stdout=Inherit,
+    accepted_exit_code=code => code == 0,
+  )
+  |> ignore
+}

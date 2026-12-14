@@ -1,0 +1,162 @@
+----
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+}
+----
+
+///|
+fn machine(role : String, dir : String, port : Int32) -> Array[String] {
+  let router = role == "router"
+  let efi_firmware = if router {
+    @env.get_env_var("OPENLEPUS_EFI")
+  } else {
+    None
+  }
+  let args = [
+    "-machine",
+    if efi_firmware is Some(_) {
+      "virt,accel=tcg,acpi=off"
+    } else {
+      "virt,accel=tcg"
+    },
+    "-cpu",
+    "cortex-a57",
+    "-m",
+    if efi_firmware is Some(_) {
+      "512M"
+    } else {
+      "256M"
+    },
+    "-nodefaults",
+    "-no-user-config",
+    "-display",
+    "none",
+    "-monitor",
+    "none",
+    "-serial",
+    if router {
+      "stdio"
+    } else {
+      "null"
+    },
+    "-device",
+    "virtio-rng-device",
+  ]
+  if efi_firmware is Some(path) {
+    args.append(["-bios", path])
+  } else {
+    args.append([
+      "-kernel",
+      "_build/kernel/out/arch/arm64/boot/Image",
+      "-initrd",
+      if router {
+        "_build/admin/router.cpio"
+      } else {
+        "_build/lab.cpio"
+      },
+      "-append",
+      "quiet console=ttyAMA0 rdinit=/init OPENLEPUS_ROLE=" + role,
+    ])
+  }
+  let links = match role {
+    "router" => [("wan", "01:01"), ("lan", "02:01")]
+    "client" => [("lan", "02:02")]
+    _ => [("wan", "01:02")]
+  }
+  let server = if router { "on" } else { "off" }
+  for (name, mac) in links {
+    args.append([
+      "-netdev",
+      "stream,id=\{name},server=\{server},addr.type=unix,addr.path=\{dir}/\{name}",
+      "-device",
+      "virtio-net-device,netdev=\{name},mac=52:54:00:00:\{mac}",
+    ])
+  }
+  if router {
+    let disk = if efi_firmware is Some(_) {
+      "_build/efi/board.img"
+    } else {
+      "_build/wired.img"
+    }
+    args.append([
+      "-drive",
+      "file=" + disk + ",format=raw,if=none,id=state",
+      "-device",
+      "virtio-blk-device,drive=state",
+    ])
+  } else if role == "client" {
+    args.append([
+      "-netdev",
+      "user,id=host,restrict=on,hostfwd=tcp:127.0.0.1:\{port}-10.0.2.15:443",
+      "-device",
+      "virtio-net-device,netdev=host,mac=52:54:00:00:03:01",
+    ])
+  }
+  args
+}
+
+///|
+async fn main {
+  let args = @env.args()
+  let port = @string.parse_int(args.get(1).unwrap_or("9443"), radix=10)
+  guard args.length() <= 2 && port >= 1024 && port <= 65535 else {
+    fail("usage: wired.mbtx [port]")
+  }
+  guard @fs.exists("_build/admin/router.cpio") && @fs.exists("_build/lab.cpio") else {
+    fail("Build both lab archives first")
+  }
+  let dir = @fs.tmpdir(prefix="openlepus-wired")
+  defer @fs.remove(dir, recursive=true)
+  if @env.get_env_var("OPENLEPUS_EFI") is Some(path) {
+    guard @fs.exists(path) && @fs.exists("_build/efi/board.img") else {
+      fail(
+        "Check EFI firmware path and copy the factory or recovery image to _build/efi/board.img",
+      )
+    }
+  } else if !@fs.exists("_build/wired.img") {
+    @process.run("mkfs.ext4", ["-q", "-F", dir + "/state", "24M"], accepted_exit_code=c => {
+      c == 0
+    })
+    |> ignore
+    @process.run("cp", ["--no-clobber", dir + "/state", "_build/wired.img"], accepted_exit_code=c => {
+      c == 0
+    })
+    |> ignore
+  }
+  @async.with_task_group(group => {
+    let router = @process.spawn(
+      group,
+      "qemu-system-aarch64",
+      machine("router", dir, port),
+      stdin=Inherit,
+      stdout=Inherit,
+      accepted_exit_code=c => c == 0,
+    )
+    @async.with_timeout(10000, () => {
+      while !@fs.exists(dir + "/lan") {
+        @async.sleep(100)
+      }
+    })
+    for role in ["upstream", "client"] {
+      @process.spawn(
+        group,
+        "qemu-system-aarch64",
+        machine(role, dir, port),
+        no_wait=true,
+        accepted_exit_code=c => c == 0,
+      )
+      |> ignore
+    }
+    println(
+      "https://127.0.0.1:\{port}/  admin  password file: _build/admin/password",
+    )
+    println(
+      "Verify _build/admin/server.crt before connecting. Type poweroff to stop.",
+    )
+    router.wait() |> ignore
+  })
+}

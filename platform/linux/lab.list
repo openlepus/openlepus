@@ -1,0 +1,23 @@
+dir /bin 0755 0 0
+dir /lib 0755 0 0
+dir /usr 0755 0 0
+dir /usr/lib 0755 0 0
+dir /usr/sbin 0755 0 0
+dir /etc 0755 0 0
+dir /run 0755 0 0
+dir /tmp 1777 0 0
+file /etc/passwd platform/linux/lab.passwd 0644 0 0
+file /etc/group platform/linux/lab.group 0644 0 0
+file /lab _build/aarch64/lab 0755 0 0
+file /bin/busybox _build/lab/bin/busybox 0755 0 0
+file /lib/ld-musl-aarch64.so.1 _build/lab/lib/ld-musl-aarch64.so.1 0755 0 0
+slink /lib/libc.musl-aarch64.so.1 ld-musl-aarch64.so.1 0777 0 0
+file /usr/sbin/nft _build/lab/usr/sbin/nft 0755 0 0
+file /usr/sbin/dnsmasq _build/lab/usr/sbin/dnsmasq 0755 0 0
+file /usr/lib/libgmp.so.10 _build/lab/usr/lib/libgmp.so.10 0755 0 0
+file /usr/lib/libjansson.so.4 _build/lab/usr/lib/libjansson.so.4 0755 0 0
+file /usr/lib/libmnl.so.0 _build/lab/usr/lib/libmnl.so.0 0755 0 0
+file /usr/lib/libncursesw.so.6 _build/lab/usr/lib/libncursesw.so.6 0755 0 0
+file /usr/lib/libnftnl.so.11 _build/lab/usr/lib/libnftnl.so.11 0755 0 0
+file /usr/lib/libnftables.so.1 _build/lab/usr/lib/libnftables.so.1 0755 0 0
+file /usr/lib/libreadline.so.8 _build/lab/usr/lib/libreadline.so.8 0755 0 0

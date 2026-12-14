@@ -1,0 +1,89 @@
+#define _GNU_SOURCE
+#include <moonbit.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdio.h>
+#include <sys/mount.h>
+#include <sys/reboot.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+int openlepus_mount(const char *type, const char *path) {
+  return mount(type, path, type, MS_NOSUID, NULL) == 0 ? 0 : errno;
+}
+
+// Signals are blocked outside ppoll so that a child exiting between waitpid
+// and ppoll will wake PID 1 even when the serial console stays idle.
+static sigset_t original_mask;
+static volatile sig_atomic_t power_signal;
+
+static void on_signal(int sig) {
+  if (sig != SIGCHLD) power_signal = sig;
+}
+
+int openlepus_console(void) {
+  int fd = open("/dev/console", O_RDWR | O_NOCTTY);
+  if (fd < 0) return errno;
+  for (int n = 0; n <= 2; n++) {
+    if (dup2(fd, n) < 0) return errno;
+  }
+  if (fd > 2) close(fd);
+  setvbuf(stdout, NULL, _IONBF, 0);
+  struct sigaction action = {.sa_handler = on_signal, .sa_flags = SA_NOCLDSTOP};
+  sigemptyset(&action.sa_mask);
+  sigaddset(&action.sa_mask, SIGCHLD);
+  sigaddset(&action.sa_mask, SIGTERM);
+  sigaddset(&action.sa_mask, SIGINT);
+  if (sigprocmask(SIG_BLOCK, &action.sa_mask, &original_mask) ||
+      sigaction(SIGCHLD, &action, NULL) || sigaction(SIGINT, &action, NULL) ||
+      sigaction(SIGTERM, &action, NULL)) return errno;
+  return 0;
+}
+
+// Canonical mode returns at most one line. Never busy-loop on a closed tty.
+int openlepus_input(unsigned char *buf, int timeout_ms) {
+  static struct pollfd tty = {.fd = STDIN_FILENO, .events = POLLIN};
+  struct timespec limit = {timeout_ms / 1000, (timeout_ms % 1000) * 1000000L};
+  int ready = ppoll(&tty, 1, timeout_ms < 0 ? NULL : &limit, &original_mask);
+  if (power_signal) {
+    int sig = power_signal;
+    power_signal = 0;
+    return -sig;
+  }
+  if (ready <= 0) return 0;
+  int n = read(tty.fd, buf, Moonbit_array_length(buf));
+  if (n < 0 || (n == 0 && (tty.revents & POLLHUP))) tty.fd = -1;
+  return n > 0 ? n : 0;
+}
+
+int openlepus_spawn(const char *path) {
+  pid_t pid = fork();
+  if (pid < 0) return -errno;
+  if (pid > 0) return pid;
+  if (sigprocmask(SIG_SETMASK, &original_mask, NULL)) _exit(126);
+  int fd = open("/dev/null", O_RDONLY);
+  if (fd < 0 || dup2(fd, STDIN_FILENO) < 0) _exit(126);
+  if (fd > 0) close(fd);
+  execl(path, path, (char *)NULL);
+  _exit(127);
+}
+
+int openlepus_reap(int *status) {
+  pid_t pid;
+  do {
+    pid = waitpid(-1, status, WNOHANG);
+  } while (pid < 0 && errno == EINTR);
+  if (pid < 0) return errno == ECHILD ? 0 : -errno;
+  return pid;
+}
+
+int openlepus_open_readonly(const char *path) {
+  return open(path, O_RDONLY);
+}
+
+int openlepus_power(int restart) {
+  return reboot(restart ? RB_AUTOBOOT : RB_POWER_OFF);
+}

@@ -1,0 +1,177 @@
+///|
+fn halt(message : String) -> Unit {
+  // Returning from PID 1 would panic the kernel.
+  println("init: fatal \{message}")
+  for ;; {
+    ignore(pause())
+  }
+}
+
+///|
+fn proc_text(path : Bytes) -> String {
+  let buf = FixedArray::make(4096, b'\x00')
+  let n = read_proc(path, buf)
+  if n > 0 {
+    @utf8.decode_lossy(Bytes::from_array(buf[:n]))
+  } else {
+    ""
+  }
+}
+
+///|
+fn report(pid : Int32) -> Unit {
+  let name = proc_text(b"/proc/sys/kernel/hostname\x00").trim()
+  let memory = proc_text(b"/proc/meminfo\x00")
+  guard memory.after("MemTotal:") is Some(rest) &&
+    rest.before("kB") is Some(kb) &&
+    !name.is_empty() else {
+    println("init: status unavailable")
+    return
+  }
+  println("init: status hostname=\{name} mem_kb=\{kb.trim()} pid=\{pid}")
+}
+
+///|
+fn command(line : StringView, pid : Int32) -> Action? {
+  match line {
+    // Only terminate the child. The normal unexpected-exit path must recover it.
+    "restart" => {
+      signal(pid, 15)
+      None
+    }
+    "reboot" => Some(Reboot)
+    "poweroff" => Some(Poweroff)
+    "status" => {
+      report(pid)
+      None
+    }
+    _ => {
+      println("init: commands status restart reboot poweroff")
+      None
+    }
+  }
+}
+
+///|
+fn signal(pid : Int32, sig : Int32) -> Unit {
+  if pid > 1 && kill(pid, sig) != 0 {
+    println("init: signal failed pid=\{pid} signal=\{sig}")
+  }
+}
+
+///|
+fn supervise() -> Unit {
+  let program = match @env.get_env_var("OPENLEPUS_ROLE") {
+    Some("client" | "upstream") => b"/lab\x00"
+    Some("router") => {
+      if spawn(b"/lab\x00") <= 1 {
+        halt("lab startup failed")
+      }
+      b"/router\x00"
+    }
+    _ => b"/router\x00"
+  }
+  let trial = @env.get_env_var("OPENLEPUS_TRY") == Some("1")
+  let onboard = @env.get_env_var("OPENLEPUS_SLOT") is Some(_)
+  let status : FixedArray[Int32] = [0]
+  let input = FixedArray::make(4096, b'\x00')
+  let mut service : Service = Waiting(0L, INITIAL_DELAY_MS)
+  for ;; {
+    for ;; {
+      let pid = reap(status)
+      if pid < 0 {
+        halt("waitpid errno=\{-pid}")
+      }
+      if pid == 0 {
+        break
+      }
+      println("init: reaped pid=\{pid} status=\{exit_status(status[0])}")
+      service = service.reaped(pid, monotonic_ms())
+    }
+    let now = monotonic_ms()
+    match service {
+      Shutdown(action) => {
+        let reboot = action is Reboot
+        println(if reboot { "init: reboot" } else { "init: poweroff" })
+        sync_filesystems()
+        ignore(power(reboot))
+        halt("power control failed")
+      }
+      Waiting(at, delay) if now >= at => {
+        let pid = spawn(program)
+        if pid > 0 {
+          println("init: started pid=\{pid}")
+          service = Running(pid, now, delay)
+        } else {
+          println("init: spawn failed errno=\{-pid}")
+          service = retry(now, delay)
+        }
+      }
+      Stopping(pid, deadline, action) if now >= deadline => {
+        signal(pid, 9)
+        service = Stopping(pid, now + 2000L, action)
+      }
+      _ => ()
+    }
+    let delay = service.timeout(monotonic_ms())
+    let wait = if onboard && (delay < 0 || delay > 1000) { 1000 } else { delay }
+    let n = read_input(input, wait)
+    if onboard && service is (Running(_, _, _) | Waiting(_, _)) {
+      let expired = trial &&
+        monotonic_ms() >= 90000L &&
+        proc_text(b"/run/confirmed\x00") != "yes"
+      if expired || proc_text(b"/run/restarting\x00") == "yes" {
+        if expired {
+          println("init: unconfirmed trial expired")
+        }
+        sync_filesystems()
+        ignore(power(true))
+        halt("trial reboot failed")
+      }
+    }
+    let request = match n {
+      -2 => Some(Action::Reboot)
+      -15 => Some(Action::Poweroff)
+      n if n > 0 =>
+        command(
+          @utf8.decode_lossy(Bytes::from_array(input[:n])).trim(),
+          service.pid(),
+        )
+      _ => None
+    }
+    if request is Some(action) {
+      if service is Running(pid, _, _) {
+        signal(pid, 15)
+      }
+      service = service.request(action, monotonic_ms())
+    }
+  }
+}
+
+///|
+fn main {
+  guard getpid() == 1 else {
+    println("init: requires PID 1")
+    @env.exit(1)
+  }
+  for
+    (kind, path) in [("devtmpfs", "/dev"), ("proc", "/proc"), ("sysfs", "/sys")] {
+    let err = mount(
+      @utf8.encode(kind + "\u0000"),
+      @utf8.encode(path + "\u0000"),
+    )
+    if err != 0 {
+      halt("mount \{path} errno=\{err}")
+    }
+  }
+  let err = console()
+  if err != 0 {
+    halt("console errno=\{err}")
+  }
+  let name = b"openlepus-virt"
+  if sethostname(name, name.length().to_int64()) != 0 {
+    halt("sethostname failed")
+  }
+  println("init: ready pid=1")
+  supervise()
+}
