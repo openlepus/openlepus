@@ -4,19 +4,28 @@ Read the [overview](README.md), [architecture](docs/architecture.md) and [contri
 
 ## Collaboration
 
-- Inspect the remote, branch, staging area and working tree before editing. Preserve unrelated work. An empty remote may have no main branch yet.
-- For new work, start from updated `origin/main` when it exists. Reuse the current branch for the same task. When an issue exists, check its current scope and acceptance criteria.
+- On resuming work, inspect the remote, branch, index, working tree and untracked files. Check `.local/README.md` for checkout-specific notes if present. Verify which changes are in `origin/main`, on the branch or still local.
+- Keep goals, sequencing and proposals in the private [Roadmap](https://github.com/orgs/openlepus/projects/1). Start with [Now](https://github.com/orgs/openlepus/projects/1/views/4) for priorities. Check the relevant [Issue](https://github.com/openlepus/openlepus/issues), its blockers and acceptance criteria against the current code. Convert a matching draft in place when work starts.
+- Fetch before starting new work and branch from the latest `origin/main`. Reuse the branch for the same task. Preserve unrelated changes and use a separate worktree when needed.
+- Deliver through a pull request with **Squash and merge**. Keep `main` free of direct commits and pushes. Commit, push, publish or merge only when authorized.
 - Use English for project documentation and GitHub contributions. Keep the README available in English and Simplified Chinese. Reply to maintainers in their preferred language.
-- Write one English Conventional Commits title about what changed. Omit implementation notes, issue links and milestone labels. Commit, push or publish only when authorized.
-- Keep internal discussions, proposals and plans in the ignored `.local/` directory. Never publish local drafts, credentials, private network data or build artifacts.
+- Use a single [Conventional Commits title](CONTRIBUTING.md#sharing-a-change) for each commit, PR and squash result. Describe what changed. Put issue references, implementation context and verification in the PR body.
+- Use ignored `.local/` for temporary work and private local resources. Remove spent logs and superseded drafts. Preserve reusable findings as a short, sanitized note in the relevant guide or issue. Never publish credentials, private network data or build artifacts.
 
-## Implementation
+## Design defaults
 
-- Keep services importable with typed configuration, lifecycle, snapshots and events. Choose process boundaries by permissions and failure impact. Network services must survive management restarts.
-- Share public validation, messages and state definitions across targets. Private fields stay on the server. Keep trial, confirmation and rollback behavior consistent.
-- Reuse the existing subscription feed and metric definitions. Specify units, sampling windows, missing readings and reconnect behavior. Bound queues and local history.
-- Evaluate package reuse before adding a protocol implementation. Check dependencies, licenses, supported targets and resource costs. Keep platform adapters small and document their boundaries.
-- Keep user-facing copy focused on the product and the action. Reuse the local interface components and bilingual messages wherever the target permits.
+Prioritize networking. Support management and recovery entirely through the local Web UI. Isolate lab fixtures.
+
+- **Full-stack MoonBit.** Share [typed models](libs/model/), messages and validation across Native and Wasm-GC. Prefer exhaustive matches. Keep wire names in codecs and private fields server-side.
+- **Layered architecture.** Ports and Adapters isolate domain rules from UI, transport and platform APIs. Importable services expose typed configuration, lifecycle, snapshots and events.
+- **[Reconciliation loops](docs/control-plane.md).** One controller per resource reconciles desired and observed state on the device. Preserve networking, trial deadlines, confirmation and rollback across management restarts.
+- **[Publish–Subscribe and fine-grained reactivity](docs/reactivity.md).** Components subscribe to observed state through the shared feed. Reconnect from snapshots without replaying commands. Bound queues and history. Keep [connection, controller and service health](docs/control-plane.md#what-the-dashboard-can-verify) distinct.
+- **[Headless UI](docs/reactivity.md#compose-a-page).** Compose reusable components by task. Separate behavior from styling and pre-render static content.
+- **[Internationalization (i18n) and localization (l10n)](docs/i18n.md#acceptance-criteria).** Keep device state independent of locale. Use typed messages, locale-aware formatting and logical layout. Test changed dashboard and Rescue workflows in every locale each interface offers.
+- **[Mobile first and progressive disclosure](docs/interface.md).** Use one page gutter and aligned rows. Keep live network evidence and pending trials visible. Preserve drafts and focus across updates.
+- **[In-process integration](docs/architecture.md#service-integration).** Prefer embedded library APIs over CLIs or generated configuration. Preserve privilege and fault isolation.
+
+Reuse metric definitions, including units, sampling windows and missing-data semantics. [Choose tools by task](docs/development.md#choosing-a-build-tool).
 
 ## Verification
 

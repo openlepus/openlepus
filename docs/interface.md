@@ -1,0 +1,47 @@
+# Web interface guidelines
+
+The local browser is the operator's console, including before Linux starts. On a phone, an operator should be able to check the network, try a change and recover access with one hand. The same tasks must work with a keyboard on a wide screen.
+
+## Information hierarchy
+
+1. **Network first.** Lead with the freshness of the management feed, WAN download and upload rates, gateway response and local management address. Label the observation precisely. A gateway reply says nothing about public internet access.
+2. **Show the evidence.** Separate wireless associations from wired DHCP leases. A lease can outlast its connection. Pair a device name with its address and put the MAC and remaining time on the second line. Limit the initial list and provide an in-place disclosure for the rest.
+3. **Progressive disclosure.** Keep the current SSID, address pool and system version readable with editors closed. Open an editor on request or when the device needs confirmation. Put memory and its history under system resources. A read-only host with no network controller can lead with its own telemetry.
+4. **Recovery.** Lead with the disk state and available action. Keep read-only diagnostics usable independently of the installer. Distinguish the browser's upload from bytes written by the device.
+
+## Layout and visual language
+
+The [page renderer](../apps/manager/internal/pages/cards.mbt) composes tasks. A `Card` names an independently mountable component. Its rendering can be a row, plot, list or editor. Use alignment, typography and thin separators to group content. Reserve elevation for temporary surfaces such as dialogs.
+
+| Element | Rule |
+| --- | --- |
+| Compact layout | Through 800 CSS px, use one reading column with a single 12 px inset per edge. Apply it at the page boundary. Let headers, sections, plots and forms share that edge. Pair WAN and LAN, aligning their addresses even when one label wraps. |
+| Wide layout | Keep traffic, interfaces and leases together. Place device information and actions alongside them. Preserve reading order within each task. |
+| Type | Use the local system font, tabular numerals for changing values, 14–16 px body text, at least 12 px for secondary readings and 16 px for text inputs. Keep units beside values. |
+| Color | Use the [shared palette](../apps/manager/internal/pages/style.mbt) in both themes. Blue marks actions and download, teal marks upload. Use a solid and a dashed trace, direction labels and arrows. Pair status colors with text. |
+| Theme | Follow the device's light or dark setting from the first paint. Remember an explicit dashboard choice in the browser. Rescue follows the device setting. |
+| Touch and keyboard | Aim for 44 × 44 CSS px targets. Include the label in a checkbox's hit area. Use native controls, visible focus and a clear path back from a dialog. Keep focused controls clear of the sticky status area. |
+| Accessible names | Start with the visible action. For repeated controls, include the section heading and keep the name in sync when the action changes. |
+| Writing direction | Follow the locale's direction for navigation. Use logical spacing and let labels wrap. Isolate user-supplied names from surrounding text. Keep IP and MAC addresses left-to-right. |
+| Motion | Let data changes carry the signal. Avoid blinking indicators, simulated traffic and animated counters. An explicit tap may bring a clipped editor into view. A push must never move the viewport. Honor reduced motion. |
+
+## Live interaction
+
+Use [one subscription per page](reactivity.md). Keep the observed device state, local draft and chart inspection independent.
+
+| Event | What the operator sees |
+| --- | --- |
+| First observation | Show a placeholder until a measurement exists. A zero rate means a measured idle interval. |
+| Routine update | Patch only changed fields. Keep focus, selection, scroll position and unrelated drafts stable. Keep ticking values out of live announcements. |
+| Inspect traffic | A tap or arrow key holds a bounded window. Home and End move to its endpoints. Escape or Resume live returns to the newest data. Vertical gestures still scroll. Other components and device timers keep running. |
+| Trial | Show a persistent link with the remaining time for each pending change. It leads to the confirmation control. Only the operator submits, and only the device confirms or restores settings. |
+| Lost connection | Mark the last observation stale, keep the last update time visible, mute positive indicators and disable writes. Reconnect from a snapshot. Leave gaps in history and never replay an action. |
+| Firmware write | Surface the actual device stage and progress to all observers, even with the editor closed. Keep incompatible actions unavailable. |
+
+## Review a change
+
+- Check widths of 320, 390 and 800 CSS px and a desktop width in both themes. Apply the [i18n and l10n acceptance criteria](i18n.md#acceptance-criteria) to each affected workflow. Keep addresses and actions fully visible without horizontal scrolling or nested page insets.
+- Try a touch gesture, keyboard navigation, a long lease list, a missing observation and a change in another tab while editing. Disconnect and reconnect during a trial. Verify the deadline on the device.
+- Test generated assets offline in [Chrome](development.md#browser-checks) and verify affected paths on [isolated guests](testing.md). Keep Rescue within its [individual response budget](../apps/manager/rescue_pages/main.mbt).
+
+[ASUS Router](https://www.asus.com/content/asus-router-app/) illustrates the network-first overview. [GL.iNet](https://docs.gl-inet.com/router/en/4/interface_guide/clients/) groups device identity and traffic for comparison. Follow W3C guidance for [disclosures](https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/), [status messages](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html) and [pausing live displays](https://www.w3.org/WAI/WCAG22/Understanding/pause-stop-hide.html). The 44 px touch target is an OpenLepus design choice.
