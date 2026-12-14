@@ -1,0 +1,182 @@
+name: ARM64 system
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '**.md']
+  pull_request:
+    paths-ignore: ['docs/**', '**.md']
+  workflow_dispatch:
+    inputs:
+      full_trials:
+        description: Run sequential checks with both 30-second confirmation windows
+        type: boolean
+        default: false
+      compare_qemu:
+        description: Compare the distribution and pinned emulators on the same images
+        type: boolean
+        default: false
+      clean_kernel:
+        description: Rebuild Linux without reading or writing the kernel cache
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 2
+      - uses: ./.github/actions/setup-moonbit
+      - name: Select test mode and prepare LLVM
+        id: mode
+        env:
+          COMPARE: ${{ inputs.compare_qemu || false }}
+          FULL: ${{ inputs.full_trials || inputs.clean_kernel || false }}
+        run: |
+          mode=quick
+          if [[ "$COMPARE" == true ]] || { [[ "$GITHUB_EVENT_NAME" == pull_request ]] && ! git diff --quiet -G 'qemu-system-arm_' HEAD^ HEAD -- tools/qemu.sha256; }; then
+            mode=compare
+          elif [[ "$FULL" == true ]]; then
+            mode=full
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          packages=(mtools fdisk qemu-efi-aarch64 unzip gcc-aarch64-linux-gnu bison flex
+                    libssl-dev libgnutls28-dev swig python3-setuptools python3-dev python3-pyelftools device-tree-compiler)
+          if [[ "$mode" == compare ]]; then packages+=(qemu-system-arm); fi
+          for tool in clang ld.lld llvm-strip; do
+            if [[ ! -x "/usr/lib/llvm-18/bin/$tool" ]]; then
+              packages+=(clang-18 lld-18 llvm-18)
+              break
+            fi
+          done
+          if (( ${#packages[@]} )); then
+            sudo apt-get -o Acquire::Retries=3 update -qq
+            sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends "${packages[@]}"
+          fi
+          echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
+      - name: Install pinned QEMU
+        run: tools/setup-qemu.sh
+      - name: Identify build environment
+        id: tools
+        run: |
+          clang --version
+          ld.lld --version
+          google-chrome --version
+          node --version
+          dpkg-query -W clang-18 lld-18 llvm-18 libc6 | tee "$RUNNER_TEMP/kernel-tools"
+          echo "digest=$(sha256sum "$RUNNER_TEMP/kernel-tools" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Restore exact kernel outputs
+        id: kernel
+        if: ${{ !inputs.clean_kernel }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: linux-virt-v1-ubuntu24-${{ runner.arch }}-${{ steps.tools.outputs.digest }}-${{ hashFiles('tools/kernel.mbtx', 'platform/boards/virt/linux.config') }}
+          path: |
+            _build/kernel/out/arch/arm64/boot/Image
+            _build/kernel/out/usr/gen_init_cpio
+            _build/kernel/out/.config
+      - name: Build Linux from verified sources
+        if: steps.kernel.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends bc bison flex libelf-dev libssl-dev
+          JOBS=2 moon run tools/kernel.mbtx
+          echo "Linux build including source preparation took ${SECONDS}s." >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify kernel outputs
+        env:
+          CACHE_RESULT: ${{ inputs.clean_kernel && 'bypass' || steps.kernel.outputs.cache-hit == 'true' && 'hit' || 'miss' }}
+        run: |
+          cd _build/kernel/out
+          test -s arch/arm64/boot/Image
+          test -x usr/gen_init_cpio
+          test -s .config
+          echo "Kernel cache $CACHE_RESULT" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo >> "$GITHUB_STEP_SUMMARY"
+          sha256sum arch/arm64/boot/Image usr/gen_init_cpio .config | sed 's/^/    /' | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Build userspace and initramfs
+        run: |
+          moon run tools/arm64.mbtx -- "$(command -v moon)" guest
+          echo "Userspace build took ${SECONDS}s." >> "$GITHUB_STEP_SUMMARY"
+          echo >> "$GITHUB_STEP_SUMMARY"
+          stat -c '    %n %s bytes' _build/kernel/out/arch/arm64/boot/Image \
+            _build/aarch64/init _build/aarch64/guest _build/kernel/initramfs.cpio | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Install browser test dependencies
+        run: npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
+      - name: Package isolated network lab
+        run: moon run tools/lab.mbtx
+      - name: Verify ARM64 guests and isolated routing
+        env:
+          MODE: ${{ steps.mode.outputs.mode }}
+        run: |
+          case "$MODE" in
+            compare) tools/system-tests.sh --compare ;;
+            full) tools/system-tests.sh ;;
+            quick) tools/system-tests.sh --quick ;;
+            *) exit 1 ;;
+          esac
+      - name: Check streaming HTTP and memory bounds before Linux
+        run: PATH="$PWD/_build/qemu/bin:$PATH" tools/rescue-probe.sh /usr/share/AAVMF/AAVMF_CODE.fd
+      - name: Verify EFI loader and Linux recovery slot
+        run: |
+          tools/virt-image.sh --efi
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$GITHUB_EVENT_NAME" == pull_request ]] &&
+             { [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || ! git diff --quiet HEAD^ HEAD -- platform/efi/loader tools/efi-headers.sh tools/efi-loader.sh tools/virt-image.sh tools/virt-update.sh tools/efi-rescue-slot.sh apps/init apps/network apps/manager/internal/dashboard/update.mbt apps/dashboard/update.mbt apps/dashboard/transfer libs/model/rescue tests/e2e/loopback.mjs tests/e2e/routing.test.mjs; }; then
+            tools/virt-update.sh test-2 --efi
+            export OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1
+          fi
+          PATH="$PWD/_build/qemu/bin:$PATH" OPENLEPUS_EFI=/usr/share/AAVMF/AAVMF_CODE.fd node --test tests/e2e/routing.test.mjs
+      - name: Verify direct U-Boot startup, signed updates, rollback and embedded Rescue
+        run: |
+          tools/rescue.sh --direct
+          tools/virt-image.sh --direct
+          tools/virt-update.sh test-2 --direct
+          export OPENLEPUS_UBOOT="$PWD/_build/direct.bin" PATH="$PWD/_build/qemu/bin:$PATH"
+          node --test tests/e2e/rescue.test.mjs
+          OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 node --test tests/e2e/routing.test.mjs
+      - name: Check offline EFI installation and repair on disposable media
+        run: |
+          tools/rescue.sh --media-test
+          PATH="$PWD/_build/qemu/bin:$PATH" node --test tests/e2e/media.test.mjs
+      - name: Install and repair via Chrome, reboot and upgrade the installed router
+        run: |
+          tools/rescue.sh --recovery
+          tools/virt-update.sh test-2 --direct --pad-test
+          export OPENLEPUS_UBOOT="$PWD/_build/recovery.bin" PATH="$PWD/_build/qemu/bin:$PATH"
+          OPENLEPUS_BROWSER_INSTALL=1 OPENLEPUS_UPDATE=1 node --test --test-name-pattern='isolated IPv4|browser repair' tests/e2e/routing.test.mjs
+      - name: Retain guest serial output on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: guest-serial-${{ github.run_id }}-${{ github.run_attempt }}
+          path: _build/kernel/serial/guest-*.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  rescue:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/setup-moonbit
+      - name: Install U-Boot and EFI build tools
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+            clang-18 lld-18 gcc-aarch64-linux-gnu bison flex libssl-dev libgnutls28-dev \
+            swig python3-setuptools python3-dev python3-pyelftools device-tree-compiler unzip
+          echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
+      - name: Build embedded Rescue and check read-only media diagnostics in Chrome
+        run: |
+          tools/setup-qemu.sh
+          npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
+          tools/rescue.sh
+          PATH="$PWD/_build/qemu/bin:$PATH" node --test tests/e2e/rescue.test.mjs

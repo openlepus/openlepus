@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  dashboard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/setup-moonbit
+      - name: Check formatting and package interfaces
+        run: |
+          moon fmt --check
+          moon fmt --check tools/*.mbtx
+          for tool in tools/*.mbtx; do
+            moon check "$tool" --target native --deny-warn
+          done
+          moon check --target native --deny-warn
+          moon check --target wasm-gc --deny-warn
+          git diff --exit-code -- '*.mbti'
+          test -z "$(git ls-files --others --exclude-standard -- '*.mbti')"
+      - name: Test and build Linux service
+        run: |
+          moon test --target native --deny-warn
+          moon build apps/manager --target native --deny-warn
+          moon build apps/manager/fixture --target native --deny-warn
+          moon build apps/init apps/network apps/manager/guest --target native --deny-warn
+      - name: Test and build browser client
+        run: |
+          moon test --target wasm-gc --deny-warn
+          moon build apps/dashboard --target wasm-gc --deny-warn
+      - name: Check dashboard recovery and independent browser subscriptions
+        run: |
+          npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
+          node --check tests/e2e/guest.test.mjs
+          node --test tests/e2e/dashboard.test.mjs

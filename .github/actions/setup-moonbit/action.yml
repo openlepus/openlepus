@@ -1,0 +1,28 @@
+name: Install MoonBit
+description: Install the pinned Linux x64 SDK and bundle Native and Wasm-GC core.
+runs:
+  using: composite
+  steps:
+    - name: Install MoonBit 0.1.20261207
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      env:
+        MOON_HOME: ${{ runner.temp }}/moon
+      run: |
+        curl --retry 3 -fsSL https://cli.moonbitlang.com/binaries/1.0.0-rc2%2Bca74ebe6d/moonbit-linux-x86_64.tar.gz -o sdk.tar.gz
+        curl --retry 3 -fsSL https://cli.moonbitlang.com/cores/core-1.0.0-rc2%2Bca74ebe6d.tar.gz -o core.tar.gz
+        sha256sum -c <<'SUMS'
+        bfc70b6806cc3f4bee8a15ef5ead4b74f152982801168cee663de4cc77d2d4ca  sdk.tar.gz
+        34512ac4ba2847b4c372424dd068baf82a862a7c103bedac259f5b977cff8b64  core.tar.gz
+        SUMS
+        mkdir -p "$MOON_HOME"
+        tar -xzf sdk.tar.gz -C "$MOON_HOME"
+        tar -xzf core.tar.gz -C "$MOON_HOME/lib"
+        chmod +x "$MOON_HOME"/bin/*
+        export PATH="$MOON_HOME/bin:$PATH"
+        echo "$MOON_HOME/bin" >> "$GITHUB_PATH"
+        echo "MOON_HOME=$MOON_HOME" >> "$GITHUB_ENV"
+        moon version --all
+        moon update
+        moon -C "$MOON_HOME/lib/core" bundle --target native
+        moon -C "$MOON_HOME/lib/core" bundle --target wasm-gc
