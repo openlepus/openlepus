@@ -215,10 +215,10 @@ test((direct ? "U-Boot " : efiFirmware ? "EFI " : "") + "isolated IPv4 routing, 
     await page.reload();
     await page.locator('html[lang="zh-CN"] #wan-link[data-state="down"]').waitFor();
     const offline = await secondAdmin(page);
-    assert.equal(await page.locator("#wan-link").textContent(), "上游离线");
+    assert.equal(await page.locator("#wan-link").textContent(), "网关无响应");
     assert.equal(await offline.locator("#wifi-name").textContent(), "客厅-Lab");
     assert.equal(await page.locator("#wifi-name").textContent(), "客厅-Lab");
-    assert.equal(await offline.locator("#wan-link").textContent(), "Upstream offline");
+    assert.equal(await offline.locator("#wan-link").textContent(), "No gateway reply");
     assert(await offline.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await offline.screenshot({path:"_build/network.png",fullPage:true});
   } finally {
@@ -326,6 +326,7 @@ async function checkForms(page, en) {
     await view.locator("#wifi-password").fill("");
     assert(await view.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }
+  await en.evaluate(() => scrollTo(0,0));
   await en.screenshot({path:"_build/wireless-en.png",fullPage:true});
   await en.setViewportSize({width:1280,height:800});
   assert(await en.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -380,6 +381,7 @@ async function settings(page, router, client, en) {
     document.getElementById("lan-ip").textContent === ip &&
     document.getElementById("status").dataset.state === "fresh", value);
   await observed(first);
+  await page.locator("#wired-toggle").click();
   async function change() {
     await fill("wan","192.0.2.3");
     await fill("lan","10.42.1.1");
@@ -423,18 +425,26 @@ async function settings(page, router, client, en) {
 
 async function mobileOverview(page) {
   await page.locator("#wifi-clients").filter({hasText:"已关联"}).waitFor();
+  await page.waitForFunction(() =>
+    Number(document.getElementById("traffic-plot").dataset.points) >= 2);
+  assert(await page.locator("#download-line").getAttribute("d"));
+  assert(await page.locator("#upload-line").getAttribute("d"));
   for (const width of [320, 390, 640, 800]) {
     await page.setViewportSize({width, height:844});
+    await page.evaluate(() => scrollTo(0,0));
     const layout = await page.evaluate(() => {
       const rect = selector => document.querySelector(selector).getBoundingClientRect();
       return {
         fits: document.documentElement.scrollWidth <= innerWidth,
         paired: rect("#wan-ip").top === rect("#lan-ip").top,
         gutter: rect("#leases").left,
-        device: rect(".device").bottom,
+        network: rect("#wifi-toggle").bottom,
+        toolbar: rect("#theme").width,
+        chart: rect("#traffic-plot").left,
       };
     });
-    assert(layout.fits && layout.paired && layout.gutter <= 16 && layout.device <= 844,
+    assert(layout.fits && layout.paired && layout.gutter <= 16 &&
+      layout.gutter === layout.chart && layout.toolbar >= 44 && layout.network <= 844,
       "Compact layout at " + width + "px: " + JSON.stringify(layout));
     for (const name of ["wifi", "wired"]) {
       const button = page.locator("#" + name + "-toggle");
@@ -449,6 +459,10 @@ async function mobileOverview(page) {
     }
   }
   await page.setViewportSize({width:390,height:844});
+  await page.locator("#resources summary").click();
+  await page.waitForFunction(() => document.getElementById("total").hasAttribute("data-bytes"));
+  await page.locator("#resources summary").click();
+  assert(await page.locator("#total").isHidden());
 }
 
 async function wireless(page, en) {
@@ -465,6 +479,8 @@ async function wireless(page, en) {
   await page.locator("#wifi-state").filter({hasText:"已停用"}).waitFor();
   assert.equal(await clients.textContent(),"暂无关联设备");
   assert(await confirm.isVisible());
+  await page.locator("#wifi-review").click();
+  assert(await confirm.evaluate(node => node === document.activeElement));
   await en.locator("#wifi-state").filter({hasText:"Disabled"}).waitFor();
   const delayed = await Promise.all([page, en].map(delayedConfirmation));
   assert.equal(await page.locator("#wifi-toggle").isVisible(), false);
@@ -588,6 +604,7 @@ async function interruptUpdate(page, en, router, image, upload) {
     await en.reload();
     await en.locator("#maintenance").filter({hasText:"Writing system image"}).waitFor();
     for (const view of [page, en]) {
+      assert(await view.locator("#write-progress").isVisible());
       for (const id of ["apply","wifi-apply","install","bundle","show-reset","do-reset"]) {
         assert(await view.locator("#"+id).isDisabled(), id+" while writing");
       }
@@ -697,6 +714,7 @@ async function updateSystem(t, page, router, image, initial="factory · A · 已
   }
   await expectUpdatedSlot(router, 1);
   await version("test-2 · B · 试用中");
+  assert(await page.locator("#update-review").isVisible());
   for (const id of ["apply","wifi-apply","install","show-reset"]) {
     assert(await page.locator("#"+id).isDisabled(), id+" during system trial");
   }
@@ -899,6 +917,7 @@ if (firmware && process.env.OPENLEPUS_RECOVERY) for (const action of recoveryAct
     } else {
       await page.locator("#wifi-name").filter({hasText:"Before-Reset"}).waitFor();
       assert.equal(await page.locator("#set-last").inputValue(),"10.42.0.149");
+      await page.locator("#update-toggle").click();
       await page.locator("#show-reset").click();
       await page.locator("#do-reset").click();
       await page.locator("#update-result").filter({hasText:"请输入 RESET"}).waitFor();

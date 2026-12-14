@@ -1,0 +1,227 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { chromium } from "playwright-core";
+
+// Load the generated system page and real Wasm client. No request reaches
+// a router. Deterministic observations keep the clock independent of Chrome.
+async function dashboard(t, browser, language) {
+  const origin = "http://127.0.0.1";
+  const page = await browser.newPage({
+    locale: language, viewport: {width: 390, height: 844},
+    hasTouch: true, reducedMotion: "reduce", serviceWorkers: "block",
+  });
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  t.after(async () => {
+    await page.close();
+    assert.deepEqual(errors, []);
+  });
+  const files = new Map([
+    ["/", "_build/pages/system-" + language + ".html"],
+    ["/style.css", "_build/pages/style.css"],
+    ["/web.wasm", "_build/wasm-gc/debug/build/openlepus/dashboard/dashboard.wasm"],
+  ]);
+  for (const name of ["bridge.js", "transfer.js", "mark.webp", "gateway.webp", "icons.svg"])
+    files.set("/" + name, "apps/dashboard/public/" + name);
+  await page.route("**/*", route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin || !files.has(url.pathname) || route.request().method() !== "GET") {
+      errors.push("unexpected request " + url.pathname);
+      return route.abort();
+    }
+    return route.fulfill({path: files.get(url.pathname)});
+  });
+  const network = {
+    wan: {address:"192.0.2.2/24", rx:"100", tx:"200"},
+    lan: {address:"10.42.0.1/24", rx:"200", tx:"100"},
+    online:true, settings:{wan:"192.0.2.2",gateway:"192.0.2.1",lan:"10.42.0.1",
+      first:"10.42.0.100", last:"10.42.0.150", allow_http:true},
+    wireless:{enabled:true, ssid:"Example", stations:[], deadline:0, notice:""},
+    release:"test", slot:"A", trial:false, deadline:0, leases:[],
+  };
+  const data = {
+    "network.status":network, "system.uptime":"100", "system.hostname":"example",
+    "system.memory":{total_bytes:"536870912",available_bytes:"268435456"},
+    "system.maintenance":"Idle",
+  };
+  const topics = new Set();
+  let send, interrupt, onMemoryRemoved;
+  const memoryRemoved = new Promise(resolve => { onMemoryRemoved = resolve; });
+  await page.routeWebSocket("**/api/v1/ws", socket => {
+    let revision = 0;
+    interrupt = () => socket.send('{"type":"unavailable"}');
+    send = (type, keys) => socket.send(JSON.stringify({
+      type, revision:String(++revision), data:Object.fromEntries([...keys].map(k => [k,data[k]])),
+    }));
+    socket.onMessage(message => {
+      const cmd = JSON.parse(message);
+      for (const topic of cmd.topics) {
+        if (cmd.type === "subscribe") topics.add(topic);
+        else {
+          topics.delete(topic);
+          if (topic === "system.memory") onMemoryRemoved();
+        }
+      }
+      if (topics.size) send("snapshot",topics);
+    });
+  });
+  await page.goto(origin);
+  await page.locator("#status[data-state=fresh]").waitFor();
+  assert.deepEqual([...topics].sort(), ["network.status","system.hostname","system.maintenance","system.uptime"]);
+  const push = (changes = {}) => {
+    Object.assign(data, changes);
+    send("update", ["network.status", ...Object.keys(changes)]);
+  };
+  const tick = seconds => {
+    network.traffic = {at_ms:String(1000 * seconds), interval_ms:"1000",
+      download_bps:(seconds - 100) * 1e6, upload_bps:0};
+    push({"system.uptime":String(seconds)});
+  };
+  return {page, network, topics, push, tick, memoryRemoved, interrupt,
+    resume: () => send("snapshot", topics)};
+}
+
+test("phone layout, live inspection, trials and independent drafts", async t => {
+  const browser = await chromium.launch({channel:"chrome"});
+  t.after(() => browser.close());
+  await t.test("a vertical gesture on the plot scrolls without pausing", async t => {
+    const {page, tick} = await dashboard(t, browser, "zh-CN");
+    tick(101);
+    tick(102);
+    const plot = page.locator("#traffic-plot[data-points='2']");
+    const box = await plot.boundingBox();
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height * 0.8;
+    const touch = await page.context().newCDPSession(page);
+    await touch.send("Input.dispatchTouchEvent", {type:"touchStart", touchPoints:[{x,y}]});
+    for (let distance = 12; distance <= 108; distance += 12)
+      await touch.send("Input.dispatchTouchEvent", {
+        type:"touchMove", touchPoints:[{x,y:y-distance}],
+      });
+    await touch.send("Input.dispatchTouchEvent", {type:"touchEnd", touchPoints:[]});
+    await page.waitForFunction(() => scrollY > 40);
+    assert.notEqual(await page.locator("#traffic-pause").getAttribute("data-state"), "held");
+  });
+  for (const lang of ["zh-CN", "en"]) {
+    await t.test(lang, {timeout:20000}, async t => {
+      const {page, network, topics, push, tick, memoryRemoved, interrupt, resume} =
+        await dashboard(t, browser, lang);
+      const plot = page.locator("#traffic-plot");
+      const rate = page.locator("#download-rate");
+      assert.equal(await rate.textContent(), "—");
+      assert(await page.locator("#traffic-pause").isDisabled());
+      network.leases = Array.from({length:6}, (_, i) => ({
+        name:i ? "device-" + i : "<office>" + "x".repeat(48),
+        address:"10.42.0." + (110+i), mac:"02:00:00:00:00:0" + i, expires:"4700",
+      }));
+      tick(101);
+      tick(102);
+      await page.locator("#traffic-plot[data-points='2']").waitFor();
+      assert.equal(await rate.textContent(), "2.00");
+      assert.equal(await page.locator("#upload-rate").textContent(), "0");
+      assert.equal(await page.locator("#leases li:visible").count(), 3);
+      assert.equal(await page.locator("#leases office").count(), 0);
+      await page.locator("#lease-toggle").tap();
+      assert.equal(await page.locator("#leases li:visible").count(), 6);
+      await page.locator("#lease-toggle").tap();
+      for (const width of [320, 375, 390, 550, 800, 801, 1024, 1280]) {
+        await page.setViewportSize({width,height:844});
+        const ok = await page.evaluate(() => {
+          const rect = id => document.getElementById(id).getBoundingClientRect();
+          return document.documentElement.scrollWidth <= innerWidth &&
+            rect("wan-ip").top === rect("lan-ip").top &&
+            (innerWidth > 800 || (rect("traffic-plot").left <= 16 &&
+              rect("leases").left === rect("traffic-plot").left)) &&
+            ["theme","language","wifi-toggle","traffic-pause"].every(id =>
+              rect(id).height >= 44 && rect(id).width >= 44);
+        });
+        assert(ok, "Layout at " + width + "px");
+      }
+      await page.setViewportSize({width:390,height:844});
+      await page.emulateMedia({colorScheme:"dark"});
+      await page.locator("html[data-theme=dark]").waitFor();
+      await page.emulateMedia({colorScheme:"light"});
+      await page.locator("html[data-theme=light]").waitFor();
+      await page.locator("#theme").tap();
+      await page.emulateMedia({colorScheme:"dark"});
+      await page.emulateMedia({colorScheme:"light"});
+      assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
+      await plot.tap({position:{x:1,y:30}});
+      assert.equal(await rate.textContent(), "1.00");
+      const frozen = await page.locator("#download-line").getAttribute("d");
+      const disclosure = (button, section) => page.getByRole("button", {
+        name:button + " " + section, exact:true,
+      });
+      const wireless = lang === "en" ? "Wireless" : "无线网络";
+      await disclosure(lang === "en" ? "Settings" : "设置", wireless).tap();
+      assert(await disclosure(lang === "en" ? "Collapse" : "收起", wireless).isVisible());
+      const draft = page.locator("#wifi-ssid");
+      assert(await draft.evaluate(input => input.getBoundingClientRect().bottom <= innerHeight));
+      await draft.fill("Unsubmitted");
+      const cell = await page.locator("#leases strong").first().elementHandle();
+      network.deadline = 130;
+      tick(103);
+      await page.locator("#wired-review").waitFor();
+      assert.match(await page.locator("#wired-remaining").textContent(), /^27 /);
+      assert.equal(await draft.inputValue(), "Unsubmitted");
+      assert(await draft.evaluate(input => document.activeElement === input));
+      assert(await cell.evaluate(node => node.isConnected));
+      assert.equal(await rate.textContent(), "1.00");
+      assert.equal(await page.locator("#download-line").getAttribute("d"), frozen);
+      await plot.press("End");
+      assert.equal(await rate.textContent(), "2.00");
+      await plot.press("Escape");
+      assert.equal(await rate.textContent(), "3.00");
+      await page.locator("#wired-review").click();
+      assert(await page.locator("#confirm").evaluate(input =>
+        document.activeElement === input && input.getBoundingClientRect().top >=
+          document.getElementById("status").getBoundingClientRect().bottom));
+      network.deadline = 0;
+      push();
+      await page.locator("#wired-review").waitFor({state:"hidden"});
+      await page.locator("#resources summary").tap();
+      await page.locator("#total[data-bytes]").waitFor();
+      assert(topics.has("system.memory"));
+      await page.locator("#resources summary").tap();
+      await memoryRemoved;
+      await page.locator("#wifi-ssid").focus();
+      assert(!topics.has("system.memory"));
+      assert.equal(await plot.getAttribute("data-points"), "3");
+      push({"system.maintenance":["Writing",{percent:35}]});
+      await page.locator("#write-progress").waitFor();
+      assert(await page.locator("#wifi-apply").isDisabled());
+      assert(await page.locator("#write-progress").evaluate(p =>
+        p.value === 0.35 && p.getBoundingClientRect().top >= 0 &&
+          p.getBoundingClientRect().bottom <= innerHeight));
+      assert.equal(await draft.inputValue(), "Unsubmitted");
+      assert.equal(await plot.getAttribute("data-points"), "3");
+      // Inspecting a held sample and reopening the same snapshot should
+      // neither join the gap nor disturb an in-progress edit.
+      await plot.press("Home");
+      const updated = await page.locator("#updated").textContent();
+      interrupt();
+      await page.locator("#status[data-state=stale]").waitFor();
+      assert.equal(await page.locator("#updated").textContent(), updated);
+      assert(await page.locator("#live").isHidden());
+      assert(await page.locator("#write-progress").isHidden());
+      assert(await page.locator("#wifi-apply").isDisabled());
+      assert.equal(await rate.textContent(), "1.00");
+      await plot.press("Escape");
+      assert.equal(await rate.textContent(), "3.00");
+      await draft.focus();
+      resume();
+      await page.locator("#write-progress").waitFor();
+      tick(104);
+      await page.locator("#traffic-plot[data-points='4']").waitFor();
+      assert.equal(await rate.textContent(), "4.00");
+      const line = await page.locator("#download-line").getAttribute("d");
+      assert.equal(line.match(/M/g).length, 2);
+      push({"system.maintenance":"Idle"});
+      await page.locator("#wifi-apply:enabled").waitFor();
+      assert(await page.locator("#write-progress").isHidden());
+      assert.equal(await draft.inputValue(), "Unsubmitted");
+      assert(await draft.evaluate(input => document.activeElement === input));
+    });
+  }
+});

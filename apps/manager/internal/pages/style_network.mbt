@@ -1,0 +1,319 @@
+///|
+fn traffic_rules() -> Array[Rule] {
+  [
+    Style(".traffic", [Padding(Spacing([11, 0, 18]))]),
+    Style(".download", [Color(Token(Accent))]),
+    Style(".upload", [Color(Token(Secondary))]),
+    Style("#traffic-pause", [
+      Color(Token(Sub)),
+      FontSize(Px(13)),
+      Padding(Spacing([0, 8])),
+      Gap(Px(6)),
+    ]),
+    Style("#traffic-pause .icon", [Width(Px(15)), Height(Px(15))]),
+    Style(
+      "#traffic-pause:not([data-state=held])>:nth-child(n+3),#traffic-pause[data-state=held]>:nth-child(-n+2)",
+      [Display(None)],
+    ),
+    Style("#traffic-pause[data-state=held]", [
+      Color(Token(Accent)),
+      Background(Token(Soft)),
+    ]),
+    Style(".rates", [
+      Display(Grid),
+      GridTemplateColumns("repeat(2,minmax(0,1fr))"),
+      Margin(Spacing([12, 0, 24])),
+    ]),
+    Style(".rate-label", [FontWeight(600), Gap(Px(4))]),
+    Style(".rate-label::after", [
+      Content("\"\""),
+      Width(Px(20)),
+      MarginInline(Computed("6px 0")),
+      BorderTop("2px solid currentColor"),
+    ]),
+    Style(".upload .rate-label::after", [BorderTopStyle("dashed")]),
+    Style(".reading", [AlignItems("baseline"), Gap(Px(7)), FlexWrap("wrap")]),
+    Style(".reading strong", [
+      Color(Token(Text)),
+      FontWeight(630),
+      FontSize(Computed("clamp(32px,3.4vw,46px)")),
+      LineHeight(1.25),
+      LetterSpacing(Computed("-.04em")),
+      OverflowWrap("anywhere"),
+    ]),
+    Style(".reading span", [
+      Color(Token(Sub)),
+      FontSize(Px(15)),
+      FontWeight(500),
+    ]),
+    Style("#traffic-plot", [
+      Height(Computed("clamp(138px,18vh,204px)")),
+      Position(Relative),
+      Cursor(Crosshair),
+      TouchAction("pan-y"),
+      Color(Token(Muted)),
+      FontSize(Px(12)),
+      Background(
+        Literal(
+          "linear-gradient(to right,var(--grid) 1px,transparent 1px) 0 0 / 12.5% 100%",
+        ),
+      ),
+    ]),
+    Style("#traffic-plot svg", [
+      Position(Absolute),
+      Inset(Px(0)),
+      Width(Percent(100)),
+      Height(Percent(100)),
+      Overflow("visible"),
+    ]),
+    Style("#traffic-scale,#traffic-empty", [
+      Position(Absolute),
+      Background(Token(Page)),
+      Padding(Spacing([1, 4])),
+      PointerEvents("none"),
+    ]),
+    Style("#traffic-scale", [Top(Px(-10)), Left(Px(0))]),
+    Style("#traffic-empty", [
+      Inset(Px(0)),
+      Width(Computed("fit-content")),
+      Height(Computed("fit-content")),
+      Margin(Auto),
+      FontSize(Px(13)),
+    ]),
+    Style("#traffic-scale:empty,#traffic-empty:empty,#traffic-cursor", [
+      Display(None),
+    ]),
+    Style(".traffic:has([data-state=held]) #traffic-cursor", [
+      Display(Block),
+      Position(Absolute),
+      InsetBlock(Px(0)),
+      BorderLeft("1px dashed var(--text)"),
+    ]),
+    Style(".traffic-axis", [
+      MarginTop(Px(8)),
+      FontSize(Px(12)),
+      MinHeight(Px(18)),
+      Color(Token(Muted)),
+    ]),
+    Style(".traffic:has([data-state=held]) #traffic-when", [
+      Color(Token(Accent)),
+      FontWeight(600),
+    ]),
+  ]
+}
+
+///|
+fn network_rules() -> Array[Rule] {
+  [
+    Style(".interface", [Display(Grid), Gap(Px(6)), MinWidth(Px(0))]),
+    // Both addresses stay on the same baseline when one status wraps.
+    Style(".network>.interface", [
+      GridTemplateRows("subgrid"),
+      GridRow("span 3"),
+    ]),
+    Style(".interface+.interface", [
+      BorderInlineStart(DIVIDER),
+      PaddingInlineStart(Computed("clamp(16px,2vw,32px)")),
+    ]),
+    Style(".interface>.row", [
+      FlexWrap("wrap"),
+      JustifyContent(SpaceBetween),
+      Gap(Px(6)),
+    ]),
+    Style(".interface h2", [FontSize(Px(15))]),
+    Style(".interface strong,#wifi-name", [
+      FontSize(Px(22)),
+      FontWeight(630),
+      LetterSpacing(Computed("-.03em")),
+      OverflowWrap("anywhere"),
+    ]),
+    Style(
+      ".interface span,#wifi-clients,#pool,#release,#lease-empty,#service-health",
+      [FontSize(Px(13)), Color(Token(Sub)), OverflowWrap("anywhere")],
+    ),
+    Style(".interface span", [WhiteSpace("pre-line")]),
+    Style(".interface:has(+.interface)", [Padding(Spacing([20, 22, 20, 0]))]),
+    Style("#wan-link[data-state=up],#wifi-state[data-state=up]", [
+      Color(Token(Positive)),
+    ]),
+    Style("#wan-link[data-state=down],#service-health", [Color(Token(Warn))]),
+    Style("#lease-toggle", [Color(Token(Accent)), FontSize(Px(14))]),
+    Style(
+      "#leases:not(:has(li:nth-child(n+\{@ui.LEASE_PREVIEW+1})))+#lease-toggle,.leases:has(#lease-toggle[aria-expanded=false]) li:nth-child(n+\{@ui.LEASE_PREVIEW+1})",
+      [Display(None)],
+    ),
+    Style(".leases", [Display(Grid), Gap(Px(8))]),
+    Style("#lease-count", [FontSize(Px(16)), FontWeight(640), Color(Token(Sub))]),
+    Style("#leases", [Padding(Px(0)), ListStyle("none")]),
+    Style("#leases li", [
+      Display(Grid),
+      GridTemplateColumns("minmax(0,1fr) auto"),
+      Gap(Spacing([2, 12])),
+      Padding(Spacing([11, 0])),
+      OverflowWrap("anywhere"),
+      AlignItems("baseline"),
+    ]),
+    Style("#leases li+li", [BorderTop(DIVIDER)]),
+    Style("#leases li>:nth-child(even)", [TextAlign("end")]),
+    Style("#leases li>:nth-child(n+3)", [Color(Token(Muted)), FontSize(Px(13))]),
+    Style("#leases li strong,#leases li>:nth-child(2)", [
+      FontWeight(590),
+      FontSize(Px(15)),
+    ]),
+    Style("#service-health", [WhiteSpace("pre-line")]),
+    Style("#service-health:empty,#lease-empty:empty,#leases:empty", [
+      Display(None),
+    ]),
+  ]
+}
+
+///|
+fn form_rules() -> Array[Rule] {
+  [
+    Style(".settings", [Display(Grid), Gap(Px(4)), Padding(Spacing([10, 0]))]),
+    Style(".settings>.row,.radio-meta", [
+      FlexWrap("wrap"),
+      Gap(Spacing([2, 12])),
+    ]),
+    Style(".radio-meta", [FontSize(Px(13)), Color(Token(Sub))]),
+    Style(".settings .editor-toggle", [
+      Color(Token(Accent)),
+      Gap(Px(4)),
+      FontSize(Px(14)),
+      Padding(Spacing([0, 4])),
+    ]),
+    Style(".editor-toggle .icon", [Width(Px(16)), Height(Px(16))]),
+    Style(
+      ".editor-toggle:disabled,.settings:has([aria-expanded=false])>.editor,#reset-form:not([data-state=open])",
+      [Display(None)],
+    ),
+    Style(".editor", [
+      Display(Grid),
+      Gap(Px(12)),
+      Padding(Spacing([10, 0])),
+      MinWidth(Px(0)),
+    ]),
+    Style(".editor>span", [
+      Color(Token(Sub)),
+      FontSize(Px(13)),
+      OverflowWrap("anywhere"),
+    ]),
+    Style(".fields", [
+      Display(Grid),
+      GridTemplateColumns("repeat(2,minmax(0,1fr))"),
+      Gap(Px(10)),
+    ]),
+    Style(".fields label", [
+      Display(Flex),
+      FlexDirection("column"),
+      JustifyContent(SpaceBetween),
+      Gap(Px(6)),
+      FontSize(Px(13)),
+      Color(Token(Sub)),
+      MinWidth(Px(0)),
+    ]),
+    Style(".fields label:has(#set-lan)", [GridColumn("1/-1")]),
+    Style(".editor>label:has([type=checkbox])", [
+      Display(Flex),
+      Gap(Px(8)),
+      AlignItems("center"),
+      MinHeight(Px(TOUCH)),
+      Cursor(Pointer),
+    ]),
+    Style("input[type=checkbox]", [
+      Margin(Px(0)),
+      Width(Px(18)),
+      Height(Px(18)),
+      FlexShrink(0),
+    ]),
+    Style(".fields input,#reset-text", [
+      MinWidth(Px(0)),
+      Width(Percent(100)),
+      MinHeight(Px(TOUCH)),
+      Background(Token(Page)),
+      FontSize(Px(16)),
+      Color(Token(Text)),
+      Padding(Px(9)),
+      Border("1px solid var(--control)"),
+      BorderRadius(Px(6)),
+    ]),
+    Style(".settings .actions", [Gap(Px(10)), FlexWrap("wrap")]),
+    Style(".editor button", [
+      Color(Token(Page)),
+      Background(Token(Accent)),
+      Flex(1),
+      Padding(Spacing([8, 12])),
+      FontSize(Px(14)),
+      MinWidth(Computed("min(100%,116px)")),
+    ]),
+    Style(".editor button:enabled:hover", [
+      Color(Token(Page)),
+      Background(Token(Text)),
+    ]),
+    Style(".editor button:disabled", [
+      Color(Token(Muted)),
+      Background(Token(Soft)),
+      Opacity(1),
+    ]),
+    Style("#show-reset:enabled,#cancel-reset", [
+      Background(Token(Soft)),
+      Color(Token(Warn)),
+    ]),
+    Style("#do-reset:enabled", [Background(Token(Warn))]),
+    Style(".maintenance", [
+      Display(Grid),
+      Color(Token(Warn)),
+      FontWeight(600),
+      FontSize(Px(13)),
+      PaddingBottom(Px(6)),
+    ]),
+    Style("#write-progress", [
+      Width(Percent(100)),
+      AccentColor(Token(Secondary)),
+    ]),
+    Style("#release,#pool,#wifi-clients", [PaddingBottom(Px(5))]),
+    Style(".settings .actions span", [
+      Width(Percent(100)),
+      OverflowWrap("anywhere"),
+      Color(Token(Sub)),
+    ]),
+    Style(
+      ".settings .actions span:empty,.maintenance:has(#maintenance:empty),#status:not([data-state=fresh]) .maintenance,#status[data-state=fresh]:has(#maintenance:not(:empty))+.dashboard #update-hint",
+      [Display(None)],
+    ),
+    Style(".settings:has(.editor-toggle:disabled) .actions [role=status]", [
+      Color(Token(Warn)),
+      FontWeight(600),
+    ]),
+  ]
+}
+
+///|
+fn transfer_rules() -> Array[Rule] {
+  [
+    Style(".transfer", [
+      Display(Grid),
+      Gap(Px(6)),
+      MinWidth(Px(0)),
+      OverflowWrap("anywhere"),
+    ]),
+    Style("#image-info", [FontSize(Px(13)), Color(Token(Sub))]),
+    Style("#upload-progress, #bundle", [Width(Percent(100)), MinWidth(Px(0))]),
+    Style(".file-picker", [
+      Position(Relative),
+      Padding(Px(10)),
+      MinHeight(Px(TOUCH)),
+      Border("1px solid var(--control)"),
+      BorderRadius(Px(6)),
+      MinWidth(Px(0)),
+    ]),
+    Style("#bundle", [
+      Position(Absolute),
+      Inset(Px(0)),
+      Height(Percent(100)),
+      Opacity(0.0),
+      Cursor(Pointer),
+    ]),
+    Style("#bundle:disabled", [Cursor(Default)]),
+  ]
+}

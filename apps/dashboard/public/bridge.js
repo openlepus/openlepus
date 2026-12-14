@@ -34,6 +34,11 @@ const browser = {
   checked(id) { return element(id).checked; },
   setChecked(id, value) { element(id).checked = value; },
   disabled(id, value) { element(id).disabled = value; },
+  writeProgress(id, percent) {
+    const bar = element(id);
+    bar.hidden = percent < 0;
+    if (percent >= 0) bar.value = percent / 100;
+  },
   submit(path, body, done) {
     post(path, "application/json", body, done);
   },
@@ -46,8 +51,38 @@ const browser = {
   percentStyle(id, property, value) { element(id).style.setProperty(property, value + "%"); },
   enable(id) { element(id).disabled = false; },
   onClick(id, action) { element(id).onclick = action; },
+  revealEditor(id) {
+    const toggle = element(id);
+    const panel = element(toggle.getAttribute("aria-controls"));
+    if (panel.getBoundingClientRect().bottom > innerHeight)
+      toggle.scrollIntoView({block:"start"});
+  },
+  onToggle(id, changed) {
+    const node = element(id);
+    node.ontoggle = () => changed(node.open);
+    // Browser history may restore an open disclosure before Wasm starts.
+    if (node.open) changed(true);
+  },
+  trimRows(id, count) {
+    const list = element(id);
+    while (list.childElementCount > count) list.lastElementChild.remove();
+  },
+  writeRow(id, template, index, ...values) {
+    const list = element(id);
+    const row = list.children[index] ??
+      list.appendChild(element(template).content.firstElementChild.cloneNode(true));
+    values.forEach((value, i) => {
+      const cell = row.children[i];
+      if (cell.textContent !== value) cell.textContent = value;
+    });
+  },
   load(key) { try { return localStorage.getItem(key) ?? ""; } catch { return ""; } },
   save(key, value) { try { localStorage.setItem(key, value); } catch {} },
+  systemTheme(changed) {
+    const scheme = matchMedia("(prefers-color-scheme: dark)");
+    changed(scheme.matches);
+    scheme.addEventListener("change", event => changed(event.matches));
+  },
   async copy(id, result) {
     try { await navigator.clipboard.writeText(element(id).textContent); }
     catch { result(false); return; }
@@ -55,6 +90,17 @@ const browser = {
   },
   clockMs: Date.now,
   localTime: timeFormat.format,
+  bindInspector(id, select, key) {
+    const plot = element(id);
+    // A tap selects. Starting a vertical scroll must not pause the chart.
+    plot.onclick = event => {
+      const { left, width } = plot.getBoundingClientRect();
+      select(Math.max(0, Math.min(1, (event.clientX - left) / width)));
+    };
+    plot.onkeydown = event => {
+      if (key(event.key)) event.preventDefault();
+    };
+  },
   bindPlot(id, select, inspect, key) {
     document.querySelectorAll("[data-range]").forEach(button => {
       button.onclick = () => select(Number(button.dataset.range));

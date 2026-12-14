@@ -74,23 +74,22 @@ fn display_update(
       tr(Confirmed)
     }),
   )
+  let remaining = @model.SYSTEM_TRIAL_SECONDS.to_uint64() -
+    uptime.min(@model.SYSTEM_TRIAL_SECONDS.to_uint64())
+  disabled(Toggle(System), pending)
+  show_review(System, if pending { Some(remaining) } else { None })
   if pending {
     set_editor(System, true)
-    text(
-      UpdateHint,
-      tr(
-        UpdateDeadline(
-          seconds=(@model.SYSTEM_TRIAL_SECONDS.to_uint64() -
-          uptime.min(@model.SYSTEM_TRIAL_SECONDS.to_uint64())).to_string(),
-        ),
-      ),
-    )
+    text(UpdateHint, tr(UpdateDeadline(seconds=remaining.to_string())))
   } else if slot == Recovery {
     text(UpdateHint, tr(RecoveryHint))
   } else {
     text(UpdateHint, tr(UpdateInfo))
   }
 }
+
+///|
+fn write_progress(id : String, percent : Int32) -> Unit = "browser" "writeProgress"
 
 ///|
 fn bind_system_readings() -> Unit {
@@ -106,6 +105,14 @@ fn bind_system_readings() -> Unit {
   ignore(
     readings.observe(values => values.maintenance, stage => {
       text(Maintenance, locale.val.maintenance_text(stage))
+      write_progress(
+        @ui.FirmwareElement::WriteProgress.id(),
+        if stage is Writing(percent~) {
+          percent
+        } else {
+          -1
+        },
+      )
     }),
   )
   ignore(

@@ -32,9 +32,9 @@ function stop() {
 }
 
 const diagnostics = {
-  bind(check, template, install, activity, note) {
+  bind(check, template, install, activity, note, progress) {
     view = {check: el(check), template: el(template), install,
-      activity: el(activity), note: el(note)};
+      activity: el(activity), note: el(note), progress: el(progress)};
   },
   english: () => document.documentElement.lang === "en",
   writable: () => !!(view.template || el(view.install)),
@@ -52,9 +52,11 @@ const diagnostics = {
       view.template = null;
     }
   },
-  stage(code, text, busy, terminal) {
+  stage(code, text, busy, terminal, percent) {
     view.activity.dataset.state = code;
     view.activity.textContent = text;
+    view.progress.hidden = percent < 0;
+    if (percent >= 0) view.progress.value = percent / 100;
     locked = busy;
     controls();
     if (terminal) stop();

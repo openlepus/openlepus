@@ -80,6 +80,11 @@ export async function recover(t, router, port, image, repair=false) {
     }
     assert.equal(await page.locator("h1").getAttribute("data-state"),repair?"damaged":"blank");
     await page.locator("#install:enabled").waitFor();
+    assert(await page.evaluate(() => {
+      const rect = selector => document.querySelector(selector).getBoundingClientRect();
+      return rect("h1").left <= 16 && rect("#approval").left === rect("h1").left &&
+        rect("#install").height >= 44 && rect("#approval").height >= 44;
+    }), "The recovery form and heading must share a single phone gutter");
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     if (process.env.RESCUE_SCREENSHOTS) await page.screenshot({path:"_build/recovery-mobile.png",fullPage:true});
     assert.equal(await page.locator("#show-reset").count(),0);
@@ -147,6 +152,7 @@ export async function recover(t, router, port, image, repair=false) {
         await observer.reload({timeout:3000});
         for (const view of [page, observer]) {
           await view.locator('#activity[data-state="writing"]').waitFor({timeout:3000});
+          assert(await view.locator("#write-progress").isVisible());
           assert(await view.locator("#install").isDisabled());
           assert(await view.locator("#bundle").isDisabled());
         }
@@ -169,6 +175,7 @@ export async function recover(t, router, port, image, repair=false) {
     await partial(first,bundle.length,true);
     for (const view of [page, observer]) {
       await view.locator('#activity[data-state="interrupted"]').waitFor();
+      assert(await view.locator("#write-progress").isHidden());
       await view.locator("#install:enabled").waitFor();
       if (!repair) await view.locator('h1[data-state="incomplete"]').waitFor();
     }
@@ -228,7 +235,8 @@ export async function recover(t, router, port, image, repair=false) {
     await observer.locator('#activity[data-state="restarting"]').waitFor();
     await checkWrites();
     assert(await observer.locator("#install").isDisabled());
-    assert.equal(await page.locator("progress").evaluate(p=>p.value),1);
+    assert.equal(await page.locator("#upload-progress").evaluate(p=>p.value),1);
+    assert(await observer.locator("#write-progress").isHidden());
     assert.deepEqual(external,[]);
     assert.deepEqual(errors,[]);
     const pages = await router.expect(/Rescue upload pages bytes (\d+)/);

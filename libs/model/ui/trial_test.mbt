@@ -53,6 +53,7 @@ test "only the device can leave the trial phase" {
 ///|
 test "a composed page subscribes only to the union of its components" {
   assert_eq(@ui.page_topics([Interface(Lan)]), [Network])
+  assert_eq(@ui.page_topics([Throughput, Interface(Wan)]), [Network])
   assert_eq(@ui.page_topics([Memory]), [Memory])
   assert_eq(@ui.page_topics([Clients, Interface(Wan)]), [Network, Uptime])
   assert_eq(@ui.page_topics([Settings(Wireless), Settings(System)]), [

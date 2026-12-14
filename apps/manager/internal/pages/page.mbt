@@ -22,6 +22,7 @@ pub fn Profile::filename(self : Profile, lang : @ui.Locale) -> String {
 ///|
 priv struct Dashboard {
   cards : Array[@ui.Card]
+  router : Bool
   lang : @ui.Locale
   scope : String
   periods : Array[Int32]
@@ -80,7 +81,7 @@ fn header(lang : @ui.Locale, scope : String) -> Html {
             Id(Language),
             Class("icon-btn"),
             Type("button"),
-            AriaLabel(lang.text(SwitchLanguage)),
+            AriaLabel(lang.text(Language) + " · " + lang.text(SwitchLanguage)),
             Title(lang.text(SwitchLanguage)),
           ],
           [Text(lang.text(Language))],
@@ -113,7 +114,11 @@ fn card(
   } else {
     div("row", [heading, ..tools])
   }
-  el(Section, attrs=[Class("card " + name), AriaLabelledby(id)], [top, ..body])
+  el(
+    Section,
+    attrs=[Class("card " + name), AriaLabelledby([id])],
+    [top, ..body],
+  )
 }
 
 ///|
@@ -126,7 +131,7 @@ fn device_card(lang : @ui.Locale) -> Html {
     el(Dl, [
       el(Dt, [Text(lang.text(Hostname))]),
       el(Dd, attrs=[Class("name")], [
-        el(Span, attrs=[Id(Hostname)], [Text("—")]),
+        el(Span, attrs=[Id(Hostname), Dir("auto")], [Text("—")]),
         icon_button("copy", lang.text(Copy), [Id(Copy), Disabled]),
       ]),
       el(Dt, [Text(lang.text(Uptime))]),
@@ -211,19 +216,32 @@ fn Dashboard::period_selector(self : Dashboard) -> Html {
 }
 
 ///|
-fn help_dialog(lang : @ui.Locale, scope : String) -> Html {
-  el(Dialog, attrs=[Id(Help), AriaLabelledby(HelpTitle)], [
-    div("row", [
-      el(H2, attrs=[Id(HelpTitle)], [Text(lang.text(Help))]),
-      icon_button("x", lang.text(Close), [Commandfor(Help), Command("close")]),
-    ]),
-    el(H3, [Text(scope)]),
-    el(P, [Text(lang.text(HostInfo))]),
-    el(H3, [Text(lang.text(Interruptions))]),
-    el(P, [Text(lang.text(RecoveryInfo))]),
-    el(H3, [Text(lang.text(Trend))]),
-    el(P, [Text(lang.text(TrendInfo))]),
-  ])
+fn Dashboard::help_dialog(self : Dashboard) -> Html {
+  let lang = self.lang
+  el(
+    Dialog,
+    attrs=[Id(Help), AriaLabelledby([HelpTitle])],
+    [
+      div("row", [
+        el(H2, attrs=[Id(HelpTitle)], [Text(lang.text(Help))]),
+        icon_button("x", lang.text(Close), [Commandfor(Help), Command("close")]),
+      ]),
+      el(H3, [Text(self.scope)]),
+      el(P, [Text(lang.text(if self.router { NetworkInfo } else { HostInfo }))]),
+      ..if self.cards.contains(Throughput) {
+        [
+          el(H3, [Text(lang.text(RateTitle))]),
+          el(P, [Text(lang.text(RateInfo))]),
+        ]
+      } else {
+        []
+      },
+      el(H3, [Text(lang.text(Interruptions))]),
+      el(P, [Text(lang.text(RecoveryInfo))]),
+      el(H3, [Text(lang.text(Trend))]),
+      el(P, [Text(lang.text(TrendInfo))]),
+    ],
+  )
 }
 
 ///|
@@ -238,26 +256,23 @@ fn Dashboard::view(self : Dashboard) -> Html {
         Content("width=device-width,initial-scale=1"),
       ]),
       Void(Meta, [Name("color-scheme"), Content("light dark")]),
-      el(Title, [Text(lang.text(PageTitle))]),
+      el(Title, [
+        Text(
+          if self.router {
+            lang.text(NetworkOverview) + " · OpenLepus OS"
+          } else {
+            lang.text(PageTitle)
+          },
+        ),
+      ]),
       Void(Link, [Rel("icon"), Href("/mark.webp"), Type("image/webp")]),
       Void(Link, [Rel("stylesheet"), Href("/style.css")]),
       el(Script, attrs=[Type("module"), Src("/bridge.js")], []),
     ]),
     el(Body, [
       header(lang, self.scope),
-      el(Main, attrs=[Class("wrap")], [
-        div("heading row", [
-          el(Div, attrs=[Class("title"), Id(Status), DataState("loading")], [
-            el(H1, [Text(lang.text(Overview))]),
-            el(Span, attrs=[Id(Feedback), Role("status")], [
-              Text(lang.text(Loading)),
-            ]),
-          ]),
-          el(Span, attrs=[Id(Updated)], []),
-        ]),
-        div("dashboard", self.cards.map(card => self.render_card(card))),
-      ]),
-      help_dialog(lang, self.scope),
+      el(Main, attrs=[Class("wrap")], [self.status_bar(), self.content()]),
+      self.help_dialog(),
     ]),
   ])
 }
@@ -266,12 +281,13 @@ fn Dashboard::view(self : Dashboard) -> Html {
 pub fn Profile::html(
   self : Profile,
   lang~ : @ui.Locale = ZhCN,
-  cards~ : Array[@ui.Card] = @ui.card_library(),
+  cards? : Array[@ui.Card],
 ) -> String {
   let periods = @ui.trend_windows_seconds()
   let page : Dashboard = {
     lang,
-    cards: self.compose(cards),
+    cards: self.compose(cards.unwrap_or(@ui.card_library())),
+    router: cards is None && self is (Router | System),
     scope: match self {
       Router | System => lang.text(Admin)
       Guest => lang.text(Guest)

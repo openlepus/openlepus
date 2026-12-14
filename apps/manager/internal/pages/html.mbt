@@ -15,6 +15,10 @@ priv enum Tag {
   Progress
   Script
   Template
+  Details
+  Summary
+  Ul
+  Li
   Form
   Style
   A
@@ -55,6 +59,10 @@ fn Tag::name(self : Tag) -> String {
     Progress => "progress"
     Script => "script"
     Template => "template"
+    Details => "details"
+    Summary => "summary"
+    Ul => "ul"
+    Li => "li"
     Style => "style"
     A => "a"
     Body => "body"
@@ -108,6 +116,7 @@ priv enum Attr {
   Id(@ui.Element)
   Class(String)
   Lang(String)
+  Dir(String)
   Charset(String)
   Name(String)
   Content(String)
@@ -123,7 +132,7 @@ priv enum Attr {
   Title(String)
   Role(String)
   AriaLabel(String)
-  AriaLabelledby(@ui.Element)
+  AriaLabelledby(Array[@ui.Element])
   AriaValuetext(String)
   Commandfor(@ui.Element)
   Command(String)
@@ -150,7 +159,6 @@ priv enum Attr {
   Cx(Int32)
   Cy(Int32)
   R(Int32)
-  PathData(String)
   PathLength(Int32)
   X1(Int32)
   Y1(Int32)
@@ -186,6 +194,7 @@ fn Attr::write(self : Attr, out : StringBuilder) -> Unit {
     Id(v) => ("id", v.id())
     Class(v) => ("class", v)
     Lang(v) => ("lang", v)
+    Dir(v) => ("dir", v)
     Charset(v) => ("charset", v)
     Name(v) => ("name", v)
     Content(v) => ("content", v)
@@ -201,7 +210,7 @@ fn Attr::write(self : Attr, out : StringBuilder) -> Unit {
     Title(v) => ("title", v)
     Role(v) => ("role", v)
     AriaLabel(v) => ("aria-label", v)
-    AriaLabelledby(v) => ("aria-labelledby", v.id())
+    AriaLabelledby(ids) => ("aria-labelledby", ids.map(id => id.id()).join(" "))
     AriaValuetext(v) => ("aria-valuetext", v)
     Commandfor(v) => ("commandfor", v.id())
     Command(v) => ("command", v)
@@ -228,7 +237,6 @@ fn Attr::write(self : Attr, out : StringBuilder) -> Unit {
     Cx(v) => ("cx", v.to_string())
     Cy(v) => ("cy", v.to_string())
     R(v) => ("r", v.to_string())
-    PathData(v) => ("d", v)
     PathLength(v) => ("pathLength", v.to_string())
     X1(v) => ("x1", v.to_string())
     Y1(v) => ("y1", v.to_string())

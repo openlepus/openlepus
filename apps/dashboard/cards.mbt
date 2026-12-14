@@ -3,6 +3,7 @@
 /// subscription and register their own observers just once, before connect.
 fn mount(card : @ui.Card) -> Unit {
   match card {
+    Throughput => bind_traffic()
     Interface(Wan) => {
       ignore(
         readings.network(net => net.online, online => {
@@ -95,6 +96,11 @@ fn display_trend(sample : @model.SystemStatus) -> Unit {
 
 ///|
 fn bind_clients() -> Unit {
+  on_click(LeaseToggle, () => {
+    all_leases.val = !all_leases.val
+    attr(LeaseToggle, "aria-expanded", all_leases.val.to_string())
+    text(LeaseToggle, if all_leases.val { tr(Collapse) } else { tr(ShowAll) })
+  })
   ignore(
     readings.network(net => net.health, health => {
       text(ServiceHealth, locale.val.service_notices(health))
@@ -111,6 +117,9 @@ fn bind_clients() -> Unit {
 }
 
 ///|
+let all_leases : Ref[Bool] = Ref(false)
+
+///|
 fn display_port(name : @ui.Port, port : @model.PortStatus) -> Unit {
   text(Ip(name), port.address)
   text(
@@ -121,24 +130,26 @@ fn display_port(name : @ui.Port, port : @model.PortStatus) -> Unit {
 
 ///|
 fn display_leases(leases : Array[@model.Lease], uptime : UInt64) -> Unit {
-  let devices = leases.map(l => {
-    tr(
-      Lease(
-        name=if l.name == "" { tr(Unknown) } else { l.name },
-        address=l.address,
-        mac=l.mac,
-        time=duration(count(l.expires).max(uptime) - uptime),
-      ),
+  text(LeaseCount, leases.length().to_string())
+  text(LeaseEmpty, if leases.is_empty() { tr(NoLeases) } else { "" })
+  let list = @ui.Element::Leases.id()
+  trim_rows(list, leases.length())
+  for i, lease in leases {
+    let time = duration(count(lease.expires).max(uptime) - uptime)
+    write_row(
+      list,
+      @ui.Element::LeaseRow.id(),
+      i,
+      if lease.name.is_empty() {
+        tr(Unknown)
+      } else {
+        lease.name
+      },
+      lease.address,
+      lease.mac,
+      tr(TimeLeft(time~)),
     )
-  })
-  text(
-    Leases,
-    if devices.is_empty() {
-      tr(NoLeases)
-    } else {
-      devices.join("\n")
-    },
-  )
+  }
 }
 
 ///|

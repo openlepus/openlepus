@@ -9,6 +9,7 @@ test "capabilities select semantic cards before styling or translation" {
         assert_true(
           cards
           is [
+            Throughput,
             Interface(Wan),
             Interface(Lan),
             Clients,
@@ -19,9 +20,9 @@ test "capabilities select semantic cards before styling or translation" {
         )
         if profile is System {
           assert_true(cards is [.., Settings(System), Device, Memory, Trend])
-          assert_eq(cards.length(), 9)
+          assert_eq(cards.length(), 10)
         } else {
-          assert_eq(cards.length(), 8)
+          assert_eq(cards.length(), 9)
         }
       }
     }
@@ -59,8 +60,8 @@ test "the dashboard generates the correct scope, ranges and both palettes" {
     assert_true(guest.contains("data-range=\"\{seconds}\""))
   }
   let css = dashboard_css()
-  assert_true(css.contains("--accent:#3432e8;"))
-  assert_true(css.contains("--accent:#b6b6ff;"))
+  assert_true(css.contains("--accent:#3543e9;"))
+  assert_true(css.contains("--accent:#95adff;"))
 }
 
 ///|
@@ -128,7 +129,14 @@ test "both languages bind unique elements and expose only the profile's capabili
           guard part.split_once("\"") is Some((key, _)) else {
             fail("invalid reference")
           }
-          assert_true(ids.contains(key.to_owned()))
+          // Each ARIA ID reference must resolve, including names composed
+          // from both a disclosure action and its section heading.
+          assert_false(key.is_empty())
+          for id in key.split(" ") {
+            if !ids.contains(id.to_owned()) {
+              fail("\{attr} refers to missing id \{id} in \{filename}")
+            }
+          }
         }
       }
       let router = profile is (Router | System)

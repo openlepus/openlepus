@@ -40,3 +40,26 @@ fn memory(bytes : UInt64) -> String {
     (bytes % unit * 100UL + unit / 2UL) / unit
   "\{hundredths / 100UL}.\{two(hundredths % 100UL)} \{label}"
 }
+
+///|
+/// Decimal bit rates are distinct from binary byte totals. Round only
+/// after choosing the display unit and keep the unit out of the numeral.
+fn bitrate(bps : Double) -> (String, String) {
+  let units = ["bit/s", "kbit/s", "Mbit/s", "Gbit/s", "Tbit/s"]
+  let mut unit = 0
+  let mut value = bps
+  // Promote a rounded 1000.00 to 1.00 in the next SI unit.
+  while (value * 100.0).round() >= 1000.0 * 100.0 && unit + 1 < units.length() {
+    value /= 1000.0
+    unit += 1
+  }
+  let n = (value * 100.0).round().to_uint64()
+  let number = if n == 0UL && bps > 0.0 {
+    "<0.01"
+  } else if unit == 0 && n % 100UL == 0UL {
+    (n / 100UL).to_string()
+  } else {
+    "\{n / 100UL}.\{two(n % 100UL)}"
+  }
+  (number, units[unit])
+}

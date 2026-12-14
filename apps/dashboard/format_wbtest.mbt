@@ -8,6 +8,16 @@ test "memory values retain units across range boundaries" {
 }
 
 ///|
+test "WAN rates distinguish measured idle, tiny rates and decimal unit boundaries" {
+  assert_eq(bitrate(0.0), ("0", "bit/s"))
+  assert_eq(bitrate(0.001), ("<0.01", "bit/s"))
+  assert_eq(bitrate(999.994), ("999.99", "bit/s"))
+  assert_eq(bitrate(999.996), ("1.00", "kbit/s"))
+  assert_eq(bitrate(63720000.0), ("63.72", "Mbit/s"))
+  assert_eq(bitrate(2500000000.0), ("2.50", "Gbit/s"))
+}
+
+///|
 test "uptime rolls over at midnight" {
   assert_eq(duration(125UL), "00:02:05")
   assert_eq(duration(86399UL), "23:59:59")

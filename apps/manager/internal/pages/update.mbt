@@ -1,12 +1,11 @@
 ///|
 fn update_card(lang : @ui.Locale) -> Html {
-  div("card ports leases settings", [
+  div("card settings", [
     div("row", [
-      network_heading(lang.text(Update), "M4 16v4h16v-4 M12 16V4 M6 10l6-6 6 6"),
-      el(Span, attrs=[Id(Release)], [Text(lang.text(VersionLoading))]),
+      network_heading(lang.text(Update), "upload", editor=System),
       editor_toggle(lang, System, lang.text(Update)),
     ]),
-    el(Span, attrs=[Id(Maintenance), Role("status")], []),
+    el(Span, attrs=[Id(Release)], [Text(lang.text(VersionLoading))]),
     el(Div, attrs=[Id(Panel(System)), Class("editor")], [
       el(Span, attrs=[Id(UpdateHint)], [Text(lang.text(UpdateInfo))]),
       image_picker(lang),
@@ -61,9 +60,18 @@ fn image_picker(lang : @ui.Locale) -> Html {
       attrs=[
         Id(Firmware(UploadProgress)),
         Hidden,
-        AriaLabel(if lang == En { "Upload" } else { "上传进度" }),
+        AriaLabel(lang.text(UploadBar)),
       ],
       [],
     ),
   ])
+}
+
+///|
+fn write_progress(lang : @ui.Locale) -> Html {
+  el(
+    Progress,
+    attrs=[Id(Firmware(WriteProgress)), Hidden, AriaLabel(lang.text(WriteBar))],
+    [],
+  )
 }

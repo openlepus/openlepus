@@ -42,8 +42,10 @@ jobs:
         run: |
           moon test --target wasm-gc --deny-warn
           moon build apps/dashboard --target wasm-gc --deny-warn
-      - name: Check dashboard recovery and independent browser subscriptions
+          moon run apps/manager/build_pages --target native
+      - name: Check dashboard recovery, subscriptions and responsive interactions
         run: |
           npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
           node --check tests/e2e/guest.test.mjs
           node --test tests/e2e/dashboard.test.mjs
+          node --test tests/e2e/interface.test.mjs

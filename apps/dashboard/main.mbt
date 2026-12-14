@@ -79,7 +79,19 @@ fn apply(effect : @subscription.Effect) -> Unit {
         status("fresh", note)
       } else {
         chart.history.interrupt()
+        traffic.history.interrupted = true
         if has_reading.val {
+          if has(Link(Wan)) {
+            text(Link(Wan), tr(LastKnown))
+            attr(Link(Wan), "data-state", "unknown")
+          }
+          if has(WifiState) {
+            text(WifiState, tr(LastKnown))
+            attr(WifiState, "data-state", "unknown")
+          }
+          if has(TrafficWhen) && traffic.held is None {
+            text(TrafficWhen, tr(LastKnown))
+          }
           status("stale", tr(Stale))
         } else {
           status("unavailable", tr(Retry))
@@ -110,6 +122,19 @@ fn main {
   }
   topics.append(@ui.page_topics(cards))
   active.val = Some(@subscription.Client::new(apply))
+  if has(Resources) {
+    topics.retain(t => t != Memory)
+    on_toggle(@ui.Element::Resources.id(), open => {
+      if open && !topics.contains(Memory) {
+        topics.push(Memory)
+        client().subscribe([Memory])
+      } else if !open && topics.contains(Memory) {
+        topics.retain(t => t != Memory)
+        chart.history.interrupt()
+        client().unsubscribe([Memory])
+      }
+    })
+  }
   bind_controls()
   bind(() => client().unsubscribe(topics), () => {
     apply(Changed(None))

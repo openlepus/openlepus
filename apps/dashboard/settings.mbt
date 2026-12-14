@@ -75,6 +75,7 @@ fn update_settings(s : @model.Settings, deadline : Int32) -> Unit {
     switching.val = false
   }
   if current.val != Some(s) {
+    text(Pool, tr(Pool(first=s.first, last=s.last)))
     for field in @ui.address_fields() {
       set_value(Address(field), field.value(s))
     }
@@ -108,5 +109,5 @@ fn set_editor(editor : @ui.Editor, open : Bool) -> Unit {
     expanded.remove(editor)
   }
   attr(Toggle(editor), "aria-expanded", open.to_string())
-  text(Toggle(editor), if open { tr(Collapse) } else { tr(Settings) })
+  text(ToggleLabel(editor), if open { tr(Collapse) } else { tr(Settings) })
 }

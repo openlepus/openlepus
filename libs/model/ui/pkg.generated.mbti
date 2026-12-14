@@ -8,6 +8,8 @@ import {
 }
 
 // Values
+pub const LEASE_PREVIEW : Int32 = 3
+
 pub const PLOT_HEIGHT : Int32 = 200
 
 pub const PLOT_INTERVALS : Int32 = 4
@@ -15,6 +17,8 @@ pub const PLOT_INTERVALS : Int32 = 4
 pub const PLOT_TICKS : Int32 = 5
 
 pub const PLOT_WIDTH : Int32 = 1000
+
+pub const TRAFFIC_SECONDS : Int32 = 60
 
 pub fn actions(@model.Values?, uploading? : Bool) -> Actions
 
@@ -59,6 +63,7 @@ pub fn AddressField::value(Self, @model.Settings) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Card {
+  Throughput
   Interface(Port)
   Clients
   Settings(Editor)
@@ -68,6 +73,14 @@ pub(all) enum Card {
 }
 pub fn Card::anchor(Self) -> Element
 pub fn Card::topics(Self) -> Array[@model.Topic]
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Direction {
+  Download
+  Upload
+}
+pub fn Direction::name(Self) -> String
+pub fn Direction::rate(Self, @model.WanRate) -> Double
 
 #derive(Eq, Hash, @debug.Debug)
 pub(all) enum Editor {
@@ -80,11 +93,34 @@ pub(all) enum Editor {
 pub(all) enum Element {
   Firmware(FirmwareElement)
   Toggle(Editor)
+  ToggleLabel(Editor)
+  EditorTitle(Editor)
   Panel(Editor)
   Address(AddressField)
   Link(Port)
   Ip(Port)
   Flow(Port)
+  Rate(Direction)
+  RateUnit(Direction)
+  Trace(Direction)
+  Shade(Direction)
+  Wash(Direction)
+  TrafficPlot
+  TrafficScale
+  TrafficEmpty
+  TrafficPause
+  TrafficWhen
+  TrafficCursor
+  TrafficSpan
+  Resources
+  LeaseRow
+  LeaseCount
+  LeaseEmpty
+  LeaseToggle
+  Pool
+  Review(Editor)
+  Remaining(Editor)
+  Live
   Heading(String)
   Range(Int32)
   Tick(Int32)
@@ -162,6 +198,7 @@ pub(all) enum FirmwareElement {
   Repair
   UpdateResult
   UploadProgress
+  WriteProgress
 }
 pub fn FirmwareElement::id(Self) -> String
 
@@ -209,6 +246,26 @@ pub(all) enum Message {
   TrendInfo
   PageTitle
   Overview
+  NetworkOverview
+  NetworkInfo
+  Live
+  Resources
+  RateTitle
+  RateInfo
+  RateLabel(Direction)
+  InspectRate
+  PauseTraffic
+  ResumeTraffic
+  NoRate
+  RateSpan(seconds~ : String)
+  Current
+  Paused
+  TimeLeft(time~ : String)
+  ShowAll
+  LastKnown
+  Pool(first~ : String, last~ : String)
+  Review(Editor)
+  DeadlineShort(seconds~ : String)
   Loading
   Admin
   Guest
@@ -256,12 +313,14 @@ pub(all) enum Message {
   Cancel
   Choose
   Uploading
+  UploadBar
+  WriteBar
   Recovery
   Trial
   Confirmed
   UpdateDeadline(seconds~ : String)
   RecoveryHint
-  Deadline(seconds~ : String)
+  Deadline
   Saved
   Restored
   Collapse
@@ -274,7 +333,6 @@ pub(all) enum Message {
   Offline
   Traffic(rx~ : String, tx~ : String)
   Unknown
-  Lease(name~ : String, address~ : String, mac~ : String, time~ : String)
   NoLeases
   Copied
   CopyFailed

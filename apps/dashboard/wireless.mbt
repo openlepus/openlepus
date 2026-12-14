@@ -58,6 +58,7 @@ fn display_wireless(state : @model.WirelessStatus?) -> Unit {
   guard state is Some(s) else {
     wireless_state.val = None
     text(WifiState, tr(WifiUnknown))
+    attr(WifiState, "data-state", "unknown")
     text(WifiClients, "—")
     text(WifiName, "—")
     text(@ui.wireless_trial.result, "")
@@ -78,6 +79,7 @@ fn display_wireless(state : @model.WirelessStatus?) -> Unit {
     set_value(WifiPassword, "")
   }
   text(WifiState, if s.enabled { tr(Enabled) } else { tr(Disabled) })
+  attr(WifiState, "data-state", if s.enabled { "up" } else { "down" })
   text(WifiName, s.ssid)
   text(
     WifiClients,

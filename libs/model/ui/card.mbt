@@ -3,6 +3,7 @@
 /// target. Per-device data, browser state, labels and styling stay outside.
 #derive(Eq, Debug)
 pub(all) enum Card {
+  Throughput
   Interface(Port)
   Clients
   Settings(Editor)
@@ -16,6 +17,7 @@ pub(all) enum Card {
 /// A page can use either port, either network editor or the trend on its own.
 pub fn card_library() -> Array[Card] {
   [
+    Throughput,
     Interface(Wan),
     Interface(Lan),
     Clients,
@@ -32,6 +34,7 @@ pub fn card_library() -> Array[Card] {
 /// Use a required, typed element in the card as its mount point.
 pub fn Card::anchor(self : Card) -> Element {
   match self {
+    Throughput => TrafficPlot
     Interface(port) => Link(port)
     Clients => Leases
     Settings(editor) => Panel(editor)
@@ -46,7 +49,7 @@ pub fn Card::anchor(self : Card) -> Element {
 /// uptime to separate samples from different machines and restarts.
 pub fn Card::topics(self : Card) -> Array[@model.Topic] {
   match self {
-    Interface(_) => [Network]
+    Throughput | Interface(_) => [Network]
     Clients => [Network, Uptime]
     Settings(_) => [Network, Uptime, Maintenance]
     Device => [Hostname, Uptime]

@@ -85,3 +85,20 @@ fn dom_percent(id : String, property : String, value : Double) -> Unit = "browse
 fn percent_style(id : @ui.Element, property : String, value : Double) -> Unit {
   dom_percent(id.id(), property, value)
 }
+
+///|
+fn trim_rows(id : String, count : Int32) -> Unit = "browser" "trimRows"
+
+///|
+fn write_row(
+  list : String,
+  template : String,
+  index : Int32,
+  name : String,
+  address : String,
+  mac : String,
+  remaining : String,
+) -> Unit = "browser" "writeRow"
+
+///|
+fn on_toggle(id : String, changed : FuncRef[(Bool) -> Unit]) -> Unit = "browser" "onToggle"
