@@ -1,0 +1,5 @@
+import {
+  "justjavac/http_parser",
+}
+
+pkgtype(kind: "executable")
