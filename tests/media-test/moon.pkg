@@ -1,0 +1,9 @@
+import {
+  "openlepus/installer",
+}
+
+pkgtype(kind: "executable")
+
+options(
+  "native-stub": [ "host.c" ],
+)

@@ -1,0 +1,10 @@
+import {
+  "justjavac/http_parser",
+  "openlepus/model/rescue",
+}
+
+pkgtype(kind: "executable")
+
+options(
+  "native-stub": [ "host.c" ],
+)

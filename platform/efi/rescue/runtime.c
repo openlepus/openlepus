@@ -1,0 +1,125 @@
+// Freestanding Native runtime adapter. Firmware owns the heap until
+// ResetSystem. Account for requested payload bytes, excluding bookkeeping and
+// EFI overhead.
+#include <efi.h>
+#define HEAP_LIMIT (64 * 1024)
+static EFI_SYSTEM_TABLE *st;
+EFI_BOOT_SERVICES *boot_services(void) { return st->BootServices; }
+extern int main(int, char **);
+extern void moonbit_allocator_init(void);
+void moonbit_runtime_init(int ac, char **av) { moonbit_allocator_init(); }
+void moonbit_eprintln(void *s) {
+  st->ConOut->OutputString(st->ConOut, L"OpenLepus Rescue: runtime error\r\n");
+}
+_Noreturn void moonbit_panic(void) {
+  st->ConOut->OutputString(st->ConOut, L"OpenLepus Rescue: fatal error\r\n");
+  st->RuntimeServices->ResetSystem(EfiResetShutdown, EFI_ABORTED, 0, 0);
+  for (;;) {
+  }
+}
+static UINTN live, peak, calls;
+static void show(UINTN val) {
+  CHAR16 text[] = L"0000000000\r\n";
+  for (int i = 9; i >= 0; --i) {
+    text[i] = 48 + (val % 10);
+    val /= 10;
+  }
+  st->ConOut->OutputString(st->ConOut, text);
+}
+void *malloc(UINTN n) {
+  UINTN *p = 0;
+  if (n > HEAP_LIMIT - live ||
+      st->BootServices->AllocatePool(EfiLoaderData, n + 16, (void **)&p))
+    moonbit_panic();
+  p[0] = n;
+  live += n;
+  calls++;
+  if (live > peak)
+    peak = live;
+  return p + 2;
+}
+void free(void *p) {
+  if (p) {
+    UINTN *base = (UINTN *)p - 2;
+    live -= base[0];
+    if (st->BootServices->FreePool(base))
+      moonbit_panic();
+  }
+}
+void *memset(void *p, int c, UINTN n) {
+  st->BootServices->SetMem(p, n, c);
+  return p;
+}
+void *memmove(void *p, const void *q, UINTN n) {
+  st->BootServices->CopyMem(p, (void *)q, n);
+  return p;
+}
+void *memcpy(void *p, const void *q, UINTN n) { return memmove(p, q, n); }
+int memcmp(const void *p, const void *q, UINTN n) {
+  const UINT8 *a = p, *b = q;
+  while (n--) {
+    if (*a != *b)
+      return *a - *b;
+    a++;
+    b++;
+  }
+  return 0;
+}
+int printf(const char *f, ...) {
+  moonbit_panic();
+  return 0;
+}
+EFI_STATUS efi_main(EFI_HANDLE h, EFI_SYSTEM_TABLE *t) {
+  st = t;
+#ifdef OPENLEPUS_RESCUE
+  extern void network_init(EFI_SYSTEM_TABLE *);
+  network_init(t);
+  main(0, 0);
+  moonbit_panic();
+#else
+  t->ConOut->OutputString(t->ConOut, L"PROBE START\r\n");
+  if (main(0, 0))
+    moonbit_panic();
+  t->ConOut->OutputString(t->ConOut, L"peak bytes ");
+  show(peak);
+  t->ConOut->OutputString(t->ConOut, L"live bytes ");
+  show(live);
+  t->ConOut->OutputString(t->ConOut, L"allocations ");
+  show(calls);
+  if (!peak || live > 1024)
+    moonbit_panic();
+  t->ConOut->OutputString(t->ConOut, L"PROBE PASS\r\n");
+  t->RuntimeServices->ResetSystem(EfiResetShutdown, EFI_SUCCESS, 0, 0);
+  return EFI_SUCCESS;
+#endif
+}
+int hash_random_length(unsigned char *);
+int moonbit_rt_get_random(unsigned char *p) {
+  EFI_GUID id = EFI_RNG_PROTOCOL_GUID;
+  EFI_RNG_PROTOCOL *r = 0;
+  if (st->BootServices->LocateProtocol(&id, 0, (void **)&r) ||
+      r->GetRNG(r, 0, hash_random_length(p), p))
+    moonbit_panic();
+  return 0;
+}
+
+#ifdef OPENLEPUS_MEDIA_TEST
+void fixture_report(int code) {
+  st->ConOut->OutputString(st->ConOut, L"MEDIA RESULT ");
+  show(code);
+}
+#endif
+
+#ifdef OPENLEPUS_RECOVERY
+void restart_board(void) {
+  extern void drain_network(void);
+  drain_network();
+  extern UINTN upload_peak(void);
+  st->ConOut->OutputString(st->ConOut, L"Rescue upload pages bytes ");
+  show(upload_peak());
+  st->ConOut->OutputString(st->ConOut, L"Rescue peak heap ");
+  show(peak);
+  st->RuntimeServices->ResetSystem(EfiResetCold, EFI_SUCCESS, 0, 0);
+  moonbit_panic();
+}
+#endif

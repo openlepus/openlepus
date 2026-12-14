@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Rebuild the isolated virt firmware from pinned sources. Never access a host disk device.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+root=$PWD
+target=rescue
+case ${1:-} in
+  --direct) target=direct ;;
+  --recovery) target=recovery; umask 077 ;;
+  --media-test) target=media-test; umask 077 ;;
+  "") ;;
+  *) exit 2 ;;
+esac
+home=${MOON_HOME:-$HOME/.moon}
+export CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}
+tools/efi-headers.sh
+cache=$root/_build/rescue-cache
+mkdir -p "$cache"
+out=$(mktemp -d "$root/_build/rescue-build.XXXXXXXX")
+trap 'rm -rf "$out"' EXIT
+fetch_source() {
+  local file=$cache/$1
+  if [[ ! -f $file ]]; then
+    curl -fsSL --retry 3 "$2" -o "$out/$1"
+    echo "$3  $out/$1" | sha256sum -c -
+    mv "$out/$1" "$file"
+  fi
+  echo "$3  $file" | sha256sum -c -
+}
+fetch_source parser.zip https://download.mooncakes.io/user/justjavac/http_parser/0.1.0.zip 58a65c89c8c793ad7212ee48f3b7893c29da37816b019ff7f537ad883dfe6a83
+fetch_source lwip.tar.gz https://codeload.github.com/lwip-tcpip/lwip/tar.gz/77dcd25a72509eb83f72b033d219b1d40cd8eb95 85a09ebe68c260d4876e800220588e5a0b624266c994cc25da978210c2813f14
+fetch_source u-boot.tar.gz https://codeload.github.com/u-boot/u-boot/tar.gz/5508406582f6f7120dce0c4b3059819a41788db2 9af5655e09851ece729f4bcdf36ab0c3617dbbbd2ea9f54afa3e1b01b1d589d9
+mkdir -p "$out"/{shared,lwip,u-boot,obj}
+cp -r libs/model/{moon.mod,rescue} "$out/shared/"
+tar -C "$out/u-boot" -xzf "$cache/u-boot.tar.gz" --strip-components=1
+cc=(clang -target aarch64-windows-msvc -ffreestanding -fno-stack-protector -ffunction-sections -Oz
+    -DMOONBIT_NATIVE_NO_SYS_HEADER -I "$home/include"
+    -I_build/efi/usr/include/efi -I_build/efi/usr/include/efi/aarch64)
+"${cc[@]}" -c "$home/lib/runtime/runtime.c" -o "$out/obj/sdk.obj"
+if [[ $target == media-test || $target == recovery ]]; then
+  source tools/installer-efi.sh
+fi
+if [[ $target != media-test ]]; then
+  cc+=(-DOPENLEPUS_RESCUE)
+  cp -r apps/rescue/server "$out/"
+  unzip -q "$cache/parser.zip" -d "$out/parser"
+  if [[ $target == recovery ]]; then
+    echo 'members = ["./server", "./parser", "./shared", "./installer", "./proton_rsa", "./proton_pki"]' > "$out/moon.work"
+    sed -i '/^import {/a\  "openlepus/installer@0.0.1",' "$out/server/moon.mod"
+    sed -i '/^import {/a\  "openlepus/installer",' "$out/server/moon.pkg"
+    rm "$out/server/readonly.mbt"
+    cp apps/rescue/upload/upload.mbt "$out/server/"
+    cat apps/rescue/upload/host.c >> "$out/server/host.c"
+    moon build apps/dashboard/recovery --target wasm-gc --release --deny-warn
+    export OPENLEPUS_RECOVERY_UI=1
+  else
+    unset OPENLEPUS_RECOVERY_UI
+    echo 'members = ["./server", "./parser", "./shared"]' > "$out/moon.work"
+  fi
+  moon run apps/manager/rescue_pages --target native > "$out/server/pages.mbt"
+  moon -C "$out" build server --target native --release --deny-warn
+  build=$out/_build/native/release/build/openlepus/firmware
+  printf 'GET /en HTTP/1.1\r\nHost: lab\r\n\r\n' | "$build/firmware.exe" > "$out/response"
+  grep -Fq 'No system disk detected' "$out/response"
+  tar -C "$out/lwip" -xzf "$cache/lwip.tar.gz" --strip-components=1
+  for src in "$build/firmware.c" platform/efi/rescue/{runtime,bytes,media}.c; do
+    "${cc[@]}" -c "$src" -o "$out/obj/$(basename "$src" .c).obj"
+  done
+  lwip=$out/lwip/src
+  for src in platform/efi/rescue/network.c "$lwip"/core/{init,def,inet_chksum,ip,mem,memp,netif,pbuf,stats,sys,tcp,tcp_in,tcp_out,timeouts}.c \
+    "$lwip"/core/ipv4/{etharp,ip4,ip4_addr}.c "$lwip/netif/ethernet.c"; do
+    "${cc[@]}" -Iplatform/efi/port -I"$lwip/include" -c "$src" -o "$out/obj/$(basename "$src" .c).obj"
+  done
+fi
+patch -d "$out/u-boot" -p1 < platform/uboot/rescue.patch
+cd "$out/u-boot"
+lld-link /nodefaultlib /entry:efi_main /subsystem:efi_application /opt:ref /out:cmd/rescue-snp.efi "$out"/obj/*.obj
+make -s qemu_arm64_defconfig
+if [[ $target == direct || $target == recovery ]]; then
+  cp "$root/platform/uboot/olmedia.c" cmd/
+  echo 'obj-y += olmedia.o' >> cmd/Makefile
+  cat "$root/platform/uboot/ab.env" >> board/emulation/qemu-arm/qemu-arm.env
+  scripts/config --enable CMD_HASH --enable HASH_VERIFY --set-str BOOTCOMMAND 'run ol_scan' --set-val BOOTDELAY 0
+else
+  scripts/config --set-str BOOTCOMMAND 'bootefi rescue' --set-val BOOTDELAY 0
+fi
+make -s olddefconfig
+make -s -j"${JOBS:-4}"
+stat -c '%n %s bytes' cmd/rescue-snp.efi u-boot.bin
+mv u-boot.bin "$root/_build/$target.bin"

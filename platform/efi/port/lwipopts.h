@@ -1,0 +1,26 @@
+#define NO_SYS 1
+#define LWIP_SOCKET 0
+#define LWIP_NETCONN 0
+#define LWIP_IPV6 0
+#define LWIP_UDP 0
+#define LWIP_DNS 0
+#define LWIP_ICMP 0
+#define LWIP_STATS 0
+#define LWIP_NETIF_HOSTNAME 0
+#define LWIP_SINGLE_NETIF 1
+#define LWIP_NETIF_TX_SINGLE_PBUF 1
+#define IP_REASSEMBLY 0
+#define IP_FRAG 0
+#define MEM_ALIGNMENT 8
+#define MEM_SIZE 65536
+#define TCP_MSS 1460
+#define TCP_WND 8192
+#ifdef OPENLEPUS_RECOVERY
+#define TCP_SND_BUF 16384
+#else
+#define TCP_SND_BUF 8192
+#endif
+#define MEMP_NUM_TCP_PCB 24
+#define TCP_QUEUE_OOSEQ 0
+#define SYS_LIGHTWEIGHT_PROT 0
+#define MEMP_NUM_TCP_SEG 48
