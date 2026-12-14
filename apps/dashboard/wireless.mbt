@@ -3,43 +3,64 @@ let wireless_state : Ref[@model.WirelessStatus?] = { val: None, }
 
 ///|
 fn bind_wireless() -> Unit {
-  disabled("wifi-apply", true)
-  disabled("wifi-confirm", true)
-  on_click("wifi-apply", () => {
-    let settings : @model.WirelessSettings = {
-      ssid: value("wifi-ssid"),
-      enabled: checked("wifi-enabled"),
-      password: value("wifi-password"),
-    }
-    if settings.problem() is Some(problem) {
-      text("wifi-result", tr(problem))
-      return
-    }
-    set_value("wifi-password", "")
-    submit("/api/v1/wireless", settings.encode(), msg => {
-      text("wifi-result", if msg == "" { tr("lost") } else { msg })
-    })
-  })
-  on_click("wifi-confirm", () => {
-    if wireless_state.val is Some(s) && s.deadline > 0 {
-      submit("/api/v1/wireless/confirm", s.deadline.to_string(), msg => {
-        text("wifi-result", if msg == "" { tr("lost") } else { msg })
-      })
-    }
-  })
+  bind_trial(
+    @ui.wireless_trial,
+    queued=active => {
+      let notice = wireless_state.val.map(s => s.notice).unwrap_or(Unknown)
+      text(
+        @ui.wireless_trial.result,
+        if active {
+          tr(WifiApplying)
+        } else {
+          tr(Notice(notice))
+        },
+      )
+    },
+    toggle=() => toggle_editor(Wireless),
+    apply=() => {
+      let settings : @model.WirelessSettings = {
+        ssid: value(WifiSsid),
+        enabled: checked(WifiEnabled),
+        password: value(WifiPassword),
+      }
+      if settings.problem() is Some(problem) {
+        text(@ui.wireless_trial.result, tr(Problem(problem)))
+        return
+      }
+      set_value(WifiPassword, "")
+      submit(
+        @ui.wireless_trial.action(Apply),
+        settings.encode(),
+        wireless_reply,
+      )
+    },
+    confirm=() => {
+      if wireless_state.val is Some(s) && s.deadline > 0 {
+        submit(
+          @ui.wireless_trial.action(Confirm),
+          s.deadline.to_string(),
+          wireless_reply,
+        )
+      }
+    },
+  )
 }
 
 ///|
-fn display_wireless(state : @model.WirelessStatus?, uptime : UInt64) -> Unit {
+let wireless_reply : FuncRef[(Bool, String) -> Unit] = (ok, msg) => {
+  if !ok {
+    text(@ui.wireless_trial.result, if msg == "" { tr(Lost) } else { msg })
+  }
+}
+
+///|
+fn display_wireless(state : @model.WirelessStatus?) -> Unit {
   guard state is Some(s) else {
-    disabled("wifi-toggle", false)
     wireless_state.val = None
-    text("wifi-state", tr("wifi_unknown"))
-    text("wifi-clients", "—")
-    text("wifi-name", "—")
-    text("wifi-result", "")
-    disabled("wifi-apply", true)
-    disabled("wifi-confirm", true)
+    text(WifiState, tr(WifiUnknown))
+    text(WifiClients, "—")
+    text(WifiName, "—")
+    text(@ui.wireless_trial.result, "")
     return
   }
   let old = wireless_state.val
@@ -52,37 +73,29 @@ fn display_wireless(state : @model.WirelessStatus?, uptime : UInt64) -> Unit {
         last.deadline != s.deadline
       )
     ) {
-    set_value("wifi-ssid", s.ssid)
-    set_checked("wifi-enabled", s.enabled)
-    set_value("wifi-password", "")
+    set_value(WifiSsid, s.ssid)
+    set_checked(WifiEnabled, s.enabled)
+    set_value(WifiPassword, "")
   }
-  text("wifi-state", if s.enabled { tr("enabled") } else { tr("disabled") })
-  text("wifi-name", s.ssid)
+  text(WifiState, if s.enabled { tr(Enabled) } else { tr(Disabled) })
+  text(WifiName, s.ssid)
   text(
-    "wifi-clients",
+    WifiClients,
     if s.stations.is_empty() {
-      tr("no_clients")
+      tr(NoClients)
     } else {
-      tr("connected") + s.stations.join(" · ")
+      tr(Connected) + s.stations.join(" · ")
     },
   )
-  if s.deadline > 0 {
-    set_editor("wifi", true)
-    text(
-      "wifi-result",
-      tr("deadline", params={
-        "seconds": (s.deadline - uptime.to_int()).max(0).to_string(),
-      }),
-    )
-  } else if old is None ||
+  if s.deadline == 0 &&
     (
-      old is Some(last) &&
-      (last.notice != s.notice || last.deadline != s.deadline)
+      old is None ||
+      (
+        old is Some(last) &&
+        (last.notice != s.notice || last.deadline != s.deadline)
+      )
     ) {
-    text("wifi-result", if s.notice == "" { "" } else { tr(s.notice) })
+    text(@ui.wireless_trial.result, tr(Notice(s.notice)))
   }
-  disabled("wifi-toggle", s.deadline > 0)
-  disabled("wifi-apply", s.deadline > 0)
-  disabled("wifi-confirm", s.deadline == 0)
   wireless_state.val = state
 }

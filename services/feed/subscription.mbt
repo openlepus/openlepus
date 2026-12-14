@@ -1,7 +1,16 @@
 ///|
+#derive(Eq)
+priv enum Source {
+  Events
+  Host
+  Network
+}
+
+///|
 /// Keep a single latest sample. Compare against the last *delivered* values
 /// rather than a previous poll, so slow readers do not lose intervening changes.
 priv struct Mailbox {
+  mut source : Source
   ready : @async.Cond
   mut pending : Reading
   mut previous : @model.Values?
@@ -34,7 +43,12 @@ pub fn Hub::connect(self : Hub) -> Subscription {
     hub: self,
     id: self.next_id,
     topics: @set.Set([]),
-    mailbox: { ready: @async.Cond(), pending: Waiting, previous: None, },
+    mailbox: {
+      ready: @async.Cond(),
+      pending: Waiting,
+      previous: None,
+      source: Events,
+    },
     revision: 0UL,
     closed: false,
   }
@@ -48,6 +62,7 @@ pub fn Subscription::apply(
 ) -> Unit {
   guard !self.closed else { return }
   let before = self.topics.length()
+  let network_active = self.hub.wants_network()
   match command {
     Subscribe(topics) =>
       for topic in topics {
@@ -70,10 +85,34 @@ pub fn Subscription::apply(
     self.mailbox.pending = Waiting
     return
   }
+  self.mailbox.source = if self.topics.contains(Network) {
+    Network
+  } else if self.topics.length() == 1 && self.topics.contains(Maintenance) {
+    Events
+  } else {
+    Host
+  }
   if before == 0 {
     self.hub.attach(self.id, self.mailbox)
   }
-  self.mailbox.offer(self.hub.latest())
+  if self.mailbox.source == Events {
+    self.mailbox.offer(EventsOnly)
+    return
+  }
+  let latest = self.hub.latest()
+  if latest is EventsOnly ||
+    (
+      self.mailbox.source == Network &&
+      latest is Sample(_, _) &&
+      (!network_active || latest is Sample(_, None))
+    ) {
+    // The cached reading may predate a period without network subscribers.
+    // Wait for a fresh view instead of reporting a false outage.
+    self.mailbox.pending = Waiting
+    self.hub.invalidate()
+    return
+  }
+  self.mailbox.offer(latest)
 }
 
 ///|
@@ -93,17 +132,36 @@ pub fn Subscription::close(self : Subscription) -> Unit {
 /// Wait for this client's next message. Only one writer should drain a client.
 pub async fn Subscription::next(self : Subscription) -> @model.Frame {
   while !self.closed && self.mailbox.pending is Waiting {
+    if self.mailbox.previous is Some(last) &&
+      last.maintenance is Some(stage) &&
+      stage != self.hub.maintenance {
+      return self.deliver({ ..last, maintenance: Some(self.hub.maintenance), })
+    }
     self.mailbox.ready.wait()
   }
   guard !self.closed else { fail("subscription closed") }
   let reading = self.mailbox.pending
   self.mailbox.pending = Waiting
+  if reading is EventsOnly {
+    return self.deliver({
+      hostname: None,
+      uptime_seconds: None,
+      memory: None,
+      network: None,
+      maintenance: Some(self.hub.maintenance),
+    })
+  }
   guard reading is Sample(sample, network) else { return Unavailable }
   if self.topics.contains(Network) && network is None {
     self.mailbox.previous = None
     return Unavailable
   }
   let values : @model.Values = {
+    maintenance: if self.topics.contains(Maintenance) {
+      Some(self.hub.maintenance)
+    } else {
+      None
+    },
     network: if self.topics.contains(Network) {
       network
     } else {
@@ -128,6 +186,23 @@ pub async fn Subscription::next(self : Subscription) -> @model.Frame {
       None
     },
   }
+  self.deliver(values)
+}
+
+///|
+fn[T : Eq] changed(now : T?, old : T?) -> T? {
+  if now == old {
+    None
+  } else {
+    now
+  }
+}
+
+///|
+fn Subscription::deliver(
+  self : Subscription,
+  values : @model.Values,
+) -> @model.Frame {
   let previous = self.mailbox.previous
   if previous == Some(values) {
     return Heartbeat
@@ -136,25 +211,10 @@ pub async fn Subscription::next(self : Subscription) -> @model.Frame {
   self.revision += 1UL
   guard previous is Some(old) else { return Snapshot(self.revision, values) }
   Update(self.revision, {
-    network: if values.network == old.network {
-      None
-    } else {
-      values.network
-    },
-    hostname: if values.hostname == old.hostname {
-      None
-    } else {
-      values.hostname
-    },
-    uptime_seconds: if values.uptime_seconds == old.uptime_seconds {
-      None
-    } else {
-      values.uptime_seconds
-    },
-    memory: if values.memory == old.memory {
-      None
-    } else {
-      values.memory
-    },
+    network: changed(values.network, old.network),
+    hostname: changed(values.hostname, old.hostname),
+    uptime_seconds: changed(values.uptime_seconds, old.uptime_seconds),
+    memory: changed(values.memory, old.memory),
+    maintenance: changed(values.maintenance, old.maintenance),
   })
 }

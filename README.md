@@ -18,7 +18,7 @@ OpenLepus is a locally managed operating system for home routers. See who is con
 On x86-64 Linux, install the [development tools](docs/development.md) and run this command from the repository root.
 
 ```sh
-moon run tools/demo.mbtx
+tools/demo.sh
 ```
 
 Open [127.0.0.1:8787](http://127.0.0.1:8787/) in Chrome. This read-only demo shows your Linux host's memory and uptime. It leaves your network configuration untouched. Set `OPENLEPUS_PORT=0` to let the system choose a free port and use the URL printed at startup.
@@ -27,12 +27,12 @@ Open [127.0.0.1:8787](http://127.0.0.1:8787/) in Chrome. This read-only demo sho
 
 The [isolated lab](docs/testing.md) adds a router, a client and an upstream guest. It exercises features that the host demo does not expose.
 
-- **Local administration** — Inspect addresses, traffic, DHCP leases and wireless associations over HTTPS. Switch between English and Simplified Chinese.
+- **Local administration** — Watch addresses, traffic, DHCP leases, wireless associations and update progress change live over HTTPS. Switch between English and Simplified Chinese.
 - **Network changes** — Try wired or Wi-Fi settings for 30 seconds. If you lose access and cannot confirm, the router restores the previous settings.
 - **System updates** — Stream a signed update into the inactive slot. An unconfirmed trial reboots after 90 seconds.
 - **Factory reset** — Restore wired and Wi-Fi defaults while keeping device identity and both system slots. The [direct U-Boot image](docs/firmware.md#boot-and-update-rules) also preserves files in `/data`.
-- **Pre-boot recovery** — Inspect, install or repair a virtual system from the firmware even when Linux cannot start.
+- **Pre-boot recovery** — Inspect, install or repair a virtual system even when Linux cannot start. Follow disk checks and installation progress directly in the browser.
 
 ## Inside the project
 
-[Architecture](docs/architecture.md) · [Development](docs/development.md) · [System tests](docs/testing.md) · [Firmware and recovery](docs/firmware.md) · [Translations](docs/i18n.md) · [Contributing](CONTRIBUTING.md)
+[Architecture](docs/architecture.md) · [Device control plane](docs/control-plane.md) · [Reactive Web](docs/reactivity.md) · [Development](docs/development.md) · [System tests](docs/testing.md) · [Firmware and recovery](docs/firmware.md) · [Translations](docs/i18n.md) · [Contributing](CONTRIBUTING.md)

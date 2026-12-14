@@ -1,0 +1,107 @@
+///|
+async test "unknown observations never authorize writes, drift converges and stays stable" {
+  let now = Ref(0L)
+  let reachable = Ref(false)
+  let applied = Ref(0)
+  let writes = Ref(0)
+  let controller = @control.Reconciler(
+    observe=desired => {
+      if !reachable.val {
+        Unknown
+      } else if desired == applied.val {
+        Ready
+      } else {
+        Drifted
+      }
+    },
+    repair=desired => {
+      writes.val += 1
+      applied.val = desired
+    },
+    interval_ms=100,
+    clock_ms=() => now.val,
+  )
+  assert_eq(controller.check(1), Unknown)
+  assert_eq(writes.val, 0)
+  reachable.val = true
+  now.val = 100L
+  assert_eq(controller.check(1), Ready)
+  assert_eq(writes.val, 1)
+  now.val = 200L
+  assert_eq(controller.check(1), Ready)
+  assert_eq(writes.val, 1)
+  applied.val = 0
+  now.val = 300L
+  assert_eq(controller.check(1), Ready)
+  assert_eq(writes.val, 2)
+  assert_eq(controller.repairs(), 2UL)
+  controller.invalidate()
+  assert_eq(controller.check(2), Ready)
+  assert_eq(applied.val, 2)
+}
+
+///|
+async test "writing without effect cannot report success and retries are bounded" {
+  let now = Ref(0L)
+  let attempts = Ref(0)
+  let controller = @control.Reconciler(
+    observe=(_ : Unit) => Drifted,
+    repair=_ => attempts.val += 1,
+    clock_ms=() => now.val,
+  )
+  for delay in [2000L, 4000L, 8000L, 16000L, 30000L, 30000L] {
+    let old = attempts.val
+    assert_eq(controller.check(()), Drifted)
+    now.val += delay - 1L
+    assert_eq(controller.check(()), Drifted)
+    assert_eq(attempts.val, old + 1)
+    assert_eq(controller.repairs(), 0UL)
+    now.val += 1L
+  }
+}
+
+///|
+async test "a failed probe cannot issue a repair" {
+  let writes = Ref(0)
+  let controller = @control.Reconciler(
+    observe=(_ : Unit) => fail("unavailable"),
+    repair=_ => writes.val += 1,
+  )
+  assert_eq(controller.check(()), Unknown)
+  assert_eq(writes.val, 0)
+}
+
+///|
+async test "a timeout releases the owner, and a clock reset cannot stall the next probe" {
+  let now = Ref(100000L)
+  let blocked = Ref(true)
+  let calls = Ref(0)
+  let controller = @control.Reconciler(
+    observe=(_ : Unit) => {
+      calls.val += 1
+      if blocked.val {
+        @async.sleep(5000)
+      }
+      Ready
+    },
+    repair=_ => fail("unknown never authorizes repair"),
+    clock_ms=() => now.val,
+    timeout_ms=50,
+  )
+  @async.with_timeout(2000, () => {
+    @async.with_task_group(group => {
+      let first = group.spawn(() => controller.check(()))
+      while calls.val == 0 {
+        @async.pause()
+      }
+      assert_eq(controller.check(()), Unknown)
+      assert_eq(first.wait(), Unknown)
+    })
+    assert_eq(calls.val, 1)
+    blocked.val = false
+    now.val = 0L
+    assert_eq(controller.check(()), Ready)
+    assert_eq(calls.val, 2)
+    assert_eq(controller.repairs(), 0UL)
+  })
+}

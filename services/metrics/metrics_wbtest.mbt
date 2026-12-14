@@ -78,9 +78,9 @@ test "memory counters require unsigned decimal KiB and checked multiplication" {
 ///|
 async test "zero-size procfs entries yield real host metrics" {
   assert_eq(@fs.file_size("/proc/uptime"), 0L)
-  let before = parse_uptime(@fs.read_text("/proc/uptime"))
+  let before = uptime_seconds()
   let sample = collect()
-  let after = parse_uptime(@fs.read_text("/proc/uptime"))
+  let after = uptime_seconds()
   // Keep machine-specific values out of assertion output.
   assert_true(sample.uptime_seconds >= before && sample.uptime_seconds <= after)
   assert_true(

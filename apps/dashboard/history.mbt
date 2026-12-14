@@ -1,4 +1,11 @@
 ///|
+/// Keep enough samples for the longest range offered by the shared model.
+let history_limit_ms : Int64 = @ui.trend_windows_seconds()
+  .fold(init=0, (longest, seconds) => longest.max(seconds))
+  .to_int64() *
+  1000L
+
+///|
 priv struct History {
   samples : Array[Observation]
   mut hostname : String
@@ -54,7 +61,7 @@ fn History::record(
     if sample.hostname != self.hostname ||
       sample.uptime_seconds < self.uptime ||
       now_ms < last.at ||
-      now_ms - last.at > 900000L {
+      now_ms - last.at > history_limit_ms {
       samples.clear()
     } else if now_ms / 1000L == last.at / 1000L ||
       (sample.uptime_seconds == self.uptime && now_ms - last.at < 1000L) {
@@ -67,14 +74,16 @@ fn History::record(
   self.interrupted = false
   let used = sample.memory_total_bytes - sample.memory_available_bytes
   samples.push({ at: now_ms, used, gap, })
-  while samples[0].at < now_ms - 900000L {
-    ignore(samples.remove(0))
+  let cutoff = now_ms - history_limit_ms
+  if samples[0].at < cutoff {
+    // A reconnect may expire many points at once. Compact only once.
+    samples.retain(s => s.at >= cutoff)
   }
 }
 
 ///|
 /// Choose 1, 2 or 5 times a power of ten, in hundredths of the displayed unit.
-/// Center a four-step scale on the observed range, leaving room at the edges.
+/// Aim for 70% of the vertical space so rounding the step leaves headroom.
 fn history_scale(
   low : UInt64,
   high : UInt64,
@@ -88,7 +97,8 @@ fn history_scale(
   } else {
     (1.0, "B")
   }
-  let needed = (high - low).to_double() / unit * 100.0 / 2.8
+  let intervals = @ui.PLOT_INTERVALS.to_double()
+  let needed = (high - low).to_double() / unit * 100.0 / (intervals * 0.7)
   let mut step = if unit == 1.0 { 100.0 } else { 1.0 }
   while step * 10.0 < needed {
     step *= 10.0
@@ -100,9 +110,9 @@ fn history_scale(
     }
   }
   let center = (low.to_double() + high.to_double()) * 50.0 / unit
-  let bottom = ((center / step).round() - 2.0).max(0.0) * step
-  let ticks = Array::makei(5, i => {
-    let n = (bottom + (4 - i).to_double() * step).to_uint64()
+  let bottom = ((center / step).round() - intervals / 2.0).max(0.0) * step
+  let ticks = Array::makei(@ui.PLOT_TICKS, i => {
+    let n = (bottom + (@ui.PLOT_INTERVALS - i).to_double() * step).to_uint64()
     let whole = n / 100UL
     if n % 100UL == 0UL {
       "\{whole} \{label}"
@@ -119,8 +129,14 @@ fn History::plot(self : History, window_seconds : Int32) -> Plot? {
   guard samples.last() is Some(last) && window_seconds > 0 else { return None }
   let start = samples[0].at.max(last.at - window_seconds.to_int64() * 1000L)
   let span = last.at - start
-  let times = Array::makei(5, i => start + span * i.to_int64() / 4L)
-  let visible = samples.filter(s => s.at >= start)
+  let times = Array::makei(@ui.PLOT_TICKS, i => {
+    start + span * i.to_int64() / @ui.PLOT_INTERVALS.to_int64()
+  })
+  // record keeps timestamps ordered. An in-between start uses its insertion point.
+  let first = match samples.binary_search_by(s => s.at.compare(start)) {
+    Ok(i) | Err(i) => i
+  }
+  let visible = samples[first:]
   let mut low = last.used
   let mut high = last.used
   for s in visible {
@@ -128,18 +144,22 @@ fn History::plot(self : History, window_seconds : Int32) -> Plot? {
     high = high.max(s.used)
   }
   let (bottom, step, ticks) = history_scale(low, high)
-  let points : Array[Reading] = []
+  let points : Array[Reading] = Array(capacity=visible.length())
   let line = StringBuilder()
   let area = StringBuilder()
+  let width = @ui.PLOT_WIDTH.to_double()
+  let height = @ui.PLOT_HEIGHT.to_double()
+  let spacing = height / @ui.PLOT_INTERVALS.to_double()
   let mut left = 0.0
   for i, s in visible {
     let x = if span == 0L {
-      1000.0
+      width
     } else {
-      ((s.at - start).to_double() * 10000.0 / span.to_double()).round() / 10.0
+      ((s.at - start).to_double() * width * 10.0 / span.to_double()).round() /
+      10.0
     }
-    let height = (s.used.to_double() - bottom) / step * 50.0
-    let y = ((200.0 - height).clamp(min=0.0, max=200.0) * 10.0).round() / 10.0
+    let above = (s.used.to_double() - bottom) / step * spacing
+    let y = ((height - above).clamp(min=0.0, max=height) * 10.0).round() / 10.0
     let segment = if i == 0 || s.gap {
       left = x
       "M\{x} \{y}"
@@ -152,7 +172,7 @@ fn History::plot(self : History, window_seconds : Int32) -> Plot? {
     line.write_string(segment)
     area.write_string(segment)
     if i + 1 == visible.length() || visible[i + 1].gap {
-      area.write_string("V200H\{left}Z")
+      area.write_string("V\{@ui.PLOT_HEIGHT}H\{left}Z")
     }
     points.push({ x, y, at: s.at, used: s.used, })
   }

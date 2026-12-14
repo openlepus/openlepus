@@ -184,6 +184,7 @@ fn merge(last : @model.Values, next : @model.Values) -> @model.Values {
     hostname: pick(next.hostname, last.hostname),
     uptime_seconds: pick(next.uptime_seconds, last.uptime_seconds),
     network: pick(next.network, last.network),
+    maintenance: pick(next.maintenance, last.maintenance),
     memory: pick(next.memory, last.memory),
   }
 }
@@ -223,6 +224,7 @@ pub fn Client::message(self : Client, id : Int32, text : String) -> Unit {
       guard self.topics.contains(Hostname) == (sample.hostname is Some(_)) &&
         self.topics.contains(Uptime) == (sample.uptime_seconds is Some(_)) &&
         self.topics.contains(Network) == (sample.network is Some(_)) &&
+        self.topics.contains(Maintenance) == (sample.maintenance is Some(_)) &&
         self.topics.contains(Memory) == (sample.memory is Some(_)) else {
         if self.switching {
           return

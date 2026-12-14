@@ -14,7 +14,7 @@ The [image builder](../tools/virt-image.sh) creates a device identity, calibrati
 
 ## Boot and update rules
 
-The confirmed slot is recorded in sector 8. Sector 9 requests a one-time boot. The firmware consumes that request before handing control to Linux. A successful trial must be confirmed within 90 seconds. Otherwise the system reboots into the previous confirmed slot. This deadline is independent of the 30-second network settings trial.
+The [board layout](../libs/model/rescue/layout.mbt) records the confirmed slot in sector 8. Sector 9 requests a one-time boot. The firmware consumes that request before handing control to Linux. A successful trial must be confirmed within 90 seconds. Otherwise the system reboots into the previous confirmed slot. This deadline is independent of the 30-second network settings trial.
 
 A factory reset clears saved wired and Wi-Fi settings. It preserves the device identity and both system slots. On the direct U-Boot image, files in `/data` also survive a reset. If the router cannot mount that partition, it reports the failure and leaves the partition untouched.
 
@@ -26,10 +26,12 @@ A factory reset clears saved wired and Wi-Fi settings. It preserves the device i
 | 49 and 97 MiB | 48 MiB each for A and B | 48 MiB each for A and B |
 | 145 MiB | End of disk | 48 MiB recovery slot |
 
+The [media parser](../libs/model/rescue/media.mbt) reads the four 16-byte partition records at byte 446 of the legacy MBR as specified in [UEFI 2.10, section 5.2.1](https://uefi.org/specs/UEFI/2.10/05_GUID_Partition_Table_Format.html#legacy-master-boot-record-mbr). Sector positions, slot limits and image markers are OpenLepus board choices.
+
 The [update builder](../tools/virt-update.sh) produces two distinct formats.
 
-- `.olst` contains an RSA signature over a complete `OLST` slot image with a header, kernel and padded initramfs. EFI uses this format. Direct slot images also have an `OLIM` marker, component hashes and a release label.
-- `.olup` contains an RSA-signed `OLUP` manifest and the exact direct-boot slot bytes. The [streaming reader](../libs/model/rescue/stream.mbt) checks each 128 KiB block against an ordered SHA-256 digest. A partial final block uses its actual length. The [manager](../apps/manager/internal/dashboard/update.mbt) writes the inactive slot and requests a trial only after verification.
+- `.olst` contains an RSA signature over a complete `OLST` slot image with a header, kernel and padded initramfs. The [EFI update path](../services/firmware/legacy.mbt) stages the payload in the guest's volatile filesystem, verifies the whole file and copies it in blocks. Staging still requires space for the full payload. Direct slot images also have an `OLIM` marker, component hashes and a release label.
+- `.olup` contains an RSA-signed `OLUP` manifest and the exact direct-boot slot bytes. The [streaming reader](../libs/model/rescue/stream.mbt) checks each 128 KiB block against an ordered SHA-256 digest. A partial final block uses its actual length. The [firmware service](../services/firmware/update.mbt) writes the inactive slot and requests a trial only after verification.
 
 The direct layout uses the `OLRCvirt-a64` marker. Unsupported media must be recreated from a fresh image. Renaming a package does not convert it. Signature checks cover update packages. Secure Boot, rollback protection against older signed releases and physical flash recovery are outside the verified scope.
 
@@ -51,7 +53,7 @@ OPENLEPUS_UBOOT="$PWD/_build/direct.bin" OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1
   node --test tests/e2e/routing.test.mjs
 ```
 
-[Read-only diagnostics](../tests/e2e/rescue.test.mjs) distinguish missing, damaged, ambiguous and unrecognized disks. An initial probe reads a few sectors. Only a full read of the supported disk can report that every byte is zero. The [system tests](../tests/e2e/routing.test.mjs) exercise confirmation after reboot, failures during an update, resets, damaged media and preservation of persistent data.
+[Read-only diagnostics](../tests/e2e/rescue.test.mjs) distinguish missing, damaged, ambiguous and unrecognized disks. An initial probe reads a few sectors. Only a full read of the supported disk can report that every byte is zero. The [live Rescue view](reactivity.md#pre-boot-rescue) reports the result to open pages. Subscribing leaves the disk untouched. The [system tests](../tests/e2e/routing.test.mjs) exercise confirmation after reboot, failures during an update, resets, damaged media and preservation of persistent data.
 
 ### Offline installation and browser repair
 
@@ -76,11 +78,11 @@ The table shows one local run on ARM64 QEMU 10.0.13 with Chrome. Package sizes i
 
 | Measurement | Standard | Padded | Test requirement |
 | --- | ---: | ---: | ---: |
-| Package size | 19,026,240 bytes | 31,612,224 bytes | Matches the verified length |
+| Package size | 19,052,864 bytes | 31,638,848 bytes | Matches the verified length |
 | Rescue operation | Install | Repair | Completes successfully |
-| Rescue peak heap | 19,967 bytes | 20,446 bytes | Below 64 KiB |
+| Rescue peak heap | 18,472 bytes | 20,067 bytes | Below 64 KiB |
 | EFI upload buffer | 128 KiB | 128 KiB | Exactly 128 KiB |
-| Linux manager peak resident memory | 2,308 KiB | 2,328 KiB | Below 12 MiB |
+| Linux manager peak resident memory | 2,412 KiB | 2,408 KiB | Below 12 MiB |
 
 Rescue tracks runtime heap allocations separately from the upload buffer, the 128 KiB disk readback buffer and the network stack. Installation and repair exercise different paths, so the heap difference cannot be attributed to package size alone. Linux reports the manager's `VmHWM` after verification. This includes other requests in the same process and excludes the HTTPS proxy, kernel page cache and browser. These thresholds catch accidental whole-package buffering in the virtual lab. They do not predict total device memory use.
 

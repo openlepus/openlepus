@@ -10,7 +10,7 @@ import { once } from "node:events";
 import { stat, mkdir, mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import test from "node:test";
-import { recover } from "./recovery.mjs";
+import { recover, watchWrites } from "./recovery.mjs";
 
 const efiFirmware = process.env.OPENLEPUS_EFI;
 const direct = process.env.OPENLEPUS_UBOOT;
@@ -177,7 +177,7 @@ test((direct ? "U-Boot " : efiFirmware ? "EFI " : "") + "isolated IPv4 routing, 
     assert.equal(await page.locator("#lan-ip").textContent(), "10.42.0.1/24");
     assert.match(await page.locator("#leases").textContent(), /openlepus-client.*10\.42\.0\./);
     if (firmware) {
-      if (process.env.OPENLEPUS_UPDATE) await updateSystem(page, router, undefined, dir+"/state.img", t);
+      if (process.env.OPENLEPUS_UPDATE) await updateSystem(t, page, router, dir+"/state.img");
       if (checkData) {
         await router.stop();
         await checkData();
@@ -185,13 +185,21 @@ test((direct ? "U-Boot " : efiFirmware ? "EFI " : "") + "isolated IPv4 routing, 
       return;
     }
     const initial = await page.locator("#lan-flow").textContent();
+    const draft = "10.42.0.117";
+    await page.locator("#set-first").evaluate((input, value) => { input.value = value; }, draft);
     await page.waitForFunction(value => document.getElementById("lan-flow").textContent !== value, initial);
+    assert.equal(await page.locator("#set-first").inputValue(), draft);
     router.send("restart");
     await router.expect(/status=143/);
     await page.locator('#status[data-state="stale"]').waitFor();
+    for (const id of ["apply", "confirm", "wifi-apply", "wifi-confirm"]) {
+      assert(await page.locator("#"+id).isDisabled());
+    }
     await client.expect(translated);
     await router.expect(/init: started pid=/);
     await page.locator('#status[data-state="fresh"]').waitFor();
+    assert(await page.locator("#apply").isEnabled());
+    assert.equal(await page.locator("#set-first").inputValue(), draft);
     await client.expect(translated);
     await mobileOverview(page);
     const en = await secondAdmin(page);
@@ -217,6 +225,24 @@ test((direct ? "U-Boot " : efiFirmware ? "EFI " : "") + "isolated IPv4 routing, 
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+// Check the public wire contract independently of the MoonBit decoder.
+const radioServices = ["AccessPoint", "WirelessDhcpDns"];
+const allServices = [...radioServices, "Forwarding", "LanDhcpDns", "ManagementProxy"].sort();
+
+async function initialHealth(page) {
+  const socket = await page.waitForEvent("websocket", { timeout: 15000 });
+  const { payload } = await socket.waitForEvent("framereceived", {
+    timeout: 15000,
+    predicate({payload}) {
+      const health = JSON.parse(payload).data?.["network.status"]?.health;
+      return health?.length === allServices.length && health.every(s => s.condition === "Ready");
+    },
+  });
+  const { health } = JSON.parse(payload).data["network.status"];
+  assert.deepEqual(health.map(s => s.service).sort(), allServices);
+  for (const status of health) assert.match(status.repairs, /^\d+$/);
+}
 
 async function admin(t, port) {
   const ca = await readFile("_build/admin/server.crt");
@@ -247,7 +273,7 @@ async function admin(t, port) {
   page.on("websocket", socket => socket.on("framereceived", ({payload}) => {
     assert(!String(payload).includes('"password"'), "private field in subscription");
   }));
-  await page.goto(origin);
+  await Promise.all([!firmware && initialHealth(page), page.goto(origin)]);
   await page.locator('#status[data-state="fresh"]').waitFor();
   return page;
 }
@@ -322,10 +348,10 @@ async function delayedConfirmation(view) {
 }
 
 async function switchDuringTrial(view) {
-  let deadline;
+  let network;
   const read = ws => ws.on("framereceived", ({payload}) => {
-    const network = JSON.parse(payload).data?.["network.status"];
-    if (network) deadline = network.deadline;
+    const sample = JSON.parse(payload).data?.["network.status"];
+    if (sample) network = sample;
   });
   view.on("websocket", read);
   const writes = [];
@@ -333,12 +359,14 @@ async function switchDuringTrial(view) {
   view.on("request", record);
   await view.reload();
   await view.locator("#result").filter({hasText:"Trial"}).waitFor();
-  assert(deadline > 0);
-  const original = deadline;
-  deadline = undefined;
+  assert(network.deadline > 0);
+  // Wired checks pause while the trial owns those resources. Radio checks continue.
+  assert.deepEqual(network.health.map(s => s.service).sort(), radioServices);
+  const original = network.deadline;
+  network = undefined;
   await view.locator("#language").click();
   await view.locator('html[lang="zh-CN"] #result').filter({hasText:"试用中"}).waitFor();
-  assert.equal(deadline, original);
+  assert.equal(network.deadline, original);
   assert.deepEqual(writes, []);
   view.off("websocket", read);
   view.off("request", record);
@@ -454,6 +482,25 @@ async function wireless(page, en) {
   await page.locator("#wifi-state").filter({hasText:"已停用"}).waitFor();
   await en.locator("#wifi-state").filter({hasText:"Disabled"}).waitFor();
   const saving = en.waitForResponse(r => r.url().endsWith("/wireless/confirm"));
+  // The device can publish the committed state before the HTTP acknowledgement.
+  // Hold the response to exercise that ordering on a real second operator.
+  await en.evaluate(() => {
+    const original = window.fetch;
+    const delay = new Promise(resolve => { window.releaseAck = resolve; });
+    window.fetch = async (...args) => {
+      const response = await original(...args);
+      if (response.url.endsWith("/wireless/confirm")) {
+        window.fetch = original;
+        const text = await response.text();
+        response.text = async () => {
+          await delay;
+          window.ackRead = true;
+          return text;
+        };
+      }
+      return response;
+    };
+  });
   await en.locator("#wifi-confirm").click();
   const saved = await saving;
   assert.equal(saved.status(),202);
@@ -461,6 +508,9 @@ async function wireless(page, en) {
   assert.equal(await saved.text(),"Saving…");
   await result.filter({hasText:"无线设置已保存"}).waitFor();
   await en.locator("#wifi-result").filter({hasText:"Wireless settings saved."}).waitFor();
+  await en.evaluate(() => window.releaseAck());
+  await en.waitForFunction(() => window.ackRead);
+  assert.equal(await en.locator("#wifi-result").textContent(), "Wireless settings saved.");
   await enabled.check();
   const secret = randomBytes(16).toString("hex");
   await page.locator("#wifi-ssid").fill("客厅-Lab");
@@ -481,7 +531,7 @@ async function wireless(page, en) {
 
 // Hold the TLS request open until the guest has flushed the first block.
 // A proxy or application staging the entire request would deadlock here.
-async function interruptUpdate(page, router, image, upload) {
+async function interruptUpdate(page, en, router, image, upload) {
   const bytes = await readFile(images+"/test-2.olup");
   const block = 131072;
   const prefix = 768 + 32 * Math.ceil((bytes.length - 768) / (block + 32));
@@ -508,19 +558,53 @@ async function interruptUpdate(page, router, image, upload) {
   await reject();
   assert((await region(image,base,block)).equals(first));
   bytes[0] ^= 1;
+  // Hold the local header read across another operator's device write.
+  // The preview belongs to this page, even when submission is disabled.
+  await page.locator("#bundle:enabled").waitFor({state:"attached"});
+  await page.evaluate(() => {
+    const read = Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer = function() {
+      Blob.prototype.arrayBuffer = read;
+      return new Promise((resolve,reject) => {
+        window.finishPreview = () => read.call(this).then(resolve,reject);
+      });
+    };
+  });
+  await page.locator("#bundle").setInputFiles(images+"/test-2.olup");
+  await page.waitForFunction(() => !!window.finishPreview);
+  assert.equal(await page.locator("#image-info").textContent(),"");
   const req = start();
   try {
     const received = once(req,"response").then(([r])=>assert.fail("early status "+r.statusCode));
     req.write(bytes.subarray(0,prefix+block+8192));
     await Promise.race([received, router.expect(/update: first block durable/)]);
     assert((await region(image,base,block)).equals(bytes.subarray(prefix,prefix+block)));
-    assert.equal(await upload(),409);
+    await page.locator("#maintenance").filter({hasText:"正在写入系统镜像"}).waitFor();
+    await en.locator("#maintenance").filter({hasText:"Writing system image"}).waitFor();
+    assert(await page.locator("#bundle").isDisabled());
+    await page.evaluate(() => window.finishPreview());
+    await page.locator("#image-info").filter({hasText:"virt-a64 · test-2"}).waitFor({timeout:3000});
+    // A late subscriber gets the current device state before the next block.
+    await en.reload();
+    await en.locator("#maintenance").filter({hasText:"Writing system image"}).waitFor();
+    for (const view of [page, en]) {
+      for (const id of ["apply","wifi-apply","install","bundle","show-reset","do-reset"]) {
+        assert(await view.locator("#"+id).isDisabled(), id+" while writing");
+      }
+    }
+    // Service admission is independent of disabled controls.
+    assert.equal(await page.evaluate(async () => (await fetch("/api/v1/update", {
+      method:"POST", headers:{"Content-Type":"application/octet-stream"},body:"bad",
+    })).status),409);
   } finally {
     req.destroy();
   }
-  await page.waitForFunction(async () => (await fetch("/api/v1/update", {
-    method:"POST",headers:{"Content-Type":"application/octet-stream"},body:"bad",
-  })).status === 422);
+  for (const view of [page, en]) {
+    await view.locator("#install:enabled").waitFor({state:"attached"});
+    assert.equal(await view.locator("#maintenance").textContent(), "");
+    assert(await view.locator("#apply").isEnabled());
+  }
+  assert.equal(await upload(),422);
   bytes[prefix+block] ^= 1;
   await reject();
   assert((await region(image,base+block,block)).equals(untouched));
@@ -541,7 +625,7 @@ async function expectUpdatedSlot(router, trial) {
   await router.expect(/routing ready/);
 }
 
-async function updateSystem(page,router,initial="factory · A · 已确认", image, t) {
+async function updateSystem(t, page, router, image, initial="factory · A · 已确认") {
   const version = value => page.waitForFunction(expected =>
     document.getElementById("release").textContent === expected, value, {timeout:60000});
   await version(initial);
@@ -560,6 +644,7 @@ async function updateSystem(page,router,initial="factory · A · 已确认", ima
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.setViewportSize({width:1280,height:800});
   const install = async (file, view = page) => {
+    await view.locator("#bundle:enabled").waitFor({state:"attached"});
     await view.locator("#bundle").setInputFiles(file);
     if (direct && typeof file==="string") await view.getByText(/virt-a64 · test-2/).waitFor();
     const status = view.waitForResponse(r => r.url().endsWith("/api/v1/update"), {timeout:120000});
@@ -596,11 +681,13 @@ async function updateSystem(page,router,initial="factory · A · 已确认", ima
   assert.equal(await upload(),422);
   assert.equal(await upload(en),422);
   assert.equal(await en.locator("#filename").textContent(), "bad.olst");
-  await en.close();
   small.write("virt-a64",12);
   assert.equal(await upload(),422);
-  if (direct) await interruptUpdate(page, router, image, upload);
+  if (direct) await interruptUpdate(page, en, router, image, upload);
+  await en.close();
+  const checkWrites = await watchWrites(t, page.locator("#maintenance"));
   assert.equal(await install(images+(direct ? "/test-2.olup" : "/test-2.olst")),202);
+  await checkWrites();
   if (direct) {
     const peak = await router.expect(/update: verified (\d+) bytes VmHWM:\s+(\d+) kB/);
     t.diagnostic(peak[0]);
@@ -610,14 +697,23 @@ async function updateSystem(page,router,initial="factory · A · 已确认", ima
   }
   await expectUpdatedSlot(router, 1);
   await version("test-2 · B · 试用中");
+  for (const id of ["apply","wifi-apply","install","show-reset"]) {
+    assert(await page.locator("#"+id).isDisabled(), id+" during system trial");
+  }
   assert.equal(await page.evaluate(async () => (await fetch("/api/v1/config", {
     method:"POST",headers:{"Content-Type":"application/json"},body:"{}",
   })).status),409);
   await page.locator("#accept").click();
   await version("test-2 · B · 已确认");
+  // The network can forward packets before the management service is up.
+  // Establish a new, live subscription before checking a fresh page load.
+  const stale = page.locator('#status[data-state="stale"]').waitFor();
   router.send("reboot");
+  await stale;
   await expectUpdatedSlot(router, 0);
-  await page.reload();
+  await page.locator('#status[data-state="fresh"]').waitFor({timeout:60000});
+  await version("test-2 · B · 已确认");
+  assert.equal((await page.reload()).status(),200);
   await version("test-2 · B · 已确认");
 }
 
@@ -799,7 +895,7 @@ if (firmware && process.env.OPENLEPUS_RECOVERY) for (const action of recoveryAct
     await client.expect(/probe source=192/);
     const page = await admin(t,port);
     if (action==="repair") {
-      await updateSystem(page,router,"factory · R · 恢复模式");
+      await updateSystem(t, page, router, image, "factory · R · 恢复模式");
     } else {
       await page.locator("#wifi-name").filter({hasText:"Before-Reset"}).waitFor();
       assert.equal(await page.locator("#set-last").inputValue(),"10.42.0.149");

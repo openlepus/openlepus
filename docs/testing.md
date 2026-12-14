@@ -8,16 +8,16 @@ Install Clang, LLD, llvm-strip, GNU Make, binutils, tar, xz, patch, bc, bison, f
 
 ```sh
 tools/setup-qemu.sh
-JOBS=6 moon run tools/kernel.mbtx
+JOBS=6 tools/kernel.sh
 moon run tools/arm64.mbtx -- "$(command -v moon)" guest
-moon run tools/lab.mbtx
+tools/lab.sh
 npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
 ```
 
 - [QEMU setup](../tools/setup-qemu.sh) checks the [package hashes](../tools/qemu.sha256) and installs the emulator under `_build/qemu/`. It leaves the system emulator in place.
-- The [kernel build](../tools/kernel.mbtx) checks the Linux archives and builds 6.18.67 with the [virtual board configuration](../platform/boards/virt/linux.config). Reduce `JOBS` on a small host.
-- The [cross build](../tools/arm64.mbtx) produces static ARM64 executables and `_build/kernel/initramfs.cpio`. A temporary copy of the SDK core uses the portable WebSocket handshake digest for static linking. The installed SDK stays unchanged.
-- The [lab packager](../tools/lab.mbtx) verifies the [target packages](../platform/linux/lab.sha256) and creates separate archives for the router and its peers. Each run replaces the lab credentials and two-day certificate. Stop guests first, then rebuild any dependent [firmware images](firmware.md). Keep the entire `_build/` directory private.
+- The [kernel build](../tools/kernel.sh) checks the Linux archives and builds 6.18.67 with the [virtual board configuration](../platform/boards/virt/linux.config). Reduce `JOBS` on a small host.
+- The [cross build](../tools/arm64.mbtx) produces static ARM64 executables, a release Wasm-GC dashboard, [pre-rendered guest pages](../apps/manager/build_pages/) and `_build/kernel/initramfs.cpio`. A temporary copy of the SDK core uses the portable WebSocket handshake digest for static linking. The installed SDK stays unchanged.
+- The [lab packager](../tools/lab.sh) verifies the [target packages](../platform/linux/lab.sha256) and creates separate archives for the router and its peers. Each successful build replaces the lab credentials and two-day certificate. Stop guests first, then rebuild any dependent [firmware images](firmware.md). Keep the entire `_build/` directory private.
 
 ## Open a session
 
@@ -25,7 +25,7 @@ Set the emulator path in the current shell. For a single guest with a read-only 
 
 ```sh
 export PATH="$PWD/_build/qemu/bin:$PATH"
-moon run tools/virt.mbtx -- 8787 256
+tools/virt.sh 8787 256
 ```
 
 Visit [the guest dashboard](http://127.0.0.1:8787/). The last argument is guest memory in MiB. The serial console accepts `status`, `restart`, `reboot` and `poweroff`. Stop this guest with `poweroff`.
@@ -59,7 +59,13 @@ tools/system-tests.sh
 
 The quick run executes the [guest checks](../tests/e2e/guest.test.mjs) and [routing checks](../tests/e2e/routing.test.mjs) concurrently. Only the verification guest uses shorter confirmation windows of 15 seconds for wired settings and 6 seconds for Wi-Fi. The full run executes both suites in sequence with the usual 30-second windows. Each checks image hashes before and after the tests and uses temporary disks.
 
-The suites cover 256 and 512 MiB guests, live subscriptions, service and guest restarts, DHCP, DNS, forwarding, management isolation, configuration trials, persistence and operation during an upstream outage. A successful run reports zero failures and unchanged image hashes. Guest serial logs are saved in `_build/kernel/serial/`.
+The suites cover 256 and 512 MiB guests, live subscriptions, service and guest restarts, DHCP, DNS, forwarding, management isolation, configuration trials, persistence and operation during an upstream outage. Chrome checks all five [service observations](control-plane.md#what-a-controller-can-repair) in WebSocket frames. During a wired trial, the two radio observations remain available while wired checks pause.
+
+The [firmware checks](firmware.md) exercise the same [subscription rules](reactivity.md) across a reboot. In the Linux update test the open dashboard first loses its connection, then obtains a fresh snapshot of the confirmed version before a full reload. Forwarding can resume before the management service is available.
+
+In pre-boot Rescue, two browsers watch the same disk check in different languages. A waiting page receives the latest result once a stream becomes free, without another disk read. The [installation and repair test](../tests/e2e/recovery.mjs) also interrupts a transfer, reloads an observer during a write and drops the first request for the upload module. Browser assertions distinguish device write progress from the initiating browser's upload bar.
+
+A successful run reports zero failures and unchanged image hashes. Guest serial logs are saved in `_build/kernel/serial/`.
 
 The [system workflow](../.github/workflows/guest.yml) also offers `full_trials`, `clean_kernel` and `compare_qemu`. Comparison uses a second emulator on PATH and the same images in both runs. A clean build bypasses the kernel cache.
 

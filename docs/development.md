@@ -1,6 +1,6 @@
 # Development
 
-Use x86-64 Linux with a C compiler, OpenSSL, Git, curl and a shell. All commands start at the repository root. The host demo reads Linux counters and serves its own UI on loopback. No root privileges or changes to host networking are needed.
+Use x86-64 Linux with a C compiler, OpenSSL, Git, curl and Bash. All commands start at the repository root. The host demo reads Linux counters and serves its own UI on loopback. No root privileges or changes to host networking are needed.
 
 ## Toolchain
 
@@ -8,10 +8,16 @@ Use MoonBit CLI `0.1.20261207` and compiler `1.0.0-rc2+ca74ebe6d`. The [SDK setu
 
 ```sh
 moon version --all
-moon run tools/demo.mbtx
+tools/demo.sh
 ```
 
 Open the URL printed by the manager. Stop the demo with Ctrl+C. The host only exposes the read-only dashboard. Editing network settings requires the [router lab](testing.md).
+
+## Choosing a build tool
+
+Use shell for process replacement, command pipelines and packaging. The [demo](../tools/demo.sh), [single guest](../tools/virt.sh) and [compiler driver](../tools/arm64cc.sh) pass arguments directly to the program they start. The [kernel build](../tools/kernel.sh) and [lab packager](../tools/lab.sh) use the same [verified download](../tools/lib/download.sh) helper as the firmware and emulator builds. The helper verifies cache hits and stages new downloads beside the destination.
+
+Keep structured work in MoonBit. The [three-guest launcher](../tools/wired.mbtx) manages typed roles, timeouts and child lifetimes. The [fixture check](../tools/check_fixture.mbtx) exercises WebSocket frames. The [cross build](../tools/arm64.mbtx) checks and adapts a temporary copy of a specific SDK, then selects the target programs. The [page generator](../apps/manager/build_pages/) is a regular package so it can import exactly the same component and locale definitions as the manager.
 
 ## Workspace checks
 
@@ -39,6 +45,7 @@ Install Node.js, npm and the stable Chrome channel, then run the commands below 
 
 ```sh
 npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
+node --test tests/e2e/tools.test.mjs
 node --test tests/e2e/dashboard.test.mjs
 ```
 

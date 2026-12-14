@@ -1,15 +1,6 @@
 ///|
-async fn active_settings() -> (Int32, @model.Settings) {
-  let data = @fs.read_text("/run/active")
-  (
-    @string.parse_int(data.before("\n").unwrap(), radix=10),
-    @model.Settings::decode(data.after("\n").unwrap().to_owned()),
-  )
-}
-
-///|
-fn locale(req : @http.RequestHeader) -> @model.Locale {
-  @model.negotiate(
+fn locale(req : @http.RequestHeader) -> @ui.Locale {
+  @ui.negotiate(
     req.headers.get("Accept-Language").unwrap_or(""),
     cookie=req.headers.get("Cookie").unwrap_or(""),
   )
@@ -20,8 +11,7 @@ async fn reply(
   req : @http.RequestHeader,
   conn : @http.ServerConnection,
   code : Int32,
-  key : String,
-  params~ : Map[String, String] = {},
+  key : @ui.Message,
 ) -> Unit {
   let lang = locale(req)
   let headers : Map[@http.CaseInsensitiveString, String] = {
@@ -29,8 +19,8 @@ async fn reply(
     "Content-Language": lang.tag(),
     "Cache-Control": "no-store",
     "Vary": "Cookie, Accept-Language",
-    "X-OpenLepus-Code": key,
-    "X-OpenLepus-Params": @json.ToJson::to_json(params).stringify(),
+    "X-OpenLepus-Code": key.code(),
+    "X-OpenLepus-Params": @json.ToJson::to_json(key.params()).stringify(),
   }
   if code == 405 {
     headers["Allow"] = "GET"
@@ -44,119 +34,89 @@ async fn reply(
     },
     extra_headers=headers,
   )
-  conn.text.write(lang.text(key, params~))
+  conn.text.write(lang.text(key))
 }
 
 ///|
-let writing : Ref[Bool] = { val: false, }
+const MAX_SETTINGS_BYTES = 2048
+
+///|
+const REQUEST_TIMEOUT_MS = 4000
+
+///|
+async fn read_body(conn : @http.ServerConnection, limit~ : Int32) -> Bytes? {
+  @async.with_timeout(REQUEST_TIMEOUT_MS, () => {
+    let buf = @buffer.Buffer()
+    while conn.read() is Some(chunk) {
+      guard chunk.length() <= limit - buf.length() else { return None }
+      buf.write_bytesview(chunk)
+    }
+    Some(buf.to_bytes())
+  })
+}
+
+///|
+fn decode_change(
+  body : String,
+  kind : @model.NetworkKind,
+  action : @model.TrialAction,
+) -> @router.Change raise {
+  match (kind, action) {
+    (Wired, Apply) => Wired(@model.Settings::decode(body))
+    (Wireless, Apply) => Wireless(@model.WirelessSettings::decode(body))
+    (_, Confirm) => {
+      let deadline = @string.parse_int(body, radix=10)
+      guard deadline.to_string() == body else { fail("invalid deadline") }
+      Confirm(kind, deadline~)
+    }
+  }
+}
 
 ///|
 async fn configuration(
   req : @http.RequestHeader,
   conn : @http.ServerConnection,
   address : @socket.Addr,
+  kind : @model.NetworkKind,
+  action : @model.TrialAction,
+  changed : () -> Unit,
 ) -> Unit {
   guard local_origin(req, address) &&
     req.headers.get("Content-Type") == Some("application/json") else {
-    return reply(req, conn, 403, "settings_origin")
+    return reply(req, conn, 403, SettingsOrigin)
   }
-  let data : String? = @async.with_timeout(4000, () => {
-    let buf = @buffer.Buffer()
-    while conn.read() is Some(chunk) {
-      guard buf.length() + chunk.length() <= 2048 else { return None }
-      buf.write_bytesview(chunk)
-    }
-    Some(@utf8.decode(buf.to_bytes()))
-  })
-  guard data is Some(body) else {
-    return reply(req, conn, 413, "settings_large")
+  guard read_body(conn, limit=MAX_SETTINGS_BYTES) is Some(data) else {
+    return reply(req, conn, 413, SettingsLarge)
   }
-  guard !writing.val else { return reply(req, conn, 409, "settings_busy") }
-  writing.val = true
-  defer {
-    writing.val = false
+  let change = decode_change(@utf8.decode(data), kind, action) catch {
+    _ =>
+      return match (kind, action) {
+        (_, Confirm) => reply(req, conn, 409, TrialExpired)
+        (Wired, Apply) => reply(req, conn, 400, SettingsFormat)
+        (Wireless, Apply) => reply(req, conn, 400, WifiFormat)
+      }
   }
-  let (deadline, active) = active_settings()
-  guard req.headers.get("X-Admin-Address") == Some(active.lan) else {
-    return reply(req, conn, 409, "reconnect")
+  let outcome = @router.configure(
+    change,
+    address=req.headers.get("X-Admin-Address"),
+    changed~,
+  )
+  let (status, key) : (Int32, @ui.Message) = match outcome {
+    Busy => (409, SettingsBusy)
+    Updating => (409, UpdatePending)
+    Reconnect => (409, Reconnect)
+    Expired => (409, TrialExpired)
+    Pending => (409, TrialPending)
+    WirelessUnavailable => (503, WifiUnavailable)
+    Invalid(problem) => (422, Problem(problem))
+    LeaseConflict => (422, LeaseConflict)
+    Saving => (202, Saving)
+    WirelessApplying => (202, WifiApplying)
+    Switching(lan) =>
+      (
+        202,
+        Switching(address=lan, seconds=@model.NETWORK_TRIAL_SECONDS.to_string()),
+      )
   }
-  if req.path == "/api/v1/wireless" || req.path == "/api/v1/wireless/confirm" {
-    return configure_wireless(
-      req,
-      conn,
-      body,
-      req.path == "/api/v1/wireless/confirm",
-    )
-  }
-  if req.path == "/api/v1/confirm" {
-    guard deadline > 0 && body == deadline.to_string() else {
-      return reply(req, conn, 409, "trial_expired")
-    }
-    @fs.write_text("/run/confirm.tmp", active.lan + " " + body)
-    @fs.rename("/run/confirm.tmp", "/run/confirm")
-    return reply(req, conn, 202, "saving")
-  }
-  guard deadline == 0 && !@fs.exists("/run/trial") else {
-    return reply(req, conn, 409, "trial_pending")
-  }
-  let s = @model.Settings::decode(body) catch {
-    _ => return reply(req, conn, 400, "settings_format")
-  }
-  if s.problem() is Some(error) {
-    return reply(req, conn, 422, error)
-  }
-  for line in @fs.read_lines("/run/leases") {
-    if line.split(" ").to_array() is [_, _, ip, ..] && ip == s.lan {
-      return reply(req, conn, 422, "lease_conflict")
-    }
-  }
-  @fs.write_text("/run/trial.tmp", s.encode())
-  @fs.rename("/run/trial.tmp", "/run/trial")
-  reply(req, conn, 202, "switching", params={
-    "address": s.lan,
-    "seconds": "30",
-  })
-}
-
-///|
-fn settings_card(lang : @model.Locale) -> Html {
-  let fields : Array[Html] = []
-  for
-    (name, label) in [
-      ("wan", lang.text("wan_ip")),
-      ("gateway", lang.text("gateway")),
-      ("lan", lang.text("lan_ip")),
-      ("first", lang.text("pool_start")),
-      ("last", lang.text("pool_end")),
-    ] {
-    fields.push(
-      el(Label, [Text(label), Void(Input, [Type("text"), Id("set-" + name)])]),
-    )
-  }
-  div("card ports leases settings", [
-    div("row", [
-      network_heading(
-        lang.text("wired"),
-        "M3 7h4m4 0h10 M3 17h10m4 0h4 M7 5h4v4H7z M13 15h4v4h-4z",
-      ),
-      editor_toggle(lang, "wired", lang.text("wired_settings")),
-    ]),
-    el(Div, attrs=[Id("wired-editor"), Class("editor")], [
-      el(Span, [Text(lang.text("wired_info"))]),
-      div("fields", fields),
-      el(Label, [
-        Void(Input, [Type("checkbox"), Id("set-http")]),
-        Text(lang.text("allow_http")),
-      ]),
-      div("actions", [
-        el(Button, attrs=[Id("apply"), Type("button")], [
-          Text(lang.text("apply")),
-        ]),
-        el(Button, attrs=[Id("confirm"), Type("button")], [
-          Text(lang.text("confirm")),
-        ]),
-        el(Span, attrs=[Role("status"), Id("result")], []),
-      ]),
-    ]),
-  ])
+  reply(req, conn, status, key)
 }

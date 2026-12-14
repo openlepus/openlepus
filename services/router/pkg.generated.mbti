@@ -1,0 +1,85 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "openlepus/services/router"
+
+import {
+  "moonbitlang/core/debug",
+  "openlepus/model",
+}
+
+// Values
+pub async fn active_settings() -> (Int32, @model.Settings)
+
+pub async fn changes_blocked() -> Bool
+
+pub async fn clear_wireless() -> Unit
+
+pub async fn configure(Change, address~ : String?, changed~ : () -> Unit) -> Outcome
+
+pub fn is_router() -> Bool
+
+pub fn lease_path() -> String
+
+pub async fn publish(Event) -> Unit
+
+pub async fn restart() -> Unit
+
+pub async fn restarting() -> Bool
+
+pub fn slot() -> @model.BootSlot?
+
+pub async fn snapshot() -> @model.NetworkSample?
+
+pub async fn trial_boot() -> Bool
+
+pub async fn watch(() -> Unit) -> Unit
+
+pub let wired : Inbox[@model.Settings]
+
+pub let wireless : Inbox[@model.WirelessSettings]
+
+pub async fn wireless_status() -> @model.WirelessStatus
+
+pub async fn[T] with_change(T, async () -> T) -> T
+
+// Errors
+
+// Types and methods
+pub(all) enum Change {
+  Wired(@model.Settings)
+  Wireless(@model.WirelessSettings)
+  Confirm(@model.NetworkKind, deadline~ : Int32)
+}
+
+pub(all) enum Event {
+  Wired(@model.Settings, deadline~ : Int32)
+  Wireless(@model.WirelessStatus)
+  Link(Bool)
+  Ports(wan~ : String, lan~ : String)
+  Health(@model.NetworkKind, Array[@model.ServiceStatus])
+  SystemConfirmed
+}
+
+type Inbox[T]
+pub async fn[T] Inbox::finish(Self[T]) -> Unit
+pub async fn[T] Inbox::pending(Self[T]) -> Bool
+pub async fn[T] Inbox::request(Self[T]) -> T?
+pub async fn[T] Inbox::take_confirmation(Self[T], T, Int32) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Outcome {
+  Busy
+  Updating
+  Reconnect
+  Expired
+  Pending
+  WirelessUnavailable
+  Invalid(@model.SettingsProblem)
+  LeaseConflict
+  Saving
+  Switching(String)
+  WirelessApplying
+}
+
+// Type aliases
+
+// Traits

@@ -1,0 +1,284 @@
+///|
+/// Element and attribute names form a closed vocabulary. Only Text and
+/// attribute values carry data. There is no unescaped markup constructor.
+priv enum Html {
+  Text(String)
+  Element(Tag, Array[Attr], Array[Html])
+  Void(VoidTag, Array[Attr])
+}
+
+///|
+priv enum Tag {
+  Html
+  Head
+  Title
+  Progress
+  Script
+  Template
+  Form
+  Style
+  A
+  Body
+  Header
+  Main
+  Div
+  Span
+  Label
+  Button
+  H1
+  H2
+  H3
+  P
+  Section
+  Strong
+  Dl
+  Dt
+  Dd
+  I
+  Dialog
+  Svg
+  Use
+  Defs
+  LinearGradient
+  Stop
+  Path
+  Circle
+}
+
+///|
+fn Tag::name(self : Tag) -> String {
+  match self {
+    Html => "html"
+    Head => "head"
+    Title => "title"
+    Form => "form"
+    Progress => "progress"
+    Script => "script"
+    Template => "template"
+    Style => "style"
+    A => "a"
+    Body => "body"
+    Header => "header"
+    Main => "main"
+    Div => "div"
+    Span => "span"
+    Label => "label"
+    Button => "button"
+    H1 => "h1"
+    H2 => "h2"
+    H3 => "h3"
+    P => "p"
+    Section => "section"
+    Strong => "strong"
+    Dl => "dl"
+    Dt => "dt"
+    Dd => "dd"
+    I => "i"
+    Dialog => "dialog"
+    Svg => "svg"
+    Use => "use"
+    Defs => "defs"
+    LinearGradient => "linearGradient"
+    Stop => "stop"
+    Path => "path"
+    Circle => "circle"
+  }
+}
+
+///|
+priv enum VoidTag {
+  Input
+  Meta
+  Link
+  Img
+}
+
+///|
+fn VoidTag::name(self : VoidTag) -> String {
+  match self {
+    Input => "input"
+    Meta => "meta"
+    Link => "link"
+    Img => "img"
+  }
+}
+
+///|
+priv enum Attr {
+  Id(@ui.Element)
+  Class(String)
+  Lang(String)
+  Charset(String)
+  Name(String)
+  Content(String)
+  Rel(String)
+  Method(String)
+  Action(String)
+  Href(String)
+  Type(String)
+  Src(String)
+  Alt(String)
+  Width(String)
+  Height(String)
+  Title(String)
+  Role(String)
+  AriaLabel(String)
+  AriaLabelledby(@ui.Element)
+  AriaValuetext(String)
+  Commandfor(@ui.Element)
+  Command(String)
+  Popovertarget(@ui.Element)
+  ViewBox(String)
+  PreserveAspectRatio(String)
+  Fill(String)
+  Stroke(String)
+  StrokeWidth(String)
+  StrokeDasharray(String)
+  StrokeLinejoin(String)
+  StrokeLinecap(String)
+  VectorEffect(String)
+  Offset(String)
+  StopColor(String)
+  StopOpacity(String)
+  DataState(String)
+  DataRange(Int32)
+  DataPoints(Int32)
+  AriaValuemin(Int32)
+  AriaValuemax(Int32)
+  AriaValuenow(Int32)
+  Tabindex(Int32)
+  Cx(Int32)
+  Cy(Int32)
+  R(Int32)
+  PathData(String)
+  PathLength(Int32)
+  X1(Int32)
+  Y1(Int32)
+  X2(Int32)
+  Y2(Int32)
+  AriaHidden(Bool)
+  AriaControls(@ui.Element)
+  AriaExpanded(Bool)
+  AriaPressed(Bool)
+  Required
+  Hidden
+  Disabled
+  Popover
+}
+
+///|
+fn escape_html(out : StringBuilder, value : String) -> Unit {
+  for c in value {
+    match c {
+      '&' => out.write_string("&amp;")
+      '<' => out.write_string("&lt;")
+      '>' => out.write_string("&gt;")
+      '"' => out.write_string("&quot;")
+      '\'' => out.write_string("&#39;")
+      _ => out.write_char(c)
+    }
+  }
+}
+
+///|
+fn Attr::write(self : Attr, out : StringBuilder) -> Unit {
+  let (name, value) = match self {
+    Id(v) => ("id", v.id())
+    Class(v) => ("class", v)
+    Lang(v) => ("lang", v)
+    Charset(v) => ("charset", v)
+    Name(v) => ("name", v)
+    Content(v) => ("content", v)
+    Rel(v) => ("rel", v)
+    Method(v) => ("method", v)
+    Action(v) => ("action", v)
+    Href(v) => ("href", v)
+    Type(v) => ("type", v)
+    Src(v) => ("src", v)
+    Alt(v) => ("alt", v)
+    Width(v) => ("width", v)
+    Height(v) => ("height", v)
+    Title(v) => ("title", v)
+    Role(v) => ("role", v)
+    AriaLabel(v) => ("aria-label", v)
+    AriaLabelledby(v) => ("aria-labelledby", v.id())
+    AriaValuetext(v) => ("aria-valuetext", v)
+    Commandfor(v) => ("commandfor", v.id())
+    Command(v) => ("command", v)
+    Popovertarget(v) => ("popovertarget", v.id())
+    ViewBox(v) => ("viewBox", v)
+    PreserveAspectRatio(v) => ("preserveAspectRatio", v)
+    Fill(v) => ("fill", v)
+    Stroke(v) => ("stroke", v)
+    StrokeWidth(v) => ("stroke-width", v)
+    StrokeDasharray(v) => ("stroke-dasharray", v)
+    StrokeLinejoin(v) => ("stroke-linejoin", v)
+    StrokeLinecap(v) => ("stroke-linecap", v)
+    VectorEffect(v) => ("vector-effect", v)
+    Offset(v) => ("offset", v)
+    StopColor(v) => ("stop-color", v)
+    StopOpacity(v) => ("stop-opacity", v)
+    DataState(v) => ("data-state", v)
+    DataRange(v) => ("data-range", v.to_string())
+    DataPoints(v) => ("data-points", v.to_string())
+    AriaValuemin(v) => ("aria-valuemin", v.to_string())
+    AriaValuemax(v) => ("aria-valuemax", v.to_string())
+    AriaValuenow(v) => ("aria-valuenow", v.to_string())
+    Tabindex(v) => ("tabindex", v.to_string())
+    Cx(v) => ("cx", v.to_string())
+    Cy(v) => ("cy", v.to_string())
+    R(v) => ("r", v.to_string())
+    PathData(v) => ("d", v)
+    PathLength(v) => ("pathLength", v.to_string())
+    X1(v) => ("x1", v.to_string())
+    Y1(v) => ("y1", v.to_string())
+    X2(v) => ("x2", v.to_string())
+    Y2(v) => ("y2", v.to_string())
+    AriaHidden(v) => ("aria-hidden", v.to_string())
+    AriaControls(v) => ("aria-controls", v.id())
+    AriaExpanded(v) => ("aria-expanded", v.to_string())
+    AriaPressed(v) => ("aria-pressed", v.to_string())
+    Required => return out.write_string(" required")
+    Hidden => return out.write_string(" hidden")
+    Disabled => return out.write_string(" disabled")
+    Popover => return out.write_string(" popover")
+  }
+  out.write_char(' ')
+  out.write_string(name)
+  out.write_string("=\"")
+  escape_html(out, value)
+  out.write_char('"')
+}
+
+///|
+fn Html::write(self : Html, out : StringBuilder) -> Unit {
+  let (name, attrs) = match self {
+    Text(s) => return escape_html(out, s)
+    Element(tag, attrs, _) => (tag.name(), attrs)
+    Void(tag, attrs) => (tag.name(), attrs)
+  }
+  out.write_char('<')
+  out.write_string(name)
+  for attr in attrs {
+    attr.write(out)
+  }
+  out.write_char('>')
+  if self is Element(_, _, children) {
+    for child in children {
+      child.write(out)
+    }
+    out.write_string("</")
+    out.write_string(name)
+    out.write_char('>')
+  }
+}
+
+///|
+fn el(tag : Tag, attrs~ : Array[Attr] = [], children : Array[Html]) -> Html {
+  Element(tag, attrs, children)
+}
+
+///|
+fn div(class_name : String, children : Array[Html]) -> Html {
+  el(Div, attrs=[Class(class_name)], children)
+}

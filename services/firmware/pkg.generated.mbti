@@ -1,0 +1,35 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "openlepus/services/firmware"
+
+import {
+  "moonbitlang/core/async/io",
+  "openlepus/model",
+}
+
+// Values
+pub async fn execute(Command, address~ : String?, report~ : (@model.Maintenance) -> Unit) -> Outcome
+
+// Errors
+
+// Types and methods
+pub(all) enum Command {
+  Install(&@io.BinaryReader, length~ : Int32?)
+  Confirm
+  Reset
+}
+
+pub(all) enum Outcome {
+  Busy
+  Unavailable
+  Conflict
+  Expired
+  Confirmed
+  WirelessPending
+  Invalid
+  Restarting
+  Resetting
+}
+
+// Type aliases
+
+// Traits

@@ -8,12 +8,7 @@ mkdir -p "$root/debs" "$root/bin"
 mirror=${DEBIAN_MIRROR:-https://deb.debian.org/debian}
 while read -r hash path; do
   file="$root/debs/${path##*/}"
-  if [[ ! -f $file ]]; then
-    curl -fsSL --retry 3 "$mirror/$path" -o "$file.part"
-    echo "$hash  $file.part" | sha256sum -c -
-    mv "$file.part" "$file"
-  fi
-  echo "$hash  $file" | sha256sum -c -
+  tools/lib/download.sh "$file" "$hash" "$mirror/$path"
   ar p "$file" data.tar.xz | tar -xJf - -C "$root" ./usr
 done < tools/qemu.sha256
 cat > "$root/bin/qemu-system-aarch64" <<'WRAPPER'

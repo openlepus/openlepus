@@ -24,6 +24,7 @@ test "snapshots preserve 64-bit counters, updates omit unchanged readings" {
     hostname: Some("openlepus-demo"),
     uptime_seconds: Some(125UL),
     network: None,
+    maintenance: None,
     memory: Some({ total_bytes: 8589934592UL, available_bytes: 6442450944UL, }),
   }
   let snapshot : @model.Frame = Snapshot(18446744073709551615UL, readings)
@@ -33,6 +34,7 @@ test "snapshots preserve 64-bit counters, updates omit unchanged readings" {
     hostname: None,
     uptime_seconds: Some(0UL),
     network: None,
+    maintenance: None,
     memory: None,
   }
   let update : @model.Frame = Update(2UL, uptime)
@@ -115,5 +117,47 @@ test "revisions and uptime require full precision decimal strings" {
   for bad in ["", "-1", " 2", "0x10", "1_0", "18446744073709551616"] {
     reject_frame(frame.replace(old="1", new=bad))
     reject_frame(frame.replace(old="2", new=bad))
+  }
+}
+
+///|
+test "maintenance is opt-in, typed and bounded" {
+  let command : @model.Command = Subscribe([Maintenance])
+  assert_eq(@model.decode_command(command.encode()), command)
+  assert_true(command.encode().contains("system.maintenance"))
+  for
+    stage in [
+      @model.Maintenance::Idle,
+      Receiving,
+      Writing(percent=0),
+      Writing(percent=100),
+      Verifying,
+      Confirming,
+      Restarting,
+      Resetting,
+    ] {
+    let frame : @model.Frame = Update(2UL, {
+      hostname: None,
+      uptime_seconds: None,
+      memory: None,
+      network: None,
+      maintenance: Some(stage),
+    })
+    assert_eq(@model.decode_frame(frame.encode()), frame)
+  }
+  for percent in [-1, 101] {
+    let invalid : @model.Frame = Update(2UL, {
+      hostname: None,
+      uptime_seconds: None,
+      memory: None,
+      network: None,
+      maintenance: Some(Writing(percent~)),
+    })
+    try @model.decode_frame(invalid.encode()) catch {
+      InvalidResponse => continue
+      _ => fail("unexpected error")
+    } noraise {
+      _ => fail("out-of-range progress")
+    }
   }
 }

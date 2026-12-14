@@ -1,6 +1,7 @@
 import {
-  "openlepus/manager/internal/dashboard",
+  "openlepus/manager/internal/pages",
   "openlepus/model/rescue",
+  "moonbitlang/core/debug",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/env",

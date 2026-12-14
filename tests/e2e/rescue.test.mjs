@@ -114,14 +114,63 @@ for (const [kinds, state, zh = "不支持的磁盘布局", en = "Unsupported dis
       return route.abort();
     });
     assert.equal((await page.goto(origin)).status(),200);
+    await page.locator('#activity[data-state="idle"]').waitFor({state:"attached"});
     if (kinds.length === 1 && ["blank","middle"].includes(kinds[0])) {
       assert.equal(await page.locator("h1").getAttribute("data-state"),"unverified");
       await page.locator("#language").click();
       await page.waitForURL(origin+"/en");
+      await page.locator('#activity[data-state="idle"]').waitFor({state:"attached"});
       assert.equal(await page.locator("h1").textContent(),"No known layout detected");
+      const observer = await browser.newPage();
+      await observer.goto(origin);
+      await observer.locator('#activity[data-state="idle"]').waitFor({state:"attached"});
+      assert.equal(await observer.locator("h1").getAttribute("data-state"),"unverified");
+      let waiting;
+      if (kinds[0] === "blank") {
+        // A silent stream exercises the heartbeat deadline even while TCP
+        // remains open. Pause only this disposable guest, then resume it.
+        vm.kill("SIGSTOP");
+        try {
+          await observer.locator('#activity[data-state="stale"]').waitFor({timeout:22000});
+          assert(await observer.locator("#check").isDisabled());
+        } finally {
+          vm.kill("SIGCONT");
+        }
+        for (const view of [page, observer]) {
+          await view.locator("#check:enabled").waitFor({timeout:10000});
+        }
+      } else {
+        // The firmware reserves two streams. A third page can still load
+        // and must receive current state once an observer disconnects.
+        waiting = await browser.newPage();
+        const busy = waiting.waitForResponse(r => r.url() === origin+"/events");
+        await waiting.goto(origin);
+        assert.equal((await busy).status(),503);
+        await waiting.locator('#activity[data-state="stale"]').waitFor();
+        assert(await waiting.locator("#check").isDisabled());
+      }
+      for (const view of [page, observer]) {
+        await view.evaluate(() => { window.originalHeading = document.querySelector("h1"); });
+      }
       assert.equal(await verifyMedia(dir+"/qmp",1),initial);
+      const checked = page.waitForResponse(r => r.url() === origin+"/en/check");
       await page.locator("#check").click();
-      await page.waitForURL(origin+"/en/check");
+      assert.equal((await checked).status(),204);
+      for (const view of [page, observer]) {
+        await view.locator('h1[data-state="'+state+'"]').waitFor();
+        assert(await view.evaluate(() => window.originalHeading === document.querySelector("h1")));
+        assert.equal(await view.locator("#check").count(),0);
+      }
+      assert.equal(await observer.locator("h1").textContent(),zh);
+      await observer.close();
+      if (waiting) {
+        const afterScan = await verifyMedia(dir+"/qmp",1);
+        await waiting.locator('h1[data-state="'+state+'"]').waitFor({timeout:10000});
+        assert.equal(await waiting.locator("#check").count(),0);
+        assert.equal(await verifyMedia(dir+"/qmp",1),afterScan);
+        await waiting.close();
+      }
+      assert.equal(page.url(),origin+"/en");
       assert.equal(await page.locator("h1").textContent(),en);
       const read = await verifyMedia(dir+"/qmp",1);
       t.diagnostic("Requested full check read " + (read-initial) + " bytes");
@@ -135,6 +184,7 @@ for (const [kinds, state, zh = "不支持的磁盘布局", en = "Unsupported dis
         await page.locator("#language").click();
         await page.waitForURL(origin+"/en");
       }
+      await page.locator('#activity[data-state="idle"]').waitFor({state:"attached"});
       assert.equal(await page.locator("html").getAttribute("lang"),language);
       assert.equal(await page.locator("h1").textContent(),title);
       assert.equal(await page.locator("h1").getAttribute("data-state"),state);

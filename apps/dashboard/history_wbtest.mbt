@@ -1,4 +1,25 @@
 ///|
+test "a reconnect expires a prefix and keeps the exact history boundary" {
+  let h = History::new()
+  for i in 0..<=600 {
+    h.record(i.to_int64() * 1000L, history_sample(i.to_uint64(), 1UL))
+  }
+  h.interrupt()
+  h.record(1499000L, history_sample(1499UL, 2UL))
+  assert_eq(h.samples.length(), 3)
+  assert_eq(h.samples[0].at, 599000L)
+  let full = h.plot(900).unwrap()
+  assert_eq(full.points.length(), 3)
+  assert_eq(full.line.iter().count_if(c => c == 'M'), 2)
+  // The short window starts inside the gap and contains only the new sample.
+  let recent = h.plot(60).unwrap()
+  assert_eq(recent.times[0], 1439000L)
+  assert_eq(recent.points.length(), 1)
+  assert_eq(recent.points[0].x, 1000.0)
+  assert_eq(h.samples.length(), 3)
+}
+
+///|
 fn history_sample(seconds : UInt64, used : UInt64) -> @model.SystemStatus {
   {
     hostname: "demo",

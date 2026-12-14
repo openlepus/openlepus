@@ -41,10 +41,43 @@ async fn listen(number : UInt16, guest~ : Bool = false) -> @http.Server {
 }
 
 ///|
-/// Only the diskless guest entry point selects the VirtIO interface.
-pub async fn run(
+/// Keep the host demo self-contained for local development.
+pub async fn run(sample : async () -> @model.SystemStatus) -> Unit {
+  run_with(
+    sample,
+    guest=false,
+    html=@utf8.encode(@pages.Host.html()),
+    html_en=@utf8.encode(@pages.Host.html(lang=En)),
+    css=@utf8.encode(@pages.dashboard_css()),
+  )
+}
+
+///|
+/// The guest links only the asset selector, not the HTML and CSS builders.
+pub async fn run_guest(sample : async () -> @model.SystemStatus) -> Unit {
+  let profile : @pages.Profile = if @router.slot() is Some(_) {
+    System
+  } else if @router.is_router() {
+    Router
+  } else {
+    Guest
+  }
+  run_with(
+    sample,
+    guest=true,
+    html=@fs.read_binary("/www/" + profile.filename(ZhCN)),
+    html_en=@fs.read_binary("/www/" + profile.filename(En)),
+    css=@fs.read_binary("/www/style.css"),
+  )
+}
+
+///|
+async fn run_with(
   sample : async () -> @model.SystemStatus,
-  guest~ : Bool = false,
+  guest~ : Bool,
+  html~ : Bytes,
+  html_en~ : Bytes,
+  css~ : Bytes,
 ) -> Unit {
   let number = port(@env.get_env_var("OPENLEPUS_PORT").unwrap_or("8787"))
   let root = if guest { "/www/" } else { "apps/dashboard/public/" }
@@ -54,11 +87,11 @@ pub async fn run(
     "_build/wasm-gc/debug/build/openlepus/dashboard/dashboard.wasm"
   }
   let assets : Assets = {
-    html: @utf8.encode(dashboard_html(guest)),
-    html_en: @utf8.encode(dashboard_html(guest, lang=En)),
+    html,
+    html_en,
     transfer: @fs.read_binary(root + "transfer.js"),
     loader: @fs.read_binary(root + "bridge.js"),
-    css: @utf8.encode(dashboard_css()),
+    css,
     gateway: @fs.read_binary(root + "gateway.webp"),
     mark: @fs.read_binary(root + "mark.webp"),
     icons: @fs.read_binary(root + "icons.svg"),
@@ -74,49 +107,77 @@ pub async fn run(
 }
 
 ///|
+const WATCH_RETRY_MS = 5000
+
+///|
+/// Periodic reads continue during a temporary failure of the file watcher.
+async fn forward_network_events(hub : @feed.Hub) -> Unit {
+  let mut warned = false
+  for ;; {
+    @router.watch(() => {
+      warned = false
+      hub.network_changed()
+    }) catch {
+      err if @async.is_being_cancelled() => raise err
+      _ =>
+        if !warned {
+          println("router events unavailable, using periodic snapshots")
+          warned = true
+        }
+    }
+    @async.sleep(WATCH_RETRY_MS)
+  }
+}
+
+///|
 async fn serve(
   server : @http.Server,
   assets : Assets,
   sample : async () -> @model.SystemStatus,
 ) -> Unit {
-  let hub = @feed.Hub(sample, network=network_status)
+  let hub = @feed.Hub(sample, network=@router.snapshot)
+  if @router.is_router() && @router.restarting() {
+    hub.publish_maintenance(Restarting)
+  }
   let address = server.local_addr()
   @async.with_task_group(group => {
     group.spawn_bg(no_wait=true, () => hub.run())
+    if @router.is_router() {
+      group.spawn_bg(no_wait=true, () => forward_network_events(hub))
+    }
     server.run_forever(allow_failure=true, max_connections=64) <| ((req, conn) => {
       if req.meth == Post &&
-        (
-          req.path == "/api/v1/reset" ||
-          req.path == "/api/v1/update" ||
-          req.path == "/api/v1/update/confirm"
-        ) &&
-        slot() is Some(current) {
-        update(req, conn, address, current) catch {
-          err => {
-            println("update error: \{err}")
-            reply(req, conn, 500, "update_failed")
+        @router.is_router() &&
+        @model.AdminAction::parse(req.path) is Some(action) {
+        match action {
+          System(operation) => {
+            guard @router.slot() is Some(_) else {
+              return reply(req, conn, 405, Method)
+            }
+            update(req, conn, address, operation, stage => {
+              hub.publish_maintenance(stage)
+            }) catch {
+              err => {
+                println("update error: \{err}")
+                reply(req, conn, 500, UpdateFailed)
+              }
+            }
+          }
+          Configure(kind, operation) => {
+            if @router.changes_blocked() {
+              return reply(req, conn, 409, UpdatePending)
+            }
+            configuration(req, conn, address, kind, operation, () => {
+              hub.network_changed()
+            }) catch {
+              _ => reply(req, conn, 500, SettingsFailed)
+            }
           }
         }
         return
       }
-      if req.meth == Post &&
-        @env.get_env_var("OPENLEPUS_ROLE") == Some("router") &&
-        (
-          req.path == "/api/v1/config" ||
-          req.path == "/api/v1/confirm" ||
-          req.path == "/api/v1/wireless" ||
-          req.path == "/api/v1/wireless/confirm"
-        ) {
-        if slot() == Some("R") || trial_boot() || @fs.exists("/run/restarting") {
-          return reply(req, conn, 409, "update_pending")
-        }
-        configuration(req, conn, address) catch {
-          _ => reply(req, conn, 500, "settings_failed")
-        }
-        return
-      }
       if req.meth != Get {
-        reply(req, conn, 405, "method")
+        reply(req, conn, 405, Method)
         return
       }
       match req.path {
@@ -124,7 +185,7 @@ async fn serve(
         @model.SYSTEM_PATH => {
           let body = sample().encode() catch {
             _ => {
-              reply(req, conn, 503, "unavailable")
+              reply(req, conn, 503, Unavailable)
               return
             }
           }
@@ -153,7 +214,7 @@ async fn serve(
         "/mark.webp" => asset(conn, "image/webp", assets.mark)
         "/icons.svg" => asset(conn, "image/svg+xml", assets.icons)
         "/web.wasm" => asset(conn, "application/wasm", assets.wasm)
-        _ => reply(req, conn, 404, "not_found")
+        _ => reply(req, conn, 404, NotFound)
       }
     })
   })

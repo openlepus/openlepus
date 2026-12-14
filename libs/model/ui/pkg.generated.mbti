@@ -1,0 +1,356 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "openlepus/model/ui"
+
+import {
+  "moonbitlang/core/debug",
+  "openlepus/model",
+  "openlepus/model/rescue",
+}
+
+// Values
+pub const PLOT_HEIGHT : Int32 = 200
+
+pub const PLOT_INTERVALS : Int32 = 4
+
+pub const PLOT_TICKS : Int32 = 5
+
+pub const PLOT_WIDTH : Int32 = 1000
+
+pub fn actions(@model.Values?, uploading? : Bool) -> Actions
+
+pub fn address_fields() -> Array[AddressField]
+
+pub fn card_library() -> Array[Card]
+
+pub fn negotiate(String, cookie? : String) -> Locale
+
+pub fn page_topics(Array[Card]) -> Array[@model.Topic]
+
+pub fn trend_windows_seconds() -> Array[Int32]
+
+pub fn trial_view(Int32?, UInt64) -> TrialView
+
+pub let wired_trial : TrialEditor
+
+pub let wireless_trial : TrialEditor
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct Actions {
+  wired : TrialView
+  wireless : TrialView
+  install : Bool
+  reset : Bool
+  accept : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum AddressField {
+  Wan
+  Gateway
+  Lan
+  First
+  Last
+}
+pub fn AddressField::label(Self) -> Message
+pub fn AddressField::value(Self, @model.Settings) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Card {
+  Interface(Port)
+  Clients
+  Settings(Editor)
+  Device
+  Memory
+  Trend
+}
+pub fn Card::anchor(Self) -> Element
+pub fn Card::topics(Self) -> Array[@model.Topic]
+
+#derive(Eq, Hash, @debug.Debug)
+pub(all) enum Editor {
+  Wired
+  Wireless
+  System
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Element {
+  Firmware(FirmwareElement)
+  Toggle(Editor)
+  Panel(Editor)
+  Address(AddressField)
+  Link(Port)
+  Ip(Port)
+  Flow(Port)
+  Heading(String)
+  Range(Int32)
+  Tick(Int32)
+  At(Int32)
+  Accept
+  Apply
+  Area
+  Available
+  Bar
+  Calculation
+  CancelReset
+  Chart
+  Confirm
+  Copy
+  Cursor
+  DoReset
+  Empty
+  Feedback
+  Fill
+  Help
+  HelpTitle
+  Hostname
+  Language
+  Latest
+  Leases
+  Line
+  Maintenance
+  Notice
+  Page
+  Percent
+  Plot
+  Release
+  ResetForm
+  ResetText
+  Result
+  SampleTime
+  SampleValue
+  ServiceHealth
+  SetHttp
+  ShowReset
+  Span
+  Status
+  Theme
+  ThemeIcon
+  Total
+  UpdateHint
+  Updated
+  Uptime
+  Used
+  WifiApply
+  WifiClients
+  WifiConfirm
+  WifiEnabled
+  WifiName
+  WifiPassword
+  WifiResult
+  WifiSsid
+  WifiState
+}
+pub fn Element::id(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FirmwareElement {
+  Activity
+  InstallTemplate
+  MediaNote
+  Approval
+  Approve
+  Bundle
+  Check
+  Filename
+  ImageInfo
+  Install
+  Provision
+  Repair
+  UpdateResult
+  UploadProgress
+}
+pub fn FirmwareElement::id(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Locale {
+  ZhCN
+  En
+}
+pub fn Locale::maintenance_text(Self, @model.Maintenance) -> String
+pub fn Locale::media_note(Self, @rescue.Media, writable~ : Bool) -> String
+pub fn Locale::media_text(Self, @rescue.Media) -> String
+pub fn Locale::service_notices(Self, Array[@model.ServiceStatus]?) -> String
+pub fn Locale::stage_text(Self, @rescue.Stage?) -> String
+pub fn Locale::tag(Self) -> String
+pub fn Locale::text(Self, Message) -> String
+pub fn Locale::transfer_text(Self, @rescue.Transfer) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Message {
+  Problem(@model.SettingsProblem)
+  Notice(@model.WirelessNotice)
+  Service(@model.NetworkService)
+  ServiceDrifted(name~ : String)
+  ServiceUnknown(name~ : String)
+  Theme
+  Help
+  Device
+  Hostname
+  Copy
+  Uptime
+  Usage
+  Total
+  Used
+  Available
+  Memory
+  MemoryHelp
+  MemoryInfo
+  Period
+  Minutes(minutes~ : String)
+  Close
+  HostInfo
+  Interruptions
+  RecoveryInfo
+  Trend
+  TrendInfo
+  PageTitle
+  Overview
+  Loading
+  Admin
+  Guest
+  Host
+  UsedMemory
+  Inspect
+  Waiting
+  WaitingMemory
+  Wan
+  Lan
+  Checking
+  Local
+  Leases
+  Reading
+  Settings
+  WanIp
+  Gateway
+  LanIp
+  PoolStart
+  PoolEnd
+  Wired
+  WiredSettings
+  WiredInfo
+  AllowHttp
+  Apply
+  Confirm
+  Wireless
+  WifiSettings
+  NoClients
+  Ssid
+  Password
+  EnableWifi
+  WifiInfo
+  WifiApply
+  Update
+  VersionLoading
+  UpdateInfo
+  ChooseFile
+  Bundle
+  Install
+  Accept
+  Reset
+  ResetInfo
+  Erase
+  Cancel
+  Choose
+  Uploading
+  Recovery
+  Trial
+  Confirmed
+  UpdateDeadline(seconds~ : String)
+  RecoveryHint
+  Deadline(seconds~ : String)
+  Saved
+  Restored
+  Collapse
+  OneDay(days~ : String, clock~ : String)
+  Days(days~ : String, clock~ : String)
+  Updated(time~ : String)
+  Stale
+  Retry
+  Online
+  Offline
+  Traffic(rx~ : String, tx~ : String)
+  Unknown
+  Lease(name~ : String, address~ : String, mac~ : String, time~ : String)
+  NoLeases
+  Copied
+  CopyFailed
+  WifiUnknown
+  Enabled
+  Disabled
+  Connected
+  RecordSeconds(seconds~ : String)
+  RecordMinutes(minutes~ : String, seconds~ : String)
+  Next
+  Sample(time~ : String, value~ : String)
+  LoadFailed
+  LostUpdate
+  Lost
+  SwitchLanguage
+  Language
+  WifiUnavailable
+  TrialExpired
+  Saving
+  TrialPending
+  WifiFormat
+  WifiApplying
+  WiredApplying
+  LocalOnly
+  Busy
+  CheckTrial
+  ResetToken
+  Resetting
+  UpdateExpired
+  UpdateConfirmed
+  WifiPending
+  UpdateInvalid
+  Restarting
+  UpdateFailed
+  UpdatePending
+  SettingsOrigin
+  SettingsLarge
+  SettingsBusy
+  Reconnect
+  SettingsFormat
+  LeaseConflict
+  Switching(address~ : String, seconds~ : String)
+  NotFound
+  Method
+  Unavailable
+  SettingsFailed
+}
+pub fn Message::code(Self) -> String
+pub fn Message::params(Self) -> Map[String, String]
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Port {
+  Wan
+  Lan
+}
+
+pub struct TrialEditor {
+  kind : @model.NetworkKind
+  editor : Editor
+  apply : Element
+  confirm : Element
+  result : Element
+  apply_label : Message
+  toggle_label : Message
+}
+pub fn TrialEditor::action(Self, @model.TrialAction) -> @model.AdminAction
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TrialView {
+  Waiting
+  Queued(@model.TrialAction)
+  Editable
+  Pending(remaining~ : UInt64)
+}
+pub fn TrialView::allows(Self, @model.TrialAction) -> Bool
+
+// Type aliases
+
+// Traits

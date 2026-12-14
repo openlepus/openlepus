@@ -12,21 +12,23 @@ static EFI_SIMPLE_NETWORK_PROTOCOL *snp;
 static EFI_GUID net_id = EFI_SIMPLE_NETWORK_PROTOCOL_GUID;
 static UINT8 tx[TCP_SND_BUF], frame[2048], packet[2048];
 static UINT32 used;
-static UINT32 request_limit;
 static struct netif lan;
+enum {
+  PEERS = 4, // A request plus the page's logo, bridge and Wasm module.
+  IDLE_MS = 3500,
+  HEADER_MS = 8000,
+  UPLOAD_MS = 120000,
+};
 // Queue browser preconnects and asset requests without running two installers.
 struct connection {
   struct tcp_pcb *pcb;
-  UINT32 received, accepted;
+  UINT32 received, accepted, consumed, limit;
   int ended;
-  UINT8 rx[8192];
+  UINT8 rx[TCP_WND];
 };
-#ifdef OPENLEPUS_RECOVERY
-static struct connection peers[4];
-#else
-static struct connection peers[1];
-#endif
+static struct connection peers[PEERS];
 static struct connection *active;
+static void flush_observers(void);
 static void logline(CHAR16 *s) { out->OutputString(out, s); }
 void port_assert(void) {
   logline(L"lwIP assertion\r\n");
@@ -67,6 +69,7 @@ static err_t net_init(struct netif *n) {
 }
 static void pump(void) {
   sys_check_timeouts();
+  flush_observers();
   UINTN size = sizeof(packet);
   if (snp->Receive(snp, NULL, &size, packet, NULL, NULL, NULL)) {
     bs->Stall(500);
@@ -87,7 +90,8 @@ static err_t reading(void *a, struct tcp_pcb *c, struct pbuf *p, err_t err) {
   }
   if (p->tot_len > sizeof(slot->rx) - slot->received)
     return ERR_MEM;
-  slot->received += pbuf_copy_partial(p, slot->rx + slot->received, p->tot_len, 0);
+  slot->received +=
+      pbuf_copy_partial(p, slot->rx + slot->received, p->tot_len, 0);
   pbuf_free(p);
   return ERR_OK;
 }
@@ -96,8 +100,7 @@ static void lost(void *a, err_t err) {
   slot->pcb = NULL;
   slot->ended = 1;
 }
-static void disconnect(struct connection *slot) {
-  struct tcp_pcb *pcb = slot->pcb;
+static void close_peer(struct tcp_pcb *pcb) {
   if (!pcb)
     return;
   tcp_arg(pcb, NULL);
@@ -105,17 +108,18 @@ static void disconnect(struct connection *slot) {
   tcp_err(pcb, NULL);
   if (tcp_close(pcb) != ERR_OK)
     tcp_abort(pcb);
-  slot->pcb = NULL;
 }
 static err_t accept_conn(void *a, struct tcp_pcb *c, err_t err) {
   if (!c)
     return ERR_MEM;
-  for (unsigned i = 0; i < sizeof(peers) / sizeof(*peers); ++i) {
+  for (unsigned i = 0; i < PEERS; ++i) {
     struct connection *slot = &peers[i];
-    if (slot->pcb || slot == active)
+    // A lost connection still owns a parser until the application sees EOF.
+    if (slot->pcb || slot->ended || slot == active)
       continue;
     slot->received = slot->ended = 0;
-    slot->accepted = sys_now();
+    slot->accepted = slot->consumed = sys_now();
+    slot->limit = HEADER_MS;
     slot->pcb = c;
     tcp_arg(c, slot);
     tcp_recv(c, reading);
@@ -144,7 +148,8 @@ int listen_port(int port) {
     }
   }
   bs->FreePool(handles);
-  if (matches != 1) return -1;
+  if (matches != 1)
+    return -1;
 #else
   if (bs->LocateProtocol(&net_id, NULL, (void **)&snp))
     return -1;
@@ -176,36 +181,44 @@ int listen_port(int port) {
   logline(L"OpenLepus Rescue: SNP + lwIP listening 10.0.2.15:80\r\n");
   return 0;
 }
+int peer_capacity(void) { return PEERS; }
+int receive_capacity(void) { return TCP_WND; }
+
+// Deliver a single ready chunk, then give other peers a turn. A slow upload
+// must not stop a new observer from fetching the page or joining its stream.
 int take_peer(void) {
+  static unsigned next;
+  active = NULL;
   for (;;) {
     pump();
-    for (unsigned i = 0; i < sizeof(peers) / sizeof(*peers); ++i) {
+    UINT32 now = sys_now();
+    for (unsigned n = 0; n < PEERS; ++n) {
+      unsigned i = (next + n) % PEERS;
       struct connection *slot = &peers[i];
-      if (!slot->pcb)
+      if (!slot->pcb && !slot->ended)
         continue;
-      if (sys_now() - slot->accepted >= (slot->received ? 8000 : 3500) ||
-          (slot->ended && !slot->received)) {
-        disconnect(slot);
-      } else if (slot->received) {
-        active = slot;
-        used = 0;
-        request_limit = 8000;
-        return 0;
-      }
+      if (now - slot->accepted >= slot->limit)
+        slot->received = 0;
+      else if (!slot->ended && !slot->received &&
+               now - slot->consumed < IDLE_MS)
+        continue;
+      next = (i + 1) % PEERS;
+      active = slot;
+      used = 0;
+      return i;
     }
   }
 }
-int receive_chunk(unsigned char *dest) {
-  UINT32 start = sys_now();
-  while (!active->ended && !active->received && sys_now() - start < 3500 &&
-         sys_now() - active->accepted < request_limit)
-    pump();
-  if (!active->pcb || !active->received)
+int receive_chunk(unsigned char *dest, int capacity) {
+  if (!active->pcb || !active->received || capacity < 0 ||
+      active->received > (unsigned)capacity)
     return -1;
   UINT32 n = active->received;
   memcpy(dest, active->rx, n);
+  active->consumed = sys_now();
   active->received = 0;
-  // Reopen the receive window only after the request handler consumes the bytes.
+  // Reopen the receive window only after the request handler consumes the
+  // bytes.
   tcp_recved(active->pcb, n);
   return n;
 }
@@ -219,7 +232,11 @@ int transmit(void) {
   return 0;
 }
 void release_peer(void) {
-  disconnect(active);
+  if (!active)
+    return;
+  close_peer(active->pcb);
+  active->pcb = NULL;
+  active->ended = 0;
   active = NULL;
 }
 void emit_bytes(UINT8 *b, int n) {
@@ -229,6 +246,81 @@ void emit_bytes(UINT8 *b, int n) {
   }
   memcpy(tx + used, b, n);
   used += n;
+}
+
+// A stream leaves the HTTP request pool after its initial reply. lwIP owns
+// copies of the sent bytes. There is only one latest frame for all observers.
+enum { OBSERVERS = 2, HEARTBEAT_MS = 5000, STALLED_MS = 3 * HEARTBEAT_MS };
+struct observer {
+  struct tcp_pcb *pcb;
+  UINT32 version, sent;
+  int ended;
+};
+static struct observer observers[OBSERVERS];
+static UINT8 latest[96]; // One bounded ASCII event, including the SSE envelope.
+static UINT32 latest_len, version;
+static void observer_lost(void *arg, err_t err) {
+  ((struct observer *)arg)->pcb = NULL;
+}
+static err_t observer_recv(void *arg, struct tcp_pcb *c, struct pbuf *p,
+                           err_t err) {
+  // An event stream has no further request body or pipelined messages.
+  if (p)
+    pbuf_free(p);
+  ((struct observer *)arg)->ended = 1;
+  return ERR_OK;
+}
+static void flush_observers(void) {
+  UINT32 now = sys_now();
+  for (unsigned i = 0; i < OBSERVERS; ++i) {
+    struct observer *o = &observers[i];
+    if (!o->pcb)
+      continue;
+    UINT32 elapsed = now - o->sent;
+    if (o->ended || elapsed >= STALLED_MS) {
+      close_peer(o->pcb);
+      o->pcb = NULL;
+      continue;
+    }
+    if (o->version == version && elapsed < HEARTBEAT_MS)
+      continue;
+    // Never wait for a reader or queue progress behind unacknowledged data.
+    if (tcp_sndbuf(o->pcb) == TCP_SND_BUF &&
+        tcp_write(o->pcb, latest, latest_len, TCP_WRITE_FLAG_COPY) == ERR_OK) {
+      o->version = version;
+      o->sent = now;
+      tcp_output(o->pcb);
+    }
+  }
+}
+void publish_event(const unsigned char *data, int count) {
+  if (count <= 0 || (unsigned)count > sizeof(latest))
+    return;
+  memcpy(latest, data, count);
+  latest_len = count;
+  version++;
+  flush_observers();
+}
+int observe_events(UINT8 *header, int count) {
+  for (unsigned i = 0; i < OBSERVERS; ++i) {
+    struct observer *o = &observers[i];
+    if (o->pcb)
+      continue;
+    emit_bytes(header, count);
+    emit_bytes(latest, latest_len);
+    if (transmit())
+      return 0; // Let the request loop close a failed send.
+    o->pcb = active->pcb;
+    active->pcb = NULL;
+    o->sent = sys_now();
+    o->version = version;
+    o->ended = 0;
+    tcp_arg(o->pcb, o);
+    tcp_recv(o->pcb, observer_recv);
+    tcp_err(o->pcb, observer_lost);
+    return 0;
+  }
+  return -1;
 }
 void network_init(EFI_SYSTEM_TABLE *st) {
   bs = st->BootServices;
@@ -255,7 +347,7 @@ int atoi(const char *s) {
 }
 
 #ifdef OPENLEPUS_RECOVERY
-void allow_upload(void) { request_limit = 120000; }
+void allow_upload(void) { active->limit = UPLOAD_MS; }
 void drain_network(void) {
   UINT32 start = sys_now();
   while (sys_now() - start < 750)

@@ -1,20 +1,37 @@
 ///|
+const HOSTNAME_TOPIC = "system.hostname"
+
+///|
+const UPTIME_TOPIC = "system.uptime"
+
+///|
+const MEMORY_TOPIC = "system.memory"
+
+///|
+const NETWORK_TOPIC = "network.status"
+
+///|
+const MAINTENANCE_TOPIC = "system.maintenance"
+
+///|
 fn Topic::wire_name(self : Topic) -> String {
   match self {
-    Hostname => "system.hostname"
-    Uptime => "system.uptime"
-    Network => "network.status"
-    Memory => "system.memory"
+    Hostname => HOSTNAME_TOPIC
+    Uptime => UPTIME_TOPIC
+    Network => NETWORK_TOPIC
+    Maintenance => MAINTENANCE_TOPIC
+    Memory => MEMORY_TOPIC
   }
 }
 
 ///|
 fn topic(name : String) -> Topic raise StatusError {
   match name {
-    "system.hostname" => Hostname
-    "system.uptime" => Uptime
-    "network.status" => Network
-    "system.memory" => Memory
+    HOSTNAME_TOPIC => Hostname
+    UPTIME_TOPIC => Uptime
+    NETWORK_TOPIC => Network
+    MAINTENANCE_TOPIC => Maintenance
+    MEMORY_TOPIC => Memory
     _ => raise InvalidResponse
   }
 }
@@ -98,6 +115,9 @@ fn Values::data(self : Values) -> Json {
   if self.network is Some(n) {
     fields[Topic::Network.wire_name()] = @json.ToJson::to_json(n)
   }
+  if self.maintenance is Some(stage) {
+    fields[Topic::Maintenance.wire_name()] = @json.ToJson::to_json(stage)
+  }
   Json::object(fields)
 }
 
@@ -133,6 +153,7 @@ fn decode_values(fields : Map[String, Json]) -> Values raise StatusError {
   let mut uptime_seconds = None
   let mut memory = None
   let mut network = None
+  let mut maintenance = None
   for key, value in fields {
     match (topic(key), value) {
       (Hostname, String(name)) => {
@@ -140,6 +161,15 @@ fn decode_values(fields : Map[String, Json]) -> Values raise StatusError {
         hostname = Some(name)
       }
       (Uptime, String(seconds)) => uptime_seconds = Some(counter(seconds))
+      (Maintenance, data) => {
+        let stage : Maintenance = @json.from_json(data) catch {
+          _ => raise InvalidResponse
+        }
+        if stage is Writing(percent~) && (percent < 0 || percent > 100) {
+          raise InvalidResponse
+        }
+        maintenance = Some(stage)
+      }
       (Network, data) =>
         network = Some(
           @json.from_json(data) catch {
@@ -164,7 +194,7 @@ fn decode_values(fields : Map[String, Json]) -> Values raise StatusError {
       _ => raise InvalidResponse
     }
   }
-  { hostname, uptime_seconds, memory, network, }
+  { hostname, uptime_seconds, memory, network, maintenance, }
 }
 
 ///|

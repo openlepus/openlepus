@@ -7,7 +7,13 @@ import {
 }
 
 // Values
+pub const NETWORK_TRIAL_SECONDS : Int32 = 30
+
+pub const RESET_CONFIRMATION : String = "RESET"
+
 pub const SYSTEM_PATH : String = "/api/v1/system"
+
+pub const SYSTEM_TRIAL_SECONDS : Int32 = 90
 
 pub const WS_PATH : String = "/api/v1/ws"
 
@@ -17,9 +23,7 @@ pub fn decode_command(String) -> Command raise StatusError
 
 pub fn decode_frame(String) -> Frame raise StatusError
 
-pub fn negotiate(String, cookie? : String) -> Locale
-
-pub fn trend_windows_seconds() -> Array[Int32]
+pub fn reset_body() -> String
 
 // Errors
 #derive(@debug.Debug)
@@ -32,12 +36,37 @@ pub(all) suberror StatusError {
 
 // Types and methods
 #derive(Eq, @debug.Debug)
+pub(all) enum AdminAction {
+  Configure(NetworkKind, TrialAction)
+  System(SystemAction)
+}
+pub fn AdminAction::parse(String) -> Self?
+pub fn AdminAction::path(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum BootSlot {
+  System(SystemSlot)
+  Recovery
+}
+pub fn BootSlot::name(Self) -> String
+pub fn BootSlot::parse(String) -> Self?
+pub impl @json.FromJson for BootSlot
+pub impl @json.ToJson for BootSlot
+
+#derive(Eq, @debug.Debug)
 pub(all) enum Command {
   Subscribe(Array[Topic])
   Unsubscribe(Array[Topic])
   Refresh
 }
 pub fn Command::encode(Self) -> String
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum Condition {
+  Ready
+  Drifted
+  Unknown
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Frame {
@@ -56,13 +85,16 @@ pub(all) struct Lease {
   expires : String
 }
 
-#derive(Eq, @debug.Debug)
-pub(all) enum Locale {
-  ZhCN
-  En
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum Maintenance {
+  Idle
+  Receiving
+  Writing(percent~ : Int32)
+  Verifying
+  Confirming
+  Restarting
+  Resetting
 }
-pub fn Locale::tag(Self) -> String
-pub fn Locale::text(Self, String, params? : Map[String, String]) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) struct MemorySample {
@@ -70,11 +102,20 @@ pub(all) struct MemorySample {
   available_bytes : UInt64
 }
 
+#derive(Eq, @debug.Debug)
+pub(all) enum NetworkKind {
+  Wired
+  Wireless
+}
+
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct NetworkSample {
+  wired_request : TrialAction?
+  wireless_request : TrialAction?
+  health : Array[ServiceStatus]?
   wireless : WirelessStatus?
   release : String?
-  slot : String?
+  slot : BootSlot?
   trial : Bool
   wan : PortStatus
   lan : PortStatus
@@ -85,10 +126,26 @@ pub(all) struct NetworkSample {
 }
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum NetworkService {
+  LanDhcpDns
+  WirelessDhcpDns
+  ManagementProxy
+  Forwarding
+  AccessPoint
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct PortStatus {
   address : String
   rx : String
   tx : String
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct ServiceStatus {
+  service : NetworkService
+  condition : Condition
+  repairs : UInt64
 }
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
@@ -103,8 +160,35 @@ pub(all) struct Settings {
 pub fn Settings::decode(String) -> Self raise
 pub fn Settings::encode(Self) -> String
 pub fn Settings::initial() -> Self
-pub fn Settings::problem(Self) -> String?
+pub fn Settings::problem(Self) -> SettingsProblem?
 
+#derive(Eq, @debug.Debug)
+pub(all) enum SettingsProblem {
+  WanRange
+  WanGateway
+  LanRange
+  PoolSubnet
+  PoolOrder
+  PoolConflict
+  SsidInvalid
+  PasswordInvalid
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SystemAction {
+  Install
+  Confirm
+  Reset
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SystemSlot {
+  A
+  B
+}
+pub fn SystemSlot::other(Self) -> Self
+
+#derive(Eq, @debug.Debug)
 pub(all) struct SystemStatus {
   hostname : String
   uptime_seconds : UInt64
@@ -120,6 +204,13 @@ pub(all) enum Topic {
   Uptime
   Memory
   Network
+  Maintenance
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum TrialAction {
+  Apply
+  Confirm
 }
 
 #derive(Eq, @debug.Debug)
@@ -128,7 +219,20 @@ pub(all) struct Values {
   uptime_seconds : UInt64?
   memory : MemorySample?
   network : NetworkSample?
+  maintenance : Maintenance?
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) enum WirelessNotice {
+  Quiet
+  Unready
+  Restored
+  Saved
+  Reverted
+  Unknown
+}
+pub impl @json.FromJson for WirelessNotice
+pub impl @json.ToJson for WirelessNotice
 
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct WirelessSettings {
@@ -138,7 +242,7 @@ pub(all) struct WirelessSettings {
 }
 pub fn WirelessSettings::decode(String) -> Self raise
 pub fn WirelessSettings::encode(Self) -> String
-pub fn WirelessSettings::problem(Self) -> String?
+pub fn WirelessSettings::problem(Self) -> SettingsProblem?
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct WirelessStatus {
@@ -146,7 +250,7 @@ pub(all) struct WirelessStatus {
   enabled : Bool
   stations : Array[String]
   deadline : Int32
-  notice : String
+  notice : WirelessNotice
 }
 pub fn WirelessStatus::decode(String) -> Self raise
 pub fn WirelessStatus::encode(Self) -> String

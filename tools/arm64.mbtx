@@ -72,27 +72,11 @@ async fn unpack(
   digest : String,
 ) -> Unit {
   let path = "_build/" + name
-  let cached = @fs.exists(path)
-  let input = if cached { path } else { path + ".part" }
-  if !cached {
-    run("curl", [
-      "-fsSL",
-      "--retry",
-      "3",
-      "-o",
-      input,
-      "https://deb.debian.org/debian/pool/main/" + folder + "/" + name,
-    ])
-  }
-  let check = @process.run("sha256sum", [input], stdout=Collect, accepted_exit_code=c => {
-    c == 0
-  })
-  guard check.stdout_text().has_prefix(digest + "  ") else {
-    fail("SHA-256 mismatch: " + input)
-  }
-  if !cached {
-    @fs.rename(input, path)
-  }
+  run("tools/lib/download.sh", [
+    path,
+    digest,
+    "https://deb.debian.org/debian/pool/main/" + folder + "/" + name,
+  ])
   @fs.mkdir(root, recursive=true, allow_existing=true)
   let data = @process.Cmd("ar", ["p", path, "data.tar.xz"], accepted_exit_code=c => {
     c == 0
@@ -129,12 +113,14 @@ async fn main {
     "ff1324e262bae2c3aad685c2ed52bd531ab0a2a337a0fe35c3b720947d55b2ba",
   )
   prepare_core(sdk.to_owned(), temp)
-  run("moon", ["build", "apps/dashboard", "--target", "wasm-gc"])
-  run("moon", ["build", "tools/arm64cc.mbtx", "--target", "native"])
+  let dashboard = ["build", "apps/dashboard", "--target", "wasm-gc"]
+  if guest {
+    dashboard.push("--release")
+  }
+  run("moon", dashboard)
+  // Moon selects the matching archiver from the compiler's basename.
   let cc = @fs.realpath("_build") + "/aarch64-linux-musl-clang"
-  run("cp", [
-    "tools/_build/arm64cc.mbtx/native/debug/build/single/single.exe", cc,
-  ])
+  run("cp", ["tools/arm64cc.sh", cc])
   let programs = if guest {
     [
       ("init", "init", "init"),
@@ -168,8 +154,9 @@ async fn main {
     ])
   }
   if guest {
+    run("moon", ["run", "apps/manager/build_pages", "--target", "native"])
     run("_build/kernel/out/usr/gen_init_cpio", [
-      "-t", "0", "-o", "_build/kernel/initramfs.cpio", "platform/linux/initramfs.list",
+      "-t", "0", "-o", "_build/kernel/initramfs.cpio", "_build/pages/initramfs.list",
     ])
     println("Guest archive: _build/kernel/initramfs.cpio")
   }

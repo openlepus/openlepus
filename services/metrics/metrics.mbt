@@ -7,6 +7,13 @@ suberror MetricError {
 }
 
 ///|
+/// Whole seconds since boot. The controllers use the same clock and rounding
+/// as the dashboard sample, without reading hostname or memory counters.
+pub async fn uptime_seconds() -> UInt64 {
+  parse_uptime(@fs.read_text("/proc/uptime"))
+}
+
+///|
 /// Read to EOF. Linux reports zero file size for these procfs entries.
 pub async fn collect() -> @model.SystemStatus {
   let hostname = @fs.read_text("/proc/sys/kernel/hostname")

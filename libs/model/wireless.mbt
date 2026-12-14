@@ -9,11 +9,11 @@ pub(all) struct WirelessSettings {
 }
 
 ///|
-pub fn WirelessSettings::problem(self : WirelessSettings) -> String? {
+pub fn WirelessSettings::problem(self : WirelessSettings) -> SettingsProblem? {
   guard !self.ssid.trim().is_empty() &&
     @utf8.encode(self.ssid).length() <= 32 &&
     self.ssid.iter().all(c => c >= ' ' && c != '\u007f') else {
-    return Some("ssid_invalid")
+    return Some(SsidInvalid)
   }
   if self.password != "" {
     guard self.password.length() >= 8 &&
@@ -21,7 +21,7 @@ pub fn WirelessSettings::problem(self : WirelessSettings) -> String? {
       self.password
       .iter()
       .all(c => c >= ' ' && c <= '~' && c != '"' && c != '\\') else {
-      return Some("password_invalid")
+      return Some(PasswordInvalid)
     }
   }
   None
@@ -42,6 +42,46 @@ pub fn WirelessSettings::decode(text : String) -> WirelessSettings raise {
 }
 
 ///|
+/// The original subscription wire identifiers stay at this boundary.
+#derive(Eq, Debug)
+pub(all) enum WirelessNotice {
+  Quiet
+  Unready
+  Restored
+  Saved
+  Reverted
+  Unknown
+}
+
+///|
+fn WirelessNotice::code(self : WirelessNotice) -> String {
+  match self {
+    Quiet => ""
+    Unready => "wifi_unready"
+    Restored => "wifi_restored"
+    Saved => "wifi_saved"
+    Reverted => "wifi_reverted"
+    Unknown => "wifi_unknown"
+  }
+}
+
+///|
+pub impl @json.ToJson for WirelessNotice with fn to_json(self) {
+  Json::string(self.code())
+}
+
+///|
+pub impl @json.FromJson for WirelessNotice with fn from_json(json, path) {
+  let name : String = @json.FromJson::from_json(json, path)
+  for notice in [WirelessNotice::Quiet, Unready, Restored, Saved, Reverted] {
+    if name == notice.code() {
+      return notice
+    }
+  }
+  Unknown
+}
+
+///|
 /// Public snapshot of the AP and authorized stations. Never include credentials.
 #derive(Eq, Debug, ToJson, FromJson)
 pub(all) struct WirelessStatus {
@@ -49,7 +89,7 @@ pub(all) struct WirelessStatus {
   enabled : Bool
   stations : Array[String]
   deadline : Int32
-  notice : String
+  notice : WirelessNotice
 }
 
 ///|

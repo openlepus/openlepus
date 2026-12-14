@@ -1,56 +1,77 @@
 // Browser APIs for both Wasm-GC clients. Only the first slot header is previewed.
 const el = id => document.getElementById(id);
 let header;
+let input, install, bar;
+let approval, approve;
+let transferring = false;
+let allowed = false;
+export function allowTransfer(enabled) {
+  allowed = enabled;
+  for (const control of [install, input, approval, approve]) {
+    if (control) control.disabled = transferring || !allowed;
+  }
+}
 export const transfer = {
   english: () => document.documentElement.lang === "en",
-  repair: () => !!el("repair"),
+  bindRecovery(repair, code, confirmation) {
+    approval = el(code);
+    approve = el(confirmation);
+    if (!approval || !approve) throw new Error("Missing recovery controls");
+    return !!el(repair);
+  },
   byte: i => header[i],
   text(id, value) { el(id).textContent = value; },
   progress(percent) {
-    const bar = el("upload-progress");
     bar.hidden = percent < 0;
     bar.value = percent / 100;
   },
-  authorized: () => !el("approval") || (el("approve").checked && /^[a-f0-9]{16}$/.test(el("approval").value)),
+  authorized: () => !approval || (approve.checked && /^[a-f0-9]{16}$/.test(approval.value)),
   lock(busy) {
-    for (const id of ["install", "bundle", "approval", "approve"]) {
-      if (el(id)) el(id).disabled = busy;
-    }
+    transferring = busy;
+    allowTransfer(allowed);
   },
-  init(select, start) {
-    const input = el("bundle");
-    const prompt = el("filename").textContent;
+  init(select, start, headerStart, headerEnd, bundle, button, filename, progress) {
+    input = el(bundle);
+    install = el(button);
+    bar = el(progress);
+    const prompt = el(filename).textContent;
+    // An unrelated operation may temporarily disable this input while a
+    // local read is pending. Only a new selection or submit supersedes it.
+    let preview;
     input.onchange = async () => {
       const file = input.files[0];
-      if (el("approve")) el("approve").checked = false;
+      preview = file;
+      if (approve) approve.checked = false;
       select(file?.name || prompt, 0);
       if (!file) return;
-      const bytes = await file.slice(256,768).arrayBuffer().catch(() => null);
-      if (!bytes) return;
-      if (input.files[0] !== file || input.disabled) return;
+      const bytes = await file.slice(headerStart, headerEnd).arrayBuffer().catch(() => null);
+      if (!bytes || preview !== file || input.files[0] !== file) return;
+      preview = undefined;
       header = new Uint8Array(bytes);
       select(file.name, Math.min(file.size, 2147483647));
     };
-    el("install").onclick = () => input.reportValidity() && start();
-    if (el("approval")) el("install").disabled = false;
+    install.onclick = () => {
+      if (!input.reportValidity()) return;
+      preview = undefined;
+      start();
+    };
   },
   send(path, sent, received) {
     const xhr = new XMLHttpRequest();
-    const recovery = el("approval");
     xhr.open("POST", path);
     xhr.timeout = 150000;
     xhr.setRequestHeader("Content-Type", "application/octet-stream");
     xhr.setRequestHeader("Accept-Language", document.documentElement.lang);
-    if (recovery) xhr.setRequestHeader("X-OpenLepus-Confirm", recovery.value);
+    if (approval) xhr.setRequestHeader("X-OpenLepus-Confirm", approval.value);
     xhr.upload.onprogress = e => {
       if (e.lengthComputable) sent(Math.floor(e.loaded * 100 / e.total));
     };
     const lines = () => xhr.responseText.trim().split("\n");
     xhr.onprogress = () => {
-      if (recovery && xhr.responseText.endsWith("\n")) received(lines().at(-1), "", false);
+      if (approval && xhr.responseText.endsWith("\n")) received(lines().at(-1), "", false);
     };
     xhr.onloadend = () => {
-      if (recovery) {
+      if (approval) {
         const code = xhr.status ? lines().at(-1) : "";
         received(code, "", true);
       } else {
@@ -58,11 +79,11 @@ export const transfer = {
         received(code || "", code ? xhr.responseText : "", true);
       }
     };
-    xhr.send(el("bundle").files[0]);
+    xhr.send(input.files[0]);
   }
 };
 
-if (el("approval")) {
+export async function startRecovery() {
   const { instance } = await WebAssembly.instantiateStreaming(fetch("/recovery.wasm"),
     { transfer }, { builtins: ["js-string"], importedStringConstants: "_" });
   instance.exports._start();

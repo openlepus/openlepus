@@ -1,0 +1,89 @@
+///|
+const UPLOAD_TIMEOUT_MS = 120000
+
+///|
+/// The caller supplies an authorized operation, never a disk or a target slot.
+pub(all) enum Command {
+  Install(&@io.BinaryReader, length~ : Int32?)
+  Confirm
+  Reset
+}
+
+///|
+pub(all) enum Outcome {
+  Busy
+  Unavailable
+  Conflict
+  Expired
+  Confirmed
+  WirelessPending
+  Invalid
+  Restarting
+  Resetting
+}
+
+///|
+pub async fn execute(
+  command : Command,
+  address~ : String?,
+  report~ : (@model.Maintenance) -> Unit,
+) -> Outcome {
+  guard @router.slot() is Some(current) &&
+    @fs.realpath("/proc/1/exe") == "/init" else {
+    return Unavailable
+  }
+  @router.with_change(Busy, () => {
+    let (deadline, settings) = @router.active_settings()
+    guard address == Some(settings.lan) &&
+      deadline == 0 &&
+      !@router.wired.pending() &&
+      !@router.wireless.pending() &&
+      !@router.restarting() &&
+      (command is Confirm) == @router.trial_boot() else {
+      return Conflict
+    }
+    // Only the owner of the change gate can end an operation. A rejected
+    // concurrent request must never clear another operator's progress.
+    let mut restarting = false
+    defer (if !restarting { report(Idle) })
+    match command {
+      Reset => {
+        report(Resetting)
+        @fs.write_text("/state/reset", "yes", permission=0o600)
+        @router.restart()
+        restarting = true
+        Resetting
+      }
+      Confirm => {
+        guard current is System(active) else { return Conflict }
+        guard @metrics.uptime_seconds() <
+          @model.SYSTEM_TRIAL_SECONDS.to_uint64() else {
+          return Expired
+        }
+        report(Confirming)
+        let disk = UpdateDisk::open("/dev/vda")
+        defer disk.close()
+        disk.record(Confirmed, active)
+        @router.publish(SystemConfirmed)
+        Confirmed
+      }
+      Install(source, length~) => {
+        guard @router.wireless_status().deadline == 0 else {
+          return WirelessPending
+        }
+        let disk = UpdateDisk::open("/dev/vda")
+        defer disk.close()
+        report(Receiving)
+        guard write_upgrade(length, source, disk, current, report) is Some(next) else {
+          return Invalid
+        }
+        // Both paths publish a one-shot boot only after a durable, exact readback.
+        disk.record(Trial, next)
+        @router.restart()
+        restarting = true
+        report(Restarting)
+        Restarting
+      }
+    }
+  })
+}

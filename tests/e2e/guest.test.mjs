@@ -35,7 +35,7 @@ async function listeners(port) {
 }
 
 function launch(t, port, ram) {
-  const child = spawn("moon", ["run", "tools/virt.mbtx", "--", String(port), String(ram)], {
+  const child = spawn("tools/virt.sh", [String(port), String(ram)], {
     detached: true, stdio: ["pipe", "pipe", "inherit"],
   });
   const closed = once(child, "close").catch(() => [-1]);

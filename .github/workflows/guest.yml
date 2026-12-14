@@ -79,7 +79,7 @@ jobs:
         if: ${{ !inputs.clean_kernel }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          key: linux-virt-v1-ubuntu24-${{ runner.arch }}-${{ steps.tools.outputs.digest }}-${{ hashFiles('tools/kernel.mbtx', 'platform/boards/virt/linux.config') }}
+          key: linux-virt-v1-ubuntu24-${{ runner.arch }}-${{ steps.tools.outputs.digest }}-${{ hashFiles('tools/kernel.sh', 'tools/lib/download.sh', 'platform/boards/virt/linux.config') }}
           path: |
             _build/kernel/out/arch/arm64/boot/Image
             _build/kernel/out/usr/gen_init_cpio
@@ -89,7 +89,7 @@ jobs:
         run: |
           sudo apt-get -o Acquire::Retries=3 update -qq
           sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends bc bison flex libelf-dev libssl-dev
-          JOBS=2 moon run tools/kernel.mbtx
+          JOBS=2 tools/kernel.sh
           echo "Linux build including source preparation took ${SECONDS}s." >> "$GITHUB_STEP_SUMMARY"
       - name: Verify kernel outputs
         env:
@@ -112,7 +112,7 @@ jobs:
       - name: Install browser test dependencies
         run: npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
       - name: Package isolated network lab
-        run: moon run tools/lab.mbtx
+        run: tools/lab.sh
       - name: Verify ARM64 guests and isolated routing
         env:
           MODE: ${{ steps.mode.outputs.mode }}
@@ -129,7 +129,7 @@ jobs:
         run: |
           tools/virt-image.sh --efi
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$GITHUB_EVENT_NAME" == pull_request ]] &&
-             { [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || ! git diff --quiet HEAD^ HEAD -- platform/efi/loader tools/efi-headers.sh tools/efi-loader.sh tools/virt-image.sh tools/virt-update.sh tools/efi-rescue-slot.sh apps/init apps/network apps/manager/internal/dashboard/update.mbt apps/dashboard/update.mbt apps/dashboard/transfer libs/model/rescue tests/e2e/loopback.mjs tests/e2e/routing.test.mjs; }; then
+             { [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || ! git diff --quiet HEAD^ HEAD -- platform/efi/loader tools/efi-headers.sh tools/efi-loader.sh tools/virt-image.sh tools/virt-update.sh tools/efi-rescue-slot.sh apps/init apps/network apps/manager/internal/dashboard/update.mbt apps/manager/internal/pages/update.mbt apps/dashboard/update.mbt apps/dashboard/transfer libs/model/rescue services/control services/firmware services/router tests/e2e/loopback.mjs tests/e2e/routing.test.mjs; }; then
             tools/virt-update.sh test-2 --efi
             export OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1
           fi

@@ -1,0 +1,47 @@
+///|
+test "boot roles preserve legacy slot names and never accept a third write target" {
+  for
+    (slot, name) in [
+      (@model.BootSlot::System(A), "A"),
+      (System(B), "B"),
+      (Recovery, "R"),
+    ] {
+    assert_eq(slot.name(), name)
+    assert_eq(@model.BootSlot::parse(name), Some(slot))
+    assert_eq(@json.ToJson::to_json(slot), Json::string(name))
+    let decoded : @model.BootSlot = @json.from_json(Json::string(name))
+    assert_eq(decoded, slot)
+    if slot is System(active) {
+      assert_false(active.other() == active)
+      assert_eq(active.other().other(), active)
+    }
+  }
+  for name in ["", "X", "a", "Recovery", "A "] {
+    assert_eq(@model.BootSlot::parse(name), None)
+    try @json.from_json(Json::string(name)) catch {
+      _ => ()
+    } noraise {
+      (_ : @model.BootSlot) => fail("unexpected boot slot")
+    }
+  }
+}
+
+///|
+test "network snapshots from before health reporting remain readable" {
+  let port : Json = { "address": "10.42.0.1/24", "rx": "10", "tx": "15" }
+  let previous : Json = {
+    "slot": "R",
+    "release": "lab",
+    "trial": false,
+    "wan": port,
+    "lan": port,
+    "online": true,
+    "leases": [],
+    "settings": @json.ToJson::to_json(@model.Settings::initial()),
+    "deadline": 0,
+  }
+  let status : @model.NetworkSample = @json.from_json(previous)
+  assert_eq(status.health, None)
+  assert_eq(status.wireless, None)
+  assert_eq(status.slot, Some(Recovery))
+}

@@ -1,6 +1,10 @@
 ///|
-fn authorize(_req : @http_parser.Request, _action : Int32) -> Int32 {
-  -405
+fn begin_upload(
+  _action : @rescue.Operation,
+  _code : Bytes,
+  _length : Int32,
+) -> Int32 {
+  1
 }
 
 ///|
@@ -14,18 +18,13 @@ fn release() -> Unit {
 }
 
 ///|
-fn apply(_action : Int32, _length : Int32) -> Unit {
+fn apply() -> Unit {
 
 }
 
 ///|
-fn asset(_path : BytesView) -> Int32 {
-  404
-}
-
-///|
-fn resource(_route : Int32) -> Unit {
-
+fn resource(_kind : Asset) -> Bytes {
+  b""
 }
 
 ///|

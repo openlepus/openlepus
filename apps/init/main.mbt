@@ -118,7 +118,7 @@ fn supervise() -> Unit {
     let n = read_input(input, wait)
     if onboard && service is (Running(_, _, _) | Waiting(_, _)) {
       let expired = trial &&
-        monotonic_ms() >= 90000L &&
+        monotonic_ms() >= @model.SYSTEM_TRIAL_SECONDS.to_int64() * 1000L &&
         proc_text(b"/run/confirmed\x00") != "yes"
       if expired || proc_text(b"/run/restarting\x00") == "yes" {
         if expired {

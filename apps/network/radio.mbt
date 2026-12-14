@@ -18,17 +18,7 @@ async fn prepare_radios() -> Unit {
     @fs.write_text("/etc/resolv.conf", "")
   }
   address("wlan0", "10.43.0.1/24")
-  @process.run(
-    "/usr/sbin/dnsmasq",
-    [
-      "-C", "/dev/null", "--no-resolv", "--no-hosts", "--interface=wlan0", "--except-interface=lo",
-      "--bind-interfaces", "--user=nobody", "--group=nobody", "--host-record=origin.test,192.0.2.1",
-      "--local=/test/", "--dhcp-range=10.43.0.20,10.43.0.80,1h", "--dhcp-leasefile=/run/wlan.leases",
-      "--pid-file=/run/wlan.pid", "--log-facility=-",
-    ],
-    accepted_exit_code=c => c == 0,
-  )
-  |> ignore
+  start_wireless_dns()
 }
 
 ///|
@@ -62,7 +52,7 @@ async fn start_ap(name : String, password : String) -> Unit {
   @fs.write_text("/run/wifi/ap.conf", config + "\n", permission=0o600)
   let result = @process.run(
     "/usr/sbin/hostapd",
-    ["-B", "-P", "/run/wifi/ap.pid", "/run/wifi/ap.conf"],
+    ["-B", "-P", Daemon::Ap.pidfile(), "/run/wifi/ap.conf"],
     stdout=Collect,
     stderr=Collect,
   )
@@ -151,10 +141,8 @@ async fn connect_station(
     return
   }
   // The guest's LAN listener is available to the wired peer only.
-  let admin = @fs.read_text("/run/ports").split(" ").to_array()[3]
-    .before("/")
-    .unwrap()
-    .to_owned()
+  let (_, settings) = @router.active_settings()
+  let admin = settings.lan
   let denied = @process.run(
     "/sbin/ip",
     [

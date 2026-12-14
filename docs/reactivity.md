@@ -1,0 +1,69 @@
+# Reactive Web development
+
+A page renders the device's latest public state. The device keeps working when every browser closes. Opening or reconnecting a page only reads state. A write requires a separate operator action.
+
+## From a service to a component
+
+| Responsibility | Linux | Pre-boot Rescue |
+| --- | --- | --- |
+| Observe or perform the operation | Network controllers, kernel metrics, firmware writer | Disk probe and installer |
+| Define public data | [Topics and values](../libs/model/protocol.mbt) | [Media and stage](../libs/model/rescue/events.mbt) |
+| Publish a change | [Public records](../services/router/state.mbt) or a [typed progress callback](../services/firmware/update.mbt) | [Current observation](../apps/rescue/server/events.mbt) |
+| Deliver the current state | [One WebSocket per page](../apps/manager/internal/dashboard/socket.mbt) | [One event stream per page](../platform/efi/rescue/network.c) |
+| Keep a local view | [Subscription client](../apps/dashboard/subscription/client.mbt) and [signals](../apps/dashboard/readings.mbt) | [Diagnostics subscriber](../apps/dashboard/diagnostics/main.mbt) |
+| Render only the affected parts | [Business components](../apps/dashboard/cards.mbt) | [Diagnostic fields and transfer controls](../apps/dashboard/public/diagnostics.js) |
+
+A wireless trial illustrates the separation. An operator submits new settings. The manager queues the request and signals a possible change. Every subscribed editor can observe the queue, the active network, the device's deadline and the eventual result. Another operator can confirm the trial. The original browser can disconnect throughout this process. The network controller owns the decision and the deadline.
+
+The HTTP response describes one request. A successful response can arrive after the observed state has already advanced. Acknowledgements cannot overwrite a trial countdown or a committed configuration. The wired apply response also advises the initiating operator where to reconnect. A failed request can show a localized error. No client repeats a command on reconnect.
+
+## Compose a page
+
+The [card catalogue](../libs/model/ui/card.mbt) identifies a component by purpose and target. The [Native renderer](../apps/manager/internal/pages/cards.mbt) filters the selection by device profile, removes duplicates and preserves order. The default pages are rendered at build time for the guest. Each mounted component contributes its required topics to a single subscription.
+
+```mbt
+let cards : Array[@ui.Card] = [Settings(Wireless), Clients]
+let page = @pages.Profile::Router.html(lang=En, cards~)
+```
+
+This page requests network state, uptime and maintenance. It has no dependency on a WAN card. A LAN-only page requests only network state. A trend includes device identity and uptime so that its history can detect a reboot. A component mounted after the initial snapshot reads the current value immediately.
+
+The client validates the selected topics and revision, merges a whole update, then publishes one value. Selectors compare their projected inputs. A changing byte counter leaves an SSID draft alone. A maintenance event adds no point to a memory chart. Device state drives action availability through the [shared controls model](../libs/model/ui/actions.mbt). The browser also knows when its own upload is in progress. Both conditions must permit a new operation.
+
+## Linux publication contract
+
+| Topic | Value and units | Source of updates |
+| --- | --- | --- |
+| `system.hostname` | Device name | Host sample |
+| `system.uptime` | Whole seconds since boot | Host sample, used for device deadlines |
+| `system.memory` | Total and available bytes in one observation | Host sample |
+| `network.status` | Ports, byte counters, leases, active settings, trial deadlines, queued action kinds, radio state, service health and boot state | Public record changes, queue notifications and periodic reconciliation |
+| `system.maintenance` | Current device operation or idle, with a whole percentage when writing | Direct service publication |
+
+The [feed](../services/feed/hub.mbt) shares one collector across readers. Its default sampling interval is one second. The collector stops when the last subscriber leaves. A maintenance-only subscription receives heartbeats and direct changes without sampling the host or the network. Network notifications wake the collector between samples. The read timeout is 500 ms. Repeated notifications coalesce, and the next sample recovers a missed notification. The [manager](../apps/manager/internal/dashboard/server.mbt) retries a failed network watcher every five seconds. Timing depends on the producer's own observation window. A counters display cannot resolve individual packets.
+
+The first frame for a selection is a snapshot. Each update contains changed topics relative to the last delivered values. A heartbeat carries no data. A failed reading invalidates the baseline for affected readers. A missing revision forces a new subscription. During an outage the last values remain visible, the page marks them stale, the chart records a gap and changes are disabled. A valid snapshot reactivates the controls, even if every value matches the previous connection.
+
+The firmware service publishes progress only after acquiring the change gate. It counts payload bytes written to the target slot in five-percent steps. At each step the [writer](../services/firmware/write.mbt) gives the scheduler a turn so the feed can run even when the entire request is already buffered. The Linux streaming path also yields every 8 KiB while hashing incoming blocks and reading back the written image. This gives network sampling a chance to complete within its 500 ms deadline during a large transfer. The disk format still uses 128 KiB blocks. The writer never waits for a browser acknowledgement. The browser's upload bar counts bytes sent by that browser. A read of the selected file's header belongs to the local draft and can finish while the device is busy. A new selection or submission supersedes the previous preview. Verification and boot record changes can still fail after either measure reaches 100%. The last operation belongs to the running manager and survives the absence of observers. A manager restart reconstructs boot state from the device. An interrupted request is never replayed.
+
+## Pre-boot Rescue
+
+Rescue has no Linux services. Its [HTTP loop](../apps/rescue/server/main.mbt) accepts a read-only `GET /events` using [server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html). Each message contains a complete media diagnosis and operation stage. No client identity, authorization code, file contents or filename appears in a publication. A full scan requires an explicit request. A successful scan can reveal an installation form already compiled into the writable page. Read-only builds omit that form and the installer.
+
+The virtual board reserves four HTTP request slots and two separate observers. Each request owns a bounded parser. Serving one chunk at a time lets a browser join while an upload is in progress. Only the accepted upload owns the installer. The transport retains a single latest frame of at most 96 bytes including the event envelope, copies it into lwIP for each ready reader and coalesces changes while a prior frame awaits acknowledgement. A repeated observation every five seconds supplies liveness. A stalled reader is released after fifteen seconds. Clients retry with a new snapshot. An observed restart ends the pre-boot subscription.
+
+When both observer slots are occupied, another page can still load. Its subscription receives HTTP 503. The page disables changes, waits a second and retries. Once admitted, the new observer receives the latest snapshot, including the result of a check that completed during the wait. A failed upload module fetch leaves the static form disabled until a subsequent observation can load the client.
+
+The stream describes current state. Fast stages can be skipped by slow readers. The original upload's response carries its own result. Both the initiating page and a second page can observe device progress independently.
+
+## Add a reading
+
+1. Identify the owner, the public type, units, sampling window and meaning of a missing value. Keep private request bodies inside the owning service.
+2. Choose a publication boundary. Extend an existing snapshot when the values change together. Use a dedicated topic for independently changing data that would otherwise resend a large snapshot. A long-lived controller should expose recoverable state across manager restarts.
+3. For a new topic, add the typed value and wire codec, subscription selection, delivery comparison, client merge and complete-snapshot check together. Exercise serialization on Native and Wasm-GC. Keep wire names in the [codec](../libs/model/messages.mbt).
+4. Declare the component's dependencies and select the smallest view that determines its output. Use the same [typed element identities](../libs/model/ui/elements.mbt) in the renderer and Wasm bindings. The firmware subset keeps the rest of the dashboard out of the pre-boot clients. Keep local edits, focus, language and theme separate from device state. Add localized text through the shared UI package.
+5. Verify the initial snapshot, an update without a client request, a slow reader, an unchanged reconnect, a late response and an unrelated draft. Test a page without neighboring components. The [router tests](../tests/e2e/routing.test.mjs) and [recovery tests](../tests/e2e/recovery.mjs) include transfers held open between blocks.
+
+## Design references
+
+Meteor's [publication and subscription model](https://docs.meteor.com/api/meteor.html#Meteor-publish) motivates giving each view a local copy of its selected data. Its [DDP specification](https://github.com/meteor/meteor/blob/devel/packages/ddp/DDP.md) separates method results from published changes. [Tracker](https://docs.meteor.com/api/tracker.html#Tracker-autorun) illustrates how a dependent computation follows changes to its inputs. OpenLepus uses typed MoonBit snapshots and selectors. The small set of router services fits a single local feed with bounded latest-value delivery.

@@ -15,6 +15,12 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/setup-moonbit
+      - name: Check build scripts and local cache handling
+        run: |
+          for tool in tools/*.sh tools/lib/*.sh; do
+            bash -n "$tool"
+          done
+          node --test tests/e2e/tools.test.mjs
       - name: Check formatting and package interfaces
         run: |
           moon fmt --check

@@ -1,0 +1,185 @@
+///|
+test "capabilities select semantic cards before styling or translation" {
+  for profile in [Profile::Host, Guest, Router, System] {
+    let cards = profile.compose(@ui.card_library())
+    assert_true(cards is [.., Device, Memory, Trend])
+    match profile {
+      Host | Guest => assert_eq(cards.length(), 3)
+      Router | System => {
+        assert_true(
+          cards
+          is [
+            Interface(Wan),
+            Interface(Lan),
+            Clients,
+            Settings(Wireless),
+            Settings(Wired),
+            ..,
+          ],
+        )
+        if profile is System {
+          assert_true(cards is [.., Settings(System), Device, Memory, Trend])
+          assert_eq(cards.length(), 9)
+        } else {
+          assert_eq(cards.length(), 8)
+        }
+      }
+    }
+  }
+}
+
+///|
+test "task pages assemble reusable components without implicit siblings" {
+  let access : Array[@ui.Card] = [Settings(Wireless), Clients]
+  let care : Array[@ui.Card] = [Device, Settings(System), Memory, Trend]
+  assert_eq(Profile::Router.compose(access), access)
+  assert_eq(Profile::Host.compose(access), [])
+  assert_eq(Profile::System.compose(care), care)
+  assert_eq(Profile::Router.compose(care), [Device, Memory, Trend])
+  assert_eq(Profile::System.compose([..access, Clients]), access)
+  for lang in [@ui.ZhCN, @ui.En] {
+    for card in @ui.card_library() {
+      let html = Profile::System.html(lang~, cards=[card])
+      for other in @ui.card_library() {
+        let id = other.anchor().id()
+        assert_eq(html.contains(" id=\"" + id + "\""), other == card)
+      }
+    }
+  }
+}
+
+///|
+test "the dashboard generates the correct scope, ranges and both palettes" {
+  assert_true(Profile::Host.html().contains("本机只读"))
+  let guest = Profile::Guest.html()
+  assert_true(guest.contains("OpenLepus OS"))
+  assert_true(guest.contains("客体只读"))
+  assert_false(guest.contains("本机只读"))
+  for seconds in [60, 300, 900] {
+    assert_true(guest.contains("data-range=\"\{seconds}\""))
+  }
+  let css = dashboard_css()
+  assert_true(css.contains("--accent:#3432e8;"))
+  assert_true(css.contains("--accent:#b6b6ff;"))
+}
+
+///|
+test "data, accessibility attributes and text escape markup exactly once" {
+  let input = "<雪&\"'>"
+  let node = el(Span, attrs=[AriaLabel(input), DataState(input)], [Text(input)])
+  let out = StringBuilder()
+  node.write(out)
+  let escaped = "&lt;雪&amp;&quot;&#39;&gt;"
+  assert_eq(
+    out.to_string(),
+    "<span aria-label=\"\{escaped}\" data-state=\"\{escaped}\">\{escaped}</span>",
+  )
+}
+
+///|
+test "void tags, boolean attributes and SVG preserve their semantics" {
+  let page = Profile::Host.html()
+  assert_false(page.contains("</img>"))
+  assert_true(page.contains(" disabled>"))
+  assert_true(page.contains("viewBox=\"0 0 1000 200\""))
+  assert_true(page.contains("aria-pressed=\"false\""))
+  assert_true(page.contains("data-range=\"60\" aria-pressed=\"true\""))
+}
+
+///|
+test "typed media rules serialize lengths and theme references" {
+  let rule : Rule = MaxWidth(800, [
+    Style(".card", [
+      Display(Flex),
+      Width(Percent(50)),
+      Gap(Px(8)),
+      Color(Token(Accent)),
+    ]),
+  ])
+  let out = StringBuilder()
+  rule.write(out)
+  assert_eq(
+    out.to_string(),
+    "@media (max-width: 800px){.card{display:flex;width:50%;gap:8px;color:var(--accent);}}",
+  )
+}
+
+///|
+test "both languages bind unique elements and expose only the profile's capabilities" {
+  let files : Map[String, Bool] = Map([])
+  for profile in [Profile::Host, Guest, Router, System] {
+    for lang in [@ui.ZhCN, @ui.En] {
+      let filename = profile.filename(lang)
+      assert_false(files.contains(filename))
+      files[filename] = true
+      let page = profile.html(lang~)
+      assert_true(page.contains("lang=\"\{lang.tag()}\""))
+      let ids : Map[String, Bool] = Map([])
+      for part in page.split(" id=\"").drop(1) {
+        guard part.split_once("\"") is Some((key, _)) else {
+          fail("invalid id")
+        }
+        let id = key.to_owned()
+        assert_false(ids.contains(id))
+        ids[id] = true
+      }
+      for attr in ["aria-controls", "aria-labelledby"] {
+        for part in page.split(" \{attr}=\"").drop(1) {
+          guard part.split_once("\"") is Some((key, _)) else {
+            fail("invalid reference")
+          }
+          assert_true(ids.contains(key.to_owned()))
+        }
+      }
+      let router = profile is (Router | System)
+      for field in @ui.address_fields() {
+        assert_eq(ids.contains(@ui.Element::Address(field).id()), router)
+      }
+      for id in [@ui.Element::Panel(Wireless), WifiPassword, ServiceHealth] {
+        assert_eq(ids.contains(id.id()), router)
+      }
+      for id in [@ui.Element::Panel(System), Firmware(Bundle), DoReset] {
+        assert_eq(ids.contains(id.id()), profile is System)
+      }
+      for seconds in @ui.trend_windows_seconds() {
+        assert_true(ids.contains(@ui.Element::Range(seconds).id()))
+      }
+      for i in 0..<@ui.PLOT_TICKS {
+        assert_true(ids.contains(@ui.Element::Tick(i).id()))
+        assert_true(ids.contains(@ui.Element::At(i).id()))
+      }
+    }
+  }
+}
+
+///|
+test "Rescue subscribes in both profiles and only offers operations for known media" {
+  for lang in [@ui.ZhCN, En] {
+    for media in @rescue.Media::all() {
+      for writable in [false, true] {
+        let html = rescue_page(lang, media, writable~)
+        let has = (element : @ui.FirmwareElement) => {
+          html.contains("id=\"\{element.id()}\"")
+        }
+        assert_true(html.contains("src=\"/diagnostics.js\""))
+        assert_true(has(Activity) && has(MediaNote))
+        assert_eq(has(Check), media == Unverified)
+        let template = writable && media == Unverified
+        let install = template || (writable && media.action() is Some(Install))
+        let repair = writable && media.action() is Some(Repair)
+        assert_eq(has(InstallTemplate), template)
+        assert_eq(has(Provision), install)
+        assert_eq(has(Repair), repair)
+        assert_eq(has(Approval), install || repair)
+        assert_eq(has(Install), install || repair)
+        if install || repair {
+          assert_true(
+            html.contains(
+              "id=\"\{@ui.FirmwareElement::Install.id()}\" type=\"button\" disabled",
+            ),
+          )
+        }
+      }
+    }
+  }
+}

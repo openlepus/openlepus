@@ -1,65 +1,119 @@
 ///|
 fn bind_update() -> Unit {
-  disabled("install", true)
-  disabled("accept", true)
-  on_click("update-toggle", () => set_editor("update", !expanded["update"]))
-  on_click("show-reset", () => attr("reset-form", "data-state", "open"))
-  on_click("cancel-reset", () => {
-    set_value("reset-text", "")
-    attr("reset-form", "data-state", "closed")
+  on_click(Toggle(System), () => toggle_editor(System))
+  on_click(ShowReset, () => attr(ResetForm, "data-state", "open"))
+  on_click(CancelReset, () => {
+    set_value(ResetText, "")
+    attr(ResetForm, "data-state", "closed")
   })
-  on_click("do-reset", () => {
-    if value("reset-text") != "RESET" {
-      text("update-result", tr("reset_token"))
+  on_click(DoReset, () => {
+    if value(ResetText) != @model.RESET_CONFIRMATION {
+      text(Firmware(UpdateResult), tr(ResetToken))
       return
     }
-    submit("/api/v1/reset", "\"RESET\"", msg => {
-      text("update-result", if msg == "" { tr("lost_update") } else { msg })
+    submit(System(Reset), @model.reset_body(), (ok, msg) => {
+      if !ok {
+        text(
+          Firmware(UpdateResult),
+          if msg == "" {
+            tr(LostUpdate)
+          } else {
+            msg
+          },
+        )
+      }
     })
-    set_value("reset-text", "")
-    attr("reset-form", "data-state", "closed")
+    set_value(ResetText, "")
+    attr(ResetForm, "data-state", "closed")
   })
-  @transfer.bind("/api/v1/update")
-  on_click("accept", () => {
-    submit("/api/v1/update/confirm", "{}", msg => {
-      text("update-result", if msg == "" { tr("lost_update") } else { msg })
+  @transfer.bind(@model.AdminAction::System(Install).path(), on_busy=busy => {
+    readings.uploading.set(busy)
+  })
+  on_click(Accept, () => {
+    submit(System(Confirm), "{}", (ok, msg) => {
+      if !ok {
+        text(
+          Firmware(UpdateResult),
+          if msg == "" {
+            tr(LostUpdate)
+          } else {
+            msg
+          },
+        )
+      }
     })
   })
 }
 
 ///|
-fn display_update(net : @model.NetworkSample, uptime : UInt64) -> Unit {
-  guard net.release is Some(version) && net.slot is Some(slot) else { return }
+let last_boot : Ref[(String, @model.BootSlot, Bool)?] = Ref(None)
+
+///|
+fn display_update(
+  release : String?,
+  slot : @model.BootSlot?,
+  pending : Bool,
+  uptime : UInt64,
+) -> Unit {
+  guard release is Some(version) && slot is Some(slot) else { return }
+  let boot = (version, slot, pending)
+  if last_boot.val is Some(previous) && previous != boot {
+    text(Firmware(UpdateResult), "")
+  }
+  last_boot.val = Some(boot)
   text(
-    "release",
+    Release,
     version +
     " · " +
-    slot +
-    (if slot == "R" {
-      tr("recovery")
-    } else if net.trial {
-      tr("trial")
+    slot.name() +
+    (if slot == Recovery {
+      tr(Recovery)
+    } else if pending {
+      tr(Trial)
     } else {
-      tr("confirmed")
+      tr(Confirmed)
     }),
   )
-  disabled("accept", !net.trial)
-  disabled("show-reset", net.trial || @transfer.busy())
-  disabled("do-reset", net.trial || @transfer.busy())
-  disabled("install", net.trial || @transfer.busy())
-  disabled("bundle", net.trial || @transfer.busy())
-  if net.trial {
-    set_editor("update", true)
-    text("update-result", "")
+  if pending {
+    set_editor(System, true)
     text(
-      "update-hint",
-      tr("update_deadline", params={
-        "seconds": (90 - uptime.to_int()).max(0).to_string(),
-      }),
+      UpdateHint,
+      tr(
+        UpdateDeadline(
+          seconds=(@model.SYSTEM_TRIAL_SECONDS.to_uint64() -
+          uptime.min(@model.SYSTEM_TRIAL_SECONDS.to_uint64())).to_string(),
+        ),
+      ),
     )
-  } else if slot == "R" {
-    text("update-hint", tr("recovery_hint"))
+  } else if slot == Recovery {
+    text(UpdateHint, tr(RecoveryHint))
   } else {
-    text("update-hint", tr("update_info"))
+    text(UpdateHint, tr(UpdateInfo))
   }
+}
+
+///|
+fn bind_system_readings() -> Unit {
+  ignore(
+    readings.controls(access => (access.install, access.reset, access.accept), flags => {
+      disabled(Firmware(Install), !flags.0)
+      disabled(Firmware(Bundle), !flags.0)
+      disabled(ShowReset, !flags.1)
+      disabled(DoReset, !flags.1)
+      disabled(Accept, !flags.2)
+    }),
+  )
+  ignore(
+    readings.observe(values => values.maintenance, stage => {
+      text(Maintenance, locale.val.maintenance_text(stage))
+    }),
+  )
+  ignore(
+    readings.timed(
+      (net, uptime) => {
+        (net.release, net.slot, net.trial, if net.trial { uptime } else { 0UL })
+      },
+      data => display_update(data.0, data.1, data.2, data.3),
+    ),
+  )
 }

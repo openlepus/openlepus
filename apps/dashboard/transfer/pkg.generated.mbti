@@ -2,9 +2,7 @@
 package "openlepus/dashboard/transfer"
 
 // Values
-pub fn bind(String) -> Unit
-
-pub fn busy() -> Bool
+pub fn bind(String, on_busy? : (Bool) -> Unit) -> Unit
 
 // Errors
 

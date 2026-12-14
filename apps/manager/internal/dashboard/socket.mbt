@@ -8,7 +8,7 @@ fn local_origin(req : @http.RequestHeader, address : @socket.Addr) -> Bool {
   guard host == "127.0.0.1" + suffix || host == "localhost" + suffix else {
     return false
   }
-  if @env.get_env_var("OPENLEPUS_ROLE") == Some("router") {
+  if @router.is_router() {
     guard req.headers.get("X-Admin-Host") is Some(external) else {
       return false
     }
@@ -28,7 +28,7 @@ async fn stream(
   hub : @feed.Hub,
 ) -> Unit {
   guard local_origin(req, address) else {
-    reply(req, conn, 403, "local_only")
+    reply(req, conn, 403, LocalOnly)
     return
   }
   let ws = @websocket.from_http_server(req, conn)

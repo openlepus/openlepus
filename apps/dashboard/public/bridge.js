@@ -11,14 +11,18 @@ const timeFormat = new Intl.DateTimeFormat(language(), {
 });
 async function post(path, type, body, done) {
   let message = "";
+  let accepted = false;
   try {
     const response = await fetch(path, {
       method: "POST", headers: { "Accept-Language": language(), "Content-Type": type }, body,
     });
     // A proxy error page has no localized management message.
-    if (response.headers.has("X-OpenLepus-Code")) message = await response.text();
+    if (response.headers.has("X-OpenLepus-Code")) {
+      message = await response.text();
+      accepted = response.ok;
+    }
   } catch { /* The network or the management address may have changed. */ }
-  done(message);
+  done(accepted, message);
 }
 
 let socket;
@@ -51,14 +55,14 @@ const browser = {
   },
   clockMs: Date.now,
   localTime: timeFormat.format,
-  bindPlot(select, inspect, key) {
+  bindPlot(id, select, inspect, key) {
     document.querySelectorAll("[data-range]").forEach(button => {
       button.onclick = () => select(Number(button.dataset.range));
     });
-    const plot = element("plot");
+    const plot = element(id);
     function at(event) {
       const { left, width } = plot.getBoundingClientRect();
-      inspect(Math.max(0, Math.min(1, (event.clientX - left) / width)) * 1000);
+      inspect(Math.max(0, Math.min(1, (event.clientX - left) / width)));
     }
     plot.onpointermove = at;
     plot.onpointerdown = at;

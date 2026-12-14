@@ -18,8 +18,14 @@ extern "C" fn listen(port : Int32) -> Int32 = "listen_port"
 extern "C" fn accept() -> Int32 = "take_peer"
 
 ///|
+extern "C" fn peer_capacity() -> Int32 = "peer_capacity"
+
+///|
+extern "C" fn receive_capacity() -> Int32 = "receive_capacity"
+
+///|
 #borrow(buf)
-extern "C" fn receive(buf : FixedArray[Byte]) -> Int32 = "receive_chunk"
+extern "C" fn receive(buf : FixedArray[Byte], capacity : Int32) -> Int32 = "receive_chunk"
 
 ///|
 #borrow(data)
@@ -41,14 +47,16 @@ fn inspect_media(full~ : Bool = false) -> @rescue.Media {
     _ => return Unreadable
   }
   defer media_close()
-  let buf = FixedArray::make(512, b'\x00')
+  let buf = FixedArray::make(@rescue.SECTOR_BYTES, b'\x00')
   guard sector(0, buf) == 0 else { return Unreadable }
   let mbr = Bytes::from_array(buf[:])
-  let zero = Bytes::make(512, 0)
+  let zero = Bytes::make(@rescue.SECTOR_BYTES, 0)
   if interactive() {
-    guard sector(11, buf) == 0 else { return Unreadable }
+    guard sector(@rescue.RECEIPT_SECTOR, buf) == 0 else { return Unreadable }
     if Bytes::from_array(buf[:12]) == b"OLRC-install" {
-      guard sector(8, buf) == 0 else { return Unreadable }
+      guard sector(@rescue.CONFIRMED_SECTOR, buf) == 0 else {
+        return Unreadable
+      }
       if Bytes::from_array(buf[:]) == zero {
         return Incomplete
       }
@@ -56,7 +64,14 @@ fn inspect_media(full~ : Bool = false) -> @rescue.Media {
   }
   if mbr == zero {
     // Known metadata locations only. A negative sample cannot prove vacancy.
-    for lba in [1, 10, 100352, 198656, 296959] {
+    for
+      lba in [
+        1,
+        @rescue.LAYOUT_SECTOR,
+        @rescue.SLOT_A_SECTOR,
+        @rescue.SLOT_B_SECTOR,
+        @rescue.DIRECT_SECTORS - 1,
+      ] {
       guard sector(lba, buf) == 0 else { return Unreadable }
       if Bytes::from_array(buf[:]) != zero {
         return Unsupported
@@ -71,11 +86,11 @@ fn inspect_media(full~ : Bool = false) -> @rescue.Media {
       _ => Unreadable
     }
   }
-  guard sector(10, buf) == 0 else { return Unreadable }
+  guard sector(@rescue.LAYOUT_SECTOR, buf) == 0 else { return Unreadable }
   guard @rescue.supported(mbr, Bytes::from_array(buf[:])) else {
     return Unsupported
   }
-  for start in [100352, 198656] {
+  for start in [@rescue.SLOT_A_SECTOR, @rescue.SLOT_B_SECTOR] {
     guard sector(start, buf) == 0 else { return Unreadable }
     if @rescue.has_header(Bytes::from_array(buf[:])) {
       return Recognized
@@ -92,131 +107,148 @@ fn reply(header : Bytes, body : Bytes) -> Unit {
 }
 
 ///|
-fn handle(buf : FixedArray[Byte], status : Ref[@rescue.Media]) -> Unit {
+/// The platform supplies a bounded number of independent request slots. A
+/// session can own the single installer only after its headers were accepted.
+priv struct Session {
+  parser : @http_parser.Parser
+  mut route : Route
+  mut count : Int32
+  mut owns_upload : Bool
+}
+
+///|
+fn Session::new() -> Session? {
   let parser = @http_parser.Parser::new(
     algorithm=Scalar,
     max_header_bytes=4096,
     max_headers=48,
   ) catch {
-    _ => return
+    _ => return None
   }
-  // 0/1 localized pages, 2 logo, 3/4 disk checks, 5 upload, 6/7 client assets.
-  // All other completed routes are HTTP errors.
-  let mut route = -1
-  let mut length = 0
-  let mut count = 0
-  defer release()
-  while route == -1 || (route == 5 && count < length) {
-    let n = receive(buf)
-    guard n > 0 else { return }
-    let data = Bytes::from_array(buf[:n])
-    let result = parser.feed(
-      data[:],
-      on_request=fn(req) {
-        guard route == -1 else {
-          route = 400
-          return Stop
-        }
-        let path = req.get_url()
-        let verb = req.get_case_sensitive_method()
-        route = if verb == b"POST"[:] &&
-          status.val == Unverified &&
-          path == b"/check"[:] {
-          3
-        } else if verb == b"POST"[:] &&
-          status.val == Unverified &&
-          path == b"/en/check"[:] {
-          4
-        } else if verb == b"POST"[:] {
-          length = authorize(req, status.val.action())
-          if length > 0 {
-            5
-          } else {
-            -length
-          }
-        } else if verb != b"GET"[:] {
-          405
-        } else if path == b"/"[:] {
-          0
-        } else if path == b"/en"[:] {
-          1
-        } else if path == b"/mark.webp"[:] {
-          2
-        } else {
-          asset(path)
-        }
-        if route == 5 {
-          Continue
-        } else {
-          Stop
-        }
-      },
-      on_body=fn(body, _) {
-        guard route == 5 && body.length() <= length - count && append(body) else {
-          route = 400
-          return Stop
-        }
-        count += body.length()
+  Some({ parser, route: Awaiting, count: 0, owns_upload: false, })
+}
+
+///|
+fn Session::consume(self : Session, data : BytesView) -> Bool {
+  let result = self.parser.feed(
+    data,
+    on_request=fn(req) {
+      guard self.route is Awaiting else {
+        self.route = BadRequest
+        return Stop
+      }
+      self.route = select_route(req, observed.val.media)
+      if self.route is Upload(_) {
+        self.owns_upload = true
         Continue
-      },
-    ) catch {
-      _ => return
-    }
-    if route == 5 && result.consumed() != n {
-      return
-    }
+      } else {
+        Stop
+      }
+    },
+    on_body=fn(body, _) {
+      guard self.route is Upload(length) &&
+        body.length() <= length - self.count &&
+        append(body) else {
+        self.route = BadRequest
+        return Stop
+      }
+      self.count += body.length()
+      Continue
+    },
+  ) catch {
+    _ => return false
   }
-  if route == 5 {
-    guard count == length && parser.is_idle() else { return }
-    apply(status.val.action(), length)
-    return
+  guard !self.owns_upload || result.consumed() == data.length() else {
+    return false
   }
-  if route == 3 || route == 4 {
-    status.val = inspect_media(full=true)
-    route -= 3
+  if self.route.needs_input(self.count) {
+    return true
+  }
+  self.respond()
+  false
+}
+
+///|
+fn Session::respond(self : Session) -> Unit {
+  let route = self.route
+  if route is (Check | Page(check=true, ..)) {
+    publish(Checking)
+    publish(Idle, media=inspect_media(full=true))
   }
   match route {
-    0 | 1 =>
+    Awaiting => return
+    Upload(length) => {
+      guard self.count == length && self.parser.is_idle() else { return }
+      apply()
+    }
+    Events => subscribe()
+    Check => reply(b"HTTP/1.0 204 No Content\r\nConnection: close\r\n\r\n", b"")
+    Diagnostics(kind) =>
+      reply(
+        kind.header(),
+        match kind {
+          Bridge => diagnostics
+          Wasm => observer
+        },
+      )
+    Page(english~, ..) =>
       reply(
         b"HTTP/1.0 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nX-Frame-Options: DENY\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
-        page(status.val, route == 1),
+        page(observed.val.media, english),
       )
-    2 =>
+    Logo =>
       reply(
         b"HTTP/1.0 200 OK\r\nContent-Type: image/webp\r\nConnection: close\r\n\r\n",
         logo,
       )
-    6 | 7 => resource(route)
-    403 =>
+    Asset(kind) => reply(kind.header(), resource(kind))
+    Forbidden =>
       reply(b"HTTP/1.0 403 Forbidden\r\nConnection: close\r\n\r\n", b"denied\n")
-    413 =>
+    TooLarge =>
       reply(
         b"HTTP/1.0 413 Too Large\r\nConnection: close\r\n\r\n", b"update_invalid\n",
       )
-    503 =>
+    Unavailable =>
       reply(
         b"HTTP/1.0 503 Unavailable\r\nConnection: close\r\n\r\n", b"update_failed\n",
       )
-    400 =>
+    BadRequest =>
       reply(
         b"HTTP/1.0 400 Bad Request\r\nConnection: close\r\n\r\n", b"update_invalid\n",
       )
-    405 =>
+    MethodNotAllowed =>
       reply(
         b"HTTP/1.0 405 Method Not Allowed\r\nAllow: GET\r\nConnection: close\r\n\r\n",
         b"",
       )
-    _ => reply(b"HTTP/1.0 404 Not Found\r\nConnection: close\r\n\r\n", b"")
+    NotFound =>
+      reply(b"HTTP/1.0 404 Not Found\r\nConnection: close\r\n\r\n", b"")
   }
 }
 
 ///|
 fn main {
-  let status : Ref[@rescue.Media] = { val: inspect_media(), }
+  publish(Idle, media=inspect_media())
   guard listen(80) == 0 else { abort("listen") }
-  let buf = FixedArray::make(8192, b'\x00')
-  while accept() == 0 {
-    handle(buf, status)
+  let sessions : FixedArray[Session?] = FixedArray::make(peer_capacity(), None)
+  let buf = FixedArray::make(receive_capacity(), b'\x00')
+  for ;; {
+    let peer = accept()
+    guard peer >= 0 && peer < sessions.length() else { return }
+    let n = receive(buf, buf.length())
+    if n > 0 {
+      if sessions[peer] is None {
+        sessions[peer] = Session::new()
+      }
+      if sessions[peer] is Some(session) &&
+        session.consume(Bytes::from_array(buf[:n])[:]) {
+        continue
+      }
+    }
+    if sessions[peer] is Some({ owns_upload: true, .. }) {
+      release()
+    }
+    sessions[peer] = None
     close()
   }
 }

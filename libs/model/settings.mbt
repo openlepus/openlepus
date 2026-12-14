@@ -1,4 +1,22 @@
 ///|
+/// Time to confirm a wired or wireless change after activation, in seconds.
+pub const NETWORK_TRIAL_SECONDS : Int32 = 30
+
+///|
+/// The caller chooses how to present validation failures.
+#derive(Eq, Debug)
+pub(all) enum SettingsProblem {
+  WanRange
+  WanGateway
+  LanRange
+  PoolSubnet
+  PoolOrder
+  PoolConflict
+  SsidInvalid
+  PasswordInvalid
+}
+
+///|
 /// Static IPv4 lab settings. The controlled uplink is always a /24.
 #derive(Eq, Debug, ToJson, FromJson)
 pub(all) struct Settings {
@@ -41,23 +59,23 @@ fn ipv4(text : String) -> Array[Int32]? {
 
 ///|
 /// Validate canonical host addresses before generating any kernel or daemon input.
-pub fn Settings::problem(self : Settings) -> String? {
+pub fn Settings::problem(self : Settings) -> SettingsProblem? {
   guard ipv4(self.wan) is Some([192, 0, 2, _]) &&
     ipv4(self.gateway) is Some([192, 0, 2, _]) else {
-    return Some("wan_range")
+    return Some(WanRange)
   }
-  guard self.wan != self.gateway else { return Some("wan_gateway") }
+  guard self.wan != self.gateway else { return Some(WanGateway) }
   guard ipv4(self.lan) is Some([10, 42, net, host]) else {
-    return Some("lan_range")
+    return Some(LanRange)
   }
   guard ipv4(self.first) is Some([10, 42, a, start]) &&
     ipv4(self.last) is Some([10, 42, b, end]) &&
     a == net &&
     b == net else {
-    return Some("pool_subnet")
+    return Some(PoolSubnet)
   }
-  guard start <= end else { return Some("pool_order") }
-  guard host < start || host > end else { return Some("pool_conflict") }
+  guard start <= end else { return Some(PoolOrder) }
+  guard host < start || host > end else { return Some(PoolConflict) }
   None
 }
 

@@ -11,9 +11,9 @@ async test "local HTTP serves the client and never substitutes a sample after a 
       let server = listen(0)
       defer server.close()
       let assets : Assets = {
-        html: @utf8.encode(dashboard_html(false)),
-        html_en: @utf8.encode(dashboard_html(false, lang=En)),
-        css: @utf8.encode(dashboard_css()),
+        html: @utf8.encode(@pages.Host.html()),
+        html_en: @utf8.encode(@pages.Host.html(lang=En)),
+        css: @utf8.encode(@pages.dashboard_css()),
         transfer: b"transfer",
         loader: b"loader",
         gateway: b"webp",
@@ -88,60 +88,4 @@ test "ports are decimal and cannot change the listen address" {
       _ => fail("invalid port accepted")
     }
   }
-}
-
-///|
-test "the dashboard generates the correct scope, ranges and both palettes" {
-  assert_true(dashboard_html(false).contains("本机只读"))
-  let guest = dashboard_html(true)
-  assert_true(guest.contains("OpenLepus OS"))
-  assert_true(guest.contains("客体只读"))
-  assert_false(guest.contains("本机只读"))
-  for seconds in [60, 300, 900] {
-    assert_true(guest.contains("data-range=\"\{seconds}\""))
-  }
-  let css = dashboard_css()
-  assert_true(css.contains("--accent:#3432e8;"))
-  assert_true(css.contains("--accent:#b6b6ff;"))
-}
-
-///|
-test "data, accessibility attributes and text escape markup exactly once" {
-  let input = "<雪&\"'>"
-  let node = el(Span, attrs=[AriaLabel(input), DataState(input)], [Text(input)])
-  let out = StringBuilder()
-  node.write(out)
-  let escaped = "&lt;雪&amp;&quot;&#39;&gt;"
-  assert_eq(
-    out.to_string(),
-    "<span aria-label=\"\{escaped}\" data-state=\"\{escaped}\">\{escaped}</span>",
-  )
-}
-
-///|
-test "void tags, boolean attributes and SVG preserve their semantics" {
-  let page = dashboard_html(false)
-  assert_false(page.contains("</img>"))
-  assert_true(page.contains(" disabled>"))
-  assert_true(page.contains("viewBox=\"0 0 1000 200\""))
-  assert_true(page.contains("aria-pressed=\"false\""))
-  assert_true(page.contains("data-range=\"60\" aria-pressed=\"true\""))
-}
-
-///|
-test "typed media rules serialize lengths and theme references" {
-  let rule : Rule = MaxWidth(800, [
-    Style(".card", [
-      Display(Flex),
-      Width(Percent(50)),
-      Gap(Px(8)),
-      Color(Token(Accent)),
-    ]),
-  ])
-  let out = StringBuilder()
-  rule.write(out)
-  assert_eq(
-    out.to_string(),
-    "@media (max-width: 800px){.card{display:flex;width:50%;gap:8px;color:var(--accent);}}",
-  )
 }

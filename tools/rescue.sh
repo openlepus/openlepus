@@ -19,13 +19,7 @@ mkdir -p "$cache"
 out=$(mktemp -d "$root/_build/rescue-build.XXXXXXXX")
 trap 'rm -rf "$out"' EXIT
 fetch_source() {
-  local file=$cache/$1
-  if [[ ! -f $file ]]; then
-    curl -fsSL --retry 3 "$2" -o "$out/$1"
-    echo "$3  $out/$1" | sha256sum -c -
-    mv "$out/$1" "$file"
-  fi
-  echo "$3  $file" | sha256sum -c -
+  tools/lib/download.sh "$cache/$1" "$3" "$2"
 }
 fetch_source parser.zip https://download.mooncakes.io/user/justjavac/http_parser/0.1.0.zip 58a65c89c8c793ad7212ee48f3b7893c29da37816b019ff7f537ad883dfe6a83
 fetch_source lwip.tar.gz https://codeload.github.com/lwip-tcpip/lwip/tar.gz/77dcd25a72509eb83f72b033d219b1d40cd8eb95 85a09ebe68c260d4876e800220588e5a0b624266c994cc25da978210c2813f14
@@ -57,6 +51,7 @@ if [[ $target != media-test ]]; then
     unset OPENLEPUS_RECOVERY_UI
     echo 'members = ["./server", "./parser", "./shared"]' > "$out/moon.work"
   fi
+  moon build apps/dashboard/diagnostics --target wasm-gc --release --deny-warn
   moon run apps/manager/rescue_pages --target native > "$out/server/pages.mbt"
   moon -C "$out" build server --target native --release --deny-warn
   build=$out/_build/native/release/build/openlepus/firmware

@@ -9,13 +9,11 @@ tools/efi-headers.sh
 out=$(mktemp -d "$PWD/_build/http.XXXXXXXX")
 trap 'rm -rf "$out"' EXIT
 cp -r tests/http-probe "$out/probe"
-if [[ -f _build/rescue-cache/parser.zip ]]; then
-  cp _build/rescue-cache/parser.zip "$out/parser.zip"
-else
-  curl -fsSL --retry 3 https://download.mooncakes.io/user/justjavac/http_parser/0.1.0.zip -o "$out/parser.zip"
-fi
-echo "58a65c89c8c793ad7212ee48f3b7893c29da37816b019ff7f537ad883dfe6a83  $out/parser.zip" | sha256sum -c -
-unzip -q "$out/parser.zip" -d "$out/parser"
+mkdir -p _build/rescue-cache
+tools/lib/download.sh _build/rescue-cache/parser.zip \
+  58a65c89c8c793ad7212ee48f3b7893c29da37816b019ff7f537ad883dfe6a83 \
+  https://download.mooncakes.io/user/justjavac/http_parser/0.1.0.zip
+unzip -q _build/rescue-cache/parser.zip -d "$out/parser"
 echo 'members = ["./probe", "./parser"]' > "$out/moon.work"
 moon -C "$out" fmt --check probe
 moon -C "$out" build probe --release --target native --deny-warn

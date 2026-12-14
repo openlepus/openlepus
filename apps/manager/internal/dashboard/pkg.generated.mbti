@@ -3,13 +3,12 @@ package "openlepus/manager/internal/dashboard"
 
 import {
   "openlepus/model",
-  "openlepus/model/rescue",
 }
 
 // Values
-pub fn rescue_page(@model.Locale, @rescue.Media, writable? : Bool) -> String
+pub async fn run(async () -> @model.SystemStatus) -> Unit
 
-pub async fn run(async () -> @model.SystemStatus, guest? : Bool) -> Unit
+pub async fn run_guest(async () -> @model.SystemStatus) -> Unit
 
 // Errors
 

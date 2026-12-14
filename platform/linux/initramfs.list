@@ -10,4 +10,4 @@ file /www/bridge.js apps/dashboard/public/bridge.js 0644 0 0
 file /www/gateway.webp apps/dashboard/public/gateway.webp 0644 0 0
 file /www/mark.webp apps/dashboard/public/mark.webp 0644 0 0
 file /www/icons.svg apps/dashboard/public/icons.svg 0644 0 0
-file /www/web.wasm _build/wasm-gc/debug/build/openlepus/dashboard/dashboard.wasm 0644 0 0
+file /www/web.wasm _build/wasm-gc/release/build/openlepus/dashboard/dashboard.wasm 0644 0 0

@@ -4,6 +4,32 @@ import { open, readFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { chromium } from "playwright-core";
 
+// Observe the device's own progress in the rendered view. An upload bar
+// alone can reach 100% before any bytes reach the target slot.
+export async function watchWrites(t, view) {
+  await view.evaluate(element => {
+    window.deviceWrites = [];
+    const observer = new MutationObserver(() => {
+      const percent = /(\d+)%/.exec(element.textContent);
+      if (percent) window.deviceWrites.push(Number(percent[1]));
+    });
+    observer.observe(element,{subtree:true,childList:true,characterData:true});
+    window.stopWatchingWrites = () => {
+      observer.disconnect();
+      return window.deviceWrites;
+    };
+  });
+  return async () => {
+    const steps = await view.page().evaluate(() => window.stopWatchingWrites());
+    t.diagnostic("Device write percentages "+steps.join(", "));
+    // The feed can skip steps. It must still make progress into the last
+    // quarter while the manager hashes and verifies a sustained upload.
+    assert(steps.some(n => n > 0 && n < 100));
+    assert(steps.some(n => n >= 75));
+    assert(steps.every((n, i) => n <= 100 && n % 5 === 0 && (!i || steps[i - 1] <= n)));
+  };
+}
+
 export async function recover(t, router, port, image, repair=false) {
   const code = (await readFile("_build/direct/provision/approval","utf8")).trim();
   const operation = repair ? "/repair" : "/install";
@@ -18,7 +44,8 @@ export async function recover(t, router, port, image, repair=false) {
       t.diagnostic("Recovery client error: "+e.message);
     });
     page.on("requestfailed",request => {
-      if (request.method()==="GET") t.diagnostic("Failed asset "+new URL(request.url()).pathname);
+      if (request.method()==="GET" && request.resourceType() !== "eventsource")
+        t.diagnostic("Failed asset "+new URL(request.url()).pathname);
     });
     const external = [];
     await page.route("**/*",route => {
@@ -27,6 +54,7 @@ export async function recover(t, router, port, image, repair=false) {
       return route.abort();
     });
     await page.goto(origin);
+    await page.locator('#activity[data-state="idle"]').waitFor({state:"attached"});
     if (repair) await page.locator("#install:enabled").waitFor();
     // Keep one HTTP request incomplete while Chrome fetches three assets.
     const idle = connect(port,"127.0.0.1");
@@ -47,7 +75,8 @@ export async function recover(t, router, port, image, repair=false) {
       assert.equal(await page.locator("h1").getAttribute("data-state"),"unverified");
       assert.equal(await page.locator("#bundle").count(),0);
       await page.locator("#check").click();
-      await page.waitForURL(origin+"/check");
+      await page.locator('h1[data-state="blank"]').waitFor();
+      assert.equal(page.url(),origin+"/");
     }
     assert.equal(await page.locator("h1").getAttribute("data-state"),repair?"damaged":"blank");
     await page.locator("#install:enabled").waitFor();
@@ -90,13 +119,43 @@ export async function recover(t, router, port, image, repair=false) {
       } finally { await f.close(); }
     };
     const control = await region(4096,1024);
-    const partial = async (bytes,length=bundle.length) => {
+    const observer = await browser.newPage();
+    // A lost asset during startup must not strand a headless device. The
+    // next status event retries the module while the form stays disabled.
+    let transferLoads = 0;
+    await observer.route(origin+"/recovery.wasm", async route => {
+      if (++transferLoads === 1) return route.abort();
+      assert(await observer.locator("#install").isDisabled());
+      await route.continue();
+    });
+    await observer.goto(origin);
+    await observer.locator("#install:enabled").waitFor();
+    assert.equal(transferLoads,2);
+    await observer.unroute(origin+"/recovery.wasm");
+    const partial = async (bytes,length=bundle.length,observe=false) => {
       const socket = connect(port,"127.0.0.1");
       socket.setTimeout(15000,()=>socket.destroy(new Error("partial request timeout")));
       await once(socket,"connect");
       socket.write(["POST "+operation+" HTTP/1.1","Host: 127.0.0.1:"+port,
         ...Object.entries(headers).map(([k,v]) => k+": "+v),"Content-Length: "+length,"",""].join("\r\n"));
-      socket.end(bytes);
+      socket.write(bytes);
+      if (observe) {
+        // No browser initiated this upload. Both pages learn from the device
+        // while the body and original HTTP response are still incomplete.
+        await observer.locator('#activity[data-state="writing"]').waitFor({timeout:3000});
+        // A reconnect must not wait for the uploader to send more data.
+        await observer.reload({timeout:3000});
+        for (const view of [page, observer]) {
+          await view.locator('#activity[data-state="writing"]').waitFor({timeout:3000});
+          assert(await view.locator("#install").isDisabled());
+          assert(await view.locator("#bundle").isDisabled());
+        }
+        assert.match(await page.locator("#activity").textContent(), /Writing system image · \d+%/);
+        assert.match(await observer.locator("#activity").textContent(), /正在写入系统镜像 · \d+%/);
+        assert.equal((await observer.request.post(origin+operation)).status(),503);
+        assert(await page.locator("#install").isDisabled());
+      }
+      socket.end();
       socket.resume();
       await once(socket,"close");
       assert.deepEqual(await region(4096,1024),control);
@@ -107,7 +166,12 @@ export async function recover(t, router, port, image, repair=false) {
     await partial(first);
     assert((await region(target,2*block)).equals(untouched));
     first[0] ^= 1;
-    await partial(first);
+    await partial(first,bundle.length,true);
+    for (const view of [page, observer]) {
+      await view.locator('#activity[data-state="interrupted"]').waitFor();
+      await view.locator("#install:enabled").waitFor();
+      if (!repair) await view.locator('h1[data-state="incomplete"]').waitFor();
+    }
     // The first block is durable before EOF. Never publish the partial slot.
     assert((await region(target,block)).equals(bundle.subarray(prefix,prefix+block)));
     assert((await region(target+block,block)).equals(untouched.subarray(block)));
@@ -150,11 +214,20 @@ export async function recover(t, router, port, image, repair=false) {
         return send.call(this,body);
       };
     });
+    const checkWrites = await watchWrites(t, observer.locator("#activity"));
     await page.locator("#install").click();
+    if (process.env.RESCUE_SCREENSHOTS) {
+      const mode = repair ? "repair" : "install";
+      await observer.waitForFunction(() => window.deviceWrites.some(n => n >= 25));
+      await observer.screenshot({path:"_build/recovery-"+mode+"-live.png", fullPage:true});
+    }
     await page.waitForFunction(() => window.result !== undefined,null,{timeout:120000});
     const data = await page.evaluate(() => window.result);
     assert.equal(data,"received\nverified\n"+(repair?"repaired":"installed")+"\n");
     await page.getByText(repair?/Repaired\./:/Installed\./).waitFor();
+    await observer.locator('#activity[data-state="restarting"]').waitFor();
+    await checkWrites();
+    assert(await observer.locator("#install").isDisabled());
     assert.equal(await page.locator("progress").evaluate(p=>p.value),1);
     assert.deepEqual(external,[]);
     assert.deepEqual(errors,[]);

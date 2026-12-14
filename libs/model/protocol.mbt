@@ -9,6 +9,21 @@ pub(all) enum Topic {
   Uptime
   Memory
   Network
+  Maintenance
+}
+
+///|
+/// Device-side work, shared by every operator. Writing measures the fraction
+/// of the inactive image stored by the device, independent of browser uploads.
+#derive(Eq, Debug, ToJson, FromJson)
+pub(all) enum Maintenance {
+  Idle
+  Receiving
+  Writing(percent~ : Int32)
+  Verifying
+  Confirming
+  Restarting
+  Resetting
 }
 
 ///|
@@ -27,6 +42,7 @@ pub(all) struct Values {
   uptime_seconds : UInt64?
   memory : MemorySample?
   network : NetworkSample?
+  maintenance : Maintenance?
 }
 
 ///|
@@ -67,9 +83,13 @@ pub(all) struct Lease {
 ///|
 #derive(Eq, Debug, ToJson, FromJson)
 pub(all) struct NetworkSample {
+  /// Only the kind of outstanding work is public. Never include the request.
+  wired_request : TrialAction?
+  wireless_request : TrialAction?
+  health : Array[ServiceStatus]?
   wireless : WirelessStatus?
   release : String?
-  slot : String?
+  slot : BootSlot?
   trial : Bool
   wan : PortStatus
   lan : PortStatus

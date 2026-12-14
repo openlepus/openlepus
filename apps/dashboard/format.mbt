@@ -17,9 +17,9 @@ fn duration(s : UInt64) -> String {
   if days == 0UL {
     clock
   } else if days == 1UL {
-    tr("one_day", params={ "days": "1", "clock": clock })
+    tr(OneDay(days="1", clock~))
   } else {
-    tr("days", params={ "days": days.to_string(), "clock": clock })
+    tr(Days(days=days.to_string(), clock~))
   }
 }
 

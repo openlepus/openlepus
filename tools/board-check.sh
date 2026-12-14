@@ -7,7 +7,7 @@ fail() { echo "board-check: $*" >&2; exit 1; }
 for tool in make clang ld.lld fdtget fdtoverlay; do
   command -v "$tool" >/dev/null || fail "missing $tool"
 done
-[[ -f $src/Makefile ]] || fail "prepare the pinned source with tools/kernel.mbtx first"
+[[ -f $src/Makefile ]] || fail "prepare the pinned source with tools/kernel.sh first"
 version=$(make -s -C "$src" kernelversion)
 [[ $version == 6.18.67 ]] || fail "unexpected Linux version $version"
 out=$(mktemp -d "$PWD/_build/boards.XXXXXXXX")

@@ -45,12 +45,14 @@ async test "two local streams isolate topic changes, refresh and disconnect" {
         hostname: Some("demo"),
         uptime_seconds: None,
         network: None,
+        maintenance: None,
         memory: None,
       }
       let time : @model.Values = {
         hostname: None,
         uptime_seconds: Some(42UL),
         network: None,
+        maintenance: None,
         memory: None,
       }
       a.send_text(@model.Command::Subscribe([Hostname]).encode())

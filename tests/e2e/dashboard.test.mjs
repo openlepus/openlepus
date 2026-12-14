@@ -1,4 +1,3 @@
-import { readdirSync, readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -383,22 +382,21 @@ test("language selection survives reload and reconnection without affecting anot
   assert.deepEqual(writes, []);
 });
 
-test("every message referenced by the dashboard and management API is bundled", () => {
-  const catalog = readFileSync("libs/model/i18n.mbt", "utf8");
-  const keys = new Set(Array.from(catalog.matchAll(/^\s*"(\w+)":\s*(?:transfer_message)?\(/gm), m => m[1]));
-  const check = (path, pattern) => {
-    const source = readFileSync(path, "utf8");
-    for (const [, key] of source.matchAll(pattern)) {
-      assert(keys.has(key), path + ": missing translation for " + key);
-    }
-  };
-  for (const dir of ["apps/dashboard", "apps/manager/internal/dashboard"]) {
-    for (const file of readdirSync(dir).filter(name => name.endsWith(".mbt") && !name.endsWith("test.mbt"))) {
-      check(dir + "/" + file, /(?:\btr\(|lang\.text\(|reply\(\s*req,\s*conn,\s*\d+,)\s*"(\w+)"/g);
+test("HTTP replies keep stable codes and localize only the text", async t => {
+  const { url } = await start(t, 0);
+  for (const [method, status, code, en, zh] of [
+    ["GET", 404, "not_found", "Resource not found.", "找不到请求的资源"],
+    ["POST", 405, "method", "Method not allowed.", "请求方法不受支持"],
+  ]) {
+    for (const [language, expected] of [["en", en], ["zh-CN", zh]]) {
+      const response = await fetch(url + "missing", {
+        method, headers: { "Accept-Language": language }, signal: AbortSignal.timeout(3000),
+      });
+      assert.equal(response.status, status);
+      assert.equal(response.headers.get("content-language"), language);
+      assert.equal(response.headers.get("x-openlepus-code"), code);
+      assert.deepEqual(JSON.parse(response.headers.get("x-openlepus-params")), {});
+      assert.equal(await response.text(), expected);
     }
   }
-  for (const path of ["libs/model/settings.mbt", "libs/model/wireless.mbt"]) {
-    check(path, /return Some\(\s*"(\w+)"/g);
-  }
-  check("apps/network/wireless.mbt", /"(wifi_\w+)"/g);
 });

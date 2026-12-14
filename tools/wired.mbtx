@@ -9,8 +9,20 @@ import {
 ----
 
 ///|
-fn machine(role : String, dir : String, port : Int32) -> Array[String] {
-  let router = role == "router"
+enum Role {
+  Router
+  Upstream
+  Client
+}
+
+///|
+fn machine(role : Role, dir : String, port : Int32) -> Array[String] {
+  let router = role is Router
+  let (name, links) = match role {
+    Router => ("router", [("wan", "01:01"), ("lan", "02:01")])
+    Client => ("client", [("lan", "02:02")])
+    Upstream => ("upstream", [("wan", "01:02")])
+  }
   let efi_firmware = if router {
     @env.get_env_var("OPENLEPUS_EFI")
   } else {
@@ -59,13 +71,8 @@ fn machine(role : String, dir : String, port : Int32) -> Array[String] {
         "_build/lab.cpio"
       },
       "-append",
-      "quiet console=ttyAMA0 rdinit=/init OPENLEPUS_ROLE=" + role,
+      "quiet console=ttyAMA0 rdinit=/init OPENLEPUS_ROLE=" + name,
     ])
-  }
-  let links = match role {
-    "router" => [("wan", "01:01"), ("lan", "02:01")]
-    "client" => [("lan", "02:02")]
-    _ => [("wan", "01:02")]
   }
   let server = if router { "on" } else { "off" }
   for (name, mac) in links {
@@ -88,7 +95,7 @@ fn machine(role : String, dir : String, port : Int32) -> Array[String] {
       "-device",
       "virtio-blk-device,drive=state",
     ])
-  } else if role == "client" {
+  } else if role is Client {
     args.append([
       "-netdev",
       "user,id=host,restrict=on,hostfwd=tcp:127.0.0.1:\{port}-10.0.2.15:443",
@@ -131,7 +138,7 @@ async fn main {
     let router = @process.spawn(
       group,
       "qemu-system-aarch64",
-      machine("router", dir, port),
+      machine(Router, dir, port),
       stdin=Inherit,
       stdout=Inherit,
       accepted_exit_code=c => c == 0,
@@ -141,7 +148,7 @@ async fn main {
         @async.sleep(100)
       }
     })
-    for role in ["upstream", "client"] {
+    for role in [Role::Upstream, Client] {
       @process.spawn(
         group,
         "qemu-system-aarch64",

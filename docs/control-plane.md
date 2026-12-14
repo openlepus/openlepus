@@ -1,0 +1,77 @@
+# Device control plane
+
+On an OpenLepus router the Web dashboard is the operator's entry point. The device owns the configuration and runs the control loops. A closed browser, a disconnected subscription or a restarted manager cannot extend a trial or cancel a rollback. The serial console in the simulator is a lab instrument.
+
+## Ownership
+
+| Boundary | Reads | Owns |
+| --- | --- | --- |
+| [Dashboard](../apps/dashboard/) | Public snapshots, capabilities and localized responses | Unsaved input, selection, connection state and bounded chart history |
+| [HTTP adapter](../apps/manager/internal/dashboard/) | Authorized requests, origin, address, content type and body | Transport checks, decoding, status codes and localized replies |
+| [Router service](../services/router/) | Current board, active settings, leases and pending work | Admission, the manager's write gate, typed inboxes and public snapshot format |
+| [Network owner](../apps/network/) | Requests, confirmed records and Linux observations | Wired and radio trials, rollback, daemon configuration and repairs |
+| [Firmware service](../services/firmware/) | Running slot, authenticated image and disk readback | Selection of the inactive slot and publication of the boot record |
+| [Init](../apps/init/) | Boot mode, monotonic time, confirmation and restart records | Manager supervision, system trial expiry and reboot |
+
+The [public model](../libs/model/) has no HTTP or rendering dependency. The [UI model](../libs/model/ui/) depends on the public model. Linux adapters supply observations and corrective operations to [a generic reconciler](../services/control/reconcile.mbt). A new service can report health through the existing scheduler and subscription protocol. Extending a closed set such as [service identities](../libs/model/health.mbt) requires updating exhaustive matches, including both translations. New operator commands need an explicit [typed action](../libs/model/admin.mbt) and admission rules.
+
+The manager serializes operations that share the device. This gate is local to one manager process. Each controller reads its own private request file and publishes the result before removing the request. Only the network process writes confirmed network settings. The manager never reads the saved network passphrase to confirm a change.
+
+## Intent, trials and observations
+
+An operator can edit a draft without changing the device. A successful apply request queues a candidate. The network owner activates it, then sets a deadline in seconds since boot. The [trial model](../libs/model/service/trial.mbt) stores the candidate and the last confirmed value together. Observations of a failed service never replace either value.
+
+| Event | Owner action | Result visible to the operator |
+| --- | --- | --- |
+| A candidate fails validation | Reject before activation | Existing settings remain active |
+| Activation fails | Reapply the saved value, retrying failed restoration | The previous configuration returns after successful restoration |
+| Activation succeeds | Keep the saved value and publish the candidate with a deadline | The operator can reconnect and confirm |
+| Confirmation arrives before expiry | Match the current trial and check radio readiness for a radio change. Save the candidate | A zero deadline reports completion after the save succeeds |
+| Saving fails before file replacement | Retain the pending trial and its original deadline | The operator can confirm again while time remains |
+| The deadline is reached, including equality | Restore the saved value even if a confirmation just arrived | The unconfirmed candidate is discarded |
+
+Wired and wireless changes have independent [30-second windows](../libs/model/settings.mbt). The isolated quick test shortens these windows explicitly. Wired confirmation binds the active LAN address and deadline. A wireless confirmation uses the active deadline. The device rechecks expiry after the radio probe. An HTTP 202 acknowledges admission, and the next snapshot reports the result.
+
+[Confirmed records](../apps/network/store.mbt) are written to a fresh file, synchronized and renamed on the same filesystem. After rename the owner retries the directory flush before publishing success. Restoration and synchronization retries start at 500 ms and double up to 30 seconds. Persistent storage or hardware faults can prevent progress.
+
+The [system trial](../apps/init/main.mbt) has a separate 90-second limit. Only A and B are [writable system slots](../libs/model/boot.mbt). Recovery can be the running image. Verification and durable readback precede the one-shot boot request. The bootloader retains the confirmed slot until a running trial is confirmed.
+
+## What a controller can repair
+
+The [network checks](../apps/network/health.mbt) run under the same owner as activation and rollback. A pending trial suspends background repairs for its own group and clears that group's health entries. A confirmed value resumes observation. Each check has one in-flight operation and holds no queue of old configurations.
+
+| Resource | Evidence used for readiness | Correction on known drift |
+| --- | --- | --- |
+| Wired or radio DHCP and DNS | A matching dnsmasq process and the correct instance's PID-file argument | Start that subnet's instance |
+| Management proxy | Matching nginx process identity | Start nginx with the active LAN listener |
+| IPv4 forwarding | The kernel forwarding switch is enabled and the owned nftables table exists | Replace only the owned table and enable forwarding |
+| Access point | A matching hostapd reports enabled, or the desired disabled AP is absent | Reapply the confirmed radio configuration |
+
+The [process adapter](../apps/network/daemon.mbt) treats ambiguous identity as missing evidence. A failed probe or timeout yields `Unknown` and cannot authorize a write. `Drifted` permits a targeted repair. The owner probes again after the repair and increments the public recovery count only if the second observation is `Ready`. A compatible observation causes no write. The [forwarding adapter](../apps/network/forwarding.mbt) uses the [nft table commands](https://netfilter.org/projects/nftables/manpage.html) to keep other tables intact.
+
+The default interval and check timeout are two seconds. The forwarding interval is ten seconds because the probe starts a process. AP work has a 25-second timeout to allow station association and DHCP. Failed checks back off to a maximum of 30 seconds. Checks run in sequence within each group, so actual recovery can take longer than the scheduling interval.
+
+These probes establish limited facts. Process identity does not establish DNS response quality or TLS reachability. Table presence does not establish rule-by-rule equality. The separate upstream reachability sample never authorizes a service restart. Init supervises the manager. A failure of the network owner itself or a permanently unreadable device requires separate recovery.
+
+## Publication and reconnect
+
+1. A producer publishes a [typed event](../services/router/state.mbt). Complete public records replace previous files under `/run`. Private requests, confirmations and wireless credentials stay outside the public snapshot. Repeated values normally cause no file write.
+2. The manager watches public paths and the lease file. A notification means the current state may have changed. The [feed](../services/feed/hub.mbt) coalesces bursts into one pending refresh, including changes during a read. Only network subscribers request this work. The one-second sampling cycle recovers from missed notifications. Network reads have a 500 ms timeout.
+3. Each [subscription](../services/feed/subscription.mbt) retains one pending reading and compares it with the last delivered values. A new connection or changed selection starts with a snapshot. Updates contain changed topics. Unchanged samples produce a heartbeat. An unavailable network reading resets the interested reader's baseline. The revision belongs to the subscription and cannot act as a configuration version.
+4. The [Wasm client](../apps/dashboard/readings.mbt) publishes one validated reading to reactive selectors. Network-only updates preserve unrelated drafts and do not add a chart sample. A gap clears the comparison baseline and disables changes. After reconnect an identical snapshot can render again.
+
+The [reactive Web guide](reactivity.md) also covers queued network changes, progress from the firmware service and the independent pre-boot event stream.
+
+This is a current-state feed. Slow readers may skip intermediate changes. A repair counter is cumulative since that controller started. Missing health evidence is distinct from a zero count. There is no persisted event log or cross-device ordering.
+
+## Design basis and scope
+
+The term *device control plane* here describes local service coordination. [RFC 7426](https://www.rfc-editor.org/rfc/rfc7426.html) distinguishes decisions about packet forwarding from device management. OpenLepus combines management operations with a small set of local controllers. Linux and the daemons continue to serve traffic independently of the dashboard.
+
+The separation of intended and operational state follows the distinction in [RFC 8342](https://www.rfc-editor.org/rfc/rfc8342.html#section-5.1.4). Time-limited confirmation borrows the rollback principle of [NETCONF confirmed commit](https://www.rfc-editor.org/rfc/rfc6241.html#section-8.4). OpenLepus uses its own local protocol.
+
+The independent loops in [Borg, Omega, and Kubernetes](https://research.google/pubs/borg-omega-and-kubernetes/) fit services with different costs and failure modes. [Dijkstra's work on self-stabilization](https://www.cs.utexas.edu/~EWD/transcriptions/EWD04xx/EWD426.html) motivates checking both progress toward a valid state and stability once there. [Anvil, OSDI 2024](https://www.usenix.org/conference/osdi24/presentation/sun-xudong) makes the assumptions for controller liveness explicit.
+
+For each probe above, the engineering objective is conditional. If intent stops changing, the owner keeps running, checks get scheduled, observations become reliable, competing writes stop and corrective operations eventually succeed, the resource should reach `Ready` and remain free of corrective writes until a new disturbance. The [controller tests](../services/control/reconcile_test.mbt) exercise progress, stability, ambiguous evidence, timeouts and backoff. They do not prove convergence from arbitrary failures.
+
+The ownership boundary is one device. No Mesh membership, replication or election protocol runs in the current lab. A disconnected observer cannot revoke a node's confirmed settings.

@@ -1,5 +1,6 @@
 ///|
 /// A single sample. JSON represents every counter as a decimal string.
+#derive(Eq, Debug)
 pub(all) struct SystemStatus {
   hostname : String
   uptime_seconds : UInt64

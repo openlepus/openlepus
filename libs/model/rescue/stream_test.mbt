@@ -83,3 +83,56 @@ test "maximum kernel and archive yield a prefix under 13 KiB" {
   assert_eq(plan.blocks, 377)
   assert_eq(plan.prefix, 12832)
 }
+
+///|
+test "readback checks both signed components at padded slot-relative offsets" {
+  let kernel = Bytes::make(32, 1)
+  let archive = Bytes::make(32, 2)
+  let digest = Bytes::make(32, 3)
+  // A 513-byte kernel occupies two sectors. Neither the signature nor the
+  // digest table belongs on disk.
+  let header = b"OLUP\x01\x02\x00\x00\x00\x02\x00\x00virt-a64OLIM" +
+    Bytes::make(8, 0) +
+    kernel +
+    archive +
+    stream_header()[96:].to_owned()
+  guard @rescue.StreamCursor::new(header + digest, 800 + 2048) is Some(cursor) else {
+    fail("expected a single-block slot")
+  }
+  let checks = []
+  fn check(offset : Int32, size : Int32, expected : BytesView) -> Bool {
+    checks.push((offset, size, expected.to_owned()))
+    true
+  }
+  assert_true(cursor.readback() is None)
+  assert_false(cursor.verify_components(check))
+  assert_true(checks.is_empty())
+  let start = b"OLST" + header[4:].to_owned() + b"MZ"
+  assert_eq(cursor.consume(2048, digest, start[:]), Some(0))
+  guard cursor.readback() is Some([image, archive_check]) else {
+    fail("expected two component digests")
+  }
+  assert_eq(
+    (image.offset, image.length, image.digest.to_owned()),
+    (512, 513, kernel),
+  )
+  assert_eq(
+    (
+      archive_check.offset,
+      archive_check.length,
+      archive_check.digest.to_owned(),
+    ),
+    (1536, 512, archive),
+  )
+  assert_true(cursor.verify_components(check))
+  assert_eq(checks, [(512, 513, kernel), (1536, 512, archive)])
+  let mut calls = 0
+  assert_false(
+    cursor.verify_components((_, _, _) => {
+      calls += 1
+      false
+    }),
+  )
+  assert_eq(calls, 1)
+  assert_false(cursor.verify_components((_, _, hash) => hash == kernel[:]))
+}

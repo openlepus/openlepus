@@ -1,3 +1,4 @@
 import {
   "openlepus/model/rescue",
+  "openlepus/model/ui",
 }

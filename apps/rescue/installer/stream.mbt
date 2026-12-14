@@ -24,11 +24,11 @@ extern "C" fn push(data : Bytes, offset : Int32, size : Int32) -> Int32 = "appen
 ///|
 /// The server owns one instance per authorized request and always calls close.
 pub struct Stream {
-  priv action : Int32
+  action : @rescue.Operation
+  mut progress : Int32?
   priv length : Int32
   priv mut used : Int32
   priv mut needed : Int32
-  priv mut header : Bytes
   priv mut cursor : @rescue.StreamCursor?
   priv mut opened : Bool
   priv mut slot : Int32
@@ -36,13 +36,13 @@ pub struct Stream {
 }
 
 ///|
-pub fn Stream::new(action : Int32, length : Int32) -> Stream {
+pub fn Stream::new(action : @rescue.Operation, length : Int32) -> Stream {
   {
     action,
+    progress: None,
     length,
     used: 0,
-    needed: 768,
-    header: b"",
+    needed: @rescue.SIGNED_HEADER_BYTES,
     cursor: None,
     opened: false,
     slot: 0,
@@ -69,22 +69,38 @@ fn staged(pos : Int32, n : Int32) -> Bytes {
 ///|
 fn Stream::authenticate(self : Stream) -> Int32 {
   let key = @proton_rsa.PublicKey::parse(trust_anchor) catch { _ => return 2 }
-  let size = self.used - 256
-  guard @proton_rsa.verify_pkcs1_sha256(key, digest(256, size), staged(0, 256)) else {
+  let size = self.used - @rescue.SIGNATURE_BYTES
+  guard @proton_rsa.verify_pkcs1_sha256(
+    key,
+    digest(@rescue.SIGNATURE_BYTES, size),
+    staged(0, @rescue.SIGNATURE_BYTES),
+  ) else {
     return 2
   }
-  guard @rescue.StreamCursor::new(staged(256, size), self.length)
+  guard @rescue.StreamCursor::new(
+      staged(@rescue.SIGNATURE_BYTES, size),
+      self.length,
+    )
     is Some(cursor) else {
     return 2
   }
   guard media_open() == 1 else { return 3 }
   self.opened = true
-  self.slot = if self.action == 1 { 100352 } else { repair_target() }
+  self.slot = if self.action == Install {
+    @rescue.SLOT_A_SECTOR
+  } else {
+    repair_target()
+  }
   guard self.slot != 0 &&
-    prepare_stream(self.action, self.slot, self.used, cursor.plan.payload) == 0 else {
+    prepare_stream(
+      operation_id(self.action),
+      self.slot,
+      self.used,
+      cursor.plan.payload,
+    ) ==
+    0 else {
     return 4
   }
-  self.header = b"OLST" + staged(260, 508)
   self.cursor = Some(cursor)
   self.used = 0
   self.needed = cursor.needed()
@@ -93,24 +109,32 @@ fn Stream::authenticate(self : Stream) -> Int32 {
 
 ///|
 fn Stream::advance(self : Stream) -> Int32 {
-  if self.used == 768 && self.cursor is None {
-    guard @rescue.StreamPlan::parse(staged(256, 512), self.length) is Some(plan) else {
+  if self.used == @rescue.SIGNED_HEADER_BYTES && self.cursor is None {
+    guard @rescue.StreamPlan::parse(
+        staged(@rescue.SIGNATURE_BYTES, @rescue.SECTOR_BYTES),
+        self.length,
+      )
+      is Some(plan) else {
       return 2
     }
     self.needed = plan.prefix
     return 0
   }
   guard self.cursor is Some(cursor) else { return self.authenticate() }
-  let start = if self.used >= 514 { staged(0, 514) } else { b"" }
+  let prefix = @rescue.SECTOR_BYTES + 2
+  let start = if self.used >= prefix { staged(0, prefix) } else { b"" }
   guard cursor.consume(self.used, digest(0, self.used), start[:])
     is Some(offset) else {
     return 2
   }
   // Delay even the receipt until the first authenticated block matches.
-  if offset == 0 && self.action == 1 {
-    guard store(1, 11, 512) == 0 else { return 5 }
+  if offset == 0 && self.action == Install {
+    guard store(Receipt) else { return 5 }
   }
   guard write_block(offset, self.used) == 0 else { return 5 }
+  self.progress = Some(
+    @rescue.write_percent(offset + self.used, cursor.plan.payload),
+  )
   self.used = 0
   self.needed = cursor.needed()
   0
@@ -145,30 +169,19 @@ pub fn Stream::finish(self : Stream, verified : () -> Bool) -> Int32 {
     self.used == 0 else {
     return 2
   }
-  guard @rescue.Bundle::parse(self.header, cursor.plan.payload + 256)
-    is Some(layout) &&
-    check_component(1, layout.kernel, self.header[32:64].to_owned()) == 0 &&
-    check_component(
-      (layout.archive_offset - 256) / 512,
-      layout.archive,
-      self.header[64:96].to_owned(),
-    ) ==
-    0 else {
+  guard cursor.verify_components((offset, length, expected) => {
+    check_component(offset / @rescue.SECTOR_BYTES, length, expected.to_owned()) ==
+    0
+  }) else {
     return 5
   }
   guard verified() else { return 5 }
-  if self.action == 1 {
-    guard store(2, 128, 65536) == 0 &&
-      store(3, 2048, 48 * 1024 * 1024) == 0 &&
-      store(5, 10, 512) == 0 &&
-      store(6, 0, 512) == 0 &&
-      store(7, 8, 512) == 0 else {
+  if self.action == Install {
+    guard store(Identity) && store(Filesystems) && activate_installation() else {
       return 5
     }
   } else {
-    guard store(if self.slot == 100352 { 7 } else { 8 }, 9, 512) == 0 else {
-      return 5
-    }
+    guard store(TrySlot(self.slot)) else { return 5 }
   }
   0
 }

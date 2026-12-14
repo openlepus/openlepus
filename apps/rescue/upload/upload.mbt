@@ -14,6 +14,20 @@ fn release() -> Unit {
     stream.close()
     current.val = None
     free_upload()
+    let stage = observed.val.stage
+    if stage != Restarting {
+      let result : @rescue.Stage = if stage.busy() {
+        Interrupted
+      } else {
+        stage
+      }
+      if stream.action == Install && stream.progress is Some(_) {
+        // The receipt can change a blank disk into a resumable installation.
+        publish(result, media=inspect_media())
+      } else {
+        publish(result)
+      }
+    }
   }
 }
 
@@ -26,43 +40,26 @@ fn interactive() -> Bool {
 }
 
 ///|
-fn authorize(req : @http_parser.Request, action : Int32) -> Int32 {
-  guard (action == 1 && req.get_full_url() == b"/install"[:]) ||
-    (action == 2 && req.get_full_url() == b"/repair"[:]) else {
-    return -405
+fn begin_upload(
+  action : @rescue.Operation,
+  code : Bytes,
+  length : Int32,
+) -> Int32 {
+  let result = reserve(code, length)
+  if result == 0 {
+    current.val = Some(@installer.Stream::new(action, length))
+    publish(Receiving)
   }
-  guard req.get_header(b"x-openlepus-confirm") is Some(code) &&
-    code.length() == 16 &&
-    req.get_header(b"content-type") == Some(b"application/octet-stream"[:]) &&
-    req.get_header(b"origin") is Some(origin) &&
-    req.get_header(b"host") is Some(host) &&
-    origin == (b"http://" + host.to_owned())[:] else {
-    return -403
-  }
-  guard req.get_header(b"content-length") is Some(size) && size.length() <= 8 else {
-    return -413
-  }
-  let mut length = 0
-  for i in 0..<size.length() {
-    let n = size[i].to_int() - 48
-    guard n >= 0 && n <= 9 else { return -413 }
-    length = length * 10 + n
-  }
-  guard length >= 1792 && length <= 50331648 else { return -413 }
-  match reserve(code.to_owned(), length) {
-    0 => {
-      current.val = Some(@installer.Stream::new(action, length))
-      length
-    }
-    1 => -403
-    _ => -503
-  }
+  result
 }
 
 ///|
 fn append(body : BytesView) -> Bool {
   guard current.val is Some(stream) else { return false }
   stream.append(body)
+  if stream.progress is Some(percent) {
+    publish(Writing(percent~))
+  }
   true
 }
 
@@ -73,16 +70,32 @@ fn signal(data : Bytes) -> Bool {
 }
 
 ///|
-fn apply(action : Int32, _length : Int32) -> Unit {
+fn apply() -> Unit {
   guard current.val is Some(stream) else { return }
   guard signal(
     b"HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nConnection: close\r\n\r\nreceived\n",
   ) else {
     return
   }
-  let result = stream.finish(() => signal(b"verified\n"))
+  publish(Verifying)
+  let result = stream.finish(() => {
+    publish(Activating)
+    signal(b"verified\n")
+  })
+  publish(
+    match result {
+      0 => Restarting
+      2 => Rejected
+      3 | 4 => WrongDisk
+      _ => Failed
+    },
+  )
   let code = match result {
-    0 => if action == 1 { b"installed\n" } else { b"repaired\n" }
+    0 =>
+      match stream.action {
+        Install => b"installed\n"
+        Repair => b"repaired\n"
+      }
     2 => b"update_invalid\n"
     3 | 4 => b"wrong_disk\n"
     _ => b"update_failed\n"
@@ -96,27 +109,9 @@ fn apply(action : Int32, _length : Int32) -> Unit {
 }
 
 ///|
-fn asset(path : BytesView) -> Int32 {
-  if path == b"/transfer.js"[:] {
-    6
-  } else if path == b"/recovery.wasm"[:] {
-    7
-  } else {
-    404
-  }
-}
-
-///|
-fn resource(route : Int32) -> Unit {
-  if route == 6 {
-    reply(
-      b"HTTP/1.0 200 OK\r\nContent-Type: text/javascript\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
-      bridge,
-    )
-  } else {
-    reply(
-      b"HTTP/1.0 200 OK\r\nContent-Type: application/wasm\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
-      wasm,
-    )
+fn resource(kind : Asset) -> Bytes {
+  match kind {
+    Bridge => bridge
+    Wasm => wasm
   }
 }

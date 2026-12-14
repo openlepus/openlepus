@@ -9,7 +9,13 @@ int take_peer(void) {
   static int calls;
   return calls++ ? -1 : 0;
 }
-int receive_chunk(unsigned char *buf) { return fread(buf, 1, 8192, stdin); }
+int peer_capacity(void) { return 1; }
+int receive_capacity(void) { return 8192; }
+int receive_chunk(unsigned char *buf, int capacity) {
+  return fread(buf, 1, capacity, stdin);
+}
 void emit_bytes(unsigned char *data, int n) { fwrite(data, 1, n, stdout); }
 int transmit(void) { return fflush(stdout); }
 void release_peer(void) {}
+void publish_event(const unsigned char *data, int count) {}
+int observe_events(unsigned char *header, int count) { return -1; }

@@ -2,6 +2,7 @@
 priv enum Reading {
   Waiting
   Failed
+  EventsOnly
   Sample(@model.SystemStatus, @model.NetworkSample?)
 }
 
@@ -17,6 +18,9 @@ struct Hub {
   network : async () -> @model.NetworkSample?
   runtime : @service.Runtime[CollectorConfig, Reading]
   demand : @async.Cond
+  wake : @async.Cond
+  mut invalidated : Bool
+  mut maintenance : @model.Maintenance
   readers : Map[UInt64, Mailbox]
   mut next_id : UInt64
   mut collecting : Bool
@@ -40,6 +44,9 @@ pub fn Hub::Hub(
       c.interval_ms > 0 && c.network_timeout_ms > 0
     }).unwrap(),
     demand: @async.Cond(),
+    wake: @async.Cond(),
+    invalidated: false,
+    maintenance: Idle,
     readers: {},
     next_id: 0UL,
     collecting: false,
@@ -47,7 +54,7 @@ pub fn Hub::Hub(
 }
 
 ///|
-/// Count validated observations and failures once per tick, not per client.
+/// Count validated observations and failures once per publication.
 pub fn Hub::metrics(self : Hub) -> @service.Metrics {
   self.runtime.snapshot().metrics
 }
@@ -84,11 +91,16 @@ fn Hub::latest(self : Hub) -> Reading {
 }
 
 ///|
-fn Hub::publish(self : Hub, reading : Reading, epoch? : UInt64) -> Unit {
+fn Hub::publish(
+  self : Hub,
+  reading : Reading,
+  epoch? : UInt64,
+  network_only~ : Bool = false,
+) -> Unit {
   let value = match reading {
     Waiting => return
     Failed => None
-    Sample(_, _) => Some(reading)
+    EventsOnly | Sample(_, _) => Some(reading)
   }
   guard self.runtime.publish(
     epoch.unwrap_or(self.runtime.snapshot().epoch),
@@ -97,12 +109,69 @@ fn Hub::publish(self : Hub, reading : Reading, epoch? : UInt64) -> Unit {
     return
   }
   for _, reader in self.readers {
-    reader.offer(reading)
+    if reading is EventsOnly && reader.source != Events {
+      self.invalidate()
+      continue
+    }
+    if !network_only || reader.source == Network {
+      reader.offer(if reader.source == Events { EventsOnly } else { reading })
+    }
+  }
+}
+
+///|
+fn Hub::wants_network(self : Hub) -> Bool {
+  self.readers.values().any(reader => reader.source == Network)
+}
+
+///|
+/// An operation belongs to the device, including while no browser is open.
+/// A reader with a pending sample will pick up the latest stage at delivery.
+/// Other subscribers can receive it immediately, even during a slow poll.
+pub fn Hub::publish_maintenance(self : Hub, stage : @model.Maintenance) -> Unit {
+  guard stage != self.maintenance else { return }
+  self.maintenance = stage
+  for _, reader in self.readers {
+    if reader.pending is Waiting &&
+      reader.previous is Some({ maintenance: Some(_), .. }) {
+      reader.ready.signal()
+    }
+  }
+}
+
+///|
+/// Any network producer can request a fresh snapshot. A single pending bit
+/// bounds bursts, including events arriving during a read.
+pub fn Hub::network_changed(self : Hub) -> Unit {
+  if self.wants_network() {
+    self.invalidate()
+  }
+}
+
+///|
+fn Hub::invalidate(self : Hub) -> Unit {
+  self.invalidated = true
+  self.wake.signal()
+}
+
+///|
+async fn Hub::read_network(
+  self : Hub,
+  config : CollectorConfig,
+) -> @model.NetworkSample? {
+  self.invalidated = false
+  guard self.wants_network() else { return None }
+  @async.with_timeout(config.network_timeout_ms, self.network) catch {
+    _ => None
   }
 }
 
 ///|
 async fn Hub::collect(self : Hub, config : CollectorConfig) -> Reading {
+  // Event-only subscriptions need liveness but no kernel or network reads.
+  if self.readers.values().all(reader => reader.source == Events) {
+    return EventsOnly
+  }
   // New subscribers wait for the pending tick rather than receiving stale data.
   self.collecting = true
   defer {
@@ -111,12 +180,57 @@ async fn Hub::collect(self : Hub, config : CollectorConfig) -> Reading {
   try {
     let status = @async.with_timeout(config.interval_ms, self.sample)
     status.validate()
-    let network = @async.with_timeout(config.network_timeout_ms, self.network) catch {
-      _ => None
-    }
-    Sample(status, network)
+    Sample(status, self.read_network(config))
   } catch {
     _ => Failed
+  }
+}
+
+///|
+/// Refresh changed network state between ticks without resampling host metrics
+/// or postponing the next periodic reconciliation.
+async fn Hub::between_ticks(
+  self : Hub,
+  epoch : UInt64,
+  until : Int64,
+  config : CollectorConfig,
+) -> Unit {
+  while self.runtime.snapshot().epoch == epoch {
+    let remaining = until - @async.now()
+    guard remaining > 0 else { return }
+    if !self.invalidated {
+      let ms = remaining.min(config.interval_ms.to_int64()).to_int()
+      // Entering the timeout scope can yield before the waiter is registered.
+      // Recheck the bit there to avoid missing a concurrent notification.
+      guard @async.with_timeout_opt(ms, () => {
+          if !self.invalidated {
+            self.wake.wait()
+          }
+        })
+        is Some(_) else {
+        return
+      }
+      continue
+    }
+    self.invalidated = false
+    if self.latest() is EventsOnly {
+      // A sampled topic joined a previously event-only feed.
+      return
+    }
+    guard self.latest() is Sample(host, old) && self.wants_network() else {
+      continue
+    }
+    let next = self.read_network(config)
+    if next != old ||
+      self.readers
+      .values()
+      .any(reader => {
+        reader.source == Network &&
+        reader.previous is None &&
+        reader.pending is Waiting
+      }) {
+      self.publish(Sample(host, next), epoch~, network_only=true)
+    }
   }
 }
 
@@ -132,11 +246,11 @@ pub async fn Hub::run(self : Hub) -> Unit {
     @async.with_task_group(group => {
       group.spawn_bg(no_wait=true) <| () => {
         while epoch == self.runtime.snapshot().epoch {
-          let tick = @async.Timer(config.interval_ms)
+          let until = @async.now() + config.interval_ms.to_int64()
           let reading = self.collect(config)
           guard epoch == self.runtime.snapshot().epoch else { return }
           self.publish(reading, epoch~)
-          tick.wait()
+          self.between_ticks(epoch, until, config)
         }
       }
       while epoch == self.runtime.snapshot().epoch {

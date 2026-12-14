@@ -8,4 +8,5 @@ supported_targets = "native"
 
 import {
   "openlepus/model@0.1.0",
+  "openlepus/services@0.1.0",
 }

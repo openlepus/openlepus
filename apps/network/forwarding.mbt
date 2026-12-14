@@ -1,0 +1,78 @@
+///|
+/// The virt router is the only writer of the IPv4 forwarding table.
+const IP_FORWARD = "/proc/sys/net/ipv4/ip_forward"
+
+///|
+const FORWARDING_TABLE = "table ip router"
+
+///|
+/// Check the owned table and the forwarding switch. Failure to query netlink
+/// is distinct from a successful listing in which our table is missing.
+async fn forwarding_status() -> @model.Condition {
+  let result = @process.run(
+    "/usr/sbin/nft",
+    ["list", "tables"],
+    stdout=Collect,
+    stderr=Collect,
+  )
+  guard result.exit_code == 0 else { return Unknown }
+  if result
+    .stdout_text()
+    .split("\n")
+    .any(line => line.trim() == FORWARDING_TABLE) &&
+    @fs.read_text(IP_FORWARD).trim() == "1" {
+    Ready
+  } else {
+    Drifted
+  }
+}
+
+///|
+async fn enable_forwarding(
+  wan : String,
+  lan : String,
+  s : @model.Settings,
+) -> Unit {
+  guard s.lan.split(".").to_array() is ["10", "42", subnet, _] else {
+    fail("invalid LAN")
+  }
+  let deny = if s.allow_http {
+    ""
+  } else {
+    "iifname \"" + lan + "\" tcp dport 80 reject"
+  }
+  // A single nft transaction replaces only this controller's table.
+  // "destroy" also accepts a missing table during initial activation.
+  let rules =
+    $|destroy \{FORWARDING_TABLE}
+    $|\{FORWARDING_TABLE} {
+    $| chain input {
+    $|  type filter hook input priority 0; policy drop;
+    $|  iifname "lo" accept
+    $|  ct state established,related accept
+    $|  iifname "\{lan}" udp dport { 53, 67 } accept
+    $|  iifname "wlan0" tcp dport 443 reject
+    $|  iifname "wlan0" udp dport { 53, 67 } accept
+    $|  iifname "wlan0" ip daddr 10.43.0.1 tcp dport 53 accept
+    $|  iifname "\{lan}" ip protocol icmp accept
+    $|  iifname "\{lan}" ip daddr \{s.lan} tcp dport { 53, 443 } accept
+    $| }
+    $| chain forward {
+    $|  type filter hook forward priority 0; policy drop;
+    $|  iifname "wlan0" oifname "\{wan}" ip saddr 10.43.0.0/24 ip daddr 192.0.2.1 tcp dport 80 accept
+    $|  iifname "\{wan}" oifname "wlan0" ct state established,related accept
+    $|  \{deny}
+    $|  iifname "\{lan}" oifname "\{wan}" ip saddr 10.42.\{subnet}.0/24 accept
+    $|  iifname "\{wan}" oifname "\{lan}" ct state established,related accept
+    $| }
+    $| chain postrouting {
+    $|  type nat hook postrouting priority 100;
+    $|  oifname "\{wan}" ip saddr 10.43.0.0/24 masquerade
+    $|  oifname "\{wan}" ip saddr 10.42.\{subnet}.0/24 masquerade
+    $| }
+    $|}
+  @fs.write_text("/rules", rules + "\n")
+  @process.run("/usr/sbin/nft", ["-f", "/rules"], accepted_exit_code=c => c == 0)
+  |> ignore
+  @fs.write_text(IP_FORWARD, "1\n")
+}

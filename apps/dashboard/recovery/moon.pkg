@@ -1,5 +1,8 @@
 import {
   "openlepus/dashboard/transfer",
+  "openlepus/model/rescue",
+  "openlepus/model/ui",
+  "moonbitlang/core/encoding/ascii",
 }
 
 pkgtype(kind: "executable")

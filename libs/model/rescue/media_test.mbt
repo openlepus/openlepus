@@ -1,4 +1,25 @@
 ///|
+test "recognize only the three exact little-endian partition extents" {
+  let entry = b"\x00\x00\x00\x00\x83\x00\x00\x00"
+  let mbr = Bytes::make(446, 0) +
+    entry +
+    b"\x00\x08\x00\x00\x00\x80\x00\x00" +
+    entry +
+    b"\x00\x88\x00\x00\x00\x00\x01\x00" +
+    entry +
+    b"\x00\x88\x01\x00\x00\x00\x03\x00" +
+    Bytes::make(16, 0) +
+    b"\x55\xaa"
+  let marker = b"OLRCvirt-a64" + Bytes::make(500, 0)
+  assert_true(@rescue.supported(mbr, marker))
+  for i in [450, 454, 458, 466, 470, 474, 482, 486, 490, 494, 510] {
+    let changed = mbr.to_fixedarray()
+    changed[i] = 0xff
+    assert_false(@rescue.supported(Bytes::from_array(changed[:]), marker))
+  }
+}
+
+///|
 test "recognition is conservative and independent of presentation" {
   let states : Array[@rescue.Media] = [
     Missing,
@@ -15,7 +36,6 @@ test "recognition is conservative and independent of presentation" {
   for state in states {
     assert_false(keys.contains(state.code()))
     keys[state.code()] = true
-    assert_true(state.message(english=true) != state.message(english=false))
   }
   assert_false(@rescue.supported(b"", b""))
   assert_false(@rescue.supported(Bytes::make(512, 0), b"OLRCvirt-a64"))
@@ -41,7 +61,7 @@ test "slot header must match model and bounded payload lengths" {
 }
 
 ///|
-test "offer writes only for a known operation and translate transfer outcomes" {
+test "only known media can offer a write operation and unknown progress fails closed" {
   for
     state in [
       @rescue.Media::Missing,
@@ -50,14 +70,16 @@ test "offer writes only for a known operation and translate transfer outcomes" {
       Multiple,
       Unreadable,
     ] {
-    assert_eq(state.action(), 0)
+    assert_eq(state.action(), None)
   }
   for state in [@rescue.Media::Blank, Incomplete] {
-    assert_eq(state.action(), 1)
+    assert_eq(state.action(), Some(Install))
   }
   for state in [@rescue.Media::Recognized, Damaged] {
-    assert_eq(state.action(), 2)
+    assert_eq(state.action(), Some(Repair))
   }
+  assert_eq(@rescue.Operation::Install.path(), b"/install")
+  assert_eq(@rescue.Operation::Repair.path(), b"/repair")
   for
     code in [
       "received", "verified", "installed", "repaired", "denied", "update_invalid",
@@ -65,7 +87,6 @@ test "offer writes only for a known operation and translate transfer outcomes" {
     ] {
     let stage = @rescue.Transfer::parse(code)
     assert_true(stage != Interrupted)
-    assert_true(stage.message(english=true) != stage.message(english=false))
   }
   assert_eq(@rescue.Transfer::parse(""), Interrupted)
 }

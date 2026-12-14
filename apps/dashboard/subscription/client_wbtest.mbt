@@ -3,6 +3,7 @@ let initial : @model.Values = {
   hostname: Some("demo"),
   uptime_seconds: Some(41UL),
   network: None,
+  maintenance: None,
   memory: Some({ total_bytes: 8589934592UL, available_bytes: 6442450944UL, }),
 }
 
@@ -11,6 +12,7 @@ let delta : @model.Values = {
   hostname: None,
   uptime_seconds: Some(42UL),
   network: None,
+  maintenance: None,
   memory: None,
 }
 
@@ -232,4 +234,43 @@ test "initial subscription rejects deltas and wrong snapshot coverage immediatel
     client.message(1, frame.encode())
     assert_true(events is [Close, Changed(None), SetTimer(_, 500)])
   }
+}
+
+///|
+test "a maintenance event merges independently of the device clock" {
+  let events = []
+  let client = Client::new(event => events.push(event))
+  client.subscribe([Uptime, Maintenance])
+  client.opened(1)
+  let base = { ..delta, maintenance: Some(Idle), }
+  client.message(1, @model.Frame::Snapshot(1UL, base).encode())
+  let progress = {
+    ..delta,
+    uptime_seconds: None,
+    maintenance: Some(Writing(percent=35)),
+  }
+  client.message(1, @model.Frame::Update(2UL, progress).encode())
+  assert_true(
+    client.sample == Some({ ..base, maintenance: progress.maintenance, }),
+  )
+  let tick = { ..delta, uptime_seconds: Some(43UL), }
+  client.message(1, @model.Frame::Update(3UL, tick).encode())
+  assert_true(
+    client.sample == Some({ ..tick, maintenance: progress.maintenance, }),
+  )
+  client.message(1, @model.Frame::Snapshot(4UL, tick).encode())
+  assert_true(events is [.., Close, Changed(None), SetTimer(_, 500)])
+}
+
+///|
+test "a maintenance-only subscription rejects unsolicited host readings" {
+  let events = []
+  let client = Client::new(event => events.push(event))
+  client.subscribe([Maintenance])
+  client.opened(1)
+  let stage = { ..delta, uptime_seconds: None, maintenance: Some(Verifying), }
+  client.message(1, @model.Frame::Snapshot(1UL, stage).encode())
+  assert_true(client.sample == Some(stage))
+  client.message(1, @model.Frame::Update(2UL, delta).encode())
+  assert_true(events is [.., Close, Changed(None), SetTimer(_, 500)])
 }

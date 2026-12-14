@@ -1,0 +1,57 @@
+///|
+/// HTML event handlers are static function references. No editor model or
+/// form data needs to be captured by the JavaScript bridge.
+fn bind_trial(
+  form : @ui.TrialEditor,
+  queued~ : (Bool) -> Unit,
+  toggle~ : FuncRef[() -> Unit],
+  apply~ : FuncRef[() -> Unit],
+  confirm~ : FuncRef[() -> Unit],
+) -> Unit {
+  // A failed apply can leave exactly the same public configuration. The
+  // queue still ended, so its transient text must not stay on screen.
+  let applying = Ref(false)
+  ignore(
+    readings.controls(
+      actions => {
+        match form.kind {
+          Wired => actions.wired
+          Wireless => actions.wireless
+        }
+      },
+      view => {
+        if view is Queued(Apply) {
+          queued(true)
+          applying.val = true
+        } else if view != Waiting && applying.val {
+          applying.val = false
+          queued(false)
+        }
+        display_trial(form, view)
+      },
+    ),
+  )
+  on_click(Toggle(form.editor), toggle)
+  on_click(form.apply, apply)
+  on_click(form.confirm, confirm)
+}
+
+///|
+fn display_trial(form : @ui.TrialEditor, view : @ui.TrialView) -> Unit {
+  match view {
+    Pending(remaining~) => {
+      set_editor(form.editor, true)
+      text(form.result, tr(Deadline(seconds=remaining.to_string())))
+    }
+    Queued(Confirm) => text(form.result, tr(Saving))
+    Queued(Apply) | Waiting | Editable => ()
+  }
+  disabled(Toggle(form.editor), view is Pending(..))
+  disabled(form.apply, !view.allows(Apply))
+  disabled(form.confirm, !view.allows(Confirm))
+}
+
+///|
+fn toggle_editor(editor : @ui.Editor) -> Unit {
+  set_editor(editor, !expanded.contains(editor))
+}

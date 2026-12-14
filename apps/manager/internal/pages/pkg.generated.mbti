@@ -1,0 +1,28 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "openlepus/manager/internal/pages"
+
+import {
+  "openlepus/model/rescue",
+  "openlepus/model/ui",
+}
+
+// Values
+pub fn dashboard_css() -> String
+
+pub fn rescue_page(@ui.Locale, @rescue.Media, writable? : Bool) -> String
+
+// Errors
+
+// Types and methods
+pub(all) enum Profile {
+  Host
+  Guest
+  Router
+  System
+}
+pub fn Profile::filename(Self, @ui.Locale) -> String
+pub fn Profile::html(Self, lang? : @ui.Locale, cards? : Array[@ui.Card]) -> String
+
+// Type aliases
+
+// Traits

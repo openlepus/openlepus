@@ -1,0 +1,16 @@
+import {
+  "openlepus/model/ui",
+  "openlepus/model/rescue",
+  "moonbitlang/core/encoding/ascii",
+}
+
+pkgtype(kind: "executable")
+
+options(
+  link: {
+    "wasm-gc": {
+      "use-js-builtin-string": true,
+      "imported-string-constants": "_",
+    },
+  },
+)

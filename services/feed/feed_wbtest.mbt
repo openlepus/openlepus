@@ -14,6 +14,7 @@ fn uptime(seconds : UInt64) -> @model.Values {
     hostname: None,
     uptime_seconds: Some(seconds),
     network: None,
+    maintenance: None,
     memory: None,
   }
 }
@@ -68,6 +69,7 @@ async test "slow readers coalesce relative to the last delivered sample" {
       hostname: Some("demo"),
       uptime_seconds: Some(2UL),
       network: None,
+      maintenance: None,
       memory: Some({ total_bytes: 8UL, available_bytes: 3UL, }),
     }
     assert_eq(slow.next(), Snapshot(1UL, full))
@@ -199,16 +201,16 @@ async test "invalid or timed out readings are not partially published" {
 }
 
 ///|
-async test "network status is opt-in and link changes survive a frame round trip" {
-  let hub = Hub(() => sample(0UL))
-  let sub = hub.connect()
-  defer sub.close()
+fn network_sample() -> @model.NetworkSample {
   let port : @model.PortStatus = {
     address: "192.0.2.2/24",
     rx: "40",
     tx: "64",
   }
-  let net : @model.NetworkSample = {
+  {
+    wired_request: None,
+    wireless_request: None,
+    health: Some([{ service: LanDhcpDns, condition: Ready, repairs: 0UL, }]),
     wireless: None,
     release: None,
     slot: None,
@@ -220,10 +222,20 @@ async test "network status is opt-in and link changes survive a frame round trip
     settings: @model.Settings::initial(),
     deadline: 0,
   }
+}
+
+///|
+async test "network status is opt-in and link changes survive a frame round trip" {
+  let hub = Hub(() => sample(0UL))
+  let sub = hub.connect()
+  defer sub.close()
+  let net = network_sample()
   sub.apply(Subscribe([Uptime]))
   hub.publish(Sample(sample(1UL), Some(net)))
   assert_eq(sub.next(), Snapshot(1UL, uptime(1UL)))
   sub.apply(Subscribe([Network]))
+  assert_true(sub.mailbox.pending is Waiting)
+  hub.publish(Sample(sample(1UL), Some(net)))
   let snapshot = sub.next()
   assert_eq(@model.decode_frame(snapshot.encode()), snapshot)
   hub.publish(Sample(sample(1UL), Some(net)))
@@ -236,6 +248,109 @@ async test "network status is opt-in and link changes survive a frame round trip
     ) else {
     fail("missing network change")
   }
+  let recovered = {
+    ..net,
+    online: false,
+    health: Some([{ service: LanDhcpDns, condition: Ready, repairs: 1UL, }]),
+  }
+  hub.publish(Sample(sample(1UL), Some(recovered)))
+  let frame = sub.next()
+  assert_eq(@model.decode_frame(frame.encode()), frame)
+  guard frame is Update(4UL, { network: Some(value), uptime_seconds: None, .. }) else {
+    fail(
+      "a verified repair must reach readers even if the service is already ready",
+    )
+  }
+  assert_eq(value, recovered)
+}
+
+///|
+async test "network invalidations coalesce even during a read and never wake host readers" {
+  @async.with_timeout(2000, () => {
+    @async.with_task_group(group => {
+      let mut samples = 0
+      let mut reads = 0
+      let started = @async.Cond()
+      let finish_read = @async.Cond()
+      let net = network_sample()
+      let hub = Hub(
+        () => {
+          samples += 1
+          sample(samples.to_uint64())
+        },
+        network=() => {
+          reads += 1
+          if reads == 2 {
+            started.signal()
+            finish_read.wait()
+          }
+          Some({ ..net, online: reads != 3, })
+        },
+        interval_ms=30000,
+      )
+      group.spawn_bg(no_wait=true, () => hub.run())
+      let host = hub.connect()
+      defer host.close()
+      host.apply(Subscribe([Uptime]))
+      assert_eq(host.next(), Snapshot(1UL, uptime(1UL)))
+      hub.network_changed()
+      assert_eq(reads, 0)
+      let sub = hub.connect()
+      defer sub.close()
+      sub.apply(Subscribe([Network]))
+      assert_true(
+        sub.next() is Snapshot(1UL, { network: Some({ online: true, .. }), .. }),
+      )
+      for _ in 0..<100 {
+        hub.network_changed()
+      }
+      started.wait()
+      for _ in 0..<100 {
+        hub.network_changed()
+      }
+      finish_read.signal()
+      assert_true(
+        sub.next() is Update(2UL, { network: Some({ online: false, .. }), .. }),
+      )
+      assert_eq(reads, 3)
+      assert_eq(samples, 1)
+      assert_true(host.mailbox.pending is Waiting)
+      sub.apply(Unsubscribe([Network]))
+      hub.network_changed()
+      sub.apply(Subscribe([Network]))
+      assert_true(
+        sub.next() is Snapshot(3UL, { network: Some({ online: true, .. }), .. }),
+      )
+      sub.apply(Unsubscribe([Network]))
+      sub.apply(Subscribe([Network]))
+      assert_true(
+        sub.next() is Snapshot(4UL, { network: Some({ online: true, .. }), .. }),
+      )
+      assert_eq(reads, 5)
+      assert_eq(samples, 1)
+    })
+  })
+}
+
+///|
+async test "unavailable network readings reset only interested readers" {
+  @async.with_timeout(2000, () => {
+    @async.with_task_group(group => {
+      let mut net = Some(network_sample())
+      let hub = Hub(() => sample(0UL), network=() => net, interval_ms=30000)
+      group.spawn_bg(no_wait=true, () => hub.run())
+      let sub = hub.connect()
+      defer sub.close()
+      sub.apply(Subscribe([Network]))
+      assert_true(sub.next() is Snapshot(1UL, _))
+      net = None
+      hub.network_changed()
+      assert_eq(sub.next(), Unavailable)
+      net = Some(network_sample())
+      hub.network_changed()
+      assert_true(sub.next() is Snapshot(2UL, _))
+    })
+  })
 }
 
 ///|
@@ -271,5 +386,98 @@ async test "metrics count ticks once and stale completions cannot wake a fresh s
     hub.publish(Sample(sample(4UL), None))
     assert_eq(c.next(), Snapshot(1UL, uptime(4UL)))
     assert_eq(hub.metrics().published, 3UL)
+  })
+}
+
+///|
+async test "maintenance pushes survive pending polls, slow readers and fresh subscriptions" {
+  @async.with_timeout(2000, () => {
+    let hub = Hub(() => fail("unexpected host read"))
+    hub.publish_maintenance(Receiving)
+    let first = hub.connect()
+    defer first.close()
+    let host = hub.connect()
+    defer host.close()
+    first.apply(Subscribe([Uptime, Maintenance]))
+    host.apply(Subscribe([Uptime]))
+    hub.publish(Sample(sample(1UL), None))
+    assert_eq(
+      first.next(),
+      Snapshot(1UL, { ..uptime(1UL), maintenance: Some(Receiving), }),
+    )
+    assert_eq(host.next(), Snapshot(1UL, uptime(1UL)))
+    let second = hub.connect()
+    defer second.close()
+    let progress : @model.Values = {
+      hostname: None,
+      uptime_seconds: None,
+      memory: None,
+      network: None,
+      maintenance: Some(Writing(percent=75)),
+    }
+    hub.publish_maintenance(Writing(percent=50))
+    hub.publish_maintenance(Writing(percent=75))
+    second.apply(Subscribe([Maintenance]))
+    assert_eq(second.next(), Snapshot(1UL, progress))
+    hub.collecting = true
+    assert_eq(first.next(), Update(2UL, progress))
+    hub.collecting = false
+    assert_true(host.mailbox.pending is Waiting)
+    hub.publish(Sample(sample(2UL), None))
+    hub.publish_maintenance(Verifying)
+    hub.publish_maintenance(Verifying)
+    assert_eq(
+      first.next(),
+      Update(3UL, { ..uptime(2UL), maintenance: Some(Verifying), }),
+    )
+    assert_eq(host.next(), Update(2UL, uptime(2UL)))
+    hub.publish_maintenance(Idle)
+    assert_eq(
+      second.next(),
+      Update(2UL, { ..progress, maintenance: Some(Idle), }),
+    )
+    first.apply(Unsubscribe([Maintenance]))
+    assert_eq(first.next(), Snapshot(4UL, uptime(2UL)))
+    hub.publish_maintenance(Resetting)
+    assert_true(first.mailbox.pending is Waiting)
+  })
+}
+
+///|
+async test "progress alone needs no kernel sample and survives a failed host observation" {
+  @async.with_timeout(2000, () => {
+    @async.with_task_group(group => {
+      let mut calls = 0
+      let hub = Hub(
+        () => {
+          calls += 1
+          raise Failure("unavailable host")
+        },
+        interval_ms=30000,
+      )
+      let observer = hub.connect()
+      defer observer.close()
+      observer.apply(Subscribe([Maintenance]))
+      hub.publish_maintenance(Receiving)
+      assert_true(
+        observer.next() is Snapshot(1UL, { maintenance: Some(Receiving), .. }),
+      )
+      group.spawn_bg(no_wait=true, () => hub.run())
+      assert_eq(observer.next(), Heartbeat)
+      assert_eq(calls, 0)
+      let host = hub.connect()
+      defer host.close()
+      host.apply(Subscribe([Uptime]))
+      assert_eq(host.next(), Unavailable)
+      assert_eq(calls, 1)
+      hub.publish_maintenance(Verifying)
+      assert_true(
+        observer.next() is Update(2UL, { maintenance: Some(Verifying), .. }),
+      )
+      observer.apply(Refresh)
+      assert_true(
+        observer.next() is Snapshot(3UL, { maintenance: Some(Verifying), .. }),
+      )
+    })
   })
 }

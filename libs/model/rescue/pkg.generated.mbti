@@ -6,9 +6,47 @@ import {
 }
 
 // Values
+pub const BLOCK_BYTES : Int32 = 131072
+
+pub const CONFIRMED_SECTOR : Int32 = 8
+
+pub const DIRECT_SECTORS : Int32 = 296960
+
+pub const EVENTS_PATH : Bytes = b"/events"
+
+pub const LAYOUT_SECTOR : Int32 = 10
+
+pub const MAX_PACKAGE_BYTES : Int32 = 50331648
+
+pub const RECEIPT_SECTOR : Int32 = 11
+
+pub const RELEASE_END : Int32 = 136
+
+pub const RELEASE_START : Int32 = 96
+
+pub const SECTOR_BYTES : Int32 = 512
+
+pub const SIGNATURE_BYTES : Int32 = 256
+
+pub const SIGNED_HEADER_BYTES : Int32 = 768
+
+pub const SLOT_A_SECTOR : Int32 = 100352
+
+pub const SLOT_B_SECTOR : Int32 = 198656
+
+pub const TRIAL_SECTOR : Int32 = 9
+
+pub const UPDATE_FAILED : String = "update_failed"
+
+pub const UPDATE_INVALID : String = "update_invalid"
+
+pub const UPDATE_RESTARTING : String = "restarting"
+
 pub fn has_header(Bytes) -> Bool
 
 pub fn supported(Bytes, Bytes) -> Bool
+
+pub fn write_percent(Int32, Int32) -> Int32
 
 // Errors
 
@@ -20,6 +58,12 @@ pub(all) struct Bundle {
 }
 pub fn Bundle::parse(Bytes, Int32) -> Self?
 pub fn Bundle::update(Bytes, Int32) -> Self?
+
+pub struct ComponentCheck {
+  offset : Int32
+  length : Int32
+  digest : BytesView
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Media {
@@ -33,9 +77,41 @@ pub(all) enum Media {
   Unreadable
   Multiple
 }
-pub fn Media::action(Self) -> Int32
+pub fn Media::action(Self) -> Operation?
+pub fn Media::all() -> Array[Self]
 pub fn Media::code(Self) -> String
-pub fn Media::message(Self, english~ : Bool) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Observation {
+  media : Media
+  stage : Stage
+}
+pub fn Observation::encode(Self) -> String
+pub fn Observation::parse(String) -> Self?
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Operation {
+  Install
+  Repair
+}
+pub fn Operation::path(Self) -> Bytes
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Stage {
+  Idle
+  Checking
+  Receiving
+  Writing(percent~ : Int32)
+  Verifying
+  Activating
+  Restarting
+  Interrupted
+  Rejected
+  WrongDisk
+  Failed
+}
+pub fn Stage::busy(Self) -> Bool
+pub fn Stage::code(Self) -> String
 
 pub struct StreamCursor {
   plan : StreamPlan
@@ -44,11 +120,14 @@ pub struct StreamCursor {
 pub fn StreamCursor::consume(Self, Int32, Bytes, BytesView) -> Int32?
 pub fn StreamCursor::needed(Self) -> Int32
 pub fn StreamCursor::new(Bytes, Int32) -> Self?
+pub fn StreamCursor::readback(Self) -> Array[ComponentCheck]?
+pub fn StreamCursor::verify_components(Self, (Int32, Int32, BytesView) -> Bool raise?) -> Bool raise?
 
 pub struct StreamPlan {
   payload : Int32
   blocks : Int32
   prefix : Int32
+  // private fields
 }
 pub fn StreamPlan::parse(Bytes, Int32) -> Self?
 
@@ -60,13 +139,13 @@ pub(all) enum Transfer {
   Writing
   Installed
   Repaired
+  Restarting
   Denied
   Invalid
   WrongDisk
   Failed
   Interrupted
 }
-pub fn Transfer::message(Self, english~ : Bool) -> String
 pub fn Transfer::parse(String) -> Self
 
 // Type aliases

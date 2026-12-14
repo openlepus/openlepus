@@ -9,6 +9,8 @@ import {
 // Values
 pub async fn collect() -> @model.SystemStatus
 
+pub async fn uptime_seconds() -> UInt64
+
 // Errors
 #derive(@debug.Debug)
 type MetricError

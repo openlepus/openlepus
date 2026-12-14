@@ -1,0 +1,7 @@
+import {
+  "openlepus/manager/internal/pages",
+  "openlepus/model/ui",
+  "moonbitlang/core/async/fs",
+}
+
+pkgtype(kind: "executable")

@@ -1,0 +1,11 @@
+import {
+  "openlepus/model",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+}
+
+import {
+  "moonbitlang/core/async",
+} for "wbtest"

@@ -11,10 +11,12 @@ async fn address(dev : String, ip : String) -> Unit {
 
 ///|
 async fn uptime() -> Int32 {
-  @string.parse_int(
-    @fs.read_text("/proc/uptime").before(".").unwrap(),
-    radix=10,
-  )
+  let seconds = @metrics.uptime_seconds()
+  // The published deadline is an Int32, including the confirmation window.
+  guard seconds <= (2147483647 - @model.NETWORK_TRIAL_SECONDS).to_uint64() else {
+    fail("network deadline out of range")
+  }
+  seconds.to_int()
 }
 
 ///|
@@ -31,15 +33,7 @@ async fn reachable(ip : String) -> Bool {
 ///|
 async fn monitor(gateway : () -> String) -> Unit {
   for ;; {
-    @fs.write_text(
-      "/run/link.tmp",
-      if reachable(gateway()) {
-        "up"
-      } else {
-        "down"
-      },
-    )
-    @fs.rename("/run/link.tmp", "/run/link")
+    @router.publish(Link(reachable(gateway())))
     @async.sleep(2000)
   }
 }

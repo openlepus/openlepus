@@ -2,6 +2,12 @@
 fn register(
   selected : FuncRef[(String, Int32) -> Unit],
   clicked : FuncRef[() -> Unit],
+  header_start : Int32,
+  header_end : Int32,
+  input : String,
+  install : String,
+  filename : String,
+  progress : String,
 ) -> Unit = "transfer" "init"
 
 ///|
@@ -11,7 +17,12 @@ fn byte(i : Int32) -> Int32 = "transfer" "byte"
 fn english() -> Bool = "transfer" "english"
 
 ///|
-fn text(id : String, value : String) -> Unit = "transfer" "text"
+fn dom_text(id : String, value : String) -> Unit = "transfer" "text"
+
+///|
+fn text(id : @ui.FirmwareElement, value : String) -> Unit {
+  dom_text(id.id(), value)
+}
 
 ///|
 fn progress(percent : Int32) -> Unit = "transfer" "progress"
@@ -36,24 +47,23 @@ let path : Ref[String] = { val: "", }
 let pending : Ref[Bool] = { val: false, }
 
 ///|
-pub fn busy() -> Bool {
-  pending.val
-}
+let changed : Ref[(Bool) -> Unit] = Ref(lock)
 
 ///|
 fn show(state : @rescue.Transfer) -> Unit {
-  text("update-result", state.message(english=english()))
+  let locale : @ui.Locale = if english() { En } else { ZhCN }
+  text(UpdateResult, locale.transfer_text(state))
 }
 
 ///|
 fn selected(name : String, size : Int32) -> Unit {
-  text("filename", name)
-  text("image-info", "")
-  text("update-result", "")
+  text(Filename, name)
+  text(ImageInfo, "")
+  text(UpdateResult, "")
   progress(-1)
-  guard size >= 768 else { return }
-  let buf = FixedArray::make(512, b'\x00')
-  for i in 0..<512 {
+  guard size >= @rescue.SIGNED_HEADER_BYTES else { return }
+  let buf = FixedArray::make(@rescue.SECTOR_BYTES, b'\x00')
+  for i in 0..<buf.length() {
     buf[i] = byte(i).to_byte()
   }
   let header = Bytes::from_array(buf[:])
@@ -62,12 +72,11 @@ fn selected(name : String, size : Int32) -> Unit {
     return
   }
   let mut version = ""
-  for i in 96..<136 {
-    let n = byte(i)
-    if n < 33 || n > 126 {
+  for c in header[@rescue.RELEASE_START:@rescue.RELEASE_END] {
+    guard c.to_int().to_char() is Some(ch) && ch >= '!' && ch <= '~' else {
       break
     }
-    version = version + n.unsafe_to_char().to_string()
+    version = version + ch.to_string()
   }
   let format = if streaming {
     "OLUP"
@@ -77,7 +86,7 @@ fn selected(name : String, size : Int32) -> Unit {
     "OLST"
   }
   let label = if version.is_empty() { format } else { version }
-  text("image-info", "virt-a64 · \{label} · \{(size+1023)/1024} KiB")
+  text(ImageInfo, "virt-a64 · \{label} · \{(size+1023)/1024} KiB")
 }
 
 ///|
@@ -97,9 +106,9 @@ fn received(code : String, message : String, complete : Bool) -> Unit {
   }
   if complete {
     pending.val = false
-    lock(state == Installed || state == Repaired)
+    (changed.val)(state == Installed || state == Repaired)
     progress(
-      if state == Installed || state == Repaired || code == "restarting" {
+      if state is (Installed | Repaired | Restarting) {
         100
       } else {
         -1
@@ -107,7 +116,7 @@ fn received(code : String, message : String, complete : Bool) -> Unit {
     )
   }
   if !message.is_empty() {
-    text("update-result", message)
+    text(UpdateResult, message)
   } else {
     show(state)
   }
@@ -121,13 +130,23 @@ fn start() -> Unit {
     return
   }
   pending.val = true
-  lock(true)
+  (changed.val)(true)
   sent(0)
   send(path.val, n => sent(n), (c, m, f) => received(c, m, f))
 }
 
 ///|
-pub fn bind(endpoint : String) -> Unit {
+pub fn bind(endpoint : String, on_busy~ : (Bool) -> Unit = lock) -> Unit {
   path.val = endpoint
-  register((n, s) => selected(n, s), () => start())
+  changed.val = on_busy
+  register(
+    (n, s) => selected(n, s),
+    () => start(),
+    @rescue.SIGNATURE_BYTES,
+    @rescue.SIGNED_HEADER_BYTES,
+    @ui.FirmwareElement::Bundle.id(),
+    @ui.FirmwareElement::Install.id(),
+    @ui.FirmwareElement::Filename.id(),
+    @ui.FirmwareElement::UploadProgress.id(),
+  )
 }

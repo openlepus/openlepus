@@ -4,20 +4,33 @@ async fn stop_radio() -> Unit {
     station(["/sbin/wpa_cli", "-p", "/run/wifi/sta", "-i", "wlan1", "terminate"])
     |> ignore
   }
-  if @fs.exists("/run/wifi/ap/wlan0") {
-    let pid = @fs.read_text("/run/wifi/ap.pid").trim().to_owned()
-    guard @string.parse_int(pid, radix=10) > 1 &&
-      @fs.read_text("/proc/" + pid + "/comm").trim() == "hostapd" else {
-      fail("invalid AP pid")
-    }
-    busy(["kill", pid])
-  }
+  Daemon::Ap.stop()
+  // A dead hostapd can leave its control socket behind.
+  @fs.remove("/run/wifi/ap/wlan0", allow_missing=true)
   @async.with_timeout(4000, () => {
-    while @fs.exists("/run/wifi/ap/wlan0") || @fs.exists("/run/wifi/sta/wlan1") {
+    while @fs.exists("/run/wifi/sta/wlan1") {
       @async.sleep(100)
     }
   })
   station(["/bin/busybox", "ip", "addr", "flush", "dev", "wlan1"]) |> ignore
+}
+
+///|
+async fn radio_condition(s : @model.WirelessSettings) -> @model.Condition {
+  if Daemon::Ap.pid() is None {
+    return if s.enabled { Drifted } else { Ready }
+  }
+  if !s.enabled {
+    return Drifted
+  }
+  let status = ap_command("status")
+  if status.contains("state=ENABLED") {
+    Ready
+  } else if status.contains("state=DISABLED") {
+    Drifted
+  } else {
+    Unknown
+  }
 }
 
 ///|
@@ -58,7 +71,7 @@ fn associated(text : String) -> Array[String] {
 async fn report_radio(
   settings : @model.WirelessSettings,
   deadline : Int32,
-  notice : String,
+  notice : @model.WirelessNotice,
 ) -> Unit {
   let live = ap_command("status").contains("state=ENABLED")
   let status : @model.WirelessStatus = {
@@ -71,13 +84,12 @@ async fn report_radio(
     },
     deadline,
     notice: if settings.enabled && !live {
-      "wifi_unready"
+      Unready
     } else {
       notice
     },
   }
-  @fs.write_text("/run/wifi/status.tmp", status.encode())
-  @fs.rename("/run/wifi/status.tmp", "/run/wifi/status")
+  @router.publish(Wireless(status))
 }
 
 ///|
@@ -85,15 +97,15 @@ async fn report_radio(
 /// browser or restarting the dashboard never extends the trial.
 async fn wireless(window : Int32) -> Unit {
   prepare_radios()
-  let path = "/state/wireless"
+  let stored = if @router.slot() == Some(Recovery) {
+    None
+  } else {
+    wireless_store.read()
+  }
   let verify = @env.get_env_var("OPENLEPUS_STATION") == Some("verify") &&
-    !@fs.exists(path)
-  let mut saved : @model.WirelessSettings = if @env.get_env_var(
-      "OPENLEPUS_SLOT",
-    ) !=
-    Some("R") &&
-    @fs.exists(path) {
-    @model.WirelessSettings::decode(@fs.read_text(path))
+    stored is None
+  let initial : @model.WirelessSettings = if stored is Some(value) {
+    value
   } else {
     {
       enabled: true,
@@ -101,56 +113,53 @@ async fn wireless(window : Int32) -> Unit {
       password: @fs.read_text("/run/wifi/initial").trim().to_owned(),
     }
   }
-  apply_radio(saved, verify~)
-  let mut active = saved
-  let mut deadline = 0
-  let mut notice = ""
+  apply_radio(initial, verify~)
+  let mut trial : @service.Trial[@model.WirelessSettings] = Confirmed(initial)
+  let checks = wireless_checks()
+  let mut notice : @model.WirelessNotice = Quiet
   for ;; {
+    checks.run(trial)
+    let (active, deadline) = trial.status()
     report_radio(active, deadline, notice)
     @async.sleep(500)
-    if deadline > 0 && uptime() >= deadline {
-      apply_radio(saved)
-      deadline = 0
-      active = saved
-      notice = "wifi_restored"
-    }
-    if @fs.exists("/run/wifi/confirm") {
-      let id = @fs.read_text("/run/wifi/confirm")
-      @fs.remove("/run/wifi/confirm")
-      if deadline > uptime() &&
-        id == deadline.to_string() &&
-        ap_command("status").contains("state=ENABLED") == active.enabled {
-        @fs.write_text(path + ".tmp", active.encode(), permission=0o600)
-        @fs.rename(path + ".tmp", path)
-        busy(["sync"])
-        saved = active
-        deadline = 0
-        notice = "wifi_saved"
+    if trial is Pending(candidate, deadline=until, ..) {
+      let confirmed = @router.wireless.take_confirmation(candidate, until) &&
+        (radio_condition(candidate) catch { _ => Unknown }) == Ready
+      match trial.decide(uptime(), confirmed~) {
+        Keep => ()
+        Restore(saved) => {
+          restore(RADIO_APPLY_MS, () => apply_radio(saved))
+          trial = Confirmed(saved)
+          notice = Restored
+        }
+        Persist(value) =>
+          if wireless_store.save(value) {
+            trial = Confirmed(value)
+            notice = Saved
+          } else {
+            println("wireless save failed, still pending")
+          }
       }
     }
-    if deadline == 0 && @fs.exists("/run/wifi/request") {
-      let change = @model.WirelessSettings::decode(
-        @fs.read_text("/run/wifi/request"),
-      )
+    if trial is Confirmed(saved) && @router.wireless.request() is Some(change) {
       let candidate = if change.password == "" {
         { ..change, password: saved.password, }
       } else {
         change
       }
       try {
-        @async.with_timeout(25000, () => apply_radio(candidate))
-        active = candidate
-        deadline = uptime() + window
-        notice = ""
+        @async.with_timeout(RADIO_APPLY_MS, () => apply_radio(candidate))
+        trial = Pending(candidate, saved~, deadline=uptime() + window)
+        notice = Quiet
       } catch {
         _ => {
-          apply_radio(saved)
-          active = saved
-          notice = "wifi_reverted"
+          restore(RADIO_APPLY_MS, () => apply_radio(saved))
+          notice = Reverted
         }
       }
-      report_radio(active, deadline, notice)
-      @fs.remove("/run/wifi/request")
+      let (current, until) = trial.status()
+      report_radio(current, until, notice)
+      @router.wireless.finish()
     }
   }
 }
