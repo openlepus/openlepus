@@ -1,0 +1,36 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "openlepus/dashboard/subscription"
+
+import {
+  "openlepus/model",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+pub struct Client {
+  // private fields
+}
+pub fn Client::disconnected(Self, Int32) -> Unit
+pub fn Client::is_refreshing(Self) -> Bool
+pub fn Client::message(Self, Int32, String) -> Unit
+pub fn Client::new((Effect) -> Unit) -> Self
+pub fn Client::opened(Self, Int32) -> Unit
+pub fn Client::refresh(Self) -> Unit
+pub fn Client::subscribe(Self, Array[@model.Topic]) -> Unit
+pub fn Client::timeout(Self, Int32) -> Unit
+pub fn Client::unsubscribe(Self, Array[@model.Topic]) -> Unit
+
+pub(all) enum Effect {
+  Open(Int32)
+  Send(String)
+  Close
+  SetTimer(Int32, Int32)
+  Changed(@model.Values?)
+}
+
+// Type aliases
+
+// Traits

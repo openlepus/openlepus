@@ -1,0 +1,6 @@
+import {
+  "openlepus/model",
+  "openlepus/manager/internal/dashboard",
+}
+
+pkgtype(kind: "executable")

@@ -1,0 +1,17 @@
+import {
+  "moonbitlang/core/string",
+  "openlepus/model",
+  "openlepus/dashboard/subscription",
+  "openlepus/dashboard/transfer",
+}
+
+pkgtype(kind: "executable")
+
+options(
+  link: {
+    "wasm-gc": {
+      "use-js-builtin-string": true,
+      "imported-string-constants": "_",
+    },
+  },
+)

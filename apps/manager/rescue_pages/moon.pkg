@@ -1,0 +1,9 @@
+import {
+  "openlepus/manager/internal/dashboard",
+  "openlepus/model/rescue",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/env",
+}
+
+pkgtype(kind: "executable")

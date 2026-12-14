@@ -1,0 +1,109 @@
+import { transfer } from "./transfer.js";
+const element = id => document.getElementById(id);
+const language = () => document.documentElement.lang;
+element("language").onclick = () => {
+  const next = language() === "en" ? "zh-CN" : "en";
+  document.cookie = "openlepus_lang=" + next + "; Path=/; Max-Age=31536000; SameSite=Strict";
+  location.reload();
+};
+const timeFormat = new Intl.DateTimeFormat(language(), {
+  hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+});
+async function post(path, type, body, done) {
+  let message = "";
+  try {
+    const response = await fetch(path, {
+      method: "POST", headers: { "Accept-Language": language(), "Content-Type": type }, body,
+    });
+    // A proxy error page has no localized management message.
+    if (response.headers.has("X-OpenLepus-Code")) message = await response.text();
+  } catch { /* The network or the management address may have changed. */ }
+  done(message);
+}
+
+let socket;
+const timers = new Map();
+const browser = {
+  language,
+  value(id) { return element(id).value; },
+  setValue(id, value) { element(id).value = value; },
+  checked(id) { return element(id).checked; },
+  setChecked(id, value) { element(id).checked = value; },
+  disabled(id, value) { element(id).disabled = value; },
+  submit(path, body, done) {
+    post(path, "application/json", body, done);
+  },
+  has(id) { return element(id) !== null; },
+  text(id, value) {
+    const node = element(id);
+    if (node.textContent !== value) node.textContent = value;
+  },
+  attr(id, key, value) { element(id).setAttribute(key, value); },
+  percentStyle(id, property, value) { element(id).style.setProperty(property, value + "%"); },
+  enable(id) { element(id).disabled = false; },
+  onClick(id, action) { element(id).onclick = action; },
+  load(key) { try { return localStorage.getItem(key) ?? ""; } catch { return ""; } },
+  save(key, value) { try { localStorage.setItem(key, value); } catch {} },
+  async copy(id, result) {
+    try { await navigator.clipboard.writeText(element(id).textContent); }
+    catch { result(false); return; }
+    result(true);
+  },
+  clockMs: Date.now,
+  localTime: timeFormat.format,
+  bindPlot(select, inspect, key) {
+    document.querySelectorAll("[data-range]").forEach(button => {
+      button.onclick = () => select(Number(button.dataset.range));
+    });
+    const plot = element("plot");
+    function at(event) {
+      const { left, width } = plot.getBoundingClientRect();
+      inspect(Math.max(0, Math.min(1, (event.clientX - left) / width)) * 1000);
+    }
+    plot.onpointermove = at;
+    plot.onpointerdown = at;
+    plot.onpointerleave = event => { if (event.pointerType !== "touch") inspect(-1); };
+    plot.onblur = () => inspect(-1);
+    plot.onkeydown = event => {
+      if (key(event.key)) event.preventDefault();
+    };
+  },
+  bind(hide, restore) {
+    window.addEventListener("pagehide", hide);
+    window.addEventListener("pageshow", event => { if (event.persisted) restore(); });
+  },
+  schedule(name, token, ms, callback) {
+    clearTimeout(timers.get(name));
+    if (ms > 0) timers.set(name, setTimeout(callback, ms, token));
+  },
+  open(path, id, opened, received, closed) {
+    try {
+      socket = new WebSocket(path);
+    } catch {
+      queueMicrotask(() => closed(id));
+      return;
+    }
+    socket.onopen = () => opened(id);
+    socket.onmessage = ({ data }) => received(id, typeof data === "string" ? data : "");
+    socket.onclose = () => closed(id);
+  },
+  send(message) {
+    if (socket?.readyState === WebSocket.OPEN) socket.send(message);
+  },
+  close() {
+    socket?.close();
+    socket = undefined;
+  }
+};
+
+try {
+  const { instance } = await WebAssembly.instantiateStreaming(
+    fetch("/web.wasm"), { browser, transfer },
+    { builtins: ["js-string"], importedStringConstants: "_" }
+  );
+  instance.exports._start();
+} catch (error) {
+  browser.attr("status", "data-state", "unavailable");
+  browser.text("feedback", document.querySelector('meta[name="load-error"]').content);
+  console.error(error);
+}

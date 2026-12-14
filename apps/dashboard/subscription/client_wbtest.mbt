@@ -1,0 +1,235 @@
+///|
+let initial : @model.Values = {
+  hostname: Some("demo"),
+  uptime_seconds: Some(41UL),
+  network: None,
+  memory: Some({ total_bytes: 8589934592UL, available_bytes: 6442450944UL, }),
+}
+
+///|
+let delta : @model.Values = {
+  hostname: None,
+  uptime_seconds: Some(42UL),
+  network: None,
+  memory: None,
+}
+
+///|
+fn connected(events : Array[Effect]) -> Client {
+  let client = Client::new(event => events.push(event))
+  client.subscribe([Hostname, Uptime, Memory])
+  client.opened(client.session)
+  events.clear()
+  client
+}
+
+///|
+test "one session subscribes to a set and closes after the final cancellation" {
+  let events = []
+  let client = Client::new(event => events.push(event))
+  client.subscribe([Hostname, Hostname])
+  client.subscribe([Hostname, Uptime])
+  assert_true(events is [SetTimer(_, 5000), Open(1)])
+  events.clear()
+  client.opened(1)
+  guard events is [SetTimer(_, 5000), Send(cmd)] else {
+    fail("missing subscription")
+  }
+  assert_true(@model.decode_command(cmd) == Subscribe([Hostname, Uptime]))
+  events.clear()
+  client.subscribe([Uptime])
+  client.unsubscribe([Memory])
+  assert_true(events.is_empty())
+  client.subscribe([Memory])
+  client.unsubscribe([Memory, Hostname, Hostname])
+  guard events
+    is [SetTimer(_, 5000), Send(add), SetTimer(_, 5000), Send(remove)] else {
+    fail("expected subscription changes")
+  }
+  assert_true(@model.decode_command(add) == Subscribe([Memory]))
+  assert_true(@model.decode_command(remove) == Unsubscribe([Hostname, Memory]))
+  client.message(1, @model.Frame::Snapshot(1UL, delta).encode())
+  assert_true(client.sample == Some(delta))
+  events.clear()
+  let token = client.timer
+  client.unsubscribe([Uptime])
+  client.timeout(token)
+  client.disconnected(1)
+  assert_true(events is [Send(_), SetTimer(_, 0), Close])
+}
+
+///|
+test "refresh uses the current session and coalesces until a full snapshot" {
+  let events = []
+  let client = connected(events)
+  client.message(1, @model.Frame::Snapshot(1UL, initial).encode())
+  events.clear()
+  client.refresh()
+  client.refresh()
+  guard events is [SetTimer(_, 5000), Send(cmd)] else {
+    fail("expected a single request")
+  }
+  assert_true(@model.decode_command(cmd) is Refresh)
+  client.message(1, @model.Frame::Update(2UL, delta).encode())
+  assert_true(client.sample == Some({ ..initial, uptime_seconds: Some(42UL), }))
+  assert_true(client.is_refreshing())
+  client.message(1, @model.Frame::Snapshot(3UL, initial).encode())
+  assert_false(client.is_refreshing())
+  assert_true(client.sample == Some(initial))
+}
+
+///|
+test "unavailable requires a new snapshot even if a baseline existed" {
+  let events = []
+  let client = connected(events)
+  client.message(1, @model.Frame::Snapshot(1UL, initial).encode())
+  client.message(1, @model.Frame::Unavailable.encode())
+  assert_true(client.sample is None)
+  client.message(1, @model.Frame::Snapshot(2UL, initial).encode())
+  assert_true(client.sample == Some(initial))
+  client.message(1, @model.Frame::Unavailable.encode())
+  client.message(1, @model.Frame::Update(3UL, delta).encode())
+  assert_true(client.sample is None)
+}
+
+///|
+test "malformed, incomplete, repeated or skipped revisions cannot refresh a sample" {
+  for
+    bad in [
+      "{",
+      @model.Frame::Snapshot(2UL, delta).encode(),
+      @model.Frame::Update(1UL, delta).encode(),
+      @model.Frame::Update(3UL, delta).encode(),
+    ] {
+    let events = []
+    let client = connected(events)
+    client.message(1, @model.Frame::Snapshot(1UL, initial).encode())
+    events.clear()
+    client.message(1, bad)
+    assert_true(events is [.., Close, Changed(None), SetTimer(_, 500)])
+    client.message(1, @model.Frame::Snapshot(2UL, initial).encode())
+    assert_true(client.sample is None)
+  }
+}
+
+///|
+test "heartbeat postpones the silence deadline and reconnection restores subscriptions" {
+  let events = []
+  let client = connected(events)
+  client.message(1, @model.Frame::Snapshot(1UL, initial).encode())
+  events.clear()
+  let old = client.timer
+  client.message(1, @model.Frame::Heartbeat.encode())
+  client.timeout(old)
+  assert_true(events is [SetTimer(_, 5000)])
+  client.timeout(client.timer)
+  assert_true(events is [.., Close, Changed(None), SetTimer(_, 500)])
+  client.unsubscribe([Memory])
+  client.timeout(client.timer)
+  client.opened(2)
+  guard events is [.., Open(2), SetTimer(_, 5000), Send(cmd)] else {
+    fail("missing reconnect")
+  }
+  assert_true(@model.decode_command(cmd) == Subscribe([Hostname, Uptime]))
+  events.clear()
+  client.disconnected(1)
+  client.message(1, @model.Frame::Snapshot(2UL, initial).encode())
+  assert_true(events.is_empty())
+  let next = { ..initial, memory: None, }
+  client.message(2, @model.Frame::Snapshot(1UL, next).encode())
+  assert_true(client.sample == Some(next))
+}
+
+///|
+test "connection attempts time out and backoff is bounded and cancellable" {
+  let events = []
+  let client = Client::new(e => events.push(e))
+  client.subscribe([Hostname])
+  for expected in [500, 1000, 2000, 4000, 4000] {
+    client.timeout(client.timer)
+    guard events is [.., SetTimer(_, ms)] else { fail("missing retry timer") }
+    assert_eq(ms, expected)
+    client.timeout(client.timer)
+  }
+  client.disconnected(client.session)
+  let retry = client.timer
+  client.unsubscribe([Hostname])
+  events.clear()
+  client.timeout(retry)
+  assert_true(events.is_empty())
+}
+
+///|
+test "heartbeats cannot replace an initial or requested snapshot" {
+  let events = []
+  let client = connected(events)
+  let first = client.timer
+  client.message(1, @model.Frame::Heartbeat.encode())
+  client.timeout(first)
+  assert_true(events is [Close, Changed(None), SetTimer(_, 500)])
+
+  let next = connected(events)
+  next.message(1, @model.Frame::Snapshot(1UL, initial).encode())
+  next.refresh()
+  let deadline = next.timer
+  next.message(1, @model.Frame::Heartbeat.encode())
+  next.message(1, @model.Frame::Update(2UL, delta).encode())
+  next.timeout(deadline)
+  assert_true(events is [.., Close, Changed(None), SetTimer(_, 500)])
+}
+
+///|
+test "an unavailable response ends a refresh and only a new snapshot restores it" {
+  let events = []
+  let client = connected(events)
+  client.message(1, @model.Frame::Snapshot(1UL, initial).encode())
+  client.refresh()
+  let old = client.timer
+  client.message(1, @model.Frame::Unavailable.encode())
+  client.timeout(old)
+  assert_false(client.is_refreshing())
+  let deadline = client.timer
+  client.message(1, @model.Frame::Heartbeat.encode())
+  assert_eq(client.timer, deadline)
+  client.message(1, @model.Frame::Snapshot(2UL, initial).encode())
+  client.timeout(deadline)
+  assert_true(client.sample == Some(initial))
+}
+
+///|
+test "switch topics across old in-flight frames without rendering or reconnecting" {
+  let events = []
+  let client = connected(events)
+  client.message(1, @model.Frame::Snapshot(1UL, initial).encode())
+  client.unsubscribe([Memory])
+  let deadline = client.timer
+  events.clear()
+  client.message(1, @model.Frame::Update(2UL, delta).encode())
+  client.message(1, @model.Frame::Snapshot(3UL, initial).encode())
+  client.message(1, @model.Frame::Heartbeat.encode())
+  assert_true(events.is_empty())
+  let pair = { ..initial, memory: None, }
+  client.message(1, @model.Frame::Snapshot(4UL, pair).encode())
+  client.timeout(deadline)
+  assert_true(client.sample == Some(pair))
+  client.subscribe([Memory])
+  client.message(1, @model.Frame::Update(5UL, delta).encode())
+  client.message(1, @model.Frame::Snapshot(6UL, initial).encode())
+  assert_true(client.sample == Some(initial))
+  client.message(1, @model.Frame::Snapshot(7UL, pair).encode())
+  assert_true(events is [.., Close, Changed(None), SetTimer(_, 500)])
+}
+
+///|
+test "initial subscription rejects deltas and wrong snapshot coverage immediately" {
+  for
+    frame in [
+      @model.Frame::Update(1UL, initial),
+      @model.Frame::Snapshot(1UL, delta),
+    ] {
+    let events = []
+    let client = connected(events)
+    client.message(1, frame.encode())
+    assert_true(events is [Close, Changed(None), SetTimer(_, 500)])
+  }
+}
