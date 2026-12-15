@@ -36,6 +36,43 @@ PATH="$build_dir/qemu/bin:$PATH" JOBS=7 moon run tools/lepusfs.mbtx
 
 The runner checks the guest's `LEPUSFS PASS` and power-off messages in `lepusfs/serial.log`. FUSE and loadable modules are disabled. The files live in the test kernel. This experiment exercises neither disk I/O nor boot from a compressed root filesystem.
 
+## LepusFS disk and root boot
+
+Use the [same SDK and kernel tools](#moonbit-in-the-linux-kernel), `llvm-objcopy`, GNU coreutils, findutils, tar, `getfattr` from attr, XZ Utils and squashfs-tools. The host checks use XZ's machine-readable block listing. The tested versions are XZ Utils 5.8.4 and squashfs-tools 4.7.5.
+
+**P2.** Run the [writer](../tools/mklepusfs.mbtx) and [independent checker](../tools/check-lepusfs.mbtx) on a directory. Keep the output outside the source tree. The commands below pack the test sources as a small example.
+
+```sh
+. tools/lib/build-dir.sh
+mkdir -p "$build_dir"
+moon test tools/mklepusfs.mbtx --deny-warn
+moon test tools/check-lepusfs.mbtx --deny-warn
+moon run tools/mklepusfs.mbtx -- tests/lepusfs "$build_dir/example.lepusfs"
+moon run tools/check-lepusfs.mbtx -- tests/lepusfs "$build_dir/example.lepusfs" --ranges
+```
+
+The [fixed-block profile](lepusfs.md#fixed-block-baseline) preserves paths, modes, regular-file contents and symbolic links. UID, GID and timestamps are normalized to zero. Use an immutable staging directory on ordinary storage. The writer checks allocated sectors to reject sparse inputs, which can also reject files on compressed storage. Hard links, device nodes, set-ID files and extended attributes are outside this profile. Linux supplies device nodes through devtmpfs. The checker compares decoded bytes against the source and never writes paths taken from the image.
+
+**P3.** Run the complete test from the repository root. It builds a separate Linux 6.18.67 kernel with both filesystems built in, no FUSE and no modules. No router disk, network adapter, elevated host privileges or installed firmware is needed.
+
+```sh
+tools/setup-qemu.sh
+. tools/lib/build-dir.sh
+PATH="$build_dir/qemu/bin:$PATH" JOBS=7 moon run tools/lepusfs.mbtx -- disk
+```
+
+Inspect `lepusfs-disk/` in the build directory. The [fixture builder](../tools/lepusfs-fixtures.mbtx) compares repeat builds byte for byte, checks both trees independently and compares the SquashFS extraction to the same LepusFS contents. It uses the [pinned BusyBox and musl packages](../platform/linux/lab.sha256). The [bootstrap](../tests/lepusfs/disk.list) contains only the test harness and mount points with a console. Each guest gets one read-only virtio disk, two vCPUs and 256 MiB RAM unless stated otherwise.
+
+| Serial logs | Required result |
+| --- | --- |
+| `a.log`, `b.log`, `squashfs.log` | The [same harness](../tests/lepusfs/disk.c) sees the correct names and contents, reads across the 128 KiB boundary, checks EOF, mappings, private writes, concurrent readers and read-only operations, executes the disk ELF and remounts. |
+| `a-root.log`, `squashfs-root.log` | Without an initrd, Linux mounts the requested root read-only. The [static ELF](../tests/lepusfs/payload.c) runs as PID 1 and starts dynamic BusyBox through musl. The file digests match and the guest prints `LEPUSFS ROOT PASS`. |
+| `worked.log`, `reject.log`, `raw.log`, `xz.log` | Check the [shared-group example](lepusfs.md#worked-image), reject a self-parent with a valid metadata CRC, and return `EIO` on damaged raw and XZ groups while other files remain readable. |
+| `pressure.log` | Complete 24 mount, read and unmount cycles with 96 MiB of RAM and 32 MiB held by PID 1. |
+| `control.log`, `restored.log` | Misdirect later pages by changing only MoonBit range selection in a temporary copy. Require the specific cross-block content failure. Rebuild the original kernel, verify `inputs.sha256` and require a clean pass. |
+
+KUnit exercises decoder framing, read bounds and partial mount cleanup. The adapter logs MoonBit calls, group decodes and block reads including cache hits. A successful run ends with `LepusFS disk suite passed, including the MoonBit negative control`. These are functional checks. Boot-time and memory comparisons await physical hardware.
+
 ## Wired device
 
 After [building the guests](#build-the-guests), start one ARM64 guest with a disposable settings disk. Leave `OPENLEPUS_EFI` and `OPENLEPUS_UBOOT` unset.

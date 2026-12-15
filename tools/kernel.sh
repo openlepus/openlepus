@@ -6,11 +6,13 @@ cd "$(dirname "$0")/.."
 jobs=${JOBS-4}
 [[ $jobs =~ ^0*[1-9][0-9]*$ ]] || { echo "JOBS must be a positive integer" >&2; exit 2; }
 root=$build_dir/kernel
-(( $# <= 1 )) || { echo "Usage: tools/kernel.sh [--lepusfs]" >&2; exit 2; }
+usage="Usage: tools/kernel.sh [--lepusfs|--lepusfs-disk]"
+(( $# <= 1 )) || { echo "$usage" >&2; exit 2; }
 case "${1-}" in
   '') tree=$root ;;
   --lepusfs) tree=$build_dir/lepusfs/kernel ;;
-  *) echo "Usage: tools/kernel.sh [--lepusfs]" >&2; exit 2 ;;
+  --lepusfs-disk) tree=$build_dir/lepusfs-disk/kernel ;;
+  *) echo "$usage" >&2; exit 2 ;;
 esac
 src=$tree/linux-6.18
 out=$tree/out
@@ -36,14 +38,22 @@ version=$(make -s -C "$src" kernelversion)
 kernel=(make -s -C "$src" ARCH=arm64 LLVM=1 O="$out"
         KBUILD_BUILD_USER=openlepus KBUILD_BUILD_HOST=virt
         KBUILD_BUILD_TIMESTAMP="2026-01-01 00:00:00 +0000" KBUILD_BUILD_VERSION=1)
-if [[ ${1-} == --lepusfs ]]; then
+config=$PWD/platform/boards/virt/linux.config
+if [[ -n ${1-} ]]; then
   # ARM64 leaves ARCH_DRIVERS empty. Add a built-in only in the experiment tree.
   mkdir -p "$src/lepusfs"
-  cp platform/linux/lepusfs/{Kbuild,vfs.c} "$src/lepusfs/"
-  cp "$build_dir/lepusfs/core.o" "$src/lepusfs/core.o_shipped"
+  cp platform/linux/lepusfs/Kbuild "$src/lepusfs/"
+  if [[ $1 == --lepusfs-disk ]]; then
+    cp platform/linux/lepusfs/disk.h "$src/lepusfs/"
+    cp platform/linux/lepusfs/disk.c "$src/lepusfs/vfs.c"
+    cat "$config" platform/linux/lepusfs/disk.config > "$tree/disk.config"
+    config=$tree/disk.config
+  else
+    cp platform/linux/lepusfs/vfs.c "$src/lepusfs/"
+  fi
+  cp "$tree/../core.o" "$src/lepusfs/core.o_shipped"
   kernel+=(ARCH_DRIVERS=lepusfs/)
 fi
-config=$PWD/platform/boards/virt/linux.config
 "${kernel[@]}" KCONFIG_ALLCONFIG="$config" allnoconfig
 # Kconfig can silently drop options whose dependencies are missing.
 while IFS= read -r option || [[ -n $option ]]; do
