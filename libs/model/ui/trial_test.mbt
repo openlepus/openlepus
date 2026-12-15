@@ -62,6 +62,7 @@ test "only the current controller can authorize a change or an unexpired trial" 
   }
   let active : @model.NetworkSample = {
     controller: Some(Current),
+    storage: None,
     wan: port,
     lan: port,
     online: false,
@@ -115,6 +116,50 @@ test "only the current controller can authorize a change or an unexpired trial" 
   assert_false(restored.wireless.allows(Confirm))
   assert_eq(restored.wired, Pending(remaining=5UL))
   assert_eq(actions(active, 52UL), ready)
+  let failed = {
+    ..trials,
+    storage: Some({ wired: WriteFailed, wireless: Ready, }),
+  }
+  assert_true(actions(failed, 41UL).wired.allows(Confirm))
+  assert_false(actions(failed, 41UL).wireless.allows(Confirm))
+  assert_false(actions(failed, 50UL).wired.allows(Confirm))
+  let blocked = {
+    ..active,
+    storage: Some({ wired: Ready, wireless: RestoreFailed, }),
+  }
+  assert_eq(actions(blocked, 41UL), @ui.actions(None))
+  assert_false(actions({ ..blocked, trial: true, }, 41UL).accept)
+  let syncing = {
+    ..trials,
+    storage: Some({ wired: SyncPending, wireless: Ready, }),
+  }
+  assert_false(actions(syncing, 41UL).wired.allows(Confirm))
+  assert_false(actions(syncing, 41UL).wireless.allows(Confirm))
+  assert_eq(actions(syncing, 51UL).wired, Unverified(remaining=0UL))
+}
+
+///|
+test "both locales distinguish saving, recovering and restored settings" {
+  for lang in [@ui.En, ZhCN] {
+    assert_eq(@ui.Message::StorageUnavailable.code(), "storage_unavailable")
+    assert_false(lang.text(StorageUnavailable).is_empty())
+    for kind in [@model.NetworkKind::Wired, Wireless] {
+      assert_eq(lang.text(Storage(kind, Ready)), "")
+      let seen : Map[String, Bool] = Map([])
+      for
+        state in [
+          @model.StorageState::WriteFailed,
+          SyncPending,
+          RestoreFailed,
+          Restored,
+          Unknown,
+        ] {
+        let text = lang.text(Storage(kind, state))
+        assert_false(text.is_empty() || seen.contains(text))
+        seen[text] = true
+      }
+    }
+  }
 }
 
 ///|

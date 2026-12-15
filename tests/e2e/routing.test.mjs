@@ -91,6 +91,101 @@ test("isolated IPv4 routing, authenticated subscriptions and recoverable setting
   }
 });
 
+test("settings storage faults preserve confirmed records and live diagnosis", async t => {
+  const dir = await mkdtemp("/tmp/openlepus-storage-");
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const router = boot(t, dir, "router", [["wan","01:01"],["lan","02:01"]]);
+  const {page, client, translated} = await connectLab(t, dir, router);
+  const en = await secondAdmin(page);
+  async function inject(fault) {
+    router.send("store-" + fault);
+    await router.expect(new RegExp("^init: store-" + fault + "$"));
+  }
+  async function visible(kind, status, zh, english) {
+    for (const [view, label] of [[page, zh], [en, english]]) {
+      await view.locator("#storage[data-" + kind + "=" + status + "]")
+        .filter({hasText:label}).waitFor({timeout:65000});
+      assert.equal(await view.locator("#controller").getAttribute("data-state"), "current");
+      assert.equal(await view.locator("#status").getAttribute("data-state"), "fresh");
+      assert(await view.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+  }
+  async function trial(last) {
+    await page.locator("#set-last").fill(last);
+    await page.locator("#apply").click();
+    await router.expect(/^settings pending$/);
+    await page.locator("#confirm:enabled").waitFor();
+  }
+  await page.locator("#wired-toggle").click();
+  await inject("write");
+  await trial("10.42.0.160");
+  const pending = await networkOnReload(en);
+  await page.locator("#confirm").click();
+  await visible("wired", "write_failed", /保存失败/, /could not be saved/);
+  const failed = await networkOnReload(en);
+  assert.equal(failed.storage.wired, "write_failed");
+  assert(failed.deadline > 0 && failed.deadline === pending.deadline);
+  await localizedError(en, "wireless", {enabled:false,ssid:"test",password:""},
+    503, "storage_unavailable", "en", "Settings storage unavailable. Try again later.");
+
+  // The replacement reached the filesystem. Withhold only the directory flush.
+  await inject("sync");
+  await page.locator("#confirm").click();
+  await visible("wired", "sync_pending", /尚未完成写入/, /have not finished saving/);
+  assert(await page.locator("#confirm").isDisabled());
+  assert(await en.locator("#wifi-apply").isDisabled());
+  await localizedError(page, "config", failed.settings, 503,
+    "storage_unavailable", "zh-CN", "设置存储暂不可用，请稍后重试。");
+  const syncing = await sustainedControl(t, en);
+  assert.equal(syncing.deadline, pending.deadline);
+  assert.equal(syncing.storage.wired, "sync_pending");
+  await client.expect(translated);
+  await inject("clear");
+  await router.expect(/^settings committed$/);
+  await page.locator("#apply:enabled").waitFor();
+  const durable = await networkOnReload(en);
+  assert.equal(durable.settings.last, "10.42.0.160");
+  assert.equal(durable.deadline, 0);
+
+  // Keep a non-default radio record on the same disk as the wired settings.
+  await page.locator("#wifi-toggle").click();
+  await page.locator("#wifi-ssid").fill("Storage-Lab");
+  await page.locator("#wifi-password").fill(randomBytes(16).toString("hex"));
+  await page.locator("#wifi-apply").click();
+  await page.locator("#wifi-confirm:enabled").click();
+  await page.locator("#wifi-result").filter({hasText:"无线设置已保存"}).waitFor();
+  await inject("rename");
+  await page.locator("#wifi-enabled").uncheck();
+  await page.locator("#wifi-apply").click();
+  await page.locator("#wifi-confirm:enabled").click();
+  await visible("wireless", "write_failed", /保存失败/, /could not be saved/);
+  await inject("restore");
+  await visible("wireless", "restore_failed", /恢复失败/, /could not be restored/);
+  assert(await page.locator("#apply").isDisabled());
+  await inject("clear");
+  await page.locator("#wifi-clients").filter({hasText:"已关联"}).waitFor();
+  await page.locator("#apply:enabled").waitFor();
+
+  // Reboot with an unacknowledged directory flush. Even if the candidate
+  // landed on disk, the retained previous record is authoritative.
+  await inject("sync");
+  await trial("10.42.0.170");
+  await page.locator("#confirm").click();
+  await visible("wired", "sync_pending", /尚未完成写入/, /have not finished saving/);
+  router.send("reboot");
+  await router.expect(/init: ready pid=1/, 240000);
+  await router.expect(/routing ready/);
+  await router.expect(/station DHCP ready/);
+  await page.locator("#wifi-clients").filter({hasText:"已关联"}).waitFor();
+  await visible("wired", "restored", /已恢复/, /restored to the last confirmed/);
+  const recovered = await networkOnReload(en);
+  assert.equal(recovered.deadline, 0);
+  assert.deepEqual(recovered.settings, durable.settings);
+  assert.equal(recovered.wireless.ssid, "Storage-Lab");
+  assert.equal(recovered.wireless.deadline, 0);
+  await client.expect(translated);
+});
+
 test("wired device archive excludes peer programs, radio tools and test identities", async t => {
   async function archive(name) {
     const input = await readFile(buildPath(name + ".cpio"));
@@ -115,9 +210,9 @@ test("wired device archive excludes peer programs, radio tools and test identiti
   }
   // Check linked programs too. A renamed copy of the lab binary must fail.
   for (const [dev, fixture, markers] of [
-    ["device-init", "init", ["OPENLEPUS_STATION", "init: commands status restart reboot poweroff"]],
+    ["device-init", "init", ["OPENLEPUS_STATION", "/run/store-fault", "init: commands status restart reboot poweroff"]],
     ["network", "lab", ["OPENLEPUS_STATION", "OPENLEPUS_TRIAL", "OPENLEPUS_FORWARDING",
-      "52:54:00:00:01:01", "origin.test", "wlan1", "relay ready"]],
+      "52:54:00:00:01:01", "origin.test", "wlan1", "relay ready", "/run/store-fault"]],
   ]) {
     const device = await readFile(buildPath("aarch64", dev));
     const development = await readFile(buildPath("aarch64", fixture));
@@ -297,12 +392,13 @@ async function originOutage(t, page, en, upstream, client) {
   t.diagnostic("HTTP unavailable between two failed client requests. A new gateway reply left internet access unverified.");
 }
 
-// Use the device clock. An idle network and a slow station join must both
-// remain controllable for longer than the stalled-owner threshold.
+// Idle, slow association and blocked persistence must all preserve controller
+// progress beyond the stale threshold, measured on the device clock.
 async function sustainedControl(t, page, apply) {
   const {socket, data} = await subscriptionOnReload(page);
   const before = data["network.status"];
   assert.equal(before.controller, "Current");
+  const syncing = before.storage?.wired === "sync_pending";
   let start, now = Number(data["system.uptime"]);
   let network = before;
   const observed = socket.waitForEvent("framereceived", {
@@ -314,6 +410,10 @@ async function sustainedControl(t, page, apply) {
       now = Number(frame.data?.["system.uptime"] ?? now);
       assert.equal(network.controller, "Current");
       assert.deepEqual(network.settings, before.settings);
+      if (syncing) {
+        assert.equal(network.storage.wired, "sync_pending");
+        assert.equal(network.deadline, before.deadline);
+      }
       if (apply && network.wireless_request !== "Apply") return false;
       if (apply) {
         assert.deepEqual(network.wireless.stations, []);
@@ -324,8 +424,9 @@ async function sustainedControl(t, page, apply) {
     },
   });
   await Promise.all([observed, apply?.()]);
-  assert(await page.locator("#apply").isEnabled());
-  t.diagnostic("Controller current for " + (now-start) + " s " + (apply ? "during radio activation" : "while idle"));
+  assert.equal(await page.locator("#apply").isEnabled(), !syncing);
+  const phase = syncing ? "during a storage fault" : apply ? "during radio activation" : "while idle";
+  t.diagnostic("Controller current for " + (now-start) + " s " + phase);
   return before;
 }
 

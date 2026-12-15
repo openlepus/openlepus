@@ -154,6 +154,7 @@ pub(all) enum NetworkKind {
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct NetworkSample {
   controller : ControllerState?
+  storage : StorageStatus?
   wired_request : TrialAction?
   wireless_request : TrialAction?
   health : Array[ServiceStatus]?
@@ -250,6 +251,26 @@ pub(all) enum SettingsProblem {
   SsidInvalid
   PasswordInvalid
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) enum StorageState {
+  Ready
+  WriteFailed
+  SyncPending
+  RestoreFailed
+  Restored
+  Unknown
+}
+pub fn StorageState::code(Self) -> String
+pub impl @json.FromJson for StorageState
+pub impl @json.ToJson for StorageState
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct StorageStatus {
+  wired : StorageState
+  wireless : StorageState
+}
+pub fn StorageStatus::allows(Self, NetworkKind?) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) enum SystemAction {

@@ -95,3 +95,24 @@ async test "new managers reconstruct health across repairs, trials and missing p
   @fs.write_text(owner.path(WirelessHealth), "{")
   assert_eq(reader.health(), Some([restored]))
 }
+
+///|
+async test "storage evidence survives manager restart and remains independent of control" {
+  let root = @fs.tmpdir(prefix="openlepus-storage")
+  defer @fs.remove(root, recursive=true)
+  let owner = State(root)
+  owner.checkpoint(@metrics.uptime_seconds())
+  let manager = State(root)
+  assert_false(manager.storage().allows(None))
+  owner.publish(Storage(Wired, Ready))
+  owner.publish(Storage(Wireless, SyncPending))
+  assert_eq(manager.storage(), { wired: Ready, wireless: SyncPending, })
+  assert_eq(manager.controller(), Some(Current))
+  let restarted = State(root)
+  assert_false(restarted.storage().allows(None))
+  owner.publish(Storage(Wireless, Restored))
+  assert_true(restarted.storage().allows(None))
+  replace(owner.path(WiredStorage), "{")
+  assert_false(restarted.storage().allows(None))
+  assert_eq(restarted.controller(), Some(Current))
+}

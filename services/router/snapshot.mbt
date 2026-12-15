@@ -135,6 +135,7 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
   let sample = @metrics.wan_counters(wan, port)
   let state : @model.NetworkSample = {
     controller,
+    storage: Some(live.storage()),
     wired_request: wired.queued(deadline),
     wireless_request,
     health: live.health(),

@@ -189,14 +189,19 @@ fn toolbar_rules() -> Array[Rule] {
       [Display(None)],
     ),
     Style("#feedback:not(:empty)", [Color(Token(Warn)), FontWeight(600)]),
-    Style("#controller:empty,#status:not([data-state=fresh]) #controller", [
-      Display(None),
-    ]),
-    Style("#controller", [
+    Style(
+      "#controller:empty,#storage:empty,#status:not([data-state=fresh]) :is(#controller,#storage)",
+      [Display(None)],
+    ),
+    Style("#controller,#storage", [
       Background(Token(Negative)),
       Color(Token(Warn)),
       FontWeight(600),
       Padding(Spacing([8, 10])),
+    ]),
+    Style("#storage[data-state=restored]", [
+      Background(Token(Page)),
+      Color(Token(Positive)),
     ]),
     Style(
       "#status:not([data-state=fresh]) + .dashboard :is(.interface,.wireless>strong,#wifi-state,.traffic,.plot,#bar)",

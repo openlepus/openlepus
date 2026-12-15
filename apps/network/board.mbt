@@ -40,6 +40,7 @@ priv struct Board {
   radio : Radio
   wired_window : Int32
   station_probe : (async () -> Unit)?
+  store_fault : (async (StoreStep) -> Unit)?
 }
 
 ///|
@@ -72,6 +73,7 @@ fn device_board() -> Board {
     radio: Absent,
     wired_window: @model.NETWORK_TRIAL_SECONDS,
     station_probe: None,
+    store_fault: None,
   }
 }
 
@@ -84,6 +86,30 @@ fn lab_media(slot : String?, boot : String?) -> BootMedia {
   } else {
     Direct
   }
+}
+
+///|
+fn lab_fault() -> (async (StoreStep) -> Unit)? {
+  guard @env.get_env_var("OPENLEPUS_STATION") == Some("verify") &&
+    @env.get_env_var("OPENLEPUS_SLOT") is None else {
+    return None
+  }
+  Some(step => {
+    let fault = @fs.read_text("/run/store-fault") catch {
+      err if @async.is_being_cancelled() => raise err
+      _ => return
+    }
+    let expected : StoreStep = match fault {
+      "write" => Write
+      "rename" => Rename
+      "sync" => Sync
+      "restore" => Restore
+      _ => return
+    }
+    if step == expected {
+      fail("storage fault in verification guest")
+    }
+  })
 }
 
 ///|
@@ -100,6 +126,7 @@ fn lab_board() -> Board {
       @env.get_env_var("OPENLEPUS_BOOT"),
     ),
     radio: Managed(run_radio, window=wireless_window),
+    store_fault: lab_fault(),
     wired_window,
     station_probe: if station == Some("verify") {
       Some(() => {
@@ -175,7 +202,7 @@ fn lab_ports(wan : String, lan : String) -> Wired {
 
 ///|
 /// Both owners must wait for reset recovery before reading their records.
-async fn load_wired(media : BootMedia) -> @model.Settings {
+async fn load_wired(media : BootMedia) -> (@model.Settings, Bool) {
   busy(["mount", "-t", "ext4", media.settings(), "/state"])
   // Complete interrupted resets before either controller reads a setting.
   if media is (Efi | UBoot) && @fs.exists("/state/reset") {
@@ -187,9 +214,10 @@ async fn load_wired(media : BootMedia) -> @model.Settings {
     println("factory reset complete")
   }
   if @router.slot() == Some(Recovery) {
-    @model.Settings::initial()
+    (@model.Settings::initial(), false)
   } else {
-    wired_store.read().unwrap_or_else(@model.Settings::initial)
+    let (stored, interrupted) = wired_store.read()
+    (stored.unwrap_or_else(@model.Settings::initial), interrupted)
   }
 }
 

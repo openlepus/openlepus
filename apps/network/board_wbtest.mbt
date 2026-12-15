@@ -32,6 +32,7 @@ test "only the firmware lab mounts a settings partition" {
   assert_eq(board.media.settings(), "/dev/vda")
   assert_true(board.radio is Absent)
   assert_true(board.station_probe is None)
+  assert_true(board.store_fault is None)
   assert_eq(board.wired_window, 30)
   assert_true(lab_media(None, None) is Direct)
   for slot in ["A", "B", "R"] {

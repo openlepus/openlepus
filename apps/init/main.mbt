@@ -38,8 +38,33 @@ fn verification_guest() -> Bool {
 }
 
 ///|
+/// Publish a complete switch to the disposable verification guest only.
+fn store_fault(name : StringView) -> Bool {
+  let tmp = b"/run/store-fault.tmp\x00"
+  let fd = create_file(tmp, 0o600)
+  guard fd >= 0 else { return false }
+  defer ignore(close_fd(fd))
+  let bytes = @utf8.encode(name)
+  let n = bytes.length().to_int64()
+  write_file(fd, bytes, n) == n &&
+  rename_file(tmp, b"/run/store-fault\x00") == 0
+}
+
+///|
 fn command(line : StringView, pid : Int32, test_owner : Int32) -> Action? {
   match line {
+    "store-write"
+    | "store-rename"
+    | "store-sync"
+    | "store-restore"
+    | "store-clear" if test_owner > 1 && verification_guest() => {
+      if store_fault(line[6:]) {
+        println("init: \{line}")
+      } else {
+        println("init: could not set storage fault")
+      }
+      None
+    }
     // Pause just the controlled HTTP origin. Its guest kernel can still
     // answer gateway pings. The router and installed images lack this hook.
     "pause-origin" | "resume-origin" if pid > 1 &&

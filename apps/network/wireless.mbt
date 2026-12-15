@@ -95,8 +95,8 @@ async fn run_radio(window : Int32) -> Unit {
 /// browser or restarting the dashboard never extends the trial.
 async fn wireless(window : Int32) -> Unit {
   prepare_radios()
-  let stored = if @router.slot() == Some(Recovery) {
-    None
+  let (stored, interrupted) = if @router.slot() == Some(Recovery) {
+    (None, false)
   } else {
     wireless_store.read()
   }
@@ -111,35 +111,58 @@ async fn wireless(window : Int32) -> Unit {
       password: @fs.read_text("/run/wifi/initial").trim().to_owned(),
     }
   }
+  let owner = Persistence::new(
+    { ..wireless_store, inject: lab_fault(), },
+    initial,
+    interrupted,
+  )
+  async fn reapply(value : @model.WirelessSettings) -> Unit {
+    @async.with_timeout(RADIO_APPLY_MS, () => apply_radio(value))
+  }
+  @router.publish(Storage(Wireless, owner.state))
   apply_radio(initial, verify~)
-  let mut trial : @service.Trial[@model.WirelessSettings] = Confirmed(initial)
   let checks = wireless_checks()
   let mut notice : @model.WirelessNotice = Quiet
   for ;; {
-    checks.run(trial)
-    let (active, deadline) = trial.status()
+    if owner.state != RestoreFailed {
+      checks.run(owner.trial)
+    }
+    let (active, deadline) = owner.trial.status()
     report_radio(active, deadline, notice)
     @async.sleep(500)
-    if trial is Pending(candidate, deadline=until, ..) {
-      let confirmed = @router.wireless.take_confirmation(candidate, until) &&
-        (radio_condition(candidate) catch { _ => Unknown }) == Ready
-      match trial.decide(uptime(), confirmed~) {
-        Keep => ()
-        Restore(saved) => {
-          restore(RADIO_APPLY_MS, () => apply_radio(saved))
-          trial = Confirmed(saved)
-          notice = Restored
-        }
-        Persist(value) =>
-          if wireless_store.save(value) {
-            trial = Confirmed(value)
-            notice = Saved
-          } else {
-            println("wireless save failed, still pending")
-          }
+    let previous = owner.state
+    let pending = owner.trial is Pending(_, ..)
+    match
+      owner.advance(
+        confirm=(candidate, deadline) => {
+          @router.wireless.take_confirmation(candidate, deadline) &&
+          @router.storage_allows(Some(Wireless)) &&
+          (radio_condition(candidate) catch {
+            err if @async.is_being_cancelled() => raise err
+            _ => Unknown
+          }) ==
+          Ready
+        },
+        apply=reapply,
+      ) {
+      Keep => ()
+      Restore(_) => notice = Restored
+      Persist(_) => notice = Saved
+    }
+    if owner.state != previous || (pending && owner.trial is Confirmed(_)) {
+      if owner.state is (RestoreFailed | SyncPending | WriteFailed) {
+        @router.publish(Storage(Wireless, owner.state))
+      }
+      let (active, deadline) = owner.trial.status()
+      report_radio(active, deadline, notice)
+      if owner.state is (Ready | Restored) {
+        @router.publish(Storage(Wireless, owner.state))
       }
     }
-    if trial is Confirmed(saved) && @router.wireless.request() is Some(change) {
+    if owner.can_apply() &&
+      owner.trial is Confirmed(saved) &&
+      @router.wireless.request() is Some(change) &&
+      @router.storage_allows(None) {
       let candidate = if change.password == "" {
         { ..change, password: saved.password, }
       } else {
@@ -149,16 +172,15 @@ async fn wireless(window : Int32) -> Unit {
         @async.with_timeout(RADIO_APPLY_MS, () => {
           apply_radio(candidate, delay_station=verify)
         })
-        trial = Pending(candidate, saved~, deadline=uptime() + window)
+        owner.begin(candidate, uptime() + window)
         notice = Quiet
       } catch {
-        _ => {
-          restore(RADIO_APPLY_MS, () => apply_radio(saved))
-          notice = Reverted
-        }
+        err if @async.is_being_cancelled() => raise err
+        _ => if owner.rollback(reapply) is Restore(_) { notice = Reverted }
       }
-      let (current, until) = trial.status()
+      let (current, until) = owner.trial.status()
       report_radio(current, until, notice)
+      @router.publish(Storage(Wireless, owner.state))
       @router.wireless.finish()
     }
   }

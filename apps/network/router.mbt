@@ -10,10 +10,20 @@ async fn router(board : Board) -> Unit {
     let ports = (board.ports)()
     let { wan, lan, .. } = ports
     println("startup ports")
-    let initial = settings.wait()
+    let (initial, interrupted) = settings.wait()
+    let owner = Persistence::new(
+      { ..wired_store, inject: board.store_fault, },
+      initial,
+      interrupted,
+    )
+    async fn reapply(value : @model.Settings) -> Unit {
+      @async.with_timeout(WIRED_APPLY_MS, () => ports.activate(value))
+    }
     ports.activate(initial, boot=true)
     @router.publish(Ports(wan~, lan~))
     @router.publish(Wired(initial, deadline=0))
+    @router.publish(Storage(Wired, owner.state))
+    @router.publish(Storage(Wireless, Ready))
     @router.checkpoint()
     println("routing ready wan=\{wan} lan=\{lan}")
     let wired_window = board.wired_window
@@ -22,11 +32,10 @@ async fn router(board : Board) -> Unit {
       Managed(_, window~) =>
         println("trial windows wired=\{wired_window} wireless=\{window}")
     }
-    let mut trial : @service.Trial[@model.Settings] = Confirmed(initial)
     let checks = ports.wired_checks()
     // Optional work cannot hold up wired readiness or renew its checkpoint.
     group.spawn_bg(() => mount_data(board.media))
-    group.spawn_bg(() => monitor(() => trial.status().0.gateway))
+    group.spawn_bg(() => monitor(() => owner.trial.status().0.gateway))
     group.spawn_bg(() => {
       board.radio.run() catch {
         err if @async.is_being_cancelled() => raise err
@@ -38,45 +47,59 @@ async fn router(board : Board) -> Unit {
     })
     for ;; {
       @async.sleep(200)
-      if trial is Pending(current, deadline~, ..) {
-        let confirmed = @router.wired.take_confirmation(current, deadline)
-        match trial.decide(uptime(), confirmed~) {
-          Keep => ()
-          Restore(good) => {
-            restore(WIRED_APPLY_MS, () => ports.activate(good))
-            trial = Confirmed(good)
+      let previous = owner.state
+      let pending = owner.trial is Pending(_, ..)
+      match
+        owner.advance(
+          confirm=(candidate, deadline) => {
+            @router.wired.take_confirmation(candidate, deadline) &&
+            @router.storage_allows(Some(Wired))
+          },
+          apply=reapply,
+        ) {
+        Keep =>
+          // Restoring the active LAN can succeed while repairing the
+          // saved record still fails. Publish both facts independently.
+          if pending && owner.trial is Confirmed(good) {
+            @router.publish(Storage(Wired, owner.state))
             @router.publish(Wired(good, deadline=0))
-            println("settings restored")
           }
-          Persist(candidate) =>
-            if wired_store.save(candidate) {
-              trial = Confirmed(candidate)
-              @router.publish(Wired(candidate, deadline=0))
-              println("settings committed")
-            } else {
-              println("settings save failed, still pending")
-            }
+        Restore(good) => {
+          @router.publish(Wired(good, deadline=0))
+          println("settings restored")
+        }
+        Persist(candidate) => {
+          @router.publish(Wired(candidate, deadline=0))
+          println("settings committed")
         }
       }
-      if trial is Confirmed(good) && @router.wired.request() is Some(next) {
+      if owner.state != previous {
+        @router.publish(Storage(Wired, owner.state))
+      }
+      if owner.can_apply() &&
+        @router.wired.request() is Some(next) &&
+        @router.storage_allows(None) {
         if next.problem() is None {
           // Let nginx complete the HTTP 202 response before its listener moves.
           @async.sleep(400)
           try {
-            @async.with_timeout(WIRED_APPLY_MS, () => ports.activate(next))
+            reapply(next)
             let deadline = uptime() + wired_window
-            trial = Pending(next, saved=good, deadline~)
+            owner.begin(next, deadline)
+            @router.publish(Storage(Wired, owner.state))
             @router.publish(Wired(next, deadline~))
             println("settings pending")
             if !next.allow_http && board.station_probe is Some(probe) {
               group.spawn_bg(probe)
             }
           } catch {
+            err if @async.is_being_cancelled() => raise err
             _ => {
-              restore(WIRED_APPLY_MS, () => ports.activate(good))
-              trial = Confirmed(good)
-              @router.publish(Wired(good, deadline=0))
-              println("settings apply failed, restored")
+              if owner.rollback(reapply) is Restore(good) {
+                @router.publish(Wired(good, deadline=0))
+                println("settings apply failed, restored")
+              }
+              @router.publish(Storage(Wired, owner.state))
             }
           }
         }
@@ -85,7 +108,9 @@ async fn router(board : Board) -> Unit {
       // Only this loop attests progress. An independent timer or gateway
       // monitor could keep reporting success while requests are stuck.
       @router.checkpoint()
-      checks.run(trial)
+      if owner.state != RestoreFailed {
+        checks.run(owner.trial)
+      }
       @router.checkpoint()
     }
   })

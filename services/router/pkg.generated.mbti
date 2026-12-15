@@ -34,6 +34,8 @@ pub fn slot() -> @model.BootSlot?
 
 pub async fn snapshot() -> @metrics.NetworkReading?
 
+pub async fn storage_allows(@model.NetworkKind?) -> Bool
+
 pub async fn trial_boot() -> Bool
 
 pub async fn watch(() -> Unit) -> Unit
@@ -62,6 +64,7 @@ pub(all) enum Event {
   Gateway(@model.GatewayPing)
   Ports(wan~ : String, lan~ : String)
   Health(@model.NetworkKind, Array[@model.ServiceStatus])
+  Storage(@model.NetworkKind, @model.StorageState)
   SystemConfirmed
 }
 
@@ -75,6 +78,7 @@ pub async fn[T] Inbox::take_confirmation(Self[T], T, Int32) -> Bool
 pub(all) enum Outcome {
   Busy
   ControllerUnavailable
+  StorageUnavailable
   Updating
   Reconnect
   Expired

@@ -43,6 +43,24 @@ pub fn actions(values : @model.Values?, uploading~ : Bool = false) -> Actions {
   }
   let system = net.slot is Some(_) && net.release is Some(_)
   let changes = !net.trial && net.slot != Some(Recovery)
+  if net.storage is Some(status) && !status.allows(None) {
+    return {
+      ..waiting,
+      wired: if changes && status.allows(Some(Wired)) && net.deadline > 0 {
+        editor_view(net.wired_request, Some(net.deadline), now)
+      } else {
+        last_trial(Some(net.deadline), now)
+      },
+      wireless: if changes &&
+        status.allows(Some(Wireless)) &&
+        net.wireless is Some({ deadline, .. }) &&
+        deadline > 0 {
+        editor_view(net.wireless_request, Some(deadline), now)
+      } else {
+        last_trial(net.wireless.map(w => w.deadline), now)
+      },
+    }
+  }
   let ready = system &&
     net.deadline == 0 &&
     !net.trial &&

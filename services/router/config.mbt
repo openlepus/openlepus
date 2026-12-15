@@ -3,6 +3,7 @@
 pub(all) enum Outcome {
   Busy
   ControllerUnavailable
+  StorageUnavailable
   Updating
   Reconnect
   Expired
@@ -29,6 +30,11 @@ pub async fn configure(
   changed~ : () -> Unit,
 ) -> Outcome {
   let outcome = with_change(Outcome::Busy, unavailable=ControllerUnavailable, () => {
+    let confirm = match change {
+      Confirm(kind, ..) => Some(kind)
+      Wired(_) | Wireless(_) => None
+    }
+    guard storage_allows(confirm) else { return StorageUnavailable }
     guard is_router() && !changes_blocked() else { return Updating }
     let (wired_deadline, active) = active_settings()
     guard address == Some(active.lan) else { return Reconnect }
