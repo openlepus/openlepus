@@ -172,17 +172,33 @@ pub(all) enum Message {
   Updated(time~ : String)
   Stale
   Retry
-  Online
-  Offline
+  GatewayReply
+  NoGatewayReply
+  GatewayUnknown
+  GatewayPing
+  InternetUnverified
+  JustNow
+  AgeUnknown
+  EvidenceStale(seconds~ : String)
   Traffic(rx~ : String, tx~ : String)
   Unknown
   NoLeases
+  LeaseInfo
+  LeasesUnavailable
+  LeaseExpired
+  LeaseUnlimited
+  LeaseUnknown
   Copied
   CopyFailed
   WifiUnknown
-  Enabled
+  Inventory
+  RadioSource
+  RadioAbsent
+  RadioReady
+  RadioUnready
   Disabled
-  Connected
+  Associated
+  StationsUnknown
   RecordSeconds(seconds~ : String)
   RecordMinutes(minutes~ : String, seconds~ : String)
   Next
@@ -390,7 +406,8 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
     Confirm => ("confirm", ("确认保存", "Confirm and save"))
     Wireless => ("wireless", ("无线网络", "Wireless"))
     WifiSettings => ("wifi_settings", ("无线设置", "Wireless settings"))
-    NoClients => ("no_clients", ("暂无关联设备", "No connected devices"))
+    NoClients =>
+      ("no_clients", ("暂无关联设备", "No associated stations"))
     Ssid => ("ssid", ("网络名称", "Network name"))
     Password =>
       (
@@ -488,8 +505,24 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
       ("stale", ("数据已过期，正在重试", "Stale data. Retrying…"))
     Retry =>
       ("retry", ("数据不可用，正在重试", "No data. Retrying…"))
-    Online => ("online", ("网关可达", "Gateway reachable"))
-    Offline => ("offline", ("网关无响应", "No gateway reply"))
+    GatewayReply => ("gateway_reply", ("网关可达", "Gateway reachable"))
+    NoGatewayReply =>
+      ("no_gateway_reply", ("网关无响应", "No gateway reply"))
+    GatewayUnknown =>
+      ("gateway_unknown", ("网关状态未知", "Gateway unknown"))
+    GatewayPing => ("gateway_ping", ("网关 Ping", "Gateway ping"))
+    InternetUnverified =>
+      (
+        "internet_unverified",
+        ("公网连通性未验证", "Internet access unverified"),
+      )
+    JustNow => ("just_now", ("刚刚", "Just now"))
+    AgeUnknown => ("age_unknown", ("观测时间未知", "Time unknown"))
+    EvidenceStale(seconds~) =>
+      (
+        "evidence_stale",
+        ("已过期 · \{seconds} 秒前", "Stale · \{seconds} s ago"),
+      )
     Traffic(rx~, tx~) =>
       ("traffic", ("接收 \{rx}\n发送 \{tx}", "Received \{rx}\nSent \{tx}"))
     Unknown => ("unknown", ("未知设备", "Unknown device"))
@@ -499,6 +532,16 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
     Pool(first~, last~) =>
       ("pool", ("地址池 \{first} – \{last}", "Pool \{first} – \{last}"))
     NoLeases => ("no_leases", ("暂无有线租约", "No wired leases"))
+    LeaseInfo =>
+      (
+        "lease_info",
+        ("租约不能证明设备在线", "A lease can outlast a connection"),
+      )
+    LeasesUnavailable =>
+      ("leases_unavailable", ("无法读取租约", "Lease table unavailable"))
+    LeaseExpired => ("lease_expired", ("已过期", "Expired"))
+    LeaseUnlimited => ("lease_unlimited", ("永久租约", "No expiry"))
+    LeaseUnknown => ("lease_unknown", ("有效期未知", "Expiry unknown"))
     Copied => ("copied", ("已复制主机名", "Hostname copied"))
     CopyFailed =>
       (
@@ -508,9 +551,19 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
         ),
       )
     WifiUnknown => ("wifi_unknown", ("状态不可用", "Status unavailable"))
-    Enabled => ("enabled", ("已启用", "Enabled"))
+    Inventory => ("inventory", ("硬件清单", "Radio inventory"))
+    RadioSource => ("radio_source", ("接入点", "Access point"))
+    RadioAbsent =>
+      ("radio_absent", ("未检测到无线设备", "No radio detected"))
+    RadioReady => ("radio_ready", ("已就绪", "Ready"))
+    RadioUnready => ("radio_unready", ("未就绪", "Not ready"))
     Disabled => ("disabled", ("已停用", "Disabled"))
-    Connected => ("connected", ("已关联 · ", "Connected · "))
+    Associated => ("associated", ("已关联 · ", "Associated · "))
+    StationsUnknown =>
+      (
+        "stations_unknown",
+        ("关联列表不可用", "Station list unavailable"),
+      )
     RecordSeconds(seconds~) =>
       ("record_seconds", ("已记录 \{seconds} 秒", "Recorded \{seconds} s"))
     RecordMinutes(minutes~, seconds~) =>

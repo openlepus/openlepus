@@ -88,6 +88,13 @@ fn apply(effect : @subscription.Effect) -> Unit {
           if has(WifiState) {
             text(WifiState, tr(LastKnown))
             attr(WifiState, "data-state", "unknown")
+            text(WifiClients, tr(StationsUnknown))
+          }
+          for id in [@ui.Element::GatewayWhen, WifiWhen, LeaseWhen] {
+            if has(id) {
+              attr(id, "data-state", "unknown")
+              text(id, tr(LastKnown))
+            }
           }
           if has(TrafficWhen) && traffic.held is None {
             text(TrafficWhen, tr(LastKnown))

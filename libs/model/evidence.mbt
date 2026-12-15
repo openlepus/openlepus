@@ -129,6 +129,46 @@ pub fn NetworkEvidence::gateway(
 }
 
 ///|
+/// A configuration in flight can have stopped the previously observed AP.
+/// Keep its timestamp for display, but withhold live readiness and stations.
+///
+/// ```mbt check
+/// test {
+///   let sample : @model.NetworkEvidence = {
+///     sampled_at: 4UL,
+///     gateway_ping: None,
+///     internet: Unverified,
+///     radio: Some({
+///       source: AccessPoint,
+///       state: Ready,
+///       at: 3UL,
+///       stations_known: true,
+///     }),
+///     wired_dhcp_epoch: None,
+///   }
+///   assert_eq(sample.radio_state(Some(Current), None, 4UL), (Ready, Fresh(1UL)))
+///   assert_eq(
+///     sample.radio_state(Some(Current), Some(Apply), 4UL),
+///     (Unknown, Fresh(1UL)),
+///   )
+/// }
+/// ```
+pub fn NetworkEvidence::radio_state(
+  self : NetworkEvidence,
+  controller : ControllerState?,
+  request : TrialAction?,
+  uptime : UInt64,
+) -> (RadioState, Freshness) {
+  guard self.radio is Some(radio) else { return (Unknown, Unknown) }
+  let age = self.freshness(radio.at, uptime)
+  if controller == Some(Current) && request != Some(Apply) && age is Fresh(_) {
+    (radio.state, age)
+  } else {
+    (Unknown, age)
+  }
+}
+
+///|
 /// The current protocol carries no public internet probe. Reject claims
 /// without a source and contradictory radio observations.
 fn NetworkEvidence::valid(self : NetworkEvidence) -> Bool {

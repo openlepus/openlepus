@@ -90,6 +90,7 @@ fn responsive_rules() -> Array[Rule] {
       Style(".interface strong", [FontSize(Computed("clamp(15px,4.4vw,20px)"))]),
       Style(".interface", [Gap(Px(4))]),
       Style(".interface span", [FontSize(Px(12))]),
+      Style(".evidence", [FontSize(Px(12))]),
       Style(".interface:has(+.interface)", [Padding(Spacing([12, 8, 12, 0]))]),
       Style(".interface+.interface", [Padding(Spacing([12, 0, 12, 10]))]),
     ]),

@@ -66,16 +66,8 @@ fn display_wireless(state : @model.WirelessStatus?, controlled : Bool) -> Unit {
   // the editor's baseline, clear the password draft or announce an outcome.
   let old = wireless_state.val
   let visible = if !controlled && old is Some(_) { old } else { state }
-  guard visible is Some(s) else {
-    wireless_state.val = None
-    wireless_review.val = false
-    text(WifiState, tr(WifiUnknown))
-    attr(WifiState, "data-state", "unknown")
-    text(WifiClients, "—")
-    text(WifiName, "—")
-    text(@ui.wireless_trial.result, "")
-    return
-  }
+  // A missing observation cannot erase a draft or resolve a trial.
+  guard visible is Some(s) else { return }
   if old is None ||
     (
       old is Some(last) &&
@@ -89,24 +81,6 @@ fn display_wireless(state : @model.WirelessStatus?, controlled : Bool) -> Unit {
     set_checked(WifiEnabled, s.enabled)
     set_value(WifiPassword, "")
   }
-  if controlled {
-    text(WifiState, if s.enabled { tr(Enabled) } else { tr(Disabled) })
-    attr(WifiState, "data-state", if s.enabled { "up" } else { "down" })
-  } else {
-    text(WifiState, tr(LastKnown))
-    attr(WifiState, "data-state", "unknown")
-  }
-  text(WifiName, s.ssid)
-  text(
-    WifiClients,
-    if !controlled {
-      "—"
-    } else if s.stations.is_empty() {
-      tr(NoClients)
-    } else {
-      tr(Connected) + s.stations.join(" · ")
-    },
-  )
   if controlled &&
     s.deadline == 0 &&
     (

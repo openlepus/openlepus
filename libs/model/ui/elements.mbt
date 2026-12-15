@@ -9,6 +9,9 @@ pub(all) enum Element {
   Panel(Editor)
   Address(AddressField)
   Link(Port)
+  GatewayTarget
+  GatewayWhen
+  Internet
   Ip(Port)
   Flow(Port)
   Rate(Direction)
@@ -26,6 +29,7 @@ pub(all) enum Element {
   Resources
   LeaseRow
   LeaseCount
+  LeaseWhen
   LeaseEmpty
   LeaseToggle
   Pool
@@ -91,6 +95,7 @@ pub(all) enum Element {
   WifiResult
   WifiSsid
   WifiState
+  WifiWhen
 }
 
 ///|
@@ -103,6 +108,9 @@ pub fn Element::id(self : Element) -> String {
     Panel(editor) => editor.name() + "-editor"
     Address(field) => "set-" + field.name()
     Link(port) => port.name() + "-link"
+    GatewayTarget => "gateway-target"
+    GatewayWhen => "gateway-when"
+    Internet => "internet"
     Ip(port) => port.name() + "-ip"
     Flow(port) => port.name() + "-flow"
     Rate(direction) => direction.name() + "-rate"
@@ -120,6 +128,7 @@ pub fn Element::id(self : Element) -> String {
     Resources => "resources"
     LeaseRow => "lease-row"
     LeaseCount => "lease-count"
+    LeaseWhen => "lease-when"
     LeaseEmpty => "lease-empty"
     LeaseToggle => "lease-toggle"
     Pool => "pool"
@@ -185,6 +194,7 @@ pub fn Element::id(self : Element) -> String {
     WifiResult => "wifi-result"
     WifiSsid => "wifi-ssid"
     WifiState => "wifi-state"
+    WifiWhen => "wifi-when"
   }
 }
 

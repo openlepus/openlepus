@@ -66,6 +66,7 @@ pub(all) enum Card {
   Throughput
   Interface(Port)
   Clients
+  Radio
   Settings(Editor)
   Device
   Memory
@@ -98,6 +99,9 @@ pub(all) enum Element {
   Panel(Editor)
   Address(AddressField)
   Link(Port)
+  GatewayTarget
+  GatewayWhen
+  Internet
   Ip(Port)
   Flow(Port)
   Rate(Direction)
@@ -115,6 +119,7 @@ pub(all) enum Element {
   Resources
   LeaseRow
   LeaseCount
+  LeaseWhen
   LeaseEmpty
   LeaseToggle
   Pool
@@ -180,6 +185,7 @@ pub(all) enum Element {
   WifiResult
   WifiSsid
   WifiState
+  WifiWhen
 }
 pub fn Element::id(Self) -> String
 
@@ -332,17 +338,33 @@ pub(all) enum Message {
   Updated(time~ : String)
   Stale
   Retry
-  Online
-  Offline
+  GatewayReply
+  NoGatewayReply
+  GatewayUnknown
+  GatewayPing
+  InternetUnverified
+  JustNow
+  AgeUnknown
+  EvidenceStale(seconds~ : String)
   Traffic(rx~ : String, tx~ : String)
   Unknown
   NoLeases
+  LeaseInfo
+  LeasesUnavailable
+  LeaseExpired
+  LeaseUnlimited
+  LeaseUnknown
   Copied
   CopyFailed
   WifiUnknown
-  Enabled
+  Inventory
+  RadioSource
+  RadioAbsent
+  RadioReady
+  RadioUnready
   Disabled
-  Connected
+  Associated
+  StationsUnknown
   RecordSeconds(seconds~ : String)
   RecordMinutes(minutes~ : String, seconds~ : String)
   Next

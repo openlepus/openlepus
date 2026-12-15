@@ -92,20 +92,22 @@ test "a station list expires independently of settings and a pending trial" {
     wired_dhcp_epoch: None,
   }
   assert_eq(
-    radio_snapshot(evidence, Some(status), Some(Current)),
+    radio_snapshot(evidence, Some(status), Some(Current), Some(Confirm)),
     (evidence, Some(status)),
   )
   for
-    (at, controller) in [
-      (46UL, Some(@model.ControllerState::Current)),
-      (45UL, Some(Stale)),
-      (45UL, None),
-      (39UL, Some(Current)),
+    (at, controller, request) in [
+      (46UL, Some(@model.ControllerState::Current), None),
+      (45UL, Some(Stale), None),
+      (45UL, None, None),
+      (39UL, Some(Current), None),
+      (45UL, Some(Current), Some(@model.TrialAction::Apply)),
     ] {
     let (result, config) = radio_snapshot(
       { ..evidence, sampled_at: at, },
       Some(status),
       controller,
+      request,
     )
     assert_eq(result.radio, Some({ ..observation, stations_known: false, }))
     assert_eq(config, Some({ ..status, stations: [], }))

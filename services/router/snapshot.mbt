@@ -121,10 +121,14 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
     radio: record.map(r => r.observation),
     wired_dhcp_epoch,
   }
+  let status = record.bind(r => r.status)
+  let wireless_request = if status is Some(current) {
+    wireless.queued(current.deadline)
+  } else {
+    None
+  }
   let (evidence, radio) = radio_snapshot(
-    observations,
-    record.bind(r => r.status),
-    controller,
+    observations, status, controller, wireless_request,
   )
   let wan = wan.to_owned()
   let port = counters(wan, settings.wan + "/24")
@@ -132,11 +136,7 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
   let state : @model.NetworkSample = {
     controller,
     wired_request: wired.queued(deadline),
-    wireless_request: if radio is Some(status) {
-      wireless.queued(status.deadline)
-    } else {
-      None
-    },
+    wireless_request,
     health: live.health(),
     wireless: radio,
     release: if slot() is Some(_) {
@@ -166,12 +166,11 @@ fn radio_snapshot(
   evidence : @model.NetworkEvidence,
   status : @model.WirelessStatus?,
   controller : @model.ControllerState?,
+  request : @model.TrialAction?,
 ) -> (@model.NetworkEvidence, @model.WirelessStatus?) {
-  if controller == Some(Current) &&
-    status is Some(_) &&
-    evidence.radio
-    is Some({ source: AccessPoint, state: Ready, at, stations_known: true, }) &&
-    evidence.freshness(at, evidence.sampled_at) is Fresh(_) {
+  if status is Some(_) &&
+    evidence.radio is Some({ source: AccessPoint, stations_known: true, .. }) &&
+    evidence.radio_state(controller, request, evidence.sampled_at).0 == Ready {
     return (evidence, status)
   }
   let radio = evidence.radio.map(r => { ..r, stations_known: false, })

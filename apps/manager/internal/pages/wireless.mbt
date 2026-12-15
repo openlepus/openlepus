@@ -1,32 +1,46 @@
 ///|
-fn wireless_card(lang : @ui.Locale) -> Html {
+fn wireless_card(lang : @ui.Locale, summary~ : Bool, editor~ : Bool) -> Html {
   let form = @ui.wireless_trial
-  div("card settings wireless", [
-    div("row", [
-      network_heading(lang.text(Wireless), "wifi", editor=form.editor),
-      div("row radio-meta", [
-        el(Span, attrs=[Id(WifiState)], [Text(lang.text(Reading))]),
-        editor_toggle(lang, form.editor, lang.text(form.toggle_label)),
-      ]),
-    ]),
-    el(Strong, attrs=[Id(WifiName), Dir("auto")], [Text("—")]),
-    el(Span, attrs=[Id(WifiClients)], [Text(lang.text(NoClients))]),
-    trial_panel(lang, form, [
-      div("fields", [
-        el(Label, [
-          Text(lang.text(Ssid)),
-          Void(Input, [Type("text"), Id(WifiSsid)]),
+  let tools = []
+  if summary {
+    tools.push(el(Span, attrs=[Id(WifiState)], [Text(lang.text(Reading))]))
+  }
+  if editor {
+    tools.push(editor_toggle(lang, form.editor, lang.text(form.toggle_label)))
+  }
+  let heading = if editor {
+    network_heading(lang.text(Wireless), "wifi", editor=form.editor)
+  } else {
+    network_heading(lang.text(Wireless), "wifi")
+  }
+  let content = [div("row", [heading, div("row radio-meta", tools)])]
+  if summary {
+    content.append([
+      el(Strong, attrs=[Id(WifiName), Dir("auto")], []),
+      el(Span, attrs=[Id(WifiClients)], []),
+      el(Span, attrs=[Id(WifiWhen), Class("evidence")], []),
+    ])
+  }
+  if editor {
+    content.push(
+      trial_panel(lang, form, [
+        div("fields", [
+          el(Label, [
+            Text(lang.text(Ssid)),
+            Void(Input, [Type("text"), Id(WifiSsid)]),
+          ]),
+          el(Label, [
+            Text(lang.text(Password)),
+            Void(Input, [Type("password"), Id(WifiPassword)]),
+          ]),
         ]),
         el(Label, [
-          Text(lang.text(Password)),
-          Void(Input, [Type("password"), Id(WifiPassword)]),
+          Void(Input, [Type("checkbox"), Id(WifiEnabled)]),
+          Text(lang.text(EnableWifi)),
         ]),
+        el(Span, [Text(lang.text(WifiInfo))]),
       ]),
-      el(Label, [
-        Void(Input, [Type("checkbox"), Id(WifiEnabled)]),
-        Text(lang.text(EnableWifi)),
-      ]),
-      el(Span, [Text(lang.text(WifiInfo))]),
-    ]),
-  ])
+    )
+  }
+  div("card settings wireless", content)
 }

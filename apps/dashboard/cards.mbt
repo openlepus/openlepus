@@ -5,23 +5,13 @@ fn mount(card : @ui.Card) -> Unit {
   match card {
     Throughput => bind_traffic()
     Interface(Wan) => {
-      ignore(
-        readings.network(net => (net.controller, net.online), pair => {
-          let (controller, online) = pair
-          if controller == Some(Current) {
-            text(Link(Wan), if online { tr(Online) } else { tr(Offline) })
-            attr(Link(Wan), "data-state", if online { "up" } else { "down" })
-          } else {
-            text(Link(Wan), tr(LastKnown))
-            attr(Link(Wan), "data-state", "unknown")
-          }
-        }),
-      )
+      ignore(readings.timed(gateway_view, display_gateway))
       ignore(readings.network(net => net.wan, port => display_port(Wan, port)))
     }
     Interface(Lan) =>
       ignore(readings.network(net => net.lan, port => display_port(Lan, port)))
     Clients => bind_clients()
+    Radio => bind_radio()
     Settings(Wired) => {
       bind_settings()
       ignore(
@@ -33,9 +23,28 @@ fn mount(card : @ui.Card) -> Unit {
     Settings(Wireless) => {
       bind_wireless()
       ignore(
-        readings.network(net => (net.wireless, net.controller), data => {
-          display_wireless(data.0, data.1 == Some(Current))
-        }),
+        readings.timed(
+          (net, now) => {
+            let absent = radio_view(net, now).state == Absent
+            (
+              net.wireless.map(s => { ..s, stations: [], }),
+              net.controller,
+              absent,
+            )
+          },
+          data => {
+            attr(
+              Toggle(Wireless),
+              "data-state",
+              if data.2 {
+                "absent"
+              } else {
+                "available"
+              },
+            )
+            display_wireless(data.0, data.1 == Some(Current))
+          },
+        ),
       )
     }
     Settings(System) => {
@@ -117,14 +126,7 @@ fn bind_clients() -> Unit {
       health => text(ServiceHealth, locale.val.service_notices(health)),
     ),
   )
-  ignore(
-    readings.timed(
-      (net, uptime) => {
-        (net.leases, if net.leases.is_empty() { 0UL } else { uptime })
-      },
-      data => display_leases(data.0, data.1),
-    ),
-  )
+  ignore(readings.timed(lease_view, display_leases))
 }
 
 ///|
@@ -140,13 +142,24 @@ fn display_port(name : @ui.Port, port : @model.PortStatus) -> Unit {
 }
 
 ///|
-fn display_leases(leases : Array[@model.Lease], uptime : UInt64) -> Unit {
-  text(LeaseCount, leases.length().to_string())
-  text(LeaseEmpty, if leases.is_empty() { tr(NoLeases) } else { "" })
+fn display_leases(view : LeaseView) -> Unit {
+  let leases = view.leases
+  let missing = view.epoch is None && leases.is_empty()
+  text(LeaseCount, if missing { "—" } else { leases.length().to_string() })
+  text(
+    LeaseEmpty,
+    if missing {
+      tr(LeasesUnavailable)
+    } else if leases.is_empty() {
+      tr(NoLeases)
+    } else {
+      ""
+    },
+  )
+  display_age(LeaseWhen, view.age)
   let list = @ui.Element::Leases.id()
   trim_rows(list, leases.length())
   for i, lease in leases {
-    let time = duration(count(lease.expires).max(uptime) - uptime)
     write_row(
       list,
       @ui.Element::LeaseRow.id(),
@@ -158,7 +171,7 @@ fn display_leases(leases : Array[@model.Lease], uptime : UInt64) -> Unit {
       },
       lease.address,
       lease.mac,
-      tr(TimeLeft(time~)),
+      lease_time(lease, view),
     )
   }
 }

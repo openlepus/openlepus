@@ -143,6 +143,7 @@ pub(all) struct NetworkEvidence {
 }
 pub fn NetworkEvidence::freshness(Self, UInt64, UInt64) -> Freshness
 pub fn NetworkEvidence::gateway(Self, String, UInt64) -> (Reachability, Freshness)
+pub fn NetworkEvidence::radio_state(Self, ControllerState?, TrialAction?, UInt64) -> (RadioState, Freshness)
 
 #derive(Eq, @debug.Debug)
 pub(all) enum NetworkKind {
