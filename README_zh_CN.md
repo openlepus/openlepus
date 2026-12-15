@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/development.md#moonbit-coverage"><img src="docs/coverage.svg" alt="MoonBit 分支覆盖率"></a>
+  <a href="https://coveralls.io/github/openlepus/openlepus?branch=main"><img src="https://coveralls.io/repos/github/openlepus/openlepus/badge.svg?branch=main" alt="main 分支的 MoonBit 行覆盖率"></a>
 </p>
 
 <p align="center"><a href="README.md">English</a> · 简体中文</p>

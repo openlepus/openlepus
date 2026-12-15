@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/development.md#moonbit-coverage"><img src="docs/coverage.svg" alt="MoonBit branch coverage"></a>
+  <a href="https://coveralls.io/github/openlepus/openlepus?branch=main"><img src="https://coveralls.io/repos/github/openlepus/openlepus/badge.svg?branch=main" alt="MoonBit line coverage on main"></a>
 </p>
 
 <p align="center">English · <a href="README_zh_CN.md">简体中文</a></p>
