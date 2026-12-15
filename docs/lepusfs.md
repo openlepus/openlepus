@@ -162,6 +162,15 @@ Pass [steps 1–3](#what-proves-the-reader-works) with a separate disk mount bef
 | Volatile memory | Mount `/run`, `/tmp` and nginx temporary storage before services. Recreate subdirectories hidden by mounts. Use read-only bind mounts for the [wired identity](../platform/linux/wired-identity.list) on empty files pre-created under `/etc`. Preserve ownership and modes, including `0400` and UID/GID 65534 for `admin.users`. In the lab, restore [the initial Wi-Fi file](../platform/linux/device.list) under `/run/wifi` with mode `0600` after mounting tmpfs. Redirect resolver writes to volatile files. |
 | Existing persistent storage | Keep settings on `/state`. Pre-create `/data` with mode 0700 for direct U-Boot and let the network owner mount it after wired readiness. Preserve the [board-specific paths](../apps/network/board.mbt) and factory reset behavior. |
 
+### Wired root smoke test
+
+An additional [ARM64 QEMU check](https://github.com/openlepus/openlepus/pull/84) used the historical wired programs at `db699ba`. The guest kept a disposable settings disk on `/dev/vda` and mounted the read-only OS from `/dev/vdb`. Two startup assumptions applied to both LepusFS and SquashFS.
+
+- The [wired PID 1](../apps/init/main.mbt) mounts devtmpfs itself. A second mount on the final `/dev` failed with `EBUSY`. A bootstrap can use its own `/dev` on the old root. The [standalone test ELF](../tests/lepusfs/payload.c) relies on automatic mounting for a direct root boot.
+- The [network owner](../apps/network/forwarding.mbt) writes `/rules` before invoking nft. A writable `/run` alone still left that write failing with `EROFS`. Staging a symlink from `/rules` to `/run/rules` kept the policy file in volatile memory without changing the executables.
+
+With the writable mounts above and a disposable identity in a temporary copy of `/etc`, both guests reported DHCP/DNS and HTTPS startup followed by `routing ready`. This separate smoke test used isolated virtual ports. It covered service startup only. The [repeatable disk suite](testing.md#lepusfs-disk-and-root-boot) uses a smaller fixture with no network.
+
 ### Loading order
 
 The [wired init profile](../apps/init/main.mbt) rejects slot, boot medium and trial variables. Compare the current wired profile with the [multi-call profile](#executables-and-roles) in isolated direct Linux boots. Installed firmware currently uses `/lab`. Moving the wired profile to slots would require an explicit change to its boot contract.
