@@ -1,0 +1,150 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 864 436" width="864" height="436" role="img" aria-labelledby="title desc" lang="en">
+  <title id="title">OpenLepus full-stack MoonBit architecture</title>
+  <desc id="desc">Browsers load WebAssembly modules that use Wasm GC. The MoonBit LLVM backend produces code for ARM64 Linux and UEFI, linked as ELF64 executables and a PE32+ application respectively. The manager uses moonbitlang/core/async/http. Direct HTTPS is planned. The controller uses moonbitlang/core/async/process to start dnsmasq and hostapd as separate processes.</desc>
+  <style>
+    text { font: 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, "Noto Sans CJK SC", sans-serif; fill: #34465e }
+    .heading { font-weight: 650; font-size: 18px; fill: #14243b }
+    .wasm rect { fill: #4539be }
+    .elf rect { fill: #00636c }
+    .pe rect { fill: #954200 }
+    .artifact text { font-size: 14px; font-weight: 700; text-anchor: middle; fill: #fff }
+    .meta { font-size: 14px; font-weight: 550; fill: #405488; text-anchor: end }
+    .pending rect { fill: none; stroke: #798aa7; stroke-width: 1.2; stroke-dasharray: 4 3 }
+    .pending text { font-size: 14px; text-anchor: middle }
+    .rule { fill: none; stroke: #d3ddea }
+    .leader { fill: none; stroke: #9baec7; stroke-width: 1.3 }
+    .surface { fill: #f7f9fd }
+    .client { fill: #edf1ff }
+    @media (prefers-color-scheme: dark) {
+      .surface { fill: #151c28 }
+      .client { fill: #1d2844 }
+      .rule { stroke: #334259 }
+      text { fill: #d0daeb }
+      .heading { fill: #f3f7ff }
+      .wasm rect { fill: #c1c7ff }
+      .elf rect { fill: #94e0d9 }
+      .pe rect { fill: #ffc286 }
+      .artifact text { fill: #131d39 }
+      .meta { fill: #b9caff }
+      .pending rect { stroke: #8e9fbd }
+    }
+  </style>
+  <defs>
+    <linearGradient id="shine" x2="1" y2="0.4">
+      <stop stop-color="white" stop-opacity=".24"/>
+      <stop offset="1" stop-color="white" stop-opacity="0"/>
+    </linearGradient>
+    <path id="face" d="M-80 -3 -7 -30 Q0 -33 7 -30 L80 -3 Q87 0 80 3 L7 30 Q0 33 -7 30 L-80 3 Q-87 0 -80 -3Z"/>
+    <g id="layer" fill="currentColor" transform="scale(1 .82)">
+      <path d="M-83.5 0v8q0 2 3.5 3l73 27q7 3 14 0l73-27q3.5-1 3.5-3V0Z"/>
+      <path fill="#091737" opacity=".30" d="M-83.5 0v8q0 2 3.5 3l73 27q7 3 14 0l73-27q3.5-1 3.5-3V0Z"/>
+      <path fill="white" opacity=".15" d="M-83 1v7l3 3 73 27 7 1.5v-9Z"/>
+      <use href="#face"/>
+      <use href="#face" fill="url(#shine)" stroke="white" stroke-opacity=".45"/>
+      <path d="M-66 0 -54 -4.5 M-66 0 -54 4.5 M66 0 54 -4.5 M66 0 54 4.5" fill="none" stroke="white" stroke-width="1.5" opacity=".4"/>
+    </g>
+    <g id="guide">
+      <path class="leader" d="M142 0h14"/>
+      <circle cx="156" r="3" fill="currentColor"/>
+    </g>
+  </defs>
+  <rect class="client" width="864" height="84" rx="14"/>
+  <rect class="surface" y="94" width="864" height="342" rx="14"/>
+  <path class="rule" d="M172 162H842M172 230H842M172 298H842M172 366H842"/>
+  <g class="artifact wasm" transform="translate(84 6)">
+    <rect x="-76" width="152" height="22" rx="6"/>
+    <text y="16">MoonBit → Wasm</text>
+  </g>
+  <g transform="translate(84 54) scale(.70)">
+    <rect x="-49" y="-28" width="98" height="56" rx="6" fill="#fff" stroke="#554ee9" stroke-width="2"/>
+    <path fill="#554ee9" d="M-49-22q0-6 6-6h86q6 0 6 6v6h-98Z"/>
+    <g fill="white"><circle cx="-41" cy="-22" r="1.6"/><circle cx="-35" cy="-22" r="1.6"/><circle cx="-29" cy="-22" r="1.6"/></g>
+    <path fill="#ececff" d="M-39 12 -27 6 -20 10 -7 -6 5 4 14 0 26 9 39 -5V20H-39Z"/>
+    <path fill="none" stroke="#4942e7" stroke-width="2" stroke-linejoin="round" d="M-39 12 -27 6 -20 10 -7 -6 5 4 14 0 26 9 39 -5"/>
+    <path stroke="#008e89" stroke-width="2" stroke-dasharray="5 2" fill="none" d="M-39 16 -16 14 1 17 16 11 30 15 39 13"/>
+  </g>
+  <path class="leader" d="M126 54h30"/>
+  <circle fill="#554ee9" cx="156" cy="54" r="3"/>
+  <g transform="translate(0 397)" color="#435571">
+    <use href="#guide"/>
+    <g transform="translate(84) scale(.61)">
+      <use href="#layer"/>
+      <path d="M-26 0 0-11 26 0 0 11Z M-15 0 0-6 15 0 0 6Z M-20-5l-8-3m15 0-8-3m15 0-8-3M20 5l8 3M13 8l8 3M6 11l8 3M20-5l8-3M13-8l8-3M6-11l8-3M-20 5l-8 3M-13 8l-8 3M-6 11l-8 3" fill="none" stroke="white" stroke-width="2" stroke-linejoin="round"/>
+    </g>
+  </g>
+  <g class="artifact pe" transform="translate(84 302)">
+    <rect x="-76" width="152" height="22" rx="6"/>
+    <text y="16">MoonBit → PE32+</text>
+  </g>
+  <g transform="translate(0 343)" color="#d97716">
+    <use href="#guide"/>
+    <g transform="translate(84) scale(.61)">
+      <use href="#layer"/>
+      <path d="M0-15 19-10V-3Q19 8 0 16Q-19 8-19-3V-10Z" fill="#fff"/>
+      <path stroke="currentColor" stroke-width="4" d="M-9-1H9M0-9V7"/>
+    </g>
+  </g>
+  <g transform="translate(0 261)" color="#00867e">
+    <use href="#guide"/>
+    <g transform="translate(84) scale(.61)">
+      <use href="#layer"/>
+      <path fill="none" stroke="white" stroke-width="3" stroke-linejoin="round" d="M-27-6H17L9-13M17-6 9 1M27 6H-17L-9 13M-17 6-9-1"/>
+    </g>
+  </g>
+  <g class="artifact elf" transform="translate(84 166)">
+    <rect x="-76" width="152" height="22" rx="6"/>
+    <text y="16">MoonBit → ELF64</text>
+  </g>
+  <g transform="translate(0 207)" color="#1973c4">
+    <use href="#guide"/>
+    <g transform="translate(84) scale(.61)">
+      <use href="#layer"/>
+      <g fill="none" stroke="white" stroke-width="2.6">
+        <path d="M0-6V1M-23 6V1H23V6M0 1V6"/>
+        <rect x="-7" y="-14" width="14" height="8" rx="2"/>
+        <rect x="-28" y="6" width="10" height="7" rx="1.5"/>
+        <rect x="-5" y="6" width="10" height="7" rx="1.5"/>
+        <rect x="18" y="6" width="10" height="7" rx="1.5"/>
+      </g>
+    </g>
+  </g>
+  <g class="artifact elf" transform="translate(84 98)">
+    <rect x="-76" width="152" height="22" rx="6"/>
+    <text y="16">MoonBit → ELF64</text>
+  </g>
+  <g transform="translate(0 139)" color="#3932e8">
+    <use href="#guide"/>
+    <g transform="translate(84) scale(.61)">
+      <use href="#layer"/>
+      <path transform="translate(-18 -18) scale(.375)" fill="#fff" d="M43 35.55 A22 22 0 1 0 53 35.55 L53 27 C53 14 59 2 65 2 C70.2 2 73 15 68.6 26.27 A37 37 0 1 1 27.4 26.27 C23 15 25.8 2 31 2 C37 2 43 14 43 27 Z"/>
+    </g>
+  </g>
+  <text class="heading" x="172" y="29">Client browser · Dashboard and Web Rescue</text>
+  <text class="meta" x="842" y="28">Requires Wasm GC</text>
+  <g class="pending" transform="translate(172 43)">
+    <rect width="154" height="28" rx="6"/><text x="77" y="19">Setup (planned)</text>
+    <rect x="164" width="280" height="28" rx="6"/><text x="304" y="19">Network overview (in development)</text>
+    <rect x="454" width="216" height="28" rx="6"/><text x="562" y="19">Diagnostics (planned)</text>
+  </g>
+  <text class="heading" x="172" y="121">Router control · Linux user space</text>
+  <text class="meta" x="842" y="120">moonbitlang/core/async/http</text>
+  <text x="172" y="146">Init · HTTP server · Network controller · Updates</text>
+  <g class="pending" transform="translate(618 129)">
+    <rect width="224" height="26" rx="6"/><text x="112" y="18">Direct HTTPS (planned)</text>
+  </g>
+  <text class="heading" x="172" y="189">Network service management · Linux</text>
+  <text class="meta" x="842" y="188">moonbitlang/core/async/process</text>
+  <text x="172" y="214">Daemons · dnsmasq (DHCP/DNS) · hostapd (Wi-Fi)</text>
+  <g class="pending" transform="translate(618 197)">
+    <rect width="224" height="26" rx="6"/><text x="112" y="18">Shared platform API (planned)</text>
+  </g>
+  <text class="heading" x="172" y="257">Linux kernel</text>
+  <text class="meta" x="842" y="256">MoonBit sets forwarding rules from user space</text>
+  <text x="172" y="282">IPv4 forwarding · nftables and NAT · Filesystems · Device drivers</text>
+  <text class="heading" x="172" y="325">Boot firmware · Web Rescue (UEFI application)</text>
+  <text class="meta" x="842" y="324">ARM64 · PE/COFF (.efi)</text>
+  <text x="172" y="350">U-Boot can boot Linux (slot A/B) or run Web Rescue before Linux starts</text>
+  <text class="heading" x="172" y="393">Virtual hardware · QEMU virt</text>
+  <text class="meta" x="842" y="392">MoonBit uses Linux or UEFI for I/O</text>
+  <text x="172" y="418">ARM64 CPU · Memory · VirtIO network and block devices</text>
+</svg>
