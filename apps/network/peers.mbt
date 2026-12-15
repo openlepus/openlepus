@@ -104,7 +104,11 @@ async fn probes() -> Unit {
       ["wget", "-T", "2", "-qO-", "http://origin.test/"],
       stdout=Collect,
     )
-    println("probe \{result.stdout_text().trim()}")
+    if result.exit_code == 0 {
+      println("probe \{result.stdout_text().trim()}")
+    } else {
+      println("probe failed")
+    }
     @async.sleep(1000)
   }
 }

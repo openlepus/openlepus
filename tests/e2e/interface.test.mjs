@@ -4,7 +4,7 @@ import { chromium } from "playwright-core";
 
 // Load the generated system page and real Wasm client. No request reaches
 // a router. Deterministic observations keep the clock independent of Chrome.
-async function dashboard(t, browser, language) {
+async function dashboard(t, browser, language, {radioOnly = false} = {}) {
   const origin = "http://127.0.0.1";
   const page = await browser.newPage({
     locale: language, viewport: {width: 390, height: 844},
@@ -73,9 +73,22 @@ async function dashboard(t, browser, language) {
       if (topics.size) send("snapshot",topics);
     });
   });
+  if (radioOnly) {
+    // Mount just the generated summary before bridge.js starts the client.
+    // Retain the shared page header for connection and controller status.
+    await page.addInitScript(() => {
+      document.addEventListener("readystatechange", () => {
+        if (document.readyState !== "interactive") return;
+        document.querySelector(".dashboard").replaceChildren(document.querySelector(".wireless"));
+        document.querySelector("#wifi-toggle").remove();
+        document.querySelector("#wifi-editor").remove();
+      });
+    });
+  }
   await page.goto(origin);
   await page.locator("#status[data-state=fresh]").waitFor();
-  assert.deepEqual([...topics].sort(), ["network.status","system.hostname","system.maintenance","system.uptime"]);
+  assert.deepEqual([...topics].sort(), radioOnly ? ["network.status","system.uptime"] :
+    ["network.status","system.hostname","system.maintenance","system.uptime"]);
   const push = (changes = {}) => {
     Object.assign(data, changes);
     send("update", ["network.status", ...Object.keys(changes)]);
@@ -93,6 +106,21 @@ test("network observations use the device clocks and preserve unknown results", 
   const browser = await chromium.launch({channel:"chrome"});
   t.after(() => browser.close());
   for (const lang of ["zh-CN", "en"]) {
+    await t.test(lang + " read-only radio summary works without an editor", async t => {
+      const {page, network, push, interrupt, resume} = await dashboard(t, browser, lang, {radioOnly:true});
+      assert.equal(await page.locator("input").count(), 0);
+      assert.equal(await page.locator("#wifi-name").textContent(), network.wireless.ssid);
+      await page.locator("#wifi-state[data-state=up]").waitFor();
+      interrupt();
+      await page.locator("#wifi-state[data-state=unknown]").waitFor();
+      resume();
+      await page.locator("#wifi-state[data-state=up]").waitFor();
+      delete network.wireless;
+      network.evidence.radio = {source:"Inventory", at:"100", state:"Absent", stations_known:false};
+      push();
+      await page.locator("#wifi-state[data-state=absent]").waitFor();
+      assert.equal(await page.locator("#wifi-name").textContent(), "");
+    });
     await t.test(lang, async t => {
       const {page, network, push, tick, interrupt, resume} = await dashboard(t, browser, lang);
       const en = lang === "en";

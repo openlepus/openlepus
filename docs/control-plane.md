@@ -62,7 +62,11 @@ These probes establish limited facts. Process identity does not establish DNS re
 | [Controller progress](../services/router/progress.mbt) | The same live network process recently advanced its main control loop. | Whether an individual service is ready or a pending command succeeded. |
 | [Gateway probe](../apps/network/main.mbt) | Whether the router received a reply from the configured next hop. | Whether an upstream resolver or an internet destination responds. |
 | [Service checks](../apps/network/health.mbt) | The result of each specific local check. | Whether clients can complete an end-to-end transaction. |
-| DHCP lease or radio association | An address lease was recorded, or a station was observed on a radio. | Whether the client is currently reachable. |
+| [Wired DHCP leases](../services/router/snapshot.mbt) | The address server recorded these bindings, with expiry times on the device wall clock. | Whether a device is still connected. |
+| [Radio inventory](../apps/network/board.mbt) | A successful empty inventory establishes absence. An incomplete simulated pair leaves the observation unknown. | Whether a configured access point is ready. |
+| [Access point](../apps/network/observations.mbt) | Whether the AP is ready and, if queried successfully, which stations are associated and authorized. | Whether an associated station has an address or can reach a service. |
+
+The [network observations](reactivity.md#network-observations) expire independently of controller progress. A missing reply can coexist with a healthy controller. A disabled radio requires an intentional shutdown and an absent AP process. An enabled radio with a stopped AP is unready. A failed read leaves its result unknown. None of these display readings authorizes a repair.
 
 The [main loop](../apps/network/router.mbt) records progress at startup and on both sides of the wired checks, even when settings stay unchanged and no browser is connected. It replaces the private `/run/network-progress` file at most once per whole second of device uptime. The record binds the PID to the process start time from Linux `/proc`. A reaped process, a zombie or a reused PID loses authority on the next check. Missing, malformed or future-dated evidence leaves control unverified.
 
@@ -73,7 +77,7 @@ The [write gate](../services/router/gate.mbt) checks the owner on the device for
 ## Publication and reconnect
 
 1. A producer publishes a [typed event](../services/router/state.mbt). Complete public records replace previous files under `/run`. Private requests, confirmations and wireless credentials stay outside the public snapshot. Repeated values normally cause no file write.
-2. The manager watches public paths and the lease file. A notification means the current state may have changed. The [feed](../services/feed/hub.mbt) coalesces bursts into one pending refresh, including changes during a read. Only network subscribers request this work. The one-second sampling cycle recovers from missed notifications. Network reads have a 500 ms timeout.
+2. The manager watches public paths and the lease file. A changed probe result, radio state or station list signals a refresh. Timestamp renewals wait for the regular sample so they do not trigger extra WAN measurements. The [feed](../services/feed/hub.mbt) coalesces bursts into one pending refresh, including changes during a read. Only network subscribers request this work. The one-second sampling cycle recovers from missed notifications. Network reads have a 500 ms timeout.
 3. Each [subscription](../services/feed/subscription.mbt) retains one pending reading and compares it with the last delivered values. A new connection, changed selection or return of controller authority starts with a snapshot. Updates contain changed topics. Unchanged samples produce a heartbeat. An unavailable network reading resets the interested reader's baseline. The revision belongs to the subscription and cannot act as a configuration version.
 4. The [Wasm client](../apps/dashboard/readings.mbt) publishes one validated reading to reactive selectors. A network-only update may include a new WAN rate. It preserves unrelated drafts and adds no memory sample. A gap in the subscription sequence invalidates the baseline and disables changes. After reconnect an identical snapshot can render again.
 
