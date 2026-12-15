@@ -1,0 +1,73 @@
+----
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/env",
+}
+----
+
+///|
+fn command(program : String, args : ArrayView[String]) -> @process.Cmd {
+  @process.Cmd(program, args, accepted_exit_code=code => code == 0)
+}
+
+///|
+/// The probe and the server must use the same parser and warning policy.
+async fn stage_parser(workspace : String) -> Unit {
+  guard @env.get_env_var("OPENLEPUS_BUILD_DIR") is Some(build) else {
+    fail("Expected the firmware build directory")
+  }
+  let cache = "\{build}/rescue-cache"
+  @fs.mkdir(cache, recursive=true, allow_existing=true)
+  let archive = "\{cache}/parser.zip"
+  @process.Cmd::sequence([
+    command("tools/lib/download.sh", [
+      archive, "58a65c89c8c793ad7212ee48f3b7893c29da37816b019ff7f537ad883dfe6a83",
+      "https://download.mooncakes.io/user/justjavac/http_parser/0.1.0.zip",
+    ]),
+    command("unzip", ["-q", archive, "-d", "\{workspace}/parser"]),
+  ]).run()
+  |> ignore
+  // The pinned parser predates SDK warning 0102. Keep --deny-warn
+  // for the firmware itself and never change the installed package.
+  let manifest = "\{workspace}/parser/moon.pkg"
+  let source = @fs.read_text(manifest)
+  let old = "-alert_experimental-unused_package"
+  guard source.contains(old) else { fail("Review the HTTP parser warnings") }
+  @fs.write_text(
+    manifest,
+    source.replace(old~, new=old + "-pub_struct_all_private"),
+  )
+}
+
+///|
+async fn main {
+  guard @env.args() is [_, workspace, pkg, output] else {
+    fail("Expected the firmware workspace, package and output object")
+  }
+  let name = match pkg {
+    "server" => "firmware"
+    "probe" => "http_probe"
+    "media-test" => "media_test"
+    _ => fail("Unknown EFI package")
+  }
+  if pkg != "media-test" {
+    stage_parser(workspace)
+  }
+  if pkg == "probe" {
+    command("moon", ["-C", workspace, "fmt", "--check", pkg]).run() |> ignore
+  }
+  let target = "\{workspace}/target"
+  command("moon", [
+    "-C", workspace, "build", "--target-dir", target, pkg, "--release", "--deny-warn",
+  ]).run()
+  |> ignore
+  // The library archive also includes the host runtime. Only the ARM64
+  // COFF object belongs in the freestanding EFI link.
+  let path = "\{target}/llvm/release/build/openlepus/\{name}/\{name}.o"
+  let object = @fs.read_binary(path)
+  guard object is [0x64, 0xaa, ..] else {
+    fail("Expected an ARM64 COFF object")
+  }
+  @fs.write_binary(output, object)
+}

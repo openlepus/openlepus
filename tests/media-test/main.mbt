@@ -8,6 +8,8 @@ extern "C" fn fixture_action() -> Int32 = "fixture_action"
 extern "C" fn report(result : Int32) -> Unit = "fixture_report"
 
 ///|
-fn main {
+#export_name("openlepus_main")
+pub fn run() -> Int32 {
   report(@installer.apply(fixture_size(), fixture_action()))
+  0
 }

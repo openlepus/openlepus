@@ -1,5 +1,5 @@
 ///|
-struct Pool {
+priv struct Pool {
   blocks : Array[FixedArray[Byte]]
   busy : Array[Bool]
 }
@@ -64,7 +64,8 @@ fn interrupted() -> Unit {
 }
 
 ///|
-fn main {
+#export_name("openlepus_main")
+pub fn run() -> Int32 {
   let pool : Pool = {
     blocks: [FixedArray::make(4096, 0), FixedArray::make(4096, 0)],
     busy: [false, false],
@@ -84,6 +85,7 @@ fn main {
     parse(pool)
   }
   guard !pool.busy[0] && !pool.busy[1] else { abort("busy") }
+  0
 }
 
 ///|

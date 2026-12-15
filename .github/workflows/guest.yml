@@ -79,11 +79,11 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] ||
              { [[ "$GITHUB_EVENT_NAME" == pull_request ]] && ! git diff --quiet HEAD^ HEAD -- \
                  platform/efi/loader platform/linux/*.list tools/lib/build-dir.sh \
-                 tools/{efi-headers,efi-loader,virt-image,virt-update,efi-rescue-slot}.sh \
+                 tools/{arm64-moonc,arm64cc,efi-headers,efi-loader,virt-image,virt-update,efi-rescue-slot}.sh tools/arm64.mbtx \
                  apps/init apps/network apps/manager/internal/{dashboard,pages}/update.mbt \
                  apps/dashboard/{update.mbt,transfer} libs/model/rescue services/{control,firmware,router} \
                  tests/e2e/{artifacts,loopback,router-lab,firmware-disk,firmware.test,fallback.test,recovery}.mjs \
-                 .github/workflows/guest.yml; }; then
+                 .github/actions/setup-moonbit .github/workflows/guest.yml; }; then
             extended_efi=true
           fi
           # Build Linux only once on a cold cache. Standalone Rescue never needs it.
@@ -106,7 +106,7 @@ jobs:
         shell: bash
         run: |
           source_hash=$(git ls-tree -r HEAD -- apps assets libs services platform moon.work \
-            tools/arm64.mbtx tools/arm64cc.sh tools/lib/download.sh .github/actions/setup-moonbit \
+            tools/arm64.mbtx tools/arm64cc.sh tools/arm64-moonc.sh tools/lib/download.sh .github/actions/setup-moonbit \
             | sha256sum | cut -d' ' -f1)
           echo "key=userspace-v1-ubuntu24-$RUNNER_ARCH-${{ steps.tools.outputs.digest }}-$source_hash" >> "$GITHUB_OUTPUT"
       - name: Reuse ARM64 programs and pre-rendered pages
@@ -163,7 +163,7 @@ jobs:
           if [[ "$MODE" == compare && ( "$SUITE" == network || "$SUITE" == all ) ]]; then
             packages+=(qemu-system-arm)
           fi
-          for tool in clang ld.lld llvm-strip; do
+          for tool in clang ld.lld llvm-strip llc llvm-extract; do
             if [[ ! -x "/usr/lib/llvm-18/bin/$tool" ]]; then
               packages+=(clang-18 lld-18 llvm-18)
               break

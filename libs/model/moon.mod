@@ -4,6 +4,6 @@ version = "0.1.0"
 
 license = "Apache-2.0"
 
-preferred_target = "native"
+preferred_target = "llvm"
 
-supported_targets = "native+wasm-gc"
+supported_targets = "llvm+wasm-gc"

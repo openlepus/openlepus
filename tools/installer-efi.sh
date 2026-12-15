@@ -10,10 +10,9 @@ echo 'members = ["./installer","./media-test","./shared","./proton_rsa","./proto
 moon -C "$out" fmt --check installer media-test
 cc+=(-DOPENLEPUS_INSTALL -I"$out" -Iplatform/efi/port)
 if [[ $target == media-test ]]; then
-  moon -C "$out" build --target-dir "$out/target" media-test --target native --release --deny-warn
-  build=$out/target/native/release/build/openlepus/media_test
+  moon run tools/efi-library.mbtx -- "$out" media-test "$out/obj/media_test.obj"
   cc+=(-DOPENLEPUS_MEDIA_TEST)
-  for src in "$build/media_test.c" platform/efi/rescue/{runtime,bytes,media}.c tests/media-test/fixture.c; do
+  for src in platform/efi/rescue/{runtime,bytes,media}.c tests/media-test/fixture.c; do
     "${cc[@]}" -c "$src" -o "$out/obj/$(basename "$src" .c).obj"
   done
 else

@@ -22,8 +22,6 @@ trap 'rm -rf "$out"' EXIT
 fetch_source() {
   tools/lib/download.sh "$cache/$1" "$3" "$2"
 }
-fetch_source parser.zip https://download.mooncakes.io/user/justjavac/http_parser/0.1.0.zip 58a65c89c8c793ad7212ee48f3b7893c29da37816b019ff7f537ad883dfe6a83
-fetch_source lwip.tar.gz https://codeload.github.com/lwip-tcpip/lwip/tar.gz/77dcd25a72509eb83f72b033d219b1d40cd8eb95 85a09ebe68c260d4876e800220588e5a0b624266c994cc25da978210c2813f14
 fetch_source u-boot.tar.gz https://codeload.github.com/u-boot/u-boot/tar.gz/5508406582f6f7120dce0c4b3059819a41788db2 9af5655e09851ece729f4bcdf36ab0c3617dbbbd2ea9f54afa3e1b01b1d589d9
 mkdir -p "$out"/{shared,lwip,u-boot,obj}
 cp -r libs/model/{moon.mod,rescue} "$out/shared/"
@@ -37,29 +35,25 @@ if [[ $target == media-test || $target == recovery ]]; then
 fi
 if [[ $target != media-test ]]; then
   cc+=(-DOPENLEPUS_RESCUE)
+  fetch_source lwip.tar.gz https://codeload.github.com/lwip-tcpip/lwip/tar.gz/77dcd25a72509eb83f72b033d219b1d40cd8eb95 85a09ebe68c260d4876e800220588e5a0b624266c994cc25da978210c2813f14
   cp -r apps/rescue/server "$out/"
-  unzip -q "$cache/parser.zip" -d "$out/parser"
   if [[ $target == recovery ]]; then
     echo 'members = ["./server", "./parser", "./shared", "./installer", "./proton_rsa", "./proton_pki"]' > "$out/moon.work"
     sed -i '/^import {/a\  "openlepus/installer@0.0.1",' "$out/server/moon.mod"
     sed -i '/^import {/a\  "openlepus/installer",' "$out/server/moon.pkg"
     rm "$out/server/readonly.mbt"
     cp apps/rescue/upload/upload.mbt "$out/server/"
-    cat apps/rescue/upload/host.c >> "$out/server/host.c"
-    moon build apps/dashboard/recovery --target-dir "$build_dir" --target wasm-gc --release --deny-warn
+    moon build apps/dashboard/recovery --target-dir "$build_dir" --release --deny-warn
     export OPENLEPUS_RECOVERY_UI=1
   else
     unset OPENLEPUS_RECOVERY_UI
     echo 'members = ["./server", "./parser", "./shared"]' > "$out/moon.work"
   fi
-  moon build apps/dashboard/diagnostics --target-dir "$build_dir" --target wasm-gc --release --deny-warn
-  moon run apps/manager/rescue_pages --target-dir "$build_dir" --target native > "$out/server/pages.mbt"
-  moon -C "$out" build --target-dir "$out/target" server --target native --release --deny-warn
-  build=$out/target/native/release/build/openlepus/firmware
-  printf 'GET /en HTTP/1.1\r\nHost: lab\r\n\r\n' | "$build/firmware.exe" > "$out/response"
-  grep -Fq 'No system disk detected' "$out/response"
+  moon build apps/dashboard/diagnostics --target-dir "$build_dir" --release --deny-warn
+  moon run apps/manager/rescue_pages --target-dir "$build_dir" > "$out/server/pages.mbt"
+  moon run tools/efi-library.mbtx -- "$out" server "$out/obj/firmware.obj"
   tar -C "$out/lwip" -xzf "$cache/lwip.tar.gz" --strip-components=1
-  for src in "$build/firmware.c" platform/efi/rescue/{runtime,bytes,media}.c; do
+  for src in platform/efi/rescue/{runtime,bytes,media}.c; do
     "${cc[@]}" -c "$src" -o "$out/obj/$(basename "$src" .c).obj"
   done
   lwip=$out/lwip/src

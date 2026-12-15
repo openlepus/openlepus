@@ -7,7 +7,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { buildPath } from "./artifacts.mjs";
 
-const executable = buildPath("native/debug/build/openlepus/manager/manager.exe");
+const executable = buildPath("llvm/debug/build/openlepus/manager/manager.exe");
 
 async function start(t, port) {
   const child = spawn(executable, [], {
@@ -28,7 +28,7 @@ async function start(t, port) {
   const [line] = await Promise.race([
     once(lines, "line", { signal: AbortSignal.timeout(5000) }),
     closed.then(() => { throw new Error("Exited before announcing a port"); }),
-  ]).catch(() => { throw new Error("Service startup failed. Check the Native build, assets and port."); });
+  ]).catch(() => { throw new Error("Service startup failed. Check the LLVM build, assets and port."); });
   const match = line.match(/http:\/\/127\.0\.0\.1:(\d+)\//);
   assert(match && Number(match[1]) > 0, "Service did not announce a loopback URL");
   if (port) assert.equal(Number(match[1]), port, "Service restarted on a different port");

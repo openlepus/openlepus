@@ -5,7 +5,10 @@
 #define HEAP_LIMIT (64 * 1024)
 static EFI_SYSTEM_TABLE *st;
 EFI_BOOT_SERVICES *boot_services(void) { return st->BootServices; }
+// The pinned LLVM backend's main initializes managed values and the
+// layout table. Each firmware library exports its own explicit entry.
 extern int main(int, char **);
+extern int openlepus_main(void);
 extern void moonbit_allocator_init(void);
 void moonbit_runtime_init(int ac, char **av) { moonbit_allocator_init(); }
 void moonbit_eprintln(void *s) {
@@ -74,12 +77,14 @@ EFI_STATUS efi_main(EFI_HANDLE h, EFI_SYSTEM_TABLE *t) {
 #ifdef OPENLEPUS_RESCUE
   extern void network_init(EFI_SYSTEM_TABLE *);
   network_init(t);
-  main(0, 0);
-  moonbit_panic();
 #else
   t->ConOut->OutputString(t->ConOut, L"PROBE START\r\n");
-  if (main(0, 0))
+#endif
+  if (main(0, 0) || openlepus_main())
     moonbit_panic();
+#ifdef OPENLEPUS_RESCUE
+  moonbit_panic();
+#else
   t->ConOut->OutputString(t->ConOut, L"peak bytes ");
   show(peak);
   t->ConOut->OutputString(t->ConOut, L"live bytes ");

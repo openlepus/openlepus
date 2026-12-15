@@ -81,11 +81,7 @@ async fn run_with(
 ) -> Unit {
   let number = port(@env.get_env_var("OPENLEPUS_PORT").unwrap_or("8787"))
   let root = if guest { "/www/" } else { "apps/dashboard/public/" }
-  let wasm = if guest {
-    "/www/web.wasm"
-  } else {
-    @artifacts.path("wasm-gc/debug/build/openlepus/dashboard/dashboard.wasm")
-  }
+  let wasm = if guest { "/www/web.wasm" } else { @artifacts.dashboard_wasm() }
   let assets : Assets = {
     html,
     html_en,
