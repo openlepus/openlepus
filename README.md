@@ -7,6 +7,7 @@
 
 <p align="center">
   <a href="https://coveralls.io/github/openlepus/openlepus?branch=main"><img src="https://coveralls.io/repos/github/openlepus/openlepus/badge.svg?branch=main" alt="MoonBit line coverage on main"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-blue" alt="License: Apache 2.0"></a>
 </p>
 
 <p align="center">English · <a href="README_zh_CN.md">简体中文</a></p>
@@ -46,3 +47,7 @@ Start with the [contribution guide](CONTRIBUTING.md) and [open issues](https://g
 
 - [Local development and read-only demo](docs/development.md) · [Virtual router and system tests](docs/testing.md) · [Firmware and recovery](docs/firmware.md)
 - [Architecture](docs/architecture.md) · [Device control plane](docs/control-plane.md) · [Reactive Web](docs/reactivity.md) · [Web interface guidelines](docs/interface.md) · [Internationalization and localization](docs/i18n.md)
+
+## License
+
+OpenLepus source code and documentation use the [Apache License 2.0](LICENSE) unless otherwise noted. The U-Boot [media command](platform/uboot/olmedia.c) and the [assembly added by the Rescue patch](platform/uboot/rescue.patch) carry `GPL-2.0+` notices. Third-party components in system images retain their own licenses.
