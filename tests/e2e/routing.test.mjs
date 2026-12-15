@@ -135,9 +135,14 @@ test("wired device serves both dashboards without a relay, station or upstream",
   t.after(() => rm(dir, {recursive:true, force:true}));
   const port = await loopbackPort();
   const wired = {wan:"eth1", lan:"eth0"};
-  const router = boot(t, dir, "router", [["wan","11:01"],["lan","12:01"]], port, {wired});
-  await router.expect(/^routing ready wan=eth1 lan=eth0$/);
-  await router.expect(/^trial windows wired=30$/);
+  const router = boot(t, dir, "router", [["wan","11:01"],["lan","12:01"]], port, {wired, startup:true});
+  // With no client guest to boot, the first HTTPS request can arrive as
+  // soon as the proxy starts. The manager binds independently of routing.
+  await router.expect([
+    /^routing ready wan=eth1 lan=eth0$/,
+    /^trial windows wired=30$/,
+    /^OpenLepus OS  http:\/\/127\.0\.0\.1:8787\/$/,
+  ]);
   const page = await admin(t, port, {services:wiredServices, router, identity:"wired"});
   const en = await secondAdmin(page, "wired");
   for (const view of [page, en]) {

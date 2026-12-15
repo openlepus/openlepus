@@ -23,10 +23,11 @@ assert.match(routerCpus, /^[1-4]$/, "OPENLEPUS_ROUTER_CPUS must be 1 to 4");
 
 const milestones = ["pid1", "http-listener", "routing", "client-start", "discover", "lease", "wired-https", "dashboard", "station-dhcp"];
 
-async function reportStartup(phases) {
+async function reportStartup(phases, wired) {
   if (!process.env.GITHUB_STEP_SUMMARY) return;
   const emulator = process.env.OPENLEPUS_TEST_EMULATOR === "baseline" ? "baseline" : "pinned";
-  const profile = browserInstall ? "Browser installation including transfer" :
+  const profile = wired ? "Linux (wired device, " + emulator + ", 30 s)" :
+    browserInstall ? "Browser installation including transfer" :
     direct ? "U-Boot" : efiFirmware ? "EFI" : "Linux (" + emulator + ", " + (quick ? "quick" : "full") + ")";
   const rows = [
     "### Router startup in ms · " + profile + " · " + routerCpus + " vCPU",
@@ -85,7 +86,7 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
   let managerStarts = 0;
   let marks = new Map();
   const phases = new Map([[phase, marks]]);
-  if (startup) t.after(() => reportStartup(phases));
+  if (startup) t.after(() => reportStartup(phases, wired));
   function mark(name) {
     if (forwarding || role !== "router" || marks.has(name)) return;
     const ms = Math.round(performance.now() - started);
