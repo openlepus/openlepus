@@ -5,6 +5,45 @@ import { connect } from "node:net";
 import { chromium } from "playwright-core";
 import { buildPath } from "./artifacts.mjs";
 
+// The uploader can be in the background while the other page watches the
+// device. Capture the next XHR before clicking and wait for loadend directly.
+// Chrome can evict large uploads from the inspector's response cache.
+export async function watchUpload(page) {
+  const capture = await page.evaluateHandle(() => {
+    const send = XMLHttpRequest.prototype.send;
+    let finished;
+    XMLHttpRequest.prototype.send = function(body) {
+      XMLHttpRequest.prototype.send = send;
+      finished = new Promise(resolve => {
+        this.addEventListener("loadend", () => {
+          resolve({status:this.status, text:this.responseText});
+        }, {once:true});
+      });
+      return send.call(this, body);
+    };
+    return () => {
+      if (!finished) XMLHttpRequest.prototype.send = send;
+      return finished;
+    };
+  });
+  return async () => {
+    let timer;
+    try {
+      const response = await Promise.race([
+        capture.evaluate(finish => finish()),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("Rescue upload did not finish within 120 s")), 120000);
+        }),
+      ]);
+      assert(response, "Rescue click did not start an upload");
+      return response;
+    } finally {
+      clearTimeout(timer);
+      await capture.dispose();
+    }
+  };
+}
+
 // Observe the device's own progress in the rendered view. An upload bar
 // alone can reach 100% before any bytes reach the target slot.
 export async function watchWrites(t, view) {
@@ -26,7 +65,7 @@ export async function watchWrites(t, view) {
     const page = view.page();
     let steps;
     try {
-      await page.waitForFunction(() => window.deviceWrites.some(n => n >= 75), null, {timeout:5000});
+      await page.waitForFunction(() => window.deviceWrites.some(n => n >= 75), null, {polling:100,timeout:5000});
     } finally {
       steps = await page.evaluate(() => window.stopWatchingWrites());
       t.diagnostic("Device write percentages "+steps.join(", "));
@@ -218,25 +257,26 @@ export async function recover(t, router, port, image, repair=false) {
     if (process.env.RESCUE_SCREENSHOTS) await page.screenshot({path:buildPath("recovery-desktop.png"),fullPage:true});
     await page.locator("#approval").fill(code);
     await page.locator("#approve").check();
-    // Chrome may evict an XHR from the inspector cache for a large upload.
-    // Observe the actual response consumed by the page.
-    await page.evaluate(() => {
-      const send = XMLHttpRequest.prototype.send;
-      XMLHttpRequest.prototype.send = function(body) {
-        this.addEventListener("loadend",() => { window.result = this.responseText; });
-        return send.call(this,body);
-      };
-    });
+    const upload = await watchUpload(page);
     const checkWrites = await watchWrites(t, observer.locator("#activity"));
     await page.locator("#install").click();
     if (process.env.RESCUE_SCREENSHOTS) {
       const mode = repair ? "repair" : "install";
-      await observer.waitForFunction(() => window.deviceWrites.some(n => n >= 25));
+      await observer.waitForFunction(() => window.deviceWrites.some(n => n >= 25), null, {polling:100});
       await observer.screenshot({path:buildPath(`recovery-${mode}-live.png`), fullPage:true});
     }
-    await page.waitForFunction(() => window.result !== undefined,null,{timeout:120000});
-    const data = await page.evaluate(() => window.result);
-    assert.equal(data,"received\nverified\n"+(repair?"repaired":"installed")+"\n");
+    try {
+      const response = await upload();
+      assert.equal(response.status, 200);
+      assert.equal(response.text,"received\nverified\n"+(repair?"repaired":"installed")+"\n");
+    } catch (error) {
+      const device = await observer.evaluate(() => ({
+        activity:document.querySelector("#activity")?.dataset.state,
+        lastWrite:window.deviceWrites.at(-1),
+      })).catch(() => null);
+      t.diagnostic(`Rescue ${operation} device state ${JSON.stringify(device)}`);
+      throw error;
+    }
     await page.getByText(repair?/Repaired\./:/Installed\./).waitFor();
     await observer.locator('#activity[data-state="restarting"]').waitFor();
     await checkWrites();
