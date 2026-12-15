@@ -1,0 +1,72 @@
+name: ARM64 boot hashes
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/sha256.yml
+      - platform/uboot/sha256.patch
+      - tests/sha256/**
+      - tools/rescue.sh
+      - tools/uboot.sha256
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Prepare the pinned source and user-mode emulator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bison flex libssl-dev qemu-user
+          qemu-aarch64 --version
+          gcc --version
+          read -r digest url < tools/uboot.sha256
+          tools/lib/download.sh "$RUNNER_TEMP/u-boot.tar.gz" "$digest" "$url"
+          mkdir "$RUNNER_TEMP/u-boot"
+          tar -C "$RUNNER_TEMP/u-boot" -xzf "$RUNNER_TEMP/u-boot.tar.gz" --strip-components=1
+      - name: Verify both digests and time identical ARM64 binaries
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/u-boot"
+          make -s qemu_arm64_defconfig
+          scripts/config --enable CMD_HASH --enable HASH_VERIFY
+          echo '### Two U-Boot SHA-256 calls on 8,354,304 and 10,865,152 bytes' >> "$GITHUB_STEP_SUMMARY"
+          echo 'One warm-up and 20 samples per row. Timing excludes input setup and OpenSSL comparisons.' >> "$GITHUB_STEP_SUMMARY"
+          echo >> "$GITHUB_STEP_SUMMARY"
+          echo '| Implementation | Execution | p50 ms | p95 ms |' >> "$GITHUB_STEP_SUMMARY"
+          echo '| --- | --- | ---: | ---: |' >> "$GITHUB_STEP_SUMMARY"
+          for variant in compact unrolled armv8; do
+            case "$variant" in
+              unrolled) scripts/config --disable SHA256_SMALLER ;;
+              armv8) patch -p1 --fuzz=0 < "$GITHUB_WORKSPACE/platform/uboot/sha256.patch" ;;
+            esac
+            make -s olddefconfig
+            if [[ "$variant" == compact ]]; then
+              grep -Fx CONFIG_SHA256_SMALLER=y .config
+            else
+              grep -Fx '# CONFIG_SHA256_SMALLER is not set' .config
+            fi
+            make -s -j2 lib/string.o lib/sha256_common.o lib/mbedtls/ arch/arm/cpu/armv8/sha256_ce_{glue,core}.o
+            # Keep U-Boot's own memory routines private to the hash.
+            ld -r --gc-sections -u sha256_csum_wd -o hash.o lib/{string,sha256_common}.o \
+              lib/mbedtls/sha256.o lib/mbedtls/external/mbedtls/library/{sha256,platform_util}.o \
+              arch/arm/cpu/armv8/sha256_ce_{glue,core}.o
+            objcopy --keep-global-symbol=sha256_csum_wd hash.o
+            gcc -O2 -Wall -Wextra -Werror -no-pie -Wl,--gc-sections \
+              "$GITHUB_WORKSPACE/tests/sha256/measure.c" hash.o -lcrypto -o measure
+            nm measure > symbols
+            if [[ "$variant" == armv8 ]]; then
+              grep -w sha256_armv8_ce_process symbols
+            elif grep -w sha256_armv8_ce_process symbols; then
+              exit 1
+            fi
+            native=$(./measure)
+            emulated=$(qemu-aarch64 -cpu cortex-a57 ./measure)
+            echo "| $variant | Native | $native |" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "| $variant | QEMU user | $emulated |" | tee -a "$GITHUB_STEP_SUMMARY"
+          done

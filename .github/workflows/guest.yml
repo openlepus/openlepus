@@ -253,9 +253,9 @@ jobs:
         if: steps.uboot.outputs.compiler != ''
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          key: uboot-c-v1-ubuntu24-${{ runner.arch }}-${{ matrix.suite }}-${{ steps.uboot.outputs.compiler }}-${{ hashFiles('tools/rescue.sh', 'tools/uboot-cc.sh', 'platform/uboot/**') }}
+          key: uboot-c-v1-ubuntu24-${{ runner.arch }}-${{ matrix.suite }}-${{ steps.uboot.outputs.compiler }}-${{ hashFiles('tools/rescue.sh', 'tools/uboot.sha256', 'tools/uboot-cc.sh', 'platform/uboot/**') }}
           restore-keys: |
-            uboot-c-v1-ubuntu24-${{ runner.arch }}-rescue-${{ steps.uboot.outputs.compiler }}-${{ hashFiles('tools/rescue.sh', 'tools/uboot-cc.sh', 'platform/uboot/**') }}
+            uboot-c-v1-ubuntu24-${{ runner.arch }}-rescue-${{ steps.uboot.outputs.compiler }}-${{ hashFiles('tools/rescue.sh', 'tools/uboot.sha256', 'tools/uboot-cc.sh', 'platform/uboot/**') }}
           path: ${{ runner.temp }}/uboot-ccache
       - name: Count object cache hits for this run
         if: steps.uboot.outputs.compiler != ''

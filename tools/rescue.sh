@@ -22,7 +22,8 @@ trap 'rm -rf "$out"' EXIT
 fetch_source() {
   tools/lib/download.sh "$cache/$1" "$3" "$2"
 }
-fetch_source u-boot.tar.gz https://codeload.github.com/u-boot/u-boot/tar.gz/5508406582f6f7120dce0c4b3059819a41788db2 9af5655e09851ece729f4bcdf36ab0c3617dbbbd2ea9f54afa3e1b01b1d589d9
+read -r uboot_digest uboot_url < tools/uboot.sha256
+fetch_source u-boot.tar.gz "$uboot_url" "$uboot_digest"
 mkdir -p "$out"/{shared,lwip,u-boot,obj}
 cp -r libs/model/{moon.mod,rescue} "$out/shared/"
 tar -C "$out/u-boot" -xzf "$cache/u-boot.tar.gz" --strip-components=1
@@ -76,6 +77,10 @@ if [[ -n ${OPENLEPUS_UBOOT_CCACHE:-} ]]; then
 fi
 "${build[@]}" qemu_arm64_defconfig
 if [[ $target == direct || $target == recovery ]]; then
+  # The default Mbed TLS path bypasses U-Boot's ARMv8 SHA-256 transform.
+  # Keep the unrolled C implementation for CPUs without SHA2 instructions.
+  patch -p1 --fuzz=0 < "$root/platform/uboot/sha256.patch"
+  scripts/config --disable SHA256_SMALLER
   cp "$root/platform/uboot/olmedia.c" cmd/
   echo 'obj-y += olmedia.o' >> cmd/Makefile
   cat "$root/platform/uboot/ab.env" >> board/emulation/qemu-arm/qemu-arm.env
