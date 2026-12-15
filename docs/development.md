@@ -83,11 +83,11 @@ Review changes to `pkg.generated.mbti` after checking both targets. The compiler
 
 ### MoonBit coverage
 
-The [README badge](coverage.svg) shows the percentage of [MoonBit branch points](https://docs.moonbitlang.com/en/latest/toolchain/moon/coverage.html) exercised by the workspace tests. Each branch counts once, even if both Native and Wasm-GC execute it. Open a [CI run](https://github.com/openlepus/openlepus/actions/workflows/ci.yml) to see the results by module in its summary.
+The [README badge](https://coveralls.io/github/openlepus/openlepus?branch=main) tracks **line coverage** on `main`. [MoonBit](https://docs.moonbitlang.com/en/latest/toolchain/moon/coverage.html) exports line counts for Coveralls and measures **branch coverage** in its own reports. One line can contain several branches. The [CI summary](https://github.com/openlepus/openlepus/actions/workflows/ci.yml) shows both totals and breaks down branch coverage by module. Shared branches count once across Native and Wasm-GC.
 
-Run `moon run tools/coverage.mbtx` from the repository root. The [tool](../tools/coverage.mbtx) clears previous coverage logs, tests both targets once with `--enable-coverage` and reads the SDK's `full_summary` report. If the percentage changes, commit the updated `docs/coverage.svg` with your code. CI runs `moon run tools/coverage.mbtx -- --check` to verify the badge. There is no minimum percentage.
+Run `moon run tools/coverage.mbtx` from the repository root and open `_build/coverage/index.html` for a file-by-file view. Keep this report local because it includes source code. The [tool](../tools/coverage.mbtx) runs both targets once with `--enable-coverage` and reads only their traces and fresh logs in `_build/coverage-tests`. CI uses `--ci` to skip HTML. No badge file needs to be committed.
 
-For a local file-by-file view, run `moon coverage report -f html -o _build/coverage` after the tests and open `_build/coverage/index.html`. Keep this report local because it includes source code.
+CI skips uploads for private repositories, forks and pull requests. Once the upstream repository is public, enable it in [Coveralls Add Repos](https://coveralls.io/repos/new). The [CI workflow](../.github/workflows/ci.yml) attempts the first upload when the repository becomes public and refreshes the badge on pushes to `main`. To retry after activation, select **Run workflow** on `main`. The upload uses the workflow's read-only GitHub token. The badge can show `unknown` before the first successful upload.
 
 Chrome and ARM64 system tests run separately. For example, a forwarding path can pass in QEMU and still show zero hits in this report. The measurement covers only the [workspace](../moon.work) modules and excludes the separate firmware builds.
 

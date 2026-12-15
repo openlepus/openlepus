@@ -4,6 +4,7 @@ import {
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/process",
   "moonbitlang/core/env",
+  "moonbitlang/core/json",
   "moonbitlang/core/string",
 }
 ----
@@ -53,7 +54,7 @@ async fn module_root(source : StringView) -> String {
 ///|
 /// full_summary includes fully covered files. The SDK has already merged the
 /// Native and Wasm-GC hits for each shared source file.
-async fn summarize(report : String) -> (String, String) {
+async fn summarize(report : String, lines : Points) -> String {
   let modules : Map[String, Points] = Map([])
   guard report.trim().rev_split_once("\n") is Some((files, last)) &&
     last.strip_prefix("Total: ") is Some(counts) else {
@@ -79,11 +80,14 @@ async fn summarize(report : String) -> (String, String) {
   guard total > 0 && expected == { hit, total, } else {
     fail("Missing or inconsistent MoonBit branch coverage")
   }
-  let percent = expected.percent()
   let rows = [
-    "### MoonBit branch coverage · \{percent} (\{hit}/\{total})",
+    "### MoonBit coverage",
     "",
-    "| Workspace module | Covered / total | Coverage |",
+    "Line coverage (Coveralls) · \{lines.percent()} (\{lines.hit}/\{lines.total})",
+    "",
+    "Branch coverage · \{expected.percent()} (\{hit}/\{total})",
+    "",
+    "| Workspace module | Covered / total branches | Branch coverage |",
     "| --- | ---: | ---: |",
   ]
   let roots = modules.keys().to_array()
@@ -98,65 +102,121 @@ async fn summarize(report : String) -> (String, String) {
   rows.push(
     "Native and Wasm-GC unit tests combined. Shared branches count once. Chrome and ARM64 system tests run separately.",
   )
-  (percent, rows.join("\n") + "\n")
+  rows.join("\n") + "\n"
 }
 
 ///|
-fn badge(percent : String) -> String {
-  (
-    $|<svg xmlns="http://www.w3.org/2000/svg" width="184" height="20" role="img" aria-label="MoonBit coverage \{percent}">
-    $|  <title>MoonBit branch coverage \{percent}</title>
-    $|  <rect width="184" height="20" rx="4" fill="#3432e8"/>
-    $|  <path fill="#343840" d="M4 0h124v20H4a4 4 0 0 1-4-4V4a4 4 0 0 1 4-4Z"/>
-    $|  <g fill="white" text-anchor="middle" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11">
-    $|    <text x="64" y="14">MoonBit coverage</text>
-    $|    <text x="156" y="14">\{percent}</text>
-    $|  </g>
-    $|</svg>
-  ) +
-  "\n"
+/// Coveralls represents lines without a coverage point as null.
+fn line_counts(report : Json) -> Points raise {
+  guard report is { "source_files": Array(files), .. } else {
+    fail("Missing Coveralls source files")
+  }
+  let mut hit = 0
+  let mut total = 0
+  for file in files {
+    guard file is { "coverage": Array(lines), .. } else {
+      fail("Missing Coveralls line counts")
+    }
+    for line in lines {
+      match line {
+        Null => continue
+        Number(n, ..) if n >= 0 => {
+          total += 1
+          if n > 0 {
+            hit += 1
+          }
+        }
+        _ => fail("Invalid Coveralls line count")
+      }
+    }
+  }
+  guard total > 0 else { fail("Empty Coveralls report") }
+  { hit, total, }
+}
+
+///|
+/// Without explicit inputs the SDK searches the whole checkout, including
+/// ignored directories that can contain other instrumented worktrees.
+async fn report_inputs(build : String) -> Array[String] {
+  let inputs = []
+  for target in ["native", "wasm-gc"] {
+    let before = inputs.length()
+    @fs.walk("\{build}/\{target}/debug/test", (dir, entries) => {
+      for name in entries {
+        if name.has_suffix(".trace.source") {
+          inputs.push("\{dir}/\{name}")
+        }
+      }
+    })
+    guard inputs.length() > before else {
+      fail("Missing \{target} coverage traces")
+    }
+  }
+  let traces = inputs.length()
+  for name in @fs.readdir(build) {
+    if name.has_prefix("moonbit_coverage_") && name.has_suffix(".txt") {
+      inputs.append(["--runtime-log", "\{build}/\{name}"])
+    }
+  }
+  guard inputs.length() > traces else { fail("Missing coverage logs") }
+  inputs
 }
 
 ///|
 async fn main {
-  let check = match @env.args() {
-    [_] => false
-    [_, "--check"] => true
-    _ => fail("Usage: moon run tools/coverage.mbtx [-- --check]")
-  }
   fn moon(args : Array[String]) -> @process.Cmd {
     @process.Cmd("moon", args, accepted_exit_code=code => code == 0)
   }
-  moon(["coverage", "clean"]).run() |> ignore
+  fn report(
+    inputs : Array[String],
+    format : String,
+    options : Array[String],
+  ) -> @process.Cmd {
+    moon(["coverage", "report", "-f", format, ..options, ..inputs])
+  }
+  let build = "_build/coverage-tests"
+  let html = match @env.args() {
+    [_] => true
+    [_, "--ci"] => false
+    [_, "--upload"] => {
+      report(report_inputs(build), "coveralls", ["--send-to", "coveralls"]).run()
+      |> ignore
+      return
+    }
+    _ => fail("Usage: moon run tools/coverage.mbtx [-- --ci|--upload]")
+  }
+  moon(["coverage", "--target-dir", build, "clean"]).run() |> ignore
   moon([
-    "test", "--target", "native,wasm-gc", "--enable-coverage", "--deny-warn",
+    "test", "--target-dir", build, "--target", "native,wasm-gc", "--enable-coverage",
+    "--deny-warn",
   ]).run()
   |> ignore
-  let result = moon(["coverage", "report", "-f", "full_summary"]).run(
-    stdout=Collect,
-  )
-  let (percent, summary) = summarize(result.stdout_text())
+  let inputs = report_inputs(build)
+  let result = report(inputs, "full_summary", []).run(stdout=Collect)
+  let path = "\{build}/coveralls.json"
+  report(inputs, "coveralls", ["-o", path]).run() |> ignore
+  let lines = line_counts(@json.parse(@fs.read_text(path)))
+  let summary = summarize(result.stdout_text(), lines)
   println(summary)
   if @env.get_env_var("GITHUB_STEP_SUMMARY") is Some(path) {
     @fs.write_text(path, summary, append=true)
   }
-  let path = "docs/coverage.svg"
-  let svg = badge(percent)
-  if check {
-    guard @fs.read_text(path) == svg else {
-      fail(
-        "Refresh the README badge with `moon run tools/coverage.mbtx` and commit \{path}",
-      )
-    }
-  } else {
-    @fs.write_text(path, svg)
+  if html {
+    report(inputs, "html", ["-o", "_build/coverage"]).run() |> ignore
+    println("Open _build/coverage/index.html for the per-file report.")
   }
 }
 
 ///|
 async test "coverage weights branch points and includes fully covered files" {
   // Standalone script tests run from tools/.
-  let (percent, summary) = summarize(
+  let lines = line_counts({
+    "source_files": [
+      { "name": "a.mbt", "coverage": [null, 0, 3, null] },
+      { "name": "b.mbt", "coverage": [0, 0] },
+    ],
+  })
+  let summary = summarize(
     (
       #|../libs/model/boot.mbt: 1/1
       #|../libs/model/ui/card.mbt: 1/1
@@ -164,21 +224,59 @@ async test "coverage weights branch points and includes fully covered files" {
       #|../apps/dashboard/main.mbt: 0/1
       #|Total: 2/3
     ),
+    lines,
   )
-  assert_eq(percent, "66.7%")
+  assert_true(summary.contains("Line coverage (Coveralls) · 25.0% (1/4)"))
+  assert_true(summary.contains("Branch coverage · 66.7% (2/3)"))
   assert_true(summary.contains("`../libs/model` | 2/2 | 100.0%"))
   assert_true(summary.contains("0/1 | 0.0%"))
-  assert_true(badge(percent).contains(">66.7%</text>"))
 }
 
 ///|
-async test "incomplete or invalid data cannot produce a badge" {
+async test "incomplete or invalid reports cannot produce a summary" {
   for
     report in [
       "", "../libs/model/boot.mbt: 1/2", "../libs/model/boot.mbt: 0/0\nTotal: 0/0",
       "../libs/model/boot.mbt: 2/1\nTotal: 2/1", "../libs/model/boot.mbt: 1/2\nTotal: 1/3",
     ] {
-    let result = Some(summarize(report)) catch { _ => None }
+    let result = Some(summarize(report, { hit: 1, total: 1, })) catch {
+      _ => None
+    }
     assert_true(result is None)
   }
+  let invalid : Array[Json] = [
+    { "source_files": [] },
+    { "source_files": [{ "coverage": [null] }] },
+    { "source_files": [{ "coverage": [1, -1] }] },
+  ]
+  for report in invalid {
+    let result = Some(line_counts(report)) catch { _ => None }
+    assert_true(result is None)
+  }
+}
+
+///|
+async test "report inputs stay within the current coverage run" {
+  let root = @fs.tmpdir(prefix="openlepus-coverage")
+  defer @fs.remove(root, recursive=true)
+  let build = "\{root}/tests"
+  @fs.write_text("\{root}/moonbit_coverage_other.txt", "")
+  @fs.write_text("\{root}/other.trace.source", "")
+  for target in ["native", "wasm-gc"] {
+    let dir = "\{build}/\{target}/debug/test/model"
+    @fs.mkdir(dir, recursive=true)
+    @fs.write_text("\{dir}/model.trace.source", "")
+  }
+  let missing = Some(report_inputs(build)) catch { _ => None }
+  assert_true(missing is None)
+  @fs.write_text("\{build}/moonbit_coverage_current.txt", "")
+  assert_eq(report_inputs(build), [
+    "\{build}/native/debug/test/model/model.trace.source",
+    "\{build}/wasm-gc/debug/test/model/model.trace.source",
+    "--runtime-log",
+    "\{build}/moonbit_coverage_current.txt",
+  ])
+  @fs.remove("\{build}/wasm-gc/debug/test/model/model.trace.source")
+  let incomplete = Some(report_inputs(build)) catch { _ => None }
+  assert_true(incomplete is None)
 }
