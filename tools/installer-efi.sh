@@ -5,13 +5,13 @@ for pkg in proton_rsa proton_pki; do
   unzip -q "$cache/$pkg.zip" -d "$out/$pkg"
 done
 cp -r apps/rescue/installer tests/media-test "$out/"
-python3 tools/provision.py _build/direct/provision "$out"
+python3 tools/provision.py "$build_dir/direct/provision" "$out"
 echo 'members = ["./installer","./media-test","./shared","./proton_rsa","./proton_pki"]' > "$out/moon.work"
 moon -C "$out" fmt --check installer media-test
 cc+=(-DOPENLEPUS_INSTALL -I"$out" -Iplatform/efi/port)
 if [[ $target == media-test ]]; then
-  moon -C "$out" build media-test --target native --release --deny-warn
-  build=$out/_build/native/release/build/openlepus/media_test
+  moon -C "$out" build --target-dir "$out/target" media-test --target native --release --deny-warn
+  build=$out/target/native/release/build/openlepus/media_test
   cc+=(-DOPENLEPUS_MEDIA_TEST)
   for src in "$build/media_test.c" platform/efi/rescue/{runtime,bytes,media}.c tests/media-test/fixture.c; do
     "${cc[@]}" -c "$src" -o "$out/obj/$(basename "$src" .c).obj"

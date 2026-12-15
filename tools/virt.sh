@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. tools/lib/build-dir.sh
 
 port=${1-8787}
 ram=${2-512}
@@ -11,8 +12,8 @@ if (( $# > 2 )) || [[ ! $port =~ ^0*[0-9]{1,5}$ || ! $ram =~ ^0*[0-9]{1,4}$ ]] |
 fi
 port=$((10#$port))
 ram=$((10#$ram))
-kernel=_build/kernel/out/arch/arm64/boot/Image
-archive=_build/kernel/initramfs.cpio
+kernel=$build_dir/kernel/out/arch/arm64/boot/Image
+archive=$build_dir/kernel/initramfs.cpio
 if [[ ! -f $kernel || ! -f $archive ]]; then
   echo "Build the kernel and guest archive first (see docs/testing.md)" >&2
   exit 1

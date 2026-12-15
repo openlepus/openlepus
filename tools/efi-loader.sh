@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-out=_build/efi
+. tools/lib/build-dir.sh
+out=$build_dir/efi
 mkdir -p "$out"
 home=${MOON_HOME:-$HOME/.moon}
 core=$home/lib/core/_build/native/release/bundle

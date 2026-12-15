@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chromium } from "playwright-core";
+import { buildPath } from "./artifacts.mjs";
 
 // Load the generated system page and real Wasm client. No request reaches
 // a router. Deterministic observations keep the clock independent of Chrome.
@@ -18,9 +19,9 @@ async function dashboard(t, browser, language, {radioOnly = false} = {}) {
     assert.deepEqual(errors, []);
   });
   const files = new Map([
-    ["/", "_build/pages/system-" + language + ".html"],
-    ["/style.css", "_build/pages/style.css"],
-    ["/web.wasm", "_build/wasm-gc/debug/build/openlepus/dashboard/dashboard.wasm"],
+    ["/", buildPath(`pages/system-${language}.html`)],
+    ["/style.css", buildPath("pages/style.css")],
+    ["/web.wasm", buildPath("wasm-gc/debug/build/openlepus/dashboard/dashboard.wasm")],
   ]);
   for (const name of ["bridge.js", "transfer.js", "mark.webp", "gateway.webp", "icons.svg"])
     files.set("/" + name, "apps/dashboard/public/" + name);

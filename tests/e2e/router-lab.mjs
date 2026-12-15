@@ -8,12 +8,13 @@ import { request } from "node:https";
 import { createInterface } from "node:readline";
 import { chromium } from "playwright-core";
 import { loopbackPort } from "./loopback.mjs";
+import { buildPath } from "./artifacts.mjs";
 
 export const efiFirmware = process.env.OPENLEPUS_EFI;
 export const direct = process.env.OPENLEPUS_UBOOT;
 assert(!(direct && efiFirmware));
 export const firmware = direct || efiFirmware;
-export const images = direct ? "_build/direct" : "_build/efi";
+export const images = buildPath(direct ? "direct" : "efi");
 export const browserInstall = direct && process.env.OPENLEPUS_BROWSER_INSTALL;
 const quick = !firmware && process.env.OPENLEPUS_TEST_MODE === "quick";
 
@@ -42,7 +43,7 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup} = 
     "-nodefaults", "-no-user-config", "-display", "none", "-monitor", "none",
     "-serial", "stdio", "-device", "virtio-rng-device"];
   if (onboard) args.push("-bios", firmware);
-  else args.push("-kernel", "_build/kernel/out/arch/arm64/boot/Image", "-initrd", role === "router" ? "_build/admin/router.cpio" : "_build/lab.cpio",
+  else args.push("-kernel", buildPath("kernel/out/arch/arm64/boot/Image"), "-initrd", role === "router" ? buildPath("admin/router.cpio") : buildPath("lab.cpio"),
     "-append", "console=ttyAMA0 earlycon=pl011,0x09000000 rdinit=/init OPENLEPUS_STATION=verify OPENLEPUS_ROLE=" + role +
       (quick && role === "router" ? " OPENLEPUS_TRIAL=quick" : "") +
       (radios === undefined ? "" : " mac80211_hwsim.radios=" + radios));
@@ -186,8 +187,8 @@ async function initialHealth(page, services) {
 }
 
 export async function admin(t, port, {services = allServices, router} = {}) {
-  const ca = await readFile("_build/admin/server.crt");
-  const password = (await readFile("_build/admin/password", "utf8")).trim();
+  const ca = await readFile(buildPath("admin/server.crt"));
+  const password = (await readFile(buildPath("admin/password"), "utf8")).trim();
   const origin = "https://127.0.0.1:" + port;
   function check(path, method, auth) {
     return new Promise((resolve, reject) => {
@@ -229,7 +230,7 @@ export async function admin(t, port, {services = allServices, router} = {}) {
 
 export async function secondAdmin(page) {
   const origin = new URL(page.url()).origin;
-  const password = (await readFile("_build/admin/password","utf8")).trim();
+  const password = (await readFile(buildPath("admin/password"),"utf8")).trim();
   const other = await page.context().browser().newPage({
     locale: "en-GB", httpCredentials: { username:"admin", password, origin },
     viewport: { width:390, height:844 },

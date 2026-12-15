@@ -7,6 +7,11 @@ import {
 ----
 
 ///|
+let build_dir : String = @env.get_env_var("OPENLEPUS_BUILD_DIR")
+  .filter(p => !p.is_empty())
+  .unwrap_or("_build")
+
+///|
 async fn run(
   command : String,
   args : Array[String],
@@ -71,7 +76,7 @@ async fn unpack(
   name : String,
   digest : String,
 ) -> Unit {
-  let path = "_build/" + name
+  let path = "\{build_dir}/\{name}"
   run("tools/lib/download.sh", [
     path,
     digest,
@@ -97,6 +102,7 @@ async fn main {
     @fs.realpath(args[1]).strip_suffix("/bin/moon") is Some(sdk) else {
     fail("Usage: moon run tools/arm64.mbtx -- /path/to/bin/moon [guest]")
   }
+  @fs.mkdir(build_dir, recursive=true, allow_existing=true)
   let temp = @fs.tmpdir(prefix="openlepus-core")
   defer @fs.remove(temp, recursive=true)
   let root = temp + "/sysroot"
@@ -113,13 +119,15 @@ async fn main {
     "ff1324e262bae2c3aad685c2ed52bd531ab0a2a337a0fe35c3b720947d55b2ba",
   )
   prepare_core(sdk.to_owned(), temp)
-  let dashboard = ["build", "apps/dashboard", "--target", "wasm-gc"]
+  let dashboard = [
+    "build", "apps/dashboard", "--target", "wasm-gc", "--target-dir", build_dir,
+  ]
   if guest {
     dashboard.push("--release")
   }
   run("moon", dashboard)
   // Moon selects the matching archiver from the compiler's basename.
-  let cc = @fs.realpath("_build") + "/aarch64-linux-musl-clang"
+  let cc = @fs.realpath(build_dir) + "/aarch64-linux-musl-clang"
   run("cp", ["tools/arm64cc.sh", cc])
   let programs = if guest {
     [
@@ -135,7 +143,11 @@ async fn main {
     build.push("apps/" + pkg)
   }
   build.append([
-    "--target", "native", "--release", "--target-dir", "_build/aarch64/clang",
+    "--target",
+    "native",
+    "--release",
+    "--target-dir",
+    "\{build_dir}/aarch64/clang",
   ])
   run("moon", build, env={
     "MOON_TOOLCHAIN_ROOT": temp,
@@ -145,19 +157,25 @@ async fn main {
   for (pkg, binary, file) in programs {
     run("llvm-strip", [
       "-o",
-      "_build/aarch64/" + file,
-      "_build/aarch64/clang/native/release/build/openlepus/" +
-      pkg +
-      "/" +
-      binary +
-      ".exe",
+      "\{build_dir}/aarch64/\{file}",
+      "\{build_dir}/aarch64/clang/native/release/build/openlepus/\{pkg}/\{binary}.exe",
     ])
   }
   if guest {
-    run("moon", ["run", "apps/manager/build_pages", "--target", "native"])
-    run("_build/kernel/out/usr/gen_init_cpio", [
-      "-t", "0", "-o", "_build/kernel/initramfs.cpio", "_build/pages/initramfs.list",
+    run("moon", [
+      "run", "apps/manager/build_pages", "--target", "native", "--target-dir", build_dir,
     ])
-    println("Guest archive: _build/kernel/initramfs.cpio")
+    run(
+      "\{build_dir}/kernel/out/usr/gen_init_cpio",
+      [
+        "-t",
+        "0",
+        "-o",
+        "\{build_dir}/kernel/initramfs.cpio",
+        "\{build_dir}/pages/initramfs.list",
+      ],
+      env={ "OPENLEPUS_BUILD_DIR": build_dir },
+    )
+    println("Guest archive: \{build_dir}/kernel/initramfs.cpio")
   }
 }

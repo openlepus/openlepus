@@ -7,10 +7,11 @@ import { execFileSync } from "node:child_process";
 import { createHash, generateKeyPairSync, sign, verify } from "node:crypto";
 import { mkdtempSync, openSync, closeSync, readFileSync, writeFileSync,
   writeSync, readSync, truncateSync, rmSync } from "node:fs";
+import { buildPath } from "./artifacts.mjs";
 
 const dir = mkdtempSync("/tmp/openlepus-media-");
 test.after(() => rmSync(dir,{recursive:true,force:true}));
-const base = "_build/direct/";
+const base = buildPath("direct") + "/";
 const factory = readFileSync(base+"factory.olst");
 const upgrade = readFileSync(base+"test-2.olst");
 const key = readFileSync(base+"signing.pem");
@@ -48,7 +49,7 @@ function run(disks, bundle, action, code, interrupt=0) {
   writeFileSync(input,Buffer.concat([header,bundle]));
   const args = ["-machine","virt,acpi=off","-cpu","cortex-a57","-accel","tcg","-m","512",
     "-nodefaults","-display","none","-serial","stdio","-monitor","none","-no-reboot",
-    "-bios","_build/media-test.bin","-device","virtio-rng-device",
+    "-bios",buildPath("media-test.bin"),"-device","virtio-rng-device",
     "-device","loader,file="+input+",addr=0x48000000,force-raw=on"];
   for (const [i,path] of disks.entries()) {
     args.push("-drive","file="+path+",format=raw,if=none,id=d"+i,

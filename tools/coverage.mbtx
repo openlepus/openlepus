@@ -174,7 +174,10 @@ async fn main {
   ) -> @process.Cmd {
     moon(["coverage", "report", "-f", format, ..options, ..inputs])
   }
-  let build = "_build/coverage-tests"
+  let build_dir = @env.get_env_var("OPENLEPUS_BUILD_DIR")
+    .filter(p => !p.is_empty())
+    .unwrap_or("_build")
+  let build = "\{build_dir}/coverage-tests"
   let html = match @env.args() {
     [_] => true
     [_, "--ci"] => false
@@ -202,8 +205,8 @@ async fn main {
     @fs.write_text(path, summary, append=true)
   }
   if html {
-    report(inputs, "html", ["-o", "_build/coverage"]).run() |> ignore
-    println("Open _build/coverage/index.html for the per-file report.")
+    report(inputs, "html", ["-o", "\{build_dir}/coverage"]).run() |> ignore
+    println("Open \{build_dir}/coverage/index.html for the per-file report.")
   }
 }
 

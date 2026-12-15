@@ -9,6 +9,11 @@ import {
 ----
 
 ///|
+let build_dir : String = @env.get_env_var("OPENLEPUS_BUILD_DIR")
+  .filter(p => !p.is_empty())
+  .unwrap_or("_build")
+
+///|
 enum Role {
   Router
   Upstream
@@ -63,12 +68,12 @@ fn machine(role : Role, dir : String, port : Int32) -> Array[String] {
   } else {
     args.append([
       "-kernel",
-      "_build/kernel/out/arch/arm64/boot/Image",
+      "\{build_dir}/kernel/out/arch/arm64/boot/Image",
       "-initrd",
       if router {
-        "_build/admin/router.cpio"
+        "\{build_dir}/admin/router.cpio"
       } else {
-        "_build/lab.cpio"
+        "\{build_dir}/lab.cpio"
       },
       "-append",
       "quiet console=ttyAMA0 rdinit=/init OPENLEPUS_ROLE=" + name,
@@ -85,9 +90,9 @@ fn machine(role : Role, dir : String, port : Int32) -> Array[String] {
   }
   if router {
     let disk = if efi_firmware is Some(_) {
-      "_build/efi/board.img"
+      "\{build_dir}/efi/board.img"
     } else {
-      "_build/wired.img"
+      "\{build_dir}/wired.img"
     }
     args.append([
       "-drive",
@@ -113,25 +118,28 @@ async fn main {
   guard args.length() <= 2 && port >= 1024 && port <= 65535 else {
     fail("usage: wired.mbtx [port]")
   }
-  guard @fs.exists("_build/admin/router.cpio") && @fs.exists("_build/lab.cpio") else {
+  guard @fs.exists("\{build_dir}/admin/router.cpio") &&
+    @fs.exists("\{build_dir}/lab.cpio") else {
     fail("Build both lab archives first")
   }
   let dir = @fs.tmpdir(prefix="openlepus-wired")
   defer @fs.remove(dir, recursive=true)
   if @env.get_env_var("OPENLEPUS_EFI") is Some(path) {
-    guard @fs.exists(path) && @fs.exists("_build/efi/board.img") else {
+    guard @fs.exists(path) && @fs.exists("\{build_dir}/efi/board.img") else {
       fail(
-        "Check EFI firmware path and copy the factory or recovery image to _build/efi/board.img",
+        "Check EFI firmware path and copy the factory or recovery image to \{build_dir}/efi/board.img",
       )
     }
-  } else if !@fs.exists("_build/wired.img") {
+  } else if !@fs.exists("\{build_dir}/wired.img") {
     @process.run("mkfs.ext4", ["-q", "-F", dir + "/state", "24M"], accepted_exit_code=c => {
       c == 0
     })
     |> ignore
-    @process.run("cp", ["--no-clobber", dir + "/state", "_build/wired.img"], accepted_exit_code=c => {
-      c == 0
-    })
+    @process.run(
+      "cp",
+      ["--no-clobber", dir + "/state", "\{build_dir}/wired.img"],
+      accepted_exit_code=c => c == 0,
+    )
     |> ignore
   }
   @async.with_task_group(group => {
@@ -159,10 +167,10 @@ async fn main {
       |> ignore
     }
     println(
-      "https://127.0.0.1:\{port}/  admin  password file: _build/admin/password",
+      "https://127.0.0.1:\{port}/  admin  password file: \{build_dir}/admin/password",
     )
     println(
-      "Verify _build/admin/server.crt before connecting. Type poweroff to stop.",
+      "Verify \{build_dir}/admin/server.crt before connecting. Type poweroff to stop.",
     )
     router.wait() |> ignore
   })

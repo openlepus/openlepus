@@ -11,6 +11,7 @@ import { recover, watchWrites } from "./recovery.mjs";
 import {
   admin, boot, browserInstall, connectLab, direct, efiFirmware, firmware, images, localizedError, secondAdmin,
 } from "./router-lab.mjs";
+import { buildPath } from "./artifacts.mjs";
 
 assert(firmware, "Select OPENLEPUS_EFI or OPENLEPUS_UBOOT for the firmware suite");
 
@@ -56,8 +57,8 @@ async function interruptUpdate(page, en, router, image, upload) {
   const block = 131072;
   const prefix = 768 + 32 * Math.ceil((bytes.length - 768) / (block + 32));
   const origin = new URL(page.url()).origin;
-  const auth = "admin:" + (await readFile("_build/admin/password","utf8")).trim();
-  const ca = await readFile("_build/admin/server.crt");
+  const auth = "admin:" + (await readFile(buildPath("admin/password"),"utf8")).trim();
+  const ca = await readFile(buildPath("admin/server.crt"));
   const records = await region(image,4096,1536);
   const base = 97*1048576;
   const untouched = await region(image,base+block,block);

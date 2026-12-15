@@ -1,0 +1,4 @@
+file /etc/admin.crt ${LAB_ROOT}/admin/server.crt 0644 0 0
+file /etc/admin.key ${LAB_ROOT}/admin/server.key 0600 0 0
+file /etc/admin.users ${LAB_ROOT}/admin/users 0400 65534 65534
+file /run/wifi/initial ${LAB_ROOT}/admin/wireless 0600 0 0

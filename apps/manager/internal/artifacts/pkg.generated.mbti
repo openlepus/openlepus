@@ -1,0 +1,13 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "openlepus/manager/internal/artifacts"
+
+// Values
+pub fn path(String) -> String
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

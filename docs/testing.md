@@ -4,6 +4,8 @@ Use the [development environment](development.md) on x86-64 Linux. The lab uses 
 
 ## Build the guests
 
+The paths below assume the [default build directory](development.md#build-directory). To move the lab, set `OPENLEPUS_BUILD_DIR` before building and keep it set for the tests.
+
 Install Clang, LLD, llvm-strip, GNU Make, binutils, tar, xz, patch, bc, bison, flex, OpenSSL, libelf and OpenSSL development headers, e2fsprogs and a browser test environment. The [system workflow](../.github/workflows/guest.yml) lists the Ubuntu packages for the lab and firmware builds. First builds download source archives and target packages.
 
 ```sh
@@ -17,14 +19,15 @@ npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
 - [QEMU setup](../tools/setup-qemu.sh) checks the [package hashes](../tools/qemu.sha256) and installs the emulator under `_build/qemu/`. It leaves the system emulator in place.
 - The [kernel build](../tools/kernel.sh) checks the Linux archives and builds 6.18.67 with the [virtual board configuration](../platform/boards/virt/linux.config). Reduce `JOBS` on a small host.
 - The [cross build](../tools/arm64.mbtx) produces static ARM64 executables, a release Wasm-GC dashboard, [pre-rendered guest pages](../apps/manager/build_pages/) and `_build/kernel/initramfs.cpio`. A temporary copy of the SDK core uses the portable WebSocket handshake digest for static linking. The installed SDK stays unchanged.
-- The [lab packager](../tools/lab.sh) verifies the [target packages](../platform/linux/lab.sha256) and creates separate archives for the router and its peers. Each successful build replaces the lab credentials and two-day certificate. Stop guests first, then rebuild any dependent [firmware images](firmware.md). Keep the entire `_build/` directory private.
+- The [lab packager](../tools/lab.sh) verifies the [target packages](../platform/linux/lab.sha256) and creates separate archives for the router and its peers. Each successful build replaces the lab credentials and two-day certificate. Stop guests first, then rebuild any dependent [firmware images](firmware.md). Keep the entire build directory private.
 
 ## Open a session
 
 Set the emulator path in the current shell. For a single guest with a read-only dashboard, run the following commands.
 
 ```sh
-export PATH="$PWD/_build/qemu/bin:$PATH"
+. tools/lib/build-dir.sh
+export PATH="$build_dir/qemu/bin:$PATH"
 tools/virt.sh 8787 256
 ```
 
@@ -33,7 +36,7 @@ Visit [the guest dashboard](http://127.0.0.1:8787/). The last argument is guest 
 For the complete lab, keep the same path and start the [three guests](../tools/wired.mbtx).
 
 ```sh
-openssl x509 -in _build/admin/server.crt -noout -fingerprint -sha256
+openssl x509 -in "$build_dir/admin/server.crt" -noout -fingerprint -sha256
 moon run tools/wired.mbtx -- 9443
 ```
 

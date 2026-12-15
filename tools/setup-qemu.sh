@@ -2,8 +2,9 @@
 # Install a private ARM64 system emulator without changing the system packages.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. tools/lib/build-dir.sh
 [[ $(uname -sm) == "Linux x86_64" ]] || { echo "Expected Linux x86_64" >&2; exit 1; }
-root="$PWD/_build/qemu"
+root="$build_dir/qemu"
 mkdir -p "$root/debs" "$root/bin"
 mirror=${DEBIAN_MIRROR:-https://deb.debian.org/debian}
 while read -r hash path; do

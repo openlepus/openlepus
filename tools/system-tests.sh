@@ -3,7 +3,8 @@
 set -euo pipefail
 unset OPENLEPUS_EFI OPENLEPUS_UBOOT OPENLEPUS_BROWSER_INSTALL
 cd "$(dirname "$0")/.."
-images=(_build/kernel/out/arch/arm64/boot/Image _build/{kernel/initramfs,lab,admin/router}.cpio)
+. tools/lib/build-dir.sh
+images=("$build_dir/kernel/out/arch/arm64/boot/Image" "$build_dir"/{kernel/initramfs,lab,admin/router}.cpio)
 manifest=$(mktemp)
 trap 'rm -f "$manifest"' EXIT
 sha256sum "${images[@]}" | tee "$manifest"
@@ -29,15 +30,15 @@ suite() {
   echo "$label $OPENLEPUS_TEST_MODE system tests $((SECONDS-start)) s" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
 }
 
-test -x _build/qemu/bin/qemu-system-aarch64
+test -x "$build_dir/qemu/bin/qemu-system-aarch64"
 if [[ ${1:-} == --compare ]]; then
   baseline=$(qemu-system-aarch64 --version)
-  pinned=$(_build/qemu/bin/qemu-system-aarch64 --version)
+  pinned=$("$build_dir/qemu/bin/qemu-system-aarch64" --version)
   if [[ "$baseline" == "$pinned" ]]; then
     echo "Select a different baseline qemu-system-aarch64 on PATH" >&2
     exit 2
   fi
   suite baseline
 fi
-export PATH="$PWD/_build/qemu/bin:$PATH"
+export PATH="$build_dir/qemu/bin:$PATH"
 suite pinned

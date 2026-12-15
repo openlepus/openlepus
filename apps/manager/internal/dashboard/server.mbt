@@ -84,7 +84,7 @@ async fn run_with(
   let wasm = if guest {
     "/www/web.wasm"
   } else {
-    "_build/wasm-gc/debug/build/openlepus/dashboard/dashboard.wasm"
+    @artifacts.path("wasm-gc/debug/build/openlepus/dashboard/dashboard.wasm")
   }
   let assets : Assets = {
     html,

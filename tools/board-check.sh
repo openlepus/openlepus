@@ -2,7 +2,8 @@
 # Host-only comparison. No bootloader, device access or flashable image.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-src=_build/kernel/linux-6.18
+. tools/lib/build-dir.sh
+src=$build_dir/kernel/linux-6.18
 fail() { echo "board-check: $*" >&2; exit 1; }
 for tool in make clang ld.lld fdtget fdtoverlay; do
   command -v "$tool" >/dev/null || fail "missing $tool"
@@ -10,7 +11,7 @@ done
 [[ -f $src/Makefile ]] || fail "prepare the pinned source with tools/kernel.sh first"
 version=$(make -s -C "$src" kernelversion)
 [[ $version == 6.18.67 ]] || fail "unexpected Linux version $version"
-out=$(mktemp -d "$PWD/_build/boards.XXXXXXXX")
+out=$(mktemp -d "$build_dir/boards.XXXXXXXX")
 trap 'rm -rf -- "$out"' EXIT
 kernel=(make -s -C "$src" ARCH=arm64 LLVM=1 O="$out")
 one=mt7981b-openwrt-one

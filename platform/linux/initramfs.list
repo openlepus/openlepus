@@ -3,11 +3,11 @@ nod /dev/console 0600 0 0 c 5 1
 dir /proc 0555 0 0
 dir /sys 0555 0 0
 dir /www 0755 0 0
-file /init _build/aarch64/init 0755 0 0
-file /router _build/aarch64/guest 0755 0 0
+file /init ${OPENLEPUS_BUILD_DIR}/aarch64/init 0755 0 0
+file /router ${OPENLEPUS_BUILD_DIR}/aarch64/guest 0755 0 0
 file /www/transfer.js apps/dashboard/public/transfer.js 0644 0 0
 file /www/bridge.js apps/dashboard/public/bridge.js 0644 0 0
 file /www/gateway.webp apps/dashboard/public/gateway.webp 0644 0 0
 file /www/mark.webp apps/dashboard/public/mark.webp 0644 0 0
 file /www/icons.svg apps/dashboard/public/icons.svg 0644 0 0
-file /www/web.wasm _build/wasm-gc/release/build/openlepus/dashboard/dashboard.wasm 0644 0 0
+file /www/web.wasm ${OPENLEPUS_BUILD_DIR}/wasm-gc/release/build/openlepus/dashboard/dashboard.wasm 0644 0 0

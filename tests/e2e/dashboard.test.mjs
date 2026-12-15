@@ -5,8 +5,9 @@ import { createInterface } from "node:readline";
 import test from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { chromium } from "playwright-core";
+import { buildPath } from "./artifacts.mjs";
 
-const executable = "_build/native/debug/build/openlepus/manager/manager.exe";
+const executable = buildPath("native/debug/build/openlepus/manager/manager.exe");
 
 async function start(t, port) {
   const child = spawn(executable, [], {
