@@ -90,11 +90,12 @@ test("isolated IPv4 routing, authenticated subscriptions and recoverable setting
   }
 });
 
-for (const [radios, state] of [[0,"Absent"], [1,"Unknown"]]) {
+// Exercise the same wired dependency graph on single- and dual-core guests.
+for (const [radios, state, cpus] of [[0,"Absent",1], [1,"Unknown",2]]) {
   test("radio inventory with " + radios + " simulated radios preserves wired management", async t => {
     const dir = await mkdtemp("/tmp/openlepus-radio-");
     t.after(() => rm(dir, {recursive:true,force:true}));
-    const router = boot(t,dir,"router",[["wan","01:01"],["lan","02:01"]],undefined,{radios});
+    const router = boot(t,dir,"router",[["wan","01:01"],["lan","02:01"]],undefined,{radios,cpus});
     await router.expect(/routing ready/);
     const port = await loopbackPort();
     const client = boot(t,dir,"client",[["lan","02:02"]],port);

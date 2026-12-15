@@ -379,8 +379,8 @@ if (browserInstall) test("browser repair keeps identity and saved LAN after slot
   const router = boot(t,dir,"router",[["wan","01:01"],["lan","02:01"]],undefined,{rescuePort:port});
   await recover(t,router,port,image,true);
   await router.expect(/booti slot B trial=1/);
-  await router.expect(/persistent data mounted/);
   await router.expect(/routing ready/);
+  await router.expect(/persistent data mounted/);
   assert.equal(await deviceData(image),before);
   const client = boot(t,dir,"client",[["lan","02:02"]],0);
   await client.expect(/gateway=10\.42\.7\.1 /);
@@ -402,8 +402,8 @@ if (direct && !browserInstall && process.env.OPENLEPUS_RECOVERY) test("U-Boot pr
     .update(await region(image,1048576,16*1048576)).digest("hex");
   const before = await digest();
   const router = boot(t,dir,"router",[["wan","01:01"],["lan","02:01"]]);
-  await router.expect(/persistent data unavailable/);
   await router.expect(/routing ready/);
+  await router.expect(/persistent data unavailable/);
   await router.stop();
   assert.equal(await digest(),before);
 });

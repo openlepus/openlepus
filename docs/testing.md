@@ -89,18 +89,24 @@ The [system workflow](../.github/workflows/guest.yml) also offers `full_trials`,
 
 ## Router startup
 
-The [shared lab](../tests/e2e/router-lab.mjs) reports elapsed milliseconds from QEMU launch for a cold boot and from the serial reboot command for a warm boot. The Actions summary includes the main startup of each [suite](development.md#arm64-suites). Fault injection and partial radio inventories have separate test diagnostics. The browser installation row includes the pre-boot transfer.
+The [shared lab](../tests/e2e/router-lab.mjs) reports elapsed milliseconds from QEMU launch for a cold boot and from the serial reboot command for a warm boot. The Actions summary includes the router vCPU count and main startup of each [suite](development.md#arm64-suites). Fault injection and partial radio inventories have separate test diagnostics. The browser installation row includes the pre-boot transfer.
 
 | Milestone | Observation |
 | --- | --- |
 | `pid1` | The kernel has started init. |
 | `http-listener` | The manager announces its listener inside the guest. |
-| `routing` | The router reports forwarding ready. |
+| `routing` | The [wired activation tasks](architecture.md#router-startup) have completed and the controller has published its first checkpoint. |
 | `wired-https` | The first authenticated request through the simulated wired client returns 200. This includes client boot and DHCP. Warm boots reuse the client and skip this request. |
 | `dashboard` | Chrome displays fresh subscription data. Cold boots include launching Chrome. Warm boots measure reconnection. |
 | `station-dhcp` | The simulated Wi-Fi station has obtained a lease. Direct Linux verification first exercises a rejected password. |
 
-The upstream and wired client start together when routing is ready. The first dashboard sample can precede the wireless lease. Compare the same boot path, trial mode, emulator, runner load and milestone across several runs. For a suspected regression, check init, the listener and routing first, then compare the wired and wireless paths separately. Earlier dashboard timings included waiting for the wireless checks and rejected HTTP requests.
+The router defaults to one vCPU. Set `OPENLEPUS_ROUTER_CPUS` to 1–4 for the [interactive lab](../tools/wired.mbtx) or a system suite. The client and upstream each keep one vCPU. The two partial radio cases always use one and two router vCPUs respectively.
+
+```sh
+OPENLEPUS_ROUTER_CPUS=2 tools/system-tests.sh --quick
+```
+
+The upstream and wired client start together when routing is ready. The first dashboard sample can precede the wireless lease. Compare the same boot path, vCPU count, trial mode, emulator, runner load and milestone across several runs. Subtract `pid1` from `routing` in each run to separate guest userspace work from kernel startup. For a suspected regression, check init, the listener and routing first, then compare the wired and wireless paths separately. Earlier dashboard timings included waiting for the wireless checks and rejected HTTP requests.
 
 On a normal cold boot and after a requested reboot, the dashboard must become live on the first manager start. Counting launches catches a failed loopback bind even when a fast retry hides it from the browser. Deliberate service restarts and [missing-manager rollback](firmware.md#embedded-diagnostics-and-direct-upgrades) have separate checks.
 

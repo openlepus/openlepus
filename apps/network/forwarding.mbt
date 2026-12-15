@@ -28,7 +28,7 @@ async fn forwarding_status() -> @model.Condition {
 }
 
 ///|
-async fn enable_forwarding(
+async fn install_policy(
   wan : String,
   lan : String,
   s : @model.Settings,
@@ -74,5 +74,14 @@ async fn enable_forwarding(
   @fs.write_text("/rules", rules + "\n")
   @process.run("/usr/sbin/nft", ["-f", "/rules"], accepted_exit_code=c => c == 0)
   |> ignore
+}
+
+///|
+async fn enable_forwarding(
+  wan : String,
+  lan : String,
+  s : @model.Settings,
+) -> Unit {
+  install_policy(wan, lan, s)
   @fs.write_text(IP_FORWARD, "1\n")
 }

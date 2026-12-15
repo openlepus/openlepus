@@ -64,17 +64,34 @@ fn wireless_checks() -> Checks[@model.WirelessSettings] {
 }
 
 ///|
-async fn[T] Checks::run(self : Checks[T], trial : @service.Trial[T]) -> Unit {
-  let health : Array[@model.ServiceStatus] = []
-  for (service, controller) in self.resources {
-    match trial {
-      Confirmed(desired) => {
-        let condition = controller.check(desired)
-        health.push({ service, condition, repairs: controller.repairs(), })
-      }
-      Pending(_, ..) => controller.invalidate()
+/// Only independent resources can share a batch. A station reconnect during
+/// AP repair needs its DHCP service, so keep the wireless checks ordered.
+async fn[T] Checks::sample(
+  self : Checks[T],
+  trial : @service.Trial[T],
+) -> Array[@model.ServiceStatus] {
+  guard trial is Confirmed(desired) else {
+    for (_, controller) in self.resources {
+      controller.invalidate()
     }
+    return []
   }
+  let tasks : Array[async () -> @model.ServiceStatus] = []
+  for (service, controller) in self.resources {
+    tasks.push(() => {
+      let condition = controller.check(desired)
+      { service, condition, repairs: controller.repairs(), }
+    })
+  }
+  match self.kind {
+    Wired => @async.all(tasks)
+    Wireless => @async.all(tasks, max_concurrency=1)
+  }
+}
+
+///|
+async fn[T] Checks::run(self : Checks[T], trial : @service.Trial[T]) -> Unit {
+  let health = self.sample(trial)
   if self.previous != Some(health) {
     @router.publish(Health(self.kind, health))
     self.previous = Some(health)
