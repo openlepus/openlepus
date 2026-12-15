@@ -117,9 +117,11 @@ async fn main {
   let cc = @fs.realpath(build_dir) + "/aarch64-linux-musl-clang"
   let programs = if guest {
     [
-      ("init", "init", "init"),
+      ("init/lab", "lab", "init"),
+      ("init/device", "device", "device-init"),
       ("manager/guest", "guest", "guest"),
-      ("network", "network", "lab"),
+      ("network/lab", "lab", "lab"),
+      ("network/device", "device", "network"),
     ]
   } else {
     [("manager/fixture", "fixture", "router")]

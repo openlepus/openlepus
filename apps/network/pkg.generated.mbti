@@ -2,6 +2,9 @@
 package "openlepus/network"
 
 // Values
+pub async fn run_device() -> Unit
+
+pub async fn run_lab() -> Unit
 
 // Errors
 

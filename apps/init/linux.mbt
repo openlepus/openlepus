@@ -17,7 +17,11 @@ extern "C" fn loopback_up() -> Int32 = "openlepus_loopback_up"
 
 ///|
 #borrow(buf)
-extern "C" fn read_input(buf : FixedArray[Byte], timeout_ms : Int32) -> Int32 = "openlepus_input"
+extern "C" fn read_input(
+  buf : FixedArray[Byte],
+  timeout_ms : Int32,
+  serial : Bool,
+) -> Int32 = "openlepus_input"
 
 ///|
 #borrow(path)

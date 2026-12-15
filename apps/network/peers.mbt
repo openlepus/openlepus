@@ -41,6 +41,17 @@ async fn bound() -> Unit {
 }
 
 ///|
+/// A single isolated LAN peer. No host link, relay or upstream probe.
+async fn lease_client() -> Unit {
+  busy(["ip", "link", "set", "eth0", "up"])
+  lease("eth0")
+  for ;; {
+    @async.sleep(1800000)
+    lease("eth0")
+  }
+}
+
+///|
 async fn client() -> Unit {
   let first = @fs.read_text("/sys/class/net/eth0/address").trim()
   let (lan, host) = if first == "52:54:00:00:02:02" {

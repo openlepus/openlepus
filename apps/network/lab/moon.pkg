@@ -1,0 +1,5 @@
+import {
+  "openlepus/network",
+}
+
+pkgtype(kind: "executable")
