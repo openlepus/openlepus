@@ -7,8 +7,12 @@ pub const NETWORK_TRIAL_SECONDS : Int32 = 30
 #derive(Eq, Debug)
 pub(all) enum SettingsProblem {
   WanRange
+  WanPrefix
   WanGateway
   LanRange
+  LanPrefix
+  NetworkOverlap
+  ResolverInvalid
   PoolSubnet
   PoolOrder
   PoolConflict
@@ -17,12 +21,15 @@ pub(all) enum SettingsProblem {
 }
 
 ///|
-/// Static IPv4 lab settings. The controlled uplink is always a /24.
-#derive(Eq, Debug, ToJson, FromJson)
+/// One static IPv4 plan. Keep the original address fields on the wire.
+#derive(Eq, Debug, ToJson)
 pub(all) struct Settings {
   wan : String
+  wan_prefix : Int32
   gateway : String
+  resolver : String
   lan : String
+  lan_prefix : Int32
   first : String
   last : String
   allow_http : Bool
@@ -32,8 +39,11 @@ pub(all) struct Settings {
 pub fn Settings::initial() -> Settings {
   {
     wan: "192.0.2.2",
+    wan_prefix: 24,
     gateway: "192.0.2.1",
+    resolver: "192.0.2.1",
     lan: "10.42.0.1",
+    lan_prefix: 24,
     first: "10.42.0.100",
     last: "10.42.0.150",
     allow_http: true,
@@ -41,42 +51,122 @@ pub fn Settings::initial() -> Settings {
 }
 
 ///|
-fn ipv4(text : String) -> Array[Int32]? {
-  let parts = text.split(".").to_array()
-  guard parts.length() == 4 else { return None }
-  let bytes = []
-  for word in parts {
-    guard word.length() <= 3 && word.iter().all(c => c.is_ascii_digit()) else {
-      return None
-    }
-    let n = @string.parse_int(word, radix=10) catch { _ => return None }
-    guard n <= 255 && n.to_string() == word.to_owned() else { return None }
-    bytes.push(n)
+/// Pair every address with its own prefix before deriving routes and masks.
+pub fn Settings::port(self : Settings, role : InterfaceRole) -> IPv4Interface {
+  match role {
+    Wan => { address: self.wan, prefix: self.wan_prefix, }
+    Lan => { address: self.lan, prefix: self.lan_prefix, }
   }
-  guard bytes[3] > 0 && bytes[3] < 255 else { return None }
-  Some(bytes)
 }
 
 ///|
-/// Validate canonical host addresses before generating any kernel or daemon input.
-pub fn Settings::problem(self : Settings) -> SettingsProblem? {
-  guard ipv4(self.wan) is Some([192, 0, 2, _]) &&
-    ipv4(self.gateway) is Some([192, 0, 2, _]) else {
-    return Some(WanRange)
+/// The board's optional wireless subnet stays reserved even while the AP is
+/// disabled. The wired plan must still work when wireless comes back.
+pub fn Settings::problem(
+  self : Settings,
+  wireless~ : IPv4Interface? = None,
+) -> SettingsProblem? {
+  guard self.wan_prefix is (1..<=30) else { return Some(WanPrefix) }
+  guard self.lan_prefix is (1..<=30) else { return Some(LanPrefix) }
+  guard self.port(Wan).subnet() is Some(wan) else { return Some(WanRange) }
+  guard ipv4(self.gateway) is Some(gateway) &&
+    gateway != wan.host &&
+    wan.usable(gateway) else {
+    return Some(WanGateway)
   }
-  guard self.wan != self.gateway else { return Some(WanGateway) }
-  guard ipv4(self.lan) is Some([10, 42, net, host]) else {
-    return Some(LanRange)
+  guard self.port(Lan).subnet() is Some(lan) else { return Some(LanRange) }
+  if wan.overlaps(lan) {
+    return Some(NetworkOverlap)
   }
-  guard ipv4(self.first) is Some([10, 42, a, start]) &&
-    ipv4(self.last) is Some([10, 42, b, end]) &&
-    a == net &&
-    b == net else {
+  guard ipv4(self.resolver) is Some(resolver) &&
+    !lan.contains(resolver) &&
+    resolver != wan.host &&
+    (!wan.contains(resolver) || wan.usable(resolver)) else {
+    return Some(ResolverInvalid)
+  }
+  if wireless is Some(radio) {
+    guard radio.subnet() is Some(ap) && !wan.overlaps(ap) && !lan.overlaps(ap) else {
+      return Some(NetworkOverlap)
+    }
+    if ap.contains(resolver) {
+      return Some(ResolverInvalid)
+    }
+  }
+  guard ipv4(self.first) is Some(first) &&
+    lan.usable(first) &&
+    ipv4(self.last) is Some(last) &&
+    lan.usable(last) else {
     return Some(PoolSubnet)
   }
-  guard start <= end else { return Some(PoolOrder) }
-  guard host < start || host > end else { return Some(PoolConflict) }
+  guard first <= last else { return Some(PoolOrder) }
+  guard lan.host < first || lan.host > last else { return Some(PoolConflict) }
   None
+}
+
+///|
+/// A client may still hold its address after the pool shrinks. Only an
+/// expiry established by the device's clock releases it for management.
+pub fn Settings::lease_conflict(
+  self : Settings,
+  leases : Array[Lease],
+  epoch : UInt64?,
+) -> Bool {
+  leases.any(lease => {
+    lease.address == self.lan && lease.lifetime(epoch) != Expired
+  })
+}
+
+///|
+/// Upgrade a complete six-field record as a unit. The same decoder handles
+/// previous snapshots, submitted changes and saved records. Never silently
+/// fill in missing fields on a partially written explicit plan.
+pub impl @json.FromJson for Settings with fn from_json(data, path) {
+  guard data is Object(fields) &&
+    fields
+    is {
+      "wan": String(wan),
+      "gateway": String(gateway),
+      "lan": String(lan),
+      "first": String(first),
+      "last": String(last),
+      "allow_http": allow,
+      ..
+    } else {
+    raise path.error("invalid settings fields")
+  }
+  let allow_http : Bool = @json.from_json(
+    allow,
+    path=path.add_key("allow_http"),
+  )
+  let (wan_prefix, lan_prefix, resolver) = match (fields.length(), fields) {
+    (6, _) => (24, 24, gateway)
+    (
+      9,
+      {
+        "wan_prefix": upstream,
+        "lan_prefix": downstream,
+        "resolver": String(dns),
+        ..
+      },
+    ) =>
+      (
+        @json.from_json(upstream, path=path.add_key("wan_prefix")),
+        @json.from_json(downstream, path=path.add_key("lan_prefix")),
+        dns,
+      )
+    _ => raise path.error("incomplete IPv4 plan")
+  }
+  {
+    wan,
+    wan_prefix,
+    gateway,
+    resolver,
+    lan,
+    lan_prefix,
+    first,
+    last,
+    allow_http,
+  }
 }
 
 ///|
@@ -86,9 +176,5 @@ pub fn Settings::encode(self : Settings) -> String {
 
 ///|
 pub fn Settings::decode(text : String) -> Settings raise {
-  let data = @json.parse(text, reject_duplicate_keys=true)
-  guard data is Object(fields) && fields.length() == 6 else {
-    fail("invalid settings fields")
-  }
-  @json.from_json(data)
+  @json.from_json(@json.parse(text, reject_duplicate_keys=true))
 }

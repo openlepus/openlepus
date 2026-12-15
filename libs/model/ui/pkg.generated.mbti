@@ -53,8 +53,11 @@ pub struct Actions {
 #derive(Eq, @debug.Debug)
 pub(all) enum AddressField {
   Wan
+  WanPrefix
   Gateway
+  Resolver
   Lan
+  LanPrefix
   First
   Last
 }
@@ -292,8 +295,11 @@ pub(all) enum Message {
   Reading
   Settings
   WanIp
+  WanPrefix
   Gateway
+  Resolver
   LanIp
+  LanPrefix
   PoolStart
   PoolEnd
   Wired

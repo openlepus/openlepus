@@ -75,10 +75,11 @@ pub async fn configure(
         if wired.pending() {
           return Pending
         }
-        if settings.problem() is Some(problem) {
+        if settings.problem(wireless=live.ports().wireless_subnet)
+          is Some(problem) {
           return Invalid(problem)
         }
-        if leases().any(lease => lease.address == settings.lan) {
+        if lease_conflict(settings) {
           return LeaseConflict
         }
         guard generation is Some(owner) else { return ControllerUnavailable }

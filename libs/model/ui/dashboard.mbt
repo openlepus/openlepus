@@ -88,23 +88,29 @@ fn Port::name(self : Port) -> String {
 #derive(Eq, Debug)
 pub(all) enum AddressField {
   Wan
+  WanPrefix
   Gateway
+  Resolver
   Lan
+  LanPrefix
   First
   Last
 }
 
 ///|
 pub fn address_fields() -> Array[AddressField] {
-  [Wan, Gateway, Lan, First, Last]
+  [Wan, WanPrefix, Gateway, Resolver, Lan, LanPrefix, First, Last]
 }
 
 ///|
 fn AddressField::name(self : AddressField) -> String {
   match self {
     Wan => "wan"
+    WanPrefix => "wan-prefix"
     Gateway => "gateway"
+    Resolver => "resolver"
     Lan => "lan"
+    LanPrefix => "lan-prefix"
     First => "first"
     Last => "last"
   }
@@ -114,8 +120,11 @@ fn AddressField::name(self : AddressField) -> String {
 pub fn AddressField::label(self : AddressField) -> Message {
   match self {
     Wan => WanIp
+    WanPrefix => WanPrefix
     Gateway => Gateway
+    Resolver => Resolver
     Lan => LanIp
+    LanPrefix => LanPrefix
     First => PoolStart
     Last => PoolEnd
   }
@@ -125,8 +134,11 @@ pub fn AddressField::label(self : AddressField) -> Message {
 pub fn AddressField::value(self : AddressField, s : @model.Settings) -> String {
   match self {
     Wan => s.wan
+    WanPrefix => s.wan_prefix.to_string()
     Gateway => s.gateway
+    Resolver => s.resolver
     Lan => s.lan
+    LanPrefix => s.lan_prefix.to_string()
     First => s.first
     Last => s.last
   }

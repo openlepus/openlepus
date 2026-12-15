@@ -76,6 +76,7 @@ test "only the current controller can authorize a change or an unexpired trial" 
     health: None,
     traffic: None,
     wired_request: None,
+    wireless_subnet: None,
     wireless_request: None,
     slot: Some(System(A)),
     release: Some("lab"),

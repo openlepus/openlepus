@@ -97,6 +97,23 @@ Browser on 127.0.0.1:9443
 
 The client forwards the browser connection to its current gateway. After a LAN address change, the client renews its lease and the browser still uses the same loopback URL. TLS terminates on the router. Wi-Fi association uses simulated radios in the guest.
 
+### Try a different IPv4 network
+
+Use the three-guest lab for this exercise. Open the wired settings and start with the defaults. The upstream stays on the same virtual link. The second plan puts the client and the management address in different halves of one /23.
+
+| Setting | Initial plan | Second plan |
+| --- | --- | --- |
+| WAN address and prefix length | `192.0.2.2`, `24` | `192.0.2.3`, `26` |
+| Gateway | `192.0.2.1` | `192.0.2.1` |
+| Management address and LAN prefix length | `10.42.0.1`, `24` | `172.22.9.1`, `23` |
+| DHCP range | `10.42.0.100` to `10.42.0.150` | `172.22.8.240` to `172.22.8.249` |
+
+1. Enter the second plan with gateway `192.0.2.65`. The form should reject it because the gateway is outside the WAN subnet. Correct the gateway and leave the other controls at their defaults.
+2. Apply the change and leave it unconfirmed. The independent client should report mask `255.255.254.0` and `172.22.9.1` for both gateway and DNS. After the 30-second window the original network should return.
+3. Repeat and confirm through the new management address. The client relay follows the new gateway. After reboot, check that both prefixes and the DHCP range persist. The controlled HTTP origin should see source `192.0.2.3`.
+
+The [routing test](../tests/e2e/routing.test.mjs) also changes the resolver setting, verifies the restored values and checks the DHCP options against [RFC 2132 §3.3](https://www.rfc-editor.org/rfc/rfc2132.html#section-3.3), [§3.5](https://www.rfc-editor.org/rfc/rfc2132.html#section-3.5) and [§3.8](https://www.rfc-editor.org/rfc/rfc2132.html#section-3.8). The lab provides `origin.test` locally. Reaching that name alone cannot demonstrate upstream DNS resolution.
+
 ## Automated checks
 
 ```sh

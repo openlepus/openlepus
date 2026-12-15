@@ -10,6 +10,7 @@ async fn router(board : Board) -> Unit {
     })
     let ports = (board.ports)()
     let { wan, lan, .. } = ports
+    let wireless_subnet = ports.wireless_subnet()
     println("startup ports")
     let (initial, interrupted) = settings.wait()
     let owner = Persistence::new(
@@ -18,10 +19,10 @@ async fn router(board : Board) -> Unit {
       interrupted,
     )
     async fn reapply(value : @model.Settings) -> Unit {
-      @async.with_timeout(WIRED_APPLY_MS, () => ports.activate(value))
+      @async.with_timeout(WIRED_APPLY_MS, () => ports.activate(value, Restore))
     }
-    ports.activate(initial, boot=!restarting)
-    @router.publish(Ports(wan~, lan~))
+    ports.activate(initial, if restarting { Restore } else { Boot })
+    @router.publish(Ports(wan~, lan~, wireless_subnet~))
     @router.publish(Wired(initial, deadline=0, trial_id=None))
     @router.publish(Storage(Wired, owner.state))
     @router.publish(Storage(Wireless, Ready))
@@ -88,11 +89,13 @@ async fn router(board : Board) -> Unit {
       if owner.can_apply() &&
         @router.wired.request() is Some(next) &&
         @router.storage_allows(None) {
-        if next.problem() is None {
+        if next.problem(wireless=wireless_subnet) is None {
           // Let nginx complete the HTTP 202 response before its listener moves.
           @async.sleep(400)
           try {
-            reapply(next)
+            @async.with_timeout(WIRED_APPLY_MS, () => {
+              ports.activate(next, Trial)
+            })
             if board.lab_control is Some(inspect) {
               inspect(Activation)
             }

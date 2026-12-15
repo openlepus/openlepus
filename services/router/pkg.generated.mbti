@@ -24,6 +24,8 @@ pub async fn has_control() -> Bool
 
 pub fn is_router() -> Bool
 
+pub async fn lease_conflict(@model.Settings) -> Bool
+
 pub fn lease_path() -> String
 
 pub async fn new_id() -> String
@@ -66,7 +68,7 @@ pub(all) enum Event {
   Wired(@model.Settings, deadline~ : Int32, trial_id~ : String?)
   Wireless(@model.WirelessStatus?, @model.RadioObservation)
   Gateway(@model.GatewayPing)
-  Ports(wan~ : String, lan~ : String)
+  Ports(wan~ : String, lan~ : String, wireless_subnet~ : @model.IPv4Interface?)
   Health(@model.NetworkKind, Array[@model.ServiceStatus])
   Storage(@model.NetworkKind, @model.StorageState)
   SystemConfirmed

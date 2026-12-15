@@ -100,6 +100,8 @@ pub(all) struct NetworkSample {
   wired_request : TrialAction?
   wireless_request : TrialAction?
   health : Array[ServiceStatus]?
+  /// Board reservation, independent of the current AP observation.
+  wireless_subnet : IPv4Interface?
   wireless : WirelessStatus?
   release : String?
   slot : BootSlot?

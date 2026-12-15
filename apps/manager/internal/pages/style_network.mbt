@@ -234,7 +234,6 @@ fn form_rules() -> Array[Rule] {
       Color(Token(Sub)),
       MinWidth(Px(0)),
     ]),
-    Style(".fields label:has(#set-lan)", [GridColumn("1/-1")]),
     Style(".editor>label:has([type=checkbox])", [
       Display(Flex),
       Gap(Px(8)),
