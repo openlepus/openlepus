@@ -45,6 +45,7 @@ pub(all) enum Element {
   CancelReset
   Chart
   Confirm
+  Controller
   Copy
   Cursor
   DoReset
@@ -138,6 +139,7 @@ pub fn Element::id(self : Element) -> String {
     CancelReset => "cancel-reset"
     Chart => "chart"
     Confirm => "confirm"
+    Controller => "controller"
     Copy => "copy"
     Cursor => "cursor"
     DoReset => "do-reset"

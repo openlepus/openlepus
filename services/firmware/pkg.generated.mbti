@@ -20,6 +20,7 @@ pub(all) enum Command {
 
 pub(all) enum Outcome {
   Busy
+  ControllerUnavailable
   Unavailable
   Conflict
   Expired

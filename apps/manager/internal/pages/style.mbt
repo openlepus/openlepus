@@ -189,6 +189,15 @@ fn toolbar_rules() -> Array[Rule] {
       [Display(None)],
     ),
     Style("#feedback:not(:empty)", [Color(Token(Warn)), FontWeight(600)]),
+    Style("#controller:empty,#status:not([data-state=fresh]) #controller", [
+      Display(None),
+    ]),
+    Style("#controller", [
+      Background(Token(Negative)),
+      Color(Token(Warn)),
+      FontWeight(600),
+      Padding(Spacing([8, 10])),
+    ]),
     Style(
       "#status:not([data-state=fresh]) + .dashboard :is(.interface,.wireless>strong,#wifi-state,.traffic,.plot,#bar)",
       [Filter("grayscale(1)")],

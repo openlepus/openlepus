@@ -208,6 +208,7 @@ fn network_sample() -> @model.NetworkSample {
     tx: "64",
   }
   {
+    controller: Some(Current),
     wired_request: None,
     wireless_request: None,
     health: Some([{ service: LanDhcpDns, condition: Ready, repairs: 0UL, }]),
@@ -263,6 +264,53 @@ async test "network status is opt-in and link changes survive a frame round trip
     )
   }
   assert_eq(value, recovered)
+}
+
+///|
+async test "loss of control stays observable on a live feed and recovery is a snapshot" {
+  let net = network_sample()
+  let hub = Hub(() => sample(1UL))
+  let fast = hub.connect()
+  let slow = hub.connect()
+  defer slow.close()
+  defer fast.close()
+  for reader in [fast, slow] {
+    reader.apply(Subscribe([Network, Uptime, Maintenance]))
+  }
+  hub.publish(Sample(sample(1UL), Some(net)))
+  let first = fast.next()
+  assert_eq(slow.next(), first)
+  let stale = { ..net, controller: Some(Stale), }
+  hub.publish(Sample(sample(1UL), Some(stale)))
+  let loss = fast.next()
+  guard loss is Update(2UL, { network: Some(last), .. }) else {
+    fail("controller loss must not interrupt the connection")
+  }
+  assert_eq(last, stale)
+  assert_eq(@model.decode_frame(loss.encode()), loss)
+  hub.publish(Sample(sample(1UL), Some(stale)))
+  assert_eq(fast.next(), Heartbeat)
+  assert_eq(slow.next(), loss)
+  let joined = hub.connect()
+  defer joined.close()
+  joined.apply(Subscribe([Network]))
+  assert_true(
+    joined.next()
+    is Snapshot(_, { network: Some({ controller: Some(Stale), .. }), .. }),
+  )
+  hub.publish(Sample(sample(1UL), Some({ ..net, controller: None, })))
+  assert_true(
+    fast.next() is Update(3UL, { network: Some({ controller: None, .. }), .. }),
+  )
+  hub.publish(Sample(sample(1UL), Some(net)))
+  for reader in [fast, slow] {
+    guard reader.next() is Snapshot(_, values) else {
+      fail("missing recovery snapshot")
+    }
+    assert_eq(values.network, Some(net))
+    assert_eq(values.uptime_seconds, Some(1UL))
+    assert_eq(values.maintenance, Some(Idle))
+  }
 }
 
 ///|

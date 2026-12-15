@@ -34,6 +34,13 @@ pub fn actions(values : @model.Values?, uploading~ : Bool = false) -> Actions {
     ) else {
     return waiting
   }
+  if net.controller != Some(Current) {
+    return {
+      ..waiting,
+      wired: last_trial(Some(net.deadline), now),
+      wireless: last_trial(net.wireless.map(w => w.deadline), now),
+    }
+  }
   let system = net.slot is Some(_) && net.release is Some(_)
   let changes = !net.trial && net.slot != Some(Recovery)
   let ready = system &&
@@ -55,6 +62,16 @@ pub fn actions(values : @model.Values?, uploading~ : Bool = false) -> Actions {
     install: ready && net.wireless is Some({ deadline: 0, .. }),
     reset: ready,
     accept: system && net.trial && now < @model.SYSTEM_TRIAL_SECONDS.to_uint64(),
+  }
+}
+
+///|
+/// The device clock can advance while the controller is unavailable. Keep
+/// the original deadline visible without claiming confirmation or rollback.
+fn last_trial(deadline : Int32?, now : UInt64) -> TrialView {
+  match trial_view(deadline, now) {
+    Pending(remaining~) => Unverified(remaining~)
+    _ => Waiting
   }
 }
 

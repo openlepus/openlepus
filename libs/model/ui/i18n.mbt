@@ -162,6 +162,7 @@ pub(all) enum Message {
   UpdateDeadline(seconds~ : String)
   RecoveryHint
   Deadline
+  TrialUnverified
   Saved
   Restored
   Collapse
@@ -212,6 +213,9 @@ pub(all) enum Message {
   SettingsOrigin
   SettingsLarge
   SettingsBusy
+  ControllerUnavailable
+  ControllerStale
+  ControllerUnknown
   Reconnect
   SettingsFormat
   LeaseConflict
@@ -462,6 +466,13 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
           "试用中，请确认保存。超时将自动恢复。", "Trial active. Confirm to keep the change or let it revert.",
         ),
       )
+    TrialUnverified =>
+      (
+        "trial_unverified",
+        (
+          "等待控制器报告试用结果。", "Waiting for the controller to report the trial outcome.",
+        ),
+      )
     Saved => ("saved", ("设置已保存", "Settings saved."))
     Restored =>
       ("restored", ("已恢复原设置", "Previous settings restored."))
@@ -698,6 +709,28 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
       (
         "settings_busy",
         ("有设置正在应用", "Settings are being applied."),
+      )
+    ControllerUnavailable =>
+      (
+        "controller_unavailable",
+        (
+          "网络控制器暂不可用，请在恢复后重试。", "Network controller unavailable. Try again when it responds.",
+        ),
+      )
+    ControllerStale =>
+      (
+        "controller_stale",
+        (
+          "网络控制器未响应。网络设置和状态为上次记录，暂时只读。",
+          "Network controller not responding. Last known settings and status are read-only.",
+        ),
+      )
+    ControllerUnknown =>
+      (
+        "controller_unknown",
+        (
+          "无法确认网络控制器状态，暂时只读。", "Network controller status unknown. Changes are disabled.",
+        ),
       )
     Reconnect =>
       (

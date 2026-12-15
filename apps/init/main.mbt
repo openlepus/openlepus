@@ -32,8 +32,20 @@ fn report(pid : Int32) -> Unit {
 }
 
 ///|
-fn command(line : StringView, pid : Int32) -> Action? {
+fn command(line : StringView, pid : Int32, test_owner : Int32) -> Action? {
   match line {
+    // Only the isolated verification guest supplies its network child.
+    // A suspended owner retains its PID and public records.
+    "pause-owner" | "resume-owner" | "stop-owner" if test_owner > 1 => {
+      let sig = match line {
+        "pause-owner" => 19 // SIGSTOP
+        "resume-owner" => 18 // SIGCONT
+        _ => 15 // SIGTERM
+      }
+      signal(test_owner, sig)
+      println("init: \{line} pid=\{test_owner}")
+      None
+    }
     // Only terminate the child. The normal unexpected-exit path must recover it.
     "restart" => {
       signal(pid, 15)
@@ -61,11 +73,17 @@ fn signal(pid : Int32, sig : Int32) -> Unit {
 
 ///|
 fn supervise() -> Unit {
+  let mut test_owner = 0
   let program = match @env.get_env_var("OPENLEPUS_ROLE") {
     Some("client" | "upstream") => b"/lab\x00"
     Some("router") => {
-      if spawn(b"/lab\x00") <= 1 {
+      let owner = spawn(b"/lab\x00")
+      if owner <= 1 {
         halt("lab startup failed")
+      }
+      if @env.get_env_var("OPENLEPUS_STATION") == Some("verify") &&
+        @env.get_env_var("OPENLEPUS_SLOT") is None {
+        test_owner = owner
       }
       b"/router\x00"
     }
@@ -86,6 +104,9 @@ fn supervise() -> Unit {
         break
       }
       println("init: reaped pid=\{pid} status=\{exit_status(status[0])}")
+      if pid == test_owner {
+        test_owner = 0
+      }
       service = service.reaped(pid, monotonic_ms())
     }
     let now = monotonic_ms()
@@ -136,6 +157,7 @@ fn supervise() -> Unit {
         command(
           @utf8.decode_lossy(Bytes::from_array(input[:n])).trim(),
           service.pid(),
+          test_owner,
         )
       _ => None
     }

@@ -70,7 +70,16 @@ fn bind_settings() -> Unit {
 }
 
 ///|
-fn update_settings(s : @model.Settings, deadline : Int32) -> Unit {
+fn update_settings(
+  s : @model.Settings,
+  deadline : Int32,
+  controlled : Bool,
+) -> Unit {
+  // A stale sample can populate a new page but cannot finish an active trial
+  // or overwrite edits based on the last authoritative configuration.
+  if !controlled && current.val is Some(_) {
+    return
+  }
   if deadline > 0 {
     switching.val = false
   }

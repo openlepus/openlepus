@@ -120,6 +120,19 @@ fn main {
   for card in cards {
     mount(card)
   }
+  if has(Controller) {
+    ignore(
+      readings.network(net => net.controller, state => {
+        let (kind, message) = match state {
+          Some(Current) => ("current", "")
+          Some(Stale) => ("stale", tr(ControllerStale))
+          None => ("unknown", tr(ControllerUnknown))
+        }
+        attr(Controller, "data-state", kind)
+        text(Controller, message)
+      }),
+    )
+  }
   topics.append(@ui.page_topics(cards))
   active.val = Some(@subscription.Client::new(apply))
   if has(Resources) {

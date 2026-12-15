@@ -46,6 +46,15 @@ pub(all) struct Values {
 }
 
 ///|
+/// Recovery must carry all selected topics together so that an old clock
+/// or maintenance state cannot enable a change on a partial update.
+pub fn Values::restores_control(self : Values, previous : Values) -> Bool {
+  previous.network is Some(before) &&
+  before.controller != Some(Current) &&
+  self.network is Some({ controller: Some(Current), .. })
+}
+
+///|
 #derive(Eq, Debug)
 pub(all) enum Command {
   Subscribe(Array[Topic])
@@ -83,6 +92,8 @@ pub(all) struct Lease {
 ///|
 #derive(Eq, Debug, ToJson, FromJson)
 pub(all) struct NetworkSample {
+  /// Older or unverifiable observations are read-only.
+  controller : ControllerState?
   /// Only the kind of outstanding work is public. Never include the request.
   wired_request : TrialAction?
   wireless_request : TrialAction?

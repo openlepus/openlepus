@@ -36,6 +36,7 @@ Use [one subscription per page](reactivity.md). Keep the observed device state, 
 | Inspect traffic | A tap or arrow key holds a bounded window. Home and End move to its endpoints. Escape or Resume live returns to the newest data. Vertical gestures still scroll. Other components and device timers keep running. |
 | Trial | Show a persistent link with the remaining time for each pending change. It leads to the confirmation control. Only the operator submits, and only the device confirms or restores settings. |
 | Lost connection | Mark the last observation stale, keep the last update time visible, mute positive indicators and disable writes. Reconnect from a snapshot. Leave gaps in history and never replay an action. |
+| [Controller unavailable](control-plane.md#what-the-dashboard-can-verify) | Keep the connection status and live counters visible. Label the last controller readings, disable changes and keep the original trial countdown. Wait for a complete snapshot before restoring controls. |
 | Firmware write | Surface the actual device stage and progress to all observers, even with the editor closed. Keep incompatible actions unavailable. |
 
 ## Review a change

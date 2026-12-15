@@ -54,6 +54,9 @@ async fn State::health(self : State) -> Array[@model.ServiceStatus]? {
 ///|
 pub async fn snapshot() -> @metrics.NetworkReading? {
   guard is_router() else { return None }
+  // Read authority first. A recovery during this read must not endorse
+  // records we fetched before the owner's new checkpoint.
+  let controller = live.controller()
   guard @fs.read_text(live.path(Ports)).split(" ").to_array() is [wan, lan] else {
     return None
   }
@@ -63,6 +66,7 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
   let port = counters(wan, settings.wan + "/24")
   let sample = @metrics.wan_counters(wan, port)
   let state : @model.NetworkSample = {
+    controller,
     wired_request: wired.queued(deadline),
     wireless_request: if radio is Some(status) {
       wireless.queued(status.deadline)

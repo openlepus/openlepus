@@ -39,12 +39,14 @@ The feed may coalesce intermediate observations. A [service repair](../services/
 | `system.hostname` | Device name | Host sample |
 | `system.uptime` | Whole seconds since boot | Host sample, used for device deadlines |
 | `system.memory` | Total and available bytes in one observation | Host sample |
-| `network.status` | Ports, byte counters, optional WAN rates, leases, active settings, trial deadlines, queued action kinds, radio state, service health and boot state | Public record changes, queue notifications and periodic reconciliation |
+| `network.status` | Controller status, ports, byte counters, optional WAN rates, leases, active settings, trial deadlines, queued action kinds, radio state, service health and boot state | Public record changes, queue notifications and periodic reconciliation |
 | `system.maintenance` | Current device operation or idle, with a whole percentage when writing | Direct service publication |
 
 The [feed](../services/feed/hub.mbt) shares one collector across readers. Its default sampling interval is one second. The collector stops when the last subscriber leaves. A maintenance-only subscription receives heartbeats and direct changes without sampling the host or the network. Network notifications wake the collector between samples. The read timeout is 500 ms. Repeated notifications coalesce, and the next sample recovers a missed notification. The [manager](../apps/manager/internal/dashboard/server.mbt) retries a failed network watcher every five seconds. Timing depends on the producer's own observation window. A counters display cannot resolve individual packets.
 
-The first frame for a selection is a snapshot. Each update contains changed topics relative to the last delivered values. A heartbeat carries no data. A failed reading invalidates the baseline for affected readers. A missing revision forces a new subscription. During an outage the last values remain visible, the page marks them stale, the chart records a gap and changes are disabled. A valid snapshot reactivates the controls, even if every value matches the previous connection.
+The first frame for a selection is a snapshot. Each update contains changed topics relative to the last delivered values. A heartbeat carries no data. A failed reading invalidates the baseline for affected readers. A missing revision forces a new subscription. During a connection outage the last values remain visible, the page marks them stale, the chart records a gap and changes are disabled.
+
+The [network snapshot](../services/router/snapshot.mbt) reports `controller` as `Current` or `Stale`. An absent field means the [owner's progress](control-plane.md#what-the-dashboard-can-verify) cannot be verified. Only `Current` permits changes. While the controller is unavailable the feed can still deliver device uptime and traffic. The page labels the last gateway and radio readings and keeps trial deadlines visible. When control returns, the feed sends a complete snapshot including all selected topics. The client requests a snapshot if it receives only a partial update claiming recovery. It recomputes permissions without repeating an operator command.
 
 ### WAN rates
 

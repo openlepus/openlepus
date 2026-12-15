@@ -54,8 +54,12 @@ let wireless_reply : FuncRef[(Bool, String) -> Unit] = (ok, msg) => {
 }
 
 ///|
-fn display_wireless(state : @model.WirelessStatus?) -> Unit {
-  guard state is Some(s) else {
+fn display_wireless(state : @model.WirelessStatus?, controlled : Bool) -> Unit {
+  // A partial or changed record from an unavailable owner must not replace
+  // the editor's baseline, clear the password draft or announce an outcome.
+  let old = wireless_state.val
+  let visible = if !controlled && old is Some(_) { old } else { state }
+  guard visible is Some(s) else {
     wireless_state.val = None
     text(WifiState, tr(WifiUnknown))
     attr(WifiState, "data-state", "unknown")
@@ -64,7 +68,6 @@ fn display_wireless(state : @model.WirelessStatus?) -> Unit {
     text(@ui.wireless_trial.result, "")
     return
   }
-  let old = wireless_state.val
   if old is None ||
     (
       old is Some(last) &&
@@ -78,18 +81,26 @@ fn display_wireless(state : @model.WirelessStatus?) -> Unit {
     set_checked(WifiEnabled, s.enabled)
     set_value(WifiPassword, "")
   }
-  text(WifiState, if s.enabled { tr(Enabled) } else { tr(Disabled) })
-  attr(WifiState, "data-state", if s.enabled { "up" } else { "down" })
+  if controlled {
+    text(WifiState, if s.enabled { tr(Enabled) } else { tr(Disabled) })
+    attr(WifiState, "data-state", if s.enabled { "up" } else { "down" })
+  } else {
+    text(WifiState, tr(LastKnown))
+    attr(WifiState, "data-state", "unknown")
+  }
   text(WifiName, s.ssid)
   text(
     WifiClients,
-    if s.stations.is_empty() {
+    if !controlled {
+      "—"
+    } else if s.stations.is_empty() {
       tr(NoClients)
     } else {
       tr(Connected) + s.stations.join(" · ")
     },
   )
-  if s.deadline == 0 &&
+  if controlled &&
+    s.deadline == 0 &&
     (
       old is None ||
       (
@@ -99,5 +110,5 @@ fn display_wireless(state : @model.WirelessStatus?) -> Unit {
     ) {
     text(@ui.wireless_trial.result, tr(Notice(s.notice)))
   }
-  wireless_state.val = state
+  wireless_state.val = visible
 }

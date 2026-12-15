@@ -68,6 +68,12 @@ pub(all) enum Condition {
   Unknown
 }
 
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum ControllerState {
+  Current
+  Stale
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) enum Frame {
   Snapshot(UInt64, Values)
@@ -110,6 +116,7 @@ pub(all) enum NetworkKind {
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct NetworkSample {
+  controller : ControllerState?
   wired_request : TrialAction?
   wireless_request : TrialAction?
   health : Array[ServiceStatus]?
@@ -223,6 +230,7 @@ pub(all) struct Values {
   network : NetworkSample?
   maintenance : Maintenance?
 }
+pub fn Values::restores_control(Self, Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) struct WanCounters {

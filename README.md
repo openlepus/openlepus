@@ -19,7 +19,9 @@ The router keeps the network running independently of the dashboard. For example
 
 **Current work focuses on the network overview.** The virtual router shows WAN download and upload rates, gateway reachability, wired DHCP leases and Wi-Fi associations. A gateway reply only verifies the next hop. A DHCP lease may remain after a device disconnects.
 
-The next step is to show when the network controller stops responding, even if the dashboard still has a live connection. We also need to distinguish a missing radio from a failed observation and separate the router image from the simulated clients.
+If the [network controller stops responding](docs/control-plane.md#what-the-dashboard-can-verify), the dashboard marks its last readings and disables changes. You can still inspect traffic and device resources while the manager is connected. A fresh snapshot restores the actions the device can accept.
+
+We still need to distinguish a missing radio from a failed observation and separate the router image from the simulated clients.
 
 First-time setup, automatic WAN addressing and browser diagnostics follow. On one reference board, we'll verify wired management and recovery before testing Wi-Fi, forwarding performance and long-term stability.
 

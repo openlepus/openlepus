@@ -219,6 +219,10 @@ pub fn Client::message(self : Client, id : Int32, text : String) -> Unit {
           return
         }
         guard self.sample is Some(last) else { return self.disconnected(id) }
+        if values.restores_control(last) {
+          self.refresh()
+          return
+        }
         merge(last, values)
       }
       guard self.topics.contains(Hostname) == (sample.hostname is Some(_)) &&

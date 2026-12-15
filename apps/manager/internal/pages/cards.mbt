@@ -119,6 +119,11 @@ fn Dashboard::status_bar(self : Dashboard) -> Html {
           ]),
         ]),
       ]),
+      ..if @ui.page_topics(self.cards).contains(Network) {
+        [el(P, attrs=[Id(Controller), Role("status")], [])]
+      } else {
+        []
+      },
       div("reviews", reviews),
       ..if self.cards.contains(Settings(System)) {
         [

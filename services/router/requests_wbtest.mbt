@@ -59,12 +59,26 @@ async test "wireless confirmation needs only the active deadline" {
 
 ///|
 async test "network and firmware changes are mutually exclusive and release on error" {
-  let nested = with_change(false, () => with_change(false, () => true))
-  assert_false(nested)
-  try with_change(false, () => fail("interrupted")) catch {
+  let root = @fs.tmpdir(prefix="openlepus-gate")
+  defer @fs.remove(root, recursive=true)
+  let state = State(root)
+  state.checkpoint(@metrics.uptime_seconds())
+  let nested = state.with_change(
+    Outcome::Busy,
+    unavailable=ControllerUnavailable,
+    () => {
+      state.with_change(Outcome::Busy, unavailable=ControllerUnavailable, () => {
+        Saving
+      })
+    },
+  )
+  assert_eq(nested, Busy)
+  try
+    state.with_change(false, unavailable=false, () => fail("interrupted"))
+  catch {
     _ => ()
   } noraise {
     _ => fail("swallowed the write failure")
   }
-  assert_true(with_change(false, () => true))
+  assert_true(state.with_change(false, unavailable=false, () => true))
 }

@@ -213,6 +213,11 @@ fn Subscription::deliver(
   self.mailbox.previous = Some(values)
   self.revision += 1UL
   guard previous is Some(old) else { return Snapshot(self.revision, values) }
+  // Restore controls together with the clock and maintenance state, even
+  // when the settings themselves have not changed since loss of control.
+  if values.restores_control(old) {
+    return Snapshot(self.revision, values)
+  }
   Update(self.revision, {
     network: changed(values.network, old.network),
     hostname: changed(values.hostname, old.hostname),

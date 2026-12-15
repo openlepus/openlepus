@@ -33,7 +33,7 @@ The [reactive Web guide](reactivity.md) explains how services publish state, how
 
 The [metrics package](../services/metrics/) reads Linux kernel counters. A [feed](../services/feed/) starts collecting on demand with a default interval of one second. Each subscriber selects topics over a single WebSocket. A snapshot establishes the current revision. Updates carry changes and a heartbeat signals liveness. A failed sample is distinct from a numeric zero.
 
-The network owner [publishes public records](../services/router/state.mbt) independently of browser demand. Changes wake subscribed network readers between ticks. The [reactive client](../apps/dashboard/readings.mbt) uses [mizchi/signals](https://mooncakes.io/docs/mizchi/signals) to update each card only when its inputs change.
+The network owner [publishes public records](../services/router/state.mbt) independently of browser demand. Changes wake subscribed network readers between ticks. A separate [private progress record](../services/router/progress.mbt) lets the manager check the owner when collecting a reading or admitting a change. The [reactive client](../apps/dashboard/readings.mbt) uses [mizchi/signals](https://mooncakes.io/docs/mizchi/signals) to update each card only when its inputs change.
 
 The network overview shows the last minute of [WAN rates](reactivity.md#wan-rates). On the router dashboard, the browser subscribes to memory readings when the operator opens System resources. It keeps up to 15 minutes of memory history with one, five and fifteen minute views. Interruptions leave gaps. Memory is counted in bytes and displayed in binary units. Uptime is measured in seconds.
 

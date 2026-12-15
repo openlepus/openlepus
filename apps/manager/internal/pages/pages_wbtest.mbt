@@ -41,6 +41,10 @@ test "task pages assemble reusable components without implicit siblings" {
   for lang in [@ui.ZhCN, @ui.En] {
     for card in @ui.card_library() {
       let html = Profile::System.html(lang~, cards=[card])
+      assert_eq(
+        html.contains(" id=\"controller\""),
+        card.topics().contains(Network),
+      )
       for other in @ui.card_library() {
         let id = other.anchor().id()
         assert_eq(html.contains(" id=\"" + id + "\""), other == card)
@@ -143,7 +147,13 @@ test "both languages bind unique elements and expose only the profile's capabili
       for field in @ui.address_fields() {
         assert_eq(ids.contains(@ui.Element::Address(field).id()), router)
       }
-      for id in [@ui.Element::Panel(Wireless), WifiPassword, ServiceHealth] {
+      for
+        id in [
+          @ui.Element::Panel(Wireless),
+          WifiPassword,
+          ServiceHealth,
+          Controller,
+        ] {
         assert_eq(ids.contains(id.id()), router)
       }
       for id in [@ui.Element::Panel(System), Firmware(Bundle), DoReset] {

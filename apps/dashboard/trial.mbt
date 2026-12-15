@@ -41,19 +41,26 @@ fn display_trial(form : @ui.TrialEditor, view : @ui.TrialView) -> Unit {
   show_review(
     form.editor,
     match view {
-      Pending(remaining~) => Some(remaining)
+      Pending(remaining~) | Unverified(remaining~) => Some(remaining)
       _ => None
     },
   )
   match view {
-    Pending(..) => {
+    Pending(..) | Unverified(..) => {
       set_editor(form.editor, true)
-      text(form.result, tr(Deadline))
+      text(
+        form.result,
+        if view.allows(Confirm) {
+          tr(Deadline)
+        } else {
+          tr(TrialUnverified)
+        },
+      )
     }
     Queued(Confirm) => text(form.result, tr(Saving))
     Queued(Apply) | Waiting | Editable => ()
   }
-  disabled(Toggle(form.editor), view is Pending(..))
+  disabled(Toggle(form.editor), view is (Pending(..) | Unverified(..)))
   disabled(form.apply, !view.allows(Apply))
   disabled(form.confirm, !view.allows(Confirm))
 }

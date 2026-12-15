@@ -33,6 +33,7 @@ async function dashboard(t, browser, language) {
     return route.fulfill({path: files.get(url.pathname)});
   });
   const network = {
+    controller:"Current",
     wan: {address:"192.0.2.2/24", rx:"100", tx:"200"},
     lan: {address:"10.42.0.1/24", rx:"200", tx:"100"},
     online:true, settings:{wan:"192.0.2.2",gateway:"192.0.2.1",lan:"10.42.0.1",
@@ -46,8 +47,9 @@ async function dashboard(t, browser, language) {
     "system.maintenance":"Idle",
   };
   const topics = new Set();
-  let send, interrupt, onMemoryRemoved;
+  let send, interrupt, onMemoryRemoved, onRefresh;
   const memoryRemoved = new Promise(resolve => { onMemoryRemoved = resolve; });
+  const refresh = new Promise(resolve => { onRefresh = resolve; });
   await page.routeWebSocket("**/api/v1/ws", socket => {
     let revision = 0;
     interrupt = () => socket.send('{"type":"unavailable"}');
@@ -56,6 +58,7 @@ async function dashboard(t, browser, language) {
     }));
     socket.onMessage(message => {
       const cmd = JSON.parse(message);
+      if (cmd.type === "refresh") return onRefresh();
       for (const topic of cmd.topics) {
         if (cmd.type === "subscribe") topics.add(topic);
         else {
@@ -78,9 +81,150 @@ async function dashboard(t, browser, language) {
       download_bps:(seconds - 100) * 1e6, upload_bps:0};
     push({"system.uptime":String(seconds)});
   };
-  return {page, network, topics, push, tick, memoryRemoved, interrupt,
+  return {page, network, topics, push, tick, memoryRemoved, interrupt, refresh,
     resume: () => send("snapshot", topics)};
 }
+
+test("a live connection can carry stale controller readings", async t => {
+  const browser = await chromium.launch({channel:"chrome"});
+  t.after(() => browser.close());
+  for (const lang of ["zh-CN", "en"]) {
+    await t.test(lang, {timeout:20000}, async t => {
+      const {page, network, push, tick, interrupt, resume, refresh} = await dashboard(t, browser, lang);
+      const warning = page.locator("#controller");
+      const draft = page.locator("#wifi-ssid");
+      const plot = page.locator("#traffic-plot");
+      const remaining = page.locator("#wired-remaining");
+      network.online = false;
+      tick(101);
+      await page.locator("#wan-link[data-state=down]").waitFor();
+      assert(await warning.isHidden());
+      assert(await page.locator("#apply").isEnabled());
+      network.online = true;
+      network.deadline = 108;
+      tick(102);
+      await page.locator("#confirm:enabled").waitFor();
+      await plot.press("Home");
+      await page.locator("#wifi-toggle").click();
+      const password = page.locator("#wifi-password");
+      await password.fill("temporary draft");
+      await draft.fill("Draft");
+      const position = await draft.evaluate(el => el.getBoundingClientRect().top);
+      network.controller = "Stale";
+      network.wireless.ssid = "Unverified";
+      tick(103);
+      await page.locator("#controller[data-state=stale]").waitFor();
+      assert.equal(await warning.getAttribute("role"), "status");
+      assert.match(await warning.textContent(), lang === "en" ? /controller not responding/ : /网络控制器未响应/);
+      assert.equal(await page.locator("#status").getAttribute("data-state"), "fresh");
+      assert(await page.locator("#live").isVisible());
+      assert.equal(await page.locator("#wan-link").getAttribute("data-state"), "unknown");
+      assert.equal(await page.locator("#wifi-state").getAttribute("data-state"), "unknown");
+      assert.equal(await page.locator("#wan-ip").textContent(), "192.0.2.2/24");
+      assert.equal(await page.locator("#wifi-name").textContent(), "Example");
+      assert(await remaining.isVisible());
+      assert.match(await remaining.textContent(), /^5 /);
+      assert.match(await page.locator("#result").textContent(), lang === "en" ? /Waiting for the controller/ : /等待控制器/);
+      for (const id of ["apply","confirm","wifi-apply","wifi-confirm","install","bundle","show-reset","do-reset","accept"]) {
+        assert(await page.locator("#"+id).isDisabled(), id);
+      }
+      assert(await draft.evaluate(el => el === document.activeElement));
+      assert.equal(await draft.inputValue(), "Draft");
+      assert.equal(await password.inputValue(), "temporary draft");
+      assert.equal(await draft.evaluate(el => el.getBoundingClientRect().top), position);
+      assert.equal(await page.locator("#download-rate").textContent(), "1.00");
+      await plot.press("Escape");
+      assert.equal(await page.locator("#download-rate").textContent(), "3.00");
+      interrupt();
+      await page.locator("#status[data-state=stale]").waitFor();
+      assert(await warning.isHidden());
+      resume();
+      await warning.waitFor();
+      assert(await page.locator("#confirm").isDisabled());
+      delete network.controller; // a snapshot from an older manager
+      network.wireless.ssid = "Example";
+      tick(104);
+      await page.locator("#controller[data-state=unknown]").waitFor();
+      assert.match(await warning.textContent(), lang === "en" ? /status unknown/ : /无法确认/);
+      assert(await page.locator("#confirm").isDisabled());
+      network.controller = "Current";
+      push(); // A partial recovery cannot authorize confirmation with an old clock.
+      await refresh;
+      assert(await page.locator("#confirm").isDisabled());
+      resume();
+      await page.locator("#confirm:enabled").waitFor();
+      assert(await warning.isHidden());
+      assert.match(await remaining.textContent(), /^4 /);
+      assert.equal(await draft.inputValue(), "Draft");
+      assert.equal(await password.inputValue(), "temporary draft");
+      assert.equal(await page.locator("#wan-link").getAttribute("data-state"), "up");
+      network.controller = "Stale";
+      tick(108);
+      await page.locator("#controller[data-state=stale]").waitFor();
+      assert.match(await remaining.textContent(), /^0 /);
+      network.controller = "Current";
+      resume();
+      await warning.waitFor({state:"hidden"});
+      assert(await page.locator("#confirm").isDisabled());
+      assert(await page.locator("#apply").isDisabled());
+      network.deadline = 0;
+      push();
+      await page.locator("#apply:enabled").waitFor();
+      assert(await remaining.isHidden());
+      network.trial = true;
+      push({"system.uptime":"40"});
+      await page.locator("#accept:enabled").waitFor();
+      network.controller = "Stale";
+      push();
+      await warning.waitFor();
+      assert(await page.locator("#accept").isDisabled());
+      for (const theme of ["dark","light"]) {
+        await page.emulateMedia({colorScheme:theme});
+        await page.locator("html[data-theme="+theme+"]").waitFor();
+        for (const width of [320,390,800,1280]) {
+          await page.setViewportSize({width,height:844});
+          assert(await warning.evaluate(el => document.documentElement.scrollWidth <= innerWidth &&
+            el.getBoundingClientRect().bottom <= innerHeight && el.scrollWidth <= el.clientWidth));
+        }
+      }
+      network.controller = "Current";
+      resume();
+      await page.locator("#accept:enabled").waitFor();
+    });
+  }
+  await t.test("expanded status and mixed-direction names in both themes", async t => {
+    const {page, network, tick} = await dashboard(t, browser, "en");
+    network.controller = "Stale";
+    network.leases = [{name:"منزل-Lab 5G",address:"10.42.0.1",mac:"02:00:00:00:01:02",expires:"500"}];
+    tick(101);
+    await page.locator("#controller[data-state=stale]").waitFor();
+    for (const theme of ["dark","light"]) {
+      await page.emulateMedia({colorScheme:theme});
+      await page.locator("html[data-theme="+theme+"]").waitFor();
+      for (const width of [320,390,800,1280]) {
+        await page.setViewportSize({width,height:844});
+        for (const dir of ["ltr","rtl"]) {
+          const fits = await page.evaluate(dir => {
+            document.documentElement.dir = dir;
+            const status = document.getElementById("controller");
+            if (!status.dataset.expanded) {
+              status.textContent = (status.textContent + " ").repeat(2);
+              status.dataset.expanded = "yes";
+            }
+            const address = document.querySelector("#leases li :nth-child(2)");
+            const selection = getSelection();
+            selection.selectAllChildren(address);
+            const rect = status.getBoundingClientRect();
+            return document.documentElement.scrollWidth <= innerWidth &&
+              rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight &&
+              selection.toString() === "10.42.0.1";
+          }, dir);
+          assert(fits, theme + " " + dir + " " + width);
+        }
+      }
+    }
+  });
+});
 
 test("phone layout, live inspection, trials and independent drafts", async t => {
   const browser = await chromium.launch({channel:"chrome"});

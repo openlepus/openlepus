@@ -37,6 +37,7 @@ async fn radio_condition(s : @model.WirelessSettings) -> @model.Condition {
 async fn apply_radio(
   settings : @model.WirelessSettings,
   verify~ : Bool = false,
+  delay_station~ : Bool = false,
 ) -> Unit {
   guard settings.problem() is None && settings.password != "" else {
     fail("invalid wireless settings")
@@ -44,6 +45,11 @@ async fn apply_radio(
   stop_radio()
   if settings.enabled {
     start_ap(settings.ssid, settings.password)
+    // In the isolated verification guest, let the simulated station arrive
+    // later than one controller timeout, within the normal radio budget.
+    if delay_station {
+      @async.sleep(11000)
+    }
     connect_station(settings.ssid, settings.password, verify)
   } else {
     busy(["ip", "link", "set", "wlan0", "down"])
@@ -148,7 +154,9 @@ async fn wireless(window : Int32) -> Unit {
         change
       }
       try {
-        @async.with_timeout(RADIO_APPLY_MS, () => apply_radio(candidate))
+        @async.with_timeout(RADIO_APPLY_MS, () => {
+          apply_radio(candidate, delay_station=verify)
+        })
         trial = Pending(candidate, saved~, deadline=uptime() + window)
         notice = Quiet
       } catch {

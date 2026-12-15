@@ -203,8 +203,9 @@ test((direct ? "U-Boot " : efiFirmware ? "EFI " : "") + "isolated IPv4 routing, 
     await client.expect(translated);
     await mobileOverview(page);
     const en = await secondAdmin(page);
+    await stalledController(t, page, en, router, client);
     await checkForms(page, en);
-    await wireless(page, en);
+    await wireless(t, page, en);
     await page.setViewportSize({width:1280,height:800});
     await settings(page,router,client,en);
     await page.locator("#wifi-name").filter({hasText:"客厅-Lab"}).waitFor();
@@ -219,8 +220,32 @@ test((direct ? "U-Boot " : efiFirmware ? "EFI " : "") + "isolated IPv4 routing, 
     assert.equal(await offline.locator("#wifi-name").textContent(), "客厅-Lab");
     assert.equal(await page.locator("#wifi-name").textContent(), "客厅-Lab");
     assert.equal(await offline.locator("#wan-link").textContent(), "No gateway reply");
+    assert(await offline.locator("#apply").isEnabled());
+    assert.equal(await offline.locator("#controller").getAttribute("data-state"), "current");
     assert(await offline.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await offline.screenshot({path:"_build/network.png",fullPage:true});
+    // A gateway loss alone still permits a real local trial.
+    await page.locator("#wifi-toggle").click();
+    await page.locator("#wifi-enabled").uncheck();
+    const local = page.waitForResponse(r => r.url().endsWith("/wireless"));
+    await page.locator("#wifi-apply").click();
+    assert.equal((await local).status(), 202);
+    await offline.locator("#wifi-confirm:enabled").waitFor();
+    const radio = (await networkOnReload(offline)).wireless;
+    assert(radio.deadline > 0 && !radio.enabled);
+    // Terminate only the network owner. Do this last because PID 1
+    // supervises the manager, not the owner.
+    router.send("stop-owner");
+    const [, pid] = await router.expect(/^init: stop-owner pid=(\d+)$/);
+    await router.expect(new RegExp("^init: reaped pid=" + pid + " status=143$"));
+    await readOnlyController(offline, "en");
+    await readOnlyController(page, "zh-CN");
+    const stopped = await networkOnReload(offline);
+    assert.equal(stopped.controller, "Stale");
+    assert.equal(stopped.wireless.deadline, radio.deadline);
+    await rejectedChange(offline, "config", stopped.settings, "en");
+    await rejectedChange(page, "wireless/confirm", radio.deadline, "zh-CN");
+    t.diagnostic("The gateway outage left control available. Owner exit made both pages read-only.");
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -239,7 +264,8 @@ async function initialHealth(page) {
       return health?.length === allServices.length && health.every(s => s.condition === "Ready");
     },
   });
-  const { health } = JSON.parse(payload).data["network.status"];
+  const { health, controller } = JSON.parse(payload).data["network.status"];
+  assert.equal(controller, "Current");
   assert.deepEqual(health.map(s => s.service).sort(), allServices);
   for (const status of health) assert.match(status.repairs, /^\d+$/);
 }
@@ -300,6 +326,100 @@ async function localizedError(page, path, body, status, code, lang, message) {
       JSON.parse(r.headers.get("X-OpenLepus-Params")), await r.text()];
   }, {path,body,lang});
   assert.deepEqual(reply, [status, code, lang, {}, message]);
+}
+
+async function subscriptionOnReload(page) {
+  const next = page.waitForEvent("websocket").then(async socket => {
+    const {payload} = await socket.waitForEvent("framereceived", {
+      predicate: ({payload}) => JSON.parse(payload).type === "snapshot",
+    });
+    return {socket, data:JSON.parse(payload).data};
+  });
+  await page.reload();
+  await page.locator("#status[data-state=fresh]").waitFor();
+  return next;
+}
+
+async function networkOnReload(page) {
+  return (await subscriptionOnReload(page)).data["network.status"];
+}
+
+// Use the device clock. An idle network and a slow station join must both
+// remain controllable for longer than the stalled-owner threshold.
+async function sustainedControl(t, page, apply) {
+  const {socket, data} = await subscriptionOnReload(page);
+  const before = data["network.status"];
+  assert.equal(before.controller, "Current");
+  let start, now = Number(data["system.uptime"]);
+  let network = before;
+  const observed = socket.waitForEvent("framereceived", {
+    timeout:25000,
+    predicate({payload}) {
+      const frame = JSON.parse(payload);
+      assert.notEqual(frame.type, "unavailable");
+      network = frame.data?.["network.status"] ?? network;
+      now = Number(frame.data?.["system.uptime"] ?? now);
+      assert.equal(network.controller, "Current");
+      assert.deepEqual(network.settings, before.settings);
+      if (apply && network.wireless_request !== "Apply") return false;
+      start ??= now;
+      return now - start >= 11;
+    },
+  });
+  await Promise.all([observed, apply?.()]);
+  assert(await page.locator("#apply").isEnabled());
+  t.diagnostic("Controller current for " + (now-start) + " s " + (apply ? "during radio activation" : "while idle"));
+  return before;
+}
+
+async function readOnlyController(page, language) {
+  const warning = page.locator("#controller[data-state=stale]");
+  await warning.waitFor();
+  assert.match(await warning.textContent(), language === "en" ? /Network controller not responding/ : /网络控制器未响应/);
+  assert.equal(await page.locator("#status").getAttribute("data-state"), "fresh");
+  assert(await page.locator("#live").isVisible());
+  for (const id of ["apply","confirm","wifi-apply","wifi-confirm"]) {
+    assert(await page.locator("#"+id).isDisabled());
+  }
+  for (const id of ["wan-link","wifi-state"]) {
+    assert.equal(await page.locator("#"+id).getAttribute("data-state"), "unknown");
+  }
+}
+
+function rejectedChange(page, path, body, lang) {
+  return localizedError(page, path, body, 503, "controller_unavailable", lang,
+    lang === "en" ? "Network controller unavailable. Try again when it responds." :
+      "网络控制器暂不可用，请在恢复后重试。");
+}
+
+async function stalledController(t, page, en, router, client) {
+  const draft = await page.locator("#set-first").inputValue();
+  const before = await sustainedControl(t, en);
+  const started = performance.now();
+  router.send("pause-owner");
+  await router.expect(/^init: pause-owner pid=/);
+  await Promise.all([readOnlyController(page, "zh-CN"), readOnlyController(en, "en")]);
+  t.diagnostic("Stalled owner detected on both pages in " + Math.round(performance.now()-started) + " ms");
+  await client.expect(/^probe source=192\.0\.2\.2$/);
+  const updated = await page.locator("#updated").textContent();
+  await page.waitForFunction(old => document.getElementById("updated").textContent !== old, updated);
+  const stale = await networkOnReload(en);
+  assert.equal(stale.controller, "Stale");
+  assert.deepEqual(stale.settings, before.settings);
+  await readOnlyController(en, "en");
+  await rejectedChange(page, "config", {...before.settings, first:"10.42.0.120"}, "zh-CN");
+  await rejectedChange(en, "wireless", {ssid:"Not queued", enabled:true, password:""}, "en");
+  router.send("resume-owner");
+  await router.expect(/^init: resume-owner pid=/);
+  await page.locator("#apply:enabled").waitFor({state:"attached"});
+  await en.locator("#wifi-apply:enabled").waitFor({state:"attached"});
+  const after = await networkOnReload(en);
+  assert.equal(after.controller, "Current");
+  assert.deepEqual(after.settings, before.settings);
+  assert.equal(after.wireless.ssid, before.wireless.ssid);
+  assert.equal(after.wired_request, undefined);
+  assert.equal(after.wireless_request, undefined);
+  assert.equal(await page.locator("#set-first").inputValue(), draft);
 }
 
 async function checkForms(page, en) {
@@ -400,9 +520,33 @@ async function settings(page, router, client, en) {
   await change();
   await client.expect(/192\.0\.2\.1.*Connection refused/);
   await router.expect(/^station source=192\.0\.2\.3$/);
+  const trial = await networkOnReload(en);
+  assert(trial.deadline > 0);
+  router.send("pause-owner");
+  await router.expect(/^init: pause-owner pid=/);
+  await readOnlyController(page, "zh-CN");
+  await page.locator("#wired-review").waitFor();
+  await rejectedChange(page, "confirm", trial.deadline, "zh-CN");
+  const writes = [];
+  const record = request => { if (request.method() === "POST") writes.push(request.url()); };
+  en.on("request", record);
   router.send("restart");
+  await router.expect(/init: started pid=/);
+  const again = await networkOnReload(en);
+  assert.equal(again.controller, "Stale");
+  assert.equal(again.deadline, trial.deadline);
+  await readOnlyController(en, "en");
+  await en.locator("#wired-remaining").filter({hasText:/^0 s$/}).waitFor({timeout:45000});
+  assert(await en.locator("#confirm").isDisabled());
+  const expired = await networkOnReload(en);
+  assert.equal(expired.deadline, trial.deadline);
+  assert.equal(expired.controller, "Stale");
+  assert.equal(await en.locator("#wired-remaining").textContent(), "0 s");
+  router.send("resume-owner");
   await router.expect(/settings restored/);
   await observed(first);
+  en.off("request", record);
+  assert.deepEqual(writes, []);
   await client.expect(/^probe source=192\.0\.2\.2$/);
   await change();
   await switchDuringTrial(en);
@@ -465,7 +609,7 @@ async function mobileOverview(page) {
   assert(await page.locator("#total").isHidden());
 }
 
-async function wireless(page, en) {
+async function wireless(t, page, en) {
   const enabled = page.locator("#wifi-enabled");
   const apply = page.locator("#wifi-apply");
   const confirm = page.locator("#wifi-confirm");
@@ -531,7 +675,7 @@ async function wireless(page, en) {
   const secret = randomBytes(16).toString("hex");
   await page.locator("#wifi-ssid").fill("客厅-Lab");
   await password.fill(secret);
-  await apply.click();
+  await sustainedControl(t, en, () => apply.click());
   await page.locator("#wifi-name").filter({hasText:"客厅-Lab"}).waitFor();
   await clients.filter({hasText:"已关联"}).waitFor();
   assert.equal(await password.inputValue(), "");

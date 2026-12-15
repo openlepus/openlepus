@@ -134,6 +134,7 @@ pub(all) enum Element {
   CancelReset
   Chart
   Confirm
+  Controller
   Copy
   Cursor
   DoReset
@@ -321,6 +322,7 @@ pub(all) enum Message {
   UpdateDeadline(seconds~ : String)
   RecoveryHint
   Deadline
+  TrialUnverified
   Saved
   Restored
   Collapse
@@ -371,6 +373,9 @@ pub(all) enum Message {
   SettingsOrigin
   SettingsLarge
   SettingsBusy
+  ControllerUnavailable
+  ControllerStale
+  ControllerUnknown
   Reconnect
   SettingsFormat
   LeaseConflict
@@ -406,6 +411,7 @@ pub(all) enum TrialView {
   Queued(@model.TrialAction)
   Editable
   Pending(remaining~ : UInt64)
+  Unverified(remaining~ : UInt64)
 }
 pub fn TrialView::allows(Self, @model.TrialAction) -> Bool
 

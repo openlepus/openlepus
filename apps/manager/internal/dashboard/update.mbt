@@ -41,6 +41,7 @@ async fn update(
   )
   let (status, key) : (Int32, @ui.Message) = match result {
     Busy => (409, Busy)
+    ControllerUnavailable => (503, ControllerUnavailable)
     Unavailable => (403, LocalOnly)
     Conflict => (409, CheckTrial)
     Expired => (409, UpdateExpired)

@@ -3,7 +3,7 @@ async test "atomic public status wakes a watcher but private requests and repeat
   let root = @fs.tmpdir(prefix="openlepus-state")
   defer @fs.remove(root, recursive=true)
   @fs.mkdir(root + "/wifi")
-  let state : State = { root, previous: {}, }
+  let state = State(root)
   let watcher = state.watcher()
   defer watcher.close()
   state.publish(Link(true))
@@ -55,8 +55,8 @@ async test "new managers reconstruct health across repairs, trials and missing p
   let root = @fs.tmpdir(prefix="openlepus-health")
   defer @fs.remove(root, recursive=true)
   @fs.mkdir(root + "/wifi")
-  let owner : State = { root, previous: {}, }
-  let reader : State = { root, previous: {}, }
+  let owner = State(root)
+  let reader = State(root)
   let lan : @model.ServiceStatus = {
     service: LanDhcpDns,
     condition: Ready,
