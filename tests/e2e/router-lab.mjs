@@ -62,6 +62,7 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup} = 
   if (port !== undefined) args.push("-netdev", `user,id=host,restrict=on,hostfwd=tcp:127.0.0.1:${port}-10.0.2.15:443`,
     "-device", "virtio-net-device,netdev=host,mac=52:54:00:00:03:01");
   let phase = "cold";
+  let managerStarts = 0;
   let marks = new Map();
   const phases = new Map([[phase, marks]]);
   if (startup) t.after(() => reportStartup(phases));
@@ -70,6 +71,12 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup} = 
     const ms = Math.round(performance.now() - started);
     marks.set(name, ms);
     t.diagnostic(`router ${phase} ${name} ${ms} ms`);
+    if (startup && name === "dashboard") {
+      // A second attempt can hide a failed loopback bind behind a healthy
+      // first page. Count launches before any deliberate service restart.
+      t.diagnostic(`router ${phase} manager starts ${managerStarts}`);
+      assert.equal(managerStarts, 1, phase + " boot should reach the dashboard on the first manager start");
+    }
   }
   let started = performance.now();
   const vm = spawn("qemu-system-aarch64", args, { stdio: ["pipe", "pipe", "inherit"] });
@@ -85,6 +92,7 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup} = 
   serial.on("line", line => {
     // Timestamp receipt, independent of how far the test has read the serial queue.
     if (line === "init: ready pid=1") mark("pid1");
+    if (startup && /^init: started pid=\d+$/.test(line)) managerStarts++;
     if (line.startsWith("OpenLepus OS  http://")) mark("http-listener");
     if (line.startsWith("routing ready ")) mark("routing");
     if (line === "station DHCP ready") mark("station-dhcp");
@@ -106,6 +114,7 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup} = 
     send(command) {
       if (command === "reboot") {
         phase = "warm";
+        managerStarts = 0;
         marks = new Map();
         phases.set(phase, marks);
         started = performance.now();

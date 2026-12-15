@@ -89,7 +89,17 @@ fn signal(pid : Int32, sig : Int32) -> Unit {
 ///|
 fn supervise() -> Unit {
   let mut test_owner = 0
-  let program = match @env.get_env_var("OPENLEPUS_ROLE") {
+  let role = @env.get_env_var("OPENLEPUS_ROLE")
+  // The manager can bind before the network owner has even been scheduled.
+  // Set up their shared loopback first, independently of LAN and Wi-Fi.
+  if role is Some("router" | "client" | "upstream") {
+    let err = loopback_up()
+    if err != 0 {
+      // Keep service supervision and the system trial deadline active.
+      println("init: loopback failed errno=\{err}")
+    }
+  }
+  let program = match role {
     Some("client" | "upstream") => b"/lab\x00"
     Some("router") => {
       let owner = spawn(b"/lab\x00")

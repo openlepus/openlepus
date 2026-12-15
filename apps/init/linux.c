@@ -2,17 +2,37 @@
 #include <moonbit.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <net/if.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
+#include <sys/ioctl.h>
 #include <sys/mount.h>
 #include <sys/reboot.h>
+#include <sys/socket.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
 int openlepus_mount(const char *type, const char *path) {
   return mount(type, path, type, MS_NOSUID, NULL) == 0 ? 0 : errno;
+}
+
+int openlepus_loopback_up(void) {
+  int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+  if (fd < 0) return errno;
+  struct ifreq link = {.ifr_name = "lo"};
+  int err = 0;
+  if (ioctl(fd, SIOCGIFFLAGS, &link) < 0) {
+    err = errno;
+  } else if (!(link.ifr_flags & IFF_LOOPBACK)) {
+    err = ENODEV;
+  } else if (!(link.ifr_flags & IFF_UP)) {
+    link.ifr_flags |= IFF_UP;
+    if (ioctl(fd, SIOCSIFFLAGS, &link) < 0) err = errno;
+  }
+  close(fd);
+  return err;
 }
 
 // Signals are blocked outside ppoll so that a child exiting between waitpid
