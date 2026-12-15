@@ -99,6 +99,8 @@ The [shared lab](../tests/e2e/router-lab.mjs) reports elapsed milliseconds from 
 
 The upstream and wired client start together when routing is ready. The first dashboard sample can precede the wireless lease. Compare the same boot path, trial mode, emulator, runner load and milestone across several runs. For a suspected regression, check init, the listener and routing first, then compare the wired and wireless paths separately. Earlier dashboard timings included waiting for the wireless checks and rejected HTTP requests.
 
+On a normal cold boot and after a requested reboot, the dashboard must become live on the first manager start. Counting launches catches a failed loopback bind even when a fast retry hides it from the browser. Deliberate service restarts and [missing-manager rollback](firmware.md#embedded-diagnostics-and-direct-upgrades) have separate checks.
+
 ## Physical board descriptions
 
 With a local kernel source tree and device tree tools installed, `tools/board-check.sh` compiles and inspects device trees for OpenWrt One, Banana Pi BPI-R3 and BPI-R4. It reports missing or unresolved serial aliases. This checks descriptions only. It does not boot a board, access a physical device or produce a flashable image.
