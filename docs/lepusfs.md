@@ -1,23 +1,35 @@
 # LepusFS v0
 
-LepusFS is an experimental read-only Linux filesystem for the immutable part of an OpenLepus router. Its target workload is a set of MoonBit processes that run different roles from the same **multi-call binary**. The design aims to load the code needed for forwarding early and leave infrequent operations compressed until first use.
+LepusFS is an experimental read-only Linux filesystem for OpenLepus. The first question is whether **MoonBit can validate an image on a block device, resolve paths and supply bytes for Linux reads and execution**. Use a fixed layout until the reader works and measurements identify a cost worth reducing.
 
-The [ARM64 experiment](https://github.com/openlepus/openlepus/issues/69) exercises embedded run-length records. This design gives one compressed image [two backing options](#image-backing). Linux can fetch ranges from a block device or keep the compressed bytes in RAM. Both decode files on demand. Neither path ships in the current firmware. A writer and reader must agree on the [worked image](#worked-image) before testing the router workload.
+The [existing P0 and P1 guest](testing.md#moonbit-in-the-linux-kernel) runs MoonBit inside Linux. A C adapter supplies a fixed directory and embedded run-length records. It has no disk. The disk reader, RAM backing and router measurements below are future work. Current firmware still boots an initramfs.
 
-## What to borrow from Linux
+## Fixed-block baseline
 
-| Reference | Decision for OpenLepus | Cost to check |
-| --- | --- | --- |
-| [ROMFS](https://docs.kernel.org/6.18/filesystems/romfs.html) | Build offline. Keep a fixed header, one namespace and a reader with no allocator for disk blocks, journal or replay. | Replacing one file requires rebuilding the image. |
-| [SquashFS](https://docs.kernel.org/filesystems/squashfs.html) | Pack small files and tails together. Allow an independent group to span several complete files. | A one-byte miss can decode an entire group. |
-| [EROFS](https://docs.kernel.org/6.18/filesystems/erofs.html) | Sort names for lookup. Separate logical file offsets from physical payload locations. Allow raw storage alongside compression. | An uncompressed index consumes memory at mount. |
-| [Linux VFS](https://docs.kernel.org/6.18/filesystems/vfs.html) and [SquashFS file operations](https://github.com/torvalds/linux/blob/v6.18/fs/squashfs/file.c) | Populate the page cache once for buffered reads, ELF execution and library mappings. | Account for both cached pages and temporary decode space. |
+Follow the [SquashFS read path](https://docs.kernel.org/filesystems/squashfs.html) with offline image creation, independently compressed file blocks and a Linux page cache. Use the [v0 tables](#image-contract) for directory, file and group lookup. Use the native SquashFS driver for the reference. LepusFS has its own magic and tables. It cannot mount a SquashFS image.
+
+| Choice | First implementation |
+| --- | --- |
+| Input | One normalized tree with names, types, numeric IDs, modes, symlink targets and a fixed epoch. Keep device identity and writable state outside it. |
+| File order | Sort regular files by unsigned full path bytes. Start each file on a fresh group. Keep the directory index in its specified parent and name order. |
+| Block size | Use the SquashFS default of 128 KiB of uncompressed data per group. Store a short final group per file. Empty files have no groups. No shared tails, deduplication or access hints. |
+| Codec | Use an existing XZ encoder, one independent LZMA2 stream per group, preset 6, 128 KiB dictionary, CRC32 and no BCJ. Store raw bytes if compression saves nothing. Reuse the [Linux XZ decoder](https://docs.kernel.org/6.18/staging/xz.html). |
+| Read path | Start with one read-only block device, normal Linux file caching and decoding on demand. Disable explicit LepusFS prefetch and full-image retention. |
+
+This is a writer profile within v0. The reader must still handle every valid v0 group, including the cross-file [worked image](#worked-image). Reject inputs that exceed the format limits. A 131,073-byte file yields one full group and a one-byte tail. A two-byte read at offset 131,071 must cross the boundary and return both bytes.
+
+### What proves the reader works
+
+1. **Host.** Build the same tree twice with a MoonBit writer. Check byte equality and verify the result with an independent reader against the source manifest. Include an empty file, both sides of a block boundary, compressible and incompressible data, nested paths, a symlink and a small static ARM64 executable. Build a SquashFS reference from the same tree with XZ and 128 KiB blocks. Disable fragments and duplicate detection for this control. Compare extracted contents and file semantics. Record the exact tool versions and both image sizes.
+2. **Kernel.** Boot an isolated ARM64 QEMU guest with FUSE disabled. Keep only the test harness and essentials in the bootstrap. Attach the image as a separate read-only virtio disk and mount it at `/mnt`. MoonBit must validate metadata, look up names and map file offsets to stored ranges. The [Linux adapter](#ownership-and-memory) supplies the VFS, device I/O and decoder. Run the same kernel and bootstrap with a second image containing different names and bytes. The guest must see the changed tree.
+3. **Evidence.** Match directory listings, metadata and file digests. Exercise `pread` across groups, EOF, missing names, refused writes, concurrent reads, unmount and remount. Execute the static file from the mount and verify its output. Reject malformed metadata at mount and return `EIO` on a corrupt group at first read. Trace calls into the linked MoonBit object. Change only its range selection in an isolated negative control and require the content check to fail. Restore it and rerun.
+4. **Measurements.** Archive the input manifest digest, image hashes, kernel revision, guest configuration, serial assertions and baseline counters with the test results. Capture a demand-only router run and a matched SquashFS run before choosing any optimization. A successful mount alone establishes no performance advantage.
 
 ## MoonBit userspace
 
 ### Executables and roles
 
-Store one ordinary ARM64 ELF per service family. Start each independently supervised role in its own process. The following paths describe the experimental profile. The current wired image still starts `/network` and `/router` and runs dnsmasq for DHCP and DNS.
+The disk proof needs only a small static executable. For router measurements, use a fixed multi-call fixture until production services are available. Store one ordinary ARM64 ELF per service family and start each independently supervised role in its own process. The following paths describe the experimental profile. The current wired image still starts `/network` and `/router` and runs dnsmasq for DHCP and DNS.
 
 | Executable | First argument | Process owner and lifetime |
 | --- | --- | --- |
@@ -30,54 +42,7 @@ The [current launcher](../apps/init/linux.c) passes only the program path. The e
 
 Each ELF has one regular entry. Optional symlinks resolve to that entry and still require the role argument. A second pathname does not select a role. There is no on-disk dispatch table or hard-link requirement. Shared code is linked once per executable. Processes mapping the same inode can reuse clean file pages through the [Linux page cache](https://docs.kernel.org/6.18/mm/page_cache.html), with private heaps, stacks and modified data. Sharing XZ history between different files only reduces stored bytes.
 
-Keep the manager in a separate ELF for the first trial. A damaged common group can prevent **all** roles that need it from starting, even with independent processes. Compare this layout with one executable for all service roles and with a separate ELF per role. Keep PID 1 separate in every case.
-
-### Physical order inside the image
-
-The host supplies a manifest with path, type, mode, numeric owner, source or link target and packing class. Directory order is independent of packing. Start each class on a new group. Within a class, sort paths by unsigned bytes and pack in order. Keep each service ELF in its own sequence of groups. Other files in the same class can share a group. Assign a shared dependency to its earliest consumer.
-
-| Order | Payload | Initial group limit | Reason |
-| ---: | --- | ---: | --- |
-| 1 | `/init` alone | 1 MiB | Start PID 1 without pulling in management code. |
-| 2 | `/sbin/lepus-net` | 64 KiB first, then 256 KiB | Read the ELF header in a small group and measure which pages the roles reuse. |
-| 3 | Remaining early ELF programs, musl and packet policy dependencies | 1 MiB | Keep repeated loader faults close together. |
-| 4 | Immutable configuration and account files | 256 KiB | Keep small reads away from large executables. |
-| 5 | `/sbin/lepus-system`, then remaining HTTPS dependencies | 256 KiB for code, 1 MiB for libraries | Keep management faults independent of the network executable. |
-| 6 | HTML for all locales, CSS, SVG and JavaScript | 256 KiB | Reuse markup across translations. |
-| 7 | Wasm-GC, then WebP in a separate class | 256 KiB each | Fetch only on demand. Keep non-ARM data out of the ARM64 filter. |
-
-Store a group raw if compression would expand it. Record the complete path-to-class map, limits, tool versions, settings and epoch. Identical inputs must produce identical bytes. The limits are tunable packer choices. Keep the group descriptor independent of service names and startup policy.
-
-### Cutting an ELF into groups
-
-The writer splits **file offsets** within a regular file using the existing v0 descriptors. Every group decodes independently. Keep the ELF byte-for-byte identical, including gaps between segments. Only the writer inspects ELF headers. The reader resolves byte ranges without knowing the compiler, role or program layout.
-
-1. Start with the table above. For example, a 333,400-byte network ELF gives ranges `[0, 65536)`, `[65536, 327680)` and `[327680, 333400)`. A request crossing a cut reads both groups. The 64 KiB bound applies only to the group at offset zero. Startup faults and readahead can touch several groups.
-2. Gather file-page offsets for each role during cold boot, first forwarded traffic, first management access and individual restarts. Include the ELF and program headers. Map sampled instruction addresses back through the load bias and file-backed parts of `PT_LOAD` segments. Exclude anonymous zero-fill. Identify common pages and ranges first touched by one role.
-3. Bind the profile to the final ELF SHA-256 and target page size. Label each page by its earliest use across roles. Cut where the label changes, then split long runs at the configured limits. Interior cuts must be strictly increasing page multiples relative to the file start. Keep the final partial page. Record the ordered offsets and compression settings. Fall back to the fixed layout for missing or stale profiles, invalid cuts or a plan that exceeds v0 limits. Reject the build if the fallback also exceeds them.
-4. To move functions closer together, change the link order and collect a new trace from that build. Never permute the bytes of a linked ELF in the logical stream. Compare relinking separately from changing the group boundaries.
-
-Use ARM64 BCJ with LZMA2 for code and try plain LZMA2 for data. Compare against uniform 64, 128 and 256 KiB groups and a whole-file group when it fits. Include the cost of extra descriptors, stream headers and padding. A profile changes packing only. The [image contract](#image-contract) and [worked image](#worked-image) remain unchanged.
-
-### Host comparison
-
-The original host experiment used **separate** `/network` and `/router` executables from the [wired userspace at `db699ba`](https://github.com/openlepus/openlepus/tree/db699ba) with the pinned LLVM toolchain. These results provide a historical baseline. Repeat the comparison with identical multi-call binaries on each filesystem.
-
-The wired set contains 59 entries including the root, with 15,168,585 bytes of regular files. The subset keeps `/init`, `/network`, `/router` and `/www`, with 18 entries and 3,105,143 regular-file bytes. It cannot run a complete router by itself. Both exclude `/dev/console` and the device identity. Owners and timestamps are zero.
-
-| Image, including index and 4 KiB padding | Wired (KiB) | Subset (KiB) |
-| --- | ---: | ---: |
-| SquashFS 4.7.5, XZ and ARM64 BCJ, 1 MiB, always use fragments | 4,988 | 884 |
-| EROFS 1.9.4, LZMA level 6, 1 MiB dictionary, cluster and extent limits, fragments | 5,356 | 964 |
-| v0, three programs concatenated and cut every 1 MiB | 4,972 | 852 |
-| v0, independent `/init` and both service ELFs in one group | 4,852 | 736 |
-| v0, all three programs in one 4 MiB group | 4,820 | 704 |
-
-The v0 samples used XZ Utils 5.8.4, single-threaded LZMA2 preset 6, dictionaries equal to each group limit and CRC32. ELF used ARM64 BCJ with `lc=2, lp=2`. The HTTPS class contained nginx, libcrypto, libssl, libpcre2 and libz. Other ELF dependencies went into the early class. SquashFS omitted the export table. All three formats round-tripped paths, types, permissions, symlink targets and regular-file contents on the host.
-
-Pairing the services saved 136 KiB (2.7%) against this SquashFS build. It made a cold read of either service require decoding 2,622,040 bytes. Including PID 1 saved only 32 KiB more and would turn its first miss from 110,112 into 2,732,152 decoded bytes. The separate PID 1 layout is the starting point for latency tests. These figures exclude the kernel, bootstrap and slot packaging. They establish neither boot speed nor a general compression advantage.
-
-In the 19-group wired image, metadata occupies bytes 0 through 4095. The stored `/init` stream starts at 4096 and occupies 45,196 bytes. The next stream starts at 49,292 and occupies 568,116 bytes. Both services can use that same decode. The final 34,444-byte WebP group is raw. These positions come from descriptors and can change on every build.
+Keep the manager in a separate ELF for the first multi-call trial. A damaged common group can prevent **all** roles that need it from starting, even with independent processes. Compare this layout with one executable for all service roles and with a separate ELF per role. Keep PID 1 separate in every case.
 
 ## Image contract
 
@@ -159,20 +124,20 @@ Opening `/l` resolves to `/b`. Its first three bytes use one byte at image offse
 
 ### Image backing
 
-Use one v0 image and one reader. The Linux adapter supplies a bounded, read-only byte range and an exact read operation. Check the offset and length against the supplied extent before I/O and against `image_bytes` once known. A short read is an error. MoonBit validation, group lookup, XZ decoding and the Linux page cache work identically for both sources. The boot configuration selects the backing for the lifetime of the mount. No mode flag goes into the image.
+Implement the demand-only block source first. Prefetch and RAM retention are later experiments. Use one v0 image and one reader. The Linux adapter supplies a bounded, read-only byte range and an exact read operation. Check the offset and length against the supplied extent before I/O and against `image_bytes` once known. A short read is an error. MoonBit validation, group lookup, XZ decoding and the Linux page cache work identically for both sources. The boot configuration selects the backing for the lifetime of the mount. No mode flag goes into the image.
 
 | Backing | Before starting the services | On a file-page miss | Retained until unmount |
 | --- | --- | --- | --- |
-| Block device | Validate the index and padding. Prefetch a bounded set of startup ranges in disk order. | Fetch missing stored bytes from the device and decode the required groups. | A reference to the read-only extent. Cached input can be reclaimed. |
+| Block device | Validate the index and padding. The optional prefetch experiment also reads a bounded set of startup ranges in disk order. | Fetch missing stored bytes from the device and decode the required groups. | A reference to the read-only extent. Cached input can be reclaimed. |
 | Compressed image in RAM | Bound the header, then read the complete image sequentially into owned pages. Validate the index and padding from that copy. | Decode from memory, including after decoded pages are evicted. | One immutable copy of the compressed image, including its index and padding. |
 
-For the first block trial, look up the groups covering the start of `/init` and `/sbin/lepus-net` in that order. Set an initial 256 KiB budget for additional device reads including block rounding. Skip individual ranges that do not fit, then merge adjacent or overlapping ranges and issue asynchronous reads in ascending offset order. Demand reads take priority and still check every group they use. Do not decode speculatively. Compare against the same block path with explicit prefetch disabled.
+For the prefetch experiment, select startup groups from a recorded demand trace bound to the image digest. Report a byte budget based on the observed working set, including block rounding. Skip individual ranges that do not fit, then merge adjacent or overlapping ranges and issue asynchronous reads in ascending offset order. Demand reads take priority and still check every group they use. Do not decode speculatively. Compare against the same block path with explicit prefetch disabled.
 
 For the RAM trial, reuse the initial header bytes and read the remainder once. Enforce the image limit and a board-specific RAM budget before allocation. Hold the pages across the root switch. Keep the test disk attached for the lifetime of the superblock. After preload, even a cold file must require zero further image-device reads. Settings and user data still use their own storage. Fail the mount on insufficient memory, truncation or failed verification. Never silently switch modes.
 
 ### Mount and file operations
 
-In ARM64 QEMU, start both modes with the same bootstrap and a private read-only virtio disk at image offset zero. Preserve the router's `/dev/vda` and identify the test disk by its assigned identity. Use [Linux 6.18 VFS](https://docs.kernel.org/6.18/filesystems/vfs.html) with `get_tree_bdev` and a read-only superblock for this trial. Reject writable remounts and conflicting modes on a [reused superblock](https://github.com/torvalds/linux/blob/v6.18/fs/super.c). Use a fresh guest for each cold trial.
+In ARM64 QEMU, run the baseline and all later variants with the same bootstrap and a private read-only virtio disk at image offset zero. Preserve the router's `/dev/vda` and identify the test disk by its assigned identity. Use [Linux 6.18 VFS](https://docs.kernel.org/6.18/filesystems/vfs.html) with `get_tree_bdev` and a read-only superblock for this trial. Reject writable remounts and conflicting modes on a [reused superblock](https://github.com/torvalds/linux/blob/v6.18/fs/super.c). Use a fresh guest for each cold trial.
 
 1. **Mount.** Validate the capped metadata, CRC, tables, ordering, strings, IDs, interval coverage and metadata padding before publishing the root. If the payload ends inside a 4 KiB block, check the zero tail and count the final block read in device mode. Reject malformed metadata with `EINVAL`, unsupported features with `EOPNOTSUPP`, failed I/O with `EIO` and failed allocations with `ENOMEM`. Release partial state on every failure. Defer group decoding to first use.
 2. **Lookup.** Use the validated index for `lookup` and `iterate_shared`. Reuse one inode per entry with the normal inode cache. Resolve links through the VFS. Missing names return `ENOENT`. Expose no create, unlink, truncate or write path. Reads from a mounted system cannot mutate it. An interrupted read leaves the image unchanged.
@@ -184,11 +149,11 @@ In ARM64 QEMU, start both modes with the same bootstrap and a private read-only 
 
 Use the same checked integer operations in the MoonBit host tools and kernel reader. Pass opaque pointers, bounded spans and scalar results through the [MoonBit FFI](https://docs.moonbitlang.com/en/stable/language/ffi.html). MoonBit owns format rules, lookup, group selection and range planning. The Linux adapter owns registration tables, inode and folio lifetimes, I/O, locks and XZ state. Keep kernel macros, structure layouts and user pointers behind that adapter. Only explicitly linked functions can be called by symbol. Verify the object has no userspace runtime dependencies.
 
-Start with one reusable output buffer, one preallocated XZ decoder and a bounded 64 KiB input window per mount. Size the output from the largest validated group. Limit the dictionary to 4 MiB. A 4 MiB output plus 4 MiB dictionary and 1 MiB metadata already cost up to 9 MiB before input, decoder state, validation scratch, inodes and cached pages. Allocate before taking the decode mutex. Serialize misses, reuse only the last verified group and invalidate it before refilling. Copy the required slice before dropping the mutex. Never hold it while acquiring another filesystem folio. A single buffer can thrash when services fault concurrently. Measure that case before adding a second buffer or readahead.
+Use one reusable output buffer, one bounded XZ decoder and a bounded input window per mount. Size the output from the largest validated group. The baseline uses a 128 KiB dictionary. Enforce the v0 ceiling of 4 MiB on other images. A 4 MiB output plus 4 MiB dictionary and 1 MiB metadata already cost up to 9 MiB before input, decoder state, validation scratch, inodes and cached pages. Allocate before taking the decode mutex. Serialize misses, reuse only the last verified group and invalidate it before refilling. Copy the required slice before dropping the mutex. Never hold it while acquiring another filesystem folio. A single buffer can thrash when services fault concurrently. Measure that case before adding a second buffer or readahead.
 
 ## Storage and boot
 
-Keep the [current layout](firmware.md#boot-and-update-rules) intact. The [virtual board](../libs/model/rescue/layout.mbt) has boot records and identity below 1 MiB, data or EFI storage at 1 MiB, settings at 17 MiB and two 48 MiB system slots starting at 49 and 97 MiB. EFI also has a recovery slot. The current [U-Boot path](../platform/uboot/ab.env) loads and verifies a kernel and a padded initramfs, then appends the device identity. A filesystem at an arbitrary unused offset would bypass the existing package contract.
+Pass [steps 1–3](#what-proves-the-reader-works) with a separate disk mount before attempting a root switch for the router measurements in step 4. Keep the [current layout](firmware.md#boot-and-update-rules) intact. The [virtual board](../libs/model/rescue/layout.mbt) has boot records and identity below 1 MiB, data or EFI storage at 1 MiB, settings at 17 MiB and two 48 MiB system slots starting at 49 and 97 MiB. EFI also has a recovery slot. The current [U-Boot path](../platform/uboot/ab.env) loads and verifies a kernel and a padded initramfs, then appends the device identity. A filesystem at an arbitrary unused offset would bypass the existing package contract.
 
 | Location | Contents and lifetime |
 | --- | --- |
@@ -214,9 +179,30 @@ If firmware already reads the whole image to verify it, the block path may read 
 
 This would require coordinated changes to both loaders, signed update packaging, device installation, readback and Web Rescue. Preserve full payload verification before execution and count verification I/O even when subsequent decoding is lazy. CRC32 only detects accidental damage. Do not reinterpret existing `OLST` or `OLUP` media. Reject unsupported layouts before writing. Test either slot as the confirmed version, an interrupted inactive-slot update, a bad image and a failed trial. Require explicit confirmation within the 90-second system trial. If bootstrap fails after a trial request was consumed, reboot to the confirmed slot. Failure on the confirmed slot must trigger a recovery request or halt for recovery. Blind retries can loop. Keep Web Rescue independent of LepusFS.
 
+## Experiments after the baseline
+
+Use the [measurement plan](#comparing-boot-time-and-memory) to identify a bottleneck on the unchanged block reader. Keep the baseline available. For each candidate, record the observation, change one variable and rerun the same workload. Retain the simpler layout if the gain is inconclusive.
+
+| Measured cost | Candidate to evaluate | What could get worse |
+| --- | --- | --- |
+| Short files and tails consume a substantial fraction of the image | Pack tails together as [SquashFS fragments](https://docs.kernel.org/filesystems/squashfs.html) do. | A cold read decodes unrelated bytes and corruption affects more paths. |
+| Many disjoint image reads delay forwarding | Compare [bounded prefetch and a retained image](#image-backing) on identical bytes. Then try ordering files by first use. | Extra reads, retained RAM or a larger handoff peak. |
+| Large amounts of decoded code go unused | Cut at measured access boundaries within a multi-call ELF. | More descriptors, padding and decoder restarts. |
+| Decoding dominates CPU time or the slot budget is exceeded | Compare established codec settings and ARM64 BCJ on the same ranges. | Increased workspace, kernel size or first-fault latency. |
+
+### Physical order inside the image
+
+Use per-boot traces to identify groups required before the first forwarded reply, then the first management request and later maintenance. Test a stored order based on the earliest observed use of each shared file. Preserve directory order. Record the path map, group limits, tool versions, settings and epoch so the build remains deterministic. Keep service names and policy outside the on-disk descriptors.
+
+### Cutting an ELF into groups
+
+Keep the logical ELF byte-for-byte identical. Only the writer needs ELF knowledge. Gather page offsets across roles, startup and restarts. Include the ELF and program headers. Translate sampled instruction addresses using the load bias and file-backed parts of `PT_LOAD` segments. Exclude anonymous zero-fill.
+
+Bind any cut plan to the final ELF SHA-256 and target page size. Use strictly increasing interior cuts at page multiples relative to the file start and keep the final partial page. Fall back to [fixed blocks](#fixed-block-baseline) for missing, stale, invalid or over-budget hints. Test link-time function reordering separately and collect fresh traces after relinking.
+
 ## Comparing boot time and memory
 
-Run three cases on the **same image SHA-256**. Use block reads without explicit prefetch as the control, block reads with startup prefetch, and a sequential load of the compressed image into RAM. The first comparison isolates the value of prefetch. The second asks whether retaining the image saves enough time to justify its memory cost. No timing or RAM result is available for these paths yet.
+First record the demand-only block path against SquashFS. If the baseline identifies storage as a constraint, run three LepusFS cases on the **same image SHA-256**. Use block reads without explicit prefetch as the control, block reads with startup prefetch, and a sequential load of the compressed image into RAM. The first comparison isolates the value of prefetch. The second asks whether retaining the image saves enough time to justify its memory cost. No timing or RAM result is available for these paths yet.
 
 Keep the kernel, bootstrap, verification policy, roles, configured RAM, CPU count, storage and traffic identical within each comparison. Use disposable media and alternate the run order. Document guest and host cache conditions. Avoid an extra untimed checksum pass that warms one case. Report direct Linux, U-Boot and EFI separately. QEMU can verify correctness and I/O patterns. Repeat on the same board, controller and SD card before choosing a hardware default.
 
@@ -235,10 +221,32 @@ Test one and two vCPUs with at least 20 cold starts and 20 whole-system reboots 
 
 ## Acceptance tests
 
-- **Host.** Check the worked image and exact SHA-256, repeated builds, an empty tree, maximum field values, out-of-range references, name collisions, directory cycles, truncated and corrupt groups and unsupported features. Recompute metadata CRC in structural negative tests so they reach the intended check. Compare extracted ELF digests across fixed, profiled and fallback builds. Exercise cuts inside a segment, reads across cuts and stale profiles.
+Apply the host and kernel checks to the baseline. Add the backing, role and router checks as each experiment becomes available.
+
+- **Host.** Check the worked image and exact SHA-256, repeated builds, an empty tree, maximum field values, out-of-range references, name collisions, directory cycles, truncated and corrupt groups and unsupported features. Recompute metadata CRC in structural negative tests so they reach the intended check. When evaluating profiles, compare extracted ELF digests across fixed, profiled and fallback builds. Exercise cuts inside a segment, reads across cuts and stale profiles.
 - **Kernel.** Use [KUnit](https://docs.kernel.org/6.18/dev-tools/kunit/index.html) for adapter boundaries and error cleanup. In ARM64 QEMU compare lookup, directory continuation, `stat`, `readlink`, `pread`, EOF, executable mappings and concurrent faults against the source tree. Repeat after unmount and remount under memory pressure. Inject device errors. Verify a failed read never publishes bytes from another file.
 - **Backing.** Run the same correctness suite on both sources. Bound physical prefetch bytes and test a failed speculative read followed by demand access. After RAM preload, evict decoded pages and read a cold file with zero further image-device reads. Test allocation failure, short input, corrupt data, conflicting mounts and cleanup after failed mounts and unmounts.
 - **Page sharing.** Run two roles from the same device and inode with separate PIDs. Keep a common page resident in the first role. Displace the decoder buffer with another group. When the second role first touches that page, verify there is no new `read_folio` or decode for its offset. Exercise private writes, eviction and concurrent faults. Check a symlinked library and two processes loading the same `.so`.
 - **Isolation.** Reject invalid roles. Kill or stall DNS and check that the lease worker still responds. Restart the manager during a network trial and verify forwarding, deadlines and rollback. Separately corrupt a common group on cold media and check failure for every reader that needs it.
-- **Comparison.** First vary executable layout on one filesystem with the same services and process boundaries. Then freeze each manifest and ELF digest across LepusFS, SquashFS and EROFS. Rebuild the same content as a gzip level 1 initramfs for an end-to-end baseline. The [normal wired build](../tools/lab.sh) uses uncompressed cpio and the [firmware package](../tools/virt-update.sh) has a larger lab manifest. Report changes in ELF bytes, compressed payload, padded image and total package separately.
+- **Comparison.** Freeze the manifest and ELF digests for the initial demand-only LepusFS and SquashFS runs. In later experiments, vary executable layout on one filesystem with the same services and process boundaries. Hold each resulting tree constant across LepusFS, SquashFS and EROFS. Rebuild the same content as a gzip level 1 initramfs for an end-to-end baseline. The [normal wired build](../tools/lab.sh) uses uncompressed cpio and the [firmware package](../tools/virt-update.sh) has a larger lab manifest. Report changes in ELF bytes, compressed payload, padded image and total package separately.
 - **Decision.** Compare [boot time and memory](#comparing-boot-time-and-memory) within each board budget. Disqualify a mode if it breaks recovery, exceeds peak RAM or leaves insufficient steady-state headroom. Compare p95 time to `forwarded` among viable modes. Prefer lower retained memory if timing differences are within measurement noise. A default switch still requires equivalent behavior and no forwarding regression. Including the kernel delta, the complete package must be smaller than the best suitable baseline.
+
+## Historical host comparison
+
+These measurements predate the fixed-block baseline and do not select its settings. The original host experiment used **separate** `/network` and `/router` executables from the [wired userspace at `db699ba`](https://github.com/openlepus/openlepus/tree/db699ba) with the pinned LLVM toolchain. These results provide a historical baseline. Repeat the comparison with identical multi-call binaries on each filesystem.
+
+The wired set contains 59 entries including the root, with 15,168,585 bytes of regular files. The subset keeps `/init`, `/network`, `/router` and `/www`, with 18 entries and 3,105,143 regular-file bytes. It cannot run a complete router by itself. Both exclude `/dev/console` and the device identity. Owners and timestamps are zero.
+
+| Image, including index and 4 KiB padding | Wired (KiB) | Subset (KiB) |
+| --- | ---: | ---: |
+| SquashFS 4.7.5, XZ and ARM64 BCJ, 1 MiB, always use fragments | 4,988 | 884 |
+| EROFS 1.9.4, LZMA level 6, 1 MiB dictionary, cluster and extent limits, fragments | 5,356 | 964 |
+| v0, three programs concatenated and cut every 1 MiB | 4,972 | 852 |
+| v0, independent `/init` and both service ELFs in one group | 4,852 | 736 |
+| v0, all three programs in one 4 MiB group | 4,820 | 704 |
+
+The v0 samples used XZ Utils 5.8.4, single-threaded LZMA2 preset 6, dictionaries equal to each group limit and CRC32. ELF used ARM64 BCJ with `lc=2, lp=2`. The HTTPS class contained nginx, libcrypto, libssl, libpcre2 and libz. Other ELF dependencies went into the early class. SquashFS omitted the export table. All three formats round-tripped paths, types, permissions, symlink targets and regular-file contents on the host.
+
+Pairing the services saved 136 KiB (2.7%) against this SquashFS build. It made a cold read of either service require decoding 2,622,040 bytes. Including PID 1 saved only 32 KiB more and would turn its first miss from 110,112 into 2,732,152 decoded bytes. These figures exclude the kernel, bootstrap and slot packaging. They establish neither boot speed nor a general compression advantage.
+
+In the 19-group wired image, metadata occupies bytes 0 through 4095. The stored `/init` stream starts at 4096 and occupies 45,196 bytes. The next stream starts at 49,292 and occupies 568,116 bytes. Both services can use that same decode. The final 34,444-byte WebP group is raw. These positions come from descriptors and can change on every build.
