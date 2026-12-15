@@ -105,11 +105,13 @@ Review changes to `pkg.generated.mbti` after checking both targets. The compiler
 
 ### MoonBit coverage
 
-The [README badge](https://coveralls.io/github/openlepus/openlepus?branch=main) tracks **line coverage** on `main`. [MoonBit](https://docs.moonbitlang.com/en/latest/toolchain/moon/coverage.html) exports line counts for Coveralls and measures **branch coverage** in its own reports. One line can contain several branches. The [CI summary](https://github.com/openlepus/openlepus/actions/workflows/ci.yml) shows both totals and breaks down branch coverage by module. Shared branches count once across LLVM and Wasm-GC.
+Both READMEs show [Coveralls](https://coveralls.io/github/openlepus/openlepus?branch=main) **line coverage** on `main`, rounded to a whole percent. [MoonBit](https://docs.moonbitlang.com/en/latest/toolchain/moon/coverage.html) exports line counts for Coveralls and measures **branch coverage** in its own reports. One line can contain several branches. The [CI summary](https://github.com/openlepus/openlepus/actions/workflows/ci.yml) shows both totals and breaks down branch coverage by module. Shared branches count once across LLVM and Wasm-GC.
 
 Run `moon run tools/coverage.mbtx` from the repository root and open `coverage/index.html` under the [build directory](#build-directory) for a file-by-file view. Keep this report local because it includes source code. The [tool](../tools/coverage.mbtx) runs both targets once with `--enable-coverage` and reads only their traces and fresh logs in the adjacent `coverage-tests/` directory. CI uses `--ci` to skip HTML. No badge file needs to be committed.
 
-CI skips uploads for private repositories, forks and pull requests. Once the upstream repository is public, enable it in [Coveralls Add Repos](https://coveralls.io/repos/new). The [CI workflow](../.github/workflows/ci.yml) attempts the first upload when the repository becomes public and refreshes the badge on pushes to `main`. To retry after activation, select **Run workflow** on `main`. The upload uses the workflow's read-only GitHub token. The badge can show `unknown` before the first successful upload.
+The [CI workflow](../.github/workflows/ci.yml) publishes the line report automatically on pushes to the public upstream `main` branch. It uses the workflow's read-only GitHub token. Pull requests, forks and private repositories skip the upload.
+
+If the badge looks stale, compare `commit_sha` in the [latest Coveralls report](https://coveralls.io/github/openlepus/openlepus.json?branch=main) with the commit from the latest [CI run on main](https://github.com/openlepus/openlepus/actions/workflows/ci.yml?query=branch%3Amain). Check **Publish line coverage to Coveralls** even if CI passed. An upload failure produces a warning. To retry, select **Run workflow** on `main`.
 
 Chrome and ARM64 system tests run separately. For example, a forwarding path can pass in QEMU and still show zero hits in this report. The measurement covers only the [workspace](../moon.work) modules and excludes the separate firmware builds.
 
