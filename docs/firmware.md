@@ -37,6 +37,14 @@ The [update builder](../tools/virt-update.sh) produces two distinct formats.
 
 The direct layout uses the `OLRCvirt-a64` marker. Unsupported media must be recreated from a fresh image. Renaming a package does not convert it. Signature checks cover update packages. Secure Boot, rollback protection against older signed releases and physical flash recovery are outside the verified scope.
 
+### Time spent verifying a slot
+
+Before `booti`, the [U-Boot sequence](../platform/uboot/ab.env) verifies SHA-256 over the entire kernel and padded initramfs on every attempt. A mismatch rejects the slot. The [fallback tests](../tests/e2e/fallback.test.mjs) check the reported digests against independently hashed damaged data, including a change to the final archive byte.
+
+The [pinned U-Boot](../tools/uboot.sha256) enables ARMv8 crypto but routes `hash -v` through Mbed TLS. Its compact C loop bypasses the existing ARMv8 transform. The [direct and recovery builds](../tools/rescue.sh) use a [block adapter](../platform/uboot/sha256.patch) to select the transform when the CPU advertises SHA2. Other CPUs use the unrolled C loop. Mbed TLS keeps the byte count, handles partial blocks and finalizes the digest in both cases.
+
+Use the [forwarding test](testing.md#first-forwarded-round-trip) for end-to-end timing. Add the two read-to-verified intervals **within each boot** before computing percentiles. The [ARM64 boot hashes workflow](../.github/workflows/sha256.yml) isolates computation by running each [test binary](../tests/sha256/measure.c) natively and under QEMU user mode on the same ARM64 runner. It checks synthetic inputs against OpenSSL outside the timed region. This comparison excludes storage and firmware startup. The emulation ratio depends on the host, emulator and implementation. Measure a physical board separately.
+
 ## Reproduce the tests
 
 Build the [guests and lab](testing.md#build-the-guests) first. Use the [system workflow](../.github/workflows/guest.yml) for the Ubuntu dependency list. Firmware also needs the AArch64 GCC cross toolchain, Python 3 and development headers, SWIG, GnuTLS development files, unzip, device tree tools, mtools, sfdisk and EDK II for ARM64. Run the sections in order from the same shell. The commands keep firmware selection local to each test.

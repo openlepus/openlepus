@@ -1,0 +1,29 @@
+diff --git a/lib/mbedtls/external/mbedtls/library/sha256.c b/lib/mbedtls/external/mbedtls/library/sha256.c
+--- a/lib/mbedtls/external/mbedtls/library/sha256.c
++++ b/lib/mbedtls/external/mbedtls/library/sha256.c
+@@ -578,8 +578,23 @@
+ static size_t mbedtls_internal_sha256_process_many_c(
+     mbedtls_sha256_context *ctx, const uint8_t *data, size_t len)
+ {
+-    size_t processed = 0;
+-
++#if defined(CONFIG_ARMV8_CE_SHA256) && !defined(USE_HOSTCC)
++    /* U-Boot's ARMv8 transform consumes whole blocks. Mbed TLS still owns
++     * byte counts, partial blocks, padding and the final digest. */
++    extern void sha256_process(mbedtls_sha256_context *, const uint8_t *,
++                               unsigned int);
++    uint64_t isar0;
++    __asm__("mrs %0, id_aa64isar0_el1" : "=r" (isar0));
++    unsigned int sha2 = (isar0 >> 12) & 0xf;
++    if ((sha2 == 1 || sha2 == 2) && len <= UINT32_MAX) {
++        unsigned int blocks = len / SHA256_BLOCK_SIZE;
++        sha256_process(ctx, data, blocks);
++        return blocks * SHA256_BLOCK_SIZE;
++    }
++#endif
++
++    size_t processed = 0;
++
+     while (len >= SHA256_BLOCK_SIZE) {
+         if (mbedtls_internal_sha256_process_c(ctx, data) != 0) {
+             return 0;

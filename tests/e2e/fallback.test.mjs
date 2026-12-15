@@ -21,11 +21,12 @@ for (const fault of faults) {
     const disk = await open(image,"r+");
     await seedSettings(dir,disk);
     let payload = (await readFile(images+"/test-2.olst")).subarray(256);
+    const kernelSize = payload.readUInt32LE(4);
+    const offset = 512 + Math.ceil(kernelSize/512)*512;
     if (fault === "archive") payload[payload.length-1] ^= 1;
     if (fault === "invalid") payload.fill(0,512,1024);
     if (fault === "unavailable") {
       // Leave PID 1 running, but remove the management executable from newc.
-      const offset = 512 + Math.ceil(payload.readUInt32LE(4)/512)*512;
       const archive = gunzipSync(payload.subarray(offset));
       let pos = 0;
       while (true) {
@@ -64,6 +65,17 @@ for (const fault of faults) {
       router = start();
     } else if (fault!=="interrupted" && fault!=="bad request") {
       await router.expect(direct ? /checking slot B trial=1/ : /OpenLepus EFI: selected slot B/);
+    }
+    if (direct && (fault === "invalid" || fault === "archive")) {
+      // Prove the digest check rejected B before handoff. A damaged kernel
+      // header could otherwise fail later in booti and still fall back.
+      const kernel = fault === "invalid";
+      const bytes = kernel ? payload.subarray(512,512+kernelSize) : payload.subarray(offset);
+      const actual = createHash("sha256").update(bytes).digest("hex");
+      const expected = (kernel ? payload.subarray(32,64) : payload.subarray(64,96)).toString("hex");
+      assert.notEqual(actual,expected);
+      await router.expect(new RegExp("sha256 for .*" + actual + " != " + expected));
+      await router.expect(/OpenLepus: failed slot B/);
     }
     if (fault==="unavailable") {
       await router.expect(/init: reaped .*status=127/);
