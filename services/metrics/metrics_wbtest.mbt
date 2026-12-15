@@ -97,3 +97,15 @@ async test "zero-size procfs entries yield real host metrics" {
   )
   assert_true(sample.memory_available_bytes <= sample.memory_total_bytes)
 }
+
+///|
+test "device counter clock uses the kernel's fractional uptime" {
+  assert_eq(boot_ms("12.34 20.01\n"), 12340UL)
+  assert_eq(boot_ms("0.01 20.01"), 10UL)
+  for bad in ["0.1", "2e1", "0.34.0", "0.0_1"] {
+    assert_true(error_of(() => boot_ms(bad)) is Invalid("uptime"))
+  }
+  assert_true(
+    error_of(() => boot_ms("18446744073709551.62")) is Overflow("uptime"),
+  )
+}

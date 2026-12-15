@@ -2,6 +2,12 @@
 
 OpenLepus OS runs a local management service alongside a separate network controller. The [device control plane](control-plane.md) owns trials, observations and targeted repairs. Closing a browser or restarting the manager leaves forwarding active. Pre-boot recovery runs independently of Linux.
 
+## Service integration
+
+Use [Ports and Adapters](https://alistair.cockburn.us/hexagonal-architecture/) to keep dependencies pointing toward the domain. Keep contracts simple (KISS). The [reconciler](../services/control/reconcile.mbt) illustrates the Open–Closed Principle. A new health check supplies observation and repair functions without changing the scheduler.
+
+Evaluate existing packages before implementing a protocol. Check licenses, dependencies, target support and resource costs. Prefer an embeddable library with a stable API. Keep [FFI](https://docs.moonbitlang.com/en/latest/language/ffi.html) bindings small and document ownership and lifetimes. When a service needs its own process, prefer its documented control API. Confine CLI calls, generated files and output parsing to the platform adapter.
+
 ## Runtime boundaries
 
 | Component | Responsibility |
@@ -15,19 +21,21 @@ OpenLepus OS runs a local management service alongside a separate network contro
 | [Rescue](../apps/rescue/) | Expose diagnostics before Linux starts and install or repair supported virtual media. |
 | [Platform](../platform/) | Provide Linux file manifests, kernel configuration, boot commands and freestanding firmware adapters. |
 
-The [page builder](../apps/manager/build_pages/) renders [typed HTML, CSS and SVG components](../apps/manager/internal/pages/) on the build host. It emits two languages for each of the read-only guest, router and system profiles, one shared stylesheet and a file list for the initramfs. The guest manager selects the profile at startup. The host demo renders its two read-only pages once at startup. Neither path embeds device readings or saved settings.
+In the ARM64 lab, [Init](../apps/init/main.mbt) launches the network owner as `/lab` in the router role. The same executable runs the simulated peers in separate guests. The supervised `/router` process is the [Web manager](../apps/manager/guest/). Restarting it tests management recovery. Interrupting the network owner exercises a different failure path. See [what the dashboard can verify](control-plane.md#what-the-dashboard-can-verify).
+
+The [page builder](../apps/manager/build_pages/) renders [typed HTML, CSS and SVG components](../apps/manager/internal/pages/) on the build host. It emits one page per [supported locale](i18n.md#current-support) for each profile (read-only guest, router and system), one shared stylesheet and a file list for the initramfs. The guest manager selects the profile at startup. The host demo renders its read-only pages once at startup. Neither path embeds device readings or saved settings.
 
 The browser loads its local Wasm-GC application through a small [JavaScript bridge](../apps/dashboard/public/bridge.js). The [Rescue page builder](../apps/manager/rescue_pages/) renders recovery pages ahead of time so the firmware can serve them from memory.
 
 ## Live data
 
-The [reactive Web guide](reactivity.md) explains how services publish state, how pages select subscriptions and how the browser handles command replies, gaps and reconnection. Pre-boot Rescue uses the same current-state model with a small server-sent event stream.
+The [reactive Web guide](reactivity.md) explains how services publish state, how pages select subscriptions and how the browser handles command replies, gaps and reconnection. Pre-boot Rescue uses the same current-state model with a small server-sent event stream. Both surfaces follow the [Web interface guidelines](interface.md).
 
 The [metrics package](../services/metrics/) reads Linux kernel counters. A [feed](../services/feed/) starts collecting on demand with a default interval of one second. Each subscriber selects topics over a single WebSocket. A snapshot establishes the current revision. Updates carry changes and a heartbeat signals liveness. A failed sample is distinct from a numeric zero.
 
-The network owner [publishes public records](../services/router/state.mbt) independently of browser demand. Changes wake subscribed network readers between ticks. The [reactive client](../apps/dashboard/readings.mbt) uses [mizchi/signals](https://mooncakes.io/docs/mizchi/signals) to update each card only when its inputs change.
+The network owner [publishes public records](../services/router/state.mbt) independently of browser demand. Changes wake subscribed network readers between ticks. A separate [private progress record](../services/router/progress.mbt) lets the manager check the owner when collecting a reading or admitting a change. The [reactive client](../apps/dashboard/readings.mbt) uses [mizchi/signals](https://mooncakes.io/docs/mizchi/signals) to update each card only when its inputs change.
 
-The browser keeps up to 15 minutes of memory readings with at most one real reading per second. Charts offer one, five and fifteen minute windows. A disconnect creates a gap. A changed host, a backwards clock or a decrease in uptime resets history. Memory is counted in bytes and displayed in binary units. Uptime is measured in seconds.
+The network overview shows the last minute of [WAN rates](reactivity.md#wan-rates). On the router dashboard, the browser subscribes to memory readings when the operator opens System resources. It keeps up to 15 minutes of memory history with one, five and fifteen minute views. Interruptions leave gaps. Memory is counted in bytes and displayed in binary units. Uptime is measured in seconds.
 
 ## Local network
 

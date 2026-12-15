@@ -18,7 +18,16 @@ fn submit(
 let current : Ref[@model.Settings?] = { val: None, }
 
 ///|
-let trial : Ref[Int32] = { val: 0, }
+/// Remember a trial even if its first observation is read-only. Comparing
+/// the candidate with the final settings alone cannot establish a save.
+priv enum WiredReview {
+  Unknown
+  Confirmed(@model.Settings)
+  Pending(Int32, @model.Settings?)
+}
+
+///|
+let trial : Ref[WiredReview] = Ref(Unknown)
 
 ///|
 /// Only an apply acknowledgement carries extra guidance about where to
@@ -60,7 +69,8 @@ fn bind_settings() -> Unit {
       })
     },
     confirm=() => {
-      submit(@ui.wired_trial.action(Confirm), trial.val.to_string(), (ok, msg) => {
+      guard trial.val is Pending(deadline, _) else { return }
+      submit(@ui.wired_trial.action(Confirm), deadline.to_string(), (ok, msg) => {
         if !ok {
           text(@ui.wired_trial.result, if msg == "" { tr(Lost) } else { msg })
         }
@@ -70,27 +80,44 @@ fn bind_settings() -> Unit {
 }
 
 ///|
-fn update_settings(s : @model.Settings, deadline : Int32) -> Unit {
+fn update_settings(
+  s : @model.Settings,
+  deadline : Int32,
+  controlled : Bool,
+) -> Unit {
   if deadline > 0 {
     switching.val = false
+    let previous = match trial.val {
+      Confirmed(saved) if controlled => Some(saved)
+      Pending(id, saved) if id == deadline => saved
+      _ => None
+    }
+    trial.val = Pending(deadline, previous)
+  } else if controlled && deadline == 0 {
+    if trial.val is Pending(_, previous) {
+      let outcome : @ui.Message = match (previous, current.val) {
+        (Some(before), Some(candidate)) if before != candidate && candidate == s =>
+          Saved
+        (Some(before), Some(candidate)) if before != candidate && before == s =>
+          Restored
+        _ => TrialEnded
+      }
+      text(@ui.wired_trial.result, tr(outcome))
+    }
+    trial.val = Confirmed(s)
+  }
+  // A stale sample can populate a new page but cannot finish an active trial
+  // or overwrite edits based on the last authoritative configuration.
+  if !controlled && current.val is Some(_) {
+    return
   }
   if current.val != Some(s) {
+    text(Pool, tr(Pool(first=s.first, last=s.last)))
     for field in @ui.address_fields() {
       set_value(Address(field), field.value(s))
     }
     set_checked(SetHttp, s.allow_http)
   }
-  if deadline == 0 && trial.val > 0 {
-    text(
-      @ui.wired_trial.result,
-      if current.val == Some(s) {
-        tr(Saved)
-      } else {
-        tr(Restored)
-      },
-    )
-  }
-  trial.val = deadline
   current.val = Some(s)
 }
 
@@ -108,5 +135,5 @@ fn set_editor(editor : @ui.Editor, open : Bool) -> Unit {
     expanded.remove(editor)
   }
   attr(Toggle(editor), "aria-expanded", open.to_string())
-  text(Toggle(editor), if open { tr(Collapse) } else { tr(Settings) })
+  text(ToggleLabel(editor), if open { tr(Collapse) } else { tr(Settings) })
 }

@@ -31,81 +31,7 @@ pub fn rescue_page(
     rows.push(div("row", [el(Dt, [Text(pair.0)]), el(Dd, [Text(pair.1)])]))
   }
   let style = StringBuilder()
-  let rules : Array[Rule] = [
-    theme_rules()[0],
-    Style("*", [BoxSizing("border-box")]),
-    Style("body", [
-      Margin(Auto),
-      Width(Computed("min(560px, 91%)")),
-      Background(Token(Page)),
-      Color(Token(Text)),
-      Font("15px/1.55 system-ui,sans-serif"),
-    ]),
-    Style("header,.brand,.row", [
-      Display(Flex),
-      AlignItems("center"),
-      JustifyContent(SpaceBetween),
-      Gap(Px(10)),
-    ]),
-    Style("header", [Height(Px(80))]),
-    Style(".brand", [FontWeight(700), FontSize(Px(19))]),
-    Style("button", [
-      MarginTop(Px(14)),
-      Font("inherit"),
-      Color(Token(Surface)),
-      Background(Token(Accent)),
-      Border("0"),
-      BorderRadius(Px(8)),
-      Padding(Spacing([9, 14])),
-      Cursor(Pointer),
-    ]),
-    Style("a", [Color(Token(Accent)), Padding(Spacing([10, 0]))]),
-    Style("main", [
-      Background(Token(Surface)),
-      Border("1px solid var(--border)"),
-      BorderRadius(Px(16)),
-      Overflow("hidden"),
-    ]),
-    Style("section,dl,p", [Margin(Px(0)), Padding(Px(20))]),
-    Style("h1", [Margin(Spacing([6, 0, 0])), FontSize(Px(26)), LineHeight(1.25)]),
-    Style("strong", [Color(Token(Accent)), FontSize(Px(14))]),
-    Style("dl", [PaddingTop(Px(0))]),
-    Style(".row", [
-      BorderTop("1px solid var(--border)"),
-      Padding(Spacing([12, 0])),
-    ]),
-    Style("dt,p", [Color(Token(Sub))]),
-    Style("dd", [Margin(Px(0)), FontWeight(600)]),
-    Style("p", [Background(Token(Soft)), FontSize(Px(14))]),
-    MaxWidth(480, [
-      Style("header", [Height(Px(64))]),
-      Style("section,dl,p", [Padding(Px(14))]),
-      Style("dl", [PaddingTop(Px(0))]),
-      Style("h1", [FontSize(Px(22))]),
-    ]),
-  ]
-  if offer is Some(_) {
-    rules.append(transfer_rules())
-    rules.append([
-      Style(".operation", [
-        Display(Grid),
-        Gap(Px(12)),
-        BorderTop("1px solid var(--border)"),
-      ]),
-      Style("#approval", [
-        Width(Percent(100)),
-        Padding(Px(10)),
-        Border("1px solid var(--border)"),
-        BorderRadius(Px(8)),
-        Font("inherit"),
-        Color(Token(Text)),
-        Background(Token(Soft)),
-      ]),
-      Style("button", [Margin(Px(0))]),
-      Style("button:disabled", [Opacity(0.6), Cursor(Default)]),
-      Style("#update-result:empty", [Display(None)]),
-    ])
-  }
+  let rules = rescue_rules(offer is Some(_))
   for rule in rules {
     rule.write(style)
   }
@@ -135,6 +61,7 @@ pub fn rescue_page(
             attrs=[Id(Firmware(Activity)), Role("status"), DataState("loading")],
             [],
           ),
+          write_progress(lang),
           if media == Unverified {
             el(
               Form,

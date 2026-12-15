@@ -34,13 +34,13 @@ test "only the device can leave the trial phase" {
       (Some(-1), 10UL, @ui.TrialView::Waiting, false, false),
       (Some(0), 10UL, @ui.TrialView::Editable, true, false),
       (Some(15), 10UL, @ui.TrialView::Pending(remaining=5UL), false, true),
-      (Some(15), 15UL, @ui.TrialView::Pending(remaining=0UL), false, true),
+      (Some(15), 15UL, @ui.TrialView::Pending(remaining=0UL), false, false),
       (
         Some(15),
         4294967296UL,
         @ui.TrialView::Pending(remaining=0UL),
         false,
-        true,
+        false,
       ),
     ] {
     let actual = @ui.trial_view(deadline, uptime)
@@ -51,8 +51,75 @@ test "only the device can leave the trial phase" {
 }
 
 ///|
+test "only the current controller can authorize a change or an unexpired trial" {
+  let port : @model.PortStatus = { address: "192.0.2.2", rx: "0", tx: "0", }
+  let radio : @model.WirelessStatus = {
+    enabled: true,
+    ssid: "lab",
+    stations: [],
+    deadline: 0,
+    notice: Quiet,
+  }
+  let active : @model.NetworkSample = {
+    controller: Some(Current),
+    wan: port,
+    lan: port,
+    online: false,
+    leases: [],
+    settings: @model.Settings::initial(),
+    deadline: 0,
+    wireless: Some(radio),
+    health: None,
+    traffic: None,
+    wired_request: None,
+    wireless_request: None,
+    slot: Some(System(A)),
+    release: Some("lab"),
+    trial: false,
+  }
+  fn actions(net : @model.NetworkSample, now : UInt64) -> @ui.Actions {
+    @ui.actions(
+      Some({
+        network: Some(net),
+        maintenance: Some(Idle),
+        uptime_seconds: Some(now),
+        memory: None,
+        hostname: None,
+      }),
+    )
+  }
+  let ready = actions(active, 40UL)
+  assert_true(ready.wired.allows(Apply) && ready.wireless.allows(Apply))
+  assert_true(ready.install && ready.reset)
+  assert_true(actions({ ..active, trial: true, }, 40UL).accept)
+  let trials = {
+    ..active,
+    deadline: 50,
+    wireless: Some({ ..radio, deadline: 45, }),
+  }
+  for loss in [None, Some(@model.ControllerState::Stale)] {
+    let stopped = { ..active, controller: loss, }
+    assert_eq(actions(stopped, 41UL), @ui.actions(None))
+    assert_false(actions({ ..stopped, trial: true, }, 41UL).accept)
+    let last = actions({ ..trials, controller: loss, }, 42UL)
+    assert_eq(last.wired, Unverified(remaining=8UL))
+    assert_eq(last.wireless, Unverified(remaining=3UL))
+    assert_false(last.wired.allows(Confirm) || last.wireless.allows(Apply))
+    let expired = actions({ ..trials, controller: loss, }, 51UL)
+    assert_eq(expired.wireless, Unverified(remaining=0UL))
+    assert_false(expired.wireless.allows(Confirm))
+  }
+  let restored = actions(trials, 45UL)
+  assert_true(restored.wired.allows(Confirm))
+  assert_false(restored.wireless.allows(Confirm))
+  assert_eq(restored.wired, Pending(remaining=5UL))
+  assert_eq(actions(active, 52UL), ready)
+}
+
+///|
 test "a composed page subscribes only to the union of its components" {
   assert_eq(@ui.page_topics([Interface(Lan)]), [Network])
+  assert_eq(@ui.page_topics([Throughput, Interface(Wan)]), [Network])
   assert_eq(@ui.page_topics([Memory]), [Memory])
   assert_eq(@ui.page_topics([Clients, Interface(Wan)]), [Network, Uptime])
   assert_eq(@ui.page_topics([Settings(Wireless), Settings(System)]), [

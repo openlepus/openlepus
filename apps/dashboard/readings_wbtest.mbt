@@ -2,6 +2,7 @@
 fn network_fixture() -> @model.NetworkSample {
   let port : @model.PortStatus = { address: "192.0.2.2/24", rx: "1", tx: "2", }
   let net : @model.NetworkSample = {
+    controller: Some(Current),
     wired_request: None,
     wireless_request: None,
     health: None,
@@ -11,6 +12,7 @@ fn network_fixture() -> @model.NetworkSample {
     trial: false,
     wan: port,
     lan: port,
+    traffic: None,
     online: true,
     leases: [],
     settings: @model.Settings::initial(),

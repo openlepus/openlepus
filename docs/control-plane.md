@@ -13,7 +13,7 @@ On an OpenLepus router the Web dashboard is the operator's entry point. The devi
 | [Firmware service](../services/firmware/) | Running slot, authenticated image and disk readback | Selection of the inactive slot and publication of the boot record |
 | [Init](../apps/init/) | Boot mode, monotonic time, confirmation and restart records | Manager supervision, system trial expiry and reboot |
 
-The [public model](../libs/model/) has no HTTP or rendering dependency. The [UI model](../libs/model/ui/) depends on the public model. Linux adapters supply observations and corrective operations to [a generic reconciler](../services/control/reconcile.mbt). A new service can report health through the existing scheduler and subscription protocol. Extending a closed set such as [service identities](../libs/model/health.mbt) requires updating exhaustive matches, including both translations. New operator commands need an explicit [typed action](../libs/model/admin.mbt) and admission rules.
+The [public model](../libs/model/) has no HTTP or rendering dependency. The [UI model](../libs/model/ui/) depends on the public model. Linux adapters supply observations and corrective operations to [a generic reconciler](../services/control/reconcile.mbt). A new service can report health through the existing scheduler and subscription protocol. When extending a closed set such as [service identities](../libs/model/health.mbt), update the exhaustive matches. Publish the typed identity and [localize its display name](i18n.md#editing-the-catalogue) in the UI for every supported locale. New operator commands need an explicit [typed action](../libs/model/admin.mbt) and admission rules.
 
 The manager serializes operations that share the device. This gate is local to one manager process. Each controller reads its own private request file and publishes the result before removing the request. Only the network process writes confirmed network settings. The manager never reads the saved network passphrase to confirm a change.
 
@@ -53,12 +53,29 @@ The default interval and check timeout are two seconds. The forwarding interval 
 
 These probes establish limited facts. Process identity does not establish DNS response quality or TLS reachability. Table presence does not establish rule-by-rule equality. The separate upstream reachability sample never authorizes a service restart. Init supervises the manager. A failure of the network owner itself or a permanently unreadable device requires separate recovery.
 
+## What the dashboard can verify
+
+| Evidence | What it establishes | What remains unknown |
+| --- | --- | --- |
+| WebSocket heartbeat or a fresh host sample | The manager can deliver a message to this browser. | Whether the network owner is still processing requests. |
+| Public records under `/run` | The last state the network owner published. Unchanged values normally cause no write. | Whether the owner still has control. An old record can also belong to a healthy idle service. |
+| [Controller progress](../services/router/progress.mbt) | The same live network process recently advanced its main control loop. | Whether an individual service is ready or a pending command succeeded. |
+| [Gateway probe](../apps/network/main.mbt) | Whether the router received a reply from the configured next hop. | Whether an upstream resolver or an internet destination responds. |
+| [Service checks](../apps/network/health.mbt) | The result of each specific local check. | Whether clients can complete an end-to-end transaction. |
+| DHCP lease or radio association | An address lease was recorded, or a station was observed on a radio. | Whether the client is currently reachable. |
+
+The [main loop](../apps/network/router.mbt) records progress at startup and on both sides of the wired checks, even when settings stay unchanged and no browser is connected. It replaces the private `/run/network-progress` file at most once per whole second of device uptime. The record binds the PID to the process start time from Linux `/proc`. A reaped process, a zombie or a reused PID loses authority on the next check. Missing, malformed or future-dated evidence leaves control unverified.
+
+The record expires when its age reaches **10 whole seconds** on the device clock. A wired activation has an eight-second budget plus a 400 ms response drain. The three wired checks each have a two-second budget and run between separate checkpoints. Radio work can take 25 seconds in a separate task. Neither that task nor the gateway probe can renew the main loop's evidence. A blocked rollback can therefore leave the dashboard read-only until the loop progresses again.
+
+The [write gate](../services/router/gate.mbt) checks the owner on the device for network changes and confirmations, system updates, system confirmation and factory reset. An unavailable owner yields HTTP 503 with code `controller_unavailable` before the request is queued. An upload also requires fresh evidence before selecting the next boot slot. A trial keeps its original deadline. At expiry the browser waits for the owner's result and the device refuses late confirmation. Init supervises the manager only. A stopped network owner still needs separate recovery.
+
 ## Publication and reconnect
 
 1. A producer publishes a [typed event](../services/router/state.mbt). Complete public records replace previous files under `/run`. Private requests, confirmations and wireless credentials stay outside the public snapshot. Repeated values normally cause no file write.
 2. The manager watches public paths and the lease file. A notification means the current state may have changed. The [feed](../services/feed/hub.mbt) coalesces bursts into one pending refresh, including changes during a read. Only network subscribers request this work. The one-second sampling cycle recovers from missed notifications. Network reads have a 500 ms timeout.
-3. Each [subscription](../services/feed/subscription.mbt) retains one pending reading and compares it with the last delivered values. A new connection or changed selection starts with a snapshot. Updates contain changed topics. Unchanged samples produce a heartbeat. An unavailable network reading resets the interested reader's baseline. The revision belongs to the subscription and cannot act as a configuration version.
-4. The [Wasm client](../apps/dashboard/readings.mbt) publishes one validated reading to reactive selectors. Network-only updates preserve unrelated drafts and do not add a chart sample. A gap clears the comparison baseline and disables changes. After reconnect an identical snapshot can render again.
+3. Each [subscription](../services/feed/subscription.mbt) retains one pending reading and compares it with the last delivered values. A new connection, changed selection or return of controller authority starts with a snapshot. Updates contain changed topics. Unchanged samples produce a heartbeat. An unavailable network reading resets the interested reader's baseline. The revision belongs to the subscription and cannot act as a configuration version.
+4. The [Wasm client](../apps/dashboard/readings.mbt) publishes one validated reading to reactive selectors. A network-only update may include a new WAN rate. It preserves unrelated drafts and adds no memory sample. A gap in the subscription sequence invalidates the baseline and disables changes. After reconnect an identical snapshot can render again.
 
 The [reactive Web guide](reactivity.md) also covers queued network changes, progress from the firmware service and the independent pre-boot event stream.
 

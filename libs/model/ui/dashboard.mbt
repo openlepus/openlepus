@@ -1,8 +1,11 @@
 ///|
+const MEMORY_HISTORY_MINUTES = 15
+
+///|
 /// Available history windows in seconds, default first. The Native view
 /// and Wasm-GC interactions must agree on the button IDs and selection.
 pub fn trend_windows_seconds() -> Array[Int32] {
-  [60, 300, 900]
+  [60, 300, MEMORY_HISTORY_MINUTES * 60]
 }
 
 ///|
@@ -18,6 +21,36 @@ pub const PLOT_INTERVALS : Int32 = 4
 
 ///|
 pub const PLOT_TICKS : Int32 = PLOT_INTERVALS + 1
+
+///|
+pub const TRAFFIC_SECONDS : Int32 = 60
+
+///|
+/// Keep settings within reach when the lease table grows.
+pub const LEASE_PREVIEW : Int32 = 3
+
+///|
+#derive(Eq, Debug)
+pub(all) enum Direction {
+  Download
+  Upload
+}
+
+///|
+pub fn Direction::name(self : Direction) -> String {
+  match self {
+    Download => "download"
+    Upload => "upload"
+  }
+}
+
+///|
+pub fn Direction::rate(self : Direction, rate : @model.WanRate) -> Double {
+  match self {
+    Download => rate.download_bps
+    Upload => rate.upload_bps
+  }
+}
 
 ///|
 #derive(Eq, Hash, Debug)

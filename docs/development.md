@@ -13,6 +13,17 @@ tools/demo.sh
 
 Open the URL printed by the manager. Stop the demo with Ctrl+C. The host only exposes the read-only dashboard. Editing network settings requires the [router lab](testing.md).
 
+## Choose a test environment
+
+| Question | Where to check |
+| --- | --- |
+| Do shared values, validation and message codecs agree? | Run the [workspace checks](#workspace-checks) on Native and Wasm-GC. |
+| Does a component handle a gap, a live trial and a narrow screen? | Run the [Chrome fixtures](#browser-checks) with controlled observations. |
+| Does a change survive a restart or restore the previous configuration? | Use the [isolated router lab](testing.md#automated-checks). Identify the [process or link](control-plane.md#what-the-dashboard-can-verify) under test. |
+| Does the virtual system boot, update and recover? | Use the matching [firmware checks](firmware.md) with disposable media. |
+
+Build the guest archives from the checkout under test. The system tests verify that their input images remain unchanged during the run. That check cannot establish which source revision produced an existing archive. Record physical hardware results separately.
+
 ## Choosing a build tool
 
 Use shell for process replacement, command pipelines and packaging. The [demo](../tools/demo.sh), [single guest](../tools/virt.sh) and [compiler driver](../tools/arm64cc.sh) pass arguments directly to the program they start. The [kernel build](../tools/kernel.sh) and [lab packager](../tools/lab.sh) use the same [verified download](../tools/lib/download.sh) helper as the firmware and emulator builds. The helper verifies cache hits and stages new downloads beside the destination.
@@ -45,11 +56,15 @@ Install Node.js, npm and the stable Chrome channel, then run the commands below 
 
 ```sh
 npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
+moon run apps/manager/build_pages --target native
 node --test tests/e2e/tools.test.mjs
 node --test tests/e2e/dashboard.test.mjs
+node --test tests/e2e/interface.test.mjs
 ```
 
 The [fixture](../apps/manager/fixture/main.mbt) uses a synthetic host with a fixed uptime and memory sample. It exercises the same manager as the demo. Use it when working on layout or protocol changes without exposing your host's readings.
+
+The [interface tests](../tests/e2e/interface.test.mjs) run the generated system page and Wasm client in Chrome with an in-memory feed. The current fixtures use `en` and `zh-CN` to check compact and wide layouts, live traffic inspection, trial prompts and draft preservation. Compare test coverage with the [locales offered by the build](i18n.md#acceptance-criteria). Use the [interface guidelines](interface.md#review-a-change) for manual checks.
 
 ## Visual assets
 

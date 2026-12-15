@@ -5,6 +5,12 @@ fn load_setting(key : String) -> String = "browser" "load"
 fn save_setting(key : String, value : String) -> Unit = "browser" "save"
 
 ///|
+fn system_theme(changed : FuncRef[(Bool) -> Unit]) -> Unit = "browser" "systemTheme"
+
+///|
+let follow_system : Ref[Bool] = Ref(true)
+
+///|
 let dark_mode : Ref[Bool] = { val: false, }
 
 ///|
@@ -27,8 +33,16 @@ fn theme(dark : Bool) -> String {
 
 ///|
 fn bind_controls() -> Unit {
-  ignore(theme(load_setting("theme") == "dark"))
-  on_click(Theme, () => save_setting("theme", theme(!dark_mode.val)))
+  let stored = load_setting("theme")
+  if stored == "dark" || stored == "light" {
+    ignore(theme(stored == "dark"))
+  } else {
+    system_theme(dark => if follow_system.val { ignore(theme(dark)) })
+  }
+  on_click(Theme, () => {
+    follow_system.val = false
+    save_setting("theme", theme(!dark_mode.val))
+  })
 }
 
 ///|

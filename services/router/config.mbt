@@ -2,6 +2,7 @@
 #derive(Eq, Debug)
 pub(all) enum Outcome {
   Busy
+  ControllerUnavailable
   Updating
   Reconnect
   Expired
@@ -27,7 +28,7 @@ pub async fn configure(
   address~ : String?,
   changed~ : () -> Unit,
 ) -> Outcome {
-  let outcome = with_change(Outcome::Busy, () => {
+  let outcome = with_change(Outcome::Busy, unavailable=ControllerUnavailable, () => {
     guard is_router() && !changes_blocked() else { return Updating }
     let (wired_deadline, active) = active_settings()
     guard address == Some(active.lan) else { return Reconnect }
@@ -45,7 +46,11 @@ pub async fn configure(
     }
     match change {
       Confirm(_, deadline~) => {
-        guard deadline > 0 && deadline == current else { return Expired }
+        guard deadline > 0 &&
+          deadline == current &&
+          @metrics.uptime_seconds() < deadline.to_uint64() else {
+          return Expired
+        }
         let (path, token) = match kind {
           Wired => (wired.confirmation, (wired.token)(active, deadline))
           Wireless => (wireless.confirmation, wireless_token(deadline))

@@ -1,19 +1,23 @@
 # Contributing to OpenLepus
 
-Start with the [architecture](docs/architecture.md) and [development guide](docs/development.md). Keep the dashboard usable without internet access and preserve local recovery when a network change fails.
+Start with the [design defaults](AGENTS.md#design-defaults), [architecture](docs/architecture.md) and [development guide](docs/development.md). Keep the dashboard usable without internet access and preserve local recovery when a network change fails.
 
 ## Working on a change
 
-- Start from an up-to-date `main`. Use a short branch name such as `fix/lease-display`. Include an issue number only when there is a matching issue in this repository.
+- Maintainers track priorities in the private [Roadmap](https://github.com/orgs/openlepus/projects/1). Use [GitHub Issues](https://github.com/openlepus/openlepus/issues) for concrete changes. Reuse an existing issue or convert its project draft in place. State the expected outcome, acceptance criteria and dependencies.
+- Check the current branch and working tree before starting. Compare the issue's acceptance criteria with the implementation and tests already present. A change can be in progress while another issue still blocks final verification.
+- Fetch `origin/main` and create a feature branch for each change, for example `fix/lease-display`. Continue related work on that branch. Integrate changes into `main` through pull requests.
 - Keep shared data formats and validation in [the model](libs/model/). Isolate Linux, firmware and browser dependencies in their respective components. Keep the network controller independent of dashboard restarts.
-- For interface changes, update English and Simplified Chinese together. Check [language selection](docs/i18n.md), narrow screens, both themes and reconnection in Chrome.
+- Follow the [Web interface guidelines](docs/interface.md) and [i18n and l10n acceptance criteria](docs/i18n.md#acceptance-criteria) for dashboard and Rescue changes. Update the affected messages in every supported locale. Check narrow screens, both themes and reconnection in Chrome.
 - Run the relevant [workspace checks](docs/development.md#workspace-checks). Review generated package interfaces. For changes to routing, boot or updates, run the relevant [guest](docs/testing.md) and [firmware](docs/firmware.md) tests.
-- Use synthetic addresses and isolated guests. Keep private notes in `.local/`. Exclude credentials, personal network data, machine-specific paths, disk images and generated firmware from commits and uploads.
+- Use synthetic addresses and isolated guests. Keep temporary notes in `.local/`. Remove debugging logs when the investigation ends. Record useful findings and reproduction steps in the relevant issue or guide. Exclude credentials, personal network data, machine-specific paths, disk images and generated firmware from commits and uploads.
 
 ## Sharing a change
 
 Use English for issues, pull requests, technical documentation and commits. Keep both [English](README.md) and [Simplified Chinese](README_zh_CN.md) introductions aligned.
 
-Use a single Conventional Commits title describing the resulting behavior, for example `fix(dashboard): restore live readings after reconnecting`. Leave implementation details, task references and test logs out of commit messages.
+Use one Conventional Commits title for each commit and pull request. Describe what changes for the reader, for example `fix(dashboard): restore live readings after reconnecting`. For documentation and tooling, name the improvement directly.
 
-Describe the user-visible effect and verification in the pull request. Distinguish host checks, virtual guests and physical devices. Include only reproducible observations and sanitized output.
+Link the issue in the PR body. Summarize the outcome, relevant design decisions and verification. For partial work, say which criteria remain open and avoid automatic issue closure. For interface changes, list the locales tested and any gaps. Distinguish host checks, virtual guests and physical devices. Include only reproducible observations and sanitized output.
+
+Use **Squash and merge** to land one commit per pull request. Check that the final title describes the whole change and leave the commit body empty.

@@ -87,6 +87,26 @@ pub(all) enum Message {
   TrendInfo
   PageTitle
   Overview
+  NetworkOverview
+  NetworkInfo
+  Live
+  Resources
+  RateTitle
+  RateInfo
+  RateLabel(Direction)
+  InspectRate
+  PauseTraffic
+  ResumeTraffic
+  NoRate
+  RateSpan(seconds~ : String)
+  Current
+  Paused
+  TimeLeft(time~ : String)
+  ShowAll
+  LastKnown
+  Pool(first~ : String, last~ : String)
+  Review(Editor)
+  DeadlineShort(seconds~ : String)
   Loading
   Admin
   Guest
@@ -134,12 +154,16 @@ pub(all) enum Message {
   Cancel
   Choose
   Uploading
+  UploadBar
+  WriteBar
   Recovery
   Trial
   Confirmed
   UpdateDeadline(seconds~ : String)
   RecoveryHint
-  Deadline(seconds~ : String)
+  Deadline
+  TrialUnverified
+  TrialEnded
   Saved
   Restored
   Collapse
@@ -152,7 +176,6 @@ pub(all) enum Message {
   Offline
   Traffic(rx~ : String, tx~ : String)
   Unknown
-  Lease(name~ : String, address~ : String, mac~ : String, time~ : String)
   NoLeases
   Copied
   CopyFailed
@@ -191,6 +214,9 @@ pub(all) enum Message {
   SettingsOrigin
   SettingsLarge
   SettingsBusy
+  ControllerUnavailable
+  ControllerStale
+  ControllerUnknown
   Reconnect
   SettingsFormat
   LeaseConflict
@@ -273,8 +299,8 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
       (
         "trend_info",
         (
-          "从打开页面开始，最多保留最近 15 分钟的读数。纵轴随用量变化自动缩放。轻触曲线、移动鼠标或按左右方向键可以查看采样值。重新加载会清空历史。",
-          "This page keeps up to 15 minutes of readings. The vertical axis scales with usage. Tap, move the pointer or use the arrow keys to inspect samples. Reloading clears the history.",
+          "图表展开时记录读数，最多保留最近 \{MEMORY_HISTORY_MINUTES} 分钟。纵轴随用量自动缩放。轻触曲线、移动鼠标或按左右方向键查看采样值。重新加载会清空历史。",
+          "The chart records samples while open and keeps up to \{MEMORY_HISTORY_MINUTES} minutes of history. The vertical axis scales with usage. Tap, move the pointer or use the arrow keys to inspect samples. Reloading clears the history.",
         ),
       )
     PageTitle =>
@@ -282,6 +308,44 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
         "page_title",
         ("系统概览 · OpenLepus OS", "Overview · OpenLepus OS"),
       )
+    NetworkOverview =>
+      ("network_overview", ("网络概览", "Network overview"))
+    NetworkInfo =>
+      (
+        "network_info",
+        (
+          "网关响应表明路由器能到达上游网关。此处未检测互联网连通性。有线 DHCP 租约可能在设备离线后仍有效。无线列表仅显示当前关联的设备。",
+          "A gateway reply confirms reachability to the next hop. Internet access is untested. A wired DHCP lease can outlast a connection. Wi-Fi shows currently associated stations.",
+        ),
+      )
+    Live => ("live", ("实时", "Live"))
+    Resources => ("resources", ("系统资源", "System resources"))
+    RateTitle => ("rate_title", ("WAN 流量", "WAN traffic"))
+    RateInfo =>
+      (
+        "rate_info",
+        (
+          "下载和上传速率由路由器根据两次采样的字节差和时间差计算。图中保留最近 \{TRAFFIC_SECONDS} 秒。轻触曲线或按方向键查看采样值。暂停仅影响流量显示，试用倒计时仍在继续。",
+          "The router measures download and upload rates between WAN counter readings. The plot keeps the last \{TRAFFIC_SECONDS} seconds. Tap or use the arrow keys to inspect a sample. Pausing the chart leaves trial deadlines running.",
+        ),
+      )
+    RateLabel(Download) => ("download", ("下载", "Download"))
+    RateLabel(Upload) => ("upload", ("上传", "Upload"))
+    InspectRate =>
+      ("inspect_rate", ("查看流量采样", "Inspect traffic samples"))
+    PauseTraffic => ("pause_traffic", ("暂停", "Pause"))
+    ResumeTraffic => ("resume_traffic", ("继续实时", "Resume live"))
+    NoRate =>
+      ("no_rate", ("等待下一次采样", "Waiting for the next sample"))
+    RateSpan(seconds~) =>
+      ("rate_span", ("\{seconds} 秒前", "\{seconds} s ago"))
+    Current => ("current", ("现在", "Now"))
+    Paused => ("paused", ("已暂停", "Paused"))
+    Review(Wireless) => ("review_wifi", ("无线试用", "Wi-Fi trial"))
+    Review(Wired) => ("review_wired", ("有线试用", "Wired trial"))
+    Review(System) => ("review_system", ("系统试用", "System trial"))
+    DeadlineShort(seconds~) =>
+      ("deadline_short", ("\{seconds} 秒", "\{seconds} s"))
     Overview => ("overview", ("系统概览", "Overview"))
     Loading => ("loading", ("正在加载", "Loading…"))
     Admin => ("admin", ("局域网管理", "LAN admin"))
@@ -296,11 +360,7 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
     Lan => ("lan", ("局域网 LAN", "LAN"))
     Checking => ("checking", ("检测中", "Checking…"))
     Local => ("local", ("本地管理", "Local access"))
-    Leases =>
-      (
-        "leases",
-        ("有线设备与 DHCP 租约", "Wired clients and DHCP leases"),
-      )
+    Leases => ("leases", ("有线 DHCP 租约", "Wired DHCP leases"))
     Reading => ("reading", ("正在读取", "Reading…"))
     Settings => ("settings", ("设置", "Settings"))
     WanIp => ("wan_ip", ("外网地址 /24", "WAN address /24"))
@@ -349,6 +409,8 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
         ),
       )
     WifiApply => ("wifi_apply", ("试用无线设置", "Try wireless settings"))
+    UploadBar => ("upload_bar", ("上传进度", "Browser upload"))
+    WriteBar => ("write_bar", ("设备写入进度", "Device write progress"))
     Update => ("update", ("系统更新", "System update"))
     VersionLoading =>
       ("version_loading", ("读取版本中", "Reading version…"))
@@ -398,14 +460,21 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
           "Recovery uses the default network and preserves saved settings. Choose a signed update to repair the system.",
         ),
       )
-    Deadline(seconds~) =>
+    Deadline =>
       (
         "deadline",
         (
-          "试用中 · 请在 \{seconds} 秒内确认",
-          "Trial · Confirm within \{seconds} s",
+          "试用中，请确认保存。超时将自动恢复。", "Trial active. Confirm to keep the change or let it revert.",
         ),
       )
+    TrialUnverified =>
+      (
+        "trial_unverified",
+        (
+          "等待控制器报告试用结果。", "Waiting for the controller to report the trial outcome.",
+        ),
+      )
+    TrialEnded => ("trial_ended", ("试用已结束。", "Trial ended."))
     Saved => ("saved", ("设置已保存", "Settings saved."))
     Restored =>
       ("restored", ("已恢复原设置", "Previous settings restored."))
@@ -419,20 +488,17 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
       ("stale", ("数据已过期，正在重试", "Stale data. Retrying…"))
     Retry =>
       ("retry", ("数据不可用，正在重试", "No data. Retrying…"))
-    Online => ("online", ("上游在线", "Upstream online"))
-    Offline => ("offline", ("上游离线", "Upstream offline"))
+    Online => ("online", ("网关可达", "Gateway reachable"))
+    Offline => ("offline", ("网关无响应", "No gateway reply"))
     Traffic(rx~, tx~) =>
       ("traffic", ("接收 \{rx}\n发送 \{tx}", "Received \{rx}\nSent \{tx}"))
     Unknown => ("unknown", ("未知设备", "Unknown device"))
-    Lease(name~, address~, mac~, time~) =>
-      (
-        "lease",
-        (
-          "\{name}    ·    \{address}\n\{mac}    ·    租约剩余 \{time}",
-          "\{name}    ·    \{address}\n\{mac}    ·    Lease left: \{time}",
-        ),
-      )
-    NoLeases => ("no_leases", ("暂无租约", "No leases"))
+    TimeLeft(time~) => ("lease_remaining", ("剩余 \{time}", "\{time} left"))
+    ShowAll => ("show_all", ("查看全部", "Show all"))
+    LastKnown => ("last_known", ("上次观测", "Last reading"))
+    Pool(first~, last~) =>
+      ("pool", ("地址池 \{first} – \{last}", "Pool \{first} – \{last}"))
+    NoLeases => ("no_leases", ("暂无有线租约", "No wired leases"))
     Copied => ("copied", ("已复制主机名", "Hostname copied"))
     CopyFailed =>
       (
@@ -645,6 +711,28 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
       (
         "settings_busy",
         ("有设置正在应用", "Settings are being applied."),
+      )
+    ControllerUnavailable =>
+      (
+        "controller_unavailable",
+        (
+          "网络控制器暂不可用，请在恢复后重试。", "Network controller unavailable. Try again when it responds.",
+        ),
+      )
+    ControllerStale =>
+      (
+        "controller_stale",
+        (
+          "网络控制器未响应。网络设置和状态为上次记录，暂时只读。",
+          "Network controller not responding. Last known settings and status are read-only.",
+        ),
+      )
+    ControllerUnknown =>
+      (
+        "controller_unknown",
+        (
+          "无法确认网络控制器状态，暂时只读。", "Network controller status unknown. Changes are disabled.",
+        ),
       )
     Reconnect =>
       (

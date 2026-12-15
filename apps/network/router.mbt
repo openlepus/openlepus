@@ -10,6 +10,7 @@ async fn router() -> Unit {
   activate(wan, lan, initial)
   @router.publish(Ports(wan~, lan~))
   @router.publish(Wired(initial, deadline=0))
+  @router.checkpoint()
   println("routing ready wan=\{wan} lan=\{lan}")
   let (wired_window, wireless_window) = trial_windows(
     @env.get_env_var("OPENLEPUS_STATION"),
@@ -79,7 +80,11 @@ async fn router() -> Unit {
         }
         @router.wired.finish()
       }
+      // Only this loop attests progress. An independent timer or gateway
+      // monitor could keep reporting success while requests are stuck.
+      @router.checkpoint()
       checks.run(trial)
+      @router.checkpoint()
     }
   })
 }

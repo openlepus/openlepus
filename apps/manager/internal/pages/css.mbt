@@ -50,7 +50,9 @@ priv enum ThemeToken {
   Glow
   Warn
   Negative
-  Shadow
+  Positive
+  Secondary
+  Control
 }
 
 ///|
@@ -70,7 +72,9 @@ fn ThemeToken::css(self : ThemeToken) -> String {
     Glow => "glow"
     Warn => "warn"
     Negative => "negative"
-    Shadow => "shadow"
+    Positive => "positive"
+    Secondary => "secondary"
+    Control => "control"
   }
 }
 
@@ -97,6 +101,7 @@ priv enum PositionMode {
   Relative
   Absolute
   Fixed
+  Sticky
 }
 
 ///|
@@ -105,6 +110,7 @@ fn PositionMode::css(self : PositionMode) -> String {
     Relative => "relative"
     Absolute => "absolute"
     Fixed => "fixed"
+    Sticky => "sticky"
   }
 }
 
@@ -177,6 +183,8 @@ priv enum Declaration {
   Transform(String)
   FlexWrap(String)
   GridTemplateColumns(String)
+  GridTemplateRows(String)
+  GridRow(String)
   PaddingBottom(Length)
   BoxShadow(Paint)
   MinWidth(Length)
@@ -213,6 +221,12 @@ priv enum Declaration {
   MarginRight(Length)
   ColumnGap(Length)
   MarginInline(Length)
+  BorderInlineStart(String)
+  PaddingInlineStart(Length)
+  ScrollMarginTop(Length)
+  ListStyle(String)
+  AccentColor(Paint)
+  Order(Int32)
 }
 
 ///|
@@ -255,6 +269,8 @@ fn Declaration::write(self : Declaration, out : StringBuilder) -> Unit {
     Transform(v) => ("transform", v)
     FlexWrap(v) => ("flex-wrap", v)
     GridTemplateColumns(v) => ("grid-template-columns", v)
+    GridTemplateRows(v) => ("grid-template-rows", v)
+    GridRow(v) => ("grid-row", v)
     PaddingBottom(v) => ("padding-bottom", v.css())
     BoxShadow(v) => ("box-shadow", v.css())
     MinWidth(v) => ("min-width", v.css())
@@ -291,6 +307,12 @@ fn Declaration::write(self : Declaration, out : StringBuilder) -> Unit {
     MarginRight(v) => ("margin-right", v.css())
     ColumnGap(v) => ("column-gap", v.css())
     MarginInline(v) => ("margin-inline", v.css())
+    BorderInlineStart(v) => ("border-inline-start", v)
+    PaddingInlineStart(v) => ("padding-inline-start", v.css())
+    ScrollMarginTop(v) => ("scroll-margin-top", v.css())
+    ListStyle(v) => ("list-style", v)
+    AccentColor(v) => ("accent-color", v.css())
+    Order(v) => ("order", v.to_string())
   }
   out.write_string(key)
   out.write_char(':')
@@ -303,6 +325,7 @@ priv enum Rule {
   Style(String, Array[Declaration])
   MaxWidth(Int32, Array[Rule])
   MotionAllowed(Array[Rule])
+  DarkScheme(Array[Rule])
 }
 
 ///|
@@ -323,6 +346,12 @@ fn Rule::write(self : Rule, out : StringBuilder) -> Unit {
     }
     MotionAllowed(rules) => {
       out.write_string("@media (prefers-reduced-motion: no-preference){")
+      for rule in rules {
+        rule.write(out)
+      }
+    }
+    DarkScheme(rules) => {
+      out.write_string("@media (prefers-color-scheme: dark){")
       for rule in rules {
         rule.write(out)
       }

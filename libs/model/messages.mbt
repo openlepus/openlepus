@@ -170,12 +170,23 @@ fn decode_values(fields : Map[String, Json]) -> Values raise StatusError {
         }
         maintenance = Some(stage)
       }
-      (Network, data) =>
-        network = Some(
-          @json.from_json(data) catch {
-            _ => raise InvalidResponse
-          },
-        )
+      (Network, data) => {
+        let status : NetworkSample = @json.from_json(data) catch {
+          _ => raise InvalidResponse
+        }
+        if status.traffic is Some(rate) &&
+          (
+            rate.interval_ms == 0UL ||
+            rate.at_ms < rate.interval_ms ||
+            rate.download_bps < 0.0 ||
+            rate.upload_bps < 0.0 ||
+            !rate.download_bps.is_finite() ||
+            !rate.upload_bps.is_finite()
+          ) {
+          raise InvalidResponse
+        }
+        network = Some(status)
+      }
       (Memory, Object(pair)) => {
         guard pair.length() == 2 &&
           pair

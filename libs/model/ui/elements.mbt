@@ -4,11 +4,34 @@
 pub(all) enum Element {
   Firmware(FirmwareElement)
   Toggle(Editor)
+  ToggleLabel(Editor)
+  EditorTitle(Editor)
   Panel(Editor)
   Address(AddressField)
   Link(Port)
   Ip(Port)
   Flow(Port)
+  Rate(Direction)
+  RateUnit(Direction)
+  Trace(Direction)
+  Shade(Direction)
+  Wash(Direction)
+  TrafficPlot
+  TrafficScale
+  TrafficEmpty
+  TrafficPause
+  TrafficWhen
+  TrafficCursor
+  TrafficSpan
+  Resources
+  LeaseRow
+  LeaseCount
+  LeaseEmpty
+  LeaseToggle
+  Pool
+  Review(Editor)
+  Remaining(Editor)
+  Live
   Heading(String)
   Range(Int32)
   Tick(Int32)
@@ -22,6 +45,7 @@ pub(all) enum Element {
   CancelReset
   Chart
   Confirm
+  Controller
   Copy
   Cursor
   DoReset
@@ -74,11 +98,34 @@ pub fn Element::id(self : Element) -> String {
   match self {
     Firmware(element) => element.id()
     Toggle(editor) => editor.name() + "-toggle"
+    ToggleLabel(editor) => editor.name() + "-toggle-label"
+    EditorTitle(editor) => editor.name() + "-title"
     Panel(editor) => editor.name() + "-editor"
     Address(field) => "set-" + field.name()
     Link(port) => port.name() + "-link"
     Ip(port) => port.name() + "-ip"
     Flow(port) => port.name() + "-flow"
+    Rate(direction) => direction.name() + "-rate"
+    RateUnit(direction) => direction.name() + "-unit"
+    Trace(direction) => direction.name() + "-line"
+    Shade(direction) => direction.name() + "-area"
+    Wash(direction) => direction.name() + "-fill"
+    TrafficPlot => "traffic-plot"
+    TrafficScale => "traffic-scale"
+    TrafficEmpty => "traffic-empty"
+    TrafficPause => "traffic-pause"
+    TrafficWhen => "traffic-when"
+    TrafficCursor => "traffic-cursor"
+    TrafficSpan => "traffic-span"
+    Resources => "resources"
+    LeaseRow => "lease-row"
+    LeaseCount => "lease-count"
+    LeaseEmpty => "lease-empty"
+    LeaseToggle => "lease-toggle"
+    Pool => "pool"
+    Review(editor) => editor.name() + "-review"
+    Remaining(editor) => editor.name() + "-remaining"
+    Live => "live"
     Heading(name) => name + "-title"
     Range(seconds) => "range" + seconds.to_string()
     Tick(index) => "tick" + index.to_string()
@@ -92,6 +139,7 @@ pub fn Element::id(self : Element) -> String {
     CancelReset => "cancel-reset"
     Chart => "chart"
     Confirm => "confirm"
+    Controller => "controller"
     Copy => "copy"
     Cursor => "cursor"
     DoReset => "do-reset"
@@ -159,6 +207,7 @@ pub(all) enum FirmwareElement {
   Repair
   UpdateResult
   UploadProgress
+  WriteProgress
 }
 
 ///|
@@ -178,5 +227,6 @@ pub fn FirmwareElement::id(self : FirmwareElement) -> String {
     Repair => "repair"
     UpdateResult => "update-result"
     UploadProgress => "upload-progress"
+    WriteProgress => "write-progress"
   }
 }

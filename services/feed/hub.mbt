@@ -15,7 +15,8 @@ priv struct CollectorConfig {
 ///|
 struct Hub {
   sample : async () -> @model.SystemStatus
-  network : async () -> @model.NetworkSample?
+  network : async () -> @metrics.NetworkReading?
+  mut last_wan : @model.WanCounters?
   runtime : @service.Runtime[CollectorConfig, Reading]
   demand : @async.Cond
   wake : @async.Cond
@@ -30,7 +31,7 @@ struct Hub {
 /// Share one collector among all clients of a server.
 pub fn Hub::Hub(
   sample : async () -> @model.SystemStatus,
-  network~ : async () -> @model.NetworkSample? = () => None,
+  network~ : async () -> @metrics.NetworkReading? = () => None,
   interval_ms~ : Int32 = 1000,
 ) -> Hub {
   let config : CollectorConfig = {
@@ -40,6 +41,7 @@ pub fn Hub::Hub(
   {
     sample,
     network,
+    last_wan: None,
     runtime: @service.Runtime::new(config, accepts=c => {
       c.interval_ms > 0 && c.network_timeout_ms > 0
     }).unwrap(),
@@ -71,6 +73,9 @@ fn Hub::attach(self : Hub, id : UInt64, reader : Mailbox) -> Unit {
 ///|
 fn Hub::detach(self : Hub, id : UInt64) -> Unit {
   self.readers.remove(id)
+  if !self.wants_network() {
+    self.last_wan = None
+  }
   if self.readers.is_empty() {
     self.runtime.stop()
     self.demand.signal()
@@ -161,9 +166,22 @@ async fn Hub::read_network(
 ) -> @model.NetworkSample? {
   self.invalidated = false
   guard self.wants_network() else { return None }
-  @async.with_timeout(config.network_timeout_ms, self.network) catch {
+  let reading = @async.with_timeout(config.network_timeout_ms, self.network) catch {
     _ => None
   }
+  guard reading is Some({ state, sample, }) && self.wants_network() else {
+    self.last_wan = None
+    return None
+  }
+  // Events can arrive between ticks. Measure once per actual observation
+  // and never interpolate across a missed collection or a long suspension.
+  let traffic = match (self.last_wan, sample) {
+    (Some(previous), Some(next)) =>
+      next.since(previous, max_ms=config.interval_ms.to_uint64() * 2UL)
+    _ => None
+  }
+  self.last_wan = sample
+  Some({ ..state, traffic, })
 }
 
 ///|
@@ -182,7 +200,10 @@ async fn Hub::collect(self : Hub, config : CollectorConfig) -> Reading {
     status.validate()
     Sample(status, self.read_network(config))
   } catch {
-    _ => Failed
+    _ => {
+      self.last_wan = None
+      Failed
+    }
   }
 }
 

@@ -2,7 +2,7 @@
 _build/
 .mooncakes/
 
-# Private planning, research, and development notes
+# Local tools, backups, previews and temporary work
 /.local/
 
 # Browser integration test dependencies

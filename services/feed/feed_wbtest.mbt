@@ -208,6 +208,7 @@ fn network_sample() -> @model.NetworkSample {
     tx: "64",
   }
   {
+    controller: Some(Current),
     wired_request: None,
     wireless_request: None,
     health: Some([{ service: LanDhcpDns, condition: Ready, repairs: 0UL, }]),
@@ -216,6 +217,7 @@ fn network_sample() -> @model.NetworkSample {
     slot: None,
     trial: false,
     wan: port,
+    traffic: None,
     lan: { ..port, address: "10.42.0.1/24", },
     online: true,
     leases: [],
@@ -265,6 +267,53 @@ async test "network status is opt-in and link changes survive a frame round trip
 }
 
 ///|
+async test "loss of control stays observable on a live feed and recovery is a snapshot" {
+  let net = network_sample()
+  let hub = Hub(() => sample(1UL))
+  let fast = hub.connect()
+  let slow = hub.connect()
+  defer slow.close()
+  defer fast.close()
+  for reader in [fast, slow] {
+    reader.apply(Subscribe([Network, Uptime, Maintenance]))
+  }
+  hub.publish(Sample(sample(1UL), Some(net)))
+  let first = fast.next()
+  assert_eq(slow.next(), first)
+  let stale = { ..net, controller: Some(Stale), }
+  hub.publish(Sample(sample(1UL), Some(stale)))
+  let loss = fast.next()
+  guard loss is Update(2UL, { network: Some(last), .. }) else {
+    fail("controller loss must not interrupt the connection")
+  }
+  assert_eq(last, stale)
+  assert_eq(@model.decode_frame(loss.encode()), loss)
+  hub.publish(Sample(sample(1UL), Some(stale)))
+  assert_eq(fast.next(), Heartbeat)
+  assert_eq(slow.next(), loss)
+  let joined = hub.connect()
+  defer joined.close()
+  joined.apply(Subscribe([Network]))
+  assert_true(
+    joined.next()
+    is Snapshot(_, { network: Some({ controller: Some(Stale), .. }), .. }),
+  )
+  hub.publish(Sample(sample(1UL), Some({ ..net, controller: None, })))
+  assert_true(
+    fast.next() is Update(3UL, { network: Some({ controller: None, .. }), .. }),
+  )
+  hub.publish(Sample(sample(1UL), Some(net)))
+  for reader in [fast, slow] {
+    guard reader.next() is Snapshot(_, values) else {
+      fail("missing recovery snapshot")
+    }
+    assert_eq(values.network, Some(net))
+    assert_eq(values.uptime_seconds, Some(1UL))
+    assert_eq(values.maintenance, Some(Idle))
+  }
+}
+
+///|
 async test "network invalidations coalesce even during a read and never wake host readers" {
   @async.with_timeout(2000, () => {
     @async.with_task_group(group => {
@@ -284,7 +333,7 @@ async test "network invalidations coalesce even during a read and never wake hos
             started.signal()
             finish_read.wait()
           }
-          Some({ ..net, online: reads != 3, })
+          Some({ state: { ..net, online: reads != 3, }, sample: None, })
         },
         interval_ms=30000,
       )
@@ -337,7 +386,13 @@ async test "unavailable network readings reset only interested readers" {
   @async.with_timeout(2000, () => {
     @async.with_task_group(group => {
       let mut net = Some(network_sample())
-      let hub = Hub(() => sample(0UL), network=() => net, interval_ms=30000)
+      let hub = Hub(
+        () => sample(0UL),
+        network=() => {
+          net.map(state => @metrics.NetworkReading::{ state, sample: None, })
+        },
+        interval_ms=30000,
+      )
       group.spawn_bg(no_wait=true, () => hub.run())
       let sub = hub.connect()
       defer sub.close()
@@ -480,4 +535,66 @@ async test "progress alone needs no kernel sample and survives a failed host obs
       )
     })
   })
+}
+
+///|
+async test "the shared sampler publishes one measured rate even across early events" {
+  let mut ticks = 0
+  let state = network_sample()
+  let hub = Hub(() => sample(1UL), network=() => {
+    ticks += 1
+    let i = ticks.to_uint64()
+    if ticks == 4 {
+      return None
+    }
+    Some({
+      state,
+      sample: Some({ ifindex: 4, at_ms: 750UL * i, rx: 1500000UL * i, tx: 0UL, }),
+    })
+  })
+  let fast = hub.connect()
+  let slow = hub.connect()
+  let writer = hub.connect()
+  defer writer.close()
+  defer slow.close()
+  defer fast.close()
+  writer.apply(Subscribe([Maintenance]))
+  let config = hub.runtime.config()
+  hub.publish(hub.collect(config))
+  assert_eq(ticks, 0)
+  fast.apply(Subscribe([Network]))
+  slow.apply(Subscribe([Network]))
+  hub.publish(hub.collect(config))
+  assert_true(
+    fast.next() is Snapshot(_, { network: Some({ traffic: None, .. }), .. }),
+  )
+  hub.publish(hub.collect(config))
+  let frame = fast.next()
+  assert_eq(@model.decode_frame(frame.encode()), frame)
+  guard frame is Update(_, { network: Some({ traffic: Some(rate), .. }), .. }) else {
+    fail("missing rate")
+  }
+  assert_eq(rate.interval_ms, 750UL)
+  assert_eq(rate.download_bps, 16000000.0)
+  assert_eq(rate.upload_bps, 0.0)
+  hub.publish(hub.collect(config))
+  let latest = fast.next()
+  guard (latest, slow.next()) is (Update(_, a), Snapshot(_, b)) else {
+    fail("both readers should have a rate")
+  }
+  assert_eq(a.network, b.network)
+  assert_eq(ticks, 3)
+  hub.publish(hub.collect(config))
+  assert_eq(fast.next(), Unavailable)
+  hub.publish(hub.collect(config))
+  assert_true(
+    fast.next() is Snapshot(_, { network: Some({ traffic: None, .. }), .. }),
+  )
+  slow.close()
+  fast.apply(Unsubscribe([Network]))
+  fast.apply(Subscribe([Network]))
+  hub.publish(hub.collect(config))
+  assert_true(
+    fast.next() is Snapshot(_, { network: Some({ traffic: None, .. }), .. }),
+  )
 }

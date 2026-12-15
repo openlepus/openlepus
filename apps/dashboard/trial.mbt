@@ -38,20 +38,53 @@ fn bind_trial(
 
 ///|
 fn display_trial(form : @ui.TrialEditor, view : @ui.TrialView) -> Unit {
+  show_review(
+    form.editor,
+    match view {
+      Pending(remaining~) | Unverified(remaining~) => Some(remaining)
+      _ => None
+    },
+  )
   match view {
-    Pending(remaining~) => {
+    Pending(..) | Unverified(..) => {
       set_editor(form.editor, true)
-      text(form.result, tr(Deadline(seconds=remaining.to_string())))
+      text(
+        form.result,
+        if view.allows(Confirm) {
+          tr(Deadline)
+        } else {
+          tr(TrialUnverified)
+        },
+      )
     }
     Queued(Confirm) => text(form.result, tr(Saving))
     Queued(Apply) | Waiting | Editable => ()
   }
-  disabled(Toggle(form.editor), view is Pending(..))
+  disabled(Toggle(form.editor), view is (Pending(..) | Unverified(..)))
   disabled(form.apply, !view.allows(Apply))
   disabled(form.confirm, !view.allows(Confirm))
 }
 
 ///|
+fn show_review(editor : @ui.Editor, seconds : UInt64?) -> Unit {
+  if seconds is Some(remaining) {
+    text(Remaining(editor), tr(DeadlineShort(seconds=remaining.to_string())))
+    attr(Review(editor), "data-state", "pending")
+  } else {
+    attr(Review(editor), "data-state", "idle")
+  }
+}
+
+///|
+fn reveal_editor(toggle : String) -> Unit = "browser" "revealEditor"
+
+///|
 fn toggle_editor(editor : @ui.Editor) -> Unit {
-  set_editor(editor, !expanded.contains(editor))
+  let open = !expanded.contains(editor)
+  set_editor(editor, open)
+  // Only a local gesture should move the viewport. Another tab can
+  // open a trial for review while the operator is editing elsewhere.
+  if open {
+    reveal_editor(@ui.Element::Toggle(editor).id())
+  }
 }

@@ -7,6 +7,7 @@ fn bind(
   install : String,
   activity : String,
   note : String,
+  progress : String,
 ) -> Unit = "diagnostics" "bind"
 
 ///|
@@ -28,7 +29,13 @@ fn media(
 ) -> Unit = "diagnostics" "media"
 
 ///|
-fn stage(code : String, text : String, busy : Bool, terminal : Bool) -> Unit = "diagnostics" "stage"
+fn stage(
+  code : String,
+  text : String,
+  busy : Bool,
+  terminal : Bool,
+  percent : Int32,
+) -> Unit = "diagnostics" "stage"
 
 ///|
 let previous : Ref[@rescue.Observation?] = Ref(None)
@@ -40,7 +47,7 @@ fn render(data : String) -> Unit {
   let next = @rescue.Observation::parse(data)
   previous.val = next
   guard next is Some(state) else {
-    stage("stale", lang.stage_text(None), true, false)
+    stage("stale", lang.stage_text(None), true, false, -1)
     return
   }
   if last.map(s => s.media) != Some(state.media) {
@@ -59,6 +66,11 @@ fn render(data : String) -> Unit {
       lang.stage_text(Some(state.stage)),
       state.stage.busy(),
       state.stage == Restarting,
+      if state.stage is Writing(percent~) {
+        percent
+      } else {
+        -1
+      },
     )
   }
 }
@@ -71,6 +83,7 @@ fn main {
     @ui.FirmwareElement::Install.id(),
     @ui.FirmwareElement::Activity.id(),
     @ui.FirmwareElement::MediaNote.id(),
+    @ui.FirmwareElement::WriteProgress.id(),
   )
   subscribe(@ascii.decode_lossy(@rescue.EVENTS_PATH), data => render(data))
 }

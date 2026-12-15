@@ -3,11 +3,18 @@
 /// subscription and register their own observers just once, before connect.
 fn mount(card : @ui.Card) -> Unit {
   match card {
+    Throughput => bind_traffic()
     Interface(Wan) => {
       ignore(
-        readings.network(net => net.online, online => {
-          text(Link(Wan), if online { tr(Online) } else { tr(Offline) })
-          attr(Link(Wan), "data-state", if online { "up" } else { "down" })
+        readings.network(net => (net.controller, net.online), pair => {
+          let (controller, online) = pair
+          if controller == Some(Current) {
+            text(Link(Wan), if online { tr(Online) } else { tr(Offline) })
+            attr(Link(Wan), "data-state", if online { "up" } else { "down" })
+          } else {
+            text(Link(Wan), tr(LastKnown))
+            attr(Link(Wan), "data-state", "unknown")
+          }
         }),
       )
       ignore(readings.network(net => net.wan, port => display_port(Wan, port)))
@@ -18,14 +25,18 @@ fn mount(card : @ui.Card) -> Unit {
     Settings(Wired) => {
       bind_settings()
       ignore(
-        readings.network(net => (net.settings, net.deadline), data => {
-          update_settings(data.0, data.1)
+        readings.network(net => (net.settings, net.deadline, net.controller), data => {
+          update_settings(data.0, data.1, data.2 == Some(Current))
         }),
       )
     }
     Settings(Wireless) => {
       bind_wireless()
-      ignore(readings.network(net => net.wireless, display_wireless))
+      ignore(
+        readings.network(net => (net.wireless, net.controller), data => {
+          display_wireless(data.0, data.1 == Some(Current))
+        }),
+      )
     }
     Settings(System) => {
       bind_update()
@@ -95,10 +106,16 @@ fn display_trend(sample : @model.SystemStatus) -> Unit {
 
 ///|
 fn bind_clients() -> Unit {
+  on_click(LeaseToggle, () => {
+    all_leases.val = !all_leases.val
+    attr(LeaseToggle, "aria-expanded", all_leases.val.to_string())
+    text(LeaseToggle, if all_leases.val { tr(Collapse) } else { tr(ShowAll) })
+  })
   ignore(
-    readings.network(net => net.health, health => {
-      text(ServiceHealth, locale.val.service_notices(health))
-    }),
+    readings.network(
+      net => if net.controller == Some(Current) { net.health } else { None },
+      health => text(ServiceHealth, locale.val.service_notices(health)),
+    ),
   )
   ignore(
     readings.timed(
@@ -111,6 +128,9 @@ fn bind_clients() -> Unit {
 }
 
 ///|
+let all_leases : Ref[Bool] = Ref(false)
+
+///|
 fn display_port(name : @ui.Port, port : @model.PortStatus) -> Unit {
   text(Ip(name), port.address)
   text(
@@ -121,24 +141,26 @@ fn display_port(name : @ui.Port, port : @model.PortStatus) -> Unit {
 
 ///|
 fn display_leases(leases : Array[@model.Lease], uptime : UInt64) -> Unit {
-  let devices = leases.map(l => {
-    tr(
-      Lease(
-        name=if l.name == "" { tr(Unknown) } else { l.name },
-        address=l.address,
-        mac=l.mac,
-        time=duration(count(l.expires).max(uptime) - uptime),
-      ),
+  text(LeaseCount, leases.length().to_string())
+  text(LeaseEmpty, if leases.is_empty() { tr(NoLeases) } else { "" })
+  let list = @ui.Element::Leases.id()
+  trim_rows(list, leases.length())
+  for i, lease in leases {
+    let time = duration(count(lease.expires).max(uptime) - uptime)
+    write_row(
+      list,
+      @ui.Element::LeaseRow.id(),
+      i,
+      if lease.name.is_empty() {
+        tr(Unknown)
+      } else {
+        lease.name
+      },
+      lease.address,
+      lease.mac,
+      tr(TimeLeft(time~)),
     )
-  })
-  text(
-    Leases,
-    if devices.is_empty() {
-      tr(NoLeases)
-    } else {
-      devices.join("\n")
-    },
-  )
+  }
 }
 
 ///|

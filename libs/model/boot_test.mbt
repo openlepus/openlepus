@@ -41,7 +41,31 @@ test "network snapshots from before health reporting remain readable" {
     "deadline": 0,
   }
   let status : @model.NetworkSample = @json.from_json(previous)
+  assert_eq(status.controller, None)
   assert_eq(status.health, None)
+  assert_eq(status.traffic, None)
   assert_eq(status.wireless, None)
   assert_eq(status.slot, Some(Recovery))
+  for controller in [None, Some(@model.ControllerState::Current), Some(Stale)] {
+    let values : @model.Values = {
+      network: Some({ ..status, controller, }),
+      uptime_seconds: Some(20UL),
+      maintenance: Some(Idle),
+      hostname: None,
+      memory: None,
+    }
+    let frame : @model.Frame = Snapshot(1UL, values)
+    let encoded = frame.encode()
+    assert_eq(@model.decode_frame(encoded), frame)
+    assert_false(encoded.contains("pid") || encoded.contains("started"))
+    if controller == Some(Current) {
+      try
+        @model.decode_frame(encoded.replace(old="Current", new="Unrecognized"))
+      catch {
+        _ => ()
+      } noraise {
+        _ => fail("unknown controller state accepted")
+      }
+    }
+  }
 }

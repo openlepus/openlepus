@@ -50,6 +50,7 @@ pub(all) enum TrialView {
   Queued(@model.TrialAction)
   Editable
   Pending(remaining~ : UInt64)
+  Unverified(remaining~ : UInt64)
 }
 
 ///|
@@ -67,8 +68,8 @@ pub fn trial_view(deadline : Int32?, uptime : UInt64) -> TrialView {
 ///|
 pub fn TrialView::allows(self : TrialView, action : @model.TrialAction) -> Bool {
   match self {
-    Waiting | Queued(_) => false
+    Waiting | Queued(_) | Unverified(..) => false
     Editable => action is Apply
-    Pending(..) => action is Confirm
+    Pending(remaining~) => remaining > 0UL && action is Confirm
   }
 }

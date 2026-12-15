@@ -19,7 +19,7 @@ The HTTP response describes one request. A successful response can arrive after 
 
 ## Compose a page
 
-The [card catalogue](../libs/model/ui/card.mbt) identifies a component by purpose and target. The [Native renderer](../apps/manager/internal/pages/cards.mbt) filters the selection by device profile, removes duplicates and preserves order. The default pages are rendered at build time for the guest. Each mounted component contributes its required topics to a single subscription.
+The [component catalogue](../libs/model/ui/card.mbt) identifies a component by purpose and target. The [Native renderer](../apps/manager/internal/pages/cards.mbt) filters the selection by device profile, removes duplicates and preserves explicit ordering. The default router groups components by task using the [Web interface guidelines](interface.md). Each mounted component contributes its required topics to a single subscription. On the router, expanding system resources adds the memory topic. Closing the disclosure drops it and interrupts memory history.
 
 ```mbt
 let cards : Array[@ui.Card] = [Settings(Wireless), Clients]
@@ -30,6 +30,8 @@ This page requests network state, uptime and maintenance. It has no dependency o
 
 The client validates the selected topics and revision, merges a whole update, then publishes one value. Selectors compare their projected inputs. A changing byte counter leaves an SSID draft alone. A maintenance event adds no point to a memory chart. Device state drives action availability through the [shared controls model](../libs/model/ui/actions.mbt). The browser also knows when its own upload is in progress. Both conditions must permit a new operation.
 
+The feed may coalesce intermediate observations. A [service repair](../services/control/reconcile.mbt) can complete between consecutive healthy snapshots. Its counter records that a repair succeeded. The feed cannot reconstruct the sequence of attempts. Keep historical events separate from the [evidence used to authorize changes](control-plane.md#what-the-dashboard-can-verify).
+
 ## Linux publication contract
 
 | Topic | Value and units | Source of updates |
@@ -37,12 +39,22 @@ The client validates the selected topics and revision, merges a whole update, th
 | `system.hostname` | Device name | Host sample |
 | `system.uptime` | Whole seconds since boot | Host sample, used for device deadlines |
 | `system.memory` | Total and available bytes in one observation | Host sample |
-| `network.status` | Ports, byte counters, leases, active settings, trial deadlines, queued action kinds, radio state, service health and boot state | Public record changes, queue notifications and periodic reconciliation |
+| `network.status` | Controller status, ports, byte counters, optional WAN rates, leases, active settings, trial deadlines, queued action kinds, radio state, service health and boot state | Public record changes, queue notifications and periodic reconciliation |
 | `system.maintenance` | Current device operation or idle, with a whole percentage when writing | Direct service publication |
 
 The [feed](../services/feed/hub.mbt) shares one collector across readers. Its default sampling interval is one second. The collector stops when the last subscriber leaves. A maintenance-only subscription receives heartbeats and direct changes without sampling the host or the network. Network notifications wake the collector between samples. The read timeout is 500 ms. Repeated notifications coalesce, and the next sample recovers a missed notification. The [manager](../apps/manager/internal/dashboard/server.mbt) retries a failed network watcher every five seconds. Timing depends on the producer's own observation window. A counters display cannot resolve individual packets.
 
-The first frame for a selection is a snapshot. Each update contains changed topics relative to the last delivered values. A heartbeat carries no data. A failed reading invalidates the baseline for affected readers. A missing revision forces a new subscription. During an outage the last values remain visible, the page marks them stale, the chart records a gap and changes are disabled. A valid snapshot reactivates the controls, even if every value matches the previous connection.
+The first frame for a selection is a snapshot. Each update contains changed topics relative to the last delivered values. A heartbeat carries no data. A failed reading invalidates the baseline for affected readers. A missing revision forces a new subscription. During a connection outage the last values remain visible, the page marks them stale, the chart records a gap and changes are disabled.
+
+The [network snapshot](../services/router/snapshot.mbt) reports `controller` as `Current` or `Stale`. An absent field means the [owner's progress](control-plane.md#what-the-dashboard-can-verify) cannot be verified. Only `Current` permits changes. While the controller is unavailable the feed can still deliver device uptime and traffic. The page labels the last gateway and radio readings and keeps trial deadlines visible. When control returns, the feed sends a complete snapshot including all selected topics. The client requests a snapshot if it receives only a partial update claiming recovery. It recomputes permissions without repeating an operator command.
+
+### WAN rates
+
+The [sampler](../services/metrics/traffic.mbt) pairs Linux [RX and TX byte counters](https://docs.kernel.org/networking/statistics.html) with the interface index and [boot time](https://github.com/torvalds/linux/blob/master/fs/proc/uptime.c). The shared feed computes [rates](../libs/model/traffic.mbt) as the byte difference times 8,000 divided by elapsed milliseconds. RX is download and TX is upload. The optional `traffic` value carries `at_ms` and `interval_ms` as decimal strings and both rates in bit/s. The first observation, a changed interface, counter rollback, clock reversal, failed sample or interval longer than two scheduled periods leaves the rate unavailable. A measured zero remains zero.
+
+The [plot](../apps/dashboard/traffic_history.mbt) retains one observation per device second for up to 60 seconds. It starts a new segment after a gap. Inspecting a sample freezes one additional window. The browser continues receiving observations and trial deadlines. Returning to live view skips straight to the newest window.
+
+### Firmware progress
 
 The firmware service publishes progress only after acquiring the change gate. It counts payload bytes written to the target slot in five-percent steps. At each step the [writer](../services/firmware/write.mbt) gives the scheduler a turn so the feed can run even when the entire request is already buffered. The Linux streaming path also yields every 8 KiB while hashing incoming blocks and reading back the written image. This gives network sampling a chance to complete within its 500 ms deadline during a large transfer. The disk format still uses 128 KiB blocks. The writer never waits for a browser acknowledgement. The browser's upload bar counts bytes sent by that browser. A read of the selected file's header belongs to the local draft and can finish while the device is busy. A new selection or submission supersedes the previous preview. Verification and boot record changes can still fail after either measure reaches 100%. The last operation belongs to the running manager and survives the absence of observers. A manager restart reconstructs boot state from the device. An interrupted request is never replayed.
 
@@ -61,7 +73,7 @@ The stream describes current state. Fast stages can be skipped by slow readers. 
 1. Identify the owner, the public type, units, sampling window and meaning of a missing value. Keep private request bodies inside the owning service.
 2. Choose a publication boundary. Extend an existing snapshot when the values change together. Use a dedicated topic for independently changing data that would otherwise resend a large snapshot. A long-lived controller should expose recoverable state across manager restarts.
 3. For a new topic, add the typed value and wire codec, subscription selection, delivery comparison, client merge and complete-snapshot check together. Exercise serialization on Native and Wasm-GC. Keep wire names in the [codec](../libs/model/messages.mbt).
-4. Declare the component's dependencies and select the smallest view that determines its output. Use the same [typed element identities](../libs/model/ui/elements.mbt) in the renderer and Wasm bindings. The firmware subset keeps the rest of the dashboard out of the pre-boot clients. Keep local edits, focus, language and theme separate from device state. Add localized text through the shared UI package.
+4. Declare the component's dependencies and select the smallest view that determines its output. Use the same [typed element identities](../libs/model/ui/elements.mbt) in the renderer and Wasm bindings. The firmware subset keeps the rest of the dashboard out of the pre-boot clients. Keep local edits, focus, locale and theme separate from device state. [Localize messages and format values](i18n.md#acceptance-criteria) in the UI so each browser can render the same observation in its own locale.
 5. Verify the initial snapshot, an update without a client request, a slow reader, an unchanged reconnect, a late response and an unrelated draft. Test a page without neighboring components. The [router tests](../tests/e2e/routing.test.mjs) and [recovery tests](../tests/e2e/recovery.mjs) include transfers held open between blocks.
 
 ## Design references

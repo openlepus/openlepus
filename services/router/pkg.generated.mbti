@@ -4,6 +4,7 @@ package "openlepus/services/router"
 import {
   "moonbitlang/core/debug",
   "openlepus/model",
+  "openlepus/services/metrics",
 }
 
 // Values
@@ -11,9 +12,13 @@ pub async fn active_settings() -> (Int32, @model.Settings)
 
 pub async fn changes_blocked() -> Bool
 
+pub async fn checkpoint() -> Unit
+
 pub async fn clear_wireless() -> Unit
 
 pub async fn configure(Change, address~ : String?, changed~ : () -> Unit) -> Outcome
+
+pub async fn has_control() -> Bool
 
 pub fn is_router() -> Bool
 
@@ -27,7 +32,7 @@ pub async fn restarting() -> Bool
 
 pub fn slot() -> @model.BootSlot?
 
-pub async fn snapshot() -> @model.NetworkSample?
+pub async fn snapshot() -> @metrics.NetworkReading?
 
 pub async fn trial_boot() -> Bool
 
@@ -39,7 +44,7 @@ pub let wireless : Inbox[@model.WirelessSettings]
 
 pub async fn wireless_status() -> @model.WirelessStatus
 
-pub async fn[T] with_change(T, async () -> T) -> T
+pub async fn[T] with_change(T, unavailable~ : T, async () -> T) -> T
 
 // Errors
 
@@ -68,6 +73,7 @@ pub async fn[T] Inbox::take_confirmation(Self[T], T, Int32) -> Bool
 #derive(Eq, @debug.Debug)
 pub(all) enum Outcome {
   Busy
+  ControllerUnavailable
   Updating
   Reconnect
   Expired

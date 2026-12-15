@@ -9,30 +9,34 @@
 
 # OpenLepus OS
 
-OpenLepus is a locally managed operating system for home routers. See who is connected, try new network settings and recover a broken installation from a browser on your LAN. The management interface works without an internet connection.
+OpenLepus is a home router operating system. We use MoonBit for the router services and the live Web interface. Our goal is to let you set up, manage and recover your home network using just a browser.
 
-**Development status** — The reference system runs on ARM64 QEMU guests with simulated Wi-Fi and a controlled upstream. Physical routers, radio performance and public internet access are unverified. Use disposable virtual disks only.
+The router keeps the network running independently of the dashboard. For example, if you change the LAN address and can't reconnect to confirm it, the router restores the previous settings when the trial expires. The timer keeps running even if you close the browser or the management service restarts.
 
-## Try the dashboard
+## Development status
 
-On x86-64 Linux, install the [development tools](docs/development.md) and run this command from the repository root.
+**Verified in emulation.** The first prototype demonstrated wired forwarding, simulated Wi-Fi, network rollback, system updates and pre-boot recovery in ARM64 QEMU. The lab uses a controlled upstream. Physical hardware and public internet access remain untested. Use the images only with disposable virtual disks. Do not flash them to a router.
 
-```sh
-tools/demo.sh
-```
+**Current work focuses on the network overview.** The virtual router shows WAN download and upload rates, gateway reachability, wired DHCP leases and Wi-Fi associations. A gateway reply only verifies the next hop. A DHCP lease may remain after a device disconnects.
 
-Open [127.0.0.1:8787](http://127.0.0.1:8787/) in Chrome. This read-only demo shows your Linux host's memory and uptime. It leaves your network configuration untouched. Set `OPENLEPUS_PORT=0` to let the system choose a free port and use the URL printed at startup.
+If the [network controller stops responding](docs/control-plane.md#what-the-dashboard-can-verify), the dashboard marks its last readings and disables changes. You can still inspect traffic and device resources while the manager is connected. A fresh snapshot restores the actions the device can accept.
 
-## Run the virtual router
+We still need to distinguish a missing radio from a failed observation and separate the router image from the simulated clients.
 
-The [isolated lab](docs/testing.md) adds a router, a client and an upstream guest. It exercises features that the host demo does not expose.
+First-time setup, automatic WAN addressing and browser diagnostics follow. On one reference board, we'll verify wired management and recovery before testing Wi-Fi, forwarding performance and long-term stability.
 
-- **Local administration** — Watch addresses, traffic, DHCP leases, wireless associations and update progress change live over HTTPS. Switch between English and Simplified Chinese.
-- **Network changes** — Try wired or Wi-Fi settings for 30 seconds. If you lose access and cannot confirm, the router restores the previous settings.
-- **System updates** — Stream a signed update into the inactive slot. An unconfirmed trial reboots after 90 seconds.
-- **Factory reset** — Restore wired and Wi-Fi defaults while keeping device identity and both system slots. The [direct U-Boot image](docs/firmware.md#boot-and-update-rules) also preserves files in `/data`.
-- **Pre-boot recovery** — Inspect, install or repair a virtual system even when Linux cannot start. Follow disk checks and installation progress directly in the browser.
+## Try the virtual router
 
-## Inside the project
+Follow the [virtual router guide](docs/testing.md) to start the isolated lab and open the dashboard. For a quicker look, the [read-only demo](docs/development.md#toolchain) shows your Linux host's uptime and memory. The dashboard and pre-boot Rescue currently offer English and Simplified Chinese. We plan to support more languages, including those written from right to left.
 
-[Architecture](docs/architecture.md) · [Device control plane](docs/control-plane.md) · [Reactive Web](docs/reactivity.md) · [Development](docs/development.md) · [System tests](docs/testing.md) · [Firmware and recovery](docs/firmware.md) · [Translations](docs/i18n.md) · [Contributing](CONTRIBUTING.md)
+- **Inspect the network.** Tap the traffic plot or use the arrow keys to inspect the last minute. Resume live updates with the button or Escape. Trial timers keep running while the plot is paused. Expand System resources for memory history.
+- **Try new settings.** Change the LAN address or Wi-Fi settings. The router restores the previous settings if you don't confirm the change within 30 seconds of activation.
+- **Try a firmware update.** Follow the [firmware guide](docs/firmware.md) to install a signed update. If you don't confirm the new system within 90 seconds of boot, the router restarts with the previous version.
+- **Recover before Linux starts.** Inspect a virtual disk from the browser even when Linux won't boot. The default U-Boot Rescue image provides read-only diagnostics. A [provisioned image](docs/firmware.md#offline-installation-and-browser-repair) also supports installation and repair.
+
+## Contribute
+
+Start with the [contribution guide](CONTRIBUTING.md) and [open issues](https://github.com/openlepus/openlepus/issues). Each issue describes an outcome and how to verify it.
+
+- [Local development and read-only demo](docs/development.md) · [Virtual router and system tests](docs/testing.md) · [Firmware and recovery](docs/firmware.md)
+- [Architecture](docs/architecture.md) · [Device control plane](docs/control-plane.md) · [Reactive Web](docs/reactivity.md) · [Web interface guidelines](docs/interface.md) · [Internationalization and localization](docs/i18n.md)

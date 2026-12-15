@@ -13,6 +13,7 @@ pub(all) enum Event {
 ///|
 #derive(Eq, Hash)
 priv enum Record {
+  Progress
   Active
   Wireless
   Link
@@ -26,6 +27,7 @@ priv enum Record {
 ///|
 fn Record::name(self : Record) -> String {
   match self {
+    Progress => "network-progress"
     Active => "active"
     Wireless => "wifi/status"
     Link => "link"
@@ -41,10 +43,16 @@ fn Record::name(self : Record) -> String {
 priv struct State {
   root : String
   previous : Map[Record, String]
+  mut writing : Bool
 }
 
 ///|
-let live : State = { root: "/run", previous: {}, }
+fn State::State(root : String) -> State {
+  { root, previous: {}, writing: false, }
+}
+
+///|
+let live : State = State("/run")
 
 ///|
 fn State::path(self : State, record : Record) -> String {
@@ -107,6 +115,8 @@ pub async fn clear_wireless() -> Unit {
 ///|
 /// Watch public status and dnsmasq's lease file only. Inotify changes are
 /// hints to reload the current snapshot, never a log of private file contents.
+/// Sample progress on the existing tick. A checkpoint must not trigger extra
+/// WAN samples or wake a subscriber when nothing public changed.
 async fn State::watcher(self : State) -> @fs.Watcher {
   let records : Array[Record] = [
     Active,

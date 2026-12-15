@@ -1,4 +1,13 @@
 ///|
+/// Progress of the network owner, independent of the transport and its
+/// individual services. A missing observation cannot authorize changes.
+#derive(Eq, Debug, ToJson, FromJson)
+pub(all) enum ControllerState {
+  Current
+  Stale
+}
+
+///|
 /// Evidence about one resource. Missing evidence never authorizes a repair.
 #derive(Eq, Debug, ToJson, FromJson)
 pub(all) enum Condition {

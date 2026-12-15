@@ -3,7 +3,7 @@
 /// Width, theme and locale do not affect the profile's capabilities.
 fn Profile::supports(self : Profile, card : @ui.Card) -> Bool {
   match card {
-    Interface(_) | Clients | Settings(Wired | Wireless) =>
+    Throughput | Interface(_) | Clients | Settings(Wired | Wireless) =>
       self is (Router | System)
     Settings(System) => self is System
     Device | Memory | Trend => true
@@ -28,6 +28,7 @@ fn Profile::compose(
 fn Dashboard::render_card(self : Dashboard, card : @ui.Card) -> Html {
   let lang = self.lang
   match card {
+    Throughput => traffic_section(lang)
     Interface(port) => interface_card(lang, port)
     Clients => clients_card(lang)
     Settings(Wireless) => wireless_card(lang)
@@ -37,4 +38,103 @@ fn Dashboard::render_card(self : Dashboard, card : @ui.Card) -> Html {
     Memory => memory_card(lang)
     Trend => trend_card(lang, self.period_selector())
   }
+}
+
+///|
+/// Only the default router page groups the catalogue by task. An explicit
+/// composition retains the caller's order and can mount a single component.
+fn Dashboard::content(self : Dashboard) -> Html {
+  guard self.router else {
+    return div("dashboard", self.cards.map(card => self.render_card(card)))
+  }
+  let network = []
+  let controls = []
+  let resources = []
+  for card in self.cards {
+    let section = self.render_card(card)
+    match card {
+      Throughput | Interface(_) | Clients => network.push(section)
+      Settings(_) | Device => controls.push(section)
+      Memory | Trend => resources.push(section)
+    }
+  }
+  div("dashboard console", [
+    div("network", network),
+    div("controls", controls),
+    el(Details, attrs=[Id(Resources)], [
+      el(Summary, [
+        icon("activity"),
+        Text(self.lang.text(Resources)),
+        icon("chevron-down"),
+      ]),
+      div("resources", resources),
+    ]),
+  ])
+}
+
+///|
+/// Timers are outside the status live region. Updating a second must not
+/// announce a new message or steal focus from an editor.
+fn Dashboard::status_bar(self : Dashboard) -> Html {
+  let lang = self.lang
+  let reviews = []
+  for card in self.cards {
+    if card is Settings(editor) {
+      let target : @ui.Element = match editor {
+        Wired => Confirm
+        Wireless => WifiConfirm
+        System => Accept
+      }
+      reviews.push(
+        el(
+          A,
+          attrs=[
+            Id(Review(editor)),
+            Href("#" + target.id()),
+            Class("review"),
+            DataState("idle"),
+          ],
+          [
+            Text(lang.text(Review(editor))),
+            el(Span, attrs=[Id(Remaining(editor)), Role("timer")], []),
+            icon("arrow-down"),
+          ],
+        ),
+      )
+    }
+  }
+  el(
+    Div,
+    attrs=[Class("heading"), Id(Status), DataState("loading")],
+    [
+      div("row", [
+        el(H1, [
+          Text(lang.text(if self.router { NetworkOverview } else { Overview })),
+        ]),
+        div("feed", [
+          el(Span, attrs=[Id(Live)], [Text(lang.text(Live))]),
+          el(Span, attrs=[Id(Updated)], []),
+          el(Span, attrs=[Id(Feedback), Role("status")], [
+            Text(lang.text(Loading)),
+          ]),
+        ]),
+      ]),
+      ..if @ui.page_topics(self.cards).contains(Network) {
+        [el(P, attrs=[Id(Controller), Role("status")], [])]
+      } else {
+        []
+      },
+      div("reviews", reviews),
+      ..if self.cards.contains(Settings(System)) {
+        [
+          div("maintenance", [
+            el(Span, attrs=[Id(Maintenance), Role("status")], []),
+            write_progress(lang),
+          ]),
+        ]
+      } else {
+        []
+      },
+    ],
+  )
 }

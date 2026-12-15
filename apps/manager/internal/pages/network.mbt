@@ -6,21 +6,52 @@ fn interface_card(lang : @ui.Locale, port : @ui.Port) -> Html {
   }
   div("card ports interface", [
     div("row", [
-      el(H2, [Text(lang.text(title))]),
+      network_heading(
+        lang.text(title),
+        if port == Wan {
+          "globe"
+        } else {
+          "ethernet-port"
+        },
+      ),
       el(Span, attrs=[Id(Link(port))], [Text(lang.text(initial))]),
     ]),
-    el(Strong, attrs=[Id(Ip(port))], [Text("—")]),
+    el(Strong, attrs=[Id(Ip(port)), Dir("ltr")], [Text("—")]),
     el(Span, attrs=[Id(Flow(port))], [Text("—")]),
   ])
 }
 
 ///|
 fn clients_card(lang : @ui.Locale) -> Html {
-  div("card ports leases", [
-    network_heading(lang.text(Leases), "M4 4h16v12H4z M12 16v4 M8 20h8"),
-    el(Span, attrs=[Id(Leases)], [Text(lang.text(Reading))]),
-    el(Span, attrs=[Id(ServiceHealth), Role("status")], []),
-  ])
+  card(
+    "leases",
+    lang.text(Leases),
+    "monitor",
+    tools=[el(Span, attrs=[Id(LeaseCount)], [])],
+    [
+      el(Span, attrs=[Id(ServiceHealth), Role("status")], []),
+      el(Span, attrs=[Id(LeaseEmpty)], [Text(lang.text(Reading))]),
+      el(Ul, attrs=[Id(Leases)], []),
+      el(
+        Button,
+        attrs=[
+          Id(LeaseToggle),
+          Type("button"),
+          AriaControls(Leases),
+          AriaExpanded(false),
+        ],
+        [Text(lang.text(ShowAll))],
+      ),
+      el(Template, attrs=[Id(LeaseRow)], [
+        el(Li, [
+          el(Strong, attrs=[Dir("auto")], []),
+          el(Span, attrs=[Dir("ltr")], []),
+          el(Span, attrs=[Dir("ltr")], []),
+          el(Span, []),
+        ]),
+      ]),
+    ],
+  )
 }
 
 ///|
@@ -59,20 +90,27 @@ fn editor_toggle(
       Type("button"),
       Class("editor-toggle"),
       Id(Toggle(editor)),
-      AriaLabel(label),
+      AriaLabelledby([ToggleLabel(editor), EditorTitle(editor)]),
+      Title(label),
       AriaExpanded(false),
       AriaControls(Panel(editor)),
     ],
-    [Text(lang.text(Settings))],
+    [
+      el(Span, attrs=[Id(ToggleLabel(editor))], [Text(lang.text(Settings))]),
+      icon("chevron-down"),
+    ],
   )
 }
 
 ///|
-fn network_heading(title : String, path : String) -> Html {
-  el(H2, [
-    el(Svg, attrs=[Class("icon"), AriaHidden(true), ViewBox("0 0 24 24")], [
-      el(Path, attrs=[PathData(path)], []),
-    ]),
-    Text(title),
-  ])
+fn network_heading(
+  title : String,
+  symbol : String,
+  editor? : @ui.Editor,
+) -> Html {
+  let attrs : Array[Attr] = match editor {
+    Some(editor) => [Id(EditorTitle(editor))]
+    None => []
+  }
+  el(H2, attrs~, [icon(symbol), Text(title)])
 }
