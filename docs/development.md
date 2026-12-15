@@ -93,9 +93,12 @@ Start with formatting, checks and tests for the affected packages. Inspect gener
 | --- | --- |
 | [CI](../.github/workflows/ci.yml) on pull requests and `main` | Formatting, generated interfaces, LLVM and Wasm-GC tests and builds, [MoonBit coverage](#moonbit-coverage), tools, Chrome dashboard recovery and interface regressions |
 | [ARM64 system](../.github/workflows/guest.yml) on code pull requests | Quick guest and routing trials, firmware, installation, recovery and Rescue checks |
+| [ARM64 boot hashes](../.github/workflows/sha256.yml) on changes to the hash workflow, patch, benchmarks, Rescue build script or U-Boot pin | Native and emulated SHA-256 comparisons |
 | ARM64 system on code pushes to `main` | Normal 30-second guest trials, firmware and recovery checks |
 
-The ARM64 workflow skips changes confined to Markdown and `docs/`. A newer revision of the same pull request replaces older runs of each workflow. Other pull requests, pushes and manual runs keep their own results. Check the latest revision before merging. Report any gaps and distinguish hosted emulation from physical hardware tests.
+The [rules for main](https://github.com/openlepus/openlepus/rules/29601417) require **dashboard** and **PR checks**. CI compares the test merge with its base to select the ARM64 workflows. Changes confined to Markdown and `docs/` skip the system tests. **PR checks** verifies that selection succeeded and that the dashboard and every selected workflow passed. An unexpected skip, cancellation or failure blocks merging.
+
+Keep the branch up to date with `main` and resolve review conversations before merging. A newer revision of the same pull request replaces its previous run. Other pull requests, pushes and manual runs keep their own results. Report any gaps and distinguish hosted emulation from physical hardware tests.
 
 When a change needs the normal windows before merge, dispatch [ARM64 system](../.github/workflows/guest.yml) on the feature branch with `full_trials` selected or run the [full suite](testing.md#automated-checks) locally. The commands below are also useful for targeted debugging and offline review.
 
