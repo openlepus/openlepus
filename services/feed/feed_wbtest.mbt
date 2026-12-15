@@ -212,7 +212,9 @@ fn network_sample() -> @model.NetworkSample {
     wired_request: None,
     storage: None,
     wireless_request: None,
-    health: Some([{ service: LanDhcpDns, condition: Ready, repairs: 0UL, }]),
+    health: Some([
+      { service: LanDhcpDns, condition: Ready, at: Some(10UL), repairs: 0UL, },
+    ]),
     wireless: None,
     release: None,
     slot: None,
@@ -243,6 +245,19 @@ async test "network status is opt-in and link changes survive a frame round trip
   hub.publish(Sample(sample(1UL), Some(net)))
   let snapshot = sub.next()
   assert_eq(@model.decode_frame(snapshot.encode()), snapshot)
+  let old = snapshot.encode().replace(old="\"at\":\"10\",", new="")
+  guard @model.decode_frame(old)
+    is Snapshot(
+      _,
+      {
+        network: Some(
+          { health: Some([{ condition: Ready, at: None, .. }]), .. },
+        ),
+        ..
+      },
+    ) else {
+    fail("an older snapshot should not acquire a new observation time")
+  }
   hub.publish(Sample(sample(1UL), Some(net)))
   assert_eq(sub.next(), Heartbeat)
   hub.publish(Sample(sample(1UL), Some({ ..net, online: false, })))
@@ -256,7 +271,9 @@ async test "network status is opt-in and link changes survive a frame round trip
   let recovered = {
     ..net,
     online: false,
-    health: Some([{ service: LanDhcpDns, condition: Ready, repairs: 1UL, }]),
+    health: Some([
+      { service: LanDhcpDns, condition: Ready, at: Some(12UL), repairs: 1UL, },
+    ]),
   }
   hub.publish(Sample(sample(1UL), Some(recovered)))
   let frame = sub.next()

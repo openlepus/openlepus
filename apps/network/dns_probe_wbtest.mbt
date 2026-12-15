@@ -1,0 +1,64 @@
+///|
+fn wired_answer(id : BytesView) -> Bytes {
+  id.to_owned() +
+  b"\x84\x80\x00\x01\x00\x01\x00\x00\x00\x00" +
+  b"\x05ready\x09openlepus\x04test\x00\x00\x10\x00\x01" +
+  b"\xc0\x0c\x00\x10\x00\x01\x00\x00\x00\x00\x00\x06\x05wired"
+}
+
+///|
+test "only the exact single local TXT answer is evidence" {
+  let query = dns_request(0x1234)
+  let answer = wired_answer(b"\x12\x34")
+  assert_eq(query[:2], b"\x12\x34"[:])
+  assert_true(dns_answer(answer, query, Daemon::LanDns.dns_marker()))
+  assert_false(dns_answer(answer, query, Daemon::RadioDns.dns_marker()))
+  let full = query.length()
+  let uncompressed = answer[:full].to_owned() +
+    b"\x05ready\x09openlepus\x04test\x00" +
+    answer[full + 2:full + 10].to_owned() +
+    b"\x00\x09\x08wireless"
+  assert_true(dns_answer(uncompressed, query, Daemon::RadioDns.dns_marker()))
+  for n in 0..<answer.length() {
+    assert_false(dns_answer(answer[:n].to_owned(), query, "wired"))
+  }
+  // ID, flags, counts, question, name pointer, type, class and lengths.
+  for i in 0..<answer.length() {
+    if i >= full + 6 && i < full + 10 {
+      continue // TTL has no bearing on a reply to a new transaction.
+    }
+    let changed = Bytes::makei(answer.length(), n => {
+      if n == i {
+        answer[n] ^ 1
+      } else {
+        answer[n]
+      }
+    })
+    assert_false(dns_answer(changed, query, "wired"))
+  }
+  assert_false(dns_answer(answer + b"extra", query, "wired"))
+}
+
+///|
+async test "a local UDP transaction distinguishes a reply, silence and a refused port" {
+  @async.with_timeout(3000, () => {
+    let addr = {
+      let peer = @socket.UdpServer(@socket.Addr::parse("127.0.0.1:0"))
+      defer peer.close()
+      let addr = peer.local_addr()
+      @async.with_task_group(group => {
+        let task = group.spawn(() => query_dns(addr, "wired"))
+        let (query, source) = peer.recv()
+        assert_eq(query[2:], dns_request(0)[2:])
+        peer.send(wired_answer(query[:2]), source)
+        assert_eq(task.wait(), Ready)
+      })
+      assert_eq(
+        @async.with_timeout_opt(50, () => query_dns(addr, "wired")),
+        None,
+      )
+      addr
+    }
+    assert_eq(query_dns(addr, "wired"), Drifted)
+  })
+}

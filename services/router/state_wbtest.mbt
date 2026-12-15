@@ -42,6 +42,20 @@ async test "atomic public status wakes a watcher but private requests and repeat
   assert_true(@async.with_timeout_opt(100, () => watcher.wait_any()) is None)
   state.publish(Wireless(Some({ ..status, deadline: 52, }), observation))
   @async.with_timeout(2000, () => watcher.wait_any())
+  let lan : @model.ServiceStatus = {
+    service: LanDhcpDns,
+    condition: Ready,
+    at: Some(15UL),
+    repairs: 0UL,
+  }
+  state.publish(Health(Wired, [lan]))
+  @async.with_timeout(2000, () => watcher.wait_any())
+  let fresh = { ..lan, at: Some(17UL), }
+  state.publish(Health(Wired, [fresh]))
+  assert_eq(state.health(), Some([fresh]))
+  assert_true(@async.with_timeout_opt(100, () => watcher.wait_any()) is None)
+  state.publish(Health(Wired, [{ ..fresh, repairs: 1UL, }]))
+  @async.with_timeout(2000, () => watcher.wait_any())
   let settings = @model.Settings::initial()
   state.publish(Wired(settings, deadline=123, trial_id=Some("test")))
   @async.with_timeout(2000, () => watcher.wait_any())
@@ -90,11 +104,13 @@ async test "new managers reconstruct health across repairs, trials and missing p
   let lan : @model.ServiceStatus = {
     service: LanDhcpDns,
     condition: Ready,
+    at: Some(10UL),
     repairs: 0UL,
   }
   let ap : @model.ServiceStatus = {
     service: AccessPoint,
     condition: Unknown,
+    at: Some(9UL),
     repairs: 2UL,
   }
   assert_eq(reader.health(), None)

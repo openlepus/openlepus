@@ -52,6 +52,43 @@ async fn report_instances() -> Unit {
 }
 
 ///|
+async fn verification_pid(service : Daemon) -> String {
+  service.pid().unwrap_or("0") catch {
+    err if @async.is_being_cancelled() => raise err
+    _ => "0"
+  }
+}
+
+///|
+async fn dns_action(action : String) -> Unit {
+  let file = Daemon::LanDns.pidfile()
+  let hidden = file + ".hidden"
+  match action {
+    "dns-status" => {
+      let wired = verification_pid(LanDns)
+      let radio = verification_pid(RadioDns)
+      let proxy = verification_pid(Proxy)
+      let ap = verification_pid(access_point)
+      let station = verification_pid(station_client)
+      println(
+        "owner: pids lan-dns=\{wired} radio-dns=\{radio} proxy=\{proxy} ap=\{ap} station=\{station}",
+      )
+      return
+    }
+    "pause-lan-dns" | "resume-lan-dns" => {
+      guard Daemon::LanDns.pid() is Some(pid) else { fail("no LAN DNS") }
+      busy(["kill", if action == "pause-lan-dns" { "-19" } else { "-18" }, pid])
+    }
+    "hide-lan-pid" => @fs.rename(file, hidden)
+    "restore-lan-pid" => @fs.rename(hidden, file)
+    "stop-lan-dns" => Daemon::LanDns.stop()
+    "stop-radio-dns" => Daemon::RadioDns.stop()
+    _ => return
+  }
+  println("owner: \{action}")
+}
+
+///|
 async fn lab_control(point : Checkpoint) -> Unit {
   let path = "/run/owner-action"
   guard @fs.exists(path) else { return }
@@ -67,6 +104,15 @@ async fn lab_control(point : Checkpoint) -> Unit {
     }
     ("hold-activation", Activation) => "activation"
     ("hold-rollback", Rollback) => "rollback"
+    ("hold-activation" | "hold-rollback", Observe) => return
+    (_, Observe) => {
+      @fs.remove(path, allow_missing=true)
+      dns_action(action) catch {
+        err if @async.is_being_cancelled() => raise err
+        _ => println("owner: DNS action failed")
+      }
+      return
+    }
     _ => return
   }
   @fs.remove(path, allow_missing=true)

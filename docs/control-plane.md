@@ -55,16 +55,22 @@ The [network checks](../apps/network/health.mbt) run under the same owner as act
 
 | Resource | Evidence used for readiness | Correction on known drift |
 | --- | --- | --- |
-| Wired or radio DHCP and DNS | A matching dnsmasq process and the correct instance's PID-file argument | Start that subnet's instance |
-| Management proxy | Matching nginx process identity | Start nginx with the active LAN listener |
+| Wired or radio DHCP and DNS | The same dnsmasq instance before and after a correct local DNS reply | Start that subnet's instance only after confirmed absence and local port refusal |
+| Management proxy | Matching nginx master process identity | Start nginx with the active LAN listener |
 | IPv4 forwarding | The kernel forwarding switch is enabled and the owned nftables table exists | Replace only the owned table and enable forwarding |
 | Access point | A matching hostapd reports enabled, or the desired disabled AP is absent | Reapply the confirmed radio configuration |
 
-The [process adapter](../apps/network/daemon.mbt) treats ambiguous identity as missing evidence. A failed probe or timeout yields `Unknown` and cannot authorize a write. `Drifted` permits a targeted repair. The owner probes again after the repair and increments the public recovery count only if the second observation is `Ready`. A compatible observation causes no write. The [forwarding adapter](../apps/network/forwarding.mbt) uses the [nft table commands](https://netfilter.org/projects/nftables/manpage.html) to keep other tables intact.
+The [local DNS check](../apps/network/dns_probe.mbt) sends one nonrecursive TXT query for `ready.openlepus.test` to port 53 on the active LAN address or the enabled radio's gateway. Each [dnsmasq instance](../apps/network/dns.mbt) answers locally with `wired` or `wireless`. The owner checks the address, transaction ID, question and answer.
+
+An intentionally disabled AP suspends checks and repairs for its subnet. On reactivation, the owner verifies the local listener before the station requests a lease. Starting a missing service during this operation is part of activation and leaves the periodic repair counter unchanged.
+
+Silence for 500 ms yields `TimedOut`. A malformed answer or ambiguous [process identity](../apps/network/daemon.mbt) yields `Unknown`. Neither authorizes a restart. Only `Drifted` permits a targeted repair. The owner probes again after the repair and increments the public recovery count only if the second observation is `Ready`. The [forwarding adapter](../apps/network/forwarding.mbt) uses the [nft table commands](https://netfilter.org/projects/nftables/manpage.html) to keep other tables intact.
 
 The default interval and check timeout are two seconds. The forwarding interval is ten seconds because the probe starts a process. AP work has a 25-second timeout to allow station association and DHCP. Failed checks back off to a maximum of 30 seconds. Due wired checks run concurrently and publish in a stable order after all three finish. Wireless checks run in sequence because a station reconnect needs DHCP. Each group waits for its active checks before changing settings or starting a new round.
 
-These probes establish limited facts. Process identity does not establish DNS response quality or TLS reachability. Table presence does not establish rule-by-rule equality. The separate upstream reachability sample never authorizes a service restart. A permanently unreadable device requires separate recovery.
+Each `health` entry in `network.status` records the check completion time in whole seconds since boot as `at`. Cached results keep their timestamp. The dashboard flags results aged six seconds or more as stale, with a 24-second threshold for forwarding. A missing or future timestamp leaves the result unknown. Controller progress expires separately.
+
+The DNS response proves that the local listener answered that question. DHCP lease acquisition, upstream name resolution and internet reachability require separate evidence. An nginx process cannot establish TLS reachability. AP state cannot establish client association. Table presence cannot establish rule-by-rule equality. Loss of the upstream never authorizes a local service restart. A permanently unreadable device requires separate recovery.
 
 ## What the dashboard can verify
 

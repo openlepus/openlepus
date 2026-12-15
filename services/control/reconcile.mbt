@@ -61,11 +61,31 @@ pub async fn[T] Reconciler::check(
   self : Reconciler[T],
   desired : T,
 ) -> @model.Condition {
+  self.poll(desired).unwrap_or(self.condition)
+}
+
+///|
+/// Return a result only when a new observation completed. A caller that
+/// publishes timestamps must leave a cached result's timestamp unchanged.
+///
+/// ```mbt check
+/// async test {
+///   let c = @control.Reconciler(observe=(_ : Unit) => Ready, repair=_ => (), clock_ms=() => {
+///     0L
+///   })
+///   assert_eq(c.poll(()), Some(Ready))
+///   assert_eq(c.poll(()), None)
+/// }
+/// ```
+pub async fn[T] Reconciler::poll(
+  self : Reconciler[T],
+  desired : T,
+) -> @model.Condition? {
   // The scheduler uses wall time. A clock correction on boot must not
   // postpone a probe for longer than the largest possible retry delay.
   let remaining = self.next_ms - (self.clock_ms)()
   if self.running || (remaining > 0L && remaining <= MAX_RETRY_MS.to_int64()) {
-    return self.condition
+    return None
   }
   self.running = true
   defer {
@@ -83,8 +103,8 @@ pub async fn[T] Reconciler::check(
     _ => Unknown
   }
   self.condition = result
-  let delay = if result == Ready {
-    if wrote {
+  let delay = if result is (Ready | Disabled) {
+    if wrote && result == Ready {
       self.repairs += 1UL
     }
     self.retry_ms = self.interval_ms
@@ -95,7 +115,7 @@ pub async fn[T] Reconciler::check(
     retry
   }
   self.next_ms = (self.clock_ms)() + delay.to_int64()
-  result
+  Some(result)
 }
 
 ///|

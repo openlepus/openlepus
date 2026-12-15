@@ -218,7 +218,7 @@ pub(all) enum Locale {
 pub fn Locale::maintenance_text(Self, @model.Maintenance) -> String
 pub fn Locale::media_note(Self, @rescue.Media, writable~ : Bool) -> String
 pub fn Locale::media_text(Self, @rescue.Media) -> String
-pub fn Locale::service_notices(Self, Array[@model.ServiceStatus]?) -> String
+pub fn Locale::service_notices(Self, Array[@model.ServiceStatus]?, sampled_at~ : UInt64, uptime~ : UInt64) -> String
 pub fn Locale::stage_text(Self, @rescue.Stage?) -> String
 pub fn Locale::tag(Self) -> String
 pub fn Locale::text(Self, Message) -> String
@@ -231,6 +231,8 @@ pub(all) enum Message {
   Service(@model.NetworkService)
   ServiceDrifted(name~ : String)
   ServiceUnknown(name~ : String)
+  DnsTimeout(@model.NetworkKind)
+  ServiceStale(name~ : String)
   Theme
   Help
   Device

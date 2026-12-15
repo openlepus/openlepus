@@ -124,9 +124,19 @@ fn bind_clients() -> Unit {
     text(LeaseToggle, if all_leases.val { tr(Collapse) } else { tr(ShowAll) })
   })
   ignore(
-    readings.network(
-      net => if net.controller == Some(Current) { net.health } else { None },
-      health => text(ServiceHealth, locale.val.service_notices(health)),
+    readings.timed(
+      (net, uptime) => {
+        if net.controller == Some(Current) {
+          locale.val.service_notices(
+            net.health,
+            sampled_at=net.evidence.map(e => e.sampled_at).unwrap_or(uptime),
+            uptime~,
+          )
+        } else {
+          ""
+        }
+      },
+      notices => text(ServiceHealth, notices),
     ),
   )
   ignore(readings.timed(lease_view, display_leases))

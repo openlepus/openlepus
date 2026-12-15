@@ -8,7 +8,7 @@ import {
   admin, boot, connectLab, firmware, localizedError, networkOnReload, radioServices,
   secondAdmin, subscriptionOnReload, wiredServices,
 } from "./router-lab.mjs";
-import { interruptedTrials } from "./controller.mjs";
+import { interruptedTrials, serviceReadiness } from "./controller.mjs";
 import { buildPath } from "./artifacts.mjs";
 
 assert(!firmware, "Use firmware.test.mjs for EFI and U-Boot");
@@ -98,6 +98,8 @@ test("isolated IPv4 routing, authenticated subscriptions and recoverable setting
 });
 
 test("interrupted network trials recover a single owner and reject stale confirmations", interruptedTrials);
+
+test("service readiness separates upstream loss, silent DNS and missing processes", serviceReadiness);
 
 test("settings storage faults preserve confirmed records and live diagnosis", async t => {
   const dir = await mkdtemp("/tmp/openlepus-storage-");

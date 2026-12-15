@@ -14,6 +14,7 @@ type Reconciler[T]
 pub fn[T] Reconciler::Reconciler(observe~ : async (T) -> @model.Condition, repair~ : async (T) -> Unit, interval_ms? : Int32, timeout_ms? : Int32, clock_ms? : () -> Int64) -> Self[T]
 pub async fn[T] Reconciler::check(Self[T], T) -> @model.Condition
 pub fn[T] Reconciler::invalidate(Self[T]) -> Unit
+pub async fn[T] Reconciler::poll(Self[T], T) -> @model.Condition?
 pub fn[T] Reconciler::repairs(Self[T]) -> UInt64
 
 // Type aliases
