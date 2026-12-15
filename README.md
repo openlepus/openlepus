@@ -5,6 +5,10 @@
   </picture>
 </p>
 
+<p align="center">
+  <a href="docs/development.md#moonbit-coverage"><img src="docs/coverage.svg" alt="MoonBit branch coverage"></a>
+</p>
+
 <p align="center">English · <a href="README_zh_CN.md">简体中文</a></p>
 
 # OpenLepus OS

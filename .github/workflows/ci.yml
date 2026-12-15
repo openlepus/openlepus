@@ -39,15 +39,17 @@ jobs:
           moon check --target wasm-gc --deny-warn
           git diff --exit-code -- '*.mbti'
           test -z "$(git ls-files --others --exclude-standard -- '*.mbti')"
-      - name: Test and build Linux service
+      - name: Test Native and Wasm-GC and verify the coverage badge
         run: |
-          moon test --target native --deny-warn
+          moon test tools/coverage.mbtx --deny-warn
+          moon run tools/coverage.mbtx -- --check
+      - name: Build Linux services
+        run: |
           moon build apps/manager --target native --deny-warn
           moon build apps/manager/fixture --target native --deny-warn
           moon build apps/init apps/network apps/manager/guest --target native --deny-warn
-      - name: Test and build browser client
+      - name: Build browser client
         run: |
-          moon test --target wasm-gc --deny-warn
           moon build apps/dashboard --target wasm-gc --deny-warn
           moon run apps/manager/build_pages --target native
       - name: Check dashboard recovery, subscriptions and responsive interactions
