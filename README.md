@@ -1,14 +1,11 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/logo-white.svg">
-    <img src="assets/brand/logo.svg" width="360" alt="OpenLepus">
-  </picture>
+  <img src="assets/brand/logo.svg" width="360" alt="OpenLepus">
 </p>
 
 <p align="center">
   <a href="https://github.com/openlepus/openlepus/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://github.com/openlepus/openlepus/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI on main"></a>
   <a href="https://github.com/openlepus/openlepus/actions/workflows/guest.yml?query=branch%3Amain"><img src="https://github.com/openlepus/openlepus/actions/workflows/guest.yml/badge.svg?branch=main" alt="ARM64 system tests on main"></a>
-  <a href="https://coveralls.io/github/openlepus/openlepus?branch=main"><img src="https://coveralls.io/repos/github/openlepus/openlepus/badge.svg?branch=main" alt="MoonBit line coverage on main"></a>
+  <a href="https://coveralls.io/github/openlepus/openlepus?branch=main"><img src="https://coveralls.io/repos/github/openlepus/openlepus/badge.svg?branch=main" alt="Line coverage on main"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-blue" alt="License: Apache 2.0"></a>
 </p>
 
@@ -16,43 +13,67 @@
 
 # OpenLepus OS
 
-OpenLepus is a home router operating system. We use MoonBit for the router services and the live Web interface. Our goal is to let you set up, manage and recover your home network using just a browser.
+OpenLepus is an open-source operating system for home routers that you manage from a browser. If the installed system cannot boot, you can still open the firmware’s **[Web Rescue](#web-rescue)** page for diagnostics and recovery.
 
-The router keeps the network running independently of the dashboard. For example, if you change the LAN address and can't reconnect to confirm it, the router restores the previous settings when the trial expires. The timer keeps running even if you close the browser or the management service restarts.
+> [!WARNING]
+> **The prototype has only been verified on a virtual ARM64 router.** The lab uses a controlled upstream and simulated Wi-Fi. Physical hardware and public internet access remain untested. Use disposable virtual disks only. Do not flash a physical router.
 
-## Development status
+## Run the prototype
 
-**Verified in emulation.** The first prototype demonstrated wired forwarding, simulated Wi-Fi, network rollback, system updates and pre-boot recovery in ARM64 QEMU. The lab uses a controlled upstream. Physical hardware and public internet access remain untested. Use the images only with disposable virtual disks. Do not flash them to a router.
+[Set up the build environment](docs/development.md#toolchain) on an x86-64 Linux host. Both the dashboard and the recovery page require JavaScript and a browser that supports WebAssembly garbage collection and built-in string operations.
 
-**Reading the network overview.** The virtual router shows WAN download and upload rates alongside the gateway address and the age of the last ping. A reply verifies reachability to that next hop only. Internet access remains unverified.
+- [Read-only demo](docs/development.md#read-only-demo) shows only host uptime and memory use.
+- [Virtual router](docs/testing.md) boots Linux directly. Dashboard access requires HTTPS over the wired LAN. Monitor traffic, change settings and verify automatic rollback on timeout.
+- [Firmware and recovery tests](docs/firmware.md#reproduce-the-tests) exercise Web Rescue, signed updates and boot fallback. Access the HTTP recovery page only on the isolated virtual network.
 
-The dashboard lists wired DHCP leases separately from current Wi-Fi associations. A lease can outlast a connection. The wireless summary distinguishes a missing radio, disabled Wi-Fi and an unavailable reading, even with the settings editor closed.
+<!--
+## Live network overview
 
-If the [network controller stops responding](docs/control-plane.md#what-the-dashboard-can-verify), the dashboard marks its last readings and disables changes. You can still inspect traffic and device resources while the manager is connected. A fresh snapshot restores the actions the device can accept.
+![The WAN chart pauses on a past sample while the confirmation countdown and uptime keep updating, then returns to live traffic.](assets/demo/dashboard-en.gif)
 
-The simulated clients still need to be separated from the router image.
+Each [dashboard component](docs/reactivity.md) updates independently. While the WAN chart shows a past sample, the configuration countdown and device uptime keep advancing. **Resume live** reveals the samples received during the pause.
 
-First-time setup, automatic WAN addressing and browser diagnostics follow. On one reference board, we'll verify wired management and recovery before testing Wi-Fi, forwarding performance and long-term stability.
+*Recorded with simulated network data.*
+-->
 
-## Try the virtual router
+## Runtime environments
 
-> [!IMPORTANT]
-> **Building from source requires [MoonBit nightly](docs/development.md#moonbit-nightly).** Native programs now use LLVM. Install the same compiler and core as CI before building the demo or virtual router.
+![OpenLepus layers from top to bottom. The client browser sits above router control and network service management in Linux user space, the Linux kernel, UEFI firmware with Web Rescue, and virtual ARM64 hardware.](docs/diagrams/architecture-en.svg)
 
-Follow the [virtual router guide](docs/testing.md) to start the isolated lab and open the dashboard. For a quicker look, the [read-only demo](docs/development.md#read-only-demo) shows your Linux host's uptime and memory. The dashboard and pre-boot Rescue currently offer English and Simplified Chinese. We plan to support more languages, including those written from right to left.
+### Web Rescue
 
-- **Inspect the network.** Tap the traffic plot or use the arrow keys to inspect the last minute. Resume live updates with the button or Escape. Trial timers keep running while the plot is paused. Expand System resources for memory history.
-- **Try new settings.** Change the LAN address or Wi-Fi settings. The router restores the previous settings if you don't confirm the change within 30 seconds of activation.
-- **Try a firmware update.** Follow the [firmware guide](docs/firmware.md) to install a signed update. If you don't confirm the new system within 90 seconds of boot, the router restarts with the previous version.
-- **Recover before Linux starts.** Inspect a virtual disk from the browser even when Linux won't boot. The default U-Boot Rescue image provides read-only diagnostics. A [provisioned image](docs/firmware.md#offline-installation-and-browser-repair) also supports installation and repair.
+Web Rescue is a UEFI application built into the firmware. It runs its own HTTP server before Linux starts, so you can open the recovery page in a browser even if the router has no operating system installed.
+
+The default firmware provides **read-only diagnostics** for missing or unreadable system disks and interrupted installations. With [recovery firmware](docs/firmware.md#offline-installation-and-browser-repair) provisioned for the device, you can also enter the device’s authorization code and upload a signed system package.
+
+- **Repair an existing system.** Web Rescue writes the image to the inactive system slot, preserving the device identity and settings.
+- **Install OpenLepus** on a supported blank disk. If installation is interrupted, you can resume it with the same package.
+
+### Device control plane
+
+The [control plane](docs/control-plane.md) runs on the router. It applies configuration changes, coordinates network services and publishes [device state](libs/model/protocol.mbt) to the dashboard. It continually compares desired and observed state, repairs confirmed faults and rolls back changes that go unconfirmed by their deadline.
+
+## Isomorphic design
+
+OpenLepus separates data models and business rules from platform interfaces so that the browser, Linux services and UEFI applications can share the same implementation.
+
+**Network configuration validation** — The browser and the device control plane share a [configuration model and validation rules](libs/model/settings.mbt). The browser flags a proposed LAN address within the DHCP pool before submission. Before applying the configuration, the control plane repeats the validation and checks the address against current DHCP leases.
+
+**System updates and recovery** — The browser, Linux updater and UEFI Web Rescue share a [system package parser](libs/model/rescue/stream.mbt). The browser displays the package version. The device verifies the signature, then validates and writes the image one block at a time.
+
+**Configuration dry runs (planned)** — The browser and control plane will use the same rules to plan configuration changes. The browser will compute the plan locally from a draft and a snapshot of device state, leaving the router unchanged. For a LAN address change, the plan will list the new management address and any services that may require a restart. On submission, the control plane will recompute the plan against the latest device state.
+
+## Roadmap
+
+- **[Network overview](https://github.com/openlepus/openlepus/issues/5) (in development)** — Show WAN rates and gateway reachability on phones and desktops, and flag stale readings.
+- **Setup and diagnostics (planned)** — Guide users through [initial setup](https://github.com/openlepus/openlepus/issues/11) and [diagnosis of uplink, DNS and storage faults](https://github.com/openlepus/openlepus/issues/12).
+- **Hardware pilot (planned)** — Verify [wired management](https://github.com/openlepus/openlepus/issues/13) and [recovery](https://github.com/openlepus/openlepus/issues/14) on one reference device before enabling updates. Test [Wi-Fi](https://github.com/openlepus/openlepus/issues/15) separately and publish [performance metrics and recovery times](https://github.com/openlepus/openlepus/issues/19).
+- **Visual network configuration (planned)** — Support editing the LAN address and DHCP pool in the topology view. A dry run will identify affected interfaces and services and assess the risk of losing management access.
 
 ## Contribute
 
-Start with the [contribution guide](CONTRIBUTING.md) and [open issues](https://github.com/openlepus/openlepus/issues). Each issue describes an outcome and how to verify it.
-
-- [Local development and read-only demo](docs/development.md) · [Virtual router and system tests](docs/testing.md) · [Firmware and recovery](docs/firmware.md)
-- [Architecture](docs/architecture.md) · [Device control plane](docs/control-plane.md) · [Reactive Web](docs/reactivity.md) · [Web interface guidelines](docs/interface.md) · [Internationalization and localization](docs/i18n.md)
+[Contribution guide](CONTRIBUTING.md) · [Open issues](https://github.com/openlepus/openlepus/issues) · [Architecture](docs/architecture.md) · [Development guide](docs/development.md)
 
 ## License
 
-OpenLepus source code and documentation use the [Apache License 2.0](LICENSE) unless otherwise noted. The U-Boot [media command](platform/uboot/olmedia.c) and the [assembly added by the Rescue patch](platform/uboot/rescue.patch) carry `GPL-2.0+` notices. Third-party components in system images retain their own licenses.
+OpenLepus source code and documentation use the [Apache License 2.0](LICENSE) unless otherwise noted. The [firmware media command](platform/uboot/olmedia.c) and the [assembly added by the Rescue patch](platform/uboot/rescue.patch) carry `GPL-2.0+` notices. Third-party components in system images retain their own licenses.

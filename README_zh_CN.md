@@ -1,14 +1,11 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/logo-white.svg">
-    <img src="assets/brand/logo.svg" width="360" alt="OpenLepus">
-  </picture>
+  <img src="assets/brand/logo.svg" width="360" alt="OpenLepus">
 </p>
 
 <p align="center">
   <a href="https://github.com/openlepus/openlepus/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://github.com/openlepus/openlepus/actions/workflows/ci.yml/badge.svg?branch=main" alt="main 分支的持续集成"></a>
   <a href="https://github.com/openlepus/openlepus/actions/workflows/guest.yml?query=branch%3Amain"><img src="https://github.com/openlepus/openlepus/actions/workflows/guest.yml/badge.svg?branch=main" alt="main 分支的 ARM64 整机测试"></a>
-  <a href="https://coveralls.io/github/openlepus/openlepus?branch=main"><img src="https://coveralls.io/repos/github/openlepus/openlepus/badge.svg?branch=main" alt="main 分支的 MoonBit 行覆盖率"></a>
+  <a href="https://coveralls.io/github/openlepus/openlepus?branch=main"><img src="https://coveralls.io/repos/github/openlepus/openlepus/badge.svg?branch=main" alt="main 分支的 行覆盖率"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-blue" alt="Apache 2.0 许可证"></a>
 </p>
 
@@ -16,43 +13,67 @@
 
 # OpenLepus OS
 
-OpenLepus 是一款家用路由器操作系统。路由器服务和实时 Web 界面都使用 MoonBit 开发。我们的目标是让你只用浏览器就能完成首次联网、日常管理和故障恢复。
+OpenLepus 是一款通过浏览器管理的开源家用路由器操作系统。即使系统损坏、无法启动，仍可通过浏览器访问固件内置的 **[Web Rescue](#web-rescue)** 诊断与恢复页面。
 
-路由器自己负责维持网络运行。比如，更改局域网地址后，如果你连不上新的管理地址，路由器会在确认超时后恢复原设置。即使关闭浏览器或重启管理服务，回退计时也会继续。
+> [!WARNING]
+> **原型仅在 ARM64 虚拟路由器上验证。** 实验使用受控上游和模拟 Wi-Fi，尚未验证实机和公网接入。请仅使用可丢弃的虚拟磁盘，切勿刷入实体路由器。
 
-## 开发进度
+## 运行原型
 
-**已完成模拟器验证。** 第一轮原型在 ARM64 QEMU 中跑通了有线转发、模拟 Wi-Fi、网络设置回退、系统升级和启动前救援。实验使用受控上游，尚未验证公网接入和真实硬件。当前镜像仅供虚拟机使用，请勿刷入实体路由器。
+在 x86-64 Linux 主机上[准备构建环境](docs/development.md#toolchain)。访问管理页和救援页需启用 JavaScript，浏览器还需支持 WebAssembly 的垃圾回收和内置字符串操作。
 
-**如何看网络概览。** 虚拟路由器首页展示 WAN 实时上下行速率、网关地址和上次 Ping 的时间。网关响应只说明下一跳可达，公网连通性仍未验证。
+- [只读演示](docs/development.md#read-only-demo)仅显示主机运行时间和内存用量。
+- [虚拟路由器](docs/testing.md)直接启动 Linux。管理页仅限从有线局域网通过 HTTPS 登录，可查看流量、更改网络配置并验证超时回退。
+- [固件与救援测试](docs/firmware.md#reproduce-the-tests)验证 Web Rescue、签名更新和启动回退。救援页使用 HTTP，仅限在隔离的虚拟网络中访问。
 
-页面分别列出有线 DHCP 租约和当前关联的 Wi-Fi 设备。设备断开后仍可能保留租约。无需打开设置，就能区分未检测到无线设备、无线网络已停用和暂时无法获取状态。
+<!--
+## 实时网络概览
 
-如果[网络控制器停止响应](docs/control-plane.md#what-the-dashboard-can-verify)，管理页会标明哪些是上次观测的结果，并暂停设置变更。只要管理服务仍在线，你就能继续查看流量和设备资源。控制器恢复后，管理页会根据最新快照重新启用设备允许的操作。
+![WAN 流量图暂停在历史采样点时，配置确认倒计时和设备运行时间继续更新，随后图表恢复实时显示。](assets/demo/dashboard-zh-CN.gif)
 
-接下来还需要把模拟客户端从路由器镜像中分离出来。
+[管理页的各个组件](docs/reactivity.md)独立更新。回看 WAN 历史流量时，配置确认倒计时和设备运行时间继续更新。选择“继续实时”后，图表会补上暂停期间收到的采样。
 
-后续将完善首次设置、自动获取上网地址和 Web 诊断。真机到位后，先在一款参考设备上验证有线管理和系统恢复，再逐项验证无线连接、转发性能和长期稳定性。
+*使用模拟网络数据录制。*
+-->
 
-## 体验虚拟路由器
+## 运行环境
 
-> [!IMPORTANT]
-> **从源码构建需要 [MoonBit nightly](docs/development.md#moonbit-nightly)。** 原生程序已改用 LLVM 后端。构建演示或虚拟路由器前，请安装与 CI 版本一致的编译器和标准库。
+![OpenLepus 分层架构。从上到下依次为客户端浏览器、Linux 用户态的路由器控制面与网络服务进程管理、Linux 内核、运行 Web Rescue 的 UEFI 启动固件和 ARM64 虚拟硬件。](docs/diagrams/architecture-zh-CN.svg)
 
-按照[虚拟路由器指南](docs/testing.md)启动隔离实验环境，在浏览器中打开管理页。想快速体验界面，也可以运行[只读演示](docs/development.md#read-only-demo)，查看 Linux 主机的运行时间和内存用量。管理页和启动前救援页目前提供简体中文和英文。后续计划支持更多语言，包括从右到左书写的语言。
+### Web Rescue
 
-- **查看网络**　轻触流量曲线或按方向键，查看最近一分钟的采样。选择“继续实时”或按 Esc 返回最新读数。暂停看图时试用倒计时仍会继续。展开“系统资源”可以查看内存趋势。
-- **试用设置**　更改局域网地址或 Wi-Fi 设置。新设置生效后，若 30 秒内未确认，路由器会自动恢复原设置。
-- **试用固件**　按[固件指南](docs/firmware.md)安装签名更新。新系统启动后，若 90 秒内未确认，路由器会重启并回到原版本。
-- **启动前救援**　即使 Linux 无法启动，也能在浏览器中检查虚拟磁盘。默认的 U-Boot 救援镜像只提供诊断，[为目标设备构建的可写镜像](docs/firmware.md#offline-installation-and-browser-repair)还支持安装和修复系统。
+Web Rescue 是固件内置的 UEFI 应用，在操作系统启动前独立提供 HTTP 服务。即使设备尚未安装操作系统，也能通过浏览器访问救援页面。
+
+默认固件仅提供**只读诊断**，可识别系统盘缺失、读取失败或安装中断等情况。若已为设备配置[救援固件](docs/firmware.md#offline-installation-and-browser-repair)，还可凭设备授权码上传已签名的系统包。
+
+- **系统恢复**　将镜像写入备用系统槽，保留设备标识和原有设置。
+- **系统安装**　在受支持的空白磁盘上安装 OpenLepus。若安装中断，可使用同一份系统包继续安装。
+
+### 设备控制面
+
+[控制面](docs/control-plane.md)运行在路由器上，负责应用配置、协调网络服务，并向管理页发布[设备状态](libs/model/protocol.mbt)。它持续比对期望状态与实际状态，按需恢复异常服务，并自动回退未在期限内确认的变更。
+
+## 同构设计
+
+OpenLepus 将数据模型和业务规则与平台接口分离，供浏览器、Linux 服务和 UEFI 应用复用。
+
+**网络配置校验**　浏览器与设备控制面共用[配置模型和校验规则](libs/model/settings.mbt)。浏览器在提交前检测 LAN 地址与 DHCP 地址池的冲突。控制面在应用配置前执行相同的校验，并检查现有 DHCP 租约是否已占用该地址。
+
+**系统更新与救援**　浏览器、Linux 更新服务和 UEFI Web Rescue 共用[系统包解析器](libs/model/rescue/stream.mbt)。浏览器读取并展示版本信息，设备端负责签名验证、分块校验和镜像写入。
+
+**配置变更预演（规划中）**　浏览器与控制面将按相同规则生成变更计划。浏览器依据配置草稿和设备状态快照在本地预演，不修改设备配置。对于 LAN 地址变更，预演结果包括新的管理地址和可能需要重启的服务。控制面收到配置后，依据设备的最新状态重新计算变更计划。
+
+## 路线图
+
+- **[网络概览](https://github.com/openlepus/openlepus/issues/5)（开发中）** 在手机和桌面端显示 WAN 速率和网关可达性，标记过期数据。
+- **配置与诊断（规划中）** 引导用户[首次联网](https://github.com/openlepus/openlepus/issues/11)，协助[排查上游、DNS 和存储故障](https://github.com/openlepus/openlepus/issues/12)。
+- **实机验证（规划中）** 在一款参考设备上先验证[有线管理](https://github.com/openlepus/openlepus/issues/13)和[系统恢复](https://github.com/openlepus/openlepus/issues/14)，再启用更新。单独验证 [Wi-Fi](https://github.com/openlepus/openlepus/issues/15)，公布[性能和恢复时间](https://github.com/openlepus/openlepus/issues/19)。
+- **可视化网络配置（规划中）** 支持在网络拓扑图中编辑 LAN 地址和 DHCP 地址池。变更预演将标示受影响的接口和服务，并评估管理连接中断的风险。
 
 ## 参与开发
 
-请先阅读[贡献指南](CONTRIBUTING.md)和[待处理的 Issue](https://github.com/openlepus/openlepus/issues)。每个 Issue 都说明了预期结果和验证方法。
-
-- [本地开发与只读演示](docs/development.md) · [虚拟路由器与整机测试](docs/testing.md) · [固件与恢复](docs/firmware.md)
-- [系统架构](docs/architecture.md) · [设备控制面](docs/control-plane.md) · [响应式 Web](docs/reactivity.md) · [Web 界面设计规范](docs/interface.md) · [国际化与本地化](docs/i18n.md)
+[贡献指南](CONTRIBUTING.md) · [开放议题](https://github.com/openlepus/openlepus/issues) · [系统架构](docs/architecture.md) · [开发指南](docs/development.md)
 
 ## 许可证
 
-除另有说明外，OpenLepus 的源代码和文档采用 [Apache License 2.0](LICENSE)。U-Boot 的[介质检查命令](platform/uboot/olmedia.c)和 [Rescue 补丁新增的汇编代码](platform/uboot/rescue.patch)均标有 `GPL-2.0+`。系统镜像中的第三方组件沿用各自的许可证。
+除另有说明外，OpenLepus 的源代码和文档采用 [Apache License 2.0](LICENSE)。[固件介质检查命令](platform/uboot/olmedia.c)和 [Rescue 补丁新增的汇编代码](platform/uboot/rescue.patch)均标有 `GPL-2.0+`。系统镜像中的第三方组件沿用各自的许可证。
