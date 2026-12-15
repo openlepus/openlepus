@@ -25,6 +25,7 @@ async test "atomic public status wakes a watcher but private requests and repeat
     stations: [],
     notice: Quiet,
     deadline: 0,
+    trial_id: None,
   }
   let observation : @model.RadioObservation = {
     source: AccessPoint,
@@ -42,22 +43,35 @@ async test "atomic public status wakes a watcher but private requests and repeat
   state.publish(Wireless(Some({ ..status, deadline: 52, }), observation))
   @async.with_timeout(2000, () => watcher.wait_any())
   let settings = @model.Settings::initial()
-  state.publish(Wired(settings, deadline=123))
+  state.publish(Wired(settings, deadline=123, trial_id=Some("test")))
   @async.with_timeout(2000, () => watcher.wait_any())
-  assert_eq(decode_active(@fs.read_text(state.path(Active))), (123, settings))
-  state.publish(Wired(settings, deadline=0))
+  let first = State(root).active()
+  assert_eq(
+    (first.deadline, first.trial_id, first.settings),
+    (123, Some("test"), settings),
+  )
+  state.publish(Wired(settings, deadline=0, trial_id=None))
   @async.with_timeout(2000, () => watcher.wait_any())
-  assert_eq(decode_active(@fs.read_text(state.path(Active))), (0, settings))
+  let last = state.active()
+  assert_eq((last.deadline, last.trial_id, last.settings), (0, None, settings))
 }
 
 ///|
 test "active settings require a complete record and a nonnegative deadline" {
   let settings = @model.Settings::initial()
   let body = settings.encode()
-  for deadline in [0, 30] {
-    assert_eq(decode_active("\{deadline}\n\{body}"), (deadline, settings))
-  }
-  for record in ["", "0", body, "0\n", "-1\n" + body, "bad\n" + body] {
+  for
+    record in [
+      "",
+      "0",
+      body,
+      "0\n",
+      "-1\n" + body,
+      "bad\n" + body,
+      "{\"deadline\":30,\"settings\":" + body + "}",
+      "{\"deadline\":0,\"trial_id\":\"old\",\"settings\":" + body + "}",
+      "{\"deadline\":-1,\"trial_id\":\"old\",\"settings\":" + body + "}",
+    ] {
     try decode_active(record) catch {
       _ => ()
     } noraise {

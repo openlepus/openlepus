@@ -58,6 +58,7 @@ test "only the current controller can authorize a change or an unexpired trial" 
     ssid: "lab",
     stations: [],
     deadline: 0,
+    trial_id: None,
     notice: Quiet,
   }
   let active : @model.NetworkSample = {
@@ -70,6 +71,7 @@ test "only the current controller can authorize a change or an unexpired trial" 
     leases: [],
     settings: @model.Settings::initial(),
     deadline: 0,
+    trial_id: None,
     wireless: Some(radio),
     health: None,
     traffic: None,
@@ -97,7 +99,8 @@ test "only the current controller can authorize a change or an unexpired trial" 
   let trials = {
     ..active,
     deadline: 50,
-    wireless: Some({ ..radio, deadline: 45, }),
+    trial_id: Some("wired"),
+    wireless: Some({ ..radio, deadline: 45, trial_id: Some("radio"), }),
   }
   for loss in [None, Some(@model.ControllerState::Stale)] {
     let stopped = { ..active, controller: loss, }
@@ -112,6 +115,15 @@ test "only the current controller can authorize a change or an unexpired trial" 
     assert_false(expired.wireless.allows(Confirm))
   }
   let restored = actions(trials, 45UL)
+  let missing = actions(
+    { ..trials, trial_id: None, wireless: Some({ ..radio, deadline: 45, }), },
+    41UL,
+  )
+  assert_eq(missing.wired, Unverified(remaining=9UL))
+  assert_eq(missing.wireless, Unverified(remaining=4UL))
+  assert_false(
+    missing.wired.allows(Confirm) || missing.wireless.allows(Confirm),
+  )
   assert_true(restored.wired.allows(Confirm))
   assert_false(restored.wireless.allows(Confirm))
   assert_eq(restored.wired, Pending(remaining=5UL))

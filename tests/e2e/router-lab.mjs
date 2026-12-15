@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, X509Certificate } from "node:crypto";
-import { once } from "node:events";
+import { on, once } from "node:events";
 import { existsSync } from "node:fs";
 import { appendFile, readFile } from "node:fs/promises";
 import { request } from "node:https";
@@ -142,6 +142,13 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
   return {
     mark,
     stop,
+    // Unlike expect(), this only accepts evidence emitted after the caller's
+    // recovery checkpoint. A client can have minutes of queued probe lines.
+    async live(pattern, timeout = 30000) {
+      for await (const [line] of on(serial, "line", {signal:AbortSignal.timeout(timeout)})) {
+        if (pattern.test(line)) return;
+      }
+    },
     send(command) {
       if (command === "reboot") {
         phase = "warm";
@@ -283,6 +290,22 @@ export async function secondAdmin(page, identity = "admin") {
   await other.goto(origin);
   await other.locator('html[lang=en] #status[data-state=fresh]').waitFor();
   return other;
+}
+
+export async function subscriptionOnReload(page) {
+  const next = page.waitForEvent("websocket").then(async socket => {
+    const {payload} = await socket.waitForEvent("framereceived", {
+      predicate: ({payload}) => JSON.parse(payload).type === "snapshot",
+    });
+    return {socket, data:JSON.parse(payload).data};
+  });
+  await page.reload();
+  await page.locator("#status[data-state=fresh]").waitFor();
+  return next;
+}
+
+export async function networkOnReload(page) {
+  return (await subscriptionOnReload(page)).data["network.status"];
 }
 
 export async function localizedError(page, path, body, status, code, lang, message) {

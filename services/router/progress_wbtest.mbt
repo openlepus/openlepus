@@ -51,7 +51,7 @@ async test "unverifiable and expired evidence never enters the write closure" {
   let inbox = { ..wired, path: root + "/request", }
   async fn submit() -> Outcome {
     state.with_change(Outcome::Busy, unavailable=ControllerUnavailable, () => {
-      inbox.submit(@model.Settings::initial())
+      inbox.submit(@model.Settings::initial(), "test")
       Saving
     })
   }

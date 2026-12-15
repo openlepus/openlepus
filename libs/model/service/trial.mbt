@@ -3,7 +3,7 @@
 /// switches back to Confirmed only after a successful save or restoration.
 pub(all) enum Trial[T] {
   Confirmed(T)
-  Pending(T, saved~ : T, deadline~ : Int32)
+  Pending(T, saved~ : T, deadline~ : Int32, trial_id~ : String)
 }
 
 ///|
@@ -24,12 +24,25 @@ pub fn[T] Trial::status(self : Trial[T]) -> (T, Int32) {
 }
 
 ///|
+pub fn[T] Trial::id(self : Trial[T]) -> String? {
+  match self {
+    Confirmed(_) => None
+    Pending(_, trial_id~, ..) => Some(trial_id)
+  }
+}
+
+///|
 /// Time is measured in seconds since boot. Expiration takes precedence over
 /// a confirmation, including a check that finished exactly at the deadline.
 ///
 /// ```mbt check
 /// test {
-///   let trial : @service.Trial[Int32] = Pending(2, saved=1, deadline=30)
+///   let trial : @service.Trial[Int32] = Pending(
+///     2,
+///     saved=1,
+///     deadline=30,
+///     trial_id="one",
+///   )
 ///   assert_eq(trial.decide(29, confirmed=true), Persist(2))
 ///   assert_eq(trial.decide(30, confirmed=true), Restore(1))
 /// }
@@ -40,7 +53,7 @@ pub fn[T] Trial::decide(
   confirmed~ : Bool,
 ) -> Decision[T] {
   match self {
-    Pending(_, saved~, deadline~) if now >= deadline => Restore(saved)
+    Pending(_, saved~, deadline~, ..) if now >= deadline => Restore(saved)
     Pending(value, ..) if confirmed => Persist(value)
     _ => Keep
   }

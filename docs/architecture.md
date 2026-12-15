@@ -12,7 +12,7 @@ Evaluate existing packages before implementing a protocol. Check licenses, depen
 
 | Component | Responsibility |
 | --- | --- |
-| [Init](../apps/init/) | Mount kernel filesystems, supervise the dashboard service and enforce the system trial deadline on installed images. Only development builds handle serial commands. |
+| [Init](../apps/init/) | Mount kernel filesystems, supervise the dashboard and network processes independently and enforce the system trial deadline on installed images. Only development builds handle serial commands. |
 | [Network controller](../apps/network/) | Own interfaces, forwarding, daemon configuration and persistent network settings. The lab executable also supports upstream and client roles. |
 | [Manager](../apps/manager/) | Serve local assets, check incoming HTTP requests, translate service outcomes and carry subscriptions over WebSocket. |
 | [Dashboard](../apps/dashboard/) | Render live readings and manage forms, reconnects, transfers and local chart history in Wasm-GC. |
@@ -51,7 +51,7 @@ flowchart TD
     Ready --> Data[Mount user data on U-Boot]
 ```
 
-Init starts the owner once with fresh interfaces. Reconfiguration and rollback stop the old listeners first. Each port drops its old addresses before receiving its replacement. A failed activation cannot publish a new trial. The [ordering tests](../apps/network/startup_wbtest.mbt) hold back dependencies and inject failure without relying on wall-clock speed.
+The first owner starts with fresh interfaces. A [replacement owner](control-plane.md#controller-interruption) checks existing mounts and reuses the port, listener and address cleanup used for rollback. Each port drops its old addresses before receiving its replacement. A failed activation cannot publish a new trial. The [ordering tests](../apps/network/startup_wbtest.mbt) hold back dependencies and inject failure without relying on wall-clock speed.
 
 Give a new task only the prerequisites it needs. Keep optional work and external replies out of the path to [wired readiness](testing.md#router-startup). Independent processes can use different cores. MoonBit tasks can overlap I/O on one core. CPU work, storage contention and additional required dependencies can still increase startup time. Measure the affected milestone on both single- and multi-core guests.
 

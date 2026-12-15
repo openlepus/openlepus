@@ -52,7 +52,7 @@ fn associated(text : String) -> Array[String]? {
 
 ///|
 async fn radio_state(enabled : Bool) -> @model.RadioState {
-  if Daemon::Ap.pid() is None {
+  if access_point.pid() is None {
     return if enabled { Unready } else { Disabled }
   }
   ap_readiness(query_ap("status"))
@@ -64,6 +64,7 @@ async fn radio_state(enabled : Bool) -> @model.RadioState {
 async fn report_radio(
   settings : @model.WirelessSettings,
   deadline : Int32,
+  trial_id : String?,
   notice : @model.WirelessNotice,
 ) -> Unit {
   let at = @metrics.uptime_seconds()
@@ -84,6 +85,7 @@ async fn report_radio(
     enabled: settings.enabled,
     stations: stations.unwrap_or([]),
     deadline,
+    trial_id,
     notice,
   }
   let observation : @model.RadioObservation = {

@@ -74,7 +74,7 @@ async test "failure to sync marker removal cannot acknowledge success or trigger
   owner.begin(next, 1)
   owner.state = SyncPending
   async fn tick() -> @service.Decision[@model.Settings] {
-    owner.advance(confirm=(_, _) => fail("rechecked confirmation"), apply=_ => {
+    owner.advance(confirm=(_, _, _) => fail("rechecked confirmation"), apply=_ => {
       fail("unexpected rollback")
     })
   }
@@ -182,7 +182,7 @@ async test "failed replacement preserves the deadline and cannot retry without a
   let deadline = uptime() + 30
   owner.begin(next, deadline)
   async fn tick(confirm : Bool) -> @service.Decision[@model.Settings] {
-    owner.advance(confirm=(_, _) => confirm, apply=good => {
+    owner.advance(confirm=(_, _, _) => confirm, apply=good => {
       assert_eq(good, previous)
     })
   }
@@ -216,14 +216,16 @@ async test "the owner reports rollback failure and retries only the restoration"
   }
   let owner = Persistence::new(store, good, false)
   owner.begin({ ..good, allow_http: false, }, uptime())
-  assert_eq(owner.advance(confirm=(_, _) => true, apply=_ => ()), Keep)
+  assert_eq(owner.advance(confirm=(_, _, _) => true, apply=_ => ()), Keep)
   assert_eq(owner.state, RestoreFailed)
   assert_false(owner.can_apply())
   assert_true(owner.retry_at > 0L)
   fault.val = false
   owner.retry_at = 0L
   assert_eq(
-    owner.advance(confirm=(_, _) => fail("replayed confirmation"), apply=_ => ()),
+    owner.advance(confirm=(_, _, _) => fail("replayed confirmation"), apply=_ => {
+      ()
+    }),
     Restore(good),
   )
   assert_eq(owner.state, Restored)

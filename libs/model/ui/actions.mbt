@@ -47,7 +47,7 @@ pub fn actions(values : @model.Values?, uploading~ : Bool = false) -> Actions {
     return {
       ..waiting,
       wired: if changes && status.allows(Some(Wired)) && net.deadline > 0 {
-        editor_view(net.wired_request, Some(net.deadline), now)
+        editor_view(net.wired_request, Some(net.deadline), net.trial_id, now)
       } else {
         last_trial(Some(net.deadline), now)
       },
@@ -55,7 +55,12 @@ pub fn actions(values : @model.Values?, uploading~ : Bool = false) -> Actions {
         status.allows(Some(Wireless)) &&
         net.wireless is Some({ deadline, .. }) &&
         deadline > 0 {
-        editor_view(net.wireless_request, Some(deadline), now)
+        editor_view(
+          net.wireless_request,
+          Some(deadline),
+          net.wireless.bind(w => w.trial_id),
+          now,
+        )
       } else {
         last_trial(net.wireless.map(w => w.deadline), now)
       },
@@ -68,12 +73,17 @@ pub fn actions(values : @model.Values?, uploading~ : Bool = false) -> Actions {
     net.wireless_request is None
   {
     wired: if changes {
-      editor_view(net.wired_request, Some(net.deadline), now)
+      editor_view(net.wired_request, Some(net.deadline), net.trial_id, now)
     } else {
       Waiting
     },
     wireless: if changes {
-      editor_view(net.wireless_request, net.wireless.map(w => w.deadline), now)
+      editor_view(
+        net.wireless_request,
+        net.wireless.map(w => w.deadline),
+        net.wireless.bind(w => w.trial_id),
+        now,
+      )
     } else {
       Waiting
     },
@@ -97,8 +107,12 @@ fn last_trial(deadline : Int32?, now : UInt64) -> TrialView {
 fn editor_view(
   request : @model.TrialAction?,
   deadline : Int32?,
+  trial_id : String?,
   now : UInt64,
 ) -> TrialView {
+  if deadline is Some(end) && end > 0 && trial_id.unwrap_or("").is_empty() {
+    return last_trial(deadline, now)
+  }
   match request {
     Some(action) => Queued(action)
     None => trial_view(deadline, now)

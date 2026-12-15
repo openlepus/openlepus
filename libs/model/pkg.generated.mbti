@@ -71,6 +71,15 @@ pub(all) enum Condition {
 }
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct Confirmation {
+  trial_id : String
+  deadline : Int32
+}
+pub fn Confirmation::decode(String) -> Self raise
+pub fn Confirmation::encode(Self) -> String
+pub fn Confirmation::matches(Self, String?, Int32) -> Bool
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) enum ControllerState {
   Current
   Stale
@@ -170,6 +179,7 @@ pub(all) struct NetworkSample {
   leases : Array[Lease]
   settings : Settings
   deadline : Int32
+  trial_id : String?
 }
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
@@ -366,6 +376,7 @@ pub(all) struct WirelessStatus {
   enabled : Bool
   stations : Array[String]
   deadline : Int32
+  trial_id : String?
   notice : WirelessNotice
 }
 pub fn WirelessStatus::decode(String) -> Self raise

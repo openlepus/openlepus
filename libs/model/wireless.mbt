@@ -91,6 +91,7 @@ pub(all) struct WirelessStatus {
   /// Only meaningful when the current radio observation knows the list.
   stations : Array[String]
   deadline : Int32
+  trial_id : String?
   notice : WirelessNotice
 }
 

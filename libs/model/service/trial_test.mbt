@@ -7,7 +7,10 @@ test "the effective intent is stable until a matching confirmation or expiration
     "candidate",
     saved="saved",
     deadline=30,
+    trial_id="one",
   )
+  assert_eq(pending.id(), Some("one"))
+  assert_eq(stable.id(), None)
   assert_eq(pending.status(), ("candidate", 30))
   for now in 0..<=60 {
     for confirm in [false, true] {

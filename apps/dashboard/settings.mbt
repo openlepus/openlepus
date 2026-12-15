@@ -23,7 +23,7 @@ let current : Ref[@model.Settings?] = { val: None, }
 priv enum WiredReview {
   Unknown
   Confirmed(@model.Settings)
-  Pending(Int32, @model.Settings?)
+  Pending(@model.Confirmation, @model.Settings?)
 }
 
 ///|
@@ -69,8 +69,8 @@ fn bind_settings() -> Unit {
       })
     },
     confirm=() => {
-      guard trial.val is Pending(deadline, _) else { return }
-      submit(@ui.wired_trial.action(Confirm), deadline.to_string(), (ok, msg) => {
+      guard trial.val is Pending(confirmation, _) else { return }
+      submit(@ui.wired_trial.action(Confirm), confirmation.encode(), (ok, msg) => {
         if !ok {
           text(@ui.wired_trial.result, if msg == "" { tr(Lost) } else { msg })
         }
@@ -83,16 +83,21 @@ fn bind_settings() -> Unit {
 fn update_settings(
   s : @model.Settings,
   deadline : Int32,
+  trial_id : String?,
   controlled : Bool,
 ) -> Unit {
   if deadline > 0 {
     switching.val = false
+    let confirmation : @model.Confirmation = {
+      trial_id: trial_id.unwrap_or(""),
+      deadline,
+    }
     let previous = match trial.val {
       Confirmed(saved) if controlled => Some(saved)
-      Pending(id, saved) if id == deadline => saved
+      Pending(id, saved) if id == confirmation => saved
       _ => None
     }
-    trial.val = Pending(deadline, previous)
+    trial.val = Pending(confirmation, previous)
   } else if controlled && deadline == 0 {
     if trial.val is Pending(_, previous) {
       let outcome : @ui.Message = match (previous, current.val) {

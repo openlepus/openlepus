@@ -41,6 +41,7 @@ priv struct Board {
   wired_window : Int32
   station_probe : (async () -> Unit)?
   store_fault : (async (StoreStep) -> Unit)?
+  lab_control : (async (Checkpoint) -> Unit)?
 }
 
 ///|
@@ -74,6 +75,7 @@ fn device_board() -> Board {
     wired_window: @model.NETWORK_TRIAL_SECONDS,
     station_probe: None,
     store_fault: None,
+    lab_control: None,
   }
 }
 
@@ -90,10 +92,7 @@ fn lab_media(slot : String?, boot : String?) -> BootMedia {
 
 ///|
 fn lab_fault() -> (async (StoreStep) -> Unit)? {
-  guard @env.get_env_var("OPENLEPUS_STATION") == Some("verify") &&
-    @env.get_env_var("OPENLEPUS_SLOT") is None else {
-    return None
-  }
+  guard verification() else { return None }
   Some(step => {
     let fault = @fs.read_text("/run/store-fault") catch {
       err if @async.is_being_cancelled() => raise err
@@ -127,6 +126,11 @@ fn lab_board() -> Board {
     ),
     radio: Managed(run_radio, window=wireless_window),
     store_fault: lab_fault(),
+    lab_control: if verification() {
+      Some(lab_control)
+    } else {
+      None
+    },
     wired_window,
     station_probe: if station == Some("verify") {
       Some(() => {
@@ -157,8 +161,13 @@ async fn simulated_radios() -> RadioInventory {
       return Absent
     }
     let ap = @fs.realpath("/sys/class/net/wlan0/phy80211")
-    let station = @fs.realpath("/sys/class/net/wlan1/phy80211")
-    guard ap != station else { return Unknown }
+    if @fs.exists("/sys/class/net/wlan1") {
+      let peer = @fs.realpath("/sys/class/net/wlan1/phy80211")
+      guard ap != peer else { fail("ambiguous radio") }
+    } else {
+      guard @fs.exists("/run/netns/station") else { return Unknown }
+      station(["/bin/busybox", "ip", "link", "show", "dev", "wlan1"]) |> ignore
+    }
     println("simulated radios ready")
     SimulatedPair
   } catch {
@@ -201,9 +210,28 @@ fn lab_ports(wan : String, lan : String) -> Wired {
 }
 
 ///|
+/// A surviving mount belongs to the new owner only if it is the exact
+/// filesystem expected by this board. Never stack mounts over unknown data.
+fn has_mount(table : String, source : String, target : String) -> Bool raise {
+  let mut found = false
+  for row in table.split("\n") {
+    if row.split(" ").to_array() is [device, path, kind, ..] &&
+      path.to_owned() == target {
+      guard !found && device.to_owned() == source && kind == "ext4" else {
+        fail("unexpected mount")
+      }
+      found = true
+    }
+  }
+  found
+}
+
+///|
 /// Both owners must wait for reset recovery before reading their records.
 async fn load_wired(media : BootMedia) -> (@model.Settings, Bool) {
-  busy(["mount", "-t", "ext4", media.settings(), "/state"])
+  if !has_mount(@fs.read_text("/proc/self/mounts"), media.settings(), "/state") {
+    busy(["mount", "-t", "ext4", media.settings(), "/state"])
+  }
   // Complete interrupted resets before either controller reads a setting.
   if media is (Efi | UBoot) && @fs.exists("/state/reset") {
     wired_store.reset()
@@ -227,9 +255,12 @@ async fn mount_data(media : BootMedia) -> Unit {
   guard media is UBoot else { return }
   try {
     @fs.mkdir("/data", permission=0o700, allow_existing=true)
-    busy([
-      "mount", "-t", "ext4", "-o", "nodev,nosuid,noexec,noatime", "/dev/vda1", "/data",
-    ])
+    if !has_mount(@fs.read_text("/proc/self/mounts"), "/dev/vda1", "/data") {
+      busy([
+        "mount", "-t", "ext4", "-o", "nodev,nosuid,noexec,noatime", "/dev/vda1",
+        "/data",
+      ])
+    }
     println("persistent data mounted")
   } catch {
     err if @async.is_being_cancelled() => raise err

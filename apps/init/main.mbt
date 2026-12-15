@@ -39,15 +39,14 @@ fn verification_guest() -> Bool {
 
 ///|
 /// Publish a complete switch to the disposable verification guest only.
-fn store_fault(name : StringView) -> Bool {
-  let tmp = b"/run/store-fault.tmp\x00"
+fn lab_switch(path : Bytes, name : StringView) -> Bool {
+  let tmp = b"/run/lab-switch.tmp\x00"
   let fd = create_file(tmp, 0o600)
   guard fd >= 0 else { return false }
   defer ignore(close_fd(fd))
   let bytes = @utf8.encode(name)
   let n = bytes.length().to_int64()
-  write_file(fd, bytes, n) == n &&
-  rename_file(tmp, b"/run/store-fault\x00") == 0
+  write_file(fd, bytes, n) == n && rename_file(tmp, path) == 0
 }
 
 ///|
@@ -58,10 +57,24 @@ fn command(line : StringView, pid : Int32, test_owner : Int32) -> Action? {
     | "store-sync"
     | "store-restore"
     | "store-clear" if test_owner > 1 && verification_guest() => {
-      if store_fault(line[6:]) {
+      if lab_switch(b"/run/store-fault\x00", line[6:]) {
         println("init: \{line}")
       } else {
         println("init: could not set storage fault")
+      }
+      None
+    }
+    "hold-activation"
+    | "hold-rollback"
+    | "owner-status"
+    | "hold-radio"
+    | "clear-radio" if test_owner > 1 && verification_guest() => {
+      let path = match line {
+        "hold-radio" | "clear-radio" => b"/run/radio-fault\x00"
+        _ => b"/run/owner-action\x00"
+      }
+      if lab_switch(path, line) {
+        println("init: \{line}")
       }
       None
     }
@@ -76,11 +89,13 @@ fn command(line : StringView, pid : Int32, test_owner : Int32) -> Action? {
     }
     // Only the isolated verification guest supplies its network child.
     // A suspended owner retains its PID and public records.
-    "pause-owner" | "resume-owner" | "stop-owner" if test_owner > 1 &&
+    "pause-owner" | "resume-owner" | "stop-owner" | "kill-owner" if test_owner >
+      1 &&
       verification_guest() => {
       let sig = match line {
         "pause-owner" => 19 // SIGSTOP
         "resume-owner" => 18 // SIGCONT
+        "kill-owner" => 9 // SIGKILL, even if paused with an unread inbox
         _ => 15 // SIGTERM
       }
       signal(test_owner, sig)
@@ -162,18 +177,11 @@ fn supervise(boot : Boot) -> Unit {
       println("init: loopback failed errno=\{err}")
     }
   }
-  let (program, network_owner) = match boot.program {
-    Peer(path) => (path, 0)
-    Router(path) => {
-      let owner = spawn(path)
-      if owner <= 1 {
-        halt("network startup failed")
-      }
-      (b"/router\x00", owner)
-    }
-    Demo => (b"/router\x00", 0)
+  let program = match boot.program {
+    Peer(path) => path
+    Router(_) | Demo => b"/router\x00"
   }
-  let mut owner = network_owner
+  let mut owner : Service = Waiting(0L, INITIAL_DELAY_MS)
   let trial = @env.get_env_var("OPENLEPUS_TRY") == Some("1")
   let onboard = @env.get_env_var("OPENLEPUS_SLOT") is Some(_)
   let status : FixedArray[Int32] = [0]
@@ -189,12 +197,25 @@ fn supervise(boot : Boot) -> Unit {
         break
       }
       println("init: reaped pid=\{pid} status=\{exit_status(status[0])}")
-      if pid == owner {
-        owner = 0
-      }
-      service = service.reaped(pid, monotonic_ms())
+      let now = monotonic_ms()
+      owner = owner.reaped(pid, now)
+      service = service.reaped(pid, now)
     }
     let now = monotonic_ms()
+    // Reap before restarting. A stopped process is still the sole writer.
+    if boot.program is Router(path) &&
+      service is (Running(_, _, _) | Waiting(_, _)) &&
+      owner is Waiting(at, delay) &&
+      now >= at {
+      let pid = spawn(path)
+      if pid > 1 {
+        println("init: owner pid=\{pid}")
+        owner = Running(pid, now, delay)
+      } else {
+        println("init: owner spawn failed errno=\{-pid}")
+        owner = retry(now, delay)
+      }
+    }
     match service {
       Shutdown(action) => {
         let reboot = action is Reboot
@@ -219,7 +240,11 @@ fn supervise(boot : Boot) -> Unit {
       }
       _ => ()
     }
-    let delay = service.timeout(monotonic_ms())
+    let delay = service.next_timeout(
+      owner,
+      boot.program is Router(_),
+      monotonic_ms(),
+    )
     let wait = if onboard && (delay < 0 || delay > 1000) { 1000 } else { delay }
     let n = read_input(input, wait, boot.serial is Some(_))
     if onboard && service is (Running(_, _, _) | Waiting(_, _)) {
@@ -242,7 +267,7 @@ fn supervise(boot : Boot) -> Unit {
         handle(
           @utf8.decode_lossy(Bytes::from_array(input[:n])).trim(),
           service.pid(),
-          owner,
+          owner.pid(),
         )
       _ => None
     }

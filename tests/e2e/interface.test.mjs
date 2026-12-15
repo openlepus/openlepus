@@ -288,6 +288,8 @@ test("a live connection can carry stale controller readings", async t => {
       for (const save of [false, true]) {
         const first = network.settings.first;
         network.settings.first = "10.42.0.120";
+        network.trial_id = save ? "00000000-0000-4000-8000-000000000003" : "00000000-0000-4000-8000-000000000001";
+        network.wireless.trial_id = save ? "00000000-0000-4000-8000-000000000004" : "00000000-0000-4000-8000-000000000002";
         network.deadline = save ? 127 : 117;
         network.wireless.deadline = network.deadline;
         network.wireless.notice = "";
@@ -295,6 +297,8 @@ test("a live connection can carry stale controller readings", async t => {
         await page.locator("#confirm:enabled").waitFor();
         if (!save) network.settings.first = first;
         network.deadline = network.wireless.deadline = 0;
+        delete network.trial_id;
+        delete network.wireless.trial_id;
         network.wireless.notice = save ? "wifi_saved" : "wifi_restored";
         tick(save ? 121 : 117);
         await page.locator("#apply:enabled").waitFor();
@@ -321,6 +325,11 @@ test("a live connection can carry stale controller readings", async t => {
       network.online = true;
       network.evidence.gateway_ping.result = "Reply";
       network.deadline = 108;
+      // A legacy trial can convey a countdown but cannot authorize a save.
+      push();
+      await remaining.filter({hasText:/^7 /}).waitFor();
+      assert(await page.locator("#confirm").isDisabled());
+      network.trial_id = "00000000-0000-4000-8000-000000000005";
       tick(102);
       await page.locator("#confirm:enabled").waitFor();
       await plot.press("Home");
@@ -387,6 +396,7 @@ test("a live connection can carry stale controller readings", async t => {
       assert(await page.locator("#confirm").isDisabled());
       assert(await page.locator("#apply").isDisabled());
       network.deadline = 0;
+      delete network.trial_id;
       push();
       await page.locator("#apply:enabled").waitFor();
       assert(await remaining.isHidden());
@@ -551,6 +561,7 @@ test("phone layout, live inspection, trials and independent drafts", async t => 
       await draft.fill("Unsubmitted");
       const cell = await page.locator("#leases strong").first().elementHandle();
       network.deadline = 130;
+      network.trial_id = "00000000-0000-4000-8000-000000000006";
       await page.clock.setFixedTime(fixedTime + 2000);
       tick(103);
       await page.locator("#wired-review").waitFor();
@@ -571,6 +582,7 @@ test("phone layout, live inspection, trials and independent drafts", async t => 
         document.activeElement === input && input.getBoundingClientRect().top >=
           document.getElementById("status").getBoundingClientRect().bottom));
       network.deadline = 0;
+      delete network.trial_id;
       push();
       await page.locator("#wired-review").waitFor({state:"hidden"});
       await page.locator("#resources summary").tap();

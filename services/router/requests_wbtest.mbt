@@ -3,37 +3,32 @@ async test "a malformed trial is discarded and cannot prevent a subsequent reque
   let root = @fs.tmpdir(prefix="openlepus-inbox")
   defer @fs.remove(root, recursive=true)
   let inbox = { ..wired, path: root + "/request", confirmation: root + "/ack", }
+  assert_false(inbox.claim())
+  let owner = inbox.generation()
   @fs.write_text(inbox.path, "{")
   assert_eq(inbox.request(), None)
   assert_false(inbox.pending())
   let settings = @model.Settings::initial()
-  inbox.submit(settings)
+  inbox.submit(settings, owner)
   assert_eq(inbox.request(), Some(settings))
   assert_true(inbox.pending())
   assert_eq(inbox.queued(0), Some(Apply))
   assert_eq(inbox.queued(90), None)
   inbox.finish()
   assert_false(inbox.pending())
-  for
-    (address, deadline) in [
-      ("10.42.0.99", 90),
-      (settings.lan, 89),
-      (settings.lan, 90),
-    ] {
-    let token = (inbox.token)({ ..settings, lan: address, }, deadline)
-    @fs.write_text(inbox.confirmation, token)
+  let id = new_id()
+  for (trial_id, deadline) in [(new_id(), 90), (id, 89), (id, 90)] {
+    let ack : @model.Confirmation = { trial_id, deadline, }
+    @fs.write_text(inbox.confirmation, ack.encode())
     assert_eq(inbox.queued(90), Some(Confirm))
     assert_eq(inbox.queued(0), None)
-    assert_eq(
-      inbox.take_confirmation(settings, 90),
-      address == settings.lan && deadline == 90,
-    )
-    assert_false(inbox.take_confirmation(settings, 90))
+    assert_eq(inbox.take_confirmation(id, 90), trial_id == id && deadline == 90)
+    assert_false(inbox.take_confirmation(id, 90))
   }
 }
 
 ///|
-async test "wireless confirmation needs only the active deadline" {
+async test "a new radio owner drops stale work and rejects an old confirmation at an identical deadline" {
   let root = @fs.tmpdir(prefix="openlepus-radio")
   defer @fs.remove(root, recursive=true)
   let inbox = {
@@ -46,14 +41,25 @@ async test "wireless confirmation needs only the active deadline" {
     enabled: false,
     password: "",
   }
-  inbox.submit(settings)
+  assert_false(inbox.claim())
+  let old = inbox.generation()
+  inbox.submit(settings, old)
+  let first : @model.Confirmation = { trial_id: new_id(), deadline: 30, }
+  @fs.write_text(inbox.confirmation, first.encode())
+  assert_true(inbox.claim())
+  assert_false(inbox.pending() || @fs.exists(inbox.confirmation))
+  inbox.submit(settings, old)
+  assert_true(inbox.request() is None)
+  assert_false(inbox.pending())
+  inbox.submit(settings, inbox.generation())
   guard inbox.request() is Some(active) else { fail("missing request") }
   assert_eq(active.ssid, settings.ssid)
   assert_false(active.enabled)
   inbox.finish()
-  for n in [0, 29, 30] {
-    @fs.write_text(inbox.confirmation, wireless_token(n))
-    assert_eq(inbox.take_confirmation(active, 30), n == 30)
+  let next = { ..first, trial_id: new_id(), }
+  for body in ["30", first.encode(), next.encode()] {
+    @fs.write_text(inbox.confirmation, body)
+    assert_eq(inbox.take_confirmation(next.trial_id, 30), body == next.encode())
   }
 }
 

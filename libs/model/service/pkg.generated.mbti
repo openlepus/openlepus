@@ -61,9 +61,10 @@ pub(all) struct Snapshot[S] {
 
 pub(all) enum Trial[T] {
   Confirmed(T)
-  Pending(T, saved~ : T, deadline~ : Int32)
+  Pending(T, saved~ : T, deadline~ : Int32, trial_id~ : String)
 }
 pub fn[T] Trial::decide(Self[T], Int32, confirmed~ : Bool) -> Decision[T]
+pub fn[T] Trial::id(Self[T]) -> String?
 pub fn[T] Trial::status(Self[T]) -> (T, Int32)
 
 // Type aliases

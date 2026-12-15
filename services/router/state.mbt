@@ -3,7 +3,7 @@
 /// so a new subscriber can always reconstruct state after a restart.
 #derive(Eq)
 pub(all) enum Event {
-  Wired(@model.Settings, deadline~ : Int32)
+  Wired(@model.Settings, deadline~ : Int32, trial_id~ : String?)
   Wireless(@model.WirelessStatus?, @model.RadioObservation)
   Gateway(@model.GatewayPing)
   Ports(wan~ : String, lan~ : String)
@@ -92,8 +92,10 @@ async fn replace(
 ///|
 async fn State::publish(self : State, event : Event) -> Unit {
   let (record, body) : (Record, String) = match event {
-    Wired(settings, deadline~) =>
-      (Active, deadline.to_string() + "\n" + settings.encode())
+    Wired(settings, deadline~, trial_id~) => {
+      let active : Active = { settings, deadline, trial_id, }
+      (Active, @json.ToJson::to_json(active).stringify())
+    }
     Wireless(status, observation) => {
       let radio : RadioRecord = { status, observation, }
       (Wireless, @json.ToJson::to_json(radio).stringify())
@@ -147,7 +149,22 @@ pub async fn publish(event : Event) -> Unit {
 }
 
 ///|
+/// The new owner invalidates earlier work before its first checkpoint.
+/// Retain the old active record during takeover for read-only diagnosis.
+pub async fn begin_owner() -> Bool {
+  let restarting = wired.claim()
+  if restarting {
+    clear_wireless()
+    for record in [Record::WiredHealth, Link] {
+      @fs.remove(live.path(record), allow_missing=true)
+    }
+  }
+  restarting
+}
+
+///|
 pub async fn clear_wireless() -> Unit {
+  wireless.discard()
   for record in [Record::Wireless, WirelessHealth] {
     let path = live.path(record)
     if @fs.exists(path) {

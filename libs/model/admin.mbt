@@ -1,4 +1,39 @@
 ///|
+/// An acknowledgement is bound to the particular activation, even when a
+/// later trial uses the same address and boot-relative deadline.
+#derive(Eq, Debug, ToJson, FromJson)
+pub(all) struct Confirmation {
+  trial_id : String
+  deadline : Int32
+}
+
+///|
+pub fn Confirmation::encode(self : Confirmation) -> String {
+  @json.ToJson::to_json(self).stringify()
+}
+
+///|
+pub fn Confirmation::decode(text : String) -> Confirmation raise {
+  let data = @json.parse(text, reject_duplicate_keys=true)
+  guard data is Object(fields) && fields.length() == 2 else {
+    fail("invalid confirmation")
+  }
+  @json.from_json(data)
+}
+
+///|
+pub fn Confirmation::matches(
+  self : Confirmation,
+  trial_id : String?,
+  deadline : Int32,
+) -> Bool {
+  deadline > 0 &&
+  self.deadline == deadline &&
+  !self.trial_id.is_empty() &&
+  trial_id == Some(self.trial_id)
+}
+
+///|
 pub const RESET_CONFIRMATION : String = "RESET"
 
 ///|

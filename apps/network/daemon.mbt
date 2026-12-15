@@ -3,7 +3,7 @@ priv enum Daemon {
   LanDns
   RadioDns
   Proxy
-  Ap
+  Radio(program~ : String, pid_file~ : String, config_arg~ : String)
 }
 
 ///|
@@ -12,7 +12,7 @@ fn Daemon::pidfile(self : Daemon) -> String {
     LanDns => "/run/dns.pid"
     RadioDns => "/run/wlan.pid"
     Proxy => "/run/nginx.pid"
-    Ap => "/run/wifi/ap.pid"
+    Radio(pid_file~, ..) => pid_file
   }
 }
 
@@ -21,7 +21,7 @@ fn Daemon::program(self : Daemon) -> String {
   match self {
     LanDns | RadioDns => "dnsmasq"
     Proxy => "nginx"
-    Ap => "hostapd"
+    Radio(program~, ..) => program
   }
 }
 
@@ -50,7 +50,12 @@ async fn Daemon::matches(self : Daemon, pid : String) -> Bool {
       @fs.read_text(proc + "/cmdline")
       .split("\u0000")
       .any(arg => arg.to_owned() == "--pid-file=" + self.pidfile())
-    Proxy | Ap => true
+    Proxy =>
+      @fs.read_text(proc + "/cmdline").has_prefix("nginx: master process")
+    Radio(config_arg~, ..) =>
+      @fs.read_text(proc + "/cmdline")
+      .split("\u0000")
+      .any(arg => arg.to_owned() == config_arg)
   }
 }
 

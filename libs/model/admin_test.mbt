@@ -1,4 +1,27 @@
 ///|
+test "confirmation binds one activation and deadline without private input" {
+  let ack : @model.Confirmation = { trial_id: "active", deadline: 123, }
+  assert_eq(@model.Confirmation::decode(ack.encode()), ack)
+  assert_true(ack.matches(Some("active"), 123))
+  assert_false(ack.matches(Some("earlier"), 123))
+  assert_false(ack.matches(Some("active"), 124))
+  assert_false(ack.matches(None, 123))
+  let missing = { ..ack, trial_id: "", }
+  assert_false(missing.matches(Some(""), 123))
+  for
+    data in [
+      "123", "{\"deadline\":123}", "{\"deadline\":123,\"trial_id\":\"a\",\"trial_id\":\"b\"}",
+      "{\"deadline\":123,\"trial_id\":\"a\",\"extra\":0}",
+    ] {
+    try @model.Confirmation::decode(data) catch {
+      _ => ()
+    } noraise {
+      _ => fail("invalid confirmation accepted")
+    }
+  }
+}
+
+///|
 test "admin routes round-trip without changing existing clients' paths" {
   let routes : Array[(@model.AdminAction, String)] = [
     (Configure(Wired, Apply), "/api/v1/config"),
