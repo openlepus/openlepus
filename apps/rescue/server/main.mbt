@@ -227,14 +227,15 @@ fn Session::respond(self : Session) -> Unit {
 }
 
 ///|
-fn main {
+#export_name("openlepus_main")
+pub fn run() -> Int32 {
   publish(Idle, media=inspect_media())
   guard listen(80) == 0 else { abort("listen") }
   let sessions : FixedArray[Session?] = FixedArray::make(peer_capacity(), None)
   let buf = FixedArray::make(receive_capacity(), b'\x00')
   for ;; {
     let peer = accept()
-    guard peer >= 0 && peer < sessions.length() else { return }
+    guard peer >= 0 && peer < sessions.length() else { break 1 }
     let n = receive(buf, buf.length())
     if n > 0 {
       if sessions[peer] is None {

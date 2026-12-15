@@ -1,19 +1,19 @@
 name: Install MoonBit
-description: Install the pinned Linux x64 SDK and bundle Native and Wasm-GC core.
+description: Install the pinned Linux x64 SDK and bundle the application and script targets.
 runs:
   using: composite
   steps:
-    - name: Install MoonBit 0.1.20261207
+    - name: Install MoonBit 0.1.20261215 with LLVM
       shell: bash
       working-directory: ${{ runner.temp }}
       env:
         MOON_HOME: ${{ runner.temp }}/moon
       run: |
-        curl --retry 3 -fsSL https://cli.moonbitlang.com/binaries/1.0.0-rc2%2Bca74ebe6d/moonbit-linux-x86_64.tar.gz -o sdk.tar.gz
-        curl --retry 3 -fsSL https://cli.moonbitlang.com/cores/core-1.0.0-rc2%2Bca74ebe6d.tar.gz -o core.tar.gz
+        curl --retry 3 -fsSL https://cli.moonbitlang.com/binaries/1.0.0-rc2%2B5c9cb3262-nightly/moonbit-linux-x86_64.tar.gz -o sdk.tar.gz
+        curl --retry 3 -fsSL https://cli.moonbitlang.com/cores/core-1.0.0-rc2%2B5c9cb3262-nightly.tar.gz -o core.tar.gz
         sha256sum -c <<'SUMS'
-        bfc70b6806cc3f4bee8a15ef5ead4b74f152982801168cee663de4cc77d2d4ca  sdk.tar.gz
-        34512ac4ba2847b4c372424dd068baf82a862a7c103bedac259f5b977cff8b64  core.tar.gz
+        473c22233911871f1aaa6291ed337327ec01fff71beeeca8bac91018b60227b6  sdk.tar.gz
+        3c8422089b062adfa479b57109862b83db4dc9b91c67033815e355109df4bbde  core.tar.gz
         SUMS
         mkdir -p "$MOON_HOME"
         tar -xzf sdk.tar.gz -C "$MOON_HOME"
@@ -24,5 +24,4 @@ runs:
         echo "MOON_HOME=$MOON_HOME" >> "$GITHUB_ENV"
         moon version --all
         moon update
-        moon -C "$MOON_HOME/lib/core" bundle --target native
-        moon -C "$MOON_HOME/lib/core" bundle --target wasm-gc
+        moon -C "$MOON_HOME/lib/core" bundle --target llvm,wasm-gc,wasm

@@ -21,14 +21,14 @@ fn command(
 }
 
 ///|
-/// Native core 1.0.0-rc2 loads OpenSSL dynamically even for a plain WS
+/// Core 1.0.0-rc2 loads OpenSSL dynamically even for a plain WS
 /// handshake. Use core's own portable digest in this build's WebSocket
 /// package only. Do not change TLS or the installed toolchain.
 async fn prepare_core(sdk : String, temp : String) -> Unit {
   let src = sdk + "/lib/core"
   let dst = temp + "/lib/core"
   let version = @fs.read_text(src + "/moon.mod")
-  guard version.contains("version = \"1.0.0-rc2+ca74ebe6d\"") else {
+  guard version.contains("version = \"1.0.0-rc2+5c9cb3262-nightly\"") else {
     fail("Review the static WebSocket adapter for this SDK before building")
   }
   @fs.mkdir(dst, recursive=true)
@@ -63,7 +63,7 @@ async fn prepare_core(sdk : String, temp : String) -> Unit {
     "\n///|\n// Static build: reuse the digest from core/async/internal/tls_util/crypto_util.wasm.mbt.\n" +
     helper,
   )
-  command("moon", ["-C", dst, "bundle", "--target", "native"]).run() |> ignore
+  command("moon", ["-C", dst, "bundle", "--target", "llvm"]).run() |> ignore
 }
 
 ///|
@@ -109,9 +109,7 @@ async fn main {
     "ff1324e262bae2c3aad685c2ed52bd531ab0a2a337a0fe35c3b720947d55b2ba",
   )
   prepare_core(sdk.to_owned(), temp)
-  let dashboard = [
-    "build", "apps/dashboard", "--target", "wasm-gc", "--target-dir", build_dir,
-  ]
+  let dashboard = ["build", "apps/dashboard", "--target-dir", build_dir]
   if guest {
     dashboard.push("--release")
   }
@@ -130,22 +128,18 @@ async fn main {
   for (pkg, _, _) in programs {
     build.push("apps/" + pkg)
   }
-  build.append([
-    "--target",
-    "native",
-    "--release",
-    "--target-dir",
-    "\{build_dir}/aarch64/clang",
-  ])
+  build.append(["--release", "--target-dir", "\{build_dir}/aarch64/clang"])
+  let compiler = @fs.realpath("tools/arm64-moonc.sh")
   let cross = command("moon", build, env={
     "MOON_TOOLCHAIN_ROOT": temp,
+    "MOONC_OVERRIDE": compiler,
     "MOON_CC": cc,
     "OPENLEPUS_SYSROOT": root,
   })
   let out = "\{build_dir}/aarch64"
   let strip = programs.map(program => {
     let (pkg, binary, file) = program
-    let exe = "\{out}/clang/native/release/build/openlepus/\{pkg}/\{binary}.exe"
+    let exe = "\{out}/clang/llvm/release/build/openlepus/\{pkg}/\{binary}.exe"
     command("llvm-strip", ["-o", "\{out}/\{file}", exe])
   })
   @process.Cmd::sequence(
@@ -161,8 +155,7 @@ async fn main {
     let archive = "\{build_dir}/kernel/initramfs.cpio"
     @process.Cmd::sequence([
       command("moon", [
-        "run", "apps/manager/build_pages", "--target", "native", "--target-dir",
-        build_dir,
+        "run", "apps/manager/build_pages", "--target-dir", build_dir,
       ]),
       command(
         "\{build_dir}/kernel/out/usr/gen_init_cpio",

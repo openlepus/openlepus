@@ -53,7 +53,7 @@ async fn module_root(source : StringView) -> String {
 
 ///|
 /// full_summary includes fully covered files. The SDK has already merged the
-/// Native and Wasm-GC hits for each shared source file.
+/// LLVM and Wasm-GC hits for each shared source file.
 async fn summarize(report : String, lines : Points) -> String {
   let modules : Map[String, Points] = Map([])
   guard report.trim().rev_split_once("\n") is Some((files, last)) &&
@@ -100,7 +100,7 @@ async fn summarize(report : String, lines : Points) -> String {
   }
   rows.push("")
   rows.push(
-    "Native and Wasm-GC unit tests combined. Shared branches count once. Chrome and ARM64 system tests run separately.",
+    "LLVM and Wasm-GC unit tests combined. Shared branches count once. Chrome and ARM64 system tests run separately.",
   )
   rows.join("\n") + "\n"
 }
@@ -139,7 +139,7 @@ fn line_counts(report : Json) -> Points raise {
 /// ignored directories that can contain other instrumented worktrees.
 async fn report_inputs(build : String) -> Array[String] {
   let inputs = []
-  for target in ["native", "wasm-gc"] {
+  for target in ["llvm", "wasm-gc"] {
     let before = inputs.length()
     @fs.walk("\{build}/\{target}/debug/test", (dir, entries) => {
       for name in entries {
@@ -191,7 +191,7 @@ async fn main {
   @process.Cmd::sequence([
     moon(["coverage", "--target-dir", build, "clean"]),
     moon([
-      "test", "--target-dir", build, "--target", "native,wasm-gc", "--enable-coverage",
+      "test", "--target-dir", build, "--target", "llvm,wasm-gc", "--enable-coverage",
       "--deny-warn",
     ]),
   ]).run()
@@ -267,7 +267,7 @@ async test "report inputs stay within the current coverage run" {
   let build = "\{root}/tests"
   @fs.write_text("\{root}/moonbit_coverage_other.txt", "")
   @fs.write_text("\{root}/other.trace.source", "")
-  for target in ["native", "wasm-gc"] {
+  for target in ["llvm", "wasm-gc"] {
     let dir = "\{build}/\{target}/debug/test/model"
     @fs.mkdir(dir, recursive=true)
     @fs.write_text("\{dir}/model.trace.source", "")
@@ -276,7 +276,7 @@ async test "report inputs stay within the current coverage run" {
   assert_true(missing is None)
   @fs.write_text("\{build}/moonbit_coverage_current.txt", "")
   assert_eq(report_inputs(build), [
-    "\{build}/native/debug/test/model/model.trace.source",
+    "\{build}/llvm/debug/test/model/model.trace.source",
     "\{build}/wasm-gc/debug/test/model/model.trace.source",
     "--runtime-log",
     "\{build}/moonbit_coverage_current.txt",

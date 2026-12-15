@@ -4,8 +4,4 @@ import {
   "openlepus/model/rescue",
 }
 
-pkgtype(kind: "executable")
-
-options(
-  "native-stub": [ "host.c" ],
-)
+pkgtype(kind: "foreign_library")

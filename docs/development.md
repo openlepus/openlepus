@@ -4,16 +4,23 @@ Use x86-64 Linux with a C compiler, OpenSSL, Git, curl and Bash. All commands st
 
 ## Toolchain
 
-Use MoonBit CLI `0.1.20261207` and compiler `1.0.0-rc2+ca74ebe6d`. The [SDK setup action](../.github/actions/setup-moonbit/action.yml) specifies the archive URLs, digests and core setup for Native and Wasm-GC. Put the SDK's `bin` directory on PATH. A fresh environment needs the Mooncakes registry index and the dependencies in each module manifest.
-
-Use `--target native` for the manager and Linux guests. The pinned SDK uses C for release builds. [LLVM](https://www.moonbitlang.com/blog/llvm-debug) is a separate experimental target that requires a nightly SDK and a matching core. MoonBit still lists [FFI](https://docs.moonbitlang.com/en/latest/language/ffi.html) as unsupported on that target. The [ARM64 compiler wrapper](../tools/arm64cc.sh) selects the architecture for Clang. The LLVM backend needs its own target triple for cross-compilation. The [EFI loader](../tools/efi-loader.sh) and [Rescue](../tools/rescue.sh) still consume generated C.
+Use MoonBit CLI `0.1.20261215` with compiler and core `1.0.0-rc2+5c9cb3262-nightly`. The [SDK setup action](../.github/actions/setup-moonbit/action.yml) pins both archives by URL and SHA-256. For a separate local installation, set `MOON_HOME` to an empty directory, verify and unpack those archives as in the action, then run the following commands from the checkout.
 
 ```sh
+export PATH="$MOON_HOME/bin:$PATH"
 moon version --all
+moon update
+moon -C "$MOON_HOME/lib/core" bundle --target llvm,wasm-gc,wasm
 tools/demo.sh
 ```
 
 Open the URL printed by the manager. Stop the demo with Ctrl+C. The host only exposes the read-only dashboard. Editing network settings requires the [router lab](testing.md).
+
+The [module defaults](https://docs.moonbitlang.com/en/latest/toolchain/moon/module.html#preferred-target) select LLVM for native programs and Wasm-GC for the dashboard. Standalone `.mbtx` tools run on Moonrun's default Wasm target. The tools build each application with its own module settings. Use the explicit target pair in [workspace checks](#workspace-checks) to cover the shared model twice. A plain `moon test` tests that module on LLVM only.
+
+The [LLVM backend](https://www.moonbitlang.com/blog/llvm-backend) generates machine code for MoonBit without intermediate C. The current [nightly toolchain](https://www.moonbitlang.com/blog/llvm-debug) prints an experimental warning even when compilation succeeds. The standard RC2 build `ca74ebe6d` accepts `moon check --target llvm` but fails at code generation with `LLVM backend is disabled`. Verify the compiler with an actual build. Use a separate build directory for each SDK and its matching core.
+
+A C compiler is still required for the SDK runtime and platform adapters. The [MoonBit driver](../tools/arm64-moonc.sh) targets ARM64 Linux with musl. The [Clang driver](../tools/arm64cc.sh) compiles C inputs and links the static executables. MoonBit still describes LLVM [FFI](https://docs.moonbitlang.com/en/latest/language/ffi.html) as unsupported. Before changing the pin, verify the Linux and [EFI](firmware.md) programs in QEMU, including startup, installation and recovery. For a reproducible C-backend comparison, use [the C-backend baseline](https://github.com/openlepus/openlepus/commit/1b75f72a69ef8f520fe2f0a05ec0c4626981108a) with its own SDK setup and a separate build directory.
 
 ## Build directory
 
@@ -32,7 +39,7 @@ Start with formatting, checks and tests for the affected packages. Inspect gener
 
 | Run | Coverage |
 | --- | --- |
-| [CI](../.github/workflows/ci.yml) on pull requests and `main` | Formatting, generated interfaces, Native and Wasm-GC tests and builds, [MoonBit coverage](#moonbit-coverage), tools, Chrome dashboard recovery and interface regressions |
+| [CI](../.github/workflows/ci.yml) on pull requests and `main` | Formatting, generated interfaces, LLVM and Wasm-GC tests and builds, [MoonBit coverage](#moonbit-coverage), tools, Chrome dashboard recovery and interface regressions |
 | [ARM64 system](../.github/workflows/guest.yml) on code pull requests | Quick guest and routing trials, firmware, installation, recovery and Rescue checks |
 | ARM64 system on code pushes to `main` | Normal 30-second guest trials, firmware and recovery checks |
 
@@ -61,7 +68,7 @@ The [U-Boot compiler wrapper](../tools/uboot-cc.sh) lets ccache reuse C objects 
 
 | Question | Where to check |
 | --- | --- |
-| Do shared values, validation and message codecs agree? | Run the [workspace checks](#workspace-checks) on Native and Wasm-GC. |
+| Do shared values, validation and message codecs agree? | Run the [workspace checks](#workspace-checks) on LLVM and Wasm-GC. |
 | Does a component handle a gap, a live trial and a narrow screen? | Run the [Chrome fixtures](#browser-checks) with controlled observations. |
 | Does a change survive a restart or restore the previous configuration? | Use the [isolated router lab](testing.md#automated-checks). Identify the [process or link](control-plane.md#what-the-dashboard-can-verify) under test. |
 | Does the virtual system boot, update and recover? | Use the matching [firmware checks](firmware.md) with disposable media. |
@@ -78,28 +85,26 @@ In standalone MoonBit scripts, use [`@process.Cmd`](https://github.com/moonbitla
 
 ## Workspace checks
 
-The [workspace](../moon.work) selects six modules. Native and Wasm-GC share the model. A target-specific build skips modules that do not support that target. The firmware builds its own workspaces as described in [Firmware](firmware.md).
+The [workspace](../moon.work) selects six modules. LLVM and Wasm-GC share the model. A target-specific build skips modules that do not support that target. The firmware builds its own workspaces as described in [Firmware](firmware.md).
 
 ```sh
 moon fmt --check
 moon fmt --check tools/*.mbtx
 for tool in tools/*.mbtx; do
-  moon check "$tool" --target native --deny-warn
+  moon check "$tool" --deny-warn
 done
-moon check --target native --deny-warn
-moon check --target wasm-gc --deny-warn
+. tools/lib/build-dir.sh
+moon check --target llvm,wasm-gc --deny-warn --target-dir "$build_dir"
 moon test tools/coverage.mbtx --deny-warn
 moon run tools/coverage.mbtx
-. tools/lib/build-dir.sh
-moon build apps/manager apps/manager/fixture apps/init apps/network apps/manager/guest --target native --deny-warn --target-dir "$build_dir"
-moon build apps/dashboard --target wasm-gc --deny-warn --target-dir "$build_dir"
+moon build apps/manager apps/manager/fixture apps/init apps/network apps/manager/guest apps/dashboard --deny-warn --target-dir "$build_dir"
 ```
 
 Review changes to `pkg.generated.mbti` after checking both targets. The compiler generates these interfaces. Keep platform-specific imports out of the shared model.
 
 ### MoonBit coverage
 
-The [README badge](https://coveralls.io/github/openlepus/openlepus?branch=main) tracks **line coverage** on `main`. [MoonBit](https://docs.moonbitlang.com/en/latest/toolchain/moon/coverage.html) exports line counts for Coveralls and measures **branch coverage** in its own reports. One line can contain several branches. The [CI summary](https://github.com/openlepus/openlepus/actions/workflows/ci.yml) shows both totals and breaks down branch coverage by module. Shared branches count once across Native and Wasm-GC.
+The [README badge](https://coveralls.io/github/openlepus/openlepus?branch=main) tracks **line coverage** on `main`. [MoonBit](https://docs.moonbitlang.com/en/latest/toolchain/moon/coverage.html) exports line counts for Coveralls and measures **branch coverage** in its own reports. One line can contain several branches. The [CI summary](https://github.com/openlepus/openlepus/actions/workflows/ci.yml) shows both totals and breaks down branch coverage by module. Shared branches count once across LLVM and Wasm-GC.
 
 Run `moon run tools/coverage.mbtx` from the repository root and open `coverage/index.html` under the [build directory](#build-directory) for a file-by-file view. Keep this report local because it includes source code. The [tool](../tools/coverage.mbtx) runs both targets once with `--enable-coverage` and reads only their traces and fresh logs in the adjacent `coverage-tests/` directory. CI uses `--ci` to skip HTML. No badge file needs to be committed.
 
@@ -114,7 +119,7 @@ Install Node.js, npm and the stable Chrome channel, then run the commands below 
 ```sh
 npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
 . tools/lib/build-dir.sh
-moon run apps/manager/build_pages --target native --target-dir "$build_dir"
+moon run apps/manager/build_pages --target-dir "$build_dir"
 node --test tests/e2e/tools.test.mjs
 node --test tests/e2e/dashboard.test.mjs
 node --test tests/e2e/interface.test.mjs

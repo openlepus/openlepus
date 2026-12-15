@@ -4,7 +4,7 @@ version = "0.0.1"
 
 license = "Apache-2.0"
 
-preferred_target = "native"
+preferred_target = "llvm"
 
 import {
   "openlepus/model@0.1.0",

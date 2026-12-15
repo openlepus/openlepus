@@ -11,7 +11,7 @@ flags=(
 )
 for option in "$@"; do
   case "$option" in
-    -c|-E|-S) exec clang "${flags[@]}" "$@" ;;
+    -c|-E|-S|-dumpmachine) exec clang "${flags[@]}" "$@" ;;
   esac
 done
 exec clang "${flags[@]}" -static -nostdlib -fuse-ld=lld "-L$lib" \

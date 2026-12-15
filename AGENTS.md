@@ -17,7 +17,7 @@ Read the [overview](README.md), [architecture](docs/architecture.md) and [contri
 
 Prioritize networking. Support management and recovery entirely through the local Web UI. Isolate lab fixtures.
 
-- **Full-stack MoonBit.** Share [typed models](libs/model/), messages and validation across Native and Wasm-GC. Prefer exhaustive matches. Keep wire names in codecs and private fields server-side.
+- **Full-stack MoonBit.** Share [typed models](libs/model/), messages and validation across native programs (LLVM) and Wasm-GC. Prefer exhaustive matches. Keep wire names in codecs and private fields server-side.
 - **Layered architecture.** Ports and Adapters isolate domain rules from UI, transport and platform APIs. Importable services expose typed configuration, lifecycle, snapshots and events.
 - **[Reconciliation loops](docs/control-plane.md).** One controller per resource reconciles desired and observed state on the device. Preserve networking, trial deadlines, confirmation and rollback across management restarts.
 - **[Publish–Subscribe and fine-grained reactivity](docs/reactivity.md).** Components subscribe to observed state through the shared feed. Reconnect from snapshots without replaying commands. Bound queues and history. Keep [connection, controller and service health](docs/control-plane.md#what-the-dashboard-can-verify) distinct.
@@ -30,7 +30,7 @@ Reuse metric definitions, including units, sampling windows and missing-data sem
 
 ## Verification
 
-Run focused checks locally, then push the branch and use [GitHub Actions](docs/development.md#local-feedback-and-github-actions) for integration and regression coverage. Inspect generated interfaces. Count passing checks on the latest revision toward verification, including Native, Wasm-GC, Chrome and ARM64 guests. Repeat a suite locally when investigating a failure or filling a coverage gap.
+Run focused checks locally, then push the branch and use [GitHub Actions](docs/development.md#local-feedback-and-github-actions) for integration and regression coverage. Inspect generated interfaces. Count passing checks on the latest revision toward verification, including LLVM, Wasm-GC, Chrome and ARM64 guests. Repeat a suite locally when investigating a failure or filling a coverage gap.
 
 Use only isolated lab networks, loopback port forwarding and disposable virtual media. Never change the host's network configuration.
 

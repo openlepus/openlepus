@@ -10,20 +10,11 @@ tools/efi-headers.sh
 out=$(mktemp -d "$build_dir/http.XXXXXXXX")
 trap 'rm -rf "$out"' EXIT
 cp -r tests/http-probe "$out/probe"
-mkdir -p "$build_dir/rescue-cache"
-tools/lib/download.sh "$build_dir/rescue-cache/parser.zip" \
-  58a65c89c8c793ad7212ee48f3b7893c29da37816b019ff7f537ad883dfe6a83 \
-  https://download.mooncakes.io/user/justjavac/http_parser/0.1.0.zip
-unzip -q "$build_dir/rescue-cache/parser.zip" -d "$out/parser"
 echo 'members = ["./probe", "./parser"]' > "$out/moon.work"
-moon -C "$out" fmt --check probe
-moon -C "$out" build --target-dir "$out/target" probe --release --target native --deny-warn
-build=$out/target/native/release/build/openlepus/http_probe
-"$build/http_probe.exe"
+moon run tools/efi-library.mbtx -- "$out" probe "$out/probe.obj"
 cc=(clang -target aarch64-windows-msvc -ffreestanding -fno-stack-protector -ffunction-sections -Oz
     -DMOONBIT_NATIVE_NO_SYS_HEADER -I "$home/include" -I"$build_dir/efi/usr/include/efi" -I"$build_dir/efi/usr/include/efi/aarch64")
 "${cc[@]}" -c "$home/lib/runtime/runtime.c" -o "$out/sdk.obj"
-"${cc[@]}" -c "$build/http_probe.c" -o "$out/probe.obj"
 for src in runtime bytes; do
   "${cc[@]}" -c "platform/efi/rescue/$src.c" -o "$out/$src.obj"
 done

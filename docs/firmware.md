@@ -12,6 +12,8 @@ These experiments target disposable QEMU ARM64 `virt` disks with 512-byte sector
 
 The [image builder](../tools/virt-image.sh) creates a device identity, calibration data and a public update key outside the system slots. Each factory build creates a new device identity. Signing keys, lab credentials, provisioned firmware and factory images stay in the [build directory](development.md#build-directory). Do not share them or attach them to bug reports.
 
+The [EFI loader](../tools/efi-loader.sh) extracts the heap-free MoonBit boot routine and its callees with `llvm-extract` and emits ARM64 code with `llc`. The [Rescue build](../tools/efi-library.mbtx) takes the ARM64 COFF object from each MoonBit library and links it with the freestanding [runtime adapter](../platform/efi/rescue/runtime.c). With the pinned SDK, the generated `main` initializes managed values before the adapter calls `openlepus_main`. The HTTP probe, media tests and Rescue exercise this entry on the emulated board.
+
 ## Boot and update rules
 
 The [board layout](../libs/model/rescue/layout.mbt) records the confirmed slot in sector 8. Sector 9 requests a one-time boot. The firmware consumes that request before handing control to Linux. A successful trial must be confirmed within 90 seconds. Otherwise the system reboots into the previous confirmed slot. This deadline is independent of the 30-second network settings trial.
