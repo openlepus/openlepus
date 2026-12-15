@@ -4,7 +4,7 @@ set -euo pipefail
 unset OPENLEPUS_EFI OPENLEPUS_UBOOT OPENLEPUS_BROWSER_INSTALL
 cd "$(dirname "$0")/.."
 . tools/lib/build-dir.sh
-images=("$build_dir/kernel/out/arch/arm64/boot/Image" "$build_dir"/{kernel/initramfs,lab,admin/router}.cpio)
+images=("$build_dir/kernel/out/arch/arm64/boot/Image" "$build_dir"/{kernel/initramfs,lab,admin/router,wired/router,wired/identity,wired/boot}.cpio)
 manifest=$(mktemp)
 trap 'rm -f "$manifest"' EXIT
 sha256sum "${images[@]}" | tee "$manifest"

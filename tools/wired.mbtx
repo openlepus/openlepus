@@ -15,6 +15,7 @@ let build_dir : String = @env.get_env_var("OPENLEPUS_BUILD_DIR")
 
 ///|
 enum Role {
+  Device
   Router
   Upstream
   Client
@@ -32,8 +33,9 @@ fn machine(
   port : Int32,
   cpus~ : String = "1",
 ) -> @process.Cmd {
-  let router = role is Router
+  let router = role is (Router | Device)
   let (name, links) = match role {
+    Device => ("router", [("wan", "11:01")])
     Router => ("router", [("wan", "01:01"), ("lan", "02:01")])
     Client => ("client", [("lan", "02:02")])
     Upstream => ("upstream", [("wan", "01:02")])
@@ -80,13 +82,21 @@ fn machine(
       "-kernel",
       "\{build_dir}/kernel/out/arch/arm64/boot/Image",
       "-initrd",
-      if router {
+      if role is Device {
+        "\{build_dir}/wired/boot.cpio"
+      } else if router {
         "\{build_dir}/admin/router.cpio"
       } else {
         "\{build_dir}/lab.cpio"
       },
       "-append",
-      "quiet console=ttyAMA0 rdinit=/init OPENLEPUS_ROLE=" + name,
+      "quiet console=ttyAMA0 rdinit=/init OPENLEPUS_ROLE=" +
+      name +
+      (if role is Device {
+        " OPENLEPUS_WAN=eth1 OPENLEPUS_LAN=eth0 mac80211_hwsim.radios=0"
+      } else {
+        ""
+      }),
     ])
   }
   let server = if router { "on" } else { "off" }
@@ -98,8 +108,19 @@ fn machine(
       "virtio-net-device,netdev=\{name},mac=52:54:00:00:\{mac}",
     ])
   }
+  if role is Device {
+    // On virt the second MMIO NIC is eth0. Only the LAN has a host link.
+    args.append([
+      "-netdev",
+      "user,id=lan,restrict=on,net=10.42.0.0/24,hostfwd=tcp:127.0.0.1:\{port}-10.42.0.1:443",
+      "-device",
+      "virtio-net-device,netdev=lan,mac=52:54:00:00:12:01",
+    ])
+  }
   if router {
-    let disk = if efi_firmware is Some(_) {
+    let disk = if role is Device {
+      dir + "/state"
+    } else if efi_firmware is Some(_) {
       "\{build_dir}/efi/board.img"
     } else {
       "\{build_dir}/wired.img"
@@ -126,21 +147,41 @@ fn machine(
 ///|
 async fn main {
   let args = @env.args()
-  let port = @string.parse_int(args.get(1).unwrap_or("9443"), radix=10)
-  guard args.length() <= 2 && port >= 1024 && port <= 65535 else {
-    fail("usage: wired.mbtx [port]")
+  let device = args.get(1) == Some("--device")
+  let index = if device { 2 } else { 1 }
+  let port = @string.parse_int(args.get(index).unwrap_or("9443"), radix=10)
+  guard args.length() <= index + 1 && port >= 1024 && port <= 65535 else {
+    fail("usage: wired.mbtx [--device] [port]")
   }
   let cpus = match @env.get_env_var("OPENLEPUS_ROUTER_CPUS") {
     None | Some("") => "1"
     Some("1" | "2" | "3" | "4" as count) => count
     _ => fail("OPENLEPUS_ROUTER_CPUS must be 1 to 4")
   }
+  let dir = @fs.tmpdir(prefix="openlepus-wired")
+  defer @fs.remove(dir, recursive=true)
+  if device {
+    guard @env.get_env_var("OPENLEPUS_EFI") is None &&
+      @env.get_env_var("OPENLEPUS_UBOOT") is None else {
+      fail("The wired device requires direct Linux boot")
+    }
+    guard @fs.exists("\{build_dir}/wired/boot.cpio") else {
+      fail("Build the wired image with tools/lab.sh first")
+    }
+    command("mkfs.ext4", ["-q", "-F", dir + "/state", "24M"]).run() |> ignore
+    println(
+      "https://127.0.0.1:\{port}/  admin  password file: \{build_dir}/wired/password",
+    )
+    println(
+      "Verify \{build_dir}/wired/server.crt. Press Ctrl+C to stop the disposable device.",
+    )
+    machine(Device, dir, port, cpus~).run() |> ignore
+    return
+  }
   guard @fs.exists("\{build_dir}/admin/router.cpio") &&
     @fs.exists("\{build_dir}/lab.cpio") else {
     fail("Build both lab archives first")
   }
-  let dir = @fs.tmpdir(prefix="openlepus-wired")
-  defer @fs.remove(dir, recursive=true)
   if @env.get_env_var("OPENLEPUS_EFI") is Some(path) {
     guard @fs.exists(path) && @fs.exists("\{build_dir}/efi/board.img") else {
       fail(

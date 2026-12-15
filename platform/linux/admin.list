@@ -14,17 +14,3 @@ dir /sbin 0755 0 0
 dir /usr/bin 0755 0 0
 slink /var/run /run 0777 0 0
 dir /run/wifi 0700 0 0
-file /sbin/ip ${LAB_ROOT}/lab/sbin/ip 0755 0 0
-file /usr/sbin/iw ${LAB_ROOT}/lab/usr/sbin/iw 0755 0 0
-file /usr/sbin/hostapd ${LAB_ROOT}/lab/usr/sbin/hostapd 0755 0 0
-file /usr/bin/hostapd_cli ${LAB_ROOT}/lab/usr/bin/hostapd_cli 0755 0 0
-file /sbin/wpa_supplicant ${LAB_ROOT}/lab/sbin/wpa_supplicant 0755 0 0
-file /sbin/wpa_cli ${LAB_ROOT}/lab/sbin/wpa_cli 0755 0 0
-file /usr/lib/libdbus-1.so.3 ${LAB_ROOT}/lab/usr/lib/libdbus-1.so.3 0755 0 0
-file /usr/lib/libcap.so.2 ${LAB_ROOT}/lab/usr/lib/libcap.so.2 0755 0 0
-file /usr/lib/libelf.so.1 ${LAB_ROOT}/lab/usr/lib/libelf.so.1 0755 0 0
-file /usr/lib/libnl-3.so.200 ${LAB_ROOT}/lab/usr/lib/libnl-3.so.200 0755 0 0
-file /usr/lib/libnl-genl-3.so.200 ${LAB_ROOT}/lab/usr/lib/libnl-genl-3.so.200 0755 0 0
-file /usr/lib/libpcsclite.so.1 ${LAB_ROOT}/lab/usr/lib/libpcsclite.so.1 0755 0 0
-file /usr/lib/libpcsclite_real.so.1 ${LAB_ROOT}/lab/usr/lib/libpcsclite_real.so.1 0755 0 0
-file /usr/lib/libzstd.so.1 ${LAB_ROOT}/lab/usr/lib/libzstd.so.1 0755 0 0

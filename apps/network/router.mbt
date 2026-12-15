@@ -1,32 +1,34 @@
 ///|
-async fn router() -> Unit {
+async fn router(board : Board) -> Unit {
   println("startup owner")
   @async.with_task_group(group => {
     let settings = group.spawn(() => {
-      let initial = load_wired()
+      let initial = load_wired(board.media)
       println("startup settings")
       initial
     })
-    let (wan, lan) = discover_ports()
+    let ports = (board.ports)()
+    let { wan, lan, .. } = ports
     println("startup ports")
     let initial = settings.wait()
-    activate(wan, lan, initial, boot=true)
+    ports.activate(initial, boot=true)
     @router.publish(Ports(wan~, lan~))
     @router.publish(Wired(initial, deadline=0))
     @router.checkpoint()
     println("routing ready wan=\{wan} lan=\{lan}")
-    let (wired_window, wireless_window) = trial_windows(
-      @env.get_env_var("OPENLEPUS_STATION"),
-      @env.get_env_var("OPENLEPUS_TRIAL"),
-    )
-    println("trial windows wired=\{wired_window} wireless=\{wireless_window}")
+    let wired_window = board.wired_window
+    match board.radio {
+      Absent => println("trial windows wired=\{wired_window}")
+      Managed(_, window~) =>
+        println("trial windows wired=\{wired_window} wireless=\{window}")
+    }
     let mut trial : @service.Trial[@model.Settings] = Confirmed(initial)
-    let checks = wired_checks(wan, lan)
+    let checks = ports.wired_checks()
     // Optional work cannot hold up wired readiness or renew its checkpoint.
-    group.spawn_bg(mount_data)
+    group.spawn_bg(() => mount_data(board.media))
     group.spawn_bg(() => monitor(() => trial.status().0.gateway))
     group.spawn_bg(() => {
-      run_radio(wireless_window) catch {
+      board.radio.run() catch {
         err if @async.is_being_cancelled() => raise err
         _ => {
           @router.clear_wireless()
@@ -41,7 +43,7 @@ async fn router() -> Unit {
         match trial.decide(uptime(), confirmed~) {
           Keep => ()
           Restore(good) => {
-            restore(WIRED_APPLY_MS, () => activate(wan, lan, good))
+            restore(WIRED_APPLY_MS, () => ports.activate(good))
             trial = Confirmed(good)
             @router.publish(Wired(good, deadline=0))
             println("settings restored")
@@ -61,22 +63,17 @@ async fn router() -> Unit {
           // Let nginx complete the HTTP 202 response before its listener moves.
           @async.sleep(400)
           try {
-            @async.with_timeout(WIRED_APPLY_MS, () => activate(wan, lan, next))
+            @async.with_timeout(WIRED_APPLY_MS, () => ports.activate(next))
             let deadline = uptime() + wired_window
             trial = Pending(next, saved=good, deadline~)
             @router.publish(Wired(next, deadline~))
             println("settings pending")
-            if !next.allow_http &&
-              @env.get_env_var("OPENLEPUS_STATION") == Some("verify") {
-              group.spawn_bg(() => {
-                probe_station() catch {
-                  _ => println("station probe failed")
-                }
-              })
+            if !next.allow_http && board.station_probe is Some(probe) {
+              group.spawn_bg(probe)
             }
           } catch {
             _ => {
-              restore(WIRED_APPLY_MS, () => activate(wan, lan, good))
+              restore(WIRED_APPLY_MS, () => ports.activate(good))
               trial = Confirmed(good)
               @router.publish(Wired(good, deadline=0))
               println("settings apply failed, restored")

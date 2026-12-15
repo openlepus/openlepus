@@ -28,11 +28,33 @@ async fn forwarding_status() -> @model.Condition {
 }
 
 ///|
-async fn install_policy(
-  wan : String,
-  lan : String,
-  s : @model.Settings,
-) -> Unit {
+priv struct RadioRules {
+  input : String
+  forward : String
+  nat : String
+}
+
+///|
+fn lab_radio_rules(wan : String) -> RadioRules {
+  let input =
+    $|iifname "wlan0" tcp dport 443 reject
+    $|iifname "wlan0" udp dport { 53, 67 } accept
+    $|iifname "wlan0" ip daddr 10.43.0.1 tcp dport 53 accept
+  let forward =
+    $|iifname "wlan0" oifname "\{wan}" ip saddr 10.43.0.0/24 ip daddr 192.0.2.1 tcp dport 80 accept
+    $|iifname "\{wan}" oifname "wlan0" ct state established,related accept
+  let nat =
+    $|oifname "\{wan}" ip saddr 10.43.0.0/24 masquerade
+  { input, forward, nat, }
+}
+
+///|
+fn Wired::rules(self : Wired, s : @model.Settings) -> String raise {
+  let { wan, lan, fixture, } = self
+  let radio : RadioRules = match fixture {
+    Some(lab) => (lab.radio_rules)(wan)
+    None => { input: "", forward: "", nat: "", }
+  }
   guard s.lan.split(".").to_array() is ["10", "42", subnet, _] else {
     fail("invalid LAN")
   }
@@ -51,37 +73,35 @@ async fn install_policy(
     $|  iifname "lo" accept
     $|  ct state established,related accept
     $|  iifname "\{lan}" udp dport { 53, 67 } accept
-    $|  iifname "wlan0" tcp dport 443 reject
-    $|  iifname "wlan0" udp dport { 53, 67 } accept
-    $|  iifname "wlan0" ip daddr 10.43.0.1 tcp dport 53 accept
+    $|  \{radio.input}
     $|  iifname "\{lan}" ip protocol icmp accept
     $|  iifname "\{lan}" ip daddr \{s.lan} tcp dport { 53, 443 } accept
     $| }
     $| chain forward {
     $|  type filter hook forward priority 0; policy drop;
-    $|  iifname "wlan0" oifname "\{wan}" ip saddr 10.43.0.0/24 ip daddr 192.0.2.1 tcp dport 80 accept
-    $|  iifname "\{wan}" oifname "wlan0" ct state established,related accept
+    $|  \{radio.forward}
     $|  \{deny}
     $|  iifname "\{lan}" oifname "\{wan}" ip saddr 10.42.\{subnet}.0/24 accept
     $|  iifname "\{wan}" oifname "\{lan}" ct state established,related accept
     $| }
     $| chain postrouting {
     $|  type nat hook postrouting priority 100;
-    $|  oifname "\{wan}" ip saddr 10.43.0.0/24 masquerade
+    $|  \{radio.nat}
     $|  oifname "\{wan}" ip saddr 10.42.\{subnet}.0/24 masquerade
     $| }
     $|}
-  @fs.write_text("/rules", rules + "\n")
+  rules + "\n"
+}
+
+///|
+async fn Wired::install_policy(self : Wired, s : @model.Settings) -> Unit {
+  @fs.write_text("/rules", self.rules(s))
   @process.run("/usr/sbin/nft", ["-f", "/rules"], accepted_exit_code=c => c == 0)
   |> ignore
 }
 
 ///|
-async fn enable_forwarding(
-  wan : String,
-  lan : String,
-  s : @model.Settings,
-) -> Unit {
-  install_policy(wan, lan, s)
+async fn Wired::enable_forwarding(self : Wired, s : @model.Settings) -> Unit {
+  self.install_policy(s)
   @fs.write_text(IP_FORWARD, "1\n")
 }

@@ -51,7 +51,8 @@ fn command(line : StringView, pid : Int32, test_owner : Int32) -> Action? {
     }
     // Only the isolated verification guest supplies its network child.
     // A suspended owner retains its PID and public records.
-    "pause-owner" | "resume-owner" | "stop-owner" if test_owner > 1 => {
+    "pause-owner" | "resume-owner" | "stop-owner" if test_owner > 1 &&
+      verification_guest() => {
       let sig = match line {
         "pause-owner" => 19 // SIGSTOP
         "resume-owner" => 18 // SIGCONT
@@ -87,32 +88,67 @@ fn signal(pid : Int32, sig : Int32) -> Unit {
 }
 
 ///|
-fn supervise() -> Unit {
-  let mut test_owner = 0
-  let role = @env.get_env_var("OPENLEPUS_ROLE")
+priv enum Program {
+  Demo
+  Peer(Bytes)
+  Router(Bytes)
+}
+
+///|
+priv struct Boot {
+  program : Program
+  serial : ((StringView, Int32, Int32) -> Action?)?
+}
+
+///|
+fn lab_boot(role : String?) -> Boot {
+  let program : Program = match role {
+    Some("client" | "upstream" | "lease") => Peer(b"/lab\x00")
+    Some("router") => Router(b"/lab\x00")
+    _ => Demo
+  }
+  { program, serial: Some(command), }
+}
+
+///|
+fn device_boot(
+  role : String?,
+  slot : String?,
+  medium : String?,
+  trial : String?,
+) -> Boot? {
+  guard role == Some("router") &&
+    slot is None &&
+    medium is None &&
+    trial is None else {
+    return None
+  }
+  Some({ program: Router(b"/network\x00"), serial: None, })
+}
+
+///|
+fn supervise(boot : Boot) -> Unit {
   // The manager can bind before the network owner has even been scheduled.
   // Set up their shared loopback first, independently of LAN and Wi-Fi.
-  if role is Some("router" | "client" | "upstream") {
+  if boot.program is (Router(_) | Peer(_)) {
     let err = loopback_up()
     if err != 0 {
       // Keep service supervision and the system trial deadline active.
       println("init: loopback failed errno=\{err}")
     }
   }
-  let program = match role {
-    Some("client" | "upstream") => b"/lab\x00"
-    Some("router") => {
-      let owner = spawn(b"/lab\x00")
+  let (program, network_owner) = match boot.program {
+    Peer(path) => (path, 0)
+    Router(path) => {
+      let owner = spawn(path)
       if owner <= 1 {
-        halt("lab startup failed")
+        halt("network startup failed")
       }
-      if verification_guest() {
-        test_owner = owner
-      }
-      b"/router\x00"
+      (b"/router\x00", owner)
     }
-    _ => b"/router\x00"
+    Demo => (b"/router\x00", 0)
   }
+  let mut owner = network_owner
   let trial = @env.get_env_var("OPENLEPUS_TRY") == Some("1")
   let onboard = @env.get_env_var("OPENLEPUS_SLOT") is Some(_)
   let status : FixedArray[Int32] = [0]
@@ -128,8 +164,8 @@ fn supervise() -> Unit {
         break
       }
       println("init: reaped pid=\{pid} status=\{exit_status(status[0])}")
-      if pid == test_owner {
-        test_owner = 0
+      if pid == owner {
+        owner = 0
       }
       service = service.reaped(pid, monotonic_ms())
     }
@@ -160,7 +196,7 @@ fn supervise() -> Unit {
     }
     let delay = service.timeout(monotonic_ms())
     let wait = if onboard && (delay < 0 || delay > 1000) { 1000 } else { delay }
-    let n = read_input(input, wait)
+    let n = read_input(input, wait, boot.serial is Some(_))
     if onboard && service is (Running(_, _, _) | Waiting(_, _)) {
       let expired = trial &&
         monotonic_ms() >= @model.SYSTEM_TRIAL_SECONDS.to_int64() * 1000L &&
@@ -177,11 +213,11 @@ fn supervise() -> Unit {
     let request = match n {
       -2 => Some(Action::Reboot)
       -15 => Some(Action::Poweroff)
-      n if n > 0 =>
-        command(
+      n if n > 0 && boot.serial is Some(handle) =>
+        handle(
           @utf8.decode_lossy(Bytes::from_array(input[:n])).trim(),
           service.pid(),
-          test_owner,
+          owner,
         )
       _ => None
     }
@@ -195,7 +231,7 @@ fn supervise() -> Unit {
 }
 
 ///|
-fn main {
+fn start(boot : Boot?) -> Unit {
   guard getpid() == 1 else {
     println("init: requires PID 1")
     @env.exit(1)
@@ -214,10 +250,33 @@ fn main {
   if err != 0 {
     halt("console errno=\{err}")
   }
+  guard boot is Some(boot) else {
+    halt("invalid boot profile")
+    return
+  }
   let name = b"openlepus-virt"
   if sethostname(name, name.length().to_int64()) != 0 {
     halt("sethostname failed")
   }
   println("init: ready pid=1")
-  supervise()
+  supervise(boot)
+}
+
+///|
+/// Start a development guest with the serial console commands.
+pub fn run_lab() -> Unit {
+  start(Some(lab_boot(@env.get_env_var("OPENLEPUS_ROLE"))))
+}
+
+///|
+/// The direct Linux image always starts the wired owner and local manager.
+pub fn run_device() -> Unit {
+  start(
+    device_boot(
+      @env.get_env_var("OPENLEPUS_ROLE"),
+      @env.get_env_var("OPENLEPUS_SLOT"),
+      @env.get_env_var("OPENLEPUS_BOOT"),
+      @env.get_env_var("OPENLEPUS_TRY"),
+    ),
+  )
 }

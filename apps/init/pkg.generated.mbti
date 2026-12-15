@@ -2,6 +2,9 @@
 package "openlepus/init"
 
 // Values
+pub fn run_device() -> Unit
+
+pub fn run_lab() -> Unit
 
 // Errors
 

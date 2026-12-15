@@ -8,7 +8,7 @@ priv struct Checks[T] {
 }
 
 ///|
-fn wired_checks(wan : String, lan : String) -> Checks[@model.Settings] {
+fn Wired::wired_checks(self : Wired) -> Checks[@model.Settings] {
   {
     kind: Wired,
     previous: None,
@@ -16,7 +16,7 @@ fn wired_checks(wan : String, lan : String) -> Checks[@model.Settings] {
       (
         LanDhcpDns,
         @control.Reconciler(observe=_ => Daemon::LanDns.status(), repair=s => {
-          start_lan_dns(lan, s)
+          self.start_lan_dns(s)
         }),
       ),
       (
@@ -30,7 +30,7 @@ fn wired_checks(wan : String, lan : String) -> Checks[@model.Settings] {
         Forwarding,
         @control.Reconciler(
           observe=_ => forwarding_status(),
-          repair=s => enable_forwarding(wan, lan, s),
+          repair=s => self.enable_forwarding(s),
           // Listing nftables starts a process. Keep it off the fast path.
           interval_ms=10000,
         ),

@@ -1,4 +1,120 @@
 ///|
+priv enum BootMedia {
+  Direct
+  Efi
+  UBoot
+}
+
+///|
+fn BootMedia::settings(self : BootMedia) -> String {
+  match self {
+    Direct => "/dev/vda"
+    Efi | UBoot => "/dev/vda2"
+  }
+}
+
+///|
+priv enum Radio {
+  Absent
+  Managed(async (Int32) -> Unit, window~ : Int32)
+}
+
+///|
+/// The same port mapping and policy govern activation, trials and repairs.
+priv struct Wired {
+  wan : String
+  lan : String
+  fixture : LabServices?
+}
+
+///|
+priv struct LabServices {
+  dns_records : () -> Array[String]
+  radio_rules : (String) -> RadioRules
+}
+
+///|
+priv struct Board {
+  ports : async () -> Wired
+  media : BootMedia
+  radio : Radio
+  wired_window : Int32
+  station_probe : (async () -> Unit)?
+}
+
+///|
+/// The direct virt board has exactly two Ethernet ports. The launcher
+/// assigns their roles explicitly. Never infer a LAN from a missing WAN.
+fn wired_ports(wan : String?, lan : String?) -> Wired raise {
+  guard wan is Some(wan) &&
+    lan is Some(lan) &&
+    (wan, lan) is (("eth0", "eth1") | ("eth1", "eth0")) else {
+    fail("expected distinct WAN and LAN on eth0 and eth1")
+  }
+  { wan, lan, fixture: None, }
+}
+
+///|
+fn device_board() -> Board {
+  {
+    ports: () => {
+      let ports = wired_ports(
+        @env.get_env_var("OPENLEPUS_WAN"),
+        @env.get_env_var("OPENLEPUS_LAN"),
+      )
+      let interfaces = @fs.readdir("/sys/class/net")
+      guard interfaces.contains(ports.wan) && interfaces.contains(ports.lan) else {
+        fail("missing Ethernet port")
+      }
+      ports
+    },
+    media: Direct,
+    radio: Absent,
+    wired_window: @model.NETWORK_TRIAL_SECONDS,
+    station_probe: None,
+  }
+}
+
+///|
+fn lab_media(slot : String?, boot : String?) -> BootMedia {
+  if boot == Some("uboot") {
+    UBoot
+  } else if slot is Some(_) {
+    Efi
+  } else {
+    Direct
+  }
+}
+
+///|
+fn lab_board() -> Board {
+  let station = @env.get_env_var("OPENLEPUS_STATION")
+  let (wired_window, wireless_window) = trial_windows(
+    station,
+    @env.get_env_var("OPENLEPUS_TRIAL"),
+  )
+  {
+    ports: discover_ports,
+    media: lab_media(
+      @env.get_env_var("OPENLEPUS_SLOT"),
+      @env.get_env_var("OPENLEPUS_BOOT"),
+    ),
+    radio: Managed(run_radio, window=wireless_window),
+    wired_window,
+    station_probe: if station == Some("verify") {
+      Some(() => {
+        probe_station() catch {
+          err if @async.is_being_cancelled() => raise err
+          _ => println("station probe failed")
+        }
+      })
+    } else {
+      None
+    },
+  }
+}
+
+///|
 priv enum RadioInventory {
   SimulatedPair
   Absent
@@ -25,7 +141,7 @@ async fn simulated_radios() -> RadioInventory {
 }
 
 ///|
-async fn discover_ports() -> (String, String) {
+async fn discover_ports() -> Wired {
   // VirtIO enumeration changes when a dedicated firmware adapter is present.
   // Leave that interface unconfigured in Linux.
   let ports : Map[String, String] = Map([])
@@ -42,20 +158,27 @@ async fn discover_ports() -> (String, String) {
     ports.get("52:54:00:00:02:01") is Some(lan) else {
     fail("missing lab Ethernet port")
   }
-  (wan, lan)
+  lab_ports(wan, lan)
+}
+
+///|
+fn lab_ports(wan : String, lan : String) -> Wired {
+  {
+    wan,
+    lan,
+    fixture: Some({
+      dns_records: lab_dns_records,
+      radio_rules: lab_radio_rules,
+    }),
+  }
 }
 
 ///|
 /// Both owners must wait for reset recovery before reading their records.
-async fn load_wired() -> @model.Settings {
-  let state = if @env.get_env_var("OPENLEPUS_SLOT") is Some(_) {
-    "/dev/vda2"
-  } else {
-    "/dev/vda"
-  }
-  busy(["mount", "-t", "ext4", state, "/state"])
+async fn load_wired(media : BootMedia) -> @model.Settings {
+  busy(["mount", "-t", "ext4", media.settings(), "/state"])
   // Complete interrupted resets before either controller reads a setting.
-  if @env.get_env_var("OPENLEPUS_SLOT") is Some(_) && @fs.exists("/state/reset") {
+  if media is (Efi | UBoot) && @fs.exists("/state/reset") {
     wired_store.reset()
     wireless_store.reset()
     busy(["sync"])
@@ -72,8 +195,8 @@ async fn load_wired() -> @model.Settings {
 
 ///|
 /// User storage is independent of the confirmed network settings on vda2.
-async fn mount_data() -> Unit {
-  guard @env.get_env_var("OPENLEPUS_BOOT") == Some("uboot") else { return }
+async fn mount_data(media : BootMedia) -> Unit {
+  guard media is UBoot else { return }
   try {
     @fs.mkdir("/data", permission=0o700, allow_existing=true)
     busy([

@@ -54,21 +54,36 @@ async fn apply_radio(
 }
 
 ///|
+/// A board with no radio still renews the inventory observation. This
+/// never renews the wired controller's progress record.
+async fn Radio::run(self : Radio) -> Unit {
+  match self {
+    Managed(start, window~) => start(window)
+    Absent =>
+      for ;; {
+        report_inventory(Absent)
+        @async.sleep(2000)
+      }
+  }
+}
+
+///|
+async fn report_inventory(state : @model.RadioState) -> Unit {
+  let observation : @model.RadioObservation = {
+    source: Inventory,
+    at: @metrics.uptime_seconds(),
+    state,
+    stations_known: false,
+  }
+  @router.publish(Wireless(None, observation))
+}
+
+///|
 /// Keep a wired router operational when the optional hardware is missing.
 async fn run_radio(window : Int32) -> Unit {
   let mut available = simulated_radios()
   while available is (Absent | Unknown) {
-    let observation : @model.RadioObservation = {
-      source: Inventory,
-      at: @metrics.uptime_seconds(),
-      state: if available is Absent {
-        Absent
-      } else {
-        Unknown
-      },
-      stations_known: false,
-    }
-    @router.publish(Wireless(None, observation))
+    report_inventory(if available is Absent { Absent } else { Unknown })
     @async.sleep(2000)
     available = simulated_radios()
   }

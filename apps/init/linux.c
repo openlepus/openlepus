@@ -64,10 +64,10 @@ int openlepus_console(void) {
 }
 
 // Canonical mode returns at most one line. Never busy-loop on a closed tty.
-int openlepus_input(unsigned char *buf, int timeout_ms) {
+int openlepus_input(unsigned char *buf, int timeout_ms, int serial) {
   static struct pollfd tty = {.fd = STDIN_FILENO, .events = POLLIN};
   struct timespec limit = {timeout_ms / 1000, (timeout_ms % 1000) * 1000000L};
-  int ready = ppoll(&tty, 1, timeout_ms < 0 ? NULL : &limit, &original_mask);
+  int ready = ppoll(&tty, serial ? 1 : 0, timeout_ms < 0 ? NULL : &limit, &original_mask);
   if (power_signal) {
     int sig = power_signal;
     power_signal = 0;

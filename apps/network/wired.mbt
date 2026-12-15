@@ -43,9 +43,8 @@ async fn start_wired(run : async (WiredStep) -> Unit) -> Unit {
 }
 
 ///|
-async fn activate(
-  wan : String,
-  lan : String,
+async fn Wired::activate(
+  self : Wired,
   s : @model.Settings,
   boot~ : Bool = false,
 ) -> Unit {
@@ -65,12 +64,12 @@ async fn activate(
   }
   start_wired(step => {
     match step {
-      WanAddress => configure(wan, s.wan)
-      LanAddress => configure(lan, s.lan)
-      Policy => install_policy(wan, lan, s)
+      WanAddress => configure(self.wan, s.wan)
+      LanAddress => configure(self.lan, s.lan)
+      Policy => self.install_policy(s)
       DefaultRoute =>
         busy(["ip", "route", "replace", "default", "via", s.gateway])
-      DhcpDns => start_lan_dns(lan, s)
+      DhcpDns => self.start_lan_dns(s)
       Https => start_proxy(s)
       Forward => @fs.write_text(IP_FORWARD, "1\n")
     }

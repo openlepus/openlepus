@@ -23,7 +23,8 @@ OpenLepus 是一款通过浏览器管理的开源家用路由器操作系统。�
 在 x86-64 Linux 主机上[准备构建环境](docs/development.md#toolchain)。访问管理页和救援页需启用 JavaScript，浏览器还需支持 WebAssembly 的垃圾回收和内置字符串操作。
 
 - [只读演示](docs/development.md#read-only-demo)仅显示主机运行时间和内存用量。
-- [虚拟路由器](docs/testing.md)直接启动 Linux。管理页仅限从有线局域网通过 HTTPS 登录，可查看流量、更改网络配置并验证超时回退。
+- [纯有线设备](docs/testing.md#wired-device)仅启动一台虚拟路由器，无需上游或模拟 Wi-Fi。可通过 HTTPS 登录本地管理页并试用新配置。
+- [三虚拟机实验环境](docs/testing.md#open-a-session)提供受控上游、DHCP 客户端和模拟 Wi-Fi，可查看流量并验证超时回退。
 - [固件与救援测试](docs/firmware.md#reproduce-the-tests)验证 Web Rescue、签名更新和启动回退。救援页使用 HTTP，仅限在隔离的虚拟网络中访问。
 
 <!--

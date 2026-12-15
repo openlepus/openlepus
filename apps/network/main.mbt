@@ -72,7 +72,20 @@ async fn probe_gateway(gateway : () -> String) -> Unit {
 }
 
 ///|
-async fn main {
+/// Run only the direct wired owner. No peer roles or DHCP script commands
+/// are dispatched through the device executable.
+pub async fn run_device() -> Unit {
+  guard @fs.realpath("/proc/1/exe") == "/init" &&
+    @fs.realpath("/proc/self/exe") == "/network" &&
+    @router.is_router() else {
+    fail("wired guest required")
+  }
+  router(device_board())
+}
+
+///|
+/// Run the lab router, isolated peers or the lab DHCP lease callback.
+pub async fn run_lab() -> Unit {
   guard @fs.realpath("/proc/1/exe") == "/init" &&
     @fs.realpath("/proc/self/exe") == "/lab" else {
     fail("lab guest required")
@@ -89,7 +102,8 @@ async fn main {
         Some("client") if measure => forwarding_client()
         Some("upstream") => upstream()
         Some("client") => client()
-        Some("router") => router()
+        Some("lease") => lease_client()
+        Some("router") => router(lab_board())
         _ => fail("missing role")
       }
     }

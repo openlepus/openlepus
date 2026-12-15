@@ -18,5 +18,10 @@ async fn main {
     }
   }
   let base = @fs.read_text("platform/linux/initramfs.list")
-  @fs.write_text(root + "initramfs.list", base + "\n" + manifest.to_string())
+  let shared = base + "\n" + manifest.to_string()
+  @fs.write_text(root + "shared.list", shared)
+  @fs.write_text(
+    root + "initramfs.list",
+    shared + "file /init ${OPENLEPUS_BUILD_DIR}/aarch64/init 0755 0 0\n",
+  )
 }

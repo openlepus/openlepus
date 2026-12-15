@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stage both archives before replacing a working lab or its credentials.
+# Stage both profiles before replacing any local archives or identities.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . tools/lib/build-dir.sh
@@ -7,7 +7,7 @@ umask 077
 mkdir -p "$build_dir/apk"
 stage=$(mktemp -d "$build_dir/.lab.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
-mkdir "$stage/lab" "$stage/admin"
+mkdir "$stage/lab" "$stage/admin" "$stage/wired"
 
 base=https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64
 while read -r digest name; do
@@ -24,23 +24,36 @@ done < platform/linux/lab.sha256
 archive() {
   LAB_ROOT="$stage" "$build_dir/kernel/out/usr/gen_init_cpio" -t 0 -o "$2" "$1"
 }
-cat "$build_dir/pages/initramfs.list" platform/linux/lab.list > "$stage/lab.list"
+cat "$build_dir/pages/initramfs.list" platform/linux/{network,lab}.list > "$stage/lab.list"
 archive "$stage/lab.list" "$stage/lab.cpio"
+
+provision() {
+  local dir=$1 name=$2 hash
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+    -days 2 -subj "/CN=OpenLepus $name" -addext "subjectAltName=IP:127.0.0.1,IP:10.42.0.1" \
+    -keyout "$dir/server.key" -out "$dir/server.crt"
+  openssl rand -out "$dir/password" -hex 24
+  hash=$(openssl passwd -6 -in "$dir/password")
+  printf 'admin:%s\n' "$hash" > "$dir/users"
+}
 
 # The upstream and client use the peer archive, without the router identity.
 admin="$stage/admin"
-openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
-  -days 2 -subj "/CN=OpenLepus Lab" -addext "subjectAltName=IP:127.0.0.1,IP:10.42.0.1" \
-  -keyout "$admin/server.key" -out "$admin/server.crt"
-openssl rand -out "$admin/password" -hex 24
+provision "$admin" Lab
 openssl rand -out "$admin/wireless" -hex 16
-hash=$(openssl passwd -6 -in "$admin/password")
-printf 'admin:%s\n' "$hash" > "$admin/users"
-cat "$stage/lab.list" platform/linux/admin.list platform/linux/device.list > "$admin/list"
+cat "$stage/lab.list" platform/linux/{admin,radio,device}.list > "$admin/list"
 archive "$admin/list" "$admin/router.cpio"
 
-# Keep the previous set together if publishing any of the four names fails.
-outputs=(lab lab.list lab.cpio admin)
+# Only the disposable boot image receives the independent test identity.
+wired="$stage/wired"
+cat "$build_dir/pages/shared.list" platform/linux/{network,admin,wired}.list > "$wired/list"
+archive "$wired/list" "$wired/router.cpio"
+provision "$wired" Wired
+archive platform/linux/wired-identity.list "$wired/identity.cpio"
+cat "$wired/router.cpio" "$wired/identity.cpio" > "$wired/boot.cpio"
+
+# Keep the previous set together if publishing any of the names fails.
+outputs=(lab lab.list lab.cpio admin wired)
 rollback() {
   for item in "${outputs[@]}"; do
     if [[ ! -e $stage/$item ]]; then
