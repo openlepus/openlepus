@@ -2,6 +2,33 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { chromium } from "playwright-core";
 import { buildPath } from "./artifacts.mjs";
+import { watchUpload } from "./recovery.mjs";
+
+test("Rescue reads the upload response without another animation frame", {timeout:10000}, async t => {
+  const browser = await chromium.launch({channel:"chrome"});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.addInitScript(() => { window.requestAnimationFrame = () => 0; });
+  const pending = Promise.withResolvers();
+  await page.route("**/*", route => {
+    if (route.request().method() === "POST") return pending.resolve(route);
+    return route.fulfill({contentType:"text/html", body:"<title>Rescue</title>"});
+  });
+  await page.goto("http://127.0.0.1/");
+  const missing = await watchUpload(page);
+  await assert.rejects(missing(), /did not start an upload/);
+  const finish = await watchUpload(page);
+  await page.evaluate(() => {
+    const request = new XMLHttpRequest();
+    request.open("POST", "/install");
+    request.send("fixture");
+  });
+  const response = finish();
+  const route = await pending.promise;
+  const text = "received\nverified\ninstalled\n";
+  await route.fulfill({status:200, body:text});
+  assert.deepEqual(await response, {status:200, text});
+});
 
 // Load the generated system page and real Wasm client. No request reaches
 // a router. Deterministic observations keep the clock independent of Chrome.
