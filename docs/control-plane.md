@@ -37,9 +37,19 @@ Wired and wireless changes have independent [30-second windows](../libs/model/se
 
 The board assigns the WAN and LAN ports. The [settings model](../libs/model/settings.mbt) pairs each IPv4 address with a prefix length. The browser and the service check the candidate against the connected subnets and DHCP leases. The gateway must be another usable address on the WAN. The LAN pool must fit its subnet and exclude the management address. A board that reserves a wireless subnet keeps it reserved while the AP is disabled.
 
-The [wired controller](../apps/network/wired.mbt) applies both addresses, the route, forwarding policy, DHCP range, DNS settings and HTTPS listener as one trial. The LAN advertises the router as gateway and DNS server. The upstream resolver is a separate setting. Reconnect at the proposed management address to confirm. Failure or expiry restores the previous plan, including the old management listener.
+The [wired controller](../apps/network/wired.mbt) applies the WAN mode, LAN address, forwarding policy, DHCP range, DNS settings and HTTPS listener as one trial. The LAN advertises the router as gateway and DNS server. Reconnect at the proposed management address to confirm. Failure or expiry restores the previous plan, including the old management listener.
 
-When reading a saved six-field record, the new image uses the original /24 prefixes and the saved gateway as the upstream resolver. The next confirmed save includes both prefix lengths and the resolver. A partially specified new record is invalid. Older images that only understand the six-field format cannot read the extended record.
+Six- and nine-field records load as static WAN configurations. Six-field records use the original /24 prefixes and the saved gateway as the upstream resolver. The next confirmed save includes both prefix lengths, the resolver and `wan_mode`. A partially specified record is invalid. Images that expect exactly six or nine fields cannot read the new ten-field record.
+
+### WAN leases
+
+Select **Obtain WAN settings via DHCP** to try automatic configuration. You can confirm over the LAN while the router is still waiting for a lease. The router saves the mode and retains the last static settings for switching back. It acquires a fresh lease on boot.
+
+The [WAN adapter](../apps/network/wan_client.mbt) uses BusyBox udhcpc for discovery and renewal. The owner validates the resulting IPv4 address, subnet mask, first gateway, first resolver and lease time together. It rejects a subnet that overlaps the LAN or a reserved radio network. An unchanged renewal extends the deadline. A DHCPNAK or expiry withdraws the address, default route and upstream DNS. A missed gateway ping alone cannot revoke a lease.
+
+For a changed lease, the owner updates the wired [dnsmasq server file](https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html) and signals the existing process to reload upstreams and clear cached answers. The local DHCP server and HTTPS listener keep running during acquisition, renewal and expiry.
+
+The protocol references are [RFC 2131 §4.4](https://www.rfc-editor.org/rfc/rfc2131.html#section-4.4) for acquisition, [§4.4.5](https://www.rfc-editor.org/rfc/rfc2131.html#section-4.4.5) for renewal and rebinding, [RFC 2132 §9](https://www.rfc-editor.org/rfc/rfc2132.html#section-9) for lease options and [RFC 6842 §3](https://www.rfc-editor.org/rfc/rfc6842.html#section-3) for echoed client identifiers. The adapter checks the identifier when the callback provides it. The client uses BusyBox's renewal and rebinding schedule. Server-selected T1/T2 timers and classless static routes (option 121) are outside this profile.
 
 ### Controller interruption
 
@@ -87,7 +97,8 @@ The DNS response proves that the local listener answered that question. DHCP lea
 | WebSocket heartbeat or a fresh host sample | The manager can deliver a message to this browser. | Whether the network owner is still processing requests. |
 | Public records under `/run` | The last state the network owner published. Unchanged values normally cause no write. | Whether the owner still has control. An old record can also belong to a healthy idle service. |
 | [Controller progress](../services/router/progress.mbt) | The same live network process recently advanced its main control loop. | Whether an individual service is ready or a pending command succeeded. |
-| [Gateway probe](../apps/network/main.mbt) | Whether the router received a reply from the configured next hop. | Whether an upstream resolver or an internet destination responds. |
+| [WAN mode and lease](../libs/model/uplink.mbt) | The active address, default gateway and resolver, or the absence of a valid lease. | Whether the upstream is reachable. |
+| [Gateway probe](../apps/network/main.mbt) | Whether the router received a reply from the active next hop. | Whether an upstream resolver or an internet destination responds. |
 | [Service checks](../apps/network/health.mbt) | The result of each specific local check. | Whether clients can complete an end-to-end transaction. |
 | [Wired DHCP leases](../services/router/snapshot.mbt) | The address server recorded these bindings, with expiry times on the device wall clock. | Whether a device is still connected. |
 | [Radio inventory](../apps/network/board.mbt) | A successful empty inventory establishes absence. An incomplete simulated pair leaves the observation unknown. | Whether a configured access point is ready. |

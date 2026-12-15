@@ -103,6 +103,8 @@ pub(all) enum Element {
   Address(AddressField)
   Link(Port)
   GatewayTarget
+  WanSource
+  WanResolver
   GatewayWhen
   Internet
   Ip(Port)
@@ -170,6 +172,7 @@ pub(all) enum Element {
   SampleValue
   ServiceHealth
   SetHttp
+  SetDhcp
   ShowReset
   Span
   Status
@@ -295,6 +298,8 @@ pub(all) enum Message {
   Reading
   Settings
   WanIp
+  WanDhcp
+  WanSource(@model.UplinkState)
   WanPrefix
   Gateway
   Resolver

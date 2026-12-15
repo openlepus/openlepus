@@ -189,6 +189,61 @@ test("wired IPv4 drafts validate locally and survive live lease changes", async 
   }
 });
 
+test("WAN leases expire on device time without replacing a wired draft", async t => {
+  const browser = await chromium.launch({channel:"chrome"});
+  t.after(() => browser.close());
+  for (const lang of ["zh-CN", "en"]) {
+    await t.test(lang, async t => {
+      const {page, network, tick} = await dashboard(t, browser, lang);
+      const en = lang === "en";
+      await page.setViewportSize({width:320,height:844});
+      await page.emulateMedia({colorScheme:en ? "dark" : "light"});
+      await page.locator("#wired-toggle").click();
+      const mode = page.getByRole("checkbox", {
+        name:en ? "Obtain WAN settings via DHCP" : "通过 DHCP 获取外网设置",
+      });
+      const source = page.locator("#wan-source");
+      assert.equal(await source.textContent(), en ? "Static" : "静态");
+      const resolver = page.locator("#set-resolver");
+      await resolver.fill("192.0.2.9");
+      await mode.check();
+      for (const id of ["wan", "wan-prefix", "resolver", "gateway"]) {
+        assert(await page.locator("#set-" + id).isHidden());
+      }
+      await mode.uncheck();
+      assert.equal(await resolver.inputValue(), "192.0.2.9");
+      Object.assign(network.settings, {wan_mode:"Dhcp", wan_prefix:24, lan_prefix:24,
+        resolver:"192.0.2.1"});
+      network.uplink = {state:"Waiting"};
+      network.wan.address = "";
+      tick(101);
+      await source.filter({hasText:en ? "DHCP · Waiting" : "DHCP · 等待中"}).waitFor();
+      assert(await mode.isChecked());
+      const draft = page.locator("#set-first");
+      await draft.fill("10.42.0.123");
+      network.uplink = {state:"Bound", address:{address:"198.51.100.60", prefix:25},
+        gateway:"198.51.100.1", resolver:"203.0.113.54", expires_at:"160"};
+      network.wan.address = "198.51.100.60/25";
+      tick(102);
+      await source.filter({hasText:en ? "DHCP · Bound" : "DHCP · 已获取"}).waitFor();
+      assert.equal(await page.locator("#wan-ip").textContent(), "198.51.100.60/25");
+      assert.equal(await page.locator("#wan-resolver").textContent(), "203.0.113.54");
+      assert.equal(await page.locator("#gateway-target").textContent(), "198.51.100.1");
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      // Leave the last observation in place. A late update cannot extend a lease.
+      tick(160);
+      await source.filter({hasText:en ? "DHCP · Expired" : "DHCP · 已失效"}).waitFor();
+      for (const id of ["wan-ip", "gateway-target", "wan-resolver"]) {
+        assert.equal(await page.locator("#" + id).textContent(), "—");
+      }
+      assert.equal(await draft.inputValue(), "10.42.0.123");
+      assert(await draft.evaluate(el => document.activeElement === el));
+      await mode.uncheck();
+      assert.equal(await resolver.inputValue(), network.settings.resolver);
+    });
+  }
+});
+
 test("network observations use the device clocks and preserve unknown results", async t => {
   const browser = await chromium.launch({channel:"chrome"});
   t.after(() => browser.close());

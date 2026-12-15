@@ -4,6 +4,7 @@ priv struct Active {
   deadline : Int32
   trial_id : String?
   settings : @model.Settings
+  uplink : @model.Uplink?
 }
 
 ///|

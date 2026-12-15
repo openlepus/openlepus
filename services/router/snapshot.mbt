@@ -108,16 +108,23 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
   // records we fetched before the owner's new checkpoint.
   let controller = live.controller()
   let { wan, lan, wireless_subnet, } = live.ports()
-  let { deadline, settings, trial_id, } = live.active()
+  let { deadline, settings, trial_id, uplink, } = live.active()
   let record = Some(live.radio()) catch {
     err if @async.is_being_cancelled() => raise err
     _ => None
   }
-  let gateway_ping = live.gateway(settings.gateway)
   let (leases, wired_dhcp_epoch) = live.lease_table()
   let health = live.health()
+  let sampled_at = @metrics.uptime_seconds()
+  let active = uplink
+    .unwrap_or_else(() => settings.initial_uplink())
+    .at(sampled_at)
+  let gateway_ping = match active.gateway {
+    Some(target) => live.gateway(target)
+    None => None
+  }
   let observations : @model.NetworkEvidence = {
-    sampled_at: @metrics.uptime_seconds(),
+    sampled_at,
     gateway_ping,
     internet: Unverified,
     radio: record.map(r => r.observation),
@@ -132,7 +139,7 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
   let (evidence, radio) = radio_snapshot(
     observations, status, controller, wireless_request,
   )
-  let port = counters(wan, settings.port(Wan).cidr())
+  let port = counters(wan, active.address.map(ip => ip.cidr()).unwrap_or(""))
   let sample = @metrics.wan_counters(wan, port)
   let state : @model.NetworkSample = {
     controller,
@@ -150,10 +157,12 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
     slot: slot(),
     trial: trial_boot(),
     wan: port,
+    uplink: Some(active),
     traffic: None,
     lan: counters(lan, settings.port(Lan).cidr()),
     online: controller == Some(Current) &&
-    evidence.gateway(settings.gateway, evidence.sampled_at).0 == Reply,
+    active.gateway is Some(target) &&
+    evidence.gateway(target, evidence.sampled_at).0 == Reply,
     evidence: Some(evidence),
     leases,
     settings,

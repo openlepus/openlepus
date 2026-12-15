@@ -49,7 +49,7 @@ moon run tools/wired.mbtx -- --device 9443
 
 Visit [the local dashboard](https://127.0.0.1:9443/), verify the fingerprint and sign in as `admin` using the password in `_build/wired/password`. The WAN has no peer. Try changing the DHCP pool and confirm within 30 seconds. QEMU forwards loopback traffic directly to the initial LAN address. A LAN address change leaves that fixed mapping unreachable until rollback. Use the [three-guest lab](#open-a-session) to follow address changes. Press Ctrl+C to end the disposable session.
 
-The launcher assigns `OPENLEPUS_WAN=eth1` and `OPENLEPUS_LAN=eth0` on this virtual board, disables simulated radios and supplies an ext4 disk at `/dev/vda`. The device has no station, serial command interpreter or upstream DNS provider. It uses the existing static lab subnets. The [routing tests](../tests/e2e/routing.test.mjs) also reverse the two port roles and verify a DHCP lease with a single isolated peer on a socket-only LAN.
+The launcher assigns `OPENLEPUS_WAN=eth1` and `OPENLEPUS_LAN=eth0` on this virtual board, disables simulated radios and supplies an ext4 disk at `/dev/vda`. The device has no station, serial command interpreter or upstream DNS provider. It starts with the static lab subnets. The [routing tests](../tests/e2e/routing.test.mjs) confirm DHCP mode offline and then attach an isolated WAN server. They also reverse the two port roles and verify a DHCP lease with a single isolated peer on a socket-only LAN.
 
 | Direct Linux profile | Programs and provisioning |
 | --- | --- |
@@ -113,6 +113,17 @@ Use the three-guest lab for this exercise. Open the wired settings and start wit
 3. Repeat and confirm through the new management address. The client relay follows the new gateway. After reboot, check that both prefixes and the DHCP range persist. The controlled HTTP origin should see source `192.0.2.3`.
 
 The [routing test](../tests/e2e/routing.test.mjs) also changes the resolver setting, verifies the restored values and checks the DHCP options against [RFC 2132 §3.3](https://www.rfc-editor.org/rfc/rfc2132.html#section-3.3), [§3.5](https://www.rfc-editor.org/rfc/rfc2132.html#section-3.5) and [§3.8](https://www.rfc-editor.org/rfc/rfc2132.html#section-3.8). The lab provides `origin.test` locally. Reaching that name alone cannot demonstrate upstream DNS resolution.
+
+### Verify WAN lease recovery
+
+The automated [WAN test](../tests/e2e/uplink.mjs) boots a separate [upstream peer](../apps/network/uplink_fixture.mbt) on an isolated link. Only this peer resolves `transfer.example.com`. The answer has a 300-second TTL and changes between networks. Both the resolver and the HTTP destination require a default route.
+
+| WAN lease | Default gateway | DNS server | HTTP destination |
+| --- | --- | --- | --- |
+| `192.0.2.40/24` | `192.0.2.1` | `203.0.113.53` | `203.0.113.80` |
+| `198.51.100.60/25` | `198.51.100.1` | `203.0.113.54` | `203.0.113.81` |
+
+The test waits for a renewal, takes the upstream offline and waits for actual expiry. It checks Linux addressing, the default route and the resolver file independently of both dashboards. A downstream client obtains another LAN lease and reaches local management during the outage. After reconnection, a fresh HTTP response identifies both the translated source and the new destination. The test also boots the saved DHCP mode offline and switches back to the saved static configuration.
 
 ## Automated checks
 
@@ -183,7 +194,7 @@ Each run uses a new disk and performs one cold start and one reboot. Set `OPENLE
 | `slot`, `kernel-read`, `kernel-verified`, `archive-read`, `archive-verified`, `handoff` | U-Boot starts checking the factory slot, reads and verifies each payload, then announces `booti`. EFI reports slot selection, kernel read and handoff to the stub, which then reads the archive. Direct Linux skips these markers. |
 | `linux`, `unpack`, `initrd`, `init`, `pid1` | First Linux banner, initramfs unpack start, initrd release, kernel invocation of init and PID 1 ready after early mounts and console setup. Other kernel work can overlap unpacking. |
 | `owner`, `ports`, `settings` | The network controller starts. Port discovery and loading confirmed settings or defaults run concurrently. |
-| `wan`, `route`, `lan`, `policy`, `forwarding-enabled` | WAN setup, default route, LAN setup, packet policy and enabling kernel forwarding complete according to the [wired dependencies](architecture.md#router-startup). |
+| `wan`, `route`, `lan`, `policy`, `forwarding-enabled` | WAN setup, static route selection, LAN setup, packet policy and kernel forwarding follow the [wired dependencies](architecture.md#router-startup). In DHCP mode the route step leaves the port unnumbered until the first accepted lease. |
 | `forwarded`, `dhcp-dns`, `https`, `routing` | The independent client sees a reply. The router reports completion of each listener startup and its wired checkpoint. A successful reply can precede that checkpoint. |
 
 Each [summary](../tests/e2e/forwarding-summary.mjs) shows cumulative times and the interval since the latest listed prerequisite. Parallel intervals overlap. Use the raw per-boot diagnostics to compare other pairs. Repeated runs report nearest-rank p50 and p95 **after** computing each interval within its own boot. Below 20 samples p95 is the maximum. A dash marks missing evidence or reversed receipt order across serial streams. Missing required milestones fail the test. Compare repeated runs on the same path, emulator and host under similar load.

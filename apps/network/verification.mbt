@@ -89,6 +89,45 @@ async fn dns_action(action : String) -> Unit {
 }
 
 ///|
+/// Inspect Linux independently of the owner's published lease.
+async fn report_wan() -> Unit {
+  let wan = discover_ports().wan
+  for kind in ["addr", "route"] {
+    let result = @process.run(
+      "/bin/busybox",
+      ["ip", "-4", kind, "show", "dev", wan],
+      stdout=Collect,
+      accepted_exit_code=c => c == 0,
+    )
+    for line in result.stdout_text().split("\n") {
+      let value = line.trim()
+      if value.has_prefix("inet ") || value.has_prefix("default ") {
+        println("owner: wan \{value}")
+      }
+    }
+  }
+  if @fs.exists(WAN_SERVERS) {
+    for line in @fs.read_text(WAN_SERVERS).split("\n") {
+      if !line.is_empty() {
+        println("owner: wan \{line}")
+      }
+    }
+  }
+  let mut clients = 0
+  for entry in @fs.readdir("/proc") {
+    guard pid_number(entry[:]) is Some(pid) else { continue }
+    let line = @fs.read_text("/proc/" + pid + "/cmdline") catch {
+      err if @async.is_being_cancelled() => raise err
+      _ => continue
+    }
+    if previous_client(line) {
+      clients += 1
+    }
+  }
+  println("owner: wan clients=\{clients}")
+}
+
+///|
 async fn lab_control(point : Checkpoint) -> Unit {
   let path = "/run/owner-action"
   guard @fs.exists(path) else { return }
@@ -97,6 +136,11 @@ async fn lab_control(point : Checkpoint) -> Unit {
     _ => return
   }
   let name = match (action, point) {
+    ("wan-status", Observe) => {
+      @fs.remove(path, allow_missing=true)
+      report_wan()
+      return
+    }
     ("owner-status", Observe) => {
       @fs.remove(path, allow_missing=true)
       report_instances()

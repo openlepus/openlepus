@@ -125,6 +125,8 @@ pub(all) enum Message {
   Reading
   Settings
   WanIp
+  WanDhcp
+  WanSource(@model.UplinkState)
   WanPrefix
   Gateway
   Resolver
@@ -405,6 +407,17 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
     Reading => ("reading", ("正在读取", "Reading…"))
     Settings => ("settings", ("设置", "Settings"))
     WanIp => ("wan_ip", ("外网 IPv4 地址", "WAN IPv4 address"))
+    WanDhcp =>
+      (
+        "wan_dhcp",
+        ("通过 DHCP 获取外网设置", "Obtain WAN settings via DHCP"),
+      )
+    WanSource(Static) => ("wan_static", ("静态", "Static"))
+    WanSource(Waiting) =>
+      ("wan_waiting", ("DHCP · 等待中", "DHCP · Waiting"))
+    WanSource(Bound) => ("wan_bound", ("DHCP · 已获取", "DHCP · Bound"))
+    WanSource(Expired) =>
+      ("wan_expired", ("DHCP · 已失效", "DHCP · Expired"))
     WanPrefix =>
       ("wan_prefix_label", ("外网前缀长度", "WAN prefix length"))
     Gateway => ("gateway", ("上游网关", "Upstream gateway"))

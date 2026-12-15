@@ -41,7 +41,7 @@ async function reportStartup(phases, wired) {
   await appendFile(process.env.GITHUB_STEP_SUMMARY, rows.join("\n") + "\n\n");
 }
 
-export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cpus = routerCpus, forwarding, onLine, wired} = {}) {
+export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cpus = routerCpus, forwarding, onLine, wired, uplink} = {}) {
   const onboard = role === "router" && firmware;
   if (wired) assert(role === "router" && !firmware && !forwarding);
   const args = ["-machine", onboard ? "virt,accel=tcg,acpi=off" : "virt,accel=tcg", "-cpu", "cortex-a57", "-m", onboard ? "512M" : "256M",
@@ -56,6 +56,7 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
   else args.push("-kernel", buildPath("kernel/out/arch/arm64/boot/Image"), "-initrd", role === "router" ? buildPath("admin/router.cpio") : buildPath("lab.cpio"),
     "-append", "console=ttyAMA0 earlycon=pl011,0x09000000 rdinit=/init OPENLEPUS_STATION=verify OPENLEPUS_ROLE=" + role +
       (forwarding && role !== "router" ? " OPENLEPUS_FORWARDING=1" : "") +
+      (uplink && role !== "router" ? " OPENLEPUS_UPLINK=verify" : "") +
       (quick && role === "router" ? " OPENLEPUS_TRIAL=quick" : "") +
       (radios === undefined ? "" : " mac80211_hwsim.radios=" + radios));
   for (const [name, mac] of links) {

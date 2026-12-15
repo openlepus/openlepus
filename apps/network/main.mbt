@@ -45,7 +45,7 @@ fn ping_result(code : Int32, output : String) -> @model.Reachability {
 }
 
 ///|
-async fn monitor(gateway : () -> String) -> Unit {
+async fn monitor(gateway : () -> String?) -> Unit {
   for ;; {
     // A missing clock or a failed publication lets the previous reading
     // expire. Neither failure should take the controller down.
@@ -58,29 +58,31 @@ async fn monitor(gateway : () -> String) -> Unit {
 }
 
 ///|
-async fn probe_gateway(gateway : () -> String) -> Unit {
-  let target = gateway()
+async fn probe_gateway(gateway : () -> String?) -> Unit {
+  guard gateway() is Some(target) else { return }
   let at = @metrics.uptime_seconds()
   let result = @async.with_timeout(2000, () => ping(target)) catch {
     err if @async.is_being_cancelled() => raise err
     _ => Unverified
   }
   // The reader checks the target again when assembling active settings.
-  if target == gateway() {
+  if Some(target) == gateway() {
     @router.publish(Gateway({ target, at, result, }))
   }
 }
 
 ///|
-/// Run only the direct wired owner. No peer roles or DHCP script commands
-/// are dispatched through the device executable.
+/// A device serves only the router and its own WAN client callbacks.
 pub async fn run_device() -> Unit {
   guard @fs.realpath("/proc/1/exe") == "/init" &&
     @fs.realpath("/proc/self/exe") == "/network" &&
     @router.is_router() else {
     fail("wired guest required")
   }
-  router(device_board())
+  match @env.args().get(1) {
+    Some(event) => wan_callback(event)
+    None => router(device_board())
+  }
 }
 
 ///|
@@ -91,6 +93,8 @@ pub async fn run_lab() -> Unit {
     fail("lab guest required")
   }
   match @env.args().get(1) {
+    Some(event) if @env.get_env_var(WAN_CLIENT_ID) is Some(_) =>
+      wan_callback(event)
     Some("bound" | "renew") => bound()
     Some(_) => ()
     None => {

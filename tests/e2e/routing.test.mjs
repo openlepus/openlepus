@@ -9,9 +9,12 @@ import {
   secondAdmin, subscriptionOnReload, wiredServices,
 } from "./router-lab.mjs";
 import { interruptedTrials, serviceReadiness } from "./controller.mjs";
+import { wanLease } from "./uplink.mjs";
 import { buildPath } from "./artifacts.mjs";
 
 assert(!firmware, "Use firmware.test.mjs for EFI and U-Boot");
+
+test("WAN DHCP renewal, expiry and upstream DNS recovery", wanLease);
 
 test("isolated IPv4 routing, authenticated subscriptions and recoverable settings", async t => {
   const dir = await mkdtemp("/tmp/openlepus-links-");
@@ -219,11 +222,12 @@ test("wired device archive excludes peer programs, radio tools and test identiti
     assert(lab.files.includes(name) && !wired.files.includes(name), name);
   }
   // Check linked programs too. A renamed copy of the lab binary must fail.
-  const labControls = ["OPENLEPUS_STATION", "/run/store-fault", "/run/owner-action", "/run/radio-fault"];
+  const labControls = ["OPENLEPUS_STATION", "/run/store-fault", "/run/owner-action", "/run/radio-fault",
+    "OPENLEPUS_UPLINK", "/run/peer-action"];
   for (const [dev, fixture, markers] of [
     ["device-init", "init", [...labControls, "init: commands status restart reboot poweroff"]],
     ["network", "lab", [...labControls, "OPENLEPUS_TRIAL", "OPENLEPUS_FORWARDING",
-      "52:54:00:00:01:01", "origin.test", "wlan1", "relay ready", "wpa_supplicant", "/run/wifi/ap.conf"]],
+      "52:54:00:00:01:01", "origin.test", "transfer.example.com", "wlan1", "relay ready", "wpa_supplicant", "/run/wifi/ap.conf"]],
   ]) {
     const device = await readFile(buildPath("aarch64", dev));
     const development = await readFile(buildPath("aarch64", fixture));
@@ -236,7 +240,7 @@ test("wired device archive excludes peer programs, radio tools and test identiti
   }
 });
 
-test("wired device serves both dashboards without a relay, station or upstream", async t => {
+test("wired device serves both dashboards before its WAN connects", async t => {
   const dir = await mkdtemp("/tmp/openlepus-wired-");
   t.after(() => rm(dir, {recursive:true, force:true}));
   const port = await loopbackPort();
@@ -296,6 +300,29 @@ test("wired device serves both dashboards without a relay, station or upstream",
       return radio?.state === "Absent" && BigInt(radio.at) > BigInt(saved.evidence.radio.at);
     },
   });
+  // Confirm DHCP offline, then exercise the device entry point with a
+  // server on its socket-only WAN. This archive has no /lab executable.
+  if (!await page.locator("#set-dhcp").isVisible()) await page.locator("#wired-toggle").click();
+  await page.locator("#set-dhcp").check();
+  await page.locator("#apply:enabled").click();
+  await router.expect(/^settings pending$/);
+  await page.locator("#confirm:enabled").click();
+  await router.expect(/^settings committed$/);
+  const waiting = await networkOnReload(en);
+  assert.deepEqual(waiting.settings, {...saved.settings, wan_mode:"Dhcp"});
+  assert.deepEqual(waiting.uplink, {state:"Waiting"});
+  const upstream = boot(t, dir, "upstream", [["wan","11:02"]], undefined, {uplink:true});
+  await en.locator("#wan-ip").filter({hasText:"192.0.2.40/24"}).waitFor();
+  await page.locator("#wan-resolver").filter({hasText:"203.0.113.53"}).waitFor();
+  upstream.send("uplink-next");
+  await upstream.expect(/^uplink ready 198\.51\.100\.1$/);
+  const [nak] = await upstream.expect(/DHCPNAK\(eth0\) 192\.0\.2\.40 .*wrong network$/, 150000);
+  t.diagnostic(nak);
+  await en.locator("#wan-ip").filter({hasText:"198.51.100.60/25"}).waitFor({timeout:45000});
+  await page.locator("#wan-resolver").filter({hasText:"203.0.113.54"}).waitFor();
+  const rebound = await networkOnReload(en);
+  assert.equal(rebound.uplink.gateway, "198.51.100.1");
+  assert.deepEqual(rebound.settings, waiting.settings);
 });
 
 test("wired device leases to a single LAN peer with the port roles reversed", async t => {

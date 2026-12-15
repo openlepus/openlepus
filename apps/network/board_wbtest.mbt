@@ -69,6 +69,7 @@ test "recovery reuses matching state and data mounts and refuses conflicts" {
 ///|
 fn alternative_settings() -> @model.Settings {
   {
+    wan_mode: Static,
     wan: "198.51.100.131",
     wan_prefix: 26,
     gateway: "198.51.100.129",

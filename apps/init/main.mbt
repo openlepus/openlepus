@@ -52,6 +52,15 @@ fn lab_switch(path : Bytes, name : StringView) -> Bool {
 ///|
 fn command(line : StringView, pid : Int32, test_owner : Int32) -> Action? {
   match line {
+    "uplink-off" | "uplink-next" | "uplink-first" | "renew-lan" if verification_guest() &&
+      @env.get_env_var("OPENLEPUS_UPLINK") == Some("verify") &&
+      @env.get_env_var("OPENLEPUS_ROLE") ==
+      Some(if line == "renew-lan" { "client" } else { "upstream" }) => {
+      if lab_switch(b"/run/peer-action\x00", line) {
+        println("init: \{line}")
+      }
+      None
+    }
     "store-write"
     | "store-rename"
     | "store-sync"
@@ -67,6 +76,7 @@ fn command(line : StringView, pid : Int32, test_owner : Int32) -> Action? {
     "hold-activation"
     | "hold-rollback"
     | "owner-status"
+    | "wan-status"
     | "pause-lan-dns"
     | "resume-lan-dns"
     | "hide-lan-pid"

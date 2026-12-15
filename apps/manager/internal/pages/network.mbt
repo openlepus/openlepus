@@ -36,11 +36,16 @@ fn interface_card(
 ///|
 fn gateway_details(lang : @ui.Locale) -> Html {
   div("row gateway-details evidence", [
+    el(Span, attrs=[Id(WanSource)], [Text("—")]),
     el(Span, [
       Text(lang.text(GatewayPing) + " "),
       el(Span, attrs=[Id(GatewayTarget), Dir("ltr")], [Text("—")]),
       Text(" · "),
       el(Span, attrs=[Id(GatewayWhen)], [Text(lang.text(Reading))]),
+    ]),
+    el(Span, [
+      Text(lang.text(Resolver) + " "),
+      el(Span, attrs=[Id(WanResolver), Dir("ltr")], [Text("—")]),
     ]),
     el(Span, attrs=[Id(Internet)], [Text(lang.text(InternetUnverified))]),
   ])

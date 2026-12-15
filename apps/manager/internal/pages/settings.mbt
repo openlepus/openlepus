@@ -2,7 +2,11 @@
 fn settings_card(lang : @ui.Locale) -> Html {
   let form = @ui.wired_trial
   let fields = @ui.address_fields().map(field => {
-    el(Label, [
+    let attrs : Array[Attr] = match field {
+      Wan | WanPrefix | Gateway | Resolver => [Class("wan-static")]
+      Lan | LanPrefix | First | Last => []
+    }
+    el(Label, attrs~, [
       Text(lang.text(field.label())),
       Void(Input, [Type("text"), Id(Address(field)), Dir("ltr")]),
     ])
@@ -19,6 +23,10 @@ fn settings_card(lang : @ui.Locale) -> Html {
     el(Span, attrs=[Id(Pool)], [Text("—")]),
     trial_panel(lang, form, [
       el(Span, [Text(lang.text(WiredInfo))]),
+      el(Label, [
+        Void(Input, [Type("checkbox"), Id(SetDhcp)]),
+        Text(lang.text(WanDhcp)),
+      ]),
       div("fields", fields),
       el(Label, [
         Void(Input, [Type("checkbox"), Id(SetHttp)]),

@@ -6,6 +6,7 @@ fn network_fixture() -> @model.NetworkSample {
     storage: None,
     wired_request: None,
     wireless_subnet: None,
+    uplink: None,
     wireless_request: None,
     health: None,
     wireless: None,
@@ -23,6 +24,50 @@ fn network_fixture() -> @model.NetworkSample {
     trial_id: None,
   }
   net
+}
+
+///|
+test "the dashboard does not use the static draft or old gateway reply for a lease" {
+  let base = network_fixture()
+  assert_eq(gateway_view(base, 10UL).target, base.settings.gateway)
+  let settings = { ..base.settings, wan_mode: Dhcp, }
+  let waiting = {
+    ..base,
+    settings,
+    evidence: Some({
+      sampled_at: 10UL,
+      gateway_ping: Some({ target: settings.gateway, result: Reply, at: 10UL, }),
+      internet: Unverified,
+      radio: None,
+      wired_dhcp_epoch: None,
+    }),
+  }
+  let pending = gateway_view(waiting, 10UL)
+  assert_eq(
+    (pending.state, pending.target, pending.resolver),
+    (Waiting, "—", None),
+  )
+  let active = {
+    ..waiting,
+    uplink: settings.lease(
+      { address: "198.51.100.60", prefix: 25, },
+      gateway="198.51.100.1",
+      resolver="203.0.113.54",
+      expires_at=60UL,
+      wireless=None,
+    ),
+  }
+  let view = gateway_view(active, 11UL)
+  assert_eq(view.state, Bound)
+  assert_eq(view.target, "198.51.100.1")
+  assert_eq(view.resolver, Some("203.0.113.54"))
+  assert_eq(view.result, Unverified)
+  let expired = gateway_view(active, 60UL)
+  assert_eq(
+    (expired.state, expired.target, expired.resolver),
+    (Expired, "—", None),
+  )
+  assert_eq(uplink_view(active, 60UL).address, None)
 }
 
 ///|

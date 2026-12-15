@@ -39,19 +39,22 @@ The [network owner](../apps/network/router.mbt) uses a directed acyclic graph (D
 flowchart TD
     Ports[Identify WAN and LAN] --> Setup[Validate settings and disable forwarding]
     State[Mount state and finish any reset] --> Settings[Select confirmed settings or defaults] --> Setup
-    Setup --> WAN[WAN address] --> Route[Default route]
+    Setup --> WAN[Bring up WAN port] --> Route[Apply static route or leave WAN unnumbered]
     Setup --> LAN[LAN address] --> Local[LAN and input policy ready]
     Setup --> Policy[Install packet policy] --> Local
     Local --> DNS[DHCP and DNS] --> Ready[Publish wired settings and checkpoint]
     Local --> HTTPS[HTTPS proxy] --> Ready
     Local --> Forward[Enable forwarding] --> Ready
     Route --> Forward
+    Ready --> Lease[Acquire and renew WAN lease in DHCP mode]
     Ready --> Radio[Radio discovery and station]
     Ready --> Gateway[Gateway probes]
     Ready --> Data[Mount user data on U-Boot]
 ```
 
 The first owner starts with fresh interfaces. A [replacement owner](control-plane.md#controller-interruption) checks existing mounts and reuses the port, listener and address cleanup used for rollback. Each port drops its old addresses before receiving its replacement. A failed activation cannot publish a new trial. The [ordering tests](../apps/network/startup_wbtest.mbt) hold back dependencies and inject failure without relying on wall-clock speed.
+
+The [WAN client](../apps/network/wan_client.mbt) starts discovery after wired readiness. Each BusyBox udhcpc process has its own pipe for [lease events](../apps/network/wan_events.mbt). Only the network owner can apply them. A callback from a retired client has no path into a new client's pipe. The separate LAN peer and simulated station still configure their own interfaces.
 
 Give a new task only the prerequisites it needs. Keep optional work and external replies out of the path to [wired readiness](testing.md#router-startup). Independent processes can use different cores. MoonBit tasks can overlap I/O on one core. CPU work, storage contention and additional required dependencies can still increase startup time. Measure the affected milestone on both single- and multi-core guests.
 

@@ -69,6 +69,10 @@ fn Wired::lan_dns_args(
   self : Wired,
   s : @model.Settings,
 ) -> Array[String] raise {
+  let upstream = match s.wan_mode {
+    Static => "--server=\{s.resolver}@\{self.wan}"
+    Dhcp => "--servers-file=" + WAN_SERVERS
+  }
   dns_args(
     self.lan,
     s.port(Lan),
@@ -76,8 +80,31 @@ fn Wired::lan_dns_args(
     s.last,
     @router.lease_path(),
     LanDns,
-    ["--server=\{s.resolver}@\{self.wan}", ..self.dns_records()],
+    [upstream, ..self.dns_records()],
   )
+}
+
+///|
+const WAN_SERVERS = "/run/wan.servers"
+
+///|
+/// A reload reads only this file and clears cached answers. Do not restart
+/// DHCP, alter the station resolver, or reload on a time-only renewal.
+async fn Wired::set_resolver(
+  self : Wired,
+  resolver : String?,
+  reload~ : Bool,
+) -> Unit {
+  let content = match resolver {
+    Some(ip) => "server=\{ip}@\{self.wan}\n"
+    None => ""
+  }
+  let tmp = WAN_SERVERS + ".tmp"
+  @fs.write_text(tmp, content, permission=0o644)
+  @fs.rename(tmp, WAN_SERVERS)
+  if reload && Daemon::LanDns.pid() is Some(pid) {
+    busy(["kill", "-1", pid])
+  }
 }
 
 ///|

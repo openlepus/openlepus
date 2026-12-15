@@ -57,6 +57,11 @@ fn Wired::rules(self : Wired, s : @model.Settings) -> String raise {
     None => { input: "", forward: "", nat: "", }
   }
   let subnet = s.port(Lan).network()
+  let renewal = if s.wan_mode == Dhcp {
+    "iifname \"\{wan}\" udp sport 67 udp dport 68 accept"
+  } else {
+    ""
+  }
   let deny = if s.allow_http {
     ""
   } else {
@@ -71,6 +76,7 @@ fn Wired::rules(self : Wired, s : @model.Settings) -> String raise {
     $|  type filter hook input priority 0; policy drop;
     $|  iifname "lo" accept
     $|  ct state established,related accept
+    $|  \{renewal}
     $|  iifname "\{lan}" udp dport { 53, 67 } accept
     $|  \{radio.input}
     $|  iifname "\{lan}" ip protocol icmp accept

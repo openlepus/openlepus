@@ -32,7 +32,7 @@ pub fn IPv4Interface::cidr(self : IPv4Interface) -> String {
 ///|
 /// Network byte order makes numeric comparisons work across octet boundaries.
 /// Refuse ambiguous octets and non-unicast addresses before interpolation.
-fn ipv4(text : String) -> UInt32? {
+fn octets(text : String) -> UInt32? {
   guard text.length() <= 15 else { return None }
   let parts = text.split(".").to_array()
   guard parts.length() == 4 else { return None }
@@ -47,9 +47,36 @@ fn ipv4(text : String) -> UInt32? {
     guard n <= 255U && n.to_string() == word.to_owned() else { return None }
     value = (value << 8) | n
   }
+  Some(value)
+}
+
+///|
+fn ipv4(text : String) -> UInt32? {
+  guard octets(text) is Some(value) else { return None }
   let first = value >> 24
   guard first > 0U && first != 127U && first < 224U else { return None }
   Some(value)
+}
+
+///|
+/// Convert a DHCP subnet mask without accepting noncontiguous one bits.
+///
+/// ```mbt check
+/// test {
+///   let wan = @model.IPv4Interface::from_mask("192.0.2.40", "255.255.255.128")
+///   assert_eq(wan.map(ip => ip.cidr()), Some("192.0.2.40/25"))
+/// }
+/// ```
+pub fn IPv4Interface::from_mask(
+  address : String,
+  mask : String,
+) -> IPv4Interface? {
+  guard octets(mask) is Some(bits) else { return None }
+  let port : IPv4Interface = { address, prefix: bits.popcnt(), }
+  guard port.subnet() is Some(subnet) && subnet.mask == bits else {
+    return None
+  }
+  Some(port)
 }
 
 ///|

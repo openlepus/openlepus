@@ -43,7 +43,7 @@ pub async fn configure(
     }
     guard storage_allows(confirm) else { return StorageUnavailable }
     guard is_router() && !changes_blocked() else { return Updating }
-    let { deadline: wired_deadline, trial_id: wired_id, settings: active, } = live.active()
+    let { deadline: wired_deadline, trial_id: wired_id, settings: active, .. } = live.active()
     guard address == Some(active.lan) else { return Reconnect }
     let kind : @model.NetworkKind = match change {
       Confirm(kind, _) => kind

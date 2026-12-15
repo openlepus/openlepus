@@ -1,5 +1,8 @@
 ///|
 async fn upstream() -> Unit {
+  if uplink_fixture() {
+    return uplink_peer()
+  }
   address("eth0", "192.0.2.1/24")
   let server = @http.Server(
     @socket.Addr(@socket.IpAddr("192.0.2.1"), 80),
@@ -68,7 +71,13 @@ async fn client() -> Unit {
       let mut renew = uptime() + 1800
       for ;; {
         @async.sleep(1500)
-        if uptime() >= renew || ping(@fs.read_text("/run/gateway")) != Reply {
+        let requested = uplink_fixture() && @fs.exists("/run/peer-action")
+        if requested {
+          @fs.remove("/run/peer-action")
+        }
+        if requested ||
+          uptime() >= renew ||
+          ping(@fs.read_text("/run/gateway")) != Reply {
           lease(lan)
           renew = uptime() + 1800
         }
@@ -109,10 +118,15 @@ async fn relay() -> Unit {
 
 ///|
 async fn probes() -> Unit {
+  let url = if uplink_fixture() {
+    "http://transfer.example.com/"
+  } else {
+    "http://origin.test/"
+  }
   for ;; {
     let result = @process.run(
       "/bin/busybox",
-      ["wget", "-T", "2", "-qO-", "http://origin.test/"],
+      ["wget", "-T", "2", "-qO-", url],
       stdout=Collect,
     )
     if result.exit_code == 0 {
