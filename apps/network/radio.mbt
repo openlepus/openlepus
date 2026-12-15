@@ -1,4 +1,7 @@
 ///|
+let lab_wireless : @model.IPv4Interface = { address: "10.43.0.1", prefix: 24, }
+
+///|
 let access_point : Daemon = Radio(
   program="hostapd",
   pid_file="/run/wifi/ap.pid",
@@ -37,7 +40,7 @@ async fn prepare_radios() -> Unit {
   }
   Daemon::RadioDns.stop()
   busy(["ip", "addr", "flush", "dev", "wlan0"])
-  address("wlan0", "10.43.0.1/24")
+  address("wlan0", lab_wireless.cidr())
   start_wireless_dns()
 }
 

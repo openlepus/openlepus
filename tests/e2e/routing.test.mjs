@@ -42,7 +42,7 @@ test("isolated IPv4 routing, authenticated subscriptions and recoverable setting
     await checkForms(page, en);
     await wireless(t, page, en);
     await page.setViewportSize({width:1280,height:800});
-    await settings(page,router,client,en);
+    await settings(t, page, router, client, en);
     await page.locator("#wifi-name").filter({hasText:"客厅-Lab"}).waitFor();
     await page.locator("#wifi-clients").filter({hasText:"已关联"}).waitFor();
     await page.screenshot({path:buildPath("router.png"),fullPage:true});
@@ -266,6 +266,12 @@ test("wired device serves both dashboards without a relay, station or upstream",
   // ignores lab serial commands and remains manageable through the LAN.
   router.send("poweroff");
   await page.locator("#wired-toggle").click();
+  // This board has no radio subnet. Give its disconnected WAN an address
+  // that the three-guest lab reserves for the simulated station network.
+  await page.locator("#set-wan").fill("10.43.0.6");
+  await page.locator("#set-wan-prefix").fill("29");
+  await page.locator("#set-gateway").fill("10.43.0.5");
+  await page.locator("#set-resolver").fill("10.43.0.4");
   await page.locator("#set-first").fill("10.42.0.117");
   await page.locator("#apply").click();
   await router.expect(/^settings pending$/);
@@ -275,7 +281,10 @@ test("wired device serves both dashboards without a relay, station or upstream",
   await en.locator("#apply:enabled").waitFor({state:"attached"});
   const {data, socket} = await subscriptionOnReload(en);
   const saved = data["network.status"];
-  assert.equal(saved.settings.first, "10.42.0.117");
+  assert.deepEqual(saved.settings, {...network.settings, first:"10.42.0.117",
+    wan:"10.43.0.6", wan_prefix:29, gateway:"10.43.0.5", resolver:"10.43.0.4"});
+  assert.equal(saved.wan.address, "10.43.0.6/29");
+  assert.equal(saved.lan.address, "10.42.0.1/24");
   assert.equal(saved.deadline, 0);
   assert.equal(saved.evidence.radio.state, "Absent");
   // Observe a new inventory sample even if the save took less than one poll.
@@ -500,6 +509,27 @@ async function stalledController(t, page, en, router, client) {
 }
 
 async function checkForms(page, en) {
+  const {settings, leases} = await networkOnReload(en);
+  const client = leases.find(lease => lease.name === "openlepus-client");
+  assert(client);
+  // Each candidate is sent directly to the service to test admission
+  // independently of the validation in the Wasm client.
+  for (const [changes, code, zh, english] of [
+    [{wan_prefix:26, gateway:"192.0.2.65"}, "wan_gateway",
+      "网关须为外网子网内的另一个可用地址", "Use a different host address in the WAN subnet for the gateway."],
+    [{wan:"10.42.0.201", wan_prefix:28, gateway:"10.42.0.193"}, "network_overlap",
+      "外网、局域网和无线子网不能重叠", "WAN, LAN and wireless subnets must not overlap."],
+    [{wan:"10.43.0.6", wan_prefix:29, gateway:"10.43.0.5"}, "network_overlap",
+      "外网、局域网和无线子网不能重叠", "WAN, LAN and wireless subnets must not overlap."],
+    [{resolver:settings.lan}, "resolver_invalid",
+      "请使用可通过外网访问的上游 DNS 地址", "Use an upstream DNS address reachable through the WAN."],
+    [{lan:client.address, first:"10.42.0.20", last:"10.42.0.29"}, "lease_conflict",
+      "管理地址与已分配的租约冲突", "The management address conflicts with an active lease."],
+  ]) {
+    await localizedError(page, "config", {...settings, ...changes}, 422, code, "zh-CN", zh);
+    await localizedError(en, "config", {...settings, ...changes}, 422, code, "en", english);
+  }
+  // A six-field request from the original dashboard still gets a semantic error.
   const invalid = {wan:"192.0.2.2",gateway:"192.0.2.1",lan:"10.42.0.1",
     first:"10.42.0.1",last:"10.42.0.8",allow_http:true};
   await localizedError(page, "wireless", {enabled:true,ssid:"",password:""}, 422,
@@ -570,28 +600,36 @@ async function switchDuringTrial(view) {
   view.off("request", record);
 }
 
-async function settings(page, router, client, en) {
+async function settings(t, page, router, client, en) {
   const fill = (id, value) => page.locator("#set-" + id).fill(value);
   const apply = () => page.locator("#apply").click();
-  const first = "10.42.0.1/24", second = "10.42.1.1/24";
+  const before = (await networkOnReload(en)).settings;
+  const first = "10.42.0.1/24", second = "172.22.9.1/23";
+  // The client and router share a /23 but belong to different /24s.
+  // A hardcoded /24 in DHCP, the kernel or NAT would break this path.
+  const candidate = {...before, wan:"192.0.2.3", wan_prefix:26,
+    lan:"172.22.9.1", lan_prefix:23, first:"172.22.8.240", last:"172.22.8.249",
+    resolver:"192.0.2.9"};
   const observed = value => page.waitForFunction(ip =>
     document.getElementById("lan-ip").textContent === ip &&
     document.getElementById("status").dataset.state === "fresh", value);
   await observed(first);
   await page.locator("#wired-toggle").click();
   async function change() {
-    await fill("wan","192.0.2.3");
-    await fill("lan","10.42.1.1");
-    await fill("first","10.42.1.30");
-    await fill("last","10.42.1.39");
+    for (const field of ["wan","wan_prefix","lan","lan_prefix","first","last","resolver"]) {
+      await fill(field.replace("_","-"), String(candidate[field]));
+    }
     const response = page.waitForResponse(r => r.url().endsWith("/config"));
     await apply();
     const applied = await response;
+    assert.equal(applied.status(), 202);
     assert.equal(applied.headers()["x-openlepus-code"],"switching");
-    assert.deepEqual(JSON.parse(applied.headers()["x-openlepus-params"]), {address:"10.42.1.1",seconds:"30"});
+    assert.deepEqual(JSON.parse(applied.headers()["x-openlepus-params"]), {address:candidate.lan, seconds:"30"});
     await router.expect(/settings pending/);
-    await client.expect(/lease=10\.42\.1\.3\d .*gateway=10\.42\.1\.1/);
+    const lease = await client.expect(/^lease=172\.22\.8\.24\d mask=255\.255\.254\.0 gateway=172\.22\.9\.1 dns=172\.22\.9\.1$/);
+    t.diagnostic(lease[0]);
     await observed(second);
+    assert.equal(await page.locator("#wan-ip").textContent(),"192.0.2.3/26");
   }
   await page.locator("#set-http").uncheck();
   // Keep one observer on an old sample while the other reloads the live trial.
@@ -604,6 +642,7 @@ async function settings(page, router, client, en) {
   await client.expect(/192\.0\.2\.1.*Connection refused/);
   await router.expect(/^station source=192\.0\.2\.3$/);
   const trial = await networkOnReload(en);
+  assert.deepEqual(trial.settings, {...candidate, allow_http:false});
   assert(trial.deadline > 0);
   router.send("pause-owner");
   await router.expect(/^init: pause-owner pid=/);
@@ -634,12 +673,14 @@ async function settings(page, router, client, en) {
   router.send("resume-owner");
   await router.expect(/settings restored/);
   await observed(first);
+  await client.expect(/^lease=10\.42\.0\.1(?:[0-4]\d|50) mask=255\.255\.255\.0 gateway=10\.42\.0\.1 dns=10\.42\.0\.1$/);
   for (const view of [page, en]) view.off("request", record);
   assert.deepEqual(writes, []);
+  assert.deepEqual((await networkOnReload(en)).settings, before);
   await plot.press("Escape");
   await page.locator("#traffic-when").filter({hasText:"现在"}).waitFor();
   assert.notEqual(await plot.getAttribute("aria-valuetext"), held);
-  await client.expect(/^probe source=192\.0\.2\.2$/);
+  await client.live(/^probe source=192\.0\.2\.2$/);
   await change();
   await switchDuringTrial(en);
   await client.expect(/^probe source=192\.0\.2\.3$/);
@@ -655,11 +696,14 @@ async function settings(page, router, client, en) {
   await page.locator('#status[data-state="fresh"]').waitFor({timeout:60000});
   router.mark("dashboard");
   await router.expect(/station DHCP ready/);
-  await client.expect(/^probe source=192\.0\.2\.3$/);
-  await page.reload();
+  await client.live(/^probe source=192\.0\.2\.3$/);
+  const saved = await networkOnReload(page);
+  assert.deepEqual(saved.settings, candidate);
+  assert.equal(saved.deadline, 0);
   await observed(second);
-  assert.equal(await page.locator("#set-first").inputValue(),"10.42.1.30");
-  assert.equal(await page.locator("#wan-ip").textContent(),"192.0.2.3/24");
+  assert.equal(await page.locator("#set-first").inputValue(), candidate.first);
+  assert.equal(await page.locator("#set-resolver").inputValue(), candidate.resolver);
+  assert.equal(await page.locator("#wan-ip").textContent(),"192.0.2.3/26");
 }
 
 async function mobileOverview(page) {

@@ -131,6 +131,64 @@ async function dashboard(t, browser, language, {radioOnly = false, fixedTime} = 
     resume: () => send("snapshot", topics)};
 }
 
+test("wired IPv4 drafts validate locally and survive live lease changes", async t => {
+  const browser = await chromium.launch({channel:"chrome"});
+  t.after(() => browser.close());
+  for (const lang of ["zh-CN", "en"]) {
+    await t.test(lang, async t => {
+      const {page, network, push} = await dashboard(t, browser, lang);
+      const en = lang === "en";
+      const field = id => page.locator("#set-" + id);
+      const fill = (id, text) => field(id).fill(text);
+      const invalid = async (zh, english) => {
+        // dashboard() rejects any POST. The device never sees an invalid draft.
+        await page.locator("#apply").click();
+        assert.equal(await page.locator("#result").textContent(), en ? english : zh);
+        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      };
+      await page.locator("#wired-toggle").click();
+      // The initial fixture is a six-field settings record from an older image.
+      assert.equal(await field("wan-prefix").inputValue(), "24");
+      assert.equal(await field("lan-prefix").inputValue(), "24");
+      assert.equal(await field("resolver").inputValue(), network.settings.gateway);
+      for (const [width, colorScheme] of [[320,"dark"], [1024,"light"]]) {
+        await page.setViewportSize({width,height:844});
+        await page.emulateMedia({colorScheme});
+        for (const id of ["lan-prefix","wan-prefix","resolver"]) {
+          const input = field(id);
+          assert(await input.isVisible());
+          assert(await input.evaluate(el => el.labels[0].textContent.trim().length > 0));
+        }
+        await fill("wan-prefix", "31");
+        await invalid("外网前缀长度须为 1 至 30 的整数", "Enter a WAN prefix length from 1 to 30.");
+        await fill("wan-prefix", "26");
+        await fill("gateway", "192.0.2.65");
+        await invalid("网关须为外网子网内的另一个可用地址", "Use a different host address in the WAN subnet for the gateway.");
+        await fill("gateway", "192.0.2.1");
+        await fill("lan-prefix", "0");
+        await invalid("局域网前缀长度须为 1 至 30 的整数", "Enter a LAN prefix length from 1 to 30.");
+        await fill("lan-prefix", "23");
+        await fill("resolver", "10.42.1.2");
+        await invalid("请使用可通过外网访问的上游 DNS 地址", "Use an upstream DNS address reachable through the WAN.");
+        await fill("resolver", "192.0.2.9");
+      }
+      await fill("wan", "10.42.1.3");
+      await fill("gateway", "10.42.1.1");
+      await invalid("外网、局域网和无线子网不能重叠", "WAN, LAN and wireless subnets must not overlap.");
+      await fill("wan", "192.0.2.3");
+      await fill("gateway", "192.0.2.1");
+      await fill("lan", "10.42.0.90");
+      network.leases = [{name:"new", address:"10.42.0.90", mac:"02:00:00:00:00:90", expires:"130"}];
+      push();
+      await page.locator("#leases").filter({hasText:"10.42.0.90"}).waitFor();
+      assert(await field("lan").evaluate(el => document.activeElement === el));
+      assert.equal(await field("lan-prefix").inputValue(), "23");
+      assert.equal(await field("resolver").inputValue(), "192.0.2.9");
+      await invalid("管理地址与已分配的租约冲突", "The management address conflicts with an active lease.");
+    });
+  }
+});
+
 test("network observations use the device clocks and preserve unknown results", async t => {
   const browser = await chromium.launch({channel:"chrome"});
   t.after(() => browser.close());

@@ -29,8 +29,14 @@ priv struct Wired {
 
 ///|
 priv struct LabServices {
+  wireless_subnet : @model.IPv4Interface
   dns_records : () -> Array[String]
-  radio_rules : (String) -> RadioRules
+  radio_rules : (String) -> RadioRules raise
+}
+
+///|
+fn Wired::wireless_subnet(self : Wired) -> @model.IPv4Interface? {
+  self.fixture.map(lab => lab.wireless_subnet)
 }
 
 ///|
@@ -203,6 +209,7 @@ fn lab_ports(wan : String, lan : String) -> Wired {
     wan,
     lan,
     fixture: Some({
+      wireless_subnet: lab_wireless,
       dns_records: lab_dns_records,
       radio_rules: lab_radio_rules,
     }),

@@ -6,10 +6,27 @@ pub(all) enum Event {
   Wired(@model.Settings, deadline~ : Int32, trial_id~ : String?)
   Wireless(@model.WirelessStatus?, @model.RadioObservation)
   Gateway(@model.GatewayPing)
-  Ports(wan~ : String, lan~ : String)
+  Ports(wan~ : String, lan~ : String, wireless_subnet~ : @model.IPv4Interface?)
   Health(@model.NetworkKind, Array[@model.ServiceStatus])
   Storage(@model.NetworkKind, @model.StorageState)
   SystemConfirmed
+}
+
+///|
+/// Port roles and per-board reservations are established before the first
+/// checkpoint, including on a wired device without a wireless interface.
+#derive(ToJson, FromJson)
+priv struct Ports {
+  wan : String
+  lan : String
+  wireless_subnet : @model.IPv4Interface?
+}
+
+///|
+async fn State::ports(self : State) -> Ports {
+  @json.from_json(
+    @json.parse(@fs.read_text(self.path(Ports)), reject_duplicate_keys=true),
+  )
 }
 
 ///|
@@ -108,7 +125,10 @@ async fn State::publish(self : State, event : Event) -> Unit {
       }
       (record, @json.ToJson::to_json(status).stringify())
     }
-    Ports(wan~, lan~) => (Ports, "\{wan} \{lan}")
+    Ports(wan~, lan~, wireless_subnet~) => {
+      let ports : Ports = { wan, lan, wireless_subnet, }
+      (Ports, @json.to_json(ports).stringify())
+    }
     Health(kind, values) => {
       let record : Record = match kind {
         Wired => WiredHealth

@@ -50,7 +50,7 @@ fn wireless_checks() -> Checks[@model.WirelessSettings] {
         @control.Reconciler(
           observe=s => {
             if s.enabled {
-              Daemon::RadioDns.dns_status("10.43.0.1")
+              Daemon::RadioDns.dns_status(lab_wireless.address)
             } else {
               Disabled
             }

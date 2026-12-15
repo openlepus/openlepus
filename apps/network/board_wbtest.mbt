@@ -67,21 +67,31 @@ test "recovery reuses matching state and data mounts and refuses conflicts" {
 }
 
 ///|
+fn alternative_settings() -> @model.Settings {
+  {
+    wan: "198.51.100.131",
+    wan_prefix: 26,
+    gateway: "198.51.100.129",
+    resolver: "203.0.113.53",
+    lan: "172.22.9.1",
+    lan_prefix: 23,
+    first: "172.22.8.240",
+    last: "172.22.8.249",
+    allow_http: false,
+  }
+}
+
+///|
 test "wired policy stays independent of radio and origin across settings changes" {
   let direct = wired_ports(Some("eth1"), Some("eth0"))
   let lab = lab_ports("eth1", "eth0")
   assert_true(direct.dns_records().is_empty())
   assert_true(lab.dns_records().contains("--host-record=origin.test,192.0.2.1"))
   let initial = @model.Settings::initial()
-  let changed = {
-    ..initial,
-    lan: "10.42.1.1",
-    first: "10.42.1.100",
-    last: "10.42.1.150",
-    allow_http: false,
-  }
+  let changed = alternative_settings()
   for s in [initial, changed, initial] {
-    assert_true(s.problem() is None)
+    let subnet = if s == initial { "10.42.0.0/24" } else { "172.22.8.0/23" }
+    assert_true(s.problem(wireless=lab.wireless_subnet()) is None)
     let wired = direct.rules(s)
     let simulated = lab.rules(s)
     for rules in [wired, simulated] {
@@ -90,12 +100,43 @@ test "wired policy stays independent of radio and origin across settings changes
           "iifname \"eth0\" ip daddr \{s.lan} tcp dport { 53, 443 } accept",
         ),
       )
-      assert_true(rules.contains("iifname \"eth0\" oifname \"eth1\""))
+      assert_true(
+        rules.contains(
+          "iifname \"eth0\" oifname \"eth1\" ip saddr \{subnet} accept",
+        ),
+      )
+      assert_true(
+        rules.contains("oifname \"eth1\" ip saddr \{subnet} masquerade"),
+      )
       assert_eq(rules.contains("tcp dport 80 reject"), !s.allow_http)
     }
     for marker in ["wlan0", "10.43.", "192.0.2.1"] {
       assert_false(wired.contains(marker))
       assert_true(simulated.contains(marker))
     }
+  }
+}
+
+///|
+test "DNS uses the WAN resolver while DHCP advertises the LAN mask and router" {
+  let direct = wired_ports(Some("eth1"), Some("eth0"))
+  let lab = lab_ports("eth1", "eth0")
+  assert_eq(direct.wireless_subnet(), None)
+  assert_eq(lab.wireless_subnet(), Some(lab_wireless))
+  let candidate = alternative_settings()
+  for board in [direct, lab] {
+    let args = board.lan_dns_args(candidate)
+    for
+      option in [
+        "--interface=eth0", "--no-resolv", "--server=203.0.113.53@eth1", "--dhcp-range=172.22.8.240,172.22.8.249,255.255.254.0,1h",
+        "--dhcp-option=3,172.22.9.1", "--dhcp-option=6,172.22.9.1", "--txt-record=ready.openlepus.test,wired",
+      ] {
+      assert_true(args.contains(option))
+    }
+    assert_eq(
+      args.contains("--host-record=origin.test,192.0.2.1"),
+      board.fixture is Some(_),
+    )
+    assert_false(args.contains("--dhcp-option=6,203.0.113.53"))
   }
 }

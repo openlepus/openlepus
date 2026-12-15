@@ -35,16 +35,17 @@ priv struct RadioRules {
 }
 
 ///|
-fn lab_radio_rules(wan : String) -> RadioRules {
+fn lab_radio_rules(wan : String) -> RadioRules raise {
+  let subnet = lab_wireless.network()
   let input =
     $|iifname "wlan0" tcp dport 443 reject
     $|iifname "wlan0" udp dport { 53, 67 } accept
-    $|iifname "wlan0" ip daddr 10.43.0.1 tcp dport 53 accept
+    $|iifname "wlan0" ip daddr \{lab_wireless.address} tcp dport 53 accept
   let forward =
-    $|iifname "wlan0" oifname "\{wan}" ip saddr 10.43.0.0/24 ip daddr 192.0.2.1 tcp dport 80 accept
+    $|iifname "wlan0" oifname "\{wan}" ip saddr \{subnet} ip daddr 192.0.2.1 tcp dport 80 accept
     $|iifname "\{wan}" oifname "wlan0" ct state established,related accept
   let nat =
-    $|oifname "\{wan}" ip saddr 10.43.0.0/24 masquerade
+    $|oifname "\{wan}" ip saddr \{subnet} masquerade
   { input, forward, nat, }
 }
 
@@ -55,9 +56,7 @@ fn Wired::rules(self : Wired, s : @model.Settings) -> String raise {
     Some(lab) => (lab.radio_rules)(wan)
     None => { input: "", forward: "", nat: "", }
   }
-  guard s.lan.split(".").to_array() is ["10", "42", subnet, _] else {
-    fail("invalid LAN")
-  }
+  let subnet = s.port(Lan).network()
   let deny = if s.allow_http {
     ""
   } else {
@@ -81,13 +80,13 @@ fn Wired::rules(self : Wired, s : @model.Settings) -> String raise {
     $|  type filter hook forward priority 0; policy drop;
     $|  \{radio.forward}
     $|  \{deny}
-    $|  iifname "\{lan}" oifname "\{wan}" ip saddr 10.42.\{subnet}.0/24 accept
+    $|  iifname "\{lan}" oifname "\{wan}" ip saddr \{subnet} accept
     $|  iifname "\{wan}" oifname "\{lan}" ct state established,related accept
     $| }
     $| chain postrouting {
     $|  type nat hook postrouting priority 100;
     $|  \{radio.nat}
-    $|  oifname "\{wan}" ip saddr 10.42.\{subnet}.0/24 masquerade
+    $|  oifname "\{wan}" ip saddr \{subnet} masquerade
     $| }
     $|}
   rules + "\n"

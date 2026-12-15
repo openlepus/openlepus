@@ -1,4 +1,21 @@
 ///|
+async test "a manager can reconstruct port roles and reservations independently of the radio" {
+  let root = @fs.tmpdir(prefix="openlepus-ports")
+  defer @fs.remove(root, recursive=true)
+  let state = State(root)
+  let reader = State(root)
+  let wireless : @model.IPv4Interface = { address: "10.43.0.1", prefix: 24, }
+  for wireless_subnet in [Some(wireless), None] {
+    state.publish(Ports(wan="eth1", lan="eth0", wireless_subnet~))
+    let board = reader.ports()
+    assert_eq(
+      (board.wan, board.lan, board.wireless_subnet),
+      ("eth1", "eth0", wireless_subnet),
+    )
+  }
+}
+
+///|
 async test "atomic public status wakes a watcher but private requests and repeats do not" {
   let root = @fs.tmpdir(prefix="openlepus-state")
   defer @fs.remove(root, recursive=true)

@@ -210,6 +210,7 @@ fn network_sample() -> @model.NetworkSample {
   {
     controller: Some(Current),
     wired_request: None,
+    wireless_subnet: None,
     storage: None,
     wireless_request: None,
     health: Some([

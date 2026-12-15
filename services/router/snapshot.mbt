@@ -48,8 +48,11 @@ fn parse_leases(lines : Array[String]) -> Array[@model.Lease] raise {
 }
 
 ///|
-async fn leases() -> Array[@model.Lease] {
-  parse_leases(@fs.read_lines(lease_path()))
+/// Read the authoritative table both on admission and after the owner
+/// has stopped DHCP. A lease can be granted while the request is queued.
+pub async fn lease_conflict(settings : @model.Settings) -> Bool {
+  let leases = parse_leases(@fs.read_lines(lease_path()))
+  settings.lease_conflict(leases, Some(@env.now() / 1000UL))
 }
 
 ///|
@@ -104,9 +107,7 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
   // Read authority first. A recovery during this read must not endorse
   // records we fetched before the owner's new checkpoint.
   let controller = live.controller()
-  guard @fs.read_text(live.path(Ports)).split(" ").to_array() is [wan, lan] else {
-    return None
-  }
+  let { wan, lan, wireless_subnet, } = live.ports()
   let { deadline, settings, trial_id, } = live.active()
   let record = Some(live.radio()) catch {
     err if @async.is_being_cancelled() => raise err
@@ -131,8 +132,7 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
   let (evidence, radio) = radio_snapshot(
     observations, status, controller, wireless_request,
   )
-  let wan = wan.to_owned()
-  let port = counters(wan, settings.wan + "/24")
+  let port = counters(wan, settings.port(Wan).cidr())
   let sample = @metrics.wan_counters(wan, port)
   let state : @model.NetworkSample = {
     controller,
@@ -140,6 +140,7 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
     wired_request: wired.queued(deadline),
     wireless_request,
     health,
+    wireless_subnet,
     wireless: radio,
     release: if slot() is Some(_) {
       Some(@fs.read_text("/etc/release").trim().to_owned())
@@ -150,7 +151,7 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
     trial: trial_boot(),
     wan: port,
     traffic: None,
-    lan: counters(lan.to_owned(), settings.lan + "/24"),
+    lan: counters(lan, settings.port(Lan).cidr()),
     online: controller == Some(Current) &&
     evidence.gateway(settings.gateway, evidence.sampled_at).0 == Reply,
     evidence: Some(evidence),

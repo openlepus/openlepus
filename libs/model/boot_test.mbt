@@ -37,7 +37,14 @@ test "network snapshots from before health reporting remain readable" {
     "lan": port,
     "online": true,
     "leases": [],
-    "settings": @json.ToJson::to_json(@model.Settings::initial()),
+    "settings": {
+      "wan": "192.0.2.2",
+      "gateway": "192.0.2.1",
+      "lan": "10.42.0.1",
+      "first": "10.42.0.100",
+      "last": "10.42.0.150",
+      "allow_http": true,
+    },
     "deadline": 0,
   }
   let status : @model.NetworkSample = @json.from_json(previous)
@@ -47,6 +54,8 @@ test "network snapshots from before health reporting remain readable" {
   assert_eq(status.health, None)
   assert_eq(status.traffic, None)
   assert_eq(status.wireless, None)
+  assert_eq(status.wireless_subnet, None)
+  assert_eq(status.settings, @model.Settings::initial())
   assert_eq(status.slot, Some(Recovery))
   for controller in [None, Some(@model.ControllerState::Current), Some(Stale)] {
     let values : @model.Values = {

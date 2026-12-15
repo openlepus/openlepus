@@ -125,8 +125,11 @@ pub(all) enum Message {
   Reading
   Settings
   WanIp
+  WanPrefix
   Gateway
+  Resolver
   LanIp
+  LanPrefix
   PoolStart
   PoolEnd
   Wired
@@ -401,9 +404,14 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
     Leases => ("leases", ("有线 DHCP 租约", "Wired DHCP leases"))
     Reading => ("reading", ("正在读取", "Reading…"))
     Settings => ("settings", ("设置", "Settings"))
-    WanIp => ("wan_ip", ("外网地址 /24", "WAN address /24"))
+    WanIp => ("wan_ip", ("外网 IPv4 地址", "WAN IPv4 address"))
+    WanPrefix =>
+      ("wan_prefix_label", ("外网前缀长度", "WAN prefix length"))
     Gateway => ("gateway", ("上游网关", "Upstream gateway"))
-    LanIp => ("lan_ip", ("管理地址 /24", "Management address /24"))
+    Resolver => ("resolver", ("上游 DNS 地址", "Upstream DNS address"))
+    LanIp => ("lan_ip", ("局域网管理地址", "LAN management address"))
+    LanPrefix =>
+      ("lan_prefix_label", ("局域网前缀长度", "LAN prefix length"))
     PoolStart => ("pool_start", ("地址池起点", "Pool start"))
     PoolEnd => ("pool_end", ("地址池终点", "Pool end"))
     Wired => ("wired", ("有线网络", "Wired network"))
@@ -413,8 +421,8 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
       (
         "wired_info",
         (
-          "外网 192.0.2.0/24 · 局域网 10.42.x.0/24。应用后请在 \{@model.NETWORK_TRIAL_SECONDS} 秒内通过新地址确认，否则自动恢复。",
-          "WAN 192.0.2.0/24 · LAN 10.42.x.0/24. Confirm at the new address within \{@model.NETWORK_TRIAL_SECONDS} seconds or changes will revert.",
+          "局域网设备通过 DHCP 获取网关和 DNS，均指向管理地址。试用后请在 \{@model.NETWORK_TRIAL_SECONDS} 秒内通过新管理地址确认，否则自动恢复。",
+          "DHCP clients use the management address for their gateway and DNS. Confirm at the new address within \{@model.NETWORK_TRIAL_SECONDS} seconds or changes will revert.",
         ),
       )
     AllowHttp =>
@@ -622,28 +630,56 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
       (
         "wan_range",
         (
-          "外网地址与网关须在 192.0.2.0/24 内", "The WAN address and gateway must be in 192.0.2.0/24.",
+          "请使用外网子网内可用的 IPv4 主机地址", "Use a valid host IPv4 address in the WAN subnet.",
+        ),
+      )
+    Problem(WanPrefix) =>
+      (
+        "wan_prefix",
+        (
+          "外网前缀长度须为 1 至 30 的整数", "Enter a WAN prefix length from 1 to 30.",
         ),
       )
     Problem(WanGateway) =>
       (
         "wan_gateway",
         (
-          "外网地址不能与网关相同", "The WAN address must differ from the gateway.",
+          "网关须为外网子网内的另一个可用地址", "Use a different host address in the WAN subnet for the gateway.",
         ),
       )
     Problem(LanRange) =>
       (
         "lan_range",
         (
-          "局域网地址须为 10.42.x.1 至 10.42.x.254", "Use a LAN address between 10.42.x.1 and 10.42.x.254.",
+          "请使用局域网子网内可用的 IPv4 主机地址", "Use a valid host IPv4 address in the LAN subnet.",
+        ),
+      )
+    Problem(LanPrefix) =>
+      (
+        "lan_prefix",
+        (
+          "局域网前缀长度须为 1 至 30 的整数", "Enter a LAN prefix length from 1 to 30.",
+        ),
+      )
+    Problem(NetworkOverlap) =>
+      (
+        "network_overlap",
+        (
+          "外网、局域网和无线子网不能重叠", "WAN, LAN and wireless subnets must not overlap.",
+        ),
+      )
+    Problem(ResolverInvalid) =>
+      (
+        "resolver_invalid",
+        (
+          "请使用可通过外网访问的上游 DNS 地址", "Use an upstream DNS address reachable through the WAN.",
         ),
       )
     Problem(PoolSubnet) =>
       (
         "pool_subnet",
         (
-          "地址池必须与局域网地址处于同一 /24 子网", "The pool must be in the same /24 subnet as the LAN address.",
+          "地址池须在局域网子网的可用地址范围内", "Use only host addresses in the LAN subnet for the DHCP pool.",
         ),
       )
     Problem(PoolOrder) =>

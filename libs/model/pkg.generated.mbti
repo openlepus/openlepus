@@ -111,6 +111,21 @@ pub(all) struct GatewayPing {
 }
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct IPv4Interface {
+  address : String
+  prefix : Int32
+}
+pub fn IPv4Interface::cidr(Self) -> String
+pub fn IPv4Interface::netmask(Self) -> String raise
+pub fn IPv4Interface::network(Self) -> String raise
+
+#derive(Eq, @debug.Debug)
+pub(all) enum InterfaceRole {
+  Wan
+  Lan
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct Lease {
   name : String
   mac : String
@@ -169,6 +184,7 @@ pub(all) struct NetworkSample {
   wired_request : TrialAction?
   wireless_request : TrialAction?
   health : Array[ServiceStatus]?
+  wireless_subnet : IPv4Interface?
   wireless : WirelessStatus?
   release : String?
   slot : BootSlot?
@@ -239,11 +255,14 @@ pub(all) struct ServiceStatus {
   repairs : UInt64
 }
 
-#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+#derive(Eq, @debug.Debug, @json.ToJson)
 pub(all) struct Settings {
   wan : String
+  wan_prefix : Int32
   gateway : String
+  resolver : String
   lan : String
+  lan_prefix : Int32
   first : String
   last : String
   allow_http : Bool
@@ -251,13 +270,20 @@ pub(all) struct Settings {
 pub fn Settings::decode(String) -> Self raise
 pub fn Settings::encode(Self) -> String
 pub fn Settings::initial() -> Self
-pub fn Settings::problem(Self) -> SettingsProblem?
+pub fn Settings::lease_conflict(Self, Array[Lease], UInt64?) -> Bool
+pub fn Settings::port(Self, InterfaceRole) -> IPv4Interface
+pub fn Settings::problem(Self, wireless? : IPv4Interface?) -> SettingsProblem?
+pub impl @json.FromJson for Settings
 
 #derive(Eq, @debug.Debug)
 pub(all) enum SettingsProblem {
   WanRange
+  WanPrefix
   WanGateway
   LanRange
+  LanPrefix
+  NetworkOverlap
+  ResolverInvalid
   PoolSubnet
   PoolOrder
   PoolConflict

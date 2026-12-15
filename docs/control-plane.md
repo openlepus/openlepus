@@ -33,6 +33,14 @@ An operator can edit a draft without changing the device. A successful apply req
 
 Wired and wireless changes have independent [30-second windows](../libs/model/settings.mbt). The isolated quick test shortens these windows explicitly. Each activation publishes a fresh `trial_id` with its deadline. The dashboard sends both fields in a JSON object. The manager and the owner each check the pair. A deadline alone cannot confirm a trial, even when it matches the current clock. The device rechecks expiry after the radio probe. An HTTP 202 acknowledges admission, and the next snapshot reports the result.
 
+### Wired IPv4 changes
+
+The board assigns the WAN and LAN ports. The [settings model](../libs/model/settings.mbt) pairs each IPv4 address with a prefix length. The browser and the service check the candidate against the connected subnets and DHCP leases. The gateway must be another usable address on the WAN. The LAN pool must fit its subnet and exclude the management address. A board that reserves a wireless subnet keeps it reserved while the AP is disabled.
+
+The [wired controller](../apps/network/wired.mbt) applies both addresses, the route, forwarding policy, DHCP range, DNS settings and HTTPS listener as one trial. The LAN advertises the router as gateway and DNS server. The upstream resolver is a separate setting. Reconnect at the proposed management address to confirm. Failure or expiry restores the previous plan, including the old management listener.
+
+When reading a saved six-field record, the new image uses the original /24 prefixes and the saved gateway as the upstream resolver. The next confirmed save includes both prefix lengths and the resolver. A partially specified new record is invalid. Older images that only understand the six-field format cannot read the extended record.
+
 ### Controller interruption
 
 Init [supervises](../apps/init/supervisor.mbt) the manager and network owner separately. It waits for the exact child to exit before starting a replacement. Repeated early exits back off from two to eight seconds. A suspended owner keeps its PID and its trial deadline. The manager disables writes when progress expires. Restarting only the manager leaves network services and trials running.

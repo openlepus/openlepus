@@ -1,4 +1,39 @@
 ///|
+async test "legacy settings survive an expired IPv4 trial until the entire new plan is confirmed" {
+  let root = @fs.tmpdir(prefix="openlepus-upgrade")
+  defer @fs.remove(root, recursive=true)
+  let store = { ..wired_store, root, }
+  let legacy =
+    #|{"wan":"192.0.2.7","gateway":"192.0.2.6","lan":"10.42.3.1","first":"10.42.3.110","last":"10.42.3.140","allow_http":true}
+  @fs.write_text(store.path(), legacy)
+  guard store.read() is (Some(confirmed), false) else {
+    fail("lost previous plan")
+  }
+  assert_eq(confirmed.port(Wan).cidr(), "192.0.2.7/24")
+  assert_eq(confirmed.port(Lan).cidr(), "10.42.3.1/24")
+  assert_eq(confirmed.resolver, "192.0.2.6")
+  let owner = Persistence::new(store, confirmed, false)
+  let candidate = alternative_settings()
+  let applied = []
+  owner.begin(candidate, uptime())
+  assert_eq(
+    owner.advance(confirm=(_, _, _) => false, apply=value => applied.push(value)),
+    Restore(confirmed),
+  )
+  assert_eq(applied, [confirmed])
+  assert_eq(owner.trial.status(), (confirmed, 0))
+  assert_eq(@fs.read_text(store.path()), legacy)
+  owner.begin(candidate, uptime() + @model.NETWORK_TRIAL_SECONDS)
+  assert_eq(
+    owner.advance(confirm=(_, _, _) => true, apply=_ => {
+      fail("unexpected rollback")
+    }),
+    Persist(candidate),
+  )
+  assert_eq(store.read(), (Some(candidate), false))
+}
+
+///|
 async test "failed writes preserve the confirmed record and allow a later save" {
   let root = @fs.tmpdir(prefix="openlepus-store")
   defer @fs.remove(root, recursive=true)

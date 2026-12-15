@@ -28,8 +28,12 @@ test "typed messages preserve literal values, external codes and both languages"
   for
     (problem, code) in [
       (@model.SettingsProblem::WanRange, "wan_range"),
+      (WanPrefix, "wan_prefix"),
       (WanGateway, "wan_gateway"),
       (LanRange, "lan_range"),
+      (LanPrefix, "lan_prefix"),
+      (NetworkOverlap, "network_overlap"),
+      (ResolverInvalid, "resolver_invalid"),
       (PoolSubnet, "pool_subnet"),
       (PoolOrder, "pool_order"),
       (PoolConflict, "pool_conflict"),

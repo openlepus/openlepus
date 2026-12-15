@@ -35,6 +35,36 @@ let trial : Ref[WiredReview] = Ref(Unknown)
 let switching : Ref[Bool] = Ref(false)
 
 ///|
+/// Keep incomplete drafts editable. A non-canonical value becomes an invalid
+/// prefix for the same localized validation as a submitted integer.
+fn prefix_length(input : String) -> Int32 {
+  guard input.length() <= 2 && input.iter().all(c => c.is_ascii_digit()) else {
+    return 0
+  }
+  let n = @string.parse_int(input, radix=10) catch { _ => return 0 }
+  if n.to_string() == input {
+    n
+  } else {
+    0
+  }
+}
+
+///|
+fn wired_problem(
+  settings : @model.Settings,
+  network : @model.NetworkSample,
+) -> @ui.Message? {
+  if settings.problem(wireless=network.wireless_subnet) is Some(problem) {
+    return Some(Problem(problem))
+  }
+  let epoch = network.evidence.bind(evidence => evidence.wired_dhcp_epoch)
+  if settings.lease_conflict(network.leases, epoch) {
+    return Some(LeaseConflict)
+  }
+  None
+}
+
+///|
 fn bind_settings() -> Unit {
   bind_trial(
     @ui.wired_trial,
@@ -50,14 +80,20 @@ fn bind_settings() -> Unit {
     apply=() => {
       let s : @model.Settings = {
         wan: value(Address(Wan)),
+        wan_prefix: prefix_length(value(Address(WanPrefix))),
         gateway: value(Address(Gateway)),
+        resolver: value(Address(Resolver)),
         lan: value(Address(Lan)),
+        lan_prefix: prefix_length(value(Address(LanPrefix))),
         first: value(Address(First)),
         last: value(Address(Last)),
         allow_http: checked(SetHttp),
       }
-      if s.problem() is Some(error) {
-        text(@ui.wired_trial.result, tr(Problem(error)))
+      guard readings.sample.get() is Some({ network: Some(network), .. }) else {
+        return
+      }
+      if wired_problem(s, network) is Some(error) {
+        text(@ui.wired_trial.result, tr(error))
         return
       }
       switching.val = true

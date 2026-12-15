@@ -43,37 +43,60 @@ async fn start_wired(run : async (WiredStep) -> Unit) -> Unit {
 }
 
 ///|
+priv enum Activation {
+  Boot
+  Trial
+  Restore
+}
+
+///|
 async fn Wired::activate(
   self : Wired,
   s : @model.Settings,
-  boot~ : Bool = false,
+  mode : Activation,
 ) -> Unit {
-  guard s.problem() is None else { fail("invalid settings") }
+  guard s.problem(wireless=self.wireless_subnet()) is None else {
+    fail("invalid settings")
+  }
   // Only the initial boot can assume fresh VirtIO ports and no daemons.
   // A replacement owner or rollback retires the previous listeners first.
-  if !boot {
+  if mode is (Trial | Restore) {
     Daemon::Proxy.stop()
     Daemon::LanDns.stop()
+    if mode is Trial && @router.lease_conflict(s) {
+      fail("management address leased during admission")
+    }
   }
   @fs.write_text(IP_FORWARD, "0\n")
-  async fn configure(dev : String, ip : String) -> Unit {
-    if !boot {
-      busy(["ip", "addr", "flush", "dev", dev])
-    }
-    address(dev, ip + "/24")
+  if mode is (Trial | Restore) {
+    // A previous connected route may belong to the other port in the new
+    // plan. Remove both old addresses before installing either new one.
+    @async.with_task_group(group => {
+      group.spawn_bg(() => busy(["ip", "addr", "flush", "dev", self.wan]))
+      busy(["ip", "addr", "flush", "dev", self.lan])
+    })
   }
   start_wired(step => {
     match step {
-      WanAddress => configure(self.wan, s.wan)
-      LanAddress => configure(self.lan, s.lan)
+      WanAddress => address(self.wan, s.port(Wan).cidr())
+      LanAddress => address(self.lan, s.port(Lan).cidr())
       Policy => self.install_policy(s)
       DefaultRoute =>
-        busy(["ip", "route", "replace", "default", "via", s.gateway])
+        busy([
+          "ip",
+          "route",
+          "replace",
+          "default",
+          "via",
+          s.gateway,
+          "dev",
+          self.wan,
+        ])
       DhcpDns => self.start_lan_dns(s)
       Https => start_proxy(s)
       Forward => @fs.write_text(IP_FORWARD, "1\n")
     }
-    if boot {
+    if mode is Boot {
       println("startup \{step.milestone()}")
     }
   })
