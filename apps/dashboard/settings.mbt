@@ -78,19 +78,29 @@ fn bind_settings() -> Unit {
     },
     toggle=() => toggle_editor(Wired),
     apply=() => {
+      guard readings.sample.get() is Some({ network: Some(network), .. }) else {
+        return
+      }
+      // Never persist a hidden, incomplete static draft or the observed lease.
+      let base = if checked(SetDhcp) {
+        { ..network.settings, wan_mode: Dhcp, }
+      } else {
+        {
+          ..network.settings,
+          wan_mode: Static,
+          wan: value(Address(Wan)),
+          wan_prefix: prefix_length(value(Address(WanPrefix))),
+          gateway: value(Address(Gateway)),
+          resolver: value(Address(Resolver)),
+        }
+      }
       let s : @model.Settings = {
-        wan: value(Address(Wan)),
-        wan_prefix: prefix_length(value(Address(WanPrefix))),
-        gateway: value(Address(Gateway)),
-        resolver: value(Address(Resolver)),
+        ..base,
         lan: value(Address(Lan)),
         lan_prefix: prefix_length(value(Address(LanPrefix))),
         first: value(Address(First)),
         last: value(Address(Last)),
         allow_http: checked(SetHttp),
-      }
-      guard readings.sample.get() is Some({ network: Some(network), .. }) else {
-        return
       }
       if wired_problem(s, network) is Some(error) {
         text(@ui.wired_trial.result, tr(error))
@@ -158,6 +168,7 @@ fn update_settings(
       set_value(Address(field), field.value(s))
     }
     set_checked(SetHttp, s.allow_http)
+    set_checked(SetDhcp, s.wan_mode == Dhcp)
   }
   current.val = Some(s)
 }

@@ -234,6 +234,7 @@ fn form_rules() -> Array[Rule] {
       Color(Token(Sub)),
       MinWidth(Px(0)),
     ]),
+    Style(".editor:has(#set-dhcp:checked) .wan-static", [Display(None)]),
     Style(".editor>label:has([type=checkbox])", [
       Display(Flex),
       Gap(Px(8)),

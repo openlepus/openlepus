@@ -6,7 +6,17 @@ fn mount(card : @ui.Card) -> Unit {
     Throughput => bind_traffic()
     Interface(Wan) => {
       ignore(readings.timed(gateway_view, display_gateway))
-      ignore(readings.network(net => net.wan, port => display_port(Wan, port)))
+      ignore(
+        readings.timed(
+          (net, now) => {
+            let address = uplink_view(net, now).address
+              .map(ip => ip.cidr())
+              .unwrap_or("—")
+            { ..net.wan, address, }
+          },
+          port => display_port(Wan, port),
+        ),
+      )
     }
     Interface(Lan) =>
       ignore(readings.network(net => net.lan, port => display_port(Lan, port)))

@@ -74,14 +74,23 @@ async test "atomic public status wakes a watcher but private requests and repeat
   state.publish(Health(Wired, [{ ..fresh, repairs: 1UL, }]))
   @async.with_timeout(2000, () => watcher.wait_any())
   let settings = @model.Settings::initial()
-  state.publish(Wired(settings, deadline=123, trial_id=Some("test")))
+  state.publish(
+    Wired(
+      settings,
+      uplink=settings.initial_uplink(),
+      deadline=123,
+      trial_id=Some("test"),
+    ),
+  )
   @async.with_timeout(2000, () => watcher.wait_any())
   let first = State(root).active()
   assert_eq(
     (first.deadline, first.trial_id, first.settings),
     (123, Some("test"), settings),
   )
-  state.publish(Wired(settings, deadline=0, trial_id=None))
+  state.publish(
+    Wired(settings, uplink=settings.initial_uplink(), deadline=0, trial_id=None),
+  )
   @async.with_timeout(2000, () => watcher.wait_any())
   let last = state.active()
   assert_eq((last.deadline, last.trial_id, last.settings), (0, None, settings))
@@ -108,6 +117,38 @@ test "active settings require a complete record and a nonnegative deadline" {
     } noraise {
       _ => fail("invalid active settings accepted")
     }
+  }
+}
+
+///|
+async test "active leases survive manager replacement without changing the trial identity or deadline" {
+  let initial = @model.Settings::initial()
+  let legacy = decode_active(
+    "{\"deadline\":0,\"settings\":" + initial.encode() + "}",
+  )
+  assert_eq(legacy.uplink, None)
+  let settings = { ..initial, wan_mode: Dhcp, }
+  let root = @fs.tmpdir(prefix="openlepus-uplink")
+  defer @fs.remove(root, recursive=true)
+  let owner = State(root)
+  for expires_at in [70UL, 100UL] {
+    let link = settings
+      .lease(
+        { address: "198.51.100.60", prefix: 25, },
+        gateway="198.51.100.1",
+        resolver="203.0.113.54",
+        expires_at~,
+        wireless=None,
+      )
+      .unwrap()
+    owner.publish(
+      Wired(settings, uplink=link, deadline=45, trial_id=Some("same")),
+    )
+    let active = State(root).active()
+    assert_eq((active.trial_id, active.deadline), (Some("same"), 45))
+    assert_eq(active.uplink, Some(link))
+    assert_eq(active.settings, settings)
+    assert_false(active.settings.encode().contains("198.51.100.60"))
   }
 }
 

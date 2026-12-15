@@ -170,6 +170,9 @@ test "both languages bind unique elements and expose only the profile's capabili
       for
         id in [
           @ui.Element::Panel(Wireless),
+          SetDhcp,
+          WanSource,
+          WanResolver,
           WifiPassword,
           ServiceHealth,
           Controller,

@@ -1,0 +1,90 @@
+///|
+fn uplink_fixture() -> Bool {
+  @env.get_env_var("OPENLEPUS_UPLINK") == Some("verify") &&
+  @env.get_env_var("OPENLEPUS_STATION") == Some("verify") &&
+  @env.get_env_var("OPENLEPUS_SLOT") is None
+}
+
+///|
+async fn peer_action() -> String {
+  let path = "/run/peer-action"
+  while !@fs.exists(path) {
+    @async.sleep(200)
+  }
+  let action = @fs.read_text(path)
+  @fs.remove(path)
+  action
+}
+
+///|
+/// Both the nameserver and the HTTP endpoint require the default route.
+/// Only the upstream peer knows the A record. A cached answer from the
+/// previous subnet cannot reach the new listener.
+async fn uplink_peer() -> Unit {
+  let mut action = "uplink-first"
+  for ;; {
+    if action == "uplink-off" {
+      println("uplink offline")
+      action = peer_action()
+      continue
+    }
+    let (gateway, prefix, mask, offer, dns, origin) = if action ==
+      "uplink-first" {
+      (
+        "192.0.2.1", "24", "255.255.255.0", "192.0.2.40", "203.0.113.53", "203.0.113.80",
+      )
+    } else {
+      (
+        "198.51.100.1", "25", "255.255.255.128", "198.51.100.60", "203.0.113.54",
+        "203.0.113.81",
+      )
+    }
+    address("eth0", "\{gateway}/\{prefix}")
+    for ip in [dns, origin] {
+      busy(["ip", "addr", "add", "\{ip}/32", "dev", "eth0"])
+    }
+    start_dns([
+      "-C",
+      "/dev/null",
+      "--no-hosts",
+      "--no-resolv",
+      "--interface=eth0",
+      "--user=nobody",
+      "--group=nobody",
+      "--dhcp-authoritative",
+      // The client requests A and AAAA. Return NODATA for the latter.
+      "--local=/example.com/",
+      "--local-ttl=300",
+      "--no-ping",
+      "--dhcp-range=\{offer},\{offer},\{mask},2m",
+      "--dhcp-option=3,\{gateway}",
+      "--dhcp-option=6,\{dns}",
+      "--host-record=transfer.example.com,\{origin}",
+      "--dhcp-leasefile=/run/\{offer}.leases",
+      "--pid-file=" + Daemon::LanDns.pidfile(),
+      "--log-facility=-",
+    ])
+    @async.with_task_group(group => {
+      let server = @http.Server(
+        @socket.Addr(@socket.IpAddr(origin), 80),
+        reuse_addr=true,
+      )
+      defer server.close()
+      group.spawn_bg(
+        () => {
+          server.run_forever(allow_failure=true) <| ((_, conn) => {
+            conn.send_response(200, "OK")
+            conn.text.write(
+              "source=\{conn.remote_addr().ip} destination=\{origin}\n",
+            )
+          })
+        },
+        no_wait=true,
+      )
+      println("uplink ready \{gateway}")
+      action = peer_action()
+    })
+    Daemon::LanDns.stop()
+    busy(["ip", "addr", "flush", "dev", "eth0"])
+  }
+}

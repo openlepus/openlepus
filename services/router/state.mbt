@@ -3,7 +3,12 @@
 /// so a new subscriber can always reconstruct state after a restart.
 #derive(Eq)
 pub(all) enum Event {
-  Wired(@model.Settings, deadline~ : Int32, trial_id~ : String?)
+  Wired(
+    @model.Settings,
+    uplink~ : @model.Uplink,
+    deadline~ : Int32,
+    trial_id~ : String?,
+  )
   Wireless(@model.WirelessStatus?, @model.RadioObservation)
   Gateway(@model.GatewayPing)
   Ports(wan~ : String, lan~ : String, wireless_subnet~ : @model.IPv4Interface?)
@@ -109,8 +114,13 @@ async fn replace(
 ///|
 async fn State::publish(self : State, event : Event) -> Unit {
   let (record, body) : (Record, String) = match event {
-    Wired(settings, deadline~, trial_id~) => {
-      let active : Active = { settings, deadline, trial_id, }
+    Wired(settings, uplink~, deadline~, trial_id~) => {
+      let active : Active = {
+        settings,
+        uplink: Some(uplink),
+        deadline,
+        trial_id,
+      }
       (Active, @json.ToJson::to_json(active).stringify())
     }
     Wireless(status, observation) => {

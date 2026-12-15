@@ -1,6 +1,7 @@
 ///|
 fn routed_plan() -> @model.Settings {
   {
+    wan_mode: Static,
     wan: "198.51.100.130",
     wan_prefix: 26,
     gateway: "198.51.100.129",

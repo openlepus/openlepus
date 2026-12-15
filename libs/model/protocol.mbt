@@ -107,6 +107,8 @@ pub(all) struct NetworkSample {
   slot : BootSlot?
   trial : Bool
   wan : PortStatus
+  /// Live WAN information. Absent in older static-only snapshots.
+  uplink : Uplink?
   lan : PortStatus
   traffic : WanRate?
   /// Kept for v1 readers. New readers require target and timing evidence.

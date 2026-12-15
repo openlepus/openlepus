@@ -72,26 +72,25 @@ async fn Wired::activate(
     // A previous connected route may belong to the other port in the new
     // plan. Remove both old addresses before installing either new one.
     @async.with_task_group(group => {
-      group.spawn_bg(() => busy(["ip", "addr", "flush", "dev", self.wan]))
+      group.spawn_bg(() => self.clear_wan())
       busy(["ip", "addr", "flush", "dev", self.lan])
     })
   }
+  if s.wan_mode == Dhcp {
+    self.set_resolver(None, reload=false)
+  } else if mode is (Trial | Restore) {
+    @fs.remove(WAN_SERVERS, allow_missing=true)
+  }
   start_wired(step => {
     match step {
-      WanAddress => address(self.wan, s.port(Wan).cidr())
+      WanAddress =>
+        match s.wan_mode {
+          Static => address(self.wan, s.port(Wan).cidr())
+          Dhcp => busy(["ip", "link", "set", self.wan, "up"])
+        }
       LanAddress => address(self.lan, s.port(Lan).cidr())
       Policy => self.install_policy(s)
-      DefaultRoute =>
-        busy([
-          "ip",
-          "route",
-          "replace",
-          "default",
-          "via",
-          s.gateway,
-          "dev",
-          self.wan,
-        ])
+      DefaultRoute => if s.wan_mode == Static { self.set_gateway(s.gateway) }
       DhcpDns => self.start_lan_dns(s)
       Https => start_proxy(s)
       Forward => @fs.write_text(IP_FORWARD, "1\n")

@@ -21,9 +21,11 @@ pub(all) enum SettingsProblem {
 }
 
 ///|
-/// One static IPv4 plan. Keep the original address fields on the wire.
+/// Only desired settings are durable. Preserve the static values for
+/// switching back from DHCP, independently of the current WAN lease.
 #derive(Eq, Debug, ToJson)
 pub(all) struct Settings {
+  wan_mode : WanMode
   wan : String
   wan_prefix : Int32
   gateway : String
@@ -38,6 +40,7 @@ pub(all) struct Settings {
 ///|
 pub fn Settings::initial() -> Settings {
   {
+    wan_mode: Static,
     wan: "192.0.2.2",
     wan_prefix: 24,
     gateway: "192.0.2.1",
@@ -75,20 +78,23 @@ pub fn Settings::problem(
     return Some(WanGateway)
   }
   guard self.port(Lan).subnet() is Some(lan) else { return Some(LanRange) }
-  if wan.overlaps(lan) {
+  // A dormant static subnet does not reserve space on the live device.
+  if self.wan_mode == Static && wan.overlaps(lan) {
     return Some(NetworkOverlap)
   }
   guard ipv4(self.resolver) is Some(resolver) &&
-    !lan.contains(resolver) &&
+    (self.wan_mode == Dhcp || !lan.contains(resolver)) &&
     resolver != wan.host &&
     (!wan.contains(resolver) || wan.usable(resolver)) else {
     return Some(ResolverInvalid)
   }
   if wireless is Some(radio) {
-    guard radio.subnet() is Some(ap) && !wan.overlaps(ap) && !lan.overlaps(ap) else {
+    guard radio.subnet() is Some(ap) &&
+      (self.wan_mode == Dhcp || !wan.overlaps(ap)) &&
+      !lan.overlaps(ap) else {
       return Some(NetworkOverlap)
     }
-    if ap.contains(resolver) {
+    if self.wan_mode == Static && ap.contains(resolver) {
       return Some(ResolverInvalid)
     }
   }
@@ -138,10 +144,16 @@ pub impl @json.FromJson for Settings with fn from_json(data, path) {
     allow,
     path=path.add_key("allow_http"),
   )
+  let wan_mode : WanMode = match (fields.length(), fields.get("wan_mode")) {
+    (6 | 9, None) => Static
+    (10, Some(mode)) => @json.from_json(mode, path=path.add_key("wan_mode"))
+    _ => raise path.error("invalid WAN mode")
+  }
   let (wan_prefix, lan_prefix, resolver) = match (fields.length(), fields) {
     (6, _) => (24, 24, gateway)
     (
-      9,
+      9
+      | 10,
       {
         "wan_prefix": upstream,
         "lan_prefix": downstream,
@@ -157,6 +169,7 @@ pub impl @json.FromJson for Settings with fn from_json(data, path) {
     _ => raise path.error("incomplete IPv4 plan")
   }
   {
+    wan_mode,
     wan,
     wan_prefix,
     gateway,

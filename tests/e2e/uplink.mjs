@@ -1,0 +1,156 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { dnsCommand } from "./controller.mjs";
+import { loopbackPort } from "./loopback.mjs";
+import {
+  admin, boot, networkOnReload, secondAdmin, subscriptionOnReload, wiredServices,
+} from "./router-lab.mjs";
+
+const lanLease = /^lease=10\.42\.0\.1(?:[0-4]\d|50) mask=255\.255\.255\.0 gateway=10\.42\.0\.1 dns=10\.42\.0\.1$/;
+const first = /^probe source=192\.0\.2\.40 destination=203\.0\.113\.80$/;
+const second = /^probe source=198\.51\.100\.60 destination=203\.0\.113\.81$/;
+
+export async function wanLease(t) {
+  const dir = await mkdtemp("/tmp/openlepus-uplink-");
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const router = boot(t, dir, "router", [["wan","01:01"],["lan","02:01"]], undefined, {radios:0});
+  await router.expect(/routing ready/);
+  const upstream = boot(t, dir, "upstream", [["wan","01:02"]], undefined, {uplink:true});
+  const port = await loopbackPort();
+  const client = boot(t, dir, "client", [["lan","02:02"]], port, {uplink:true});
+  await upstream.expect(/^uplink ready 192\.0\.2\.1$/);
+  await client.expect(lanLease);
+  await client.expect(/^relay ready$/);
+  const page = await admin(t, port, {services:wiredServices});
+  const en = await secondAdmin(page);
+  const original = (await networkOnReload(en)).settings;
+  assert.equal(original.wan_mode, "Static");
+  const leased = {...original, wan_mode:"Dhcp"};
+  const dhcp = page.locator("#set-dhcp");
+
+  async function linuxWan(cidr, gateway, resolver) {
+    const expected = cidr ? ["inet " + cidr, "default via " + gateway] : [];
+    if (resolver) expected.push("server=" + resolver);
+    router.send("wan-status");
+    await router.expect(/^init: wan-status$/);
+    const observed = [];
+    for (;;) {
+      const [, line] = await router.expect(/^owner: wan (.*)$/);
+      if (line.startsWith("clients=")) {
+        if (cidr) assert.equal(line, resolver ? "clients=1" : "clients=0");
+        break;
+      }
+      if (line.startsWith("server=")) {
+        assert.match(line, /@eth[01]$/);
+        observed.push(line.split("@")[0]);
+      } else {
+        observed.push(line.split(" ").slice(0, line.startsWith("inet ") ? 2 : 3).join(" "));
+      }
+    }
+    assert.deepEqual(observed, expected);
+  }
+
+  async function selectMode(enabled) {
+    if (!await dhcp.isVisible()) await page.locator("#wired-toggle").click();
+    await dhcp.setChecked(enabled);
+    const response = page.waitForResponse(r => r.url().endsWith("/config"));
+    await page.locator("#apply").click();
+    assert.equal((await response).status(), 202);
+    await router.expect(/^settings pending$/);
+    await page.locator("#confirm:enabled").click();
+    await router.expect(/^settings committed$/);
+    await page.locator("#apply:enabled").waitFor({state:"attached"});
+  }
+
+  async function active(zh, english, cidr, gateway, resolver, timeout = 30000) {
+    for (const [view, source] of [[page, zh], [en, english]]) {
+      await view.waitForFunction(values =>
+        document.querySelector('#status[data-state="fresh"]') !== null &&
+        ["wan-source","wan-ip","gateway-target","wan-resolver"].every((id, i) =>
+          document.getElementById(id).textContent === values[i]),
+        [source, cidr, gateway, resolver], {timeout});
+      assert(await view.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    t.diagnostic([english, cidr, gateway, resolver].join(" "));
+  }
+
+  await active("静态", "Static", "192.0.2.2/24", "192.0.2.1", "192.0.2.1");
+  await client.live(/^probe source=192\.0\.2\.2 destination=203\.0\.113\.80$/);
+  await selectMode(true);
+  await active("DHCP · 已获取", "DHCP · Bound", "192.0.2.40/24", "192.0.2.1", "203.0.113.53");
+  const {socket, data} = await subscriptionOnReload(en);
+  const bound = data["network.status"];
+  assert.deepEqual(bound.settings, leased);
+  assert.equal(bound.wan.address, "192.0.2.40/24");
+  const initial = bound.uplink.expires_at;
+  assert.match(initial, /^\d+$/);
+  const services = await dnsCommand(router, "dns-status");
+  assert.notEqual(services.lan, "0");
+  await linuxWan("192.0.2.40/24", "192.0.2.1", "203.0.113.53");
+  await client.live(first);
+
+  // A later ACK must extend the deadline while the same lease is in use.
+  const {payload} = await socket.waitForEvent("framereceived", {
+    timeout:80000,
+    predicate({payload}) {
+      const link = JSON.parse(payload).data?.["network.status"]?.uplink;
+      return link?.state === "Bound" && BigInt(link.expires_at) > BigInt(initial);
+    },
+  });
+  const renewed = JSON.parse(payload).data["network.status"].uplink;
+  assert.deepEqual(renewed, {...bound.uplink, expires_at:renewed.expires_at});
+  t.diagnostic("WAN renewal extended expiry from " + initial + " to " + renewed.expires_at + " s");
+  upstream.send("uplink-off");
+  await upstream.expect(/^uplink offline$/);
+  await client.live(/^probe failed$/);
+  await active("DHCP · 已失效", "DHCP · Expired", "—", "—", "—", 165000);
+  await router.expect(/^udhcpc: broadcasting renew$/);
+  const expired = await networkOnReload(en);
+  assert.deepEqual(expired.uplink, {state:"Expired"});
+  assert.equal(expired.wan.address, "");
+  assert.equal(expired.evidence.gateway_ping, undefined);
+  assert.equal(expired.controller, "Current");
+  assert(await page.locator("#apply").isEnabled());
+  await linuxWan();
+  client.send("renew-lan");
+  await client.expect(/^init: renew-lan$/);
+  t.diagnostic((await client.expect(lanLease))[0]);
+  assert.deepEqual((await networkOnReload(en)).settings, leased);
+  assert.deepEqual(await dnsCommand(router, "dns-status"), services);
+
+  upstream.send("uplink-next");
+  await upstream.expect(/^uplink ready 198\.51\.100\.1$/);
+  await active("DHCP · 已获取", "DHCP · Bound", "198.51.100.60/25", "198.51.100.1", "203.0.113.54");
+  await client.live(second);
+  await linuxWan("198.51.100.60/25", "198.51.100.1", "203.0.113.54");
+  assert.deepEqual(await dnsCommand(router, "dns-status"), services);
+
+  // No finally block runs in the dead owner. Its successor must retire
+  // the orphaned WAN client before starting another discovery process.
+  router.send("kill-owner");
+  await router.expect(/^init: kill-owner pid=/);
+  await router.expect(/^routing ready /);
+  await client.live(second);
+  await linuxWan("198.51.100.60/25", "198.51.100.1", "203.0.113.54");
+
+  // Boot the saved mode without a server. Neither the lease nor the static
+  // fallback values may appear as active settings before the first ACK.
+  upstream.send("uplink-off");
+  await upstream.expect(/^uplink offline$/);
+  router.send("reboot");
+  await router.expect(/init: ready pid=1/, 240000);
+  await router.expect(/routing ready/);
+  await active("DHCP · 等待中", "DHCP · Waiting", "—", "—", "—", 60000);
+  const waiting = await networkOnReload(en);
+  assert.deepEqual(waiting.settings, leased);
+  assert.deepEqual(waiting.uplink, {state:"Waiting"});
+  await linuxWan();
+  upstream.send("uplink-first");
+  await upstream.expect(/^uplink ready 192\.0\.2\.1$/);
+  await client.live(first);
+  await selectMode(false);
+  await active("静态", "Static", "192.0.2.2/24", "192.0.2.1", "192.0.2.1");
+  assert.deepEqual((await networkOnReload(en)).settings, original);
+  await linuxWan("192.0.2.2/24", "192.0.2.1");
+  await client.live(/^probe source=192\.0\.2\.2 destination=203\.0\.113\.80$/);
+}

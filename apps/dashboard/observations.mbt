@@ -24,6 +24,8 @@ fn display_age(
 ///|
 #derive(Eq)
 priv struct GatewayView {
+  state : @model.UplinkState
+  resolver : String?
   target : String
   result : @model.Reachability
   age : @model.Freshness
@@ -31,13 +33,25 @@ priv struct GatewayView {
 }
 
 ///|
+fn uplink_view(net : @model.NetworkSample, now : UInt64) -> @model.Uplink {
+  net.uplink.unwrap_or_else(() => net.settings.initial_uplink()).at(now)
+}
+
+///|
 fn gateway_view(net : @model.NetworkSample, now : UInt64) -> GatewayView {
-  let target = net.settings.gateway
-  let (result, age) = match net.evidence {
-    Some(evidence) => evidence.gateway(target, now)
-    None => (@model.Reachability::Unverified, @model.Freshness::Unknown)
+  let link = uplink_view(net, now)
+  let (result, age) = match (net.evidence, link.gateway) {
+    (Some(evidence), Some(target)) => evidence.gateway(target, now)
+    _ => (@model.Reachability::Unverified, @model.Freshness::Unknown)
   }
-  { target, result, age, controlled: net.controller == Some(Current), }
+  {
+    state: link.state,
+    resolver: link.resolver,
+    target: link.gateway.unwrap_or("—"),
+    result,
+    age,
+    controlled: net.controller == Some(Current),
+  }
 }
 
 ///|
@@ -54,6 +68,8 @@ fn display_gateway(view : GatewayView) -> Unit {
   }
   text(Link(Wan), tr(label))
   attr(Link(Wan), "data-state", state)
+  text(WanSource, tr(WanSource(view.state)))
+  text(WanResolver, view.resolver.unwrap_or("—"))
   text(GatewayTarget, view.target)
   display_age(GatewayWhen, view.age)
 }

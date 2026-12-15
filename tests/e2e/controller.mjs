@@ -151,7 +151,7 @@ export async function interruptedTrials(t) {
 
 // PID evidence comes from the isolated verification guest. Public frames
 // contain service state, observation time and repair count only.
-async function dnsCommand(router, name) {
+export async function dnsCommand(router, name) {
   router.send(name);
   await router.expect(new RegExp("^init: " + name + "$"));
   if (name === "dns-status") {

@@ -10,6 +10,8 @@ pub(all) enum Element {
   Address(AddressField)
   Link(Port)
   GatewayTarget
+  WanSource
+  WanResolver
   GatewayWhen
   Internet
   Ip(Port)
@@ -77,6 +79,7 @@ pub(all) enum Element {
   SampleValue
   ServiceHealth
   SetHttp
+  SetDhcp
   ShowReset
   Span
   Status
@@ -110,6 +113,8 @@ pub fn Element::id(self : Element) -> String {
     Address(field) => "set-" + field.name()
     Link(port) => port.name() + "-link"
     GatewayTarget => "gateway-target"
+    WanSource => "wan-source"
+    WanResolver => "wan-resolver"
     GatewayWhen => "gateway-when"
     Internet => "internet"
     Ip(port) => port.name() + "-ip"
@@ -177,6 +182,7 @@ pub fn Element::id(self : Element) -> String {
     SampleValue => "sample-value"
     ServiceHealth => "service-health"
     SetHttp => "set-http"
+    SetDhcp => "set-dhcp"
     ShowReset => "show-reset"
     Span => "span"
     Status => "status"
