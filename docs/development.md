@@ -19,7 +19,7 @@ Start with formatting, checks and tests for the affected packages. Inspect gener
 
 | Run | Coverage |
 | --- | --- |
-| [CI](../.github/workflows/ci.yml) on pull requests and `main` | Formatting, generated interfaces, Native and Wasm-GC tests and builds, tools, Chrome dashboard recovery and interface regressions |
+| [CI](../.github/workflows/ci.yml) on pull requests and `main` | Formatting, generated interfaces, Native and Wasm-GC tests and builds, [MoonBit coverage](#moonbit-coverage), tools, Chrome dashboard recovery and interface regressions |
 | [ARM64 system](../.github/workflows/guest.yml) on code pull requests | Quick guest and routing trials, firmware, installation, recovery and Rescue checks |
 | ARM64 system on code pushes to `main` | Normal 30-second guest trials, firmware and recovery checks |
 
@@ -73,13 +73,23 @@ for tool in tools/*.mbtx; do
 done
 moon check --target native --deny-warn
 moon check --target wasm-gc --deny-warn
-moon test --target native --deny-warn
-moon test --target wasm-gc --deny-warn
+moon test tools/coverage.mbtx --deny-warn
+moon run tools/coverage.mbtx
 moon build apps/manager apps/manager/fixture apps/init apps/network apps/manager/guest --target native --deny-warn
 moon build apps/dashboard --target wasm-gc --deny-warn
 ```
 
 Review changes to `pkg.generated.mbti` after checking both targets. The compiler generates these interfaces. Keep platform-specific imports out of the shared model.
+
+### MoonBit coverage
+
+The [README badge](coverage.svg) shows the percentage of [MoonBit branch points](https://docs.moonbitlang.com/en/latest/toolchain/moon/coverage.html) exercised by the workspace tests. Each branch counts once, even if both Native and Wasm-GC execute it. Open a [CI run](https://github.com/openlepus/openlepus/actions/workflows/ci.yml) to see the results by module in its summary.
+
+Run `moon run tools/coverage.mbtx` from the repository root. The [tool](../tools/coverage.mbtx) clears previous coverage logs, tests both targets once with `--enable-coverage` and reads the SDK's `full_summary` report. If the percentage changes, commit the updated `docs/coverage.svg` with your code. CI runs `moon run tools/coverage.mbtx -- --check` to verify the badge. There is no minimum percentage.
+
+For a local file-by-file view, run `moon coverage report -f html -o _build/coverage` after the tests and open `_build/coverage/index.html`. Keep this report local because it includes source code.
+
+Chrome and ARM64 system tests run separately. For example, a forwarding path can pass in QEMU and still show zero hits in this report. The measurement covers only the [workspace](../moon.work) modules and excludes the separate firmware builds.
 
 ## Browser checks
 

@@ -1,0 +1,184 @@
+----
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+}
+----
+
+///|
+#derive(Eq)
+struct Points {
+  hit : Int32
+  total : Int32
+}
+
+///|
+fn Points::percent(self : Points) -> String {
+  if self.total == 0 {
+    return "—"
+  }
+  let tenths = (self.hit.to_int64() * 1000 + self.total.to_int64() / 2) /
+    self.total.to_int64()
+  "\{tenths / 10}.\{tenths % 10}%"
+}
+
+///|
+fn parse_counts(counts : StringView) -> Points raise {
+  guard counts.split_once("/") is Some((hit, total)) else {
+    fail("Invalid MoonBit coverage counts")
+  }
+  let hit = @string.parse_int(hit, radix=10)
+  let total = @string.parse_int(total, radix=10)
+  guard hit >= 0 && hit <= total else {
+    fail("Invalid MoonBit coverage counts")
+  }
+  { hit, total, }
+}
+
+///|
+async fn module_root(source : StringView) -> String {
+  let mut dir = source
+  while dir.rev_split_once("/") is Some((parent, _)) {
+    if @fs.exists("\{parent}/moon.mod") {
+      return parent.to_owned()
+    }
+    dir = parent
+  }
+  fail("No module for \{source}")
+}
+
+///|
+/// full_summary includes fully covered files. The SDK has already merged the
+/// Native and Wasm-GC hits for each shared source file.
+async fn summarize(report : String) -> (String, String) {
+  let modules : Map[String, Points] = Map([])
+  guard report.trim().rev_split_once("\n") is Some((files, last)) &&
+    last.strip_prefix("Total: ") is Some(counts) else {
+    fail("Missing MoonBit coverage total")
+  }
+  let expected = parse_counts(counts)
+  let mut hit = 0
+  let mut total = 0
+  for line in files.split("\n") {
+    guard line.rev_split_once(": ") is Some((source, counts)) else {
+      fail("Invalid MoonBit coverage row")
+    }
+    let root = module_root(source)
+    let added = parse_counts(counts)
+    let previous = modules.get_or_default(root, { hit: 0, total: 0, })
+    modules[root] = {
+      hit: previous.hit + added.hit,
+      total: previous.total + added.total,
+    }
+    hit += added.hit
+    total += added.total
+  }
+  guard total > 0 && expected == { hit, total, } else {
+    fail("Missing or inconsistent MoonBit branch coverage")
+  }
+  let percent = expected.percent()
+  let rows = [
+    "### MoonBit branch coverage · \{percent} (\{hit}/\{total})",
+    "",
+    "| Workspace module | Covered / total | Coverage |",
+    "| --- | ---: | ---: |",
+  ]
+  let roots = modules.keys().to_array()
+  roots.sort()
+  for root in roots {
+    let points = modules[root]
+    rows.push(
+      "| `\{root}` | \{points.hit}/\{points.total} | \{points.percent()} |",
+    )
+  }
+  rows.push("")
+  rows.push(
+    "Native and Wasm-GC unit tests combined. Shared branches count once. Chrome and ARM64 system tests run separately.",
+  )
+  (percent, rows.join("\n") + "\n")
+}
+
+///|
+fn badge(percent : String) -> String {
+  (
+    $|<svg xmlns="http://www.w3.org/2000/svg" width="184" height="20" role="img" aria-label="MoonBit coverage \{percent}">
+    $|  <title>MoonBit branch coverage \{percent}</title>
+    $|  <rect width="184" height="20" rx="4" fill="#3432e8"/>
+    $|  <path fill="#343840" d="M4 0h124v20H4a4 4 0 0 1-4-4V4a4 4 0 0 1 4-4Z"/>
+    $|  <g fill="white" text-anchor="middle" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11">
+    $|    <text x="64" y="14">MoonBit coverage</text>
+    $|    <text x="156" y="14">\{percent}</text>
+    $|  </g>
+    $|</svg>
+  ) +
+  "\n"
+}
+
+///|
+async fn main {
+  let check = match @env.args() {
+    [_] => false
+    [_, "--check"] => true
+    _ => fail("Usage: moon run tools/coverage.mbtx [-- --check]")
+  }
+  fn moon(args : Array[String]) -> @process.Cmd {
+    @process.Cmd("moon", args, accepted_exit_code=code => code == 0)
+  }
+  moon(["coverage", "clean"]).run() |> ignore
+  moon([
+    "test", "--target", "native,wasm-gc", "--enable-coverage", "--deny-warn",
+  ]).run()
+  |> ignore
+  let result = moon(["coverage", "report", "-f", "full_summary"]).run(
+    stdout=Collect,
+  )
+  let (percent, summary) = summarize(result.stdout_text())
+  println(summary)
+  if @env.get_env_var("GITHUB_STEP_SUMMARY") is Some(path) {
+    @fs.write_text(path, summary, append=true)
+  }
+  let path = "docs/coverage.svg"
+  let svg = badge(percent)
+  if check {
+    guard @fs.read_text(path) == svg else {
+      fail(
+        "Refresh the README badge with `moon run tools/coverage.mbtx` and commit \{path}",
+      )
+    }
+  } else {
+    @fs.write_text(path, svg)
+  }
+}
+
+///|
+async test "coverage weights branch points and includes fully covered files" {
+  // Standalone script tests run from tools/.
+  let (percent, summary) = summarize(
+    (
+      #|../libs/model/boot.mbt: 1/1
+      #|../libs/model/ui/card.mbt: 1/1
+      #|../libs/model/health.mbt: 0/0
+      #|../apps/dashboard/main.mbt: 0/1
+      #|Total: 2/3
+    ),
+  )
+  assert_eq(percent, "66.7%")
+  assert_true(summary.contains("`../libs/model` | 2/2 | 100.0%"))
+  assert_true(summary.contains("0/1 | 0.0%"))
+  assert_true(badge(percent).contains(">66.7%</text>"))
+}
+
+///|
+async test "incomplete or invalid data cannot produce a badge" {
+  for
+    report in [
+      "", "../libs/model/boot.mbt: 1/2", "../libs/model/boot.mbt: 0/0\nTotal: 0/0",
+      "../libs/model/boot.mbt: 2/1\nTotal: 2/1", "../libs/model/boot.mbt: 1/2\nTotal: 1/3",
+    ] {
+    let result = Some(summarize(report)) catch { _ => None }
+    assert_true(result is None)
+  }
+}
