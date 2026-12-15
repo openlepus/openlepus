@@ -51,7 +51,7 @@ jobs:
             else
               grep -Fx '# CONFIG_SHA256_SMALLER is not set' .config
             fi
-            make -s -j2 lib/string.o lib/sha256_common.o lib/mbedtls/ arch/arm/cpu/armv8/sha256_ce_{glue,core}.o
+            make -s -j2 need-builtin=1 lib/string.o lib/sha256_common.o lib/mbedtls/ arch/arm/cpu/armv8/sha256_ce_{glue,core}.o
             # Keep U-Boot's own memory routines private to the hash.
             ld -r --gc-sections -u sha256_csum_wd -o hash.o lib/{string,sha256_common}.o \
               lib/mbedtls/sha256.o lib/mbedtls/external/mbedtls/library/{sha256,platform_util}.o \
