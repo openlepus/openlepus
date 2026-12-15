@@ -6,6 +6,28 @@ import { tmpdir } from "node:os";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 
+test("only U-Boot C compilation can enter the shared object cache", t => {
+  const root = mkdtempSync(tmpdir() + "/openlepus-cc-");
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const command of ["ccache", "cross-gcc"]) {
+    writeFileSync(root + "/" + command, '#!/bin/sh\necho "' + command + ' $@"\n', { mode: 0o700 });
+  }
+  for (const [args, cached] of [
+    [["-c", "cmd/bootefi.c", "-o", "cmd/bootefi.o"], true],
+    [["-c", "cmd/openlepus_rescue.S"], false],
+    [["-E", "cmd/bootefi.c"], false],
+    [["-dumpmachine"], false],
+    [["-o", "u-boot", "cmd/bootefi.o"], false],
+  ]) {
+    const result = spawnSync("tools/uboot-cc.sh", args, {
+      env: { PATH: root + ":" + process.env.PATH, CROSS_COMPILE: "cross-" },
+      encoding: "utf8", timeout: 3000,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim(), (cached ? "ccache " : "") + "cross-gcc " + args.join(" "));
+  }
+});
+
 test("the guest launcher rejects invalid arguments before starting QEMU", () => {
   for (const args of [["1023"], ["65536"], ["0x401"], ["8787", "127"],
     ["8787", "4097"], ["8787", ""], ["8787", "512", "extra"]]) {

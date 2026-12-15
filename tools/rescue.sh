@@ -70,7 +70,16 @@ fi
 patch -d "$out/u-boot" -p1 < platform/uboot/rescue.patch
 cd "$out/u-boot"
 lld-link /nodefaultlib /entry:efi_main /subsystem:efi_application /opt:ref /out:cmd/rescue-snp.efi "$out"/obj/*.obj
-make -s qemu_arm64_defconfig
+build=(make -s)
+# Only the U-Boot C compiler uses this cache. The EFI payload, provisioning
+# step, assembly that embeds the payload and final links run on every build.
+if [[ -n ${OPENLEPUS_UBOOT_CCACHE:-} ]]; then
+  export CCACHE_DIR=$OPENLEPUS_UBOOT_CCACHE CCACHE_BASEDIR=$PWD
+  export CCACHE_COMPILERCHECK=content
+  # Each build has a different temporary directory. Keep DWARF paths stable.
+  build+=("CC=$root/tools/uboot-cc.sh" "KCFLAGS=-fdebug-prefix-map=$PWD=.")
+fi
+"${build[@]}" qemu_arm64_defconfig
 if [[ $target == direct || $target == recovery ]]; then
   cp "$root/platform/uboot/olmedia.c" cmd/
   echo 'obj-y += olmedia.o' >> cmd/Makefile
@@ -79,7 +88,7 @@ if [[ $target == direct || $target == recovery ]]; then
 else
   scripts/config --set-str BOOTCOMMAND 'bootefi rescue' --set-val BOOTDELAY 0
 fi
-make -s olddefconfig
-make -s -j"${JOBS:-4}"
+"${build[@]}" olddefconfig
+"${build[@]}" -j"${JOBS:-4}"
 stat -c '%n %s bytes' cmd/rescue-snp.efi u-boot.bin
 mv u-boot.bin "$root/_build/$target.bin"

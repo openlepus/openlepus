@@ -24,6 +24,9 @@ jobs:
           for tool in tools/*.sh tools/lib/*.sh; do
             bash -n "$tool"
           done
+          for test in tests/e2e/*.mjs; do
+            node --check "$test"
+          done
           node --test tests/e2e/tools.test.mjs
       - name: Check formatting and package interfaces
         run: |
@@ -50,6 +53,5 @@ jobs:
       - name: Check dashboard recovery, subscriptions and responsive interactions
         run: |
           npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
-          node --check tests/e2e/guest.test.mjs
           node --test tests/e2e/dashboard.test.mjs
           node --test tests/e2e/interface.test.mjs

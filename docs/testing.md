@@ -84,6 +84,21 @@ A successful run reports zero failures and unchanged image hashes. Guest serial 
 
 The [system workflow](../.github/workflows/guest.yml) also offers `full_trials`, `clean_kernel` and `compare_qemu`. Comparison uses a second emulator on PATH and the same images in both runs. A clean build bypasses the kernel cache.
 
+## Router startup
+
+The [shared lab](../tests/e2e/router-lab.mjs) reports elapsed milliseconds from QEMU launch for a cold boot and from the serial reboot command for a warm boot. The Actions summary includes the main startup of each [suite](development.md#arm64-suites). Fault injection and partial radio inventories have separate test diagnostics. The browser installation row includes the pre-boot transfer.
+
+| Milestone | Observation |
+| --- | --- |
+| `pid1` | The kernel has started init. |
+| `http-listener` | The manager announces its listener inside the guest. |
+| `routing` | The router reports forwarding ready. |
+| `wired-https` | The first authenticated request through the simulated wired client returns 200. This includes client boot and DHCP. Warm boots reuse the client and skip this request. |
+| `dashboard` | Chrome displays fresh subscription data. Cold boots include launching Chrome. Warm boots measure reconnection. |
+| `station-dhcp` | The simulated Wi-Fi station has obtained a lease. Direct Linux verification first exercises a rejected password. |
+
+The upstream and wired client start together when routing is ready. The first dashboard sample can precede the wireless lease. Compare the same boot path, trial mode, emulator, runner load and milestone across several runs. For a suspected regression, check init, the listener and routing first, then compare the wired and wireless paths separately. Earlier dashboard timings included waiting for the wireless checks and rejected HTTP requests.
+
 ## Physical board descriptions
 
 With a local kernel source tree and device tree tools installed, `tools/board-check.sh` compiles and inspects device trees for OpenWrt One, Banana Pi BPI-R3 and BPI-R4. It reports missing or unresolved serial aliases. This checks descriptions only. It does not boot a board, access a physical device or produce a flashable image.

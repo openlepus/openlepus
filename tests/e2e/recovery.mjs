@@ -20,12 +20,17 @@ export async function watchWrites(t, view) {
     };
   });
   return async () => {
-    const steps = await view.page().evaluate(() => window.stopWatchingWrites());
-    t.diagnostic("Device write percentages "+steps.join(", "));
-    // The feed can skip steps. It must still make progress into the last
-    // quarter while the manager hashes and verifies a sustained upload.
+    // The upload response and the device feed travel independently. Keep
+    // observing until the page renders the last quarter, even after HTTP 202.
+    const page = view.page();
+    let steps;
+    try {
+      await page.waitForFunction(() => window.deviceWrites.some(n => n >= 75), null, {timeout:5000});
+    } finally {
+      steps = await page.evaluate(() => window.stopWatchingWrites());
+      t.diagnostic("Device write percentages "+steps.join(", "));
+    }
     assert(steps.some(n => n > 0 && n < 100));
-    assert(steps.some(n => n >= 75));
     assert(steps.every((n, i) => n <= 100 && n % 5 === 0 && (!i || steps[i - 1] <= n)));
   };
 }

@@ -1,0 +1,243 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { createHash, X509Certificate } from "node:crypto";
+import { once } from "node:events";
+import { existsSync } from "node:fs";
+import { appendFile, readFile } from "node:fs/promises";
+import { request } from "node:https";
+import { createInterface } from "node:readline";
+import { chromium } from "playwright-core";
+import { loopbackPort } from "./loopback.mjs";
+
+export const efiFirmware = process.env.OPENLEPUS_EFI;
+export const direct = process.env.OPENLEPUS_UBOOT;
+assert(!(direct && efiFirmware));
+export const firmware = direct || efiFirmware;
+export const images = direct ? "_build/direct" : "_build/efi";
+export const browserInstall = direct && process.env.OPENLEPUS_BROWSER_INSTALL;
+const quick = !firmware && process.env.OPENLEPUS_TEST_MODE === "quick";
+
+const milestones = ["pid1", "http-listener", "routing", "wired-https", "dashboard", "station-dhcp"];
+
+async function reportStartup(phases) {
+  if (!process.env.GITHUB_STEP_SUMMARY) return;
+  const emulator = process.env.OPENLEPUS_TEST_EMULATOR === "baseline" ? "baseline" : "pinned";
+  const profile = browserInstall ? "Browser installation including transfer" :
+    direct ? "U-Boot" : efiFirmware ? "EFI" : "Linux (" + emulator + ", " + (quick ? "quick" : "full") + ")";
+  const rows = [
+    "### Router startup in ms · " + profile,
+    "",
+    "| Phase | " + milestones.join(" | ") + " |",
+    "| --- |" + " ---: |".repeat(milestones.length),
+  ];
+  for (const [name, times] of phases) {
+    rows.push("| " + name + " | " + milestones.map(k => times.get(k) ?? "—").join(" | ") + " |");
+  }
+  await appendFile(process.env.GITHUB_STEP_SUMMARY, rows.join("\n") + "\n\n");
+}
+
+export function boot(t, dir, role, links, port, {rescuePort, radios, startup} = {}) {
+  const onboard = role === "router" && firmware;
+  const args = ["-machine", onboard ? "virt,accel=tcg,acpi=off" : "virt,accel=tcg", "-cpu", "cortex-a57", "-m", onboard ? "512M" : "256M",
+    "-nodefaults", "-no-user-config", "-display", "none", "-monitor", "none",
+    "-serial", "stdio", "-device", "virtio-rng-device"];
+  if (onboard) args.push("-bios", firmware);
+  else args.push("-kernel", "_build/kernel/out/arch/arm64/boot/Image", "-initrd", role === "router" ? "_build/admin/router.cpio" : "_build/lab.cpio",
+    "-append", "console=ttyAMA0 earlycon=pl011,0x09000000 rdinit=/init OPENLEPUS_STATION=verify OPENLEPUS_ROLE=" + role +
+      (quick && role === "router" ? " OPENLEPUS_TRIAL=quick" : "") +
+      (radios === undefined ? "" : " mac80211_hwsim.radios=" + radios));
+  for (const [name, mac] of links) {
+    const server = role === "router" ? "on" : "off";
+    args.push("-netdev", `stream,id=${name},server=${server},addr.type=unix,addr.path=${dir}/${name}`,
+      "-device", `virtio-net-device,netdev=${name},mac=52:54:00:00:${mac}`);
+  }
+  if (rescuePort) args.push("-netdev", "user,id=rescue,restrict=on,hostfwd=tcp:127.0.0.1:"+rescuePort+"-10.0.2.15:80",
+    "-device","virtio-net-device,netdev=rescue,mac=52:54:00:00:03:01");
+  if (role === "router") {
+    const disk = dir + "/state.img";
+    if (onboard && !existsSync(disk)) execFileSync("cp", ["--sparse=always", images+"/factory.img", disk]);
+    if (!onboard) execFileSync("mkfs.ext4", ["-q", "-F", disk, "24M"]);
+    args.push("-drive", "file=" + disk + ",format=raw,if=none,id=state", "-device", "virtio-blk-device,drive=state");
+  }
+  if (port !== undefined) args.push("-netdev", `user,id=host,restrict=on,hostfwd=tcp:127.0.0.1:${port}-10.0.2.15:443`,
+    "-device", "virtio-net-device,netdev=host,mac=52:54:00:00:03:01");
+  let phase = "cold";
+  let marks = new Map();
+  const phases = new Map([[phase, marks]]);
+  if (startup) t.after(() => reportStartup(phases));
+  function mark(name) {
+    if (role !== "router" || marks.has(name)) return;
+    const ms = Math.round(performance.now() - started);
+    marks.set(name, ms);
+    t.diagnostic(`router ${phase} ${name} ${ms} ms`);
+  }
+  let started = performance.now();
+  const vm = spawn("qemu-system-aarch64", args, { stdio: ["pipe", "pipe", "inherit"] });
+  const closed = once(vm, "close");
+  async function stop() {
+    vm.kill("SIGKILL");
+    await closed;
+  }
+  t.after(stop);
+  const serial = createInterface({input: vm.stdout});
+  const lines = serial[Symbol.asyncIterator]();
+  const tail = [];
+  serial.on("line", line => {
+    // Timestamp receipt, independent of how far the test has read the serial queue.
+    if (line === "init: ready pid=1") mark("pid1");
+    if (line.startsWith("OpenLepus OS  http://")) mark("http-listener");
+    if (line.startsWith("routing ready ")) mark("routing");
+    if (line === "station DHCP ready") mark("station-dhcp");
+    if (process.env.LAB_TRACE) console.log(role, line);
+    if (tail.length > 30) tail.shift();
+    tail.push(line);
+  });
+  async function read(pattern) {
+    for (;;) {
+      const { value, done } = await lines.next();
+      assert(!done, role + " exited: " + tail.join("\n"));
+      const match = value.match(pattern);
+      if (match) return match;
+    }
+  }
+  return {
+    mark,
+    stop,
+    send(command) {
+      if (command === "reboot") {
+        phase = "warm";
+        marks = new Map();
+        phases.set(phase, marks);
+        started = performance.now();
+      }
+      vm.stdin.write(command + "\n");
+    },
+    async expect(pattern, timeout = 50000) {
+      let timer;
+      try {
+        return await Promise.race([read(pattern), new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error(role + " missing " + pattern + "\n" + tail.join("\n"))), timeout);
+        })]);
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+  };
+}
+
+// Check the public wire contract independently of the MoonBit decoder.
+export const radioServices = ["AccessPoint", "WirelessDhcpDns"];
+export const wiredServices = ["Forwarding", "LanDhcpDns", "ManagementProxy"];
+const allServices = [...radioServices, ...wiredServices].sort();
+
+export async function connectLab(t, dir, router) {
+  await router.expect(/simulated radios ready/);
+  if (direct) await router.expect(/persistent data mounted/);
+  await router.expect(/routing ready/);
+  const windows = await router.expect(/^trial windows wired=(\d+) wireless=(\d+)$/);
+  assert.deepEqual(windows.slice(1).map(Number), quick ? [15, 6] : [30, 30]);
+  t.diagnostic(windows[0]);
+  // IPv4 management does not depend on the station's deliberate bad-password
+  // trial. Start both peers now and consume the queued radio events afterward.
+  const upstream = boot(t, dir, "upstream", [["wan","01:02"]]);
+  const port = await loopbackPort();
+  const client = boot(t, dir, "client", [["lan","02:02"]], port);
+  const lease = await client.expect(/lease=10\.42\.0\.1(?:[0-4]\d|50) mask=255\.255\.255\.0 gateway=10\.42\.0\.1 dns=10\.42\.0\.1$/);
+  t.diagnostic(lease[0]);
+  await client.expect(/^relay ready$/);
+  const page = await admin(t, port, {router});
+  await upstream.expect(/upstream ready, WAN management denied/);
+  if (!firmware) await router.expect(/station mismatch rejected/);
+  await router.expect(/station associated/);
+  await router.expect(/station DHCP ready/);
+  if (!firmware) await router.expect(/station management denied/);
+  if (!firmware) await router.expect(/station source=192\.0\.2\.2/);
+  const translated = /^probe source=192\.0\.2\.2$/;
+  await client.expect(translated);
+  await page.locator('#wan-link[data-state="up"]').waitFor();
+  assert.equal(await page.locator("#wan-ip").textContent(), "192.0.2.2/24");
+  assert.equal(await page.locator("#lan-ip").textContent(), "10.42.0.1/24");
+  await page.locator("#leases").filter({hasText:/openlepus-client.*10\.42\.0\./}).waitFor();
+  return {upstream, client, page, translated};
+}
+
+async function initialHealth(page, services) {
+  const socket = await page.waitForEvent("websocket", { timeout: 15000 });
+  const { payload } = await socket.waitForEvent("framereceived", {
+    timeout: 15000,
+    predicate({payload}) {
+      const health = JSON.parse(payload).data?.["network.status"]?.health;
+      return health?.length === services.length && health.every(s => s.condition === "Ready");
+    },
+  });
+  const { health, controller } = JSON.parse(payload).data["network.status"];
+  assert.equal(controller, "Current");
+  assert.deepEqual(health.map(s => s.service).sort(), services);
+  for (const status of health) assert.match(status.repairs, /^\d+$/);
+}
+
+export async function admin(t, port, {services = allServices, router} = {}) {
+  const ca = await readFile("_build/admin/server.crt");
+  const password = (await readFile("_build/admin/password", "utf8")).trim();
+  const origin = "https://127.0.0.1:" + port;
+  function check(path, method, auth) {
+    return new Promise((resolve, reject) => {
+      const req = request(origin + path, { method, ca, auth, agent: false, timeout: 8000 }, response => {
+        response.resume();
+        resolve(response.statusCode);
+      });
+      req.on("error", reject);
+      req.on("timeout", () => req.destroy(new Error("admin timeout")));
+      req.end();
+    });
+  }
+  assert.equal(await check("/", "GET", "admin:" + password), 200);
+  router?.mark("wired-https");
+  const key = new X509Certificate(ca).publicKey.export({type:"spki",format:"der"});
+  const pin = createHash("sha256").update(key).digest("base64");
+  const browser = await chromium.launch({channel:"chrome",args:["--ignore-certificate-errors-spki-list="+pin]});
+  t.after(() => browser.close());
+  const page = await browser.newPage({ locale: "zh-CN", httpCredentials:{username:"admin",password,origin}});
+  page.on("websocket", socket => socket.on("framereceived", ({payload}) => {
+    assert(!String(payload).includes('"password"'), "private field in subscription");
+  }));
+  async function openDashboard() {
+    await page.goto(origin);
+    await page.locator('#status[data-state="fresh"]').waitFor();
+    router?.mark("dashboard");
+  }
+  await Promise.all([!firmware && initialHealth(page, services), openDashboard()]);
+  // Check denied requests once per boot path, outside the startup measurement.
+  if (router) {
+    assert.equal(await check("/api/v1/update", "POST"), 401);
+    assert.equal(await check("/api/v1/system", "GET"), 401);
+    assert.equal(await check("/api/v1/wireless", "POST"), 401);
+    assert.equal(await check("/api/v1/config", "POST"), 401);
+    assert.equal(await check("/", "GET", "admin:invalid"), 401);
+  }
+  return page;
+}
+
+export async function secondAdmin(page) {
+  const origin = new URL(page.url()).origin;
+  const password = (await readFile("_build/admin/password","utf8")).trim();
+  const other = await page.context().browser().newPage({
+    locale: "en-GB", httpCredentials: { username:"admin", password, origin },
+    viewport: { width:390, height:844 },
+  });
+  await other.goto(origin);
+  await other.locator('html[lang=en] #status[data-state=fresh]').waitFor();
+  return other;
+}
+
+export async function localizedError(page, path, body, status, code, lang, message) {
+  const reply = await page.evaluate(async ({path,body,lang}) => {
+    const r = await fetch("/api/v1/" + path, {
+      method:"POST", headers:{"Content-Type":"application/json","Accept-Language":lang},
+      body:JSON.stringify(body),
+    });
+    return [r.status, r.headers.get("X-OpenLepus-Code"), r.headers.get("Content-Language"),
+      JSON.parse(r.headers.get("X-OpenLepus-Params")), await r.text()];
+  }, {path,body,lang});
+  assert.deepEqual(reply, [status, code, lang, {}, message]);
+}
