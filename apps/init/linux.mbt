@@ -13,6 +13,9 @@ extern "C" fn sethostname(name : Bytes, length : Int64) -> Int32 = "sethostname"
 extern "C" fn console() -> Int32 = "openlepus_console"
 
 ///|
+extern "C" fn loopback_up() -> Int32 = "openlepus_loopback_up"
+
+///|
 #borrow(buf)
 extern "C" fn read_input(buf : FixedArray[Byte], timeout_ms : Int32) -> Int32 = "openlepus_input"
 

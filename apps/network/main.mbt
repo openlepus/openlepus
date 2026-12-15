@@ -80,14 +80,12 @@ async fn main {
   match @env.args().get(1) {
     Some("bound" | "renew") => bound()
     Some(_) => ()
-    None => {
-      busy(["ip", "link", "set", "lo", "up"])
+    None =>
       match @env.get_env_var("OPENLEPUS_ROLE") {
         Some("upstream") => upstream()
         Some("client") => client()
         Some("router") => router()
         _ => fail("missing role")
       }
-    }
   }
 }
