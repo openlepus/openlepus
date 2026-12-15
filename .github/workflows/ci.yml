@@ -16,6 +16,9 @@ concurrency:
 
 jobs:
   dashboard:
+    # Exercise a relocated host build in the existing tests.
+    env:
+      OPENLEPUS_BUILD_DIR: .local/ci-build
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -37,8 +40,8 @@ jobs:
           for tool in tools/*.mbtx; do
             moon check "$tool" --target native --deny-warn
           done
-          moon check --target native --deny-warn
-          moon check --target wasm-gc --deny-warn
+          moon check --target native --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
+          moon check --target wasm-gc --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
           git diff --exit-code -- '*.mbti'
           test -z "$(git ls-files --others --exclude-standard -- '*.mbti')"
       - name: Test Native and Wasm-GC and summarize MoonBit coverage
@@ -47,13 +50,13 @@ jobs:
           moon run tools/coverage.mbtx -- --ci
       - name: Build Linux services
         run: |
-          moon build apps/manager --target native --deny-warn
-          moon build apps/manager/fixture --target native --deny-warn
-          moon build apps/init apps/network apps/manager/guest --target native --deny-warn
+          moon build apps/manager --target native --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
+          moon build apps/manager/fixture --target native --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
+          moon build apps/init apps/network apps/manager/guest --target native --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
       - name: Build browser client
         run: |
-          moon build apps/dashboard --target wasm-gc --deny-warn
-          moon run apps/manager/build_pages --target native
+          moon build apps/dashboard --target wasm-gc --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
+          moon run apps/manager/build_pages --target native --target-dir "$OPENLEPUS_BUILD_DIR"
       - name: Check dashboard recovery, subscriptions and responsive interactions
         run: |
           npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund

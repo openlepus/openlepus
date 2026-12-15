@@ -3,15 +3,16 @@
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
+. tools/lib/build-dir.sh
 case ${1:-} in
-  --direct) out=_build/direct; mkdir -p "$out" ;;
-  --efi) tools/efi-loader.sh; out=_build/efi ;;
+  --direct) out=$build_dir/direct; mkdir -p "$out" ;;
+  --efi) tools/efi-loader.sh; out=$build_dir/efi ;;
   *) echo "Usage: $0 --direct|--efi" >&2; exit 2 ;;
 esac
 work=$(mktemp -d "$out/build.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 disk=$work/factory.img
-if [[ $out == _build/direct ]]; then
+if [[ $1 == --direct ]]; then
   truncate -s 145M "$disk"
   sfdisk --quiet "$disk" <<'MBR'
 label: dos
@@ -46,13 +47,15 @@ fi
 openssl pkey -in "$out/signing.pem" -pubout -out "$work/update.pub"
 openssl rand -hex 16 > "$work/device-id"
 printf 'sim-radio-v1\n' > "$work/calibration"
-grep ' _build/admin/' _build/admin/list > "$work/device.list"
-echo "file /etc/device-id $work/device-id 0444 0 0" >> "$work/device.list"
-echo "file /etc/calibration $work/calibration 0444 0 0" >> "$work/device.list"
-echo "file /etc/update.pub $work/update.pub 0444 0 0" >> "$work/device.list"
-_build/kernel/out/usr/gen_init_cpio -t 0 -o "$work/device" "$work/device.list"
+cat platform/linux/device.list - > "$work/device.list" <<'FILES'
+file /etc/device-id ${WORK_DIR}/device-id 0444 0 0
+file /etc/calibration ${WORK_DIR}/calibration 0444 0 0
+file /etc/update.pub ${WORK_DIR}/update.pub 0444 0 0
+FILES
+LAB_ROOT="$build_dir" WORK_DIR="$work" \
+  "$build_dir/kernel/out/usr/gen_init_cpio" -t 0 -o "$work/device" "$work/device.list"
 (( $(stat -c %s "$work/device") <= 65536 ))
-if [[ $out == _build/direct ]]; then
+if [[ $1 == --direct ]]; then
   # Private per-VM provisioning. Never include this directory in a release.
   mkdir -p "$out/provision"
   truncate -s 64K "$work/device"
@@ -63,7 +66,7 @@ fi
 dd if="$work/device" of="$disk" bs=64K seek=1 conv=notrunc status=none
 tools/virt-update.sh factory "$@"
 tail -c +257 "$out/factory.olst" | dd of="$disk" bs=1M seek=49 conv=notrunc status=none
-if [[ $out == _build/efi ]]; then
+if [[ $1 == --efi ]]; then
   # Recovery owns a separate complete copy outside both update targets.
   tail -c +257 "$out/factory.olst" | dd of="$disk" bs=1M seek=145 conv=notrunc status=none
 fi

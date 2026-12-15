@@ -10,7 +10,7 @@ These experiments target disposable QEMU ARM64 `virt` disks with 512-byte sector
 | [U-Boot](../platform/uboot/ab.env) | 145 MiB | Embedded Rescue starts even when Linux cannot boot. The default build offers diagnostics. A provisioned build also supports browser installation and repair. |
 | [EFI loader](../platform/efi/loader/boot.mbt) | 193 MiB | A third Linux slot, R, holds a separate recovery system. |
 
-The [image builder](../tools/virt-image.sh) creates a device identity, calibration data and a public update key outside the system slots. Each factory build creates a new device identity. Signing keys, lab credentials, provisioned firmware and factory images stay in `_build/`. Do not share them or attach them to bug reports.
+The [image builder](../tools/virt-image.sh) creates a device identity, calibration data and a public update key outside the system slots. Each factory build creates a new device identity. Signing keys, lab credentials, provisioned firmware and factory images stay in the [build directory](development.md#build-directory). Do not share them or attach them to bug reports.
 
 ## Boot and update rules
 
@@ -44,14 +44,15 @@ Build the [guests and lab](testing.md#build-the-guests) first. Use the [system w
 For repeated builds with ccache installed, set `OPENLEPUS_UBOOT_CCACHE` to an absolute directory dedicated to U-Boot C objects. Leave it unset to build without ccache. Each build links the current EFI payload.
 
 ```sh
-export PATH="$PWD/_build/qemu/bin:$PATH"
+. tools/lib/build-dir.sh
+export PATH="$build_dir/qemu/bin:$PATH"
 tools/rescue.sh
 node --test tests/e2e/rescue.test.mjs
 tools/rescue.sh --direct
 tools/virt-image.sh --direct
 tools/virt-update.sh test-2 --direct
-OPENLEPUS_UBOOT="$PWD/_build/direct.bin" node --test tests/e2e/rescue.test.mjs
-OPENLEPUS_UBOOT="$PWD/_build/direct.bin" OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 \
+OPENLEPUS_UBOOT="$build_dir/direct.bin" node --test tests/e2e/rescue.test.mjs
+OPENLEPUS_UBOOT="$build_dir/direct.bin" OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 \
   node --test --test-concurrency=2 tests/e2e/firmware.test.mjs tests/e2e/fallback.test.mjs
 ```
 
@@ -68,7 +69,7 @@ tools/rescue.sh --media-test
 node --test tests/e2e/media.test.mjs
 tools/rescue.sh --recovery
 tools/virt-update.sh test-2 --direct --pad-test
-OPENLEPUS_UBOOT="$PWD/_build/recovery.bin" OPENLEPUS_BROWSER_INSTALL=1 OPENLEPUS_UPDATE=1 \
+OPENLEPUS_UBOOT="$build_dir/recovery.bin" OPENLEPUS_BROWSER_INSTALL=1 OPENLEPUS_UPDATE=1 \
   node --test tests/e2e/firmware.test.mjs
 ```
 

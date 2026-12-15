@@ -174,7 +174,10 @@ async fn main {
   ) -> @process.Cmd {
     moon(["coverage", "report", "-f", format, ..options, ..inputs])
   }
-  let build = "_build/coverage-tests"
+  let build_dir = @env.get_env_var("OPENLEPUS_BUILD_DIR")
+    .filter(p => !p.is_empty())
+    .unwrap_or("_build")
+  let build = "\{build_dir}/coverage-tests"
   let html = match @env.args() {
     [_] => true
     [_, "--ci"] => false
@@ -185,10 +188,12 @@ async fn main {
     }
     _ => fail("Usage: moon run tools/coverage.mbtx [-- --ci|--upload]")
   }
-  moon(["coverage", "--target-dir", build, "clean"]).run() |> ignore
-  moon([
-    "test", "--target-dir", build, "--target", "native,wasm-gc", "--enable-coverage",
-    "--deny-warn",
+  @process.Cmd::sequence([
+    moon(["coverage", "--target-dir", build, "clean"]),
+    moon([
+      "test", "--target-dir", build, "--target", "native,wasm-gc", "--enable-coverage",
+      "--deny-warn",
+    ]),
   ]).run()
   |> ignore
   let inputs = report_inputs(build)
@@ -202,8 +207,8 @@ async fn main {
     @fs.write_text(path, summary, append=true)
   }
   if html {
-    report(inputs, "html", ["-o", "_build/coverage"]).run() |> ignore
-    println("Open _build/coverage/index.html for the per-file report.")
+    report(inputs, "html", ["-o", "\{build_dir}/coverage"]).run() |> ignore
+    println("Open \{build_dir}/coverage/index.html for the per-file report.")
   }
 }
 

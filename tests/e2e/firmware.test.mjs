@@ -11,6 +11,7 @@ import { recover, watchWrites } from "./recovery.mjs";
 import {
   admin, boot, browserInstall, connectLab, direct, efiFirmware, firmware, images, localizedError, secondAdmin,
 } from "./router-lab.mjs";
+import { buildPath } from "./artifacts.mjs";
 
 assert(firmware, "Select OPENLEPUS_EFI or OPENLEPUS_UBOOT for the firmware suite");
 
@@ -56,8 +57,8 @@ async function interruptUpdate(page, en, router, image, upload) {
   const block = 131072;
   const prefix = 768 + 32 * Math.ceil((bytes.length - 768) / (block + 32));
   const origin = new URL(page.url()).origin;
-  const auth = "admin:" + (await readFile("_build/admin/password","utf8")).trim();
-  const ca = await readFile("_build/admin/server.crt");
+  const auth = "admin:" + (await readFile(buildPath("admin/password"),"utf8")).trim();
+  const ca = await readFile(buildPath("admin/server.crt"));
   const records = await region(image,4096,1536);
   const base = 97*1048576;
   const untouched = await region(image,base+block,block);
@@ -378,8 +379,8 @@ if (browserInstall) test("browser repair keeps identity and saved LAN after slot
   const router = boot(t,dir,"router",[["wan","01:01"],["lan","02:01"]],undefined,{rescuePort:port});
   await recover(t,router,port,image,true);
   await router.expect(/booti slot B trial=1/);
-  await router.expect(/persistent data mounted/);
   await router.expect(/routing ready/);
+  await router.expect(/persistent data mounted/);
   assert.equal(await deviceData(image),before);
   const client = boot(t,dir,"client",[["lan","02:02"]],0);
   await client.expect(/gateway=10\.42\.7\.1 /);
@@ -401,8 +402,8 @@ if (direct && !browserInstall && process.env.OPENLEPUS_RECOVERY) test("U-Boot pr
     .update(await region(image,1048576,16*1048576)).digest("hex");
   const before = await digest();
   const router = boot(t,dir,"router",[["wan","01:01"],["lan","02:01"]]);
-  await router.expect(/persistent data unavailable/);
   await router.expect(/routing ready/);
+  await router.expect(/persistent data unavailable/);
   await router.stop();
   assert.equal(await digest(),before);
 });

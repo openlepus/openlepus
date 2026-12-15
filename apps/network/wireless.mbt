@@ -55,8 +55,8 @@ async fn apply_radio(
 
 ///|
 /// Keep a wired router operational when the optional hardware is missing.
-async fn run_radio(radios : RadioInventory, window : Int32) -> Unit {
-  let mut available = radios
+async fn run_radio(window : Int32) -> Unit {
+  let mut available = simulated_radios()
   while available is (Absent | Unknown) {
     let observation : @model.RadioObservation = {
       source: Inventory,

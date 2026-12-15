@@ -2,6 +2,7 @@
 # Rebuild the isolated virt firmware from pinned sources. Never access a host disk device.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. tools/lib/build-dir.sh
 root=$PWD
 target=rescue
 case ${1:-} in
@@ -14,9 +15,9 @@ esac
 home=${MOON_HOME:-$HOME/.moon}
 export CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}
 tools/efi-headers.sh
-cache=$root/_build/rescue-cache
+cache=$build_dir/rescue-cache
 mkdir -p "$cache"
-out=$(mktemp -d "$root/_build/rescue-build.XXXXXXXX")
+out=$(mktemp -d "$build_dir/rescue-build.XXXXXXXX")
 trap 'rm -rf "$out"' EXIT
 fetch_source() {
   tools/lib/download.sh "$cache/$1" "$3" "$2"
@@ -29,7 +30,7 @@ cp -r libs/model/{moon.mod,rescue} "$out/shared/"
 tar -C "$out/u-boot" -xzf "$cache/u-boot.tar.gz" --strip-components=1
 cc=(clang -target aarch64-windows-msvc -ffreestanding -fno-stack-protector -ffunction-sections -Oz
     -DMOONBIT_NATIVE_NO_SYS_HEADER -I "$home/include"
-    -I_build/efi/usr/include/efi -I_build/efi/usr/include/efi/aarch64)
+    -I"$build_dir/efi/usr/include/efi" -I"$build_dir/efi/usr/include/efi/aarch64")
 "${cc[@]}" -c "$home/lib/runtime/runtime.c" -o "$out/obj/sdk.obj"
 if [[ $target == media-test || $target == recovery ]]; then
   source tools/installer-efi.sh
@@ -45,16 +46,16 @@ if [[ $target != media-test ]]; then
     rm "$out/server/readonly.mbt"
     cp apps/rescue/upload/upload.mbt "$out/server/"
     cat apps/rescue/upload/host.c >> "$out/server/host.c"
-    moon build apps/dashboard/recovery --target wasm-gc --release --deny-warn
+    moon build apps/dashboard/recovery --target-dir "$build_dir" --target wasm-gc --release --deny-warn
     export OPENLEPUS_RECOVERY_UI=1
   else
     unset OPENLEPUS_RECOVERY_UI
     echo 'members = ["./server", "./parser", "./shared"]' > "$out/moon.work"
   fi
-  moon build apps/dashboard/diagnostics --target wasm-gc --release --deny-warn
-  moon run apps/manager/rescue_pages --target native > "$out/server/pages.mbt"
-  moon -C "$out" build server --target native --release --deny-warn
-  build=$out/_build/native/release/build/openlepus/firmware
+  moon build apps/dashboard/diagnostics --target-dir "$build_dir" --target wasm-gc --release --deny-warn
+  moon run apps/manager/rescue_pages --target-dir "$build_dir" --target native > "$out/server/pages.mbt"
+  moon -C "$out" build --target-dir "$out/target" server --target native --release --deny-warn
+  build=$out/target/native/release/build/openlepus/firmware
   printf 'GET /en HTTP/1.1\r\nHost: lab\r\n\r\n' | "$build/firmware.exe" > "$out/response"
   grep -Fq 'No system disk detected' "$out/response"
   tar -C "$out/lwip" -xzf "$cache/lwip.tar.gz" --strip-components=1
@@ -91,4 +92,4 @@ fi
 "${build[@]}" olddefconfig
 "${build[@]}" -j"${JOBS:-4}"
 stat -c '%n %s bytes' cmd/rescue-snp.efi u-boot.bin
-mv u-boot.bin "$root/_build/$target.bin"
+mv u-boot.bin "$build_dir/$target.bin"

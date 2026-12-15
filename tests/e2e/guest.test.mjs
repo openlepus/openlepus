@@ -6,6 +6,7 @@ import { createServer } from "node:net";
 import { createInterface } from "node:readline";
 import test from "node:test";
 import { chromium } from "playwright-core";
+import { buildPath } from "./artifacts.mjs";
 
 async function bounded(promise, label, ms = 30_000) {
   let timer;
@@ -40,7 +41,7 @@ function launch(t, port, ram) {
   });
   const closed = once(child, "close").catch(() => [-1]);
   const serial = createInterface({ input: child.stdout, crlfDelay: Infinity });
-  const log = `_build/kernel/serial/guest-${ram}.log`;
+  const log = buildPath(`kernel/serial/guest-${ram}.log`);
   const tail = [];
   serial.on("line", line => {
     // Exclude launcher output and keep the last 512 bounded guest lines.
@@ -57,7 +58,7 @@ function launch(t, port, ram) {
       }
       await bounded(closed, "launcher cleanup", 5000);
     } finally {
-      await mkdir("_build/kernel/serial", { recursive: true });
+      await mkdir(buildPath("kernel/serial"), { recursive: true });
       await writeFile(log, (tail.join("\n") || "No guest boot banner received") + "\n");
       t.diagnostic("Guest serial log: " + log);
     }

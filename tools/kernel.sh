@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. tools/lib/build-dir.sh
 
 jobs=${JOBS-4}
 [[ $jobs =~ ^0*[1-9][0-9]*$ ]] || { echo "JOBS must be a positive integer" >&2; exit 2; }
-root=$PWD/_build/kernel
+root=$build_dir/kernel
 src=$root/linux-6.18
 out=$root/out
 base=https://cdn.kernel.org/pub/linux/kernel/v6.x
@@ -39,4 +40,4 @@ while IFS= read -r option || [[ -n $option ]]; do
   fi
 done < "$config"
 "${kernel[@]}" -j"$jobs" Image
-echo "Linux ARM64 image: _build/kernel/out/arch/arm64/boot/Image"
+echo "Linux ARM64 image: $out/arch/arm64/boot/Image"

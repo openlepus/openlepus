@@ -25,7 +25,7 @@ async fn simulated_radios() -> RadioInventory {
 }
 
 ///|
-async fn prepare_board() -> (String, String) {
+async fn discover_ports() -> (String, String) {
   // VirtIO enumeration changes when a dedicated firmware adapter is present.
   // Leave that interface unconfigured in Linux.
   let ports : Map[String, String] = Map([])
@@ -42,29 +42,18 @@ async fn prepare_board() -> (String, String) {
     ports.get("52:54:00:00:02:01") is Some(lan) else {
     fail("missing lab Ethernet port")
   }
+  (wan, lan)
+}
+
+///|
+/// Both owners must wait for reset recovery before reading their records.
+async fn load_wired() -> @model.Settings {
   let state = if @env.get_env_var("OPENLEPUS_SLOT") is Some(_) {
     "/dev/vda2"
   } else {
     "/dev/vda"
   }
   busy(["mount", "-t", "ext4", state, "/state"])
-  // Only the direct boot profile owns vda1. Never format or repair it here.
-  if @env.get_env_var("OPENLEPUS_BOOT") == Some("uboot") {
-    @fs.mkdir("/data", permission=0o700, allow_existing=true)
-    let status = @process.run(
-      "/bin/busybox",
-      [
-        "mount", "-t", "ext4", "-o", "nodev,nosuid,noexec,noatime", "/dev/vda1",
-        "/data",
-      ],
-      accepted_exit_code=_ => true,
-    )
-    if status.exit_code == 0 {
-      println("persistent data mounted")
-    } else {
-      println("persistent data unavailable")
-    }
-  }
   // Complete interrupted resets before either controller reads a setting.
   if @env.get_env_var("OPENLEPUS_SLOT") is Some(_) && @fs.exists("/state/reset") {
     wired_store.reset()
@@ -74,5 +63,25 @@ async fn prepare_board() -> (String, String) {
     busy(["sync"])
     println("factory reset complete")
   }
-  (wan, lan)
+  if @router.slot() == Some(Recovery) {
+    @model.Settings::initial()
+  } else {
+    wired_store.read().unwrap_or_else(@model.Settings::initial)
+  }
+}
+
+///|
+/// User storage is independent of the confirmed network settings on vda2.
+async fn mount_data() -> Unit {
+  guard @env.get_env_var("OPENLEPUS_BOOT") == Some("uboot") else { return }
+  try {
+    @fs.mkdir("/data", permission=0o700, allow_existing=true)
+    busy([
+      "mount", "-t", "ext4", "-o", "nodev,nosuid,noexec,noatime", "/dev/vda1", "/data",
+    ])
+    println("persistent data mounted")
+  } catch {
+    err if @async.is_being_cancelled() => raise err
+    _ => println("persistent data unavailable")
+  }
 }

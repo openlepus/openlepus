@@ -1,29 +1,26 @@
 ///|
 async fn router() -> Unit {
-  let radios = simulated_radios()
-  let (wan, lan) = prepare_board()
-  let initial = if @router.slot() != Some(Recovery) {
-    wired_store.read().unwrap_or_else(@model.Settings::initial)
-  } else {
-    @model.Settings::initial()
-  }
-  guard initial.problem() is None else { fail("invalid stored settings") }
-  activate(wan, lan, initial)
-  @router.publish(Ports(wan~, lan~))
-  @router.publish(Wired(initial, deadline=0))
-  @router.checkpoint()
-  println("routing ready wan=\{wan} lan=\{lan}")
-  let (wired_window, wireless_window) = trial_windows(
-    @env.get_env_var("OPENLEPUS_STATION"),
-    @env.get_env_var("OPENLEPUS_TRIAL"),
-  )
-  println("trial windows wired=\{wired_window} wireless=\{wireless_window}")
-  let mut trial : @service.Trial[@model.Settings] = Confirmed(initial)
-  let checks = wired_checks(wan, lan)
   @async.with_task_group(group => {
+    let settings = group.spawn(load_wired)
+    let (wan, lan) = discover_ports()
+    let initial = settings.wait()
+    activate(wan, lan, initial, boot=true)
+    @router.publish(Ports(wan~, lan~))
+    @router.publish(Wired(initial, deadline=0))
+    @router.checkpoint()
+    println("routing ready wan=\{wan} lan=\{lan}")
+    let (wired_window, wireless_window) = trial_windows(
+      @env.get_env_var("OPENLEPUS_STATION"),
+      @env.get_env_var("OPENLEPUS_TRIAL"),
+    )
+    println("trial windows wired=\{wired_window} wireless=\{wireless_window}")
+    let mut trial : @service.Trial[@model.Settings] = Confirmed(initial)
+    let checks = wired_checks(wan, lan)
+    // Optional work cannot hold up wired readiness or renew its checkpoint.
+    group.spawn_bg(mount_data)
     group.spawn_bg(() => monitor(() => trial.status().0.gateway))
     group.spawn_bg(() => {
-      run_radio(radios, wireless_window) catch {
+      run_radio(wireless_window) catch {
         err if @async.is_being_cancelled() => raise err
         _ => {
           @router.clear_wireless()

@@ -28,6 +28,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  OPENLEPUS_BUILD_DIR: ${{ github.workspace }}/_build
+
 jobs:
   plan:
     runs-on: ubuntu-24.04
@@ -54,11 +57,11 @@ jobs:
         id: kernel
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          key: &kernel-key linux-virt-v1-ubuntu24-${{ runner.arch }}-${{ steps.tools.outputs.digest }}-${{ hashFiles('tools/kernel.sh', 'tools/lib/download.sh', 'platform/boards/virt/linux.config') }}
+          key: &kernel-key linux-virt-v1-ubuntu24-${{ runner.arch }}-${{ steps.tools.outputs.digest }}-${{ hashFiles('tools/kernel.sh', 'tools/lib/build-dir.sh', 'tools/lib/download.sh', 'platform/boards/virt/linux.config') }}
           path: &kernel-path |
-            _build/kernel/out/arch/arm64/boot/Image
-            _build/kernel/out/usr/gen_init_cpio
-            _build/kernel/out/.config
+            ${{ env.OPENLEPUS_BUILD_DIR }}/kernel/out/arch/arm64/boot/Image
+            ${{ env.OPENLEPUS_BUILD_DIR }}/kernel/out/usr/gen_init_cpio
+            ${{ env.OPENLEPUS_BUILD_DIR }}/kernel/out/.config
       - name: Select trials and independent suites
         id: plan
         env:
@@ -75,10 +78,11 @@ jobs:
           extended_efi=false
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] ||
              { [[ "$GITHUB_EVENT_NAME" == pull_request ]] && ! git diff --quiet HEAD^ HEAD -- \
-                 platform/efi/loader tools/{efi-headers,efi-loader,virt-image,virt-update,efi-rescue-slot}.sh \
+                 platform/efi/loader platform/linux/*.list tools/lib/build-dir.sh \
+                 tools/{efi-headers,efi-loader,virt-image,virt-update,efi-rescue-slot}.sh \
                  apps/init apps/network apps/manager/internal/{dashboard,pages}/update.mbt \
                  apps/dashboard/{update.mbt,transfer} libs/model/rescue services/{control,firmware,router} \
-                 tests/e2e/{loopback,router-lab,firmware-disk,firmware.test,fallback.test,recovery}.mjs \
+                 tests/e2e/{artifacts,loopback,router-lab,firmware-disk,firmware.test,fallback.test,recovery}.mjs \
                  .github/workflows/guest.yml; }; then
             extended_efi=true
           fi
@@ -112,13 +116,13 @@ jobs:
         with:
           key: ${{ steps.sources.outputs.key }}
           path: &userspace-path |
-            _build/aarch64/init
-            _build/aarch64/guest
-            _build/aarch64/lab
-            _build/wasm-gc/release/build/openlepus/dashboard/dashboard.wasm
-            _build/pages/*.html
-            _build/pages/style.css
-            _build/pages/initramfs.list
+            ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/init
+            ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/guest
+            ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/lab
+            ${{ env.OPENLEPUS_BUILD_DIR }}/wasm-gc/release/build/openlepus/dashboard/dashboard.wasm
+            ${{ env.OPENLEPUS_BUILD_DIR }}/pages/*.html
+            ${{ env.OPENLEPUS_BUILD_DIR }}/pages/style.css
+            ${{ env.OPENLEPUS_BUILD_DIR }}/pages/initramfs.list
       - uses: ./.github/actions/setup-moonbit
         if: &build-userspace steps.sources.outputs.key != '' && steps.userspace.outputs.cache-hit != 'true'
       - name: Cross-compile the shared userspace once
@@ -201,7 +205,7 @@ jobs:
         env:
           CACHE_RESULT: ${{ inputs.clean_kernel && 'bypass' || steps.kernel.outputs.cache-hit == 'true' && 'hit' || 'miss' }}
         run: |
-          cd _build/kernel/out
+          cd "$OPENLEPUS_BUILD_DIR/kernel/out"
           test -s arch/arm64/boot/Image
           test -x usr/gen_init_cpio
           test -s .config
@@ -221,7 +225,8 @@ jobs:
         if: matrix.suite != 'rescue'
         run: |
           if [[ "${{ steps.userspace.outputs.cache-hit }}" == true ]]; then
-            _build/kernel/out/usr/gen_init_cpio -t 0 -o _build/kernel/initramfs.cpio _build/pages/initramfs.list
+            "$OPENLEPUS_BUILD_DIR/kernel/out/usr/gen_init_cpio" -t 0 \
+              -o "$OPENLEPUS_BUILD_DIR/kernel/initramfs.cpio" "$OPENLEPUS_BUILD_DIR/pages/initramfs.list"
             echo "Reused ARM64 programs and pages." >> "$GITHUB_STEP_SUMMARY"
           else
             # Cold Linux, toolchain mismatch or a cache evicted after planning.
@@ -229,8 +234,8 @@ jobs:
             echo "Local userspace build took ${SECONDS}s." >> "$GITHUB_STEP_SUMMARY"
           fi
           echo >> "$GITHUB_STEP_SUMMARY"
-          stat -c '    %n %s bytes' _build/kernel/out/arch/arm64/boot/Image \
-            _build/aarch64/init _build/aarch64/guest _build/kernel/initramfs.cpio | tee -a "$GITHUB_STEP_SUMMARY"
+          stat -c '    %n %s bytes' "$OPENLEPUS_BUILD_DIR"/{kernel/out/arch/arm64/boot/Image,aarch64/init,aarch64/guest,kernel/initramfs.cpio} \
+            | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Install browser test dependencies
         if: matrix.suite != 'media'
         run: npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
@@ -266,12 +271,12 @@ jobs:
           esac
       - name: Check streaming HTTP and memory bounds before Linux
         if: &efi-suite matrix.suite == 'efi' || matrix.suite == 'all' || (matrix.suite == 'network' && needs.plan.outputs.extended_efi != 'true')
-        run: PATH="$PWD/_build/qemu/bin:$PATH" tools/rescue-probe.sh /usr/share/AAVMF/AAVMF_CODE.fd
+        run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" tools/rescue-probe.sh /usr/share/AAVMF/AAVMF_CODE.fd
       - name: Verify EFI loader and Linux recovery slot
         if: *efi-suite
         run: |
           tools/virt-image.sh --efi
-          export OPENLEPUS_EFI=/usr/share/AAVMF/AAVMF_CODE.fd PATH="$PWD/_build/qemu/bin:$PATH"
+          export OPENLEPUS_EFI=/usr/share/AAVMF/AAVMF_CODE.fd PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
           if [[ "$EXTENDED_EFI" == true ]]; then
             tools/virt-update.sh test-2 --efi
             OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 node --test --test-concurrency=2 tests/e2e/{firmware,fallback}.test.mjs
@@ -287,26 +292,26 @@ jobs:
         if: matrix.suite == 'boot' || matrix.suite == 'all'
         run: |
           tools/rescue.sh --direct
-          export OPENLEPUS_UBOOT="$PWD/_build/direct.bin" PATH="$PWD/_build/qemu/bin:$PATH"
+          export OPENLEPUS_UBOOT="$OPENLEPUS_BUILD_DIR/direct.bin" PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
           node --test tests/e2e/rescue.test.mjs
           OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 node --test --test-concurrency=2 tests/e2e/{firmware,fallback}.test.mjs
       - name: Check offline EFI installation and repair on disposable media
         if: matrix.suite == 'media' || matrix.suite == 'all'
         run: |
           tools/rescue.sh --media-test
-          PATH="$PWD/_build/qemu/bin:$PATH" node --test tests/e2e/media.test.mjs
+          PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" node --test tests/e2e/media.test.mjs
       - name: Install and repair via Chrome, reboot and upgrade the installed router
         if: matrix.suite == 'install' || matrix.suite == 'all'
         run: |
           tools/virt-update.sh test-2 --direct --pad-test
           tools/rescue.sh --recovery
-          export OPENLEPUS_UBOOT="$PWD/_build/recovery.bin" PATH="$PWD/_build/qemu/bin:$PATH"
+          export OPENLEPUS_UBOOT="$OPENLEPUS_BUILD_DIR/recovery.bin" PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
           OPENLEPUS_BROWSER_INSTALL=1 OPENLEPUS_UPDATE=1 node --test tests/e2e/firmware.test.mjs
       - name: Verify standalone Rescue diagnostics and streaming in Chrome
         if: matrix.suite == 'rescue'
         run: |
           tools/rescue.sh
-          PATH="$PWD/_build/qemu/bin:$PATH" node --test tests/e2e/rescue.test.mjs
+          PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" node --test tests/e2e/rescue.test.mjs
       - name: Report U-Boot cache usage
         if: steps.uboot.outputs.compiler != ''
         run: ccache --dir "$OPENLEPUS_UBOOT_CCACHE" --show-stats | sed 's/^/    /' | tee -a "$GITHUB_STEP_SUMMARY"
@@ -315,6 +320,6 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: guest-serial-${{ github.run_id }}-${{ github.run_attempt }}
-          path: _build/kernel/serial/guest-*.log
+          path: ${{ env.OPENLEPUS_BUILD_DIR }}/kernel/serial/guest-*.log
           if-no-files-found: ignore
           retention-days: 7

@@ -8,6 +8,7 @@ import { connect } from "node:net";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
+import { buildPath } from "./artifacts.mjs";
 
 async function disk(path, kind) {
   const image = await open(path, "wx");
@@ -77,7 +78,7 @@ for (const [kinds, state, zh = "不支持的磁盘布局", en = "Unsupported dis
     const port = await loopbackPort();
     const args = ["-machine","virt,acpi=off","-cpu","cortex-a57","-accel","tcg","-m","512",
       "-nodefaults","-display","none","-serial","stdio","-monitor","none","-no-reboot",
-      "-bios",process.env.OPENLEPUS_UBOOT || "_build/rescue.bin","-qmp","unix:"+dir+"/qmp,server=on,wait=off",
+      "-bios",process.env.OPENLEPUS_UBOOT || buildPath("rescue.bin"),"-qmp","unix:"+dir+"/qmp,server=on,wait=off",
       "-netdev","user,id=lan,restrict=on,hostfwd=tcp:127.0.0.1:"+port+"-10.0.2.15:80",
       "-device","virtio-rng-device","-device","virtio-net-device,netdev=lan"];
     for (const [i, kind] of kinds.entries()) {
@@ -193,7 +194,7 @@ for (const [kinds, state, zh = "不支持的磁盘布局", en = "Unsupported dis
       assert.equal(await page.locator("input,form,button").count(),0);
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.images[0].naturalWidth > 0));
       if (process.env.RESCUE_SCREENSHOTS && !kinds.length)
-        await page.screenshot({path:"_build/rescue-"+language+".png"});
+        await page.screenshot({path:buildPath(`rescue-${language}.png`)});
     }
     assert.deepEqual(external,[]);
     assert.equal((await page.request.post(origin+"/check")).status(),405);

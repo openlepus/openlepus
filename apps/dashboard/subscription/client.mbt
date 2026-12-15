@@ -19,17 +19,17 @@ priv enum Phase {
 
 ///|
 /// One subscription set and one connection, independent of the DOM.
-pub struct Client {
-  priv emit : (Effect) -> Unit
-  priv mut topics : Array[@model.Topic]
-  priv mut phase : Phase
-  priv mut session : Int32
-  priv mut timer : Int32
-  priv mut retry_ms : Int32
-  priv mut revision : UInt64
-  priv mut sample : @model.Values?
-  priv mut refreshing : Bool
-  priv mut switching : Bool
+struct Client {
+  emit : (Effect) -> Unit
+  mut topics : Array[@model.Topic]
+  mut phase : Phase
+  mut session : Int32
+  mut timer : Int32
+  mut retry_ms : Int32
+  mut revision : UInt64
+  mut sample : @model.Values?
+  mut refreshing : Bool
+  mut switching : Bool
 }
 
 ///|

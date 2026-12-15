@@ -3,6 +3,7 @@ import { once } from "node:events";
 import { open, readFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { chromium } from "playwright-core";
+import { buildPath } from "./artifacts.mjs";
 
 // Observe the device's own progress in the rendered view. An upload bar
 // alone can reach 100% before any bytes reach the target slot.
@@ -36,7 +37,7 @@ export async function watchWrites(t, view) {
 }
 
 export async function recover(t, router, port, image, repair=false) {
-  const code = (await readFile("_build/direct/provision/approval","utf8")).trim();
+  const code = (await readFile(buildPath("direct/provision/approval"),"utf8")).trim();
   const operation = repair ? "/repair" : "/install";
   const origin = "http://127.0.0.1:"+port;
   await router.expect(/lwIP listening/);
@@ -91,7 +92,7 @@ export async function recover(t, router, port, image, repair=false) {
         rect("#install").height >= 44 && rect("#approval").height >= 44;
     }), "The recovery form and heading must share a single phone gutter");
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    if (process.env.RESCUE_SCREENSHOTS) await page.screenshot({path:"_build/recovery-mobile.png",fullPage:true});
+    if (process.env.RESCUE_SCREENSHOTS) await page.screenshot({path:buildPath("recovery-mobile.png"),fullPage:true});
     assert.equal(await page.locator("#show-reset").count(),0);
     assert.equal((await page.request.post(origin+(repair?"/install":"/repair"))).status(),405);
     assert.equal((await page.request.post(origin+operation)).status(),403);
@@ -114,7 +115,7 @@ export async function recover(t, router, port, image, repair=false) {
       data:Buffer.alloc(2048),
     });
     assert.equal(denied.status(),403);
-    const path = "_build/direct/"+(repair?"test-2":"factory")+".olup";
+    const path = buildPath("direct", repair ? "test-2.olup" : "factory.olup");
     const bundle = await readFile(path);
     const block = 128*1024;
     const payload = 512 + Math.ceil(bundle.readUInt32LE(260)/512)*512 + bundle.readUInt32LE(264);
@@ -189,7 +190,7 @@ export async function recover(t, router, port, image, repair=false) {
     assert((await region(target+block,block)).equals(untouched.subarray(block)));
     if (!repair) {
       // An interrupted first install is bound to the original signed manifest.
-      const other = await readFile("_build/direct/test-2.olup");
+      const other = await readFile(buildPath("direct/test-2.olup"));
       await partial(other.subarray(0,block+16384),other.length);
       assert((await region(target,block)).equals(bundle.subarray(prefix,prefix+block)));
     }
@@ -214,7 +215,7 @@ export async function recover(t, router, port, image, repair=false) {
     await page.locator("#bundle").setInputFiles(path);
     await page.getByText(repair ? /virt-a64 · test-2/ : /virt-a64 · factory/).waitFor();
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    if (process.env.RESCUE_SCREENSHOTS) await page.screenshot({path:"_build/recovery-desktop.png",fullPage:true});
+    if (process.env.RESCUE_SCREENSHOTS) await page.screenshot({path:buildPath("recovery-desktop.png"),fullPage:true});
     await page.locator("#approval").fill(code);
     await page.locator("#approve").check();
     // Chrome may evict an XHR from the inspector cache for a large upload.
@@ -231,7 +232,7 @@ export async function recover(t, router, port, image, repair=false) {
     if (process.env.RESCUE_SCREENSHOTS) {
       const mode = repair ? "repair" : "install";
       await observer.waitForFunction(() => window.deviceWrites.some(n => n >= 25));
-      await observer.screenshot({path:"_build/recovery-"+mode+"-live.png", fullPage:true});
+      await observer.screenshot({path:buildPath(`recovery-${mode}-live.png`), fullPage:true});
     }
     await page.waitForFunction(() => window.result !== undefined,null,{timeout:120000});
     const data = await page.evaluate(() => window.result);

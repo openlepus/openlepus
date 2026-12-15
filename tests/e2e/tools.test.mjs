@@ -1,10 +1,51 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { dirname, relative, resolve } from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
+import { buildPath } from "./artifacts.mjs";
+
+test("the launcher and tests use only the selected build directory", t => {
+  const original = process.env.OPENLEPUS_BUILD_DIR;
+  t.after(() => {
+    if (original === undefined) delete process.env.OPENLEPUS_BUILD_DIR;
+    else process.env.OPENLEPUS_BUILD_DIR = original;
+  });
+  delete process.env.OPENLEPUS_BUILD_DIR;
+  assert.equal(buildPath("pages"), resolve("_build/pages"));
+  process.env.OPENLEPUS_BUILD_DIR = "";
+  assert.equal(buildPath("pages"), resolve("_build/pages"));
+
+  const root = mkdtempSync(tmpdir() + "/openlepus build-");
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(root + "/qemu-system-aarch64", '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o700 });
+  const launch = () => spawnSync("tools/virt.sh", [], {
+    env: { ...process.env, PATH: root + ":" + process.env.PATH },
+    encoding: "utf8", timeout: 3000,
+  });
+  process.env.OPENLEPUS_BUILD_DIR = relative(process.cwd(), root);
+  const missing = launch();
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /Build the kernel/);
+  const kernel = root + "/kernel/out/arch/arm64/boot/Image";
+  const archive = root + "/kernel/initramfs.cpio";
+  mkdirSync(dirname(kernel), { recursive: true });
+  writeFileSync(kernel, "");
+  writeFileSync(archive, "");
+  for (const dir of [process.env.OPENLEPUS_BUILD_DIR, root]) {
+    process.env.OPENLEPUS_BUILD_DIR = dir;
+    const result = launch();
+    assert.equal(result.status, 0, result.stderr);
+    const args = result.stdout.trim().split("\n");
+    assert.equal(buildPath("kernel/out/arch/arm64/boot/Image"), kernel);
+    assert.equal(buildPath("kernel/initramfs.cpio"), archive);
+    assert.equal(resolve(args[args.indexOf("-kernel") + 1]), kernel);
+    assert.equal(resolve(args[args.indexOf("-initrd") + 1]), archive);
+  }
+});
 
 test("only U-Boot C compilation can enter the shared object cache", t => {
   const root = mkdtempSync(tmpdir() + "/openlepus-cc-");

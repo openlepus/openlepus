@@ -27,6 +27,30 @@ The [page builder](../apps/manager/build_pages/) renders [typed HTML, CSS and SV
 
 The browser loads its local Wasm-GC application through a small [JavaScript bridge](../apps/dashboard/public/bridge.js). The [Rescue page builder](../apps/manager/rescue_pages/) renders recovery pages ahead of time so the firmware can serve them from memory.
 
+## Router startup
+
+The [network owner](../apps/network/router.mbt) uses a directed acyclic graph (DAG) for [wired activation](../apps/network/wired.mbt). Each arrow is a prerequisite. A task group waits for all required work and cancels its remaining tasks on failure.
+
+```mermaid
+flowchart TD
+    Ports[Identify WAN and LAN] --> Setup[Validate settings and disable forwarding]
+    State[Mount state and finish any reset] --> Settings[Select confirmed settings or defaults] --> Setup
+    Setup --> WAN[WAN address] --> Route[Default route]
+    Setup --> LAN[LAN address] --> Local[LAN and input policy ready]
+    Setup --> Policy[Install packet policy] --> Local
+    Local --> DNS[DHCP and DNS] --> Ready[Publish wired settings and checkpoint]
+    Local --> HTTPS[HTTPS proxy] --> Ready
+    Local --> Forward[Enable forwarding] --> Ready
+    Route --> Forward
+    Ready --> Radio[Radio discovery and station]
+    Ready --> Gateway[Gateway probes]
+    Ready --> Data[Mount user data on U-Boot]
+```
+
+Init starts the owner once with fresh interfaces. Reconfiguration and rollback stop the old listeners first. Each port drops its old addresses before receiving its replacement. A failed activation cannot publish a new trial. The [ordering tests](../apps/network/startup_wbtest.mbt) hold back dependencies and inject failure without relying on wall-clock speed.
+
+Give a new task only the prerequisites it needs. Keep optional work and external replies out of the path to [wired readiness](testing.md#router-startup). Independent processes can use different cores. MoonBit tasks can overlap I/O on one core. CPU work, storage contention and additional required dependencies can still increase startup time. Measure the affected milestone on both single- and multi-core guests.
+
 ## Live data
 
 The [reactive Web guide](reactivity.md) explains how services publish state, how pages select subscriptions and how the browser handles command replies, gaps and reconnection. Pre-boot Rescue uses the same current-state model with a small server-sent event stream. Both surfaces follow the [Web interface guidelines](interface.md).

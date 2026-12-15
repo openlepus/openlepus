@@ -3,29 +3,32 @@
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
+. tools/lib/build-dir.sh
 version=${1:?pass a release identifier}
 [[ $version =~ ^[A-Za-z0-9._-]{1,40}$ ]]
 case ${2:-} in
-  --direct) out=_build/direct ;;
-  --efi) out=_build/efi ;;
+  --direct) out=$build_dir/direct ;;
+  --efi) out=$build_dir/efi ;;
   *) echo "Usage: $0 VERSION --direct|--efi" >&2; exit 2 ;;
 esac
 work=$(mktemp -d "$out/sign.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
-kernel=_build/kernel/out/arch/arm64/boot/Image
+kernel=$build_dir/kernel/out/arch/arm64/boot/Image
 [[ $(head -c 2 "$kernel") == MZ ]] || { echo "Rebuild Linux with CONFIG_EFI=y" >&2; exit 1; }
-# Device-specific files are supplied separately by the loader.
-grep -v ' _build/admin/' _build/admin/list > "$work/list"
+# Only the factory image includes device.list. Updates carry shared files.
 echo "$version" > "$work/version"
-echo "file /etc/release $work/version 0444 0 0" >> "$work/list"
-echo "file /usr/bin/openssl _build/lab/usr/bin/openssl 0755 0 0" >> "$work/list"
-_build/kernel/out/usr/gen_init_cpio -t 0 -o "$work/router.cpio" "$work/list"
+cat "$build_dir/pages/initramfs.list" platform/linux/lab.list platform/linux/admin.list - > "$work/list" <<'FILES'
+file /etc/release ${WORK_DIR}/version 0444 0 0
+file /usr/bin/openssl ${LAB_ROOT}/lab/usr/bin/openssl 0755 0 0
+FILES
+LAB_ROOT="$build_dir" WORK_DIR="$work" \
+  "$build_dir/kernel/out/usr/gen_init_cpio" -t 0 -o "$work/router.cpio" "$work/list"
 gzip -n -1 "$work/router.cpio"
 archive=$work/router.cpio.gz
 truncate -s %512 "$archive"
 # Extend the existing zero padding before calculating lengths, hashes and signatures.
 if [[ ${3:-} == --pad-test ]]; then
-  [[ $out == _build/direct && $version == test-2 ]]
+  [[ $2 == --direct && $version == test-2 ]]
   truncate -s +12M "$archive"
 elif (( $# != 2 )); then
   exit 2
@@ -43,7 +46,7 @@ le32() {
   le32 "$a"
   printf virt-a64
 } > "$work/header"
-if [[ $out == _build/direct ]]; then
+if [[ $2 == --direct ]]; then
   printf OLIM >> "$work/header"
   truncate -s 32 "$work/header"
   openssl dgst -sha256 -binary "$kernel" >> "$work/header"
@@ -58,7 +61,7 @@ openssl dgst -sha256 -sign "$out/signing.pem" -out "$work/sig" "$work/system"
 [[ $(stat -c %s "$work/sig") == 256 ]]
 cat "$work/sig" "$work/system" > "$work/package"
 mv "$work/package" "$out/$version.olst"
-if [[ $out == _build/direct ]]; then
+if [[ $2 == --direct ]]; then
   # Sign only the bounded manifest. The existing bootable slot is unchanged.
   python3 - "$work/system" "$work/manifest" <<'PY'
 import hashlib

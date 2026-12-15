@@ -6,12 +6,25 @@ Use x86-64 Linux with a C compiler, OpenSSL, Git, curl and Bash. All commands st
 
 Use MoonBit CLI `0.1.20261207` and compiler `1.0.0-rc2+ca74ebe6d`. The [SDK setup action](../.github/actions/setup-moonbit/action.yml) specifies the archive URLs, digests and core setup for Native and Wasm-GC. Put the SDK's `bin` directory on PATH. A fresh environment needs the Mooncakes registry index and the dependencies in each module manifest.
 
+Use `--target native` for the manager and Linux guests. The pinned SDK uses C for release builds. [LLVM](https://www.moonbitlang.com/blog/llvm-debug) is a separate experimental target that requires a nightly SDK and a matching core. MoonBit still lists [FFI](https://docs.moonbitlang.com/en/latest/language/ffi.html) as unsupported on that target. The [ARM64 compiler wrapper](../tools/arm64cc.sh) selects the architecture for Clang. The LLVM backend needs its own target triple for cross-compilation. The [EFI loader](../tools/efi-loader.sh) and [Rescue](../tools/rescue.sh) still consume generated C.
+
 ```sh
 moon version --all
 tools/demo.sh
 ```
 
 Open the URL printed by the manager. Stop the demo with Ctrl+C. The host only exposes the read-only dashboard. Editing network settings requires the [router lab](testing.md).
+
+## Build directory
+
+OpenLepus uses MoonBit's default `_build/` when `OPENLEPUS_BUILD_DIR` is unset or empty. To keep a separate build, export an absolute path or a path relative to the repository root. Use a private, ignored directory such as `.local/preview`. Lab credentials, signing keys and persistent virtual disks also live here. Check what you need to keep before cleaning it.
+
+```sh
+export OPENLEPUS_BUILD_DIR=.local/preview
+tools/demo.sh
+```
+
+Project tools and tests use the same setting. Direct `moon build` and `moon run` commands for workspace packages need `--target-dir "$OPENLEPUS_BUILD_DIR"` as well. Rebuild the inputs after switching directories. Tests never fall back to a different build. The installed SDK and temporary firmware workspaces keep their own internal outputs.
 
 ## Local feedback and GitHub Actions
 
@@ -61,6 +74,8 @@ Use shell for process replacement, command pipelines and packaging. The [demo](.
 
 Keep structured work in MoonBit. The [three-guest launcher](../tools/wired.mbtx) manages typed roles, timeouts and child lifetimes. The [fixture check](../tools/check_fixture.mbtx) exercises WebSocket frames. The [cross build](../tools/arm64.mbtx) checks and adapts a temporary copy of a specific SDK, then selects the target programs. The [page generator](../apps/manager/build_pages/) is a regular package so it can import exactly the same component and locale definitions as the manager.
 
+In standalone MoonBit scripts, use [`@process.Cmd`](https://github.com/moonbitlang/core/blob/main/async/MIGRATION.md#shell) for reusable commands, sequences and pipelines. Pass arguments separately and set `accepted_exit_code` explicitly. The default accepts nonzero exit codes. Attach long-running children to their owning task group.
+
 ## Workspace checks
 
 The [workspace](../moon.work) selects six modules. Native and Wasm-GC share the model. A target-specific build skips modules that do not support that target. The firmware builds its own workspaces as described in [Firmware](firmware.md).
@@ -75,8 +90,9 @@ moon check --target native --deny-warn
 moon check --target wasm-gc --deny-warn
 moon test tools/coverage.mbtx --deny-warn
 moon run tools/coverage.mbtx
-moon build apps/manager apps/manager/fixture apps/init apps/network apps/manager/guest --target native --deny-warn
-moon build apps/dashboard --target wasm-gc --deny-warn
+. tools/lib/build-dir.sh
+moon build apps/manager apps/manager/fixture apps/init apps/network apps/manager/guest --target native --deny-warn --target-dir "$build_dir"
+moon build apps/dashboard --target wasm-gc --deny-warn --target-dir "$build_dir"
 ```
 
 Review changes to `pkg.generated.mbti` after checking both targets. The compiler generates these interfaces. Keep platform-specific imports out of the shared model.
@@ -85,7 +101,7 @@ Review changes to `pkg.generated.mbti` after checking both targets. The compiler
 
 The [README badge](https://coveralls.io/github/openlepus/openlepus?branch=main) tracks **line coverage** on `main`. [MoonBit](https://docs.moonbitlang.com/en/latest/toolchain/moon/coverage.html) exports line counts for Coveralls and measures **branch coverage** in its own reports. One line can contain several branches. The [CI summary](https://github.com/openlepus/openlepus/actions/workflows/ci.yml) shows both totals and breaks down branch coverage by module. Shared branches count once across Native and Wasm-GC.
 
-Run `moon run tools/coverage.mbtx` from the repository root and open `_build/coverage/index.html` for a file-by-file view. Keep this report local because it includes source code. The [tool](../tools/coverage.mbtx) runs both targets once with `--enable-coverage` and reads only their traces and fresh logs in `_build/coverage-tests`. CI uses `--ci` to skip HTML. No badge file needs to be committed.
+Run `moon run tools/coverage.mbtx` from the repository root and open `coverage/index.html` under the [build directory](#build-directory) for a file-by-file view. Keep this report local because it includes source code. The [tool](../tools/coverage.mbtx) runs both targets once with `--enable-coverage` and reads only their traces and fresh logs in the adjacent `coverage-tests/` directory. CI uses `--ci` to skip HTML. No badge file needs to be committed.
 
 CI skips uploads for private repositories, forks and pull requests. Once the upstream repository is public, enable it in [Coveralls Add Repos](https://coveralls.io/repos/new). The [CI workflow](../.github/workflows/ci.yml) attempts the first upload when the repository becomes public and refreshes the badge on pushes to `main`. To retry after activation, select **Run workflow** on `main`. The upload uses the workflow's read-only GitHub token. The badge can show `unknown` before the first successful upload.
 
@@ -97,7 +113,8 @@ Install Node.js, npm and the stable Chrome channel, then run the commands below 
 
 ```sh
 npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
-moon run apps/manager/build_pages --target native
+. tools/lib/build-dir.sh
+moon run apps/manager/build_pages --target native --target-dir "$build_dir"
 node --test tests/e2e/tools.test.mjs
 node --test tests/e2e/dashboard.test.mjs
 node --test tests/e2e/interface.test.mjs

@@ -7,7 +7,9 @@ async fn main {
   let writable = @env.get_env_var("OPENLEPUS_RECOVERY_UI") == Some("1")
   let diagnostics = @fs.read_binary("apps/dashboard/public/diagnostics.js")
   let observer = @fs.read_binary(
-    "_build/wasm-gc/release/build/openlepus/dashboard/diagnostics/diagnostics.wasm",
+    @artifacts.path(
+      "wasm-gc/release/build/openlepus/dashboard/diagnostics/diagnostics.wasm",
+    ),
   )
   guard diagnostics.length() <= MAX_BODY_BYTES &&
     observer.length() <= MAX_BODY_BYTES else {
@@ -18,7 +20,9 @@ async fn main {
   if writable {
     let bridge = @fs.read_binary("apps/dashboard/public/transfer.js")
     let wasm = @fs.read_binary(
-      "_build/wasm-gc/release/build/openlepus/dashboard/recovery/recovery.wasm",
+      @artifacts.path(
+        "wasm-gc/release/build/openlepus/dashboard/recovery/recovery.wasm",
+      ),
     )
     guard wasm.length() <= MAX_BODY_BYTES && bridge.length() <= MAX_BODY_BYTES else {
       fail("asset too large")

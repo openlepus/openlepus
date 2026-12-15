@@ -6,6 +6,7 @@ import { loopbackPort } from "./loopback.mjs";
 import {
   admin, boot, connectLab, firmware, localizedError, radioServices, secondAdmin, wiredServices,
 } from "./router-lab.mjs";
+import { buildPath } from "./artifacts.mjs";
 
 assert(!firmware, "Use firmware.test.mjs for EFI and U-Boot");
 
@@ -41,7 +42,7 @@ test("isolated IPv4 routing, authenticated subscriptions and recoverable setting
     await settings(page,router,client,en);
     await page.locator("#wifi-name").filter({hasText:"客厅-Lab"}).waitFor();
     await page.locator("#wifi-clients").filter({hasText:"已关联"}).waitFor();
-    await page.screenshot({path:"_build/router.png",fullPage:true});
+    await page.screenshot({path:buildPath("router.png"),fullPage:true});
     upstream.send("poweroff");
     await page.locator('#wan-link[data-state="down"]').waitFor();
     await page.reload();
@@ -54,7 +55,7 @@ test("isolated IPv4 routing, authenticated subscriptions and recoverable setting
     assert(await offline.locator("#apply").isEnabled());
     assert.equal(await offline.locator("#controller").getAttribute("data-state"), "current");
     assert(await offline.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    await offline.screenshot({path:"_build/network.png",fullPage:true});
+    await offline.screenshot({path:buildPath("network.png"),fullPage:true});
     // A gateway loss alone still permits a real local trial.
     await page.locator("#wifi-toggle").click();
     await page.locator("#wifi-enabled").uncheck();
@@ -89,11 +90,12 @@ test("isolated IPv4 routing, authenticated subscriptions and recoverable setting
   }
 });
 
-for (const [radios, state] of [[0,"Absent"], [1,"Unknown"]]) {
+// Exercise the same wired dependency graph on single- and dual-core guests.
+for (const [radios, state, cpus] of [[0,"Absent",1], [1,"Unknown",2]]) {
   test("radio inventory with " + radios + " simulated radios preserves wired management", async t => {
     const dir = await mkdtemp("/tmp/openlepus-radio-");
     t.after(() => rm(dir, {recursive:true,force:true}));
-    const router = boot(t,dir,"router",[["wan","01:01"],["lan","02:01"]],undefined,{radios});
+    const router = boot(t,dir,"router",[["wan","01:01"],["lan","02:01"]],undefined,{radios,cpus});
     await router.expect(/routing ready/);
     const port = await loopbackPort();
     const client = boot(t,dir,"client",[["lan","02:02"]],port);
@@ -323,10 +325,10 @@ async function checkForms(page, en) {
     assert(await view.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }
   await en.evaluate(() => scrollTo(0,0));
-  await en.screenshot({path:"_build/wireless-en.png",fullPage:true});
+  await en.screenshot({path:buildPath("wireless-en.png"),fullPage:true});
   await en.setViewportSize({width:1280,height:800});
   assert(await en.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  await en.screenshot({path:"_build/desktop-en.png",fullPage:true});
+  await en.screenshot({path:buildPath("desktop-en.png"),fullPage:true});
   await en.setViewportSize({width:390,height:844});
 }
 

@@ -1,4 +1,5 @@
 import {
+  "openlepus/manager/internal/artifacts",
   "openlepus/manager/internal/pages",
   "openlepus/model",
   "openlepus/model/ui",
