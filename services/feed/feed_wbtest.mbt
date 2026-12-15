@@ -220,6 +220,7 @@ fn network_sample() -> @model.NetworkSample {
     traffic: None,
     lan: { ..port, address: "10.42.0.1/24", },
     online: true,
+    evidence: None,
     leases: [],
     settings: @model.Settings::initial(),
     deadline: 0,

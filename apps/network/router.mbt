@@ -1,5 +1,6 @@
 ///|
 async fn router() -> Unit {
+  let radios = simulated_radios()
   let (wan, lan) = prepare_board()
   let initial = if @router.slot() != Some(Recovery) {
     wired_store.read().unwrap_or_else(@model.Settings::initial)
@@ -22,7 +23,8 @@ async fn router() -> Unit {
   @async.with_task_group(group => {
     group.spawn_bg(() => monitor(() => trial.status().0.gateway))
     group.spawn_bg(() => {
-      wireless(wireless_window) catch {
+      run_radio(radios, wireless_window) catch {
+        err if @async.is_being_cancelled() => raise err
         _ => {
           @router.clear_wireless()
           println("wireless unavailable")

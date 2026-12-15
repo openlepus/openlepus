@@ -57,7 +57,7 @@ async fn client() -> Unit {
       let mut renew = uptime() + 1800
       for ;; {
         @async.sleep(1500)
-        if uptime() >= renew || !reachable(@fs.read_text("/run/gateway")) {
+        if uptime() >= renew || ping(@fs.read_text("/run/gateway")) != Reply {
           lease(lan)
           renew = uptime() + 1800
         }

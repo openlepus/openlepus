@@ -23,13 +23,10 @@ async fn radio_condition(s : @model.WirelessSettings) -> @model.Condition {
   if !s.enabled {
     return Drifted
   }
-  let status = ap_command("status")
-  if status.contains("state=ENABLED") {
-    Ready
-  } else if status.contains("state=DISABLED") {
-    Drifted
-  } else {
-    Unknown
+  match ap_readiness(ap_command("status")) {
+    Ready => Ready
+    Unready => Drifted
+    Absent | Disabled | Unknown => Unknown
   }
 }
 
@@ -57,45 +54,25 @@ async fn apply_radio(
 }
 
 ///|
-/// Only authorized station records qualify, even when a lease outlives the link.
-fn associated(text : String) -> Array[String] {
-  let clients = []
-  let mut mac = ""
-  for line in text.split("\n") {
-    if line.length() == 17 && line.split(":").count() == 6 {
-      mac = line.to_owned()
+/// Keep a wired router operational when the optional hardware is missing.
+async fn run_radio(radios : RadioInventory, window : Int32) -> Unit {
+  let mut available = radios
+  while available is (Absent | Unknown) {
+    let observation : @model.RadioObservation = {
+      source: Inventory,
+      at: @metrics.uptime_seconds(),
+      state: if available is Absent {
+        Absent
+      } else {
+        Unknown
+      },
+      stations_known: false,
     }
-    if line.has_prefix("flags=") && line.contains("[AUTHORIZED]") && mac != "" {
-      clients.push(mac)
-      mac = ""
-    }
+    @router.publish(Wireless(None, observation))
+    @async.sleep(2000)
+    available = simulated_radios()
   }
-  clients
-}
-
-///|
-async fn report_radio(
-  settings : @model.WirelessSettings,
-  deadline : Int32,
-  notice : @model.WirelessNotice,
-) -> Unit {
-  let live = ap_command("status").contains("state=ENABLED")
-  let status : @model.WirelessStatus = {
-    ssid: settings.ssid,
-    enabled: live,
-    stations: if live {
-      associated(ap_command("all_sta"))
-    } else {
-      []
-    },
-    deadline,
-    notice: if settings.enabled && !live {
-      Unready
-    } else {
-      notice
-    },
-  }
-  @router.publish(Wireless(status))
+  wireless(window)
 }
 
 ///|
@@ -170,11 +147,4 @@ async fn wireless(window : Int32) -> Unit {
       @router.wireless.finish()
     }
   }
-}
-
-///|
-test "station display follows AP authorization, not association alone" {
-  let records = "02:00:00:00:01:00\nflags=[AUTH][ASSOC]\n02:00:00:00:02:00\nflags=[AUTH][ASSOC][AUTHORIZED]\n"
-  assert_eq(associated(records), ["02:00:00:00:02:00"])
-  assert_true(associated("").is_empty())
 }

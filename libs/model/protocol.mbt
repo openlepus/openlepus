@@ -105,7 +105,9 @@ pub(all) struct NetworkSample {
   wan : PortStatus
   lan : PortStatus
   traffic : WanRate?
+  /// Kept for v1 readers. New readers require target and timing evidence.
   online : Bool
+  evidence : NetworkEvidence?
   leases : Array[Lease]
   settings : Settings
   deadline : Int32

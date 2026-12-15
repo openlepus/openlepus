@@ -65,6 +65,7 @@ test "only the current controller can authorize a change or an unexpired trial" 
     wan: port,
     lan: port,
     online: false,
+    evidence: None,
     leases: [],
     settings: @model.Settings::initial(),
     deadline: 0,

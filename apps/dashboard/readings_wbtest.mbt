@@ -14,6 +14,7 @@ fn network_fixture() -> @model.NetworkSample {
     lan: port,
     traffic: None,
     online: true,
+    evidence: None,
     leases: [],
     settings: @model.Settings::initial(),
     deadline: 0,

@@ -86,7 +86,9 @@ pub impl @json.FromJson for WirelessNotice with fn from_json(json, path) {
 #derive(Eq, Debug, ToJson, FromJson)
 pub(all) struct WirelessStatus {
   ssid : String
+  /// The active setting, independent of access point readiness.
   enabled : Bool
+  /// Only meaningful when the current radio observation knows the list.
   stations : Array[String]
   deadline : Int32
   notice : WirelessNotice

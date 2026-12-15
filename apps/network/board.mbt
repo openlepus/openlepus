@@ -1,9 +1,31 @@
 ///|
+priv enum RadioInventory {
+  SimulatedPair
+  Absent
+  Unknown
+}
+
+///|
+/// Only a successful, empty inventory establishes absence. The lab needs
+/// two distinct radios. An incomplete pair cannot establish absence.
+async fn simulated_radios() -> RadioInventory {
+  try {
+    if @fs.readdir("/sys/class/ieee80211").is_empty() {
+      return Absent
+    }
+    let ap = @fs.realpath("/sys/class/net/wlan0/phy80211")
+    let station = @fs.realpath("/sys/class/net/wlan1/phy80211")
+    guard ap != station else { return Unknown }
+    println("simulated radios ready")
+    SimulatedPair
+  } catch {
+    err if @async.is_being_cancelled() => raise err
+    _ => Unknown
+  }
+}
+
+///|
 async fn prepare_board() -> (String, String) {
-  let ap = @fs.realpath("/sys/class/net/wlan0/phy80211")
-  let station = @fs.realpath("/sys/class/net/wlan1/phy80211")
-  guard ap != station else { fail("expected two simulated radios") }
-  println("simulated radios ready")
   // VirtIO enumeration changes when a dedicated firmware adapter is present.
   // Leave that interface unconfigured in Linux.
   let ports : Map[String, String] = Map([])

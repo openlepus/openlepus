@@ -1,13 +1,23 @@
 ///|
 /// Each producer owns its last public value. The files outlive the manager,
 /// so a new subscriber can always reconstruct state after a restart.
+#derive(Eq)
 pub(all) enum Event {
   Wired(@model.Settings, deadline~ : Int32)
-  Wireless(@model.WirelessStatus)
-  Link(Bool)
+  Wireless(@model.WirelessStatus?, @model.RadioObservation)
+  Gateway(@model.GatewayPing)
   Ports(wan~ : String, lan~ : String)
   Health(@model.NetworkKind, Array[@model.ServiceStatus])
   SystemConfirmed
+}
+
+///|
+/// Apply and rollback change intent and evidence together. A reader must
+/// never pair the station list from one AP with another AP's readiness.
+#derive(ToJson, FromJson)
+priv struct RadioRecord {
+  status : @model.WirelessStatus?
+  observation : @model.RadioObservation
 }
 
 ///|
@@ -17,6 +27,7 @@ priv enum Record {
   Active
   Wireless
   Link
+  ObservationChanged
   Ports
   WiredHealth
   WirelessHealth
@@ -31,6 +42,7 @@ fn Record::name(self : Record) -> String {
     Active => "active"
     Wireless => "wifi/status"
     Link => "link"
+    ObservationChanged => "observation-changed"
     Ports => "ports"
     WiredHealth => "wired-health"
     WirelessHealth => "wifi/health"
@@ -43,12 +55,13 @@ fn Record::name(self : Record) -> String {
 priv struct State {
   root : String
   previous : Map[Record, String]
+  observations : Map[Record, Event]
   mut writing : Bool
 }
 
 ///|
 fn State::State(root : String) -> State {
-  { root, previous: {}, writing: false, }
+  { root, previous: {}, observations: {}, writing: false, }
 }
 
 ///|
@@ -76,8 +89,11 @@ async fn State::publish(self : State, event : Event) -> Unit {
   let (record, body) : (Record, String) = match event {
     Wired(settings, deadline~) =>
       (Active, deadline.to_string() + "\n" + settings.encode())
-    Wireless(status) => (Wireless, status.encode())
-    Link(up) => (Link, if up { "up" } else { "down" })
+    Wireless(status, observation) => {
+      let radio : RadioRecord = { status, observation, }
+      (Wireless, @json.ToJson::to_json(radio).stringify())
+    }
+    Gateway(ping) => (Link, @json.ToJson::to_json(ping).stringify())
     Ports(wan~, lan~) => (Ports, "\{wan} \{lan}")
     Health(kind, values) => {
       let record : Record = match kind {
@@ -94,6 +110,23 @@ async fn State::publish(self : State, event : Event) -> Unit {
   }
   replace(path, body)
   self.previous[record] = body
+  // Timed records renew even when the result stays identical. The normal
+  // tick reads the new times. Wake the shared WAN sampler between ticks
+  // only for a changed result, trial or station list.
+  let value = match event {
+    Gateway(ping) => Event::Gateway({ ..ping, at: 0UL, })
+    Wireless(status, observation) =>
+      Wireless(status, { ..observation, at: 0UL, })
+    _ => return
+  }
+  if self.observations.get(record) != Some(value) {
+    // Only an inotify hint. Readers never depend on the marker's contents.
+    @fs.write_text(self.path(ObservationChanged), record.name()) catch {
+      err if @async.is_being_cancelled() => raise err
+      _ => return
+    }
+    self.observations[record] = value
+  }
 }
 
 ///|
@@ -109,6 +142,7 @@ pub async fn clear_wireless() -> Unit {
       @fs.remove(path)
     }
     live.previous.remove(record)
+    live.observations.remove(record)
   }
 }
 
@@ -120,8 +154,7 @@ pub async fn clear_wireless() -> Unit {
 async fn State::watcher(self : State) -> @fs.Watcher {
   let records : Array[Record] = [
     Active,
-    Wireless,
-    Link,
+    ObservationChanged,
     Ports,
     WiredHealth,
     WirelessHealth,

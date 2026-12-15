@@ -22,17 +22,23 @@ async fn prepare_radios() -> Unit {
 }
 
 ///|
-async fn ap_command(command : String) -> String {
+async fn query_ap(command : String) -> String {
   let r = @process.run(
     "/usr/bin/hostapd_cli",
     ["-p", "/run/wifi/ap", "-i", "wlan0", command],
     stdout=Collect,
     stderr=Collect,
   )
-  if r.exit_code == 0 {
-    r.stdout_text()
-  } else {
-    ""
+  guard r.exit_code == 0 else { fail("AP query failed") }
+  r.stdout_text()
+}
+
+///|
+/// Startup can retry while the control socket is still being created.
+async fn ap_command(command : String) -> String {
+  query_ap(command) catch {
+    err if @async.is_being_cancelled() => raise err
+    _ => ""
   }
 }
 

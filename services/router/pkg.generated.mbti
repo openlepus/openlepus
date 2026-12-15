@@ -55,10 +55,11 @@ pub(all) enum Change {
   Confirm(@model.NetworkKind, deadline~ : Int32)
 }
 
+#derive(Eq)
 pub(all) enum Event {
   Wired(@model.Settings, deadline~ : Int32)
-  Wireless(@model.WirelessStatus)
-  Link(Bool)
+  Wireless(@model.WirelessStatus?, @model.RadioObservation)
+  Gateway(@model.GatewayPing)
   Ports(wan~ : String, lan~ : String)
   Health(@model.NetworkKind, Array[@model.ServiceStatus])
   SystemConfirmed

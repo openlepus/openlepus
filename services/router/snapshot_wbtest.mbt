@@ -1,0 +1,113 @@
+///|
+async test "old, missing or malformed gateway records cannot endorse a new route" {
+  let root = @fs.tmpdir(prefix="gateway-evidence")
+  defer @fs.remove(root, recursive=true)
+  let writer = State(root)
+  let reader = State(root)
+  let ping : @model.GatewayPing = {
+    target: "192.0.2.1",
+    result: Reply,
+    at: 50UL,
+  }
+  assert_eq(reader.gateway(ping.target), None)
+  for result in [@model.Reachability::Reply, NoReply, Unverified] {
+    let current = { ..ping, result, }
+    writer.publish(Gateway(current))
+    assert_eq(reader.gateway("192.0.2.3"), None)
+    assert_eq(State(root).gateway(ping.target), Some(current))
+  }
+  for invalid in ["up", "down", "{", "{}"] {
+    @fs.write_text(writer.path(Link), invalid)
+    assert_eq(reader.gateway(ping.target), None)
+  }
+}
+
+///|
+async test "empty, unreadable and retained wired lease tables have different evidence" {
+  let root = @fs.tmpdir(prefix="lease-evidence")
+  defer @fs.remove(root, recursive=true)
+  let state = State(root)
+  assert_eq(state.lease_table(), ([], None))
+  let path = state.path(Leases)
+  @fs.write_text(path, "")
+  assert_true(state.lease_table() is ([], Some(_)))
+  @fs.write_text(path, "incomplete\n")
+  assert_eq(state.lease_table(), ([], None))
+  let rows =
+    #|1 02:00:00:00:00:AB 10.42.0.100 * *
+    #|1 02:00:00:00:00:ab 10.42.0.100 retained *
+    #|0 02:00:00:00:00:ab 10.42.0.101 * *
+    #|oops 02:00:00:00:00:cd 10.42.0.102 other *
+  @fs.write_text(path, rows)
+  let (leases, epoch) = state.lease_table()
+  assert_eq(leases.length(), 3)
+  assert_eq(leases[0].mac, "02:00:00:00:00:ab")
+  assert_eq(leases[0].name, "retained")
+  assert_eq(leases[0].lifetime(epoch), Expired)
+  assert_eq(leases[1].name, "")
+  assert_eq(leases[1].lifetime(epoch), Unlimited)
+  assert_eq(leases[2].lifetime(epoch), Unknown)
+}
+
+///|
+async test "absent hardware and failed inventory do not fabricate an editor" {
+  let root = @fs.tmpdir(prefix="radio-evidence")
+  defer @fs.remove(root, recursive=true)
+  @fs.mkdir(root + "/wifi")
+  let writer = State(root)
+  for state in [@model.RadioState::Absent, Unknown] {
+    let observation : @model.RadioObservation = {
+      source: Inventory,
+      at: 24UL,
+      state,
+      stations_known: false,
+    }
+    writer.publish(Wireless(None, observation))
+    let record = State(root).radio()
+    assert_eq(record.status, None)
+    assert_eq(record.observation, observation)
+  }
+}
+
+///|
+test "a station list expires independently of settings and a pending trial" {
+  let status : @model.WirelessStatus = {
+    enabled: true,
+    ssid: "lab",
+    stations: ["02:00:00:00:00:ab"],
+    deadline: 55,
+    notice: Quiet,
+  }
+  let observation : @model.RadioObservation = {
+    source: AccessPoint,
+    at: 40UL,
+    state: Ready,
+    stations_known: true,
+  }
+  let evidence : @model.NetworkEvidence = {
+    sampled_at: 45UL,
+    radio: Some(observation),
+    gateway_ping: None,
+    internet: Unverified,
+    wired_dhcp_epoch: None,
+  }
+  assert_eq(
+    radio_snapshot(evidence, Some(status), Some(Current)),
+    (evidence, Some(status)),
+  )
+  for
+    (at, controller) in [
+      (46UL, Some(@model.ControllerState::Current)),
+      (45UL, Some(Stale)),
+      (45UL, None),
+      (39UL, Some(Current)),
+    ] {
+    let (result, config) = radio_snapshot(
+      { ..evidence, sampled_at: at, },
+      Some(status),
+      controller,
+    )
+    assert_eq(result.radio, Some({ ..observation, stations_known: false, }))
+    assert_eq(config, Some({ ..status, stations: [], }))
+  }
+}

@@ -174,6 +174,9 @@ fn decode_values(fields : Map[String, Json]) -> Values raise StatusError {
         let status : NetworkSample = @json.from_json(data) catch {
           _ => raise InvalidResponse
         }
+        if status.evidence is Some(evidence) && !evidence.valid() {
+          raise InvalidResponse
+        }
         if status.traffic is Some(rate) &&
           (
             rate.interval_ms == 0UL ||
