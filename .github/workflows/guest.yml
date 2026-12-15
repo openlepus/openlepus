@@ -277,6 +277,7 @@ jobs:
         run: |
           tools/virt-image.sh --efi
           export OPENLEPUS_EFI=/usr/share/AAVMF/AAVMF_CODE.fd PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
+          node --test tests/e2e/forwarding.test.mjs
           if [[ "$EXTENDED_EFI" == true ]]; then
             tools/virt-update.sh test-2 --efi
             OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 node --test --test-concurrency=2 tests/e2e/{firmware,fallback}.test.mjs
@@ -293,6 +294,8 @@ jobs:
         run: |
           tools/rescue.sh --direct
           export OPENLEPUS_UBOOT="$OPENLEPUS_BUILD_DIR/direct.bin" PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
+          node --test tests/e2e/forwarding.test.mjs
+          OPENLEPUS_ROUTER_CPUS=2 node --test tests/e2e/forwarding.test.mjs
           node --test tests/e2e/rescue.test.mjs
           OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 node --test --test-concurrency=2 tests/e2e/{firmware,fallback}.test.mjs
       - name: Check offline EFI installation and repair on disposable media

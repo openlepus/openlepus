@@ -10,6 +10,19 @@ priv enum WiredStep {
 }
 
 ///|
+fn WiredStep::milestone(self : WiredStep) -> String {
+  match self {
+    WanAddress => "wan"
+    LanAddress => "lan"
+    Policy => "policy"
+    DefaultRoute => "route"
+    DhcpDns => "dhcp-dns"
+    Https => "https"
+    Forward => "forwarding-enabled"
+  }
+}
+
+///|
 /// The two local listeners require the LAN and its input policy. Only
 /// forwarding needs the WAN route too. Join every required task before
 /// publishing the active configuration or starting the trial deadline.
@@ -60,6 +73,9 @@ async fn activate(
       DhcpDns => start_lan_dns(lan, s)
       Https => start_proxy(s)
       Forward => @fs.write_text(IP_FORWARD, "1\n")
+    }
+    if boot {
+      println("startup \{step.milestone()}")
     }
   })
 }

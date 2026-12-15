@@ -1,8 +1,14 @@
 ///|
 async fn router() -> Unit {
+  println("startup owner")
   @async.with_task_group(group => {
-    let settings = group.spawn(load_wired)
+    let settings = group.spawn(() => {
+      let initial = load_wired()
+      println("startup settings")
+      initial
+    })
     let (wan, lan) = discover_ports()
+    println("startup ports")
     let initial = settings.wait()
     activate(wan, lan, initial, boot=true)
     @router.publish(Ports(wan~, lan~))
