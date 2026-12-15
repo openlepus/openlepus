@@ -6,8 +6,14 @@ cd "$(dirname "$0")/.."
 jobs=${JOBS-4}
 [[ $jobs =~ ^0*[1-9][0-9]*$ ]] || { echo "JOBS must be a positive integer" >&2; exit 2; }
 root=$build_dir/kernel
-src=$root/linux-6.18
-out=$root/out
+(( $# <= 1 )) || { echo "Usage: tools/kernel.sh [--lepusfs]" >&2; exit 2; }
+case "${1-}" in
+  '') tree=$root ;;
+  --lepusfs) tree=$build_dir/lepusfs/kernel ;;
+  *) echo "Usage: tools/kernel.sh [--lepusfs]" >&2; exit 2 ;;
+esac
+src=$tree/linux-6.18
+out=$tree/out
 base=https://cdn.kernel.org/pub/linux/kernel/v6.x
 archive=linux-6.18.tar.xz
 patchfile=patch-6.18.67.xz
@@ -18,7 +24,7 @@ tools/lib/download.sh "$root/sources/$patchfile" \
   1dc56099d73a57411cf6e783e88e9da88bb233170c10bd277a74c2d17c08ebe7 "$base/$patchfile"
 
 if [[ ! -d $src ]]; then
-  stage=$(mktemp -d "$root/unpack.XXXXXXXX")
+  stage=$(mktemp -d "$tree/unpack.XXXXXXXX")
   trap 'rm -rf -- "$stage"' EXIT
   tar -xf "$root/sources/$archive" -C "$stage"
   xz -dc "$root/sources/$patchfile" | patch --batch --silent --fuzz=0 -p1 -d "$stage/linux-6.18"
@@ -30,6 +36,13 @@ version=$(make -s -C "$src" kernelversion)
 kernel=(make -s -C "$src" ARCH=arm64 LLVM=1 O="$out"
         KBUILD_BUILD_USER=openlepus KBUILD_BUILD_HOST=virt
         KBUILD_BUILD_TIMESTAMP="2026-01-01 00:00:00 +0000" KBUILD_BUILD_VERSION=1)
+if [[ ${1-} == --lepusfs ]]; then
+  # ARM64 leaves ARCH_DRIVERS empty. Add a built-in only in the experiment tree.
+  mkdir -p "$src/lepusfs"
+  cp platform/linux/lepusfs/{Kbuild,vfs.c} "$src/lepusfs/"
+  cp "$build_dir/lepusfs/core.o" "$src/lepusfs/core.o_shipped"
+  kernel+=(ARCH_DRIVERS=lepusfs/)
+fi
 config=$PWD/platform/boards/virt/linux.config
 "${kernel[@]}" KCONFIG_ALLCONFIG="$config" allnoconfig
 # Kconfig can silently drop options whose dependencies are missing.

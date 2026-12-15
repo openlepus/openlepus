@@ -77,4 +77,4 @@ OpenLepus separates data models and business rules from platform interfaces so t
 
 ## License
 
-OpenLepus source code and documentation use the [Apache License 2.0](LICENSE) unless otherwise noted. The [firmware media command](platform/uboot/olmedia.c) and the [assembly added by the Rescue patch](platform/uboot/rescue.patch) carry `GPL-2.0+` notices. Third-party components in system images retain their own licenses.
+OpenLepus source code and documentation use the [Apache License 2.0](LICENSE) unless otherwise noted. The [firmware media command](platform/uboot/olmedia.c) and the [assembly added by the Rescue patch](platform/uboot/rescue.patch) carry `GPL-2.0+` notices. The [experimental Linux filesystem](platform/linux/lepusfs/) uses `GPL-2.0-only`. Third-party components in system images retain their own licenses.

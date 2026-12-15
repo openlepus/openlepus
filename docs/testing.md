@@ -21,6 +21,21 @@ npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
 - The [cross build](../tools/arm64.mbtx) produces static ARM64 executables, a release Wasm-GC dashboard, [pre-rendered guest pages](../apps/manager/build_pages/) and `_build/kernel/initramfs.cpio`. A temporary copy of the SDK core uses the portable WebSocket handshake digest for static linking. The installed SDK stays unchanged.
 - The [packager](../tools/lab.sh) verifies the [target packages](../platform/linux/lab.sha256) and builds both router profiles and the peer archive. Each build replaces the two independent test identities and two-day certificates. Stop guests first, then rebuild any dependent [firmware images](firmware.md). Keep the entire build directory private.
 
+## MoonBit in the Linux kernel
+
+Run the optional [LepusFS experiment](../tools/lepusfs.mbtx) from the repository root with the [pinned SDK](development.md#moonbit-nightly), the kernel build tools above, `llvm-extract`, `llc` and `llvm-nm`. It builds a separate ARM64 kernel and initramfs under `$OPENLEPUS_BUILD_DIR/lepusfs/`. The guest has two virtual CPUs, 256 MiB of RAM, no disk and no network adapter.
+
+```sh
+tools/setup-qemu.sh
+. tools/lib/build-dir.sh
+PATH="$build_dir/qemu/bin:$PATH" JOBS=7 moon run tools/lepusfs.mbtx
+```
+
+- **P0** checks that the [MoonBit object](../platform/linux/lepusfs/reader.mbt) has no undefined symbols. The kernel calls the integer probe before registering the filesystem. Look for `lepusfs: MoonBit probe 20 + 22 = 42` before Linux starts PID 1.
+- **P1** mounts `lepusfs` at `/mnt`. The [VFS adapter](../platform/linux/lepusfs/vfs.c) supplies fixed directory entries and copies results to userspace. MoonBit validates two run-length pairs per record, calculates file size and decodes individual bytes at 64-bit offsets. The [static test program](../tests/lepusfs/init.c) checks two different files, partial reads, EOF, errors, concurrent readers and read-only behavior across mounts.
+
+The runner checks the guest's `LEPUSFS PASS` and power-off messages in `lepusfs/serial.log`. FUSE and loadable modules are disabled. The files live in the test kernel. This experiment exercises neither disk I/O nor boot from a compressed root filesystem.
+
 ## Wired device
 
 After [building the guests](#build-the-guests), start one ARM64 guest with a disposable settings disk. Leave `OPENLEPUS_EFI` and `OPENLEPUS_UBOOT` unset.
