@@ -188,10 +188,12 @@ async fn main {
     }
     _ => fail("Usage: moon run tools/coverage.mbtx [-- --ci|--upload]")
   }
-  moon(["coverage", "--target-dir", build, "clean"]).run() |> ignore
-  moon([
-    "test", "--target-dir", build, "--target", "native,wasm-gc", "--enable-coverage",
-    "--deny-warn",
+  @process.Cmd::sequence([
+    moon(["coverage", "--target-dir", build, "clean"]),
+    moon([
+      "test", "--target-dir", build, "--target", "native,wasm-gc", "--enable-coverage",
+      "--deny-warn",
+    ]),
   ]).run()
   |> ignore
   let inputs = report_inputs(build)

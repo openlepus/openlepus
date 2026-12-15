@@ -21,7 +21,17 @@ enum Role {
 }
 
 ///|
-fn machine(role : Role, dir : String, port : Int32) -> Array[String] {
+fn command(program : String, args : ArrayView[String]) -> @process.Cmd {
+  @process.Cmd(program, args, accepted_exit_code=c => c == 0)
+}
+
+///|
+fn machine(
+  role : Role,
+  dir : String,
+  port : Int32,
+  cpus~ : String = "1",
+) -> @process.Cmd {
   let router = role is Router
   let (name, links) = match role {
     Router => ("router", [("wan", "01:01"), ("lan", "02:01")])
@@ -95,6 +105,8 @@ fn machine(role : Role, dir : String, port : Int32) -> Array[String] {
       "\{build_dir}/wired.img"
     }
     args.append([
+      "-smp",
+      cpus,
       "-drive",
       "file=" + disk + ",format=raw,if=none,id=state",
       "-device",
@@ -108,7 +120,7 @@ fn machine(role : Role, dir : String, port : Int32) -> Array[String] {
       "virtio-net-device,netdev=host,mac=52:54:00:00:03:01",
     ])
   }
-  args
+  command("qemu-system-aarch64", args)
 }
 
 ///|
@@ -117,6 +129,11 @@ async fn main {
   let port = @string.parse_int(args.get(1).unwrap_or("9443"), radix=10)
   guard args.length() <= 2 && port >= 1024 && port <= 65535 else {
     fail("usage: wired.mbtx [port]")
+  }
+  let cpus = match @env.get_env_var("OPENLEPUS_ROUTER_CPUS") {
+    None | Some("") => "1"
+    Some("1" | "2" | "3" | "4" as count) => count
+    _ => fail("OPENLEPUS_ROUTER_CPUS must be 1 to 4")
   }
   guard @fs.exists("\{build_dir}/admin/router.cpio") &&
     @fs.exists("\{build_dir}/lab.cpio") else {
@@ -131,40 +148,22 @@ async fn main {
       )
     }
   } else if !@fs.exists("\{build_dir}/wired.img") {
-    @process.run("mkfs.ext4", ["-q", "-F", dir + "/state", "24M"], accepted_exit_code=c => {
-      c == 0
-    })
-    |> ignore
-    @process.run(
-      "cp",
-      ["--no-clobber", dir + "/state", "\{build_dir}/wired.img"],
-      accepted_exit_code=c => c == 0,
-    )
+    let state = dir + "/state"
+    @process.Cmd::sequence([
+      command("mkfs.ext4", ["-q", "-F", state, "24M"]),
+      command("cp", ["--no-clobber", state, "\{build_dir}/wired.img"]),
+    ]).run()
     |> ignore
   }
   @async.with_task_group(group => {
-    let router = @process.spawn(
-      group,
-      "qemu-system-aarch64",
-      machine(Router, dir, port),
-      stdin=Inherit,
-      stdout=Inherit,
-      accepted_exit_code=c => c == 0,
-    )
+    let router = machine(Router, dir, port, cpus~).spawn(group)
     @async.with_timeout(10000, () => {
       while !@fs.exists(dir + "/lan") {
         @async.sleep(100)
       }
     })
     for role in [Role::Upstream, Client] {
-      @process.spawn(
-        group,
-        "qemu-system-aarch64",
-        machine(role, dir, port),
-        no_wait=true,
-        accepted_exit_code=c => c == 0,
-      )
-      |> ignore
+      machine(role, dir, port).spawn(group, no_wait=true) |> ignore
     }
     println(
       "https://127.0.0.1:\{port}/  admin  password file: \{build_dir}/admin/password",

@@ -12,15 +12,12 @@ let build_dir : String = @env.get_env_var("OPENLEPUS_BUILD_DIR")
   .unwrap_or("_build")
 
 ///|
-async fn run(
-  command : String,
-  args : Array[String],
+fn command(
+  program : String,
+  args : ArrayView[String],
   env~ : Map[String, String] = {},
-) -> Unit {
-  @process.run(command, args, extra_env=env, accepted_exit_code=code => {
-    code == 0
-  })
-  |> ignore
+) -> @process.Cmd {
+  @process.Cmd(program, args, extra_env=env, accepted_exit_code=c => c == 0)
 }
 
 ///|
@@ -45,7 +42,7 @@ async fn prepare_core(sdk : String, temp : String) -> Unit {
     }
   }
   args.push(dst)
-  run("cp", args)
+  command("cp", args).run() |> ignore
   let utils = dst + "/async/websocket/utils.mbt"
   let source = @fs.read_text(utils)
   let portable = @fs.read_text(
@@ -66,7 +63,7 @@ async fn prepare_core(sdk : String, temp : String) -> Unit {
     "\n///|\n// Static build: reuse the digest from core/async/internal/tls_util/crypto_util.wasm.mbt.\n" +
     helper,
   )
-  run("moon", ["-C", dst, "bundle", "--target", "native"])
+  command("moon", ["-C", dst, "bundle", "--target", "native"]).run() |> ignore
 }
 
 ///|
@@ -77,20 +74,13 @@ async fn unpack(
   digest : String,
 ) -> Unit {
   let path = "\{build_dir}/\{name}"
-  run("tools/lib/download.sh", [
-    path,
-    digest,
-    "https://deb.debian.org/debian/pool/main/" + folder + "/" + name,
-  ])
+  let url = "https://deb.debian.org/debian/pool/main/" + folder + "/" + name
   @fs.mkdir(root, recursive=true, allow_existing=true)
-  let data = @process.Cmd("ar", ["p", path, "data.tar.xz"], accepted_exit_code=c => {
-    c == 0
-  })
-  data
-  .pipe(
-    @process.Cmd("tar", ["-xJ", "-C", root], accepted_exit_code=c => c == 0),
-  )
-  .run()
+  @process.Cmd::sequence([
+    command("tools/lib/download.sh", [path, digest, url]),
+    command("ar", ["p", path, "data.tar.xz"]) |
+    command("tar", ["-xJ", "-C", root]),
+  ]).run()
   |> ignore
 }
 
@@ -125,10 +115,8 @@ async fn main {
   if guest {
     dashboard.push("--release")
   }
-  run("moon", dashboard)
   // Moon selects the matching archiver from the compiler's basename.
   let cc = @fs.realpath(build_dir) + "/aarch64-linux-musl-clang"
-  run("cp", ["tools/arm64cc.sh", cc])
   let programs = if guest {
     [
       ("init", "init", "init"),
@@ -149,33 +137,40 @@ async fn main {
     "--target-dir",
     "\{build_dir}/aarch64/clang",
   ])
-  run("moon", build, env={
+  let cross = command("moon", build, env={
     "MOON_TOOLCHAIN_ROOT": temp,
     "MOON_CC": cc,
     "OPENLEPUS_SYSROOT": root,
   })
-  for (pkg, binary, file) in programs {
-    run("llvm-strip", [
-      "-o",
-      "\{build_dir}/aarch64/\{file}",
-      "\{build_dir}/aarch64/clang/native/release/build/openlepus/\{pkg}/\{binary}.exe",
-    ])
-  }
+  let out = "\{build_dir}/aarch64"
+  let strip = programs.map(program => {
+    let (pkg, binary, file) = program
+    let exe = "\{out}/clang/native/release/build/openlepus/\{pkg}/\{binary}.exe"
+    command("llvm-strip", ["-o", "\{out}/\{file}", exe])
+  })
+  @process.Cmd::sequence(
+    [
+      command("moon", dashboard),
+      command("cp", ["tools/arm64cc.sh", cc]),
+      cross,
+      ..strip,
+    ],
+  ).run()
+  |> ignore
   if guest {
-    run("moon", [
-      "run", "apps/manager/build_pages", "--target", "native", "--target-dir", build_dir,
-    ])
-    run(
-      "\{build_dir}/kernel/out/usr/gen_init_cpio",
-      [
-        "-t",
-        "0",
-        "-o",
-        "\{build_dir}/kernel/initramfs.cpio",
-        "\{build_dir}/pages/initramfs.list",
-      ],
-      env={ "OPENLEPUS_BUILD_DIR": build_dir },
-    )
-    println("Guest archive: \{build_dir}/kernel/initramfs.cpio")
+    let archive = "\{build_dir}/kernel/initramfs.cpio"
+    @process.Cmd::sequence([
+      command("moon", [
+        "run", "apps/manager/build_pages", "--target", "native", "--target-dir",
+        build_dir,
+      ]),
+      command(
+        "\{build_dir}/kernel/out/usr/gen_init_cpio",
+        ["-t", "0", "-o", archive, "\{build_dir}/pages/initramfs.list"],
+        env={ "OPENLEPUS_BUILD_DIR": build_dir },
+      ),
+    ]).run()
+    |> ignore
+    println("Guest archive: \{archive}")
   }
 }

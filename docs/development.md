@@ -6,6 +6,8 @@ Use x86-64 Linux with a C compiler, OpenSSL, Git, curl and Bash. All commands st
 
 Use MoonBit CLI `0.1.20261207` and compiler `1.0.0-rc2+ca74ebe6d`. The [SDK setup action](../.github/actions/setup-moonbit/action.yml) specifies the archive URLs, digests and core setup for Native and Wasm-GC. Put the SDK's `bin` directory on PATH. A fresh environment needs the Mooncakes registry index and the dependencies in each module manifest.
 
+Use `--target native` for the manager and Linux guests. The pinned SDK uses C for release builds. [LLVM](https://www.moonbitlang.com/blog/llvm-debug) is a separate experimental target that requires a nightly SDK and a matching core. MoonBit still lists [FFI](https://docs.moonbitlang.com/en/latest/language/ffi.html) as unsupported on that target. The [ARM64 compiler wrapper](../tools/arm64cc.sh) selects the architecture for Clang. The LLVM backend needs its own target triple for cross-compilation. The [EFI loader](../tools/efi-loader.sh) and [Rescue](../tools/rescue.sh) still consume generated C.
+
 ```sh
 moon version --all
 tools/demo.sh
@@ -71,6 +73,8 @@ Build the guest archives from the checkout under test. The system tests verify t
 Use shell for process replacement, command pipelines and packaging. The [demo](../tools/demo.sh), [single guest](../tools/virt.sh) and [compiler driver](../tools/arm64cc.sh) pass arguments directly to the program they start. The [kernel build](../tools/kernel.sh) and [lab packager](../tools/lab.sh) use the same [verified download](../tools/lib/download.sh) helper as the firmware and emulator builds. The helper verifies cache hits and stages new downloads beside the destination.
 
 Keep structured work in MoonBit. The [three-guest launcher](../tools/wired.mbtx) manages typed roles, timeouts and child lifetimes. The [fixture check](../tools/check_fixture.mbtx) exercises WebSocket frames. The [cross build](../tools/arm64.mbtx) checks and adapts a temporary copy of a specific SDK, then selects the target programs. The [page generator](../apps/manager/build_pages/) is a regular package so it can import exactly the same component and locale definitions as the manager.
+
+In standalone MoonBit scripts, use [`@process.Cmd`](https://github.com/moonbitlang/core/blob/main/async/MIGRATION.md#shell) for reusable commands, sequences and pipelines. Pass arguments separately and set `accepted_exit_code` explicitly. The default accepts nonzero exit codes. Attach long-running children to their owning task group.
 
 ## Workspace checks
 
