@@ -10,9 +10,7 @@ import {
 // Errors
 
 // Types and methods
-pub struct Client {
-  // private fields
-}
+type Client
 pub fn Client::disconnected(Self, Int32) -> Unit
 pub fn Client::is_refreshing(Self) -> Bool
 pub fn Client::message(Self, Int32, String) -> Unit
