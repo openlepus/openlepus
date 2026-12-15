@@ -65,7 +65,7 @@ OpenLepus 将数据模型和业务规则与平台接口分离，供浏览器、L
 
 ## 路线图
 
-- **[网络概览](https://github.com/openlepus/openlepus/issues/5)（开发中）** 在手机和桌面端显示 WAN 速率和网关可达性，标记过期数据。
+- **[网络概览](https://github.com/openlepus/openlepus/issues/5)（虚拟路由器）** 在手机和桌面端查看 WAN 速率、网关响应和客户端观测记录。管理页会标记过期数据，查看历史流量时仍可看到配置试用倒计时。
 - **配置与诊断（规划中）** 引导用户[首次联网](https://github.com/openlepus/openlepus/issues/11)，协助[排查上游、DNS 和存储故障](https://github.com/openlepus/openlepus/issues/12)。
 - **实机验证（规划中）** 在一款参考设备上先验证[有线管理](https://github.com/openlepus/openlepus/issues/13)和[系统恢复](https://github.com/openlepus/openlepus/issues/14)，再启用更新。单独验证 [Wi-Fi](https://github.com/openlepus/openlepus/issues/15)，公布[性能和恢复时间](https://github.com/openlepus/openlepus/issues/19)。
 - **可视化网络配置（规划中）** 支持在网络拓扑图中编辑 LAN 地址和 DHCP 地址池。变更预演将标示受影响的接口和服务，并评估管理连接中断的风险。

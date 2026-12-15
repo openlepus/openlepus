@@ -65,7 +65,7 @@ OpenLepus separates data models and business rules from platform interfaces so t
 
 ## Roadmap
 
-- **[Network overview](https://github.com/openlepus/openlepus/issues/5) (in development)** — Show WAN rates and gateway reachability on phones and desktops, and flag stale readings.
+- **[Network overview](https://github.com/openlepus/openlepus/issues/5) (virtual router)** — Inspect WAN rates, gateway replies and client observations on phones and desktops. The dashboard flags stale readings and keeps trial deadlines visible while you inspect past traffic.
 - **Setup and diagnostics (planned)** — Guide users through [initial setup](https://github.com/openlepus/openlepus/issues/11) and [diagnosis of uplink, DNS and storage faults](https://github.com/openlepus/openlepus/issues/12).
 - **Hardware pilot (planned)** — Verify [wired management](https://github.com/openlepus/openlepus/issues/13) and [recovery](https://github.com/openlepus/openlepus/issues/14) on one reference device before enabling updates. Test [Wi-Fi](https://github.com/openlepus/openlepus/issues/15) separately and publish [performance metrics and recovery times](https://github.com/openlepus/openlepus/issues/19).
 - **Visual network configuration (planned)** — Support editing the LAN address and DHCP pool in the topology view. A dry run will identify affected interfaces and services and assess the risk of losing management access.

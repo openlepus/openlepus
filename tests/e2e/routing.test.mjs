@@ -395,6 +395,12 @@ async function settings(page, router, client, en) {
     await observed(second);
   }
   await page.locator("#set-http").uncheck();
+  // Keep one observer on an old sample while the other reloads the live trial.
+  const plot = page.locator("#traffic-plot");
+  await page.locator("#traffic-pause:enabled").waitFor();
+  await plot.press("Home");
+  const held = await plot.getAttribute("aria-valuetext");
+  assert.match(held, /下载.*上传/);
   await change();
   await client.expect(/192\.0\.2\.1.*Connection refused/);
   await router.expect(/^station source=192\.0\.2\.3$/);
@@ -407,14 +413,20 @@ async function settings(page, router, client, en) {
   await rejectedChange(page, "confirm", trial.deadline, "zh-CN");
   const writes = [];
   const record = request => { if (request.method() === "POST") writes.push(request.url()); };
-  en.on("request", record);
+  for (const view of [page, en]) view.on("request", record);
+  const lost = page.locator("#status[data-state=stale]").waitFor();
   router.send("restart");
+  await lost;
   await router.expect(/init: started pid=/);
   const again = await networkOnReload(en);
   assert.equal(again.controller, "Stale");
   assert.equal(again.deadline, trial.deadline);
   await readOnlyController(en, "en");
   await en.locator("#wired-remaining").filter({hasText:/^0 s$/}).waitFor({timeout:45000});
+  await page.locator("#wired-remaining").filter({hasText:/^0 秒$/}).waitFor();
+  assert.equal(await page.locator("#traffic-pause").getAttribute("data-state"), "held");
+  assert.equal(await plot.getAttribute("aria-valuetext"), held);
+  assert(await page.locator("#confirm").isDisabled());
   assert(await en.locator("#confirm").isDisabled());
   const expired = await networkOnReload(en);
   assert.equal(expired.deadline, trial.deadline);
@@ -423,8 +435,11 @@ async function settings(page, router, client, en) {
   router.send("resume-owner");
   await router.expect(/settings restored/);
   await observed(first);
-  en.off("request", record);
+  for (const view of [page, en]) view.off("request", record);
   assert.deepEqual(writes, []);
+  await plot.press("Escape");
+  await page.locator("#traffic-when").filter({hasText:"现在"}).waitFor();
+  assert.notEqual(await plot.getAttribute("aria-valuetext"), held);
   await client.expect(/^probe source=192\.0\.2\.2$/);
   await change();
   await switchDuringTrial(en);
