@@ -45,6 +45,7 @@ jobs:
           test -z "$(git ls-files --others --exclude-standard -- '*.mbti')"
       - name: Test LLVM and Wasm-GC and summarize MoonBit coverage
         run: |
+          moon test apps/manager/internal/artifacts --release --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
           moon test tools/coverage.mbtx --deny-warn
           moon run tools/coverage.mbtx -- --ci
       - name: Build services and browser client with their module defaults

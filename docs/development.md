@@ -31,7 +31,7 @@ export OPENLEPUS_BUILD_DIR=.local/preview
 tools/demo.sh
 ```
 
-Project tools and tests use the same setting. Direct `moon build` and `moon run` commands for workspace packages need `--target-dir "$OPENLEPUS_BUILD_DIR"` as well. Rebuild the inputs after switching directories. Tests never fall back to a different build. The installed SDK and temporary firmware workspaces keep their own internal outputs.
+Project tools and tests use the same setting. Direct `moon build` and `moon run` commands for workspace packages need `--target-dir "$OPENLEPUS_BUILD_DIR"` as well. Rebuild the inputs after switching directories. Build the host manager and dashboard with the same profile. The host loads the matching Wasm-GC file from `debug` or `release`, even when both exist. Tests never fall back to a different build. The installed SDK and temporary firmware workspaces keep their own internal outputs.
 
 ## Local feedback and GitHub Actions
 
@@ -95,6 +95,7 @@ for tool in tools/*.mbtx; do
 done
 . tools/lib/build-dir.sh
 moon check --target llvm,wasm-gc --deny-warn --target-dir "$build_dir"
+moon test apps/manager/internal/artifacts --release --deny-warn --target-dir "$build_dir"
 moon test tools/coverage.mbtx --deny-warn
 moon run tools/coverage.mbtx
 moon build apps/manager apps/manager/fixture apps/init apps/network apps/manager/guest apps/dashboard --deny-warn --target-dir "$build_dir"

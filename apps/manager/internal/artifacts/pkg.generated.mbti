@@ -2,6 +2,8 @@
 package "openlepus/manager/internal/artifacts"
 
 // Values
+pub fn dashboard_wasm() -> String
+
 pub fn path(String) -> String
 
 // Errors
