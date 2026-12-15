@@ -1,10 +1,10 @@
 # Run the virtual router
 
-Use the [development environment](development.md) on x86-64 Linux. The lab uses QEMU's ARM64 `virt` machine and software emulation. Host access stays on loopback. There is no TAP interface, host routing change or public upstream.
+Set up the [pinned MoonBit nightly](development.md#moonbit-nightly) on x86-64 Linux before building the guests. The lab uses QEMU's ARM64 `virt` machine and software emulation. Host access stays on loopback. There is no TAP interface, host routing change or public upstream.
 
 ## Build the guests
 
-The paths below assume the [default build directory](development.md#build-directory). To move the lab, set `OPENLEPUS_BUILD_DIR` before building and keep it set for the tests.
+The paths below use the [default build directory](development.md#build-directory) `_build/`. If you followed the nightly setup, read `_build/` as `$OPENLEPUS_BUILD_DIR/` and keep that variable set for both builds and tests.
 
 Install Clang, LLD, llvm-strip, GNU Make, binutils, tar, xz, patch, bc, bison, flex, OpenSSL, libelf and OpenSSL development headers, e2fsprogs and a browser test environment. The [system workflow](../.github/workflows/guest.yml) lists the Ubuntu packages for the lab and firmware builds. First builds download source archives and target packages.
 

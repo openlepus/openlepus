@@ -4,23 +4,75 @@ Use x86-64 Linux with a C compiler, OpenSSL, Git, curl and Bash. All commands st
 
 ## Toolchain
 
-Use MoonBit CLI `0.1.20261215` with compiler and core `1.0.0-rc2+5c9cb3262-nightly`. The [SDK setup action](../.github/actions/setup-moonbit/action.yml) pins both archives by URL and SHA-256. For a separate local installation, set `MOON_HOME` to an empty directory, verify and unpack those archives as in the action, then run the following commands from the checkout.
+### MoonBit nightly
+
+**OpenLepus requires a pinned MoonBit nightly for native builds.** The host manager, ARM64 Linux services and EFI firmware use the experimental [LLVM backend](https://www.moonbitlang.com/blog/llvm-backend). The dashboard stays on Wasm-GC. The standard RC2 compiler `ca74ebe6d` passes `moon check apps/manager --target llvm` but fails during code generation with `LLVM backend is disabled`.
+
+Match the [CI toolchain](../.github/actions/setup-moonbit/action.yml) when setting up a checkout or switching from the C backend. Use MoonBit CLI `0.1.20261215` with **both** `moonc` and `moonbitlang/core` at `1.0.0-rc2+5c9cb3262-nightly`. The [ARM64 build](../tools/arm64.mbtx) checks the exact core version before applying its static linking changes to a temporary copy.
+
+#### Select the SDK in each shell
+
+Start a fresh Bash shell at the repository root. These settings keep the SDK and [build output](#build-directory) separate from other projects and earlier builds. Close the shell to return to your usual environment.
 
 ```sh
+export MOON_HOME="$PWD/.local/moonbit-20261215-nightly"
 export PATH="$MOON_HOME/bin:$PATH"
+export OPENLEPUS_BUILD_DIR="$PWD/.local/build-20261215-nightly"
+```
+
+#### Install once on x86-64 Linux
+
+Skip this step if the pinned SDK and core are already installed in `$MOON_HOME`. The commands stop if the directory exists or either archive fails its SHA-256 check.
+
+```sh
+(
+  set -e
+  mkdir -p .local
+  mkdir "$MOON_HOME"
+  cd "$MOON_HOME"
+  version=1.0.0-rc2%2B5c9cb3262-nightly
+  curl --retry 3 -fsSL "https://cli.moonbitlang.com/binaries/$version/moonbit-linux-x86_64.tar.gz" -o sdk.tar.gz
+  curl --retry 3 -fsSL "https://cli.moonbitlang.com/cores/core-$version.tar.gz" -o core.tar.gz
+  sha256sum -c <<'SUMS'
+473c22233911871f1aaa6291ed337327ec01fff71beeeca8bac91018b60227b6  sdk.tar.gz
+3c8422089b062adfa479b57109862b83db4dc9b91c67033815e355109df4bbde  core.tar.gz
+SUMS
+  tar -xzf sdk.tar.gz
+  tar -xzf core.tar.gz -C lib
+  chmod +x bin/*
+  rm sdk.tar.gz core.tar.gz
+  moon update
+  moon -C "$MOON_HOME/lib/core" bundle --target llvm,wasm-gc,wasm
+)
+```
+
+#### Verify the compiler
+
+```sh
 moon version --all
-moon update
-moon -C "$MOON_HOME/lib/core" bundle --target llvm,wasm-gc,wasm
+grep '^version' "$MOON_HOME/lib/core/moon.mod"
+moon build apps/manager --target-dir "$OPENLEPUS_BUILD_DIR"
+```
+
+Check that `moon version --all` lists the pinned `moonc` under `$MOON_HOME/bin` and that the build lists `openlepus/manager` with target `llvm`. The [nightly compiler](https://www.moonbitlang.com/blog/llvm-debug) prints an experimental warning even on success. If you see `LLVM backend is disabled`, check `PATH` and any existing `MOON_TOOLCHAIN_ROOT` or `MOONC_OVERRIDE` settings in your shell.
+
+### Build targets
+
+The [module defaults](https://docs.moonbitlang.com/en/latest/toolchain/moon/module.html#preferred-target) select LLVM for native programs and Wasm-GC for the dashboard. Standalone `.mbtx` tools run on Moonrun's default Wasm target. Use the explicit target pair in [workspace checks](#workspace-checks) to cover the shared model twice. A plain `moon test` tests that module on LLVM only.
+
+LLVM generates machine code for MoonBit without intermediate C. A C compiler is still required for the SDK runtime and platform adapters. The [MoonBit driver](../tools/arm64-moonc.sh) targets ARM64 Linux with musl. The [Clang driver](../tools/arm64cc.sh) compiles C inputs and links the static executables.
+
+MoonBit describes LLVM [FFI](https://docs.moonbitlang.com/en/latest/language/ffi.html) as unsupported. Before changing the pin, verify the Linux and [EFI](firmware.md) programs in QEMU, including startup, installation and recovery. For a reproducible comparison, use [the C-backend baseline](https://github.com/openlepus/openlepus/commit/1b75f72a69ef8f520fe2f0a05ec0c4626981108a) with its own SDK setup and a separate build directory.
+
+## Read-only demo
+
+After [selecting the nightly SDK](#moonbit-nightly), run the demo from the repository root.
+
+```sh
 tools/demo.sh
 ```
 
 Open the URL printed by the manager. Stop the demo with Ctrl+C. The host only exposes the read-only dashboard. Editing network settings requires the [router lab](testing.md).
-
-The [module defaults](https://docs.moonbitlang.com/en/latest/toolchain/moon/module.html#preferred-target) select LLVM for native programs and Wasm-GC for the dashboard. Standalone `.mbtx` tools run on Moonrun's default Wasm target. The tools build each application with its own module settings. Use the explicit target pair in [workspace checks](#workspace-checks) to cover the shared model twice. A plain `moon test` tests that module on LLVM only.
-
-The [LLVM backend](https://www.moonbitlang.com/blog/llvm-backend) generates machine code for MoonBit without intermediate C. The current [nightly toolchain](https://www.moonbitlang.com/blog/llvm-debug) prints an experimental warning even when compilation succeeds. The standard RC2 build `ca74ebe6d` accepts `moon check --target llvm` but fails at code generation with `LLVM backend is disabled`. Verify the compiler with an actual build. Use a separate build directory for each SDK and its matching core.
-
-A C compiler is still required for the SDK runtime and platform adapters. The [MoonBit driver](../tools/arm64-moonc.sh) targets ARM64 Linux with musl. The [Clang driver](../tools/arm64cc.sh) compiles C inputs and links the static executables. MoonBit still describes LLVM [FFI](https://docs.moonbitlang.com/en/latest/language/ffi.html) as unsupported. Before changing the pin, verify the Linux and [EFI](firmware.md) programs in QEMU, including startup, installation and recovery. For a reproducible C-backend comparison, use [the C-backend baseline](https://github.com/openlepus/openlepus/commit/1b75f72a69ef8f520fe2f0a05ec0c4626981108a) with its own SDK setup and a separate build directory.
 
 ## Build directory
 
