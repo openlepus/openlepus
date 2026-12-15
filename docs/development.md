@@ -29,17 +29,20 @@ When a change needs the normal windows before merge, dispatch [ARM64 system](../
 
 ### ARM64 suites
 
-The workflow looks up the exact kernel cache key before scheduling the suites. With a hit, independent runners each build their own lab and generate their own credentials. On a miss or a clean kernel run, `all` builds Linux once and runs the dependent suites in sequence. Standalone Rescue can always run independently.
+The workflow checks the exact kernel cache key before scheduling the suites. With a hit, the preparation job builds or restores the shared programs and pages. Independent runners package their own archives and generate their own credentials. On a miss or a clean kernel run, `all` builds Linux once and runs the dependent suites in sequence. Standalone Rescue runs independently.
 
 | Suite | Responsibility |
 | --- | --- |
 | `network` | Guest restarts, wired and radio management, network trials and [startup measurements](testing.md#router-startup) |
 | `efi` | Pre-boot HTTP bounds, EFI startup, signed updates, rollback and recovery slot R. Manual runs and pull requests affecting this path run the extended suite. Other runs include the HTTP probe and EFI startup in `network`. |
 | `boot` | U-Boot startup and media selection, embedded diagnostics, standard updates, rollback and reset |
-| `install` | Offline installation, Chrome installation and repair, padded updates and memory bounds |
+| `media` | Offline installation and repair on disposable disks |
+| `install` | Chrome installation and repair, padded updates and memory bounds |
 | `rescue` | Standalone diagnostics, stream capacity and heartbeat recovery |
 
-The kernel cache contains only the ARM64 image, archiver and configuration. Its key includes the toolchain packages, kernel recipe, downloader and board configuration. Each runner recomputes the key after installing dependencies. The [U-Boot compiler wrapper](../tools/uboot-cc.sh) lets ccache reuse C objects across fresh builds. The workflow keeps that cache outside the lab. Assembly that embeds EFI, provisioned payloads, final images, credentials and keys stay out of both caches.
+The kernel cache contains only the ARM64 image, archiver and configuration. Its key includes the toolchain packages, kernel recipe, downloader and board configuration. The userspace key covers the tracked source trees, SDK setup, build inputs and toolchain. Each runner checks its toolchain after installing dependencies and can rebuild from source on a cache miss.
+
+The [U-Boot compiler wrapper](../tools/uboot-cc.sh) lets ccache reuse C objects across fresh builds. The workflow keeps that cache outside the lab. Assembly that embeds EFI, provisioned payloads, final firmware images, credentials and keys stay out of all caches.
 
 ## Choose a test environment
 

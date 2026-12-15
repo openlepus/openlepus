@@ -31,11 +31,13 @@ concurrency:
 jobs:
   plan:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
       suites: ${{ steps.plan.outputs.suites }}
       extended_efi: ${{ steps.plan.outputs.extended_efi }}
+      userspace: ${{ steps.sources.outputs.key }}
+      toolchain: ${{ steps.tools.outputs.digest }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -47,12 +49,11 @@ jobs:
           if dpkg-query -W clang-18 lld-18 llvm-18 libc6 > "$RUNNER_TEMP/kernel-tools"; then
             echo "digest=$(sha256sum "$RUNNER_TEMP/kernel-tools" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           fi
-      - name: Check for exact kernel outputs without downloading
+      - name: Restore the kernel tools for the shared build
         if: steps.tools.outputs.digest != ''
         id: kernel
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          lookup-only: true
           key: &kernel-key linux-virt-v1-ubuntu24-${{ runner.arch }}-${{ steps.tools.outputs.digest }}-${{ hashFiles('tools/kernel.sh', 'tools/lib/download.sh', 'platform/boards/virt/linux.config') }}
           path: &kernel-path |
             _build/kernel/out/arch/arm64/boot/Image
@@ -77,7 +78,7 @@ jobs:
                  platform/efi/loader tools/{efi-headers,efi-loader,virt-image,virt-update,efi-rescue-slot}.sh \
                  apps/init apps/network apps/manager/internal/{dashboard,pages}/update.mbt \
                  apps/dashboard/{update.mbt,transfer} libs/model/rescue services/{control,firmware,router} \
-                 tests/e2e/{loopback,router-lab,firmware-disk,firmware.test,fallback.test,routing.test}.mjs \
+                 tests/e2e/{loopback,router-lab,firmware-disk,firmware.test,fallback.test,recovery}.mjs \
                  .github/workflows/guest.yml; }; then
             extended_efi=true
           fi
@@ -85,14 +86,44 @@ jobs:
           if [[ "$KERNEL_HIT" != true ]]; then
             suites='["all","rescue"]'
           elif [[ "$extended_efi" == true ]]; then
-            suites='["network","efi","boot","install","rescue"]'
+            suites='["network","efi","boot","media","install","rescue"]'
           else
-            suites='["network","boot","install","rescue"]'
+            suites='["network","boot","media","install","rescue"]'
           fi
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           echo "extended_efi=$extended_efi" >> "$GITHUB_OUTPUT"
           echo "suites=$suites" >> "$GITHUB_OUTPUT"
           echo "Trials $mode, extended EFI $extended_efi, suites $suites" >> "$GITHUB_STEP_SUMMARY"
+      # This job stops before lab.sh. Only public programs and pre-rendered
+      # pages can be shared, never an archive, a key or a provisioned disk.
+      - name: Identify ARM64 userspace inputs
+        id: sources
+        if: steps.kernel.outputs.cache-hit == 'true'
+        shell: bash
+        run: |
+          source_hash=$(git ls-tree -r HEAD -- apps assets libs services platform moon.work \
+            tools/arm64.mbtx tools/arm64cc.sh tools/lib/download.sh .github/actions/setup-moonbit \
+            | sha256sum | cut -d' ' -f1)
+          echo "key=userspace-v1-ubuntu24-$RUNNER_ARCH-${{ steps.tools.outputs.digest }}-$source_hash" >> "$GITHUB_OUTPUT"
+      - name: Reuse ARM64 programs and pre-rendered pages
+        id: userspace
+        if: steps.sources.outputs.key != ''
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.sources.outputs.key }}
+          path: &userspace-path |
+            _build/aarch64/init
+            _build/aarch64/guest
+            _build/aarch64/lab
+            _build/wasm-gc/release/build/openlepus/dashboard/dashboard.wasm
+            _build/pages/*.html
+            _build/pages/style.css
+            _build/pages/initramfs.list
+      - uses: ./.github/actions/setup-moonbit
+        if: &build-userspace steps.sources.outputs.key != '' && steps.userspace.outputs.cache-hit != 'true'
+      - name: Cross-compile the shared userspace once
+        if: *build-userspace
+        run: PATH="/usr/lib/llvm-18/bin:$PATH" moon run tools/arm64.mbtx -- "$(command -v moon)" guest
 
   guest:
     needs: plan
@@ -111,7 +142,6 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - uses: ./.github/actions/setup-moonbit
       - name: Prepare build tools for this suite
         run: |
           packages=()
@@ -119,10 +149,10 @@ jobs:
             network)
               if [[ "$EXTENDED_EFI" != true ]]; then packages+=(mtools fdisk qemu-efi-aarch64 unzip); fi ;;
             efi|all) packages+=(mtools fdisk qemu-efi-aarch64 unzip) ;;
-            boot|install) packages+=(fdisk) ;;
+            boot|media|install) packages+=(fdisk) ;;
           esac
           case "$SUITE" in
-            boot|install|all|rescue)
+            boot|media|install|all|rescue)
               packages+=(ccache gcc-aarch64-linux-gnu bison flex libssl-dev libgnutls28-dev swig
                          python3-setuptools python3-dev python3-pyelftools device-tree-compiler unzip) ;;
           esac
@@ -178,22 +208,38 @@ jobs:
           echo "Kernel cache $CACHE_RESULT" | tee -a "$GITHUB_STEP_SUMMARY"
           echo >> "$GITHUB_STEP_SUMMARY"
           sha256sum arch/arm64/boot/Image usr/gen_init_cpio .config | sed 's/^/    /' | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Build userspace and initramfs
+      - name: Restore the shared userspace
+        id: userspace
+        if: matrix.suite != 'rescue' && needs.plan.outputs.userspace != '' && steps.tools.outputs.digest == needs.plan.outputs.toolchain
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ needs.plan.outputs.userspace }}
+          path: *userspace-path
+      - uses: ./.github/actions/setup-moonbit
+        if: matrix.suite != 'network' || needs.plan.outputs.extended_efi != 'true' || steps.userspace.outputs.cache-hit != 'true'
+      - name: Package the guest initramfs
         if: matrix.suite != 'rescue'
         run: |
-          moon run tools/arm64.mbtx -- "$(command -v moon)" guest
-          echo "Userspace build took ${SECONDS}s." >> "$GITHUB_STEP_SUMMARY"
+          if [[ "${{ steps.userspace.outputs.cache-hit }}" == true ]]; then
+            _build/kernel/out/usr/gen_init_cpio -t 0 -o _build/kernel/initramfs.cpio _build/pages/initramfs.list
+            echo "Reused ARM64 programs and pages." >> "$GITHUB_STEP_SUMMARY"
+          else
+            # Cold Linux, toolchain mismatch or a cache evicted after planning.
+            moon run tools/arm64.mbtx -- "$(command -v moon)" guest
+            echo "Local userspace build took ${SECONDS}s." >> "$GITHUB_STEP_SUMMARY"
+          fi
           echo >> "$GITHUB_STEP_SUMMARY"
           stat -c '    %n %s bytes' _build/kernel/out/arch/arm64/boot/Image \
             _build/aarch64/init _build/aarch64/guest _build/kernel/initramfs.cpio | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Install browser test dependencies
+        if: matrix.suite != 'media'
         run: npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
       - name: Package isolated network lab
         if: matrix.suite != 'rescue'
         run: tools/lab.sh
       - name: Identify the U-Boot C toolchain
         id: uboot
-        if: matrix.suite == 'boot' || matrix.suite == 'install' || matrix.suite == 'rescue' || matrix.suite == 'all'
+        if: matrix.suite != 'network' && matrix.suite != 'efi'
         run: |
           echo "compiler=$(aarch64-linux-gnu-gcc -dumpfullversion)" >> "$GITHUB_OUTPUT"
           echo "OPENLEPUS_UBOOT_CCACHE=$RUNNER_TEMP/uboot-ccache" >> "$GITHUB_ENV"
@@ -203,6 +249,8 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: uboot-c-v1-ubuntu24-${{ runner.arch }}-${{ matrix.suite }}-${{ steps.uboot.outputs.compiler }}-${{ hashFiles('tools/rescue.sh', 'tools/uboot-cc.sh', 'platform/uboot/**') }}
+          restore-keys: |
+            uboot-c-v1-ubuntu24-${{ runner.arch }}-rescue-${{ steps.uboot.outputs.compiler }}-${{ hashFiles('tools/rescue.sh', 'tools/uboot-cc.sh', 'platform/uboot/**') }}
           path: ${{ runner.temp }}/uboot-ccache
       - name: Count object cache hits for this run
         if: steps.uboot.outputs.compiler != ''
@@ -230,11 +278,11 @@ jobs:
           else
             node --test tests/e2e/firmware.test.mjs
           fi
-      - name: Prepare private factory media and the standard update
-        if: matrix.suite == 'boot' || matrix.suite == 'install' || matrix.suite == 'all'
+      - name: Prepare private factory media
+        if: matrix.suite == 'boot' || matrix.suite == 'media' || matrix.suite == 'install' || matrix.suite == 'all'
         run: |
           tools/virt-image.sh --direct
-          tools/virt-update.sh test-2 --direct
+          if [[ "$SUITE" != install ]]; then tools/virt-update.sh test-2 --direct; fi
       - name: Verify direct U-Boot, signed updates, rollback and embedded Rescue
         if: matrix.suite == 'boot' || matrix.suite == 'all'
         run: |
@@ -243,15 +291,15 @@ jobs:
           node --test tests/e2e/rescue.test.mjs
           OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 node --test --test-concurrency=2 tests/e2e/{firmware,fallback}.test.mjs
       - name: Check offline EFI installation and repair on disposable media
-        if: matrix.suite == 'install' || matrix.suite == 'all'
+        if: matrix.suite == 'media' || matrix.suite == 'all'
         run: |
           tools/rescue.sh --media-test
           PATH="$PWD/_build/qemu/bin:$PATH" node --test tests/e2e/media.test.mjs
       - name: Install and repair via Chrome, reboot and upgrade the installed router
         if: matrix.suite == 'install' || matrix.suite == 'all'
         run: |
-          tools/rescue.sh --recovery
           tools/virt-update.sh test-2 --direct --pad-test
+          tools/rescue.sh --recovery
           export OPENLEPUS_UBOOT="$PWD/_build/recovery.bin" PATH="$PWD/_build/qemu/bin:$PATH"
           OPENLEPUS_BROWSER_INSTALL=1 OPENLEPUS_UPDATE=1 node --test tests/e2e/firmware.test.mjs
       - name: Verify standalone Rescue diagnostics and streaming in Chrome
