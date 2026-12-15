@@ -78,7 +78,7 @@ The controller keeps confirmed settings on a separate filesystem. The manager pa
 
 ## System storage
 
-[LepusFS](lepusfs.md) starts with a [fixed-block design](lepusfs.md#fixed-block-baseline) inspired by SquashFS. The first goal is to validate a MoonBit reader on a read-only disk in ARM64 QEMU. Keep the [multi-call workload](lepusfs.md#executables-and-roles) constant when measuring the baseline. Use the results to decide whether to test [startup prefetch or RAM backing](lepusfs.md#image-backing) and changes to file layout. Current firmware still boots an initramfs.
+[LepusFS](lepusfs.md) is a read-only filesystem for the [isolated ARM64 experiment](testing.md#lepusfs-disk-and-root-boot). A MoonBit host tool packs files in independent blocks. Inside Linux, MoonBit validates the index, resolves names and maps file offsets to groups. A Linux adapter handles block reads, XZ decoding and the page cache. The test kernel can boot a LepusFS or SquashFS root directly. Current router firmware still boots an initramfs.
 
 The direct U-Boot image keeps network settings in `/state` and user files in `/data`. On a factory reset, [board initialization](../apps/network/board.mbt) removes saved wired and wireless settings before applying defaults. It leaves device identity, user files and system slots intact. The EFI image uses a boot partition in place of the data partition.
 

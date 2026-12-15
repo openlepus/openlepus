@@ -1,0 +1,376 @@
+----
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/crypto/sha256",
+  "moonbitlang/core/encoding/hex",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/core/hash/crc32",
+  "moonbitlang/core/string",
+}
+----
+
+///|
+const Block = 131_072
+
+///|
+const MaxImage = 67_108_864
+
+///|
+struct Entry {
+  path : String
+  name : Bytes
+  parent : Int32
+  mode : Int32
+  size : Int32
+  target : Bytes
+  mut start : Int32
+}
+
+///|
+struct Group {
+  data : Bytes
+  decoded : Int32
+}
+
+///|
+fn align(n : Int32) -> Int32 {
+  (n + 4095) & -4096
+}
+
+///|
+async fn query(program : String, args : ArrayView[String]) -> Bytes {
+  @process.Cmd(program, args, accepted_exit_code=code => code == 0)
+  .run(stdout=Collect)
+  .stdout_binary()
+}
+
+///|
+/// Use lstat semantics for the type and mode. MoonBit's async filesystem
+/// interface follows symlinks for size and has no readlink operation.
+async fn inspect_path(path : String, name : Bytes, parent : Int32) -> Entry {
+  let fields = @utf8.decode(query("stat", ["--printf=%f %h %s %b", "--", path]))
+  guard fields.split(" ").to_array() is [bits, links, length, sectors] else {
+    fail("Unexpected stat output for \{path}")
+  }
+  let mode = @string.parse_int(bits, radix=16)
+  guard (mode & 0o6000) == 0 else { fail("Set-ID bits on \{path}") }
+  let kind = mode & 0xf000
+  guard kind == 0x4000 || links == "1" else { fail("Hard link at \{path}") }
+  let (size, target) = match kind {
+    0x4000 => (0, b"")
+    0x8000 => {
+      let bytes = @string.parse_int64(length)
+      guard bytes <= 256 * 1024 * 1024 else {
+        fail("File too large at \{path}")
+      }
+      guard @string.parse_int64(sectors) * 512 >= bytes else {
+        fail("Sparse file at \{path}")
+      }
+      (bytes.to_int(), b"")
+    }
+    0xa000 => {
+      let link = query("readlink", ["-n", "--", path])
+      guard link.length() is (1..<=4095) else {
+        fail("Invalid symlink at \{path}")
+      }
+      (link.length(), link)
+    }
+    _ => fail("Unsupported file type at \{path}")
+  }
+  { path, name, parent, mode, size, target, start: 0, }
+}
+
+///|
+/// Breadth-first enumeration puts parents first, then children in the
+/// parent's index order. Bytes.compare is shortlex, so specify byte order.
+async fn enumerate(root : String) -> Array[Entry] {
+  guard query("getfattr", ["-Rh", "--absolute-names", "-m", "-", "--", root]).is_empty() else {
+    fail("Extended attributes in input tree")
+  }
+  let entries = [inspect_path(root, b"", 0)]
+  guard (entries[0].mode & 0xf000) == 0x4000 else {
+    fail("Expected a directory")
+  }
+  let mut parent = 0
+  let mut depth = 0
+  let mut next_level = 1
+  while parent < entries.length() {
+    if parent == next_level {
+      depth += 1
+      next_level = entries.length()
+    }
+    let dir = entries[parent]
+    if (dir.mode & 0xf000) == 0x4000 {
+      let names = @fs.readdir(dir.path, include_hidden=true)
+      guard entries.length() + names.length() <= 4096 else {
+        fail("Too many entries")
+      }
+      guard depth < 64 || names.is_empty() else {
+        fail("Path exceeds 64 components")
+      }
+      let children = names.map(n => @utf8.encode(n))
+      children.sort_by((a, b) => a.lexical_compare(b))
+      for i, name in children {
+        guard name.length() is (1..<=255) && (i == 0 || children[i - 1] != name) else {
+          fail("Invalid or duplicate name in \{dir.path}")
+        }
+        entries.push(
+          inspect_path(dir.path + "/" + @utf8.decode(name), name, parent),
+        )
+      }
+    }
+    parent += 1
+  }
+  entries
+}
+
+///|
+async fn pack(entries : Array[Entry]) -> Array[Group] {
+  let files = entries.filter(e => (e.mode & 0xf000) == 0x8000 && e.size > 0)
+  files.sort_by((a, b) => {
+    @utf8.encode(a.path).lexical_compare(@utf8.encode(b.path))
+  })
+  let mut logical = 0
+  let mut count = 0
+  for file in files {
+    file.start = logical
+    logical += file.size
+    count += (file.size + Block - 1) / Block
+    guard logical <= 256 * 1024 * 1024 && count <= 4096 else {
+      fail("Too many logical bytes or groups")
+    }
+  }
+  let xz = @process.Cmd(
+    "xz",
+    [
+      "--stdout", "--format=xz", "--threads=1", "--no-adjust", "--check=crc32", "--lzma2=preset=6,dict=128KiB",
+    ],
+    extra_env={ "XZ_DEFAULTS": "", "XZ_OPT": "" },
+    accepted_exit_code=code => code == 0,
+  )
+  let groups : Array[Group] = []
+  let mut payload = 0
+  for file in files {
+    let f = @fs.open(file.path, mode=ReadOnly)
+    defer f.close()
+    for pos = 0; pos < file.size; pos = pos + Block {
+      let raw = f.read_exactly((file.size - pos).min(Block))
+      let mut compressed = b""
+      @async.with_task_group(group => {
+        let proc = xz.spawn(group, stdin=FeedFromParent, stdout=Collect)
+        group.spawn_bg(() => {
+          defer proc.stdin.close()
+          proc.stdin.write(raw)
+        })
+        defer proc.stdout.close()
+        compressed = proc.stdout.read_all()
+        proc.wait() |> ignore
+      })
+      let data = if compressed.length() < raw.length() {
+        compressed
+      } else {
+        raw
+      }
+      payload += data.length()
+      guard payload <= MaxImage else { fail("Compressed data exceeds 64 MiB") }
+      groups.push({ data, decoded: raw.length(), })
+    }
+    guard f.size() == file.size.to_int64() else {
+      fail("File changed during packing")
+    }
+  }
+  groups
+}
+
+///|
+fn metadata(
+  entries : Array[Entry],
+  groups : Array[Group],
+) -> (Bytes, Int32) raise {
+  let strings = @buffer.Buffer()
+  let index = @buffer.Buffer()
+  for e in entries {
+    index.write_int_le(e.parent)
+    index.write_int_le(strings.length())
+    index.write_uint16_le(e.name.length().to_uint16())
+    index.write_uint16_le(e.mode.to_uint16())
+    index.write_uint64_le(0) // uid and gid
+    index.write_int_le(e.size)
+    strings.write_bytesview(e.name)
+    index.write_int_le(
+      if e.target.is_empty() {
+        e.start
+      } else {
+        strings.length()
+      },
+    )
+    strings.write_bytesview(e.target)
+    index.write_int_le(0)
+  }
+  let data_start = align(
+    64 + index.length() + groups.length() * 24 + strings.length(),
+  )
+  guard data_start <= 1024 * 1024 else { fail("Metadata exceeds 1 MiB") }
+  let mut logical = 0
+  let mut offset = data_start
+  for group in groups {
+    let raw = group.decoded == group.data.length()
+    index.write_int_le(logical)
+    index.write_int_le(offset)
+    index.write_int_le(group.decoded)
+    index.write_int_le(group.data.length())
+    index.write_int_le(if raw { 0 } else { 1 })
+    index.write_uint_le(if raw { @crc32.checksum(group.data) } else { 0 })
+    logical += group.decoded
+    offset += group.data.length()
+  }
+  let total = align(offset)
+  guard total <= MaxImage else { fail("Image exceeds 64 MiB") }
+  let header = @buffer.Buffer(capacity=data_start)
+  header.write_bytesview(b"LEPUSFS\x00")
+  header.write_uint16_le(0) // version
+  header.write_uint16_le(64)
+  header.write_int_le(0)
+  header.write_int_le(total)
+  header.write_int_le(entries.length())
+  header.write_int_le(groups.length())
+  header.write_int_le(strings.length())
+  header.write_int_le(logical)
+  header.write_bytesview(Bytes::make(28, 0)) // CRC, epoch and reserved bytes
+  header.write_bytesview(index.to_bytes())
+  header.write_bytesview(strings.to_bytes())
+  header.write_bytesview(Bytes::make(data_start - header.length(), 0))
+  let bytes = header.to_bytes()
+  let crc = @crc32.checksum(bytes)
+  let result = @buffer.Buffer(capacity=data_start)
+  result.write_bytesview(bytes[:36])
+  result.write_uint_le(crc)
+  result.write_bytesview(bytes[40:])
+  (result.to_bytes(), total - offset)
+}
+
+///|
+async fn build(tree : String, output : String) -> Unit {
+  let parent = match output.rev_split_once("/") {
+    Some(("", _)) => "/"
+    Some((dir, _)) => dir.to_owned()
+    None => "."
+  }
+  let root = @fs.realpath(tree)
+  let dest = @fs.realpath(parent)
+  guard root != "/" && root != dest && !dest.has_prefix(root + "/") else {
+    fail("Keep the output image outside the source tree")
+  }
+  let entries = enumerate(tree)
+  let groups = pack(entries)
+  let (index, padding) = metadata(entries, groups)
+  let tmp = output + ".tmp"
+  let file = @fs.create(tmp, allow_existing=false)
+  let mut published = false
+  defer (if !published { @fs.remove(tmp, allow_missing=true) })
+  defer file.close()
+  let hash = @sha256.Sha256()
+  file.write(index)
+  hash.update(index)
+  for group in groups {
+    file.write(group.data)
+    hash.update(group.data)
+  }
+  let tail = Bytes::make(padding, 0)
+  file.write(tail)
+  hash.update(tail)
+  let size = file.size()
+  @fs.rename(tmp, output, replace=true)
+  published = true
+  println(
+    "LepusFS \{entries.length()} entries, \{groups.length()} groups, \{index.length()} metadata bytes, \{size} bytes, sha256=\{@hex.encode(hash.finish())}",
+  )
+}
+
+///|
+async fn main {
+  guard @env.args() is [_, tree, output] else {
+    fail("Usage: moon run tools/mklepusfs.mbtx -- TREE IMAGE")
+  }
+  build(tree, output)
+}
+
+///|
+async test "empty tree, exact file cuts, unsigned pathname order and deterministic images" {
+  let tmp = @fs.tmpdir(prefix="lepusfs-writer")
+  defer @fs.remove(tmp, recursive=true)
+  let tree = tmp + "/tree"
+  let out = tmp + "/image"
+  @fs.mkdir(tree)
+  build(tree, out)
+  let empty = @fs.read_binary(out)
+  assert_true(
+    empty.length() == 4096 &&
+    empty[20:36] is [i32le(1), i32le(0), i32le(0), i32le(0)],
+  )
+  @fs.mkdir(tree + "/a")
+  @fs.write_binary(tree + "/a/child", Bytes::make(Block + 1, b'X'))
+  @fs.write_binary(tree + "/ab", b"new")
+  // A deterministic full block that does not benefit from XZ.
+  let mut seed = 0x12345678U
+  let noise = Bytes::makei(Block, _ => {
+    seed = seed ^ (seed << 13)
+    seed = seed ^ (seed >> 17)
+    seed = seed ^ (seed << 5)
+    seed.to_byte()
+  })
+  @fs.write_binary(tree + "/z", noise)
+  @fs.write_binary(tree + "/é", b"E")
+  @fs.write_binary(tree + "/.hidden", b"")
+  @fs.symlink(tree + "/link", target="../z\n")
+  let entries = enumerate(tree)
+  assert_eq(entries.map(e => e.name), [
+    b"",
+    b".hidden",
+    b"a",
+    b"ab",
+    b"link",
+    b"z",
+    @utf8.encode("é"),
+    b"child",
+  ])
+  assert_eq(entries[4].target, b"../z\n")
+  assert_eq(entries[7].parent, 2)
+  let groups = pack(entries)
+  assert_eq(groups.map(g => g.decoded), [Block, 1, 3, Block, 1])
+  assert_true(groups[0].data.length() < Block)
+  assert_eq(groups[1].data, b"X")
+  assert_eq(groups[2].data, b"new")
+  assert_eq(groups[3].data, noise)
+  assert_eq(entries[3].start, Block + 1)
+  build(tree, out)
+  let first = @fs.read_binary(out)
+  build(tree, out)
+  assert_eq(@fs.read_binary(out), first)
+}
+
+///|
+async test "unsupported inputs do not replace a previous image" {
+  let tmp = @fs.tmpdir(prefix="lepusfs-reject")
+  defer @fs.remove(tmp, recursive=true)
+  let tree = tmp + "/tree"
+  let out = tmp + "/image"
+  @fs.mkdir(tree)
+  @fs.write_binary(out, b"previous")
+  @fs.write_binary(tree + "/file", b"content")
+  let result = Some(build(tree, tree + "/file")) catch { _ => None }
+  assert_true(result is None)
+  assert_eq(@fs.read_binary(tree + "/file"), b"content")
+  query("ln", [tree + "/file", tree + "/alias"]) |> ignore
+  let result = Some(build(tree, out)) catch { _ => None }
+  assert_true(result is None)
+  @fs.remove(tree + "/alias")
+  @fs.chmod(tree + "/file", 0o4755)
+  let result = Some(build(tree, out)) catch { _ => None }
+  assert_true(result is None)
+  assert_eq(@fs.read_binary(out), b"previous")
+}

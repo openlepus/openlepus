@@ -1,8 +1,8 @@
 # LepusFS v0
 
-LepusFS is an experimental read-only Linux filesystem for OpenLepus. The first question is whether **MoonBit can validate an image on a block device, resolve paths and supply bytes for Linux reads and execution**. Use a fixed layout until the reader works and measurements identify a cost worth reducing.
+LepusFS is an experimental read-only Linux filesystem for OpenLepus. The [MoonBit writer](../tools/mklepusfs.mbtx) packs a directory tree. The [MoonBit kernel reader](../platform/linux/lepusfs/disk.mbt) validates metadata, resolves names and maps file offsets to groups. The [Linux adapter](../platform/linux/lepusfs/disk.c) supplies block I/O, XZ decoding, VFS operations and page-cache integration.
 
-The [existing P0 and P1 guest](testing.md#moonbit-in-the-linux-kernel) runs MoonBit inside Linux. A C adapter supplies a fixed directory and embedded run-length records. It has no disk. The disk reader, RAM backing and router measurements below are future work. Current firmware still boots an initramfs.
+The [P0 and P1 guest](testing.md#moonbit-in-the-linux-kernel) uses embedded records. The [P2 and P3 tests](testing.md#lepusfs-disk-and-root-boot) use standalone disks. ARM64 Linux can mount the image at `/mnt` or as its root, run a static PID 1 and load a dynamic program and musl from the same disk. The tests cover the read-only OS files described below. Current router firmware still boots an initramfs. Boot-time and RAM comparisons, prefetch and changes to compression or layout are deferred until hardware is available.
 
 ## Fixed-block baseline
 
@@ -10,7 +10,7 @@ Follow the [SquashFS read path](https://docs.kernel.org/filesystems/squashfs.htm
 
 | Choice | First implementation |
 | --- | --- |
-| Input | One normalized tree with names, types, numeric IDs, modes, symlink targets and a fixed epoch. Keep device identity and writable state outside it. |
+| Input | One normalized tree with UTF-8 names, regular files, directories, modes and symlink targets. Set UID, GID and epoch to zero. Keep device identity and writable state outside it. |
 | File order | Sort regular files by unsigned full path bytes. Start each file on a fresh group. Keep the directory index in its specified parent and name order. |
 | Block size | Use the SquashFS default of 128 KiB of uncompressed data per group. Store a short final group per file. Empty files have no groups. No shared tails, deduplication or access hints. |
 | Codec | Use an existing XZ encoder, one independent LZMA2 stream per group, preset 6, 128 KiB dictionary, CRC32 and no BCJ. Store raw bytes if compression saves nothing. Reuse the [Linux XZ decoder](https://docs.kernel.org/6.18/staging/xz.html). |
@@ -137,7 +137,7 @@ For the RAM trial, reuse the initial header bytes and read the remainder once. E
 
 ### Mount and file operations
 
-In ARM64 QEMU, run the baseline and all later variants with the same bootstrap and a private read-only virtio disk at image offset zero. Preserve the router's `/dev/vda` and identify the test disk by its assigned identity. Use [Linux 6.18 VFS](https://docs.kernel.org/6.18/filesystems/vfs.html) with `get_tree_bdev` and a read-only superblock for this trial. Reject writable remounts and conflicting modes on a [reused superblock](https://github.com/torvalds/linux/blob/v6.18/fs/super.c). Use a fresh guest for each cold trial.
+The isolated guest has a single private read-only virtio disk at image offset zero. Its `/dev/vda` is disposable. The mount test uses a separate bootstrap. The direct root test omits it. A later router trial must preserve the router's settings disk and identify the test disk by its assigned identity. Use [Linux 6.18 VFS](https://docs.kernel.org/6.18/filesystems/vfs.html) with `get_tree_bdev` and a read-only superblock. Reject writable remounts and conflicting modes on a [reused superblock](https://github.com/torvalds/linux/blob/v6.18/fs/super.c). Use a fresh guest for each cold trial.
 
 1. **Mount.** Validate the capped metadata, CRC, tables, ordering, strings, IDs, interval coverage and metadata padding before publishing the root. If the payload ends inside a 4 KiB block, check the zero tail and count the final block read in device mode. Reject malformed metadata with `EINVAL`, unsupported features with `EOPNOTSUPP`, failed I/O with `EIO` and failed allocations with `ENOMEM`. Release partial state on every failure. Defer group decoding to first use.
 2. **Lookup.** Use the validated index for `lookup` and `iterate_shared`. Reuse one inode per entry with the normal inode cache. Resolve links through the VFS. Missing names return `ENOENT`. Expose no create, unlink, truncate or write path. Reads from a mounted system cannot mutate it. An interrupted read leaves the image unchanged.
@@ -161,6 +161,15 @@ Pass [steps 1–3](#what-proves-the-reader-works) with a separate disk mount bef
 | Read-only LepusFS | Executables, loader, libraries, default configuration, static Web assets and empty mount points. Rebuild as a unit. |
 | Volatile memory | Mount `/run`, `/tmp` and nginx temporary storage before services. Recreate subdirectories hidden by mounts. Use read-only bind mounts for the [wired identity](../platform/linux/wired-identity.list) on empty files pre-created under `/etc`. Preserve ownership and modes, including `0400` and UID/GID 65534 for `admin.users`. In the lab, restore [the initial Wi-Fi file](../platform/linux/device.list) under `/run/wifi` with mode `0600` after mounting tmpfs. Redirect resolver writes to volatile files. |
 | Existing persistent storage | Keep settings on `/state`. Pre-create `/data` with mode 0700 for direct U-Boot and let the network owner mount it after wired readiness. Preserve the [board-specific paths](../apps/network/board.mbt) and factory reset behavior. |
+
+### Wired root smoke test
+
+An additional [ARM64 QEMU check](https://github.com/openlepus/openlepus/pull/84) used the historical wired programs at `db699ba`. The guest kept a disposable settings disk on `/dev/vda` and mounted the read-only OS from `/dev/vdb`. Two startup assumptions applied to both LepusFS and SquashFS.
+
+- The [wired PID 1](../apps/init/main.mbt) mounts devtmpfs itself. A second mount on the final `/dev` failed with `EBUSY`. A bootstrap can use its own `/dev` on the old root. The [standalone test ELF](../tests/lepusfs/payload.c) relies on automatic mounting for a direct root boot.
+- The [network owner](../apps/network/forwarding.mbt) writes `/rules` before invoking nft. A writable `/run` alone still left that write failing with `EROFS`. Staging a symlink from `/rules` to `/run/rules` kept the policy file in volatile memory without changing the executables.
+
+With the writable mounts above and a disposable identity in a temporary copy of `/etc`, both guests reported DHCP/DNS and HTTPS startup followed by `routing ready`. This separate smoke test used isolated virtual ports. It covered service startup only. The [repeatable disk suite](testing.md#lepusfs-disk-and-root-boot) uses a smaller fixture with no network.
 
 ### Loading order
 

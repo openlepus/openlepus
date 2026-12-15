@@ -20,15 +20,41 @@ fn command(program : String, args : ArrayView[String]) -> @process.Cmd {
 }
 
 ///|
-/// Extract only scalar entry points. No startup code or userspace runtime
-/// may be linked into the kernel.
-async fn compile_reader(sdk : String, dir : String) -> Unit {
+/// Extract only freestanding entry points. Disk readers borrow memory
+/// through three scalar accessors defined in the kernel adapter.
+async fn compile_reader(
+  sdk : String,
+  dir : String,
+  disk : Bool,
+  control~ : Bool = false,
+) -> Unit {
   let core = sdk + "/lib/core/_build/llvm/release/bundle"
-  let exports = ["lepusfs_probe", "lepusfs_size", "lepusfs_read_byte"]
+  let exports = if disk {
+    ["lepusfs_header", "lepusfs_validate", "lepusfs_lookup", "lepusfs_range"]
+  } else {
+    ["lepusfs_probe", "lepusfs_size", "lepusfs_read_byte"]
+  }
+  let source = if control {
+    // Only the second and later pages in each group are misdirected.
+    // Build a disposable copy. Leave both the source and adapter untouched.
+    let text = @fs.read_text("platform/linux/lepusfs/disk.mbt")
+    let skip = "let skip = logical - group_start"
+    guard text.split(skip).count() == 2 else { fail("Check negative control") }
+    let path = dir + "/control.mbt"
+    @fs.write_text(
+      path,
+      text.replace(old=skip, new="let skip = (logical - group_start) % 4096"),
+    )
+    path
+  } else if disk {
+    "platform/linux/lepusfs/disk.mbt"
+  } else {
+    "platform/linux/lepusfs/reader.mbt"
+  }
   @process.Cmd::sequence([
     command(sdk + "/bin/moonc", [
       "build-package",
-      "platform/linux/lepusfs/reader.mbt",
+      source,
       "-pkg",
       "lepusfs",
       "-target",
@@ -78,13 +104,209 @@ async fn compile_reader(sdk : String, dir : String) -> Unit {
     ]),
   ]).run()
   |> ignore
-  let undefined = command("llvm-nm", ["-u", dir + "/core.o"])
+  if disk {
+    // The kernel has no userspace exception unwinder or .eh_frame section.
+    command("llvm-objcopy", ["--remove-section=.eh_frame", dir + "/core.o"]).run()
+    |> ignore
+  }
+  let undefined = command("llvm-nm", ["-uj", dir + "/core.o"])
     .run(stdout=Collect)
     .stdout_text()
-  guard undefined.is_empty() else {
+  let expected = if disk {
+    "lepusfs_load32\nlepusfs_load8\nlepusfs_store32\n"
+  } else {
+    ""
+  }
+  guard undefined == expected else {
     fail("Unexpected dependencies in kernel reader: " + undefined)
   }
   command("llvm-nm", ["--defined-only", dir + "/core.o"]).run() |> ignore
+}
+
+///|
+async fn boot(
+  dir : String,
+  name : String,
+  args : Array[String],
+  expected : Array[String],
+  control~ : Bool = false,
+) -> Unit {
+  let log = dir + "/" + name + ".log"
+  println("Guest serial log: " + log)
+  let qemu = command(
+    "qemu-system-aarch64",
+    [
+      "-machine",
+      "virt,accel=tcg",
+      "-cpu",
+      "cortex-a57",
+      "-m",
+      if name == "pressure" {
+        "96M"
+      } else {
+        "256M"
+      },
+      "-smp",
+      "2",
+      "-nodefaults",
+      "-no-user-config",
+      "-nic",
+      "none",
+      "-display",
+      "none",
+      "-monitor",
+      "none",
+      "-serial",
+      "stdio",
+      "-no-reboot",
+      "-kernel",
+      dir + "/kernel/out/arch/arm64/boot/Image",
+      ..args,
+    ],
+  )
+  @async.with_timeout(30000, () => {
+    qemu.run(stdin=Empty, stdout=ToFile(log)) |> ignore
+  })
+  let output = @fs.read_text(log)
+  for line in output.split("\n") {
+    if line.contains("LEPUSFS") ||
+      (name != "pressure" && line.contains("lepusfs:")) {
+      println(line.trim())
+    }
+  }
+  guard expected.iter().all(s => output.contains(s)) &&
+    output.contains("reboot: Power down") &&
+    output.contains("LEPUSFS FAIL") == control &&
+    !output.contains("not ok ") &&
+    !output.contains("BUG:") &&
+    !output.contains("Kernel panic") &&
+    !output.contains("Oops:") &&
+    !output.contains("WARNING:") else {
+    fail("LepusFS guest failed. See " + log)
+  }
+}
+
+///|
+async fn disk_guest(
+  dir : String,
+  image : String,
+  label : String,
+  root~ : Bool = false,
+  control~ : Bool = false,
+) -> Unit {
+  let reference = image == "squashfs"
+  let fs = if reference { "squashfs" } else { "lepusfs" }
+  let mode = if reference {
+    "a"
+  } else if label == "pressure" {
+    label
+  } else {
+    image
+  }
+  let path = (dir + "/" + image + ".img").replace(old=",", new=",,")
+  let args = [
+    "-drive",
+    "if=none,file=" + path + ",format=raw,readonly=on,id=system",
+    "-device",
+    "virtio-blk-device,drive=system",
+  ]
+  let cmdline = "console=ttyAMA0 panic=1 "
+  if root {
+    args.append([
+      "-append",
+      cmdline +
+      "root=/dev/vda rootfstype=" +
+      fs +
+      " ro rootwait init=/sbin/init",
+    ])
+  } else {
+    args.append([
+      "-initrd",
+      dir + "/test.cpio",
+      "-append",
+      cmdline + "rdinit=/init -- " + fs + " " + mode,
+    ])
+  }
+  let expect = if control {
+    ["LEPUSFS mounted /dev/vda", "check=cross-block content"]
+  } else if root {
+    let magic = if reference { "73717368" } else { "4c504653" }
+    [
+      "VFS: Mounted root (" + fs + " filesystem) readonly",
+      "LEPUSFS static ELF pid=1 magic=" + magic + " disk-a",
+      "LEPUSFS dynamic ELF and SHA256 PASS",
+      "LEPUSFS ROOT PASS",
+    ]
+  } else {
+    let lines = ["LEPUSFS DISK PASS"]
+    match mode {
+      "pressure" => lines.push("LEPUSFS 24 constrained mounts ok")
+      "reject" => lines.push("LEPUSFS malformed metadata rejected")
+      "raw" | "xz" => lines.push("LEPUSFS corrupt group EIO and recovery ok")
+      "worked" => lines.push("LEPUSFS shared group and EOF padding ok")
+      _ => {
+        lines.append([
+          "LEPUSFS mounted /dev/vda on /mnt type=" + fs,
+          "LEPUSFS disk-" + mode + " directory",
+          "LEPUSFS read-only and remount ok",
+          "LEPUSFS static ELF pid=",
+          "LEPUSFS dynamic ELF and SHA256 PASS",
+        ])
+        if !reference {
+          lines.append([
+            "lepusfs: MoonBit validated entries=", "lepusfs: MoonBit lookups=",
+          ])
+        }
+      }
+    }
+    lines
+  }
+  expect.append([
+    "ok 1 lepusfs_xz_bounds", "ok 2 lepusfs_device_bounds", "ok 3 lepusfs_partial_mount",
+  ])
+  boot(dir, label, args, expect, control~)
+}
+
+///|
+async fn disk_tests(sdk : String, dir : String) -> Unit {
+  command("moon", ["run", "tools/lepusfs-fixtures.mbtx"]).run() |> ignore
+  let kernel = dir + "/kernel/out/arch/arm64/boot/Image"
+  let inputs = [
+    kernel,
+    dir + "/test.cpio",
+    dir + "/a.img",
+    dir + "/b.img",
+    dir + "/squashfs.img",
+  ]
+  let checksum = command("sha256sum", inputs).run(stdout=Collect).stdout_text()
+  println(checksum)
+  @fs.write_text(dir + "/inputs.sha256", checksum)
+  for disk in ["a", "b", "squashfs", "worked", "reject", "raw", "xz"] {
+    disk_guest(dir, disk, disk)
+  }
+  disk_guest(dir, "a", "pressure")
+  for disk in ["a", "squashfs"] {
+    disk_guest(dir, disk, disk + "-root", root=true)
+  }
+  // Relink only the MoonBit object. Require a specific content failure,
+  // then restore the normal object and verify the original inputs again.
+  let link = command("tools/kernel.sh", ["--lepusfs-disk"])
+  compile_reader(sdk, dir, true, control=true)
+  let result = try {
+    link.run() |> ignore
+    disk_guest(dir, "a", "control", control=true)
+    Ok(())
+  } catch {
+    e => Err(e)
+  }
+  compile_reader(sdk, dir, true)
+  link.run() |> ignore
+  command("sha256sum", ["--check", dir + "/inputs.sha256"]).run() |> ignore
+  if result is Err(e) {
+    raise e
+  }
+  disk_guest(dir, "a", "restored")
+  println("LepusFS disk suite passed, including the MoonBit negative control")
 }
 
 ///|
@@ -92,25 +314,32 @@ async fn main {
   guard @env.get_env_var("MOON_HOME") is Some(sdk) else {
     fail("Select the pinned SDK with MOON_HOME and PATH")
   }
-  let dir = build_dir + "/lepusfs"
+  let disk = match @env.args() {
+    [_] => false
+    [_, "disk"] => true
+    _ => fail("Usage: moon run tools/lepusfs.mbtx [-- disk]")
+  }
+  let target = if disk { "lepusfs-disk" } else { "lepusfs" }
+  let dir = build_dir + "/" + target
   let kernel = dir + "/kernel/out"
   @fs.mkdir(dir, recursive=true, allow_existing=true)
-  compile_reader(sdk, dir)
+  compile_reader(sdk, dir, disk)
+  let list = if disk { "disk.list" } else { "initramfs.list" }
   @process.Cmd::sequence([
-    command("tools/kernel.sh", ["--lepusfs"]),
+    command("tools/kernel.sh", ["--" + target]),
     command(sdk + "/bin/moon", [
       "run",
       "tools/arm64.mbtx",
       "--",
       sdk + "/bin/moon",
-      "lepusfs",
+      target,
     ]),
     command(kernel + "/usr/gen_init_cpio", [
       "-t",
       "0",
       "-o",
       dir + "/test.cpio",
-      "tests/lepusfs/initramfs.list",
+      "tests/lepusfs/" + list,
     ]),
   ]).run()
   |> ignore
@@ -119,52 +348,19 @@ async fn main {
     config.contains("# CONFIG_MODULES is not set") else {
     fail("Expected a kernel without FUSE or module loading")
   }
-  let qemu = command("qemu-system-aarch64", [
-    "-machine",
-    "virt,accel=tcg",
-    "-cpu",
-    "cortex-a57",
-    "-m",
-    "256M",
-    "-smp",
-    "2",
-    "-nodefaults",
-    "-no-user-config",
-    "-nic",
-    "none",
-    "-display",
-    "none",
-    "-monitor",
-    "none",
-    "-serial",
-    "stdio",
-    "-no-reboot",
-    "-kernel",
-    kernel + "/arch/arm64/boot/Image",
-    "-initrd",
-    dir + "/test.cpio",
-    "-append",
-    "console=ttyAMA0 rdinit=/init panic=1",
-  ])
-  let log = dir + "/serial.log"
-  println("Guest serial log: " + log)
-  @async.with_timeout(30000, () => {
-    qemu.run(stdin=Empty, stdout=ToFile(log)) |> ignore
-  })
-  let output = @fs.read_text(log)
-  for line in output.split("\n") {
-    if line.contains("lepusfs:") || line.contains("LEPUSFS") {
-      println(line.trim())
-    }
-  }
-  guard output.contains("lepusfs: MoonBit probe 20 + 22 = 42") &&
-    output.contains("LEPUSFS PASS") &&
-    output.contains("reboot: Power down") &&
-    !output.contains("LEPUSFS FAIL") &&
-    !output.contains("BUG:") &&
-    !output.contains("Kernel panic") &&
-    !output.contains("Oops:") &&
-    !output.contains("WARNING:") else {
-    fail("LepusFS guest failed. See " + log)
+  if disk {
+    disk_tests(sdk, dir)
+  } else {
+    boot(
+      dir,
+      "serial",
+      [
+        "-initrd",
+        dir + "/test.cpio",
+        "-append",
+        "console=ttyAMA0 rdinit=/init panic=1",
+      ],
+      ["lepusfs: MoonBit probe 20 + 22 = 42", "LEPUSFS PASS"],
+    )
   }
 }
