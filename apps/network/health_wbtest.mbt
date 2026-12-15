@@ -45,7 +45,7 @@ async test "wired checks overlap, retain order and suspend together during a tri
         { service: Forwarding, condition: Ready, .. },
       ],
     )
-    assert_eq(checks.sample(Pending(2, saved=1, deadline=30)), [])
+    assert_eq(checks.sample(Pending(2, saved=1, deadline=30, trial_id="one")), [])
     assert_eq(calls, 1)
     assert_eq(checks.sample(Confirmed(2)), first)
     assert_eq(calls, 2)

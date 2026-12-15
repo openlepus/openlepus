@@ -225,6 +225,7 @@ fn network_sample() -> @model.NetworkSample {
     leases: [],
     settings: @model.Settings::initial(),
     deadline: 0,
+    trial_id: None,
   }
 }
 

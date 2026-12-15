@@ -1,6 +1,20 @@
 ///|
+#derive(ToJson, FromJson)
+priv struct Active {
+  deadline : Int32
+  trial_id : String?
+  settings : @model.Settings
+}
+
+///|
+async fn State::active(self : State) -> Active {
+  decode_active(@fs.read_text(self.path(Active)))
+}
+
+///|
 pub async fn active_settings() -> (Int32, @model.Settings) {
-  decode_active(@fs.read_text(live.path(Active)))
+  let active = live.active()
+  (active.deadline, active.settings)
 }
 
 ///|
@@ -19,11 +33,13 @@ pub async fn wireless_status() -> @model.WirelessStatus {
 }
 
 ///|
-fn decode_active(data : String) -> (Int32, @model.Settings) raise {
-  guard data.split_once("\n") is Some((time, body)) else {
-    fail("missing active settings")
+fn decode_active(data : String) -> Active raise {
+  let record : Active = @json.from_json(
+    @json.parse(data, reject_duplicate_keys=true),
+  )
+  guard (record.deadline == 0 && record.trial_id is None) ||
+    (record.deadline > 0 && !record.trial_id.unwrap_or("").is_empty()) else {
+    fail("invalid active trial")
   }
-  let deadline = @string.parse_int(time, radix=10)
-  guard deadline >= 0 else { fail("invalid settings deadline") }
-  (deadline, @model.Settings::decode(body.to_owned()))
+  record
 }

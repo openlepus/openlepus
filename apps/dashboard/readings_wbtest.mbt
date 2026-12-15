@@ -19,6 +19,7 @@ fn network_fixture() -> @model.NetworkSample {
     leases: [],
     settings: @model.Settings::initial(),
     deadline: 0,
+    trial_id: None,
   }
   net
 }
@@ -100,6 +101,7 @@ test "the latest data renders on mount, actions fail closed until a fresh snapsh
       enabled: true,
       stations: [],
       deadline: 0,
+      trial_id: None,
       notice: Quiet,
     }),
   }

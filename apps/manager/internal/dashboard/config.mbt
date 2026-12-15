@@ -65,9 +65,16 @@ fn decode_change(
     (Wired, Apply) => Wired(@model.Settings::decode(body))
     (Wireless, Apply) => Wireless(@model.WirelessSettings::decode(body))
     (_, Confirm) => {
-      let deadline = @string.parse_int(body, radix=10)
-      guard deadline.to_string() == body else { fail("invalid deadline") }
-      Confirm(kind, deadline~)
+      let ack = @model.Confirmation::decode(body) catch {
+        _ => {
+          // Earlier clients sent just a deadline. A missing identifier
+          // always yields an expired trial after the normal write gate.
+          let deadline = @string.parse_int(body, radix=10)
+          guard deadline.to_string() == body else { fail("invalid deadline") }
+          { trial_id: "", deadline, }
+        }
+      }
+      Confirm(kind, ack)
     }
   }
 }

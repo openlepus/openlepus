@@ -76,6 +76,7 @@ test "a station list expires independently of settings and a pending trial" {
     ssid: "lab",
     stations: ["02:00:00:00:00:ab"],
     deadline: 55,
+    trial_id: Some("pending"),
     notice: Quiet,
   }
   let observation : @model.RadioObservation = {

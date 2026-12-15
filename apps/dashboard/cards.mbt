@@ -15,9 +15,12 @@ fn mount(card : @ui.Card) -> Unit {
     Settings(Wired) => {
       bind_settings()
       ignore(
-        readings.network(net => (net.settings, net.deadline, net.controller), data => {
-          update_settings(data.0, data.1, data.2 == Some(Current))
-        }),
+        readings.network(
+          net => (net.settings, net.deadline, net.trial_id, net.controller),
+          data => {
+            update_settings(data.0, data.1, data.2, data.3 == Some(Current))
+          },
+        ),
       )
     }
     Settings(Wireless) => {

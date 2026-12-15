@@ -33,6 +33,25 @@ fn Service::timeout(self : Service, now : Int64) -> Int32 {
 }
 
 ///|
+fn Service::next_timeout(
+  self : Service,
+  owner : Service,
+  router : Bool,
+  now : Int64,
+) -> Int32 {
+  let wait = self.timeout(now)
+  guard router && self is (Running(_, _, _) | Waiting(_, _)) else {
+    return wait
+  }
+  let next = owner.timeout(now)
+  if wait < 0 || (next >= 0 && next < wait) {
+    next
+  } else {
+    wait
+  }
+}
+
+///|
 fn retry(now : Int64, delay : Int32) -> Service {
   Waiting(now + delay.to_int64(), (delay * 2).min(8000))
 }

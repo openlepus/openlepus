@@ -107,7 +107,7 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
   guard @fs.read_text(live.path(Ports)).split(" ").to_array() is [wan, lan] else {
     return None
   }
-  let (deadline, settings) = active_settings()
+  let { deadline, settings, trial_id, } = live.active()
   let record = Some(live.radio()) catch {
     err if @async.is_being_cancelled() => raise err
     _ => None
@@ -156,6 +156,7 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
     leases,
     settings,
     deadline,
+    trial_id,
   }
   Some({ state, sample, })
 }

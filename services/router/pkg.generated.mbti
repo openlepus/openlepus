@@ -10,6 +10,8 @@ import {
 // Values
 pub async fn active_settings() -> (Int32, @model.Settings)
 
+pub async fn begin_owner() -> Bool
+
 pub async fn changes_blocked() -> Bool
 
 pub async fn checkpoint() -> Unit
@@ -23,6 +25,8 @@ pub async fn has_control() -> Bool
 pub fn is_router() -> Bool
 
 pub fn lease_path() -> String
+
+pub async fn new_id() -> String
 
 pub async fn publish(Event) -> Unit
 
@@ -54,12 +58,12 @@ pub async fn[T] with_change(T, unavailable~ : T, async () -> T) -> T
 pub(all) enum Change {
   Wired(@model.Settings)
   Wireless(@model.WirelessSettings)
-  Confirm(@model.NetworkKind, deadline~ : Int32)
+  Confirm(@model.NetworkKind, @model.Confirmation)
 }
 
 #derive(Eq)
 pub(all) enum Event {
-  Wired(@model.Settings, deadline~ : Int32)
+  Wired(@model.Settings, deadline~ : Int32, trial_id~ : String?)
   Wireless(@model.WirelessStatus?, @model.RadioObservation)
   Gateway(@model.GatewayPing)
   Ports(wan~ : String, lan~ : String)
@@ -69,10 +73,11 @@ pub(all) enum Event {
 }
 
 type Inbox[T]
+pub async fn[T] Inbox::claim(Self[T]) -> Bool
 pub async fn[T] Inbox::finish(Self[T]) -> Unit
 pub async fn[T] Inbox::pending(Self[T]) -> Bool
 pub async fn[T] Inbox::request(Self[T]) -> T?
-pub async fn[T] Inbox::take_confirmation(Self[T], T, Int32) -> Bool
+pub async fn[T] Inbox::take_confirmation(Self[T], String, Int32) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Outcome {

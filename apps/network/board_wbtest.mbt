@@ -33,6 +33,7 @@ test "only the firmware lab mounts a settings partition" {
   assert_true(board.radio is Absent)
   assert_true(board.station_probe is None)
   assert_true(board.store_fault is None)
+  assert_true(board.lab_control is None)
   assert_eq(board.wired_window, 30)
   assert_true(lab_media(None, None) is Direct)
   for slot in ["A", "B", "R"] {
@@ -41,6 +42,27 @@ test "only the firmware lab mounts a settings partition" {
     assert_true(efi is Efi && uboot is UBoot)
     assert_eq(efi.settings(), "/dev/vda2")
     assert_eq(uboot.settings(), "/dev/vda2")
+  }
+}
+
+///|
+test "recovery reuses matching state and data mounts and refuses conflicts" {
+  let table =
+    #|rootfs / rootfs rw 0 0
+    #|/dev/vda1 /data ext4 rw,nodev,noexec 0 0
+    #|/dev/vda2 /state ext4 rw 0 0
+  assert_true(has_mount(table, "/dev/vda2", "/state"))
+  assert_true(has_mount(table, "/dev/vda1", "/data"))
+  assert_false(has_mount("rootfs / rootfs rw 0 0", "/dev/vda", "/state"))
+  for
+    row in [
+      table, "/dev/vda /state tmpfs rw 0 0", "/dev/vda /state ext4 rw 0 0\n/dev/vda /state ext4 rw 0 0",
+    ] {
+    try has_mount(row, "/dev/vda", "/state") catch {
+      _ => ()
+    } noraise {
+      _ => fail("unexpected mount allowed")
+    }
   }
 }
 

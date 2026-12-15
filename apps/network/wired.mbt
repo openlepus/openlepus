@@ -49,8 +49,8 @@ async fn Wired::activate(
   boot~ : Bool = false,
 ) -> Unit {
   guard s.problem() is None else { fail("invalid settings") }
-  // PID 1 starts this owner once, with fresh VirtIO ports and no daemons.
-  // A replacement or rollback must first retire the previous owners.
+  // Only the initial boot can assume fresh VirtIO ports and no daemons.
+  // A replacement owner or rollback retires the previous listeners first.
   if !boot {
     Daemon::Proxy.stop()
     Daemon::LanDns.stop()

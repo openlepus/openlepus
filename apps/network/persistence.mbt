@@ -43,13 +43,13 @@ fn[T] Persistence::new(
 }
 
 ///|
-fn[T] Persistence::begin(
+async fn[T] Persistence::begin(
   self : Persistence[T],
   next : T,
   deadline : Int32,
 ) -> Unit {
   let saved = self.trial.status().0
-  self.trial = Pending(next, saved~, deadline~)
+  self.trial = Pending(next, saved~, deadline~, trial_id=@router.new_id())
   self.state = Ready
 }
 
@@ -118,7 +118,7 @@ async fn[T] Persistence::rollback(
 /// A timely confirmation already past rename can only finish synchronization.
 async fn[T] Persistence::advance(
   self : Persistence[T],
-  confirm~ : async (T, Int32) -> Bool,
+  confirm~ : async (T, Int32, String) -> Bool,
   apply~ : async (T) -> Unit,
 ) -> @service.Decision[T] {
   let remaining = self.retry_at - @async.now()
@@ -128,7 +128,9 @@ async fn[T] Persistence::advance(
   if self.state == RestoreFailed {
     return self.rollback(apply)
   }
-  guard self.trial is Pending(candidate, saved~, deadline~) else { return Keep }
+  guard self.trial is Pending(candidate, saved~, deadline~, trial_id~) else {
+    return Keep
+  }
   if self.state == SyncPending {
     self.store.finish() catch {
       err if @async.is_being_cancelled() => raise err
@@ -139,7 +141,7 @@ async fn[T] Persistence::advance(
     }
     self.state = Ready
   } else {
-    let confirmed = confirm(candidate, deadline)
+    let confirmed = confirm(candidate, deadline, trial_id)
     match self.trial.decide(uptime(), confirmed~) {
       Keep => return Keep
       Restore(_) => return self.rollback(apply)

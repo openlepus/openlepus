@@ -22,6 +22,22 @@ test "rapid exits back off up to eight seconds and stable uptime resets it" {
 }
 
 ///|
+test "a single reaped owner restarts independently while manager shutdown suppresses retries" {
+  let manager : Service = Running(20, 0L, INITIAL_DELAY_MS)
+  let owner : Service = Running(21, 0L, INITIAL_DELAY_MS)
+  let waiting = owner.reaped(21, 100L)
+  assert_eq(manager.reaped(21, 100L).pid(), 20)
+  assert_eq(manager.next_timeout(waiting, true, 1100L), 1000)
+  assert_eq(manager.next_timeout(waiting, false, 1100L), -1)
+  assert_eq(
+    manager.request(Reboot, 1100L).next_timeout(waiting, true, 1100L),
+    2000,
+  )
+  assert_eq(manager.reaped(20, 200L).next_timeout(waiting, true, 200L), 1900)
+  assert_eq(owner.reaped(20, 200L).pid(), 21)
+}
+
+///|
 test "an unexpected child exit schedules one replacement" {
   let running : Service = Running(42, 0L, INITIAL_DELAY_MS)
   let waiting = running.reaped(42, 2200L)

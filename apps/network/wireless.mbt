@@ -1,23 +1,16 @@
 ///|
 async fn stop_radio() -> Unit {
-  if @fs.exists("/run/wifi/sta/wlan1") {
-    station(["/sbin/wpa_cli", "-p", "/run/wifi/sta", "-i", "wlan1", "terminate"])
-    |> ignore
-  }
-  Daemon::Ap.stop()
+  station_client.stop()
+  access_point.stop()
   // A dead hostapd can leave its control socket behind.
   @fs.remove("/run/wifi/ap/wlan0", allow_missing=true)
-  @async.with_timeout(4000, () => {
-    while @fs.exists("/run/wifi/sta/wlan1") {
-      @async.sleep(100)
-    }
-  })
+  @fs.remove("/run/wifi/sta/wlan1", allow_missing=true)
   station(["/bin/busybox", "ip", "addr", "flush", "dev", "wlan1"]) |> ignore
 }
 
 ///|
 async fn radio_condition(s : @model.WirelessSettings) -> @model.Condition {
-  if Daemon::Ap.pid() is None {
+  if access_point.pid() is None {
     return if s.enabled { Drifted } else { Ready }
   }
   if !s.enabled {
@@ -58,7 +51,25 @@ async fn apply_radio(
 /// never renews the wired controller's progress record.
 async fn Radio::run(self : Radio) -> Unit {
   match self {
-    Managed(start, window~) => start(window)
+    Managed(start, window~) => {
+      let mut delay = 2000
+      for ;; {
+        let since = @async.now()
+        start(window) catch {
+          err if @async.is_being_cancelled() => raise err
+          _ => {
+            @router.clear_wireless()
+            report_inventory(Unknown)
+            println("wireless unavailable")
+          }
+        }
+        if @async.now() - since >= 30000L {
+          delay = 2000
+        }
+        @async.sleep(delay)
+        delay = (delay * 2).min(8000)
+      }
+    }
     Absent =>
       for ;; {
         report_inventory(Absent)
@@ -81,26 +92,29 @@ async fn report_inventory(state : @model.RadioState) -> Unit {
 ///|
 /// Keep a wired router operational when the optional hardware is missing.
 async fn run_radio(window : Int32) -> Unit {
+  let restarting = @router.wireless.claim()
+  check_radio_fault()
   let mut available = simulated_radios()
   while available is (Absent | Unknown) {
     report_inventory(if available is Absent { Absent } else { Unknown })
     @async.sleep(2000)
     available = simulated_radios()
   }
-  wireless(window)
+  wireless(window, restarting)
 }
 
 ///|
 /// The controller owns the deadline and the confirmed record. Closing the
 /// browser or restarting the dashboard never extends the trial.
-async fn wireless(window : Int32) -> Unit {
+async fn wireless(window : Int32, restarting : Bool) -> Unit {
   prepare_radios()
   let (stored, interrupted) = if @router.slot() == Some(Recovery) {
     (None, false)
   } else {
     wireless_store.read()
   }
-  let verify = @env.get_env_var("OPENLEPUS_STATION") == Some("verify") &&
+  let verify = !restarting &&
+    @env.get_env_var("OPENLEPUS_STATION") == Some("verify") &&
     stored is None
   let initial : @model.WirelessSettings = if stored is Some(value) {
     value
@@ -128,14 +142,15 @@ async fn wireless(window : Int32) -> Unit {
       checks.run(owner.trial)
     }
     let (active, deadline) = owner.trial.status()
-    report_radio(active, deadline, notice)
+    report_radio(active, deadline, owner.trial.id(), notice)
     @async.sleep(500)
+    check_radio_fault()
     let previous = owner.state
     let pending = owner.trial is Pending(_, ..)
     match
       owner.advance(
-        confirm=(candidate, deadline) => {
-          @router.wireless.take_confirmation(candidate, deadline) &&
+        confirm=(candidate, deadline, trial_id) => {
+          @router.wireless.take_confirmation(trial_id, deadline) &&
           @router.storage_allows(Some(Wireless)) &&
           (radio_condition(candidate) catch {
             err if @async.is_being_cancelled() => raise err
@@ -154,7 +169,7 @@ async fn wireless(window : Int32) -> Unit {
         @router.publish(Storage(Wireless, owner.state))
       }
       let (active, deadline) = owner.trial.status()
-      report_radio(active, deadline, notice)
+      report_radio(active, deadline, owner.trial.id(), notice)
       if owner.state is (Ready | Restored) {
         @router.publish(Storage(Wireless, owner.state))
       }
@@ -172,6 +187,9 @@ async fn wireless(window : Int32) -> Unit {
         @async.with_timeout(RADIO_APPLY_MS, () => {
           apply_radio(candidate, delay_station=verify)
         })
+        if verification() {
+          lab_control(Activation)
+        }
         owner.begin(candidate, uptime() + window)
         notice = Quiet
       } catch {
@@ -179,7 +197,7 @@ async fn wireless(window : Int32) -> Unit {
         _ => if owner.rollback(reapply) is Restore(_) { notice = Reverted }
       }
       let (current, until) = owner.trial.status()
-      report_radio(current, until, notice)
+      report_radio(current, until, owner.trial.id(), notice)
       @router.publish(Storage(Wireless, owner.state))
       @router.wireless.finish()
     }

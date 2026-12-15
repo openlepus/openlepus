@@ -5,8 +5,10 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import test from "node:test";
 import { loopbackPort } from "./loopback.mjs";
 import {
-  admin, boot, connectLab, firmware, localizedError, radioServices, secondAdmin, wiredServices,
+  admin, boot, connectLab, firmware, localizedError, networkOnReload, radioServices,
+  secondAdmin, subscriptionOnReload, wiredServices,
 } from "./router-lab.mjs";
+import { interruptedTrials } from "./controller.mjs";
 import { buildPath } from "./artifacts.mjs";
 
 assert(!firmware, "Use firmware.test.mjs for EFI and U-Boot");
@@ -73,23 +75,29 @@ test("isolated IPv4 routing, authenticated subscriptions and recoverable setting
     assertFresh(down.evidence.sampled_at, down.evidence.gateway_ping.at);
     assert.equal(down.evidence.internet, "Unverified");
     assert.equal(down.online, false);
-    // Terminate only the network owner. Do this last because PID 1
-    // supervises the manager, not the owner.
+    // The replacement must recover the confirmed AP even without an uplink.
     router.send("stop-owner");
     const [, pid] = await router.expect(/^init: stop-owner pid=(\d+)$/);
     await router.expect(new RegExp("^init: reaped pid=" + pid + " status=143$"));
-    await readOnlyController(offline, "en");
-    await readOnlyController(page, "zh-CN");
-    const stopped = await networkOnReload(offline);
-    assert.equal(stopped.controller, "Stale");
-    assert.equal(stopped.wireless.deadline, radio.deadline);
-    await rejectedChange(offline, "config", stopped.settings, "en");
-    await rejectedChange(page, "wireless/confirm", radio.deadline, "zh-CN");
-    t.diagnostic("The gateway outage left control available. Owner exit made both pages read-only.");
+    await router.expect(/^routing ready /);
+    await router.expect(/^station DHCP ready$/);
+    await page.locator("#wifi-clients").filter({hasText:"已关联"}).waitFor();
+    const restored = await networkOnReload(offline);
+    assert.equal(restored.controller, "Current");
+    assert.equal(restored.wireless.ssid, "客厅-Lab");
+    assert.equal(restored.wireless.enabled, true);
+    assert.equal(restored.wireless.deadline, 0);
+    assert.equal(restored.wireless.trial_id, undefined);
+    assert.equal(restored.online, false);
+    await localizedError(offline, "wireless/confirm", {deadline:radio.deadline, trial_id:radio.trial_id},
+      409, "trial_expired", "en", "This trial has expired.");
+    t.diagnostic("The network owner restored the confirmed AP while the upstream was down.");
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("interrupted network trials recover a single owner and reject stale confirmations", interruptedTrials);
 
 test("settings storage faults preserve confirmed records and live diagnosis", async t => {
   const dir = await mkdtemp("/tmp/openlepus-storage-");
@@ -209,10 +217,11 @@ test("wired device archive excludes peer programs, radio tools and test identiti
     assert(lab.files.includes(name) && !wired.files.includes(name), name);
   }
   // Check linked programs too. A renamed copy of the lab binary must fail.
+  const labControls = ["OPENLEPUS_STATION", "/run/store-fault", "/run/owner-action", "/run/radio-fault"];
   for (const [dev, fixture, markers] of [
-    ["device-init", "init", ["OPENLEPUS_STATION", "/run/store-fault", "init: commands status restart reboot poweroff"]],
-    ["network", "lab", ["OPENLEPUS_STATION", "OPENLEPUS_TRIAL", "OPENLEPUS_FORWARDING",
-      "52:54:00:00:01:01", "origin.test", "wlan1", "relay ready", "/run/store-fault"]],
+    ["device-init", "init", [...labControls, "init: commands status restart reboot poweroff"]],
+    ["network", "lab", [...labControls, "OPENLEPUS_TRIAL", "OPENLEPUS_FORWARDING",
+      "52:54:00:00:01:01", "origin.test", "wlan1", "relay ready", "wpa_supplicant", "/run/wifi/ap.conf"]],
   ]) {
     const device = await readFile(buildPath("aarch64", dev));
     const development = await readFile(buildPath("aarch64", fixture));
@@ -325,22 +334,6 @@ for (const [radios, state, cpus] of [[0,"Absent",1], [1,"Unknown",2]]) {
 function assertFresh(sampled, at) {
   const age = BigInt(sampled) - BigInt(at);
   assert(age >= 0n && age < 6n, "unexpected age " + age);
-}
-
-async function subscriptionOnReload(page) {
-  const next = page.waitForEvent("websocket").then(async socket => {
-    const {payload} = await socket.waitForEvent("framereceived", {
-      predicate: ({payload}) => JSON.parse(payload).type === "snapshot",
-    });
-    return {socket, data:JSON.parse(payload).data};
-  });
-  await page.reload();
-  await page.locator("#status[data-state=fresh]").waitFor();
-  return next;
-}
-
-async function networkOnReload(page) {
-  return (await subscriptionOnReload(page)).data["network.status"];
 }
 
 async function originOutage(t, page, en, upstream, client) {

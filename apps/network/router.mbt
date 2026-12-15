@@ -1,6 +1,7 @@
 ///|
 async fn router(board : Board) -> Unit {
   println("startup owner")
+  let restarting = @router.begin_owner()
   @async.with_task_group(group => {
     let settings = group.spawn(() => {
       let initial = load_wired(board.media)
@@ -19,9 +20,9 @@ async fn router(board : Board) -> Unit {
     async fn reapply(value : @model.Settings) -> Unit {
       @async.with_timeout(WIRED_APPLY_MS, () => ports.activate(value))
     }
-    ports.activate(initial, boot=true)
+    ports.activate(initial, boot=!restarting)
     @router.publish(Ports(wan~, lan~))
-    @router.publish(Wired(initial, deadline=0))
+    @router.publish(Wired(initial, deadline=0, trial_id=None))
     @router.publish(Storage(Wired, owner.state))
     @router.publish(Storage(Wireless, Ready))
     @router.checkpoint()
@@ -47,29 +48,37 @@ async fn router(board : Board) -> Unit {
     })
     for ;; {
       @async.sleep(200)
+      if board.lab_control is Some(inspect) {
+        inspect(Observe)
+      }
       let previous = owner.state
       let pending = owner.trial is Pending(_, ..)
       match
         owner.advance(
-          confirm=(candidate, deadline) => {
-            @router.wired.take_confirmation(candidate, deadline) &&
+          confirm=(_, deadline, trial_id) => {
+            @router.wired.take_confirmation(trial_id, deadline) &&
             @router.storage_allows(Some(Wired))
           },
-          apply=reapply,
+          apply=value => {
+            if board.lab_control is Some(inspect) {
+              inspect(Rollback)
+            }
+            reapply(value)
+          },
         ) {
         Keep =>
           // Restoring the active LAN can succeed while repairing the
           // saved record still fails. Publish both facts independently.
           if pending && owner.trial is Confirmed(good) {
             @router.publish(Storage(Wired, owner.state))
-            @router.publish(Wired(good, deadline=0))
+            @router.publish(Wired(good, deadline=0, trial_id=None))
           }
         Restore(good) => {
-          @router.publish(Wired(good, deadline=0))
+          @router.publish(Wired(good, deadline=0, trial_id=None))
           println("settings restored")
         }
         Persist(candidate) => {
-          @router.publish(Wired(candidate, deadline=0))
+          @router.publish(Wired(candidate, deadline=0, trial_id=None))
           println("settings committed")
         }
       }
@@ -84,10 +93,13 @@ async fn router(board : Board) -> Unit {
           @async.sleep(400)
           try {
             reapply(next)
+            if board.lab_control is Some(inspect) {
+              inspect(Activation)
+            }
             let deadline = uptime() + wired_window
             owner.begin(next, deadline)
             @router.publish(Storage(Wired, owner.state))
-            @router.publish(Wired(next, deadline~))
+            @router.publish(Wired(next, deadline~, trial_id=owner.trial.id()))
             println("settings pending")
             if !next.allow_http && board.station_probe is Some(probe) {
               group.spawn_bg(probe)
@@ -96,7 +108,7 @@ async fn router(board : Board) -> Unit {
             err if @async.is_being_cancelled() => raise err
             _ => {
               if owner.rollback(reapply) is Restore(good) {
-                @router.publish(Wired(good, deadline=0))
+                @router.publish(Wired(good, deadline=0, trial_id=None))
                 println("settings apply failed, restored")
               }
               @router.publish(Storage(Wired, owner.state))

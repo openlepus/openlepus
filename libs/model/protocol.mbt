@@ -113,4 +113,5 @@ pub(all) struct NetworkSample {
   leases : Array[Lease]
   settings : Settings
   deadline : Int32
+  trial_id : String?
 }

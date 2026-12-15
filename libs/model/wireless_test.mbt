@@ -20,6 +20,7 @@ test "wireless names are byte bounded and password changes remain write-only" {
     enabled: true,
     stations: [],
     deadline: 0,
+    trial_id: None,
     notice: Quiet,
   }
   assert_false(status.encode().contains("password"))

@@ -11,7 +11,7 @@ On an OpenLepus router the Web dashboard is the operator's entry point. The devi
 | [Router service](../services/router/) | Current board, active settings, leases and pending work | Admission, the manager's write gate, typed inboxes and public snapshot format |
 | [Network owner](../apps/network/) | Requests, confirmed records and Linux observations | Wired and radio trials, rollback, daemon configuration and repairs |
 | [Firmware service](../services/firmware/) | Running slot, authenticated image and disk readback | Selection of the inactive slot and publication of the boot record |
-| [Init](../apps/init/) | Boot mode, monotonic time, confirmation and restart records | Manager supervision, system trial expiry and reboot |
+| [Init](../apps/init/) | Boot mode, monotonic time, confirmation and restart records | Independent manager and network supervision, system trial expiry and reboot |
 
 The [public model](../libs/model/) has no HTTP or rendering dependency. The [UI model](../libs/model/ui/) depends on the public model. Linux adapters supply observations and corrective operations to [a generic reconciler](../services/control/reconcile.mbt). A new service can report health through the existing scheduler and subscription protocol. When extending a closed set such as [service identities](../libs/model/health.mbt), update the exhaustive matches. Publish the typed identity and [localize its display name](i18n.md#editing-the-catalogue) in the UI for every supported locale. New operator commands need an explicit [typed action](../libs/model/admin.mbt) and admission rules.
 
@@ -31,7 +31,15 @@ An operator can edit a draft without changing the device. A successful apply req
 | A timely confirmation replaced the file but a directory flush failed | Retry the remaining durability steps | The save is unresolved until both directory changes are durable |
 | An unconfirmed trial reaches its deadline, including equality | Restore the saved value even if a confirmation just arrived | The unconfirmed candidate is discarded |
 
-Wired and wireless changes have independent [30-second windows](../libs/model/settings.mbt). The isolated quick test shortens these windows explicitly. Wired confirmation binds the active LAN address and deadline. A wireless confirmation uses the active deadline. The device rechecks expiry after the radio probe. An HTTP 202 acknowledges admission, and the next snapshot reports the result.
+Wired and wireless changes have independent [30-second windows](../libs/model/settings.mbt). The isolated quick test shortens these windows explicitly. Each activation publishes a fresh `trial_id` with its deadline. The dashboard sends both fields in a JSON object. The manager and the owner each check the pair. A deadline alone cannot confirm a trial, even when it matches the current clock. The device rechecks expiry after the radio probe. An HTTP 202 acknowledges admission, and the next snapshot reports the result.
+
+### Controller interruption
+
+Init [supervises](../apps/init/supervisor.mbt) the manager and network owner separately. It waits for the exact child to exit before starting a replacement. Repeated early exits back off from two to eight seconds. A suspended owner keeps its PID and its trial deadline. The manager disables writes when progress expires. Restarting only the manager leaves network services and trials running.
+
+After an exit, the new owner discards outstanding requests, claims a new [inbox generation](../services/router/requests.mbt) and starts from confirmed settings. A request still in flight to the previous generation cannot activate on the replacement. The owner reuses matching mounts, reconciles the listeners and interfaces, and publishes a new checkpoint. An unconfirmed trial ends without a new deadline. Network reconfiguration can briefly interrupt forwarding.
+
+The lab radio task can restart independently. It reuses the station namespace, reports unknown state on failure and retries with backoff. Wired management remains available while the radio is unavailable.
 
 ### Interrupted saves
 
@@ -56,7 +64,7 @@ The [process adapter](../apps/network/daemon.mbt) treats ambiguous identity as m
 
 The default interval and check timeout are two seconds. The forwarding interval is ten seconds because the probe starts a process. AP work has a 25-second timeout to allow station association and DHCP. Failed checks back off to a maximum of 30 seconds. Due wired checks run concurrently and publish in a stable order after all three finish. Wireless checks run in sequence because a station reconnect needs DHCP. Each group waits for its active checks before changing settings or starting a new round.
 
-These probes establish limited facts. Process identity does not establish DNS response quality or TLS reachability. Table presence does not establish rule-by-rule equality. The separate upstream reachability sample never authorizes a service restart. Init supervises the manager. A failure of the network owner itself or a permanently unreadable device requires separate recovery.
+These probes establish limited facts. Process identity does not establish DNS response quality or TLS reachability. Table presence does not establish rule-by-rule equality. The separate upstream reachability sample never authorizes a service restart. A permanently unreadable device requires separate recovery.
 
 ## What the dashboard can verify
 
@@ -77,7 +85,7 @@ The [main loop](../apps/network/router.mbt) records progress at startup and on b
 
 The record expires when its age reaches **10 whole seconds** on the device clock. A wired activation has an eight-second budget plus a 400 ms response drain. Two checkpoints bracket the wired checks. Their two-second budgets overlap. Scheduling and cancellation can add time. Radio work can take 25 seconds in a separate task. Neither that task nor the gateway probe can renew the main loop's evidence. A blocked rollback can therefore leave the dashboard read-only until the loop progresses again.
 
-The [write gate](../services/router/gate.mbt) checks the owner on the device for network changes and confirmations, system updates, system confirmation and factory reset. An unavailable owner yields HTTP 503 with code `controller_unavailable` before the request is queued. An upload also requires fresh evidence before selecting the next boot slot. A trial keeps its original deadline. At expiry the browser waits for the owner's result and the device refuses late confirmation. Init supervises the manager only. A stopped network owner still needs separate recovery.
+The [write gate](../services/router/gate.mbt) checks the owner on the device for network changes and confirmations, system updates, system confirmation and factory reset. An unavailable owner yields HTTP 503 with code `controller_unavailable` before the request is queued. An upload also requires fresh evidence before selecting the next boot slot. A trial keeps its original deadline. At expiry the browser waits for the owner's result and the device refuses late confirmation.
 
 ## Publication and reconnect
 

@@ -1,22 +1,42 @@
 ///|
+let access_point : Daemon = Radio(
+  program="hostapd",
+  pid_file="/run/wifi/ap.pid",
+  config_arg="/run/wifi/ap.conf",
+)
+
+///|
+let station_client : Daemon = Radio(
+  program="wpa_supplicant",
+  pid_file="/run/wifi/sta.pid",
+  config_arg="-c/run/wifi/sta.conf",
+)
+
+///|
 /// Both radios belong to this guest. Only the station changes network namespace.
 async fn prepare_radios() -> Unit {
-  @process.run("/sbin/ip", ["netns", "add", "station"], accepted_exit_code=c => {
-    c == 0
-  })
-  |> ignore
-  @process.run(
-    "/usr/sbin/iw",
-    ["phy", "phy1", "set", "netns", "name", "station"],
-    accepted_exit_code=c => c == 0,
-  )
-  |> ignore
+  if !@fs.exists("/run/netns/station") {
+    @process.run("/sbin/ip", ["netns", "add", "station"], accepted_exit_code=c => {
+      c == 0
+    })
+    |> ignore
+  }
+  if @fs.exists("/sys/class/net/wlan1") {
+    @process.run(
+      "/usr/sbin/iw",
+      ["phy", "phy1", "set", "netns", "name", "station"],
+      accepted_exit_code=c => c == 0,
+    )
+    |> ignore
+  }
   // ip netns exec bind-mounts this resolver file for station processes only.
   busy(["mkdir", "-p", "/etc/netns/station"])
   @fs.write_text("/etc/netns/station/resolv.conf", "")
   if !@fs.exists("/etc/resolv.conf") {
     @fs.write_text("/etc/resolv.conf", "")
   }
+  Daemon::RadioDns.stop()
+  busy(["ip", "addr", "flush", "dev", "wlan0"])
   address("wlan0", "10.43.0.1/24")
   start_wireless_dns()
 }
@@ -58,7 +78,7 @@ async fn start_ap(name : String, password : String) -> Unit {
   @fs.write_text("/run/wifi/ap.conf", config + "\n", permission=0o600)
   let result = @process.run(
     "/usr/sbin/hostapd",
-    ["-B", "-P", Daemon::Ap.pidfile(), "/run/wifi/ap.conf"],
+    ["-B", "-P", access_point.pidfile(), "/run/wifi/ap.conf"],
     stdout=Collect,
     stderr=Collect,
   )
@@ -95,7 +115,13 @@ async fn join_ap(name : String, password : String) -> Unit {
     $|}
   @fs.write_text("/run/wifi/sta.conf", config + "\n", permission=0o600)
   station([
-    "/sbin/wpa_supplicant", "-B", "-Dnl80211", "-iwlan1", "-c/run/wifi/sta.conf",
+    "/sbin/wpa_supplicant",
+    "-B",
+    "-P",
+    station_client.pidfile(),
+    "-Dnl80211",
+    "-iwlan1",
+    "-c/run/wifi/sta.conf",
   ])
   |> ignore
 }

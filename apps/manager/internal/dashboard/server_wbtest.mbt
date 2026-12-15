@@ -89,3 +89,19 @@ test "ports are decimal and cannot change the listen address" {
     }
   }
 }
+
+///|
+test "network confirmations retain the browser's activation identity" {
+  for kind in [@model.NetworkKind::Wired, Wireless] {
+    let ack : @model.Confirmation = { trial_id: "active", deadline: 100, }
+    guard decode_change(ack.encode(), kind, Confirm)
+      is Confirm(resource, received) else {
+      fail("missing confirmation")
+    }
+    assert_eq((resource, received), (kind, ack))
+    guard decode_change("100", kind, Confirm) is Confirm(_, legacy) else {
+      fail("missing legacy rejection")
+    }
+    assert_false(legacy.matches(Some("active"), 100))
+  }
+}

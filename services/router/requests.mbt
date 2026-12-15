@@ -2,7 +2,7 @@
 pub(all) enum Change {
   Wired(@model.Settings)
   Wireless(@model.WirelessSettings)
-  Confirm(@model.NetworkKind, deadline~ : Int32)
+  Confirm(@model.NetworkKind, @model.Confirmation)
 }
 
 ///|
@@ -13,7 +13,6 @@ struct Inbox[T] {
   confirmation : String
   decode : (String) -> T raise
   encode : (T) -> String
-  token : (T, Int32) -> String
 }
 
 ///|
@@ -22,7 +21,6 @@ pub let wired : Inbox[@model.Settings] = {
   confirmation: "/run/confirm",
   decode: @model.Settings::decode,
   encode: @model.Settings::encode,
-  token: (settings, deadline) => settings.lan + " " + deadline.to_string(),
 }
 
 ///|
@@ -31,13 +29,38 @@ pub let wireless : Inbox[@model.WirelessSettings] = {
   confirmation: "/run/wifi/confirm",
   decode: @model.WirelessSettings::decode,
   encode: @model.WirelessSettings::encode,
-  token: (_, deadline) => wireless_token(deadline),
 }
 
 ///|
-/// The manager only needs public status to acknowledge a wireless trial.
-fn wireless_token(deadline : Int32) -> String {
-  deadline.to_string()
+/// A kernel UUID names one activation or inbox generation. It grants no
+/// access and never contains process identity or configuration data.
+pub async fn new_id() -> String {
+  let id = @fs.read_text("/proc/sys/kernel/random/uuid").trim().to_owned()
+  guard id.length() == 36 else { fail("missing trial identity") }
+  id
+}
+
+///|
+async fn[T] Inbox::generation(self : Inbox[T]) -> String {
+  @fs.read_text(self.path + ".owner")
+}
+
+///|
+async fn[T] Inbox::discard(self : Inbox[T]) -> Unit {
+  for file in [self.path, self.confirmation] {
+    @fs.remove(file, allow_missing=true)
+    @fs.remove(file + ".tmp", allow_missing=true)
+  }
+}
+
+///|
+/// Rotate before accepting work. A late write from a manager that observed
+/// the old generation can still land after cleanup, so validate on receipt.
+pub async fn[T] Inbox::claim(self : Inbox[T]) -> Bool {
+  let existing = @fs.exists(self.path + ".owner")
+  self.discard()
+  replace(self.path + ".owner", new_id(), permission=0o600)
+  existing
 }
 
 ///|
@@ -66,15 +89,28 @@ async fn[T] Inbox::queued(
 }
 
 ///|
-async fn[T] Inbox::submit(self : Inbox[T], settings : T) -> Unit {
-  replace(self.path, (self.encode)(settings), permission=0o600)
+async fn[T] Inbox::submit(
+  self : Inbox[T],
+  settings : T,
+  generation : String,
+) -> Unit {
+  replace(
+    self.path,
+    generation + "\n" + (self.encode)(settings),
+    permission=0o600,
+  )
 }
 
 ///|
 pub async fn[T] Inbox::request(self : Inbox[T]) -> T? {
   guard self.pending() else { return None }
-  let body = @fs.read_text(self.path)
-  Some((self.decode)(body)) catch {
+  let request = @fs.read_text(self.path)
+  guard request.split_once("\n") is Some((owner, body)) &&
+    owner.to_owned() == self.generation() else {
+    self.finish()
+    return None
+  }
+  Some((self.decode)(body.to_owned())) catch {
     _ => {
       // Never let a malformed record kill the controller or block later trials.
       self.finish()
@@ -91,11 +127,12 @@ pub async fn[T] Inbox::finish(self : Inbox[T]) -> Unit {
 ///|
 pub async fn[T] Inbox::take_confirmation(
   self : Inbox[T],
-  active : T,
+  trial_id : String,
   deadline : Int32,
 ) -> Bool {
   guard @fs.exists(self.confirmation) else { return false }
   let token = @fs.read_text(self.confirmation)
   @fs.remove(self.confirmation)
-  deadline > 0 && token == (self.token)(active, deadline)
+  let ack = @model.Confirmation::decode(token) catch { _ => return false }
+  ack.matches(Some(trial_id), deadline)
 }

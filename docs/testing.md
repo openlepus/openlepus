@@ -108,7 +108,11 @@ The routing suite checks the public frames against both dashboard languages. Two
 | `pause-owner` suspends the network owner (`/lab`) | Gateway and radio observations expire first. The controller then becomes stale in both languages. The feed stays live and direct write requests receive HTTP 503. |
 | `resume-owner` continues that process | Unchanged settings can become editable. A pending trial keeps its deadline across a manager restart. An expired trial rolls back before the page reports the outcome. |
 | The upstream guest stops | The gateway stops replying while local management remains available. |
-| `stop-owner` ends the network process | The manager serves the last readings read-only, including to a new subscriber. This is the final check because init does not restart the owner. |
+| `stop-owner` ends the network process | The manager loses write authority until a replacement establishes progress. The confirmed AP returns even with the upstream offline. |
+| `kill-owner` interrupts a trial | Init waits for the previous process to exit. Its replacement restores the confirmed configuration and rejects old confirmations. |
+| `hold-radio` repeatedly interrupts the radio task | The dashboard reports unknown radio state while wired forwarding and management continue. `clear-radio` allows recovery. |
+
+The [interruption tests](../tests/e2e/controller.mjs) stop the owner between activation and publication, after admission of a confirmation, during an unresolved save and at rollback. After each restart, the tests time a new forwarded response from the independent client and count the matching daemons. They also reuse an old trial identifier with a matching deadline after owner replacement and after a whole-device reboot.
 
 The [firmware checks](firmware.md) exercise the same [subscription rules](reactivity.md) across a reboot. In the Linux update test the open dashboard first loses its connection, then obtains a fresh snapshot of the confirmed version before a full reload. Forwarding can resume before the management service is available.
 
