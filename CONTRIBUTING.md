@@ -12,6 +12,12 @@ Start with the [design defaults](AGENTS.md#design-defaults), [architecture](docs
 - Run the relevant [workspace checks](docs/development.md#workspace-checks). Review generated package interfaces. For changes to routing, boot or updates, run the relevant [guest](docs/testing.md) and [firmware](docs/firmware.md) tests.
 - Use synthetic addresses and isolated guests. Keep temporary notes in `.local/`. Remove debugging logs when the investigation ends. Record useful findings and reproduction steps in the relevant issue or guide. Exclude credentials, personal network data, machine-specific paths, disk images and generated firmware from commits and uploads.
 
+## Milestone reviews
+
+Maintainers can review a group of completed changes together. Once a maintainer assigns a development goal, carry the agreed work through issue tracking, implementation, verification and pull request delivery. Share progress at meaningful milestones so the maintainer can inspect the evidence or redirect the work. A request for planning only or for review before a particular step takes precedence.
+
+Review the complete diff against the issue, resolve feedback and check CI on the latest revision. Merge when the acceptance criteria are met, applicable checks pass and no requested review or blocking feedback remains. If the scope changes or a decision needs maintainer input, explain the specific question and continue independent work. Report the merged revision and any remaining limitations. Releases and deployments require a separate decision.
+
 ## Sharing a change
 
 Use English for issues, pull requests, technical documentation and commits. Keep both [English](README.md) and [Simplified Chinese](README_zh_CN.md) introductions aligned.
