@@ -1,6 +1,6 @@
 # LepusFS v0
 
-LepusFS is an experimental read-only Linux filesystem for the immutable part of an OpenLepus router. Can grouping code and small files by **when the router needs them** reduce installed size without delaying the first forwarded round trip?
+LepusFS is an experimental read-only Linux filesystem for the immutable part of an OpenLepus router. Its target workload is a set of MoonBit processes that run different roles from the same **multi-call binary**. The design aims to load the code needed for forwarding early and leave infrequent operations compressed until first use.
 
 The [ARM64 experiment](https://github.com/openlepus/openlepus/issues/69) exercises embedded run-length records. This document specifies a separate block image. No released firmware reads this format. A writer and reader must agree on the [worked image](#worked-image) before testing the router workload.
 
@@ -15,38 +15,62 @@ The [ARM64 experiment](https://github.com/openlepus/openlepus/issues/69) exercis
 
 ## MoonBit userspace
 
-Design for a system built from MoonBit packages, with LLVM executables for ARM64 and a Wasm-GC dashboard. Keep ordinary ELF and Web files byte-for-byte intact. The kernel does not need to parse MoonBit objects or reconstruct relocations. A shared compression dictionary lasts for one group. It saves storage but gives separate processes no shared code pages by itself.
+### Executables and roles
 
-Keep PID 1 small and independently decodable. Keep the network owner and Web manager in separate processes so restarting management cannot interrupt networking. They start close together and share a toolchain, so try one compression group for both binaries. If a cold fault or a damaged manager group delays networking, split by process. A checksum failure affects every file in the group.
+Store one ordinary ARM64 ELF per service family. Start each independently supervised role in its own process. The following paths describe the experimental profile. The current wired image still starts `/network` and `/router` and runs dnsmasq for DHCP and DNS.
 
-For MoonBit DHCP and DNS, first measure importable services linked once into the network owner where their privileges and restart behavior permit it. Where isolation is needed, compare one executable launched in separate roles against separate executables and a common ELF shared library. Compare the complete image including loader, relocations and runtime. A library shared across processes needs a stable ABI and ownership contract. Never share live managed objects between processes. Do not couple a file format revision to a compiler release.
+| Executable | First argument | Process owner and lifetime |
+| --- | --- | --- |
+| `/init` | None | PID 1 stays small and independently decodable. It supervises the network owner and manager separately. |
+| `/sbin/lepus-net` | `network` | PID 1 starts the sole network controller. It reconciles configuration and owns service lifecycles. |
+| `/sbin/lepus-net` | `dhcp` or `dns` | The controller starts each MoonBit worker when its prerequisites are ready. A worker restart preserves the other role and its state. |
+| `/sbin/lepus-system` | `manager` | PID 1 can restart management while forwarding and network trials continue. |
+
+The [current launcher](../apps/init/linux.c) passes only the program path. The experimental launcher must retain the executable, typed role and instance identity across starts and retries. Pass the role as `argv[1]` without a shell. Reject missing or unknown service roles before opening resources. Apply privileges per role and track the actual child PID. A role name alone confers no authority. Reap the old instance before replacing it.
+
+Each ELF has one regular entry. Optional symlinks resolve to that entry and still require the role argument. A second pathname does not select a role. There is no on-disk dispatch table or hard-link requirement. Shared code is linked once per executable. Processes mapping the same inode can reuse clean file pages through the [Linux page cache](https://docs.kernel.org/6.18/mm/page_cache.html), with private heaps, stacks and modified data. Sharing XZ history between different files only reduces stored bytes.
+
+Keep the manager in a separate ELF for the first trial. A damaged common group can prevent **all** roles that need it from starting, even with independent processes. Compare this layout with one executable for all service roles and with a separate ELF per role. Keep PID 1 separate in every case.
 
 ### Physical order inside the image
 
-The host supplies a manifest with path, type, mode, numeric owner, source or link target and packing class. Directory order is independent of packing. Within each class, sort paths by unsigned bytes, concatenate regular files, then cut at the row limit. Start each class on a new group. Assign a shared dependency to its earliest consumer.
+The host supplies a manifest with path, type, mode, numeric owner, source or link target and packing class. Directory order is independent of packing. Start each class on a new group. Within a class, sort paths by unsigned bytes and pack in order. Keep each service ELF in its own sequence of groups. Other files in the same class can share a group. Assign a shared dependency to its earliest consumer.
 
 | Order | Payload | Initial group limit | Reason |
 | ---: | --- | ---: | --- |
 | 1 | `/init` alone | 1 MiB | Start PID 1 without pulling in management code. |
-| 2 | `/network` and `/router` | 4 MiB | Try a shared history for immediately started MoonBit code. |
+| 2 | `/sbin/lepus-net` | 64 KiB first, then 256 KiB | Read the ELF header in a small group and measure which pages the roles reuse. |
 | 3 | Remaining early ELF programs, musl and packet policy dependencies | 1 MiB | Keep repeated loader faults close together. |
 | 4 | Immutable configuration and account files | 256 KiB | Keep small reads away from large executables. |
-| 5 | Remaining HTTPS executable and libraries | 1 MiB | Preserve local access while the router starts. |
+| 5 | `/sbin/lepus-system`, then remaining HTTPS dependencies | 256 KiB for code, 1 MiB for libraries | Keep management faults independent of the network executable. |
 | 6 | HTML for all locales, CSS, SVG and JavaScript | 256 KiB | Reuse markup across translations. |
 | 7 | Wasm-GC, then WebP in a separate class | 256 KiB each | Fetch only on demand. Keep non-ARM data out of the ARM64 filter. |
 
 Store a group raw if compression would expand it. Record the complete path-to-class map, limits, tool versions, settings and epoch. Identical inputs must produce identical bytes. The limits are tunable packer choices. Keep the group descriptor independent of service names and startup policy.
 
+### Cutting an ELF into groups
+
+The writer splits **file offsets** within a regular file using the existing v0 descriptors. Every group decodes independently. Keep the ELF byte-for-byte identical, including gaps between segments. Only the writer inspects ELF headers. The reader resolves byte ranges without knowing the compiler, role or program layout.
+
+1. Start with the table above. For example, a 333,400-byte network ELF gives ranges `[0, 65536)`, `[65536, 327680)` and `[327680, 333400)`. A request crossing a cut reads both groups. The 64 KiB bound applies only to the group at offset zero. Startup faults and readahead can touch several groups.
+2. Gather file-page offsets for each role during cold boot, first forwarded traffic, first management access and individual restarts. Include the ELF and program headers. Map sampled instruction addresses back through the load bias and file-backed parts of `PT_LOAD` segments. Exclude anonymous zero-fill. Identify common pages and ranges first touched by one role.
+3. Bind the profile to the final ELF SHA-256 and target page size. Label each page by its earliest use across roles. Cut where the label changes, then split long runs at the configured limits. Interior cuts must be strictly increasing page multiples relative to the file start. Keep the final partial page. Record the ordered offsets and compression settings. Fall back to the fixed layout for missing or stale profiles, invalid cuts or a plan that exceeds v0 limits. Reject the build if the fallback also exceeds them.
+4. To move functions closer together, change the link order and collect a new trace from that build. Never permute the bytes of a linked ELF in the logical stream. Compare relinking separately from changing the group boundaries.
+
+Use ARM64 BCJ with LZMA2 for code and try plain LZMA2 for data. Compare against uniform 64, 128 and 256 KiB groups and a whole-file group when it fits. Include the cost of extra descriptors, stream headers and padding. A profile changes packing only. The [image contract](#image-contract) and [worked image](#worked-image) remain unchanged.
+
 ### Host comparison
 
-A host packing experiment used the [wired userspace at `db699ba`](https://github.com/openlepus/openlepus/tree/db699ba) with the pinned LLVM toolchain. The wired set contains 59 entries including the root, with 15,168,585 bytes of regular files. The subset keeps `/init`, `/network`, `/router` and `/www`, with 18 entries and 3,105,143 regular-file bytes. It approximates code sharing and cannot run a complete router by itself. Both exclude `/dev/console` and the device identity. Owners and timestamps are zero.
+The original host experiment used **separate** `/network` and `/router` executables from the [wired userspace at `db699ba`](https://github.com/openlepus/openlepus/tree/db699ba) with the pinned LLVM toolchain. These results provide a historical baseline. Repeat the comparison with identical multi-call binaries on each filesystem.
+
+The wired set contains 59 entries including the root, with 15,168,585 bytes of regular files. The subset keeps `/init`, `/network`, `/router` and `/www`, with 18 entries and 3,105,143 regular-file bytes. It cannot run a complete router by itself. Both exclude `/dev/console` and the device identity. Owners and timestamps are zero.
 
 | Image, including index and 4 KiB padding | Wired (KiB) | Subset (KiB) |
 | --- | ---: | ---: |
 | SquashFS 4.7.5, XZ and ARM64 BCJ, 1 MiB, always use fragments | 4,988 | 884 |
 | EROFS 1.9.4, LZMA level 6, 1 MiB dictionary, cluster and extent limits, fragments | 5,356 | 964 |
 | v0, three programs concatenated and cut every 1 MiB | 4,972 | 852 |
-| v0, independent `/init` and paired services as above | 4,852 | 736 |
+| v0, independent `/init` and both service ELFs in one group | 4,852 | 736 |
 | v0, all three programs in one 4 MiB group | 4,820 | 704 |
 
 The v0 samples used XZ Utils 5.8.4, single-threaded LZMA2 preset 6, dictionaries equal to each group limit and CRC32. ELF used ARM64 BCJ with `lc=2, lp=2`. The HTTPS class contained nginx, libcrypto, libssl, libpcre2 and libz. Other ELF dependencies went into the early class. SquashFS omitted the export table. All three formats round-tripped paths, types, permissions, symlink targets and regular-file contents on the host.
@@ -138,7 +162,7 @@ Use [Linux 6.18 VFS](https://docs.kernel.org/6.18/filesystems/vfs.html) block-de
 1. **Mount.** Bound the header against the device, copy the capped metadata, validate CRC, tables, ordering, strings, IDs, interval coverage and metadata padding before publishing the root. If the payload ends inside a 4 KiB block, read that final block to check its zero tail. Reject malformed metadata with `EINVAL`, unsupported features with `EOPNOTSUPP`, failed I/O with `EIO` and failed allocations with `ENOMEM`. Release partial state on every failure. Defer group reads to first use.
 2. **Lookup.** Use the validated index for `lookup` and `iterate_shared`. Reuse one inode per entry with the normal inode cache. Resolve links through the VFS. Missing names return `ENOENT`. Expose no create, unlink, truncate or write path. Reads from a mounted system cannot mutate it. An interrupted read leaves the image unchanged.
 3. **Read.** Give regular files `generic_file_read_iter`, `generic_file_readonly_mmap_prepare` and a `read_folio` implementation. Map the requested file range to logical bytes, binary-search the containing group, validate and copy each overlap. Stored groups need no sector alignment. Round device reads to enclosing blocks within the image, then pass only the indicated slice to the decoder. Clip to EOF before copying. Zero the rest of the folio before marking it up to date. A bad checksum, length or stream fails the read with `EIO` and leaves the folio invalid. Finish and unlock it exactly once on every path, following the [locking rules](https://docs.kernel.org/6.18/filesystems/locking.html).
-4. **Execute.** Support read-only and executable mappings and private copy-on-write data segments. Reject shared writable mappings. Exercise the musl interpreter, a symlinked library and two processes using the same `.so`. Map only file bytes through the page cache. Never expose the whole decompressed group to userspace.
+4. **Execute.** Use the same inode and page-cache mapping for every role executing a service ELF. A hit on a resident, up-to-date page needs no new decode. Allow executable mappings and private copy-on-write data segments. Reject shared writable mappings. Expose only the requested file bytes and zeroed EOF tail. Keep support for the musl interpreter and shared libraries.
 5. **Unmount.** Drain outstanding reads before releasing the per-mount workspace, index and backing references. No on-disk flush or replay is required. Writable state has its own durability rules.
 
 ### Ownership and memory
@@ -160,11 +184,11 @@ Keep the [current layout](firmware.md#boot-and-update-rules) intact. The [virtua
 
 ### Loading order
 
-The [wired init profile](../apps/init/main.mbt) rejects slot, boot medium and trial variables. Use direct Linux boot with `/network` for the initial measurements. Installed firmware currently uses `/lab`. Moving the wired profile to slots would require an explicit change to its boot contract.
+The [wired init profile](../apps/init/main.mbt) rejects slot, boot medium and trial variables. Compare the current wired profile with the [multi-call profile](#executables-and-roles) in isolated direct Linux boots. Installed firmware currently uses `/lab`. Moving the wired profile to slots would require an explicit change to its boot contract.
 
 1. In the isolated guest, supply a test kernel, bootstrap and independent read-only image. For an installed system, the firmware would first select a slot under the existing one-shot trial rules.
 2. The bootstrap mounts the image under a temporary root, prepares writable mounts and identity, switches root and execs `/init` as PID 1. Keep temporary kernel mounts on the old root. Leave final `/dev`, `/proc` and `/sys` mounts to the existing init program. Preserve any trial state and deadline through this handoff.
-3. PID 1 brings up loopback and starts the network owner and manager independently. Fetch their code through page faults. Keep the existing [startup dependencies](architecture.md#router-startup). Port detection can overlap settings recovery. Packet policy and LAN readiness precede DHCP, DNS and HTTPS. Forwarding also needs a default route.
+3. PID 1 brings up loopback and starts the network owner and manager independently. Fetch their code through page faults. Keep the existing [startup dependencies](architecture.md#router-startup). Port detection can overlap settings recovery. Once packet policy and LAN are ready, the network owner can start the DHCP and DNS roles and the HTTPS service. Forwarding also needs a default route.
 4. After wired readiness, allow radio discovery, gateway checks and user-data mounting. Fetch dashboard assets on request. Avoid a full image walk, blanket decompression or waiting for a browser before forwarding.
 
 ### Firmware boundary
@@ -175,7 +199,10 @@ This would require coordinated changes to both loaders, signed update packaging,
 
 ## Acceptance tests
 
-- **Host.** Check the worked image and exact SHA-256, repeated builds, an empty tree, maximum field values, out-of-range references, name collisions, directory cycles, truncated and corrupt groups and unsupported features. Recompute metadata CRC in structural negative tests so they reach the intended check.
+- **Host.** Check the worked image and exact SHA-256, repeated builds, an empty tree, maximum field values, out-of-range references, name collisions, directory cycles, truncated and corrupt groups and unsupported features. Recompute metadata CRC in structural negative tests so they reach the intended check. Compare extracted ELF digests across fixed, profiled and fallback builds. Exercise cuts inside a segment, reads across cuts and stale profiles.
 - **Kernel.** Use [KUnit](https://docs.kernel.org/6.18/dev-tools/kunit/index.html) for adapter boundaries and error cleanup. In ARM64 QEMU compare lookup, directory continuation, `stat`, `readlink`, `pread`, EOF, executable mappings and concurrent faults against the source tree. Repeat after unmount and remount under memory pressure. Inject device errors. Verify a failed read never publishes bytes from another file.
-- **Router.** Use one wired manifest on LepusFS, SquashFS and EROFS. Rebuild the same content as a gzip level 1 initramfs for an end-to-end baseline. The [normal wired build](../tools/lab.sh) uses uncompressed cpio and the [firmware package](../tools/virt-update.sh) has a larger lab manifest. Use matched CPU, RAM and disk settings. Measure a cold boot and a restart separately on one and two vCPUs. Record image and total packaged bytes, kernel delta, peak memory, decoded and requested bytes, cache misses, DHCP and DNS readiness, first HTTPS, dashboard readiness and the [first forwarded round trip](testing.md#first-forwarded-round-trip).
+- **Page sharing.** Run two roles from the same device and inode with separate PIDs. Keep a common page resident in the first role. Displace the decoder buffer with another group. When the second role first touches that page, verify there is no new `read_folio` or decode for its offset. Exercise private writes, eviction and concurrent faults. Check a symlinked library and two processes loading the same `.so`.
+- **Isolation.** Reject invalid roles. Kill or stall DNS and check that the lease worker still responds. Restart the manager during a network trial and verify forwarding, deadlines and rollback. Separately corrupt a common group on cold media and check failure for every reader that needs it.
+- **Comparison.** First vary executable layout on one filesystem with the same services and process boundaries. Then freeze each manifest and ELF digest across LepusFS, SquashFS and EROFS. Rebuild the same content as a gzip level 1 initramfs for an end-to-end baseline. The [normal wired build](../tools/lab.sh) uses uncompressed cpio and the [firmware package](../tools/virt-update.sh) has a larger lab manifest. Report changes in ELF bytes, compressed payload, padded image and total package separately.
+- **Router.** Use matched CPU, RAM and disk settings. Measure cold boots and warm role restarts separately on one and two vCPUs. Record kernel delta, peak system RAM, summed service [proportional set size](https://man7.org/linux/man-pages/man5/proc_pid_smaps.5.html), page tables and decoder workspace. Track per-role faults, cache misses, requested bytes and bytes decoded including repeat decodes. Measure DHCP and DNS readiness, first HTTPS, dashboard readiness and the [first forwarded round trip](testing.md#first-forwarded-round-trip).
 - **Decision.** Require equivalent behavior and a smaller complete package than the best suitable baseline. Report sample counts and p50/p95 over at least 20 starts per configuration. Reject a default switch if forwarding or recovery regresses or the peak memory cost exceeds the target board budget. Report emulation and hardware independently. An image-size win alone leaves the current boot path in place.
