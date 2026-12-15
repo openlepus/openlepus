@@ -1,0 +1,3 @@
+file /etc/admin.crt ${LAB_ROOT}/wired/server.crt 0644 0 0
+file /etc/admin.key ${LAB_ROOT}/wired/server.key 0600 0 0
+file /etc/admin.users ${LAB_ROOT}/wired/users 0400 65534 65534

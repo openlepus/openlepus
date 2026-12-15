@@ -150,7 +150,7 @@ moon check --target llvm,wasm-gc --deny-warn --target-dir "$build_dir"
 moon test apps/manager/internal/artifacts --release --deny-warn --target-dir "$build_dir"
 moon test tools/coverage.mbtx --deny-warn
 moon run tools/coverage.mbtx
-moon build apps/manager apps/manager/fixture apps/init apps/network apps/manager/guest apps/dashboard --deny-warn --target-dir "$build_dir"
+moon build apps/manager apps/manager/fixture apps/init/{lab,device} apps/network/{lab,device} apps/manager/guest apps/dashboard --deny-warn --target-dir "$build_dir"
 ```
 
 Review changes to `pkg.generated.mbti` after checking both targets. The compiler generates these interfaces. Keep platform-specific imports out of the shared model.

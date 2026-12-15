@@ -12,8 +12,8 @@ Evaluate existing packages before implementing a protocol. Check licenses, depen
 
 | Component | Responsibility |
 | --- | --- |
-| [Init](../apps/init/) | Mount kernel filesystems, supervise the dashboard service, handle serial commands and enforce the system trial deadline. |
-| [Network controller](../apps/network/) | Own interfaces, forwarding, daemon configuration and persistent network settings. The virtual lab also runs the upstream and client roles from this executable. |
+| [Init](../apps/init/) | Mount kernel filesystems, supervise the dashboard service and enforce the system trial deadline on installed images. Only development builds handle serial commands. |
+| [Network controller](../apps/network/) | Own interfaces, forwarding, daemon configuration and persistent network settings. The lab executable also supports upstream and client roles. |
 | [Manager](../apps/manager/) | Serve local assets, check incoming HTTP requests, translate service outcomes and carry subscriptions over WebSocket. |
 | [Dashboard](../apps/dashboard/) | Render live readings and manage forms, reconnects, transfers and local chart history in Wasm-GC. |
 | [Model](../libs/model/) | Share configuration, validation, public state and media formats. A separate [UI package](../libs/model/ui/) maps those types to display text and elements. |
@@ -21,7 +21,9 @@ Evaluate existing packages before implementing a protocol. Check licenses, depen
 | [Rescue](../apps/rescue/) | Expose diagnostics before Linux starts and install or repair supported virtual media. |
 | [Platform](../platform/) | Provide Linux file manifests, kernel configuration, boot commands and freestanding firmware adapters. |
 
-In the ARM64 lab, [Init](../apps/init/main.mbt) brings up loopback in each network guest before launching its children. The router's [Web manager](../apps/manager/guest/) can then bind to loopback independently of LAN and radio setup. Init supervises the manager as `/router` and starts the network owner as `/lab`. The same network executable runs the simulated peers in separate guests. Restarting the manager tests management recovery. Interrupting the network owner exercises a different failure path. See [what the dashboard can verify](control-plane.md#what-the-dashboard-can-verify).
+[Init](../apps/init/main.mbt) brings up loopback before launching the network owner and supervising the [Web manager](../apps/manager/guest/) as `/router`. The manager can bind independently of LAN and radio setup. Restarting it tests management recovery. Interrupting the network owner exercises a different failure path. See [what the dashboard can verify](control-plane.md#what-the-dashboard-can-verify).
+
+The [wired device](testing.md#wired-device) starts `/network`. Its [board configuration](../apps/network/board.mbt) assigns the two Ethernet roles explicitly, selects direct boot and reports an absent radio. The lab starts `/lab`, identifies ports by fixture MAC, and supplies the simulated radio, controlled DNS record and radio forwarding rules. Both entry points use the same wired controller. Initial activation, rollback and scoped repairs keep the selected board policy.
 
 The [page builder](../apps/manager/build_pages/) renders [typed HTML, CSS and SVG components](../apps/manager/internal/pages/) on the build host. It emits one page per [supported locale](i18n.md#current-support) for each profile (read-only guest, router and system), one shared stylesheet and a file list for the initramfs. The guest manager selects the profile at startup. The host demo renders its read-only pages once at startup. Neither path embeds device readings or saved settings.
 

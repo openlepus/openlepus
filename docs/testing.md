@@ -6,7 +6,7 @@ Set up the [pinned MoonBit nightly](development.md#moonbit-nightly) on x86-64 Li
 
 The paths below use the [default build directory](development.md#build-directory) `_build/`. If you followed the nightly setup, read `_build/` as `$OPENLEPUS_BUILD_DIR/` and keep that variable set for both builds and tests.
 
-Install Clang, LLD, llvm-strip, GNU Make, binutils, tar, xz, patch, bc, bison, flex, OpenSSL, libelf and OpenSSL development headers, e2fsprogs and a browser test environment. The [system workflow](../.github/workflows/guest.yml) lists the Ubuntu packages for the lab and firmware builds. First builds download source archives and target packages.
+Install Clang, LLD, llvm-strip, GNU Make, binutils, GNU cpio, tar, xz, patch, bc, bison, flex, OpenSSL, libelf and OpenSSL development headers, e2fsprogs and a browser test environment. The [system workflow](../.github/workflows/guest.yml) lists the Ubuntu packages for the lab and firmware builds. First builds download source archives and target packages.
 
 ```sh
 tools/setup-qemu.sh
@@ -19,7 +19,36 @@ npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
 - [QEMU setup](../tools/setup-qemu.sh) checks the [package hashes](../tools/qemu.sha256) and installs the emulator under `_build/qemu/`. It leaves the system emulator in place.
 - The [kernel build](../tools/kernel.sh) checks the Linux archives and builds 6.18.67 with the [virtual board configuration](../platform/boards/virt/linux.config). Reduce `JOBS` on a small host.
 - The [cross build](../tools/arm64.mbtx) produces static ARM64 executables, a release Wasm-GC dashboard, [pre-rendered guest pages](../apps/manager/build_pages/) and `_build/kernel/initramfs.cpio`. A temporary copy of the SDK core uses the portable WebSocket handshake digest for static linking. The installed SDK stays unchanged.
-- The [lab packager](../tools/lab.sh) verifies the [target packages](../platform/linux/lab.sha256) and creates separate archives for the router and its peers. Each successful build replaces the lab credentials and two-day certificate. Stop guests first, then rebuild any dependent [firmware images](firmware.md). Keep the entire build directory private.
+- The [packager](../tools/lab.sh) verifies the [target packages](../platform/linux/lab.sha256) and builds both router profiles and the peer archive. Each build replaces the two independent test identities and two-day certificates. Stop guests first, then rebuild any dependent [firmware images](firmware.md). Keep the entire build directory private.
+
+## Wired device
+
+After [building the guests](#build-the-guests), start one ARM64 guest with a disposable settings disk. Leave `OPENLEPUS_EFI` and `OPENLEPUS_UBOOT` unset.
+
+```sh
+. tools/lib/build-dir.sh
+export PATH="$build_dir/qemu/bin:$PATH"
+openssl x509 -in "$build_dir/wired/server.crt" -noout -fingerprint -sha256
+moon run tools/wired.mbtx -- --device 9443
+```
+
+Visit [the local dashboard](https://127.0.0.1:9443/), verify the fingerprint and sign in as `admin` using the password in `_build/wired/password`. The WAN has no peer. Try changing the DHCP pool and confirm within 30 seconds. QEMU forwards loopback traffic directly to the initial LAN address. A LAN address change leaves that fixed mapping unreachable until rollback. Use the [three-guest lab](#open-a-session) to follow address changes. Press Ctrl+C to end the disposable session.
+
+The launcher assigns `OPENLEPUS_WAN=eth1` and `OPENLEPUS_LAN=eth0` on this virtual board, disables simulated radios and supplies an ext4 disk at `/dev/vda`. The device has no station, serial command interpreter or upstream DNS provider. It uses the existing static lab subnets. The [routing tests](../tests/e2e/routing.test.mjs) also reverse the two port roles and verify a DHCP lease with a single isolated peer on a socket-only LAN.
+
+| Direct Linux profile | Programs and provisioning |
+| --- | --- |
+| Both routers | Init, manager, BusyBox for basic Linux operations, nft, dnsmasq and nginx |
+| [Wired](../platform/linux/wired.list) | `/network` and the [shared services](../platform/linux/admin.list). The base archive `wired/router.cpio` has no credentials. Only the private test boot combines it with `wired/identity.cpio`. |
+| [Lab](../platform/linux/lab.list) | `/lab` supports peer roles and adds [radio tools](../platform/linux/radio.list) including ip, iw, hostapd, wpa_supplicant and their control clients. The lab has its own management and Wi-Fi credentials. |
+
+Run the following check to compare the unpacked file lists and report uncompressed archive sizes for your build.
+
+```sh
+node --test --test-name-pattern='wired device' tests/e2e/routing.test.mjs
+```
+
+Before adapting this profile to a board, verify its exact revision, boot medium and fallback, console, physical port and switch mapping, settings storage, identity provisioning and radio capabilities. QEMU cannot establish any of those facts for a physical device.
 
 ## Open a session
 

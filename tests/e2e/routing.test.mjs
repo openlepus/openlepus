@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import test from "node:test";
 import { loopbackPort } from "./loopback.mjs";
 import {
@@ -88,6 +89,103 @@ test("isolated IPv4 routing, authenticated subscriptions and recoverable setting
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("wired device archive excludes peer programs, radio tools and test identities", async t => {
+  async function archive(name) {
+    const input = await readFile(buildPath(name + ".cpio"));
+    const files = execFileSync("cpio", ["-it", "--quiet"], {input, encoding:"utf8"}).trim().split("\n");
+    assert.equal(new Set(files).size, files.length, name + " duplicate path");
+    t.diagnostic(name + " " + input.length + " bytes, " + files.length + " paths");
+    return {input, files};
+  }
+  const lab = await archive("admin/router");
+  const wired = await archive("wired/router");
+  const identity = await archive("wired/identity");
+  assert.deepEqual(identity.files.sort(), ["etc/admin.crt", "etc/admin.key", "etc/admin.users"]);
+  const bootImage = await readFile(buildPath("wired/boot.cpio"));
+  assert(bootImage.equals(Buffer.concat([wired.input, identity.input])));
+  for (const name of ["init", "router", "bin/busybox", "usr/sbin/dnsmasq", "usr/sbin/nginx", "usr/sbin/nft"]) {
+    assert(wired.files.includes(name) && lab.files.includes(name), name);
+  }
+  assert(wired.files.includes("network") && !lab.files.includes("network"));
+  for (const name of ["lab", "run/wifi/initial", "sbin/ip", "usr/sbin/iw", "usr/sbin/hostapd",
+    "usr/bin/hostapd_cli", "sbin/wpa_supplicant", "sbin/wpa_cli", ...identity.files]) {
+    assert(lab.files.includes(name) && !wired.files.includes(name), name);
+  }
+  // Check linked programs too. A renamed copy of the lab binary must fail.
+  for (const [dev, fixture, markers] of [
+    ["device-init", "init", ["OPENLEPUS_STATION", "init: commands status restart reboot poweroff"]],
+    ["network", "lab", ["OPENLEPUS_STATION", "OPENLEPUS_TRIAL", "OPENLEPUS_FORWARDING",
+      "52:54:00:00:01:01", "origin.test", "wlan1", "relay ready"]],
+  ]) {
+    const device = await readFile(buildPath("aarch64", dev));
+    const development = await readFile(buildPath("aarch64", fixture));
+    assert(wired.input.includes(device) && lab.input.includes(development));
+    const contains = (binary, text) => binary.includes(text, "utf16le") || binary.includes(text);
+    for (const marker of markers) {
+      assert(contains(development, marker), "missing control marker " + marker);
+      assert(!contains(device, marker), "unexpected fixture " + marker);
+    }
+  }
+});
+
+test("wired device serves both dashboards without a relay, station or upstream", async t => {
+  const dir = await mkdtemp("/tmp/openlepus-wired-");
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const port = await loopbackPort();
+  const wired = {wan:"eth1", lan:"eth0"};
+  const router = boot(t, dir, "router", [["wan","11:01"],["lan","12:01"]], port, {wired});
+  await router.expect(/^routing ready wan=eth1 lan=eth0$/);
+  await router.expect(/^trial windows wired=30$/);
+  const page = await admin(t, port, {services:wiredServices, router, identity:"wired"});
+  const en = await secondAdmin(page, "wired");
+  for (const view of [page, en]) {
+    await view.locator("#wifi-state[data-state=absent]").waitFor();
+    assert(await view.locator("#wifi-toggle").isHidden());
+    assert(await view.locator("#apply").isEnabled());
+  }
+  const network = await networkOnReload(en);
+  assert.equal(network.controller, "Current");
+  assert.equal(network.wireless, undefined);
+  assert.equal(network.evidence.radio.state, "Absent");
+  assert.equal(network.evidence.internet, "Unverified");
+  assertFresh(network.evidence.sampled_at, network.evidence.radio.at);
+  // A missing upstream must not prevent an ordinary local trial. The device
+  // ignores lab serial commands and remains manageable through the LAN.
+  router.send("poweroff");
+  await page.locator("#wired-toggle").click();
+  await page.locator("#set-first").fill("10.42.0.117");
+  await page.locator("#apply").click();
+  await router.expect(/^settings pending$/);
+  await page.locator("#confirm:enabled").waitFor();
+  await page.locator("#confirm").click();
+  await router.expect(/^settings committed$/);
+  await en.locator("#apply:enabled").waitFor({state:"attached"});
+  const {data, socket} = await subscriptionOnReload(en);
+  const saved = data["network.status"];
+  assert.equal(saved.settings.first, "10.42.0.117");
+  assert.equal(saved.deadline, 0);
+  assert.equal(saved.evidence.radio.state, "Absent");
+  // Observe a new inventory sample even if the save took less than one poll.
+  await socket.waitForEvent("framereceived", {
+    timeout:10000,
+    predicate({payload}) {
+      const status = JSON.parse(payload).data?.["network.status"];
+      const radio = status?.evidence.radio;
+      return radio?.state === "Absent" && BigInt(radio.at) > BigInt(saved.evidence.radio.at);
+    },
+  });
+});
+
+test("wired device leases to a single LAN peer with the port roles reversed", async t => {
+  const dir = await mkdtemp("/tmp/openlepus-lease-");
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const wired = {wan:"eth0", lan:"eth1"};
+  const router = boot(t, dir, "router", [["lan","21:01"],["wan","22:01"]], undefined, {wired});
+  await router.expect(/^routing ready wan=eth0 lan=eth1$/);
+  const client = boot(t, dir, "lease", [["lan","21:02"]]);
+  await client.expect(/^lease=10\.42\.0\.1(?:[0-4]\d|50) mask=255\.255\.255\.0 gateway=10\.42\.0\.1 dns=10\.42\.0\.1$/);
 });
 
 // Exercise the same wired dependency graph on single- and dual-core guests.

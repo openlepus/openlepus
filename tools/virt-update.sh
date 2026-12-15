@@ -17,7 +17,7 @@ kernel=$build_dir/kernel/out/arch/arm64/boot/Image
 [[ $(head -c 2 "$kernel") == MZ ]] || { echo "Rebuild Linux with CONFIG_EFI=y" >&2; exit 1; }
 # Only the factory image includes device.list. Updates carry shared files.
 echo "$version" > "$work/version"
-cat "$build_dir/pages/initramfs.list" platform/linux/lab.list platform/linux/admin.list - > "$work/list" <<'FILES'
+cat "$build_dir/pages/initramfs.list" platform/linux/{network,lab,admin,radio}.list - > "$work/list" <<'FILES'
 file /etc/release ${WORK_DIR}/version 0444 0 0
 file /usr/bin/openssl ${LAB_ROOT}/lab/usr/bin/openssl 0755 0 0
 FILES

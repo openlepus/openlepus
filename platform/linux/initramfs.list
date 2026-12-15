@@ -3,7 +3,6 @@ nod /dev/console 0600 0 0 c 5 1
 dir /proc 0555 0 0
 dir /sys 0555 0 0
 dir /www 0755 0 0
-file /init ${OPENLEPUS_BUILD_DIR}/aarch64/init 0755 0 0
 file /router ${OPENLEPUS_BUILD_DIR}/aarch64/guest 0755 0 0
 file /www/transfer.js apps/dashboard/public/transfer.js 0644 0 0
 file /www/bridge.js apps/dashboard/public/bridge.js 0644 0 0

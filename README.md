@@ -23,7 +23,8 @@ OpenLepus is an open-source operating system for home routers that you manage fr
 [Set up the build environment](docs/development.md#toolchain) on an x86-64 Linux host. Both the dashboard and the recovery page require JavaScript and a browser that supports WebAssembly garbage collection and built-in string operations.
 
 - [Read-only demo](docs/development.md#read-only-demo) shows only host uptime and memory use.
-- [Virtual router](docs/testing.md) boots Linux directly. Dashboard access requires HTTPS over the wired LAN. Monitor traffic, change settings and verify automatic rollback on timeout.
+- [Wired device](docs/testing.md#wired-device) boots a single virtual router without an upstream or simulated Wi-Fi. Open the local dashboard over HTTPS and try a settings change.
+- [Three-guest lab](docs/testing.md#open-a-session) adds a controlled upstream, a DHCP client and simulated Wi-Fi. Monitor traffic and verify automatic rollback on timeout.
 - [Firmware and recovery tests](docs/firmware.md#reproduce-the-tests) exercise Web Rescue, signed updates and boot fallback. Access the HTTP recovery page only on the isolated virtual network.
 
 <!--

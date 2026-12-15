@@ -40,19 +40,31 @@ async function reportStartup(phases) {
   await appendFile(process.env.GITHUB_STEP_SUMMARY, rows.join("\n") + "\n\n");
 }
 
-export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cpus = routerCpus, forwarding, onLine} = {}) {
+export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cpus = routerCpus, forwarding, onLine, wired} = {}) {
   const onboard = role === "router" && firmware;
+  if (wired) assert(role === "router" && !firmware && !forwarding);
   const args = ["-machine", onboard ? "virt,accel=tcg,acpi=off" : "virt,accel=tcg", "-cpu", "cortex-a57", "-m", onboard ? "512M" : "256M",
     "-nodefaults", "-no-user-config", "-display", "none", "-monitor", "none",
     "-serial", "stdio", "-device", "virtio-rng-device"];
   if (role === "router") args.push("-smp", String(cpus));
   if (onboard) args.push("-bios", firmware);
+  else if (wired) args.push("-kernel", buildPath("kernel/out/arch/arm64/boot/Image"),
+    "-initrd", buildPath("wired/boot.cpio"),
+    "-append", "console=ttyAMA0 earlycon=pl011,0x09000000 rdinit=/init OPENLEPUS_ROLE=router mac80211_hwsim.radios=0" +
+      " OPENLEPUS_WAN=" + wired.wan + " OPENLEPUS_LAN=" + wired.lan);
   else args.push("-kernel", buildPath("kernel/out/arch/arm64/boot/Image"), "-initrd", role === "router" ? buildPath("admin/router.cpio") : buildPath("lab.cpio"),
     "-append", "console=ttyAMA0 earlycon=pl011,0x09000000 rdinit=/init OPENLEPUS_STATION=verify OPENLEPUS_ROLE=" + role +
       (forwarding && role !== "router" ? " OPENLEPUS_FORWARDING=1" : "") +
       (quick && role === "router" ? " OPENLEPUS_TRIAL=quick" : "") +
       (radios === undefined ? "" : " mac80211_hwsim.radios=" + radios));
   for (const [name, mac] of links) {
+    // This isolated LAN forwards directly to the device. The DHCP check
+    // uses a separate socket-only LAN with no QEMU user network.
+    if (wired && name === "lan" && port !== undefined) {
+      args.push("-netdev", "user,id=lan,restrict=on,net=10.42.0.0/24,hostfwd=tcp:127.0.0.1:"+port+"-10.42.0.1:443",
+        "-device", "virtio-net-device,netdev=lan,mac=52:54:00:00:"+mac);
+      continue;
+    }
     // For time to first forwarding, both peers listen before the router boots.
     const listen = forwarding ? role !== "router" : role === "router";
     const server = listen ? "on" : "off";
@@ -67,7 +79,7 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
     if (!onboard) execFileSync("mkfs.ext4", ["-q", "-F", disk, "24M"]);
     args.push("-drive", "file=" + disk + ",format=raw,if=none,id=state", "-device", "virtio-blk-device,drive=state");
   }
-  if (port !== undefined) args.push("-netdev", `user,id=host,restrict=on,hostfwd=tcp:127.0.0.1:${port}-10.0.2.15:443`,
+  if (port !== undefined && !wired) args.push("-netdev", `user,id=host,restrict=on,hostfwd=tcp:127.0.0.1:${port}-10.0.2.15:443`,
     "-device", "virtio-net-device,netdev=host,mac=52:54:00:00:03:01");
   let phase = "cold";
   let managerStarts = 0;
@@ -218,9 +230,9 @@ async function initialHealth(page, services) {
   for (const status of health) assert.match(status.repairs, /^\d+$/);
 }
 
-export async function admin(t, port, {services = allServices, router} = {}) {
-  const ca = await readFile(buildPath("admin/server.crt"));
-  const password = (await readFile(buildPath("admin/password"), "utf8")).trim();
+export async function admin(t, port, {services = allServices, router, identity = "admin"} = {}) {
+  const ca = await readFile(buildPath(identity, "server.crt"));
+  const password = (await readFile(buildPath(identity, "password"), "utf8")).trim();
   const origin = "https://127.0.0.1:" + port;
   function check(path, method, auth) {
     return new Promise((resolve, reject) => {
@@ -260,9 +272,9 @@ export async function admin(t, port, {services = allServices, router} = {}) {
   return page;
 }
 
-export async function secondAdmin(page) {
+export async function secondAdmin(page, identity = "admin") {
   const origin = new URL(page.url()).origin;
-  const password = (await readFile(buildPath("admin/password"),"utf8")).trim();
+  const password = (await readFile(buildPath(identity, "password"),"utf8")).trim();
   const other = await page.context().browser().newPage({
     locale: "en-GB", httpCredentials: { username:"admin", password, origin },
     viewport: { width:390, height:844 },

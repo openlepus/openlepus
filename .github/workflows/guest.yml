@@ -125,6 +125,7 @@ jobs:
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/*.html
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/style.css
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/initramfs.list
+            ${{ env.OPENLEPUS_BUILD_DIR }}/pages/shared.list
       - uses: ./.github/actions/setup-moonbit
         if: &build-userspace steps.sources.outputs.key != '' && steps.userspace.outputs.cache-hit != 'true'
       - name: Cross-compile the shared userspace once
@@ -151,6 +152,7 @@ jobs:
       - name: Prepare build tools for this suite
         run: |
           packages=()
+          if [[ "$SUITE" == network || "$SUITE" == all ]]; then packages+=(cpio); fi
           case "$SUITE" in
             network)
               if [[ "$EXTENDED_EFI" != true ]]; then packages+=(mtools fdisk qemu-efi-aarch64 unzip); fi ;;
