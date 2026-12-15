@@ -163,6 +163,7 @@ pub(all) enum Message {
   RecoveryHint
   Deadline
   TrialUnverified
+  TrialEnded
   Saved
   Restored
   Collapse
@@ -473,6 +474,7 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
           "等待控制器报告试用结果。", "Waiting for the controller to report the trial outcome.",
         ),
       )
+    TrialEnded => ("trial_ended", ("试用已结束。", "Trial ended."))
     Saved => ("saved", ("设置已保存", "Settings saved."))
     Restored =>
       ("restored", ("已恢复原设置", "Previous settings restored."))

@@ -89,6 +89,50 @@ test("a live connection can carry stale controller readings", async t => {
   const browser = await chromium.launch({channel:"chrome"});
   t.after(() => browser.close());
   for (const lang of ["zh-CN", "en"]) {
+    await t.test(lang + " recovers a trial first seen while the controller was unavailable", async t => {
+      const {page, network, tick, resume} = await dashboard(t, browser, lang);
+      network.controller = "Stale";
+      network.deadline = 105;
+      network.wireless.deadline = 106;
+      tick(102);
+      await page.locator("#controller[data-state=stale]").waitFor();
+      const waiting = lang === "en" ? /Waiting for the controller/ : /等待控制器/;
+      const readResults = () => page.locator("#result,#wifi-result").allTextContents();
+      for (const message of await readResults()) assert.match(message, waiting);
+      tick(107);
+      await page.locator("#wifi-remaining").filter({hasText:/^0 /}).waitFor();
+      network.controller = "Current";
+      network.deadline = 0;
+      network.wireless.deadline = 0;
+      resume();
+      await page.locator("#apply:enabled").waitFor();
+      await page.locator("#wifi-apply:enabled").waitFor();
+      const ended = lang === "en" ? "Trial ended." : "试用已结束。";
+      assert.deepEqual(await readResults(), [ended, ended]);
+
+      // A later trial with an observed baseline can distinguish a save
+      // from a rollback. The radio supplies its own outcome.
+      for (const save of [false, true]) {
+        const first = network.settings.first;
+        network.settings.first = "10.42.0.120";
+        network.deadline = save ? 127 : 117;
+        network.wireless.deadline = network.deadline;
+        network.wireless.notice = "";
+        tick(save ? 120 : 110);
+        await page.locator("#confirm:enabled").waitFor();
+        if (!save) network.settings.first = first;
+        network.deadline = network.wireless.deadline = 0;
+        network.wireless.notice = save ? "wifi_saved" : "wifi_restored";
+        tick(save ? 121 : 117);
+        await page.locator("#apply:enabled").waitFor();
+        assert.equal(await page.locator("#result").textContent(), save
+          ? (lang === "en" ? "Settings saved." : "设置已保存")
+          : (lang === "en" ? "Previous settings restored." : "已恢复原设置"));
+        assert.equal(await page.locator("#wifi-result").textContent(), save
+          ? (lang === "en" ? "Wireless settings saved." : "无线设置已保存")
+          : (lang === "en" ? "Previous wireless settings restored." : "已恢复原无线设置"));
+      }
+    });
     await t.test(lang, {timeout:20000}, async t => {
       const {page, network, push, tick, interrupt, resume, refresh} = await dashboard(t, browser, lang);
       const warning = page.locator("#controller");
@@ -171,6 +215,7 @@ test("a live connection can carry stale controller readings", async t => {
       push();
       await page.locator("#apply:enabled").waitFor();
       assert(await remaining.isHidden());
+      assert.equal(await page.locator("#result").textContent(), lang === "en" ? "Trial ended." : "试用已结束。");
       network.trial = true;
       push({"system.uptime":"40"});
       await page.locator("#accept:enabled").waitFor();
