@@ -13,6 +13,20 @@ tools/demo.sh
 
 Open the URL printed by the manager. Stop the demo with Ctrl+C. The host only exposes the read-only dashboard. Editing network settings requires the [router lab](testing.md).
 
+## Local feedback and GitHub Actions
+
+Start with formatting, checks and tests for the affected packages. Inspect generated interfaces and exercise the changed behavior. Push a reviewable revision and use the hosted runs for integration and regression results. Continue reviewing the diff while they run. Reproduce failures locally or add a focused check when the hosted suites miss an acceptance criterion.
+
+| Run | Coverage |
+| --- | --- |
+| [CI](../.github/workflows/ci.yml) on pull requests and `main` | Formatting, generated interfaces, Native and Wasm-GC tests and builds, tools, Chrome dashboard recovery and interface regressions |
+| [ARM64 system](../.github/workflows/guest.yml) on code pull requests | Quick guest and routing trials, firmware, installation, recovery and Rescue checks |
+| ARM64 system on code pushes to `main` | Normal 30-second guest trials, firmware and recovery checks |
+
+The ARM64 workflow skips changes confined to Markdown and `docs/`. A newer revision of the same pull request replaces older runs of each workflow. Other pull requests, pushes and manual runs keep their own results. Check the latest revision before merging. Report any gaps and distinguish hosted emulation from physical hardware tests.
+
+When a change needs the normal windows before merge, dispatch [ARM64 system](../.github/workflows/guest.yml) on the feature branch with `full_trials` selected or run the [full suite](testing.md#automated-checks) locally. The commands below are also useful for targeted debugging and offline review.
+
 ## Choose a test environment
 
 | Question | Where to check |

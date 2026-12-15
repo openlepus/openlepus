@@ -9,7 +9,7 @@ Start with the [design defaults](AGENTS.md#design-defaults), [architecture](docs
 - Fetch `origin/main` and create a feature branch for each change, for example `fix/lease-display`. Continue related work on that branch. Integrate changes into `main` through pull requests.
 - Keep shared data formats and validation in [the model](libs/model/). Isolate Linux, firmware and browser dependencies in their respective components. Keep the network controller independent of dashboard restarts.
 - Follow the [Web interface guidelines](docs/interface.md) and [i18n and l10n acceptance criteria](docs/i18n.md#acceptance-criteria) for dashboard and Rescue changes. Update the affected messages in every supported locale. Check narrow screens, both themes and reconnection in Chrome.
-- Run the relevant [workspace checks](docs/development.md#workspace-checks). Review generated package interfaces. For changes to routing, boot or updates, run the relevant [guest](docs/testing.md) and [firmware](docs/firmware.md) tests.
+- Start with [focused local checks](docs/development.md#local-feedback-and-github-actions) and review generated package interfaces. Open the pull request early so GitHub Actions can run the shared suites during review. Use the latest results for [guest](docs/testing.md) and [firmware](docs/firmware.md) verification. Cover missing cases directly.
 - Use synthetic addresses and isolated guests. Keep temporary notes in `.local/`. Remove debugging logs when the investigation ends. Record useful findings and reproduction steps in the relevant issue or guide. Exclude credentials, personal network data, machine-specific paths, disk images and generated firmware from commits and uploads.
 
 ## Milestone reviews
