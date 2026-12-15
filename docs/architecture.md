@@ -75,6 +75,8 @@ The controller keeps confirmed settings on a separate filesystem. The manager pa
 
 ## System storage
 
+[The experimental LepusFS design](lepusfs.md) describes an immutable system image for MoonBit applications, its Linux reader and the host compression comparison. Current firmware still boots an initramfs.
+
 The direct U-Boot image keeps network settings in `/state` and user files in `/data`. On a factory reset, [board initialization](../apps/network/board.mbt) removes saved wired and wireless settings before applying defaults. It leaves device identity, user files and system slots intact. The EFI image uses a boot partition in place of the data partition.
 
 ## Streaming updates
