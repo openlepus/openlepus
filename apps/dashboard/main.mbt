@@ -140,6 +140,40 @@ fn main {
       }),
     )
   }
+  if has(Storage) {
+    ignore(
+      readings.network(
+        net => if net.controller == Some(Current) { net.storage } else { None },
+        status => {
+          guard status is Some(storage) else {
+            text(Storage, "")
+            attr(Storage, "data-state", "unknown")
+            attr(Storage, "data-wired", "unknown")
+            attr(Storage, "data-wireless", "unknown")
+            return
+          }
+          attr(Storage, "data-wired", storage.wired.code())
+          attr(Storage, "data-wireless", storage.wireless.code())
+          attr(
+            Storage,
+            "data-state",
+            if !storage.allows(None) {
+              "fault"
+            } else if storage.wired == Restored || storage.wireless == Restored {
+              "restored"
+            } else {
+              "ready"
+            },
+          )
+          let messages = [
+            tr(Storage(Wired, storage.wired)),
+            tr(Storage(Wireless, storage.wireless)),
+          ]
+          text(Storage, messages.filter(s => !s.is_empty()).join(" "))
+        },
+      ),
+    )
+  }
   topics.append(@ui.page_topics(cards))
   active.val = Some(@subscription.Client::new(apply))
   if has(Resources) {

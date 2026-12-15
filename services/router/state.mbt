@@ -8,6 +8,7 @@ pub(all) enum Event {
   Gateway(@model.GatewayPing)
   Ports(wan~ : String, lan~ : String)
   Health(@model.NetworkKind, Array[@model.ServiceStatus])
+  Storage(@model.NetworkKind, @model.StorageState)
   SystemConfirmed
 }
 
@@ -31,6 +32,8 @@ priv enum Record {
   Ports
   WiredHealth
   WirelessHealth
+  WiredStorage
+  WirelessStorage
   Leases
   Confirmed
 }
@@ -46,6 +49,8 @@ fn Record::name(self : Record) -> String {
     Ports => "ports"
     WiredHealth => "wired-health"
     WirelessHealth => "wifi/health"
+    WiredStorage => "wired-storage"
+    WirelessStorage => "wireless-storage"
     Leases => "leases"
     Confirmed => "confirmed"
   }
@@ -94,6 +99,13 @@ async fn State::publish(self : State, event : Event) -> Unit {
       (Wireless, @json.ToJson::to_json(radio).stringify())
     }
     Gateway(ping) => (Link, @json.ToJson::to_json(ping).stringify())
+    Storage(kind, status) => {
+      let record : Record = match kind {
+        Wired => WiredStorage
+        Wireless => WirelessStorage
+      }
+      (record, @json.ToJson::to_json(status).stringify())
+    }
     Ports(wan~, lan~) => (Ports, "\{wan} \{lan}")
     Health(kind, values) => {
       let record : Record = match kind {
@@ -158,6 +170,8 @@ async fn State::watcher(self : State) -> @fs.Watcher {
     Ports,
     WiredHealth,
     WirelessHealth,
+    WiredStorage,
+    WirelessStorage,
     Leases,
     Confirmed,
   ]

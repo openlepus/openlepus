@@ -6,15 +6,6 @@ const WIRED_APPLY_MS = 8000
 const RADIO_APPLY_MS = 25000
 
 ///|
-/// Keep ownership of the last confirmed configuration while the platform
-/// recovers. No newer candidate may interrupt an incomplete rollback.
-async fn restore(timeout : Int32, apply : async () -> Unit) -> Unit {
-  @async.retry(ExponentialDelay(initial=500, factor=2.0, maximum=30000), () => {
-    @async.with_timeout(timeout, apply)
-  })
-}
-
-///|
 /// Only the isolated verification guest can opt into short deadlines.
 /// Wired changes need time for DHCP renewal and management reconnection.
 fn trial_windows(station : String?, mode : String?) -> (Int32, Int32) {

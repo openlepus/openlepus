@@ -13,6 +13,7 @@ pub(all) enum Command {
 pub(all) enum Outcome {
   Busy
   ControllerUnavailable
+  StorageUnavailable
   Unavailable
   Conflict
   Expired
@@ -34,6 +35,7 @@ pub async fn execute(
     return Unavailable
   }
   @router.with_change(Busy, unavailable=ControllerUnavailable, () => {
+    guard @router.storage_allows(None) else { return StorageUnavailable }
     let (deadline, settings) = @router.active_settings()
     guard address == Some(settings.lan) &&
       deadline == 0 &&
@@ -80,6 +82,7 @@ pub async fn execute(
         }
         // Both paths publish a one-shot boot only after a durable, exact readback.
         guard @router.has_control() else { return ControllerUnavailable }
+        guard @router.storage_allows(None) else { return StorageUnavailable }
         disk.record(Trial, next)
         @router.restart()
         restarting = true

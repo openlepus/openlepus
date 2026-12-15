@@ -28,11 +28,16 @@ An operator can edit a draft without changing the device. A successful apply req
 | Activation succeeds | Keep the saved value and publish the candidate with a deadline | The operator can reconnect and confirm |
 | Confirmation arrives before expiry | Match the current trial and check radio readiness for a radio change. Save the candidate | A zero deadline reports completion after the save succeeds |
 | Saving fails before file replacement | Retain the pending trial and its original deadline | The operator can confirm again while time remains |
-| The deadline is reached, including equality | Restore the saved value even if a confirmation just arrived | The unconfirmed candidate is discarded |
+| A timely confirmation replaced the file but a directory flush failed | Retry the remaining durability steps | The save is unresolved until both directory changes are durable |
+| An unconfirmed trial reaches its deadline, including equality | Restore the saved value even if a confirmation just arrived | The unconfirmed candidate is discarded |
 
 Wired and wireless changes have independent [30-second windows](../libs/model/settings.mbt). The isolated quick test shortens these windows explicitly. Wired confirmation binds the active LAN address and deadline. A wireless confirmation uses the active deadline. The device rechecks expiry after the radio probe. An HTTP 202 acknowledges admission, and the next snapshot reports the result.
 
-[Confirmed records](../apps/network/store.mbt) are written to a fresh file, synchronized and renamed on the same filesystem. After rename the owner retries the directory flush before publishing success. Restoration and synchronization retries start at 500 ms and double up to 30 seconds. Persistent storage or hardware faults can prevent progress.
+### Interrupted saves
+
+Each [settings record](../apps/network/store.mbt) has its own recovery file. The owner writes and synchronizes the last confirmed settings, including defaults on the first save, as `.prev` before replacing the active file. It synchronizes the replacement and its directory, removes `.prev`, then synchronizes the directory again before reporting success. On restart, a surviving `.prev` takes precedence over a readable replacement. Factory reset removes both records and temporary files.
+
+The [owner](../apps/network/persistence.mbt) reports wired and wireless storage separately in `network.status`. A failed write permits another confirmation of that trial. An unresolved replacement or a failed restoration blocks conflicting writes. The manager continues to serve observations. Retries start at 500 ms and double up to 30 seconds. Once the confirmed network is running again, a disk retry leaves the listeners alone. A reboot during an unresolved save can discard the candidate even after the browser received HTTP 202.
 
 The [system trial](../apps/init/main.mbt) has a separate 90-second limit. Only A and B are [writable system slots](../libs/model/boot.mbt). Recovery can be the running image. Verification and durable readback precede the one-shot boot request. The bootloader retains the confirmed slot until a running trial is confirmed.
 

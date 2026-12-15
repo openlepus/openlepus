@@ -104,6 +104,7 @@ async fn configuration(
   let (status, key) : (Int32, @ui.Message) = match outcome {
     Busy => (409, SettingsBusy)
     ControllerUnavailable => (503, ControllerUnavailable)
+    StorageUnavailable => (503, StorageUnavailable)
     Updating => (409, UpdatePending)
     Reconnect => (409, Reconnect)
     Expired => (409, TrialExpired)

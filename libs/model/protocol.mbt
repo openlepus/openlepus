@@ -94,6 +94,8 @@ pub(all) struct Lease {
 pub(all) struct NetworkSample {
   /// Older or unverifiable observations are read-only.
   controller : ControllerState?
+  /// Absent only on readers of the earlier network snapshot format.
+  storage : StorageStatus?
   /// Only the kind of outstanding work is public. Never include the request.
   wired_request : TrialAction?
   wireless_request : TrialAction?

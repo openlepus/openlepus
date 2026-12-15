@@ -1,4 +1,17 @@
 ///|
+/// The test driver can stop an operation on disposable lab media. The direct
+/// device board has no driver and never reads the lab's control file.
+#derive(Eq)
+priv enum StoreStep {
+  Backup
+  Write
+  Rename
+  Sync
+  Cleanup
+  Restore
+}
+
+///|
 /// Only the network owner reads or replaces these confirmed records.
 priv struct Store[T] {
   root : String
@@ -6,6 +19,7 @@ priv struct Store[T] {
   permission : Int32
   encode : (T) -> String
   decode : (String) -> T raise
+  inject : (async (StoreStep) -> Unit)?
 }
 
 ///|
@@ -14,7 +28,12 @@ let wired_store : Store[@model.Settings] = {
   name: "settings",
   permission: 0o644,
   encode: @model.Settings::encode,
-  decode: @model.Settings::decode,
+  decode: text => {
+    let value = @model.Settings::decode(text)
+    guard value.problem() is None else { fail("invalid wired record") }
+    value
+  },
+  inject: None,
 }
 
 ///|
@@ -23,7 +42,14 @@ let wireless_store : Store[@model.WirelessSettings] = {
   name: "wireless",
   permission: 0o600,
   encode: @model.WirelessSettings::encode,
-  decode: @model.WirelessSettings::decode,
+  decode: text => {
+    let value = @model.WirelessSettings::decode(text)
+    guard value.problem() is None && value.password != "" else {
+      fail("invalid wireless record")
+    }
+    value
+  },
+  inject: None,
 }
 
 ///|
@@ -32,74 +58,105 @@ fn[T] Store::path(self : Store[T]) -> String {
 }
 
 ///|
-async fn[T] Store::read(self : Store[T]) -> T? {
-  guard @fs.exists(self.path()) else { return None }
-  Some((self.decode)(@fs.read_text(self.path())))
+async fn[T] Store::check(self : Store[T], step : StoreStep) -> Unit {
+  if self.inject is Some(inject) {
+    inject(step)
+  }
+}
+
+///|
+/// A surviving .prev always wins, even if the candidate is readable.
+/// Select it without requiring writable media. The loop repairs the primary
+/// after activation, leaving management available on a read-only filesystem.
+async fn[T] Store::read(self : Store[T]) -> (T?, Bool) {
+  let files = @fs.readdir(self.root)
+  let previous = files.contains(self.name + ".prev")
+  guard previous || files.contains(self.name) else { return (None, false) }
+  let path = if previous { self.path() + ".prev" } else { self.path() }
+  (Some((self.decode)(@fs.read_text(path))), previous)
 }
 
 ///|
 async fn[T] Store::reset(self : Store[T]) -> Unit {
-  @fs.remove(self.path() + ".tmp", allow_missing=true)
-  @fs.remove(self.path(), allow_missing=true)
+  for suffix in [".tmp", ".prev", ""] {
+    @fs.remove(self.path() + suffix, allow_missing=true)
+  }
 }
 
 ///|
-/// Before rename, any failure leaves the trial eligible for reconfirmation or
-/// expiry. After rename, retry only the directory flush to avoid rolling back
-/// to a value that no longer matches the file.
-async fn[T] Store::save(self : Store[T], value : T) -> Bool {
-  let tmp = self.path() + ".tmp"
-  let directory = @fs.open(self.root, mode=ReadOnly) catch {
-    err if @async.is_being_cancelled() => raise err
-    _ => return false
-  }
+async fn[T] Store::sync(self : Store[T]) -> Unit {
+  let directory = @fs.open(self.root, mode=ReadOnly)
   defer directory.close()
+  directory.sync()
+}
+
+///|
+async fn[T] Store::stage(self : Store[T], value : T) -> Unit {
+  let tmp = self.path() + ".tmp"
+  @fs.remove(tmp, allow_missing=true)
+  @fs.write_text(
+    tmp,
+    (self.encode)(value),
+    permission=self.permission,
+    create_mode=CreateNew,
+    sync=Full,
+  )
+}
+
+///|
+/// Sync both directory changes. Failure of the second flush still leaves
+/// the save unresolved. Repeating this step never replaces a candidate.
+async fn[T] Store::finish(self : Store[T]) -> Unit {
+  self.check(Sync)
+  self.sync()
+  @fs.remove(self.path() + ".prev", allow_missing=true)
+  self.check(Cleanup)
+  self.sync()
+}
+
+///|
+/// Even the first trial has a confirmed value (the boot defaults). Persist
+/// that value and its name before changing the primary. A failed replacement
+/// can be retried before the original deadline. After replacement retry finish
+/// only, regardless of how much time that takes.
+async fn[T] Store::save(
+  self : Store[T],
+  candidate : T,
+  saved : T,
+) -> @model.StorageState {
+  let path = self.path()
+  let tmp = path + ".tmp"
   try {
-    @fs.remove(tmp, allow_missing=true)
-    @fs.write_text(
-      tmp,
-      (self.encode)(value),
-      permission=self.permission,
-      create_mode=CreateNew,
-      sync=Full,
-    )
-    @fs.rename(tmp, self.path())
+    self.stage(saved)
+    @fs.rename(tmp, path + ".prev")
+    self.check(Backup)
+    self.sync()
+    self.check(Write)
+    self.stage(candidate)
+    self.check(Rename)
+    @fs.rename(tmp, path)
   } catch {
     err if @async.is_being_cancelled() => raise err
     _ => {
       @fs.remove(tmp, allow_missing=true) catch {
         _ => ()
       }
-      return false
+      return WriteFailed
     }
   }
-  @async.retry(ExponentialDelay(initial=500, factor=2.0, maximum=30000), () => {
-    directory.sync()
-  })
-  true
+  self.finish() catch {
+    err if @async.is_being_cancelled() => raise err
+    _ => return SyncPending
+  }
+  Ready
 }
 
 ///|
-async test "failed writes preserve the confirmed record and allow a later save" {
-  @async.with_timeout(3000, () => {
-    let root = @fs.tmpdir(prefix="openlepus-store")
-    defer @fs.remove(root, recursive=true)
-    let store = { ..wired_store, root, }
-    let good = @model.Settings::initial()
-    assert_eq(store.read(), None)
-    assert_true(store.save(good))
-    let next = { ..good, allow_http: false, }
-    let temp = store.path() + ".tmp"
-    @fs.mkdir(temp)
-    @fs.write_text(temp + "/occupied", "test")
-    assert_false(store.save(next))
-    assert_eq(store.read(), Some(good))
-    @fs.remove(temp, recursive=true)
-    assert_true(store.save(next))
-    assert_eq(store.read(), Some(next))
-    @fs.write_text(temp, "interrupted")
-    store.reset()
-    assert_eq(store.read(), None)
-    assert_false(@fs.exists(temp))
-  })
+/// Copy instead of moving the only known-good record. A second interruption
+/// is handled by the same startup rule as the first.
+async fn[T] Store::recover(self : Store[T], saved : T) -> Unit {
+  self.check(Restore)
+  self.stage(saved)
+  @fs.rename(self.path() + ".tmp", self.path())
+  self.finish()
 }

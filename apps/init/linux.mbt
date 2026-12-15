@@ -28,6 +28,18 @@ extern "C" fn read_input(
 extern "C" fn open_readonly(path : Bytes) -> Int32 = "openlepus_open_readonly"
 
 ///|
+#borrow(path)
+extern "C" fn create_file(path : Bytes, mode : Int32) -> Int32 = "creat"
+
+///|
+#borrow(data)
+extern "C" fn write_file(fd : Int32, data : Bytes, size : Int64) -> Int64 = "write"
+
+///|
+#borrow(src, dst)
+extern "C" fn rename_file(src : Bytes, dst : Bytes) -> Int32 = "rename"
+
+///|
 #borrow(buf)
 extern "C" fn read_fd(
   fd : Int32,

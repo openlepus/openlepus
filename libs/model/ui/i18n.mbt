@@ -231,6 +231,8 @@ pub(all) enum Message {
   SettingsLarge
   SettingsBusy
   ControllerUnavailable
+  StorageUnavailable
+  Storage(@model.NetworkKind, @model.StorageState)
   ControllerStale
   ControllerUnknown
   Reconnect
@@ -765,6 +767,48 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
         "settings_busy",
         ("有设置正在应用", "Settings are being applied."),
       )
+    StorageUnavailable =>
+      (
+        "storage_unavailable",
+        (
+          "设置存储暂不可用，请稍后重试。", "Settings storage unavailable. Try again later.",
+        ),
+      )
+    Storage(kind, state) => {
+      let (key, zh, en) = match kind {
+        Wired => ("wired", "有线设置", "Wired settings")
+        Wireless => ("wireless", "无线设置", "Wi-Fi settings")
+      }
+      let message = match state {
+        Ready => ("", "")
+        WriteFailed =>
+          (
+            "\{zh}保存失败。可在试用结束前重新确认。",
+            "\{en} could not be saved. Confirm again before the trial ends.",
+          )
+        SyncPending =>
+          (
+            "\{zh}尚未完成写入，正在重试。",
+            "\{en} have not finished saving. Retrying.",
+          )
+        RestoreFailed =>
+          (
+            "\{zh}恢复失败，正在重试。",
+            "\{en} could not be restored. Retrying.",
+          )
+        Restored =>
+          (
+            "已恢复上次确认的\{zh}。",
+            "\{en} restored to the last confirmed values.",
+          )
+        Unknown =>
+          (
+            "无法确认\{zh}的存储状态。",
+            "\{en} storage status is unknown.",
+          )
+      }
+      ("storage_" + key + "_" + state.code(), message)
+    }
     ControllerUnavailable =>
       (
         "controller_unavailable",

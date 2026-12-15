@@ -210,6 +210,7 @@ fn network_sample() -> @model.NetworkSample {
   {
     controller: Some(Current),
     wired_request: None,
+    storage: None,
     wireless_request: None,
     health: Some([{ service: LanDhcpDns, condition: Ready, repairs: 0UL, }]),
     wireless: None,

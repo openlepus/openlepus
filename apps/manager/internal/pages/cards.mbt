@@ -128,7 +128,10 @@ fn Dashboard::status_bar(self : Dashboard) -> Html {
         ]),
       ]),
       ..if @ui.page_topics(self.cards).contains(Network) {
-        [el(P, attrs=[Id(Controller), Role("status")], [])]
+        [
+          el(P, attrs=[Id(Controller), Role("status")], []),
+          el(P, attrs=[Id(Storage), Role("status")], []),
+        ]
       } else {
         []
       },
