@@ -20,6 +20,7 @@ suite() {
   export OPENLEPUS_TEST_EMULATOR=$label
   qemu-system-aarch64 --version
   sha256sum -c "$manifest"
+  node --test tests/e2e/forwarding.test.mjs
   if [[ $OPENLEPUS_TEST_MODE == quick ]]; then
     node --test --test-concurrency=2 tests/e2e/guest.test.mjs tests/e2e/routing.test.mjs
   else

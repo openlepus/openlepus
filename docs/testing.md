@@ -89,13 +89,46 @@ The [system workflow](../.github/workflows/guest.yml) also offers `full_trials`,
 
 ## Router startup
 
-The [shared lab](../tests/e2e/router-lab.mjs) reports elapsed milliseconds from QEMU launch for a cold boot and from the serial reboot command for a warm boot. The Actions summary includes the router vCPU count and main startup of each [suite](development.md#arm64-suites). Fault injection and partial radio inventories have separate test diagnostics. The browser installation row includes the pre-boot transfer.
+The [shared lab](../tests/e2e/router-lab.mjs) measures cold starts from router QEMU launch and warm starts from the serial reboot command. All elapsed times use one monotonic host clock in milliseconds. QEMU launch approximates power-on in emulation. It includes emulator setup. Warm starts include shutdown and reset.
+
+### First forwarded round trip
+
+The [forwarding test](../tests/e2e/forwarding.test.mjs) starts two [fixed-address peers](../apps/network/forwarding_probe.mbt) on isolated Unix links before starting the router. The client knows its virtual gateway's MAC address and sends a numbered UDP request every 50 ms. The upstream replies only when it sees the expected translated WAN address. The client accepts only the current sequence from the expected endpoint within that interval. A warm start requires a new loss followed by recovery after the new PID 1 appears.
+
+**Use `forwarded` for the first successful round trip.** This measures one existing client's IPv4 path to a controlled origin, including return traffic. It excludes client boot, address acquisition, DNS and browser startup. It cannot establish public Internet access or continuous availability. The sampling interval, guest scheduling and serial delivery affect the result. A late response can push the observation into a later interval.
+
+After [building the guests](#build-the-guests), run the direct Linux check alone. For the complete U-Boot path, first build the [direct image and firmware](firmware.md#embedded-diagnostics-and-direct-upgrades).
+
+```sh
+. tools/lib/build-dir.sh
+export PATH="$build_dir/qemu/bin:$PATH"
+node --test tests/e2e/forwarding.test.mjs
+OPENLEPUS_UBOOT="$build_dir/direct.bin" OPENLEPUS_BOOT_RUNS=20 \
+  node --test tests/e2e/forwarding.test.mjs
+```
+
+Each run uses a new disk and performs one cold start and one reboot. Set `OPENLEPUS_BOOT_RUNS` to 1–100 (default 1) and `OPENLEPUS_ROUTER_CPUS` to 1–4 (default 1). Select EFI with `OPENLEPUS_EFI` and its [matching disk](firmware.md#reproduce-the-tests). Actions measures direct Linux, EFI and U-Boot, including both one and two vCPUs on U-Boot.
+
+| Milestones | What the host observes |
+| --- | --- |
+| `slot`, `kernel-read`, `kernel-verified`, `archive-read`, `archive-verified`, `handoff` | U-Boot starts checking the factory slot, reads and verifies each payload, then announces `booti`. EFI reports slot selection, kernel read and handoff to the stub, which then reads the archive. Direct Linux skips these markers. |
+| `linux`, `unpack`, `initrd`, `init`, `pid1` | First Linux banner, initramfs unpack start, initrd release, kernel invocation of init and PID 1 ready after early mounts and console setup. Other kernel work can overlap unpacking. |
+| `owner`, `ports`, `settings` | The network controller starts. Port discovery and loading confirmed settings or defaults run concurrently. |
+| `wan`, `route`, `lan`, `policy`, `forwarding-enabled` | WAN setup, default route, LAN setup, packet policy and enabling kernel forwarding complete according to the [wired dependencies](architecture.md#router-startup). |
+| `forwarded`, `dhcp-dns`, `https`, `routing` | The independent client sees a reply. The router reports completion of each listener startup and its wired checkpoint. A successful reply can precede that checkpoint. |
+
+Each [summary](../tests/e2e/forwarding-summary.mjs) shows cumulative times and the interval since the latest listed prerequisite. Parallel intervals overlap. Use the raw per-boot diagnostics to compare other pairs. Repeated runs report nearest-rank p50 and p95 **after** computing each interval within its own boot. Below 20 samples p95 is the maximum. A dash marks missing evidence or reversed receipt order across serial streams. Missing required milestones fail the test. Compare repeated runs on the same path, emulator and host under similar load.
+
+### Client and management startup
+
+The existing browser suites start their peers after the wired checkpoint. Their Actions summaries include client and management startup separately. Fault injection and partial radio inventories have separate test diagnostics. The browser installation row includes the pre-boot transfer.
 
 | Milestone | Observation |
 | --- | --- |
 | `pid1` | The kernel has started init. |
 | `http-listener` | The manager announces its listener inside the guest. |
 | `routing` | The [wired activation tasks](architecture.md#router-startup) have completed and the controller has published its first checkpoint. |
+| `client-start`, `discover`, `lease` | Client launch, first DHCP discovery attempt and configured wired lease. The interval from discovery to lease includes retries and client configuration. |
 | `wired-https` | The first authenticated request through the simulated wired client returns 200. This includes client boot and DHCP. Warm boots reuse the client and skip this request. |
 | `dashboard` | Chrome displays fresh subscription data. Cold boots include launching Chrome. Warm boots measure reconnection. |
 | `station-dhcp` | The simulated Wi-Fi station has obtained a lease. Direct Linux verification first exercises a rejected password. |

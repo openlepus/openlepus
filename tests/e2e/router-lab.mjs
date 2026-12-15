@@ -18,10 +18,10 @@ export const images = buildPath(direct ? "direct" : "efi");
 export const browserInstall = direct && process.env.OPENLEPUS_BROWSER_INSTALL;
 const quick = !firmware && process.env.OPENLEPUS_TEST_MODE === "quick";
 
-const routerCpus = process.env.OPENLEPUS_ROUTER_CPUS || "1";
+export const routerCpus = process.env.OPENLEPUS_ROUTER_CPUS || "1";
 assert.match(routerCpus, /^[1-4]$/, "OPENLEPUS_ROUTER_CPUS must be 1 to 4");
 
-const milestones = ["pid1", "http-listener", "routing", "wired-https", "dashboard", "station-dhcp"];
+const milestones = ["pid1", "http-listener", "routing", "client-start", "discover", "lease", "wired-https", "dashboard", "station-dhcp"];
 
 async function reportStartup(phases) {
   if (!process.env.GITHUB_STEP_SUMMARY) return;
@@ -40,7 +40,7 @@ async function reportStartup(phases) {
   await appendFile(process.env.GITHUB_STEP_SUMMARY, rows.join("\n") + "\n\n");
 }
 
-export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cpus = routerCpus} = {}) {
+export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cpus = routerCpus, forwarding, onLine} = {}) {
   const onboard = role === "router" && firmware;
   const args = ["-machine", onboard ? "virt,accel=tcg,acpi=off" : "virt,accel=tcg", "-cpu", "cortex-a57", "-m", onboard ? "512M" : "256M",
     "-nodefaults", "-no-user-config", "-display", "none", "-monitor", "none",
@@ -49,10 +49,13 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
   if (onboard) args.push("-bios", firmware);
   else args.push("-kernel", buildPath("kernel/out/arch/arm64/boot/Image"), "-initrd", role === "router" ? buildPath("admin/router.cpio") : buildPath("lab.cpio"),
     "-append", "console=ttyAMA0 earlycon=pl011,0x09000000 rdinit=/init OPENLEPUS_STATION=verify OPENLEPUS_ROLE=" + role +
+      (forwarding && role !== "router" ? " OPENLEPUS_FORWARDING=1" : "") +
       (quick && role === "router" ? " OPENLEPUS_TRIAL=quick" : "") +
       (radios === undefined ? "" : " mac80211_hwsim.radios=" + radios));
   for (const [name, mac] of links) {
-    const server = role === "router" ? "on" : "off";
+    // For time to first forwarding, both peers listen before the router boots.
+    const listen = forwarding ? role !== "router" : role === "router";
+    const server = listen ? "on" : "off";
     args.push("-netdev", `stream,id=${name},server=${server},addr.type=unix,addr.path=${dir}/${name}`,
       "-device", `virtio-net-device,netdev=${name},mac=52:54:00:00:${mac}`);
   }
@@ -72,7 +75,7 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
   const phases = new Map([[phase, marks]]);
   if (startup) t.after(() => reportStartup(phases));
   function mark(name) {
-    if (role !== "router" || marks.has(name)) return;
+    if (forwarding || role !== "router" || marks.has(name)) return;
     const ms = Math.round(performance.now() - started);
     marks.set(name, ms);
     t.diagnostic(`router ${phase} ${name} ${ms} ms`);
@@ -84,6 +87,7 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
     }
   }
   let started = performance.now();
+  if (role === "router") forwarding?.begin("cold", started);
   const vm = spawn("qemu-system-aarch64", args, { stdio: ["pipe", "pipe", "inherit"] });
   const closed = once(vm, "close");
   async function stop() {
@@ -96,6 +100,8 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
   const tail = [];
   serial.on("line", line => {
     // Timestamp receipt, independent of how far the test has read the serial queue.
+    forwarding?.observe(role, line, performance.now());
+    onLine?.(line);
     if (line === "init: ready pid=1") mark("pid1");
     if (startup && /^init: started pid=\d+$/.test(line)) managerStarts++;
     if (line.startsWith("OpenLepus OS  http://")) mark("http-listener");
@@ -130,6 +136,7 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
         marks = new Map();
         phases.set(phase, marks);
         started = performance.now();
+        forwarding?.begin(phase, started);
       }
       vm.stdin.write(command + "\n");
     },
@@ -160,7 +167,18 @@ export async function connectLab(t, dir, router) {
   // trial. Start both peers now and consume the queued radio events afterward.
   const upstream = boot(t, dir, "upstream", [["wan","01:02"]]);
   const port = await loopbackPort();
-  const client = boot(t, dir, "client", [["lan","02:02"]], port);
+  let acquiring = true;
+  router.mark("client-start");
+  const client = boot(t, dir, "client", [["lan","02:02"]], port, {
+    onLine(line) {
+      if (!acquiring) return;
+      if (line.includes("udhcpc: broadcasting discover")) router.mark("discover");
+      if (line.startsWith("lease=")) {
+        router.mark("lease");
+        acquiring = false;
+      }
+    },
+  });
   const lease = await client.expect(/lease=10\.42\.0\.1(?:[0-4]\d|50) mask=255\.255\.255\.0 gateway=10\.42\.0\.1 dns=10\.42\.0\.1$/);
   t.diagnostic(lease[0]);
   await client.expect(/^relay ready$/);

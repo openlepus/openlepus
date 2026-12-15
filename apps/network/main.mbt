@@ -80,12 +80,18 @@ async fn main {
   match @env.args().get(1) {
     Some("bound" | "renew") => bound()
     Some(_) => ()
-    None =>
+    None => {
+      let measure = @env.get_env_var("OPENLEPUS_FORWARDING") == Some("1") &&
+        @env.get_env_var("OPENLEPUS_STATION") == Some("verify") &&
+        @env.get_env_var("OPENLEPUS_SLOT") is None
       match @env.get_env_var("OPENLEPUS_ROLE") {
+        Some("upstream") if measure => forwarding_upstream()
+        Some("client") if measure => forwarding_client()
         Some("upstream") => upstream()
         Some("client") => client()
         Some("router") => router()
         _ => fail("missing role")
       }
+    }
   }
 }
