@@ -15,7 +15,7 @@ fn Wired::wired_checks(self : Wired) -> Checks[@model.Settings] {
     resources: [
       (
         LanDhcpDns,
-        @control.Reconciler(observe=_ => Daemon::LanDns.status(), repair=s => {
+        @control.Reconciler(observe=s => Daemon::LanDns.dns_status(s.lan), repair=s => {
           self.start_lan_dns(s)
         }),
       ),
@@ -47,9 +47,16 @@ fn wireless_checks() -> Checks[@model.WirelessSettings] {
     resources: [
       (
         WirelessDhcpDns,
-        @control.Reconciler(observe=_ => Daemon::RadioDns.status(), repair=_ => {
-          start_wireless_dns()
-        }),
+        @control.Reconciler(
+          observe=s => {
+            if s.enabled {
+              Daemon::RadioDns.dns_status("10.43.0.1")
+            } else {
+              Disabled
+            }
+          },
+          repair=_ => start_wireless_dns(),
+        ),
       ),
       (
         AccessPoint,
@@ -74,26 +81,38 @@ async fn[T] Checks::sample(
     for (_, controller) in self.resources {
       controller.invalidate()
     }
+    self.previous = Some([])
     return []
   }
   let tasks : Array[async () -> @model.ServiceStatus] = []
-  for (service, controller) in self.resources {
+  for i, (service, controller) in self.resources {
     tasks.push(() => {
-      let condition = controller.check(desired)
-      { service, condition, repairs: controller.repairs(), }
+      guard controller.poll(desired) is Some(condition) else {
+        guard self.previous is Some(statuses) && i < statuses.length() else {
+          fail("missing service observation")
+        }
+        return statuses[i]
+      }
+      let at = Some(@metrics.uptime_seconds()) catch {
+        err if @async.is_being_cancelled() => raise err
+        _ => None
+      }
+      { service, condition, at, repairs: controller.repairs(), }
     })
   }
-  match self.kind {
+  let health = match self.kind {
     Wired => @async.all(tasks)
     Wireless => @async.all(tasks, max_concurrency=1)
   }
+  self.previous = Some(health)
+  health
 }
 
 ///|
 async fn[T] Checks::run(self : Checks[T], trial : @service.Trial[T]) -> Unit {
+  let previous = self.previous
   let health = self.sample(trial)
-  if self.previous != Some(health) {
+  if previous != Some(health) {
     @router.publish(Health(self.kind, health))
-    self.previous = Some(health)
   }
 }

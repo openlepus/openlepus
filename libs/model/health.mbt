@@ -12,7 +12,9 @@ pub(all) enum ControllerState {
 #derive(Eq, Debug, ToJson, FromJson)
 pub(all) enum Condition {
   Ready
+  Disabled
   Drifted
+  TimedOut
   Unknown
 }
 
@@ -33,6 +35,8 @@ pub(all) enum NetworkService {
 pub(all) struct ServiceStatus {
   service : NetworkService
   condition : Condition
+  /// Seconds since boot at the last completed check, including failed checks.
+  at : UInt64?
   /// Successful corrective actions since this controller started.
   repairs : UInt64
 }

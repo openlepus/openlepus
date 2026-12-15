@@ -12,6 +12,15 @@ fn Wired::dns_records(self : Wired) -> Array[String] {
 }
 
 ///|
+fn Daemon::dns_marker(self : Daemon) -> String {
+  if self is RadioDns {
+    "wireless"
+  } else {
+    "wired"
+  }
+}
+
+///|
 /// One non-overlapping instance per LAN.
 async fn start_dns(
   interface : String,
@@ -26,6 +35,7 @@ async fn start_dns(
     "/dev/null",
     "--no-resolv",
     "--no-hosts",
+    "--txt-record=ready.openlepus.test," + daemon.dns_marker(),
     "--interface=" + interface,
     "--bind-interfaces",
     "--user=nobody",
@@ -65,4 +75,19 @@ async fn start_wireless_dns() -> Unit {
     RadioDns,
     lab_dns_records(),
   )
+}
+
+///|
+/// The subnet was not checked while its interface was down. Re-establish
+/// this prerequisite during activation, outside the periodic repair count.
+async fn resume_wireless_dns() -> Unit {
+  let current = Daemon::RadioDns.dns_status("10.43.0.1")
+  if current == Ready {
+    return
+  }
+  guard current == Drifted else { fail("wireless DNS unavailable") }
+  start_wireless_dns()
+  guard Daemon::RadioDns.dns_status("10.43.0.1") == Ready else {
+    fail("wireless DNS not ready")
+  }
 }

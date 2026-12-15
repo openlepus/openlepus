@@ -72,6 +72,34 @@ async test "a failed probe cannot issue a repair" {
 }
 
 ///|
+async test "a later healthy observation does not credit an unverified repair" {
+  let now = Ref(0L)
+  let mut condition : @model.Condition = Drifted
+  let mut starts = 0
+  let controller = @control.Reconciler(
+    observe=(_ : Unit) => condition,
+    repair=_ => {
+      starts += 1
+      condition = TimedOut
+    },
+    clock_ms=() => now.val,
+  )
+  assert_eq(controller.poll(()), Some(TimedOut))
+  assert_eq(controller.repairs(), 0UL)
+  now.val = 1999L
+  assert_eq(controller.poll(()), None)
+  now.val = 2000L
+  assert_eq(controller.poll(()), Some(TimedOut))
+  condition = Ready
+  now.val = 5999L
+  assert_eq(controller.poll(()), None)
+  now.val = 6000L
+  assert_eq(controller.poll(()), Some(Ready))
+  assert_eq(starts, 1)
+  assert_eq(controller.repairs(), 0UL)
+}
+
+///|
 async test "a timeout releases the owner, and a clock reset cannot stall the next probe" {
   let now = Ref(100000L)
   let blocked = Ref(true)

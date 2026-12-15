@@ -66,7 +66,9 @@ pub fn Command::encode(Self) -> String
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) enum Condition {
   Ready
+  Disabled
   Drifted
+  TimedOut
   Unknown
 }
 
@@ -233,6 +235,7 @@ pub(all) enum Reachability {
 pub(all) struct ServiceStatus {
   service : NetworkService
   condition : Condition
+  at : UInt64?
   repairs : UInt64
 }
 

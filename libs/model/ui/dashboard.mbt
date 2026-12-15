@@ -136,14 +136,31 @@ pub fn AddressField::value(self : AddressField, s : @model.Settings) -> String {
 pub fn Locale::service_notices(
   self : Locale,
   health : Array[@model.ServiceStatus]?,
+  sampled_at~ : UInt64,
+  uptime~ : UInt64,
 ) -> String {
   guard health is Some(services) else { return "" }
   let warnings = []
   for status in services {
     let name = self.text(Service(status.service))
+    guard status.at is Some(at) && at <= sampled_at else {
+      warnings.push(self.text(ServiceUnknown(name~)))
+      continue
+    }
+    let age = sampled_at.max(uptime) - at
+    if age >= (if status.service == Forwarding { 24UL } else { 6UL }) {
+      warnings.push(self.text(ServiceStale(name~)))
+      continue
+    }
     match status.condition {
-      Ready => ()
+      Ready | Disabled => ()
       Drifted => warnings.push(self.text(ServiceDrifted(name~)))
+      TimedOut =>
+        match status.service {
+          LanDhcpDns => warnings.push(self.text(DnsTimeout(Wired)))
+          WirelessDhcpDns => warnings.push(self.text(DnsTimeout(Wireless)))
+          _ => warnings.push(self.text(ServiceUnknown(name~)))
+        }
       Unknown => warnings.push(self.text(ServiceUnknown(name~)))
     }
   }

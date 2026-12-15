@@ -262,6 +262,31 @@ test("a live connection can carry stale controller readings", async t => {
   const browser = await chromium.launch({channel:"chrome"});
   t.after(() => browser.close());
   for (const lang of ["zh-CN", "en"]) {
+    await t.test(lang + " distinguishes stale local checks from a stale controller", async t => {
+      const {page, network, tick, push, resume} = await dashboard(t, browser, lang);
+      const warning = page.locator("#service-health");
+      network.health = [{service:"LanDhcpDns", condition:"Ready", at:"100", repairs:"0"}];
+      tick(105);
+      await page.locator("#wan-link[data-state=up]").waitFor();
+      assert.equal(await warning.textContent(), "");
+      tick(106);
+      await warning.filter({hasText:lang === "en" ? /last check for Wired DHCP and DNS is stale/ : /有线 DHCP 和 DNS 的检查结果已过期/}).waitFor();
+      assert(await page.locator("#apply").isEnabled());
+      assert(await page.locator("#controller").isHidden());
+      network.controller = "Stale";
+      push();
+      await page.locator("#controller[data-state=stale]").waitFor();
+      assert.equal(await warning.textContent(), "");
+      network.controller = "Current";
+      network.health[0].at = "106";
+      resume();
+      // The observation is still ahead of the last network sample.
+      await warning.filter({hasText:lang === "en" ? /Could not check/ : /暂时无法确认/}).waitFor();
+      network.evidence.sampled_at = "106";
+      push();
+      await page.locator("#apply:enabled").waitFor({state:"attached"});
+      await warning.filter({hasText:/^$/}).waitFor({state:"attached"});
+    });
     await t.test(lang + " recovers a trial first seen while the controller was unavailable", async t => {
       const {page, network, tick, resume} = await dashboard(t, browser, lang);
       network.controller = "Stale";

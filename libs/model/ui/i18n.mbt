@@ -64,6 +64,8 @@ pub(all) enum Message {
   Service(@model.NetworkService)
   ServiceDrifted(name~ : String)
   ServiceUnknown(name~ : String)
+  DnsTimeout(@model.NetworkKind)
+  ServiceStale(name~ : String)
   Theme
   Help
   Device
@@ -269,6 +271,24 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
       (
         "service_unknown",
         ("暂时无法确认\{name}的状态。", "Could not check \{name}."),
+      )
+    DnsTimeout(Wired) =>
+      (
+        "wired_dns_timeout",
+        ("有线 DNS 检查超时。", "The wired DNS check timed out."),
+      )
+    DnsTimeout(Wireless) =>
+      (
+        "wifi_dns_timeout",
+        ("无线 DNS 检查超时。", "The wireless DNS check timed out."),
+      )
+    ServiceStale(name~) =>
+      (
+        "service_stale",
+        (
+          "\{name} 的检查结果已过期。",
+          "The last check for \{name} is stale.",
+        ),
       )
     Theme => ("theme", ("切换深色模式", "Toggle dark mode"))
     Help => ("help", ("看板说明", "Dashboard help"))

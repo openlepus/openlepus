@@ -67,6 +67,13 @@ fn command(line : StringView, pid : Int32, test_owner : Int32) -> Action? {
     "hold-activation"
     | "hold-rollback"
     | "owner-status"
+    | "pause-lan-dns"
+    | "resume-lan-dns"
+    | "hide-lan-pid"
+    | "restore-lan-pid"
+    | "stop-lan-dns"
+    | "stop-radio-dns"
+    | "dns-status"
     | "hold-radio"
     | "clear-radio" if test_owner > 1 && verification_guest() => {
       let path = match line {

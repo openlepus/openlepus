@@ -114,6 +114,7 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
   }
   let gateway_ping = live.gateway(settings.gateway)
   let (leases, wired_dhcp_epoch) = live.lease_table()
+  let health = live.health()
   let observations : @model.NetworkEvidence = {
     sampled_at: @metrics.uptime_seconds(),
     gateway_ping,
@@ -138,7 +139,7 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
     storage: Some(live.storage()),
     wired_request: wired.queued(deadline),
     wireless_request,
-    health: live.health(),
+    health,
     wireless: radio,
     release: if slot() is Some(_) {
       Some(@fs.read_text("/etc/release").trim().to_owned())

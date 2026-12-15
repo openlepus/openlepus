@@ -28,6 +28,7 @@ async fn apply_radio(
   settings : @model.WirelessSettings,
   verify~ : Bool = false,
   delay_station~ : Bool = false,
+  was_disabled~ : Bool = false,
 ) -> Unit {
   guard settings.problem() is None && settings.password != "" else {
     fail("invalid wireless settings")
@@ -35,6 +36,11 @@ async fn apply_radio(
   stop_radio()
   if settings.enabled {
     start_ap(settings.ssid, settings.password)
+    // hostapd has brought wlan0 up and reported ENABLED. Only now can
+    // a local transaction verify the listener before the station joins.
+    if was_disabled {
+      resume_wireless_dns()
+    }
     // In the isolated verification guest, let the simulated station arrive
     // later than one controller timeout, within the normal radio budget.
     if delay_station {
@@ -131,7 +137,9 @@ async fn wireless(window : Int32, restarting : Bool) -> Unit {
     interrupted,
   )
   async fn reapply(value : @model.WirelessSettings) -> Unit {
-    @async.with_timeout(RADIO_APPLY_MS, () => apply_radio(value))
+    @async.with_timeout(RADIO_APPLY_MS, () => {
+      apply_radio(value, was_disabled=!owner.trial.status().0.enabled)
+    })
   }
   @router.publish(Storage(Wireless, owner.state))
   apply_radio(initial, verify~)
@@ -185,7 +193,11 @@ async fn wireless(window : Int32, restarting : Bool) -> Unit {
       }
       try {
         @async.with_timeout(RADIO_APPLY_MS, () => {
-          apply_radio(candidate, delay_station=verify)
+          apply_radio(
+            candidate,
+            delay_station=verify,
+            was_disabled=!saved.enabled,
+          )
         })
         if verification() {
           lab_control(Activation)

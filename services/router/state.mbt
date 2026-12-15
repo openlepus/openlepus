@@ -131,6 +131,8 @@ async fn State::publish(self : State, event : Event) -> Unit {
     Gateway(ping) => Event::Gateway({ ..ping, at: 0UL, })
     Wireless(status, observation) =>
       Wireless(status, { ..observation, at: 0UL, })
+    Health(kind, values) =>
+      Health(kind, values.map(status => { ..status, at: None, }))
     _ => return
   }
   if self.observations.get(record) != Some(value) {
@@ -185,8 +187,6 @@ async fn State::watcher(self : State) -> @fs.Watcher {
     Active,
     ObservationChanged,
     Ports,
-    WiredHealth,
-    WirelessHealth,
     WiredStorage,
     WirelessStorage,
     Leases,

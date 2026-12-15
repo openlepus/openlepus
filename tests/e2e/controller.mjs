@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
-import { admin, boot, connectLab, localizedError, networkOnReload } from "./router-lab.mjs";
+import {
+  admin, boot, connectLab, localizedError, networkOnReload, secondAdmin, subscriptionOnReload,
+} from "./router-lab.mjs";
 
 async function singleOwners(router) {
   router.send("owner-status");
@@ -145,4 +147,128 @@ export async function interruptedTrials(t) {
   await rejectOld(page, priorBoot, current);
   await confirm();
   assert.deepEqual((await networkOnReload(page)).settings, next);
+}
+
+// PID evidence comes from the isolated verification guest. Public frames
+// contain service state, observation time and repair count only.
+async function dnsCommand(router, name) {
+  router.send(name);
+  await router.expect(new RegExp("^init: " + name + "$"));
+  if (name === "dns-status") {
+    const [, lan, radio, proxy, ap, station] = await router.expect(
+      /^owner: pids lan-dns=(\d+) radio-dns=(\d+) proxy=(\d+) ap=(\d+) station=(\d+)$/,
+    );
+    return {lan, radio, proxy, ap, station};
+  }
+  await router.expect(new RegExp("^owner: " + name + "$"));
+}
+
+function healthOf(network, service) {
+  return network.health?.find(s => s.service === service);
+}
+
+async function observeDns(page, lan = "Ready", radio = "Ready") {
+  const {socket, data} = await subscriptionOnReload(page);
+  const after = BigInt(data["network.status"].evidence.sampled_at);
+  const {payload} = await socket.waitForEvent("framereceived", {
+    timeout:45000,
+    predicate({payload}) {
+      const net = JSON.parse(payload).data?.["network.status"];
+      if (!net) return false;
+      const current = (service, condition) => {
+        const item = healthOf(net, service);
+        return item?.condition === condition && BigInt(item.at) > after;
+      };
+      return current("LanDhcpDns", lan) && current("WirelessDhcpDns", radio);
+    },
+  });
+  const network = JSON.parse(payload).data["network.status"];
+  assert.equal(network.controller, "Current");
+  for (const item of network.health) {
+    assert.deepEqual(Object.keys(item).sort(), ["at","condition","repairs","service"]);
+    assert.match(item.at, /^\d+$/);
+    assert(BigInt(item.at) <= BigInt(network.evidence.sampled_at));
+  }
+  return network;
+}
+
+export async function serviceReadiness(t) {
+  const dir = await mkdtemp("/tmp/openlepus-health-");
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const router = boot(t, dir, "router", [["wan","01:01"],["lan","02:01"]]);
+  const {upstream, client, page, translated} = await connectLab(t, dir, router);
+  const en = await secondAdmin(page);
+  const baseline = await observeDns(en);
+  const initial = await dnsCommand(router, "dns-status");
+  for (const pid of Object.values(initial)) assert(Number(pid) > 1);
+  const count = (net, service) => BigInt(healthOf(net, service).repairs);
+  function verify(net, repaired = []) {
+    assert.deepEqual(net.settings, baseline.settings);
+    assert.equal(net.wireless.ssid, baseline.wireless.ssid);
+    assert.deepEqual(net.storage, baseline.storage);
+    for (const {service} of baseline.health) {
+      const delta = repaired.includes(service) ? 1n : 0n;
+      assert.equal(count(net, service), count(baseline, service) + delta, service);
+    }
+  }
+  for (const [pause, resume, condition, zh, english] of [
+    ["pause-lan-dns", "resume-lan-dns", "TimedOut", /有线 DNS 检查超时/, /wired DNS check timed out/],
+    ["hide-lan-pid", "restore-lan-pid", "Unknown", /暂时无法确认有线 DHCP 和 DNS/, /Could not check Wired DHCP and DNS/],
+  ]) {
+    await dnsCommand(router, pause);
+    verify(await observeDns(en, condition));
+    await page.locator("#service-health").filter({hasText:zh}).waitFor();
+    await en.locator("#service-health").filter({hasText:english}).waitFor();
+    assert(await page.locator("#apply").isEnabled());
+    await dnsCommand(router, resume);
+    verify(await observeDns(en));
+    assert.deepEqual(await dnsCommand(router, "dns-status"), initial);
+    await client.live(translated);
+    t.diagnostic(condition + " left the service running without a repair");
+  }
+
+  // Require a fresh check on each subnet after loss of the entire upstream.
+  upstream.send("poweroff");
+  await page.locator("#wan-link[data-state=down]").waitFor();
+  verify(await observeDns(en));
+  assert.deepEqual(await dnsCommand(router, "dns-status"), initial);
+  let before = initial;
+  const repaired = [];
+  for (const [role, service] of [["lan", "LanDhcpDns"], ["radio", "WirelessDhcpDns"]]) {
+    await dnsCommand(router, "stop-" + role + "-dns");
+    repaired.push(service);
+    verify(await observeDns(en), repaired);
+    const after = await dnsCommand(router, "dns-status");
+    assert(Number(after[role]) > 1);
+    assert.notEqual(after[role], before[role]);
+    assert.deepEqual(after, {...before, [role]:after[role]});
+    await singleOwners(router);
+    before = after;
+    t.diagnostic(service + " recovered independently during upstream loss");
+  }
+  // A healthy follow-up probe cannot count the same recovery twice.
+  verify(await observeDns(en), repaired);
+  assert.equal(await page.locator("#service-health").textContent(), "");
+  await accepted(page, "wireless", {enabled:false, ssid:baseline.wireless.ssid, password:""});
+  await page.locator("#wifi-confirm:enabled").click();
+  await page.locator("#wifi-result").filter({hasText:"无线设置已保存"}).waitFor();
+  const disabled = await observeDns(en, "Ready", "Disabled");
+  assert.equal(disabled.wireless.enabled, false);
+  assert.equal(await en.locator("#service-health").textContent(), "");
+
+  // A service lost while the AP is off stays off. Enabling the radio again
+  // needs DHCP before the station can finish joining the confirmed network.
+  await dnsCommand(router, "stop-radio-dns");
+  const off = await observeDns(en, "Ready", "Disabled");
+  assert.equal(count(off, "WirelessDhcpDns"), count(disabled, "WirelessDhcpDns"));
+  assert.equal((await dnsCommand(router, "dns-status")).radio, "0");
+  await accepted(page, "wireless", {enabled:true, ssid:baseline.wireless.ssid, password:""});
+  await page.locator("#wifi-confirm:enabled").click({timeout:40000});
+  await router.expect(/^station DHCP ready$/);
+  await page.locator("#wifi-result").filter({hasText:"无线设置已保存"}).waitFor();
+  const enabled = await observeDns(en);
+  assert.equal(enabled.wireless.stations.length, 1);
+  assert.deepEqual(enabled.settings, baseline.settings);
+  assert.equal(count(enabled, "WirelessDhcpDns"), count(off, "WirelessDhcpDns"));
+  await singleOwners(router);
 }
