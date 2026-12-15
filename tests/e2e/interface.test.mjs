@@ -32,12 +32,13 @@ test("Rescue reads the upload response without another animation frame", {timeou
 
 // Load the generated system page and real Wasm client. No request reaches
 // a router. Deterministic observations keep the clock independent of Chrome.
-async function dashboard(t, browser, language, {radioOnly = false} = {}) {
+async function dashboard(t, browser, language, {radioOnly = false, fixedTime} = {}) {
   const origin = "http://127.0.0.1";
   const page = await browser.newPage({
-    locale: language, viewport: {width: 390, height: 844},
+    locale: language, timezoneId: "Asia/Shanghai", viewport: {width: 390, height: 844},
     hasTouch: true, reducedMotion: "reduce", serviceWorkers: "block",
   });
+  if (fixedTime) await page.clock.setFixedTime(fixedTime);
   page.setDefaultTimeout(5000);
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
@@ -477,9 +478,20 @@ test("phone layout, live inspection, trials and independent drafts", async t => 
   });
   for (const lang of ["zh-CN", "en"]) {
     await t.test(lang, {timeout:20000}, async t => {
+      // Browser receipt time is independent of device uptime and trial deadlines.
+      const fixedTime = Date.parse("2026-01-01T08:20:59+08:00");
       const {page, network, topics, push, tick, memoryRemoved, interrupt, resume} =
-        await dashboard(t, browser, lang);
-      const plot = page.locator("#traffic-plot");
+        await dashboard(t, browser, lang, {fixedTime});
+      const en = lang === "en";
+      const plot = page.getByRole("slider", {
+        name:en ? "Inspect traffic samples" : "查看流量采样", exact:true,
+      });
+      const when = page.locator("#traffic-when");
+      const readout = async (time, value) => {
+        const reading = en ? `Download ${value} Mbit/s · Upload 0 bit/s` :
+          `下载 ${value} Mbit/s · 上传 0 bit/s`;
+        assert.equal(await plot.getAttribute("aria-valuetext"), time + " · " + reading);
+      };
       const rate = page.locator("#download-rate");
       assert.equal(await rate.textContent(), "—");
       assert(await page.locator("#traffic-pause").isDisabled());
@@ -488,8 +500,12 @@ test("phone layout, live inspection, trials and independent drafts", async t => 
         address:"10.42.0." + (110+i), mac:"02:00:00:00:00:0" + i, expires:"4700",
       }));
       tick(101);
+      await page.locator("#traffic-plot[data-points='1']").waitFor();
+      await page.clock.setFixedTime(fixedTime + 1000);
       tick(102);
       await page.locator("#traffic-plot[data-points='2']").waitFor();
+      await readout("08:21:00", "2.00");
+      assert.equal(await when.textContent(), en ? "Now" : "现在");
       assert.equal(await rate.textContent(), "2.00");
       assert.equal(await page.locator("#upload-rate").textContent(), "0");
       assert.equal(await page.locator("#leases li:visible").count(), 3);
@@ -521,6 +537,8 @@ test("phone layout, live inspection, trials and independent drafts", async t => 
       assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
       await plot.tap({position:{x:1,y:30}});
       assert.equal(await rate.textContent(), "1.00");
+      await readout("08:20:59", "1.00");
+      assert.equal(await when.textContent(), en ? "Paused · 08:20:59" : "已暂停 · 08:20:59");
       const frozen = await page.locator("#download-line").getAttribute("d");
       const disclosure = (button, section) => page.getByRole("button", {
         name:button + " " + section, exact:true,
@@ -533,6 +551,7 @@ test("phone layout, live inspection, trials and independent drafts", async t => 
       await draft.fill("Unsubmitted");
       const cell = await page.locator("#leases strong").first().elementHandle();
       network.deadline = 130;
+      await page.clock.setFixedTime(fixedTime + 2000);
       tick(103);
       await page.locator("#wired-review").waitFor();
       assert.match(await page.locator("#wired-remaining").textContent(), /^27 /);
@@ -540,11 +559,13 @@ test("phone layout, live inspection, trials and independent drafts", async t => 
       assert(await draft.evaluate(input => document.activeElement === input));
       assert(await cell.evaluate(node => node.isConnected));
       assert.equal(await rate.textContent(), "1.00");
+      await readout("08:20:59", "1.00");
       assert.equal(await page.locator("#download-line").getAttribute("d"), frozen);
       await plot.press("End");
       assert.equal(await rate.textContent(), "2.00");
       await plot.press("Escape");
       assert.equal(await rate.textContent(), "3.00");
+      await readout("08:21:01", "3.00");
       await page.locator("#wired-review").click();
       assert(await page.locator("#confirm").evaluate(input =>
         document.activeElement === input && input.getBoundingClientRect().top >=
@@ -581,14 +602,17 @@ test("phone layout, live inspection, trials and independent drafts", async t => 
       assert.equal(await rate.textContent(), "1.00");
       await plot.press("Escape");
       assert.equal(await rate.textContent(), "3.00");
+      assert.equal(await when.textContent(), en ? "Last reading" : "上次观测");
       await draft.focus();
       resume();
       await page.locator("#write-progress").waitFor();
       tick(104);
       await page.locator("#traffic-plot[data-points='4']").waitFor();
       assert.equal(await rate.textContent(), "4.00");
-      const line = await page.locator("#download-line").getAttribute("d");
-      assert.equal(line.match(/M/g).length, 2);
+      for (const id of ["download-line", "upload-line", "download-area", "upload-area"]) {
+        const path = await page.locator("#" + id).getAttribute("d");
+        assert.equal(path.match(/M/g).length, 2, id);
+      }
       push({"system.maintenance":"Idle"});
       await page.locator("#wifi-apply:enabled").waitFor();
       assert(await page.locator("#write-progress").isHidden());
