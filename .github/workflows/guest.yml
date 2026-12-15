@@ -24,6 +24,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   guest:
     runs-on: ubuntu-24.04
@@ -45,7 +49,7 @@ jobs:
           mode=quick
           if [[ "$COMPARE" == true ]] || { [[ "$GITHUB_EVENT_NAME" == pull_request ]] && ! git diff --quiet -G 'qemu-system-arm_' HEAD^ HEAD -- tools/qemu.sha256; }; then
             mode=compare
-          elif [[ "$FULL" == true ]]; then
+          elif [[ "$GITHUB_EVENT_NAME" == push || "$FULL" == true ]]; then
             mode=full
           fi
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
@@ -113,7 +117,7 @@ jobs:
         run: npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
       - name: Package isolated network lab
         run: tools/lab.sh
-      - name: Verify ARM64 guests and isolated routing
+      - name: Verify ARM64 guests and isolated routing (${{ steps.mode.outputs.mode }})
         env:
           MODE: ${{ steps.mode.outputs.mode }}
         run: |

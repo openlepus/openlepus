@@ -59,6 +59,8 @@ tools/system-tests.sh
 
 The quick run executes the [guest checks](../tests/e2e/guest.test.mjs) and [routing checks](../tests/e2e/routing.test.mjs) concurrently. Only the verification guest uses shorter confirmation windows of 15 seconds for wired settings and 6 seconds for Wi-Fi. The full run executes both suites in sequence with the usual 30-second windows. Each checks image hashes before and after the tests and uses temporary disks.
 
+[GitHub Actions](development.md#local-feedback-and-github-actions) runs the quick suite on ordinary code pull requests and the full suite on code pushes to `main`. The guest step names the selected mode. A pull request that changes the pinned QEMU package uses comparison mode instead.
+
 The suites cover 256 and 512 MiB guests, live subscriptions, service and guest restarts, DHCP, DNS, forwarding, management isolation, configuration trials, persistence and operation during an upstream outage. Chrome checks all five [service observations](control-plane.md#what-a-controller-can-repair) in WebSocket frames. During a wired trial, the two radio observations remain available while wired checks pause.
 
 The [Chrome interface tests](../tests/e2e/interface.test.mjs) supply timed snapshots to the real Wasm client. They advance the device clock across a lease expiry, remove a station while retaining its address record and compare a successful empty query with an unavailable one. They also cover older snapshots, reconnects and the six-second [observation limit](reactivity.md#network-observations).

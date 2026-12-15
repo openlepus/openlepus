@@ -30,6 +30,8 @@ Reuse metric definitions, including units, sampling windows and missing-data sem
 
 ## Verification
 
-Run formatting, checks and relevant tests. Verify shared code on Native and Wasm-GC and inspect generated interfaces. Check browser behavior in Chrome. Use only isolated lab networks, loopback port forwarding and disposable virtual media. Never change the host's network configuration.
+Run focused checks locally, then push the branch and use [GitHub Actions](docs/development.md#local-feedback-and-github-actions) for integration and regression coverage. Inspect generated interfaces. Count passing checks on the latest revision toward verification, including Native, Wasm-GC, Chrome and ARM64 guests. Repeat a suite locally when investigating a failure or filling a coverage gap.
+
+Use only isolated lab networks, loopback port forwarding and disposable virtual media. Never change the host's network configuration.
 
 Check local links and whitespace in new and existing documentation. Test commands before documenting them. Report the checks performed and any remaining gaps, distinguishing host execution, emulation and hardware.
