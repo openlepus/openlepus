@@ -7,6 +7,7 @@
 
 <p align="center">
   <a href="https://coveralls.io/github/openlepus/openlepus?branch=main"><img src="https://coveralls.io/repos/github/openlepus/openlepus/badge.svg?branch=main" alt="main 分支的 MoonBit 行覆盖率"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-blue" alt="Apache 2.0 许可证"></a>
 </p>
 
 <p align="center"><a href="README.md">English</a> · 简体中文</p>
@@ -46,3 +47,7 @@ OpenLepus 是一款家用路由器操作系统。路由器服务和实时 Web �
 
 - [本地开发与只读演示](docs/development.md) · [虚拟路由器与整机测试](docs/testing.md) · [固件与恢复](docs/firmware.md)
 - [系统架构](docs/architecture.md) · [设备控制面](docs/control-plane.md) · [响应式 Web](docs/reactivity.md) · [Web 界面设计规范](docs/interface.md) · [国际化与本地化](docs/i18n.md)
+
+## 许可证
+
+除另有说明外，OpenLepus 的源代码和文档采用 [Apache License 2.0](LICENSE)。U-Boot 的[介质检查命令](platform/uboot/olmedia.c)和 [Rescue 补丁新增的汇编代码](platform/uboot/rescue.patch)均标有 `GPL-2.0+`。系统镜像中的第三方组件沿用各自的许可证。
