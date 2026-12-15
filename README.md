@@ -17,11 +17,13 @@ The router keeps the network running independently of the dashboard. For example
 
 **Verified in emulation.** The first prototype demonstrated wired forwarding, simulated Wi-Fi, network rollback, system updates and pre-boot recovery in ARM64 QEMU. The lab uses a controlled upstream. Physical hardware and public internet access remain untested. Use the images only with disposable virtual disks. Do not flash them to a router.
 
-**Current work focuses on the network overview.** The virtual router shows WAN download and upload rates, gateway reachability, wired DHCP leases and Wi-Fi associations. A gateway reply only verifies the next hop. A DHCP lease may remain after a device disconnects.
+**Reading the network overview.** The virtual router shows WAN download and upload rates alongside the gateway address and the age of the last ping. A reply verifies reachability to that next hop only. Internet access remains unverified.
+
+The dashboard lists wired DHCP leases separately from current Wi-Fi associations. A lease can outlast a connection. The wireless summary distinguishes a missing radio, disabled Wi-Fi and an unavailable reading, even with the settings editor closed.
 
 If the [network controller stops responding](docs/control-plane.md#what-the-dashboard-can-verify), the dashboard marks its last readings and disables changes. You can still inspect traffic and device resources while the manager is connected. A fresh snapshot restores the actions the device can accept.
 
-We still need to distinguish a missing radio from a failed observation and separate the router image from the simulated clients.
+The simulated clients still need to be separated from the router image.
 
 First-time setup, automatic WAN addressing and browser diagnostics follow. On one reference board, we'll verify wired management and recovery before testing Wi-Fi, forwarding performance and long-term stability.
 

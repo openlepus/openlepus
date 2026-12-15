@@ -14,23 +14,70 @@ pub fn lease_path() -> String {
 }
 
 ///|
-async fn leases() -> Array[@model.Lease] {
+fn parse_leases(lines : Array[String]) -> Array[@model.Lease] raise {
   let leases : Array[@model.Lease] = []
-  for line in @fs.read_lines(lease_path()) {
-    if line.split(" ").to_array() is [expires, mac, address, name, ..] {
-      leases.push({
-        expires: expires.to_owned(),
-        mac: mac.to_owned(),
-        address: address.to_owned(),
-        name: if name == "*" {
-          ""
-        } else {
-          name.to_owned()
-        },
-      })
+  let rows : Map[(String, String), Int32] = Map([])
+  for line in lines {
+    if line.is_blank() {
+      continue
+    }
+    guard line.split(" ").filter(s => !s.is_empty()).to_array()
+      is [expires, raw_mac, address, name, ..] &&
+      @model.mac_address(raw_mac) is Some(mac) else {
+      fail("incomplete lease record")
+    }
+    let lease : @model.Lease = {
+      expires: expires.to_owned(),
+      mac,
+      address: address.to_owned(),
+      name: if name == "*" {
+        ""
+      } else {
+        name.to_owned()
+      },
+    }
+    let key = (lease.mac, lease.address)
+    if rows.get(key) is Some(i) {
+      leases[i] = lease
+    } else {
+      rows[key] = leases.length()
+      leases.push(lease)
     }
   }
   leases
+}
+
+///|
+async fn leases() -> Array[@model.Lease] {
+  parse_leases(@fs.read_lines(lease_path()))
+}
+
+///|
+/// A failed read is local to the lease display. Admission still uses the
+/// strict reader so an unreadable table cannot bypass a conflict check.
+async fn State::lease_table(self : State) -> (Array[@model.Lease], UInt64?) {
+  try {
+    let entries = parse_leases(@fs.read_lines(self.path(Leases)))
+    (entries, Some(@env.now() / 1000UL))
+  } catch {
+    err if @async.is_being_cancelled() => raise err
+    _ => ([], None)
+  }
+}
+
+///|
+async fn State::gateway(self : State, target : String) -> @model.GatewayPing? {
+  let ping : @model.GatewayPing = @json.from_json(
+    @json.parse(@fs.read_text(self.path(Link)), reject_duplicate_keys=true),
+  ) catch {
+    err if @async.is_being_cancelled() => raise err
+    _ => return None
+  }
+  if ping.target == target {
+    Some(ping)
+  } else {
+    None
+  }
 }
 
 ///|
@@ -61,18 +108,35 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
     return None
   }
   let (deadline, settings) = active_settings()
-  let radio = Some(wireless_status()) catch { _ => None }
+  let record = Some(live.radio()) catch {
+    err if @async.is_being_cancelled() => raise err
+    _ => None
+  }
+  let gateway_ping = live.gateway(settings.gateway)
+  let (leases, wired_dhcp_epoch) = live.lease_table()
+  let observations : @model.NetworkEvidence = {
+    sampled_at: @metrics.uptime_seconds(),
+    gateway_ping,
+    internet: Unverified,
+    radio: record.map(r => r.observation),
+    wired_dhcp_epoch,
+  }
+  let status = record.bind(r => r.status)
+  let wireless_request = if status is Some(current) {
+    wireless.queued(current.deadline)
+  } else {
+    None
+  }
+  let (evidence, radio) = radio_snapshot(
+    observations, status, controller, wireless_request,
+  )
   let wan = wan.to_owned()
   let port = counters(wan, settings.wan + "/24")
   let sample = @metrics.wan_counters(wan, port)
   let state : @model.NetworkSample = {
     controller,
     wired_request: wired.queued(deadline),
-    wireless_request: if radio is Some(status) {
-      wireless.queued(status.deadline)
-    } else {
-      None
-    },
+    wireless_request,
     health: live.health(),
     wireless: radio,
     release: if slot() is Some(_) {
@@ -85,10 +149,30 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
     wan: port,
     traffic: None,
     lan: counters(lan.to_owned(), settings.lan + "/24"),
-    online: @fs.read_text(live.path(Link)) == "up",
-    leases: leases(),
+    online: controller == Some(Current) &&
+    evidence.gateway(settings.gateway, evidence.sampled_at).0 == Reply,
+    evidence: Some(evidence),
+    leases,
     settings,
     deadline,
   }
   Some({ state, sample, })
+}
+
+///|
+/// Keep a trial visible while suppressing associations that the owner
+/// can no longer verify. Older readers see no stale station identities.
+fn radio_snapshot(
+  evidence : @model.NetworkEvidence,
+  status : @model.WirelessStatus?,
+  controller : @model.ControllerState?,
+  request : @model.TrialAction?,
+) -> (@model.NetworkEvidence, @model.WirelessStatus?) {
+  if status is Some(_) &&
+    evidence.radio is Some({ source: AccessPoint, stations_known: true, .. }) &&
+    evidence.radio_state(controller, request, evidence.sampled_at).0 == Ready {
+    return (evidence, status)
+  }
+  let radio = evidence.radio.map(r => { ..r, stations_known: false, })
+  ({ ..evidence, radio, }, status.map(s => { ..s, stations: [], }))
 }

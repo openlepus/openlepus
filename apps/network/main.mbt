@@ -20,21 +20,54 @@ async fn uptime() -> Int32 {
 }
 
 ///|
-async fn reachable(ip : String) -> Bool {
+async fn ping(ip : String) -> @model.Reachability {
   let result = @process.run(
     "/bin/busybox",
     ["ping", "-q", "-c1", "-W1", ip],
     stdout=Collect,
     stderr=Collect,
   )
-  result.exit_code == 0
+  ping_result(result.exit_code, result.stdout_text())
+}
+
+///|
+/// BusyBox also returns a failure code when it could not send a packet.
+/// Only a completed transmission can establish a missing reply.
+fn ping_result(code : Int32, output : String) -> @model.Reachability {
+  if code == 0 {
+    Reply
+  } else if code == 1 &&
+    output.contains("1 packets transmitted, 0 packets received") {
+    NoReply
+  } else {
+    Unverified
+  }
 }
 
 ///|
 async fn monitor(gateway : () -> String) -> Unit {
   for ;; {
-    @router.publish(Link(reachable(gateway())))
+    // A missing clock or a failed publication lets the previous reading
+    // expire. Neither failure should take the controller down.
+    probe_gateway(gateway) catch {
+      err if @async.is_being_cancelled() => raise err
+      _ => ()
+    }
     @async.sleep(2000)
+  }
+}
+
+///|
+async fn probe_gateway(gateway : () -> String) -> Unit {
+  let target = gateway()
+  let at = @metrics.uptime_seconds()
+  let result = @async.with_timeout(2000, () => ping(target)) catch {
+    err if @async.is_being_cancelled() => raise err
+    _ => Unverified
+  }
+  // The reader checks the target again when assembling active settings.
+  if target == gateway() {
+    @router.publish(Gateway({ target, at, result, }))
   }
 }
 

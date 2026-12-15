@@ -65,6 +65,7 @@ test "only the current controller can authorize a change or an unexpired trial" 
     wan: port,
     lan: port,
     online: false,
+    evidence: None,
     leases: [],
     settings: @model.Settings::initial(),
     deadline: 0,
@@ -119,7 +120,9 @@ test "only the current controller can authorize a change or an unexpired trial" 
 ///|
 test "a composed page subscribes only to the union of its components" {
   assert_eq(@ui.page_topics([Interface(Lan)]), [Network])
-  assert_eq(@ui.page_topics([Throughput, Interface(Wan)]), [Network])
+  assert_eq(@ui.page_topics([Throughput]), [Network])
+  assert_eq(@ui.page_topics([Interface(Wan)]), [Network, Uptime])
+  assert_eq(@ui.page_topics([Radio]), [Network, Uptime])
   assert_eq(@ui.page_topics([Memory]), [Memory])
   assert_eq(@ui.page_topics([Clients, Interface(Wan)]), [Network, Uptime])
   assert_eq(@ui.page_topics([Settings(Wireless), Settings(System)]), [

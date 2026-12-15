@@ -4,7 +4,7 @@ import { chromium } from "playwright-core";
 
 // Load the generated system page and real Wasm client. No request reaches
 // a router. Deterministic observations keep the clock independent of Chrome.
-async function dashboard(t, browser, language) {
+async function dashboard(t, browser, language, {radioOnly = false} = {}) {
   const origin = "http://127.0.0.1";
   const page = await browser.newPage({
     locale: language, viewport: {width: 390, height: 844},
@@ -36,7 +36,11 @@ async function dashboard(t, browser, language) {
     controller:"Current",
     wan: {address:"192.0.2.2/24", rx:"100", tx:"200"},
     lan: {address:"10.42.0.1/24", rx:"200", tx:"100"},
-    online:true, settings:{wan:"192.0.2.2",gateway:"192.0.2.1",lan:"10.42.0.1",
+    online:true,
+    evidence:{sampled_at:"100", internet:"Unverified", wired_dhcp_epoch:"100",
+      gateway_ping:{target:"192.0.2.1",at:"100",result:"Reply"},
+      radio:{source:"AccessPoint",at:"100",state:"Ready",stations_known:true}},
+    settings:{wan:"192.0.2.2",gateway:"192.0.2.1",lan:"10.42.0.1",
       first:"10.42.0.100", last:"10.42.0.150", allow_http:true},
     wireless:{enabled:true, ssid:"Example", stations:[], deadline:0, notice:""},
     release:"test", slot:"A", trial:false, deadline:0, leases:[],
@@ -69,9 +73,22 @@ async function dashboard(t, browser, language) {
       if (topics.size) send("snapshot",topics);
     });
   });
+  if (radioOnly) {
+    // Mount just the generated summary before bridge.js starts the client.
+    // Retain the shared page header for connection and controller status.
+    await page.addInitScript(() => {
+      document.addEventListener("readystatechange", () => {
+        if (document.readyState !== "interactive") return;
+        document.querySelector(".dashboard").replaceChildren(document.querySelector(".wireless"));
+        document.querySelector("#wifi-toggle").remove();
+        document.querySelector("#wifi-editor").remove();
+      });
+    });
+  }
   await page.goto(origin);
   await page.locator("#status[data-state=fresh]").waitFor();
-  assert.deepEqual([...topics].sort(), ["network.status","system.hostname","system.maintenance","system.uptime"]);
+  assert.deepEqual([...topics].sort(), radioOnly ? ["network.status","system.uptime"] :
+    ["network.status","system.hostname","system.maintenance","system.uptime"]);
   const push = (changes = {}) => {
     Object.assign(data, changes);
     send("update", ["network.status", ...Object.keys(changes)]);
@@ -84,6 +101,133 @@ async function dashboard(t, browser, language) {
   return {page, network, topics, push, tick, memoryRemoved, interrupt, refresh,
     resume: () => send("snapshot", topics)};
 }
+
+test("network observations use the device clocks and preserve unknown results", async t => {
+  const browser = await chromium.launch({channel:"chrome"});
+  t.after(() => browser.close());
+  for (const lang of ["zh-CN", "en"]) {
+    await t.test(lang + " read-only radio summary works without an editor", async t => {
+      const {page, network, push, interrupt, resume} = await dashboard(t, browser, lang, {radioOnly:true});
+      assert.equal(await page.locator("input").count(), 0);
+      assert.equal(await page.locator("#wifi-name").textContent(), network.wireless.ssid);
+      await page.locator("#wifi-state[data-state=up]").waitFor();
+      interrupt();
+      await page.locator("#wifi-state[data-state=unknown]").waitFor();
+      resume();
+      await page.locator("#wifi-state[data-state=up]").waitFor();
+      delete network.wireless;
+      network.evidence.radio = {source:"Inventory", at:"100", state:"Absent", stations_known:false};
+      push();
+      await page.locator("#wifi-state[data-state=absent]").waitFor();
+      assert.equal(await page.locator("#wifi-name").textContent(), "");
+    });
+    await t.test(lang, async t => {
+      const {page, network, push, tick, interrupt, resume} = await dashboard(t, browser, lang);
+      const en = lang === "en";
+      const state = (id, value) => page.locator("#"+id+"[data-state="+value+"]").waitFor();
+      const content = id => page.locator("#"+id).textContent();
+      const {evidence, wireless} = network;
+      const mac = "02:00:00:00:01:02";
+      const expired = en ? "Expired" : "已过期";
+      const unknown = en ? "Expiry unknown" : "有效期未知";
+      const lifetime = () => page.locator("#leases li :last-child").allTextContents();
+      assert.equal(await content("internet"), en ? "Internet access unverified" : "公网连通性未验证");
+      assert.equal(await content("lease-count"), "0");
+      network.online = false; // The legacy flag cannot override a timed ping.
+      evidence.wired_dhcp_epoch = "2000000000";
+      network.leases = ["1999999999","0","2000000003"].map((expires, i) => ({
+        name:"device-"+i, address:"10.42.0.10"+i, mac:i ? "02:00:00:00:02:0"+i : mac, expires,
+      }));
+      wireless.stations = [mac];
+      tick(101);
+      await page.locator("#wifi-clients").filter({hasText:mac}).waitFor();
+      assert.equal(await content("lease-count"), "3");
+      assert.equal(await content("gateway-target"), evidence.gateway_ping.target);
+      assert.equal(await content("wan-link"), en ? "Gateway reachable" : "网关可达");
+      assert.match(await content("wifi-when"), en ? /Access point.*1 s ago/ : /接入点.*1 秒前/);
+      assert.deepEqual((await lifetime()).slice(0,2), [expired, en ? "No expiry" : "永久租约"]);
+      assert.match((await lifetime())[2], en ? /2.*left/ : /剩余.*2/);
+      wireless.stations = [];
+      tick(105);
+      await page.locator("#wifi-clients").filter({hasText:en ? "No associated stations" : "暂无关联设备"}).waitFor();
+      assert.equal(await content("lease-count"), "3");
+      assert.equal((await lifetime())[2], expired);
+      await state("wan-link","up");
+      tick(106);
+      for (const id of ["gateway-when","wifi-when","lease-when"]) {
+        await state(id, "expired");
+        assert.match(await content(id), en ? /Stale · 6 s ago/ : /已过期 · 6 秒前/);
+      }
+      assert.equal(await page.locator("#controller").getAttribute("data-state"), "current");
+      assert(await page.locator("#apply").isEnabled());
+      assert.deepEqual(await lifetime(), [unknown,unknown,unknown]);
+      await state("wan-link","unknown");
+      await state("wifi-state","unknown");
+
+      evidence.sampled_at = evidence.radio.at = evidence.gateway_ping.at = "106";
+      evidence.radio.stations_known = false;
+      evidence.gateway_ping.result = "Unverified";
+      push();
+      await state("wifi-state","up");
+      assert.equal(await content("wifi-clients"), en ? "Station list unavailable" : "关联列表不可用");
+      assert.equal(await content("wan-link"), en ? "Gateway unknown" : "网关状态未知");
+      evidence.gateway_ping.result = "Reply";
+      network.settings.gateway = "192.0.2.3";
+      push();
+      await state("gateway-when","unknown");
+      assert.equal(await content("gateway-target"), network.settings.gateway);
+      await state("wan-link","unknown");
+      for (const [value, expected] of [["Unready","unready"],["Unknown","unknown"],["Disabled","disabled"]]) {
+        evidence.radio.state = value;
+        wireless.enabled = value !== "Disabled";
+        push();
+        await state("wifi-state",expected);
+      }
+      delete network.wireless;
+      evidence.radio = {source:"Inventory",state:"Absent",stations_known:false,at:"106"};
+      push();
+      await state("wifi-state","absent");
+      assert.equal(await content("wifi-state"), en ? "No radio detected" : "未检测到无线设备");
+      assert.match(await content("wifi-when"), en ? /Radio inventory/ : /硬件清单/);
+      assert(await page.locator("#wifi-toggle").isHidden());
+      assert(await page.locator("#apply").isEnabled());
+      evidence.radio.state = "Unknown";
+      network.leases = [];
+      delete evidence.wired_dhcp_epoch;
+      push();
+      await state("wifi-state","unknown");
+      assert.equal(await content("wifi-state"), en ? "Status unavailable" : "状态不可用");
+      assert.equal(await content("lease-count"), "—");
+      assert.equal(await content("lease-empty"), en ? "Lease table unavailable" : "无法读取租约");
+      assert(await page.locator("#wifi-apply").isDisabled());
+
+      // Older managers can provide settings and an online flag without evidence.
+      delete network.evidence;
+      network.online = wireless.enabled = true;
+      wireless.stations = [mac];
+      network.wireless = wireless;
+      push();
+      await state("wifi-when","unknown");
+      await state("wifi-state","unknown");
+      await state("wan-link","unknown");
+      assert(!(await content("wifi-clients")).includes(mac));
+      network.evidence = evidence;
+      network.settings.gateway = evidence.gateway_ping.target;
+      evidence.radio = {source:"AccessPoint",state:"Ready",stations_known:true,at:"106"};
+      evidence.wired_dhcp_epoch = "2000000006";
+      push();
+      await state("wan-link","up");
+      interrupt();
+      await state("status","stale");
+      for (const id of ["gateway-when","wifi-when","lease-when"]) await state(id,"unknown");
+      resume();
+      await state("wan-link","up");
+      await state("wifi-state","up");
+      assert.equal(await content("lease-count"), "0");
+      assert.equal(await content("internet"), en ? "Internet access unverified" : "公网连通性未验证");
+    });
+  }
+});
 
 test("a live connection can carry stale controller readings", async t => {
   const browser = await chromium.launch({channel:"chrome"});
@@ -140,11 +284,13 @@ test("a live connection can carry stale controller readings", async t => {
       const plot = page.locator("#traffic-plot");
       const remaining = page.locator("#wired-remaining");
       network.online = false;
+      network.evidence.gateway_ping.result = "NoReply";
       tick(101);
       await page.locator("#wan-link[data-state=down]").waitFor();
       assert(await warning.isHidden());
       assert(await page.locator("#apply").isEnabled());
       network.online = true;
+      network.evidence.gateway_ping.result = "Reply";
       network.deadline = 108;
       tick(102);
       await page.locator("#confirm:enabled").waitFor();
@@ -239,6 +385,9 @@ test("a live connection can carry stale controller readings", async t => {
   }
   await t.test("expanded status and mixed-direction names in both themes", async t => {
     const {page, network, tick} = await dashboard(t, browser, "en");
+    network.wireless.ssid = "منزل-Lab 5G";
+    tick(100);
+    await page.locator("#wifi-name").filter({hasText:network.wireless.ssid}).waitFor();
     network.controller = "Stale";
     network.leases = [{name:"منزل-Lab 5G",address:"10.42.0.1",mac:"02:00:00:00:01:02",expires:"500"}];
     tick(101);
@@ -252,17 +401,23 @@ test("a live connection can carry stale controller readings", async t => {
           const fits = await page.evaluate(dir => {
             document.documentElement.dir = dir;
             const status = document.getElementById("controller");
-            if (!status.dataset.expanded) {
-              status.textContent = (status.textContent + " ").repeat(2);
-              status.dataset.expanded = "yes";
+            for (const label of document.querySelectorAll("#controller,#internet,#gateway-when,#wifi-when,#lease-when")) {
+              if (label.dataset.expanded) continue;
+              label.textContent = (label.textContent + " ").repeat(2);
+              label.dataset.expanded = "yes";
             }
-            const address = document.querySelector("#leases li :nth-child(2)");
             const selection = getSelection();
-            selection.selectAllChildren(address);
+            const read = selector => {
+              selection.selectAllChildren(document.querySelector(selector));
+              return selection.toString();
+            };
             const rect = status.getBoundingClientRect();
             return document.documentElement.scrollWidth <= innerWidth &&
               rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight &&
-              selection.toString() === "10.42.0.1";
+              document.querySelector("#wan-ip").getBoundingClientRect().top ===
+                document.querySelector("#lan-ip").getBoundingClientRect().top &&
+              read("#gateway-target") === "192.0.2.1" && read("#wifi-name") === "منزل-Lab 5G" &&
+              read("#lan-ip") === "10.42.0.1/24" && read("#leases li :nth-child(2)") === "10.42.0.1";
           }, dir);
           assert(fits, theme + " " + dir + " " + width);
         }

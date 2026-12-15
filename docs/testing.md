@@ -61,12 +61,15 @@ The quick run executes the [guest checks](../tests/e2e/guest.test.mjs) and [rout
 
 The suites cover 256 and 512 MiB guests, live subscriptions, service and guest restarts, DHCP, DNS, forwarding, management isolation, configuration trials, persistence and operation during an upstream outage. Chrome checks all five [service observations](control-plane.md#what-a-controller-can-repair) in WebSocket frames. During a wired trial, the two radio observations remain available while wired checks pause.
 
-The routing suite checks [controller progress](control-plane.md#what-the-dashboard-can-verify) in the direct Linux verification guest. It observes unchanged settings while idle and delays the simulated station's arrival by 11 seconds during radio activation. Both periods cross the 10-second threshold with a live controller. The verification guest accepts three extra serial commands for its own network child. These commands are unavailable on the firmware images.
+The [Chrome interface tests](../tests/e2e/interface.test.mjs) supply timed snapshots to the real Wasm client. They advance the device clock across a lease expiry, remove a station while retaining its address record and compare a successful empty query with an unavailable one. They also cover older snapshots, reconnects and the six-second [observation limit](reactivity.md#network-observations).
+
+The routing suite checks the public frames against both dashboard languages. Two direct Linux boots use zero and one simulated radios. Empty inventory reports absence. An incomplete pair leaves readiness unknown. Both keep wired DHCP and local management available. With the normal pair, the suite observes unchanged settings while idle and delays the station's arrival by 11 seconds during radio activation. Both periods cross the ten-second [controller limit](control-plane.md#what-the-dashboard-can-verify) with a live controller. The extra owner and origin commands below are confined to their respective direct Linux verification guests.
 
 | Test condition | Expected result |
 | --- | --- |
 | `restart` interrupts the Web manager (`/router`) | The page loses its connection, forwarding continues and a snapshot restores eligible actions. |
-| `pause-owner` suspends the network owner (`/lab`) | Its PID and last records remain. The next sample after expiry marks the controller stale in both languages. The feed stays live and direct write requests receive HTTP 503. |
+| `pause-origin` suspends the upstream HTTP process | A wired client request fails, the gateway answers a new ping and another HTTP request fails. Internet access stays unverified. `resume-origin` restores the controlled service. |
+| `pause-owner` suspends the network owner (`/lab`) | Gateway and radio observations expire first. The controller then becomes stale in both languages. The feed stays live and direct write requests receive HTTP 503. |
 | `resume-owner` continues that process | Unchanged settings can become editable. A pending trial keeps its deadline across a manager restart. An expired trial rolls back before the page reports the outcome. |
 | The upstream guest stops | The gateway stops replying while local management remains available. |
 | `stop-owner` ends the network process | The manager serves the last readings read-only, including to a new subscriber. This is the final check because init does not restart the owner. |

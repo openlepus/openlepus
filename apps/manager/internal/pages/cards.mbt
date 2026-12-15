@@ -3,7 +3,7 @@
 /// Width, theme and locale do not affect the profile's capabilities.
 fn Profile::supports(self : Profile, card : @ui.Card) -> Bool {
   match card {
-    Throughput | Interface(_) | Clients | Settings(Wired | Wireless) =>
+    Throughput | Interface(_) | Clients | Radio | Settings(Wired | Wireless) =>
       self is (Router | System)
     Settings(System) => self is System
     Device | Memory | Trend => true
@@ -29,9 +29,10 @@ fn Dashboard::render_card(self : Dashboard, card : @ui.Card) -> Html {
   let lang = self.lang
   match card {
     Throughput => traffic_section(lang)
-    Interface(port) => interface_card(lang, port)
+    Interface(port) => interface_card(lang, port, inline_probe=!self.router)
     Clients => clients_card(lang)
-    Settings(Wireless) => wireless_card(lang)
+    Radio => wireless_card(lang, summary=true, editor=self.router)
+    Settings(Wireless) => wireless_card(lang, summary=false, editor=true)
     Settings(Wired) => settings_card(lang)
     Settings(System) => update_card(lang)
     Device => device_card(lang)
@@ -51,11 +52,18 @@ fn Dashboard::content(self : Dashboard) -> Html {
   let controls = []
   let resources = []
   for card in self.cards {
-    let section = self.render_card(card)
     match card {
-      Throughput | Interface(_) | Clients => network.push(section)
-      Settings(_) | Device => controls.push(section)
-      Memory | Trend => resources.push(section)
+      Throughput | Interface(Wan) | Clients =>
+        network.push(self.render_card(card))
+      Interface(Lan) => {
+        network.push(self.render_card(card))
+        network.push(gateway_details(self.lang))
+      }
+      // The default summary and editor share a heading and disclosure.
+      Settings(Wireless) => continue
+      Radio | Settings(Wired | System) | Device =>
+        controls.push(self.render_card(card))
+      Memory | Trend => resources.push(self.render_card(card))
     }
   }
   div("dashboard console", [

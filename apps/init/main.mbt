@@ -32,8 +32,23 @@ fn report(pid : Int32) -> Unit {
 }
 
 ///|
+fn verification_guest() -> Bool {
+  @env.get_env_var("OPENLEPUS_STATION") == Some("verify") &&
+  @env.get_env_var("OPENLEPUS_SLOT") is None
+}
+
+///|
 fn command(line : StringView, pid : Int32, test_owner : Int32) -> Action? {
   match line {
+    // Pause just the controlled HTTP origin. Its guest kernel can still
+    // answer gateway pings. The router and installed images lack this hook.
+    "pause-origin" | "resume-origin" if pid > 1 &&
+      verification_guest() &&
+      @env.get_env_var("OPENLEPUS_ROLE") == Some("upstream") => {
+      signal(pid, if line == "pause-origin" { 19 } else { 18 })
+      println("init: \{line} pid=\{pid}")
+      None
+    }
     // Only the isolated verification guest supplies its network child.
     // A suspended owner retains its PID and public records.
     "pause-owner" | "resume-owner" | "stop-owner" if test_owner > 1 => {
@@ -81,8 +96,7 @@ fn supervise() -> Unit {
       if owner <= 1 {
         halt("lab startup failed")
       }
-      if @env.get_env_var("OPENLEPUS_STATION") == Some("verify") &&
-        @env.get_env_var("OPENLEPUS_SLOT") is None {
+      if verification_guest() {
         test_owner = owner
       }
       b"/router\x00"

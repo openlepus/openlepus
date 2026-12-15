@@ -1,23 +1,48 @@
 ///|
-fn interface_card(lang : @ui.Locale, port : @ui.Port) -> Html {
+fn interface_card(
+  lang : @ui.Locale,
+  port : @ui.Port,
+  inline_probe~ : Bool,
+) -> Html {
   let (title, initial) : (@ui.Message, @ui.Message) = match port {
     Wan => (Wan, Checking)
     Lan => (Lan, Local)
   }
-  div("card ports interface", [
-    div("row", [
-      network_heading(
-        lang.text(title),
-        if port == Wan {
-          "globe"
-        } else {
-          "ethernet-port"
-        },
-      ),
-      el(Span, attrs=[Id(Link(port))], [Text(lang.text(initial))]),
+  div(
+    "card ports interface",
+    [
+      div("row", [
+        network_heading(
+          lang.text(title),
+          if port == Wan {
+            "globe"
+          } else {
+            "ethernet-port"
+          },
+        ),
+        el(Span, attrs=[Id(Link(port))], [Text(lang.text(initial))]),
+      ]),
+      el(Strong, attrs=[Id(Ip(port)), Dir("ltr")], [Text("—")]),
+      el(Span, attrs=[Id(Flow(port))], [Text("—")]),
+      ..if port == Wan && inline_probe {
+        [gateway_details(lang)]
+      } else {
+        []
+      },
+    ],
+  )
+}
+
+///|
+fn gateway_details(lang : @ui.Locale) -> Html {
+  div("row gateway-details evidence", [
+    el(Span, [
+      Text(lang.text(GatewayPing) + " "),
+      el(Span, attrs=[Id(GatewayTarget), Dir("ltr")], [Text("—")]),
+      Text(" · "),
+      el(Span, attrs=[Id(GatewayWhen)], [Text(lang.text(Reading))]),
     ]),
-    el(Strong, attrs=[Id(Ip(port)), Dir("ltr")], [Text("—")]),
-    el(Span, attrs=[Id(Flow(port))], [Text("—")]),
+    el(Span, attrs=[Id(Internet)], [Text(lang.text(InternetUnverified))]),
   ])
 }
 
@@ -30,6 +55,10 @@ fn clients_card(lang : @ui.Locale) -> Html {
     tools=[el(Span, attrs=[Id(LeaseCount)], [])],
     [
       el(Span, attrs=[Id(ServiceHealth), Role("status")], []),
+      div("row evidence", [
+        el(Span, [Text(lang.text(LeaseInfo))]),
+        el(Span, attrs=[Id(LeaseWhen)], []),
+      ]),
       el(Span, attrs=[Id(LeaseEmpty)], [Text(lang.text(Reading))]),
       el(Ul, attrs=[Id(Leases)], []),
       el(

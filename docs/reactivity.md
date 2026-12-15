@@ -26,7 +26,7 @@ let cards : Array[@ui.Card] = [Settings(Wireless), Clients]
 let page = @pages.Profile::Router.html(lang=En, cards~)
 ```
 
-This page requests network state, uptime and maintenance. It has no dependency on a WAN card. A LAN-only page requests only network state. A trend includes device identity and uptime so that its history can detect a reboot. A component mounted after the initial snapshot reads the current value immediately.
+This page requests network state, uptime and maintenance. It has no dependency on a WAN card. For a read-only wireless summary, select `Radio` alone. It needs network state and uptime and never mounts the settings form. A LAN-only page requests only network state. A trend includes device identity and uptime so that its history can detect a reboot. A component mounted after the initial snapshot reads the current value immediately.
 
 The client validates the selected topics and revision, merges a whole update, then publishes one value. Selectors compare their projected inputs. A changing byte counter leaves an SSID draft alone. A maintenance event adds no point to a memory chart. Device state drives action availability through the [shared controls model](../libs/model/ui/actions.mbt). The browser also knows when its own upload is in progress. Both conditions must permit a new operation.
 
@@ -47,6 +47,19 @@ The [feed](../services/feed/hub.mbt) shares one collector across readers. Its de
 The first frame for a selection is a snapshot. Each update contains changed topics relative to the last delivered values. A heartbeat carries no data. A failed reading invalidates the baseline for affected readers. A missing revision forces a new subscription. During a connection outage the last values remain visible, the page marks them stale, the chart records a gap and changes are disabled.
 
 The [network snapshot](../services/router/snapshot.mbt) reports `controller` as `Current` or `Stale`. An absent field means the [owner's progress](control-plane.md#what-the-dashboard-can-verify) cannot be verified. Only `Current` permits changes. While the controller is unavailable the feed can still deliver device uptime and traffic. The page labels the last gateway and radio readings and keeps trial deadlines visible. When control returns, the feed sends a complete snapshot including all selected topics. The client requests a snapshot if it receives only a partial update claiming recovery. It recomputes permissions without repeating an operator command.
+
+### Network observations
+
+The optional [evidence](../libs/model/evidence.mbt) in `network.status` carries `sampled_at` and individual probe times (`at`) as decimal strings of whole seconds since boot. Compute age against the later of the sample time and the latest device uptime. A probe dated after its sample has unknown age. A reading expires at **6 whole seconds**, allowing two normal three-second gateway probe cycles. A fresh WebSocket frame or a manager restart cannot renew a probe. [Controller progress](control-plane.md#what-the-dashboard-can-verify) has a separate ten-second limit.
+
+| Source | Interpretation |
+| --- | --- |
+| `gateway_ping` | Match the target to the active gateway. A reply, a completed transmission with no reply and an unavailable measurement have separate results. The legacy `online` flag requires a fresh reply and a current controller. |
+| `internet` | Always `Unverified` in this version. No public endpoint is probed. |
+| `radio` | Inventory or access point, observation time, readiness and whether the station query succeeded. Only a fresh, ready AP with a known list and a current controller can supply live associations. Each authorized, associated MAC appears once. |
+| `wired_dhcp_epoch` | Device wall time in seconds when the manager read the wired DHCP table. Compare it with each lease's absolute expiry. Zero expiry means unlimited. A missing clock leaves lifetime unknown. A failed read has no clock, whereas a successful empty table has one. |
+
+The dashboard accepts earlier v1 snapshots without evidence. It leaves reachability, radio readiness and lease lifetime unknown in that case. An active configuration and retained lease records can still be shown. Neither adds to the association list.
 
 ### WAN rates
 

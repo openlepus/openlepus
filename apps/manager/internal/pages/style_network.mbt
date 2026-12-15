@@ -132,11 +132,33 @@ fn network_rules() -> Array[Rule] {
       [FontSize(Px(13)), Color(Token(Sub)), OverflowWrap("anywhere")],
     ),
     Style(".interface span", [WhiteSpace("pre-line")]),
+    Style(".evidence", [
+      Color(Token(Muted)),
+      FontSize(Px(13)),
+      OverflowWrap("anywhere"),
+      FlexWrap("wrap"),
+      Gap(Spacing([2, 12])),
+    ]),
+    Style(".network>.gateway-details", [
+      GridColumn("1/-1"),
+      PaddingBottom(Px(12)),
+    ]),
+    Style(
+      "#wifi-name:empty,#wifi-clients:empty,#wifi-when:empty,#lease-when:empty",
+      [Display(None)],
+    ),
+    Style(
+      "#wifi-toggle[data-state=absent],.wireless:has(#wifi-toggle[data-state=absent])>.editor",
+      [Display(None)],
+    ),
     Style(".interface:has(+.interface)", [Padding(Spacing([20, 22, 20, 0]))]),
     Style("#wan-link[data-state=up],#wifi-state[data-state=up]", [
       Color(Token(Positive)),
     ]),
-    Style("#wan-link[data-state=down],#service-health", [Color(Token(Warn))]),
+    Style(
+      "#wan-link[data-state=down],#wifi-state[data-state=unready],#service-health,[data-state=expired]",
+      [Color(Token(Warn))],
+    ),
     Style("#lease-toggle", [Color(Token(Accent)), FontSize(Px(14))]),
     Style(
       "#leases:not(:has(li:nth-child(n+\{@ui.LEASE_PREVIEW+1})))+#lease-toggle,.leases:has(#lease-toggle[aria-expanded=false]) li:nth-child(n+\{@ui.LEASE_PREVIEW+1})",
@@ -271,7 +293,7 @@ fn form_rules() -> Array[Rule] {
       Width(Percent(100)),
       AccentColor(Token(Secondary)),
     ]),
-    Style("#release,#pool,#wifi-clients", [PaddingBottom(Px(5))]),
+    Style("#release,#pool,#wifi-when", [PaddingBottom(Px(5))]),
     Style(".settings .actions span", [
       Width(Percent(100)),
       OverflowWrap("anywhere"),

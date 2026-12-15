@@ -4,8 +4,18 @@ pub async fn active_settings() -> (Int32, @model.Settings) {
 }
 
 ///|
+async fn State::radio(self : State) -> RadioRecord {
+  @json.from_json(
+    @json.parse(@fs.read_text(self.path(Wireless)), reject_duplicate_keys=true),
+  )
+}
+
+///|
 pub async fn wireless_status() -> @model.WirelessStatus {
-  @model.WirelessStatus::decode(@fs.read_text(live.path(Wireless)))
+  guard live.radio().status is Some(current) else {
+    fail("no active wireless configuration")
+  }
+  current
 }
 
 ///|

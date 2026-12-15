@@ -57,7 +57,7 @@ async fn client() -> Unit {
       let mut renew = uptime() + 1800
       for ;; {
         @async.sleep(1500)
-        if uptime() >= renew || !reachable(@fs.read_text("/run/gateway")) {
+        if uptime() >= renew || ping(@fs.read_text("/run/gateway")) != Reply {
           lease(lan)
           renew = uptime() + 1800
         }
@@ -104,7 +104,11 @@ async fn probes() -> Unit {
       ["wget", "-T", "2", "-qO-", "http://origin.test/"],
       stdout=Collect,
     )
-    println("probe \{result.stdout_text().trim()}")
+    if result.exit_code == 0 {
+      println("probe \{result.stdout_text().trim()}")
+    } else {
+      println("probe failed")
+    }
     @async.sleep(1000)
   }
 }

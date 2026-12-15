@@ -5,7 +5,7 @@ The local browser is the operator's console, including before Linux starts. On a
 ## Information hierarchy
 
 1. **Network first.** Lead with the freshness of the management feed, WAN download and upload rates, gateway response and local management address. Label the observation precisely. A gateway reply says nothing about public internet access.
-2. **Show the evidence.** Separate wireless associations from wired DHCP leases. A lease can outlast its connection. Pair a device name with its address and put the MAC and remaining time on the second line. Limit the initial list and provide an in-place disclosure for the rest.
+2. **Show the evidence.** Keep the gateway target and observation age next to the reachability result. Show wireless readiness, source and age independently of the editor. Separate current associations from wired DHCP leases. A lease can outlast its connection. Pair a device name with its address and put the MAC and lease lifetime on the second line. Limit the initial list and provide an in-place disclosure for the rest.
 3. **Progressive disclosure.** Keep the current SSID, address pool and system version readable with editors closed. Open an editor on request or when the device needs confirmation. Put memory and its history under system resources. A read-only host with no network controller can lead with its own telemetry.
 4. **Recovery.** Lead with the disk state and available action. Keep read-only diagnostics usable independently of the installer. Distinguish the browser's upload from bytes written by the device.
 
@@ -32,6 +32,7 @@ Use [one subscription per page](reactivity.md). Keep the observed device state, 
 | Event | What the operator sees |
 | --- | --- |
 | First observation | Show a placeholder until a measurement exists. A zero rate means a measured idle interval. |
+| [Expired observation](reactivity.md#network-observations) | Label the last reading and its age. Clear current station identities. Keep the live feed, counters and eligible controls available. Distinguish a failed station query from a successful empty list. |
 | Routine update | Patch only changed fields. Keep focus, selection, scroll position and unrelated drafts stable. Keep ticking values out of live announcements. |
 | Inspect traffic | A tap or arrow key holds a bounded window. Home and End move to its endpoints. Escape or Resume live returns to the newest data. Vertical gestures still scroll. Other components and device timers keep running. |
 | Trial | Show a persistent link with the remaining time for each pending change. It leads to the confirmation control. Only the operator submits, and only the device confirms or restores settings. |

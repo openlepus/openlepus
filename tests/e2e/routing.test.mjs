@@ -20,7 +20,7 @@ const images = direct ? "_build/direct" : "_build/efi";
 const browserInstall = direct && process.env.OPENLEPUS_BROWSER_INSTALL;
 const quick = !firmware && process.env.OPENLEPUS_TEST_MODE === "quick";
 
-function boot(t, dir, role, links, port, rescuePort) {
+function boot(t, dir, role, links, port, {rescuePort, radios} = {}) {
   const onboard = role === "router" && firmware;
   const args = ["-machine", onboard ? "virt,accel=tcg,acpi=off" : "virt,accel=tcg", "-cpu", "cortex-a57", "-m", onboard ? "512M" : "256M",
     "-nodefaults", "-no-user-config", "-display", "none", "-monitor", "none",
@@ -28,7 +28,8 @@ function boot(t, dir, role, links, port, rescuePort) {
   if (onboard) args.push("-bios", firmware);
   else args.push("-kernel", "_build/kernel/out/arch/arm64/boot/Image", "-initrd", role === "router" ? "_build/admin/router.cpio" : "_build/lab.cpio",
     "-append", "console=ttyAMA0 earlycon=pl011,0x09000000 rdinit=/init OPENLEPUS_STATION=verify OPENLEPUS_ROLE=" + role +
-      (quick && role === "router" ? " OPENLEPUS_TRIAL=quick" : ""));
+      (quick && role === "router" ? " OPENLEPUS_TRIAL=quick" : "") +
+      (radios === undefined ? "" : " mac80211_hwsim.radios=" + radios));
   for (const [name, mac] of links) {
     const server = role === "router" ? "on" : "off";
     args.push("-netdev", `stream,id=${name},server=${server},addr.type=unix,addr.path=${dir}/${name}`,
@@ -140,7 +141,7 @@ test((direct ? "U-Boot " : efiFirmware ? "EFI " : "") + "isolated IPv4 routing, 
       execFileSync("cp",["--sparse=always",images+"/factory.img",dir+"/state.img"]);
       checkData = await seedData(dir);
     }
-    const router = boot(t, dir, "router", [["wan","01:01"],["lan","02:01"]],undefined,rescuePort);
+    const router = boot(t, dir, "router", [["wan","01:01"],["lan","02:01"]],undefined,{rescuePort});
     if (browserInstall) await recover(t,router,rescuePort,dir+"/state.img");
     if (direct) {
       await router.expect(/OpenLepus: booti slot A trial=0/);
@@ -203,6 +204,7 @@ test((direct ? "U-Boot " : efiFirmware ? "EFI " : "") + "isolated IPv4 routing, 
     await client.expect(translated);
     await mobileOverview(page);
     const en = await secondAdmin(page);
+    await originOutage(t, page, en, upstream, client);
     await stalledController(t, page, en, router, client);
     await checkForms(page, en);
     await wireless(t, page, en);
@@ -231,8 +233,15 @@ test((direct ? "U-Boot " : efiFirmware ? "EFI " : "") + "isolated IPv4 routing, 
     await page.locator("#wifi-apply").click();
     assert.equal((await local).status(), 202);
     await offline.locator("#wifi-confirm:enabled").waitFor();
-    const radio = (await networkOnReload(offline)).wireless;
+    const down = await networkOnReload(offline);
+    const radio = down.wireless;
     assert(radio.deadline > 0 && !radio.enabled);
+    assert.equal(down.evidence.radio.state, "Disabled");
+    assert.deepEqual(radio.stations, []);
+    assert.equal(down.evidence.gateway_ping.result, "NoReply");
+    assertFresh(down.evidence.sampled_at, down.evidence.gateway_ping.at);
+    assert.equal(down.evidence.internet, "Unverified");
+    assert.equal(down.online, false);
     // Terminate only the network owner. Do this last because PID 1
     // supervises the manager, not the owner.
     router.send("stop-owner");
@@ -253,24 +262,65 @@ test((direct ? "U-Boot " : efiFirmware ? "EFI " : "") + "isolated IPv4 routing, 
 
 // Check the public wire contract independently of the MoonBit decoder.
 const radioServices = ["AccessPoint", "WirelessDhcpDns"];
-const allServices = [...radioServices, "Forwarding", "LanDhcpDns", "ManagementProxy"].sort();
+const wiredServices = ["Forwarding", "LanDhcpDns", "ManagementProxy"];
+const allServices = [...radioServices, ...wiredServices].sort();
 
-async function initialHealth(page) {
+if (!firmware) {
+  for (const [radios, state] of [[0,"Absent"], [1,"Unknown"]]) {
+    test("radio inventory with " + radios + " simulated radios preserves wired management", async t => {
+      const dir = await mkdtemp("/tmp/openlepus-radio-");
+      t.after(() => rm(dir, {recursive:true,force:true}));
+      const router = boot(t,dir,"router",[["wan","01:01"],["lan","02:01"]],undefined,{radios});
+      await router.expect(/routing ready/);
+      const port = await loopbackPort();
+      const client = boot(t,dir,"client",[["lan","02:02"]],port);
+      await client.expect(/lease=10\.42\.0\..*gateway=10\.42\.0\.1/);
+      await client.expect(/^relay ready$/);
+      const page = await admin(t,port,wiredServices);
+      const en = await secondAdmin(page);
+      const network = await networkOnReload(en);
+      const {radio, sampled_at} = network.evidence;
+      assert.equal(network.controller, "Current");
+      assert.equal(network.wireless, undefined);
+      assert.equal(radio.source, "Inventory");
+      assert.equal(radio.state, state);
+      assert.equal(radio.stations_known, false);
+      assertFresh(sampled_at, radio.at);
+      assert.equal(network.leases.length, 1);
+      for (const view of [page,en]) {
+        await view.locator("#wifi-state[data-state="+state.toLowerCase()+"]").waitFor();
+        assert.match(await view.locator("#wifi-when").textContent(), view === en ? /Radio inventory/ : /硬件清单/);
+        assert.equal(await view.locator("#wifi-toggle").isHidden(), radios === 0);
+        assert(await view.locator("#wifi-apply").isDisabled());
+        assert(await view.locator("#apply").isEnabled());
+        assert.equal(await view.locator("#lease-count").textContent(), "1");
+      }
+      t.diagnostic("Inventory " + state + " with DHCP and both dashboards available");
+    });
+  }
+}
+
+function assertFresh(sampled, at) {
+  const age = BigInt(sampled) - BigInt(at);
+  assert(age >= 0n && age < 6n, "unexpected age " + age);
+}
+
+async function initialHealth(page, services) {
   const socket = await page.waitForEvent("websocket", { timeout: 15000 });
   const { payload } = await socket.waitForEvent("framereceived", {
     timeout: 15000,
     predicate({payload}) {
       const health = JSON.parse(payload).data?.["network.status"]?.health;
-      return health?.length === allServices.length && health.every(s => s.condition === "Ready");
+      return health?.length === services.length && health.every(s => s.condition === "Ready");
     },
   });
   const { health, controller } = JSON.parse(payload).data["network.status"];
   assert.equal(controller, "Current");
-  assert.deepEqual(health.map(s => s.service).sort(), allServices);
+  assert.deepEqual(health.map(s => s.service).sort(), services);
   for (const status of health) assert.match(status.repairs, /^\d+$/);
 }
 
-async function admin(t, port) {
+async function admin(t, port, services = allServices) {
   const ca = await readFile("_build/admin/server.crt");
   const password = (await readFile("_build/admin/password", "utf8")).trim();
   const origin = "https://127.0.0.1:" + port;
@@ -299,7 +349,7 @@ async function admin(t, port) {
   page.on("websocket", socket => socket.on("framereceived", ({payload}) => {
     assert(!String(payload).includes('"password"'), "private field in subscription");
   }));
-  await Promise.all([!firmware && initialHealth(page), page.goto(origin)]);
+  await Promise.all([!firmware && initialHealth(page, services), page.goto(origin)]);
   await page.locator('#status[data-state="fresh"]').waitFor();
   return page;
 }
@@ -344,6 +394,55 @@ async function networkOnReload(page) {
   return (await subscriptionOnReload(page)).data["network.status"];
 }
 
+async function originOutage(t, page, en, upstream, client) {
+  upstream.send("pause-origin");
+  await upstream.expect(/^init: pause-origin pid=/);
+  await client.expect(/^probe failed$/);
+  // Require another ping started after the failed HTTP request. A cached
+  // result from before the outage cannot satisfy this check.
+  const {socket, data} = await subscriptionOnReload(en);
+  const start = BigInt(data["network.status"].evidence.sampled_at);
+  const {payload} = await socket.waitForEvent("framereceived", {
+    timeout:15000,
+    predicate({payload}) {
+      const ping = JSON.parse(payload).data?.["network.status"]?.evidence.gateway_ping;
+      return ping && BigInt(ping.at) > start;
+    },
+  });
+  const network = JSON.parse(payload).data["network.status"];
+  const {sampled_at, gateway_ping, internet, radio, wired_dhcp_epoch} = network.evidence;
+  assert.equal(network.controller, "Current");
+  assert.equal(gateway_ping.target, network.settings.gateway);
+  assertFresh(sampled_at, gateway_ping.at);
+  assert.equal(gateway_ping.result, "Reply");
+  assert.equal(internet, "Unverified");
+  assert.equal(radio.source, "AccessPoint");
+  assert.equal(radio.state, "Ready");
+  assertFresh(sampled_at, radio.at);
+  assert.equal(radio.stations_known, true);
+  assert.equal(network.wireless.stations.length, 1);
+  assert.equal(network.leases.length, 1);
+  assert(BigInt(network.leases[0].expires) > BigInt(wired_dhcp_epoch));
+  for (const view of [page,en]) {
+    await view.locator("#wan-link[data-state=up]").waitFor();
+    assert.equal(await view.locator("#gateway-target").textContent(), gateway_ping.target);
+    assert.equal(await view.locator("#internet").textContent(), view === en ? "Internet access unverified" : "公网连通性未验证");
+    for (const id of ["gateway-when","wifi-when","lease-when"]) {
+      assert.equal(await view.locator("#"+id).getAttribute("data-state"), "fresh");
+    }
+    assert.equal(await view.locator("#wifi-state").getAttribute("data-state"), "up");
+    assert((await view.locator("#wifi-clients").textContent()).includes(network.wireless.stations[0]));
+    assert.equal(await view.locator("#lease-count").textContent(), "1");
+    assert((await view.locator("#leases").textContent()).includes(network.leases[0].mac));
+    assert(await view.locator("#apply").isEnabled());
+  }
+  await client.expect(/^probe failed$/);
+  upstream.send("resume-origin");
+  await upstream.expect(/^init: resume-origin pid=/);
+  await client.expect(/^probe source=192\.0\.2\.2$/);
+  t.diagnostic("HTTP unavailable between two failed client requests. A new gateway reply left internet access unverified.");
+}
+
 // Use the device clock. An idle network and a slow station join must both
 // remain controllable for longer than the stalled-owner threshold.
 async function sustainedControl(t, page, apply) {
@@ -362,6 +461,10 @@ async function sustainedControl(t, page, apply) {
       assert.equal(network.controller, "Current");
       assert.deepEqual(network.settings, before.settings);
       if (apply && network.wireless_request !== "Apply") return false;
+      if (apply) {
+        assert.deepEqual(network.wireless.stations, []);
+        assert.equal(network.evidence.radio.stations_known, false);
+      }
       start ??= now;
       return now - start >= 11;
     },
@@ -398,6 +501,14 @@ async function stalledController(t, page, en, router, client) {
   const started = performance.now();
   router.send("pause-owner");
   await router.expect(/^init: pause-owner pid=/);
+  for (const view of [page, en]) {
+    await view.locator("#gateway-when[data-state=expired]").waitFor();
+    await view.locator("#wifi-when[data-state=expired]").waitFor();
+    assert.equal(await view.locator("#controller").getAttribute("data-state"), "current");
+    assert.equal(await view.locator("#wan-link").getAttribute("data-state"), "unknown");
+    assert.equal(await view.locator("#wifi-state").getAttribute("data-state"), "unknown");
+    assert(await view.locator("#apply").isEnabled());
+  }
   await Promise.all([readOnlyController(page, "zh-CN"), readOnlyController(en, "en")]);
   t.diagnostic("Stalled owner detected on both pages in " + Math.round(performance.now()-started) + " ms");
   await client.expect(/^probe source=192\.0\.2\.2$/);
@@ -405,10 +516,26 @@ async function stalledController(t, page, en, router, client) {
   await page.waitForFunction(old => document.getElementById("updated").textContent !== old, updated);
   const stale = await networkOnReload(en);
   assert.equal(stale.controller, "Stale");
+  assert.equal(stale.online, false);
+  assert.equal(stale.evidence.radio.stations_known, false);
+  assert.deepEqual(stale.wireless.stations, []);
+  assert(BigInt(stale.evidence.sampled_at) - BigInt(stale.evidence.gateway_ping.at) >= 6n);
   assert.deepEqual(stale.settings, before.settings);
   await readOnlyController(en, "en");
   await rejectedChange(page, "config", {...before.settings, first:"10.42.0.120"}, "zh-CN");
   await rejectedChange(en, "wireless", {ssid:"Not queued", enabled:true, password:""}, "en");
+  // Reconstruct the same records in a new manager with the owner still
+  // suspended. Restarting the reader must never renew the probe timestamps.
+  router.send("restart");
+  await router.expect(/status=143/);
+  await router.expect(/init: started pid=/);
+  await Promise.all([readOnlyController(page, "zh-CN"), readOnlyController(en, "en")]);
+  const restarted = await networkOnReload(en);
+  assert.equal(restarted.controller, "Stale");
+  assert.deepEqual(restarted.evidence.gateway_ping, stale.evidence.gateway_ping);
+  assert.deepEqual(restarted.evidence.radio, stale.evidence.radio);
+  assert.equal(restarted.online, false);
+  assert.equal(await page.locator("#set-first").inputValue(), draft);
   router.send("resume-owner");
   await router.expect(/^init: resume-owner pid=/);
   await page.locator("#apply:enabled").waitFor({state:"attached"});
@@ -1128,7 +1255,7 @@ if (browserInstall) test("browser repair keeps identity and saved LAN after slot
   const before = await deviceData(image);
   const checkData = await seedData(dir);
   const port = await loopbackPort();
-  const router = boot(t,dir,"router",[["wan","01:01"],["lan","02:01"]],undefined,port);
+  const router = boot(t,dir,"router",[["wan","01:01"],["lan","02:01"]],undefined,{rescuePort:port});
   await recover(t,router,port,image,true);
   await router.expect(/booti slot B trial=1/);
   await router.expect(/persistent data mounted/);

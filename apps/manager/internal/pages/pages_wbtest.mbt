@@ -13,6 +13,7 @@ test "capabilities select semantic cards before styling or translation" {
             Interface(Wan),
             Interface(Lan),
             Clients,
+            Radio,
             Settings(Wireless),
             Settings(Wired),
             ..,
@@ -20,9 +21,9 @@ test "capabilities select semantic cards before styling or translation" {
         )
         if profile is System {
           assert_true(cards is [.., Settings(System), Device, Memory, Trend])
-          assert_eq(cards.length(), 10)
+          assert_eq(cards.length(), 11)
         } else {
-          assert_eq(cards.length(), 9)
+          assert_eq(cards.length(), 10)
         }
       }
     }
@@ -49,6 +50,25 @@ test "task pages assemble reusable components without implicit siblings" {
         let id = other.anchor().id()
         assert_eq(html.contains(" id=\"" + id + "\""), other == card)
       }
+    }
+  }
+}
+
+///|
+test "a read-only radio summary has no settings or maintenance dependency" {
+  assert_eq(@ui.page_topics([Radio]), [Network, Uptime])
+  for lang in [@ui.ZhCN, @ui.En] {
+    let summary = Profile::Router.html(lang~, cards=[Radio])
+    let editor = Profile::Router.html(lang~, cards=[Settings(Wireless)])
+    for id in [@ui.Element::WifiState, WifiName, WifiWhen, WifiClients] {
+      let attr = " id=\"" + id.id() + "\""
+      assert_true(summary.contains(attr))
+      assert_false(editor.contains(attr))
+    }
+    for id in [@ui.Element::Toggle(Wireless), WifiSsid, WifiPassword, WifiApply] {
+      let attr = " id=\"" + id.id() + "\""
+      assert_false(summary.contains(attr))
+      assert_true(editor.contains(attr))
     }
   }
 }

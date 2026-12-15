@@ -6,10 +6,17 @@ async test "atomic public status wakes a watcher but private requests and repeat
   let state = State(root)
   let watcher = state.watcher()
   defer watcher.close()
-  state.publish(Link(true))
+  let ping : @model.GatewayPing = {
+    target: "192.0.2.1",
+    result: Reply,
+    at: 15UL,
+  }
+  state.publish(Gateway(ping))
   @async.with_timeout(2000, () => watcher.wait_any())
-  assert_eq(@fs.read_text(state.path(Link)), "up")
-  state.publish(Link(true))
+  assert_eq(state.gateway(ping.target), Some(ping))
+  let renewed = { ..ping, at: 17UL, }
+  state.publish(Gateway(renewed))
+  assert_eq(state.gateway(ping.target), Some(renewed))
   replace(root + "/wifi/request", "private", permission=0o600)
   assert_true(@async.with_timeout_opt(100, () => watcher.wait_any()) is None)
   let status : @model.WirelessStatus = {
@@ -19,12 +26,21 @@ async test "atomic public status wakes a watcher but private requests and repeat
     notice: Quiet,
     deadline: 0,
   }
-  state.publish(Wireless(status))
+  let observation : @model.RadioObservation = {
+    source: AccessPoint,
+    state: Ready,
+    at: 15UL,
+    stations_known: true,
+  }
+  state.publish(Wireless(Some(status), observation))
   @async.with_timeout(2000, () => watcher.wait_any())
-  assert_eq(
-    @model.WirelessStatus::decode(@fs.read_text(state.path(Wireless))),
-    status,
-  )
+  let radio = state.radio()
+  assert_eq(radio.status, Some(status))
+  assert_eq(radio.observation, observation)
+  state.publish(Wireless(Some(status), { ..observation, at: 16UL, }))
+  assert_true(@async.with_timeout_opt(100, () => watcher.wait_any()) is None)
+  state.publish(Wireless(Some({ ..status, deadline: 52, }), observation))
+  @async.with_timeout(2000, () => watcher.wait_any())
   let settings = @model.Settings::initial()
   state.publish(Wired(settings, deadline=123))
   @async.with_timeout(2000, () => watcher.wait_any())
