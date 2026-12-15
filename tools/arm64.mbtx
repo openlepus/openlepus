@@ -88,9 +88,12 @@ async fn unpack(
 async fn main {
   let args = @env.args()
   let guest = args.length() == 3 && args[2] == "guest"
-  guard (args.length() == 2 || guest) &&
+  let lepusfs = args is [_, _, "lepusfs"]
+  guard (args.length() == 2 || guest || lepusfs) &&
     @fs.realpath(args[1]).strip_suffix("/bin/moon") is Some(sdk) else {
-    fail("Usage: moon run tools/arm64.mbtx -- /path/to/bin/moon [guest]")
+    fail(
+      "Usage: moon run tools/arm64.mbtx -- /path/to/bin/moon [guest|lepusfs]",
+    )
   }
   @fs.mkdir(build_dir, recursive=true, allow_existing=true)
   let temp = @fs.tmpdir(prefix="openlepus-core")
@@ -108,6 +111,25 @@ async fn main {
     root, "g/gcc-12-cross", "libgcc-12-dev-arm64-cross_12.2.0-14cross1_all.deb",
     "ff1324e262bae2c3aad685c2ed52bd531ab0a2a337a0fe35c3b720947d55b2ba",
   )
+  if lepusfs {
+    // The diskless test has its own PID 1 with no MoonBit userspace code.
+    @fs.mkdir("\{build_dir}/lepusfs", recursive=true, allow_existing=true)
+    command(
+      "tools/arm64cc.sh",
+      [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Os",
+        "tests/lepusfs/init.c",
+        "-o",
+        "\{build_dir}/lepusfs/init",
+      ],
+      env={ "OPENLEPUS_SYSROOT": root },
+    ).run()
+    |> ignore
+    return
+  }
   prepare_core(sdk.to_owned(), temp)
   let dashboard = ["build", "apps/dashboard", "--target-dir", build_dir]
   if guest {

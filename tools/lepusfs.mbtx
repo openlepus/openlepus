@@ -1,0 +1,170 @@
+----
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/env",
+}
+----
+
+///|
+let build_dir : String = @env.get_env_var("OPENLEPUS_BUILD_DIR")
+  .filter(p => !p.is_empty())
+  .unwrap_or("_build")
+
+///|
+fn command(program : String, args : ArrayView[String]) -> @process.Cmd {
+  @process.Cmd(program, args, extra_env={ "OPENLEPUS_BUILD_DIR": build_dir }, accepted_exit_code=c => {
+    c == 0
+  })
+}
+
+///|
+/// Extract only scalar entry points. No startup code or userspace runtime
+/// may be linked into the kernel.
+async fn compile_reader(sdk : String, dir : String) -> Unit {
+  let core = sdk + "/lib/core/_build/llvm/release/bundle"
+  let exports = ["lepusfs_probe", "lepusfs_size", "lepusfs_read_byte"]
+  @process.Cmd::sequence([
+    command(sdk + "/bin/moonc", [
+      "build-package",
+      "platform/linux/lepusfs/reader.mbt",
+      "-pkg",
+      "lepusfs",
+      "-target",
+      "llvm",
+      "-i",
+      core + "/builtin/builtin.mi:moonbitlang/core/builtin",
+      "-i",
+      core + "/prelude/prelude.mi:prelude",
+      "-o",
+      dir + "/reader.core",
+    ]),
+    command(sdk + "/bin/moonc", [
+      "link-core",
+      core + "/builtin/builtin.core",
+      dir + "/reader.core",
+      "-main",
+      "lepusfs",
+      "-exported_functions",
+      exports.join(","),
+      "-target",
+      "llvm",
+      "-llvm-target",
+      "aarch64-unknown-linux-gnu",
+      "-llvm-opt",
+      "2",
+      "-emit-llvm-ir",
+      "-o",
+      dir + "/reader.bc",
+    ]),
+    command(
+      "llvm-extract",
+      [
+        ..exports.map(name => "--func=" + name),
+        "--recursive",
+        dir + "/reader.bc",
+        "-o",
+        dir + "/core.bc",
+      ],
+    ),
+    command("llc", [
+      "-filetype=obj",
+      "-mattr=-neon,-fp-armv8",
+      "-O2",
+      dir + "/core.bc",
+      "-o",
+      dir + "/core.o",
+    ]),
+  ]).run()
+  |> ignore
+  let undefined = command("llvm-nm", ["-u", dir + "/core.o"])
+    .run(stdout=Collect)
+    .stdout_text()
+  guard undefined.is_empty() else {
+    fail("Unexpected dependencies in kernel reader: " + undefined)
+  }
+  command("llvm-nm", ["--defined-only", dir + "/core.o"]).run() |> ignore
+}
+
+///|
+async fn main {
+  guard @env.get_env_var("MOON_HOME") is Some(sdk) else {
+    fail("Select the pinned SDK with MOON_HOME and PATH")
+  }
+  let dir = build_dir + "/lepusfs"
+  let kernel = dir + "/kernel/out"
+  @fs.mkdir(dir, recursive=true, allow_existing=true)
+  compile_reader(sdk, dir)
+  @process.Cmd::sequence([
+    command("tools/kernel.sh", ["--lepusfs"]),
+    command(sdk + "/bin/moon", [
+      "run",
+      "tools/arm64.mbtx",
+      "--",
+      sdk + "/bin/moon",
+      "lepusfs",
+    ]),
+    command(kernel + "/usr/gen_init_cpio", [
+      "-t",
+      "0",
+      "-o",
+      dir + "/test.cpio",
+      "tests/lepusfs/initramfs.list",
+    ]),
+  ]).run()
+  |> ignore
+  let config = @fs.read_text(kernel + "/.config")
+  guard config.contains("# CONFIG_FUSE_FS is not set") &&
+    config.contains("# CONFIG_MODULES is not set") else {
+    fail("Expected a kernel without FUSE or module loading")
+  }
+  let qemu = command("qemu-system-aarch64", [
+    "-machine",
+    "virt,accel=tcg",
+    "-cpu",
+    "cortex-a57",
+    "-m",
+    "256M",
+    "-smp",
+    "2",
+    "-nodefaults",
+    "-no-user-config",
+    "-nic",
+    "none",
+    "-display",
+    "none",
+    "-monitor",
+    "none",
+    "-serial",
+    "stdio",
+    "-no-reboot",
+    "-kernel",
+    kernel + "/arch/arm64/boot/Image",
+    "-initrd",
+    dir + "/test.cpio",
+    "-append",
+    "console=ttyAMA0 rdinit=/init panic=1",
+  ])
+  let log = dir + "/serial.log"
+  println("Guest serial log: " + log)
+  @async.with_timeout(30000, () => {
+    qemu.run(stdin=Empty, stdout=ToFile(log)) |> ignore
+  })
+  let output = @fs.read_text(log)
+  for line in output.split("\n") {
+    if line.contains("lepusfs:") || line.contains("LEPUSFS") {
+      println(line.trim())
+    }
+  }
+  guard output.contains("lepusfs: MoonBit probe 20 + 22 = 42") &&
+    output.contains("LEPUSFS PASS") &&
+    output.contains("reboot: Power down") &&
+    !output.contains("LEPUSFS FAIL") &&
+    !output.contains("BUG:") &&
+    !output.contains("Kernel panic") &&
+    !output.contains("Oops:") &&
+    !output.contains("WARNING:") else {
+    fail("LepusFS guest failed. See " + log)
+  }
+}
