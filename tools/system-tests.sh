@@ -16,6 +16,7 @@ esac
 
 suite() {
   local label=$1 start=$SECONDS
+  export OPENLEPUS_TEST_EMULATOR=$label
   qemu-system-aarch64 --version
   sha256sum -c "$manifest"
   if [[ $OPENLEPUS_TEST_MODE == quick ]]; then

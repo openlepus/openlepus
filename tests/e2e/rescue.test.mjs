@@ -126,7 +126,9 @@ for (const [kinds, state, zh = "不支持的磁盘布局", en = "Unsupported dis
       await observer.locator('#activity[data-state="idle"]').waitFor({state:"attached"});
       assert.equal(await observer.locator("h1").getAttribute("data-state"),"unverified");
       let waiting;
-      if (kinds[0] === "blank") {
+      // Both boot paths check the media, languages and live scan. Exercise the
+      // shared stream deadlines and subscriber limit once in standalone Rescue.
+      if (!process.env.OPENLEPUS_UBOOT && kinds[0] === "blank") {
         // A silent stream exercises the heartbeat deadline even while TCP
         // remains open. Pause only this disposable guest, then resume it.
         vm.kill("SIGSTOP");
@@ -139,7 +141,7 @@ for (const [kinds, state, zh = "不支持的磁盘布局", en = "Unsupported dis
         for (const view of [page, observer]) {
           await view.locator("#check:enabled").waitFor({timeout:10000});
         }
-      } else {
+      } else if (!process.env.OPENLEPUS_UBOOT) {
         // The firmware reserves two streams. A third page can still load
         // and must receive current state once an observer disconnects.
         waiting = await browser.newPage();

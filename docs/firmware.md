@@ -41,6 +41,8 @@ Build the [guests and lab](testing.md#build-the-guests) first. Use the [system w
 
 ### Embedded diagnostics and direct upgrades
 
+For repeated builds with ccache installed, set `OPENLEPUS_UBOOT_CCACHE` to an absolute directory dedicated to U-Boot C objects. Leave it unset to build without ccache. Each build links the current EFI payload.
+
 ```sh
 export PATH="$PWD/_build/qemu/bin:$PATH"
 tools/rescue.sh
@@ -50,10 +52,12 @@ tools/virt-image.sh --direct
 tools/virt-update.sh test-2 --direct
 OPENLEPUS_UBOOT="$PWD/_build/direct.bin" node --test tests/e2e/rescue.test.mjs
 OPENLEPUS_UBOOT="$PWD/_build/direct.bin" OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 \
-  node --test tests/e2e/routing.test.mjs
+  node --test --test-concurrency=2 tests/e2e/firmware.test.mjs tests/e2e/fallback.test.mjs
 ```
 
-[Read-only diagnostics](../tests/e2e/rescue.test.mjs) distinguish missing, damaged, ambiguous and unrecognized disks. An initial probe reads a few sectors. Only a full read of the supported disk can report that every byte is zero. The [live Rescue view](reactivity.md#pre-boot-rescue) reports the result to open pages. Subscribing leaves the disk untouched. The [system tests](../tests/e2e/routing.test.mjs) exercise confirmation after reboot, failures during an update, resets, damaged media and preservation of persistent data.
+[Read-only diagnostics](../tests/e2e/rescue.test.mjs) distinguish missing, damaged, ambiguous and unrecognized disks. An initial probe reads a few sectors. Only a full read of the supported disk can report that every byte is zero. The [live Rescue view](reactivity.md#pre-boot-rescue) reports the result to open pages. Subscribing leaves the disk untouched. Both boot paths check the media and both languages. Standalone Rescue also exercises the heartbeat deadline and a third subscriber waiting for a free stream.
+
+The [firmware tests](../tests/e2e/firmware.test.mjs) check confirmation after reboot, interrupted transfers, resets, damaged media and persistent data. The [fallback tests](../tests/e2e/fallback.test.mjs) boot separate disk copies in parallel, including a full 90-second trial with the manager unavailable. Both suites use the same [offline disk helpers](../tests/e2e/firmware-disk.mjs).
 
 ### Offline installation and browser repair
 
@@ -65,7 +69,7 @@ node --test tests/e2e/media.test.mjs
 tools/rescue.sh --recovery
 tools/virt-update.sh test-2 --direct --pad-test
 OPENLEPUS_UBOOT="$PWD/_build/recovery.bin" OPENLEPUS_BROWSER_INSTALL=1 OPENLEPUS_UPDATE=1 \
-  node --test --test-name-pattern='isolated IPv4|browser repair' tests/e2e/routing.test.mjs
+  node --test tests/e2e/firmware.test.mjs
 ```
 
 The [offline tests](../tests/e2e/media.test.mjs) use temporary files. The [browser tests](../tests/e2e/recovery.mjs) use a per-board approval code and a disposable virtual disk. Installation requires a blank supported target or a matching interrupted installation. Repair preserves identity and settings and writes the inactive slot.
@@ -98,7 +102,7 @@ tools/rescue-probe.sh "$firmware"
 tools/virt-image.sh --efi
 tools/virt-update.sh test-2 --efi
 OPENLEPUS_EFI="$firmware" OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 \
-  node --test tests/e2e/routing.test.mjs
+  node --test --test-concurrency=2 tests/e2e/firmware.test.mjs tests/e2e/fallback.test.mjs
 ```
 
 The [HTTP probe](../tests/http-probe/main.mbt) runs the parser on the host and in firmware. Its heap accounting covers requested runtime allocations only. The EFI suite exercises normal and one-shot boots, trial expiry, factory reset and repair through slot R. It checks both the selected slot and the arguments Linux received.
