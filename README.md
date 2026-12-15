@@ -36,7 +36,10 @@ First-time setup, automatic WAN addressing and browser diagnostics follow. On on
 
 ## Try the virtual router
 
-Follow the [virtual router guide](docs/testing.md) to start the isolated lab and open the dashboard. For a quicker look, the [read-only demo](docs/development.md#toolchain) shows your Linux host's uptime and memory. The dashboard and pre-boot Rescue currently offer English and Simplified Chinese. We plan to support more languages, including those written from right to left.
+> [!IMPORTANT]
+> **Building from source requires [MoonBit nightly](docs/development.md#moonbit-nightly).** Native programs now use LLVM. Install the same compiler and core as CI before building the demo or virtual router.
+
+Follow the [virtual router guide](docs/testing.md) to start the isolated lab and open the dashboard. For a quicker look, the [read-only demo](docs/development.md#read-only-demo) shows your Linux host's uptime and memory. The dashboard and pre-boot Rescue currently offer English and Simplified Chinese. We plan to support more languages, including those written from right to left.
 
 - **Inspect the network.** Tap the traffic plot or use the arrow keys to inspect the last minute. Resume live updates with the button or Escape. Trial timers keep running while the plot is paused. Expand System resources for memory history.
 - **Try new settings.** Change the LAN address or Wi-Fi settings. The router restores the previous settings if you don't confirm the change within 30 seconds of activation.
