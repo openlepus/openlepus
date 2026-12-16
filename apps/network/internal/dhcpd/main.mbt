@@ -106,7 +106,7 @@ async fn claim(path : String) -> @fs.File {
 /// leaves a committed lease. Neither case can produce two active owners.
 pub async fn run(args : Array[String]) -> Unit {
   guard @env.get_env_var("OPENLEPUS_ROLE") == Some("router") &&
-    @env.get_env_var("OPENLEPUS_SERVICES") == Some("dhcp") &&
+    @env.get_env_var("OPENLEPUS_SERVICES") is Some("dhcp" | "native") &&
     @env.get_env_var("OPENLEPUS_SLOT") is None &&
     @fs.realpath("/proc/1/exe") == "/init" else {
     fail("expected isolated router")

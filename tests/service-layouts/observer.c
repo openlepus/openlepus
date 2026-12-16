@@ -25,7 +25,10 @@ static const char *path[] = {"/init", "/sbin/lepus-network", "/sbin/lepus-manage
 static const int uid[] = {0, 0, 0, 65532, 65533};
 static char layout[24];
 static int direct;
-static const char *provider_lan;
+static const char *provider_lan, *provider_wan;
+// Fixture images use one combined dnsmasq. Provider images use it for
+// exactly one role, or no role when both workers are native.
+static int external_role = DNS;
 
 struct task {
   int pid, parent, uid, gid, nnp;
@@ -35,7 +38,7 @@ struct task {
 struct sample {
   struct task tasks[ROLES];
   long observer, provider, used;
-  int dns, proxy, clients, nginx;
+  int dnsmasq, proxy, clients, nginx;
 };
 
 static long now(void) {
@@ -133,17 +136,24 @@ static int pidfile(const char *name) {
 }
 
 // Verify the complete argv without logging any interface or address data.
-static int provider_args(const char *p, const char *end) {
-  if (p == end || strcmp(p, "--pid-file=/run/dhcp.pid")) return 0;
-  p += strlen(p) + 1;
-  if (p == end || strcmp(p, provider_lan)) return 0;
-  p += strlen(p) + 1;
-  for (int i = 0; i < 4; i++) {
-    struct in_addr address;
-    if (p == end || inet_pton(AF_INET, p, &address) != 1) return 0;
+static int provider_args(int r, const char *p, const char *end) {
+  const char *args[6];
+  for (int i = 0; i < 6; i++) {
+    if (p == end) return 0;
+    args[i] = p;
     p += strlen(p) + 1;
   }
-  return p == end;
+  struct in_addr ip;
+  if (p != end || strcmp(args[1], provider_lan) || inet_pton(AF_INET, args[2], &ip) != 1) return 0;
+  if (r == DNS) {
+    return !strcmp(args[0], "--pid-file=/run/dns.pid") && !strcmp(args[3], "board") &&
+           (!strcmp(args[4], "lease") || inet_pton(AF_INET, args[4], &ip) == 1) &&
+           !strcmp(args[5], provider_wan);
+  }
+  if (strcmp(args[0], "--pid-file=/run/dhcp.pid")) return 0;
+  for (int i = 3; i < 6; i++)
+    if (inet_pton(AF_INET, args[i], &ip) != 1) return 0;
+  return 1;
 }
 
 // Verify all arguments including their NUL terminators. This excludes WAN
@@ -155,10 +165,19 @@ static int identify(const char *exe, const char *args, int len) {
   for (int r = NETWORK; r < ROLES; r++) {
     if (strcmp(exe, path[r]) || strcmp(arg, role[r])) continue;
     const char *tail = arg + strlen(arg) + 1;
-    if (provider_lan && r == DHCP) return provider_args(tail, end) ? DHCP : -1;
-    if (tail == end && !(provider_lan && r == DNS)) return r;
+    if (provider_lan && r >= DHCP)
+      return r != external_role && provider_args(r, tail, end) ? r : -1;
+    if (tail == end) return r;
   }
   return -1;
+}
+
+static int workers_match(const struct sample *s, int dhcp, int dns) {
+  if (!provider_lan) return dns > 1 && dns == s->dnsmasq;
+  if (dhcp <= 1 || dns <= 1 || dhcp == dns) return 0;
+  if (external_role == ROLES && s->dnsmasq) return 0;
+  return dhcp == (external_role == DHCP ? s->dnsmasq : s->tasks[DHCP].pid) &&
+         dns == (external_role == DNS ? s->dnsmasq : s->tasks[DNS].pid);
 }
 
 // Zero means a process is starting or exiting. Never emit a partial sample.
@@ -193,8 +212,8 @@ static int census(struct sample *s, int disabled) {
       if (kib <= 0 || birth(pid) < 0) result = 0;
       s->provider += kib;
       if (!strcmp(exe, "/usr/sbin/dnsmasq")) {
-        if (s->dns) { result = 0; break; }
-        s->dns = pid;
+        if (s->dnsmasq) { result = 0; break; }
+        s->dnsmasq = pid;
       } else {
         s->nginx++;
         if (pid == pidfile("/run/nginx.pid")) s->proxy = pid;
@@ -212,7 +231,7 @@ static int census(struct sample *s, int disabled) {
       // Do not publish during a short-lived callback or silently omit
       // a persistent unrecognized invocation of a service executable.
       if (!strncmp(exe, "/sbin/lepus", 11) || !strcmp(exe, "/init") ||
-          (provider_lan && !strcmp(exe, "/usr/sbin/lepus-dhcp"))) result = 0;
+          (provider_lan && !strncmp(exe, "/usr/sbin/lepus-", 16))) result = 0;
       continue;
     }
     // A fork may still display its parent's executable just before exec.
@@ -229,11 +248,10 @@ static int census(struct sample *s, int disabled) {
   }
   closedir(d);
   if (result != 1) return result;
-  if (s->observer <= 0 || !s->proxy || s->nginx != 2 || !s->dns ||
-      s->dns != pidfile("/run/dns.pid")) return 0;
-  if (provider_lan && s->tasks[DHCP].pid != pidfile("/run/dhcp.pid")) return 0;
+  if (s->observer <= 0 || !s->proxy || s->nginx != 2 ||
+      !workers_match(s, pidfile("/run/dhcp.pid"), pidfile("/run/dns.pid"))) return 0;
   for (int r = 0; r < ROLES; r++) {
-    if ((disabled && r == DHCP) || (provider_lan && r == DNS)) continue;
+    if ((disabled && r == DHCP) || (provider_lan && r == external_role)) continue;
     struct task *t = &s->tasks[r];
     int parent = r == INIT ? 0 : r < DHCP || direct ? 1 : s->tasks[NETWORK].pid;
     if (!t->pid || t->parent != parent || birth(t->pid) != t->start) return 0;
@@ -252,8 +270,8 @@ static void snapshot(const struct sample *s) {
             role[r], path[r], t->pid, t->parent, t->start, t->inode, t->uid, t->gid,
             t->nnp, t->progress, t->pss);
   }
-  dprintf(1, "MC1 snapshot layout=%s total=%ld provider=%ld observer=%ld used=%ld at=%ld\n",
-          layout, total, s->provider, s->observer, s->used, now());
+  dprintf(1, "MC1 snapshot layout=%s total=%ld provider=%ld observer=%ld used=%ld at=%ld dnsmasq=%d\n",
+          layout, total, s->provider, s->observer, s->used, now(), s->dnsmasq);
 }
 
 // Inspect the guest WAN directly. Emit only normalized IPv4 fields.
@@ -395,7 +413,7 @@ static int command(const char *line) {
   else if (!strcmp(line, "wan-status")) return wan_status(s.clients);
   else if (!strcmp(line, "dns-status")) {
     dprintf(1, "init: dns-status\nowner: pids lan-dns=%d radio-dns=0 proxy=%d ap=0 station=0\n",
-            s.dns, s.proxy);
+            s.dnsmasq, s.proxy);
   } else if (!strcmp(line, "duplicate-owner")) return duplicate_owner();
   else if (!strcmp(line, "kill-owner")) return interrupt(&s, NETWORK, line);
   else if (!strcmp(line, "kill-manager") || !strcmp(line, "restart")) return interrupt(&s, MANAGER, line);
@@ -416,11 +434,17 @@ static int observe(void) {
   if (len < 2 || layout[len - 1] != '\n' || memchr(layout, 0, len)) return 1;
   layout[len - 1] = 0;
   const char *profile = getenv("OPENLEPUS_SERVICES");
-  if (profile && !strcmp(profile, "dhcp")) {
+  if (profile && strcmp(profile, "combined")) {
+    if (!strcmp(profile, "dhcp")) external_role = DNS;
+    else if (!strcmp(profile, "dns")) external_role = DHCP;
+    else if (!strcmp(profile, "native")) external_role = ROLES;
+    else return 1;
     provider_lan = getenv("OPENLEPUS_LAN");
-    if (strcmp(layout, "single") || !provider_lan ||
-        (strcmp(provider_lan, "eth0") && strcmp(provider_lan, "eth1"))) return 1;
-  } else if (profile && strcmp(profile, "combined")) return 1;
+    provider_wan = getenv("OPENLEPUS_WAN");
+    if (strcmp(layout, "single") || !provider_lan || !provider_wan ||
+        (strcmp(provider_lan, "eth0") && strcmp(provider_lan, "eth1")) ||
+        strcmp(provider_wan, !strcmp(provider_lan, "eth0") ? "eth1" : "eth0")) return 1;
+  }
   if (!strcmp(layout, "family") || !strcmp(layout, "family-init")) {
     path[NETWORK] = path[DHCP] = path[DNS] = "/sbin/lepus-net";
     path[MANAGER] = "/sbin/lepus-system";

@@ -1,0 +1,5 @@
+import {
+  "openlepus/model/service/dns",
+}
+
+pkgtype(kind: "foreign_library")

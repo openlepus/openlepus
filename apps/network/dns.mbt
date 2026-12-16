@@ -13,7 +13,7 @@ fn Wired::dns_records(self : Wired) -> Array[String] {
 
 ///|
 fn Daemon::dns_marker(self : Daemon) -> String {
-  if self is RadioDns {
+  if self is (RadioDns | NativeDns(Radio)) {
     "wireless"
   } else {
     "wired"
@@ -33,8 +33,28 @@ fn dns_args(
   records~ : Array[String],
   reservations~ : Array[@model.AddressReservation] = [],
   wan? : String,
+  option~ : String? = @env.get_env_var("OPENLEPUS_SERVICES"),
 ) -> Array[String] raise {
-  let daemon = daemon(intent.subnet, role, layout)
+  let daemon = daemon(intent.subnet, role, layout, option~)
+  if daemon is NativeDns(_) {
+    let source = match intent.resolver {
+      LocalOnly => "local"
+      FromLease => "lease"
+      Static(ip) => ip
+    }
+    return [
+      "--pid-file=" + daemon.pidfile(),
+      interface,
+      intent.address,
+      if records.is_empty() {
+        "board"
+      } else {
+        "lab"
+      },
+      source,
+      wan.unwrap_or("-"),
+    ]
+  }
   if daemon is NativeDhcp {
     return [
       "--pid-file=" + daemon.pidfile(),
@@ -100,44 +120,6 @@ async fn start_dns(args : Array[String]) -> Unit {
 }
 
 ///|
-/// The foreground child belongs to the controller group. Its single readiness
-/// byte attests socket ownership. Lease recovery has its own status.
-/// Pass reservations only to this worker, outside the public command line.
-async fn start_dhcp(
-  group : @async.TaskGroup,
-  args : Array[String],
-  reservations : Array[@model.AddressReservation],
-) -> Unit {
-  guard args is [_, lan, ..] else { fail("missing LAN") }
-  let (program, command) = if shared_workers() {
-    ("/sbin/lepus", ["dhcp", ..args])
-  } else {
-    ("/usr/sbin/lepus-dhcp", args)
-  }
-  let worker = @process.spawn(
-    group,
-    program,
-    command,
-    extra_env=Map::from_array([
-      ("OPENLEPUS_LAN", lan),
-      ("OPENLEPUS_RESERVATIONS", @json.to_json(reservations).stringify()),
-    ]),
-    stdin=Empty,
-    stdout=Collect,
-    cancel_handler=@process.hard_cancel(),
-  )
-  defer worker.stdout.close()
-  errdefer @async.protect_from_cancel(() => {
-    worker.cancel()
-    ignore(worker.wait())
-  })
-  guard worker.stdout.read_exactly(1) == b"1" &&
-    Daemon::NativeDhcp.pid() == Some(worker.pid) else {
-    fail("DHCP worker unavailable")
-  }
-}
-
-///|
 fn Wired::lan_dns_args(
   self : Wired,
   s : @model.Settings,
@@ -162,6 +144,7 @@ fn Wired::lan_dns_args(
     records=self.dns_records(),
     reservations=s.reservations,
     wan=self.wan,
+    option=self.services.option,
   )
 }
 
@@ -184,7 +167,7 @@ async fn Wired::set_resolver(
   @fs.write_text(tmp, content, permission=0o644)
   @fs.rename(tmp, WAN_SERVERS)
   if reload {
-    ignore(Daemon::LanDns.signal(Reload))
+    self.services.reload_dns()
   }
 }
 
@@ -220,6 +203,7 @@ fn Listeners::radio_args(
     interface="wlan0",
     lease_file="/run/wlan.leases",
     records=lab_dns_records(),
+    option=self.option,
   )
 }
 

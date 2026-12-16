@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { client, openDhcp } from "./dhcp-client.mjs";
-import { boot, servicesProfile } from "./router-lab.mjs";
+import { boot, nativeDhcp, servicesProfile } from "./router-lab.mjs";
 
 export async function serviceLan(t, seed = false, layout) {
   const dir = await mkdtemp("/tmp/openlepus-dhcp-");
@@ -20,7 +20,7 @@ export async function serviceLan(t, seed = false, layout) {
   await device.expect(/^routing ready wan=eth1 lan=eth0$/);
   const scope = {mac:Buffer.from("525400001201", "hex"), server, mask:Buffer.from([255,255,255,0]),
     first, last, spare:Buffer.from([10,42,0,9]), leaseSeconds:3600, router:server, dns:server, durable:true,
-    reference:servicesProfile !== "dhcp"};
+    reference:!nativeDhcp};
   return {path:dir + "/lan", scope, device};
 }
 
@@ -47,7 +47,8 @@ export async function serviceClient(t, identifierType, layout) {
   second[5] = 2;
   const error = await link.dns(peer, address, second);
   assert.equal(error.readUInt16BE(), 0x7102);
-  assert([1,5].includes(error[3] & 15));
+  if (["dns","native"].includes(servicesProfile)) assert.equal(error[3] & 15, 1);
+  else assert([1,5].includes(error[3] & 15));
   t.diagnostic("DNS two-question QUERY response code " + (error[3] & 15));
   return device;
 }

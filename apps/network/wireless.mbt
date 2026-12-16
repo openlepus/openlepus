@@ -107,14 +107,21 @@ async fn run_radio(window : Int32) -> Unit {
     @async.sleep(2000)
     available = simulated_radios()
   }
-  wireless(window, restarting)
+  @async.with_task_group(group => {
+    let services = Listeners::new(Radio)
+    services.attach(group)
+    wireless(window, restarting, services)
+  })
 }
 
 ///|
 /// The controller owns the deadline and the confirmed record. Closing the
 /// browser or restarting the dashboard never extends the trial.
-async fn wireless(window : Int32, restarting : Bool) -> Unit {
-  let services = Listeners::new(Radio)
+async fn wireless(
+  window : Int32,
+  restarting : Bool,
+  services : Listeners,
+) -> Unit {
   prepare_radios(services)
   let (stored, interrupted) = if @router.slot() == Some(Recovery) {
     (None, false)

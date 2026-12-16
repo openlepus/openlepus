@@ -9,14 +9,15 @@ import { createInterface } from "node:readline";
 import { chromium } from "playwright-core";
 import { loopbackPort } from "./loopback.mjs";
 import { buildPath } from "./artifacts.mjs";
-import { layouts } from "../service-layouts/roles.mjs";
+import { layouts, providers } from "../service-layouts/roles.mjs";
 
 export const efiFirmware = process.env.OPENLEPUS_EFI;
 export const direct = process.env.OPENLEPUS_UBOOT;
 assert(!(direct && efiFirmware));
 export const firmware = direct || efiFirmware;
 export const servicesProfile = process.env.OPENLEPUS_SERVICES || "combined";
-assert(["combined", "split", "dhcp"].includes(servicesProfile));
+assert(["combined", "split"].includes(servicesProfile) || Object.hasOwn(providers, servicesProfile));
+export const nativeDhcp = providers[servicesProfile]?.workers.includes("dhcp") ?? false;
 assert(!firmware || servicesProfile === "combined", "Installed firmware uses its built-in profile");
 export const images = buildPath(direct ? "direct" : "efi");
 export const browserInstall = direct && process.env.OPENLEPUS_BROWSER_INSTALL;
@@ -45,11 +46,11 @@ async function reportStartup(phases, wired) {
   await appendFile(process.env.GITHUB_STEP_SUMMARY, rows.join("\n") + "\n\n");
 }
 
-export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cpus = routerCpus, forwarding, onLine, wired, uplink, probePeer, rescueMode} = {}) {
+export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cpus = routerCpus, forwarding, onLine, wired, uplink, probePeer, rescueMode, dnsProbe} = {}) {
   const onboard = role === "router" && firmware;
   if (wired) assert(role === "router" && !firmware && (!forwarding || (wired.layout && port === undefined)));
-  if (wired?.layout === "providers") {
-    assert.equal(servicesProfile, "dhcp");
+  if (wired?.layout?.startsWith("providers")) {
+    assert.equal(wired.layout, providers[servicesProfile]?.archive);
   } else if (wired?.layout) {
     assert(layouts.includes(wired.layout));
     assert.equal(servicesProfile, "combined");
@@ -74,11 +75,13 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
   // command line unchanged for peers and for the default provider.
   if (!onboard && role === "router" && servicesProfile !== "combined") {
     args[args.indexOf("-append") + 1] += " OPENLEPUS_SERVICES=" + servicesProfile;
-    if (servicesProfile === "dhcp" && !wired?.layout) {
+    if (servicesProfile !== "split" && !wired?.layout) {
       const index = args.indexOf("-initrd") + 1;
-      const image = dir + "/dhcp.cpio";
+      const image = dir + "/services.cpio";
       copyFileSync(args[index], image);
-      appendFileSync(image, readFileSync(buildPath("dhcp.cpio")));
+      for (const worker of providers[servicesProfile].workers) {
+        appendFileSync(image, readFileSync(buildPath(worker + ".cpio")));
+      }
       args[index] = image;
     }
   }
@@ -88,6 +91,10 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
     assert.deepEqual(links, [["lan", "03:02"]]);
     assert(["dhcp", "static"].includes(rescueMode) && typeof onLine === "function");
     args[args.indexOf("-append") + 1] += " OPENLEPUS_RESCUE_CLIENT=" + rescueMode;
+  }
+  if (dnsProbe) {
+    assert(!firmware && !wired && !forwarding && ["router","lease"].includes(role));
+    args[args.indexOf("-append") + 1] += " OPENLEPUS_DNS_PROBE=verify";
   }
   if (role === "probe-server" || role === "probe-client") {
     assert(!forwarding && !rescuePort && port === undefined && links.length === 1);

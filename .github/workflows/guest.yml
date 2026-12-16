@@ -85,9 +85,9 @@ jobs:
           if [[ "$KERNEL_HIT" != true ]]; then
             suites='["all","rescue"]'
           elif [[ "$extended_efi" == true ]]; then
-            suites='["network","services","dhcp","layouts","supervision","efi","boot","media","install","rescue"]'
+            suites='["network","services","dhcp","dns","layouts","supervision","efi","boot","media","install","rescue"]'
           else
-            suites='["network","services","dhcp","layouts","supervision","boot","media","install","rescue"]'
+            suites='["network","services","dhcp","dns","layouts","supervision","boot","media","install","rescue"]'
           fi
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           echo "extended_efi=$extended_efi" >> "$GITHUB_OUTPUT"
@@ -117,6 +117,7 @@ jobs:
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/lab
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/network
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/lepus-dhcp
+            ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/lepus-dns
             ${{ env.OPENLEPUS_BUILD_DIR }}/wasm-gc/release/build/openlepus/dashboard/dashboard.wasm
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/*.html
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/style.css
@@ -140,8 +141,9 @@ jobs:
       EXTENDED_EFI: ${{ needs.plan.outputs.extended_efi }}
     runs-on: ubuntu-24.04
     # The cold-cache job builds Linux and runs all the isolated suites,
-    # including four builds per Web Rescue profile and two WAN lease cycles.
-    timeout-minutes: ${{ matrix.suite == 'all' && 80 || 45 }}
+    # including four builds per Web Rescue profile and the WAN lease
+    # cycles with both DHCP and DNS implementations.
+    timeout-minutes: ${{ matrix.suite == 'all' && 95 || 45 }}
     defaults:
       run:
         shell: bash
@@ -150,7 +152,9 @@ jobs:
       - name: Prepare build tools for this suite
         run: |
           packages=()
-          if [[ "$SUITE" == network || "$SUITE" == services || "$SUITE" == dhcp || "$SUITE" == layouts || "$SUITE" == supervision || "$SUITE" == all ]]; then packages+=(cpio); fi
+          case "$SUITE" in
+            network|services|dhcp|dns|layouts|supervision|all) packages+=(cpio) ;;
+          esac
           case "$SUITE" in
             network)
               if [[ "$EXTENDED_EFI" != true ]]; then packages+=(mtools fdisk qemu-efi-aarch64 unzip); fi ;;
@@ -222,7 +226,9 @@ jobs:
           key: ${{ needs.plan.outputs.userspace }}
           path: *userspace-path
       - uses: ./.github/actions/setup-moonbit
-        if: matrix.suite != 'network' || needs.plan.outputs.extended_efi != 'true' || steps.userspace.outputs.cache-hit != 'true'
+        if: >-
+          steps.userspace.outputs.cache-hit != 'true' ||
+          (matrix.suite != 'dns' && (matrix.suite != 'network' || needs.plan.outputs.extended_efi != 'true'))
       - name: Package the guest initramfs
         if: matrix.suite != 'rescue'
         run: |
@@ -245,7 +251,7 @@ jobs:
         run: tools/lab.sh
       - name: Identify the U-Boot C toolchain
         id: uboot
-        if: matrix.suite != 'network' && matrix.suite != 'services' && matrix.suite != 'dhcp' && matrix.suite != 'layouts' && matrix.suite != 'supervision' && matrix.suite != 'efi'
+        if: contains(fromJSON('["boot","media","install","all","rescue"]'), matrix.suite)
         run: |
           echo "compiler=$(aarch64-linux-gnu-gcc -dumpfullversion)" >> "$GITHUB_OUTPUT"
           echo "OPENLEPUS_UBOOT_CCACHE=$RUNNER_TEMP/uboot-ccache" >> "$GITHUB_ENV"
@@ -270,28 +276,41 @@ jobs:
             quick) tools/system-tests.sh --quick ;;
             *) exit 1 ;;
           esac
-      - name: Verify independent LAN services and real client leases
-        if: matrix.suite == 'services' || matrix.suite == 'dhcp' || matrix.suite == 'all'
+      - name: Verify client leases, DNS transport and independent service recovery
+        if: contains(fromJSON('["services","dhcp","dns","all"]'), matrix.suite)
         run: |
           export PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
           if [[ "$MODE" == quick ]]; then export OPENLEPUS_TEST_MODE=quick; fi
           case "$SUITE" in
             services) profiles=(split) ;;
             dhcp) profiles=(dhcp) ;;
-            all) profiles=(split dhcp) ;;
+            dns) profiles=(dns native) ;;
+            all) profiles=(split dhcp dns native) ;;
           esac
-          if [[ "$SUITE" != dhcp ]]; then
+          if [[ "$SUITE" == services || "$SUITE" == all ]]; then
             OPENLEPUS_SERVICES=combined node --test tests/e2e/dhcp.test.mjs
             OPENLEPUS_SERVICES=combined node --test --test-concurrency=1 tests/e2e/{lease-recovery,reservation-lease,lease-events}.test.mjs
           fi
           for profile in "${profiles[@]}"; do
             export OPENLEPUS_SERVICES=$profile
+            echo "Testing LAN services with $profile"
             node --test tests/e2e/dhcp.test.mjs
             node --test --test-concurrency=1 tests/e2e/{lease-recovery,reservation-lease,lease-events}.test.mjs
-            if [[ "$profile" == dhcp ]]; then
+            if [[ "$profile" == dhcp || "$profile" == native ]]; then
               node --test --test-name-pattern='wired guest reservations' tests/e2e/reservation-ui.test.mjs
             fi
-            node --test --test-name-pattern='WAN DHCP|interrupted network|service readiness|wired device' tests/e2e/routing.test.mjs
+            if [[ "$profile" != dhcp ]]; then
+              node --test tests/e2e/dns-transport.test.mjs
+            fi
+            # Keep the full wired checks for each DHCP implementation.
+            # Exercise DNS changes on both links without repeating storage faults.
+            case "$profile" in
+              split|dhcp) cases='WAN DHCP|interrupted network|service readiness|wired device' ;;
+              dns|native)
+                cases='WAN DHCP|service readiness|wired device (answers DHCP|leases to)'
+                if [[ "$profile" == native ]]; then cases+='|interrupted network'; fi ;;
+            esac
+            node --test --test-name-pattern="$cases" tests/e2e/routing.test.mjs
           done
       - name: Exercise the portable service on ARM64 Linux
         if: matrix.suite == 'services' || matrix.suite == 'all'
@@ -304,7 +323,9 @@ jobs:
           node tests/service-layouts/prepare.mjs
           node --test tests/service-layouts/archives.test.mjs
           if [[ "$SUITE" != supervision ]]; then
-            OPENLEPUS_SERVICES=dhcp node --test tests/service-layouts/providers.test.mjs
+            for profile in dhcp dns native; do
+              OPENLEPUS_SERVICES=$profile node --test tests/service-layouts/providers.test.mjs
+            done
           fi
           bash tests/service-layouts/sizes.sh
           case "$SUITE" in
@@ -319,6 +340,9 @@ jobs:
       - name: Check streaming HTTP and memory bounds before Linux
         if: &efi-suite matrix.suite == 'efi' || matrix.suite == 'all' || (matrix.suite == 'network' && needs.plan.outputs.extended_efi != 'true')
         run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" tools/rescue-probe.sh /usr/share/AAVMF/AAVMF_CODE.fd
+      - name: Check offline DNS answers before Linux
+        if: *efi-suite
+        run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" tools/rescue-probe.sh /usr/share/AAVMF/AAVMF_CODE.fd dns
       - name: Verify EFI loader and Linux recovery slot
         if: *efi-suite
         run: |

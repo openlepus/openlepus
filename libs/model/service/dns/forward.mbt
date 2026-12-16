@@ -1,0 +1,196 @@
+///|
+/// A single exchange on a fresh connected socket. The adapter supplies
+/// the upstream transaction ID and checks both socket endpoints. Neither
+/// UDP datagrams nor TCP length prefixes are retained by the forwarder.
+pub struct Attempt {
+  generation : UInt64
+  resolver : String
+  tcp : Bool
+  payload : Bytes
+  deadline_ms : Int64
+  priv query : Query
+  priv downstream_tcp : Bool
+}
+
+///|
+/// Ignore leaves a mismatched reply's live attempt pending. Check
+/// current() before receiving again, using the original deadline.
+pub(all) enum Step {
+  Reply(Bytes)
+  Send(Attempt)
+  Ignore
+}
+
+///|
+/// One upstream snapshot per served scope. All transitions are synchronous.
+/// The transport owns cancellation, connects, framing and deadline waits.
+struct Forwarder {
+  mut resolver : String?
+  mut revision : UInt64
+  mut now : Int64
+  timeout_ms : Int64
+  inflight : Int32
+  capacity : Int32
+  active : Array[Attempt]
+  cache : Array[CacheItem]
+}
+
+///|
+/// Inject the validated resolver from the active WAN and monotonic
+/// milliseconds at each transition. The cache holds at most 256 messages
+/// of up to 4096 bytes plus their checked TTL offsets.
+pub fn Forwarder::new(
+  resolver : String?,
+  capacity : Int32,
+  inflight : Int32,
+  timeout_ms : Int64,
+) -> Forwarder? {
+  guard capacity is (1..<=256) &&
+    inflight is (1..<=64) &&
+    timeout_ms is (1L..<=30000L) else {
+    return None
+  }
+  Some({
+    resolver,
+    revision: 1UL,
+    now: 0L,
+    timeout_ms,
+    inflight,
+    capacity,
+    active: [],
+    cache: [],
+  })
+}
+
+///|
+/// Also fence rollbacks to the same address. Discard pending replies
+/// before the adapter installs any replacement sockets.
+pub fn Forwarder::replace(self : Forwarder, resolver : String?) -> Unit {
+  self.revision += 1UL
+  self.resolver = resolver
+  self.active.clear()
+  self.cache.clear()
+}
+
+///|
+/// Recheck immediately before delivering a reply after an async wait.
+pub fn Forwarder::generation(self : Forwarder) -> UInt64 {
+  self.revision
+}
+
+///|
+/// Matching by attempt identity also separates identical questions
+/// received concurrently on distinct sockets, even if their IDs collide.
+pub fn Forwarder::current(self : Forwarder, attempt : Attempt) -> Bool {
+  self.revision == attempt.generation &&
+  self.active.any(other => physical_equal(other, attempt))
+}
+
+///|
+pub fn Forwarder::cancel(self : Forwarder, attempt : Attempt) -> Unit {
+  self.active.retain(other => !physical_equal(other, attempt))
+}
+
+///|
+fn Forwarder::advance(self : Forwarder, now : Int64) -> Bool {
+  guard self.now <= now && now <= 0x7fffffffffffffffL - self.timeout_ms else {
+    return false
+  }
+  self.now = now
+  true
+}
+
+///|
+/// Call after local processing. A full flight table does not block local
+/// responses or cache hits. The adapter must close each Send with receive,
+/// timeout or cancel, including on cancellation and early transport errors.
+pub fn Forwarder::begin(
+  self : Forwarder,
+  query : Query,
+  tcp : Bool,
+  xid : Int32,
+  now : Int64,
+) -> Step {
+  guard self.advance(now) && xid is (0..<=65535) else {
+    return Reply(query.error(2))
+  }
+  if self.cached(query, tcp, now) is Some(answer) {
+    return Reply(answer)
+  }
+  guard self.resolver is Some(resolver) && self.active.length() < self.inflight else {
+    return Reply(query.error(2))
+  }
+  let out = query.packet.to_fixedarray()
+  out[0] = (xid >> 8).to_byte()
+  out[1] = xid.to_byte()
+  if query.edns {
+    // Advertise no more than this leg can receive. Preserve all options.
+    out[query.question_end + 3] = (query.udp_size >> 8).to_byte()
+    out[query.question_end + 4] = query.udp_size.to_byte()
+  }
+  let attempt : Attempt = {
+    generation: self.revision,
+    resolver,
+    tcp: tcp || query.packet.length() > MAX_UDP,
+    payload: Bytes::from_array(out[:]),
+    deadline_ms: now + self.timeout_ms,
+    query,
+    downstream_tcp: tcp,
+  }
+  self.active.push(attempt)
+  Send(attempt)
+}
+
+///|
+/// End a timed out or failed exchange. Do not let a superseded failure
+/// insert an entry into the replacement resolver's cache.
+pub fn Forwarder::timeout(
+  self : Forwarder,
+  attempt : Attempt,
+  now : Int64,
+) -> Step {
+  guard self.current(attempt) else { return Ignore }
+  self.cancel(attempt)
+  if self.advance(now) {
+    self.failed(attempt.query, 2, now)
+  }
+  Reply(attempt.query.error(2))
+}
+
+///|
+/// A matched UDP TC permits one TCP attempt. Never cache or send the
+/// incomplete datagram and never retry TCP recursively.
+pub fn Forwarder::receive(
+  self : Forwarder,
+  attempt : Attempt,
+  payload : BytesView,
+  now : Int64,
+) -> Step {
+  guard self.current(attempt) && self.advance(now) else { return Ignore }
+  if now >= attempt.deadline_ms {
+    return self.timeout(attempt, now)
+  }
+  let query = attempt.query
+  let xid = get16(attempt.payload[:], 0)
+  match check_response(query, xid, payload) {
+    None => Ignore
+    Some(Truncated) if attempt.tcp => self.timeout(attempt, now)
+    Some(Truncated) => {
+      self.cancel(attempt)
+      let retry = { ..attempt, tcp: true, deadline_ms: now + self.timeout_ms, }
+      self.active.push(retry)
+      Send(retry)
+    }
+    Some(Complete(checked)) => {
+      self.cancel(attempt)
+      self.remember(query, checked, now)
+      Reply(
+        query.downstream(
+          checked.packet,
+          tcp=attempt.downstream_tcp,
+          has_opt=checked.has_opt,
+        ),
+      )
+    }
+  }
+}

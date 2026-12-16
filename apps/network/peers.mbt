@@ -28,6 +28,26 @@ async fn upstream() -> Unit {
 }
 
 ///|
+/// Exercise the leased endpoint from the client's own network namespace.
+/// Use the independent readiness decoder for both providers.
+async fn peer_dns_tcp(
+  ip : String,
+  target : @socket.Addr,
+  marker : String,
+) -> Bool {
+  @async.with_timeout(2000, () => {
+    let stream = @socket.Tcp::connect(target)
+    defer stream.close()
+    guard stream.local_addr().ip == @socket.IpAddr(ip[:]) else { return false }
+    let query = dns_request(@async.now().to_uint16())
+    stream.write(Bytes::from_array([0, query.length().to_byte()]) + query)
+    let prefix = stream.read_exactly(2)
+    let size = (prefix[0].to_int() << 8) | prefix[1].to_int()
+    size is (12..<=512) && dns_answer(stream.read_exactly(size), query, marker)
+  })
+}
+
+///|
 /// udhcpc calls this executable with the options received from the server.
 async fn bound() -> Unit {
   let ip = @env.get_env_var("ip").unwrap()
@@ -41,6 +61,23 @@ async fn bound() -> Unit {
     @fs.write_text("/run/peer-lease", "\{gw}\n\{ip}\n\{mask}")
   }
   println("lease=\{ip} mask=\{mask} gateway=\{gw} dns=\{dns}")
+  if verification() && @env.get_env_var("OPENLEPUS_DNS_PROBE") == Some("verify") {
+    let marker = if @env.get_env_var("interface") == Some("wlan1") {
+      "wireless"
+    } else {
+      "wired"
+    }
+    let ok = gw == dns &&
+      (peer_dns_tcp(ip, @socket.Addr(@socket.IpAddr(dns[:]), 53), marker) catch {
+        err if @async.is_being_cancelled() => raise err
+        _ => false
+      })
+    if ok {
+      println("dns tcp \{marker} ready")
+    } else {
+      println("dns tcp \{marker} failed")
+    }
+  }
 }
 
 ///|

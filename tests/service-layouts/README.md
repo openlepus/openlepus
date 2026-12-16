@@ -22,13 +22,15 @@ The [WAN client](../../apps/network/wan_client.mbt) calls back into the controll
 
 ## Real provider check
 
-The additional `providers` boot archive selects `single` and a dedicated [multi-call entry](../../apps/network/providers/). It uses the same init, one service ELF for network, management and real DHCP, and a DNS-only dnsmasq. The controller launches DHCP. The [role contract](../../docs/service-management.md#shared-service-executable-with-real-lan-dhcp) describes privileges and ownership. After preparing the archives below, run
+The `providers`, `providers-dns` and `providers-native` boot archives select `single` and a dedicated [multi-call entry](../../apps/network/providers/). Each uses the same init and one service ELF for network, management and the selected real workers. The controller launches the workers. The [role contract](../../docs/service-management.md#shared-service-executable-with-real-lan-dhcp) describes privileges and ownership. After preparing the archives below, run all three profiles.
 
 ```sh
-OPENLEPUS_SERVICES=dhcp node --test tests/service-layouts/providers.test.mjs
+for profile in dhcp dns native; do
+  OPENLEPUS_SERVICES=$profile node --test tests/service-layouts/providers.test.mjs
+done
 ```
 
-The client acquires a lease, verifies the echoed identifier, resolves the gateway by ARP and checks local DNS. The observer checks distinct processes with a shared executable inode, the worker arguments and the two provider PID files. Only snapshots are enabled in this profile. Keep its results separate from the six matched controls.
+The client acquires a lease, checks identifier handling for the selected provider, resolves the gateway by ARP and checks local DNS over UDP. With MoonBit DNS, an ARM64 client also queries its assigned resolver over TCP. The observer checks distinct processes with a shared executable inode, the worker arguments and both provider PID files. Only snapshots are enabled in these profiles. Keep their results separate from the six matched controls.
 
 ## Reproduce
 

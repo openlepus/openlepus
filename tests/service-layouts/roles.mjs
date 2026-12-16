@@ -5,6 +5,11 @@ import { buildPath } from "../e2e/artifacts.mjs";
 
 const packaging = ["separate", "family", "single"];
 export const layouts = [...packaging, ...packaging.map(name => name + "-init")];
+export const providers = {
+  dhcp:{archive:"providers", workers:["dhcp"]},
+  dns:{archive:"providers-dns", workers:["dns"]},
+  native:{archive:"providers-native", workers:["dhcp","dns"]},
+};
 
 export function manifest(layout) {
   assert(layouts.includes(layout), "unknown service layout");
@@ -21,14 +26,20 @@ function fields(line) {
 const roles = ["init","network","manager","dhcp","dns"];
 
 export async function snapshot(router, plan, disabled = false) {
-  const provider = plan.roles.dhcp.fixture === false;
+  const provider = plan.services !== undefined;
+  let expected = disabled ? roles.filter(name => name !== "dhcp") : roles;
   if (provider) {
+    assert(Object.hasOwn(providers, plan.services));
     assert.equal(plan.layout, "single");
-    assert.equal(plan.roles.dhcp.parent, "network");
-    assert.equal(plan.roles.dns, undefined);
     assert(!disabled);
+    const {workers} = providers[plan.services];
+    expected = ["init","network","manager",...workers];
+    assert.deepEqual(Object.keys(plan.roles).sort(), [...expected].sort());
+    for (const worker of workers) {
+      assert.equal(plan.roles[worker].fixture, false);
+      assert.equal(plan.roles[worker].parent, "network");
+    }
   }
-  const expected = roles.filter(name => !(disabled && name === "dhcp") && !(provider && name === "dns"));
   const end = performance.now() + 18000;
   while (performance.now() < end) {
     const children = {};
@@ -47,6 +58,10 @@ export async function snapshot(router, plan, disabled = false) {
       assert.equal(Object.keys(children).length, expected.length);
       assert.equal(new Set(Object.values(children).map(r => r.pid)).size, expected.length);
       assert.equal(children.init.pid, 1);
+      if (provider) {
+        if (plan.services === "native") assert.equal(row.dnsmasq, 0);
+        else assert(row.dnsmasq > 1 && Object.values(children).every(r => r.pid !== row.dnsmasq));
+      }
       let total = 0;
       for (const name of expected) {
         const current = children[name];

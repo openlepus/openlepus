@@ -232,12 +232,17 @@ Compare matched images without instrumentation. Allow an additional 32 KiB each 
 After [building the guests](#build-the-guests), run the standard routing suite for the combined default. Compare the [provider profiles](service-providers.md) with independent clients. The [four-address fixture](../tests/e2e/dhcp-cases.mjs) uses a private QEMU link, a fresh disk and a single DHCP server. Measure from DISCOVER through ACK and successful ARP. The [controller cases](../tests/e2e/controller.mjs) sample the LAN providers' proportional set size (PSS) at the first verified lease and local DNS readiness. Count a shared process only once.
 
 ```sh
-for profile in combined split dhcp; do
+for profile in combined split dhcp dns native; do
   OPENLEPUS_SERVICES=$profile node --test tests/e2e/dhcp.test.mjs
   OPENLEPUS_SERVICES=$profile node --test --test-concurrency=1 tests/e2e/{lease-recovery,reservation-lease}.test.mjs
 done
-OPENLEPUS_SERVICES=dhcp node --test --test-name-pattern='wired guest reservations' tests/e2e/reservation-ui.test.mjs
-for profile in split dhcp; do
+for profile in dhcp native; do
+  OPENLEPUS_SERVICES=$profile node --test --test-name-pattern='wired guest reservations' tests/e2e/reservation-ui.test.mjs
+done
+for profile in split dns native; do
+  OPENLEPUS_SERVICES=$profile node --test tests/e2e/dns-transport.test.mjs
+done
+for profile in split dhcp dns native; do
   OPENLEPUS_SERVICES=$profile OPENLEPUS_TEST_MODE=quick \
     node --test --test-name-pattern='WAN DHCP|interrupted network|service readiness|wired device' tests/e2e/routing.test.mjs
 done

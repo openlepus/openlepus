@@ -13,7 +13,7 @@ async fn router(
       initial
     })
     let ports = (board.ports)()
-    ports.services.group = Some(group)
+    ports.services.attach(group)
     let { wan, lan, .. } = ports
     let wireless_subnet = ports.wireless_subnet()
     println("startup ports")

@@ -72,12 +72,13 @@ priv struct LeaseSource {
 }
 
 ///|
-fn LeaseSource::LeaseSource(native : Bool) -> LeaseSource {
-  let pidfile = if native ||
-    @env.get_env_var("OPENLEPUS_SERVICES") == Some("split") {
-    "dhcp.pid"
-  } else {
-    "dns.pid"
+fn LeaseSource::LeaseSource(profile : String?) -> LeaseSource {
+  // Only combined dnsmasq owns leases under dns.pid. With native DNS,
+  // DHCP-only dnsmasq has its own pidfile but no native storage status.
+  let (pidfile, native) = match profile {
+    Some("dhcp" | "native") => ("dhcp.pid", true)
+    Some("split" | "dns") => ("dhcp.pid", false)
+    _ => ("dns.pid", false)
   }
   {
     pidfile,
@@ -90,16 +91,17 @@ fn LeaseSource::LeaseSource(native : Bool) -> LeaseSource {
 }
 
 ///|
-fn LeaseSource::affects(self : LeaseSource, event : @fs.FsEvent) -> Bool {
-  fn relevant(path : String) -> Bool {
-    path == Record::Leases.name() ||
-    path == self.pidfile ||
-    (self.native && path == Record::LeaseStorage.name())
-  }
+fn LeaseSource::relevant(self : LeaseSource, path : String) -> Bool {
+  path == Record::Leases.name() ||
+  path == self.pidfile ||
+  (self.native && path == Record::LeaseStorage.name())
+}
 
+///|
+fn LeaseSource::affects(self : LeaseSource, event : @fs.FsEvent) -> Bool {
   match event {
-    Create(path) | Modify(path) | Remove(path) => relevant(path)
-    Rename(old~, new~) => relevant(old) || relevant(new)
+    Create(path) | Modify(path) | Remove(path) => self.relevant(path)
+    Rename(old~, new~) => self.relevant(old) || self.relevant(new)
   }
 }
 

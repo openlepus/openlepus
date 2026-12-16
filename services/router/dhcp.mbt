@@ -1,6 +1,6 @@
 ///|
 fn native_dhcp() -> Bool {
-  @env.get_env_var("OPENLEPUS_SERVICES") == Some("dhcp")
+  live.leases.native
 }
 
 ///|

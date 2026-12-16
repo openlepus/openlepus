@@ -4,7 +4,7 @@ import test from "node:test";
 import { chromium } from "playwright-core";
 import { dashboard } from "./interface-fixture.mjs";
 import { loopbackPort } from "./loopback.mjs";
-import { admin, boot, localizedError, networkOnReload, secondAdmin, servicesProfile, wiredServices } from "./router-lab.mjs";
+import { admin, boot, localizedError, nativeDhcp, networkOnReload, secondAdmin, wiredServices } from "./router-lab.mjs";
 
 const pool = {offered:1, bound:4, declined:2, held:1, available:43, total:51};
 const peer = {mac:"02:00:00:00:00:ab", address:"10.42.0.120"};
@@ -264,7 +264,7 @@ test("saved reservations can be kept or removed after a DHCP provider change", a
   });
 });
 
-if (servicesProfile === "dhcp") test("wired guest reservations across two dashboard languages and a rollback",
+if (nativeDhcp) test("wired guest reservations across two dashboard languages and a rollback",
   {timeout:120000}, async t => {
     const dir = await mkdtemp("/tmp/openlepus-reservations-");
     t.after(() => rm(dir, {recursive:true, force:true}));

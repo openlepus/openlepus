@@ -3,6 +3,7 @@ import {
   "openlepus/manager/worker",
   "openlepus/network",
   "openlepus/network/internal/dhcpd",
+  "openlepus/network/internal/dnsd",
   "openlepus/services/linux/roles",
 }
 

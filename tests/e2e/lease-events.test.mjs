@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { createConnection, createServer } from "node:net";
 import test from "node:test";
 import { ACK, client, DISCOVER, OFFER, openDhcp, RELEASE, REQUEST } from "./dhcp-client.mjs";
-import { boot, connectLab, networkOnReload, secondAdmin, servicesProfile } from "./router-lab.mjs";
+import { boot, connectLab, nativeDhcp, networkOnReload, secondAdmin, servicesProfile } from "./router-lab.mjs";
 
 // Share the router's isolated Unix stream between the forwarding guest
 // and a second DHCP client. Never interleave partial Ethernet frames.
@@ -83,7 +83,7 @@ test("LAN lease events update live dashboards and survive a manager restart", {t
   const scope = {
     mac:Buffer.from("525400000201", "hex"), server, mask:Buffer.from([255,255,255,0]),
     first:Buffer.from([10,42,0,100]), last:Buffer.from([10,42,0,150]),
-    router:server, dns:server, leaseSeconds:3600, durable:true, reference:servicesProfile !== "dhcp",
+    router:server, dns:server, leaseSeconds:3600, durable:true, reference:!nativeDhcp,
   };
   const mac = peer.mac.toString("hex").match(/../g).join(":");
   let link = await openDhcp(t, dir + "/peer", scope);
@@ -120,10 +120,12 @@ test("LAN lease events update live dashboards and survive a manager restart", {t
         await page.locator("#status[data-state=fresh]").waitFor();
         const net = await networkOnReload(view);
         assert.equal(net.leases.find(row => row.mac === mac)?.address, address.join("."));
-        if (servicesProfile === "dhcp") {
+        if (nativeDhcp) {
           assert.equal(net.dhcp.storage, "Ready");
           assert.equal(net.dhcp.pool.bound, 2);
           assert.equal(net.dhcp.pool.available, 49);
+        } else {
+          assert.equal(net.dhcp ?? null, null);
         }
         assert.equal(await page.locator("#set-first").inputValue(), draft);
         await forwarder.live(translated);
@@ -138,7 +140,7 @@ test("LAN lease events update live dashboards and survive a manager restart", {t
       for (const p of pages) await p.locator("#lease-count").filter({hasText:/^1$/}).waitFor();
     }
   }
-  if (servicesProfile === "dhcp") {
+  if (nativeDhcp) {
     // No release and no further responses from this peer. The worker
     // expires the lease on its own timer while both dashboards stay open.
     await link.bind(peer, {seconds:8});

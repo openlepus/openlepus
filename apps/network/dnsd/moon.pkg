@@ -1,0 +1,6 @@
+import {
+  "moonbitlang/core/env",
+  "openlepus/network/internal/dnsd" @worker,
+}
+
+pkgtype(kind: "executable")

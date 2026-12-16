@@ -4,7 +4,7 @@ import test from "node:test";
 import { clientLease } from "./controller.mjs";
 import { ACK, DISCOVER, RELEASE, REQUEST, client, openDhcp } from "./dhcp-client.mjs";
 import { loopbackPort } from "./loopback.mjs";
-import { admin, boot, firmware, networkOnReload, servicesProfile, wiredServices } from "./router-lab.mjs";
+import { admin, boot, firmware, nativeDhcp, networkOnReload, servicesProfile, wiredServices } from "./router-lab.mjs";
 
 async function post(page, path, body, error) {
   const [status, code] = await page.evaluate(async ({path, body}) => {
@@ -43,11 +43,11 @@ function isolatedLan(t, dir, settings, hardware) {
   return openDhcp(t, dir + "/lan", {
     mac:Buffer.from(hardware, "hex"), server, router:server, dns:server,
     first:ip(settings.first), last:ip(settings.last), mask:ip("255.255.255.0"),
-    leaseSeconds:3600, durable:true, reference:servicesProfile !== "dhcp",
+    leaseSeconds:3600, durable:true, reference:!nativeDhcp,
   });
 }
 
-const scenario = servicesProfile === "dhcp"
+const scenario = nativeDhcp
   ? "wired reservations survive reboot and respect a lease granted during a trial"
   : "the " + servicesProfile + " profile rejects new wired reservations";
 test(scenario, {
@@ -68,7 +68,7 @@ test(scenario, {
   const entry = {mac:mac(owner), address:initial.settings.last};
   assert.notEqual(occupied, entry.address);
   const candidate = {...initial.settings, reservations:[entry]};
-  if (servicesProfile !== "dhcp") {
+  if (!nativeDhcp) {
     await post(page, "config", candidate, "reservation_unavailable");
     return;
   }
@@ -146,7 +146,7 @@ async function fallback(t, port) {
   return {dir, settings, owner, router};
 }
 
-const reference = {skip:!!firmware || servicesProfile === "dhcp", timeout:120000};
+const reference = {skip:!!firmware || nativeDhcp, timeout:120000};
 test(servicesProfile + " honors inherited wired reservations on a cold boot", reference, async t => {
   const {dir, owner, settings} = await fallback(t);
   const fixed = ip(settings.reservations[0].address);

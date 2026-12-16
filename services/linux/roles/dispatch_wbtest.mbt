@@ -206,6 +206,117 @@ test "the wired provider is distinct from a fixture even in the same layout" {
 }
 
 ///|
+test "shared profiles admit only the selected wired workers under their controller" {
+  let env = router_env()
+  let get = key => env.get(key)
+  let path = Single.spec(Network).executable
+  let roles : Array[Role] = [Network, Manager, Dhcp, Dns]
+  let provider = args => {
+    select_entry(roles, args, get, () => Some(Single), provider=true)
+  }
+  for (lan, wan) in [("eth0", "eth1"), ("eth1", "eth0")] {
+    env["OPENLEPUS_LAN"] = lan
+    env["OPENLEPUS_WAN"] = wan
+    let dhcp = [
+      path, "dhcp", "--pid-file=/run/dhcp.pid", lan, "10.42.0.1", "255.255.255.0",
+      "10.42.0.100", "10.42.0.150",
+    ]
+    let dns = [
+      path, "dns", "--pid-file=/run/dns.pid", lan, "10.42.0.1", "board", "lease",
+      wan,
+    ]
+    let fixed = dns.copy()
+    fixed[6] = "192.0.2.1"
+    for profile in ["dhcp", "dns", "native"] {
+      env["OPENLEPUS_SERVICES"] = profile
+      for role in [Network, Manager] {
+        let args = [path, role.argument()]
+        assert_eq(provider(args), Some((Single, Service(Single.spec(role)))))
+        assert_eq(dispatch(Single, roles, args, get), None)
+      }
+      for (role, args) in [(Dhcp, dhcp), (Dns, dns), (Dns, fixed)] {
+        let entry = Service({ ..Single.spec(role), uid: 0, gid: 0, })
+        let enabled = profile == "native" || profile == role.argument()
+        assert_eq(
+          provider(args),
+          if enabled {
+            Some((Single, entry))
+          } else {
+            None
+          },
+        )
+        assert_eq(provider([path, role.argument()]), None)
+        assert_eq(dispatch(Single, roles, args, get), None)
+        assert_eq(
+          select_entry(roles, args, get, () => Some(SingleInit), provider=true),
+          None,
+        )
+        assert_true(
+          parent_matches(Single, entry, 41, path + "\u0000network\u0000"),
+        )
+        assert_false(
+          parent_matches(Single, entry, 41, path + "\u0000manager\u0000"),
+        )
+        assert_false(parent_matches(Single, entry, 1, ""))
+      }
+    }
+  }
+}
+
+///|
+test "wired DNS rejects lab and radio roles and mismatched arguments" {
+  let env = router_env()
+  env["OPENLEPUS_SERVICES"] = "native"
+  env["OPENLEPUS_LAN"] = "eth0"
+  let path = Single.spec(Network).executable
+  let dns = [
+    path, "dns", "--pid-file=/run/dns.pid", "eth0", "10.42.0.1", "board", "lease",
+    "eth1",
+  ]
+  let get = key => env.get(key)
+  let read = () => Some(Layout::Single)
+  let provider = args => {
+    select_entry([Network, Manager, Dhcp, Dns], args, get, read, provider=true)
+  }
+  assert_eq(
+    select_entry([Network, Manager, Dhcp], dns, get, read, provider=true),
+    None,
+  )
+  assert_eq(provider(dns[:7].to_owned()), None)
+  assert_eq(provider(dns + ["extra"]), None)
+  for
+    (i, value) in [
+      (0, "/usr/sbin/lepus-dns"),
+      (1, "manager"),
+      (1, "dhcp"),
+      (2, "--pid-file=/run/dhcp.pid"),
+      (3, "eth1"),
+      (3, "wlan0"),
+      (4, "10.42.0.256"),
+      (4, "10.42.0.01"),
+      (5, "lab"),
+      (6, "local"),
+      (6, "resolver.test"),
+      (6, "192.0.2"),
+      (6, "192.0.2.1:53"),
+      (7, "eth0"),
+      (7, "-"),
+    ] {
+    let invalid = dns.copy()
+    invalid[i] = value
+    assert_eq(provider(invalid), None)
+  }
+  env["OPENLEPUS_LAN"] = "wlan0"
+  assert_eq(
+    provider([
+      path, "dns", "--pid-file=/run/wlan.pid", "wlan0", "10.43.0.1", "lab", "local",
+      "-",
+    ]),
+    None,
+  )
+}
+
+///|
 test "provider callbacks keep the WAN event channel separate from worker launch" {
   let env = router_env()
   env["OPENLEPUS_SERVICES"] = "dhcp"
@@ -214,7 +325,7 @@ test "provider callbacks keep the WAN event channel separate from worker launch"
   let path = Single.spec(Network).executable
   let provider = args => {
     select_entry(
-      [Network, Manager, Dhcp],
+      [Network, Manager, Dhcp, Dns],
       args,
       key => env.get(key),
       () => Some(Single),
@@ -229,13 +340,23 @@ test "provider callbacks keep the WAN event channel separate from worker launch"
   assert_eq(provider([path, "renew"]), None)
   env["OPENLEPUS_WAN_INTERFACE"] = "eth1"
   env["interface"] = "eth1"
-  for event in ["bound", "renew", "nak", "deconfig", "leasefail"] {
-    assert_eq(provider([path, event]), Some((Single, Callback(event))))
-    assert_eq(provider([path, event, "extra"]), None)
+  for profile in ["dhcp", "dns", "native"] {
+    env["OPENLEPUS_SERVICES"] = profile
+    for event in ["bound", "renew", "nak", "deconfig", "leasefail"] {
+      assert_eq(provider([path, event]), Some((Single, Callback(event))))
+      assert_eq(provider([path, event, "extra"]), None)
+    }
+    assert_eq(provider(worker), None)
+    assert_eq(
+      provider([
+        path, "dns", "--pid-file=/run/dns.pid", "eth0", "10.42.0.1", "board", "lease",
+        "eth1",
+      ]),
+      None,
+    )
+    assert_eq(provider([path, "network"]), None)
+    assert_eq(provider([path, "manager"]), None)
   }
-  assert_eq(provider(worker), None)
-  assert_eq(provider([path, "network"]), None)
-  assert_eq(provider([path, "manager"]), None)
   env["interface"] = "eth0"
   assert_eq(provider([path, "bound"]), None)
 }

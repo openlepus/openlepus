@@ -53,11 +53,13 @@ archive platform/linux/wired-identity.list "$wired/identity.cpio"
 cat "$wired/router.cpio" "$wired/identity.cpio" > "$wired/boot.cpio"
 
 # Standalone candidate, appended only by the opt-in lab launcher.
-echo 'file /usr/sbin/lepus-dhcp ${OPENLEPUS_BUILD_DIR}/aarch64/lepus-dhcp 0755 0 0' > "$stage/dhcp.list"
-archive "$stage/dhcp.list" "$stage/dhcp.cpio"
+for role in dhcp dns; do
+  printf 'file /usr/sbin/lepus-%s ${OPENLEPUS_BUILD_DIR}/aarch64/lepus-%s 0755 0 0\n' "$role" "$role" > "$stage/$role.list"
+  archive "$stage/$role.list" "$stage/$role.cpio"
+done
 
 # Keep the previous set together if publishing any of the names fails.
-outputs=(lab lab.list lab.cpio admin wired dhcp.cpio)
+outputs=(lab lab.list lab.cpio admin wired dhcp.cpio dns.cpio)
 rollback() {
   for item in "${outputs[@]}"; do
     if [[ ! -e $stage/$item ]]; then

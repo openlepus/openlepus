@@ -10,15 +10,16 @@ The ordinary wired image runs an independent `/init`, `/network` and `/router`. 
 
 ## Shared service executable with real LAN DHCP
 
-The wired [provider check](../tests/service-layouts/providers.test.mjs) boots an opt-in initramfs. The independent init starts the controller and manager. Both execute `/sbin/lepus`. The controller starts the same executable with the `dhcp` role, a fixed PID file, LAN device, server address, mask and range. The controller and manager take only their role argument. A marked WAN callback cannot enter a worker role. No simulated service worker is linked into this executable.
+The wired [provider check](../tests/service-layouts/providers.test.mjs) boots an opt-in initramfs. The independent init starts the controller and manager. Both execute `/sbin/lepus`. The controller starts the same executable with the `dhcp` role, the `dns` role or both as separate processes. Each worker gets a fixed PID file, the LAN device and its own settings. The controller and manager take only their role argument. A marked WAN callback cannot enter a worker role. No simulated service worker is linked into this executable.
 
 | Role | Parent | Identity and limits |
 | --- | --- | --- |
 | Network and manager | PID 1 | Root with `NoNewPrivs`. One process and lifetime lock per role. |
 | Real DHCP | Network | Root with `NoNewPrivs` for privileged LAN sockets and volatile state in this experiment. One LAN lock, one request and at most one pending reply. The worker exits with its parent. |
-| DNS | Started by network | A DNS-only dnsmasq process. Use a separate client transaction to check the answer. |
+| Real DNS | Network | Root with `NoNewPrivs` for port 53 and volatile state. One worker owns both UDP and TCP. It exits with its parent. |
+| Reference provider | Started by network | A single-role dnsmasq process when the other role is under test. The `native` wired profile runs both MoonBit workers without dnsmasq. |
 
-The [Linux worker](service-providers.md#moonbit-lan-dhcp) is also built as a standalone comparison. Keep both paths on the same implementation. This check establishes executable sharing and client service. Full supervision by PID 1, narrower worker privileges, controller takeover and loss of the service file need separate qualification.
+The [DHCP](service-providers.md#moonbit-lan-dhcp) and [DNS](service-providers.md#moonbit-dns) workers also build as standalone comparisons. Keep both paths on the same implementations. This check establishes executable sharing and client service. Full supervision by PID 1, narrower worker privileges, controller takeover and loss of the service file need separate qualification.
 
 ## Plan D experiment
 

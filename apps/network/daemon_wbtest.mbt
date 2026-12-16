@@ -81,14 +81,26 @@ test "the shared worker has a fixed role, executable and PID argument" {
   let tail = "--pid-file=/run/dhcp.pid\u0000eth0\u000010.42.0.1\u0000255.255.255.0\u000010.42.0.100\u000010.42.0.150\u0000"
   let path = "/sbin/lepus"
   let worker = path + "\u0000dhcp\u0000" + tail
-  assert_true(dhcp_command(path, worker, shared=true))
-  assert_false(dhcp_command(path, worker, shared=false))
-  assert_false(dhcp_command("/other/lepus", worker, shared=true))
+  assert_true(Daemon::NativeDhcp.native_command(path, worker, shared=true))
+  assert_false(Daemon::NativeDhcp.native_command(path, worker, shared=false))
+  assert_false(
+    Daemon::NativeDhcp.native_command("/other/lepus", worker, shared=true),
+  )
   for role in ["network", "manager", "dns", "renew", "bound", ""] {
     assert_false(
-      dhcp_command(path, path + "\u0000" + role + "\u0000" + tail, shared=true),
+      Daemon::NativeDhcp.native_command(
+        path,
+        path + "\u0000" + role + "\u0000" + tail,
+        shared=true,
+      ),
     )
   }
   let solo = "/usr/sbin/lepus-dhcp"
-  assert_true(dhcp_command(solo, solo + "\u0000" + tail, shared=false))
+  assert_true(
+    Daemon::NativeDhcp.native_command(
+      solo,
+      solo + "\u0000" + tail,
+      shared=false,
+    ),
+  )
 }

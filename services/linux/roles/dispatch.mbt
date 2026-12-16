@@ -6,6 +6,55 @@ pub(all) enum Entry {
 }
 
 ///|
+/// Accept canonical dotted decimals in the command. The worker checks
+/// whether the given endpoints are usable before opening its listener.
+fn ipv4_argument(text : String) -> Bool {
+  guard text.length() <= 15 else { return false }
+  let parts = text.split(".").to_array()
+  guard parts.length() == 4 else { return false }
+  for part in parts {
+    let value = @string.parse_uint(part, radix=10) catch { _ => return false }
+    guard value <= 255U && value.to_string() == part.to_owned() else {
+      return false
+    }
+  }
+  true
+}
+
+///|
+/// Only the wired board shares an executable. Lab records and the radio
+/// worker belong to the standalone test image.
+fn wired_worker(
+  role : Role,
+  profile : String?,
+  args : Array[String],
+  get : (String) -> String?,
+) -> Bool {
+  guard get("OPENLEPUS_LAN") is Some(lan) &&
+    get("OPENLEPUS_WAN") is Some(wan) &&
+    (lan, wan) is (("eth0", "eth1") | ("eth1", "eth0")) else {
+    return false
+  }
+  match (role, profile, args) {
+    (
+      Dhcp,
+      Some("dhcp" | "native"),
+      [_, _, "--pid-file=/run/dhcp.pid", dev, address, mask, first, last],
+    ) => dev == lan && [address, mask, first, last].all(ipv4_argument)
+    (
+      Dns,
+      Some("dns" | "native"),
+      [_, _, "--pid-file=/run/dns.pid", dev, address, "board", source, uplink],
+    ) =>
+      dev == lan &&
+      uplink == wan &&
+      ipv4_argument(address) &&
+      (source == "lease" || ipv4_argument(source))
+    _ => false
+  }
+}
+
+///|
 /// A marked udhcpc invocation can only deliver an event. A partial marker
 /// cannot fall through to role dispatch. The callback's private pipe is the
 /// only destination for lease observations.
@@ -16,7 +65,8 @@ fn select_entry(
   read : () -> Layout?,
   provider~ : Bool = false,
 ) -> (Layout, Entry)? {
-  let wired_provider = get("OPENLEPUS_SERVICES") == Some("dhcp")
+  let profile = get("OPENLEPUS_SERVICES")
+  let wired_provider = profile is Some("dhcp" | "dns" | "native")
   guard args is [path, arg, ..] &&
     wired_provider == provider &&
     get("OPENLEPUS_ROLE") == Some("router") &&
@@ -46,16 +96,10 @@ fn select_entry(
     }
     role
   }
-  let worker = provider && role == Dhcp
+  let worker = provider && role is (Dhcp | Dns)
   if worker {
-    // The worker decodes the four IPv4 fields and validates the pool.
-    guard args is [_, _, "--pid-file=/run/dhcp.pid", dev, _, _, _, _] &&
-      get("OPENLEPUS_LAN") == Some(dev) &&
-      (dev, get("OPENLEPUS_WAN"))
-      is (("eth0", Some("eth1")) | ("eth1", Some("eth0"))) else {
-      return None
-    }
-  } else if args.length() != 2 || (provider && role == Dns) {
+    guard wired_worker(role, profile, args, get) else { return None }
+  } else if args.length() != 2 {
     return None
   }
   // Do not even open the manifest for missing, unknown or disallowed roles.
@@ -144,7 +188,7 @@ fn admit(layout : Layout, entry : Entry, provider~ : Bool) -> Bool {
       // It is close-on-exec, including for udhcpc and all child services.
       match spec.role {
         Network | Manager => parent_pid() == 1
-        Dhcp if provider => follow_controller(parent)
+        Dhcp | Dns if provider => follow_controller(parent)
         Dhcp | Dns => restrict_fixture(spec.uid, spec.gid, parent)
       }
     }
@@ -178,7 +222,7 @@ pub fn enter(allowed : Array[Role]) -> Entry {
 
 ///|
 /// Enter the wired provider image. Only the network controller may start
-/// its foreground DHCP worker. PID 1 still owns the manager and controller.
+/// its foreground workers. PID 1 still owns the manager and controller.
 pub fn enter_provider(allowed : Array[Role]) -> Entry {
   enter_role(allowed, provider=true)
 }
