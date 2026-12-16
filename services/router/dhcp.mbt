@@ -51,11 +51,11 @@ async fn State::lease_storage(self : State) -> @model.LeaseStorage {
 }
 
 ///|
-async fn State::dhcp_status(
-  self : State,
+fn dhcp_status(
+  storage : @model.LeaseStorage,
   pool : @model.PoolOccupancy?,
 ) -> @model.DhcpStatus {
-  match (self.lease_storage(), pool) {
+  match (storage, pool) {
     (Ready | ReadOnly, None) => { storage: Invalid, pool: None, }
     (Ready | ReadOnly as storage, Some(_)) => { storage, pool, }
     (storage, _) => { storage, pool: None, }

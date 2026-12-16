@@ -83,14 +83,21 @@ fn Record::name(self : Record) -> String {
 ///|
 priv struct State {
   root : String
+  leases : LeaseSource
   previous : Map[Record, String]
   observations : Map[Record, Event]
   mut writing : Bool
 }
 
 ///|
-fn State::State(root : String) -> State {
-  { root, previous: {}, observations: {}, writing: false, }
+fn State::State(root : String, native~ : Bool = native_dhcp()) -> State {
+  {
+    root,
+    leases: LeaseSource(native),
+    previous: {},
+    observations: {},
+    writing: false,
+  }
 }
 
 ///|
@@ -210,7 +217,7 @@ pub async fn clear_wireless() -> Unit {
 }
 
 ///|
-/// Watch public status and dnsmasq's lease file only. Inotify changes are
+/// Watch public status, the lease file and its worker boundary. Changes are
 /// hints to reload the current snapshot, never a log of private file contents.
 /// Sample progress on the existing tick. A checkpoint must not trigger extra
 /// WAN samples or wake a subscriber when nothing public changed.
@@ -226,16 +233,40 @@ async fn State::watcher(self : State) -> @fs.Watcher {
     Confirmed,
   ]
   @fs.Watcher(self.root, ignored_paths=path => {
-    path != "wifi" && !records.any(record => record.name() == path)
+    path != "wifi" &&
+    path != self.leases.pidfile &&
+    !records.any(record => record.name() == path)
   })
 }
 
 ///|
-pub async fn watch(changed : () -> Unit) -> Unit {
-  let watcher = live.watcher()
-  defer watcher.close()
+async fn State::watch(
+  self : State,
+  changed : () -> Unit,
+  ready~ : () -> Unit = () => (),
+) -> Unit {
+  let watcher = self.watcher()
+  self.leases.listening(true)
+  defer {
+    self.leases.listening(false)
+    watcher.close()
+  }
+  // Register before requesting a snapshot so that changes in the gap
+  // between a failed watcher and its replacement cannot be missed.
+  ready()
   for ;; {
-    watcher.wait_any()
+    let batch = watcher.wait()
+    if batch.any(event => self.leases.affects(event)) {
+      self.leases.invalidate()
+    }
     changed()
   }
+}
+
+///|
+pub async fn watch(
+  changed : () -> Unit,
+  ready~ : () -> Unit = () => (),
+) -> Unit {
+  live.watch(changed, ready~)
 }

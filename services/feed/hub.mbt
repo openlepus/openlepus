@@ -16,6 +16,9 @@ priv struct CollectorConfig {
 struct Hub {
   sample : async () -> @model.SystemStatus
   network : async () -> @metrics.NetworkReading?
+  network_generation : () -> UInt64
+  mut generation : UInt64
+  mut reading_network : Bool
   mut last_wan : @model.WanCounters?
   runtime : @service.Runtime[CollectorConfig, Reading]
   demand : @async.Cond
@@ -32,6 +35,7 @@ struct Hub {
 pub fn Hub::Hub(
   sample : async () -> @model.SystemStatus,
   network~ : async () -> @metrics.NetworkReading? = () => None,
+  network_generation~ : () -> UInt64 = () => 0UL,
   interval_ms~ : Int32 = 1000,
 ) -> Hub {
   let config : CollectorConfig = {
@@ -41,6 +45,9 @@ pub fn Hub::Hub(
   {
     sample,
     network,
+    network_generation,
+    generation: 0UL,
+    reading_network: false,
     last_wan: None,
     runtime: @service.Runtime::new(config, accepts=c => {
       c.interval_ms > 0 && c.network_timeout_ms > 0
@@ -166,12 +173,28 @@ async fn Hub::read_network(
 ) -> @model.NetworkSample? {
   self.invalidated = false
   guard self.wants_network() else { return None }
+  self.reading_network = true
+  defer {
+    self.reading_network = false
+  }
   let reading = @async.with_timeout(config.network_timeout_ms, self.network) catch {
     _ => None
   }
   guard reading is Some({ state, sample, }) && self.wants_network() else {
     self.last_wan = None
     return None
+  }
+  // A new provider, or recovery from an unreadable snapshot, must also
+  // replace a slow reader's pending value even if the rows are identical.
+  let generation = (self.network_generation)()
+  if self.generation != generation {
+    self.generation = generation
+    for _, reader in self.readers {
+      if reader.source == Network {
+        reader.pending = Waiting
+        reader.previous = None
+      }
+    }
   }
   // Events can arrive between ticks. Measure once per actual observation
   // and never interpolate across a missed collection or a long suspension.

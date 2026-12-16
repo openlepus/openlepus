@@ -153,6 +153,12 @@ Use the three-guest lab for this exercise. Open the wired settings and start wit
 
 The [routing test](../tests/e2e/routing.test.mjs) also changes the resolver setting, verifies the restored values and checks the DHCP options against [RFC 2132 §3.3](https://www.rfc-editor.org/rfc/rfc2132.html#section-3.3), [§3.5](https://www.rfc-editor.org/rfc/rfc2132.html#section-3.5) and [§3.8](https://www.rfc-editor.org/rfc/rfc2132.html#section-3.8). The lab provides `origin.test` locally. Reaching that name alone cannot demonstrate upstream DNS resolution.
 
+### Observe LAN leases
+
+The [lease event test](../tests/e2e/lease-events.test.mjs) adds an independent client to the isolated wired LAN. It measures from the client's REQUEST or RELEASE to a matching lease list change in Chrome, including the automation round trip. Each REQUEST also requires a valid ACK. A second page stays subscribed during the two-reader run. The test separately checks manager restart, a disconnected client, a retained draft and continued forwarding.
+
+Run the same test with the `combined`, `split` and `dhcp` service profiles. Set `OPENLEPUS_LEASE_SAMPLES=20` for repeated measurements. Keep the images, guest CPU count and browser fixed when comparing runs. These measurements cover lease observations. Applying a pool change and confirming it on disk have separate completion points.
+
 ### Verify WAN lease recovery
 
 The automated [WAN test](../tests/e2e/uplink.mjs) boots a separate [upstream peer](../apps/network/uplink_fixture.mbt) on an isolated link. Only this peer resolves `transfer.example.com`. The answer has a 300-second TTL and changes between networks. Both the resolver and the HTTP destination require a default route.

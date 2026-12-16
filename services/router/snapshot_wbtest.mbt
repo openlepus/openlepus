@@ -50,11 +50,11 @@ async test "empty, unreadable and retained wired lease tables have different evi
   @fs.write_text(
     path, "100 02:00:00:00:00:ab 10.42.0.100 peer 0102 70656572 99\n#declined 10.42.0.101 600\n#held 10.42.0.102 900\n",
   )
-  let (active, now, _) = state.lease_table()
+  let (active, now, _) = state.lease_table(now=98UL)
   assert_true(now is Some(_))
   assert_eq(active, [
     {
-      expires: "100",
+      expires: (now.unwrap() + 1UL).to_string(),
       mac: "02:00:00:00:00:ab",
       address: "10.42.0.100",
       name: "peer",

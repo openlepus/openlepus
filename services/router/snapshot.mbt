@@ -16,8 +16,8 @@ pub fn lease_path() -> String {
 ///|
 fn parse_leases(
   lines : Array[String],
-) -> (Array[@model.Lease], @model.PoolOccupancy?) raise {
-  let leases : Array[@model.Lease] = []
+) -> (Array[LeaseRow], @model.PoolOccupancy?) raise {
+  let leases : Array[LeaseRow] = []
   let rows : Map[(String, String), Int32] = Map([])
   let mut pool = None
   for line in lines {
@@ -32,8 +32,8 @@ fn parse_leases(
       line.has_prefix("#held ") {
       continue
     }
-    guard line.split(" ").filter(s => !s.is_empty()).to_array()
-      is [expires, raw_mac, address, name, ..] &&
+    let fields = line.split(" ").filter(s => !s.is_empty()).to_array()
+    guard fields is [expires, raw_mac, address, name, ..] &&
       @model.mac_address(raw_mac) is Some(mac) else {
       fail("incomplete lease record")
     }
@@ -48,11 +48,22 @@ fn parse_leases(
       },
     }
     let key = (lease.mac, lease.address)
+    let timing = match fields {
+      [_, _, _, _, _, _, end] =>
+        Some(
+          (
+            @string.parse_uint64(expires, radix=10),
+            @string.parse_uint64(end, radix=10),
+          ),
+        )
+      _ => None
+    }
+    let row : LeaseRow = { lease, timing, }
     if rows.get(key) is Some(i) {
-      leases[i] = lease
+      leases[i] = row
     } else {
       rows[key] = leases.length()
-      leases.push(lease)
+      leases.push(row)
     }
   }
   (leases, pool)
@@ -93,7 +104,11 @@ fn conflicts(
       return true
     }
   }
-  settings.lease_conflict(parse_leases(reference).0, Some(epoch), existing~)
+  settings.lease_conflict(
+    parse_leases(reference).0.map(row => row.lease),
+    Some(epoch),
+    existing~,
+  )
 }
 
 ///|
@@ -118,21 +133,6 @@ pub async fn lease_conflict(settings : @model.Settings) -> Bool {
     @env.now() / 1000UL,
     existing~,
   )
-}
-
-///|
-/// A failed read is local to the lease display. Admission still uses the
-/// strict reader so an unreadable table cannot bypass a conflict check.
-async fn State::lease_table(
-  self : State,
-) -> (Array[@model.Lease], UInt64?, @model.PoolOccupancy?) {
-  try {
-    let (entries, pool) = parse_leases(@fs.read_lines(self.path(Leases)))
-    (entries, Some(@env.now() / 1000UL), pool)
-  } catch {
-    err if @async.is_being_cancelled() => raise err
-    _ => ([], None, None)
-  }
 }
 
 ///|
@@ -180,10 +180,11 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
     err if @async.is_being_cancelled() => raise err
     _ => None
   }
-  let (leases, wired_dhcp_epoch, pool) = live.lease_table()
-  let dhcp = if native_dhcp() { Some(live.dhcp_status(pool)) } else { None }
   let health = live.health()
   let sampled_at = @metrics.uptime_seconds()
+  // Pair the two clocks before any further asynchronous reads. A wall
+  // clock sampled later can move expiry by a second during a slow read.
+  let wall = @env.now() / 1000UL
   let active = uplink
     .unwrap_or_else(() => settings.initial_uplink())
     .at(sampled_at)
@@ -191,12 +192,16 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
     Some(target) => live.gateway(target)
     None => None
   }
-  let observations : @model.NetworkEvidence = {
-    sampled_at,
-    gateway_ping,
-    internet: Unverified,
-    radio: record.map(r => r.observation),
-    wired_dhcp_epoch,
+  let port = counters(wan, active.address.map(ip => ip.cidr()).unwrap_or(""))
+  let sample = @metrics.wan_counters(wan, port)
+  let lan_port = counters(lan, settings.port(Lan).cidr())
+  let storage = Some(live.storage())
+  let trial = trial_boot()
+  let wired_request = wired.queued(deadline)
+  let release = if slot() is Some(_) {
+    Some(@fs.read_text("/etc/release").trim().to_owned())
+  } else {
+    None
   }
   let status = record.bind(r => r.status)
   let wireless_request = if status is Some(current) {
@@ -204,30 +209,33 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
   } else {
     None
   }
+  // Finish all other I/O before accepting the lease source generation.
+  let (leases, wired_dhcp_epoch, dhcp) = live.lease_snapshot(sampled_at, wall~)
+  let observations : @model.NetworkEvidence = {
+    sampled_at,
+    gateway_ping,
+    internet: Unverified,
+    radio: record.map(r => r.observation),
+    wired_dhcp_epoch,
+  }
   let (evidence, radio) = radio_snapshot(
     observations, status, controller, wireless_request,
   )
-  let port = counters(wan, active.address.map(ip => ip.cidr()).unwrap_or(""))
-  let sample = @metrics.wan_counters(wan, port)
   let state : @model.NetworkSample = {
     controller,
-    storage: Some(live.storage()),
-    wired_request: wired.queued(deadline),
+    storage,
+    wired_request,
     wireless_request,
     health,
     wireless_subnet,
     wireless: radio,
-    release: if slot() is Some(_) {
-      Some(@fs.read_text("/etc/release").trim().to_owned())
-    } else {
-      None
-    },
+    release,
     slot: slot(),
-    trial: trial_boot(),
+    trial,
     wan: port,
     uplink: Some(active),
     traffic: None,
-    lan: counters(lan, settings.port(Lan).cidr()),
+    lan: lan_port,
     online: controller == Some(Current) &&
     active.gateway is Some(target) &&
     evidence.gateway(target, evidence.sampled_at).0 == Reply,
