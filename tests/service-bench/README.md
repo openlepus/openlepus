@@ -1,39 +1,92 @@
 # Wired service comparison
 
-Compare combined dnsmasq (A) with separate DHCP and DNS workers (B) on one ARM64 Linux router. Each boot uses one Cortex-A57 vCPU under TCG, 256 MiB, a fresh snapshot of the same 24 MiB state disk, an isolated WAN and a loopback-only HTTPS client. No browser or feed subscription runs.
+See the [measured results and fallback](../../docs/provider-review.md) for the Linux and Web Rescue decisions.
 
-## Run
+Use A to measure the shipping configuration and B to isolate the cost of splitting DHCPv4 and DNS. Compare C and D with B to change one provider at a time. E exercises both MoonBit workers together. Each letter in a run order starts a fresh ARM64 Linux guest.
 
-[Build the guests](../../docs/testing.md#build-the-guests) from the checkout under test. Keep the same SDK, QEMU on PATH, build directory and current test identity for both runs. From the repository root, use a fresh result name for each run.
+| Profile | `OPENLEPUS_SERVICES` | Wired DHCPv4 | Wired DNS |
+| --- | --- | --- | --- |
+| A | `combined` | dnsmasq | Same dnsmasq process |
+| B | `split` | DHCP-only dnsmasq | DNS-only dnsmasq |
+| C | `dhcp` | `lepus-dhcp` | DNS-only dnsmasq |
+| D | `dns` | DHCP-only dnsmasq | `lepus-dns` |
+| E | `native` | `lepus-dhcp` | `lepus-dns` |
+
+## Prepare the comparison
+
+[Build the guests](../../docs/testing.md#build-the-guests) from the checkout under test. The [lab packager](../../tools/lab.sh) creates the wired and admin roots, separate test identities and standalone worker archives. Keep the same SDK, QEMU on `PATH`, `OPENLEPUS_BUILD_DIR` and current test identities throughout. Run from the repository root and give each run a fresh result name. Keep local captures private.
+
+Use one Cortex-A57 vCPU under TCG and 256 MiB per Linux guest for the [provider review](../../docs/service-providers.md#provider-review-criteria). Run boots serially with no browser, feed subscriber, simulated radio or public upstream. Record host load and boot order. Check role accounting and the private Ethernet stream before starting guests.
+
+```sh
+node --test tests/service-bench/{profiles,client-stream}.test.mjs
+```
+
+## Controller and whole-router measurements
 
 ```sh
 tests/service-bench/prepare.sh counted
-node tests/service-bench/run.mjs counted comparison ABBAAB
+node tests/service-bench/run.mjs counted matrix ABCDECDEABEABCD 60 20 1
 tests/service-bench/prepare.sh plain
-node tests/service-bench/run.mjs plain control AB
+node tests/service-bench/run.mjs plain control AB 60 20 1
 ```
 
-The optional arguments after the name are order, idle seconds, confirmed trials and vCPUs. Defaults are `ABBAAB 60 20 1`. For a short single-profile check, use `node tests/service-bench/run.mjs plain smoke A 3 1`. Keep workload, trial policy and machine limits fixed for comparisons. Use the [review criteria](../../docs/service-providers.md#provider-review-criteria) before drawing conclusions.
+The arguments after the result name are boot order, idle seconds, confirmed trials per boot and vCPUs. Defaults are `ABBAAB 60 20 1`. Two vCPUs are available for exploratory controls only. The matrix rotates the starting profile over three rounds. The plain run checks the effect of the loop counter on A and B.
 
-The builder copies the current workspace inputs, including uncommitted source, to an ignored temporary directory. It patches the copied [cross build](../../tools/arm64.mbtx) to compile the observer with the pinned musl sysroot. Only the counted copy adds a wired loop counter and replaces the network executable. The plain control uses the original root. Both append the same observer in a separate archive. The real PID 1 and public root assets stay in place. Each invocation reuses its exact guest archive across all boots, varying only `OPENLEPUS_SERVICES`. A role mismatch, failed HTTPS request, unverified setting or missing rollback stops the run.
+[Preparation](prepare.sh) copies the current workspace inputs, including local edits, to a temporary directory. It patches the copied [cross build](../../tools/arm64.mbtx) to compile the observer against the pinned musl sysroot. Both modes append that observer. Only `counted` replaces `/network` to count completed waits in the existing controller loop. The original init runs as PID 1 in both modes.
 
-## DNS forwarding comparison
+The [driver](run.mjs) uses the same wired root within each mode and adds only the selected worker archives. Each boot gets a fresh snapshot of the same 24 MiB disk, an isolated WAN and a loopback-only HTTPS client. At every sample the [observer](probe.c) and [role checks](profiles.mjs) verify the PID files, executables, parents, effective roles, pool and process memory. A missing or duplicate worker, failed HTTPS request, incorrect active settings or missing rollback stops the run.
 
-Use the same built guests to compare the LAN providers with one vCPU, two leased clients, no browser and no simulated radios. The [test](dns.test.mjs) connects two private QEMU Ethernet streams. The WAN peer counts queries and serves a different IPv4 address for each of 32 names. Each client sends half the cold queries, then looks up the names first requested by its peer. Require the right answer and exactly one upstream query per name.
+Find `metadata.json`, one JSON capture per successful boot and `summary.md` in `tests/service-bench/_build/<mode>/<name>/`. The recorded revision identifies checkout HEAD. Use a clean build to associate hashes with a commit. The manifest excludes the identity archive and the driver discards raw serial output.
+
+To print a fresh table from a complete set of controller captures, pass its results directory to the summary tool. It reads the JSON files without starting a guest or overwriting the saved summary.
 
 ```sh
-for profile in combined split dns native; do
+node tests/service-bench/summary.mjs tests/service-bench/_build/counted/matrix
+```
+
+- **Package size.** Measure the public, unmodified wired root plus the selected worker archives, raw and compressed with `gzip -n -1`. Exclude the counter, observer and test identity. The common root still contains dnsmasq in E. The distinct provider executable total counts each active path once, including the one ELF shared by both B processes.
+- **Idle activity.** The CPU interval starts after the first wired health record, a four-second wait, a local TXT check and the initial census. The controller counter starts three seconds after loop creation and runs for the same duration on the Async scheduler clock. Report main-thread voluntary context switches separately. Linux task creation includes threads. A PID and birth time identify each observed provider instance.
+- **Memory.** Guest usage is MemTotal minus MemAvailable. Service proportional set size (PSS) covers PID 1, controller, manager, nginx and active providers. Observer PSS is separate. Samples at idle endpoints and transitions can miss brief peaks. Generated configuration sizes include firewall rules, the management listener and any dynamic resolver file.
+- **Trial timing.** Each trial changes the DHCP pool via HTTPS. Linux inotify delivery approximates inbox publication, first controller open and active-record publication on the guest boot clock. Same-batch opens are unresolved. Trial open to publication includes the 400 ms response drain. Readback checks active values, the running pool and local TXT. HTTPS duration uses a separate host clock.
+- **Rollback.** One additional unconfirmed trial checks recovery of the prior durable settings from the original 30-second deadline. Ordinary trial and confirmation samples exclude this final change.
+
+The [summary](summary.mjs) pools observations by profile and metric. Counts show valid observations over total samples. A dash means no usable observation. With one vCPU, at least three boots and at least 20 valid observations, cells show nearest-rank p50 and p95. Otherwise they show the median and maximum. Report failures separately.
+
+## Client transactions and repair
+
+```sh
+node tests/service-bench/clients.mjs client-formal ABCDEBCDEACDEAB 20
+```
+
+The [client driver](clients.mjs) takes a result name, boot order and client count per boot. It uses the uninstrumented admin lab root for role-specific stop commands. Two private QEMU Ethernet streams connect the [LAN clients and WAN responder](client-lab.mjs). Keep these measurements separate from the wired controller pass.
+
+- **Routine requests.** Measure DISCOVER to OFFER, DISCOVER to ACK, REQUEST to ACK, DISCOVER through gateway ARP and unicast renewal. For DNS, the first two leased clients alternate cold queries and exchange names for the warm pass. Check the expected IPv4 address and one upstream query per name across both passes.
+- **Delayed upstream.** Send one miss, then a burst of 40 misses. In each pass, release held replies about 350 ms after the first miss reaches the upstream. Check local TXT and a cached answer during each hold. Count successful answers, DNS errors, replies later than 2 s and missing replies after a further 500 ms. Client and upstream peaks measure outstanding requests at those endpoints. Internal queue depth is unknown.
+- **Repair.** Stop DNS and DHCP in turn. Send TXT queries and renewals every 125 ms with a 500 ms success deadline. Record late and missing replies separately. Measure the time from the first miss and the last good reply to the next success. Also measure from acknowledged exit to the first successful response to a new probe. Check which PIDs changed. Profile A replaces its shared process on either stop.
+- **Occupied address.** A static peer uses a pool address outside the lease table. A second client requests it in DISCOVER. Record ARP and ICMP observations and the address offered. Stop at OFFER without requesting or configuring that address. An overlapping offer blocks qualification even when the test completes.
+
+See `tests/service-bench/_build/clients/<name>/` for metadata, per-boot JSON and `summary.json`. The [workload](client.test.mjs) measures host elapsed time in microseconds for routine requests. The driver pools individual samples and emits percentiles only for a complete run with at least three boots per reported profile and 20 clients per boot. Check `measurementComplete` for missing boots and `checks` for delayed controls, the local deadline and occupied offers. A complete measurement can expose a failed check. A null check means the evidence is incomplete. Keep burst and recovery observations separate from routine latency.
+
+## Focused checks
+
+The [32-name DNS test](dns.test.mjs) preserves the earlier comparison with two leased clients and one query in flight. It samples LAN provider PSS after leasing and after each cold and warm pass. Keep the individual microsecond samples when alternating providers and pool by cache state.
+
+```sh
+for profile in combined split dns native
+do
   OPENLEPUS_SERVICES=$profile OPENLEPUS_BOOT_RUNS=3 node --test tests/service-bench/dns.test.mjs
 done
 ```
 
-For interleaved comparisons omit `OPENLEPUS_BOOT_RUNS` and rotate the starting profile each round. Pool the individual microsecond samples by profile and cache state. Use nearest-rank percentiles and report the number of boots. Keep host load and query order with the results. Timings span the host client's UDP send through receipt, with one request in flight. The test samples LAN process PSS after leasing and after each query phase. This can miss brief peaks. Use the headless workload separately for whole-router memory and controller wakeups.
+For the independent [Web Rescue offer check](rescue-offer.test.mjs), first build [DNS in Web Rescue](../../docs/testing.md#dns-in-web-rescue) so `rescue-dhcp-dns.bin` is available in the build directory. The static peer resolves `rescue.test` before the competing DISCOVER. Keep this volatile firmware pool separate from Linux results.
 
-## Interpret results
+```sh
+node --test tests/service-bench/rescue-offer.test.mjs
+```
 
-See `tests/service-bench/_build/<mode>/<name>/` for the public root manifest, sizes and SHA-256 hashes in `metadata.json`, one JSON capture per successful boot and `summary.md`. The recorded revision identifies checkout HEAD. Rebuild from clean sources to associate images with a commit. Keep local captures private. The manifest excludes the identity archive and the driver discards the raw serial stream.
+## Handoff to MC2
 
-- The idle CPU interval starts four seconds after the first wired health record and a TXT probe. The counted interval starts three seconds after loop creation, runs for the same duration on the Async scheduler clock and counts completed waits. Voluntary context switches are a separate metric. Linux task creation includes threads. Provider instances count distinct PID and birth-time pairs seen at sampling points.
-- Guest usage is MemTotal minus MemAvailable. Service PSS covers PID 1, controller, manager, nginx and dnsmasq. The observer adds a process, its own image and sampling work in both modes. Its PSS is separate. Maxima sample idle endpoints and transitions. They can miss short peaks. Runtime config sizes cover the firewall file, management listener and dynamic resolver file when present. Lease and durable state files are separate.
-- Each trial changes the DHCP pool via HTTPS. Linux inotify delivery times approximate the atomic inbox rename, first controller open and active-record publication. Timestamps use guest boot time. Same-batch opens are unresolved. Open to publication includes the 400 ms response drain. Readback verifies the active values, running pool and local TXT response. HTTPS duration uses a separate host clock.
-- One additional unconfirmed trial checks the previous durable settings and measures recovery from the original 30-second deadline. Normal latency samples exclude that trial. The table pools samples per profile and reports nearest-rank p50 and p95 with valid counts. Small samples are exploratory. Use the independent [client](../e2e/service-client.mjs) for actual lease transactions.
+These profiles use standalone worker executables. To measure the cost of [sharing a service executable](../service-layouts/README.md#real-provider-check), pair C, D and E with `providers`, `providers-dns` and `providers-native`, respectively. Keep the one-vCPU baseline, workload, sampling windows and controller ownership fixed. Verify distinct role PIDs and the shared executable inode. Count the ELF once.
+
+For the supervisor and each worker, compare PSS, resident set size (RSS), wakeups and CPU time. RSS includes shared pages in each process. Use PSS for the combined footprint. Measure wakeups directly and keep voluntary switches separate. This harness counts completed waits only for the wired controller. Repeat the repair and fallback checks under each layout. Keep the [six fixture layouts](../service-layouts/README.md#role-matrix) separate from comparisons with real LAN traffic.

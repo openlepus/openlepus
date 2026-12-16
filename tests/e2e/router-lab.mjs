@@ -46,14 +46,16 @@ async function reportStartup(phases, wired) {
   await appendFile(process.env.GITHUB_STEP_SUMMARY, rows.join("\n") + "\n\n");
 }
 
-export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cpus = routerCpus, forwarding, onLine, wired, uplink, probePeer, rescueMode, dnsProbe} = {}) {
+export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cpus = routerCpus, forwarding, onLine, wired, uplink, probePeer, rescueMode, dnsProbe, profile = servicesProfile, reuseState = false} = {}) {
+  assert(["combined", "split"].includes(profile) || Object.hasOwn(providers, profile));
   const onboard = role === "router" && firmware;
+  assert(!onboard || profile === "combined");
   if (wired) assert(role === "router" && !firmware && (!forwarding || (wired.layout && port === undefined)));
   if (wired?.layout?.startsWith("providers")) {
-    assert.equal(wired.layout, providers[servicesProfile]?.archive);
+    assert.equal(wired.layout, providers[profile]?.archive);
   } else if (wired?.layout) {
     assert(layouts.includes(wired.layout));
-    assert.equal(servicesProfile, "combined");
+    assert.equal(profile, "combined");
   }
   const args = ["-machine", onboard ? "virt,accel=tcg,acpi=off" : "virt,accel=tcg", "-cpu", "cortex-a57", "-m", onboard ? "512M" : "256M",
     "-nodefaults", "-no-user-config", "-display", "none", "-monitor", "none",
@@ -69,19 +71,19 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
     "-append", "console=ttyAMA0 earlycon=pl011,0x09000000 rdinit=/init OPENLEPUS_STATION=verify OPENLEPUS_ROLE=" + role +
       (forwarding && role !== "router" ? " OPENLEPUS_FORWARDING=1" : "") +
       (uplink && role !== "router" ? " OPENLEPUS_UPLINK=verify" : "") +
-      (uplink && role === "upstream" && ["dns", "native"].includes(servicesProfile) ?
+      (uplink && role === "upstream" && ["dns", "native"].includes(profile) ?
         " OPENLEPUS_WAN_ALTERNATE=verify" : "") +
       (quick && role === "router" ? " OPENLEPUS_TRIAL=quick" : "") +
       (radios === undefined ? "" : " mac80211_hwsim.radios=" + radios));
   // Only the router gets the opt-in profile. Leave the supported kernel
   // command line unchanged for peers and for the default provider.
-  if (!onboard && role === "router" && servicesProfile !== "combined") {
-    args[args.indexOf("-append") + 1] += " OPENLEPUS_SERVICES=" + servicesProfile;
-    if (servicesProfile !== "split" && !wired?.layout) {
+  if (!onboard && role === "router" && profile !== "combined") {
+    args[args.indexOf("-append") + 1] += " OPENLEPUS_SERVICES=" + profile;
+    if (profile !== "split" && !wired?.layout) {
       const index = args.indexOf("-initrd") + 1;
       const image = dir + "/services.cpio";
       copyFileSync(args[index], image);
-      for (const worker of providers[servicesProfile].workers) {
+      for (const worker of providers[profile].workers) {
         appendFileSync(image, readFileSync(buildPath(worker + ".cpio")));
       }
       args[index] = image;
@@ -127,7 +129,7 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
     const disk = dir + "/state.img";
     if (onboard && !existsSync(disk)) execFileSync("cp", ["--sparse=always", images+"/factory.img", disk]);
     const readOnly = wired?.stateDisk === "read-only";
-    if (!onboard && wired?.reuseState) {
+    if (!onboard && (reuseState || wired?.reuseState)) {
       assert(existsSync(disk), "missing state disk for a cold boot");
     } else if (!onboard) {
       const seed = readOnly || wired?.seed ? ["-d", dir + "/seed"] : [];

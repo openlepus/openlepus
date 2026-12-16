@@ -22,13 +22,13 @@ git ls-files -co --exclude-standard -z -- moon.work apps libs services platform 
 cp "$bench/probe.c" "$tmp/src/"
 (
   cd "$tmp/src"
-  patch -s -p1 < "$bench/observer.patch"
+  patch -s --fuzz=0 -p1 < "$bench/observer.patch"
   if [[ $mode == counted ]]; then
-    patch -s -p1 < "$bench/wakeups.patch"
+    patch -s --fuzz=0 -p1 < "$bench/wakeups.patch"
   fi
   moon run tools/arm64.mbtx --target-dir "$tmp/tool" -- "$(command -v moon)" guest
 )
-# Keep the same credentials, root assets and all other binaries in both arms.
+# Keep one common wired root. Copy the public standalone workers unchanged.
 archive="$base/kernel/out/usr/gen_init_cpio"
 if [[ $mode == counted ]]; then
   sed 's@^file /network [^ ]* @file /network ${COUNTED_OWNER} @' "$base/wired/list" >"$tmp/root.list"
@@ -39,8 +39,9 @@ else
 fi
 echo 'file /x3 ${OPENLEPUS_BUILD_DIR}/x3 0755 0 0' >"$tmp/observer.list"
 "$archive" -t 0 -o "$tmp/observer.cpio" "$tmp/observer.list"
-# Never write a copy of the provisioned boot archive into the repository.
-mv "$tmp/root.cpio" "$tmp/observer.cpio" "$out/"
+# Select only the requested workers at boot. Keep device identity out of these archives.
+cp "$base/dhcp.cpio" "$base/dns.cpio" "$tmp/"
+mv "$tmp"/{root,observer,dhcp,dns}.cpio "$out/"
 if [[ ! -e "$bench/_build/blank.ext4" ]]; then
   mkfs.ext4 -q -F -E lazy_itable_init=0,lazy_journal_init=0 "$bench/_build/blank.ext4" 24M
 fi

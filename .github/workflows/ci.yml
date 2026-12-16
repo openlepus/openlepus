@@ -74,6 +74,7 @@ jobs:
             node --check "$test"
           done
           node --test tests/e2e/{tools,forwarding-trace,forwarding-summary}.test.mjs
+          node --test tests/service-bench/{profiles,client-stream}.test.mjs
       - name: Check formatting and package interfaces
         run: |
           moon fmt --check

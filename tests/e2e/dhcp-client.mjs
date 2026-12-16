@@ -40,7 +40,7 @@ function datagram(payload, client, source, mac, target, dns = false) {
   return frame;
 }
 
-async function* responses(socket, {mac, server}, active) {
+async function* responses(socket, {mac, server}, active, observe) {
   let tail = Buffer.alloc(0);
   for await (const chunk of socket) {
     tail = Buffer.concat([tail, chunk]);
@@ -51,6 +51,10 @@ async function* responses(socket, {mac, server}, active) {
       const frame = tail.subarray(4, size + 4);
       tail = tail.subarray(size + 4);
       if (size < 42) continue;
+      // The isolated benchmark can model a static LAN peer for address
+      // checks. It shares this reader with the DHCP and DNS clients.
+      const response = observe?.(frame);
+      if (response) socket.write(response);
       const protocol = frame.readUInt16BE(12);
       if (protocol === 0x0806) {
         const target = frame.subarray(38,42);
@@ -188,29 +192,34 @@ function verify(scope, request, packet, type, lease = request) {
 
 // No tap, host DHCP, resolver, browser or emulator user network. The caller
 // supplies the isolated link and scope, including any router and DNS options.
-export async function openDhcp(t, path, scope) {
+export async function openDhcp(t, path, scope, observe) {
   const {mac, server} = scope;
   const socket = createConnection({path});
   t.after(() => socket.destroy());
   await once(socket, "connect");
   const active = new Map();
-  const stream = responses(socket, scope, active);
+  const stream = responses(socket, scope, active, observe);
   let pending, serial = 0x4f4c5000;
-  async function receive(port, timeout = 10000) {
+  async function take(timeout = 10000) {
     // Preserve an outstanding read across silence checks. A late reply must
     // still be inspected before the next transaction can pass.
     pending ??= stream.next();
     let timer;
     try {
       const result = await Promise.race([pending, new Promise(r => { timer = setTimeout(r, timeout); })]);
-      if (!result && port === undefined) return;
-      assert(result && !result.done, "no reply from service port " + port);
+      if (!result) return;
+      assert(!result.done, "isolated LAN closed");
       pending = undefined;
-      assert.equal(result.value.port, port, "unexpected service reply");
       return result.value;
     } finally {
       clearTimeout(timer);
     }
+  }
+  async function receive(port, timeout) {
+    const packet = await take(timeout);
+    assert(packet, "no reply from service port " + port);
+    assert.equal(packet.port, port, "unexpected service reply");
+    return packet;
   }
   function transmit(req) {
     const dst = req.unicast ? mac : broadcast;
@@ -253,10 +262,11 @@ export async function openDhcp(t, path, scope) {
     assert.deepEqual(packet.target, address);
     return packet.data;
   }
-  return {send, reply, resolve, bind, dns, sendDns,
+  return {send, reply, resolve, bind, dns, sendDns, take,
+    verify(req, packet, type) { return verify(scope, req, packet, type); },
     resend(req) { return transmit({...req, retry:true}); },
     forget(address) { active.delete(address.readUInt32BE()); },
-    quiet() { return receive(undefined, 600); },
+    async quiet() { assert.equal(await take(600), undefined, "unexpected service reply"); },
     async batch(requests, type) {
       const results = new Map();
       while (results.size < requests.length) {

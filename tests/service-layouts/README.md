@@ -30,7 +30,9 @@ for profile in dhcp dns native; do
 done
 ```
 
-The client acquires a lease, checks identifier handling for the selected provider, resolves the gateway by ARP and checks local DNS over UDP. With MoonBit DNS, an ARM64 client also queries its assigned resolver over TCP. The observer checks distinct processes with a shared executable inode, the worker arguments and both provider PID files. Only snapshots are enabled in these profiles. Keep their results separate from the six matched controls.
+The client acquires a lease, checks identifier handling for the selected provider, resolves the gateway by ARP and checks local DNS over UDP. With MoonBit DNS, an ARM64 client also queries its assigned resolver over TCP. The observer checks distinct processes with a shared executable inode, the worker arguments and both provider PID files.
+
+The [recovery check](providers.test.mjs) keeps one client and its lease on the same isolated link. In these profiles the observer accepts snapshots and can interrupt only the selected MoonBit workers. It verifies the process identity before signaling and waits for the old process to be reaped. The client immediately queries DNS after a DHCP exit or renews its lease after a DNS exit. Once the replacement appears, the client must renew the same address and receive the wired DNS TXT answer. Only the interrupted role changes PID. Its executable inode, the other roles and any dnsmasq PID must stay unchanged. Keep these results separate from the six fixture controls.
 
 ## Reproduce
 
