@@ -2,10 +2,19 @@
 #define LWIP_SOCKET 0
 #define LWIP_NETCONN 0
 #define LWIP_IPV6 0
+#ifdef OPENLEPUS_RESCUE_PROBE
+#define LWIP_UDP 1
+#define MEMP_NUM_UDP_PCB 1
+#else
 #define LWIP_UDP 0
+#endif
 #define LWIP_DNS 0
 #define LWIP_ICMP 0
+#ifdef OPENLEPUS_RESCUE_METRICS
+#define LWIP_STATS 1
+#else
 #define LWIP_STATS 0
+#endif
 #define LWIP_NETIF_HOSTNAME 0
 #define LWIP_SINGLE_NETIF 1
 #define LWIP_NETIF_TX_SINGLE_PBUF 1

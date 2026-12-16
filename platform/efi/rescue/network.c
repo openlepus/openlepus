@@ -1,3 +1,4 @@
+#include "service.h"
 #include <efi.h>
 #include <lwip/etharp.h>
 #include <lwip/init.h>
@@ -68,7 +69,13 @@ static err_t net_init(struct netif *n) {
   return ERR_OK;
 }
 static void pump(void) {
+#ifdef OPENLEPUS_RESCUE_METRICS
+  sample_rescue(out);
+#endif
   sys_check_timeouts();
+#ifdef OPENLEPUS_RESCUE_PROBE
+  poll_probe();
+#endif
   flush_observers();
   UINTN size = sizeof(packet);
   if (snp->Receive(snp, NULL, &size, packet, NULL, NULL, NULL)) {
@@ -178,6 +185,10 @@ int listen_port(int port) {
   if (!s)
     return -1;
   tcp_accept(s, accept_conn);
+#ifdef OPENLEPUS_RESCUE_PROBE
+  if (start_probe(&addr))
+    logline(L"UDP probe unavailable\r\n");
+#endif
   logline(L"OpenLepus Rescue: SNP + lwIP listening 10.0.2.15:80\r\n");
   return 0;
 }
@@ -349,6 +360,9 @@ int atoi(const char *s) {
 #ifdef OPENLEPUS_RECOVERY
 void allow_upload(void) { active->limit = UPLOAD_MS; }
 void drain_network(void) {
+#ifdef OPENLEPUS_RESCUE_PROBE
+  stop_probe();
+#endif
   UINT32 start = sys_now();
   while (sys_now() - start < 750)
     pump();

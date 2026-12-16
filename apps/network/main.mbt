@@ -102,6 +102,8 @@ pub async fn run_lab() -> Unit {
         @env.get_env_var("OPENLEPUS_STATION") == Some("verify") &&
         @env.get_env_var("OPENLEPUS_SLOT") is None
       match @env.get_env_var("OPENLEPUS_ROLE") {
+        Some("probe-server") if verification() => run_probe(server=true)
+        Some("probe-client") if verification() => run_probe(server=false)
         Some("upstream") if measure => forwarding_upstream()
         Some("client") if measure => forwarding_client()
         Some("upstream") => upstream()

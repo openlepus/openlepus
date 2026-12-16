@@ -138,7 +138,9 @@ jobs:
       MODE: ${{ needs.plan.outputs.mode }}
       EXTENDED_EFI: ${{ needs.plan.outputs.extended_efi }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # The cold-cache job builds Linux and runs all the isolated suites,
+    # including four builds per Web Rescue profile.
+    timeout-minutes: ${{ matrix.suite == 'all' && 60 || 45 }}
     defaults:
       run:
         shell: bash
@@ -236,7 +238,6 @@ jobs:
           stat -c '    %n %s bytes' "$OPENLEPUS_BUILD_DIR"/{kernel/out/arch/arm64/boot/Image,aarch64/init,aarch64/guest,kernel/initramfs.cpio} \
             | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Install browser test dependencies
-        if: matrix.suite != 'media'
         run: npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
       - name: Package isolated network lab
         if: matrix.suite != 'rescue'
@@ -276,6 +277,9 @@ jobs:
           export PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
           if [[ "$MODE" == quick ]]; then export OPENLEPUS_TEST_MODE=quick; fi
           node --test --test-name-pattern='WAN DHCP|interrupted network|service readiness|wired device' tests/e2e/routing.test.mjs
+      - name: Exercise the portable service on ARM64 Linux
+        if: matrix.suite == 'services' || matrix.suite == 'all'
+        run: tools/service-probe.sh linux
       - name: Check streaming HTTP and memory bounds before Linux
         if: &efi-suite matrix.suite == 'efi' || matrix.suite == 'all' || (matrix.suite == 'network' && needs.plan.outputs.extended_efi != 'true')
         run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" tools/rescue-probe.sh /usr/share/AAVMF/AAVMF_CODE.fd
@@ -299,7 +303,7 @@ jobs:
       - name: Verify direct U-Boot, signed updates, rollback and embedded Rescue
         if: matrix.suite == 'boot' || matrix.suite == 'all'
         run: |
-          tools/rescue.sh --direct
+          tools/service-probe.sh direct
           export OPENLEPUS_UBOOT="$OPENLEPUS_BUILD_DIR/direct.bin" PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
           node --test tests/e2e/forwarding.test.mjs
           OPENLEPUS_ROUTER_CPUS=2 node --test tests/e2e/forwarding.test.mjs
@@ -310,11 +314,16 @@ jobs:
         run: |
           tools/rescue.sh --media-test
           PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" node --test tests/e2e/media.test.mjs
+      # This suite already has a Linux client. The separate standalone
+      # diagnostics job can still run without building any Linux images.
+      - name: Exercise the portable service in standalone Web Rescue
+        if: matrix.suite == 'media' || matrix.suite == 'all'
+        run: tools/service-probe.sh rescue
       - name: Install and repair via Chrome, reboot and upgrade the installed router
         if: matrix.suite == 'install' || matrix.suite == 'all'
         run: |
           tools/virt-update.sh test-2 --direct --pad-test
-          tools/rescue.sh --recovery
+          tools/service-probe.sh recovery
           export OPENLEPUS_UBOOT="$OPENLEPUS_BUILD_DIR/recovery.bin" PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
           OPENLEPUS_BROWSER_INSTALL=1 OPENLEPUS_UPDATE=1 node --test tests/e2e/firmware.test.mjs
       - name: Verify standalone Rescue diagnostics and streaming in Chrome

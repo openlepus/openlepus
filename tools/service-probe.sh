@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Run the same client against an isolated Linux worker or embedded Web Rescue.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+. tools/lib/build-dir.sh
+unset OPENLEPUS_UBOOT OPENLEPUS_EFI OPENLEPUS_SERVICES
+export OPENLEPUS_PROBE_TARGET=${1:-}
+case "$OPENLEPUS_PROBE_TARGET" in
+  linux|rescue) args=() ;;
+  direct|recovery) args=("--$1") ;;
+  *) echo "Usage: $0 linux|rescue|direct|recovery" >&2; exit 2 ;;
+esac
+if [[ $1 != linux ]]; then
+  for metrics in 0 1; do
+    for probe in 0 1; do
+      OPENLEPUS_RESCUE_METRICS=$metrics OPENLEPUS_RESCUE_PROBE=$probe \
+        tools/rescue.sh "${args[@]}"
+    done
+  done
+fi
+PATH="$build_dir/qemu/bin:$PATH" node --test tests/e2e/service-probe.test.mjs

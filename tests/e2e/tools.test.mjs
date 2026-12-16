@@ -47,6 +47,23 @@ test("the launcher and tests use only the selected build directory", t => {
   }
 });
 
+test("Web Rescue test flags reject invalid or incompatible profiles before building", t => {
+  const dir = mkdtempSync(tmpdir() + "/openlepus-rescue-flags-");
+  t.after(() => rmSync(dir, {recursive:true, force:true}));
+  for (const [probe, metrics, args] of [
+    ["yes", "0", []], ["0", "2", ["--direct"]],
+    ["1", "0", ["--media-test"]], ["0", "1", ["--media-test"]],
+  ]) {
+    const result = spawnSync("tools/rescue.sh", args, {
+      env: {...process.env, OPENLEPUS_BUILD_DIR:dir, OPENLEPUS_RESCUE_PROBE:probe,
+        OPENLEPUS_RESCUE_METRICS:metrics},
+      encoding:"utf8", timeout:3000,
+    });
+    assert.equal(result.status, 2, result.stderr);
+    assert.deepEqual(readdirSync(dir), []);
+  }
+});
+
 test("ARM64 compilation keeps its target when moonc uses a response file", t => {
   const dir = mkdtempSync(tmpdir() + "/openlepus compiler-");
   t.after(() => rmSync(dir, { recursive:true, force:true }));

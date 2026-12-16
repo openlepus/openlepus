@@ -21,6 +21,12 @@ _Noreturn void moonbit_panic(void) {
   }
 }
 static UINTN live, peak, calls;
+#ifdef OPENLEPUS_RESCUE_METRICS
+void rescue_heap(UINT32 *current, UINT32 *maximum) {
+  *current = live;
+  *maximum = peak;
+}
+#endif
 static void show(UINTN val) {
   CHAR16 text[] = L"0000000000\r\n";
   for (int i = 9; i >= 0; --i) {
