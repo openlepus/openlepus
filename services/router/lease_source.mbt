@@ -47,6 +47,7 @@ priv struct LeaseStamp {
   table : @fs.Timestamp
   pidfile : @fs.Timestamp?
   storage : @fs.Timestamp?
+  active : @fs.Timestamp?
 }
 
 ///|
@@ -133,14 +134,16 @@ async fn State::lease_owner(self : State) -> Owner? {
 }
 
 ///|
-async fn State::lease_stamp(self : State) -> LeaseStamp {
+async fn State::lease_stamp(self : State, names~ : Bool = false) -> LeaseStamp {
   async fn modified(path : String) -> @fs.Timestamp? {
     Some(@fs.ctime(path)) catch {
       err if @async.is_being_cancelled() => raise err
       _ => None
     }
   }
+  let active = if names { Some(@fs.ctime(self.path(Active))) } else { None }
   {
+    active,
     table: @fs.ctime(self.path(Leases)),
     pidfile: modified(self.root + "/" + self.leases.pidfile),
     storage: if self.leases.native {
@@ -195,11 +198,15 @@ fn LeaseSource::accept(
 /// A metadata check on each shared sample catches lost notifications.
 /// Force a full read after five seconds even on a coarse filesystem with
 /// equal stamps. If the watcher fails, every tick reads the whole table.
-async fn State::current_leases(self : State, now : UInt64) -> CurrentLeases {
+async fn State::current_leases(
+  self : State,
+  now : UInt64,
+  names~ : Bool = false,
+) -> CurrentLeases {
   let source = self.leases
   for _ in 0..<2 {
     let revision = source.revision
-    let stamp = self.lease_stamp()
+    let stamp = self.lease_stamp(names~)
     if source.watching &&
       source.current is Some(last) &&
       last.revision == source.revision &&
@@ -209,9 +216,13 @@ async fn State::current_leases(self : State, now : UInt64) -> CurrentLeases {
       return last
     }
     let owner = self.lease_owner()
-    let table = parse_leases(@fs.read_lines(self.path(Leases)))
+    let table = if names {
+      source.name_table(self.path(Leases))
+    } else {
+      parse_leases(@fs.read_lines(self.path(Leases)))
+    }
     let storage = if source.native { Some(self.lease_storage()) } else { None }
-    if self.lease_stamp() == stamp &&
+    if self.lease_stamp(names~) == stamp &&
       source.accept(revision, stamp, owner, now, table, storage)
       is Some(current) {
       return current

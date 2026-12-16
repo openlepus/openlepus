@@ -270,6 +270,138 @@ test("network observations use the device clocks and preserve unknown results", 
   }
 });
 
+test("DNS distinguishes local checks, upstream results and missing counters", async t => {
+  const browser = await chromium.launch({channel:"chrome"});
+  t.after(() => browser.close());
+  for (const lang of ["zh-CN","en"]) await t.test(lang, async t => {
+    const {page, network, tick, push, interrupt, resume} = await dashboard(t, browser, lang);
+    const en = lang === "en";
+    const wired = page.locator("#dns-wired"), radio = page.locator("#dns-wireless");
+    const state = (selector, value) => page.locator(selector + '[data-state="' + value + '"]').waitFor({state:"attached"});
+    const check = async (id, expected) => {
+      await page.locator("#dns-" + id).filter({hasText:expected}).waitFor();
+      assert.equal(await page.locator("#dns-" + id).textContent(), expected);
+    };
+    const missing = en ? "Readings unavailable" : "观测数据不可用";
+    const ready = en ? "Local service ready" : "本地服务就绪";
+    const unknown = en ? "No recent upstream result" : "暂无近期上游结果";
+    assert(await page.locator("#dns").isHidden(), "legacy snapshot");
+    network.dns = {};
+    push();
+    await check("wired-local", missing);
+    await check("wireless-local", missing);
+    const empty = {
+      at:"100", readiness:"Ready", local_only:false, has_resolver:true,
+      queries:"0", cache_hits:"0", local_hits:"0", forwarded:"0", timeouts:"0",
+      servfail:"0", refused:"0", other_failures:"0", alternate_attempts:"0", alternate_successes:"0",
+    };
+    const sample = network.dns.wired = {...empty};
+    network.dns.wireless = {...empty, local_only:true, has_resolver:false};
+    push();
+    await check("wired-local", ready);
+    await check("wired-upstream", unknown);
+    await check("wireless-upstream", en ? "Local only" : "仅限本地解析");
+    await wired.locator("summary").press("Enter");
+    await radio.locator("summary").tap();
+    await check("wired-queries", "0");
+    await check("wireless-local-hits", "0");
+    assert.equal(await radio.locator("dt:visible").count(), 3);
+    assert.equal(await wired.locator("dt:visible").count(), 10);
+    Object.assign(sample, {queries:"18446744073709551615", cache_hits:"1024", local_hits:"4",
+      forwarded:"5", timeouts:"6", servfail:"7", refused:"8", other_failures:"9",
+      alternate_attempts:"3", alternate_successes:"2", upstream:"Timeout", upstream_at:"95"});
+    push();
+    await check("wired-upstream", en ? "Upstream timed out" : "上游超时");
+    await check("wired-local", ready);
+    assert.deepEqual(await wired.locator("dd").allTextContents(), [
+      "18,446,744,073,709,551,615", "4", "1,024", "5", "6", "7", "8", "9", "3", "2",
+    ]);
+    assert.equal(await page.locator("#service-health").textContent(), "");
+    // Stretch static labels independently of the live values.
+    await wired.locator("dt,strong").evaluateAll(labels => {
+      for (const label of labels) label.textContent = (label.textContent + " ").repeat(2);
+    });
+    for (const colorScheme of ["light","dark"]) {
+      await page.emulateMedia({colorScheme});
+      for (const width of [320,390,800,1280]) {
+        await page.setViewportSize({width,height:844});
+        for (const dir of ["rtl","ltr"]) {
+          assert(await page.evaluate(dir => {
+            document.documentElement.dir = dir;
+            return document.documentElement.scrollWidth <= innerWidth &&
+              document.querySelector("#dns-wired summary").offsetHeight >= 44;
+          }, dir), width + " " + colorScheme + " " + dir);
+        }
+      }
+    }
+
+    await page.locator("#wired-toggle").click();
+    const draft = page.locator("#set-lan");
+    await draft.fill("10.42.0.9");
+    tick(101);
+    await check("wired-upstream", unknown);
+    await check("wired-cache-hits", "1,024");
+    assert(await draft.evaluate(el => el === document.activeElement));
+    assert.equal(await draft.inputValue(), "10.42.0.9");
+    sample.has_resolver = false;
+    push();
+    await check("wired-upstream", en ? "No upstream server" : "无上游服务器");
+    Object.assign(sample, {has_resolver:true, upstream:"Answer", upstream_at:"100", readiness:"TimedOut"});
+    push();
+    await check("wired-local", en ? "Local check timed out" : "本地检查超时");
+    await check("wired-upstream", en ? "Upstream answered" : "上游已应答");
+    network.evidence.radio.state = "Disabled";
+    network.evidence.radio.stations_known = false;
+    push();
+    await check("wireless-local", en ? "Disabled" : "已停用");
+    assert(await radio.locator("dl").isHidden());
+    tick(106);
+    await check("wired-local", en ? "Stale · 6 s ago" : "已过期 · 6 秒前");
+    assert(await wired.locator("dl").isHidden());
+    network.evidence.sampled_at = sample.at = "106";
+    sample.readiness = "Ready";
+    push();
+    await check("wired-local", ready);
+    await check("wired-upstream", unknown);
+    network.controller = "Stale";
+    push();
+    await check("wired-local", missing);
+    assert(await wired.locator("dl").isHidden());
+    network.controller = "Current";
+    resume();
+    await check("wired-local", ready);
+    interrupt();
+    await state("#status","stale");
+    await check("wired-local", missing);
+    assert.equal(await wired.locator("dd").first().textContent(), "");
+    delete network.dns.wired;
+    resume();
+    await state("#status","fresh");
+    await check("wired-local", missing);
+    network.dns.wired = {...empty, at:"106"};
+    push();
+    await check("wired-queries", "0");
+    await check("wired-upstream", unknown);
+
+    // The WAN lease can expire before the next worker report.
+    Object.assign(network.settings, {wan_mode:"Dhcp", wan_prefix:24, lan_prefix:24,
+      resolver:"192.0.2.1"});
+    network.uplink = {state:"Bound", address:{address:"192.0.2.2", prefix:24},
+      gateway:"192.0.2.1", resolver:"203.0.113.54", expires_at:"107"};
+    Object.assign(network.dns.wired, {queries:"1", forwarded:"1", upstream:"Answer", upstream_at:"106"});
+    push();
+    await check("wired-upstream", en ? "Upstream answered" : "上游已应答");
+    tick(107);
+    await check("wired-upstream", en ? "No upstream server" : "无上游服务器");
+    await check("wired-local", ready);
+    await check("wired-forwarded", "1");
+    assert.equal(await page.locator("#wan-resolver").textContent(), "—");
+    delete network.dns;
+    push();
+    await page.locator("#dns").waitFor({state:"hidden"});
+  });
+});
+
 test("a live connection can carry stale controller readings", async t => {
   const browser = await chromium.launch({channel:"chrome"});
   t.after(() => browser.close());

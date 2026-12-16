@@ -7,6 +7,8 @@ import {
 }
 
 // Values
+pub const EVIDENCE_LIFETIME_SECONDS : UInt64 = 6
+
 pub const MAX_RESERVATIONS : Int32 = 32
 
 pub const NETWORK_TRIAL_SECONDS : Int32 = 30
@@ -100,6 +102,32 @@ pub(all) enum ControllerState {
 pub(all) struct DhcpStatus {
   storage : LeaseStorage
   pool : PoolOccupancy?
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct DnsObservation {
+  at : UInt64
+  readiness : Condition
+  local_only : Bool
+  has_resolver : Bool
+  upstream : UpstreamResult?
+  upstream_at : UInt64?
+  queries : UInt64
+  cache_hits : UInt64
+  local_hits : UInt64
+  forwarded : UInt64
+  timeouts : UInt64
+  servfail : UInt64
+  refused : UInt64
+  other_failures : UInt64
+  alternate_attempts : UInt64
+  alternate_successes : UInt64
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct DnsStatus {
+  wired : DnsObservation?
+  wireless : DnsObservation?
 }
 
 #derive(Eq, @debug.Debug)
@@ -222,6 +250,7 @@ pub(all) struct NetworkSample {
   evidence : NetworkEvidence?
   leases : Array[Lease]
   dhcp : DhcpStatus?
+  dns : DnsStatus?
   settings : Settings
   deadline : Int32
   trial_id : String?
@@ -416,6 +445,15 @@ pub(all) enum UplinkState {
   Waiting
   Bound
   Expired
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum UpstreamResult {
+  Answer
+  Timeout
+  Servfail
+  Refused
+  OtherFailure
 }
 
 #derive(Eq, @debug.Debug)

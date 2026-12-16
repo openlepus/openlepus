@@ -58,7 +58,7 @@ async fn exchange(server : Server, attempt : @dns.Attempt) -> @dns.Step {
   guard remaining > 0L else {
     return server.forwarder.timeout(attempt, now_ms())
   }
-  @async.with_timeout(remaining.to_int(), () => {
+  let result : @dns.Step? = @async.with_timeout_opt(remaining.to_int(), () => {
     server.exchanges.acquire()
     defer server.exchanges.release()
     guard server.forwarder.current(attempt) else { return @dns.Ignore }
@@ -78,6 +78,10 @@ async fn exchange(server : Server, attempt : @dns.Attempt) -> @dns.Step {
       })
     }
   })
+  match result {
+    Some(step) => step
+    None => server.forwarder.timeout(attempt, now_ms())
+  }
 }
 
 ///|
@@ -86,7 +90,8 @@ async fn Server::forward(
   query : @dns.Query,
   tcp : Bool,
 ) -> Bytes? {
-  guard transaction_id() is Some(id) else { return Some(query.error(2)) }
+  // An unavailable random ID is a local failure, never a sent query.
+  let id = transaction_id().unwrap_or(-1)
   let f = self.forwarder
   let mut step = f.begin(query, tcp, id, now_ms())
   while step is Send(attempt) {
@@ -107,7 +112,7 @@ async fn Server::forward(
       defer self.pending.retain(pair => !physical_equal(pair.0, attempt))
       step = task.wait() catch {
         err if @async.is_being_cancelled() => raise err
-        _ => f.timeout(attempt, now_ms())
+        _ => f.unavailable(attempt, now_ms())
       }
     })
   }

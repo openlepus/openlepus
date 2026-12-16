@@ -104,6 +104,7 @@ const browser = {
   },
   clockMs: Date.now,
   localTime: timeFormat.format,
+  localCount: new Intl.NumberFormat(language()).format,
   bindInspector(id, select, key) {
     const plot = element(id);
     // A tap selects. Starting a vertical scroll must not pause the chart.

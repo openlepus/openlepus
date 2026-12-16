@@ -57,6 +57,68 @@ async fn free_endpoint() -> @socket.Addr {
 }
 
 ///|
+async test "queued LAN answers use the latest leases exactly once and never cross resolver generations" {
+  let settings = @model.Settings::initial()
+  let packet = query(7, b"\x04dEsK\x03lan\x04test")
+  for tcp in [false, true] {
+    let names = LeaseNames::new()
+    let f = @dns.Forwarder::new(None, 8, 1, 1000L).unwrap()
+    let server : Server = {
+      listen: @socket.Addr::parse("10.42.0.1:53"),
+      records: [],
+      names: Some(names),
+      local_only: false,
+      forwarder: f,
+      exchanges: @async.Semaphore(INFLIGHT),
+      pending: [],
+    }
+    // Change the table between lookup and writing, without scheduling
+    // races. Keep deadlines beyond the test host's boot clock.
+    fn publish(rows : Array[@model.Lease]) -> Unit {
+      names.replace(settings, rows, 0UL, 0UL, 0xffffffffUL)
+    }
+    let first = peer_name("desk", 100, "4294967295")
+    let second = peer_name("DESK", 101, "4294967295")
+    let generation = f.generation()
+    publish([first])
+    let released = server.answer(packet, tcp~).unwrap()
+    guard released is Leased(old, _, _, ..) else {
+      fail("missing local answer")
+    }
+    assert_true(old.has_suffix(b"\x0a\x2a\x00\x64"))
+    publish([])
+    let missing = server.for_write(released, generation).unwrap()
+    assert_eq(missing[3] & 15, 3)
+    assert_eq(missing[7], 0)
+    let absent = server.answer(packet, tcp~).unwrap()
+    publish([second])
+    let assigned = server.for_write(absent, generation).unwrap()
+    assert_eq(assigned[12:packet.length()], packet[12:])
+    assert_eq(assigned[:2], packet[:2])
+    assert_true(assigned.has_suffix(b"\x0a\x2a\x00\x65"))
+    let changed = server.answer(packet, tcp~).unwrap()
+    publish([first])
+    assert_true(
+      server
+      .for_write(changed, generation)
+      .unwrap()
+      .has_suffix(b"\x0a\x2a\x00\x64"),
+    )
+    let obsolete = server.answer(packet, tcp~).unwrap()
+    let fixed = server.answer(query(8, local_name), tcp~).unwrap()
+    publish([second])
+    assert_eq(server.for_write(fixed, generation).unwrap()[3] & 15, 3)
+    f.replace(None)
+    assert_eq(server.for_write(obsolete, generation), None)
+    assert_eq(server.for_write(fixed, generation), None)
+    assert_eq(f.stats().queries, 5UL)
+    assert_eq(f.stats().local_hits, 3UL)
+    assert_eq(f.stats().cache_hits, 0UL)
+    assert_eq(f.stats().last_result, None)
+  }
+}
+
+///|
 async test "local-only DNS answers authoritatively and refuses recursion on UDP and TCP" {
   @async.with_timeout(3000, () => {
     let address = free_endpoint()
@@ -65,7 +127,7 @@ async test "local-only DNS answers authoritatively and refuses recursion on UDP 
     ]
     let txt = b"\x33\x01\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00" +
       b"\x05ready\x09openlepus\x04test\x00\x00\x10\x00\x01"
-    serve(address, records, None, local_only=true, _ => {
+    serve(address, records, None, local_only=true, forwarder => {
       let udp = @socket.UdpClient(address)
       defer udp.close()
       let tcp = @socket.Tcp::connect(address)
@@ -88,6 +150,12 @@ async test "local-only DNS answers authoritatively and refuses recursion on UDP 
           assert_true(reply.has_suffix(b"\x08wireless"))
         }
       }
+      let stats = forwarder.stats()
+      assert_eq(stats.queries, 4UL)
+      assert_eq(stats.local_hits, 0UL)
+      assert_eq(stats.refused, 0UL)
+      assert_eq(stats.last_result, None)
+      assert_false(stats.has_resolver)
     })
   })
 }
@@ -97,7 +165,7 @@ async test "TCP preserves pipelined frames and missing WAN leases keep recursion
   @async.with_timeout(4000, () => {
     let address = free_endpoint()
     let records = [@dns.Record::new("only.test", A(0xc0000201U)).unwrap()]
-    serve(address, records, None, _ => {
+    serve(address, records, None, forwarder => {
       let client = @socket.Tcp::connect(address)
       defer client.close()
       let mut packets = b""
@@ -123,6 +191,11 @@ async test "TCP preserves pipelined frames and missing WAN leases keep recursion
       let answer = udp.recv()
       assert_eq(answer[3], 0x80)
       assert_eq(answer[7], 1)
+      let stats = forwarder.stats()
+      assert_eq(stats.local_hits, 33UL)
+      assert_eq(stats.queries, 34UL)
+      assert_eq(stats.servfail, 0UL)
+      assert_eq(stats.last_ms, None)
     })
   })
 }
@@ -190,6 +263,106 @@ async test "a connected upstream ignores a different source and mismatched IDs" 
       )
       upstream.send(valid, peer)
       assert_eq(client.recv(), question[:2].to_owned() + valid[2:].to_owned())
+    })
+  })
+}
+
+///|
+async test "a silent primary switches once and a cache hit cannot renew the live answer" {
+  @async.with_timeout(5000, () => {
+    let loopback = @socket.Addr::parse("127.0.0.1:0")
+    let primary = @socket.UdpServer(loopback)
+    defer primary.close()
+    let backup = @socket.UdpServer(loopback)
+    defer backup.close()
+    let address = free_endpoint()
+    let first = Some(primary.local_addr().to_string())
+    let alternate = backup.local_addr().to_string()
+    serve(address, [], first, alternate~, f => {
+      let client = @socket.UdpClient(address)
+      defer client.close()
+      let question = query(0x44, external_name)
+      client.send(question)
+      let (old, peer) = primary.recv()
+      let (next, second) = backup.recv()
+      assert_eq(next[2:], question[2:])
+      assert_eq(f.stats().last_result, None)
+      let stale = old[:2].to_owned() + b"\x81\x85" + old[4:].to_owned()
+      primary.send(stale, peer)
+      let good = b"\x81\x80\x00\x01\x00\x01\x00\x00\x00\x00" +
+        next[12:].to_owned() +
+        b"\xc0\x0c\x00\x01\x00\x01\x00\x00\x00\x1e\x00\x04\xc0\x00\x02\x08"
+      backup.send(next[:2].to_owned() + good, second)
+      let result = client.recv()
+      assert_eq(result, question[:2].to_owned() + good)
+      let live = f.stats()
+      assert_eq(live.queries, 1UL)
+      assert_eq(live.timeouts, 1UL)
+      assert_eq(live.refused, 0UL)
+      assert_eq(live.last_result, Some(Answer))
+      assert_eq(live.alternate_successes, 1UL)
+      let tcp = @socket.Tcp::connect(address)
+      defer tcp.close()
+      tcp.write(frame(query(0x45, external_name)))
+      let hit = read_frame(tcp)
+      assert_eq(hit[1], 0x45)
+      assert_true(hit.has_suffix(b"\xc0\x00\x02\x08"))
+      assert_eq(f.stats().last_ms, live.last_ms)
+      assert_eq(f.stats().cache_hits, 1UL)
+      assert_eq(f.stats().queries, 2UL)
+      f.replace(None)
+      client.send(question)
+      assert_eq(client.recv()[3], 0x82)
+      assert_eq(f.stats().servfail, 0UL)
+      assert_eq(f.stats().last_ms, None)
+      assert_false(f.stats().has_resolver)
+    })
+  })
+}
+
+///|
+async test "a TCP retry uses the same transport and reports only the final live result" {
+  @async.with_timeout(4000, () => {
+    let loopback = @socket.Addr::parse("127.0.0.1:0")
+    let primary = @socket.TcpServer(loopback)
+    defer primary.close()
+    let backup = @socket.TcpServer(loopback)
+    defer backup.close()
+    let address = free_endpoint()
+    let first = Some(primary.local_addr().to_string())
+    let alternate = backup.local_addr().to_string()
+    serve(address, [], first, alternate~, f => {
+      let tcp = @socket.Tcp::connect(address)
+      defer tcp.close()
+      tcp.write(frame(query(1, external_name)))
+      let p = primary.accept()
+      defer p.close()
+      let question = read_frame(p)
+      p.write(
+        frame(question[:2].to_owned() + b"\x81\x82" + question[4:].to_owned()),
+      )
+      let s = backup.accept()
+      defer s.close()
+      let retry = read_frame(s)
+      assert_eq(retry[2:], question[2:])
+      assert_eq(f.stats().last_ms, None)
+      s.write(frame(retry[:2].to_owned() + b"\x81\x85" + retry[4:].to_owned()))
+      assert_eq(read_frame(tcp)[3], 0x85)
+      let stats = f.stats()
+      assert_eq(stats.queries, 1UL)
+      assert_eq(stats.servfail, 1UL)
+      assert_eq(stats.refused, 1UL)
+      assert_eq(stats.last_result, Some(Refused))
+      assert_eq(stats.alternate_attempts, 1UL)
+      assert_eq(stats.alternate_successes, 0UL)
+      tcp.write(frame(query(2, external_name)))
+      let suppressed = read_frame(tcp)
+      assert_eq(suppressed[1], 2)
+      assert_eq(suppressed[3], 0x85)
+      assert_eq(f.stats().queries, 2UL)
+      assert_eq(f.stats().cache_hits, 0UL)
+      assert_eq(f.stats().last_ms, stats.last_ms)
+      assert_eq(f.stats().refused, 1UL)
     })
   })
 }

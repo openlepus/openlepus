@@ -205,8 +205,7 @@ export async function interruptedTrials(t) {
   assert.deepEqual((await networkOnReload(page)).settings, next);
 }
 
-// PID evidence comes from the isolated verification guest. Public frames
-// contain service state, observation time and repair count only.
+// PID evidence comes from the isolated verification guest only.
 export async function dnsCommand(router, name, sample) {
   router.send(name);
   await router.expect(new RegExp("^init: " + name + "$"));
@@ -237,6 +236,36 @@ function healthOf(network, service) {
   return network.health?.find(s => s.service === service);
 }
 
+const nativeDns = ["dns", "native"].includes(servicesProfile);
+
+function verifyDnsReport(net, lan, radio) {
+  // No worker identity, lease names, questions or resolver addresses.
+  const counts = ["queries", "cache_hits", "local_hits", "forwarded", "timeouts", "servfail",
+    "refused", "other_failures", "alternate_attempts", "alternate_successes"];
+  const fields = ["at", "readiness", "local_only", "has_resolver", "upstream", "upstream_at", ...counts];
+  const {wired, wireless} = net.dns;
+  // Hiding the PID must withdraw the old report immediately. A paused
+  // worker may still have fresh counters until its last report expires.
+  for (const [sample, expected, localOnly] of [[wired,lan,false],[wireless,radio,true]]) {
+    if (expected === "Unknown" || expected === "Disabled") {
+      assert.equal(sample, undefined);
+      continue;
+    }
+    if (!sample && expected === "TimedOut") continue;
+    assert.equal(sample.readiness, expected);
+    assert.equal(sample.local_only, localOnly);
+    assert.equal(sample.has_resolver, !localOnly); // Static WAN, even during an outage.
+    assert(Object.keys(sample).every(key => fields.includes(key)));
+    for (const name of counts) assert.match(sample[name], /^\d+$/, name);
+    const age = BigInt(net.evidence.sampled_at) - BigInt(sample.at);
+    assert(age >= 0n && age < 6n);
+    if (localOnly) {
+      assert.equal(sample.upstream, undefined);
+      assert.equal(sample.upstream_at, undefined);
+    }
+  }
+}
+
 async function observeDns(page, lan = "Ready", radio = "Ready") {
   const {socket, data} = await subscriptionOnReload(page);
   const after = BigInt(data["network.status"].evidence.sampled_at);
@@ -249,11 +278,18 @@ async function observeDns(page, lan = "Ready", radio = "Ready") {
         const item = healthOf(net, service);
         return item?.condition === condition && BigInt(item.at) > after;
       };
-      return current("LanDhcpDns", lan) && current("WirelessDhcpDns", radio);
+      if (!current("LanDhcpDns", lan) || !current("WirelessDhcpDns", radio)) return false;
+      // A replacement worker publishes its own counters independently of
+      // the controller probe. Wait for both within the same frame budget.
+      if (!nativeDns) return true;
+      const ready = sample => sample?.readiness === "Ready" && BigInt(sample.at) > after;
+      return (lan !== "Ready" || ready(net.dns?.wired)) &&
+        (radio !== "Ready" || ready(net.dns?.wireless));
     },
   });
   const network = JSON.parse(payload).data["network.status"];
   assert.equal(network.controller, "Current");
+  if (nativeDns) verifyDnsReport(network, lan, radio);
   for (const item of network.health) {
     assert.deepEqual(Object.keys(item).sort(), ["at","condition","repairs","service"]);
     assert.match(item.at, /^\d+$/);
@@ -269,6 +305,13 @@ export async function serviceReadiness(t) {
   const {upstream, client, page, translated} = await connectLab(t, dir, router);
   const en = await secondAdmin(page);
   const baseline = await observeDns(en);
+  if (nativeDns) {
+    // connectLab waited for real requests to origin.test from both clients.
+    for (const report of [baseline.dns.wired, baseline.dns.wireless]) {
+      assert(BigInt(report.local_hits) > 0n && BigInt(report.queries) >= BigInt(report.local_hits));
+    }
+    t.diagnostic("Both subnets reported local DNS hits from their leased clients");
+  }
   const address = clientLease(baseline);
   const initial = await dnsCommand(router, "dns-status");
   for (const pid of Object.values(initial)) assert(Number(pid) > 1);

@@ -23,6 +23,7 @@ test "device observation time survives serialization and is independent of host 
     "settings": @json.ToJson::to_json(@model.Settings::initial()),
     "deadline": 0,
   })
+  assert_eq(sample.dns, None)
   let values : @model.Values = {
     hostname: None,
     uptime_seconds: Some(99UL),
@@ -47,6 +48,46 @@ test "device observation time survives serialization and is independent of host 
   assert_eq(evidence.freshness(98UL, 104UL), Stale(6UL))
   assert_eq(evidence.freshness(101UL, 102UL), Unknown)
   assert_eq(evidence.freshness(0UL, 4294967296UL), Stale(4294967296UL))
+}
+
+///|
+test "DNS observations expose only aggregate counters and independent check times" {
+  let public : Json = {
+    "at": "45",
+    "readiness": "Ready",
+    "local_only": false,
+    "has_resolver": true,
+    "upstream": "Refused",
+    "upstream_at": "41",
+    "queries": "18446744073709551615",
+    "cache_hits": "3",
+    "local_hits": "4",
+    "forwarded": "5",
+    "timeouts": "6",
+    "servfail": "7",
+    "refused": "8",
+    "other_failures": "9",
+    "alternate_attempts": "10",
+    "alternate_successes": "0",
+  }
+  let observation : @model.DnsObservation = @json.from_json(public)
+  assert_eq(@json.ToJson::to_json(observation), public)
+  assert_eq(observation.queries, 18446744073709551615UL)
+  assert_eq(observation.upstream, Some(Refused))
+  let unknown : @model.DnsStatus = @json.from_json({})
+  assert_eq(unknown, { wired: None, wireless: None, })
+  for
+    upstream in [
+      Some(@model.UpstreamResult::Answer),
+      Some(Timeout),
+      Some(Servfail),
+      Some(Refused),
+      Some(OtherFailure),
+      None,
+    ] {
+    let status = { ..unknown, wired: Some({ ..observation, upstream, }), }
+    assert_eq(@json.from_json(@json.ToJson::to_json(status)), status)
+  }
 }
 
 ///|

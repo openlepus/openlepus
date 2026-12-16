@@ -181,6 +181,23 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
     _ => None
   }
   let health = live.health()
+  let status = record.bind(r => r.status)
+  // Sample time after reading both writers. A tick while reading must
+  // not make a newly published report appear to come from the future.
+  let observe_dns = live.native_dns && controller == Some(Current)
+  let wired_dns = if observe_dns && deadline == 0 {
+    live.read_dns(Lan)
+  } else {
+    None
+  }
+  let wireless_dns = if observe_dns &&
+    status is Some(wifi) &&
+    wifi.enabled &&
+    wifi.deadline == 0 {
+    live.read_dns(Radio)
+  } else {
+    None
+  }
   let sampled_at = @metrics.uptime_seconds()
   // Pair the two clocks before any further asynchronous reads. A wall
   // clock sampled later can move expiry by a second during a slow read.
@@ -203,9 +220,20 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
   } else {
     None
   }
-  let status = record.bind(r => r.status)
   let wireless_request = if status is Some(current) {
     wireless.queued(current.deadline)
+  } else {
+    None
+  }
+  let dns : @model.DnsStatus? = if live.native_dns {
+    Some({
+      wired: wired_dns.bind(r => {
+        r.0.observation(r.1, r.2, sampled_at, local_only=false)
+      }),
+      wireless: wireless_dns.bind(r => {
+        r.0.observation(r.1, r.2, sampled_at, local_only=true)
+      }),
+    })
   } else {
     None
   }
@@ -242,6 +270,7 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
     evidence: Some(evidence),
     leases,
     dhcp,
+    dns,
     settings,
     deadline,
     trial_id,

@@ -157,9 +157,12 @@ const WAN_SERVERS = "/run/wan.servers"
 async fn Wired::set_resolver(
   self : Wired,
   resolver : String?,
+  alternate~ : String? = None,
   reload~ : Bool,
 ) -> Unit {
   let content = match resolver {
+    Some(ip) if alternate is Some(other) =>
+      "server=\{ip}@\{self.wan}\nserver=\{other}@\{self.wan}\n"
     Some(ip) => "server=\{ip}@\{self.wan}\n"
     None => ""
   }

@@ -3,6 +3,7 @@ package "openlepus/model/service/dns"
 
 import {
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
 }
 
 // Values
@@ -29,10 +30,16 @@ pub fn Forwarder::begin(Self, Query, Bool, Int32, Int64) -> Step
 pub fn Forwarder::cancel(Self, Attempt) -> Unit
 pub fn Forwarder::current(Self, Attempt) -> Bool
 pub fn Forwarder::generation(Self) -> UInt64
-pub fn Forwarder::new(String?, Int32, Int32, Int64) -> Self?
+pub fn Forwarder::local_question(Self, hit~ : Bool) -> Unit
+pub fn Forwarder::new(String?, Int32, Int32, Int64, alternate? : String) -> Self?
 pub fn Forwarder::receive(Self, Attempt, BytesView, Int64) -> Step
-pub fn Forwarder::replace(Self, String?) -> Unit
+pub fn Forwarder::replace(Self, String?, alternate? : String) -> Unit
+pub fn Forwarder::stats(Self) -> Stats
 pub fn Forwarder::timeout(Self, Attempt, Int64) -> Step
+pub fn Forwarder::unavailable(Self, Attempt, Int64) -> Step
+
+type LanNames
+pub fn LanNames::new(ArrayView[(String, UInt32)]) -> Self?
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Parsed {
@@ -54,18 +61,46 @@ pub struct Query {
   udp_size : Int32
   dnssec_ok : Bool
 }
-pub fn Query::answer_local(Self, ArrayView[Record], tcp~ : Bool, recursive? : Bool) -> Bytes?
+pub fn Query::answer_local(Self, ArrayView[Record], tcp~ : Bool, recursive? : Bool, leased? : LanNames) -> Bytes?
 pub fn Query::downstream(Self, Bytes, tcp~ : Bool, has_opt? : Bool) -> Bytes
 pub fn Query::error(Self, Int32, recursive? : Bool) -> Bytes
+pub fn Query::is_lan(Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 type Record
 pub fn Record::new(String, Value, ttl? : UInt32) -> Self?
 
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub struct Stats {
+  generation : UInt64
+  has_resolver : Bool
+  queries : UInt64
+  local_hits : UInt64
+  cache_hits : UInt64
+  forwarded : UInt64
+  timeouts : UInt64
+  servfail : UInt64
+  refused : UInt64
+  other_failures : UInt64
+  alternate_attempts : UInt64
+  alternate_successes : UInt64
+  last_result : UpstreamResult?
+  last_ms : Int64?
+}
+
 pub(all) enum Step {
   Reply(Bytes)
   Send(Attempt)
   Ignore
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum UpstreamResult {
+  Answer
+  Timeout
+  Servfail
+  Refused
+  OtherFailure
 }
 
 #derive(Eq, @debug.Debug)

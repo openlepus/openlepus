@@ -29,6 +29,12 @@ pub(all) enum Element {
   TrafficCursor
   TrafficSpan
   Resources
+  Dns
+  DnsPanel(@model.NetworkKind)
+  DnsLocal(@model.NetworkKind)
+  DnsUpstream(@model.NetworkKind)
+  DnsPeriod(@model.NetworkKind)
+  DnsCount(@model.NetworkKind, DnsMetric)
   LeaseRow
   LeaseCount
   LeaseWhen
@@ -145,6 +151,13 @@ pub fn Element::id(self : Element) -> String {
     TrafficCursor => "traffic-cursor"
     TrafficSpan => "traffic-span"
     Resources => "resources"
+    Dns => "dns"
+    DnsPanel(Wired) => "dns-wired"
+    DnsPanel(Wireless) => "dns-wireless"
+    DnsLocal(kind) => Element::DnsPanel(kind).id() + "-local"
+    DnsUpstream(kind) => Element::DnsPanel(kind).id() + "-upstream"
+    DnsPeriod(kind) => Element::DnsPanel(kind).id() + "-period"
+    DnsCount(kind, metric) => Element::DnsPanel(kind).id() + "-" + metric.name()
     LeaseRow => "lease-row"
     LeaseCount => "lease-count"
     LeaseWhen => "lease-when"

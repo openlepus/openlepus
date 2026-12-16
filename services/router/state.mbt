@@ -83,6 +83,7 @@ fn Record::name(self : Record) -> String {
 ///|
 priv struct State {
   root : String
+  native_dns : Bool
   leases : LeaseSource
   previous : Map[Record, String]
   observations : Map[Record, Event]
@@ -96,6 +97,7 @@ fn State::State(
 ) -> State {
   {
     root,
+    native_dns: profile is Some("native" | "dns"),
     leases: LeaseSource(profile),
     previous: {},
     observations: {},

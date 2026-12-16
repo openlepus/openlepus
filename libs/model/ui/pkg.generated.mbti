@@ -26,6 +26,8 @@ pub fn address_fields() -> Array[AddressField]
 
 pub fn card_library() -> Array[Card]
 
+pub fn dns_metrics() -> Array[DnsMetric]
+
 pub fn negotiate(String, cookie? : String) -> Locale
 
 pub fn page_topics(Array[Card]) -> Array[@model.Topic]
@@ -68,6 +70,7 @@ pub fn AddressField::value(Self, @model.Settings) -> String
 pub(all) enum Card {
   Throughput
   Interface(Port)
+  Dns
   Clients
   Radio
   Settings(Editor)
@@ -85,6 +88,22 @@ pub(all) enum Direction {
 }
 pub fn Direction::name(Self) -> String
 pub fn Direction::rate(Self, @model.WanRate) -> Double
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DnsMetric {
+  Queries
+  LocalHits
+  CacheHits
+  Forwarded
+  Timeouts
+  Servfail
+  Refused
+  OtherFailures
+  AlternateAttempts
+  AlternateSuccesses
+}
+pub fn DnsMetric::uses_upstream(Self) -> Bool
+pub fn DnsMetric::value(Self, @model.DnsObservation) -> UInt64
 
 #derive(Eq, Hash, @debug.Debug)
 pub(all) enum Editor {
@@ -122,6 +141,12 @@ pub(all) enum Element {
   TrafficCursor
   TrafficSpan
   Resources
+  Dns
+  DnsPanel(@model.NetworkKind)
+  DnsLocal(@model.NetworkKind)
+  DnsUpstream(@model.NetworkKind)
+  DnsPeriod(@model.NetworkKind)
+  DnsCount(@model.NetworkKind, DnsMetric)
   LeaseRow
   LeaseCount
   LeaseWhen
@@ -251,6 +276,15 @@ pub(all) enum Message {
   ServiceDrifted(name~ : String)
   ServiceUnknown(name~ : String)
   DnsTimeout(@model.NetworkKind)
+  DnsTitle(@model.NetworkKind)
+  DnsLocal(@model.Condition)
+  DnsUnavailable
+  DnsLocalOnly
+  DnsNoResolver
+  DnsUpstream(@model.UpstreamResult?)
+  DnsPeriod
+  DnsNoCounts
+  DnsCount(DnsMetric)
   ServiceStale(name~ : String)
   Theme
   Help

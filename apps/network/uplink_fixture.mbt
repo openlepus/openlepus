@@ -44,6 +44,7 @@ async fn serve_uplink(
 /// Only the upstream peer knows the A record. A cached answer from the
 /// previous subnet cannot reach the new listener.
 async fn uplink_peer() -> Unit {
+  let dual = @env.get_env_var("OPENLEPUS_WAN_ALTERNATE") == Some("verify")
   let mut action = "uplink-first"
   for ;; {
     if action == "uplink-off" {
@@ -51,7 +52,7 @@ async fn uplink_peer() -> Unit {
       action = peer_action()
       continue
     }
-    let (gateway, prefix, mask, offer, dns, origin) = if action
+    let (gateway, prefix, mask, offer, primary, backup, origin) = if action
       is ("uplink-first" | "uplink-reject") {
       // Retire the old pool and lease file under the same server identifier.
       // The original client can then accept the NAK on its next renewal.
@@ -61,24 +62,28 @@ async fn uplink_peer() -> Unit {
         "192.0.2.40"
       }
       (
-        "192.0.2.1", "24", "255.255.255.0", offer, "203.0.113.53", "203.0.113.80",
+        "192.0.2.1", "24", "255.255.255.0", offer, "203.0.113.53", "203.0.113.55",
+        "203.0.113.80",
       )
     } else {
       (
         "198.51.100.1", "25", "255.255.255.128", "198.51.100.60", "203.0.113.54",
-        "203.0.113.81",
+        "203.0.113.56", "203.0.113.81",
       )
     }
     address("eth0", "\{gateway}/\{prefix}")
-    for ip in [dns, origin] {
+    // The isolated WAN has no other path to the unassigned primary.
+    // Static mode still resolves through its original gateway.
+    let serving = if dual { backup } else { primary }
+    let servers = if dual { primary + "," + backup } else { primary }
+    for ip in [serving, origin] {
       busy(["ip", "addr", "add", "\{ip}/32", "dev", "eth0"])
     }
-    start_dns([
+    let args = [
       "-C",
       "/dev/null",
       "--no-hosts",
       "--no-resolv",
-      "--interface=eth0",
       "--user=nobody",
       "--group=nobody",
       "--dhcp-authoritative",
@@ -88,12 +93,19 @@ async fn uplink_peer() -> Unit {
       "--no-ping",
       "--dhcp-range=\{offer},\{offer},\{mask},2m",
       "--dhcp-option=3,\{gateway}",
-      "--dhcp-option=6,\{dns}",
+      "--dhcp-option=6,\{servers}",
       "--host-record=transfer.example.com,\{origin}",
       "--dhcp-leasefile=/run/\{offer}.leases",
       "--pid-file=" + Daemon::LanDns.pidfile(),
       "--log-facility=-",
-    ])
+    ]
+    if dual {
+      args.push("--listen-address=\{gateway},\{backup}")
+      args.push("--bind-interfaces")
+    } else {
+      args.push("--interface=eth0")
+    }
+    start_dns(args)
     @async.with_task_group(group => {
       ignore(serve_uplink(group, @socket.Addr(@socket.IpAddr(origin), 80)))
       println("uplink ready \{gateway}")

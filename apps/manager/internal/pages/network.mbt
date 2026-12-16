@@ -52,6 +52,38 @@ fn gateway_details(lang : @ui.Locale) -> Html {
 }
 
 ///|
+fn dns_card(lang : @ui.Locale) -> Html {
+  let panels = []
+  for kind in [@model.NetworkKind::Wired, Wireless] {
+    let rows = []
+    for metric in @ui.dns_metrics() {
+      let attrs = if metric.uses_upstream() {
+        [Attr::Class("upstream")]
+      } else {
+        []
+      }
+      rows.push(el(Dt, attrs~, [Text(lang.text(DnsCount(metric)))]))
+      rows.push(el(Dd, attrs=[Id(DnsCount(kind, metric)), ..attrs], []))
+    }
+    panels.push(
+      el(Details, attrs=[Id(DnsPanel(kind)), DataState("absent")], [
+        el(Summary, [
+          el(Span, [
+            el(Strong, [Text(lang.text(DnsTitle(kind)))]),
+            el(Span, attrs=[Id(DnsLocal(kind))], []),
+            el(Span, attrs=[Id(DnsUpstream(kind))], []),
+          ]),
+          icon("chevron-down"),
+        ]),
+        el(Span, attrs=[Id(DnsPeriod(kind))], []),
+        el(Dl, rows),
+      ]),
+    )
+  }
+  el(Div, attrs=[Id(Dns)], panels)
+}
+
+///|
 fn clients_card(lang : @ui.Locale) -> Html {
   card(
     "leases",
