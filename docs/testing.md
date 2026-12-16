@@ -164,6 +164,31 @@ The automated [WAN test](../tests/e2e/uplink.mjs) boots a separate [upstream pee
 
 The test waits for a renewal, takes the upstream offline and waits for actual expiry. It checks Linux addressing, the default route and the resolver file independently of both dashboards. A downstream client obtains another LAN lease and reaches local management during the outage. After reconnection, a fresh HTTP response identifies both the translated source and the new destination. The test also boots the saved DHCP mode offline and switches back to the saved static configuration.
 
+## Service targets
+
+Check the [capabilities of each runtime](architecture.md#service-targets) independently. Use the same commit for the host tests, isolated Linux router and pre-boot firmware. Record the profile and client for each observation.
+
+| Target | Workload and evidence | Limit of the check |
+| --- | --- | --- |
+| Host LLVM and Wasm-GC | [Shared service tests](../libs/model/service/) exercise role mapping, stale observations, a single pending request, cancellation and timer wraparound. | No real transport. |
+| ARM64 Linux | The [dedicated wired client](../tests/e2e/service-client.mjs) obtains a lease, checks the options and queries local DNS from that address. [Controller tests](../tests/e2e/controller.mjs) compare worker identities and observe recovery on two subnets. | A local TXT reply verifies one DNS listener. Only the separate DHCP transaction demonstrates assignment. |
+| ARM64 UEFI | Run the [Web Rescue tests](firmware.md) with Linux unavailable. Exercise read-only diagnostics and provisioned installation separately, including both languages and event delivery. | The standard fixed address proves HTTP reachability. Check a UDP service only with its own directly attached client and no competing responder. |
+
+The [portable probe](../libs/model/service/probe/) accepts four bytes, `WR` followed by a two-byte nonce. Verify an immediate `AC` and one `TM` carrying the same nonce after 200 ms. Ignore further requests while the timer is pending. Stop before expiry and require no late reply on restart. Repeat idle and concurrent HTTP runs and check that a vanished peer cannot stall service. Live Linux and EFI verification of this fixture requires dedicated test builds. Production images expose no probe port.
+
+### Compare LAN roles
+
+After [building the guests](#build-the-guests), run the standard routing suite for the combined default. Repeat the provider cases on the same Linux images with separate [DHCP and DNS workers](service-providers.md).
+
+```sh
+OPENLEPUS_SERVICES=split OPENLEPUS_TEST_MODE=quick \
+  node --test --test-name-pattern='WAN DHCP|interrupted network|service readiness|wired device' tests/e2e/routing.test.mjs
+```
+
+Omit `OPENLEPUS_TEST_MODE` for normal deadlines. The direct wired router always uses 30 seconds. The setting affects only the lab router and the direct wired test command line. It does not change the independent clients or installed firmware.
+
+Require exactly one owner per active role and subnet. Verify DHCP with DNS paused, a DNS restart with DHCP still running, lease service replacement with DNS still running, both dashboard languages, confirmation, expiry, interrupted trials, observer reconnect and WAN loss and return. Record [protocol differences](protocols.md#observed-differences) separately from availability. Restore the default by omitting `OPENLEPUS_SERVICES` on a fresh boot.
+
 ## Automated checks
 
 ```sh

@@ -1,0 +1,51 @@
+# Linux network service providers
+
+The supported configuration runs one dnsmasq instance per subnet. The split profile runs one DNS worker and one DHCP worker per subnet from the same executable. Use [the isolated service tests](testing.md#service-targets) to compare these configurations. Both use the [same Linux startup](architecture.md#router-startup), network settings, executable paths and initramfs.
+
+## What a role owns
+
+| Resource | Wired | Simulated radio | Lifetime |
+| --- | --- | --- | --- |
+| Combined worker or DNS-only worker | `/run/dns.pid` | `/run/wlan.pid` | Process lifetime. A DNS-only worker has no lease range or lease writer. |
+| Separate DHCP-only worker | `/run/dhcp.pid` | `/run/wlan-dhcp.pid` | Process lifetime. Port zero disables DNS. |
+| Leases | `/run/leases` | `/run/wlan.leases` | Single DHCP writer. Preserve the file across worker restarts on the same boot. Read a lease as an allocation, never as proof that a station is connected. |
+| WAN resolvers | `/run/wan.servers` in dynamic mode | None | An atomic replacement followed by a reload of the wired DNS owner. An unchanged renewal needs no reload. |
+| Network settings | `/state/settings` | `/state/wireless` | Only the controller commits a confirmed change. No provider owns the trial, deadline or rollback. |
+
+The controller translates a subnet's intent into [provider arguments](../apps/network/dns.mbt). The launcher waits for dnsmasq's parent to finish starting the worker. The worker detaches and PID 1 reaps it on exit. The [daemon adapter](../apps/network/daemon.mbt) verifies the program and role-specific PID file argument before sending a signal to a pinned process. A missing PID file with a surviving worker is an ambiguous identity. Do not start a competing instance.
+
+The [portable service contract](../libs/model/service/listener.mbt) identifies each instance by subnet, role and epoch. The [Linux adapter](../apps/network/listeners.mbt) keeps only the latest observation for each role. It captures both epochs before I/O and checks them again before publishing. Replacement invalidates the old instance. Trials stay with the network controller.
+
+At most two launchers run in sequence per subnet. Each has 1.5 s to start and confirm ownership. A failed or cancelled launch waits for cleanup of that batch, bounded by 6 s. A repair targets only missing workers and leaves a healthy peer running. The two stop operations can proceed concurrently.
+
+The local TXT transaction tests DNS on the specified interface. In the split profile, a live DHCP process is an ownership check only. Verify a usable lease and the returned options from a separate client on that subnet. Keep upstream reachability, station association, DNS readiness and address assignment as separate observations.
+
+## Linux provider interfaces
+
+The [pinned Alpine packages](../platform/linux/lab.sha256) supply AArch64 musl programs. The [network](../platform/linux/network.list) and [radio](../platform/linux/radio.list) manifests select which of their files reach a guest. The controller is statically linked. Loading a shared library requires a different build or a separate worker. License identifiers below come from package metadata.
+
+| Operation | Available interface | Boundary and cleanup |
+| --- | --- | --- |
+| Assign a LAN lease or answer DNS | dnsmasq 2.91, GPL-2.0-or-later. The [documented options](https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html) include DHCP-only operation with `--port=0`, per-interface binding and a DHCP lease file. The package has no embedding library or headers. | Keep arguments private to the adapter. Track the worker by subnet, role and instance. Only the DHCP owner writes leases. Only the wired DNS owner reads the WAN server file on reload. |
+| Obtain a WAN lease | BusyBox 1.37.0, GPL-2.0-only. [udhcpc callbacks](../apps/network/wan_client.mbt) supply environment variables. | Copy the fields into a bounded session. Cancel the reader and child on replacement. The controller owns the address, gateway and resolver. |
+| Configure an access point, observe readiness and associations | hostapd and wpa_supplicant 2.11, BSD-3-Clause. The [control interface](https://w1.fi/wpa_supplicant/devel/ctrl_iface_page.html) supports requests and separate subscriptions. Neither package ships a linkable wpa_ctrl library. | Keep the AP process and its private configuration. [Current queries](../apps/network/radio.mbt) use hostapd_cli. A datagram adapter needs separate request and event sockets, bounded reply copies and detach on close. The simulated station and its network namespace are lab fixtures. |
+| Apply and observe links, addresses and routes | BusyBox ip and the lab's iproute2 6.17.0 (GPL-2.0-or-later). Linux provides rtnetlink. [libnl-route](https://www.infradead.org/~tgr/libnl/doc/route.html) 3.11.0, LGPL-2.1-or-later, is in the package and omitted from the router manifests. | Keep the current adapter. A netlink client needs to correlate requests and acknowledgements, repeat interrupted dumps, release referenced objects and copy event data before a callback returns. |
+| Install and read back forwarding policy | [libnftables](https://wiki.nftables.org/wiki-nftables/index.php/Portal%3ADeveloperDocs/nftables_internals) 1.1.5 and libnftnl 1.3.0, GPL-2.0-or-later, and libmnl 1.0.5, LGPL-2.1-or-later. The router includes versioned shared libraries but no development headers. | Keep [nft](../apps/network/forwarding.mbt) isolated. Replace only `table ip router` and verify its contents. An embedded caller must copy diagnostic and result buffers while the context is valid, handle errors and free the context. |
+
+An isolated ARM64 Linux link check used the staged musl loader and versioned libraries plus libnl-route from the pinned package. It opened and closed a libmnl socket and allocated and released an nftables context, an nftnl table and a libnl route. The probe declared only those external functions, had no network device and changed no policy. This checks symbol availability and object lifetime. It leaves real operations, cancellation, failure isolation, development headers and redistribution review open for any future binding.
+
+A [separate ARM64 trial](https://github.com/openlepus/openlepus/issues/87) reported that adding a library dependency to the whole network executable could also prevent the WAN callback from starting when that library was absent. It also found that an address could survive a rejected route change. Keep short reads independent of the policy writer, re-observe partial results and test restoration before replacing the current adapters. The [protocol matrix](protocols.md) covers transport and codec suitability for the two LAN roles.
+
+## Provider review criteria
+
+Use the [wired comparison](../tests/service-bench/README.md) for the headless workload. It records hashes of the kernel, root, executables and observer, checks the provider processes at runtime, then measures delivery, readback, confirmation and timeout recovery. Keep the unmodified executable as a control for the loop counter. Compare client transactions separately on the socket-only LAN.
+
+Compare the same root, workload, one Cortex-A57 vCPU and 256 MiB per router under TCG. Keep wired and simulated radio profiles separate. Use the combined dnsmasq profile as the shipping reference and split dnsmasq to isolate process overhead. Compare one replacement at a time with split dnsmasq, then both together. Keep controller polling, browser demand and upstream delays fixed.
+
+The following are engineering limits for this comparison. They do not qualify a board.
+
+- Any duplicate address, conflicting listener, late publication from a retired instance, lost confirmed setting, failed rollback, mandatory protocol failure or unavailable management path blocks a default change.
+- Keep the 500 ms local DNS deadline, 2 s routine health budget, 8 s wired apply budget and 25 s radio apply budget. A failed worker must recover by the next successful repair under the same retry policy. Report the interval of lost service separately.
+- Use at least three fresh boots per combination and 20 successful samples per latency class for a percentile. Report failures and counts separately. For lease acquisition, DNS hits, DNS misses and request observation, allow a p95 increase of at most the larger of 20% or 10 ms over the matched reference. Treat smaller samples as exploratory.
+- Keep idle and peak router memory within 4 MiB of the matched reference per replaced role, compressed root growth within 1 MiB per role, and controller wakeups within 10% over matched one-minute idle windows. Record worker wakeups and overload separately. No unbounded queue or growing retained state after cleanup is acceptable.
+- Preserve a tested per-role fallback before changing a default. Firmware has separate budgets and requires a separate enablement decision.

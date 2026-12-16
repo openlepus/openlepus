@@ -8,6 +8,35 @@ Use [Ports and Adapters](https://alistair.cockburn.us/hexagonal-architecture/) t
 
 Evaluate existing packages before implementing a protocol. Check licenses, dependencies, target support and resource costs. Prefer an embeddable library with a stable API. Keep [FFI](https://docs.moonbitlang.com/en/latest/language/ffi.html) bindings small and document ownership and lifetimes. When a service needs its own process, prefer its documented control API. Confine CLI calls, generated files and output parsing to the platform adapter.
 
+### Service targets
+
+Choose capabilities per service. An EFI loader that boots a Linux recovery slot still runs the Linux column. Web Rescue runs before the operating system and must make progress when no Linux image can boot.
+
+| Service | Linux | UEFI Web Rescue |
+| --- | --- | --- |
+| Startup and supervision | PID 1 starts and reaps children. The network controller reconciles the active configuration. | The application owns callbacks and timers until exit. No child processes. |
+| LAN addresses | dnsmasq on each active subnet supplies leases, router and resolver. | Fixed address. No leases in the standard image. A recovery lease profile must use a bounded volatile pool and omit unavailable services. |
+| DNS | Local records and upstream forwarding on the wired LAN. Local lab records on the simulated WLAN. | Direct address access. A recovery name must work locally without a WAN. No recursive service. |
+| WAN client, routes, filtering and Wi-Fi | Static or leased IPv4, kernel forwarding and packet policy. The simulated station runs only in the lab. | One recovery interface. No WAN, forwarding, radio management or simulated station. |
+| Administration and observation | Local HTTPS dashboard, WebSocket snapshots, network trials and service health. | HTTP diagnostics and server-sent events. No Linux dashboard session or settings trials. |
+| Firmware and storage | Installed system update, confirmation and rollback. Durable network records in `/state`. | Read-only diagnostics by default. Only the provisioned build writes supported media during installation or repair. No writes to Linux service state. |
+
+Keep parsers, state transitions, deadlines and typed results in portable MoonBit. Supply the current monotonic time, a bounded input and an instance-owned state store at each transition. The adapter owns the peer address, copies borrowed input before returning to the driver, sends the result and releases each transport buffer. On stop, cancel the deadline and discard the peer and pending reply. Use [the same request and timer](testing.md#service-targets) to check both adapters before enabling a protocol in Rescue.
+
+### I/O ownership and cancellation
+
+Use MoonBit Async by default for Linux service I/O. Scope sockets, readers, timers and child waits to the task group that owns the current instance. Serialize writes, confirmation and rollback per resource. A role and subnet identify the intent. An instance distinguishes successive workers even if the executable and arguments repeat. Accept a result only while its instance and configuration revision are current. Cancel and join old tasks before reusing a listener. Treat cancellation separately from a failed health check.
+
+| Linux owner | Work and limit | Overload and cleanup |
+| --- | --- | --- |
+| [Wired controller](../apps/network/router.mbt) | One active transition. Independent startup steps share a task group. Wired changes and restores have an 8 s apply budget. The controller checks its inbox after a 200 ms sleep. | Keep one outstanding trial. Cancel siblings on failure and wait for them before restoring the confirmed value. Preserve the device deadline across manager restarts. |
+| [Wireless controller](../apps/network/wireless.mbt) | Independent 500 ms loop and 25 s apply budget. Check the subnet service before repairing the access point. | Serialize operations on the same radio. Skip disabled resources and never queue old intents. |
+| [Health reconciler](../services/control/reconcile.mbt) | One check per resource. Up to three independent wired checks, ordered radio checks. Default 2 s budget including repair and readback. A [local DNS transaction](../apps/network/dns_probe.mbt) waits up to 500 ms for one reply. | Suppress overlapping checks, close the probe on every exit and back off to 30 s after a failed attempt. A timeout or uncertain owner cannot authorize a replacement. |
+| [WAN client](../apps/network/wan_client.mbt) | One DHCP process and callback reader per session, 1.5 s per reconciliation step. | Cancel the old session before starting another. Ignore events from retired sessions. A changed resolver reloads the wired DNS owner. |
+| [Daemon adapter](../apps/network/daemon.mbt) | One worker per active role and subnet. Stop waits at most 6 s for process exit within the enclosing operation. | Refuse conflicting identities. Close process descriptors on cancellation and exit. PID 1 reaps detached workers. Recheck ownership before repair. |
+
+The firmware adapter uses the [existing event pump](../platform/efi/rescue/network.c). Process a bounded amount of work per pass and advance timers even without HTTP traffic. Store no firmware pointers in shared state. Disconnects, full capacity and failed sends must leave room for diagnostics and event heartbeats. Keep Linux Async, sockets, processes, threads and filesystem dependencies outside this build.
+
 ## Runtime boundaries
 
 | Component | Responsibility |

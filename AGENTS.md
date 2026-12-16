@@ -19,6 +19,7 @@ Prioritize networking. Support management and recovery entirely through the loca
 
 - **Full-stack MoonBit.** Share [typed models](libs/model/), messages and validation across native programs (LLVM) and Wasm-GC. Prefer exhaustive matches. Keep wire names in codecs and private fields server-side.
 - **Layered architecture.** Ports and Adapters isolate domain rules from UI, transport and platform APIs. Importable services expose typed configuration, lifecycle, snapshots and events.
+- **[Service targets and I/O](docs/architecture.md#service-targets).** Declare Linux, UEFI Web Rescue or both. Use MoonBit Async by default for Linux service I/O and the firmware pump before boot. Bound waits and queues, cancel work on replacement and verify each supported target with a client.
 - **[Reconciliation loops](docs/control-plane.md).** One controller per resource reconciles desired and observed state on the device. Preserve networking, trial deadlines, confirmation and rollback across management restarts.
 - **[Publish–Subscribe and fine-grained reactivity](docs/reactivity.md).** Components subscribe to observed state through the shared feed. Reconnect from snapshots without replaying commands. Bound queues and history. Keep [connection, controller and service health](docs/control-plane.md#what-the-dashboard-can-verify) distinct.
 - **[Headless UI](docs/reactivity.md#compose-a-page).** Compose reusable components by task. Separate behavior from styling and pre-render static content.
