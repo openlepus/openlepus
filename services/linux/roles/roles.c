@@ -3,10 +3,12 @@
 #include <fcntl.h>
 #include <grp.h>
 #include <signal.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/file.h>
 #include <sys/prctl.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -88,7 +90,7 @@ int lepus_restricted_root(void) {
 }
 
 int lepus_restrict_fixture(int uid, int gid, int parent) {
-  if (uid <= 0 || gid <= 0 || parent <= 1 || !lepus_restricted_root())
+  if (uid <= 0 || gid <= 0 || parent < 1 || !lepus_restricted_root())
     return 0;
   if (setgroups(0, NULL) || setresgid(gid, gid, gid) ||
       setresuid(uid, uid, uid))
@@ -100,4 +102,48 @@ int lepus_restrict_fixture(int uid, int gid, int parent) {
          geteuid() == (uid_t)uid && getgid() == (gid_t)gid &&
          getegid() == (gid_t)gid &&
          prctl(PR_GET_NO_NEW_PRIVS, 0L, 0L, 0L, 0L) == 1;
+}
+
+// A fresh, one-way channel per controller. Only the child gets the write
+// endpoint across exec. No pathname can publish to a replacement session.
+int lepus_intent_pair(int *fds) {
+  if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC | SOCK_NONBLOCK, 0,
+                 fds))
+    return 0;
+  if (!shutdown(fds[0], SHUT_WR) && !shutdown(fds[1], SHUT_RD))
+    return 1;
+  close(fds[0]);
+  close(fds[1]);
+  return 0;
+}
+
+// PID 1 duplicates the publisher onto fd 3. Seal it against subsequent exec
+// before opening the controller's first resource or starting any children.
+static int publisher = -1;
+int lepus_claim_sender(void) {
+  struct ucred peer;
+  socklen_t len = sizeof peer;
+  if (getppid() != 1 || getsockopt(3, SOL_SOCKET, SO_PEERCRED, &peer, &len) ||
+      len != sizeof peer || peer.pid != 1 || peer.uid || peer.gid ||
+      fcntl(3, F_SETFD, FD_CLOEXEC) < 0)
+    return 0;
+  publisher = 3;
+  return 1;
+}
+
+int lepus_publisher(void) { return publisher; }
+
+// Exactly one fixed-size packet per call. Never wait on a full queue or an
+// idle controller. EOF, a bad frame and an empty live queue are distinct.
+int lepus_send_intent(int fd, const int64_t *frame) {
+  size_t len = 3 * sizeof *frame;
+  return send(fd, frame, len, MSG_DONTWAIT | MSG_NOSIGNAL) == (ssize_t)len;
+}
+
+int lepus_receive_intent(int fd, int64_t *frame) {
+  size_t len = 3 * sizeof *frame;
+  ssize_t n = recv(fd, frame, len, MSG_DONTWAIT | MSG_TRUNC);
+  if (n < 0 && (errno == EAGAIN || errno == EINTR))
+    return 0;
+  return n == (ssize_t)len ? 1 : -1;
 }

@@ -17,6 +17,7 @@ extern "C" fn read_input(
   buf : FixedArray[Byte],
   timeout_ms : Int32,
   serial : Bool,
+  inbox : Int32,
 ) -> Int32 = "openlepus_input"
 
 ///|
@@ -56,7 +57,12 @@ fn read_proc(path : Bytes, buf : FixedArray[Byte]) -> Int32 {
 
 ///|
 #borrow(path, role)
-extern "C" fn spawn(path : Bytes, role : Bytes, no_new_privs : Bool) -> Int32 = "openlepus_spawn"
+extern "C" fn spawn(
+  path : Bytes,
+  role : Bytes,
+  no_new_privs : Bool,
+  sender : Int32,
+) -> Int32 = "openlepus_spawn"
 
 ///|
 /// An empty table is valid only before mounting procfs. Never infer that

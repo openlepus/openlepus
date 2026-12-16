@@ -12,7 +12,8 @@ test "each fixture backs off independently and resets after ten seconds" {
 
 ///|
 async test "a failed spawn and a child exit retry one role while its sibling keeps running" {
-  for layout in [@roles.Separate, Family] {
+  for layout in [@roles.Separate, Family, Single] {
+    assert_false(layout.direct_workers())
     let active = @async.Semaphore(1, initial_value=0)
     let backoff = @async.Semaphore(1, initial_value=0)
     let blocked = @async.Semaphore(1, initial_value=0)

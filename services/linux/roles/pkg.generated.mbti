@@ -12,16 +12,45 @@ pub fn enter(Array[Role]) -> Entry
 
 // Types and methods
 #derive(Eq, @debug.Debug)
+pub(all) enum Delivery {
+  Idle
+  Closed
+  Update(Intent)
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum Entry {
   Service(Spec)
   Callback(String)
 }
 
+type Inbox
+pub fn Inbox::close(Self) -> Unit
+pub fn Inbox::fd(Self) -> Int32
+pub fn Inbox::open() -> Self?
+pub fn Inbox::receive(Self) -> Delivery
+pub fn Inbox::seal(Self) -> Unit
+pub fn Inbox::sender(Self) -> Int32
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Intent {
+  role : Role
+  subnet : Subnet
+  generation : Int64
+  enabled : Bool
+}
+pub fn Intent::publish(Self, Spec) -> Bool
+
 #derive(Eq, @debug.Debug)
 pub(all) enum Layout {
   Separate
   Family
+  Single
+  SeparateInit
+  FamilyInit
+  SingleInit
 }
+pub fn Layout::direct_workers(Self) -> Bool
 pub fn Layout::read() -> Self?
 pub fn Layout::spec(Self, Role) -> Spec
 
@@ -42,6 +71,11 @@ pub struct Spec {
   uid : Int32
   gid : Int32
   no_new_privs : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Subnet {
+  Lan
 }
 
 // Type aliases

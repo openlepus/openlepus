@@ -2,9 +2,14 @@
 test "the trusted manifest is one exact, newline-terminated layout" {
   assert_eq(parse_layout(b"separate\n"), Some(Separate))
   assert_eq(parse_layout(b"family\n"), Some(Family))
+  assert_eq(parse_layout(b"single\n"), Some(Single))
+  assert_eq(parse_layout(b"separate-init\n"), Some(SeparateInit))
+  assert_eq(parse_layout(b"family-init\n"), Some(FamilyInit))
+  assert_eq(parse_layout(b"single-init\n"), Some(SingleInit))
   for
     line in [
       b"", b"family", b"family\n\n", b"separate\nx", b"family\x00\n", b"other\n",
+      b"single-init", b"single-init-init\n", b"separate-init\nx", b"-init\n",
     ] {
     assert_eq(parse_layout(line), None)
   }
@@ -55,11 +60,12 @@ test "an invalid invocation opens no resources" {
 test "one explicit role is required and neither argv nor a path can assign another role" {
   let env = router_env()
   let roles : Array[Role] = [Network, Manager, Dhcp, Dns]
-  for layout in [Separate, Family] {
+  for layout in [Separate, Family, Single, SeparateInit, FamilyInit, SingleInit] {
     for role in roles {
       let spec = layout.spec(role)
       let allowed : Array[Role] = match (layout, role) {
-        (Family, Network | Dhcp | Dns) => [Network, Dhcp, Dns]
+        (Family | FamilyInit, Network | Dhcp | Dns) => [Network, Dhcp, Dns]
+        (Single | SingleInit, _) => roles
         _ => [role]
       }
       let path = spec.executable
@@ -111,6 +117,34 @@ test "one explicit role is required and neither argv nor a path can assign anoth
 }
 
 ///|
+test "parent policy and role paths vary independently" {
+  for
+    (control, direct) in [
+      (Separate, SeparateInit),
+      (Family, FamilyInit),
+      (Single, SingleInit),
+    ] {
+    assert_false(control.direct_workers())
+    assert_true(direct.direct_workers())
+    for role in [Network, Manager, Dhcp, Dns] {
+      let spec = control.spec(role)
+      assert_eq({ ..spec, layout: direct, }, direct.spec(role))
+      if control == Single {
+        assert_eq(spec.executable, "/sbin/lepus")
+      }
+      let entry = Service(direct.spec(role))
+      let owner = direct.spec(Network).executable + "\u0000network\u0000"
+      assert_true(parent_matches(direct, entry, 1, ""))
+      assert_false(parent_matches(direct, entry, 42, owner))
+      if role is (Dhcp | Dns) {
+        assert_false(parent_matches(control, Service(spec), 1, ""))
+        assert_true(parent_matches(control, Service(spec), 42, owner))
+      }
+    }
+  }
+}
+
+///|
 test "family fixtures need the actual controller parent and cannot launch a sibling" {
   let controller = Family.spec(Network)
   let manager = Family.spec(Manager)
@@ -144,7 +178,7 @@ test "family fixtures need the actual controller parent and cannot launch a sibl
 ///|
 test "a WAN callback can never select a service or serve as a lab callback" {
   let allowed : Array[Role] = [Network, Dhcp, Dns]
-  for layout in [Separate, Family] {
+  for layout in [Separate, Family, Single, SeparateInit, FamilyInit, SingleInit] {
     let path = layout.spec(Network).executable
     let command = [
       "/bin/busybox", "udhcpc", "-f", "-p", "/run/wan.pid", "-i", "eth1", "-s", path,

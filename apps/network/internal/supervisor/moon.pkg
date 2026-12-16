@@ -1,5 +1,6 @@
 import {
   "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
   "moonbitlang/core/async/process",
   "openlepus/network",
   "openlepus/services/linux/roles",

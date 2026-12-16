@@ -1,0 +1,45 @@
+# Linux service management
+
+A manager restart must leave the network owner, active settings, trial ticket and rollback deadline intact. Only the controller changes network intent. A supervisor can replace an exited process without acquiring the controller's right to change settings.
+
+## Current images
+
+The ordinary wired image runs an independent `/init`, `/network` and `/router`. The network lab uses `/lab` for the controller. PID 1 supervises the network owner and manager separately and reaps adopted children. The controller reconciles the [real providers](service-providers.md), including combined dnsmasq by default. The board determines which ports exist. The manager serves the dashboard and forwards admitted requests.
+
+[Pre-boot Web Rescue](architecture.md#service-targets) owns its own event pump. It can use a portable service core with explicit time, state and transport capabilities even if Linux cannot boot. Keep process roles, Unix sockets, child retry policy and the dashboard out of that build. A Linux recovery slot follows the Linux rules.
+
+## Plan D experiment
+
+The target keeps a small, separately executable `/init`. Four foreground processes map the same service executable, each with a different role, PID and address space. PID 1 supervises all four. The [role matrix](../tests/service-layouts/README.md#role-matrix) varies the executable map and the parent of the two workers independently. Only `single-init` selects both parts of Plan D. All six experiments use the same real management and networking workload. **DHCP and DNS roles are synthetic** and only advance private counters. They never own a listener, publish health, allocate an address or write a lease.
+
+### Launch contract
+
+[Dispatch](../services/linux/roles/dispatch.mbt) accepts an exact executable path and one role argument. The read-only image selector, allowed roles, parent, executable identity and launch context must agree before the service opens its resources. Each role claims a distinct lifetime lock. All four processes inherit `NoNewPrivs`. The fixtures clear supplementary groups, switch to their assigned UID and GID and arm a parent-death signal.
+
+| Role | Prerequisites | Identity and limits |
+| --- | --- | --- |
+| Network controller | PID 1, loopback, explicit WAN and LAN assignment | Root for link and policy changes. One controller session, one writer of intent. |
+| Manager | PID 1 and loopback | Root for existing private request and storage paths. One manager. Its listener can start before routing. |
+| DHCP fixture | Wired readiness and current LAN enablement | UID and GID 65532. One instance on the LAN, one progress counter. |
+| DNS fixture | Wired readiness and current LAN enablement | UID and GID 65533. Independent instance and progress counter. |
+
+The real WAN client invokes the controller's executable for lease callbacks. An invocation marked as a callback must pass the parent, interface and event checks. It can send a result only through the pipe for that discovery session. It cannot select a service role. Reject invalid or incomplete invocations with status 64.
+
+### Ownership and retirement
+
+In the three `-init` layouts, PID 1 creates a private, one-way sequenced socket pair for each controller launch. It hands only that controller the sender on descriptor 3. The admitted controller seals the descriptor against subsequent exec. A new controller gets a fresh channel. Neither the manager nor an observer can issue worker launches.
+
+1. After wired readiness the controller publishes one [typed intent](../services/linux/roles/intent.mbt) per fixture. Each fixed 24-byte message identifies a LAN role, positive generation and enablement. The supervisor owns executable selection. A failed publication ends the controller session.
+2. PID 1 accepts only a strictly newer generation per role and session. It drains up to 16 frames per pass, yields to signals and waits, and postpones starts until the queue is empty. A malformed frame or closed channel retires both workers.
+3. Disable or replacement cancels pending retries. Send TERM to a live retiring child, escalate to KILL after two seconds and wait for its exact PID. A timeout alone never releases ownership. Start a replacement only after reaping.
+4. For an unexpected exit retry the current generation after 2, 4 and then at most 8 seconds. Ten seconds of service resets the delay. Retire both workers when the owner exits. Drain surviving direct children before launching a new owner or completing shutdown.
+
+The controller-parent layouts use [one supervised task per fixture](../apps/network/internal/supervisor/controller.mbt) with the same retry schedule. The controller waits for each foreground child. Its death ends those workers through the parent-death signal. PID 1 reaps orphans.
+
+The private observer can ask the experimental controller to change fixture intent. Each action belongs to that controller session. A new controller discards any leftover action and enables both fixtures at generation one on readiness. An intentional fixture disable has no durable meaning. Confirmed network settings and trial recovery follow the [device control plane](control-plane.md).
+
+## Review and rollback
+
+Compare a packaging change only with a run using the same supervisor, providers, assets, kernel, CPU count and workload. Separate network readiness, manager availability, observed role membership and first successful forwarding. Record cold boot, reboot and isolated role restarts separately. Follow the [reproduction guide](../tests/service-layouts/README.md#reproduce) for signing, measurements and rollback.
+
+Record any change to a role's scope, privileges, limits, prerequisites, retry owner or target support in its Issue and PR. Update this contract, the role matrix and matching regression checks together. Switching the supported image requires its own review with real providers. The current controls leave ordinary wired, lab and firmware packaging available.

@@ -1,7 +1,6 @@
 import {
-  "openlepus/manager/internal/dashboard",
+  "openlepus/manager/worker",
   "openlepus/services/linux/roles",
-  "openlepus/services/metrics",
 }
 
 pkgtype(kind: "executable")

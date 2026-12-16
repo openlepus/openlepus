@@ -223,7 +223,7 @@ Require exactly one owner per active role and subnet. Verify DHCP with DNS pause
 
 ### Compare Linux service layouts
 
-Use the [role matrix and commands](../tests/service-layouts/README.md) to compare separate executables with a shared network ELF on the same wired root. The extra DHCP and DNS processes are synthetic. Real LAN traffic still uses combined dnsmasq. The suite checks ownership, restart, WAN callbacks, trial rollback and reboot through isolated ARM64 guests.
+Check the [Linux launch contract](service-management.md) with the [role matrix and commands](../tests/service-layouts/README.md). Compare separate, network-family and single service executables with the same worker parent. Then hold packaging constant and switch between the controller and PID 1. Real LAN traffic still uses combined dnsmasq. The synthetic workers exercise startup, retirement and retry. Isolated ARM64 guests verify WAN callbacks, trial rollback, reboot and the first forwarded round trip.
 
 ## Automated checks
 

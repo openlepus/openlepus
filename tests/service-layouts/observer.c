@@ -23,7 +23,8 @@ static const char *const role[] = {"init", "network", "manager", "dhcp", "dns"};
 static const char *path[] = {"/init", "/sbin/lepus-network", "/sbin/lepus-manager",
                              "/sbin/lepus-dhcp", "/sbin/lepus-dns"};
 static const int uid[] = {0, 0, 0, 65532, 65533};
-static int family;
+static char layout[24];
+static int direct;
 
 struct task {
   int pid, parent, uid, gid, nnp;
@@ -141,7 +142,7 @@ static int identify(const char *exe, const char *args, int len) {
 }
 
 // Zero means a process is starting or exiting. Never emit a partial sample.
-static int census(struct sample *s) {
+static int census(struct sample *s, int disabled) {
   *s = (struct sample){0};
   char buf[4096];
   if (load("/proc/meminfo", buf, sizeof buf) < 0) return -1;
@@ -190,7 +191,7 @@ static int census(struct sample *s) {
     if (r < 0) {
       // Do not publish during a short-lived callback or silently omit
       // a persistent unrecognized invocation of a service executable.
-      if (!strncmp(exe, "/sbin/lepus-", 12) || !strcmp(exe, "/init")) result = 0;
+      if (!strncmp(exe, "/sbin/lepus", 11) || !strcmp(exe, "/init")) result = 0;
       continue;
     }
     // A fork may still display its parent's executable just before exec.
@@ -201,7 +202,7 @@ static int census(struct sample *s) {
       continue;
     }
     struct task *t = &s->tasks[r];
-    if (t->pid) { result = -1; break; }
+    if (t->pid || (disabled && r == DHCP)) { result = -1; break; }
     int rc = inspect(t, pid, r);
     if (rc != 1) { result = rc; break; }
   }
@@ -210,8 +211,9 @@ static int census(struct sample *s) {
   if (s->observer <= 0 || !s->proxy || s->nginx != 2 || !s->dns ||
       s->dns != pidfile("/run/dns.pid")) return 0;
   for (int r = 0; r < ROLES; r++) {
+    if (disabled && r == DHCP) continue;
     struct task *t = &s->tasks[r];
-    int parent = r == INIT ? 0 : r < DHCP ? 1 : s->tasks[NETWORK].pid;
+    int parent = r == INIT ? 0 : r < DHCP || direct ? 1 : s->tasks[NETWORK].pid;
     if (!t->pid || t->parent != parent || birth(t->pid) != t->start) return 0;
   }
   return 1;
@@ -221,6 +223,7 @@ static void snapshot(const struct sample *s) {
   long total = 0;
   for (int r = 0; r < ROLES; r++) {
     const struct task *t = &s->tasks[r];
+    if (!t->pid) continue;
     total += t->pss;
     dprintf(1, "MC1 role=%s exe=%s pid=%d ppid=%d start=%ld inode=%lu uid=%d gid=%d "
                "nnp=%d progress=%ld pss=%ld\n",
@@ -228,7 +231,7 @@ static void snapshot(const struct sample *s) {
             t->nnp, t->progress, t->pss);
   }
   dprintf(1, "MC1 snapshot layout=%s total=%ld provider=%ld observer=%ld used=%ld at=%ld\n",
-          family ? "family" : "separate", total, s->provider, s->observer, s->used, now());
+          layout, total, s->provider, s->observer, s->used, now());
 }
 
 // Inspect the guest WAN directly. Emit only normalized IPv4 fields.
@@ -323,21 +326,37 @@ static int duplicate_owner(void) {
   return rc;
 }
 
+// Only the controller can publish worker intent. Exercise its four fixed
+// transitions, including a withdrawal when the fixture is already absent.
+static int action(const char *line) {
+  const char *file = "/run/sm-action", *tmp = "/run/sm-action.tmp";
+  if (access(file, F_OK) == 0 || errno != ENOENT) return -1;
+  int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+  if (fd < 0) return -1;
+  int count = dprintf(fd, "%s\n", line);
+  if (!close(fd) && count == (int)strlen(line) + 1 && !rename(tmp, file)) return 0;
+  unlink(tmp);
+  return -1;
+}
+
 static int command(const char *line) {
   if (!strcmp(line, "reboot")) return kill(1, SIGINT);
+  if (direct && (!strcmp(line, "disable-dhcp") || !strcmp(line, "stale-dhcp") ||
+                 !strcmp(line, "enable-dhcp") || !strcmp(line, "change-dhcp"))) return action(line);
   struct sample s;
   int rc;
   // Retry observations only. An action is sent exactly once, after the
   // callback or short-lived child which interrupted the census has exited.
-  int reading = !strcmp(line, "snapshot");
+  int disabled = direct && !strcmp(line, "snapshot-disabled");
+  int reading = disabled || !strcmp(line, "snapshot");
   long end = now() + (reading ? 500 : 5000);
-  while (!(rc = census(&s)) && now() < end) usleep(20000);
+  while (!(rc = census(&s, disabled)) && now() < end) usleep(20000);
   if (rc < 0 || (!reading && !rc)) return -1;
   if (!rc) {
     dprintf(1, "MC1 retry\n");
     return 0;
   }
-  if (!strcmp(line, "snapshot")) snapshot(&s);
+  if (reading) snapshot(&s);
   else if (!strcmp(line, "wan-status")) return wan_status(s.clients);
   else if (!strcmp(line, "dns-status")) {
     dprintf(1, "init: dns-status\nowner: pids lan-dns=%d radio-dns=0 proxy=%d ap=0 station=0\n",
@@ -358,12 +377,16 @@ static int observe(void) {
     if (now() > end) return 1;
     usleep(10000);
   }
-  if (load("/etc/lepus-layout", buf, sizeof buf) < 0) return 1;
-  if (!strcmp(buf, "family\n")) {
-    family = 1;
+  int len = load("/etc/lepus-layout", layout, sizeof layout);
+  if (len < 2 || layout[len - 1] != '\n' || memchr(layout, 0, len)) return 1;
+  layout[len - 1] = 0;
+  if (!strcmp(layout, "family") || !strcmp(layout, "family-init")) {
     path[NETWORK] = path[DHCP] = path[DNS] = "/sbin/lepus-net";
     path[MANAGER] = "/sbin/lepus-system";
-  } else if (strcmp(buf, "separate\n")) return 1;
+  } else if (!strcmp(layout, "single") || !strcmp(layout, "single-init")) {
+    for (int r = NETWORK; r < ROLES; r++) path[r] = "/sbin/lepus";
+  } else if (strcmp(layout, "separate") && strcmp(layout, "separate-init")) return 1;
+  direct = strstr(layout, "-init") != NULL;
   struct termios tty;
   if (tcgetattr(0, &tty)) return 1;
   tty.c_lflag = (tty.c_lflag & ~ECHO) | ICANON;

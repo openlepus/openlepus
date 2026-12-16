@@ -1,0 +1,9 @@
+import {
+  "openlepus/manager/worker",
+  "openlepus/network",
+  "openlepus/network/internal/fixture",
+  "openlepus/network/internal/supervisor",
+  "openlepus/services/linux/roles",
+}
+
+pkgtype(kind: "executable")

@@ -85,6 +85,33 @@ test "an invalid launch cannot silently change role or executable" {
 }
 
 ///|
+async test "only the designated controller retains a sender across exec" {
+  guard @profile.Inbox::open() is Some(inbox) else { fail("socketpair failed") }
+  defer inbox.close()
+  let launch : Launch = {
+    executable: "/bin/sleep",
+    role: Some("20"),
+    no_new_privs: true,
+  }
+  let owner = launch.spawn(sender=inbox.sender())
+  guard owner > 1 else { fail("controller missing") }
+  let mut reaped = false
+  defer (if !reaped { ignore(stop_test_child(owner)) })
+  let peer = launch.spawn()
+  guard peer > 1 else { fail("manager missing") }
+  defer ignore(stop_test_child(peer))
+  inbox.seal()
+  check_child(owner, "20", restricted=true)
+  check_child(peer, "20", restricted=true)
+  assert_eq(inbox.receive(), Idle)
+  assert_eq(stop_test_child(owner), owner)
+  reaped = true
+  assert_eq(read_input([b'\x00'], 0, false, inbox.fd()), 0)
+  assert_eq(inbox.receive(), Closed)
+  check_child(peer, "20", restricted=true)
+}
+
+///|
 async test "a suspended role stays owned until forced shutdown is reaped" {
   let launch : Launch = {
     executable: "/bin/sleep",

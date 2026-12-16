@@ -1,7 +1,8 @@
 ///|
 async fn router(
   board : Board,
-  on_ready~ : (@async.TaskGroup) -> Unit = _ => (),
+  on_ready~ : (@async.TaskGroup) -> Unit raise = _ => (),
+  on_tick~ : (async () -> Unit)? = None,
 ) -> Unit {
   println("startup owner")
   let restarting = @router.begin_owner()
@@ -75,6 +76,9 @@ async fn router(
     })
     for ;; {
       @async.sleep(200)
+      if on_tick is Some(poll) {
+        poll()
+      }
       if board.lab_control is Some(inspect) {
         inspect(Observe)
       }

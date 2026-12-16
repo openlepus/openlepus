@@ -60,16 +60,20 @@ int openlepus_console(void) {
 }
 
 // Canonical mode returns at most one line. Never busy-loop on a closed tty.
-int openlepus_input(unsigned char *buf, int timeout_ms, int serial) {
+int openlepus_input(unsigned char *buf, int timeout_ms, int serial, int inbox) {
   static struct pollfd tty = {.fd = STDIN_FILENO, .events = POLLIN};
+  struct pollfd channel = {.fd = inbox, .events = POLLIN};
   struct timespec limit = {timeout_ms / 1000, (timeout_ms % 1000) * 1000000L};
-  int ready = ppoll(&tty, serial ? 1 : 0, timeout_ms < 0 ? NULL : &limit, &original_mask);
+  // The direct profiles have no serial commands. Wake for input but leave
+  // each controller packet intact for the supervisor's nonblocking drain.
+  int ready = ppoll(serial ? &tty : &channel, serial || inbox >= 0,
+                    timeout_ms < 0 ? NULL : &limit, &original_mask);
   if (power_signal) {
     int sig = power_signal;
     power_signal = 0;
     return -sig;
   }
-  if (ready <= 0) return 0;
+  if (ready <= 0 || !serial) return 0;
   int n = read(tty.fd, buf, Moonbit_array_length(buf));
   if (n < 0 || (n == 0 && (tty.revents & POLLHUP))) tty.fd = -1;
   return n > 0 ? n : 0;
@@ -78,7 +82,8 @@ int openlepus_input(unsigned char *buf, int timeout_ms, int serial) {
 // The strings are borrowed for the duration of this call. After fork the
 // child has its own copy and may only restore its mask, prepare fds and
 // privileges, then exec or _exit. Never re-enter the MoonBit runtime.
-int openlepus_spawn(const char *path, const char *role, int no_new_privs) {
+int openlepus_spawn(const char *path, const char *role, int no_new_privs,
+                    int sender) {
   pid_t pid = fork();
   if (pid < 0) return -errno;
   if (pid > 0) return pid;
@@ -86,6 +91,11 @@ int openlepus_spawn(const char *path, const char *role, int no_new_privs) {
   int fd = open("/dev/null", O_RDONLY);
   if (fd < 0 || dup2(fd, STDIN_FILENO) < 0) _exit(126);
   if (fd > 0) close(fd);
+  // Pass just the controller endpoint. A same-number dup2 would leave
+  // FD_CLOEXEC set, so handle that case explicitly.
+  if (sender >= 0 &&
+      (sender == 3 ? fcntl(sender, F_SETFD, 0) : dup2(sender, 3)) < 0)
+    _exit(126);
   if (no_new_privs && prctl(PR_SET_NO_NEW_PRIVS, 1L, 0L, 0L, 0L)) _exit(126);
   execl(path, path, *role ? role : (char *)NULL, (char *)NULL);
   _exit(127);

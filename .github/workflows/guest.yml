@@ -73,7 +73,7 @@ jobs:
           extended_efi=false
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] ||
              { [[ "$GITHUB_EVENT_NAME" == pull_request ]] && ! git diff --quiet HEAD^ HEAD -- \
-                 platform/efi/loader platform/linux/*.list tools/lib/build-dir.sh \
+                 platform/efi/loader platform/linux/*.list tools/lib/{build-dir,sign-update}.sh \
                  tools/{arm64-moonc,arm64cc,efi-headers,efi-loader,virt-image,virt-update,efi-rescue-slot}.sh tools/arm64.mbtx \
                  apps/init apps/network apps/manager/internal/{dashboard,pages}/update.mbt \
                  apps/dashboard/{update.mbt,transfer} libs/model/rescue services/{control,firmware,linux,router} \
@@ -85,9 +85,9 @@ jobs:
           if [[ "$KERNEL_HIT" != true ]]; then
             suites='["all","rescue"]'
           elif [[ "$extended_efi" == true ]]; then
-            suites='["network","services","layouts","efi","boot","media","install","rescue"]'
+            suites='["network","services","layouts","supervision","efi","boot","media","install","rescue"]'
           else
-            suites='["network","services","layouts","boot","media","install","rescue"]'
+            suites='["network","services","layouts","supervision","boot","media","install","rescue"]'
           fi
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           echo "extended_efi=$extended_efi" >> "$GITHUB_OUTPUT"
@@ -149,7 +149,7 @@ jobs:
       - name: Prepare build tools for this suite
         run: |
           packages=()
-          if [[ "$SUITE" == network || "$SUITE" == services || "$SUITE" == layouts || "$SUITE" == all ]]; then packages+=(cpio); fi
+          if [[ "$SUITE" == network || "$SUITE" == services || "$SUITE" == layouts || "$SUITE" == supervision || "$SUITE" == all ]]; then packages+=(cpio); fi
           case "$SUITE" in
             network)
               if [[ "$EXTENDED_EFI" != true ]]; then packages+=(mtools fdisk qemu-efi-aarch64 unzip); fi ;;
@@ -244,7 +244,7 @@ jobs:
         run: tools/lab.sh
       - name: Identify the U-Boot C toolchain
         id: uboot
-        if: matrix.suite != 'network' && matrix.suite != 'services' && matrix.suite != 'layouts' && matrix.suite != 'efi'
+        if: matrix.suite != 'network' && matrix.suite != 'services' && matrix.suite != 'layouts' && matrix.suite != 'supervision' && matrix.suite != 'efi'
         run: |
           echo "compiler=$(aarch64-linux-gnu-gcc -dumpfullversion)" >> "$GITHUB_OUTPUT"
           echo "OPENLEPUS_UBOOT_CCACHE=$RUNNER_TEMP/uboot-ccache" >> "$GITHUB_ENV"
@@ -280,15 +280,22 @@ jobs:
       - name: Exercise the portable service on ARM64 Linux
         if: matrix.suite == 'services' || matrix.suite == 'all'
         run: tools/service-probe.sh linux
-      - name: Compare Linux role isolation and WAN callbacks in separate and family images
-        if: matrix.suite == 'layouts' || matrix.suite == 'all'
+      - name: Compare packaging with the same Linux supervisor and WAN callbacks
+        if: matrix.suite == 'layouts' || matrix.suite == 'supervision' || matrix.suite == 'all'
         run: |
           export PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
           moon run tools/arm64.mbtx -- "$(command -v moon)" layouts
           node tests/service-layouts/prepare.mjs
           node --test tests/service-layouts/archives.test.mjs
-          for layout in separate family; do
+          bash tests/service-layouts/sizes.sh
+          case "$SUITE" in
+            layouts) plans=(separate family single) ;;
+            supervision) plans=(separate-init family-init single-init) ;;
+            all) plans=(separate family single separate-init family-init single-init) ;;
+          esac
+          for layout in "${plans[@]}"; do
             OPENLEPUS_LAYOUT=$layout node --test --test-concurrency=2 tests/service-layouts/{lifecycle,wan}.test.mjs
+            OPENLEPUS_LAYOUT=$layout node --test tests/e2e/forwarding.test.mjs
           done
       - name: Check streaming HTTP and memory bounds before Linux
         if: &efi-suite matrix.suite == 'efi' || matrix.suite == 'all' || (matrix.suite == 'network' && needs.plan.outputs.extended_efi != 'true')

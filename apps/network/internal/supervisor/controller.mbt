@@ -46,8 +46,19 @@ async fn supervise(
 ///|
 pub async fn run(spec : @roles.Spec) -> Unit {
   guard spec.role == Network else { fail("controller required") }
-  @network.run_controller(group => {
-    group.spawn_bg(() => supervise(spec.layout.spec(Dhcp)))
-    group.spawn_bg(() => supervise(spec.layout.spec(Dns)))
-  })
+  if spec.layout.direct_workers() {
+    let fixtures = Fixtures::new("/run/sm-action", intent => {
+      intent.publish(spec)
+    })
+    fixtures.clear()
+    @network.run_controller(
+      _ => fixtures.enable(),
+      on_tick=Some(() => fixtures.poll()),
+    )
+  } else {
+    @network.run_controller(group => {
+      group.spawn_bg(() => supervise(spec.layout.spec(Dhcp)))
+      group.spawn_bg(() => supervise(spec.layout.spec(Dns)))
+    })
+  }
 }

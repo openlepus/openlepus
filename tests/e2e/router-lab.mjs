@@ -9,6 +9,7 @@ import { createInterface } from "node:readline";
 import { chromium } from "playwright-core";
 import { loopbackPort } from "./loopback.mjs";
 import { buildPath } from "./artifacts.mjs";
+import { layouts } from "../service-layouts/roles.mjs";
 
 export const efiFirmware = process.env.OPENLEPUS_EFI;
 export const direct = process.env.OPENLEPUS_UBOOT;
@@ -46,9 +47,9 @@ async function reportStartup(phases, wired) {
 
 export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cpus = routerCpus, forwarding, onLine, wired, uplink, probePeer} = {}) {
   const onboard = role === "router" && firmware;
-  if (wired) assert(role === "router" && !firmware && !forwarding);
+  if (wired) assert(role === "router" && !firmware && (!forwarding || (wired.layout && port === undefined)));
   if (wired?.layout) {
-    assert(["separate", "family"].includes(wired.layout));
+    assert(layouts.includes(wired.layout));
     assert.equal(servicesProfile, "combined");
   }
   const args = ["-machine", onboard ? "virt,accel=tcg,acpi=off" : "virt,accel=tcg", "-cpu", "cortex-a57", "-m", onboard ? "512M" : "256M",

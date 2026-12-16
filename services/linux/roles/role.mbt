@@ -22,6 +22,15 @@ pub fn Role::argument(self : Role) -> String {
 pub(all) enum Layout {
   Separate
   Family
+  Single
+  SeparateInit
+  FamilyInit
+  SingleInit
+}
+
+///|
+pub fn Layout::direct_workers(self : Layout) -> Bool {
+  self is (SeparateInit | FamilyInit | SingleInit)
 }
 
 ///|
@@ -40,9 +49,10 @@ pub struct Spec {
 ///|
 pub fn Layout::spec(self : Layout, role : Role) -> Spec {
   let executable = match (self, role) {
-    (Separate, _) => "/sbin/lepus-" + role.argument()
-    (Family, Manager) => "/sbin/lepus-system"
-    (Family, Network | Dhcp | Dns) => "/sbin/lepus-net"
+    (Separate | SeparateInit, _) => "/sbin/lepus-" + role.argument()
+    (Family | FamilyInit, Manager) => "/sbin/lepus-system"
+    (Family | FamilyInit, Network | Dhcp | Dns) => "/sbin/lepus-net"
+    (Single | SingleInit, _) => "/sbin/lepus"
   }
   // The manager and controller need the existing root-only inboxes.
   // The two fixtures share neither those privileges nor each other's UID.
@@ -60,6 +70,14 @@ fn parse_layout(content : BytesView) -> Layout? {
     Some(Separate)
   } else if content == b"family\n"[:] {
     Some(Family)
+  } else if content == b"single\n"[:] {
+    Some(Single)
+  } else if content == b"separate-init\n"[:] {
+    Some(SeparateInit)
+  } else if content == b"family-init\n"[:] {
+    Some(FamilyInit)
+  } else if content == b"single-init\n"[:] {
+    Some(SingleInit)
   } else {
     None
   }
@@ -67,7 +85,7 @@ fn parse_layout(content : BytesView) -> Layout? {
 
 ///|
 pub fn Layout::read() -> Layout? {
-  let bytes = FixedArray::make(10, b'\x00')
+  let bytes = FixedArray::make(15, b'\x00')
   let n = read_layout(bytes, bytes.length())
   guard n > 0 && n < bytes.length() else { return None }
   parse_layout(Bytes::from_array(bytes[:n]))
