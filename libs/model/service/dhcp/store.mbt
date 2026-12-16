@@ -163,7 +163,7 @@ fn Store::retire(self : Store) -> Unit {
   self.running = false
   self.slots.retain(row => {
     match row.state {
-      Pending(_) => false
+      Pending(_) | Checking(_, _) => false
       Assigned(lease, _, _) => {
         row.state = Assigned(lease, None, None)
         true
@@ -181,6 +181,10 @@ fn Store::advance(self : Store, now : UInt64) -> Unit {
   self.now = now
   self.slots.retain(row => {
     match row.state {
+      Checking(p, _) if p.expires_at <= now => {
+        self.record(Withdrawn(row.address))
+        false
+      }
       Pending(p) if p.expires_at <= now => {
         self.record(Withdrawn(row.address))
         false

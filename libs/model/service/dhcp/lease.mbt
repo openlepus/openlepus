@@ -40,6 +40,7 @@ pub(all) struct Counts {
 #derive(Eq, Debug)
 pub(all) enum Event {
   Started
+  Checking(UInt32)
   Offered(UInt32)
   Withdrawn(UInt32)
   Bound(UInt32)
@@ -147,6 +148,7 @@ priv struct Receipt {
 /// A repeated DISCOVER by a bound client must never shorten its lease.
 /// Hold at most one offer and one ACK receipt at an address.
 priv enum Occupancy {
+  Checking(Proposal, UInt64)
   Pending(Proposal)
   Assigned(Lease, Receipt?, Proposal?)
   Quarantined(UInt64)
@@ -162,6 +164,7 @@ priv struct Slot {
 ///|
 fn Slot::proposal(self : Slot) -> Proposal? {
   match self.state {
+    Checking(_, _) => None
     Pending(proposal) => Some(proposal)
     Assigned(_, _, proposal) => proposal
     Quarantined(_) | Held(_) => None
@@ -171,6 +174,7 @@ fn Slot::proposal(self : Slot) -> Proposal? {
 ///|
 fn Slot::belongs_to(self : Slot, key : Client) -> Bool {
   match self.state {
+    Checking(_, _) => false
     Pending(p) => p.client == key
     Assigned(lease, _, _) => lease.client() == key
     Quarantined(_) | Held(_) => false

@@ -4,12 +4,14 @@ Keep combined dnsmasq 2.91-r1 as the default on Linux. Retain both replacements 
 
 | Role | Evidence that supports using the candidate | Reason to retain the current default |
 | --- | --- | --- |
-| LAN DHCPv4 | Durable recovery, reservations, identifier echo, split options, conflict reports and short leases worked. | A static client can already be using an address which the candidate will offer. The two providers cannot exchange live lease files. Cold-start delivery needs more evidence. |
+| LAN DHCPv4 | Durable recovery, reservations, identifier echo, split options, short leases and [occupied-address avoidance](#address-check-follow-up) worked on the tested link. | Silent devices can still conflict. The providers cannot exchange live lease files. Cold-start delivery and physical links need more evidence. |
 | DNS | Local names, cache reuse, alternate selection, role replacement and offline management worked. | Each burst of 40 simultaneous misses returned eight SERVFAIL replies. The worker also used substantially more CPU at idle. |
-| Recovery DHCPv4 | A directly attached client obtained a short lease on a dedicated recovery link. | Four volatile leases cannot carry the Linux pool across a restart. Confirm conflict handling and physical link behavior before considering a change. |
+| Recovery DHCPv4 | A directly attached client obtained a short lease. An active static peer kept its address and the fixed-address browser path survived exhaustion. | Four volatile leases cannot carry the Linux pool across a restart. Physical link behavior remains unverified. |
 | Recovery DNS | A client reached the page and event stream by name while Linux was absent. | The single local record, frame budgets and fixed listener capacity are specific to the recovery link. No hardware run established headroom. |
 
 ## Matched Linux runs
+
+These original runs predate the [address check follow-up](#address-check-follow-up). Keep the earlier conflicting offers and latency measurements as a baseline.
 
 The [workload and manifests](../tests/service-bench/README.md) use the programs from [the reviewed revision](https://github.com/openlepus/openlepus/commit/c571fa046c5cfff37862509666cd8eeb763a4dd3). Its tree matches [the squash commit on main](https://github.com/openlepus/openlepus/commit/0fb83ee0f09e4681122cc19472e24b37ff463c8f). The separate-executable images use one Cortex-A57 vCPU, 256 MiB, QEMU 10.0.13 under TCG, fresh state per boot and no simulated radios. The controller keeps its 200 ms wait. All profiles use the same kernel and common root within each series. The public root retains dnsmasq for fallback. The only added executables are the selected standalone workers. No other local build or guest ran during the timed series.
 
@@ -61,7 +63,7 @@ The [independent client](../tests/service-bench/client.test.mjs) used the uninst
 | D | 8.081 / 3,048.225 | 1.117 / 3.753 | 2.287 / 6.671 | 0.670 / 1.223 |
 | E | 15.574 / 58.434 | 0.738 / 1.565 | 2.437 / 11.061 | 0.587 / 2.239 |
 
-These p95 results met the allowance relative to B. The largest DNS miss increase was 8.836 ms. An [earlier run with concurrent builds](https://github.com/openlepus/openlepus/issues/110) exceeded it by 1.755 ms. The wide DHCP spread in A, B and D makes a single cold acquisition different from the median of a batch. The candidates also skip a check that the reference performs.
+These p95 results met the allowance relative to B. The largest DNS miss increase was 8.836 ms. An [earlier run with concurrent builds](https://github.com/openlepus/openlepus/issues/110) exceeded it by 1.755 ms. The wide DHCP spread in A, B and D makes a single cold acquisition different from the median of a batch. At this revision the candidates skipped a check that the reference performed.
 
 **Occupied address.** A static peer used a pool address unknown to the lease table. A, B and D probed it in all nine boots. The peer sent an ICMP reply and a different address was offered after 3.019–3.378 s. C and E offered the occupied address in all six boots after 5.434–8.048 ms with no observed echo request. The second client stopped before REQUEST. Client conflict detection and DECLINE remain important, even with a server check.
 
@@ -154,6 +156,22 @@ Adding DNS to the DHCP-only build increased the diagnostic EFI file from 187,392
 
 The instrumented installation reported a 131,072-byte upload window, peaks of 23,218 tracked heap bytes, 7,800 lwIP heap bytes and seven TCP control blocks, with no reported allocation errors. These counters cover the measured firmware paths. Physical NIC behavior, simultaneous clients on real hardware and deployment remain unverified.
 
+## Address check follow-up
+
+The [new allocation check](service-providers.md#checking-a-new-address) changes the first-offer cost. The [same client](../tests/service-bench/client.test.mjs) ran on isolated ARM64 QEMU links with one Cortex-A57 vCPU and 256 MiB per router, in order `BCECEBEBC`. Each profile had three fresh boots with 20 sequential acquisitions and 20 unicast renewals per boot. All 180 of each succeeded. The first three columns of timings give p50 / p95 in milliseconds over 60 samples. The last column gives the range of three separate offer-only observations per profile.
+
+| Profile | DISCOVER to OFFER | DISCOVER through ACK and gateway ARP | Renewal | Occupied candidate to alternative OFFER |
+| --- | ---: | ---: | ---: | ---: |
+| B · split dnsmasq | 2.5 / 3,023.0 | 8.4 / 3,039.4 | 2.9 / 7.3 | 3,014–3,022 |
+| C · candidate DHCP only | 122.1 / 143.0 | 145.0 / 175.6 | 8.6 / 28.8 | 138–147 |
+| E · both candidates | 117.9 / 172.0 | 139.4 / 209.5 | 9.5 / 25.9 | 136–150 |
+
+Every static peer answered the reference's ICMP request or the candidate's ARP request. None of the nine boots offered the occupied address. New allocations pay the observation delay. Renewals skip it but still incur scheduling and storage costs. The reference had the fastest median and the slowest p95 acquisition. These measurements do not predict hardware latency. Profile E still returned eight errors in each 40-query DNS miss burst.
+
+In a separate [mixed workload](../tests/e2e/dhcp.test.mjs) the first serial implementation lost an eight-second renewal behind 45 new clients. With up to four independent checks, the T1 renewal succeeded in both C and E. The [shared four-slot test](../tests/e2e/dhcp-cases.mjs) also verified exhaustion, a valid renewal and continued static access. These are functional checks, not percentile samples.
+
+**Web Rescue** ran separately on the isolated firmware link. The [DHCP and DNS observer](../tests/service-bench/rescue-offer.test.mjs) saw an ARP request and a different offer after 109 ms. The [DHCP suite](../tests/e2e/rescue-dhcp.test.mjs) took 112 ms through ACK and gateway ARP on the uninstrumented image. A static peer kept its address, a lease renewed after exhaustion and both languages remained reachable over the fixed-address path. The optional DHCP build added 25 KiB each to the EFI file and U-Boot image and 28 KiB to the loaded image relative to fixed-address Rescue. These are individual observations. The firmware still uses a separate, volatile pool.
+
 ## Protocol evidence
 
 The [protocol cases](protocols.md) give the section references, packet expectations and updates. These observations cover the selected profiles and inputs. No general conformance claim follows from them. “Reference” means the pinned dnsmasq with this project's options. “Linux” describes the candidate service. UEFI refers to the optional pre-boot image, with no Linux instance on the recovery device.
@@ -169,7 +187,7 @@ The independent [wire client](../tests/e2e/dhcp-client.mjs) verifies the transac
 | RFC 4361 §§6.1, 6.3–6.4 and RFC 6842 §3 update client identity and option 61 handling. Use the supplied identity, fall back to the hardware address when absent and echo a supplied identifier. | Type 1, type 255 and legacy clients remained distinct. Echo checked on OFFER, ACK and NAK. | Same cases, including the full identifier. | The pinned reference omitted the echo. The server tests do not certify client identifier generation. |
 | RFC 2132 §§3, 9. Return mask before router and advertise only usable services. RFC 3396 §§5–7 update option parsing. Join fragments in options, file, then sname order. | Correct mask, router, resolver and timers. The same identity survived split and unsplit requests. | No gateway. DNS option 6 only with both listeners ready. Split identifier worked. | Reference handled its original fragments but rejected the equivalent unsplit renewal. [Option tests](../libs/model/service/dhcp/options_test.mbt) cover overload and lengths. |
 | RFC 2131 §§4.3.3–5. Withhold declined addresses, release a binding and answer INFORM without allocating. | DECLINE quarantine, RELEASE and INFORM passed. An eight-second binding became available after expiry. | Same volatile behavior. | The reference offered a declined address again in the exhausted pool and granted 120 s on an eight-second request. Minimum duration is policy. |
-| RFC 2131 §§2.2, 3.1 recommend checking a candidate address. RFC 5227 §2.1 covers the client's independent check. | A simulated static peer completed an ARP exchange using an address outside the lease table. The candidate still offered that address. | The [firmware probe](../tests/service-bench/rescue-offer.test.mjs) verified ARP and DNS from a static peer. The other client received an OFFER of that same address after 4.9 ms. No ARP or echo probe for it was observed. | The reference probed the address. The peer sent an ICMP reply and the reference offered a different address. The [observer](../tests/service-bench/client.test.mjs) stopped at OFFER. No duplicate ACK was requested. Silence cannot prove a free address. |
+| RFC 2131 §§2.2, 3.1 and 4.3.1 cover candidate address checks. RFC 5227 §2.1 covers the client's independent check. | The original worker offered an occupied address. The [follow-up](#address-check-follow-up) avoided it in C and E. | The [firmware observer](../tests/service-bench/rescue-offer.test.mjs) originally received the occupied address after 4.9 ms. The new server chose another after an ARP reply. | The reference chose another address after an ICMP reply. Observers stopped at OFFER. Silence cannot prove an address is free. |
 | RFC 2131 §4.4.5 and RFC 2132 §3.8. Revoke expired WAN state. Use the advertised order by local policy. | [The WAN client](../tests/e2e/uplink.mjs) renewed, withdrew the route and resolver set at expiry and resumed with a new lease. [Changing only the alternate](../apps/network/wan_wbtest.mbt) also [invalidated the old generation](../libs/model/service/dns/alternate_test.mbt). | No WAN client or route. | BusyBox owns renewal scheduling on Linux. Sending renewal and rebinding requests in a server test does not measure client timer accuracy. |
 
 ### DNS

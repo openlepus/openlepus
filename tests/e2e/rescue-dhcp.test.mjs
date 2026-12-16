@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { checkDhcp } from "./dhcp-cases.mjs";
+import { checkDhcp, checkOccupied } from "./dhcp-cases.mjs";
 import { client, openDhcp } from "./dhcp-client.mjs";
 import { checkRescueBrowser, checkRescueScan } from "./rescue-browser.mjs";
 import { runFirmware, sizes } from "./rescue-guest.mjs";
@@ -49,6 +49,16 @@ test("a disconnected peer retains its lease and a full pool permits static acces
         addresses.add(lease.address.readUInt32BE());
       }
       assert.equal(addresses.size, 4);
+    });
+    await checkRescueBrowser(t, dir, {mode:"static", media:"missing"});
+    await checkRuntime(t, samples);
+  });
+});
+
+test("avoid an occupied address and keep Web Rescue reachable after exhaustion", {timeout:90000}, async t => {
+  await runFirmware(t, "rescue-dhcp-metrics", null, async (dir, samples) => {
+    await t.test("an active peer has no lease", async peer => {
+      await checkOccupied(peer, dir + "/lan", scope);
     });
     await checkRescueBrowser(t, dir, {mode:"static", media:"missing"});
     await checkRuntime(t, samples);

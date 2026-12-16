@@ -10,6 +10,7 @@ priv enum Validity {
 /// delivery or cancellation. Never replay the allocating transition.
 struct PendingReply {
   engine : Engine
+  request : Request
   revision : UInt64
   received : UInt64
   reply : Reply
@@ -18,15 +19,25 @@ struct PendingReply {
 }
 
 ///|
-/// Process one request as in receive, but retain the original deadlines
-/// across an asynchronous checkpoint. Commit the resulting state before
-/// handing any packet to the transport.
+/// Like receive, without link checks. Retain the original deadlines
+/// across an asynchronous checkpoint.
 pub fn Engine::prepare(
   self : Engine,
   now : UInt64,
   request : Request,
 ) -> PendingReply? {
-  guard self.receive(now, request) is Some(reply) else { return None }
+  guard self.step(now, request, 0) is Done(reply) else { return None }
+  reply
+}
+
+///|
+fn Engine::pending(
+  self : Engine,
+  request : Request,
+  response : Reply?,
+) -> PendingReply? {
+  guard response is Some(reply) else { return None }
+  let now = self.store.now
   let validity = match reply.kind {
     Offer => {
       guard self.store.find(reply.yiaddr) is Some(row) else { return None }
@@ -44,6 +55,7 @@ pub fn Engine::prepare(
   }
   Some({
     engine: self,
+    request,
     revision: self.store.revision,
     received: now,
     checked: now,

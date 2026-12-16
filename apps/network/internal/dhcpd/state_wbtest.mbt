@@ -32,6 +32,43 @@ async fn restart(
 }
 
 ///|
+async test "an occupied final candidate is durable, a retired observation cannot follow it" {
+  let root = @fs.tmpdir(prefix="arp-recovery")
+  defer @fs.remove(root, recursive=true)
+  let volume = test_volume(root)
+  let pool = test_pool()
+  let single = { ..pool, last: pool.first, }
+  let engine = restart(volume, single, 10UL)
+  let empty = engine.snapshot().unwrap()
+  guard engine.begin(10UL, discover()) is Check(probe) else {
+    fail("expected check")
+  }
+  assert_true(probe.finish(11UL, Occupied) is Done(None))
+  let conflict = engine.snapshot().unwrap()
+  assert_true(volume.checkpoint(root, empty, conflict, 11UL))
+  assert_eq(
+    @fs.read_text(root + "/leases"),
+    "#pool 0 0 1 0 0 1\n#declined 10.42.0.100 611\n",
+  )
+  engine.stop()
+  let second = restart(volume, single, 12UL)
+  assert_true(second.begin(611UL, discover()) is Done(None))
+  guard second.begin(612UL, discover()) is Check(retired) else {
+    fail("expected reuse")
+  }
+  second.stop()
+  let third = restart(volume, single, 612UL)
+  guard third.begin(612UL, discover()) is Check(active) else {
+    fail("expected a fresh check")
+  }
+  assert_true(retired.finish(612UL, Occupied) is Done(None))
+  assert_true(retired.finish(612UL, Silent) is Done(None))
+  assert_true(active.finish(612UL, Silent) is Done(Some(_)))
+  assert_eq(third.snapshot().unwrap().conflicts, [])
+  assert_eq(third.snapshot().unwrap().counts.offered, 1)
+}
+
+///|
 async test "worker replacement retains opaque identities and quarantines without volatile state" {
   let root = @fs.tmpdir(prefix="worker-replace")
   defer @fs.remove(root, recursive=true)

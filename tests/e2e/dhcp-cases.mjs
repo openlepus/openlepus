@@ -2,6 +2,46 @@ import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import { ACK, DECLINE, DISCOVER, INFORM, NAK, OFFER, RELEASE, REQUEST, client, openDhcp } from "./dhcp-client.mjs";
 
+// A static peer answers ordinary ARP on the isolated link. Inspect the
+// OFFER before sending REQUEST. Never accept the occupied address, even
+// when running this check against a build with no conflict protection.
+export async function checkOccupied(t, path, scope) {
+  const {first, last, server, mac} = scope;
+  assert.equal(last.readUInt32BE() - first.readUInt32BE(), 3);
+  const owner = client(240), newcomer = client(241, 255);
+  let checks = 0;
+  const link = await openDhcp(t, path, scope, frame => {
+    if (frame.readUInt16BE(12) === 0x0806 && frame.readUInt16BE(20) === 1 &&
+        frame.subarray(6,12).equals(mac) && frame.subarray(38,42).equals(first)) {
+      checks++;
+    }
+  });
+  await link.resolve(owner, first);
+  const discover = link.send(newcomer, DISCOVER, {flag:true, requested:first});
+  const alternative = await link.reply(discover, OFFER);
+  t.diagnostic("occupied candidate to OFFER " + (performance.now() - discover.sentAt).toFixed(1) + " ms");
+  assert(!alternative.equals(first), "offered the static peer's address");
+  assert(checks > 0, "no address check observed for the requested address");
+  const select = link.send(newcomer, REQUEST, {...discover, selected:server, requested:alternative});
+  await link.reply(select, ACK);
+  await link.resolve(newcomer, alternative);
+  const used = new Set([first, alternative].map(a => a.readUInt32BE()));
+  for (const n of [242,243]) {
+    const peer = client(n);
+    const offer = link.send(peer, DISCOVER, {flag:true});
+    const address = await link.reply(offer, OFFER);
+    assert(!used.has(address.readUInt32BE()), "address already in use");
+    used.add(address.readUInt32BE());
+    await link.reply(link.send(peer, REQUEST, {...offer, selected:server, requested:address}), ACK);
+  }
+  link.send(client(244), DISCOVER, {flag:true, requested:first});
+  await link.quiet();
+  const renew = link.send(newcomer, REQUEST, {ciaddr:alternative, unicast:true});
+  assert.deepEqual(await link.reply(renew, ACK), alternative);
+  await link.resolve(owner, first);
+  t.diagnostic("renewal after exhaustion and static access both succeeded");
+}
+
 // Reuse this entry point on any isolated QEMU link with four free leases.
 // The caller supplies the guest and its scope. No Linux or UI fixtures here.
 export async function checkDhcp(t, path, scope) {

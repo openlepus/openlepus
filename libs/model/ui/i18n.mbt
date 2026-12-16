@@ -729,7 +729,7 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
         "pool_usage",
         (
           "可用 \{p.available} / \{p.total} · 已租用 \{p.bound} · 待确认 \{p.offered} · 冲突 \{p.declined} · 暂留 \{p.held}",
-          "\{p.available} of \{p.total} available · Leased \{p.bound} · Offered \{p.offered} · Declined \{p.declined} · Held \{p.held}",
+          "\{p.available} of \{p.total} available · Leased \{p.bound} · Offered \{p.offered} · Conflicts \{p.declined} · Held \{p.held}",
         ),
       )
     PoolUnknown =>

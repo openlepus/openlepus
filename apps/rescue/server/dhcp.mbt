@@ -1,6 +1,6 @@
 ///|
-/// The firmware pump lends both pointers for one DHCP frame or DNS message.
-/// Copy the input and finish writing any reply before returning.
+/// The firmware pump lends its input for one DHCP frame or DNS message.
+/// Copy the input before returning.
 #external
 pub type Frame
 
@@ -13,8 +13,11 @@ extern "C" fn read_frame(
 ) -> Frame = "memcpy"
 
 ///|
-#borrow(src)
-extern "C" fn write_frame(dst : Frame, src : Bytes, n : UInt64) -> Frame = "memcpy"
+#borrow(data)
+extern "C" fn send_frame(data : Bytes, size : Int32) -> Int32 = "dhcp_send"
+
+///|
+extern "C" fn milliseconds() -> UInt64 = "dhcp_millis"
 
 ///|
 fn frame_bytes(input : Frame, size : Int32) -> Bytes {
@@ -30,9 +33,18 @@ const RESCUE_ADDRESS : UInt32 = 0x0a00020fU
 let address_service : Ref[@dhcp.Engine?] = Ref(None)
 
 ///|
+let device = b"\x52\x54\x00\x00\x03\x01"
+
+///|
+/// One volatile entry per candidate. No firmware buffers or pointers
+/// survive a pump call. The four checks share the existing lease slots.
+let checks : Array[(@dhcp.AddressCheck, UInt64)] = []
+
+///|
 #export_name("dhcp_start")
 pub fn dhcp_start(now : UInt64, dns_ready : Int32) -> Int32 {
-  guard @dhcp.Store::new(Rescue, 4, guard_second=true) is Some(store) else {
+  guard address_service.val is None &&
+    @dhcp.Store::new(Rescue, 4, guard_second=true) is Some(store) else {
     return -1
   }
   let pool : @dhcp.Pool = {
@@ -64,30 +76,80 @@ pub fn dhcp_tick(now : UInt64) -> Unit {
 }
 
 ///|
+/// Copy at most one frame into the existing SNP transmit buffer. Start
+/// observing only after SNP returned that buffer successfully.
+fn transmit(now : UInt64, action : @dhcp.Action) -> Unit {
+  match action {
+    Done(None) => ()
+    Done(Some(pending)) =>
+      if pending.ethernet(now, device) is Some(data) {
+        ignore(send_frame(data, data.length()))
+      }
+    Check(check) => {
+      checks.retain(entry => entry.0.current())
+      if checks.length() < 4 &&
+        check.arp_request(device) is Some(query) &&
+        send_frame(query, query.length()) == 0 {
+        checks.push((check, milliseconds() + @dhcp.CHECK_MS.to_uint64()))
+      } else {
+        ignore(check.finish(now, Inconclusive))
+      }
+    }
+  }
+}
+
+///|
+/// Observe the ARP header before lwIP processes the original frame.
+/// Respond to one positive observation immediately, even on a busy link.
+#export_name("dhcp_arp")
+pub fn dhcp_arp(now : UInt64, input : Frame) -> Unit {
+  guard !checks.is_empty() else { return }
+  let frame = frame_bytes(input, 42)
+  for i, (check, _) in checks {
+    if check.matches(device, frame[:]) {
+      ignore(checks.remove(i))
+      transmit(now, check.finish(now, Occupied))
+      return
+    }
+  }
+}
+
+///|
+/// Only an empty receive queue can complete a silent observation. On
+/// errors or persistent load abandon checks without authorizing offers.
+#export_name("dhcp_poll")
+pub fn dhcp_poll(now : UInt64, status : Int32) -> Unit {
+  guard checks.get(0) is Some((check, deadline)) else { return }
+  if status < 0 {
+    for (pending, _) in checks {
+      ignore(pending.finish(now, Inconclusive))
+    }
+    checks.clear()
+  } else if milliseconds() >= deadline {
+    ignore(checks.remove(0))
+    let evidence : @dhcp.Evidence = if status == 0 { Silent } else { Inconclusive }
+    transmit(now, check.finish(now, evidence))
+  }
+}
+
+///|
 #export_name("dhcp_receive")
 pub fn dhcp_receive(
   now : UInt64,
   input : Frame,
   size : Int32,
-  output : Frame,
-) -> Int32 {
+) -> Unit {
   guard size is (282..<=1514) && address_service.val is Some(engine) else {
-    return 0
+    return
   }
   let data = frame_bytes(input, size)
-  // listen_port accepts only this designated virt NIC in the opt-in build.
-  guard engine.ethernet(now, b"\x52\x54\x00\x00\x03\x01", data[:])
-    is Some(reply) &&
-    reply.length() <= 1514 else {
-    return 0
-  }
-  ignore(write_frame(output, reply, reply.length().to_uint64()))
-  reply.length()
+  transmit(now, engine.begin_ethernet(now, device, data[:]))
 }
 
 ///|
 #export_name("dhcp_stop")
 pub fn dhcp_stop() -> Unit {
+  checks.clear()
   if address_service.val is Some(engine) {
     engine.stop()
     address_service.val = None

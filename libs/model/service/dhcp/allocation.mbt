@@ -15,7 +15,12 @@ fn Proposal::seconds(self : Proposal, now : UInt64) -> UInt32 {
 ///|
 /// An address is exclusive as soon as the offer is made. A client can
 /// hold just one offer, even if it retries with a different transaction.
-fn Engine::discover(self : Engine, req : Request, key : Client) -> Reply? {
+fn Engine::discover(
+  self : Engine,
+  req : Request,
+  key : Client,
+  checks : Int32,
+) -> Action {
   let store = self.store
   let seconds = self.pool.duration(req.lease_seconds)
   let proposal : Proposal = {
@@ -26,23 +31,33 @@ fn Engine::discover(self : Engine, req : Request, key : Client) -> Reply? {
     hostname: req.hostname,
   }
   for row in store.slots {
+    // A repeated DISCOVER cannot collect an unchecked offer or reserve
+    // a second address by changing the transaction ID.
+    if row.state is Checking(p, _) && p.client == key {
+      return Done(None)
+    }
     if self.pool.contains(row.address) &&
       row.belongs_to(key) &&
       self.eligible(req.chaddr, row.address) {
       // The guard second reserves the address but is never a lease.
       if row.state is Assigned(lease, _, _) && lease.expires_at <= store.now {
-        return None
+        return Done(None)
       }
       if row.proposal() is Some(p) && p.xid == req.xid {
-        return Some(offer(row.address, p.seconds(store.now)))
+        return Done(
+          self.pending(req, Some(offer(row.address, p.seconds(store.now)))),
+        )
       }
       // A delayed copy of the original DISCOVER can arrive after the
       // ACK. Replaying the pair must not create a second transaction.
       if row.state is Assigned(lease, Some(r), _) &&
         r.phase == Selecting &&
         r.xid == req.xid {
-        return Some(
-          offer(row.address, (lease.expires_at - store.now).to_uint()),
+        return Done(
+          self.pending(
+            req,
+            Some(offer(row.address, (lease.expires_at - store.now).to_uint())),
+          ),
         )
       }
       // RFC 2131 §4.3.1. A new transaction without option 51 keeps the
@@ -60,19 +75,46 @@ fn Engine::discover(self : Engine, req : Request, key : Client) -> Reply? {
       row.state = match row.state {
         Assigned(lease, receipt, _) => Assigned(lease, receipt, Some(proposal))
         Pending(_) => Pending(proposal)
-        Quarantined(_) | Held(_) => continue
+        Checking(_, _) | Quarantined(_) | Held(_) => continue
       }
       store.record(Offered(row.address))
-      return Some(offer(row.address, proposal.seconds(store.now)))
+      return Done(
+        self.pending(req, Some(offer(row.address, proposal.seconds(store.now)))),
+      )
     }
   }
-  guard self.next_free(req) is Some(address) &&
-    store.insert(address, Pending(proposal)) else {
+  self.candidate(req, proposal, checks)
+}
+
+///|
+fn Engine::candidate(
+  self : Engine,
+  req : Request,
+  proposal : Proposal,
+  checks : Int32,
+) -> Action {
+  let store = self.store
+  let state : Occupancy = if checks > 0 {
+    Checking({ ..proposal, expires_at: store.now + 2UL, }, store.revision + 1UL)
+  } else {
+    Pending(proposal)
+  }
+  guard self.next_free(req) is Some(address) && store.insert(address, state) else {
     store.record(Exhausted)
-    return None
+    return Done(None)
+  }
+  if checks > 0 {
+    store.record(Checking(address))
+    return Check({
+      engine: self,
+      request: req,
+      address,
+      token: store.revision,
+      remaining: checks - 1,
+    })
   }
   store.record(Offered(address))
-  Some(offer(address, seconds))
+  Done(self.pending(req, Some(offer(address, proposal.seconds(store.now)))))
 }
 
 ///|
@@ -80,12 +122,16 @@ fn Engine::discover(self : Engine, req : Request, key : Client) -> Reply? {
 /// An existing lease is still valid until release, decline or expiry.
 fn Store::withdraw(self : Store, key : Client, xid : UInt32) -> Unit {
   self.slots.retain(row => {
+    if row.state is Checking(p, _) && p.client == key && p.xid == xid {
+      self.record(Withdrawn(row.address))
+      return false
+    }
     guard row.proposal() is Some(p) && p.client == key && p.xid == xid else {
       return true
     }
     self.record(Withdrawn(row.address))
     match row.state {
-      Pending(_) => false
+      Pending(_) | Checking(_, _) => false
       Assigned(lease, receipt, _) => {
         row.state = Assigned(lease, receipt, None)
         true

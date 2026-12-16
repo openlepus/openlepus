@@ -38,11 +38,11 @@ The [lease engine](../libs/model/service/dhcp/) accepts a scope, a bounded store
 
 The [Linux worker](../apps/network/internal/dhcpd/) runs in the foreground on the wired LAN. The controller supplies the device, range and reservations. The worker signals ownership after acquiring the exclusive LAN lock, interface-bound UDP port 67 and a send-only Ethernet transport. The controller checks the child's PID. DNS and management can start while the worker verifies its lease archive. A DHCP-only repair leaves the DNS worker running.
 
-One cancellable UDP receive, one transition, one atomic publication and at most one nonblocking reply run in order. A lost datagram can be retried. An oversized or malformed request receives no answer. MoonBit owns the lock, readiness notification and [IPv4 and UDP framing](../libs/model/service/dhcp/datagram.mbt), including the IPv4 header checksum.
+One UDP reader and a bounded set of [address observers](#checking-a-new-address) hand events to a single writer without a buffered queue. The writer serializes each transition, checkpoint and optional nonblocking reply. A lost datagram can be retried. An oversized or malformed request receives no answer. MoonBit owns the lock, readiness notification and [IPv4 and UDP framing](../libs/model/service/dhcp/datagram.mbt), including the IPv4 header checksum.
 
 The async UDP listener binds before exposing its descriptor. The [MoonBit Linux adapter](../apps/network/internal/dhcpd/link.mbt) uses libc FFI to [restrict ingress to the LAN](https://man7.org/linux/man-pages/man7/socket.7.html) and discard datagrams queued during binding. Its send-only [packet socket](https://man7.org/linux/man-pages/man7/packet.7.html) can deliver unicast directly to the client MAC before the client can answer ARP. This prototype needs privileged Linux socket access. It leaves the neighbour table unchanged.
 
-The worker owns both descriptors. Each FFI call borrows its buffers until it returns. The adapter targets Linux x86-64 and little-endian ARM64. Its [layout test](../apps/network/internal/dhcpd/link_wbtest.mbt) checks the 20-byte `sockaddr_ll` against a fixed vector, including native byte order for the interface index and network byte order for the EtherType. Check the target headers for socket flags, type widths and field offsets before adding another ABI.
+The worker owns the UDP and Ethernet descriptors. Each observer closes its temporary socket on completion or cancellation. Each FFI call borrows its buffers until it returns. The adapter targets Linux x86-64 and little-endian ARM64. Its [layout test](../apps/network/internal/dhcpd/link_wbtest.mbt) checks the 20-byte `sockaddr_ll` against a fixed vector, including native byte order for the interface index and network byte order for the EtherType. Check the target headers for socket flags, type widths and field offsets before adding another ABI.
 
 ### Lease recovery and reservations
 
@@ -74,6 +74,23 @@ A rollback can restore a reservation whose address was leased to someone else du
 For a controlled return to dnsmasq, release outstanding leases or let the old commitments expire before switching. Use a separate link and fresh disposable media for independent comparisons. Neither provider imports the other's dynamic records. A direct Linux boot retaining confirmed settings passes existing reservations to the wired dnsmasq role as [static entries](https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html). The editor allows keeping or removing them. Creating or changing a reservation requires the MoonBit worker. This fallback does not transfer active leases.
 
 The firmware recovery pool starts empty, rejects imported bindings and leaves Linux settings untouched. The standard Web Rescue image still uses its fixed address.
+
+### Checking a new address
+
+On a directly attached LAN, the optional [Linux worker](../apps/network/internal/dhcpd/worker.mbt) and [recovery server](../apps/rescue/server/dhcp.mbt) share the same [allocation check](../libs/model/service/dhcp/conflict.mbt). A new candidate occupies one pool slot before the server sends one ARP request. It cannot be selected or simultaneously offered to another client. The 60-second offer starts only after the check. A valid binding, renewal or retry of a current offer can proceed without another wait.
+
+| Observation | Result |
+| --- | --- |
+| Matching reply for the candidate, addressed to this server with consistent link and ARP identities | Quarantine the address for 600 seconds as for a valid DECLINE. Try another eligible address, up to four candidates per DISCOVER. A reserved client cannot switch to another address. |
+| Successful send and no matching reply through the 100 ms observation window | Offer the candidate if the engine, check token and allocation are still current. |
+| Failed I/O, exhausted observation budget or no capacity | Withdraw the pending check and make no offer. The client can retry. An expired or retired check cannot authorize a new allocation. |
+
+The nominal observation budget is at most 400 ms per DISCOVER, plus scheduling, storage and delivery. Each checking slot expires at its starting whole second plus two, independently of the observation deadline. Checking temporarily reduces availability without increasing the offer count. The existing `declined` count includes both kinds of quarantined address. The engine drops checks on stop or pool replacement. An observed conflict survives a Linux restart through the existing quarantine record. The recovery server has no durable lease store.
+
+- **Linux** runs up to four [observers](../apps/network/internal/dhcpd/conflict.mbt), each with one temporary ARP socket bound to the LAN. They read at 5 ms and again after 95 ms, with a total limit of 32 frames each. The single writer checkpoints a conflict before starting an alternative. A full set of observers defers new allocations to client retries while the writer can still handle renewals. UDP buffering and disk sync can still delay delivery.
+- **Web Rescue** tracks up to four checks in the existing [firmware pump](../platform/efi/rescue/network.c). Timing starts after transmit completes. The pump inspects a reply before passing the same frame to lwIP. An empty receive queue and no known link loss are required to count silence. A busy queue at the deadline abandons the check. The fixed-address browser path remains available if the pool is full.
+
+Silence is weak evidence. A sleeping host, loss or a delayed reply can hide a conflict. ARP has no transaction ID and a stale reply can also exclude a free address. Retain [client checks and DECLINE](protocols.md#directly-attached-dhcpv4-clients). See the [isolated measurements](provider-review.md#address-check-follow-up) before comparing latency or changing providers.
 
 ### DHCP in firmware
 
