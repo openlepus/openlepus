@@ -69,6 +69,7 @@ test "only the current controller can authorize a change or an unexpired trial" 
     online: false,
     evidence: None,
     leases: [],
+    dhcp: None,
     settings: @model.Settings::initial(),
     deadline: 0,
     trial_id: None,

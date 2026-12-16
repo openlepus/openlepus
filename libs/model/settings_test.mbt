@@ -10,6 +10,7 @@ fn routed_plan() -> @model.Settings {
     lan_prefix: 23,
     first: "172.22.8.255",
     last: "172.22.9.0",
+    reservations: [],
     allow_http: false,
   }
 }

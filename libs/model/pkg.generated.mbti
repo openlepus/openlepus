@@ -7,6 +7,8 @@ import {
 }
 
 // Values
+pub const MAX_RESERVATIONS : Int32 = 32
+
 pub const NETWORK_TRIAL_SECONDS : Int32 = 30
 
 pub const RESET_CONFIRMATION : String = "RESET"
@@ -37,6 +39,13 @@ pub(all) suberror StatusError {
 }
 
 // Types and methods
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct AddressReservation {
+  mac : String
+  address : String
+}
+pub impl @json.FromJson for AddressReservation
+
 #derive(Eq, @debug.Debug)
 pub(all) enum AdminAction {
   Configure(NetworkKind, TrialAction)
@@ -85,6 +94,12 @@ pub fn Confirmation::matches(Self, String?, Int32) -> Bool
 pub(all) enum ControllerState {
   Current
   Stale
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct DhcpStatus {
+  storage : LeaseStorage
+  pool : PoolOccupancy?
 }
 
 #derive(Eq, @debug.Debug)
@@ -144,6 +159,15 @@ pub(all) enum LeaseLifetime {
 }
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum LeaseStorage {
+  Loading
+  Ready
+  ReadOnly
+  Invalid
+  Failed
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) enum Maintenance {
   Idle
   Receiving
@@ -197,6 +221,7 @@ pub(all) struct NetworkSample {
   online : Bool
   evidence : NetworkEvidence?
   leases : Array[Lease]
+  dhcp : DhcpStatus?
   settings : Settings
   deadline : Int32
   trial_id : String?
@@ -209,6 +234,16 @@ pub(all) enum NetworkService {
   ManagementProxy
   Forwarding
   AccessPoint
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct PoolOccupancy {
+  offered : Int32
+  bound : Int32
+  declined : Int32
+  held : Int32
+  available : Int32
+  total : Int32
 }
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
@@ -257,7 +292,7 @@ pub(all) struct ServiceStatus {
   repairs : UInt64
 }
 
-#derive(Eq, @debug.Debug, @json.ToJson)
+#derive(Eq, @debug.Debug)
 pub(all) struct Settings {
   wan_mode : WanMode
   wan : String
@@ -268,6 +303,7 @@ pub(all) struct Settings {
   lan_prefix : Int32
   first : String
   last : String
+  reservations : Array[AddressReservation]
   allow_http : Bool
 }
 pub fn Settings::decode(String) -> Self raise
@@ -275,10 +311,13 @@ pub fn Settings::encode(Self) -> String
 pub fn Settings::initial() -> Self
 pub fn Settings::initial_uplink(Self) -> Uplink
 pub fn Settings::lease(Self, IPv4Interface, gateway~ : String, resolver~ : String, expires_at~ : UInt64, wireless~ : IPv4Interface?) -> Uplink?
-pub fn Settings::lease_conflict(Self, Array[Lease], UInt64?) -> Bool
+pub fn Settings::lease_conflict(Self, Array[Lease], UInt64?, existing? : Array[AddressReservation]) -> Bool
 pub fn Settings::port(Self, InterfaceRole) -> IPv4Interface
 pub fn Settings::problem(Self, wireless? : IPv4Interface?, rollback_lan? : String?) -> SettingsProblem?
+pub fn Settings::protects(Self, String, String?, existing? : Array[AddressReservation]) -> Bool
+pub fn Settings::retains_reservations(Self, Self) -> Bool
 pub impl @json.FromJson for Settings
+pub impl @json.ToJson for Settings
 
 #derive(Eq, @debug.Debug)
 pub(all) enum SettingsProblem {
@@ -292,6 +331,11 @@ pub(all) enum SettingsProblem {
   PoolSubnet
   PoolOrder
   PoolConflict
+  ReservationInvalid
+  ReservationDuplicate
+  ReservationLimit
+  ReservationUnavailable
+  ReservationConflict
   SsidInvalid
   PasswordInvalid
 }

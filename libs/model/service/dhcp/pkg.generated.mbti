@@ -49,9 +49,9 @@ type Engine
 pub fn Engine::current(Self) -> Bool
 pub fn Engine::ethernet(Self, UInt64, Bytes, BytesView) -> Bytes?
 pub fn Engine::receive(Self, UInt64, Request) -> Reply?
-pub fn Engine::replace(Self, Pool, UInt64) -> Self?
+pub fn Engine::replace(Self, Pool, UInt64, reservations? : Array[Reservation]) -> Self?
 pub fn Engine::snapshot(Self) -> Snapshot?
-pub fn Engine::start(Store, Pool, UInt64) -> Self?
+pub fn Engine::start(Store, Pool, UInt64, reservations? : Array[Reservation]) -> Self?
 pub fn Engine::stop(Self) -> Unit
 pub fn Engine::tick(Self, UInt64) -> Bool
 
@@ -132,6 +132,12 @@ pub(all) struct Request {
   lease_seconds : UInt32?
   parameters : Bytes?
   hostname : Bytes?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Reservation {
+  chaddr : Bytes
+  address : UInt32
 }
 
 #derive(Eq, @debug.Debug)

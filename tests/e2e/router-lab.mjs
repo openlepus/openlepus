@@ -116,7 +116,9 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
     const disk = dir + "/state.img";
     if (onboard && !existsSync(disk)) execFileSync("cp", ["--sparse=always", images+"/factory.img", disk]);
     const readOnly = wired?.stateDisk === "read-only";
-    if (!onboard) {
+    if (!onboard && wired?.reuseState) {
+      assert(existsSync(disk), "missing state disk for a cold boot");
+    } else if (!onboard) {
       const seed = readOnly || wired?.seed ? ["-d", dir + "/seed"] : [];
       execFileSync("mkfs.ext4", ["-q", "-F", ...seed, disk, "24M"]);
     }

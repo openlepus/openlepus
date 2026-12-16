@@ -27,19 +27,19 @@ async test "empty, unreadable and retained wired lease tables have different evi
   let root = @fs.tmpdir(prefix="lease-evidence")
   defer @fs.remove(root, recursive=true)
   let state = State(root)
-  assert_eq(state.lease_table(), ([], None))
+  assert_eq(state.lease_table(), ([], None, None))
   let path = state.path(Leases)
   @fs.write_text(path, "")
-  assert_true(state.lease_table() is ([], Some(_)))
+  assert_true(state.lease_table() is ([], Some(_), None))
   @fs.write_text(path, "incomplete\n")
-  assert_eq(state.lease_table(), ([], None))
+  assert_eq(state.lease_table(), ([], None, None))
   let rows =
     #|1 02:00:00:00:00:AB 10.42.0.100 * *
     #|1 02:00:00:00:00:ab 10.42.0.100 retained *
     #|0 02:00:00:00:00:ab 10.42.0.101 * *
     #|oops 02:00:00:00:00:cd 10.42.0.102 other *
   @fs.write_text(path, rows)
-  let (leases, epoch) = state.lease_table()
+  let (leases, epoch, _) = state.lease_table()
   assert_eq(leases.length(), 3)
   assert_eq(leases[0].mac, "02:00:00:00:00:ab")
   assert_eq(leases[0].name, "retained")
@@ -50,7 +50,7 @@ async test "empty, unreadable and retained wired lease tables have different evi
   @fs.write_text(
     path, "100 02:00:00:00:00:ab 10.42.0.100 peer 0102 70656572 99\n#declined 10.42.0.101 600\n#held 10.42.0.102 900\n",
   )
-  let (active, now) = state.lease_table()
+  let (active, now, _) = state.lease_table()
   assert_true(now is Some(_))
   assert_eq(active, [
     {

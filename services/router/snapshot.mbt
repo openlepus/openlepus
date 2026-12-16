@@ -14,10 +14,18 @@ pub fn lease_path() -> String {
 }
 
 ///|
-fn parse_leases(lines : Array[String]) -> Array[@model.Lease] raise {
+fn parse_leases(
+  lines : Array[String],
+) -> (Array[@model.Lease], @model.PoolOccupancy?) raise {
   let leases : Array[@model.Lease] = []
   let rows : Map[(String, String), Int32] = Map([])
+  let mut pool = None
   for line in lines {
+    if line.has_prefix("#pool ") {
+      guard pool is None else { fail("duplicate pool summary") }
+      pool = Some(pool_summary(line))
+      continue
+    }
     // Old addresses and quarantines prevent reuse without adding clients.
     if line.is_blank() ||
       line.has_prefix("#declined ") ||
@@ -47,7 +55,7 @@ fn parse_leases(lines : Array[String]) -> Array[@model.Lease] raise {
       leases.push(lease)
     }
   }
-  leases
+  (leases, pool)
 }
 
 ///|
@@ -58,48 +66,72 @@ fn conflicts(
   lines : Array[String],
   uptime : UInt64,
   epoch : UInt64,
+  existing~ : Array[@model.AddressReservation] = [],
 ) -> Bool raise {
   let reference = []
   for line in lines {
-    let (address, deadline) = match line.split(" ").to_array() {
-      ["#declined" | "#held", address, deadline] => (address, deadline)
+    let (address, deadline, mac) = match line.split(" ").to_array() {
+      ["#pool", ..] => {
+        reference.push(line)
+        continue
+      }
+      ["#declined" | "#held", address, deadline] => (address, deadline, None)
       ["#declined" | "#held", ..] => fail("incomplete address hold")
-      [_, _, address, _, _, _, deadline] => (address, deadline)
+      [_, raw, address, _, _, _, deadline] => {
+        guard @model.mac_address(raw) is Some(mac) else {
+          fail("invalid lease owner")
+        }
+        (address, deadline, Some(mac))
+      }
       _ => {
         reference.push(line)
         continue
       }
     }
-    if address == settings.lan &&
-      @string.parse_uint64(deadline, radix=10) >= uptime {
+    if @string.parse_uint64(deadline, radix=10) >= uptime &&
+      settings.protects(address.to_owned(), mac, existing~) {
       return true
     }
   }
-  settings.lease_conflict(parse_leases(reference), Some(epoch))
+  settings.lease_conflict(parse_leases(reference).0, Some(epoch), existing~)
 }
 
 ///|
 /// Read the authoritative table both on admission and after the owner
 /// has stopped DHCP. A lease can be granted while the request is queued.
 pub async fn lease_conflict(settings : @model.Settings) -> Bool {
+  let lines = @fs.read_lines(lease_path())
+  if native_dhcp() {
+    guard lines is [header, ..] && header.has_prefix("#pool ") else {
+      fail("unavailable DHCP table")
+    }
+  }
+  let existing = if settings.reservations.is_empty() {
+    []
+  } else {
+    live.active().settings.reservations
+  }
   conflicts(
     settings,
-    @fs.read_lines(lease_path()),
+    lines,
     @metrics.uptime_seconds(),
     @env.now() / 1000UL,
+    existing~,
   )
 }
 
 ///|
 /// A failed read is local to the lease display. Admission still uses the
 /// strict reader so an unreadable table cannot bypass a conflict check.
-async fn State::lease_table(self : State) -> (Array[@model.Lease], UInt64?) {
+async fn State::lease_table(
+  self : State,
+) -> (Array[@model.Lease], UInt64?, @model.PoolOccupancy?) {
   try {
-    let entries = parse_leases(@fs.read_lines(self.path(Leases)))
-    (entries, Some(@env.now() / 1000UL))
+    let (entries, pool) = parse_leases(@fs.read_lines(self.path(Leases)))
+    (entries, Some(@env.now() / 1000UL), pool)
   } catch {
     err if @async.is_being_cancelled() => raise err
-    _ => ([], None)
+    _ => ([], None, None)
   }
 }
 
@@ -148,7 +180,8 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
     err if @async.is_being_cancelled() => raise err
     _ => None
   }
-  let (leases, wired_dhcp_epoch) = live.lease_table()
+  let (leases, wired_dhcp_epoch, pool) = live.lease_table()
+  let dhcp = if native_dhcp() { Some(live.dhcp_status(pool)) } else { None }
   let health = live.health()
   let sampled_at = @metrics.uptime_seconds()
   let active = uplink
@@ -200,6 +233,7 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
     evidence.gateway(target, evidence.sampled_at).0 == Reply,
     evidence: Some(evidence),
     leases,
+    dhcp,
     settings,
     deadline,
     trial_id,

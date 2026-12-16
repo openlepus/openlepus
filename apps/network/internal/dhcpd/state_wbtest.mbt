@@ -11,13 +11,35 @@ fn test_pool() -> @dhcp.Pool raise {
 }
 
 ///|
-async test "worker replacement retains opaque identities and quarantines on this boot only" {
+fn test_volume(root : String) -> Volume {
+  {
+    root,
+    boot: b"\x11\x22\x33\x44\x55\x66\x47\x88\x99\xaa\xbb\xcc\xdd\xee\xff\x00",
+    writable: true,
+  }
+}
+
+///|
+async fn restart(
+  volume : Volume,
+  pool : @dhcp.Pool,
+  now : UInt64,
+) -> @dhcp.Engine {
+  guard volume.recover(pool, now) is Ready(engine) else {
+    fail("expected writable LAN")
+  }
+  engine
+}
+
+///|
+async test "worker replacement retains opaque identities and quarantines without volatile state" {
   let root = @fs.tmpdir(prefix="worker-replace")
   defer @fs.remove(root, recursive=true)
   let path = root + "/leases"
   let pool = test_pool()
-  let store = recover(read_state(path), 10UL)
-  let engine = @dhcp.Engine::start(store, pool, 10UL).unwrap()
+  let disk = test_volume(root)
+  let engine = restart(disk, pool, 10UL)
+  let empty = engine.snapshot().unwrap()
   let id = b"\xff\x01\x00\x02"
   let peer : @dhcp.Request = {
     kind: Discover,
@@ -32,7 +54,13 @@ async test "worker replacement retains opaque identities and quarantines on this
     lease_seconds: Some(30U),
     parameters: None,
   }
+  let scratch = root + "/" + ARCHIVE + ".tmp"
+  @fs.write_text(scratch, "untouched")
   let offer = engine.receive(10UL, peer).unwrap()
+  let offered = engine.snapshot().unwrap()
+  assert_true(disk.checkpoint(root, empty, offered, 10UL))
+  assert_eq(@fs.read_text(path), "#pool 1 0 0 0 3 4\n")
+  assert_eq(@fs.read_text(scratch), "untouched")
   let select = {
     ..peer,
     kind: Request,
@@ -55,16 +83,18 @@ async test "worker replacement retains opaque identities and quarantines on this
   assert_eq(current.counts.bound, 1)
   assert_eq(current.counts.declined, 1)
   let body = table(current, 11UL, 100UL)
-  assert_true(body.has_prefix("129 02:00:00:00:00:ab 10.42.0.100 * ff010002 "))
-  replace(path, body)
-  // A partial staging file can never become the next owner's input.
-  @fs.write_text(path + ".tmp", "incomplete")
+  assert_true(
+    body.has_prefix(
+      "#pool 0 1 1 0 2 4\n129 02:00:00:00:00:ab 10.42.0.100 * * * 40\n",
+    ),
+  )
+  assert_true(disk.checkpoint(root, offered, current, 11UL))
+  assert_false(@fs.exists(scratch))
+  // A partial stage or damaged volatile table is never the next owner's input.
+  @fs.write_text(root + "/" + ARCHIVE + ".tmp", "incomplete")
+  @fs.write_text(path, "broken")
   engine.stop()
-  let replacement = @dhcp.Engine::start(
-    recover(read_state(path), 12UL),
-    pool,
-    12UL,
-  ).unwrap()
+  let replacement = restart(disk, pool, 12UL)
   let next = replacement.snapshot().unwrap()
   assert_eq(next.leases, current.leases)
   assert_eq(next.conflicts, current.conflicts)
@@ -72,13 +102,19 @@ async test "worker replacement retains opaque identities and quarantines on this
   ignore(replacement.tick(40UL))
   assert_eq(replacement.snapshot().unwrap().counts.bound, 1)
   assert_true(replacement.tick(41UL))
-  replace(path, table(replacement.snapshot().unwrap(), 41UL, 0UL))
-  assert_eq(read_state(path), "#declined 10.42.0.101 611\n")
+  let quarantined = replacement.snapshot().unwrap()
+  assert_true(disk.checkpoint(root, next, quarantined, 41UL))
+  assert_eq(
+    @fs.read_text(path),
+    "#pool 0 0 1 0 3 4\n#declined 10.42.0.101 611\n",
+  )
   ignore(replacement.tick(611UL))
   assert_eq(replacement.snapshot().unwrap().counts.declined, 1)
   assert_true(replacement.tick(612UL))
-  replace(path, table(replacement.snapshot().unwrap(), 612UL, 0UL))
-  assert_eq(read_state(path), "")
+  assert_true(
+    disk.checkpoint(root, quarantined, replacement.snapshot().unwrap(), 612UL),
+  )
+  assert_eq(@fs.read_text(path), "#pool 0 0 0 0 4 4\n")
 }
 
 ///|
@@ -87,9 +123,24 @@ async test "a move preserves the old deadline through rollback and a worker rest
   defer @fs.remove(root, recursive=true)
   let path = root + "/leases"
   let pool = test_pool()
-  let previous = "2100 02:00:00:00:00:ab 10.42.0.100 peer 0102 70656572 1210\n"
+  let disk = test_volume(root)
+  let original = restart(disk, pool, 10UL)
+  let previous = {
+    ..original.snapshot().unwrap(),
+    leases: [
+      {
+        address: pool.first,
+        chaddr: b"\x02\x00\x00\x00\x00\xab",
+        client_id: Some(b"\x01\x02"),
+        hostname: Some(b"peer"),
+        expires_at: 1210UL,
+      },
+    ],
+  }
+  disk.commit(previous, 10UL)
+  original.stop()
   let trial = { ..pool, first: pool.first + 1U, }
-  let owner = @dhcp.Engine::start(recover(previous, 10UL), trial, 10UL).unwrap()
+  let owner = restart(disk, trial, 10UL)
   let peer : @dhcp.Request = {
     kind: Discover,
     chaddr: b"\x02\x00\x00\x00\x00\xab",
@@ -117,11 +168,11 @@ async test "a move preserves the old deadline through rollback and a worker rest
   assert_eq(moved.leases[0].address, trial.first)
   assert_eq(moved.holds, [{ address: pool.first, expires_at: 1210UL, }])
   assert_eq(moved.conflicts, [])
-  replace(path, table(moved, 10UL, 900UL))
-  assert_true(read_state(path).has_suffix("\n#held 10.42.0.100 1210\n"))
+  assert_true(disk.checkpoint(root, previous, moved, 10UL))
+  assert_true(@fs.read_text(path).has_suffix("\n#held 10.42.0.100 1210\n"))
   owner.stop()
   // Restore the original range where the previous address is allocatable.
-  let restart = @dhcp.Engine::start(recover(read_state(path), 20UL), pool, 20UL).unwrap()
+  let restart = restart(disk, pool, 20UL)
   let restored = restart.snapshot().unwrap()
   assert_eq(restored.holds, moved.holds)
   assert_eq(restored.counts.bound, 1)
@@ -135,19 +186,17 @@ async test "a move preserves the old deadline through rollback and a worker rest
   assert_eq(freed.conflicts, restored.conflicts)
   assert_eq(freed.holds, [])
   assert_true(table_changed(restored, freed))
-  replace(path, table(freed, 1211UL, 2101UL))
-  assert_false(read_state(path).contains("#held"))
+  assert_true(disk.checkpoint(root, restored, freed, 1211UL))
+  assert_false(@fs.read_text(path).contains("#held"))
   restart.stop()
-  let next = @dhcp.Engine::start(
-    recover(read_state(path), 1212UL),
-    pool,
-    1212UL,
-  ).unwrap()
+  guard disk.recover(pool, 1212UL) is Ready(next) else {
+    fail("expected restart")
+  }
   assert_eq(next.receive(1212UL, rival).unwrap().yiaddr, pool.first)
 }
 
 ///|
-test "invalid ports and damaged or contradictory bindings fail before serving" {
+test "invalid ports and addresses fail before serving" {
   for input in ["", "0", "10.42.0.256", "10.42.00.1", "10.42.0.1 "] {
     assert_true(
       try {
@@ -158,31 +207,6 @@ test "invalid ports and damaged or contradictory bindings fail before serving" {
       },
     )
   }
-  let row = "1000 02:00:00:00:00:ab 10.42.0.100 peer 0102 70656572 610\n"
-  for
-    input in [
-      "incomplete",
-      row + row,
-      row + "#declined 10.42.0.100 110\n",
-      row + "#held 10.42.0.100 110\n",
-      "#declined 10.42.0.100 110\n#held 10.42.0.100 111\n",
-      "#held 10.42.0.100 110\n#held 10.42.0.100 111\n",
-      "#held 10.42.0.100 broken\n",
-      "#declined 10.42.0.200 broken\n",
-      "1000 0200000000ab 10.42.0.101 * * * 42\n",
-    ] {
-    assert_true(
-      try {
-        ignore(recover(input, 10UL))
-        false
-      } catch {
-        _ => true
-      },
-    )
-  }
-  let blocked = recover("#held 10.42.0.1 110\n", 10UL)
-  assert_true(@dhcp.Engine::start(blocked, test_pool(), 110UL) is None)
-  assert_true(@dhcp.Engine::start(blocked, test_pool(), 111UL) is Some(_))
   assert_true(
     try {
       ignore(config(["worker", "eth2"]))

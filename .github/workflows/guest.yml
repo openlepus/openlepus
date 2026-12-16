@@ -282,10 +282,15 @@ jobs:
           esac
           if [[ "$SUITE" != dhcp ]]; then
             OPENLEPUS_SERVICES=combined node --test tests/e2e/dhcp.test.mjs
+            OPENLEPUS_SERVICES=combined node --test --test-concurrency=1 tests/e2e/{lease-recovery,reservation-lease}.test.mjs
           fi
           for profile in "${profiles[@]}"; do
             export OPENLEPUS_SERVICES=$profile
             node --test tests/e2e/dhcp.test.mjs
+            node --test --test-concurrency=1 tests/e2e/{lease-recovery,reservation-lease}.test.mjs
+            if [[ "$profile" == dhcp ]]; then
+              node --test --test-name-pattern='wired guest reservations' tests/e2e/reservation-ui.test.mjs
+            fi
             node --test --test-name-pattern='WAN DHCP|interrupted network|service readiness|wired device' tests/e2e/routing.test.mjs
           done
       - name: Exercise the portable service on ARM64 Linux

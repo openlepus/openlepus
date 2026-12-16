@@ -160,9 +160,9 @@ function verify(scope, request, packet, type, lease = request) {
     for (const key of [51,58,59]) assert.equal(opts.get(key)?.length, 4);
     const seconds = lease.seconds ?? leaseSeconds;
     const granted = opts.get(51).readUInt32BE();
-    if (!reference && request.retry && type === ACK) {
-      // Replaying an ACK reports the remaining lifetime. The guest clock
-      // can cross a whole-second boundary even between adjacent packets.
+    if (!reference && type === ACK && (scope.durable || request.retry)) {
+      // Both the initial disk sync and a replay can cross a whole-second
+      // boundary. Keep the advertised lifetime inside the original grant.
       const elapsed = Math.ceil((performance.now() - lease.sentAt) / 1000);
       assert(seconds - elapsed <= granted && granted <= seconds);
     } else assert.equal(granted, reference ? Math.max(120, seconds) : seconds);

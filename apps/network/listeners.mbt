@@ -175,13 +175,14 @@ async fn Listeners::launch(
   self : Listeners,
   args : (@service.Role) -> Array[String] raise,
   repair~ : Bool = false,
+  reservations~ : Array[@model.AddressReservation] = [],
 ) -> Unit {
   self.start(
     repair~,
     launch=role => {
       if self.worker(role) is NativeDhcp {
         guard self.group is Some(group) else { fail("no DHCP owner") }
-        start_dhcp(group, args(role))
+        start_dhcp(group, args(role), reservations)
       } else {
         start_dns(args(role))
       }

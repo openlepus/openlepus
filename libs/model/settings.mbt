@@ -16,6 +16,11 @@ pub(all) enum SettingsProblem {
   PoolSubnet
   PoolOrder
   PoolConflict
+  ReservationInvalid
+  ReservationDuplicate
+  ReservationLimit
+  ReservationUnavailable
+  ReservationConflict
   SsidInvalid
   PasswordInvalid
 }
@@ -23,7 +28,7 @@ pub(all) enum SettingsProblem {
 ///|
 /// Only desired settings are durable. Preserve the static values for
 /// switching back from DHCP, independently of the current WAN lease.
-#derive(Eq, Debug, ToJson)
+#derive(Eq, Debug)
 pub(all) struct Settings {
   wan_mode : WanMode
   wan : String
@@ -34,6 +39,7 @@ pub(all) struct Settings {
   lan_prefix : Int32
   first : String
   last : String
+  reservations : Array[AddressReservation]
   allow_http : Bool
 }
 
@@ -49,6 +55,7 @@ pub fn Settings::initial() -> Settings {
     lan_prefix: 24,
     first: "10.42.0.100",
     last: "10.42.0.150",
+    reservations: [],
     allow_http: true,
   }
 }
@@ -115,7 +122,7 @@ pub fn Settings::problem(
     saved <= last {
     return Some(PoolConflict)
   }
-  None
+  check_reservations(self.reservations, first, last)
 }
 
 ///|
@@ -125,10 +132,33 @@ pub fn Settings::lease_conflict(
   self : Settings,
   leases : Array[Lease],
   epoch : UInt64?,
+  existing~ : Array[AddressReservation] = [],
 ) -> Bool {
   leases.any(lease => {
-    lease.address == self.lan && lease.lifetime(epoch) != Expired
+    self.protects(lease.address, Some(lease.mac), existing~) &&
+    lease.lifetime(epoch) != Expired
   })
+}
+
+///|
+/// Keep the existing ten-field format for plans without fixed addresses.
+pub impl @json.ToJson for Settings with fn to_json(self) {
+  let fields : Map[String, Json] = {
+    "wan_mode": @json.to_json(self.wan_mode),
+    "wan": self.wan,
+    "wan_prefix": self.wan_prefix,
+    "gateway": self.gateway,
+    "resolver": self.resolver,
+    "lan": self.lan,
+    "lan_prefix": self.lan_prefix,
+    "first": self.first,
+    "last": self.last,
+    "allow_http": self.allow_http,
+  }
+  if !self.reservations.is_empty() {
+    fields["reservations"] = @json.to_json(self.reservations)
+  }
+  Json::object(fields)
 }
 
 ///|
@@ -153,16 +183,28 @@ pub impl @json.FromJson for Settings with fn from_json(data, path) {
     allow,
     path=path.add_key("allow_http"),
   )
+  let reservations : Array[AddressReservation] = match
+    fields.get("reservations") {
+    None => []
+    Some(items) if fields.length() == 11 =>
+      @json.from_json(items, path=path.add_key("reservations"))
+    Some(_) => raise path.error("incomplete reservation plan")
+  }
   let wan_mode : WanMode = match (fields.length(), fields.get("wan_mode")) {
     (6 | 9, None) => Static
-    (10, Some(mode)) => @json.from_json(mode, path=path.add_key("wan_mode"))
+    (10 | 11, Some(mode)) =>
+      @json.from_json(mode, path=path.add_key("wan_mode"))
     _ => raise path.error("invalid WAN mode")
+  }
+  guard fields.length() != 11 || fields.contains("reservations") else {
+    raise path.error("unexpected setting")
   }
   let (wan_prefix, lan_prefix, resolver) = match (fields.length(), fields) {
     (6, _) => (24, 24, gateway)
     (
       9
-      | 10,
+      | 10
+      | 11,
       {
         "wan_prefix": upstream,
         "lan_prefix": downstream,
@@ -187,6 +229,7 @@ pub impl @json.FromJson for Settings with fn from_json(data, path) {
     lan_prefix,
     first,
     last,
+    reservations,
     allow_http,
   }
 }

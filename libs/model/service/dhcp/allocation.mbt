@@ -26,7 +26,9 @@ fn Engine::discover(self : Engine, req : Request, key : Client) -> Reply? {
     hostname: req.hostname,
   }
   for row in store.slots {
-    if self.pool.contains(row.address) && row.belongs_to(key) {
+    if self.pool.contains(row.address) &&
+      row.belongs_to(key) &&
+      self.eligible(req.chaddr, row.address) {
       // The guard second reserves the address but is never a lease.
       if row.state is Assigned(lease, _, _) && lease.expires_at <= store.now {
         return None
@@ -64,7 +66,7 @@ fn Engine::discover(self : Engine, req : Request, key : Client) -> Reply? {
       return Some(offer(row.address, proposal.seconds(store.now)))
     }
   }
-  guard store.next_free(self.pool, req.requested) is Some(address) &&
+  guard self.next_free(req) is Some(address) &&
     store.insert(address, Pending(proposal)) else {
     store.record(Exhausted)
     return None
@@ -132,13 +134,16 @@ fn Engine::request(self : Engine, req : Request, key : Client) -> Reply? {
       guard lease.expires_at > store.now else { return None }
       // Retransmit a lost ACK without turning a retry into a new lease.
       // Clients can reuse a renewal xid at T1.
-      if receipt is Some(r) &&
+      let retry = receipt is Some(r) &&
         r.phase == phase &&
         r.xid == req.xid &&
         (
           phase == Selecting ||
           store.now - r.at < (lease.expires_at - r.at) / 2UL
-        ) {
+        )
+      // A restored reservation can conflict with an unexpired trial
+      // binding. Honor its original deadline without extending it.
+      if retry || (phase != Selecting && !self.eligible(req.chaddr, address)) {
         return Some({
           kind: Ack,
           yiaddr: address,

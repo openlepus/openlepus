@@ -107,6 +107,20 @@ pub(all) enum Message {
   ShowAll
   LastKnown
   Pool(first~ : String, last~ : String)
+  LeaseStorage(@model.LeaseStorage)
+  LeaseStorageUnknown
+  PoolUsage(@model.PoolOccupancy)
+  PoolUnknown
+  PoolEmpty
+  AddressConflicts
+  Reservations
+  ReservationHelp
+  SavedReservations
+  ReservationMac
+  ReservationIp
+  AddReservation
+  RemoveReservation
+  ReservationField(label~ : String, index~ : Int32)
   Review(Editor)
   DeadlineShort(seconds~ : String)
   Loading
@@ -574,6 +588,85 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
     LastKnown => ("last_known", ("上次观测", "Last reading"))
     Pool(first~, last~) =>
       ("pool", ("地址池 \{first} – \{last}", "Pool \{first} – \{last}"))
+    LeaseStorage(Loading) =>
+      (
+        "leases_loading",
+        ("正在读取已保存的租约", "Loading saved leases…"),
+      )
+    LeaseStorage(Ready) =>
+      ("leases_ready", ("租约存储正常", "Lease storage ready"))
+    LeaseStorage(ReadOnly) =>
+      (
+        "leases_read_only",
+        ("租约存储为只读", "Lease storage is read-only."),
+      )
+    LeaseStorage(Invalid) =>
+      (
+        "leases_invalid",
+        ("已保存的租约无效", "Saved lease data is invalid."),
+      )
+    LeaseStorage(Failed) =>
+      ("leases_failed", ("租约存储故障", "Lease storage failed."))
+    LeaseStorageUnknown =>
+      (
+        "leases_unknown",
+        ("无法确认租约存储状态", "Lease storage status unknown"),
+      )
+    PoolUsage(p) =>
+      (
+        "pool_usage",
+        (
+          "可用 \{p.available} / \{p.total} · 已租用 \{p.bound} · 待确认 \{p.offered} · 冲突 \{p.declined} · 暂留 \{p.held}",
+          "\{p.available} of \{p.total} available · Leased \{p.bound} · Offered \{p.offered} · Declined \{p.declined} · Held \{p.held}",
+        ),
+      )
+    PoolUnknown =>
+      ("pool_unknown", ("地址池用量未知", "DHCP pool usage unknown"))
+    PoolEmpty =>
+      (
+        "pool_empty",
+        (
+          "DHCP 地址池已无可用地址。", "No free DHCP addresses remain.",
+        ),
+      )
+    AddressConflicts =>
+      (
+        "address_conflicts",
+        (
+          "检测到地址冲突，已暂停分配冲突地址。", "DHCP has temporarily blocked addresses reported in use.",
+        ),
+      )
+    Reservations => ("reservations", ("DHCP 地址预留", "DHCP reservations"))
+    ReservationHelp =>
+      (
+        "reservation_help",
+        (
+          "为设备的 MAC 地址指定地址池内的固定 IP。最多可预留 \{@model.MAX_RESERVATIONS} 个地址。",
+          "Assign a fixed IP from the pool to a device’s MAC address. Reserve up to \{@model.MAX_RESERVATIONS} addresses.",
+        ),
+      )
+    SavedReservations =>
+      (
+        "saved_reservations",
+        (
+          "当前 DHCP 服务仅支持保留或删除已保存的预留，不能新增或修改。",
+          "With this DHCP service, you can only keep or remove saved reservations. You can’t add or edit them.",
+        ),
+      )
+    ReservationMac => ("reservation_mac", ("MAC 地址", "MAC address"))
+    ReservationIp =>
+      ("reservation_ip", ("预留 IP 地址", "Reserved IP address"))
+    AddReservation =>
+      ("add_reservation", ("添加地址预留", "Add reservation"))
+    RemoveReservation => ("remove_reservation", ("删除", "Remove"))
+    ReservationField(label~, index~) =>
+      (
+        "reservation_field",
+        (
+          "\{label}，第 \{index} 条地址预留",
+          "\{label}, reservation \{index}",
+        ),
+      )
     NoLeases => ("no_leases", ("暂无有线租约", "No wired leases"))
     LeaseInfo =>
       (
@@ -707,6 +800,42 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
         "pool_conflict",
         (
           "地址池不能包含管理地址", "The DHCP pool cannot include the management address.",
+        ),
+      )
+    Problem(ReservationInvalid) =>
+      (
+        "reservation_invalid",
+        (
+          "请输入有效的设备 MAC 地址和地址池内的 IP 地址。", "Enter a valid device MAC address and an IP address in the DHCP pool.",
+        ),
+      )
+    Problem(ReservationDuplicate) =>
+      (
+        "reservation_duplicate",
+        (
+          "每条预留的 MAC 地址和 IP 地址都必须唯一。", "Use a different MAC address and IP address for each reservation.",
+        ),
+      )
+    Problem(ReservationLimit) =>
+      (
+        "reservation_limit",
+        (
+          "最多可预留 \{@model.MAX_RESERVATIONS} 个地址。",
+          "You can reserve up to \{@model.MAX_RESERVATIONS} addresses.",
+        ),
+      )
+    Problem(ReservationUnavailable) =>
+      (
+        "reservation_unavailable",
+        (
+          "当前无法更改 DHCP 地址预留。", "DHCP reservations cannot be changed right now.",
+        ),
+      )
+    Problem(ReservationConflict) =>
+      (
+        "reservation_conflict",
+        (
+          "管理地址或预留地址已被其他设备占用", "Another device is using the management or reserved address.",
         ),
       )
     Problem(SsidInvalid) =>

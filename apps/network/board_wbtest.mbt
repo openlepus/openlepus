@@ -81,6 +81,7 @@ fn alternative_settings() -> @model.Settings {
     lan_prefix: 23,
     first: "172.22.8.240",
     last: "172.22.8.249",
+    reservations: [],
     allow_http: false,
   }
 }

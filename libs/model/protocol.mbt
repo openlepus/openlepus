@@ -115,6 +115,8 @@ pub(all) struct NetworkSample {
   online : Bool
   evidence : NetworkEvidence?
   leases : Array[Lease]
+  /// The Linux MoonBit worker publishes pool capacity separately from clients.
+  dhcp : DhcpStatus?
   settings : Settings
   deadline : Int32
   trial_id : String?

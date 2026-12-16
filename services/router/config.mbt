@@ -82,8 +82,24 @@ pub async fn configure(
           is Some(problem) {
           return Invalid(problem)
         }
-        if lease_conflict(settings) {
-          return LeaseConflict
+        if !native_dhcp() && !settings.retains_reservations(active) {
+          return Invalid(ReservationUnavailable)
+        }
+        if native_dhcp() &&
+          settings.reservations != active.reservations &&
+          live.lease_storage() != Ready {
+          return StorageUnavailable
+        }
+        let conflict = lease_conflict(settings) catch {
+          err if @async.is_being_cancelled() => raise err
+          _ => return StorageUnavailable
+        }
+        if conflict {
+          return if settings.reservations.is_empty() {
+            LeaseConflict
+          } else {
+            Invalid(ReservationConflict)
+          }
         }
         guard generation is Some(owner) else { return ControllerUnavailable }
         wired.submit(settings, owner)

@@ -193,6 +193,42 @@ fn network_rules() -> Array[Rule] {
 fn form_rules() -> Array[Rule] {
   [
     Style(".settings", [Display(Grid), Gap(Px(4)), Padding(Spacing([10, 0]))]),
+    Style("#dhcp-status,#reservations", [
+      Display(Grid),
+      Gap(Px(5)),
+      MinWidth(Px(0)),
+      OverflowWrap("anywhere"),
+    ]),
+    Style("#dhcp-status,#reservations>span", [
+      FontSize(Px(13)),
+      Color(Token(Sub)),
+    ]),
+    Style(
+      "#dhcp-status[data-state=absent],#dhcp-status span:empty,#reservations[data-state=absent]",
+      [Display(None)],
+    ),
+    Style("#lease-storage:not([data-state=ready]),#pool-conflict,#pool-empty", [
+      Color(Token(Warn)),
+    ]),
+    Style("#reservations", [BorderTop(DIVIDER), PaddingTop(Px(12)), Gap(Px(8))]),
+    Style("#reservation-list", [ListStyle("none"), Padding(Px(0))]),
+    Style("#reservation-list:empty", [Display(None)]),
+    Style("#reservations[data-state=saved] #add-reservation", [Display(None)]),
+    Style("#reservation-list li", [
+      Padding(Spacing([6, 0])),
+      BorderBottom(DIVIDER),
+    ]),
+    Style("#reservation-list .fields", [
+      GridTemplateColumns("repeat(auto-fit,minmax(min(100%,180px),1fr))"),
+    ]),
+    Style("#reservation-list button:enabled", [
+      Color(Token(Warn)),
+      Background(Token(Page)),
+    ]),
+    Style("#add-reservation:enabled", [
+      Color(Token(Accent)),
+      Background(Token(Soft)),
+    ]),
     Style(".settings>.row,.radio-meta", [
       FlexWrap("wrap"),
       Gap(Spacing([2, 12])),
