@@ -216,13 +216,14 @@ export async function openDhcp(t, path, scope) {
     return transmit({xid:++serial, ...fields, client, type, sentAt:performance.now()});
   }
   async function reply(req, type, lease) {
-    return verify(scope, req, await receive(67), type, lease);
+    const packet = await receive(67, scope.timeout);
+    return verify(scope, req, packet, type, lease);
   }
   async function resolve(client, address) {
     active.set(address.readUInt32BE(), client);
     socket.write(Buffer.from([0,0,0,42, ...broadcast, ...client.mac, 8,6, 0,1,8,0,6,4,0,1,
       ...client.mac, ...address, ...Buffer.alloc(6), ...server]));
-    const arp = await receive(0);
+    const arp = await receive(0, scope.timeout);
     assert.deepEqual(arp.target, address);
     assert.deepEqual(arp.data, mac);
   }
@@ -233,7 +234,9 @@ export async function openDhcp(t, path, scope) {
     const request = send(client, REQUEST, {...discover, requested, selected:server});
     const address = await reply(request, ACK);
     await resolve(client, address);
-    return {address, ms:performance.now() - start, request};
+    const ms = performance.now() - start;
+    if (scope.timeout) assert(ms < scope.timeout, "lease exchange took " + ms + " ms");
+    return {address, ms, request};
   }
   async function dns(client, address, query) {
     socket.write(datagram(query, client, address, mac, server, true));
@@ -246,7 +249,7 @@ export async function openDhcp(t, path, scope) {
     async batch(requests, type) {
       const results = new Map();
       while (results.size < requests.length) {
-        const packet = await receive(67);
+        const packet = await receive(67, scope.timeout);
         const req = requests.find(r => r.xid === packet.data.readUInt32BE(4));
         assert(req && !results.has(req), "unexpected or duplicate transaction");
         results.set(req, verify(scope, req, packet, type));

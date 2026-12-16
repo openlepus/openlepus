@@ -208,6 +208,19 @@ With both flags enabled, the EFI application injects a request into its own inst
 
 Allow at most 4 KiB additional space in each EFI file and U-Boot binary, one 4 KiB PE image page, 256 more tracked heap bytes and one UDP control block for this probe. Report allocator peaks against separate 64 KiB limits for the MoonBit runtime and lwIP heap. Record TCP and UDP control blocks separately. These figures exclude driver storage, EFI allocator overhead and other static buffers. The counters are test instrumentation. Reassess all limits for each real protocol and confirm them on physical hardware before relying on them.
 
+### DHCP in Web Rescue
+
+The standalone `tools/service-probe.sh rescue` run also builds two opt-in variants with `OPENLEPUS_RESCUE_DHCP=1`. The normal diagnostic image still uses only its fixed address. Keep the UDP probe off for DHCP. Use one dedicated virt NIC with MAC `52:54:00:00:03:01` on an isolated Unix stream. Never connect this experiment to an existing LAN or a QEMU user network.
+
+The [firmware test](../tests/e2e/rescue-dhcp.test.mjs) boots the actual EFI application. The server at `10.0.2.15/24` can give out `10.0.2.32` through `10.0.2.35` for up to 60 seconds. No default route or DNS server is advertised. Check the following paths separately.
+
+- Replay the [Linux DHCP cases](../tests/e2e/dhcp-cases.mjs) on the recovery link. Exercise three simultaneous renewals and check the two-second exchange budget. Cold boot with no disk and again with damaged read-only media. Verify that neither test starts Linux on the server.
+- An [ARM64 client](../apps/network/rescue_client.mbt) runs udhcpc, checks the options and opens HTTP from its leased address. A [loopback bridge](../tests/e2e/rescue-browser.mjs) carries requests for known diagnostic routes over the client console. Chrome checks both languages, a fresh event and the next heartbeat on the same stream. Keep page and first-event times under three seconds and heartbeat intervals under ten seconds.
+- Scan a separate 145 MiB read-only image. Begin renewal after Chrome observes the busy state. After the ACK, verify by QMP that disk reads have started and the scan is still incomplete. Verify the result and the next heartbeat.
+- With DHCP disabled or all four addresses still occupied after disconnect, require a failed lease attempt before explicitly setting `10.0.2.20/24`. Repeat the browser checks. Do not switch to a static address in a lease test.
+
+Compare matched images without instrumentation. Allow an additional 32 KiB each for EFI and U-Boot files and 40 KiB for the loaded PE image. Check the tracked runtime and lwIP heaps independently against 64 KiB each. The adapter reuses the two SNP buffers, adds no static frame or UDP control block and handles at most one incoming frame and one DHCP reply per pass. The installation upload window remains 128 KiB. Use separate disposable media for installation and repair.
+
 ### Compare LAN roles
 
 After [building the guests](#build-the-guests), run the standard routing suite for the combined default. Compare the [provider profiles](service-providers.md) with independent clients. The [four-address fixture](../tests/e2e/dhcp-cases.mjs) uses a private QEMU link, a fresh disk and a single DHCP server. Measure from DISCOVER through ACK and successful ARP. The [controller cases](../tests/e2e/controller.mjs) sample the LAN providers' proportional set size (PSS) at the first verified lease and local DNS readiness. Count a shared process only once.

@@ -23,6 +23,7 @@ pub(all) enum Signal {
   Reload
   Terminate
   Kill
+  User1
   Pause
   Resume
 }

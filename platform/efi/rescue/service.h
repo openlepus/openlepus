@@ -2,6 +2,13 @@
 #include <efi.h>
 #include <lwip/ip_addr.h>
 
+#ifdef OPENLEPUS_RESCUE_DHCP
+int dhcp_start(UINT64 now);
+int dhcp_tick(UINT64 now);
+int dhcp_receive(UINT64 now, void *input, int size, void *output);
+int dhcp_stop(void);
+#endif
+
 #ifdef OPENLEPUS_RESCUE_PROBE
 int start_probe(const ip_addr_t *address);
 void poll_probe(void);

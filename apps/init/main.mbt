@@ -175,13 +175,19 @@ priv struct Boot {
 ///|
 fn lab_boot(role : String?, verify~ : Bool = verification_guest()) -> Boot {
   let program : Program = match role {
-    Some("probe-server" | "probe-client") if verify =>
+    Some("probe-server" | "probe-client" | "rescue-client") if verify =>
       Peer(Launch::single("/lab"))
     Some("client" | "upstream" | "lease") => Peer(Launch::single("/lab"))
     Some("router") => Router(Launch::single("/lab"))
     _ => Demo
   }
-  { program, manager: Launch::single("/router"), serial: Some(command), }
+  // The Rescue client owns the lab console while streaming HTTP responses.
+  let serial = if verify && role == Some("rescue-client") {
+    None
+  } else {
+    Some(command)
+  }
+  { program, manager: Launch::single("/router"), serial, }
 }
 
 ///|

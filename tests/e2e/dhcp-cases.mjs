@@ -49,6 +49,15 @@ export async function checkDhcp(t, path, scope) {
   await resolve(c, ipC);
   t.diagnostic("parallel type 255 and legacy clients, retransmission and unicast delivery");
 
+  const renewals = [[a,ip],[b,ipB],[c,ipC]];
+  const start = performance.now();
+  const renewed = await batch(renewals.map(([peer,ciaddr]) =>
+    send(peer, REQUEST, {ciaddr, unicast:true})), ACK);
+  const elapsed = performance.now() - start;
+  assert.deepEqual(renewed, [ip,ipB,ipC]);
+  if (scope.timeout) assert(elapsed < scope.timeout);
+  t.diagnostic("three concurrent renewals in " + elapsed.toFixed(1) + " ms");
+
   const sameMac = client(1,255);
   const short = reference ? {} : {seconds:8};
   const fourth = await bind(sameMac, {split:true, ...short});

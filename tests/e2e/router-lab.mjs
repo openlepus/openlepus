@@ -45,7 +45,7 @@ async function reportStartup(phases, wired) {
   await appendFile(process.env.GITHUB_STEP_SUMMARY, rows.join("\n") + "\n\n");
 }
 
-export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cpus = routerCpus, forwarding, onLine, wired, uplink, probePeer} = {}) {
+export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cpus = routerCpus, forwarding, onLine, wired, uplink, probePeer, rescueMode} = {}) {
   const onboard = role === "router" && firmware;
   if (wired) assert(role === "router" && !firmware && (!forwarding || (wired.layout && port === undefined)));
   if (wired?.layout === "providers") {
@@ -81,6 +81,13 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
       appendFileSync(image, readFileSync(buildPath("dhcp.cpio")));
       args[index] = image;
     }
+  }
+  const rescueClient = role === "rescue-client";
+  if (rescueClient) {
+    assert(!forwarding && !rescuePort && !wired && !uplink && port === undefined && radios === 0);
+    assert.deepEqual(links, [["lan", "03:02"]]);
+    assert(["dhcp", "static"].includes(rescueMode) && typeof onLine === "function");
+    args[args.indexOf("-append") + 1] += " OPENLEPUS_RESCUE_CLIENT=" + rescueMode;
   }
   if (role === "probe-server" || role === "probe-client") {
     assert(!forwarding && !rescuePort && port === undefined && links.length === 1);
@@ -145,12 +152,15 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
   }
   t.after(stop);
   const serial = createInterface({input: vm.stdout});
-  const lines = serial[Symbol.asyncIterator]();
+  // The Rescue client consumes its own multiplexed stream immediately.
+  // Do not queue a second copy of browser payloads for expect() or logs.
+  const lines = rescueClient ? undefined : serial[Symbol.asyncIterator]();
   const tail = [];
   serial.on("line", line => {
     // Timestamp receipt, independent of how far the test has read the serial queue.
     forwarding?.observe(role, line, performance.now());
     onLine?.(line);
+    if (rescueClient && line.startsWith("wr data ")) return;
     if (line === "init: ready pid=1") mark("pid1");
     if (startup && /^init: started pid=\d+$/.test(line)) managerStarts++;
     if (line.startsWith("OpenLepus OS  http://")) mark("http-listener");
@@ -161,6 +171,7 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
     tail.push(line);
   });
   async function read(pattern) {
+    assert(lines, "Rescue client uses onLine");
     // Independently scheduled boot tasks may report in either order.
     const pending = Array.isArray(pattern) ? [...pattern] : [pattern];
     for (;;) {

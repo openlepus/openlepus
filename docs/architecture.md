@@ -15,7 +15,7 @@ Choose capabilities per service. An EFI loader that boots a Linux recovery slot 
 | Service | Linux | UEFI Web Rescue |
 | --- | --- | --- |
 | Startup and supervision | PID 1 starts and reaps children. The network controller reconciles the active configuration. | The application owns callbacks and timers until exit. No child processes. |
-| LAN addresses | dnsmasq on each active subnet supplies leases, router and resolver. | Fixed address. No leases in the standard image. A recovery lease profile must use a bounded volatile pool and omit unavailable services. |
+| LAN addresses | dnsmasq serves each active subnet by default. The [MoonBit worker](service-providers.md) can serve the wired LAN. | Fixed address by default. The [optional DHCP profile](testing.md#dhcp-in-web-rescue) uses the same MoonBit engine with four volatile addresses and no gateway or resolver. |
 | DNS | Local records and upstream forwarding on the wired LAN. Local lab records on the simulated WLAN. | Direct address access. A recovery name must work locally without a WAN. No recursive service. |
 | WAN client, routes, filtering and Wi-Fi | Static or leased IPv4, kernel forwarding and packet policy. The simulated station runs only in the lab. | One recovery interface. No WAN, forwarding, radio management or simulated station. |
 | Administration and observation | Local HTTPS dashboard, WebSocket snapshots, network trials and service health. | HTTP diagnostics and server-sent events. No Linux dashboard session or settings trials. |

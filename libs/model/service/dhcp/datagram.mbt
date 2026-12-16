@@ -1,12 +1,9 @@
 ///|
-/// A packet socket supplies Ethernet framing only. Keep the wire format
-/// here so the Linux adapter only needs an interface, a MAC and bytes.
-fn ipv4_reply(server : UInt32, packet : @dhcp.Datagram) -> Bytes? {
-  let size = packet.payload.length()
-  guard packet.port == 68 &&
-    packet.mac.length() == 6 &&
-    size >= 240 &&
-    size <= 1472 else {
+/// Linux packet sockets and firmware SNP both need an IPv4 datagram
+/// without resolving an unconfigured client through ARP.
+pub fn Datagram::ipv4_reply(self : Datagram, server : UInt32) -> Bytes? {
+  let size = self.payload.length()
+  guard self.port == 68 && self.mac.length() == 6 && size >= 240 && size <= 1472 else {
     return None
   }
   let total = 28 + size
@@ -21,8 +18,8 @@ fn ipv4_reply(server : UInt32, packet : @dhcp.Datagram) -> Bytes? {
     0,
     (server >> 16).to_uint16(),
     server.to_uint16(),
-    (packet.address >> 16).to_uint16(),
-    packet.address.to_uint16(),
+    (self.address >> 16).to_uint16(),
+    self.address.to_uint16(),
   ]
   let mut sum = 0U
   for word in header {
@@ -37,9 +34,9 @@ fn ipv4_reply(server : UInt32, packet : @dhcp.Datagram) -> Bytes? {
     data.write_uint16_be(word)
   }
   data.write_uint16_be(67)
-  data.write_uint16_be(packet.port.to_uint16())
+  data.write_uint16_be(self.port.to_uint16())
   data.write_uint16_be((8 + size).to_uint16())
   data.write_uint16_be(0) // No optional UDP checksum on IPv4.
-  data.write_bytesview(packet.payload)
+  data.write_bytesview(self.payload)
   Some(data.to_bytes())
 }
