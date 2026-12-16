@@ -57,6 +57,7 @@ priv enum Record {
   WiredStorage
   WirelessStorage
   Leases
+  LeaseStorage
   Confirmed
 }
 
@@ -74,6 +75,7 @@ fn Record::name(self : Record) -> String {
     WiredStorage => "wired-storage"
     WirelessStorage => "wireless-storage"
     Leases => "leases"
+    LeaseStorage => "dhcp.storage"
     Confirmed => "confirmed"
   }
 }
@@ -220,6 +222,7 @@ async fn State::watcher(self : State) -> @fs.Watcher {
     WiredStorage,
     WirelessStorage,
     Leases,
+    LeaseStorage,
     Confirmed,
   ]
   @fs.Watcher(self.root, ignored_paths=path => {

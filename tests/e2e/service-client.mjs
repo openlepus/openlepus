@@ -19,7 +19,7 @@ export async function serviceLan(t, seed = false, layout) {
   const device = boot(t, dir, "router", [["wan","11:01"],["lan","12:01"]], undefined, {wired});
   await device.expect(/^routing ready wan=eth1 lan=eth0$/);
   const scope = {mac:Buffer.from("525400001201", "hex"), server, mask:Buffer.from([255,255,255,0]),
-    first, last, spare:Buffer.from([10,42,0,9]), leaseSeconds:3600, router:server, dns:server,
+    first, last, spare:Buffer.from([10,42,0,9]), leaseSeconds:3600, router:server, dns:server, durable:true,
     reference:servicesProfile !== "dhcp"};
   return {path:dir + "/lan", scope, device};
 }

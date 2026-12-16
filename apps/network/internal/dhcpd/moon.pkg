@@ -9,6 +9,9 @@ import {
   "moonbitlang/core/encoding/hex",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
+  "moonbitlang/core/hash/crc32",
+  "moonbitlang/core/json",
   "moonbitlang/core/string",
+  "openlepus/model",
   "openlepus/model/service/dhcp",
 }

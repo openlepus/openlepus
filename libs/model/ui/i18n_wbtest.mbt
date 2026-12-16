@@ -37,6 +37,11 @@ test "typed messages preserve literal values, external codes and both languages"
       (PoolSubnet, "pool_subnet"),
       (PoolOrder, "pool_order"),
       (PoolConflict, "pool_conflict"),
+      (ReservationInvalid, "reservation_invalid"),
+      (ReservationDuplicate, "reservation_duplicate"),
+      (ReservationLimit, "reservation_limit"),
+      (ReservationUnavailable, "reservation_unavailable"),
+      (ReservationConflict, "reservation_conflict"),
       (SsidInvalid, "ssid_invalid"),
       (PasswordInvalid, "password_invalid"),
     ] {

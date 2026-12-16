@@ -32,7 +32,7 @@ The local TXT transaction tests DNS on the specified interface. In the split pro
 
 The [lease engine](../libs/model/service/dhcp/) accepts a scope, a bounded store, an explicit pool and monotonic seconds. Use one store per attached link. A replacement fences the previous handle before it can commit another grant. Only active leases and quarantines survive a change of generation. A disconnected client can still hold a lease. Pool counts distinguish offers, bindings, quarantines and available slots. The last 32 changes accompany the snapshot. Take a new snapshot when the generation changes or the revision sequence has a gap.
 
-The [Linux worker](../apps/network/internal/dhcpd/) uses one foreground process on the wired LAN. The controller supplies the device and the already validated range. Startup requires the exclusive LAN lock, interface-bound UDP port 67, a send-only Ethernet transport and a valid lease table. The controller waits for a ready byte and verifies the child's PID. On a pool change it stops the old worker and checks address conflicts again before installing the new plan. A DHCP-only repair leaves the DNS worker running.
+The [Linux worker](../apps/network/internal/dhcpd/) runs in the foreground on the wired LAN. The controller supplies the device, range and reservations. The worker signals ownership after acquiring the exclusive LAN lock, interface-bound UDP port 67 and a send-only Ethernet transport. The controller checks the child's PID. DNS and management can start while the worker verifies its lease archive. A DHCP-only repair leaves the DNS worker running.
 
 One cancellable UDP receive, one transition, one atomic publication and at most one nonblocking reply run in order. A lost datagram can be retried. An oversized or malformed request receives no answer. MoonBit owns the lock, readiness notification and [IPv4 and UDP framing](../libs/model/service/dhcp/datagram.mbt), including the IPv4 header checksum.
 
@@ -40,13 +40,30 @@ The async UDP listener binds before exposing its descriptor. The [MoonBit Linux 
 
 The worker owns both descriptors. Each FFI call borrows its buffers until it returns. The adapter targets Linux x86-64 and little-endian ARM64. Its [layout test](../apps/network/internal/dhcpd/link_wbtest.mbt) checks the 20-byte `sockaddr_ll` against a fixed vector, including native byte order for the interface index and network byte order for the EtherType. Check the target headers for socket flags, type widths and field offsets before adding another ABI.
 
-The Linux store holds at most 4,096 rows including valid addresses outside the current range. Offers last 60 seconds. An eight-second minimum and one-hour maximum apply to requested leases. A matching DECLINE blocks the address for 600 seconds. The worker atomically replaces `/run/leases` before acknowledging an allocation. The first four columns expose expiry, MAC, address and display name. Private fields retain the exact identifier, hostname and boot-relative deadline. Quarantines have no client row. A malformed table prevents a new worker from serving. Replacing the manager leaves the worker and its state intact.
+### Lease recovery and reservations
+
+The Linux store holds at most 4,096 rows including addresses outside the current range. Offers last 60 seconds. Requested leases range from eight seconds to one hour. A matching DECLINE blocks the address for 600 seconds. These limits and the following recovery rules are OpenLepus policy.
+
+| Owner and file | Contents and recovery |
+| --- | --- |
+| Network controller · `/state/settings` | The confirmed pool and up to 32 distinct MAC and IPv4 pairs. A surviving `.prev` takes priority over an interrupted replacement. Older plans have no reservations. |
+| DHCP worker · `/state/dhcp-lan.v1` | [Versioned snapshot](../apps/network/internal/dhcpd/archive.mbt) of bindings, original client identifiers and hostnames, quarantines and old-address holds. The worker syncs the staged file, renames it over the primary and syncs the directory before acknowledging a changed grant. Offers stay in memory. |
+| DHCP worker · `/state/dhcp-lan.v1.initialized` | Records successful initialization before the first grant. A missing primary on an initialized disk suspends allocation. An interrupted `.tmp` never supersedes the primary. |
+| DHCP worker · `/run/leases` and `/run/dhcp.storage` | One atomic report contains the pool counts, visible leases, holds and boot deadlines. The separate storage record distinguishes loading, ready, read-only, invalid and failed. A worker reconstructs both from durable state. Its lock, PID and sockets last only for its lifetime. |
+
+The [volume adapter](../apps/network/internal/dhcpd/volume.mbt) pins the mounted ext4 directory. At maximum size, two archives occupy less than 14 MiB on the 24 MiB test disk. CRC-32 detects accidental damage. A complete disk rollback or loss of both files cannot be distinguished reliably from earlier or fresh media. The worker cannot establish continuity across that boundary.
+
+During recovery the worker checks every record before serving. On the same boot it keeps absolute boot-clock deadlines. The lab lacks a trusted clock across boots, so it subtracts only the time measured in the new boot from the last saved remaining lifetime. That can reserve an address longer than needed. A read-only store can report known bindings through expiry. Unverified state, a failed commit or a read-only volume suspends grants. Existing DNS and local management remain independent. A missing settings disk at initial boot still follows the [board startup policy](architecture.md).
 
 An address remains occupied through its final boot-clock second. Rounding down a request timestamp must never let another client take over early. A delayed shorter renewal cannot reduce an existing commitment. If a client moves to another pool, it might miss the ACK for its new address. Keep the old address unavailable until its original deadline, even across worker replacement and rollback. This hold consumes a table slot without adding a second visible lease or reporting a conflict.
 
-A trial pool must exclude both the proposed and the rollback management address. Check live leases, held addresses and quarantines before admission and again after the old worker stops.
+In the wired editor, reserve addresses within the pool. Each reservation requires a unicast MAC. The browser and device check duplicates and live leases. A trial pool must exclude the proposed and rollback management addresses. The controller rechecks leases, holds and quarantines after stopping the old worker. Only confirmation saves the trial. A client identifier still distinguishes different leases from one MAC.
 
-This store lasts one boot. For a controlled comparison use new disposable media and end the previous clients' leases before returning to the default. Omit the selector and boot the ordinary image. Never share this table with dnsmasq. Persistent recovery, reservations and a live handoff need separate qualification. The portable recovery scope starts empty and rejects imported bindings. The standard Web Rescue image still uses its fixed address.
+A rollback can restore a reservation whose address was leased to someone else during the trial. Hold that binding through its original deadline and limit renewal to the remaining time. Release or expiry makes the address eligible for its reserved owner. The pool report excludes idle reservations from dynamic availability. A lease by itself says nothing about the client's current connection.
+
+For a controlled return to dnsmasq, release outstanding leases or let the old commitments expire before switching. Use a separate link and fresh disposable media for independent comparisons. Neither provider imports the other's dynamic records. A direct Linux boot retaining confirmed settings passes existing reservations to the wired dnsmasq role as [static entries](https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html). The editor allows keeping or removing them. Creating or changing a reservation requires the MoonBit worker. This fallback does not transfer active leases.
+
+The firmware recovery pool starts empty, rejects imported bindings and leaves Linux settings untouched. The standard Web Rescue image still uses its fixed address.
 
 ### DHCP in firmware
 

@@ -228,7 +228,9 @@ After [building the guests](#build-the-guests), run the standard routing suite f
 ```sh
 for profile in combined split dhcp; do
   OPENLEPUS_SERVICES=$profile node --test tests/e2e/dhcp.test.mjs
+  OPENLEPUS_SERVICES=$profile node --test --test-concurrency=1 tests/e2e/{lease-recovery,reservation-lease}.test.mjs
 done
+OPENLEPUS_SERVICES=dhcp node --test --test-name-pattern='wired guest reservations' tests/e2e/reservation-ui.test.mjs
 for profile in split dhcp; do
   OPENLEPUS_SERVICES=$profile OPENLEPUS_TEST_MODE=quick \
     node --test --test-name-pattern='WAN DHCP|interrupted network|service readiness|wired device' tests/e2e/routing.test.mjs
@@ -236,6 +238,12 @@ done
 ```
 
 Omit `OPENLEPUS_TEST_MODE` for normal deadlines. The direct wired router always uses 30 seconds. The setting affects only the lab router and the direct wired test command line. It does not change the independent clients or installed firmware.
+
+The [cold boot comparison](../tests/e2e/lease-recovery.test.mjs) keeps the state disk, changes the vCPU count and requests the previous address. Measure the interval through ARP. When dnsmasq has no binding, the test waits 600 ms for silence before starting a fresh discovery. Report that wait separately. A second fixture fills 4,096 slots with one returning client and 4,095 long records. Verify local DNS during recovery and check the lifetime delivered to the returning client.
+
+The [wired trial](../tests/e2e/reservation-lease.test.mjs) hands the LAN from an ARM64 management client to independent DHCP peers during a pending removal. A client leases the address before rollback. Its original deadline limits renewal. After release, only the reserved MAC can obtain it. The [dashboard test](../tests/e2e/reservation-ui.test.mjs) uses two locales on the same router to confirm, roll back and remove a reservation.
+
+The [Linux and firmware transition](../tests/e2e/rescue-lease-recovery.test.mjs) in the Rescue probe stops each owner before starting its successor. Linux leaves a dynamic binding and an unused reservation. Firmware sees the state disk read-only and serves a different subnet. Compare the disk digest before and after Rescue, then boot Linux from that disk alone. Check the old address against a competing client before the original client's INIT-REBOOT request. Verify the reservation independently.
 
 Require exactly one owner per active role and subnet. Verify DHCP with DNS paused, a DNS restart with DHCP still running, lease service replacement with DNS still running, both dashboard languages, confirmation, expiry, interrupted trials, observer reconnect and WAN loss and return. Record [protocol differences](protocols.md#observed-differences) separately from availability. Restore the default by omitting `OPENLEPUS_SERVICES` on a fresh boot.
 

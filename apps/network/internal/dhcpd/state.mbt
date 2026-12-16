@@ -19,23 +19,6 @@ fn dotted(ip : UInt32) -> String {
 }
 
 ///|
-fn bytes_field(value : Bytes?) -> String {
-  match value {
-    Some(data) => @hex.encode(data)
-    None => "*"
-  }
-}
-
-///|
-fn read_field(value : StringView) -> Bytes? raise {
-  if value == "*" {
-    None
-  } else {
-    Some(@hex.decode(value))
-  }
-}
-
-///|
 fn label(host : Bytes?) -> String {
   guard host is Some(bytes) else { return "*" }
   let name = @utf8.decode_lossy(bytes)
@@ -51,20 +34,22 @@ fn label(host : Bytes?) -> String {
 
 ///|
 /// Publish one atomic /run file. Four display columns stay compatible with
-/// the router's lease reader. Private columns keep exact binary identities
-/// and boot-relative deadlines across worker replacement. Declined and
+/// the router's lease reader. Keep the original identifiers and raw names
+/// in the archive only. Column seven carries the boot deadline. Declined and
 /// previously assigned addresses stay protected without extra clients.
 fn table(snapshot : @dhcp.Snapshot, now : UInt64, epoch : UInt64) -> String {
   let buf = StringBuilder()
+  let { offered, bound, declined, held, available, total, } = snapshot.counts
+  buf.write_string(
+    "#pool \{offered} \{bound} \{declined} \{held} \{available} \{total}\n",
+  )
   for row in snapshot.leases {
     let mac = Array::makei(6, i => @hex.encode(row.chaddr[i:i + 1])).join(":")
     let address = dotted(row.address)
     let expiry = epoch + (row.expires_at - now)
     let name = label(row.hostname)
-    let id = bytes_field(row.client_id)
-    let host = bytes_field(row.hostname)
     buf.write_string(
-      "\{expiry} \{mac} \{address} \{name} \{id} \{host} \{row.expires_at}\n",
+      "\{expiry} \{mac} \{address} \{name} * * \{row.expires_at}\n",
     )
   }
   for row in snapshot.conflicts {
@@ -84,70 +69,84 @@ fn table_changed(previous : @dhcp.Snapshot, next : @dhcp.Snapshot) -> Bool {
 }
 
 ///|
-fn recover(text : String, now : UInt64) -> @dhcp.Store raise {
-  let leases : Array[@dhcp.Lease] = []
-  let conflicts : Array[@dhcp.AddressHold] = []
-  let holds : Array[@dhcp.AddressHold] = []
-  for line in text.split("\n") {
-    if line.is_empty() {
-      continue
-    }
-    guard leases.length() + conflicts.length() + holds.length() < 4096 else {
-      fail("too many DHCP records")
-    }
-    match line.split(" ").to_array() {
-      [kind, address, deadline] if kind is ("#declined" | "#held") => {
-        let row : @dhcp.AddressHold = {
-          address: ipv4(address),
-          expires_at: @string.parse_uint64(deadline, radix=10),
-        }
-        if kind == "#declined" {
-          conflicts.push(row)
-        } else {
-          holds.push(row)
-        }
-      }
-      [expiry, mac, address, name, id, host, deadline] => {
-        ignore(@string.parse_uint64(expiry, radix=10))
-        let hostname = read_field(host)
-        guard name.to_owned() == label(hostname) &&
-          mac.length() == 17 &&
-          mac.split(":").all(octet => octet.length() == 2) else {
-          fail("invalid DHCP record")
-        }
-        leases.push({
-          address: ipv4(address),
-          chaddr: @hex.decode(mac.to_owned().replace_all(old=":", new="")),
-          client_id: read_field(id),
-          hostname,
-          expires_at: @string.parse_uint64(deadline, radix=10),
-        })
-      }
-      _ => fail("invalid DHCP record")
-    }
+/// The volatile table is an observation, never an input to recovery.
+/// Fail closed on an untrusted or uncertain disk instead of publishing
+/// an empty lease list that could authorize a conflicting address.
+async fn Recovery::publish(
+  self : Recovery,
+  root : String,
+  now : UInt64,
+) -> Unit {
+  let (status, contents) = match self {
+    Loading => ("loading", "#invalid\n")
+    Ready(engine) =>
+      ("ready", table(engine.snapshot().unwrap(), now, @env.now() / 1000UL))
+    ReadOnly(engine) =>
+      ("readonly", table(engine.snapshot().unwrap(), now, @env.now() / 1000UL))
+    Invalid => ("invalid", "#invalid\n")
+    Failed => ("failed", "#invalid\n")
   }
-  let store = @dhcp.Store::new(Lan, 4096, guard_second=true).unwrap()
-  guard store.restore(leases, now, conflicts~, holds~) else {
-    fail("invalid DHCP state")
-  }
-  store
+  replace(root + "/leases", contents)
+  replace(root + "/dhcp.storage", status + "\n")
 }
 
 ///|
-/// The maximum row includes two hex digits per identifier and hostname
-/// byte, the display name and deadlines. Reject oversized imports before
-/// allocating a buffer. The first activation starts without a file.
-async fn read_state(path : String) -> String {
-  if !@fs.exists(path) {
-    return ""
+/// A read-only owner never receives DHCP packets. Advance the table only
+/// at a deadline, including its guard second, and stop waking when empty.
+async fn observe_expiry(
+  engine : @dhcp.Engine,
+  root : String,
+  now : UInt64,
+) -> Int32? {
+  let changed = engine.tick(now)
+  let state = engine.snapshot().unwrap()
+  if changed {
+    replace(root + "/leases", table(state, now, @env.now() / 1000UL))
   }
-  let file = @fs.open(path, mode=ReadOnly)
-  defer file.close()
-  let size = file.size()
-  guard size >= 0L && size <= 4096L * 4096L else {
-    fail("oversized DHCP state")
+  if state.leases.is_empty() &&
+    state.conflicts.is_empty() &&
+    state.holds.is_empty() {
+    return None
   }
-  @utf8.decode(file.read_exactly(size.to_int()))
+  let mut next = now + 3600UL
+  for lease in state.leases {
+    next = next.min(lease.expires_at)
+  }
+  for row in state.conflicts {
+    next = next.min(row.expires_at)
+  }
+  for row in state.holds {
+    next = next.min(row.expires_at)
+  }
+  Some((next - now + 1UL).to_int() * 1000)
+}
+
+///|
+/// Only a confirmed durable write can publish a new table and permit an
+/// ACK. A failed commit freezes allocation for this worker's lifetime.
+async fn Volume::checkpoint(
+  self : Volume,
+  root : String,
+  previous : @dhcp.Snapshot,
+  next : @dhcp.Snapshot,
+  now : UInt64,
+) -> Bool {
+  let durable = table_changed(previous, next)
+  // Offers affect availability but are never restored after a restart.
+  guard durable || previous.counts != next.counts else { return true }
+  try {
+    if durable {
+      self.commit(next, now)
+    }
+    replace(root + "/leases", table(next, now, @env.now() / 1000UL))
+    true
+  } catch {
+    err if @async.is_being_cancelled() => raise err
+    _ => {
+      Recovery::Failed.publish(root, now)
+      false
+    }
+  }
 }
 
 ///|

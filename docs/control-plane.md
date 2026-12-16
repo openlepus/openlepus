@@ -106,6 +106,7 @@ The DNS response proves that the local listener answered that question. DHCP lea
 | [Gateway probe](../apps/network/main.mbt) | Whether the router received a reply from the active next hop. | Whether an upstream resolver or an internet destination responds. |
 | [Service checks](../apps/network/health.mbt) | The result of each specific local check. | Whether clients can complete an end-to-end transaction. |
 | [Wired DHCP leases](../services/router/snapshot.mbt) | The address server recorded these bindings, with expiry times on the device wall clock. | Whether a device is still connected. |
+| [MoonBit DHCP pool](service-providers.md#lease-recovery-and-reservations) | The current range's offers, bindings, declined and held addresses, free dynamic slots and lease storage state. | Whether a given client can renew. A reserved client can obtain its own address even when no dynamic slots remain. |
 | [Radio inventory](../apps/network/board.mbt) | A successful empty inventory establishes absence. An incomplete simulated pair leaves the observation unknown. | Whether a configured access point is ready. |
 | [Access point](../apps/network/observations.mbt) | Whether the AP is ready and, if queried successfully, which stations are associated and authorized. | Whether an associated station has an address or can reach a service. |
 

@@ -54,6 +54,13 @@ fn wired_problem(
   settings : @model.Settings,
   network : @model.NetworkSample,
 ) -> @ui.Message? {
+  let allowed = match network.dhcp {
+    None => settings.retains_reservations(network.settings)
+    Some(status) =>
+      status.storage == Ready ||
+      settings.reservations == network.settings.reservations
+  }
+  guard allowed else { return Some(Problem(ReservationUnavailable)) }
   if settings.problem(
       wireless=network.wireless_subnet,
       rollback_lan=Some(network.settings.lan),
@@ -62,14 +69,23 @@ fn wired_problem(
     return Some(Problem(problem))
   }
   let epoch = network.evidence.bind(evidence => evidence.wired_dhcp_epoch)
-  if settings.lease_conflict(network.leases, epoch) {
-    return Some(LeaseConflict)
+  if settings.lease_conflict(
+      network.leases,
+      epoch,
+      existing=network.settings.reservations,
+    ) {
+    return if settings.reservations.is_empty() {
+      Some(LeaseConflict)
+    } else {
+      Some(Problem(ReservationConflict))
+    }
   }
   None
 }
 
 ///|
 fn bind_settings() -> Unit {
+  bind_reservations()
   bind_trial(
     @ui.wired_trial,
     queued=active => {
@@ -104,6 +120,7 @@ fn bind_settings() -> Unit {
         lan_prefix: prefix_length(value(Address(LanPrefix))),
         first: value(Address(First)),
         last: value(Address(Last)),
+        reservations: reservation_draft(normalize=true),
         allow_http: checked(SetHttp),
       }
       if wired_problem(s, network) is Some(error) {
@@ -135,6 +152,7 @@ fn update_settings(
   deadline : Int32,
   trial_id : String?,
   controlled : Bool,
+  native_dhcp : Bool,
 ) -> Unit {
   if deadline > 0 {
     switching.val = false
@@ -166,13 +184,20 @@ fn update_settings(
   if !controlled && current.val is Some(_) {
     return
   }
-  if current.val != Some(s) {
+  // Treat the wired plan as one unit (including its inactive WAN mode).
+  // A reservation-only update should leave any other draft intact.
+  if current.val.map(previous => { ..previous, reservations: s.reservations, }) !=
+    Some(s) {
     text(Pool, tr(Pool(first=s.first, last=s.last)))
     for field in @ui.address_fields() {
       set_value(Address(field), field.value(s))
     }
     set_checked(SetHttp, s.allow_http)
     set_checked(SetDhcp, s.wan_mode == Dhcp)
+  }
+  if reservation_provider.val != native_dhcp ||
+    current.val.map(previous => previous.reservations) != Some(s.reservations) {
+    show_reservation_plan(s.reservations, native_dhcp)
   }
   current.val = Some(s)
 }

@@ -25,4 +25,6 @@ if [[ $1 == rescue ]]; then
       OPENLEPUS_RESCUE_DHCP=1 tools/rescue.sh
   done
   PATH="$build_dir/qemu/bin:$PATH" node --test tests/e2e/rescue-dhcp.test.mjs
+  OPENLEPUS_SERVICES=dhcp PATH="$build_dir/qemu/bin:$PATH" \
+    node --test tests/e2e/rescue-lease-recovery.test.mjs
 fi

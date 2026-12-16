@@ -41,6 +41,10 @@ async fn reply(
 const MAX_SETTINGS_BYTES = 2048
 
 ///|
+// Allow 32 MAC and IPv4 pairs in a complete wired plan.
+const MAX_WIRED_BYTES = 4096
+
+///|
 const REQUEST_TIMEOUT_MS = 4000
 
 ///|
@@ -92,7 +96,11 @@ async fn configuration(
     req.headers.get("Content-Type") == Some("application/json") else {
     return reply(req, conn, 403, SettingsOrigin)
   }
-  guard read_body(conn, limit=MAX_SETTINGS_BYTES) is Some(data) else {
+  let limit = match (kind, action) {
+    (Wired, Apply) => MAX_WIRED_BYTES
+    _ => MAX_SETTINGS_BYTES
+  }
+  guard read_body(conn, limit~) is Some(data) else {
     return reply(req, conn, 413, SettingsLarge)
   }
   let change = decode_change(@utf8.decode(data), kind, action) catch {

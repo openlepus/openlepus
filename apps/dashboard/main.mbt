@@ -90,6 +90,9 @@ fn apply(effect : @subscription.Effect) -> Unit {
             attr(WifiState, "data-state", "unknown")
             text(WifiClients, tr(StationsUnknown))
           }
+          if has(DhcpStatus) {
+            unknown_dhcp()
+          }
           for id in [@ui.Element::GatewayWhen, WifiWhen, LeaseWhen] {
             if has(id) {
               attr(id, "data-state", "unknown")

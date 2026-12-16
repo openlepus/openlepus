@@ -5,13 +5,20 @@ struct Engine {
   store : Store
   pool : Pool
   generation : UInt64
+  reservations : Array[Reservation]
 }
 
 ///|
-fn Store::can_start(self : Store, pool : Pool, now : UInt64) -> Bool {
+fn Store::can_start(
+  self : Store,
+  pool : Pool,
+  now : UInt64,
+  reservations : Array[Reservation],
+) -> Bool {
   guard self.accepts_time(now) &&
     self.generation < 0xffffffffffffffffUL &&
-    pool.valid(self.scope) else {
+    pool.valid(self.scope) &&
+    pool.valid_reservations(self.scope, reservations) else {
     return false
   }
   // A pool change must not assign the server an address still in use.
@@ -26,21 +33,39 @@ fn Store::can_start(self : Store, pool : Pool, now : UInt64) -> Bool {
 }
 
 ///|
-fn Store::activate(self : Store, pool : Pool, now : UInt64) -> Engine {
+fn Store::activate(
+  self : Store,
+  pool : Pool,
+  now : UInt64,
+  reservations : Array[Reservation],
+) -> Engine {
   self.generation += 1UL
   self.changes.clear()
   self.running = true
   self.advance(now)
   self.record(Started)
-  { store: self, pool, generation: self.generation, }
+  {
+    store: self,
+    pool,
+    generation: self.generation,
+    reservations: reservations.copy(),
+  }
 }
 
 ///|
 /// Claim an idle store. Use monotonic seconds for every call, including
 /// restore. The adapter supplies one shared store per served interface.
-pub fn Engine::start(store : Store, pool : Pool, now : UInt64) -> Engine? {
-  guard !store.running && store.can_start(pool, now) else { return None }
-  Some(store.activate(pool, now))
+/// Only Lan accepts reservations, up to 32 distinct in-pool assignments.
+pub fn Engine::start(
+  store : Store,
+  pool : Pool,
+  now : UInt64,
+  reservations~ : Array[Reservation] = [],
+) -> Engine? {
+  guard !store.running && store.can_start(pool, now, reservations) else {
+    return None
+  }
+  Some(store.activate(pool, now, reservations))
 }
 
 ///|
@@ -52,10 +77,18 @@ pub fn Engine::current(self : Engine) -> Bool {
 ///|
 /// Invalid replacements leave the running pool and its offers untouched.
 /// Rollback is another replacement, never revival of an old handle.
-pub fn Engine::replace(self : Engine, pool : Pool, now : UInt64) -> Engine? {
-  guard self.current() && self.store.can_start(pool, now) else { return None }
+/// Supply the complete reservation list each time. Omitting it clears it.
+pub fn Engine::replace(
+  self : Engine,
+  pool : Pool,
+  now : UInt64,
+  reservations~ : Array[Reservation] = [],
+) -> Engine? {
+  guard self.current() && self.store.can_start(pool, now, reservations) else {
+    return None
+  }
   self.store.retire()
-  Some(self.store.activate(pool, now))
+  Some(self.store.activate(pool, now, reservations))
 }
 
 ///|
@@ -77,6 +110,9 @@ pub fn Engine::tick(self : Engine, now : UInt64) -> Bool {
 ///|
 /// A snapshot owns its arrays. Count only addresses in the active range
 /// but report all live leases, including clients outside a shrunken pool.
+/// Available counts free dynamic addresses up to the remaining store
+/// capacity. An idle reservation is excluded. An occupied one already
+/// counts once as offered, bound, held or declined.
 pub fn Engine::snapshot(self : Engine) -> Snapshot? {
   guard self.current() else { return None }
   let store = self.store
@@ -112,7 +148,13 @@ pub fn Engine::snapshot(self : Engine) -> Snapshot? {
     }
   }
   let total = (self.pool.last - self.pool.first).reinterpret_as_int() + 1
-  let free = total - bound - offered - declined - held
+  let mut unused = 0
+  for reservation in self.reservations {
+    if store.find(reservation.address) is None {
+      unused += 1
+    }
+  }
+  let free = total - bound - offered - declined - held - unused
   let available = free.min(store.capacity - store.slots.length())
   Some({
     scope: store.scope,
@@ -151,6 +193,9 @@ pub fn Engine::receive(
   let store = self.store
   store.advance(now)
   let key = request.client()
+  guard request.kind == Inform || self.allows_hardware(key, request.chaddr) else {
+    return None
+  }
   match request.kind {
     Discover => self.discover(request, key)
     Request => self.request(request, key)

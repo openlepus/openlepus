@@ -41,8 +41,9 @@ export async function runFirmware(t, name, medium, exercise) {
     "-netdev", "stream,id=lan,server=on,addr.type=unix,addr.path=" + dir + "/lan",
     "-device", "virtio-net-device,netdev=lan,mac=52:54:00:00:03:01"];
   if (medium) {
-    await disk(dir + "/disk", medium);
-    args.push("-drive", "if=none,id=bad,file=" + dir + "/disk,format=raw,readonly=on",
+    const image = medium.stateImage ?? dir + "/disk";
+    if (!medium.stateImage) await disk(image, medium);
+    args.push("-drive", "if=none,id=bad,file=" + image + ",format=raw,readonly=on",
       "-device", "virtio-blk-device,drive=bad");
   }
   const vm = spawn("qemu-system-aarch64", args, {stdio:["ignore","pipe","inherit"]});

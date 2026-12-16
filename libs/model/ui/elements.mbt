@@ -35,6 +35,19 @@ pub(all) enum Element {
   LeaseEmpty
   LeaseToggle
   Pool
+  DhcpStatus
+  LeaseStorage
+  DhcpPool
+  PoolConflict
+  PoolEmpty
+  Reservations
+  ReservationHint
+  ReservationList
+  ReservationRow
+  ReservationMac(Int32)
+  ReservationIp(Int32)
+  RemoveReservation(Int32)
+  AddReservation
   Review(Editor)
   Remaining(Editor)
   Live
@@ -138,6 +151,19 @@ pub fn Element::id(self : Element) -> String {
     LeaseEmpty => "lease-empty"
     LeaseToggle => "lease-toggle"
     Pool => "pool"
+    DhcpStatus => "dhcp-status"
+    LeaseStorage => "lease-storage"
+    DhcpPool => "dhcp-pool"
+    PoolConflict => "pool-conflict"
+    PoolEmpty => "pool-empty"
+    Reservations => "reservations"
+    ReservationHint => "reservation-hint"
+    ReservationList => "reservation-list"
+    ReservationRow => "reservation-row"
+    ReservationMac(i) => "reservation-mac-\{i}"
+    ReservationIp(i) => "reservation-ip-\{i}"
+    RemoveReservation(i) => "remove-reservation-\{i}"
+    AddReservation => "add-reservation"
     Review(editor) => editor.name() + "-review"
     Remaining(editor) => editor.name() + "-remaining"
     Live => "live"

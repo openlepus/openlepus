@@ -128,6 +128,19 @@ pub(all) enum Element {
   LeaseEmpty
   LeaseToggle
   Pool
+  DhcpStatus
+  LeaseStorage
+  DhcpPool
+  PoolConflict
+  PoolEmpty
+  Reservations
+  ReservationHint
+  ReservationList
+  ReservationRow
+  ReservationMac(Int32)
+  ReservationIp(Int32)
+  RemoveReservation(Int32)
+  AddReservation
   Review(Editor)
   Remaining(Editor)
   Live
@@ -280,6 +293,20 @@ pub(all) enum Message {
   ShowAll
   LastKnown
   Pool(first~ : String, last~ : String)
+  LeaseStorage(@model.LeaseStorage)
+  LeaseStorageUnknown
+  PoolUsage(@model.PoolOccupancy)
+  PoolUnknown
+  PoolEmpty
+  AddressConflicts
+  Reservations
+  ReservationHelp
+  SavedReservations
+  ReservationMac
+  ReservationIp
+  AddReservation
+  RemoveReservation
+  ReservationField(label~ : String, index~ : Int32)
   Review(Editor)
   DeadlineShort(seconds~ : String)
   Loading

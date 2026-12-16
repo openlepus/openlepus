@@ -35,6 +35,29 @@ test "combined subnets keep a single worker, command and lease file" {
 }
 
 ///|
+test "fallback retains confirmed reservations only on the wired DHCP role" {
+  let base = alternative_settings()
+  let preserved = {
+    ..base,
+    reservations: [{ mac: "02:00:00:00:00:ab", address: base.first, }],
+  }
+  let host = "--dhcp-host=02:00:00:00:00:ab," + base.first
+  for layout in [@service.Layout::Combined, Split] {
+    let lab = {
+      ..lab_ports("eth0", "eth1"),
+      services: Listeners::new(Lan, layout~),
+    }
+    assert_true(lab.lan_dns_args(preserved, role=Dhcp).contains(host))
+    assert_eq(
+      lab.lan_dns_args(preserved, role=Dns).contains(host),
+      layout == Combined,
+    )
+    assert_false(lab.lan_dns_args(base, role=Dhcp).contains(host))
+    assert_false(Listeners::new(Radio, layout~).radio_args(Dhcp).contains(host))
+  }
+}
+
+///|
 test "split roles bind only their own ports, records and lease files" {
   let radio = Listeners::new(Radio, layout=Split)
   let lab = {

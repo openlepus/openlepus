@@ -34,7 +34,56 @@ fn config(args : Array[String]) -> (String, @dhcp.Pool) raise {
 }
 
 ///|
-const LEASES = "/run/leases"
+/// The owner supplies a complete list, including an explicit empty list.
+/// On a missing or malformed handoff never serve an unrestricted pool.
+fn reservations(data : String?) -> Array[@dhcp.Reservation] raise {
+  guard data is Some(text) && text.length() <= 4096 else {
+    fail("missing DHCP reservations")
+  }
+  let entries : Array[@model.AddressReservation] = @json.from_json(
+    @json.parse(text, reject_duplicate_keys=true),
+  )
+  guard entries.length() <= @model.MAX_RESERVATIONS else {
+    fail("too many DHCP reservations")
+  }
+  let result : Array[@dhcp.Reservation] = []
+  for entry in entries {
+    guard @model.mac_address(entry.mac) is Some(mac) else {
+      fail("invalid reservation MAC")
+    }
+    result.push({
+      chaddr: @hex.decode(mac.replace_all(old=":", new="")),
+      address: ipv4(entry.address),
+    })
+  }
+  result
+}
+
+///|
+/// Recheck BOOTTIME after both publications. A slow flush must not let a
+/// client outlive the durable grant. A lost ACK is safe to retransmit.
+fn at_delivery(
+  reply : @dhcp.Reply,
+  granted : UInt64,
+  sent : UInt64,
+) -> @dhcp.Reply? {
+  guard sent >= granted else { return None }
+  guard reply.kind == Ack && reply.lease_seconds is Some(ttl) else {
+    return Some(reply)
+  }
+  let elapsed = sent - granted
+  guard elapsed < ttl.to_uint64() else { return None }
+  Some({ ..reply, lease_seconds: Some(ttl - elapsed.to_uint()), })
+}
+
+///|
+/// Keep the exclusive socket and the controller's other services alive.
+/// Only a replacement owner may resume allocation from verified storage.
+async fn suspended() -> Unit {
+  for ;; {
+    @async.sleep(60000)
+  }
+}
 
 ///|
 /// The radio shares UDP 67. Lock a stable inode across lease file
@@ -63,6 +112,7 @@ pub async fn run(args : Array[String]) -> Unit {
     fail("expected isolated router")
   }
   let (dev, pool) = config(args)
+  let fixed = reservations(@env.get_env_var("OPENLEPUS_RESERVATIONS"))
   guard @env.get_env_var("OPENLEPUS_LAN") == Some(dev) else {
     fail("unexpected LAN")
   }
@@ -77,16 +127,34 @@ pub async fn run(args : Array[String]) -> Unit {
   let fd = output()
   guard fd >= 0 else { fail("cannot open LAN output") }
   defer ignore(close(fd))
-  let text = read_state(LEASES)
+  let mounted = Some(state_volume()) catch {
+    err if @async.is_being_cancelled() => raise err
+    _ => None
+  }
+  defer (if mounted is Some((_, handle)) { ignore(close(handle)) })
   let start = seconds()
-  guard @dhcp.Engine::start(recover(text, start), pool, start) is Some(engine) else {
-    fail("invalid LAN pool")
+  // The handshake confirms exclusive socket ownership. Disk recovery can
+  // exceed the process launch deadline. Block admission and allocation
+  // until a verified snapshot replaces this sentinel.
+  Recovery::Loading.publish("/run", start)
+  replace("/run/dhcp.pid", getpid().to_string())
+  @stdio.stdout.write(b"1")
+  let storage = match mounted {
+    Some((volume, _)) => volume.recover(pool, start, reservations=fixed)
+    None => Recovery::Invalid
+  }
+  storage.publish("/run", start)
+  if storage is ReadOnly(observer) {
+    while observe_expiry(observer, "/run", seconds()) is Some(delay) {
+      @async.sleep(delay)
+    }
+    observer.stop()
+  }
+  guard storage is Ready(engine) && mounted is Some((volume, _)) else {
+    return suspended()
   }
   defer engine.stop()
   let mut state = engine.snapshot().unwrap()
-  replace(LEASES, table(state, start, @env.now() / 1000UL))
-  replace("/run/dhcp.pid", getpid().to_string())
-  @stdio.stdout.write(b"1")
   for ;; {
     let input = @async.with_timeout_opt(1000, () => socket.recv(max_len=1473))
     let now = seconds()
@@ -98,24 +166,24 @@ pub async fn run(args : Array[String]) -> Unit {
     if !expired && request is None {
       continue
     }
-    let reply = match request {
-      Some(req) =>
-        engine
-        .receive(now, req)
-        .map(value => @dhcp.encode(pool.network, req, value))
-      None => None
-    }
+    let reply = request.bind(req => engine.receive(now, req))
     guard engine.snapshot() is Some(next) else { break }
-    if table_changed(state, next) {
-      replace(LEASES, table(next, now, @env.now() / 1000UL))
+    if !volume.checkpoint("/run", state, next, now) {
+      engine.stop()
+      return suspended()
     }
     state = next
-    if reply is Some(packet) &&
-      packet.ipv4_reply(pool.network.server_id) is Some(data) &&
-      engine.current() &&
-      !@async.is_being_cancelled() {
-      // A nonblocking send may drop a packet. The client can retransmit.
-      ignore(deliver(fd, link, packet.mac, data))
+    if request is Some(req) && reply is Some(value) {
+      let sent = seconds()
+      if at_delivery(value, now, sent) is Some(remaining) {
+        let packet = @dhcp.encode(pool.network, req, remaining)
+        if packet.ipv4_reply(pool.network.server_id) is Some(data) &&
+          engine.current() &&
+          !@async.is_being_cancelled() &&
+          seconds() == sent {
+          ignore(deliver(fd, link, packet.mac, data))
+        }
+      }
     }
     @async.pause()
   }

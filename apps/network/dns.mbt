@@ -31,6 +31,7 @@ fn dns_args(
   interface~ : String,
   lease_file~ : String,
   records~ : Array[String],
+  reservations~ : Array[@model.AddressReservation] = [],
   wan? : String,
 ) -> Array[String] raise {
   let daemon = daemon(intent.subnet, role, layout)
@@ -77,6 +78,12 @@ fn dns_args(
     args.push("--dhcp-option=3,\{intent.address}")
     args.push("--dhcp-option=6,\{intent.address}")
     args.push("--dhcp-leasefile=" + lease_file)
+    // A fallback boot can inherit a confirmed plan, after the previous
+    // clients have released their leases. Keep its static addresses out
+    // of dynamic allocation without importing another provider's leases.
+    for entry in reservations {
+      args.push("--dhcp-host=\{entry.mac},\{entry.address}")
+    }
   }
   args.push("--pid-file=" + daemon.pidfile())
   args.push("--log-facility=-")
@@ -94,9 +101,13 @@ async fn start_dns(args : Array[String]) -> Unit {
 
 ///|
 /// The foreground child belongs to the controller group. Its single readiness
-/// byte follows socket acquisition and recovery of the volatile lease table.
-/// Join a failed startup even when the caller's deadline has elapsed.
-async fn start_dhcp(group : @async.TaskGroup, args : Array[String]) -> Unit {
+/// byte attests socket ownership. Lease recovery has its own status.
+/// Pass reservations only to this worker, outside the public command line.
+async fn start_dhcp(
+  group : @async.TaskGroup,
+  args : Array[String],
+  reservations : Array[@model.AddressReservation],
+) -> Unit {
   guard args is [_, lan, ..] else { fail("missing LAN") }
   let (program, command) = if shared_workers() {
     ("/sbin/lepus", ["dhcp", ..args])
@@ -107,7 +118,10 @@ async fn start_dhcp(group : @async.TaskGroup, args : Array[String]) -> Unit {
     group,
     program,
     command,
-    extra_env=Map::from_array([("OPENLEPUS_LAN", lan)]),
+    extra_env=Map::from_array([
+      ("OPENLEPUS_LAN", lan),
+      ("OPENLEPUS_RESERVATIONS", @json.to_json(reservations).stringify()),
+    ]),
     stdin=Empty,
     stdout=Collect,
     cancel_handler=@process.hard_cancel(),
@@ -146,6 +160,7 @@ fn Wired::lan_dns_args(
     interface=self.lan,
     lease_file=@router.lease_path(),
     records=self.dns_records(),
+    reservations=s.reservations,
     wan=self.wan,
   )
 }
@@ -179,7 +194,11 @@ async fn Wired::start_lan_dns(
   s : @model.Settings,
   repair~ : Bool = false,
 ) -> Unit {
-  self.services.launch(role => self.lan_dns_args(s, role~), repair~)
+  self.services.launch(
+    role => self.lan_dns_args(s, role~),
+    repair~,
+    reservations=s.reservations,
+  )
 }
 
 ///|

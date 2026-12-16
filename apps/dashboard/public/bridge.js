@@ -34,6 +34,8 @@ const browser = {
   checked(id) { return element(id).checked; },
   setChecked(id, value) { element(id).checked = value; },
   disabled(id, value) { element(id).disabled = value; },
+  readOnly(id, value) { element(id).readOnly = value; },
+  focus(id) { element(id).focus(); },
   writeProgress(id, percent) {
     const bar = element(id);
     bar.hidden = percent < 0;
@@ -66,6 +68,18 @@ const browser = {
   trimRows(id, count) {
     const list = element(id);
     while (list.childElementCount > count) list.lastElementChild.remove();
+  },
+  appendReservation(list, template, mac, ip, remove, onRemove) {
+    const rows = element(list);
+    const index = rows.childElementCount;
+    const row = element(template).content.firstElementChild.cloneNode(true);
+    const [device, address] = row.querySelectorAll("input");
+    const button = row.querySelector("button");
+    device.id = mac;
+    address.id = ip;
+    button.id = remove;
+    button.onclick = () => onRemove(index);
+    rows.appendChild(row);
   },
   writeRow(id, template, index, ...values) {
     const list = element(id);

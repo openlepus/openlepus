@@ -26,9 +26,23 @@ fn mount(card : @ui.Card) -> Unit {
       bind_settings()
       ignore(
         readings.network(
-          net => (net.settings, net.deadline, net.trial_id, net.controller),
+          net => {
+            (
+              net.settings,
+              net.deadline,
+              net.trial_id,
+              net.controller,
+              net.dhcp is Some(_),
+            )
+          },
           data => {
-            update_settings(data.0, data.1, data.2, data.3 == Some(Current))
+            update_settings(
+              data.0,
+              data.1,
+              data.2,
+              data.3 == Some(Current),
+              data.4,
+            )
           },
         ),
       )

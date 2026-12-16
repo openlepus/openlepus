@@ -211,23 +211,32 @@ fn Store::advance(self : Store, now : UInt64) -> Unit {
 }
 
 ///|
-fn Store::next_free(self : Store, pool : Pool, requested : UInt32?) -> UInt32? {
-  guard self.slots.length() < self.capacity else { return None }
-  if requested is Some(ip) && pool.contains(ip) && self.find(ip) is None {
+fn Engine::next_free(self : Engine, request : Request) -> UInt32? {
+  let store = self.store
+  let pool = self.pool
+  guard store.slots.length() < store.capacity else { return None }
+  if self.reservation(request.chaddr) is Some(ip) {
+    return if store.find(ip) is None { Some(ip) } else { None }
+  }
+  if request.requested is Some(ip) &&
+    pool.contains(ip) &&
+    !self.reserved(ip) &&
+    store.find(ip) is None {
     return Some(ip)
   }
+  // Skip the sorted occupied prefix and at most 32 additional addresses,
+  // regardless of the number of hosts on this network.
   let mut next = pool.first
-  for slot in self.slots {
-    if slot.address > next {
-      break
+  let mut i = 0
+  while next <= pool.last {
+    while i < store.slots.length() && store.slots[i].address < next {
+      i += 1
     }
-    if slot.address == next {
-      next += 1U
+    if (i == store.slots.length() || store.slots[i].address > next) &&
+      !self.reserved(next) {
+      return Some(next)
     }
+    next += 1U
   }
-  if next <= pool.last {
-    Some(next)
-  } else {
-    None
-  }
+  None
 }

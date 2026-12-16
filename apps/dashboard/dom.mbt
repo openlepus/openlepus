@@ -90,6 +90,22 @@ fn percent_style(id : @ui.Element, property : String, value : Double) -> Unit {
 fn trim_rows(id : String, count : Int32) -> Unit = "browser" "trimRows"
 
 ///|
+fn read_only(id : String, value : Bool) -> Unit = "browser" "readOnly"
+
+///|
+fn focus(id : String) -> Unit = "browser" "focus"
+
+///|
+fn append_reservation(
+  list : String,
+  template : String,
+  mac : String,
+  address : String,
+  remove : String,
+  action : FuncRef[(Int32) -> Unit],
+) -> Unit = "browser" "appendReservation"
+
+///|
 fn write_row(
   list : String,
   template : String,
