@@ -60,3 +60,81 @@ test "local traffic cannot move the upstream clock across status publications" {
   assert_eq(aged.local_hits, 1UL)
   assert_eq(aged.queries, 2UL)
 }
+
+///|
+async test "periodic DNS reports do not rescan the lease directory" {
+  let root = @fs.tmpdir(prefix="dns-reports")
+  defer @fs.remove(root, recursive=true)
+  let state = State(root, profile=Some("native"))
+  let leases = state.path(Leases)
+  @fs.write_text(leases, "")
+  state.write_dns(state.dns_reports(Lan) + ".stats", "initial")
+  // Count visits to the ignored directory. The SDK may rescan all paths
+  // without returning any events when an unrelated file is replaced.
+  let mut scans = 0
+  let watcher = @fs.Watcher(root, ignored_paths=path => {
+    if path == "dns" {
+      scans += 1
+    }
+    !state.leases.relevant(path)
+  })
+  defer watcher.close()
+  scans = 0
+  for subnet in [@service.Lan, Radio] {
+    for suffix in [".stats", ".check"] {
+      let path = state.dns_reports(subnet) + suffix
+      state.write_dns(path, "first")
+      state.write_dns(path, "next")
+      assert_eq(@fs.read_text(path), "next")
+    }
+  }
+  // Drain preceding notifications using the same in-place write as
+  // dnsmasq. Replacing the table, by contrast, must scan the parent.
+  @fs.write_text(leases, PEER + " *\n")
+  let changes = @async.with_timeout(2000, () => watcher.wait())
+  assert_true(changes.any(event => state.leases.affects(event)))
+  assert_eq(scans, 0)
+  replace(leases, "")
+  let swaps = @async.with_timeout(2000, () => watcher.wait())
+  assert_true(swaps.any(event => state.leases.affects(event)))
+  assert_true(scans > 0)
+}
+
+///|
+async test "a missing DNS directory recovers with two fresh reports and the original PID file" {
+  let root = @fs.tmpdir(prefix="dns-recovery")
+  defer @fs.remove(root, recursive=true)
+  let state = State(root, profile=Some("dns"))
+  let owner = owner_of(@fs.read_text("/proc/self/stat")).unwrap()
+  let f = @dns.Forwarder::new(None, 8, 1, 500L).unwrap()
+  let report : DnsReport = { owner, at: 20UL, stats: f.stats(), }
+  let check : DnsCheck = { owner, at: 20UL, generation: 1UL, readiness: Ready, }
+  let stats = @json.to_json(report).stringify()
+  let ready = @json.to_json(check).stringify()
+  let pidfile = root + "/dns.pid"
+  replace(pidfile, owner.pid.to_string())
+  replace(root + "/wlan.pid", owner.pid.to_string())
+  replace(pidfile + ".stats", stats)
+  replace(pidfile + ".check", ready)
+  assert_true(state.read_dns(Lan) is None)
+  let path = state.dns_reports(Lan)
+  state.write_dns(path + ".stats", stats)
+  @fs.remove(root + "/dns", recursive=true)
+  state.write_dns(path + ".check", ready)
+  assert_true(state.read_dns(Lan) is None)
+  state.write_dns(path + ".stats", stats)
+  let (published, probe, current) = State(root).read_dns(Lan).unwrap()
+  assert_true(
+    published.observation(probe, current, 21UL, local_only=false) is Some(_),
+  )
+  assert_true(state.read_dns(Radio) is None)
+  // The worker and controller can both start before the directory exists.
+  @fs.remove(root + "/dns", recursive=true)
+  @async.with_task_group(group => {
+    group.spawn_bg(() => state.write_dns(path + ".stats", stats))
+    group.spawn_bg(() => state.write_dns(path + ".check", ready))
+  })
+  assert_true(state.read_dns(Lan) is Some(_))
+  replace(pidfile, "1")
+  assert_true(state.read_dns(Lan) is None)
+}

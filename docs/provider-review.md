@@ -99,6 +99,24 @@ The [shared service ELF](../tests/service-layouts/providers.test.mjs) passed the
 
 The [Linux guest suites](../.github/workflows/guest.yml) cover the default and isolated replacements. The [routing cases](../tests/e2e/routing.test.mjs) exercise wired-only boot and a simulated radio lab, including management before WAN access, DHCP renewal and expiry, resolver changes, service repair and renewed access after WAN return. [Interrupted trials](../tests/e2e/controller.mjs) check controller and manager replacement, stale confirmations, automatic rollback and observer reconnects. These are functional checks with different profile subsets. The [loopback resolver](../tests/e2e/dns-forwarder.test.mjs) covers cancellation, stale responses and a generation change without relying on a public resolver. No radio, physical board or host latency sample enters the wired tables.
 
+## Follow-up on idle DNS cost
+
+The wired DNS worker watches the directory containing the lease table. Even if the watcher filters out a health report, creating and renaming files alongside the leases makes it scan the directory. Both the worker and the controller now [publish inside an ignored subdirectory](service-providers.md#moonbit-dns). A [watcher test](../services/router/dns_wbtest.mbt) checks that repeated publications avoid the scan while both in-place lease writes and table replacements still reach the reader.
+
+Separate diagnostic builds isolated the interaction in D. Over a single 20 s idle interval per build, the original DNS worker used 1,010 ms of CPU time. Omitting the worker's periodic report reduced this to 520 ms. Omitting lease observation alone reduced it to 100 ms. With both omitted, the remaining listener and timer work used 20 ms. These exploratory readings overlap. They cannot be added to estimate a saving. The measured change below keeps both functions enabled.
+
+For the repeat, start from [the tree before the DHCP delivery change](https://github.com/openlepus/openlepus/commit/4e7fdd55421d7788f89115e138eb794c20c4ca87) with only the DNS report changes in `services/router`. Use the same [counted guest setup](../tests/service-bench/README.md) and run `node tests/service-bench/run.mjs counted reliability BDEDEBEBD 60 20 1`. This retains the relative order of B, D and E from the original run. The kernel, observer and DHCP worker hashes matched the earlier series. The new DNS worker hash starts with `21ae3f99bf92`. No other local build or guest ran during the repeat.
+
+Each cell gives the earlier median and the repeat median across three independent 60 s idle windows per profile. Switches count voluntary context switches on the DNS main thread. PSS measures the DNS process at the end of the window. The final column covers CPU time for both providers.
+
+| Profile | DNS CPU ms/min | DNS switches/min | DNS PSS KiB | Provider CPU ms/min |
+| --- | ---: | ---: | ---: | ---: |
+| B · split | 20 → 20 | 28 → 28 | 426 → 412 | 20 → 20 |
+| D · dns | 2,810 → 2,340 | 1,069 → 893 | 1,072 → 1,152 | 2,810 → 2,340 |
+| E · native | 2,960 → 2,390 | 1,122 → 930 | 1,080 → 1,152 | 3,060 → 2,480 |
+
+DNS CPU time fell by 17% in D and 19% in E, with 80 and 72 KiB more DNS PSS respectively. Both remain well above the split reference. Other changes in `/run` can still trigger scans. The one-second ownership and metadata check, five-second full refresh, health publications and six-second expiry remain in effect. Controller wait returns per minute were 277, 275 and 274 in B, D and E with the same 200 ms wait. All 180 confirmations and nine deadline rollbacks restored the expected state. These emulated results do not establish hardware savings or justify changing defaults or upstream capacity.
+
 ## Wired fallback across cold boots
 
 The [ARM64 Linux rehearsal](../tests/e2e/provider-fallback.test.mjs) reuses one disposable disk on an isolated LAN. It confirms a two-address pool with one reservation, backs up the wired settings and interrupts another trial. It checks that the confirmed settings survive reboot and fallback to dnsmasq, then restores the backup through a fresh trial and confirmation.
