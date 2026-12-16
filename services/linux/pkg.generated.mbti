@@ -1,0 +1,32 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/services/linux"
+
+// Values
+
+// Errors
+
+// Types and methods
+pub(all) enum FileSystem {
+  Devtmpfs
+  Proc
+  Sysfs
+  Ext4(String, restricted~ : Bool)
+}
+pub fn FileSystem::ensure(Self, String, String) -> Unit raise
+
+type Process
+pub fn Process::close(Self) -> Unit
+pub fn Process::open(Int32) -> Self? raise
+pub fn Process::send(Self, Signal) -> Bool raise
+
+pub(all) enum Signal {
+  Reload
+  Terminate
+  Kill
+  Pause
+  Resume
+}
+
+// Type aliases
+
+// Traits

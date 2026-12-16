@@ -75,11 +75,16 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
   }
   if (rescuePort) args.push("-netdev", "user,id=rescue,restrict=on,hostfwd=tcp:127.0.0.1:"+rescuePort+"-10.0.2.15:80",
     "-device","virtio-net-device,netdev=rescue,mac=52:54:00:00:03:01");
-  if (role === "router") {
+  if (role === "router" && wired?.stateDisk !== "missing") {
     const disk = dir + "/state.img";
     if (onboard && !existsSync(disk)) execFileSync("cp", ["--sparse=always", images+"/factory.img", disk]);
-    if (!onboard) execFileSync("mkfs.ext4", ["-q", "-F", disk, "24M"]);
-    args.push("-drive", "file=" + disk + ",format=raw,if=none,id=state", "-device", "virtio-blk-device,drive=state");
+    const readOnly = wired?.stateDisk === "read-only";
+    if (!onboard) {
+      const seed = readOnly ? ["-d", dir + "/seed"] : [];
+      execFileSync("mkfs.ext4", ["-q", "-F", ...seed, disk, "24M"]);
+    }
+    const mode = readOnly ? ",readonly=on" : "";
+    args.push("-drive", "file=" + disk + ",format=raw,if=none,id=state" + mode, "-device", "virtio-blk-device,drive=state");
   }
   if (port !== undefined && !wired) args.push("-netdev", `user,id=host,restrict=on,hostfwd=tcp:127.0.0.1:${port}-10.0.2.15:443`,
     "-device", "virtio-net-device,netdev=host,mac=52:54:00:00:03:01");

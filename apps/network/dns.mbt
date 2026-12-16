@@ -102,8 +102,8 @@ async fn Wired::set_resolver(
   let tmp = WAN_SERVERS + ".tmp"
   @fs.write_text(tmp, content, permission=0o644)
   @fs.rename(tmp, WAN_SERVERS)
-  if reload && Daemon::LanDns.pid() is Some(pid) {
-    busy(["kill", "-1", pid])
+  if reload {
+    ignore(Daemon::LanDns.signal(Reload))
   }
 }
 

@@ -8,6 +8,36 @@ priv enum Action {
 }
 
 ///|
+/// The trusted boot profile supplies these immutable launch parameters.
+/// A role is one explicit argument. It never grants additional privileges.
+priv struct Launch {
+  executable : String
+  role : String?
+  no_new_privs : Bool
+}
+
+///|
+fn Launch::single(executable : String) -> Launch {
+  { executable, role: None, no_new_privs: false, }
+}
+
+///|
+fn Launch::spawn(self : Launch) -> Int32 {
+  let role = self.role.unwrap_or("")
+  guard self.executable.has_prefix("/") &&
+    !self.executable.contains("\u0000") &&
+    self.role != Some("") &&
+    !role.contains("\u0000") else { // EINVAL
+    return -22
+  }
+  spawn(
+    @utf8.encode(self.executable + "\u0000"),
+    @utf8.encode(role + "\u0000"),
+    self.no_new_privs,
+  )
+}
+
+///|
 priv enum Service {
   Waiting(Int64, Int32) // start time, backoff in ms
   Running(Int32, Int64, Int32) // pid, started at, backoff in ms
@@ -54,6 +84,27 @@ fn Service::next_timeout(
 ///|
 fn retry(now : Int64, delay : Int32) -> Service {
   Waiting(now + delay.to_int64(), (delay * 2).min(8000))
+}
+
+///|
+/// One unreaped PID identifies one instance. Only waitpid can move a running
+/// service back to Waiting. A retry uses the original launch specification.
+fn Service::start_due(
+  self : Service,
+  launch : Launch,
+  now : Int64,
+  owner~ : Bool,
+) -> Service {
+  guard self is Waiting(at, delay) && now >= at else { return self }
+  let pid = launch.spawn()
+  guard pid > 1 else {
+    let prefix = if owner { "owner " } else { "" }
+    println("init: \{prefix}spawn failed errno=\{-pid}")
+    return retry(now, delay)
+  }
+  let label = if owner { "owner" } else { "started" }
+  println("init: \{label} pid=\{pid}")
+  Running(pid, now, delay)
 }
 
 ///|

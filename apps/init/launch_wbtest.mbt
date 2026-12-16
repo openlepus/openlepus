@@ -1,0 +1,85 @@
+///|
+// Wait only for the child launched by this test. PID 1 itself uses
+// waitpid(-1, WNOHANG) because it must also collect adopted children.
+#borrow(status)
+extern "C" fn wait_for_child(
+  pid : Int32,
+  status : FixedArray[Int32],
+  options : Int32,
+) -> Int32 = "waitpid"
+
+///|
+fn stop_test_child(pid : Int32) -> Int32 {
+  signal(pid, Kill)
+  wait_for_child(pid, [0], 0)
+}
+
+///|
+async fn check_child(pid : Int32, role : String, restricted~ : Bool) -> Unit {
+  let root = "/proc/\{pid}"
+  let expected = "/bin/sleep\u0000" + role + "\u0000"
+  // fork returns before exec. Observe the new argv first.
+  @async.with_timeout(3000, () => {
+    while proc_text(@utf8.encode(root + "/cmdline\u0000")) != expected {
+      @async.sleep(5)
+    }
+  })
+  let status = proc_text(@utf8.encode(root + "/status\u0000"))
+  let inherited = proc_text(b"/proc/self/status\x00").contains("NoNewPrivs:\t1")
+  let value = if restricted || inherited { "1" } else { "0" }
+  assert_true(status.contains("NoNewPrivs:\t" + value + "\n"))
+}
+
+///|
+async test "the same executable keeps a distinct argument and privilege policy for each child across retries" {
+  // Two durations serve as distinct argv[1] values for one host executable.
+  let first : Launch = {
+    executable: "/bin/sleep",
+    role: Some("20"),
+    no_new_privs: true,
+  }
+  let second = { ..first, role: Some("21"), no_new_privs: false, }
+  let ready : Service = Waiting(0L, INITIAL_DELAY_MS)
+  let owner = ready.start_due(first, 0L, owner=true)
+  let original = owner.pid()
+  guard original > 1 else { fail("owner did not start") }
+  let mut collected = false
+  defer (if !collected { ignore(stop_test_child(original)) })
+  let peer = ready.start_due(second, 0L, owner=false)
+  guard peer.pid() > 1 && peer.pid() != original else { fail("missing peer") }
+  defer ignore(stop_test_child(peer.pid()))
+  check_child(original, "20", restricted=true)
+  check_child(peer.pid(), "21", restricted=false)
+  assert_eq(owner.start_due(first, 100L, owner=true).pid(), original)
+  guard @linux.Process::open(original) is Some(handle) else {
+    fail("missing owner")
+  }
+  defer handle.close()
+  assert_eq(stop_test_child(original), original)
+  collected = true
+  // A shutdown request can race with the original instance exiting.
+  assert_false(handle.send(Terminate))
+  let pending = owner.reaped(original, 100L)
+  assert_eq(pending.start_due(first, 2099L, owner=true).pid(), 0)
+  let restarted = pending.start_due(first, 2100L, owner=true)
+  guard restarted.pid() > 1 else { fail("missing replacement") }
+  defer ignore(stop_test_child(restarted.pid()))
+  check_child(restarted.pid(), "20", restricted=true)
+  assert_eq(restarted.reaped(original, 2200L).pid(), restarted.pid())
+  assert_eq(peer.reaped(original, 2200L).pid(), peer.pid())
+  check_child(peer.pid(), "21", restricted=false)
+}
+
+///|
+test "an invalid launch cannot silently change role or executable" {
+  let single = Launch::single("/bin/true")
+  for
+    spec in [
+      { ..single, executable: "relative", },
+      { ..single, executable: "/bin/true\u0000x", },
+      { ..single, role: Some(""), },
+      { ..single, role: Some("dhcp\u0000dns"), },
+    ] {
+    assert_true(spec.spawn() < 0)
+  }
+}

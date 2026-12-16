@@ -4,6 +4,7 @@ import {
   "openlepus/model",
   "openlepus/model/service",
   "openlepus/services/control",
+  "openlepus/services/linux",
   "openlepus/services/metrics",
   "openlepus/services/router",
   "moonbitlang/core/string",

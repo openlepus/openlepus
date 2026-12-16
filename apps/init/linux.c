@@ -7,16 +7,12 @@
 #include <signal.h>
 #include <stdio.h>
 #include <sys/ioctl.h>
-#include <sys/mount.h>
+#include <sys/prctl.h>
 #include <sys/reboot.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
-
-int openlepus_mount(const char *type, const char *path) {
-  return mount(type, path, type, MS_NOSUID, NULL) == 0 ? 0 : errno;
-}
 
 int openlepus_loopback_up(void) {
   int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
@@ -79,7 +75,10 @@ int openlepus_input(unsigned char *buf, int timeout_ms, int serial) {
   return n > 0 ? n : 0;
 }
 
-int openlepus_spawn(const char *path) {
+// The strings are borrowed for the duration of this call. After fork the
+// child has its own copy and may only restore its mask, prepare fds and
+// privileges, then exec or _exit. Never re-enter the MoonBit runtime.
+int openlepus_spawn(const char *path, const char *role, int no_new_privs) {
   pid_t pid = fork();
   if (pid < 0) return -errno;
   if (pid > 0) return pid;
@@ -87,7 +86,8 @@ int openlepus_spawn(const char *path) {
   int fd = open("/dev/null", O_RDONLY);
   if (fd < 0 || dup2(fd, STDIN_FILENO) < 0) _exit(126);
   if (fd > 0) close(fd);
-  execl(path, path, (char *)NULL);
+  if (no_new_privs && prctl(PR_SET_NO_NEW_PRIVS, 1L, 0L, 0L, 0L)) _exit(126);
+  execl(path, path, *role ? role : (char *)NULL, (char *)NULL);
   _exit(127);
 }
 
@@ -101,7 +101,8 @@ int openlepus_reap(int *status) {
 }
 
 int openlepus_open_readonly(const char *path) {
-  return open(path, O_RDONLY);
+  int fd = open(path, O_RDONLY | O_CLOEXEC);
+  return fd < 0 ? -errno : fd;
 }
 
 int openlepus_power(int restart) {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import test from "node:test";
 import { loopbackPort } from "./loopback.mjs";
 import {
@@ -238,6 +238,62 @@ test("wired device archive excludes peer programs, radio tools and test identiti
       assert(!contains(device, marker), "unexpected fixture " + marker);
     }
   }
+});
+
+test("wired device retries a missing settings disk without using the root directory", async t => {
+  const dir = await mkdtemp("/tmp/openlepus-no-state-");
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const wired = {wan:"eth1", lan:"eth0", stateDisk:"missing"};
+  let starts = 0;
+  const events = [];
+  const router = boot(t, dir, "router", [["wan","11:01"],["lan","12:01"]], undefined, {
+    wired,
+    onLine(line) {
+      if (line === "startup owner") starts++;
+      if (/^(startup settings|routing ready|settings committed)/.test(line)) events.push(line);
+    },
+  });
+  const [, first] = await router.expect(/^init: owner pid=(\d+)$/);
+  await router.expect(new RegExp("^init: reaped pid=" + first + " status=[1-9]\\d*$"));
+  assert.equal(starts, 1);
+  const [, next] = await router.expect(/^init: owner pid=(\d+)$/);
+  assert.notEqual(next, first);
+  assert.deepEqual(events, []);
+});
+
+test("wired device keeps management and rolls back a change on read-only storage", async t => {
+  const dir = await mkdtemp("/tmp/openlepus-read-only-");
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  // A non-default pool distinguishes a read-only mount from an empty directory.
+  await mkdir(dir + "/seed");
+  await writeFile(dir + "/seed/settings", JSON.stringify({
+    wan:"192.0.2.2", gateway:"192.0.2.1", lan:"10.42.0.1",
+    first:"10.42.0.100", last:"10.42.0.141", allow_http:true,
+  }));
+  const port = await loopbackPort();
+  const wired = {wan:"eth1", lan:"eth0", stateDisk:"read-only"};
+  const router = boot(t, dir, "router", [["wan","11:01"],["lan","12:01"]], port, {wired});
+  await router.expect(/^routing ready wan=eth1 lan=eth0$/);
+  const page = await admin(t, port, {services:wiredServices, router, identity:"wired"});
+  const en = await secondAdmin(page, "wired");
+  const before = await networkOnReload(en);
+  assert.equal(before.settings.last, "10.42.0.141");
+  await page.locator("#wired-toggle").click();
+  await page.locator("#set-last").fill("10.42.0.160");
+  await page.locator("#apply").click();
+  await router.expect(/^settings pending$/);
+  await page.locator("#confirm:enabled").click();
+  for (const view of [page, en]) {
+    await view.locator("#storage[data-wired=write_failed]").waitFor();
+  }
+  const pending = await networkOnReload(en);
+  assert.equal(pending.settings.last, "10.42.0.160");
+  assert(pending.deadline > 0);
+  await router.expect(/^settings restored$/);
+  const restored = await networkOnReload(en);
+  assert.deepEqual(restored.settings, before.settings);
+  assert.equal(restored.deadline, 0);
+  assert.equal(restored.controller, "Current");
 });
 
 test("wired device serves both dashboards before its WAN connects", async t => {

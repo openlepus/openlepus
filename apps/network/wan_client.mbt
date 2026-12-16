@@ -88,20 +88,26 @@ fn previous_client(cmdline : String) -> Bool {
 async fn stop_previous_client() -> Unit {
   for entry in @fs.readdir("/proc") {
     guard pid_number(entry[:]) is Some(pid) else { continue }
-    let proc = "/proc/" + pid
+    let proc = "/proc/" + entry
     let args = @fs.read_text(proc + "/cmdline") catch {
       err if @async.is_being_cancelled() => raise err
       _ => continue
     }
-    guard previous_client(args) else { continue }
+    guard previous_client(args) && @linux.Process::open(pid) is Some(target) else {
+      continue
+    }
+    defer target.close()
     let executable = @fs.realpath(proc + "/exe") catch {
       err if @async.is_being_cancelled() => raise err
       _ => continue
     }
     guard executable == "/bin/busybox" else { continue }
-    busy(["kill", "-9", pid]) catch {
+    let current = @fs.read_text(proc + "/cmdline") catch {
       err if @async.is_being_cancelled() || @fs.exists(proc) => raise err
-      _ => ()
+      _ => continue
+    }
+    if previous_client(current) {
+      ignore(target.send(Kill))
     }
   }
 }
