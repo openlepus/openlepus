@@ -39,7 +39,8 @@ fn lab_radio_rules(wan : String) -> RadioRules raise {
   let subnet = lab_wireless.network()
   let input =
     $|iifname "wlan0" tcp dport 443 reject
-    $|iifname "wlan0" udp dport { 53, 67 } accept
+    $|iifname "wlan0" udp dport 67 accept
+    $|iifname "wlan0" ip daddr \{lab_wireless.address} udp dport 53 accept
     $|iifname "wlan0" ip daddr \{lab_wireless.address} tcp dport 53 accept
   let forward =
     $|iifname "wlan0" oifname "\{wan}" ip saddr \{subnet} ip daddr 192.0.2.1 tcp dport 80 accept
@@ -77,7 +78,8 @@ fn Wired::rules(self : Wired, s : @model.Settings) -> String raise {
     $|  iifname "lo" accept
     $|  ct state established,related accept
     $|  \{renewal}
-    $|  iifname "\{lan}" udp dport { 53, 67 } accept
+    $|  iifname "\{lan}" udp dport 67 accept
+    $|  iifname "\{lan}" ip daddr \{s.lan} udp dport 53 accept
     $|  \{radio.input}
     $|  iifname "\{lan}" ip protocol icmp accept
     $|  iifname "\{lan}" ip daddr \{s.lan} tcp dport { 53, 443 } accept

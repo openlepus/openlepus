@@ -41,8 +41,8 @@ async fn report_instances() -> Unit {
   let pids = @fs.readdir("/proc").filter(entry => {
     pid_number(entry[:]) is Some(_)
   })
-  let wired = count_instances(LanDns, pids)
-  let radio = count_instances(RadioDns, pids)
+  let wired = count_instances(daemon(Lan, Dns, service_layout()), pids)
+  let radio = count_instances(daemon(Radio, Dns, service_layout()), pids)
   let proxy = count_instances(Proxy, pids)
   let ap = count_instances(access_point, pids)
   let station = count_instances(station_client, pids)
@@ -84,15 +84,17 @@ async fn verification_pss(service : Daemon, pid : String) -> String {
 
 ///|
 async fn dns_action(action : String) -> Unit {
-  let file = Daemon::LanDns.pidfile()
+  let lan_dns = daemon(Lan, Dns, service_layout())
+  let radio_dns = daemon(Radio, Dns, service_layout())
+  let file = lan_dns.pidfile()
   let hidden = file + ".hidden"
   match action {
     "dhcp-status" => {
       let provider = daemon(Lan, Dhcp, service_layout())
       let wired = verification_pid(provider)
       let radio = verification_pid(daemon(Radio, Dhcp, service_layout()))
-      let dns = verification_pid(LanDns)
-      let dns_kib = verification_pss(LanDns, dns)
+      let dns = verification_pid(lan_dns)
+      let dns_kib = verification_pss(lan_dns, dns)
       let dhcp_kib = if wired == dns && wired != "0" {
         "shared"
       } else {
@@ -105,8 +107,8 @@ async fn dns_action(action : String) -> Unit {
       return
     }
     "dns-status" => {
-      let wired = verification_pid(LanDns)
-      let radio = verification_pid(RadioDns)
+      let wired = verification_pid(lan_dns)
+      let radio = verification_pid(radio_dns)
       let proxy = verification_pid(Proxy)
       let ap = verification_pid(access_point)
       let station = verification_pid(station_client)
@@ -121,12 +123,12 @@ async fn dns_action(action : String) -> Unit {
       } else {
         Resume
       }
-      guard Daemon::LanDns.signal(sig) is Some(_) else { fail("no LAN DNS") }
+      guard lan_dns.signal(sig) is Some(_) else { fail("no LAN DNS") }
     }
     "hide-lan-pid" => @fs.rename(file, hidden)
     "restore-lan-pid" => @fs.rename(hidden, file)
-    "stop-lan-dns" => Daemon::LanDns.stop()
-    "stop-radio-dns" => Daemon::RadioDns.stop()
+    "stop-lan-dns" => lan_dns.stop()
+    "stop-radio-dns" => radio_dns.stop()
     "stop-lan-dhcp" => daemon(Lan, Dhcp, service_layout()).stop()
     "stop-radio-dhcp" => daemon(Radio, Dhcp, service_layout()).stop()
     _ => return

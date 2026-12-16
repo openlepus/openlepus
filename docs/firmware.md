@@ -110,6 +110,7 @@ Set `firmware` to the ARM64 EDK II image on your host. The Ubuntu workflow uses 
 ```sh
 firmware=/usr/share/qemu/edk2-aarch64-code.fd
 tools/rescue-probe.sh "$firmware"
+tools/rescue-probe.sh "$firmware" dns
 tools/virt-image.sh --efi
 tools/virt-update.sh test-2 --efi
 OPENLEPUS_EFI="$firmware" OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 \
@@ -117,3 +118,5 @@ OPENLEPUS_EFI="$firmware" OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 \
 ```
 
 The [HTTP probe](../tests/http-probe/main.mbt) runs the parser on the host and in firmware. Its heap accounting covers requested runtime allocations only. The EFI suite exercises normal and one-shot boots, trial expiry, factory reset and repair through slot R. It checks both the selected slot and the arguments Linux received.
+
+The [DNS probe](../tests/dns-probe/main.mbt) boots a separate EFI application without a network interface. It runs the same [wire cases](../libs/model/service/dns/firmware_test.mbt) as LLVM and Wasm-GC. It checks the local IPv4 answer, NODATA for absent types and an empty parent, NXDOMAIN for a missing name, FORMERR for multiple questions, the recursion flag and UDP versus TCP size limits. A pass covers local parsing and answer generation only. It does not exercise sockets or upstream forwarding.

@@ -2,7 +2,7 @@
 fn service_layout(
   option~ : String? = @env.get_env_var("OPENLEPUS_SERVICES"),
 ) -> @service.Layout {
-  if option is Some("split" | "dhcp") {
+  if option is Some("split" | "dhcp" | "dns" | "native") {
     Split
   } else {
     Combined
@@ -17,7 +17,9 @@ fn daemon(
   option~ : String? = @env.get_env_var("OPENLEPUS_SERVICES"),
 ) -> Daemon {
   match (subnet, role, layout) {
-    (Lan, Dhcp, Split) if option == Some("dhcp") => NativeDhcp
+    (Lan, Dhcp, Split) if option is Some("dhcp" | "native") => NativeDhcp
+    (subnet, Dns, Split) if option is Some("dns" | "native") =>
+      NativeDns(subnet)
     (Lan, Dhcp, Split) => LanDhcp
     (Radio, Dhcp, Split) => RadioDhcp
     (Lan, _, _) => LanDns
@@ -31,22 +33,27 @@ fn daemon(
 priv struct Listeners {
   subnet : @service.Subnet
   layout : @service.Layout
+  option : String?
   dns : @service.Runtime[(@service.Subnet, @service.Role), @model.Condition]
   dhcp : @service.Runtime[(@service.Subnet, @service.Role), @model.Condition]
   mut writing : Bool
   mut group : @async.TaskGroup?
+  mut channel : DnsChannel?
 }
 
 ///|
 fn Listeners::new(
   subnet : @service.Subnet,
-  layout~ : @service.Layout = service_layout(),
+  option~ : String? = @env.get_env_var("OPENLEPUS_SERVICES"),
+  layout~ : @service.Layout = service_layout(option~),
 ) -> Listeners {
   {
     subnet,
     layout,
+    option,
     writing: false,
     group: None,
+    channel: None,
     dns: @service.Runtime::new((subnet, @service.Dns), accepts=_ => true).unwrap(),
     dhcp: @service.Runtime::new((subnet, @service.Dhcp), accepts=_ => true).unwrap(),
   }
@@ -64,7 +71,7 @@ fn Listeners::workers(self : Listeners) -> Array[@service.Role] {
 
 ///|
 fn Listeners::worker(self : Listeners, role : @service.Role) -> Daemon {
-  daemon(self.subnet, role, self.layout)
+  daemon(self.subnet, role, self.layout, option=self.option)
 }
 
 ///|
@@ -110,7 +117,7 @@ async fn Listeners::stop(self : Listeners) -> Unit {
   }
   self.dns.stop()
   self.dhcp.stop()
-  retire_workers(self.workers(), role => self.worker(role).stop())
+  retire_workers(self.workers(), role => self.retire(role))
 }
 
 ///|
@@ -180,17 +187,22 @@ async fn Listeners::launch(
   self.start(
     repair~,
     launch=role => {
-      if self.worker(role) is NativeDhcp {
-        guard self.group is Some(group) else { fail("no DHCP owner") }
-        start_dhcp(group, args(role), reservations)
+      let worker = self.worker(role)
+      if worker is (NativeDhcp | NativeDns(_)) {
+        self.start_provider(worker, args(role), reservations)
       } else {
         start_dns(args(role))
       }
-      guard self.worker(role).pid() is Some(_) else {
-        fail("listener did not start")
-      }
+      guard worker.pid() is Some(_) else { fail("listener did not start") }
     },
-    retire=role => self.worker(role).stop(),
+    retire=role => {
+      // A failed native handshake already joined its own child. With no
+      // channel, a matching PID file could belong to another generation.
+      if self.worker(role) is NativeDns(_) && self.channel is None {
+        return
+      }
+      self.retire(role)
+    },
   )
 }
 

@@ -2,6 +2,7 @@
 priv enum Daemon {
   LanDns
   RadioDns
+  NativeDns(@service.Subnet)
   LanDhcp
   NativeDhcp
   RadioDhcp
@@ -12,8 +13,8 @@ priv enum Daemon {
 ///|
 fn Daemon::pidfile(self : Daemon) -> String {
   match self {
-    LanDns => "/run/dns.pid"
-    RadioDns => "/run/wlan.pid"
+    LanDns | NativeDns(Lan) => "/run/dns.pid"
+    RadioDns | NativeDns(Radio) => "/run/wlan.pid"
     LanDhcp | NativeDhcp => "/run/dhcp.pid"
     RadioDhcp => "/run/wlan-dhcp.pid"
     Proxy => "/run/nginx.pid"
@@ -31,7 +32,12 @@ fn shared_workers() -> Bool {
 fn Daemon::program(self : Daemon) -> String {
   match self {
     LanDns | RadioDns | LanDhcp | RadioDhcp => "dnsmasq"
-    NativeDhcp => if shared_workers() { "lepus" } else { "lepus-dhcp" }
+    NativeDhcp | NativeDns(_) =>
+      if shared_workers() {
+        "lepus"
+      } else {
+        "lepus-" + self.native_role()
+      }
     Proxy => "nginx"
     Radio(program~, ..) => program
   }
@@ -51,39 +57,64 @@ fn pid_number(text : StringView) -> Int32? {
 }
 
 ///|
-/// The manager, a WAN callback and the controller can all have the same
-/// executable as the worker. Match the role and the fixed PID argument.
-fn dhcp_command(exe : String, command : String, shared~ : Bool) -> Bool {
-  let args = command.split("\u0000").to_array()
+fn Daemon::native_role(self : Daemon) -> String {
+  match self {
+    NativeDhcp => "dhcp"
+    NativeDns(_) => "dns"
+    _ => ""
+  }
+}
+
+///|
+/// Keep the entry used to launch a foreground worker identical to the one
+/// checked on readback. The shared executable needs an explicit role.
+fn Daemon::entry(self : Daemon, shared~ : Bool) -> (String, Array[String]) {
+  let role = self.native_role()
   if shared {
-    exe == "/sbin/lepus" &&
-    args
-    is [
-      "/sbin/lepus",
-      "dhcp",
-      "--pid-file=/run/dhcp.pid",
-      "eth0"
-      | "eth1",
-      _,
-      _,
-      _,
-      _,
-      "",
-    ]
+    ("/sbin/lepus", [role])
   } else {
-    exe == "/usr/sbin/lepus-dhcp" &&
-    args
-    is [
-      "/usr/sbin/lepus-dhcp",
-      "--pid-file=/run/dhcp.pid",
-      "eth0"
-      | "eth1",
-      _,
-      _,
-      _,
-      _,
-      "",
-    ]
+    ("/usr/sbin/lepus-" + role, [])
+  }
+}
+
+///|
+/// The manager, a WAN callback and the controller can all have the same
+/// executable. Match the complete command shape including its terminator.
+fn Daemon::native_command(
+  self : Daemon,
+  exe : String,
+  command : String,
+  shared~ : Bool,
+) -> Bool {
+  let (path, prefix) = self.entry(shared~)
+  let args = command.split("\u0000").to_array()
+  guard exe == path &&
+    args.length() == 8 + prefix.length() &&
+    args[0] == path[:] &&
+    (!shared || args[1] == prefix[0][:]) else {
+    return false
+  }
+  let rest = args[1 + prefix.length():]
+  match (self, rest) {
+    (NativeDhcp, ["--pid-file=/run/dhcp.pid", "eth0" | "eth1", _, _, _, _, ""]) =>
+      true
+    (
+      NativeDns(Lan),
+      ["--pid-file=/run/dns.pid", dev, _, "lab" | "board", _, wan, ""],
+    ) => (dev, wan) is (("eth0", "eth1") | ("eth1", "eth0"))
+    (
+      NativeDns(Radio),
+      [
+        "--pid-file=/run/wlan.pid",
+        "wlan0",
+        "10.43.0.1",
+        "lab",
+        "local",
+        "-",
+        "",
+      ],
+    ) => true
+    _ => false
   }
 }
 
@@ -95,8 +126,8 @@ async fn Daemon::matches(self : Daemon, pid : String) -> Bool {
     return false
   }
   let matches = match self {
-    NativeDhcp =>
-      dhcp_command(
+    NativeDhcp | NativeDns(_) =>
+      self.native_command(
         @fs.realpath(proc + "/exe"),
         @fs.read_text(proc + "/cmdline"),
         shared=shared_workers(),

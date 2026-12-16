@@ -17,6 +17,29 @@ async fn peer_action() -> String {
 }
 
 ///|
+/// A WAN transition cancels the HTTP handlers and the pending accept.
+/// Keep the listener open until both have joined the group.
+async fn serve_uplink(
+  group : @async.TaskGroup,
+  target : @socket.Addr,
+) -> @socket.Addr {
+  let server = @http.Server(target, reuse_addr=true)
+  group.add_defer(() => server.close())
+  group.spawn_bg(
+    () => {
+      server.run_forever(allow_failure=true) <| ((_, conn) => {
+        conn.send_response(200, "OK")
+        conn.text.write(
+          "source=\{conn.remote_addr().ip} destination=\{target.ip}\n",
+        )
+      })
+    },
+    no_wait=true,
+  )
+  server.local_addr()
+}
+
+///|
 /// Both the nameserver and the HTTP endpoint require the default route.
 /// Only the upstream peer knows the A record. A cached answer from the
 /// previous subnet cannot reach the new listener.
@@ -72,22 +95,7 @@ async fn uplink_peer() -> Unit {
       "--log-facility=-",
     ])
     @async.with_task_group(group => {
-      let server = @http.Server(
-        @socket.Addr(@socket.IpAddr(origin), 80),
-        reuse_addr=true,
-      )
-      defer server.close()
-      group.spawn_bg(
-        () => {
-          server.run_forever(allow_failure=true) <| ((_, conn) => {
-            conn.send_response(200, "OK")
-            conn.text.write(
-              "source=\{conn.remote_addr().ip} destination=\{origin}\n",
-            )
-          })
-        },
-        no_wait=true,
-      )
+      ignore(serve_uplink(group, @socket.Addr(@socket.IpAddr(origin), 80)))
       println("uplink ready \{gateway}")
       action = peer_action()
     })

@@ -2,10 +2,56 @@
 const PEER = "123 02:00:00:00:00:ab 10.42.0.100 peer"
 
 ///|
+async test "lease generations follow the LAN DHCP owner across provider profiles" {
+  let owner = owner_of(@fs.read_text("/proc/self/stat")).unwrap()
+  for
+    (profile, pidfile, native) in [
+      (None, "dns.pid", false),
+      (Some("combined"), "dns.pid", false),
+      (Some("split"), "dhcp.pid", false),
+      (Some("dhcp"), "dhcp.pid", true),
+      (Some("dns"), "dhcp.pid", false),
+      (Some("native"), "dhcp.pid", true),
+    ] {
+    let root = @fs.tmpdir(prefix="lease-owner")
+    defer @fs.remove(root, recursive=true)
+    let state = State(root, profile~)
+    let source = state.leases
+    let other = if pidfile == "dns.pid" { "dhcp.pid" } else { "dns.pid" }
+    assert_true(source.affects(Remove(pidfile)))
+    assert_false(source.affects(Rename(old=other + ".tmp", new=other)))
+    assert_eq(source.affects(Modify("dhcp.storage")), native)
+    source.listening(true)
+    replace(root + "/" + pidfile, owner.pid.to_string())
+    replace(state.path(LeaseStorage), "ready\n")
+    let table = if native {
+      "#pool 0 1 0 0 3 4\n" + PEER + " * * 20\n"
+    } else {
+      PEER + " *\n"
+    }
+    replace(state.path(Leases), table)
+    let first = state.current_leases(10UL)
+    assert_true(first.owner == Some(owner))
+    assert_eq(first.storage, if native { Some(Ready) } else { None })
+    if !native {
+      @fs.remove(state.path(LeaseStorage))
+    }
+    replace(root + "/" + other, owner.pid.to_string())
+    assert_eq(state.current_leases(11UL).revision, first.revision)
+    // Even without a hint the surviving pidfile cannot own this table.
+    @fs.remove(root + "/" + pidfile)
+    let next = state.current_leases(12UL)
+    assert_true(next.owner is None)
+    assert_true(next.instance.epoch > first.instance.epoch)
+    assert_eq(next.rows[0].lease, first.rows[0].lease)
+  }
+}
+
+///|
 async test "one lease watcher coalesces atomic replacements and in-place rewrites without reading for idle dashboards" {
   let root = @fs.tmpdir(prefix="manager-leases")
   defer @fs.remove(root, recursive=true)
-  let state = State(root, native=true)
+  let state = State(root, profile=Some("dhcp"))
   let path = state.path(Leases)
   let source = state.leases
   assert_false(source.affects(Modify("network-progress")))
@@ -166,7 +212,7 @@ test "a pool summary does not create clients and a native deadline cannot be rev
 async test "lease rows and pool counts share a revision even when only one changes" {
   let root = @fs.tmpdir(prefix="lease-pool")
   defer @fs.remove(root, recursive=true)
-  let state = State(root, native=true)
+  let state = State(root, profile=Some("native"))
   let source = state.leases
   source.listening(true)
   let path = state.path(Leases)
@@ -214,7 +260,7 @@ async test "lease rows and pool counts share a revision even when only one chang
 async test "unavailable storage cannot label an old pool or lease as current" {
   let root = @fs.tmpdir(prefix="lease-status")
   defer @fs.remove(root, recursive=true)
-  let state = State(root, native=true)
+  let state = State(root, profile=Some("native"))
   let source = state.leases
   source.listening(true)
   let path = state.path(Leases)
@@ -256,7 +302,7 @@ async test "unavailable storage cannot label an old pool or lease as current" {
   assert_true(rows is [{ name: "peer", .. }])
   assert_eq(status, Some({ storage: Ready, pool: first.pool, }))
   assert_true(source.current.unwrap().instance.epoch > first.instance.epoch)
-  let fallback = State(root, native=false)
+  let fallback = State(root, profile=Some("dns"))
   replace(path, PEER + " *\n")
   assert_true(fallback.lease_snapshot(14UL) is ([_], Some(_), None))
 }

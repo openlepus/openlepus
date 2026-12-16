@@ -90,10 +90,13 @@ priv struct State {
 }
 
 ///|
-fn State::State(root : String, native~ : Bool = native_dhcp()) -> State {
+fn State::State(
+  root : String,
+  profile~ : String? = @env.get_env_var("OPENLEPUS_SERVICES"),
+) -> State {
   {
     root,
-    leases: LeaseSource(native),
+    leases: LeaseSource(profile),
     previous: {},
     observations: {},
     writing: false,
@@ -228,13 +231,11 @@ async fn State::watcher(self : State) -> @fs.Watcher {
     Ports,
     WiredStorage,
     WirelessStorage,
-    Leases,
-    LeaseStorage,
     Confirmed,
   ]
   @fs.Watcher(self.root, ignored_paths=path => {
     path != "wifi" &&
-    path != self.leases.pidfile &&
+    !self.leases.relevant(path) &&
     !records.any(record => record.name() == path)
   })
 }

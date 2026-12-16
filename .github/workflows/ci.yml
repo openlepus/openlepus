@@ -91,9 +91,13 @@ jobs:
           moon run tools/coverage.mbtx -- --ci
       - name: Build services and browser client with their module defaults
         run: |
-          moon build apps/manager apps/manager/fixture apps/init/{lab,device} apps/network/{lab,device,dhcpd} apps/manager/guest apps/dashboard --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
+          moon build apps/manager apps/manager/fixture apps/init/{lab,device} apps/network/{lab,device,dhcpd,dnsd,dnsfixture} apps/manager/guest apps/dashboard --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
           moon build apps/init/roles apps/network/{controller,dhcp,dns,family,single,providers} apps/manager/system --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
           moon run apps/manager/build_pages --target-dir "$OPENLEPUS_BUILD_DIR"
+      - name: Verify DNS forwarding between isolated loopback peers
+        run: |
+          export OPENLEPUS_DNS_FIXTURE="$OPENLEPUS_BUILD_DIR/llvm/debug/build/openlepus/network/dnsfixture/dnsfixture.exe"
+          node --test tests/e2e/dns-forwarder.test.mjs
       - name: Check dashboard recovery, subscriptions and responsive interactions
         run: |
           npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund

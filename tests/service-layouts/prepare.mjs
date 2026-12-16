@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync as read, writeFileSync as write } from "node:fs";
 import { buildPath } from "../e2e/artifacts.mjs";
 import { sha as hash } from "../e2e/public-archive.mjs";
-import { layouts } from "./roles.mjs";
+import { layouts, providers } from "./roles.mjs";
 
 process.umask(0o077);
 const programs = buildPath("aarch64/layouts");
@@ -29,10 +29,12 @@ function archive(out, name, lines) {
   return read(file);
 }
 
-for (const profile of [...layouts, "providers"]) {
-  const real = profile === "providers";
-  const layout = real ? "single" : profile;
-  const roles = real ? {network:"providers", manager:"providers", dhcp:"providers"} :
+const builds = [
+  ...layouts.map(layout => ({layout, archive:layout})),
+  ...Object.entries(providers).map(([services, spec]) => ({layout:"single", services, ...spec})),
+];
+for (const {layout, archive:profile, services, workers} of builds) {
+  const roles = services ? Object.fromEntries(["network","manager",...workers].map(r => [r,"providers"])) :
     controls[layout.split("-")[0]];
   const direct = layout.endsWith("-init");
   const out = buildPath("layouts", profile);
@@ -45,7 +47,7 @@ for (const profile of [...layouts, "providers"]) {
   const installed = new Set(["/init"]);
   for (const [role, binary] of Object.entries({init:"init", ...roles})) {
     const name = binary === "system" ? "manager" : binary;
-    const path = role === "init" ? "/init" : real || binary === "single" ? "/sbin/lepus" : "/sbin/lepus-" + binary;
+    const path = role === "init" ? "/init" : services || binary === "single" ? "/sbin/lepus" : "/sbin/lepus-" + binary;
     if (!installed.has(path)) {
       entries.push("file " + path + " ${ROLE_ELFS}/" + name + " 0755 0 0");
       installed.add(path);
@@ -54,20 +56,22 @@ for (const profile of [...layouts, "providers"]) {
     manifest[role] = {
       path, argv:role === "init" ? [path] : [path, role],
       parent:worker && !direct ? "network" : role === "init" ? null : "init",
-      fixture:worker && !real, sha256:hash(read(programs + "/" + name)),
+      fixture:worker && !services, sha256:hash(read(programs + "/" + name)),
     };
   }
-  if (real) {
-    // The worker's runtime configuration follows its two dispatch arguments.
-    manifest.dhcp.argv.push("--pid-file=/run/dhcp.pid", "eth0", "10.42.0.1",
+  if (services) {
+    // Each enabled worker receives the wired guest's initial configuration.
+    manifest.dhcp?.argv.push("--pid-file=/run/dhcp.pid", "eth0", "10.42.0.1",
       "255.255.255.0", "10.42.0.100", "10.42.0.150");
+    manifest.dns?.argv.push("--pid-file=/run/dns.pid", "eth0", "10.42.0.1",
+      "board", "192.0.2.1", "eth1");
   }
   const root = archive(out, "root", entries);
   const observer = archive(out, "observer", ["file /observer ${ROLE_ELFS}/observer 0755 0 0"]);
   const identity = read(buildPath("wired/identity.cpio"));
   write(out + "/boot.cpio", Buffer.concat([root, identity, observer]));
   const inputs = {
-    layout, roles:manifest, root:hash(root), observer:hash(observer),
+    layout, services, roles:manifest, root:hash(root), observer:hash(observer),
     kernel:hash(read(buildPath("kernel/out/arch/arm64/boot/Image"))),
   };
   write(out + "/manifest.json", JSON.stringify(inputs, null, 2) + "\n");

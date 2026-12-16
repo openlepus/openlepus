@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import {
-  admin, boot, connectLab, localizedError, networkOnReload, secondAdmin, servicesProfile, subscriptionOnReload,
+  admin, boot, connectLab, localizedError, nativeDhcp, networkOnReload, secondAdmin, servicesProfile,
+  subscriptionOnReload,
 } from "./router-lab.mjs";
 
 async function singleOwners(router) {
@@ -57,13 +58,23 @@ export async function interruptedTrials(t) {
   const saved = {...(await networkOnReload(page)).settings, last:"10.42.0.160"};
   const next = {...saved, last:"10.42.0.170"};
 
-  async function pending(settings) {
+  async function startTrial(settings) {
     await accepted(page, "config", settings);
     await router.expect(/^settings pending$/);
     await page.locator("#confirm:enabled").waitFor();
+  }
+  async function pending(settings) {
+    await startTrial(settings);
     const current = await networkOnReload(page);
     assert.deepEqual(current.settings, settings);
     return ticket(current);
+  }
+  // Keep serial commands in order, but sample the workers while the
+  // browser reconnects. Both observations must fit the same live trial.
+  async function workerPids() {
+    const dhcp = await dnsCommand(router, "dhcp-status");
+    const dns = await dnsCommand(router, "dns-status");
+    return {dhcp, dns};
   }
   async function confirm() {
     await page.locator("#confirm:enabled").click();
@@ -109,9 +120,11 @@ export async function interruptedTrials(t) {
     // must not restart either worker or reset the pending trial's deadline.
     const address = clientLease(confirmed);
     const original = await dnsCommand(router, "dhcp-status");
-    const trial = await pending(next);
-    const dhcp = await dnsCommand(router, "dhcp-status");
-    const dns = await dnsCommand(router, "dns-status");
+    await startTrial(next);
+    const [active, workers] = await Promise.all([networkOnReload(page), workerPids()]);
+    assert.deepEqual(active.settings, next);
+    const trial = ticket(active);
+    const {dhcp} = workers;
     assert.notEqual(dhcp.lan, original.lan);
     assert.equal(dhcp.radio, original.radio);
     const lost = page.locator('#status[data-state="stale"]').waitFor();
@@ -119,12 +132,11 @@ export async function interruptedTrials(t) {
     await lost;
     await router.expect(/^init: started pid=/);
     await page.locator("#confirm:enabled").waitFor();
-    const resumed = await networkOnReload(page);
+    const [resumed, current] = await Promise.all([networkOnReload(page), workerPids()]);
     assert.deepEqual(ticket(resumed), trial);
     assert.deepEqual(resumed.settings, next);
     assert.equal(clientLease(resumed), address);
-    assert.deepEqual(await dnsCommand(router, "dhcp-status"), dhcp);
-    assert.deepEqual(await dnsCommand(router, "dns-status"), dns);
+    assert.deepEqual(current, workers);
     await client.live(translated);
     await router.expect(/^settings restored$/, 65000);
     await page.locator("#apply:enabled").waitFor({state:"attached"});
@@ -316,7 +328,7 @@ export async function serviceReadiness(t) {
           // disk state. Only a complete replacement counts as recovery.
           const state = frame.data["network.status"];
           return state?.leases.length === 1 &&
-            (servicesProfile !== "dhcp" || state.dhcp?.storage === "Ready");
+            (!nativeDhcp || state.dhcp?.storage === "Ready");
         },
       }),
       dnsCommand(router, command),

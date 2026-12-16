@@ -172,6 +172,13 @@ async fn connect_station(
     fail("station resolver not isolated")
   }
   println("station DHCP ready")
+  if verification() && @env.get_env_var("OPENLEPUS_DNS_PROBE") == Some("verify") {
+    if dhcp.contains("dns tcp wireless ready") {
+      println("dns tcp wireless ready")
+    } else {
+      println("dns tcp wireless failed")
+    }
+  }
   if !verify {
     return
   }

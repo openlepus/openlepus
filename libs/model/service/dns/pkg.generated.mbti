@@ -1,0 +1,80 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/model/service/dns"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const MAX_PACKET : Int32 = 65535
+
+pub const MAX_UDP : Int32 = 1232
+
+pub fn parse(BytesView) -> Parsed
+
+// Errors
+
+// Types and methods
+pub struct Attempt {
+  generation : UInt64
+  resolver : String
+  tcp : Bool
+  payload : Bytes
+  deadline_ms : Int64
+  // private fields
+}
+
+type Forwarder
+pub fn Forwarder::begin(Self, Query, Bool, Int32, Int64) -> Step
+pub fn Forwarder::cancel(Self, Attempt) -> Unit
+pub fn Forwarder::current(Self, Attempt) -> Bool
+pub fn Forwarder::generation(Self) -> UInt64
+pub fn Forwarder::new(String?, Int32, Int32, Int64) -> Self?
+pub fn Forwarder::receive(Self, Attempt, BytesView, Int64) -> Step
+pub fn Forwarder::replace(Self, String?) -> Unit
+pub fn Forwarder::timeout(Self, Attempt, Int64) -> Step
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Parsed {
+  Ignore
+  Respond(Bytes)
+  Ask(Query)
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Query {
+  packet : Bytes
+  id : Int32
+  flags : Int32
+  name : Bytes
+  qtype : Int32
+  qclass : Int32
+  question_end : Int32
+  edns : Bool
+  udp_size : Int32
+  dnssec_ok : Bool
+}
+pub fn Query::answer_local(Self, ArrayView[Record], tcp~ : Bool, recursive? : Bool) -> Bytes?
+pub fn Query::downstream(Self, Bytes, tcp~ : Bool, has_opt? : Bool) -> Bytes
+pub fn Query::error(Self, Int32, recursive? : Bool) -> Bytes
+
+#derive(Eq, @debug.Debug)
+type Record
+pub fn Record::new(String, Value, ttl? : UInt32) -> Self?
+
+pub(all) enum Step {
+  Reply(Bytes)
+  Send(Attempt)
+  Ignore
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Value {
+  A(UInt32)
+  Aaaa(Bytes)
+  Txt(Bytes)
+}
+
+// Type aliases
+
+// Traits

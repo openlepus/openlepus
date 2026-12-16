@@ -7,8 +7,12 @@ The supported configuration runs one dnsmasq instance per subnet. Use the [isola
 | Unset or `combined` | Shared dnsmasq | Shared dnsmasq | One dnsmasq |
 | `split` | DHCP-only dnsmasq | DNS-only dnsmasq | Separate dnsmasq workers |
 | `dhcp` | MoonBit worker | DNS-only dnsmasq | Separate dnsmasq workers |
+| `dns` | DHCP-only dnsmasq | MoonBit worker | DHCP-only dnsmasq and local MoonBit DNS |
+| `native` | MoonBit worker | MoonBit worker | DHCP-only dnsmasq and local MoonBit DNS |
 
-The third row is an experiment. The [shared wired image](service-management.md#shared-service-executable-with-real-lan-dhcp) runs three roles from one executable. The matched provider tests append a standalone worker archive only to a disposable direct-boot router. Neither the public wired root nor installed firmware carries that worker. The six synthetic [launch layout controls](service-management.md#plan-d-experiment) use combined dnsmasq.
+The default wired router has one dnsmasq process. Bringing up the simulated radio adds another for its own interface, lease file and local records. In `split`, two processes on each subnet run the same executable with different options. One disables DNS with `--port=0` and owns the lease file. The other has no DHCP range. This separates the cost of a second process from the cost of changing a provider. A test can also stop one role while a client checks that the other still works.
+
+The last three profiles are experiments. The [shared wired image](service-management.md#shared-service-executable-with-real-lan-dhcp) runs three or four roles from one executable. For a matched process comparison the tests append standalone worker archives only to disposable direct-boot routers. The public wired root and installed firmware omit these workers. The six synthetic [launch layout controls](service-management.md#plan-d-experiment) use combined dnsmasq.
 
 ## What a role owns
 
@@ -42,6 +46,8 @@ The worker owns both descriptors. Each FFI call borrows its buffers until it ret
 
 ### Lease recovery and reservations
 
+Both `dhcp` and `native` use the wired MoonBit DHCP worker for lease recovery, storage status and pool counts. The `dns` profile keeps dnsmasq for DHCP and honors previously confirmed reservations.
+
 The Linux store holds at most 4,096 rows including addresses outside the current range. Offers last 60 seconds. Requested leases range from eight seconds to one hour. A matching DECLINE blocks the address for 600 seconds. These limits and the following recovery rules are OpenLepus policy.
 
 | Owner and file | Contents and recovery |
@@ -70,6 +76,16 @@ The firmware recovery pool starts empty, rejects imported bindings and leaves Li
 The [recovery adapter](../apps/rescue/server/dhcp.mbt) owns one volatile store and a 64-bit timer in counter seconds. It borrows one input and one output buffer from the firmware pump. The [Ethernet decoder](../libs/model/service/dhcp/ethernet.mbt) accepts directly attached IPv4 clients on UDP 68 to 67, including clients still using the unspecified address. Check the IPv4 checksum, lengths, fragmentation, Ethernet addresses and any supplied UDP checksum before changing the pool. Both targets share [outbound framing](../libs/model/service/dhcp/datagram.mbt). A client can receive a unicast OFFER before answering ARP.
 
 The [test profile](testing.md#dhcp-in-web-rescue) requires the designated recovery NIC. Losing a client or link does not release an address. Time continues to advance while the link is idle. Stopping the image discards all bindings. Use a separate recovery link and renew on the Linux LAN after a restart. Never run the two servers on overlapping pools. Without the previous binding and its deadline, a new owner could offer the same address to another client even if both owners used identical settings.
+
+## MoonBit DNS
+
+Each [Linux DNS worker](../apps/network/internal/dnsd/) binds UDP and TCP port 53 on its subnet address. The wired worker reads a static upstream or the current WAN lease. It advertises recursion and returns SERVFAIL for recursive external queries while waiting for a lease. The simulated radio answers locally, clears the recursion available bit and returns REFUSED for external names. Both answer the local readiness query. Only the lab adds `origin.test`. A successful local lookup says nothing about the upstream.
+
+The [controller](../apps/network/provider.mbt) waits for both listeners and a matching worker PID. A change to the WAN resolver replaces the server file atomically. The controller requests a reload over that child's pipe and waits for its acknowledgement. The [forwarder](../libs/model/service/dns/forward.mbt) advances its generation on replacement, invalidates cached answers and rejects late responses. A restart reads the latest snapshot into an empty cache. No DNS worker writes leases.
+
+Per worker, up to 48 UDP tasks and 16 TCP connections share 32 upstream slots. TCP accepts up to 32 length-prefixed requests per connection in order, with three seconds per read and one second per write. A lookup can try TCP once after a truncated upstream UDP answer. Local answers and cache hits need no upstream slot. The UDP response ceiling is 1,232 bytes.
+
+The in-memory [cache](../libs/model/service/dns/cache.mbt) holds up to 128 responses of at most 4,096 bytes each. Age positive records by their remaining TTL. For negative results use the applicable SOA lifetime and distinguish a missing name from a missing type. Temporary failures use a separate backoff. See the [protocol cases](protocols.md#dns-forwarding-and-local-answers) for exclusions and the [loopback fixture](../tests/e2e/dns-forwarder.test.mjs) for controlled upstream behavior.
 
 ## Linux provider interfaces
 

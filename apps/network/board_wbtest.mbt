@@ -99,7 +99,18 @@ test "wired policy stays independent of radio and origin across settings changes
     assert_true(s.problem(wireless=lab.wireless_subnet()) is None)
     let wired = direct.rules(s)
     let simulated = lab.rules(s)
+    assert_true(
+      simulated.contains(
+        "iifname \"wlan0\" ip daddr 10.43.0.1 udp dport 53 accept",
+      ),
+    )
+    assert_true(simulated.contains("iifname \"wlan0\" udp dport 67 accept"))
     for rules in [wired, simulated] {
+      assert_false(rules.contains("udp dport { 53, 67 }"))
+      assert_true(rules.contains("iifname \"eth0\" udp dport 67 accept"))
+      assert_true(
+        rules.contains("iifname \"eth0\" ip daddr \{s.lan} udp dport 53 accept"),
+      )
       assert_true(
         rules.contains(
           "iifname \"eth0\" ip daddr \{s.lan} tcp dport { 53, 443 } accept",

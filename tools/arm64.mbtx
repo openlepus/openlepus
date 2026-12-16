@@ -188,6 +188,7 @@ async fn main {
       ("network/lab", "lab", "lab"),
       ("network/device", "device", "network"),
       ("network/dhcpd", "dhcpd", "lepus-dhcp"),
+      ("network/dnsd", "dnsd", "lepus-dns"),
     ]
   } else {
     [("manager/fixture", "fixture", "router")]

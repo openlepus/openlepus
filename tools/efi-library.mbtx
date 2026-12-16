@@ -48,13 +48,14 @@ async fn main {
   let name = match pkg {
     "server" => "firmware"
     "probe" => "http_probe"
+    "dns-probe" => "dns_probe"
     "media-test" => "media_test"
     _ => fail("Unknown EFI package")
   }
-  if pkg != "media-test" {
+  if pkg is ("probe" | "server") {
     stage_parser(workspace)
   }
-  if pkg == "probe" {
+  if pkg is ("probe" | "dns-probe") {
     command("moon", ["-C", workspace, "fmt", "--check", pkg]).run() |> ignore
   }
   let target = "\{workspace}/target"

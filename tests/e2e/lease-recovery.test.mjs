@@ -5,7 +5,7 @@ import test from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { crc32 } from "node:zlib";
 import { ACK, DECLINE, DISCOVER, RELEASE, REQUEST, client, openDhcp } from "./dhcp-client.mjs";
-import { boot, routerCpus, servicesProfile } from "./router-lab.mjs";
+import { boot, nativeDhcp, routerCpus, servicesProfile } from "./router-lab.mjs";
 import { serviceLan } from "./service-client.mjs";
 
 async function wiredRouter(t, dir, options) {
@@ -71,7 +71,7 @@ test("returning client on a cold boot with the original state disk", {timeout:12
 
 for (const condition of ["missing archive", "damaged archive", "read-only disk"]) {
   test(condition + " stops grants but preserves local DNS", {
-    skip:servicesProfile !== "dhcp", timeout:60000,
+    skip:!nativeDhcp, timeout:60000,
   }, async t => {
     const dir = await mkdtemp("/tmp/openlepus-dhcp-");
     t.after(() => rm(dir, {recursive:true, force:true}));
@@ -137,7 +137,7 @@ function leaseArchive(peer, address, count, seconds) {
 }
 
 test("full 4096-slot archive allows DNS during recovery and a durable renewal", {
-  skip:servicesProfile !== "dhcp", timeout:105000,
+  skip:!nativeDhcp, timeout:105000,
 }, async t => {
   const dir = await mkdtemp("/tmp/openlepus-full-");
   t.after(() => rm(dir, {recursive:true, force:true}));
