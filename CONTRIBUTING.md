@@ -22,6 +22,8 @@ Review the complete diff against the issue, resolve feedback and check CI on the
 
 Use English for issues, pull requests, technical documentation and commits. Keep both [English](README.md) and [Simplified Chinese](README_zh_CN.md) introductions aligned.
 
+In Chinese text and diagrams, prefer established Chinese terms. When a technical term has no widely accepted translation, keep the English term, such as *multi-call binary*, and explain its meaning in plain Chinese on first use where helpful.
+
 Use one Conventional Commits title for each commit and pull request. Describe what changes for the reader, for example `fix(dashboard): restore live readings after reconnecting`. For documentation and tooling, name the improvement directly.
 
 Link the issue in the PR body. Summarize the outcome, relevant design decisions and verification. For partial work, say which criteria remain open and avoid automatic issue closure. For interface changes, list the locales tested and any gaps. Distinguish host checks, virtual guests and physical devices. Include only reproducible observations and sanitized output.
