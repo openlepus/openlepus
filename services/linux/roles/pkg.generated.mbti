@@ -1,0 +1,49 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/services/linux/roles"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn enter(Array[Role]) -> Entry
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Entry {
+  Service(Spec)
+  Callback(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Layout {
+  Separate
+  Family
+}
+pub fn Layout::read() -> Self?
+pub fn Layout::spec(Self, Role) -> Spec
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Role {
+  Network
+  Manager
+  Dhcp
+  Dns
+}
+pub fn Role::argument(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub struct Spec {
+  layout : Layout
+  role : Role
+  executable : String
+  uid : Int32
+  gid : Int32
+  no_new_privs : Bool
+}
+
+// Type aliases
+
+// Traits

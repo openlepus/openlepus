@@ -88,11 +88,12 @@ async fn unpack(
 async fn main {
   let args = @env.args()
   let guest = args.length() == 3 && args[2] == "guest"
+  let layouts = args is [_, _, "layouts"]
   let lepusfs = args is [_, _, "lepusfs" | "lepusfs-disk"]
-  guard (args.length() == 2 || guest || lepusfs) &&
+  guard (args.length() == 2 || guest || layouts || lepusfs) &&
     @fs.realpath(args[1]).strip_suffix("/bin/moon") is Some(sdk) else {
     fail(
-      "Usage: moon run tools/arm64.mbtx -- /path/to/bin/moon [guest|lepusfs|lepusfs-disk]",
+      "Usage: moon run tools/arm64.mbtx -- /path/to/bin/moon [guest|layouts|lepusfs|lepusfs-disk]",
     )
   }
   @fs.mkdir(build_dir, recursive=true, allow_existing=true)
@@ -138,13 +139,46 @@ async fn main {
     return
   }
   prepare_core(sdk.to_owned(), temp)
-  let dashboard = ["build", "apps/dashboard", "--target-dir", build_dir]
-  if guest {
-    dashboard.push("--release")
+  let out = if layouts {
+    "\{build_dir}/aarch64/layouts"
+  } else {
+    "\{build_dir}/aarch64"
+  }
+  if layouts {
+    @fs.mkdir(out, recursive=true, allow_existing=true)
+    command(
+      "tools/arm64cc.sh",
+      [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Os",
+        "tests/service-layouts/observer.c",
+        "-o",
+        out + "/observer",
+      ],
+      env={ "OPENLEPUS_SYSROOT": root },
+    ).run()
+    |> ignore
+  } else {
+    let dashboard = ["build", "apps/dashboard", "--target-dir", build_dir]
+    if guest {
+      dashboard.push("--release")
+    }
+    command("moon", dashboard).run() |> ignore
   }
   // Moon selects the matching archiver from the compiler's basename.
   let cc = @fs.realpath(build_dir) + "/aarch64-linux-musl-clang"
-  let programs = if guest {
+  let programs = if layouts {
+    [
+      ("init/roles", "roles", "init"),
+      ("network/controller", "controller", "network"),
+      ("network/dhcp", "dhcp", "dhcp"),
+      ("network/dns", "dns", "dns"),
+      ("network/family", "family", "net"),
+      ("manager/system", "system", "manager"),
+    ]
+  } else if guest {
     [
       ("init/lab", "lab", "init"),
       ("init/device", "device", "device-init"),
@@ -159,7 +193,7 @@ async fn main {
   for (pkg, _, _) in programs {
     build.push("apps/" + pkg)
   }
-  build.append(["--release", "--target-dir", "\{build_dir}/aarch64/clang"])
+  build.append(["--release", "--target-dir", "\{out}/clang"])
   let compiler = @fs.realpath("tools/arm64-moonc.sh")
   let cross = command("moon", build, env={
     "MOON_TOOLCHAIN_ROOT": temp,
@@ -167,19 +201,13 @@ async fn main {
     "MOON_CC": cc,
     "OPENLEPUS_SYSROOT": root,
   })
-  let out = "\{build_dir}/aarch64"
   let strip = programs.map(program => {
     let (pkg, binary, file) = program
     let exe = "\{out}/clang/llvm/release/build/openlepus/\{pkg}/\{binary}.exe"
     command("llvm-strip", ["-o", "\{out}/\{file}", exe])
   })
   @process.Cmd::sequence(
-    [
-      command("moon", dashboard),
-      command("cp", ["tools/arm64cc.sh", cc]),
-      cross,
-      ..strip,
-    ],
+    [command("cp", ["tools/arm64cc.sh", cc]), cross, ..strip],
   ).run()
   |> ignore
   if guest {

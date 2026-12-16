@@ -1,0 +1,42 @@
+import assert from "node:assert/strict";
+import { readFileSync as read } from "node:fs";
+import test from "node:test";
+import { buildPath } from "../e2e/artifacts.mjs";
+import { manifest as archive, sha } from "../e2e/public-archive.mjs";
+import { manifest } from "./roles.mjs";
+
+test("the controls replace only the wired launch layout", () => {
+  const original = archive(read(buildPath("wired/router.cpio")));
+  const common = original.filter(e => !["router","network","init"].includes(e.path));
+  const identity = read(buildPath("wired/identity.cpio"));
+  const kernel = sha(read(buildPath("kernel/out/arch/arm64/boot/Image")));
+  const control = manifest("separate");
+  for (const layout of ["separate","family"]) {
+    const plan = manifest(layout);
+    const file = name => read(buildPath("layouts", layout, name + ".cpio"));
+    const root = file("root");
+    const entries = archive(root);
+    const paths = new Set(Object.values(plan.roles).map(r => r.path.slice(1)));
+    assert.equal(paths.size, layout === "family" ? 3 : 5);
+    assert.equal(new Set(entries.map(e => e.path)).size, entries.length);
+    const existing = entries.filter(e => !paths.has(e.path) && e.path !== "etc/lepus-layout");
+    assert.deepEqual(existing, common);
+    assert.equal(entries.find(e => e.path === "etc/lepus-layout").sha256, sha(layout + "\n"));
+    for (const spec of Object.values(plan.roles)) {
+      const elf = entries.find(e => "/" + e.path === spec.path);
+      assert.equal(elf.mode, "100755");
+      assert.equal(elf.sha256, spec.sha256);
+    }
+    assert.equal(plan.roles.init.sha256, control.roles.init.sha256);
+    assert.equal(plan.roles.manager.sha256, control.roles.manager.sha256);
+    assert.equal(plan.kernel, kernel);
+    assert.equal(plan.root, sha(root));
+    assert.equal(plan.observer, sha(file("observer")));
+    assert.equal(plan.observer, control.observer);
+    for (const marker of ["OPENLEPUS_STATION","OPENLEPUS_UPLINK","OPENLEPUS_PROBE_PEER",
+      "/run/peer-action","/run/owner-action","relay ready","MC1 duplicate","kill-manager"]) {
+      assert(!root.includes(marker) && !root.includes(marker,"utf16le"), marker);
+    }
+    assert(file("boot").equals(Buffer.concat([root, identity, file("observer")])));
+  }
+});

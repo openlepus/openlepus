@@ -1,0 +1,13 @@
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/encoding/utf8",
+  "openlepus/services/linux/roles",
+}
+
+import {
+  "moonbitlang/core/async/fs",
+} for "wbtest"
+
+options(
+  "native-stub": [ "process.c" ],
+)

@@ -10,10 +10,12 @@ const lanLease = /^lease=10\.42\.0\.1(?:[0-4]\d|50) mask=255\.255\.255\.0 gatewa
 const first = /^probe source=192\.0\.2\.40 destination=203\.0\.113\.80$/;
 const second = /^probe source=198\.51\.100\.60 destination=203\.0\.113\.81$/;
 
-export async function wanLease(t) {
+export async function wanLease(t, {layout, cpus, observeOwner} = {}) {
   const dir = await mkdtemp("/tmp/openlepus-uplink-");
   t.after(() => rm(dir, {recursive:true, force:true}));
-  const router = boot(t, dir, "router", [["wan","01:01"],["lan","02:01"]], undefined, {radios:0});
+  const wired = layout ? {wan:"eth1", lan:"eth0", layout} : undefined;
+  const identity = wired ? "wired" : "admin";
+  const router = boot(t, dir, "router", [["wan","01:01"],["lan","02:01"]], undefined, {radios:0, wired, cpus});
   await router.expect(/routing ready/);
   const upstream = boot(t, dir, "upstream", [["wan","01:02"]], undefined, {uplink:true});
   const port = await loopbackPort();
@@ -21,8 +23,8 @@ export async function wanLease(t) {
   await upstream.expect(/^uplink ready 192\.0\.2\.1$/);
   await client.expect(lanLease);
   await client.expect(/^relay ready$/);
-  const page = await admin(t, port, {services:wiredServices});
-  const en = await secondAdmin(page);
+  const page = await admin(t, port, {services:wiredServices, identity});
+  const en = await secondAdmin(page, identity);
   const original = (await networkOnReload(en)).settings;
   assert.equal(original.wan_mode, "Static");
   const leased = {...original, wan_mode:"Dhcp"};
@@ -127,9 +129,12 @@ export async function wanLease(t) {
 
   // No finally block runs in the dead owner. Its successor must retire
   // the orphaned WAN client before starting another discovery process.
+  const checkReplacement = await observeOwner?.(router);
   router.send("kill-owner");
-  await router.expect(/^init: kill-owner pid=/);
+  const [, owner] = await router.expect(/^init: kill-owner pid=(\d+)$/);
+  if (layout) await router.expect(new RegExp("^MC1 reaped role=network pid=" + owner + "$"));
   await router.expect(/^routing ready /);
+  await checkReplacement?.(Number(owner));
   await client.live(second);
   await linuxWan("198.51.100.60/25", "198.51.100.1", "203.0.113.54");
 
@@ -154,6 +159,27 @@ export async function wanLease(t) {
   upstream.send("uplink-first");
   await upstream.expect(/^uplink ready 192\.0\.2\.1$/);
   await client.live(first);
+  if (layout) {
+    // Keep the server identifier fixed. A different server's NAK can be
+    // ignored until lease expiry, which would bypass the callback entirely.
+    const live = await subscriptionOnReload(en);
+    assert.equal(live.data["network.status"].wan.address, "192.0.2.40/24");
+    upstream.send("uplink-reject");
+    await upstream.expect(/^uplink ready 192\.0\.2\.1$/);
+    const [[nak], [received], invalidated] = await Promise.all([
+      upstream.expect(/DHCPNAK\(eth0\) 192\.0\.2\.40 /, 90000),
+      router.expect(/^udhcpc: received DHCP NAK\b/, 90000),
+      live.socket.waitForEvent("framereceived", {
+        timeout:90000,
+        predicate: ({payload}) => JSON.parse(payload).data?.["network.status"]?.uplink?.state === "Expired",
+      }),
+    ]);
+    t.diagnostic(nak + " / " + received);
+    assert.equal(JSON.parse(invalidated.payload).data["network.status"].wan.address, "");
+    await active("DHCP · 已获取", "DHCP · Bound", "192.0.2.50/24", "192.0.2.1", "203.0.113.53");
+    await linuxWan("192.0.2.50/24", "192.0.2.1", "203.0.113.53");
+    await client.live(/^probe source=192\.0\.2\.50 destination=203\.0\.113\.80$/);
+  }
   await selectMode(false);
   await active("静态", "Static", "192.0.2.2/24", "192.0.2.1", "192.0.2.1");
   await linuxWan("192.0.2.2/24", "192.0.2.1");

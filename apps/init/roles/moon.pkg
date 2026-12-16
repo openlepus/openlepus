@@ -1,0 +1,6 @@
+import {
+  "openlepus/init",
+  "openlepus/services/linux/roles" @profile,
+}
+
+pkgtype(kind: "executable")

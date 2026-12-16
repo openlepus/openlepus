@@ -85,9 +85,9 @@ jobs:
           if [[ "$KERNEL_HIT" != true ]]; then
             suites='["all","rescue"]'
           elif [[ "$extended_efi" == true ]]; then
-            suites='["network","services","efi","boot","media","install","rescue"]'
+            suites='["network","services","layouts","efi","boot","media","install","rescue"]'
           else
-            suites='["network","services","boot","media","install","rescue"]'
+            suites='["network","services","layouts","boot","media","install","rescue"]'
           fi
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           echo "extended_efi=$extended_efi" >> "$GITHUB_OUTPUT"
@@ -139,8 +139,8 @@ jobs:
       EXTENDED_EFI: ${{ needs.plan.outputs.extended_efi }}
     runs-on: ubuntu-24.04
     # The cold-cache job builds Linux and runs all the isolated suites,
-    # including four builds per Web Rescue profile.
-    timeout-minutes: ${{ matrix.suite == 'all' && 60 || 45 }}
+    # including four builds per Web Rescue profile and two WAN lease cycles.
+    timeout-minutes: ${{ matrix.suite == 'all' && 80 || 45 }}
     defaults:
       run:
         shell: bash
@@ -149,7 +149,7 @@ jobs:
       - name: Prepare build tools for this suite
         run: |
           packages=()
-          if [[ "$SUITE" == network || "$SUITE" == services || "$SUITE" == all ]]; then packages+=(cpio); fi
+          if [[ "$SUITE" == network || "$SUITE" == services || "$SUITE" == layouts || "$SUITE" == all ]]; then packages+=(cpio); fi
           case "$SUITE" in
             network)
               if [[ "$EXTENDED_EFI" != true ]]; then packages+=(mtools fdisk qemu-efi-aarch64 unzip); fi ;;
@@ -244,7 +244,7 @@ jobs:
         run: tools/lab.sh
       - name: Identify the U-Boot C toolchain
         id: uboot
-        if: matrix.suite != 'network' && matrix.suite != 'services' && matrix.suite != 'efi'
+        if: matrix.suite != 'network' && matrix.suite != 'services' && matrix.suite != 'layouts' && matrix.suite != 'efi'
         run: |
           echo "compiler=$(aarch64-linux-gnu-gcc -dumpfullversion)" >> "$GITHUB_OUTPUT"
           echo "OPENLEPUS_UBOOT_CCACHE=$RUNNER_TEMP/uboot-ccache" >> "$GITHUB_ENV"
@@ -280,6 +280,16 @@ jobs:
       - name: Exercise the portable service on ARM64 Linux
         if: matrix.suite == 'services' || matrix.suite == 'all'
         run: tools/service-probe.sh linux
+      - name: Compare Linux role isolation and WAN callbacks in separate and family images
+        if: matrix.suite == 'layouts' || matrix.suite == 'all'
+        run: |
+          export PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
+          moon run tools/arm64.mbtx -- "$(command -v moon)" layouts
+          node tests/service-layouts/prepare.mjs
+          node --test tests/service-layouts/archives.test.mjs
+          for layout in separate family; do
+            OPENLEPUS_LAYOUT=$layout node --test --test-concurrency=2 tests/service-layouts/{lifecycle,wan}.test.mjs
+          done
       - name: Check streaming HTTP and memory bounds before Linux
         if: &efi-suite matrix.suite == 'efi' || matrix.suite == 'all' || (matrix.suite == 'network' && needs.plan.outputs.extended_efi != 'true')
         run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" tools/rescue-probe.sh /usr/share/AAVMF/AAVMF_CODE.fd

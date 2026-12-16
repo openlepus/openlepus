@@ -6,9 +6,16 @@ pub fn run_device() -> Unit
 
 pub fn run_lab() -> Unit
 
+pub fn run_roles((Launch, Launch)?) -> Unit
+
 // Errors
 
 // Types and methods
+pub(all) struct Launch {
+  executable : String
+  role : String?
+  no_new_privs : Bool
+}
 
 // Type aliases
 

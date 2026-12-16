@@ -1,0 +1,100 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
+import { buildPath } from "../e2e/artifacts.mjs";
+
+export function manifest(layout) {
+  const result = JSON.parse(readFileSync(buildPath("layouts", layout, "manifest.json")));
+  assert.equal(result.layout, layout);
+  return result;
+}
+
+function fields(line) {
+  return Object.fromEntries([...line.matchAll(/(\w+)=([^ ]+)/g)].map(([, name, value]) =>
+    [name, /^\d+$/.test(value) ? Number(value) : value]));
+}
+
+const roles = ["init","network","manager","dhcp","dns"];
+
+export async function snapshot(router, plan) {
+  const end = performance.now() + 18000;
+  while (performance.now() < end) {
+    const children = {};
+    router.send("snapshot");
+    for (;;) {
+      const [line] = await router.expect(/^MC1 (?:role=|snapshot |retry|error).*/, 5000);
+      if (line.startsWith("MC1 retry")) break;
+      assert(!line.startsWith("MC1 error"), line);
+      const row = fields(line);
+      if (line.startsWith("MC1 role=")) {
+        assert(roles.includes(row.role) && !children[row.role], line);
+        children[row.role] = row;
+        continue;
+      }
+      assert.equal(row.layout, plan.layout);
+      assert.equal(Object.keys(children).length, roles.length);
+      assert.equal(new Set(Object.values(children).map(r => r.pid)).size, roles.length);
+      assert.equal(children.init.pid, 1);
+      let total = 0;
+      for (const name of roles) {
+        const current = children[name];
+        const spec = plan.roles[name];
+        assert.equal(current.exe, spec.path);
+        assert.equal(current.ppid, spec.parent ? children[spec.parent].pid : 0);
+        const uid = {dhcp:65532, dns:65533}[name] ?? 0;
+        assert.equal(current.uid, uid);
+        assert.equal(current.gid, uid);
+        assert.equal(current.nnp, name === "init" ? 0 : 1);
+        assert(current.inode > 0 && current.pss > 0);
+        total += current.pss;
+        for (const other of roles) {
+          const shared = spec.path === plan.roles[other].path;
+          assert.equal(current.inode === children[other].inode, shared);
+        }
+      }
+      assert.equal(row.total, total);
+      return {children, ...row};
+    }
+    await delay(150);
+  }
+  assert.fail("no complete process snapshot after retry");
+}
+
+export function sameRoles(before, after, replaced = []) {
+  for (const name of roles) {
+    const prior = before.children[name];
+    const next = after.children[name];
+    assert.equal(next.inode, prior.inode);
+    assert.equal(next.pid === prior.pid && next.start === prior.start,
+      !replaced.includes(name), "process identity for " + name);
+  }
+}
+
+export async function interrupt(t, router, plan, before, role) {
+  const cmd = role === "manager" ? "restart" : "kill-" + role;
+  const start = performance.now();
+  router.send(cmd);
+  const pid = before.children[role].pid;
+  await router.expect(new RegExp("^init: " + cmd + " pid=" + pid + "$"));
+  await router.expect(new RegExp("^MC1 reaped role=" + role + " pid=" + pid + "$"));
+  const after = await snapshot(router, plan);
+  sameRoles(before, after, [role]);
+  const elapsed = Math.round(performance.now() - start);
+  t.diagnostic(role + " replacement " + elapsed + " ms " + JSON.stringify(after.children[role]));
+  const fixtures = ["dhcp","dns"];
+  for (const fixture of fixtures) {
+    if (fixture !== role) {
+      assert(after.children[fixture].progress > before.children[fixture].progress,
+        fixture + " made no progress during replacement");
+    }
+  }
+  // A guest tick can span several host polling intervals under emulation.
+  const end = performance.now() + 5000;
+  while (performance.now() < end) {
+    await delay(350);
+    const next = await snapshot(router, plan);
+    sameRoles(after, next);
+    if (fixtures.every(name => next.children[name].progress > after.children[name].progress)) return next;
+  }
+  assert.fail("fixture progress stalled after replacing " + role);
+}

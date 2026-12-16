@@ -279,8 +279,8 @@ test("wired device keeps management and rolls back a change on read-only storage
   }));
   const port = await loopbackPort();
   const wired = {wan:"eth1", lan:"eth0", stateDisk:"read-only"};
-  const router = boot(t, dir, "router", [["wan","11:01"],["lan","12:01"]], port, {wired});
-  await router.expect(/^routing ready wan=eth1 lan=eth0$/);
+  const router = boot(t, dir, "router", [["wan","11:01"],["lan","12:01"]], port, {wired, startup:true});
+  await router.expect([/^routing ready wan=eth1 lan=eth0$/, /^OpenLepus OS  http:\/\/127\.0\.0\.1:8787\/$/]);
   const page = await admin(t, port, {services:wiredServices, router, identity:"wired"});
   const en = await secondAdmin(page, "wired");
   const before = await networkOnReload(en);
