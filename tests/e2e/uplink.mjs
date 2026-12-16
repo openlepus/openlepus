@@ -140,6 +140,12 @@ export async function wanLease(t) {
   router.send("reboot");
   await router.expect(/init: ready pid=1/, 240000);
   await router.expect(/routing ready/);
+  // The relay can still use its pre-reboot address while the client is
+  // discovering a new lease. Finish that handoff before opening more TLS
+  // connections through it. Keep both existing dashboards connected.
+  client.send("renew-lan");
+  await client.expect(/^init: renew-lan$/);
+  t.diagnostic("After reboot " + (await client.expect(lanLease))[0]);
   await active("DHCP · 等待中", "DHCP · Waiting", "—", "—", "—", 60000);
   const waiting = await networkOnReload(en);
   assert.deepEqual(waiting.settings, leased);
@@ -150,9 +156,15 @@ export async function wanLease(t) {
   await client.live(first);
   await selectMode(false);
   await active("静态", "Static", "192.0.2.2/24", "192.0.2.1", "192.0.2.1");
-  assert.deepEqual((await networkOnReload(en)).settings, original);
   await linuxWan("192.0.2.2/24", "192.0.2.1");
   await client.live(/^probe source=192\.0\.2\.2 destination=203\.0\.113\.80$/);
+  // Reload the same observer through the current relay after confirmation.
+  const restored = await networkOnReload(en);
+  assert.equal(restored.controller, "Current");
+  assert.equal(restored.deadline, 0);
+  assert.equal(restored.trial_id, undefined);
+  assert.equal(restored.uplink.state, "Static");
+  assert.deepEqual(restored.settings, original);
   if (servicesProfile === "split") {
     // Prove the replacement can grant a lease without restarting DNS.
     const dns = await dnsCommand(router, "dns-status");
