@@ -133,7 +133,7 @@ One initial run timed out after 10 s waiting for the returning client's ACK duri
 
 ## Web Rescue on the same program revision
 
-The [pre-boot checks](../tools/service-probe.sh) ran U-Boot and the EFI application on isolated ARM64 QEMU links. A separate client acquired its own address. The router ran no Linux services during diagnosis. No host resolver or emulator DHCP server answered on the recovery link.
+The [pre-boot checks](../tools/service-probe.mbtx) ran U-Boot and the EFI application on isolated ARM64 QEMU links. A separate client acquired its own address. The router ran no Linux services during diagnosis. No host resolver or emulator DHCP server answered on the recovery link.
 
 | Image and media | Verified behavior |
 | --- | --- |

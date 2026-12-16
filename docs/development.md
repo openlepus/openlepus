@@ -134,11 +134,20 @@ Build the guest archives from the checkout under test. The system tests verify t
 
 ## Choosing a build tool
 
-Use shell for process replacement, command pipelines and packaging. The [demo](../tools/demo.sh), [single guest](../tools/virt.sh) and [compiler driver](../tools/arm64cc.sh) pass arguments directly to the program they start. The [kernel build](../tools/kernel.sh) and [lab packager](../tools/lab.sh) use the same [verified download](../tools/lib/download.sh) helper as the firmware and emulator builds. The helper verifies cache hits and stages new downloads beside the destination.
+For a host build with several steps, write a standalone `.mbtx` script and compose commands with [Moonsh](https://github.com/openlepus/moonsh). Scripts pin `openlepus/moonsh@0.2.0`. Run `moon update` after setting up the SDK. The first run needs registry access to fetch missing packages. Run scripts from the repository root.
 
-Keep structured work in MoonBit. The [three-guest launcher](../tools/wired.mbtx) manages typed roles, timeouts and child lifetimes. The [fixture check](../tools/check_fixture.mbtx) exercises WebSocket frames. The [cross build](../tools/arm64.mbtx) checks and adapts a temporary copy of a specific SDK, then selects the target programs. The [page generator](../apps/manager/build_pages/) is a regular package so it can import exactly the same component and locale definitions as the manager.
+Inspect the [cross build](../tools/arm64.mbtx) or [service matrix](../tools/service-probe.mbtx) before running it. A preview prints the order and parallel groups without executing the plan. Interpolated arguments are hidden. For the ARM64 build, `JOBS` limits concurrent plan steps and defaults to four.
 
-In standalone MoonBit scripts, use [`@process.Cmd`](https://github.com/moonbitlang/core/blob/main/async/MIGRATION.md#shell) for reusable commands, sequences and pipelines. Pass arguments separately and set `accepted_exit_code` explicitly. The default accepts nonzero exit codes. Attach long-running children to their owning task group.
+```sh
+moon run tools/arm64.mbtx -- --preview guest
+moon run tools/service-probe.mbtx -- --preview rescue
+```
+
+Keep data processing and validation in MoonBit. Share steps between targets of the same tool. The [EFI build](../tools/efi.mbtx) shares headers, compiler flags and the linker across the loader, protocol probes and Web Rescue. The [image tool](../tools/image.mbtx) generates private installer inputs and signed updates. Use `tools/virt-image.sh` and `tools/virt-update.sh` for private staging and publication. The [page generator](../apps/manager/build_pages/) is a regular package so it can import the same components and locale definitions as the manager.
+
+Interpolate arguments as strings or arrays. Use named stages for diagnostics and keep secrets out of labels. Moonsh checks exit status by default. Use [`@process.Cmd`](https://github.com/moonbitlang/core/blob/main/async/MIGRATION.md#shell) for binary I/O and explicit child lifetimes as in the [three-guest launcher](../tools/wired.mbtx). Set `accepted_exit_code` when constructing a command directly.
+
+Keep shell for bootstrap, process replacement and disk packaging. The [kernel build](../tools/kernel.sh), [emulator setup](../tools/setup-qemu.sh) and [lab packager](../tools/lab.sh) can run without the SDK. They share the [verified download](../tools/lib/download.sh) helper with the build plans. It checks cache hits and stages new downloads beside the destination. The [single guest](../tools/virt.sh) and [compiler driver](../tools/arm64cc.sh) pass arguments directly to the program they start.
 
 ## Workspace checks
 

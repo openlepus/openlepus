@@ -1,10 +1,15 @@
 ----
 import {
+  "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
-  "moonbitlang/core/async/process",
   "moonbitlang/core/env",
+  "moonbitlang/core/string",
+  "openlepus/moonsh@0.2.0" @sh,
 }
 ----
+
+///|
+using @sh {type Plan}
 
 ///|
 let build_dir : String = @env.get_env_var("OPENLEPUS_BUILD_DIR")
@@ -12,28 +17,36 @@ let build_dir : String = @env.get_env_var("OPENLEPUS_BUILD_DIR")
   .unwrap_or("_build")
 
 ///|
-fn command(
-  program : String,
-  args : ArrayView[String],
-  env~ : Map[String, String] = {},
-) -> @process.Cmd {
-  @process.Cmd(program, args, extra_env=env, accepted_exit_code=c => c == 0)
+enum Mode {
+  Fixture
+  Guest
+  Layouts
+  LepusFS
+  LepusFSDisk
+}
+
+///|
+struct Toolchain {
+  sdk : String
+  temp : String
+  cc : String
+  compiler : String
 }
 
 ///|
 /// Core 1.0.0-rc2 loads OpenSSL dynamically even for a plain WS
 /// handshake. Use core's own portable digest in this build's WebSocket
 /// package only. Do not change TLS or the installed toolchain.
-async fn prepare_core(sdk : String, temp : String) -> Unit {
-  let src = sdk + "/lib/core"
-  let dst = temp + "/lib/core"
+async fn prepare_core(tc : Toolchain) -> Unit {
+  let src = tc.sdk + "/lib/core"
+  let dst = tc.temp + "/lib/core"
   let version = @fs.read_text(src + "/moon.mod")
   guard version.contains("version = \"1.0.0-rc2+5c9cb3262-nightly\"") else {
     fail("Review the static WebSocket adapter for this SDK before building")
   }
   @fs.mkdir(dst, recursive=true)
   for path in ["bin", "include", "lib/runtime"] {
-    @fs.symlink(target=sdk + "/" + path, temp + "/" + path)
+    @fs.symlink(target=tc.sdk + "/" + path, tc.temp + "/" + path)
   }
   let args = ["-RL"]
   for entry in @fs.readdir(src) {
@@ -42,7 +55,7 @@ async fn prepare_core(sdk : String, temp : String) -> Unit {
     }
   }
   args.push(dst)
-  command("cp", args).run() |> ignore
+  @sh.context().command("cp", args).run() |> ignore
   let utils = dst + "/async/websocket/utils.mbt"
   let source = @fs.read_text(utils)
   let portable = @fs.read_text(
@@ -63,170 +76,272 @@ async fn prepare_core(sdk : String, temp : String) -> Unit {
     "\n///|\n// Static build: reuse the digest from core/async/internal/tls_util/crypto_util.wasm.mbt.\n" +
     helper,
   )
-  command("moon", ["-C", dst, "bundle", "--target", "llvm"]).run() |> ignore
 }
 
 ///|
-async fn unpack(
-  root : String,
-  folder : String,
-  name : String,
-  digest : String,
-) -> Unit {
-  let path = "\{build_dir}/\{name}"
-  let url = "https://deb.debian.org/debian/pool/main/" + folder + "/" + name
-  @fs.mkdir(root, recursive=true, allow_existing=true)
-  @process.Cmd::sequence([
-    command("tools/lib/download.sh", [path, digest, url]),
-    command("ar", ["p", path, "data.tar.xz"]) |
-    command("tar", ["-xJ", "-C", root]),
-  ]).run()
-  |> ignore
+/// Downloads have distinct cache paths. Extract in order into one shared tree.
+fn sysroot(root : String) -> Plan raise {
+  let sh = @sh.context()
+  let downloads : Array[Plan] = []
+  let extracts : Array[Plan] = []
+  for
+    (label, folder, name, digest) in [
+      (
+        "musl", "m/musl", "musl-dev_1.2.5-3.1~deb13u1_arm64.deb", "384ea029e3694baac696d3993d93246f9a4b3741c493697e1ceb7256d8820748",
+      ),
+      (
+        "Linux headers", "c/cross-toolchain-base", "linux-libc-dev-arm64-cross_6.1.4-1cross1_all.deb",
+        "66457f015d16b7d372db6591cff38db0da928362ff2ea1fa75491e28f6904d81",
+      ),
+      // Debian's ARM64 musl uses compiler builtins for long double formatting.
+      (
+        "libgcc", "g/gcc-12-cross", "libgcc-12-dev-arm64-cross_12.2.0-14cross1_all.deb",
+        "ff1324e262bae2c3aad685c2ed52bd531ab0a2a337a0fe35c3b720947d55b2ba",
+      ),
+    ] {
+    let path = "\{build_dir}/\{name}"
+    let url = "https://deb.debian.org/debian/pool/main/\{folder}/\{name}"
+    downloads.push(
+      sh["Fetch " + label] <+ "tools/lib/download.sh \{path} \{digest} \{url}",
+    )
+    extracts.push(
+      sh["Unpack " + label] <+ "ar p \{path} data.tar.xz | tar -xJ -C \{root}",
+    )
+  }
+  @sh.seq(
+    [
+      @sh.par(downloads),
+      sh["Create sysroot"] <+ "mkdir -p -- \{root}",
+      ..extracts,
+    ],
+  )
+}
+
+///|
+fn lepusfs(cc : @sh.Context, disk~ : Bool) -> Plan raise {
+  let sh = @sh.context()
+  let (out, programs) = if disk {
+    (build_dir + "/lepusfs-disk", [("disk", "init"), ("payload", "payload")])
+  } else {
+    (build_dir + "/lepusfs", [("init", "init")])
+  }
+  let steps : Array[Plan] = [
+    sh["Create LepusFS directory"] <+ "mkdir -p -- \{out}",
+  ]
+  for (source, file) in programs {
+    steps.push(
+      cc["Compile LepusFS " + source] <+
+        "tools/arm64cc.sh -Wall -Wextra -Werror -Os tests/lepusfs/\{source}.c -o \{out}/\{file}",
+    )
+  }
+  @sh.seq(steps)
+}
+
+///|
+fn cross(
+  tc : Toolchain,
+  cc : @sh.Context,
+  out : String,
+  programs : Array[(String, String, String)],
+) -> Plan raise {
+  let sh = @sh.context()
+  let compiler = cc.env({
+    "MOON_TOOLCHAIN_ROOT": tc.temp,
+    "MOONC_OVERRIDE": tc.compiler,
+    "MOON_CC": tc.cc,
+  })
+  let packages = []
+  let strip : Array[Plan] = []
+  for (pkg, binary, file) in programs {
+    packages.push("apps/" + pkg)
+    let exe = "\{out}/clang/llvm/release/build/openlepus/\{pkg}/\{binary}.exe"
+    strip.push(sh["Strip " + file] <+ "llvm-strip -o \{out}/\{file} \{exe}")
+  }
+  @sh.seq([
+    sh["Install CC driver"] <+ "cp tools/arm64cc.sh \{tc.cc}",
+    compiler["Cross compile"] <+
+      "moon build \{packages} --release --target-dir \{out}/clang",
+    @sh.par(strip),
+  ])
+}
+
+///|
+fn archive() -> Plan raise {
+  let sh = @sh.context()
+  let pack = sh.env({ "OPENLEPUS_BUILD_DIR": build_dir })
+  let gen = build_dir + "/kernel/out/usr/gen_init_cpio"
+  let archive = build_dir + "/kernel/initramfs.cpio"
+  let args = ["-t", "0", "-o", archive, build_dir + "/pages/initramfs.list"]
+  @sh.seq([
+    sh["Render guest pages"] <+
+      "moon run apps/manager/build_pages --target-dir \{build_dir}",
+    @sh.step("Pack initramfs with gen_init_cpio", pack.command(gen, args)),
+    @sh.action(
+      "Report guest archive",
+      path => println("Guest archive: \{path}"),
+      archive,
+    ),
+  ])
+}
+
+///|
+fn arm64(tc : Toolchain, mode : Mode) -> Plan raise {
+  let sh = @sh.context()
+  let root = tc.temp + "/sysroot"
+  let cc = sh.env({ "OPENLEPUS_SYSROOT": root })
+  let setup = sysroot(root)
+  let out = build_dir + "/aarch64"
+  let programs = match mode {
+    LepusFS | LepusFSDisk =>
+      return setup + lepusfs(cc, disk=mode is LepusFSDisk)
+    Fixture => [("manager/fixture", "fixture", "router")]
+    Guest =>
+      [
+        ("init/lab", "lab", "init"),
+        ("init/device", "device", "device-init"),
+        ("manager/guest", "guest", "guest"),
+        ("network/lab", "lab", "lab"),
+        ("network/device", "device", "network"),
+        ("network/dhcpd", "dhcpd", "lepus-dhcp"),
+        ("network/dnsd", "dnsd", "lepus-dns"),
+      ]
+    Layouts =>
+      [
+        ("init/roles", "roles", "init"),
+        ("network/controller", "controller", "network"),
+        ("network/dhcp", "dhcp", "dhcp"),
+        ("network/dns", "dns", "dns"),
+        ("network/family", "family", "net"),
+        ("network/single", "single", "single"),
+        ("network/providers", "providers", "providers"),
+        ("manager/system", "system", "manager"),
+      ]
+  }
+  let (out, extra) : (String, Plan) = if mode is Layouts {
+    let dir = out + "/layouts"
+    (
+      dir,
+      @sh.seq([
+        sh["Create layouts directory"] <+ "mkdir -p -- \{dir}",
+        cc["Compile service observer"] <+
+          "tools/arm64cc.sh -Wall -Wextra -Werror -Os tests/service-layouts/observer.c -o \{dir}/observer",
+      ]),
+    )
+  } else {
+    let (label, flags) = if mode is Guest {
+      ("Build release dashboard", ["--release"])
+    } else {
+      ("Build debug dashboard", [])
+    }
+    (
+      out,
+      sh[label] <+
+        "moon build apps/dashboard --target-dir \{build_dir} \{flags}",
+    )
+  }
+  let build = @sh.seq([
+    setup,
+    @sh.action("Adapt temporary Core for static WebSockets", prepare_core, tc),
+    sh["Bundle Core"] <+ "moon -C \{tc.temp}/lib/core bundle --target llvm",
+    extra,
+    cross(tc, cc, out, programs),
+  ])
+  if mode is Guest {
+    build + archive()
+  } else {
+    build
+  }
+}
+
+///|
+let compiler_path = "tools/arm64-moonc.sh"
+
+///|
+/// Describing a build needs neither an SDK path nor a writable output tree.
+async fn preview(mode : Mode) -> String {
+  let tc : Toolchain = {
+    sdk: "<sdk>",
+    temp: "<tmp>",
+    cc: "<build>/aarch64-linux-musl-clang",
+    compiler: compiler_path,
+  }
+  arm64(tc, mode).preview()
 }
 
 ///|
 async fn main {
-  let args = @env.args()
-  let guest = args.length() == 3 && args[2] == "guest"
-  let layouts = args is [_, _, "layouts"]
-  let lepusfs = args is [_, _, "lepusfs" | "lepusfs-disk"]
-  guard (args.length() == 2 || guest || layouts || lepusfs) &&
-    @fs.realpath(args[1]).strip_suffix("/bin/moon") is Some(sdk) else {
+  guard @env.args() is [_, path, .. args] else {
     fail(
-      "Usage: moon run tools/arm64.mbtx -- /path/to/bin/moon [guest|layouts|lepusfs|lepusfs-disk]",
+      "Usage: moon run tools/arm64.mbtx -- /path/to/bin/moon|--preview [guest|layouts|lepusfs|lepusfs-disk]",
     )
+  }
+  let mode : Mode = match args {
+    [] => Fixture
+    ["guest"] => Guest
+    ["layouts"] => Layouts
+    ["lepusfs"] => LepusFS
+    ["lepusfs-disk"] => LepusFSDisk
+    _ => fail("Expected guest, layouts, lepusfs or lepusfs-disk")
+  }
+  if path == "--preview" {
+    println(preview(mode))
+    return
+  }
+  let limit = @env.get_env_var("JOBS").unwrap_or("4")
+  let jobs = @string.parse_int(limit, radix=10) catch { _ => 0 }
+  guard jobs > 0 && limit.iter().all(c => c is ('0'..<='9')) else {
+    fail("JOBS must be a positive integer")
+  }
+  guard @fs.realpath(path).strip_suffix("/bin/moon") is Some(sdk) else {
+    fail("Expected /path/to/bin/moon")
   }
   @fs.mkdir(build_dir, recursive=true, allow_existing=true)
   let temp = @fs.tmpdir(prefix="openlepus-core")
   defer @fs.remove(temp, recursive=true)
-  let root = temp + "/sysroot"
-  unpack(
-    root, "m/musl", "musl-dev_1.2.5-3.1~deb13u1_arm64.deb", "384ea029e3694baac696d3993d93246f9a4b3741c493697e1ceb7256d8820748",
-  )
-  unpack(
-    root, "c/cross-toolchain-base", "linux-libc-dev-arm64-cross_6.1.4-1cross1_all.deb",
-    "66457f015d16b7d372db6591cff38db0da928362ff2ea1fa75491e28f6904d81",
-  )
-  // Debian's ARM64 musl uses compiler builtins for long double formatting.
-  unpack(
-    root, "g/gcc-12-cross", "libgcc-12-dev-arm64-cross_12.2.0-14cross1_all.deb",
-    "ff1324e262bae2c3aad685c2ed52bd531ab0a2a337a0fe35c3b720947d55b2ba",
-  )
-  if lepusfs {
-    let dest = build_dir + "/" + args[2]
-    @fs.mkdir(dest, recursive=true, allow_existing=true)
-    let programs = if args[2] == "lepusfs" {
-      [("init", "init")]
-    } else {
-      [("disk", "init"), ("payload", "payload")]
-    }
-    for (source, output) in programs {
-      command(
-        "tools/arm64cc.sh",
-        [
-          "-Wall",
-          "-Wextra",
-          "-Werror",
-          "-Os",
-          "tests/lepusfs/" + source + ".c",
-          "-o",
-          dest + "/" + output,
-        ],
-        env={ "OPENLEPUS_SYSROOT": root },
-      ).run()
-      |> ignore
-    }
-    return
-  }
-  prepare_core(sdk.to_owned(), temp)
-  let out = if layouts {
-    "\{build_dir}/aarch64/layouts"
-  } else {
-    "\{build_dir}/aarch64"
-  }
-  if layouts {
-    @fs.mkdir(out, recursive=true, allow_existing=true)
-    command(
-      "tools/arm64cc.sh",
-      [
-        "-Wall",
-        "-Wextra",
-        "-Werror",
-        "-Os",
-        "tests/service-layouts/observer.c",
-        "-o",
-        out + "/observer",
-      ],
-      env={ "OPENLEPUS_SYSROOT": root },
-    ).run()
-    |> ignore
-  } else {
-    let dashboard = ["build", "apps/dashboard", "--target-dir", build_dir]
-    if guest {
-      dashboard.push("--release")
-    }
-    command("moon", dashboard).run() |> ignore
-  }
   // Moon selects the matching archiver from the compiler's basename.
   let cc = @fs.realpath(build_dir) + "/aarch64-linux-musl-clang"
-  let programs = if layouts {
-    [
-      ("init/roles", "roles", "init"),
-      ("network/controller", "controller", "network"),
-      ("network/dhcp", "dhcp", "dhcp"),
-      ("network/dns", "dns", "dns"),
-      ("network/family", "family", "net"),
-      ("network/single", "single", "single"),
-      ("network/providers", "providers", "providers"),
-      ("manager/system", "system", "manager"),
-    ]
-  } else if guest {
-    [
-      ("init/lab", "lab", "init"),
-      ("init/device", "device", "device-init"),
-      ("manager/guest", "guest", "guest"),
-      ("network/lab", "lab", "lab"),
-      ("network/device", "device", "network"),
-      ("network/dhcpd", "dhcpd", "lepus-dhcp"),
-      ("network/dnsd", "dnsd", "lepus-dns"),
-    ]
+  let compiler = if mode is (LepusFS | LepusFSDisk) {
+    compiler_path
   } else {
-    [("manager/fixture", "fixture", "router")]
+    @fs.realpath(compiler_path)
   }
-  let build = ["build"]
-  for (pkg, _, _) in programs {
-    build.push("apps/" + pkg)
+  arm64({ sdk: sdk.to_owned(), temp, cc, compiler, }, mode).run(jobs~) catch {
+    // Keep the SDK version and source compatibility diagnostics.
+    @sh.ActionFailed(_, cause) => raise cause
+    e => raise e
   }
-  build.append(["--release", "--target-dir", "\{out}/clang"])
-  let compiler = @fs.realpath("tools/arm64-moonc.sh")
-  let cross = command("moon", build, env={
-    "MOON_TOOLCHAIN_ROOT": temp,
-    "MOONC_OVERRIDE": compiler,
-    "MOON_CC": cc,
-    "OPENLEPUS_SYSROOT": root,
-  })
-  let strip = programs.map(program => {
-    let (pkg, binary, file) = program
-    let exe = "\{out}/clang/llvm/release/build/openlepus/\{pkg}/\{binary}.exe"
-    command("llvm-strip", ["-o", "\{out}/\{file}", exe])
-  })
-  @process.Cmd::sequence(
-    [command("cp", ["tools/arm64cc.sh", cc]), cross, ..strip],
-  ).run()
-  |> ignore
-  if guest {
-    let archive = "\{build_dir}/kernel/initramfs.cpio"
-    @process.Cmd::sequence([
-      command("moon", [
-        "run", "apps/manager/build_pages", "--target-dir", build_dir,
-      ]),
-      command(
-        "\{build_dir}/kernel/out/usr/gen_init_cpio",
-        ["-t", "0", "-o", archive, "\{build_dir}/pages/initramfs.list"],
-        env={ "OPENLEPUS_BUILD_DIR": build_dir },
-      ),
-    ]).run()
-    |> ignore
-    println("Guest archive: \{archive}")
+}
+
+///|
+async test "preview preserves sysroot order and target-specific build steps" {
+  let targets : Array[(Mode, Array[String])] = [
+    (Fixture, ["Build debug dashboard", "Cross compile", "Strip router"]),
+    (
+      Guest,
+      [
+        "Build release dashboard", "Cross compile", "parallel", "Strip lepus-dns",
+        "Render guest pages", "Pack initramfs",
+      ],
+    ),
+    (Layouts, ["Compile service observer", "Cross compile", "Strip manager"]),
+    (LepusFS, ["Compile LepusFS init"]),
+    (LepusFSDisk, ["Compile LepusFS disk", "Compile LepusFS payload"]),
+  ]
+  for (mode, steps) in targets {
+    let plan = preview(mode)
+    assert_eq(plan.contains("Bundle Core"), mode is (Fixture | Guest | Layouts))
+    assert_eq(plan.contains("apps/dashboard"), mode is (Fixture | Guest))
+    assert_eq(plan.contains("Pack initramfs"), mode is Guest)
+    let mut rest = plan[:]
+    for
+      label in [
+        "parallel", "Fetch musl", "Fetch Linux headers", "Fetch libgcc", "Unpack musl",
+        "Unpack Linux headers", "Unpack libgcc", ..steps,
+      ] {
+      guard rest.split_once(label) is Some((_, after)) else {
+        fail("Missing or misplaced step: \{label}\n\{plan}")
+      }
+      rest = after
+    }
   }
 }

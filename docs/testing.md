@@ -61,7 +61,7 @@ tools/setup-qemu.sh
 PATH="$build_dir/qemu/bin:$PATH" JOBS=7 moon run tools/lepusfs.mbtx -- disk
 ```
 
-Inspect `lepusfs-disk/` in the build directory. The [fixture builder](../tools/lepusfs-fixtures.mbtx) compares repeat builds byte for byte, checks both trees independently and compares the SquashFS extraction to the same LepusFS contents. It uses the [pinned BusyBox and musl packages](../platform/linux/lab.sha256). The [bootstrap](../tests/lepusfs/disk.list) contains only the test harness and mount points with a console. Each guest gets one read-only virtio disk, two vCPUs and 256 MiB RAM unless stated otherwise.
+Inspect `lepusfs-disk/` in the build directory. To rebuild only the images from the existing payload, run `moon run tools/lepusfs.mbtx -- fixtures`. The [fixture builder](../tools/lepusfs.mbtx) compares repeat builds byte for byte, checks both trees independently and compares the SquashFS extraction to the same LepusFS contents. It uses the [pinned BusyBox and musl packages](../platform/linux/lab.sha256). The [bootstrap](../tests/lepusfs/disk.list) contains only the test harness and mount points with a console. Each guest gets one read-only virtio disk, two vCPUs and 256 MiB RAM unless stated otherwise.
 
 | Serial logs | Required result |
 | --- | --- |
@@ -214,11 +214,11 @@ Build the [lab guests](#build-the-guests) and install the [firmware prerequisite
 ```sh
 moon test libs/model/service/probe --target llvm --deny-warn
 moon test libs/model/service/probe --target wasm-gc --deny-warn
-tools/service-probe.sh linux
-tools/service-probe.sh rescue
+moon run tools/service-probe.mbtx -- linux
+moon run tools/service-probe.mbtx -- rescue
 tools/virt-image.sh --direct
-tools/service-probe.sh direct
-tools/service-probe.sh recovery
+moon run tools/service-probe.mbtx -- direct
+moon run tools/service-probe.mbtx -- recovery
 ```
 
 The [ARM64 test](../tests/e2e/service-probe.test.mjs) connects exactly two QEMU NICs over a private Unix stream. The [Linux client](../apps/network/probe_client.mbt) at `10.0.2.20/24` contacts `10.0.2.15:19244` without DHCP, DNS or a QEMU user network. The Linux case starts a [lab worker](../apps/network/probe.mbt), repeats the exchange after both processes restart and has no HTTP server. Only the verification guests without a system slot accept these two roles.
@@ -233,7 +233,7 @@ Each firmware run boots U-Boot and the actual embedded EFI payload with no Linux
 
 Every probe run abandons a sender after its acknowledgement. A different socket checks invalid lengths and tags, races a competing sender against the accepted request, checks for stray replies, then completes 26 exchanges. Firmware runs also read seven pages and the initial event and two heartbeats on a live subscription. A control with UDP disabled checks port silence and repeats the HTTP traffic at the same cadence. Record the worst client times in milliseconds. Allow 2 s per UDP exchange, 3 s per page or initial event and 10 s per heartbeat under emulation.
 
-The [runner](../tools/service-probe.sh) builds all four combinations of `OPENLEPUS_RESCUE_PROBE` and `OPENLEPUS_RESCUE_METRICS`. Both default to zero. The `-probe` and `-metrics` suffixes distinguish test payloads. Compare file sizes without counters, with no disk attached for those runs. Repeat with counters and a damaged, read-only disk. QMP verifies the attached drives before and after the client transaction. The client checks the reported media state. The writable installation check runs separately with both flags off.
+The [runner](../tools/service-probe.mbtx) builds all four combinations of `OPENLEPUS_RESCUE_PROBE` and `OPENLEPUS_RESCUE_METRICS`. Both default to zero. The `-probe` and `-metrics` suffixes distinguish test payloads. Compare file sizes without counters, with no disk attached for those runs. Repeat with counters and a damaged, read-only disk. QMP verifies the attached drives before and after the client transaction. The client checks the reported media state. The writable installation check runs separately with both flags off.
 
 With both flags enabled, the EFI application injects a request into its own instance before processing any frames. It stops with a pending timer, checks that the stopped instance ignores input, rebinds its single UDP port and verifies that the old timer stays cancelled. This startup check sends no packets. Only real client exchanges count toward the 28 acknowledged requests and 28 elapsed timers.
 
@@ -241,7 +241,7 @@ Allow at most 4 KiB additional space in each EFI file and U-Boot binary, one 4 K
 
 ### DHCP in Web Rescue
 
-The standalone `tools/service-probe.sh rescue` run also builds two opt-in variants with `OPENLEPUS_RESCUE_DHCP=1`. The normal diagnostic image still uses only its fixed address. Keep the UDP probe off for DHCP. Use one dedicated virt NIC with MAC `52:54:00:00:03:01` on an isolated Unix stream. Never connect this experiment to an existing LAN or a QEMU user network.
+The standalone `moon run tools/service-probe.mbtx -- rescue` run also builds two opt-in variants with `OPENLEPUS_RESCUE_DHCP=1`. The normal diagnostic image still uses only its fixed address. Keep the UDP probe off for DHCP. Use one dedicated virt NIC with MAC `52:54:00:00:03:01` on an isolated Unix stream. Never connect this experiment to an existing LAN or a QEMU user network.
 
 The [firmware test](../tests/e2e/rescue-dhcp.test.mjs) boots the actual EFI application. The server at `10.0.2.15/24` can give out `10.0.2.32` through `10.0.2.35` for up to 60 seconds. The DHCP-only profile advertises neither a default route nor a DNS server. Check the following paths separately.
 
@@ -258,7 +258,7 @@ The optional `rescue-dhcp-dns` image lets a directly attached client open `http:
 
 The firmware offers its address in DHCP option 6 only if the client requests it and both DNS transports started. If either bind fails, it releases the other transport and keeps DHCP and HTTP available. There is no gateway, forwarding, persistent cache or lease import. The single A record has TTL zero. AAAA yields NODATA, missing names under `.test` yield NXDOMAIN and external names receive REFUSED. The server never advertises recursion.
 
-After [building the guests](#build-the-guests), run `tools/service-probe.sh rescue`. It includes the following checks.
+After [building the guests](#build-the-guests), run `moon run tools/service-probe.mbtx -- rescue`. It includes the following checks.
 
 - [UDP and TCP](../tests/e2e/rescue-dns.test.mjs) use a private Unix stream. Check the reply source, mixed case, EDNS, the 1,232-byte limit, split and consecutive TCP frames, a third connection and recovery of both occupied slots. Check direct HTTP and UDP while both slots are occupied.
 - [Chrome](../tests/e2e/rescue-name.test.mjs) opens both languages through a loopback proxy restricted to the recovery origin. The [ARM64 client](../apps/network/rescue_http.mbt) resolves the name using only its leased resolver before connecting. It checks the result and sends the name in the HTTP Host header. The host never supplies an address. Verify renewal, a fresh lookup and continued event delivery during a disk scan.
@@ -403,4 +403,4 @@ On a normal cold boot and after a requested reboot, the dashboard must become li
 
 ## Physical board descriptions
 
-With a local kernel source tree and device tree tools installed, `tools/board-check.sh` compiles and inspects device trees for OpenWrt One, Banana Pi BPI-R3 and BPI-R4. It reports missing or unresolved serial aliases. This checks descriptions only. It does not boot a board, access a physical device or produce a flashable image.
+With a local kernel source tree and device tree tools installed, `moon run tools/board-check.mbtx` compiles and inspects device trees for OpenWrt One, Banana Pi BPI-R3 and BPI-R4. It reports missing or unresolved serial aliases. This checks descriptions only. It does not boot a board, access a physical device or produce a flashable image.

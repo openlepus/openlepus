@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { stat, mkdtemp, open, readFile, rm } from "node:fs/promises";
+import { constants, copyFile, stat, mkdtemp, open, readFile, rm } from "node:fs/promises";
 import { request } from "node:https";
 import test from "node:test";
 import { gunzipSync } from "node:zlib";
@@ -311,17 +311,24 @@ if (!browserInstall && process.env.OPENLEPUS_RECOVERY) for (const action of reco
     const image = dir + "/state.img";
     const factory = images+"/factory.img";
     if (action === "rescue" && efiFirmware) {
-      execFileSync("tools/efi-rescue-slot.sh",[factory,image]);
-    } else {
-      execFileSync("cp",["--sparse=always",factory,image]);
+      const source = await stat(factory);
+      assert(source.isFile());
+      assert.equal(source.size,193*1048576);
+      assert.deepEqual(await region(factory,145*1048576,4),Buffer.from("OLST"));
     }
+    // Request recovery only on a new offline copy in this test's private directory.
+    await copyFile(factory,image,constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE);
     const disk = await open(image,"r+");
-    if (action==="repair") {
-      for (const slot of [49,97]) await disk.write(Buffer.alloc(512),0,512,slot*1048576);
-    }
-    if (action==="reset") await seedSettings(dir,disk,true);
-    if (action==="rescue" && direct) await disk.write("ROK!",9*512);
-    await disk.close();
+    try {
+      if (action==="repair") {
+        for (const slot of [49,97]) await disk.write(Buffer.alloc(512),0,512,slot*1048576);
+      }
+      if (action==="reset") await seedSettings(dir,disk,true);
+      if (action==="rescue") {
+        assert.equal((await disk.write("ROK!",9*512)).bytesWritten,4);
+        await disk.sync();
+      }
+    } finally { await disk.close(); }
     const before = await deviceData(image);
     const slots = action==="repair" ? null : await systemSlots(image);
     const checkData = direct ? await seedData(dir) : null;

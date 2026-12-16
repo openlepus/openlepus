@@ -5,7 +5,6 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")/../.."
 . tools/lib/build-dir.sh
-. tools/lib/sign-update.sh
 out=$(mktemp -d "$build_dir/.layout-sign.XXXXXXXX")
 trap 'rm -rf -- "$out"' EXIT
 openssl genrsa -out "$out/signing.pem" 2048 2>/dev/null
@@ -17,7 +16,7 @@ for layout in separate family single separate-init family-init single-init; do
   mkdir "$work"
   gzip -n -1 -c "$root" > "$work/archive"
   truncate -s %512 "$work/archive"
-  sign_update "$kernel" "$work/archive" layout "$out" "$work" --direct
+  moon run tools/image.mbtx -- sign "$kernel" "$work/archive" layout "$out" "$work" --direct
   openssl dgst -sha256 -verify "$out/pub.pem" -signature "$work/sig" "$work/manifest" >/dev/null
   printf '%s root=%s signed-slot=%s signed-stream=%s\n' "$layout" \
     "$(stat -c %s "$root")" "$(stat -c %s "$out/layout.olst")" "$(stat -c %s "$out/layout.olup")"
