@@ -62,7 +62,7 @@ async test "disabled wireless never probes or starts a local DNS service" {
     ssid: "offline",
     password: "not-published",
   }
-  let (service, controller) = wireless_checks().resources[0]
+  let (service, controller) = wireless_checks(Listeners::new(Radio)).resources[0]
   assert_eq(service, WirelessDhcpDns)
   assert_eq(controller.poll(disabled), Some(Disabled))
   assert_eq(controller.repairs(), 0UL)

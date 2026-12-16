@@ -73,12 +73,15 @@ The [network checks](../apps/network/health.mbt) run under the same owner as act
 
 | Resource | Evidence used for readiness | Correction on known drift |
 | --- | --- | --- |
-| Wired or radio DHCP and DNS | The same dnsmasq instance before and after a correct local DNS reply | Start that subnet's instance only after confirmed absence and local port refusal |
+| Wired or radio DNS | The same DNS owner before and after a correct local DNS reply | Start the missing DNS worker only after confirmed absence and local port refusal |
+| DHCP on the same subnet | Identity of the shared worker or a separately identified DHCP process | Restore a missing separate lease worker independently. Use the DNS check to decide replacement of a shared worker. |
 | Management proxy | Matching nginx master process identity | Start nginx with the active LAN listener |
 | IPv4 forwarding | The kernel forwarding switch is enabled and the owned nftables table exists | Replace only the owned table and enable forwarding |
 | Access point | A matching hostapd reports enabled, or the desired disabled AP is absent | Reapply the confirmed radio configuration |
 
-The [local DNS check](../apps/network/dns_probe.mbt) sends one nonrecursive TXT query for `ready.openlepus.test` to port 53 on the active LAN address or the enabled radio's gateway. Each [dnsmasq instance](../apps/network/dns.mbt) answers locally with `wired` or `wireless`. The owner checks the address, transaction ID, question and answer.
+The [local DNS check](../apps/network/dns_probe.mbt) sends one nonrecursive TXT query for `ready.openlepus.test` to port 53 on the active LAN address or the enabled radio's gateway. Each [DNS listener](../apps/network/dns.mbt) answers locally with `wired` or `wireless`. The owner checks the address, transaction ID, question and answer.
+
+The dashboard retains one health entry per subnet across both [provider layouts](service-providers.md). A ready entry confirms a local DNS answer and process ownership. Verify address assignment with a separate [client transaction](testing.md#service-targets). A successful DNS query cannot prove that the pool has free addresses or a lease request will succeed.
 
 An intentionally disabled AP suspends checks and repairs for its subnet. On reactivation, the owner verifies the local listener before the station requests a lease. Starting a missing service during this operation is part of activation and leaves the periodic repair counter unchanged.
 

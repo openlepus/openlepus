@@ -51,7 +51,7 @@ fn lab_radio_rules(wan : String) -> RadioRules raise {
 
 ///|
 fn Wired::rules(self : Wired, s : @model.Settings) -> String raise {
-  let { wan, lan, fixture, } = self
+  let { wan, lan, fixture, .. } = self
   let radio : RadioRules = match fixture {
     Some(lab) => (lab.radio_rules)(wan)
     None => { input: "", forward: "", nat: "", }

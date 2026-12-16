@@ -1,0 +1,24 @@
+--- a/apps/network/router.mbt
++++ b/apps/network/router.mbt
+@@ -71,5 +71,21 @@
+     })
++    // Count returns from the wired controller wait without adding another
++    // task or extra I/O on every iteration. Only the private copy uses this.
++    let seconds = @string.parse_int(
++      @env.get_env_var("X3_WINDOW").unwrap_or("60"),
++      radix=10,
++    )
++    let start = @async.now() + 3000L
++    let stop = start + seconds.to_int64() * 1000L
++    let mut wakes = 0
+     for ;; {
+       @async.sleep(200)
++      let now = @async.now()
++      if wakes >= 0 && now >= stop {
++        println("X3 loop \{start} \{stop} \{wakes} \{now}")
++        wakes = -1
++      } else if wakes >= 0 && now >= start {
++        wakes += 1
++      }
+       if board.lab_control is Some(inspect) {
+         inspect(Observe)

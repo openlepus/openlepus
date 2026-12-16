@@ -25,6 +25,7 @@ async fn radio_condition(s : @model.WirelessSettings) -> @model.Condition {
 
 ///|
 async fn apply_radio(
+  services : Listeners,
   settings : @model.WirelessSettings,
   verify~ : Bool = false,
   delay_station~ : Bool = false,
@@ -39,7 +40,7 @@ async fn apply_radio(
     // hostapd has brought wlan0 up and reported ENABLED. Only now can
     // a local transaction verify the listener before the station joins.
     if was_disabled {
-      resume_wireless_dns()
+      services.resume_wireless_dns()
     }
     // In the isolated verification guest, let the simulated station arrive
     // later than one controller timeout, within the normal radio budget.
@@ -113,7 +114,8 @@ async fn run_radio(window : Int32) -> Unit {
 /// The controller owns the deadline and the confirmed record. Closing the
 /// browser or restarting the dashboard never extends the trial.
 async fn wireless(window : Int32, restarting : Bool) -> Unit {
-  prepare_radios()
+  let services = Listeners::new(Radio)
+  prepare_radios(services)
   let (stored, interrupted) = if @router.slot() == Some(Recovery) {
     (None, false)
   } else {
@@ -138,12 +140,12 @@ async fn wireless(window : Int32, restarting : Bool) -> Unit {
   )
   async fn reapply(value : @model.WirelessSettings) -> Unit {
     @async.with_timeout(RADIO_APPLY_MS, () => {
-      apply_radio(value, was_disabled=!owner.trial.status().0.enabled)
+      apply_radio(services, value, was_disabled=!owner.trial.status().0.enabled)
     })
   }
   @router.publish(Storage(Wireless, owner.state))
-  apply_radio(initial, verify~)
-  let checks = wireless_checks()
+  apply_radio(services, initial, verify~)
+  let checks = wireless_checks(services)
   let mut notice : @model.WirelessNotice = Quiet
   for ;; {
     if owner.state != RestoreFailed {
@@ -194,6 +196,7 @@ async fn wireless(window : Int32, restarting : Bool) -> Unit {
       try {
         @async.with_timeout(RADIO_APPLY_MS, () => {
           apply_radio(
+            services,
             candidate,
             delay_station=verify,
             was_disabled=!saved.enabled,

@@ -10,11 +10,17 @@ import {
 } from "./router-lab.mjs";
 import { interruptedTrials, serviceReadiness } from "./controller.mjs";
 import { wanLease } from "./uplink.mjs";
+import { serviceClient } from "./service-client.mjs";
 import { buildPath } from "./artifacts.mjs";
 
 assert(!firmware, "Use firmware.test.mjs for EFI and U-Boot");
 
 test("WAN DHCP renewal, expiry and upstream DNS recovery", wanLease);
+
+for (const type of [1, 255]) {
+  test("wired device answers DHCP client type " + type + " and DNS on the same link",
+    {timeout:45000}, t => serviceClient(t, type));
+}
 
 test("isolated IPv4 routing, authenticated subscriptions and recoverable settings", async t => {
   const dir = await mkdtemp("/tmp/openlepus-links-");
@@ -227,6 +233,7 @@ test("wired device archive excludes peer programs, radio tools and test identiti
   for (const [dev, fixture, markers] of [
     ["device-init", "init", [...labControls, "init: commands status restart reboot poweroff"]],
     ["network", "lab", [...labControls, "OPENLEPUS_TRIAL", "OPENLEPUS_FORWARDING",
+      "dhcp-status", "stop-lan-dhcp", "stop-radio-dhcp", "owner: pids lan-dhcp=",
       "52:54:00:00:01:01", "origin.test", "transfer.example.com", "wlan1", "relay ready", "wpa_supplicant", "/run/wifi/ap.conf"]],
   ]) {
     const device = await readFile(buildPath("aarch64", dev));

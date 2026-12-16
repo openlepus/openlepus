@@ -62,17 +62,18 @@ async fn query_dns(target : @socket.Addr, marker : String) -> @model.Condition {
 async fn Daemon::dns_status(
   self : Daemon,
   address : String,
-) -> @model.Condition {
+) -> (@model.Condition, @model.Condition) {
   let before = self.pid()
   let target = @socket.Addr(@socket.IpAddr(address[:]), 53)
   let result = @async.with_timeout_opt(500, () => {
     query_dns(target, self.dns_marker())
   })
-  guard before == self.pid() else { return Unknown }
-  match (before, result) {
+  guard before == self.pid() else { return (Unknown, Unknown) }
+  let dns : @model.Condition = match (before, result) {
     (Some(_), Some(Ready)) => Ready
     (None, Some(Drifted)) => Drifted
     (_, None) => TimedOut
     _ => Unknown
   }
+  (dns, if before is Some(_) { Ready } else { Drifted })
 }

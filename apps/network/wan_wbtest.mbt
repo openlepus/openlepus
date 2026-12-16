@@ -182,7 +182,11 @@ test "the leased DNS adapter and renewal rule exist only in dynamic mode" {
   let args = wired.lan_dns_args(leased)
   assert_true(args.contains("--servers-file=" + WAN_SERVERS))
   assert_false(args.any(arg => arg.has_prefix("--server=")))
-  assert_true(args.contains("--dhcp-option=6," + leased.lan))
+  assert_true(
+    wired
+    .lan_dns_args(leased, role=Dhcp)
+    .contains("--dhcp-option=6," + leased.lan),
+  )
   assert_false(
     wired.lan_dns_args(fixed).contains("--servers-file=" + WAN_SERVERS),
   )

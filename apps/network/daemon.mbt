@@ -2,6 +2,8 @@
 priv enum Daemon {
   LanDns
   RadioDns
+  LanDhcp
+  RadioDhcp
   Proxy
   Radio(program~ : String, pid_file~ : String, config_arg~ : String)
 }
@@ -11,6 +13,8 @@ fn Daemon::pidfile(self : Daemon) -> String {
   match self {
     LanDns => "/run/dns.pid"
     RadioDns => "/run/wlan.pid"
+    LanDhcp => "/run/dhcp.pid"
+    RadioDhcp => "/run/wlan-dhcp.pid"
     Proxy => "/run/nginx.pid"
     Radio(pid_file~, ..) => pid_file
   }
@@ -19,7 +23,7 @@ fn Daemon::pidfile(self : Daemon) -> String {
 ///|
 fn Daemon::program(self : Daemon) -> String {
   match self {
-    LanDns | RadioDns => "dnsmasq"
+    LanDns | RadioDns | LanDhcp | RadioDhcp => "dnsmasq"
     Proxy => "nginx"
     Radio(program~, ..) => program
   }
@@ -45,8 +49,8 @@ async fn Daemon::matches(self : Daemon, pid : String) -> Bool {
   guard @fs.read_text(proc + "/comm").trim().to_owned() == self.program() else {
     return false
   }
-  match self {
-    LanDns | RadioDns =>
+  let matches = match self {
+    LanDns | RadioDns | LanDhcp | RadioDhcp =>
       @fs.read_text(proc + "/cmdline")
       .split("\u0000")
       .any(arg => arg.to_owned() == "--pid-file=" + self.pidfile())
@@ -56,6 +60,26 @@ async fn Daemon::matches(self : Daemon, pid : String) -> Bool {
       @fs.read_text(proc + "/cmdline")
       .split("\u0000")
       .any(arg => arg.to_owned() == config_arg)
+  }
+  matches && !exited(pid)
+}
+
+///|
+/// Linux stat encloses comm in parentheses. The name itself can contain
+/// spaces and closing parentheses. Only a terminal state releases ownership.
+fn exited_stat(stat : String) -> Bool {
+  let fields = stat.split(") ").to_array()
+  guard fields.length() >= 2 else { return false }
+  let tail = fields[fields.length() - 1]
+  tail.has_prefix("Z ") || tail.has_prefix("X ")
+}
+
+///|
+async fn exited(pid : String) -> Bool {
+  let proc = "/proc/" + pid
+  exited_stat(@fs.read_text(proc + "/stat")) catch {
+    err if @async.is_being_cancelled() || @fs.exists(proc) => raise err
+    _ => true
   }
 }
 
@@ -83,9 +107,7 @@ async fn Daemon::pid(self : Daemon) -> Int32? {
       if self.live_match(pid.to_string()) {
         return Some(pid)
       }
-      guard !@fs.exists("/proc/\{pid}") else {
-        fail("unexpected process identity")
-      }
+      guard exited(pid.to_string()) else { fail("unexpected process identity") }
     }
   }
   // A daemon can remove its own PID file on exit. Check for a surviving
@@ -135,7 +157,7 @@ async fn Daemon::stop(self : Daemon) -> Unit {
   let proc = "/proc/\{pid}"
   // A removed PID file alone does not establish that the sockets are free.
   @async.with_timeout(STOP_TIMEOUT_MS, () => {
-    while @fs.exists(proc) {
+    while @fs.exists(proc) && !exited(pid.to_string()) {
       @async.sleep(50)
     }
   })

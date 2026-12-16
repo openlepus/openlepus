@@ -47,6 +47,28 @@ test("the launcher and tests use only the selected build directory", t => {
   }
 });
 
+test("ARM64 compilation keeps its target when moonc uses a response file", t => {
+  const dir = mkdtempSync(tmpdir() + "/openlepus compiler-");
+  t.after(() => rmSync(dir, { recursive:true, force:true }));
+  writeFileSync(dir + "/moonc", '#!/bin/sh\nprintf "%s\\n" "$@"\n', {mode:0o700});
+  const response = dir + "/large invocation.rsp";
+  const target = ["-llvm-target", "aarch64-unknown-linux-musl", "-llvm-opt", "2"];
+  for (const command of ["link-core", "build-package"]) {
+    const direct = [command, "-o", "object path"];
+    const contents = direct.join("\n") + "\n";
+    writeFileSync(response, contents);
+    for (const args of [direct, ["-rsp-file", response]]) {
+      const result = spawnSync("tools/arm64-moonc.sh", args, {
+        env:{PATH:dir + ":" + process.env.PATH}, encoding:"utf8", timeout:3000,
+      });
+      assert.equal(result.status, 0, result.stderr);
+      const expected = command === "link-core" ? [...args, ...target] : args;
+      assert.deepEqual(result.stdout.trimEnd().split("\n"), expected);
+      assert.equal(readFileSync(response, "utf8"), contents);
+    }
+  }
+});
+
 test("only U-Boot C compilation can enter the shared object cache", t => {
   const root = mkdtempSync(tmpdir() + "/openlepus-cc-");
   t.after(() => rmSync(root, { recursive: true, force: true }));

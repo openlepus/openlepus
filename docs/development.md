@@ -109,6 +109,7 @@ The workflow checks the exact kernel cache key before scheduling the suites. Wit
 | Suite | Responsibility |
 | --- | --- |
 | `network` | Guest restarts, wired and radio management, network trials and [startup measurements](testing.md#router-startup) |
+| `services` | Repeat the [LAN service cases](testing.md#compare-lan-roles) with independent DHCP and DNS workers on the same shared Linux programs |
 | `efi` | Pre-boot HTTP bounds, EFI startup, signed updates, rollback and recovery slot R. Manual runs and pull requests affecting this path run the extended suite. Other runs include the HTTP probe and EFI startup in `network`. |
 | `boot` | U-Boot startup and media selection, embedded diagnostics, standard updates, rollback and reset |
 | `media` | Offline installation and repair on disposable disks |

@@ -25,6 +25,7 @@ priv struct Wired {
   wan : String
   lan : String
   fixture : LabServices?
+  services : Listeners
 }
 
 ///|
@@ -59,7 +60,7 @@ fn wired_ports(wan : String?, lan : String?) -> Wired raise {
     (wan, lan) is (("eth0", "eth1") | ("eth1", "eth0")) else {
     fail("expected distinct WAN and LAN on eth0 and eth1")
   }
-  { wan, lan, fixture: None, }
+  { wan, lan, fixture: None, services: Listeners::new(Lan), }
 }
 
 ///|
@@ -208,6 +209,7 @@ fn lab_ports(wan : String, lan : String) -> Wired {
   {
     wan,
     lan,
+    services: Listeners::new(Lan),
     fixture: Some({
       wireless_subnet: lab_wireless,
       dns_records: lab_dns_records,
