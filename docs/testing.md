@@ -243,6 +243,8 @@ The [cold boot comparison](../tests/e2e/lease-recovery.test.mjs) keeps the state
 
 The [wired trial](../tests/e2e/reservation-lease.test.mjs) hands the LAN from an ARM64 management client to independent DHCP peers during a pending removal. A client leases the address before rollback. Its original deadline limits renewal. After release, only the reserved MAC can obtain it. The [dashboard test](../tests/e2e/reservation-ui.test.mjs) uses two locales on the same router to confirm, roll back and remove a reservation.
 
+The [Linux and firmware transition](../tests/e2e/rescue-lease-recovery.test.mjs) in the Rescue probe stops each owner before starting its successor. Linux leaves a dynamic binding and an unused reservation. Firmware sees the state disk read-only and serves a different subnet. Compare the disk digest before and after Rescue, then boot Linux from that disk alone. Check the old address against a competing client before the original client's INIT-REBOOT request. Verify the reservation independently.
+
 Require exactly one owner per active role and subnet. Verify DHCP with DNS paused, a DNS restart with DHCP still running, lease service replacement with DNS still running, both dashboard languages, confirmation, expiry, interrupted trials, observer reconnect and WAN loss and return. Record [protocol differences](protocols.md#observed-differences) separately from availability. Restore the default by omitting `OPENLEPUS_SERVICES` on a fresh boot.
 
 ### Compare Linux service layouts
