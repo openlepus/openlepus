@@ -117,6 +117,7 @@ async fn Listeners::stop(self : Listeners) -> Unit {
   }
   self.dns.stop()
   self.dhcp.stop()
+  self.invalidate_dns()
   retire_workers(self.workers(), role => self.retire(role))
 }
 
@@ -234,13 +235,20 @@ async fn Listeners::sample(
 }
 
 ///|
+async fn Listeners::invalidate_dns(self : Listeners) -> Unit {
+  if self.worker(Dns) is NativeDns(_) {
+    @router.check_dns(self.subnet, None)
+  }
+}
+
+///|
 /// DHCP health here means the identified process exists. Only a separate
 /// client's lease transaction exercises the DHCP protocol.
 async fn Listeners::status(
   self : Listeners,
   address : String,
 ) -> @model.Condition {
-  self.sample(() => {
+  let result = self.sample(() => {
     let (dns, process) = self.worker(Dns).dns_status(address) catch {
         err if @async.is_being_cancelled() => raise err
         _ => (Unknown, Unknown)
@@ -254,4 +262,14 @@ async fn Listeners::status(
       }
     (dns, dhcp)
   })
+  if self.channel is Some(channel) &&
+    !self.writing &&
+    self.current(channel) &&
+    self.dns.snapshot().value is Some(readiness) {
+    @router.check_dns(
+      self.subnet,
+      Some((channel.process.pid, channel.generation, readiness)),
+    )
+  }
+  result
 }

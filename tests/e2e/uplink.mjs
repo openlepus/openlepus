@@ -10,10 +10,14 @@ const lanLease = /^lease=10\.42\.0\.1(?:[0-4]\d|50) mask=255\.255\.255\.0 gatewa
 const first = /^probe source=192\.0\.2\.40 destination=203\.0\.113\.80$/;
 const second = /^probe source=198\.51\.100\.60 destination=203\.0\.113\.81$/;
 
-export async function renewLan(client) {
+export async function renewLan(client, {checkDns = false} = {}) {
   client.send("renew-lan");
   await client.expect(/^init: renew-lan$/);
   const [lease] = await client.expect(lanLease);
+  if (checkDns) {
+    const [, result] = await client.expect(/^dns tcp wired (ready|failed)$/);
+    assert.equal(result, "ready");
+  }
   // A lease is printed by udhcpc before its parent can retire the old relay.
   // Keep the same tabs, but wait for a listener on the current address.
   const [listener] = await client.expect(/^relay (?:ready|retained)$/);
@@ -25,11 +29,12 @@ export async function wanLease(t, {layout, cpus, observeOwner, onLine} = {}) {
   t.after(() => rm(dir, {recursive:true, force:true}));
   const wired = layout ? {wan:"eth1", lan:"eth0", layout} : undefined;
   const identity = wired ? "wired" : "admin";
+  const dual = ["dns", "native"].includes(servicesProfile);
   const router = boot(t, dir, "router", [["wan","01:01"],["lan","02:01"]], undefined, {radios:0, wired, cpus, onLine});
   await router.expect(/routing ready/);
   const upstream = boot(t, dir, "upstream", [["wan","01:02"]], undefined, {uplink:true});
   const port = await loopbackPort();
-  const client = boot(t, dir, "client", [["lan","02:02"]], port, {uplink:true});
+  const client = boot(t, dir, "client", [["lan","02:02"]], port, {uplink:true, dnsProbe:dual});
   await upstream.expect(/^uplink ready 192\.0\.2\.1$/);
   await client.expect(lanLease);
   await client.expect(/^relay ready$/);
@@ -43,6 +48,9 @@ export async function wanLease(t, {layout, cpus, observeOwner, onLine} = {}) {
   async function linuxWan(cidr, gateway, resolver) {
     const expected = cidr ? ["inet " + cidr, "default via " + gateway] : [];
     if (resolver) expected.push("server=" + resolver);
+    if (dual && resolver) {
+      expected.push("server=203.0.113." + (resolver.endsWith(".53") ? "55" : "56"));
+    }
     router.send("wan-status");
     await router.expect(/^init: wan-status$/);
     const observed = [];
@@ -60,6 +68,40 @@ export async function wanLease(t, {layout, cpus, observeOwner, onLine} = {}) {
       }
     }
     assert.deepEqual(observed, expected);
+  }
+
+  async function checkDns(stream, online, previous = 0n) {
+    if (!dual) return 0n;
+    // A local answer must remain available while the WAN has no resolver.
+    // Once online, only the second address in option 6 can answer.
+    const matches = sample => sample?.readiness === "Ready" &&
+      sample.has_resolver === online && (online ? BigInt(sample.alternate_successes) > previous :
+        sample.upstream === undefined && sample.upstream_at === undefined);
+    const report = payload => JSON.parse(payload).data?.["network.status"]?.dns?.wired;
+    let sample = stream.data["network.status"].dns?.wired;
+    if (!matches(sample)) {
+      const frame = await stream.socket.waitForEvent("framereceived", {
+        predicate: ({payload}) => matches(report(payload)),
+      });
+      sample = report(frame.payload);
+    }
+    const successes = BigInt(sample.alternate_successes);
+    assert(BigInt(sample.alternate_attempts) >= successes);
+    assert(BigInt(sample.forwarded) >= successes);
+    assert(!JSON.stringify(sample).includes("transfer.example.com"));
+    for (const [view, label, offline] of [
+      [page, "本地服务就绪", "无上游服务器"],
+      [en, "Local service ready", "No upstream server"],
+    ]) {
+      await view.waitForFunction(({label, offline, online, successes}) =>
+        document.getElementById("dns-wired-local")?.textContent === label &&
+        (online ?
+          Number(document.getElementById("dns-wired-alternate-successes")?.textContent) >= successes :
+          document.getElementById("dns-wired-upstream")?.textContent === offline),
+        {label, offline, online, successes:Number(successes)});
+    }
+    t.diagnostic("Local DNS ready, resolver=" + online + ", successful alternate replies=" + successes);
+    return successes;
   }
 
   async function selectMode(enabled) {
@@ -100,6 +142,7 @@ export async function wanLease(t, {layout, cpus, observeOwner, onLine} = {}) {
   assert.notEqual(services.lan, "0");
   await linuxWan("192.0.2.40/24", "192.0.2.1", "203.0.113.53");
   await client.live(first);
+  await checkDns({socket, data}, true);
 
   // A later ACK must extend the deadline while the same lease is in use.
   const {payload} = await socket.waitForEvent("framereceived", {
@@ -117,21 +160,25 @@ export async function wanLease(t, {layout, cpus, observeOwner, onLine} = {}) {
   await client.live(/^probe failed$/);
   await active("DHCP · 已失效", "DHCP · Expired", "—", "—", "—", 165000);
   await router.expect(/^udhcpc: broadcasting renew$/);
-  const expired = await networkOnReload(en);
+  const outage = await subscriptionOnReload(en);
+  const expired = outage.data["network.status"];
   assert.deepEqual(expired.uplink, {state:"Expired"});
   assert.equal(expired.wan.address, "");
   assert.equal(expired.evidence.gateway_ping, undefined);
   assert.equal(expired.controller, "Current");
   assert(await page.locator("#apply").isEnabled());
   await linuxWan();
-  t.diagnostic(await renewLan(client));
-  assert.deepEqual((await networkOnReload(en)).settings, leased);
+  const before = await checkDns(outage, false);
+  t.diagnostic(await renewLan(client, {checkDns:dual}));
+  const recovery = await subscriptionOnReload(en);
+  assert.deepEqual(recovery.data["network.status"].settings, leased);
   assert.deepEqual(await dnsCommand(router, "dns-status"), services);
 
   upstream.send("uplink-next");
   await upstream.expect(/^uplink ready 198\.51\.100\.1$/);
   await active("DHCP · 已获取", "DHCP · Bound", "198.51.100.60/25", "198.51.100.1", "203.0.113.54");
   await client.live(second);
+  await checkDns(recovery, true, before);
   await linuxWan("198.51.100.60/25", "198.51.100.1", "203.0.113.54");
   assert.deepEqual(await dnsCommand(router, "dns-status"), services);
 

@@ -9,7 +9,7 @@ import {
 // Values
 pub async fn run(Array[String]) -> Unit
 
-pub async fn serve(@socket.Addr, Array[@dns.Record], String?, async (@dns.Forwarder) -> Unit, local_only? : Bool) -> Unit
+pub async fn serve(@socket.Addr, Array[@dns.Record], String?, async (@dns.Forwarder) -> Unit, local_only? : Bool, lease_names? : Bool, alternate? : String) -> Unit
 
 // Errors
 

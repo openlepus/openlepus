@@ -65,6 +65,15 @@ pub(all) enum Message {
   ServiceDrifted(name~ : String)
   ServiceUnknown(name~ : String)
   DnsTimeout(@model.NetworkKind)
+  DnsTitle(@model.NetworkKind)
+  DnsLocal(@model.Condition)
+  DnsUnavailable
+  DnsLocalOnly
+  DnsNoResolver
+  DnsUpstream(@model.UpstreamResult?)
+  DnsPeriod
+  DnsNoCounts
+  DnsCount(DnsMetric)
   ServiceStale(name~ : String)
   Theme
   Help
@@ -301,6 +310,61 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
         "wifi_dns_timeout",
         ("无线 DNS 检查超时。", "The wireless DNS check timed out."),
       )
+    DnsTitle(Wired) => ("dns_wired", ("有线 DNS", "Wired DNS"))
+    DnsTitle(Wireless) => ("dns_wireless", ("无线 DNS", "Wireless DNS"))
+    DnsLocal(Ready) =>
+      ("dns_ready", ("本地服务就绪", "Local service ready"))
+    DnsLocal(Disabled) => ("dns_disabled", ("已停用", "Disabled"))
+    DnsLocal(Drifted) =>
+      ("dns_down", ("本地服务不可用", "Local service down"))
+    DnsLocal(TimedOut) =>
+      ("dns_timeout", ("本地检查超时", "Local check timed out"))
+    DnsLocal(Unknown) =>
+      ("dns_unknown", ("本地状态未知", "Local status unknown"))
+    DnsUnavailable =>
+      ("dns_unavailable", ("观测数据不可用", "Readings unavailable"))
+    DnsLocalOnly => ("dns_local_only", ("仅限本地解析", "Local only"))
+    DnsNoResolver =>
+      ("dns_no_resolver", ("无上游服务器", "No upstream server"))
+    DnsUpstream(None) =>
+      (
+        "dns_no_result",
+        ("暂无近期上游结果", "No recent upstream result"),
+      )
+    DnsUpstream(Some(Answer)) =>
+      ("dns_answer", ("上游已应答", "Upstream answered"))
+    DnsUpstream(Some(Timeout)) =>
+      ("dns_upstream_timeout", ("上游超时", "Upstream timed out"))
+    DnsUpstream(Some(Servfail)) =>
+      ("dns_servfail", ("上游故障 (SERVFAIL)", "Upstream error (SERVFAIL)"))
+    DnsUpstream(Some(Refused)) =>
+      ("dns_refused", ("上游拒绝 (REFUSED)", "Upstream refused (REFUSED)"))
+    DnsUpstream(Some(OtherFailure)) =>
+      ("dns_failure", ("上游查询失败", "Upstream query failed"))
+    DnsPeriod =>
+      (
+        "dns_period",
+        ("本次 DNS 服务启动以来", "Since this DNS service started"),
+      )
+    DnsNoCounts =>
+      ("dns_no_counts", ("暂无统计数据", "Counts unavailable"))
+    DnsCount(metric) => {
+      let labels = match metric {
+        Queries => ("查询总数", "Queries")
+        LocalHits => ("本地命中", "Local hits")
+        CacheHits => ("缓存命中", "Cache hits")
+        Forwarded => ("上游成功应答", "Successful upstream replies")
+        Timeouts => ("上游超时", "Upstream timeouts")
+        Servfail => ("上游故障 (SERVFAIL)", "Upstream SERVFAIL")
+        Refused => ("上游拒绝 (REFUSED)", "Upstream REFUSED")
+        OtherFailures => ("其他上游错误", "Other upstream errors")
+        AlternateAttempts =>
+          ("尝试备用服务器", "Alternate server attempts")
+        AlternateSuccesses =>
+          ("备用服务器成功应答", "Successful alternate replies")
+      }
+      ("dns_count_" + metric.name(), labels)
+    }
     ServiceStale(name~) =>
       (
         "service_stale",

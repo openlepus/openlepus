@@ -67,11 +67,11 @@ test "one process owns each pipe and its late ACK cannot reach a successor or st
   assert_true(active.take() is None)
   assert_eq(
     lease_transition(fixed, fixed.initial_uplink(), previous.take(), 11UL, None),
-    (fixed.initial_uplink(), false),
+    (fixed.initial_uplink(), None, false),
   )
   active.receive(WAN_NOTICE + @json.to_json(event).stringify())
   previous.receive(WAN_NOTICE + @json.to_json(LeaseEvent::Nak).stringify())
-  let (link, restart) = lease_transition(
+  let (link, alternate, restart) = lease_transition(
     settings,
     waiting,
     active.take(),
@@ -82,10 +82,11 @@ test "one process owns each pipe and its late ACK cannot reach a successor or st
   assert_eq(link.address, Some({ address: "192.0.2.40", prefix: 24, }))
   assert_eq(link.gateway, Some("192.0.2.1"))
   assert_eq(link.resolver, Some("203.0.113.53"))
+  assert_eq(alternate, Some("203.0.113.54"))
   assert_eq(link.expires_at, Some(70UL))
   assert_eq(
     lease_transition(settings, waiting, Some(event), 70UL, None),
-    (waiting, true),
+    (waiting, None, true),
   )
 }
 
@@ -96,14 +97,14 @@ test "renewal, rebind, NAK and expiry select one complete WAN record" {
   fn notice(action : String, now : UInt64) -> LeaseEvent? {
     lease_event(action, key => env.get(key), now)
   }
-  let (first, _) = lease_transition(
+  let (first, _, _) = lease_transition(
     s,
     s.initial_uplink(),
     notice("bound", 10UL),
     11UL,
     None,
   )
-  let (renewed, _) = lease_transition(
+  let (renewed, backup, _) = lease_transition(
     s,
     first,
     notice("renew", 40UL),
@@ -113,21 +114,30 @@ test "renewal, rebind, NAK and expiry select one complete WAN record" {
   assert_eq(renewed, { ..first, expires_at: Some(100UL), })
   for action in ["deconfig", "leasefail"] {
     assert_eq(
-      lease_transition(s, renewed, notice(action, 90UL), 99UL, None),
-      (renewed, false),
+      lease_transition(
+        s,
+        renewed,
+        notice(action, 90UL),
+        99UL,
+        None,
+        previous=backup,
+      ),
+      (renewed, backup, false),
     )
   }
   assert_eq(
-    lease_transition(s, renewed, None, 100UL, None),
-    (renewed.lost(), true),
+    lease_transition(s, renewed, None, 100UL, None, previous=backup),
+    (renewed.lost(), None, true),
   )
-  let (nak, restart) = lease_transition(
+  let (nak, revoked, restart) = lease_transition(
     s,
     renewed,
     notice("nak", 50UL),
     51UL,
     None,
+    previous=backup,
   )
+  assert_eq(revoked, None)
   assert_false(restart)
   assert_eq(nak.state, Expired)
   assert_eq(
@@ -138,7 +148,7 @@ test "renewal, rebind, NAK and expiry select one complete WAN record" {
   env["subnet"] = "255.255.255.128"
   env["router"] = "198.51.100.1"
   env["dns"] = "203.0.113.54"
-  let (second, _) = lease_transition(
+  let (second, _, _) = lease_transition(
     s,
     renewed,
     notice("renew", 72UL),
@@ -150,7 +160,7 @@ test "renewal, rebind, NAK and expiry select one complete WAN record" {
   assert_eq(second.resolver, Some("203.0.113.54"))
   assert_eq(
     lease_transition(s, nak, notice("bound", 72UL), 73UL, None),
-    (second, false),
+    (second, None, false),
   )
   for
     (key, bad) in [
@@ -168,7 +178,7 @@ test "renewal, rebind, NAK and expiry select one complete WAN record" {
     env[key] = bad
     assert_eq(
       lease_transition(s, second, notice("renew", 80UL), 81UL, None),
-      (second.lost(), true),
+      (second.lost(), None, true),
     )
     env[key] = saved
   }
@@ -205,7 +215,10 @@ test "an unusable lease requires new discovery with a bounded retry rate" {
   let mut now = 100L
   for delay in [2000L, 4000L, 8000L, 16000L, 32000L, 60000L, 60000L] {
     let reply = lease_event("bound", key => env.get(key), 1UL)
-    assert_eq(lease_transition(s, waiting, reply, 2UL, None), (waiting, true))
+    assert_eq(
+      lease_transition(s, waiting, reply, 2UL, None),
+      (waiting, None, true),
+    )
     retry.backoff(now)
     assert_eq(retry.retry_at, now + delay)
     now = retry.retry_at
@@ -250,7 +263,7 @@ async test "a retired callback pipe cannot replace a successor's ACK on any cont
       emit(successor, event)
       emit(retired, Nak)
       assert_true(retired.inbox.take() is Some(Nak))
-      let (link, restart) = lease_transition(
+      let (link, _, restart) = lease_transition(
         settings,
         settings.initial_uplink(),
         successor.inbox.take(),
@@ -261,4 +274,49 @@ async test "a retired callback pipe cannot replace a successor's ACK on any cont
       assert_eq(link.expires_at, Some(70UL))
     })
   })
+}
+
+///|
+test "one ACK replaces both DNS choices even with identical public link and deadline" {
+  let settings = { ..@model.Settings::initial(), wan_mode: Dhcp, }
+  let env = wan_environment()
+  let radio : @model.IPv4Interface = { address: "10.43.0.1", prefix: 24, }
+  fn apply(
+    current : @model.Uplink,
+    previous : String?,
+  ) -> (@model.Uplink, String?, Bool) {
+    let event = lease_event("renew", key => env.get(key), 10UL)
+    lease_transition(settings, current, event, 12UL, Some(radio), previous~)
+  }
+  let (first, old, restart) = apply(settings.initial_uplink(), None)
+  assert_false(restart)
+  assert_eq(old, Some("203.0.113.54"))
+  env["dns"] = " 203.0.113.53  203.0.113.55 203.0.113.56 "
+  let replacement = Some("203.0.113.55")
+  assert_eq(apply(first, old), (first, replacement, false))
+  for option in ["combined", "split", "dhcp", "dns", "native"] {
+    let lan = Listeners::new(Lan, option=Some(option))
+    let before = lan.upstreams(first, old)
+    let after = lan.upstreams(first, replacement)
+    assert_eq(before != after, option is ("dns" | "native"))
+    let radio_listener = Listeners::new(Radio, option=Some(option))
+    assert_eq(radio_listener.upstreams(first, old), (None, None))
+    let renewed = { ..first, expires_at: Some(120UL), }
+    assert_eq(lan.upstreams(renewed, old), before)
+    assert_eq(lan.upstreams(first.lost(), old), (None, None))
+    let fixed = @model.Settings::initial().initial_uplink()
+    assert_eq(lan.upstreams(fixed, old), (fixed.resolver, None))
+  }
+  for
+    bad in [
+      "", "203.0.113.53", "10.43.0.7", "10.42.0.1", "192.0.2.40", "192.0.2.255",
+      "127.0.0.1", "224.0.0.1", "not-an-address",
+    ] {
+    env["dns"] = "203.0.113.53 " + bad
+    assert_eq(apply(first, old), (first, None, false))
+  }
+  env["dns"] = "10.42.0.1 203.0.113.54"
+  assert_eq(apply(first, old), (first.lost(), None, true))
+  env["dns"] = "203.0.113.53 203.0.113.54"
+  assert_eq(apply(first.lost(), None), (first, old, false))
 }

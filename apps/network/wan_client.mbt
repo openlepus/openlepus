@@ -32,6 +32,7 @@ priv struct WanClient {
   group : @async.TaskGroup
   mut session : WanSession?
   mut link : @model.Uplink
+  mut alternate : String?
   mut discovery : Discovery
   mut dirty : Bool
 }
@@ -171,6 +172,7 @@ async fn WanClient::activate(
   self.stop()
   self.ports.activate(settings, mode)
   self.link = settings.initial_uplink()
+  self.alternate = None
   self.dirty = false
   self.discovery = Discovery::ready()
 }
@@ -187,9 +189,31 @@ async fn Wired::set_gateway(self : Wired, gateway : String) -> Unit {
 }
 
 ///|
+/// The reference provider keeps its original single-server contract.
+/// Only a bound wired lease may supply a second endpoint.
+fn Listeners::upstreams(
+  self : Listeners,
+  link : @model.Uplink,
+  alternate : String?,
+) -> (String?, String?) {
+  guard self.subnet == Lan else { return (None, None) }
+  if link.state == Bound &&
+    link.resolver is Some(_) &&
+    self.worker(Dns) is NativeDns(Lan) {
+    (link.resolver, alternate)
+  } else {
+    (link.resolver, None)
+  }
+}
+
+///|
 /// Never cycle a LAN listener on a WAN event. On a partial application the
 /// next iteration removes every remaining WAN resource before retrying.
-async fn WanClient::install(self : WanClient, next : @model.Uplink) -> Unit {
+async fn WanClient::install(
+  self : WanClient,
+  next : @model.Uplink,
+  alternate~ : String? = None,
+) -> Unit {
   let change_address = self.dirty || self.link.address != next.address
   let change_route = change_address || self.link.gateway != next.gateway
   self.dirty = true
@@ -202,11 +226,13 @@ async fn WanClient::install(self : WanClient, next : @model.Uplink) -> Unit {
   if change_route && next.gateway is Some(gateway) {
     self.ports.set_gateway(gateway)
   }
-  if change_route || self.link.resolver != next.resolver {
-    self.ports.set_resolver(next.resolver, reload=true)
+  let servers = self.ports.services.upstreams(next, alternate)
+  if change_route || (self.link.resolver, self.alternate) != servers {
+    self.ports.set_resolver(servers.0, alternate=servers.1, reload=true)
   }
   self.dirty = false
   self.link = next
+  self.alternate = servers.1
 }
 
 ///|
@@ -224,15 +250,16 @@ async fn WanClient::step(self : WanClient, settings : @model.Settings) -> Unit {
     self.stop()
     self.discovery.backoff(@async.now())
   }
-  let (next, restart) = lease_transition(
+  let (next, alternate, restart) = lease_transition(
     settings,
     self.link,
     self.session.bind(s => s.inbox.take()),
     @metrics.uptime_seconds(),
     self.ports.wireless_subnet(),
+    previous=self.alternate,
   )
-  if self.link != next {
-    self.install(next)
+  if self.link != next || self.alternate != alternate {
+    self.install(next, alternate~)
     if next.state == Bound {
       self.discovery = Discovery::ready()
     }
@@ -257,6 +284,7 @@ async fn WanClient::poll(self : WanClient, settings : @model.Settings) -> Bool {
     _ => {
       if self.dirty {
         self.link = self.link.lost()
+        self.alternate = None
       }
       // Clean up a partial installation on the next tick. If cleanup itself
       // fails, retry at a limited rate without holding up the LAN.

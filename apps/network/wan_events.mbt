@@ -16,6 +16,7 @@ priv enum LeaseEvent {
     @model.IPv4Interface,
     gateway~ : String,
     resolver~ : String,
+    alternate~ : String?,
     expires_at~ : UInt64,
   )
   Nak
@@ -23,14 +24,20 @@ priv enum LeaseEvent {
 }
 
 ///|
-fn first_address(value : String?) -> String? {
+/// Preserve preference order in one option (RFC 2132 §3.8). Keep at most
+/// the first two addresses, never append fields from an earlier renewal.
+fn addresses(value : String?) -> (String, String?)? {
   guard value is Some(list) else { return None }
+  let mut first = None
   for ip in list.split(" ") {
     if !ip.is_empty() {
-      return Some(ip.to_owned())
+      if first is Some(primary) {
+        return Some((primary, Some(ip.to_owned())))
+      }
+      first = Some(ip.to_owned())
     }
   }
-  None
+  first.map(ip => (ip, None))
 }
 
 ///|
@@ -55,8 +62,8 @@ fn lease_event(
       guard get("ip") is Some(ip) &&
         get("subnet") is Some(mask) &&
         @model.IPv4Interface::from_mask(ip, mask) is Some(port) &&
-        first_address(get("router")) is Some(gateway) &&
-        first_address(get("dns")) is Some(resolver) &&
+        addresses(get("router")) is Some((gateway, _)) &&
+        addresses(get("dns")) is Some((resolver, alternate)) &&
         get("lease") is Some(duration) else {
         return Some(Invalid)
       }
@@ -68,7 +75,7 @@ fn lease_event(
         seconds.to_string() == duration else {
         return Some(Invalid)
       }
-      Some(Ack(port, gateway~, resolver~, expires_at=now + seconds))
+      Some(Ack(port, gateway~, resolver~, alternate~, expires_at=now + seconds))
     }
     // udhcpc also reports "deconfig" before discovery and when it gives up
     // rebinding early. Only a NAK or the actual deadline revokes a lease.
@@ -121,24 +128,41 @@ fn lease_transition(
   event : LeaseEvent?,
   now : UInt64,
   wireless : @model.IPv4Interface?,
-) -> (@model.Uplink, Bool) {
+  previous~ : String? = None,
+) -> (@model.Uplink, String?, Bool) {
   guard settings.wan_mode == Dhcp else {
-    return (settings.initial_uplink(), false)
+    return (settings.initial_uplink(), None, false)
   }
   match event {
-    Some(Ack(port, gateway~, resolver~, expires_at~)) => {
+    Some(Ack(port, gateway~, resolver~, alternate~, expires_at~)) => {
       guard expires_at > now &&
         settings.lease(port, gateway~, resolver~, expires_at~, wireless~)
         is Some(link) else {
-        return (current.lost(), true)
+        return (current.lost(), None, true)
       }
-      (link, false)
+      // A secondary must pass the same subnet, address and interface
+      // checks as the primary. Its absence revokes any previous choice.
+      let backup = match alternate {
+        Some(ip) if ip != resolver &&
+          settings.lease(port, gateway~, resolver=ip, expires_at~, wireless~)
+          is Some(_) => Some(ip)
+        _ => None
+      }
+      (link, backup, false)
     }
-    Some(Nak) => (current.lost(), false)
-    Some(Invalid) => (current.lost(), true)
+    Some(Nak) => (current.lost(), None, false)
+    Some(Invalid) => (current.lost(), None, true)
     None => {
       let active = current.at(now)
-      (active, active != current)
+      (
+        active,
+        if active.state == Bound {
+          previous
+        } else {
+          None
+        },
+        active != current,
+      )
     }
   }
 }

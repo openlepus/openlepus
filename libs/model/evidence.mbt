@@ -68,6 +68,10 @@ pub(all) enum Freshness {
 }
 
 ///|
+/// Local checks and upstream results expire after two missed 3 s windows.
+pub const EVIDENCE_LIFETIME_SECONDS = 6UL
+
+///|
 /// A gateway attempt normally completes every two to three seconds.
 /// Expire live probe results after two missed three-second windows.
 /// A network-only event can be newer than the last host uptime tick.
@@ -92,7 +96,7 @@ pub fn NetworkEvidence::freshness(
 ) -> Freshness {
   guard at <= self.sampled_at else { return Unknown }
   let age = self.sampled_at.max(uptime) - at
-  if age >= 6UL {
+  if age >= EVIDENCE_LIFETIME_SECONDS {
     Stale(age)
   } else {
     Fresh(age)

@@ -5,6 +5,7 @@ priv struct DnsChannel {
   process : @process.Process
   instance : @service.Instance
   lease : Bool
+  mut generation : UInt64
 }
 
 ///|
@@ -99,6 +100,7 @@ async fn Listeners::start_provider(
       process: child,
       instance: @service.capture(self.dns),
       lease: source == "lease",
+      generation: 1UL,
     })
   } else {
     child.stdout.close()
@@ -151,6 +153,7 @@ async fn Listeners::reload_channel(
       channel.stop()
     }
   })
+  self.invalidate_dns()
   let child = channel.process
   @async.with_timeout(750, () => {
     guard child.try_wait() is None &&
@@ -168,5 +171,8 @@ async fn Listeners::reload_channel(
     err if @async.is_being_cancelled() => raise err
     _ => return
   }
+  // The worker replaces its entire set before returning each ACK. The
+  // channel is retired on any ambiguity, so both generations stay in step.
+  channel.generation += 1UL
   confirmed = true
 }

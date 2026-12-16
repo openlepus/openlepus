@@ -12,6 +12,7 @@ test "capabilities select semantic cards before styling or translation" {
             Throughput,
             Interface(Wan),
             Interface(Lan),
+            Dns,
             Clients,
             Radio,
             Settings(Wireless),
@@ -21,9 +22,9 @@ test "capabilities select semantic cards before styling or translation" {
         )
         if profile is System {
           assert_true(cards is [.., Settings(System), Device, Memory, Trend])
-          assert_eq(cards.length(), 11)
+          assert_eq(cards.length(), 12)
         } else {
-          assert_eq(cards.length(), 10)
+          assert_eq(cards.length(), 11)
         }
       }
     }
@@ -183,6 +184,10 @@ test "both languages bind unique elements and expose only the profile's capabili
           AddReservation,
           WanSource,
           WanResolver,
+          Dns,
+          DnsLocal(Wired),
+          DnsUpstream(Wireless),
+          DnsCount(Wired, Queries),
           WifiPassword,
           ServiceHealth,
           Controller,

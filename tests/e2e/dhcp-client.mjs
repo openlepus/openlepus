@@ -78,7 +78,7 @@ async function* responses(socket, {mac, server}, active) {
   }
 }
 
-function message({client, type, xid, ciaddr, requested, selected, flag, list = parameters, split, invalid, seconds, maxSize}) {
+function message({client, type, xid, ciaddr, requested, selected, flag, list = parameters, split, invalid, seconds, maxSize, hostname}) {
   const msg = Buffer.alloc(236);
   msg.set([1,1,6]);
   msg.writeUInt32BE(xid, 4);
@@ -99,6 +99,11 @@ function message({client, type, xid, ciaddr, requested, selected, flag, list = p
     }
   }
   if (maxSize) options.push(57,2,maxSize >>> 8,maxSize & 255);
+  if (hostname !== undefined) {
+    const bytes = Buffer.from(hostname);
+    assert(bytes.length > 0 && bytes.length <= 255);
+    options.push(12,bytes.length,...bytes);
+  }
   if (requested) options.push(50,4,...requested);
   if (selected) options.push(54,4,...selected);
   if (type !== RELEASE && type !== DECLINE) options.push(55,list.length,...list);

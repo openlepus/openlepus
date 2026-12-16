@@ -4,6 +4,8 @@ package "openlepus/services/router"
 import {
   "moonbitlang/core/debug",
   "openlepus/model",
+  "openlepus/model/service",
+  "openlepus/model/service/dns",
   "openlepus/services/metrics",
 }
 
@@ -13,6 +15,8 @@ pub async fn active_settings() -> (Int32, @model.Settings)
 pub async fn begin_owner() -> Bool
 
 pub async fn changes_blocked() -> Bool
+
+pub async fn check_dns(@service.Subnet, (Int32, UInt64, @model.Condition)?) -> Unit
 
 pub async fn checkpoint() -> Unit
 
@@ -34,6 +38,8 @@ pub async fn new_id() -> String
 
 pub async fn publish(Event) -> Unit
 
+pub async fn report_dns(@service.Subnet, @dns.Stats) -> Unit
+
 pub async fn restart() -> Unit
 
 pub async fn restarting() -> Bool
@@ -47,6 +53,8 @@ pub async fn storage_allows(@model.NetworkKind?) -> Bool
 pub async fn trial_boot() -> Bool
 
 pub async fn watch(() -> Unit, ready? : () -> Unit) -> Unit
+
+pub async fn watch_wired_leases((WiredLeases?) -> Unit) -> Unit
 
 pub let wired : Inbox[@model.Settings]
 
@@ -98,6 +106,14 @@ pub(all) enum Outcome {
   Saving
   Switching(String)
   WirelessApplying
+}
+
+pub struct WiredLeases {
+  settings : @model.Settings
+  rows : Array[@model.Lease]
+  epoch : UInt64
+  sampled_at : UInt64
+  valid_until : UInt64
 }
 
 // Type aliases

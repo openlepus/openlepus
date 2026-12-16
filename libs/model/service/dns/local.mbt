@@ -18,6 +18,16 @@ struct Record {
 }
 
 ///|
+fn address_data(ip : UInt32) -> Bytes {
+  Bytes::from_array([
+    (ip >> 24).to_byte(),
+    (ip >> 16).to_byte(),
+    (ip >> 8).to_byte(),
+    ip.to_byte(),
+  ])
+}
+
+///|
 /// Validate configuration once at the service boundary. A zero lifetime
 /// keeps transient diagnostics and recovery addresses out of client caches.
 pub fn Record::new(
@@ -29,16 +39,7 @@ pub fn Record::new(
     return None
   }
   let (qtype, data) = match value {
-    A(address) =>
-      (
-        1,
-        Bytes::from_array([
-          (address >> 24).to_byte(),
-          (address >> 16).to_byte(),
-          (address >> 8).to_byte(),
-          address.to_byte(),
-        ]),
-      )
+    A(address) => (1, address_data(address))
     Aaaa(bytes) if bytes.length() == 16 => (28, bytes)
     Txt(text) if text.length() <= 255 =>
       (16, Bytes::from_array([text.length().to_byte()]) + text)
@@ -69,6 +70,7 @@ pub fn Query::answer_local(
   records : ArrayView[Record],
   tcp~ : Bool,
   recursive~ : Bool = false,
+  leased? : LanNames,
 ) -> Bytes? {
   guard self.qclass == 1 else { return Some(self.error(5, recursive~)) }
   guard records.length() <= 64 else { return Some(self.error(2, recursive~)) }
@@ -94,6 +96,14 @@ pub fn Query::answer_local(
         }
       }
     }
+  }
+  // A configured owner takes precedence for every type, including
+  // queries for a type absent from its configured RRsets.
+  if !found && leased is Some(names) && self.is_lan() {
+    if names.entries.get(self.name) is Some(Some(address)) {
+      return self.answer_local([address], tcp~, recursive~)
+    }
+    found = self.name == LAN_ZONE && names.visible > 0
   }
   // Match a complete label to keep test names local (RFC 6761 §6.2).
   if !found {

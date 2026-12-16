@@ -69,6 +69,8 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
     "-append", "console=ttyAMA0 earlycon=pl011,0x09000000 rdinit=/init OPENLEPUS_STATION=verify OPENLEPUS_ROLE=" + role +
       (forwarding && role !== "router" ? " OPENLEPUS_FORWARDING=1" : "") +
       (uplink && role !== "router" ? " OPENLEPUS_UPLINK=verify" : "") +
+      (uplink && role === "upstream" && ["dns", "native"].includes(servicesProfile) ?
+        " OPENLEPUS_WAN_ALTERNATE=verify" : "") +
       (quick && role === "router" ? " OPENLEPUS_TRIAL=quick" : "") +
       (radios === undefined ? "" : " mac80211_hwsim.radios=" + radios));
   // Only the router gets the opt-in profile. Leave the supported kernel
@@ -95,7 +97,7 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
   }
   if (dnsProbe) {
     assert(!firmware && !wired && !forwarding);
-    assert(["router","lease"].includes(role) || (rescueClient && rescueMode === "dns"));
+    assert(["router","lease"].includes(role) || (role === "client" && uplink) || (rescueClient && rescueMode === "dns"));
     args[args.indexOf("-append") + 1] += " OPENLEPUS_DNS_PROBE=verify";
   }
   if (role === "probe-server" || role === "probe-client") {

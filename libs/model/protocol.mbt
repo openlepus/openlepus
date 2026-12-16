@@ -117,6 +117,8 @@ pub(all) struct NetworkSample {
   leases : Array[Lease]
   /// The Linux MoonBit worker publishes pool capacity separately from clients.
   dhcp : DhcpStatus?
+  /// Absent on older snapshots and providers without DNS measurements.
+  dns : DnsStatus?
   settings : Settings
   deadline : Int32
   trial_id : String?

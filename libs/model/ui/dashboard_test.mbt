@@ -36,6 +36,47 @@ test "only failing and unobserved services need attention" {
 }
 
 ///|
+test "DNS panels have independent counter labels and local and upstream states" {
+  assert_eq(@ui.page_topics([Dns]), [Network, Uptime])
+  let messages : Array[@ui.Message] = [
+    DnsTitle(Wired),
+    DnsTitle(Wireless),
+    DnsPeriod,
+    DnsNoCounts,
+    DnsUnavailable,
+    DnsLocalOnly,
+    DnsNoResolver,
+    DnsUpstream(None),
+  ]
+  for metric in @ui.dns_metrics() {
+    messages.push(DnsCount(metric))
+    assert_not_eq(
+      @ui.Element::DnsCount(Wired, metric).id(),
+      @ui.Element::DnsCount(Wireless, metric).id(),
+    )
+  }
+  for
+    condition in [@model.Condition::Ready, Disabled, Drifted, TimedOut, Unknown] {
+    messages.push(DnsLocal(condition))
+  }
+  for
+    result in [
+      @model.UpstreamResult::Answer,
+      Timeout,
+      Servfail,
+      Refused,
+      OtherFailure,
+    ] {
+    messages.push(DnsUpstream(Some(result)))
+  }
+  for message in messages {
+    assert_false(@ui.En.text(message).is_empty())
+    assert_false(@ui.ZhCN.text(message).is_empty())
+    assert_not_eq(@ui.En.text(message), @ui.ZhCN.text(message))
+  }
+}
+
+///|
 test "DNS checks age independently of the controller and forwarding" {
   let lan : @model.ServiceStatus = {
     service: LanDhcpDns,

@@ -128,7 +128,12 @@ async fn test_channel(
     cancel_handler=@process.hard_cancel(),
   )
   assert_eq(process.stdout.read_exactly(1), b"1")
-  { process, instance: @service.capture(services.dns), lease: true, }
+  {
+    process,
+    instance: @service.capture(services.dns),
+    lease: true,
+    generation: 1UL,
+  }
 }
 
 ///|
@@ -142,8 +147,10 @@ async test "lease reload is scoped to the current epoch and exact child" {
       let pid = channel.process.pid
       services.channel = Some({ ..channel, lease: false, })
       services.reload_channel(() => fail("static source consulted"))
+      assert_eq(channel.generation, 1UL)
       services.channel = Some(channel)
       services.reload_channel(() => Some(pid))
+      assert_eq(channel.generation, 2UL)
       assert_true(services.current(channel))
       services.dns.stop()
       services.dns.start()

@@ -168,6 +168,10 @@ The automated [WAN test](../tests/e2e/uplink.mjs) boots a separate [upstream pee
 | `192.0.2.40/24` | `192.0.2.1` | `203.0.113.53` | `203.0.113.80` |
 | `198.51.100.60/25` | `198.51.100.1` | `203.0.113.54` | `203.0.113.81` |
 
+For the `dns` and `native` profiles the upstream leaves the listed primary address unassigned. Only the second resolver in DHCP option 6 can answer, first `203.0.113.55` and then `203.0.113.56`. Check the ordered resolver file, the successful alternate count and the translated HTTP response. During the outage the wired client renews its lease and verifies a local DNS answer over TCP. Both dashboard languages distinguish local readiness from the absence of an upstream.
+
+The [lease name test](../tests/e2e/dns-leases.test.mjs) queries from a separate client. It follows a previously missing name through acquisition, renaming, worker replacement, release and address reuse. With the native DHCP worker it also checks duplicate names and a short lease through expiry. The reference server enforces a longer minimum lifetime.
+
 The test waits for a renewal, takes the upstream offline and waits for actual expiry. It checks Linux addressing, the default route and the resolver file independently of both dashboards. A downstream client obtains another LAN lease and reaches local management during the outage. After reconnection, a fresh HTTP response identifies both the translated source and the new destination. The test also boots the saved DHCP mode offline and switches back to the saved static configuration.
 
 ## Service targets

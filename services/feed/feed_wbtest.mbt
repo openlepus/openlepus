@@ -228,6 +228,7 @@ fn network_sample() -> @model.NetworkSample {
     evidence: None,
     leases: [],
     dhcp: None,
+    dns: None,
     settings: @model.Settings::initial(),
     deadline: 0,
     trial_id: None,

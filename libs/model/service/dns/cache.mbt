@@ -83,6 +83,10 @@ fn Forwarder::cached(
       match entry.value {
         FailureCode(rcode) => return Some(query.error(rcode))
         Answer(packet, lifetimes) => {
+          self.totals = {
+            ..self.totals,
+            cache_hits: self.totals.cache_hits + 1UL,
+          }
           let elapsed = ((now - entry.at) / 1000L).to_int()
           let out = packet.to_fixedarray()
           for ttl in lifetimes {
@@ -147,7 +151,7 @@ fn Forwarder::remember(
   checked : Validated,
   now : Int64,
 ) -> Unit {
-  // A validated upstream FORMERR is terminal for this exact profile.
+  // A validated upstream FORMERR from the last eligible server is terminal.
   // Local parse errors never reach the forwarder.
   if checked.rcode is (1 | 2 | 5) {
     self.failed(query, checked.rcode, now)

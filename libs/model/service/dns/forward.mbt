@@ -26,7 +26,8 @@ pub(all) enum Step {
 /// The transport owns cancellation, connects, framing and deadline waits.
 struct Forwarder {
   mut resolver : String?
-  mut revision : UInt64
+  mut alternate : String?
+  mut totals : Stats
   mut now : Int64
   timeout_ms : Int64
   inflight : Int32
@@ -44,15 +45,18 @@ pub fn Forwarder::new(
   capacity : Int32,
   inflight : Int32,
   timeout_ms : Int64,
+  alternate? : String,
 ) -> Forwarder? {
   guard capacity is (1..<=256) &&
     inflight is (1..<=64) &&
-    timeout_ms is (1L..<=30000L) else {
+    timeout_ms is (1L..<=30000L) &&
+    (alternate is None || (resolver is Some(_) && resolver != alternate)) else {
     return None
   }
   Some({
     resolver,
-    revision: 1UL,
+    alternate,
+    totals: Stats::initial(resolver is Some(_)),
     now: 0L,
     timeout_ms,
     inflight,
@@ -65,9 +69,24 @@ pub fn Forwarder::new(
 ///|
 /// Also fence rollbacks to the same address. Discard pending replies
 /// before the adapter installs any replacement sockets.
-pub fn Forwarder::replace(self : Forwarder, resolver : String?) -> Unit {
-  self.revision += 1UL
+pub fn Forwarder::replace(
+  self : Forwarder,
+  resolver : String?,
+  alternate? : String,
+) -> Unit {
+  self.totals = {
+    ..self.totals,
+    generation: self.generation() + 1UL,
+    has_resolver: resolver is Some(_),
+    last_result: None,
+    last_ms: None,
+  }
   self.resolver = resolver
+  self.alternate = if resolver is Some(_) && resolver != alternate {
+    alternate
+  } else {
+    None
+  }
   self.active.clear()
   self.cache.clear()
 }
@@ -75,14 +94,14 @@ pub fn Forwarder::replace(self : Forwarder, resolver : String?) -> Unit {
 ///|
 /// Recheck immediately before delivering a reply after an async wait.
 pub fn Forwarder::generation(self : Forwarder) -> UInt64 {
-  self.revision
+  self.totals.generation
 }
 
 ///|
 /// Matching by attempt identity also separates identical questions
 /// received concurrently on distinct sockets, even if their IDs collide.
 pub fn Forwarder::current(self : Forwarder, attempt : Attempt) -> Bool {
-  self.revision == attempt.generation &&
+  self.generation() == attempt.generation &&
   self.active.any(other => physical_equal(other, attempt))
 }
 
@@ -111,6 +130,7 @@ pub fn Forwarder::begin(
   xid : Int32,
   now : Int64,
 ) -> Step {
+  self.totals = { ..self.totals, queries: self.totals.queries + 1UL, }
   guard self.advance(now) && xid is (0..<=65535) else {
     return Reply(query.error(2))
   }
@@ -129,7 +149,7 @@ pub fn Forwarder::begin(
     out[query.question_end + 4] = query.udp_size.to_byte()
   }
   let attempt : Attempt = {
-    generation: self.revision,
+    generation: self.generation(),
     resolver,
     tcp: tcp || query.packet.length() > MAX_UDP,
     payload: Bytes::from_array(out[:]),
@@ -142,19 +162,72 @@ pub fn Forwarder::begin(
 }
 
 ///|
-/// End a timed out or failed exchange. Do not let a superseded failure
-/// insert an entry into the replacement resolver's cache.
+/// Retire one live attempt and reuse its slot. A question can visit each
+/// distinct endpoint once, plus a single UDP-to-TCP retry per endpoint.
+/// RFC 9520 §§3.1–3.2: delay failure caching until all choices fail.
+fn Forwarder::finish(
+  self : Forwarder,
+  attempt : Attempt,
+  result : UpstreamResult,
+  now : Int64,
+  retryable~ : Bool,
+) -> Attempt? {
+  self.cancel(attempt)
+  let alternate = self.alternate == Some(attempt.resolver)
+  if retryable && !alternate && self.alternate is Some(resolver) {
+    let next = {
+      ..attempt,
+      resolver,
+      tcp: attempt.downstream_tcp || attempt.payload.length() > MAX_UDP,
+      deadline_ms: now + self.timeout_ms,
+    }
+    self.active.push(next)
+    self.observe(result, now, alternate~, retry=true)
+    return Some(next)
+  }
+  self.observe(result, now, alternate~, retry=false)
+  None
+}
+
+///|
+fn Forwarder::failed_exchange(
+  self : Forwarder,
+  attempt : Attempt,
+  now : Int64,
+  result : UpstreamResult,
+) -> Step {
+  guard self.current(attempt) else { return Ignore }
+  guard self.advance(now) else {
+    self.cancel(attempt)
+    return Reply(attempt.query.error(2))
+  }
+  if self.finish(attempt, result, now, retryable=true) is Some(next) {
+    return Send(next)
+  }
+  self.failed(attempt.query, 2, now)
+  Reply(attempt.query.error(2))
+}
+
+///|
+/// End a timed out exchange. A superseded timeout cannot affect the
+/// replacement resolver's cache or observations.
 pub fn Forwarder::timeout(
   self : Forwarder,
   attempt : Attempt,
   now : Int64,
 ) -> Step {
-  guard self.current(attempt) else { return Ignore }
-  self.cancel(attempt)
-  if self.advance(now) {
-    self.failed(attempt.query, 2, now)
-  }
-  Reply(attempt.query.error(2))
+  self.failed_exchange(attempt, now, Timeout)
+}
+
+///|
+/// A transport error can require failover before the deadline. It is not
+/// a server-sent SERVFAIL or a timeout.
+pub fn Forwarder::unavailable(
+  self : Forwarder,
+  attempt : Attempt,
+  now : Int64,
+) -> Step {
+  self.failed_exchange(attempt, now, OtherFailure)
 }
 
 ///|
@@ -174,7 +247,7 @@ pub fn Forwarder::receive(
   let xid = get16(attempt.payload[:], 0)
   match check_response(query, xid, payload) {
     None => Ignore
-    Some(Truncated) if attempt.tcp => self.timeout(attempt, now)
+    Some(Truncated) if attempt.tcp => self.unavailable(attempt, now)
     Some(Truncated) => {
       self.cancel(attempt)
       let retry = { ..attempt, tcp: true, deadline_ms: now + self.timeout_ms, }
@@ -182,7 +255,21 @@ pub fn Forwarder::receive(
       Send(retry)
     }
     Some(Complete(checked)) => {
-      self.cancel(attempt)
+      let result : UpstreamResult = match checked.rcode {
+        0 | 3 => Answer
+        2 => Servfail
+        5 => Refused
+        _ => OtherFailure
+      }
+      if self.finish(
+          attempt,
+          result,
+          now,
+          retryable=checked.rcode is (1 | 2 | 5),
+        )
+        is Some(next) {
+        return Send(next)
+      }
       self.remember(query, checked, now)
       Reply(
         query.downstream(

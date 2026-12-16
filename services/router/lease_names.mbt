@@ -1,0 +1,227 @@
+///|
+/// A live wired lease view for consumers which require a current worker.
+/// The public expiry column is relative to epoch. The sample and its
+/// freshness limit are in whole seconds of Linux boot time.
+pub struct WiredLeases {
+  settings : @model.Settings
+  rows : Array[@model.Lease]
+  epoch : UInt64
+  sampled_at : UInt64
+  valid_until : UInt64
+}
+
+///|
+/// Display readers accept historical four-column records. Name grants
+/// require a complete current provider file. Bound the file and each
+/// row before parsing, including the optional dnsmasq client identifier.
+async fn LeaseSource::name_table(
+  self : LeaseSource,
+  path : String,
+) -> (Array[LeaseRow], @model.PoolOccupancy?) {
+  let file = @fs.open(path, mode=ReadOnly)
+  defer file.close()
+  let size = file.size()
+  guard file.kind() == Regular && size is (0L..<=5242880L) else {
+    fail("invalid lease file")
+  }
+  if size == 0L && !self.native {
+    return ([], None)
+  }
+  let text = @utf8.decode(file.read_exactly(size.to_int()))
+  guard text.has_suffix("\n") else { fail("partial lease file") }
+  let lines = []
+  let mut count = 0
+  for line in text.split("\n") {
+    if line.is_empty() {
+      continue
+    }
+    guard line.length() <= 1280 && lines.length() < 12289 else {
+      fail("oversized lease file")
+    }
+    let fields = line.split(" ").to_array()
+    match fields {
+      ["#pool", ..] if self.native => ()
+      ["#declined" | "#held", _, _] if self.native => ()
+      [_, _, _, _, "*", "*", _] if self.native => count += 1
+      [_, _, _, _, client] if !self.native && !client.is_empty() => count += 1
+      _ => fail("unexpected lease format")
+    }
+    guard count <= 4096 else { fail("too many leases") }
+    lines.push(line.to_owned())
+  }
+  let table = parse_leases(lines)
+  // The dashboard can collapse a repeated row for display. Do not
+  // resolve conflicting client names by their order in the file.
+  guard table.0.length() == count else { fail("ambiguous lease table") }
+  table
+}
+
+///|
+/// Do not authorize a display-only table, a radio worker, a recycled
+/// PID, or a different role of the same multi-call executable.
+fn LeaseSource::matches_worker(
+  self : LeaseSource,
+  command : String,
+  settings : @model.Settings,
+) -> Bool {
+  let args = command.split("\u0000").to_array()
+  guard args is [.., ""] else { return false }
+  let mask = settings.port(Lan).netmask() catch { _ => return false }
+  if self.native {
+    let worker = match args {
+      ["/usr/sbin/lepus-dhcp", .. rest] | ["/sbin/lepus", "dhcp", .. rest] =>
+        rest
+      _ => return false
+    }
+    worker
+    is [
+      "--pid-file=/run/dhcp.pid",
+      "eth0"
+      | "eth1",
+      address,
+      subnet,
+      first,
+      last,
+      "",
+    ] &&
+    address == settings.lan[:] &&
+    subnet == mask[:] &&
+    first == settings.first[:] &&
+    last == settings.last[:]
+  } else {
+    args[0] == "/usr/sbin/dnsmasq" &&
+    args.contains("--pid-file=/run/dhcp.pid") &&
+    args.contains("--dhcp-leasefile=/run/leases") &&
+    args.contains("--port=0") &&
+    (args.contains("--interface=eth0") || args.contains("--interface=eth1")) &&
+    args.contains("--dhcp-option=3,\{settings.lan}") &&
+    args.contains("--dhcp-range=\{settings.first},\{settings.last},\{mask},1h")
+  }
+}
+
+///|
+fn LeaseSource::view(
+  self : LeaseSource,
+  table : CurrentLeases,
+  settings : @model.Settings,
+  command : String,
+  epoch : UInt64,
+) -> WiredLeases raise {
+  let available = if self.native {
+    table.storage == Some(Ready) && table.pool is Some(_)
+  } else {
+    table.pool is None
+  }
+  guard available &&
+    settings.problem() is None &&
+    self.matches_worker(command, settings) &&
+    table.rows.length() <= 4096 &&
+    table.rows.all(row => (row.timing is Some(_)) == self.native) else {
+    fail("inconsistent lease source")
+  }
+  {
+    settings,
+    rows: table.rows.map(row => row.at(table.at, epoch)),
+    epoch,
+    sampled_at: table.at,
+    valid_until: table.at + 6UL,
+  }
+}
+
+///|
+/// X10 keeps a previous table visible while a provider is absent. Local
+/// names need stronger authority. Recheck the live owner even on a cache
+/// hit and fence all I/O with the same observation revision.
+async fn State::wired_leases(
+  self : State,
+  now : UInt64,
+  seen : UInt64?,
+) -> WiredLeases? {
+  let source = self.leases
+  let table = self.current_leases(now, names=true)
+  guard table.owner is Some(owner) && table.stamp.pidfile is Some(_) else {
+    fail("unavailable lease source")
+  }
+  let fresh = seen != Some(table.revision)
+  let mut snapshot = None
+  if fresh {
+    let settings = self.active().settings
+    let command = @fs.read_text("/proc/\{owner.pid}/cmdline")
+    snapshot = Some(source.view(table, settings, command, @env.now() / 1000UL))
+    let stamp = self.lease_stamp(names=true)
+    guard stamp == table.stamp else { fail("changed lease table") }
+  }
+  let current = self.lease_owner()
+  guard current == Some(owner) && source.revision == table.revision else {
+    fail("retired lease source")
+  }
+  snapshot
+}
+
+///|
+/// Subscribe independently of the dashboard. Changes invalidate the
+/// complete snapshot before a replacement is read. Missing notifications
+/// fall back to the X10 metadata poll and five-second full reread.
+async fn State::watch_wired_leases(
+  self : State,
+  publish : (WiredLeases?) -> Unit,
+) -> Unit {
+  let source = self.leases
+  let hints : @async.Queue[Unit] = @async.Queue(kind=DiscardLatest(1))
+  fn invalidate() {
+    source.invalidate()
+    publish(None)
+    ignore(try! hints.try_put(()))
+  }
+  @async.with_task_group(group => {
+    group.spawn_bg(no_wait=true, () => {
+      for ;; {
+        try {
+          let watcher = @fs.Watcher(self.root, ignored_paths=path => {
+            path != Record::Active.name() && !source.relevant(path)
+          })
+          defer watcher.close()
+          source.listening(true)
+          invalidate()
+          for ;; {
+            ignore(watcher.wait())
+            invalidate()
+          }
+        } catch {
+          err if @async.is_being_cancelled() => raise err
+          _ => {
+            source.listening(false)
+            invalidate()
+            @async.sleep(1000)
+          }
+        }
+      }
+    })
+    let mut seen = None
+    for ;; {
+      try {
+        if self.wired_leases(@metrics.uptime_seconds(), seen) is Some(next) {
+          seen = Some(source.revision)
+          publish(Some(next))
+        }
+      } catch {
+        err if @async.is_being_cancelled() => raise err
+        _ => {
+          source.current = None
+          seen = None
+          publish(None)
+        }
+      }
+      ignore(@async.with_timeout_opt(1000, () => hints.get()))
+    }
+  })
+}
+
+///|
+/// A missing value immediately revokes the previous generation. Callers
+/// must also drop an observation at its boot-relative freshness limit.
+pub async fn watch_wired_leases(publish : (WiredLeases?) -> Unit) -> Unit {
+  let reader = State("/run")
+  defer publish(None)
+  reader.watch_wired_leases(publish)
+}

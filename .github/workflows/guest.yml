@@ -302,6 +302,9 @@ jobs:
             if [[ "$profile" != dhcp ]]; then
               node --test tests/e2e/dns-transport.test.mjs
             fi
+            if [[ "$profile" == dns || "$profile" == native ]]; then
+              node --test tests/e2e/dns-leases.test.mjs
+            fi
             # Keep the full wired checks for each DHCP implementation.
             # Exercise DNS changes on both links without repeating storage faults.
             case "$profile" in

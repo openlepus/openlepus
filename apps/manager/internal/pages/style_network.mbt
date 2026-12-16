@@ -186,6 +186,38 @@ fn network_rules() -> Array[Rule] {
     Style("#service-health:empty,#lease-empty:empty,#leases:empty", [
       Display(None),
     ]),
+    Style("#dns", [
+      GridColumn("1/-1"),
+      MinWidth(Px(0)),
+      FontSize(Px(14)),
+      OverflowWrap("anywhere"),
+    ]),
+    Style(
+      "#dns:not(:has(details:not([data-state=absent]))),#dns [data-state=absent],#dns span:empty,#dns [data-state=unknown] dl,#dns [data-state=local] .upstream",
+      [Display(None)],
+    ),
+    Style("#dns details", [BorderTop(DIVIDER)]),
+    Style("#dns summary", [MinHeight(Px(48)), Padding(Spacing([6, 0]))]),
+    Style("#dns summary>span", [
+      Display(Flex),
+      FlexWrap("wrap"),
+      Gap(Spacing([3, 14])),
+      AlignItems("center"),
+      MinWidth(Px(0)),
+    ]),
+    Style("#dns summary span span,#dns details>span", [
+      FontSize(Px(13)),
+      FontWeight(450),
+      Color(Token(Sub)),
+    ]),
+    Style("#dns summary span[data-state=down]", [Color(Token(Warn))]),
+    Style("#dns dl", [
+      Display(Grid),
+      GridTemplateColumns("minmax(0,1fr) minmax(0,auto)"),
+      Gap(Spacing([4, 12])),
+      Padding(Spacing([8, 0, 16])),
+    ]),
+    Style("#dns dd", [TextAlign("end")]),
   ]
 }
 

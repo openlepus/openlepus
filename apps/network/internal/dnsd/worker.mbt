@@ -64,31 +64,39 @@ fn config(args : Array[String], lan : String?) -> Config raise {
 }
 
 ///|
-/// This is the controller's atomic WAN snapshot. An empty file revokes the
-/// resolver. Accept exactly one server for the selected interface.
-fn Config::lease(self : Config, text : String) -> String? raise {
+/// This is the controller's atomic WAN snapshot. An empty file revokes both
+/// addresses. Reject a partial pair, mixed interfaces and duplicate targets.
+fn Config::lease(self : Config, text : String) -> (String?, String?) raise {
   if text.is_empty() {
-    return None
+    return (None, None)
   }
-  let suffix = "@" + self.wan + "\n"
-  let end = text.length() - suffix.length()
-  guard end > 7 && text.has_prefix("server=") && text.has_suffix(suffix) else {
-    fail("invalid WAN resolver")
+  let suffix = "@" + self.wan
+  fn address(line : StringView) -> String raise {
+    let end = line.length() - suffix.length()
+    guard end > 7 && line.has_prefix("server=") && line.has_suffix(suffix) else {
+      fail("invalid WAN resolver")
+    }
+    upstream(line[7:end], self.listen)
   }
-  Some(upstream(text[7:end], self.listen))
+  match text.split("\n").to_array() {
+    [first, ""] => (Some(address(first)), None)
+    [first, second, ""] if first != second =>
+      (Some(address(first)), Some(address(second)))
+    _ => fail("invalid WAN resolver set")
+  }
 }
 
 ///|
-async fn Config::snapshot(self : Config, path : String) -> String? {
+async fn Config::snapshot(self : Config, path : String) -> (String?, String?) {
   match self.source {
-    LocalOnly => None
-    Static(ip) => Some(upstream(ip, self.listen))
+    LocalOnly => (None, None)
+    Static(ip) => (Some(upstream(ip, self.listen)), None)
     FromLease => {
       let file = @fs.open(path, mode=ReadOnly)
       defer file.close()
       let size = file.size()
-      // "server=" + at most fifteen IPv4 characters + "@ethX\n".
-      guard file.kind() == Regular && size is (0L..<=28L) else {
+      // At most two lines of "server=" + fifteen IPv4 characters + "@ethX\n".
+      guard file.kind() == Regular && size is (0L..<=56L) else {
         fail("invalid resolver file")
       }
       self.lease(@utf8.decode(file.read_exactly(size.to_int())))
@@ -135,22 +143,29 @@ pub async fn run(args : Array[String]) -> Unit {
   let plan = config(args, @env.get_env_var("OPENLEPUS_LAN"))
   let lock = plan.claim()
   defer lock.close()
-  let initial = plan.snapshot(SERVERS)
+  let (initial, alternate) = plan.snapshot(SERVERS)
   serve(
     plan.listen,
     plan.records,
     initial,
+    alternate?,
     local_only=plan.source is LocalOnly,
+    lease_names=!(plan.source is LocalOnly),
     forwarder => {
-      plan.publish_pid()
-      @stdio.stdout.write(b"1")
-      while @stdio.stdin.text.read_line() is Some(line) {
-        if plan.source == FromLease {
+      @async.with_task_group(group => {
+        plan.publish_pid()
+        group.spawn_bg(no_wait=true, () => plan.monitor(forwarder))
+        @stdio.stdout.write(b"1")
+        while @stdio.stdin.text.read_line() is Some(line) {
+          guard plan.source == FromLease else {
+            fail("unexpected resolver source")
+          }
           guard line == "reload" else { fail("invalid resolver command") }
-          forwarder.replace(plan.snapshot(SERVERS))
+          let (primary, next) = plan.snapshot(SERVERS)
+          forwarder.replace(primary, alternate?=next)
           @stdio.stdout.write(b"1")
         }
-      }
+      })
     },
   )
 }

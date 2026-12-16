@@ -111,20 +111,26 @@ async test "only a lease worker consumes a bounded, complete snapshot for its WA
   let board = config(wired("board", "192.0.2.1"), Some("eth0"))
   let radio = config(wireless(), Some("wlan0"))
   // Neither mode can depend on the lease file being present.
-  assert_eq(board.snapshot(path), Some("192.0.2.1:53"))
-  assert_eq(radio.snapshot(path), None)
+  assert_eq(board.snapshot(path), (Some("192.0.2.1:53"), None))
+  assert_eq(radio.snapshot(path), (None, None))
   let worker = config(wired("lab", "lease"), Some("eth0"))
   @fs.write_text(path, "")
-  assert_eq(worker.snapshot(path), None)
+  assert_eq(worker.snapshot(path), (None, None))
   @fs.write_text(path, "server=192.0.2.9@eth1\n")
-  assert_eq(worker.snapshot(path), Some("192.0.2.9:53"))
+  assert_eq(worker.snapshot(path), (Some("192.0.2.9:53"), None))
   @fs.write_text(path, "server=192.168.100.101@eth1\n")
-  assert_eq(worker.snapshot(path), Some("192.168.100.101:53"))
+  assert_eq(worker.snapshot(path), (Some("192.168.100.101:53"), None))
+  @fs.write_text(path, "server=192.0.2.9@eth1\nserver=192.0.2.8@eth1\n")
+  assert_eq(worker.snapshot(path), (Some("192.0.2.9:53"), Some("192.0.2.8:53")))
+  assert_eq(board.snapshot(path), (Some("192.0.2.1:53"), None))
+  assert_eq(radio.snapshot(path), (None, None))
   for
     invalid in [
       "\n", "server=@eth1\n", "server=192.0.2.9@eth1", "server=192.0.2.9@eth0\n",
       "server=192.0.2.9@eth1\r\n", "server=192.0.2.9:53@eth1\n", "server=10.42.0.1@eth1\n",
-      "server=0.1.2.3@eth1\n", "server=127.0.0.1@eth1\n", "server=192.0.2.9@eth1\nserver=192.0.2.8@eth1\n",
+      "server=0.1.2.3@eth1\n", "server=127.0.0.1@eth1\n", "server=192.0.2.9@eth1\nserver=192.0.2.9@eth1\n",
+      "server=192.0.2.9@eth1\nserver=192.0.2.8@eth0\n", "server=192.0.2.9@eth1\nserver=10.42.0.1@eth1\n",
+      "server=192.0.2.9@eth1\nserver=192.0.2.8@eth1", "server=1.1.1.1@eth1\nserver=2.2.2.2@eth1\nserver=3.3.3.3@eth1\n",
     ] {
     @fs.write_text(path, invalid)
     try worker.snapshot(path) catch {

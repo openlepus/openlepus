@@ -3,8 +3,12 @@
 /// Width, theme and locale do not affect the profile's capabilities.
 fn Profile::supports(self : Profile, card : @ui.Card) -> Bool {
   match card {
-    Throughput | Interface(_) | Clients | Radio | Settings(Wired | Wireless) =>
-      self is (Router | System)
+    Throughput
+    | Interface(_)
+    | Dns
+    | Clients
+    | Radio
+    | Settings(Wired | Wireless) => self is (Router | System)
     Settings(System) => self is System
     Device | Memory | Trend => true
   }
@@ -30,6 +34,7 @@ fn Dashboard::render_card(self : Dashboard, card : @ui.Card) -> Html {
   match card {
     Throughput => traffic_section(lang)
     Interface(port) => interface_card(lang, port, inline_probe=!self.router)
+    Dns => dns_card(lang)
     Clients => clients_card(lang)
     Radio => wireless_card(lang, summary=true, editor=self.router)
     Settings(Wireless) => wireless_card(lang, summary=false, editor=true)
@@ -53,7 +58,7 @@ fn Dashboard::content(self : Dashboard) -> Html {
   let resources = []
   for card in self.cards {
     match card {
-      Throughput | Interface(Wan) | Clients =>
+      Throughput | Interface(Wan) | Dns | Clients =>
         network.push(self.render_card(card))
       Interface(Lan) => {
         network.push(self.render_card(card))
