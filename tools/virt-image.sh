@@ -4,9 +4,11 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
 . tools/lib/build-dir.sh
+. tools/lib/device-identity.sh
+. tools/lib/publish.sh
 case ${1:-} in
-  --direct) out=$build_dir/direct; mkdir -p "$out" ;;
-  --efi) tools/efi-loader.sh; out=$build_dir/efi ;;
+  --direct) model=U-Boot; out=$build_dir/direct; mkdir -p "$out" ;;
+  --efi) model=EFI; tools/efi-loader.sh; out=$build_dir/efi ;;
   *) echo "Usage: $0 --direct|--efi" >&2; exit 2 ;;
 esac
 work=$(mktemp -d "$out/build.XXXXXXXX")
@@ -45,23 +47,25 @@ if [[ ! -f $out/signing.pem ]]; then
   mv "$work/key" "$out/signing.pem"
 fi
 openssl pkey -in "$out/signing.pem" -pubout -out "$work/update.pub"
-openssl rand -hex 16 > "$work/device-id"
+provision_device "$work/admin" "$model"
 printf 'sim-radio-v1\n' > "$work/calibration"
 cat platform/linux/device.list - > "$work/device.list" <<'FILES'
-file /etc/device-id ${WORK_DIR}/device-id 0444 0 0
+file /etc/device-id ${WORK_DIR}/admin/device-id 0444 0 0
 file /etc/calibration ${WORK_DIR}/calibration 0444 0 0
 file /etc/update.pub ${WORK_DIR}/update.pub 0444 0 0
 FILES
-LAB_ROOT="$build_dir" WORK_DIR="$work" \
+LAB_ROOT="$work" WORK_DIR="$work" \
   "$build_dir/kernel/out/usr/gen_init_cpio" -t 0 -o "$work/device" "$work/device.list"
 (( $(stat -c %s "$work/device") <= 65536 ))
+outputs=(admin factory.img)
 if [[ $1 == --direct ]]; then
   # Private per-VM provisioning. Never include this directory in a release.
-  mkdir -p "$out/provision"
+  outputs+=(provision)
+  mkdir "$work/provision"
   truncate -s 64K "$work/device"
-  openssl rand -hex 8 > "$out/provision/approval"
-  cp "$work/device" "$work/update.pub" "$work/settings" "$work/data" "$out/provision/"
-  dd if="$disk" of="$out/provision/mbr" bs=512 count=1 status=none
+  openssl rand -hex 8 > "$work/provision/approval"
+  cp "$work/device" "$work/update.pub" "$work/settings" "$work/data" "$work/provision/"
+  dd if="$disk" of="$work/provision/mbr" bs=512 count=1 status=none
 fi
 dd if="$work/device" of="$disk" bs=64K seek=1 conv=notrunc status=none
 tools/virt-update.sh factory "$@"
@@ -71,4 +75,4 @@ if [[ $1 == --efi ]]; then
   tail -c +257 "$out/factory.olst" | dd of="$disk" bs=1M seek=145 conv=notrunc status=none
 fi
 printf 'AOK!' | dd of="$disk" bs=512 seek=8 conv=notrunc status=none
-mv "$disk" "$out/factory.img"
+publish_outputs "$work" "$out" "${outputs[@]}"

@@ -20,6 +20,7 @@ assert(["combined", "split"].includes(servicesProfile) || Object.hasOwn(provider
 export const nativeDhcp = providers[servicesProfile]?.workers.includes("dhcp") ?? false;
 assert(!firmware || servicesProfile === "combined", "Installed firmware uses its built-in profile");
 export const images = buildPath(direct ? "direct" : "efi");
+export const adminIdentity = direct ? "direct/admin" : efiFirmware ? "efi/admin" : "admin";
 export const browserInstall = direct && process.env.OPENLEPUS_BROWSER_INSTALL;
 const quick = !firmware && process.env.OPENLEPUS_TEST_MODE === "quick";
 
@@ -305,7 +306,7 @@ async function initialHealth(page, services) {
   for (const status of health) assert.match(status.repairs, /^\d+$/);
 }
 
-export async function admin(t, port, {services = allServices, router, identity = "admin", observePage} = {}) {
+export async function admin(t, port, {services = allServices, router, identity = adminIdentity, observePage} = {}) {
   const ca = await readFile(buildPath(identity, "server.crt"));
   const password = (await readFile(buildPath(identity, "password"), "utf8")).trim();
   const origin = "https://127.0.0.1:" + port;
@@ -358,7 +359,7 @@ export async function admin(t, port, {services = allServices, router, identity =
   return page;
 }
 
-export async function secondAdmin(page, identity = "admin") {
+export async function secondAdmin(page, identity = adminIdentity) {
   const origin = new URL(page.url()).origin;
   const password = (await readFile(buildPath(identity, "password"),"utf8")).trim();
   const other = await page.context().browser().newPage({

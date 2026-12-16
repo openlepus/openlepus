@@ -12,6 +12,7 @@ import { interruptedTrials, serviceReadiness } from "./controller.mjs";
 import { wanLease } from "./uplink.mjs";
 import { serviceClient } from "./service-client.mjs";
 import { buildPath } from "./artifacts.mjs";
+import { checkDeviceIdentity } from "./setup-card.mjs";
 
 assert(!firmware, "Use firmware.test.mjs for EFI and U-Boot");
 
@@ -221,6 +222,10 @@ test("wired device archive excludes peer programs, radio tools and test identiti
   assert(candidate.input.includes(await readFile(buildPath("aarch64/lepus-dhcp"))));
   const identity = await archive("wired/identity");
   assert.deepEqual(identity.files.sort(), ["etc/admin.crt", "etc/admin.key", "etc/admin.users"]);
+  const peer = await readFile(buildPath("lab.cpio"));
+  const labCard = checkDeviceIdentity("admin", lab.input, peer, wired.input, identity.input);
+  const wiredCard = checkDeviceIdentity("wired", identity.input, peer, wired.input, lab.input);
+  assert(labCard.password !== wiredCard.password && labCard.fingerprint !== wiredCard.fingerprint);
   const bootImage = await readFile(buildPath("wired/boot.cpio"));
   assert(bootImage.equals(Buffer.concat([wired.input, identity.input])));
   for (const name of ["init", "router", "bin/busybox", "usr/sbin/dnsmasq", "usr/sbin/nginx", "usr/sbin/nft"]) {
