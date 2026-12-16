@@ -18,7 +18,10 @@ async test "a single pool snapshot supplies counts and lease evidence without pr
     pool,
     Some({ offered: 1, bound: 1, declined: 1, held: 0, available: 0, total: 4, }),
   )
-  assert_eq(reader.dhcp_status(pool), { storage: Invalid, pool: None, })
+  assert_eq(dhcp_status(reader.lease_storage(), pool), {
+    storage: Invalid,
+    pool: None,
+  })
   for
     (text, expected) in [
       ("loading", @model.LeaseStorage::Loading),
@@ -29,7 +32,7 @@ async test "a single pool snapshot supplies counts and lease evidence without pr
       ("unknown", Invalid),
     ] {
     @fs.write_text(storage, text + "\n")
-    let status = reader.dhcp_status(pool)
+    let status = dhcp_status(reader.lease_storage(), pool)
     assert_eq(status.storage, expected)
     assert_eq(
       status.pool,
@@ -41,7 +44,10 @@ async test "a single pool snapshot supplies counts and lease evidence without pr
     )
   }
   @fs.write_text(storage, "ready\n")
-  assert_eq(reader.dhcp_status(None), { storage: Invalid, pool: None, })
+  assert_eq(dhcp_status(reader.lease_storage(), None), {
+    storage: Invalid,
+    pool: None,
+  })
   for
     malformed in [
       "#invalid",

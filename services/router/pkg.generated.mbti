@@ -26,6 +26,8 @@ pub fn is_router() -> Bool
 
 pub async fn lease_conflict(@model.Settings) -> Bool
 
+pub fn lease_generation() -> UInt64
+
 pub fn lease_path() -> String
 
 pub async fn new_id() -> String
@@ -44,7 +46,7 @@ pub async fn storage_allows(@model.NetworkKind?) -> Bool
 
 pub async fn trial_boot() -> Bool
 
-pub async fn watch(() -> Unit) -> Unit
+pub async fn watch(() -> Unit, ready? : () -> Unit) -> Unit
 
 pub let wired : Inbox[@model.Settings]
 

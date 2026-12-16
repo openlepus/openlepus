@@ -107,12 +107,19 @@ pub fn Subscription::apply(
     (
       self.mailbox.source == Network &&
       latest is Sample(_, _) &&
-      (!network_active || latest is Sample(_, None))
+      (
+        !network_active ||
+        latest is Sample(_, None) ||
+        self.hub.invalidated ||
+        self.hub.reading_network
+      )
     ) {
     // The cached reading may predate a period without network subscribers.
     // Wait for a fresh view instead of reporting a false outage.
     self.mailbox.pending = Waiting
-    self.hub.invalidate()
+    if !self.hub.reading_network {
+      self.hub.invalidate()
+    }
     return
   }
   self.mailbox.offer(latest)

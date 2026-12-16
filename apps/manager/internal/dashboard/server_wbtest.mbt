@@ -1,4 +1,35 @@
 ///|
+async test "a watcher gap triggers a fresh snapshot and bounded retries until a real event" {
+  let mut attempts = 0
+  let reads : Array[Int32] = []
+  let delays : Array[Int32] = []
+  observe_network(
+    (changed, ready) => {
+      attempts += 1
+      if attempts == 1 || attempts == 3 || attempts == 10 {
+        ready()
+      }
+      if attempts == 10 {
+        changed()
+      }
+      raise Failure("watch interrupted")
+    },
+    () => reads.push(attempts),
+    ms => {
+      delays.push(ms)
+      if attempts == 10 {
+        raise Failure("done")
+      }
+    },
+  ) catch {
+    Failure("done") => ()
+    err => raise err
+  }
+  assert_eq(delays, [50, 100, 200, 400, 800, 1600, 3200, 5000, 5000, 50])
+  assert_eq(reads, [1, 3, 10, 10, 10])
+}
+
+///|
 test "the VM entry point alone selects the isolated NIC" {
   assert_eq(bind_ip(false), "127.0.0.1")
   assert_eq(bind_ip(true), "10.0.2.15")

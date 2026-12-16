@@ -299,8 +299,38 @@ export async function serviceReadiness(t) {
   assert.deepEqual(await dnsCommand(router, "dns-status"), initial);
   let before = initial;
   const repaired = [];
+  async function stopWorker(role, service) {
+    const command = "stop-" + role + "-" + service;
+    const leaseWorker = servicesProfile === "combined" ? "dns" : "dhcp";
+    if (role !== "lan" || service !== leaseWorker) return dnsCommand(router, command);
+    // A reload after the repair would always return a fresh snapshot. Keep
+    // this socket open across the worker change, even for identical rows.
+    const {socket} = await subscriptionOnReload(page);
+    const [{payload}] = await Promise.all([
+      socket.waitForEvent("framereceived", {
+        timeout:45000,
+        predicate:({payload}) => {
+          const frame = JSON.parse(payload);
+          if (frame.type !== "snapshot") return false;
+          // Native startup publishes an unavailable table before restoring
+          // disk state. Only a complete replacement counts as recovery.
+          const state = frame.data["network.status"];
+          return state?.leases.length === 1 &&
+            (servicesProfile !== "dhcp" || state.dhcp?.storage === "Ready");
+        },
+      }),
+      dnsCommand(router, command),
+    ]);
+    const current = JSON.parse(payload).data["network.status"];
+    assert.equal(clientLease(current), address);
+    assert.deepEqual(Object.keys(current.leases[0]).sort(), ["address", "expires", "mac", "name"]);
+    assert.deepEqual(current.settings, baseline.settings);
+    assert.deepEqual(current.dhcp, baseline.dhcp);
+    assert.equal(current.deadline, baseline.deadline);
+    t.diagnostic("Existing subscription resynchronized the LAN lease during worker replacement");
+  }
   for (const [role, service] of [["lan", "LanDhcpDns"], ["radio", "WirelessDhcpDns"]]) {
-    await dnsCommand(router, "stop-" + role + "-dns");
+    await stopWorker(role, "dns");
     repaired.push(service);
     verify(await observeDns(en), repaired);
     const after = await dnsCommand(router, "dns-status");
@@ -319,7 +349,7 @@ export async function serviceReadiness(t) {
   if (servicesProfile !== "combined") {
     let previous = leases;
     for (const [role, service] of [["lan", "LanDhcpDns"], ["radio", "WirelessDhcpDns"]]) {
-      await dnsCommand(router, "stop-" + role + "-dhcp");
+      await stopWorker(role, "dhcp");
       repaired.push(service);
       verify(await observeDns(en), repaired);
       const current = await dnsCommand(router, "dhcp-status");

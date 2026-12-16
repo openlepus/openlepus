@@ -43,6 +43,12 @@ The [wired controller](../apps/network/wired.mbt) applies the WAN mode, LAN addr
 
 Six- and nine-field records load as static WAN configurations. Six-field records use the original /24 prefixes and the saved gateway as the upstream resolver. The next confirmed save includes both prefix lengths, the resolver and `wan_mode`. A partially specified record is invalid. Images that expect exactly six or nine fields cannot read the new ten-field record.
 
+### LAN lease observations
+
+The Linux worker owns lease decisions even with no browser connected. The manager's [lease source](../services/router/lease_source.mbt) watches the public table and the identity of its writer. A combined dnsmasq publishes under the DNS worker identity. A separate DHCP worker has its own identity. The MoonBit worker also publishes storage health.
+
+The manager assigns each observed owner a local generation for [dashboard delivery](reactivity.md). A disconnected client may still have a valid lease. A retained table alone cannot establish worker health. The controller continues checking services and enforcing trial deadlines independently. The write gate checks current lease data separately from the display cache.
+
 ### WAN leases
 
 Select **Obtain WAN settings via DHCP** to try automatic configuration. You can confirm over the LAN while the router is still waiting for a lease. The router saves the mode and retains the last static settings for switching back. It acquires a fresh lease on boot.

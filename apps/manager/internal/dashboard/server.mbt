@@ -103,25 +103,48 @@ async fn run_with(
 }
 
 ///|
-const WATCH_RETRY_MS = 5000
+const WATCH_RETRY_MS = 50
+
+///|
+const WATCH_RETRY_MAX_MS = 5000
 
 ///|
 /// Periodic reads continue during a temporary failure of the file watcher.
 async fn forward_network_events(hub : @feed.Hub) -> Unit {
+  observe_network(
+    (changed, ready) => @router.watch(changed, ready~),
+    () => hub.network_changed(),
+    ms => @async.sleep(ms),
+  )
+}
+
+///|
+async fn observe_network(
+  watch : async (() -> Unit, () -> Unit) -> Unit,
+  refresh : () -> Unit,
+  sleep : async (Int32) -> Unit,
+) -> Unit {
   let mut warned = false
+  let mut delay = WATCH_RETRY_MS
   for ;; {
-    @router.watch(() => {
-      warned = false
-      hub.network_changed()
-    }) catch {
+    watch(
+      () => {
+        warned = false
+        delay = WATCH_RETRY_MS
+        refresh()
+      },
+      () => if warned { refresh() },
+    ) catch {
       err if @async.is_being_cancelled() => raise err
       _ =>
         if !warned {
           println("router events unavailable, using periodic snapshots")
           warned = true
+          refresh()
         }
     }
-    @async.sleep(WATCH_RETRY_MS)
+    sleep(delay)
+    delay = (delay * 2).min(WATCH_RETRY_MAX_MS)
   }
 }
 
@@ -131,7 +154,11 @@ async fn serve(
   assets : Assets,
   sample : async () -> @model.SystemStatus,
 ) -> Unit {
-  let hub = @feed.Hub(sample, network=@router.snapshot)
+  let hub = @feed.Hub(
+    sample,
+    network=@router.snapshot,
+    network_generation=@router.lease_generation,
+  )
   if @router.is_router() && @router.restarting() {
     hub.publish_maintenance(Restarting)
   }
