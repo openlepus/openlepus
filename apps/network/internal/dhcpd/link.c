@@ -1,28 +1,13 @@
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <errno.h>
-#include <fcntl.h>
+#include <moonbit.h>
 #include <net/if.h>
-#include <netinet/ip.h>
-#include <netinet/udp.h>
 #include <netpacket/packet.h>
 #include <stdint.h>
 #include <string.h>
-#include <sys/file.h>
 #include <sys/socket.h>
 #include <unistd.h>
-
-// Radio dnsmasq also uses UDP 67. Own the LAN lease table independently
-// of the shared port, for the entire lifetime of the listener and writer.
-int openlepus_dhcp_claim(void) {
-  int fd = open("/run/dhcp.lock", O_CREAT | O_RDWR | O_CLOEXEC, 0600);
-  if (fd < 0)
-    return -1;
-  if (!flock(fd, LOCK_EX | LOCK_NB))
-    return fd;
-  close(fd);
-  return -1;
-}
 
 // Restrict ingress before reading any application data. Discard datagrams
 // queued during bind and fail closed if the queue cannot drain.
@@ -46,39 +31,16 @@ int openlepus_dhcp_output(void) {
   return socket(AF_PACKET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
 }
 
-int openlepus_dhcp_deliver(int fd, int link, uint32_t server, uint32_t dest,
-                           const uint8_t *mac, const uint8_t *data, int size) {
-  if (link <= 0 || size < 240 || size > 1472)
+int openlepus_dhcp_deliver(int fd, int link, moonbit_bytes_t mac,
+                           moonbit_bytes_t data) {
+  if (Moonbit_array_length(mac) != 6)
     return 0;
+  int size = Moonbit_array_length(data);
   struct sockaddr_ll peer = {.sll_family = AF_PACKET,
                              .sll_protocol = htons(0x0800),
                              .sll_ifindex = link,
                              .sll_halen = 6};
   memcpy(peer.sll_addr, mac, 6);
-  struct iphdr ip = {.version = 4,
-                     .ihl = 5,
-                     .ttl = 64,
-                     .protocol = IPPROTO_UDP,
-                     .tot_len = htons(28 + size),
-                     .frag_off = htons(0x4000),
-                     .saddr = htonl(server),
-                     .daddr = htonl(dest)};
-  const uint8_t *p = (const uint8_t *)&ip;
-  unsigned sum = 0;
-  for (size_t i = 0; i < sizeof(ip); i += 2)
-    sum += (p[i] << 8) | p[i + 1];
-  while (sum >> 16)
-    sum = (sum & 65535) + (sum >> 16);
-  ip.check = htons((uint16_t)~sum);
-  struct udphdr udp = {
-      .source = htons(67), .dest = htons(68), .len = htons(8 + size)};
-  struct iovec parts[] = {
-      {&ip, sizeof(ip)}, {&udp, sizeof(udp)}, {(void *)data, size}};
-  struct msghdr msg = {.msg_name = &peer,
-                       .msg_namelen = sizeof(peer),
-                       .msg_iov = parts,
-                       .msg_iovlen = 3};
-  return sendmsg(fd, &msg, MSG_DONTWAIT) == 28 + size;
+  return sendto(fd, data, size, MSG_DONTWAIT, (struct sockaddr *)&peer,
+                sizeof(peer)) == size;
 }
-
-int openlepus_dhcp_ready(void) { return write(1, "1", 1) == 1; }

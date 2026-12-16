@@ -3,9 +3,6 @@
 extern "C" fn lan_link(fd : @types.Fd, name : Bytes) -> Int32 = "openlepus_dhcp_link"
 
 ///|
-extern "C" fn claim() -> Int32 = "openlepus_dhcp_claim"
-
-///|
 extern "C" fn output() -> Int32 = "openlepus_dhcp_output"
 
 ///|
@@ -13,15 +10,9 @@ extern "C" fn output() -> Int32 = "openlepus_dhcp_output"
 extern "C" fn deliver(
   fd : Int32,
   link : Int32,
-  server : UInt32,
-  dest : UInt32,
   mac : Bytes,
   data : Bytes,
-  size : Int32,
 ) -> Bool = "openlepus_dhcp_deliver"
-
-///|
-extern "C" fn ready() -> Bool = "openlepus_dhcp_ready"
 
 ///|
 extern "C" fn getpid() -> Int32 = "getpid"
@@ -62,6 +53,21 @@ fn config(args : Array[String]) -> (String, @dhcp.Pool) raise {
 const LEASES = "/run/leases"
 
 ///|
+/// The radio shares UDP 67. Lock a stable inode across lease file
+/// replacements, from before binding until both sockets are closed.
+async fn claim(path : String) -> @fs.File {
+  let lock = @fs.open(
+    path,
+    mode=ReadWrite,
+    create_mode=OpenOrCreate,
+    permission=0o600,
+  )
+  errdefer lock.close()
+  guard lock.try_lock(Exclusive) else { fail("LAN DHCP already owned") }
+  lock
+}
+
+///|
 /// Serialize receive, transition, commit and delivery. At most one reply
 /// exists. An interrupted write leaves the previous file, while a lost ACK
 /// leaves a committed lease. Neither case can produce two active owners.
@@ -76,9 +82,8 @@ pub async fn run(args : Array[String]) -> Unit {
   guard @env.get_env_var("OPENLEPUS_LAN") == Some(dev) else {
     fail("unexpected LAN")
   }
-  let lock = claim()
-  guard lock >= 0 else { fail("LAN DHCP already owned") }
-  defer ignore(close(lock))
+  let lock = claim("/run/dhcp.lock")
+  defer lock.close()
   let socket = @socket.UdpServer(
     @socket.Addr::parse("0.0.0.0:67"),
     reuse_port_lb=true,
@@ -98,7 +103,7 @@ pub async fn run(args : Array[String]) -> Unit {
   let mut state = engine.snapshot().unwrap()
   replace(LEASES, table(state, start, @env.now() / 1000UL))
   replace("/run/dhcp.pid", getpid().to_string())
-  guard ready() else { fail("controller unavailable") }
+  @stdio.stdout.write(b"1")
   for ;; {
     let input = @async.with_timeout_opt(1000, () => socket.recv(max_len=1473))
     let now = seconds()
@@ -123,22 +128,11 @@ pub async fn run(args : Array[String]) -> Unit {
     }
     state = next
     if reply is Some(packet) &&
-      packet.port == 68 &&
-      packet.mac.length() == 6 &&
+      ipv4_reply(pool.network.server_id, packet) is Some(data) &&
       engine.current() &&
       !@async.is_being_cancelled() {
       // A nonblocking send may drop a packet. The client can retransmit.
-      ignore(
-        deliver(
-          fd,
-          link,
-          pool.network.server_id,
-          packet.address,
-          packet.mac,
-          packet.payload,
-          packet.payload.length(),
-        ),
-      )
+      ignore(deliver(fd, link, packet.mac, data))
     }
     @async.pause()
   }
