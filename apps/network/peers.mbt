@@ -102,6 +102,11 @@ async fn wait_for_peer_change(
       if @fs.read_text("/run/peer-lease") != current {
         return
       }
+      // The lease callback precedes the relay handoff. Let the test peer
+      // distinguish a retained listener from one still being replaced.
+      if uplink_fixture() {
+        println("relay retained")
+      }
       renew = uptime() + 1800
     }
   }

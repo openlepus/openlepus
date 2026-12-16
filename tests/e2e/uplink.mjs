@@ -10,6 +10,16 @@ const lanLease = /^lease=10\.42\.0\.1(?:[0-4]\d|50) mask=255\.255\.255\.0 gatewa
 const first = /^probe source=192\.0\.2\.40 destination=203\.0\.113\.80$/;
 const second = /^probe source=198\.51\.100\.60 destination=203\.0\.113\.81$/;
 
+export async function renewLan(client) {
+  client.send("renew-lan");
+  await client.expect(/^init: renew-lan$/);
+  const [lease] = await client.expect(lanLease);
+  // A lease is printed by udhcpc before its parent can retire the old relay.
+  // Keep the same tabs, but wait for a listener on the current address.
+  const [listener] = await client.expect(/^relay (?:ready|retained)$/);
+  return lease + " / " + listener;
+}
+
 export async function wanLease(t, {layout, cpus, observeOwner} = {}) {
   const dir = await mkdtemp("/tmp/openlepus-uplink-");
   t.after(() => rm(dir, {recursive:true, force:true}));
@@ -114,9 +124,7 @@ export async function wanLease(t, {layout, cpus, observeOwner} = {}) {
   assert.equal(expired.controller, "Current");
   assert(await page.locator("#apply").isEnabled());
   await linuxWan();
-  client.send("renew-lan");
-  await client.expect(/^init: renew-lan$/);
-  t.diagnostic((await client.expect(lanLease))[0]);
+  t.diagnostic(await renewLan(client));
   assert.deepEqual((await networkOnReload(en)).settings, leased);
   assert.deepEqual(await dnsCommand(router, "dns-status"), services);
 
@@ -148,9 +156,7 @@ export async function wanLease(t, {layout, cpus, observeOwner} = {}) {
   // The relay can still use its pre-reboot address while the client is
   // discovering a new lease. Finish that handoff before opening more TLS
   // connections through it. Keep both existing dashboards connected.
-  client.send("renew-lan");
-  await client.expect(/^init: renew-lan$/);
-  t.diagnostic("After reboot " + (await client.expect(lanLease))[0]);
+  t.diagnostic("After reboot " + await renewLan(client));
   await active("DHCP · 等待中", "DHCP · Waiting", "—", "—", "—", 60000);
   const waiting = await networkOnReload(en);
   assert.deepEqual(waiting.settings, leased);
@@ -196,17 +202,13 @@ export async function wanLease(t, {layout, cpus, observeOwner} = {}) {
     const dns = await dnsCommand(router, "dns-status");
     const originalDhcp = await dnsCommand(router, "dhcp-status");
     await dnsCommand(router, "stop-lan-dhcp");
-    client.send("renew-lan");
-    await client.expect(/^init: renew-lan$/);
-    await client.expect(lanLease);
+    await renewLan(client);
     const dhcp = await dnsCommand(router, "dhcp-status");
     assert(Number(dhcp.lan) > 1 && dhcp.lan !== originalDhcp.lan);
     assert.deepEqual(await dnsCommand(router, "dns-status"), dns);
     // Force another exchange while the DNS worker cannot respond.
     await dnsCommand(router, "pause-lan-dns");
-    client.send("renew-lan");
-    await client.expect(/^init: renew-lan$/);
-    await client.expect(lanLease);
+    await renewLan(client);
     assert.deepEqual(await dnsCommand(router, "dhcp-status"), dhcp);
     await dnsCommand(router, "resume-lan-dns");
     await client.live(/^probe source=192\.0\.2\.2 destination=203\.0\.113\.80$/);

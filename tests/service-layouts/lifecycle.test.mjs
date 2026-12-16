@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import test from "node:test";
 import { loopbackPort } from "../e2e/loopback.mjs";
+import { renewLan } from "../e2e/uplink.mjs";
 import {
   admin, boot, networkOnReload, secondAdmin, wiredServices,
 } from "../e2e/router-lab.mjs";
@@ -105,9 +106,7 @@ for (const cpus of [1, 2]) {
     await router.expect([/^init: ready pid=1$/, /^MC1 ready$/, /^routing ready /]);
     const warm = await snapshot(router, plan);
     t.diagnostic("reboot " + JSON.stringify(warm));
-    client.send("renew-lan");
-    await client.expect(/^init: renew-lan$/);
-    await client.expect(/^lease=10\.42\.0\.1(?:[0-4]\d|50) mask=255\.255\.255\.0 gateway=10\.42\.0\.1 /);
+    t.diagnostic("After reboot " + await renewLan(client));
     await client.live(translated);
     assert.deepEqual((await networkOnReload(page)).settings, original.settings);
   });
