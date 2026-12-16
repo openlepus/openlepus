@@ -36,26 +36,41 @@ void port_assert(void) {
   for (;;)
     bs->Stall(100000);
 }
-u32_t sys_now(void) {
+static UINT64 counter(UINT64 units) {
   UINT64 t, f;
   __asm__ volatile("mrs %0, cntvct_el0" : "=r"(t));
   __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f));
-  return t / (f / 1000);
+  return t / (f / units);
 }
-static err_t output(struct netif *n, struct pbuf *p) {
-  if (p->tot_len > sizeof(frame))
-    return ERR_BUF;
-  pbuf_copy_partial(p, frame, p->tot_len, 0);
-  if (snp->Transmit(snp, 0, p->tot_len, frame, NULL, NULL, NULL))
-    return ERR_IF;
+u32_t sys_now(void) { return counter(1000); }
+// Transmit is asynchronous. Even after a timeout, neither producer may
+// overwrite the frame until SNP returns this exact buffer via GetStatus.
+static int tx_pending;
+static int frame_ready(void) {
   void *done = NULL;
+  if (tx_pending && !snp->GetStatus(snp, NULL, &done) && done == frame)
+    tx_pending = 0;
+  return !tx_pending;
+}
+static err_t send_frame(UINTN size) {
+  if (snp->Transmit(snp, 0, size, frame, NULL, NULL, NULL))
+    return ERR_IF;
+  tx_pending = 1;
   for (int i = 0; i < 500; i++) {
-    if (!snp->GetStatus(snp, NULL, &done) && done == frame)
+    if (frame_ready())
       return ERR_OK;
     bs->Stall(100);
   }
   logline(L"SNP TX timeout\r\n");
   return ERR_IF;
+}
+static err_t output(struct netif *n, struct pbuf *p) {
+  if (p->tot_len > sizeof(frame))
+    return ERR_BUF;
+  if (!frame_ready())
+    return ERR_IF;
+  pbuf_copy_partial(p, frame, p->tot_len, 0);
+  return send_frame(p->tot_len);
 }
 static err_t net_init(struct netif *n) {
   n->name[0] = 'e';
@@ -68,7 +83,7 @@ static err_t net_init(struct netif *n) {
   n->linkoutput = output;
   return ERR_OK;
 }
-static void pump(void) {
+void pump_network(void) {
 #ifdef OPENLEPUS_RESCUE_METRICS
   sample_rescue(out);
 #endif
@@ -77,6 +92,15 @@ static void pump(void) {
   poll_probe();
 #endif
   flush_observers();
+#ifdef OPENLEPUS_RESCUE_DHCP
+  // Use full counter seconds, independent of the wrapping lwIP clock.
+  static UINT64 previous;
+  UINT64 now = counter(1);
+  if (now != previous) {
+    previous = now;
+    dhcp_tick(now);
+  }
+#endif
   UINTN size = sizeof(packet);
   if (snp->Receive(snp, NULL, &size, packet, NULL, NULL, NULL)) {
     bs->Stall(500);
@@ -84,6 +108,18 @@ static void pump(void) {
   }
   if (size > sizeof(packet))
     return;
+#ifdef OPENLEPUS_RESCUE_DHCP
+  // Keep lwIP's IP source checks intact. The MoonBit adapter validates
+  // the entire datagram including clients still using 0.0.0.0.
+  if (size >= 34 && packet[12] == 8 && packet[13] == 0 && packet[23] == 17) {
+    if (!frame_ready())
+      return;
+    int n = dhcp_receive(now, packet, (int)size, frame);
+    if (n > 0 && (UINTN)n <= sizeof(frame))
+      send_frame(n);
+    return;
+  }
+#endif
   struct pbuf *p = pbuf_alloc(PBUF_RAW, size, PBUF_RAM);
   if (p &&
       (pbuf_take(p, packet, size) != ERR_OK || lan.input(p, &lan) != ERR_OK))
@@ -137,8 +173,8 @@ static err_t accept_conn(void *a, struct tcp_pcb *c, err_t err) {
   return ERR_ABRT;
 }
 int listen_port(int port) {
-#ifdef OPENLEPUS_RECOVERY
-  // The writable virt profile has a dedicated, host-loopback-only adapter.
+#if defined(OPENLEPUS_RECOVERY) || defined(OPENLEPUS_RESCUE_DHCP)
+  // Writable and DHCP profiles require the dedicated recovery adapter.
   // Never select the WAN or LAN based on firmware enumeration order.
   static const UINT8 rescue_mac[] = {0x52, 0x54, 0, 0, 3, 1};
   EFI_HANDLE *handles = NULL;
@@ -185,6 +221,10 @@ int listen_port(int port) {
   if (!s)
     return -1;
   tcp_accept(s, accept_conn);
+#ifdef OPENLEPUS_RESCUE_DHCP
+  if (dhcp_start(counter(1)))
+    logline(L"DHCP unavailable\r\n");
+#endif
 #ifdef OPENLEPUS_RESCUE_PROBE
   if (start_probe(&addr))
     logline(L"UDP probe unavailable\r\n");
@@ -201,7 +241,7 @@ int take_peer(void) {
   static unsigned next;
   active = NULL;
   for (;;) {
-    pump();
+    pump_network();
     UINT32 now = sys_now();
     for (unsigned n = 0; n < PEERS; ++n) {
       unsigned i = (next + n) % PEERS;
@@ -360,11 +400,14 @@ int atoi(const char *s) {
 #ifdef OPENLEPUS_RECOVERY
 void allow_upload(void) { active->limit = UPLOAD_MS; }
 void drain_network(void) {
+#ifdef OPENLEPUS_RESCUE_DHCP
+  dhcp_stop();
+#endif
 #ifdef OPENLEPUS_RESCUE_PROBE
   stop_probe();
 #endif
   UINT32 start = sys_now();
   while (sys_now() - start < 750)
-    pump();
+    pump_network();
 }
 #endif

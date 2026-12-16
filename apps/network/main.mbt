@@ -108,6 +108,9 @@ pub async fn run_lab() -> Unit {
   match @env.args().get(1) {
     Some(event) if @env.get_env_var(WAN_CLIENT_ID) is Some(_) =>
       wan_callback(event)
+    Some(event) if verification() &&
+      @env.get_env_var("OPENLEPUS_ROLE") == Some("rescue-client") =>
+      rescue_callback(event)
     Some("bound" | "renew") => bound()
     Some(_) => ()
     None => {
@@ -117,6 +120,7 @@ pub async fn run_lab() -> Unit {
       match @env.get_env_var("OPENLEPUS_ROLE") {
         Some("probe-server") if verification() => run_probe(server=true)
         Some("probe-client") if verification() => run_probe(server=false)
+        Some("rescue-client") if verification() => run_rescue_client()
         Some("upstream") if measure => forwarding_upstream()
         Some("client") if measure => forwarding_client()
         Some("upstream") => upstream()

@@ -43,9 +43,11 @@ pub(all) struct Datagram {
   mac : Bytes
   payload : Bytes
 }
+pub fn Datagram::ipv4_reply(Self, UInt32) -> Bytes?
 
 type Engine
 pub fn Engine::current(Self) -> Bool
+pub fn Engine::ethernet(Self, UInt64, Bytes, BytesView) -> Bytes?
 pub fn Engine::receive(Self, UInt64, Request) -> Reply?
 pub fn Engine::replace(Self, Pool, UInt64) -> Self?
 pub fn Engine::snapshot(Self) -> Snapshot?

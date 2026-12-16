@@ -17,6 +17,7 @@ test "direct wired init accepts only the router role without firmware slots" {
       Some("lease"),
       Some("upstream"),
       Some("probe-client"),
+      Some("rescue-client"),
       Some("probe-server"),
     ] {
     assert_true(device_boot(role, None, None, None) is None)
@@ -54,12 +55,12 @@ test "an explicit role pair keeps the direct board and no lab commands" {
 }
 
 ///|
-test "the service probe is a verification peer only" {
-  for role in ["probe-client", "probe-server"] {
+test "only the verified Rescue client takes over the peer console" {
+  for role in ["probe-client", "probe-server", "rescue-client"] {
     assert_true(lab_boot(Some(role), verify=false).program is Demo)
-    guard lab_boot(Some(role), verify=true).program is Peer(peer) else {
-      fail("expected probe peer")
-    }
+    let boot = lab_boot(Some(role), verify=true)
+    assert_eq(boot.serial is None, role == "rescue-client")
+    guard boot.program is Peer(peer) else { fail("expected probe peer") }
     assert_eq(peer.executable, "/lab")
     assert_true(peer.role is None)
   }

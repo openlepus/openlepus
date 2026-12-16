@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . tools/lib/build-dir.sh
-unset OPENLEPUS_UBOOT OPENLEPUS_EFI OPENLEPUS_SERVICES
+unset OPENLEPUS_UBOOT OPENLEPUS_EFI OPENLEPUS_SERVICES OPENLEPUS_RESCUE_DHCP
 export OPENLEPUS_PROBE_TARGET=${1:-}
 case "$OPENLEPUS_PROBE_TARGET" in
   linux|rescue) args=() ;;
@@ -19,3 +19,10 @@ if [[ $1 != linux ]]; then
   done
 fi
 PATH="$build_dir/qemu/bin:$PATH" node --test tests/e2e/service-probe.test.mjs
+if [[ $1 == rescue ]]; then
+  for metrics in 0 1; do
+    OPENLEPUS_RESCUE_METRICS=$metrics OPENLEPUS_RESCUE_PROBE=0 \
+      OPENLEPUS_RESCUE_DHCP=1 tools/rescue.sh
+  done
+  PATH="$build_dir/qemu/bin:$PATH" node --test tests/e2e/rescue-dhcp.test.mjs
+fi

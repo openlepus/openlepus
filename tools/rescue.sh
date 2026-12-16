@@ -13,7 +13,17 @@ case ${1:-} in
   *) exit 2 ;;
 esac
 probe=${OPENLEPUS_RESCUE_PROBE:-0}
+dhcp=${OPENLEPUS_RESCUE_DHCP:-0}
 metrics=${OPENLEPUS_RESCUE_METRICS:-0}
+case "$dhcp" in
+  0) ;;
+  1)
+    if [[ $target == media-test || $probe != 0 ]]; then
+      echo "The isolated DHCP profile requires Web Rescue without the probe" >&2
+      exit 2
+    fi ;;
+  *) echo "Expected 0 or 1 for OPENLEPUS_RESCUE_DHCP" >&2; exit 2 ;;
+esac
 case "$probe:$metrics" in
   0:0) ;;
   1:0|0:1|1:1)
@@ -62,6 +72,15 @@ if [[ $target != media-test ]]; then
     sed -i '/^import {/a\  "openlepus/model/service/probe",' "$out/server/moon.pkg"
   else
     rm "$out/server/probe.mbt"
+  fi
+  if [[ $dhcp == 1 ]]; then
+    image+=-dhcp
+    cc+=(-DOPENLEPUS_RESCUE_DHCP)
+    mkdir -p "$out/shared/service"
+    cp -r libs/model/service/dhcp "$out/shared/service/"
+    sed -i '/^import {/a\  "openlepus/model/service/dhcp",' "$out/server/moon.pkg"
+  else
+    rm "$out/server/dhcp.mbt"
   fi
   if [[ $metrics == 1 ]]; then
     image+=-metrics

@@ -111,7 +111,7 @@ pub async fn run(args : Array[String]) -> Unit {
     }
     state = next
     if reply is Some(packet) &&
-      ipv4_reply(pool.network.server_id, packet) is Some(data) &&
+      packet.ipv4_reply(pool.network.server_id) is Some(data) &&
       engine.current() &&
       !@async.is_being_cancelled() {
       // A nonblocking send may drop a packet. The client can retransmit.

@@ -3,6 +3,7 @@ pub(all) enum Signal {
   Reload
   Terminate
   Kill
+  User1
   Pause
   Resume
 }
@@ -14,6 +15,7 @@ fn Signal::number(self : Signal) -> Int32 {
     Reload => 1
     Terminate => 15
     Kill => 9
+    User1 => 10
     Pause => 19
     Resume => 18
   }

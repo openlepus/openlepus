@@ -34,7 +34,7 @@ The [lease engine](../libs/model/service/dhcp/) accepts a scope, a bounded store
 
 The [Linux worker](../apps/network/internal/dhcpd/) uses one foreground process on the wired LAN. The controller supplies the device and the already validated range. Startup requires the exclusive LAN lock, interface-bound UDP port 67, a send-only Ethernet transport and a valid lease table. The controller waits for a ready byte and verifies the child's PID. On a pool change it stops the old worker and checks address conflicts again before installing the new plan. A DHCP-only repair leaves the DNS worker running.
 
-One cancellable UDP receive, one transition, one atomic publication and at most one nonblocking reply run in order. A lost datagram can be retried. An oversized or malformed request receives no answer. MoonBit owns the lock, readiness notification and [IPv4 and UDP framing](../apps/network/internal/dhcpd/datagram.mbt), including the IPv4 header checksum.
+One cancellable UDP receive, one transition, one atomic publication and at most one nonblocking reply run in order. A lost datagram can be retried. An oversized or malformed request receives no answer. MoonBit owns the lock, readiness notification and [IPv4 and UDP framing](../libs/model/service/dhcp/datagram.mbt), including the IPv4 header checksum.
 
 The async UDP listener binds before exposing its descriptor. The [MoonBit Linux adapter](../apps/network/internal/dhcpd/link.mbt) uses libc FFI to [restrict ingress to the LAN](https://man7.org/linux/man-pages/man7/socket.7.html) and discard datagrams queued during binding. Its send-only [packet socket](https://man7.org/linux/man-pages/man7/packet.7.html) can deliver unicast directly to the client MAC before the client can answer ARP. This prototype needs privileged Linux socket access. It leaves the neighbour table unchanged.
 
@@ -47,6 +47,12 @@ An address remains occupied through its final boot-clock second. Rounding down a
 A trial pool must exclude both the proposed and the rollback management address. Check live leases, held addresses and quarantines before admission and again after the old worker stops.
 
 This store lasts one boot. For a controlled comparison use new disposable media and end the previous clients' leases before returning to the default. Omit the selector and boot the ordinary image. Never share this table with dnsmasq. Persistent recovery, reservations and a live handoff need separate qualification. The portable recovery scope starts empty and rejects imported bindings. The standard Web Rescue image still uses its fixed address.
+
+### DHCP in firmware
+
+The [recovery adapter](../apps/rescue/server/dhcp.mbt) owns one volatile store and a 64-bit timer in counter seconds. It borrows one input and one output buffer from the firmware pump. The [Ethernet decoder](../libs/model/service/dhcp/ethernet.mbt) accepts directly attached IPv4 clients on UDP 68 to 67, including clients still using the unspecified address. Check the IPv4 checksum, lengths, fragmentation, Ethernet addresses and any supplied UDP checksum before changing the pool. Both targets share [outbound framing](../libs/model/service/dhcp/datagram.mbt). A client can receive a unicast OFFER before answering ARP.
+
+The [test profile](testing.md#dhcp-in-web-rescue) requires the designated recovery NIC. Losing a client or link does not release an address. Time continues to advance while the link is idle. Stopping the image discards all bindings. Use a separate recovery link and renew on the Linux LAN after a restart. Never run the two servers on overlapping pools. Without the previous binding and its deadline, a new owner could offer the same address to another client even if both owners used identical settings.
 
 ## Linux provider interfaces
 

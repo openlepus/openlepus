@@ -1,0 +1,144 @@
+///|
+/// The recovery subnet has neither a router nor a resolver. Request both
+/// options explicitly so a server advertising either one fails this check.
+fn rescue_lease(get : (String) -> String?) -> String? {
+  guard get("interface") == Some("eth0") &&
+    get("serverid") == Some("10.0.2.15") &&
+    get("subnet") == Some("255.255.255.0") &&
+    get("lease") == Some("60") &&
+    get("router") is None &&
+    get("dns") is None &&
+    get("ip") is Some(ip) &&
+    ip is ("10.0.2.32" | "10.0.2.33" | "10.0.2.34" | "10.0.2.35") else {
+    return None
+  }
+  Some(ip)
+}
+
+///|
+/// Only this instance's udhcpc subprocess receives these notifications.
+/// The callback never changes an interface, route or resolver.
+fn rescue_callback(action : String) -> Unit {
+  match action {
+    "bound" | "renew" => {
+      let ip = rescue_lease(@env.get_env_var).unwrap_or("invalid")
+      println("lease-event \{action} \{ip}")
+    }
+    "deconfig" | "nak" => println("lease-event \{action}")
+    _ => ()
+  }
+}
+
+///|
+async fn rescue_network() -> Unit {
+  guard @fs.read_text("/sys/class/net/eth0/address").trim() ==
+    "52:54:00:00:03:02" &&
+    !@fs.exists("/sys/class/net/eth1") else {
+    fail("expected isolated LAN")
+  }
+  busy(["ip", "addr", "flush", "dev", "eth0"])
+  busy(["ip", "link", "set", "eth0", "up"])
+  let args = [
+    "udhcpc", "-i", "eth0", "-s", "/lab", "-n", "-f", "-t", "2", "-T", "1", "-o",
+    "-O", "1", "-O", "3", "-O", "6", "-O", "51", "-O", "54",
+  ]
+  match @env.get_env_var("OPENLEPUS_RESCUE_CLIENT") {
+    Some("static") => {
+      // A finite negative control. Never use the static address to hide a
+      // failed timed lease or a bad ACK in the DHCP case.
+      args.push("-q")
+      let result = @async.with_timeout(5000, () => {
+        @process.run(
+          "/bin/busybox",
+          args,
+          stdout=Collect,
+          stderr=DuplicateStdout,
+        )
+      })
+      let log = result.stdout_text()
+      guard result.exit_code == 1 &&
+        log.contains("broadcasting discover") &&
+        log.contains("no lease") &&
+        !log.contains("lease-event bound") else {
+        fail("expected an unanswered DHCP discovery")
+      }
+      address("eth0", "10.0.2.20/24")
+      println("wr static 10.0.2.20")
+      rescue_console("10.0.2.20", () => fail("no lease"))
+    }
+    Some("dhcp") => rescue_dhcp(args)
+    _ => fail("unknown Rescue client mode")
+  }
+}
+
+///|
+/// Keep the same foreground client alive across HTTP sessions. An unsolicited
+/// event, a second discovery or an ACK for another address cannot satisfy a
+/// pending manual renewal.
+async fn rescue_dhcp(args : Array[String]) -> Unit {
+  @async.with_task_group(group => {
+    let start = @async.now()
+    let child = @process.spawn(
+      group,
+      "/bin/busybox",
+      args,
+      stdout=Collect,
+      stderr=DuplicateStdout,
+      cancel_handler=@process.hard_cancel(),
+    )
+    defer child.stdout.close()
+    guard @linux.Process::open(child.pid) is Some(client) else {
+      fail("DHCP client exited")
+    }
+    defer client.close()
+    let ready = @async.Semaphore(1, initial_value=0)
+    let mut ip = ""
+    let mut pending = false
+    group.spawn_bg(() => {
+      while child.stdout.text.read_line() is Some(line) {
+        guard line.strip_prefix("lease-event ") is Some(event) else { continue }
+        if event == "deconfig" && ip == "" {
+          continue
+        }
+        if ip == "" &&
+          event.strip_prefix("bound ") is Some(value) &&
+          value != "invalid" {
+          ip = value.to_owned()
+        } else if pending && event == "renew \{ip}" {
+          pending = false
+        } else {
+          fail("unexpected DHCP callback \{event}")
+        }
+        ready.release()
+      }
+      fail("DHCP client stopped")
+    })
+    @async.with_timeout(2000, () => ready.acquire())
+    let bound = @async.now() - start
+    guard bound < 2000L else { fail("slow DHCP discovery") }
+    address("eth0", ip + "/24")
+    println("wr bound \{ip} \{bound}")
+    rescue_console(ip, () => {
+      let sent = @async.now()
+      pending = true
+      guard client.send(User1) else { fail("lost DHCP client") }
+      @async.with_timeout(2000, () => ready.acquire())
+      @async.now() - sent
+    })
+  })
+}
+
+///|
+async fn run_rescue_client() -> Unit {
+  try {
+    busy(["stty", "-F", "/dev/console", "-echo"])
+    @async.with_timeout(60000, rescue_network)
+  } catch {
+    err if @async.is_being_cancelled() => raise err
+    err => println("wr failed \{err}")
+  }
+  // PID 1 must never retry a failed observation.
+  for ;; {
+    @async.sleep(60000)
+  }
+}
