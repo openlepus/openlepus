@@ -1,0 +1,208 @@
+///|
+fn offer(address : UInt32, seconds : UInt32) -> Reply {
+  { kind: Offer, yiaddr: address, lease_seconds: Some(seconds), }
+}
+
+///|
+/// The offer itself expires no later than any fixed lease deadline.
+fn Proposal::seconds(self : Proposal, now : UInt64) -> UInt32 {
+  match self.term {
+    Duration(seconds) => seconds
+    Until(deadline) => (deadline - now).to_uint()
+  }
+}
+
+///|
+/// An address is exclusive as soon as the offer is made. A client can
+/// hold just one offer, even if it retries with a different transaction.
+fn Engine::discover(self : Engine, req : Request, key : Client) -> Reply? {
+  let store = self.store
+  let seconds = self.pool.duration(req.lease_seconds)
+  let proposal : Proposal = {
+    client: key,
+    xid: req.xid,
+    expires_at: store.now + 60UL,
+    term: Duration(seconds),
+    hostname: req.hostname,
+  }
+  for row in store.slots {
+    if self.pool.contains(row.address) && row.belongs_to(key) {
+      // The guard second reserves the address but is never a lease.
+      if row.state is Assigned(lease, _, _) && lease.expires_at <= store.now {
+        return None
+      }
+      if row.proposal() is Some(p) && p.xid == req.xid {
+        return Some(offer(row.address, p.seconds(store.now)))
+      }
+      // A delayed copy of the original DISCOVER can arrive after the
+      // ACK. Replaying the pair must not create a second transaction.
+      if row.state is Assigned(lease, Some(r), _) &&
+        r.phase == Selecting &&
+        r.xid == req.xid {
+        return Some(
+          offer(row.address, (lease.expires_at - store.now).to_uint()),
+        )
+      }
+      // RFC 2131 §4.3.1. A new transaction without option 51 keeps the
+      // previous expiry. Recompute the remaining lifetime even on retries.
+      let proposal = match row.state {
+        Assigned(lease, _, _) if req.lease_seconds is None ||
+          lease.expires_at >= store.now + seconds.to_uint64() =>
+          {
+            ..proposal,
+            term: Until(lease.expires_at),
+            expires_at: proposal.expires_at.min(lease.expires_at),
+          }
+        _ => proposal
+      }
+      row.state = match row.state {
+        Assigned(lease, receipt, _) => Assigned(lease, receipt, Some(proposal))
+        Pending(_) => Pending(proposal)
+        Quarantined(_) => continue
+      }
+      store.record(Offered(row.address))
+      return Some(offer(row.address, proposal.seconds(store.now)))
+    }
+  }
+  guard store.next_free(self.pool, req.requested) is Some(address) &&
+    store.insert(address, Pending(proposal)) else {
+    store.record(Exhausted)
+    return None
+  }
+  store.record(Offered(address))
+  Some(offer(address, seconds))
+}
+
+///|
+/// Selection of another server releases only this transaction's hold.
+/// An existing lease is still valid until release, decline or expiry.
+fn Store::withdraw(self : Store, key : Client, xid : UInt32) -> Unit {
+  self.slots.retain(row => {
+    guard row.proposal() is Some(p) && p.client == key && p.xid == xid else {
+      return true
+    }
+    self.record(Withdrawn(row.address))
+    match row.state {
+      Pending(_) => false
+      Assigned(lease, receipt, _) => {
+        row.state = Assigned(lease, receipt, None)
+        true
+      }
+      Quarantined(_) => true
+    }
+  })
+}
+
+///|
+fn Store::reject(self : Store, address : UInt32) -> Reply {
+  self.record(Rejected(address))
+  { kind: Nak, yiaddr: 0U, lease_seconds: None, }
+}
+
+///|
+/// RFC 2131 §4.3.2. SELECTING must match the offer. INIT-REBOOT on the
+/// right link with no known binding is silent. Renewal and rebinding
+/// have the same server-side test on a directly attached link.
+fn Engine::request(self : Engine, req : Request, key : Client) -> Reply? {
+  let store = self.store
+  let address = req.requested.unwrap_or(req.ciaddr)
+  let phase : Phase = match req.server_id {
+    Some(server) if server != self.pool.network.server_id => {
+      store.withdraw(key, req.xid)
+      return None
+    }
+    Some(_) => Selecting
+    None if req.requested is Some(_) => Reboot
+    None => Extend
+  }
+  if !self.pool.on_link(address) {
+    return Some(store.reject(address))
+  }
+  if self.pool.contains(address) &&
+    store.find(address) is Some(row) &&
+    row.belongs_to(key) {
+    if phase == Selecting && row.proposal() is Some(p) && p.xid == req.xid {
+      let hostname = match (p.hostname, row.state) {
+        (None, Assigned(lease, _, _)) => lease.hostname
+        _ => p.hostname
+      }
+      return Some(store.grant(row, req, phase, p.seconds(store.now), hostname))
+    }
+    if row.state is Assigned(lease, receipt, _) {
+      guard lease.expires_at > store.now else { return None }
+      // Retransmit a lost ACK without turning a retry into a new lease.
+      // Clients can reuse a renewal xid at T1.
+      if receipt is Some(r) &&
+        r.phase == phase &&
+        r.xid == req.xid &&
+        (
+          phase == Selecting ||
+          store.now - r.at < (lease.expires_at - r.at) / 2UL
+        ) {
+        return Some({
+          kind: Ack,
+          yiaddr: address,
+          lease_seconds: Some((lease.expires_at - store.now).to_uint()),
+        })
+      }
+      if phase != Selecting {
+        let seconds = self.pool.duration(req.lease_seconds)
+        return Some(store.grant(row, req, phase, seconds, lease.hostname))
+      }
+    }
+  }
+  if phase == Selecting ||
+    store.slots.any(row => row.state is Assigned(_, _, _) && row.belongs_to(key)) {
+    Some(store.reject(address))
+  } else {
+    None
+  }
+}
+
+///|
+fn Store::grant(
+  self : Store,
+  row : Slot,
+  req : Request,
+  phase : Phase,
+  seconds : UInt32,
+  hostname : Bytes?,
+) -> Reply {
+  let address = row.address
+  let renew = row.state is Assigned(_, _, _)
+  // A short renewal can arrive out of order, or its ACK can be lost.
+  // Honor the deadline already promised to the holder in either case.
+  let seconds = match row.state {
+    Assigned(lease, _, _) =>
+      seconds.max((lease.expires_at - self.now).to_uint())
+    _ => seconds
+  }
+  if !renew {
+    // A new confirmed binding replaces this client's old address if
+    // the link or range changed. Never release it on DISCOVER alone.
+    let key = req.client()
+    self.slots.retain(other => {
+      if other.address != address && other.belongs_to(key) {
+        self.record(Released(other.address))
+        false
+      } else {
+        true
+      }
+    })
+  }
+  let lease : Lease = {
+    address,
+    chaddr: req.chaddr,
+    client_id: req.client_id,
+    hostname: if req.hostname is Some(_) {
+      req.hostname
+    } else {
+      hostname
+    },
+    expires_at: self.now + seconds.to_uint64(),
+  }
+  let receipt : Receipt = { xid: req.xid, phase, at: self.now, }
+  row.state = Assigned(lease, Some(receipt), None)
+  self.record(if renew { Renewed(address) } else { Bound(address) })
+  { kind: Ack, yiaddr: address, lease_seconds: Some(seconds), }
+}

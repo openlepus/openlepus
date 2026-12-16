@@ -15,6 +15,10 @@ The [independent wire test](../tests/e2e/service-client.mjs) uses the wired LAN'
 | Case | Pinned dnsmasq | Required result for the MoonBit implementation |
 | --- | --- | --- |
 | Option 61 in DISCOVER and REQUEST | No identifier in OFFER or ACK for either a type 1 hardware identifier or a type 255 identifier. Both cases explicitly request option 61. | Echo the exact value in each reply, including NAK when applicable, under [RFC 6842 §3](https://www.rfc-editor.org/rfc/rfc6842.html#section-3). |
+| Equivalent identifier split across options, file and sname | NAK on renewal with the unsplit identifier. ACK when the original fragments were repeated. | [Reassemble in wire order](https://www.rfc-editor.org/rfc/rfc3396.html#section-7) before matching the opaque identifier. The original and unsplit forms renew the same lease. |
+| Eight-second request with four occupied addresses | Granted 120 seconds. The address stayed unavailable after nine seconds. | Grant eight seconds and make the expired address available. The duration is a pool policy. |
+| DECLINE with no other free address | Immediately offered the same address to a different client in this fixture. | Quarantine the reported conflict under [RFC 2131 §4.3.3](https://www.rfc-editor.org/rfc/rfc2131.html#section-4.3.3). The ten-minute interval is a local policy. |
+| Unknown client requesting a different subnet | Silent in the non-authoritative configuration. | Broadcast a NAK for the wrong subnet. Remain silent for an unknown INIT-REBOOT client on the correct link. |
 | A single QUERY with two questions | REFUSED (5) for TXT and A at the local readiness name. | FORMERR (1) under [RFC 9619 §4](https://www.rfc-editor.org/rfc/rfc9619.html#section-4). Two separate requests remain independent. |
 
 ## Directly attached DHCPv4 clients

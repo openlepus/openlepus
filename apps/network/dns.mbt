@@ -34,6 +34,16 @@ fn dns_args(
   wan? : String,
 ) -> Array[String] raise {
   let daemon = daemon(intent.subnet, role, layout)
+  if daemon is NativeDhcp {
+    return [
+      "--pid-file=" + daemon.pidfile(),
+      interface,
+      intent.address,
+      intent.mask,
+      intent.first,
+      intent.last,
+    ]
+  }
   let dns = layout == Combined || role == Dns
   let dhcp = layout == Combined || role == Dhcp
   let args = [
@@ -80,6 +90,32 @@ fn dns_args(
 async fn start_dns(args : Array[String]) -> Unit {
   @process.run("/usr/sbin/dnsmasq", args, accepted_exit_code=c => c == 0)
   |> ignore
+}
+
+///|
+/// The foreground child belongs to the controller group. Its single readiness
+/// byte follows socket acquisition and recovery of the volatile lease table.
+/// Join a failed startup even when the caller's deadline has elapsed.
+async fn start_dhcp(group : @async.TaskGroup, args : Array[String]) -> Unit {
+  guard args is [_, lan, ..] else { fail("missing LAN") }
+  let worker = @process.spawn(
+    group,
+    "/usr/sbin/lepus-dhcp",
+    args,
+    extra_env=Map::from_array([("OPENLEPUS_LAN", lan)]),
+    stdin=Empty,
+    stdout=Collect,
+    cancel_handler=@process.hard_cancel(),
+  )
+  defer worker.stdout.close()
+  errdefer @async.protect_from_cancel(() => {
+    worker.cancel()
+    ignore(worker.wait())
+  })
+  guard worker.stdout.read_exactly(1) == b"1" &&
+    Daemon::NativeDhcp.pid() == Some(worker.pid) else {
+    fail("DHCP worker unavailable")
+  }
 }
 
 ///|

@@ -68,6 +68,7 @@ pub fn Settings::port(self : Settings, role : InterfaceRole) -> IPv4Interface {
 pub fn Settings::problem(
   self : Settings,
   wireless~ : IPv4Interface? = None,
+  rollback_lan~ : String? = None,
 ) -> SettingsProblem? {
   guard self.wan_prefix is (1..<=30) else { return Some(WanPrefix) }
   guard self.lan_prefix is (1..<=30) else { return Some(LanPrefix) }
@@ -106,6 +107,14 @@ pub fn Settings::problem(
   }
   guard first <= last else { return Some(PoolOrder) }
   guard lan.host < first || lan.host > last else { return Some(PoolConflict) }
+  // A trial can issue a lease that outlives its confirmation window.
+  // Keep the address needed by a timeout or controller restart free.
+  if rollback_lan is Some(previous) &&
+    ipv4(previous) is Some(saved) &&
+    first <= saved &&
+    saved <= last {
+    return Some(PoolConflict)
+  }
   None
 }
 

@@ -1,0 +1,173 @@
+///|
+/// A handle captures a single generation. The store is the sole writer
+/// fence for synchronous operations on this scope.
+struct Engine {
+  store : Store
+  pool : Pool
+  generation : UInt64
+}
+
+///|
+fn Store::can_start(self : Store, pool : Pool, now : UInt64) -> Bool {
+  guard self.accepts_time(now) &&
+    self.generation < 0xffffffffffffffffUL &&
+    pool.valid(self.scope) else {
+    return false
+  }
+  // A pool change must not assign the server an address still in use.
+  !self.slots.any(row => {
+    pool.infrastructure(row.address) &&
+    (match row.state {
+      Assigned(lease, _, _) => self.occupied(lease.expires_at, now)
+      Quarantined(until) => self.occupied(until, now)
+      Pending(_) => false
+    })
+  })
+}
+
+///|
+fn Store::activate(self : Store, pool : Pool, now : UInt64) -> Engine {
+  self.generation += 1UL
+  self.changes.clear()
+  self.running = true
+  self.advance(now)
+  self.record(Started)
+  { store: self, pool, generation: self.generation, }
+}
+
+///|
+/// Claim an idle store. Use monotonic seconds for every call, including
+/// restore. The adapter supplies one shared store per served interface.
+pub fn Engine::start(store : Store, pool : Pool, now : UInt64) -> Engine? {
+  guard !store.running && store.can_start(pool, now) else { return None }
+  Some(store.activate(pool, now))
+}
+
+///|
+/// Check again before delivering a reply after asynchronous work.
+pub fn Engine::current(self : Engine) -> Bool {
+  self.store.running && self.generation == self.store.generation
+}
+
+///|
+/// Invalid replacements leave the running pool and its offers untouched.
+/// Rollback is another replacement, never revival of an old handle.
+pub fn Engine::replace(self : Engine, pool : Pool, now : UInt64) -> Engine? {
+  guard self.current() && self.store.can_start(pool, now) else { return None }
+  self.store.retire()
+  Some(self.store.activate(pool, now))
+}
+
+///|
+pub fn Engine::stop(self : Engine) -> Unit {
+  if self.current() {
+    self.store.retire()
+  }
+}
+
+///|
+/// Advance deadlines even on an idle link. Return true on a visible change.
+pub fn Engine::tick(self : Engine, now : UInt64) -> Bool {
+  guard self.current() && self.store.accepts_time(now) else { return false }
+  let before = self.store.revision
+  self.store.advance(now)
+  self.store.revision != before
+}
+
+///|
+/// A snapshot owns its arrays. Count only addresses in the active range
+/// but report all live leases, including clients outside a shrunken pool.
+pub fn Engine::snapshot(self : Engine) -> Snapshot? {
+  guard self.current() else { return None }
+  let store = self.store
+  let leases = []
+  let conflicts = []
+  let mut bound = 0
+  let mut offered = 0
+  let mut declined = 0
+  for row in store.slots {
+    let in_range = self.pool.contains(row.address)
+    match row.state {
+      Assigned(lease, _, _) => {
+        leases.push(lease)
+        if in_range {
+          bound += 1
+        }
+      }
+      Pending(_) => offered += 1
+      Quarantined(expires_at) => {
+        conflicts.push({ address: row.address, expires_at, })
+        if in_range {
+          declined += 1
+        }
+      }
+    }
+  }
+  let total = (self.pool.last - self.pool.first).reinterpret_as_int() + 1
+  let free = total - bound - offered - declined
+  let available = free.min(store.capacity - store.slots.length())
+  Some({
+    scope: store.scope,
+    generation: self.generation,
+    revision: store.revision,
+    pool: self.pool,
+    leases,
+    conflicts,
+    counts: { total, available, offered, bound, declined, },
+    changes: store.changes.copy(),
+  })
+}
+
+///|
+/// Process at most one direct client request and return at most one reply.
+/// Never enqueue work. Reject stale callers, reversed clocks and invalid
+/// client messages before advancing or allocating anything.
+pub fn Engine::receive(
+  self : Engine,
+  now : UInt64,
+  request : Request,
+) -> Reply? {
+  guard self.current() &&
+    self.store.accepts_time(now) &&
+    valid_client(request.chaddr, request.client_id, request.hostname) &&
+    client_message(
+      request.kind,
+      request.ciaddr,
+      request.requested,
+      request.server_id,
+      request.lease_seconds,
+    ) else {
+    return None
+  }
+  let store = self.store
+  store.advance(now)
+  let key = request.client()
+  match request.kind {
+    Discover => self.discover(request, key)
+    Request => self.request(request, key)
+    Inform =>
+      if self.pool.host(request.ciaddr) &&
+        request.ciaddr != self.pool.network.server_id {
+        Some({ kind: Ack, yiaddr: 0U, lease_seconds: None, })
+      } else {
+        None
+      }
+    Decline | Release => {
+      let address = request.requested.unwrap_or(request.ciaddr)
+      guard request.server_id == Some(self.pool.network.server_id) &&
+        store.find(address) is Some(row) &&
+        row.belongs_to(key) else {
+        return None
+      }
+      if request.kind == Decline {
+        // Ten minutes of quarantine, independent of lease duration.
+        row.state = Quarantined(now + 600UL)
+        store.record(Conflict(address))
+      } else if row.state is Assigned(_, _, _) {
+        store.slots.retain(item => item.address != address)
+        store.record(Released(address))
+      }
+      None
+    }
+  }
+}

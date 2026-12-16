@@ -63,14 +63,45 @@ async fn verification_pid(service : Daemon) -> String {
 }
 
 ///|
+/// Linux labels proportional set size in KiB as kB. Keep an unreadable
+/// sample distinct from a shared provider and from a measured value.
+async fn verification_pss(service : Daemon, pid : String) -> String {
+  guard pid != "0" else { return "unknown" }
+  let rollup = @fs.read_text("/proc/" + pid + "/smaps_rollup") catch {
+    err if @async.is_being_cancelled() => raise err
+    _ => return "unknown"
+  }
+  guard verification_pid(service) == pid else { return "unknown" }
+  for line in rollup.split("\n") {
+    lexmatch line {
+      re"^Pss:[ \t]+" + (re"[0-9]+" as kib) + re"[ \t]+kB$" =>
+        return kib.to_owned()
+      _ => ()
+    }
+  }
+  "unknown"
+}
+
+///|
 async fn dns_action(action : String) -> Unit {
   let file = Daemon::LanDns.pidfile()
   let hidden = file + ".hidden"
   match action {
     "dhcp-status" => {
-      let wired = verification_pid(daemon(Lan, Dhcp, service_layout()))
+      let provider = daemon(Lan, Dhcp, service_layout())
+      let wired = verification_pid(provider)
       let radio = verification_pid(daemon(Radio, Dhcp, service_layout()))
+      let dns = verification_pid(LanDns)
+      let dns_kib = verification_pss(LanDns, dns)
+      let dhcp_kib = if wired == dns && wired != "0" {
+        "shared"
+      } else {
+        verification_pss(provider, wired)
+      }
       println("owner: pids lan-dhcp=\{wired} radio-dhcp=\{radio}")
+      println(
+        "owner: lan-pss-kib dns=\{dns_kib} dhcp=\{dhcp_kib} at=\{uptime()}",
+      )
       return
     }
     "dns-status" => {

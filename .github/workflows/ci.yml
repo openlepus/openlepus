@@ -91,7 +91,7 @@ jobs:
           moon run tools/coverage.mbtx -- --ci
       - name: Build services and browser client with their module defaults
         run: |
-          moon build apps/manager apps/manager/fixture apps/init/{lab,device} apps/network/{lab,device} apps/manager/guest apps/dashboard --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
+          moon build apps/manager apps/manager/fixture apps/init/{lab,device} apps/network/{lab,device,dhcpd} apps/manager/guest apps/dashboard --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
           moon build apps/init/roles apps/network/{controller,dhcp,dns,family,single} apps/manager/system --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
           moon run apps/manager/build_pages --target-dir "$OPENLEPUS_BUILD_DIR"
       - name: Check dashboard recovery, subscriptions and responsive interactions

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
-import { dnsCommand } from "./controller.mjs";
+import { clientLease, dnsCommand } from "./controller.mjs";
 import { loopbackPort } from "./loopback.mjs";
 import {
   admin, boot, networkOnReload, secondAdmin, servicesProfile, subscriptionOnReload, wiredServices,
@@ -197,20 +197,24 @@ export async function wanLease(t, {layout, cpus, observeOwner, onLine} = {}) {
   assert.equal(restored.trial_id, undefined);
   assert.equal(restored.uplink.state, "Static");
   assert.deepEqual(restored.settings, original);
-  if (servicesProfile === "split") {
+  if (servicesProfile !== "combined") {
     // Prove the replacement can grant a lease without restarting DNS.
+    const address = clientLease(restored);
     const dns = await dnsCommand(router, "dns-status");
     const originalDhcp = await dnsCommand(router, "dhcp-status");
     await dnsCommand(router, "stop-lan-dhcp");
-    await renewLan(client);
+    await client.live(/^probe source=192\.0\.2\.2 destination=203\.0\.113\.80$/);
+    assert((await renewLan(client)).startsWith("lease=" + address + " "));
     const dhcp = await dnsCommand(router, "dhcp-status");
     assert(Number(dhcp.lan) > 1 && dhcp.lan !== originalDhcp.lan);
     assert.deepEqual(await dnsCommand(router, "dns-status"), dns);
     // Force another exchange while the DNS worker cannot respond.
     await dnsCommand(router, "pause-lan-dns");
-    await renewLan(client);
+    assert((await renewLan(client)).startsWith("lease=" + address + " "));
     assert.deepEqual(await dnsCommand(router, "dhcp-status"), dhcp);
     await dnsCommand(router, "resume-lan-dns");
     await client.live(/^probe source=192\.0\.2\.2 destination=203\.0\.113\.80$/);
+    assert.equal(clientLease(await networkOnReload(en)), address);
+    t.diagnostic("LAN peer reacquired the same address after DHCP replacement and with DNS paused");
   }
 }

@@ -3,6 +3,7 @@ priv enum Daemon {
   LanDns
   RadioDns
   LanDhcp
+  NativeDhcp
   RadioDhcp
   Proxy
   Radio(program~ : String, pid_file~ : String, config_arg~ : String)
@@ -13,7 +14,7 @@ fn Daemon::pidfile(self : Daemon) -> String {
   match self {
     LanDns => "/run/dns.pid"
     RadioDns => "/run/wlan.pid"
-    LanDhcp => "/run/dhcp.pid"
+    LanDhcp | NativeDhcp => "/run/dhcp.pid"
     RadioDhcp => "/run/wlan-dhcp.pid"
     Proxy => "/run/nginx.pid"
     Radio(pid_file~, ..) => pid_file
@@ -24,6 +25,7 @@ fn Daemon::pidfile(self : Daemon) -> String {
 fn Daemon::program(self : Daemon) -> String {
   match self {
     LanDns | RadioDns | LanDhcp | RadioDhcp => "dnsmasq"
+    NativeDhcp => "lepus-dhcp"
     Proxy => "nginx"
     Radio(program~, ..) => program
   }
@@ -50,7 +52,7 @@ async fn Daemon::matches(self : Daemon, pid : String) -> Bool {
     return false
   }
   let matches = match self {
-    LanDns | RadioDns | LanDhcp | RadioDhcp =>
+    LanDns | RadioDns | LanDhcp | RadioDhcp | NativeDhcp =>
       @fs.read_text(proc + "/cmdline")
       .split("\u0000")
       .any(arg => arg.to_owned() == "--pid-file=" + self.pidfile())

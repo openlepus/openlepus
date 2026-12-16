@@ -1,0 +1,158 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/model/service/dhcp"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn encode(Network, Request, Reply) -> Datagram
+
+pub fn parse(BytesView) -> Request?
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Change {
+  revision : UInt64
+  at : UInt64
+  event : Event
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Conflict {
+  address : UInt32
+  expires_at : UInt64
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Counts {
+  total : Int32
+  available : Int32
+  offered : Int32
+  bound : Int32
+  declined : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Datagram {
+  address : UInt32
+  port : Int32
+  mac : Bytes
+  payload : Bytes
+}
+
+type Engine
+pub fn Engine::current(Self) -> Bool
+pub fn Engine::receive(Self, UInt64, Request) -> Reply?
+pub fn Engine::replace(Self, Pool, UInt64) -> Self?
+pub fn Engine::snapshot(Self) -> Snapshot?
+pub fn Engine::start(Store, Pool, UInt64) -> Self?
+pub fn Engine::stop(Self) -> Unit
+pub fn Engine::tick(Self, UInt64) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Event {
+  Started
+  Offered(UInt32)
+  Withdrawn(UInt32)
+  Bound(UInt32)
+  Renewed(UInt32)
+  Released(UInt32)
+  Expired(UInt32)
+  Conflict(UInt32)
+  Available(UInt32)
+  Exhausted
+  Rejected(UInt32)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Lease {
+  address : UInt32
+  chaddr : Bytes
+  client_id : Bytes?
+  hostname : Bytes?
+  expires_at : UInt64
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MessageType {
+  Discover
+  Request
+  Decline
+  Release
+  Inform
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Network {
+  server_id : UInt32
+  mask : UInt32
+  router : UInt32
+  dns : UInt32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Pool {
+  network : Network
+  first : UInt32
+  last : UInt32
+  lease_seconds : UInt32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Reply {
+  kind : ReplyType
+  yiaddr : UInt32
+  lease_seconds : UInt32?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ReplyType {
+  Offer
+  Ack
+  Nak
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Request {
+  kind : MessageType
+  xid : UInt32
+  broadcast : Bool
+  ciaddr : UInt32
+  chaddr : Bytes
+  client_id : Bytes?
+  requested : UInt32?
+  server_id : UInt32?
+  lease_seconds : UInt32?
+  parameters : Bytes?
+  hostname : Bytes?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Scope {
+  Lan
+  Radio
+  Rescue
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Snapshot {
+  scope : Scope
+  generation : UInt64
+  revision : UInt64
+  pool : Pool
+  counts : Counts
+  leases : Array[Lease]
+  conflicts : Array[Conflict]
+  changes : Array[Change]
+}
+
+type Store
+pub fn Store::new(Scope, Int32, guard_second? : Bool) -> Self?
+pub fn Store::restore(Self, Array[Lease], UInt64, conflicts? : Array[Conflict]) -> Bool
+
+// Type aliases
+
+// Traits

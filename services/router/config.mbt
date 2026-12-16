@@ -75,7 +75,10 @@ pub async fn configure(
         if wired.pending() {
           return Pending
         }
-        if settings.problem(wireless=live.ports().wireless_subnet)
+        if settings.problem(
+            wireless=live.ports().wireless_subnet,
+            rollback_lan=Some(active.lan),
+          )
           is Some(problem) {
           return Invalid(problem)
         }

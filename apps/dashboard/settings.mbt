@@ -54,7 +54,11 @@ fn wired_problem(
   settings : @model.Settings,
   network : @model.NetworkSample,
 ) -> @ui.Message? {
-  if settings.problem(wireless=network.wireless_subnet) is Some(problem) {
+  if settings.problem(
+      wireless=network.wireless_subnet,
+      rollback_lan=Some(network.settings.lan),
+    )
+    is Some(problem) {
     return Some(Problem(problem))
   }
   let epoch = network.evidence.bind(evidence => evidence.wired_dhcp_epoch)

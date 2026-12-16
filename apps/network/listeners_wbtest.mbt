@@ -4,6 +4,10 @@ test "combined subnets keep a single worker, command and lease file" {
     assert_eq(service_layout(option~), Combined)
   }
   assert_eq(service_layout(option=Some("split")), Split)
+  assert_eq(service_layout(option=Some("dhcp")), Split)
+  assert_true(daemon(Lan, Dhcp, Split, option=Some("dhcp")) is NativeDhcp)
+  assert_true(daemon(Lan, Dns, Split, option=Some("dhcp")) is LanDns)
+  assert_true(daemon(Radio, Dhcp, Split, option=Some("dhcp")) is RadioDhcp)
   let board = {
     ..wired_ports(Some("eth1"), Some("eth0")),
     services: Listeners::new(Lan, layout=Combined),

@@ -18,7 +18,9 @@ fn parse_leases(lines : Array[String]) -> Array[@model.Lease] raise {
   let leases : Array[@model.Lease] = []
   let rows : Map[(String, String), Int32] = Map([])
   for line in lines {
-    if line.is_blank() {
+    // The standalone provider keeps quarantines in the same atomic file.
+    // A declined address has no lease holder.
+    if line.is_blank() || line.has_prefix("#declined ") {
       continue
     }
     guard line.split(" ").filter(s => !s.is_empty()).to_array()
@@ -48,11 +50,39 @@ fn parse_leases(lines : Array[String]) -> Array[@model.Lease] raise {
 }
 
 ///|
+/// Native records include a boot-relative deadline. Protect the whole
+/// last second, even if the wall clock has moved since publication.
+fn conflicts(
+  settings : @model.Settings,
+  lines : Array[String],
+  uptime : UInt64,
+  epoch : UInt64,
+) -> Bool raise {
+  let reference = []
+  for line in lines {
+    match line.split(" ").to_array() {
+      ["#declined", address, deadline] | [_, _, address, _, _, _, deadline] =>
+        if address == settings.lan &&
+          @string.parse_uint64(deadline, radix=10) >= uptime {
+          return true
+        }
+      ["#declined", ..] => fail("incomplete quarantine record")
+      _ => reference.push(line)
+    }
+  }
+  settings.lease_conflict(parse_leases(reference), Some(epoch))
+}
+
+///|
 /// Read the authoritative table both on admission and after the owner
 /// has stopped DHCP. A lease can be granted while the request is queued.
 pub async fn lease_conflict(settings : @model.Settings) -> Bool {
-  let leases = parse_leases(@fs.read_lines(lease_path()))
-  settings.lease_conflict(leases, Some(@env.now() / 1000UL))
+  conflicts(
+    settings,
+    @fs.read_lines(lease_path()),
+    @metrics.uptime_seconds(),
+    @env.now() / 1000UL,
+  )
 }
 
 ///|
