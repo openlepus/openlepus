@@ -20,12 +20,12 @@ export async function renewLan(client) {
   return lease + " / " + listener;
 }
 
-export async function wanLease(t, {layout, cpus, observeOwner} = {}) {
+export async function wanLease(t, {layout, cpus, observeOwner, onLine} = {}) {
   const dir = await mkdtemp("/tmp/openlepus-uplink-");
   t.after(() => rm(dir, {recursive:true, force:true}));
   const wired = layout ? {wan:"eth1", lan:"eth0", layout} : undefined;
   const identity = wired ? "wired" : "admin";
-  const router = boot(t, dir, "router", [["wan","01:01"],["lan","02:01"]], undefined, {radios:0, wired, cpus});
+  const router = boot(t, dir, "router", [["wan","01:01"],["lan","02:01"]], undefined, {radios:0, wired, cpus, onLine});
   await router.expect(/routing ready/);
   const upstream = boot(t, dir, "upstream", [["wan","01:02"]], undefined, {uplink:true});
   const port = await loopbackPort();

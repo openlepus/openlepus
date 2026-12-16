@@ -7,6 +7,7 @@ import {
 
 import {
   "moonbitlang/core/async",
+  "openlepus/services/linux/roles" @profile,
 } for "wbtest"
 
 options(

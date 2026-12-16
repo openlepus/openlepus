@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync as read, writeFileSync as write } from "node:fs";
 import { buildPath } from "../e2e/artifacts.mjs";
 import { sha as hash } from "../e2e/public-archive.mjs";
+import { layouts } from "./roles.mjs";
 
 process.umask(0o077);
 const programs = buildPath("aarch64/layouts");
@@ -14,6 +15,7 @@ assert.equal(common.length + 3, base.length);
 const controls = {
   separate:{network:"network", manager:"manager", dhcp:"dhcp", dns:"dns"},
   family:{network:"net", manager:"system", dhcp:"net", dns:"net"},
+  single:{network:"single", manager:"single", dhcp:"single", dns:"single"},
 };
 
 function archive(out, name, lines) {
@@ -27,7 +29,9 @@ function archive(out, name, lines) {
   return read(file);
 }
 
-for (const [layout, roles] of Object.entries(controls)) {
+for (const layout of layouts) {
+  const roles = controls[layout.split("-")[0]];
+  const direct = layout.endsWith("-init");
   const out = buildPath("layouts", layout);
   mkdirSync(out, {recursive:true});
   write(out + "/layout", layout + "\n");
@@ -35,17 +39,18 @@ for (const [layout, roles] of Object.entries(controls)) {
     "file /etc/lepus-layout ${LAYOUT_DIR}/layout 0444 0 0",
     "file /init ${ROLE_ELFS}/init 0755 0 0"];
   const manifest = {};
-  for (const binary of new Set(Object.values(roles))) {
-    const name = binary === "system" ? "manager" : binary;
-    entries.push("file /sbin/lepus-" + binary + " ${ROLE_ELFS}/" + name + " 0755 0 0");
-  }
+  const installed = new Set(["/init"]);
   for (const [role, binary] of Object.entries({init:"init", ...roles})) {
     const name = binary === "system" ? "manager" : binary;
-    const path = role === "init" ? "/init" : "/sbin/lepus-" + binary;
+    const path = role === "init" ? "/init" : binary === "single" ? "/sbin/lepus" : "/sbin/lepus-" + binary;
+    if (!installed.has(path)) {
+      entries.push("file " + path + " ${ROLE_ELFS}/" + name + " 0755 0 0");
+      installed.add(path);
+    }
     const fixture = ["dhcp","dns"].includes(role);
     manifest[role] = {
       path, argv:role === "init" ? [path] : [path, role],
-      parent:fixture ? "network" : role === "init" ? null : "init",
+      parent:fixture && !direct ? "network" : role === "init" ? null : "init",
       fixture, sha256:hash(read(programs + "/" + name)),
     };
   }

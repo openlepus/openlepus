@@ -5,6 +5,7 @@ const INITIAL_DELAY_MS = 2000
 priv enum Action {
   Reboot
   Poweroff
+  Retire
 }
 
 ///|
@@ -22,7 +23,7 @@ fn Launch::single(executable : String) -> Launch {
 }
 
 ///|
-fn Launch::spawn(self : Launch) -> Int32 {
+pub fn Launch::spawn(self : Launch, sender~ : Int32 = -1) -> Int32 {
   let role = self.role.unwrap_or("")
   guard self.executable.has_prefix("/") &&
     !self.executable.contains("\u0000") &&
@@ -34,6 +35,7 @@ fn Launch::spawn(self : Launch) -> Int32 {
     @utf8.encode(self.executable + "\u0000"),
     @utf8.encode(role + "\u0000"),
     self.no_new_privs,
+    sender,
   )
 }
 
@@ -98,15 +100,17 @@ fn Service::start_due(
   launch : Launch,
   now : Int64,
   owner~ : Bool,
+  start~ : (Launch) -> Int32 = launch => launch.spawn(),
+  worker? : String,
 ) -> Service {
   guard self is Waiting(at, delay) && now >= at else { return self }
-  let pid = launch.spawn()
+  let pid = start(launch)
   guard pid > 1 else {
     let prefix = if owner { "owner " } else { "" }
     println("init: \{prefix}spawn failed errno=\{-pid}")
     return retry(now, delay)
   }
-  let label = if owner { "owner" } else { "started" }
+  let label = worker.unwrap_or(if owner { "owner" } else { "started" })
   println("init: \{label} pid=\{pid}")
   Running(pid, now, delay)
 }

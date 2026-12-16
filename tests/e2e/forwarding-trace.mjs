@@ -41,7 +41,7 @@ const banners = [
   ["linux", /Booting Linux on physical CPU/],
   ["unpack", /Unpacking initramfs/],
   ["initrd", /Freeing initrd memory/],
-  ["init", /Run \/init as init process/],
+  ["init", /Run \/(?:init|observer) as init process/],
   ["pid1", /^init: ready pid=1$/],
   ["routing", /^routing ready /],
 ];

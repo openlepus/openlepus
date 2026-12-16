@@ -1,0 +1,71 @@
+///|
+// Emulate the admitted controller on the other end of a real socketpair.
+#borrow(frame)
+extern "C" fn post(fd : Int32, frame : FixedArray[Int64]) -> Bool = "lepus_send_intent"
+
+///|
+fn test_session() -> Session raise {
+  guard @profile.Inbox::open() is Some(inbox) else { fail("socketpair failed") }
+  // Deliberately invalid host launches make an accidental spawn observable
+  // as a retry deadline without ever invoking a platform executable.
+  let worker : @init.Launch = {
+    executable: "relative",
+    role: Some("dhcp"),
+    no_new_privs: true,
+  }
+  {
+    owner: 72,
+    inbox,
+    dhcp: @init.Worker::new(worker),
+    dns: @init.Worker::new({ ..worker, role: Some("dns"), }),
+  }
+}
+
+///|
+test "PID 1 drains bounded batches before acting on the newest generation" {
+  let session = test_session()
+  defer session.inbox.close()
+  let sender = session.inbox.sender()
+  assert_eq(session.poll(0L).timeout, -1)
+  for generation in 1..<=16 {
+    assert_true(post(sender, [1L, generation.to_int64(), 1L]))
+  }
+  assert_true(post(sender, [1L, 17L, 0L]))
+  assert_true(post(sender, [1L, 16L, 1L]))
+  assert_eq(session.poll(1L).timeout, 0)
+  assert_eq(session.poll(2L).timeout, -1)
+  assert_eq(session.poll(3000L).timeout, -1)
+  assert_eq(session.dhcp.pid(), 0)
+  assert_true(post(sender, [2L, 1L, 1L]))
+  assert_eq(session.poll(4000L).timeout, 2000)
+  assert_true(post(sender, [1L, 18L, 1L]))
+  assert_true(post(sender, [2L, 2L, 0L]))
+  assert_eq(session.poll(4500L).timeout, 2000)
+  session.reaped(71, 4600L)
+  assert_eq(session.poll(4600L).timeout, 1900)
+  session.reaped(72, 4700L)
+  let end = session.poll(8000L)
+  assert_false(end.draining)
+  assert_eq(end.timeout, -1)
+  assert_eq(end.fd, -1)
+}
+
+///|
+test "controller EOF, reaping and shutdown invalidate even an unread enable" {
+  for event in ["EOF", "reap", "shutdown"] {
+    let session = test_session()
+    defer session.inbox.close()
+    assert_true(post(session.inbox.sender(), [2L, 4L, 1L]))
+    match event {
+      "EOF" => session.inbox.seal()
+      "reap" => session.reaped(72, 1L)
+      _ => session.retire(1L)
+    }
+    let watch = session.poll(2L)
+    assert_eq(watch.fd, -1)
+    assert_eq(watch.timeout, -1)
+    assert_false(watch.draining)
+    assert_false(session.dns.select(5L, true, 3L))
+    assert_eq(session.dns.poll(10000L, ready=true), -1)
+  }
+}

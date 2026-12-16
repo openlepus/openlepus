@@ -1,7 +1,15 @@
 ///|
-test "both layouts carry the controller and manager arguments into PID 1's immutable launch spec" {
-  for layout in [@profile.Separate, Family] {
-    for role in [@profile.Network, Manager] {
+test "all layouts carry the role arguments into PID 1's immutable launch spec" {
+  for
+    layout in [
+      @profile.Separate,
+      Family,
+      Single,
+      SeparateInit,
+      FamilyInit,
+      SingleInit,
+    ] {
+    for role in [@profile.Network, Manager, Dhcp, Dns] {
       let spec = layout.spec(role)
       let child = launch(spec)
       assert_eq(child.executable, spec.executable)

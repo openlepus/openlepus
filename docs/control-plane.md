@@ -4,6 +4,8 @@ On an OpenLepus router the Web dashboard is the operator's entry point. The devi
 
 ## Ownership
 
+The network controller owns desired state and deadlines even when the [Linux supervisor](service-management.md#ownership-and-retirement) owns worker lifetimes. In Plan D each LAN worker receives a new instance only after the old one exits. Restarting the manager leaves the controller session and worker generations intact.
+
 | Boundary | Reads | Owns |
 | --- | --- | --- |
 | [Dashboard](../apps/dashboard/) | Public snapshots, capabilities and localized responses | Unsaved input, selection, connection state and bounded chart history |

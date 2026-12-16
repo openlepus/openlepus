@@ -205,7 +205,7 @@ fn device_boot(
 }
 
 ///|
-fn supervise(boot : Boot) -> Unit {
+fn supervise(boot : Boot, workers? : Workers) -> Unit {
   // The manager can bind before the network owner has even been scheduled.
   // Set up their shared loopback first, independently of LAN and Wi-Fi.
   if boot.program is (Router(_) | Peer(_)) {
@@ -225,6 +225,10 @@ fn supervise(boot : Boot) -> Unit {
   let status : FixedArray[Int32] = [0]
   let input = FixedArray::make(4096, b'\x00')
   let mut service : Service = Waiting(0L, INITIAL_DELAY_MS)
+  let start = match workers {
+    Some(children) => children.start
+    None => launch => launch.spawn()
+  }
   for ;; {
     for ;; {
       let pid = reap(status)
@@ -238,17 +242,32 @@ fn supervise(boot : Boot) -> Unit {
       let now = monotonic_ms()
       owner = owner.reaped(pid, now)
       service = service.reaped(pid, now)
+      if workers is Some(children) {
+        (children.reaped)(pid, now)
+      }
     }
     let now = monotonic_ms()
+    let mut watch : Watch = match workers {
+      Some(children) => (children.poll)(now)
+      None => { fd: -1, timeout: -1, draining: false, }
+    }
     // Reap before restarting. A stopped process is still the sole writer.
     if boot.program is Router(launch) &&
+      owner is Waiting(at, _) &&
+      now >= at &&
+      !watch.draining &&
       service is (Running(_, _, _) | Waiting(_, _)) {
-      owner = owner.start_due(launch, now, owner=true)
+      owner = owner.start_due(launch, now, owner=true, start~)
+      // A successful controller launch just created a fresh inbox. Include
+      // it in this wait, even when all other children are already running.
+      if workers is Some(children) && owner is Running(_, _, _) {
+        watch = (children.poll)(now)
+      }
     }
     owner = owner.escalate(now)
     service = service.escalate(now)
     match service {
-      Shutdown(_) if owner is Stopping(_, _, _) => ()
+      Shutdown(_) if owner is Stopping(_, _, _) || watch.draining => ()
       Shutdown(action) => {
         let reboot = action is Reboot
         println(if reboot { "init: reboot" } else { "init: poweroff" })
@@ -259,13 +278,18 @@ fn supervise(boot : Boot) -> Unit {
       Waiting(_, _) => service = service.start_due(program, now, owner=false)
       _ => ()
     }
-    let delay = service.next_timeout(
+    let mut delay = service.next_timeout(
       owner,
-      boot.program is Router(_),
+      boot.program is Router(_) && !watch.draining,
       monotonic_ms(),
     )
+    if watch.draining && service is Shutdown(_) && owner is Shutdown(_) {
+      delay = watch.timeout
+    } else if watch.timeout >= 0 && (delay < 0 || watch.timeout < delay) {
+      delay = watch.timeout
+    }
     let wait = if onboard && (delay < 0 || delay > 1000) { 1000 } else { delay }
-    let n = read_input(input, wait, boot.serial is Some(_))
+    let n = read_input(input, wait, boot.serial is Some(_), watch.fd)
     if onboard && service is (Running(_, _, _) | Waiting(_, _)) {
       let expired = trial &&
         monotonic_ms() >= @model.SYSTEM_TRIAL_SECONDS.to_int64() * 1000L &&
@@ -298,12 +322,15 @@ fn supervise(boot : Boot) -> Unit {
       if boot.manager.role is Some(_) {
         owner = owner.stop(action, now)
       }
+      if workers is Some(children) {
+        (children.stop)(now)
+      }
     }
   }
 }
 
 ///|
-fn start(boot : Boot?) -> Unit {
+fn start(boot : Boot?, workers? : Workers) -> Unit {
   guard getpid() == 1 else {
     println("init: requires PID 1")
     @env.exit(1)
@@ -329,7 +356,7 @@ fn start(boot : Boot?) -> Unit {
     halt("sethostname failed")
   }
   println("init: ready pid=1")
-  supervise(boot)
+  supervise(boot, workers?)
 }
 
 ///|
@@ -358,6 +385,6 @@ pub fn run_device() -> Unit {
 ///|
 /// Only the experimental PID 1 links the role manifest reader. A missing or
 /// invalid manifest must not select a different set of executables.
-pub fn run_roles(pair : (Launch, Launch)?) -> Unit {
-  start(pair.bind(pair => wired_boot(pair~)))
+pub fn run_roles(pair : (Launch, Launch)?, workers? : Workers) -> Unit {
+  start(pair.bind(pair => wired_boot(pair~)), workers?)
 }

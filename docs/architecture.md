@@ -39,6 +39,8 @@ The firmware adapter uses the [existing event pump](../platform/efi/rescue/netwo
 
 ## Runtime boundaries
 
+The following table describes the current images. The [Plan D launch contract](service-management.md#plan-d-experiment) keeps the independent init and puts four separate processes on one service ELF under PID 1. Its two extra workers are fixtures. The [six test layouts](../tests/service-layouts/README.md#role-matrix) isolate executable sharing from supervision. Only direct-boot experiments select these layouts.
+
 | Component | Responsibility |
 | --- | --- |
 | [Init](../apps/init/) | Mount kernel filesystems, supervise the dashboard and network processes independently and enforce the system trial deadline on installed images. Only development builds handle serial commands. |

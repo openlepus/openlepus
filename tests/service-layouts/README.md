@@ -1,20 +1,22 @@
 # Linux service layout controls
 
-Run the same wired image with two experimental launch layouts. Both use combined dnsmasq for real DHCP and DNS, nginx for HTTPS, the real controller and the real manager. The two **fixture** workers advance private progress counters. They never bind service sockets, own leases or publish service health. This experiment covers executable dispatch and process lifetime. It cannot establish fault isolation or performance for future protocol implementations.
+Use the [Linux launch contract](../../docs/service-management.md) to compare three executable maps and two supervisors. All six layouts use combined dnsmasq for real DHCP and DNS, nginx for HTTPS, the real controller and the real manager. The two **fixture** workers advance private progress counters. They never bind service sockets, own leases or publish service health. This experiment covers executable dispatch and process lifetime. It cannot establish fault isolation or performance for future protocol implementations.
 
 ## Role matrix
 
-| Role | Parent | Separate | Family | UID and GID |
+| Role | Separate | Family | Single | UID and GID |
 | --- | --- | --- | --- | ---: |
-| PID 1 | Kernel | `/init` | `/init` | 0 |
-| `network` | PID 1 | `/sbin/lepus-network` | `/sbin/lepus-net` | 0 |
-| `manager` | PID 1 | `/sbin/lepus-manager` | `/sbin/lepus-system` | 0 |
-| `dhcp` fixture | network | `/sbin/lepus-dhcp` | `/sbin/lepus-net` | 65532 |
-| `dns` fixture | network | `/sbin/lepus-dns` | `/sbin/lepus-net` | 65533 |
+| PID 1 | `/init` | `/init` | `/init` | 0 |
+| `network` | `/sbin/lepus-network` | `/sbin/lepus-net` | `/sbin/lepus` | 0 |
+| `manager` | `/sbin/lepus-manager` | `/sbin/lepus-system` | `/sbin/lepus` | 0 |
+| `dhcp` fixture | `/sbin/lepus-dhcp` | `/sbin/lepus-net` | `/sbin/lepus` | 65532 |
+| `dns` fixture | `/sbin/lepus-dns` | `/sbin/lepus-net` | `/sbin/lepus` | 65533 |
 
-Both images have identical init and manager ELFs. The [launcher](../../apps/init/roles/) reads the image's read-only `/etc/lepus-layout`. Each child gets its role as the only argument after the executable name and inherits `NoNewPrivs`. [Dispatch](../../services/linux/roles/) checks the allowed role, image, parent and launch context before claiming one lock per role. Each fixture clears its groups, drops to its own ID and arms a parent-death signal. A lone role string or a link to an ELF cannot select a different launch plan.
+PID 1 starts the controller and manager in every image. In `separate`, `family` and `single` the network controller supervises both fixtures. In `separate-init`, `family-init` and `single-init` it requests them from PID 1. The last layout implements Plan D. Compare across a row of this matrix with the parent held constant. Compare a layout with its `-init` partner to change supervision while keeping the same binaries.
 
-The controller starts the fixtures after wired readiness. Each supervisor waits for its exact foreground child, then retries after 2, 4 and at most 8 seconds. Ten seconds of service resets the delay. PID 1 drains its direct children before reboot. The controller's exit retires both fixtures. PID 1 reaps adopted children. Management restarts leave the controller, its trial deadline and packet forwarding intact.
+All layouts have the same init ELF. The [launcher](../../apps/init/roles/) reads the image's read-only `/etc/lepus-layout`. Each child gets its role as the only argument after the executable name and inherits `NoNewPrivs`. [Dispatch](../../services/linux/roles/) checks the allowed role, image, parent and launch context before claiming one lock per role. Each fixture clears its groups, drops to its own ID and arms a parent-death signal. A lone role string or a link to an ELF cannot select a different launch plan.
+
+The controller enables the fixtures after wired readiness. Each supervisor waits for its exact foreground child, then retries after 2, 4 and at most 8 seconds. Ten seconds of service resets the delay. PID 1 drains its direct children before reboot. The controller's exit retires both fixtures. PID 1 reaps adopted children. Management restarts leave the controller, its trial deadline and packet forwarding intact.
 
 The [WAN client](../../apps/network/wan_client.mbt) calls back into the controller ELF. Only the marked BusyBox callback path accepts lease events. Its inherited pipe belongs to that discovery session. Closing the retired reader prevents a delayed event from reaching a new session.
 
@@ -26,15 +28,23 @@ Use the [guest build](../../docs/testing.md#build-the-guests) including the lab 
 moon run tools/arm64.mbtx -- "$(command -v moon)" layouts
 node tests/service-layouts/prepare.mjs
 node --test tests/service-layouts/archives.test.mjs
-for layout in separate family; do
+bash tests/service-layouts/sizes.sh
+for layout in separate family single separate-init family-init single-init; do
   OPENLEPUS_LAYOUT=$layout node --test --test-concurrency=2 tests/service-layouts/{lifecycle,wan}.test.mjs
+  for cpus in 1 2; do
+    OPENLEPUS_LAYOUT=$layout OPENLEPUS_ROUTER_CPUS=$cpus OPENLEPUS_BOOT_RUNS=3 node --test tests/e2e/forwarding.test.mjs
+  done
 done
 ```
 
 Each `layouts/<layout>/manifest.json` under the build directory records the kernel, public root, role arguments, parents and ELF hashes. The [archive check](archives.test.mjs) compares all other root entries with the ordinary wired image. Only the local boot archive appends a disposable device identity and the [serial observer](observer.c). Keep that archive private. The observer starts a separate monitor, then executes the independent `/init` as PID 1.
 
-The [lifecycle check](lifecycle.test.mjs) runs on one and two emulated CPUs. Inspect the snapshots for distinct PIDs, birth times, parent, executable inode, privileges and peer progress. A second controller must exit with status 64. For each fixture interrupt, require reaping, a new instance and a live peer. Restart management in a pending trial and check both locales, the original ticket and deadline, automatic rollback and translated traffic. Reboot during a retry and repeat the forwarding and settings checks.
+[Package sizes](sizes.sh) include the kernel, padded gzip root and signatures. Use only the public root, the direct update envelope and a disposable key. Check the signed slot and stream separately. The harness removes the signed copies after measuring them.
+
+The [forwarding check](../e2e/forwarding.test.mjs) starts isolated peers first. Measure the first translated round trip and the network controller's routing checkpoint from each cold start or reboot command. The checkpoint can precede the fixtures. The first complete census after routing, forwarding and the manager listener provides an upper bound on role availability in guest boot milliseconds. Keep it separate from host timings. Record proportional set size (PSS) for the five roles in KiB. Report the real providers and the observer separately. Compare sample counts, medians and ranges for each CPU count and phase.
+
+The [lifecycle check](lifecycle.test.mjs) runs on one and two emulated CPUs. Inspect the snapshots for distinct PIDs, birth times, parent, executable inode, privileges and peer progress. A second controller must exit with status 64. For each fixture interrupt, require reaping, a new instance and a live peer. With PID 1 supervising the fixtures, disable DHCP, replay a stale enable, re-enable, change generation and cancel a pending retry. Check the DNS counter through the guest retry window. Restart management in a pending trial and check both locales, the original ticket and deadline, automatic rollback and translated traffic. Reboot during a retry and repeat the forwarding and settings checks.
 
 The [WAN check](wan.test.mjs) defaults to one CPU. Set `OPENLEPUS_ROUTER_CPUS=2` to repeat it with two. It exercises lease acquisition, renewal, loss, controller replacement, reboot and a return to the confirmed static configuration. Check that the manager survives controller replacement. For the NAK case, move the address pool on the same server. Require the client's receipt, revocation in the dashboard feed before the original deadline, the new Linux lease and a forwarded reply from the new address. Allow several minutes for the lease timers.
 
-To return to separate executables, boot the `separate` control. To leave the experiment, boot the ordinary `wired/boot.cpio` with `rdinit=/init` and no layout selector. Neither experiment changes the lab or installed boot path.
+To return to separate executables, boot the `separate` control. To leave the experiment, boot the ordinary `wired/boot.cpio` with `rdinit=/init` and no layout selector. The lab and installed boot paths keep their ordinary providers and executables.

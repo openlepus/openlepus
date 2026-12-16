@@ -3,7 +3,11 @@ import { readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { buildPath } from "../e2e/artifacts.mjs";
 
+const packaging = ["separate", "family", "single"];
+export const layouts = [...packaging, ...packaging.map(name => name + "-init")];
+
 export function manifest(layout) {
+  assert(layouts.includes(layout), "unknown service layout");
   const result = JSON.parse(readFileSync(buildPath("layouts", layout, "manifest.json")));
   assert.equal(result.layout, layout);
   return result;
@@ -16,27 +20,28 @@ function fields(line) {
 
 const roles = ["init","network","manager","dhcp","dns"];
 
-export async function snapshot(router, plan) {
+export async function snapshot(router, plan, disabled = false) {
+  const expected = disabled ? roles.filter(name => name !== "dhcp") : roles;
   const end = performance.now() + 18000;
   while (performance.now() < end) {
     const children = {};
-    router.send("snapshot");
+    router.send(disabled ? "snapshot-disabled" : "snapshot");
     for (;;) {
       const [line] = await router.expect(/^MC1 (?:role=|snapshot |retry|error).*/, 5000);
       if (line.startsWith("MC1 retry")) break;
       assert(!line.startsWith("MC1 error"), line);
       const row = fields(line);
       if (line.startsWith("MC1 role=")) {
-        assert(roles.includes(row.role) && !children[row.role], line);
+        assert(expected.includes(row.role) && !children[row.role], line);
         children[row.role] = row;
         continue;
       }
       assert.equal(row.layout, plan.layout);
-      assert.equal(Object.keys(children).length, roles.length);
-      assert.equal(new Set(Object.values(children).map(r => r.pid)).size, roles.length);
+      assert.equal(Object.keys(children).length, expected.length);
+      assert.equal(new Set(Object.values(children).map(r => r.pid)).size, expected.length);
       assert.equal(children.init.pid, 1);
       let total = 0;
-      for (const name of roles) {
+      for (const name of expected) {
         const current = children[name];
         const spec = plan.roles[name];
         assert.equal(current.exe, spec.path);
@@ -48,7 +53,7 @@ export async function snapshot(router, plan) {
         assert(current.inode > 0, name + " inode=" + current.inode);
         assert(current.pss > 0, name + " PSS=" + current.pss);
         total += current.pss;
-        for (const other of roles) {
+        for (const other of expected) {
           const shared = spec.path === plan.roles[other].path;
           assert.equal(current.inode === children[other].inode, shared);
         }
@@ -62,7 +67,7 @@ export async function snapshot(router, plan) {
 }
 
 export function sameRoles(before, after, replaced = []) {
-  for (const name of roles) {
+  for (const name of Object.keys(after.children)) {
     const prior = before.children[name];
     const next = after.children[name];
     assert.equal(next.inode, prior.inode);

@@ -62,6 +62,7 @@ fn parent_matches(
   let network = layout.spec(Network)
   match entry {
     Service({ role: Network | Manager, .. }) => parent == 1
+    Service({ role: Dhcp | Dns, .. }) if layout.direct_workers() => parent == 1
     Service({ role: Dhcp | Dns, .. }) =>
       parent > 1 &&
       command ==
@@ -84,7 +85,12 @@ fn admit(layout : Layout, entry : Entry) -> Bool {
     Service(spec) => {
       let owner = match spec.role {
         Network | Manager => "/init"
-        Dhcp | Dns => network.executable
+        Dhcp | Dns =>
+          if layout.direct_workers() {
+            "/init"
+          } else {
+            network.executable
+          }
       }
       (spec.executable, owner)
     }
@@ -108,6 +114,9 @@ fn admit(layout : Layout, entry : Entry) -> Bool {
   match entry {
     Callback(_) => parent_pid() == parent
     Service(spec) => {
+      if spec.role == Network && layout.direct_workers() && !claim_sender() {
+        return false
+      }
       let lock = c_string("/run/lepus-" + spec.role.argument() + ".lock")
       guard acquire(lock) >= 0 else { return false }
       // The descriptor is deliberately held until this process exits.

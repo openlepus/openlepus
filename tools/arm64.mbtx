@@ -176,6 +176,7 @@ async fn main {
       ("network/dhcp", "dhcp", "dhcp"),
       ("network/dns", "dns", "dns"),
       ("network/family", "family", "net"),
+      ("network/single", "single", "single"),
       ("manager/system", "system", "manager"),
     ]
   } else if guest {

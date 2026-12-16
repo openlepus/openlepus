@@ -9,9 +9,13 @@ fn launch(spec : @profile.Spec) -> @init.Launch {
 
 ///|
 fn main {
-  @init.run_roles(
-    @profile.Layout::read().map(layout => {
-      (launch(layout.spec(Network)), launch(layout.spec(Manager)))
-    }),
-  )
+  let layout = @profile.Layout::read()
+  let pair = layout.map(value => {
+    (launch(value.spec(Network)), launch(value.spec(Manager)))
+  })
+  if layout is Some(profile) && profile.direct_workers() {
+    @init.run_roles(pair, workers=workers(profile))
+  } else {
+    @init.run_roles(pair)
+  }
 }

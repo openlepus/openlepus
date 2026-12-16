@@ -6,7 +6,7 @@ pub fn run_device() -> Unit
 
 pub fn run_lab() -> Unit
 
-pub fn run_roles((Launch, Launch)?) -> Unit
+pub fn run_roles((Launch, Launch)?, workers? : Workers) -> Unit
 
 // Errors
 
@@ -15,6 +15,28 @@ pub(all) struct Launch {
   executable : String
   role : String?
   no_new_privs : Bool
+}
+pub fn Launch::spawn(Self, sender? : Int32) -> Int32
+
+pub(all) struct Watch {
+  fd : Int32
+  timeout : Int32
+  draining : Bool
+}
+
+type Worker
+pub fn Worker::new(Launch) -> Self
+pub fn Worker::pid(Self) -> Int32
+pub fn Worker::poll(Self, Int64, ready~ : Bool) -> Int32
+pub fn Worker::reaped(Self, Int32, Int64) -> Unit
+pub fn Worker::retire(Self, Int64) -> Unit
+pub fn Worker::select(Self, Int64, Bool, Int64) -> Bool
+
+pub(all) struct Workers {
+  start : (Launch) -> Int32
+  reaped : (Int32, Int64) -> Unit
+  poll : (Int64) -> Watch
+  stop : (Int64) -> Unit
 }
 
 // Type aliases
