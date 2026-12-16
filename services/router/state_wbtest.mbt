@@ -80,19 +80,28 @@ async test "atomic public status wakes a watcher but private requests and repeat
       uplink=settings.initial_uplink(),
       deadline=123,
       trial_id=Some("test"),
+      setup_lan=Some(settings.lan),
     ),
   )
   @async.with_timeout(2000, () => watcher.wait_any())
   let first = State(root).active()
+  assert_eq(first.setup_lan, Some(settings.lan))
   assert_eq(
     (first.deadline, first.trial_id, first.settings),
     (123, Some("test"), settings),
   )
   state.publish(
-    Wired(settings, uplink=settings.initial_uplink(), deadline=0, trial_id=None),
+    Wired(
+      settings,
+      uplink=settings.initial_uplink(),
+      deadline=0,
+      trial_id=None,
+      setup_lan=None,
+    ),
   )
   @async.with_timeout(2000, () => watcher.wait_any())
   let last = state.active()
+  assert_eq(last.setup_lan, None)
   assert_eq((last.deadline, last.trial_id, last.settings), (0, None, settings))
 }
 
@@ -127,6 +136,7 @@ async test "active leases survive manager replacement without changing the trial
     "{\"deadline\":0,\"settings\":" + initial.encode() + "}",
   )
   assert_eq(legacy.uplink, None)
+  assert_eq(legacy.setup_lan, None)
   let settings = { ..initial, wan_mode: Dhcp, }
   let root = @fs.tmpdir(prefix="openlepus-uplink")
   defer @fs.remove(root, recursive=true)
@@ -142,9 +152,16 @@ async test "active leases survive manager replacement without changing the trial
       )
       .unwrap()
     owner.publish(
-      Wired(settings, uplink=link, deadline=45, trial_id=Some("same")),
+      Wired(
+        settings,
+        uplink=link,
+        deadline=45,
+        trial_id=Some("same"),
+        setup_lan=Some(initial.lan),
+      ),
     )
     let active = State(root).active()
+    assert_eq(active.setup_lan, Some(initial.lan))
     assert_eq((active.trial_id, active.deadline), (Some("same"), 45))
     assert_eq(active.uplink, Some(link))
     assert_eq(active.settings, settings)

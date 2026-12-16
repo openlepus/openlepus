@@ -29,6 +29,7 @@ let socket;
 const timers = new Map();
 const browser = {
   language,
+  loopback() { return ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname); },
   value(id) { return element(id).value; },
   setValue(id, value) { element(id).value = value; },
   checked(id) { return element(id).checked; },

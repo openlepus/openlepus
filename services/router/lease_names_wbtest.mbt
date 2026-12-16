@@ -79,6 +79,7 @@ async test "a DNS observer requires a current worker and a complete provider sna
         uplink=settings.initial_uplink(),
         deadline=0,
         trial_id=None,
+        setup_lan=None,
       ),
     )
     replace(root + "/dhcp.pid", owner.pid.to_string())

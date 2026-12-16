@@ -6,6 +6,7 @@ priv struct Persistence[T] {
   store : Store[T]
   mut trial : @service.Trial[T]
   mut state : @model.StorageState
+  mut setup : Bool
   mut disk : DiskRepair
   mut retry_at : Int64
   mut delay : Int64
@@ -23,9 +24,11 @@ fn[T] Persistence::new(
   store : Store[T],
   initial : T,
   interrupted : Bool,
+  setup~ : Bool = false,
 ) -> Persistence[T] {
   {
     store,
+    setup,
     trial: Confirmed(initial),
     state: if interrupted {
       RestoreFailed
@@ -132,7 +135,7 @@ async fn[T] Persistence::advance(
     return Keep
   }
   if self.state == SyncPending {
-    self.store.finish() catch {
+    self.store.finish(setup=self.setup) catch {
       err if @async.is_being_cancelled() => raise err
       _ => {
         self.backoff()
@@ -146,7 +149,7 @@ async fn[T] Persistence::advance(
       Keep => return Keep
       Restore(_) => return self.rollback(apply)
       Persist(_) => {
-        self.state = self.store.save(candidate, saved)
+        self.state = self.store.save(candidate, saved, setup=self.setup)
         if self.state == SyncPending {
           self.backoff()
         }
@@ -155,6 +158,7 @@ async fn[T] Persistence::advance(
     }
   }
   self.trial = Confirmed(candidate)
+  self.setup = false
   self.delay = 500L
   self.retry_at = 0L
   Persist(candidate)

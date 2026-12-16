@@ -34,6 +34,7 @@ fn mount(card : @ui.Card) -> Unit {
               net.trial_id,
               net.controller,
               net.dhcp is Some(_),
+              net.setup_lan,
             )
           },
           data => {
@@ -43,6 +44,7 @@ fn mount(card : @ui.Card) -> Unit {
               data.2,
               data.3 == Some(Current),
               data.4,
+              data.5,
             )
           },
         ),

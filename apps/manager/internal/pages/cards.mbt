@@ -72,6 +72,7 @@ fn Dashboard::content(self : Dashboard) -> Html {
     }
   }
   div("dashboard console", [
+    setup_prompt(self.lang),
     div("network", network),
     div("controls", controls),
     el(Details, attrs=[Id(Resources)], [

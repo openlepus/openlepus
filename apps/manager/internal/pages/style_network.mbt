@@ -224,6 +224,43 @@ fn network_rules() -> Array[Rule] {
 ///|
 fn form_rules() -> Array[Rule] {
   [
+    Style("#setup", [
+      GridColumn("1/-1"),
+      BorderBottom(DIVIDER),
+      Padding(Spacing([10, 0])),
+      FlexWrap("wrap"),
+      Color(Token(Sub)),
+    ]),
+    Style("#setup h2", [Color(Token(Text))]),
+    Style("#setup-edit", [
+      Color(Token(Page)),
+      Background(Token(Accent)),
+      Padding(Spacing([6, 12])),
+    ]),
+    Style("#setup-edit:enabled:hover", [
+      Color(Token(Page)),
+      Background(Token(Text)),
+    ]),
+    Style("#setup-guide", [
+      BorderTop(DIVIDER),
+      PaddingTop(Px(12)),
+      OverflowWrap("anywhere"),
+    ]),
+    Style("#setup-reconnect a", [
+      Display(Flex),
+      AlignItems("center"),
+      MinHeight(Px(TOUCH)),
+      FontWeight(600),
+    ]),
+    Style("#setup-reconnect a[href]", [Color(Token(Accent))]),
+    Style(
+      "#setup[data-state=idle],#setup-guide[data-state=idle],#setup-reconnect[data-state=idle]",
+      [Display(None)],
+    ),
+    Style(
+      "#setup-guide[data-state=ready]>.setup-review,#setup-guide:is([data-state=review],:has(#setup-reconnect[data-state=active]))>.setup-ready",
+      [Display(None)],
+    ),
     Style(".settings", [Display(Grid), Gap(Px(4)), Padding(Spacing([10, 0]))]),
     Style("#dhcp-status,#reservations", [
       Display(Grid),

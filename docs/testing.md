@@ -85,6 +85,17 @@ Give the owner the single bilingual `setup.html` card in private, printed or on 
 
 Connect to the LAN with automatic addressing and use the address on the card. For a virtual device, use its assigned loopback port. Compare the certificate name and full SHA-256 fingerprint with the card before entering the login. Stop if either differs. The self-signed lab certificate is short-lived. Keep the matching card while using this disposable instance. Generating a new lab or factory identity invalidates the pairing with an older card. Never publish the card or include it in logs or screenshots.
 
+## First setup
+
+1. Connect over the LAN and sign in with the [private setup card](#private-setup-card). The dashboard opens in English or Simplified Chinese according to the browser preference. Other preferences fall back to Simplified Chinese. The language switch keeps the active trial and its deadline.
+2. Under **Set up this router**, select **Set LAN address** to review the wired settings. Keep the current address or try a new LAN subnet with a matching DHCP range. Keep the router address outside that range. A WAN connection is optional. Wireless controls appear only if the device supports them.
+3. If you change the address, renew your LAN connection and open the new HTTPS address. Verify the same certificate fingerprint before signing in. In the three-guest lab the LAN client follows the gateway, so keep the forwarded loopback URL. The single-guest wired lab has fixed forwarding and should keep its original LAN address.
+4. Select **Confirm and save** within the 30-second trial. If disconnected, let the trial expire, reconnect to the previous address and start again. Closing the browser leaves the device timer running.
+
+On installed systems, a factory reset clears wired and wireless settings and restarts setup at the factory address. The login, certificate, user files and system slots survive. Use the original credentials even if the unit predates the printed card. Direct Linux boot without an installed system has no Web reset action.
+
+The [installed browser check](../tests/e2e/setup.test.mjs) starts each language with a fresh disposable EFI disk and a clean browser. A client on the isolated LAN renews its lease without any upstream guest. The check interrupts one trial, confirms the next, resets the router and completes setup again.
+
 ## Wired device
 
 After [building the guests](#build-the-guests), start one ARM64 guest with a disposable settings disk. Leave `OPENLEPUS_EFI` and `OPENLEPUS_UBOOT` unset.

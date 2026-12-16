@@ -5,6 +5,7 @@ fn network_fixture() -> @model.NetworkSample {
     controller: Some(Current),
     storage: None,
     wired_request: None,
+    setup_lan: None,
     wireless_subnet: None,
     uplink: None,
     wireless_request: None,

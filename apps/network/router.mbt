@@ -8,7 +8,7 @@ async fn router(
   let restarting = @router.begin_owner()
   @async.with_task_group(group => {
     let settings = group.spawn(() => {
-      let initial = load_wired(board.media)
+      let initial = load_wired(board)
       println("startup settings")
       initial
     })
@@ -17,12 +17,8 @@ async fn router(
     let { wan, lan, .. } = ports
     let wireless_subnet = ports.wireless_subnet()
     println("startup ports")
-    let (initial, interrupted) = settings.wait()
-    let owner = Persistence::new(
-      { ..wired_store, inject: board.store_fault, },
-      initial,
-      interrupted,
-    )
+    let owner = settings.wait()
+    let initial = owner.trial.status().0
     let client : WanClient = {
       ports,
       group,
@@ -43,6 +39,7 @@ async fn router(
           uplink=client.link,
           deadline~,
           trial_id=owner.trial.id(),
+          setup_lan=if owner.setup { Some(initial.lan) } else { None },
         ),
       )
     }

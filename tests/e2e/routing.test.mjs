@@ -328,6 +328,7 @@ test("wired device serves both dashboards before its WAN connects", async t => {
   const page = await admin(t, port, {services:wiredServices, router, identity:"wired"});
   const en = await secondAdmin(page, "wired");
   for (const view of [page, en]) {
+    await view.locator("#setup[data-state=ready]").waitFor();
     await view.locator("#wifi-state[data-state=absent]").waitFor();
     assert(await view.locator("#wifi-toggle").isHidden());
     assert(await view.locator("#apply").isEnabled());
@@ -357,6 +358,8 @@ test("wired device serves both dashboards before its WAN connects", async t => {
   await en.locator("#apply:enabled").waitFor({state:"attached"});
   const {data, socket} = await subscriptionOnReload(en);
   const saved = data["network.status"];
+  assert.equal(saved.setup_lan, undefined);
+  assert(await en.locator("#setup").isHidden());
   assert.deepEqual(saved.settings, {...network.settings, first:"10.42.0.117",
     wan:"10.43.0.6", wan_prefix:29, gateway:"10.43.0.5", resolver:"10.43.0.4"});
   assert.equal(saved.wan.address, "10.43.0.6/29");

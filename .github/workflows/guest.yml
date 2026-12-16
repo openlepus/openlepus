@@ -77,7 +77,7 @@ jobs:
                  tools/{arm64-moonc,arm64cc,efi-headers,efi-loader,virt-image,virt-update,efi-rescue-slot}.sh tools/arm64.mbtx \
                  apps/init apps/network apps/manager/internal/{dashboard,pages}/update.mbt \
                  apps/dashboard/{update.mbt,transfer} libs/model/rescue services/{control,firmware,linux,router} \
-                 tests/e2e/{artifacts,loopback,router-lab,setup-card,firmware-disk,firmware.test,fallback.test,recovery}.mjs \
+                 tests/e2e/{artifacts,loopback,router-lab,setup-card,setup.test,firmware-disk,firmware.test,fallback.test,recovery}.mjs \
                  .github/actions/setup-moonbit .github/workflows/guest.yml; }; then
             extended_efi=true
           fi
@@ -355,6 +355,7 @@ jobs:
           export OPENLEPUS_EFI=/usr/share/AAVMF/AAVMF_CODE.fd PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
           node --test tests/e2e/forwarding.test.mjs
           if [[ "$EXTENDED_EFI" == true ]]; then
+            node --test tests/e2e/setup.test.mjs
             tools/virt-update.sh test-2 --efi
             OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 node --test --test-concurrency=2 tests/e2e/{firmware,fallback}.test.mjs
           else
