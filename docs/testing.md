@@ -100,6 +100,8 @@ Run the following check to compare the unpacked file lists and report uncompress
 node --test --test-name-pattern='wired device' tests/e2e/routing.test.mjs
 ```
 
+The same selection boots one guest without a settings disk and another with a read-only ext4 disk. With no disk, PID 1 must reap the failed network owner and retry before any settings become active. With a read-only disk, the dashboard stays reachable. Both locales report the failed save and the router restores the prior address pool at the original deadline.
+
 Before adapting this profile to a board, verify its exact revision, boot medium and fallback, console, physical port and switch mapping, settings storage, identity provisioning and radio capabilities. QEMU cannot establish any of those facts for a physical device.
 
 ## Open a session

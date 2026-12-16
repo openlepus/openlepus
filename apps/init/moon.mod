@@ -10,4 +10,5 @@ supported_targets = "llvm"
 
 import {
   "openlepus/model@0.1.0",
+  "openlepus/services@0.1.0",
 }

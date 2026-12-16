@@ -31,6 +31,12 @@ The browser loads its local Wasm-GC application through a small [JavaScript brid
 
 Keep startup policy, [slot selection](../platform/efi/loader/boot.mbt), [installation order](../apps/rescue/installer/install.mbt) and update validation in MoonBit. Use C for [Linux process and signal handling](../apps/init/linux.c), [UEFI services](../platform/efi/loader/platform.c), [lwIP callbacks](../platform/efi/rescue/network.c) and U-Boot integration. Keep memory ownership and bounds checks at the interface that accesses the raw buffer or device.
 
+### Linux process ownership
+
+The [supervisor](../apps/init/supervisor.mbt) keeps the executable, optional role argument and privilege policy together for every launch attempt. PID 1 tracks the child separately and waits for its exit before starting a replacement. The current single-purpose programs keep their original argument lists, including the [WAN callbacks](../apps/network/wan_client.mbt) invoked by the DHCP client.
+
+Init and the network controller use the same [Linux operations](../services/linux/) for mounts and process signals. The [daemon adapter](../apps/network/daemon.mbt) checks the expected role, opens a process descriptor and checks the role again before delivery. It closes the descriptor on every path. A child that exits during shutdown needs no further signal. A conflicting identity stops the operation.
+
 ## Router startup
 
 The [network owner](../apps/network/router.mbt) uses a directed acyclic graph (DAG) for [wired activation](../apps/network/wired.mbt). Each arrow is a prerequisite. A task group waits for all required work and cancels its remaining tasks on failure.
@@ -80,7 +86,21 @@ The controller keeps confirmed settings on a separate filesystem. The manager pa
 
 [LepusFS](lepusfs.md) is a read-only filesystem for the [isolated ARM64 experiment](testing.md#lepusfs-disk-and-root-boot). A MoonBit host tool packs files in independent blocks. Inside Linux, MoonBit validates the index, resolves names and maps file offsets to groups. A Linux adapter handles block reads, XZ decoding and the page cache. The test kernel can boot a LepusFS or SquashFS root directly. Current router firmware still boots an initramfs.
 
-The direct U-Boot image keeps network settings in `/state` and user files in `/data`. On a factory reset, [board initialization](../apps/network/board.mbt) removes saved wired and wireless settings before applying defaults. It leaves device identity, user files and system slots intact. The EFI image uses a boot partition in place of the data partition.
+### Mounts and writes
+
+The Linux router currently boots from a writable initramfs. The [wired root experiment](lepusfs.md#wired-root-smoke-test) also needs writable locations when the system tree is read-only.
+
+| Owner | Location | Lifetime and recovery |
+| --- | --- | --- |
+| [PID 1](../apps/init/main.mbt) | `/dev`, `/proc`, `/sys` | Mount devtmpfs, proc and sysfs once on the final root. A bootstrap that mounts its own devices must avoid a second mount on the final `/dev`. |
+| [Network controller](../apps/network/board.mbt) | `/state` | Mount ext4 from `/dev/vda` on direct Linux boots and `/dev/vda2` on installed images. Require the expected mount before reading network settings. Preserve confirmed records across reboots. |
+| Network controller on direct U-Boot | `/data` | Mount user data from `/dev/vda1` with `nodev,nosuid,noexec,noatime` after wired startup. The EFI layout uses this partition for boot files instead. |
+| Controller, manager and services | `/run`, `/tmp`, `/var/lib/nginx/tmp` | Keep requests, observations, leases, PID files, generated configuration and temporary files in volatile storage. The [WAN resolver list](../apps/network/dns.mbt) lives in `/run/wan.servers`. The [policy adapter](../apps/network/forwarding.mbt) also stages `/rules`, which needs a writable destination on a read-only system. |
+| Image builder and lab fixtures | `/etc` | Provision the [wired identity](../platform/linux/wired-identity.list) separately from the system tree. Preserve file modes and owners. Resolver writes by the simulated station and peers need their own volatile files. |
+
+If the settings disk is missing, the owner exits and PID 1 retries. Never save settings in the uncovered mount directory. A readable, read-only volume can supply the last confirmed configuration. A failed save leaves the [trial deadline](control-plane.md#interrupted-saves) in force.
+
+For a factory reset, the [firmware service](../services/firmware/update.mbt) requests a reset by writing `/state/reset`. The controller removes both sets of network records and synchronizes their directory before removing the marker and synchronizing again. An interrupted reset can repeat the cleanup. Device identity, user files and system slots survive.
 
 ## Streaming updates
 

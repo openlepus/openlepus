@@ -217,35 +217,19 @@ fn lab_ports(wan : String, lan : String) -> Wired {
 }
 
 ///|
-/// A surviving mount belongs to the new owner only if it is the exact
-/// filesystem expected by this board. Never stack mounts over unknown data.
-fn has_mount(table : String, source : String, target : String) -> Bool raise {
-  let mut found = false
-  for row in table.split("\n") {
-    if row.split(" ").to_array() is [device, path, kind, ..] &&
-      path.to_owned() == target {
-      guard !found && device.to_owned() == source && kind == "ext4" else {
-        fail("unexpected mount")
-      }
-      found = true
-    }
-  }
-  found
-}
-
-///|
 /// Both owners must wait for reset recovery before reading their records.
 async fn load_wired(media : BootMedia) -> (@model.Settings, Bool) {
-  if !has_mount(@fs.read_text("/proc/self/mounts"), media.settings(), "/state") {
-    busy(["mount", "-t", "ext4", media.settings(), "/state"])
-  }
+  @linux.FileSystem::Ext4(media.settings(), restricted=false).ensure(
+    "/state",
+    @fs.read_text("/proc/self/mounts"),
+  )
   // Complete interrupted resets before either controller reads a setting.
   if media is (Efi | UBoot) && @fs.exists("/state/reset") {
     wired_store.reset()
     wireless_store.reset()
-    busy(["sync"])
+    wired_store.sync()
     @fs.remove("/state/reset")
-    busy(["sync"])
+    wired_store.sync()
     println("factory reset complete")
   }
   if @router.slot() == Some(Recovery) {
@@ -262,12 +246,10 @@ async fn mount_data(media : BootMedia) -> Unit {
   guard media is UBoot else { return }
   try {
     @fs.mkdir("/data", permission=0o700, allow_existing=true)
-    if !has_mount(@fs.read_text("/proc/self/mounts"), "/dev/vda1", "/data") {
-      busy([
-        "mount", "-t", "ext4", "-o", "nodev,nosuid,noexec,noatime", "/dev/vda1",
-        "/data",
-      ])
-    }
+    @linux.FileSystem::Ext4("/dev/vda1", restricted=true).ensure(
+      "/data",
+      @fs.read_text("/proc/self/mounts"),
+    )
     println("persistent data mounted")
   } catch {
     err if @async.is_being_cancelled() => raise err

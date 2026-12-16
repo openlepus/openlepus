@@ -2,10 +2,6 @@
 extern "C" fn getpid() -> Int32 = "getpid"
 
 ///|
-#borrow(kind, path)
-extern "C" fn mount(kind : Bytes, path : Bytes) -> Int32 = "openlepus_mount"
-
-///|
 #borrow(name)
 extern "C" fn sethostname(name : Bytes, length : Int64) -> Int32 = "sethostname"
 
@@ -59,15 +55,38 @@ fn read_proc(path : Bytes, buf : FixedArray[Byte]) -> Int32 {
 }
 
 ///|
-#borrow(path)
-extern "C" fn spawn(path : Bytes) -> Int32 = "openlepus_spawn"
+#borrow(path, role)
+extern "C" fn spawn(path : Bytes, role : Bytes, no_new_privs : Bool) -> Int32 = "openlepus_spawn"
+
+///|
+/// An empty table is valid only before mounting procfs. Never infer that
+/// a target is free from a short read or a truncated mount table.
+fn mount_table(initial~ : Bool) -> String raise {
+  let fd = open_readonly(b"/proc/self/mounts\x00")
+  if initial && fd == -2 {
+    return ""
+  } // ENOENT
+  guard fd >= 0 else { fail("mount table errno=\{-fd}") }
+  defer ignore(close_fd(fd))
+  let buf = FixedArray::make(4096, b'\x00')
+  let data : Array[Byte] = []
+  for ;; {
+    let n = read_fd(fd, buf, buf.length().to_uint64()).to_int()
+    if n == 0 {
+      break
+    }
+    guard n > 0 && data.length() + n <= 65536 else {
+      fail("cannot read mount table")
+    }
+    data.append(buf[:n])
+  }
+  guard data.last() == Some(b'\n') else { fail("incomplete mount table") }
+  @utf8.decode_lossy(Bytes::from_array(data))
+}
 
 ///|
 #borrow(status)
 extern "C" fn reap(status : FixedArray[Int32]) -> Int32 = "openlepus_reap"
-
-///|
-extern "C" fn kill(pid : Int32, signal : Int32) -> Int32 = "kill"
 
 ///|
 // Linux x86-64 and ARM64 use two 64-bit longs for struct timespec.

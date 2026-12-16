@@ -100,7 +100,7 @@ fn command(line : StringView, pid : Int32, test_owner : Int32) -> Action? {
     "pause-origin" | "resume-origin" if pid > 1 &&
       verification_guest() &&
       @env.get_env_var("OPENLEPUS_ROLE") == Some("upstream") => {
-      signal(pid, if line == "pause-origin" { 19 } else { 18 })
+      signal(pid, if line == "pause-origin" { Pause } else { Resume })
       println("init: \{line} pid=\{pid}")
       None
     }
@@ -109,11 +109,11 @@ fn command(line : StringView, pid : Int32, test_owner : Int32) -> Action? {
     "pause-owner" | "resume-owner" | "stop-owner" | "kill-owner" if test_owner >
       1 &&
       verification_guest() => {
-      let sig = match line {
-        "pause-owner" => 19 // SIGSTOP
-        "resume-owner" => 18 // SIGCONT
-        "kill-owner" => 9 // SIGKILL, even if paused with an unread inbox
-        _ => 15 // SIGTERM
+      let sig : @linux.Signal = match line {
+        "pause-owner" => Pause
+        "resume-owner" => Resume
+        "kill-owner" => Kill
+        _ => Terminate
       }
       signal(test_owner, sig)
       println("init: \{line} pid=\{test_owner}")
@@ -121,7 +121,7 @@ fn command(line : StringView, pid : Int32, test_owner : Int32) -> Action? {
     }
     // Only terminate the child. The normal unexpected-exit path must recover it.
     "restart" => {
-      signal(pid, 15)
+      signal(pid, Terminate)
       None
     }
     "reboot" => Some(Reboot)
@@ -138,17 +138,24 @@ fn command(line : StringView, pid : Int32, test_owner : Int32) -> Action? {
 }
 
 ///|
-fn signal(pid : Int32, sig : Int32) -> Unit {
-  if pid > 1 && kill(pid, sig) != 0 {
-    println("init: signal failed pid=\{pid} signal=\{sig}")
+fn signal(pid : Int32, sig : @linux.Signal) -> Unit {
+  guard pid > 1 else { return }
+  // PID 1 only passes an unreaped child. It cannot be replaced during
+  // delivery because this loop is also the sole caller of waitpid.
+  try {
+    guard @linux.Process::open(pid) is Some(child) else { return }
+    defer child.close()
+    ignore(child.send(sig))
+  } catch {
+    err => println("init: signal failed pid=\{pid} \{err}")
   }
 }
 
 ///|
 priv enum Program {
   Demo
-  Peer(Bytes)
-  Router(Bytes)
+  Peer(Launch)
+  Router(Launch)
 }
 
 ///|
@@ -160,8 +167,8 @@ priv struct Boot {
 ///|
 fn lab_boot(role : String?) -> Boot {
   let program : Program = match role {
-    Some("client" | "upstream" | "lease") => Peer(b"/lab\x00")
-    Some("router") => Router(b"/lab\x00")
+    Some("client" | "upstream" | "lease") => Peer(Launch::single("/lab"))
+    Some("router") => Router(Launch::single("/lab"))
     _ => Demo
   }
   { program, serial: Some(command), }
@@ -180,7 +187,7 @@ fn device_boot(
     trial is None else {
     return None
   }
-  Some({ program: Router(b"/network\x00"), serial: None, })
+  Some({ program: Router(Launch::single("/network")), serial: None, })
 }
 
 ///|
@@ -195,8 +202,8 @@ fn supervise(boot : Boot) -> Unit {
     }
   }
   let program = match boot.program {
-    Peer(path) => path
-    Router(_) | Demo => b"/router\x00"
+    Peer(launch) => launch
+    Router(_) | Demo => Launch::single("/router")
   }
   let mut owner : Service = Waiting(0L, INITIAL_DELAY_MS)
   let trial = @env.get_env_var("OPENLEPUS_TRY") == Some("1")
@@ -220,18 +227,9 @@ fn supervise(boot : Boot) -> Unit {
     }
     let now = monotonic_ms()
     // Reap before restarting. A stopped process is still the sole writer.
-    if boot.program is Router(path) &&
-      service is (Running(_, _, _) | Waiting(_, _)) &&
-      owner is Waiting(at, delay) &&
-      now >= at {
-      let pid = spawn(path)
-      if pid > 1 {
-        println("init: owner pid=\{pid}")
-        owner = Running(pid, now, delay)
-      } else {
-        println("init: owner spawn failed errno=\{-pid}")
-        owner = retry(now, delay)
-      }
+    if boot.program is Router(launch) &&
+      service is (Running(_, _, _) | Waiting(_, _)) {
+      owner = owner.start_due(launch, now, owner=true)
     }
     match service {
       Shutdown(action) => {
@@ -241,18 +239,9 @@ fn supervise(boot : Boot) -> Unit {
         ignore(power(reboot))
         halt("power control failed")
       }
-      Waiting(at, delay) if now >= at => {
-        let pid = spawn(program)
-        if pid > 0 {
-          println("init: started pid=\{pid}")
-          service = Running(pid, now, delay)
-        } else {
-          println("init: spawn failed errno=\{-pid}")
-          service = retry(now, delay)
-        }
-      }
+      Waiting(_, _) => service = service.start_due(program, now, owner=false)
       Stopping(pid, deadline, action) if now >= deadline => {
-        signal(pid, 9)
+        signal(pid, Kill)
         service = Stopping(pid, now + 2000L, action)
       }
       _ => ()
@@ -290,7 +279,7 @@ fn supervise(boot : Boot) -> Unit {
     }
     if request is Some(action) {
       if service is Running(pid, _, _) {
-        signal(pid, 15)
+        signal(pid, Terminate)
       }
       service = service.request(action, monotonic_ms())
     }
@@ -303,15 +292,13 @@ fn start(boot : Boot?) -> Unit {
     println("init: requires PID 1")
     @env.exit(1)
   }
-  for
-    (kind, path) in [("devtmpfs", "/dev"), ("proc", "/proc"), ("sysfs", "/sys")] {
-    let err = mount(
-      @utf8.encode(kind + "\u0000"),
-      @utf8.encode(path + "\u0000"),
-    )
-    if err != 0 {
-      halt("mount \{path} errno=\{err}")
-    }
+  try {
+    @linux.FileSystem::Proc.ensure("/proc", mount_table(initial=true))
+    let table = mount_table(initial=false)
+    @linux.FileSystem::Devtmpfs.ensure("/dev", table)
+    @linux.FileSystem::Sysfs.ensure("/sys", table)
+  } catch {
+    err => halt(err.to_string())
   }
   let err = console()
   if err != 0 {

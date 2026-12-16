@@ -49,16 +49,19 @@ test "only the firmware lab mounts a settings partition" {
 test "recovery reuses matching state and data mounts and refuses conflicts" {
   let table =
     #|rootfs / rootfs rw 0 0
-    #|/dev/vda1 /data ext4 rw,nodev,noexec 0 0
+    #|/dev/vda1 /data ext4 rw,nodev,noexec,nosuid,noatime 0 0
     #|/dev/vda2 /state ext4 rw 0 0
-  assert_true(has_mount(table, "/dev/vda2", "/state"))
-  assert_true(has_mount(table, "/dev/vda1", "/data"))
-  assert_false(has_mount("rootfs / rootfs rw 0 0", "/dev/vda", "/state"))
+  @linux.FileSystem::Ext4("/dev/vda2", restricted=false).ensure("/state", table)
+  @linux.FileSystem::Ext4("/dev/vda1", restricted=true).ensure("/data", table)
   for
     row in [
       table, "/dev/vda /state tmpfs rw 0 0", "/dev/vda /state ext4 rw 0 0\n/dev/vda /state ext4 rw 0 0",
     ] {
-    try has_mount(row, "/dev/vda", "/state") catch {
+    try
+      @linux.FileSystem::Ext4("/dev/vda", restricted=false).ensure(
+        "/state", row,
+      )
+    catch {
       _ => ()
     } noraise {
       _ => fail("unexpected mount allowed")

@@ -53,7 +53,7 @@ async fn report_instances() -> Unit {
 
 ///|
 async fn verification_pid(service : Daemon) -> String {
-  service.pid().unwrap_or("0") catch {
+  service.pid().unwrap_or(0).to_string() catch {
     err if @async.is_being_cancelled() => raise err
     _ => "0"
   }
@@ -76,8 +76,12 @@ async fn dns_action(action : String) -> Unit {
       return
     }
     "pause-lan-dns" | "resume-lan-dns" => {
-      guard Daemon::LanDns.pid() is Some(pid) else { fail("no LAN DNS") }
-      busy(["kill", if action == "pause-lan-dns" { "-19" } else { "-18" }, pid])
+      let sig : @linux.Signal = if action == "pause-lan-dns" {
+        Pause
+      } else {
+        Resume
+      }
+      guard Daemon::LanDns.signal(sig) is Some(_) else { fail("no LAN DNS") }
     }
     "hide-lan-pid" => @fs.rename(file, hidden)
     "restore-lan-pid" => @fs.rename(hidden, file)
@@ -115,8 +119,8 @@ async fn report_wan() -> Unit {
   }
   let mut clients = 0
   for entry in @fs.readdir("/proc") {
-    guard pid_number(entry[:]) is Some(pid) else { continue }
-    let line = @fs.read_text("/proc/" + pid + "/cmdline") catch {
+    guard pid_number(entry[:]) is Some(_) else { continue }
+    let line = @fs.read_text("/proc/" + entry + "/cmdline") catch {
       err if @async.is_being_cancelled() => raise err
       _ => continue
     }

@@ -1,8 +1,13 @@
 import {
   "openlepus/model",
+  "openlepus/services/linux",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
 }
+
+import {
+  "moonbitlang/core/async",
+} for "wbtest"
 
 options(
   "native-stub": [ "linux.c" ],
