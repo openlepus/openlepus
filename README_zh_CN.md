@@ -39,7 +39,18 @@ OpenLepus 是一款通过浏览器管理的开源家用路由器操作系统。�
 
 ## 运行环境
 
-![OpenLepus 分层架构。从上到下依次为客户端浏览器、Linux 用户态的路由器控制面与网络服务进程管理、Linux 内核、运行 Web Rescue 的 UEFI 启动固件和 ARM64 虚拟硬件。](docs/diagrams/architecture-zh-CN.svg)
+![OpenLepus 目标架构。浏览器可访问 Linux 管理页或启动前的 UEFI Web Rescue。Linux 用户态的控制面和网络服务层共用一个可执行文件，由 PID 1 分别监督各进程。底层为 Linux 内核、启动固件和 ARM64 虚拟硬件。](docs/diagrams/architecture-zh-CN.svg)
+
+### Linux 用户态服务
+
+Linux 用户态服务采用 **multi-call binary** 架构。控制面和网络服务层共用一个可执行文件，启动参数决定进程的角色。例如，`/sbin/lepus network` 启动网络控制器，`/sbin/lepus manager` 启动 Web 管理服务。
+
+- **路由器控制面**　Web 管理服务提供管理页并处理系统更新。网络控制器负责应用配置、协调服务和管理回退期限。
+- **网络服务层**　DHCPv4 服务器向局域网客户端分配地址。DNS 转发器解析本地域名，将其他查询发往上游。无线镜像还可按需编入接入点和客户端角色。
+
+每个角色都在独立进程中运行，由单独的 `/init`（PID 1）监督。重启 Web 管理服务时，网络转发继续运行，控制器也会按原定期限回退未经确认的配置。
+
+这套[服务架构](docs/architecture.md#runtime-boundaries)正在 ARM64 虚拟路由器上验证。默认有线镜像仍分别打包网络控制器和管理服务，由 dnsmasq 提供 DHCP 和 DNS 服务。
 
 ### Web Rescue
 
