@@ -168,8 +168,10 @@ priv struct Boot {
 }
 
 ///|
-fn lab_boot(role : String?) -> Boot {
+fn lab_boot(role : String?, verify~ : Bool = verification_guest()) -> Boot {
   let program : Program = match role {
+    Some("probe-server" | "probe-client") if verify =>
+      Peer(Launch::single("/lab"))
     Some("client" | "upstream" | "lease") => Peer(Launch::single("/lab"))
     Some("router") => Router(Launch::single("/lab"))
     _ => Demo

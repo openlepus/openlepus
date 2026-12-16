@@ -38,7 +38,7 @@ async fn bound() -> Unit {
   busy(["ip", "route", "replace", "default", "via", gw])
   @fs.write_text("/etc/resolv.conf", "nameserver \{dns}\n")
   if @env.get_env_var("interface") != Some("wlan1") {
-    @fs.write_text("/run/gateway", gw)
+    @fs.write_text("/run/peer-lease", "\{gw}\n\{ip}\n\{mask}")
   }
   println("lease=\{ip} mask=\{mask} gateway=\{gw} dns=\{dns}")
 }
@@ -66,25 +66,45 @@ async fn client() -> Unit {
   busy(["ip", "link", "set", lan, "up"])
   lease(lan)
   @async.with_task_group(group => {
-    group.spawn_bg(() => relay())
-    group.spawn_bg(() => {
-      let mut renew = uptime() + 1800
-      for ;; {
-        @async.sleep(1500)
-        let requested = uplink_fixture() && @fs.exists("/run/peer-action")
-        if requested {
-          @fs.remove("/run/peer-action")
-        }
-        if requested ||
-          uptime() >= renew ||
-          ping(@fs.read_text("/run/gateway")) != Reply {
-          lease(lan)
-          renew = uptime() + 1800
-        }
+    group.spawn_bg(() => probes())
+    for ;; {
+      let current = @fs.read_text("/run/peer-lease")
+      guard current.split_once("\n") is Some((gw, _)) else {
+        fail("missing peer lease")
       }
-    })
-    probes()
+      let gateway = gw.to_owned()
+      // A browser connection on the fixed host link can outlive its LAN
+      // source address. Cancel and join every old relay before accepting
+      // connections on the new lease. An unchanged renewal keeps them.
+      @async.any([
+        () => relay(gateway),
+        () => wait_for_peer_change(lan, gateway, current),
+      ])
+    }
   })
+}
+
+///|
+async fn wait_for_peer_change(
+  lan : String,
+  gateway : String,
+  current : String,
+) -> Unit {
+  let mut renew = uptime() + 1800
+  for ;; {
+    @async.sleep(1500)
+    let requested = uplink_fixture() && @fs.exists("/run/peer-action")
+    if requested {
+      @fs.remove("/run/peer-action")
+    }
+    if requested || uptime() >= renew || ping(gateway) != Reply {
+      lease(lan)
+      if @fs.read_text("/run/peer-lease") != current {
+        return
+      }
+      renew = uptime() + 1800
+    }
+  }
 }
 
 ///|
@@ -96,7 +116,7 @@ async fn lease(lan : String) -> Unit {
 
 ///|
 /// Pass TLS bytes from the restricted host link to the leased gateway.
-async fn relay() -> Unit {
+async fn relay(gateway : String) -> Unit {
   let listener = @socket.TcpServer(
     @socket.Addr(@socket.IpAddr("10.0.2.15"), 443),
     reuse_addr=true,
@@ -106,7 +126,7 @@ async fn relay() -> Unit {
   listener.run_forever(allow_failure=true, max_connections=32) <| browser => {
     defer browser.close()
     let remote = @socket.Tcp::connect(
-      @socket.Addr(@socket.IpAddr(@fs.read_text("/run/gateway")), 443),
+      @socket.Addr(@socket.IpAddr(gateway), 443),
     )
     defer remote.close()
     @async.any([

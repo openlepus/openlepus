@@ -176,6 +176,38 @@ Check the [capabilities of each runtime](architecture.md#service-targets) indepe
 
 The [portable probe](../libs/model/service/probe/) accepts four bytes, `WR` followed by a two-byte nonce. Verify an immediate `AC` and one `TM` carrying the same nonce after 200 ms. Ignore further requests while the timer is pending. Stop before expiry and require no late reply on restart. Repeat idle and concurrent HTTP runs and check that a vanished peer cannot stall service. Live Linux and EFI verification of this fixture requires dedicated test builds. Production images expose no probe port.
 
+### Check the portable service
+
+Build the [lab guests](#build-the-guests) and install the [firmware prerequisites](firmware.md#reproduce-the-tests) first. Keep one revision and one build directory throughout. Use a fresh build directory for a new disposable identity. Keep all provisioned images private.
+
+```sh
+moon test libs/model/service/probe --target llvm --deny-warn
+moon test libs/model/service/probe --target wasm-gc --deny-warn
+tools/service-probe.sh linux
+tools/service-probe.sh rescue
+tools/virt-image.sh --direct
+tools/service-probe.sh direct
+tools/service-probe.sh recovery
+```
+
+The [ARM64 test](../tests/e2e/service-probe.test.mjs) connects exactly two QEMU NICs over a private Unix stream. The [Linux client](../apps/network/probe_client.mbt) at `10.0.2.20/24` contacts `10.0.2.15:19244` without DHCP, DNS or a QEMU user network. The Linux case starts a [lab worker](../apps/network/probe.mbt), repeats the exchange after both processes restart and has no HTTP server. Only the verification guests without a system slot accept these two roles.
+
+Each firmware run boots U-Boot and the actual embedded EFI payload with no Linux kernel or bootable system disk on the server. Check for the EFI startup message, inspect the embedded ARM64 application and require an empty import directory. The [raw UDP adapter](../platform/efi/rescue/probe.c) copies the accepted source and four bytes before returning the receive buffer. The existing SNP pump polls the timer independently of traffic. It needs no Linux sockets, filesystem, worker or Async runtime. Keep the fixed [Web Rescue address](firmware.md#embedded-diagnostics-and-direct-upgrades) available throughout.
+
+| Target | Firmware policy | Additional checks |
+| --- | --- | --- |
+| `rescue` | Standalone read-only diagnostics | Both languages, heartbeat timeout and subscriber limit in Chrome |
+| `direct` | Read-only diagnostics after the boot scan | Both languages, direct boot, updates and rollback |
+| `recovery` | Provisioned browser installation and repair | Matching recovery NIC and [disposable writable media](firmware.md#offline-installation-and-browser-repair) in the separate installation suite |
+
+Every probe run abandons a sender after its acknowledgement. A different socket checks invalid lengths and tags, races a competing sender against the accepted request, checks for stray replies, then completes 26 exchanges. Firmware runs also read seven pages and the initial event and two heartbeats on a live subscription. A control with UDP disabled checks port silence and repeats the HTTP traffic at the same cadence. Record the worst client times in milliseconds. Allow 2 s per UDP exchange, 3 s per page or initial event and 10 s per heartbeat under emulation.
+
+The [runner](../tools/service-probe.sh) builds all four combinations of `OPENLEPUS_RESCUE_PROBE` and `OPENLEPUS_RESCUE_METRICS`. Both default to zero. The `-probe` and `-metrics` suffixes distinguish test payloads. Compare file sizes without counters, with no disk attached for those runs. Repeat with counters and a damaged, read-only disk. QMP verifies the attached drives before and after the client transaction. The client checks the reported media state. The writable installation check runs separately with both flags off.
+
+With both flags enabled, the EFI application injects a request into its own instance before processing any frames. It stops with a pending timer, checks that the stopped instance ignores input, rebinds its single UDP port and verifies that the old timer stays cancelled. This startup check sends no packets. Only real client exchanges count toward the 28 acknowledged requests and 28 elapsed timers.
+
+Allow at most 4 KiB additional space in each EFI file and U-Boot binary, one 4 KiB PE image page, 256 more tracked heap bytes and one UDP control block for this probe. Report allocator peaks against separate 64 KiB limits for the MoonBit runtime and lwIP heap. Record TCP and UDP control blocks separately. These figures exclude driver storage, EFI allocator overhead and other static buffers. The counters are test instrumentation. Reassess all limits for each real protocol and confirm them on physical hardware before relying on them.
+
 ### Compare LAN roles
 
 After [building the guests](#build-the-guests), run the standard routing suite for the combined default. Repeat the provider cases on the same Linux images with separate [DHCP and DNS workers](service-providers.md).

@@ -44,7 +44,7 @@ async function reportStartup(phases, wired) {
   await appendFile(process.env.GITHUB_STEP_SUMMARY, rows.join("\n") + "\n\n");
 }
 
-export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cpus = routerCpus, forwarding, onLine, wired, uplink} = {}) {
+export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cpus = routerCpus, forwarding, onLine, wired, uplink, probePeer} = {}) {
   const onboard = role === "router" && firmware;
   if (wired) assert(role === "router" && !firmware && !forwarding);
   const args = ["-machine", onboard ? "virt,accel=tcg,acpi=off" : "virt,accel=tcg", "-cpu", "cortex-a57", "-m", onboard ? "512M" : "256M",
@@ -67,6 +67,13 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
   if (!onboard && role === "router" && servicesProfile !== "combined") {
     args[args.indexOf("-append") + 1] += " OPENLEPUS_SERVICES=" + servicesProfile;
   }
+  if (role === "probe-server" || role === "probe-client") {
+    assert(!forwarding && !rescuePort && port === undefined && links.length === 1);
+    if (role === "probe-client") {
+      assert(["linux", "rescue", "control"].includes(probePeer));
+      args[args.indexOf("-append") + 1] += " OPENLEPUS_PROBE_PEER=" + probePeer;
+    }
+  }
   for (const [name, mac] of links) {
     // This isolated LAN forwards directly to the device. The DHCP check
     // uses a separate socket-only LAN with no QEMU user network.
@@ -76,7 +83,7 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
       continue;
     }
     // For time to first forwarding, both peers listen before the router boots.
-    const listen = forwarding ? role !== "router" : role === "router";
+    const listen = forwarding ? role !== "router" : role === "router" || role === "probe-server";
     const server = listen ? "on" : "off";
     args.push("-netdev", `stream,id=${name},server=${server},addr.type=unix,addr.path=${dir}/${name}`,
       "-device", `virtio-net-device,netdev=${name},mac=52:54:00:00:${mac}`);

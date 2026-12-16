@@ -12,6 +12,18 @@ case ${1:-} in
   "") ;;
   *) exit 2 ;;
 esac
+probe=${OPENLEPUS_RESCUE_PROBE:-0}
+metrics=${OPENLEPUS_RESCUE_METRICS:-0}
+case "$probe:$metrics" in
+  0:0) ;;
+  1:0|0:1|1:1)
+    if [[ $target == media-test ]]; then
+      echo "Service probes and metrics require Web Rescue" >&2
+      exit 2
+    fi ;;
+  *) echo "Expected 0 or 1 for OPENLEPUS_RESCUE_PROBE and OPENLEPUS_RESCUE_METRICS" >&2; exit 2 ;;
+esac
+image=$target
 home=${MOON_HOME:-$HOME/.moon}
 export CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}
 tools/efi-headers.sh
@@ -38,6 +50,24 @@ if [[ $target != media-test ]]; then
   cc+=(-DOPENLEPUS_RESCUE)
   fetch_source lwip.tar.gz https://codeload.github.com/lwip-tcpip/lwip/tar.gz/77dcd25a72509eb83f72b033d219b1d40cd8eb95 85a09ebe68c260d4876e800220588e5a0b624266c994cc25da978210c2813f14
   cp -r apps/rescue/server "$out/"
+  # Keep the probe and its counters out of normal firmware. Measure file
+  # sizes without counters and compare runtime peaks with counters in both.
+  extra=()
+  if [[ $probe == 1 ]]; then
+    image+=-probe
+    cc+=(-DOPENLEPUS_RESCUE_PROBE)
+    extra+=(platform/efi/rescue/probe.c "$out/lwip/src/core/udp.c")
+    mkdir -p "$out/shared/service"
+    cp -r libs/model/service/probe "$out/shared/service/"
+    sed -i '/^import {/a\  "openlepus/model/service/probe",' "$out/server/moon.pkg"
+  else
+    rm "$out/server/probe.mbt"
+  fi
+  if [[ $metrics == 1 ]]; then
+    image+=-metrics
+    cc+=(-DOPENLEPUS_RESCUE_METRICS)
+    extra+=(platform/efi/rescue/metrics.c)
+  fi
   if [[ $target == recovery ]]; then
     echo 'members = ["./server", "./parser", "./shared", "./installer", "./proton_rsa", "./proton_pki"]' > "$out/moon.work"
     sed -i '/^import {/a\  "openlepus/installer@0.0.1",' "$out/server/moon.mod"
@@ -58,7 +88,8 @@ if [[ $target != media-test ]]; then
     "${cc[@]}" -c "$src" -o "$out/obj/$(basename "$src" .c).obj"
   done
   lwip=$out/lwip/src
-  for src in platform/efi/rescue/network.c "$lwip"/core/{init,def,inet_chksum,ip,mem,memp,netif,pbuf,stats,sys,tcp,tcp_in,tcp_out,timeouts}.c \
+  for src in platform/efi/rescue/network.c "${extra[@]}" \
+    "$lwip"/core/{init,def,inet_chksum,ip,mem,memp,netif,pbuf,stats,sys,tcp,tcp_in,tcp_out,timeouts}.c \
     "$lwip"/core/ipv4/{etharp,ip4,ip4_addr}.c "$lwip/netif/ethernet.c"; do
     "${cc[@]}" -Iplatform/efi/port -I"$lwip/include" -c "$src" -o "$out/obj/$(basename "$src" .c).obj"
   done
@@ -91,4 +122,7 @@ fi
 "${build[@]}" olddefconfig
 "${build[@]}" -j"${JOBS:-4}"
 stat -c '%n %s bytes' cmd/rescue-snp.efi u-boot.bin
-mv u-boot.bin "$build_dir/$target.bin"
+if [[ $target != media-test ]]; then
+  mv cmd/rescue-snp.efi "$build_dir/$image.efi"
+fi
+mv u-boot.bin "$build_dir/$image.bin"
