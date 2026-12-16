@@ -89,11 +89,13 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
   if (rescueClient) {
     assert(!forwarding && !rescuePort && !wired && !uplink && port === undefined && radios === 0);
     assert.deepEqual(links, [["lan", "03:02"]]);
-    assert(["dhcp", "static"].includes(rescueMode) && typeof onLine === "function");
+    assert(["dhcp", "static", "dns"].includes(rescueMode));
+    assert(dnsProbe === true || typeof onLine === "function");
     args[args.indexOf("-append") + 1] += " OPENLEPUS_RESCUE_CLIENT=" + rescueMode;
   }
   if (dnsProbe) {
-    assert(!firmware && !wired && !forwarding && ["router","lease"].includes(role));
+    assert(!firmware && !wired && !forwarding);
+    assert(["router","lease"].includes(role) || (rescueClient && rescueMode === "dns"));
     args[args.indexOf("-append") + 1] += " OPENLEPUS_DNS_PROBE=verify";
   }
   if (role === "probe-server" || role === "probe-client") {
@@ -163,7 +165,7 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
   const serial = createInterface({input: vm.stdout});
   // The Rescue client consumes its own multiplexed stream immediately.
   // Do not queue a second copy of browser payloads for expect() or logs.
-  const lines = rescueClient ? undefined : serial[Symbol.asyncIterator]();
+  const lines = rescueClient && !dnsProbe ? undefined : serial[Symbol.asyncIterator]();
   const tail = [];
   serial.on("line", line => {
     // Timestamp receipt, independent of how far the test has read the serial queue.

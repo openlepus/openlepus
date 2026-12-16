@@ -2,7 +2,11 @@
 /// Two printable bytes and a newline per command. A slot is issued only
 /// once per boot, so a late cancel cannot close a newer connection.
 /// PID 1 gives children /dev/null on stdin. Use the console explicitly.
-async fn rescue_console(source : String, renew : async () -> Int64) -> Unit {
+async fn rescue_console(
+  source : String,
+  resolver~ : String? = None,
+  renew : async () -> Int64,
+) -> Unit {
   let tty = @fs.open("/dev/console", mode=ReadOnly)
   defer tty.close()
   @async.with_task_group(group => {
@@ -29,6 +33,11 @@ async fn rescue_console(source : String, renew : async () -> Int64) -> Unit {
       issued = id
       if route == 7 {
         let ms = renew()
+        // The host checks scan progress only after both renewal and a
+        // fresh lookup through the renewed resolver have completed.
+        if resolver is Some(server) {
+          ignore(resolve_rescue(id, server))
+        }
         println("wr renewed \{id} \{source} \{ms}")
       } else {
         slots[id] = Some(
@@ -36,7 +45,7 @@ async fn rescue_console(source : String, renew : async () -> Int64) -> Unit {
             defer println("wr end \{id}")
             let limit = if route == 6 || route == 8 { 30000 } else { 3000 }
             @async.with_timeout(limit, () => {
-              rescue_request(source, route, bytes => {
+              rescue_request(source, resolver, id, route, bytes => {
                 println("wr data \{id} \{@hex.encode(bytes)}")
               })
             })
@@ -48,10 +57,31 @@ async fn rescue_console(source : String, renew : async () -> Int64) -> Unit {
 }
 
 ///|
+/// Use the guest's libc resolver. The address check is an assertion, never
+/// a fallback when the lookup fails. The host correlates it with one channel.
+async fn resolve_rescue(id : Int32, server : String) -> @socket.Addr {
+  guard @fs.read_text("/etc/resolv.conf") == "nameserver \{server}\n" else {
+    fail("unexpected resolver configuration")
+  }
+  let start = @async.now()
+  let target = @async.with_timeout(2000, () => {
+    @socket.Addr::resolve("rescue.test", port=80, protocol=OnlyV4)
+  })
+  guard target == @socket.Addr::parse("10.0.2.15:80") else {
+    fail("unexpected Rescue answer")
+  }
+  let elapsed = @async.now() - start
+  println("wr resolved \{id} \{server} \{target.ip} \{elapsed}")
+  target
+}
+
+///|
 /// Restrict the browser to read-only firmware resources. Stream the original
 /// status, headers and body, including each heartbeat, without HTTP replay.
 async fn rescue_request(
   source : String,
+  resolver : String?,
+  id : Int32,
   route : Int32,
   emit : (BytesView) -> Unit,
 ) -> Unit {
@@ -59,14 +89,20 @@ async fn rescue_request(
     "", "/", "/en", "/mark.webp", "/diagnostics.js", "/diagnostics.wasm", "/events",
   ]
 
-  let tcp = @socket.Tcp::connect(@socket.Addr::parse("10.0.2.15:80"))
+  let (host, target) = match resolver {
+    Some(server) => ("rescue.test", resolve_rescue(id, server))
+    None => ("10.0.2.15", @socket.Addr::parse("10.0.2.15:80"))
+  }
+  let tcp = @socket.Tcp::connect(target)
   defer tcp.close()
   guard tcp.local_addr().ip == @socket.IpAddr(source) else {
     fail("unexpected Rescue source address")
   }
   if route == 8 {
     tcp.write(
-      b"POST /check HTTP/1.1\r\nHost: 10.0.2.15\r\nAccept: application/json\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+      @utf8.encode(
+        "POST /check HTTP/1.1\r\nHost: \{host}\r\nAccept: application/json\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+      ),
     )
   } else {
     let value = if route == 6 {
@@ -76,7 +112,7 @@ async fn rescue_request(
     }
     tcp.write(
       @utf8.encode(
-        "GET \{paths[route]} HTTP/1.1\r\nHost: 10.0.2.15\r\n\{value}\r\n\r\n",
+        "GET \{paths[route]} HTTP/1.1\r\nHost: \{host}\r\n\{value}\r\n\r\n",
       ),
     )
   }

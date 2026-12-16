@@ -1,18 +1,19 @@
 ///|
-/// The recovery subnet has neither a router nor a resolver. Request both
-/// options explicitly so a server advertising either one fails this check.
-fn rescue_lease(get : (String) -> String?) -> String? {
+/// Request both options. Recovery never advertises a router. Only the
+/// named profile supplies one on-link resolver, on both bind and renewal.
+fn rescue_lease(get : (String) -> String?, named~ : Bool) -> (String, String?)? {
+  let resolver = get("dns")
   guard get("interface") == Some("eth0") &&
     get("serverid") == Some("10.0.2.15") &&
     get("subnet") == Some("255.255.255.0") &&
     get("lease") == Some("60") &&
     get("router") is None &&
-    get("dns") is None &&
+    resolver == (if named { Some("10.0.2.15") } else { None }) &&
     get("ip") is Some(ip) &&
     ip is ("10.0.2.32" | "10.0.2.33" | "10.0.2.34" | "10.0.2.35") else {
     return None
   }
-  Some(ip)
+  Some((ip, resolver))
 }
 
 ///|
@@ -21,8 +22,13 @@ fn rescue_lease(get : (String) -> String?) -> String? {
 fn rescue_callback(action : String) -> Unit {
   match action {
     "bound" | "renew" => {
-      let ip = rescue_lease(@env.get_env_var).unwrap_or("invalid")
-      println("lease-event \{action} \{ip}")
+      let named = @env.get_env_var("OPENLEPUS_RESCUE_CLIENT") == Some("dns")
+      let lease = match rescue_lease(@env.get_env_var, named~) {
+        Some((ip, Some(server))) => "\{ip} \{server}"
+        Some((ip, None)) => ip
+        None => "invalid"
+      }
+      println("lease-event \{action} \{lease}")
     }
     "deconfig" | "nak" => println("lease-event \{action}")
     _ => ()
@@ -66,7 +72,7 @@ async fn rescue_network() -> Unit {
       println("wr static 10.0.2.20")
       rescue_console("10.0.2.20", () => fail("no lease"))
     }
-    Some("dhcp") => rescue_dhcp(args)
+    Some("dhcp" | "dns") => rescue_dhcp(args)
     _ => fail("unknown Rescue client mode")
   }
 }
@@ -92,19 +98,19 @@ async fn rescue_dhcp(args : Array[String]) -> Unit {
     }
     defer client.close()
     let ready = @async.Semaphore(1, initial_value=0)
-    let mut ip = ""
+    let mut lease = ""
     let mut pending = false
     group.spawn_bg(() => {
       while child.stdout.text.read_line() is Some(line) {
         guard line.strip_prefix("lease-event ") is Some(event) else { continue }
-        if event == "deconfig" && ip == "" {
+        if event == "deconfig" && lease == "" {
           continue
         }
-        if ip == "" &&
+        if lease == "" &&
           event.strip_prefix("bound ") is Some(value) &&
           value != "invalid" {
-          ip = value.to_owned()
-        } else if pending && event == "renew \{ip}" {
+          lease = value.to_owned()
+        } else if pending && event == "renew \{lease}" {
           pending = false
         } else {
           fail("unexpected DHCP callback \{event}")
@@ -116,9 +122,23 @@ async fn rescue_dhcp(args : Array[String]) -> Unit {
     @async.with_timeout(2000, () => ready.acquire())
     let bound = @async.now() - start
     guard bound < 2000L else { fail("slow DHCP discovery") }
+    let (ip, resolver) = match lease.split_once(" ") {
+      Some((ip, server)) => (ip.to_owned(), Some(server.to_owned()))
+      None => (lease, None)
+    }
+    let named = @env.get_env_var("OPENLEPUS_RESCUE_CLIENT") == Some("dns")
+    guard named == (resolver is Some(_)) else { fail("unexpected DNS lease") }
     address("eth0", ip + "/24")
+    if resolver is Some(server) {
+      guard !@fs.exists("/etc/hosts") else { fail("unexpected hosts file") }
+      @fs.write_text("/etc/resolv.conf", "nameserver \{server}\n")
+    }
     println("wr bound \{ip} \{bound}")
-    rescue_console(ip, () => {
+    if resolver is Some(_) &&
+      @env.get_env_var("OPENLEPUS_DNS_PROBE") == Some("verify") {
+      rescue_transport(ip)
+    }
+    rescue_console(ip, resolver~, () => {
       let sent = @async.now()
       pending = true
       guard client.send(User1) else { fail("lost DHCP client") }

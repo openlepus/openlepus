@@ -218,7 +218,7 @@ Allow at most 4 KiB additional space in each EFI file and U-Boot binary, one 4 K
 
 The standalone `tools/service-probe.sh rescue` run also builds two opt-in variants with `OPENLEPUS_RESCUE_DHCP=1`. The normal diagnostic image still uses only its fixed address. Keep the UDP probe off for DHCP. Use one dedicated virt NIC with MAC `52:54:00:00:03:01` on an isolated Unix stream. Never connect this experiment to an existing LAN or a QEMU user network.
 
-The [firmware test](../tests/e2e/rescue-dhcp.test.mjs) boots the actual EFI application. The server at `10.0.2.15/24` can give out `10.0.2.32` through `10.0.2.35` for up to 60 seconds. No default route or DNS server is advertised. Check the following paths separately.
+The [firmware test](../tests/e2e/rescue-dhcp.test.mjs) boots the actual EFI application. The server at `10.0.2.15/24` can give out `10.0.2.32` through `10.0.2.35` for up to 60 seconds. The DHCP-only profile advertises neither a default route nor a DNS server. Check the following paths separately.
 
 - Replay the [Linux DHCP cases](../tests/e2e/dhcp-cases.mjs) on the recovery link. Exercise three simultaneous renewals and check the two-second exchange budget. Cold boot with no disk and again with damaged read-only media. Verify that neither test starts Linux on the server.
 - An [ARM64 client](../apps/network/rescue_client.mbt) runs udhcpc, checks the options and opens HTTP from its leased address. A [loopback bridge](../tests/e2e/rescue-browser.mjs) carries requests for known diagnostic routes over the client console. Chrome checks both languages, a fresh event and the next heartbeat on the same stream. Keep page and first-event times under three seconds and heartbeat intervals under ten seconds.
@@ -226,6 +226,22 @@ The [firmware test](../tests/e2e/rescue-dhcp.test.mjs) boots the actual EFI appl
 - With DHCP disabled or all four addresses still occupied after disconnect, require a failed lease attempt before explicitly setting `10.0.2.20/24`. Repeat the browser checks. Do not switch to a static address in a lease test.
 
 Compare matched images without instrumentation. Allow an additional 32 KiB each for EFI and U-Boot files and 40 KiB for the loaded PE image. Check the tracked runtime and lwIP heaps independently against 64 KiB each. The adapter reuses the two SNP buffers, adds no static frame or UDP control block and handles at most one incoming frame and one DHCP reply per pass. The installation upload window remains 128 KiB. Use separate disposable media for installation and repair.
+
+### DNS in Web Rescue
+
+The optional `rescue-dhcp-dns` image lets a directly attached client open `http://rescue.test/` without a working system disk. Build with both `OPENLEPUS_RESCUE_DHCP=1` and `OPENLEPUS_RESCUE_DNS=1` on the same isolated link as the DHCP test. The default image and the DHCP-only image retain direct access at `http://10.0.2.15/`. Neither starts DNS.
+
+The firmware offers its address in DHCP option 6 only if the client requests it and both DNS transports started. If either bind fails, it releases the other transport and keeps DHCP and HTTP available. There is no gateway, forwarding, persistent cache or lease import. The single A record has TTL zero. AAAA yields NODATA, missing names under `.test` yield NXDOMAIN and external names receive REFUSED. The server never advertises recursion.
+
+After [building the guests](#build-the-guests), run `tools/service-probe.sh rescue`. It includes the following checks.
+
+- [UDP and TCP](../tests/e2e/rescue-dns.test.mjs) use a private Unix stream. Check the reply source, mixed case, EDNS, the 1,232-byte limit, split and consecutive TCP frames, a third connection and recovery of both occupied slots. Check direct HTTP and UDP while both slots are occupied.
+- [Chrome](../tests/e2e/rescue-name.test.mjs) opens both languages through a loopback proxy restricted to the recovery origin. The [ARM64 client](../apps/network/rescue_http.mbt) resolves the name using only its leased resolver before connecting. It checks the result and sends the name in the HTTP Host header. The host never supplies an address. Verify renewal, a fresh lookup and continued event delivery during a disk scan.
+- [Linux takeover](../tests/e2e/rescue-lease-recovery.test.mjs) checks the Linux readiness name and recovery name before and after a firmware boot with the state disk attached read-only. Verify that each name belongs to its expected system and that Linux restores its own settings and leases.
+
+The [transport adapter](../platform/efi/rescue/dns.c) reserves one UDP control block, one TCP listener and two TCP client slots. A partial frame has two seconds from its first byte. Idle and unacknowledged responses expire after three seconds. A peer can have one outstanding reply. Each pump pass submits at most one TCP answer and handles at most one incoming frame. Replies fit in 512 bytes. The larger synthetic TXT record set in the [codec test](../libs/model/service/dns/firmware_test.mbt) exercises truncation separately.
+
+Compare uninstrumented files with the DHCP-only build. Allow an additional 48 KiB each for EFI and U-Boot files, 64 KiB for the loaded EFI image and 8 KiB for static DNS transport storage. Instrumented images retain the separate 64 KiB runtime and lwIP heap limits, 24 TCP control blocks and the existing HTTP, event and upload budgets.
 
 ### Compare LAN roles
 

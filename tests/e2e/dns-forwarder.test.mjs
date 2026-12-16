@@ -6,36 +6,16 @@ import { createConnection, createServer } from "node:net";
 import { createInterface } from "node:readline";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { A, AAAA, TXT, answer, frame, labels, long, opt, query, rr } from "./dns-wire.mjs";
 
 // Numeric loopback endpoints only. The two resolvers answer exclusively
 // when instructed by the test. Every unexpected query stays observable.
 const host = "127.0.0.1";
 const inflight = 32; // Match the host fixture's configured upstream limit.
-const A = 1, TXT = 16, AAAA = 28, PRIVATE = 65280;
-const word = n => [n >> 8, n & 255];
-const long = n => [...word(n >>> 16), ...word(n & 65535)];
-const labels = name => [...name.split(".").flatMap(s => [s.length,...Buffer.from(s)]), 0];
-const opt = (size, version = 0, code = 0) => [0,0,41,...word(size),code,version,0,0,0,0];
-const rr = (type, data, ttl = 60) => [0xc0,12,...word(type),0,1,...long(ttl),...word(data.length),...data];
+const PRIVATE = 65280;
 const ip = (last, ttl) => rr(A, [192,0,2,last], ttl);
 const soa = ttl => rr(6, [...labels("ns.example"), ...labels("hostmaster.example"),
   ...long(1), ...long(60), ...long(60), ...long(600), ...long(2)], ttl);
-const frame = packet => Buffer.from([...word(packet.length), ...packet]);
-
-let serial = 0;
-function query(name, type = A, extra = []) {
-  return Buffer.from([...word(++serial), 1,0, 0,1, 0,0, 0,0, 0,Number(extra.length > 0),
-    ...labels(name), ...word(type), 0,1, ...extra]);
-}
-
-// The fixture sends only uncompressed questions. Resource records above
-// use pointers to the question to exercise response compression.
-function answer(q, {record = [], authority = [], extra = [], code = 0, tc = false} = {}) {
-  const end = q.indexOf(0, 12) + 5;
-  return Buffer.from([q[0],q[1], tc ? 0x83 : 0x81, 0x80 | code, 0,1, 0,Number(record.length > 0),
-    0,Number(authority.length > 0), 0,Number(extra.length > 0), ...q.subarray(12,end),
-    ...record, ...authority, ...extra]);
-}
 
 function mailbox(label) {
   const events = new EventEmitter(), pending = [];

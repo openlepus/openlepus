@@ -9,11 +9,14 @@ test "the recovery peer accepts only a complete local-only lease" {
   for last in 32..<36 {
     let ip = "10.0.2.\{last}"
     env["ip"] = ip
-    assert_eq(rescue_lease(key => env.get(key)), Some(ip))
+    assert_eq(rescue_lease(key => env.get(key), named=false), Some((ip, None)))
   }
   for field in ["interface", "serverid", "subnet", "lease", "ip"] {
     assert_eq(
-      rescue_lease(key => if key == field { None } else { env.get(key) }),
+      rescue_lease(
+        key => if key == field { None } else { env.get(key) },
+        named=false,
+      ),
       None,
     )
   }
@@ -29,8 +32,34 @@ test "the recovery peer accepts only a complete local-only lease" {
       ("dns", "10.0.2.15"),
     ] {
     assert_eq(
-      rescue_lease(key => if key == field { Some(value) } else { env.get(key) }),
+      rescue_lease(
+        key => if key == field { Some(value) } else { env.get(key) },
+        named=false,
+      ),
       None,
     )
   }
+}
+
+///|
+test "the named peer requires a single DHCP resolver on the Rescue interface" {
+  let env = {
+    "interface": "eth0",
+    "serverid": "10.0.2.15",
+    "subnet": "255.255.255.0",
+    "lease": "60",
+    "ip": "10.0.2.32",
+  }
+  fn current() -> (String, String?)? {
+    rescue_lease(key => env.get(key), named=true)
+  }
+  assert_eq(current(), None)
+  for dns in ["", "10.0.2.2", "10.0.2.15 10.0.2.1", "10.0.2.15 10.0.2.15"] {
+    env["dns"] = dns
+    assert_eq(current(), None)
+  }
+  env["dns"] = "10.0.2.15"
+  assert_eq(current(), Some(("10.0.2.32", Some("10.0.2.15"))))
+  env["router"] = "10.0.2.15"
+  assert_eq(current(), None)
 }

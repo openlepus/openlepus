@@ -10,6 +10,9 @@ export async function withRescuePeer(t, dir, mode, check) {
   const ready = new Promise(resolve => { connected = resolve; });
   const failed = new Promise((_, reject) => { fail = reject; });
   const channels = new Map();
+  const named = mode === "dns";
+  const resolved = new Set();
+  let slowest = 0;
   let issued = 0, address, renewal;
   const vm = boot(t, dir, "rescue-client", [["lan", "03:02"]], undefined, {
     radios:0, rescueMode:mode,
@@ -26,11 +29,12 @@ export async function withRescuePeer(t, dir, mode, check) {
   function receive(line) {
     if (line.startsWith("wr bound ") || line.startsWith("wr static ")) {
       assert.equal(address, undefined, "client restarted");
-      if (mode === "dhcp") {
+      if (mode === "dhcp" || named) {
         const [, ip, ms] = /^wr bound (10\.0\.2\.3[2-5]) (\d+)$/.exec(line) || [];
         assert(Number(ms) < 2000, line);
         address = ip;
-        t.diagnostic("DHCP " + ip + " from 10.0.2.15/24, 60 s, no router or DNS, bound in " + ms + " ms");
+        const options = named ? "no router, DNS 10.0.2.15" : "no router or DNS";
+        t.diagnostic("DHCP " + ip + " from 10.0.2.15/24, 60 s, " + options + ", bound in " + ms + " ms");
       } else {
         assert.equal(line, "wr static 10.0.2.20");
         address = "10.0.2.20";
@@ -39,9 +43,21 @@ export async function withRescuePeer(t, dir, mode, check) {
       connected();
       return;
     }
+    // A successful request must have its own lookup, including the
+    // post-renewal lookup while a read-only disk scan is still in flight.
+    if (line.startsWith("wr resolved ")) {
+      const [, key, ms] = /^wr resolved (\d+) 10\.0\.2\.15 10\.0\.2\.15 (\d+)$/.exec(line) || [];
+      const id = Number(key);
+      assert(named && !resolved.has(id) && Number(ms) < 2000, line);
+      assert(channels.has(id) || renewal?.id === id, line);
+      resolved.add(id);
+      slowest = Math.max(slowest, Number(ms));
+      return;
+    }
     if (line.startsWith("wr renewed ")) {
       const [, id, ip, ms] = /^wr renewed (\d+) (\S+) (\d+)$/.exec(line) || [];
       assert(renewal && renewal.id === Number(id) && ip === address && Number(ms) < 2000, line);
+      if (named) assert(resolved.has(renewal.id), "missing DNS lookup after renewal");
       t.diagnostic("Renewed " + ip + " in " + ms + " ms");
       renewal.resolve();
       renewal = undefined;
@@ -52,8 +68,10 @@ export async function withRescuePeer(t, dir, mode, check) {
     const id = Number(match[1] || match[3]);
     assert(channels.has(id), "unknown Rescue channel " + id);
     const sink = channels.get(id);
-    if (match[2]) sink?.write(Buffer.from(match[2], "hex"));
-    else {
+    if (match[2]) {
+      if (named) assert(resolved.has(id), "missing DNS lookup before HTTP");
+      sink?.write(Buffer.from(match[2], "hex"));
+    } else {
       channels.delete(id);
       sink?.end();
     }
@@ -86,7 +104,7 @@ export async function withRescuePeer(t, dir, mode, check) {
       return true;
     },
     async renew() {
-      assert(mode === "dhcp" && !renewal);
+      assert((mode === "dhcp" || named) && !renewal);
       const id = ++issued;
       const acknowledgement = new Promise(resolve => { renewal = {id, resolve}; });
       send(id, 7);
@@ -97,6 +115,11 @@ export async function withRescuePeer(t, dir, mode, check) {
   try {
     await Promise.race([ready, failed]);
     await check(peer);
+    if (named) {
+      assert(resolved.size > 0);
+      t.diagnostic("rescue.test via the leased resolver, " + resolved.size +
+        " client lookups, slowest " + slowest + " ms");
+    }
   } finally {
     clearTimeout(timer);
     channels.clear();

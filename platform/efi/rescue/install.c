@@ -5,6 +5,9 @@
 extern unsigned char *media_read(unsigned, unsigned);
 extern int media_writable(void);
 extern int media_write(unsigned, unsigned, const unsigned char *);
+#ifdef OPENLEPUS_RESCUE_DNS
+extern void pump_network(void);
+#endif
 #include <mbedtls/sha256.h>
 void mbedtls_platform_zeroize(void *p, size_t n) {
   volatile unsigned char *v = p;
@@ -80,6 +83,11 @@ static int prepare_target(int action, unsigned prefix, unsigned payload) {
     int resume = !memcmp(journal, receipt, 512);
     unsigned next = 0;
     for (unsigned pos = 0; pos < END; pos += CHUNK) {
+#ifdef OPENLEPUS_RESCUE_DNS
+      // Service the link between reads without dispatching another HTTP request.
+      if (pos % (8 * CHUNK) == 0)
+        pump_network();
+#endif
       const unsigned char *p = media_read(pos, CHUNK);
       if (!p) return -1;
       unsigned j = 0;
@@ -141,6 +149,9 @@ int stream_check(unsigned sector, unsigned bytes, const unsigned char *expected_
   int result = -1;
   if (mbedtls_sha256_starts(&ctx, 0)) goto out;
   while (bytes) {
+#ifdef OPENLEPUS_RESCUE_DNS
+    pump_network();
+#endif
     unsigned n = bytes < CHUNK * 512 ? bytes : CHUNK * 512;
     unsigned count = (n + 511) / 512;
     const unsigned char *data = media_read(slot + sector, count);

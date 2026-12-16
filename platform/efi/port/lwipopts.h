@@ -2,13 +2,17 @@
 #define LWIP_SOCKET 0
 #define LWIP_NETCONN 0
 #define LWIP_IPV6 0
-#ifdef OPENLEPUS_RESCUE_PROBE
+#if defined(OPENLEPUS_RESCUE_PROBE) || defined(OPENLEPUS_RESCUE_DNS)
 #define LWIP_UDP 1
 #define MEMP_NUM_UDP_PCB 1
 #else
 #define LWIP_UDP 0
 #endif
 #define LWIP_DNS 0
+#ifdef OPENLEPUS_RESCUE_DNS
+// Limit pending handshakes independently of accepted DNS connections.
+#define TCP_LISTEN_BACKLOG 1
+#endif
 #define LWIP_ICMP 0
 #ifdef OPENLEPUS_RESCUE_METRICS
 #define LWIP_STATS 1

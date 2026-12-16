@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . tools/lib/build-dir.sh
-unset OPENLEPUS_UBOOT OPENLEPUS_EFI OPENLEPUS_SERVICES OPENLEPUS_RESCUE_DHCP
+unset OPENLEPUS_UBOOT OPENLEPUS_EFI OPENLEPUS_SERVICES OPENLEPUS_RESCUE_DHCP OPENLEPUS_RESCUE_DNS
 export OPENLEPUS_PROBE_TARGET=${1:-}
 case "$OPENLEPUS_PROBE_TARGET" in
   linux|rescue) args=() ;;
@@ -27,4 +27,10 @@ if [[ $1 == rescue ]]; then
   PATH="$build_dir/qemu/bin:$PATH" node --test tests/e2e/rescue-dhcp.test.mjs
   OPENLEPUS_SERVICES=dhcp PATH="$build_dir/qemu/bin:$PATH" \
     node --test tests/e2e/rescue-lease-recovery.test.mjs
+  for metrics in 0 1; do
+    OPENLEPUS_RESCUE_METRICS=$metrics OPENLEPUS_RESCUE_PROBE=0 \
+      OPENLEPUS_RESCUE_DHCP=1 OPENLEPUS_RESCUE_DNS=1 tools/rescue.sh
+  done
+  OPENLEPUS_SERVICES=native PATH="$build_dir/qemu/bin:$PATH" \
+    node --test --test-concurrency=1 tests/e2e/rescue-{dns,name,lease-recovery}.test.mjs
 fi
