@@ -177,6 +177,7 @@ async fn main {
       ("network/dns", "dns", "dns"),
       ("network/family", "family", "net"),
       ("network/single", "single", "single"),
+      ("network/providers", "providers", "providers"),
       ("manager/system", "system", "manager"),
     ]
   } else if guest {
@@ -186,6 +187,7 @@ async fn main {
       ("manager/guest", "guest", "guest"),
       ("network/lab", "lab", "lab"),
       ("network/device", "device", "network"),
+      ("network/dhcpd", "dhcpd", "lepus-dhcp"),
     ]
   } else {
     [("manager/fixture", "fixture", "router")]

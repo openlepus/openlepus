@@ -1,0 +1,9 @@
+import {
+  "moonbitlang/core/env",
+  "openlepus/manager/worker",
+  "openlepus/network",
+  "openlepus/network/internal/dhcpd",
+  "openlepus/services/linux/roles",
+}
+
+pkgtype(kind: "executable")

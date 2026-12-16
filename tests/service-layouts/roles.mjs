@@ -21,7 +21,14 @@ function fields(line) {
 const roles = ["init","network","manager","dhcp","dns"];
 
 export async function snapshot(router, plan, disabled = false) {
-  const expected = disabled ? roles.filter(name => name !== "dhcp") : roles;
+  const provider = plan.roles.dhcp.fixture === false;
+  if (provider) {
+    assert.equal(plan.layout, "single");
+    assert.equal(plan.roles.dhcp.parent, "network");
+    assert.equal(plan.roles.dns, undefined);
+    assert(!disabled);
+  }
+  const expected = roles.filter(name => !(disabled && name === "dhcp") && !(provider && name === "dns"));
   const end = performance.now() + 18000;
   while (performance.now() < end) {
     const children = {};
@@ -46,7 +53,7 @@ export async function snapshot(router, plan, disabled = false) {
         const spec = plan.roles[name];
         assert.equal(current.exe, spec.path);
         assert.equal(current.ppid, spec.parent ? children[spec.parent].pid : 0);
-        const uid = {dhcp:65532, dns:65533}[name] ?? 0;
+        const uid = provider ? 0 : {dhcp:65532, dns:65533}[name] ?? 0;
         assert.equal(current.uid, uid);
         assert.equal(current.gid, uid);
         assert.equal(current.nnp, name === "init" ? 0 : 1);

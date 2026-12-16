@@ -1,0 +1,15 @@
+///|
+/// Real workers share the service ELF with the controller and the manager.
+/// Each process enters one role. The synthetic profiles remain separate builds.
+async fn main {
+  match @roles.enter_provider([Network, Manager, Dhcp]) {
+    Callback(event) => @network.wan_callback(event)
+    Service(spec) =>
+      match spec.role {
+        Network => @network.run_controller(_ => ())
+        Manager => @worker.run()
+        Dhcp => @dhcpd.run(@env.args()[1:].to_owned())
+        Dns => fail("DNS provider disabled")
+      }
+  }
+}

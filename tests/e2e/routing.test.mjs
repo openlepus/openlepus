@@ -215,6 +215,10 @@ test("wired device archive excludes peer programs, radio tools and test identiti
   }
   const lab = await archive("admin/router");
   const wired = await archive("wired/router");
+  const candidate = await archive("dhcp");
+  assert.deepEqual(candidate.files, ["usr/sbin/lepus-dhcp"]);
+  assert(!wired.files.includes(candidate.files[0]) && !lab.files.includes(candidate.files[0]));
+  assert(candidate.input.includes(await readFile(buildPath("aarch64/lepus-dhcp"))));
   const identity = await archive("wired/identity");
   assert.deepEqual(identity.files.sort(), ["etc/admin.crt", "etc/admin.key", "etc/admin.users"]);
   const bootImage = await readFile(buildPath("wired/boot.cpio"));
@@ -233,7 +237,7 @@ test("wired device archive excludes peer programs, radio tools and test identiti
   for (const [dev, fixture, markers] of [
     ["device-init", "init", [...labControls, "init: commands status restart reboot poweroff"]],
     ["network", "lab", [...labControls, "OPENLEPUS_TRIAL", "OPENLEPUS_FORWARDING",
-      "dhcp-status", "stop-lan-dhcp", "stop-radio-dhcp", "owner: pids lan-dhcp=",
+      "dhcp-status", "stop-lan-dhcp", "stop-radio-dhcp", "owner: pids lan-dhcp=", "owner: lan-pss-kib ",
       "52:54:00:00:01:01", "origin.test", "transfer.example.com", "wlan1", "relay ready", "wpa_supplicant", "/run/wifi/ap.conf"]],
   ]) {
     const device = await readFile(buildPath("aarch64", dev));
@@ -613,6 +617,8 @@ async function checkForms(page, en) {
       "外网、局域网和无线子网不能重叠", "WAN, LAN and wireless subnets must not overlap."],
     [{resolver:settings.lan}, "resolver_invalid",
       "请使用可通过外网访问的上游 DNS 地址", "Use an upstream DNS address reachable through the WAN."],
+    [{lan:"10.42.0.254", first:settings.lan, last:settings.lan}, "pool_conflict",
+      "地址池不能包含管理地址", "The DHCP pool cannot include the management address."],
     [{lan:client.address, first:"10.42.0.20", last:"10.42.0.29"}, "lease_conflict",
       "管理地址与已分配的租约冲突", "The management address conflicts with an active lease."],
   ]) {

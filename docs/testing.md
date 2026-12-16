@@ -210,11 +210,16 @@ Allow at most 4 KiB additional space in each EFI file and U-Boot binary, one 4 K
 
 ### Compare LAN roles
 
-After [building the guests](#build-the-guests), run the standard routing suite for the combined default. Repeat the provider cases on the same Linux images with separate [DHCP and DNS workers](service-providers.md).
+After [building the guests](#build-the-guests), run the standard routing suite for the combined default. Compare the [provider profiles](service-providers.md) with independent clients. The [four-address fixture](../tests/e2e/dhcp-cases.mjs) uses a private QEMU link, a fresh disk and a single DHCP server. Measure from DISCOVER through ACK and successful ARP. The [controller cases](../tests/e2e/controller.mjs) sample the LAN providers' proportional set size (PSS) at the first verified lease and local DNS readiness. Count a shared process only once.
 
 ```sh
-OPENLEPUS_SERVICES=split OPENLEPUS_TEST_MODE=quick \
-  node --test --test-name-pattern='WAN DHCP|interrupted network|service readiness|wired device' tests/e2e/routing.test.mjs
+for profile in combined split dhcp; do
+  OPENLEPUS_SERVICES=$profile node --test tests/e2e/dhcp.test.mjs
+done
+for profile in split dhcp; do
+  OPENLEPUS_SERVICES=$profile OPENLEPUS_TEST_MODE=quick \
+    node --test --test-name-pattern='WAN DHCP|interrupted network|service readiness|wired device' tests/e2e/routing.test.mjs
+done
 ```
 
 Omit `OPENLEPUS_TEST_MODE` for normal deadlines. The direct wired router always uses 30 seconds. The setting affects only the lab router and the direct wired test command line. It does not change the independent clients or installed firmware.

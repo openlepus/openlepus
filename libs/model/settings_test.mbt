@@ -88,6 +88,23 @@ test "pool bounds and conflicts follow the full prefix across octets" {
 }
 
 ///|
+test "a trial cannot lease the management address needed for rollback" {
+  let initial = @model.Settings::initial()
+  let candidate = {
+    ..initial,
+    lan: "10.42.0.254",
+    first: initial.lan,
+    last: initial.lan,
+  }
+  assert_eq(candidate.problem(), None)
+  assert_eq(
+    candidate.problem(rollback_lan=Some(initial.lan)),
+    Some(PoolConflict),
+  )
+  assert_eq(candidate.problem(rollback_lan=Some(candidate.lan)), None)
+}
+
+///|
 test "nested or identical networks conflict and adjacent networks remain usable" {
   let s = routed_plan()
   for prefix in [24, 26, 30] {

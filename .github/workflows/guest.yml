@@ -85,9 +85,9 @@ jobs:
           if [[ "$KERNEL_HIT" != true ]]; then
             suites='["all","rescue"]'
           elif [[ "$extended_efi" == true ]]; then
-            suites='["network","services","layouts","supervision","efi","boot","media","install","rescue"]'
+            suites='["network","services","dhcp","layouts","supervision","efi","boot","media","install","rescue"]'
           else
-            suites='["network","services","layouts","supervision","boot","media","install","rescue"]'
+            suites='["network","services","dhcp","layouts","supervision","boot","media","install","rescue"]'
           fi
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           echo "extended_efi=$extended_efi" >> "$GITHUB_OUTPUT"
@@ -116,6 +116,7 @@ jobs:
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/guest
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/lab
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/network
+            ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/lepus-dhcp
             ${{ env.OPENLEPUS_BUILD_DIR }}/wasm-gc/release/build/openlepus/dashboard/dashboard.wasm
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/*.html
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/style.css
@@ -149,7 +150,7 @@ jobs:
       - name: Prepare build tools for this suite
         run: |
           packages=()
-          if [[ "$SUITE" == network || "$SUITE" == services || "$SUITE" == layouts || "$SUITE" == supervision || "$SUITE" == all ]]; then packages+=(cpio); fi
+          if [[ "$SUITE" == network || "$SUITE" == services || "$SUITE" == dhcp || "$SUITE" == layouts || "$SUITE" == supervision || "$SUITE" == all ]]; then packages+=(cpio); fi
           case "$SUITE" in
             network)
               if [[ "$EXTENDED_EFI" != true ]]; then packages+=(mtools fdisk qemu-efi-aarch64 unzip); fi ;;
@@ -244,7 +245,7 @@ jobs:
         run: tools/lab.sh
       - name: Identify the U-Boot C toolchain
         id: uboot
-        if: matrix.suite != 'network' && matrix.suite != 'services' && matrix.suite != 'layouts' && matrix.suite != 'supervision' && matrix.suite != 'efi'
+        if: matrix.suite != 'network' && matrix.suite != 'services' && matrix.suite != 'dhcp' && matrix.suite != 'layouts' && matrix.suite != 'supervision' && matrix.suite != 'efi'
         run: |
           echo "compiler=$(aarch64-linux-gnu-gcc -dumpfullversion)" >> "$GITHUB_OUTPUT"
           echo "OPENLEPUS_UBOOT_CCACHE=$RUNNER_TEMP/uboot-ccache" >> "$GITHUB_ENV"
@@ -269,14 +270,24 @@ jobs:
             quick) tools/system-tests.sh --quick ;;
             *) exit 1 ;;
           esac
-      - name: Verify independent LAN services on the same Linux images
-        if: matrix.suite == 'services' || matrix.suite == 'all'
-        env:
-          OPENLEPUS_SERVICES: split
+      - name: Verify independent LAN services and real client leases
+        if: matrix.suite == 'services' || matrix.suite == 'dhcp' || matrix.suite == 'all'
         run: |
           export PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
           if [[ "$MODE" == quick ]]; then export OPENLEPUS_TEST_MODE=quick; fi
-          node --test --test-name-pattern='WAN DHCP|interrupted network|service readiness|wired device' tests/e2e/routing.test.mjs
+          case "$SUITE" in
+            services) profiles=(split) ;;
+            dhcp) profiles=(dhcp) ;;
+            all) profiles=(split dhcp) ;;
+          esac
+          if [[ "$SUITE" != dhcp ]]; then
+            OPENLEPUS_SERVICES=combined node --test tests/e2e/dhcp.test.mjs
+          fi
+          for profile in "${profiles[@]}"; do
+            export OPENLEPUS_SERVICES=$profile
+            node --test tests/e2e/dhcp.test.mjs
+            node --test --test-name-pattern='WAN DHCP|interrupted network|service readiness|wired device' tests/e2e/routing.test.mjs
+          done
       - name: Exercise the portable service on ARM64 Linux
         if: matrix.suite == 'services' || matrix.suite == 'all'
         run: tools/service-probe.sh linux
@@ -287,6 +298,9 @@ jobs:
           moon run tools/arm64.mbtx -- "$(command -v moon)" layouts
           node tests/service-layouts/prepare.mjs
           node --test tests/service-layouts/archives.test.mjs
+          if [[ "$SUITE" != supervision ]]; then
+            OPENLEPUS_SERVICES=dhcp node --test tests/service-layouts/providers.test.mjs
+          fi
           bash tests/service-layouts/sizes.sh
           case "$SUITE" in
             layouts) plans=(separate family single) ;;

@@ -47,6 +47,46 @@ async test "empty, unreadable and retained wired lease tables have different evi
   assert_eq(leases[1].name, "")
   assert_eq(leases[1].lifetime(epoch), Unlimited)
   assert_eq(leases[2].lifetime(epoch), Unknown)
+  @fs.write_text(
+    path, "100 02:00:00:00:00:ab 10.42.0.100 peer 0102 70656572 99\n#declined 10.42.0.101 600\n#held 10.42.0.102 900\n",
+  )
+  let (active, now) = state.lease_table()
+  assert_true(now is Some(_))
+  assert_eq(active, [
+    {
+      expires: "100",
+      mac: "02:00:00:00:00:ab",
+      address: "10.42.0.100",
+      name: "peer",
+    },
+  ])
+}
+
+///|
+test "management admission includes old addresses and quarantines through the final second" {
+  let plan = @model.Settings::initial()
+  for
+    line in [
+      "#declined 10.42.0.1 600", "#held 10.42.0.1 600", "1 02:00:00:00:00:ab 10.42.0.1 peer 0102 70656572 600",
+    ] {
+    assert_true(conflicts(plan, [line], 599UL, 1000UL))
+    assert_true(conflicts(plan, [line], 600UL, 1000UL))
+    assert_false(conflicts(plan, [line], 601UL, 0UL))
+    assert_false(conflicts({ ..plan, lan: "10.42.0.2", }, [line], 599UL, 0UL))
+  }
+  let lease = ["100 02:00:00:00:00:ab 10.42.0.1 peer *"]
+  assert_true(conflicts(plan, lease, 601UL, 99UL))
+  assert_false(conflicts(plan, lease, 601UL, 101UL))
+  for
+    line in [
+      "#held 10.42.0.1", "#held 10.42.0.1 broken", "#held 10.42.0.1 600 extra extra extra 0",
+    ] {
+    try conflicts(plan, [line], 1UL, 1UL) catch {
+      _ => ()
+    } noraise {
+      _ => fail("admitted an incomplete address hold")
+    }
+  }
 }
 
 ///|

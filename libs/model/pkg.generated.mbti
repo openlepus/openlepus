@@ -277,7 +277,7 @@ pub fn Settings::initial_uplink(Self) -> Uplink
 pub fn Settings::lease(Self, IPv4Interface, gateway~ : String, resolver~ : String, expires_at~ : UInt64, wireless~ : IPv4Interface?) -> Uplink?
 pub fn Settings::lease_conflict(Self, Array[Lease], UInt64?) -> Bool
 pub fn Settings::port(Self, InterfaceRole) -> IPv4Interface
-pub fn Settings::problem(Self, wireless? : IPv4Interface?) -> SettingsProblem?
+pub fn Settings::problem(Self, wireless? : IPv4Interface?, rollback_lan? : String?) -> SettingsProblem?
 pub impl @json.FromJson for Settings
 
 #derive(Eq, @debug.Debug)

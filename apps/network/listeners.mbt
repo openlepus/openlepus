@@ -2,7 +2,7 @@
 fn service_layout(
   option~ : String? = @env.get_env_var("OPENLEPUS_SERVICES"),
 ) -> @service.Layout {
-  if option == Some("split") {
+  if option is Some("split" | "dhcp") {
     Split
   } else {
     Combined
@@ -14,8 +14,10 @@ fn daemon(
   subnet : @service.Subnet,
   role : @service.Role,
   layout : @service.Layout,
+  option~ : String? = @env.get_env_var("OPENLEPUS_SERVICES"),
 ) -> Daemon {
   match (subnet, role, layout) {
+    (Lan, Dhcp, Split) if option == Some("dhcp") => NativeDhcp
     (Lan, Dhcp, Split) => LanDhcp
     (Radio, Dhcp, Split) => RadioDhcp
     (Lan, _, _) => LanDns
@@ -32,6 +34,7 @@ priv struct Listeners {
   dns : @service.Runtime[(@service.Subnet, @service.Role), @model.Condition]
   dhcp : @service.Runtime[(@service.Subnet, @service.Role), @model.Condition]
   mut writing : Bool
+  mut group : @async.TaskGroup?
 }
 
 ///|
@@ -43,6 +46,7 @@ fn Listeners::new(
     subnet,
     layout,
     writing: false,
+    group: None,
     dns: @service.Runtime::new((subnet, @service.Dns), accepts=_ => true).unwrap(),
     dhcp: @service.Runtime::new((subnet, @service.Dhcp), accepts=_ => true).unwrap(),
   }
@@ -175,7 +179,12 @@ async fn Listeners::launch(
   self.start(
     repair~,
     launch=role => {
-      start_dns(args(role))
+      if self.worker(role) is NativeDhcp {
+        guard self.group is Some(group) else { fail("no DHCP owner") }
+        start_dhcp(group, args(role))
+      } else {
+        start_dns(args(role))
+      }
       guard self.worker(role).pid() is Some(_) else {
         fail("listener did not start")
       }

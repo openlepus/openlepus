@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, X509Certificate } from "node:crypto";
 import { on, once } from "node:events";
-import { existsSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, readFileSync } from "node:fs";
 import { appendFile, readFile } from "node:fs/promises";
 import { request } from "node:https";
 import { createInterface } from "node:readline";
@@ -16,7 +16,7 @@ export const direct = process.env.OPENLEPUS_UBOOT;
 assert(!(direct && efiFirmware));
 export const firmware = direct || efiFirmware;
 export const servicesProfile = process.env.OPENLEPUS_SERVICES || "combined";
-assert(["combined", "split"].includes(servicesProfile));
+assert(["combined", "split", "dhcp"].includes(servicesProfile));
 assert(!firmware || servicesProfile === "combined", "Installed firmware uses its built-in profile");
 export const images = buildPath(direct ? "direct" : "efi");
 export const browserInstall = direct && process.env.OPENLEPUS_BROWSER_INSTALL;
@@ -48,7 +48,9 @@ async function reportStartup(phases, wired) {
 export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cpus = routerCpus, forwarding, onLine, wired, uplink, probePeer} = {}) {
   const onboard = role === "router" && firmware;
   if (wired) assert(role === "router" && !firmware && (!forwarding || (wired.layout && port === undefined)));
-  if (wired?.layout) {
+  if (wired?.layout === "providers") {
+    assert.equal(servicesProfile, "dhcp");
+  } else if (wired?.layout) {
     assert(layouts.includes(wired.layout));
     assert.equal(servicesProfile, "combined");
   }
@@ -72,6 +74,13 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
   // command line unchanged for peers and for the default provider.
   if (!onboard && role === "router" && servicesProfile !== "combined") {
     args[args.indexOf("-append") + 1] += " OPENLEPUS_SERVICES=" + servicesProfile;
+    if (servicesProfile === "dhcp" && !wired?.layout) {
+      const index = args.indexOf("-initrd") + 1;
+      const image = dir + "/dhcp.cpio";
+      copyFileSync(args[index], image);
+      appendFileSync(image, readFileSync(buildPath("dhcp.cpio")));
+      args[index] = image;
+    }
   }
   if (role === "probe-server" || role === "probe-client") {
     assert(!forwarding && !rescuePort && port === undefined && links.length === 1);
@@ -101,7 +110,7 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
     if (onboard && !existsSync(disk)) execFileSync("cp", ["--sparse=always", images+"/factory.img", disk]);
     const readOnly = wired?.stateDisk === "read-only";
     if (!onboard) {
-      const seed = readOnly ? ["-d", dir + "/seed"] : [];
+      const seed = readOnly || wired?.seed ? ["-d", dir + "/seed"] : [];
       execFileSync("mkfs.ext4", ["-q", "-F", ...seed, disk, "24M"]);
     }
     const mode = readOnly ? ",readonly=on" : "";

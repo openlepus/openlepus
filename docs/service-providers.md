@@ -1,6 +1,14 @@
 # Linux network service providers
 
-The supported configuration runs one dnsmasq instance per subnet. The split profile runs one DNS worker and one DHCP worker per subnet from the same executable. Use [the isolated service tests](testing.md#service-targets) to compare these configurations. Both use the [same Linux startup](architecture.md#router-startup), network settings, executable paths and initramfs.
+The supported configuration runs one dnsmasq instance per subnet. Use the [isolated service tests](testing.md#compare-lan-roles) to vary the providers with the same [Linux startup](architecture.md#router-startup) and network settings.
+
+| `OPENLEPUS_SERVICES` | Wired DHCP | Wired DNS | Simulated radio |
+| --- | --- | --- | --- |
+| Unset or `combined` | Shared dnsmasq | Shared dnsmasq | One dnsmasq |
+| `split` | DHCP-only dnsmasq | DNS-only dnsmasq | Separate dnsmasq workers |
+| `dhcp` | MoonBit worker | DNS-only dnsmasq | Separate dnsmasq workers |
+
+The third row is an experiment. The [shared wired image](service-management.md#shared-service-executable-with-real-lan-dhcp) runs three roles from one executable. The matched provider tests append a standalone worker archive only to a disposable direct-boot router. Neither the public wired root nor installed firmware carries that worker. The six synthetic [launch layout controls](service-management.md#plan-d-experiment) use combined dnsmasq.
 
 ## What a role owns
 
@@ -19,6 +27,26 @@ The [portable service contract](../libs/model/service/listener.mbt) identifies e
 At most two launchers run in sequence per subnet. Each has 1.5 s to start and confirm ownership. A failed or cancelled launch waits for cleanup of that batch, bounded by 6 s. A repair targets only missing workers and leaves a healthy peer running. The two stop operations can proceed concurrently.
 
 The local TXT transaction tests DNS on the specified interface. In the split profile, a live DHCP process is an ownership check only. Verify a usable lease and the returned options from a separate client on that subnet. Keep upstream reachability, station association, DNS readiness and address assignment as separate observations.
+
+## MoonBit LAN DHCP
+
+The [lease engine](../libs/model/service/dhcp/) accepts a scope, a bounded store, an explicit pool and monotonic seconds. Use one store per attached link. A replacement fences the previous handle before it can commit another grant. Only active leases and quarantines survive a change of generation. A disconnected client can still hold a lease. Pool counts distinguish offers, bindings, quarantines and available slots. The last 32 changes accompany the snapshot. Take a new snapshot when the generation changes or the revision sequence has a gap.
+
+The [Linux worker](../apps/network/internal/dhcpd/) uses one foreground process on the wired LAN. The controller supplies the device and the already validated range. Startup requires the exclusive LAN lock, interface-bound UDP port 67, a send-only Ethernet transport and a valid lease table. The controller waits for a ready byte and verifies the child's PID. On a pool change it stops the old worker and checks address conflicts again before installing the new plan. A DHCP-only repair leaves the DNS worker running.
+
+One cancellable UDP receive, one transition, one atomic publication and at most one nonblocking reply run in order. A lost datagram can be retried. An oversized or malformed request receives no answer. MoonBit owns the lock, readiness notification and [IPv4 and UDP framing](../apps/network/internal/dhcpd/datagram.mbt), including the IPv4 header checksum.
+
+The async UDP listener binds before exposing its descriptor. The [MoonBit Linux adapter](../apps/network/internal/dhcpd/link.mbt) uses libc FFI to [restrict ingress to the LAN](https://man7.org/linux/man-pages/man7/socket.7.html) and discard datagrams queued during binding. Its send-only [packet socket](https://man7.org/linux/man-pages/man7/packet.7.html) can deliver unicast directly to the client MAC before the client can answer ARP. This prototype needs privileged Linux socket access. It leaves the neighbour table unchanged.
+
+The worker owns both descriptors. Each FFI call borrows its buffers until it returns. The adapter targets Linux x86-64 and little-endian ARM64. Its [layout test](../apps/network/internal/dhcpd/link_wbtest.mbt) checks the 20-byte `sockaddr_ll` against a fixed vector, including native byte order for the interface index and network byte order for the EtherType. Check the target headers for socket flags, type widths and field offsets before adding another ABI.
+
+The Linux store holds at most 4,096 rows including valid addresses outside the current range. Offers last 60 seconds. An eight-second minimum and one-hour maximum apply to requested leases. A matching DECLINE blocks the address for 600 seconds. The worker atomically replaces `/run/leases` before acknowledging an allocation. The first four columns expose expiry, MAC, address and display name. Private fields retain the exact identifier, hostname and boot-relative deadline. Quarantines have no client row. A malformed table prevents a new worker from serving. Replacing the manager leaves the worker and its state intact.
+
+An address remains occupied through its final boot-clock second. Rounding down a request timestamp must never let another client take over early. A delayed shorter renewal cannot reduce an existing commitment. If a client moves to another pool, it might miss the ACK for its new address. Keep the old address unavailable until its original deadline, even across worker replacement and rollback. This hold consumes a table slot without adding a second visible lease or reporting a conflict.
+
+A trial pool must exclude both the proposed and the rollback management address. Check live leases, held addresses and quarantines before admission and again after the old worker stops.
+
+This store lasts one boot. For a controlled comparison use new disposable media and end the previous clients' leases before returning to the default. Omit the selector and boot the ordinary image. Never share this table with dnsmasq. Persistent recovery, reservations and a live handoff need separate qualification. The portable recovery scope starts empty and rejects imported bindings. The standard Web Rescue image still uses its fixed address.
 
 ## Linux provider interfaces
 

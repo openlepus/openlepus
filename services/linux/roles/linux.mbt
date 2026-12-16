@@ -33,6 +33,9 @@ extern "C" fn acquire(path : Bytes) -> Int32 = "lepus_role_lock"
 extern "C" fn restricted_root() -> Bool = "lepus_restricted_root"
 
 ///|
+extern "C" fn follow_controller(parent : Int32) -> Bool = "lepus_follow_controller"
+
+///|
 extern "C" fn restrict_fixture(
   uid : Int32,
   gid : Int32,

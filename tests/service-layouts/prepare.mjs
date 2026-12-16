@@ -29,10 +29,13 @@ function archive(out, name, lines) {
   return read(file);
 }
 
-for (const layout of layouts) {
-  const roles = controls[layout.split("-")[0]];
+for (const profile of [...layouts, "providers"]) {
+  const real = profile === "providers";
+  const layout = real ? "single" : profile;
+  const roles = real ? {network:"providers", manager:"providers", dhcp:"providers"} :
+    controls[layout.split("-")[0]];
   const direct = layout.endsWith("-init");
-  const out = buildPath("layouts", layout);
+  const out = buildPath("layouts", profile);
   mkdirSync(out, {recursive:true});
   write(out + "/layout", layout + "\n");
   const entries = [...common,
@@ -42,17 +45,22 @@ for (const layout of layouts) {
   const installed = new Set(["/init"]);
   for (const [role, binary] of Object.entries({init:"init", ...roles})) {
     const name = binary === "system" ? "manager" : binary;
-    const path = role === "init" ? "/init" : binary === "single" ? "/sbin/lepus" : "/sbin/lepus-" + binary;
+    const path = role === "init" ? "/init" : real || binary === "single" ? "/sbin/lepus" : "/sbin/lepus-" + binary;
     if (!installed.has(path)) {
       entries.push("file " + path + " ${ROLE_ELFS}/" + name + " 0755 0 0");
       installed.add(path);
     }
-    const fixture = ["dhcp","dns"].includes(role);
+    const worker = ["dhcp","dns"].includes(role);
     manifest[role] = {
       path, argv:role === "init" ? [path] : [path, role],
-      parent:fixture && !direct ? "network" : role === "init" ? null : "init",
-      fixture, sha256:hash(read(programs + "/" + name)),
+      parent:worker && !direct ? "network" : role === "init" ? null : "init",
+      fixture:worker && !real, sha256:hash(read(programs + "/" + name)),
     };
+  }
+  if (real) {
+    // The worker's runtime configuration follows its two dispatch arguments.
+    manifest.dhcp.argv.push("--pid-file=/run/dhcp.pid", "eth0", "10.42.0.1",
+      "255.255.255.0", "10.42.0.100", "10.42.0.150");
   }
   const root = archive(out, "root", entries);
   const observer = archive(out, "observer", ["file /observer ${ROLE_ELFS}/observer 0755 0 0"]);

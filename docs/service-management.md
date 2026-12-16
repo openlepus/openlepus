@@ -8,6 +8,18 @@ The ordinary wired image runs an independent `/init`, `/network` and `/router`. 
 
 [Pre-boot Web Rescue](architecture.md#service-targets) owns its own event pump. It can use a portable service core with explicit time, state and transport capabilities even if Linux cannot boot. Keep process roles, Unix sockets, child retry policy and the dashboard out of that build. A Linux recovery slot follows the Linux rules.
 
+## Shared service executable with real LAN DHCP
+
+The wired [provider check](../tests/service-layouts/providers.test.mjs) boots an opt-in initramfs. The independent init starts the controller and manager. Both execute `/sbin/lepus`. The controller starts the same executable with the `dhcp` role, a fixed PID file, LAN device, server address, mask and range. The controller and manager take only their role argument. A marked WAN callback cannot enter a worker role. No simulated service worker is linked into this executable.
+
+| Role | Parent | Identity and limits |
+| --- | --- | --- |
+| Network and manager | PID 1 | Root with `NoNewPrivs`. One process and lifetime lock per role. |
+| Real DHCP | Network | Root with `NoNewPrivs` for privileged LAN sockets and volatile state in this experiment. One LAN lock, one request and at most one pending reply. The worker exits with its parent. |
+| DNS | Started by network | A DNS-only dnsmasq process. Use a separate client transaction to check the answer. |
+
+The [Linux worker](service-providers.md#moonbit-lan-dhcp) is also built as a standalone comparison. Keep both paths on the same implementation. This check establishes executable sharing and client service. Full supervision by PID 1, narrower worker privileges, controller takeover and loss of the service file need separate qualification.
+
 ## Plan D experiment
 
 The target keeps a small, separately executable `/init`. Four foreground processes map the same service executable, each with a different role, PID and address space. PID 1 supervises all four. The [role matrix](../tests/service-layouts/README.md#role-matrix) varies the executable map and the parent of the two workers independently. Only `single-init` selects both parts of Plan D. All six experiments use the same real management and networking workload. **DHCP and DNS roles are synthetic** and only advance private counters. They never own a listener, publish health, allocate an address or write a lease.

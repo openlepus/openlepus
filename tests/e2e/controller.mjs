@@ -28,6 +28,16 @@ function ticket({deadline, trial_id}) {
   return {deadline, trial_id};
 }
 
+// Match the real LAN peer and require an unexpired, readable lease.
+export function clientLease(network) {
+  assert.equal(network.leases.length, 1);
+  const [lease] = network.leases;
+  assert.equal(lease.mac, "52:54:00:00:02:02");
+  assert.equal(lease.name, "openlepus-client");
+  assert(BigInt(lease.expires) > BigInt(network.evidence.wired_dhcp_epoch));
+  return lease.address;
+}
+
 async function rejectOld(page, previous, current) {
   assert.notEqual(previous.trial_id, current.trial_id);
   // Force a deadline collision as well as replaying the exact earlier request.
@@ -68,6 +78,7 @@ export async function interruptedTrials(t) {
     assert.deepEqual(current.settings, saved);
     assert.equal(current.wired_request, undefined);
     await singleOwners(router);
+    return current;
   }
   async function interrupt(phase, clear = false) {
     const start = performance.now();
@@ -91,7 +102,39 @@ export async function interruptedTrials(t) {
   }
   await pending(saved);
   await confirm();
-  await checkSaved();
+  const confirmed = await checkSaved();
+
+  if (servicesProfile !== "combined") {
+    // Expand the pool without invalidating the existing lease. The manager
+    // must not restart either worker or reset the pending trial's deadline.
+    const address = clientLease(confirmed);
+    const original = await dnsCommand(router, "dhcp-status");
+    const trial = await pending(next);
+    const dhcp = await dnsCommand(router, "dhcp-status");
+    const dns = await dnsCommand(router, "dns-status");
+    assert.notEqual(dhcp.lan, original.lan);
+    assert.equal(dhcp.radio, original.radio);
+    const lost = page.locator('#status[data-state="stale"]').waitFor();
+    router.send("restart");
+    await lost;
+    await router.expect(/^init: started pid=/);
+    await page.locator("#confirm:enabled").waitFor();
+    const resumed = await networkOnReload(page);
+    assert.deepEqual(ticket(resumed), trial);
+    assert.deepEqual(resumed.settings, next);
+    assert.equal(clientLease(resumed), address);
+    assert.deepEqual(await dnsCommand(router, "dhcp-status"), dhcp);
+    assert.deepEqual(await dnsCommand(router, "dns-status"), dns);
+    await client.live(translated);
+    await router.expect(/^settings restored$/, 65000);
+    await page.locator("#apply:enabled").waitFor({state:"attached"});
+    assert.equal(clientLease(await checkSaved()), address);
+    const restored = await dnsCommand(router, "dhcp-status");
+    assert.notEqual(restored.lan, dhcp.lan);
+    assert.equal(restored.radio, dhcp.radio);
+    await client.live(translated);
+    t.diagnostic("Manager restart preserved the trial and lease through pool rollback");
+  }
 
   // Kill the controller with an unconsumed request still present and no
   // browser to take part in recovery. Do not replay it on the next start.
@@ -152,7 +195,7 @@ export async function interruptedTrials(t) {
 
 // PID evidence comes from the isolated verification guest. Public frames
 // contain service state, observation time and repair count only.
-export async function dnsCommand(router, name) {
+export async function dnsCommand(router, name, sample) {
   router.send(name);
   await router.expect(new RegExp("^init: " + name + "$"));
   if (name === "dns-status") {
@@ -163,6 +206,16 @@ export async function dnsCommand(router, name) {
   }
   if (name === "dhcp-status") {
     const [, lan, radio] = await router.expect(/^owner: pids lan-dhcp=(\d+) radio-dhcp=(\d+)$/);
+    const [, dns, dhcp, at] = await router.expect(
+      /^owner: lan-pss-kib dns=(\d+|unknown) dhcp=(\d+|shared|unknown) at=(\d+)$/,
+    );
+    if (sample) {
+      const shared = servicesProfile === "combined";
+      assert(Number(dns) > 0 && (shared ? dhcp === "shared" : Number(dhcp) > 0));
+      const total = Number(dns) + (shared ? 0 : Number(dhcp));
+      sample.diagnostic(servicesProfile + " LAN provider PSS at first verified lease and DNS readiness" +
+        " (uptime " + at + " s, KiB) DNS=" + dns + " DHCP=" + dhcp + " total=" + total);
+    }
     return {lan, radio};
   }
   await router.expect(new RegExp("^owner: " + name + "$"));
@@ -204,20 +257,22 @@ export async function serviceReadiness(t) {
   const {upstream, client, page, translated} = await connectLab(t, dir, router);
   const en = await secondAdmin(page);
   const baseline = await observeDns(en);
+  const address = clientLease(baseline);
   const initial = await dnsCommand(router, "dns-status");
   for (const pid of Object.values(initial)) assert(Number(pid) > 1);
-  const leases = await dnsCommand(router, "dhcp-status");
+  const leases = await dnsCommand(router, "dhcp-status", t);
   const pids = [initial.lan, initial.radio, leases.lan, leases.radio];
   assert(pids.every(pid => Number(pid) > 1));
-  if (servicesProfile === "split") assert.equal(new Set(pids).size, 4);
+  if (servicesProfile !== "combined") assert.equal(new Set(pids).size, 4);
   else assert.deepEqual(leases, {lan:initial.lan, radio:initial.radio});
   const count = (net, service) => BigInt(healthOf(net, service).repairs);
   function verify(net, repaired = []) {
     assert.deepEqual(net.settings, baseline.settings);
+    assert.equal(clientLease(net), address);
     assert.equal(net.wireless.ssid, baseline.wireless.ssid);
     assert.deepEqual(net.storage, baseline.storage);
     for (const {service} of baseline.health) {
-      const delta = repaired.includes(service) ? 1n : 0n;
+      const delta = BigInt(repaired.filter(name => name === service).length);
       assert.equal(count(net, service), count(baseline, service) + delta, service);
     }
   }
@@ -252,7 +307,7 @@ export async function serviceReadiness(t) {
     assert(Number(after[role]) > 1);
     assert.notEqual(after[role], before[role]);
     assert.deepEqual(after, {...before, [role]:after[role]});
-    if (servicesProfile === "split") {
+    if (servicesProfile !== "combined") {
       assert.deepEqual(await dnsCommand(router, "dhcp-status"), leases);
     }
     await singleOwners(router);
@@ -261,11 +316,12 @@ export async function serviceReadiness(t) {
   }
   // A healthy follow-up probe cannot count the same recovery twice.
   verify(await observeDns(en), repaired);
-  if (servicesProfile === "split") {
+  if (servicesProfile !== "combined") {
     let previous = leases;
-    for (const role of ["lan", "radio"]) {
+    for (const [role, service] of [["lan", "LanDhcpDns"], ["radio", "WirelessDhcpDns"]]) {
       await dnsCommand(router, "stop-" + role + "-dhcp");
-      await observeDns(en);
+      repaired.push(service);
+      verify(await observeDns(en), repaired);
       const current = await dnsCommand(router, "dhcp-status");
       assert(Number(current[role]) > 1);
       assert.notEqual(current[role], previous[role]);
@@ -273,6 +329,7 @@ export async function serviceReadiness(t) {
       assert.deepEqual(await dnsCommand(router, "dns-status"), before);
       await singleOwners(router);
       previous = current;
+      t.diagnostic(role + " DHCP replaced independently with DNS ready and LAN lease intact");
     }
   }
   assert.equal(await page.locator("#service-health").textContent(), "");

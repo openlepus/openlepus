@@ -13,6 +13,7 @@ async fn router(
       initial
     })
     let ports = (board.ports)()
+    ports.services.group = Some(group)
     let { wan, lan, .. } = ports
     let wireless_subnet = ports.wireless_subnet()
     println("startup ports")
@@ -119,7 +120,11 @@ async fn router(
       if owner.can_apply() &&
         @router.wired.request() is Some(next) &&
         @router.storage_allows(None) {
-        if next.problem(wireless=wireless_subnet) is None {
+        if next.problem(
+            wireless=wireless_subnet,
+            rollback_lan=Some(owner.trial.status().0.lan),
+          )
+          is None {
           // Let nginx complete the HTTP 202 response before its listener moves.
           @async.sleep(400)
           try {
