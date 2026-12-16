@@ -1,20 +1,4 @@
 ///|
-#borrow(fd, name)
-extern "C" fn lan_link(fd : @types.Fd, name : Bytes) -> Int32 = "openlepus_dhcp_link"
-
-///|
-extern "C" fn output() -> Int32 = "openlepus_dhcp_output"
-
-///|
-#borrow(mac, data)
-extern "C" fn deliver(
-  fd : Int32,
-  link : Int32,
-  mac : Bytes,
-  data : Bytes,
-) -> Bool = "openlepus_dhcp_deliver"
-
-///|
 extern "C" fn getpid() -> Int32 = "getpid"
 
 ///|
@@ -89,8 +73,7 @@ pub async fn run(args : Array[String]) -> Unit {
     reuse_port_lb=true,
   )
   defer socket.close()
-  let link = lan_link(socket.fd(), @utf8.encode(dev + "\u0000"))
-  guard link > 0 else { fail("cannot bind LAN") }
+  let link = lan_link(socket.fd(), dev)
   let fd = output()
   guard fd >= 0 else { fail("cannot open LAN output") }
   defer ignore(close(fd))

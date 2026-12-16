@@ -1,6 +1,7 @@
 import {
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/os_error",
   "moonbitlang/core/async/socket",
   "moonbitlang/core/async/stdio",
   "moonbitlang/core/async/types",
@@ -11,7 +12,3 @@ import {
   "moonbitlang/core/string",
   "openlepus/model/service/dhcp",
 }
-
-options(
-  "native-stub": [ "link.c" ],
-)
