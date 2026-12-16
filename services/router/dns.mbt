@@ -18,12 +18,25 @@ priv struct DnsCheck {
 }
 
 ///|
-fn State::dns_path(self : State, subnet : @service.Subnet) -> String {
-  self.root +
-  (match subnet {
-    Lan => "/dns.pid"
-    Radio => "/wlan.pid"
-  })
+fn State::dns_reports(self : State, subnet : @service.Subnet) -> String {
+  match subnet {
+    Lan => self.root + "/dns/lan"
+    Radio => self.root + "/dns/radio"
+  }
+}
+
+///|
+/// The lease watcher scans the parent on every create or rename, even
+/// for ignored paths. Stage and replace both periodic reports inside an
+/// ignored directory. Recreate it on demand, including after a removal.
+async fn State::write_dns(self : State, path : String, body : String) -> Unit {
+  replace(path, body, permission=0o600) catch {
+    @os_error.OsError(NotFound, ..) => {
+      @fs.mkdir(self.root + "/dns", permission=0o700, allow_existing=true)
+      replace(path, body, permission=0o600)
+    }
+    err => raise err
+  }
 }
 
 ///|
@@ -33,10 +46,9 @@ pub async fn report_dns(subnet : @service.Subnet, stats : @dns.Stats) -> Unit {
     return
   }
   let report : DnsReport = { owner, at: @metrics.uptime_seconds(), stats, }
-  replace(
-    live.dns_path(subnet) + ".stats",
+  live.write_dns(
+    live.dns_reports(subnet) + ".stats",
     @json.to_json(report).stringify(),
-    permission=0o600,
   )
 }
 
@@ -48,7 +60,7 @@ pub async fn check_dns(
   result : (Int32, UInt64, @model.Condition)?,
 ) -> Unit {
   guard live.native_dns else { return }
-  let path = live.dns_path(subnet) + ".check"
+  let path = live.dns_reports(subnet) + ".check"
   try {
     guard result is Some((pid, generation, readiness)) &&
       owner_of(@fs.read_text("/proc/\{pid}/stat")) is Some(owner) &&
@@ -62,7 +74,7 @@ pub async fn check_dns(
       readiness,
       at: @metrics.uptime_seconds(),
     }
-    replace(path, @json.to_json(check).stringify(), permission=0o600)
+    live.write_dns(path, @json.to_json(check).stringify())
   } catch {
     err if @async.is_being_cancelled() => raise err
     _ => ()
@@ -137,12 +149,16 @@ async fn State::read_dns(
   subnet : @service.Subnet,
 ) -> (DnsReport, DnsCheck, Owner?)? {
   try {
-    let path = self.dns_path(subnet)
+    let path = self.dns_reports(subnet)
     let report : DnsReport = @json.from_json(
       @json.parse(@fs.read_text(path + ".stats"), reject_duplicate_keys=true),
     )
     let pid = report.owner.pid
-    guard pid > 1 && @fs.read_text(path).trim() == pid.to_string() else {
+    let pidfile = match subnet {
+      Lan => self.root + "/dns.pid"
+      Radio => self.root + "/wlan.pid"
+    }
+    guard pid > 1 && @fs.read_text(pidfile).trim() == pid.to_string() else {
       return None
     }
     let current = owner_of(@fs.read_text("/proc/\{pid}/stat"))

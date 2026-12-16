@@ -95,6 +95,8 @@ Per worker, up to 48 UDP tasks and 16 TCP connections share 32 upstream slots. T
 
 The [dashboard](../apps/dashboard/dns.mbt) shows separate wired and wireless checks. Worker counters cover valid questions, local and cache hits, successful forwarding, failure categories and alternate attempts and successes. A failed primary and successful alternate contribute to both outcomes. The fixed readiness query is excluded. Totals survive reload and reset on worker replacement. Reports contain no question names or client addresses. The controller probe and worker report must agree on process identity and resolver generation. Both expire after six seconds. A cache hit or a local answer cannot extend the last upstream result.
 
+The [report writers](../services/router/dns.mbt) stage and replace `lan.stats`, `lan.check`, `radio.stats` and `radio.check` inside `/run/dns/`. The lease watcher ignores this directory. Keeping temporary files here too avoids a scan of `/run` on each publication. PID files and leases stay in their original locations. If the directory disappears, the writers recreate it on demand. Health requires a fresh pair of reports again.
+
 The in-memory [cache](../libs/model/service/dns/cache.mbt) holds up to 128 responses of at most 4,096 bytes each. Age positive records by their remaining TTL. For negative results use the applicable SOA lifetime and distinguish a missing name from a missing type. Temporary failures use a separate backoff. See the [protocol cases](protocols.md#dns-forwarding-and-local-answers) for exclusions and the [loopback fixture](../tests/e2e/dns-forwarder.test.mjs) for controlled upstream behavior.
 
 ## Linux provider interfaces
