@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, relative, resolve } from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { buildPath } from "./artifacts.mjs";
+import { setupCard } from "./setup-card.mjs";
 
 test("the launcher and tests use only the selected build directory", t => {
   const original = process.env.OPENLEPUS_BUILD_DIR;
@@ -44,6 +45,53 @@ test("the launcher and tests use only the selected build directory", t => {
     assert.equal(buildPath("kernel/initramfs.cpio"), archive);
     assert.equal(resolve(args[args.indexOf("-kernel") + 1]), kernel);
     assert.equal(resolve(args[args.indexOf("-initrd") + 1]), archive);
+  }
+});
+
+test("each build makes a private offline setup card without logging its contents", t => {
+  const dir = mkdtempSync(tmpdir() + "/openlepus cards-");
+  t.after(() => rmSync(dir, {recursive:true, force:true}));
+  const result = spawnSync("bash", ["-euxc", `
+    . tools/lib/device-identity.sh
+    provision_device "$1/first" U-Boot
+    provision_device "$1/second" U-Boot
+  `, "test", dir], {encoding:"utf8", timeout:5000});
+  assert.equal(result.status, 0);
+  const log = result.stdout + result.stderr;
+  const cards = ["first","second"].map(name => {
+    const path = dir + "/" + name;
+    const card = setupCard(path);
+    const html = readFileSync(path + "/setup.html", "utf8");
+    assert.equal(statSync(path + "/setup.html").mode & 0o777, 0o600);
+    assert(html.includes('lang="zh-CN"') && html.includes('lang="en"'));
+    assert(!/<script|<form|src=/i.test(html));
+    assert(card.lan === "https://10.42.0.1:443/" && card.loopback === "https://127.0.0.1:9443/");
+    assert(card.username === "admin" && /^[a-f0-9]{48}$/.test(card.password));
+    for (const field of [card.password, card.fingerprint, card.device]) assert(!log.includes(field));
+    return card;
+  });
+  for (const field of ["password","fingerprint","device"]) assert(cards[0][field] !== cards[1][field]);
+});
+
+test("a failed factory replacement leaves the previous disk and card together", t => {
+  const dir = mkdtempSync(tmpdir() + "/openlepus publish-");
+  t.after(() => rmSync(dir, {recursive:true, force:true}));
+  mkdirSync(dir + "/stage");
+  for (const name of ["admin", "factory.img", "provision"]) {
+    writeFileSync(dir + "/" + name, "old");
+    writeFileSync(dir + "/stage/" + name, "new");
+  }
+  const result = spawnSync("bash", ["-euc", `
+    . tools/lib/publish.sh
+    mv() {
+      if [[ $2 == */stage/factory.img ]]; then return 3; fi
+      command mv "$@"
+    }
+    publish_outputs "$1/stage" "$1" admin factory.img provision
+  `, "test", dir], {encoding:"utf8", timeout:3000});
+  assert.equal(result.status, 3);
+  for (const name of ["admin", "factory.img", "provision"]) {
+    assert.equal(readFileSync(dir + "/" + name, "utf8"), "old");
   }
 });
 

@@ -73,11 +73,11 @@ jobs:
           extended_efi=false
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] ||
              { [[ "$GITHUB_EVENT_NAME" == pull_request ]] && ! git diff --quiet HEAD^ HEAD -- \
-                 platform/efi/loader platform/linux/*.list tools/lib/{build-dir,sign-update}.sh \
+                 platform/efi/loader platform/linux/*.list tools/lib/{build-dir,device-identity,publish,sign-update}.sh \
                  tools/{arm64-moonc,arm64cc,efi-headers,efi-loader,virt-image,virt-update,efi-rescue-slot}.sh tools/arm64.mbtx \
                  apps/init apps/network apps/manager/internal/{dashboard,pages}/update.mbt \
                  apps/dashboard/{update.mbt,transfer} libs/model/rescue services/{control,firmware,linux,router} \
-                 tests/e2e/{artifacts,loopback,router-lab,firmware-disk,firmware.test,fallback.test,recovery}.mjs \
+                 tests/e2e/{artifacts,loopback,router-lab,setup-card,firmware-disk,firmware.test,fallback.test,recovery}.mjs \
                  .github/actions/setup-moonbit .github/workflows/guest.yml; }; then
             extended_efi=true
           fi

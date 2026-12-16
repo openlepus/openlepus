@@ -170,10 +170,10 @@ async fn main {
     }
     command("mkfs.ext4", ["-q", "-F", dir + "/state", "24M"]).run() |> ignore
     println(
-      "https://127.0.0.1:\{port}/  admin  password file: \{build_dir}/wired/password",
+      "https://127.0.0.1:\{port}/  Private setup card: \{build_dir}/wired/setup.html",
     )
     println(
-      "Verify \{build_dir}/wired/server.crt. Press Ctrl+C to stop the disposable device.",
+      "Check the certificate fingerprint on the card. Press Ctrl+C to stop the disposable device.",
     )
     machine(Device, dir, port, cpus~).run() |> ignore
     return
@@ -206,11 +206,17 @@ async fn main {
     for role in [Role::Upstream, Client] {
       machine(role, dir, port).spawn(group, no_wait=true) |> ignore
     }
+    if @env.get_env_var("OPENLEPUS_EFI") is Some(_) {
+      println(
+        "https://127.0.0.1:\{port}/  Use the original private setup card for this board image.",
+      )
+    } else {
+      println(
+        "https://127.0.0.1:\{port}/  Private setup card: \{build_dir}/admin/setup.html",
+      )
+    }
     println(
-      "https://127.0.0.1:\{port}/  admin  password file: \{build_dir}/admin/password",
-    )
-    println(
-      "Verify \{build_dir}/admin/server.crt before connecting. Type poweroff to stop.",
+      "Check the certificate fingerprint on the card. Type poweroff to stop.",
     )
     router.wait() |> ignore
   })

@@ -73,6 +73,18 @@ Inspect `lepusfs-disk/` in the build directory. The [fixture builder](../tools/l
 
 KUnit exercises decoder framing, read bounds and partial mount cleanup. The adapter logs MoonBit calls, group decodes and block reads including cache hits. A successful run ends with `LepusFS disk suite passed, including the MoonBit negative control`. These are functional checks. Boot-time and memory comparisons await physical hardware.
 
+## Private setup card
+
+Give the owner the single bilingual `setup.html` card in private, printed or on offline media. Match the card to the device when provisioning it. The owner needs a LAN cable and a browser. No build directory, terminal or Internet connection is required. Keep the directory containing the card on the provisioning machine. It includes private material that must never accompany the handout.
+
+| Disposable target | Card under the build directory |
+| --- | --- |
+| Wired-only router | `wired/setup.html` |
+| Three-guest lab with direct Linux boot | `admin/setup.html` |
+| Installed EFI or U-Boot router | `efi/admin/setup.html` or `direct/admin/setup.html` |
+
+Connect to the LAN with automatic addressing and use the address on the card. For a virtual device, use its assigned loopback port. Compare the certificate name and full SHA-256 fingerprint with the card before entering the login. Stop if either differs. The self-signed lab certificate is short-lived. Keep the matching card while using this disposable instance. Generating a new lab or factory identity invalidates the pairing with an older card. Never publish the card or include it in logs or screenshots.
+
 ## Wired device
 
 After [building the guests](#build-the-guests), start one ARM64 guest with a disposable settings disk. Leave `OPENLEPUS_EFI` and `OPENLEPUS_UBOOT` unset.
@@ -80,11 +92,10 @@ After [building the guests](#build-the-guests), start one ARM64 guest with a dis
 ```sh
 . tools/lib/build-dir.sh
 export PATH="$build_dir/qemu/bin:$PATH"
-openssl x509 -in "$build_dir/wired/server.crt" -noout -fingerprint -sha256
 moon run tools/wired.mbtx -- --device 9443
 ```
 
-Visit [the local dashboard](https://127.0.0.1:9443/), verify the fingerprint and sign in as `admin` using the password in `_build/wired/password`. The WAN has no peer. Try changing the DHCP pool and confirm within 30 seconds. QEMU forwards loopback traffic directly to the initial LAN address. A LAN address change leaves that fixed mapping unreachable until rollback. Use the [three-guest lab](#open-a-session) to follow address changes. Press Ctrl+C to end the disposable session.
+Visit [the local dashboard](https://127.0.0.1:9443/) and sign in with the [wired setup card](#private-setup-card). The WAN has no peer. Try changing the DHCP pool and confirm within 30 seconds. QEMU forwards loopback traffic directly to the initial LAN address. A LAN address change leaves that fixed mapping unreachable until rollback. Use the [three-guest lab](#open-a-session) to follow address changes. Press Ctrl+C to end the disposable session.
 
 The launcher assigns `OPENLEPUS_WAN=eth1` and `OPENLEPUS_LAN=eth0` on this virtual board, disables simulated radios and supplies an ext4 disk at `/dev/vda`. The device has no station, serial command interpreter or upstream DNS provider. It starts with the static lab subnets. The [routing tests](../tests/e2e/routing.test.mjs) confirm DHCP mode offline and then attach an isolated WAN server. They also reverse the two port roles and verify a DHCP lease with a single isolated peer on a socket-only LAN.
 
@@ -119,11 +130,10 @@ Visit [the guest dashboard](http://127.0.0.1:8787/). The last argument is guest 
 For the complete lab, keep the same path and start the [three guests](../tools/wired.mbtx).
 
 ```sh
-openssl x509 -in "$build_dir/admin/server.crt" -noout -fingerprint -sha256
 moon run tools/wired.mbtx -- 9443
 ```
 
-Wait for a wired DHCP lease, then visit [the local management page](https://127.0.0.1:9443/). Compare the certificate fingerprint with the one printed above before signing in as `admin`. The generated password is in `_build/admin/password`. Type `poweroff` in the router console to stop all three guests. The settings disk at `_build/wired.img` persists between sessions.
+Wait for a wired DHCP lease, then visit [the local management page](https://127.0.0.1:9443/) with the [matching setup card](#private-setup-card). Type `poweroff` in the router console to stop all three guests. The settings disk at `_build/wired.img` persists between sessions.
 
 ```text
 Browser on 127.0.0.1:9443

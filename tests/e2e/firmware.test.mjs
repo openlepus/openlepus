@@ -5,15 +5,28 @@ import { once } from "node:events";
 import { stat, mkdtemp, open, readFile, rm } from "node:fs/promises";
 import { request } from "node:https";
 import test from "node:test";
+import { gunzipSync } from "node:zlib";
 import { deviceData, region, seedData, seedSettings, systemSlots } from "./firmware-disk.mjs";
 import { loopbackPort } from "./loopback.mjs";
 import { recover, watchWrites } from "./recovery.mjs";
 import {
   admin, boot, browserInstall, connectLab, direct, efiFirmware, firmware, images, localizedError, secondAdmin,
 } from "./router-lab.mjs";
-import { buildPath } from "./artifacts.mjs";
+import { checkDeviceIdentity, setupCard } from "./setup-card.mjs";
 
 assert(firmware, "Select OPENLEPUS_EFI or OPENLEPUS_UBOOT for the firmware suite");
+
+test("the factory disk has its own login outside the portable system slot", async () => {
+  const device = await region(images+"/factory.img",65536,65536);
+  const slot = await readFile(images+"/factory.olst");
+  const archive = gunzipSync(slot.subarray(768 + Math.ceil(slot.readUInt32LE(260)/512)*512));
+  const card = checkDeviceIdentity(images+"/admin", device, archive);
+  const id = await readFile(images+"/admin/device-id");
+  assert(device.includes(id) && card.device.endsWith(id.toString().trim()));
+  const lab = setupCard("admin");
+  assert(card.password !== lab.password && card.fingerprint !== lab.fingerprint);
+  if (direct) assert(device.equals(await readFile(images+"/provision/device")));
+});
 
 // Keep a bounded timeline of independent signals. Successful HTTP delivery,
 // a progress frame and the next selected slot each establish different facts.
@@ -97,8 +110,9 @@ async function interruptUpdate(page, en, router, image, upload) {
   const block = 131072;
   const prefix = 768 + 32 * Math.ceil((bytes.length - 768) / (block + 32));
   const origin = new URL(page.url()).origin;
-  const auth = "admin:" + (await readFile(buildPath("admin/password"),"utf8")).trim();
-  const ca = await readFile(buildPath("admin/server.crt"));
+  const {username,password} = setupCard(images+"/admin");
+  const auth = username + ":" + password;
+  const ca = await readFile(images+"/admin/server.crt");
   const records = await region(image,4096,1536);
   const base = 97*1048576;
   const untouched = await region(image,base+block,block);
