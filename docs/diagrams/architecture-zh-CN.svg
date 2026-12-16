@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 864 563" width="864" height="563" role="img" aria-labelledby="title desc" lang="zh-CN">
   <title id="title">OpenLepus 分层架构与 Linux 用户态服务</title>
-  <desc id="desc">浏览器通过 Wasm GC 运行管理页和救援页。目标架构中，独立的 /init（PID 1）监督多个进程。控制面的 Web 管理服务和网络控制器、网络服务层的 DHCPv4 服务器和 DNS 转发器均从 /sbin/lepus 启动。无线镜像按需编入接入点和客户端角色。Linux 内核负责转发。UEFI Web Rescue 可在 Linux 启动前独立运行。</desc>
+  <desc id="desc">浏览器通过 Wasm GC 运行管理页和救援页。目标架构中，独立的 /init（PID 1）监督多个进程。控制面的 Web 管理服务和网络控制器、网络服务层的 DHCPv4 服务器和 DNS 转发器均从 /sbin/lepus 启动。支持 Wi-Fi 的镜像按需编入接入点（AP）和无线站点（STA）角色。Linux 内核负责转发。UEFI Web Rescue 可在 Linux 启动前独立运行。</desc>
   <style>
     text { font: 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, "Noto Sans CJK SC", sans-serif; fill: #34465e }
     .heading { font-weight: 650; font-size: 18px; fill: #14243b }
@@ -173,7 +173,7 @@
   <text x="172" y="409">IPv4 转发 · nftables 与 NAT · 文件系统 · 设备驱动</text>
   <text class="heading" x="172" y="452">启动固件 · Web Rescue（UEFI 应用）</text>
   <text class="meta" x="842" y="451">ARM64 · PE/COFF (.efi)</text>
-  <text x="172" y="477">U-Boot 从 A/B 分区启动 Linux，或在操作系统启动前运行 Web Rescue</text>
+  <text x="172" y="477">U-Boot 从 A/B 系统槽启动 Linux，或在操作系统启动前运行 Web Rescue</text>
   <text class="heading" x="172" y="520">虚拟硬件 · ARM64 QEMU virt</text>
   <text class="meta" x="842" y="519">MoonBit 通过 Linux 或 UEFI 访问设备</text>
   <text x="172" y="545">ARM64 处理器 · 内存 · VirtIO 网卡 · VirtIO 块设备</text>

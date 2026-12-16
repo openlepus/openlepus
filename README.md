@@ -20,7 +20,7 @@ OpenLepus is an open-source operating system for home routers that you manage fr
 
 ## Run the prototype
 
-[Set up the build environment](docs/development.md#toolchain) on an x86-64 Linux host. Both the dashboard and the recovery page require JavaScript and a browser that supports WebAssembly garbage collection and built-in string operations.
+[Set up the build environment](docs/development.md#toolchain) on an x86-64 Linux host. Both the dashboard and the recovery page require JavaScript and a browser that supports WebAssembly garbage collection (Wasm GC) and the `js-string` builtins.
 
 - [Read-only demo](docs/development.md#read-only-demo) shows only host uptime and memory use.
 - [Wired device](docs/testing.md#wired-device) boots a single virtual router without an upstream or simulated Wi-Fi. Open the local dashboard over HTTPS and try a settings change.
@@ -46,7 +46,7 @@ Each [dashboard component](docs/reactivity.md) updates independently. While the 
 The Linux design uses **one multi-call binary** for two layers. A role argument selects the process to start. For example, `/sbin/lepus network` starts the network controller and `/sbin/lepus manager` starts the Web manager.
 
 - **Control plane** — The Web manager serves the dashboard and handles updates. The network controller applies settings, coordinates services and owns rollback deadlines.
-- **Network services** — The DHCPv4 server leases LAN addresses. The DNS forwarder answers local queries and sends other requests upstream. Wireless builds can include access point and station roles.
+- **Network services** — The DHCPv4 server leases LAN addresses. The DNS forwarder answers local queries and sends other requests upstream. Wireless builds can include access point (AP) and station (STA) roles.
 
 A separate `/init` (PID 1) supervises each process. Restarting the Web manager leaves packet forwarding active and the controller's rollback deadline unchanged.
 
