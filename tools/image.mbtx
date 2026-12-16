@@ -1,0 +1,247 @@
+----
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/crypto/sha256",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "openlepus/moonsh@0.2.0" @sh,
+}
+----
+
+///|
+const Sector = 512
+
+///|
+const Block : Int32 = 128 * 1024
+
+///|
+/// Dense seeds can repeat each octet thousands of times.
+let decimal : FixedArray[Bytes] = FixedArray::makei(256, i => {
+  @utf8.encode(i.to_string())
+})
+
+///|
+fn octets(out : @buffer.Buffer, data : BytesView) -> Unit {
+  for i, byte in data {
+    if i > 0 {
+      out.write_byte(b',')
+    }
+    out.write_bytesview(decimal[byte.to_int()])
+  }
+}
+
+///|
+/// Only the personalized EFI build uses these seeds. Skip empty sectors
+/// and keep the filesystem records in ascending logical block order.
+async fn write_seed(source : String, path : String) -> Unit {
+  let output = @fs.create(path, permission=0o600)
+  defer output.close()
+  let buf = @buffer.Buffer()
+  for (name, size) in [("device", 65536), ("mbr", Sector)] {
+    let input = @fs.open("\{source}/\{name}", mode=ReadOnly)
+    defer input.close()
+    guard input.size() == size.to_int64() else {
+      fail("Unexpected size for \{name}")
+    }
+    let bytes = input.read_exactly(size)
+    buf.write_string_utf8("static const unsigned char \{name}[\{size}] = {\n")
+    for pos = 0; pos < size; pos = pos + Sector {
+      octets(buf, bytes[pos:pos + Sector])
+      buf.write_bytesview(b",\n")
+    }
+    buf.write_bytesview(b"};\n")
+  }
+  buf.write_bytesview(
+    b"static const struct { unsigned lba; unsigned char data[512]; } filesystems[] = {\n",
+  )
+  let zero = Bytes::make(Sector, 0)
+  for
+    (name, size, start) in [
+      ("data", 16 * 1024 * 1024, 2048),
+      ("settings", 32 * 1024 * 1024, 34816),
+    ] {
+    let input = @fs.open("\{source}/\{name}", mode=ReadOnly)
+    defer input.close()
+    guard input.size() == size.to_int64() else {
+      fail("Unexpected size for \{name}")
+    }
+    for pos = 0; pos < size; pos = pos + Block {
+      let chunk = input.read_exactly(Block)
+      for i = 0; i < chunk.length(); i = i + Sector {
+        let sector = chunk[i:i + Sector]
+        if sector != zero[:] {
+          buf.write_string_utf8("{\{start + (pos + i) / Sector},{")
+          octets(buf, sector)
+          buf.write_bytesview(b"}},\n")
+        }
+      }
+      if !buf.is_empty() {
+        output.write(buf.to_bytes())
+        buf.reset()
+      }
+    }
+  }
+  output.write(b"};\n")
+}
+
+///|
+async fn provision(source : String, output : String) -> Unit {
+  let key = @fs.read_text("\{source}/update.pub")
+    .replace_all(old="\r\n", new="\n")
+    .replace_all(old="\r", new="\n")
+  guard key.has_prefix("-----BEGIN PUBLIC KEY-----") else {
+    fail("Expected an RSA public key")
+  }
+  let approval = @fs.read_text("\{source}/approval").trim()
+  guard approval.length() == 16 &&
+    approval.iter().all(c => c is ('0'..<='9' | 'a'..<='f')) else {
+    fail("Expected per-device approval code")
+  }
+  let buf = @buffer.Buffer()
+  buf.write_bytesview(b"static const unsigned char approval[16] = {")
+  octets(buf, @utf8.encode(approval))
+  buf.write_bytesview(b"};\n")
+  write_seed(source, "\{output}/seed.h")
+  @fs.write_binary("\{output}/approval.h", buf.to_bytes(), permission=0o600)
+  @fs.write_text(
+    "\{output}/installer/anchor.mbt",
+    "///|\nlet trust_anchor : String = \{key.escape(quote=true)}\n",
+    permission=0o600,
+  )
+}
+
+///|
+/// Build the one-sector OLST header shared with libs/model/rescue/bundle.mbt.
+/// Only direct slots carry the OLIM installation marker, hashes and release.
+async fn slot_header(
+  sh : @sh.Shell,
+  kernel : String,
+  archive : String,
+  version : String,
+  direct : Bool,
+) -> (Bytes, Int32) {
+  let k = @fs.file_size(kernel)
+  let a = @fs.file_size(archive)
+  guard k > 0 &&
+    k <= 16 * 1024 * 1024 &&
+    a > 0 &&
+    a <= 31 * 1024 * 1024 &&
+    a % 512 == 0 else {
+    fail("Invalid kernel or padded archive size")
+  }
+  let buf = @buffer.Buffer()
+  buf.write_bytesview(b"OLST")
+  buf.write_int_le(k.to_int())
+  buf.write_int_le(a.to_int())
+  buf.write_bytesview(b"virt-a64")
+  if direct {
+    buf.write_bytesview(b"OLIM")
+    buf.write_bytesview(Bytes::make(8, 0))
+    for path in [kernel, archive] {
+      let @sh.Cmd(hash) = sh <+ "openssl dgst -sha256 -binary -- \{path}"
+      let digest = hash.run(stdout=Collect).stdout_binary()
+      guard digest.length() == 32 else { fail("Expected SHA-256 digest") }
+      buf.write_bytesview(digest)
+    }
+    buf.write_string_utf8(version)
+  }
+  buf.write_bytesview(Bytes::make(Sector - buf.length(), 0))
+  let size = Sector + (k.to_int() + Sector - 1) / Sector * Sector + a.to_int()
+  (buf.to_bytes(), size)
+}
+
+///|
+/// OLUP signs the duplicate header and per-block digests. Hash the complete
+/// slot including its OLST header, kernel padding and final partial block.
+async fn manifest(system : String, header : Bytes, size : Int32) -> Bytes {
+  let input = @fs.open(system, mode=ReadOnly)
+  defer input.close()
+  guard input.peek_exactly(Sector) == header[:] else {
+    fail("Invalid direct slot")
+  }
+  let buf = @buffer.Buffer()
+  buf.write_bytesview(b"OLUP")
+  buf.write_bytesview(header[4:])
+  for i = 0; i < size; i = i + Block {
+    let chunk = input.read_exactly((size - i).min(Block))
+    buf.write_bytesview(@sha256.sum256(chunk))
+  }
+  buf.to_bytes()
+}
+
+///|
+async fn sign(
+  sh : @sh.Shell,
+  key : String,
+  sig : String,
+  path : String,
+) -> Unit {
+  let @sh.Run = sh <+ "openssl dgst -sha256 -sign \{key} -out \{sig} -- \{path}"
+  guard @fs.file_size(sig) == 256 else { fail("Expected RSA-2048 signature") }
+}
+
+///|
+async fn sign_update(
+  sh : @sh.Shell,
+  kernel : String,
+  archive : String,
+  version : String,
+  out : String,
+  work : String,
+  format : String,
+) -> Unit {
+  guard format is ("--direct" | "--efi") &&
+    version.length() > 0 &&
+    version.length() <= 40 &&
+    version
+    .iter()
+    .all(c => c is ('0'..<='9' | 'a'..<='z' | 'A'..<='Z' | '.' | '_' | '-')) else {
+    fail("Invalid update format or release identifier")
+  }
+  let system = "\{work}/system"
+  let sig = "\{work}/sig"
+  let key = "\{out}/signing.pem"
+  let direct = format == "--direct"
+  let (header, size) = slot_header(sh, kernel, archive, version, direct)
+  @fs.write_binary(system, header)
+  let @sh.Cmd(copy_kernel) = sh <+ "cat -- \{kernel}"
+  copy_kernel.run(stdout=AppendFile(system)) |> ignore
+  let @sh.Run = sh <+ "truncate -s %512 -- \{system}"
+  let @sh.Cmd(copy_archive) = sh <+ "cat -- \{archive}"
+  copy_archive.run(stdout=AppendFile(system)) |> ignore
+  guard @fs.file_size(system) == size.to_int64() else {
+    fail("Unexpected signed slot size")
+  }
+  sign(sh, key, sig, system)
+  let @sh.Cmd(slot) = sh <+ "cat -- \{sig} \{system}"
+  slot.run(stdout=ToFile("\{work}/package")) |> ignore
+  if direct {
+    let table = "\{work}/manifest"
+    let stream = "\{work}/stream"
+    @fs.write_binary(table, manifest(system, header, size))
+    sign(sh, key, sig, table)
+    let @sh.Cmd(bundle) = sh <+ "cat -- \{sig} \{table} \{system}"
+    bundle.run(stdout=ToFile(stream)) |> ignore
+    guard @fs.file_size(stream) <= 48 * 1024 * 1024 else {
+      fail("Stream exceeds the slot size")
+    }
+    @fs.rename(stream, "\{out}/\{version}.olup", replace=true)
+  }
+  @fs.rename("\{work}/package", "\{out}/\{version}.olst", replace=true)
+}
+
+///|
+async fn main {
+  match @env.args() {
+    [_, "provision", source, output] => provision(source, output)
+    [_, "sign", kernel, archive, version, out, work, format] =>
+      @sh.script(sh => {
+        sign_update(sh, kernel, archive, version, out, work, format)
+      })
+    _ =>
+      fail(
+        "Expected provision SOURCE OUTPUT or sign KERNEL ARCHIVE VERSION OUTPUT WORK --direct|--efi",
+      )
+  }
+}

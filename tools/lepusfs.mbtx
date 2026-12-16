@@ -2,10 +2,16 @@
 import {
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
-  "moonbitlang/core/async/process",
+  "moonbitlang/core/crypto/sha256",
+  "moonbitlang/core/encoding/hex",
   "moonbitlang/core/env",
+  "moonbitlang/core/hash/crc32",
+  "openlepus/moonsh@0.2.0" @sh,
 }
 ----
+
+///|
+using @sh {type Plan}
 
 ///|
 let build_dir : String = @env.get_env_var("OPENLEPUS_BUILD_DIR")
@@ -13,11 +19,7 @@ let build_dir : String = @env.get_env_var("OPENLEPUS_BUILD_DIR")
   .unwrap_or("_build")
 
 ///|
-fn command(program : String, args : ArrayView[String]) -> @process.Cmd {
-  @process.Cmd(program, args, extra_env={ "OPENLEPUS_BUILD_DIR": build_dir }, accepted_exit_code=c => {
-    c == 0
-  })
-}
+let sh : @sh.Context = @sh.context().env({ "OPENLEPUS_BUILD_DIR": build_dir })
 
 ///|
 /// Extract only freestanding entry points. Disk readers borrow memory
@@ -51,65 +53,60 @@ async fn compile_reader(
   } else {
     "platform/linux/lepusfs/reader.mbt"
   }
-  @process.Cmd::sequence([
-    command(sdk + "/bin/moonc", [
-      "build-package",
-      source,
-      "-pkg",
-      "lepusfs",
-      "-target",
-      "llvm",
-      "-i",
-      core + "/builtin/builtin.mi:moonbitlang/core/builtin",
-      "-i",
-      core + "/prelude/prelude.mi:prelude",
-      "-o",
-      dir + "/reader.core",
-    ]),
-    command(sdk + "/bin/moonc", [
-      "link-core",
-      core + "/builtin/builtin.core",
-      dir + "/reader.core",
-      "-main",
-      "lepusfs",
-      "-exported_functions",
-      exports.join(","),
-      "-target",
-      "llvm",
-      "-llvm-target",
-      "aarch64-unknown-linux-gnu",
-      "-llvm-opt",
-      "2",
-      "-emit-llvm-ir",
-      "-o",
-      dir + "/reader.bc",
-    ]),
-    command(
-      "llvm-extract",
-      [
-        ..exports.map(name => "--func=" + name),
-        "--recursive",
-        dir + "/reader.bc",
+  let moonc = sdk + "/bin/moonc"
+  let functions = exports.map(name => "--func=" + name)
+  @sh.seq([
+    @sh.step(
+      "Compile the reader",
+      sh.command(moonc, [
+        "build-package",
+        source,
+        "-pkg",
+        "lepusfs",
+        "-target",
+        "llvm",
+        "-i",
+        core + "/builtin/builtin.mi:moonbitlang/core/builtin",
+        "-i",
+        core + "/prelude/prelude.mi:prelude",
         "-o",
-        dir + "/core.bc",
-      ],
+        dir + "/reader.core",
+      ]),
     ),
-    command("llc", [
-      "-filetype=obj",
-      "-mattr=-neon,-fp-armv8",
-      "-O2",
-      dir + "/core.bc",
-      "-o",
-      dir + "/core.o",
-    ]),
+    @sh.step(
+      "Link the reader",
+      sh.command(moonc, [
+        "link-core",
+        core + "/builtin/builtin.core",
+        dir + "/reader.core",
+        "-main",
+        "lepusfs",
+        "-exported_functions",
+        exports.join(","),
+        "-target",
+        "llvm",
+        "-llvm-target",
+        "aarch64-unknown-linux-gnu",
+        "-llvm-opt",
+        "2",
+        "-emit-llvm-ir",
+        "-o",
+        dir + "/reader.bc",
+      ]),
+    ),
+    sh["Extract entry points"] <+
+      "llvm-extract \{functions} --recursive \{dir}/reader.bc -o \{dir}/core.bc",
+    sh["Generate ARM64 object"] <+
+      "llc -filetype=obj -mattr=-neon,-fp-armv8 -O2 \{dir}/core.bc -o \{dir}/core.o",
   ]).run()
-  |> ignore
   if disk {
     // The kernel has no userspace exception unwinder or .eh_frame section.
-    command("llvm-objcopy", ["--remove-section=.eh_frame", dir + "/core.o"]).run()
-    |> ignore
+    let strip : Plan = sh["Strip unwind data"] <+
+      "llvm-objcopy --remove-section=.eh_frame \{dir}/core.o"
+    strip.run()
   }
-  let undefined = command("llvm-nm", ["-uj", dir + "/core.o"])
+  let undefined = sh
+    .command("llvm-nm", ["-uj", dir + "/core.o"])
     .run(stdout=Collect)
     .stdout_text()
   let expected = if disk {
@@ -120,7 +117,9 @@ async fn compile_reader(
   guard undefined == expected else {
     fail("Unexpected dependencies in kernel reader: " + undefined)
   }
-  command("llvm-nm", ["--defined-only", dir + "/core.o"]).run() |> ignore
+  let symbols : Plan = sh["List symbols"] <+
+    "llvm-nm --defined-only \{dir}/core.o"
+  symbols.run()
 }
 
 ///|
@@ -133,7 +132,7 @@ async fn boot(
 ) -> Unit {
   let log = dir + "/" + name + ".log"
   println("Guest serial log: " + log)
-  let qemu = command(
+  let qemu = sh.command(
     "qemu-system-aarch64",
     [
       "-machine",
@@ -268,8 +267,143 @@ async fn disk_guest(
 }
 
 ///|
-async fn disk_tests(sdk : String, dir : String) -> Unit {
-  command("moon", ["run", "tools/lepusfs-fixtures.mbtx"]).run() |> ignore
+/// Extract only the loader, its libc alias and the dynamic test program.
+async fn dynamic_files(tree : String) -> Unit {
+  let base = "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/"
+  let cache = build_dir + "/apk"
+  @fs.mkdir(cache, recursive=true, allow_existing=true)
+  for line in @fs.read_lines("platform/linux/lab.sha256") {
+    guard line.split_once("  ") is Some((hash, apk)) else { continue }
+    let files = if apk.has_prefix("musl-") {
+      ["lib/ld-musl-aarch64.so.1", "lib/libc.musl-aarch64.so.1"]
+    } else if apk.has_prefix("busybox-") {
+      ["bin/busybox"]
+    } else {
+      continue
+    }
+    let path = "\{cache}/\{apk}"
+    let url = "\{base}\{apk}"
+    @sh.seq([
+      sh["Fetch \{apk}"] <+
+        "tools/lib/download.sh \{path} \{hash.to_owned()} \{url}",
+      sh["Extract \{apk}"] <+
+        "tar --warning=no-unknown-keyword -ixzf \{path} -C \{tree} --no-same-owner \{files}",
+    ]).run()
+  }
+}
+
+///|
+fn pack_image(tree : String, image : String) -> Plan raise {
+  sh["Pack LepusFS"] <+ "moon run tools/mklepusfs.mbtx -- \{tree} \{image}"
+}
+
+///|
+fn check_image(tree : String, image : String) -> Plan raise {
+  sh["Check LepusFS"] <+ "moon run tools/check-lepusfs.mbtx -- \{tree} \{image}"
+}
+
+///|
+async fn fixture(tree : String, variant : String, image : String) -> Unit {
+  let name = "/" + variant + "-name"
+  @fs.write_text(tree + name, "disk-" + variant)
+  @fs.chmod(tree + name, 0o644)
+  @fs.symlink(target=".." + name, tree + "/data/current")
+  let mut manifest = ""
+  for
+    file in [
+      name, "/data/empty", "/data/span", "/sbin/init", "/bin/busybox", "/lib/ld-musl-aarch64.so.1",
+    ] {
+    let digest = @hex.encode(@sha256.sum256(@fs.read_binary(tree + file)))
+    manifest += digest + "  " + file + "\n"
+  }
+  @fs.write_text(tree + "/manifest", manifest)
+  @fs.chmod(tree + "/manifest", 0o644)
+  (pack_image(tree, image) + check_image(tree, image)).run()
+}
+
+///|
+/// Change only the group contents for lazy EIO. For the bad parent also
+/// repair the CRC so the structural check in MoonBit must reject the image.
+async fn corruption_cases(out : String, image : Bytes) -> Unit {
+  guard image[20:24] is [i32le(count)] else { fail("Missing entry count") }
+  let groups = 64 + count * 32
+  for (i, name) in [(0, "raw"), (1, "xz")] {
+    let base = groups + 24 * i
+    guard image[base + 4:base + 20]
+      is [i32le(pos), i32le(_), i32le(_), i32le(codec)] &&
+      codec == i else {
+      fail("Unexpected group order")
+    }
+    let damaged = image.to_array()
+    damaged[pos] = damaged[pos] ^ 1
+    @fs.write_binary(out + "/" + name + ".img", Bytes::from_array(damaged))
+  }
+  let broken = image.to_array()
+  broken[96] = 1 // entry one claims to be its own parent
+  for i in 36..<40 {
+    broken[i] = 0
+  }
+  guard image[groups + 4:groups + 8] is [i32le(end)] else {
+    fail("Missing group")
+  }
+  let crc = @crc32.checksum(Bytes::from_array(broken[:end]))
+  for i in 0..<4 {
+    broken[36 + i] = (crc >> (8 * i)).to_byte()
+  }
+  @fs.write_binary(out + "/reject.img", Bytes::from_array(broken))
+}
+
+///|
+async fn fixtures(out : String) -> Unit {
+  let work = @fs.tmpdir(prefix="lepusfs-tree")
+  defer @fs.remove(work, recursive=true)
+  let tree = work + "/root"
+  for dir in ["", "/data", "/data/sub", "/bin", "/sbin", "/lib", "/dev"] {
+    @fs.mkdir(tree + dir)
+    @fs.chmod(tree + dir, 0o755)
+  }
+  dynamic_files(tree)
+  @fs.write_binary(tree + "/sbin/init", @fs.read_binary(out + "/payload"))
+  for file in ["/sbin/init", "/bin/busybox", "/lib/ld-musl-aarch64.so.1"] {
+    @fs.chmod(tree + file, 0o755)
+  }
+  @fs.write_binary(
+    tree + "/data/span",
+    Bytes::makei(131073, i => (i % 251).to_byte()),
+  )
+  @fs.chmod(tree + "/data/span", 0o640)
+  @fs.write_text(tree + "/data/empty", "")
+  @fs.chmod(tree + "/data/empty", 0o644)
+  let image = out + "/a.img"
+  fixture(tree, "a", image)
+  let repeat = work + "/repeat.img"
+  let compare : Plan = sh["Compare repeat builds"] <+ "cmp \{image} \{repeat}"
+  (pack_image(tree, repeat) + compare).run()
+  corruption_cases(out, @fs.read_binary(image))
+  let reference = out + "/squashfs.img"
+  let unpacked = work + "/unpacked"
+  let options = [
+    "-noappend", "-comp", "xz", "-b", "128K", "-no-fragments", "-no-duplicates",
+    "-no-exports", "-no-xattrs", "-all-root", "-mkfs-time", "0", "-all-time", "0",
+    "-processors", "2", "-no-progress", "-quiet",
+  ]
+  @sh.seq([
+    sh["Pack SquashFS"] <+ "mksquashfs \{tree} \{reference} \{options}",
+    sh["Extract SquashFS"] <+
+      "unsquashfs -no-progress -quiet -d \{unpacked} \{reference}",
+    check_image(unpacked, image),
+  ]).run()
+  @fs.remove(tree + "/data/current")
+  @fs.remove(tree + "/a-name")
+  fixture(tree, "b", out + "/b.img")
+  let worked : Plan = sh["Build shared group image"] <+
+    "moon run tools/check-lepusfs.mbtx -- --worked \{out}/worked.img"
+  worked.run()
+}
+
+///|
+async fn disk_tests(sdk : String, dir : String, link : Plan) -> Unit {
+  fixtures(dir)
   let kernel = dir + "/kernel/out/arch/arm64/boot/Image"
   let inputs = [
     kernel,
@@ -278,7 +412,10 @@ async fn disk_tests(sdk : String, dir : String) -> Unit {
     dir + "/b.img",
     dir + "/squashfs.img",
   ]
-  let checksum = command("sha256sum", inputs).run(stdout=Collect).stdout_text()
+  let checksum = sh
+    .command("sha256sum", inputs)
+    .run(stdout=Collect)
+    .stdout_text()
   println(checksum)
   @fs.write_text(dir + "/inputs.sha256", checksum)
   for disk in ["a", "b", "squashfs", "worked", "reject", "raw", "xz"] {
@@ -290,18 +427,18 @@ async fn disk_tests(sdk : String, dir : String) -> Unit {
   }
   // Relink only the MoonBit object. Require a specific content failure,
   // then restore the normal object and verify the original inputs again.
-  let link = command("tools/kernel.sh", ["--lepusfs-disk"])
   compile_reader(sdk, dir, true, control=true)
   let result = try {
-    link.run() |> ignore
+    link.run()
     disk_guest(dir, "a", "control", control=true)
     Ok(())
   } catch {
     e => Err(e)
   }
   compile_reader(sdk, dir, true)
-  link.run() |> ignore
-  command("sha256sum", ["--check", dir + "/inputs.sha256"]).run() |> ignore
+  let verify : Plan = sh["Verify restored inputs"] <+
+    "sha256sum --check \{dir}/inputs.sha256"
+  (link + verify).run()
   if result is Err(e) {
     raise e
   }
@@ -311,13 +448,14 @@ async fn disk_tests(sdk : String, dir : String) -> Unit {
 
 ///|
 async fn main {
-  guard @env.get_env_var("MOON_HOME") is Some(sdk) else {
-    fail("Select the pinned SDK with MOON_HOME and PATH")
-  }
   let disk = match @env.args() {
     [_] => false
     [_, "disk"] => true
-    _ => fail("Usage: moon run tools/lepusfs.mbtx [-- disk]")
+    [_, "fixtures"] => return fixtures(build_dir + "/lepusfs-disk")
+    _ => fail("Usage: moon run tools/lepusfs.mbtx [-- disk|fixtures]")
+  }
+  guard @env.get_env_var("MOON_HOME") is Some(sdk) else {
+    fail("Select the pinned SDK with MOON_HOME and PATH")
   }
   let target = if disk { "lepusfs-disk" } else { "lepusfs" }
   let dir = build_dir + "/" + target
@@ -325,31 +463,32 @@ async fn main {
   @fs.mkdir(dir, recursive=true, allow_existing=true)
   compile_reader(sdk, dir, disk)
   let list = if disk { "disk.list" } else { "initramfs.list" }
-  @process.Cmd::sequence([
-    command("tools/kernel.sh", ["--" + target]),
-    command(sdk + "/bin/moon", [
-      "run",
-      "tools/arm64.mbtx",
-      "--",
-      sdk + "/bin/moon",
-      target,
-    ]),
-    command(kernel + "/usr/gen_init_cpio", [
-      "-t",
-      "0",
-      "-o",
-      dir + "/test.cpio",
-      "tests/lepusfs/" + list,
-    ]),
+  let moon = sdk + "/bin/moon"
+  let link : Plan = sh["Build the kernel"] <+ "tools/kernel.sh --\{target}"
+  @sh.seq([
+    link,
+    @sh.step(
+      "Build the guest",
+      sh.command(moon, ["run", "tools/arm64.mbtx", "--", moon, target]),
+    ),
+    @sh.step(
+      "Pack the initramfs",
+      sh.command(kernel + "/usr/gen_init_cpio", [
+        "-t",
+        "0",
+        "-o",
+        dir + "/test.cpio",
+        "tests/lepusfs/" + list,
+      ]),
+    ),
   ]).run()
-  |> ignore
   let config = @fs.read_text(kernel + "/.config")
   guard config.contains("# CONFIG_FUSE_FS is not set") &&
     config.contains("# CONFIG_MODULES is not set") else {
     fail("Expected a kernel without FUSE or module loading")
   }
   if disk {
-    disk_tests(sdk, dir)
+    disk_tests(sdk, dir, link)
   } else {
     boot(
       dir,

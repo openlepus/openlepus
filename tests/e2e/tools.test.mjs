@@ -48,6 +48,30 @@ test("the launcher and tests use only the selected build directory", t => {
   }
 });
 
+test("build plans preserve paths and stop at a corrupt EFI cache entry", t => {
+  const root = mkdtempSync(tmpdir() + "/openlepus build | cache-");
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  const run = (tool, ...args) => spawnSync("moon", ["run", "tools/" + tool + ".mbtx", "--", ...args], {
+    env: {...process.env, OPENLEPUS_BUILD_DIR:relative(process.cwd(), root)},
+    encoding:"utf8", timeout:30000,
+  });
+  for (const [tool, target] of [["arm64", "guest"], ["service-probe", "rescue"]]) {
+    const preview = run(tool, "--preview", target);
+    assert.equal(preview.status, 0, preview.stderr);
+    assert(!preview.stdout.includes("openlepus build"));
+  }
+  assert.notEqual(run("efi", "http", root + "/absent.fd").status, 0);
+  assert.deepEqual(readdirSync(root), []);
+  mkdirSync(root + "/efi");
+  const archive = root + "/efi/headers.deb";
+  writeFileSync(archive, "corrupt");
+  const build = run("efi", "loader");
+  assert.notEqual(build.status, 0);
+  assert(build.stderr.includes("Checksum failed for " + archive), build.stderr);
+  assert.match(build.stderr, /Verify source exited with status 1/);
+  assert.deepEqual(readdirSync(root + "/efi"), ["headers.deb"]);
+});
+
 test("each build makes a private offline setup card without logging its contents", t => {
   const dir = mkdtempSync(tmpdir() + "/openlepus cards-");
   t.after(() => rmSync(dir, {recursive:true, force:true}));

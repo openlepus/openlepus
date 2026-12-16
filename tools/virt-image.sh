@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 . tools/lib/publish.sh
 case ${1:-} in
   --direct) model=U-Boot; out=$build_dir/direct; mkdir -p "$out" ;;
-  --efi) model=EFI; tools/efi-loader.sh; out=$build_dir/efi ;;
+  --efi) model=EFI; moon run tools/efi.mbtx -- loader; out=$build_dir/efi ;;
   *) echo "Usage: $0 --direct|--efi" >&2; exit 2 ;;
 esac
 work=$(mktemp -d "$out/build.XXXXXXXX")

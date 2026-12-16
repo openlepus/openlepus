@@ -73,8 +73,8 @@ jobs:
           extended_efi=false
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] ||
              { [[ "$GITHUB_EVENT_NAME" == pull_request ]] && ! git diff --quiet HEAD^ HEAD -- \
-                 platform/efi/loader platform/linux/*.list tools/lib/{build-dir,device-identity,publish,sign-update}.sh \
-                 tools/{arm64-moonc,arm64cc,efi-headers,efi-loader,virt-image,virt-update,efi-rescue-slot}.sh tools/arm64.mbtx \
+                 platform/efi/loader platform/linux/*.list tools/lib/{build-dir,device-identity,publish}.sh \
+                 tools/{arm64-moonc,arm64cc,virt-image,virt-update}.sh tools/{arm64,efi,image}.mbtx \
                  apps/init apps/network apps/manager/internal/{dashboard,pages}/update.mbt \
                  apps/dashboard/{update.mbt,transfer} libs/model/rescue services/{control,firmware,linux,router} \
                  tests/e2e/{artifacts,loopback,router-lab,setup-card,setup.test,firmware-disk,firmware.test,fallback.test,recovery}.mjs \
@@ -319,7 +319,7 @@ jobs:
           done
       - name: Exercise the portable service on ARM64 Linux
         if: matrix.suite == 'services' || matrix.suite == 'all'
-        run: tools/service-probe.sh linux
+        run: moon run tools/service-probe.mbtx -- linux
       - name: Compare packaging with the same Linux supervisor and WAN callbacks
         if: matrix.suite == 'layouts' || matrix.suite == 'supervision' || matrix.suite == 'all'
         run: |
@@ -344,10 +344,10 @@ jobs:
           done
       - name: Check streaming HTTP and memory bounds before Linux
         if: &efi-suite matrix.suite == 'efi' || matrix.suite == 'all' || (matrix.suite == 'network' && needs.plan.outputs.extended_efi != 'true')
-        run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" tools/rescue-probe.sh /usr/share/AAVMF/AAVMF_CODE.fd
+        run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" moon run tools/efi.mbtx -- http /usr/share/AAVMF/AAVMF_CODE.fd
       - name: Check offline DNS answers before Linux
         if: *efi-suite
-        run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" tools/rescue-probe.sh /usr/share/AAVMF/AAVMF_CODE.fd dns
+        run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" moon run tools/efi.mbtx -- dns /usr/share/AAVMF/AAVMF_CODE.fd
       - name: Verify EFI loader and Linux recovery slot
         if: *efi-suite
         run: |
@@ -369,7 +369,7 @@ jobs:
       - name: Verify direct U-Boot, signed updates, rollback and embedded Rescue
         if: matrix.suite == 'boot' || matrix.suite == 'all'
         run: |
-          tools/service-probe.sh direct
+          moon run tools/service-probe.mbtx -- direct
           export OPENLEPUS_UBOOT="$OPENLEPUS_BUILD_DIR/direct.bin" PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
           node --test tests/e2e/forwarding.test.mjs
           OPENLEPUS_ROUTER_CPUS=2 node --test tests/e2e/forwarding.test.mjs
@@ -384,12 +384,12 @@ jobs:
       # diagnostics job can still run without building any Linux images.
       - name: Exercise the portable service in standalone Web Rescue
         if: matrix.suite == 'media' || matrix.suite == 'all'
-        run: tools/service-probe.sh rescue
+        run: moon run tools/service-probe.mbtx -- rescue
       - name: Install and repair via Chrome, reboot and upgrade the installed router
         if: matrix.suite == 'install' || matrix.suite == 'all'
         run: |
           tools/virt-update.sh test-2 --direct --pad-test
-          tools/service-probe.sh recovery
+          moon run tools/service-probe.mbtx -- recovery
           export OPENLEPUS_UBOOT="$OPENLEPUS_BUILD_DIR/recovery.bin" PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
           OPENLEPUS_BROWSER_INSTALL=1 OPENLEPUS_UPDATE=1 node --test tests/e2e/firmware.test.mjs
       - name: Verify standalone Rescue diagnostics and streaming in Chrome

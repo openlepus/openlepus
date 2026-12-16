@@ -12,7 +12,7 @@ These experiments target disposable QEMU ARM64 `virt` disks with 512-byte sector
 
 The [image builder](../tools/virt-image.sh) creates a device identity, calibration data and a public update key outside the system slots. Each factory build creates a new device identity and a separate [private setup card](testing.md#private-setup-card). Give just that card to the owner offline. The device name and certificate fingerprint identify the matching router. Keep the original card for upgrades and factory resets. If you provision another image, keep its new card with that instance. Signing keys, lab credentials, provisioned firmware and factory images stay in the [build directory](development.md#build-directory). Do not share them or attach them to bug reports.
 
-The [EFI loader](../tools/efi-loader.sh) extracts the heap-free MoonBit boot routine and its callees with `llvm-extract` and emits ARM64 code with `llc`. The [Rescue build](../tools/efi-library.mbtx) takes the ARM64 COFF object from each MoonBit library and links it with the freestanding [runtime adapter](../platform/efi/rescue/runtime.c). With the pinned SDK, the generated `main` initializes managed values before the adapter calls `openlepus_main`. The HTTP probe, media tests and Rescue exercise this entry on the emulated board.
+The [EFI loader](../tools/efi.mbtx) extracts the heap-free MoonBit boot routine and its callees with `llvm-extract` and emits ARM64 code with `llc`. The [Rescue build](../tools/efi.mbtx) takes the ARM64 COFF object from each MoonBit library and links it with the freestanding [runtime adapter](../platform/efi/rescue/runtime.c). With the pinned SDK, the generated `main` initializes managed values before the adapter calls `openlepus_main`. The HTTP probe, media tests and Rescue exercise this entry on the emulated board.
 
 ## Boot and update rules
 
@@ -47,7 +47,7 @@ Use the [forwarding test](testing.md#first-forwarded-round-trip) for end-to-end 
 
 ## Reproduce the tests
 
-Build the [guests and lab](testing.md#build-the-guests) first. Use the [system workflow](../.github/workflows/guest.yml) for the Ubuntu dependency list. Firmware also needs the AArch64 GCC cross toolchain, Python 3 and development headers, SWIG, GnuTLS development files, unzip, device tree tools, mtools, sfdisk and EDK II for ARM64. Run the sections in order from the same shell. The commands keep firmware selection local to each test.
+Build the [guests and lab](testing.md#build-the-guests) first. Use the [system workflow](../.github/workflows/guest.yml) for the Ubuntu dependency list. The U-Boot build still uses Python 3, its development headers and SWIG. Firmware also needs the AArch64 GCC cross toolchain, GnuTLS development files, unzip, device tree tools, mtools, sfdisk and EDK II for ARM64. Run the sections in order from the same shell. The commands keep firmware selection local to each test.
 
 ### Embedded diagnostics and direct upgrades
 
@@ -109,8 +109,8 @@ Set `firmware` to the ARM64 EDK II image on your host. The Ubuntu workflow uses 
 
 ```sh
 firmware=/usr/share/qemu/edk2-aarch64-code.fd
-tools/rescue-probe.sh "$firmware"
-tools/rescue-probe.sh "$firmware" dns
+moon run tools/efi.mbtx -- http "$firmware"
+moon run tools/efi.mbtx -- dns "$firmware"
 tools/virt-image.sh --efi
 tools/virt-update.sh test-2 --efi
 OPENLEPUS_EFI="$firmware" OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 \

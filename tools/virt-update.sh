@@ -33,5 +33,4 @@ if [[ ${3:-} == --pad-test ]]; then
 elif (( $# != 2 )); then
   exit 2
 fi
-. tools/lib/sign-update.sh
-sign_update "$kernel" "$archive" "$version" "$out" "$work" "$2"
+moon run tools/image.mbtx -- sign "$kernel" "$archive" "$version" "$out" "$work" "$2"

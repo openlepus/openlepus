@@ -1,0 +1,157 @@
+----
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/env",
+  "openlepus/moonsh@0.2.0" @sh,
+}
+----
+
+///|
+using @sh {type Line, type Step}
+
+///|
+async fn require_tool(name : String) -> Unit {
+  for dir in @env.get_env_var("PATH").unwrap_or("").split(":") {
+    let path = if dir.is_empty() { name } else { "\{dir}/\{name}" }
+    if @fs.can_execute(path) && @fs.kind(path) is Regular {
+      return
+    }
+  }
+  fail("board-check: missing \{name}")
+}
+
+///|
+async fn property(
+  sh : @sh.Shell,
+  tree : String,
+  node : String,
+  key : String,
+  fallback? : String,
+) -> String {
+  let options = match fallback {
+    Some(value) => ["-d", value]
+    None => []
+  }
+  let Line(value) = sh <+ "fdtget \{options} \{tree} \{node} \{key}"
+  value
+}
+
+///|
+async fn expect(
+  sh : @sh.Shell,
+  tree : String,
+  node : String,
+  key : String,
+  expected : String,
+) -> Unit {
+  let actual = property(sh, tree, node, key)
+  guard actual == expected else {
+    fail(
+      "board-check: \{tree} \{node} \{key}: expected '\{expected}', got '\{actual}'",
+    )
+  }
+}
+
+///|
+async fn report(sh : @sh.Shell, tree : String) -> Unit {
+  let model = property(sh, tree, "/", "model")
+  let console = property(sh, tree, "/chosen", "stdout-path", fallback="missing")
+  println("\{model}: stdout-path=\{console}")
+  if console != "missing" {
+    let port = match console.split_once(":") {
+      Some((name, _)) => name.to_owned()
+      None => console
+    }
+    let path = property(sh, tree, "/aliases", port, fallback="unresolved")
+    println("  \{port} -> \{path}")
+  }
+}
+
+///|
+async fn check_sd(sh : @sh.Shell, base : String, id : String) -> String {
+  let dtb = base + ".dtb"
+  let overlay = base + "-sd.dtbo"
+  let tree = base + "-merged.dtb"
+  expect(sh, dtb, "/", "compatible", id)
+  expect(sh, overlay, "/", "compatible", id)
+  let mmc = property(sh, dtb, "/__symbols__", "mmc0")
+  expect(sh, dtb, mmc, "status", "disabled")
+  let @sh.Run = sh <+ "fdtoverlay -i \{dtb} -o \{tree} \{overlay}"
+  expect(sh, tree, mmc, "status", "okay")
+  expect(sh, tree, mmc, "bus-width", "4")
+  report(sh, tree)
+  let switch = property(sh, tree, "/__symbols__", "switch")
+  // A switch without a status property is available by default.
+  guard property(sh, tree, switch, "status", fallback="okay") == "okay" else {
+    fail("board-check: \{base} switch disabled")
+  }
+  let Line(ports) = sh <+ "fdtget -l \{tree} \{switch}/ports"
+  println("  SD enabled, switch labels:")
+  for port in ports.split("\n") {
+    if port.is_empty() {
+      continue
+    }
+    let node = "\{switch}/ports/\{port}"
+    let label = property(sh, tree, node, "label", fallback="unlabeled")
+    println("    \{port} \{label}")
+  }
+  tree
+}
+
+///|
+/// Host-only comparison. No bootloader, device access or flashable image.
+async fn check_boards(sh : @sh.Shell) -> Unit {
+  for tool in ["make", "clang", "ld.lld", "fdtget", "fdtoverlay"] {
+    require_tool(tool)
+  }
+  let build = @env.get_env_var("OPENLEPUS_BUILD_DIR")
+    .filter(p => !p.is_empty())
+    .unwrap_or("_build")
+  let makefile = build + "/kernel/linux-6.18/Makefile"
+  guard @fs.exists(makefile) && @fs.kind(makefile) is Regular else {
+    fail("board-check: prepare the pinned source with tools/kernel.sh first")
+  }
+  let root = @fs.realpath(build)
+  let sh = sh.env({ "OPENLEPUS_BUILD_DIR": root })
+  let src = root + "/kernel/linux-6.18"
+  let Line(version) = sh <+ "make -s -C \{src} kernelversion"
+  guard version == "6.18.67" else {
+    fail("board-check: unexpected Linux version \{version}")
+  }
+  let Line(out) = sh <+ "mktemp -d \{root}/boards.XXXXXXXX"
+  defer @fs.remove(out, recursive=true)
+  let kernel = ["-s", "-C", src, "ARCH=arm64", "LLVM=1", "O=\{out}"]
+  let one = "mt7981b-openwrt-one.dtb"
+  let r3 = "mt7986a-bananapi-bpi-r3"
+  let r4 = "mt7988a-bananapi-bpi-r4"
+  let targets = [
+    "mediatek/\{one}",
+    "mediatek/\{r3}.dtb",
+    "mediatek/\{r3}-sd.dtbo",
+    "mediatek/\{r4}.dtb",
+    "mediatek/\{r4}-sd.dtbo",
+  ]
+  let Step(configure) = sh.stage("Configure ARM64") <+
+    "make \{kernel} defconfig"
+  let Step(compile) = sh.stage("Build device trees") <+
+    "make \{kernel} -j4 \{targets}"
+  let @sh.Run = sh[configure + compile]
+  let dt = sh.at(out + "/arch/arm64/boot/dts/mediatek")
+  println("Linux \{version}, device trees only")
+  expect(dt, one, "/", "compatible", "openwrt,one mediatek,mt7981b")
+  report(dt, one)
+  let tree = check_sd(dt, r3, "bananapi,bpi-r3 mediatek,mt7986a")
+  expect(dt, tree, "/chosen", "stdout-path", "serial0:115200n8")
+  let serial = property(dt, tree, "/aliases", "serial0")
+  expect(dt, tree, serial, "status", "okay")
+  let wifi = property(dt, tree, "/__symbols__", "wifi")
+  expect(dt, tree, wifi, "status", "okay")
+  expect(dt, tree, wifi, "compatible", "mediatek,mt7986-wmac")
+  println("  MT7986 WMAC node enabled")
+  check_sd(dt, r4, "bananapi,bpi-r4 mediatek,mt7988a") |> ignore
+}
+
+///|
+async fn main {
+  @sh.script <| check_boards
+}
