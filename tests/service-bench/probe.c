@@ -3,6 +3,7 @@
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <stdint.h>
@@ -72,12 +73,37 @@ static long txt(void) {
   return t;
 }
 
+// Combined dnsmasq owns the DNS pidfile alone. A malformed file is never absent.
+static int pidfile(const char *path) {
+  char buf[32], *end;
+  int n = load(path, buf, sizeof buf);
+  if (n < 0 && errno == ENOENT) return 0;
+  if (n < 1 || n > 10 || buf[0] < '1' || buf[0] > '9') die("pidfile");
+  long pid = strtol(buf, &end, 10);
+  if (pid <= 1 || pid > INT32_MAX || end + (*end == '\n') != buf + n) die("pidfile content");
+  return (int)pid;
+}
+
+// These are the standalone device commands, including argv[0] and the last NUL.
+static int native_dhcp(const char *buf, int len) {
+  static const char prefix[] = "/usr/sbin/lepus-dhcp\0--pid-file=/run/dhcp.pid\0eth0\0"
+                               "10.42.0.1\0" "255.255.255.0\0" "10.42.0.100";
+  if (len != (int)(sizeof prefix + sizeof "10.42.0.150") || memcmp(buf, prefix, sizeof prefix))
+    die("DHCP command");
+  if (!memcmp(buf + sizeof prefix, "10.42.0.150", sizeof "10.42.0.150")) return 150;
+  if (!memcmp(buf + sizeof prefix, "10.42.0.160", sizeof "10.42.0.160")) return 160;
+  die("DHCP pool");
+  return 0;
+}
+
 // The census omits raw arguments. Linux procfs memory units are KiB.
 static void snapshot(int seq) {
   char buf[8192], path[128], exe[192];
   if (load("/proc/meminfo", buf, sizeof buf) < 0) die("meminfo");
   dprintf(1, "X3 mem %d %ld %ld %ld %ld\n", seq, now(), field(buf, "MemTotal:"),
           field(buf, "MemAvailable:"), field(buf, "Cached:"));
+  int dhcp = pidfile("/run/dhcp.pid"), dns = pidfile("/run/dns.pid");
+  dprintf(1, "X3 workers %d %d %d\n", seq, dhcp, dns);
   DIR *d = opendir("/proc");
   if (!d) die("proc");
   struct dirent *e;
@@ -114,11 +140,20 @@ static void snapshot(int seq) {
         if (!strcmp(buf + i, "--txt-record=ready.openlepus.test,wired")) flags |= 2;
         if (!strcmp(buf + i, "--port=0")) flags |= 4;
       }
+    } else if (!strcmp(exe, "/usr/sbin/lepus-dhcp")) {
+      flags = 1;
+      last = native_dhcp(buf, len);
+    } else if (!strcmp(exe, "/usr/sbin/lepus-dns")) {
+      static const char command[] = "/usr/sbin/lepus-dns\0--pid-file=/run/dns.pid\0eth0\0"
+                                    "10.42.0.1\0board\0" "192.0.2.1\0eth1";
+      if (len != (int)sizeof command || memcmp(buf, command, sizeof command)) die("DNS command");
+      flags = 2;
     }
-    dprintf(1, "X3 proc %d %d %ld %s %ld %ld %ld %ld %ld %ld %d %d %d\n", seq, pid, birth, exe, rss,
-            hwm, pss, ticks, vcs, threads, flags, last, len);
+    dprintf(1, "X3 proc %d %d %ld %s %ld %ld %ld %ld %ld %ld %d %d %d %ld\n", seq, pid, birth,
+            exe, rss, hwm, pss, ticks, vcs, threads, flags, last, len, parent);
   }
   closedir(d);
+  if (dhcp != pidfile("/run/dhcp.pid") || dns != pidfile("/run/dns.pid")) die("worker changed");
   const char *files[] = {"/rules", "/run/admin-listen.conf", "/run/wan.servers", "/run/leases",
                          "/state/settings"};
   for (unsigned i = 0; i < sizeof files / sizeof *files; i++) {

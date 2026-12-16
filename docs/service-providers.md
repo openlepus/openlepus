@@ -111,6 +111,8 @@ A [separate ARM64 trial](https://github.com/openlepus/openlepus/issues/87) repor
 
 ## Provider review criteria
 
+The [matched review](provider-review.md) keeps combined dnsmasq as the Linux default. It records separate DHCP and DNS decisions, the cold-boot fallback, pre-boot firmware results and the remaining hardware checks.
+
 Use the [wired comparison](../tests/service-bench/README.md) for the headless workload. It records hashes of the kernel, root, executables and observer, checks the provider processes at runtime, then measures delivery, readback, confirmation and timeout recovery. Keep the unmodified executable as a control for the loop counter. Compare client transactions separately on the socket-only LAN.
 
 Compare the same root, workload, one Cortex-A57 vCPU and 256 MiB per router under TCG. Keep wired and simulated radio profiles separate. Use the combined dnsmasq profile as the shipping reference and split dnsmasq to isolate process overhead. Compare one replacement at a time with split dnsmasq, then both together. Keep controller polling, browser demand and upstream delays fixed.

@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import test from "node:test";
 import { buildPath } from "../e2e/artifacts.mjs";
+import { ACK, client, openDhcp, REQUEST } from "../e2e/dhcp-client.mjs";
+import { query, TXT } from "../e2e/dns-wire.mjs";
 import { manifest, sha } from "../e2e/public-archive.mjs";
 import { boot, servicesProfile } from "../e2e/router-lab.mjs";
 import { serviceClient, serviceLan } from "../e2e/service-client.mjs";
@@ -41,6 +43,51 @@ test("wired multi-call services serve a leased client with " + servicesProfile, 
   assert.equal(next.dnsmasq, sample.dnsmasq);
   const pids = Object.values(sample.children).map(r => r.role + "=" + r.pid);
   t.diagnostic("service PIDs " + pids.join(" ") + " dnsmasq=" + sample.dnsmasq);
+});
+
+test("wired multi-call workers recover independently with " + servicesProfile, {timeout:90000}, async t => {
+  const {archive, workers, plan} = providerPlan();
+  const {path, scope, device} = await serviceLan(t, false, archive);
+  const link = await openDhcp(t, path, scope);
+  const peer = client(10, 255);
+  const {address} = await link.bind(peer);
+  async function renew() {
+    const request = link.send(peer, REQUEST, {ciaddr:address, unicast:true});
+    assert.deepEqual(await link.reply(request, ACK), address);
+  }
+  async function dns() {
+    const request = query("ready.openlepus.test", TXT);
+    const reply = await link.dns(peer, address, request);
+    assert.deepEqual(reply.subarray(0,2), request.subarray(0,2));
+    assert.deepEqual(reply.subarray(12,request.length), request.subarray(12));
+    assert.equal(reply[2] & 0x82, 0x80);
+    assert.equal(reply[3] & 15, 0);
+    assert.equal(reply.readUInt16BE(6), 1);
+    assert.deepEqual(reply.subarray(-6), Buffer.from("\x05wired"));
+  }
+  await dns();
+  let before = await snapshot(device, plan);
+  for (const role of workers) {
+    const pid = before.children[role].pid;
+    device.send("kill-" + role);
+    await device.expect(new RegExp("^init: kill-" + role + " pid=" + pid + "$"), 10000);
+    await device.expect(new RegExp("^MC1 reaped role=" + role + " pid=" + pid + "$"), 10000);
+    // Exercise the survivor immediately, before waiting for a full census.
+    if (role === "dhcp") await dns();
+    else await renew();
+    const after = await snapshot(device, plan);
+    sameRoles(before, after, [role]);
+    assert.notEqual(after.children[role].pid, pid);
+    assert.equal(after.dnsmasq, before.dnsmasq);
+    // A new PID alone cannot establish lease recovery or DNS readiness.
+    await renew();
+    await dns();
+    const stable = await snapshot(device, plan);
+    sameRoles(after, stable);
+    assert.equal(stable.dnsmasq, after.dnsmasq);
+    t.diagnostic(role + " reaped pid=" + pid + " replacement pid=" + stable.children[role].pid);
+    before = stable;
+  }
 });
 
 if (providers[servicesProfile]?.workers.includes("dns")) {

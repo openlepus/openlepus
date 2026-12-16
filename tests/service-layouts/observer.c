@@ -392,7 +392,10 @@ static int action(const char *line) {
 }
 
 static int command(const char *line) {
-  if (provider_lan && strcmp(line, "snapshot")) return -1;
+  int worker = !strcmp(line, "kill-dhcp") ? DHCP : !strcmp(line, "kill-dns") ? DNS : ROLES;
+  // Provider images admit snapshots and only their own multi-call workers.
+  if (provider_lan && strcmp(line, "snapshot") &&
+      (worker == ROLES || worker == external_role)) return -1;
   if (!strcmp(line, "reboot")) return kill(1, SIGINT);
   if (direct && (!strcmp(line, "disable-dhcp") || !strcmp(line, "stale-dhcp") ||
                  !strcmp(line, "enable-dhcp") || !strcmp(line, "change-dhcp"))) return action(line);
@@ -417,8 +420,7 @@ static int command(const char *line) {
   } else if (!strcmp(line, "duplicate-owner")) return duplicate_owner();
   else if (!strcmp(line, "kill-owner")) return interrupt(&s, NETWORK, line);
   else if (!strcmp(line, "kill-manager") || !strcmp(line, "restart")) return interrupt(&s, MANAGER, line);
-  else if (!strcmp(line, "kill-dhcp")) return interrupt(&s, DHCP, line);
-  else if (!strcmp(line, "kill-dns")) return interrupt(&s, DNS, line);
+  else if (worker != ROLES) return interrupt(&s, worker, line);
   else return -1;
   return 0;
 }

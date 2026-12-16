@@ -9,12 +9,13 @@ import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import { buildPath } from "../e2e/artifacts.mjs";
 import { loopbackPort } from "../e2e/loopback.mjs";
+import { overlays, profiles, roles, verify } from "./profiles.mjs";
 import { summary } from "./summary.mjs";
 
 process.umask(0o077);
 const [mode, label, order = "ABBAAB", windowSec = "60", count = "20", cpu = "1"] = process.argv.slice(2);
 assert(["plain", "counted"].includes(mode) && label && /^[a-zA-Z0-9_-]+$/.test(label));
-assert(/^[AB]{1,20}$/.test(order) && ["1", "2"].includes(cpu));
+assert(/^[ABCDE]{1,20}$/.test(order) && ["1", "2"].includes(cpu), "use A–E and one or two vCPUs");
 assert(Number.isInteger(+count) && +count >= 1 && +count <= 100);
 assert(Number.isInteger(+windowSec) && +windowSec >= 1 && +windowSec <= 300);
 const base = "tests/service-bench/_build";
@@ -39,6 +40,37 @@ assert.equal(
 const [, digest, provider] =
     read("platform/linux/lab.sha256", "utf8").match(/^([a-f0-9]{64})  (dnsmasq-.*\.apk)$/m);
 assert.equal(sha(read(buildPath("apk", provider))), digest);
+const workers = {}, archives = {};
+for (const role of new Set([...order].flatMap(letter => overlays(profiles[letter])))) {
+  const path = "usr/sbin/lepus-" + role;
+  const bytes = read(out + "/" + role + ".cpio");
+  const elf = read(buildPath("aarch64/lepus-" + role));
+  const entry = {path, mode: "100755", uid: 0, gid: 0, ...artifact(elf)};
+  assert.deepEqual(manifest(bytes), [entry], "unexpected standalone worker overlay");
+  assert(!files.some(e => e.path === path));
+  workers[role] = {elf: entry, cpio: artifact(bytes)};
+  archives[role] = bytes;
+}
+// Compare public wired images without counting the observer, counter or identity.
+// The common root retains dnsmasq even if neither role uses it.
+const packages = {};
+for (const letter of new Set(order)) {
+  const profile = profiles[letter];
+  const extras = overlays(profile);
+  const combined = Buffer.concat([original, ...extras.map(role => archives[role])]);
+  const entries = [...originalFiles, ...extras.map(role => workers[role].elf)];
+  const binaries = roles(profile).map(({role, exe}) => {
+    const elf = entries.find(e => e.path === exe.slice(1));
+    assert(elf, profile + " missing " + exe);
+    return {role, elf};
+  });
+  const unique = new Map(binaries.map(({elf}) => [elf.path, elf.bytes]));
+  packages[profile] = {
+    binaries, providerBytes: [...unique.values()].reduce((a, b) => a + b, 0),
+    root: artifact(combined),
+    gzip: artifact(execFileSync("gzip", ["-n", "-1", "-c"], {input: combined, maxBuffer: combined.length}))
+  };
+}
 const metadata = {
   mode,
   order,
@@ -49,6 +81,8 @@ const metadata = {
   ramMiB: 256,
   machine: "virt,accel=tcg",
   provider,
+  workers,
+  packages,
   emulator: execFileSync("qemu-system-aarch64", ["--version"], {encoding: "utf8"}).split("\n")[0],
   revision: execFileSync("git", ["rev-parse", "HEAD"], {encoding: "utf8"}).trim(),
   image: {
@@ -112,7 +146,7 @@ async function boot(profile, dir) {
           loops.push(args.map(Number));
           continue;
         }
-        if (type === "mem" || type === "proc" || type === "file" || type === "sys") {
+        if (["mem", "proc", "file", "sys", "workers"].includes(type)) {
           const i = Number(args.shift());
           const frame = frames[i] ??= {processes: [], files: {}};
           if (type === "mem") {
@@ -121,12 +155,15 @@ async function boot(profile, dir) {
           } else if (type === "sys") {
             const [at_us, busy, idle, io, created, hz] = args.map(Number);
             frame.sys = {at_us, busy, idle, io, created, hz};
+          } else if (type === "workers") {
+            assert(!frame.pidfiles, "duplicate PID record");
+            frame.pidfiles = {dhcp: Number(args[0]), dns: Number(args[1])};
           } else if (type === "proc") {
             const exe = args[2];
-            const [pid, born, , rss_kib, hwm_kib, pss_kib, ticks, main_vcs, threads, flags, last, argv_bytes] =
-                args.map(Number);
+            const [pid, born, , rss_kib, hwm_kib, pss_kib, ticks, main_vcs, threads, flags, last,
+                   argv_bytes, parent] = args.map(Number);
             frame.processes.push({
-              pid, born, exe, rss_kib, hwm_kib, pss_kib, ticks, main_vcs, threads, flags, last, argv_bytes
+              pid, born, exe, rss_kib, hwm_kib, pss_kib, ticks, main_vcs, threads, flags, last, argv_bytes, parent
             });
           } else
             frame.files[args[0]] = Number(args[1]);
@@ -165,26 +202,10 @@ async function boot(profile, dir) {
     });
     return performance.now() - t;
   }
-  function verify(i, expected = "10.42.0.150") {
-    const f = frames[i],
-          services = f.processes.filter(
-              p => ["/init", "/network", "/router", "/usr/sbin/nginx", "/usr/sbin/dnsmasq"].includes(p.exe));
-    const roles = services.filter(p => p.exe === "/usr/sbin/dnsmasq").map(p => p.flags).sort();
-    // DHCP range = 1, DNS record = 2, --port=0 disables DNS = 4.
-    assert.deepEqual(
-        roles, profile === "combined" ? [3] : [2, 5], "provider roles do not match selected profile");
-    assert.equal("10.42.0." + services.find(p => p.flags & 1).last, expected);
-    for (const exe of ["/init", "/network", "/router"])
-      assert.equal(services.filter(p => p.exe === exe).length, 1);
-    assert.equal(services.filter(p => p.exe === "/usr/sbin/nginx").length, 2);
-    assert(services.every(p => p.pss_kib >= 0 && p.main_vcs >= 0 && p.argv_bytes > 0));
-    f.servicePssKiB = services.reduce((a, p) => a + p.pss_kib, 0);
-    f.serviceCount = services.length;
-    assert(f.mem.available_kib > 0 && f.sys.hz > 0);
-  }
   async function active(expected, wait) {
     const [seq, at, read, dns, ...record] = await readUntil("active", wait);
-    verify(+seq, expected.last);
+    assert.equal(+seq, samples.length + 2, "missing or duplicate active sample");
+    verify(frames[+seq], profile, expected.last);
     const state = JSON.parse(record.join(" "));
     assert.deepEqual(state.settings, expected);
     return {state, seq: +seq, active_us: +at, read_us: +read, dns_us: +dns};
@@ -207,8 +228,8 @@ async function boot(profile, dir) {
 
   try {
     await readUntil("go", 30000 + 1000 * Number(windowSec));
-    verify(0);
-    verify(1);
+    verify(frames[0], profile, plan.last);
+    verify(frames[1], profile, plan.last);
     assert.equal(loops.length, mode === "counted" ? 1 : 0, "wrong wakeup counter mode");
     let saved = plan;
     for (let i = 0; i <= +count; i++) {
@@ -242,12 +263,13 @@ const dir = mkdtempSync(base + "/boot-");
 const save = (name, data) =>
     writeFileSync(results + "/" + name + ".json", JSON.stringify(data, null, 2) + "\n", {flag: "wx"});
 try {
-  const archive = Buffer.concat([root, wired("identity.cpio"), overlay]);
-  writeFileSync(dir + "/guest.cpio", archive);
+  const provisioned = wired("identity.cpio");
   save("metadata", metadata);
   const runs = [];
   for (const letter of order) {
-    const profile = letter === "A" ? "combined" : "split";
+    const profile = profiles[letter];
+    const archive = Buffer.concat([root, ...overlays(profile).map(role => archives[role]), provisioned, overlay]);
+    writeFileSync(dir + "/guest.cpio", archive);
     console.log(mode, profile, "boot", runs.length + 1, "of", order.length);
     const run = await boot(profile, dir);
     assert(archive.equals(read(dir + "/guest.cpio")));

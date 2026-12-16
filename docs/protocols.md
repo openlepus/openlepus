@@ -1,6 +1,6 @@
 # DHCPv4 and DNS reference cases
 
-Use these cases to compare one LAN service at a time. **Must** and **should** reflect the linked specification. **Policy** identifies an OpenLepus choice. The tables describe tests to run. Except for the observations below, differences from dnsmasq are unmeasured.
+Use these cases to compare one LAN service at a time. **Must** and **should** reflect the linked specification. **Policy** identifies an OpenLepus choice. The [provider review](provider-review.md#protocol-evidence) connects each group of cases to the measured Linux and Web Rescue results. The tables below also include cases outside that comparison.
 
 ## Evidence and fixtures
 

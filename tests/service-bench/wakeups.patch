@@ -1,6 +1,6 @@
 --- a/apps/network/router.mbt
 +++ b/apps/network/router.mbt
-@@ -71,5 +71,21 @@
+@@ -78,6 +78,22 @@
      })
 +    // Count returns from the wired controller wait without adding another
 +    // task or extra I/O on every iteration. Only the private copy uses this.
@@ -20,5 +20,6 @@
 +      } else if wakes >= 0 && now >= start {
 +        wakes += 1
 +      }
-       if board.lab_control is Some(inspect) {
-         inspect(Observe)
+       if on_tick is Some(poll) {
+         poll()
+       }
