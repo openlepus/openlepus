@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import {
-  admin, boot, connectLab, localizedError, networkOnReload, secondAdmin, subscriptionOnReload,
+  admin, boot, connectLab, localizedError, networkOnReload, secondAdmin, servicesProfile, subscriptionOnReload,
 } from "./router-lab.mjs";
 
 async function singleOwners(router) {
@@ -9,6 +9,7 @@ async function singleOwners(router) {
   await router.expect(/^init: owner-status$/);
   const [counts] = await router.expect(/^owner: lan-dns=.*$/);
   assert.equal(counts, "owner: lan-dns=1 radio-dns=1 proxy=1 ap=1 station=1");
+  await router.expect(/^owner: lan-dhcp=1 radio-dhcp=1$/);
 }
 
 async function accepted(page, path, body) {
@@ -160,6 +161,10 @@ export async function dnsCommand(router, name) {
     );
     return {lan, radio, proxy, ap, station};
   }
+  if (name === "dhcp-status") {
+    const [, lan, radio] = await router.expect(/^owner: pids lan-dhcp=(\d+) radio-dhcp=(\d+)$/);
+    return {lan, radio};
+  }
   await router.expect(new RegExp("^owner: " + name + "$"));
 }
 
@@ -201,6 +206,11 @@ export async function serviceReadiness(t) {
   const baseline = await observeDns(en);
   const initial = await dnsCommand(router, "dns-status");
   for (const pid of Object.values(initial)) assert(Number(pid) > 1);
+  const leases = await dnsCommand(router, "dhcp-status");
+  const pids = [initial.lan, initial.radio, leases.lan, leases.radio];
+  assert(pids.every(pid => Number(pid) > 1));
+  if (servicesProfile === "split") assert.equal(new Set(pids).size, 4);
+  else assert.deepEqual(leases, {lan:initial.lan, radio:initial.radio});
   const count = (net, service) => BigInt(healthOf(net, service).repairs);
   function verify(net, repaired = []) {
     assert.deepEqual(net.settings, baseline.settings);
@@ -242,12 +252,29 @@ export async function serviceReadiness(t) {
     assert(Number(after[role]) > 1);
     assert.notEqual(after[role], before[role]);
     assert.deepEqual(after, {...before, [role]:after[role]});
+    if (servicesProfile === "split") {
+      assert.deepEqual(await dnsCommand(router, "dhcp-status"), leases);
+    }
     await singleOwners(router);
     before = after;
     t.diagnostic(service + " recovered independently during upstream loss");
   }
   // A healthy follow-up probe cannot count the same recovery twice.
   verify(await observeDns(en), repaired);
+  if (servicesProfile === "split") {
+    let previous = leases;
+    for (const role of ["lan", "radio"]) {
+      await dnsCommand(router, "stop-" + role + "-dhcp");
+      await observeDns(en);
+      const current = await dnsCommand(router, "dhcp-status");
+      assert(Number(current[role]) > 1);
+      assert.notEqual(current[role], previous[role]);
+      assert.deepEqual(current, {...previous, [role]:current[role]});
+      assert.deepEqual(await dnsCommand(router, "dns-status"), before);
+      await singleOwners(router);
+      previous = current;
+    }
+  }
   assert.equal(await page.locator("#service-health").textContent(), "");
   await accepted(page, "wireless", {enabled:false, ssid:baseline.wireless.ssid, password:""});
   await page.locator("#wifi-confirm:enabled").click();

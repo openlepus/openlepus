@@ -1,0 +1,19 @@
+--- a/tools/arm64.mbtx
++++ b/tools/arm64.mbtx
+@@ -112,5 +112,16 @@
+     "ff1324e262bae2c3aad685c2ed52bd531ab0a2a337a0fe35c3b720947d55b2ba",
+   )
++  command(
++    "tools/arm64cc.sh",
++    [
++      "-Wall", "-Wextra", "-Werror", "-Os", "-s", "probe.c", "-o",
++      build_dir + "/x3",
++    ],
++    env={ "OPENLEPUS_SYSROOT": root },
++  ).run() |> ignore
++  if @env.get_env_var("BENCH_MODE") == Some("plain") {
++    return
++  }
+   if lepusfs {
+     let dest = build_dir + "/" + args[2]
+     @fs.mkdir(dest, recursive=true, allow_existing=true)

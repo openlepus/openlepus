@@ -85,9 +85,9 @@ jobs:
           if [[ "$KERNEL_HIT" != true ]]; then
             suites='["all","rescue"]'
           elif [[ "$extended_efi" == true ]]; then
-            suites='["network","efi","boot","media","install","rescue"]'
+            suites='["network","services","efi","boot","media","install","rescue"]'
           else
-            suites='["network","boot","media","install","rescue"]'
+            suites='["network","services","boot","media","install","rescue"]'
           fi
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           echo "extended_efi=$extended_efi" >> "$GITHUB_OUTPUT"
@@ -147,7 +147,7 @@ jobs:
       - name: Prepare build tools for this suite
         run: |
           packages=()
-          if [[ "$SUITE" == network || "$SUITE" == all ]]; then packages+=(cpio); fi
+          if [[ "$SUITE" == network || "$SUITE" == services || "$SUITE" == all ]]; then packages+=(cpio); fi
           case "$SUITE" in
             network)
               if [[ "$EXTENDED_EFI" != true ]]; then packages+=(mtools fdisk qemu-efi-aarch64 unzip); fi ;;
@@ -243,7 +243,7 @@ jobs:
         run: tools/lab.sh
       - name: Identify the U-Boot C toolchain
         id: uboot
-        if: matrix.suite != 'network' && matrix.suite != 'efi'
+        if: matrix.suite != 'network' && matrix.suite != 'services' && matrix.suite != 'efi'
         run: |
           echo "compiler=$(aarch64-linux-gnu-gcc -dumpfullversion)" >> "$GITHUB_OUTPUT"
           echo "OPENLEPUS_UBOOT_CCACHE=$RUNNER_TEMP/uboot-ccache" >> "$GITHUB_ENV"
@@ -268,6 +268,14 @@ jobs:
             quick) tools/system-tests.sh --quick ;;
             *) exit 1 ;;
           esac
+      - name: Verify independent LAN services on the same Linux images
+        if: matrix.suite == 'services' || matrix.suite == 'all'
+        env:
+          OPENLEPUS_SERVICES: split
+        run: |
+          export PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
+          if [[ "$MODE" == quick ]]; then export OPENLEPUS_TEST_MODE=quick; fi
+          node --test --test-name-pattern='WAN DHCP|interrupted network|service readiness|wired device' tests/e2e/routing.test.mjs
       - name: Check streaming HTTP and memory bounds before Linux
         if: &efi-suite matrix.suite == 'efi' || matrix.suite == 'all' || (matrix.suite == 'network' && needs.plan.outputs.extended_efi != 'true')
         run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" tools/rescue-probe.sh /usr/share/AAVMF/AAVMF_CODE.fd

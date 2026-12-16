@@ -14,6 +14,9 @@ export const efiFirmware = process.env.OPENLEPUS_EFI;
 export const direct = process.env.OPENLEPUS_UBOOT;
 assert(!(direct && efiFirmware));
 export const firmware = direct || efiFirmware;
+export const servicesProfile = process.env.OPENLEPUS_SERVICES || "combined";
+assert(["combined", "split"].includes(servicesProfile));
+assert(!firmware || servicesProfile === "combined", "Installed firmware uses its built-in profile");
 export const images = buildPath(direct ? "direct" : "efi");
 export const browserInstall = direct && process.env.OPENLEPUS_BROWSER_INSTALL;
 const quick = !firmware && process.env.OPENLEPUS_TEST_MODE === "quick";
@@ -59,6 +62,11 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
       (uplink && role !== "router" ? " OPENLEPUS_UPLINK=verify" : "") +
       (quick && role === "router" ? " OPENLEPUS_TRIAL=quick" : "") +
       (radios === undefined ? "" : " mac80211_hwsim.radios=" + radios));
+  // Only the router gets the opt-in profile. Leave the supported kernel
+  // command line unchanged for peers and for the default provider.
+  if (!onboard && role === "router" && servicesProfile !== "combined") {
+    args[args.indexOf("-append") + 1] += " OPENLEPUS_SERVICES=" + servicesProfile;
+  }
   for (const [name, mac] of links) {
     // This isolated LAN forwards directly to the device. The DHCP check
     // uses a separate socket-only LAN with no QEMU user network.

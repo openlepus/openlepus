@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { dnsCommand } from "./controller.mjs";
 import { loopbackPort } from "./loopback.mjs";
 import {
-  admin, boot, networkOnReload, secondAdmin, subscriptionOnReload, wiredServices,
+  admin, boot, networkOnReload, secondAdmin, servicesProfile, subscriptionOnReload, wiredServices,
 } from "./router-lab.mjs";
 
 const lanLease = /^lease=10\.42\.0\.1(?:[0-4]\d|50) mask=255\.255\.255\.0 gateway=10\.42\.0\.1 dns=10\.42\.0\.1$/;
@@ -153,4 +153,24 @@ export async function wanLease(t) {
   assert.deepEqual((await networkOnReload(en)).settings, original);
   await linuxWan("192.0.2.2/24", "192.0.2.1");
   await client.live(/^probe source=192\.0\.2\.2 destination=203\.0\.113\.80$/);
+  if (servicesProfile === "split") {
+    // Prove the replacement can grant a lease without restarting DNS.
+    const dns = await dnsCommand(router, "dns-status");
+    const originalDhcp = await dnsCommand(router, "dhcp-status");
+    await dnsCommand(router, "stop-lan-dhcp");
+    client.send("renew-lan");
+    await client.expect(/^init: renew-lan$/);
+    await client.expect(lanLease);
+    const dhcp = await dnsCommand(router, "dhcp-status");
+    assert(Number(dhcp.lan) > 1 && dhcp.lan !== originalDhcp.lan);
+    assert.deepEqual(await dnsCommand(router, "dns-status"), dns);
+    // Force another exchange while the DNS worker cannot respond.
+    await dnsCommand(router, "pause-lan-dns");
+    client.send("renew-lan");
+    await client.expect(/^init: renew-lan$/);
+    await client.expect(lanLease);
+    assert.deepEqual(await dnsCommand(router, "dhcp-status"), dhcp);
+    await dnsCommand(router, "resume-lan-dns");
+    await client.live(/^probe source=192\.0\.2\.2 destination=203\.0\.113\.80$/);
+  }
 }
