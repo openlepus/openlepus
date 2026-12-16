@@ -1,7 +1,7 @@
 // Drive the real HTTPS manager with no browser or feed subscribers.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { artifact, manifest, sha } from "../e2e/public-archive.mjs";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:https";
@@ -21,8 +21,6 @@ const base = "tests/service-bench/_build";
 const out = base + "/" + mode;
 const results = out + "/" + label;
 const read = readFileSync;
-const sha = data => createHash("sha256").update(data).digest("hex");
-const artifact = data => ({bytes: data.length, sha256: sha(data)});
 const disk = base + "/blank.ext4", kernel = buildPath("kernel/out/arch/arm64/boot/Image");
 const wired = name => read(buildPath("wired", name));
 const identity = {
@@ -30,30 +28,6 @@ const identity = {
   auth: "admin:" + wired("password").toString().trim()
 };
 const root = read(out + "/root.cpio"), overlay = read(out + "/observer.cpio");
-
-// A public newc archive ends before the separate device identity.
-function manifest(bytes) {
-  const entries = [];
-  for (let p = 0; p < bytes.length;) {
-    assert.equal(bytes.toString("ascii", p, p + 6), "070701");
-    const field = i => parseInt(bytes.toString("ascii", p + 6 + 8 * i, p + 14 + 8 * i), 16);
-    const size = field(6), namesize = field(11);
-    const path = bytes.toString("utf8", p + 110, p + 109 + namesize);
-    if (path === "TRAILER!!!") return entries;
-    assert(!/(^|\/)admin\.(key|users|crt)$/.test(path));
-    const start = (p + 110 + namesize + 3) & ~3;
-    assert(start + size <= bytes.length);
-    entries.push({
-      path,
-      mode: field(1).toString(8),
-      uid: field(2),
-      gid: field(3),
-      ...artifact(bytes.subarray(start, start + size))
-    });
-    p = (start + size + 3) & ~3;
-  }
-  throw Error("incomplete root archive");
-}
 
 const original = wired("router.cpio"), files = manifest(root), originalFiles = manifest(original);
 const unchanged = entries => entries.filter(e => e.path !== "network");

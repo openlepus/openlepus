@@ -83,3 +83,48 @@ test "an invalid launch cannot silently change role or executable" {
     assert_true(spec.spawn() < 0)
   }
 }
+
+///|
+async test "a suspended role stays owned until forced shutdown is reaped" {
+  let launch : Launch = {
+    executable: "/bin/sleep",
+    role: Some("20"),
+    no_new_privs: true,
+  }
+  let child = Service::Waiting(0L, INITIAL_DELAY_MS).start_due(
+    launch,
+    0L,
+    owner=true,
+  )
+  let pid = child.pid()
+  guard pid > 1 else { fail("child did not start") }
+  let mut reaped = false
+  defer (if !reaped { ignore(stop_test_child(pid)) })
+  check_child(pid, "20", restricted=true)
+  signal(pid, Pause)
+  let status : FixedArray[Int32] = [0]
+  async fn wait_status(options : Int32) -> Unit {
+    @async.with_timeout(3000, () => {
+      for ;; {
+        let result = wait_for_child(pid, status, options)
+        if result == pid {
+          reaped = (status[0] & 255) != 127
+          return
+        }
+        guard result == 0 else { fail("waitpid failed") }
+        @async.sleep(5)
+      }
+    })
+  }
+  // WNOHANG | WUNTRACED distinguishes a suspended child from an exit.
+  wait_status(3)
+  assert_eq(status[0] & 255, 127)
+  let stopping = child.stop(Reboot, 100L)
+  assert_eq(stopping.escalate(2099L).pid(), pid)
+  assert_eq(stopping.start_due(launch, 2099L, owner=true).pid(), pid)
+  let killed = stopping.escalate(2100L)
+  assert_eq(killed.pid(), pid)
+  wait_status(1)
+  assert_eq(exit_status(status[0]), 137)
+  assert_true(killed.reaped(pid, 2110L) is Shutdown(Reboot))
+}

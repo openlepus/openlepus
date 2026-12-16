@@ -213,3 +213,52 @@ test "an unusable lease requires new discovery with a bounded retry rate" {
     env["router"] = "198.51.100.1"
   }
 }
+
+///|
+async test "a retired callback pipe cannot replace a successor's ACK on any controller path" {
+  let settings = { ..@model.Settings::initial(), wan_mode: Dhcp, }
+  for script in ["/network", "/sbin/lepus-network", "/sbin/lepus-net"] {
+    let args = wan_args("eth1", script)
+    assert_true(args is [_, _, _, _, _, _, "-s", path, ..] && path == script)
+  }
+  @async.with_timeout(3000, () => {
+    @async.with_task_group(group => {
+      // Use local pipes only. Both producers share the same executable.
+      async fn session() -> WanSession {
+        let child = @process.spawn(
+          group,
+          "/bin/cat",
+          [],
+          stdin=FeedFromParent,
+          stdout=Collect,
+        )
+        WanSession::new(group, child)
+      }
+      async fn emit(target : WanSession, event : LeaseEvent) -> Unit {
+        let body = WAN_NOTICE + @json.to_json(event).stringify() + "\n"
+        target.process.stdin.text.write(body)
+        target.process.stdin.close()
+        target.reader.wait()
+        assert_eq(target.process.wait(), 0)
+      }
+      let retired = session()
+      let successor = session()
+      let env = wan_environment()
+      guard lease_event("bound", key => env.get(key), 10UL) is Some(event) else {
+        fail("missing new lease")
+      }
+      emit(successor, event)
+      emit(retired, Nak)
+      assert_true(retired.inbox.take() is Some(Nak))
+      let (link, restart) = lease_transition(
+        settings,
+        settings.initial_uplink(),
+        successor.inbox.take(),
+        12UL,
+        None,
+      )
+      assert_true(link.state == Bound && !restart)
+      assert_eq(link.expires_at, Some(70UL))
+    })
+  })
+}

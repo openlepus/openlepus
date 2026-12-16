@@ -57,6 +57,26 @@ test "shutdown cancels pending retries and repeated requests do not extend the d
 }
 
 ///|
+test "shutdown waits for the remaining child and never restarts a retired PID" {
+  let owner = Service::Running(24, 0L, INITIAL_DELAY_MS).request(Poweroff, 20L)
+  let manager = Service::Running(25, 0L, INITIAL_DELAY_MS).request(
+    Poweroff,
+    10L,
+  )
+  assert_eq(manager.next_timeout(owner, true, 100L), 1910)
+  let early = manager.reaped(25, 120L)
+  assert_eq(early.next_timeout(owner, true, 120L), 1900)
+  assert_eq(manager.next_timeout(owner.reaped(24, 120L), true, 120L), 1890)
+  let last = owner.reaped(25, 120L).reaped(24, 130L)
+  assert_true(last is Shutdown(Poweroff))
+  assert_eq(early.next_timeout(last, true, 130L), 0)
+  assert_true(
+    last.start_due(Launch::single("/bad"), 9000L, owner=true)
+    is Shutdown(Poweroff),
+  )
+}
+
+///|
 test "Linux child exit codes and terminating signals" {
   assert_eq(exit_status(0), 0)
   assert_eq(exit_status(127 << 8), 127)

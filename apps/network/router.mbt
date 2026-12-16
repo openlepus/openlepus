@@ -1,5 +1,8 @@
 ///|
-async fn router(board : Board) -> Unit {
+async fn router(
+  board : Board,
+  on_ready~ : (@async.TaskGroup) -> Unit = _ => (),
+) -> Unit {
   println("startup owner")
   let restarting = @router.begin_owner()
   @async.with_task_group(group => {
@@ -58,6 +61,7 @@ async fn router(board : Board) -> Unit {
     }
     let checks = ports.wired_checks()
     // Optional work cannot hold up wired readiness or renew its checkpoint.
+    on_ready(group)
     group.spawn_bg(() => mount_data(board.media))
     group.spawn_bg(() => monitor(() => client.link.gateway))
     group.spawn_bg(() => {

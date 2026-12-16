@@ -15,6 +15,44 @@ import { buildPath } from "./artifacts.mjs";
 
 assert(firmware, "Select OPENLEPUS_EFI or OPENLEPUS_UBOOT for the firmware suite");
 
+// Keep a bounded timeline of independent signals. Successful HTTP delivery,
+// a progress frame and the next selected slot each establish different facts.
+function upgradeTrace(t) {
+  const start = performance.now();
+  const events = [];
+  const record = label => {
+    if (events.length === 64) events.shift();
+    events.push(Math.round(performance.now() - start) + " " + label);
+  };
+  t.after(() => t.diagnostic("Upgrade observations in ms · " + events.join(", ")));
+  return {
+    onLine(line) {
+      const slot = line.match(/^OpenLepus(?: EFI: selected|: booti) slot ([ABR])/);
+      if (slot) record("slot " + slot[1]);
+      if (line.startsWith("update: writing")) record("write started");
+      if (line.startsWith("reboot: Restarting")) record("reboot");
+    },
+    observePage(page) {
+      page.on("response", response => {
+        if (response.url().endsWith("/api/v1/update")) record("HTTP " + response.status());
+      });
+      page.on("websocket", socket => {
+        socket.on("close", () => record("closed"));
+        socket.on("socketerror", () => record("socket error"));
+        socket.on("framereceived", ({payload}) => {
+          const frame = JSON.parse(payload);
+          const stage = frame.data?.["system.maintenance"];
+          if (frame.type === "unavailable") record("unavailable");
+          if (["Receiving","Verifying","Restarting","Idle"].includes(stage)) record(stage);
+          if (Array.isArray(stage) && stage[0] === "Writing" && Number.isInteger(stage[1]?.percent)) {
+            record("frame " + stage[1].percent);
+          }
+        });
+      });
+    },
+  };
+}
+
 test((direct ? "U-Boot " : "EFI ") + "isolated IPv4 routing and authenticated subscriptions", async t => {
   const dir = await mkdtemp("/tmp/openlepus-links-");
   try {
@@ -28,7 +66,9 @@ test((direct ? "U-Boot " : "EFI ") + "isolated IPv4 routing and authenticated su
       execFileSync("cp",["--sparse=always",images+"/factory.img",dir+"/state.img"]);
       checkData = await seedData(dir);
     }
-    const router = boot(t, dir, "router", [["wan","01:01"],["lan","02:01"]],undefined,{rescuePort,startup:true});
+    const trace = process.env.OPENLEPUS_UPDATE ? upgradeTrace(t) : undefined;
+    const router = boot(t, dir, "router", [["wan","01:01"],["lan","02:01"]],undefined,
+      {rescuePort, startup:true, onLine:trace?.onLine});
     if (browserInstall) await recover(t,router,rescuePort,dir+"/state.img");
     if (direct) {
       await router.expect(/OpenLepus: booti slot A trial=0/);
@@ -39,7 +79,7 @@ test((direct ? "U-Boot " : "EFI ") + "isolated IPv4 routing and authenticated su
       await router.expect(/efi: .*INITRD=0x[0-9a-f]+/);
       await router.expect(/init: ready pid=1/);
     }
-    const {page} = await connectLab(t, dir, router);
+    const {page} = await connectLab(t, dir, router, trace?.observePage);
     if (process.env.OPENLEPUS_UPDATE) await updateSystem(t, page, router, dir+"/state.img");
     if (checkData) {
       await router.stop();

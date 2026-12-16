@@ -132,14 +132,24 @@ async fn WanClient::start(self : WanClient) -> Unit {
     stdout=Collect,
     cancel_handler=@process.hard_cancel(),
   )
+  self.session = Some(WanSession::new(self.group, process))
+}
+
+///|
+/// Bind a reader to its own inbox once. No callback consults the current
+/// controller session, even when a new instance has the same executable.
+fn WanSession::new(
+  group : @async.TaskGroup,
+  process : @process.Process,
+) -> WanSession {
   let inbox : LeaseInbox = { pending: None, }
-  let reader = self.group.spawn(allow_failure=true, () => {
+  let reader = group.spawn(allow_failure=true, () => {
     defer process.stdout.close()
     while process.stdout.text.read_line() is Some(line) {
       inbox.receive(line)
     }
   })
-  self.session = Some({ process, inbox, reader, })
+  { process, inbox, reader, }
 }
 
 ///|

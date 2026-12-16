@@ -1,0 +1,62 @@
+// Build opt-in direct-boot controls from the same wired inputs. Only the
+// final local boot image gets the disposable identity and serial observer.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync as read, writeFileSync as write } from "node:fs";
+import { buildPath } from "../e2e/artifacts.mjs";
+import { sha as hash } from "../e2e/public-archive.mjs";
+
+process.umask(0o077);
+const programs = buildPath("aarch64/layouts");
+const base = read(buildPath("wired/list"), "utf8").trimEnd().split("\n");
+const common = base.filter(line => !/^file \/(router|network|init) /.test(line));
+assert.equal(common.length + 3, base.length);
+const controls = {
+  separate:{network:"network", manager:"manager", dhcp:"dhcp", dns:"dns"},
+  family:{network:"net", manager:"system", dhcp:"net", dns:"net"},
+};
+
+function archive(out, name, lines) {
+  const list = out + "/" + name + ".list";
+  const file = out + "/" + name + ".cpio";
+  write(list, lines.join("\n") + "\n");
+  execFileSync(buildPath("kernel/out/usr/gen_init_cpio"), ["-t","0","-o",file,list], {
+    env:{...process.env, OPENLEPUS_BUILD_DIR:buildPath(), LAB_ROOT:buildPath(),
+      ROLE_ELFS:programs, LAYOUT_DIR:out},
+  });
+  return read(file);
+}
+
+for (const [layout, roles] of Object.entries(controls)) {
+  const out = buildPath("layouts", layout);
+  mkdirSync(out, {recursive:true});
+  write(out + "/layout", layout + "\n");
+  const entries = [...common,
+    "file /etc/lepus-layout ${LAYOUT_DIR}/layout 0444 0 0",
+    "file /init ${ROLE_ELFS}/init 0755 0 0"];
+  const manifest = {};
+  for (const binary of new Set(Object.values(roles))) {
+    const name = binary === "system" ? "manager" : binary;
+    entries.push("file /sbin/lepus-" + binary + " ${ROLE_ELFS}/" + name + " 0755 0 0");
+  }
+  for (const [role, binary] of Object.entries({init:"init", ...roles})) {
+    const name = binary === "system" ? "manager" : binary;
+    const path = role === "init" ? "/init" : "/sbin/lepus-" + binary;
+    const fixture = ["dhcp","dns"].includes(role);
+    manifest[role] = {
+      path, argv:role === "init" ? [path] : [path, role],
+      parent:fixture ? "network" : role === "init" ? null : "init",
+      fixture, sha256:hash(read(programs + "/" + name)),
+    };
+  }
+  const root = archive(out, "root", entries);
+  const observer = archive(out, "observer", ["file /observer ${ROLE_ELFS}/observer 0755 0 0"]);
+  const identity = read(buildPath("wired/identity.cpio"));
+  write(out + "/boot.cpio", Buffer.concat([root, identity, observer]));
+  const inputs = {
+    layout, roles:manifest, root:hash(root), observer:hash(observer),
+    kernel:hash(read(buildPath("kernel/out/arch/arm64/boot/Image"))),
+  };
+  write(out + "/manifest.json", JSON.stringify(inputs, null, 2) + "\n");
+  console.log(JSON.stringify(inputs));
+}

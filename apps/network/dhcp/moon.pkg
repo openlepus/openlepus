@@ -1,0 +1,6 @@
+import {
+  "openlepus/network/internal/fixture",
+  "openlepus/services/linux/roles",
+}
+
+pkgtype(kind: "executable")

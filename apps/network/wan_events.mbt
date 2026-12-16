@@ -79,7 +79,7 @@ fn lease_event(
 ///|
 /// A callback writes to its parent's private pipe. It never modifies an
 /// interface, a route, a resolver file or the current owner's public record.
-async fn wan_callback(action : String) -> Unit {
+pub async fn wan_callback(action : String) -> Unit {
   if lease_event(action, @env.get_env_var, @metrics.uptime_seconds())
     is Some(event) {
     println(WAN_NOTICE + @json.to_json(event).stringify())

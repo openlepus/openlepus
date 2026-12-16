@@ -47,14 +47,19 @@ async function reportStartup(phases, wired) {
 export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cpus = routerCpus, forwarding, onLine, wired, uplink, probePeer} = {}) {
   const onboard = role === "router" && firmware;
   if (wired) assert(role === "router" && !firmware && !forwarding);
+  if (wired?.layout) {
+    assert(["separate", "family"].includes(wired.layout));
+    assert.equal(servicesProfile, "combined");
+  }
   const args = ["-machine", onboard ? "virt,accel=tcg,acpi=off" : "virt,accel=tcg", "-cpu", "cortex-a57", "-m", onboard ? "512M" : "256M",
     "-nodefaults", "-no-user-config", "-display", "none", "-monitor", "none",
     "-serial", "stdio", "-device", "virtio-rng-device"];
   if (role === "router") args.push("-smp", String(cpus));
   if (onboard) args.push("-bios", firmware);
   else if (wired) args.push("-kernel", buildPath("kernel/out/arch/arm64/boot/Image"),
-    "-initrd", buildPath("wired/boot.cpio"),
-    "-append", "console=ttyAMA0 earlycon=pl011,0x09000000 rdinit=/init OPENLEPUS_ROLE=router mac80211_hwsim.radios=0" +
+    "-initrd", wired.layout ? buildPath("layouts", wired.layout, "boot.cpio") : buildPath("wired/boot.cpio"),
+    "-append", "console=ttyAMA0 earlycon=pl011,0x09000000 rdinit=" + (wired.layout ? "/observer" : "/init") +
+      " OPENLEPUS_ROLE=router mac80211_hwsim.radios=0" +
       " OPENLEPUS_WAN=" + wired.wan + " OPENLEPUS_LAN=" + wired.lan);
   else args.push("-kernel", buildPath("kernel/out/arch/arm64/boot/Image"), "-initrd", role === "router" ? buildPath("admin/router.cpio") : buildPath("lab.cpio"),
     "-append", "console=ttyAMA0 earlycon=pl011,0x09000000 rdinit=/init OPENLEPUS_STATION=verify OPENLEPUS_ROLE=" + role +
@@ -199,7 +204,7 @@ export const radioServices = ["AccessPoint", "WirelessDhcpDns"];
 export const wiredServices = ["Forwarding", "LanDhcpDns", "ManagementProxy"];
 const allServices = [...radioServices, ...wiredServices].sort();
 
-export async function connectLab(t, dir, router) {
+export async function connectLab(t, dir, router, observePage) {
   await router.expect(/routing ready/);
   const windows = await router.expect(/^trial windows wired=(\d+) wireless=(\d+)$/);
   assert.deepEqual(windows.slice(1).map(Number), quick ? [15, 6] : [30, 30]);
@@ -223,7 +228,7 @@ export async function connectLab(t, dir, router) {
   const lease = await client.expect(/lease=10\.42\.0\.1(?:[0-4]\d|50) mask=255\.255\.255\.0 gateway=10\.42\.0\.1 dns=10\.42\.0\.1$/);
   t.diagnostic(lease[0]);
   await client.expect(/^relay ready$/);
-  const page = await admin(t, port, {router});
+  const page = await admin(t, port, {router, observePage});
   await upstream.expect(/upstream ready, WAN management denied/);
   if (direct) {
     await router.expect([/persistent data mounted/, /simulated radios ready/, /station associated/, /station DHCP ready/]);
@@ -259,17 +264,27 @@ async function initialHealth(page, services) {
   for (const status of health) assert.match(status.repairs, /^\d+$/);
 }
 
-export async function admin(t, port, {services = allServices, router, identity = "admin"} = {}) {
+export async function admin(t, port, {services = allServices, router, identity = "admin", observePage} = {}) {
   const ca = await readFile(buildPath(identity, "server.crt"));
   const password = (await readFile(buildPath(identity, "password"), "utf8")).trim();
   const origin = "https://127.0.0.1:" + port;
   function check(path, method, auth) {
     return new Promise((resolve, reject) => {
+      const started = performance.now();
+      let stage = "connecting";
       const req = request(origin + path, { method, ca, auth, agent: false, timeout: 8000 }, response => {
         response.resume();
         resolve(response.statusCode);
       });
-      req.on("error", reject);
+      req.on("socket", socket => {
+        socket.once("connect", () => { stage = "connected"; });
+        socket.once("secureConnect", () => { stage = "TLS ready"; });
+      });
+      req.on("error", error => {
+        const ms = Math.round(performance.now() - started);
+        t.diagnostic(identity + " " + method + " " + path + " " + stage + " after " + ms + " ms");
+        reject(error);
+      });
       req.on("timeout", () => req.destroy(new Error("admin timeout")));
       req.end();
     });
@@ -281,6 +296,7 @@ export async function admin(t, port, {services = allServices, router, identity =
   const browser = await chromium.launch({channel:"chrome",args:["--ignore-certificate-errors-spki-list="+pin]});
   t.after(() => browser.close());
   const page = await browser.newPage({ locale: "zh-CN", httpCredentials:{username:"admin",password,origin}});
+  observePage?.(page);
   page.on("websocket", socket => socket.on("framereceived", ({payload}) => {
     assert(!String(payload).includes('"password"'), "private field in subscription");
   }));
@@ -314,15 +330,28 @@ export async function secondAdmin(page, identity = "admin") {
 }
 
 export async function subscriptionOnReload(page) {
-  const next = page.waitForEvent("websocket").then(async socket => {
+  // The old document can reconnect between the reload request and the
+  // navigation commit. Its socket might close before receiving a snapshot.
+  let committed = false;
+  const navigated = frame => {
+    if (frame === page.mainFrame()) committed = true;
+  };
+  page.on("framenavigated", navigated);
+  const next = page.waitForEvent("websocket", {predicate: () => committed}).then(async socket => {
     const {payload} = await socket.waitForEvent("framereceived", {
       predicate: ({payload}) => JSON.parse(payload).type === "snapshot",
     });
     return {socket, data:JSON.parse(payload).data};
   });
-  await page.reload();
-  await page.locator("#status[data-state=fresh]").waitFor();
-  return next;
+  try {
+    const [subscription] = await Promise.all([next, page.reload()]);
+    await page.locator("#status[data-state=fresh]").waitFor();
+    return subscription;
+  } catch (error) {
+    throw new Error("dashboard reload " + (committed ? "after" : "before") + " commit", {cause:error});
+  } finally {
+    page.off("framenavigated", navigated);
+  }
 }
 
 export async function networkOnReload(page) {

@@ -72,6 +72,16 @@ async fn probe_gateway(gateway : () -> String?) -> Unit {
 }
 
 ///|
+/// The experimental entry validates the executable, parent and exclusive
+/// role before this controller can claim any configuration inbox.
+pub async fn run_controller(on_ready : (@async.TaskGroup) -> Unit) -> Unit {
+  guard @fs.realpath("/proc/1/exe") == "/init" && @router.is_router() else {
+    fail("wired guest required")
+  }
+  router(device_board(), on_ready~)
+}
+
+///|
 /// A device serves only the router and its own WAN client callbacks.
 pub async fn run_device() -> Unit {
   guard @fs.realpath("/proc/1/exe") == "/init" &&

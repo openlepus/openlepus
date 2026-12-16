@@ -52,7 +52,11 @@ fn lab_switch(path : Bytes, name : StringView) -> Bool {
 ///|
 fn command(line : StringView, pid : Int32, test_owner : Int32) -> Action? {
   match line {
-    "uplink-off" | "uplink-next" | "uplink-first" | "renew-lan" if verification_guest() &&
+    "uplink-off"
+    | "uplink-next"
+    | "uplink-first"
+    | "uplink-reject"
+    | "renew-lan" if verification_guest() &&
       @env.get_env_var("OPENLEPUS_UPLINK") == Some("verify") &&
       @env.get_env_var("OPENLEPUS_ROLE") ==
       Some(if line == "renew-lan" { "client" } else { "upstream" }) => {
@@ -164,6 +168,7 @@ priv enum Program {
 ///|
 priv struct Boot {
   program : Program
+  manager : Launch
   serial : ((StringView, Int32, Int32) -> Action?)?
 }
 
@@ -176,7 +181,7 @@ fn lab_boot(role : String?, verify~ : Bool = verification_guest()) -> Boot {
     Some("router") => Router(Launch::single("/lab"))
     _ => Demo
   }
-  { program, serial: Some(command), }
+  { program, manager: Launch::single("/router"), serial: Some(command), }
 }
 
 ///|
@@ -185,6 +190,7 @@ fn device_boot(
   slot : String?,
   medium : String?,
   trial : String?,
+  pair? : (Launch, Launch),
 ) -> Boot? {
   guard role == Some("router") &&
     slot is None &&
@@ -192,7 +198,10 @@ fn device_boot(
     trial is None else {
     return None
   }
-  Some({ program: Router(Launch::single("/network")), serial: None, })
+  let (network, manager) = pair.unwrap_or_else(() => {
+    (Launch::single("/network"), Launch::single("/router"))
+  })
+  Some({ program: Router(network), manager, serial: None, })
 }
 
 ///|
@@ -208,7 +217,7 @@ fn supervise(boot : Boot) -> Unit {
   }
   let program = match boot.program {
     Peer(launch) => launch
-    Router(_) | Demo => Launch::single("/router")
+    Router(_) | Demo => boot.manager
   }
   let mut owner : Service = Waiting(0L, INITIAL_DELAY_MS)
   let trial = @env.get_env_var("OPENLEPUS_TRY") == Some("1")
@@ -236,7 +245,10 @@ fn supervise(boot : Boot) -> Unit {
       service is (Running(_, _, _) | Waiting(_, _)) {
       owner = owner.start_due(launch, now, owner=true)
     }
+    owner = owner.escalate(now)
+    service = service.escalate(now)
     match service {
+      Shutdown(_) if owner is Stopping(_, _, _) => ()
       Shutdown(action) => {
         let reboot = action is Reboot
         println(if reboot { "init: reboot" } else { "init: poweroff" })
@@ -245,10 +257,6 @@ fn supervise(boot : Boot) -> Unit {
         halt("power control failed")
       }
       Waiting(_, _) => service = service.start_due(program, now, owner=false)
-      Stopping(pid, deadline, action) if now >= deadline => {
-        signal(pid, Kill)
-        service = Stopping(pid, now + 2000L, action)
-      }
       _ => ()
     }
     let delay = service.next_timeout(
@@ -283,10 +291,13 @@ fn supervise(boot : Boot) -> Unit {
       _ => None
     }
     if request is Some(action) {
-      if service is Running(pid, _, _) {
-        signal(pid, Terminate)
+      let now = monotonic_ms()
+      service = service.stop(action, now)
+      // The opt-in role profile drains both direct children. Their
+      // independent retries are disabled before waiting for either PID.
+      if boot.manager.role is Some(_) {
+        owner = owner.stop(action, now)
       }
-      service = service.request(action, monotonic_ms())
     }
   }
 }
@@ -328,14 +339,25 @@ pub fn run_lab() -> Unit {
 }
 
 ///|
+fn wired_boot(pair? : (Launch, Launch)) -> Boot? {
+  device_boot(
+    @env.get_env_var("OPENLEPUS_ROLE"),
+    @env.get_env_var("OPENLEPUS_SLOT"),
+    @env.get_env_var("OPENLEPUS_BOOT"),
+    @env.get_env_var("OPENLEPUS_TRY"),
+    pair?,
+  )
+}
+
+///|
 /// The direct Linux image always starts the wired owner and local manager.
 pub fn run_device() -> Unit {
-  start(
-    device_boot(
-      @env.get_env_var("OPENLEPUS_ROLE"),
-      @env.get_env_var("OPENLEPUS_SLOT"),
-      @env.get_env_var("OPENLEPUS_BOOT"),
-      @env.get_env_var("OPENLEPUS_TRY"),
-    ),
-  )
+  start(wired_boot())
+}
+
+///|
+/// Only the experimental PID 1 links the role manifest reader. A missing or
+/// invalid manifest must not select a different set of executables.
+pub fn run_roles(pair : (Launch, Launch)?) -> Unit {
+  start(pair.bind(pair => wired_boot(pair~)))
 }

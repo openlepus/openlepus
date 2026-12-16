@@ -1,10 +1,18 @@
 // Generated file, DON'T EDIT IT
 package "openlepus/network"
 
+import {
+  "moonbitlang/core/async",
+}
+
 // Values
+pub async fn run_controller((@async.TaskGroup) -> Unit) -> Unit
+
 pub async fn run_device() -> Unit
 
 pub async fn run_lab() -> Unit
+
+pub async fn wan_callback(String) -> Unit
 
 // Errors
 

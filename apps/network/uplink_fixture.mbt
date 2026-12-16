@@ -28,10 +28,17 @@ async fn uplink_peer() -> Unit {
       action = peer_action()
       continue
     }
-    let (gateway, prefix, mask, offer, dns, origin) = if action ==
-      "uplink-first" {
+    let (gateway, prefix, mask, offer, dns, origin) = if action
+      is ("uplink-first" | "uplink-reject") {
+      // Retire the old pool and lease file under the same server identifier.
+      // The original client can then accept the NAK on its next renewal.
+      let offer = if action == "uplink-reject" {
+        "192.0.2.50"
+      } else {
+        "192.0.2.40"
+      }
       (
-        "192.0.2.1", "24", "255.255.255.0", "192.0.2.40", "203.0.113.53", "203.0.113.80",
+        "192.0.2.1", "24", "255.255.255.0", offer, "203.0.113.53", "203.0.113.80",
       )
     } else {
       (

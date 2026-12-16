@@ -10,7 +10,7 @@ priv enum Action {
 ///|
 /// The trusted boot profile supplies these immutable launch parameters.
 /// A role is one explicit argument. It never grants additional privileges.
-priv struct Launch {
+pub(all) struct Launch {
   executable : String
   role : String?
   no_new_privs : Bool
@@ -70,7 +70,11 @@ fn Service::next_timeout(
   now : Int64,
 ) -> Int32 {
   let wait = self.timeout(now)
-  guard router && self is (Running(_, _, _) | Waiting(_, _)) else {
+  if self is Shutdown(_) && owner is Stopping(_, _, _) {
+    return owner.timeout(now)
+  }
+  guard router &&
+    (self is (Running(_, _, _) | Waiting(_, _)) || owner is Stopping(_, _, _)) else {
     return wait
   }
   let next = owner.timeout(now)
@@ -126,6 +130,23 @@ fn Service::request(self : Service, action : Action, now : Int64) -> Service {
     Waiting(_, _) => Shutdown(action)
     Stopping(_, _, _) | Shutdown(_) => self
   }
+}
+
+///|
+fn Service::stop(self : Service, action : Action, now : Int64) -> Service {
+  if self is Running(pid, _, _) {
+    signal(pid, Terminate)
+  }
+  self.request(action, now)
+}
+
+///|
+fn Service::escalate(self : Service, now : Int64) -> Service {
+  guard self is Stopping(pid, deadline, action) && now >= deadline else {
+    return self
+  }
+  signal(pid, Kill)
+  Stopping(pid, now + 2000L, action)
 }
 
 ///|

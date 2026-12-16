@@ -221,6 +221,10 @@ Omit `OPENLEPUS_TEST_MODE` for normal deadlines. The direct wired router always 
 
 Require exactly one owner per active role and subnet. Verify DHCP with DNS paused, a DNS restart with DHCP still running, lease service replacement with DNS still running, both dashboard languages, confirmation, expiry, interrupted trials, observer reconnect and WAN loss and return. Record [protocol differences](protocols.md#observed-differences) separately from availability. Restore the default by omitting `OPENLEPUS_SERVICES` on a fresh boot.
 
+### Compare Linux service layouts
+
+Use the [role matrix and commands](../tests/service-layouts/README.md) to compare separate executables with a shared network ELF on the same wired root. The extra DHCP and DNS processes are synthetic. Real LAN traffic still uses combined dnsmasq. The suite checks ownership, restart, WAN callbacks, trial rollback and reboot through isolated ARM64 guests.
+
 ## Automated checks
 
 ```sh
