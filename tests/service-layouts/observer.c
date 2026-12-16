@@ -117,7 +117,9 @@ static int inspect(struct task *t, int pid, int r) {
     if (!groups || groups[8 + strspn(groups + 8, " \t")] != '\n') return -1;
   }
   t->pss = pss(pid);
-  if (t->pss < 0 || birth(pid) != t->start) return 0;
+  // The new executable may already be visible before its first resident
+  // pages. Keep zero samples out of the totals and rescan the entire tree.
+  if (!t->inode || t->pss <= 0 || birth(pid) != t->start) return 0;
   return t->uid == uid[r] && t->gid == uid[r] && t->nnp == (r != INIT) && t->progress >= 0 ? 1 : -1;
 }
 
@@ -167,7 +169,7 @@ static int census(struct sample *s) {
     }
     if (!strcmp(exe, "/usr/sbin/dnsmasq") || !strcmp(exe, "/usr/sbin/nginx")) {
       long kib = pss(pid);
-      if (kib < 0 || birth(pid) < 0) result = 0;
+      if (kib <= 0 || birth(pid) < 0) result = 0;
       s->provider += kib;
       if (!strcmp(exe, "/usr/sbin/dnsmasq")) {
         if (s->dns) { result = 0; break; }

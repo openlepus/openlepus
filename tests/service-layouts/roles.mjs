@@ -45,7 +45,8 @@ export async function snapshot(router, plan) {
         assert.equal(current.uid, uid);
         assert.equal(current.gid, uid);
         assert.equal(current.nnp, name === "init" ? 0 : 1);
-        assert(current.inode > 0 && current.pss > 0);
+        assert(current.inode > 0, name + " inode=" + current.inode);
+        assert(current.pss > 0, name + " PSS=" + current.pss);
         total += current.pss;
         for (const other of roles) {
           const shared = spec.path === plan.roles[other].path;
@@ -77,6 +78,11 @@ export async function interrupt(t, router, plan, before, role) {
   const pid = before.children[role].pid;
   await router.expect(new RegExp("^init: " + cmd + " pid=" + pid + "$"));
   await router.expect(new RegExp("^MC1 reaped role=" + role + " pid=" + pid + "$"));
+  if (role === "manager") {
+    // Sample the replacement after its own listener is ready. PID 1's
+    // launch notification still ends the independent forwarding window.
+    await router.expect(/^OpenLepus OS  http:\/\/127\.0\.0\.1:8787\/$/, 18000);
+  }
   const after = await snapshot(router, plan);
   sameRoles(before, after, [role]);
   const elapsed = Math.round(performance.now() - start);
