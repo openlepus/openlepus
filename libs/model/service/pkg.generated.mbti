@@ -6,6 +6,9 @@ import {
 }
 
 // Values
+pub fn[T] capture(Runtime[(Subnet, Role), T]) -> Instance
+
+pub fn[T] observe(Runtime[(Subnet, Role), T], Instance, T?) -> Bool
 
 // Errors
 
@@ -30,9 +33,45 @@ pub(all) enum Event {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct Instance {
+  subnet : Subnet
+  role : Role
+  epoch : UInt64
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Intent {
+  subnet : Subnet
+  address : String
+  mask : String
+  first : String
+  last : String
+  resolver : Resolver
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Layout {
+  Combined
+  Split
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Metrics {
   published : UInt64
   failures : UInt64
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Resolver {
+  LocalOnly
+  Static(String)
+  FromLease
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Role {
+  Dhcp
+  Dns
 }
 
 type Runtime[C, S]
@@ -57,6 +96,12 @@ pub(all) struct Snapshot[S] {
   trial : Bool
   value : S?
   metrics : Metrics
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Subnet {
+  Lan
+  Radio
 }
 
 pub(all) enum Trial[T] {

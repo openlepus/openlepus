@@ -25,34 +25,52 @@ fn Daemon::dns_marker(self : Daemon) -> String {
 /// emits its subnet mask before the router option. The upstream resolver
 /// is private to the forwarding daemon, never a client DNS option.
 fn dns_args(
-  interface : String,
-  port : @model.IPv4Interface,
-  first : String,
-  last : String,
-  lease_file : String,
-  daemon : Daemon,
-  records : Array[String],
+  intent : @service.Intent,
+  layout : @service.Layout,
+  role : @service.Role,
+  interface~ : String,
+  lease_file~ : String,
+  records~ : Array[String],
+  wan? : String,
 ) -> Array[String] raise {
-  let mask = port.netmask()
+  let daemon = daemon(intent.subnet, role, layout)
+  let dns = layout == Combined || role == Dns
+  let dhcp = layout == Combined || role == Dhcp
   let args = [
     "-C",
     "/dev/null",
     "--no-resolv",
     "--no-hosts",
-    "--txt-record=ready.openlepus.test," + daemon.dns_marker(),
+    if dns {
+      "--txt-record=ready.openlepus.test," + daemon.dns_marker()
+    } else {
+      "--port=0"
+    },
     "--interface=" + interface,
     "--bind-interfaces",
     "--user=nobody",
     "--group=nobody",
-    ..records,
-    "--dhcp-range=\{first},\{last},\{mask},1h",
-    "--dhcp-option=3,\{port.address}",
-    "--dhcp-option=6,\{port.address}",
-    "--dhcp-leasefile=" + lease_file,
-    "--pid-file=" + daemon.pidfile(),
-    "--log-facility=-",
   ]
-  if daemon is RadioDns {
+  if dns {
+    match intent.resolver {
+      LocalOnly => ()
+      FromLease => args.push("--servers-file=" + WAN_SERVERS)
+      Static(ip) => {
+        guard wan is Some(port) else { fail("missing uplink") }
+        args.push("--server=\{ip}@\{port}")
+      }
+    }
+    args.append(records)
+  }
+  if dhcp {
+    args.push("--dhcp-range=\{intent.first},\{intent.last},\{intent.mask},1h")
+    args.push("--dhcp-option=3,\{intent.address}")
+    args.push("--dhcp-option=6,\{intent.address}")
+    args.push("--dhcp-leasefile=" + lease_file)
+  }
+  args.push("--pid-file=" + daemon.pidfile())
+  args.push("--log-facility=-")
+  if intent.subnet == Radio {
     args.push("--except-interface=lo")
   }
   args
@@ -68,19 +86,26 @@ async fn start_dns(args : Array[String]) -> Unit {
 fn Wired::lan_dns_args(
   self : Wired,
   s : @model.Settings,
+  role~ : @service.Role = Dns,
 ) -> Array[String] raise {
-  let upstream = match s.wan_mode {
-    Static => "--server=\{s.resolver}@\{self.wan}"
-    Dhcp => "--servers-file=" + WAN_SERVERS
-  }
   dns_args(
-    self.lan,
-    s.port(Lan),
-    s.first,
-    s.last,
-    @router.lease_path(),
-    LanDns,
-    [upstream, ..self.dns_records()],
+    {
+      subnet: Lan,
+      address: s.lan,
+      mask: s.port(Lan).netmask(),
+      first: s.first,
+      last: s.last,
+      resolver: match s.wan_mode {
+        Static => Static(s.resolver)
+        Dhcp => FromLease
+      },
+    },
+    self.services.layout,
+    role,
+    interface=self.lan,
+    lease_file=@router.lease_path(),
+    records=self.dns_records(),
+    wan=self.wan,
   )
 }
 
@@ -108,36 +133,47 @@ async fn Wired::set_resolver(
 }
 
 ///|
-async fn Wired::start_lan_dns(self : Wired, s : @model.Settings) -> Unit {
-  start_dns(self.lan_dns_args(s))
+async fn Wired::start_lan_dns(
+  self : Wired,
+  s : @model.Settings,
+  repair~ : Bool = false,
+) -> Unit {
+  self.services.launch(role => self.lan_dns_args(s, role~), repair~)
 }
 
 ///|
-async fn start_wireless_dns() -> Unit {
-  start_dns(
-    dns_args(
-      "wlan0",
-      lab_wireless,
-      "10.43.0.20",
-      "10.43.0.80",
-      "/run/wlan.leases",
-      RadioDns,
-      lab_dns_records(),
-    ),
+fn Listeners::radio_args(
+  self : Listeners,
+  role : @service.Role,
+) -> Array[String] raise {
+  dns_args(
+    {
+      subnet: Radio,
+      address: lab_wireless.address,
+      mask: lab_wireless.netmask(),
+      first: "10.43.0.20",
+      last: "10.43.0.80",
+      resolver: LocalOnly,
+    },
+    self.layout,
+    role,
+    interface="wlan0",
+    lease_file="/run/wlan.leases",
+    records=lab_dns_records(),
   )
 }
 
 ///|
 /// The subnet was not checked while its interface was down. Re-establish
 /// this prerequisite during activation, outside the periodic repair count.
-async fn resume_wireless_dns() -> Unit {
-  let current = Daemon::RadioDns.dns_status(lab_wireless.address)
+async fn Listeners::resume_wireless_dns(self : Listeners) -> Unit {
+  let current = self.status(lab_wireless.address)
   if current == Ready {
     return
   }
   guard current == Drifted else { fail("wireless DNS unavailable") }
-  start_wireless_dns()
-  guard Daemon::RadioDns.dns_status(lab_wireless.address) == Ready else {
-    fail("wireless DNS not ready")
+  self.launch(role => self.radio_args(role), repair=true)
+  guard self.status(lab_wireless.address) == Ready else {
+    fail("wireless services not ready")
   }
 }

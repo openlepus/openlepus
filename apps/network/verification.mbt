@@ -49,6 +49,9 @@ async fn report_instances() -> Unit {
   println(
     "owner: lan-dns=\{wired} radio-dns=\{radio} proxy=\{proxy} ap=\{ap} station=\{station}",
   )
+  let lan_dhcp = count_instances(daemon(Lan, Dhcp, service_layout()), pids)
+  let radio_dhcp = count_instances(daemon(Radio, Dhcp, service_layout()), pids)
+  println("owner: lan-dhcp=\{lan_dhcp} radio-dhcp=\{radio_dhcp}")
 }
 
 ///|
@@ -64,6 +67,12 @@ async fn dns_action(action : String) -> Unit {
   let file = Daemon::LanDns.pidfile()
   let hidden = file + ".hidden"
   match action {
+    "dhcp-status" => {
+      let wired = verification_pid(daemon(Lan, Dhcp, service_layout()))
+      let radio = verification_pid(daemon(Radio, Dhcp, service_layout()))
+      println("owner: pids lan-dhcp=\{wired} radio-dhcp=\{radio}")
+      return
+    }
     "dns-status" => {
       let wired = verification_pid(LanDns)
       let radio = verification_pid(RadioDns)
@@ -87,6 +96,8 @@ async fn dns_action(action : String) -> Unit {
     "restore-lan-pid" => @fs.rename(hidden, file)
     "stop-lan-dns" => Daemon::LanDns.stop()
     "stop-radio-dns" => Daemon::RadioDns.stop()
+    "stop-lan-dhcp" => daemon(Lan, Dhcp, service_layout()).stop()
+    "stop-radio-dhcp" => daemon(Radio, Dhcp, service_layout()).stop()
     _ => return
   }
   println("owner: \{action}")

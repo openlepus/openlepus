@@ -62,7 +62,7 @@ async fn Wired::activate(
   // A replacement owner or rollback retires the previous listeners first.
   if mode is (Trial | Restore) {
     Daemon::Proxy.stop()
-    Daemon::LanDns.stop()
+    self.services.stop()
     if mode is Trial && @router.lease_conflict(s) {
       fail("management address leased during admission")
     }

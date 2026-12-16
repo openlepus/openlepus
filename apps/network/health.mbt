@@ -15,8 +15,8 @@ fn Wired::wired_checks(self : Wired) -> Checks[@model.Settings] {
     resources: [
       (
         LanDhcpDns,
-        @control.Reconciler(observe=s => Daemon::LanDns.dns_status(s.lan), repair=s => {
-          self.start_lan_dns(s)
+        @control.Reconciler(observe=s => self.services.status(s.lan), repair=s => {
+          self.start_lan_dns(s, repair=true)
         }),
       ),
       (
@@ -40,7 +40,7 @@ fn Wired::wired_checks(self : Wired) -> Checks[@model.Settings] {
 }
 
 ///|
-fn wireless_checks() -> Checks[@model.WirelessSettings] {
+fn wireless_checks(services : Listeners) -> Checks[@model.WirelessSettings] {
   {
     kind: Wireless,
     previous: None,
@@ -50,19 +50,21 @@ fn wireless_checks() -> Checks[@model.WirelessSettings] {
         @control.Reconciler(
           observe=s => {
             if s.enabled {
-              Daemon::RadioDns.dns_status(lab_wireless.address)
+              services.status(lab_wireless.address)
             } else {
               Disabled
             }
           },
-          repair=_ => start_wireless_dns(),
+          repair=_ => {
+            services.launch(role => services.radio_args(role), repair=true)
+          },
         ),
       ),
       (
         AccessPoint,
         @control.Reconciler(
           observe=radio_condition,
-          repair=s => apply_radio(s),
+          repair=s => apply_radio(services, s),
           timeout_ms=RADIO_APPLY_MS,
         ),
       ),

@@ -1,0 +1,19 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/model/service/probe"
+
+// Values
+pub const DELAY_MS : UInt32 = 200
+
+// Errors
+
+// Types and methods
+type Probe
+pub fn Probe::new() -> Self
+pub fn Probe::receive(Self, UInt32, BytesView) -> Bytes?
+pub fn Probe::reset(Self) -> Unit
+pub fn Probe::stop(Self) -> Unit
+pub fn Probe::tick(Self, UInt32) -> Bytes?
+
+// Type aliases
+
+// Traits

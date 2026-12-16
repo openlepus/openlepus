@@ -84,6 +84,9 @@ fn command(line : StringView, pid : Int32, test_owner : Int32) -> Action? {
     | "stop-lan-dns"
     | "stop-radio-dns"
     | "dns-status"
+    | "stop-lan-dhcp"
+    | "stop-radio-dhcp"
+    | "dhcp-status"
     | "hold-radio"
     | "clear-radio" if test_owner > 1 && verification_guest() => {
       let path = match line {

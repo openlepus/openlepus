@@ -130,17 +130,24 @@ test "DNS uses the WAN resolver while DHCP advertises the LAN mask and router" {
   let candidate = alternative_settings()
   for board in [direct, lab] {
     let args = board.lan_dns_args(candidate)
+    let dhcp = board.lan_dns_args(candidate, role=Dhcp)
     for
       option in [
-        "--interface=eth0", "--no-resolv", "--server=203.0.113.53@eth1", "--dhcp-range=172.22.8.240,172.22.8.249,255.255.254.0,1h",
-        "--dhcp-option=3,172.22.9.1", "--dhcp-option=6,172.22.9.1", "--txt-record=ready.openlepus.test,wired",
+        "--interface=eth0", "--no-resolv", "--server=203.0.113.53@eth1", "--txt-record=ready.openlepus.test,wired",
       ] {
       assert_true(args.contains(option))
+    }
+    for
+      option in [
+        "--interface=eth0", "--dhcp-range=172.22.8.240,172.22.8.249,255.255.254.0,1h",
+        "--dhcp-option=3,172.22.9.1", "--dhcp-option=6,172.22.9.1",
+      ] {
+      assert_true(dhcp.contains(option))
     }
     assert_eq(
       args.contains("--host-record=origin.test,192.0.2.1"),
       board.fixture is Some(_),
     )
-    assert_false(args.contains("--dhcp-option=6,203.0.113.53"))
+    assert_false(dhcp.contains("--dhcp-option=6,203.0.113.53"))
   }
 }

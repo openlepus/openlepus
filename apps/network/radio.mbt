@@ -17,7 +17,7 @@ let station_client : Daemon = Radio(
 
 ///|
 /// Both radios belong to this guest. Only the station changes network namespace.
-async fn prepare_radios() -> Unit {
+async fn prepare_radios(services : Listeners) -> Unit {
   if !@fs.exists("/run/netns/station") {
     @process.run("/sbin/ip", ["netns", "add", "station"], accepted_exit_code=c => {
       c == 0
@@ -38,10 +38,10 @@ async fn prepare_radios() -> Unit {
   if !@fs.exists("/etc/resolv.conf") {
     @fs.write_text("/etc/resolv.conf", "")
   }
-  Daemon::RadioDns.stop()
+  services.stop()
   busy(["ip", "addr", "flush", "dev", "wlan0"])
   address("wlan0", lab_wireless.cidr())
-  start_wireless_dns()
+  services.launch(role => services.radio_args(role))
 }
 
 ///|
