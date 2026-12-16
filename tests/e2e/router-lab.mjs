@@ -204,7 +204,7 @@ export const radioServices = ["AccessPoint", "WirelessDhcpDns"];
 export const wiredServices = ["Forwarding", "LanDhcpDns", "ManagementProxy"];
 const allServices = [...radioServices, ...wiredServices].sort();
 
-export async function connectLab(t, dir, router) {
+export async function connectLab(t, dir, router, observePage) {
   await router.expect(/routing ready/);
   const windows = await router.expect(/^trial windows wired=(\d+) wireless=(\d+)$/);
   assert.deepEqual(windows.slice(1).map(Number), quick ? [15, 6] : [30, 30]);
@@ -228,7 +228,7 @@ export async function connectLab(t, dir, router) {
   const lease = await client.expect(/lease=10\.42\.0\.1(?:[0-4]\d|50) mask=255\.255\.255\.0 gateway=10\.42\.0\.1 dns=10\.42\.0\.1$/);
   t.diagnostic(lease[0]);
   await client.expect(/^relay ready$/);
-  const page = await admin(t, port, {router});
+  const page = await admin(t, port, {router, observePage});
   await upstream.expect(/upstream ready, WAN management denied/);
   if (direct) {
     await router.expect([/persistent data mounted/, /simulated radios ready/, /station associated/, /station DHCP ready/]);
@@ -264,7 +264,7 @@ async function initialHealth(page, services) {
   for (const status of health) assert.match(status.repairs, /^\d+$/);
 }
 
-export async function admin(t, port, {services = allServices, router, identity = "admin"} = {}) {
+export async function admin(t, port, {services = allServices, router, identity = "admin", observePage} = {}) {
   const ca = await readFile(buildPath(identity, "server.crt"));
   const password = (await readFile(buildPath(identity, "password"), "utf8")).trim();
   const origin = "https://127.0.0.1:" + port;
@@ -296,6 +296,7 @@ export async function admin(t, port, {services = allServices, router, identity =
   const browser = await chromium.launch({channel:"chrome",args:["--ignore-certificate-errors-spki-list="+pin]});
   t.after(() => browser.close());
   const page = await browser.newPage({ locale: "zh-CN", httpCredentials:{username:"admin",password,origin}});
+  observePage?.(page);
   page.on("websocket", socket => socket.on("framereceived", ({payload}) => {
     assert(!String(payload).includes('"password"'), "private field in subscription");
   }));
