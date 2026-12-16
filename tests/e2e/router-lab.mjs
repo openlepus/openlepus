@@ -306,9 +306,17 @@ async function initialHealth(page, services) {
   for (const status of health) assert.match(status.repairs, /^\d+$/);
 }
 
-export async function admin(t, port, {services = allServices, router, identity = adminIdentity, observePage} = {}) {
+export async function admin(t, port, {
+  services = allServices, router, identity = adminIdentity, observePage, card, locale = "zh-CN", viewport,
+} = {}) {
   const ca = await readFile(buildPath(identity, "server.crt"));
-  const password = (await readFile(buildPath(identity, "password"), "utf8")).trim();
+  const certificate = new X509Certificate(ca);
+  if (card) {
+    assert(certificate.subject === "CN=" + card.device && certificate.fingerprint256 === card.fingerprint,
+      "the setup card must match the TLS identity before sign-in");
+  }
+  const password = card ? card.password : (await readFile(buildPath(identity, "password"), "utf8")).trim();
+  const username = card ? card.username : "admin";
   const origin = "https://127.0.0.1:" + port;
   function check(path, method, auth) {
     return new Promise((resolve, reject) => {
@@ -331,16 +339,17 @@ export async function admin(t, port, {services = allServices, router, identity =
       req.end();
     });
   }
-  assert.equal(await check("/", "GET", "admin:" + password), 200);
+  assert.equal(await check("/", "GET", username + ":" + password), 200);
   router?.mark("wired-https");
-  const key = new X509Certificate(ca).publicKey.export({type:"spki",format:"der"});
+  const key = certificate.publicKey.export({type:"spki",format:"der"});
   const pin = createHash("sha256").update(key).digest("base64");
   const browser = await chromium.launch({channel:"chrome",args:["--ignore-certificate-errors-spki-list="+pin]});
   t.after(() => browser.close());
-  const page = await browser.newPage({ locale: "zh-CN", httpCredentials:{username:"admin",password,origin}});
+  const page = await browser.newPage({locale, viewport, httpCredentials:{username,password,origin}});
   observePage?.(page);
   page.on("websocket", socket => socket.on("framereceived", ({payload}) => {
     assert(!String(payload).includes('"password"'), "private field in subscription");
+    if (card) assert(!String(payload).includes(password), "private login in subscription");
   }));
   async function openDashboard() {
     await page.goto(origin);

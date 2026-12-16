@@ -120,6 +120,8 @@ pub(all) struct NetworkSample {
   /// Absent on older snapshots and providers without DNS measurements.
   dns : DnsStatus?
   settings : Settings
+  /// Factory address to return to until the first wired plan is confirmed.
+  setup_lan : String?
   deadline : Int32
   trial_id : String?
 }

@@ -23,7 +23,11 @@ let current : Ref[@model.Settings?] = { val: None, }
 priv enum WiredReview {
   Unknown
   Confirmed(@model.Settings)
-  Pending(@model.Confirmation, @model.Settings?)
+  Pending(
+    @model.Confirmation,
+    @model.Settings?,
+    setup~ : (String, @model.Settings)?,
+  )
 }
 
 ///|
@@ -33,6 +37,13 @@ let trial : Ref[WiredReview] = Ref(Unknown)
 /// Only an apply acknowledgement carries extra guidance about where to
 /// reconnect. Discard it once the controller has published the new trial.
 let switching : Ref[Bool] = Ref(false)
+
+///|
+fn clear_switching() -> Unit {
+  switching.val = false
+  attr(SetupReconnect, "data-state", "idle")
+  text(@ui.wired_trial.result, "")
+}
 
 ///|
 /// Keep incomplete drafts editable. A non-canonical value becomes an invalid
@@ -85,13 +96,13 @@ fn wired_problem(
 
 ///|
 fn bind_settings() -> Unit {
+  bind_setup()
   bind_reservations()
   bind_trial(
     @ui.wired_trial,
     queued=active => {
       if !active {
-        switching.val = false
-        text(@ui.wired_trial.result, "")
+        clear_switching()
       } else if !switching.val {
         text(@ui.wired_trial.result, tr(WiredApplying))
       }
@@ -124,19 +135,24 @@ fn bind_settings() -> Unit {
         allow_http: checked(SetHttp),
       }
       if wired_problem(s, network) is Some(error) {
+        attr(SetupReconnect, "data-state", "idle")
         text(@ui.wired_trial.result, tr(error))
         return
       }
       switching.val = true
+      show_reconnect(s.lan, network.setup_lan, pending=false)
       submit(@ui.wired_trial.action(Apply), s.encode(), (ok, msg) => {
         if switching.val {
           text(@ui.wired_trial.result, if msg == "" { tr(Lost) } else { msg })
           switching.val = ok
+          if !ok && msg != "" {
+            attr(SetupReconnect, "data-state", "idle")
+          }
         }
       })
     },
     confirm=() => {
-      guard trial.val is Pending(confirmation, _) else { return }
+      guard trial.val is Pending(confirmation, _, ..) else { return }
       submit(@ui.wired_trial.action(Confirm), confirmation.encode(), (ok, msg) => {
         if !ok {
           text(@ui.wired_trial.result, if msg == "" { tr(Lost) } else { msg })
@@ -153,6 +169,7 @@ fn update_settings(
   trial_id : String?,
   controlled : Bool,
   native_dhcp : Bool,
+  setup_lan : String?,
 ) -> Unit {
   if deadline > 0 {
     switching.val = false
@@ -162,17 +179,27 @@ fn update_settings(
     }
     let previous = match trial.val {
       Confirmed(saved) if controlled => Some(saved)
-      Pending(id, saved) if id == confirmation => saved
+      Pending(id, saved, ..) if id == confirmation => saved
       _ => None
     }
-    trial.val = Pending(confirmation, previous)
+    trial.val = Pending(
+      confirmation,
+      previous,
+      setup=setup_lan.map(lan => (lan, s)),
+    )
   } else if controlled && deadline == 0 {
-    if trial.val is Pending(_, previous) {
-      let outcome : @ui.Message = match (previous, current.val) {
-        (Some(before), Some(candidate)) if before != candidate && candidate == s =>
+    if trial.val is Pending(_, previous, setup~) {
+      // Another browser may have confirmed a different plan during a gap.
+      // Finishing setup alone does not establish that this candidate won.
+      let outcome : @ui.Message = match (setup, previous, current.val) {
+        (Some((_, candidate)), _, _) if setup_lan is None && candidate == s =>
           Saved
-        (Some(before), Some(candidate)) if before != candidate && before == s =>
-          Restored
+        (Some((original, _)), _, _) if setup_lan == Some(original) &&
+          s.lan == original => Restored
+        (None, Some(before), Some(candidate)) if before != candidate &&
+          candidate == s => Saved
+        (None, Some(before), Some(candidate)) if before != candidate &&
+          before == s => Restored
         _ => TrialEnded
       }
       text(@ui.wired_trial.result, tr(outcome))
@@ -184,6 +211,7 @@ fn update_settings(
   if !controlled && current.val is Some(_) {
     return
   }
+  show_setup(s.lan, setup_lan, deadline > 0)
   // Treat the wired plan as one unit (including its inactive WAN mode).
   // A reservation-only update should leave any other draft intact.
   if current.val.map(previous => { ..previous, reservations: s.reservations, }) !=

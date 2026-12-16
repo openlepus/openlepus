@@ -68,8 +68,14 @@ async fn[T] Store::check(self : Store[T], step : StoreStep) -> Unit {
 /// A surviving .prev always wins, even if the candidate is readable.
 /// Select it without requiring writable media. The loop repairs the primary
 /// after activation, leaving management available on a read-only filesystem.
-async fn[T] Store::read(self : Store[T]) -> (T?, Bool) {
-  let files = @fs.readdir(self.root)
+async fn[T] Store::read(
+  self : Store[T],
+  entries? : Array[String],
+) -> (T?, Bool) {
+  let files = match entries {
+    Some(files) => files
+    None => @fs.readdir(self.root)
+  }
   let previous = files.contains(self.name + ".prev")
   guard previous || files.contains(self.name) else { return (None, false) }
   let path = if previous { self.path() + ".prev" } else { self.path() }
@@ -78,7 +84,7 @@ async fn[T] Store::read(self : Store[T]) -> (T?, Bool) {
 
 ///|
 async fn[T] Store::reset(self : Store[T]) -> Unit {
-  for suffix in [".tmp", ".prev", ""] {
+  for suffix in [".tmp", ".prev", ".setup", ""] {
     @fs.remove(self.path() + suffix, allow_missing=true)
   }
 }
@@ -106,10 +112,13 @@ async fn[T] Store::stage(self : Store[T], value : T) -> Unit {
 ///|
 /// Sync both directory changes. Failure of the second flush still leaves
 /// the save unresolved. Repeating this step never replaces a candidate.
-async fn[T] Store::finish(self : Store[T]) -> Unit {
+async fn[T] Store::finish(self : Store[T], setup~ : Bool = false) -> Unit {
   self.check(Sync)
   self.sync()
   @fs.remove(self.path() + ".prev", allow_missing=true)
+  if setup {
+    @fs.remove(self.path() + ".setup", allow_missing=true)
+  }
   self.check(Cleanup)
   self.sync()
 }
@@ -123,11 +132,18 @@ async fn[T] Store::save(
   self : Store[T],
   candidate : T,
   saved : T,
+  setup~ : Bool = false,
 ) -> @model.StorageState {
   let path = self.path()
   let tmp = path + ".tmp"
   try {
     self.stage(saved)
+    // A first backup contains the boot defaults. If a repair later copies
+    // those defaults to the primary, it must not complete setup. Keep the
+    // marker until a confirmed save retires the backup in the same flush.
+    if setup {
+      @fs.write_text(path + ".setup", "", permission=0o600)
+    }
     @fs.rename(tmp, path + ".prev")
     self.check(Backup)
     self.sync()
@@ -144,7 +160,7 @@ async fn[T] Store::save(
       return WriteFailed
     }
   }
-  self.finish() catch {
+  self.finish(setup~) catch {
     err if @async.is_being_cancelled() => raise err
     _ => return SyncPending
   }

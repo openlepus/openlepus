@@ -29,6 +29,8 @@ pub fn decode_frame(String) -> Frame raise StatusError
 
 pub fn mac_address(StringView) -> String?
 
+pub fn management_url(String) -> String?
+
 pub fn reset_body() -> String
 
 // Errors
@@ -252,6 +254,7 @@ pub(all) struct NetworkSample {
   dhcp : DhcpStatus?
   dns : DnsStatus?
   settings : Settings
+  setup_lan : String?
   deadline : Int32
   trial_id : String?
 }

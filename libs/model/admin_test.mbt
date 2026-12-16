@@ -22,6 +22,17 @@ test "confirmation binds one activation and deadline without private input" {
 }
 
 ///|
+test "management links contain only an unambiguous IPv4 host" {
+  assert_eq(@model.management_url("172.22.9.1"), Some("https://172.22.9.1/"))
+  for
+    address in [
+      "", "10.42.0.1:8080", "10.42.0.1/24", "10.042.0.1", "10.42.0.1@example.test",
+    ] {
+    assert_eq(@model.management_url(address), None)
+  }
+}
+
+///|
 test "admin routes round-trip without changing existing clients' paths" {
   let routes : Array[(@model.AdminAction, String)] = [
     (Configure(Wired, Apply), "/api/v1/config"),

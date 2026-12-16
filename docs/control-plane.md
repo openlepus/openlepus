@@ -37,6 +37,12 @@ Wired and wireless changes have independent [30-second windows](../libs/model/se
 
 ### Wired IPv4 changes
 
+On an unconfigured device the [network owner](../apps/network/board.mbt) advertises the original LAN address in the optional `setup_lan` field. Older snapshots omit it. The [setup prompt](../apps/dashboard/setup.mbt) opens the wired editor and follows its existing trial, including the confirmation ID and device deadline. No browser flag or new credential is part of the feed.
+
+The first confirmed save can use the original defaults. A temporary `settings.setup` marker distinguishes a backup of those defaults from an intentional save if the first write is interrupted. The owner removes the marker on completion and a factory reset clears it. Recovery mode suppresses setup.
+
+An existing wired record counts as configured, even if it holds the defaults. Without an interrupted first save, a wireless record alone also counts as configured on boot. This preserves the experience of older devices. Saving wireless settings first and rebooting therefore skips the prompt. The wired editor remains available.
+
 The board assigns the WAN and LAN ports. The [settings model](../libs/model/settings.mbt) pairs each IPv4 address with a prefix length. The browser and the service check the candidate against the connected subnets and DHCP leases. The gateway must be another usable address on the WAN. The LAN pool must fit its subnet and exclude the management address. A board that reserves a wireless subnet keeps it reserved while the AP is disabled.
 
 The [wired controller](../apps/network/wired.mbt) applies the WAN mode, LAN address, forwarding policy, DHCP range, DNS settings and HTTPS listener as one trial. The LAN advertises the router as gateway and DNS server. Reconnect at the proposed management address to confirm. Failure or expiry restores the previous plan, including the old management listener.

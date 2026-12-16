@@ -30,6 +30,171 @@ test("Rescue reads the upload response without another animation frame", {timeou
   assert.deepEqual(await response, {status:200, text});
 });
 
+test("local setup uses the device address and the existing wired trial", async t => {
+  const browser = await chromium.launch({channel:"chrome"});
+  t.after(() => browser.close());
+  for (const lang of ["zh-CN","en"]) for (const forwarded of [false, true]) {
+    await t.test(lang + (forwarded ? " forwarded" : " direct"), async t => {
+      // The fixture intercepts every request, including on a simulated LAN.
+      const original = "10.42.0.1", next = "10.42.0.2";
+      const origin = forwarded ? "https://127.0.0.1:9443" : "https://" + original;
+      const {page, network, push, tick, interrupt, resume} = await dashboard(t, browser, lang, {origin});
+      const en = lang === "en";
+      const setup = page.locator("#setup");
+      const edit = page.locator("#setup-edit");
+      const address = page.locator("#set-lan");
+      const result = page.locator("#result");
+      assert(await setup.isHidden(), "older and configured devices skip setup");
+      network.setup_lan = original;
+      network.leases = [{name:"client", mac:"02:00:00:00:02:01", address:"10.42.0.120", expires:"3600"}];
+      push();
+      await page.locator("#setup[data-state=ready]").waitFor();
+      assert.equal(await setup.locator("h2").textContent(), en ? "Set up this router" : "首次设置");
+      assert.equal(await page.locator("#setup-address").textContent(), "https://" + original + "/");
+      for (const width of [320,390,800,1280]) for (const colorScheme of ["dark","light"]) {
+        await page.setViewportSize({width,height:844});
+        await page.emulateMedia({colorScheme});
+        assert(await edit.evaluate(button => button.offsetHeight >= 44 &&
+          button.offsetWidth >= 44 && document.documentElement.scrollWidth <= innerWidth));
+        if (width <= 800 && !en) assert(await page.locator("#wifi-toggle").evaluate(button =>
+          button.getBoundingClientRect().bottom <= innerHeight), "keep network controls in view");
+      }
+      await page.setViewportSize({width:320,height:844});
+      await edit.press("Enter");
+      assert(await address.evaluate(input => input === document.activeElement));
+      assert.match(await page.locator("#setup-guide").innerText(), en ? /No internet/ : /无需接入外网/);
+      await address.fill(network.settings.first);
+      await page.locator("#apply").tap();
+      assert.match(await result.textContent(), en ? /DHCP pool/ : /地址池/);
+      assert(await page.locator("#setup-reconnect").isHidden());
+      await address.fill(next);
+      await page.route("**/api/v1/config", route => {
+        assert.equal(route.request().postDataJSON().lan, next);
+        return route.fulfill({status:202, headers:{"X-OpenLepus-Code":"switching"}, body:"accepted"});
+      }, {times:1});
+      await page.locator("#apply").tap();
+      await result.filter({hasText:"accepted"}).waitFor();
+      network.wired_request = "Apply";
+      push();
+      await page.locator("#setup-edit:disabled").waitFor();
+      const route = await page.locator("#setup-route").innerText();
+      assert.match(route, forwarded ? (en ? /forwarding/ : /本机转发/) : (en ? /fingerprint/ : /证书指纹/));
+      if (!forwarded) assert.match(route, en ? /same username and password/ : /原账号和密码/);
+      interrupt();
+      await page.locator("#status[data-state=stale]").waitFor();
+      for (const [id,ip] of [["next",next],["fallback",original]]) {
+        const item = page.locator("#setup-" + id);
+        assert.equal(await item.innerText(), "https://" + ip + "/");
+        assert.equal(await item.getAttribute("href"), forwarded ? null : "https://" + ip + "/");
+      }
+      delete network.wired_request;
+      network.settings.lan = next;
+      network.deadline = 130;
+      network.trial_id = "trial";
+      resume();
+      await page.locator("#setup[data-state=review]").waitFor();
+      await page.locator("#setup-next").waitFor();
+      assert.equal(await page.locator("#setup-address").textContent(), "https://" + next + "/");
+      await edit.tap();
+      assert(await page.locator("#confirm").evaluate(input => input === document.activeElement));
+      assert.match(await page.locator("#setup-guide").innerText(), en ? /Confirm and save/ : /确认保存/);
+      tick(130);
+      await page.locator("#confirm:disabled").waitFor();
+      assert(await edit.isDisabled());
+      network.deadline = 0;
+      delete network.trial_id;
+      network.settings.lan = original;
+      push();
+      await page.locator("#setup[data-state=ready]").waitFor();
+      assert.match(await result.textContent(), en ? /restored/ : /已恢复/);
+      assert(await page.locator("#setup-reconnect").isHidden());
+      network.deadline = 160;
+      network.trial_id = "retry";
+      push();
+      await page.locator("#confirm:enabled").waitFor();
+      network.deadline = 0;
+      delete network.trial_id;
+      delete network.setup_lan;
+      push();
+      await setup.waitFor({state:"hidden"});
+      assert.match(await result.textContent(), en ? /saved/ : /已保存/);
+      await page.locator("#update-toggle").click();
+      await page.locator("#show-reset").click();
+      const reset = await page.locator("#reset-form").innerText();
+      assert(reset.includes(original));
+      assert.match(reset, en ? /original certificate fingerprint/ : /原证书指纹/);
+      assert.match(reset, en ? /setup card if available/ : /如有设置卡/);
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    });
+  }
+  for (const lang of ["zh-CN","en"]) await t.test(lang + " reconciles missed setup trials", async t => {
+    const {page, network, push, tick, interrupt, resume} =
+      await dashboard(t, browser, lang, {origin:"https://10.42.0.1"});
+    const result = page.locator("#result");
+    const link = page.locator("#setup-next");
+    network.setup_lan = network.settings.lan;
+    push();
+    await page.locator("#setup-edit").click();
+    await page.locator("#set-lan").fill("10.42.0.2");
+    await page.route("**/api/v1/config", route => route.fulfill({
+      status:202, headers:{"X-OpenLepus-Code":"switching"}, body:"accepted",
+    }), {times:1});
+    await page.locator("#apply").click();
+    await result.filter({hasText:"accepted"}).waitFor();
+    // A reading before the owner's queue is visible must not erase guidance.
+    tick(101);
+    await page.locator('#uptime[data-seconds="101"]').waitFor();
+    assert(await link.isVisible());
+    interrupt();
+    await page.locator("#status[data-state=stale]").waitFor();
+    assert(await link.isVisible());
+    // No queued or active trial reached this browser before rollback.
+    resume();
+    await page.locator("#status[data-state=fresh]").waitFor();
+    assert(await link.isHidden());
+    assert.equal(await result.textContent(), "");
+    assert(await page.locator("#setup[data-state=ready]").isVisible());
+
+    network.deadline = 140;
+    network.trial_id = "observed";
+    network.settings.lan = "10.42.0.2";
+    push();
+    await page.locator("#confirm:enabled").waitFor();
+    interrupt();
+    await page.locator("#status[data-state=stale]").waitFor();
+    // Another window kept this LAN address but confirmed a different plan.
+    network.settings.first = "10.42.0.110";
+    network.deadline = 0;
+    delete network.trial_id;
+    delete network.setup_lan;
+    resume();
+    await page.locator("#status[data-state=fresh]").waitFor();
+    assert(await page.locator("#setup").isHidden());
+    assert.equal(await result.textContent(), lang === "en" ? "Trial ended." : "试用已结束。");
+  });
+  await t.test("expanded labels and RTL keep LAN values readable", async t => {
+    const {page, network, push} = await dashboard(t, browser, "en");
+    network.setup_lan = network.settings.lan;
+    network.wireless.ssid = "منزل-Lab 5G";
+    push();
+    await page.locator("#setup[data-state=ready]").waitFor();
+    await page.evaluate(() => {
+      document.documentElement.dir = "rtl";
+      for (const item of document.querySelectorAll("#setup-edit,.setup-ready")) {
+        item.textContent = "[" + item.textContent.repeat(2) + "]";
+      }
+    });
+    await page.locator("#setup-edit").tap();
+    for (const width of [320,1280]) {
+      await page.setViewportSize({width,height:844});
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      assert.equal(await page.locator("#wifi-name").textContent(), network.wireless.ssid);
+      assert.equal(await page.locator("#set-lan").inputValue(), network.setup_lan);
+      assert.equal(await page.locator("#setup-address").evaluate(el => getComputedStyle(el).direction), "ltr");
+    }
+  });
+});
+
 test("wired IPv4 drafts validate locally and survive live lease changes", async t => {
   const browser = await chromium.launch({channel:"chrome"});
   t.after(() => browser.close());

@@ -78,6 +78,7 @@ test "only the current controller can authorize a change or an unexpired trial" 
     health: None,
     traffic: None,
     wired_request: None,
+    setup_lan: None,
     wireless_subnet: None,
     uplink: None,
     wireless_request: None,

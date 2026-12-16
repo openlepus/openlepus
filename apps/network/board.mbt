@@ -219,8 +219,39 @@ fn lab_ports(wan : String, lan : String) -> Wired {
 }
 
 ///|
+async fn wired_owner(
+  store : Store[@model.Settings],
+  recovery~ : Bool,
+) -> Persistence[@model.Settings] {
+  if recovery {
+    return Persistence::new(store, @model.Settings::initial(), false)
+  }
+  // Older devices may have saved only Wi-Fi. Inspect the directory once
+  // before either owner starts. Never read wireless credentials here.
+  let entries = @fs.readdir(store.root)
+  let (stored, interrupted) = store.read(entries~)
+  let resuming = entries.contains(store.name + ".setup")
+  let setup = match stored {
+    Some(settings) => resuming && settings == @model.Settings::initial()
+    None =>
+      resuming ||
+      (
+        !entries.contains(wireless_store.name) &&
+        !entries.contains(wireless_store.name + ".prev")
+      )
+  }
+  Persistence::new(
+    store,
+    stored.unwrap_or_else(@model.Settings::initial),
+    interrupted,
+    setup~,
+  )
+}
+
+///|
 /// Both owners must wait for reset recovery before reading their records.
-async fn load_wired(media : BootMedia) -> (@model.Settings, Bool) {
+async fn load_wired(board : Board) -> Persistence[@model.Settings] {
+  let media = board.media
   @linux.FileSystem::Ext4(media.settings(), restricted=false).ensure(
     "/state",
     @fs.read_text("/proc/self/mounts"),
@@ -234,12 +265,10 @@ async fn load_wired(media : BootMedia) -> (@model.Settings, Bool) {
     wired_store.sync()
     println("factory reset complete")
   }
-  if @router.slot() == Some(Recovery) {
-    (@model.Settings::initial(), false)
-  } else {
-    let (stored, interrupted) = wired_store.read()
-    (stored.unwrap_or_else(@model.Settings::initial), interrupted)
-  }
+  wired_owner(
+    { ..wired_store, inject: board.store_fault, },
+    recovery=@router.slot() == Some(Recovery),
+  )
 }
 
 ///|

@@ -6,6 +6,7 @@ async test "legacy settings survive an expired IPv4 trial until the entire new p
   let legacy =
     #|{"wan":"192.0.2.7","gateway":"192.0.2.6","lan":"10.42.3.1","first":"10.42.3.110","last":"10.42.3.140","allow_http":true}
   @fs.write_text(store.path(), legacy)
+  assert_false(wired_owner(store, recovery=false).setup)
   guard store.read() is (Some(confirmed), false) else {
     fail("lost previous plan")
   }
@@ -183,6 +184,79 @@ async test "radio recovery keeps private settings and retries disk work without 
 }
 
 ///|
+async test "upgrades skip setup for saved defaults, custom plans and wireless-only settings" {
+  let root = @fs.tmpdir(prefix="openlepus-existing")
+  defer @fs.remove(root, recursive=true)
+  let store = { ..wired_store, root, }
+  let radio = { ..wireless_store, root, }
+  let defaults = @model.Settings::initial()
+  for suffix in ["", ".prev"] {
+    for value in [defaults, alternative_settings()] {
+      @fs.write_text(store.path() + suffix, value.encode())
+      assert_false(wired_owner(store, recovery=false).setup)
+      store.reset()
+    }
+    // A filename is sufficient. This is deliberately not a Wi-Fi record.
+    @fs.write_text(radio.path() + suffix, "unreadable")
+    assert_false(wired_owner(store, recovery=false).setup)
+    @fs.write_text(store.path() + ".setup", "")
+    assert_true(wired_owner(store, recovery=false).setup)
+    @fs.write_text(store.path() + ".prev", defaults.encode())
+    assert_true(wired_owner(store, recovery=false).setup)
+    store.reset()
+    radio.reset()
+    assert_true(wired_owner(store, recovery=false).setup)
+  }
+}
+
+///|
+async test "setup survives expiry, interrupted first save and repair until a confirmed plan is durable" {
+  let root = @fs.tmpdir(prefix="openlepus-setup")
+  defer @fs.remove(root, recursive=true)
+  let store = { ..wired_store, root, }
+  let fresh = wired_owner(store, recovery=false)
+  assert_true(fresh.setup)
+  assert_false(wired_owner(store, recovery=true).setup)
+  let good = @model.Settings::initial()
+  let next = { ..good, lan: "10.42.0.2", }
+  fresh.begin(next, uptime())
+  assert_eq(
+    fresh.advance(confirm=(_, _, _) => false, apply=_ => ()),
+    Restore(good),
+  )
+  assert_true(fresh.setup)
+  for fault in [StoreStep::Write, Sync] {
+    store.reset()
+    let failing = wired_owner(
+      {
+        ..store,
+        inject: Some(step => if step == fault { fail("interrupted") }),
+      },
+      recovery=false,
+    )
+    failing.begin(next, uptime() + 30)
+    assert_eq(failing.advance(confirm=(_, _, _) => true, apply=_ => ()), Keep)
+    assert_true(failing.setup)
+    let reboot = wired_owner(store, recovery=false)
+    assert_true(reboot.setup)
+    assert_eq(reboot.rollback(_ => ()), Restore(good))
+    let repaired = wired_owner(store, recovery=false)
+    assert_true(repaired.setup)
+    // Keeping the defaults is also an explicit choice.
+    repaired.begin(good, uptime() + 30)
+    assert_eq(
+      repaired.advance(confirm=(_, _, _) => true, apply=_ => ()),
+      Persist(good),
+    )
+    assert_false(repaired.setup)
+    assert_false(wired_owner(store, recovery=false).setup)
+    assert_eq(@fs.readdir(root), ["settings"])
+  }
+  store.reset()
+  assert_true(wired_owner(store, recovery=false).setup)
+}
+
+///|
 async test "factory reset removes both interrupted records without touching unrelated files" {
   let root = @fs.tmpdir(prefix="openlepus-reset")
   defer @fs.remove(root, recursive=true)
@@ -191,7 +265,7 @@ async test "factory reset removes both interrupted records without touching unre
   let identity = root + "/identity"
   @fs.write_text(identity, "test-device")
   for path in [wired.path(), wireless.path()] {
-    for suffix in ["", ".prev", ".tmp"] {
+    for suffix in ["", ".prev", ".tmp", ".setup"] {
       @fs.write_text(path + suffix, "fragment")
     }
   }

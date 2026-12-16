@@ -160,6 +160,13 @@ pub(all) enum Message {
   Wired
   WiredSettings
   WiredInfo
+  Setup
+  SetupEdit
+  SetupGuide
+  SetupReview
+  SetupReconnect
+  SetupRelay
+  SetupFallback
   AllowHttp
   Apply
   Confirm
@@ -508,6 +515,47 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
     Wired => ("wired", ("有线网络", "Wired network"))
     WiredSettings =>
       ("wired_settings", ("有线网络设置", "Wired network settings"))
+    Setup => ("setup", ("首次设置", "Set up this router"))
+    SetupEdit => ("setup_edit", ("设置管理地址", "Set LAN address"))
+    SetupGuide =>
+      (
+        "setup_guide",
+        (
+          "保持连接 LAN 口，无需接入外网。保留当前管理地址，或在同一子网内选择 DHCP 地址池外的空闲地址，然后点“试用设置”。",
+          "Stay connected to LAN. No internet connection is needed. Keep this address or choose a free address in the same subnet outside the DHCP pool. Select “Try settings”.",
+        ),
+      )
+    SetupReview =>
+      (
+        "setup_review",
+        (
+          "确认管理页面能正常打开后，点“确认保存”完成设置。",
+          "If this page works at the trial address, select “Confirm and save” to finish setup.",
+        ),
+      )
+    SetupReconnect =>
+      (
+        "setup_reconnect",
+        (
+          "重新连接 LAN 口，自动获取地址后打开新网址。核对原证书指纹，再用原账号和密码登录并确认保存。如有设置卡，可用卡上的信息核对。",
+          "Reconnect the LAN cable and open the new address. Check the original certificate fingerprint, then sign in with the same username and password to confirm. Use your setup card if available.",
+        ),
+      )
+    SetupRelay =>
+      (
+        "setup_relay",
+        (
+          "使用本机转发时请保留本页，重连后确认保存。若转发固定在原地址，请等待自动恢复。",
+          "With local forwarding, confirm after this page reconnects. A fixed relay reconnects only after rollback.",
+        ),
+      )
+    SetupFallback =>
+      (
+        "setup_fallback",
+        (
+          "若试用超时，请重新连接原地址。", "If the trial expires, return to the original address.",
+        ),
+      )
     WiredInfo =>
       (
         "wired_info",
@@ -569,8 +617,8 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
       (
         "reset_info",
         (
-          "清除有线和无线配置并重启。保留版本和设备身份。输入 RESET 确认。",
-          "Erase wired and wireless settings and restart. The system version and device identity will remain. Enter RESET to confirm.",
+          "清除有线和无线配置并重启。保留系统版本、设备身份和用户文件。重启后请访问出厂管理地址 \{@model.Settings::initial().lan}，核对原证书指纹后用原账号和密码登录。如有设置卡，可查阅卡上的信息。输入 RESET 确认。",
+          "Erase wired and wireless settings and restart. The system version, device identity and user files will remain. Reconnect at the factory LAN address \{@model.Settings::initial().lan}. Check the original certificate fingerprint and sign in with the same username and password. Use your setup card if available. Enter RESET to confirm.",
         ),
       )
     Erase => ("erase", ("确认清除并重启", "Erase and restart"))

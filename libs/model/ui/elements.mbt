@@ -97,6 +97,14 @@ pub(all) enum Element {
   SampleTime
   SampleValue
   ServiceHealth
+  Setup
+  SetupAddress
+  SetupEdit
+  SetupGuide
+  SetupReconnect
+  SetupRoute
+  SetupNext
+  SetupFallback
   SetHttp
   SetDhcp
   ShowReset
@@ -220,6 +228,14 @@ pub fn Element::id(self : Element) -> String {
     SampleTime => "sample-time"
     SampleValue => "sample-value"
     ServiceHealth => "service-health"
+    Setup => "setup"
+    SetupAddress => "setup-address"
+    SetupEdit => "setup-edit"
+    SetupGuide => "setup-guide"
+    SetupReconnect => "setup-reconnect"
+    SetupRoute => "setup-route"
+    SetupNext => "setup-next"
+    SetupFallback => "setup-fallback"
     SetHttp => "set-http"
     SetDhcp => "set-dhcp"
     ShowReset => "show-reset"

@@ -56,6 +56,27 @@ test "typed messages preserve literal values, external codes and both languages"
 }
 
 ///|
+test "setup guidance and factory reset have complete translations" {
+  for lang in [Locale::ZhCN, En] {
+    assert_true(lang.text(ResetInfo).contains(@model.Settings::initial().lan))
+  }
+  for
+    message in [
+      Message::Setup,
+      SetupEdit,
+      SetupGuide,
+      SetupReview,
+      SetupReconnect,
+      SetupRelay,
+      SetupFallback,
+      ResetInfo,
+    ] {
+    let (zh, en) = message.entry().1
+    assert_false(zh.is_empty() || en.is_empty() || zh == en)
+  }
+}
+
+///|
 test "recovery diagnostics and transfer stages have distinct translations" {
   for
     media in [

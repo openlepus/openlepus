@@ -3,8 +3,9 @@ import { buildPath } from "./artifacts.mjs";
 
 // Load the generated system page and real Wasm client. No request reaches
 // a router. Deterministic observations keep the clock independent of Chrome.
-export async function dashboard(t, browser, language, {radioOnly = false, fixedTime} = {}) {
-  const origin = "http://127.0.0.1";
+export async function dashboard(t, browser, language, {
+  radioOnly = false, fixedTime, origin = "http://127.0.0.1",
+} = {}) {
   const page = await browser.newPage({
     locale: language, timezoneId: "Asia/Shanghai", viewport: {width: 390, height: 844},
     hasTouch: true, reducedMotion: "reduce", serviceWorkers: "block",

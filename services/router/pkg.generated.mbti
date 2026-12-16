@@ -75,7 +75,7 @@ pub(all) enum Change {
 
 #derive(Eq)
 pub(all) enum Event {
-  Wired(@model.Settings, uplink~ : @model.Uplink, deadline~ : Int32, trial_id~ : String?)
+  Wired(@model.Settings, uplink~ : @model.Uplink, deadline~ : Int32, trial_id~ : String?, setup_lan~ : String?)
   Wireless(@model.WirelessStatus?, @model.RadioObservation)
   Gateway(@model.GatewayPing)
   Ports(wan~ : String, lan~ : String, wireless_subnet~ : @model.IPv4Interface?)

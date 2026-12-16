@@ -175,7 +175,7 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
   // records we fetched before the owner's new checkpoint.
   let controller = live.controller()
   let { wan, lan, wireless_subnet, } = live.ports()
-  let { deadline, settings, trial_id, uplink, } = live.active()
+  let { deadline, settings, trial_id, uplink, setup_lan, } = live.active()
   let record = Some(live.radio()) catch {
     err if @async.is_being_cancelled() => raise err
     _ => None
@@ -272,6 +272,7 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
     dhcp,
     dns,
     settings,
+    setup_lan,
     deadline,
     trial_id,
   }

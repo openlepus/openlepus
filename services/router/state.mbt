@@ -8,6 +8,7 @@ pub(all) enum Event {
     uplink~ : @model.Uplink,
     deadline~ : Int32,
     trial_id~ : String?,
+    setup_lan~ : String?,
   )
   Wireless(@model.WirelessStatus?, @model.RadioObservation)
   Gateway(@model.GatewayPing)
@@ -128,12 +129,13 @@ async fn replace(
 ///|
 async fn State::publish(self : State, event : Event) -> Unit {
   let (record, body) : (Record, String) = match event {
-    Wired(settings, uplink~, deadline~, trial_id~) => {
+    Wired(settings, uplink~, deadline~, trial_id~, setup_lan~) => {
       let active : Active = {
         settings,
         uplink: Some(uplink),
         deadline,
         trial_id,
+        setup_lan,
       }
       (Active, @json.ToJson::to_json(active).stringify())
     }

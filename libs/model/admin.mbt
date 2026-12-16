@@ -34,6 +34,20 @@ pub fn Confirmation::matches(
 }
 
 ///|
+/// Only canonical IPv4 addresses can become clickable LAN setup links.
+///
+/// ```mbt check
+/// test {
+///   let lan = @model.Settings::initial().lan
+///   assert_eq(@model.management_url(lan), Some("https://10.42.0.1/"))
+/// }
+/// ```
+pub fn management_url(address : String) -> String? {
+  guard ipv4(address) is Some(_) else { return None }
+  Some("https://\{address}/")
+}
+
+///|
 pub const RESET_CONFIRMATION : String = "RESET"
 
 ///|
