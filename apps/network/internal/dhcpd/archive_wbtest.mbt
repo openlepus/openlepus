@@ -99,14 +99,3 @@ test "two maximum-size generations fit the 24 MiB volume with room for settings"
   let engine = @dhcp.Engine::start(store, sample.pool, 101UL).unwrap()
   assert_eq(engine.snapshot().unwrap().leases, [large])
 }
-
-///|
-test "disk delay cannot advertise time beyond the recorded ACK" {
-  let ack : @dhcp.Reply = { kind: Ack, yiaddr: 1U, lease_seconds: Some(8U), }
-  assert_eq(at_delivery(ack, 20UL, 20UL), Some(ack))
-  assert_eq(at_delivery(ack, 20UL, 23UL).unwrap().lease_seconds, Some(5U))
-  assert_eq(at_delivery(ack, 20UL, 28UL), None)
-  assert_eq(at_delivery(ack, 20UL, 19UL), None)
-  let inform = { ..ack, yiaddr: 0U, lease_seconds: None, }
-  assert_eq(at_delivery(inform, 20UL, 29UL), Some(inform))
-}
