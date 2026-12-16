@@ -123,7 +123,7 @@ pub async fn run(args : Array[String]) -> Unit {
       None => None
     }
     guard engine.snapshot() is Some(next) else { break }
-    if state.leases != next.leases || state.conflicts != next.conflicts {
+    if table_changed(state, next) {
       replace(LEASES, table(next, now, @env.now() / 1000UL))
     }
     state = next

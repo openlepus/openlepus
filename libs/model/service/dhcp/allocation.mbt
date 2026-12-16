@@ -58,7 +58,7 @@ fn Engine::discover(self : Engine, req : Request, key : Client) -> Reply? {
       row.state = match row.state {
         Assigned(lease, receipt, _) => Assigned(lease, receipt, Some(proposal))
         Pending(_) => Pending(proposal)
-        Quarantined(_) => continue
+        Quarantined(_) | Held(_) => continue
       }
       store.record(Offered(row.address))
       return Some(offer(row.address, proposal.seconds(store.now)))
@@ -88,7 +88,7 @@ fn Store::withdraw(self : Store, key : Client, xid : UInt32) -> Unit {
         row.state = Assigned(lease, receipt, None)
         true
       }
-      Quarantined(_) => true
+      Quarantined(_) | Held(_) => true
     }
   })
 }
@@ -178,17 +178,18 @@ fn Store::grant(
     _ => seconds
   }
   if !renew {
-    // A new confirmed binding replaces this client's old address if
-    // the link or range changed. Never release it on DISCOVER alone.
+    // A client can miss the ACK for a new address after a pool change.
+    // Keep the old promise through its deadline even if the pool returns.
+    // Only the new binding can be renewed or reported as a client.
     let key = req.client()
-    self.slots.retain(other => {
-      if other.address != address && other.belongs_to(key) {
-        self.record(Released(other.address))
-        false
-      } else {
-        true
+    for other in self.slots {
+      if other.address != address &&
+        other.state is Assigned(previous, _, _) &&
+        previous.client() == key {
+        other.state = Held(previous.expires_at)
+        self.record(Held(other.address))
       }
-    })
+    }
   }
   let lease : Lease = {
     address,

@@ -19,7 +19,7 @@ fn Store::can_start(self : Store, pool : Pool, now : UInt64) -> Bool {
     pool.infrastructure(row.address) &&
     (match row.state {
       Assigned(lease, _, _) => self.occupied(lease.expires_at, now)
-      Quarantined(until) => self.occupied(until, now)
+      Quarantined(until) | Held(until) => self.occupied(until, now)
       Pending(_) => false
     })
   })
@@ -82,6 +82,8 @@ pub fn Engine::snapshot(self : Engine) -> Snapshot? {
   let store = self.store
   let leases = []
   let conflicts = []
+  let holds = []
+  let mut held = 0
   let mut bound = 0
   let mut offered = 0
   let mut declined = 0
@@ -95,6 +97,12 @@ pub fn Engine::snapshot(self : Engine) -> Snapshot? {
         }
       }
       Pending(_) => offered += 1
+      Held(expires_at) => {
+        holds.push({ address: row.address, expires_at, })
+        if in_range {
+          held += 1
+        }
+      }
       Quarantined(expires_at) => {
         conflicts.push({ address: row.address, expires_at, })
         if in_range {
@@ -104,7 +112,7 @@ pub fn Engine::snapshot(self : Engine) -> Snapshot? {
     }
   }
   let total = (self.pool.last - self.pool.first).reinterpret_as_int() + 1
-  let free = total - bound - offered - declined
+  let free = total - bound - offered - declined - held
   let available = free.min(store.capacity - store.slots.length())
   Some({
     scope: store.scope,
@@ -113,7 +121,8 @@ pub fn Engine::snapshot(self : Engine) -> Snapshot? {
     pool: self.pool,
     leases,
     conflicts,
-    counts: { total, available, offered, bound, declined, },
+    holds,
+    counts: { total, available, offered, bound, declined, held, },
     changes: store.changes.copy(),
   })
 }

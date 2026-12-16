@@ -143,7 +143,47 @@ test "a moved client keeps one confirmed binding and never two" {
   let moved = next.snapshot().unwrap()
   assert_eq(moved.leases.length(), 1)
   assert_eq(moved.leases[0].address, ip + 1U)
-  assert_true(@dhcp.Store::new(Lan, 8).unwrap().restore(moved.leases, 1UL))
+  assert_eq(moved.holds, [{ address: ip, expires_at: 3600UL, }])
+  assert_eq(moved.counts.held, 0)
+  let recovered = @dhcp.Store::new(Lan, 2).unwrap()
+  assert_false(
+    recovered.restore(moved.leases, 1UL, holds=[
+      { address: ip + 1U, expires_at: 3600UL, },
+    ]),
+  )
+  assert_true(recovered.restore(moved.leases, 1UL, holds=moved.holds))
+  let restored = @dhcp.Engine::start(recovered, pool, 2UL).unwrap()
+  assert_eq(restored.snapshot().unwrap().holds, moved.holds)
+  assert_eq(restored.snapshot().unwrap().counts.available, 0)
+  assert_eq(restored.receive(2UL, discover(2)), None)
+}
+
+///|
+test "a lost ACK after an address change cannot expose the old lease on rollback" {
+  let store = @dhcp.Store::new(Lan, 8, guard_second=true).unwrap()
+  let initial = @dhcp.Engine::start(store, pool, 0UL).unwrap()
+  let a = discover(1)
+  let ip = bind(initial, a, 0UL)
+  let trial = initial.replace({ ..pool, first: ip + 1U, }, 1UL).unwrap()
+  let moved = trial.receive(1UL, a).unwrap()
+  // The grant commits, but its ACK never reaches the client.
+  assert_eq(trial.receive(1UL, selecting(a, moved.yiaddr)).unwrap().kind, Ack)
+  let collision = {
+    ..pool,
+    first: ip + 1U,
+    network: { ..pool.network, server_id: ip, },
+  }
+  assert_true(trial.replace(collision, 2UL) is None)
+  let rollback = trial.replace({ ..pool, last: ip, }, 2UL).unwrap()
+  let counts = rollback.snapshot().unwrap().counts
+  assert_eq(counts.held, 1)
+  assert_eq(counts.declined, 0)
+  assert_eq(counts.available, 0)
+  let rival = { ..discover(2), requested: Some(ip), }
+  assert_eq(rollback.receive(2UL, rival), None)
+  assert_eq(rollback.receive(3600UL, rival), None)
+  assert_eq(rollback.receive(3601UL, rival).unwrap().yiaddr, ip)
+  assert_eq(rollback.snapshot().unwrap().holds, [])
 }
 
 ///|

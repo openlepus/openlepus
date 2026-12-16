@@ -20,7 +20,7 @@ pub(all) struct Lease {
 
 ///|
 #derive(Eq, Debug)
-pub(all) struct Conflict {
+pub(all) struct AddressHold {
   address : UInt32
   expires_at : UInt64
 }
@@ -33,6 +33,7 @@ pub(all) struct Counts {
   offered : Int32
   bound : Int32
   declined : Int32
+  held : Int32
 }
 
 ///|
@@ -44,6 +45,7 @@ pub(all) enum Event {
   Bound(UInt32)
   Renewed(UInt32)
   Released(UInt32)
+  Held(UInt32)
   Expired(UInt32)
   Conflict(UInt32)
   Available(UInt32)
@@ -70,7 +72,8 @@ pub(all) struct Snapshot {
   pool : Pool
   counts : Counts
   leases : Array[Lease]
-  conflicts : Array[Conflict]
+  conflicts : Array[AddressHold]
+  holds : Array[AddressHold]
   changes : Array[Change]
 }
 
@@ -147,6 +150,7 @@ priv enum Occupancy {
   Pending(Proposal)
   Assigned(Lease, Receipt?, Proposal?)
   Quarantined(UInt64)
+  Held(UInt64)
 }
 
 ///|
@@ -160,7 +164,7 @@ fn Slot::proposal(self : Slot) -> Proposal? {
   match self.state {
     Pending(proposal) => Some(proposal)
     Assigned(_, _, proposal) => proposal
-    Quarantined(_) => None
+    Quarantined(_) | Held(_) => None
   }
 }
 
@@ -169,6 +173,6 @@ fn Slot::belongs_to(self : Slot, key : Client) -> Bool {
   match self.state {
     Pending(p) => p.client == key
     Assigned(lease, _, _) => lease.client() == key
-    Quarantined(_) => false
+    Quarantined(_) | Held(_) => false
   }
 }

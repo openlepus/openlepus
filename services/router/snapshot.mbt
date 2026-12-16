@@ -18,9 +18,10 @@ fn parse_leases(lines : Array[String]) -> Array[@model.Lease] raise {
   let leases : Array[@model.Lease] = []
   let rows : Map[(String, String), Int32] = Map([])
   for line in lines {
-    // The standalone provider keeps quarantines in the same atomic file.
-    // A declined address has no lease holder.
-    if line.is_blank() || line.has_prefix("#declined ") {
+    // Old addresses and quarantines prevent reuse without adding clients.
+    if line.is_blank() ||
+      line.has_prefix("#declined ") ||
+      line.has_prefix("#held ") {
       continue
     }
     guard line.split(" ").filter(s => !s.is_empty()).to_array()
@@ -60,14 +61,18 @@ fn conflicts(
 ) -> Bool raise {
   let reference = []
   for line in lines {
-    match line.split(" ").to_array() {
-      ["#declined", address, deadline] | [_, _, address, _, _, _, deadline] =>
-        if address == settings.lan &&
-          @string.parse_uint64(deadline, radix=10) >= uptime {
-          return true
-        }
-      ["#declined", ..] => fail("incomplete quarantine record")
-      _ => reference.push(line)
+    let (address, deadline) = match line.split(" ").to_array() {
+      ["#declined" | "#held", address, deadline] => (address, deadline)
+      ["#declined" | "#held", ..] => fail("incomplete address hold")
+      [_, _, address, _, _, _, deadline] => (address, deadline)
+      _ => {
+        reference.push(line)
+        continue
+      }
+    }
+    if address == settings.lan &&
+      @string.parse_uint64(deadline, radix=10) >= uptime {
+      return true
     }
   }
   settings.lease_conflict(parse_leases(reference), Some(epoch))

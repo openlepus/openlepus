@@ -14,16 +14,16 @@ pub fn parse(BytesView) -> Request?
 
 // Types and methods
 #derive(Eq, @debug.Debug)
+pub(all) struct AddressHold {
+  address : UInt32
+  expires_at : UInt64
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Change {
   revision : UInt64
   at : UInt64
   event : Event
-}
-
-#derive(Eq, @debug.Debug)
-pub(all) struct Conflict {
-  address : UInt32
-  expires_at : UInt64
 }
 
 #derive(Eq, @debug.Debug)
@@ -33,6 +33,7 @@ pub(all) struct Counts {
   offered : Int32
   bound : Int32
   declined : Int32
+  held : Int32
 }
 
 #derive(Eq, @debug.Debug)
@@ -60,6 +61,7 @@ pub(all) enum Event {
   Bound(UInt32)
   Renewed(UInt32)
   Released(UInt32)
+  Held(UInt32)
   Expired(UInt32)
   Conflict(UInt32)
   Available(UInt32)
@@ -145,13 +147,14 @@ pub(all) struct Snapshot {
   pool : Pool
   counts : Counts
   leases : Array[Lease]
-  conflicts : Array[Conflict]
+  conflicts : Array[AddressHold]
+  holds : Array[AddressHold]
   changes : Array[Change]
 }
 
 type Store
 pub fn Store::new(Scope, Int32, guard_second? : Bool) -> Self?
-pub fn Store::restore(Self, Array[Lease], UInt64, conflicts? : Array[Conflict]) -> Bool
+pub fn Store::restore(Self, Array[Lease], UInt64, conflicts? : Array[AddressHold], holds? : Array[AddressHold]) -> Bool
 
 // Type aliases
 

@@ -52,8 +52,8 @@ fn label(host : Bytes?) -> String {
 ///|
 /// Publish one atomic /run file. Four display columns stay compatible with
 /// the router's lease reader. Private columns keep exact binary identities
-/// and boot-relative deadlines across worker replacement. A quarantine is
-/// never a client. No offer or old delivery authority survives replacement.
+/// and boot-relative deadlines across worker replacement. Declined and
+/// previously assigned addresses stay protected without extra clients.
 fn table(snapshot : @dhcp.Snapshot, now : UInt64, epoch : UInt64) -> String {
   let buf = StringBuilder()
   for row in snapshot.leases {
@@ -70,26 +70,43 @@ fn table(snapshot : @dhcp.Snapshot, now : UInt64, epoch : UInt64) -> String {
   for row in snapshot.conflicts {
     buf.write_string("#declined \{dotted(row.address)} \{row.expires_at}\n")
   }
+  for row in snapshot.holds {
+    buf.write_string("#held \{dotted(row.address)} \{row.expires_at}\n")
+  }
   buf.to_string()
+}
+
+///|
+fn table_changed(previous : @dhcp.Snapshot, next : @dhcp.Snapshot) -> Bool {
+  previous.leases != next.leases ||
+  previous.conflicts != next.conflicts ||
+  previous.holds != next.holds
 }
 
 ///|
 fn recover(text : String, now : UInt64) -> @dhcp.Store raise {
   let leases : Array[@dhcp.Lease] = []
-  let conflicts : Array[@dhcp.Conflict] = []
+  let conflicts : Array[@dhcp.AddressHold] = []
+  let holds : Array[@dhcp.AddressHold] = []
   for line in text.split("\n") {
     if line.is_empty() {
       continue
     }
-    guard leases.length() + conflicts.length() < 4096 else {
+    guard leases.length() + conflicts.length() + holds.length() < 4096 else {
       fail("too many DHCP records")
     }
     match line.split(" ").to_array() {
-      ["#declined", address, deadline] =>
-        conflicts.push({
+      [kind, address, deadline] if kind is ("#declined" | "#held") => {
+        let row : @dhcp.AddressHold = {
           address: ipv4(address),
           expires_at: @string.parse_uint64(deadline, radix=10),
-        })
+        }
+        if kind == "#declined" {
+          conflicts.push(row)
+        } else {
+          holds.push(row)
+        }
+      }
       [expiry, mac, address, name, id, host, deadline] => {
         ignore(@string.parse_uint64(expiry, radix=10))
         let hostname = read_field(host)
@@ -110,7 +127,7 @@ fn recover(text : String, now : UInt64) -> @dhcp.Store raise {
     }
   }
   let store = @dhcp.Store::new(Lan, 4096, guard_second=true).unwrap()
-  guard store.restore(leases, now, conflicts~) else {
+  guard store.restore(leases, now, conflicts~, holds~) else {
     fail("invalid DHCP state")
   }
   store

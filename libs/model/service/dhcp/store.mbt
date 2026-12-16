@@ -95,13 +95,15 @@ pub fn Store::restore(
   self : Store,
   bindings : Array[Lease],
   now : UInt64,
-  conflicts~ : Array[Conflict] = [],
+  conflicts~ : Array[AddressHold] = [],
+  holds~ : Array[AddressHold] = [],
 ) -> Bool {
   guard self.scope != Rescue &&
     self.generation == 0UL &&
     !self.restored &&
     bindings.length() <= self.capacity &&
     conflicts.length() <= self.capacity - bindings.length() &&
+    holds.length() <= self.capacity - bindings.length() - conflicts.length() &&
     self.accepts_time(now) else {
     return false
   }
@@ -133,6 +135,15 @@ pub fn Store::restore(
       state: Quarantined(conflict.expires_at),
     })
   }
+  for hold in holds {
+    if !self.occupied(hold.expires_at, now) {
+      continue
+    }
+    guard unicast(hold.address) && hold.expires_at - now < 0xffffffffUL else {
+      return false
+    }
+    staged.push({ address: hold.address, state: Held(hold.expires_at), })
+  }
   staged.sort_by((a, b) => a.address.compare(b.address))
   for i in 1..<staged.length() {
     if staged[i - 1].address == staged[i].address {
@@ -157,7 +168,7 @@ fn Store::retire(self : Store) -> Unit {
         row.state = Assigned(lease, None, None)
         true
       }
-      Quarantined(_) => true
+      Quarantined(_) | Held(_) => true
     }
   })
 }
@@ -174,7 +185,7 @@ fn Store::advance(self : Store, now : UInt64) -> Unit {
         self.record(Withdrawn(row.address))
         false
       }
-      Quarantined(until) if !self.occupied(until, now) => {
+      Quarantined(until) | Held(until) if !self.occupied(until, now) => {
         self.record(Available(row.address))
         false
       }
