@@ -12,6 +12,28 @@ export function counters(line) {
     ([, key, value]) => [key, Number(value)]));
 }
 
+// Call only after the ARM64 client has disconnected. Require a fresh
+// sample from the firmware pump and allow idle DNS sessions to drain.
+export async function checkRescueDnsRuntime(t, samples) {
+  const count = samples.length;
+  for (let i = 0; i < 50 && (samples.length === count || samples.at(-1).dns_active); i++) {
+    await delay(100);
+  }
+  assert(count > 0 && samples.length > count, "firmware stopped reporting after peer exit");
+  const end = samples.at(-1);
+  t.diagnostic("DNS after peer exit " + JSON.stringify(end));
+  assert(end.ms > samples[count-1].ms, "stale firmware sample");
+  assert(end.dns_udp > 0);
+  assert.equal(end.dns_active, 0);
+  assert.equal(end.udp_used, 1);
+  assert.equal(end.udp_peak, 1);
+  assert.equal(end.errors + end.alloc_errors, 0);
+  assert(end.heap_peak > 0 && end.heap_peak <= 65536);
+  assert(end.lwip_peak > 0 && end.lwip_peak <= 65536);
+  assert(end.tcp_peak > 0 && end.tcp_peak <= 24);
+  return end;
+}
+
 // Inspect the PE actually embedded in each U-Boot binary, including the two
 // instrumented variants. The on-disk file size excludes zero-filled sections.
 export async function sizes(t, name) {

@@ -44,6 +44,14 @@ void sample_rescue(EFI_SIMPLE_TEXT_OUT_PROTOCOL *out) {
       {L"tcp_peak", lwip_stats.memp[MEMP_TCP_PCB]->max},
       {L"udp_used", udp_used},
       {L"udp_peak", udp_peak},
+#ifdef OPENLEPUS_RESCUE_DNS
+      {L"dns_udp", probe_counts.dns_udp},
+      {L"dns_tcp", probe_counts.dns_tcp},
+      {L"dns_active", probe_counts.dns_active},
+      {L"dns_peak", probe_counts.dns_peak},
+      {L"dns_expired", probe_counts.dns_expired},
+      {L"dns_full", probe_counts.dns_full},
+#endif
       {L"alloc_errors", errors},
   };
   // Per field: space, name, equal sign and up to ten decimal digits.

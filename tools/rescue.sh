@@ -14,6 +14,7 @@ case ${1:-} in
 esac
 probe=${OPENLEPUS_RESCUE_PROBE:-0}
 dhcp=${OPENLEPUS_RESCUE_DHCP:-0}
+dns=${OPENLEPUS_RESCUE_DNS:-0}
 metrics=${OPENLEPUS_RESCUE_METRICS:-0}
 case "$dhcp" in
   0) ;;
@@ -23,6 +24,15 @@ case "$dhcp" in
       exit 2
     fi ;;
   *) echo "Expected 0 or 1 for OPENLEPUS_RESCUE_DHCP" >&2; exit 2 ;;
+esac
+case "$dns" in
+  0) ;;
+  1)
+    if [[ $dhcp != 1 ]]; then
+      echo "The local DNS profile requires OPENLEPUS_RESCUE_DHCP=1" >&2
+      exit 2
+    fi ;;
+  *) echo "Expected 0 or 1 for OPENLEPUS_RESCUE_DNS" >&2; exit 2 ;;
 esac
 case "$probe:$metrics" in
   0:0) ;;
@@ -53,6 +63,10 @@ cc=(clang -target aarch64-windows-msvc -ffreestanding -fno-stack-protector -ffun
     -DMOONBIT_NATIVE_NO_SYS_HEADER -I "$home/include"
     -I"$build_dir/efi/usr/include/efi" -I"$build_dir/efi/usr/include/efi/aarch64")
 "${cc[@]}" -c "$home/lib/runtime/runtime.c" -o "$out/obj/sdk.obj"
+if [[ $dns == 1 ]]; then
+  # The installer also polls DNS during scans and uploads.
+  cc+=(-DOPENLEPUS_RESCUE_DNS)
+fi
 if [[ $target == media-test || $target == recovery ]]; then
   source tools/installer-efi.sh
 fi
@@ -60,7 +74,7 @@ if [[ $target != media-test ]]; then
   cc+=(-DOPENLEPUS_RESCUE)
   fetch_source lwip.tar.gz https://codeload.github.com/lwip-tcpip/lwip/tar.gz/77dcd25a72509eb83f72b033d219b1d40cd8eb95 85a09ebe68c260d4876e800220588e5a0b624266c994cc25da978210c2813f14
   cp -r apps/rescue/server "$out/"
-  # Keep the probe and its counters out of normal firmware. Measure file
+  # Keep optional services and counters out of normal firmware. Measure file
   # sizes without counters and compare runtime peaks with counters in both.
   extra=()
   if [[ $probe == 1 ]]; then
@@ -81,6 +95,14 @@ if [[ $target != media-test ]]; then
     sed -i '/^import {/a\  "openlepus/model/service/dhcp",' "$out/server/moon.pkg"
   else
     rm "$out/server/dhcp.mbt"
+  fi
+  if [[ $dns == 1 ]]; then
+    image+=-dns
+    extra+=(platform/efi/rescue/dns.c "$out/lwip/src/core/udp.c")
+    cp -r libs/model/service/dns "$out/shared/service/"
+    sed -i '/^import {/a\  "openlepus/model/service/dns",' "$out/server/moon.pkg"
+  else
+    rm "$out/server/dns.mbt"
   fi
   if [[ $metrics == 1 ]]; then
     image+=-metrics

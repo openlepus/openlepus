@@ -238,11 +238,17 @@ export async function openDhcp(t, path, scope) {
     if (scope.timeout) assert(ms < scope.timeout, "lease exchange took " + ms + " ms");
     return {address, ms, request};
   }
-  async function dns(client, address, query) {
+  function sendDns(client, address, query) {
     socket.write(datagram(query, client, address, mac, server, true));
-    return (await receive(53)).data;
   }
-  return {send, reply, resolve, bind, dns,
+  async function dns(client, address, query) {
+    sendDns(client, address, query);
+    const packet = await receive(53, scope.timeout);
+    assert.deepEqual(packet.destination, client.mac);
+    assert.deepEqual(packet.target, address);
+    return packet.data;
+  }
+  return {send, reply, resolve, bind, dns, sendDns,
     resend(req) { return transmit({...req, retry:true}); },
     forget(address) { active.delete(address.readUInt32BE()); },
     quiet() { return receive(undefined, 600); },

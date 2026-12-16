@@ -8,7 +8,7 @@ import { withRescuePeer } from "./rescue-peer.mjs";
 
 // Chrome opens a fresh connection per request. Only the ARM64 client
 // creates an HTTP request on the private LAN, from its verified address.
-async function listen(peer, scan) {
+async function listen(peer, scan, named) {
   const sockets = new Set();
   const listener = createServer(conn => {
     sockets.add(conn);
@@ -21,7 +21,13 @@ async function listen(peer, scan) {
       if (header.length > 8192) return conn.destroy();
       if (!header.includes("\r\n\r\n")) return;
       conn.off("data", accept);
-      const [, method, path] = /^(GET|POST) (\/[^ ]*) HTTP\/1\.1\r\n/.exec(header) || [];
+      const [, method, target] = /^(GET|POST) (\S+) HTTP\/1\.1\r\n/.exec(header) || [];
+      if (!target) return conn.destroy();
+      // A named request must arrive in proxy form. Never resolve the name
+      // here, tunnel CONNECT or forward an arbitrary authority or path.
+      if (named && (!target.startsWith(origin + "/") ||
+        !/\r\nHost: rescue\.test\r\n/i.test(header))) return conn.destroy();
+      const path = named ? target.slice(origin.length) : target;
       if (path === "/check") {
         if (!scan || method !== "POST" || !header.includes("\r\nOrigin: " + origin + "\r\n")) {
           return conn.destroy();
@@ -35,9 +41,11 @@ async function listen(peer, scan) {
   });
   listener.listen(0, "127.0.0.1");
   await once(listener, "listening");
-  const origin = "http://127.0.0.1:" + listener.address().port;
+  const loopback = "http://127.0.0.1:" + listener.address().port;
+  const origin = named ? "http://rescue.test" : loopback;
   return {
     origin,
+    proxy:named ? {server:loopback} : undefined,
     async close() {
       for (const socket of sockets) socket.destroy();
       const closed = once(listener, "close");
@@ -117,6 +125,7 @@ async function checkPage(t, page, peer, origin, mode, media, progress) {
       assert.equal((await page.goto(origin)).status(), 200);
     }
     await page.locator('#activity[data-state="idle"]').waitFor({state:"attached"});
+    assert.equal(page.url(), origin + path);
     assert.equal(await page.locator("html").getAttribute("lang"), lang);
     assert.equal(await page.locator("h1").getAttribute("data-state"), media);
     assert.equal(await page.locator("h1").textContent(), headings[media][index]);
@@ -134,7 +143,7 @@ async function checkPage(t, page, peer, origin, mode, media, progress) {
     // Keep the original EventSource open across repeated full page reads
     // and one renewal per lease. A second early SIGUSR1 can reuse the same
     // transaction ID and receive only the remaining lifetime as a retry.
-    const renewHere = mode === "dhcp" && index === (media === "missing" ? 0 : 1);
+    const renewHere = mode !== "static" && index === (media === "missing" ? 0 : 1);
     for (let i = 0; !scan && i < 5; i++) {
       const refresh = page.evaluate(async () => {
         const response = await fetch(location.href, {cache:"no-store"});
@@ -165,10 +174,12 @@ async function checkPage(t, page, peer, origin, mode, media, progress) {
 
 export async function checkRescueBrowser(t, dir, {mode, media, progress}) {
   await withRescuePeer(t, dir, mode, async peer => {
-    const bridge = await listen(peer, media === "unverified");
+    const bridge = await listen(peer, media === "unverified", mode === "dns");
     let browser;
     try {
-      browser = await chromium.launch({channel:"chrome", args:["--disable-background-networking", "--no-proxy-server"]});
+      const args = ["--disable-background-networking", "--dns-prefetch-disable"];
+      if (!bridge.proxy) args.push("--no-proxy-server");
+      browser = await chromium.launch({channel:"chrome", args, proxy:bridge.proxy});
       const page = await browser.newPage({viewport:{width:390, height:844}});
       await Promise.race([checkPage(t, page, peer, bridge.origin, mode, media, progress), peer.failed]);
     } finally {
@@ -177,12 +188,12 @@ export async function checkRescueBrowser(t, dir, {mode, media, progress}) {
   });
 }
 
-export function checkRescueScan(t, dir) {
-  return checkRescueBrowser(t, dir, {mode:"dhcp", media:"unverified", async progress() {
+export function checkRescueScan(t, dir, {mode = "dhcp"} = {}) {
+  return checkRescueBrowser(t, dir, {mode, media:"unverified", async progress() {
     // Serial and browser events can arrive out of order. Check the disk
-    // itself after the ACK, before the end of the 145 MiB scan.
+    // itself after the ACK (and the fresh lookup in DNS mode).
     const bytes = await verifyMedia(dir + "/qmp", 1);
-    t.diagnostic("read at renewal " + bytes + " bytes");
+    t.diagnostic("read after " + (mode === "dns" ? "renewal and lookup" : "renewal") + " " + bytes + " bytes");
     assert(bytes >= 1024 * 1024 && bytes < 145 * 1024 * 1024);
   }});
 }

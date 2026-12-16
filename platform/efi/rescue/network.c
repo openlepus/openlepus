@@ -83,6 +83,21 @@ static err_t net_init(struct netif *n) {
   n->linkoutput = output;
   return ERR_OK;
 }
+#ifdef OPENLEPUS_RESCUE_DHCP
+// Demultiplex only. The DHCP engine still validates the entire datagram,
+// including packets from unconfigured clients using 0.0.0.0.
+static int dhcp_frame(UINTN size) {
+  if (size < 34 || packet[12] != 8 || packet[13] != 0 || packet[23] != 17)
+    return 0;
+#ifdef OPENLEPUS_RESCUE_DNS
+  UINTN udp = 14 + (packet[14] & 15) * 4;
+  return udp >= 34 && udp + 8 <= size &&
+         packet[udp + 2] == 0 && packet[udp + 3] == 67;
+#else
+  return 1;
+#endif
+}
+#endif
 void pump_network(void) {
 #ifdef OPENLEPUS_RESCUE_METRICS
   sample_rescue(out);
@@ -101,6 +116,9 @@ void pump_network(void) {
     dhcp_tick(now);
   }
 #endif
+#ifdef OPENLEPUS_RESCUE_DNS
+  poll_dns();
+#endif
   UINTN size = sizeof(packet);
   if (snp->Receive(snp, NULL, &size, packet, NULL, NULL, NULL)) {
     bs->Stall(500);
@@ -109,9 +127,7 @@ void pump_network(void) {
   if (size > sizeof(packet))
     return;
 #ifdef OPENLEPUS_RESCUE_DHCP
-  // Keep lwIP's IP source checks intact. The MoonBit adapter validates
-  // the entire datagram including clients still using 0.0.0.0.
-  if (size >= 34 && packet[12] == 8 && packet[13] == 0 && packet[23] == 17) {
+  if (dhcp_frame(size)) {
     if (!frame_ready())
       return;
     int n = dhcp_receive(now, packet, (int)size, frame);
@@ -174,7 +190,7 @@ static err_t accept_conn(void *a, struct tcp_pcb *c, err_t err) {
 }
 int listen_port(int port) {
 #if defined(OPENLEPUS_RECOVERY) || defined(OPENLEPUS_RESCUE_DHCP)
-  // Writable and DHCP profiles require the dedicated recovery adapter.
+  // Writable and local service profiles require the dedicated adapter.
   // Never select the WAN or LAN based on firmware enumeration order.
   static const UINT8 rescue_mac[] = {0x52, 0x54, 0, 0, 3, 1};
   EFI_HANDLE *handles = NULL;
@@ -222,7 +238,13 @@ int listen_port(int port) {
     return -1;
   tcp_accept(s, accept_conn);
 #ifdef OPENLEPUS_RESCUE_DHCP
-  if (dhcp_start(counter(1)))
+  int dns_ready = 0;
+#ifdef OPENLEPUS_RESCUE_DNS
+  dns_ready = start_dns(&addr) == 0;
+  if (!dns_ready)
+    logline(L"DNS unavailable\r\n");
+#endif
+  if (dhcp_start(counter(1), dns_ready))
     logline(L"DHCP unavailable\r\n");
 #endif
 #ifdef OPENLEPUS_RESCUE_PROBE
@@ -402,6 +424,9 @@ void allow_upload(void) { active->limit = UPLOAD_MS; }
 void drain_network(void) {
 #ifdef OPENLEPUS_RESCUE_DHCP
   dhcp_stop();
+#endif
+#ifdef OPENLEPUS_RESCUE_DNS
+  stop_dns();
 #endif
 #ifdef OPENLEPUS_RESCUE_PROBE
   stop_probe();
