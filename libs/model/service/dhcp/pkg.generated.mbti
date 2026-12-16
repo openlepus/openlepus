@@ -6,6 +6,8 @@ import {
 }
 
 // Values
+pub const CHECK_MS : Int32 = 100
+
 pub fn encode(Network, Request, Reply) -> Datagram
 
 pub fn parse(BytesView) -> Request?
@@ -13,6 +15,17 @@ pub fn parse(BytesView) -> Request?
 // Errors
 
 // Types and methods
+pub(all) enum Action {
+  Check(AddressCheck)
+  Done(PendingReply?)
+}
+
+type AddressCheck
+pub fn AddressCheck::arp_request(Self, Bytes) -> Bytes?
+pub fn AddressCheck::current(Self) -> Bool
+pub fn AddressCheck::finish(Self, UInt64, Evidence) -> Action
+pub fn AddressCheck::matches(Self, Bytes, BytesView) -> Bool
+
 #derive(Eq, @debug.Debug)
 pub(all) struct AddressHold {
   address : UInt32
@@ -46,6 +59,8 @@ pub(all) struct Datagram {
 pub fn Datagram::ipv4_reply(Self, UInt32) -> Bytes?
 
 type Engine
+pub fn Engine::begin(Self, UInt64, Request) -> Action
+pub fn Engine::begin_ethernet(Self, UInt64, Bytes, BytesView) -> Action
 pub fn Engine::current(Self) -> Bool
 pub fn Engine::ethernet(Self, UInt64, Bytes, BytesView) -> Bytes?
 pub fn Engine::prepare(Self, UInt64, Request) -> PendingReply?
@@ -59,6 +74,7 @@ pub fn Engine::tick(Self, UInt64) -> Bool
 #derive(Eq, @debug.Debug)
 pub(all) enum Event {
   Started
+  Checking(UInt32)
   Offered(UInt32)
   Withdrawn(UInt32)
   Bound(UInt32)
@@ -70,6 +86,12 @@ pub(all) enum Event {
   Available(UInt32)
   Exhausted
   Rejected(UInt32)
+}
+
+pub(all) enum Evidence {
+  Occupied
+  Silent
+  Inconclusive
 }
 
 #derive(Eq, @debug.Debug)
@@ -100,6 +122,7 @@ pub(all) struct Network {
 
 type PendingReply
 pub fn PendingReply::at(Self, UInt64) -> Reply?
+pub fn PendingReply::ethernet(Self, UInt64, Bytes) -> Bytes?
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Pool {

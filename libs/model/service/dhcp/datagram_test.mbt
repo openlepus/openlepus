@@ -93,3 +93,30 @@ test "an isolated recovery frame must pass both checksums before allocation" {
   engine.stop()
   assert_eq(engine.ethernet(3UL, server, frame[:]), None)
 }
+
+///|
+test "Rescue checks before emitting a frame and uses the original request for the alternative" {
+  let store = @dhcp.Store::new(Rescue, 4, guard_second=true).unwrap()
+  let network = { ..wire_network, dns: 0U, router: 0U, }
+  let server = @dhcp.Engine::start(store, { ..pool, network, }, 0UL).unwrap()
+  let header = @hex.decode(
+    "ffffffffffff02112233445508004500011100004000401139dd00000000ffffffff0044004300fd7f14",
+  )
+  let input = header + wire_packet(b"\x00\x35\x01\x01\xff")
+  assert_true(server.begin_ethernet(1UL, device, input[:100]) is Done(None))
+  let first = checking(server.begin_ethernet(1UL, device, input[:]))
+  let next = checking(first.finish(1UL, Occupied))
+  guard next.finish(1UL, Silent) is Done(Some(reply)) else {
+    fail("missing offer")
+  }
+  let frame = reply.ethernet(1UL, device).unwrap()
+  let request = @dhcp.parse(input[42:]).unwrap()
+  let expected = @dhcp.encode(network, request, {
+    ..wire_offer,
+    yiaddr: pool.first + 1U,
+  })
+  assert_eq(frame[:6], request.chaddr[:])
+  assert_eq(frame[42:], expected.payload[:])
+  server.stop()
+  assert_eq(reply.ethernet(1UL, device), None)
+}

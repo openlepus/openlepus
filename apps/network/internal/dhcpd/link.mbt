@@ -110,13 +110,17 @@ fn output() -> Int32 {
 ///|
 /// Linux sockaddr_ll from <netpacket/packet.h>. Only the EtherType is in
 /// network byte order. The last field has space for eight address bytes.
-fn ethernet_peer(link : UInt32, mac : Bytes) -> Bytes? {
+fn ethernet_peer(
+  link : UInt32,
+  mac : Bytes,
+  protocol~ : UInt16 = 0x0800,
+) -> Bytes? {
   guard link > 0U && link <= 0x7fffffffU && mac.length() == 6 else {
     return None
   }
   let peer = @buffer.Buffer(capacity=20)
   peer.write_uint16_le(AF_PACKET.to_uint16())
-  peer.write_uint16_be(0x0800) // ETH_P_IP
+  peer.write_uint16_be(protocol)
   peer.write_uint_le(link)
   peer.write_uint16_le(0) // hardware type
   peer.write_byte(0) // packet type

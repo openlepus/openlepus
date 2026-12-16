@@ -26,12 +26,11 @@ fn sum_words(data : BytesView, initial : Int32) -> Int32 {
 /// Firmware has no UDP socket. Validate a complete, directly attached
 /// Ethernet II datagram before passing it to the same engine as Linux.
 /// Ignore padding after the IP payload. Never retain the caller's frame.
-pub fn Engine::ethernet(
+fn Engine::parse_frame(
   self : Engine,
-  now : UInt64,
   device : Bytes,
   frame : BytesView,
-) -> Bytes? {
+) -> Request? {
   guard frame.length() is (282..<=1514) &&
     device.length() == 6 &&
     (
@@ -67,11 +66,50 @@ pub fn Engine::ethernet(
   }
   guard parse(udp[8:]) is Some(request) &&
     frame[6:12].equal_to_bytes(request.chaddr) &&
-    word(ip[12], ip[13], ip[14], ip[15]) == request.ciaddr &&
-    self.receive(now, request) is Some(reply) else {
+    word(ip[12], ip[13], ip[14], ip[15]) == request.ciaddr else {
     return None
   }
-  let packet = encode(network, request, reply)
+  Some(request)
+}
+
+///|
+/// Process a frame with the same address checks as begin on Linux.
+pub fn Engine::begin_ethernet(
+  self : Engine,
+  now : UInt64,
+  device : Bytes,
+  frame : BytesView,
+) -> Action {
+  guard self.parse_frame(device, frame) is Some(request) else {
+    return Done(None)
+  }
+  self.begin(now, request)
+}
+
+///|
+pub fn PendingReply::ethernet(
+  self : PendingReply,
+  now : UInt64,
+  device : Bytes,
+) -> Bytes? {
+  guard device.length() == 6 && self.at(now) is Some(reply) else { return None }
+  let network = self.engine.pool.network
+  let packet = encode(network, self.request, reply)
   guard packet.ipv4_reply(network.server_id) is Some(data) else { return None }
   Some(packet.mac + device + b"\x08\x00" + data)
+}
+
+///|
+/// Synchronous frame processing without link checks, like receive.
+pub fn Engine::ethernet(
+  self : Engine,
+  now : UInt64,
+  device : Bytes,
+  frame : BytesView,
+) -> Bytes? {
+  guard self.parse_frame(device, frame) is Some(request) &&
+    self.prepare(now, request) is Some(reply) else {
+    return None
+  }
+  reply.ethernet(now, device)
 }

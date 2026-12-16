@@ -1,4 +1,8 @@
 ///|
+#borrow(src)
+extern "C" fn write_frame(dst : Frame, src : Bytes, n : UInt64) -> Frame = "memcpy"
+
+///|
 /// The recovery name exists only for the current firmware session.
 let dns_records : Ref[Array[@dns.Record]?] = Ref(None)
 

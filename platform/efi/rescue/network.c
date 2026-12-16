@@ -84,6 +84,16 @@ static err_t net_init(struct netif *n) {
   return ERR_OK;
 }
 #ifdef OPENLEPUS_RESCUE_DHCP
+UINT64 dhcp_millis(void) { return counter(1000); }
+static int link_absent(void) {
+  return snp->Mode->MediaPresentSupported && !snp->Mode->MediaPresent;
+}
+int dhcp_send(const void *data, int size) {
+  if (size < 42 || size > 1514 || link_absent() || !frame_ready())
+    return -1;
+  memcpy(frame, data, size);
+  return send_frame(size) == ERR_OK ? 0 : -1;
+}
 // Demultiplex only. The DHCP engine still validates the entire datagram,
 // including packets from unconfigured clients using 0.0.0.0.
 static int dhcp_frame(UINTN size) {
@@ -120,19 +130,23 @@ void pump_network(void) {
   poll_dns();
 #endif
   UINTN size = sizeof(packet);
-  if (snp->Receive(snp, NULL, &size, packet, NULL, NULL, NULL)) {
+  EFI_STATUS rx = snp->Receive(snp, NULL, &size, packet, NULL, NULL, NULL);
+  if (rx) {
+#ifdef OPENLEPUS_RESCUE_DHCP
+    dhcp_poll(now, rx == EFI_NOT_READY && !link_absent() ? 0 : -1);
+#endif
     bs->Stall(500);
     return;
   }
   if (size > sizeof(packet))
     return;
 #ifdef OPENLEPUS_RESCUE_DHCP
+  // Inspect the reply first, then leave every ARP frame with lwIP.
+  if (size >= 42 && packet[12] == 8 && packet[13] == 6)
+    dhcp_arp(now, packet);
+  dhcp_poll(now, 1);
   if (dhcp_frame(size)) {
-    if (!frame_ready())
-      return;
-    int n = dhcp_receive(now, packet, (int)size, frame);
-    if (n > 0 && (UINTN)n <= sizeof(frame))
-      send_frame(n);
+    dhcp_receive(now, packet, (int)size);
     return;
   }
 #endif

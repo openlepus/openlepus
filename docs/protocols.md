@@ -23,7 +23,9 @@ The [independent wire test](../tests/e2e/service-client.mjs) uses the wired LAN'
 
 ## Directly attached DHCPv4 clients
 
-The opt-in [MoonBit worker](service-providers.md#moonbit-lan-dhcp) relies on client conflict detection and DECLINE. It does not yet perform the server-side address check recommended by [RFC 2131 §3.1](https://datatracker.ietf.org/doc/html/rfc2131#section-3.1). Keep its pool isolated from manually assigned addresses. Compare time to a usable lease with that difference visible. A short response time alone cannot justify changing the default.
+The opt-in Linux and Web Rescue servers [check a new candidate](service-providers.md#checking-a-new-address) on the local link before offering it. [RFC 2131 §3.1](https://www.rfc-editor.org/rfc/rfc2131.html#section-3.1) and [§4.3.1](https://www.rfc-editor.org/rfc/rfc2131.html#section-4.3.1) describe server selection and address checks. We use an ARP request from the server address. The 100 ms wait, retry budget and quarantine duration are local policy. A valid [DECLINE](https://www.rfc-editor.org/rfc/rfc2131.html#section-4.3.3) still takes the address out of circulation.
+
+The client's [RFC 5227 §2.1 checks](https://www.rfc-editor.org/rfc/rfc5227.html#section-2.1) use a zero sender IP and their own timing and conflict rules. The server cannot perform those checks on the client's behalf. Keep manually assigned addresses outside the pool. Measure time to a usable address including the check, ACK and gateway ARP.
 
 | Fixture | Expected observation and reference |
 | --- | --- |

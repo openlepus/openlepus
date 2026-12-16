@@ -63,7 +63,7 @@ test("DHCP reservations use the wired trial, preserve drafts and distinguish mis
     network.dhcp = {storage:"Ready", pool};
     push();
     await storage.filter({hasText:en ? "Lease storage ready" : "租约存储正常"}).waitFor();
-    assert.match(await summary.textContent(), en ? /43 of 51 available.*Leased 4.*Offered 1.*Declined 2.*Held 1/ :
+    assert.match(await summary.textContent(), en ? /43 of 51 available.*Leased 4.*Offered 1.*Conflicts 2.*Held 1/ :
       /可用 43 \/ 51.*已租用 4.*待确认 1.*冲突 2.*暂留 1/);
     await page.locator("#pool-conflict").filter({hasText:en ? /temporarily blocked/ : /地址冲突/}).waitFor();
     await add.click();

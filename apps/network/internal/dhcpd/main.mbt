@@ -84,7 +84,7 @@ async fn claim(path : String) -> @fs.File {
 }
 
 ///|
-/// Serialize receive, transition, commit and delivery. At most one reply
+/// Serialize transition, commit and delivery. At most one reply
 /// exists. An interrupted write leaves the previous file, while a lost ACK
 /// leaves a committed lease. Neither case can produce two active owners.
 pub async fn run(args : Array[String]) -> Unit {
@@ -145,9 +145,7 @@ pub async fn run(args : Array[String]) -> Unit {
   guard storage is Ready(engine) && mounted is Some((volume, _)) else {
     return suspended()
   }
-  defer engine.stop()
-  let mut state = engine.snapshot().unwrap()
-  for ;; {
+  async fn receive() -> Input {
     let input = @async.with_timeout_opt(1000, () => socket.recv(max_len=1473)) catch {
       err if @async.is_being_cancelled() => raise err
       err => {
@@ -157,33 +155,22 @@ pub async fn run(args : Array[String]) -> Unit {
         raise err
       }
     }
-    if counts is Some(trace) {
-      if input is Some(_) {
-        trace.received = (trace.received + 1).min(65535)
-      } else {
-        report(trace.sample())
-      }
+    match input {
+      Some((data, peer)) if peer.port == 68 => Datagram(@dhcp.parse(data))
+      Some(_) => Datagram(None)
+      None => Idle
     }
-    let now = seconds()
-    let expired = engine.tick(now)
-    let request = match input {
-      Some((data, peer)) if peer.port == 68 => @dhcp.parse(data)
-      _ => None
-    }
-    if !expired && request is None {
-      continue
-    }
-    let reply = request.bind(req => engine.prepare(now, req))
-    guard engine.snapshot() is Some(next) else { break }
-    if !volume.checkpoint("/run", state, next, now) {
-      engine.stop()
-      if counts is Some(trace) {
-        report(trace.sample(unavailable=1))
-      }
-      return suspended()
-    }
-    state = next
-    if request is Some(req) && reply is Some(pending) {
+  }
+  serve(
+    engine,
+    receive~,
+    counts?,
+    clock=seconds,
+    probe=check => observe(link, check),
+    checkpoint=(previous, next, now) => {
+      volume.checkpoint("/run", previous, next, now)
+    },
+    send=(req, pending) => {
       let result = reply_once(
         pending,
         req,
@@ -196,7 +183,10 @@ pub async fn run(args : Array[String]) -> Unit {
       if counts is Some(trace) {
         trace.record(result)
       }
-    }
-    @async.pause()
+    },
+  )
+  if counts is Some(trace) {
+    report(trace.sample(unavailable=1))
   }
+  suspended()
 }

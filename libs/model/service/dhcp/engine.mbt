@@ -27,7 +27,7 @@ fn Store::can_start(
     (match row.state {
       Assigned(lease, _, _) => self.occupied(lease.expires_at, now)
       Quarantined(until) | Held(until) => self.occupied(until, now)
-      Pending(_) => false
+      Pending(_) | Checking(_, _) => false
     })
   })
 }
@@ -123,6 +123,7 @@ pub fn Engine::snapshot(self : Engine) -> Snapshot? {
   let mut bound = 0
   let mut offered = 0
   let mut declined = 0
+  let mut checking = 0
   for row in store.slots {
     let in_range = self.pool.contains(row.address)
     match row.state {
@@ -133,6 +134,7 @@ pub fn Engine::snapshot(self : Engine) -> Snapshot? {
         }
       }
       Pending(_) => offered += 1
+      Checking(_, _) => checking += 1
       Held(expires_at) => {
         holds.push({ address: row.address, expires_at, })
         if in_range {
@@ -154,7 +156,7 @@ pub fn Engine::snapshot(self : Engine) -> Snapshot? {
       unused += 1
     }
   }
-  let free = total - bound - offered - declined - held - unused
+  let free = total - bound - offered - declined - held - unused - checking
   let available = free.min(store.capacity - store.slots.length())
   Some({
     scope: store.scope,
@@ -170,16 +172,29 @@ pub fn Engine::snapshot(self : Engine) -> Snapshot? {
 }
 
 ///|
-/// Process at most one direct client request and return at most one reply.
-/// Never enqueue work. Reject stale callers, reversed clocks and invalid
-/// client messages before advancing or allocating anything.
+/// Synchronous operation for callers without link checks. Both service
+/// adapters start with begin instead, including for retransmissions.
 pub fn Engine::receive(
   self : Engine,
   now : UInt64,
   request : Request,
 ) -> Reply? {
+  self.prepare(now, request).map(p => p.reply)
+}
+
+///|
+fn Engine::step(
+  self : Engine,
+  now : UInt64,
+  request : Request,
+  checks : Int32,
+) -> Action {
   guard self.current() &&
     self.store.accepts_time(now) &&
+    (
+      request.parameters is None ||
+      (request.parameters is Some(p) && p.length() <= 255)
+    ) &&
     valid_client(request.chaddr, request.client_id, request.hostname) &&
     client_message(
       request.kind,
@@ -188,16 +203,16 @@ pub fn Engine::receive(
       request.server_id,
       request.lease_seconds,
     ) else {
-    return None
+    return Done(None)
   }
   let store = self.store
   store.advance(now)
   let key = request.client()
   guard request.kind == Inform || self.allows_hardware(key, request.chaddr) else {
-    return None
+    return Done(None)
   }
-  match request.kind {
-    Discover => self.discover(request, key)
+  let reply = match request.kind {
+    Discover => return self.discover(request, key, checks)
     Request => self.request(request, key)
     Inform =>
       if self.pool.host(request.ciaddr) &&
@@ -211,12 +226,10 @@ pub fn Engine::receive(
       guard request.server_id == Some(self.pool.network.server_id) &&
         store.find(address) is Some(row) &&
         row.belongs_to(key) else {
-        return None
+        return Done(None)
       }
       if request.kind == Decline {
-        // Ten minutes of quarantine, independent of lease duration.
-        row.state = Quarantined(now + 600UL)
-        store.record(Conflict(address))
+        store.quarantine(row)
       } else if row.state is Assigned(_, _, _) {
         store.slots.retain(item => item.address != address)
         store.record(Released(address))
@@ -224,4 +237,5 @@ pub fn Engine::receive(
       None
     }
   }
+  Done(self.pending(request, reply))
 }
