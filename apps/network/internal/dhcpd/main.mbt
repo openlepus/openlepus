@@ -60,23 +60,6 @@ fn reservations(data : String?) -> Array[@dhcp.Reservation] raise {
 }
 
 ///|
-/// Recheck BOOTTIME after both publications. A slow flush must not let a
-/// client outlive the durable grant. A lost ACK is safe to retransmit.
-fn at_delivery(
-  reply : @dhcp.Reply,
-  granted : UInt64,
-  sent : UInt64,
-) -> @dhcp.Reply? {
-  guard sent >= granted else { return None }
-  guard reply.kind == Ack && reply.lease_seconds is Some(ttl) else {
-    return Some(reply)
-  }
-  let elapsed = sent - granted
-  guard elapsed < ttl.to_uint64() else { return None }
-  Some({ ..reply, lease_seconds: Some(ttl - elapsed.to_uint()), })
-}
-
-///|
 /// Keep the exclusive socket and the controller's other services alive.
 /// Only a replacement owner may resume allocation from verified storage.
 async fn suspended() -> Unit {
@@ -112,6 +95,12 @@ pub async fn run(args : Array[String]) -> Unit {
     fail("expected isolated router")
   }
   let (dev, pool) = config(args)
+  let counts = if @env.get_env_var("OPENLEPUS_STATION") == Some("verify") &&
+    @env.get_env_var("OPENLEPUS_DHCP_COUNTS") == Some("verify") {
+    Some(observation())
+  } else {
+    None
+  }
   let fixed = reservations(@env.get_env_var("OPENLEPUS_RESERVATIONS"))
   guard @env.get_env_var("OPENLEPUS_LAN") == Some(dev) else {
     fail("unexpected LAN")
@@ -144,6 +133,9 @@ pub async fn run(args : Array[String]) -> Unit {
     None => Recovery::Invalid
   }
   storage.publish("/run", start)
+  if !(storage is Ready(_)) && counts is Some(trace) {
+    report(trace.sample(unavailable=1))
+  }
   if storage is ReadOnly(observer) {
     while observe_expiry(observer, "/run", seconds()) is Some(delay) {
       @async.sleep(delay)
@@ -156,7 +148,22 @@ pub async fn run(args : Array[String]) -> Unit {
   defer engine.stop()
   let mut state = engine.snapshot().unwrap()
   for ;; {
-    let input = @async.with_timeout_opt(1000, () => socket.recv(max_len=1473))
+    let input = @async.with_timeout_opt(1000, () => socket.recv(max_len=1473)) catch {
+      err if @async.is_being_cancelled() => raise err
+      err => {
+        if counts is Some(trace) {
+          report(trace.sample(recv_error=1))
+        }
+        raise err
+      }
+    }
+    if counts is Some(trace) {
+      if input is Some(_) {
+        trace.received = (trace.received + 1).min(65535)
+      } else {
+        report(trace.sample())
+      }
+    }
     let now = seconds()
     let expired = engine.tick(now)
     let request = match input {
@@ -166,23 +173,28 @@ pub async fn run(args : Array[String]) -> Unit {
     if !expired && request is None {
       continue
     }
-    let reply = request.bind(req => engine.receive(now, req))
+    let reply = request.bind(req => engine.prepare(now, req))
     guard engine.snapshot() is Some(next) else { break }
     if !volume.checkpoint("/run", state, next, now) {
       engine.stop()
+      if counts is Some(trace) {
+        report(trace.sample(unavailable=1))
+      }
       return suspended()
     }
     state = next
-    if request is Some(req) && reply is Some(value) {
-      let sent = seconds()
-      if at_delivery(value, now, sent) is Some(remaining) {
-        let packet = @dhcp.encode(pool.network, req, remaining)
-        if packet.ipv4_reply(pool.network.server_id) is Some(data) &&
-          engine.current() &&
-          !@async.is_being_cancelled() &&
-          seconds() == sent {
-          ignore(deliver(fd, link, packet.mac, data))
-        }
+    if request is Some(req) && reply is Some(pending) {
+      let result = reply_once(
+        pending,
+        req,
+        pool.network,
+        link,
+        seconds,
+        @async.is_being_cancelled,
+        (peer, data) => deliver(fd, peer, data),
+      )
+      if counts is Some(trace) {
+        trace.record(result)
       }
     }
     @async.pause()

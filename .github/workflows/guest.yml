@@ -298,6 +298,7 @@ jobs:
             node --test tests/e2e/dhcp.test.mjs
             node --test --test-concurrency=1 tests/e2e/{lease-recovery,reservation-lease,lease-events}.test.mjs
             if [[ "$profile" == dhcp || "$profile" == native ]]; then
+              node --test tests/e2e/dhcp-delivery.test.mjs
               node --test --test-name-pattern='wired guest reservations' tests/e2e/reservation-ui.test.mjs
             fi
             if [[ "$profile" != dhcp ]]; then

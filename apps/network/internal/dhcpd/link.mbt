@@ -128,8 +128,7 @@ fn ethernet_peer(link : UInt32, mac : Bytes) -> Bytes? {
 
 ///|
 /// RFC 2131 §4.1 allows unicast to chaddr before the client can answer ARP.
-fn deliver(fd : Int32, link : UInt32, mac : Bytes, data : Bytes) -> Bool {
-  guard ethernet_peer(link, mac) is Some(peer) else { return false }
+fn deliver(fd : Int32, peer : Bytes, data : Bytes) -> Bool {
   let len = peer.length().reinterpret_as_uint()
   let sent = sendto(
     fd,

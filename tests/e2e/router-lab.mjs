@@ -46,7 +46,7 @@ async function reportStartup(phases, wired) {
   await appendFile(process.env.GITHUB_STEP_SUMMARY, rows.join("\n") + "\n\n");
 }
 
-export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cpus = routerCpus, forwarding, onLine, wired, uplink, probePeer, rescueMode, dnsProbe, profile = servicesProfile, reuseState = false} = {}) {
+export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cpus = routerCpus, forwarding, onLine, wired, uplink, probePeer, rescueMode, dnsProbe, dhcpCounts, profile = servicesProfile, reuseState = false} = {}) {
   assert(["combined", "split"].includes(profile) || Object.hasOwn(providers, profile));
   const onboard = role === "router" && firmware;
   assert(!onboard || profile === "combined");
@@ -101,6 +101,11 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
     assert(!firmware && !wired && !forwarding);
     assert(["router","lease"].includes(role) || (role === "client" && uplink) || (rescueClient && rescueMode === "dns"));
     args[args.indexOf("-append") + 1] += " OPENLEPUS_DNS_PROBE=verify";
+  }
+  if (dhcpCounts) {
+    assert(role === "router" && !firmware && !wired && radios === 0 && port === undefined);
+    assert(providers[profile]?.workers.includes("dhcp"));
+    args[args.indexOf("-append") + 1] += " OPENLEPUS_DHCP_COUNTS=verify";
   }
   if (role === "probe-server" || role === "probe-client") {
     assert(!forwarding && !rescuePort && port === undefined && links.length === 1);
