@@ -14,8 +14,11 @@ fn select_entry(
   args : Array[String],
   get : (String) -> String?,
   read : () -> Layout?,
+  provider~ : Bool = false,
 ) -> (Layout, Entry)? {
-  guard args is [path, arg] &&
+  let wired_provider = get("OPENLEPUS_SERVICES") == Some("dhcp")
+  guard args is [path, arg, ..] &&
+    wired_provider == provider &&
     get("OPENLEPUS_ROLE") == Some("router") &&
     get("OPENLEPUS_SLOT") is None &&
     get("OPENLEPUS_BOOT") is None &&
@@ -43,10 +46,28 @@ fn select_entry(
     }
     role
   }
+  let worker = provider && role == Dhcp
+  if worker {
+    // The worker decodes the four IPv4 fields and validates the pool.
+    guard args is [_, _, "--pid-file=/run/dhcp.pid", dev, _, _, _, _] &&
+      get("OPENLEPUS_LAN") == Some(dev) &&
+      (dev, get("OPENLEPUS_WAN"))
+      is (("eth0", Some("eth1")) | ("eth1", Some("eth0"))) else {
+      return None
+    }
+  } else if args.length() != 2 || (provider && role == Dns) {
+    return None
+  }
   // Do not even open the manifest for missing, unknown or disallowed roles.
-  guard read() is Some(layout) else { return None }
+  guard read() is Some(layout) && (!provider || layout == Single) else {
+    return None
+  }
   let spec = layout.spec(role)
   guard path == spec.executable else { return None }
+  if worker {
+    // Only the wired provider needs privileged LAN sockets and /run writes.
+    return Some((layout, Service({ ..spec, uid: 0, gid: 0, })))
+  }
   Some((layout, if callback { Callback(arg) } else { Service(spec) }))
 }
 
@@ -77,7 +98,7 @@ fn parent_matches(
 }
 
 ///|
-fn admit(layout : Layout, entry : Entry) -> Bool {
+fn admit(layout : Layout, entry : Entry, provider~ : Bool) -> Bool {
   let parent = parent_pid()
   let network = layout.spec(Network)
   let (executable, launcher) = match entry {
@@ -123,6 +144,7 @@ fn admit(layout : Layout, entry : Entry) -> Bool {
       // It is close-on-exec, including for udhcpc and all child services.
       match spec.role {
         Network | Manager => parent_pid() == 1
+        Dhcp if provider => follow_controller(parent)
         Dhcp | Dns => restrict_fixture(spec.uid, spec.gid, parent)
       }
     }
@@ -133,11 +155,30 @@ fn admit(layout : Layout, entry : Entry) -> Bool {
 /// Each experimental entry point supplies a fixed allowlist. Refuse invalid
 /// invocations before starting any service, opening a socket or claiming an
 /// inbox. Never log raw arguments or callback data.
-pub fn enter(allowed : Array[Role]) -> Entry {
-  guard select_entry(allowed, @env.args(), @env.get_env_var, Layout::read)
+fn enter_role(allowed : Array[Role], provider~ : Bool) -> Entry {
+  guard select_entry(
+      allowed,
+      @env.args(),
+      @env.get_env_var,
+      Layout::read,
+      provider~,
+    )
     is Some((layout, entry)) &&
-    admit(layout, entry) else {
+    admit(layout, entry, provider~) else {
     @env.exit(64)
   }
   entry
+}
+
+///|
+/// Enter a fixture layout. Its workers always drop privileges.
+pub fn enter(allowed : Array[Role]) -> Entry {
+  enter_role(allowed, provider=false)
+}
+
+///|
+/// Enter the wired provider image. Only the network controller may start
+/// its foreground DHCP worker. PID 1 still owns the manager and controller.
+pub fn enter_provider(allowed : Array[Role]) -> Entry {
+  enter_role(allowed, provider=true)
 }

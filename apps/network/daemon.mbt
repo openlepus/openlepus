@@ -22,10 +22,16 @@ fn Daemon::pidfile(self : Daemon) -> String {
 }
 
 ///|
+/// Only the admitted wired network entry can launch another shared role.
+fn shared_workers() -> Bool {
+  @env.args() is ["/sbin/lepus", "network"]
+}
+
+///|
 fn Daemon::program(self : Daemon) -> String {
   match self {
     LanDns | RadioDns | LanDhcp | RadioDhcp => "dnsmasq"
-    NativeDhcp => "lepus-dhcp"
+    NativeDhcp => if shared_workers() { "lepus" } else { "lepus-dhcp" }
     Proxy => "nginx"
     Radio(program~, ..) => program
   }
@@ -45,14 +51,57 @@ fn pid_number(text : StringView) -> Int32? {
 }
 
 ///|
-/// A stale PID file must never cause the other dnsmasq instance to be stopped.
+/// The manager, a WAN callback and the controller can all have the same
+/// executable as the worker. Match the role and the fixed PID argument.
+fn dhcp_command(exe : String, command : String, shared~ : Bool) -> Bool {
+  let args = command.split("\u0000").to_array()
+  if shared {
+    exe == "/sbin/lepus" &&
+    args
+    is [
+      "/sbin/lepus",
+      "dhcp",
+      "--pid-file=/run/dhcp.pid",
+      "eth0"
+      | "eth1",
+      _,
+      _,
+      _,
+      _,
+      "",
+    ]
+  } else {
+    exe == "/usr/sbin/lepus-dhcp" &&
+    args
+    is [
+      "/usr/sbin/lepus-dhcp",
+      "--pid-file=/run/dhcp.pid",
+      "eth0"
+      | "eth1",
+      _,
+      _,
+      _,
+      _,
+      "",
+    ]
+  }
+}
+
+///|
+/// A stale PID file must never cause the other instance to be stopped.
 async fn Daemon::matches(self : Daemon, pid : String) -> Bool {
   let proc = "/proc/" + pid
   guard @fs.read_text(proc + "/comm").trim().to_owned() == self.program() else {
     return false
   }
   let matches = match self {
-    LanDns | RadioDns | LanDhcp | RadioDhcp | NativeDhcp =>
+    NativeDhcp =>
+      dhcp_command(
+        @fs.realpath(proc + "/exe"),
+        @fs.read_text(proc + "/cmdline"),
+        shared=shared_workers(),
+      )
+    LanDns | RadioDns | LanDhcp | RadioDhcp =>
       @fs.read_text(proc + "/cmdline")
       .split("\u0000")
       .any(arg => arg.to_owned() == "--pid-file=" + self.pidfile())

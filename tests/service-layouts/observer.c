@@ -1,5 +1,5 @@
 // Disposable direct-boot guests only. Keep the real /init as PID 1.
-// The observer never reads inboxes, credentials or process environments.
+// Never read inboxes, credentials or another process's environment.
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <dirent.h>
@@ -25,6 +25,7 @@ static const char *path[] = {"/init", "/sbin/lepus-network", "/sbin/lepus-manage
 static const int uid[] = {0, 0, 0, 65532, 65533};
 static char layout[24];
 static int direct;
+static const char *provider_lan;
 
 struct task {
   int pid, parent, uid, gid, nnp;
@@ -98,7 +99,8 @@ static int inspect(struct task *t, int pid, int r) {
   t->inode = actual.st_ino;
   // A fixture can already have the final argv while still dropping
   // privileges. Its first progress marker follows the credential change.
-  if (r >= DHCP) {
+  int fixture = r >= DHCP && !provider_lan;
+  if (fixture) {
     if (proc(pid, "comm", buf, sizeof buf) < 0) return 0;
     size_t n = strlen(role[r]);
     if (strncmp(buf, role[r], n) || buf[n] != '-') return 0;
@@ -111,7 +113,7 @@ static int inspect(struct task *t, int pid, int r) {
   t->uid = credentials(buf, "\nUid:");
   t->gid = credentials(buf, "\nGid:");
   t->nnp = field(buf, "\nNoNewPrivs:");
-  if (r < DHCP) {
+  if (!fixture) {
     t->progress = field(buf, "\nvoluntary_ctxt_switches:");
   } else {
     const char *groups = strstr(buf, "\nGroups:");
@@ -121,7 +123,8 @@ static int inspect(struct task *t, int pid, int r) {
   // The new executable may already be visible before its first resident
   // pages. Keep zero samples out of the totals and rescan the entire tree.
   if (!t->inode || t->pss <= 0 || birth(pid) != t->start) return 0;
-  return t->uid == uid[r] && t->gid == uid[r] && t->nnp == (r != INIT) && t->progress >= 0 ? 1 : -1;
+  int expected = fixture ? uid[r] : 0;
+  return t->uid == expected && t->gid == expected && t->nnp == (r != INIT) && t->progress >= 0 ? 1 : -1;
 }
 
 static int pidfile(const char *name) {
@@ -129,14 +132,31 @@ static int pidfile(const char *name) {
   return load(name, buf, sizeof buf) > 0 ? atoi(buf) : 0;
 }
 
-// Verify both arguments including their NUL terminators. This excludes WAN
+// Verify the complete argv without logging any interface or address data.
+static int provider_args(const char *p, const char *end) {
+  if (p == end || strcmp(p, "--pid-file=/run/dhcp.pid")) return 0;
+  p += strlen(p) + 1;
+  if (p == end || strcmp(p, provider_lan)) return 0;
+  p += strlen(p) + 1;
+  for (int i = 0; i < 4; i++) {
+    struct in_addr address;
+    if (p == end || inet_pton(AF_INET, p, &address) != 1) return 0;
+    p += strlen(p) + 1;
+  }
+  return p == end;
+}
+
+// Verify all arguments including their NUL terminators. This excludes WAN
 // callbacks even when they execute the same family binary as the controller.
 static int identify(const char *exe, const char *args, int len) {
-  for (int r = 0; r < ROLES; r++) {
-    if (strcmp(exe, path[r])) continue;
-    size_t size = strlen(exe) + 1;
-    if (len != (int)(size + (r == INIT ? 0 : strlen(role[r]) + 1))) continue;
-    if (!args[len - 1] && !strcmp(args, exe) && (r == INIT || !strcmp(args + size, role[r]))) return r;
+  if (len <= 0 || args[len - 1] || strcmp(args, exe)) return -1;
+  const char *end = args + len, *arg = args + strlen(exe) + 1;
+  if (arg == end) return !strcmp(exe, path[INIT]) ? INIT : -1;
+  for (int r = NETWORK; r < ROLES; r++) {
+    if (strcmp(exe, path[r]) || strcmp(arg, role[r])) continue;
+    const char *tail = arg + strlen(arg) + 1;
+    if (provider_lan && r == DHCP) return provider_args(tail, end) ? DHCP : -1;
+    if (tail == end && !(provider_lan && r == DNS)) return r;
   }
   return -1;
 }
@@ -191,7 +211,8 @@ static int census(struct sample *s, int disabled) {
     if (r < 0) {
       // Do not publish during a short-lived callback or silently omit
       // a persistent unrecognized invocation of a service executable.
-      if (!strncmp(exe, "/sbin/lepus", 11) || !strcmp(exe, "/init")) result = 0;
+      if (!strncmp(exe, "/sbin/lepus", 11) || !strcmp(exe, "/init") ||
+          (provider_lan && !strcmp(exe, "/usr/sbin/lepus-dhcp"))) result = 0;
       continue;
     }
     // A fork may still display its parent's executable just before exec.
@@ -210,8 +231,9 @@ static int census(struct sample *s, int disabled) {
   if (result != 1) return result;
   if (s->observer <= 0 || !s->proxy || s->nginx != 2 || !s->dns ||
       s->dns != pidfile("/run/dns.pid")) return 0;
+  if (provider_lan && s->tasks[DHCP].pid != pidfile("/run/dhcp.pid")) return 0;
   for (int r = 0; r < ROLES; r++) {
-    if (disabled && r == DHCP) continue;
+    if ((disabled && r == DHCP) || (provider_lan && r == DNS)) continue;
     struct task *t = &s->tasks[r];
     int parent = r == INIT ? 0 : r < DHCP || direct ? 1 : s->tasks[NETWORK].pid;
     if (!t->pid || t->parent != parent || birth(t->pid) != t->start) return 0;
@@ -287,11 +309,23 @@ static int interrupt(const struct sample *s, int r, const char *command) {
     if (i != r && !(r == NETWORK && i >= DHCP)) continue;
     char name[64];
     snprintf(name, sizeof name, "/proc/%d", s->tasks[i].pid);
-    while (access(name, F_OK) == 0) {
-      if (now() >= end) return -1;
+    for (;;) {
+      if (access(name, F_OK) < 0) {
+        int reason = errno;
+        if (reason == ENOENT) break;
+        // A proc lookup can race retirement. Require an absent entry,
+        // even when a racing lookup can no longer find the task.
+        if (reason != EINTR && reason != ESRCH) {
+          dprintf(1, "MC1 proc lookup failed pid=%d errno=%d\n", s->tasks[i].pid, reason);
+          return -1;
+        }
+      }
+      if (now() >= end) {
+        dprintf(1, "MC1 reap timeout pid=%d\n", s->tasks[i].pid);
+        return -1;
+      }
       usleep(5000);
     }
-    if (errno != ENOENT) return -1;
   }
   dprintf(1, "MC1 reaped role=%s pid=%d\n", role[r], t->pid);
   return 0;
@@ -340,6 +374,7 @@ static int action(const char *line) {
 }
 
 static int command(const char *line) {
+  if (provider_lan && strcmp(line, "snapshot")) return -1;
   if (!strcmp(line, "reboot")) return kill(1, SIGINT);
   if (direct && (!strcmp(line, "disable-dhcp") || !strcmp(line, "stale-dhcp") ||
                  !strcmp(line, "enable-dhcp") || !strcmp(line, "change-dhcp"))) return action(line);
@@ -380,6 +415,12 @@ static int observe(void) {
   int len = load("/etc/lepus-layout", layout, sizeof layout);
   if (len < 2 || layout[len - 1] != '\n' || memchr(layout, 0, len)) return 1;
   layout[len - 1] = 0;
+  const char *profile = getenv("OPENLEPUS_SERVICES");
+  if (profile && !strcmp(profile, "dhcp")) {
+    provider_lan = getenv("OPENLEPUS_LAN");
+    if (strcmp(layout, "single") || !provider_lan ||
+        (strcmp(provider_lan, "eth0") && strcmp(provider_lan, "eth1"))) return 1;
+  } else if (profile && strcmp(profile, "combined")) return 1;
   if (!strcmp(layout, "family") || !strcmp(layout, "family-init")) {
     path[NETWORK] = path[DHCP] = path[DNS] = "/sbin/lepus-net";
     path[MANAGER] = "/sbin/lepus-system";

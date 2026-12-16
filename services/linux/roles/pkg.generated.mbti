@@ -8,6 +8,8 @@ import {
 // Values
 pub fn enter(Array[Role]) -> Entry
 
+pub fn enter_provider(Array[Role]) -> Entry
+
 // Errors
 
 // Types and methods

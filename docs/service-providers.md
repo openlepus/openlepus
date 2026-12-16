@@ -6,9 +6,9 @@ The supported configuration runs one dnsmasq instance per subnet. Use the [isola
 | --- | --- | --- | --- |
 | Unset or `combined` | Shared dnsmasq | Shared dnsmasq | One dnsmasq |
 | `split` | DHCP-only dnsmasq | DNS-only dnsmasq | Separate dnsmasq workers |
-| `dhcp` | Standalone MoonBit worker | DNS-only dnsmasq | Separate dnsmasq workers |
+| `dhcp` | MoonBit worker | DNS-only dnsmasq | Separate dnsmasq workers |
 
-The third row is an experiment. The launcher appends a single-worker archive only to a disposable direct-boot router. Neither the public wired root nor installed firmware carries that executable. The [launch layout fixtures](service-management.md) use combined dnsmasq and do not select this provider.
+The third row is an experiment. The [shared wired image](service-management.md#shared-service-executable-with-real-lan-dhcp) runs three roles from one executable. The matched provider tests append a standalone worker archive only to a disposable direct-boot router. Neither the public wired root nor installed firmware carries that worker. The six synthetic [launch layout controls](service-management.md#plan-d-experiment) use combined dnsmasq.
 
 ## What a role owns
 
@@ -28,7 +28,7 @@ At most two launchers run in sequence per subnet. Each has 1.5 s to start and co
 
 The local TXT transaction tests DNS on the specified interface. In the split profile, a live DHCP process is an ownership check only. Verify a usable lease and the returned options from a separate client on that subnet. Keep upstream reachability, station association, DNS readiness and address assignment as separate observations.
 
-## Standalone LAN DHCP
+## MoonBit LAN DHCP
 
 The [lease engine](../libs/model/service/dhcp/) accepts a scope, a bounded store, an explicit pool and monotonic seconds. Use one store per attached link. A replacement fences the previous handle before it can commit another grant. Only active leases and quarantines survive a change of generation. A disconnected client can still hold a lease. Pool counts distinguish offers, bindings, quarantines and available slots. The last 32 changes accompany the snapshot. Take a new snapshot when the generation changes or the revision sequence has a gap.
 
@@ -37,6 +37,8 @@ The [Linux worker](../apps/network/internal/dhcpd/) uses one foreground process 
 One cancellable UDP receive, one transition, one atomic publication and at most one nonblocking reply run in order. A lost datagram can be retried. An oversized or malformed request receives no answer. The C adapter restricts ingress to the LAN, drains any datagrams queued during binding and delivers unicast directly to the client MAC before the address is usable for ARP. This prototype needs privileged Linux socket access. It does not change the neighbour table.
 
 The Linux store holds at most 4,096 rows including valid addresses outside the current range. Offers last 60 seconds. An eight-second minimum and one-hour maximum apply to requested leases. A matching DECLINE blocks the address for 600 seconds. The worker atomically replaces `/run/leases` before acknowledging an allocation. The first four columns expose expiry, MAC, address and display name. Private fields retain the exact identifier, hostname and boot-relative deadline. Quarantines have no client row. A malformed table prevents a new worker from serving. Replacing the manager leaves the worker and its state intact.
+
+An address remains occupied through its final boot-clock second. Rounding down a request timestamp must never let another client take over early. A delayed shorter renewal cannot reduce an existing commitment. A trial pool must exclude both the proposed and the rollback management address. Check live leases and quarantines before admission and again after the old worker stops.
 
 This store lasts one boot. For a controlled comparison use new disposable media and end the previous clients' leases before returning to the default. Omit the selector and boot the ordinary image. Never share this table with dnsmasq. Persistent recovery, reservations and a live handoff need separate qualification. The portable recovery scope starts empty and rejects imported bindings. The standard Web Rescue image still uses its fixed address.
 

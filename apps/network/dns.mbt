@@ -98,10 +98,15 @@ async fn start_dns(args : Array[String]) -> Unit {
 /// Join a failed startup even when the caller's deadline has elapsed.
 async fn start_dhcp(group : @async.TaskGroup, args : Array[String]) -> Unit {
   guard args is [_, lan, ..] else { fail("missing LAN") }
+  let (program, command) = if shared_workers() {
+    ("/sbin/lepus", ["dhcp", ..args])
+  } else {
+    ("/usr/sbin/lepus-dhcp", args)
+  }
   let worker = @process.spawn(
     group,
-    "/usr/sbin/lepus-dhcp",
-    args,
+    program,
+    command,
     extra_env=Map::from_array([("OPENLEPUS_LAN", lan)]),
     stdin=Empty,
     stdout=Collect,

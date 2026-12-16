@@ -89,6 +89,14 @@ int lepus_restricted_root(void) {
          prctl(PR_GET_NO_NEW_PRIVS, 0L, 0L, 0L, 0L) == 1;
 }
 
+static int follow_parent(int parent) {
+  return !prctl(PR_SET_PDEATHSIG, SIGKILL) && getppid() == parent;
+}
+
+int lepus_follow_controller(int parent) {
+  return parent > 1 && lepus_restricted_root() && follow_parent(parent);
+}
+
 int lepus_restrict_fixture(int uid, int gid, int parent) {
   if (uid <= 0 || gid <= 0 || parent < 1 || !lepus_restricted_root())
     return 0;
@@ -97,10 +105,9 @@ int lepus_restrict_fixture(int uid, int gid, int parent) {
     return 0;
   // Credential changes clear the death signal. Arm it last and close the
   // race with a controller exit during dispatch or the privilege drop.
-  return !prctl(PR_SET_PDEATHSIG, SIGKILL) && getppid() == parent &&
-         !getgroups(0, NULL) && getuid() == (uid_t)uid &&
-         geteuid() == (uid_t)uid && getgid() == (gid_t)gid &&
-         getegid() == (gid_t)gid &&
+  return follow_parent(parent) && !getgroups(0, NULL) &&
+         getuid() == (uid_t)uid && geteuid() == (uid_t)uid &&
+         getgid() == (gid_t)gid && getegid() == (gid_t)gid &&
          prctl(PR_GET_NO_NEW_PRIVS, 0L, 0L, 0L, 0L) == 1;
 }
 

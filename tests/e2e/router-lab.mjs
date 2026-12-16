@@ -48,7 +48,9 @@ async function reportStartup(phases, wired) {
 export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cpus = routerCpus, forwarding, onLine, wired, uplink, probePeer} = {}) {
   const onboard = role === "router" && firmware;
   if (wired) assert(role === "router" && !firmware && (!forwarding || (wired.layout && port === undefined)));
-  if (wired?.layout) {
+  if (wired?.layout === "providers") {
+    assert.equal(servicesProfile, "dhcp");
+  } else if (wired?.layout) {
     assert(layouts.includes(wired.layout));
     assert.equal(servicesProfile, "combined");
   }
@@ -72,7 +74,7 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
   // command line unchanged for peers and for the default provider.
   if (!onboard && role === "router" && servicesProfile !== "combined") {
     args[args.indexOf("-append") + 1] += " OPENLEPUS_SERVICES=" + servicesProfile;
-    if (servicesProfile === "dhcp") {
+    if (servicesProfile === "dhcp" && !wired?.layout) {
       const index = args.indexOf("-initrd") + 1;
       const image = dir + "/dhcp.cpio";
       copyFileSync(args[index], image);

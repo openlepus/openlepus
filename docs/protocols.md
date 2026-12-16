@@ -23,6 +23,8 @@ The [independent wire test](../tests/e2e/service-client.mjs) uses the wired LAN'
 
 ## Directly attached DHCPv4 clients
 
+The opt-in [MoonBit worker](service-providers.md#moonbit-lan-dhcp) relies on client conflict detection and DECLINE. It does not yet perform the server-side address check recommended by [RFC 2131 §3.1](https://datatracker.ietf.org/doc/html/rfc2131#section-3.1). Keep its pool isolated from manually assigned addresses. Compare time to a usable lease with that difference visible. A short response time alone cannot justify changing the default.
+
 | Fixture | Expected observation and reference |
 | --- | --- |
 | Acquire and select | Send DISCOVER, accept an OFFER and REQUEST its address with options 50 and 54. Match the ACK to the transaction, server and subnet. Select a different server and expect no ACK from this one. [RFC 2131 §§4.3.1–2](https://www.rfc-editor.org/rfc/rfc2131.html#section-4.3.1) |

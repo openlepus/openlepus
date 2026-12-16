@@ -117,6 +117,130 @@ test "one explicit role is required and neither argv nor a path can assign anoth
 }
 
 ///|
+test "the wired provider is distinct from a fixture even in the same layout" {
+  let env = router_env()
+  env["OPENLEPUS_SERVICES"] = "dhcp"
+  env["OPENLEPUS_LAN"] = "eth0"
+  let get = key => env.get(key)
+  let path = Single.spec(Network).executable
+  let allowed : Array[Role] = [Network, Manager, Dhcp]
+  let pid = "--pid-file=/run/dhcp.pid"
+  let worker = [
+    path, "dhcp", pid, "eth0", "10.42.0.1", "255.255.255.0", "10.42.0.100", "10.42.0.150",
+  ]
+  let read = () => Some(Layout::Single)
+  let provider = args => select_entry(allowed, args, get, read, provider=true)
+  for role in [Network, Manager, Dhcp] {
+    let args = if role == Dhcp { worker } else { [path, role.argument()] }
+    let spec = Single.spec(role)
+    let expected = Service({ ..spec, uid: 0, gid: 0, })
+    assert_eq(provider(args), Some((Single, expected)))
+    assert_eq(select_entry([], args, get, read, provider=true), None)
+    assert_eq(dispatch(Single, allowed, args, get), None)
+    for layout in [Separate, Family, SeparateInit, FamilyInit, SingleInit] {
+      assert_eq(
+        select_entry(allowed, args, get, () => Some(layout), provider=true),
+        None,
+      )
+    }
+    for key in ["OPENLEPUS_SLOT", "OPENLEPUS_BOOT", "OPENLEPUS_TRY"] {
+      env[key] = "1"
+      assert_eq(provider(args), None)
+      env.remove(key)
+    }
+  }
+  assert_eq(dispatch(Single, allowed, [path, "dhcp"], get), None)
+  assert_eq(select_entry([Dns], [path, "dns"], get, read, provider=true), None)
+  for
+    args in [
+      [path, "dhcp"],
+      [path, "network", "extra"],
+      [path, "manager", "extra"],
+      worker[:7].to_owned(),
+      worker + ["extra"],
+    ] {
+    assert_eq(provider(args), None)
+  }
+  for
+    (i, value) in [
+      (0, "/usr/sbin/lepus-dhcp"),
+      (1, "manager"),
+      (1, "network"),
+      (1, "dns"),
+      (2, "--pid-file=/run/dns.pid"),
+      (3, "eth1"),
+      (3, "eth2"),
+    ] {
+    let invalid = worker.copy()
+    invalid[i] = value
+    assert_eq(provider(invalid), None)
+  }
+  env["OPENLEPUS_WAN"] = "eth0"
+  assert_eq(provider(worker), None)
+  env["OPENLEPUS_LAN"] = "eth1"
+  worker[3] = "eth1"
+  guard provider(worker) is Some((Single, entry)) else {
+    fail("missing worker")
+  }
+  let owner = path + "\u0000network\u0000"
+  assert_true(parent_matches(Single, entry, 23, owner))
+  assert_false(parent_matches(Single, entry, 1, owner))
+  assert_false(follow_controller(1))
+  for arg in ["manager", "dhcp", "dns", "bound"] {
+    assert_false(
+      parent_matches(Single, entry, 23, path + "\u0000" + arg + "\u0000"),
+    )
+  }
+  for option in ["combined", "split", "other"] {
+    env["OPENLEPUS_SERVICES"] = option
+    assert_eq(provider(worker), None)
+    assert_eq(provider([path, "network"]), None)
+  }
+  env.remove("OPENLEPUS_SERVICES")
+  assert_eq(provider(worker), None)
+  assert_eq(dispatch(Single, allowed, worker, get), None)
+  assert_eq(
+    dispatch(Single, allowed, [path, "dhcp"], get),
+    Some(Service(Single.spec(Dhcp))),
+  )
+}
+
+///|
+test "provider callbacks keep the WAN event channel separate from worker launch" {
+  let env = router_env()
+  env["OPENLEPUS_SERVICES"] = "dhcp"
+  env["OPENLEPUS_LAN"] = "eth0"
+  env["OPENLEPUS_WAN_CLIENT_ID"] = "01525400000101"
+  let path = Single.spec(Network).executable
+  let provider = args => {
+    select_entry(
+      [Network, Manager, Dhcp],
+      args,
+      key => env.get(key),
+      () => Some(Single),
+      provider=true,
+    )
+  }
+  let worker = [
+    path, "dhcp", "--pid-file=/run/dhcp.pid", "eth0", "10.42.0.1", "255.255.255.0",
+    "10.42.0.100", "10.42.0.150",
+  ]
+  assert_eq(provider(worker), None)
+  assert_eq(provider([path, "renew"]), None)
+  env["OPENLEPUS_WAN_INTERFACE"] = "eth1"
+  env["interface"] = "eth1"
+  for event in ["bound", "renew", "nak", "deconfig", "leasefail"] {
+    assert_eq(provider([path, event]), Some((Single, Callback(event))))
+    assert_eq(provider([path, event, "extra"]), None)
+  }
+  assert_eq(provider(worker), None)
+  assert_eq(provider([path, "network"]), None)
+  assert_eq(provider([path, "manager"]), None)
+  env["interface"] = "eth0"
+  assert_eq(provider([path, "bound"]), None)
+}
+
+///|
 test "parent policy and role paths vary independently" {
   for
     (control, direct) in [

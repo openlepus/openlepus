@@ -20,6 +20,16 @@ The controller enables the fixtures after wired readiness. Each supervisor waits
 
 The [WAN client](../../apps/network/wan_client.mbt) calls back into the controller ELF. Only the marked BusyBox callback path accepts lease events. Its inherited pipe belongs to that discovery session. Closing the retired reader prevents a delayed event from reaching a new session.
 
+## Real provider check
+
+The additional `providers` boot archive selects `single` and a dedicated [multi-call entry](../../apps/network/providers/). It uses the same init, one service ELF for network, management and real DHCP, and a DNS-only dnsmasq. The controller launches DHCP. The [role contract](../../docs/service-management.md#shared-service-executable-with-real-lan-dhcp) describes privileges and ownership. After preparing the archives below, run
+
+```sh
+OPENLEPUS_SERVICES=dhcp node --test tests/service-layouts/providers.test.mjs
+```
+
+The client acquires a lease, verifies the echoed identifier, resolves the gateway by ARP and checks local DNS. The observer checks distinct processes with a shared executable inode, the worker arguments and the two provider PID files. Only snapshots are enabled in this profile. Keep its results separate from the six matched controls.
+
 ## Reproduce
 
 Use the [guest build](../../docs/testing.md#build-the-guests) including the lab images, QEMU and Chrome. Use a fresh build directory and leave `OPENLEPUS_SERVICES` unset. Run from the repository root.

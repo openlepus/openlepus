@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { client, openDhcp } from "./dhcp-client.mjs";
 import { boot, servicesProfile } from "./router-lab.mjs";
 
-export async function serviceLan(t, seed = false) {
+export async function serviceLan(t, seed = false, layout) {
   const dir = await mkdtemp("/tmp/openlepus-dhcp-");
   t.after(() => rm(dir, {recursive:true, force:true}));
   const server = Buffer.from([10,42,0,1]);
@@ -15,17 +15,17 @@ export async function serviceLan(t, seed = false) {
       first:first.join("."), last:last.join("."), allow_http:true,
     }));
   }
-  const wired = {wan:"eth1", lan:"eth0", seed};
+  const wired = {wan:"eth1", lan:"eth0", seed, layout};
   const device = boot(t, dir, "router", [["wan","11:01"],["lan","12:01"]], undefined, {wired});
   await device.expect(/^routing ready wan=eth1 lan=eth0$/);
   const scope = {mac:Buffer.from("525400001201", "hex"), server, mask:Buffer.from([255,255,255,0]),
     first, last, spare:Buffer.from([10,42,0,9]), leaseSeconds:3600, router:server, dns:server,
     reference:servicesProfile !== "dhcp"};
-  return {path:dir + "/lan", scope};
+  return {path:dir + "/lan", scope, device};
 }
 
-export async function serviceClient(t, identifierType) {
-  const {path, scope} = await serviceLan(t);
+export async function serviceClient(t, identifierType, layout) {
+  const {path, scope, device} = await serviceLan(t, false, layout);
   const link = await openDhcp(t, path, scope);
   const peer = client(10, identifierType);
   const {address, ms} = await link.bind(peer);
@@ -49,4 +49,5 @@ export async function serviceClient(t, identifierType) {
   assert.equal(error.readUInt16BE(), 0x7102);
   assert([1,5].includes(error[3] & 15));
   t.diagnostic("DNS two-question QUERY response code " + (error[3] & 15));
+  return device;
 }

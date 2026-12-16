@@ -298,6 +298,9 @@ jobs:
           moon run tools/arm64.mbtx -- "$(command -v moon)" layouts
           node tests/service-layouts/prepare.mjs
           node --test tests/service-layouts/archives.test.mjs
+          if [[ "$SUITE" != supervision ]]; then
+            OPENLEPUS_SERVICES=dhcp node --test tests/service-layouts/providers.test.mjs
+          fi
           bash tests/service-layouts/sizes.sh
           case "$SUITE" in
             layouts) plans=(separate family single) ;;

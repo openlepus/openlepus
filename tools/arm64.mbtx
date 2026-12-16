@@ -177,6 +177,7 @@ async fn main {
       ("network/dns", "dns", "dns"),
       ("network/family", "family", "net"),
       ("network/single", "single", "single"),
+      ("network/providers", "providers", "providers"),
       ("manager/system", "system", "manager"),
     ]
   } else if guest {
