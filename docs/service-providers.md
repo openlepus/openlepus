@@ -1,6 +1,8 @@
 # Linux network service providers
 
-The supported configuration runs one dnsmasq instance per subnet. Use the [isolated service tests](testing.md#compare-lan-roles) to vary the providers with the same [Linux startup](architecture.md#router-startup) and network settings.
+OpenLepus targets newly flashed boards. The LAN will use the project's own DHCPv4 server and DNS forwarder from first boot. The plan reserves dnsmasq for lab comparisons.
+
+Current Linux development images still default to one dnsmasq instance per active LAN subnet. The profiles below select LAN services for [isolated direct Linux tests](testing.md#compare-lan-roles). In every profile, [WAN DHCP](control-plane.md#wan-leases) uses BusyBox `udhcpc`.
 
 | `OPENLEPUS_SERVICES` | Wired DHCP | Wired DNS | Simulated radio |
 | --- | --- | --- | --- |
@@ -10,7 +12,7 @@ The supported configuration runs one dnsmasq instance per subnet. Use the [isola
 | `dns` | DHCP-only dnsmasq | MoonBit worker | DHCP-only dnsmasq and local MoonBit DNS |
 | `native` | MoonBit worker | MoonBit worker | DHCP worker and local DNS worker |
 
-The default wired router has one dnsmasq process. Bringing up the simulated radio adds another for its own interface, lease file and local records. In `split`, two processes on each subnet run the same executable with different options. One disables DNS with `--port=0` and owns the lease file. The other has no DHCP range. This separates the cost of a second process from the cost of changing a provider. A test can also stop one role while a client checks that the other still works.
+The `combined` profile starts one wired dnsmasq process. Bringing up the simulated radio adds another for its own interface, lease file and local records. In `split`, two processes on each subnet run the same executable with different options. One disables DNS with `--port=0` and owns the lease file. The other has no DHCP range. This separates the cost of a second process from the cost of changing a provider. A test can also stop one role while a client checks that the other still works.
 
 The last three profiles are experiments. The [shared wired image](service-management.md#shared-service-executable-with-real-lan-dhcp) runs three or four roles from one executable. For a matched process comparison the tests append standalone worker archives only to disposable direct-boot routers. The public wired root and installed firmware omit these workers. The six synthetic [launch layout controls](service-management.md#plan-d-experiment) use combined dnsmasq.
 
@@ -52,7 +54,7 @@ The main LAN store holds at most 4,096 rows including addresses outside the curr
 
 | Owner and file | Contents and recovery |
 | --- | --- |
-| Network controller · `/state/settings` | The confirmed pool and up to 32 distinct MAC and IPv4 pairs. A surviving `.prev` takes priority over an interrupted replacement. Older plans have no reservations. |
+| Network controller · `/state/settings` | The confirmed pool and up to 32 distinct MAC and IPv4 pairs. A surviving `.prev` takes priority over an interrupted replacement. |
 | DHCP worker · `/state/dhcp-lan.v1` | [Versioned snapshot](../apps/network/internal/dhcpd/archive.mbt) of bindings, original client identifiers and hostnames, quarantines and old-address holds. The worker syncs the staged file, renames it over the primary and syncs the directory before acknowledging a changed grant. Offers stay in memory. |
 | DHCP worker · `/state/dhcp-lan.v1.initialized` | Records successful initialization before the first grant. A missing primary on an initialized disk suspends allocation. An interrupted `.tmp` never supersedes the primary. |
 | DHCP worker · `/run/leases` and `/run/dhcp.storage` | One atomic report contains the pool counts, visible leases, holds and boot deadlines. The separate storage record distinguishes loading, ready, read-only, invalid and failed. A worker reconstructs both from durable state. Its lock, PID and sockets last only for its lifetime. |
@@ -73,7 +75,7 @@ In the wired editor, reserve addresses within the pool. Each reservation require
 
 A rollback can restore a reservation whose address was leased to someone else during the trial. Hold that binding through its original deadline and limit renewal to the remaining time. Release or expiry makes the address eligible for its reserved owner. The pool report excludes idle reservations from dynamic availability. A lease by itself says nothing about the client's current connection.
 
-For a controlled return to dnsmasq, release outstanding leases or let the old commitments expire before switching. Use a separate link and fresh disposable media for independent comparisons. Neither provider imports the other's dynamic records. A direct Linux boot retaining confirmed settings passes existing reservations to the wired dnsmasq role as [static entries](https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html). The editor allows keeping or removing them. Creating or changing a reservation requires the MoonBit worker. This fallback does not transfer active leases.
+Use a separate link and fresh disposable media for independent comparisons. In the [earlier cold-boot experiment](provider-review.md#wired-recovery-across-cold-boots), dnsmasq received confirmed reservations as [static entries](https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html). Neither provider imported the other's dynamic leases. Creating or changing a reservation in the editor requires the OpenLepus DHCP worker.
 
 The firmware recovery pool starts empty, rejects imported bindings and leaves Linux settings untouched. The standard Web Rescue image still uses its fixed address.
 
@@ -92,7 +94,7 @@ The nominal observation budget is at most 400 ms per DISCOVER, plus scheduling, 
 - **Linux** runs up to four [observers](../apps/network/internal/dhcpd/conflict.mbt), each with one temporary ARP socket bound to the LAN. They read at 5 ms and again after 95 ms, with a total limit of 32 frames each. The single writer checkpoints a conflict before starting an alternative. A full set of observers defers new allocations to client retries while the writer can still handle renewals. UDP buffering and disk sync can still delay delivery.
 - **Web Rescue** tracks up to four checks in the existing [firmware pump](../platform/efi/rescue/network.c). Timing starts after transmit completes. The pump inspects a reply before passing the same frame to lwIP. An empty receive queue and no known link loss are required to count silence. A busy queue at the deadline abandons the check. The fixed-address browser path remains available if the pool is full.
 
-Silence is weak evidence. A sleeping host, loss or a delayed reply can hide a conflict. ARP has no transaction ID and a stale reply can also exclude a free address. Retain [client checks and DECLINE](protocols.md#directly-attached-dhcpv4-clients). See the [isolated measurements](provider-review.md#address-check-follow-up) before comparing latency or changing providers.
+Silence is weak evidence. A sleeping host, loss or a delayed reply can hide a conflict. ARP has no transaction ID and a stale reply can also exclude a free address. Retain [client checks and DECLINE](protocols.md#directly-attached-dhcpv4-clients). See the [isolated measurements](provider-review.md#address-check-follow-up) for the latency cost.
 
 ### DHCP in firmware
 
@@ -136,16 +138,16 @@ A [separate ARM64 trial](https://github.com/openlepus/openlepus/issues/87) repor
 
 ## Provider review criteria
 
-The [matched review](provider-review.md) keeps combined dnsmasq as the Linux default. It records separate DHCP and DNS decisions, the cold-boot fallback, pre-boot firmware results and the remaining hardware checks.
+The [matched review](provider-review.md) records DHCP and DNS behavior, pre-boot firmware results and the remaining hardware checks. Protocol requirements come from the [reference cases](protocols.md). Matching dnsmasq behavior is not a release criterion.
 
 Use the [wired comparison](../tests/service-bench/README.md) for the headless workload. It records hashes of the kernel, root, executables and observer, checks the provider processes at runtime, then measures delivery, readback, confirmation and timeout recovery. Keep the unmodified executable as a control for the loop counter. Compare client transactions separately on the socket-only LAN.
 
-Compare the same root, workload, one Cortex-A57 vCPU and 256 MiB per router under TCG. Keep wired and simulated radio profiles separate. Use the combined dnsmasq profile as the shipping reference and split dnsmasq to isolate process overhead. Compare one replacement at a time with split dnsmasq, then both together. Keep controller polling, browser demand and upstream delays fixed.
+Compare the same root, workload, one Cortex-A57 vCPU and 256 MiB per router under TCG. Keep wired and simulated radio profiles separate. Use combined dnsmasq as the development baseline and split dnsmasq to isolate process overhead. Compare one replacement at a time with split dnsmasq, then both together. Keep controller polling, browser demand and upstream delays fixed.
 
 The following are engineering limits for this comparison. They do not qualify a board.
 
-- Any duplicate address, conflicting listener, late publication from a retired instance, lost confirmed setting, failed rollback, mandatory protocol failure or unavailable management path blocks a default change.
+- Any duplicate address, conflicting listener, late publication from a retired instance, lost confirmed setting, failed rollback, mandatory protocol failure or unavailable management path fails the review.
 - Keep the 500 ms local DNS deadline, 2 s routine health budget, 8 s wired apply budget and 25 s radio apply budget. A failed worker must recover by the next successful repair under the same retry policy. Report the interval of lost service separately.
 - Use at least three fresh boots per combination and 20 successful samples per latency class for a percentile. Report failures and counts separately. For lease acquisition, DNS hits, DNS misses and request observation, allow a p95 increase of at most the larger of 20% or 10 ms over the matched reference. Treat smaller samples as exploratory.
 - Keep idle and peak router memory within 4 MiB of the matched reference per replaced role, compressed root growth within 1 MiB per role, and controller wakeups within 10% over matched one-minute idle windows. Record worker wakeups and overload separately. No unbounded queue or growing retained state after cleanup is acceptable.
-- Preserve a tested per-role fallback before changing a default. Firmware has separate budgets and requires a separate enablement decision.
+- Firmware has separate budgets and requires a separate enablement decision.

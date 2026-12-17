@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import test from "node:test";
 import { loopbackPort } from "./loopback.mjs";
+import { initialWired } from "./wired-settings.mjs";
 import {
   admin, boot, connectLab, firmware, localizedError, networkOnReload, radioServices,
   secondAdmin, subscriptionOnReload, wiredServices,
@@ -283,8 +284,7 @@ test("wired device keeps management and rolls back a change on read-only storage
   // A non-default pool distinguishes a read-only mount from an empty directory.
   await mkdir(dir + "/seed");
   await writeFile(dir + "/seed/settings", JSON.stringify({
-    wan:"192.0.2.2", gateway:"192.0.2.1", lan:"10.42.0.1",
-    first:"10.42.0.100", last:"10.42.0.141", allow_http:true,
+    ...initialWired, last:"10.42.0.141",
   }));
   const port = await loopbackPort();
   const wired = {wan:"eth1", lan:"eth0", stateDisk:"read-only"};
@@ -616,6 +616,12 @@ async function checkForms(page, en) {
   assert(client);
   // Each candidate is sent directly to the service to test admission
   // independently of the validation in the Wasm client.
+  const incomplete = {...settings};
+  delete incomplete.wan_mode;
+  await localizedError(page, "config", incomplete, 400, "settings_format", "zh-CN",
+    "请检查设置字段及格式");
+  await localizedError(en, "config", incomplete, 400, "settings_format", "en",
+    "Check the settings fields and format.");
   for (const [changes, code, zh, english] of [
     [{wan_prefix:26, gateway:"192.0.2.65"}, "wan_gateway",
       "网关须为外网子网内的另一个可用地址", "Use a different host address in the WAN subnet for the gateway."],
@@ -633,9 +639,7 @@ async function checkForms(page, en) {
     await localizedError(page, "config", {...settings, ...changes}, 422, code, "zh-CN", zh);
     await localizedError(en, "config", {...settings, ...changes}, 422, code, "en", english);
   }
-  // A six-field request from the original dashboard still gets a semantic error.
-  const invalid = {wan:"192.0.2.2",gateway:"192.0.2.1",lan:"10.42.0.1",
-    first:"10.42.0.1",last:"10.42.0.8",allow_http:true};
+  const invalid = {...settings, first:settings.lan, last:"10.42.0.8"};
   await localizedError(page, "wireless", {enabled:true,ssid:"",password:""}, 422,
     "ssid_invalid", "zh-CN", "网络名称须为 1 至 32 个 UTF-8 字节，不能包含控制字符");
   for (const [view, lang, conflict, password, expired] of [

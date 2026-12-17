@@ -1,5 +1,5 @@
 ///|
-/// Preserve the existing LAN file format and names across upgrades.
+/// Check the LAN archive and its marker across restart.
 const ARCHIVE = "dhcp-lan.v1"
 
 ///|

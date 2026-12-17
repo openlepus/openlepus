@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { dnsCommand } from "./controller.mjs";
+import { initialWired } from "./wired-settings.mjs";
 import { ACK, client, DISCOVER, openDhcp, REQUEST, shareLan } from "./dhcp-client.mjs";
 import { leaseLookups } from "./dns-wire.mjs";
 import { boot, connectLab, firmware, networkOnReload, servicesProfile } from "./router-lab.mjs";
@@ -11,8 +12,7 @@ const ip = address => Buffer.from(address.split(".").map(Number));
 const mac = peer => peer.mac.toString("hex").match(/../g).join(":");
 const reserved = client(50), mobile = client(51), fallback = client(52, 0), other = client(53, 0), spare = client(54);
 const settings = {
-  wan_mode:"Static", wan:"192.0.2.2", wan_prefix:24, gateway:"192.0.2.1", resolver:"192.0.2.1",
-  lan:"10.42.0.1", lan_prefix:24, first:"10.42.0.100", last:"10.42.0.105", allow_http:true,
+  ...initialWired, last:"10.42.0.105",
   reservations:[{mac:mac(reserved), address:"10.42.0.105"}],
 };
 

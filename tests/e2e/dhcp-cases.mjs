@@ -87,7 +87,7 @@ export async function checkDhcp(t, path, scope) {
   const [ipB, ipC] = await batch(selects, ACK);
   await resolve(b, ipB);
   await resolve(c, ipC);
-  t.diagnostic("parallel type 255 and legacy clients, retransmission and unicast delivery");
+  t.diagnostic("parallel type 255 and clients without option 61, retransmission and unicast delivery");
 
   const renewals = [[a,ip],[b,ipB],[c,ipC]];
   const start = performance.now();
@@ -116,6 +116,14 @@ export async function checkDhcp(t, path, scope) {
   t.diagnostic(reference ? "dnsmasq NAK on unsplit renewal, ACK on original fragments" :
     "RFC 3396 fragments and unsplit renewal identify the same client");
 
+  if (!reference) {
+    // RFC 2131 §4.3.5. A statically addressed client needs parameters,
+    // even when all four addresses have been assigned.
+    await resolve(d, spare);
+    await reply(send(d, INFORM, {ciaddr:spare, list:[1,3,6]}), ACK);
+    forget(spare);
+    t.diagnostic("broadcast INFORM with a full pool, unicast ACK without a lease");
+  }
   forget(ipB);
   send(d, DISCOVER, {flag:true, requested:ipB});
   await quiet();
@@ -175,5 +183,5 @@ export async function checkDhcp(t, path, scope) {
     else await reply(request, NAK);
   }
   t.diagnostic(reference ? "dnsmasq silent for unknown wrong-subnet client, NAK for known clients" :
-    "wrong-subnet NAK for type 1, type 255 and legacy clients");
+    "wrong-subnet NAK for type 1, type 255 and clients without option 61");
 }

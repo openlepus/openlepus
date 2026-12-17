@@ -13,7 +13,9 @@
 
 # OpenLepus OS
 
-OpenLepus 是一款通过浏览器管理的开源家用路由器操作系统。即使系统损坏、无法启动，仍可通过浏览器访问固件内置的 **[Web Rescue](#web-rescue)** 诊断与恢复页面。
+OpenLepus 是一款通过浏览器管理的开源家用路由器操作系统。使用 U-Boot 镜像时，即使 Linux 无法启动，仍可访问 **[Web Rescue](#web-rescue)** 诊断与恢复页面。
+
+实机验证计划使用新购开发板，在空白存储介质上首次烧录 OpenLepus。OpenLepus 的 DHCP 服务会在重启后恢复自身保存的租约。此次验证不涉及存量设备升级或从其他 DHCP 服务导入租约。
 
 > [!WARNING]
 > **原型仅在 ARM64 虚拟路由器上验证。** 实验使用受控上游和模拟 Wi-Fi，尚未验证实机和公网接入。请仅使用可丢弃的虚拟磁盘，切勿刷入实体路由器。
@@ -43,23 +45,25 @@ OpenLepus 是一款通过浏览器管理的开源家用路由器操作系统。�
 
 ### Linux 用户态服务
 
-Linux 用户态服务采用 **multi-call binary** 架构。控制面和网络服务层共用一个可执行文件，启动参数决定进程的角色。例如，`/sbin/lepus network` 启动网络控制器，`/sbin/lepus manager` 启动 Web 管理服务。
+Linux 用户态服务的[目标架构](docs/architecture.md#runtime-boundaries)采用 **multi-call binary**。控制面和网络服务层共用一个可执行文件，启动参数决定进程的角色。例如，`/sbin/lepus network` 启动网络控制器，`/sbin/lepus manager` 启动 Web 管理服务。
 
 - **路由器控制面**　Web 管理服务提供管理页并处理系统更新。网络控制器负责应用配置、协调服务和管理回退期限。
 - **网络服务层**　DHCPv4 服务器向局域网客户端分配地址。DNS 转发器解析本地域名，将其他查询发往上游。支持 Wi-Fi 的镜像还可按需编入接入点（AP）和无线站点（STA）角色。
 
-每个角色都在独立进程中运行，由单独的 `/init`（PID 1）监督。重启 Web 管理服务时，网络转发继续运行，控制器也会按原定期限回退未经确认的配置。
+在目标架构中，独立的 `/init`（PID 1）直接监督这四个进程。当前的 [ARM64 进程监督实验](docs/service-management.md#plan-d-experiment)使用模拟的 DHCP 和 DNS 进程。在[运行真实服务的 multi-call binary 实验](docs/service-management.md#shared-service-executable-with-real-lan-dhcp)中，这两个进程由网络控制器监督。重启 Web 管理服务时，网络转发继续运行，控制器也会按原定期限回退未经确认的配置。
 
-这套 [multi-call binary 架构](docs/architecture.md#runtime-boundaries)正在 ARM64 虚拟路由器上验证。默认有线镜像仍分别打包网络控制器和管理服务，由 dnsmasq 提供 DHCP 和 DNS 服务。
+默认有线镜像仍分别打包网络控制器和管理服务，由 dnsmasq 提供局域网 DHCP 和 DNS 服务。WAN 选择 DHCP 模式时，使用 BusyBox 的 `udhcpc` 作为客户端。
+
+开发板计划从首次启动就使用自研的 DHCPv4 服务器和 DNS 转发器。dnsmasq 将仅用于[实验对照](docs/service-providers.md)，无需支持回退到 dnsmasq。
 
 ### Web Rescue
 
-Web Rescue 是固件内置的 UEFI 应用，在操作系统启动前独立提供 HTTP 服务。即使设备尚未安装操作系统，也能通过浏览器访问救援页面。
+Web Rescue 是 U-Boot 固件内置的 UEFI 应用，在 Linux 启动前独立提供 HTTP 服务。即使设备没有系统盘，也能通过浏览器访问救援页面。另一条启动路径使用 [EFI 加载器](docs/firmware.md#efi-recovery)，需要恢复时从 R 槽启动 Linux 恢复系统。
 
-默认固件仅提供**只读诊断**，可识别系统盘缺失、读取失败或安装中断等情况。若已为设备配置[救援固件](docs/firmware.md#offline-installation-and-browser-repair)，还可凭设备授权码上传已签名的系统包。
+默认的 Web Rescue 仅提供**只读诊断**，可识别系统盘缺失、读取失败或安装中断等情况。若已为设备配置[救援固件](docs/firmware.md#offline-installation-and-browser-repair)，还可凭设备授权码上传已签名的系统包。
 
-- **系统恢复**　将镜像写入备用系统槽，保留设备标识和原有设置。
 - **系统安装**　在受支持的空白磁盘上安装 OpenLepus。若安装中断，可使用同一份系统包继续安装。
+- **系统恢复**　将镜像写入备用系统槽，保留设备标识和原有设置。
 
 ### 设备控制面
 
@@ -71,7 +75,7 @@ OpenLepus 将数据模型和业务规则与平台接口分离，供浏览器、L
 
 **网络配置校验**　浏览器与设备控制面共用[配置模型和校验规则](libs/model/settings.mbt)。浏览器在提交前检测 LAN 地址与 DHCP 地址池的冲突。控制面在应用配置前执行相同的校验，并检查现有 DHCP 租约是否已占用该地址。
 
-**系统更新与救援**　浏览器、Linux 更新服务和 UEFI Web Rescue 共用[系统包解析器](libs/model/rescue/stream.mbt)。浏览器读取并展示版本信息，设备端负责签名验证、分块校验和镜像写入。
+**系统更新与救援**　使用 U-Boot 时，浏览器、Linux 更新服务和 Web Rescue 共用 [`.olup` 系统包解析器](libs/model/rescue/stream.mbt)。浏览器展示版本信息，设备验证清单签名后逐块校验并写入镜像。使用 EFI 加载器时，Linux 先验证完整的 `.olst` 系统包再写入。
 
 **配置变更预演（规划中）**　浏览器与控制面将按相同规则生成变更计划。浏览器依据配置草稿和设备状态快照在本地预演，不修改设备配置。对于 LAN 地址变更，预演结果包括新的管理地址和可能需要重启的服务。控制面收到配置后，依据设备的最新状态重新计算变更计划。
 

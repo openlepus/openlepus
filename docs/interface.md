@@ -2,6 +2,12 @@
 
 The local browser is the operator's console, including before Linux starts. On a phone, an operator should be able to check the network, try a change and recover access with one hand. The same tasks must work with a keyboard on a wide screen.
 
+## Service changes
+
+Check actual device behavior first. Compare live values with an independent observation. Distinguish missing readings from zero, stale data from current state, and command acceptance from completion. Reconnect from a snapshot and check that the browser never resends a change.
+
+Use the existing views for basic readings and outcomes. Keep setup, trial confirmation and recovery accessible. Review navigation, mobile adaptation, charts and interaction together in a dedicated design pass. Keep the layout criteria below as design targets.
+
 ## Information hierarchy
 
 1. **Network first.** Lead with the freshness of the management feed, WAN download and upload rates, gateway response and local management address. Label the observation precisely. A gateway reply says nothing about public internet access.

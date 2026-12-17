@@ -199,8 +199,8 @@ pub fn Client::disconnected(
   if self.watching {
     (self.emit)(History(None))
   }
-  // An older slot may reject the optional watch. Reconnect to the regular
-  // topics and leave history unavailable until the page is reloaded.
+  // Replaying a rejected watch on every reconnect would also interrupt
+  // regular snapshots. Suspend only history until page reload.
   if invalid_command && self.watch_pending {
     self.history_disabled = true
     self.watching = false

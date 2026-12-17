@@ -1,5 +1,5 @@
 ///|
-test "boot roles preserve legacy slot names and never accept a third write target" {
+test "boot roles preserve the defined slot names and never accept a third write target" {
   for
     (slot, name) in [
       (@model.BootSlot::System(A), "A"),
@@ -27,27 +27,18 @@ test "boot roles preserve legacy slot names and never accept a third write targe
 }
 
 ///|
-test "network snapshots from before health reporting remain readable" {
-  let port : Json = { "address": "10.42.0.1/24", "rx": "10", "tx": "15" }
-  let previous : Json = {
+test "a network snapshot keeps missing controller and health observations distinct" {
+  let status : @model.NetworkSample = @json.from_json({
     "slot": "R",
     "release": "lab",
     "trial": false,
-    "wan": port,
-    "lan": port,
+    "wan": { "address": "192.0.2.2/24", "rx": "15", "tx": "10" },
+    "lan": { "address": "10.42.0.1/24", "rx": "10", "tx": "15" },
     "online": true,
     "leases": [],
-    "settings": {
-      "wan": "192.0.2.2",
-      "gateway": "192.0.2.1",
-      "lan": "10.42.0.1",
-      "first": "10.42.0.100",
-      "last": "10.42.0.150",
-      "allow_http": true,
-    },
+    "settings": @json.to_json(@model.Settings::initial()),
     "deadline": 0,
-  }
-  let status : @model.NetworkSample = @json.from_json(previous)
+  })
   assert_eq(status.controller, None)
   assert_eq(status.storage, None)
   assert_eq(status.evidence, None)

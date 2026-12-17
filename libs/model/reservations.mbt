@@ -11,7 +11,7 @@ pub(all) struct AddressReservation {
 pub const MAX_RESERVATIONS = 32
 
 ///|
-/// A fallback provider can honor or retire previously confirmed entries.
+/// The reference profile can honor or retire confirmed entries.
 /// Only the native LAN service accepts new or modified reservations.
 pub fn Settings::retains_reservations(
   self : Settings,

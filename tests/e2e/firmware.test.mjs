@@ -30,7 +30,7 @@ test("the factory disk has its own login outside the portable system slot", asyn
 });
 
 // HTTP delivery, a device frame and the next selected slot are independent.
-function upgradeTrace(mark) {
+function slotTrace(mark) {
   let lastStage;
   return {
     onLine(line) {
@@ -80,7 +80,7 @@ test((direct ? "U-Boot " : "EFI ") + "isolated IPv4 routing and authenticated su
       execFileSync("cp",["--sparse=always",images+"/factory.img",dir+"/state.img"]);
       checkData = await seedData(dir);
     }
-    const trace = upgradeTrace(mark);
+    const trace = slotTrace(mark);
     const router = boot(t, dir, "router", [["wan","01:01"],["lan","02:01"]],undefined,
       {rescuePort, startup:true, onLine:trace.onLine});
     if (browserInstall) await recover(t,router,rescuePort,dir+"/state.img");
@@ -209,7 +209,7 @@ async function expectUpdatedSlot(router, trial) {
 }
 
 async function updateSystem(t, page, router, client, image, {mark, repair = false}) {
-  mark(repair ? "repair" : "upgrade");
+  mark(repair ? "repair" : "slot-trial");
   const version = value => page.waitForFunction(expected =>
     document.getElementById("release").textContent === expected, value, {timeout:60000});
   await version(repair ? "factory · R · 恢复模式" : "factory · A · 已确认");
@@ -384,7 +384,7 @@ if (!browserInstall && process.env.OPENLEPUS_RECOVERY) for (const action of reco
     const before = await deviceData(image);
     const slots = action==="repair" ? null : await systemSlots(image);
     const checkData = direct ? await seedData(dir) : null;
-    const trace = upgradeTrace(mark);
+    const trace = slotTrace(mark);
     const start = () => boot(t,dir,"router",[["wan","01:01"],["lan","02:01"]],undefined,{onLine:trace.onLine});
     const confirmed = direct ? /booti slot A trial=0/ : /selected slot A/;
     let router = start();

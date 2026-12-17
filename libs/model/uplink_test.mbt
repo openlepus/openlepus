@@ -1,9 +1,7 @@
 ///|
-test "legacy static plans remain readable while the selection persists independently of the lease" {
-  let previous =
-    #|{"wan":"192.0.2.2","wan_prefix":24,"gateway":"192.0.2.1","resolver":"203.0.113.53","lan":"10.42.0.1","lan_prefix":24,"first":"10.42.0.100","last":"10.42.0.150","allow_http":true}
-  let fixed = @model.Settings::decode(previous)
-  assert_eq(fixed, { ..@model.Settings::initial(), resolver: "203.0.113.53", })
+test "switching to DHCP preserves the saved static uplink independently of the lease" {
+  let fixed = { ..@model.Settings::initial(), resolver: "203.0.113.53", }
+  assert_eq(@model.Settings::decode(fixed.encode()), fixed)
   let static_link = fixed.initial_uplink()
   assert_eq(static_link.state, Static)
   assert_eq(static_link.at(100UL), static_link)
@@ -24,13 +22,6 @@ test "legacy static plans remain readable while the selection persists independe
     } noraise {
       _ => fail("invalid WAN mode")
     }
-  }
-  try
-    @model.Settings::decode(previous.replace(old="}", new=",\"other\":true}"))
-  catch {
-    _ => ()
-  } noraise {
-    _ => fail("unknown field accepted")
   }
 }
 

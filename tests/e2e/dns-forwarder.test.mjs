@@ -261,6 +261,9 @@ test("Linux DNS forwarding between isolated loopback peers", {timeout:30000}, as
   negative({code:3, authority:soa(30)});
   await udp.expect(missing, {code:3, authority:soa(2)});
   await withoutForwarding(query("missing.example", AAAA), {code:3, authority:soa(2)});
+  // RFC 2308 §5. NXDOMAIN applies to the whole name. An independent
+  // TCP client must get its own question and ID from the shared cache.
+  await withoutForwarding(query("MiSSing.example", AAAA), {code:3, authority:soa(2)}, tcp);
   for (let i = 0; i < 2; i++) {
     const zero = query("volatile.example");
     udp.send(zero);

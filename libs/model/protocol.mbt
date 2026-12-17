@@ -124,7 +124,7 @@ pub(all) struct NetworkSample {
   slot : BootSlot?
   trial : Bool
   wan : PortStatus
-  /// Live WAN information. Absent in older static-only snapshots.
+  /// Live WAN information when available.
   uplink : Uplink?
   lan : PortStatus
   traffic : WanRate?
@@ -134,7 +134,7 @@ pub(all) struct NetworkSample {
   leases : Array[Lease]
   /// The Linux MoonBit worker publishes pool capacity separately from clients.
   dhcp : DhcpStatus?
-  /// Absent on older snapshots and providers without DNS measurements.
+  /// Absent when the service has no DNS measurements.
   dns : DnsStatus?
   settings : Settings
   /// Factory address to return to until the first wired plan is confirmed.

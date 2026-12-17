@@ -151,30 +151,28 @@ test "moving the pool cannot free a management address held by a client" {
 }
 
 ///|
-test "upgrade only complete legacy plans and reject ambiguous extensions" {
-  let legacy =
-    #|{"wan":"192.0.2.3","gateway":"192.0.2.5","lan":"10.42.7.9","first":"10.42.7.10","last":"10.42.7.11","allow_http":false}
-  let plan = @model.Settings::decode(legacy)
-  assert_eq(
-    (plan.wan_prefix, plan.lan_prefix, plan.resolver),
-    (24, 24, plan.gateway),
-  )
-  assert_eq(plan.lan, "10.42.7.9")
-  assert_eq(plan.allow_http, false)
-  assert_eq(plan.problem(), None)
-  assert_eq(@model.Settings::decode(plan.encode()), plan)
-  for
-    extra in [
-      "\"wan_prefix\":26", "\"resolver\":\"192.0.2.1\"", "\"lan_prefix\":24,\"wan_prefix\":24,\"unknown\":false",
-      "\"lan_prefix\":24,\"wan_prefix\":24.5,\"resolver\":\"192.0.2.1\"", "\"lan_prefix\":24,\"wan_prefix\":\"24\",\"resolver\":\"192.0.2.1\"",
-      "\"wan_prefix\":24,\"wan_prefix\":23,\"lan_prefix\":24,\"resolver\":\"192.0.2.1\"",
-    ] {
-    try
-      @model.Settings::decode(legacy.replace(old="}", new="," + extra + "}"))
-    catch {
+test "a wired plan requires every field except reservations" {
+  fn reject(text : String) -> Unit raise {
+    try @model.Settings::decode(text) catch {
       _ => ()
     } noraise {
       _ => fail("invalid IPv4 plan accepted")
     }
   }
+  let plan = routed_plan().encode()
+  guard @json.parse(plan) is Object(fields) else { fail("expected a plan") }
+  for key in fields.keys() {
+    let incomplete = fields.copy()
+    incomplete.remove(key)
+    reject(Json::object(incomplete).stringify())
+  }
+  reject(plan.replace(old="}", new=",\"wan_prefix\":25}"))
+  for prefix in [Json::number(24.5), Json::string("24")] {
+    fields["wan_prefix"] = prefix
+    reject(Json::object(fields).stringify())
+  }
+  for key in ["wan_mode", "wan_prefix", "lan_prefix", "resolver"] {
+    fields.remove(key)
+  }
+  reject(Json::object(fields).stringify())
 }

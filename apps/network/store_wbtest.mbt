@@ -1,20 +1,14 @@
 ///|
-async test "legacy settings survive an expired IPv4 trial until the entire new plan is confirmed" {
-  let root = @fs.tmpdir(prefix="openlepus-upgrade")
+async test "a saved static plan survives an expired IPv4 trial until a new plan is confirmed" {
+  let root = @fs.tmpdir(prefix="openlepus-trial")
   defer @fs.remove(root, recursive=true)
   let store = { ..wired_store, root, }
-  let legacy =
-    #|{"wan":"192.0.2.7","gateway":"192.0.2.6","lan":"10.42.3.1","first":"10.42.3.110","last":"10.42.3.140","allow_http":true}
-  @fs.write_text(store.path(), legacy)
-  assert_false(wired_owner(store, recovery=false).setup)
-  guard store.read() is (Some(confirmed), false) else {
-    fail("lost previous plan")
-  }
-  assert_eq(confirmed.port(Wan).cidr(), "192.0.2.7/24")
-  assert_eq(confirmed.port(Lan).cidr(), "10.42.3.1/24")
-  assert_eq(confirmed.resolver, "192.0.2.6")
-  let owner = Persistence::new(store, confirmed, false)
-  let candidate = alternative_settings()
+  let confirmed = alternative_settings()
+  @fs.write_text(store.path(), confirmed.encode())
+  let owner = wired_owner(store, recovery=false)
+  assert_false(owner.setup)
+  assert_eq(owner.trial.status(), (confirmed, 0))
+  let candidate = @model.Settings::initial()
   let applied = []
   owner.begin(candidate, uptime())
   assert_eq(
@@ -23,7 +17,7 @@ async test "legacy settings survive an expired IPv4 trial until the entire new p
   )
   assert_eq(applied, [confirmed])
   assert_eq(owner.trial.status(), (confirmed, 0))
-  assert_eq(@fs.read_text(store.path()), legacy)
+  assert_eq(@fs.read_text(store.path()), confirmed.encode())
   owner.begin(candidate, uptime() + @model.NETWORK_TRIAL_SECONDS)
   assert_eq(
     owner.advance(confirm=(_, _, _) => true, apply=_ => {
@@ -184,19 +178,28 @@ async test "radio recovery keeps private settings and retries disk work without 
 }
 
 ///|
-async test "upgrades skip setup for saved defaults, custom plans and wireless-only settings" {
-  let root = @fs.tmpdir(prefix="openlepus-existing")
+async test "saved defaults, custom plans and wireless-only settings skip first setup" {
+  let root = @fs.tmpdir(prefix="openlepus-configured")
   defer @fs.remove(root, recursive=true)
   let store = { ..wired_store, root, }
   let radio = { ..wireless_store, root, }
   let defaults = @model.Settings::initial()
+  let wifi : @model.WirelessSettings = {
+    enabled: true,
+    ssid: "home",
+    password: "test-only",
+  }
   for suffix in ["", ".prev"] {
     for value in [defaults, alternative_settings()] {
       @fs.write_text(store.path() + suffix, value.encode())
-      assert_false(wired_owner(store, recovery=false).setup)
+      let owner = wired_owner(store, recovery=false)
+      assert_false(owner.setup)
+      assert_eq(owner.trial.status(), (value, 0))
       store.reset()
     }
-    // A filename is sufficient. This is deliberately not a Wi-Fi record.
+    @fs.write_text(radio.path() + suffix, wifi.encode())
+    assert_false(wired_owner(store, recovery=false).setup)
+    // The wired owner must not need to read wireless credentials.
     @fs.write_text(radio.path() + suffix, "unreadable")
     assert_false(wired_owner(store, recovery=false).setup)
     @fs.write_text(store.path() + ".setup", "")

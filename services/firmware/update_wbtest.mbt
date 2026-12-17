@@ -15,7 +15,7 @@ test "update format rejects a different board, missing bytes and bad sizes" {
 }
 
 ///|
-async test "legacy staging separates a fragmented signature from the exact payload" {
+async test "EFI staging separates a fragmented signature from the exact payload" {
   let dir = @fs.tmpdir(prefix="openlepus-staging")
   defer @fs.remove(dir, recursive=true)
   let path = dir + "/payload"

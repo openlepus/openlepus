@@ -29,7 +29,7 @@ This is a writer profile within v0. The reader must still handle every valid v0 
 
 ### Executables and roles
 
-The disk proof needs only a small static executable. For router measurements, use a fixed multi-call fixture until production services are available. Store one ordinary ARM64 ELF per service family and start each independently supervised role in its own process. The following paths describe the experimental profile. The current wired image still starts `/network` and `/router` and runs dnsmasq for DHCP and DNS.
+The disk proof needs only a small static executable. For router measurements, use a fixed multi-call fixture until production services are available. Store one ordinary ARM64 ELF per service family and start each independently supervised role in its own process. The following paths describe the experimental profile. The default wired development image starts `/network` and `/router` and uses dnsmasq as the DHCP and DNS reference. The [shared service experiment](service-management.md#shared-service-executable-with-real-lan-dhcp) runs the OpenLepus workers.
 
 | Executable | First argument | Process owner and lifetime |
 | --- | --- | --- |

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import test from "node:test";
 import { ACK, NAK, REQUEST, client, openDhcp } from "./dhcp-client.mjs";
+import { initialWired } from "./wired-settings.mjs";
 import { A, TXT, answer, query, rr } from "./dns-wire.mjs";
 import { runFirmware } from "./rescue-guest.mjs";
 import { boot, firmware, servicesProfile } from "./router-lab.mjs";
@@ -42,8 +43,7 @@ test("Web Rescue keeps its volatile leases separate from the returning Linux own
   const stateImage = dir + "/state.img";
   const digest = async () => createHash("sha256").update(await readFile(stateImage)).digest("hex");
   const settings = {
-    wan_mode:"Static", wan:"192.0.2.2", wan_prefix:24, gateway:"192.0.2.1", resolver:"192.0.2.1",
-    lan:"10.42.0.1", lan_prefix:24, first:"10.42.0.100", last:"10.42.0.103", allow_http:true,
+    ...initialWired, last:"10.42.0.103",
     reservations:[{mac:reserved.mac.toString("hex").match(/../g).join(":"), address:"10.42.0.103"}],
   };
   await mkdir(dir + "/seed");

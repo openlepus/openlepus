@@ -211,10 +211,9 @@ test("wired IPv4 drafts validate locally and survive live lease changes", async 
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       };
       await page.locator("#wired-toggle").click();
-      // The initial fixture is a six-field settings record from an older image.
       assert.equal(await field("wan-prefix").inputValue(), "24");
       assert.equal(await field("lan-prefix").inputValue(), "24");
-      assert.equal(await field("resolver").inputValue(), network.settings.gateway);
+      assert.equal(await field("resolver").inputValue(), network.settings.resolver);
       for (const [width, colorScheme] of [[320,"dark"], [1024,"light"]]) {
         await page.setViewportSize({width,height:844});
         await page.emulateMedia({colorScheme});
@@ -276,8 +275,7 @@ test("WAN leases expire on device time without replacing a wired draft", async t
       }
       await mode.uncheck();
       assert.equal(await resolver.inputValue(), "192.0.2.9");
-      Object.assign(network.settings, {wan_mode:"Dhcp", wan_prefix:24, lan_prefix:24,
-        resolver:"192.0.2.1"});
+      network.settings.wan_mode = "Dhcp";
       network.uplink = {state:"Waiting"};
       network.wan.address = "";
       tick(101);
@@ -339,7 +337,7 @@ test("network observations use the device clocks and preserve unknown results", 
       const lifetime = () => page.locator("#leases li :last-child").allTextContents();
       assert.equal(await content("internet"), en ? "Internet access unverified" : "公网连通性未验证");
       assert.equal(await content("lease-count"), "0");
-      network.online = false; // The legacy flag cannot override a timed ping.
+      network.online = false; // An undated flag cannot override a timed ping.
       evidence.wired_dhcp_epoch = "2000000000";
       network.leases = ["1999999999","0","2000000003"].map((expires, i) => ({
         name:"device-"+i, address:"10.42.0.10"+i, mac:i ? "02:00:00:00:02:0"+i : mac, expires,
@@ -450,7 +448,7 @@ test("DNS distinguishes local checks, upstream results and missing counters", as
     const missing = en ? "Readings unavailable" : "观测数据不可用";
     const ready = en ? "Local service ready" : "本地服务就绪";
     const unknown = en ? "No recent upstream result" : "暂无近期上游结果";
-    assert(await page.locator("#dns").isHidden(), "legacy snapshot");
+    assert(await page.locator("#dns").isHidden(), "no DNS measurements");
     network.dns = {};
     push();
     await check("wired-local", missing);
@@ -549,8 +547,7 @@ test("DNS distinguishes local checks, upstream results and missing counters", as
     await check("wired-upstream", unknown);
 
     // The WAN lease can expire before the next worker report.
-    Object.assign(network.settings, {wan_mode:"Dhcp", wan_prefix:24, lan_prefix:24,
-      resolver:"192.0.2.1"});
+    network.settings.wan_mode = "Dhcp";
     network.uplink = {state:"Bound", address:{address:"192.0.2.2", prefix:24},
       gateway:"192.0.2.1", resolver:"203.0.113.54", expires_at:"107"};
     Object.assign(network.dns.wired, {queries:"1", forwarded:"1", upstream:"Answer", upstream_at:"106"});
@@ -802,7 +799,7 @@ test("a live connection can carry stale controller readings", async t => {
       network.online = true;
       network.evidence.gateway_ping.result = "Reply";
       network.deadline = 108;
-      // A legacy trial can convey a countdown but cannot authorize a save.
+      // A deadline without a trial ID cannot authorize a save.
       push();
       await remaining.filter({hasText:/^7 /}).waitFor();
       assert(await page.locator("#confirm").isDisabled());

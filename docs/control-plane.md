@@ -37,21 +37,23 @@ Wired and wireless changes have independent [30-second windows](../libs/model/se
 
 ### Wired IPv4 changes
 
-On an unconfigured device the [network owner](../apps/network/board.mbt) advertises the original LAN address in the optional `setup_lan` field. Older snapshots omit it. The [setup prompt](../apps/dashboard/setup.mbt) opens the wired editor and follows its existing trial, including the confirmation ID and device deadline. No browser flag or new credential is part of the feed.
+On an unconfigured device the [network owner](../apps/network/board.mbt) advertises the original LAN address in the optional `setup_lan` field. The [setup prompt](../apps/dashboard/setup.mbt) opens the wired editor and follows its existing trial, including the confirmation ID and device deadline. No browser flag or new credential is part of the feed.
 
 The first confirmed save can use the original defaults. A temporary `settings.setup` marker distinguishes a backup of those defaults from an intentional save if the first write is interrupted. The owner removes the marker on completion and a factory reset clears it. Recovery mode suppresses setup.
 
-An existing wired record counts as configured, even if it holds the defaults. Without an interrupted first save, a wireless record alone also counts as configured on boot. This preserves the experience of older devices. Saving wireless settings first and rebooting therefore skips the prompt. The wired editor remains available.
+A confirmed wired record counts as configured, even if it holds the defaults. Unless the first wired save was interrupted, saving wireless settings first and rebooting also skips the prompt. The wired editor remains available.
 
 The board assigns the WAN and LAN ports. The [settings model](../libs/model/settings.mbt) pairs each IPv4 address with a prefix length. The browser and the service check the candidate against the connected subnets and DHCP leases. The gateway must be another usable address on the WAN. The LAN pool must fit its subnet and exclude the management address. A board that reserves a wireless subnet keeps it reserved while the AP is disabled.
 
 The [wired controller](../apps/network/wired.mbt) applies the WAN mode, LAN address, forwarding policy, DHCP range, DNS settings and HTTPS listener as one trial. The LAN advertises the router as gateway and DNS server. Reconnect at the proposed management address to confirm. Failure or expiry restores the previous plan, including the old management listener.
 
-Six- and nine-field records load as static WAN configurations. Six-field records use the original /24 prefixes and the saved gateway as the upstream resolver. The next confirmed save includes both prefix lengths, the resolver and `wan_mode`. A partially specified record is invalid. Images that expect exactly six or nine fields cannot read the new ten-field record.
+The dashboard, controller and storage use the same complete wired plan. It includes `wan_mode`, both addresses and prefix lengths, gateway, resolver, both pool bounds and `allow_http`. Only `reservations` is optional. Missing or unknown fields invalidate the plan.
 
 ### LAN lease observations
 
-The Linux worker owns lease decisions even with no browser connected. The manager's [lease source](../services/router/lease_source.mbt) watches the public table and the identity of its writer. A combined dnsmasq publishes under the DNS worker identity. A separate DHCP worker has its own identity. The MoonBit worker also publishes storage health.
+The Linux worker owns lease decisions even with no browser connected. In the [board design](architecture.md), the OpenLepus DHCP server starts with an empty lease table on first installation and restores its own durable leases after a restart. It does not import leases from another server or switch back to dnsmasq.
+
+The manager's [lease source](../services/router/lease_source.mbt) watches the public table and the identity of its writer. In the current default image, dnsmasq publishes under the DNS worker identity. In the [native profile](service-providers.md), the OpenLepus DHCP worker has its own identity and also publishes storage health.
 
 The manager assigns each observed owner a local generation for [dashboard delivery](reactivity.md). A disconnected client may still have a valid lease. A retained table alone cannot establish worker health. The controller continues checking services and enforcing trial deadlines independently. The write gate checks current lease data separately from the display cache.
 

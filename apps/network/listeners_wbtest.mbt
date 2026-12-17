@@ -55,7 +55,7 @@ test "DNS-only dnsmasq cannot serve or publish leases from either native pool" {
 }
 
 ///|
-test "fallback retains confirmed reservations only on the wired DHCP role" {
+test "reference DHCP arguments scope reservations to the wired LAN" {
   let base = alternative_settings()
   let preserved = {
     ..base,

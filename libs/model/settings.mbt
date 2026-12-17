@@ -141,7 +141,7 @@ pub fn Settings::lease_conflict(
 }
 
 ///|
-/// Keep the existing ten-field format for plans without fixed addresses.
+/// Omit reservations when no addresses are fixed.
 pub impl @json.ToJson for Settings with fn to_json(self) {
   let fields : Map[String, Json] = {
     "wan_mode": @json.to_json(self.wan_mode),
@@ -162,16 +162,18 @@ pub impl @json.ToJson for Settings with fn to_json(self) {
 }
 
 ///|
-/// Upgrade a complete six-field record as a unit. The same decoder handles
-/// previous snapshots, submitted changes and saved records. Never silently
-/// fill in missing fields on a partially written explicit plan.
+/// Saved plans, submitted changes and snapshots require the same fields.
 pub impl @json.FromJson for Settings with fn from_json(data, path) {
   guard data is Object(fields) &&
     fields
     is {
+      "wan_mode": mode,
       "wan": String(wan),
+      "wan_prefix": upstream,
       "gateway": String(gateway),
+      "resolver": String(resolver),
       "lan": String(lan),
+      "lan_prefix": downstream,
       "first": String(first),
       "last": String(last),
       "allow_http": allow,
@@ -179,58 +181,25 @@ pub impl @json.FromJson for Settings with fn from_json(data, path) {
     } else {
     raise path.error("invalid settings fields")
   }
-  let allow_http : Bool = @json.from_json(
-    allow,
-    path=path.add_key("allow_http"),
-  )
   let reservations : Array[AddressReservation] = match
     fields.get("reservations") {
-    None => []
+    None if fields.length() == 10 => []
     Some(items) if fields.length() == 11 =>
       @json.from_json(items, path=path.add_key("reservations"))
-    Some(_) => raise path.error("incomplete reservation plan")
-  }
-  let wan_mode : WanMode = match (fields.length(), fields.get("wan_mode")) {
-    (6 | 9, None) => Static
-    (10 | 11, Some(mode)) =>
-      @json.from_json(mode, path=path.add_key("wan_mode"))
-    _ => raise path.error("invalid WAN mode")
-  }
-  guard fields.length() != 11 || fields.contains("reservations") else {
-    raise path.error("unexpected setting")
-  }
-  let (wan_prefix, lan_prefix, resolver) = match (fields.length(), fields) {
-    (6, _) => (24, 24, gateway)
-    (
-      9
-      | 10
-      | 11,
-      {
-        "wan_prefix": upstream,
-        "lan_prefix": downstream,
-        "resolver": String(dns),
-        ..
-      },
-    ) =>
-      (
-        @json.from_json(upstream, path=path.add_key("wan_prefix")),
-        @json.from_json(downstream, path=path.add_key("lan_prefix")),
-        dns,
-      )
-    _ => raise path.error("incomplete IPv4 plan")
+    _ => raise path.error("unexpected setting")
   }
   {
-    wan_mode,
+    wan_mode: @json.from_json(mode, path=path.add_key("wan_mode")),
     wan,
-    wan_prefix,
+    wan_prefix: @json.from_json(upstream, path=path.add_key("wan_prefix")),
     gateway,
     resolver,
     lan,
-    lan_prefix,
+    lan_prefix: @json.from_json(downstream, path=path.add_key("lan_prefix")),
     first,
     last,
     reservations,
-    allow_http,
+    allow_http: @json.from_json(allow, path=path.add_key("allow_http")),
   }
 }
 
