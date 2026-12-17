@@ -186,6 +186,8 @@ Use strings and arrays for interpolated arguments and keep secrets out of stage 
 
 The [workspace](../moon.work) selects six modules. LLVM and Wasm-GC share the model. A target-specific build skips modules that do not support that target. The firmware builds its own workspaces as described in [Firmware](firmware.md).
 
+The [LepusFS writer tests](testing.md#lepusfs-disk-and-root-boot) need `getfattr` and `xz`. On Ubuntu, install `attr` and `xz-utils`.
+
 ```sh
 moon fmt --check
 moon fmt --check tools/*.mbtx
