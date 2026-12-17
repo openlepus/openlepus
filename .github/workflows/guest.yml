@@ -29,7 +29,7 @@ env:
 jobs:
   plan:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
       suites: ${{ steps.plan.outputs.suites }}
@@ -47,10 +47,10 @@ jobs:
           if dpkg-query -W clang-18 lld-18 llvm-18 libc6 > "$RUNNER_TEMP/kernel-tools"; then
             echo "digest=$(sha256sum "$RUNNER_TEMP/kernel-tools" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           fi
-      - name: Restore the kernel tools for the shared build
+      - name: Share the exact kernel outputs across suites
         if: steps.tools.outputs.digest != ''
         id: kernel
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: &kernel-key linux-virt-v1-ubuntu24-${{ runner.arch }}-${{ steps.tools.outputs.digest }}-${{ hashFiles('tools/host.mbtx', 'platform/boards/virt/linux.config') }}
           path: &kernel-path |
@@ -62,7 +62,7 @@ jobs:
         env:
           COMPARE: ${{ inputs.compare_qemu || false }}
           FULL: ${{ inputs.full_trials || inputs.clean_kernel || false }}
-          KERNEL_HIT: ${{ steps.kernel.outputs.cache-hit }}
+          TOOLCHAIN: ${{ steps.tools.outputs.digest }}
         run: |
           mode=quick
           if [[ "$COMPARE" == true ]] || { [[ "$GITHUB_EVENT_NAME" == pull_request ]] && ! git diff --quiet -G 'qemu-system-arm_' HEAD^ HEAD -- tools/qemu.sha256; }; then
@@ -80,8 +80,8 @@ jobs:
                  .github/actions/setup-moonbit .github/workflows/guest.yml; }; then
             extended_efi=true
           fi
-          # Build Linux only once on a cold cache. Standalone Rescue never needs it.
-          if [[ "$KERNEL_HIT" != true ]]; then
+          # Only a clean build or an unidentified toolchain needs the serial fallback.
+          if [[ -z "$TOOLCHAIN" ]]; then
             suites='["all","rescue"]'
           elif [[ "$extended_efi" == true ]]; then
             suites='["network","services","dhcp","dns","layouts","supervision","efi","boot","media","install","rescue"]'
@@ -96,7 +96,7 @@ jobs:
       # pages can be shared, never an archive, a key or a provisioned disk.
       - name: Identify ARM64 userspace inputs
         id: sources
-        if: steps.kernel.outputs.cache-hit == 'true'
+        if: steps.tools.outputs.digest != ''
         shell: bash
         run: |
           source_hash=$(git ls-tree -r HEAD -- apps assets libs services platform moon.work \
@@ -123,9 +123,29 @@ jobs:
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/initramfs.list
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/shared.list
       - uses: ./.github/actions/setup-moonbit
-        if: &build-userspace steps.sources.outputs.key != '' && steps.userspace.outputs.cache-hit != 'true'
+        if: steps.tools.outputs.digest != '' && (steps.kernel.outputs.cache-hit != 'true' || steps.userspace.outputs.cache-hit != 'true')
+      - name: Build Linux once before starting independent suites
+        if: steps.tools.outputs.digest != '' && steps.kernel.outputs.cache-hit != 'true'
+        run: &build-kernel |
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends bc bison flex libelf-dev libssl-dev
+          dpkg-query -W clang-18 lld-18 llvm-18 libc6 | cmp - "$RUNNER_TEMP/kernel-tools"
+          PATH="/usr/lib/llvm-18/bin:$PATH" JOBS=$(nproc) moon run tools/host.mbtx -- kernel
+          echo "Linux build including source preparation took ${SECONDS}s." >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify kernel outputs before sharing them
+        if: steps.tools.outputs.digest != ''
+        env: &kernel-status
+          CACHE_RESULT: ${{ inputs.clean_kernel && 'bypass' || steps.kernel.outputs.cache-hit == 'true' && 'hit' || 'miss' }}
+        run: &verify-kernel |
+          cd "$OPENLEPUS_BUILD_DIR/kernel/out"
+          test -s arch/arm64/boot/Image
+          test -x usr/gen_init_cpio
+          test -s .config
+          echo "Kernel cache $CACHE_RESULT" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo >> "$GITHUB_STEP_SUMMARY"
+          sha256sum arch/arm64/boot/Image usr/gen_init_cpio .config | sed 's/^/    /' | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Cross-compile the shared userspace once
-        if: *build-userspace
+        if: steps.sources.outputs.key != '' && steps.userspace.outputs.cache-hit != 'true'
         run: PATH="/usr/lib/llvm-18/bin:$PATH" moon run tools/arm64.mbtx -- "$(command -v moon)" guest
 
   guest:
@@ -139,10 +159,8 @@ jobs:
       MODE: ${{ needs.plan.outputs.mode }}
       EXTENDED_EFI: ${{ needs.plan.outputs.extended_efi }}
     runs-on: ubuntu-24.04
-    # The cold-cache job builds Linux and runs all the isolated suites,
-    # including four builds per Web Rescue profile and the WAN lease
-    # cycles with both DHCP and DNS implementations.
-    timeout-minutes: ${{ matrix.suite == 'all' && 95 || 45 }}
+    # A clean build runs every Linux suite in sequence without the kernel cache.
+    timeout-minutes: ${{ matrix.suite == 'all' && 180 || 45 }}
     defaults:
       run:
         shell: bash
@@ -201,23 +219,11 @@ jobs:
           path: *kernel-path
       - name: Build Linux from verified sources
         if: matrix.suite != 'rescue' && steps.kernel.outputs.cache-hit != 'true'
-        run: |
-          sudo apt-get -o Acquire::Retries=3 update -qq
-          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends bc bison flex libelf-dev libssl-dev
-          JOBS=$(nproc) moon run tools/host.mbtx -- kernel
-          echo "Linux build including source preparation took ${SECONDS}s." >> "$GITHUB_STEP_SUMMARY"
+        run: *build-kernel
       - name: Verify kernel outputs
         if: matrix.suite != 'rescue'
-        env:
-          CACHE_RESULT: ${{ inputs.clean_kernel && 'bypass' || steps.kernel.outputs.cache-hit == 'true' && 'hit' || 'miss' }}
-        run: |
-          cd "$OPENLEPUS_BUILD_DIR/kernel/out"
-          test -s arch/arm64/boot/Image
-          test -x usr/gen_init_cpio
-          test -s .config
-          echo "Kernel cache $CACHE_RESULT" | tee -a "$GITHUB_STEP_SUMMARY"
-          echo >> "$GITHUB_STEP_SUMMARY"
-          sha256sum arch/arm64/boot/Image usr/gen_init_cpio .config | sed 's/^/    /' | tee -a "$GITHUB_STEP_SUMMARY"
+        env: *kernel-status
+        run: *verify-kernel
       - name: Restore the shared userspace
         id: userspace
         if: matrix.suite != 'rescue' && needs.plan.outputs.userspace != '' && steps.tools.outputs.digest == needs.plan.outputs.toolchain

@@ -114,13 +114,13 @@ When a change needs the normal windows before merge, dispatch [ARM64 system](../
 
 ### ARM64 suites
 
-The workflow checks the exact kernel cache key before scheduling the suites. With a hit, the preparation job builds or restores the shared programs and pages. Independent runners package their own archives and generate their own credentials. On a miss or a clean kernel run, `all` builds Linux once and runs the dependent suites in sequence. Standalone Rescue runs independently.
+The preparation job restores or builds the kernel, shared programs and pages once, even on a cold cache. Independent runners package their own archives and generate their own credentials. An explicit clean kernel run or an unidentified toolchain selects `all`, which builds Linux once and runs the dependent suites in sequence. Standalone Rescue has its own job.
 
 | Suite | Responsibility |
 | --- | --- |
 | `network` | Guest restarts, wired and radio management, network trials and [startup measurements](testing.md#router-startup) |
-| `services` | Repeat the [LAN service cases](testing.md#compare-lan-roles) with independent DHCP and DNS workers on the same shared Linux programs |
-| `layouts` | Build the [Linux launch controls](testing.md#compare-linux-service-layouts) and compare process isolation, trial rollback and WAN callbacks with combined dnsmasq |
+| `services`, `dhcp`, `dns` | Repeat the [LAN service cases](testing.md#compare-lan-roles) across the DHCP and DNS providers on the same shared Linux programs |
+| `layouts`, `supervision` | Build the [Linux launch controls](testing.md#compare-linux-service-layouts) and compare process isolation, trial rollback and WAN callbacks with combined dnsmasq |
 | `efi` | Pre-boot HTTP bounds, EFI startup, signed updates, rollback and recovery slot R. Manual runs and pull requests affecting this path run the extended suite. Other runs include the HTTP probe and EFI startup in `network`. |
 | `boot` | U-Boot startup and media selection, embedded diagnostics, standard updates, rollback and reset |
 | `media` | Offline installation and repair on disposable disks |
