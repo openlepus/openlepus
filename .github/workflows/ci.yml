@@ -40,7 +40,7 @@ jobs:
               *) system=true ;;
             esac
             case "$path" in
-              .github/workflows/sha256.yml|platform/uboot/sha256.patch|tests/sha256/*|tools/rescue.sh|tools/uboot.sha256)
+              .github/workflows/sha256.yml|platform/uboot/sha256.patch|tests/sha256/*|tools/lib/uboot.sh|tools/rescue.sh|tools/uboot.sha256)
                 hashes=true ;;
             esac
           done < "$RUNNER_TEMP/paths"

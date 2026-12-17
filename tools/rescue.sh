@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . tools/lib/build-dir.sh
+. tools/lib/uboot.sh
 root=$PWD
 target=rescue
 case ${1:-} in
@@ -44,7 +45,6 @@ case "$probe:$metrics" in
   *) echo "Expected 0 or 1 for OPENLEPUS_RESCUE_PROBE and OPENLEPUS_RESCUE_METRICS" >&2; exit 2 ;;
 esac
 image=$target
-export CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}
 cache=$build_dir/rescue-cache
 mkdir -p "$cache"
 out=$(mktemp -d "$build_dir/rescue-build.XXXXXXXX")
@@ -60,17 +60,9 @@ if [[ $dns == 1 ]]; then image+=-dns; fi
 if [[ $metrics == 1 ]]; then image+=-metrics; fi
 moon run tools/efi.mbtx -- payload "$out" "$target"
 patch -d "$out/u-boot" -p1 < platform/uboot/rescue.patch
+patch -d "$out/u-boot" -p1 --fuzz=0 < platform/uboot/llvm.patch
 cd "$out/u-boot"
-build=(make -s)
-# Only the U-Boot C compiler uses this cache. The EFI payload, provisioning
-# step, assembly that embeds the payload and final links run on every build.
-if [[ -n ${OPENLEPUS_UBOOT_CCACHE:-} ]]; then
-  export CCACHE_DIR=$OPENLEPUS_UBOOT_CCACHE CCACHE_BASEDIR=$PWD
-  export CCACHE_COMPILERCHECK=content
-  # Each build has a different temporary directory. Keep DWARF paths stable.
-  build+=("CC=$root/tools/uboot-cc.sh" "KCFLAGS=-fdebug-prefix-map=$PWD=.")
-fi
-"${build[@]}" qemu_arm64_defconfig
+uboot_make qemu_arm64_defconfig
 if [[ $target == direct || $target == recovery ]]; then
   # The default Mbed TLS path bypasses U-Boot's ARMv8 SHA-256 transform.
   # Keep the unrolled C implementation for CPUs without SHA2 instructions.
@@ -83,8 +75,9 @@ if [[ $target == direct || $target == recovery ]]; then
 else
   scripts/config --set-str BOOTCOMMAND 'bootefi rescue' --set-val BOOTDELAY 0
 fi
-"${build[@]}" olddefconfig
-"${build[@]}" -j"${JOBS:-4}"
+uboot_make olddefconfig
+# The default target also requests S-records, which LLVM 18 cannot emit.
+uboot_make -j"${JOBS:-4}" u-boot.bin
 stat -c '%n %s bytes' cmd/rescue-snp.efi u-boot.bin
 if [[ $target != media-test ]]; then
   mv cmd/rescue-snp.efi "$build_dir/$image.efi"

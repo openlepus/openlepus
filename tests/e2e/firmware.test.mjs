@@ -92,8 +92,8 @@ test((direct ? "U-Boot " : "EFI ") + "isolated IPv4 routing and authenticated su
       await router.expect(/efi: .*INITRD=0x[0-9a-f]+/);
       await router.expect(/init: ready pid=1/);
     }
-    const {page} = await connectLab(t, dir, router, trace?.observePage);
-    if (process.env.OPENLEPUS_UPDATE) await updateSystem(t, page, router, dir+"/state.img");
+    const {page, client} = await connectLab(t, dir, router, trace?.observePage);
+    if (process.env.OPENLEPUS_UPDATE) await updateSystem(t, page, router, client, dir+"/state.img");
     if (checkData) {
       await router.stop();
       await checkData();
@@ -201,7 +201,7 @@ async function expectUpdatedSlot(router, trial) {
   await router.expect(/routing ready/);
 }
 
-async function updateSystem(t, page, router, image, {repair = false} = {}) {
+async function updateSystem(t, page, router, client, image, {repair = false} = {}) {
   const version = value => page.waitForFunction(expected =>
     document.getElementById("release").textContent === expected, value, {timeout:60000});
   await version(repair ? "factory · R · 恢复模式" : "factory · A · 已确认");
@@ -280,6 +280,9 @@ async function updateSystem(t, page, router, image, {repair = false} = {}) {
   }
   await expectUpdatedSlot(router, 1);
   await version("test-2 · B · 试用中");
+  // Finish any LAN lease handoff before issuing either one-shot POST.
+  await client.waitForRelay();
+  await page.locator('#status[data-state="fresh"]').waitFor();
   assert(await page.locator("#update-review").isVisible());
   for (const id of ["apply","wifi-apply","install","show-reset"]) {
     assert(await page.locator("#"+id).isDisabled(), id+" during system trial");
@@ -287,7 +290,11 @@ async function updateSystem(t, page, router, image, {repair = false} = {}) {
   assert.equal(await page.evaluate(async () => (await fetch("/api/v1/config", {
     method:"POST",headers:{"Content-Type":"application/json"},body:"{}",
   })).status),409);
-  await page.locator("#accept").click();
+  const [confirmation] = await Promise.all([
+    page.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/api/v1/update/confirm")),
+    page.locator("#accept").click(),
+  ]);
+  assert.equal((await confirmation.response())?.status(), 202, confirmation.failure()?.errorText);
   await version("test-2 · B · 已确认");
   // The network can forward packets before the management service is up.
   // Establish a new, live subscription before checking a fresh page load.
@@ -298,6 +305,8 @@ async function updateSystem(t, page, router, image, {repair = false} = {}) {
   await page.locator('#status[data-state="fresh"]').waitFor({timeout:60000});
   router.mark("dashboard");
   await version("test-2 · B · 已确认");
+  await client.waitForRelay();
+  await page.locator('#status[data-state="fresh"]').waitFor();
   assert.equal((await page.reload()).status(),200);
   await version("test-2 · B · 已确认");
 }
@@ -366,7 +375,7 @@ if (!browserInstall && process.env.OPENLEPUS_RECOVERY) for (const action of reco
     await client.expect(/probe source=192/);
     const page = await admin(t,port);
     if (action==="repair") {
-      await updateSystem(t, page, router, image, {repair:true});
+      await updateSystem(t, page, router, client, image, {repair:true});
     } else {
       await page.locator("#wifi-name").filter({hasText:"Before-Reset"}).waitFor();
       assert.equal(await page.locator("#set-last").inputValue(),"10.42.0.149");

@@ -177,11 +177,22 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
   // Do not queue a second copy of browser payloads for expect() or logs.
   const lines = rescueClient && !dnsProbe ? undefined : serial[Symbol.asyncIterator]();
   const tail = [];
+  let clientLease, changingRelay = false;
   serial.on("line", line => {
     // Timestamp receipt, independent of how far the test has read the serial queue.
     forwarding?.observe(role, line, performance.now());
     onLine?.(line);
     if (rescueClient && line.startsWith("wr data ")) return;
+    if (role === "client") {
+      // The old relay can still forward a snapshot while udhcpc negotiates.
+      // An unchanged lease keeps the listener. A new one replaces it.
+      if (line.startsWith("udhcpc: broadcasting discover")) changingRelay = true;
+      if (line.startsWith("lease=")) {
+        changingRelay = line !== clientLease;
+        clientLease = line;
+      }
+      if (line === "relay ready") changingRelay = false;
+    }
     if (line === "init: ready pid=1") mark("pid1");
     if (startup && /^init: started pid=\d+$/.test(line)) managerStarts++;
     if (line.startsWith("OpenLepus OS  http://")) mark("http-listener");
@@ -210,6 +221,13 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
   return {
     mark,
     stop,
+    async waitForRelay() {
+      assert.equal(role, "client");
+      if (!changingRelay) return;
+      for await (const _ of on(serial, "line", {signal:AbortSignal.timeout(50000)})) {
+        if (!changingRelay) return;
+      }
+    },
     // Unlike expect(), this only accepts evidence emitted after the caller's
     // recovery checkpoint. A client can have minutes of queued probe lines.
     async live(pattern, timeout = 30000) {

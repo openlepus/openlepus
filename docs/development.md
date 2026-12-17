@@ -60,7 +60,9 @@ Check that `moon version --all` lists the pinned `moonc` under `$MOON_HOME/bin` 
 
 The [module defaults](https://docs.moonbitlang.com/en/latest/toolchain/moon/module.html#preferred-target) select LLVM for native programs and Wasm-GC for the dashboard. Standalone `.mbtx` tools run on Moonrun's default Wasm target. Use the explicit target pair in [workspace checks](#workspace-checks) to cover the shared model twice. A plain `moon test` tests that module on LLVM only.
 
-LLVM generates machine code for MoonBit without intermediate C. A C compiler is still required for the SDK runtime and platform adapters. The [MoonBit driver](../tools/arm64-moonc.sh) targets ARM64 Linux with musl. The [Clang driver](../tools/arm64cc.sh) compiles C inputs and links the static executables.
+LLVM generates machine code for MoonBit without intermediate C. The [MoonBit driver](../tools/arm64-moonc.sh) targets ARM64 Linux with musl. The [Clang driver](../tools/arm64cc.sh) compiles the SDK runtime and C adapters, then uses LLD for the static link.
+
+The [cross build](../tools/arm64.mbtx) verifies the target packages and extracts only the AArch64 builtins archive from compiler-rt. The driver places this archive after musl to resolve operations such as long double formatting. The target sysroot is independent of the host compiler's runtime search paths. The kernel, EFI and [U-Boot](../tools/lib/uboot.sh) builds use their own freestanding link rules.
 
 MoonBit describes LLVM [FFI](https://docs.moonbitlang.com/en/latest/language/ffi.html) as unsupported. Before changing the pin, verify the Linux and [EFI](firmware.md) programs in QEMU, including startup, installation and recovery. For a reproducible comparison, use [the C-backend baseline](https://github.com/openlepus/openlepus/commit/1b75f72a69ef8f520fe2f0a05ec0c4626981108a) with its own SDK setup and a separate build directory.
 

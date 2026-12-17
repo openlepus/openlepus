@@ -85,18 +85,31 @@ fn sysroot(root : String) -> Plan raise {
   let downloads : Array[Plan] = []
   let extracts : Array[Plan] = []
   for
-    (label, folder, name, digest) in [
+    (label, folder, name, digest, selection) in [
       (
-        "musl", "m/musl", "musl-dev_1.2.5-3.1~deb13u1_arm64.deb", "384ea029e3694baac696d3993d93246f9a4b3741c493697e1ceb7256d8820748",
+        "musl",
+        "m/musl",
+        "musl-dev_1.2.5-3.1~deb13u1_arm64.deb",
+        "384ea029e3694baac696d3993d93246f9a4b3741c493697e1ceb7256d8820748",
+        [],
       ),
       (
-        "Linux headers", "c/cross-toolchain-base", "linux-libc-dev-arm64-cross_6.1.4-1cross1_all.deb",
+        "Linux headers",
+        "c/cross-toolchain-base",
+        "linux-libc-dev-arm64-cross_6.1.4-1cross1_all.deb",
         "66457f015d16b7d372db6591cff38db0da928362ff2ea1fa75491e28f6904d81",
+        [],
       ),
-      // Debian's ARM64 musl uses compiler builtins for long double formatting.
+      // musl needs builtins for long double formatting. Extract just the target
+      // archive at the sysroot root, independent of the host Clang installation.
       (
-        "libgcc", "g/gcc-12-cross", "libgcc-12-dev-arm64-cross_12.2.0-14cross1_all.deb",
-        "ff1324e262bae2c3aad685c2ed52bd531ab0a2a337a0fe35c3b720947d55b2ba",
+        "compiler-rt",
+        "l/llvm-toolchain-18",
+        "libclang-rt-18-dev_18.1.8-18+b1_arm64.deb",
+        "5f0b78b473e5b4efe886bc8f1a6327d1ce95e01743969d60d5056a87008c853b",
+        [
+          "--transform=s,.*/,,", "./usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.builtins-aarch64.a",
+        ],
       ),
     ] {
     let path = "\{build_dir}/\{name}"
@@ -105,7 +118,8 @@ fn sysroot(root : String) -> Plan raise {
       sh["Fetch " + label] <+ "tools/lib/download.sh \{path} \{digest} \{url}",
     )
     extracts.push(
-      sh["Unpack " + label] <+ "ar p \{path} data.tar.xz | tar -xJ -C \{root}",
+      sh["Unpack " + label] <+
+        "llvm-ar p \{path} data.tar.xz | tar -xJf - -C \{root} \{selection}",
     )
   }
   @sh.seq(
@@ -335,8 +349,8 @@ async test "preview preserves sysroot order and target-specific build steps" {
     let mut rest = plan[:]
     for
       label in [
-        "parallel", "Fetch musl", "Fetch Linux headers", "Fetch libgcc", "Unpack musl",
-        "Unpack Linux headers", "Unpack libgcc", ..steps,
+        "parallel", "Fetch musl", "Fetch Linux headers", "Fetch compiler-rt", "Unpack musl",
+        "Unpack Linux headers", "Unpack compiler-rt", ..steps,
       ] {
       guard rest.split_once(label) is Some((_, after)) else {
         fail("Missing or misplaced step: \{label}\n\{plan}")
