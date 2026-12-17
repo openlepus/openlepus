@@ -47,7 +47,9 @@ Use the [forwarding test](testing.md#first-forwarded-round-trip) for end-to-end 
 
 ## Reproduce the tests
 
-Build the [guests and lab](testing.md#build-the-guests) first. Use the [system workflow](../.github/workflows/guest.yml) for the Ubuntu dependency list. The U-Boot build still uses Python 3, its development headers and SWIG. Firmware also needs the AArch64 GCC cross toolchain, GnuTLS development files, unzip, device tree tools, mtools, sfdisk and EDK II for ARM64. Run the sections in order from the same shell. The commands keep firmware selection local to each test.
+Build the [guests and lab](testing.md#build-the-guests) first. Use the [system workflow](../.github/workflows/guest.yml) for the Ubuntu dependency list. U-Boot and the [boot hash comparison](../.github/workflows/sha256.yml) share the [Clang and LLVM build settings](../tools/lib/uboot.sh). Clang uses its integrated assembler and LLD links the firmware. The [linker script patch](../platform/uboot/llvm.patch) keeps BSS clear of the relocated U-Boot code.
+
+Firmware also needs Python 3 and its development headers, SWIG, GnuTLS development files, unzip, device tree tools, mtools, sfdisk and EDK II for ARM64. Run the sections in order from the same shell. The commands keep firmware selection local to each test.
 
 ### Embedded diagnostics and direct upgrades
 

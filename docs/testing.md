@@ -6,7 +6,7 @@ Set up the [pinned MoonBit nightly](development.md#moonbit-nightly) on x86-64 Li
 
 The paths below use the [default build directory](development.md#build-directory) `_build/`. If you followed the nightly setup, read `_build/` as `$OPENLEPUS_BUILD_DIR/` and keep that variable set for both builds and tests.
 
-Install Clang, LLD, llvm-strip, GNU Make, binutils, GNU cpio, tar, xz, patch, bc, bison, flex, OpenSSL, libelf and OpenSSL development headers, e2fsprogs and a browser test environment. The [system workflow](../.github/workflows/guest.yml) lists the Ubuntu packages for the lab and firmware builds. First builds download source archives and target packages.
+Install Clang, LLD, the LLVM tools including `llvm-ar` and `llvm-strip`, GNU Make, binutils, GNU cpio, GNU tar, xz, patch, bc, bison, flex, OpenSSL, libelf and OpenSSL development headers, e2fsprogs and a browser test environment. The [system workflow](../.github/workflows/guest.yml) uses LLVM 18 and lists the Ubuntu packages for the lab and firmware builds. First builds download source archives and target packages.
 
 ```sh
 tools/setup-qemu.sh

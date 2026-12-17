@@ -16,4 +16,4 @@ for option in "$@"; do
 done
 exec clang "${flags[@]}" -static -nostdlib -fuse-ld=lld "-L$lib" \
   "$lib/crt1.o" "$lib/crti.o" "$@" -lc \
-  "$root/usr/lib/gcc-cross/aarch64-linux-gnu/12/libgcc.a" "$lib/crtn.o"
+  "$root/libclang_rt.builtins-aarch64.a" "$lib/crtn.o"

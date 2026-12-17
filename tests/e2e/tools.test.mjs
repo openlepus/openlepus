@@ -163,25 +163,57 @@ test("ARM64 compilation keeps its target when moonc uses a response file", t => 
   }
 });
 
+test("ARM64 links use the target builtins after musl and leave compile-only calls alone", t => {
+  const root = mkdtempSync(tmpdir() + "/openlepus sysroot-");
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  writeFileSync(root + "/clang", '#!/bin/sh\nprintf "%s\\n" "$@"\n', {mode:0o700});
+  function driver(...args) {
+    const result = spawnSync("tools/arm64cc.sh", args, {
+      env:{PATH:root + ":" + process.env.PATH, OPENLEPUS_SYSROOT:root},
+      encoding:"utf8", timeout:3000,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const flags = result.stdout.trimEnd().split("\n");
+    assert(flags.includes("--target=aarch64-linux-musl"));
+    assert(flags.includes("--sysroot=" + root));
+    return flags;
+  }
+  const compile = driver("-c", "runtime source.c");
+  assert.deepEqual(compile.slice(-2), ["-c", "runtime source.c"]);
+  assert(!compile.some(arg => arg.endsWith(".a") || arg.endsWith(".o")));
+  const link = driver("runtime object.o");
+  for (const flag of ["-static", "-nostdlib", "-fuse-ld=lld"]) assert(link.includes(flag));
+  assert.deepEqual(link.slice(-4), [
+    "runtime object.o", "-lc", root + "/libclang_rt.builtins-aarch64.a",
+    root + "/usr/lib/aarch64-linux-musl/crtn.o",
+  ]);
+});
+
 test("only U-Boot C compilation can enter the shared object cache", t => {
   const root = mkdtempSync(tmpdir() + "/openlepus-cc-");
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  for (const command of ["ccache", "cross-gcc"]) {
+  for (const command of ["ccache", "clang"]) {
     writeFileSync(root + "/" + command, '#!/bin/sh\necho "' + command + ' $@"\n', { mode: 0o700 });
   }
-  for (const [args, cached] of [
-    [["-c", "cmd/bootefi.c", "-o", "cmd/bootefi.o"], true],
-    [["-c", "cmd/openlepus_rescue.S"], false],
-    [["-E", "cmd/bootefi.c"], false],
-    [["-dumpmachine"], false],
-    [["-o", "u-boot", "cmd/bootefi.o"], false],
-  ]) {
-    const result = spawnSync("tools/uboot-cc.sh", args, {
-      env: { PATH: root + ":" + process.env.PATH, CROSS_COMPILE: "cross-" },
+  const cases = [
+    ["-c cmd/bootefi.c -o cmd/bootefi.o", true],
+    ["-c cmd/openlepus_rescue.S", false],
+    ["-c cmd/rescue-snp.efi", false],
+    ["-E cmd/bootefi.c", false],
+    ["-dumpmachine", false],
+    ["-o u-boot cmd/bootefi.o", false],
+  ];
+  writeFileSync(root + "/Makefile", "all:\n" +
+    cases.map(([args]) => "\t$(CC) " + args + "\n").join(""));
+  for (const cache of ["", root + "/cache"]) {
+    const result = spawnSync("bash", ["-euc",
+      '. tools/lib/uboot.sh; cd "$1"; uboot_make', "test", root], {
+      env: { PATH: root + ":" + process.env.PATH, OPENLEPUS_UBOOT_CCACHE: cache },
       encoding: "utf8", timeout: 3000,
     });
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout.trim(), (cached ? "ccache " : "") + "cross-gcc " + args.join(" "));
+    assert.deepEqual(result.stdout.trim().split("\n"), cases.map(([args, cached]) =>
+      (cache && cached ? "ccache " : "") + "clang --target=aarch64-linux-gnu -mno-outline-atomics " + args));
   }
 });
 

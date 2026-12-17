@@ -1,6 +1,6 @@
 --- a/tools/arm64.mbtx
 +++ b/tools/arm64.mbtx
-@@ -190,6 +190,12 @@
+@@ -204,6 +204,12 @@
    let root = tc.temp + "/sysroot"
    let cc = sh.env({ "OPENLEPUS_SYSROOT": root })
    let setup = sysroot(root)

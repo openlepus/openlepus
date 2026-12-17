@@ -163,13 +163,13 @@ jobs:
           esac
           case "$SUITE" in
             boot|media|install|all|rescue)
-              packages+=(ccache gcc-aarch64-linux-gnu bison flex libssl-dev libgnutls28-dev swig
+              packages+=(ccache bison flex libssl-dev libgnutls28-dev swig
                          python3-setuptools python3-dev python3-pyelftools device-tree-compiler unzip) ;;
           esac
           if [[ "$MODE" == compare && ( "$SUITE" == network || "$SUITE" == all ) ]]; then
             packages+=(qemu-system-arm)
           fi
-          for tool in clang ld.lld llvm-strip llc llvm-extract; do
+          for tool in clang clang++ ld.lld llvm-{ar,nm,objcopy,objdump,readelf,strip,extract} llc; do
             if [[ ! -x "/usr/lib/llvm-18/bin/$tool" ]]; then
               packages+=(clang-18 lld-18 llvm-18)
               break
@@ -253,16 +253,17 @@ jobs:
         id: uboot
         if: contains(fromJSON('["boot","media","install","all","rescue"]'), matrix.suite)
         run: |
-          echo "compiler=$(aarch64-linux-gnu-gcc -dumpfullversion)" >> "$GITHUB_OUTPUT"
+          dpkg-query -W clang-18 lld-18 llvm-18 | tee "$RUNNER_TEMP/uboot-tools"
+          echo "compiler=$(sha256sum "$RUNNER_TEMP/uboot-tools" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "OPENLEPUS_UBOOT_CCACHE=$RUNNER_TEMP/uboot-ccache" >> "$GITHUB_ENV"
           echo "CCACHE_MAXSIZE=96M" >> "$GITHUB_ENV"
       - name: Reuse U-Boot C objects
         if: steps.uboot.outputs.compiler != ''
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          key: uboot-c-v1-ubuntu24-${{ runner.arch }}-${{ matrix.suite }}-${{ steps.uboot.outputs.compiler }}-${{ hashFiles('tools/rescue.sh', 'tools/uboot.sha256', 'tools/uboot-cc.sh', 'platform/uboot/**') }}
+          key: uboot-c-v2-ubuntu24-${{ runner.arch }}-${{ matrix.suite }}-${{ steps.uboot.outputs.compiler }}-${{ hashFiles('tools/rescue.sh', 'tools/lib/uboot.sh', 'tools/uboot.sha256', 'tools/uboot-cc.sh', 'platform/uboot/**') }}
           restore-keys: |
-            uboot-c-v1-ubuntu24-${{ runner.arch }}-rescue-${{ steps.uboot.outputs.compiler }}-${{ hashFiles('tools/rescue.sh', 'tools/uboot.sha256', 'tools/uboot-cc.sh', 'platform/uboot/**') }}
+            uboot-c-v2-ubuntu24-${{ runner.arch }}-rescue-${{ steps.uboot.outputs.compiler }}-${{ hashFiles('tools/rescue.sh', 'tools/lib/uboot.sh', 'tools/uboot.sha256', 'tools/uboot-cc.sh', 'platform/uboot/**') }}
           path: ${{ runner.temp }}/uboot-ccache
       - name: Count object cache hits for this run
         if: steps.uboot.outputs.compiler != ''
