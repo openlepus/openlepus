@@ -102,6 +102,14 @@ The [rules for main](https://github.com/openlepus/openlepus/rules/29601417) requ
 
 Keep the branch up to date with `main` and resolve review conversations before merging. A newer revision of the same pull request replaces its previous run. Other pull requests, pushes and manual runs keep their own results. Report any gaps and distinguish hosted emulation from physical hardware tests.
 
+### Following checks
+
+Use [GitHub Actions notifications](https://docs.github.com/en/subscriptions-and-notifications/how-tos/managing-github-actions-notifications) for runs you trigger. You can opt in to failure alerts only. For other contributors' runs, use the pull request's Checks tab. At a handoff, record the pull request, reviewed head, run link and who will investigate failures. Check those links when resuming work.
+
+While [auto-merge](../CONTRIBUTING.md#merging-a-reviewed-change) is pending, use a separate worktree for independent changes. If the base advances, disable auto-merge, refresh the branch and review the new diff. When a push cancels an older run, follow the replacement run on the latest head. Inspect the first failing job and its attempt log before rerunning a transient failure.
+
+After merge, [CI](https://github.com/openlepus/openlepus/actions/workflows/ci.yml?query=branch%3Amain) and [ARM64 system](https://github.com/openlepus/openlepus/actions/workflows/guest.yml?query=branch%3Amain) run independently. Match results to the merge commit. Documentation-only pushes skip ARM64. Continue unrelated work during these runs and pause dependent changes if a regression appears.
+
 When a change needs the normal windows before merge, dispatch [ARM64 system](../.github/workflows/guest.yml) on the feature branch with `full_trials` selected or run the [full suite](testing.md#automated-checks) locally. The commands below are also useful for targeted debugging and offline review.
 
 ### ARM64 suites
