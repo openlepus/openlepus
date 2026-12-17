@@ -4,6 +4,7 @@ import { open, readFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { chromium } from "playwright-core";
 import { buildPath } from "./artifacts.mjs";
+import { traceSteps } from "./trace-steps.mjs";
 
 // The uploader can be in the background while the other page watches the
 // device. Capture the next XHR before clicking and wait for loadend directly.
@@ -46,7 +47,7 @@ export async function watchUpload(page) {
 
 // Observe the device's own progress in the rendered view. An upload bar
 // alone can reach 100% before any bytes reach the target slot.
-export async function watchWrites(t, view) {
+export async function watchWrites(view, mark) {
   await view.evaluate(element => {
     window.deviceWrites = [];
     const observer = new MutationObserver(() => {
@@ -63,43 +64,68 @@ export async function watchWrites(t, view) {
     // The upload response and the device feed travel independently. Keep
     // observing until the page renders the last quarter, even after HTTP 202.
     const page = view.page();
-    let steps;
+    mark("waiting-write", 75);
     try {
       await page.waitForFunction(() => window.deviceWrites.some(n => n >= 75), null, {polling:100,timeout:5000});
-    } finally {
-      steps = await page.evaluate(() => window.stopWatchingWrites());
-      t.diagnostic("Device write percentages "+steps.join(", "));
+    } catch (error) {
+      // A navigation may have removed the observer. Keep the original error.
+      const steps = await page.evaluate(() => window.stopWatchingWrites()).catch(() => null);
+      if (!steps) mark("write-unknown");
+      else if (steps.length) mark("rendered-write", steps.at(-1), steps.length);
+      else mark("no-rendered-write");
+      throw error;
     }
+    const steps = await page.evaluate(() => window.stopWatchingWrites());
+    mark("rendered-write", steps.at(-1), steps.length);
     assert(steps.some(n => n > 0 && n < 100));
     assert(steps.every((n, i) => n <= 100 && n % 5 === 0 && (!i || steps[i - 1] <= n)));
   };
 }
 
 export async function recover(t, router, port, image, repair=false) {
+  return traceSteps(t, "rescue", mark => runRecovery(t, router, port, image, repair, mark));
+}
+
+async function runRecovery(t, router, port, image, repair, mark) {
+  mark(repair ? "repair" : "install");
   const code = (await readFile(buildPath("direct/provision/approval"),"utf8")).trim();
   const operation = repair ? "/repair" : "/install";
   const origin = "http://127.0.0.1:"+port;
   await router.expect(/lwIP listening/);
+  mark("listening");
   const browser = await chromium.launch({channel:"chrome"});
   try {
     const page = await browser.newPage({viewport:{width:390,height:844}});
-    const errors = [];
-    page.on("pageerror",e => {
-      errors.push(e.message);
-      t.diagnostic("Recovery client error: "+e.message);
+    let errors = 0;
+    page.on("pageerror", () => {
+      errors++;
+      mark("page-error");
+    });
+    page.on("framenavigated", frame => {
+      if (frame === page.mainFrame()) mark("document-commit");
+    });
+    page.on("response", response => {
+      if (response.url() === origin + operation) mark("upload-http", response.status());
     });
     page.on("requestfailed",request => {
-      if (request.method()==="GET" && request.resourceType() !== "eventsource")
-        t.diagnostic("Failed asset "+new URL(request.url()).pathname);
+      if (request.resourceType() === "eventsource") return;
+      mark(request.isNavigationRequest() ? "document-failed" : request.method() === "POST" ? "upload-failed" : "asset-failed");
+      switch (request.failure()?.errorText) {
+        case "net::ERR_ABORTED": mark("aborted"); break;
+        case "net::ERR_CONNECTION_CLOSED": mark("closed"); break;
+        case "net::ERR_CONNECTION_RESET": mark("reset"); break;
+        case "net::ERR_TIMED_OUT": mark("timeout"); break;
+      }
     });
-    const external = [];
+    let external = 0;
     await page.route("**/*",route => {
       if (new URL(route.request().url()).origin===origin) return route.continue();
-      external.push(route.request().url());
+      external++;
       return route.abort();
     });
     await page.goto(origin);
     await page.locator('#activity[data-state="idle"]').waitFor({state:"attached"});
+    mark("idle");
     if (repair) await page.locator("#install:enabled").waitFor();
     // Keep one HTTP request incomplete while Chrome fetches three assets.
     const idle = connect(port,"127.0.0.1");
@@ -174,7 +200,9 @@ export async function recover(t, router, port, image, repair=false) {
     // next status event retries the module while the form stays disabled.
     let transferLoads = 0;
     await observer.route(origin+"/recovery.wasm", async route => {
-      if (++transferLoads === 1) return route.abort();
+      transferLoads++;
+      mark("module-load", transferLoads);
+      if (transferLoads === 1) return route.abort();
       assert(await observer.locator("#install").isDisabled());
       await route.continue();
     });
@@ -192,37 +220,55 @@ export async function recover(t, router, port, image, repair=false) {
       document.activeElement.id, scrollY, document.querySelector("#approval").value === "draft",
     ]);
     const partial = async (bytes,length=bundle.length,observe=false) => {
+      mark(observe ? "interrupt-write" : "partial-open", bytes.length, length);
       const socket = connect(port,"127.0.0.1");
-      socket.setTimeout(15000,()=>socket.destroy(new Error("partial request timeout")));
+      socket.setTimeout(15000, () => {
+        mark("partial-timeout", socket.bytesRead, socket.bytesWritten);
+        socket.destroy(new Error("partial request timeout"));
+      });
       await once(socket,"connect");
+      mark("partial-connected");
+      // A timeout can fire while the two pages observe the in-flight write.
+      // Subscribe before sending and surface the same error at the close check.
+      const closed = once(socket,"close");
+      closed.catch(() => mark("partial-error"));
       socket.write(["POST "+operation+" HTTP/1.1","Host: 127.0.0.1:"+port,
         ...Object.entries(headers).map(([k,v]) => k+": "+v),"Content-Length: "+length,"",""].join("\r\n"));
-      socket.write(bytes);
+      socket.write(bytes, error => { if (!error) mark("partial-flushed", socket.bytesWritten); });
       if (observe) {
         // No browser initiated this upload. Both pages learn from the device
         // while the body and original HTTP response are still incomplete.
         await observer.locator('#activity[data-state="writing"]').waitFor({timeout:3000});
+        mark("observer-writing");
         // A reconnect must not wait for the uploader to send more data.
         await observer.reload({timeout:3000});
+        mark("observer-reloaded");
         for (const view of [page, observer]) {
           await view.locator('#activity[data-state="writing"]').waitFor({timeout:3000});
           assert(await view.locator("#write-progress").isVisible());
           assert(await view.locator("#install").isDisabled());
           assert(await view.locator("#bundle").isDisabled());
         }
-        assert.match(await page.locator("#activity").textContent(), /Writing system image · \d+%/);
+        const activity = await page.locator("#activity").textContent();
+        assert.match(activity, /Writing system image · \d+%/);
+        mark("partial-write", Number(/(\d+)%/.exec(activity)[1]));
         assert.match(await observer.locator("#activity").textContent(), /正在写入系统镜像 · \d+%/);
         assert.deepEqual(await draft(), ["language",24,true]);
         assert.equal((await observer.request.post(origin+operation)).status(),503);
+        mark("busy-http", 503);
         assert(await page.locator("#install").isDisabled());
       }
+      mark("partial-end");
       socket.end();
       socket.resume();
-      await once(socket,"close");
+      await closed;
+      mark("partial-closed", socket.bytesRead);
       assert.deepEqual(await region(4096,1024),control);
+      mark("control-intact");
     };
     const first = Buffer.from(bundle.subarray(0,prefix+block+512));
     const untouched = await region(target,2*block);
+    mark("corrupt-header");
     first[0] ^= 1;
     await partial(first);
     assert((await region(target,2*block)).equals(untouched));
@@ -246,13 +292,16 @@ export async function recover(t, router, port, image, repair=false) {
     // The first block is durable before EOF. Never publish the partial slot.
     assert((await region(target,block)).equals(bundle.subarray(prefix,prefix+block)));
     assert((await region(target+block,block)).equals(untouched.subarray(block)));
+    mark("first-block-only");
     if (!repair) {
       // An interrupted first install is bound to the original signed manifest.
       const other = await readFile(buildPath("direct/test-2.olup"));
+      mark("other-manifest");
       await partial(other.subarray(0,block+16384),other.length);
       assert((await region(target,block)).equals(bundle.subarray(prefix,prefix+block)));
     }
     const damaged = Buffer.from(bundle);
+    mark("damaged-upload");
     damaged[prefix+block+42] ^= 1;
     await page.locator("#bundle").setInputFiles({name:"damaged.olup",mimeType:"application/octet-stream",buffer:damaged});
     await page.locator("#approval").fill(code);
@@ -261,7 +310,9 @@ export async function recover(t, router, port, image, repair=false) {
     await page.getByText("Invalid device model, signature or image.").waitFor({timeout:120000});
     assert.deepEqual(await region(4096,1024),control);
     assert((await region(target+block,block)).equals(untouched.subarray(block)));
+    mark("reload");
     await page.reload();
+    mark("reloaded");
     await page.locator("#install:enabled").waitFor();
     await page.locator("#bundle").setInputFiles(invalid);
     await page.locator("#approval").fill(code);
@@ -278,7 +329,8 @@ export async function recover(t, router, port, image, repair=false) {
     await page.locator("#approval").fill(code);
     await page.locator("#approve").check();
     const upload = await watchUpload(page);
-    const checkWrites = await watchWrites(t, observer.locator("#activity"));
+    const checkWrites = await watchWrites(observer.locator("#activity"), mark);
+    mark("submit");
     await page.locator("#install").click();
     if (process.env.RESCUE_SCREENSHOTS) {
       const mode = repair ? "repair" : "install";
@@ -287,25 +339,25 @@ export async function recover(t, router, port, image, repair=false) {
     }
     try {
       const response = await upload();
+      mark("xhr-end", response.status);
       assert.equal(response.status, 200);
       assert.equal(response.text,"received\nverified\n"+(repair?"repaired":"installed")+"\n");
+      await page.getByText(repair?/Repaired\./:/Installed\./).waitFor();
+      await observer.locator('#activity[data-state="restarting"]').waitFor();
+      mark("restarting");
     } catch (error) {
-      const device = await observer.evaluate(() => ({
-        activity:document.querySelector("#activity")?.dataset.state,
-        lastWrite:window.deviceWrites.at(-1),
-      })).catch(() => null);
-      t.diagnostic(`Rescue ${operation} device state ${JSON.stringify(device)}`);
+      const percent = await observer.evaluate(() => window.deviceWrites.at(-1)).catch(() => null);
+      if (Number.isInteger(percent)) mark("rendered-write", percent);
+      else mark("write-unknown");
       throw error;
     }
-    await page.getByText(repair?/Repaired\./:/Installed\./).waitFor();
-    await observer.locator('#activity[data-state="restarting"]').waitFor();
     await checkWrites();
     assert.equal(uploads,3,"Only the explicit retry may submit the new image");
     assert(await observer.locator("#install").isDisabled());
     assert.equal(await page.locator("#upload-progress").evaluate(p=>p.value),1);
     assert(await observer.locator("#write-progress").isHidden());
-    assert.deepEqual(external,[]);
-    assert.deepEqual(errors,[]);
+    assert.equal(external,0);
+    assert.equal(errors,0);
     const pages = await router.expect(/Rescue upload pages bytes (\d+)/);
     assert.equal(Number(pages[1]),block);
     t.diagnostic("Rescue package "+bundle.length+" bytes "+operation);

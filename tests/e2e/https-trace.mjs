@@ -1,0 +1,129 @@
+import { errorMonitor } from "node:events";
+
+const proxyRecord = /^OLHTTPS pid=[1-9]\d{0,6} conn=1 status=\d{3} sent=\d{1,10} body=\d{1,10} upstream=(?:\d{3}|-) upstream_bytes=(?:\d{1,10}|-) time=\d{1,6}\.\d{3} done=(?:OK|-)?$/;
+const codes = new Set([
+  "ECONNRESET", "ECONNREFUSED", "EPIPE", "ETIMEDOUT", "ECONNABORTED",
+  "ERR_SSL_TLSV1_ALERT_INTERNAL_ERROR", "ERR_SSL_SSLV3_ALERT_HANDSHAKE_FAILURE",
+  "ERR_SSL_UNEXPECTED_EOF_WHILE_READING", "ERR_TLS_CERT_ALTNAME_INVALID",
+  "ERR_STREAM_PREMATURE_CLOSE", "HPE_INVALID_EOF_STATE", "CERT_HAS_EXPIRED", "ERR_ASSERTION",
+]);
+
+function failure(err) {
+  if (["ok", "cancelled", "timeout", "aborted", "incomplete", "status", "close"].includes(err)) return err;
+  const {code, message, syscall} = err ?? {};
+  if (message === "admin timeout") return "timeout";
+  if (message === "incomplete response") return "incomplete";
+  if (!codes.has(code)) return "unknown";
+  if (message === "socket hang up") return code + "/hangup";
+  return ["connect", "read", "write"].includes(syscall) ? code + "/" + syscall : code;
+}
+
+function count(n) {
+  return Number.isSafeInteger(n) && n >= 0 ? n : "?";
+}
+
+// Times are host observations in one monotonic clock. A socket EOF does not
+// identify which endpoint closed the connection, or imply a TCP reset.
+export function httpsTrace() {
+  const start = performance.now();
+  const events = [];
+  const receipt = Promise.withResolvers();
+  const pids = new Map();
+  let proxy = false, attached = false, serialCount = 0;
+  let read = "?", written = "?";
+  function mark(event) {
+    events.push(Math.round(performance.now() - start) + ":" + event);
+  }
+
+  function serial(line) {
+    if (typeof line !== "string" || line.length > 180) return;
+    if (!proxy && proxyRecord.test(line)) {
+      proxy = true;
+      mark(line);
+      receipt.resolve();
+      return;
+    }
+    // Bound guest noise separately so it can never evict the client or proxy.
+    if (serialCount >= 16) return;
+    let event;
+    if (line === "init: ready pid=1") {
+      pids.clear();
+      event = "pid1";
+    }
+    else if (line === "init: reboot" || line === "init: poweroff") event = line.slice(6);
+    else if (line === "OpenLepus OS  http://127.0.0.1:8787/") event = "http-listener";
+    else if (line === "startup https") event = "https";
+    else if (/^routing ready wan=eth\d{1,2} lan=eth\d{1,2}$/.test(line)) event = "routing";
+    else {
+      const launched = /^init: (started|owner) pid=([1-9]\d{0,6})$/.exec(line);
+      const exit = /^init: reaped pid=([1-9]\d{0,6}) status=(\d{1,3})$/.exec(line);
+      if (launched) {
+        const role = launched[1] === "started" ? "manager" : "owner";
+        pids.set(launched[2], role);
+        event = role + "=" + launched[2];
+      } else if (exit && pids.has(exit[1])) {
+        event = pids.get(exit[1]) + "-exit=" + exit[2];
+        pids.delete(exit[1]);
+      } else return;
+    }
+    mark(event);
+    if (++serialCount === 16) mark("serial-limit");
+  }
+
+  function request(req) {
+    if (attached) return;
+    attached = true;
+    mark("request");
+    let socket;
+    function record(event) {
+      read = count(socket?.bytesRead);
+      written = count(socket?.bytesWritten);
+      mark(event);
+    }
+    // Observe errors without registering an error handler. The caller owns
+    // response consumption, timeouts, rejection and cleanup.
+    function watch(stream, name) {
+      stream.once(errorMonitor, err => record(name + "-error=" + failure(err)));
+      stream.once("close", failed => record(name + (failed ? "-close-error" : "-close")));
+    }
+    watch(req, "req");
+    req.once("finish", () => record("finish"));
+    req.once("timeout", () => record("timeout"));
+    req.once("socket", connection => {
+      socket = connection;
+      record("socket");
+      watch(socket, "socket");
+      socket.once("connect", () => record("connect"));
+      socket.once("secureConnect", () => {
+        const protocol = socket.getProtocol();
+        record("secureConnect=" + (["TLSv1.2", "TLSv1.3"].includes(protocol) ? protocol : "?"));
+      });
+      socket.prependOnceListener("end", () => record("EOF"));
+    });
+    req.prependOnceListener("response", res => {
+      record("response=" + count(res.statusCode));
+      watch(res, "res");
+      res.once("aborted", () => record("aborted complete=" + (res.complete === true)));
+      res.once("end", () => record("end complete=" + (res.complete === true)));
+    });
+  }
+
+  function report(reason) {
+    const [node, openssl] = [process.versions.node, process.versions.openssl].map(
+      value => value.match(/^\d{1,3}\.\d{1,3}\.\d{1,3}/)?.[0] ?? "unknown");
+    return `HTTPS ${failure(reason)} node=${node} openssl=${openssl} proxy=${proxy} ` +
+      `bytesRead=${read} bytesWritten=${written} ms ${events.join(" ")}`;
+  }
+  // On failure only, collect a delayed serial record before guest teardown.
+  // The HTTP result and request deadline are already final.
+  async function drain() {
+    if (proxy) return;
+    const timer = setTimeout(receipt.resolve, 250);
+    try {
+      await receipt.promise;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return {serial, request, report, drain, get proxy() { return proxy; }};
+}

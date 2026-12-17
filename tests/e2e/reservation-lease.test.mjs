@@ -159,7 +159,7 @@ test(servicesProfile + " honors inherited wired reservations on a cold boot", re
 test(servicesProfile + " allows keeping or removing an inherited reservation", reference, async t => {
   const port = await loopbackPort();
   const {router, settings} = await fallback(t, port);
-  const page = await admin(t, port, {services:wiredServices, identity:"wired"});
+  const page = await admin(t, port, {services:wiredServices, identity:"wired", trace:router.trace});
   assert.deepEqual((await networkOnReload(page)).settings, settings);
   const [entry] = settings.reservations;
   for (const change of [{mac:mac(client(2))}, {address:"10.42.0.102"}]) {
