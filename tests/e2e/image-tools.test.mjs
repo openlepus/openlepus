@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash, generateKeyPairSync, verify } from "node:crypto";
 import {
-  closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync,
+  chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync,
   statSync, truncateSync, writeFileSync, writeSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -41,6 +41,10 @@ test("provision preserves the seed and orders nonempty sectors across filesystem
     closeSync(fd);
   }
   const run = () => image("provision", dir, dir);
+  for (const name of ["seed.h", "approval.h", "installer/anchor.mbt"]) {
+    writeFileSync(dir + "/" + name, "old");
+    chmodSync(dir + "/" + name, 0o644);
+  }
   const result = run();
   assert.equal(result.status, 0, result.stderr);
   assert.equal(readFileSync(dir + "/installer/anchor.mbt", "utf8"),
@@ -62,6 +66,7 @@ test("provision preserves the seed and orders nonempty sectors across filesystem
 
   truncateSync(dir + "/settings", (32 << 20) - 1);
   assert.match(run().stderr, /Unexpected size for settings/);
+  assert.deepEqual(digest(readFileSync(dir + "/seed.h")), digest(seed));
   writeFileSync(dir + "/approval", code.toUpperCase());
   const bad = run();
   assert.match(bad.stderr, /Expected per-device approval code/);

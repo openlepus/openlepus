@@ -9,6 +9,17 @@ import { pathToFileURL } from "node:url";
 import { buildPath } from "./artifacts.mjs";
 import { setupCard } from "./setup-card.mjs";
 
+function tool(name, args, options = {}) {
+  return spawnSync("moon", ["run", "tools/" + name + ".mbtx", "--", ...args],
+    {encoding:"utf8", timeout:30000, ...options});
+}
+
+function drivers(dir, ...names) {
+  const result = spawnSync("moon", ["run", "tools/driver.mbtx", "--target", "llvm", "--",
+    "install", ...names.map(name => dir + "/" + name)], {encoding:"utf8", timeout:60000});
+  assert.equal(result.status, 0, result.stderr);
+}
+
 test("the launcher and tests use only the selected build directory", t => {
   const original = process.env.OPENLEPUS_BUILD_DIR;
   t.after(() => {
@@ -23,9 +34,8 @@ test("the launcher and tests use only the selected build directory", t => {
   const root = mkdtempSync(tmpdir() + "/openlepus build-");
   t.after(() => rmSync(root, { recursive: true, force: true }));
   writeFileSync(root + "/qemu-system-aarch64", '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o700 });
-  const launch = () => spawnSync("tools/virt.sh", [], {
+  const launch = () => tool("run", ["guest"], {
     env: { ...process.env, PATH: root + ":" + process.env.PATH },
-    encoding: "utf8", timeout: 3000,
   });
   process.env.OPENLEPUS_BUILD_DIR = relative(process.cwd(), root);
   const missing = launch();
@@ -35,6 +45,11 @@ test("the launcher and tests use only the selected build directory", t => {
   const archive = root + "/kernel/initramfs.cpio";
   mkdirSync(dirname(kernel), { recursive: true });
   writeFileSync(kernel, "");
+  mkdirSync(archive);
+  const directory = launch();
+  assert.equal(directory.status, 1);
+  assert.match(directory.stderr, /Build the kernel/);
+  rmSync(archive, {recursive:true});
   writeFileSync(archive, "");
   for (const dir of [process.env.OPENLEPUS_BUILD_DIR, root]) {
     process.env.OPENLEPUS_BUILD_DIR = dir;
@@ -51,14 +66,21 @@ test("the launcher and tests use only the selected build directory", t => {
 test("build plans preserve paths and stop at a corrupt EFI cache entry", t => {
   const root = mkdtempSync(tmpdir() + "/openlepus build | cache-");
   t.after(() => rmSync(root, {recursive:true, force:true}));
-  const run = (tool, ...args) => spawnSync("moon", ["run", "tools/" + tool + ".mbtx", "--", ...args], {
+  const run = (name, ...args) => tool(name, args, {
     env: {...process.env, OPENLEPUS_BUILD_DIR:relative(process.cwd(), root)},
-    encoding:"utf8", timeout:30000,
   });
-  for (const [tool, target] of [["arm64", "guest"], ["service-probe", "rescue"]]) {
-    const preview = run(tool, "--preview", target);
+  for (const [name, ...target] of [
+    ["arm64", "guest"], ["run", "probe", "rescue"], ["run", "test", "--compare"],
+    ["host", "qemu"], ["image", "factory", "--direct"], ["efi", "rescue", "--direct"],
+    ["lepusfs", "disk"],
+  ]) {
+    const preview = run(name, "--preview", ...target);
     assert.equal(preview.status, 0, preview.stderr);
     assert(!preview.stdout.includes("openlepus build"));
+    const graph = run(name, "--mermaid", ...target);
+    assert.equal(graph.status, 0, graph.stderr);
+    assert.match(graph.stdout, /^flowchart LR/);
+    assert(!graph.stdout.includes("openlepus build"));
   }
   assert.notEqual(run("efi", "http", root + "/absent.fd").status, 0);
   assert.deepEqual(readdirSync(root), []);
@@ -68,22 +90,18 @@ test("build plans preserve paths and stop at a corrupt EFI cache entry", t => {
   const build = run("efi", "loader");
   assert.notEqual(build.status, 0);
   assert(build.stderr.includes("Checksum failed for " + archive), build.stderr);
-  assert.match(build.stderr, /Verify source exited with status 1/);
+  assert.match(build.stderr, /Verify EFI sources exited with status 1/);
   assert.deepEqual(readdirSync(root + "/efi"), ["headers.deb"]);
 });
 
 test("each build makes a private offline setup card without logging its contents", t => {
   const dir = mkdtempSync(tmpdir() + "/openlepus cards-");
   t.after(() => rmSync(dir, {recursive:true, force:true}));
-  const result = spawnSync("bash", ["-euxc", `
-    . tools/lib/device-identity.sh
-    provision_device "$1/first" U-Boot
-    provision_device "$1/second" U-Boot
-  `, "test", dir], {encoding:"utf8", timeout:5000});
-  assert.equal(result.status, 0);
-  const log = result.stdout + result.stderr;
   const cards = ["first","second"].map(name => {
     const path = dir + "/" + name;
+    const result = tool("image", ["identity", path, "U-Boot"]);
+    assert.equal(result.status, 0, result.stderr);
+    const log = result.stdout + result.stderr;
     const card = setupCard(path);
     const html = readFileSync(path + "/setup.html", "utf8");
     assert.equal(statSync(path + "/setup.html").mode & 0o777, 0o600);
@@ -97,28 +115,6 @@ test("each build makes a private offline setup card without logging its contents
   for (const field of ["password","fingerprint","device"]) assert(cards[0][field] !== cards[1][field]);
 });
 
-test("a failed factory replacement leaves the previous disk and card together", t => {
-  const dir = mkdtempSync(tmpdir() + "/openlepus publish-");
-  t.after(() => rmSync(dir, {recursive:true, force:true}));
-  mkdirSync(dir + "/stage");
-  for (const name of ["admin", "factory.img", "provision"]) {
-    writeFileSync(dir + "/" + name, "old");
-    writeFileSync(dir + "/stage/" + name, "new");
-  }
-  const result = spawnSync("bash", ["-euc", `
-    . tools/lib/publish.sh
-    mv() {
-      if [[ $2 == */stage/factory.img ]]; then return 3; fi
-      command mv "$@"
-    }
-    publish_outputs "$1/stage" "$1" admin factory.img provision
-  `, "test", dir], {encoding:"utf8", timeout:3000});
-  assert.equal(result.status, 3);
-  for (const name of ["admin", "factory.img", "provision"]) {
-    assert.equal(readFileSync(dir + "/" + name, "utf8"), "old");
-  }
-});
-
 test("Web Rescue test flags reject invalid or incompatible profiles before building", t => {
   const dir = mkdtempSync(tmpdir() + "/openlepus-rescue-flags-");
   t.after(() => rmSync(dir, {recursive:true, force:true}));
@@ -130,11 +126,10 @@ test("Web Rescue test flags reject invalid or incompatible profiles before build
     ["0", "0", [], "0", "1"], ["0", "1", ["--recovery"], "1", "yes"],
     ["1", "0", [], "1", "1"], ["0", "0", ["--media-test"], "1", "1"],
   ]) {
-    const result = spawnSync("tools/rescue.sh", args, {
+    const result = tool("efi", ["rescue", ...args], {
       env: {...process.env, OPENLEPUS_BUILD_DIR:dir, OPENLEPUS_RESCUE_PROBE:probe,
         OPENLEPUS_RESCUE_METRICS:metrics, OPENLEPUS_RESCUE_DHCP:dhcp,
         OPENLEPUS_RESCUE_DNS:dns},
-      encoding:"utf8", timeout:3000,
     });
     assert.equal(result.status, 2, result.stderr);
     assert.deepEqual(readdirSync(dir), []);
@@ -145,6 +140,7 @@ test("ARM64 compilation keeps its target when moonc uses a response file", t => 
   const dir = mkdtempSync(tmpdir() + "/openlepus compiler-");
   t.after(() => rmSync(dir, { recursive:true, force:true }));
   writeFileSync(dir + "/moonc", '#!/bin/sh\nprintf "%s\\n" "$@"\n', {mode:0o700});
+  drivers(dir, "arm64-moonc");
   const response = dir + "/large invocation.rsp";
   const target = ["-llvm-target", "aarch64-unknown-linux-musl", "-llvm-opt", "2"];
   for (const command of ["link-core", "build-package"]) {
@@ -152,7 +148,7 @@ test("ARM64 compilation keeps its target when moonc uses a response file", t => 
     const contents = direct.join("\n") + "\n";
     writeFileSync(response, contents);
     for (const args of [direct, ["-rsp-file", response]]) {
-      const result = spawnSync("tools/arm64-moonc.sh", args, {
+      const result = spawnSync(dir + "/arm64-moonc", args, {
         env:{PATH:dir + ":" + process.env.PATH}, encoding:"utf8", timeout:3000,
       });
       assert.equal(result.status, 0, result.stderr);
@@ -161,14 +157,22 @@ test("ARM64 compilation keeps its target when moonc uses a response file", t => 
       assert.equal(readFileSync(response, "utf8"), contents);
     }
   }
+  for (const [cmd, code] of [["exit 42", 42], ["kill -TERM $$", 143]]) {
+    writeFileSync(dir + "/moonc", "#!/bin/sh\n" + cmd + "\n");
+    const result = spawnSync(dir + "/arm64-moonc", ["build-package"], {
+      env:{PATH:dir + ":" + process.env.PATH}, encoding:"utf8", timeout:3000,
+    });
+    assert.equal(result.status, code, result.stderr);
+  }
 });
 
 test("ARM64 links use the target builtins after musl and leave compile-only calls alone", t => {
   const root = mkdtempSync(tmpdir() + "/openlepus sysroot-");
   t.after(() => rmSync(root, {recursive:true, force:true}));
   writeFileSync(root + "/clang", '#!/bin/sh\nprintf "%s\\n" "$@"\n', {mode:0o700});
+  drivers(root, "aarch64-linux-musl-clang");
   function driver(...args) {
-    const result = spawnSync("tools/arm64cc.sh", args, {
+    const result = spawnSync(root + "/aarch64-linux-musl-clang", args, {
       env:{PATH:root + ":" + process.env.PATH, OPENLEPUS_SYSROOT:root},
       encoding:"utf8", timeout:3000,
     });
@@ -195,6 +199,7 @@ test("only U-Boot C compilation can enter the shared object cache", t => {
   for (const command of ["ccache", "clang"]) {
     writeFileSync(root + "/" + command, '#!/bin/sh\necho "' + command + ' $@"\n', { mode: 0o700 });
   }
+  drivers(root, "uboot-cc");
   const cases = [
     ["-c cmd/bootefi.c -o cmd/bootefi.o", true],
     ["-c cmd/openlepus_rescue.S", false],
@@ -205,10 +210,11 @@ test("only U-Boot C compilation can enter the shared object cache", t => {
   ];
   writeFileSync(root + "/Makefile", "all:\n" +
     cases.map(([args]) => "\t$(CC) " + args + "\n").join(""));
+  const options = readFileSync("tools/uboot.args", "utf8").trimEnd().split("\n");
   for (const cache of ["", root + "/cache"]) {
-    const result = spawnSync("bash", ["-euc",
-      '. tools/lib/uboot.sh; cd "$1"; uboot_make', "test", root], {
-      env: { PATH: root + ":" + process.env.PATH, OPENLEPUS_UBOOT_CCACHE: cache },
+    const compiler = cache ? ["UBOOT_CC=" + root + "/uboot-cc"] : [];
+    const result = spawnSync("make", ["-s", ...options, ...compiler], {
+      cwd:root, env:{PATH:root + ":" + process.env.PATH, CCACHE_DIR:cache},
       encoding: "utf8", timeout: 3000,
     });
     assert.equal(result.status, 0, result.stderr);
@@ -220,9 +226,9 @@ test("only U-Boot C compilation can enter the shared object cache", t => {
 test("the guest launcher rejects invalid arguments before starting QEMU", () => {
   for (const args of [["1023"], ["65536"], ["0x401"], ["8787", "127"],
     ["8787", "4097"], ["8787", ""], ["8787", "512", "extra"]]) {
-    const result = spawnSync("tools/virt.sh", args, { encoding: "utf8", timeout: 3000 });
+    const result = tool("run", ["guest", ...args]);
     assert.equal(result.status, 2);
-    assert.match(result.stderr, /Usage: tools\/virt\.sh/);
+    assert.match(result.stderr, /Usage: moon run tools\/run\.mbtx -- guest/);
   }
 });
 
@@ -233,8 +239,7 @@ test("downloads publish only verified bytes and recheck cache hits without the n
   const cached = root + "/cached file";
   const contents = "fixture\n";
   const digest = createHash("sha256").update(contents).digest("hex");
-  const run = () => spawnSync("tools/lib/download.sh",
-    [cached, digest, pathToFileURL(source).href], { encoding: "utf8", timeout: 3000 });
+  const run = () => tool("host", ["fetch", cached, digest, pathToFileURL(source).href]);
   writeFileSync(source, "corrupt");
   assert.equal(run().status, 1);
   assert.deepEqual(readdirSync(root), ["local source"]);

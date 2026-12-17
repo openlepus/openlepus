@@ -1,8 +1,9 @@
 ----
 import {
+  "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/env",
-  "openlepus/moonsh@0.2.0" @sh,
+  "openlepus/moonsh@0.3.0" @sh,
 }
 ----
 
@@ -99,59 +100,93 @@ async fn check_sd(sh : @sh.Shell, base : String, id : String) -> String {
 }
 
 ///|
-/// Host-only comparison. No bootloader, device access or flashable image.
-async fn check_boards(sh : @sh.Shell) -> Unit {
-  for tool in ["make", "clang", "ld.lld", "fdtget", "fdtoverlay"] {
-    require_tool(tool)
+const ONE = "mt7981b-openwrt-one.dtb"
+
+///|
+const R3 = "mt7986a-bananapi-bpi-r3"
+
+///|
+const R4 = "mt7988a-bananapi-bpi-r4"
+
+///|
+const LINUX_VERSION = "6.18.67"
+
+///|
+fn prerequisites(sh : @sh.Shell, src : String) -> async () -> Unit {
+  () => {
+    for tool in ["make", "clang", "ld.lld", "fdtget", "fdtoverlay"] {
+      require_tool(tool)
+    }
+    let Line(version) = sh <+ "make -s -C \{src} kernelversion"
+    guard version == LINUX_VERSION else {
+      fail("board-check: unexpected Linux version \{version}")
+    }
   }
+}
+
+///|
+/// The compiled trees and their overlays are local to this check. Print each
+/// board's properties together, in the same order as the comparison.
+fn compare(dt : @sh.Shell) -> async () -> Unit {
+  () => {
+    println("Linux \{LINUX_VERSION}, device trees only")
+    expect(dt, ONE, "/", "compatible", "openwrt,one mediatek,mt7981b")
+    report(dt, ONE)
+    let tree = check_sd(dt, R3, "bananapi,bpi-r3 mediatek,mt7986a")
+    expect(dt, tree, "/chosen", "stdout-path", "serial0:115200n8")
+    let serial = property(dt, tree, "/aliases", "serial0")
+    expect(dt, tree, serial, "status", "okay")
+    let wifi = property(dt, tree, "/__symbols__", "wifi")
+    expect(dt, tree, wifi, "status", "okay")
+    expect(dt, tree, wifi, "compatible", "mediatek,mt7986-wmac")
+    println("  MT7986 WMAC node enabled")
+    check_sd(dt, R4, "bananapi,bpi-r4 mediatek,mt7988a") |> ignore
+  }
+}
+
+///|
+async fn pipeline(sh : @sh.Shell, src : String, out : String) -> @sh.Plan {
+  let kernel = ["-s", "-C", src, "ARCH=arm64", "LLVM=1", "O=\{out}"]
+  let targets = [
+    "mediatek/\{ONE}",
+    "mediatek/\{R3}.dtb",
+    "mediatek/\{R3}-sd.dtbo",
+    "mediatek/\{R4}.dtb",
+    "mediatek/\{R4}-sd.dtbo",
+  ]
+  let Step(check) = sh[prerequisites(sh, src)]
+  let Step(configure) = sh.stage("Configure ARM64") <+
+    "make \{kernel} defconfig"
+  let Step(compile) = sh.stage("Build device trees") <+
+    "make \{kernel} -j4 \{targets}"
+  let dt = sh.at(out + "/arch/arm64/boot/dts/mediatek")
+  let Step(inspect) = sh[compare(dt)]
+  check + configure + compile + inspect
+}
+
+///|
+/// Host-only comparison. No bootloader, device access or flashable image.
+async fn main {
   let build = @env.get_env_var("OPENLEPUS_BUILD_DIR")
     .filter(p => !p.is_empty())
     .unwrap_or("_build")
   let makefile = build + "/kernel/linux-6.18/Makefile"
   guard @fs.exists(makefile) && @fs.kind(makefile) is Regular else {
-    fail("board-check: prepare the pinned source with tools/kernel.sh first")
+    fail(
+      "board-check: prepare the pinned source with moon run tools/host.mbtx -- kernel first",
+    )
   }
   let root = @fs.realpath(build)
-  let sh = sh.env({ "OPENLEPUS_BUILD_DIR": root })
-  let src = root + "/kernel/linux-6.18"
-  let Line(version) = sh <+ "make -s -C \{src} kernelversion"
-  guard version == "6.18.67" else {
-    fail("board-check: unexpected Linux version \{version}")
+  @sh.script(sh => {
+    let sh = sh.env({ "OPENLEPUS_BUILD_DIR": root })
+    let Line(out) = @async.protect_from_cancel(() => {
+      sh <+ "mktemp -d \{root}/boards.XXXXXXXX"
+    })
+    defer @fs.remove(out, recursive=true)
+    let plan = pipeline(sh, root + "/kernel/linux-6.18", out)
+    let @sh.Run = sh[plan]
+  }) catch {
+    @sh.ActionFailed(_, cause) => raise cause
+    e => raise e
   }
-  let Line(out) = sh <+ "mktemp -d \{root}/boards.XXXXXXXX"
-  defer @fs.remove(out, recursive=true)
-  let kernel = ["-s", "-C", src, "ARCH=arm64", "LLVM=1", "O=\{out}"]
-  let one = "mt7981b-openwrt-one.dtb"
-  let r3 = "mt7986a-bananapi-bpi-r3"
-  let r4 = "mt7988a-bananapi-bpi-r4"
-  let targets = [
-    "mediatek/\{one}",
-    "mediatek/\{r3}.dtb",
-    "mediatek/\{r3}-sd.dtbo",
-    "mediatek/\{r4}.dtb",
-    "mediatek/\{r4}-sd.dtbo",
-  ]
-  let Step(configure) = sh.stage("Configure ARM64") <+
-    "make \{kernel} defconfig"
-  let Step(compile) = sh.stage("Build device trees") <+
-    "make \{kernel} -j4 \{targets}"
-  let @sh.Run = sh[configure + compile]
-  let dt = sh.at(out + "/arch/arm64/boot/dts/mediatek")
-  println("Linux \{version}, device trees only")
-  expect(dt, one, "/", "compatible", "openwrt,one mediatek,mt7981b")
-  report(dt, one)
-  let tree = check_sd(dt, r3, "bananapi,bpi-r3 mediatek,mt7986a")
-  expect(dt, tree, "/chosen", "stdout-path", "serial0:115200n8")
-  let serial = property(dt, tree, "/aliases", "serial0")
-  expect(dt, tree, serial, "status", "okay")
-  let wifi = property(dt, tree, "/__symbols__", "wifi")
-  expect(dt, tree, wifi, "status", "okay")
-  expect(dt, tree, wifi, "compatible", "mediatek,mt7986-wmac")
-  println("  MT7986 WMAC node enabled")
-  check_sd(dt, r4, "bananapi,bpi-r4 mediatek,mt7988a") |> ignore
-}
-
-///|
-async fn main {
-  @sh.script <| check_boards
 }

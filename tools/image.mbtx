@@ -1,13 +1,28 @@
 ----
 import {
+  "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
   "moonbitlang/core/buffer",
   "moonbitlang/core/crypto/sha256",
+  "moonbitlang/core/encoding/hex",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
-  "openlepus/moonsh@0.2.0" @sh,
+  "moonbitlang/core/test",
+  "openlepus/moonsh@0.3.0" @sh,
 }
 ----
+
+///|
+using @sh {type Plan, type Step}
+
+///|
+fn task(name : String, work : async () -> Unit) -> Plan {
+  @sh.action(name, _ => work(), ())
+}
+
+///|
+let sh : @sh.Context = @sh.context()
 
 ///|
 const Sector = 512
@@ -115,7 +130,6 @@ async fn provision(source : String, output : String) -> Unit {
 /// Build the one-sector OLST header shared with libs/model/rescue/bundle.mbt.
 /// Only direct slots carry the OLIM installation marker, hashes and release.
 async fn slot_header(
-  sh : @sh.Shell,
   kernel : String,
   archive : String,
   version : String,
@@ -171,77 +185,860 @@ async fn manifest(system : String, header : Bytes, size : Int32) -> Bytes {
 }
 
 ///|
-async fn sign(
-  sh : @sh.Shell,
-  key : String,
-  sig : String,
-  path : String,
-) -> Unit {
-  let @sh.Run = sh <+ "openssl dgst -sha256 -sign \{key} -out \{sig} -- \{path}"
+async fn sign(key : String, sig : String, path : String) -> Unit {
+  let cmd : @process.Cmd = sh <+
+    "openssl dgst -sha256 -sign \{key} -out \{sig} -- \{path}"
+  cmd.run() |> ignore
   guard @fs.file_size(sig) == 256 else { fail("Expected RSA-2048 signature") }
 }
 
 ///|
-async fn sign_update(
-  sh : @sh.Shell,
-  kernel : String,
-  archive : String,
-  version : String,
-  out : String,
-  work : String,
-  format : String,
-) -> Unit {
+fn validate(version : String, format : String, pad : Bool) -> Bool raise {
   guard format is ("--direct" | "--efi") &&
     version.length() > 0 &&
     version.length() <= 40 &&
     version
     .iter()
-    .all(c => c is ('0'..<='9' | 'a'..<='z' | 'A'..<='Z' | '.' | '_' | '-')) else {
+    .all(c => c is ('0'..<='9' | 'a'..<='z' | 'A'..<='Z' | '.' | '_' | '-')) &&
+    (!pad || (version == "test-2" && format == "--direct")) else {
     fail("Invalid update format or release identifier")
   }
-  let system = "\{work}/system"
-  let sig = "\{work}/sig"
-  let key = "\{out}/signing.pem"
-  let direct = format == "--direct"
-  let (header, size) = slot_header(sh, kernel, archive, version, direct)
-  @fs.write_binary(system, header)
-  let @sh.Cmd(copy_kernel) = sh <+ "cat -- \{kernel}"
-  copy_kernel.run(stdout=AppendFile(system)) |> ignore
-  let @sh.Run = sh <+ "truncate -s %512 -- \{system}"
-  let @sh.Cmd(copy_archive) = sh <+ "cat -- \{archive}"
-  copy_archive.run(stdout=AppendFile(system)) |> ignore
-  guard @fs.file_size(system) == size.to_int64() else {
-    fail("Unexpected signed slot size")
-  }
-  sign(sh, key, sig, system)
-  let @sh.Cmd(slot) = sh <+ "cat -- \{sig} \{system}"
-  slot.run(stdout=ToFile("\{work}/package")) |> ignore
-  if direct {
-    let table = "\{work}/manifest"
-    let stream = "\{work}/stream"
-    @fs.write_binary(table, manifest(system, header, size))
-    sign(sh, key, sig, table)
-    let @sh.Cmd(bundle) = sh <+ "cat -- \{sig} \{table} \{system}"
-    bundle.run(stdout=ToFile(stream)) |> ignore
-    guard @fs.file_size(stream) <= 48 * 1024 * 1024 else {
-      fail("Stream exceeds the slot size")
+  format == "--direct"
+}
+
+///|
+fn sign_update(
+  kernel : String,
+  archive : String,
+  version : String,
+  key : String,
+  work : String,
+  direct : Bool,
+) -> async () -> Unit {
+  () => {
+    let system = "\{work}/system"
+    let sig = "\{work}/sig"
+    let (header, size) = slot_header(kernel, archive, version, direct)
+    @fs.write_binary(system, header, permission=0o600)
+    let @sh.Cmd(copy_kernel) = sh <+ "cat -- \{kernel}"
+    copy_kernel.run(stdout=AppendFile(system)) |> ignore
+    let truncate : @process.Cmd = sh <+ "truncate -s %512 -- \{system}"
+    truncate.run() |> ignore
+    let @sh.Cmd(copy_archive) = sh <+ "cat -- \{archive}"
+    copy_archive.run(stdout=AppendFile(system)) |> ignore
+    guard @fs.file_size(system) == size.to_int64() else {
+      fail("Unexpected signed slot size")
     }
-    @fs.rename(stream, "\{out}/\{version}.olup", replace=true)
+    sign(key, sig, system)
+    let @sh.Cmd(slot) = sh <+ "cat -- \{sig} \{system}"
+    slot.run(stdout=ToFile("\{work}/\{version}.olst")) |> ignore
+    if direct {
+      let table = "\{work}/manifest"
+      let stream = "\{work}/\{version}.olup"
+      @fs.write_binary(table, manifest(system, header, size))
+      sign(key, sig, table)
+      let @sh.Cmd(bundle) = sh <+ "cat -- \{sig} \{table} \{system}"
+      bundle.run(stdout=ToFile(stream)) |> ignore
+      guard @fs.file_size(stream) <= 48 * 1024 * 1024 else {
+        fail("Stream exceeds the slot size")
+      }
+    }
   }
-  @fs.rename("\{work}/package", "\{out}/\{version}.olst", replace=true)
+}
+
+///|
+fn bundles(version : String, direct : Bool) -> Array[String] {
+  if direct {
+    [version + ".olst", version + ".olup"]
+  } else {
+    [version + ".olst"]
+  }
+}
+
+///|
+fn random_hex(bytes : Int32) -> String raise {
+  guard @env.rand(bytes) is Some(data) else { fail("No secure random source") }
+  @hex.encode(data)
+}
+
+///|
+async fn execute(mode : String, plan : Plan) -> Unit {
+  match mode {
+    "--mermaid" => println(plan.inspect().to_mermaid())
+    "--preview" => println(plan.preview())
+    _ =>
+      plan.run(jobs=4) catch {
+        @sh.ActionFailed(_, cause) => raise cause
+        e => raise e
+      }
+  }
+}
+
+///|
+/// Inspect exactly the plan that will run. Never create a staging directory
+/// or touch an existing image when only the dependency graph was requested.
+async fn staged(
+  mode : String,
+  out : String,
+  build : (String) -> (Plan, Array[String]) raise,
+  parent~ : String = out,
+) -> Unit {
+  let stage = if mode.is_empty() {
+    parent + "/.image." + random_hex(16)
+  } else {
+    "<stage>"
+  }
+  let (pipeline, names) = build(stage)
+  let undo : Array[(String, String)] = []
+  if mode.is_empty() {
+    @async.protect_from_cancel(() => @fs.mkdir(stage, permission=0o700))
+  }
+  defer (if mode.is_empty() && undo.is_empty() {
+    @fs.remove(stage, recursive=true)
+  })
+  execute(
+    mode,
+    pipeline + task("Publish images", publish(out, stage, names, undo)),
+  )
+}
+
+///|
+/// Each rename stays on the destination filesystem. Record both moves of
+/// each pair. A dangling link is still an old output.
+fn publish(
+  out : String,
+  stage : String,
+  names : Array[String],
+  undo : Array[(String, String)],
+) -> async () -> Unit {
+  () => {
+    for name in names {
+      let path = stage + "/" + name
+      @fs.chmod(path, if @fs.kind(path) is Directory { 0o700 } else { 0o600 })
+    }
+    errdefer @async.protect_from_cancel(() => {
+      // Keep the stage and backups if rollback itself fails.
+      while undo.last() is Some((from, to)) {
+        @fs.rename(from, to, replace=false)
+        undo.pop() |> ignore
+      }
+    })
+    @async.protect_from_cancel(() => {
+      for name in names {
+        let target = out + "/" + name
+        let source = stage + "/" + name
+        let (parent, leaf) = match name.rev_split_once("/") {
+          Some((dir, file)) => (out + "/" + dir.to_owned(), file.to_owned())
+          None => (out, name)
+        }
+        if @fs.readdir(parent, include_hidden=true).contains(leaf) {
+          let previous = stage + "/previous-" + leaf
+          @fs.rename(target, previous, replace=false)
+          undo.push((previous, target))
+        }
+        @fs.rename(source, target, replace=false)
+        undo.push((target, source))
+      }
+      undo.clear()
+    })
+  }
+}
+
+///|
+fn setup_card(
+  device : String,
+  fingerprint : StringView,
+  password : StringView,
+) -> String {
+  let html =
+    #|<!doctype html>
+    #|<html lang="en">
+    #|<meta charset="utf-8">
+    #|<meta name="viewport" content="width=device-width, initial-scale=1">
+    #|<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+    #|<meta name="referrer" content="no-referrer">
+    #|<title>OpenLepus · Local setup / 本地设置</title>
+    #|<style>
+    #|  body { max-width: 42rem; margin: auto; padding: 1rem; font: 1rem/1.45 system-ui, sans-serif; color: #142732 }
+    #|  h1 { margin: 0; font-size: 1.35em }
+    #|  p { margin: .4em 0 }
+    #|  section { margin: 1em 0; padding-block-start: .6em; border-block-start: 1px solid #82949e }
+    #|  code, a { font: bold 1em/1.5 monospace; color: #00595c; overflow-wrap: anywhere }
+    #|  code { display: block; user-select: all }
+    #|  @media print { body { font-size: 10pt; padding: 0 } }
+    #|</style>
+    #|<h1>OpenLepus · Local setup / <span lang="zh-CN">本地设置</span></h1>
+    #|<p>Keep this card private. <span lang="zh-CN">请妥善保管此卡，切勿公开。</span></p>
+    #|<section>
+    #|  <b>1 · Connect offline / <span lang="zh-CN">离线连接</span></b>
+    #|  <p>Plug into a LAN port. Get an address automatically (DHCP) and open this page in a browser.</p>
+    #|  <p lang="zh-CN">用网线连接 LAN 口，自动获取地址（DHCP），用浏览器打开下方网址。</p>
+    #|  <a id="lan" href="https://10.42.0.1:443/">https://10.42.0.1:443/</a>
+    #|  <p>Virtual router only · If using port forwarding, open this on the host using the assigned port.</p>
+    #|  <p lang="zh-CN">仅限虚拟路由器 · 如已设置端口转发，在宿主机打开以下网址，端口以实际分配为准。</p>
+    #|  <a id="loopback" href="https://127.0.0.1:9443/">https://127.0.0.1:9443/</a>
+    #|</section>
+    #|<section>
+    #|  <b>2 · Check the certificate / <span lang="zh-CN">核对证书</span></b>
+    #|  <p>Before signing in, view the self-signed certificate. Stop if you cannot verify the name and full SHA-256 fingerprint.</p>
+    #|  <p lang="zh-CN">登录前查看自签名证书。若无法确认设备名称和完整的 SHA-256 指纹均与下方一致，请勿继续。</p>
+    $|  <code id="device">\{device}</code>
+    $|  <code id="fingerprint">\{fingerprint}</code>
+    #|</section>
+    #|<section>
+    #|  <b>3 · Sign in / <span lang="zh-CN">登录</span></b>
+    #|  <p>Username / <span lang="zh-CN">账户</span></p>
+    #|  <code id="username">admin</code>
+    #|  <p>Initial password / <span lang="zh-CN">初始密码</span></p>
+    $|  <code id="password">\{password}</code>
+    #|</section>
+    #|<section>
+    #|  <b>Reconnect / <span lang="zh-CN">重新连接</span></b>
+    #|  <p>After a LAN change, reconnect at the new address and verify the certificate again. If the trial rolls back, use the previous address. Updates keep this login. After a factory reset, reuse this card at the original address.</p>
+    #|  <p lang="zh-CN">更改 LAN 地址后，请重新连接，打开新地址并再次核对证书。若试用回滚，请用更改前的地址。系统更新保留登录信息。恢复出厂设置后，请用本卡和出厂地址重新登录。</p>
+    #|</section>
+    #|</html>
+  html + "\n"
+}
+
+///|
+/// Keep the card fields out of command arguments, previews and diagnostics.
+fn identity(dir : String, model : String) -> async () -> Unit {
+  () => {
+    @async.protect_from_cancel(() => {
+      @fs.mkdir(dir, permission=0o700, allow_existing=false)
+    })
+    errdefer @fs.remove(dir, recursive=true)
+    for (name, bytes) in [("device-id", 16), ("password", 24), ("wireless", 16)] {
+      if name == "wireless" && model == "Wired" {
+        continue
+      }
+      let value = random_hex(bytes) + "\n"
+      @fs.write_text(dir + "/" + name, value, permission=0o600)
+    }
+    let id = @fs.read_text(dir + "/device-id").trim()
+    let device = "OpenLepus \{model} \{id}"
+    let config = dir + "/cert.cnf"
+    defer @fs.remove(config, allow_missing=true)
+    @fs.write_text(
+      config,
+      "[req]\nprompt=no\ndistinguished_name=dn\n[dn]\nCN=\{device}\n",
+      permission=0o600,
+    )
+    let cert = dir + "/server.crt"
+    let key = dir + "/server.key"
+    let san = "subjectAltName=IP:127.0.0.1,IP:10.42.0.1"
+    let request : @process.Cmd = sh <+
+      "openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -config \{config} -addext \{san} -keyout \{key} -out \{cert}"
+    request.run(stderr=Collect) |> ignore
+    @fs.chmod(cert, 0o600)
+    @fs.chmod(key, 0o600)
+    let info = @sh.capture(
+      sh <+ "openssl x509 -in \{cert} -noout -fingerprint -sha256",
+    )
+    guard info.trim().split_once("=") is Some((_, fingerprint)) else {
+      fail("Missing certificate fingerprint")
+    }
+    let password = @fs.read_text(dir + "/password").trim()
+    let hash = @sh.capture(sh <+ "openssl passwd -6 -in \{dir}/password")
+    @fs.write_text(dir + "/users", "admin:" + hash, permission=0o600)
+    @fs.write_text(
+      dir + "/setup.html",
+      setup_card(device, fingerprint, password),
+      permission=0o600,
+    )
+  }
+}
+
+///|
+/// gen_init_cpio expands paths after parsing a list entry. Build paths
+/// (including spaces) must stay behind the environment references.
+fn archive(
+  build : String,
+  lab : String,
+  work : String,
+  list : String,
+  target : String,
+) -> Plan raise {
+  let ctx = sh.env({
+    "OPENLEPUS_BUILD_DIR": build,
+    "LAB_ROOT": lab,
+    "WORK_DIR": work,
+  })
+  let gen = build + "/kernel/out/usr/gen_init_cpio"
+  let name = target.strip_prefix(work + "/").unwrap_or(target[:])
+  @sh.step(
+    "Pack " + name.to_owned(),
+    ctx.command(gen, ["-t", "0", "-o", target, list]),
+  )
+}
+
+///|
+async fn listing(
+  path : String,
+  first : String,
+  files : Array[String],
+  extra~ : String = "",
+) -> Unit {
+  let list = StringBuilder()
+  list.write_string(@fs.read_text(first))
+  for name in files {
+    list.write_string(@fs.read_text("platform/linux/" + name + ".list"))
+  }
+  list.write_string(extra)
+  @fs.write_text(path, list.to_string(), permission=0o600)
+}
+
+///|
+/// Verify the batch in parallel. Extract in manifest order because APKs
+/// share directory entries and package metadata.
+fn packages(build : String, work : String, lines : Array[String]) -> Plan raise {
+  let base = "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64"
+  let args = []
+  let extract = []
+  for line in lines {
+    guard line.split_once(" ") is Some((digest, file)) else {
+      fail("Invalid lab package manifest")
+    }
+    let name = file.trim().to_owned()
+    guard name.length() > 4 &&
+      name.has_suffix(".apk") &&
+      name
+      .iter()
+      .all(c => {
+        c is ('0'..<='9' | 'a'..<='z' | 'A'..<='Z' | '.' | '_' | '+' | '-')
+      }) else {
+      fail("Invalid lab package manifest")
+    }
+    let path = build + "/apk/" + name
+    args.append([path, digest.to_owned(), base + "/" + name])
+    extract.push(
+      sh["Unpack " + name] <+
+        "tar --warning=no-unknown-keyword -ixzf \{path} -C \{work}/lab --no-same-owner",
+    )
+  }
+  guard !args.is_empty() else { fail("Empty lab package manifest") }
+  let Step(fetch) = sh["Fetch lab packages"] <+
+    "moon run tools/host.mbtx -- fetch \{args}"
+  fetch + @sh.seq(extract)
+}
+
+///|
+fn lab_pipeline(
+  build : String,
+  work : String,
+  manifest : Array[String],
+) -> (Plan, Array[String]) raise {
+  let admin = work + "/admin"
+  let wired = work + "/wired"
+  let pages = build + "/pages"
+  let setup = task("Prepare lab directories", () => {
+    @fs.mkdir(build + "/apk", permission=0o700, allow_existing=true)
+    @fs.mkdir(work + "/lab", permission=0o700)
+  })
+  let unpack = setup + packages(build, work, manifest)
+  let candidates = []
+  for role in ["dhcp", "dns"] {
+    let list = work + "/" + role + ".list"
+    let write = task("List " + role, () => {
+      @fs.write_text(
+        list,
+        "file /usr/sbin/lepus-\{role} ${OPENLEPUS_BUILD_DIR}/aarch64/lepus-\{role} 0755 0 0\n",
+      )
+    })
+    candidates.push(
+      write + archive(build, work, work, list, work + "/" + role + ".cpio"),
+    )
+  }
+  // Share one extraction. Neither the peer archive nor the wired router
+  // includes credentials. Only the disposable wired boot appends them.
+  let peers = work + "/lab.list"
+  let list_peers = task("List peer files", () => {
+    listing(peers, pages + "/initramfs.list", ["network", "lab"])
+  })
+  let peer_image = (list_peers & unpack) +
+    archive(build, work, work, peers, work + "/lab.cpio")
+  let lab_card = task("Create lab identity", identity(admin, "Lab"))
+  let lab_files = (lab_card & list_peers) +
+    task("List router files", () => {
+      listing(admin + "/list", peers, ["admin", "radio", "device"])
+    })
+  let router = (unpack & lab_files) +
+    archive(build, work, work, admin + "/list", admin + "/router.cpio")
+  let wired_card = task("Create wired identity", identity(wired, "Wired"))
+  let wired_files = wired_card +
+    task("List wired files", () => {
+      listing(wired + "/list", pages + "/shared.list", [
+        "network", "admin", "wired",
+      ])
+    })
+  let wired_router = (unpack & wired_files) +
+    archive(build, work, work, wired + "/list", wired + "/router.cpio")
+  let credentials = wired_card +
+    archive(
+      build,
+      work,
+      work,
+      "platform/linux/wired-identity.list",
+      wired + "/identity.cpio",
+    )
+  let boot : @process.Cmd = sh <+
+    "cat -- \{wired}/router.cpio \{wired}/identity.cpio"
+  let joined = (wired_router & credentials) +
+    @sh.step(
+      "Join disposable wired image",
+      boot.with_context(stdout=ToFile(wired + "/boot.cpio")),
+    )
+  let private_archives = task("Restrict private archives", () => {
+    for
+      path in [
+        admin + "/router.cpio",
+        wired + "/router.cpio",
+        wired + "/identity.cpio",
+        wired + "/boot.cpio",
+      ] {
+      @fs.chmod(path, 0o600)
+    }
+  })
+  let pipeline = @sh.par(
+    [..candidates, peer_image, (router & joined) + private_archives],
+  )
+  (
+    pipeline,
+    ["lab", "lab.list", "lab.cpio", "admin", "wired", "dhcp.cpio", "dns.cpio"],
+  )
+}
+
+///|
+/// Only factory provisioning receives device.list. Updates carry the shared
+/// root even when built as part of a factory image.
+fn update_files(
+  build : String,
+  work : String,
+  version : String,
+  kernel : String,
+) -> async () -> Unit {
+  () => {
+    let input = @fs.open(kernel, mode=ReadOnly)
+    defer input.close()
+    guard input.read_exactly(2) == b"MZ" else {
+      fail("Rebuild Linux with CONFIG_EFI=y")
+    }
+    @fs.write_text(work + "/version", version + "\n")
+    let extra =
+      #|file /etc/release ${WORK_DIR}/version 0444 0 0
+      #|file /usr/bin/openssl ${LAB_ROOT}/lab/usr/bin/openssl 0755 0 0
+    listing(
+      work + "/list",
+      build + "/pages/initramfs.list",
+      ["network", "lab", "admin", "radio"],
+      extra=extra + "\n",
+    )
+  }
+}
+
+///|
+fn update_pipeline(
+  build : String,
+  work : String,
+  version : String,
+  key : String,
+  direct : Bool,
+  pad~ : Bool = false,
+  signing? : Plan,
+) -> Plan raise {
+  let kernel = build + "/kernel/out/arch/arm64/boot/Image"
+  let cpio = work + "/router.cpio"
+  let gz = cpio + ".gz"
+  let steps = [
+    task("Prepare system update", update_files(build, work, version, kernel)),
+    archive(build, build, work, work + "/list", cpio),
+    sh["Compress router archive"] <+ "gzip -n -1 -- \{cpio}",
+    sh["Align archive to sectors"] <+ "truncate -s %512 -- \{gz}",
+  ]
+  if pad {
+    steps.push(
+      sh["Pad test archive before signing"] <+ "truncate -s +12M -- \{gz}",
+    )
+  }
+  let packed = @sh.seq(steps)
+  let ready = if signing is Some(prepare) { packed & prepare } else { packed }
+  ready +
+  task(
+    "Sign system update",
+    sign_update(kernel, gz, version, key, work, direct),
+  )
+}
+
+///|
+fn partitions(work : String, direct : Bool) -> Plan raise {
+  if direct {
+    return sh["Format data"] <+
+      "mkfs.ext4 -q -F -L openlepus-data \{work}/data 16M"
+  }
+  // mtools parses -i through its own drive syntax. Avoid passing the build
+  // path (which can contain spaces or pipes) to that parser.
+  let esp = sh.at(work)
+  @sh.seq([
+    sh["Build EFI loader"] <+ "moon run tools/efi.mbtx -- loader",
+    esp["Allocate ESP"] <+ "truncate -s 16M esp",
+    esp["Format ESP"] <+ "mformat -i esp ::",
+    esp["Prepare boot directory"] <+ "mmd -i esp ::EFI ::EFI/BOOT",
+    esp["Copy EFI loader"] <+ "mcopy -i esp ../BOOTAA64.EFI ::EFI/BOOT/",
+  ])
+}
+
+///|
+/// The signed bundle starts with a 256-byte signature. The actual slot
+/// starts with OLST. EFI recovery owns an independent copy of that slot.
+fn assemble(work : String, direct : Bool) -> async () -> Unit {
+  () => {
+    let image = @fs.open(work + "/factory.img", mode=ReadWrite)
+    defer image.close()
+    let first = if direct { "data" } else { "esp" }
+    for
+      (name, offset) in [
+        (first, 1048576),
+        ("settings", 17 * 1048576),
+        ("device", 65536),
+      ] {
+      let source = @fs.open(work + "/" + name, mode=ReadOnly)
+      defer source.close()
+      image.at(offset.to_int64()).write_reader(source)
+    }
+    let slot = @fs.open(work + "/factory.olst", mode=ReadOnly)
+    defer slot.close()
+    image.at(49 * 1048576).write_reader(slot.at(256))
+    if direct {
+      image.at(10 * 512).write(b"OLRCvirt-a64")
+      let seed = work + "/provision"
+      @fs.mkdir(seed, permission=0o700)
+      @fs.write_binary(
+        seed + "/mbr",
+        image.read_exactly(Sector),
+        permission=0o600,
+      )
+      let approval = random_hex(8) + "\n"
+      @fs.write_text(seed + "/approval", approval, permission=0o600)
+      for name in ["device", "update.pub", "settings", "data"] {
+        @fs.chmod(work + "/" + name, 0o600)
+        @fs.rename(work + "/" + name, seed + "/" + name)
+      }
+    } else {
+      image.at(145 * 1048576).write_reader(slot.at(256))
+    }
+    image.at(8 * 512).write(b"AOK!")
+  }
+}
+
+///|
+fn factory_pipeline(
+  build : String,
+  out : String,
+  work : String,
+  direct : Bool,
+  create_key : Bool,
+) -> (Plan, Array[String]) raise {
+  let disk = work + "/factory.img"
+  let (model, size, first, sectors) = if direct {
+    ("U-Boot", "145M", "83", 196608)
+  } else {
+    ("EFI", "193M", "ef, bootable", 294912)
+  }
+  let table =
+    #|label: dos
+    $|start=2048, size=32768, type=\{first}
+    #|start=34816, size=65536, type=83
+    $|start=100352, size=\{sectors}, type=83
+  let write = task("Write partition layout", () => {
+    @fs.write_text(work + "/mbr", table + "\n")
+  })
+  let Step(allocate) = sh["Allocate factory disk"] <+
+    "truncate -s \{size} -- \{disk}"
+  let partition : @process.Cmd = sh <+ "sfdisk --quiet \{disk}"
+  let layout = (allocate & write) +
+    @sh.step(
+      "Partition factory disk",
+      partition.with_context(stdin=FromFile(work + "/mbr")),
+    )
+  let Step(settings) = sh["Format settings"] <+
+    "mkfs.ext4 -q -F \{work}/settings 32M"
+  let key = (if create_key { work } else { out }) + "/signing.pem"
+  let signing = task("Prepare signing key", () => {
+    if create_key {
+      let gen : @process.Cmd = sh <+
+        "openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out \{key}"
+      gen.run(stderr=Collect) |> ignore
+    }
+  })
+  let Step(public_key) = sh["Export update public key"] <+
+    "openssl pkey -in \{key} -pubout -out \{work}/update.pub"
+  let admin = task("Create factory identity", identity(work + "/admin", model))
+  let list = work + "/device.list"
+  let device = work + "/device"
+  let files = task("List provisioning files", () => {
+    @fs.write_text(work + "/calibration", "sim-radio-v1\n")
+    let extra =
+      #|file /etc/device-id ${WORK_DIR}/admin/device-id 0444 0 0
+      #|file /etc/calibration ${WORK_DIR}/calibration 0444 0 0
+      #|file /etc/update.pub ${WORK_DIR}/update.pub 0444 0 0
+    listing(list, "platform/linux/device.list", [], extra=extra + "\n")
+  })
+  let check = task("Check provisioning size", () => {
+    guard @fs.file_size(device) <= 65536 else {
+      fail("Device archive exceeds 64 KiB")
+    }
+    if direct {
+      let resize : @process.Cmd = sh <+ "truncate -s 64K -- \{device}"
+      resize.run() |> ignore
+    }
+  })
+  let seed = @sh.par([admin, files, signing + public_key]) +
+    archive(build, work, work, list, device) +
+    check
+  let system = update_pipeline(build, work, "factory", key, direct, signing~)
+  let prepared = @sh.par([
+    layout,
+    partitions(work, direct),
+    settings,
+    seed,
+    system,
+  ])
+  let outputs = ["admin", "factory.img", ..bundles("factory", direct)]
+  if create_key {
+    outputs.push("signing.pem")
+  }
+  if direct {
+    outputs.push("provision")
+  }
+  (prepared + task("Assemble factory image", assemble(work, direct)), outputs)
 }
 
 ///|
 async fn main {
-  match @env.args() {
-    [_, "provision", source, output] => provision(source, output)
-    [_, "sign", kernel, archive, version, out, work, format] =>
-      @sh.script(sh => {
-        sign_update(sh, kernel, archive, version, out, work, format)
+  let dir = @env.get_env_var("OPENLEPUS_BUILD_DIR")
+    .filter(p => !p.is_empty())
+    .unwrap_or("_build")
+  let (mode, args) = match @env.args()[1:] {
+    ["--mermaid" | "--preview" as mode, .. args] => (mode, args)
+    args => ("", args)
+  }
+  async fn root(create : String?) -> String {
+    if !mode.is_empty() {
+      return "<build>"
+    }
+    if create is Some(subdir) {
+      @fs.mkdir(
+        dir + subdir,
+        permission=0o700,
+        recursive=true,
+        allow_existing=true,
+      )
+    }
+    @fs.realpath(dir)
+  }
+  match args {
+    ["identity", path, "U-Boot" | "EFI" | "Lab" | "Wired" as model] =>
+      execute(mode, task("Create identity", identity(path, model)))
+    ["provision", source, output] =>
+      staged(mode, output, work => {
+        let seed = task("Write installation seeds", () => {
+          @fs.mkdir(work + "/installer")
+          provision(source, work)
+        })
+        (seed, ["seed.h", "approval.h", "installer/anchor.mbt"])
       })
+    ["sign", kernel, archive, version, out, parent, format] => {
+      let direct = validate(version, format, false)
+      staged(mode, out, parent~, work => {
+        let sign = sign_update(
+          kernel,
+          archive,
+          version,
+          out + "/signing.pem",
+          work,
+          direct,
+        )
+        // The standalone signer leaves its verification inputs in WORK.
+        // The layout comparison independently verifies the stream manifest.
+        let keep = task("Keep signing inputs", () => {
+          let files = if direct {
+            ["system", "sig", "manifest"]
+          } else {
+            ["system", "sig"]
+          }
+          for name in files {
+            let file = work + "/" + name
+            @fs.chmod(file, 0o600)
+            @fs.rename(file, parent + "/" + name)
+          }
+        })
+        (task("Sign system update", sign) + keep, bundles(version, direct))
+      })
+    }
+    ["lab"] => {
+      let lines = @fs.read_lines("platform/linux/lab.sha256")
+      let build = root(Some(""))
+      staged(mode, build, work => lab_pipeline(build, work, lines))
+    }
+    ["factory", format] => {
+      let direct = validate("factory", format, false)
+      let dst = if direct { "/direct" } else { "/efi" }
+      let build = root(Some(dst))
+      let out = build + dst
+      let create_key = !mode.is_empty() || !@fs.exists(out + "/signing.pem")
+      staged(mode, out, work => {
+        factory_pipeline(build, out, work, direct, create_key)
+      })
+    }
+    ["update", version, format, .. rest] if rest is ([] | ["--pad-test"]) => {
+      let pad = !rest.is_empty()
+      let direct = validate(version, format, pad)
+      let build = root(None)
+      let out = build + (if direct { "/direct" } else { "/efi" })
+      staged(mode, out, work => {
+        let pipeline = update_pipeline(
+          build,
+          work,
+          version,
+          out + "/signing.pem",
+          direct,
+          pad~,
+        )
+        (pipeline, bundles(version, direct))
+      })
+    }
     _ =>
       fail(
-        "Expected provision SOURCE OUTPUT or sign KERNEL ARCHIVE VERSION OUTPUT WORK --direct|--efi",
+        "Expected [--mermaid|--preview] lab, factory --direct|--efi, update VERSION --direct|--efi [--pad-test], identity PATH U-Boot|EFI|Lab|Wired, provision SOURCE OUTPUT or sign KERNEL ARCHIVE VERSION OUTPUT WORK --direct|--efi",
       )
+  }
+}
+
+///|
+async test "cards and credentials are private, distinct and never replaced in place" {
+  let root = @fs.tmpdir(prefix="openlepus cards | ")
+  defer @fs.remove(root, recursive=true)
+  let seen = []
+  for model in ["U-Boot", "Wired"] {
+    let dir = root + "/" + model
+    identity(dir, model)()
+    let html = @fs.read_text(dir + "/setup.html")
+    let password = @fs.read_text(dir + "/password").trim().to_owned()
+    let id = @fs.read_text(dir + "/device-id").trim().to_owned()
+    let cert = dir + "/server.crt"
+    let info = @sh.capture(
+      sh <+ "openssl x509 -in \{cert} -noout -fingerprint -sha256",
+    )
+    guard info.trim().split_once("=") is Some((_, fingerprint)) else {
+      fail("Missing certificate fingerprint")
+    }
+    for value in [id, password, fingerprint.to_owned()] {
+      assert_true(html.contains(value) && !seen.contains(value))
+      seen.push(value)
+    }
+    assert_true(password.length() == 48 && id.length() == 32)
+    assert_false(@fs.read_text(dir + "/users").contains(password))
+    assert_eq(@fs.exists(dir + "/wireless"), model != "Wired")
+    assert_eq(@sh.capture(sh <+ "stat -c %a -- \{dir}"), "700\n")
+    for name in @fs.readdir(dir) {
+      assert_eq(@sh.capture(sh <+ "stat -c %a -- \{dir}/\{name}"), "600\n")
+    }
+    ignore(@test.expect_error_async(identity(dir, model)))
+    assert_true(html == @fs.read_text(dir + "/setup.html"))
+  }
+}
+
+///|
+async test "failed publication restores the old card, disk and provisioning link" {
+  let dir = @fs.tmpdir(prefix="openlepus publish | ")
+  defer @fs.remove(dir, recursive=true)
+  @fs.mkdir(dir + "/admin")
+  @fs.write_text(dir + "/admin/setup.html", "old")
+  @fs.write_text(dir + "/factory.img", "old")
+  @fs.symlink(dir + "/provision", target="missing")
+  fn stage(work : String, fault : Bool) -> (Plan, Array[String]) {
+    let prepare = task("Prepare fixtures", () => {
+      @fs.mkdir(work + "/admin")
+      @fs.write_text(work + "/admin/setup.html", "new")
+      @fs.write_text(work + "/factory.img", "new")
+      @fs.mkdir(work + "/provision")
+      @fs.write_text(work + "/factory.olst", "new")
+      // Force the last backup rename to fail after three replacements.
+      if fault {
+        @fs.mkdir(work + "/previous-factory.img")
+      }
+    })
+    (prepare, ["admin", "provision", "factory.olst", "factory.img"])
+  }
+  ignore(
+    @test.expect_error_async(() => staged("", dir, work => stage(work, true))),
+  )
+  assert_eq(@fs.read_text(dir + "/admin/setup.html"), "old")
+  assert_eq(@fs.read_text(dir + "/factory.img"), "old")
+  assert_true(@fs.kind(dir + "/provision", follow_symlink=false) is SymLink)
+  assert_eq(@fs.readdir(dir, include_hidden=true).length(), 3)
+  staged("", dir, work => stage(work, false))
+  assert_eq(@fs.read_text(dir + "/admin/setup.html"), "new")
+  assert_eq(@fs.read_text(dir + "/factory.img"), "new")
+  assert_true(@fs.kind(dir + "/provision") is Directory)
+  assert_eq(@fs.readdir(dir, include_hidden=true).length(), 4)
+}
+
+///|
+async test "one verified batch precedes ordered lab extraction" {
+  let lines = ["digest  a.apk", "digest  b.apk"]
+  let (plan, _) = lab_pipeline("build | dir", "stage", lines)
+  let view = plan.inspect()
+  let fetch = view.find("Fetch lab packages")
+  assert_eq(fetch.length(), 1)
+  let first = view.find("Unpack a.apk")[0]
+  assert_true(first.requires(fetch[0]))
+  assert_true(view.find("Unpack b.apk")[0].requires(first))
+  let wired = view.find("Create wired identity")[0]
+  let lab = view.find("Create lab identity")[0]
+  let peer = view.find("Pack lab.cpio")[0]
+  assert_true(peer.requires(view.find("Unpack b.apk")[0]))
+  assert_false(peer.requires(wired) || peer.requires(lab))
+  assert_true(view.find("Pack admin/router.cpio")[0].requires(lab))
+  assert_true(view.find("Join disposable wired image")[0].requires(wired))
+  assert_false(view.to_mermaid().contains("build | dir"))
+  ignore(
+    @test.expect_error(() => packages("build", "stage", ["digest  ../x.apk"])),
+  )
+}
+
+///|
+async test "factory assembly joins private provisioning and the shared signed update" {
+  let dir = @fs.tmpdir(prefix="openlepus preview | ")
+  defer @fs.remove(dir, recursive=true)
+  for direct in [true, false] {
+    let (plan, _) = factory_pipeline(dir, dir, dir, direct, true)
+    let view = plan.inspect()
+    let keys = view.find("Prepare signing key")
+    assert_eq(keys.length(), 1)
+    let device = view.find("Pack device")[0]
+    let signed = view.find("Sign system update")[0]
+    let image = view.find("Assemble factory image")[0]
+    assert_true(device.requires(keys[0]) && signed.requires(keys[0]))
+    assert_true(image.requires(device) && image.requires(signed))
+    assert_false(signed.requires(view.find("Create factory identity")[0]))
+    assert_eq(view.find("Build EFI loader").is_empty(), direct)
+    assert_false(view.to_mermaid().contains(dir))
+  }
+  assert_true(@fs.readdir(dir, include_hidden=true).is_empty())
+}
+
+///|
+test "padding is restricted to the direct installation fixture" {
+  assert_true(validate("test-2", "--direct", true))
+  assert_false(validate("test-2", "--efi", false))
+  for
+    (version, format) in [
+      ("test-2", "--efi"),
+      ("factory", "--direct"),
+      ("../slot", "--direct"),
+    ] {
+    ignore(@test.expect_error(() => validate(version, format, true)))
   }
 }

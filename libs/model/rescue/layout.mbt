@@ -37,7 +37,7 @@ pub const SIGNATURE_BYTES : Int32 = 256
 pub const SIGNED_HEADER_BYTES : Int32 = SIGNATURE_BYTES + SECTOR_BYTES
 
 ///|
-/// tools/virt-update.sh appends the release label after two SHA-256 digests.
+/// tools/image.mbtx appends the release label after two SHA-256 digests.
 pub const RELEASE_START : Int32 = 96
 
 ///|
