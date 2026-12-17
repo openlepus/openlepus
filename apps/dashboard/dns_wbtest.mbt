@@ -40,6 +40,10 @@ test "DNS results expire on the observation clock or loss of their WAN lease" {
     dns_view(net, 105UL, Wired) == Measured(sample, DnsUpstream(None)),
   )
   assert_true(dns_view(net, 107UL, Wired) == Expired(6UL))
+  assert_eq(diagnose(LocalDns, net, 105UL).age, Fresh(4UL))
+  assert_eq(diagnose(UpstreamDns, net, 104UL).advice, Some(CheckResolver))
+  assert_eq(diagnose(UpstreamDns, net, 105UL).age, Stale(6UL))
+  assert_eq(diagnose(UpstreamDns, net, 105UL).advice, None)
   let settings = { ..net.settings, wan_mode: Dhcp, }
   let lease = settings
     .lease(
@@ -56,6 +60,7 @@ test "DNS results expire on the observation clock or loss of their WAN lease" {
     Measured(sample, DnsUpstream(Some(Servfail))),
   )
   assert_true(dns_view(leased, 102UL, Wired) == Measured(sample, DnsNoResolver))
+  assert_eq(diagnose(UpstreamDns, leased, 102UL).result, DnsNoResolver)
   let waiting = { ..leased, uplink: Some(settings.initial_uplink()), }
   assert_true(
     dns_view(waiting, 101UL, Wired) == Measured(sample, DnsNoResolver),

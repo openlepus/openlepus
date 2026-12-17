@@ -93,10 +93,11 @@ pub fn NetworkEvidence::freshness(
   self : NetworkEvidence,
   at : UInt64,
   uptime : UInt64,
+  lifetime~ : UInt64 = EVIDENCE_LIFETIME_SECONDS,
 ) -> Freshness {
   guard at <= self.sampled_at else { return Unknown }
   let age = self.sampled_at.max(uptime) - at
-  if age >= EVIDENCE_LIFETIME_SECONDS {
+  if age >= lifetime {
     Stale(age)
   } else {
     Fresh(age)

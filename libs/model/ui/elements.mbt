@@ -29,6 +29,17 @@ pub(all) enum Element {
   TrafficCursor
   TrafficSpan
   Resources
+  Diagnostics
+  DiagnosticAlert
+  DiagnosticResult(Diagnostic)
+  DiagnosticAge(Diagnostic)
+  DiagnosticAdvice
+  OpenSystem
+  ShowRestart
+  RestartForm
+  CancelRestart
+  DoRestart
+  RestartResult
   Dns
   DnsPanel(@model.NetworkKind)
   DnsLocal(@model.NetworkKind)
@@ -159,6 +170,17 @@ pub fn Element::id(self : Element) -> String {
     TrafficCursor => "traffic-cursor"
     TrafficSpan => "traffic-span"
     Resources => "resources"
+    Diagnostics => "diagnostics"
+    DiagnosticAlert => "diagnostic-alert"
+    DiagnosticResult(check) => "check-" + check.label().code()
+    DiagnosticAge(check) => "age-" + check.label().code()
+    DiagnosticAdvice => "diagnostic-advice"
+    OpenSystem => "open-system"
+    ShowRestart => "show-restart"
+    RestartForm => "restart-form"
+    CancelRestart => "cancel-restart"
+    DoRestart => "do-restart"
+    RestartResult => "restart-result"
     Dns => "dns"
     DnsPanel(Wired) => "dns-wired"
     DnsPanel(Wireless) => "dns-wireless"

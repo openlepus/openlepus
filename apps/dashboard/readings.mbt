@@ -4,6 +4,7 @@
 priv struct Readings {
   sample : @signals.Signal[@model.Values?]
   uploading : @signals.Signal[Bool]
+  restarting : @signals.Signal[Bool]
   actions : () -> @ui.Actions
 }
 
@@ -11,10 +12,15 @@ priv struct Readings {
 fn Readings::Readings() -> Readings {
   let sample : @signals.Signal[@model.Values?] = @signals.signal(None)
   let uploading = @signals.signal(false)
+  let restarting = @signals.signal(false)
   let actions = @signals.computed(() => {
-    @ui.actions(sample.get(), uploading=uploading.get())
+    if restarting.get() {
+      @ui.actions(None)
+    } else {
+      @ui.actions(sample.get(), uploading=uploading.get())
+    }
   })
-  { sample, uploading, actions, }
+  { sample, uploading, restarting, actions, }
 }
 
 ///|

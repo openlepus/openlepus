@@ -228,6 +228,13 @@ fn supervise(boot : Boot, workers? : Workers) -> Unit {
   let mut owner : Service = Waiting(0L, INITIAL_DELAY_MS)
   let trial = @env.get_env_var("OPENLEPUS_TRY") == Some("1")
   let onboard = @env.get_env_var("OPENLEPUS_SLOT") is Some(_)
+  if onboard {
+    // One public tag for this boot. Every replacement manager inherits it.
+    let session = proc_text(b"/proc/sys/kernel/random/uuid\x00")
+      .trim()
+      .to_owned()
+    @env.set_env_var("OPENLEPUS_BOOT_SESSION", session)
+  }
   let status : FixedArray[Int32] = [0]
   let input = FixedArray::make(4096, b'\x00')
   let mut service : Service = Waiting(0L, INITIAL_DELAY_MS)

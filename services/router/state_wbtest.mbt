@@ -16,6 +16,38 @@ async test "a manager can reconstruct port roles and reservations independently 
 }
 
 ///|
+async test "only the reviewed boot and an idle radio can authorize a restart" {
+  let root = @fs.tmpdir(prefix="openlepus-restart")
+  defer @fs.remove(root, recursive=true)
+  @fs.mkdir(root + "/wifi")
+  let owner = State(root)
+  let session = new_id()
+  let replacement = State(root)
+  let request : @model.RestartRequest = { restart: session, }
+  assert_false(replacement.restart_allowed(request, Some(session)))
+  let observation : @model.RadioObservation = {
+    source: Inventory,
+    state: Absent,
+    at: 10UL,
+    stations_known: false,
+  }
+  owner.publish(Wireless(None, observation))
+  assert_true(replacement.restart_allowed(request, Some(session)))
+  assert_false(replacement.restart_allowed(request, None))
+  assert_false(replacement.restart_allowed(request, Some(new_id())))
+  let status : @model.WirelessStatus = {
+    enabled: false,
+    ssid: "lab",
+    stations: [],
+    notice: Quiet,
+    deadline: 15,
+    trial_id: Some("trial"),
+  }
+  owner.publish(Wireless(Some(status), { ..observation, state: Disabled, }))
+  assert_false(replacement.restart_allowed(request, Some(session)))
+}
+
+///|
 async test "atomic public status wakes a watcher but private requests and repeats do not" {
   let root = @fs.tmpdir(prefix="openlepus-state")
   defer @fs.remove(root, recursive=true)

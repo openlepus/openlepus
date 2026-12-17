@@ -80,7 +80,7 @@ OpenLepus 将数据模型和业务规则与平台接口分离，供浏览器、L
 - **[网络概览](https://github.com/openlepus/openlepus/issues/5)（虚拟路由器）** 在手机和桌面端查看 WAN 速率、网关响应和客户端观测记录。管理页会标记过期数据，查看历史流量时仍可看到配置试用倒计时。
 - **[IPv4 设置](docs/control-plane.md#wired-ipv4-changes)（虚拟路由器）** 配置 LAN 子网和地址池。WAN 可使用静态配置，或[通过 DHCP 获取地址、网关和 DNS 服务器](docs/control-plane.md#wan-leases)。WAN 租约到期后仍能通过有线局域网管理设备。
 - **[首次设置](docs/testing.md#first-setup)（虚拟路由器）** 使用随设备提供的设置卡在本地登录，无需连接互联网。试用新的 LAN 地址后，重新连接并确认保存。超时未确认，设备会自动恢复原地址。
-- **[故障诊断](https://github.com/openlepus/openlepus/issues/12)（规划中）** 引导用户排查上行链路、DNS 和存储故障。
+- **[故障诊断](docs/firmware.md#diagnose-a-router-and-regain-access)（虚拟路由器）** 查看上行链路、DNS、服务和存储的检查结果与采样时间。在已安装系统的设备上确认重启，等待管理页验证设备重新上线。
 - **实机验证（规划中）** 在一款参考设备上先验证[有线管理](https://github.com/openlepus/openlepus/issues/13)和[系统恢复](https://github.com/openlepus/openlepus/issues/14)，再启用更新。单独验证 [Wi-Fi](https://github.com/openlepus/openlepus/issues/15)，公布[性能和恢复时间](https://github.com/openlepus/openlepus/issues/19)。
 - **可视化网络配置（规划中）** 支持在网络拓扑图中编辑 LAN 地址和 DHCP 地址池。变更预演将标示受影响的接口和服务，并评估管理连接中断的风险。
 

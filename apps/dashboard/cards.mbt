@@ -21,6 +21,7 @@ fn mount(card : @ui.Card) -> Unit {
     Interface(Lan) =>
       ignore(readings.network(net => net.lan, port => display_port(Lan, port)))
     Dns => bind_dns()
+    Diagnostics => bind_diagnostics()
     Clients => bind_clients()
     Radio => bind_radio()
     Settings(Wired) => {

@@ -223,8 +223,17 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
       }
     }
   }
+  function beginReboot() {
+    phase = "warm";
+    managerStarts = 0;
+    marks = new Map();
+    phases.set(phase, marks);
+    started = performance.now();
+    forwarding?.begin(phase, started);
+  }
   return {
     mark,
+    beginReboot,
     stop,
     scope,
     async waitForRelay() {
@@ -242,14 +251,7 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
       }
     },
     send(command) {
-      if (command === "reboot") {
-        phase = "warm";
-        managerStarts = 0;
-        marks = new Map();
-        phases.set(phase, marks);
-        started = performance.now();
-        forwarding?.begin(phase, started);
-      }
+      if (command === "reboot") beginReboot();
       vm.stdin.write(command + "\n");
     },
     async expect(pattern, timeout = 50000) {

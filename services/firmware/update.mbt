@@ -6,6 +6,7 @@ const UPLOAD_TIMEOUT_MS = 120000
 pub(all) enum Command {
   Install(&@io.BinaryReader, length~ : Int32?)
   Confirm
+  Restart(@model.RestartRequest)
   Reset
 }
 
@@ -36,11 +37,14 @@ pub async fn execute(
   }
   @router.with_change(Busy, unavailable=ControllerUnavailable, () => {
     guard @router.storage_allows(None) else { return StorageUnavailable }
+    // The owner publishes the trial before removing its request. Check
+    // the inbox first so a concurrent handoff cannot hide both records.
+    guard !@router.wired.pending() && !@router.wireless.pending() else {
+      return Conflict
+    }
     let (deadline, settings) = @router.active_settings()
     guard address == Some(settings.lan) &&
       deadline == 0 &&
-      !@router.wired.pending() &&
-      !@router.wireless.pending() &&
       !@router.restarting() &&
       (command is Confirm) == @router.trial_boot() else {
       return Conflict
@@ -50,6 +54,13 @@ pub async fn execute(
     let mut restarting = false
     defer (if !restarting { report(Idle) })
     match command {
+      Restart(request) => {
+        guard @router.restart_allowed(request) else { return Conflict }
+        @router.restart()
+        restarting = true
+        report(Restarting)
+        Restarting
+      }
       Reset => {
         report(Resetting)
         @fs.write_text("/state/reset", "yes", permission=0o600)

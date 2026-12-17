@@ -7,6 +7,7 @@ fn network_fixture() -> @model.NetworkSample {
     wired_request: None,
     setup_lan: None,
     wireless_subnet: None,
+    boot_session: None,
     uplink: None,
     wireless_request: None,
     health: None,
@@ -27,6 +28,64 @@ fn network_fixture() -> @model.NetworkSample {
     trial_id: None,
   }
   net
+}
+
+///|
+test "diagnostics use the probe, service and snapshot clocks independently" {
+  let initial = network_fixture()
+  let net = {
+    ..initial,
+    evidence: Some({
+      sampled_at: 50UL,
+      gateway_ping: Some({
+        target: initial.settings.gateway,
+        result: NoReply,
+        at: 48UL,
+      }),
+      internet: Unverified,
+      radio: None,
+      wired_dhcp_epoch: None,
+    }),
+    storage: Some({ wired: SyncPending, wireless: Ready, }),
+    health: Some([
+      { service: Forwarding, condition: Ready, at: Some(30UL), repairs: 0UL, },
+      {
+        service: LanDhcpDns,
+        condition: TimedOut,
+        at: Some(49UL),
+        repairs: 1UL,
+      },
+      { service: AccessPoint, condition: Ready, at: Some(51UL), repairs: 0UL, },
+    ]),
+  }
+  assert_eq(diagnose(Uplink, net, 50UL).advice, Some(CheckConnection))
+  assert_eq(diagnose(Uplink, net, 54UL).age, Stale(6UL))
+  assert_eq(diagnose(LocalDns, net, 50UL).result, DnsLocal(TimedOut))
+  assert_true(diagnose(UpstreamDns, net, 50UL) == unknown_finding)
+  assert_eq(diagnose(Health(Forwarding), net, 50UL).age, Fresh(20UL))
+  assert_eq(diagnose(Health(Forwarding), net, 54UL).age, Stale(24UL))
+  assert_true(diagnose(Health(AccessPoint), net, 53UL) == unknown_finding)
+  let radio : @model.RadioObservation = {
+    source: Inventory,
+    state: Absent,
+    at: 49UL,
+    stations_known: false,
+  }
+  let wired = {
+    ..net,
+    evidence: Some({ ..net.evidence.unwrap(), radio: Some(radio), }),
+  }
+  assert_eq(diagnose(Health(AccessPoint), wired, 50UL).result, RadioAbsent)
+  assert_true(diagnose(Health(AccessPoint), wired, 55UL) == unknown_finding)
+  assert_eq(diagnose(Store(Wired), net, 51UL).age, Fresh(1UL))
+  assert_eq(diagnose(Store(Wired), net, 51UL).advice, Some(CheckStorage))
+  for check in @ui.diagnostics() {
+    assert_true(diagnose(check, initial, 50UL) == unknown_finding)
+    assert_true(
+      diagnose(check, { ..net, controller: Some(Stale), }, 50UL) ==
+      unknown_finding,
+    )
+  }
 }
 
 ///|

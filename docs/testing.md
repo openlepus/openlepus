@@ -94,7 +94,7 @@ Connect to the LAN with automatic addressing and use the address on the card. Fo
 
 On installed systems, a factory reset clears wired and wireless settings and restarts setup at the factory address. The login, certificate, user files and system slots survive. Use the original credentials even if the unit predates the printed card. Direct Linux boot without an installed system has no Web reset action.
 
-The [installed browser check](../tests/e2e/setup.test.mjs) starts each language with a fresh disposable EFI disk and a clean browser. A client on the isolated LAN renews its lease without any upstream guest. The check interrupts one trial, confirms the next, resets the router and completes setup again.
+The [installed browser check](../tests/e2e/setup.test.mjs) starts each language with a fresh disposable EFI disk and a clean browser. A client on the isolated LAN renews its lease without any upstream guest. The check rejects a restart during a trial, interrupts that trial, then confirms the next. Two browsers verify a [device restart](firmware.md#diagnose-a-router-and-regain-access) and the saved LAN after one request. The check then resets the router and completes setup again.
 
 ## Wired device
 
@@ -353,7 +353,7 @@ The [system workflow](../.github/workflows/guest.yml) also offers `full_trials`,
 
 ## Router startup
 
-The [shared lab](../tests/e2e/router-lab.mjs) measures cold starts from router QEMU launch and warm starts from the serial reboot command. All elapsed times use one monotonic host clock in milliseconds. QEMU launch approximates power-on in emulation. It includes emulator setup. Warm starts include shutdown and reset.
+The [shared lab](../tests/e2e/router-lab.mjs) measures cold starts from router QEMU launch. The firmware upgrade test measures a warm start from the browser's restart request. Other lab tests start the warm timer at the serial reboot command. All elapsed times use one monotonic host clock in milliseconds. QEMU launch approximates power-on in emulation. It includes emulator setup. Warm starts include shutdown and reset.
 
 ### First forwarded round trip
 

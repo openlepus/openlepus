@@ -5,6 +5,7 @@
 pub(all) enum Card {
   Throughput
   Interface(Port)
+  Diagnostics
   Dns
   Clients
   Radio
@@ -22,6 +23,7 @@ pub fn card_library() -> Array[Card] {
     Throughput,
     Interface(Wan),
     Interface(Lan),
+    Diagnostics,
     Dns,
     Clients,
     Radio,
@@ -40,6 +42,7 @@ pub fn Card::anchor(self : Card) -> Element {
   match self {
     Throughput => TrafficPlot
     Interface(port) => Link(port)
+    Diagnostics => Diagnostics
     Dns => Dns
     Clients => Leases
     Radio => WifiState
@@ -56,7 +59,7 @@ pub fn Card::anchor(self : Card) -> Element {
 pub fn Card::topics(self : Card) -> Array[@model.Topic] {
   match self {
     Throughput | Interface(Lan) => [Network]
-    Interface(Wan) | Dns | Clients | Radio => [Network, Uptime]
+    Interface(Wan) | Diagnostics | Dns | Clients | Radio => [Network, Uptime]
     Settings(_) => [Network, Uptime, Maintenance]
     Device => [Hostname, Uptime]
     Memory => [Memory]

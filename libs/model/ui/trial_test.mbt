@@ -80,6 +80,7 @@ test "only the current controller can authorize a change or an unexpired trial" 
     wired_request: None,
     setup_lan: None,
     wireless_subnet: None,
+    boot_session: Some("12345678-1234-1234-1234-123456789abc"),
     uplink: None,
     wireless_request: None,
     slot: Some(System(A)),
@@ -100,6 +101,28 @@ test "only the current controller can authorize a change or an unexpired trial" 
   let ready = actions(active, 40UL)
   assert_true(ready.wired.allows(Apply) && ready.wireless.allows(Apply))
   assert_true(ready.install && ready.reset)
+  assert_true(ready.restart is None)
+  let installed = {
+    ..active,
+    storage: Some({ wired: Ready, wireless: Ready, }),
+  }
+  assert_eq(actions(installed, 40UL).restart, installed.boot_session)
+  for
+    blocked in [
+      { ..installed, slot: None, },
+      { ..installed, boot_session: None, },
+      { ..installed, controller: None, },
+      { ..installed, controller: Some(Stale), },
+      { ..installed, wired_request: Some(Apply), },
+      { ..installed, wireless_request: Some(Confirm), },
+      { ..installed, deadline: 42, },
+      { ..installed, wireless: Some({ ..radio, deadline: 32, }), },
+      { ..installed, wireless: None, },
+      { ..installed, storage: Some({ wired: SyncPending, wireless: Ready, }), },
+      { ..installed, trial: true, },
+    ] {
+    assert_true(actions(blocked, 40UL).restart is None)
+  }
   assert_true(actions({ ..active, trial: true, }, 40UL).accept)
   let trials = {
     ..active,
@@ -185,6 +208,7 @@ test "a composed page subscribes only to the union of its components" {
   assert_eq(@ui.page_topics([Throughput]), [Network])
   assert_eq(@ui.page_topics([Interface(Wan)]), [Network, Uptime])
   assert_eq(@ui.page_topics([Radio]), [Network, Uptime])
+  assert_eq(@ui.page_topics([Diagnostics]), [Network, Uptime])
   assert_eq(@ui.page_topics([Memory]), [Memory])
   assert_eq(@ui.page_topics([Clients, Interface(Wan)]), [Network, Uptime])
   assert_eq(@ui.page_topics([Settings(Wireless), Settings(System)]), [

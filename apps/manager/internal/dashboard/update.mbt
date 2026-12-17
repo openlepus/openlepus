@@ -7,7 +7,7 @@ async fn update(
   report : (@model.Maintenance) -> Unit,
 ) -> Unit {
   let content_type = match action {
-    Confirm | Reset => "application/json"
+    Confirm | Reset | Restart => "application/json"
     Install => "application/octet-stream"
   }
   guard local_origin(req, address) &&
@@ -15,6 +15,15 @@ async fn update(
     return reply(req, conn, 403, LocalOnly)
   }
   let command : @firmware.Command = match action {
+    Restart => {
+      guard read_body(conn, limit=96) is Some(body) else {
+        return reply(req, conn, 422, RestartInvalid)
+      }
+      let token = @model.RestartRequest::decode(@utf8.decode(body)) catch {
+        _ => return reply(req, conn, 422, RestartInvalid)
+      }
+      Restart(token)
+    }
     Reset => {
       let token = @utf8.encode(@model.reset_body())
       guard read_body(conn, limit=token.length()) == Some(token) else {
