@@ -63,6 +63,38 @@ test("the launcher and tests use only the selected build directory", t => {
   }
 });
 
+test("system trials use the same emulator for version checks and guest launches", t => {
+  const root = mkdtempSync(tmpdir() + "/openlepus emulators-");
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  for (const input of ["kernel/out/arch/arm64/boot/Image", "kernel/initramfs.cpio", "lab.cpio",
+    "admin/router.cpio", "wired/router.cpio", "wired/identity.cpio", "wired/boot.cpio"]) {
+    mkdirSync(dirname(root + "/" + input), {recursive:true});
+    writeFileSync(root + "/" + input, input);
+  }
+  const bin = root + "/qemu/bin";
+  mkdirSync(bin, {recursive:true});
+  const executable = (name, command) =>
+    writeFileSync(name, "#!/bin/sh\n" + command + "\n", {mode:0o700});
+  executable(bin + "/qemu-system-aarch64", "echo emulator-pinned");
+  executable(root + "/node", "exec qemu-system-aarch64 --version");
+  const env = {...process.env, OPENLEPUS_BUILD_DIR:root, PATH:root + ":" + process.env.PATH};
+  delete env.GITHUB_STEP_SUMMARY;
+  function versions(mode) {
+    const result = tool("run", ["test", mode], {env});
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.split("\n").filter(line => line.startsWith("emulator-"));
+  }
+  assert.deepEqual(versions("--quick"), Array(3).fill("emulator-pinned"));
+  executable(root + "/qemu-system-aarch64", "echo emulator-baseline");
+  assert.deepEqual(versions("--compare"), [
+    ...Array(4).fill("emulator-baseline"), ...Array(4).fill("emulator-pinned"),
+  ]);
+  executable(root + "/qemu-system-aarch64", "echo emulator-pinned");
+  const same = tool("run", ["test", "--compare"], {env});
+  assert.notEqual(same.status, 0);
+  assert.match(same.stderr, /Select a different baseline/);
+});
+
 test("build plans preserve paths and stop at a corrupt EFI cache entry", t => {
   const root = mkdtempSync(tmpdir() + "/openlepus build | cache-");
   t.after(() => rmSync(root, {recursive:true, force:true}));

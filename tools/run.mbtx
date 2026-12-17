@@ -26,6 +26,14 @@ let build_dir : String = @env.get_env_var("OPENLEPUS_BUILD_DIR")
   .unwrap_or("_build")
 
 ///|
+let qemu_bin : String = build_dir + "/qemu/bin"
+
+///|
+fn with_qemu(sh : @sh.Context) -> @sh.Context {
+  sh.env({ "PATH": qemu_bin + ":" + @env.get_env_var("PATH").unwrap_or("") })
+}
+
+///|
 enum Role {
   Device
   Router
@@ -286,9 +294,7 @@ fn suite(target : String) -> Plan raise {
     "OPENLEPUS_UBOOT", "OPENLEPUS_EFI", "OPENLEPUS_SERVICES", "OPENLEPUS_RESCUE_DHCP",
     "OPENLEPUS_RESCUE_DNS",
   ])
-  let tests = sh.env({
-    "PATH": build_dir + "/qemu/bin:" + @env.get_env_var("PATH").unwrap_or(""),
-  })
+  let tests = with_qemu(sh)
   let steps : Array[Plan] = []
   if target != "linux" {
     steps.push(profiles(sh, args, Web))
@@ -402,7 +408,6 @@ fn system_checks(
     ])
   }
   @sh.seq([
-    sh["Show emulator"] <+ "qemu-system-aarch64 --version",
     verify,
     sh["Forwarding"] <+ "node --test tests/e2e/forwarding.test.mjs",
     tests,
@@ -412,19 +417,22 @@ fn system_checks(
 }
 
 ///|
-fn record_inputs(
-  sh : @sh.Context,
-  pinned : @sh.Context,
-  manifest : String,
-  compare : Bool,
-) -> async () -> Unit {
-  () => {
-    guard @fs.can_execute(build_dir + "/qemu/bin/qemu-system-aarch64") else {
+fn system_tests(dir : String, quick : Bool, compare : Bool) -> Plan raise {
+  let mode = if quick { "quick" } else { "full" }
+  let sh = @sh.context().env({ "OPENLEPUS_TEST_MODE": mode }, unset=[
+    "OPENLEPUS_EFI", "OPENLEPUS_UBOOT", "OPENLEPUS_BROWSER_INSTALL",
+  ])
+  // Core looks up the executable on the parent PATH. The PATH override
+  // reaches Node's children, but cannot select the version probe itself.
+  let pinned_qemu = qemu_bin + "/qemu-system-aarch64"
+  let pinned = sh.command(pinned_qemu, ["--version"])
+  let baseline = sh.command("qemu-system-aarch64", ["--version"])
+  let manifest = dir + "/inputs"
+  let record = task("Record guest inputs", () => {
+    guard @fs.can_execute(pinned_qemu) else {
       fail("Install the pinned emulator with moon run tools/host.mbtx -- qemu")
     }
-    if compare &&
-      @sh.capture(sh <+ "qemu-system-aarch64 --version") ==
-      @sh.capture(pinned <+ "qemu-system-aarch64 --version") {
+    if compare && @sh.capture(baseline) == @sh.capture(pinned) {
       fail("Select a different baseline qemu-system-aarch64 on PATH")
     }
     let inputs = [
@@ -434,53 +442,34 @@ fn record_inputs(
     let hashes = @sh.capture(sh <+ "sha256sum -- \{inputs}")
     @fs.write_text(manifest, hashes)
     println(hashes)
+  })
+  fn trial(
+    ctx : @sh.Context,
+    label : String,
+    version : @process.Cmd,
+  ) -> Plan raise {
+    let mut start = 0UL
+    let begin = task("Start " + label, () => start = @env.now())
+    let checks = system_checks(
+      ctx.env({ "OPENLEPUS_TEST_EMULATOR": label }),
+      manifest,
+      quick,
+    )
+    let report = task("Report " + label, () => {
+      let seconds = (@env.now() - start) / 1000UL
+      let summary = "\{label} \{mode} system tests \{seconds} s"
+      println(summary)
+      if @env.get_env_var("GITHUB_STEP_SUMMARY") is Some(path) &&
+        !path.is_empty() {
+        @fs.write_text(path, summary + "\n", append=true)
+      }
+    })
+    begin + @sh.step("Show emulator", version) + checks + report
   }
-}
-
-///|
-fn trial(
-  ctx : @sh.Context,
-  label : String,
-  manifest : String,
-  quick : Bool,
-) -> Plan raise {
-  let mut start = 0UL
-  let begin = task("Start " + label, () => start = @env.now())
-  let checks = system_checks(
-    ctx.env({ "OPENLEPUS_TEST_EMULATOR": label }),
-    manifest,
-    quick,
-  )
-  let report = task("Report " + label, () => {
-    let seconds = (@env.now() - start) / 1000UL
-    let mode = if quick { "quick" } else { "full" }
-    let summary = "\{label} \{mode} system tests \{seconds} s"
-    println(summary)
-    if @env.get_env_var("GITHUB_STEP_SUMMARY") is Some(path) && !path.is_empty() {
-      @fs.write_text(path, summary + "\n", append=true)
-    }
-  })
-  begin + checks + report
-}
-
-///|
-fn system_tests(dir : String, quick : Bool, compare : Bool) -> Plan raise {
-  let mode = if quick { "quick" } else { "full" }
-  let sh = @sh.context().env({ "OPENLEPUS_TEST_MODE": mode }, unset=[
-    "OPENLEPUS_EFI", "OPENLEPUS_UBOOT", "OPENLEPUS_BROWSER_INSTALL",
-  ])
-  let pinned = sh.env({
-    "PATH": build_dir + "/qemu/bin:" + @env.get_env_var("PATH").unwrap_or(""),
-  })
-  let manifest = dir + "/inputs"
-  let record = task(
-    "Record guest inputs",
-    record_inputs(sh, pinned, manifest, compare),
-  )
-  let checks = trial(pinned, "pinned", manifest, quick)
+  let checks = trial(with_qemu(sh), "pinned", pinned)
   // Compare like-for-like timings on the same host, never concurrently.
   if compare {
-    record + trial(sh, "baseline", manifest, quick) + checks
+    record + trial(sh, "baseline", baseline) + checks
   } else {
     record + checks
   }
