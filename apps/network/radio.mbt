@@ -17,7 +17,7 @@ let station_client : Daemon = Radio(
 
 ///|
 /// Both radios belong to this guest. Only the station changes network namespace.
-async fn prepare_radios(services : Listeners) -> Unit {
+async fn prepare_radios(services : Listeners?) -> Unit {
   if !@fs.exists("/run/netns/station") {
     @process.run("/sbin/ip", ["netns", "add", "station"], accepted_exit_code=c => {
       c == 0
@@ -37,6 +37,24 @@ async fn prepare_radios(services : Listeners) -> Unit {
   @fs.write_text("/etc/netns/station/resolv.conf", "")
   if !@fs.exists("/etc/resolv.conf") {
     @fs.write_text("/etc/resolv.conf", "")
+  }
+  guard services is Some(services) else {
+    // The IPv4 input chain sees the bridge, not the incoming port. Block
+    // wireless management on the bridge before hostapd attaches wlan0.
+    let policy =
+      #|destroy table bridge station
+      #|table bridge station {
+      #| chain input {
+      #|  type filter hook input priority 0; policy accept;
+      #|  iifname "wlan0" ether type ip tcp dport 443 drop
+      #| }
+      #|}
+    @fs.write_text("/run/wifi/bridge.nft", policy + "\n")
+    @process.run("/usr/sbin/nft", ["-f", "/run/wifi/bridge.nft"], accepted_exit_code=c => {
+      c == 0
+    })
+    |> ignore
+    return
   }
   services.stop()
   busy(["ip", "addr", "flush", "dev", "wlan0"])
@@ -78,7 +96,12 @@ async fn start_ap(name : String, password : String) -> Unit {
     $|wpa_key_mgmt=WPA-PSK
     $|rsn_pairwise=CCMP
     $|wpa_passphrase=\{password}
-  @fs.write_text("/run/wifi/ap.conf", config + "\n", permission=0o600)
+  let bridge = if shared_lan() {
+    "bridge=\{discover_ports().lan}\n"
+  } else {
+    ""
+  }
+  @fs.write_text("/run/wifi/ap.conf", config + "\n" + bridge, permission=0o600)
   let result = @process.run(
     "/usr/sbin/hostapd",
     ["-B", "-P", access_point.pidfile(), "/run/wifi/ap.conf"],
@@ -163,13 +186,23 @@ async fn connect_station(
     "/bin/busybox", "udhcpc", "-i", "wlan1", "-s", "/lab", "-f", "-n", "-q", "-t",
     "10", "-T", "1", "-x", "hostname:openlepus-station",
   ])
-  guard dhcp.contains("gateway=10.43.0.1 dns=10.43.0.1") else {
+  let gateway = if shared_lan() {
+    @router.active_settings().1.lan
+  } else {
+    lab_wireless.address
+  }
+  guard dhcp.split("\n").find_first(line => line.has_prefix("lease="))
+    is Some(lease) &&
+    lease.has_suffix("gateway=\{gateway} dns=\{gateway}") else {
     fail("invalid wireless lease")
   }
   guard @fs.read_text("/etc/resolv.conf") == resolver &&
     @fs.read_text("/etc/netns/station/resolv.conf").trim() ==
-    "nameserver 10.43.0.1" else {
+    "nameserver \{gateway}" else {
     fail("station resolver not isolated")
+  }
+  if verification() {
+    println("station \{lease}")
   }
   println("station DHCP ready")
   if verification() && @env.get_env_var("OPENLEPUS_DNS_PROBE") == Some("verify") {
@@ -201,8 +234,8 @@ async fn connect_station(
     stdout=Collect,
     stderr=Collect,
   )
-  guard denied.exit_code != 0 &&
-    denied.stderr_text().contains("Connection refused") else {
+  let refusal = if shared_lan() { "timed out" } else { "Connection refused" }
+  guard denied.exit_code != 0 && denied.stderr_text().contains(refusal) else {
     fail("expected wireless management rejection")
   }
   println("station management denied")

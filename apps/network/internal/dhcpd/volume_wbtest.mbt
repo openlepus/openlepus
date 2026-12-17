@@ -1,4 +1,14 @@
 ///|
+/// Preserve the existing LAN file format and names across upgrades.
+const ARCHIVE = "dhcp-lan.v1"
+
+///|
+const MARKER = "dhcp-lan.v1.initialized"
+
+///|
+const MAGIC = b"OL-DHCP1"
+
+///|
 test "require the pinned state mount, including both read-only flags" {
   let info = "pos:\t0\nmnt_id:\t42\nino:\t2\n"
   let mount = "42 21 254:0 / /state rw,relatime - ext4 /dev/vda rw\n"
@@ -106,7 +116,7 @@ async test "only a fresh disk or completed primary can begin allocation" {
   let pool = sample.pool
   let path = root + "/" + ARCHIVE
   let marker = root + "/" + MARKER
-  Recovery::Loading.publish(root, 100UL)
+  Recovery::Loading.publish(lan, root, 100UL)
   assert_eq(@fs.read_text(root + "/dhcp.storage"), "loading\n")
   assert_eq(@fs.read_text(root + "/leases"), "#invalid\n")
   @fs.write_text(root + "/settings", "current")
@@ -119,7 +129,7 @@ async test "only a fresh disk or completed primary can begin allocation" {
   @fs.remove(marker)
   let fresh = disk.recover(pool, 100UL)
   assert_true(fresh is Ready(_))
-  fresh.publish(root, 100UL)
+  fresh.publish(lan, root, 100UL)
   assert_eq(@fs.read_text(root + "/dhcp.storage"), "ready\n")
   assert_eq(@fs.read_binary(marker), MAGIC)
   assert_true(disk.checkpoint(root, empty, sample, 100UL))
@@ -129,7 +139,7 @@ async test "only a fresh disk or completed primary can begin allocation" {
   @fs.rename(path, path + ".prev")
   let missing = disk.recover(pool, 101UL)
   assert_true(missing is Invalid)
-  missing.publish(root, 101UL)
+  missing.publish(lan, root, 101UL)
   assert_eq(@fs.read_text(root + "/dhcp.storage"), "invalid\n")
   assert_eq(@fs.read_text(root + "/leases"), "#invalid\n")
   @fs.symlink(target=path + ".prev", path)
@@ -173,7 +183,7 @@ async test "read-only media preserve conflict evidence without writing a marker 
   let sample = archive_sample()
   let fresh = read_only.recover(sample.pool, 100UL)
   assert_true(fresh is ReadOnly(_))
-  fresh.publish(root, 100UL)
+  fresh.publish(lan, root, 100UL)
   assert_eq(@fs.read_text(root + "/leases"), "#pool 0 0 0 0 4 4\n")
   assert_eq(@fs.read_text(root + "/dhcp.storage"), "readonly\n")
   assert_eq(@fs.readdir(disk.root), [])
@@ -185,17 +195,17 @@ async test "read-only media preserve conflict evidence without writing a marker 
   guard loaded is ReadOnly(observer) else {
     fail("expected read-only observer")
   }
-  loaded.publish(root, 120UL)
+  loaded.publish(lan, root, 120UL)
   assert_true(
     @fs.read_text(root + "/leases").contains("#held 10.42.0.102 1300"),
   )
   @fs.write_text(root + "/leases.tmp", "untouched")
-  assert_eq(observe_expiry(observer, root, 120UL), Some(11000))
-  assert_eq(observe_expiry(observer, root, 130UL), Some(1000))
+  assert_eq(observe_expiry(lan, observer, root, 120UL), Some(11000))
+  assert_eq(observe_expiry(lan, observer, root, 130UL), Some(1000))
   assert_eq(@fs.read_text(root + "/leases.tmp"), "untouched")
-  assert_eq(observe_expiry(observer, root, 131UL), Some(20000))
+  assert_eq(observe_expiry(lan, observer, root, 131UL), Some(20000))
   assert_true(@fs.read_text(root + "/leases").has_prefix("#pool 0 0 1 1 2 4\n"))
-  assert_eq(observe_expiry(observer, root, 1301UL), None)
+  assert_eq(observe_expiry(lan, observer, root, 1301UL), None)
   assert_eq(@fs.read_text(root + "/leases"), "#pool 0 0 0 0 4 4\n")
   assert_eq(@fs.read_text(root + "/dhcp.storage"), "readonly\n")
   assert_true(@fs.read_binary(path) == before)
@@ -216,7 +226,7 @@ async test "reservations affect only the current pool after restoring prior comm
   ]
   let policy = disk.recover(pool, 101UL, reservations=rows)
   guard policy is Ready(engine) else { fail("expected reserved pool") }
-  policy.publish(root, 101UL)
+  policy.publish(lan, root, 101UL)
   assert_true(@fs.read_text(root + "/leases").has_prefix("#pool 0 1 1 1 0 4\n"))
   assert_eq(engine.snapshot().unwrap().leases, sample.leases)
   engine.stop()

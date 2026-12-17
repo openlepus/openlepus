@@ -1,23 +1,19 @@
 ///|
-/// The Linux LAN archive uses network byte order. Its header holds a
+/// The Linux archive uses network byte order. Its header holds a scoped
 /// version, the 16-byte kernel boot ID, BOOTTIME seconds and the row count.
 /// Each row starts with a tag, IPv4 address and remaining whole seconds.
 /// Bindings also carry the six-byte MAC, two lengths and the original
 /// identifier and hostname. An IEEE CRC-32 covers the entire payload
 /// for storage error detection. It does not authenticate the medium.
-const MAGIC = b"OL-DHCP1"
-
-///|
-const MAX_ROWS = 4096
-
-///|
 /// 34-byte header and 4-byte checksum, independent of the record count.
 const EMPTY_ARCHIVE = 38
 
 ///|
 /// At most 16 + 1472 + 255 bytes per row.
-/// Two simultaneous snapshots occupy less than 14 MiB on the state volume.
-const MAX_ARCHIVE : Int32 = EMPTY_ARCHIVE + MAX_ROWS * 1743
+/// Two simultaneous generations of both scopes fit within 14 MiB.
+fn Authority::max_archive(self : Authority) -> Int32 {
+  EMPTY_ARCHIVE + self.capacity * 1743
+}
 
 ///|
 const BINDING : Byte = 1
@@ -54,7 +50,8 @@ fn max_seconds(tag : Byte) -> UInt64 raise {
 }
 
 ///|
-fn encode_archive(
+fn Authority::encode_archive(
+  self : Authority,
   snapshot : @dhcp.Snapshot,
   boot : Bytes,
   now : UInt64,
@@ -62,14 +59,14 @@ fn encode_archive(
   let rows = snapshot.leases.length() +
     snapshot.conflicts.length() +
     snapshot.holds.length()
-  guard snapshot.scope == Lan &&
-    rows <= MAX_ROWS &&
+  guard snapshot.scope == self.scope &&
+    rows <= self.capacity &&
     valid_boot(boot) &&
     now <= 0xffffffff00000000UL else {
     fail("invalid DHCP snapshot")
   }
   let buf = @buffer.Buffer()
-  buf.write_bytesview(MAGIC)
+  buf.write_bytesview(self.magic)
   buf.write_bytesview(boot)
   buf.write_uint64_be(now)
   buf.write_uint16_be(rows.to_uint16())
@@ -120,13 +117,15 @@ fn optional_bytes(data : BytesView) -> Bytes? {
 /// Validate all rows at their original reference instant, even those
 /// which have since expired. The engine then advances to the current time
 /// and checks the current pool independently of the saved configuration.
-fn decode_archive(
+fn Authority::decode_archive(
+  self : Authority,
   bytes : Bytes,
   boot : Bytes,
   now : UInt64,
 ) -> (@dhcp.Store, Bool) raise {
-  guard bytes.length() is (EMPTY_ARCHIVE..<=MAX_ARCHIVE) &&
-    bytes[:8].equal_to_bytes(MAGIC) else {
+  guard bytes.length() >= EMPTY_ARCHIVE &&
+    bytes.length() <= self.max_archive() &&
+    bytes[:8].equal_to_bytes(self.magic) else {
     fail("unknown DHCP archive")
   }
   let end = bytes.length() - 4
@@ -137,7 +136,7 @@ fn decode_archive(
   let saved_at = number(data[24:32])
   let rows = number(data[32:34]).to_int()
   let same_boot = data[8:24].equal_to_bytes(boot)
-  guard rows <= MAX_ROWS &&
+  guard rows <= self.capacity &&
     valid_boot(data[8:24]) &&
     valid_boot(boot) &&
     saved_at <= 0xffffffff00000000UL &&
@@ -188,7 +187,7 @@ fn decode_archive(
       holds.push({ address, expires_at, })
     }
   }
-  let store = @dhcp.Store::new(Lan, MAX_ROWS, guard_second=true).unwrap()
+  let store = self.store()
   guard i == end && store.restore(leases, base, conflicts~, holds~) else {
     fail("invalid DHCP state")
   }

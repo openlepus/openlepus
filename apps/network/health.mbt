@@ -40,36 +40,42 @@ fn Wired::wired_checks(self : Wired) -> Checks[@model.Settings] {
 }
 
 ///|
-fn wireless_checks(services : Listeners) -> Checks[@model.WirelessSettings] {
-  {
+fn wireless_checks(services : Listeners?) -> Checks[@model.WirelessSettings] {
+  let checks : Checks[@model.WirelessSettings] = {
     kind: Wireless,
     previous: None,
-    resources: [
+    resources: [],
+  }
+  if services is Some(listeners) {
+    checks.resources.push(
       (
         WirelessDhcpDns,
         @control.Reconciler(
           observe=s => {
             if s.enabled {
-              services.status(lab_wireless.address)
+              listeners.status(lab_wireless.address)
             } else {
               Disabled
             }
           },
           repair=_ => {
-            services.launch(role => services.radio_args(role), repair=true)
+            listeners.launch(role => listeners.radio_args(role), repair=true)
           },
         ),
       ),
-      (
-        AccessPoint,
-        @control.Reconciler(
-          observe=radio_condition,
-          repair=s => apply_radio(services, s),
-          timeout_ms=RADIO_APPLY_MS,
-        ),
-      ),
-    ],
+    )
   }
+  checks.resources.push(
+    (
+      AccessPoint,
+      @control.Reconciler(
+        observe=radio_condition,
+        repair=s => apply_radio(services, s),
+        timeout_ms=RADIO_APPLY_MS,
+      ),
+    ),
+  )
+  checks
 }
 
 ///|

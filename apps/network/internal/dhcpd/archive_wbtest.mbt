@@ -24,7 +24,7 @@ fn archive_sample() -> @dhcp.Snapshot raise {
 fn invalid_archive(data : Bytes, boot : Bytes) -> Bool {
   try {
     // The entire batch is already expired. It must still be validated.
-    ignore(decode_archive(data, boot, 10000UL))
+    ignore(lan.decode_archive(data, boot, 10000UL))
     false
   } catch {
     _ => true
@@ -35,7 +35,7 @@ fn invalid_archive(data : Bytes, boot : Bytes) -> Bool {
 test "archive rejects truncation, damage and malformed rows even with a matching checksum" {
   let boot = test_volume("").boot
   let sample = archive_sample()
-  let data = encode_archive(sample, boot, 100UL)
+  let data = lan.encode_archive(sample, boot, 100UL)
   for i in 0..<data.length() {
     assert_true(invalid_archive(data[:i].to_owned(), boot))
   }
@@ -75,7 +75,7 @@ test "archive rejects truncation, damage and malformed rows even with a matching
       { ..sample, conflicts: [{ address: one.address, expires_at: 140UL, }], },
       { ..sample, leases: [one, { ..one, address: one.address + 3U, }], },
     ] {
-    assert_true(invalid_archive(encode_archive(invalid, boot, 100UL), boot))
+    assert_true(invalid_archive(lan.encode_archive(invalid, boot, 100UL), boot))
   }
 }
 
@@ -89,12 +89,13 @@ test "two maximum-size generations fit the 24 MiB volume with room for settings"
     client_id: Some(Bytes::make(1472, 0xff)),
   }
   let empty = { ..sample, leases: [], conflicts: [], holds: [], }
-  let header = encode_archive(empty, boot, 100UL).length()
-  let bytes = encode_archive({ ..empty, leases: [large], }, boot, 100UL)
+  let header = lan.encode_archive(empty, boot, 100UL).length()
+  let bytes = lan.encode_archive({ ..empty, leases: [large], }, boot, 100UL)
   let max_row = bytes.length() - header
-  assert_eq(header + MAX_ROWS * max_row, MAX_ARCHIVE)
-  assert_true(2 * MAX_ARCHIVE < 14 * 1024 * 1024)
-  let (store, changed) = decode_archive(bytes, boot, 101UL)
+  assert_eq(header + lan.capacity * max_row, lan.max_archive())
+  assert_eq(header + radio.capacity * max_row, radio.max_archive())
+  assert_true(2 * (lan.max_archive() + radio.max_archive()) < 14 * 1024 * 1024)
+  let (store, changed) = lan.decode_archive(bytes, boot, 101UL)
   assert_false(changed)
   let engine = @dhcp.Engine::start(store, sample.pool, 101UL).unwrap()
   assert_eq(engine.snapshot().unwrap().leases, [large])

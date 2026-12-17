@@ -81,14 +81,13 @@ test "the shared worker has a fixed role, executable and PID argument" {
   let tail = "--pid-file=/run/dhcp.pid\u0000eth0\u000010.42.0.1\u0000255.255.255.0\u000010.42.0.100\u000010.42.0.150\u0000"
   let path = "/sbin/lepus"
   let worker = path + "\u0000dhcp\u0000" + tail
-  assert_true(Daemon::NativeDhcp.native_command(path, worker, shared=true))
-  assert_false(Daemon::NativeDhcp.native_command(path, worker, shared=false))
-  assert_false(
-    Daemon::NativeDhcp.native_command("/other/lepus", worker, shared=true),
-  )
+  let lan = Daemon::NativeDhcp(Lan)
+  assert_true(lan.native_command(path, worker, shared=true))
+  assert_false(lan.native_command(path, worker, shared=false))
+  assert_false(lan.native_command("/other/lepus", worker, shared=true))
   for role in ["network", "manager", "dns", "renew", "bound", ""] {
     assert_false(
-      Daemon::NativeDhcp.native_command(
+      lan.native_command(
         path,
         path + "\u0000" + role + "\u0000" + tail,
         shared=true,
@@ -96,11 +95,33 @@ test "the shared worker has a fixed role, executable and PID argument" {
     )
   }
   let solo = "/usr/sbin/lepus-dhcp"
-  assert_true(
-    Daemon::NativeDhcp.native_command(
-      solo,
-      solo + "\u0000" + tail,
-      shared=false,
-    ),
-  )
+  assert_true(lan.native_command(solo, solo + "\u0000" + tail, shared=false))
+}
+
+///|
+test "each DHCP provider matches only its own command and PID file" {
+  for profile in ["dhcp", "native"] {
+    let services = Listeners::new(Radio, option=Some(profile))
+    let radio = services.worker(Dhcp)
+    let lan = daemon(Lan, Dhcp, Split, option=Some(profile))
+    assert_eq(radio.pidfile(), "/run/wlan-dhcp.pid")
+    assert_eq(lan.pidfile(), "/run/dhcp.pid")
+    let args = services.radio_args(Dhcp)
+    for shared in [false, true] {
+      let (exe, prefix) = radio.entry(shared~)
+      let command = [exe, ..prefix, ..args, ""].join("\u0000")
+      assert_true(radio.native_command(exe, command, shared~))
+      assert_false(lan.native_command(exe, command, shared~))
+      for
+        (old, replacement) in [
+          (radio.pidfile(), lan.pidfile()),
+          ("wlan0", "eth0"),
+          ("10.43.0.20", "10.42.0.20"),
+        ] {
+        let stale = command.replace_all(old~, new=replacement)
+        assert_false(radio.native_command(exe, stale, shared~))
+        assert_false(lan.native_command(exe, stale, shared~))
+      }
+    }
+  }
 }

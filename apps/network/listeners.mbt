@@ -17,7 +17,8 @@ fn daemon(
   option~ : String? = @env.get_env_var("OPENLEPUS_SERVICES"),
 ) -> Daemon {
   match (subnet, role, layout) {
-    (Lan, Dhcp, Split) if option is Some("dhcp" | "native") => NativeDhcp
+    (subnet, Dhcp, Split) if option is Some("dhcp" | "native") =>
+      NativeDhcp(subnet)
     (subnet, Dns, Split) if option is Some("dns" | "native") =>
       NativeDns(subnet)
     (Lan, Dhcp, Split) => LanDhcp
@@ -189,7 +190,7 @@ async fn Listeners::launch(
     repair~,
     launch=role => {
       let worker = self.worker(role)
-      if worker is (NativeDhcp | NativeDns(_)) {
+      if worker is (NativeDhcp(_) | NativeDns(_)) {
         self.start_provider(worker, args(role), reservations)
       } else {
         start_dns(args(role))

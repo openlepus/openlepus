@@ -1,5 +1,5 @@
 ///|
-test "DNS selection is independent of LAN DHCP and never assigns the radio lease writer" {
+test "DNS selection is independent of the two DHCP providers" {
   for option in ["dns", "native"] {
     let lan = Listeners::new(Lan, option=Some(option))
     let radio = Listeners::new(Radio, option=Some(option))
@@ -8,7 +8,6 @@ test "DNS selection is independent of LAN DHCP and never assigns the radio lease
     assert_true(radio.worker(Dns) is NativeDns(Radio))
     assert_eq(lan.worker(Dns).dns_marker(), "wired")
     assert_eq(radio.worker(Dns).dns_marker(), "wireless")
-    assert_true(radio.worker(Dhcp) is RadioDhcp)
     let board = { ..wired_ports(Some("eth1"), Some("eth0")), services: lan, }
     let lab = { ..lab_ports("eth1", "eth0"), services: lan, }
     let fixed = alternative_settings()
@@ -37,7 +36,12 @@ test "DNS selection is independent of LAN DHCP and never assigns the radio lease
     assert_eq(board.lan_dns_args(saved), board.lan_dns_args(fixed))
     let inherited = board.lan_dns_args(saved, role=Dhcp)
     if option == "native" {
-      assert_true(lan.worker(Dhcp) is NativeDhcp)
+      assert_true(lan.worker(Dhcp) is NativeDhcp(Lan))
+      assert_true(radio.worker(Dhcp) is NativeDhcp(Radio))
+      assert_eq(radio.radio_args(Dhcp), [
+        "--pid-file=/run/wlan-dhcp.pid", "wlan0", "10.43.0.1", "255.255.255.0", "10.43.0.20",
+        "10.43.0.80",
+      ])
       // The owner supplies the list privately. Never expose it in argv.
       assert_eq(inherited, dhcp)
       assert_eq(dhcp, [
@@ -50,6 +54,8 @@ test "DNS selection is independent of LAN DHCP and never assigns the radio lease
       ])
     } else {
       assert_true(lan.worker(Dhcp) is LanDhcp)
+      assert_true(radio.worker(Dhcp) is RadioDhcp)
+      assert_true(radio.radio_args(Dhcp).contains("--port=0"))
       assert_true(dhcp.contains("--port=0"))
       assert_true(
         inherited.contains("--dhcp-host=02:00:00:00:00:ab," + fixed.first),
@@ -58,7 +64,6 @@ test "DNS selection is independent of LAN DHCP and never assigns the radio lease
     assert_eq(radio.radio_args(Dns), [
       "--pid-file=/run/wlan.pid", "wlan0", "10.43.0.1", "lab", "local", "-",
     ])
-    assert_true(radio.radio_args(Dhcp).contains("--port=0"))
   }
 }
 
@@ -84,7 +89,9 @@ test "readback requires the configured role, path, PID argument and subnet" {
       )
       let other = Daemon::NativeDns(if subnet == Lan { Radio } else { Lan })
       assert_false(other.native_command(path, command, shared~))
-      assert_false(Daemon::NativeDhcp.native_command(path, command, shared~))
+      assert_false(
+        Daemon::NativeDhcp(subnet).native_command(path, command, shared~),
+      )
       if shared {
         for role in ["manager", "network", "dhcp", "renew", "bound", ""] {
           args[1] = role

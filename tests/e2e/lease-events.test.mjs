@@ -1,56 +1,8 @@
 import assert from "node:assert/strict";
-import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
-import { createConnection, createServer } from "node:net";
 import test from "node:test";
-import { ACK, client, DISCOVER, OFFER, openDhcp, RELEASE, REQUEST } from "./dhcp-client.mjs";
+import { ACK, client, DISCOVER, OFFER, openDhcp, RELEASE, REQUEST, shareLan } from "./dhcp-client.mjs";
 import { boot, connectLab, nativeDhcp, networkOnReload, secondAdmin, servicesProfile } from "./router-lab.mjs";
-
-// Share the router's isolated Unix stream between the forwarding guest
-// and a second DHCP client. Never interleave partial Ethernet frames.
-function frames(socket, send) {
-  let tail = Buffer.alloc(0);
-  socket.on("data", chunk => {
-    tail = Buffer.concat([tail, chunk]);
-    while (tail.length >= 4) {
-      const n = tail.readUInt32BE();
-      assert(n >= 14 && n <= 65535);
-      if (tail.length < 4 + n) break;
-      send(tail.subarray(0, 4 + n));
-      tail = tail.subarray(4 + n);
-    }
-  });
-}
-
-async function shareLan(t, dir, peerMac) {
-  const router = createConnection(dir + "/switch");
-  const peers = new Map();
-  t.after(() => {
-    for (const peer of peers.keys()) peer.destroy();
-    router.destroy();
-  });
-  await once(router, "connect");
-  for (const name of ["lan", "peer"]) {
-    const server = createServer(peer => {
-      peers.set(peer, name === "peer" ? peerMac : Buffer.from("525400000202","hex"));
-      peer.once("close", () => peers.delete(peer));
-      frames(peer, frame => router.write(frame));
-    }).listen(dir + "/" + name);
-    t.after(() => server.close());
-    await once(server, "listening");
-  }
-  frames(router, frame => {
-    for (const [peer, mac] of peers) {
-      if ((frame[4] & 1) || frame.subarray(4, 10).equals(mac)) peer.write(frame);
-    }
-  });
-  return () => {
-    const entry = [...peers].find(([, mac]) => mac.equals(peerMac));
-    assert(entry, "test client was not attached");
-    peers.delete(entry[0]);
-    entry[0].destroy();
-  };
-}
 
 // Arm before REQUEST or RELEASE. The timer ends when the first matching DOM
 // mutation reaches the host, including the browser automation round trip.

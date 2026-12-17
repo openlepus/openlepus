@@ -308,6 +308,7 @@ jobs:
             OPENLEPUS_SERVICES=combined node --test tests/e2e/dhcp.test.mjs
             OPENLEPUS_SERVICES=combined node --test --test-concurrency=1 tests/e2e/{lease-recovery,reservation-lease,lease-events}.test.mjs
             OPENLEPUS_SERVICES=combined node --test tests/e2e/provider-fallback.test.mjs
+            OPENLEPUS_SERVICES=native node --test tests/e2e/lan-scope.test.mjs
           fi
           for profile in "${profiles[@]}"; do
             export OPENLEPUS_SERVICES=$profile

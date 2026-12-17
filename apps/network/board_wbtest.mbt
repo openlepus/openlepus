@@ -87,6 +87,20 @@ fn alternative_settings() -> @model.Settings {
 }
 
 ///|
+test "a bridged station shares LAN policy, listeners and health checks" {
+  let ports = lab_ports("eth1", "eth0", shared=true)
+  assert_true(ports.wireless_subnet() is None)
+  let rules = ports.rules(@model.Settings::initial())
+  assert_false(rules.contains("wlan0"))
+  assert_false(rules.contains("10.43.0."))
+  assert_true(rules.contains("iifname \"eth0\" udp dport 67 accept"))
+  assert_true(
+    ports.dns_records().contains("--host-record=origin.test,192.0.2.1"),
+  )
+  assert_true(wireless_checks(None).resources is [(AccessPoint, _)])
+}
+
+///|
 test "wired policy stays independent of radio and origin across settings changes" {
   let direct = wired_ports(Some("eth1"), Some("eth0"))
   let lab = lab_ports("eth1", "eth0")

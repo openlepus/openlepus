@@ -30,14 +30,14 @@ priv struct Wired {
 
 ///|
 priv struct LabServices {
-  wireless_subnet : @model.IPv4Interface
+  wireless_subnet : @model.IPv4Interface?
   dns_records : () -> Array[String]
   radio_rules : (String) -> RadioRules raise
 }
 
 ///|
 fn Wired::wireless_subnet(self : Wired) -> @model.IPv4Interface? {
-  self.fixture.map(lab => lab.wireless_subnet)
+  self.fixture.bind(lab => lab.wireless_subnet)
 }
 
 ///|
@@ -126,7 +126,7 @@ fn lab_board() -> Board {
     @env.get_env_var("OPENLEPUS_TRIAL"),
   )
   {
-    ports: discover_ports,
+    ports: prepare_lab_ports,
     media: lab_media(
       @env.get_env_var("OPENLEPUS_SLOT"),
       @env.get_env_var("OPENLEPUS_BOOT"),
@@ -201,17 +201,47 @@ async fn discover_ports() -> Wired {
     ports.get("52:54:00:00:02:01") is Some(lan) else {
     fail("missing lab Ethernet port")
   }
-  lab_ports(wan, lan)
+  lab_ports(wan, lan, shared=shared_lan())
 }
 
 ///|
-fn lab_ports(wan : String, lan : String) -> Wired {
+fn shared_lan() -> Bool {
+  verification() && @env.get_env_var("OPENLEPUS_LAN_BRIDGE") == Some("1")
+}
+
+///|
+/// Keep the logical interface name and MAC stable as hostapd adds and
+/// removes its port. Both listeners and the HTTPS relay stay on the bridge.
+async fn prepare_lab_ports() -> Wired {
+  let ports = discover_ports()
+  let lan = ports.lan
+  if shared_lan() && !@fs.exists("/sys/class/net/\{lan}/bridge") {
+    for
+      args in [
+        ["set", lan, "name", "lan-port"],
+        ["add", "name", lan, "address", "52:54:00:00:02:01", "type", "bridge"],
+        ["set", "lan-port", "master", lan],
+        ["set", "lan-port", "up"],
+      ] {
+      @process.run("/sbin/ip", ["link", ..args], accepted_exit_code=c => c == 0)
+      |> ignore
+    }
+  }
+  ports
+}
+
+///|
+fn lab_ports(wan : String, lan : String, shared~ : Bool = false) -> Wired {
   {
     wan,
     lan,
     services: Listeners::new(Lan),
     fixture: Some({
-      wireless_subnet: lab_wireless,
+      wireless_subnet: if shared {
+        None
+      } else {
+        Some(lab_wireless)
+      },
       dns_records: lab_dns_records,
       radio_rules: lab_radio_rules,
     }),

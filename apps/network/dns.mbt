@@ -55,7 +55,7 @@ fn dns_args(
       wan.unwrap_or("-"),
     ]
   }
-  if daemon is NativeDhcp {
+  if daemon is NativeDhcp(_) {
     return [
       "--pid-file=" + daemon.pidfile(),
       interface,

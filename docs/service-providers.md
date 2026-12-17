@@ -6,9 +6,9 @@ The supported configuration runs one dnsmasq instance per subnet. Use the [isola
 | --- | --- | --- | --- |
 | Unset or `combined` | Shared dnsmasq | Shared dnsmasq | One dnsmasq |
 | `split` | DHCP-only dnsmasq | DNS-only dnsmasq | Separate dnsmasq workers |
-| `dhcp` | MoonBit worker | DNS-only dnsmasq | Separate dnsmasq workers |
+| `dhcp` | MoonBit worker | DNS-only dnsmasq | DHCP worker and DNS-only dnsmasq |
 | `dns` | DHCP-only dnsmasq | MoonBit worker | DHCP-only dnsmasq and local MoonBit DNS |
-| `native` | MoonBit worker | MoonBit worker | DHCP-only dnsmasq and local MoonBit DNS |
+| `native` | MoonBit worker | MoonBit worker | DHCP worker and local DNS worker |
 
 The default wired router has one dnsmasq process. Bringing up the simulated radio adds another for its own interface, lease file and local records. In `split`, two processes on each subnet run the same executable with different options. One disables DNS with `--port=0` and owns the lease file. The other has no DHCP range. This separates the cost of a second process from the cost of changing a provider. A test can also stop one role while a client checks that the other still works.
 
@@ -34,9 +34,9 @@ The local TXT transaction tests DNS on the specified interface. In the split pro
 
 ## MoonBit LAN DHCP
 
-The [lease engine](../libs/model/service/dhcp/) accepts a scope, a bounded store, an explicit pool and monotonic seconds. Use one store per attached link. A replacement fences the previous handle before it can commit another grant. Only active leases and quarantines survive a change of generation. A disconnected client can still hold a lease. Pool counts distinguish offers, bindings, quarantines and available slots. The last 32 changes accompany the snapshot. Take a new snapshot when the generation changes or the revision sequence has a gap.
+The [lease engine](../libs/model/service/dhcp/) accepts a scope, a bounded store, an explicit pool and monotonic seconds. Use one store per logical IPv4 network. Ethernet and Wi-Fi on the same bridge share a pool, options and reservations. Within this pool, a valid client identifier takes precedence over the hardware address. A MAC reservation still requires the specified hardware address. A replacement fences the previous handle before it can commit another grant. Only active leases and quarantines survive a change of generation. A disconnected client can still hold a lease. Pool counts distinguish offers, bindings, quarantines and available slots. The last 32 changes accompany the snapshot. Take a new snapshot when the generation changes or the revision sequence has a gap.
 
-The [Linux worker](../apps/network/internal/dhcpd/) runs in the foreground on the wired LAN. The controller supplies the device, range and reservations. The worker signals ownership after acquiring the exclusive LAN lock, interface-bound UDP port 67 and a send-only Ethernet transport. The controller checks the child's PID. DNS and management can start while the worker verifies its lease archive. A DHCP-only repair leaves the DNS worker running.
+The [Linux worker](../apps/network/internal/dhcpd/) runs in the foreground once per active subnet. The controller supplies the device, range and reservations. The worker signals ownership after acquiring the exclusive LAN lock, interface-bound UDP port 67 and a send-only Ethernet transport. The controller checks the child's PID. DNS and management can start while the worker verifies its lease archive. A DHCP-only repair leaves the DNS worker running.
 
 One UDP reader and a bounded set of [address observers](#checking-a-new-address) hand events to a single writer without a buffered queue. The writer serializes each transition, checkpoint and optional nonblocking reply. A lost datagram can be retried. An oversized or malformed request receives no answer. MoonBit owns the lock, readiness notification and [IPv4 and UDP framing](../libs/model/service/dhcp/datagram.mbt), including the IPv4 header checksum.
 
@@ -48,7 +48,7 @@ The worker owns the UDP and Ethernet descriptors. Each observer closes its tempo
 
 Both `dhcp` and `native` use the wired MoonBit DHCP worker for lease recovery, storage status and pool counts. The `dns` profile keeps dnsmasq for DHCP and honors previously confirmed reservations.
 
-The Linux store holds at most 4,096 rows including addresses outside the current range. Offers last 60 seconds. Requested leases range from eight seconds to one hour. A matching DECLINE blocks the address for 600 seconds. These limits and the following recovery rules are OpenLepus policy.
+The main LAN store holds at most 4,096 rows including addresses outside the current range. Offers last 60 seconds. Requested leases range from eight seconds to one hour. A matching DECLINE blocks the address for 600 seconds. These limits and the following recovery rules are OpenLepus policy.
 
 | Owner and file | Contents and recovery |
 | --- | --- |
@@ -56,6 +56,8 @@ The Linux store holds at most 4,096 rows including addresses outside the current
 | DHCP worker · `/state/dhcp-lan.v1` | [Versioned snapshot](../apps/network/internal/dhcpd/archive.mbt) of bindings, original client identifiers and hostnames, quarantines and old-address holds. The worker syncs the staged file, renames it over the primary and syncs the directory before acknowledging a changed grant. Offers stay in memory. |
 | DHCP worker · `/state/dhcp-lan.v1.initialized` | Records successful initialization before the first grant. A missing primary on an initialized disk suspends allocation. An interrupted `.tmp` never supersedes the primary. |
 | DHCP worker · `/run/leases` and `/run/dhcp.storage` | One atomic report contains the pool counts, visible leases, holds and boot deadlines. The separate storage record distinguishes loading, ready, read-only, invalid and failed. A worker reconstructs both from durable state. Its lock, PID and sockets last only for its lifetime. |
+
+A separate simulated radio uses [its own authority](../apps/network/internal/dhcpd/authority.mbt) for the 61 addresses from `10.43.0.20` through `10.43.0.80`. Its lock, PID, `/run/wlan.leases`, `/run/wlan-dhcp.storage`, `/state/dhcp-radio.v1` and initialization marker belong to that subnet. Distinct archive headers prevent accidental reuse across networks. The radio receives no LAN reservations. In the [bridged lab](../tests/e2e/lan-scope.test.mjs), only the main LAN authority runs. Stopping the access point leaves that bridge and its wired port up.
 
 The [volume adapter](../apps/network/internal/dhcpd/volume.mbt) pins the mounted ext4 directory. At maximum size, two archives occupy less than 14 MiB on the 24 MiB test disk. CRC-32 detects accidental damage. A complete disk rollback or loss of both files cannot be distinguished reliably from earlier or fresh media. The worker cannot establish continuity across that boundary.
 
@@ -100,13 +102,13 @@ The [test profile](testing.md#dhcp-in-web-rescue) requires the designated recove
 
 ## MoonBit DNS
 
-Each [Linux DNS worker](../apps/network/internal/dnsd/) binds UDP and TCP port 53 on its subnet address. The wired worker reads a static upstream or the current WAN lease. It advertises recursion and returns SERVFAIL for recursive external queries while waiting for a lease. The simulated radio answers locally, clears the recursion available bit and returns REFUSED for external names. Both answer the local readiness query. Only the lab adds `origin.test`. A successful local lookup says nothing about the upstream.
+Each [Linux DNS worker](../apps/network/internal/dnsd/) binds UDP and TCP port 53 on its subnet address. The wired worker reads a static upstream or the current WAN lease. It advertises recursion and returns SERVFAIL for recursive external queries while waiting for a lease. The separate simulated radio answers locally, clears the recursion available bit and returns REFUSED for external names. Both answer the local readiness query. Only the lab adds `origin.test`. A successful local lookup says nothing about the upstream.
 
 The [controller](../apps/network/provider.mbt) waits for both listeners and a matching worker PID. A change to the WAN resolver replaces the server file atomically. The controller requests a reload over that child's pipe and waits for its acknowledgement. The [forwarder](../libs/model/service/dns/forward.mbt) advances its generation on replacement, invalidates cached answers and rejects late responses. A restart reads the latest snapshot into an empty cache. No DNS worker writes leases.
 
 The wired worker also follows the [current lease table](../services/router/lease_names.mbt) from either DHCP provider. It checks the role, process start time, active pool and file revisions. A change invalidates the previous snapshot. A one-second poll checks ownership and file metadata even if a notification is lost. A full read follows within five seconds. Unverified or expired bindings grant no name. This rule also applies when the dashboard can still display an older table. Client lookups use an in-memory index of at most 4,096 bindings.
 
-The [lab naming policy](protocols.md#dns-forwarding-and-local-answers) is confined to the wired LAN. Configured owners take precedence. Dynamic answers have TTL zero and bypass both caches. If a lease changes while a local answer waits for the writer, the worker looks up the name again before sending.
+The [lab naming policy](protocols.md#dns-forwarding-and-local-answers) is confined to the main LAN. A bridged station participates like a wired peer. A separate radio neither publishes names here nor imports these leases. Configured owners take precedence. Dynamic answers have TTL zero and bypass both caches. If a lease changes while a local answer waits for the writer, the worker looks up the name again before sending.
 
 Per worker, up to 48 UDP tasks and 16 TCP connections share 32 upstream slots. TCP accepts up to 32 length-prefixed requests per connection in order, with three seconds per read and one second per write. The [resolver selection](control-plane.md#wan-leases) permits up to two servers in lease order. Each receives at most one attempt per transport with a one-second deadline per attempt. A truncated UDP answer permits one TCP retry on that server. Local answers and cache hits need no upstream slot. The UDP response ceiling is 1,232 bytes.
 

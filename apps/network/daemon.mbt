@@ -4,7 +4,7 @@ priv enum Daemon {
   RadioDns
   NativeDns(@service.Subnet)
   LanDhcp
-  NativeDhcp
+  NativeDhcp(@service.Subnet)
   RadioDhcp
   Proxy
   Radio(program~ : String, pid_file~ : String, config_arg~ : String)
@@ -15,8 +15,8 @@ fn Daemon::pidfile(self : Daemon) -> String {
   match self {
     LanDns | NativeDns(Lan) => "/run/dns.pid"
     RadioDns | NativeDns(Radio) => "/run/wlan.pid"
-    LanDhcp | NativeDhcp => "/run/dhcp.pid"
-    RadioDhcp => "/run/wlan-dhcp.pid"
+    LanDhcp | NativeDhcp(Lan) => "/run/dhcp.pid"
+    RadioDhcp | NativeDhcp(Radio) => "/run/wlan-dhcp.pid"
     Proxy => "/run/nginx.pid"
     Radio(pid_file~, ..) => pid_file
   }
@@ -32,7 +32,7 @@ fn shared_workers() -> Bool {
 fn Daemon::program(self : Daemon) -> String {
   match self {
     LanDns | RadioDns | LanDhcp | RadioDhcp => "dnsmasq"
-    NativeDhcp | NativeDns(_) =>
+    NativeDhcp(_) | NativeDns(_) =>
       if shared_workers() {
         "lepus"
       } else {
@@ -59,7 +59,7 @@ fn pid_number(text : StringView) -> Int32? {
 ///|
 fn Daemon::native_role(self : Daemon) -> String {
   match self {
-    NativeDhcp => "dhcp"
+    NativeDhcp(_) => "dhcp"
     NativeDns(_) => "dns"
     _ => ""
   }
@@ -96,8 +96,22 @@ fn Daemon::native_command(
   }
   let rest = args[1 + prefix.length():]
   match (self, rest) {
-    (NativeDhcp, ["--pid-file=/run/dhcp.pid", "eth0" | "eth1", _, _, _, _, ""]) =>
-      true
+    (
+      NativeDhcp(Lan),
+      ["--pid-file=/run/dhcp.pid", "eth0" | "eth1", _, _, _, _, ""],
+    ) => true
+    (
+      NativeDhcp(Radio),
+      [
+        "--pid-file=/run/wlan-dhcp.pid",
+        "wlan0",
+        "10.43.0.1",
+        "255.255.255.0",
+        "10.43.0.20",
+        "10.43.0.80",
+        "",
+      ],
+    ) => true
     (
       NativeDns(Lan),
       ["--pid-file=/run/dns.pid", dev, _, "lab" | "board", _, wan, ""],
@@ -126,7 +140,7 @@ async fn Daemon::matches(self : Daemon, pid : String) -> Bool {
     return false
   }
   let matches = match self {
-    NativeDhcp | NativeDns(_) =>
+    NativeDhcp(_) | NativeDns(_) =>
       self.native_command(
         @fs.realpath(proc + "/exe"),
         @fs.read_text(proc + "/cmdline"),
