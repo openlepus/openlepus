@@ -63,6 +63,7 @@ fn LeaseSource::matches_worker(
   self : LeaseSource,
   command : String,
   settings : @model.Settings,
+  uplink~ : String? = @env.get_env_var("OPENLEPUS_WAN"),
 ) -> Bool {
   let args = command.split("\u0000").to_array()
   guard args is [.., ""] else { return false }
@@ -74,21 +75,14 @@ fn LeaseSource::matches_worker(
       _ => return false
     }
     worker
-    is [
-      "--pid-file=/run/dhcp.pid",
-      "eth0"
-      | "eth1",
-      address,
-      subnet,
-      first,
-      last,
-      "",
-    ] &&
+    is ["--pid-file=/run/dhcp.pid", dev, address, subnet, first, last, ""] &&
+    @ports.accepts_lan(dev, uplink) &&
     address == settings.lan[:] &&
     subnet == mask[:] &&
     first == settings.first[:] &&
     last == settings.last[:]
   } else {
+    uplink != Some("wan") &&
     args[0] == "/usr/sbin/dnsmasq" &&
     args.contains("--pid-file=/run/dhcp.pid") &&
     args.contains("--dhcp-leasefile=/run/leases") &&
@@ -221,7 +215,7 @@ async fn State::watch_wired_leases(
 /// A missing value immediately revokes the previous generation. Callers
 /// must also drop an observation at its boot-relative freshness limit.
 pub async fn watch_wired_leases(publish : (WiredLeases?) -> Unit) -> Unit {
-  let reader = State("/run")
+  let reader = State("/run", profile=live.profile)
   defer publish(None)
   reader.watch_wired_leases(publish)
 }

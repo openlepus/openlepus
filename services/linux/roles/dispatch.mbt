@@ -32,7 +32,7 @@ fn wired_worker(
 ) -> Bool {
   guard get("OPENLEPUS_LAN") is Some(lan) &&
     get("OPENLEPUS_WAN") is Some(wan) &&
-    (lan, wan) is (("eth0", "eth1") | ("eth1", "eth0")) else {
+    @ports.wired(wan, lan) else {
     return false
   }
   match (role, profile, args) {
@@ -82,7 +82,8 @@ fn select_entry(
     guard allowed.contains(Network) &&
       client is Some(id) &&
       !id.is_empty() &&
-      wan is Some("eth0" | "eth1") &&
+      wan is Some(dev) &&
+      @ports.accepts_wan(dev, get("OPENLEPUS_LAN")) &&
       get("interface") == wan &&
       get("OPENLEPUS_WAN") == wan &&
       arg is ("bound" | "renew" | "nak" | "deconfig" | "leasefail") else {
@@ -123,6 +124,7 @@ fn parent_matches(
   entry : Entry,
   parent : Int32,
   command : String,
+  lan~ : String? = @env.get_env_var("OPENLEPUS_LAN"),
 ) -> Bool {
   let network = layout.spec(Network)
   match entry {
@@ -136,7 +138,7 @@ fn parent_matches(
       parent > 1 &&
       command.split("\u0000").to_array()
       is [_, "udhcpc", "-f", "-p", "/run/wan.pid", "-i", dev, "-s", script, ..] &&
-      dev is ("eth0" | "eth1") &&
+      @ports.accepts_wan(dev, lan) &&
       script == network.executable[:]
   }
 }

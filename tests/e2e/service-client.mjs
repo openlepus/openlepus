@@ -4,7 +4,7 @@ import { client, openDhcp } from "./dhcp-client.mjs";
 import { initialWired } from "./wired-settings.mjs";
 import { boot, nativeDhcp, servicesProfile } from "./router-lab.mjs";
 
-export async function serviceLan(t, seed = false, layout) {
+export async function serviceLan(t, seed = false, layout, {embedded = false} = {}) {
   const dir = await mkdtemp("/tmp/openlepus-dhcp-");
   t.after(() => rm(dir, {recursive:true, force:true}));
   const server = Buffer.from([10,42,0,1]);
@@ -15,13 +15,13 @@ export async function serviceLan(t, seed = false, layout) {
       ...initialWired, lan:server.join("."), first:first.join("."), last:last.join("."),
     }));
   }
-  const wired = {wan:"eth1", lan:"eth0", seed, layout};
+  const wired = {wan:"eth1", lan:"eth0", seed, layout, embedded};
   const device = boot(t, dir, "router", [["wan","11:01"],["lan","12:01"]], undefined, {wired});
   await device.expect(/^routing ready wan=eth1 lan=eth0$/);
   const scope = {mac:Buffer.from("525400001201", "hex"), server, mask:Buffer.from([255,255,255,0]),
     first, last, spare:Buffer.from([10,42,0,9]), leaseSeconds:3600, router:server, dns:server, durable:true,
-    reference:!nativeDhcp};
-  return {path:dir + "/lan", scope, device};
+    reference:!embedded && !nativeDhcp};
+  return {path:dir + "/lan", scope, device, dir, wired};
 }
 
 export async function serviceClient(t, identifierType, layout) {

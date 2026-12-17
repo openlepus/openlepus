@@ -1,0 +1,1 @@
+file /usr/sbin/dnsmasq ${LAB_ROOT}/lab/usr/sbin/dnsmasq 0755 0 0

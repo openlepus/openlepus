@@ -83,6 +83,14 @@ test "the shared worker has a fixed role, executable and PID argument" {
   let worker = path + "\u0000dhcp\u0000" + tail
   let lan = Daemon::NativeDhcp(Lan)
   assert_true(lan.native_command(path, worker, shared=true))
+  let board = worker.replace_all(old="eth0", new="lan0")
+  assert_true(lan.native_command(path, board, shared=true, uplink=Some("wan")))
+  assert_false(
+    lan.native_command(path, board, shared=true, uplink=Some("eth1")),
+  )
+  assert_false(
+    lan.native_command(path, worker, shared=true, uplink=Some("wan")),
+  )
   assert_false(lan.native_command(path, worker, shared=false))
   assert_false(lan.native_command("/other/lepus", worker, shared=true))
   for role in ["network", "manager", "dns", "renew", "bound", ""] {

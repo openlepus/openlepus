@@ -77,6 +77,10 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
   const onboard = role === "router" && firmware;
   assert(!onboard || profile === "combined");
   if (wired) assert(role === "router" && !firmware && (!forwarding || (wired.layout && port === undefined)));
+  if (wired?.embedded) {
+    assert(!wired.layout && profile === "combined" && process.env.OPENLEPUS_SERVICES === undefined,
+      "the embedded device must boot with its own service layout");
+  }
   if (wired?.layout?.startsWith("providers")) {
     assert.equal(wired.layout, providers[profile]?.archive);
   } else if (wired?.layout) {
@@ -89,7 +93,8 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
   if (role === "router") args.push("-smp", String(cpus));
   if (onboard) args.push("-bios", firmware);
   else if (wired) args.push("-kernel", buildPath("kernel/out/arch/arm64/boot/Image"),
-    "-initrd", wired.layout ? buildPath("layouts", wired.layout, "boot.cpio") : buildPath("wired/boot.cpio"),
+    "-initrd", wired.layout ? buildPath("layouts", wired.layout, "boot.cpio") :
+      buildPath(wired.embedded ? "device" : "wired", "boot.cpio"),
     "-append", "console=ttyAMA0 earlycon=pl011,0x09000000 rdinit=" + (wired.layout ? "/observer" : "/init") +
       " OPENLEPUS_ROLE=router mac80211_hwsim.radios=0" +
       " OPENLEPUS_WAN=" + wired.wan + " OPENLEPUS_LAN=" + wired.lan);
@@ -176,7 +181,7 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
   }
   if (port !== undefined && !wired) args.push("-netdev", `user,id=host,restrict=on,hostfwd=tcp:127.0.0.1:${port}-10.0.2.15:443`,
     "-device", "virtio-net-device,netdev=host,mac=52:54:00:00:03:01");
-  const directPage = wired && !wired.layout && port !== undefined && testLogLevel() !== "off";
+  const directPage = wired && !wired.embedded && !wired.layout && port !== undefined && testLogLevel() !== "off";
   if (directPage) traceProxy(dir, args);
   let phase = "cold";
   let managerStarts = 0;
@@ -200,7 +205,10 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
   if (role === "router") forwarding?.begin("cold", started);
   const vm = spawn("qemu-system-aarch64", args, { stdio: ["pipe", "pipe", "inherit"] });
   const closed = once(vm, "close");
+  const stopping = new AbortController();
   async function stop() {
+    // A switch attached after boot must close its streams before SIGKILL.
+    stopping.abort();
     vm.kill("SIGKILL");
     await closed;
   }
@@ -265,6 +273,8 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
     trace,
     beginReboot,
     stop,
+    stopping: stopping.signal,
+    get phase() { return stopping.signal.aborted ? "teardown" : phase; },
     scope,
     async waitForRelay() {
       assert.equal(role, "client");

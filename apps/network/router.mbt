@@ -8,6 +8,9 @@ async fn router(
   on_tick~ : (async () -> Unit)? = None,
 ) -> Unit {
   println("startup owner")
+  if board.media is BpiR3Sd {
+    prepare_bpi_r3()
+  }
   let restarting = @router.begin_owner()
   @async.with_task_group(group => {
     group.spawn_bg(() => network_log.serve())

@@ -27,7 +27,7 @@ fn State::dns_reports(self : State, subnet : @service.Subnet) -> String {
 
 ///|
 pub async fn report_dns(subnet : @service.Subnet, stats : @dns.Stats) -> Unit {
-  guard live.native_dns &&
+  guard live.native_dns() &&
     owner_of(@fs.read_text("/proc/self/stat")) is Some(owner) else {
     return
   }
@@ -45,7 +45,7 @@ pub async fn check_dns(
   subnet : @service.Subnet,
   result : (Int32, UInt64, @model.Condition)?,
 ) -> Unit {
-  guard live.native_dns else { return }
+  guard live.native_dns() else { return }
   let path = live.dns_reports(subnet) + ".check"
   try {
     guard result is Some((pid, generation, readiness)) &&

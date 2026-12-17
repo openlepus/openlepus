@@ -18,13 +18,17 @@ fn seconds() -> UInt64 raise {
 }
 
 ///|
-fn config(args : Array[String]) -> (Authority, String, @dhcp.Pool) raise {
+fn config(
+  args : Array[String],
+  uplink~ : String? = None,
+) -> (Authority, String, @dhcp.Pool) raise {
   guard args is [_, pid, dev, address, mask, first, last] else {
     fail("invalid LAN worker")
   }
   let owner = match (pid, dev) {
-    ("--pid-file=/run/dhcp.pid", "eth0" | "eth1") => lan
-    ("--pid-file=/run/wlan-dhcp.pid", "wlan0") if address == "10.43.0.1" &&
+    ("--pid-file=/run/dhcp.pid", _) if @ports.accepts_lan(dev, uplink) => lan
+    ("--pid-file=/run/wlan-dhcp.pid", "wlan0") if uplink != Some("wan") &&
+      address == "10.43.0.1" &&
       mask == "255.255.255.0" &&
       first == "10.43.0.20" &&
       last == "10.43.0.80" => radio
@@ -96,12 +100,15 @@ async fn claim(path : String) -> @fs.File {
 /// leaves a committed lease. Neither case can produce two active owners.
 pub async fn run(args : Array[String]) -> Unit {
   guard @env.get_env_var("OPENLEPUS_ROLE") == Some("router") &&
-    @env.get_env_var("OPENLEPUS_SERVICES") is Some("dhcp" | "native") &&
+    @router.prepare_lan_services() is Some("dhcp" | "native") &&
     @env.get_env_var("OPENLEPUS_SLOT") is None &&
     @fs.realpath("/proc/1/exe") == "/init" else {
     fail("expected isolated router")
   }
-  let (owner, dev, pool) = config(args)
+  let (owner, dev, pool) = config(
+    args,
+    uplink=@env.get_env_var("OPENLEPUS_WAN"),
+  )
   let counts = if owner.scope == Lan &&
     @env.get_env_var("OPENLEPUS_STATION") == Some("verify") &&
     @env.get_env_var("OPENLEPUS_DHCP_COUNTS") == Some("verify") {

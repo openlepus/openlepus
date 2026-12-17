@@ -63,7 +63,7 @@ for (const scope of ["shared", "separate"]) {
       },
     });
     await router.expect(/^init: ready pid=1$/);
-    const disconnect = await shareLan(t, dir, mobile.mac, fallback.mac, other.mac, reserved.mac, spare.mac);
+    const disconnect = await shareLan(router, dir, mobile.mac, fallback.mac, other.mac, reserved.mac, spare.mac);
     const {client:relay, page, translated} = await connectLab(t, dir, router);
     const initial = await networkOnReload(page);
     assert.deepEqual(initial.settings, settings);
@@ -104,6 +104,7 @@ for (const scope of ["shared", "separate"]) {
     const moved = {...mobile, id};
     const server = ip(settings.lan);
     const link = await openDhcp(t, dir + "/peer", {
+      stopping:router.stopping,
       mac:Buffer.from("525400000201", "hex"), server, router:server, dns:server,
       first:ip(settings.first), last:ip(settings.last), mask:ip("255.255.255.0"),
       leaseSeconds:3600, durable:true,

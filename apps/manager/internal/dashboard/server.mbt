@@ -55,6 +55,7 @@ pub async fn run(sample : async () -> @model.SystemStatus) -> Unit {
 ///|
 /// The guest links only the asset selector, not the HTML and CSS builders.
 pub async fn run_guest(sample : async () -> @model.SystemStatus) -> Unit {
+  @router.prepare_lan_services() |> ignore
   let profile : @pages.Profile = if @router.slot() is Some(_) {
     System
   } else if @router.is_router() {

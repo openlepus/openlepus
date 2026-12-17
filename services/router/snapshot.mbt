@@ -184,7 +184,7 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
   let status = record.bind(r => r.status)
   // Sample time after reading both writers. A tick while reading must
   // not make a newly published report appear to come from the future.
-  let observe_dns = live.native_dns && controller == Some(Current)
+  let observe_dns = live.native_dns() && controller == Some(Current)
   let wired_dns = if observe_dns && deadline == 0 {
     live.read_dns(Lan)
   } else {
@@ -225,7 +225,7 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
   } else {
     None
   }
-  let dns : @model.DnsStatus? = if live.native_dns {
+  let dns : @model.DnsStatus? = if live.native_dns() {
     Some({
       wired: wired_dns.bind(r => {
         r.0.observation(r.1, r.2, sampled_at, local_only=false)

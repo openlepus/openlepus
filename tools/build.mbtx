@@ -256,6 +256,8 @@ fn filogic(
     let args = ["apply", "--include=hw/arm/*", "--include=target/arm/*"]
     args.append(files.map(f => base + f))
     tree.command("git", args).run() |> ignore
+    let sd = @fs.realpath("platform/boards/bpi-r3/mt7986-sd.patch")
+    tree.command("git", ["apply", sd]).run() |> ignore
     @fs.write_text(
       src + "/configs/devices/aarch64-softmmu/mt7986.mak",
       "CONFIG_MTK_FILOGIC=y\n",
@@ -271,6 +273,12 @@ fn filogic(
     guard machines.split("\n").any(l => l.has_prefix("mt7986-router ")) else {
       fail("Missing mt7986-router machine")
     }
+    let options = @sh.capture(
+      sh.command(bin, ["-machine", "mt7986-router,help"]),
+    )
+    guard options.contains("sd (MT7986 only)") else {
+      fail("Missing MT7986 SD boot support")
+    }
     @fs.rename(bin, root + "/qemu-system-aarch64", replace=true)
   })
   @sh.seq(
@@ -283,6 +291,7 @@ fn filogic(
 ///|
 enum Kernel {
   Router
+  BpiR3
   LepusFS
   LepusFSDisk
 }
@@ -351,6 +360,7 @@ fn kernel(
   let tree = build +
     (match mode {
       Router => "/kernel"
+      BpiR3 => "/bpi-r3/kernel"
       LepusFS => "/lepusfs/kernel"
       LepusFSDisk => "/lepusfs-disk/kernel"
     })
@@ -375,6 +385,7 @@ fn kernel(
     unpack_linux(sh, cache, tree),
   )
   let prepare = [directories, sources, unpack]
+  let board = if mode is BpiR3 { "bpi-r3" } else { "virt" }
   let args = [
     "-s",
     "-C",
@@ -383,12 +394,12 @@ fn kernel(
     "LLVM=1",
     "O=" + out,
     "KBUILD_BUILD_USER=openlepus",
-    "KBUILD_BUILD_HOST=virt",
+    "KBUILD_BUILD_HOST=" + board,
     "KBUILD_BUILD_TIMESTAMP=2026-01-01 00:00:00 +0000",
     "KBUILD_BUILD_VERSION=1",
   ]
   let base_config = @env.current_dir().unwrap() +
-    "/platform/boards/virt/linux.config"
+    "/platform/boards/\{board}/linux.config"
   let config = if mode is LepusFSDisk {
     tree + "/disk.config"
   } else {
@@ -425,12 +436,16 @@ fn kernel(
   let Step(configure) = sh.stage("Configure Linux") <+
     "make \{args} KCONFIG_ALLCONFIG=\{config} allnoconfig"
   let check = task("Check required options", check_config(config, out))
+  prepare.append([configure, check])
+  if mode is BpiR3 {
+    prepare.push(r3_device_tree(sh, args, out, jobs))
+  }
   let Step(image) = sh.stage("Build ARM64 image") <+
     "make \{args} -j\{jobs} Image"
   let report = task("Report ARM64 image", () => {
     println("Linux ARM64 image: \{out}/arch/arm64/boot/Image")
   })
-  @sh.seq([..prepare, configure, check, image, report])
+  @sh.seq([..prepare, image, report])
 }
 
 // CI: arm64
@@ -439,6 +454,7 @@ fn kernel(
 enum Mode {
   Fixture
   Guest
+  Device
   Layouts
   LepusFS
   LepusFSDisk
@@ -614,8 +630,6 @@ fn archive() -> Plan raise {
   let archive = build_dir + "/kernel/initramfs.cpio"
   let args = ["-t", "0", "-o", archive, build_dir + "/pages/initramfs.list"]
   @sh.seq([
-    sh["Render guest pages"] <+
-      "moon run apps/manager/build_pages --target-dir \{build_dir}",
     @sh.step("Pack initramfs with gen_init_cpio", pack.command(gen, args)),
     task("Report guest archive", () => println("Guest archive: \{archive}")),
   ])
@@ -645,16 +659,20 @@ fn arm64(
     LepusFS | LepusFSDisk =>
       return setup + lepusfs(cc, tc.cc, disk=mode is LepusFSDisk)
     Fixture => [("manager/fixture", "fixture", "router")]
-    Guest =>
-      [
-        ("init/lab", "lab", "init"),
+    Guest | Device => {
+      let wired = [
         ("init/device", "device", "device-init"),
         ("manager/guest", "guest", "guest"),
-        ("network/lab", "lab", "lab"),
         ("network/device", "device", "network"),
         ("network/dhcpd", "dhcpd", "lepus-dhcp"),
         ("network/dnsd", "dnsd", "lepus-dns"),
       ]
+      if mode is Guest {
+        [("init/lab", "lab", "init"), ("network/lab", "lab", "lab"), ..wired]
+      } else {
+        wired
+      }
+    }
     Layouts =>
       [
         ("init/roles", "roles", "init"),
@@ -689,7 +707,7 @@ fn arm64(
       ]),
     )
   } else {
-    let (label, flags) = if mode is Guest {
+    let (label, flags) = if mode is (Guest | Device) {
       ("Build release dashboard", ["--release"])
     } else {
       ("Build debug dashboard", [])
@@ -710,25 +728,26 @@ fn arm64(
   // The observer and the cross build share one sysroot and one driver install.
   // Only the cross build needs Core. Page rendering waits for both outputs.
   let build = extra & ((setup & core) + cross(tc, cc, out, programs))
-  if mode is Guest {
-    build + archive()
+  if mode is (Guest | Device) {
+    let Step(render) = sh.stage("Render guest pages") <+
+      "moon run apps/manager/build_pages --target-dir \{build_dir}"
+    if mode is Guest {
+      build + render + archive()
+    } else {
+      build + render
+    }
   } else {
     build
   }
 }
 
-// CI: board
+// CI: filogic-kernel
 
 ///|
-async fn require_tool(name : String) -> Unit {
-  for dir in @env.get_env_var("PATH").unwrap_or("").split(":") {
-    let path = if dir.is_empty() { name } else { "\{dir}/\{name}" }
-    if @fs.can_execute(path) && @fs.kind(path) is Regular {
-      return
-    }
-  }
-  fail("board-check: missing \{name}")
-}
+const R3 = "mt7986a-bananapi-bpi-r3"
+
+///|
+const R3_COMPATIBLE = "bananapi,bpi-r3 mediatek,mt7986a"
 
 ///|
 async fn property(
@@ -763,6 +782,102 @@ async fn expect(
 }
 
 ///|
+fn check_sd_slot(properties : String) -> Unit raise {
+  let flags = properties.split("\n").to_array()
+  guard flags.contains("cap-sd-highspeed") &&
+    !flags.contains("non-removable") &&
+    !flags.contains("no-sd") else {
+    fail("Expected a removable high-speed SD slot")
+  }
+}
+
+///|
+async fn merge_sd(
+  sh : @sh.Shell,
+  base : String,
+  id : String,
+  tree : String,
+) -> Unit {
+  let dtb = base + ".dtb"
+  let overlay = base + "-sd.dtbo"
+  expect(sh, dtb, "/", "compatible", id)
+  expect(sh, overlay, "/", "compatible", id)
+  let mmc = property(sh, dtb, "/__symbols__", "mmc0")
+  expect(sh, dtb, mmc, "status", "disabled")
+  let @sh.Run = sh <+ "fdtoverlay -i \{dtb} -o \{tree} \{overlay}"
+  expect(sh, tree, mmc, "status", "okay")
+  expect(sh, tree, mmc, "bus-width", "4")
+  let Line(properties) = sh <+ "fdtget -p \{tree} \{mmc}"
+  check_sd_slot(properties)
+}
+
+///|
+async fn enabled_switch(sh : @sh.Shell, tree : String) -> String {
+  let switch = property(sh, tree, "/__symbols__", "switch")
+  // A switch without a status property is available by default.
+  guard property(sh, tree, switch, "status", fallback="okay") == "okay" else {
+    fail("board-check: \{tree} switch disabled")
+  }
+  switch
+}
+
+///|
+async fn check_r3_serial(sh : @sh.Shell, tree : String) -> Unit {
+  expect(sh, tree, "/chosen", "stdout-path", "serial0:115200n8")
+  let serial = property(sh, tree, "/aliases", "serial0")
+  expect(sh, tree, serial, "status", "okay")
+}
+
+///|
+/// Publish the merged tree only after checking the medium and wired port map.
+fn r3_sd(sh : @sh.Shell, dir : String) -> async () -> Unit {
+  () => {
+    let base = dir + "/" + R3
+    let output = base + "-sd.dtb"
+    let stage = staging(output)
+    defer @fs.remove(stage, recursive=true)
+    let tree = stage + "/merged.dtb"
+    merge_sd(sh, base, R3_COMPATIBLE, tree)
+    check_r3_serial(sh, tree)
+    let switch = enabled_switch(sh, tree)
+    expect(sh, tree, switch, "compatible", "mediatek,mt7531")
+    expect(sh, tree, switch + "/ports/port@0", "label", "wan")
+    expect(sh, tree, switch + "/ports/port@1", "label", "lan0")
+    let mac = property(sh, tree, "/aliases", "ethernet0")
+    let handle = property(sh, tree, mac, "phandle")
+    expect(sh, tree, switch + "/ports/port@6", "ethernet", handle)
+    @fs.rename(tree, output, replace=true)
+    println("BPI-R3 SD device tree: \{output}")
+  }
+}
+
+///|
+fn r3_device_tree(
+  sh : @sh.Shell,
+  args : Array[String],
+  out : String,
+  jobs : Int32,
+) -> Plan raise {
+  let Step(trees) = sh.stage("Build BPI-R3 SD overlay and base tree") <+
+    "make \{args} -j\{jobs} mediatek/\{R3}.dtb mediatek/\{R3}-sd.dtbo"
+  let dir = out + "/arch/arm64/boot/dts/mediatek"
+  trees + task("Verify BPI-R3 SD device tree", r3_sd(sh, dir))
+}
+
+// CI: board
+
+///|
+async fn require_tool(name : String) -> Unit {
+  for dir in @env.get_env_var("PATH").unwrap_or("").split(":") {
+    let path = if dir.is_empty() { name } else { "\{dir}/\{name}" }
+    if @fs.can_execute(path) && @fs.kind(path) is Regular {
+      return
+    }
+  }
+  fail("board-check: missing \{name}")
+}
+
+///|
 async fn report(sh : @sh.Shell, tree : String) -> Unit {
   let model = property(sh, tree, "/", "model")
   let console = property(sh, tree, "/chosen", "stdout-path", fallback="missing")
@@ -779,22 +894,10 @@ async fn report(sh : @sh.Shell, tree : String) -> Unit {
 
 ///|
 async fn check_sd(sh : @sh.Shell, base : String, id : String) -> String {
-  let dtb = base + ".dtb"
-  let overlay = base + "-sd.dtbo"
   let tree = base + "-merged.dtb"
-  expect(sh, dtb, "/", "compatible", id)
-  expect(sh, overlay, "/", "compatible", id)
-  let mmc = property(sh, dtb, "/__symbols__", "mmc0")
-  expect(sh, dtb, mmc, "status", "disabled")
-  let @sh.Run = sh <+ "fdtoverlay -i \{dtb} -o \{tree} \{overlay}"
-  expect(sh, tree, mmc, "status", "okay")
-  expect(sh, tree, mmc, "bus-width", "4")
+  merge_sd(sh, base, id, tree)
   report(sh, tree)
-  let switch = property(sh, tree, "/__symbols__", "switch")
-  // A switch without a status property is available by default.
-  guard property(sh, tree, switch, "status", fallback="okay") == "okay" else {
-    fail("board-check: \{base} switch disabled")
-  }
+  let switch = enabled_switch(sh, tree)
   let Line(ports) = sh <+ "fdtget -l \{tree} \{switch}/ports"
   println("  SD enabled, switch labels:")
   for port in ports.split("\n") {
@@ -810,9 +913,6 @@ async fn check_sd(sh : @sh.Shell, base : String, id : String) -> String {
 
 ///|
 const ONE = "mt7981b-openwrt-one.dtb"
-
-///|
-const R3 = "mt7986a-bananapi-bpi-r3"
 
 ///|
 const R4 = "mt7988a-bananapi-bpi-r4"
@@ -835,10 +935,8 @@ fn compare(dt : @sh.Shell) -> async () -> Unit {
     println("Linux \{LINUX_VERSION}, device trees only")
     expect(dt, ONE, "/", "compatible", "openwrt,one mediatek,mt7981b")
     report(dt, ONE)
-    let tree = check_sd(dt, R3, "bananapi,bpi-r3 mediatek,mt7986a")
-    expect(dt, tree, "/chosen", "stdout-path", "serial0:115200n8")
-    let serial = property(dt, tree, "/aliases", "serial0")
-    expect(dt, tree, serial, "status", "okay")
+    let tree = check_sd(dt, R3, R3_COMPATIBLE)
+    check_r3_serial(dt, tree)
     let wifi = property(dt, tree, "/__symbols__", "wifi")
     expect(dt, tree, wifi, "status", "okay")
     expect(dt, tree, wifi, "compatible", "mediatek,mt7986-wmac")
@@ -882,7 +980,8 @@ let usage : String =
   #|  qemu                          Install the pinned emulator
   #|  qemu bpi-r3                   Build a separate MT7986 system emulator
   #|  kernel [--lepusfs|--lepusfs-disk]
-  #|  arm64 [guest|layouts|lepusfs|lepusfs-disk]
+  #|  kernel bpi-r3                 Build the BPI-R3 Image and SD device tree
+  #|  arm64 [guest|device|layouts|lepusfs|lepusfs-disk]
   #|  board-check                   Inspect device trees from the kernel sources
 
 ///|
@@ -917,6 +1016,7 @@ async fn pipeline(
     ["qemu"] =>
       submit(qemu(sh, build_dir + "/qemu", @fs.read_lines("tools/qemu.sha256")))
     ["kernel"] => submit(kernel(sh, build_dir, Router, limit))
+    ["kernel", "bpi-r3"] => submit(kernel(sh, build_dir, BpiR3, limit))
     ["kernel", "--lepusfs"] => submit(kernel(sh, build_dir, LepusFS, limit))
     ["kernel", "--lepusfs-disk"] =>
       submit(kernel(sh, build_dir, LepusFSDisk, limit))
@@ -924,6 +1024,7 @@ async fn pipeline(
       let mode : Mode = match target {
         [] => Fixture
         ["guest"] => Guest
+        ["device"] => Device
         ["layouts"] => Layouts
         ["lepusfs"] => LepusFS
         ["lepusfs-disk"] => LepusFSDisk
@@ -1094,6 +1195,7 @@ async test "independent downloads precede ordered extraction and configuration" 
       let build = view.find("Build ARM64 image")[0]
       assert_true(build.requires(view.find("Check required options")[0]))
       assert_true(build.requires(view.find("Verify source 2")[0]))
+      assert_true(view.find("Build BPI-R3 SD overlay and base tree").is_empty())
       assert_eq(
         view.find("Copy disk driver").length(),
         if mode is LepusFSDisk {
@@ -1111,6 +1213,34 @@ async test "independent downloads precede ordered extraction and configuration" 
         },
       )
     }
+  })
+}
+
+///|
+test "SD slot rejects disabled or fixed media" {
+  check_sd_slot("bus-width\ncap-sd-highspeed\nstatus")
+  for
+    flags in [
+      "no-sd\ncap-sd-highspeed", "cap-sd-highspeed\nnon-removable", "cap-mmc-highspeed",
+    ] {
+    ignore(@test.expect_error(() => check_sd_slot(flags)))
+  }
+}
+
+///|
+async test "BPI-R3 checks the SD tree before building the wired kernel" {
+  @sh.script(sh => {
+    let plan = kernel(sh, "private-build", BpiR3, 2)
+    let preview = plan.preview()
+    assert_true(preview.contains("-sd.dtbo"))
+    let view = plan.inspect()
+    let trees = view.find("Build BPI-R3 SD overlay and base tree")[0]
+    let sd = view.find("Verify BPI-R3 SD device tree")[0]
+    assert_true(trees.requires(view.find("Check required options")[0]))
+    assert_true(trees.requires(view.find("Verify source 2")[0]))
+    assert_true(sd.requires(trees))
+    assert_true(view.find("Build ARM64 image")[0].requires(sd))
+    assert_true(view.find("Install reader").is_empty())
   })
 }
 
@@ -1146,15 +1276,31 @@ async test "preview preserves sysroot order and target-specific build steps" {
         "Render guest pages", "Pack initramfs",
       ],
     ),
+    (
+      Device,
+      [
+        "Build release dashboard", "Cross compile", "Strip lepus-dns", "Render guest pages",
+      ],
+    ),
     (Layouts, ["Compile service observer", "Cross compile", "Strip manager"]),
     (LepusFS, ["Compile LepusFS init"]),
     (LepusFSDisk, ["Compile LepusFS disk", "Compile LepusFS payload"]),
   ]
   for (mode, steps) in targets {
     let plan = arm64(mode).preview()
-    assert_eq(plan.contains("Bundle Core"), mode is (Fixture | Guest | Layouts))
-    assert_eq(plan.contains("apps/dashboard"), mode is (Fixture | Guest))
+    assert_eq(
+      plan.contains("Bundle Core"),
+      mode is (Fixture | Device | Guest | Layouts),
+    )
+    assert_eq(
+      plan.contains("apps/dashboard"),
+      mode is (Fixture | Device | Guest),
+    )
     assert_eq(plan.contains("Pack initramfs"), mode is Guest)
+    if mode is Device {
+      assert_false(plan.contains("Strip lab"))
+      assert_true(plan.contains("Strip device-init"))
+    }
     for
       label in [
         "parallel", "Verify source 3", "Unpack musl", "Unpack Linux headers", "Unpack compiler-rt",

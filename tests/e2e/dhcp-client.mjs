@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
-import { once } from "node:events";
+import { errorMonitor, once } from "node:events";
 import { createConnection, createServer } from "node:net";
+
+// Preserve the original error and its normal propagation, including
+// unhandled errors on switch sockets and failures while awaiting a reply.
+function identify(socket, role, phase) {
+  socket.on(errorMonitor, error => {
+    console.error(`${role} ${phase()} rx=${socket.bytesRead} tx=${socket.bytesWritten} ${error.code}`);
+  });
+}
 
 // Share the router's isolated Unix stream between the forwarding guest
 // and a second DHCP client. Never interleave partial Ethernet frames.
@@ -18,21 +26,26 @@ function frames(socket, send) {
   });
 }
 
-export async function shareLan(t, dir, ...peerMacs) {
+export async function shareLan(guest, dir, ...peerMacs) {
   const router = createConnection(dir + "/switch");
+  const phase = () => guest.phase;
+  identify(router, "switch/router", phase);
   const peers = new Map();
-  t.after(() => {
+  const servers = [];
+  guest.stopping.addEventListener("abort", () => {
+    for (const server of servers) server.close();
     for (const peer of peers.keys()) peer.destroy();
     router.destroy();
-  });
+  }, {once:true});
   await once(router, "connect");
   for (const name of ["lan", "peer"]) {
     const server = createServer(peer => {
+      identify(peer, "switch/" + name, phase);
       peers.set(peer, name === "peer" ? peerMacs : [Buffer.from("525400000202","hex")]);
       peer.once("close", () => peers.delete(peer));
       frames(peer, frame => router.write(frame));
     }).listen(dir + "/" + name);
-    t.after(() => server.close());
+    servers.push(server);
     await once(server, "listening");
   }
   frames(router, frame => {
@@ -61,7 +74,7 @@ export function client(n, type = 1) {
 }
 
 // QEMU's Unix stream prefixes each Ethernet frame with a big-endian length.
-function datagram(payload, client, source, mac, target, dns = false) {
+function datagram(payload, client, source, mac, target, from = 68, to = 67) {
   const frame = Buffer.alloc(4 + 14 + 20 + 8 + payload.length);
   frame.writeUInt32BE(frame.length - 4);
   mac.copy(frame, 4);
@@ -79,14 +92,14 @@ function datagram(payload, client, source, mac, target, dns = false) {
   while (sum > 65535) sum = (sum & 65535) + (sum >>> 16);
   ip.writeUInt16BE(65535 - sum, 10);
   const udp = ip.subarray(20);
-  udp.writeUInt16BE(dns ? 49156 : 68, 0);
-  udp.writeUInt16BE(dns ? 53 : 67, 2);
+  udp.writeUInt16BE(from, 0);
+  udp.writeUInt16BE(to, 2);
   udp.writeUInt16BE(udp.length, 4);
   payload.copy(udp, 8);
   return frame;
 }
 
-async function* responses(socket, {mac, server}, active, observe) {
+async function* responses(socket, {mac, server, upstream, resolver}, active, observe) {
   let tail = Buffer.alloc(0);
   for await (const chunk of socket) {
     tail = Buffer.concat([tail, chunk]);
@@ -117,13 +130,22 @@ async function* responses(socket, {mac, server}, active, observe) {
       const udp = frame.subarray(14 + (frame[14] & 15) * 4);
       if (udp.length < 8) continue;
       const port = udp.readUInt16BE();
-      if (port !== 67 && port !== 53) continue;
+      const request = resolver && udp.readUInt16BE(2) === 53;
+      if (!request && port !== 67 && port !== 53) continue;
       assert.deepEqual(frame.subarray(6,12), mac);
-      assert.deepEqual(frame.subarray(26,30), server);
-      assert.equal(udp.readUInt16BE(2), port === 67 ? 68 : 49156);
+      const source = frame.subarray(26,30), target = frame.subarray(30,34);
+      // Only the isolated WAN peer accepts requests. A direct DNS query
+      // across NAT keeps the upstream address on the reply to the LAN.
+      if (request) {
+        assert.deepEqual(source, server);
+        assert.deepEqual(target, resolver);
+      } else {
+        if (port !== 53 || !upstream || !source.equals(upstream)) assert.deepEqual(source, server);
+        assert.equal(udp.readUInt16BE(2), port === 67 ? 68 : 49156);
+      }
       assert(udp.readUInt16BE(4) <= udp.length);
-      yield {port, data:udp.subarray(8, udp.readUInt16BE(4)),
-        destination:frame.subarray(0,6), target:frame.subarray(30,34)};
+      yield {port, data:udp.subarray(8, udp.readUInt16BE(4)), ttl:frame[22],
+        destination:frame.subarray(0,6), source, target};
     }
   }
 }
@@ -241,8 +263,18 @@ function verify(scope, request, packet, type, lease = request) {
 export async function openDhcp(t, path, scope, observe) {
   const {mac, server} = scope;
   const socket = createConnection({path});
-  t.after(() => socket.destroy());
+  let phase = "connecting";
+  identify(socket, "dhcp-client", () => phase);
+  function close() {
+    phase = "disconnect";
+    socket.destroy();
+  }
+  // Both ends of an attached peer must close in the same turn. Otherwise
+  // unread frames can reset the client before its later test cleanup.
+  if (scope.stopping) scope.stopping.addEventListener("abort", close, {once:true});
+  else t.after(close);
   await once(socket, "connect");
+  phase = "active";
   const active = new Map();
   const stream = responses(socket, scope, active, observe);
   let pending, serial = 0x4f4c5000;
@@ -298,17 +330,27 @@ export async function openDhcp(t, path, scope, observe) {
     if (scope.timeout) assert(ms < scope.timeout, "lease exchange took " + ms + " ms");
     return {address, ms, request};
   }
-  function sendDns(client, address, query) {
-    socket.write(datagram(query, client, address, mac, server, true));
+  function sendDns(client, address, query, target = server) {
+    socket.write(datagram(query, client, address, mac, target, 49156, 53));
   }
-  async function dns(client, address, query) {
-    sendDns(client, address, query);
+  async function dns(client, address, query, target = server) {
+    sendDns(client, address, query, target);
     const packet = await receive(53, scope.timeout);
+    assert.deepEqual(packet.source, target);
     assert.deepEqual(packet.destination, client.mac);
     assert.deepEqual(packet.target, address);
     return packet.data;
   }
   return {send, reply, resolve, bind, dns, sendDns, take,
+    replyDns(client, packet, data) {
+      assert(scope.resolver && packet.target.equals(scope.resolver));
+      socket.write(datagram(data, client, scope.resolver, mac, server, 53, packet.port));
+    },
+    async disconnect() {
+      const closed = once(socket, "close");
+      close();
+      await closed;
+    },
     verify(req, packet, type) { return verify(scope, req, packet, type); },
     resend(req) { return transmit({...req, retry:true}); },
     forget(address) { active.delete(address.readUInt32BE()); },

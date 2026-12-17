@@ -25,6 +25,7 @@ The hardware pilot will use a new development board with blank storage for the f
 [Set up the build environment](docs/development.md#toolchain) on an x86-64 Linux host. Both the dashboard and the recovery page require JavaScript and a browser that supports WebAssembly garbage collection (Wasm GC) and the `js-string` builtins.
 
 - [Read-only demo](docs/development.md#read-only-demo) shows only host uptime and memory use.
+- [BPI-R3 emulation](docs/testing.md#build-the-bpi-r3-emulator) boots a virtual microSD card through MT7986 firmware and tests wired management, DHCP and DNS through the MT7531 switch.
 - [Wired device](docs/testing.md#wired-device) boots a single virtual router without an upstream or simulated Wi-Fi. Open the local dashboard over HTTPS and try a settings change.
 - [Three-guest lab](docs/testing.md#open-a-session) adds a controlled upstream, a DHCP client and simulated Wi-Fi. Monitor traffic and verify automatic rollback on timeout.
 - [Firmware and recovery tests](docs/firmware.md#reproduce-the-tests) exercise Web Rescue, signed updates and boot fallback. Access the HTTP recovery page only on the isolated virtual network.
@@ -52,9 +53,7 @@ The [target Linux layout](docs/architecture.md#runtime-boundaries) uses **one mu
 
 In the target layout, a separate `/init` (PID 1) supervises all four processes directly. The [ARM64 supervision tests](docs/service-management.md#plan-d-experiment) use simulated DHCP and DNS workers. In the [multi-call tests with real services](docs/service-management.md#shared-service-executable-with-real-lan-dhcp), the network controller supervises both workers. Restarting the Web manager leaves packet forwarding active and the controller's rollback deadline unchanged.
 
-The default wired image still uses separate executables for the controller and manager. dnsmasq serves LAN DHCP and DNS. In DHCP mode the WAN client is BusyBox `udhcpc`.
-
-The plan is to use OpenLepus’s own DHCPv4 server and DNS forwarder from the board’s first boot. We will keep dnsmasq only for [lab comparisons](docs/service-providers.md), with no fallback to it on the board.
+The [standalone wired image](docs/testing.md#standalone-wired-image) packages four separate executables. It starts the OpenLepus DHCPv4 server and DNS forwarder from first boot. The WAN client uses BusyBox `udhcpc` in DHCP mode. The [comparison lab](docs/service-providers.md) keeps dnsmasq as a reference. The standalone image has no dnsmasq fallback.
 
 ### Web Rescue
 

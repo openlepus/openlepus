@@ -36,6 +36,8 @@ pub fn lease_path() -> String
 
 pub async fn new_id() -> String
 
+pub async fn prepare_lan_services() -> String?
+
 pub async fn publish(Event) -> Unit
 
 pub async fn report_dns(@service.Subnet, @dns.Stats) -> Unit

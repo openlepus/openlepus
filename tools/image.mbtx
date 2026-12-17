@@ -8,6 +8,7 @@ import {
   "moonbitlang/core/encoding/hex",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
+  "moonbitlang/core/hash/crc32",
   "moonbitlang/core/string",
   "moonbitlang/core/test",
   "openlepus/moonsh@0.4.0" @sh,
@@ -460,13 +461,13 @@ fn archive(
   list : String,
   target : String,
   lab~ : String = work,
+  gen~ : String = build + "/kernel/out/usr/gen_init_cpio",
 ) -> Plan raise {
   let ctx = sh.env({
     "OPENLEPUS_BUILD_DIR": build,
     "LAB_ROOT": lab,
     "WORK_DIR": work,
   })
-  let gen = build + "/kernel/out/usr/gen_init_cpio"
   let name = target.strip_prefix(work + "/").unwrap_or(target[:])
   @sh.step(
     "Pack " + name.to_owned(),
@@ -521,7 +522,50 @@ fn packages(build : String, work : String, lines : Array[String]) -> Plan raise 
   guard !args.is_empty() else { fail("Empty lab package manifest") }
   let Step(fetch) = sh["Fetch lab packages"] <+
     "moon run tools/build.mbtx -- fetch \{args}"
-  fetch + @sh.seq(extract)
+  let setup = task("Prepare lab directories", () => {
+    @fs.mkdir(build + "/apk", permission=0o700, allow_existing=true)
+    @fs.mkdir(work + "/lab", permission=0o700)
+  })
+  setup + fetch + @sh.seq(extract)
+}
+
+///|
+fn worker_file(role : String) -> String {
+  "file /usr/sbin/lepus-\{role} ${OPENLEPUS_BUILD_DIR}/aarch64/lepus-\{role} 0755 0 0\n"
+}
+
+///|
+/// Package a private, self-contained wired initramfs. Only the boot image
+/// and its identity directory leave staging, never the extraction tree.
+fn device_pipeline(
+  build : String,
+  work : String,
+  manifest : Array[String],
+  gen~ : String = build + "/kernel/out/usr/gen_init_cpio",
+) -> (Plan, Array[String]) raise {
+  let wired = work + "/wired"
+  let list = work + "/device.list"
+  let image = wired + "/boot.cpio"
+  let unpack = packages(
+    build,
+    work,
+    manifest.filter(line => !line.contains(" dnsmasq-")),
+  )
+  let files = task("Create wired identity", identity(wired, "Wired")) +
+    task("List device files", () => {
+      listing(
+        list,
+        build + "/pages/shared.list",
+        ["network", "admin", "wired", "wired-identity"],
+        extra=worker_file("dhcp") + worker_file("dns"),
+      )
+    })
+  let pack = (unpack & files) + archive(build, work, list, image, gen~)
+  let finish = task("Restrict device image", () => {
+    @fs.chmod(image, 0o600)
+    @fs.rename(wired, work + "/device")
+  })
+  (pack + finish, ["device"])
 }
 
 ///|
@@ -533,19 +577,12 @@ fn lab_pipeline(
   let admin = work + "/admin"
   let wired = work + "/wired"
   let pages = build + "/pages"
-  let setup = task("Prepare lab directories", () => {
-    @fs.mkdir(build + "/apk", permission=0o700, allow_existing=true)
-    @fs.mkdir(work + "/lab", permission=0o700)
-  })
-  let unpack = setup + packages(build, work, manifest)
+  let unpack = packages(build, work, manifest)
   let candidates = []
   for role in ["dhcp", "dns"] {
     let list = work + "/" + role + ".list"
     let write = task("List " + role, () => {
-      @fs.write_text(
-        list,
-        "file /usr/sbin/lepus-\{role} ${OPENLEPUS_BUILD_DIR}/aarch64/lepus-\{role} 0755 0 0\n",
-      )
+      @fs.write_text(list, worker_file(role))
     })
     candidates.push(
       write + archive(build, work, list, work + "/" + role + ".cpio"),
@@ -555,7 +592,7 @@ fn lab_pipeline(
   // includes credentials. Only the disposable wired boot appends them.
   let peers = work + "/lab.list"
   let list_peers = task("List peer files", () => {
-    listing(peers, pages + "/initramfs.list", ["network", "lab"])
+    listing(peers, pages + "/initramfs.list", ["network", "reference", "lab"])
   })
   let peer_image = (list_peers & unpack) +
     archive(build, work, peers, work + "/lab.cpio")
@@ -570,7 +607,7 @@ fn lab_pipeline(
   let wired_files = wired_card +
     task("List wired files", () => {
       listing(wired + "/list", pages + "/shared.list", [
-        "network", "admin", "wired",
+        "network", "reference", "admin", "wired",
       ])
     })
   let wired_router = (unpack & wired_files) +
@@ -631,7 +668,7 @@ fn update_files(
     listing(
       work + "/list",
       build + "/pages/initramfs.list",
-      ["network", "lab", "admin", "radio"],
+      ["network", "reference", "lab", "admin", "radio"],
       extra=extra + "\n",
     )
   }
@@ -815,9 +852,286 @@ fn factory_pipeline(
 }
 
 ///|
+/// The BPI-R3 firmware accepts a legacy ramdisk image, but rejects raw CPIO.
+/// Both CRCs cover the stored bytes. The header CRC field starts at zero.
+fn ramdisk_header(gz : Bytes) -> Bytes {
+  let header = @buffer.Buffer()
+  header.write_uint_be(0x27051956)
+  header.write_bytesview(Bytes::make(8, 0)) // Header CRC and timestamp
+  header.write_int_be(gz.length())
+  header.write_bytesview(Bytes::make(8, 0)) // Load address and entry point
+  header.write_uint_be(@crc32.checksum(gz))
+  header.write_bytesview(b"\x05\x16\x03\x01") // Linux, ARM64, ramdisk, gzip
+  header.write_bytesview(Bytes::make(32, 0))
+  let bytes = header.to_bytes()
+  let out = @buffer.Buffer()
+  out.write_bytesview(bytes[:4])
+  out.write_uint_be(@crc32.checksum(bytes))
+  out.write_bytesview(bytes[8:])
+  out.to_bytes()
+}
+
+///|
+const MIB = 1048576
+
+///|
+fn r3_read(
+  address : String,
+  mib : Int32,
+  size : Int64,
+  limit : Int32,
+) -> String raise {
+  guard size > 0 && size <= (limit * MIB).to_int64() else {
+    fail("Invalid SD payload size at \{mib} MiB")
+  }
+  let start = (mib * MIB / Sector).to_string(radix=16)
+  let count = ((size.to_int() + Sector - 1) / Sector).to_string(radix=16)
+  "mmc read \{address} 0x\{start} 0x\{count}"
+}
+
+///|
+/// Keep the seven SD partition descriptors, including their GUIDs and flags.
+/// Only p8 belongs to OpenLepus. It begins immediately after production.
+fn r3_partitions() -> Array[String] {
+  let guid = "5452574F-2211-4433-5566-778899AABB0"
+  let args = ["--clear", "--set-alignment=1", "--disk-guid=\{guid}0"]
+  for
+    i, (extent, name, kind) in [
+      ("34:8191", "bl2", "8300"),
+      ("8192:9215", "ubootenv", "8300"),
+      ("9216:13311", "factory", "8300"),
+      ("13312:21503", "fip", "ef00"),
+      ("24576:90111", "recovery", "ef00"),
+      ("90112:131071", "install", "ef00"),
+      ("131072:1048575", "production", "CAE9BE83-B15F-49CC-863F-081B744A2D93"),
+      ("1048576:1114111", "state", "8300"),
+    ] {
+    let n = i + 1
+    args.append([
+      "-n",
+      "\{n}:\{extent}",
+      "-c",
+      "\{n}:\{name}",
+      "-t",
+      "\{n}:\{kind}",
+      "-u",
+      "\{n}:\{guid}\{n}",
+    ])
+    if n <= 6 {
+      args.append(["-A", "\{n}:set:0"])
+    }
+  }
+  args.append(["-A", "1:set:2"])
+  args
+}
+
+///|
+/// Each half of the SD ubootenv partition holds a little-endian CRC,
+/// a generation byte and a zero-padded sequence of NUL-terminated entries.
+/// This firmware starts the boot menu before it evaluates bootcmd.
+fn r3_environment(commands : Array[String], generation : Byte) -> Bytes raise {
+  let data = @buffer.Buffer()
+  for
+    item in [
+      "bootcmd=" + commands.join(" && "),
+      "bootdelay=0",
+      "bootmenu_delay=0",
+      "bootmenu_0=OpenLepus=run bootcmd",
+      "bootmenu_default=0",
+    ] {
+    data.write_string_utf8(item)
+    data.write_byte(0)
+  }
+  let padding = 0x40000 - 5 - data.length()
+  guard padding > 0 else { fail("SD environment is full") }
+  data.write_bytesview(Bytes::make(padding, 0))
+  let payload = data.to_bytes()
+  let block = @buffer.Buffer()
+  block.write_uint_le(@crc32.checksum(payload))
+  block.write_byte(generation)
+  block.write_bytesview(payload)
+  block.to_bytes()
+}
+
+///|
+/// OpenWrt ships the SD boot stages only inside its complete SD image.
+/// Nothing from its recovery, install or production payloads enters our disk.
+fn r3_disk(work : String, kernel : String) -> async () -> Unit {
+  () => {
+    let dest = work + "/disk"
+    @fs.mkdir(dest, permission=0o700)
+    let image = dest + "/sd.img"
+    @fs.rename(work + "/sd.img", image)
+    @fs.chmod(image, 0o600)
+    let disk = @fs.open(image, mode=ReadWrite)
+    defer disk.close()
+    let reference = @fs.open(work + "/reference.img", mode=ReadOnly)
+    defer reference.close()
+    guard disk.size() == 4294967296L &&
+      disk.at(1024).read_exactly(7 * 128) ==
+      reference.at(1024).read_exactly(7 * 128) else {
+      fail("Unexpected BPI-R3 SD layout")
+    }
+    for
+      (offset, length, digest) in [
+        (
+          0x4400L, 0x32194, "bd2eb94919ddc47e448107a034106a7a1be60f471a9f4f3f230ecf48473cdf8f",
+        ),
+        (
+          0x680000L, 0x11f6c4, "2e029203fa5e7a593758879fe97a759e8cd6e9caa6e58743a603682d63d19692",
+        ),
+      ] {
+      let stage = reference.at(offset).read_exactly(length)
+      guard @hex.encode(@sha256.sum256(stage)) == digest else {
+        fail("Unexpected SD firmware at \{offset}")
+      }
+      disk.at(offset).write(stage)
+    }
+    let state = @fs.open(work + "/state", mode=ReadOnly)
+    defer state.close()
+    disk.at(512L * 1048576L).write_reader(state)
+    let commands = ["mmc dev 0 0"]
+    for
+      (path, mib, address, limit) in [
+        (kernel, 64, "0x44000000", 64),
+        (work + "/ramdisk", 128, "0x50000000", 128),
+        (work + "/sd.dtb", 256, "0x4c000000", 2),
+      ] {
+      let source = @fs.open(path, mode=ReadOnly)
+      defer source.close()
+      if path == kernel && source.at(56).read_exactly(4) != b"ARM\x64" {
+        fail("Expected an arm64 Image")
+      }
+      commands.push(r3_read(address, mib, source.size(), limit))
+      disk.at((mib * MIB).to_int64()).write_reader(source)
+    }
+    commands.push(
+      "setenv bootargs console=ttyS0,115200 rdinit=/init OPENLEPUS_ROLE=router OPENLEPUS_WAN=wan OPENLEPUS_LAN=lan0",
+    )
+    commands.push("booti 0x44000000 0x50000000 0x4c000000")
+    disk.at(0x400000L).write(r3_environment(commands, 1))
+    disk.at(0x440000L).write(r3_environment(commands, 2))
+    @fs.write_text(dest + "/.openlepus-bpi-r3", "1\n", permission=0o600)
+  }
+}
+
+///|
+/// Refuse a dangling link, a non-tool directory or extra contents before
+/// allowing staged publication to retire a previous disposable disk.
+async fn check_r3_disk(board : String) -> Unit {
+  if !@fs.readdir(board).contains("disk") {
+    return
+  }
+  let disk = board + "/disk"
+  guard @fs.kind(disk, follow_symlink=false) is Directory else {
+    fail("Unexpected BPI-R3 output")
+  }
+  let files = @fs.readdir(disk, include_hidden=true)
+  guard files.length() == 2 else { fail("Unexpected BPI-R3 output") }
+  for name in ["sd.img", ".openlepus-bpi-r3"] {
+    guard files.contains(name) &&
+      @fs.kind(disk + "/" + name, follow_symlink=false) is Regular else {
+      fail("Unexpected BPI-R3 output")
+    }
+  }
+  guard @fs.read_text(disk + "/.openlepus-bpi-r3") == "1\n" else {
+    fail("Unknown BPI-R3 disk format")
+  }
+}
+
+///|
+fn r3_pipeline(
+  build : String,
+  work : String,
+  lines : Array[String],
+) -> (Plan, Array[String]) raise {
+  let board = build + "/bpi-r3"
+  let tree = board + "/kernel/out/arch/arm64/boot"
+  let kernel = tree + "/Image"
+  let dtb = tree + "/dts/mediatek/mt7986a-bananapi-bpi-r3-sd.dtb"
+  let archive = build + "/device/boot.cpio"
+  let cache = board + "/firmware"
+  let release = "25.12.6"
+  let url = "https://downloads.openwrt.org/releases/\{release}/targets/mediatek/filogic/"
+  let name = "openwrt-\{release}-mediatek-filogic-bananapi_bpi-r3-sdcard.img.gz"
+  guard lines is [line] &&
+    line.split_once("  ") is Some((digest, file)) &&
+    file == name[:] else {
+    fail("Unexpected BPI-R3 SD firmware manifest")
+  }
+  let sd = cache + "/" + name
+  let args = [sd, digest.to_owned(), url + name]
+  let inputs = task("Check BPI-R3 inputs", () => {
+    for path in [kernel, dtb, archive] {
+      guard @fs.kind(path, follow_symlink=false) is Regular else {
+        fail("Expected a regular file at \{path}")
+      }
+    }
+    @fs.mkdir(cache, permission=0o700, allow_existing=true)
+    guard @fs.kind(cache, follow_symlink=false) is Directory else {
+      fail("Unexpected firmware cache")
+    }
+  })
+  let Step(fetch) = sh["Verify BPI-R3 firmware"] <+
+    "moon run tools/build.mbtx -- fetch \{args}"
+  let unpack : @process.Cmd = sh <+ "gzip -d -c -- \{sd}"
+  let firmware = fetch +
+    @sh.step(
+      "Unpack SD firmware source",
+      unpack.with_context(stdout=ToFile(work + "/reference.img")),
+    )
+  let ramdisk = task("Wrap device initramfs", () => {
+    let input = @fs.open(archive, mode=ReadOnly)
+    defer input.close()
+    guard input.size() <= 128L * 1048576L && input.read_exactly(6) == b"070701" else {
+      fail("Expected a device newc archive of at most 128 MiB")
+    }
+    let @sh.Cmd(gzip) = sh <+ "gzip -n -3 -c -- \{archive}"
+    let gz = gzip.run(stdout=Collect).stdout_binary()
+    let out = @fs.create(work + "/ramdisk", permission=0o600)
+    defer out.close()
+    out.write(ramdisk_header(gz))
+    out.write(gz)
+  })
+  let scratch = sh.at(work)
+  let mmc = "/soc/mmc@11230000"
+  let dt = [
+    scratch["Copy SD device tree"] <+ "cp -- \{dtb} sd.dtb",
+    scratch["Check SD medium"] <+ "fdtget sd.dtb \{mmc} cap-sd-highspeed",
+  ]
+  let eth = "/soc/ethernet@15100000"
+  let ports = eth + "/mdio-bus/switch@31/ports"
+  for
+    (node, suffix) in [
+      (eth + "/mac@0", ["01", "10"]),
+      (eth + "/mac@1", ["01", "11"]),
+      (ports + "/port@0", ["11", "01"]),
+      (ports + "/port@1", ["12", "01"]),
+    ] {
+    dt.push(
+      scratch["Set lab MAC on " + node] <+
+        "fdtput -t bx sd.dtb \{node} mac-address 52 54 00 00 \{suffix}",
+    )
+  }
+  let Step(state) = scratch["Format BPI-R3 state"] <+
+    "mkfs.ext4 -q -L state state 32M"
+  // sgdisk prints device reread advice even on regular files.
+  let partition : @process.Cmd = scratch <+ "sgdisk \{r3_partitions()} sd.img"
+  let layout = @sh.seq([
+    scratch["Allocate virtual SD"] <+ "truncate -s 4G sd.img",
+    @sh.step("Partition virtual SD", partition.with_context(stdout=Discard)),
+    scratch["Verify SD GPT"] <+ "sgdisk --verify sd.img",
+  ])
+  let assemble = task("Assemble BPI-R3 virtual SD", r3_disk(work, kernel))
+  let prepare = @sh.par([firmware, ramdisk, @sh.seq(dt), state, layout])
+  let check = task("Check previous BPI-R3 disk", () => check_r3_disk(board))
+  (inputs + prepare + assemble + check, ["disk"])
+}
+
+///|
 let usage : String =
   #|Usage: moon run tools/image.mbtx -- [--preview|--mermaid|--dot] [--jobs N] COMMAND
-  #|  lab | factory --direct|--efi | update VERSION --direct|--efi [--pad-test]
+  #|  lab | device | bpi-r3 | factory --direct|--efi | update VERSION --direct|--efi [--pad-test]
   #|  identity PATH U-Boot|EFI|Lab|Wired | provision SOURCE OUTPUT
   #|  sign KERNEL ARCHIVE VERSION OUTPUT WORK --direct|--efi
 
@@ -897,10 +1211,26 @@ async fn main {
         (task("Sign system update", sign) + keep, bundles(version, direct))
       })
     }
-    ["lab"] => {
+    ["bpi-r3"] => {
+      let lines = @fs.read_lines("platform/boards/bpi-r3/firmware.sha256")
+      let build = root(Some("/bpi-r3"))
+      let board = build + "/bpi-r3"
+      if mode is Run(_) && @fs.kind(board, follow_symlink=false) != Directory {
+        fail("Expected a private BPI-R3 build directory")
+      }
+      staged(mode, board, work => r3_pipeline(build, work, lines))
+    }
+    ["lab" | "device" as target] => {
       let lines = @fs.read_lines("platform/linux/lab.sha256")
       let build = root(Some(""))
-      staged(mode, build, work => lab_pipeline(build, work, lines))
+      if target == "device" {
+        let tool = "/kernel/out/usr/gen_init_cpio"
+        let board = build + "/bpi-r3" + tool
+        let gen = if @fs.exists(board) { board } else { build + tool }
+        staged(mode, build, work => device_pipeline(build, work, lines, gen~))
+      } else {
+        staged(mode, build, work => lab_pipeline(build, work, lines))
+      }
     }
     ["factory", format] => {
       let direct = validate("factory", format, false)
@@ -1029,6 +1359,19 @@ async test "one verified batch precedes ordered lab extraction" {
 }
 
 ///|
+async test "device builds one private archive without the reference daemon" {
+  let (plan, outputs) = device_pipeline("build", "stage", [
+    "digest  a.apk", "digest  dnsmasq-1.apk",
+  ])
+  assert_eq(outputs, ["device"])
+  let view = plan.inspect()
+  let image = view.find("Pack wired/boot.cpio")[0]
+  assert_true(image.requires(view.find("Create wired identity")[0]))
+  assert_true(image.requires(view.find("Unpack a.apk")[0]))
+  assert_true(view.find("Unpack dnsmasq-1.apk").is_empty())
+}
+
+///|
 async test "factory assembly joins private provisioning and the shared signed update" {
   let dir = @fs.tmpdir(prefix="openlepus preview | ")
   defer @fs.remove(dir, recursive=true)
@@ -1047,6 +1390,92 @@ async test "factory assembly joins private provisioning and the shared signed up
     assert_false(view.to_mermaid().contains(dir))
   }
   assert_true(@fs.readdir(dir, include_hidden=true).is_empty())
+}
+
+///|
+test "SD boot menu selects the device without any serial input" {
+  let commands = ["mmc dev 0 0", "booti"]
+  let first = r3_environment(commands, 1)
+  let second = r3_environment(commands, 2)
+  assert_eq(first.length(), 0x40000)
+  assert_eq(first[4], b'\x01')
+  assert_eq(second[4], b'\x02')
+  assert_true(first[5:] == second[5:])
+  let expected = @buffer.Buffer()
+  expected.write_uint_le(@crc32.checksum(first[5:]))
+  assert_eq(first[:4], expected.to_bytes()[:])
+  let text = @utf8.decode(first[5:])
+  assert_true(text.has_prefix("bootcmd=mmc dev 0 0 && booti\u0000"))
+  assert_true(text.contains("bootmenu_0=OpenLepus=run bootcmd\u0000"))
+  assert_true(text.contains("bootmenu_delay=0\u0000"))
+}
+
+///|
+test "BPI-R3 U-Boot ramdisk header and sector boundaries" {
+  let header = ramdisk_header(b"123456789")
+  assert_eq(header.length(), 64)
+  assert_eq(header[:4], b"\x27\x05\x19\x56"[:])
+  assert_eq(
+    @hex.encode(header[8:32]),
+    "00000000000000090000000000000000cbf4392605160301",
+  )
+  let crc = @crc32.Crc32()
+  crc.update(header[:4])
+  crc.update(Bytes::make(4, 0))
+  crc.update(header[8:])
+  let expected = @buffer.Buffer()
+  expected.write_uint_be(crc.finish())
+  assert_eq(header[4:8], expected.to_bytes()[:])
+  assert_eq(
+    r3_read("0x44000000", 64, 512, 64),
+    "mmc read 0x44000000 0x20000 0x1",
+  )
+  assert_eq(
+    r3_read("0x50000000", 128, 513, 128),
+    "mmc read 0x50000000 0x40000 0x2",
+  )
+  ignore(@test.expect_error(() => r3_read("0x4c000000", 256, 0, 2)))
+  ignore(@test.expect_error(() => r3_read("0x4c000000", 256, 2097153, 2)))
+}
+
+///|
+async test "BPI-R3 rebuilds only replace complete disposable output directories" {
+  let board = @fs.tmpdir(prefix="openlepus sd | ")
+  defer @fs.remove(board, recursive=true)
+  check_r3_disk(board)
+  let disk = board + "/disk"
+  @fs.symlink(disk, target="missing")
+  ignore(@test.expect_error_async(() => check_r3_disk(board)))
+  @fs.remove(disk)
+  @fs.mkdir(disk)
+  @fs.write_text(disk + "/sd.img", "existing")
+  ignore(@test.expect_error_async(() => check_r3_disk(board)))
+  @fs.write_text(disk + "/.openlepus-bpi-r3", "1\n")
+  check_r3_disk(board)
+  @fs.write_text(disk + "/unrelated", "preserve")
+  ignore(@test.expect_error_async(() => check_r3_disk(board)))
+  assert_eq(@fs.read_text(disk + "/sd.img"), "existing")
+  assert_eq(@fs.read_text(disk + "/unrelated"), "preserve")
+}
+
+///|
+async test "BPI-R3 assembly waits for both firmware and private system inputs" {
+  let names = [
+    "digest  openwrt-25.12.6-mediatek-filogic-bananapi_bpi-r3-sdcard.img.gz",
+  ]
+  let (plan, _) = r3_pipeline("build | dir", "stage", names)
+  let view = plan.inspect()
+  let assemble = view.find("Assemble BPI-R3 virtual SD")[0]
+  for
+    step in [
+      "Verify BPI-R3 firmware", "Wrap device initramfs", "Check SD medium", "Verify SD GPT",
+      "Format BPI-R3 state",
+    ] {
+    assert_true(assemble.requires(view.find(step)[0]))
+  }
+  assert_false(view.to_mermaid().contains("build | dir"))
+  names[0] = "digest  ../invalid.bin"
+  ignore(@test.expect_error(() => r3_pipeline("build", "stage", names)))
 }
 
 ///|

@@ -85,6 +85,7 @@ fn Daemon::native_command(
   exe : String,
   command : String,
   shared~ : Bool,
+  uplink~ : String? = @env.get_env_var("OPENLEPUS_WAN"),
 ) -> Bool {
   let (path, prefix) = self.entry(shared~)
   let args = command.split("\u0000").to_array()
@@ -96,10 +97,8 @@ fn Daemon::native_command(
   }
   let rest = args[1 + prefix.length():]
   match (self, rest) {
-    (
-      NativeDhcp(Lan),
-      ["--pid-file=/run/dhcp.pid", "eth0" | "eth1", _, _, _, _, ""],
-    ) => true
+    (NativeDhcp(Lan), ["--pid-file=/run/dhcp.pid", dev, _, _, _, _, ""]) =>
+      @ports.accepts_lan(dev, uplink)
     (
       NativeDhcp(Radio),
       [
@@ -111,11 +110,9 @@ fn Daemon::native_command(
         "10.43.0.80",
         "",
       ],
-    ) => true
-    (
-      NativeDns(Lan),
-      ["--pid-file=/run/dns.pid", dev, _, "lab" | "board", _, wan, ""],
-    ) => (dev, wan) is (("eth0", "eth1") | ("eth1", "eth0"))
+    ) => uplink != Some("wan")
+    (NativeDns(Lan), ["--pid-file=/run/dns.pid", dev, _, profile, _, wan, ""]) =>
+      @ports.dns_worker(wan, dev, profile, uplink)
     (
       NativeDns(Radio),
       [
@@ -127,7 +124,7 @@ fn Daemon::native_command(
         "-",
         "",
       ],
-    ) => true
+    ) => uplink != Some("wan")
     _ => false
   }
 }

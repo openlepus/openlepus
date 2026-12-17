@@ -9,6 +9,7 @@ import {
   "openlepus/services/control",
   "openlepus/services/journal",
   "openlepus/services/linux",
+  "openlepus/services/linux/ports",
   "openlepus/services/metrics",
   "openlepus/services/router",
   "moonbitlang/core/string",
