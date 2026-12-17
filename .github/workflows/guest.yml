@@ -193,7 +193,7 @@ jobs:
         id: emulator
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          key: mt7986-v1-ubuntu24-${{ runner.arch }}-${{ steps.host.outputs.digest }}-${{ steps.recipes.outputs.filogic }}-${{ hashFiles('platform/boards/bpi-r3/qemu.sha256', 'platform/boards/bpi-r3/mt7986-sd.patch') }}
+          key: mt7986-v2-ubuntu24-${{ runner.arch }}-${{ steps.host.outputs.digest }}-${{ steps.recipes.outputs.filogic }}-${{ hashFiles('platform/boards/bpi-r3/qemu.sha256') }}
           path: &emulator-bin ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/qemu/qemu-system-aarch64
       - name: Restore only the BPI-R3 kernel and SD boot artifacts
         if: ${{ !inputs.clean_kernel }}
@@ -218,6 +218,7 @@ jobs:
           "$qemu" --version
           "$qemu" -machine help | grep '^mt7986-router '
           "$qemu" -machine mt7986-router,help | grep -F 'sd (MT7986 only)'
+          "$qemu" -machine mt7986-router,help | grep -F 'secondary-flash='
           echo "BPI-R3 QEMU cache $RESULT" >> "$GITHUB_STEP_SUMMARY"
       - name: Save the verified executable before guest tests
         if: steps.emulator.outputs.cache-hit != 'true'

@@ -23,7 +23,7 @@ npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
 
 ## Build the BPI-R3 emulator
 
-Use the separate MT7986 build for board experiments. Keep the default QEMU on the path for the `virt` tests. On x86-64 Linux, install a C compiler, Git, curl, GNU tar, sha256sum, pkg-config, Ninja, Python 3 with venv and development headers for GLib, libslirp, libfdt and zlib. QEMU includes its own Meson wheel.
+Use the separate MT7986 build for board experiments. Keep the default QEMU on the path for the `virt` tests. On x86-64 Linux, install a C compiler, Git, curl, GNU tar, sha256sum, pkg-config, Ninja, Python 3.10 or newer with venv and development headers for GLib, libslirp, libfdt and zlib. QEMU includes its own Meson wheel.
 
 ```sh
 moon run tools/build.mbtx -- --jobs 5 qemu bpi-r3
@@ -31,7 +31,9 @@ build_dir=$(moon run tools/build.mbtx -- root)
 "$build_dir/bpi-r3/qemu/qemu-system-aarch64" -machine help | grep '^mt7986-router '
 ```
 
-The [source manifest](../platform/boards/bpi-r3/qemu.sha256) pins QEMU 10.1.0, its subprojects and the [router-emulator patch series](https://github.com/stavultras/router-emulator/tree/6308a77ad567d98c723de39413eb7c84bb8ff4c5/qemu-patches). The build applies the changes under `hw/arm` and `target/arm` in filename order and enables Filogic on AArch64 with TCG. The [local SD patch](../platform/boards/bpi-r3/mt7986-sd.patch) connects QEMU's SD model to MSDC0 and loads the BPI-R3 SD preloader at sector 34. Selecting `flash-type=sd` is essential. The existing eMMC path also uses `-drive if=sd` but expects a different boot header and partition map.
+The [source manifest](../platform/boards/bpi-r3/qemu.sha256) pins a commit and SHA-256 digest from [OpenLepus Emulator](https://github.com/openlepus/emulator). The verified project builds QEMU with its Python entry point and owns the device patches and board model. This checkout keeps the guest images, isolated network and application tests. The board uses `flash-type=sd` and `-drive if=sd` to boot microSD at sector 34. The eMMC option shares the controller but expects a different header and partition layout.
+
+For an update, review the upstream commit and archive digest together and run the boot and LAN suites below. Restore the previous manifest to roll back a pin. To return to the original integrated build, revert the initial migration as a unit, including the SD patch and cache key. A failed local build leaves the previously installed executable intact.
 
 ### Boot from a virtual microSD card
 

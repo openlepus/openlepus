@@ -195,8 +195,8 @@ fn qemu(sh : @sh.Shell, root : String, manifest : Array[String]) -> Plan raise {
 // CI: filogic
 
 ///|
-/// Keep a separate source build for the Filogic machines. The Debian virt
-/// launcher and the emulator used by the regression suites stay unchanged.
+/// Build the verified emulator project in isolation. Publish only the checked
+/// executable, leaving the previous installation in place on failure.
 fn filogic(
   sh : @sh.Shell,
   root : String,
@@ -204,86 +204,43 @@ fn filogic(
   manifest : Array[String],
   limit : Int32,
 ) -> Plan raise {
+  guard manifest is [line] &&
+    line.split_once("  ") is Some((digest, url)) &&
+    url.strip_prefix("https://codeload.github.com/openlepus/emulator/tar.gz/")
+    is Some(revision) &&
+    revision.length() == 40 &&
+    revision.iter().all(c => c is ('0'..<='9' | 'a'..<='f')) else {
+    fail("Expected one pinned OpenLepus Emulator source")
+  }
   let cache = root + "/sources"
-  let src = stage + "/qemu"
-  let out = stage + "/out"
-  let sources : Array[Source] = []
-  let unpack : Array[Plan] = []
-  for line in manifest {
-    guard line.split_once("  ") is Some((digest, url)) &&
-      url.rev_split_once("/tar.gz/") is Some((repo, revision)) &&
-      repo.rev_split_once("/") is Some((_, project)) &&
-      project
-      is ("qemu"
-      | "router-emulator"
-      | "keycodemapdb"
-      | "berkeley-softfloat-3"
-      | "berkeley-testfloat-3") &&
-      revision.length() == 40 &&
-      revision.iter().all(c => c is ('0'..<='9' | 'a'..<='f')) else {
-      fail("Invalid QEMU source")
-    }
-    let name = project.to_owned()
-    let path = "\{cache}/\{name}-\{revision}.tar.gz"
-    sources.push({ path, digest: digest.to_owned(), url: url.to_owned(), })
-    let dir = match name {
-      "qemu" | "router-emulator" => "\{stage}/\{name}"
-      _ => "\{src}/subprojects/\{name}"
-    }
-    let Step(create) = sh.stage("Prepare \{name}") <+ "mkdir -p -- \{dir}"
-    let Step(extract) = sh.stage("Unpack \{name}") <+
-      "tar -xzf \{path} --strip-components=1 -C \{dir}"
-    unpack.push(create + extract)
-    if name.has_prefix("berkeley-") {
-      let Step(rules) = sh.stage("Install \{name} build rules") <+
-        "cp -R \{src}/subprojects/packagefiles/\{name}/. \{dir}/"
-      unpack.push(rules)
-    }
+  let path = "\{cache}/emulator-\{revision}.tar.gz"
+  let source : Source = {
+    path,
+    digest: digest.to_owned(),
+    url: url.to_owned(),
   }
   let Step(prepare) = sh.stage("Prepare BPI-R3 emulator") <+
-    "mkdir -p -- \{cache} \{out}"
-  let patch = task("Apply ARM machine patches", () => {
-    let base = stage + "/router-emulator/qemu-patches/"
-    let files = @fs.readdir(base).filter(f => f.has_suffix(".patch"))
-    // The number at the start determines the order, regardless of name length.
-    files.sort_by((a, b) => a.lexical_compare(b))
-    guard !files.is_empty() else { fail("Missing ARM patches") }
-    // git apply inside another checkout otherwise looks for paths relative
-    // to the parent repository. Apply only the ARM parts in series order.
-    let tree = sh
-      .at(src)
-      .env({ "GIT_CEILING_DIRECTORIES": @fs.realpath(stage) })
-    let args = ["apply", "--include=hw/arm/*", "--include=target/arm/*"]
-    args.append(files.map(f => base + f))
-    tree.command("git", args).run() |> ignore
-    let sd = @fs.realpath("platform/boards/bpi-r3/mt7986-sd.patch")
-    tree.command("git", ["apply", sd]).run() |> ignore
-    @fs.write_text(
-      src + "/configs/devices/aarch64-softmmu/mt7986.mak",
-      "CONFIG_MTK_FILOGIC=y\n",
-    )
-  })
-  let Step(configure) = sh.at(out).stage("Configure Filogic QEMU") <+
-    "../qemu/configure --target-list=aarch64-softmmu --disable-download --without-default-features --without-default-devices --with-devices-aarch64=mt7986 --enable-tcg --enable-slirp --enable-fdt=system --disable-docs --disable-werror --disable-debug-info --disable-tools"
-  let Step(compile) = sh.stage("Compile Filogic QEMU") <+
-    "ninja -C \{out} -j\{limit} qemu-system-aarch64"
+    "mkdir -p -- \{cache}"
+  let Step(unpack) = sh.stage("Unpack OpenLepus Emulator") <+
+    "tar -xzf \{path} --strip-components=1 -C \{stage}"
+  let engine = root + "/engine"
+  let project = sh.at(stage).env({ "OPENLEPUS_BUILD_DIR": engine })
+  let Step(build) = project.stage("Build OpenLepus Emulator") <+
+    "python3 tools/build.py --jobs \{limit} bpi-r3"
   let install = task("Verify MT7986 machine", () => {
-    let bin = out + "/qemu-system-aarch64"
-    let machines = @sh.capture(sh.command(bin, ["-machine", "help"]))
-    guard machines.split("\n").any(l => l.has_prefix("mt7986-router ")) else {
-      fail("Missing mt7986-router machine")
-    }
+    let bin = engine + "/bpi-r3/qemu-system-aarch64"
     let options = @sh.capture(
       sh.command(bin, ["-machine", "mt7986-router,help"]),
     )
-    guard options.contains("sd (MT7986 only)") else {
-      fail("Missing MT7986 SD boot support")
+    guard options.contains("sd (MT7986 only)") &&
+      options.contains("secondary-flash=") else {
+      fail("Missing MT7986 SD or dual storage support")
     }
-    @fs.rename(bin, root + "/qemu-system-aarch64", replace=true)
+    let temp = stage + "/qemu-system-aarch64"
+    sh.command("cp", ["--", bin, temp]).run() |> ignore
+    @fs.rename(temp, root + "/qemu-system-aarch64", replace=true)
   })
-  @sh.seq(
-    [prepare, fetch(sources), ..unpack, patch, configure, compile, install],
-  )
+  @sh.seq([prepare, fetch([source]), unpack, build, install])
 }
 
 // CI: kernel
@@ -1171,24 +1128,27 @@ async test "independent downloads precede ordered extraction and configuration" 
       q.find("Verify source 2")[0].requires(q.find("Verify source 1")[0]),
     )
     assert_false(q.to_mermaid().contains("private-build"))
-    let sources = ["qemu", "router-emulator", "berkeley-testfloat-3"].map(name => {
-      digest +
-      "  https://example.org/" +
-      name +
-      "/tar.gz/1234567890123456789012345678901234567890"
-    })
-    let r3 = filogic(sh, "private-build", "stage", sources, 2).inspect()
-    let patches = r3.find("Apply ARM machine patches")[0]
-    assert_true(patches.requires(r3.find("Unpack router-emulator")[0]))
-    assert_true(
-      patches.requires(r3.find("Install berkeley-testfloat-3 build rules")[0]),
-    )
-    assert_true(r3.find("Configure Filogic QEMU")[0].requires(patches))
-    assert_true(
-      r3.find("Verify MT7986 machine")[0].requires(
-        r3.find("Compile Filogic QEMU")[0],
-      ),
-    )
+    let prefix = digest +
+      "  https://codeload.github.com/openlepus/emulator/tar.gz/"
+    let pin = prefix + "1234567890123456789012345678901234567890"
+    let r3 = filogic(sh, "private-build", "stage", [pin], 2).inspect()
+    let unpack = r3.find("Unpack OpenLepus Emulator")[0]
+    let build = r3.find("Build OpenLepus Emulator")[0]
+    assert_true(unpack.requires(r3.find("Verify source 1")[0]))
+    assert_true(build.requires(unpack))
+    assert_true(r3.find("Verify MT7986 machine")[0].requires(build))
+    for
+      invalid in [
+        [],
+        [pin, pin],
+        [prefix + "main"],
+        [
+          digest +
+          "  https://example.org/tar.gz/1234567890123456789012345678901234567890",
+        ],
+      ] {
+      ignore(@test.expect_error(() => filogic(sh, "root", "stage", invalid, 2)))
+    }
     assert_true(r3.find("Install and verify QEMU launcher").is_empty())
     for mode in [Router, LepusFS, LepusFSDisk] {
       let view = kernel(sh, "private-build", mode, 2).inspect()
