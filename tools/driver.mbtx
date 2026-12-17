@@ -3,7 +3,7 @@ import {
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/process",
   "moonbitlang/core/env",
-  "openlepus/moonsh@0.3.0" @sh,
+  "openlepus/moonsh@0.4.0" @sh,
 }
 ----
 

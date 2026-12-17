@@ -144,7 +144,7 @@ Build the guest archives from the checkout under test. The system tests verify t
 
 ## Choosing a build tool
 
-For a host task with several steps, use a standalone `.mbtx` script and [Moonsh 0.3.0](https://github.com/openlepus/moonsh/releases/tag/v0.3.0). Run `moon update` after installing the [pinned SDK](#moonbit-nightly). The first run needs registry access to fetch missing packages. Run commands at the repository root. Pass each operation after `--`.
+For a host task with several steps, use a standalone `.mbtx` script and [Moonsh 0.4.0](https://github.com/openlepus/moonsh/releases/tag/v0.4.0). Run `moon update` after installing the [pinned SDK](#moonbit-nightly). The first run needs registry access to fetch missing packages. Run commands at the repository root. Pass each operation after `--`.
 
 | Task | Script | Operations |
 | --- | --- | --- |
@@ -156,7 +156,7 @@ For a host task with several steps, use a standalone `.mbtx` script and [Moonsh 
 | Check board inputs and coverage | [board-check.mbtx](../tools/board-check.mbtx), [coverage.mbtx](../tools/coverage.mbtx) | [Board checks](testing.md) and [workspace coverage](#moonbit-coverage) |
 | Exercise LepusFS | [lepusfs.mbtx](../tools/lepusfs.mbtx) | Kernel experiments, [writer](../tools/mklepusfs.mbtx) and [independent checker](../tools/check-lepusfs.mbtx) |
 
-Build the plan in a `pipeline` function. A helper such as [`report`](../tools/coverage.mbtx) captures its inputs and returns an `async () -> Unit` closure. Bind it with `let Step(write) = sh[report(sh, build, output)]` so that it reads the traces only after the tests finish. Use `task(name, work)` where the graph needs a descriptive label for a closure. Compose steps with `+` for prerequisites and `&` for independent work. Submit the resulting plan once at the entry point.
+Build the plan in a `pipeline` function. A helper such as [`report`](../tools/coverage.mbtx) captures its inputs and returns an `async () -> Unit` closure. Use `let Step(write) = sh.stage("Report coverage")[report(sh, build, output)]` to name the step and defer reading the traces until the tests finish. Use `@sh.task(name, work)` to turn a closure directly into a plan. Compose steps with `+` for prerequisites and `&` for independent work. Submit the resulting plan once at the entry point.
 
 ### Inspect a plan
 

@@ -6,18 +6,12 @@ import {
   "moonbitlang/core/encoding/hex",
   "moonbitlang/core/env",
   "moonbitlang/core/hash/crc32",
-  "openlepus/moonsh@0.3.0" @sh,
+  "openlepus/moonsh@0.4.0" @sh,
 }
 ----
 
 ///|
-using @sh {type Plan, type Step}
-
-///|
-/// Keep the closure's name in previews and dependency graphs.
-fn task(name : String, work : async () -> Unit) -> Plan {
-  @sh.action(name, _ => work(), ())
-}
+using @sh {type Plan, type Step, task}
 
 ///|
 let build_dir : String = @env.get_env_var("OPENLEPUS_BUILD_DIR")
@@ -564,9 +558,10 @@ async fn pipeline(
 
 ///|
 async fn main {
-  let (show, args) = match @env.args() {
-    [_, "--mermaid" | "--preview" as flag, .. rest] => (flag, rest)
-    [_, .. rest] => ("", rest)
+  let (format, args) = match @env.args() {
+    [_, "--preview", .. rest] => (Some(@sh.Tree), rest)
+    [_, "--mermaid", .. rest] => (Some(@sh.Mermaid), rest)
+    [_, .. rest] => (None, rest)
     _ => fail("Missing arguments")
   }
   let mode = match args {
@@ -578,15 +573,9 @@ async fn main {
       )
   }
   let dirty = Ref(false)
-  if show != "" {
+  if format is Some(format) {
     let plan = pipeline("<sdk>", mode, "<tmp>", dirty)
-    println(
-      if show == "--mermaid" {
-        plan.inspect().to_mermaid()
-      } else {
-        plan.preview()
-      },
-    )
+    println(plan.render(format))
     return
   }
   let sdk = @env.get_env_var("MOON_HOME").unwrap_or("")

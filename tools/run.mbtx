@@ -6,19 +6,13 @@ import {
   "moonbitlang/core/env",
   "moonbitlang/core/async/stdio",
   "moonbitlang/core/encoding/utf8",
-  "openlepus/moonsh@0.3.0" @sh,
+  "openlepus/moonsh@0.4.0" @sh,
   "moonbitlang/core/string",
 }
 ----
 
 ///|
-using @sh {type Plan, type Step}
-
-///|
-/// Keep the closure's name in previews and dependency graphs.
-fn task(name : String, work : async () -> Unit) -> Plan {
-  @sh.action(name, _ => work(), ())
-}
+using @sh {type Plan, task}
 
 ///|
 let build_dir : String = @env.get_env_var("OPENLEPUS_BUILD_DIR")
@@ -476,18 +470,16 @@ fn system_tests(dir : String, quick : Bool, compare : Bool) -> Plan raise {
 }
 
 ///|
-async fn pipeline(
-  sh : @sh.Shell,
-  args : ArrayView[String],
-  dir : String,
-) -> Plan {
+async fn pipeline(args : ArrayView[String], dir : String) -> Plan {
   match args {
     ["demo"] => {
-      let Step(dashboard) = sh.stage("Build dashboard") <+
-        "moon build apps/dashboard --target-dir \{build_dir}"
-      let Step(manager) = sh.stage("Run dashboard demo") <+
-        "moon run apps/manager --target-dir \{build_dir}"
-      dashboard + manager
+      let sh = @sh.context()
+      @sh.seq([
+        sh["Build dashboard"] <+
+          "moon build apps/dashboard --target-dir \{build_dir}",
+        sh["Run dashboard demo"] <+
+          "moon run apps/manager --target-dir \{build_dir}",
+      ])
     }
     ["guest", .. options] => guest(options)
     ["wired", ..] => task("Run isolated wired lab", wired(args))
@@ -503,25 +495,19 @@ async fn pipeline(
 }
 
 ///|
-async fn run(sh : @sh.Shell) -> Unit {
-  match @env.args() {
-    [_, "--preview", .. args] => println(pipeline(sh, args, "<tmp>").preview())
+async fn main {
+  let args = match @env.args() {
+    [_, "--preview", .. args] =>
+      return println(pipeline(args, "<tmp>").render(Tree))
     [_, "--mermaid", .. args] =>
-      println(pipeline(sh, args, "<tmp>").inspect().to_mermaid())
-    [_, .. args] => {
-      let testing = args.get(0) == Some("test")
-      let dir = if testing { @fs.tmpdir(prefix="openlepus-checks") } else { "" }
-      defer (if testing { @fs.remove(dir, recursive=true) })
-      let plan = pipeline(sh, args, dir)
-      let @sh.Run = sh[plan]
-    }
+      return println(pipeline(args, "<tmp>").render(Mermaid))
+    [_, .. args] => args
     _ => fail("Missing program name")
   }
-}
-
-///|
-async fn main {
-  @sh.script(run) catch {
+  let testing = args.get(0) == Some("test")
+  let dir = if testing { @fs.tmpdir(prefix="openlepus-checks") } else { "" }
+  defer (if testing { @fs.remove(dir, recursive=true) })
+  pipeline(args, dir).run() catch {
     @sh.ActionFailed(_, cause) => raise cause
     e => raise e
   }

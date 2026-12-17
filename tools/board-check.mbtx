@@ -3,7 +3,7 @@ import {
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/env",
-  "openlepus/moonsh@0.3.0" @sh,
+  "openlepus/moonsh@0.4.0" @sh,
 }
 ----
 
@@ -145,7 +145,7 @@ fn compare(dt : @sh.Shell) -> async () -> Unit {
 }
 
 ///|
-async fn pipeline(sh : @sh.Shell, src : String, out : String) -> @sh.Plan {
+fn pipeline(sh : @sh.Shell, src : String, out : String) -> @sh.Plan raise {
   let kernel = ["-s", "-C", src, "ARCH=arm64", "LLVM=1", "O=\{out}"]
   let targets = [
     "mediatek/\{ONE}",
@@ -154,13 +154,13 @@ async fn pipeline(sh : @sh.Shell, src : String, out : String) -> @sh.Plan {
     "mediatek/\{R4}.dtb",
     "mediatek/\{R4}-sd.dtbo",
   ]
-  let Step(check) = sh[prerequisites(sh, src)]
+  let Step(check) = sh.stage("Check prerequisites")[prerequisites(sh, src)]
   let Step(configure) = sh.stage("Configure ARM64") <+
     "make \{kernel} defconfig"
   let Step(compile) = sh.stage("Build device trees") <+
     "make \{kernel} -j4 \{targets}"
   let dt = sh.at(out + "/arch/arm64/boot/dts/mediatek")
-  let Step(inspect) = sh[compare(dt)]
+  let Step(inspect) = sh.stage("Compare device trees")[compare(dt)]
   check + configure + compile + inspect
 }
 

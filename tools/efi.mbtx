@@ -6,20 +6,15 @@ import {
   "moonbitlang/core/async/stdio",
   "moonbitlang/core/env",
   "moonbitlang/core/string",
-  "openlepus/moonsh@0.3.0" @sh,
+  "openlepus/moonsh@0.4.0" @sh,
 }
 ----
 
 ///|
-using @sh {type Plan, type Step}
+using @sh {type Plan, type Step, task}
 
 ///|
 let sh : @sh.Context = @sh.context()
-
-///|
-fn task(name : String, work : async () -> Unit) -> Plan {
-  @sh.action(name, _ => work(), ())
-}
 
 ///|
 let home : String = @env.get_env_var("MOON_HOME")
@@ -733,8 +728,9 @@ async fn main {
     fail("JOBS must be a positive integer")
   }
   let (mode, args) = match @env.args()[1:] {
-    ["--preview" | "--mermaid" as mode, .. args] => (mode, args)
-    args => ("", args)
+    ["--preview", .. args] => (Some(@sh.Tree), args)
+    ["--mermaid", .. args] => (Some(@sh.Mermaid), args)
+    args => (None, args)
   }
   let command : Command = match args {
     ["loader"] => Loader
@@ -762,7 +758,7 @@ async fn main {
     ["payload", out, "rescue" | "direct" | "recovery" | "media-test" as target] =>
       Standalone(out, checked(target))
     ["dns" | "http" as kind, firmware] => {
-      if mode.is_empty() {
+      if mode is None {
         guard @fs.can_read(firmware) &&
           @fs.kind(firmware, follow_symlink=true) is Regular else {
           fail("Expected the EDK II ARM64 firmware path")
@@ -782,7 +778,7 @@ async fn main {
   }
   // Only the commands that own staging may remove it. Keep publication on
   // the destination filesystem and finish mktemp before accepting cancellation.
-  let stage = if !mode.is_empty() || prefix.is_empty() {
+  let stage = if mode is Some(_) || prefix.is_empty() {
     None
   } else {
     @fs.mkdir(build, recursive=true, allow_existing=true)
@@ -805,9 +801,8 @@ async fn main {
   })
   let plan = pipeline(command, build, stage.unwrap_or("<stage>"), jobs)
   match mode {
-    "--preview" => println(plan.preview())
-    "--mermaid" => println(plan.inspect().to_mermaid())
-    _ =>
+    Some(format) => println(plan.render(format))
+    None =>
       plan.run(jobs~) catch {
         @sh.ActionFailed(_, cause) => raise cause
         e => raise e

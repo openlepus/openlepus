@@ -5,7 +5,7 @@ import {
   "moonbitlang/core/env",
   "moonbitlang/core/json",
   "moonbitlang/core/string",
-  "openlepus/moonsh@0.3.0" @sh,
+  "openlepus/moonsh@0.4.0" @sh,
 }
 ----
 
@@ -201,8 +201,8 @@ fn report(sh : @sh.Shell, build : String, output : Output) -> async () -> Unit {
 }
 
 ///|
-async fn pipeline(sh : @sh.Shell, build : String, output : Output) -> @sh.Plan {
-  let Step(write) = sh[report(sh, build, output)]
+fn pipeline(sh : @sh.Shell, build : String, output : Output) -> @sh.Plan raise {
+  let Step(write) = sh.stage("Report coverage")[report(sh, build, output)]
   if output is Upload {
     return write
   }
@@ -242,7 +242,7 @@ async test "planning coverage does not need traces or rerun tests for upload" {
       let clean = view.find("Clean coverage data")[0]
       let tests = view.find("Test with coverage")[0]
       assert_true(tests.requires(clean))
-      assert_true(view.find("Function")[0].requires(tests))
+      assert_true(view.find("Report coverage")[0].requires(tests))
     }
     let upload = pipeline(sh, build, Upload).inspect()
     assert_eq(upload.nodes().length(), 1)

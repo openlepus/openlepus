@@ -4,12 +4,12 @@ import {
   "moonbitlang/core/async/fs",
   "moonbitlang/core/env",
   "moonbitlang/core/string",
-  "openlepus/moonsh@0.3.0" @sh,
+  "openlepus/moonsh@0.4.0" @sh,
 }
 ----
 
 ///|
-using @sh {type Plan, type Step}
+using @sh {type Plan, type Step, task}
 
 ///|
 let build_dir : String = @env.get_env_var("OPENLEPUS_BUILD_DIR")
@@ -31,12 +31,6 @@ struct Toolchain {
   temp : String
   cc : String
   compiler : String
-}
-
-///|
-/// Keep the closure's name in previews and dependency graphs.
-fn task(name : String, work : async () -> Unit) -> Plan {
-  @sh.action(name, _ => work(), ())
 }
 
 ///|
@@ -322,14 +316,12 @@ async fn main {
     _ => fail("Expected guest, layouts, lepusfs or lepusfs-disk")
   }
   if path is ("--preview" | "--mermaid" | "--dot") {
-    let plan = describe(mode)
-    println(
-      match path {
-        "--mermaid" => plan.inspect().to_mermaid()
-        "--dot" => plan.inspect().to_dot()
-        _ => plan.preview()
-      },
-    )
+    let format : @sh.PlanFormat = match path {
+      "--mermaid" => Mermaid
+      "--dot" => Dot
+      _ => Tree
+    }
+    println(describe(mode).render(format))
     return
   }
   let limit = @env.get_env_var("JOBS").unwrap_or("4")

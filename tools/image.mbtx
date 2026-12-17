@@ -9,17 +9,12 @@ import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
   "moonbitlang/core/test",
-  "openlepus/moonsh@0.3.0" @sh,
+  "openlepus/moonsh@0.4.0" @sh,
 }
 ----
 
 ///|
-using @sh {type Plan, type Step}
-
-///|
-fn task(name : String, work : async () -> Unit) -> Plan {
-  @sh.action(name, _ => work(), ())
-}
+using @sh {type Plan, type Step, task}
 
 ///|
 let sh : @sh.Context = @sh.context()
@@ -262,11 +257,10 @@ fn random_hex(bytes : Int32) -> String raise {
 }
 
 ///|
-async fn execute(mode : String, plan : Plan) -> Unit {
+async fn execute(mode : @sh.PlanFormat?, plan : Plan) -> Unit {
   match mode {
-    "--mermaid" => println(plan.inspect().to_mermaid())
-    "--preview" => println(plan.preview())
-    _ =>
+    Some(format) => println(plan.render(format))
+    None =>
       plan.run(jobs=4) catch {
         @sh.ActionFailed(_, cause) => raise cause
         e => raise e
@@ -278,22 +272,22 @@ async fn execute(mode : String, plan : Plan) -> Unit {
 /// Inspect exactly the plan that will run. Never create a staging directory
 /// or touch an existing image when only the dependency graph was requested.
 async fn staged(
-  mode : String,
+  mode : @sh.PlanFormat?,
   out : String,
   build : (String) -> (Plan, Array[String]) raise,
   parent~ : String = out,
 ) -> Unit {
-  let stage = if mode.is_empty() {
+  let stage = if mode is None {
     parent + "/.image." + random_hex(16)
   } else {
     "<stage>"
   }
   let (pipeline, names) = build(stage)
   let undo : Array[(String, String)] = []
-  if mode.is_empty() {
+  if mode is None {
     @async.protect_from_cancel(() => @fs.mkdir(stage, permission=0o700))
   }
-  defer (if mode.is_empty() && undo.is_empty() {
+  defer (if mode is None && undo.is_empty() {
     @fs.remove(stage, recursive=true)
   })
   execute(
@@ -455,10 +449,10 @@ fn identity(dir : String, model : String) -> async () -> Unit {
 /// (including spaces) must stay behind the environment references.
 fn archive(
   build : String,
-  lab : String,
   work : String,
   list : String,
   target : String,
+  lab~ : String = work,
 ) -> Plan raise {
   let ctx = sh.env({
     "OPENLEPUS_BUILD_DIR": build,
@@ -547,7 +541,7 @@ fn lab_pipeline(
       )
     })
     candidates.push(
-      write + archive(build, work, work, list, work + "/" + role + ".cpio"),
+      write + archive(build, work, list, work + "/" + role + ".cpio"),
     )
   }
   // Share one extraction. Neither the peer archive nor the wired router
@@ -557,14 +551,14 @@ fn lab_pipeline(
     listing(peers, pages + "/initramfs.list", ["network", "lab"])
   })
   let peer_image = (list_peers & unpack) +
-    archive(build, work, work, peers, work + "/lab.cpio")
+    archive(build, work, peers, work + "/lab.cpio")
   let lab_card = task("Create lab identity", identity(admin, "Lab"))
   let lab_files = (lab_card & list_peers) +
     task("List router files", () => {
       listing(admin + "/list", peers, ["admin", "radio", "device"])
     })
   let router = (unpack & lab_files) +
-    archive(build, work, work, admin + "/list", admin + "/router.cpio")
+    archive(build, work, admin + "/list", admin + "/router.cpio")
   let wired_card = task("Create wired identity", identity(wired, "Wired"))
   let wired_files = wired_card +
     task("List wired files", () => {
@@ -573,11 +567,10 @@ fn lab_pipeline(
       ])
     })
   let wired_router = (unpack & wired_files) +
-    archive(build, work, work, wired + "/list", wired + "/router.cpio")
+    archive(build, work, wired + "/list", wired + "/router.cpio")
   let credentials = wired_card +
     archive(
       build,
-      work,
       work,
       "platform/linux/wired-identity.list",
       wired + "/identity.cpio",
@@ -652,7 +645,7 @@ fn update_pipeline(
   let gz = cpio + ".gz"
   let steps = [
     task("Prepare system update", update_files(build, work, version, kernel)),
-    archive(build, build, work, work + "/list", cpio),
+    archive(build, work, work + "/list", cpio, lab=build),
     sh["Compress router archive"] <+ "gzip -n -1 -- \{cpio}",
     sh["Align archive to sectors"] <+ "truncate -s %512 -- \{gz}",
   ]
@@ -794,7 +787,7 @@ fn factory_pipeline(
     }
   })
   let seed = @sh.par([admin, files, signing + public_key]) +
-    archive(build, work, work, list, device) +
+    archive(build, work, list, device) +
     check
   let system = update_pipeline(build, work, "factory", key, direct, signing~)
   let prepared = @sh.par([
@@ -820,11 +813,12 @@ async fn main {
     .filter(p => !p.is_empty())
     .unwrap_or("_build")
   let (mode, args) = match @env.args()[1:] {
-    ["--mermaid" | "--preview" as mode, .. args] => (mode, args)
-    args => ("", args)
+    ["--preview", .. args] => (Some(@sh.Tree), args)
+    ["--mermaid", .. args] => (Some(@sh.Mermaid), args)
+    args => (None, args)
   }
   async fn root(create : String?) -> String {
-    if !mode.is_empty() {
+    if mode is Some(_) {
       return "<build>"
     }
     if create is Some(subdir) {
@@ -886,7 +880,7 @@ async fn main {
       let dst = if direct { "/direct" } else { "/efi" }
       let build = root(Some(dst))
       let out = build + dst
-      let create_key = !mode.is_empty() || !@fs.exists(out + "/signing.pem")
+      let create_key = mode is Some(_) || !@fs.exists(out + "/signing.pem")
       staged(mode, out, work => {
         factory_pipeline(build, out, work, direct, create_key)
       })
@@ -972,13 +966,13 @@ async test "failed publication restores the old card, disk and provisioning link
     (prepare, ["admin", "provision", "factory.olst", "factory.img"])
   }
   ignore(
-    @test.expect_error_async(() => staged("", dir, work => stage(work, true))),
+    @test.expect_error_async(() => staged(None, dir, work => stage(work, true))),
   )
   assert_eq(@fs.read_text(dir + "/admin/setup.html"), "old")
   assert_eq(@fs.read_text(dir + "/factory.img"), "old")
   assert_true(@fs.kind(dir + "/provision", follow_symlink=false) is SymLink)
   assert_eq(@fs.readdir(dir, include_hidden=true).length(), 3)
-  staged("", dir, work => stage(work, false))
+  staged(None, dir, work => stage(work, false))
   assert_eq(@fs.read_text(dir + "/admin/setup.html"), "new")
   assert_eq(@fs.read_text(dir + "/factory.img"), "new")
   assert_true(@fs.kind(dir + "/provision") is Directory)

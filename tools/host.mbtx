@@ -7,17 +7,12 @@ import {
   "moonbitlang/core/env",
   "moonbitlang/core/string",
   "moonbitlang/core/test",
-  "openlepus/moonsh@0.3.0" @sh,
+  "openlepus/moonsh@0.4.0" @sh,
 }
 ----
 
 ///|
-using @sh {type Plan, type Step, type Line}
-
-///|
-fn task(name : String, work : async () -> Unit) -> Plan {
-  @sh.action(name, _ => work(), ())
-}
+using @sh {type Plan, type Step, type Line, task}
 
 ///|
 struct Source {
@@ -360,8 +355,9 @@ async fn pipeline(
 ///|
 async fn main {
   let (mode, args) = match @env.args()[1:] {
-    ["--preview" | "--mermaid" as mode, .. args] => (mode, args)
-    args => ("", args)
+    ["--preview", .. args] => (Some(@sh.Tree), args)
+    ["--mermaid", .. args] => (Some(@sh.Mermaid), args)
+    args => (None, args)
   }
   let limit = if args is ["root"] {
     1
@@ -372,9 +368,8 @@ async fn main {
     sh => {
       let plan = pipeline(sh, args, limit)
       match mode {
-        "--preview" => println(plan.preview())
-        "--mermaid" => println(plan.inspect().to_mermaid())
-        _ => {
+        Some(format) => println(plan.render(format))
+        None => {
           let @sh.Run = sh[plan]
         }
       }
