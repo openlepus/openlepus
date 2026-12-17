@@ -157,12 +157,13 @@ const browser = {
     try {
       socket = new WebSocket(path);
     } catch {
-      queueMicrotask(() => closed(id));
+      queueMicrotask(() => closed(id, false));
       return;
     }
     socket.onopen = () => opened(id);
     socket.onmessage = ({ data }) => received(id, typeof data === "string" ? data : "");
-    socket.onclose = () => closed(id);
+    socket.onclose = ({ code, reason }) =>
+      closed(id, code === 1008 && reason === "Invalid dashboard command");
   },
   send(message) {
     if (socket?.readyState === WebSocket.OPEN) socket.send(message);

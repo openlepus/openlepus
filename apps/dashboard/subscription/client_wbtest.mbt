@@ -157,6 +157,40 @@ test "closing and reopening a history view rejects old windows across reconnects
 }
 
 ///|
+test "only the current session's rejected watch disables history for this page" {
+  let events = []
+  let client = connected(events)
+  client.watch_history(true)
+  client.message(1, @model.Frame::History(1UL, None).encode())
+  // An unavailable window still proves this session accepts the command.
+  client.disconnected(1, invalid_command=true)
+  client.timeout(client.timer)
+  events.clear()
+  client.opened(2)
+  client.disconnected(1, invalid_command=true)
+  guard events is [SetTimer(_, _), Send(_), Send(watch)] else {
+    fail("a stale close or an acknowledged watch suppressed the next watch")
+  }
+  assert_eq(@model.decode_command(watch), WatchHistory(1UL))
+  client.message(2, @model.Frame::Snapshot(1UL, initial).encode())
+  events.clear()
+  client.disconnected(2, invalid_command=true)
+  assert_true(events is [Close, Changed(None), History(None), SetTimer(_, 500)])
+  client.timeout(client.timer)
+  events.clear()
+  client.opened(3)
+  client.watch_history(false)
+  client.watch_history(true)
+  client.message(3, @model.Frame::History(1UL, None).encode())
+  guard events is [SetTimer(_, _), Send(cmd)] else {
+    fail("a rejected history watch must not disrupt readings again")
+  }
+  assert_eq(@model.decode_command(cmd), Subscribe([Hostname, Uptime, Memory]))
+  client.message(3, @model.Frame::Snapshot(1UL, initial).encode())
+  assert_eq(client.sample, Some(initial))
+}
+
+///|
 test "unavailable requires a new snapshot even if a baseline existed" {
   let events = []
   let client = connected(events)

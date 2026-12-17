@@ -33,6 +33,8 @@ struct Client {
   mut switching : Bool
   mut watching : Bool
   mut watch_id : UInt64
+  mut watch_pending : Bool
+  mut history_disabled : Bool
 }
 
 ///|
@@ -50,6 +52,8 @@ pub fn Client::new(emit : (Effect) -> Unit) -> Client {
     switching: false,
     watching: false,
     watch_id: 0UL,
+    watch_pending: false,
+    history_disabled: false,
   }
 }
 
@@ -65,12 +69,16 @@ fn Client::connect(self : Client) -> Unit {
   self.phase = Connecting
   self.revision = 0UL
   self.switching = false
+  self.watch_pending = false
   self.arm(5000)
   (self.emit)(Open(self.session))
 }
 
 ///|
 fn Client::send(self : Client, cmd : @model.Command) -> Unit {
+  if cmd is WatchHistory(_) {
+    self.watch_pending = true
+  }
   (self.emit)(Send(cmd.encode()))
 }
 
@@ -128,7 +136,7 @@ pub fn Client::unsubscribe(self : Client, topics : Array[@model.Topic]) -> Unit 
 /// Follow the page's existing connection. Reopening the view fences any
 /// reply to an earlier watch still in transit on that same connection.
 pub fn Client::watch_history(self : Client, open : Bool) -> Unit {
-  guard self.watching != open else { return }
+  guard !self.history_disabled && self.watching != open else { return }
   self.watching = open
   if open {
     self.watch_id += 1UL
@@ -172,7 +180,11 @@ fn Client::unavailable(self : Client) -> Unit {
 }
 
 ///|
-pub fn Client::disconnected(self : Client, id : Int32) -> Unit {
+pub fn Client::disconnected(
+  self : Client,
+  id : Int32,
+  invalid_command~ : Bool = false,
+) -> Unit {
   guard id == self.session &&
     (self.phase is Connecting || self.phase is Connected) else {
     return
@@ -182,6 +194,12 @@ pub fn Client::disconnected(self : Client, id : Int32) -> Unit {
   self.unavailable()
   if self.watching {
     (self.emit)(History(None))
+  }
+  // An older slot may reject the optional watch. Reconnect to the regular
+  // topics and leave history unavailable until the page is reloaded.
+  if invalid_command && self.watch_pending {
+    self.history_disabled = true
+    self.watching = false
   }
   self.arm(self.retry_ms)
   self.retry_ms = (self.retry_ms * 2).min(4000)
@@ -228,6 +246,7 @@ pub fn Client::message(self : Client, id : Int32, text : String) -> Unit {
   match frame {
     History(id, window) =>
       if self.watching && self.watch_id == id {
+        self.watch_pending = false
         (self.emit)(History(window))
       }
     Heartbeat =>

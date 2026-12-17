@@ -110,5 +110,6 @@ export async function dashboard(t, browser, language, {
     push({"system.uptime":String(seconds)});
   };
   return {page, network, topics, push, tick, watches, history, memoryRemoved, interrupt, refresh,
+    closeHistory: (code, reason) => journal.close({code, reason}),
     resume: () => send("snapshot", topics)};
 }

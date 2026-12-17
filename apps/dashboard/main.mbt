@@ -7,7 +7,7 @@ fn open_socket(
   id : Int32,
   opened : FuncRef[(Int32) -> Unit],
   received : FuncRef[(Int32, String) -> Unit],
-  closed : FuncRef[(Int32) -> Unit],
+  closed : FuncRef[(Int32, Bool) -> Unit],
 ) -> Unit = "browser" "open"
 
 ///|
@@ -58,7 +58,7 @@ fn apply(effect : @subscription.Effect) -> Unit {
         id,
         id => client().opened(id),
         (id, text) => client().message(id, text),
-        id => client().disconnected(id),
+        (id, invalid_command) => client().disconnected(id, invalid_command~),
       )
     Close => close_socket()
     Send(message) => send(message)

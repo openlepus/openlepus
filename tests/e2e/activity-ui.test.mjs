@@ -165,4 +165,30 @@ test("a live operation follows its receipt and preserves a reader's place", asyn
     assert.equal(await list.locator("li").count(), 1);
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   });
+  for (const lang of ["zh-CN", "en"]) await t.test(lang + " fallback to an older slot", async t => {
+    const {page, watches, network, closeHistory} = await dashboard(t, browser, lang);
+    const summary = page.locator("#diagnostics summary");
+    await summary.click();
+    await watch(watches, ["1"]);
+    // Neither half of the legacy rejection alone disables the history feed.
+    await closeHistory(1008, "Other policy");
+    await watch(watches, ["1", "1"]);
+    await closeHistory(1011, "Invalid dashboard command");
+    await watch(watches, ["1", "1", "1"]);
+    network.lan.address = "10.42.0.9/24";
+    await closeHistory(1008, "Invalid dashboard command");
+    await page.locator("#lan-ip").filter({hasText:"10.42.0.9/24"}).waitFor();
+    await page.locator("#status[data-state=fresh]").waitFor();
+    await summary.click();
+    await summary.click();
+    await page.locator("#activity-status").filter({
+      hasText:lang === "en" ? "Activity unavailable" : "暂时无法读取记录",
+    }).waitFor();
+    assert(await page.locator("#apply").isEnabled());
+    assert.deepEqual(watches, ["1", "1", "1"]);
+    await page.reload();
+    await page.locator("#status[data-state=fresh]").waitFor();
+    await page.locator("#wired-toggle").click();
+    await watch(watches, ["1", "1", "1", "1"]);
+  });
 });
