@@ -147,6 +147,7 @@ async fn wireless(
     { ..wireless_store, inject: lab_fault(), },
     initial,
     interrupted,
+    record=(kind, operation) => network_log.record(Wireless, kind, operation~),
   )
   async fn reapply(value : @model.WirelessSettings) -> Unit {
     @async.with_timeout(RADIO_APPLY_MS, () => {
@@ -167,10 +168,14 @@ async fn wireless(
     check_radio_fault()
     let previous = owner.state
     let pending = owner.trial is Pending(_, ..)
+    let mut consumed = false
     match
       owner.advance(
         confirm=(candidate, deadline, trial_id) => {
-          @router.wireless.take_confirmation(trial_id, deadline) &&
+          consumed = @router.wireless.read_confirmation(trial_id, deadline, operation=id => {
+            owner.confirmation = id
+          })
+          consumed &&
           @router.storage_allows(Some(Wireless)) &&
           (radio_condition(candidate) catch {
             err if @async.is_being_cancelled() => raise err
@@ -194,10 +199,15 @@ async fn wireless(
         @router.publish(Storage(Wireless, owner.state))
       }
     }
+    if consumed {
+      @router.wireless.finish_confirmation()
+    }
+    let mut operation = None
     if owner.can_apply() &&
       owner.trial is Confirmed(saved) &&
-      @router.wireless.request() is Some(change) &&
+      @router.wireless.request(operation=id => operation = id) is Some(change) &&
       @router.storage_allows(None) {
+      owner.applying(operation)
       let candidate = if change.password == "" {
         { ..change, password: saved.password, }
       } else {
@@ -219,7 +229,12 @@ async fn wireless(
         notice = Quiet
       } catch {
         err if @async.is_being_cancelled() => raise err
-        _ => if owner.rollback(reapply) is Restore(_) { notice = Reverted }
+        _ => {
+          (owner.record)(Failed, operation)
+          if owner.rollback(reapply) is Restore(_) {
+            notice = Reverted
+          }
+        }
       }
       let (current, until) = owner.trial.status()
       report_radio(current, until, owner.trial.id(), notice)

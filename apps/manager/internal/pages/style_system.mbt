@@ -166,20 +166,20 @@ fn memory_rules() -> Array[Rule] {
 fn trend_rules() -> Array[Rule] {
   [
     Style(".trend", [GridColumn("1 / -1"), PaddingBottom(Px(26))]),
-    Style(".period", [
+    Style(".segments", [
       Display(Flex),
       Padding(Px(3)),
       Background(Token(Soft)),
       BorderRadius(Px(9)),
     ]),
-    Style(".period button", [
+    Style(".segments button", [
       MinWidth(Px(71)),
       MinHeight(Px(TOUCH)),
       FontSize(Px(13)),
       Color(Token(Sub)),
       BorderRadius(Px(6)),
     ]),
-    Style(".period button[aria-pressed=\"true\"]", [
+    Style(".segments button[aria-pressed=\"true\"]", [
       Background(Token(Surface)),
       Color(Token(Accent)),
       BoxShadow(Literal("0 1px 4px #14153020")),

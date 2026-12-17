@@ -9,6 +9,8 @@ import {
 // Values
 pub const EVIDENCE_LIFETIME_SECONDS : UInt64 = 6
 
+pub const JOURNAL_CAPACITY : Int32 = 32
+
 pub const MAX_RESERVATIONS : Int32 = 32
 
 pub const NETWORK_TRIAL_SECONDS : Int32 = 30
@@ -26,6 +28,8 @@ pub fn decode(String) -> SystemStatus raise StatusError
 pub fn decode_command(String) -> Command raise StatusError
 
 pub fn decode_frame(String) -> Frame raise StatusError
+
+pub fn journal_id_valid(String) -> Bool
 
 pub fn mac_address(StringView) -> String?
 
@@ -73,6 +77,8 @@ pub(all) enum Command {
   Subscribe(Array[Topic])
   Unsubscribe(Array[Topic])
   Refresh
+  WatchHistory(UInt64)
+  UnwatchHistory
 }
 pub fn Command::encode(Self) -> String
 
@@ -132,12 +138,51 @@ pub(all) struct DnsStatus {
   wireless : DnsObservation?
 }
 
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum EventKind {
+  Checking
+  Accepted
+  Rejected
+  Applying
+  TrialActive
+  Saving
+  SaveFailed
+  DurabilityUnknown
+  Confirmed
+  RollingBack
+  RolledBack
+  Missing
+  Repairing
+  Recovered
+  Unknown
+  Receiving
+  Verifying
+  Writing
+  BootRecordSaved
+  Failed
+  Completed
+  Restarting
+}
+pub fn EventKind::severity(Self) -> Severity
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum EventSubject {
+  Wired
+  Wireless
+  Service(NetworkService)
+  Update
+  SystemConfirm
+  Restart
+  Reset
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) enum Frame {
   Snapshot(UInt64, Values)
   Update(UInt64, Values)
   Unavailable
   Heartbeat
+  History(UInt64, Journal?)
 }
 pub fn Frame::encode(Self) -> String
 
@@ -169,6 +214,42 @@ pub fn IPv4Interface::network(Self) -> String raise
 pub(all) enum InterfaceRole {
   Wan
   Lan
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct Journal {
+  network : JournalWindow?
+  manager : JournalWindow?
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct JournalEntry {
+  seq : Int32
+  first : UInt64
+  last : UInt64
+  count : Int32
+  subject : EventSubject
+  kind : EventKind
+  operation : String?
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct JournalWindow {
+  writer : JournalWriter
+  boot : String
+  generation : String
+  entries : Array[JournalEntry]
+  evicted : Int32
+  dropped : Int32
+  failures : Int32
+  stale : Bool
+}
+pub fn JournalWindow::valid(Self, JournalWriter) -> Bool
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum JournalWriter {
+  Network
+  Manager
 }
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
@@ -378,6 +459,13 @@ pub(all) enum SettingsProblem {
   ReservationConflict
   SsidInvalid
   PasswordInvalid
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum Severity {
+  Info
+  Warning
+  Error
 }
 
 #derive(Eq, @debug.Debug)

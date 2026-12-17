@@ -56,7 +56,7 @@ export const transfer = {
       start();
     };
   },
-  send(path, sent, received) {
+  send(path, sent, received, receipt) {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", path);
     xhr.timeout = 150000;
@@ -76,6 +76,7 @@ export const transfer = {
         received(code, "", true);
       } else {
         const code = xhr.getResponseHeader("X-OpenLepus-Code");
+        receipt(xhr.getResponseHeader("X-OpenLepus-Operation") ?? "");
         received(code || "", code ? xhr.responseText : "", true);
       }
     };

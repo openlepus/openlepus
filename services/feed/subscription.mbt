@@ -31,6 +31,7 @@ struct Subscription {
   id : UInt64
   topics : @set.Set[@model.Topic]
   mailbox : Mailbox
+  mut view : HistoryView?
   mut revision : UInt64
   mut closed : Bool
 }
@@ -43,6 +44,7 @@ pub fn Hub::connect(self : Hub) -> Subscription {
     hub: self,
     id: self.next_id,
     topics: @set.Set([]),
+    view: None,
     mailbox: {
       ready: @async.Cond(),
       pending: Waiting,
@@ -64,6 +66,8 @@ pub fn Subscription::apply(
   let before = self.topics.length()
   let network_active = self.hub.wants_network()
   match command {
+    WatchHistory(id) => return self.watch(Some(id))
+    UnwatchHistory => return self.watch(None)
     Subscribe(topics) =>
       for topic in topics {
         self.topics.insert(topic)
@@ -132,6 +136,7 @@ pub fn Subscription::close(self : Subscription) -> Unit {
     return
   }
   self.closed = true
+  self.watch(None)
   if !self.topics.is_empty() {
     self.hub.detach(self.id)
   }
@@ -141,11 +146,25 @@ pub fn Subscription::close(self : Subscription) -> Unit {
 ///|
 /// Wait for this client's next message. Only one writer should drain a client.
 pub async fn Subscription::next(self : Subscription) -> @model.Frame {
-  while !self.closed && self.mailbox.pending is Waiting {
-    if self.mailbox.previous is Some(last) &&
+  while !self.closed {
+    if self.mailbox.pending is Waiting &&
+      self.mailbox.previous is Some(last) &&
       last.maintenance is Some(stage) &&
       stage != self.hub.maintenance {
       return self.deliver({ ..last, maintenance: Some(self.hub.maintenance), })
+    }
+    if self.view is Some(view) && view.pending is Some(frame) {
+      // State goes first when both arrive. Give the next turn to history
+      // if a slow socket always has another state sample waiting.
+      if self.mailbox.pending is Waiting || view.yielded {
+        view.pending = None
+        view.yielded = false
+        return frame
+      }
+      view.yielded = true
+    }
+    if !(self.mailbox.pending is Waiting) {
+      break
     }
     self.mailbox.ready.wait()
   }

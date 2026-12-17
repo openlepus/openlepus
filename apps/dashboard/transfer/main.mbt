@@ -38,6 +38,7 @@ fn send(
   path : String,
   sent : FuncRef[(Int32) -> Unit],
   received : FuncRef[(String, String, Bool) -> Unit],
+  receipt : FuncRef[(String) -> Unit],
 ) -> Unit = "transfer" "send"
 
 ///|
@@ -48,6 +49,9 @@ let pending : Ref[Bool] = { val: false, }
 
 ///|
 let changed : Ref[(Bool) -> Unit] = Ref(lock)
+
+///|
+let receipt : Ref[(String) -> Unit] = Ref(_ => ())
 
 ///|
 fn show(state : @rescue.Transfer) -> Unit {
@@ -132,11 +136,18 @@ fn start() -> Unit {
   pending.val = true
   (changed.val)(true)
   sent(0)
-  send(path.val, n => sent(n), (c, m, f) => received(c, m, f))
+  send(path.val, n => sent(n), (c, m, f) => received(c, m, f), id => {
+    (receipt.val)(id)
+  })
 }
 
 ///|
-pub fn bind(endpoint : String, on_busy~ : (Bool) -> Unit = lock) -> Unit {
+pub fn bind(
+  endpoint : String,
+  on_busy~ : (Bool) -> Unit = lock,
+  on_receipt~ : (String) -> Unit = _ => (),
+) -> Unit {
+  receipt.val = on_receipt
   path.val = endpoint
   changed.val = on_busy
   register(

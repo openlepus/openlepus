@@ -5,6 +5,7 @@ import {
   "openlepus/model/ui",
   "openlepus/services/feed",
   "openlepus/services/firmware",
+  "openlepus/services/journal",
   "openlepus/services/router",
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",

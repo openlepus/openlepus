@@ -60,6 +60,7 @@ fn update_card(lang : @ui.Locale) -> Html {
             ]),
           ]),
         ]),
+        operation_steps(System),
       ],
     ),
   ])

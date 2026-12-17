@@ -119,6 +119,38 @@ async fn forward_network_events(hub : @feed.Hub) -> Unit {
 }
 
 ///|
+async fn watch_history(changed : () -> Unit) -> Unit {
+  guard @router.is_router() else { return }
+  // Read again once the watcher is installed to cover the opening race.
+  observe_network(
+    (notify, _) => @journal.watch(notify, ready=changed),
+    changed,
+    ms => @async.sleep(ms),
+  )
+}
+
+///|
+async fn read_window(writer : @model.JournalWriter) -> @model.JournalWindow? {
+  @async.with_timeout(200, () => @journal.read(writer)) catch {
+    err if @async.is_being_cancelled() => raise err
+    _ => None
+  }
+}
+
+///|
+async fn read_history() -> @model.Journal? {
+  guard @router.is_router() else { return None }
+  let manager = read_window(Manager)
+  let network = read_window(Network)
+  if (manager is None && network is None) ||
+    (manager is Some(a) && network is Some(b) && a.boot != b.boot) {
+    None
+  } else {
+    Some({ network, manager, })
+  }
+}
+
+///|
 async fn observe_network(
   watch : async (() -> Unit, () -> Unit) -> Unit,
   refresh : () -> Unit,
@@ -158,6 +190,8 @@ async fn serve(
     sample,
     network=@router.snapshot,
     network_generation=@router.lease_generation,
+    history=read_history,
+    watch_history~,
   )
   if @router.is_router() && @router.restarting() {
     hub.publish_maintenance(Restarting)
@@ -166,6 +200,7 @@ async fn serve(
   @async.with_task_group(group => {
     group.spawn_bg(no_wait=true, () => hub.run())
     if @router.is_router() {
+      group.spawn_bg(no_wait=true, () => manager_log.serve())
       group.spawn_bg(no_wait=true, () => forward_network_events(hub))
     }
     server.run_forever(allow_failure=true, max_connections=64) <| ((req, conn) => {

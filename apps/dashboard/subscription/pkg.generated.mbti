@@ -20,6 +20,7 @@ pub fn Client::refresh(Self) -> Unit
 pub fn Client::subscribe(Self, Array[@model.Topic]) -> Unit
 pub fn Client::timeout(Self, Int32) -> Unit
 pub fn Client::unsubscribe(Self, Array[@model.Topic]) -> Unit
+pub fn Client::watch_history(Self, Bool) -> Unit
 
 pub(all) enum Effect {
   Open(Int32)
@@ -27,6 +28,7 @@ pub(all) enum Effect {
   Close
   SetTimer(Int32, Int32)
   Changed(@model.Values?)
+  History(@model.Journal?)
 }
 
 // Type aliases

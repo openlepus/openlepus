@@ -109,6 +109,43 @@ async test "local HTTP serves the client and never substitutes a sample after a 
 }
 
 ///|
+async test "failed configuration and system requests return their own activity receipt" {
+  @async.with_timeout(5000, () => {
+    @async.with_task_group(group => {
+      let server = listen(0)
+      defer server.close()
+      let wired = activity(Wired)
+      let system = activity(SystemConfirm)
+      guard wired.operation is Some(_) &&
+        system.operation is Some(_) &&
+        wired.operation != system.operation else {
+        fail("missing operation IDs")
+      }
+      group.spawn_bg(no_wait=true, () => {
+        server.run_forever((req, conn) => {
+          let (log, message) : (Activity, @ui.Message) = if req.path == "/wired" {
+            (wired, SettingsFailed)
+          } else {
+            (system, UpdateFailed)
+          }
+          let result : Unit? = log.attempt(req, conn, message, () => {
+            fail("synthetic private details")
+          })
+          assert_true(result is None)
+        })
+      })
+      for (path, log) in [("/wired", wired), ("/system", system)] {
+        let (res, body) = @http.get("http://\{server.local_addr()}" + path)
+        assert_eq(res.code, 500)
+        assert_eq(res.headers.get("X-OpenLepus-Operation"), log.operation)
+        assert_eq(log.last, Some(Failed))
+        assert_false(body.text().contains("synthetic private details"))
+      }
+    })
+  })
+}
+
+///|
 test "ports are decimal and cannot change the listen address" {
   assert_eq(port("0").to_int(), 0)
   assert_eq(port("65535").to_int(), 65535)

@@ -57,6 +57,48 @@ test "control frames have no data or revision" {
 }
 
 ///|
+test "history carries a view ID and independent typed windows" {
+  for command in [@model.Command::WatchHistory(2UL), UnwatchHistory] {
+    assert_eq(@model.decode_command(command.encode()), command)
+  }
+  let unavailable : @model.Frame = History(2UL, None)
+  assert_eq(@model.decode_frame(unavailable.encode()), unavailable)
+  let window : @model.JournalWindow = {
+    writer: Network,
+    boot: "01234567-1234-4567-89ab-0123456789ab",
+    generation: "12345678-1234-4567-89ab-0123456789ab",
+    entries: [],
+    evicted: 0,
+    dropped: 0,
+    failures: 0,
+    stale: false,
+  }
+  let other = { ..window, writer: Manager, stale: true, }
+  let journal : @model.Journal = {
+    network: Some(window),
+    manager: Some(other),
+  }
+  for pair in [journal, { ..journal, network: None, }] {
+    let frame : @model.Frame = History(2UL, Some(pair))
+    let text = frame.encode()
+    assert_false(text.contains("revision"))
+    assert_eq(@model.decode_frame(text), frame)
+    reject_frame(text.replace(old="\"watch\":\"2\"", new="\"watch\":\"0\""))
+    reject_frame(
+      text.replace(old="\"stale\":", new="\"password\":\"private\",\"stale\":"),
+    )
+  }
+  for
+    bad in [
+      { ..journal, network: Some(other), },
+      { ..journal, manager: Some({ ..other, boot: other.generation, }), },
+      { network: None, manager: None, },
+    ] {
+    reject_frame(@model.Frame::History(2UL, Some(bad)).encode())
+  }
+}
+
+///|
 test "empty, mistyped and unknown topics reject the entire command" {
   let invalid : Array[Json] = [
     { "type": "invalid" },
@@ -67,6 +109,10 @@ test "empty, mistyped and unknown topics reject the entire command" {
     { "type": "subscribe", "topics": [42] },
     { "type": "unsubscribe", "topics": "system.memory" },
     { "type": "refresh", "topics": ["system.hostname"] },
+    { "type": "watch-history" },
+    { "type": "watch-history", "watch": "0" },
+    { "type": "watch-history", "watch": 1 },
+    { "type": "unwatch-history", "watch": "1" },
   ]
   for cmd in invalid {
     try @model.decode_command(cmd.stringify()) catch {

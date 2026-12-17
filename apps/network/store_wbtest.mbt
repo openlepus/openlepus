@@ -309,6 +309,88 @@ async test "failed replacement preserves the deadline and cannot retry without a
 }
 
 ///|
+async test "confirmation and rollback events track different operations and only report durable outcomes" {
+  let root = @fs.tmpdir(prefix="journal-storage")
+  defer @fs.remove(root, recursive=true)
+  let failed : Ref[StoreStep?] = Ref(Some(Rename))
+  let store = {
+    ..wired_store,
+    root,
+    inject: Some(step => {
+      if failed.val == Some(step) {
+        fail("injected failure")
+      }
+    }),
+  }
+  let saved = @model.Settings::initial()
+  let next = alternative_settings()
+  let events : Array[(@model.EventKind, String?)] = []
+  let owner = Persistence::new(store, saved, false, record=(kind, operation) => {
+    events.push((kind, operation))
+  })
+  let activate = Some(@router.new_id())
+  let first = Some(@router.new_id())
+  let retry = Some(@router.new_id())
+  owner.applying(activate)
+  owner.begin(next, uptime() + 30)
+  async fn save(id : String?) -> @service.Decision[@model.Settings] {
+    owner.advance(
+      confirm=(_, _, _) => {
+        owner.confirmation = id
+        true
+      },
+      apply=_ => fail("unexpected rollback"),
+    )
+  }
+  assert_eq(save(first), Keep)
+  assert_eq(owner.state, WriteFailed)
+  assert_true(owner.trial is Pending(_, ..))
+  assert_eq(events, [
+    (Applying, activate),
+    (TrialActive, activate),
+    (Saving, first),
+    (SaveFailed, first),
+  ])
+  failed.val = Some(Sync)
+  assert_eq(save(retry), Keep)
+  assert_eq(owner.state, SyncPending)
+  assert_eq(
+    events[4:],
+    [
+      (@model.EventKind::Saving, retry),
+      (@model.EventKind::DurabilityUnknown, retry),
+    ][:],
+  )
+  failed.val = None
+  owner.retry_at = 0L
+  assert_eq(
+    owner.advance(confirm=(_, _, _) => fail("replayed"), apply=_ => {
+      fail("late rollback")
+    }),
+    Persist(next),
+  )
+  assert_eq(events.last(), Some((Confirmed, retry)))
+  events.clear()
+  owner.applying(activate)
+  owner.begin(saved, uptime())
+  failed.val = Some(Restore)
+  assert_eq(owner.advance(confirm=(_, _, _) => false, apply=_ => ()), Keep)
+  assert_eq(events, [
+    (Applying, activate),
+    (TrialActive, activate),
+    (RollingBack, activate),
+    (Failed, activate),
+  ])
+  owner.retry_at = 0L
+  failed.val = None
+  assert_eq(
+    owner.advance(confirm=(_, _, _) => fail("replayed"), apply=_ => ()),
+    Restore(next),
+  )
+  assert_eq(events.last(), Some((RolledBack, activate)))
+}
+
+///|
 async test "the owner reports rollback failure and retries only the restoration" {
   let root = @fs.tmpdir(prefix="openlepus-rollback")
   defer @fs.remove(root, recursive=true)

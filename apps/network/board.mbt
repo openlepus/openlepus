@@ -252,9 +252,10 @@ fn lab_ports(wan : String, lan : String, shared~ : Bool = false) -> Wired {
 async fn wired_owner(
   store : Store[@model.Settings],
   recovery~ : Bool,
+  record~ : (@model.EventKind, String?) -> Unit = (_, _) => (),
 ) -> Persistence[@model.Settings] {
   if recovery {
-    return Persistence::new(store, @model.Settings::initial(), false)
+    return Persistence::new(store, @model.Settings::initial(), false, record~)
   }
   // Older devices may have saved only Wi-Fi. Inspect the directory once
   // before either owner starts. Never read wireless credentials here.
@@ -275,6 +276,7 @@ async fn wired_owner(
     stored.unwrap_or_else(@model.Settings::initial),
     interrupted,
     setup~,
+    record~,
   )
 }
 
@@ -298,6 +300,7 @@ async fn load_wired(board : Board) -> Persistence[@model.Settings] {
   wired_owner(
     { ..wired_store, inject: board.store_fault, },
     recovery=@router.slot() == Some(Recovery),
+    record=(kind, operation) => network_log.record(Wired, kind, operation~),
   )
 }
 

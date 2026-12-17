@@ -17,6 +17,7 @@ struct Hub {
   sample : async () -> @model.SystemStatus
   network : async () -> @metrics.NetworkReading?
   network_generation : () -> UInt64
+  history : HistoryFeed
   mut generation : UInt64
   mut reading_network : Bool
   mut last_wan : @model.WanCounters?
@@ -36,6 +37,8 @@ pub fn Hub::Hub(
   sample : async () -> @model.SystemStatus,
   network~ : async () -> @metrics.NetworkReading? = () => None,
   network_generation~ : () -> UInt64 = () => 0UL,
+  history~ : async () -> @model.Journal? = () => None,
+  watch_history~ : async (() -> Unit) -> Unit = _ => (),
   interval_ms~ : Int32 = 1000,
 ) -> Hub {
   let config : CollectorConfig = {
@@ -46,6 +49,7 @@ pub fn Hub::Hub(
     sample,
     network,
     network_generation,
+    history: HistoryFeed::new(history, watch_history),
     generation: 0UL,
     reading_network: false,
     last_wan: None,
@@ -281,6 +285,14 @@ async fn Hub::between_ticks(
 ///|
 /// The final unsubscribe invalidates in-flight work before cancelling it.
 pub async fn Hub::run(self : Hub) -> Unit {
+  @async.with_task_group(group => {
+    group.spawn_bg(no_wait=true, () => self.history.run())
+    self.run_state()
+  })
+}
+
+///|
+async fn Hub::run_state(self : Hub) -> Unit {
   while true {
     while self.readers.is_empty() {
       self.demand.wait()

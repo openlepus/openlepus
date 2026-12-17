@@ -130,6 +130,15 @@ pub(all) enum Editor {
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Element {
+  Activity
+  ActivityStatus
+  ActivityRows
+  ActivityAll
+  ActivityNetwork
+  ActivitySystem
+  ActivityMore
+  ActivityRow
+  Operation(Editor)
   Firmware(FirmwareElement)
   Toggle(Editor)
   ToggleLabel(Editor)
@@ -305,6 +314,23 @@ pub fn Locale::transfer_text(Self, @rescue.Transfer) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Message {
+  SendingAction
+  DeviceActivity
+  ActivityTitle
+  ActivityTime
+  ActivityUnavailable
+  ActivityEmpty
+  ActivityOld
+  ActivityReset
+  ActivityGap
+  ActivityFilter
+  ActivityAll
+  ActivityNetwork
+  ActivitySystem
+  ActivityMore
+  ActivitySubject(@model.EventSubject)
+  ActivityStep(@model.EventKind)
+  ActivityLevel(@model.Severity)
   Problem(@model.SettingsProblem)
   Notice(@model.WirelessNotice)
   Service(@model.NetworkService)

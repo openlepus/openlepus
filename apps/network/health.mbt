@@ -84,6 +84,7 @@ fn wireless_checks(services : Listeners?) -> Checks[@model.WirelessSettings] {
 async fn[T] Checks::sample(
   self : Checks[T],
   trial : @service.Trial[T],
+  record~ : (@model.NetworkService, @model.EventKind) -> Unit = (_, _) => (),
 ) -> Array[@model.ServiceStatus] {
   guard trial is Confirmed(desired) else {
     for (_, controller) in self.resources {
@@ -95,7 +96,8 @@ async fn[T] Checks::sample(
   let tasks : Array[async () -> @model.ServiceStatus] = []
   for i, (service, controller) in self.resources {
     tasks.push(() => {
-      guard controller.poll(desired) is Some(condition) else {
+      guard controller.poll(desired, record=kind => record(service, kind))
+        is Some(condition) else {
         guard self.previous is Some(statuses) && i < statuses.length() else {
           fail("missing service observation")
         }
@@ -119,7 +121,9 @@ async fn[T] Checks::sample(
 ///|
 async fn[T] Checks::run(self : Checks[T], trial : @service.Trial[T]) -> Unit {
   let previous = self.previous
-  let health = self.sample(trial)
+  let health = self.sample(trial, record=(service, kind) => {
+    network_log.record(Service(service), kind)
+  })
   if previous != Some(health) {
     @router.publish(Health(self.kind, health))
   }

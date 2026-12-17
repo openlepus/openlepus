@@ -7,6 +7,7 @@ pub(all) enum Effect {
   Close
   SetTimer(Int32, Int32)
   Changed(@model.Values?)
+  History(@model.Journal?)
 }
 
 ///|
@@ -30,6 +31,8 @@ struct Client {
   mut sample : @model.Values?
   mut refreshing : Bool
   mut switching : Bool
+  mut watching : Bool
+  mut watch_id : UInt64
 }
 
 ///|
@@ -45,6 +48,8 @@ pub fn Client::new(emit : (Effect) -> Unit) -> Client {
     sample: None,
     refreshing: false,
     switching: false,
+    watching: false,
+    watch_id: 0UL,
   }
 }
 
@@ -113,6 +118,23 @@ pub fn Client::unsubscribe(self : Client, topics : Array[@model.Topic]) -> Unit 
     self.retry_ms = 500
     self.arm(0)
     (self.emit)(Close)
+    if self.watching {
+      (self.emit)(History(None))
+    }
+  }
+}
+
+///|
+/// Follow the page's existing connection. Reopening the view fences any
+/// reply to an earlier watch still in transit on that same connection.
+pub fn Client::watch_history(self : Client, open : Bool) -> Unit {
+  guard self.watching != open else { return }
+  self.watching = open
+  if open {
+    self.watch_id += 1UL
+  }
+  if self.phase is Connected {
+    self.send(if open { WatchHistory(self.watch_id) } else { UnwatchHistory })
   }
 }
 
@@ -136,6 +158,9 @@ pub fn Client::opened(self : Client, id : Int32) -> Unit {
   self.phase = Connected
   self.arm(5000)
   self.send(Subscribe(self.topics))
+  if self.watching {
+    self.send(WatchHistory(self.watch_id))
+  }
 }
 
 ///|
@@ -155,6 +180,9 @@ pub fn Client::disconnected(self : Client, id : Int32) -> Unit {
   self.phase = Retrying
   (self.emit)(Close)
   self.unavailable()
+  if self.watching {
+    (self.emit)(History(None))
+  }
   self.arm(self.retry_ms)
   self.retry_ms = (self.retry_ms * 2).min(4000)
 }
@@ -198,6 +226,10 @@ pub fn Client::message(self : Client, id : Int32, text : String) -> Unit {
     _ => return self.disconnected(id)
   }
   match frame {
+    History(id, window) =>
+      if self.watching && self.watch_id == id {
+        (self.emit)(History(window))
+      }
     Heartbeat =>
       // Liveness is not a reply to an outstanding snapshot request.
       if self.sample is Some(_) && !self.refreshing {

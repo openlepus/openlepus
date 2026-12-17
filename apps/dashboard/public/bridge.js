@@ -9,7 +9,8 @@ element("language").onclick = () => {
 const timeFormat = new Intl.DateTimeFormat(language(), {
   hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
 });
-async function post(path, type, body, done) {
+async function post(path, type, body, done, ticket, linked) {
+  let operation = "";
   let message = "";
   let accepted = false;
   try {
@@ -20,9 +21,10 @@ async function post(path, type, body, done) {
     if (response.headers.has("X-OpenLepus-Code")) {
       message = await response.text();
       accepted = response.ok;
+      operation = response.headers.get("X-OpenLepus-Operation") ?? "";
     }
   } catch { /* The network or the management address may have changed. */ }
-  done(accepted, message);
+  if (linked(ticket, operation)) done(accepted, message);
 }
 
 let socket;
@@ -42,8 +44,13 @@ const browser = {
     bar.hidden = percent < 0;
     if (percent >= 0) bar.value = percent / 100;
   },
-  submit(path, body, done) {
-    post(path, "application/json", body, done);
+  historyScrolled(id, reset) {
+    const list = element(id);
+    if (reset) list.scrollTop = 0;
+    return list.scrollTop > 0;
+  },
+  submit(path, body, done, ticket, linked) {
+    post(path, "application/json", body, done, ticket, linked);
   },
   has(id) { return element(id) !== null; },
   text(id, value) {
@@ -81,6 +88,10 @@ const browser = {
     button.id = remove;
     button.onclick = () => onRemove(index);
     rows.appendChild(row);
+  },
+  rowState(id, index, state) {
+    const row = element(id).children[index];
+    if (row.dataset.state !== state) row.dataset.state = state;
   },
   writeRow(id, template, index, ...values) {
     const list = element(id);

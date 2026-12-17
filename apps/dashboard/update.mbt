@@ -39,9 +39,17 @@ fn bind_update() -> Unit {
     set_value(ResetText, "")
     attr(ResetForm, "data-state", "closed")
   })
-  @transfer.bind(@model.AdminAction::System(Install).path(), on_busy=busy => {
-    readings.uploading.set(busy)
-  })
+  let upload = Ref(0)
+  @transfer.bind(
+    @model.AdminAction::System(Install).path(),
+    on_busy=busy => {
+      if busy {
+        upload.val = begin_operation(System)
+      }
+      readings.uploading.set(busy)
+    },
+    on_receipt=id => ignore(link_operation(upload.val, id)),
+  )
   on_click(Accept, () => {
     submit(System(Confirm), "{}", (ok, msg) => {
       if !ok {
@@ -118,6 +126,9 @@ fn bind_system_readings() -> Unit {
   ignore(
     readings.observe(values => values.maintenance, stage => {
       text(Maintenance, locale.val.maintenance_text(stage))
+      if operations.contains(System) {
+        render_operations()
+      }
       write_progress(
         @ui.FirmwareElement::WriteProgress.id(),
         if stage is Writing(percent~) {

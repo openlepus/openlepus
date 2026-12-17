@@ -2,6 +2,15 @@
 /// Only the HTML serializer and the Wasm DOM adapter need to spell IDs.
 #derive(Eq, Debug)
 pub(all) enum Element {
+  Activity
+  ActivityStatus
+  ActivityRows
+  ActivityAll
+  ActivityNetwork
+  ActivitySystem
+  ActivityMore
+  ActivityRow
+  Operation(Editor)
   Firmware(FirmwareElement)
   Toggle(Editor)
   ToggleLabel(Editor)
@@ -143,6 +152,15 @@ pub(all) enum Element {
 ///|
 pub fn Element::id(self : Element) -> String {
   match self {
+    Activity => "device-activity"
+    ActivityStatus => "activity-status"
+    ActivityRows => "activity-rows"
+    ActivityAll => "activity-all"
+    ActivityNetwork => "activity-network"
+    ActivitySystem => "activity-system"
+    ActivityMore => "activity-more"
+    ActivityRow => "activity-row"
+    Operation(editor) => editor.name() + "-steps"
     Firmware(element) => element.id()
     Toggle(editor) => editor.name() + "-toggle"
     ToggleLabel(editor) => editor.name() + "-toggle-label"

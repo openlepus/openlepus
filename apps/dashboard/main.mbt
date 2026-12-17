@@ -64,6 +64,7 @@ fn apply(effect : @subscription.Effect) -> Unit {
     Send(message) => send(message)
     SetTimer(token, ms) =>
       schedule("subscription", token, ms, t => client().timeout(t))
+    History(window) => receive_activity(window)
     Changed(sample) => {
       readings.publish(sample)
       if sample is Some(values) {
@@ -78,6 +79,7 @@ fn apply(effect : @subscription.Effect) -> Unit {
         }
         status("fresh", note)
       } else {
+        render_operations()
         chart.history.interrupt()
         traffic.history.interrupted = true
         if has_reading.val {
@@ -192,6 +194,7 @@ fn main {
       }
     })
   }
+  bind_activity()
   bind_controls()
   bind(() => client().unsubscribe(topics), () => {
     apply(Changed(None))

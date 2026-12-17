@@ -52,6 +52,11 @@ export async function dashboard(t, browser, language, {
     "system.maintenance":"Idle",
   };
   const topics = new Set();
+  const watches = [];
+  let journal;
+  const history = (data, watch = watches.at(-1)) => journal.send(JSON.stringify({
+    type:"history", watch, data,
+  }));
   let send, interrupt, onMemoryRemoved, onRefresh;
   const memoryRemoved = new Promise(resolve => { onMemoryRemoved = resolve; });
   const refresh = new Promise(resolve => { onRefresh = resolve; });
@@ -64,6 +69,11 @@ export async function dashboard(t, browser, language, {
     socket.onMessage(message => {
       const cmd = JSON.parse(message);
       if (cmd.type === "refresh") return onRefresh();
+      if (cmd.type === "watch-history" || cmd.type === "unwatch-history") {
+        journal = socket;
+        watches.push(cmd.watch ?? null);
+        return;
+      }
       for (const topic of cmd.topics) {
         if (cmd.type === "subscribe") topics.add(topic);
         else {
@@ -99,6 +109,6 @@ export async function dashboard(t, browser, language, {
       download_bps:(seconds - 100) * 1e6, upload_bps:0};
     push({"system.uptime":String(seconds)});
   };
-  return {page, network, topics, push, tick, memoryRemoved, interrupt, refresh,
+  return {page, network, topics, push, tick, watches, history, memoryRemoved, interrupt, refresh,
     resume: () => send("snapshot", topics)};
 }

@@ -182,6 +182,15 @@ export async function recover(t, router, port, image, repair=false) {
     await observer.locator("#install:enabled").waitFor();
     assert.equal(transferLoads,2);
     await observer.unroute(origin+"/recovery.wasm");
+    let uploads = 0;
+    for (const view of [page, observer]) {
+      view.on("request", request => {
+        if (request.method() === "POST" && request.url() === origin + operation) uploads++;
+      });
+    }
+    const draft = () => page.evaluate(() => [
+      document.activeElement.id, scrollY, document.querySelector("#approval").value === "draft",
+    ]);
     const partial = async (bytes,length=bundle.length,observe=false) => {
       const socket = connect(port,"127.0.0.1");
       socket.setTimeout(15000,()=>socket.destroy(new Error("partial request timeout")));
@@ -203,6 +212,7 @@ export async function recover(t, router, port, image, repair=false) {
         }
         assert.match(await page.locator("#activity").textContent(), /Writing system image · \d+%/);
         assert.match(await observer.locator("#activity").textContent(), /正在写入系统镜像 · \d+%/);
+        assert.deepEqual(await draft(), ["language",24,true]);
         assert.equal((await observer.request.post(origin+operation)).status(),503);
         assert(await page.locator("#install").isDisabled());
       }
@@ -217,6 +227,12 @@ export async function recover(t, router, port, image, repair=false) {
     await partial(first);
     assert((await region(target,2*block)).equals(untouched));
     first[0] ^= 1;
+    // The approval input is disabled while another client writes. Keep focus
+    // on an available link and a local draft in the unchanged English page.
+    await page.setViewportSize({width:1024,height:440});
+    await page.locator("#approval").fill("draft");
+    await page.locator("#language").focus();
+    await page.evaluate(() => scrollTo(0,24));
     await partial(first,bundle.length,true);
     for (const view of [page, observer]) {
       await view.locator('#activity[data-state="interrupted"]').waitFor();
@@ -224,6 +240,9 @@ export async function recover(t, router, port, image, repair=false) {
       await view.locator("#install:enabled").waitFor();
       if (!repair) await view.locator('h1[data-state="incomplete"]').waitFor();
     }
+    assert.deepEqual(await draft(), ["language",24,true]);
+    assert.equal(uploads,0,"An observer must only reconnect to the device feed");
+    await page.setViewportSize({width:1024,height:768});
     // The first block is durable before EOF. Never publish the partial slot.
     assert((await region(target,block)).equals(bundle.subarray(prefix,prefix+block)));
     assert((await region(target+block,block)).equals(untouched.subarray(block)));
@@ -253,6 +272,7 @@ export async function recover(t, router, port, image, repair=false) {
     await page.locator("#approval").fill("");
     await page.locator("#bundle").setInputFiles(path);
     await page.getByText(repair ? /virt-a64 · test-2/ : /virt-a64 · factory/).waitFor();
+    assert.equal(uploads,2,"The damaged image and the disconnected upload each ran once");
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     if (process.env.RESCUE_SCREENSHOTS) await page.screenshot({path:buildPath("recovery-desktop.png"),fullPage:true});
     await page.locator("#approval").fill(code);
@@ -280,6 +300,7 @@ export async function recover(t, router, port, image, repair=false) {
     await page.getByText(repair?/Repaired\./:/Installed\./).waitFor();
     await observer.locator('#activity[data-state="restarting"]').waitFor();
     await checkWrites();
+    assert.equal(uploads,3,"Only the explicit retry may submit the new image");
     assert(await observer.locator("#install").isDisabled());
     assert.equal(await page.locator("#upload-progress").evaluate(p=>p.value),1);
     assert(await observer.locator("#write-progress").isHidden());

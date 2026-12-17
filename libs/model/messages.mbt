@@ -57,6 +57,9 @@ fn message(text : String) -> Map[String, Json] raise StatusError {
 pub fn Command::encode(self : Command) -> String {
   let json : Json = match self {
     Refresh => { "type": "refresh" }
+    WatchHistory(id) =>
+      { "type": "watch-history", "watch": Json::string(id.to_string()) }
+    UnwatchHistory => { "type": "unwatch-history" }
     Subscribe(topics) | Unsubscribe(topics) => {
       let name = if self is Subscribe(_) { "subscribe" } else { "unsubscribe" }
       {
@@ -69,11 +72,21 @@ pub fn Command::encode(self : Command) -> String {
 }
 
 ///|
+fn watch_id(text : String) -> UInt64 raise StatusError {
+  let id = counter(text)
+  guard id > 0UL else { raise InvalidResponse }
+  id
+}
+
+///|
 /// Reject the entire command if any topic is unknown.
 pub fn decode_command(text : String) -> Command raise StatusError {
   let fields = message(text)
   match (fields.length(), fields) {
     (1, { "type": String("refresh"), .. }) => Refresh
+    (1, { "type": String("unwatch-history"), .. }) => UnwatchHistory
+    (2, { "type": String("watch-history"), "watch": String(id), .. }) =>
+      WatchHistory(watch_id(id))
     (
       2,
       {
@@ -134,6 +147,15 @@ pub fn Frame::encode(self : Frame) -> String {
   let json : Json = match self {
     Unavailable => { "type": "unavailable" }
     Heartbeat => { "type": "heartbeat" }
+    History(id, journal) =>
+      {
+        "type": "history",
+        "watch": Json::string(id.to_string()),
+        "data": match journal {
+          Some(window) => @json.ToJson::to_json(window)
+          None => Json::null()
+        },
+      }
     Snapshot(revision, values) | Update(revision, values) => {
       let name = if self is Snapshot(_, _) { "snapshot" } else { "update" }
       {
@@ -212,12 +234,38 @@ fn decode_values(fields : Map[String, Json]) -> Values raise StatusError {
 }
 
 ///|
+/// A null window reports unavailability, distinct from a valid empty log.
+/// Reject extra fields even if the derived decoder could ignore them.
+fn decode_history(data : Json) -> Journal? raise StatusError {
+  if data is Null {
+    return None
+  }
+  let journal : Journal = @json.from_json(data) catch {
+    _ => raise InvalidResponse
+  }
+  if (journal.network is None && journal.manager is None) ||
+    (journal.network is Some(window) && !window.valid(Network)) ||
+    (journal.manager is Some(window) && !window.valid(Manager)) ||
+    (
+      journal.network is Some(a) &&
+      journal.manager is Some(b) &&
+      a.boot != b.boot
+    ) ||
+    @json.ToJson::to_json(journal) != data {
+    raise InvalidResponse
+  }
+  Some(journal)
+}
+
+///|
 /// Decode a whole message before applying any of its readings.
 pub fn decode_frame(text : String) -> Frame raise StatusError {
   let fields = message(text)
   match (fields.length(), fields) {
     (1, { "type": String("unavailable"), .. }) => Unavailable
     (1, { "type": String("heartbeat"), .. }) => Heartbeat
+    (3, { "type": String("history"), "watch": String(id), "data": data, .. }) =>
+      History(watch_id(id), decode_history(data))
     (
       3,
       {

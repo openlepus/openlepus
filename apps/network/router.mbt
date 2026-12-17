@@ -1,4 +1,7 @@
 ///|
+let network_log : @journal.Writer = @journal.Writer(Network)
+
+///|
 async fn router(
   board : Board,
   on_ready~ : (@async.TaskGroup) -> Unit raise = _ => (),
@@ -7,6 +10,7 @@ async fn router(
   println("startup owner")
   let restarting = @router.begin_owner()
   @async.with_task_group(group => {
+    group.spawn_bg(() => network_log.serve())
     let settings = group.spawn(() => {
       let initial = load_wired(board)
       println("startup settings")
@@ -83,11 +87,14 @@ async fn router(
       }
       let previous = owner.state
       let pending = owner.trial is Pending(_, ..)
+      let mut consumed = false
       match
         owner.advance(
           confirm=(_, deadline, trial_id) => {
-            @router.wired.take_confirmation(trial_id, deadline) &&
-            @router.storage_allows(Some(Wired))
+            consumed = @router.wired.read_confirmation(trial_id, deadline, operation=id => {
+              owner.confirmation = id
+            })
+            consumed && @router.storage_allows(Some(Wired))
           },
           apply=value => {
             if board.lab_control is Some(inspect) {
@@ -115,14 +122,19 @@ async fn router(
       if owner.state != previous {
         @router.publish(Storage(Wired, owner.state))
       }
+      if consumed {
+        @router.wired.finish_confirmation()
+      }
+      let mut operation = None
       if owner.can_apply() &&
-        @router.wired.request() is Some(next) &&
+        @router.wired.request(operation=id => operation = id) is Some(next) &&
         @router.storage_allows(None) {
         if next.problem(
             wireless=wireless_subnet,
             rollback_lan=Some(owner.trial.status().0.lan),
           )
           is None {
+          owner.applying(operation)
           // Let nginx complete the HTTP 202 response before its listener moves.
           @async.sleep(400)
           try {
@@ -143,6 +155,7 @@ async fn router(
           } catch {
             err if @async.is_being_cancelled() => raise err
             _ => {
+              (owner.record)(Failed, operation)
               if owner.rollback(reapply) is Restore(_) {
                 publish_active()
                 println("settings apply failed, restored")
@@ -150,6 +163,8 @@ async fn router(
               @router.publish(Storage(Wired, owner.state))
             }
           }
+        } else {
+          (owner.record)(Rejected, operation)
         }
         @router.wired.finish()
       }

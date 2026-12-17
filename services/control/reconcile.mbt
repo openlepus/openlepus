@@ -80,6 +80,7 @@ pub async fn[T] Reconciler::check(
 pub async fn[T] Reconciler::poll(
   self : Reconciler[T],
   desired : T,
+  record~ : (@model.EventKind) -> Unit = _ => (),
 ) -> @model.Condition? {
   // The scheduler uses wall time. A clock correction on boot must not
   // postpone a probe for longer than the largest possible retry delay.
@@ -91,20 +92,33 @@ pub async fn[T] Reconciler::poll(
   defer {
     self.running = false
   }
-  let mut wrote = false
+  let mut attempted = false
   let result = @async.with_timeout(self.timeout_ms, () => {
     let current = (self.observe)(desired)
     guard current == Drifted else { return current }
+    record(Missing)
+    attempted = true
+    record(Repairing)
     (self.repair)(desired)
-    wrote = true
     (self.observe)(desired)
   }) catch {
     err if @async.is_being_cancelled() => raise err
     _ => Unknown
   }
   self.condition = result
+  if attempted {
+    // A returned write is not recovery evidence. Only the independent
+    // readback can report the resource ready.
+    record(
+      match result {
+        Ready => Recovered
+        Drifted => Failed
+        Disabled | TimedOut | Unknown => Unknown
+      },
+    )
+  }
   let delay = if result is (Ready | Disabled) {
-    if wrote && result == Ready {
+    if attempted && result == Ready {
       self.repairs += 1UL
     }
     self.retry_ms = self.interval_ms

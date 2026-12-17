@@ -1,4 +1,34 @@
 ///|
+async test "repair events require observed drift and independent readback" {
+  for
+    (after, expected) in [
+      (@model.Condition::Ready, @model.EventKind::Recovered),
+      (Unknown, Unknown),
+      (TimedOut, Unknown),
+      (Drifted, Failed),
+    ] {
+    let events : Array[@model.EventKind] = []
+    let mut status : @model.Condition = Drifted
+    let c = @control.Reconciler(observe=(_ : Unit) => status, repair=_ => {
+      assert_eq(events, [Missing, Repairing])
+      status = after
+    })
+    assert_eq(c.poll((), record=event => events.push(event)), Some(after))
+    assert_eq(events, [Missing, Repairing, expected])
+    status = Ready
+    c.invalidate()
+    assert_eq(c.poll((), record=event => events.push(event)), Some(Ready))
+    assert_eq(events.length(), 3)
+  }
+  let events : Array[@model.EventKind] = []
+  let failed = @control.Reconciler(observe=(_ : Unit) => Drifted, repair=_ => {
+    fail("private-error")
+  })
+  assert_eq(failed.poll((), record=event => events.push(event)), Some(Unknown))
+  assert_eq(events, [Missing, Repairing, Unknown])
+}
+
+///|
 async test "unknown observations never authorize writes, drift converges and stays stable" {
   let now = Ref(0L)
   let reachable = Ref(false)

@@ -73,6 +73,7 @@ fn diagnostics_card(lang : @ui.Locale, system~ : Bool) -> Html {
       ]),
       el(P, attrs=[Id(DiagnosticAdvice)], []),
       el(Dl, rows),
+      activity_history(lang),
       ..if system {
         [
           el(
@@ -178,6 +179,7 @@ fn trial_panel(
         ]),
         el(Span, attrs=[Role("status"), Id(form.result)], []),
       ]),
+      operation_steps(form.editor),
     ],
   )
 }
