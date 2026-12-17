@@ -16,7 +16,15 @@ Start with the [design defaults](AGENTS.md#design-defaults), [architecture](docs
 
 Maintainers can review a group of completed changes together. Once a maintainer assigns a development goal, carry the agreed work through issue tracking, implementation, verification and pull request delivery. Share progress at meaningful milestones so the maintainer can inspect the evidence or redirect the work. A request for planning only or for review before a particular step takes precedence.
 
-Review the complete diff against the issue, resolve feedback and check CI on the latest revision. Merge when the acceptance criteria are met, applicable checks pass and no requested review or blocking feedback remains. If the scope changes or a decision needs maintainer input, explain the specific question and continue independent work. Report the merged revision and any remaining limitations. Releases and deployments require a separate decision.
+If the scope changes or a decision needs maintainer input, explain the specific question and continue independent work. Releases and deployments require a separate decision.
+
+## Merging a reviewed change
+
+Review the complete diff against the issue and verify the head commit and current base. Resolve feedback and complete any requested reviews or agreed checkpoints before enabling a merge.
+
+When only [required checks](docs/development.md#local-feedback-and-github-actions) remain, the branch owner can enable **Auto-merge** with **Squash and merge** on a branch they alone update. Verify the head still matches the reviewed commit when enabling it. GitHub can keep auto-merge enabled across pushes by writers. Disable it before changing the branch, then review the new revision. For a shared branch, merge manually against the reviewed head after checks pass.
+
+If a check fails, investigate the failed attempt before retrying. Confirm the merged commit on `main` and report any [outstanding runs](docs/development.md#following-checks) separately.
 
 ## Sharing a change
 
