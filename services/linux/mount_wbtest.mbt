@@ -1,4 +1,33 @@
 ///|
+test "only ext4 write denial retries once and preserves data restrictions" {
+  let settings : FileSystem = Ext4("/dev/vda2", restricted=false)
+  let data : FileSystem = Ext4("/dev/vda1", restricted=true)
+  let restricted = MS_NOSUID | MS_NODEV | MS_NOEXEC | MS_NOATIME
+  for
+    (spec, first, second, expected, result) in [
+      (settings, 0, 0, [0UL], 0),
+      (settings, EROFS, 0, [0UL, MS_RDONLY], 0),
+      (data, EACCES, EROFS, [restricted, restricted | MS_RDONLY], EROFS),
+      (data, 5, 0, [restricted], 5),
+      (Devtmpfs, EACCES, 0, [MS_NOSUID], EACCES),
+      (Proc, EROFS, 0, [MS_NOSUID], EROFS),
+      (Sysfs, 0, 0, [MS_NOSUID], 0),
+    ] {
+    let calls = []
+    let err = spec.mount(flags => {
+      calls.push(flags)
+      if calls.length() == 1 {
+        first
+      } else {
+        second
+      }
+    })
+    assert_eq(calls, expected)
+    assert_eq(err, result)
+  }
+}
+
+///|
 test "an existing PID 1 mount is reused only at the expected path and with its restrictions" {
   let spec : FileSystem = Devtmpfs
   let existing = "devtmpfs /dev devtmpfs rw,nosuid,relatime 0 0\n"

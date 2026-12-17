@@ -159,7 +159,7 @@ For a host task with several steps, use a standalone `.mbtx` script and [Moonsh 
 | Build and test firmware | [firmware.mbtx](../tools/firmware.mbtx) | `loader`, `rescue`, `payload`, `http`, `dns` |
 | Prepare disposable guests and updates | [image.mbtx](../tools/image.mbtx) | `device`, `bpi-r3`, `lab`, `factory`, `update`, `identity`, `provision`, `sign` |
 | Run guests and tests | [run.mbtx](../tools/run.mbtx) | `demo`, `guest`, `wired`, `test`, `probe`, [`coverage`](#moonbit-coverage) |
-| Exercise LepusFS | [lepusfs.mbtx](../tools/lepusfs.mbtx) | Serial test by default, `pack`, `check`, `fixtures`, `disk` |
+| Exercise LepusFS | [lepusfs.mbtx](../tools/lepusfs.mbtx) | `pack`, `check`, `fixtures`, [`disk`](testing.md#lepusfs-disk-and-root-boot) |
 
 Pass `--help` after `--` to see the subcommands. Select the same SDK in `MOON_HOME` and `PATH` for `build.mbtx -- arm64`. The [compiler driver](../tools/driver.mbtx) runs as a native executable. The [independent checker](../tools/check-lepusfs.mbtx) reads images without sharing the writer's format implementation.
 

@@ -93,13 +93,23 @@ static void regular(const char *disk) {
   CHECK(open("/mnt/data/span", O_WRONLY) == -1 && errno == EROFS);
   CHECK(unlink("/mnt/data/empty") == -1 && errno == EROFS);
   CHECK(mkdir("/mnt/new", 0700) == -1 && errno == EROFS);
+  // Start with both files open. Repeated pread must preserve each offset.
+  int span = open("/mnt/data/span", O_RDONLY);
+  int current = open("/mnt/data/current", O_RDONLY);
+  CHECK(span >= 0 && current >= 0);
   pid_t reader = fork();
   CHECK(reader >= 0);
+  int fd = reader ? span : current;
+  const char *expected = reader ? "\0\1\2" : "dis";
+  char data[3];
+  for (int i = 0; i < 256; i++)
+    CHECK(pread(fd, data, 3, 0) == 3 && !memcmp(data, expected, 3));
+  CHECK(read(fd, data, 3) == 3 && !memcmp(data, expected, 3));
+  CHECK(close(span) == 0 && close(current) == 0);
+  read_span();
   if (reader == 0) {
-    read_span();
     _exit(0);
   }
-  read_span();
   wait_ok(reader);
   puts("LEPUSFS cross-block pread, EOF, mmap, private writes and concurrent reads ok");
   pid_t child = fork();
@@ -180,7 +190,9 @@ int main(int argc, char **argv) {
       if (lepus) CHECK(mount(NULL, "/mnt", NULL, MS_REMOUNT, NULL) == -1);
       CHECK(open("/mnt/data/span", O_RDWR) == -1 && errno == EROFS);
       CHECK(umount("/mnt") == 0);
-      CHECK(mount("/dev/vda", "/mnt", type, MS_RDONLY, NULL) == 0);
+      // LepusFS must stay read-only even if the caller omits MS_RDONLY.
+      CHECK(mount("/dev/vda", "/mnt", type, lepus ? 0 : MS_RDONLY, NULL) == 0);
+      CHECK(open("/mnt/data/span", O_WRONLY) == -1 && errno == EROFS);
       read_span();
       puts("LEPUSFS read-only and remount ok");
     }

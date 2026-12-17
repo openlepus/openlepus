@@ -6,17 +6,10 @@
 #include <unistd.h>
 
 // All strings are borrowed, NUL-terminated bytes, valid for this call only.
-// Return errno before crossing the FFI boundary. Like the previous mount
-// applet, allow one read-only retry when opening an ext4 device for writes fails.
+// Supply a null options pointer and preserve errno across the FFI boundary.
 int openlepus_mount(const char *source, const char *path, const char *type,
-                     int ext4, int restricted) {
-  unsigned long flags = ext4 ? 0 : MS_NOSUID;
-  if (restricted) flags |= MS_NODEV | MS_NOSUID | MS_NOEXEC | MS_NOATIME;
-  if (!mount(source, path, type, flags, NULL)) return 0;
-  if (ext4 && (errno == EROFS || errno == EACCES)) {
-    if (!mount(source, path, type, flags | MS_RDONLY, NULL)) return 0;
-  }
-  return errno;
+                    unsigned long flags) {
+  return mount(source, path, type, flags, NULL) ? errno : 0;
 }
 
 // Both the host and the ARM64 guest have pidfd syscalls. The target musl

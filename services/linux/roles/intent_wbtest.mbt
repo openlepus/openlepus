@@ -70,6 +70,8 @@ test "controller sessions are isolated, one-way and nonblocking under backpressu
 ///|
 test "a malformed frame cannot select a role or a generation" {
   let frames : Array[FixedArray[Int64]] = [
+    [1L, 1L],
+    [1L, 1L, 1L, 2L],
     [0L, 1L, 1L],
     [3L, 42L, 1L],
     [1L, 0L, 0L],

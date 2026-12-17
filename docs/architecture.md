@@ -67,7 +67,9 @@ The [page builder](../apps/manager/build_pages/) renders [typed HTML, CSS and SV
 
 The browser loads its local Wasm-GC application through a small [JavaScript bridge](../apps/dashboard/public/bridge.js). The [Rescue page builder](../apps/manager/rescue_pages/) renders recovery pages ahead of time so the firmware can serve them from memory.
 
-Keep startup policy, [slot selection](../platform/efi/loader/boot.mbt), [installation order](../apps/rescue/installer/install.mbt) and update validation in MoonBit. Use C for [Linux process and signal handling](../apps/init/linux.c), [UEFI services](../platform/efi/loader/platform.c), [lwIP callbacks](../platform/efi/rescue/network.c) and U-Boot integration. Keep memory ownership and bounds checks at the interface that accesses the raw buffer or device.
+Keep [mount policy](../services/linux/mount.mbt), [request and event deadlines](../libs/model/rescue/timing.mbt), [slot selection](../platform/efi/loader/boot.mbt), [installation order](../apps/rescue/installer/install.mbt) and update validation in MoonBit. Prefer the standard library, then an existing package that meets the target's constraints. Share direct libc bindings for stable scalar or borrowed-buffer interfaces, including the [Linux clocks](../services/linux/clock.mbt).
+
+Use a small C adapter when the platform needs native layouts, callbacks, immediate error capture or special execution rules. Examples include [Linux process and signal handling](../apps/init/linux.c), [UEFI services](../platform/efi/loader/platform.c), [lwIP callbacks](../platform/efi/rescue/network.c) and U-Boot integration. Keep memory ownership and bounds checks at the interface that accesses the raw buffer or device. Verify the affected images and compare their size before replacing an adapter.
 
 ### Linux process ownership
 

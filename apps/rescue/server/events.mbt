@@ -12,6 +12,12 @@ extern "C" fn broadcast(data : Bytes, size : Int32) -> Unit = "publish_event"
 extern "C" fn observe(header : Bytes, size : Int32) -> Int32 = "observe_events"
 
 ///|
+#export_name("poll_event")
+pub fn poll_event(elapsed : UInt32, pending : Int32) -> Int32 {
+  poll_code(@rescue.event_poll(elapsed, pending=pending != 0))
+}
+
+///|
 fn publish(stage : @rescue.Stage, media? : @rescue.Media) -> Unit {
   let previous = observed.val
   if media is None && previous.stage == stage {

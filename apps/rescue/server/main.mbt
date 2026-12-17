@@ -18,6 +18,22 @@ extern "C" fn listen(port : Int32) -> Int32 = "listen_port"
 extern "C" fn accept() -> Int32 = "take_peer"
 
 ///|
+/// The transport discards expired input and keeps waiting peers in place.
+fn poll_code(action : @rescue.Poll) -> Int32 {
+  match action {
+    Expired => -1
+    Wait => 0
+    Ready => 1
+  }
+}
+
+///|
+#export_name("poll_request")
+pub fn poll_request(age : UInt32, idle : UInt32, upload : Int32, ready : Int32) -> Int32 {
+  poll_code(@rescue.request_poll(age, idle, upload=upload != 0, ready=ready != 0))
+}
+
+///|
 extern "C" fn peer_capacity() -> Int32 = "peer_capacity"
 
 ///|

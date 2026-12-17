@@ -1,17 +1,7 @@
 ///|
-/// Linux x86-64 and ARM64 both use two 64-bit longs in struct timespec.
-/// CLOCK_BOOTTIME advances across suspend and matches /proc/uptime.
-/// Cache lifetimes, deadlines and observation times share that clock.
-#borrow(ts)
-extern "C" fn clock_gettime(clock : Int32, ts : FixedArray[Int64]) -> Int32 = "clock_gettime"
-
-///|
+/// Cache lifetimes, deadlines and observation times share the boot clock.
 fn now_ms() -> Int64 raise {
-  let ts : FixedArray[Int64] = [0L, 0L]
-  guard clock_gettime(7, ts) == 0 && ts[0] >= 0L else {
-    fail("boot clock unavailable")
-  }
-  ts[0] * 1000L + ts[1] / 1000000L
+  @linux.BootTime.milliseconds()
 }
 
 ///|

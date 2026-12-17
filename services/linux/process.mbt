@@ -28,7 +28,11 @@ extern "C" fn pidfd(pid : Int32) -> Int32 = "openlepus_pidfd"
 extern "C" fn send_signal(fd : Int32, sig : Int32) -> Int32 = "openlepus_send_signal"
 
 ///|
-extern "C" fn close_fd(fd : Int32) -> Int32 = "close"
+pub extern "C" fn process_id() -> Int32 = "getpid"
+
+///|
+/// Release a raw descriptor exactly once. Do not retry on error.
+pub extern "C" fn close_fd(fd : Int32) -> Int32 = "close"
 
 ///|
 const ESRCH = 3

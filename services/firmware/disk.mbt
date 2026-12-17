@@ -5,9 +5,6 @@
 extern "C" fn open_disk(path : Bytes, flags : Int32) -> Int32 = "open"
 
 ///|
-extern "C" fn close_disk(fd : Int32) -> Int32 = "close"
-
-///|
 extern "C" fn flush_disk(fd : Int32) -> Int32 = "fsync"
 
 ///|
@@ -44,7 +41,7 @@ fn UpdateDisk::open(path : String) -> UpdateDisk raise {
 
 ///|
 fn UpdateDisk::close(self : UpdateDisk) -> Unit {
-  ignore(close_disk(self.fd))
+  ignore(@linux.close_fd(self.fd))
 }
 
 ///|

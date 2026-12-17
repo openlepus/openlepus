@@ -4,6 +4,7 @@ import {
   "moonbitlang/core/encoding/hex",
   "openlepus/model",
   "openlepus/model/rescue",
+  "openlepus/services/linux",
   "openlepus/services/router",
   "openlepus/services/metrics",
   "moonbitlang/core/async",

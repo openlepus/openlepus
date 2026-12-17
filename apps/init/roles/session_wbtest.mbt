@@ -1,7 +1,16 @@
 ///|
 // Emulate the admitted controller on the other end of a real socketpair.
 #borrow(frame)
-extern "C" fn post(fd : Int32, frame : FixedArray[Int64]) -> Bool = "lepus_send_intent"
+extern "C" fn write_packet(
+  fd : Int32,
+  frame : FixedArray[Int64],
+  size : UInt64,
+) -> Int64 = "write"
+
+///|
+fn post(fd : Int32, frame : FixedArray[Int64]) -> Bool {
+  frame.length() == 3 && write_packet(fd, frame, 24UL) == 24L
+}
 
 ///|
 fn test_session() -> Session raise {

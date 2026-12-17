@@ -26,20 +26,17 @@ let build_dir : String = @env.get_env_var("OPENLEPUS_BUILD_DIR")
 let sh : @sh.Context = @sh.context().env({ "OPENLEPUS_BUILD_DIR": build_dir })
 
 ///|
-/// Extract only freestanding entry points. Disk readers borrow memory
+/// Extract only freestanding entry points. The reader borrows memory
 /// through three scalar accessors defined in the kernel adapter.
 fn compile_reader(
   sdk : String,
   dir : String,
-  disk : Bool,
   control~ : Bool = false,
 ) -> Plan raise {
   let core = sdk + "/lib/core/_build/llvm/release/bundle"
-  let exports = if disk {
-    ["lepusfs_header", "lepusfs_validate", "lepusfs_lookup", "lepusfs_range"]
-  } else {
-    ["lepusfs_probe", "lepusfs_size", "lepusfs_read_byte"]
-  }
+  let exports = [
+    "lepusfs_header", "lepusfs_validate", "lepusfs_lookup", "lepusfs_range",
+  ]
   let steps : Array[Plan] = []
   let source = if control {
     let path = dir + "/control.mbt"
@@ -62,10 +59,8 @@ fn compile_reader(
       }),
     )
     path
-  } else if disk {
-    "platform/linux/lepusfs/disk.mbt"
   } else {
-    "platform/linux/lepusfs/reader.mbt"
+    "platform/linux/lepusfs/disk.mbt"
   }
   let moonc = sdk + "/bin/moonc"
   let functions = exports.map(name => "--func=" + name)
@@ -112,32 +107,22 @@ fn compile_reader(
       "llvm-extract \{functions} --recursive \{dir}/reader.bc -o \{dir}/core.bc",
     sh["Generate ARM64 object"] <+
       "llc -filetype=obj -mattr=-neon,-fp-armv8 -O2 \{dir}/core.bc -o \{dir}/core.o",
-  ])
-  if disk {
     // The kernel has no userspace exception unwinder or .eh_frame section.
-    let strip : Plan = sh["Strip unwind data"] <+
-      "llvm-objcopy --remove-section=.eh_frame \{dir}/core.o"
-    steps.push(strip)
-  }
-  steps.push(
+    sh["Strip unwind data"] <+
+      "llvm-objcopy --remove-section=.eh_frame \{dir}/core.o",
     task("Check reader dependencies", () => {
       let undefined = sh
         .command("llvm-nm", ["-uj", dir + "/core.o"])
         .run(stdout=Collect)
         .stdout_text()
-      let expected = if disk {
-        "lepusfs_load32\nlepusfs_load8\nlepusfs_store32\n"
-      } else {
-        ""
-      }
+      let expected = "lepusfs_load32\nlepusfs_load8\nlepusfs_store32\n"
       guard undefined == expected else {
         fail("Unexpected dependencies in kernel reader: " + undefined)
       }
     }),
-  )
-  let symbols : Plan = sh["List symbols"] <+
-    "llvm-nm --defined-only \{dir}/core.o"
-  @sh.seq(steps) + symbols
+    sh["List symbols"] <+ "llvm-nm --defined-only \{dir}/core.o",
+  ])
+  @sh.seq(steps)
 }
 
 ///|
@@ -724,7 +709,7 @@ fn disk_tests(
   // Reuse the compile and link recipes, but force fresh executions for
   // the negative control and for the restoration of the original reader.
   let control = task("Begin negative control", () => dirty.val = true) +
-    compile_reader(sdk, dir, true, control=true) +
+    compile_reader(sdk, dir, control=true) +
     link.refresh() +
     task("Reject the incorrect reader", () => {
       disk_guest(dir, "a", "control", control=true)
@@ -740,8 +725,8 @@ fn disk_tests(
 }
 
 ///|
-fn link_kernel(target : String) -> Plan raise {
-  sh["Build the kernel"] <+ "moon run tools/build.mbtx -- kernel --\{target}"
+fn link_kernel() -> Plan raise {
+  sh["Build the kernel"] <+ "moon run tools/build.mbtx -- kernel --lepusfs-disk"
 }
 
 ///|
@@ -752,23 +737,20 @@ async fn pipeline(
   dirty : Ref[Bool],
   manifest~ : String = "platform/linux/lab.sha256",
 ) -> Plan {
-  let disk = mode != "serial"
-  let target = if disk { "lepusfs-disk" } else { "lepusfs" }
-  let dir = build_dir + "/" + target
-  let lines = if disk { @fs.read_lines(manifest) } else { [] }
+  let dir = build_dir + "/lepusfs-disk"
+  let lines = @fs.read_lines(manifest)
   if mode == "fixtures" {
     return fixtures(dir, work, lines)
   }
   let kernel = dir + "/kernel/out"
-  let list = if disk { "disk.list" } else { "initramfs.list" }
   let moon = sdk + "/bin/moon"
   let Step(create) = sh.stage("Prepare experiment") <+ "mkdir -p -- \{dir}"
   let guest = @sh.step(
     "Build the guest",
-    sh.command(moon, ["run", "tools/build.mbtx", "--", "arm64", target]),
+    sh.command(moon, ["run", "tools/build.mbtx", "--", "arm64", "lepusfs-disk"]),
   )
-  let link = link_kernel(target)
-  let linux = compile_reader(sdk, dir, disk) + link
+  let link = link_kernel()
+  let linux = compile_reader(sdk, dir) + link
   let pack = @sh.step(
     "Pack the initramfs",
     sh.command(kernel + "/usr/gen_init_cpio", [
@@ -776,7 +758,7 @@ async fn pipeline(
       "0",
       "-o",
       dir + "/test.cpio",
-      "tests/lepusfs/" + list,
+      "tests/lepusfs/disk.list",
     ]),
   )
   let config = task("Check kernel configuration", () => {
@@ -787,32 +769,15 @@ async fn pipeline(
     }
   })
   let bootable = (linux & guest) + (pack & config)
-  if disk {
-    let images = guest + fixtures(dir, work, lines)
-    create + (bootable & images) + disk_tests(sdk, dir, linux, link, dirty)
-  } else {
-    let serial = task("Boot reader", () => {
-      boot(
-        dir,
-        "serial",
-        [
-          "-initrd",
-          dir + "/test.cpio",
-          "-append",
-          "console=ttyAMA0 rdinit=/init panic=1",
-        ],
-        ["lepusfs: MoonBit probe 20 + 22 = 42", "LEPUSFS PASS"],
-      )
-    })
-    create + bootable + serial
-  }
+  let images = guest + fixtures(dir, work, lines)
+  create + (bootable & images) + disk_tests(sdk, dir, linux, link, dirty)
 }
 
 ///|
 let usage : String =
-  #|Usage: moon run tools/lepusfs.mbtx -- [--preview|--mermaid|--dot] [--jobs N] [COMMAND]
+  #|Usage: moon run tools/lepusfs.mbtx -- [--preview|--mermaid|--dot] [--jobs N] COMMAND
   #|  pack TREE IMAGE | check TREE IMAGE [--ranges]
-  #|  fixtures | disk | omit COMMAND for the serial test
+  #|  fixtures | disk
 
 ///|
 async fn main {
@@ -847,8 +812,7 @@ async fn main {
     ["check", tree, image, .. flags] if tree != "--worked" &&
       flags is ([] | ["--ranges"]) =>
       check_image(tree, image, flags=flags.to_owned())
-    [] | ["disk"] | ["fixtures"] => {
-      let mode = args.get(0).unwrap_or("serial")
+    [mode] if mode == "disk" || mode == "fixtures" => {
       guard mode == "fixtures" || !sdk.is_empty() else {
         fail("Select the pinned SDK with MOON_HOME and PATH")
       }
@@ -865,8 +829,7 @@ async fn main {
       // reader even then, before reporting the original failure.
       if dirty.val {
         let dir = build_dir + "/lepusfs-disk"
-        let restore = compile_reader(sdk, dir, true) +
-          link_kernel("lepusfs-disk")
+        let restore = compile_reader(sdk, dir) + link_kernel()
         restore.run(jobs~)
       }
       match e {
@@ -891,6 +854,11 @@ async test "the disk plan builds the guest once but relinks each reader" {
   let builds = view.find("Build the kernel")
   assert_eq(guests.length(), 1)
   assert_eq(builds.length(), 3)
+  let checks = view.find("Check reader dependencies")
+  assert_eq(checks.length(), builds.length())
+  for i, build in builds {
+    assert_true(build.requires(checks[i]))
+  }
   let images = view.find("Write manifest A")[0]
   assert_true(images.requires(guests[0]))
   assert_false(images.requires(builds[0]))

@@ -1,20 +1,7 @@
 ///|
-extern "C" fn getpid() -> Int32 = "getpid"
-
-///|
-extern "C" fn close(fd : Int32) -> Int32 = "close"
-
-///|
-#borrow(ts)
-extern "C" fn clock_gettime(clock : Int32, ts : FixedArray[Int64]) -> Int32 = "clock_gettime"
-
-///|
 /// One monotonic clock domain across workers, independent of wall time.
 fn seconds() -> UInt64 raise {
-  let ts : FixedArray[Int64] = [0L, 0L]
-  // CLOCK_BOOTTIME matches /proc/uptime used at trial admission.
-  guard clock_gettime(7, ts) == 0 else { fail("no boot clock") }
-  ts[0].reinterpret_as_uint64()
+  (@linux.BootTime.milliseconds() / 1000L).reinterpret_as_uint64()
 }
 
 ///|
@@ -134,18 +121,18 @@ pub async fn run(args : Array[String]) -> Unit {
   let link = lan_link(socket.fd(), dev)
   let fd = output()
   guard fd >= 0 else { fail("cannot open LAN output") }
-  defer ignore(close(fd))
+  defer ignore(@linux.close_fd(fd))
   let mounted = Some(state_volume(owner)) catch {
     err if @async.is_being_cancelled() => raise err
     _ => None
   }
-  defer (if mounted is Some((_, handle)) { ignore(close(handle)) })
+  defer (if mounted is Some((_, handle)) { ignore(@linux.close_fd(handle)) })
   let start = seconds()
   // The handshake confirms exclusive socket ownership. Disk recovery can
   // exceed the process launch deadline. Block admission and allocation
   // until a verified snapshot replaces this sentinel.
   Recovery::Loading.publish(owner, "/run", start)
-  replace(service + ".pid", getpid().to_string())
+  replace(service + ".pid", @linux.process_id().to_string())
   @stdio.stdout.write(b"1")
   let storage = match mounted {
     Some((volume, _)) => volume.recover(pool, start, reservations=fixed)

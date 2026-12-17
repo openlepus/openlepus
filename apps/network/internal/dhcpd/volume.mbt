@@ -70,7 +70,7 @@ async fn state_volume(owner : Authority) -> (Volume, Int32) {
   defer directory.close()
   let fd = duplicate(directory.fd())
   guard fd >= 0 else { fail("cannot pin state volume") }
-  errdefer ignore(close(fd))
+  errdefer ignore(@linux.close_fd(fd))
   let writable = state_writable(
     @fs.read_text("/proc/self/fdinfo/\{fd}"),
     @fs.read_text("/proc/self/mountinfo"),

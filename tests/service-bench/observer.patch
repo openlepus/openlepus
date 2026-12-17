@@ -1,6 +1,6 @@
 --- a/tools/build.mbtx
 +++ b/tools/build.mbtx
-@@ -554,6 +554,13 @@
+@@ -638,6 +638,13 @@
    let drivers : Plan = sh["Install native drivers"] <+
      "moon run tools/driver.mbtx --target llvm -- install \{tc.cc} \{tc.compiler}"
    let setup = sysroot(root) & drivers
@@ -13,4 +13,4 @@
 +  }
    let out = build_dir + "/aarch64"
    let programs = match mode {
-     LepusFS | LepusFSDisk =>
+     LepusFSDisk => return setup + lepusfs(cc, tc.cc)

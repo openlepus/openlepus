@@ -47,7 +47,7 @@ async test "directory descriptor pins the original volume across a path replacem
   let fd = duplicate(directory.fd())
   directory.close()
   guard fd >= 0 else { fail("cannot pin folder") }
-  defer ignore(close(fd))
+  defer ignore(@linux.close_fd(fd))
   assert_true(@fs.read_text("/proc/self/fdinfo/\{fd}").contains("mnt_id:"))
   let disk = test_volume("/proc/self/fd/\{fd}")
   @fs.rename(root + "/state", root + "/pinned")
