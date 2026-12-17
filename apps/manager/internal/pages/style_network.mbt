@@ -105,6 +105,7 @@ fn traffic_rules() -> Array[Rule] {
 ///|
 fn network_rules() -> Array[Rule] {
   [
+    ..activity_rules(),
     Style(".interface", [Display(Grid), Gap(Px(6)), MinWidth(Px(0))]),
     // Both addresses stay on the same baseline when one status wraps.
     Style(".network>.interface", [
@@ -444,7 +445,7 @@ fn form_rules() -> Array[Rule] {
       Color(Token(Sub)),
     ]),
     Style(
-      ".settings .actions span:empty,.maintenance:has(#maintenance:empty),#status:not([data-state=fresh]) .maintenance,#status[data-state=fresh]:has(#maintenance:not(:empty))+.dashboard #update-hint",
+      ".settings .actions span:empty,.maintenance:has(#maintenance:empty),#status:not([data-state=fresh]):not([data-progress=true]) .maintenance,#status[data-state=fresh]:has(#maintenance:not(:empty))+.dashboard #update-hint",
       [Display(None)],
     ),
     Style(".settings:has(.editor-toggle:disabled) .actions [role=status]", [

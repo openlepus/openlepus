@@ -22,12 +22,24 @@ pub async fn changes_blocked() -> Bool {
 }
 
 ///|
+/// Check the slot inside the change gate, before reading the trial. A prior
+/// request may still be saving even if the public trial has not changed yet.
+async fn[T] Inbox::with_confirmation_slot(
+  self : Inbox[T],
+  work : async () -> Outcome,
+) -> Outcome {
+  guard !self.confirming() else { return Busy }
+  work()
+}
+
+///|
 /// The controller checks the token again against its own monotonic deadline.
 /// An accepted request means queued, never committed.
 pub async fn configure(
   change : Change,
   address~ : String?,
   changed~ : () -> Unit,
+  operation~ : String? = None,
 ) -> Outcome {
   // Capture the target before checking authority. A replacement that races
   // validation must never inherit this request.
@@ -36,7 +48,7 @@ pub async fn configure(
     Wired(_) => Some(wired.generation()) catch { _ => None }
     Wireless(_) => Some(wireless.generation()) catch { _ => None }
   }
-  let outcome = with_change(Outcome::Busy, unavailable=ControllerUnavailable, () => {
+  async fn submit() -> Outcome {
     let confirm = match change {
       Confirm(kind, _) => Some(kind)
       Wired(_) | Wireless(_) => None
@@ -67,7 +79,7 @@ pub async fn configure(
           Wired => wired.confirmation
           Wireless => wireless.confirmation
         }
-        replace(path, ack.encode(), permission=0o600)
+        replace(path, tagged(ack.encode(), operation), permission=0o600)
         Saving
       }
       _ if current != 0 => Pending
@@ -102,7 +114,7 @@ pub async fn configure(
           }
         }
         guard generation is Some(owner) else { return ControllerUnavailable }
-        wired.submit(settings, owner)
+        wired.submit(settings, owner, operation~)
         Switching(settings.lan)
       }
       Wireless(settings) => {
@@ -113,9 +125,16 @@ pub async fn configure(
           return Invalid(problem)
         }
         guard generation is Some(owner) else { return WirelessUnavailable }
-        wireless.submit(settings, owner)
+        wireless.submit(settings, owner, operation~)
         WirelessApplying
       }
+    }
+  }
+  let outcome = with_change(Outcome::Busy, unavailable=ControllerUnavailable, () => {
+    match change {
+      Confirm(Wired, _) => wired.with_confirmation_slot(submit)
+      Confirm(Wireless, _) => wireless.with_confirmation_slot(submit)
+      Wired(_) | Wireless(_) => submit()
     }
   })
   if outcome is (Switching(_) | WirelessApplying | Saving) {

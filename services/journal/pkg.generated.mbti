@@ -1,0 +1,24 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/services/journal"
+
+import {
+  "openlepus/model",
+}
+
+// Values
+pub async fn read(@model.JournalWriter) -> @model.JournalWindow?
+
+pub async fn watch(() -> Unit, ready? : () -> Unit) -> Unit
+
+// Errors
+
+// Types and methods
+type Writer
+pub fn Writer::Writer(@model.JournalWriter) -> Self
+pub fn Writer::failures(Self) -> Int32
+pub fn Writer::record(Self, @model.EventSubject, @model.EventKind, operation? : String?) -> Unit
+pub async fn Writer::serve(Self) -> Unit
+
+// Type aliases
+
+// Traits

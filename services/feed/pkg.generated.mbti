@@ -13,7 +13,7 @@ import {
 
 // Types and methods
 type Hub
-pub fn Hub::Hub(async () -> @model.SystemStatus, network? : async () -> @metrics.NetworkReading?, network_generation? : () -> UInt64, interval_ms? : Int32) -> Self
+pub fn Hub::Hub(async () -> @model.SystemStatus, network? : async () -> @metrics.NetworkReading?, network_generation? : () -> UInt64, history? : async () -> @model.Journal?, watch_history? : async (() -> Unit) -> Unit, interval_ms? : Int32) -> Self
 pub fn Hub::connect(Self) -> Subscription
 pub fn Hub::metrics(Self) -> @service.Metrics
 pub fn Hub::network_changed(Self) -> Unit

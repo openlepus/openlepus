@@ -164,7 +164,10 @@ let diagnostics_open : @signals.Signal[Bool] = @signals.signal(false)
 ///|
 fn bind_diagnostics() -> Unit {
   let checks = @ui.diagnostics()
-  on_toggle(@ui.Element::Diagnostics.id(), open => diagnostics_open.set(open))
+  on_toggle(@ui.Element::Diagnostics.id(), open => {
+    diagnostics_open.set(open)
+    show_activity(open)
+  })
   let findings = @signals.computed(() => {
     guard readings.sample.get()
       is Some({ network: Some(net), uptime_seconds: Some(now), .. }) else {

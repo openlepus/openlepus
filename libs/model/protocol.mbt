@@ -60,16 +60,31 @@ pub(all) enum Command {
   Subscribe(Array[Topic])
   Unsubscribe(Array[Topic])
   Refresh
+  WatchHistory(UInt64)
+  UnwatchHistory
+}
+
+///|
+/// Each producer owns its own window. One can remain readable during
+/// failure or replacement of the other.
+#derive(Eq, Debug, ToJson, FromJson)
+pub(all) struct Journal {
+  network : JournalWindow?
+  manager : JournalWindow?
 }
 
 ///|
 /// A snapshot covers the requested topics. An update carries only changes.
+/// History and independent progress echo the view ID. Neither consumes a
+/// state revision or gives a reader permission to enable network commands.
 #derive(Eq, Debug)
 pub(all) enum Frame {
   Snapshot(UInt64, Values)
   Update(UInt64, Values)
   Unavailable
   Heartbeat
+  History(UInt64, Journal?)
+  Progress(UInt64, Maintenance)
 }
 
 ///|

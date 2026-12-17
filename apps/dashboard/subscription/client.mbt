@@ -7,6 +7,8 @@ pub(all) enum Effect {
   Close
   SetTimer(Int32, Int32)
   Changed(@model.Values?)
+  History(@model.Journal?)
+  Progress(@model.Maintenance)
 }
 
 ///|
@@ -28,8 +30,13 @@ struct Client {
   mut retry_ms : Int32
   mut revision : UInt64
   mut sample : @model.Values?
+  mut outage : Bool
   mut refreshing : Bool
   mut switching : Bool
+  mut watching : Bool
+  mut watch_id : UInt64
+  mut watch_pending : Bool
+  mut history_disabled : Bool
 }
 
 ///|
@@ -43,8 +50,13 @@ pub fn Client::new(emit : (Effect) -> Unit) -> Client {
     retry_ms: 500,
     revision: 0UL,
     sample: None,
+    outage: false,
     refreshing: false,
     switching: false,
+    watching: false,
+    watch_id: 0UL,
+    watch_pending: false,
+    history_disabled: false,
   }
 }
 
@@ -59,13 +71,18 @@ fn Client::connect(self : Client) -> Unit {
   self.session += 1
   self.phase = Connecting
   self.revision = 0UL
+  self.outage = false
   self.switching = false
+  self.watch_pending = false
   self.arm(5000)
   (self.emit)(Open(self.session))
 }
 
 ///|
 fn Client::send(self : Client, cmd : @model.Command) -> Unit {
+  if cmd is WatchHistory(_) {
+    self.watch_pending = true
+  }
   (self.emit)(Send(cmd.encode()))
 }
 
@@ -113,6 +130,23 @@ pub fn Client::unsubscribe(self : Client, topics : Array[@model.Topic]) -> Unit 
     self.retry_ms = 500
     self.arm(0)
     (self.emit)(Close)
+    if self.watching {
+      (self.emit)(History(None))
+    }
+  }
+}
+
+///|
+/// Follow the page's existing connection. Reopening the view fences any
+/// reply to an earlier watch still in transit on that same connection.
+pub fn Client::watch_history(self : Client, open : Bool) -> Unit {
+  guard !self.history_disabled && self.watching != open else { return }
+  self.watching = open
+  if open {
+    self.watch_id += 1UL
+  }
+  if self.phase is Connected {
+    self.send(if open { WatchHistory(self.watch_id) } else { UnwatchHistory })
   }
 }
 
@@ -136,6 +170,9 @@ pub fn Client::opened(self : Client, id : Int32) -> Unit {
   self.phase = Connected
   self.arm(5000)
   self.send(Subscribe(self.topics))
+  if self.watching {
+    self.send(WatchHistory(self.watch_id))
+  }
 }
 
 ///|
@@ -147,7 +184,11 @@ fn Client::unavailable(self : Client) -> Unit {
 }
 
 ///|
-pub fn Client::disconnected(self : Client, id : Int32) -> Unit {
+pub fn Client::disconnected(
+  self : Client,
+  id : Int32,
+  invalid_command~ : Bool = false,
+) -> Unit {
   guard id == self.session &&
     (self.phase is Connecting || self.phase is Connected) else {
     return
@@ -155,6 +196,15 @@ pub fn Client::disconnected(self : Client, id : Int32) -> Unit {
   self.phase = Retrying
   (self.emit)(Close)
   self.unavailable()
+  if self.watching {
+    (self.emit)(History(None))
+  }
+  // An older slot may reject the optional watch. Reconnect to the regular
+  // topics and leave history unavailable until the page is reloaded.
+  if invalid_command && self.watch_pending {
+    self.history_disabled = true
+    self.watching = false
+  }
   self.arm(self.retry_ms)
   self.retry_ms = (self.retry_ms * 2).min(4000)
 }
@@ -198,12 +248,28 @@ pub fn Client::message(self : Client, id : Int32, text : String) -> Unit {
     _ => return self.disconnected(id)
   }
   match frame {
+    Progress(id, stage) =>
+      // Topic changes clear the delta baseline without ending an outage.
+      // Progress never restores that baseline or moves the status timeout.
+      if self.watching &&
+        self.watch_id == id &&
+        self.topics.contains(Maintenance) &&
+        self.outage {
+        self.watch_pending = false
+        (self.emit)(Progress(stage))
+      }
+    History(id, window) =>
+      if self.watching && self.watch_id == id {
+        self.watch_pending = false
+        (self.emit)(History(window))
+      }
     Heartbeat =>
       // Liveness is not a reply to an outstanding snapshot request.
       if self.sample is Some(_) && !self.refreshing {
         self.arm(5000)
       }
     Unavailable => {
+      self.outage = true
       self.arm(5000)
       self.unavailable()
     }
@@ -243,6 +309,7 @@ pub fn Client::message(self : Client, id : Int32, text : String) -> Unit {
         self.arm(5000)
       }
       self.retry_ms = 500
+      self.outage = false
       self.sample = Some(sample)
       (self.emit)(Changed(Some(sample)))
     }

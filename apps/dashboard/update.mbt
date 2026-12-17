@@ -39,9 +39,17 @@ fn bind_update() -> Unit {
     set_value(ResetText, "")
     attr(ResetForm, "data-state", "closed")
   })
-  @transfer.bind(@model.AdminAction::System(Install).path(), on_busy=busy => {
-    readings.uploading.set(busy)
-  })
+  let upload = Ref(0)
+  @transfer.bind(
+    @model.AdminAction::System(Install).path(),
+    on_busy=busy => {
+      if busy {
+        upload.val = begin_operation(System)
+      }
+      readings.uploading.set(busy)
+    },
+    on_receipt=id => ignore(link_operation(upload.val, id)),
+  )
   on_click(Accept, () => {
     submit(System(Confirm), "{}", (ok, msg) => {
       if !ok {
@@ -105,6 +113,23 @@ fn display_update(
 fn write_progress(id : String, percent : Int32) -> Unit = "browser" "writeProgress"
 
 ///|
+fn display_maintenance(
+  stage : @model.Maintenance,
+  fallback~ : Bool = false,
+) -> Unit {
+  text(Maintenance, locale.val.maintenance_text(stage))
+  write_progress(
+    @ui.FirmwareElement::WriteProgress.id(),
+    if stage is Writing(percent~) {
+      percent
+    } else {
+      -1
+    },
+  )
+  attr(Status, "data-progress", (fallback && stage != Idle).to_string())
+}
+
+///|
 fn bind_system_readings() -> Unit {
   ignore(
     readings.controls(access => (access.install, access.reset, access.accept), flags => {
@@ -117,15 +142,10 @@ fn bind_system_readings() -> Unit {
   )
   ignore(
     readings.observe(values => values.maintenance, stage => {
-      text(Maintenance, locale.val.maintenance_text(stage))
-      write_progress(
-        @ui.FirmwareElement::WriteProgress.id(),
-        if stage is Writing(percent~) {
-          percent
-        } else {
-          -1
-        },
-      )
+      display_maintenance(stage)
+      if operations.contains(System) {
+        render_operations()
+      }
     }),
   )
   ignore(

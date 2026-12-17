@@ -59,6 +59,23 @@ pub fn negotiate(header : String, cookie~ : String = "") -> Locale {
 /// Both the message and all its arguments are checked at the call site.
 #derive(Eq, Debug)
 pub(all) enum Message {
+  SendingAction
+  DeviceActivity
+  ActivityTitle
+  ActivityTime
+  ActivityUnavailable
+  ActivityEmpty
+  ActivityOld
+  ActivityReset
+  ActivityGap
+  ActivityFilter
+  ActivityAll
+  ActivityNetwork
+  ActivitySystem
+  ActivityMore
+  ActivitySubject(@model.EventSubject)
+  ActivityStep(@model.EventKind)
+  ActivityLevel(@model.Severity)
   Problem(@model.SettingsProblem)
   Notice(@model.WirelessNotice)
   Service(@model.NetworkService)
@@ -311,6 +328,120 @@ pub(all) enum Message {
 ///|
 fn Message::entry(self : Message) -> (String, (String, String)) {
   match self {
+    ActivitySubject(Service(service)) => Message::Service(service).entry()
+    SendingAction =>
+      ("sending_action", ("正在提交请求…", "Sending request…"))
+    DeviceActivity => ("device_activity", ("设备操作", "Device activity"))
+    ActivityTitle => ("activity_title", ("操作记录", "Activity"))
+    ActivityTime =>
+      (
+        "activity_time",
+        ("时间从设备启动时算起", "Times show uptime since boot"),
+      )
+    ActivityUnavailable =>
+      (
+        "activity_unavailable",
+        ("暂时无法读取记录", "Activity unavailable"),
+      )
+    ActivityEmpty =>
+      ("activity_empty", ("还没有相关记录", "No matching events yet"))
+    ActivityOld =>
+      (
+        "activity_old",
+        ("部分记录暂未更新", "Some events may be out of date"),
+      )
+    ActivityReset =>
+      (
+        "activity_reset",
+        ("记录已从新会话开始", "New activity session"),
+      )
+    ActivityGap =>
+      (
+        "activity_gap",
+        (
+          "部分记录已移出或缺失", "Some events have expired or are missing",
+        ),
+      )
+    ActivityFilter =>
+      ("activity_filter", ("筛选操作记录", "Filter activity"))
+    ActivityAll => ("activity_all", ("全部", "All"))
+    ActivityNetwork => ("activity_network", ("网络", "Network"))
+    ActivitySystem => ("activity_system", ("系统", "System"))
+    ActivityMore => ("activity_more", ("查看新记录", "Show new events"))
+    ActivitySubject(Wired) =>
+      ("activity_wired", ("有线设置", "Wired settings"))
+    ActivitySubject(Wireless) =>
+      ("activity_wifi", ("无线设置", "Wi-Fi settings"))
+    ActivitySubject(Update) =>
+      ("activity_update", ("系统升级", "System update"))
+    ActivitySubject(SystemConfirm) =>
+      ("activity_confirm", ("确认系统版本", "Version confirmation"))
+    ActivitySubject(Restart) =>
+      ("activity_restart", ("重启设备", "Device restart"))
+    ActivitySubject(Reset) =>
+      ("activity_reset_device", ("恢复出厂设置", "Factory reset"))
+    ActivityStep(Checking) =>
+      ("event_checking", ("正在检查请求", "Checking request"))
+    ActivityStep(Accepted) =>
+      ("event_queued", ("设备已接受请求", "Request accepted"))
+    ActivityStep(Rejected) =>
+      ("event_rejected", ("请求被拒绝", "Request rejected"))
+    ActivityStep(Applying) =>
+      ("event_applying", ("正在应用更改", "Applying changes"))
+    ActivityStep(TrialActive) =>
+      (
+        "event_trial",
+        (
+          "试用已生效，等待确认", "Trial active, awaiting confirmation",
+        ),
+      )
+    ActivityStep(Saving) => ("event_saving", ("正在保存", "Saving"))
+    ActivityStep(SaveFailed) =>
+      ("event_save_failed", ("保存失败", "Save failed"))
+    ActivityStep(DurabilityUnknown) =>
+      (
+        "event_sync",
+        ("尚未核实是否已写入存储", "Storage write unverified"),
+      )
+    ActivityStep(BootRecordSaved) =>
+      (
+        "event_boot_saved",
+        ("启动记录已写入并核实", "Boot record saved and verified"),
+      )
+    ActivityStep(Confirmed) =>
+      ("event_confirmed", ("已确认并保存", "Confirmed and saved"))
+    ActivityStep(RollingBack) =>
+      ("event_rollback", ("正在回退", "Rolling back"))
+    ActivityStep(RolledBack) =>
+      (
+        "event_restored",
+        ("已恢复之前的设置", "Previous settings restored"),
+      )
+    ActivityStep(Missing) =>
+      (
+        "event_missing",
+        ("未按预期运行", "Service not running as expected"),
+      )
+    ActivityStep(Repairing) =>
+      ("event_repair", ("正在尝试修复", "Attempting repair"))
+    ActivityStep(Recovered) =>
+      ("event_recovered", ("已核实恢复", "Recovery verified"))
+    ActivityStep(Unknown) =>
+      ("event_unknown", ("尚未核实结果", "Outcome unverified"))
+    ActivityStep(Receiving) =>
+      ("event_receiving", ("正在接收升级包", "Receiving update"))
+    ActivityStep(Verifying) =>
+      ("event_verifying", ("正在校验升级包", "Verifying update"))
+    ActivityStep(Writing) =>
+      ("event_writing", ("正在写入系统镜像", "Writing system image"))
+    ActivityStep(Failed) =>
+      ("event_failed", ("操作失败", "Operation failed"))
+    ActivityStep(Completed) => ("event_complete", ("已完成", "Completed"))
+    ActivityStep(Restarting) =>
+      ("event_restart", ("已请求重启", "Restart requested"))
+    ActivityLevel(Info) => ("level_info", ("信息", "Info"))
+    ActivityLevel(Warning) => ("level_warning", ("注意", "Warning"))
+    ActivityLevel(Error) => ("level_error", ("错误", "Error"))
     Diagnostics => ("diagnostics", ("网络诊断", "Network diagnostics"))
     WanAlert => ("wan_alert", ("请检查 WAN", "Check WAN"))
     DnsAlert => ("dns_alert", ("请检查 DNS", "Check DNS"))

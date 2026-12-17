@@ -11,7 +11,7 @@ import {
 
 // Types and methods
 type Client
-pub fn Client::disconnected(Self, Int32) -> Unit
+pub fn Client::disconnected(Self, Int32, invalid_command? : Bool) -> Unit
 pub fn Client::is_refreshing(Self) -> Bool
 pub fn Client::message(Self, Int32, String) -> Unit
 pub fn Client::new((Effect) -> Unit) -> Self
@@ -20,6 +20,7 @@ pub fn Client::refresh(Self) -> Unit
 pub fn Client::subscribe(Self, Array[@model.Topic]) -> Unit
 pub fn Client::timeout(Self, Int32) -> Unit
 pub fn Client::unsubscribe(Self, Array[@model.Topic]) -> Unit
+pub fn Client::watch_history(Self, Bool) -> Unit
 
 pub(all) enum Effect {
   Open(Int32)
@@ -27,6 +28,8 @@ pub(all) enum Effect {
   Close
   SetTimer(Int32, Int32)
   Changed(@model.Values?)
+  History(@model.Journal?)
+  Progress(@model.Maintenance)
 }
 
 // Type aliases

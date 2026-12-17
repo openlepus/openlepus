@@ -3,8 +3,8 @@ test "each network editor has distinct controls and targets its own service" {
   let seen : Map[String, Bool] = Map([])
   for
     (form, kind) in [
-      (@ui.wired_trial, @model.Wired),
-      (@ui.wireless_trial, @model.Wireless),
+      (@ui.wired_trial, @model.NetworkKind::Wired),
+      (@ui.wireless_trial, @model.NetworkKind::Wireless),
     ] {
     for
       id in [

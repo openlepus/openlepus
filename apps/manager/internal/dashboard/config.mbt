@@ -12,6 +12,7 @@ async fn reply(
   conn : @http.ServerConnection,
   code : Int32,
   key : @ui.Message,
+  operation~ : String? = None,
 ) -> Unit {
   let lang = locale(req)
   let headers : Map[@http.CaseInsensitiveString, String] = {
@@ -21,6 +22,9 @@ async fn reply(
     "Vary": "Cookie, Accept-Language",
     "X-OpenLepus-Code": key.code(),
     "X-OpenLepus-Params": @json.ToJson::to_json(key.params()).stringify(),
+  }
+  if operation is Some(id) {
+    headers["X-OpenLepus-Operation"] = id
   }
   if code == 405 {
     headers["Allow"] = "GET"
@@ -111,11 +115,23 @@ async fn configuration(
         (Wireless, Apply) => reply(req, conn, 400, WifiFormat)
       }
   }
-  let outcome = @router.configure(
-    change,
-    address=req.headers.get("X-Admin-Address"),
-    changed~,
+  let log = activity(
+    match kind {
+      Wired => Wired
+      Wireless => Wireless
+    },
   )
+  guard log.attempt(req, conn, SettingsFailed, () => {
+      @router.configure(
+        change,
+        address=req.headers.get("X-Admin-Address"),
+        operation=log.operation,
+        changed~,
+      )
+    })
+    is Some(outcome) else {
+    return
+  }
   let (status, key) : (Int32, @ui.Message) = match outcome {
     Busy => (409, SettingsBusy)
     ControllerUnavailable => (503, ControllerUnavailable)
@@ -135,5 +151,6 @@ async fn configuration(
         Switching(address=lan, seconds=@model.NETWORK_TRIAL_SECONDS.to_string()),
       )
   }
-  reply(req, conn, status, key)
+  log.record(if status == 202 { Accepted } else { Rejected })
+  reply(req, conn, status, key, operation=log.operation)
 }

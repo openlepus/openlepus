@@ -7,7 +7,7 @@ fn open_socket(
   id : Int32,
   opened : FuncRef[(Int32) -> Unit],
   received : FuncRef[(Int32, String) -> Unit],
-  closed : FuncRef[(Int32) -> Unit],
+  closed : FuncRef[(Int32, Bool) -> Unit],
 ) -> Unit = "browser" "open"
 
 ///|
@@ -58,12 +58,20 @@ fn apply(effect : @subscription.Effect) -> Unit {
         id,
         id => client().opened(id),
         (id, text) => client().message(id, text),
-        id => client().disconnected(id),
+        (id, invalid_command) => client().disconnected(id, invalid_command~),
       )
-    Close => close_socket()
+    Close => {
+      attr(Status, "data-progress", "false")
+      close_socket()
+    }
     Send(message) => send(message)
     SetTimer(token, ms) =>
       schedule("subscription", token, ms, t => client().timeout(t))
+    History(window) => receive_activity(window)
+    Progress(stage) =>
+      if has(Maintenance) {
+        display_maintenance(stage, fallback=true)
+      }
     Changed(sample) => {
       readings.publish(sample)
       if sample is Some(values) {
@@ -78,6 +86,7 @@ fn apply(effect : @subscription.Effect) -> Unit {
         }
         status("fresh", note)
       } else {
+        render_operations()
         chart.history.interrupt()
         traffic.history.interrupted = true
         if has_reading.val {
@@ -192,6 +201,7 @@ fn main {
       }
     })
   }
+  bind_activity()
   bind_controls()
   bind(() => client().unsubscribe(topics), () => {
     apply(Changed(None))

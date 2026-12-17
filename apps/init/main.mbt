@@ -228,7 +228,7 @@ fn supervise(boot : Boot, workers? : Workers) -> Unit {
   let mut owner : Service = Waiting(0L, INITIAL_DELAY_MS)
   let trial = @env.get_env_var("OPENLEPUS_TRY") == Some("1")
   let onboard = @env.get_env_var("OPENLEPUS_SLOT") is Some(_)
-  if onboard {
+  if onboard || boot.program is Router(_) {
     // One public tag for this boot. Every replacement manager inherits it.
     let session = proc_text(b"/proc/sys/kernel/random/uuid\x00")
       .trim()

@@ -59,6 +59,11 @@ async test "two local streams isolate topic changes, refresh and disconnect" {
       assert_eq(frame(a), Snapshot(1UL, host))
       b.send_text(@model.Command::Subscribe([Uptime]).encode())
       assert_eq(frame(b), Snapshot(1UL, time))
+      // The host has no router journal. This independent reply leaves
+      // both readers' selections and state revisions untouched.
+      a.send_text(@model.Command::WatchHistory(7UL).encode())
+      assert_eq(frame(a), History(7UL, None))
+      a.send_text(@model.Command::UnwatchHistory.encode())
       a.send_text(@model.Command::Subscribe([Uptime]).encode())
       assert_eq(
         frame(a),

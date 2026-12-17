@@ -22,7 +22,7 @@ pub async fn checkpoint() -> Unit
 
 pub async fn clear_wireless() -> Unit
 
-pub async fn configure(Change, address~ : String?, changed~ : () -> Unit) -> Outcome
+pub async fn configure(Change, address~ : String?, changed~ : () -> Unit, operation? : String?) -> Outcome
 
 pub async fn has_control() -> Bool
 
@@ -89,9 +89,10 @@ pub(all) enum Event {
 type Inbox[T]
 pub async fn[T] Inbox::claim(Self[T]) -> Bool
 pub async fn[T] Inbox::finish(Self[T]) -> Unit
+pub async fn[T] Inbox::finish_confirmation(Self[T]) -> Unit
 pub async fn[T] Inbox::pending(Self[T]) -> Bool
-pub async fn[T] Inbox::request(Self[T]) -> T?
-pub async fn[T] Inbox::take_confirmation(Self[T], String, Int32) -> Bool
+pub async fn[T] Inbox::read_confirmation(Self[T], String, Int32, operation? : (String?) -> Unit) -> Bool
+pub async fn[T] Inbox::request(Self[T], operation? : (String?) -> Unit) -> T?
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Outcome {

@@ -30,6 +30,7 @@ pub async fn execute(
   command : Command,
   address~ : String?,
   report~ : (@model.Maintenance) -> Unit,
+  record_saved~ : () -> Unit = () => (),
 ) -> Outcome {
   guard @router.slot() is Some(current) &&
     @fs.realpath("/proc/1/exe") == "/init" else {
@@ -78,6 +79,7 @@ pub async fn execute(
         let disk = UpdateDisk::open("/dev/vda")
         defer disk.close()
         disk.record(Confirmed, active)
+        record_saved()
         @router.publish(SystemConfirmed)
         Confirmed
       }
@@ -95,6 +97,7 @@ pub async fn execute(
         guard @router.has_control() else { return ControllerUnavailable }
         guard @router.storage_allows(None) else { return StorageUnavailable }
         disk.record(Trial, next)
+        record_saved()
         @router.restart()
         restarting = true
         report(Restarting)

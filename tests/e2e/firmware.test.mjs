@@ -54,7 +54,7 @@ function upgradeTrace(t) {
         socket.on("socketerror", () => record("socket error"));
         socket.on("framereceived", ({payload}) => {
           const frame = JSON.parse(payload);
-          const stage = frame.data?.["system.maintenance"];
+          const stage = frame.type === "progress" ? frame.stage : frame.data?.["system.maintenance"];
           if (frame.type === "unavailable") record("unavailable");
           if (["Receiving","Verifying","Restarting","Idle"].includes(stage)) record(stage);
           if (Array.isArray(stage) && stage[0] === "Writing" && Number.isInteger(stage[1]?.percent)) {

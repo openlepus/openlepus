@@ -58,7 +58,7 @@ fn responsive_rules() -> Array[Rule] {
       Style(".memory dl div:first-child", [PaddingBottom(Px(9))]),
       Style(".resources .trend", [BorderTop(DIVIDER)]),
       Style(".trend>.row", [FlexWrap("wrap")]),
-      Style(".period button", [
+      Style(".segments button", [
         MinWidth(Px(TOUCH)),
         Padding(Spacing([0, 9])),
         FontSize(Px(12)),
@@ -108,7 +108,7 @@ fn responsive_rules() -> Array[Rule] {
       Style(".brand", [FontSize(Px(16))]),
       Style("h1", [FontSize(Px(18))]),
       Style(".fields", [GridTemplateColumns("minmax(0,1fr)")]),
-      Style(".period button", [Padding(Spacing([0, 5]))]),
+      Style(".segments button", [Padding(Spacing([0, 5]))]),
       Style("#percent", [FontSize(Px(21))]),
       Style("#leases li>:nth-child(n+3)", [FontSize(Px(12))]),
       Style(".reading span", [FontSize(Px(12))]),

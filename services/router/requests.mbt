@@ -69,6 +69,11 @@ pub async fn[T] Inbox::pending(self : Inbox[T]) -> Bool {
 }
 
 ///|
+async fn[T] Inbox::confirming(self : Inbox[T]) -> Bool {
+  @fs.exists(self.confirmation)
+}
+
+///|
 /// An observation can arrive before the controller has removed its inbox.
 /// A published trial takes precedence over the original apply request.
 async fn[T] Inbox::queued(
@@ -76,7 +81,7 @@ async fn[T] Inbox::queued(
   deadline : Int32,
 ) -> @model.TrialAction? {
   if deadline > 0 {
-    if @fs.exists(self.confirmation) {
+    if self.confirming() {
       Some(Confirm)
     } else {
       None
@@ -89,20 +94,46 @@ async fn[T] Inbox::queued(
 }
 
 ///|
+/// Keep the optional correlation ID inside the same atomic private record.
+/// Legacy requests have no prefix. A tag never replaces either ownership
+/// check, and is never copied into durable settings or active status.
+fn tagged(body : String, operation : String?) -> String {
+  if operation is Some(id) && @model.journal_id_valid(id) {
+    id + "\n" + body
+  } else {
+    body
+  }
+}
+
+///|
+fn untagged(text : String) -> (String?, String) {
+  if text.split_once("\n") is Some((id, body)) &&
+    @model.journal_id_valid(id.to_owned()) {
+    (Some(id.to_owned()), body.to_owned())
+  } else {
+    (None, text)
+  }
+}
+
+///|
 async fn[T] Inbox::submit(
   self : Inbox[T],
   settings : T,
   generation : String,
+  operation~ : String? = None,
 ) -> Unit {
   replace(
     self.path,
-    generation + "\n" + (self.encode)(settings),
+    generation + "\n" + tagged((self.encode)(settings), operation),
     permission=0o600,
   )
 }
 
 ///|
-pub async fn[T] Inbox::request(self : Inbox[T]) -> T? {
+pub async fn[T] Inbox::request(
+  self : Inbox[T],
+  operation~ : (String?) -> Unit = _ => (),
+) -> T? {
   guard self.pending() else { return None }
   let request = @fs.read_text(self.path)
   guard request.split_once("\n") is Some((owner, body)) &&
@@ -110,13 +141,16 @@ pub async fn[T] Inbox::request(self : Inbox[T]) -> T? {
     self.finish()
     return None
   }
-  Some((self.decode)(body.to_owned())) catch {
+  let (id, payload) = untagged(body.to_owned())
+  let value = (self.decode)(payload) catch {
     _ => {
       // Never let a malformed record kill the controller or block later trials.
       self.finish()
-      None
+      return None
     }
   }
+  operation(id)
+  Some(value)
 }
 
 ///|
@@ -125,14 +159,27 @@ pub async fn[T] Inbox::finish(self : Inbox[T]) -> Unit {
 }
 
 ///|
-pub async fn[T] Inbox::take_confirmation(
+/// A valid request occupies its slot until the controller publishes the
+/// result. Invalid tokens cannot reserve a later trial or report an ID.
+pub async fn[T] Inbox::read_confirmation(
   self : Inbox[T],
   trial_id : String,
   deadline : Int32,
+  operation~ : (String?) -> Unit = _ => (),
 ) -> Bool {
-  guard @fs.exists(self.confirmation) else { return false }
+  guard self.confirming() else { return false }
   let token = @fs.read_text(self.confirmation)
+  let (id, payload) = untagged(token)
+  let ack = Some(@model.Confirmation::decode(payload)) catch { _ => None }
+  guard ack is Some(ack) && ack.matches(Some(trial_id), deadline) else {
+    self.finish_confirmation()
+    return false
+  }
+  operation(id)
+  true
+}
+
+///|
+pub async fn[T] Inbox::finish_confirmation(self : Inbox[T]) -> Unit {
   @fs.remove(self.confirmation)
-  let ack = @model.Confirmation::decode(token) catch { _ => return false }
-  ack.matches(Some(trial_id), deadline)
 }

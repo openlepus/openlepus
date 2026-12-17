@@ -22,8 +22,13 @@ async test "a malformed trial is discarded and cannot prevent a subsequent reque
     @fs.write_text(inbox.confirmation, ack.encode())
     assert_eq(inbox.queued(90), Some(Confirm))
     assert_eq(inbox.queued(0), None)
-    assert_eq(inbox.take_confirmation(id, 90), trial_id == id && deadline == 90)
-    assert_false(inbox.take_confirmation(id, 90))
+    let accepted = trial_id == id && deadline == 90
+    assert_eq(inbox.read_confirmation(id, 90), accepted)
+    assert_eq(inbox.confirming(), accepted)
+    if accepted {
+      inbox.finish_confirmation()
+    }
+    assert_false(inbox.read_confirmation(id, 90))
   }
 }
 
@@ -59,8 +64,79 @@ async test "a new radio owner drops stale work and rejects an old confirmation a
   let next = { ..first, trial_id: new_id(), }
   for body in ["30", first.encode(), next.encode()] {
     @fs.write_text(inbox.confirmation, body)
-    assert_eq(inbox.take_confirmation(next.trial_id, 30), body == next.encode())
+    let accepted = body == next.encode()
+    assert_eq(inbox.read_confirmation(next.trial_id, 30), accepted)
+    if accepted {
+      inbox.finish_confirmation()
+    }
   }
+}
+
+///|
+async test "only a matching private request can carry a correlation ID" {
+  let root = @fs.tmpdir(prefix="openlepus-operation")
+  defer @fs.remove(root, recursive=true)
+  let inbox = { ..wired, path: root + "/request", confirmation: root + "/ack", }
+  ignore(inbox.claim())
+  let id = new_id()
+  let trial_id = new_id()
+  let received : Array[String?] = []
+  let value = @model.Settings::initial()
+  inbox.submit(value, new_id(), operation=Some(id))
+  assert_eq(inbox.request(operation=op => received.push(op)), None)
+  inbox.submit(value, inbox.generation(), operation=Some(id))
+  assert_eq(inbox.request(operation=op => received.push(op)), Some(value))
+  inbox.finish()
+  let ack : @model.Confirmation = { trial_id, deadline: 60, }
+  for token in [id, trial_id] {
+    @fs.write_text(inbox.confirmation, tagged(ack.encode(), Some(id)))
+    assert_eq(
+      inbox.read_confirmation(token, 60, operation=op => received.push(op)),
+      token == trial_id,
+    )
+  }
+  assert_eq(inbox.queued(60), Some(Confirm))
+  inbox.finish_confirmation()
+  assert_eq(inbox.queued(60), None)
+  assert_eq(received, [Some(id), Some(id)])
+  assert_eq(tagged("{}", Some("private\nsetting")), "{}")
+  assert_eq(untagged("{}"), (None, "{}"))
+}
+
+///|
+async test "another browser cannot replace a queued or in-progress confirmation" {
+  let root = @fs.tmpdir(prefix="openlepus-confirm")
+  defer @fs.remove(root, recursive=true)
+  let inbox = { ..wired, path: root + "/request", confirmation: root + "/ack", }
+  let ack : @model.Confirmation = { trial_id: new_id(), deadline: 60, }
+  let first = new_id()
+  let retry = new_id()
+  let received : Array[String?] = []
+  async fn submit(id : String) -> Outcome {
+    inbox.with_confirmation_slot(() => {
+      replace(
+        inbox.confirmation,
+        tagged(ack.encode(), Some(id)),
+        permission=0o600,
+      )
+      Saving
+    })
+  }
+  async fn consume() -> Bool {
+    inbox.read_confirmation(ack.trial_id, 60, operation=op => received.push(op))
+  }
+  assert_eq(submit(first), Saving)
+  assert_eq(submit(retry), Busy)
+  assert_true(consume())
+  assert_eq(submit(retry), Busy)
+  assert_eq(untagged(@fs.read_text(inbox.confirmation)).0, Some(first))
+  // A published pre-rename failure permits an explicit retry.
+  inbox.finish_confirmation()
+  assert_false(consume())
+  assert_eq(submit(retry), Saving)
+  assert_true(consume())
+  inbox.finish_confirmation()
+  assert_eq(received, [Some(first), Some(retry)])
 }
 
 ///|

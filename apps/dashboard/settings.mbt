@@ -3,6 +3,8 @@ fn post(
   path : String,
   body : String,
   done : FuncRef[(Bool, String) -> Unit],
+  ticket : Int32,
+  linked : FuncRef[(Int32, String) -> Bool],
 ) -> Unit = "browser" "submit"
 
 ///|
@@ -11,7 +13,14 @@ fn submit(
   body : String,
   done : FuncRef[(Bool, String) -> Unit],
 ) -> Unit {
-  post(action.path(), body, done)
+  let editor : @ui.Editor = match action {
+    Configure(Wired, _) => Wired
+    Configure(Wireless, _) => Wireless
+    System(_) => System
+  }
+  post(action.path(), body, done, begin_operation(editor), (ticket, id) => {
+    link_operation(ticket, id)
+  })
 }
 
 ///|
@@ -245,4 +254,9 @@ fn set_editor(editor : @ui.Editor, open : Bool) -> Unit {
   }
   attr(Toggle(editor), "aria-expanded", open.to_string())
   text(ToggleLabel(editor), if open { tr(Collapse) } else { tr(Settings) })
+  // A pending reply still needs to settle its controls, even when collapsed.
+  if !open && operations.get(editor) is Some({ awaiting: false, .. }) {
+    operations.remove(editor)
+  }
+  watch_activity()
 }

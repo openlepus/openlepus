@@ -81,6 +81,181 @@ test "refresh uses the current session and coalesces until a full snapshot" {
 }
 
 ///|
+test "history cannot revive readings, move a deadline or satisfy a refresh" {
+  let events = []
+  let client = connected(events)
+  client.message(1, @model.Frame::Snapshot(1UL, initial).encode())
+  client.refresh()
+  let timer = client.timer
+  events.clear()
+  client.watch_history(true)
+  client.watch_history(true)
+  guard events is [Send(command)] else { fail("expected one watch") }
+  assert_eq(@model.decode_command(command), WatchHistory(1UL))
+  let journal : @model.Journal = {
+    manager: None,
+    network: Some({
+      writer: Network,
+      boot: "01234567-1234-4567-89ab-0123456789ab",
+      generation: "12345678-1234-4567-89ab-0123456789ab",
+      entries: [],
+      evicted: 0,
+      dropped: 0,
+      failures: 0,
+      stale: false,
+    }),
+  }
+  let history = @model.Frame::History(1UL, Some(journal)).encode()
+  client.message(1, history)
+  assert_true(events is [Send(_), History(Some(_))])
+  assert_true(client.is_refreshing())
+  assert_eq(client.timer, timer)
+  assert_eq(client.sample, Some(initial))
+  assert_eq(client.revision, 1UL)
+  client.message(1, @model.Frame::Unavailable.encode())
+  events.clear()
+  let deadline = client.timer
+  client.message(1, history)
+  assert_true(events is [History(Some(_))])
+  assert_eq(client.sample, None)
+  assert_eq(client.timer, deadline)
+  client.timeout(deadline)
+  assert_true(
+    events is [.., Close, Changed(None), History(None), SetTimer(_, 500)],
+  )
+}
+
+///|
+test "progress during an outage cannot establish a delta baseline or renew a refresh" {
+  let events = []
+  let client = Client::new(event => events.push(event))
+  client.subscribe([Uptime, Maintenance])
+  client.opened(1)
+  client.watch_history(true)
+  let sample = { ..delta, maintenance: Some(Idle), }
+  client.message(1, @model.Frame::Snapshot(1UL, sample).encode())
+  let progress = @model.Frame::Progress(1UL, Writing(percent=45)).encode()
+  events.clear()
+  client.message(1, progress)
+  assert_true(events.is_empty())
+  client.message(1, @model.Frame::Unavailable.encode())
+  client.refresh()
+  events.clear()
+  let timer = client.timer
+  client.message(1, progress)
+  assert_true(events is [Progress(Writing(percent~))] && percent == 45)
+  assert_true(client.is_refreshing())
+  assert_eq(client.sample, None)
+  assert_eq(client.revision, 1UL)
+  assert_eq(client.timer, timer)
+  client.message(1, @model.Frame::Update(2UL, delta).encode())
+  assert_true(
+    events is [.., Close, Changed(None), History(None), SetTimer(_, 500)],
+  )
+}
+
+///|
+test "only the current watch, session and maintenance topic accept progress" {
+  let events = []
+  let client = Client::new(event => events.push(event))
+  client.subscribe([Uptime])
+  client.opened(1)
+  client.watch_history(true)
+  let first = @model.Frame::Progress(1UL, Verifying).encode()
+  let second = @model.Frame::Progress(2UL, Verifying).encode()
+  client.message(1, @model.Frame::Unavailable.encode())
+  events.clear()
+  client.message(1, first)
+  assert_true(events.is_empty())
+  client.subscribe([Maintenance])
+  client.message(1, @model.Frame::Unavailable.encode())
+  client.subscribe([Memory])
+  client.watch_history(false)
+  events.clear()
+  client.message(1, first)
+  client.watch_history(true)
+  client.message(1, first)
+  client.message(1, second)
+  assert_true(events is [Send(_), Progress(Verifying)])
+  client.disconnected(1)
+  client.timeout(client.timer)
+  client.opened(2)
+  events.clear()
+  client.message(2, second)
+  assert_true(events.is_empty())
+  client.message(2, @model.Frame::Unavailable.encode())
+  events.clear()
+  client.message(1, second)
+  client.message(2, second)
+  assert_true(events is [Progress(Verifying)])
+}
+
+///|
+test "closing and reopening a history view rejects old windows across reconnects" {
+  let events = []
+  let client = connected(events)
+  client.watch_history(true)
+  events.clear()
+  client.watch_history(false)
+  client.message(1, @model.Frame::History(1UL, None).encode())
+  client.watch_history(true)
+  client.message(1, @model.Frame::History(1UL, None).encode())
+  guard events is [Send(cancel), Send(watch)] else { fail("unexpected change") }
+  assert_eq(@model.decode_command(cancel), UnwatchHistory)
+  assert_eq(@model.decode_command(watch), WatchHistory(2UL))
+  client.disconnected(1)
+  client.timeout(client.timer)
+  events.clear()
+  client.opened(2)
+  guard events is [SetTimer(_, _), Send(state), Send(restored)] else {
+    fail("missing selection on reconnect")
+  }
+  assert_eq(@model.decode_command(state), Subscribe([Hostname, Uptime, Memory]))
+  assert_eq(restored, watch)
+  events.clear()
+  let frame = @model.Frame::History(2UL, None).encode()
+  client.message(1, frame)
+  assert_true(events.is_empty())
+  client.message(2, frame)
+  client.message(2, @model.Frame::Snapshot(1UL, initial).encode())
+  assert_true(events is [History(None), SetTimer(_, _), Changed(Some(_))])
+}
+
+///|
+test "only the current session's rejected watch disables history for this page" {
+  let events = []
+  let client = connected(events)
+  client.watch_history(true)
+  client.message(1, @model.Frame::History(1UL, None).encode())
+  // An unavailable window still proves this session accepts the command.
+  client.disconnected(1, invalid_command=true)
+  client.timeout(client.timer)
+  events.clear()
+  client.opened(2)
+  client.disconnected(1, invalid_command=true)
+  guard events is [SetTimer(_, _), Send(_), Send(watch)] else {
+    fail("a stale close or an acknowledged watch suppressed the next watch")
+  }
+  assert_eq(@model.decode_command(watch), WatchHistory(1UL))
+  client.message(2, @model.Frame::Snapshot(1UL, initial).encode())
+  events.clear()
+  client.disconnected(2, invalid_command=true)
+  assert_true(events is [Close, Changed(None), History(None), SetTimer(_, 500)])
+  client.timeout(client.timer)
+  events.clear()
+  client.opened(3)
+  client.watch_history(false)
+  client.watch_history(true)
+  client.message(3, @model.Frame::History(1UL, None).encode())
+  guard events is [SetTimer(_, _), Send(cmd)] else {
+    fail("a rejected history watch must not disrupt readings again")
+  }
+  assert_eq(@model.decode_command(cmd), Subscribe([Hostname, Uptime, Memory]))
+  client.message(3, @model.Frame::Snapshot(1UL, initial).encode())
+  assert_eq(client.sample, Some(initial))
+}
+
+///|
 test "unavailable requires a new snapshot even if a baseline existed" {
   let events = []
   let client = connected(events)

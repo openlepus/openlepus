@@ -43,11 +43,33 @@ async fn update(
       Install(conn, length~)
     }
   }
-  let result = @firmware.execute(
-    command,
-    address=req.headers.get("X-Admin-Address"),
-    report~,
+  let log = activity(
+    match action {
+      Install => Update
+      Confirm => SystemConfirm
+      Restart => Restart
+      Reset => Reset
+    },
   )
+  guard log.attempt(req, conn, UpdateFailed, () => {
+      @firmware.execute(
+        command,
+        address=req.headers.get("X-Admin-Address"),
+        record_saved=() => log.record(BootRecordSaved),
+        report=stage => {
+          report(stage)
+          log.progress(stage)
+        },
+      )
+    })
+    is Some(result) else {
+    return
+  }
+  match result {
+    Restarting | Resetting => log.record(Restarting)
+    Confirmed => log.record(Confirmed)
+    _ => log.record(Rejected)
+  }
   let (status, key) : (Int32, @ui.Message) = match result {
     Busy => (409, Busy)
     ControllerUnavailable => (503, ControllerUnavailable)
@@ -61,5 +83,5 @@ async fn update(
     Restarting => (202, Restarting)
     Resetting => (202, Resetting)
   }
-  reply(req, conn, status, key)
+  reply(req, conn, status, key, operation=log.operation)
 }

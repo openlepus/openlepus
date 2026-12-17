@@ -351,6 +351,8 @@ A successful run reports zero failures and unchanged image hashes. Guest serial 
 
 The [system workflow](../.github/workflows/guest.yml) also offers `full_trials`, `clean_kernel` and `compare_qemu`. Comparison uses a second emulator on PATH and the same images in both runs. A clean build bypasses the kernel cache.
 
+The [activity interface cases](../tests/e2e/activity-ui.test.mjs) exercise delayed replies, a second operator, unavailable writers and local filtering on narrow screens. The [ARM64 history test](../tests/e2e/activity.test.mjs) compares live steps with storage faults, rollback and an independent process replacement observation. It also opens Diagnostics after a repair with no browser connected. [Web Rescue](../tests/e2e/recovery.mjs) exercises its separate pre-boot event stream during upload and reconnect.
+
 ## Router startup
 
 The [shared lab](../tests/e2e/router-lab.mjs) measures cold starts from router QEMU launch. The firmware upgrade test measures a warm start from the browser's restart request. Other lab tests start the warm timer at the serial reboot command. All elapsed times use one monotonic host clock in milliseconds. QEMU launch approximates power-on in emulation. It includes emulator setup. Warm starts include shutdown and reset.

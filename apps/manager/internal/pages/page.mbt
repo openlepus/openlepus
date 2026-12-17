@@ -200,7 +200,7 @@ fn Dashboard::period_selector(self : Dashboard) -> Html {
   let lang = self.lang
   el(
     Div,
-    attrs=[Class("period"), Role("group"), AriaLabel(lang.text(Period))],
+    attrs=[Class("segments"), Role("group"), AriaLabel(lang.text(Period))],
     self.periods.map(seconds => {
       el(
         Button,
