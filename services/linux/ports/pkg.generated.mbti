@@ -1,0 +1,19 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/services/linux/ports"
+
+// Values
+pub fn accepts_lan(StringView, String?) -> Bool
+
+pub fn accepts_wan(StringView, String?) -> Bool
+
+pub fn dns_worker(StringView, StringView, StringView, String?) -> Bool
+
+pub fn wired(StringView, StringView) -> Bool
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

@@ -1,4 +1,52 @@
 ///|
+test "a standalone wired image requires both workers with no service override" {
+  let profile = wired_services(None, dhcp=true, dns=true, reference=false)
+  assert_eq(profile, Some("native"))
+  let state = State("/run", profile~)
+  assert_true(state.native_dns() && state.leases.native)
+  assert_eq(state.leases.pidfile, "dhcp.pid")
+  for
+    (requested, dhcp, dns, reference) in [
+      (None, false, false, false),
+      (None, true, false, false),
+      (None, false, true, false),
+      (None, true, true, true),
+      (Some("native"), true, true, false),
+      (Some("split"), true, true, false),
+    ] {
+    try wired_services(requested, dhcp~, dns~, reference~) catch {
+      _ => ()
+    } noraise {
+      _ => fail("accepted a missing or conflicting provider")
+    }
+  }
+  assert_eq(wired_services(None, dhcp=false, dns=false, reference=true), None)
+  assert_eq(
+    wired_services(None, dhcp=true, dns=true, reference=false, board=true),
+    Some("native"),
+  )
+  for requested in [None, Some("native")] {
+    try
+      wired_services(
+        requested,
+        dhcp=false,
+        dns=false,
+        reference=true,
+        board=true,
+      )
+    catch {
+      _ => ()
+    } noraise {
+      _ => fail("reference image admitted on board ports")
+    }
+  }
+  assert_eq(
+    wired_services(Some("dns"), dhcp=false, dns=true, reference=true),
+    Some("dns"),
+  )
+}
+
+///|
 async test "a manager can reconstruct port roles and reservations independently of the radio" {
   let root = @fs.tmpdir(prefix="openlepus-ports")
   defer @fs.remove(root, recursive=true)

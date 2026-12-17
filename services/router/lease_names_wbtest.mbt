@@ -24,6 +24,13 @@ test "name authorization matches the active pool, provider, wired link and multi
     ] {
     let source = if command == dnsmasq_args { reference } else { native }
     assert_true(source.matches_worker(command, settings))
+    let board = command.replace_all(old="eth0", new="lan0")
+    assert_eq(
+      source.matches_worker(board, settings, uplink=Some("wan")),
+      command != dnsmasq_args,
+    )
+    assert_false(source.matches_worker(board, settings, uplink=Some("eth1")))
+    assert_false(source.matches_worker(command, settings, uplink=Some("wan")))
     assert_false(
       source.matches_worker(command, { ..settings, lan_prefix: 23, }),
     )

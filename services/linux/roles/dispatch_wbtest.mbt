@@ -214,7 +214,7 @@ test "shared profiles admit only the selected wired workers under their controll
   let provider = args => {
     select_entry(roles, args, get, () => Some(Single), provider=true)
   }
-  for (lan, wan) in [("eth0", "eth1"), ("eth1", "eth0")] {
+  for (lan, wan) in [("eth0", "eth1"), ("eth1", "eth0"), ("lan0", "wan")] {
     env["OPENLEPUS_LAN"] = lan
     env["OPENLEPUS_WAN"] = wan
     let dhcp = [
@@ -260,6 +260,9 @@ test "shared profiles admit only the selected wired workers under their controll
         assert_false(parent_matches(Single, entry, 1, ""))
       }
     }
+    env["OPENLEPUS_WAN"] = if wan == "wan" { "eth1" } else { "wan" }
+    assert_eq(provider(dhcp), None)
+    assert_eq(provider(dns), None)
   }
 }
 
@@ -359,6 +362,22 @@ test "provider callbacks keep the WAN event channel separate from worker launch"
   }
   env["interface"] = "eth0"
   assert_eq(provider([path, "bound"]), None)
+  for key in ["OPENLEPUS_WAN", "OPENLEPUS_WAN_INTERFACE", "interface"] {
+    env[key] = "wan"
+  }
+  assert_eq(provider([path, "bound"]), None)
+  env["OPENLEPUS_LAN"] = "lan0"
+  assert_eq(provider([path, "bound"]), Some((Single, Callback("bound"))))
+  let parent = [
+    "/bin/busybox", "udhcpc", "-f", "-p", "/run/wan.pid", "-i", "wan", "-s", path,
+    "",
+  ].join("\u0000")
+  assert_true(
+    parent_matches(Single, Callback("bound"), 40, parent, lan=Some("lan0")),
+  )
+  assert_false(
+    parent_matches(Single, Callback("bound"), 40, parent, lan=Some("eth0")),
+  )
 }
 
 ///|

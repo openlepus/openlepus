@@ -50,6 +50,8 @@ fn lease_event(
 ) -> LeaseEvent? {
   guard get(WAN_CLIENT_ID) is Some(id) &&
     get(WAN_INTERFACE) is Some(dev) &&
+    @ports.accepts_wan(dev, get("OPENLEPUS_LAN")) &&
+    (dev != "wan" || get("OPENLEPUS_WAN") == Some(dev)) &&
     get("interface") == Some(dev) else {
     return None
   }

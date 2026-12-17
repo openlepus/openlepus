@@ -1,6 +1,6 @@
 ///|
 test "the direct board accepts only a complete explicit mapping" {
-  for (wan, lan) in [("eth0", "eth1"), ("eth1", "eth0")] {
+  for (wan, lan) in [("eth0", "eth1"), ("eth1", "eth0"), ("wan", "lan0")] {
     let ports = wired_ports(Some(wan), Some(lan))
     assert_eq(ports.wan, wan)
     assert_eq(ports.lan, lan)
@@ -14,6 +14,10 @@ test "the direct board accepts only a complete explicit mapping" {
       (Some("eth2"), Some("eth0")),
       (Some("wlan0"), Some("eth1")),
       (Some("eth0"), Some("lo")),
+      (Some("wan"), Some("eth0")),
+      (Some("eth0"), Some("lan0")),
+      (Some("lan0"), Some("wan")),
+      (Some("wan"), Some("lan1")),
     ] {
     let rejected = try {
       ignore(wired_ports(wan, lan))
@@ -26,8 +30,20 @@ test "the direct board accepts only a complete explicit mapping" {
 }
 
 ///|
-test "only the firmware lab mounts a settings partition" {
-  let board = device_board()
+test "the R3 uses the dedicated microSD state partition" {
+  let board = device_board(wan=Some("wan"), lan=Some("lan0"))
+  assert_true(board.media is BpiR3Sd)
+  assert_eq(board.media.settings(), "/dev/mmcblk0p8")
+  let part = "DEVNAME=mmcblk0p8\nPARTN=8\n"
+  assert_true(state_partition(part + "PARTNAME=state\n"))
+  assert_false(state_partition(part + "PARTNAME=state-old\n"))
+  assert_false(state_partition("DEVNAME=mmcblk1p8\nPARTN=8\nPARTNAME=state\n"))
+  assert_false(state_partition("DEVNAME=mmcblk0p8\nPARTN=1\nPARTNAME=state\n"))
+}
+
+///|
+test "virt media keep independent direct and firmware settings paths" {
+  let board = device_board(wan=Some("eth1"), lan=Some("eth0"))
   assert_true(board.media is Direct)
   assert_eq(board.media.settings(), "/dev/vda")
   assert_true(board.radio is Absent)

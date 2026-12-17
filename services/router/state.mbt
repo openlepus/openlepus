@@ -84,8 +84,8 @@ fn Record::name(self : Record) -> String {
 ///|
 priv struct State {
   root : String
-  native_dns : Bool
-  leases : LeaseSource
+  mut profile : String?
+  mut leases : LeaseSource
   previous : Map[Record, String]
   observations : Map[Record, Event]
   mut writing : Bool
@@ -98,7 +98,7 @@ fn State::State(
 ) -> State {
   {
     root,
-    native_dns: profile is Some("native" | "dns"),
+    profile,
     leases: LeaseSource(profile),
     previous: {},
     observations: {},
@@ -108,6 +108,55 @@ fn State::State(
 
 ///|
 let live : State = State("/run")
+
+///|
+fn State::native_dns(self : State) -> Bool {
+  self.profile is Some("native" | "dns")
+}
+
+///|
+/// The device carries both workers. Only isolated comparison images
+/// include a reference daemon and can select a different service layout.
+fn wired_services(
+  requested : String?,
+  dhcp~ : Bool,
+  dns~ : Bool,
+  reference~ : Bool,
+  board~ : Bool = false,
+) -> String? raise {
+  if reference && !board {
+    guard requested is Some(_) || (!dhcp && !dns) else {
+      fail("ambiguous LAN service ownership")
+    }
+    return requested
+  }
+  guard !reference && dhcp && dns && requested is None else {
+    fail("expected both built-in LAN services and no profile override")
+  }
+  Some("native")
+}
+
+///|
+/// Resolve the direct wired image once per process, before starting any
+/// lease watchers or reporting health. Lab and installed boots keep their
+/// own launch contracts.
+pub async fn prepare_lan_services() -> String? {
+  let requested = @env.get_env_var("OPENLEPUS_SERVICES")
+  guard is_router() && @fs.exists("/network") else { return requested }
+  let profile = wired_services(
+    requested,
+    dhcp=@fs.exists("/usr/sbin/lepus-dhcp"),
+    dns=@fs.exists("/usr/sbin/lepus-dns"),
+    reference=@fs.exists("/usr/sbin/dnsmasq"),
+    board=@env.get_env_var("OPENLEPUS_WAN") == Some("wan") ||
+      @env.get_env_var("OPENLEPUS_LAN") == Some("lan0"),
+  )
+  if profile != live.profile {
+    live.profile = profile
+    live.leases = LeaseSource(profile)
+  }
+  profile
+}
 
 ///|
 fn State::path(self : State, record : Record) -> String {

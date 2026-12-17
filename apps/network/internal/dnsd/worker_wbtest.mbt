@@ -27,6 +27,34 @@ fn local_answer(plan : Config, name : Bytes, kind : Byte) -> Bytes raise {
 }
 
 ///|
+test "switch DNS requires board records and the exact WAN and LAN mapping" {
+  assert_true(
+    (Some(config(wireless(), Some("wlan0"), uplink=Some("wan"))) catch {
+      _ => None
+    })
+    is None,
+  )
+  let input = wired("board", "lease")
+  input[2] = "lan0"
+  input[6] = "wan"
+  let plan = config(input, Some("lan0"), uplink=Some("wan"))
+  assert_eq(plan.wan, "wan")
+  for
+    (role, wan, uplink) in [
+      ("lab", "wan", Some("wan")),
+      ("board", "eth1", Some("wan")),
+      ("board", "wan", Some("eth1")),
+      ("board", "wan", None),
+    ] {
+    input[4] = role
+    input[6] = wan
+    assert_true(
+      (Some(config(input, Some("lan0"), uplink~)) catch { _ => None }) is None,
+    )
+  }
+}
+
+///|
 test "the guest plan scopes the R4 marker and the lab-only origin by subnet" {
   let board = config(wired("board", "192.0.2.1"), Some("eth0"))
   assert_eq(board.pidfile, "/run/dns.pid")

@@ -33,16 +33,22 @@ fn upstream(value : StringView, listen : @socket.Addr) -> String raise {
 }
 
 ///|
-fn config(args : Array[String], lan : String?) -> Config raise {
+fn config(
+  args : Array[String],
+  lan : String?,
+  uplink~ : String? = None,
+) -> Config raise {
   guard args is [_, pid, dev, address, profile, source, wan] &&
     lan == Some(dev) &&
     profile is ("lab" | "board") else {
     fail("invalid DNS worker")
   }
   let (pidfile, marker) = match (pid, dev, wan) {
-    ("--pid-file=/run/dns.pid", "eth0", "eth1")
-    | ("--pid-file=/run/dns.pid", "eth1", "eth0") => ("/run/dns.pid", b"wired")
-    ("--pid-file=/run/wlan.pid", "wlan0", "-") if profile == "lab" &&
+    ("--pid-file=/run/dns.pid", _, _) if @ports.dns_worker(
+        wan, dev, profile, uplink,
+      ) => ("/run/dns.pid", b"wired")
+    ("--pid-file=/run/wlan.pid", "wlan0", "-") if uplink != Some("wan") &&
+      profile == "lab" &&
       source == "local" &&
       address == "10.43.0.1" => ("/run/wlan.pid", b"wireless")
     _ => fail("unexpected DNS interface")
@@ -135,12 +141,16 @@ async fn Config::publish_pid(self : Config) -> Unit {
 /// The controller checks process identity before acting on a PID file.
 pub async fn run(args : Array[String]) -> Unit {
   guard @env.get_env_var("OPENLEPUS_ROLE") == Some("router") &&
-    @env.get_env_var("OPENLEPUS_SERVICES") is Some("dns" | "native") &&
+    @router.prepare_lan_services() is Some("dns" | "native") &&
     @env.get_env_var("OPENLEPUS_SLOT") is None &&
     @fs.realpath("/proc/1/exe") == "/init" else {
     fail("expected isolated router")
   }
-  let plan = config(args, @env.get_env_var("OPENLEPUS_LAN"))
+  let plan = config(
+    args,
+    @env.get_env_var("OPENLEPUS_LAN"),
+    uplink=@env.get_env_var("OPENLEPUS_WAN"),
+  )
   let lock = plan.claim()
   defer lock.close()
   let (initial, alternate) = plan.snapshot(SERVERS)

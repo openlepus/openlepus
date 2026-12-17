@@ -1,6 +1,7 @@
 ///|
 priv enum BootMedia {
   Direct
+  BpiR3Sd
   Efi
   UBoot
 }
@@ -9,6 +10,7 @@ priv enum BootMedia {
 fn BootMedia::settings(self : BootMedia) -> String {
   match self {
     Direct => "/dev/vda"
+    BpiR3Sd => "/dev/mmcblk0p8"
     Efi | UBoot => "/dev/vda2"
   }
 }
@@ -52,32 +54,73 @@ priv struct Board {
 }
 
 ///|
-/// The direct virt board has exactly two Ethernet ports. The launcher
-/// assigns their roles explicitly. Never infer a LAN from a missing WAN.
-fn wired_ports(wan : String?, lan : String?) -> Wired raise {
-  guard wan is Some(wan) &&
-    lan is Some(lan) &&
-    (wan, lan) is (("eth0", "eth1") | ("eth1", "eth0")) else {
-    fail("expected distinct WAN and LAN on eth0 and eth1")
+/// Never infer a LAN from a missing WAN, even when its link is down.
+fn wired_ports(
+  wan : String?,
+  lan : String?,
+  profile~ : String? = None,
+) -> Wired raise {
+  guard wan is Some(wan) && lan is Some(lan) && @ports.wired(wan, lan) else {
+    fail("expected a supported WAN and LAN pair")
   }
-  { wan, lan, fixture: None, services: Listeners::new(Lan), }
+  { wan, lan, fixture: None, services: Listeners::new(Lan, option=profile), }
 }
 
 ///|
-fn device_board() -> Board {
+fn state_partition(uevent : String) -> Bool {
+  let lines = uevent.split("\n").to_array()
+  lines.contains("PARTNAME=state") &&
+  lines.contains("PARTN=8") &&
+  lines.contains("DEVNAME=mmcblk0p8")
+}
+
+///|
+/// MMC and DSA can both finish probing after /init. Wait for enumeration,
+/// never for carrier. A disconnected WAN must allow local management.
+async fn prepare_bpi_r3() -> Unit {
+  let tree = "/sys/firmware/devicetree/base"
+  guard @fs.read_text(tree + "/compatible").has_prefix("bananapi,bpi-r3\u0000") &&
+    @fs.exists(tree + "/soc/mmc@11230000/cap-sd-highspeed") else {
+    fail("BPI-R3 microSD device tree required")
+  }
+  let state = BootMedia::BpiR3Sd.settings()
+  let event = "/sys/class/block/mmcblk0p8/uevent"
+  @async.with_timeout(10000, () => {
+    while !@fs.exists(state) ||
+          !@fs.exists(event) ||
+          !@fs.exists("/sys/class/net/wan") ||
+          !@fs.exists("/sys/class/net/lan0") {
+      @async.sleep(50)
+    }
+  })
+  guard @fs.kind(state, follow_symlink=false) is BlockDevice &&
+    @fs.read_text("/sys/class/block/mmcblk0/device/type").trim() == "SD" &&
+    state_partition(@fs.read_text(event)) else {
+    fail("BPI-R3 state partition required")
+  }
+  println("BPI-R3 microSD state and switch ports ready")
+}
+
+///|
+fn device_board(
+  wan~ : String? = @env.get_env_var("OPENLEPUS_WAN"),
+  lan~ : String? = @env.get_env_var("OPENLEPUS_LAN"),
+) -> Board {
+  let media : BootMedia = if (wan, lan) is (Some("wan"), Some("lan0")) {
+    BpiR3Sd
+  } else {
+    Direct
+  }
   {
     ports: () => {
-      let ports = wired_ports(
-        @env.get_env_var("OPENLEPUS_WAN"),
-        @env.get_env_var("OPENLEPUS_LAN"),
-      )
+      let ports = wired_ports(wan, lan, profile=@router.prepare_lan_services())
       let interfaces = @fs.readdir("/sys/class/net")
       guard interfaces.contains(ports.wan) && interfaces.contains(ports.lan) else {
         fail("missing Ethernet port")
       }
       ports
     },
-    media: Direct,
+    media,
     radio: Absent,
     wired_window: @model.NETWORK_TRIAL_SECONDS,
     station_probe: None,

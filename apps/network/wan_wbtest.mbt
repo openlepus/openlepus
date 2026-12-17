@@ -14,6 +14,22 @@ fn wan_environment() -> Map[String, String] {
 }
 
 ///|
+test "a switch WAN callback requires the exact board port mapping" {
+  let env = wan_environment()
+  env[WAN_INTERFACE] = "wan"
+  env["interface"] = "wan"
+  let callback = () => lease_event("bound", key => env.get(key), 1UL)
+  env["OPENLEPUS_WAN"] = "wan"
+  assert_true(callback() is None)
+  env["OPENLEPUS_LAN"] = "eth0"
+  assert_true(callback() is None)
+  env["OPENLEPUS_LAN"] = "lan0"
+  assert_true(callback() is Some(Ack(_, ..)))
+  env["OPENLEPUS_WAN"] = "eth1"
+  assert_true(callback() is None)
+}
+
+///|
 test "the WAN process and callback identity exclude peer clients and a different identifier" {
   let env = wan_environment()
   assert_eq(env[WAN_CLIENT_ID], "010200000001ab")

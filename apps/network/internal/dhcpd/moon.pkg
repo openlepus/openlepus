@@ -14,4 +14,6 @@ import {
   "moonbitlang/core/string",
   "openlepus/model",
   "openlepus/model/service/dhcp",
+  "openlepus/services/linux/ports",
+  "openlepus/services/router",
 }

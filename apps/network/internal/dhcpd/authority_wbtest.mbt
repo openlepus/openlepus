@@ -1,13 +1,30 @@
 ///|
 fn radio_pool() -> @dhcp.Pool raise {
-  let (owner, dev, pool) = config([
+  let args = [
     "lepus-dhcp", "--pid-file=/run/wlan-dhcp.pid", "wlan0", "10.43.0.1", "255.255.255.0",
     "10.43.0.20", "10.43.0.80",
-  ])
+  ]
+  assert_true(
+    (Some(config(args, uplink=Some("wan"))) catch { _ => None }) is None,
+  )
+  let (owner, dev, pool) = config(args)
   assert_true(owner.scope == Radio)
   assert_eq(dev, "wlan0")
   assert_eq(pool.last - pool.first + 1U, radio.capacity.reinterpret_as_uint())
   pool
+}
+
+///|
+test "the switch listener requires its board uplink" {
+  let input = [
+    "lepus-dhcp", "--pid-file=/run/dhcp.pid", "lan0", "10.42.0.1", "255.255.255.0",
+    "10.42.0.100", "10.42.0.150",
+  ]
+  let (owner, dev, _) = config(input, uplink=Some("wan"))
+  assert_true(owner.scope == Lan && dev == "lan0")
+  for uplink in [None, Some("eth1"), Some("lan0")] {
+    assert_true((Some(config(input, uplink~)) catch { _ => None }) is None)
+  }
 }
 
 ///|
