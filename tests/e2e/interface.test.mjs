@@ -682,8 +682,17 @@ test("diagnosis and restart require fresh evidence from the device", async t => 
     assert(await page.locator("#diagnostics[open]").isVisible());
     assert.equal(await draft.inputValue(), "Unsubmitted");
     assert.deepEqual(requests, [{restart:session}]);
+    // A new controller observation can precede a second relay interruption.
+    // Keep the confirmed boot distinct from current connection health.
     interrupt();
-    await page.locator("#restart-result").waitFor({state:"hidden"});
+    await page.locator('#status[data-state="stale"]').waitFor({state:"attached"});
+    const observed = page.locator("#restart-result[data-state=observed]");
+    assert(await observed.isVisible());
+    assert(await restart.isDisabled());
+    resume();
+    await page.locator('#status[data-state="fresh"]').waitFor({state:"attached"});
+    assert(await observed.isVisible());
+    assert.deepEqual(requests, [{restart:session}]);
     network.boot_session = session;
     resume();
     await page.locator("#restart-result[data-state=new-boot]").waitFor();

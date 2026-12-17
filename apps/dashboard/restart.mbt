@@ -84,12 +84,9 @@ fn bind_restart() -> Unit {
         net.boot_session
       },
       (session, _) => {
-        guard session is Some(current) else {
-          if !readings.restarting.get() {
-            restart_result("idle", "")
-          }
-          return
-        }
+        // The relay can reconnect briefly and drop again during lease
+        // handoff. A gap changes connectivity, not the boot already seen.
+        guard session is Some(current) else { return }
         if observed_boot.val is Some(previous) && previous != current {
           if readings.restarting.get() {
             schedule("restart", 0, 0, _ => ())

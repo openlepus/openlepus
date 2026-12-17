@@ -412,19 +412,9 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
         ),
       )
     RestartObserved =>
-      (
-        "restart_observed",
-        (
-          "设备已重新启动，管理连接已恢复。", "Device restarted. Management is available again.",
-        ),
-      )
+      ("restart_observed", ("设备已重新启动。", "Device restarted."))
     NewBoot =>
-      (
-        "new_boot",
-        (
-          "检测到新的系统启动，管理连接已恢复。", "New boot detected. Management is available again.",
-        ),
-      )
+      ("new_boot", ("检测到新的系统启动。", "New boot detected."))
     RestartUnknown =>
       (
         "restart_unknown",
