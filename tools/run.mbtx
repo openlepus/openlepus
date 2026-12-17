@@ -5,14 +5,15 @@ import {
   "moonbitlang/core/async/process",
   "moonbitlang/core/env",
   "moonbitlang/core/async/stdio",
-  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/int",
+  "moonbitlang/core/json",
   "openlepus/moonsh@0.4.0" @sh,
   "moonbitlang/core/string",
 }
 ----
 
 ///|
-using @sh {type Plan, task}
+using @sh {type Plan, type Step, task}
 
 ///|
 let build_dir : String = @env.get_env_var("OPENLEPUS_BUILD_DIR")
@@ -59,58 +60,35 @@ fn machine(
   } else {
     None
   }
+  let (board, ram) = match efi_firmware {
+    Some(_) => ("virt,accel=tcg,acpi=off", "512M")
+    None => ("virt,accel=tcg", "256M")
+  }
+  let serial = if router { "stdio" } else { "null" }
   let args = [
-    "-machine",
-    if efi_firmware is Some(_) {
-      "virt,accel=tcg,acpi=off"
-    } else {
-      "virt,accel=tcg"
-    },
-    "-cpu",
-    "cortex-a57",
-    "-m",
-    if efi_firmware is Some(_) {
-      "512M"
-    } else {
-      "256M"
-    },
-    "-nodefaults",
-    "-no-user-config",
-    "-display",
-    "none",
-    "-monitor",
-    "none",
-    "-serial",
-    if router {
-      "stdio"
-    } else {
-      "null"
-    },
-    "-device",
-    "virtio-rng-device",
+    "-machine", board, "-cpu", "cortex-a57", "-m", ram, "-nodefaults", "-no-user-config",
+    "-display", "none", "-monitor", "none", "-serial", serial, "-device", "virtio-rng-device",
   ]
   if efi_firmware is Some(path) {
     args.append(["-bios", path])
   } else {
+    let initrd = match role {
+      Device => "wired/boot.cpio"
+      Router => "admin/router.cpio"
+      Upstream | Client => "lab.cpio"
+    }
+    let network = if role is Device {
+      " OPENLEPUS_WAN=eth1 OPENLEPUS_LAN=eth0 mac80211_hwsim.radios=0"
+    } else {
+      ""
+    }
     args.append([
       "-kernel",
       "\{build_dir}/kernel/out/arch/arm64/boot/Image",
       "-initrd",
-      if role is Device {
-        "\{build_dir}/wired/boot.cpio"
-      } else if router {
-        "\{build_dir}/admin/router.cpio"
-      } else {
-        "\{build_dir}/lab.cpio"
-      },
+      "\{build_dir}/\{initrd}",
       "-append",
-      "quiet console=ttyAMA0 rdinit=/init OPENLEPUS_ROLE=" +
-      name +
-      (if role is Device {
-        " OPENLEPUS_WAN=eth1 OPENLEPUS_LAN=eth0 mac80211_hwsim.radios=0"
-      } else {
-        ""
-      }),
+      "quiet console=ttyAMA0 rdinit=/init OPENLEPUS_ROLE=\{name}\{network}",
     ])
   }
   let server = if router { "on" } else { "off" }
@@ -270,7 +248,7 @@ fn profiles(
       })
       builds.push(
         ctx["\{name} probe=\{probe} metrics=\{metrics}"] <+
-          "moon run tools/efi.mbtx -- rescue \{args}",
+          "moon run tools/firmware.mbtx -- rescue \{args}",
       )
     }
   }
@@ -341,27 +319,22 @@ async test "only standalone Web Rescue builds the DHCP and DNS profiles" {
 }
 
 ///|
-fn guest_number(value : String, low : Int32, high : Int32) -> Int32? {
+fn decimal(value : String, low : Int32, high : Int32) -> Int32? {
   guard !value.is_empty() && value.iter().all(c => c is ('0'..<='9')) else {
     return None
   }
   let n = @string.parse_int(value, radix=10) catch { _ => return None }
-  if n >= low && n <= high {
-    Some(n)
-  } else {
-    None
-  }
+  guard n >= low && n <= high else { return None }
+  Some(n)
 }
 
 ///|
 async fn guest(args : ArrayView[String]) -> Plan {
   guard args.length() <= 2 &&
-    guest_number(args.get(0).unwrap_or("8787"), 1024, 65535) is Some(port) &&
-    guest_number(args.get(1).unwrap_or("512"), 128, 4096) is Some(ram) else {
-    @stdio.stderr.write(
-      @utf8.encode(
-        "Usage: moon run tools/run.mbtx -- guest [port (1024-65535) [RAM in MiB (128-4096)]]\n",
-      ),
+    decimal(args.get(0).unwrap_or("8787"), 1024, 65535) is Some(port) &&
+    decimal(args.get(1).unwrap_or("512"), 128, 4096) is Some(ram) else {
+    @stdio.stderr.text.write(
+      "Usage: moon run tools/run.mbtx -- guest [port (1024-65535) [RAM in MiB (128-4096)]]\n",
     )
     @env.exit(2)
   }
@@ -424,7 +397,7 @@ fn system_tests(dir : String, quick : Bool, compare : Bool) -> Plan raise {
   let manifest = dir + "/inputs"
   let record = task("Record guest inputs", () => {
     guard @fs.can_execute(pinned_qemu) else {
-      fail("Install the pinned emulator with moon run tools/host.mbtx -- qemu")
+      fail("Install the pinned emulator with moon run tools/build.mbtx -- qemu")
     }
     if compare && @sh.capture(baseline) == @sh.capture(pinned) {
       fail("Select a different baseline qemu-system-aarch64 on PATH")
@@ -470,6 +443,221 @@ fn system_tests(dir : String, quick : Bool, compare : Bool) -> Plan raise {
 }
 
 ///|
+#derive(Eq)
+struct Points {
+  hit : Int32
+  total : Int32
+}
+
+///|
+fn Points::percent(self : Points) -> String {
+  if self.total == 0 {
+    return "—"
+  }
+  let tenths = (self.hit.to_int64() * 1000 + self.total.to_int64() / 2) /
+    self.total.to_int64()
+  "\{tenths / 10}.\{tenths % 10}%"
+}
+
+///|
+fn parse_counts(counts : StringView) -> Points raise {
+  guard counts.split_once("/") is Some((hit, total)) else {
+    fail("Invalid MoonBit coverage counts")
+  }
+  let hit = @string.parse_int(hit, radix=10)
+  let total = @string.parse_int(total, radix=10)
+  guard hit >= 0 && hit <= total else {
+    fail("Invalid MoonBit coverage counts")
+  }
+  { hit, total, }
+}
+
+///|
+async fn module_root(source : StringView) -> String {
+  let mut dir = source
+  while dir.rev_split_once("/") is Some((parent, _)) {
+    if @fs.exists("\{parent}/moon.mod") {
+      return parent.to_owned()
+    }
+    dir = parent
+  }
+  fail("No module for \{source}")
+}
+
+///|
+/// full_summary includes fully covered files. The SDK has already merged the
+/// LLVM and Wasm-GC hits for each shared source file.
+async fn summarize(report : String, lines : Points) -> String {
+  let modules : Map[String, Points] = Map([])
+  guard report.trim().rev_split_once("\n") is Some((files, last)) &&
+    last.strip_prefix("Total: ") is Some(counts) else {
+    fail("Missing MoonBit coverage total")
+  }
+  let expected = parse_counts(counts)
+  let mut hit = 0
+  let mut total = 0
+  for line in files.split("\n") {
+    guard line.rev_split_once(": ") is Some((source, counts)) else {
+      fail("Invalid MoonBit coverage row")
+    }
+    let root = module_root(source)
+    let added = parse_counts(counts)
+    let previous = modules.get_or_default(root, { hit: 0, total: 0, })
+    modules[root] = {
+      hit: previous.hit + added.hit,
+      total: previous.total + added.total,
+    }
+    hit += added.hit
+    total += added.total
+  }
+  guard total > 0 && expected == { hit, total, } else {
+    fail("Missing or inconsistent MoonBit branch coverage")
+  }
+  let rows = [
+    "### MoonBit coverage",
+    "",
+    "Line coverage (Coveralls) · \{lines.percent()} (\{lines.hit}/\{lines.total})",
+    "",
+    "Branch coverage · \{expected.percent()} (\{hit}/\{total})",
+    "",
+    "| Workspace module | Covered / total branches | Branch coverage |",
+    "| --- | ---: | ---: |",
+  ]
+  let roots = modules.keys().to_array()
+  roots.sort()
+  for root in roots {
+    let points = modules[root]
+    rows.push(
+      "| `\{root}` | \{points.hit}/\{points.total} | \{points.percent()} |",
+    )
+  }
+  rows.push("")
+  rows.push(
+    "LLVM and Wasm-GC unit tests combined. Shared branches count once. Chrome and ARM64 system tests run separately.",
+  )
+  rows.join("\n") + "\n"
+}
+
+///|
+/// Coveralls represents lines without a coverage point as null.
+fn line_counts(report : Json) -> Points raise {
+  guard report is { "source_files": Array(files), .. } else {
+    fail("Missing Coveralls source files")
+  }
+  let mut hit = 0
+  let mut total = 0
+  for file in files {
+    guard file is { "coverage": Array(lines), .. } else {
+      fail("Missing Coveralls line counts")
+    }
+    for line in lines {
+      match line {
+        Null => continue
+        Number(n, ..) if n >= 0 => {
+          total += 1
+          if n > 0 {
+            hit += 1
+          }
+        }
+        _ => fail("Invalid Coveralls line count")
+      }
+    }
+  }
+  guard total > 0 else { fail("Empty Coveralls report") }
+  { hit, total, }
+}
+
+///|
+/// Without explicit inputs the SDK searches the whole checkout, including
+/// ignored directories that can contain other instrumented worktrees.
+async fn report_inputs(build : String) -> Array[String] {
+  let inputs = []
+  for target in ["llvm", "wasm-gc"] {
+    let before = inputs.length()
+    @fs.walk("\{build}/\{target}/debug/test", (dir, entries) => {
+      for name in entries {
+        if name.has_suffix(".trace.source") {
+          inputs.push("\{dir}/\{name}")
+        }
+      }
+    })
+    guard inputs.length() > before else {
+      fail("Missing \{target} coverage traces")
+    }
+  }
+  let traces = inputs.length()
+  for name in @fs.readdir(build) {
+    if name.has_prefix("moonbit_coverage_") && name.has_suffix(".txt") {
+      inputs.append(["--runtime-log", "\{build}/\{name}"])
+    }
+  }
+  guard inputs.length() > traces else { fail("Missing coverage logs") }
+  inputs
+}
+
+///|
+enum Coverage {
+  Html(String)
+  Summary
+  Upload
+}
+
+///|
+/// Trace paths and runtime logs exist only after both test targets finish.
+fn report(
+  sh : @sh.Context,
+  build : String,
+  output : Coverage,
+) -> async () -> Unit {
+  () => {
+    let inputs = report_inputs(build)
+    fn render(args : Array[String]) -> @process.Cmd raise {
+      sh.command("moon", ["coverage", "report", "-f", ..args, ..inputs])
+    }
+    if output is Upload {
+      render(["coveralls", "--send-to", "coveralls"]).run() |> ignore
+      return
+    }
+    // A row for every source file can exceed Moonsh's 64 KiB text limit.
+    let result = render(["full_summary"]).run(stdout=Collect)
+    let path = "\{build}/coveralls.json"
+    render(["coveralls", "-o", path]).run() |> ignore
+    let lines = line_counts(@json.parse(@fs.read_text(path)))
+    let summary = summarize(result.stdout_text(), lines)
+    println(summary)
+    if @env.get_env_var("GITHUB_STEP_SUMMARY") is Some(path) {
+      @fs.write_text(path, summary, append=true)
+    }
+    if output is Html(dir) {
+      render(["html", "-o", dir]).run() |> ignore
+      println("Open \{dir}/index.html for the per-file report.")
+    }
+  }
+}
+
+///|
+fn coverage(output : Coverage) -> Plan raise {
+  let sh = @sh.context()
+  let build = build_dir + "/coverage-tests"
+  let Step(write) = sh.stage("Report coverage")[report(sh, build, output)]
+  if output is Upload {
+    return write
+  }
+  let Step(clean) = sh.stage("Clean coverage data") <+
+    "moon coverage --target-dir \{build} clean"
+  let Step(tests) = sh.stage("Test with coverage") <+
+    "moon test --target-dir \{build} --target llvm,wasm-gc --enable-coverage --deny-warn"
+  clean + tests + write
+}
+
+///|
+let usage : String =
+  #|Usage: moon run tools/run.mbtx -- [--preview|--mermaid|--dot] [--jobs N] COMMAND
+  #|  demo | guest [port [MiB]] | wired [--device] [port]
+  #|  test [--quick|--compare] | probe linux|rescue|direct|recovery
+  #|  coverage [--ci|--upload]
+
+///|
 async fn pipeline(args : ArrayView[String], dir : String) -> Plan {
   match args {
     ["demo"] => {
@@ -487,27 +675,38 @@ async fn pipeline(args : ArrayView[String], dir : String) -> Plan {
     ["test", "--quick"] => system_tests(dir, true, false)
     ["test", "--compare"] => system_tests(dir, false, true)
     ["probe", target] => suite(target)
-    _ =>
-      fail(
-        "Usage: moon run tools/run.mbtx -- [--preview|--mermaid] demo | guest [port [MiB]] | wired [--device] [port] | test [--quick|--compare] | probe linux|rescue|direct|recovery",
-      )
+    ["coverage"] => coverage(Html(build_dir + "/coverage"))
+    ["coverage", "--ci"] => coverage(Summary)
+    ["coverage", "--upload"] => coverage(Upload)
+    _ => fail(usage)
   }
 }
 
 ///|
 async fn main {
-  let args = match @env.args() {
-    [_, "--preview", .. args] =>
-      return println(pipeline(args, "<tmp>").render(Tree))
-    [_, "--mermaid", .. args] =>
-      return println(pipeline(args, "<tmp>").render(Mermaid))
-    [_, .. args] => args
-    _ => fail("Missing program name")
+  let (format, args) = match @env.args()[1:] {
+    ["--help"] => return println(usage)
+    ["--preview", .. rest] => (Some(@sh.Tree), rest)
+    ["--mermaid", .. rest] => (Some(@sh.Mermaid), rest)
+    ["--dot", .. rest] => (Some(@sh.Dot), rest)
+    args => (None, args)
+  }
+  let (jobs, args) = match args {
+    ["--jobs", value, .. rest] => {
+      guard decimal(value, 1, @int.MAX_VALUE) is Some(n) else {
+        fail("--jobs must be a positive integer")
+      }
+      (n, rest)
+    }
+    args => (2, args)
+  }
+  if format is Some(format) {
+    return println(pipeline(args, "<tmp>").render(format))
   }
   let testing = args.get(0) == Some("test")
   let dir = if testing { @fs.tmpdir(prefix="openlepus-checks") } else { "" }
   defer (if testing { @fs.remove(dir, recursive=true) })
-  pipeline(args, dir).run() catch {
+  pipeline(args, dir).run(jobs~) catch {
     @sh.ActionFailed(_, cause) => raise cause
     e => raise e
   }
@@ -538,4 +737,92 @@ async test "system trials verify the same inputs before and after the run" {
     assert_true(checks[1].requires(checks[0]))
     assert_true(checks[1].requires(view.find("Forwarding")[0]))
   }
+}
+
+///|
+async test "coverage plans do not read traces or rerun tests for upload" {
+  for args in [["coverage"], ["coverage", "--ci"]] {
+    let view = pipeline(args, "").inspect()
+    let clean = view.find("Clean coverage data")[0]
+    let tests = view.find("Test with coverage")[0]
+    assert_true(tests.requires(clean))
+    assert_true(view.find("Report coverage")[0].requires(tests))
+  }
+  let upload = pipeline(["coverage", "--upload"], "").inspect()
+  assert_eq(upload.nodes().length(), 1)
+  assert_eq(upload.find("Report coverage").length(), 1)
+}
+
+///|
+async test "coverage weights branch points and includes fully covered files" {
+  // Standalone script tests run from tools/.
+  let lines = line_counts({
+    "source_files": [
+      { "name": "a.mbt", "coverage": [null, 0, 3, null] },
+      { "name": "b.mbt", "coverage": [0, 0] },
+    ],
+  })
+  let summary = summarize(
+    (
+      #|../libs/model/boot.mbt: 1/1
+      #|../libs/model/ui/card.mbt: 1/1
+      #|../libs/model/health.mbt: 0/0
+      #|../apps/dashboard/main.mbt: 0/1
+      #|Total: 2/3
+    ),
+    lines,
+  )
+  assert_true(summary.contains("Line coverage (Coveralls) · 25.0% (1/4)"))
+  assert_true(summary.contains("Branch coverage · 66.7% (2/3)"))
+  assert_true(summary.contains("`../libs/model` | 2/2 | 100.0%"))
+  assert_true(summary.contains("0/1 | 0.0%"))
+}
+
+///|
+async test "incomplete or invalid reports cannot produce a summary" {
+  for
+    report in [
+      "", "../libs/model/boot.mbt: 1/2", "../libs/model/boot.mbt: 0/0\nTotal: 0/0",
+      "../libs/model/boot.mbt: 2/1\nTotal: 2/1", "../libs/model/boot.mbt: 1/2\nTotal: 1/3",
+    ] {
+    let result = Some(summarize(report, { hit: 1, total: 1, })) catch {
+      _ => None
+    }
+    assert_true(result is None)
+  }
+  let invalid : Array[Json] = [
+    { "source_files": [] },
+    { "source_files": [{ "coverage": [null] }] },
+    { "source_files": [{ "coverage": [1, -1] }] },
+  ]
+  for report in invalid {
+    let result = Some(line_counts(report)) catch { _ => None }
+    assert_true(result is None)
+  }
+}
+
+///|
+async test "report inputs stay within the current coverage run" {
+  let root = @fs.tmpdir(prefix="openlepus-coverage")
+  defer @fs.remove(root, recursive=true)
+  let build = "\{root}/tests"
+  @fs.write_text("\{root}/moonbit_coverage_other.txt", "")
+  @fs.write_text("\{root}/other.trace.source", "")
+  for target in ["llvm", "wasm-gc"] {
+    let dir = "\{build}/\{target}/debug/test/model"
+    @fs.mkdir(dir, recursive=true)
+    @fs.write_text("\{dir}/model.trace.source", "")
+  }
+  let missing = Some(report_inputs(build)) catch { _ => None }
+  assert_true(missing is None)
+  @fs.write_text("\{build}/moonbit_coverage_current.txt", "")
+  assert_eq(report_inputs(build), [
+    "\{build}/llvm/debug/test/model/model.trace.source",
+    "\{build}/wasm-gc/debug/test/model/model.trace.source",
+    "--runtime-log",
+    "\{build}/moonbit_coverage_current.txt",
+  ])
+  @fs.remove("\{build}/wasm-gc/debug/test/model/model.trace.source")
+  let incomplete = Some(report_inputs(build)) catch { _ => None }
+  assert_true(incomplete is None)
 }

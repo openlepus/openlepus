@@ -101,25 +101,43 @@ test("build plans preserve paths and stop at a corrupt EFI cache entry", t => {
   const run = (name, ...args) => tool(name, args, {
     env: {...process.env, OPENLEPUS_BUILD_DIR:relative(process.cwd(), root)},
   });
+  const checked = new Set();
   for (const [name, ...target] of [
-    ["arm64", "guest"], ["run", "probe", "rescue"], ["run", "test", "--compare"],
-    ["host", "qemu"], ["image", "factory", "--direct"], ["efi", "rescue", "--direct"],
-    ["lepusfs", "disk"],
+    ["build", "arm64", "guest"], ["run", "probe", "rescue"], ["run", "test", "--compare"],
+    ["build", "qemu"], ["image", "factory", "--direct"], ["firmware", "rescue", "--direct"],
+    ["build", "board-check"], ["run", "coverage", "--ci"], ["lepusfs", "disk"],
+    ["lepusfs", "pack", "tests/lepusfs", root + "/preview.img"],
+    ["lepusfs", "check", "tests/lepusfs", root + "/preview.img", "--ranges"],
   ]) {
     const preview = run(name, "--preview", ...target);
     assert.equal(preview.status, 0, preview.stderr);
     assert(!preview.stdout.includes("openlepus build"));
+    if (checked.has(name)) continue;
+    checked.add(name);
+    const help = run(name, "--help");
+    assert.equal(help.status, 0, help.stderr);
+    assert(help.stdout.includes("tools/" + name + ".mbtx"));
+    const invalid = run(name, "--preview", "--jobs", "0", ...target);
+    assert.notEqual(invalid.status, 0);
+    assert.match(invalid.stderr, /--jobs.*positive integer/);
     const graph = run(name, "--mermaid", ...target);
     assert.equal(graph.status, 0, graph.stderr);
     assert.match(graph.stdout, /^flowchart LR/);
     assert(!graph.stdout.includes("openlepus build"));
+    const dot = run(name, "--dot", "--jobs", "1", ...target);
+    assert.equal(dot.status, 0, dot.stderr);
+    assert.match(dot.stdout, /^digraph /);
+    assert(!dot.stdout.includes("openlepus build"));
   }
-  assert.notEqual(run("efi", "http", root + "/absent.fd").status, 0);
+  const worked = run("lepusfs", "check", "--worked", root + "/worked.img");
+  assert.notEqual(worked.status, 0);
+  assert.match(worked.stderr, /Usage: moon run tools\/lepusfs\.mbtx/);
+  assert.notEqual(run("firmware", "http", root + "/absent.fd").status, 0);
   assert.deepEqual(readdirSync(root), []);
   mkdirSync(root + "/efi");
   const archive = root + "/efi/headers.deb";
   writeFileSync(archive, "corrupt");
-  const build = run("efi", "loader");
+  const build = run("firmware", "loader");
   assert.notEqual(build.status, 0);
   assert(build.stderr.includes("Checksum failed for " + archive), build.stderr);
   assert.match(build.stderr, /Verify EFI sources exited with status 1/);
@@ -158,7 +176,7 @@ test("Web Rescue test flags reject invalid or incompatible profiles before build
     ["0", "0", [], "0", "1"], ["0", "1", ["--recovery"], "1", "yes"],
     ["1", "0", [], "1", "1"], ["0", "0", ["--media-test"], "1", "1"],
   ]) {
-    const result = tool("efi", ["rescue", ...args], {
+    const result = tool("firmware", ["rescue", ...args], {
       env: {...process.env, OPENLEPUS_BUILD_DIR:dir, OPENLEPUS_RESCUE_PROBE:probe,
         OPENLEPUS_RESCUE_METRICS:metrics, OPENLEPUS_RESCUE_DHCP:dhcp,
         OPENLEPUS_RESCUE_DNS:dns},
@@ -271,7 +289,7 @@ test("downloads publish only verified bytes and recheck cache hits without the n
   const cached = root + "/cached file";
   const contents = "fixture\n";
   const digest = createHash("sha256").update(contents).digest("hex");
-  const run = () => tool("host", ["fetch", cached, digest, pathToFileURL(source).href]);
+  const run = () => tool("build", ["fetch", cached, digest, pathToFileURL(source).href]);
   writeFileSync(source, "corrupt");
   assert.equal(run().status, 1);
   assert.deepEqual(readdirSync(root), ["local source"]);

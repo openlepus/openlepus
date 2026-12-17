@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/../.."
-build_dir=$(moon run tools/host.mbtx -- root)
+build_dir=$(moon run tools/build.mbtx -- root)
 base=$build_dir
 bench=$PWD/tests/service-bench
 mode=${1:-counted}
@@ -26,7 +26,7 @@ cp "$bench/probe.c" "$tmp/src/"
   if [[ $mode == counted ]]; then
     patch -s --fuzz=0 -p1 < "$bench/wakeups.patch"
   fi
-  moon run tools/arm64.mbtx --target-dir "$tmp/tool" -- "$(command -v moon)" guest
+  moon run tools/build.mbtx --target-dir "$tmp/tool" -- arm64 guest
 )
 # Keep one common wired root. Copy the public standalone workers unchanged.
 archive="$base/kernel/out/usr/gen_init_cpio"

@@ -1,6 +1,6 @@
---- a/tools/arm64.mbtx
-+++ b/tools/arm64.mbtx
-@@ -213,6 +213,13 @@
+--- a/tools/build.mbtx
++++ b/tools/build.mbtx
+@@ -554,6 +554,13 @@
    let drivers : Plan = sh["Install native drivers"] <+
      "moon run tools/driver.mbtx --target llvm -- install \{tc.cc} \{tc.compiler}"
    let setup = sysroot(root) & drivers

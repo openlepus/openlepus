@@ -9,16 +9,16 @@ The paths below use the [default build directory](development.md#build-directory
 Install Clang, LLD, the LLVM tools including `llvm-ar` and `llvm-strip`, GNU Make, binutils, GNU cpio, GNU tar, xz, patch, bc, bison, flex, OpenSSL, libelf and OpenSSL development headers, e2fsprogs and a browser test environment. The [system workflow](../.github/workflows/guest.yml) uses LLVM 18 and lists the Ubuntu packages for the lab and firmware builds. First builds download source archives and target packages.
 
 ```sh
-moon run tools/host.mbtx -- qemu
-JOBS=6 moon run tools/host.mbtx -- kernel
-moon run tools/arm64.mbtx -- "$(command -v moon)" guest
+moon run tools/build.mbtx -- qemu
+JOBS=6 moon run tools/build.mbtx -- kernel
+moon run tools/build.mbtx -- arm64 guest
 moon run tools/image.mbtx -- lab
 npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
 ```
 
-- [QEMU setup](../tools/host.mbtx) checks the [package hashes](../tools/qemu.sha256) and installs the emulator under `_build/qemu/`. It leaves the system emulator in place.
-- The [kernel build](../tools/host.mbtx) checks the Linux archives and builds 6.18.67 with the [virtual board configuration](../platform/boards/virt/linux.config). Reduce `JOBS` on a small host.
-- The [cross build](../tools/arm64.mbtx) produces static ARM64 executables, a release Wasm-GC dashboard, [pre-rendered guest pages](../apps/manager/build_pages/) and `_build/kernel/initramfs.cpio`. A temporary copy of the SDK core uses the portable WebSocket handshake digest for static linking. The installed SDK stays unchanged.
+- [QEMU setup](../tools/build.mbtx) checks the [package hashes](../tools/qemu.sha256) and installs the emulator under `_build/qemu/`. It leaves the system emulator in place.
+- The [kernel build](../tools/build.mbtx) checks the Linux archives and builds 6.18.67 with the [virtual board configuration](../platform/boards/virt/linux.config). Reduce `JOBS` on a small host.
+- The [cross build](../tools/build.mbtx) produces static ARM64 executables, a release Wasm-GC dashboard, [pre-rendered guest pages](../apps/manager/build_pages/) and `_build/kernel/initramfs.cpio`. A temporary copy of the SDK core uses the portable WebSocket handshake digest for static linking. The installed SDK stays unchanged.
 - The [packager](../tools/image.mbtx) verifies the [target packages](../platform/linux/lab.sha256) and builds both router profiles and the peer archive. Each build replaces the two independent test identities and two-day certificates. Stop guests first, then rebuild any dependent [firmware images](firmware.md). Keep the entire build directory private.
 
 ## MoonBit in the Linux kernel
@@ -26,8 +26,8 @@ npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
 Run the optional [LepusFS experiment](../tools/lepusfs.mbtx) from the repository root with the [pinned SDK](development.md#moonbit-nightly), the kernel build tools above, `llvm-extract`, `llc` and `llvm-nm`. It builds a separate ARM64 kernel and initramfs under `$OPENLEPUS_BUILD_DIR/lepusfs/`. The guest has two virtual CPUs, 256 MiB of RAM, no disk and no network adapter.
 
 ```sh
-moon run tools/host.mbtx -- qemu
-build_dir=$(moon run tools/host.mbtx -- root)
+moon run tools/build.mbtx -- qemu
+build_dir=$(moon run tools/build.mbtx -- root)
 PATH="$build_dir/qemu/bin:$PATH" JOBS=7 moon run tools/lepusfs.mbtx
 ```
 
@@ -40,15 +40,15 @@ The runner checks the guest's `LEPUSFS PASS` and power-off messages in `lepusfs/
 
 Use the [same SDK and kernel tools](#moonbit-in-the-linux-kernel), `llvm-objcopy`, GNU coreutils, findutils, tar, `getfattr` from attr, XZ Utils and squashfs-tools. The host checks use XZ's machine-readable block listing. The tested versions are XZ Utils 5.8.4 and squashfs-tools 4.7.5.
 
-**P2.** Run the [writer](../tools/mklepusfs.mbtx) and [independent checker](../tools/check-lepusfs.mbtx) on a directory. Keep the output outside the source tree. The commands below pack the test sources as a small example.
+**P2.** Run the [writer](../tools/lepusfs.mbtx) and [independent checker](../tools/check-lepusfs.mbtx) on a directory. Keep the output outside the source tree. The commands below pack the test sources as a small example.
 
 ```sh
-build_dir=$(moon run tools/host.mbtx -- root)
+build_dir=$(moon run tools/build.mbtx -- root)
 mkdir -p "$build_dir"
-moon test tools/mklepusfs.mbtx --deny-warn
+moon test tools/lepusfs.mbtx --deny-warn
 moon test tools/check-lepusfs.mbtx --deny-warn
-moon run tools/mklepusfs.mbtx -- tests/lepusfs "$build_dir/example.lepusfs"
-moon run tools/check-lepusfs.mbtx -- tests/lepusfs "$build_dir/example.lepusfs" --ranges
+moon run tools/lepusfs.mbtx -- pack tests/lepusfs "$build_dir/example.lepusfs"
+moon run tools/lepusfs.mbtx -- check tests/lepusfs "$build_dir/example.lepusfs" --ranges
 ```
 
 The [fixed-block profile](lepusfs.md#fixed-block-baseline) preserves paths, modes, regular-file contents and symbolic links. UID, GID and timestamps are normalized to zero. Use an immutable staging directory on ordinary storage. The writer checks allocated sectors to reject sparse inputs, which can also reject files on compressed storage. Hard links, device nodes, set-ID files and extended attributes are outside this profile. Linux supplies device nodes through devtmpfs. The checker compares decoded bytes against the source and never writes paths taken from the image.
@@ -56,8 +56,8 @@ The [fixed-block profile](lepusfs.md#fixed-block-baseline) preserves paths, mode
 **P3.** Run the complete test from the repository root. It builds a separate Linux 6.18.67 kernel with both filesystems built in, no FUSE and no modules. No router disk, network adapter, elevated host privileges or installed firmware is needed.
 
 ```sh
-moon run tools/host.mbtx -- qemu
-build_dir=$(moon run tools/host.mbtx -- root)
+moon run tools/build.mbtx -- qemu
+build_dir=$(moon run tools/build.mbtx -- root)
 PATH="$build_dir/qemu/bin:$PATH" JOBS=7 moon run tools/lepusfs.mbtx -- disk
 ```
 
@@ -101,7 +101,7 @@ The [installed browser check](../tests/e2e/setup.test.mjs) starts each language 
 After [building the guests](#build-the-guests), start one ARM64 guest with a disposable settings disk. Leave `OPENLEPUS_EFI` and `OPENLEPUS_UBOOT` unset.
 
 ```sh
-build_dir=$(moon run tools/host.mbtx -- root)
+build_dir=$(moon run tools/build.mbtx -- root)
 export PATH="$build_dir/qemu/bin:$PATH"
 moon run tools/run.mbtx -- wired --device 9443
 ```
@@ -131,7 +131,7 @@ Before adapting this profile to a board, verify its exact revision, boot medium 
 Set the emulator path in the current shell. For a single guest with a read-only dashboard, run the following commands.
 
 ```sh
-build_dir=$(moon run tools/host.mbtx -- root)
+build_dir=$(moon run tools/build.mbtx -- root)
 export PATH="$build_dir/qemu/bin:$PATH"
 moon run tools/run.mbtx -- guest 8787 256
 ```
@@ -358,7 +358,7 @@ The [forwarding test](../tests/e2e/forwarding.test.mjs) starts two [fixed-addres
 After [building the guests](#build-the-guests), run the direct Linux check alone. For the complete U-Boot path, first build the [direct image and firmware](firmware.md#embedded-diagnostics-and-direct-upgrades).
 
 ```sh
-build_dir=$(moon run tools/host.mbtx -- root)
+build_dir=$(moon run tools/build.mbtx -- root)
 export PATH="$build_dir/qemu/bin:$PATH"
 node --test tests/e2e/forwarding.test.mjs
 OPENLEPUS_UBOOT="$build_dir/direct.bin" OPENLEPUS_BOOT_RUNS=20 \
@@ -403,4 +403,4 @@ On a normal cold boot and after a requested reboot, the dashboard must become li
 
 ## Physical board descriptions
 
-With a local kernel source tree and device tree tools installed, `moon run tools/board-check.mbtx` compiles and inspects device trees for OpenWrt One, Banana Pi BPI-R3 and BPI-R4. It reports missing or unresolved serial aliases. This checks descriptions only. It does not boot a board, access a physical device or produce a flashable image.
+With a local kernel source tree and device tree tools installed, `moon run tools/build.mbtx -- board-check` compiles and inspects device trees for OpenWrt One, Banana Pi BPI-R3 and BPI-R4. It reports missing or unresolved serial aliases. This checks descriptions only. It does not boot a board, access a physical device or produce a flashable image.

@@ -8,6 +8,7 @@ import {
   "moonbitlang/core/encoding/hex",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
+  "moonbitlang/core/string",
   "moonbitlang/core/test",
   "openlepus/moonsh@0.4.0" @sh,
 }
@@ -257,11 +258,17 @@ fn random_hex(bytes : Int32) -> String raise {
 }
 
 ///|
-async fn execute(mode : @sh.PlanFormat?, plan : Plan) -> Unit {
+enum Mode {
+  Inspect(@sh.PlanFormat)
+  Run(Int32)
+}
+
+///|
+async fn execute(mode : Mode, plan : Plan) -> Unit {
   match mode {
-    Some(format) => println(plan.render(format))
-    None =>
-      plan.run(jobs=4) catch {
+    Inspect(format) => println(plan.render(format))
+    Run(jobs) =>
+      plan.run(jobs~) catch {
         @sh.ActionFailed(_, cause) => raise cause
         e => raise e
       }
@@ -272,22 +279,22 @@ async fn execute(mode : @sh.PlanFormat?, plan : Plan) -> Unit {
 /// Inspect exactly the plan that will run. Never create a staging directory
 /// or touch an existing image when only the dependency graph was requested.
 async fn staged(
-  mode : @sh.PlanFormat?,
+  mode : Mode,
   out : String,
   build : (String) -> (Plan, Array[String]) raise,
   parent~ : String = out,
 ) -> Unit {
-  let stage = if mode is None {
+  let stage = if mode is Run(_) {
     parent + "/.image." + random_hex(16)
   } else {
     "<stage>"
   }
   let (pipeline, names) = build(stage)
   let undo : Array[(String, String)] = []
-  if mode is None {
+  if mode is Run(_) {
     @async.protect_from_cancel(() => @fs.mkdir(stage, permission=0o700))
   }
-  defer (if mode is None && undo.is_empty() {
+  defer (if mode is Run(_) && undo.is_empty() {
     @fs.remove(stage, recursive=true)
   })
   execute(
@@ -513,7 +520,7 @@ fn packages(build : String, work : String, lines : Array[String]) -> Plan raise 
   }
   guard !args.is_empty() else { fail("Empty lab package manifest") }
   let Step(fetch) = sh["Fetch lab packages"] <+
-    "moon run tools/host.mbtx -- fetch \{args}"
+    "moon run tools/build.mbtx -- fetch \{args}"
   fetch + @sh.seq(extract)
 }
 
@@ -673,7 +680,7 @@ fn partitions(work : String, direct : Bool) -> Plan raise {
   // path (which can contain spaces or pipes) to that parser.
   let esp = sh.at(work)
   @sh.seq([
-    sh["Build EFI loader"] <+ "moon run tools/efi.mbtx -- loader",
+    sh["Build EFI loader"] <+ "moon run tools/firmware.mbtx -- loader",
     esp["Allocate ESP"] <+ "truncate -s 16M esp",
     esp["Format ESP"] <+ "mformat -i esp ::",
     esp["Prepare boot directory"] <+ "mmd -i esp ::EFI ::EFI/BOOT",
@@ -808,17 +815,37 @@ fn factory_pipeline(
 }
 
 ///|
+let usage : String =
+  #|Usage: moon run tools/image.mbtx -- [--preview|--mermaid|--dot] [--jobs N] COMMAND
+  #|  lab | factory --direct|--efi | update VERSION --direct|--efi [--pad-test]
+  #|  identity PATH U-Boot|EFI|Lab|Wired | provision SOURCE OUTPUT
+  #|  sign KERNEL ARCHIVE VERSION OUTPUT WORK --direct|--efi
+
+///|
 async fn main {
   let dir = @env.get_env_var("OPENLEPUS_BUILD_DIR")
     .filter(p => !p.is_empty())
     .unwrap_or("_build")
-  let (mode, args) = match @env.args()[1:] {
+  let (format, args) = match @env.args()[1:] {
+    ["--help"] => return println(usage)
     ["--preview", .. args] => (Some(@sh.Tree), args)
     ["--mermaid", .. args] => (Some(@sh.Mermaid), args)
+    ["--dot", .. args] => (Some(@sh.Dot), args)
     args => (None, args)
   }
+  let (jobs, args) = match args {
+    ["--jobs", value, .. args] => {
+      let jobs = @string.parse_int(value, radix=10) catch { _ => 0 }
+      guard jobs > 0 && value.iter().all(c => c is ('0'..<='9')) else {
+        fail("--jobs must be a positive integer")
+      }
+      (jobs, args)
+    }
+    _ => (4, args)
+  }
+  let mode : Mode = if format is Some(f) { Inspect(f) } else { Run(jobs) }
   async fn root(create : String?) -> String {
-    if mode is Some(_) {
+    if mode is Inspect(_) {
       return "<build>"
     }
     if create is Some(subdir) {
@@ -880,7 +907,7 @@ async fn main {
       let dst = if direct { "/direct" } else { "/efi" }
       let build = root(Some(dst))
       let out = build + dst
-      let create_key = mode is Some(_) || !@fs.exists(out + "/signing.pem")
+      let create_key = mode is Inspect(_) || !@fs.exists(out + "/signing.pem")
       staged(mode, out, work => {
         factory_pipeline(build, out, work, direct, create_key)
       })
@@ -902,10 +929,7 @@ async fn main {
         (pipeline, bundles(version, direct))
       })
     }
-    _ =>
-      fail(
-        "Expected [--mermaid|--preview] lab, factory --direct|--efi, update VERSION --direct|--efi [--pad-test], identity PATH U-Boot|EFI|Lab|Wired, provision SOURCE OUTPUT or sign KERNEL ARCHIVE VERSION OUTPUT WORK --direct|--efi",
-      )
+    _ => fail(usage)
   }
 }
 
@@ -966,13 +990,15 @@ async test "failed publication restores the old card, disk and provisioning link
     (prepare, ["admin", "provision", "factory.olst", "factory.img"])
   }
   ignore(
-    @test.expect_error_async(() => staged(None, dir, work => stage(work, true))),
+    @test.expect_error_async(() => {
+      staged(Run(1), dir, work => stage(work, true))
+    }),
   )
   assert_eq(@fs.read_text(dir + "/admin/setup.html"), "old")
   assert_eq(@fs.read_text(dir + "/factory.img"), "old")
   assert_true(@fs.kind(dir + "/provision", follow_symlink=false) is SymLink)
   assert_eq(@fs.readdir(dir, include_hidden=true).length(), 3)
-  staged(None, dir, work => stage(work, false))
+  staged(Run(4), dir, work => stage(work, false))
   assert_eq(@fs.read_text(dir + "/admin/setup.html"), "new")
   assert_eq(@fs.read_text(dir + "/factory.img"), "new")
   assert_true(@fs.kind(dir + "/provision") is Directory)

@@ -12,7 +12,7 @@ These experiments target disposable QEMU ARM64 `virt` disks with 512-byte sector
 
 The [image builder](../tools/image.mbtx) creates a device identity, calibration data and a public update key outside the system slots. Each factory build creates a new device identity and a separate [private setup card](testing.md#private-setup-card). Give just that card to the owner offline. The device name and certificate fingerprint identify the matching router. Keep the original card for upgrades and factory resets. If you provision another image, keep its new card with that instance. Signing keys, lab credentials, provisioned firmware and factory images stay in the [build directory](development.md#build-directory). Do not share them or attach them to bug reports.
 
-The [EFI loader](../tools/efi.mbtx) extracts the heap-free MoonBit boot routine and its callees with `llvm-extract` and emits ARM64 code with `llc`. The [Rescue build](../tools/efi.mbtx) takes the ARM64 COFF object from each MoonBit library and links it with the freestanding [runtime adapter](../platform/efi/rescue/runtime.c). With the pinned SDK, the generated `main` initializes managed values before the adapter calls `openlepus_main`. The HTTP probe, media tests and Rescue exercise this entry on the emulated board.
+The [EFI loader](../tools/firmware.mbtx) extracts the heap-free MoonBit boot routine and its callees with `llvm-extract` and emits ARM64 code with `llc`. The [Rescue build](../tools/firmware.mbtx) takes the ARM64 COFF object from each MoonBit library and links it with the freestanding [runtime adapter](../platform/efi/rescue/runtime.c). With the pinned SDK, the generated `main` initializes managed values before the adapter calls `openlepus_main`. The HTTP probe, media tests and Rescue exercise this entry on the emulated board.
 
 ## Boot and update rules
 
@@ -41,7 +41,7 @@ The direct layout uses the `OLRCvirt-a64` marker. Unsupported media must be recr
 
 Before `booti`, the [U-Boot sequence](../platform/uboot/ab.env) verifies SHA-256 over the entire kernel and padded initramfs on every attempt. A mismatch rejects the slot. The [fallback tests](../tests/e2e/fallback.test.mjs) check the reported digests against independently hashed damaged data, including a change to the final archive byte.
 
-The [pinned U-Boot](../tools/uboot.sha256) enables ARMv8 crypto but routes `hash -v` through Mbed TLS. Its compact C loop bypasses the existing ARMv8 transform. The [direct and recovery builds](../tools/efi.mbtx) use a [block adapter](../platform/uboot/sha256.patch) to select the transform when the CPU advertises SHA2. Other CPUs use the unrolled C loop. Mbed TLS keeps the byte count, handles partial blocks and finalizes the digest in both cases.
+The [pinned U-Boot](../tools/uboot.sha256) enables ARMv8 crypto but routes `hash -v` through Mbed TLS. Its compact C loop bypasses the existing ARMv8 transform. The [direct and recovery builds](../tools/firmware.mbtx) use a [block adapter](../platform/uboot/sha256.patch) to select the transform when the CPU advertises SHA2. Other CPUs use the unrolled C loop. Mbed TLS keeps the byte count, handles partial blocks and finalizes the digest in both cases.
 
 Use the [forwarding test](testing.md#first-forwarded-round-trip) for end-to-end timing. Add the two read-to-verified intervals **within each boot** before computing percentiles. The [ARM64 boot hashes workflow](../.github/workflows/sha256.yml) isolates computation by running each [test binary](../tests/sha256/measure.c) natively and under QEMU user mode on the same ARM64 runner. It checks synthetic inputs against OpenSSL outside the timed region. This comparison excludes storage and firmware startup. The emulation ratio depends on the host, emulator and implementation. Measure a physical board separately.
 
@@ -56,11 +56,11 @@ U-Boot's own build uses Python 3 and its development headers. Firmware also need
 For repeated builds with ccache installed, set `OPENLEPUS_UBOOT_CCACHE` to an absolute directory dedicated to U-Boot C objects. Leave it unset to build without ccache. Each build links the current EFI payload.
 
 ```sh
-build_dir=$(moon run tools/host.mbtx -- root)
+build_dir=$(moon run tools/build.mbtx -- root)
 export PATH="$build_dir/qemu/bin:$PATH"
-moon run tools/efi.mbtx -- rescue
+moon run tools/firmware.mbtx -- rescue
 node --test tests/e2e/rescue.test.mjs
-moon run tools/efi.mbtx -- rescue --direct
+moon run tools/firmware.mbtx -- rescue --direct
 moon run tools/image.mbtx -- factory --direct
 moon run tools/image.mbtx -- update test-2 --direct
 OPENLEPUS_UBOOT="$build_dir/direct.bin" node --test tests/e2e/rescue.test.mjs
@@ -77,9 +77,9 @@ The [firmware tests](../tests/e2e/firmware.test.mjs) check confirmation after re
 Keep the direct image and packages from the preceding section.
 
 ```sh
-moon run tools/efi.mbtx -- rescue --media-test
+moon run tools/firmware.mbtx -- rescue --media-test
 node --test tests/e2e/media.test.mjs
-moon run tools/efi.mbtx -- rescue --recovery
+moon run tools/firmware.mbtx -- rescue --recovery
 moon run tools/image.mbtx -- update test-2 --direct --pad-test
 OPENLEPUS_UBOOT="$build_dir/recovery.bin" OPENLEPUS_BROWSER_INSTALL=1 OPENLEPUS_UPDATE=1 \
   node --test tests/e2e/firmware.test.mjs
@@ -111,8 +111,8 @@ Set `firmware` to the ARM64 EDK II image on your host. The Ubuntu workflow uses 
 
 ```sh
 firmware=/usr/share/qemu/edk2-aarch64-code.fd
-moon run tools/efi.mbtx -- http "$firmware"
-moon run tools/efi.mbtx -- dns "$firmware"
+moon run tools/firmware.mbtx -- http "$firmware"
+moon run tools/firmware.mbtx -- dns "$firmware"
 moon run tools/image.mbtx -- factory --efi
 moon run tools/image.mbtx -- update test-2 --efi
 OPENLEPUS_EFI="$firmware" OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 \
