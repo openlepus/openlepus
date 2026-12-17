@@ -40,6 +40,9 @@ function upgradeTrace(mark) {
       if (line === "update: first block durable") mark("first-block-durable");
       if (line === "init: unconfirmed trial expired") mark("trial-expired");
       if (line.startsWith("reboot: Restarting")) mark("reboot");
+      if (line === "lwIP assertion") mark("lwip-assertion");
+      if (line === "SNP TX timeout") mark("snp-tx-timeout");
+      if (line === "OpenLepus Rescue: fatal error") mark("rescue-fatal");
     },
     observePage(page) {
       page.on("response", response => {

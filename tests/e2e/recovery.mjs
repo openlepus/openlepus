@@ -4,7 +4,7 @@ import { open, readFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { chromium } from "playwright-core";
 import { buildPath } from "./artifacts.mjs";
-import { traceSteps } from "./trace-steps.mjs";
+import { testLogLevel, traceSteps } from "./trace-steps.mjs";
 
 // The uploader can be in the background while the other page watches the
 // device. Capture the next XHR before clicking and wait for loadend directly.
@@ -106,6 +106,11 @@ async function runRecovery(t, router, port, image, repair, mark) {
     });
     page.on("response", response => {
       if (response.url() === origin + operation) mark("upload-http", response.status());
+      if (response.request().isNavigationRequest()) mark("document-http", response.status());
+    });
+    page.on("requestfinished", request => {
+      if (request.url() === origin + operation) mark("upload-finished");
+      if (request.isNavigationRequest()) mark("document-finished");
     });
     page.on("requestfailed",request => {
       if (request.resourceType() === "eventsource") return;
@@ -119,7 +124,10 @@ async function runRecovery(t, router, port, image, repair, mark) {
     });
     let external = 0;
     await page.route("**/*",route => {
-      if (new URL(route.request().url()).origin===origin) return route.continue();
+      if (new URL(route.request().url()).origin===origin) {
+        if (route.request().isNavigationRequest()) mark("document-routed");
+        return route.continue();
+      }
       external++;
       return route.abort();
     });
@@ -196,6 +204,22 @@ async function runRecovery(t, router, port, image, repair, mark) {
     };
     const control = await region(4096,1024);
     const observer = await browser.newPage();
+    // This page stays connected while the first page navigates. Count
+    // events only. Do not retain the event bodies or change the feed.
+    const tracing = testLogLevel() !== "off";
+    let events = 0, lastEvent;
+    if (tracing) {
+      try {
+        const session = await observer.context().newCDPSession(observer);
+        await session.send("Network.enable");
+        session.on("Network.eventSourceMessageReceived", () => {
+          events++;
+          lastEvent = performance.now();
+        });
+      } catch {
+        mark("observer-no-trace");
+      }
+    }
     // A lost asset during startup must not strand a headless device. The
     // next status event retries the module while the form stays disabled.
     let transferLoads = 0;
@@ -306,13 +330,42 @@ async function runRecovery(t, router, port, image, repair, mark) {
     await page.locator("#bundle").setInputFiles({name:"damaged.olup",mimeType:"application/octet-stream",buffer:damaged});
     await page.locator("#approval").fill(code);
     await page.locator("#approve").check();
+    const rejection = await watchUpload(page);
     await page.locator("#install").click();
-    await page.getByText("Invalid device model, signature or image.").waitFor({timeout:120000});
+    // Progress can render the rejection before the response has ended.
+    // Require both observations within the same original time budget.
+    await Promise.all([
+      rejection().then(response => {
+        mark("damaged-end", response.status);
+        assert.equal(response.status, 200);
+        assert(response.text === "received\nupdate_invalid\n", "unexpected damaged image response");
+      }),
+      page.getByText("Invalid device model, signature or image.").waitFor({timeout:120000})
+        .then(() => mark("damaged-message")),
+    ]);
     assert.deepEqual(await region(4096,1024),control);
     assert((await region(target+block,block)).equals(untouched.subarray(block)));
-    mark("reload");
-    await page.reload();
-    mark("reloaded");
+    const prior = events;
+    mark("reload", prior);
+    try {
+      await page.reload();
+    } catch (error) {
+      mark("reload-failed");
+      if (tracing) {
+        if (lastEvent !== undefined) mark("observer-events", events-prior, Math.round(performance.now()-lastEvent));
+        else mark("observer-no-events");
+        // A separate HTTP client checks one static asset after the failure.
+        // Never reload twice or repeat the upload.
+        try {
+          const asset = await observer.request.get(origin+"/mark.webp", {timeout:1500, maxRedirects:0});
+          mark("observer-asset", asset.status());
+        } catch {
+          mark("observer-unavailable");
+        }
+      }
+      throw error;
+    }
+    mark("reloaded", events-prior);
     await page.locator("#install:enabled").waitFor();
     await page.locator("#bundle").setInputFiles(invalid);
     await page.locator("#approval").fill(code);
@@ -366,6 +419,7 @@ async function runRecovery(t, router, port, image, repair, mark) {
     t.diagnostic(heap[0]);
     assert(Number(heap[1]) < 65536);
   } finally {
+    mark("browser-close");
     await browser.close();
   }
 }
