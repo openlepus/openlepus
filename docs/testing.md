@@ -424,6 +424,8 @@ The test runner still reports assertions, test results and benchmark measurement
 
 For a wired Linux guest with direct port forwarding, the runner can add a one-request proxy record to a disposable copy of the boot archive. It skips this with `off` and for layout comparisons. Compare the TLS handshake, first response headers, byte counts, response completion and guest process events. Times are host observations. A missing proxy record does not identify which endpoint closed a connection. On failure the runner allows up to 250 ms for a record already in transit, without retrying the request.
 
+After a rejected Rescue image, compare upload completion, document routing in Chrome, HTTP status, navigation commit and load. If reload fails with diagnostics enabled, look for the second page's event count during navigation and milliseconds since its last event. A separate HTTP client requests one static asset with a 1.5 second timeout. A response establishes reachability only at the time of that check. The original failure stands. The runner does not repeat the navigation or upload.
+
 These diagnostics use selected milestones and numeric fields. They do not dump raw serial output, headers, credentials, payloads or configuration. No level changes the installed Linux system, EFI image or the activity shown to an operator.
 
 ## Physical board descriptions
