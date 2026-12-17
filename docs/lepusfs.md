@@ -1,6 +1,6 @@
 # LepusFS v0
 
-LepusFS is an experimental read-only Linux filesystem for OpenLepus. The [MoonBit writer](../tools/mklepusfs.mbtx) packs a directory tree. The [MoonBit kernel reader](../platform/linux/lepusfs/disk.mbt) validates metadata, resolves names and maps file offsets to groups. The [Linux adapter](../platform/linux/lepusfs/disk.c) supplies block I/O, XZ decoding, VFS operations and page-cache integration.
+LepusFS is an experimental read-only Linux filesystem for OpenLepus. The [MoonBit writer](../tools/lepusfs.mbtx) packs a directory tree. The [MoonBit kernel reader](../platform/linux/lepusfs/disk.mbt) validates metadata, resolves names and maps file offsets to groups. The [Linux adapter](../platform/linux/lepusfs/disk.c) supplies block I/O, XZ decoding, VFS operations and page-cache integration.
 
 The [P0 and P1 guest](testing.md#moonbit-in-the-linux-kernel) uses embedded records. The [P2 and P3 tests](testing.md#lepusfs-disk-and-root-boot) use standalone disks. ARM64 Linux can mount the image at `/mnt` or as its root, run a static PID 1 and load a dynamic program and musl from the same disk. The tests cover the read-only OS files described below. Current router firmware still boots an initramfs. Boot-time and RAM comparisons, prefetch and changes to compression or layout are deferred until hardware is available.
 

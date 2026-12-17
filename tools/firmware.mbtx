@@ -66,7 +66,7 @@ fn fetch(build : String, target : String, uboot? : String) -> Plan raise {
   let dirs = if target == "loader" { [efi] } else { [efi, cache] }
   @sh.seq([
     sh["Create cache directories"] <+ "mkdir -p -- \{dirs}",
-    sh["Verify EFI sources"] <+ "moon run tools/host.mbtx -- fetch \{args}",
+    sh["Verify EFI sources"] <+ "moon run tools/build.mbtx -- fetch \{args}",
   ])
 }
 
@@ -713,6 +713,12 @@ async fn checked(target : String) -> Profile {
 }
 
 ///|
+let usage : String =
+  #|Usage: moon run tools/firmware.mbtx -- [--preview|--mermaid|--dot] [--jobs N] COMMAND
+  #|  loader | rescue [--direct|--media-test|--recovery]
+  #|  payload OUT rescue|direct|recovery|media-test | http FIRMWARE | dns FIRMWARE
+
+///|
 async fn main {
   let dir = @env.get_env_var("OPENLEPUS_BUILD_DIR")
     .filter(p => !p.is_empty())
@@ -722,15 +728,21 @@ async fn main {
   } else {
     @env.current_dir().unwrap() + "/" + dir
   }
-  let limit = @env.get_env_var("JOBS").filter(v => !v.is_empty()).unwrap_or("4")
-  let jobs = @string.parse_int(limit, radix=10) catch { _ => 0 }
-  guard jobs > 0 && limit.iter().all(c => c is ('0'..<='9')) else {
-    fail("JOBS must be a positive integer")
-  }
   let (mode, args) = match @env.args()[1:] {
+    ["--help"] => return println(usage)
     ["--preview", .. args] => (Some(@sh.Tree), args)
     ["--mermaid", .. args] => (Some(@sh.Mermaid), args)
+    ["--dot", .. args] => (Some(@sh.Dot), args)
     args => (None, args)
+  }
+  let (limit, args) = match args {
+    ["--jobs", value, .. args] => (value, args)
+    _ =>
+      (@env.get_env_var("JOBS").filter(v => !v.is_empty()).unwrap_or("4"), args)
+  }
+  let jobs = @string.parse_int(limit, radix=10) catch { _ => 0 }
+  guard jobs > 0 && limit.iter().all(c => c is ('0'..<='9')) else {
+    fail("--jobs or JOBS must be a positive integer")
   }
   let command : Command = match args {
     ["loader"] => Loader
@@ -766,10 +778,7 @@ async fn main {
       }
       Probe(kind, firmware)
     }
-    _ =>
-      fail(
-        "Expected [--preview|--mermaid] loader, rescue [--direct|--media-test|--recovery], payload OUT TARGET, http FIRMWARE or dns FIRMWARE",
-      )
+    _ => fail(usage)
   }
   let prefix = match command {
     Rescue(_, _) => "rescue-build"

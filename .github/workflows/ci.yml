@@ -40,7 +40,7 @@ jobs:
               *) system=true ;;
             esac
             case "$path" in
-              .github/workflows/sha256.yml|platform/uboot/sha256.patch|tests/sha256/*|tools/uboot.args|tools/efi.mbtx|tools/uboot.sha256)
+              .github/workflows/sha256.yml|platform/uboot/sha256.patch|tests/sha256/*|tools/uboot.args|tools/firmware.mbtx|tools/uboot.sha256)
                 hashes=true ;;
             esac
           done < "$RUNNER_TEMP/paths"
@@ -82,13 +82,19 @@ jobs:
           moon check --target llvm,wasm-gc --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
           git diff --exit-code -- '*.mbti'
           test -z "$(git ls-files --others --exclude-standard -- '*.mbti')"
+      - name: Prepare LepusFS writer tests
+        run: |
+          if ! command -v getfattr || ! command -v xz; then
+            sudo apt-get -o Acquire::Retries=3 update -qq
+            sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends attr xz-utils
+          fi
       - name: Test LLVM and Wasm-GC and summarize MoonBit coverage
         run: |
           moon test apps/manager/internal/artifacts --release --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
-          for tool in tools/{arm64,coverage,efi,host,image,lepusfs,run}.mbtx; do
+          for tool in tools/{build,firmware,image,lepusfs,run,check-lepusfs}.mbtx; do
             moon test "$tool" --deny-warn
           done
-          moon run tools/coverage.mbtx -- --ci
+          moon run tools/run.mbtx -- coverage --ci
       - name: Build services and browser client with their module defaults
         run: |
           moon build apps/manager apps/manager/fixture apps/init/{lab,device} apps/network/{lab,device,dhcpd,dnsd,dnsfixture} apps/manager/guest apps/dashboard --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
@@ -114,7 +120,7 @@ jobs:
         continue-on-error: true
         env:
           COVERALLS_REPO_TOKEN: ${{ github.token }}
-        run: moon run tools/coverage.mbtx -- --upload
+        run: moon run tools/run.mbtx -- coverage --upload
       - name: Report a stale coverage badge
         if: steps.coveralls.outcome == 'failure'
         run: echo "::warning::Coveralls upload failed. Check the repository in Coveralls and rerun CI on main."

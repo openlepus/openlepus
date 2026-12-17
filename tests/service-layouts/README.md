@@ -39,7 +39,7 @@ The [recovery check](providers.test.mjs) keeps one client and its lease on the s
 Use the [guest build](../../docs/testing.md#build-the-guests) including the lab images, QEMU and Chrome. Use a fresh build directory and leave `OPENLEPUS_SERVICES` unset. Run from the repository root.
 
 ```sh
-moon run tools/arm64.mbtx -- "$(command -v moon)" layouts
+moon run tools/build.mbtx -- arm64 layouts
 node tests/service-layouts/prepare.mjs
 node --test tests/service-layouts/archives.test.mjs
 bash tests/service-layouts/sizes.sh
