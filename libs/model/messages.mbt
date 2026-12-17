@@ -147,6 +147,12 @@ pub fn Frame::encode(self : Frame) -> String {
   let json : Json = match self {
     Unavailable => { "type": "unavailable" }
     Heartbeat => { "type": "heartbeat" }
+    Progress(id, stage) =>
+      {
+        "type": "progress",
+        "watch": Json::string(id.to_string()),
+        "stage": @json.to_json(stage),
+      }
     History(id, journal) =>
       {
         "type": "history",
@@ -169,6 +175,17 @@ pub fn Frame::encode(self : Frame) -> String {
 }
 
 ///|
+fn decode_stage(data : Json) -> Maintenance raise StatusError {
+  let stage : Maintenance = @json.from_json(data) catch {
+    _ => raise InvalidResponse
+  }
+  if stage is Writing(percent~) && (percent < 0 || percent > 100) {
+    raise InvalidResponse
+  }
+  stage
+}
+
+///|
 fn decode_values(fields : Map[String, Json]) -> Values raise StatusError {
   guard !fields.is_empty() else { raise InvalidResponse }
   let mut hostname = None
@@ -183,15 +200,7 @@ fn decode_values(fields : Map[String, Json]) -> Values raise StatusError {
         hostname = Some(name)
       }
       (Uptime, String(seconds)) => uptime_seconds = Some(counter(seconds))
-      (Maintenance, data) => {
-        let stage : Maintenance = @json.from_json(data) catch {
-          _ => raise InvalidResponse
-        }
-        if stage is Writing(percent~) && (percent < 0 || percent > 100) {
-          raise InvalidResponse
-        }
-        maintenance = Some(stage)
-      }
+      (Maintenance, data) => maintenance = Some(decode_stage(data))
       (Network, data) => {
         let status : NetworkSample = @json.from_json(data) catch {
           _ => raise InvalidResponse
@@ -264,6 +273,8 @@ pub fn decode_frame(text : String) -> Frame raise StatusError {
   match (fields.length(), fields) {
     (1, { "type": String("unavailable"), .. }) => Unavailable
     (1, { "type": String("heartbeat"), .. }) => Heartbeat
+    (3, { "type": String("progress"), "watch": String(id), "stage": stage, .. }) =>
+      Progress(watch_id(id), decode_stage(stage))
     (3, { "type": String("history"), "watch": String(id), "data": data, .. }) =>
       History(watch_id(id), decode_history(data))
     (

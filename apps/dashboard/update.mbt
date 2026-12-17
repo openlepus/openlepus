@@ -113,6 +113,23 @@ fn display_update(
 fn write_progress(id : String, percent : Int32) -> Unit = "browser" "writeProgress"
 
 ///|
+fn display_maintenance(
+  stage : @model.Maintenance,
+  fallback~ : Bool = false,
+) -> Unit {
+  text(Maintenance, locale.val.maintenance_text(stage))
+  write_progress(
+    @ui.FirmwareElement::WriteProgress.id(),
+    if stage is Writing(percent~) {
+      percent
+    } else {
+      -1
+    },
+  )
+  attr(Status, "data-progress", (fallback && stage != Idle).to_string())
+}
+
+///|
 fn bind_system_readings() -> Unit {
   ignore(
     readings.controls(access => (access.install, access.reset, access.accept), flags => {
@@ -125,18 +142,10 @@ fn bind_system_readings() -> Unit {
   )
   ignore(
     readings.observe(values => values.maintenance, stage => {
-      text(Maintenance, locale.val.maintenance_text(stage))
+      display_maintenance(stage)
       if operations.contains(System) {
         render_operations()
       }
-      write_progress(
-        @ui.FirmwareElement::WriteProgress.id(),
-        if stage is Writing(percent~) {
-          percent
-        } else {
-          -1
-        },
-      )
     }),
   )
   ignore(

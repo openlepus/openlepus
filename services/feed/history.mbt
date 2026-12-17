@@ -7,6 +7,8 @@ priv struct HistoryView {
   mut after : UInt64?
   mut pending : @model.Frame?
   mut yielded : Bool
+  mut progress : @model.Maintenance?
+  mut progress_sent : Bool
 }
 
 ///|
@@ -58,9 +60,15 @@ fn Subscription::watch(self : Subscription, id : UInt64?) -> Unit {
         after: Some(feed.started),
         pending: None,
         yielded: false,
+        progress: None,
+        progress_sent: false,
       }
       self.view = Some(view)
       feed.views[self.id] = view
+      if self.mailbox.outage {
+        // The current stage is independent of the first journal read.
+        view.ready.signal()
+      }
       feed.invalidate()
       feed.demand.signal()
     }

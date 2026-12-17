@@ -445,7 +445,7 @@ fn form_rules() -> Array[Rule] {
       Color(Token(Sub)),
     ]),
     Style(
-      ".settings .actions span:empty,.maintenance:has(#maintenance:empty),#status:not([data-state=fresh]) .maintenance,#status[data-state=fresh]:has(#maintenance:not(:empty))+.dashboard #update-hint",
+      ".settings .actions span:empty,.maintenance:has(#maintenance:empty),#status:not([data-state=fresh]):not([data-progress=true]) .maintenance,#status[data-state=fresh]:has(#maintenance:not(:empty))+.dashboard #update-hint",
       [Display(None)],
     ),
     Style(".settings:has(.editor-toggle:disabled) .actions [role=status]", [

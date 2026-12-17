@@ -183,6 +183,7 @@ pub(all) enum Frame {
   Unavailable
   Heartbeat
   History(UInt64, Journal?)
+  Progress(UInt64, Maintenance)
 }
 pub fn Frame::encode(Self) -> String
 

@@ -14,6 +14,8 @@ priv struct Mailbox {
   ready : @async.Cond
   mut pending : Reading
   mut previous : @model.Values?
+  // Set only after reporting Unavailable to a maintenance subscriber.
+  mut outage : Bool
 }
 
 ///|
@@ -23,6 +25,15 @@ fn Mailbox::offer(self : Mailbox, reading : Reading) -> Unit {
     self.previous = None
   }
   self.ready.signal()
+}
+
+///|
+fn Mailbox::reading(self : Mailbox) -> Reading {
+  if self.source == Network && self.pending is Sample(_, None) {
+    Failed
+  } else {
+    self.pending
+  }
 }
 
 ///|
@@ -49,6 +60,7 @@ pub fn Hub::connect(self : Hub) -> Subscription {
       ready: @async.Cond(),
       pending: Waiting,
       previous: None,
+      outage: false,
       source: Events,
     },
     revision: 0UL,
@@ -82,6 +94,9 @@ pub fn Subscription::apply(
     return
   }
   self.mailbox.previous = None
+  if !self.topics.contains(Maintenance) {
+    self.end_outage()
+  }
   if self.topics.is_empty() {
     if before > 0 {
       self.hub.detach(self.id)
@@ -144,32 +159,57 @@ pub fn Subscription::close(self : Subscription) -> Unit {
 }
 
 ///|
+fn Subscription::end_outage(self : Subscription) -> Unit {
+  self.mailbox.outage = false
+  if self.view is Some(view) {
+    view.progress = None
+  }
+}
+
+///|
 /// Wait for this client's next message. Only one writer should drain a client.
 pub async fn Subscription::next(self : Subscription) -> @model.Frame {
   while !self.closed {
-    if self.mailbox.pending is Waiting &&
+    let waiting = self.mailbox.pending is Waiting
+    let update = if waiting &&
       self.mailbox.previous is Some(last) &&
       last.maintenance is Some(stage) &&
       stage != self.hub.maintenance {
-      return self.deliver({ ..last, maintenance: Some(self.hub.maintenance), })
+      Some({ ..last, maintenance: Some(self.hub.maintenance), })
+    } else {
+      None
     }
-    if self.view is Some(view) && view.pending is Some(frame) {
-      // State goes first when both arrive. Give the next turn to history
-      // if a slow socket always has another state sample waiting.
-      if self.mailbox.pending is Waiting || view.yielded {
-        view.pending = None
-        view.yielded = false
-        return frame
+    if self.view is Some(view) {
+      // A recovery snapshot carries the latest stage itself. During an
+      // outage, alternate progress with repeated failed samples. History
+      // still gets every other turn when all three sources stay busy.
+      let progress = self.mailbox.outage &&
+        view.progress != Some(self.hub.maintenance) &&
+        (waiting || (!view.progress_sent && self.mailbox.reading() is Failed))
+      if view.pending is Some(frame) {
+        if view.yielded || (waiting && update is None && !progress) {
+          view.pending = None
+          view.yielded = false
+          return frame
+        }
+        view.yielded = true
       }
-      view.yielded = true
+      if progress {
+        view.progress = Some(self.hub.maintenance)
+        view.progress_sent = true
+        return Progress(view.id, self.hub.maintenance)
+      }
     }
-    if !(self.mailbox.pending is Waiting) {
+    if update is Some(values) {
+      return self.deliver(values)
+    }
+    if !waiting {
       break
     }
     self.mailbox.ready.wait()
   }
   guard !self.closed else { fail("subscription closed") }
-  let reading = self.mailbox.pending
+  let reading = self.mailbox.reading()
   self.mailbox.pending = Waiting
   if reading is EventsOnly {
     return self.deliver({
@@ -180,9 +220,12 @@ pub async fn Subscription::next(self : Subscription) -> @model.Frame {
       maintenance: Some(self.hub.maintenance),
     })
   }
-  guard reading is Sample(sample, network) else { return Unavailable }
-  if self.topics.contains(Network) && network is None {
+  guard reading is Sample(sample, network) else {
     self.mailbox.previous = None
+    self.mailbox.outage = self.topics.contains(Maintenance)
+    if self.view is Some(view) {
+      view.progress_sent = false
+    }
     return Unavailable
   }
   let values : @model.Values = {
@@ -233,6 +276,9 @@ fn Subscription::deliver(
   values : @model.Values,
 ) -> @model.Frame {
   let previous = self.mailbox.previous
+  if self.mailbox.outage {
+    self.end_outage()
+  }
   if previous == Some(values) {
     return Heartbeat
   }

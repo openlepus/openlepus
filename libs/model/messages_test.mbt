@@ -182,6 +182,9 @@ test "maintenance is opt-in, typed and bounded" {
       Restarting,
       Resetting,
     ] {
+    let progress : @model.Frame = Progress(7UL, stage)
+    assert_eq(@model.decode_frame(progress.encode()), progress)
+    assert_false(progress.encode().contains("revision"))
     let frame : @model.Frame = Update(2UL, {
       hostname: None,
       uptime_seconds: None,
@@ -191,7 +194,14 @@ test "maintenance is opt-in, typed and bounded" {
     })
     assert_eq(@model.decode_frame(frame.encode()), frame)
   }
+  reject_frame(@model.Frame::Progress(0UL, Idle).encode())
+  reject_frame(
+    (
+      #|{"type":"progress","watch":"7","stage":"Idle","revision":"4"}
+    ),
+  )
   for percent in [-1, 101] {
+    reject_frame(@model.Frame::Progress(7UL, Writing(percent~)).encode())
     let invalid : @model.Frame = Update(2UL, {
       hostname: None,
       uptime_seconds: None,

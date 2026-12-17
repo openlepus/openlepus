@@ -112,3 +112,108 @@ async test "a blocked history read cannot delay refresh or cross a new view" {
     })
   })
 }
+
+///|
+async test "network loss keeps latest progress live without a journal or snapshot" {
+  @async.with_timeout(3000, () => {
+    let hub = Hub(() => sample(0UL))
+    let sub = hub.connect()
+    defer sub.close()
+    sub.apply(Subscribe([Network, Maintenance]))
+    sub.apply(WatchHistory(1UL))
+    hub.publish_maintenance(Writing(percent=45))
+    hub.publish(Sample(sample(1UL), Some(network_sample())))
+    assert_true(sub.next() is Snapshot(1UL, _))
+    hub.publish(Sample(sample(2UL), None))
+    assert_eq(sub.next(), Unavailable)
+    for percent in 46..<90 {
+      hub.publish_maintenance(Writing(percent~))
+    }
+    assert_eq(sub.next(), Progress(1UL, Writing(percent=89)))
+    sub.apply(Refresh)
+    @async.with_task_group(group => {
+      group.spawn_bg(() => hub.publish_maintenance(Idle))
+      assert_eq(sub.next(), Progress(1UL, Idle))
+    })
+    assert_eq(sub.revision, 1UL)
+    assert_true(sub.mailbox.previous is None)
+    hub.publish_maintenance(Idle)
+    hub.publish(Failed)
+    assert_eq(sub.next(), Unavailable)
+    let view = sub.view.unwrap()
+    view.pending = Some(History(1UL, None))
+    assert_eq(sub.next(), History(1UL, None))
+    hub.publish_maintenance(Verifying)
+    hub.publish(Sample(sample(3UL), Some(network_sample())))
+    assert_true(
+      sub.next() is Snapshot(2UL, { maintenance: Some(Verifying), .. }),
+    )
+    hub.publish_maintenance(Idle)
+    assert_true(sub.next() is Update(3UL, { maintenance: Some(Idle), .. }))
+  })
+}
+
+///|
+async test "only the current maintenance watch receives independent progress" {
+  @async.with_timeout(3000, () => {
+    let hub = Hub(() => sample(0UL))
+    let legacy = hub.connect()
+    let other = hub.connect()
+    let sub = hub.connect()
+    defer legacy.close()
+    defer other.close()
+    defer sub.close()
+    legacy.apply(Subscribe([Uptime, Maintenance]))
+    other.apply(Subscribe([Uptime]))
+    other.apply(WatchHistory(1UL))
+    sub.apply(Subscribe([Uptime, Maintenance]))
+    sub.apply(WatchHistory(2UL))
+    hub.publish(Failed)
+    for reader in [legacy, other, sub] {
+      assert_eq(reader.next(), Unavailable)
+    }
+    hub.publish_maintenance(Receiving)
+    hub.publish(Failed)
+    assert_eq(legacy.next(), Unavailable)
+    assert_eq(other.next(), Unavailable)
+    assert_eq(sub.next(), Progress(2UL, Receiving))
+    sub.apply(UnwatchHistory)
+    hub.publish_maintenance(Verifying)
+    assert_eq(sub.next(), Unavailable)
+    sub.apply(WatchHistory(3UL))
+    assert_eq(sub.next(), Progress(3UL, Verifying))
+    sub.apply(Unsubscribe([Maintenance]))
+    hub.publish_maintenance(Restarting)
+    assert_eq(sub.next(), Unavailable)
+    hub.publish(Sample(sample(1UL), None))
+    assert_eq(
+      legacy.next(),
+      Snapshot(1UL, { ..uptime(1UL), maintenance: Some(Restarting), }),
+    )
+    assert_eq(sub.next(), Snapshot(1UL, uptime(1UL)))
+  })
+}
+
+///|
+async test "continuous failures, stages and journal updates all get turns" {
+  @async.with_timeout(3000, () => {
+    let hub = Hub(() => sample(0UL))
+    let sub = hub.connect()
+    defer sub.close()
+    sub.apply(Subscribe([Network, Maintenance]))
+    sub.apply(WatchHistory(4UL))
+    let view = sub.view.unwrap()
+    for percent in 1..<10 {
+      hub.publish_maintenance(Writing(percent~))
+      hub.publish(Sample(sample(1UL), None))
+      view.pending = Some(History(4UL, None))
+      assert_eq(sub.next(), Unavailable)
+      hub.publish(Sample(sample(2UL), None))
+      assert_eq(sub.next(), History(4UL, None))
+      view.pending = Some(History(4UL, journal(percent)))
+      assert_eq(sub.next(), Progress(4UL, Writing(percent~)))
+      assert_eq(sub.next(), History(4UL, journal(percent)))
+    }
+    assert_eq(sub.revision, 0UL)
+  })
+}

@@ -60,11 +60,18 @@ fn apply(effect : @subscription.Effect) -> Unit {
         (id, text) => client().message(id, text),
         (id, invalid_command) => client().disconnected(id, invalid_command~),
       )
-    Close => close_socket()
+    Close => {
+      attr(Status, "data-progress", "false")
+      close_socket()
+    }
     Send(message) => send(message)
     SetTimer(token, ms) =>
       schedule("subscription", token, ms, t => client().timeout(t))
     History(window) => receive_activity(window)
+    Progress(stage) =>
+      if has(Maintenance) {
+        display_maintenance(stage, fallback=true)
+      }
     Changed(sample) => {
       readings.publish(sample)
       if sample is Some(values) {

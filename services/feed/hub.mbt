@@ -147,9 +147,12 @@ fn Hub::wants_network(self : Hub) -> Bool {
 pub fn Hub::publish_maintenance(self : Hub, stage : @model.Maintenance) -> Unit {
   guard stage != self.maintenance else { return }
   self.maintenance = stage
-  for _, reader in self.readers {
+  for id, reader in self.readers {
     if reader.pending is Waiting &&
-      reader.previous is Some({ maintenance: Some(_), .. }) {
+      (
+        reader.previous is Some({ maintenance: Some(_), .. }) ||
+        (reader.outage && self.history.views.get(id) is Some(_))
+      ) {
       reader.ready.signal()
     }
   }

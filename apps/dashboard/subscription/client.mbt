@@ -8,6 +8,7 @@ pub(all) enum Effect {
   SetTimer(Int32, Int32)
   Changed(@model.Values?)
   History(@model.Journal?)
+  Progress(@model.Maintenance)
 }
 
 ///|
@@ -29,6 +30,7 @@ struct Client {
   mut retry_ms : Int32
   mut revision : UInt64
   mut sample : @model.Values?
+  mut outage : Bool
   mut refreshing : Bool
   mut switching : Bool
   mut watching : Bool
@@ -48,6 +50,7 @@ pub fn Client::new(emit : (Effect) -> Unit) -> Client {
     retry_ms: 500,
     revision: 0UL,
     sample: None,
+    outage: false,
     refreshing: false,
     switching: false,
     watching: false,
@@ -68,6 +71,7 @@ fn Client::connect(self : Client) -> Unit {
   self.session += 1
   self.phase = Connecting
   self.revision = 0UL
+  self.outage = false
   self.switching = false
   self.watch_pending = false
   self.arm(5000)
@@ -244,6 +248,16 @@ pub fn Client::message(self : Client, id : Int32, text : String) -> Unit {
     _ => return self.disconnected(id)
   }
   match frame {
+    Progress(id, stage) =>
+      // Topic changes clear the delta baseline without ending an outage.
+      // Progress never restores that baseline or moves the status timeout.
+      if self.watching &&
+        self.watch_id == id &&
+        self.topics.contains(Maintenance) &&
+        self.outage {
+        self.watch_pending = false
+        (self.emit)(Progress(stage))
+      }
     History(id, window) =>
       if self.watching && self.watch_id == id {
         self.watch_pending = false
@@ -255,6 +269,7 @@ pub fn Client::message(self : Client, id : Int32, text : String) -> Unit {
         self.arm(5000)
       }
     Unavailable => {
+      self.outage = true
       self.arm(5000)
       self.unavailable()
     }
@@ -294,6 +309,7 @@ pub fn Client::message(self : Client, id : Int32, text : String) -> Unit {
         self.arm(5000)
       }
       self.retry_ms = 500
+      self.outage = false
       self.sample = Some(sample)
       (self.emit)(Changed(Some(sample)))
     }

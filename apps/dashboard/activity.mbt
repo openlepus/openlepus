@@ -133,6 +133,7 @@ fn watch_activity() -> Unit {
   let watching = activity.open || !expanded.is_empty()
   if !watching {
     activity.available = false
+    attr(Status, "data-progress", "false")
   }
   client.watch_history(watching)
   render_operations()

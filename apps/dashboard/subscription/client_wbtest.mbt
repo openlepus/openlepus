@@ -126,6 +126,71 @@ test "history cannot revive readings, move a deadline or satisfy a refresh" {
 }
 
 ///|
+test "progress during an outage cannot establish a delta baseline or renew a refresh" {
+  let events = []
+  let client = Client::new(event => events.push(event))
+  client.subscribe([Uptime, Maintenance])
+  client.opened(1)
+  client.watch_history(true)
+  let sample = { ..delta, maintenance: Some(Idle), }
+  client.message(1, @model.Frame::Snapshot(1UL, sample).encode())
+  let progress = @model.Frame::Progress(1UL, Writing(percent=45)).encode()
+  events.clear()
+  client.message(1, progress)
+  assert_true(events.is_empty())
+  client.message(1, @model.Frame::Unavailable.encode())
+  client.refresh()
+  events.clear()
+  let timer = client.timer
+  client.message(1, progress)
+  assert_true(events is [Progress(Writing(percent~))] && percent == 45)
+  assert_true(client.is_refreshing())
+  assert_eq(client.sample, None)
+  assert_eq(client.revision, 1UL)
+  assert_eq(client.timer, timer)
+  client.message(1, @model.Frame::Update(2UL, delta).encode())
+  assert_true(
+    events is [.., Close, Changed(None), History(None), SetTimer(_, 500)],
+  )
+}
+
+///|
+test "only the current watch, session and maintenance topic accept progress" {
+  let events = []
+  let client = Client::new(event => events.push(event))
+  client.subscribe([Uptime])
+  client.opened(1)
+  client.watch_history(true)
+  let first = @model.Frame::Progress(1UL, Verifying).encode()
+  let second = @model.Frame::Progress(2UL, Verifying).encode()
+  client.message(1, @model.Frame::Unavailable.encode())
+  events.clear()
+  client.message(1, first)
+  assert_true(events.is_empty())
+  client.subscribe([Maintenance])
+  client.message(1, @model.Frame::Unavailable.encode())
+  client.subscribe([Memory])
+  client.watch_history(false)
+  events.clear()
+  client.message(1, first)
+  client.watch_history(true)
+  client.message(1, first)
+  client.message(1, second)
+  assert_true(events is [Send(_), Progress(Verifying)])
+  client.disconnected(1)
+  client.timeout(client.timer)
+  client.opened(2)
+  events.clear()
+  client.message(2, second)
+  assert_true(events.is_empty())
+  client.message(2, @model.Frame::Unavailable.encode())
+  events.clear()
+  client.message(1, second)
+  client.message(2, second)
+  assert_true(events is [Progress(Verifying)])
+}
+
+///|
 test "closing and reopening a history view rejects old windows across reconnects" {
   let events = []
   let client = connected(events)

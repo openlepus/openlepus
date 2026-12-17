@@ -75,7 +75,8 @@ pub(all) struct Journal {
 
 ///|
 /// A snapshot covers the requested topics. An update carries only changes.
-/// History echoes the view ID and never consumes a state revision.
+/// History and independent progress echo the view ID. Neither consumes a
+/// state revision or gives a reader permission to enable network commands.
 #derive(Eq, Debug)
 pub(all) enum Frame {
   Snapshot(UInt64, Values)
@@ -83,6 +84,7 @@ pub(all) enum Frame {
   Unavailable
   Heartbeat
   History(UInt64, Journal?)
+  Progress(UInt64, Maintenance)
 }
 
 ///|

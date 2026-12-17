@@ -29,6 +29,7 @@ pub(all) enum Effect {
   SetTimer(Int32, Int32)
   Changed(@model.Values?)
   History(@model.Journal?)
+  Progress(@model.Maintenance)
 }
 
 // Type aliases
