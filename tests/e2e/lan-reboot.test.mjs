@@ -20,7 +20,7 @@ test("native LAN restores confirmed reservations and lease DNS after reboot duri
   const router = boot(t, dir, "router", [["wan","01:01"],["switch","02:01"]], undefined, {radios:0});
   const owner = client(1,255), offline = client(2);
   await router.expect(/^init: ready pid=1$/);
-  const disconnect = await shareLan(t, dir, owner.mac, offline.mac);
+  const disconnect = await shareLan(router, dir, owner.mac, offline.mac);
   await router.expect(/^routing ready wan=eth1 lan=eth0$/);
   const port = await loopbackPort();
   const relay = boot(t, dir, "client", [["lan","02:02"]], port);
@@ -45,6 +45,7 @@ test("native LAN restores confirmed reservations and lease DNS after reboot duri
   // offline across the reboot so only persisted evidence can restore it.
   const server = ip(saved.lan), fixed = ip(entry.address);
   const attach = () => openDhcp(t, dir + "/peer", {
+    stopping:router.stopping,
     mac:Buffer.from("525400000201", "hex"), server, router:server, dns:server,
     first:ip(saved.first), last:fixed, mask:ip("255.255.255.0"), leaseSeconds:3600, durable:true,
   });

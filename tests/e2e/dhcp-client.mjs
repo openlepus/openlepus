@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
-import { once } from "node:events";
+import { errorMonitor, once } from "node:events";
 import { createConnection, createServer } from "node:net";
+
+// Preserve the original error and its normal propagation, including
+// unhandled errors on switch sockets and failures while awaiting a reply.
+function identify(socket, role, phase) {
+  socket.on(errorMonitor, error => {
+    console.error(`${role} ${phase()} rx=${socket.bytesRead} tx=${socket.bytesWritten} ${error.code}`);
+  });
+}
 
 // Share the router's isolated Unix stream between the forwarding guest
 // and a second DHCP client. Never interleave partial Ethernet frames.
@@ -18,21 +26,26 @@ function frames(socket, send) {
   });
 }
 
-export async function shareLan(t, dir, ...peerMacs) {
+export async function shareLan(guest, dir, ...peerMacs) {
   const router = createConnection(dir + "/switch");
+  const phase = () => guest.phase;
+  identify(router, "switch/router", phase);
   const peers = new Map();
-  t.after(() => {
+  const servers = [];
+  guest.stopping.addEventListener("abort", () => {
+    for (const server of servers) server.close();
     for (const peer of peers.keys()) peer.destroy();
     router.destroy();
-  });
+  }, {once:true});
   await once(router, "connect");
   for (const name of ["lan", "peer"]) {
     const server = createServer(peer => {
+      identify(peer, "switch/" + name, phase);
       peers.set(peer, name === "peer" ? peerMacs : [Buffer.from("525400000202","hex")]);
       peer.once("close", () => peers.delete(peer));
       frames(peer, frame => router.write(frame));
     }).listen(dir + "/" + name);
-    t.after(() => server.close());
+    servers.push(server);
     await once(server, "listening");
   }
   frames(router, frame => {
@@ -250,8 +263,18 @@ function verify(scope, request, packet, type, lease = request) {
 export async function openDhcp(t, path, scope, observe) {
   const {mac, server} = scope;
   const socket = createConnection({path});
-  t.after(() => socket.destroy());
+  let phase = "connecting";
+  identify(socket, "dhcp-client", () => phase);
+  function close() {
+    phase = "disconnect";
+    socket.destroy();
+  }
+  // Both ends of an attached peer must close in the same turn. Otherwise
+  // unread frames can reset the client before its later test cleanup.
+  if (scope.stopping) scope.stopping.addEventListener("abort", close, {once:true});
+  else t.after(close);
   await once(socket, "connect");
+  phase = "active";
   const active = new Map();
   const stream = responses(socket, scope, active, observe);
   let pending, serial = 0x4f4c5000;
@@ -325,7 +348,7 @@ export async function openDhcp(t, path, scope, observe) {
     },
     async disconnect() {
       const closed = once(socket, "close");
-      socket.destroy();
+      close();
       await closed;
     },
     verify(req, packet, type) { return verify(scope, req, packet, type); },

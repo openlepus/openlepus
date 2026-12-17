@@ -29,10 +29,11 @@ test("LAN lease events update live dashboards and survive a manager restart", {t
   const router = boot(t, dir, "router", [["wan","01:01"],["switch","02:01"]]);
   await router.expect(/^init: ready pid=1$/);
   const peer = client(42);
-  const disconnect = await shareLan(t, dir, peer.mac);
+  const disconnect = await shareLan(router, dir, peer.mac);
   const {client:forwarder, translated, page} = await connectLab(t, dir, router);
   const server = Buffer.from([10,42,0,1]);
   const scope = {
+    stopping:router.stopping,
     mac:Buffer.from("525400000201", "hex"), server, mask:Buffer.from([255,255,255,0]),
     first:Buffer.from([10,42,0,100]), last:Buffer.from([10,42,0,150]),
     router:server, dns:server, leaseSeconds:3600, durable:true, reference:!nativeDhcp,

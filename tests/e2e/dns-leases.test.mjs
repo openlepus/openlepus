@@ -26,8 +26,9 @@ async function replaceWorker(router, role) {
 
 const server = Buffer.from([10,42,0,1]);
 
-function wiredLink(t, path, last) {
+function wiredLink(t, path, last, stopping) {
   return openDhcp(t, path, {
+    stopping,
     mac:Buffer.from("525400000201","hex"), server, router:server, dns:server,
     first:Buffer.from([10,42,0,100]), last:Buffer.from([10,42,0,last]),
     mask:Buffer.from([255,255,255,0]), leaseSeconds:3600, durable:true, reference:!nativeDhcp,
@@ -41,7 +42,7 @@ test(servicesProfile + " reconciles wired DHCP names in the local DNS zone", {
   t.after(() => rm(dir, {recursive:true, force:true}));
   const router = boot(t, dir, "router", [["wan","01:01"],["lan","02:01"]], undefined, {radios:0});
   await router.expect(/^routing ready wan=eth1 lan=eth0$/);
-  const link = await wiredLink(t, dir + "/lan", 150);
+  const link = await wiredLink(t, dir + "/lan", 150, router.stopping);
   // A separate wired peer can still query after a RELEASE or lease expiry.
   const reader = client(20);
   const {address:source} = await link.bind(reader, {hostname:"Reader"});
@@ -140,7 +141,7 @@ test(servicesProfile + " restricts local names to the active DHCP pool across ro
   const router = boot(t, dir, "router", [["wan","01:01"],["switch","02:01"]], undefined, {radios:0});
   await router.expect(/^init: ready pid=1$/);
   const reader = client(20), peer = client(21);
-  await shareLan(t, dir, reader.mac, peer.mac);
+  await shareLan(router, dir, reader.mac, peer.mac);
   await router.expect(/^routing ready wan=eth1 lan=eth0$/);
   const port = await loopbackPort();
   const relay = boot(t, dir, "client", [["lan","02:02"]], port);
@@ -148,7 +149,7 @@ test(servicesProfile + " restricts local names to the active DHCP pool across ro
   await relay.expect(/^relay ready$/);
   const page = await admin(t, port, {services:wiredServices});
   const {settings} = await networkOnReload(page);
-  const link = await wiredLink(t, dir + "/peer", 155);
+  const link = await wiredLink(t, dir + "/peer", 155, router.stopping);
   const {address:source} = await link.bind(reader, {hostname:"Reader"});
   const {expect, removed} = leaseLookups(link, reader, source);
   await expect("reader.lan.test", source);

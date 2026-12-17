@@ -205,7 +205,10 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
   if (role === "router") forwarding?.begin("cold", started);
   const vm = spawn("qemu-system-aarch64", args, { stdio: ["pipe", "pipe", "inherit"] });
   const closed = once(vm, "close");
+  const stopping = new AbortController();
   async function stop() {
+    // A switch attached after boot must close its streams before SIGKILL.
+    stopping.abort();
     vm.kill("SIGKILL");
     await closed;
   }
@@ -270,6 +273,8 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
     trace,
     beginReboot,
     stop,
+    stopping: stopping.signal,
+    get phase() { return stopping.signal.aborted ? "teardown" : phase; },
     scope,
     async waitForRelay() {
       assert.equal(role, "client");

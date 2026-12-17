@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import test from "node:test";
 import { query } from "../e2e/dns-wire.mjs";
-import { client, openDhcp, REQUEST } from "../e2e/dhcp-client.mjs";
+import { client, DISCOVER, openDhcp, REQUEST, shareLan } from "../e2e/dhcp-client.mjs";
 import { clientChecks, repairMetrics } from "./client-metrics.mjs";
 
 test("repair times follow replies, including a reordered success across exit", () => {
@@ -68,6 +68,33 @@ test("completed measurements distinguish missed controls and occupied offers", (
 
 // This checks stream framing and dispatch only. The ARM64 tests validate
 // complete replies against the actual DHCP and DNS implementations.
+test("stopping a guest closes the shared LAN with an unread DHCP frame", {timeout:5000}, async t=>{
+  const root = await mkdtemp("/tmp/ol-lan-stop-");
+  const stop = new AbortController();
+  const listener = createServer().listen(root + "/switch");
+  t.after(() => {
+    stop.abort();
+    listener.close();
+    return rm(root, {recursive:true, force:true});
+  });
+  await once(listener, "listening");
+  const connected = once(listener, "connection");
+  const peer = client(1), stopping = stop.signal;
+  await shareLan({stopping}, root, peer.mac);
+  const [router] = await connected;
+  t.after(() => router.destroy());
+  const link = await openDhcp(t, root + "/peer", {
+    stopping, server:Buffer.from([10,42,0,1]), mac:Buffer.from("525400000201","hex"),
+  });
+  link.send(peer, DISCOVER);
+  await once(router, "data");
+  // Leave the second frame queued on the peer as the guest stops.
+  const disconnected = once(router, "end");
+  link.send(peer, DISCOVER);
+  stop.abort();
+  await disconnected;
+});
+
 test("the private stream retains delayed, reordered and coalesced replies", {timeout:5000}, async t=>{
   const root = await mkdtemp("/tmp/ol-x13-framing-");
   t.after(()=>rm(root,{recursive:true,force:true}));
