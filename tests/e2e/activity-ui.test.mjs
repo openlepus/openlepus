@@ -214,12 +214,12 @@ test("a live operation follows its receipt and preserves a reader's place", asyn
     await page.locator("#status[data-state=fresh]").waitFor();
     await expectWrite(35);
   });
-  for (const lang of ["zh-CN", "en"]) await t.test(lang + " fallback to an older slot", async t => {
-    const {page, watches, network, closeHistory} = await dashboard(t, browser, lang);
+  for (const lang of ["zh-CN", "en"]) await t.test(lang + " live readings survive a rejected history watch", async t => {
+    const {page, watches, network, push, history, closeHistory} = await dashboard(t, browser, lang);
     const summary = page.locator("#diagnostics summary");
     await summary.click();
     await watch(watches, ["1"]);
-    // Neither half of the legacy rejection alone disables the history feed.
+    // Only the exact command rejection can stop replay of a pending watch.
     await closeHistory(1008, "Other policy");
     await watch(watches, ["1", "1"]);
     await closeHistory(1011, "Invalid dashboard command");
@@ -234,10 +234,17 @@ test("a live operation follows its receipt and preserves a reader's place", asyn
       hasText:lang === "en" ? "Activity unavailable" : "暂时无法读取记录",
     }).waitFor();
     assert(await page.locator("#apply").isEnabled());
+    network.lan.address = "10.42.0.10/24";
+    push();
+    await page.locator("#lan-ip").filter({hasText:"10.42.0.10/24"}).waitFor();
     assert.deepEqual(watches, ["1", "1", "1"]);
     await page.reload();
     await page.locator("#status[data-state=fresh]").waitFor();
     await page.locator("#wired-toggle").click();
     await watch(watches, ["1", "1", "1", "1"]);
+    history({network:{...window("Network"), entries:[event(1, "Applying")]}});
+    await page.locator("#wired-steps").filter({
+      hasText:lang === "en" ? "Applying changes" : "正在应用",
+    }).waitFor();
   });
 });

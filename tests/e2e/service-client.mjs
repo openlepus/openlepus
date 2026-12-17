@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { client, openDhcp } from "./dhcp-client.mjs";
+import { initialWired } from "./wired-settings.mjs";
 import { boot, nativeDhcp, servicesProfile } from "./router-lab.mjs";
 
 export async function serviceLan(t, seed = false, layout) {
@@ -11,8 +12,7 @@ export async function serviceLan(t, seed = false, layout) {
   if (seed) {
     await mkdir(dir + "/seed");
     await writeFile(dir + "/seed/settings", JSON.stringify({
-      wan:"192.0.2.2", gateway:"192.0.2.1", lan:server.join("."),
-      first:first.join("."), last:last.join("."), allow_http:true,
+      ...initialWired, lan:server.join("."), first:first.join("."), last:last.join("."),
     }));
   }
   const wired = {wan:"eth1", lan:"eth0", seed, layout};

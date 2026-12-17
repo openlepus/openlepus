@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import test from "node:test";
 import { clientLease } from "./controller.mjs";
 import { ACK, DISCOVER, RELEASE, REQUEST, client, openDhcp } from "./dhcp-client.mjs";
@@ -123,55 +123,4 @@ test(scenario, {
   const dynamic = await link.bind(client(3), {requested:fixed});
   assert.notDeepEqual(dynamic.address, fixed);
   assert.deepEqual((await link.bind(owner)).address, fixed);
-});
-
-// A fallback boot after all leases have ended. Only the confirmed settings
-// cross providers. No native worker archive or dnsmasq lease file is present.
-async function fallback(t, port) {
-  const dir = await mkdtemp("/tmp/openlepus-fallback-");
-  t.after(() => rm(dir, {recursive:true, force:true}));
-  const owner = client(1,255);
-  const settings = {
-    wan_mode:"Static", wan:"192.0.2.2", wan_prefix:24, gateway:"192.0.2.1", resolver:"192.0.2.1",
-    lan:"10.42.0.1", lan_prefix:24, first:"10.42.0.100", last:"10.42.0.103", allow_http:true,
-    reservations:[{mac:mac(owner), address:"10.42.0.103"}],
-  };
-  await mkdir(dir + "/seed");
-  await writeFile(dir + "/seed/settings", JSON.stringify(settings));
-  const wired = {wan:"eth1", lan:"eth0", seed:true};
-  const router = boot(t, dir, "router", [["wan","11:01"],["lan","12:01"]], port, {wired});
-  const ready = [/^routing ready wan=eth1 lan=eth0$/];
-  if (port !== undefined) ready.push(/^OpenLepus OS  http:\/\/127\.0\.0\.1:8787\/$/);
-  await router.expect(ready);
-  return {dir, settings, owner, router};
-}
-
-const reference = {skip:!!firmware || nativeDhcp, timeout:120000};
-test(servicesProfile + " honors inherited wired reservations on a cold boot", reference, async t => {
-  const {dir, owner, settings} = await fallback(t);
-  const fixed = ip(settings.reservations[0].address);
-  const link = await isolatedLan(t, dir, settings, "525400001201");
-  const dynamic = await link.bind(client(2), {requested:fixed});
-  assert.notDeepEqual(dynamic.address, fixed);
-  assert.deepEqual((await link.bind(owner)).address, fixed);
-});
-
-test(servicesProfile + " allows keeping or removing an inherited reservation", reference, async t => {
-  const port = await loopbackPort();
-  const {router, settings} = await fallback(t, port);
-  const page = await admin(t, port, {services:wiredServices, identity:"wired", trace:router.trace});
-  assert.deepEqual((await networkOnReload(page)).settings, settings);
-  const [entry] = settings.reservations;
-  for (const change of [{mac:mac(client(2))}, {address:"10.42.0.102"}]) {
-    await post(page, "config", {...settings, reservations:[{...entry, ...change}]}, "reservation_unavailable");
-  }
-  const kept = {...settings, last:"10.42.0.104"};
-  await commit(page, router, kept);
-  assert.deepEqual((await networkOnReload(page)).settings, kept);
-  const {reservations, ...cleared} = kept;
-  await commit(page, router, cleared);
-  const current = await networkOnReload(page);
-  assert.deepEqual(current.settings, cleared);
-  assert.equal(current.deadline, 0);
-  await post(page, "config", kept, "reservation_unavailable");
 });

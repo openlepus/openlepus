@@ -18,6 +18,10 @@ Read the [overview](README.md), [architecture](docs/architecture.md) and [contri
 
 Prioritize networking. Support management and recovery entirely through the local Web UI. Isolate lab fixtures.
 
+Target new boards and fresh media. Verify first wired Web access offline, without a synchronized clock or prior installation. Use OpenLepus DHCPv4 and DNS on the device. Keep dnsmasq as an isolated reference. Test recovery of confirmed settings and the same service’s leases across restarts. No cross-provider lease migration is required.
+
+Prioritize network stability and accurate observations. Verify the device behavior independently, then check event delivery and basic display in the existing views. Keep essential Web operations and recovery usable. Track new mobile layouts, navigation and interaction design separately in the Roadmap.
+
 - **Full-stack MoonBit.** Share [typed models](libs/model/), messages and validation across native programs (LLVM) and Wasm-GC. Prefer exhaustive matches. Keep wire names in codecs and private fields server-side.
 - **Layered architecture.** Ports and Adapters isolate domain rules from UI, transport and platform APIs. Importable services expose typed configuration, lifecycle, snapshots and events.
 - **[Service targets and I/O](docs/architecture.md#service-targets).** Declare Linux, UEFI Web Rescue or both. Use MoonBit Async by default for Linux service I/O and the firmware pump before boot. Bound waits and queues, cancel work on replacement and verify each supported target with a client.

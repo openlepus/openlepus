@@ -12,7 +12,7 @@ const scope = {
 };
 const counts = /^dhcp counts received=(\d+) recv_error=(\d+) unavailable=(\d+) suppressed=(\d+) send_failed=(\d+) sent=(\d+)$/;
 
-// Keep the ordinary lease-recovery and fallback clients uninstrumented.
+// Keep the ordinary lease-recovery and reboot clients uninstrumented.
 // No ARP warm-up, retries, extra wait for service readiness or longer
 // packet deadlines. Read the idle counters only after client verification.
 test("observe first DISCOVER and cold INIT-REBOOT delivery independently", {

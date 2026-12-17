@@ -13,7 +13,7 @@ const dir = mkdtempSync("/tmp/openlepus-media-");
 test.after(() => rmSync(dir,{recursive:true,force:true}));
 const base = buildPath("direct") + "/";
 const factory = readFileSync(base+"factory.olst");
-const upgrade = readFileSync(base+"test-2.olst");
+const trialBundle = readFileSync(base+"test-2.olst");
 const key = readFileSync(base+"signing.pem");
 const MiB = 1048576;
 function disk(name, size=145) {
@@ -70,7 +70,7 @@ function resign(change, privateKey=key) {
 
 test("OLUP authenticates the header and ordered hashes of the exact boot slot", () => {
   const publicKey = readFileSync(base+"provision/update.pub");
-  for (const [version, original] of [["factory",factory],["test-2",upgrade]]) {
+  for (const [version, original] of [["factory",factory],["test-2",trialBundle]]) {
     const wire = readFileSync(base+version+".olup");
     const bytes = original.length-256;
     const block = 128*1024;
@@ -101,7 +101,7 @@ test("OLUP authenticates the header and ordered hashes of the exact boot slot", 
 
 test("portable bundles exclude the per-device archive", () => {
   const seed = readFileSync(base+"provision/device");
-  for (const bundle of [factory,upgrade]) {
+  for (const bundle of [factory,trialBundle]) {
     const start = 768 + Math.ceil(bundle.readUInt32LE(260)/512)*512;
     const archive = gunzipSync(bundle.subarray(start));
     for (const file of ["etc/admin.key","etc/admin.crt","etc/admin.users","etc/device-id",
@@ -158,7 +158,7 @@ test("target must be unique, supported and blank or a matching provisioned board
     execFileSync("cp",["--sparse=always",base+"factory.img",second]);
     patch(second,offset,Buffer.of(value));
     const before = digest(second);
-    run([second],upgrade,2,4);
+    run([second],trialBundle,2,4);
     assert.equal(digest(second),before);
   }
 });
@@ -168,7 +168,7 @@ test("interrupted install retries only identical media and activates last", t =>
   run([path],factory,1,5,40);
   assert.equal(digest(path,4096,5120),createHash("sha256").update(Buffer.alloc(1024)).digest("hex"));
   const partial = digest(path);
-  run([path],upgrade,1,4);
+  run([path],trialBundle,1,4);
   assert.equal(digest(path),partial);
   patch(path,144*MiB,Buffer.of(42));
   const changed = digest(path);
@@ -195,15 +195,15 @@ for (const active of ["A","B"]) test("repair protects identity, settings and con
   patch(path,4096,Buffer.from(active+"OK!"));
   if (active==="B") patch(path,97*MiB,factory.subarray(256));
   patch(path,48*MiB,Buffer.from("retained"));
-  const protectedData = () => [[0,4608],[5120,start],[start+upgrade.length-256,145*MiB]]
+  const protectedData = () => [[0,4608],[5120,start],[start+trialBundle.length-256,145*MiB]]
     .map(([from,to]) => digest(path,from,to));
   const before = protectedData();
-  run([path],upgrade,2,5,40);
+  run([path],trialBundle,2,5,40);
   assert.deepEqual(protectedData(),before);
   assert.equal(digest(path,4608,5120),digest(base+"factory.img",4608,5120));
-  run([path],upgrade,2,0);
+  run([path],trialBundle,2,0);
   assert.deepEqual(protectedData(),before);
-  assert.equal(digest(path,start,start+upgrade.length-256),digest(base+"test-2.olst",256,upgrade.length));
+  assert.equal(digest(path,start,start+trialBundle.length-256),digest(base+"test-2.olst",256,trialBundle.length));
   assert.equal(digest(path,4608,5120),createHash("sha256").update(next+"OK!").update(Buffer.alloc(508)).digest("hex"));
   const pending = digest(path);
   run([path],factory,2,4);

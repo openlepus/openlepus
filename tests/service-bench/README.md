@@ -1,8 +1,8 @@
 # Wired service comparison
 
-See the [measured results and fallback](../../docs/provider-review.md) for the Linux and Web Rescue decisions.
+See the [measured results and limits](../../docs/provider-review.md) for Linux and Web Rescue.
 
-Use A to measure the shipping configuration and B to isolate the cost of splitting DHCPv4 and DNS. Compare C and D with B to change one provider at a time. E exercises both MoonBit workers together. Each letter in a run order starts a fresh ARM64 Linux guest.
+Profile E runs the OpenLepus DHCPv4 server and DNS forwarder together. A measures the current development baseline. B isolates the cost of splitting dnsmasq. Compare C and D with B to isolate one worker at a time. A through D are lab controls. Each letter in a run order starts a fresh ARM64 Linux guest.
 
 | Profile | `OPENLEPUS_SERVICES` | Wired DHCPv4 | Wired DNS |
 | --- | --- | --- | --- |
@@ -103,4 +103,4 @@ node --test tests/service-bench/rescue-offer.test.mjs
 
 These profiles use standalone worker executables. To measure the cost of [sharing a service executable](../service-layouts/README.md#real-provider-check), pair C, D and E with `providers`, `providers-dns` and `providers-native`, respectively. Keep the one-vCPU baseline, workload, sampling windows and controller ownership fixed. Verify distinct role PIDs and the shared executable inode. Count the ELF once.
 
-For the supervisor and each worker, compare PSS, resident set size (RSS), wakeups and CPU time. RSS includes shared pages in each process. Use PSS for the combined footprint. Measure wakeups directly and keep voluntary switches separate. This harness counts completed waits only for the wired controller. Repeat the repair and fallback checks under each layout. Keep the [six fixture layouts](../service-layouts/README.md#role-matrix) separate from comparisons with real LAN traffic.
+For the supervisor and each worker, compare PSS, resident set size (RSS), wakeups and CPU time. RSS includes shared pages in each process. Use PSS for the combined footprint. Measure wakeups directly and keep voluntary switches separate. This harness counts completed waits only for the wired controller. Check independent service repair, reboot and network trial rollback under each layout. Keep the [six fixture layouts](../service-layouts/README.md#role-matrix) separate from comparisons with real LAN traffic.

@@ -4,7 +4,9 @@ A manager restart must leave the network owner, active settings, trial ticket an
 
 ## Current images
 
-The ordinary wired image runs an independent `/init`, `/network` and `/router`. The network lab uses `/lab` for the controller. PID 1 supervises the network owner and manager separately and reaps adopted children. The controller reconciles the [real providers](service-providers.md), including combined dnsmasq by default. The board determines which ports exist. The manager serves the dashboard and forwards admitted requests.
+The new board will use the OpenLepus DHCPv4 server and DNS forwarder from first boot. Current development images still default to combined dnsmasq, the reference for [isolated comparisons](testing.md#compare-lan-roles).
+
+The ordinary wired image runs an independent `/init`, `/network` and `/router`. The network lab uses `/lab` for the controller. PID 1 supervises the network owner and manager separately and reaps adopted children. The controller reconciles the [LAN services](service-providers.md). The board determines which ports exist. The manager serves the dashboard and forwards admitted requests.
 
 [Pre-boot Web Rescue](architecture.md#service-targets) owns its own event pump. It can use a portable service core with explicit time, state and transport capabilities even if Linux cannot boot. Keep process roles, Unix sockets, child retry policy and the dashboard out of that build. A Linux recovery slot follows the Linux rules.
 
@@ -15,9 +17,9 @@ The wired [provider check](../tests/service-layouts/providers.test.mjs) boots an
 | Role | Parent | Identity and limits |
 | --- | --- | --- |
 | Network and manager | PID 1 | Root with `NoNewPrivs`. One process and lifetime lock per role. |
-| Real DHCP | Network | Root with `NoNewPrivs` for privileged LAN sockets and volatile state in this experiment. One LAN lock, one request and at most one pending reply. The worker exits with its parent. |
+| Real DHCP | Network | Root with `NoNewPrivs` for privileged LAN sockets. One LAN lock, up to four concurrent address checks and one writer for [persistent leases](service-providers.md#lease-recovery-and-reservations) and replies. The worker exits with its parent. |
 | Real DNS | Network | Root with `NoNewPrivs` for port 53 and volatile state. One worker owns both UDP and TCP. It exits with its parent. |
-| Reference provider | Started by network | A single-role dnsmasq process when the other role is under test. The `native` wired profile runs both MoonBit workers without dnsmasq. |
+| Reference provider | Started by network | A single-role dnsmasq process when the other role is under test. The `native` wired image includes the dnsmasq executable but runs both OpenLepus workers and no dnsmasq process. |
 
 The [DHCP](service-providers.md#moonbit-lan-dhcp) and [DNS](service-providers.md#moonbit-dns) workers also build as standalone comparisons. Keep both paths on the same implementations. This check establishes executable sharing and client service. Full supervision by PID 1, narrower worker privileges, controller takeover and loss of the service file need separate qualification.
 

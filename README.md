@@ -13,7 +13,9 @@
 
 # OpenLepus OS
 
-OpenLepus is an open-source operating system for home routers that you manage from a browser. If the installed system cannot boot, you can still open the firmware’s **[Web Rescue](#web-rescue)** page for diagnostics and recovery.
+OpenLepus is an open-source operating system for home routers that you manage from a browser. With the U-Boot image, you can open **[Web Rescue](#web-rescue)** for diagnostics and recovery even if Linux cannot boot.
+
+The hardware pilot will use a new development board with blank storage for the first installation. The OpenLepus DHCP server restores its own leases after a restart. Upgrades from earlier deployments and lease imports from other DHCP servers are outside the pilot.
 
 > [!WARNING]
 > **The prototype has only been verified on a virtual ARM64 router.** The lab uses a controlled upstream and simulated Wi-Fi. Physical hardware and public internet access remain untested. Use disposable virtual disks only. Do not flash a physical router.
@@ -43,23 +45,25 @@ Each [dashboard component](docs/reactivity.md) updates independently. While the 
 
 ### Linux services
 
-The Linux design uses **one multi-call binary** for two layers. A role argument selects the process to start. For example, `/sbin/lepus network` starts the network controller and `/sbin/lepus manager` starts the Web manager.
+The [target Linux layout](docs/architecture.md#runtime-boundaries) uses **one multi-call binary** for two layers. A role argument selects the process to start. For example, `/sbin/lepus network` starts the network controller and `/sbin/lepus manager` starts the Web manager.
 
 - **Control plane** — The Web manager serves the dashboard and handles updates. The network controller applies settings, coordinates services and owns rollback deadlines.
 - **Network services** — The DHCPv4 server leases LAN addresses. The DNS forwarder answers local queries and sends other requests upstream. Wireless builds can include access point (AP) and station (STA) roles.
 
-A separate `/init` (PID 1) supervises each process. Restarting the Web manager leaves packet forwarding active and the controller's rollback deadline unchanged.
+In the target layout, a separate `/init` (PID 1) supervises all four processes directly. The [ARM64 supervision tests](docs/service-management.md#plan-d-experiment) use simulated DHCP and DNS workers. In the [multi-call tests with real services](docs/service-management.md#shared-service-executable-with-real-lan-dhcp), the network controller supervises both workers. Restarting the Web manager leaves packet forwarding active and the controller's rollback deadline unchanged.
 
-The [multi-call layout](docs/architecture.md#runtime-boundaries) is being tested on virtual ARM64 routers. The default wired image still uses separate executables for the controller and manager, with dnsmasq providing DHCP and DNS.
+The default wired image still uses separate executables for the controller and manager. dnsmasq serves LAN DHCP and DNS. In DHCP mode the WAN client is BusyBox `udhcpc`.
+
+The plan is to use OpenLepus’s own DHCPv4 server and DNS forwarder from the board’s first boot. We will keep dnsmasq only for [lab comparisons](docs/service-providers.md), with no fallback to it on the board.
 
 ### Web Rescue
 
-Web Rescue is a UEFI application built into the firmware. It runs its own HTTP server before Linux starts, so you can open the recovery page in a browser even if the router has no operating system installed.
+U-Boot embeds Web Rescue as a UEFI application. It runs its own HTTP server before Linux starts, so you can open the recovery page even without a system disk. The separate [EFI loader](docs/firmware.md#efi-recovery) uses Linux slot R for recovery.
 
-The default firmware provides **read-only diagnostics** for missing or unreadable system disks and interrupted installations. With [recovery firmware](docs/firmware.md#offline-installation-and-browser-repair) provisioned for the device, you can also enter the device’s authorization code and upload a signed system package.
+The default Web Rescue build provides **read-only diagnostics** for missing or unreadable system disks and interrupted installations. With [recovery firmware](docs/firmware.md#offline-installation-and-browser-repair) provisioned for the device, you can also enter the device’s authorization code and upload a signed system package.
 
-- **Repair an existing system.** Web Rescue writes the image to the inactive system slot, preserving the device identity and settings.
 - **Install OpenLepus** on a supported blank disk. If installation is interrupted, you can resume it with the same package.
+- **Repair OpenLepus.** Web Rescue writes the image to the inactive system slot, preserving the device identity and settings.
 
 ### Device control plane
 
@@ -71,7 +75,7 @@ OpenLepus separates data models and business rules from platform interfaces so t
 
 **Network configuration validation** — The browser and the device control plane share a [configuration model and validation rules](libs/model/settings.mbt). The browser flags a proposed LAN address within the DHCP pool before submission. Before applying the configuration, the control plane repeats the validation and checks the address against current DHCP leases.
 
-**System updates and recovery** — The browser, Linux updater and UEFI Web Rescue share a [system package parser](libs/model/rescue/stream.mbt). The browser displays the package version. The device verifies the signature, then validates and writes the image one block at a time.
+**System updates and recovery** — On the U-Boot path, the browser, Linux updater and Web Rescue share an [`.olup` parser](libs/model/rescue/stream.mbt). The browser displays the version. The device verifies the signed manifest, then checks and writes each block. On the EFI loader path, Linux verifies the entire `.olst` package before writing.
 
 **Configuration dry runs (planned)** — The browser and control plane will use the same rules to plan configuration changes. The browser will compute the plan locally from a draft and a snapshot of device state, leaving the router unchanged. For a LAN address change, the plan will list the new management address and any services that may require a restart. On submission, the control plane will recompute the plan against the latest device state.
 

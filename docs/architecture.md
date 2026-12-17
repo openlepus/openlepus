@@ -2,6 +2,8 @@
 
 OpenLepus OS runs a local management service alongside a separate network controller. The [device control plane](control-plane.md) owns trials, observations and targeted repairs. Closing a browser or restarting the manager leaves forwarding active. Pre-boot recovery runs independently of Linux.
 
+The hardware pilot targets a fresh installation on a new development board with blank storage. The design calls for OpenLepus’s own DHCPv4 server and DNS forwarder from first boot. It excludes upgrades to existing deployments, legacy device compatibility, lease migration and fallback to dnsmasq.
+
 ## Service integration
 
 Use [Ports and Adapters](https://alistair.cockburn.us/hexagonal-architecture/) to keep dependencies pointing toward the domain. Keep contracts simple (KISS). The [reconciler](../services/control/reconcile.mbt) illustrates the Open–Closed Principle. A new health check supplies observation and repair functions without changing the scheduler.
@@ -10,14 +12,14 @@ Evaluate existing packages before implementing a protocol. Check licenses, depen
 
 ### Service targets
 
-Choose capabilities per service. An EFI loader that boots a Linux recovery slot still runs the Linux column. Web Rescue runs before the operating system and must make progress when no Linux image can boot.
+The table describes the current virtual images. Linux still defaults to dnsmasq for LAN DHCP and DNS. The [native services](service-providers.md) run in isolated direct Linux tests. U-Boot embeds Web Rescue, which runs before Linux. The separate [EFI loader](firmware.md#efi-recovery) boots Linux from recovery slot R, so the Linux column applies there.
 
 | Service | Linux | UEFI Web Rescue |
 | --- | --- | --- |
 | Startup and supervision | PID 1 starts and reaps children. The network controller reconciles the active configuration. | The application owns callbacks and timers until exit. No child processes. |
-| LAN addresses | dnsmasq serves each active subnet by default. The [MoonBit worker](service-providers.md) can serve the wired LAN. | Fixed address by default. The [optional DHCP profile](testing.md#dhcp-in-web-rescue) uses the same MoonBit engine with four volatile addresses and no gateway. |
-| DNS | Local records and upstream forwarding on the wired LAN. Local lab records on the simulated WLAN. | Direct IP access by default. The [optional resolver](testing.md#dns-in-web-rescue) answers for `rescue.test` over UDP and TCP without an upstream. |
-| WAN client, routes, filtering and Wi-Fi | Static or leased IPv4, kernel forwarding and packet policy. The simulated station runs only in the lab. | One recovery interface. No WAN, forwarding, radio management or simulated station. |
+| LAN addresses | One DHCP server per active subnet. The OpenLepus worker can serve the wired LAN and a separate simulated WLAN. | Fixed address by default. The [optional DHCP profile](testing.md#dhcp-in-web-rescue) uses the same engine with four volatile addresses and no gateway. |
+| DNS | Local records and upstream forwarding on the wired LAN. Local records only on a separate simulated WLAN. | Direct IP access by default. The [optional resolver](testing.md#dns-in-web-rescue) requires the DHCP profile and answers for `rescue.test` over UDP and TCP without an upstream. |
+| WAN client, routes, filtering and Wi-Fi | Static IPv4 or the BusyBox `udhcpc` client. Linux handles forwarding and packet policy. The simulated station runs only in the lab. | One recovery interface. No WAN, forwarding, radio management or simulated station. |
 | Administration and observation | Local HTTPS dashboard, WebSocket snapshots, network trials and service health. | HTTP diagnostics and server-sent events. No Linux dashboard session or settings trials. |
 | Firmware and storage | Installed system update, confirmation and rollback. Durable network records in `/state`. | Read-only diagnostics by default. Only the provisioned build writes supported media during installation or repair. No writes to Linux service state. |
 
@@ -109,7 +111,7 @@ The network overview shows the last minute of [WAN rates](reactivity.md#wan-rate
 
 The isolated lab connects three ARM64 guests. An upstream serves a controlled HTTP origin, the router forwards and translates traffic, and a client obtains an address and DNS through DHCP. The router also hosts two simulated radios. The station runs in its own network namespace.
 
-The [wired adapter](../apps/network/wired.mbt) sets addresses and starts nginx. The [forwarding adapter](../apps/network/forwarding.mbt) manages its own nftables table. The [DHCP and DNS adapter](../apps/network/dns.mbt) runs a separate dnsmasq instance per local subnet. The [radio adapter](../apps/network/radio.mbt) manages hostapd and the simulated station. Wired LAN management uses HTTPS. The [reverse proxy](../platform/linux/admin.conf) terminates TLS and passes requests to the loopback manager. Wireless and upstream peers do not receive management access.
+The [wired adapter](../apps/network/wired.mbt) sets addresses and starts nginx. The [forwarding adapter](../apps/network/forwarding.mbt) manages its own nftables table. The [DHCP and DNS adapter](../apps/network/dns.mbt) currently starts one dnsmasq instance per local subnet by default. The [radio adapter](../apps/network/radio.mbt) manages hostapd and the simulated station. Wired LAN management uses HTTPS. The [reverse proxy](../platform/linux/admin.conf) terminates TLS and passes requests to the loopback manager. Wireless and upstream peers do not receive management access.
 
 The controller keeps confirmed settings on a separate filesystem. The manager passes validated trial requests to the controller. Confirm wired changes at the new management address before the deadline. Wireless and wired trials have independent state. The controller restores unconfirmed changes after 30 seconds, even if the page reloads.
 
@@ -138,4 +140,4 @@ For a factory reset, the [firmware service](../services/firmware/update.mbt) req
 
 On the direct U-Boot image, [pre-boot Rescue](../apps/rescue/installer/stream.mbt) and the [Linux firmware service](../services/firmware/stream.mbt) accept the same signed `.olup` package. The browser previews the header and sends the file. The device chooses the destination slot. A [shared verifier](../libs/model/rescue/stream.mbt) checks each block against the signed manifest and returns its offset within the slot. Rescue reuses an upload buffer, and the [HTTPS proxy](../platform/linux/admin.conf) forwards the request body as it arrives.
 
-An initial installation requires an approved blank disk or a matching interrupted installation. Repair and upgrade target the inactive slot. Both paths read back the kernel and initramfs and verify their hashes before updating the boot records. A one-shot boot request lets the router try the new system while retaining the confirmed slot. See [firmware and recovery](firmware.md) for the disk layouts and test procedures.
+An initial installation requires an approved blank disk or a matching interrupted installation. After installation, repairs and signed OpenLepus updates target the inactive slot. Both paths read back the kernel and initramfs and verify their hashes before updating the boot records. A one-shot boot request lets the router try the new system while retaining the confirmed slot. See [firmware and recovery](firmware.md) for the disk layouts and test procedures.

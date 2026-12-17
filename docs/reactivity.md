@@ -83,7 +83,7 @@ The [existing WebSocket](../services/feed/history.mbt) carries `watch-history` a
 
 If a network snapshot is unavailable, a watching client can still receive a `progress` frame for its current view. The manager owns the write and can report its latest stage independently. This fallback carries no network data or state revision. It cannot make a stale page current or re-enable an action. A fresh snapshot restores normal delivery.
 
-An older system slot may close the connection with code `1008` and reason `Invalid dashboard command` while the first history reply is pending. The page then reconnects to its regular topics and leaves history unavailable until reload. A different close reason, a stale socket or an empty history response does not disable the subscription.
+The [manager](../apps/manager/internal/dashboard/socket.mbt) rejects an unknown or malformed command with WebSocket close code `1008` and reason `Invalid dashboard command`. If this happens while a history watch awaits its first reply, the page reconnects to its regular topics and suspends history until reload. This avoids a reconnect loop. Other close codes or reasons, a stale socket and a null history reply do not disable the watch.
 
 ### Firmware progress
 

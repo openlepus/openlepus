@@ -46,7 +46,6 @@ test("DHCP reservations use the wired trial, preserve drafts and distinguish mis
     await page.locator("#wired-toggle").click();
     assert(await page.locator("#dhcp-status").isHidden());
     assert(await add.isHidden());
-    Object.assign(network.settings, {wan_mode:"Static", wan_prefix:24, lan_prefix:24, resolver:"192.0.2.1"});
     for (const [state, zh, english] of [
       ["Loading","正在读取已保存的租约","Loading saved leases…"],
       ["ReadOnly","租约存储为只读","Lease storage is read-only."],
@@ -200,7 +199,7 @@ test("DHCP reservations use the wired trial, preserve drafts and distinguish mis
   });
 });
 
-test("saved reservations can be kept or removed after a DHCP provider change", async t => {
+test("saved reservations survive reconnect while DHCP status is unavailable", async t => {
   const browser = await chromium.launch({channel:"chrome"});
   t.after(() => browser.close());
   for (const lang of ["zh-CN", "en"]) await t.test(lang, async t => {
@@ -214,8 +213,7 @@ test("saved reservations can be kept or removed after a DHCP provider change", a
     const gateway = page.locator("#set-gateway");
     await page.locator("#wired-toggle").click();
     assert(await panel.isHidden());
-    Object.assign(network.settings, {wan_mode:"Static", wan_prefix:24, lan_prefix:24,
-      resolver:"192.0.2.1", reservations:[peer,second]});
+    network.settings.reservations = [peer,second];
     // A lease granted during a rolled-back trial must not block an
     // unrelated change that leaves the restored reservation untouched.
     network.leases = [{...peer, mac:"02:00:00:00:00:ac", name:"other", expires:"200"}];

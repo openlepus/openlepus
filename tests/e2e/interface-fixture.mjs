@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { buildPath } from "./artifacts.mjs";
+import { initialWired } from "./wired-settings.mjs";
 
 // Load the generated system page and real Wasm client. No request reaches
 // a router. Deterministic observations keep the clock independent of Chrome.
@@ -41,8 +42,7 @@ export async function dashboard(t, browser, language, {
     evidence:{sampled_at:"100", internet:"Unverified", wired_dhcp_epoch:"100",
       gateway_ping:{target:"192.0.2.1",at:"100",result:"Reply"},
       radio:{source:"AccessPoint",at:"100",state:"Ready",stations_known:true}},
-    settings:{wan:"192.0.2.2",gateway:"192.0.2.1",lan:"10.42.0.1",
-      first:"10.42.0.100", last:"10.42.0.150", allow_http:true},
+    settings:{...initialWired},
     wireless:{enabled:true, ssid:"Example", stations:[], deadline:0, notice:""},
     release:"test", slot:"A", trial:false, deadline:0, leases:[],
   };

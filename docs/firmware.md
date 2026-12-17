@@ -1,6 +1,6 @@
 # Firmware and recovery
 
-These experiments target disposable QEMU ARM64 `virt` disks with 512-byte sectors. Keep every guest isolated. The pre-boot server uses HTTP on a restricted virtual network. No image here is intended for physical hardware.
+The hardware pilot starts with a first installation on a new development board. These experiments exercise installation, signed A/B slot writes and recovery on disposable QEMU ARM64 `virt` disks with 512-byte sectors. Keep every guest isolated. The pre-boot server uses HTTP on a restricted virtual network. No image here is intended for physical hardware.
 
 ## Choose a boot path
 
@@ -10,7 +10,7 @@ These experiments target disposable QEMU ARM64 `virt` disks with 512-byte sector
 | [U-Boot](../platform/uboot/ab.env) | 145 MiB | Embedded Rescue starts even when Linux cannot boot. The default build offers diagnostics. A provisioned build also supports browser installation and repair. |
 | [EFI loader](../platform/efi/loader/boot.mbt) | 193 MiB | A third Linux slot, R, holds a separate recovery system. |
 
-The [image builder](../tools/image.mbtx) creates a device identity, calibration data and a public update key outside the system slots. Each factory build creates a new device identity and a separate [private setup card](testing.md#private-setup-card). Give just that card to the owner offline. The device name and certificate fingerprint identify the matching router. Keep the original card for upgrades and factory resets. If you provision another image, keep its new card with that instance. Signing keys, lab credentials, provisioned firmware and factory images stay in the [build directory](development.md#build-directory). Do not share them or attach them to bug reports.
+The [image builder](../tools/image.mbtx) creates a device identity, calibration data and a public update key outside the system slots. Each factory build creates a new device identity and a separate [private setup card](testing.md#private-setup-card). Give just that card to the owner offline. The device name and certificate fingerprint identify the matching router. Keep the original card to sign in after a factory reset. If you provision another image, keep its new card with that instance. Signing keys, lab credentials, provisioned firmware and factory images stay in the [build directory](development.md#build-directory). Do not share them or attach them to bug reports.
 
 The [EFI loader](../tools/firmware.mbtx) extracts the heap-free MoonBit boot routine and its callees with `llvm-extract` and emits ARM64 code with `llc`. The [Rescue build](../tools/firmware.mbtx) takes the ARM64 COFF object from each MoonBit library and links it with the freestanding [runtime adapter](../platform/efi/rescue/runtime.c). With the pinned SDK, the generated `main` initializes managed values before the adapter calls `openlepus_main`. The HTTP probe, media tests and Rescue exercise this entry on the emulated board.
 
@@ -67,7 +67,9 @@ Build the [guests and lab](testing.md#build-the-guests) first. Use the [system w
 
 U-Boot's own build uses Python 3 and its development headers. Firmware also needs SWIG, GnuTLS development files, unzip, device tree tools, mtools, sfdisk and EDK II for ARM64. Run the sections in order from the same shell. The commands keep firmware selection local to each test.
 
-### Embedded diagnostics and direct upgrades
+<a id="embedded-diagnostics-and-direct-upgrades"></a>
+
+### Embedded diagnostics and A/B trials
 
 For repeated builds with ccache installed, set `OPENLEPUS_UBOOT_CCACHE` to an absolute directory dedicated to U-Boot C objects. Leave it unset to build without ccache. Each build links the current EFI payload.
 
@@ -105,7 +107,7 @@ The [offline tests](../tests/e2e/media.test.mjs) use temporary files. The [brows
 
 ### Streaming memory checks
 
-The two runs above use the same kernel and user space. The first upgrades Linux with a standard package. The second adds 12 MiB of padding to the compressed archive before signing `test-2`. It installs the original factory package, then uses the larger package for a Linux upgrade and a separate browser repair. Both upgrades require confirmation and another reboot. Run `moon run tools/image.mbtx -- update test-2 --direct` to restore the standard package.
+The two runs above use the same kernel and user space. In the first, Linux writes the standard package to the inactive slot. The second adds 12 MiB of padding to the compressed archive before signing `test-2`. It installs the original factory package, then uses the larger package for the Linux slot write and a separate browser repair. Both Linux trials require confirmation and another reboot. Run `moon run tools/image.mbtx -- update test-2 --direct` to restore the standard package.
 
 The table shows one local run on ARM64 QEMU 10.0.13 with Chrome. Package sizes include the signature and manifest.
 

@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, open, readFile, writeFile } from "node:fs/promises";
 import { efiFirmware } from "./router-lab.mjs";
+import { initialWired } from "./wired-settings.mjs";
 
 export async function region(image,offset,length) {
   const file = await open(image,"r");
@@ -49,8 +50,7 @@ export async function seedSettings(dir,disk,reset=false) {
   }
   const subnet = reset ? "10.42.0." : "10.42.7.";
   await writeFile(dir+"/seed/settings",JSON.stringify({
-    wan:"192.0.2.2",gateway:"192.0.2.1",lan:subnet+"1",first:subnet+"100",
-    last:subnet+(reset?"149":"150"),allow_http:true,
+    ...initialWired, lan:subnet+"1", first:subnet+"100", last:subnet+(reset?"149":"150"),
   }));
   execFileSync("mkfs.ext4",["-q","-F","-d",dir+"/seed",dir+"/settings","32M"]);
   await disk.write(await readFile(dir+"/settings"),0,32*1048576,17*1048576);

@@ -257,7 +257,7 @@ async fn wired_owner(
   if recovery {
     return Persistence::new(store, @model.Settings::initial(), false, record~)
   }
-  // Older devices may have saved only Wi-Fi. Inspect the directory once
+  // Wi-Fi can be configured first. Inspect the directory once
   // before either owner starts. Never read wireless credentials here.
   let entries = @fs.readdir(store.root)
   let (stored, interrupted) = store.read(entries~)

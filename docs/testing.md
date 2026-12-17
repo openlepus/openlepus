@@ -92,7 +92,7 @@ Connect to the LAN with automatic addressing and use the address on the card. Fo
 3. If you change the address, renew your LAN connection and open the new HTTPS address. Verify the same certificate fingerprint before signing in. In the three-guest lab the LAN client follows the gateway, so keep the forwarded loopback URL. The single-guest wired lab has fixed forwarding and should keep its original LAN address.
 4. Select **Confirm and save** within the 30-second trial. If disconnected, let the trial expire, reconnect to the previous address and start again. Closing the browser leaves the device timer running.
 
-On installed systems, a factory reset clears wired and wireless settings and restarts setup at the factory address. The login, certificate, user files and system slots survive. Use the original credentials even if the unit predates the printed card. Direct Linux boot without an installed system has no Web reset action.
+On installed systems, a factory reset clears wired and wireless settings and restarts setup at the factory address. The login, certificate, user files and system slots survive. Sign in again with the original setup card. Direct Linux boot without an installed system has no Web reset action.
 
 The [installed browser check](../tests/e2e/setup.test.mjs) starts each language with a fresh disposable EFI disk and a clean browser. A client on the isolated LAN renews its lease without any upstream guest. The check rejects a restart during a trial, interrupts that trial, then confirms the next. Two browsers verify a [device restart](firmware.md#diagnose-a-router-and-regain-access) and the saved LAN after one request. The check then resets the router and completes setup again.
 
@@ -223,12 +223,12 @@ moon run tools/run.mbtx -- probe recovery
 
 The [ARM64 test](../tests/e2e/service-probe.test.mjs) connects exactly two QEMU NICs over a private Unix stream. The [Linux client](../apps/network/probe_client.mbt) at `10.0.2.20/24` contacts `10.0.2.15:19244` without DHCP, DNS or a QEMU user network. The Linux case starts a [lab worker](../apps/network/probe.mbt), repeats the exchange after both processes restart and has no HTTP server. Only the verification guests without a system slot accept these two roles.
 
-Each firmware run boots U-Boot and the actual embedded EFI payload with no Linux kernel or bootable system disk on the server. Check for the EFI startup message, inspect the embedded ARM64 application and require an empty import directory. The [raw UDP adapter](../platform/efi/rescue/probe.c) copies the accepted source and four bytes before returning the receive buffer. The existing SNP pump polls the timer independently of traffic. It needs no Linux sockets, filesystem, worker or Async runtime. Keep the fixed [Web Rescue address](firmware.md#embedded-diagnostics-and-direct-upgrades) available throughout.
+Each firmware run boots U-Boot and the actual embedded EFI payload with no Linux kernel or bootable system disk on the server. Check for the EFI startup message, inspect the embedded ARM64 application and require an empty import directory. The [raw UDP adapter](../platform/efi/rescue/probe.c) copies the accepted source and four bytes before returning the receive buffer. The existing SNP pump polls the timer independently of traffic. It needs no Linux sockets, filesystem, worker or Async runtime. Keep the fixed [Web Rescue address](firmware.md#diagnose-a-router-and-regain-access) available throughout.
 
 | Target | Firmware policy | Additional checks |
 | --- | --- | --- |
 | `rescue` | Standalone read-only diagnostics | Both languages, heartbeat timeout and subscriber limit in Chrome |
-| `direct` | Read-only diagnostics after the boot scan | Both languages, direct boot, updates and rollback |
+| `direct` | Read-only diagnostics after the boot scan | Both languages, direct boot, signed A/B trials and rollback |
 | `recovery` | Provisioned browser installation and repair | Matching recovery NIC and [disposable writable media](firmware.md#offline-installation-and-browser-repair) in the separate installation suite |
 
 Every probe run abandons a sender after its acknowledgement. A different socket checks invalid lengths and tags, races a competing sender against the accepted request, checks for stray replies, then completes 26 exchanges. Firmware runs also read seven pages and the initial event and two heartbeats on a live subscription. A control with UDP disabled checks port silence and repeats the HTTP traffic at the same cadence. Record the worst client times in milliseconds. Allow 2 s per UDP exchange, 3 s per page or initial event and 10 s per heartbeat under emulation.
@@ -270,7 +270,9 @@ Compare uninstrumented files with the DHCP-only build. Allow an additional 48 Ki
 
 ### Compare LAN roles
 
-After [building the guests](#build-the-guests), run the standard routing suite for the combined default. Compare the [provider profiles](service-providers.md) with independent clients. The [four-address fixture](../tests/e2e/dhcp-cases.mjs) uses a private QEMU link, a fresh disk and a single DHCP server. Measure from DISCOVER through ACK and successful ARP. The [controller cases](../tests/e2e/controller.mjs) sample the LAN providers' proportional set size (PSS) at the first verified lease and local DNS readiness. Count a shared process only once.
+After [building the guests](#build-the-guests), use the `native` [profile](service-providers.md) on direct Linux boots to test the OpenLepus DHCPv4 server and DNS forwarder selected for the new board. For a reference, run the standard routing suite with `combined`, the current development default that runs one dnsmasq process per subnet. Compare the profiles with independent clients.
+
+The [four-address fixture](../tests/e2e/dhcp-cases.mjs) uses a private QEMU link, a fresh disk and a single DHCP server. Measure from DISCOVER through ACK and successful ARP. The [controller cases](../tests/e2e/controller.mjs) sample the LAN providers' proportional set size (PSS) at the first verified lease and local DNS readiness. Count a shared process only once.
 
 ```sh
 for profile in combined split dhcp dns native; do
@@ -303,7 +305,7 @@ The [wired trial](../tests/e2e/reservation-lease.test.mjs) hands the LAN from an
 
 The [Linux and firmware transition](../tests/e2e/rescue-lease-recovery.test.mjs) in the Rescue probe stops each owner before starting its successor. Linux leaves a dynamic binding and an unused reservation. Firmware sees the state disk read-only and serves a different subnet. Compare the disk digest before and after Rescue, then boot Linux from that disk alone. Check the old address against a competing client before the original client's INIT-REBOOT request. Verify the reservation independently.
 
-Require exactly one owner per active role and subnet. Verify DHCP with DNS paused, a DNS restart with DHCP still running, lease service replacement with DNS still running, both dashboard languages, confirmation, expiry, interrupted trials, observer reconnect and WAN loss and return. Record [protocol differences](protocols.md#observed-differences) separately from availability. Restore the default by omitting `OPENLEPUS_SERVICES` on a fresh boot.
+Require exactly one owner per active role and subnet. Verify DHCP with DNS paused, a DNS restart with DHCP still running, lease service replacement with DNS still running, both dashboard languages, confirmation, expiry, interrupted trials, observer reconnect and WAN loss and return. Record [protocol differences](protocols.md#observed-differences) separately from availability. Omit `OPENLEPUS_SERVICES` on a fresh boot for the reference run.
 
 ### Compare Linux service layouts
 
@@ -326,7 +328,7 @@ The routing suite injects write, rename, directory sync and restoration failures
 
 The [service checks](../tests/e2e/controller.mjs) compare fresh local DNS observations after upstream loss, a paused process, a missing PID file and a stopped instance on each subnet. The verification guest reports process IDs over its serial console so the test can check which service restarted. The public feed exposes the check time, condition and verified repair count. It excludes process IDs and settings credentials.
 
-The [Chrome interface tests](../tests/e2e/interface.test.mjs) supply timed snapshots to the real Wasm client. They advance the device clock across a lease expiry, remove a station while retaining its address record and compare a successful empty query with an unavailable one. They also cover older snapshots, reconnects and the six-second [observation limit](reactivity.md#network-observations).
+The [Chrome interface tests](../tests/e2e/interface.test.mjs) supply timed snapshots to the real Wasm client. They advance the device clock across a lease expiry, remove a station while retaining its address record and compare a successful empty query with an unavailable one. They also cover missing observations, reconnects and the six-second [observation limit](reactivity.md#network-observations).
 
 The routing suite checks the public frames against both dashboard languages. Two direct Linux boots use zero and one simulated radios. Empty inventory reports absence. An incomplete pair leaves readiness unknown. Both keep wired DHCP and local management available. With the normal pair, the suite observes unchanged settings while idle and delays the station's arrival by 11 seconds during radio activation. Both periods cross the ten-second [controller limit](control-plane.md#what-the-dashboard-can-verify) with a live controller. The extra owner and origin commands below are confined to their respective direct Linux verification guests.
 
@@ -343,7 +345,7 @@ The routing suite checks the public frames against both dashboard languages. Two
 
 The [interruption tests](../tests/e2e/controller.mjs) stop the owner between activation and publication, after admission of a confirmation, during an unresolved save and at rollback. After each restart, the tests time a new forwarded response from the independent client and count the matching daemons. They also reuse an old trial identifier with a matching deadline after owner replacement and after a whole-device reboot.
 
-The [firmware checks](firmware.md) exercise the same [subscription rules](reactivity.md) across a reboot. In the Linux update test the open dashboard first loses its connection, then obtains a fresh snapshot of the confirmed version before a full reload. Forwarding can resume before the management service is available.
+The [firmware checks](firmware.md) exercise the same [subscription rules](reactivity.md) across a reboot. In the Linux A/B test the open dashboard first loses its connection, then obtains a fresh snapshot of the confirmed version before a full reload. Forwarding can resume before the management service is available.
 
 In pre-boot Rescue, two browsers watch the same disk check in different languages. A waiting page receives the latest result once a stream becomes free, without another disk read. The [installation and repair test](../tests/e2e/recovery.mjs) also interrupts a transfer, reloads an observer during a write and drops the first request for the upload module. Browser assertions distinguish device write progress from the initiating browser's upload bar.
 
@@ -355,7 +357,7 @@ The [activity interface cases](../tests/e2e/activity-ui.test.mjs) exercise delay
 
 ## Router startup
 
-The [shared lab](../tests/e2e/router-lab.mjs) measures cold starts from router QEMU launch. The firmware upgrade test measures a warm start from the browser's restart request. Other lab tests start the warm timer at the serial reboot command. All elapsed times use one monotonic host clock in milliseconds. QEMU launch approximates power-on in emulation. It includes emulator setup. Warm starts include shutdown and reset.
+The [shared lab](../tests/e2e/router-lab.mjs) measures cold starts from router QEMU launch. The firmware trial test measures a warm start from the browser's restart request. Other lab tests start the warm timer at the serial reboot command. All elapsed times use one monotonic host clock in milliseconds. QEMU launch approximates power-on in emulation. It includes emulator setup. Warm starts include shutdown and reset.
 
 ### First forwarded round trip
 
@@ -363,7 +365,7 @@ The [forwarding test](../tests/e2e/forwarding.test.mjs) starts two [fixed-addres
 
 **Use `forwarded` for the first successful round trip.** This measures one existing client's IPv4 path to a controlled origin, including return traffic. It excludes client boot, address acquisition, DNS and browser startup. It cannot establish public Internet access or continuous availability. The sampling interval, guest scheduling and serial delivery affect the result. A late response can push the observation into a later interval.
 
-After [building the guests](#build-the-guests), run the direct Linux check alone. For the complete U-Boot path, first build the [direct image and firmware](firmware.md#embedded-diagnostics-and-direct-upgrades).
+After [building the guests](#build-the-guests), run the direct Linux check alone. For the complete U-Boot path, first build the [direct image and firmware](firmware.md#embedded-diagnostics-and-ab-trials).
 
 ```sh
 build_dir=$(moon run tools/build.mbtx -- root)
@@ -407,7 +409,7 @@ OPENLEPUS_ROUTER_CPUS=2 moon run tools/run.mbtx -- test --quick
 
 The upstream and wired client start together when routing is ready. The first dashboard sample can precede the wireless lease. Compare the same boot path, vCPU count, trial mode, emulator, runner load and milestone across several runs. Subtract `pid1` from `routing` in each run to separate guest userspace work from kernel startup. For a suspected regression, check init, the listener and routing first, then compare the wired and wireless paths separately. Earlier dashboard timings included waiting for the wireless checks and rejected HTTP requests.
 
-On a normal cold boot and after a requested reboot, the dashboard must become live on the first manager start. Counting launches catches a failed loopback bind even when a fast retry hides it from the browser. Deliberate service restarts and [missing-manager rollback](firmware.md#embedded-diagnostics-and-direct-upgrades) have separate checks.
+On a normal cold boot and after a requested reboot, the dashboard must become live on the first manager start. Counting launches catches a failed loopback bind even when a fast retry hides it from the browser. Deliberate service restarts and [missing-manager rollback](firmware.md#embedded-diagnostics-and-ab-trials) have separate checks.
 
 ### Guest test diagnostics
 
