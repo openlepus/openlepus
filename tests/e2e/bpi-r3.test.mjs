@@ -1,0 +1,20 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import test from "node:test";
+import { buildPath } from "./artifacts.mjs";
+import { bootR3 } from "./bpi-r3.mjs";
+import { loopbackPort } from "./loopback.mjs";
+import { admin, networkOnReload, wiredServices } from "./router-lab.mjs";
+import { checkDeviceIdentity } from "./setup-card.mjs";
+
+test("BPI-R3 boots from microSD and serves the wired dashboard with WAN unplugged", {timeout:240000}, async t => {
+  const dir = await mkdtemp("/tmp/openlepus-r3-");
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const card = checkDeviceIdentity("device", await readFile(buildPath("device/boot.cpio")));
+  const port = await loopbackPort();
+  const router = await bootR3(t, dir, {port});
+  const page = await admin(t, port, {services:wiredServices, router, identity:"device", card});
+  const network = await networkOnReload(page);
+  assert.equal(network.controller, "Current");
+  assert.deepEqual(network.leases, []);
+});

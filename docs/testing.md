@@ -1,6 +1,6 @@
 # Run the virtual router
 
-Set up the [pinned MoonBit nightly](development.md#moonbit-nightly) on x86-64 Linux before building the guests. The lab uses QEMU's ARM64 `virt` machine and software emulation. Host access stays on loopback. There is no TAP interface, host routing change or public upstream.
+Set up the [pinned MoonBit nightly](development.md#moonbit-nightly) on x86-64 Linux before building the guests. The daily lab uses QEMU's ARM64 `virt` machine. The [BPI-R3 tests](#build-the-bpi-r3-emulator) exercise a separate MT7986 machine. Both use software emulation. Host access stays on loopback. There is no TAP interface, host routing change or public upstream.
 
 ## Build the guests
 
@@ -31,7 +31,28 @@ build_dir=$(moon run tools/build.mbtx -- root)
 "$build_dir/bpi-r3/qemu/qemu-system-aarch64" -machine help | grep '^mt7986-router '
 ```
 
-The [source manifest](../platform/boards/bpi-r3/qemu.sha256) pins QEMU 10.1.0, its subprojects and the [router-emulator patch series](https://github.com/stavultras/router-emulator/tree/6308a77ad567d98c723de39413eb7c84bb8ff4c5/qemu-patches). The build applies the changes under `hw/arm` and `target/arm` in filename order and enables Filogic on AArch64 with TCG. A successful machine listing verifies the build. Boot testing also needs a disposable eMMC image.
+The [source manifest](../platform/boards/bpi-r3/qemu.sha256) pins QEMU 10.1.0, its subprojects and the [router-emulator patch series](https://github.com/stavultras/router-emulator/tree/6308a77ad567d98c723de39413eb7c84bb8ff4c5/qemu-patches). The build applies the changes under `hw/arm` and `target/arm` in filename order and enables Filogic on AArch64 with TCG. The [local SD patch](../platform/boards/bpi-r3/mt7986-sd.patch) connects QEMU's SD model to MSDC0 and loads the BPI-R3 SD preloader at sector 34. Selecting `flash-type=sd` is essential. The existing eMMC path also uses `-drive if=sd` but expects a different boot header and partition map.
+
+### Boot from a virtual microSD card
+
+Install the Linux and browser prerequisites above, `gdisk`, `gzip` and the device tree compiler with `fdtoverlay`, `fdtget` and `fdtput`. Use a private build directory. Keep `OPENLEPUS_SERVICES`, `OPENLEPUS_EFI` and `OPENLEPUS_UBOOT` unset.
+
+```sh
+moon run tools/build.mbtx -- --jobs 6 kernel bpi-r3
+moon run tools/build.mbtx -- --jobs 5 arm64 device
+moon run tools/image.mbtx -- device
+moon run tools/image.mbtx -- bpi-r3
+npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
+node --test --test-concurrency=1 tests/e2e/{bpi-r3,bpi-r3-lan}.test.mjs
+```
+
+The kernel build applies the Linux 6.18.67 BPI-R3 SD overlay to its base tree. The image tool supplies fixed lab MAC addresses for the two GMACs, WAN and LAN0. It verifies the [OpenWrt 25.12.6 SD download](../platform/boards/bpi-r3/firmware.sha256) and copies only BL2 and the BL31/U-Boot firmware package. The 4 GiB sparse card retains the first seven partition descriptors. Its production partition holds the OpenLepus kernel, compressed initramfs and DTB, with an additional 32 MiB ext4 state partition at `mmcblk0p8`. The recovery and installer partitions are empty.
+
+The [test driver](../tests/e2e/bpi-r3.mjs) boots a private copy of `bpi-r3/disk/sd.img` with four CPUs and 2 GiB RAM. The card carries two CRC-protected copies of the U-Boot environment in partition 2. Its default menu entry reads the three payloads from SD and runs `booti` automatically. The driver only observes serial output and never sends commands. Expected milestones include `init: ready pid=1` and `routing ready wan=wan lan=lan0`. Port 0 is WAN and port 1 is LAN0. The tests use private Unix sockets and loopback HTTPS.
+
+The [offline test](../tests/e2e/bpi-r3.test.mjs) signs in with WAN disconnected. The [LAN test](../tests/e2e/bpi-r3-lan.test.mjs) exercises a separate DHCP client, local lease names, DNS forwarding, NAT, loss of the upstream and cold restart. It compares the observed lease to the dashboard, confirms a DHCP pool change over the live feed and checks that the setting survives another restart. Repeat both image commands together for a fresh identity and empty state. Keep the device directory, virtual disk and setup card private.
+
+This test establishes automatic boot on the emulator. It does not establish boot on a physical board, the physical port order, wireless operation, Web Rescue or eMMC installation. Use the generated image only with the emulator.
 
 ## MoonBit in the Linux kernel
 
@@ -91,7 +112,8 @@ Give the owner the single bilingual `setup.html` card in private, printed or on 
 
 | Disposable target | Card under the build directory |
 | --- | --- |
-| Wired-only router | `wired/setup.html` |
+| Standalone wired image | `device/setup.html` |
+| Wired comparison router | `wired/setup.html` |
 | Three-guest lab with direct Linux boot | `admin/setup.html` |
 | Installed EFI or U-Boot router | `efi/admin/setup.html` or `direct/admin/setup.html` |
 
@@ -107,6 +129,19 @@ Connect to the LAN with automatic addressing and use the address on the card. Fo
 On installed systems, a factory reset clears wired and wireless settings and restarts setup at the factory address. The login, certificate, user files and system slots survive. Sign in again with the original setup card. Direct Linux boot without an installed system has no Web reset action.
 
 The [installed browser check](../tests/e2e/setup.test.mjs) starts each language with a fresh disposable EFI disk and a clean browser. A client on the isolated LAN renews its lease without any upstream guest. The check rejects a restart during a trial, interrupts that trial, then confirms the next. Two browsers verify a [device restart](firmware.md#diagnose-a-router-and-regain-access) and the saved LAN after one request. The check then resets the router and completes setup again.
+
+## Standalone wired image
+
+Use the [guest build](#build-the-guests) with `device` in place of `lab` for a single private initramfs. Each build generates a new test identity. Keep `_build/device/` private, including the setup card and the boot archive with its TLS key. Leave `OPENLEPUS_SERVICES`, `OPENLEPUS_EFI` and `OPENLEPUS_UBOOT` unset.
+
+```sh
+moon run tools/image.mbtx -- device
+node --test tests/e2e/embedded-lan.test.mjs
+```
+
+The [ARM64 test](../tests/e2e/embedded-lan.test.mjs) boots `device/boot.cpio` directly on QEMU `virt` with an empty ext4 disk at `/dev/vda`. The controller starts one DHCPv4 server and one DNS forwarder. Both workers ship in the archive alongside the manager and controller. A missing worker fails startup. There is no dnsmasq fallback.
+
+An isolated Ethernet client obtains a lease and resolves its local name. A second boot reuses the disk and exposes only local HTTPS over loopback. The browser signs in with the matching setup card and checks the saved lease. This test covers direct Linux boot in emulation. Physical port mapping and board storage need separate verification.
 
 ## Wired device
 
@@ -124,7 +159,7 @@ The launcher assigns `OPENLEPUS_WAN=eth1` and `OPENLEPUS_LAN=eth0` on this virtu
 
 | Direct Linux profile | Programs and provisioning |
 | --- | --- |
-| Both routers | Init, manager, BusyBox for basic Linux operations, nft, dnsmasq and nginx |
+| Both comparison routers | Init, manager, BusyBox for basic Linux operations, nft, [dnsmasq](../platform/linux/reference.list) and nginx |
 | [Wired](../platform/linux/wired.list) | `/network` and the [shared services](../platform/linux/admin.list). The base archive `wired/router.cpio` has no credentials. Only the private test boot combines it with `wired/identity.cpio`. |
 | [Lab](../platform/linux/lab.list) | `/lab` supports peer roles and adds [radio tools](../platform/linux/radio.list) including ip, iw, hostapd, wpa_supplicant and their control clients. The lab has its own management and Wi-Fi credentials. |
 

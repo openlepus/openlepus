@@ -12,7 +12,6 @@ file /bin/busybox ${LAB_ROOT}/lab/bin/busybox 0755 0 0
 file /lib/ld-musl-aarch64.so.1 ${LAB_ROOT}/lab/lib/ld-musl-aarch64.so.1 0755 0 0
 slink /lib/libc.musl-aarch64.so.1 ld-musl-aarch64.so.1 0777 0 0
 file /usr/sbin/nft ${LAB_ROOT}/lab/usr/sbin/nft 0755 0 0
-file /usr/sbin/dnsmasq ${LAB_ROOT}/lab/usr/sbin/dnsmasq 0755 0 0
 file /usr/lib/libgmp.so.10 ${LAB_ROOT}/lab/usr/lib/libgmp.so.10 0755 0 0
 file /usr/lib/libjansson.so.4 ${LAB_ROOT}/lab/usr/lib/libjansson.so.4 0755 0 0
 file /usr/lib/libmnl.so.0 ${LAB_ROOT}/lab/usr/lib/libmnl.so.0 0755 0 0

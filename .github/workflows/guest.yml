@@ -60,10 +60,11 @@ jobs:
         run: |
           # Reject missing or reordered boundaries instead of reusing a partial key.
           sections=$(awk '/^\/\/ CI: / { if (NF != 3) exit 1; print $3 }' tools/build.mbtx | paste -sd' ')
-          [[ "$sections" == 'qemu filogic kernel arm64 board shared tests' ]]
-          for target in kernel arm64 filogic; do
+          [[ "$sections" == 'qemu filogic kernel arm64 filogic-kernel board shared tests' ]]
+          for target in kernel arm64 filogic filogic-kernel; do
             digest=$(awk -v target="$target" '/^\/\/ CI: / { section=$3 }
-              !section || (target!="filogic" && section=="shared") || section==target' tools/build.mbtx | sha256sum)
+              !section || (target!="filogic" && section=="shared") || section==target ||
+              (target=="filogic-kernel" && section=="kernel")' tools/build.mbtx | sha256sum)
             echo "$target=${digest%% *}" >> "$GITHUB_OUTPUT"
           done
       - name: Share the exact kernel outputs across suites
@@ -168,27 +169,44 @@ jobs:
         run: PATH="/usr/lib/llvm-18/bin:$PATH" moon run tools/build.mbtx -- arm64 guest
 
   bpi-r3:
+    needs: plan
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - *recipes
-      - name: Identify the emulator toolchain and system libraries
+      - name: Identify the emulator and kernel toolchains separately
         id: host
         run: |
           packages=(clang-18 libglib2.0-dev libslirp-dev libfdt-dev zlib1g-dev)
           sudo apt-get -o Acquire::Retries=3 update -qq
-          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends "${packages[@]}" ninja-build python3-venv
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+            "${packages[@]}" ninja-build python3-venv lld-18 llvm-18 device-tree-compiler gdisk e2fsprogs gzip cpio
           digest=$(dpkg-query -W "${packages[@]}" libc6 | sha256sum)
           echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
+          echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
+          digest=$(dpkg-query -W clang-18 lld-18 llvm-18 libc6 | sha256sum)
+          echo "toolchain=${digest%% *}" >> "$GITHUB_OUTPUT"
+          dpkg-query -W clang-18 lld-18 llvm-18 libc6 device-tree-compiler > "$RUNNER_TEMP/bpi-r3-tools"
+          echo "kernel=$(sha256sum "$RUNNER_TEMP/bpi-r3-tools" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Restore the exact Filogic emulator
         id: emulator
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: mt7986-v1-ubuntu24-${{ runner.arch }}-${{ steps.host.outputs.digest }}-${{ steps.recipes.outputs.filogic }}-${{ hashFiles('platform/boards/bpi-r3/qemu.sha256', 'platform/boards/bpi-r3/mt7986-sd.patch') }}
+          path: &emulator-bin ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/qemu/qemu-system-aarch64
+      - name: Restore only the BPI-R3 kernel and SD boot artifacts
+        if: ${{ !inputs.clean_kernel }}
+        id: kernel
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          key: mt7986-v1-ubuntu24-${{ runner.arch }}-${{ steps.host.outputs.digest }}-${{ steps.recipes.outputs.filogic }}-${{ hashFiles('platform/boards/bpi-r3/qemu.sha256') }}
-          path: ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/qemu/qemu-system-aarch64
-      - if: steps.emulator.outputs.cache-hit != 'true'
-        uses: ./.github/actions/setup-moonbit
+          key: linux-bpi-r3-v1-ubuntu24-${{ runner.arch }}-${{ steps.host.outputs.kernel }}-${{ steps.recipes.outputs.filogic-kernel }}-${{ hashFiles('platform/boards/bpi-r3/linux.config') }}
+          path: |
+            ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/kernel/out/arch/arm64/boot/Image
+            ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/kernel/out/arch/arm64/boot/dts/mediatek/mt7986a-bananapi-bpi-r3-sd.dtb
+            ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/kernel/out/usr/gen_init_cpio
+            ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/kernel/out/.config
+      - uses: ./.github/actions/setup-moonbit
       - name: Compile the emulator on a cache miss
         if: steps.emulator.outputs.cache-hit != 'true'
         run: CC=clang-18 JOBS=$(nproc) moon run tools/build.mbtx -- qemu bpi-r3
@@ -199,7 +217,60 @@ jobs:
           qemu="$OPENLEPUS_BUILD_DIR/bpi-r3/qemu/qemu-system-aarch64"
           "$qemu" --version
           "$qemu" -machine help | grep '^mt7986-router '
+          "$qemu" -machine mt7986-router,help | grep -F 'sd (MT7986 only)'
           echo "BPI-R3 QEMU cache $RESULT" >> "$GITHUB_STEP_SUMMARY"
+      - name: Save the verified executable before guest tests
+        if: steps.emulator.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.emulator.outputs.cache-primary-key }}
+          path: *emulator-bin
+      - name: Compile the BPI-R3 kernel on a cache miss or a clean run
+        if: steps.kernel.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends bc bison flex libelf-dev libssl-dev
+          dpkg-query -W clang-18 lld-18 llvm-18 libc6 device-tree-compiler | cmp - "$RUNNER_TEMP/bpi-r3-tools"
+          PATH="/usr/lib/llvm-18/bin:$PATH" JOBS=$(nproc) moon run tools/build.mbtx -- kernel bpi-r3
+      - name: Verify the ARM64 Image and BPI-R3 SD tree
+        env: *kernel-status
+        run: |
+          cd "$OPENLEPUS_BUILD_DIR/bpi-r3/kernel/out"
+          dtb=arch/arm64/boot/dts/mediatek/mt7986a-bananapi-bpi-r3-sd.dtb
+          test "$(od -An -t x1 -j 56 -N 4 arch/arm64/boot/Image | tr -d ' ')" = 41524d64
+          test -x usr/gen_init_cpio
+          grep -qx 'CONFIG_ARCH_MEDIATEK=y' .config
+          grep -qx 'CONFIG_NET_DSA_MT7530_MDIO=y' .config
+          test "$(fdtget "$dtb" / compatible)" = "bananapi,bpi-r3 mediatek,mt7986a"
+          mmc=$(fdtget "$dtb" /__symbols__ mmc0)
+          test "$(fdtget "$dtb" "$mmc" status)" = okay
+          test "$(fdtget "$dtb" "$mmc" bus-width)" = 4
+          fdtget "$dtb" "$mmc" cap-sd-highspeed
+          test "$(fdtget -d absent "$dtb" "$mmc" non-removable)" = absent
+          test "$(fdtget -d absent "$dtb" "$mmc" no-sd)" = absent
+          echo "BPI-R3 kernel cache $CACHE_RESULT" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo >> "$GITHUB_STEP_SUMMARY"
+          sha256sum arch/arm64/boot/Image "$dtb" usr/gen_init_cpio .config | sed 's/^/    /' | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Reuse the same ARM64 programs as the virt guests
+        id: userspace
+        if: needs.plan.outputs.userspace != '' && steps.host.outputs.toolchain == needs.plan.outputs.toolchain
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ needs.plan.outputs.userspace }}
+          path: *userspace-path
+      - name: Build the wired programs when the shared cache is unavailable
+        if: steps.userspace.outputs.cache-hit != 'true'
+        run: moon run tools/build.mbtx -- arm64 device
+      - name: Reuse the public SD firmware download
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: bpi-r3-firmware-v1-${{ hashFiles('platform/boards/bpi-r3/firmware.sha256') }}
+          path: ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/firmware/*-sdcard.img.gz
+      - name: Build a private image and check isolated SD boots
+        run: |
+          npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
+          moon run tools/image.mbtx -- device
+          moon run tools/image.mbtx -- bpi-r3
+          node --test --test-concurrency=1 tests/e2e/{bpi-r3,bpi-r3-lan}.test.mjs
 
   guest:
     needs: plan
@@ -304,6 +375,11 @@ jobs:
             | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Install browser test dependencies
         run: npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
+      - name: Verify the standalone wired image before preparing reference guests
+        if: matrix.suite == 'services' || matrix.suite == 'all'
+        run: |
+          moon run tools/image.mbtx -- device
+          PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" node --test tests/e2e/embedded-lan.test.mjs
       - name: Package isolated network lab
         if: matrix.suite != 'rescue'
         run: moon run tools/image.mbtx -- lab

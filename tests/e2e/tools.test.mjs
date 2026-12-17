@@ -104,7 +104,8 @@ test("build plans preserve paths and stop at a corrupt EFI cache entry", t => {
   const checked = new Set();
   for (const [name, ...target] of [
     ["build", "arm64", "guest"], ["run", "probe", "rescue"], ["run", "test", "--compare"],
-    ["build", "qemu"], ["build", "qemu", "bpi-r3"],
+    ["build", "qemu"], ["build", "qemu", "bpi-r3"], ["build", "kernel", "bpi-r3"],
+    ["build", "arm64", "device"], ["image", "device"], ["image", "bpi-r3"],
     ["image", "factory", "--direct"], ["firmware", "rescue", "--direct"],
     ["build", "board-check"], ["run", "coverage", "--ci"], ["lepusfs", "disk"],
     ["lepusfs", "pack", "tests/lepusfs", root + "/preview.img"],
