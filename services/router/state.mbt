@@ -65,13 +65,13 @@ priv enum Record {
 ///|
 fn Record::name(self : Record) -> String {
   match self {
-    Progress => "network-progress"
+    Progress => "observations/network-progress"
     Active => "active"
     Wireless => "wifi/status"
-    Link => "link"
+    Link => "observations/link"
     ObservationChanged => "observation-changed"
     Ports => "ports"
-    WiredHealth => "wired-health"
+    WiredHealth => "observations/wired-health"
     WirelessHealth => "wifi/health"
     WiredStorage => "wired-storage"
     WirelessStorage => "wireless-storage"
@@ -127,6 +127,21 @@ async fn replace(
 }
 
 ///|
+/// Stage and replace periodic reports in a directory ignored by both
+/// watchers. Even ignored files in /run cause a scan on create or rename.
+/// Retry once when the report directory is missing, including after removal.
+async fn replace_report(path : String, body : String) -> Unit {
+  replace(path, body, permission=0o600) catch {
+    @os_error.OsError(NotFound, ..) as err => {
+      guard path.rev_split_once("/") is Some((dir, _)) else { raise err }
+      @fs.mkdir(dir.to_owned(), permission=0o700, allow_existing=true)
+      replace(path, body, permission=0o600)
+    }
+    err => raise err
+  }
+}
+
+///|
 async fn State::publish(self : State, event : Event) -> Unit {
   let (record, body) : (Record, String) = match event {
     Wired(settings, uplink~, deadline~, trial_id~, setup_lan~) => {
@@ -168,7 +183,10 @@ async fn State::publish(self : State, event : Event) -> Unit {
   if self.previous.get(record) == Some(body) && @fs.exists(path) {
     return
   }
-  replace(path, body)
+  match record {
+    WiredHealth | Link => replace_report(path, body)
+    _ => replace(path, body)
+  }
   self.previous[record] = body
   // Timed records renew even when the result stays identical. The normal
   // tick reads the new times. Wake the shared WAN sampler between ticks

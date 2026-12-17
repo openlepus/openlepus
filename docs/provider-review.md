@@ -119,6 +119,114 @@ Each cell gives the earlier median and the repeat median across three independen
 
 DNS CPU time fell by 17% in D and 19% in E, with 80 and 72 KiB more DNS PSS respectively. Both remain well above the split reference. Other changes in `/run` can still trigger scans. The one-second ownership and metadata check, five-second full refresh, health publications and six-second expiry remain in effect. Controller wait returns per minute were 277, 275 and 274 in B, D and E with the same 200 ms wait. All 180 confirmations and nine deadline rollbacks restored the expected state. These emulated results do not establish hardware savings or justify changing defaults or upstream capacity.
 
+## Controller reports and idle DNS
+
+The DNS worker subscribes to wired lease changes even with the dashboard closed. The pinned SDK's recursive watcher can enumerate the entire parent directory after a rename, before it knows that the changed file is irrelevant. The controller replaced three more files alongside the leases during ordinary operation. The main loop renewed `network-progress` at most once per second. Gateway probes renewed `link` and the health reconciler renewed `wired-health`. The [controller now stages and replaces these records](control-plane.md#what-the-dashboard-can-verify) inside `/run/observations/`. Both watchers ignore that directory. Changes in the actual probe result still wake the manager.
+
+The [host regression test](../services/router/dns_wbtest.mbt) counts visits to a sentinel entry during directory scans separately from the events delivered to the reader. After initialization, nine controller renewals and eight DNS publications caused zero scans. An in-place lease write still reached the reader. Repeating the same write after replacing a file at each of the three old paths produced a scan in each case, with only the lease change delivered. An atomic lease replacement also triggered a scan and delivered the change. These are controlled operations on a temporary filesystem. Consecutive renames on a running guest can coalesce.
+
+The [lease reader](../services/router/lease_names.mbt) still checks the lease table, active settings and PID file metadata every second, plus storage status for native DHCP. It verifies the PID and process start time even on a cache hit. [Sixty simulated one-second samples](../services/router/lease_names_wbtest.mbt) of an unchanged source produced 12 full reads including the initial load. A change forced a read before the next refresh. Name authorization still expires after six seconds without a fresh source or earlier at the lease deadline. The worker still [publishes counters](../apps/network/internal/dnsd/monitor.mbt) once per second and the controller still issues local TXT checks. The UDP listener, TCP accept loop and resolver control pipe wait for input. Upstream deadlines run only during an exchange. This comparison measures the cost of changing the publication locations. It cannot assign separate CPU times to those remaining operations.
+
+### Cost of individual operations on the host
+
+Temporary white-box probes measured process CPU time with Linux `CLOCK_PROCESS_CPUTIME_ID` on x86-64, using the debug LLVM build. Each row is the median of three batches after a warm-up call. D used an empty dnsmasq lease file and E an empty 51-address pool with ready storage. The owner was the test process. For full reads the probe read its command line and supplied the corresponding fixture arguments to the role check. These measurements include Async worker threads. The rows overlap and cannot be summed or converted into ARM64 guest costs.
+
+| Operation | Repetitions per batch | D CPU ms | E CPU ms |
+| --- | ---: | ---: | ---: |
+| File metadata alone | 60 | 3.26 | 5.05 |
+| PID file and process identity alone | 60 | 12.81 | 14.93 |
+| Cached lease snapshot including metadata and owner checks | 60 | 19.41 | 17.61 |
+| Forced reread including active settings, authorization and final checks | 12 | 12.81 | 12.81 |
+
+For 60 publications each, the DNS worker's counter report took 22.08 ms and the controller's DNS check report took 21.33 ms. These batches exercised process identity, uptime, JSON encoding and atomic publication. Sixty writes are a common workload for comparing the two paths. Their production schedules differ.
+
+With 20 extra files under the temporary root, each of 20 progress replacements was followed by one in-place lease write and a wait for its notification. Median CPU time for the batch was 10.06 ms at the old location and 7.28 ms in the subdirectory. Including warm-up, both locations delivered 61 useful changes. There were 61 directory scans at the old location and zero at the new one. In a separate loopback control, the [UDP and TCP listeners](../apps/network/internal/dnsd/server.mbt) with no traffic, no reports or lease reader and five one-second timer waits used a median 96 µs of process CPU over five seconds. An idle listener alone did little work in this control.
+
+### Measurement and budget
+
+Use [the same driver and observer](../tests/service-bench/README.md#idle-dns-comparison) on [the baseline](https://github.com/openlepus/openlepus/commit/8d6ae95ad484799088522563c5d9ab5442216350) and the candidate. Rotate `BDEDEBEBD` on one isolated Cortex-A57 vCPU under QEMU TCG with 256 MiB. Each series has three fresh 60-second windows per profile. The wired LAN, separate executables, 200 ms controller wait, upstream capacity and workload stay fixed. Run the unattended series and the single-dashboard series separately, without competing local builds or guests. Measure ordinary and delayed DNS transactions on the isolated client fixture.
+
+Before comparing the candidate, set a **median DNS worker budget of 600 ms per minute** for D and E independently, both unattended and with one dashboard open. This allocates one percent of one emulated CPU to idle DNS while retaining the ownership, expiry and health checks. It is an engineering target for this topology. Report controller and worker CPU separately and their sum per boot to detect work shifted between processes. Apply the [provider limits](service-providers.md#provider-review-criteria) against the split reference within each series. Keep the dashboard's own manager cost and sampled memory maxima separate. The results cannot establish a hardware budget or qualify another LAN, the firmware resolver or a provider change.
+
+### Results on the wired guest
+
+**The DNS CPU target remains unmet.** With no dashboard, median DNS CPU fell by 12.5% in D and 33.2% in E. With a live browser it fell by 11.0% and 27.0%. Each managed boot received 59–60 updates on one connection. The controller and DNS together saved only 20 ms/min in D in both series. In E the combined saving was 830 ms/min unattended and 220 ms/min with a dashboard. The manager also did less work, including in B. Three boots show variability, especially for the baseline. They cannot isolate every source of delay or establish a board-level gain. Leave the default providers unchanged.
+
+B runs separate dnsmasq processes, D replaces DNS and E replaces both services. Each process cell gives median CPU ms/min, PSS KiB and main-thread voluntary switches/min. The DNS CPU range spans all three boots. The sum is the median of the per-boot sums. Wait returns count the controller loop over the idle minute. Guest figures are median idle and maximum sampled used KiB over the run, including setup and any trials.
+
+| Revision | Dashboard | Role set | DNS | DNS CPU range | Controller | DNS + controller CPU | Manager | Wait returns | Guest idle / peak |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Baseline | Closed | B | 10 / 415 / 29 | 10–20 | 3980 / 1304 / 1358 | 3990 | 630 / 1852 / 476 | 280 | 33016 / 44384 |
+| Baseline | Closed | D | 1680 / 1144 / 946 | 1500–2130 | 3950 / 1312 / 1479 | 5630 | 600 / 1848 / 525 | 280 | 34184 / 45612 |
+| Baseline | Closed | E | 2140 / 1144 / 967 | 1820–2280 | 4540 / 1316 / 1519 | 6580 | 720 / 1856 / 549 | 276 | 35024 / 47536 |
+| Candidate | Closed | B | 20 / 397 / 28 | 10–20 | 4070 / 1304 / 1258 | 4090 | 140 / 1860 / 101 | 281 | 32996 / 43884 |
+| Candidate | Closed | D | 1470 / 1144 / 531 | 1380–1550 | 4230 / 1312 / 1356 | 5610 | 140 / 1864 / 102 | 279 | 34200 / 45708 |
+| Candidate | Closed | E | 1430 / 1148 / 575 | 1290–1580 | 4270 / 1320 / 1374 | 5750 | 180 / 1860 / 97 | 279 | 35004 / 47480 |
+| Baseline | Open | B | 10 / 426 / 28 | 10–20 | 4170 / 1304 / 1385 | 4180 | 3000 / 2152 / 1827 | 278 | 33636 / 45396 |
+| Baseline | Open | D | 1820 / 1148 / 994 | 1820–1900 | 4350 / 1316 / 1629 | 6170 | 3250 / 2156 / 2227 | 275 | 34788 / 46528 |
+| Baseline | Open | E | 2150 / 1148 / 1056 | 1650–2240 | 4320 / 1320 / 1748 | 6470 | 3160 / 2160 / 2233 | 275 | 35652 / 48396 |
+| Candidate | Open | B | 10 / 420 / 28 | 10–20 | 4230 / 1308 / 1326 | 4240 | 2660 / 2164 / 484 | 278 | 33656 / 45384 |
+| Candidate | Open | D | 1620 / 1148 / 535 | 1380–1670 | 4480 / 1320 / 1477 | 6150 | 2950 / 2168 / 1749 | 276 | 34816 / 46672 |
+| Candidate | Open | E | 1570 / 1148 / 572 | 1450–1680 | 4650 / 1316 / 1578 | 6250 | 2770 / 2168 / 1825 | 275 | 35652 / 48564 |
+
+All 36 idle windows used the same observer. The candidate’s public root compressed with gzip at level one measured 7,677,412 / 8,155,423 / 8,559,431 bytes for B / D / E. Relative to B the increases were 478,011 and 882,019 bytes. Controller wait returns, sampled guest memory and compressed size stayed within their respective limits. DNS main-thread switches fell substantially, but the remaining per-second checks still cost CPU.
+
+The unattended runs each exercised 20 trials and confirmations and one deadline rollback per boot. Each pair below gives p50 / p95 in ms over 60 successes for a revision and profile. Open and TXT intervals start at request delivery. Open ends at the first controller read and TXT ends at the verified local answer. HTTPS measures the request separately. Across both revisions all 360 trials were confirmed and all 18 timeout rollbacks restored the expected state.
+
+| Revision | Role set | Trial to open | Trial to TXT | Trial HTTPS | Confirm to open | Confirm to TXT | Confirm HTTPS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Baseline | B | 117.0 / 195.8 | 834.9 / 980.9 | 66.3 / 187.3 | 130.6 / 198.7 | 177.3 / 241.2 | 66.1 / 91.3 |
+| Baseline | D | 120.3 / 192.3 | 877.9 / 1035.6 | 65.4 / 160.0 | 89.2 / 196.3 | 146.8 / 228.1 | 68.7 / 95.5 |
+| Baseline | E | 106.6 / 181.2 | 1005.7 / 1410.5 | 71.7 / 234.1 | 94.7 / 187.9 | 142.6 / 241.7 | 74.7 / 121.9 |
+| Candidate | B | 109.9 / 195.4 | 818.9 / 958.0 | 63.4 / 138.2 | 116.5 / 199.1 | 160.5 / 233.9 | 70.3 / 94.9 |
+| Candidate | D | 113.2 / 190.9 | 883.5 / 978.5 | 67.4 / 142.5 | 125.5 / 199.2 | 178.5 / 258.3 | 71.3 / 95.1 |
+| Candidate | E | 124.5 / 197.8 | 982.5 / 1080.1 | 67.8 / 167.7 | 102.7 / 193.3 | 144.0 / 262.0 | 61.0 / 90.8 |
+
+In E the baseline trial-to-TXT p95 exceeded the relative limit. The candidate’s trial and confirmation observations met the limits against B. E’s trial HTTPS p95 was 167.7 ms against B’s 138.2 ms, 21.4% higher. Keep that tail visible in the management review. Results exclude boots with detected host build overlap and a failed capture waiting for active settings during concurrent compilation. Repeated boots used the original workload and deadlines. No performance evidence here covers Web Rescue or a physical board.
+
+### Independent client checks
+
+The [client fixture](../tests/service-bench/client.test.mjs) repeated the same profile rotation on separate lab boots. One peer issued each transaction at a time, with 20 clients per boot. Each pair gives p50 / p95 in ms across 60 successes. Invalid replies, duplicate addresses and unexpected upstream counts fail the boot. One interrupted final boot was repeated with the same inputs.
+
+| Revision | Profile | Discover to ACK | Discover to ARP | Request to ACK | Renew | Cold DNS | Warm DNS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Baseline | B | 4.32 / 3056.22 | 4.66 / 3056.8 | 2.82 / 23.44 | 1.08 / 3.1 | 0.84 / 3.92 | 0.34 / 0.91 |
+| Baseline | D | 8.64 / 3058.77 | 9.17 / 3060.25 | 5.31 / 17.63 | 1.17 / 4.24 | 2.22 / 7.22 | 0.52 / 1.42 |
+| Baseline | E | 129.92 / 174.64 | 130.37 / 175.71 | 15.21 / 40.71 | 9.85 / 20.29 | 2.27 / 12.95 | 0.47 / 1.1 |
+| Candidate | B | 4.16 / 3049.66 | 4.48 / 3050.62 | 2.79 / 21.28 | 1.16 / 3.01 | 0.76 / 1.64 | 0.24 / 0.4 |
+| Candidate | D | 7.21 / 3059.43 | 7.53 / 3060.23 | 4.49 / 20.47 | 1.32 / 4.05 | 2.3 / 7.15 | 0.51 / 1.49 |
+| Candidate | E | 139.66 / 188.01 | 140.17 / 188.5 | 18.16 / 46.49 | 8.82 / 18.25 | 2.43 / 13.43 | 0.48 / 1.05 |
+
+D met the relative transaction limits. In E, acquisition through ACK and ARP was faster at p95 than in B, but the REQUEST-to-ACK stage and renewal were outside the limits on both revisions. Candidate E also missed the matched cold DNS p95 limit of 11.64 ms. Its 13.43 ms is close to the earlier 12.95 ms, while B fell from 3.92 to 1.64 ms. The measurements establish a failed limit but do not establish its cause. Preserve the existing defaults pending a repeat with the full candidate set.
+
+Local and cached cells give the number of successful responses before releasing upstream traffic and the maximum latency in ms across three single-miss and three 40-miss holds. All finished within 500 ms. Burst cells count successful / error / timed-out misses in the three bursts. The two repair cells give the longest observed gap between good probes spanning a miss and the longest interval from exit acknowledgement to success, in ms. Probes were 125 ms apart with a 500 ms deadline. A gap is only observable when a probe misses.
+
+| Revision | Profile | Local | Cached | Burst | DNS gap / recovery | DHCP gap / recovery | Occupied offers |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Baseline | B | 6 / 34.44 | 6 / 34.53 | 120 / 0 / 0 | 2267.24 / 2152.64 | 1009.77 / 837.74 | 0 |
+| Baseline | D | 6 / 44.36 | 6 / 44.65 | 96 / 24 / 0 | 2012.26 / 1914.88 | 368.28 / 358.49 | 0 |
+| Baseline | E | 6 / 46.5 | 6 / 46.76 | 96 / 24 / 0 | 374.88 / 200.8 | 255.5 / 111.43 | 0 |
+| Candidate | B | 6 / 43.98 | 6 / 44.16 | 120 / 0 / 0 | 2011.2 / 1930.2 | 381.52 / 208.35 | 0 |
+| Candidate | D | 6 / 53.42 | 6 / 53.7 | 96 / 24 / 0 | 2009.71 / 1924.01 | 502.89 / 397.49 | 0 |
+| Candidate | E | 6 / 79.66 | 6 / 80.07 | 96 / 24 / 0 | 2263.75 / 2099.34 | 528.09 / 382.49 | 0 |
+
+Each worker was stopped once per boot and recovered with a new process identity. The affected DNS worker forwarded the first previously cached question again after replacement. DHCP replacement retained the DNS cache. Each candidate burst returned eight explicit errors with 32 upstream slots. A new question succeeded after release. No occupied address was offered in these 18 checks. This small control does not demonstrate conflict detection on an arbitrary LAN. The shared address and lease withdrawal checks use the [separate scope harness](../tests/e2e/lan-scope.test.mjs).
+
+### Shared and independent networks
+
+A supplemental run used the scope changes from [the LAN integration](https://github.com/openlepus/openlepus/pull/133) on both sides. Only the three report locations differed between builds, with identical private instrumentation. The router had one emulated vCPU and ran both replacements. One dashboard remained connected while a wired peer and an associated simulated station used a bridge or separate networks. Measure after setup and four seconds of settling. Read the same process IDs and start times, CPU ticks, PSS and main-thread switch counts via the lab console at both ends of each 60-second window. Alternate builds within each pair in shared, separate, separate, shared, shared, separate order. Repeat entire boots after competing host builds.
+
+Each row covers three fresh boots. Process cells use the units above. The last column sums DNS and controller CPU within a boot before taking the median. The shared LAN has a single DNS worker.
+
+| Revision | Scope | LAN DNS | Separate radio DNS | Controller | CPU sum |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Baseline | Shared | 2120 / 1156 / 1195 | — | 7269 / 2068 / 3130 | 9445 |
+| Candidate | Shared | 1658 / 1156 / 630 | — | 6979 / 2064 / 3024 | 8637 |
+| Baseline | Separate | 2195 / 680 / 1212 | 599 / 636 / 216 | 7737 / 2092 / 3612 | 10466 |
+| Candidate | Separate | 1568 / 680 / 692 | 697 / 636 / 208 | 7752 / 2092 / 3481 | 9963 |
+
+The wired lease reader used fewer voluntary switches in both topologies. The independent radio worker avoids that wired reader and showed no corresponding reduction in CPU. Its median rose by 98 ms/min. Three samples cannot establish the cause. Do not extrapolate the single-LAN budget to a board or claim a gain for each worker.
+
 ## Wired fallback across cold boots
 
 The [ARM64 Linux rehearsal](../tests/e2e/provider-fallback.test.mjs) reuses one disposable disk on an isolated LAN. It confirms a two-address pool with one reservation, backs up the wired settings and interrupts another trial. It checks that the confirmed settings survive reboot and fallback to dnsmasq, then restores the backup through a fresh trial and confirmation.

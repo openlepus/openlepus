@@ -60,10 +60,9 @@ async fn State::checkpoint(self : State, now : UInt64) -> Unit {
     return
   }
   let progress : Progress = { owner, at: now, }
-  replace(
+  replace_report(
     self.path(Progress),
     @json.ToJson::to_json(progress).stringify(),
-    permission=0o600,
   )
   self.previous[Progress] = key
 }

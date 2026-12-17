@@ -1,4 +1,4 @@
-// Drive the real HTTPS manager with no browser or feed subscribers.
+// Drive the real HTTPS manager. Optionally keep one wired dashboard subscribed.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { artifact, manifest, sha } from "../e2e/public-archive.mjs";
@@ -13,10 +13,14 @@ import { overlays, profiles, roles, verify } from "./profiles.mjs";
 import { summary } from "./summary.mjs";
 
 process.umask(0o077);
-const [mode, label, order = "ABBAAB", windowSec = "60", count = "20", cpu = "1"] = process.argv.slice(2);
+const [mode, label, order = "ABBAAB", windowSec = "60", count = "20", cpu = "1",
+       workload = "idle"] = process.argv.slice(2);
 assert(["plain", "counted"].includes(mode) && label && /^[a-zA-Z0-9_-]+$/.test(label));
 assert(/^[ABCDE]{1,20}$/.test(order) && ["1", "2"].includes(cpu), "use A–E and one or two vCPUs");
-assert(Number.isInteger(+count) && +count >= 1 && +count <= 100);
+assert(Number.isInteger(+count) && +count >= 0 && +count <= 100);
+assert(workload === "idle" || (workload === "managed" && +count === 0),
+       "use zero trials with a managed idle window");
+const dashboard = workload === "managed" ? await import("../e2e/router-lab.mjs") : null;
 assert(Number.isInteger(+windowSec) && +windowSec >= 1 && +windowSec <= 300);
 const base = "tests/service-bench/_build";
 const out = base + "/" + mode;
@@ -73,6 +77,7 @@ for (const letter of new Set(order)) {
 }
 const metadata = {
   mode,
+  workload,
   order,
   windowSec: +windowSec,
   confirmations: +count,
@@ -133,12 +138,33 @@ async function boot(profile, dir) {
   const exit = once(vm, "exit");
   const serial = createInterface({input: vm.stdout})[Symbol.asyncIterator]();
   const frames = [], samples = [], loops = [];
+  // Reuse the pinned certificate and normal dashboard. Require one live
+  // network subscription from before the first census until after the last.
+  let opening, close, dashboardError, sockets = 0, updates = 0, disconnected = false;
+  let ready = false, listening = false;
   async function readUntil(kind, timeout) {
     const timer = setTimeout(() => vm.kill("SIGTERM"), timeout);
     try {
       for (;;) {
         const {value: line, done} = await serial.next();
         assert(!done, "guest closed waiting for " + kind);
+        if (line.startsWith("routing ready ")) ready = true;
+        if (line.startsWith("OpenLepus OS  http://127.0.0.1:8787/")) listening = true;
+        if (dashboard && ready && listening && !opening) {
+          opening = dashboard.admin({after: fn => close = fn, diagnostic: console.log}, port, {
+            services: dashboard.wiredServices, identity: "wired",
+            observePage: p => p.on("websocket", socket => {
+              sockets++;
+              socket.on("close", () => disconnected = true);
+              socket.on("framereceived", ({payload}) => {
+                if (JSON.parse(payload).data?.["network.status"]) updates++;
+              });
+            }),
+          }).catch(error => {
+            dashboardError = error;
+            vm.kill("SIGTERM");
+          });
+        }
         if (!line.startsWith("X3 ")) continue;
         const [, type, ...args] = line.split(" ");
         if (type === "error") throw Error("observer " + args.join(" "));
@@ -150,6 +176,10 @@ async function boot(profile, dir) {
           const i = Number(args.shift());
           const frame = frames[i] ??= {processes: [], files: {}};
           if (type === "mem") {
+            if (dashboard && i === 0) {
+              assert(updates > 0, "dashboard subscribed too late for this window");
+              updates = 0;
+            }
             const [at_us, total_kib, available_kib, cached_kib] = args.map(Number);
             frame.mem = {at_us, total_kib, available_kib, cached_kib, used_kib: total_kib - available_kib};
           } else if (type === "sys") {
@@ -231,6 +261,12 @@ async function boot(profile, dir) {
     verify(frames[0], profile, plan.last);
     verify(frames[1], profile, plan.last);
     assert.equal(loops.length, mode === "counted" ? 1 : 0, "wrong wakeup counter mode");
+    if (dashboard) {
+      const page = await opening;
+      assert(page && sockets === 1 && !disconnected && updates > 1, "expected a live wired subscription");
+      assert.equal(await page.locator("#status").getAttribute("data-state"), "fresh");
+    }
+    if (+count === 0) return {profile, loops, frames, samples, updates};
     let saved = plan;
     for (let i = 0; i <= +count; i++) {
       const next = {...plan, last: "10.42.0." + (i % 2 ? 150 : 160)};
@@ -255,6 +291,9 @@ async function boot(profile, dir) {
   } finally {
     vm.kill("SIGTERM");
     await exit;
+    await opening;
+    await close?.();
+    if (dashboardError) throw dashboardError;
   }
 }
 

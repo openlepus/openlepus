@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { profiles, verify } from "./profiles.mjs";
+import { summary } from "./summary.mjs";
 
 const pool = "10.42.0.150";
 const sample = (exe, pid, flags = 0, parent = 1) => ({
@@ -54,4 +55,23 @@ test("reject an absent, duplicate, stale or mismatched worker and incomplete sam
     edit(frame);
     assert.throws(() => verify(frame, "native", pool), assert.AssertionError);
   }
+});
+
+test("managed idle windows normalize CPU per minute without inventing trials", () => {
+  const meta = {
+    mode: "counted", workload: "managed", windowSec: 10, cpus: 1, confirmations: 0,
+    packages: {dns: {root: {}, gzip: {}, binaries: []}}
+  };
+  const frames = [0, 1].map(i => {
+    const frame = snapshot(dhcp, nativeDns);
+    frame.sys.at_us = i * 10000000;
+    frame.files = {};
+    frame.processes.at(-1).ticks += i * 2;
+    verify(frame, "dns", pool);
+    return frame;
+  });
+  const report = summary(meta, [{profile: "dns", frames, samples: [], loops: [[0, 10000, 42, 10100]], updates: 7}]);
+  assert(report.includes("DNS CPU (ms/min) | median 120"));
+  assert(report.includes("Network frames | median 7"));
+  assert(!report.includes("trial delivery"));
 });
