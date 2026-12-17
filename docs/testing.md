@@ -21,6 +21,18 @@ npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
 - The [cross build](../tools/build.mbtx) produces static ARM64 executables, a release Wasm-GC dashboard, [pre-rendered guest pages](../apps/manager/build_pages/) and `_build/kernel/initramfs.cpio`. A temporary copy of the SDK core uses the portable WebSocket handshake digest for static linking. The installed SDK stays unchanged.
 - The [packager](../tools/image.mbtx) verifies the [target packages](../platform/linux/lab.sha256) and builds both router profiles and the peer archive. Each build replaces the two independent test identities and two-day certificates. Stop guests first, then rebuild any dependent [firmware images](firmware.md). Keep the entire build directory private.
 
+## Build the BPI-R3 emulator
+
+Use the separate MT7986 build for board experiments. Keep the default QEMU on the path for the `virt` tests. On x86-64 Linux, install a C compiler, Git, curl, GNU tar, sha256sum, pkg-config, Ninja, Python 3 with venv and development headers for GLib, libslirp, libfdt and zlib. QEMU includes its own Meson wheel.
+
+```sh
+moon run tools/build.mbtx -- --jobs 5 qemu bpi-r3
+build_dir=$(moon run tools/build.mbtx -- root)
+"$build_dir/bpi-r3/qemu/qemu-system-aarch64" -machine help | grep '^mt7986-router '
+```
+
+The [source manifest](../platform/boards/bpi-r3/qemu.sha256) pins QEMU 10.1.0, its subprojects and the [router-emulator patch series](https://github.com/stavultras/router-emulator/tree/6308a77ad567d98c723de39413eb7c84bb8ff4c5/qemu-patches). The build applies the changes under `hw/arm` and `target/arm` in filename order and enables Filogic on AArch64 with TCG. A successful machine listing verifies the build. Boot testing also needs a disposable eMMC image.
+
 ## MoonBit in the Linux kernel
 
 Run the optional [LepusFS experiment](../tools/lepusfs.mbtx) from the repository root with the [pinned SDK](development.md#moonbit-nightly), the kernel build tools above, `llvm-extract`, `llc` and `llvm-nm`. It builds a separate ARM64 kernel and initramfs under `$OPENLEPUS_BUILD_DIR/lepusfs/`. The guest has two virtual CPUs, 256 MiB of RAM, no disk and no network adapter.

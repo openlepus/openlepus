@@ -119,6 +119,7 @@ The preparation job restores or builds the kernel, shared programs and pages onc
 | Suite | Responsibility |
 | --- | --- |
 | `network` | Guest restarts, wired and radio management, network trials and [startup measurements](testing.md#router-startup) |
+| `bpi-r3` | Check the dedicated [MT7986 system emulator](testing.md#build-the-bpi-r3-emulator) |
 | `services`, `dhcp`, `dns` | Repeat the [LAN service cases](testing.md#compare-lan-roles) across the DHCP and DNS providers on the same shared Linux programs |
 | `layouts`, `supervision` | Build the [Linux launch controls](testing.md#compare-linux-service-layouts) and compare process isolation, trial rollback and WAN callbacks with combined dnsmasq |
 | `efi` | Pre-boot HTTP bounds, EFI startup, signed updates, rollback and recovery slot R. Manual runs and pull requests affecting this path run the extended suite. Other runs include the HTTP probe and EFI startup in `network`. |
@@ -130,6 +131,8 @@ The preparation job restores or builds the kernel, shared programs and pages onc
 The kernel cache contains only the ARM64 image, archiver and configuration. Its key includes the toolchain packages, Linux recipe and virtual board configuration. The userspace key covers the application and library sources, assets, initramfs list, SDK setup, compiler driver, cross-build recipe and toolchain. Each runner checks its toolchain after installing dependencies and can rebuild from source on a cache miss.
 
 Keep code used by both builds above the first `// CI:` marker in [build.mbtx](../tools/build.mbtx) or in its `shared` section. Both keys include these lines. The Linux key also includes `kernel`, and the userspace key includes `arm64`. Changes confined to QEMU, device tree checks or tests leave both keys intact. The [workflow](../.github/workflows/guest.yml) checks the section order before hashing.
+
+The BPI-R3 job caches only the final QEMU executable. Its key covers the Ubuntu release, host architecture, compiler and library versions, [source hashes](../platform/boards/bpi-r3/qemu.sha256), common helpers above the first marker and the `filogic` recipe. Keep board emulator configuration and patch selection in that section. The job checks the machine on every run and records the cache result in the job summary. Guest source, kernel, firmware and test changes reuse the same emulator.
 
 The [U-Boot compiler wrapper](../tools/driver.mbtx) lets ccache reuse C objects across fresh builds. The workflow keeps that cache outside the lab. Assembly that embeds EFI, provisioned payloads, final firmware images, credentials and keys stay out of all caches.
 
@@ -150,7 +153,7 @@ For a host task with several steps, use a standalone `.mbtx` script and [Moonsh 
 
 | Task | Script | Operations |
 | --- | --- | --- |
-| Prepare dependencies and build ARM64 programs | [build.mbtx](../tools/build.mbtx) | `root`, `fetch`, `qemu`, `kernel`, `arm64`, `board-check` |
+| Prepare dependencies and build ARM64 programs | [build.mbtx](../tools/build.mbtx) | `root`, `fetch`, `qemu`, `qemu bpi-r3`, `kernel`, `arm64`, `board-check` |
 | Build and test firmware | [firmware.mbtx](../tools/firmware.mbtx) | `loader`, `rescue`, `payload`, `http`, `dns` |
 | Prepare disposable guests and updates | [image.mbtx](../tools/image.mbtx) | `lab`, `factory`, `update`, `identity`, `provision`, `sign` |
 | Run guests and tests | [run.mbtx](../tools/run.mbtx) | `demo`, `guest`, `wired`, `test`, `probe`, [`coverage`](#moonbit-coverage) |
