@@ -13,6 +13,7 @@ import {
   admin, boot, browserInstall, connectLab, direct, efiFirmware, firmware, images, localizedError, networkOnReload, secondAdmin,
 } from "./router-lab.mjs";
 import { checkDeviceIdentity, setupCard } from "./setup-card.mjs";
+import { traceSteps } from "./trace-steps.mjs";
 
 assert(firmware, "Select OPENLEPUS_EFI or OPENLEPUS_UBOOT for the firmware suite");
 
@@ -28,45 +29,42 @@ test("the factory disk has its own login outside the portable system slot", asyn
   if (direct) assert(device.equals(await readFile(images+"/provision/device")));
 });
 
-// Keep a bounded timeline of independent signals. Successful HTTP delivery,
-// a progress frame and the next selected slot each establish different facts.
-function upgradeTrace(t) {
-  const start = performance.now();
-  const events = [];
-  const record = label => {
-    if (events.length === 64) events.shift();
-    events.push(Math.round(performance.now() - start) + " " + label);
-  };
-  t.after(() => t.diagnostic("Upgrade observations in ms · " + events.join(", ")));
+// HTTP delivery, a device frame and the next selected slot are independent.
+function upgradeTrace(mark) {
+  let lastStage;
   return {
     onLine(line) {
       const slot = line.match(/^OpenLepus(?: EFI: selected|: booti) slot ([ABR])/);
-      if (slot) record("slot " + slot[1]);
-      if (line.startsWith("update: writing")) record("write started");
-      if (line.startsWith("reboot: Restarting")) record("reboot");
+      if (slot) mark({A:"slot-a", B:"slot-b", R:"slot-r"}[slot[1]]);
+      if (line === "update: writing inactive slot") mark("write-start");
+      if (line === "update: first block durable") mark("first-block-durable");
+      if (line === "init: unconfirmed trial expired") mark("trial-expired");
+      if (line.startsWith("reboot: Restarting")) mark("reboot");
     },
     observePage(page) {
       page.on("response", response => {
-        if (response.url().endsWith("/api/v1/update")) record("HTTP " + response.status());
+        if (response.url().endsWith("/api/v1/update")) mark("update-http", response.status());
+        if (response.url().endsWith("/api/v1/restart")) mark("restart-http", response.status());
       });
       page.on("websocket", socket => {
-        socket.on("close", () => record("closed"));
-        socket.on("socketerror", () => record("socket error"));
+        socket.on("close", () => mark("ws-closed"));
+        socket.on("socketerror", () => mark("ws-error"));
         socket.on("framereceived", ({payload}) => {
           const frame = JSON.parse(payload);
           const stage = frame.type === "progress" ? frame.stage : frame.data?.["system.maintenance"];
-          if (frame.type === "unavailable") record("unavailable");
-          if (["Receiving","Verifying","Restarting","Idle"].includes(stage)) record(stage);
-          if (Array.isArray(stage) && stage[0] === "Writing" && Number.isInteger(stage[1]?.percent)) {
-            record("frame " + stage[1].percent);
-          }
+          const value = frame.type === "unavailable" ? "Unavailable" :
+            Array.isArray(stage) && stage[0] === "Writing" ? stage[1]?.percent : stage;
+          if (value === undefined || value === lastStage) return;
+          lastStage = value;
+          if (["Receiving","Verifying","Restarting","Idle","Unavailable"].includes(value)) mark(value.toLowerCase());
+          if (Number.isInteger(value) && value >= 0 && value <= 100) mark("write-frame", value);
         });
       });
     },
   };
 }
 
-test((direct ? "U-Boot " : "EFI ") + "isolated IPv4 routing and authenticated subscriptions", async t => {
+test((direct ? "U-Boot " : "EFI ") + "isolated IPv4 routing and authenticated subscriptions", t => traceSteps(t, "firmware", async mark => {
   const dir = await mkdtemp("/tmp/openlepus-links-");
   try {
     let checkData;
@@ -79,9 +77,9 @@ test((direct ? "U-Boot " : "EFI ") + "isolated IPv4 routing and authenticated su
       execFileSync("cp",["--sparse=always",images+"/factory.img",dir+"/state.img"]);
       checkData = await seedData(dir);
     }
-    const trace = process.env.OPENLEPUS_UPDATE ? upgradeTrace(t) : undefined;
+    const trace = upgradeTrace(mark);
     const router = boot(t, dir, "router", [["wan","01:01"],["lan","02:01"]],undefined,
-      {rescuePort, startup:true, onLine:trace?.onLine});
+      {rescuePort, startup:true, onLine:trace.onLine});
     if (browserInstall) await recover(t,router,rescuePort,dir+"/state.img");
     if (direct) {
       await router.expect(/OpenLepus: booti slot A trial=0/);
@@ -92,8 +90,9 @@ test((direct ? "U-Boot " : "EFI ") + "isolated IPv4 routing and authenticated su
       await router.expect(/efi: .*INITRD=0x[0-9a-f]+/);
       await router.expect(/init: ready pid=1/);
     }
-    const {page, client} = await connectLab(t, dir, router, trace?.observePage);
-    if (process.env.OPENLEPUS_UPDATE) await updateSystem(t, page, router, client, dir+"/state.img");
+    const {page, client} = await connectLab(t, dir, router, trace.observePage);
+    mark("dashboard");
+    if (process.env.OPENLEPUS_UPDATE) await updateSystem(t, page, router, client, dir+"/state.img", {mark});
     if (checkData) {
       await router.stop();
       await checkData();
@@ -101,11 +100,11 @@ test((direct ? "U-Boot " : "EFI ") + "isolated IPv4 routing and authenticated su
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
-});
+}));
 
 // Hold the TLS request open until the guest has flushed the first block.
 // A proxy or application staging the entire request would deadlock here.
-async function interruptUpdate(page, en, router, image, upload) {
+async function interruptUpdate(page, en, router, image, upload, mark) {
   const bytes = await readFile(images+"/test-2.olup");
   const block = 131072;
   const prefix = 768 + 32 * Math.ceil((bytes.length - 768) / (block + 32));
@@ -126,6 +125,7 @@ async function interruptUpdate(page, en, router, image, upload) {
     corrupted.end(bytes);
     const [result] = await response;
     result.resume();
+    mark("corrupt-http", result.statusCode);
     assert.equal(result.statusCode,422);
   }
   const first = await region(image,base,block);
@@ -150,9 +150,11 @@ async function interruptUpdate(page, en, router, image, upload) {
   assert.equal(await page.locator("#image-info").textContent(),"");
   const req = start();
   try {
+    mark("partial-send");
     const received = once(req,"response").then(([r])=>assert.fail("early status "+r.statusCode));
     req.write(bytes.subarray(0,prefix+block+8192));
     await Promise.race([received, router.expect(/update: first block durable/)]);
+    mark("partial-durable");
     assert((await region(image,base,block)).equals(bytes.subarray(prefix,prefix+block)));
     await page.locator("#maintenance").filter({hasText:"正在写入系统镜像"}).waitFor();
     await en.locator("#maintenance").filter({hasText:"Writing system image"}).waitFor();
@@ -175,6 +177,7 @@ async function interruptUpdate(page, en, router, image, upload) {
     })).status),409);
   } finally {
     req.destroy();
+    mark("partial-cut");
   }
   for (const view of [page, en]) {
     await view.locator("#install:enabled").waitFor({state:"attached"});
@@ -202,7 +205,8 @@ async function expectUpdatedSlot(router, trial) {
   await router.expect(/routing ready/);
 }
 
-async function updateSystem(t, page, router, client, image, {repair = false} = {}) {
+async function updateSystem(t, page, router, client, image, {mark, repair = false}) {
+  mark(repair ? "repair" : "upgrade");
   const version = value => page.waitForFunction(expected =>
     document.getElementById("release").textContent === expected, value, {timeout:60000});
   await version(repair ? "factory · R · 恢复模式" : "factory · A · 已确认");
@@ -267,9 +271,10 @@ async function updateSystem(t, page, router, client, image, {repair = false} = {
     small.write("virt-a64",12);
     assert.equal(await upload(),422);
   }
-  if (direct) await interruptUpdate(page, en, router, image, upload);
+  if (direct) await interruptUpdate(page, en, router, image, upload, mark);
   await en.close();
-  const checkWrites = await watchWrites(t, page.locator("#maintenance"));
+  const checkWrites = await watchWrites(page.locator("#maintenance"), mark);
+  mark("install");
   assert.equal(await install(images+(direct ? "/test-2.olup" : "/test-2.olst")),202);
   await checkWrites();
   if (direct) {
@@ -280,54 +285,76 @@ async function updateSystem(t, page, router, client, image, {repair = false} = {
     assert(Number(peak[2]) > 0 && Number(peak[2]) < 12 * 1024);
   }
   await expectUpdatedSlot(router, 1);
+  mark("trial-routing");
   await version("test-2 · B · 试用中");
+  mark("trial-ui");
   // Finish any LAN lease handoff before issuing one-shot commands.
   await client.waitForRelay();
+  mark("trial-relay");
   await page.locator('#status[data-state="fresh"]').waitFor();
   assert(await page.locator("#update-review").isVisible());
   for (const id of ["apply","wifi-apply","install","show-reset","show-restart"]) {
     assert(await page.locator("#"+id).isDisabled(), id+" during system trial");
   }
-  assert.equal(await page.evaluate(async () => (await fetch("/api/v1/config", {
+  mark("trial-config");
+  const status = await page.evaluate(async () => (await fetch("/api/v1/config", {
     method:"POST",headers:{"Content-Type":"application/json"},body:"{}",
-  })).status),409);
+  })).status);
+  mark("config-http", status);
+  assert.equal(status,409);
   if (checkForms) {
+    mark("confirm-abort");
     await page.route("**/api/v1/update/confirm", route => route.abort(), {times:1});
     await page.locator("#accept").click();
     await page.locator("#update-result").filter({hasText:"连接中断，请检查系统版本"}).waitFor();
     assert(await page.locator("#update-review").isVisible());
     assert(await page.locator("#show-restart").isDisabled());
   }
+  mark("confirm-click");
   const [confirmation] = await Promise.all([
     page.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/api/v1/update/confirm")),
     page.locator("#accept").click(),
   ]);
-  assert.equal((await confirmation.response())?.status(), 202, confirmation.failure()?.errorText);
+  mark("confirm-post");
+  const response = await confirmation.response();
+  if (response) mark("confirm-http", response.status());
+  else mark("confirm-lost");
+  assert.equal(response?.status(), 202, confirmation.failure()?.errorText);
   await version("test-2 · B · 已确认");
+  mark("confirmed-ui");
   // The network can forward packets before the management service is up.
   // Establish a new, live subscription before checking a fresh page load.
   await page.locator("#show-restart:enabled").click();
   const stale = page.locator('#status[data-state="stale"]').waitFor();
   await Promise.all([
-    page.waitForRequest(r => r.url().endsWith("/api/v1/restart")).then(router.beginReboot),
+    page.waitForRequest(r => r.url().endsWith("/api/v1/restart")).then(() => {
+      mark("restart-post");
+      router.beginReboot();
+    }),
     page.locator("#do-restart").click(),
   ]);
   await stale;
+  mark("restart-stale");
   await expectUpdatedSlot(router, 0);
+  mark("confirmed-routing");
   await page.locator('#status[data-state="fresh"]').waitFor({timeout:60000});
   router.mark("dashboard");
+  mark("restart-fresh");
   await page.locator("#restart-result[data-state=observed]").waitFor();
   await version("test-2 · B · 已确认");
   await client.waitForRelay();
   await page.locator('#status[data-state="fresh"]').waitFor();
-  assert.equal((await page.reload()).status(),200);
+  mark("reload");
+  const reload = await page.reload();
+  if (reload) mark("reload-http", reload.status());
+  assert.equal(reload?.status(),200);
   await version("test-2 · B · 已确认");
 }
 
 const recoveryActions = direct ? ["reset","rescue"] : ["repair","reset","rescue"];
 if (!browserInstall && process.env.OPENLEPUS_RECOVERY) for (const action of recoveryActions) {
   const names = {reset:"factory reset",rescue:"one-shot Rescue",repair:"repair"};
-  test((direct ? "U-Boot " : "EFI ") + names[action], async t => {
+  test((direct ? "U-Boot " : "EFI ") + names[action], t => traceSteps(t, "firmware", async mark => {
     const dir = await mkdtemp("/tmp/openlepus-board-");
     t.after(() => rm(dir,{recursive:true,force:true}));
     const image = dir + "/state.img";
@@ -354,7 +381,8 @@ if (!browserInstall && process.env.OPENLEPUS_RECOVERY) for (const action of reco
     const before = await deviceData(image);
     const slots = action==="repair" ? null : await systemSlots(image);
     const checkData = direct ? await seedData(dir) : null;
-    const start = () => boot(t,dir,"router",[["wan","01:01"],["lan","02:01"]]);
+    const trace = upgradeTrace(mark);
+    const start = () => boot(t,dir,"router",[["wan","01:01"],["lan","02:01"]],undefined,{onLine:trace.onLine});
     const confirmed = direct ? /booti slot A trial=0/ : /selected slot A/;
     let router = start();
     if (action==="rescue") {
@@ -386,9 +414,9 @@ if (!browserInstall && process.env.OPENLEPUS_RECOVERY) for (const action of reco
     const port = await loopbackPort();
     const client = boot(t,dir,"client",[["lan","02:02"]],port);
     await client.expect(/probe source=192/);
-    const page = await admin(t,port);
+    const page = await admin(t,port,{observePage:trace.observePage});
     if (action==="repair") {
-      await updateSystem(t, page, router, client, image, {repair:true});
+      await updateSystem(t, page, router, client, image, {mark, repair:true});
     } else {
       await page.locator("#wifi-name").filter({hasText:"Before-Reset"}).waitFor();
       assert.equal(await page.locator("#set-last").inputValue(),"10.42.0.149");
@@ -397,9 +425,11 @@ if (!browserInstall && process.env.OPENLEPUS_RECOVERY) for (const action of reco
       await page.locator("#do-reset").click();
       await page.locator("#update-result").filter({hasText:"请输入 RESET"}).waitFor();
       await page.locator("#reset-text").fill("RESET");
+      mark("reset-click");
       await page.locator("#do-reset").click();
       await router.expect(confirmed);
       await router.expect(/factory reset complete/);
+      mark("reset-complete");
       await router.expect(/routing ready/);
       await page.locator("#wifi-name").filter({hasText:"OpenLepus-Lab"}).waitFor();
       assert.equal(await page.locator("#set-last").inputValue(),"10.42.0.150");
@@ -411,7 +441,7 @@ if (!browserInstall && process.env.OPENLEPUS_RECOVERY) for (const action of reco
       await router.stop();
       await checkData();
     }
-  });
+  }));
 }
 
 if (direct && !browserInstall) for (const fault of ["large","partition","marker","selector","both slots"]) {
@@ -447,7 +477,7 @@ if (direct && !browserInstall) for (const fault of ["large","partition","marker"
   });
 }
 
-if (browserInstall) test("browser repair keeps identity and saved LAN after slot damage", async t => {
+if (browserInstall) test("browser repair keeps identity and saved LAN after slot damage", t => traceSteps(t, "firmware", async mark => {
   const dir = await mkdtemp("/tmp/openlepus-repair-");
   t.after(() => rm(dir,{recursive:true,force:true}));
   const image = dir+"/state.img";
@@ -461,15 +491,18 @@ if (browserInstall) test("browser repair keeps identity and saved LAN after slot
   const port = await loopbackPort();
   const router = boot(t,dir,"router",[["wan","01:01"],["lan","02:01"]],undefined,{rescuePort:port});
   await recover(t,router,port,image,true);
+  mark("repaired");
   await router.expect(/booti slot B trial=1/);
+  mark("trial-b");
   await router.expect(/routing ready/);
+  mark("trial-routing");
   await router.expect(/persistent data mounted/);
   assert.equal(await deviceData(image),before);
   const client = boot(t,dir,"client",[["lan","02:02"]],0);
   await client.expect(/gateway=10\.42\.7\.1 /);
   await router.stop();
   await checkData();
-});
+}));
 
 if (direct && !browserInstall && process.env.OPENLEPUS_RECOVERY) test("U-Boot preserves an unmountable data partition", async t => {
   const dir = await mkdtemp("/tmp/openlepus-data-");

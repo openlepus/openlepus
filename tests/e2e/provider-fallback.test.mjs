@@ -111,7 +111,7 @@ test("cold transitions with confirmed settings and one controlled dynamic slot",
       await device.expect([/^routing ready wan=eth1 lan=eth0$/, /^OpenLepus OS  http:\/\/127.0.0.1:8787\/$/]);
       disk = true;
       if (manage) {
-        const page = await admin(step, port, {identity:"wired", services:wiredServices});
+        const page = await admin(step, port, {identity:"wired", services:wiredServices, trace:device.trace});
         await run(device, page);
       } else {
         await run(device, step);

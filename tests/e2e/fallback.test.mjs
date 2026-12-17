@@ -6,6 +6,7 @@ import test from "node:test";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { seedData, seedSettings } from "./firmware-disk.mjs";
 import { boot, browserInstall, direct, firmware, images } from "./router-lab.mjs";
+import { traceSteps } from "./trace-steps.mjs";
 
 assert(firmware && !browserInstall, "Run fallback checks on the original EFI or U-Boot image");
 
@@ -13,7 +14,7 @@ assert(firmware && !browserInstall, "Run fallback checks on the original EFI or 
 const faults = ["interrupted","invalid","unavailable"];
 if (direct) faults.push("reset","bad request","archive");
 for (const fault of faults) {
-  test((direct ? "U-Boot" : "EFI") + " fallback after " + fault, async t => {
+  test((direct ? "U-Boot" : "EFI") + " fallback after " + fault, t => traceSteps(t, "firmware", async mark => {
     const dir = await mkdtemp("/tmp/openlepus-boot-");
     t.after(() => rm(dir, {recursive:true,force:true}));
     const image = dir + "/state.img";
@@ -56,15 +57,20 @@ for (const fault of faults) {
     await disk.sync();
     await disk.close();
     const checkData = direct ? await seedData(dir) : null;
-    const start = () => boot(t,dir,"router",[["wan","01:01"],["lan","02:01"]]);
+    const start = () => {
+      mark("boot");
+      return boot(t,dir,"router",[["wan","01:01"],["lan","02:01"]]);
+    };
     let router = start();
     if (fault==="reset") {
       await router.expect(/booti slot A trial=1/);
+      mark("trial-a");
       await router.expect(/routing ready/);
       await router.stop();
       router = start();
     } else if (fault!=="interrupted" && fault!=="bad request") {
       await router.expect(direct ? /checking slot B trial=1/ : /OpenLepus EFI: selected slot B/);
+      mark("trial-b-check");
     }
     if (direct && (fault === "invalid" || fault === "archive")) {
       // Prove the digest check rejected B before handoff. A damaged kernel
@@ -76,24 +82,31 @@ for (const fault of faults) {
       assert.notEqual(actual,expected);
       await router.expect(new RegExp("sha256 for .*" + actual + " != " + expected));
       await router.expect(/OpenLepus: failed slot B/);
+      mark("rejected-b");
     }
     if (fault==="unavailable") {
       await router.expect(/init: reaped .*status=127/);
+      mark("exit", 127);
       await router.expect(/init: unconfirmed trial expired/,120000);
+      mark("trial-expired");
     }
     if (direct) await router.expect(fault==="reset" ? /booti slot B trial=0/ : /booti slot A trial=0/);
     else await router.expect(/OpenLepus EFI: selected slot A/);
+    mark(fault === "reset" ? "fallback-b" : "fallback-a");
     await router.expect(/routing ready/);
+    mark("routing");
     const client = boot(t,dir,"client",[["lan","02:02"]],0);
     await client.expect(/gateway=10\.42\.7\.1 /);
+    mark("saved-lan");
     const check = await open(image,"r");
     const record = Buffer.alloc(4);
     await check.read(record,0,4,9*512);
     await check.close();
     assert.equal(record.readUInt32LE(),0);
+    mark("trial-cleared");
     if (checkData) {
       await router.stop();
       await checkData();
     }
-  });
+  }));
 }

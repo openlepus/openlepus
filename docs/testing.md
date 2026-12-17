@@ -409,6 +409,23 @@ The upstream and wired client start together when routing is ready. The first da
 
 On a normal cold boot and after a requested reboot, the dashboard must become live on the first manager start. Counting launches catches a failed loopback bind even when a fast retry hides it from the browser. Deliberate service restarts and [missing-manager rollback](firmware.md#embedded-diagnostics-and-direct-upgrades) have separate checks.
 
+### Guest test diagnostics
+
+Set `OPENLEPUS_TEST_LOG` in the host test runner or select **Guest test diagnostics** when starting the guest workflow manually. This controls the first wired HTTPS request, service readiness and replacement, firmware trials, fallback and Web Rescue transfer timelines.
+
+| Level | Successful observation | Failure or cancellation |
+| --- | --- | --- |
+| `off` | Silent | Silent |
+| `error` (local default) | Silent | Timeline |
+| `info` (Actions default) | One-line summary | Timeline |
+| `debug` | Timeline | Timeline |
+
+The test runner still reports assertions, test results and benchmark measurements. Service, firmware and Rescue traces retain the last 24 steps, their elapsed milliseconds and a count of earlier steps dropped. Compare the last device write frame with the last percentage rendered by the browser. Receiving HTTP 202 alone does not establish that the browser showed the write or that the next boot succeeded.
+
+For a wired Linux guest with direct port forwarding, the runner can add a one-request proxy record to a disposable copy of the boot archive. It skips this with `off` and for layout comparisons. Compare the TLS handshake, first response headers, byte counts, response completion and guest process events. Times are host observations. A missing proxy record does not identify which endpoint closed a connection. On failure the runner allows up to 250 ms for a record already in transit, without retrying the request.
+
+These diagnostics use selected milestones and numeric fields. They do not dump raw serial output, headers, credentials, payloads or configuration. No level changes the installed Linux system, EFI image or the activity shown to an operator.
+
 ## Physical board descriptions
 
 With a local kernel source tree and device tree tools installed, `moon run tools/build.mbtx -- board-check` compiles and inspects device trees for OpenWrt One, Banana Pi BPI-R3 and BPI-R4. It reports missing or unresolved serial aliases. This checks descriptions only. It does not boot a board, access a physical device or produce a flashable image.

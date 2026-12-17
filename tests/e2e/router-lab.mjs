@@ -2,13 +2,15 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, X509Certificate } from "node:crypto";
 import { on, once } from "node:events";
-import { appendFileSync, copyFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { appendFile, readFile } from "node:fs/promises";
 import { request } from "node:https";
 import { createInterface } from "node:readline";
 import { chromium } from "playwright-core";
 import { loopbackPort } from "./loopback.mjs";
 import { buildPath } from "./artifacts.mjs";
+import { httpsTrace } from "./https-trace.mjs";
+import { testLog, testLogLevel } from "./trace-steps.mjs";
 import { layouts, providers } from "../service-layouts/roles.mjs";
 
 export const efiFirmware = process.env.OPENLEPUS_EFI;
@@ -45,6 +47,29 @@ async function reportStartup(phases, wired) {
     rows.push("| " + name + " | " + milestones.map(k => times.get(k) ?? "—").join(" | ") + " |");
   }
   await appendFile(process.env.GITHUB_STEP_SUMMARY, rows.join("\n") + "\n\n");
+}
+
+// Only the disposable, directly forwarded guest gets a diagnostic access
+// record. Keep the boot archive, installed images and relay peers unchanged.
+function traceProxy(dir, args) {
+  const config = readFileSync("platform/linux/admin.conf", "utf8");
+  const trace = `map "$connection:$request_method:$uri" $first_page {
+        default 0;
+        "1:GET:/" 1;
+    }
+    log_format first_page 'OLHTTPS pid=$pid conn=$connection status=$status sent=$bytes_sent body=$body_bytes_sent '
+                          'upstream=$upstream_status upstream_bytes=$upstream_response_length time=$request_time done=$request_completion';
+    access_log /dev/console first_page if=$first_page;`;
+  assert.equal(config.split("access_log off;").length, 2);
+  writeFileSync(dir + "/admin.conf", config.replace("access_log off;", () => trace));
+  const overlay = execFileSync(buildPath("kernel/out/usr/gen_init_cpio"), ["-t", "0", "-"], {
+    input:'file /etc/admin.conf ${TRACE_DIR}/admin.conf 0644 0 0\n', env:{...process.env, TRACE_DIR:dir},
+  });
+  const index = args.indexOf("-initrd") + 1;
+  const image = dir + "/trace.cpio";
+  copyFileSync(args[index], image);
+  appendFileSync(image, overlay);
+  args[index] = image;
 }
 
 export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cpus = routerCpus, forwarding, onLine, wired, uplink, probePeer, rescueMode, dnsProbe, dhcpCounts, profile = servicesProfile, reuseState = false, scope} = {}) {
@@ -151,6 +176,8 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
   }
   if (port !== undefined && !wired) args.push("-netdev", `user,id=host,restrict=on,hostfwd=tcp:127.0.0.1:${port}-10.0.2.15:443`,
     "-device", "virtio-net-device,netdev=host,mac=52:54:00:00:03:01");
+  const directPage = wired && !wired.layout && port !== undefined && testLogLevel() !== "off";
+  if (directPage) traceProxy(dir, args);
   let phase = "cold";
   let managerStarts = 0;
   let marks = new Map();
@@ -169,6 +196,7 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
     }
   }
   let started = performance.now();
+  const trace = directPage ? httpsTrace() : undefined;
   if (role === "router") forwarding?.begin("cold", started);
   const vm = spawn("qemu-system-aarch64", args, { stdio: ["pipe", "pipe", "inherit"] });
   const closed = once(vm, "close");
@@ -184,6 +212,7 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
   const tail = [];
   let clientLease, changingRelay = false;
   serial.on("line", line => {
+    trace?.serial(line);
     // Timestamp receipt, independent of how far the test has read the serial queue.
     forwarding?.observe(role, line, performance.now());
     onLine?.(line);
@@ -233,6 +262,7 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
   }
   return {
     mark,
+    trace,
     beginReboot,
     stop,
     scope,
@@ -334,7 +364,7 @@ async function initialHealth(page, services) {
 }
 
 export async function admin(t, port, {
-  services = allServices, router, identity = adminIdentity, observePage, card, locale = "zh-CN", viewport,
+  services = allServices, router, identity = adminIdentity, observePage, card, locale = "zh-CN", viewport, trace = router?.trace,
 } = {}) {
   const ca = await readFile(buildPath(identity, "server.crt"));
   const certificate = new X509Certificate(ca);
@@ -345,28 +375,47 @@ export async function admin(t, port, {
   const password = card ? card.password : (await readFile(buildPath(identity, "password"), "utf8")).trim();
   const username = card ? card.username : "admin";
   const origin = "https://127.0.0.1:" + port;
-  function check(path, method, auth) {
+  function check(path, method, auth, first) {
     return new Promise((resolve, reject) => {
       const started = performance.now();
       let stage = "connecting";
       const req = request(origin + path, { method, ca, auth, agent: false, timeout: 8000 }, response => {
+        response.on("error", reject);
+        response.once("end", () => {
+          if (response.complete) resolve(response.statusCode);
+          else reject(new Error("incomplete response"));
+        });
         response.resume();
-        resolve(response.statusCode);
       });
+      first?.request(req);
       req.on("socket", socket => {
         socket.once("connect", () => { stage = "connected"; });
         socket.once("secureConnect", () => { stage = "TLS ready"; });
       });
       req.on("error", error => {
         const ms = Math.round(performance.now() - started);
-        t.diagnostic(identity + " " + method + " " + path + " " + stage + " after " + ms + " ms");
+        if (!first && level !== "off") t.diagnostic(identity + " " + method + " " + path + " " + stage + " after " + ms + " ms");
         reject(error);
       });
       req.on("timeout", () => req.destroy(new Error("admin timeout")));
       req.end();
     });
   }
-  assert.equal(await check("/", "GET", username + ":" + password), 200);
+  const level = testLogLevel();
+  // Register before sending so cancellation still has a partial timeline.
+  let outcome = "cancelled", reason = "cancelled";
+  if (trace) t.after(() => testLog(t, level, outcome,
+    "Wired HTTPS first GET 200, complete response, proxy=" + (trace.proxy ? "seen" : "missing"),
+    () => trace.report(reason)));
+  try {
+    assert.equal(await check("/", "GET", username + ":" + password, trace), 200);
+    outcome = reason = "ok";
+  } catch (error) {
+    outcome = "failed";
+    reason = error;
+    await trace?.drain();
+    throw error;
+  }
   router?.mark("wired-https");
   const key = certificate.publicKey.export({type:"spki",format:"der"});
   const pin = createHash("sha256").update(key).digest("base64");
