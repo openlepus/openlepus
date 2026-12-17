@@ -5,9 +5,11 @@ test "combined subnets keep a single worker, command and lease file" {
   }
   assert_eq(service_layout(option=Some("split")), Split)
   assert_eq(service_layout(option=Some("dhcp")), Split)
-  assert_true(daemon(Lan, Dhcp, Split, option=Some("dhcp")) is NativeDhcp)
+  assert_true(daemon(Lan, Dhcp, Split, option=Some("dhcp")) is NativeDhcp(Lan))
   assert_true(daemon(Lan, Dns, Split, option=Some("dhcp")) is LanDns)
-  assert_true(daemon(Radio, Dhcp, Split, option=Some("dhcp")) is RadioDhcp)
+  assert_true(
+    daemon(Radio, Dhcp, Split, option=Some("dhcp")) is NativeDhcp(Radio),
+  )
   let board = {
     ..wired_ports(Some("eth1"), Some("eth0")),
     services: Listeners::new(Lan, layout=Combined),
@@ -32,6 +34,24 @@ test "combined subnets keep a single worker, command and lease file" {
   assert_true(wlan.contains("--pid-file=/run/wlan.pid"))
   assert_true(wlan.contains("--dhcp-leasefile=/run/wlan.leases"))
   assert_true(wlan.contains("--except-interface=lo"))
+}
+
+///|
+test "DNS-only dnsmasq cannot serve or publish leases from either native pool" {
+  let radio = Listeners::new(Radio, option=Some("dhcp"))
+  let lab = {
+    ..lab_ports("eth0", "eth1"),
+    services: Listeners::new(Lan, option=Some("dhcp")),
+  }
+  let wired = lab.lan_dns_args(alternative_settings())
+  let wireless = radio.radio_args(Dns)
+  for args in [wired, wireless] {
+    assert_false(args.any(arg => arg.has_prefix("--dhcp-")))
+    assert_false(args.any(arg => arg.contains("leases")))
+  }
+  assert_true(wired.contains("--interface=eth1"))
+  assert_true(wireless.contains("--interface=wlan0"))
+  assert_false(wireless.any(arg => arg.has_prefix("--server")))
 }
 
 ///|

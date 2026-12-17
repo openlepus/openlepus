@@ -47,7 +47,7 @@ async function reportStartup(phases, wired) {
   await appendFile(process.env.GITHUB_STEP_SUMMARY, rows.join("\n") + "\n\n");
 }
 
-export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cpus = routerCpus, forwarding, onLine, wired, uplink, probePeer, rescueMode, dnsProbe, dhcpCounts, profile = servicesProfile, reuseState = false} = {}) {
+export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cpus = routerCpus, forwarding, onLine, wired, uplink, probePeer, rescueMode, dnsProbe, dhcpCounts, profile = servicesProfile, reuseState = false, scope} = {}) {
   assert(["combined", "split"].includes(profile) || Object.hasOwn(providers, profile));
   const onboard = role === "router" && firmware;
   assert(!onboard || profile === "combined");
@@ -89,6 +89,11 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
       }
       args[index] = image;
     }
+  }
+  if (scope) {
+    assert(role === "router" && !firmware && !wired && profile === "native" && !reuseState);
+    assert(["shared", "separate"].includes(scope));
+    if (scope === "shared") args[args.indexOf("-append") + 1] += " OPENLEPUS_LAN_BRIDGE=1";
   }
   const rescueClient = role === "rescue-client";
   if (rescueClient) {
@@ -138,7 +143,7 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
     if (!onboard && (reuseState || wired?.reuseState)) {
       assert(existsSync(disk), "missing state disk for a cold boot");
     } else if (!onboard) {
-      const seed = readOnly || wired?.seed ? ["-d", dir + "/seed"] : [];
+      const seed = readOnly || wired?.seed || scope ? ["-d", dir + "/seed"] : [];
       execFileSync("mkfs.ext4", ["-q", "-F", ...seed, disk, "24M"]);
     }
     const mode = readOnly ? ",readonly=on" : "";
@@ -221,6 +226,7 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
   return {
     mark,
     stop,
+    scope,
     async waitForRelay() {
       assert.equal(role, "client");
       if (!changingRelay) return;
@@ -288,7 +294,8 @@ export async function connectLab(t, dir, router, observePage) {
   const lease = await client.expect(/lease=10\.42\.0\.1(?:[0-4]\d|50) mask=255\.255\.255\.0 gateway=10\.42\.0\.1 dns=10\.42\.0\.1$/);
   t.diagnostic(lease[0]);
   await client.expect(/^relay ready$/);
-  const page = await admin(t, port, {router, observePage});
+  const services = router.scope === "shared" ? allServices.filter(s => s !== "WirelessDhcpDns") : allServices;
+  const page = await admin(t, port, {router, observePage, services});
   await upstream.expect(/upstream ready, WAN management denied/);
   if (direct) {
     await router.expect([/persistent data mounted/, /simulated radios ready/, /station associated/, /station DHCP ready/]);

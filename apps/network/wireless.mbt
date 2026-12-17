@@ -25,7 +25,7 @@ async fn radio_condition(s : @model.WirelessSettings) -> @model.Condition {
 
 ///|
 async fn apply_radio(
-  services : Listeners,
+  services : Listeners?,
   settings : @model.WirelessSettings,
   verify~ : Bool = false,
   delay_station~ : Bool = false,
@@ -39,7 +39,7 @@ async fn apply_radio(
     start_ap(settings.ssid, settings.password)
     // hostapd has brought wlan0 up and reported ENABLED. Only now can
     // a local transaction verify the listener before the station joins.
-    if was_disabled {
+    if was_disabled && services is Some(services) {
       services.resume_wireless_dns()
     }
     // In the isolated verification guest, let the simulated station arrive
@@ -107,10 +107,13 @@ async fn run_radio(window : Int32) -> Unit {
     @async.sleep(2000)
     available = simulated_radios()
   }
+  if shared_lan() {
+    return wireless(window, restarting, None)
+  }
   @async.with_task_group(group => {
     let services = Listeners::new(Radio)
     services.attach(group)
-    wireless(window, restarting, services)
+    wireless(window, restarting, Some(services))
   })
 }
 
@@ -120,7 +123,7 @@ async fn run_radio(window : Int32) -> Unit {
 async fn wireless(
   window : Int32,
   restarting : Bool,
-  services : Listeners,
+  services : Listeners?,
 ) -> Unit {
   prepare_radios(services)
   let (stored, interrupted) = if @router.slot() == Some(Recovery) {

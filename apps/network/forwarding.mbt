@@ -54,8 +54,8 @@ fn lab_radio_rules(wan : String) -> RadioRules raise {
 fn Wired::rules(self : Wired, s : @model.Settings) -> String raise {
   let { wan, lan, fixture, .. } = self
   let radio : RadioRules = match fixture {
-    Some(lab) => (lab.radio_rules)(wan)
-    None => { input: "", forward: "", nat: "", }
+    Some(lab) if lab.wireless_subnet is Some(_) => (lab.radio_rules)(wan)
+    _ => { input: "", forward: "", nat: "", }
   }
   let subnet = s.port(Lan).network()
   let renewal = if s.wan_mode == Dhcp {

@@ -18,10 +18,17 @@ fn seconds() -> UInt64 raise {
 }
 
 ///|
-fn config(args : Array[String]) -> (String, @dhcp.Pool) raise {
-  guard args is [_, "--pid-file=/run/dhcp.pid", dev, address, mask, first, last] &&
-    dev is ("eth0" | "eth1") else {
+fn config(args : Array[String]) -> (Authority, String, @dhcp.Pool) raise {
+  guard args is [_, pid, dev, address, mask, first, last] else {
     fail("invalid LAN worker")
+  }
+  let owner = match (pid, dev) {
+    ("--pid-file=/run/dhcp.pid", "eth0" | "eth1") => lan
+    ("--pid-file=/run/wlan-dhcp.pid", "wlan0") if address == "10.43.0.1" &&
+      mask == "255.255.255.0" &&
+      first == "10.43.0.20" &&
+      last == "10.43.0.80" => radio
+    _ => fail("invalid DHCP authority")
   }
   let server_id = ipv4(address)
   let pool : @dhcp.Pool = {
@@ -30,7 +37,7 @@ fn config(args : Array[String]) -> (String, @dhcp.Pool) raise {
     last: ipv4(last),
     lease_seconds: 3600U,
   }
-  (dev, pool)
+  (owner, dev, pool)
 }
 
 ///|
@@ -94,18 +101,23 @@ pub async fn run(args : Array[String]) -> Unit {
     @fs.realpath("/proc/1/exe") == "/init" else {
     fail("expected isolated router")
   }
-  let (dev, pool) = config(args)
-  let counts = if @env.get_env_var("OPENLEPUS_STATION") == Some("verify") &&
+  let (owner, dev, pool) = config(args)
+  let counts = if owner.scope == Lan &&
+    @env.get_env_var("OPENLEPUS_STATION") == Some("verify") &&
     @env.get_env_var("OPENLEPUS_DHCP_COUNTS") == Some("verify") {
     Some(observation())
   } else {
     None
   }
   let fixed = reservations(@env.get_env_var("OPENLEPUS_RESERVATIONS"))
+  guard owner.scope == Lan || fixed.is_empty() else {
+    fail("unexpected radio reservations")
+  }
   guard @env.get_env_var("OPENLEPUS_LAN") == Some(dev) else {
     fail("unexpected LAN")
   }
-  let lock = claim("/run/dhcp.lock")
+  let service = "/run/" + owner.service
+  let lock = claim(service + ".lock")
   defer lock.close()
   let socket = @socket.UdpServer(
     @socket.Addr::parse("0.0.0.0:67"),
@@ -116,7 +128,7 @@ pub async fn run(args : Array[String]) -> Unit {
   let fd = output()
   guard fd >= 0 else { fail("cannot open LAN output") }
   defer ignore(close(fd))
-  let mounted = Some(state_volume()) catch {
+  let mounted = Some(state_volume(owner)) catch {
     err if @async.is_being_cancelled() => raise err
     _ => None
   }
@@ -125,19 +137,19 @@ pub async fn run(args : Array[String]) -> Unit {
   // The handshake confirms exclusive socket ownership. Disk recovery can
   // exceed the process launch deadline. Block admission and allocation
   // until a verified snapshot replaces this sentinel.
-  Recovery::Loading.publish("/run", start)
-  replace("/run/dhcp.pid", getpid().to_string())
+  Recovery::Loading.publish(owner, "/run", start)
+  replace(service + ".pid", getpid().to_string())
   @stdio.stdout.write(b"1")
   let storage = match mounted {
     Some((volume, _)) => volume.recover(pool, start, reservations=fixed)
     None => Recovery::Invalid
   }
-  storage.publish("/run", start)
+  storage.publish(owner, "/run", start)
   if !(storage is Ready(_)) && counts is Some(trace) {
     report(trace.sample(unavailable=1))
   }
   if storage is ReadOnly(observer) {
-    while observe_expiry(observer, "/run", seconds()) is Some(delay) {
+    while observe_expiry(owner, observer, "/run", seconds()) is Some(delay) {
       @async.sleep(delay)
     }
     observer.stop()

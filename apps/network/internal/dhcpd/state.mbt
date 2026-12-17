@@ -69,31 +69,43 @@ fn table_changed(previous : @dhcp.Snapshot, next : @dhcp.Snapshot) -> Bool {
 }
 
 ///|
+fn Authority::report_table(
+  self : Authority,
+  snapshot : @dhcp.Snapshot,
+  now : UInt64,
+) -> String raise {
+  guard snapshot.scope == self.scope else { fail("unexpected DHCP scope") }
+  table(snapshot, now, @env.now() / 1000UL)
+}
+
+///|
 /// The volatile table is an observation, never an input to recovery.
 /// Fail closed on an untrusted or uncertain disk instead of publishing
 /// an empty lease list that could authorize a conflicting address.
 async fn Recovery::publish(
   self : Recovery,
+  owner : Authority,
   root : String,
   now : UInt64,
 ) -> Unit {
   let (status, contents) = match self {
     Loading => ("loading", "#invalid\n")
     Ready(engine) =>
-      ("ready", table(engine.snapshot().unwrap(), now, @env.now() / 1000UL))
+      ("ready", owner.report_table(engine.snapshot().unwrap(), now))
     ReadOnly(engine) =>
-      ("readonly", table(engine.snapshot().unwrap(), now, @env.now() / 1000UL))
+      ("readonly", owner.report_table(engine.snapshot().unwrap(), now))
     Invalid => ("invalid", "#invalid\n")
     Failed => ("failed", "#invalid\n")
   }
-  replace(root + "/leases", contents)
-  replace(root + "/dhcp.storage", status + "\n")
+  replace(root + "/" + owner.leases, contents)
+  replace(root + "/" + owner.service + ".storage", status + "\n")
 }
 
 ///|
 /// A read-only owner never receives DHCP packets. Advance the table only
 /// at a deadline, including its guard second, and stop waking when empty.
 async fn observe_expiry(
+  owner : Authority,
   engine : @dhcp.Engine,
   root : String,
   now : UInt64,
@@ -101,7 +113,7 @@ async fn observe_expiry(
   let changed = engine.tick(now)
   let state = engine.snapshot().unwrap()
   if changed {
-    replace(root + "/leases", table(state, now, @env.now() / 1000UL))
+    replace(root + "/" + owner.leases, owner.report_table(state, now))
   }
   if state.leases.is_empty() &&
     state.conflicts.is_empty() &&
@@ -131,6 +143,9 @@ async fn Volume::checkpoint(
   next : @dhcp.Snapshot,
   now : UInt64,
 ) -> Bool {
+  guard previous.scope == self.owner.scope && next.scope == self.owner.scope else {
+    return false
+  }
   let durable = table_changed(previous, next)
   // Offers affect availability but are never restored after a restart.
   guard durable || previous.counts != next.counts else { return true }
@@ -138,12 +153,12 @@ async fn Volume::checkpoint(
     if durable {
       self.commit(next, now)
     }
-    replace(root + "/leases", table(next, now, @env.now() / 1000UL))
+    replace(root + "/" + self.owner.leases, self.owner.report_table(next, now))
     true
   } catch {
     err if @async.is_being_cancelled() => raise err
     _ => {
-      Recovery::Failed.publish(root, now)
+      Recovery::Failed.publish(self.owner, root, now)
       false
     }
   }

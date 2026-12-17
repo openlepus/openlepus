@@ -71,7 +71,10 @@ async fn Listeners::start_provider(
   // The DHCP worker requires an explicit list, even when empty. Its
   // readiness byte verifies socket ownership, not durable lease recovery.
   let extra_env = Map::from_array([("OPENLEPUS_LAN", lan)])
-  if daemon is NativeDhcp {
+  if daemon is NativeDhcp(_) {
+    guard daemon is NativeDhcp(Lan) || reservations.is_empty() else {
+      fail("unexpected radio reservations")
+    }
     extra_env["OPENLEPUS_RESERVATIONS"] = @json.to_json(reservations).stringify()
   }
   let child = @process.spawn(

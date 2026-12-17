@@ -7,6 +7,7 @@ extern "C" fn duplicate(fd : @types.Fd) -> Int32 = "dup"
 
 ///|
 priv struct Volume {
+  owner : Authority
   root : String
   boot : Bytes
   writable : Bool
@@ -64,7 +65,7 @@ fn state_writable(fdinfo : String, mounts : String) -> Bool raise {
 }
 
 ///|
-async fn state_volume() -> (Volume, Int32) {
+async fn state_volume(owner : Authority) -> (Volume, Int32) {
   let directory = @fs.open("/state", mode=ReadOnly)
   defer directory.close()
   let fd = duplicate(directory.fd())
@@ -75,14 +76,18 @@ async fn state_volume() -> (Volume, Int32) {
     @fs.read_text("/proc/self/mountinfo"),
   )
   let boot = boot_id(@fs.read_text("/proc/sys/kernel/random/boot_id"))
-  ({ root: "/proc/self/fd/\{fd}", boot, writable, }, fd)
+  ({ owner, root: "/proc/self/fd/\{fd}", boot, writable, }, fd)
 }
 
 ///|
-const ARCHIVE = "dhcp-lan.v1"
+fn Volume::archive(self : Volume) -> String {
+  self.owner.archive + ".v1"
+}
 
 ///|
-const MARKER = "dhcp-lan.v1.initialized"
+fn Volume::marker(self : Volume) -> String {
+  self.archive() + ".initialized"
+}
 
 ///|
 async fn read_binary(path : String, limit : Int32) -> Bytes {
@@ -127,9 +132,9 @@ async fn Volume::commit(
   now : UInt64,
 ) -> Unit {
   guard self.writable else { fail("read-only DHCP volume") }
-  let path = self.root + "/" + ARCHIVE
+  let path = self.root + "/" + self.archive()
   let stage = path + ".tmp"
-  let contents = encode_archive(snapshot, self.boot, now)
+  let contents = self.owner.encode_archive(snapshot, self.boot, now)
   @fs.remove(stage, allow_missing=true)
   write_new(stage, contents)
   @fs.rename(stage, path)
@@ -155,25 +160,30 @@ async fn Volume::load(
   reservations : Array[@dhcp.Reservation],
 ) -> (@dhcp.Engine, Bool, Bool) {
   let files = @fs.readdir(self.root)
-  let initialized = files.contains(MARKER)
+  let initialized = files.contains(self.marker())
   if initialized {
-    guard read_binary(self.root + "/" + MARKER, MAGIC.length()) == MAGIC else {
+    let expected = self.owner.magic
+    guard read_binary(self.root + "/" + self.marker(), expected.length()) ==
+      expected else {
       fail("invalid DHCP marker")
     }
   }
-  let (store, refresh) = if files.contains(ARCHIVE) {
-    let data = read_binary(self.root + "/" + ARCHIVE, MAX_ARCHIVE)
+  let (store, refresh) = if files.contains(self.archive()) {
+    let data = read_binary(
+      self.root + "/" + self.archive(),
+      self.owner.max_archive(),
+    )
     // Only first initialization can leave an empty archive without its
     // marker. No binding can be acknowledged until both are durable.
     guard initialized || data.length() == EMPTY_ARCHIVE else {
       fail("missing DHCP marker")
     }
-    decode_archive(data, self.boot, now)
+    self.owner.decode_archive(data, self.boot, now)
   } else {
-    guard !files.any(name => name.has_prefix("dhcp-lan.")) else {
+    guard !files.any(name => name.has_prefix(self.owner.archive + ".")) else {
       fail("missing DHCP archive")
     }
-    (@dhcp.Store::new(Lan, MAX_ROWS, guard_second=true).unwrap(), true)
+    (self.owner.store(), true)
   }
   guard @dhcp.Engine::start(store, pool, now, reservations~) is Some(engine) else {
     fail("incompatible DHCP state")
@@ -205,7 +215,7 @@ async fn Volume::recover(
       self.sync()
     }
     if !initialized {
-      write_new(self.root + "/" + MARKER, MAGIC)
+      write_new(self.root + "/" + self.marker(), self.owner.magic)
       self.sync()
     }
   } catch {

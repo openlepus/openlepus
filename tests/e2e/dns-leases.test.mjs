@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { dnsCommand } from "./controller.mjs";
-import { ACK, client, openDhcp, RELEASE, REQUEST } from "./dhcp-client.mjs";
-import { A, AAAA, answer, query, rr } from "./dns-wire.mjs";
-import { boot, nativeDhcp, servicesProfile } from "./router-lab.mjs";
+import { accepted, dnsCommand } from "./controller.mjs";
+import { ACK, client, openDhcp, RELEASE, REQUEST, shareLan } from "./dhcp-client.mjs";
+import { AAAA, leaseLookups } from "./dns-wire.mjs";
+import { loopbackPort } from "./loopback.mjs";
+import { admin, boot, nativeDhcp, networkOnReload, servicesProfile, wiredServices } from "./router-lab.mjs";
 
 // Wait for evidence from the replacement process, independent of any
 // dashboard or the previous worker's last successful health check.
@@ -23,6 +24,16 @@ async function replaceWorker(router, role) {
   assert.fail(role + " worker was not replaced");
 }
 
+const server = Buffer.from([10,42,0,1]);
+
+function wiredLink(t, path, last) {
+  return openDhcp(t, path, {
+    mac:Buffer.from("525400000201","hex"), server, router:server, dns:server,
+    first:Buffer.from([10,42,0,100]), last:Buffer.from([10,42,0,last]),
+    mask:Buffer.from([255,255,255,0]), leaseSeconds:3600, durable:true, reference:!nativeDhcp,
+  });
+}
+
 test(servicesProfile + " reconciles wired DHCP names in the local DNS zone", {
   skip:!["dns", "native"].includes(servicesProfile), timeout:120000,
 }, async t => {
@@ -30,45 +41,11 @@ test(servicesProfile + " reconciles wired DHCP names in the local DNS zone", {
   t.after(() => rm(dir, {recursive:true, force:true}));
   const router = boot(t, dir, "router", [["wan","01:01"],["lan","02:01"]], undefined, {radios:0});
   await router.expect(/^routing ready wan=eth1 lan=eth0$/);
-  const server = Buffer.from([10,42,0,1]);
-  const link = await openDhcp(t, dir + "/lan", {
-    mac:Buffer.from("525400000201","hex"), server, router:server, dns:server,
-    first:Buffer.from([10,42,0,100]), last:Buffer.from([10,42,0,150]),
-    mask:Buffer.from([255,255,255,0]), leaseSeconds:3600, durable:true, reference:!nativeDhcp,
-  });
+  const link = await wiredLink(t, dir + "/lan", 150);
   // A separate wired peer can still query after a RELEASE or lease expiry.
   const reader = client(20);
   const {address:source} = await link.bind(reader, {hostname:"Reader"});
-  async function expect(name, result, {type = A, previous, timeout = 5000} = {}) {
-    const start = performance.now();
-    for (;;) {
-      const request = query(name, type);
-      const response = await link.dns(reader, source, request);
-      // A delayed packet from another attempt must never satisfy a retry.
-      assert.deepEqual(response.subarray(0,2), request.subarray(0,2));
-      assert.deepEqual(response.subarray(12,request.length), request.subarray(12));
-      const expected = answer(request, {
-        aa:true, code:result === undefined ? 3 : 0, record:result ? rr(A, result, 0) : [],
-      });
-      const elapsed = performance.now() - start;
-      if (response.equals(expected)) return elapsed;
-      if (elapsed >= timeout || (result === undefined && !previous)) {
-        assert.deepEqual(response, expected, name);
-      }
-      // Only the exact preceding local answer can race reconciliation.
-      assert.deepEqual(response, answer(request, {
-        aa:true, code:previous ? 0 : 3, record:previous ? rr(A, previous, 0) : [],
-      }));
-      await delay(60);
-    }
-  }
-  async function removed(name, previous, timeout) {
-    await expect(name, undefined, {previous, timeout});
-    // A transient withdrawal of the entire snapshot during a file change
-    // cannot prove the individual name was actually removed.
-    await expect("reader.lan.test", source);
-    await expect(name);
-  }
+  const {expect, removed} = leaseLookups(link, reader, source);
   function release(peer, ciaddr) {
     link.send(peer, RELEASE, {ciaddr, selected:server, unicast:true});
     link.forget(ciaddr);
@@ -153,4 +130,52 @@ test(servicesProfile + " reconciles wired DHCP names in the local DNS zone", {
     release(next, address);
     await removed(desk, address);
   }
+});
+
+test(servicesProfile + " restricts local names to the active DHCP pool across rollback", {
+  skip:!["dns", "native"].includes(servicesProfile), timeout:150000,
+}, async t => {
+  const dir = await mkdtemp("/tmp/openlepus-dns-pool-");
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const router = boot(t, dir, "router", [["wan","01:01"],["switch","02:01"]], undefined, {radios:0});
+  await router.expect(/^init: ready pid=1$/);
+  const reader = client(20), peer = client(21);
+  await shareLan(t, dir, reader.mac, peer.mac);
+  await router.expect(/^routing ready wan=eth1 lan=eth0$/);
+  const port = await loopbackPort();
+  const relay = boot(t, dir, "client", [["lan","02:02"]], port);
+  await relay.expect(/lease=10\.42\.0\..*gateway=10\.42\.0\.1/);
+  await relay.expect(/^relay ready$/);
+  const page = await admin(t, port, {services:wiredServices});
+  const {settings} = await networkOnReload(page);
+  const link = await wiredLink(t, dir + "/peer", 155);
+  const {address:source} = await link.bind(reader, {hostname:"Reader"});
+  const {expect, removed} = leaseLookups(link, reader, source);
+  await expect("reader.lan.test", source);
+
+  async function trial(value) {
+    await accepted(page, "config", value);
+    await router.expect(/^settings pending$/);
+    await page.locator("#confirm:enabled").waitFor();
+  }
+  async function confirm() {
+    await page.locator("#confirm:enabled").click();
+    await router.expect(/^settings committed$/);
+    await page.locator("#apply:enabled").waitFor({state:"attached"});
+  }
+  const address = Buffer.from([10,42,0,155]);
+  const name = "scope.lan.test";
+  await trial({...settings, last:address.join(".")});
+  await confirm();
+  const lease = await link.bind(peer, {hostname:"Scope", requested:address});
+  assert.deepEqual(lease.address, address);
+  await expect(name, address);
+  await trial(settings);
+  await removed(name, address);
+  await router.expect(/^settings restored$/, 65000);
+  await expect("reader.lan.test", source);
+  await expect(name, address);
+  await trial(settings);
+  await confirm();
+  await removed(name, address);
 });

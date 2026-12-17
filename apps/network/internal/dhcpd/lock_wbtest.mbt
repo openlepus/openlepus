@@ -1,9 +1,11 @@
 ///|
-async test "the LAN lock excludes another writer until the owner closes" {
+async test "the LAN and radio locks exclude only a second writer on the same network" {
   let root = @fs.tmpdir(prefix="dhcp-lock")
   defer @fs.remove(root, recursive=true)
-  let path = root + "/dhcp.lock"
+  let path = root + "/" + lan.service + ".lock"
   let owner = claim(path)
+  let independent = claim(root + "/" + radio.service + ".lock")
+  defer independent.close()
   replace(root + "/leases", "")
   assert_true(
     try {

@@ -1,10 +1,11 @@
 ///|
 fn test_pool() -> @dhcp.Pool raise {
-  let (dev, pool) = config([
+  let (owner, dev, pool) = config([
     "lepus-dhcp", "--pid-file=/run/dhcp.pid", "eth1", "10.42.0.1", "255.255.255.0",
     "10.42.0.100", "10.42.0.103",
   ])
   assert_eq(dev, "eth1")
+  assert_true(owner.scope == Lan)
   assert_eq(pool.network.dns, pool.network.server_id)
   assert_eq(pool.network.router, pool.network.server_id)
   pool
@@ -13,6 +14,7 @@ fn test_pool() -> @dhcp.Pool raise {
 ///|
 fn test_volume(root : String) -> Volume {
   {
+    owner: lan,
     root,
     boot: b"\x11\x22\x33\x44\x55\x66\x47\x88\x99\xaa\xbb\xcc\xdd\xee\xff\x00",
     writable: true,

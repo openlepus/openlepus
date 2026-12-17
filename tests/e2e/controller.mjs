@@ -13,7 +13,7 @@ async function singleOwners(router) {
   await router.expect(/^owner: lan-dhcp=1 radio-dhcp=1$/);
 }
 
-async function accepted(page, path, body) {
+export async function accepted(page, path, body) {
   const status = await page.evaluate(async ({path, body}) => {
     const response = await fetch("/api/v1/" + path, {
       method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body),
