@@ -382,21 +382,16 @@ fn render(cmd : @process.Cmd, dst : String) -> async () -> Unit {
 ///|
 fn pages(build : String, server : String, recovery : Bool) -> Plan raise {
   let ctx = sh.env({ "OPENLEPUS_BUILD_DIR": build })
+  let ui = ["diagnostics"]
   let ctx = if recovery {
+    ui.push("recovery")
     ctx.env({ "OPENLEPUS_RECOVERY_UI": "1" })
   } else {
     ctx.env({}, unset=["OPENLEPUS_RECOVERY_UI"])
   }
-  let Step(diagnostics) = ctx["Build diagnostics"] <+
-    "moon build apps/dashboard/diagnostics --target-dir \{build} --release --deny-warn"
-  // The dashboard modules share one Moon target directory.
-  let assets = if recovery {
-    let Step(upload) = ctx["Build recovery UI"] <+
-      "moon build apps/dashboard/recovery --target-dir \{build} --release --deny-warn"
-    upload + diagnostics
-  } else {
-    diagnostics
-  }
+  let packages = ui.map(name => "apps/dashboard/" + name)
+  let Step(assets) = ctx["Build " + ui.join(" and ")] <+
+    "moon build \{packages} --target-dir \{build} --release --deny-warn"
   let cmd : @process.Cmd = ctx <+
     "moon run apps/manager/rescue_pages --target-dir \{build}"
   assets + task("Generate Rescue pages", render(cmd, server + "/pages.mbt"))
@@ -842,18 +837,20 @@ async test "Build U-Boot only after configuration and all EFI objects are ready"
     assert_false(configured.requires(link) || link.requires(configured))
     assert_true(boot.requires(configured) && boot.requires(link))
     assert_true(publish.requires(boot))
+    assert_true(graph.find("Build recovery UI").is_empty())
+    let assets = graph
+      .nodes()
+      .filter(n => n.label().has_prefix("Build diagnostics"))
     if target != "media-test" {
       let pages = graph.find("Generate Rescue pages")[0]
-      let diagnostics = graph.find("Build diagnostics")[0]
-      assert_true(pages.requires(diagnostics))
-      assert_true(compiled.requires(pages))
+      assert_eq(assets.length(), 1)
+      assert_true(pages.requires(assets[0]) && compiled.requires(pages))
+      assert_eq(assets[0].label().contains("recovery"), target == "recovery")
       if target == "recovery" {
-        assert_true(diagnostics.requires(graph.find("Build recovery UI")[0]))
         assert_true(compiled.requires(graph.find("Enable uploads")[0]))
-      } else {
-        assert_true(graph.find("Build recovery UI").is_empty())
       }
     } else {
+      assert_true(assets.is_empty())
       assert_true(graph.find("Generate Rescue pages").is_empty())
     }
     assert_true(graph.find("Install U-Boot compiler driver").is_empty())
