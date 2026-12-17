@@ -56,6 +56,53 @@ test "name authorization matches the active pool, provider, wired link and multi
 }
 
 ///|
+async test "idle DNS checks ownership every tick and refreshes the full table every fifth second" {
+  let root = @fs.tmpdir(prefix="names-idle")
+  defer @fs.remove(root, recursive=true)
+  let state = State(root, profile=Some("dns"))
+  let owner = owner_of(@fs.read_text("/proc/self/stat")).unwrap()
+  let settings = @model.Settings::initial()
+  state.publish(
+    Wired(
+      settings,
+      uplink=settings.initial_uplink(),
+      deadline=0,
+      trial_id=None,
+      setup_lan=None,
+    ),
+  )
+  replace(root + "/dhcp.pid", owner.pid.to_string())
+  replace(state.path(Leases), PEER + " *\n")
+  state.leases.listening(true)
+  let mut reads = 0
+  let mut seen = None
+  for tick in 0..<60 {
+    let now = tick.to_uint64()
+    let table = state.current_leases(now, names=true)
+    if seen != Some(table.revision) {
+      reads += 1
+      seen = Some(table.revision)
+      assert_eq(table.at, now)
+    }
+    // The test process can stand in for a live PID on a cache hit.
+    // Spoof its start time for a second read on the same tick.
+    assert_true(state.wired_leases(now, seen) is None)
+    let retired = { ..owner, started: owner.started + 1UL, }
+    state.leases.current = Some({ ..table, owner: Some(retired), })
+    try state.wired_leases(now, seen) catch {
+      _ => ()
+    } noraise {
+      _ => fail("accepted a retired owner")
+    }
+    state.leases.current = Some(table)
+  }
+  assert_eq(reads, 12)
+  // An explicit hint forces a new read before the next scheduled refresh.
+  state.leases.invalidate()
+  assert_eq(state.current_leases(59UL, names=true).at, 59UL)
+}
+
+///|
 async test "a DNS observer requires a current worker and a complete provider snapshot after replacement" {
   let owner = owner_of(@fs.read_text("/proc/self/stat")).unwrap()
   let settings = @model.Settings::initial()

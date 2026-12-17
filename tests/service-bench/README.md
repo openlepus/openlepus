@@ -16,7 +16,7 @@ Use A to measure the shipping configuration and B to isolate the cost of splitti
 
 [Build the guests](../../docs/testing.md#build-the-guests) from the checkout under test. The [lab packager](../../tools/image.mbtx) creates the wired and admin roots, separate test identities and standalone worker archives. Keep the same SDK, QEMU on `PATH`, `OPENLEPUS_BUILD_DIR` and current test identities throughout. Run from the repository root and give each run a fresh result name. Keep local captures private.
 
-Use one Cortex-A57 vCPU under TCG and 256 MiB per Linux guest for the [provider review](../../docs/service-providers.md#provider-review-criteria). Run boots serially with no browser, feed subscriber, simulated radio or public upstream. Record host load and boot order. Check role accounting and the private Ethernet stream before starting guests.
+Use one Cortex-A57 vCPU under TCG and 256 MiB per Linux guest for the [provider review](../../docs/service-providers.md#provider-review-criteria). Run boots serially without simulated radios or a public upstream. Keep browsers and feed subscribers out of the baseline. Measure an [open dashboard](#idle-dns-comparison) separately. Record host load and boot order. Check role accounting and the private Ethernet stream before starting guests.
 
 ```sh
 node --test tests/service-bench/{profiles,client-stream}.test.mjs
@@ -52,6 +52,20 @@ node tests/service-bench/summary.mjs tests/service-bench/_build/counted/matrix
 - **Rollback.** One additional unconfirmed trial checks recovery of the prior durable settings from the original 30-second deadline. Ordinary trial and confirmation samples exclude this final change.
 
 The [summary](summary.mjs) pools observations by profile and metric. Counts show valid observations over total samples. A dash means no usable observation. With one vCPU, at least three boots and at least 20 valid observations, cells show nearest-rank p50 and p95. Otherwise they show the median and maximum. Report failures separately.
+
+### Idle DNS comparison
+
+Prepare `counted` as above and install the [browser dependencies](../../docs/development.md#browser-checks). Use the same observer and driver on both revisions. The observer can start from the current wired health path or its earlier location at the root of `/run`. The controller and manager use only the path for their own image.
+
+```sh
+node tests/service-bench/run.mjs counted unattended BDEDEBEBD 60 20 1
+node tests/service-bench/run.mjs counted dashboard BDEDEBEBD 60 0 1 managed
+node tests/service-bench/clients.mjs transactions BDEDEBEBD 20
+```
+
+Zero confirmations select an idle window alone, with no trial or rollback. Add `managed` to open the wired dashboard in Chrome using its own setup credentials. The driver requires a network reading before the first census, additional network frames during the run, one uninterrupted WebSocket and a fresh page at the end. It records a frame count without saving the page contents. An idle-only run samples memory at the two endpoints. Keep that maximum separate from peaks sampled during configuration changes.
+
+The per-minute CPU rows normalize the process ticks by the guest clock frequency and measured interval. Compare each DNS worker, its controller and the manager separately. A voluntary switch on the main thread and a completed controller wait measure different events. For the delayed upstream checks, inspect both the local and warm `within500ms` counts in the [client results](#client-transactions-and-repair).
 
 ## Client transactions and repair
 

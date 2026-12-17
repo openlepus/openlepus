@@ -221,7 +221,8 @@ int main(void) {
     die("init");
   }
   long end = now() + 20000000;
-  while (access("/run/wired-health", R_OK)) {
+  // Permit comparison with older images that published directly under /run.
+  while (access("/run/observations/wired-health", R_OK) && access("/run/wired-health", R_OK)) {
     if (now() > end) die("wired timeout");
     usleep(50000);
   }

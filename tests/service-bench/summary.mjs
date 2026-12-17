@@ -41,6 +41,7 @@ function idle({mode, windowSec, packages}, {profile, frames, loops}) {
     return process[key] - before[key];
   };
   const observer = b.processes.find(p => p.exe === "/x3");
+  const manager = b.processes.find(p => p.exe === "/router");
   const instances = new Set(frames.flatMap(providers).map(p => p.pid + "/" + p.born));
   const pss = frame => providers(frame).reduce((n, p) => n + p.pss_kib, 0);
   const configs =
@@ -57,6 +58,7 @@ function idle({mode, windowSec, packages}, {profile, frames, loops}) {
         Math.max(...frames.map(f => providers(f).find(worker => worker.role === role).pss_kib)) : undefined;
     byRole[label + " main-thread voluntary switches/min"] = p ? delta(p, "main_vcs") * 60 / span : undefined;
     byRole[label + " CPU (ms)"] = p ? ms(delta(p, "ticks")) : undefined;
+    byRole[label + " CPU (ms/min)"] = p ? ms(delta(p, "ticks")) * 60 / span : undefined;
   }
   return {
     "Public root (bytes)": image.root.bytes,
@@ -67,6 +69,10 @@ function idle({mode, windowSec, packages}, {profile, frames, loops}) {
     "Owner main-thread voluntary switches/min": (last.main_vcs - first.main_vcs) * 60 / span,
     "Provider main-thread voluntary switches/min": workers.reduce((n, p) => n + delta(p, "main_vcs"), 0) * 60 / span,
     "Owner CPU (ms)": ms(last.ticks - first.ticks),
+    "Owner CPU (ms/min)": ms(last.ticks - first.ticks) * 60 / span,
+    "Owner PSS (KiB)": last.pss_kib,
+    "Manager CPU (ms/min)": ms(delta(manager, "ticks")) * 60 / span,
+    "Manager PSS (KiB)": manager.pss_kib,
     "Provider CPU (ms)": ms(workers.reduce((n, p) => n + delta(p, "ticks"), 0)),
     "Observer CPU (ms)": ms(delta(observer, "ticks")),
     "Guest busy (ms)": ms(b.sys.busy - a.sys.busy),
@@ -106,6 +112,10 @@ export function summary(meta, runs) {
   };
   const steady = groups.map(g => g.map(r => idle(meta, r)));
   for (const key of Object.keys(steady.flat()[0])) row(key, steady.map(g => g.map(v => v[key])));
+  if (meta.confirmations === 0) {
+    if (meta.workload === "managed") row("Network frames", groups.map(g => g.map(r => r.updates)));
+    return lines.join("\n");
+  }
   for (const kind of ["trial", "confirm"]) {
     // Exclude the final unconfirmed trial from the normal change sample.
     const series = groups.map(g => g.flatMap(r => r.samples.slice(0, -2).filter(e => e.kind === kind)));
@@ -137,9 +147,9 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     const file = "boot-" + (i + 1) + ".json";
     const run = read(file);
     assert.equal(run.profile, profiles[letter], file);
-    assert.equal(run.samples.length, 2 * meta.confirmations + 2, file);
+    assert.equal(run.samples.length, meta.confirmations ? 2 * meta.confirmations + 2 : 0, file);
     assert.equal(run.frames.length, run.samples.length + 2, file);
-    assert.equal(run.samples.at(-1).kind, "rollback", file);
+    if (meta.confirmations) assert.equal(run.samples.at(-1).kind, "rollback", file);
     return run;
   });
   console.log(summary(meta, runs));

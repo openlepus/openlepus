@@ -62,13 +62,27 @@ test "local traffic cannot move the upstream clock across status publications" {
 }
 
 ///|
-async test "periodic DNS reports do not rescan the lease directory" {
+async test "periodic worker and controller reports avoid scans while lease changes still arrive" {
   let root = @fs.tmpdir(prefix="dns-reports")
   defer @fs.remove(root, recursive=true)
   let state = State(root, profile=Some("native"))
   let leases = state.path(Leases)
   @fs.write_text(leases, "")
-  state.write_dns(state.dns_reports(Lan) + ".stats", "initial")
+  replace_report(state.dns_reports(Lan) + ".stats", "initial")
+  let ping : @model.GatewayPing = {
+    target: "192.0.2.1",
+    result: Reply,
+    at: 1UL,
+  }
+  let health : @model.ServiceStatus = {
+    service: LanDhcpDns,
+    condition: Ready,
+    repairs: 0UL,
+    at: Some(1UL),
+  }
+  state.checkpoint(1UL)
+  state.publish(Gateway(ping))
+  state.publish(Health(Wired, [health]))
   // Count visits to the ignored directory. The SDK may rescan all paths
   // without returning any events when an unrelated file is replaced.
   let mut scans = 0
@@ -76,17 +90,22 @@ async test "periodic DNS reports do not rescan the lease directory" {
     if path == "dns" {
       scans += 1
     }
-    !state.leases.relevant(path)
+    path != Record::Active.name() && !state.leases.relevant(path)
   })
   defer watcher.close()
   scans = 0
   for subnet in [@service.Lan, Radio] {
     for suffix in [".stats", ".check"] {
       let path = state.dns_reports(subnet) + suffix
-      state.write_dns(path, "first")
-      state.write_dns(path, "next")
+      replace_report(path, "first")
+      replace_report(path, "next")
       assert_eq(@fs.read_text(path), "next")
     }
+  }
+  for at in [2UL, 3UL, 4UL] {
+    state.checkpoint(at)
+    state.publish(Gateway({ ..ping, at, }))
+    state.publish(Health(Wired, [{ ..health, at: Some(at), }]))
   }
   // Drain preceding notifications using the same in-place write as
   // dnsmasq. Replacing the table, by contrast, must scan the parent.
@@ -94,10 +113,65 @@ async test "periodic DNS reports do not rescan the lease directory" {
   let changes = @async.with_timeout(2000, () => watcher.wait())
   assert_true(changes.any(event => state.leases.affects(event)))
   assert_eq(scans, 0)
+  // Control: each old publication location causes a scan without
+  // contributing a lease event. Drain each batch with one in-place write.
+  for i, old in ["network-progress", "link", "wired-health"] {
+    scans = 0
+    replace(root + "/" + old, "old")
+    @fs.write_text(leases, i.to_string())
+    let batch = @async.with_timeout(2000, () => watcher.wait())
+    assert_eq(batch, [@fs.FsEvent::Modify("leases")])
+    assert_true(scans > 0)
+  }
+  scans = 0
   replace(leases, "")
   let swaps = @async.with_timeout(2000, () => watcher.wait())
   assert_true(swaps.any(event => state.leases.affects(event)))
   assert_true(scans > 0)
+}
+
+///|
+async test "only fresh reports recover controller evidence after directory loss" {
+  let root = @fs.tmpdir(prefix="observations")
+  defer @fs.remove(root, recursive=true)
+  let owner = State(root)
+  let now = @metrics.uptime_seconds()
+  let ping : @model.GatewayPing = {
+    target: "192.0.2.1",
+    result: Reply,
+    at: now,
+  }
+  let health : @model.ServiceStatus = {
+    service: LanDhcpDns,
+    condition: Ready,
+    repairs: 0UL,
+    at: Some(now),
+  }
+  owner.checkpoint(now)
+  owner.publish(Gateway(ping))
+  owner.publish(Health(Wired, [health]))
+  for
+    (record, old) in [
+      (Record::Progress, "network-progress"),
+      (Link, "link"),
+      (WiredHealth, "wired-health"),
+    ] {
+    replace(root + "/" + old, @fs.read_text(owner.path(record)))
+  }
+  @fs.remove(root + "/observations", recursive=true)
+  let reader = State(root)
+  assert_eq(reader.controller(), None)
+  assert_eq(reader.gateway(ping.target), None)
+  assert_eq(reader.health(), None)
+  let restarted = State(root)
+  @async.with_task_group(group => {
+    group.spawn_bg(() => restarted.checkpoint(@metrics.uptime_seconds()))
+    group.spawn_bg(() => owner.publish(Gateway(ping)))
+    group.spawn_bg(() => owner.publish(Health(Wired, [health])))
+  })
+  assert_eq(reader.controller(), Some(Current))
+  assert_eq(reader.gateway(ping.target), Some(ping))
+  assert_eq(reader.health(), Some([health]))
 }
 
 ///|
@@ -118,11 +192,11 @@ async test "a missing DNS directory recovers with two fresh reports and the orig
   replace(pidfile + ".check", ready)
   assert_true(state.read_dns(Lan) is None)
   let path = state.dns_reports(Lan)
-  state.write_dns(path + ".stats", stats)
+  replace_report(path + ".stats", stats)
   @fs.remove(root + "/dns", recursive=true)
-  state.write_dns(path + ".check", ready)
+  replace_report(path + ".check", ready)
   assert_true(state.read_dns(Lan) is None)
-  state.write_dns(path + ".stats", stats)
+  replace_report(path + ".stats", stats)
   let (published, probe, current) = State(root).read_dns(Lan).unwrap()
   assert_true(
     published.observation(probe, current, 21UL, local_only=false) is Some(_),
@@ -131,8 +205,8 @@ async test "a missing DNS directory recovers with two fresh reports and the orig
   // The worker and controller can both start before the directory exists.
   @fs.remove(root + "/dns", recursive=true)
   @async.with_task_group(group => {
-    group.spawn_bg(() => state.write_dns(path + ".stats", stats))
-    group.spawn_bg(() => state.write_dns(path + ".check", ready))
+    group.spawn_bg(() => replace_report(path + ".stats", stats))
+    group.spawn_bg(() => replace_report(path + ".check", ready))
   })
   assert_true(state.read_dns(Lan) is Some(_))
   replace(pidfile, "1")

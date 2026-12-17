@@ -26,27 +26,13 @@ fn State::dns_reports(self : State, subnet : @service.Subnet) -> String {
 }
 
 ///|
-/// The lease watcher scans the parent on every create or rename, even
-/// for ignored paths. Stage and replace both periodic reports inside an
-/// ignored directory. Recreate it on demand, including after a removal.
-async fn State::write_dns(self : State, path : String, body : String) -> Unit {
-  replace(path, body, permission=0o600) catch {
-    @os_error.OsError(NotFound, ..) => {
-      @fs.mkdir(self.root + "/dns", permission=0o700, allow_existing=true)
-      replace(path, body, permission=0o600)
-    }
-    err => raise err
-  }
-}
-
-///|
 pub async fn report_dns(subnet : @service.Subnet, stats : @dns.Stats) -> Unit {
   guard live.native_dns &&
     owner_of(@fs.read_text("/proc/self/stat")) is Some(owner) else {
     return
   }
   let report : DnsReport = { owner, at: @metrics.uptime_seconds(), stats, }
-  live.write_dns(
+  replace_report(
     live.dns_reports(subnet) + ".stats",
     @json.to_json(report).stringify(),
   )
@@ -74,7 +60,7 @@ pub async fn check_dns(
       readiness,
       at: @metrics.uptime_seconds(),
     }
-    live.write_dns(path, @json.to_json(check).stringify())
+    replace_report(path, @json.to_json(check).stringify())
   } catch {
     err if @async.is_being_cancelled() => raise err
     _ => ()

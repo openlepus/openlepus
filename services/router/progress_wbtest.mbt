@@ -60,7 +60,7 @@ async test "unverifiable and expired evidence never enters the write closure" {
     data in [
       "{}", "bad", "{\"owner\":{\"pid\":1,\"started\":\"1\"},\"at\":\"1\"}",
     ] {
-    replace(state.path(Progress), data)
+    replace_report(state.path(Progress), data)
     assert_eq(state.controller(), None)
     assert_eq(submit(), ControllerUnavailable)
   }
