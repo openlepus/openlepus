@@ -25,7 +25,7 @@ The [DHCP](service-providers.md#moonbit-lan-dhcp) and [DNS](service-providers.md
 
 ## Plan D experiment
 
-The target keeps a small, separately executable `/init`. Four foreground processes map the same service executable, each with a different role, PID and address space. PID 1 supervises all four. The [role matrix](../tests/service-layouts/README.md#role-matrix) varies the executable map and the parent of the two workers independently. Only `single-init` selects both parts of Plan D. All six experiments use the same real management and networking workload. **DHCP and DNS roles are synthetic** and only advance private counters. They never own a listener, publish health, allocate an address or write a lease.
+Plan D tests direct supervision by a separate `/init` (PID 1). Four foreground processes map the same service executable, each with a different role, PID and address space. The [role matrix](../tests/service-layouts/README.md#role-matrix) varies the executable map and the parent of the two workers independently. Only `single-init` selects both parts of Plan D. All six experiments use the same real management and networking workload. **DHCP and DNS roles are synthetic** and only advance private counters. They never own a listener, publish health, allocate an address or write a lease.
 
 ### Launch contract
 

@@ -46,12 +46,12 @@ OpenLepus 自研了 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两�
 
 ### Linux 用户态服务
 
-[独立有线镜像](docs/testing.md#standalone-wired-image)和 [BPI-R3 模拟镜像](docs/testing.md#boot-from-a-virtual-microsd-card)首次启动时就会运行这两个自研服务。两个镜像都不会回退到 dnsmasq。[对照实验](docs/service-providers.md)保留 dnsmasq 作为参考。
+Linux 用户态采用 **[multi-call binary](docs/service-management.md#shared-service-executable-with-real-lan-dhcp)** 架构。四个进程共用同一个可执行文件 `/sbin/lepus`，通过启动参数 `manager`、`network`、`dhcp` 或 `dns` 选择各自的角色。
 
 - **控制面**　PID 1 分别监督 Web 管理服务和网络控制器。Web 管理服务提供管理页面，网络控制器负责应用网络配置、启动并监控局域网服务。
 - **网络服务层**　DHCPv4 服务器在重启后恢复已保存的租约。即使上游不可用，DNS 转发器也能根据租约解析本地域名。WAN 侧的 DHCP 客户端由独立的 BusyBox `udhcpc` 提供。
 
-当前有线设备镜像将这四个角色分别打包为[独立的可执行文件](docs/service-management.md#current-images)。在 [multi-call binary 实验](docs/service-management.md#shared-service-executable-with-real-lan-dhcp)中，四个进程共用一个可执行文件，通过启动参数选择角色，例如 `/sbin/lepus network` 和 `/sbin/lepus manager`。[目标架构](docs/service-management.md#plan-d-experiment)将由独立的 `/init` 直接监督全部四个进程。
+[独立有线镜像](docs/testing.md#standalone-wired-image)和 [BPI-R3 模拟镜像](docs/testing.md#boot-from-a-virtual-microsd-card)将相同的四个角色[分别打包](docs/service-management.md#current-images)。两种镜像首次启动时就会运行自研的 DHCPv4 服务器和 DNS 转发器，不会回退到 dnsmasq。[对照实验](docs/service-providers.md)保留 dnsmasq 作为参考。
 
 ### Web Rescue
 

@@ -3,13 +3,14 @@
   <desc id="desc">The Linux control plane manages a DHCPv4 server with persistent leases and a DNS forwarder. A separate UEFI application can reuse the protocol code for temporary leases and local DNS before Linux starts. The BPI-R3 emulator currently runs only the Linux path.</desc>
   <style>
     text { font: 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, "Noto Sans CJK SC", sans-serif; fill: #354963 }
-    .heading { font-size: 19px; font-weight: 700; fill: #14243b }
+    .heading { font-size: 18px; font-weight: 700; fill: #14243b }
     .label { font-size: 16px; font-weight: 650; fill: #192f4a }
     .meta { font-size: 14px; text-anchor: end }
     .center { text-anchor: middle }
     .client { fill: #eef0ff }
     .linux { fill: #e5f5f2 }
     .rescue { fill: #fff0dd }
+    .wasm-ink { fill: #4539be }
     .linux-ink { fill: #005d61 }
     .rescue-ink { fill: #8b4108 }
     .badge { fill: white; font-weight: 700; font-size: 14px; text-anchor: middle }
@@ -25,6 +26,7 @@
       .client { fill: #202947 }
       .linux { fill: #103639 }
       .rescue { fill: #412c20 }
+      .wasm-ink { fill: #c1c7ff }
       .linux-ink { fill: #a1f0e3 }
       .rescue-ink { fill: #ffcb8b }
       .badge { fill: #14243b }
@@ -62,8 +64,9 @@
     <path fill="none" stroke="#4942e7" stroke-width="2" stroke-linejoin="round" d="M-39 12 -27 6 -20 10 -7 -6 5 4 14 0 26 9 39 -5"/>
     <path stroke="#008e89" stroke-width="2" stroke-dasharray="5 2" fill="none" d="M-39 16 -16 14 1 17 16 11 30 15 39 13"/>
   </g>
-  <text class="heading" x="90" y="33">Browser</text>
-  <text x="90" y="55">MoonBit → Wasm GC</text>
+  <text class="heading" x="166" y="28" text-anchor="middle">Browser</text>
+  <rect class="wasm-ink" x="83" y="37" width="166" height="25" rx="6"/>
+  <text class="badge" x="166" y="54">MoonBit → Wasm GC</text>
   <path class="rule" d="M265 14V60M484 14V60"/>
   <g class="center">
     <text class="label" x="374" y="32">Dashboard</text>
@@ -76,13 +79,9 @@
 
   <g transform="translate(0 100)">
     <rect class="linux" width="478" height="301" rx="13"/>
-    <g transform="translate(45 28) scale(.36)" color="#00837e">
-      <use href="#layer"/>
-      <path transform="translate(-18 -18) scale(.375)" fill="#fff" d="M43 35.55 A22 22 0 1 0 53 35.55 L53 27 C53 14 59 2 65 2 C70.2 2 73 15 68.6 26.27 A37 37 0 1 1 27.4 26.27 C23 15 25.8 2 31 2 C37 2 43 14 43 27 Z"/>
-    </g>
-    <text class="heading" x="84" y="35">Linux · Standalone image</text>
-    <rect class="linux-ink" x="387" y="17" width="74" height="24" rx="6"/>
-    <text class="badge" x="424" y="34">ELF64</text>
+    <text class="heading" x="17" y="35">Linux user space</text>
+    <rect class="linux-ink" x="295" y="17" width="166" height="25" rx="6"/>
+    <text class="badge" x="378" y="34">MoonBit → ELF64</text>
     <text class="label linux-ink" x="17" y="71">Control plane</text>
     <text class="meta" x="461" y="71">Supervised by /init (PID 1)</text>
     <g class="center" transform="translate(17 82)">
@@ -103,19 +102,14 @@
       <text class="label dns" x="335" y="25">DNS forwarder</text>
       <text x="335" y="47">Local names · Forwarding</text>
     </g>
-    <text class="center" x="239" y="279">Four executables · Planned multi-call binary</text>
+    <text class="center" x="239" y="279">Multi-call binary · /sbin/lepus · Four processes</text>
   </g>
 
   <g transform="translate(490 100)">
     <rect class="rescue" width="374" height="301" rx="13"/>
-    <g transform="translate(45 28) scale(.36)" color="#d97716">
-      <use href="#layer"/>
-      <path d="M0-15 19-10V-3Q19 8 0 16Q-19 8-19-3V-10Z" fill="#fff"/>
-      <path stroke="currentColor" stroke-width="4" d="M-9-1H9M0-9V7"/>
-    </g>
-    <text class="heading" x="84" y="35">UEFI Web Rescue</text>
-    <rect class="rescue-ink" x="283" y="17" width="74" height="24" rx="6"/>
-    <text class="badge" x="320" y="34">PE32+</text>
+    <text class="heading" x="17" y="35">UEFI Web Rescue</text>
+    <rect class="rescue-ink" x="191" y="17" width="166" height="25" rx="6"/>
+    <text class="badge" x="274" y="34">MoonBit → PE32+</text>
     <text class="label rescue-ink" x="17" y="71">Pre-boot application</text>
     <text class="meta" x="357" y="71">One event loop</text>
     <g class="center" transform="translate(17 82)">
@@ -145,11 +139,20 @@
 
   <g class="center">
     <rect class="base" y="473" width="478" height="64" rx="11"/>
-    <text class="label" x="239" y="499">Linux kernel</text>
-    <text x="239" y="521">Sockets · IPv4 forwarding · nftables · Storage</text>
+    <g transform="translate(43 504) scale(.3)" color="#00837e">
+      <use href="#layer"/>
+      <path transform="translate(-18 -18) scale(.375)" fill="#fff" d="M43 35.55 A22 22 0 1 0 53 35.55 L53 27 C53 14 59 2 65 2 C70.2 2 73 15 68.6 26.27 A37 37 0 1 1 27.4 26.27 C23 15 25.8 2 31 2 C37 2 43 14 43 27 Z"/>
+    </g>
+    <text class="label" x="261" y="499">Linux kernel</text>
+    <text x="261" y="521">Sockets · IPv4 forwarding · nftables · Storage</text>
     <rect class="base" x="490" y="473" width="374" height="64" rx="11"/>
-    <text class="label" x="677" y="499">U-Boot firmware</text>
-    <text x="677" y="521">UEFI network and block I/O</text>
+    <g transform="translate(533 504) scale(.3)" color="#d97716">
+      <use href="#layer"/>
+      <path d="M0-15 19-10V-3Q19 8 0 16Q-19 8-19-3V-10Z" fill="#fff"/>
+      <path stroke="currentColor" stroke-width="4" d="M-9-1H9M0-9V7"/>
+    </g>
+    <text class="label" x="696" y="499">U-Boot firmware</text>
+    <text x="696" y="521">UEFI network and block I/O</text>
   </g>
   <rect class="base" y="547" width="864" height="51" rx="11"/>
   <g transform="translate(46 572) scale(.36)" color="#4b6081">

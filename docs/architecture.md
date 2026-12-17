@@ -43,7 +43,9 @@ The firmware adapter uses the [existing event pump](../platform/efi/rescue/netwo
 
 ## Runtime boundaries
 
-The following table describes the current images. The [Plan D launch contract](service-management.md#plan-d-experiment) keeps the independent init and puts four separate processes on one service ELF under PID 1. Its two extra workers are fixtures. The [six test layouts](../tests/service-layouts/README.md#role-matrix) isolate executable sharing from supervision. Only direct-boot experiments select these layouts.
+The Linux [multi-call binary](service-management.md#shared-service-executable-with-real-lan-dhcp) runs the manager, controller, DHCPv4 server and DNS forwarder as separate processes of `/sbin/lepus`. Each has its own PID and address space. PID 1 supervises the manager and controller, and the controller starts the two LAN workers. The [standalone wired image](service-management.md#current-images) uses the same roles and supervision with separate executables.
+
+The [six test layouts](../tests/service-layouts/README.md#role-matrix) vary packaging and supervision independently. The [Plan D experiment](service-management.md#plan-d-experiment) tests direct PID 1 supervision of all four roles using two synthetic workers.
 
 | Component | Responsibility |
 | --- | --- |
