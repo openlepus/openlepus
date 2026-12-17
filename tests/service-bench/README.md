@@ -14,7 +14,7 @@ Use A to measure the shipping configuration and B to isolate the cost of splitti
 
 ## Prepare the comparison
 
-[Build the guests](../../docs/testing.md#build-the-guests) from the checkout under test. The [lab packager](../../tools/lab.sh) creates the wired and admin roots, separate test identities and standalone worker archives. Keep the same SDK, QEMU on `PATH`, `OPENLEPUS_BUILD_DIR` and current test identities throughout. Run from the repository root and give each run a fresh result name. Keep local captures private.
+[Build the guests](../../docs/testing.md#build-the-guests) from the checkout under test. The [lab packager](../../tools/image.mbtx) creates the wired and admin roots, separate test identities and standalone worker archives. Keep the same SDK, QEMU on `PATH`, `OPENLEPUS_BUILD_DIR` and current test identities throughout. Run from the repository root and give each run a fresh result name. Keep local captures private.
 
 Use one Cortex-A57 vCPU under TCG and 256 MiB per Linux guest for the [provider review](../../docs/service-providers.md#provider-review-criteria). Run boots serially with no browser, feed subscriber, simulated radio or public upstream. Record host load and boot order. Check role accounting and the private Ethernet stream before starting guests.
 

@@ -58,11 +58,11 @@ Check that `moon version --all` lists the pinned `moonc` under `$MOON_HOME/bin` 
 
 ### Build targets
 
-The [module defaults](https://docs.moonbitlang.com/en/latest/toolchain/moon/module.html#preferred-target) select LLVM for native programs and Wasm-GC for the dashboard. Standalone `.mbtx` tools run on Moonrun's default Wasm target. Use the explicit target pair in [workspace checks](#workspace-checks) to cover the shared model twice. A plain `moon test` tests that module on LLVM only.
+The [module defaults](https://docs.moonbitlang.com/en/latest/toolchain/moon/module.html#preferred-target) select LLVM for native programs and Wasm-GC for the dashboard. Standalone `.mbtx` tools default to Wasm. The build compiles the [compiler driver](../tools/driver.mbtx) for the host with LLVM so Moon and Make can invoke it directly. Use the explicit target pair in [workspace checks](#workspace-checks) to cover the shared model twice. A plain `moon test` tests that module on LLVM only.
 
-LLVM generates machine code for MoonBit without intermediate C. The [MoonBit driver](../tools/arm64-moonc.sh) targets ARM64 Linux with musl. The [Clang driver](../tools/arm64cc.sh) compiles the SDK runtime and C adapters, then uses LLD for the static link.
+LLVM generates machine code for MoonBit without intermediate C. The compiler driver selects the ARM64 Linux musl target for MoonBit. Clang compiles the SDK runtime and C adapters, then uses LLD for the static link.
 
-The [cross build](../tools/arm64.mbtx) verifies the target packages and extracts only the AArch64 builtins archive from compiler-rt. The driver places this archive after musl to resolve operations such as long double formatting. The target sysroot is independent of the host compiler's runtime search paths. The kernel, EFI and [U-Boot](../tools/lib/uboot.sh) builds use their own freestanding link rules.
+The [cross build](../tools/arm64.mbtx) verifies the target packages and extracts only the AArch64 builtins archive from compiler-rt. The driver places this archive after musl to resolve operations such as long double formatting. The target sysroot is independent of the host compiler's runtime search paths. The kernel, EFI and [U-Boot](../tools/uboot.args) builds use their own freestanding link rules.
 
 MoonBit describes LLVM [FFI](https://docs.moonbitlang.com/en/latest/language/ffi.html) as unsupported. Before changing the pin, verify the Linux and [EFI](firmware.md) programs in QEMU, including startup, installation and recovery. For a reproducible comparison, use [the C-backend baseline](https://github.com/openlepus/openlepus/commit/1b75f72a69ef8f520fe2f0a05ec0c4626981108a) with its own SDK setup and a separate build directory.
 
@@ -71,7 +71,7 @@ MoonBit describes LLVM [FFI](https://docs.moonbitlang.com/en/latest/language/ffi
 After [selecting the nightly SDK](#moonbit-nightly), run the demo from the repository root.
 
 ```sh
-tools/demo.sh
+moon run tools/run.mbtx -- demo
 ```
 
 Open the URL printed by the manager. Stop the demo with Ctrl+C. The host only exposes the read-only dashboard. Editing network settings requires the [router lab](testing.md).
@@ -82,7 +82,7 @@ OpenLepus uses MoonBit's default `_build/` when `OPENLEPUS_BUILD_DIR` is unset o
 
 ```sh
 export OPENLEPUS_BUILD_DIR=.local/preview
-tools/demo.sh
+moon run tools/run.mbtx -- demo
 ```
 
 Project tools and tests use the same setting. Direct `moon build` and `moon run` commands for workspace packages need `--target-dir "$OPENLEPUS_BUILD_DIR"` as well. Rebuild the inputs after switching directories. Build the host manager and dashboard with the same profile. The host loads the matching Wasm-GC file from `debug` or `release`, even when both exist. Tests never fall back to a different build. The installed SDK and temporary firmware workspaces keep their own internal outputs.
@@ -114,13 +114,13 @@ When a change needs the normal windows before merge, dispatch [ARM64 system](../
 
 ### ARM64 suites
 
-The workflow checks the exact kernel cache key before scheduling the suites. With a hit, the preparation job builds or restores the shared programs and pages. Independent runners package their own archives and generate their own credentials. On a miss or a clean kernel run, `all` builds Linux once and runs the dependent suites in sequence. Standalone Rescue runs independently.
+The preparation job restores or builds the kernel, shared programs and pages once, even on a cold cache. Independent runners package their own archives and generate their own credentials. An explicit clean kernel run or an unidentified toolchain selects `all`, which builds Linux once and runs the dependent suites in sequence. Standalone Rescue has its own job.
 
 | Suite | Responsibility |
 | --- | --- |
 | `network` | Guest restarts, wired and radio management, network trials and [startup measurements](testing.md#router-startup) |
-| `services` | Repeat the [LAN service cases](testing.md#compare-lan-roles) with independent DHCP and DNS workers on the same shared Linux programs |
-| `layouts` | Build the [Linux launch controls](testing.md#compare-linux-service-layouts) and compare process isolation, trial rollback and WAN callbacks with combined dnsmasq |
+| `services`, `dhcp`, `dns` | Repeat the [LAN service cases](testing.md#compare-lan-roles) across the DHCP and DNS providers on the same shared Linux programs |
+| `layouts`, `supervision` | Build the [Linux launch controls](testing.md#compare-linux-service-layouts) and compare process isolation, trial rollback and WAN callbacks with combined dnsmasq |
 | `efi` | Pre-boot HTTP bounds, EFI startup, signed updates, rollback and recovery slot R. Manual runs and pull requests affecting this path run the extended suite. Other runs include the HTTP probe and EFI startup in `network`. |
 | `boot` | U-Boot startup and media selection, embedded diagnostics, standard updates, rollback and reset |
 | `media` | Offline installation and repair on disposable disks |
@@ -129,7 +129,7 @@ The workflow checks the exact kernel cache key before scheduling the suites. Wit
 
 The kernel cache contains only the ARM64 image, archiver and configuration. Its key includes the toolchain packages, kernel recipe, downloader and board configuration. The userspace key covers the tracked source trees, SDK setup, build inputs and toolchain. Each runner checks its toolchain after installing dependencies and can rebuild from source on a cache miss.
 
-The [U-Boot compiler wrapper](../tools/uboot-cc.sh) lets ccache reuse C objects across fresh builds. The workflow keeps that cache outside the lab. Assembly that embeds EFI, provisioned payloads, final firmware images, credentials and keys stay out of all caches.
+The [U-Boot compiler wrapper](../tools/driver.mbtx) lets ccache reuse C objects across fresh builds. The workflow keeps that cache outside the lab. Assembly that embeds EFI, provisioned payloads, final firmware images, credentials and keys stay out of all caches.
 
 ## Choose a test environment
 
@@ -144,20 +144,38 @@ Build the guest archives from the checkout under test. The system tests verify t
 
 ## Choosing a build tool
 
-For a host build with several steps, write a standalone `.mbtx` script and compose commands with [Moonsh](https://github.com/openlepus/moonsh). Scripts pin `openlepus/moonsh@0.2.0`. Run `moon update` after setting up the SDK. The first run needs registry access to fetch missing packages. Run scripts from the repository root.
+For a host task with several steps, use a standalone `.mbtx` script and [Moonsh 0.4.0](https://github.com/openlepus/moonsh/releases/tag/v0.4.0). Run `moon update` after installing the [pinned SDK](#moonbit-nightly). The first run needs registry access to fetch missing packages. Run commands at the repository root. Pass each operation after `--`.
 
-Inspect the [cross build](../tools/arm64.mbtx) or [service matrix](../tools/service-probe.mbtx) before running it. A preview prints the order and parallel groups without executing the plan. Interpolated arguments are hidden. For the ARM64 build, `JOBS` limits concurrent plan steps and defaults to four.
+| Task | Script | Operations |
+| --- | --- | --- |
+| Prepare the host and build Linux | [host.mbtx](../tools/host.mbtx) | `root`, `fetch`, `qemu`, `kernel` |
+| Cross-compile Linux programs | [arm64.mbtx](../tools/arm64.mbtx) | Fixture, guest, service layouts and LepusFS programs |
+| Prepare disposable guests and updates | [image.mbtx](../tools/image.mbtx) | `lab`, `factory`, `update`, device identity, signing and installer inputs |
+| Build and test firmware | [efi.mbtx](../tools/efi.mbtx) | `loader`, `rescue`, `payload`, `http`, `dns` |
+| Run a demo, guests or system checks | [run.mbtx](../tools/run.mbtx) | `demo`, `guest`, `wired`, `test`, `probe` |
+| Check board inputs and coverage | [board-check.mbtx](../tools/board-check.mbtx), [coverage.mbtx](../tools/coverage.mbtx) | [Board checks](testing.md) and [workspace coverage](#moonbit-coverage) |
+| Exercise LepusFS | [lepusfs.mbtx](../tools/lepusfs.mbtx) | Kernel experiments, [writer](../tools/mklepusfs.mbtx) and [independent checker](../tools/check-lepusfs.mbtx) |
+
+Build the plan in a `pipeline` function. A helper such as [`report`](../tools/coverage.mbtx) captures its inputs and returns an `async () -> Unit` closure. Use `let Step(write) = sh.stage("Report coverage")[report(sh, build, output)]` to name the step and defer reading the traces until the tests finish. Use `@sh.task(name, work)` to turn a closure directly into a plan. Compose steps with `+` for prerequisites and `&` for independent work. Submit the resulting plan once at the entry point.
+
+### Inspect a plan
 
 ```sh
-moon run tools/arm64.mbtx -- --preview guest
-moon run tools/service-probe.mbtx -- --preview rescue
+moon run tools/host.mbtx -- --preview qemu
+moon run tools/arm64.mbtx -- --mermaid layouts
+moon run tools/arm64.mbtx -- --dot guest
+moon run tools/efi.mbtx -- --preview rescue --direct
+moon run tools/image.mbtx -- --mermaid factory --direct
+moon run tools/run.mbtx -- --preview probe rescue
+moon run tools/run.mbtx -- --mermaid test --compare
+moon run tools/lepusfs.mbtx -- --mermaid disk
 ```
 
-Keep data processing and validation in MoonBit. Share steps between targets of the same tool. The [EFI build](../tools/efi.mbtx) shares headers, compiler flags and the linker across the loader, protocol probes and Web Rescue. The [image tool](../tools/image.mbtx) generates private installer inputs and signed updates. Use `tools/virt-image.sh` and `tools/virt-update.sh` for private staging and publication. The [page generator](../apps/manager/build_pages/) is a regular package so it can import the same components and locale definitions as the manager.
+A preview shows groups and hides interpolated arguments. The graph shows the dependencies of the same plan used for execution. In `layouts`, the observer and cross compiler both depend on the same sysroot and [native compiler drivers](../tools/driver.mbtx). Each shared step runs once. The observer can start while Core is still building. The guest plan waits for the dashboard and stripped programs before rendering pages. Use `refresh()` for a distinct invocation, as in the checksum checks before and after a system trial.
 
-Interpolate arguments as strings or arrays. Use named stages for diagnostics and keep secrets out of labels. Moonsh checks exit status by default. Use [`@process.Cmd`](https://github.com/moonbitlang/core/blob/main/async/MIGRATION.md#shell) for binary I/O and explicit child lifetimes as in the [three-guest launcher](../tools/wired.mbtx). Set `accepted_exit_code` when constructing a command directly.
+`JOBS` defaults to four for host and ARM64 plans. It limits simultaneous steps in each plan. A subprocess such as Make can also run its own workers. The host tool verifies cached bytes and stages each download beside its destination. Package downloads can overlap. Extraction into a shared directory follows manifest order. Keep private images, setup cards and keys together until the whole build can be published. Give concurrent builds separate output directories so that only one process publishes a given set of images.
 
-Keep shell for bootstrap, process replacement and disk packaging. The [kernel build](../tools/kernel.sh), [emulator setup](../tools/setup-qemu.sh) and [lab packager](../tools/lab.sh) can run without the SDK. They share the [verified download](../tools/lib/download.sh) helper with the build plans. It checks cache hits and stages new downloads beside the destination. The [single guest](../tools/virt.sh) and [compiler driver](../tools/arm64cc.sh) pass arguments directly to the program they start.
+Use strings and arrays for interpolated arguments and keep secrets out of stage labels. Use [Core process commands](https://github.com/moonbitlang/core/blob/main/async/MIGRATION.md#shell) for binary I/O and explicit child lifetimes. The generated QEMU launcher sets the emulator's private library path and uses `exec` to preserve the process ID. The native ARM64 hash job reads the [same Make arguments](../tools/uboot.args) as the firmware builder and verifies its disposable download without installing the x86-64 SDK.
 
 ## Workspace checks
 
@@ -169,10 +187,12 @@ moon fmt --check tools/*.mbtx
 for tool in tools/*.mbtx; do
   moon check "$tool" --deny-warn
 done
-. tools/lib/build-dir.sh
+build_dir=$(moon run tools/host.mbtx -- root)
 moon check --target llvm,wasm-gc --deny-warn --target-dir "$build_dir"
 moon test apps/manager/internal/artifacts --release --deny-warn --target-dir "$build_dir"
-moon test tools/coverage.mbtx --deny-warn
+for tool in tools/{arm64,coverage,efi,host,image,lepusfs,run}.mbtx; do
+  moon test "$tool" --deny-warn
+done
 moon run tools/coverage.mbtx
 moon build apps/manager apps/manager/fixture apps/init/{lab,device} apps/network/{lab,device} apps/manager/guest apps/dashboard --deny-warn --target-dir "$build_dir"
 ```
@@ -197,7 +217,7 @@ Install Node.js, npm and the stable Chrome channel, then run the commands below 
 
 ```sh
 npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
-. tools/lib/build-dir.sh
+build_dir=$(moon run tools/host.mbtx -- root)
 moon run apps/manager/build_pages --target-dir "$build_dir"
 node --test tests/e2e/tools.test.mjs
 node --test tests/e2e/dashboard.test.mjs

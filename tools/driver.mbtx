@@ -1,0 +1,102 @@
+----
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/env",
+  "openlepus/moonsh@0.4.0" @sh,
+}
+----
+
+///|
+/// Both Moon and Make require an executable for each compiler invocation.
+/// Install one native driver under each ABI name. Never re-enter the build
+/// tool while it is compiling a package or expanding a response file.
+async fn main {
+  guard @env.args() is [path, .. tail] else { fail("Missing driver name") }
+  let args = tail.to_owned()
+  let name = path
+    .rev_split_once("/")
+    .map(pair => pair.1.to_owned())
+    .unwrap_or(path)
+  let (program, flags) = match name {
+    "arm64-moonc" => {
+      let subcommand = match args {
+        ["-rsp-file", file, ..] => @fs.read_lines(file).get(0)
+        _ => args.get(0)
+      }
+      if subcommand == Some("link-core") {
+        args.append([
+          "-llvm-target", "aarch64-unknown-linux-musl", "-llvm-opt", "2",
+        ])
+      }
+      ("moonc", args)
+    }
+    "aarch64-linux-musl-clang" => {
+      guard @env.get_env_var("OPENLEPUS_SYSROOT") is Some(root) &&
+        !root.is_empty() else {
+        fail("Expected the ARM64 build sysroot")
+      }
+      ("clang", musl(root, args))
+    }
+    "uboot-cc" => {
+      let cache = args.contains("-c") &&
+        args.any(arg => arg.has_suffix(".c")) &&
+        !args.any(arg => {
+          arg.has_suffix(".s") || arg.has_suffix(".S") || arg.has_suffix(".efi")
+        })
+      if cache {
+        ("ccache", ["clang", ..args])
+      } else {
+        ("clang", args)
+      }
+    }
+    _ => {
+      guard args is ["install", first, .. rest] && !path.has_suffix(".mbtx") else {
+        fail("Use moon run tools/driver.mbtx --target llvm -- install PATH ...")
+      }
+      let sh = @sh.context()
+      let copies : Array[@sh.Plan] = []
+      for target in [first, ..rest] {
+        copies.push(
+          sh["Install compiler driver"] <+ "install -m 700 -- \{path} \{target}",
+        )
+      }
+      @sh.par(copies).run()
+      return
+    }
+  }
+  // Forward the compiler's status and all three standard streams verbatim.
+  let result = @process.run(program, flags, accepted_exit_code=_ => true)
+  let code = result.exit_code
+  @env.exit(if code < 0 { 128 - code } else { code })
+}
+
+///|
+fn musl(root : String, args : Array[String]) -> Array[String] {
+  let flags = [
+    "--target=aarch64-linux-musl",
+    "--sysroot=" + root,
+    "-isystem",
+    root + "/usr/include/aarch64-linux-musl",
+    "-isystem",
+    root + "/usr/aarch64-linux-gnu/include",
+    "-mno-outline-atomics",
+  ]
+  if args.any(arg => arg is ("-c" | "-E" | "-S" | "-dumpmachine")) {
+    return [..flags, ..args]
+  }
+  let lib = root + "/usr/lib/aarch64-linux-musl"
+  [
+    ..flags,
+    "-static",
+    "-nostdlib",
+    "-fuse-ld=lld",
+    "-L" + lib,
+    lib + "/crt1.o",
+    lib + "/crti.o",
+    ..args,
+    "-lc",
+    root + "/libclang_rt.builtins-aarch64.a",
+    lib + "/crtn.o",
+  ]
+}

@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/../.."
-. tools/lib/build-dir.sh
+build_dir=$(moon run tools/host.mbtx -- root)
 base=$build_dir
 bench=$PWD/tests/service-bench
 mode=${1:-counted}

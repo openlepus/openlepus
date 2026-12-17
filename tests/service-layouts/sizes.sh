@@ -4,7 +4,7 @@
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/../.."
-. tools/lib/build-dir.sh
+build_dir=$(moon run tools/host.mbtx -- root)
 out=$(mktemp -d "$build_dir/.layout-sign.XXXXXXXX")
 trap 'rm -rf -- "$out"' EXIT
 openssl genrsa -out "$out/signing.pem" 2048 2>/dev/null

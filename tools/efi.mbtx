@@ -1,14 +1,17 @@
 ----
 import {
+  "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/process",
+  "moonbitlang/core/async/stdio",
   "moonbitlang/core/env",
-  "openlepus/moonsh@0.2.0" @sh,
+  "moonbitlang/core/string",
+  "openlepus/moonsh@0.4.0" @sh,
 }
 ----
 
 ///|
-using @sh {type Plan}
+using @sh {type Plan, type Step, task}
 
 ///|
 let sh : @sh.Context = @sh.context()
@@ -19,21 +22,59 @@ let home : String = @env.get_env_var("MOON_HOME")
   .unwrap_or_else(() => @env.get_env_var("HOME").unwrap() + "/.moon")
 
 ///|
-fn fetch(path : String, digest : String, url : String) -> Plan raise {
-  sh["Verify source"] <+ "tools/lib/download.sh \{path} \{digest} \{url}"
+/// Verify the complete set before extracting any archive. The host plan
+/// schedules independent downloads within its job limit.
+fn fetch(build : String, target : String, uboot? : String) -> Plan raise {
+  let efi = build + "/efi"
+  let cache = build + "/rescue-cache"
+  let args = [
+    efi + "/headers.deb",
+    "0934f575d002553f2c241829c5b0bf3fcbdfa27a606c72ccd87870e705ff8ad1",
+    "https://deb.debian.org/debian/pool/main/g/gnu-efi/gnu-efi_3.0.18-1+deb13u1_arm64.deb",
+  ]
+  if uboot is Some(uboot) {
+    guard uboot.trim().split_once("  ") is Some((digest, url)) else {
+      fail("Expected SHA256 and URL in tools/uboot.sha256")
+    }
+    args.append([cache + "/u-boot.tar.gz", digest.to_owned(), url.to_owned()])
+  }
+  if target is ("recovery" | "media-test") {
+    let registry = "https://download.mooncakes.io/user/moonbit-community/"
+    args.append([
+      cache + "/proton_rsa.zip",
+      "a922fd3f32afaee4208f161eb11cd7e0d23138142a3e5c4e1630306985d320e0",
+      registry + "proton_rsa/0.11.5.zip",
+      cache + "/proton_pki.zip",
+      "9dd22e0233ca726a7a95ca610dffbcb95426a88fa19416c8e1488454e1896487",
+      registry + "proton_pki/0.11.5.zip",
+    ])
+  }
+  if target is ("rescue" | "direct" | "recovery" | "http") {
+    args.append([
+      cache + "/parser.zip",
+      "58a65c89c8c793ad7212ee48f3b7893c29da37816b019ff7f537ad883dfe6a83",
+      "https://download.mooncakes.io/user/justjavac/http_parser/0.1.0.zip",
+    ])
+    if target != "http" {
+      args.append([
+        cache + "/lwip.tar.gz",
+        "85a09ebe68c260d4876e800220588e5a0b624266c994cc25da978210c2813f14",
+        "https://codeload.github.com/lwip-tcpip/lwip/tar.gz/77dcd25a72509eb83f72b033d219b1d40cd8eb95",
+      ])
+    }
+  }
+  let dirs = if target == "loader" { [efi] } else { [efi, cache] }
+  @sh.seq([
+    sh["Create cache directories"] <+ "mkdir -p -- \{dirs}",
+    sh["Verify EFI sources"] <+ "moon run tools/host.mbtx -- fetch \{args}",
+  ])
 }
 
 ///|
 fn headers(efi : String) -> Plan raise {
   let deb = efi + "/headers.deb"
-  @sh.seq([
-    sh["Create EFI directory"] <+ "mkdir -p -- \{efi}",
-    fetch(
-      deb, "0934f575d002553f2c241829c5b0bf3fcbdfa27a606c72ccd87870e705ff8ad1", "https://deb.debian.org/debian/pool/main/g/gnu-efi/gnu-efi_3.0.18-1+deb13u1_arm64.deb",
-    ),
-    sh["Unpack EFI headers"] <+
-      "ar p \{deb} data.tar.xz | tar -xJf - -C \{efi} ./usr/include",
-  ])
+  sh["Unpack EFI headers"] <+
+    "ar p \{deb} data.tar.xz | tar -xJf - -C \{efi} ./usr/include"
 }
 
 ///|
@@ -59,11 +100,11 @@ fn link(output : String, objects : Array[String]) -> Plan raise {
 }
 
 ///|
-fn loader(efi : String) -> Plan raise {
+fn loader(build : String) -> Plan raise {
+  let efi = build + "/efi"
   let core = home + "/lib/core/_build/llvm/release/bundle"
   let cc = flags(efi)
-  @sh.seq([
-    headers(efi),
+  let entry = @sh.seq([
     sh["Compile boot routine"] <+
       "moonc build-package platform/efi/loader/boot.mbt -pkg boot -target llvm -i \{core}/builtin/builtin.mi:moonbitlang/core/builtin -i \{core}/prelude/prelude.mi:prelude -o \{efi}/boot.core",
     sh["Emit boot IR"] <+
@@ -73,48 +114,61 @@ fn loader(efi : String) -> Plan raise {
       "llvm-extract --func=boot --recursive \{efi}/boot.bc -o \{efi}/entry.bc",
     sh["Compile entry"] <+
       "llc -filetype=obj -O2 \{efi}/entry.bc -o \{efi}/boot.obj",
-    sh["Compile EFI adapter"] <+
-      "clang \{cc} -O2 -c platform/efi/loader/platform.c -o \{efi}/platform.obj",
-    link(efi + "/BOOTAA64.EFI", [efi + "/boot.obj", efi + "/platform.obj"]),
   ])
+  let Step(adapter) = sh["Compile EFI adapter"] <+
+    "clang \{cc} -O2 -c platform/efi/loader/platform.c -o \{efi}/platform.obj"
+  (entry & (headers(efi) + adapter)) +
+  link(efi + "/BOOTAA64.EFI", [efi + "/boot.obj", efi + "/platform.obj"])
 }
 
 ///|
 /// Only change the staged copy of the pinned parser. Keep --deny-warn on firmware.
-async fn parser(out : String) -> Unit {
-  let file = out + "/parser/moon.pkg"
-  let source = @fs.read_text(file)
-  let old = "-alert_experimental-unused_package"
-  guard source.contains(old) else { fail("Review the HTTP parser warnings") }
-  @fs.write_text(
-    file,
-    source.replace(old~, new=old + "-pub_struct_all_private"),
-  )
+fn parser(out : String) -> async () -> Unit {
+  () => {
+    let file = out + "/parser/moon.pkg"
+    let source = @fs.read_text(file)
+    let old = "-alert_experimental-unused_package"
+    guard source.contains(old) else { fail("Review the HTTP parser warnings") }
+    @fs.write_text(
+      file,
+      source.replace(old~, new=old + "-pub_struct_all_private"),
+    )
+  }
 }
 
 ///|
-fn unpack(
-  cache : String,
-  out : String,
-  pkg : String,
-  digest : String,
-  url : String,
-) -> Plan raise {
+fn workspace(out : String, members : Array[String]) -> async () -> Unit {
+  () => {
+    let paths = members.map(path => path.escape(quote=true)).join(", ")
+    @fs.write_text(out + "/moon.work", "members = [\{paths}]\n")
+  }
+}
+
+///|
+fn unpack(cache : String, out : String, pkg : String) -> Plan raise {
   let archive = cache + "/" + pkg + ".zip"
-  @sh.seq([
-    fetch(archive, digest, url),
-    sh["Unpack " + pkg] <+ "unzip -q \{archive} -d \{out}/\{pkg}",
-  ])
+  sh["Unpack " + pkg] <+ "unzip -q \{archive} -d \{out}/\{pkg}"
 }
 
 ///|
 /// The library archive includes a hosted runtime. Link only the ARM64 COFF object.
-async fn library(
+fn coff(path : String, dst : String) -> async () -> Unit {
+  () => {
+    let object = @fs.read_binary(path)
+    guard object is [0x64, 0xaa, ..] else {
+      fail("Expected an ARM64 COFF object")
+    }
+    @fs.write_binary(dst, object)
+  }
+}
+
+///|
+fn library(
   cache : String,
   out : String,
   pkg : String,
   dst : String,
-) -> Unit {
+) -> Plan raise {
   let name = match pkg {
     "server" => "firmware"
     "probe" => "http_probe"
@@ -124,13 +178,8 @@ async fn library(
   }
   let steps : Array[Plan] = []
   if pkg is ("probe" | "server") {
-    steps.push(
-      unpack(
-        cache, out, "parser", "58a65c89c8c793ad7212ee48f3b7893c29da37816b019ff7f537ad883dfe6a83",
-        "https://download.mooncakes.io/user/justjavac/http_parser/0.1.0.zip",
-      ),
-    )
-    steps.push(@sh.action("Adapt parser warnings", parser, out))
+    steps.push(unpack(cache, out, "parser"))
+    steps.push(task("Adapt parser warnings", parser(out)))
   }
   if pkg is ("probe" | "dns-probe") {
     steps.push(sh["Check probe"] <+ "moon -C \{out} fmt --check \{pkg}")
@@ -140,14 +189,9 @@ async fn library(
     sh["Build " + name] <+
       "moon -C \{out} build --target-dir \{target} \{pkg} --release --deny-warn",
   )
-  @sh.seq(steps).run()
-  let object = @fs.read_binary(
-    "\{target}/llvm/release/build/openlepus/\{name}/\{name}.o",
-  )
-  guard object is [0x64, 0xaa, ..] else {
-    fail("Expected an ARM64 COFF object")
-  }
-  @fs.write_binary(dst, object)
+  let object = "\{target}/llvm/release/build/openlepus/\{name}/\{name}.o"
+  steps.push(task("Check ARM64 COFF object", coff(object, dst)))
+  @sh.seq(steps)
 }
 
 ///|
@@ -204,62 +248,64 @@ fn Payload::adapter(
 }
 
 ///|
-async fn Payload::build(
+fn Payload::build(
   self : Payload,
   pkg : String,
   name : String,
   output : String,
-) -> Unit {
+) -> Plan raise {
   let object = self.out + "/obj/" + name + ".obj"
-  library(self.cache, self.out, pkg, object)
+  let lib = library(self.cache, self.out, pkg, object)
   self.objects.push(object)
   self.objects.sort()
-  (@sh.par(self.compile) + link(output, self.objects)).run(jobs=4)
+  (lib & @sh.par(self.compile)) + link(output, self.objects)
 }
 
 ///|
-async fn protocol(build : String, firmware : String, dns : Bool) -> Unit {
-  let protocol = if dns { "DNS" } else { "HTTP" }
-  let out = @sh.capture(sh <+ "mktemp -d \{build}/probe.XXXXXXXX")
-    .trim_end(chars="\n")
-    .to_owned()
-  defer @fs.remove(out, recursive=true)
+fn protocol(
+  build : String,
+  out : String,
+  firmware : String,
+  kind : String,
+) -> Plan raise {
+  let protocol = kind.to_upper()
   let p = Payload::new(build, out)
-  @fs.mkdir(out + "/obj")
-  let pkg = if dns {
-    @sh.seq([
-      sh["Stage DNS probe"] <+ "cp -r tests/dns-probe \{out}/dns-probe",
-      sh["Create service directory"] <+ "mkdir -p \{out}/shared/service",
-      sh["Stage model"] <+ "cp libs/model/moon.mod \{out}/shared/",
-      sh["Stage DNS"] <+ "cp -r libs/model/service/dns \{out}/shared/service/",
-      sh["Include host vectors"] <+
-        "cp libs/model/service/dns/firmware_test.mbt \{out}/dns-probe/cases.mbt",
-    ]).run()
-    @fs.write_text(
-      out + "/moon.work",
-      "members = [\"./dns-probe\", \"./shared\"]\n",
+  let (pkg, members, stage) : (String, Array[String], Plan) = if kind == "dns" {
+    (
+      "dns-probe",
+      ["./dns-probe", "./shared"],
+      @sh.seq([
+        sh["Stage DNS probe"] <+ "cp -r tests/dns-probe \{out}/dns-probe",
+        sh["Create service directory"] <+ "mkdir -p \{out}/shared/service",
+        sh["Stage model"] <+ "cp libs/model/moon.mod \{out}/shared/",
+        sh["Stage DNS"] <+ "cp -r libs/model/service/dns \{out}/shared/service/",
+        sh["Include host vectors"] <+
+          "cp libs/model/service/dns/firmware_test.mbt \{out}/dns-probe/cases.mbt",
+      ]),
     )
-    "dns-probe"
   } else {
-    let copy : Plan = sh["Stage HTTP probe"] <+
-      "cp -r tests/http-probe \{out}/probe"
-    copy.run()
-    @fs.write_text(
-      out + "/moon.work",
-      "members = [\"./probe\", \"./parser\"]\n",
+    (
+      "probe",
+      ["./probe", "./parser"],
+      sh["Stage HTTP probe"] <+ "cp -r tests/http-probe \{out}/probe",
     )
-    "probe"
   }
   p.adapter("runtime")
   p.adapter("bytes")
   let app = out + "/probe.efi"
-  p.build(pkg, "probe", app)
   let disk = out + "/esp.img"
   let drive = "if=none,id=esp,file=\{disk},format=raw,readonly=on"
   let size = protocol + " probe EFI size %s bytes"
   let pass = "PROBE PASS"
   let cr = "\\r"
   @sh.seq([
+    @sh.par([
+      headers(build + "/efi"),
+      sh["Create object directory"] <+ "mkdir \{out}/obj",
+      stage,
+      task("Prepare probe workspace", workspace(out, members)),
+    ]),
+    p.build(pkg, "probe", app),
     sh["Measure probe"] <+ "stat -c \{size} \{app}",
     sh["Create ESP"] <+ "truncate -s 16M \{disk}",
     sh["Format ESP"] <+ "mformat -i \{disk} ::",
@@ -268,44 +314,16 @@ async fn protocol(build : String, firmware : String, dns : Bool) -> Unit {
     sh["Run " + protocol + " probe"] <+
       "timeout 90 qemu-system-aarch64 -machine virt,acpi=off -cpu cortex-a57 -accel tcg -m 512 -nodefaults -display none -serial stdio -monitor none -bios \{firmware} -drive \{drive} -device virtio-blk-device,drive=esp -device virtio-rng-device -no-reboot | tr -d \{cr} | tee \{out}/serial.log",
     sh["Check serial result"] <+ "grep -Fxq \{pass} \{out}/serial.log",
-  ]).run()
+  ])
 }
 
 ///|
-async fn Payload::installer(
+fn Payload::installer(
   self : Payload,
   build : String,
   media : Bool,
-) -> Unit {
+) -> Plan raise {
   let out = self.out
-  let registry = "https://download.mooncakes.io/user/moonbit-community/"
-  @sh.seq([
-    unpack(
-      self.cache,
-      out,
-      "proton_rsa",
-      "a922fd3f32afaee4208f161eb11cd7e0d23138142a3e5c4e1630306985d320e0",
-      registry + "proton_rsa/0.11.5.zip",
-    ),
-    unpack(
-      self.cache,
-      out,
-      "proton_pki",
-      "9dd22e0233ca726a7a95ca610dffbcb95426a88fa19416c8e1488454e1896487",
-      registry + "proton_pki/0.11.5.zip",
-    ),
-    sh["Stage installer"] <+
-      "cp -r apps/rescue/installer tests/media-test \{out}/",
-    sh["Provision installer"] <+
-      "moon run tools/image.mbtx -- provision \{build}/direct/provision \{out}",
-  ]).run()
-  @fs.write_text(
-    out + "/moon.work",
-    "members = [\"./installer\",\"./media-test\",\"./shared\",\"./proton_rsa\",\"./proton_pki\"]\n",
-  )
-  let check : Plan = sh["Check installer"] <+
-    "moon -C \{out} fmt --check installer media-test"
-  check.run()
   for option in ["-DOPENLEPUS_INSTALL", "-I" + out, "-Iplatform/efi/port"] {
     self.cc.push(option)
   }
@@ -326,79 +344,115 @@ async fn Payload::installer(
   ]
   self.source("platform/efi/rescue/install.c", "install", extra=options)
   self.source(mb + "/library/sha256.c", "sha256", extra=options)
+  @sh.seq([
+    @sh.par([
+      unpack(self.cache, out, "proton_rsa"),
+      unpack(self.cache, out, "proton_pki"),
+      sh["Stage installer"] <+
+        "cp -r apps/rescue/installer tests/media-test \{out}/",
+    ]),
+    sh["Provision installer"] <+
+      "moon run tools/image.mbtx -- provision \{build}/direct/provision \{out}",
+    task(
+      "Prepare installer workspace",
+      workspace(out, [
+        "./installer", "./media-test", "./shared", "./proton_rsa", "./proton_pki",
+      ]),
+    ),
+    sh["Check installer"] <+ "moon -C \{out} fmt --check installer media-test",
+  ])
 }
 
 ///|
-async fn add_import(path : String, pkg : String) -> Unit {
-  let source = @fs.read_text(path)
-  let old = "import {\n"
-  guard source.contains(old) else { fail("Missing imports in \{path}") }
-  @fs.write_text(path, source.replace(old~, new=old + "  \"\{pkg}\",\n"))
-}
-
-///|
-async fn pages(build : String, out : String, recovery : Bool) -> Unit {
-  let ui = "OPENLEPUS_RECOVERY_UI"
-  let server = out + "/server"
-  if recovery {
-    @fs.write_text(
-      out + "/moon.work",
-      "members = [\"./server\", \"./parser\", \"./shared\", \"./installer\", \"./proton_rsa\", \"./proton_pki\"]\n",
-    )
-    add_import(server + "/moon.mod", "openlepus/installer@0.0.1")
-    add_import(server + "/moon.pkg", "openlepus/installer")
-    @fs.remove(server + "/readonly.mbt")
-    @sh.seq([
-      sh["Enable uploads"] <+ "cp apps/rescue/upload/upload.mbt \{server}/",
-      sh["Build recovery UI"] <+
-        "moon build apps/dashboard/recovery --target-dir \{build} --release --deny-warn",
-    ]).run()
-  } else {
-    @fs.write_text(
-      out + "/moon.work",
-      "members = [\"./server\", \"./parser\", \"./shared\"]\n",
-    )
+fn add_import(path : String, pkg : String) -> async () -> Unit {
+  () => {
+    let source = @fs.read_text(path)
+    let old = "import {\n"
+    guard source.contains(old) else { fail("Missing imports in \{path}") }
+    @fs.write_text(path, source.replace(old~, new=old + "  \"\{pkg}\",\n"))
   }
+}
+
+///|
+/// The generated source exceeds Moonsh's text capture limit.
+fn render(cmd : @process.Cmd, dst : String) -> async () -> Unit {
+  () => cmd.run(stdout=ToFile(dst)) |> ignore
+}
+
+///|
+fn pages(build : String, server : String, recovery : Bool) -> Plan raise {
+  let ctx = sh.env({ "OPENLEPUS_BUILD_DIR": build })
   let ctx = if recovery {
-    sh.env({ "OPENLEPUS_RECOVERY_UI": "1" })
+    ctx.env({ "OPENLEPUS_RECOVERY_UI": "1" })
   } else {
-    sh.env({}, unset=[ui])
+    ctx.env({}, unset=["OPENLEPUS_RECOVERY_UI"])
   }
-  let diagnostics : Plan = ctx["Build diagnostics"] <+
+  let Step(diagnostics) = ctx["Build diagnostics"] <+
     "moon build apps/dashboard/diagnostics --target-dir \{build} --release --deny-warn"
-  diagnostics.run()
-  // The generated source exceeds Moonsh's text capture limit.
-  let render : @process.Cmd = ctx <+
+  // The dashboard modules share one Moon target directory.
+  let assets = if recovery {
+    let Step(upload) = ctx["Build recovery UI"] <+
+      "moon build apps/dashboard/recovery --target-dir \{build} --release --deny-warn"
+    upload + diagnostics
+  } else {
+    diagnostics
+  }
+  let cmd : @process.Cmd = ctx <+
     "moon run apps/manager/rescue_pages --target-dir \{build}"
-  render.run(stdout=ToFile(server + "/pages.mbt")) |> ignore
+  assets + task("Generate Rescue pages", render(cmd, server + "/pages.mbt"))
 }
 
 ///|
-fn enabled(name : String) -> Bool {
-  @env.get_env_var("OPENLEPUS_RESCUE_" + name) == Some("1")
+struct Profile {
+  target : String
+  flags : Array[String]
 }
 
 ///|
-async fn Payload::server(
+fn Profile::image(self : Profile) -> String {
+  self.target + self.flags.map(name => "-" + name.to_lower()).join("")
+}
+
+///|
+fn profile(target : String, read : (String) -> String?) -> Profile raise {
+  let flags = []
+  for name in ["PROBE", "DHCP", "DNS", "METRICS"] {
+    let key = "OPENLEPUS_RESCUE_" + name
+    match read(key).unwrap_or("0") {
+      "" | "0" => ()
+      "1" => flags.push(name)
+      _ => fail("Expected 0 or 1 for " + key)
+    }
+  }
+  guard target != "media-test" || flags.is_empty() else {
+    fail("Service probes and metrics require Web Rescue")
+  }
+  guard !flags.contains("DHCP") || !flags.contains("PROBE") else {
+    fail("The isolated DHCP profile requires Web Rescue without the probe")
+  }
+  guard !flags.contains("DNS") || flags.contains("DHCP") else {
+    fail("The local DNS profile requires OPENLEPUS_RESCUE_DHCP=1")
+  }
+  { target, flags, }
+}
+
+///|
+fn Payload::server(
   self : Payload,
   build : String,
-  recovery : Bool,
-) -> Unit {
+  profile : Profile,
+) -> Plan raise {
   let out = self.out
+  let server = out + "/server"
   let archive = self.cache + "/lwip.tar.gz"
-  @sh.seq([
-    fetch(
-      archive, "85a09ebe68c260d4876e800220588e5a0b624266c994cc25da978210c2813f14",
-      "https://codeload.github.com/lwip-tcpip/lwip/tar.gz/77dcd25a72509eb83f72b033d219b1d40cd8eb95",
-    ),
-    sh["Unpack lwIP"] <+
-      "tar -C \{out}/lwip -xzf \{archive} --strip-components=1",
-    sh["Stage Web Rescue"] <+ "cp -r apps/rescue/server \{out}/",
-  ]).run()
+  let Step(network_sources) = sh["Unpack lwIP"] <+
+    "tar -C \{out}/lwip -xzf \{archive} --strip-components=1"
+  let Step(stage) = sh["Stage Web Rescue"] <+ "cp -r apps/rescue/server \{out}/"
+  let steps : Array[Plan] = []
   self.cc.push("-DOPENLEPUS_RESCUE")
   let adapters = ["network"]
   for (name, flag) in [("probe", "PROBE"), ("dhcp", "DHCP"), ("dns", "DNS")] {
-    if enabled(flag) {
+    if profile.flags.contains(flag) {
       // The DNS flag also applies to the installer.
       if flag != "DNS" {
         self.cc.push("-DOPENLEPUS_RESCUE_" + flag)
@@ -406,20 +460,46 @@ async fn Payload::server(
       if flag != "DHCP" {
         adapters.push(name)
       }
-      @fs.mkdir(out + "/shared/service", allow_existing=true)
-      let copy : Plan = sh["Stage " + name] <+
-        "cp -r libs/model/service/\{name} \{out}/shared/service/"
-      copy.run()
-      add_import(out + "/server/moon.pkg", "openlepus/model/service/" + name)
+      steps.push(
+        sh["Stage " + name] <+
+          "cp -r libs/model/service/\{name} \{out}/shared/service/",
+      )
+      steps.push(
+        task(
+          "Import " + name,
+          add_import(server + "/moon.pkg", "openlepus/model/service/" + name),
+        ),
+      )
     } else {
-      @fs.remove("\{out}/server/\{name}.mbt")
+      steps.push(sh["Omit " + name] <+ "rm \{out}/server/\{name}.mbt")
     }
   }
-  if enabled("METRICS") {
+  if profile.flags.contains("METRICS") {
     self.cc.push("-DOPENLEPUS_RESCUE_METRICS")
     adapters.push("metrics")
   }
-  pages(build, out, recovery)
+  let recovery = profile.target == "recovery"
+  let members = ["./server", "./parser", "./shared"]
+  if recovery {
+    members.append(["./installer", "./proton_rsa", "./proton_pki"])
+    steps.push(
+      task(
+        "Depend on installer",
+        add_import(server + "/moon.mod", "openlepus/installer@0.0.1"),
+      ),
+    )
+    steps.push(
+      task(
+        "Import installer",
+        add_import(server + "/moon.pkg", "openlepus/installer"),
+      ),
+    )
+    steps.push(sh["Remove read-only adapter"] <+ "rm \{server}/readonly.mbt")
+    steps.push(
+      sh["Enable uploads"] <+ "cp apps/rescue/upload/upload.mbt \{server}/",
+    )
+  }
+  steps.push(task("Prepare server workspace", workspace(out, members)))
   let lwip = out + "/lwip/src"
   let network = ["-Iplatform/efi/port", "-I" + lwip + "/include"]
   for name in adapters {
@@ -429,7 +509,7 @@ async fn Payload::server(
     "init", "def", "inet_chksum", "ip", "mem", "memp", "netif", "pbuf", "stats",
     "sys", "tcp", "tcp_in", "tcp_out", "timeouts",
   ]
-  if enabled("PROBE") || enabled("DNS") {
+  if profile.flags.contains("PROBE") || profile.flags.contains("DNS") {
     core.push("udp")
   }
   for
@@ -442,30 +522,193 @@ async fn Payload::server(
       self.source("\{lwip}/\{folder}/\{file}.c", file, extra=network)
     }
   }
+  let server_sources = stage + (@sh.seq(steps) & pages(build, server, recovery))
+  network_sources & server_sources
 }
 
 ///|
-/// rescue.sh validates the profile and owns the private U-Boot staging directory.
-async fn payload(build : String, out : String, target : String) -> Unit {
+fn payload(build : String, out : String, profile : Profile) -> Plan raise {
   let p = Payload::new(build, out)
+  let target = profile.target
   let media = target == "media-test"
-  if enabled("DNS") {
+  let steps : Array[Plan] = [
+    sh["Create service directory"] <+ "mkdir -p -- \{out}/shared/service",
+  ]
+  if profile.flags.contains("DNS") {
     p.cc.push("-DOPENLEPUS_RESCUE_DNS")
   }
   if media || target == "recovery" {
-    p.installer(build, media)
+    steps.push(p.installer(build, media))
   }
   if !media {
-    p.server(build, target == "recovery")
+    steps.push(p.server(build, profile))
   }
   for name in ["runtime", "bytes", "media"] {
     p.adapter(name)
   }
   let output = out + "/u-boot/cmd/rescue-snp.efi"
   if media {
-    p.build("media-test", "media_test", output)
+    steps.push(p.build("media-test", "media_test", output))
   } else {
-    p.build("server", "firmware", output)
+    steps.push(p.build("server", "firmware", output))
+  }
+  @sh.seq(steps)
+}
+
+///|
+fn media(uboot : String) -> async () -> Unit {
+  () => {
+    @fs.write_text(uboot + "/cmd/Makefile", "obj-y += olmedia.o\n", append=true)
+    @fs.write_text(
+      uboot + "/board/emulation/qemu-arm/qemu-arm.env",
+      @fs.read_text("platform/uboot/ab.env"),
+      append=true,
+    )
+  }
+}
+
+///|
+struct UBoot {
+  source : String
+  args : Array[String]
+  ccache : String
+}
+
+///|
+fn rescue(
+  build : String,
+  out : String,
+  profile : Profile,
+  jobs : Int32,
+  config : UBoot,
+) -> Plan raise {
+  let root = @env.current_dir().unwrap()
+  let patches = root + "/platform/uboot"
+  let uboot = out + "/u-boot"
+  let tree = sh.at(uboot)
+  // The shared make arguments clear CLANG_FLAGS to keep Clang's integrated
+  // assembler. Only the cached build overrides UBOOT_CC with a local driver.
+  let args = config.args.copy()
+  let ccache = config.ccache
+  let setup : Array[Plan] = [
+    headers(build + "/efi"),
+    sh["Stage shared model"] <+
+      "cp -r libs/model/moon.mod libs/model/rescue \{out}/shared/",
+    sh["Unpack U-Boot"] <+
+      "tar -C \{uboot} -xzf \{build}/rescue-cache/u-boot.tar.gz --strip-components=1",
+  ]
+  let make = if ccache.is_empty() {
+    tree
+  } else {
+    setup.push(
+      sh["Install U-Boot compiler driver"] <+
+        "moon run tools/driver.mbtx --target llvm -- install \{out}/uboot-cc",
+    )
+    args.push("UBOOT_CC=\{out}/uboot-cc")
+    args.push("KCFLAGS=-fdebug-prefix-map=\{uboot}=.")
+    tree.env({
+      "CCACHE_DIR": if ccache.has_prefix("/") {
+        ccache
+      } else {
+        root + "/" + ccache
+      },
+      "CCACHE_BASEDIR": uboot,
+      "CCACHE_COMPILERCHECK": "content",
+    })
+  }
+  let configure = @sh.seq([
+    tree["Embed Rescue"] <+ "patch -p1 --fuzz=0 -i \{patches}/rescue.patch",
+    tree["Apply LLVM layout"] <+ "patch -p1 --fuzz=0 -i \{patches}/llvm.patch",
+    make["Configure U-Boot"] <+ "make -s \{args} qemu_arm64_defconfig",
+  ])
+  let Step(dirs) = sh["Create staging directories"] <+
+    "mkdir -- \{out}/shared \{out}/lwip \{uboot} \{out}/obj"
+  let steps : Array[Plan] = []
+  let boot = if profile.target is ("direct" | "recovery") {
+    // The installer compiles the original Mbed TLS source. Apply U-Boot's
+    // ARMv8 transform only after EFI links and keep the unrolled C fallback.
+    steps.push(
+      tree["Enable ARMv8 SHA-256"] <+
+        "patch -p1 --fuzz=0 -i \{patches}/sha256.patch",
+    )
+    steps.push(
+      tree["Configure boot hashes"] <+
+        "scripts/config --disable SHA256_SMALLER --enable CMD_HASH --enable HASH_VERIFY",
+    )
+    steps.push(tree["Install media command"] <+ "cp \{patches}/olmedia.c cmd/")
+    steps.push(task("Register media command", media(uboot)))
+    "run ol_scan"
+  } else {
+    "bootefi rescue"
+  }
+  steps.push(
+    tree["Set boot command"] <+
+      "scripts/config --set-str BOOTCOMMAND \{boot} --set-val BOOTDELAY 0",
+  )
+  steps.push(
+    make["Finalize U-Boot configuration"] <+ "make -s \{args} olddefconfig",
+  )
+  // The default target also requests S-records, which LLVM 18 cannot emit.
+  steps.push(make["Build U-Boot"] <+ "make -s \{args} -j\{jobs} u-boot.bin")
+  let size = "%n %s bytes"
+  steps.push(
+    tree["Measure firmware"] <+ "stat -c \{size} cmd/rescue-snp.efi u-boot.bin",
+  )
+  let image = build + "/" + profile.image()
+  if profile.target is ("recovery" | "media-test") {
+    // Restrict provisioned files before moving them out of private staging.
+    steps.push(
+      tree["Protect provisioned images"] <+
+        "chmod 600 cmd/rescue-snp.efi u-boot.bin",
+    )
+  }
+  if profile.target != "media-test" {
+    steps.push(
+      tree["Publish Rescue EFI"] <+ "mv -T cmd/rescue-snp.efi \{image}.efi",
+    )
+  }
+  steps.push(tree["Publish firmware"] <+ "mv -T u-boot.bin \{image}.bin")
+  let prepare = dirs + @sh.par(setup)
+  let firmware = configure & payload(build, out, profile)
+  prepare + firmware + @sh.seq(steps)
+}
+
+///|
+enum Command {
+  Loader
+  Probe(String, String)
+  Standalone(String, Profile)
+  Rescue(Profile, UBoot)
+}
+
+///|
+fn pipeline(
+  command : Command,
+  build : String,
+  stage : String,
+  jobs : Int32,
+) -> Plan raise {
+  match command {
+    Loader => fetch(build, "loader") + loader(build)
+    Probe(kind, firmware) =>
+      fetch(build, kind) + protocol(build, stage, firmware, kind)
+    Standalone(out, profile) =>
+      fetch(build, profile.target) +
+      headers(build + "/efi") +
+      payload(build, out, profile)
+    Rescue(profile, config) =>
+      fetch(build, profile.target, uboot=config.source) +
+      rescue(build, stage, profile, jobs, config)
+  }
+}
+
+///|
+async fn checked(target : String) -> Profile {
+  profile(target, @env.get_env_var) catch {
+    err => {
+      @stdio.stderr.text.write("\{err}\n")
+      @env.exit(2)
+    }
   }
 }
 
@@ -474,33 +717,178 @@ async fn main {
   let dir = @env.get_env_var("OPENLEPUS_BUILD_DIR")
     .filter(p => !p.is_empty())
     .unwrap_or("_build")
-  let build = @sh.capture(sh <+ "realpath -m -- \{dir}")
-    .trim_end(chars="\n")
-    .to_owned()
-  let efi = build + "/efi"
-  match @env.args() {
-    [_, "loader"] => loader(efi).run()
-    [
-      _,
-      "payload",
-      out,
-      "rescue"
-      | "direct"
-      | "recovery"
-      | "media-test" as target,
-    ] => {
-      headers(efi).run()
-      payload(build, out, target)
-    }
-    [_, "dns" | "http" as kind, firmware] => {
-      guard @fs.can_read(firmware) &&
-        @fs.kind(firmware, follow_symlink=true) is Regular else {
-        fail("Expected the EDK II ARM64 firmware path")
-      }
-      headers(efi).run()
-      @fs.mkdir(build + "/rescue-cache", recursive=true, allow_existing=true)
-      protocol(build, firmware, kind == "dns")
-    }
-    _ => fail("Expected loader, http FIRMWARE or dns FIRMWARE")
+  let build = if dir.has_prefix("/") {
+    dir
+  } else {
+    @env.current_dir().unwrap() + "/" + dir
   }
+  let limit = @env.get_env_var("JOBS").filter(v => !v.is_empty()).unwrap_or("4")
+  let jobs = @string.parse_int(limit, radix=10) catch { _ => 0 }
+  guard jobs > 0 && limit.iter().all(c => c is ('0'..<='9')) else {
+    fail("JOBS must be a positive integer")
+  }
+  let (mode, args) = match @env.args()[1:] {
+    ["--preview", .. args] => (Some(@sh.Tree), args)
+    ["--mermaid", .. args] => (Some(@sh.Mermaid), args)
+    args => (None, args)
+  }
+  let command : Command = match args {
+    ["loader"] => Loader
+    ["rescue", .. options] => {
+      let target = match options {
+        [] => "rescue"
+        ["--direct"] => "direct"
+        ["--recovery"] => "recovery"
+        ["--media-test"] => "media-test"
+        _ => {
+          @stdio.stderr.text.write(
+            "Expected rescue [--direct|--media-test|--recovery]\n",
+          )
+          @env.exit(2)
+        }
+      }
+      let profile = checked(target)
+      let config : UBoot = {
+        source: @fs.read_text("tools/uboot.sha256"),
+        args: @fs.read_lines("tools/uboot.args"),
+        ccache: @env.get_env_var("OPENLEPUS_UBOOT_CCACHE").unwrap_or(""),
+      }
+      Rescue(profile, config)
+    }
+    ["payload", out, "rescue" | "direct" | "recovery" | "media-test" as target] =>
+      Standalone(out, checked(target))
+    ["dns" | "http" as kind, firmware] => {
+      if mode is None {
+        guard @fs.can_read(firmware) &&
+          @fs.kind(firmware, follow_symlink=true) is Regular else {
+          fail("Expected the EDK II ARM64 firmware path")
+        }
+      }
+      Probe(kind, firmware)
+    }
+    _ =>
+      fail(
+        "Expected [--preview|--mermaid] loader, rescue [--direct|--media-test|--recovery], payload OUT TARGET, http FIRMWARE or dns FIRMWARE",
+      )
+  }
+  let prefix = match command {
+    Rescue(_, _) => "rescue-build"
+    Probe(_, _) => "probe"
+    Loader | Standalone(_, _) => ""
+  }
+  // Only the commands that own staging may remove it. Keep publication on
+  // the destination filesystem and finish mktemp before accepting cancellation.
+  let stage = if mode is Some(_) || prefix.is_empty() {
+    None
+  } else {
+    @fs.mkdir(build, recursive=true, allow_existing=true)
+    @async.protect_from_cancel(() => {
+      Some(
+        @sh.capture(sh <+ "mktemp -d \{build}/\{prefix}.XXXXXXXX")
+        .trim_end(chars="\n")
+        .to_owned(),
+      )
+    })
+  }
+  defer @async.protect_from_cancel(() => {
+    if stage is Some(path) {
+      // Removing the U-Boot tree in one process saves a host call per file.
+      @process.run("rm", ["-rf", "--", path], accepted_exit_code=code => {
+        code == 0
+      })
+      |> ignore
+    }
+  })
+  let plan = pipeline(command, build, stage.unwrap_or("<stage>"), jobs)
+  match mode {
+    Some(format) => println(plan.render(format))
+    None =>
+      plan.run(jobs~) catch {
+        @sh.ActionFailed(_, cause) => raise cause
+        e => raise e
+      }
+  }
+}
+
+///|
+async test "Build U-Boot only after configuration and all EFI objects are ready" {
+  for target in ["rescue", "direct", "recovery", "media-test"] {
+    let profile = profile(target, _ => None)
+    let plan = pipeline(
+      Rescue(profile, { source: "digest  url", args: [], ccache: "", }),
+      "<build>",
+      "<stage>",
+      4,
+    )
+    let graph = plan.inspect()
+    let configured = graph.find("Configure U-Boot")[0]
+    let compiled = graph.find("Check ARM64 COFF object")[0]
+    let adapter = graph.find("Compile runtime")[0]
+    let link = graph.find("Link EFI application")[0]
+    let boot = graph.find("Build U-Boot")[0]
+    let publish = graph.find("Publish firmware")[0]
+    assert_true(configured.requires(graph.find("Verify EFI sources")[0]))
+    assert_true(link.requires(compiled) && link.requires(adapter))
+    assert_false(compiled.requires(adapter) || adapter.requires(compiled))
+    assert_false(configured.requires(link) || link.requires(configured))
+    assert_true(boot.requires(configured) && boot.requires(link))
+    assert_true(publish.requires(boot))
+    if target != "media-test" {
+      let pages = graph.find("Generate Rescue pages")[0]
+      let diagnostics = graph.find("Build diagnostics")[0]
+      assert_true(pages.requires(diagnostics))
+      assert_true(compiled.requires(pages))
+      if target == "recovery" {
+        assert_true(diagnostics.requires(graph.find("Build recovery UI")[0]))
+        assert_true(compiled.requires(graph.find("Enable uploads")[0]))
+      } else {
+        assert_true(graph.find("Build recovery UI").is_empty())
+      }
+    } else {
+      assert_true(graph.find("Generate Rescue pages").is_empty())
+    }
+    assert_true(graph.find("Install U-Boot compiler driver").is_empty())
+    assert_eq(
+      graph.find("Publish Rescue EFI").is_empty(),
+      target == "media-test",
+    )
+    if target is ("recovery" | "media-test") {
+      assert_true(link.requires(graph.find("Provision installer")[0]))
+      assert_true(publish.requires(graph.find("Protect provisioned images")[0]))
+    } else {
+      assert_true(graph.find("Provision installer").is_empty())
+    }
+    if target is ("direct" | "recovery") {
+      assert_true(graph.find("Enable ARMv8 SHA-256")[0].requires(link))
+    } else {
+      assert_true(graph.find("Enable ARMv8 SHA-256").is_empty())
+    }
+  }
+}
+
+///|
+async test "The cached DNS profile stages UDP and the compiler driver" {
+  let options = profile("direct", key => {
+    if key == "OPENLEPUS_RESCUE_PROBE" {
+      None
+    } else {
+      Some("1")
+    }
+  })
+  assert_eq(options.image(), "direct-dhcp-dns-metrics")
+  let graph = pipeline(
+    Rescue(options, { source: "digest  url", args: [], ccache: "<cache>", }),
+    "<build>",
+    "<stage>",
+    4,
+  ).inspect()
+  let configure = graph.find("Configure U-Boot")[0]
+  assert_true(
+    configure.requires(graph.find("Install U-Boot compiler driver")[0]),
+  )
+  let link = graph.find("Link EFI application")[0]
+  for stage in ["Stage dhcp", "Compile dns", "Compile udp", "Compile metrics"] {
+    assert_true(link.requires(graph.find(stage)[0]))
+  }
+  assert_true(graph.find("Compile probe").is_empty())
 }

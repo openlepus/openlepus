@@ -1,11 +1,12 @@
 --- a/tools/arm64.mbtx
 +++ b/tools/arm64.mbtx
-@@ -204,6 +204,12 @@
-   let root = tc.temp + "/sysroot"
-   let cc = sh.env({ "OPENLEPUS_SYSROOT": root })
-   let setup = sysroot(root)
-+  let @sh.Step(probe) = cc["Compile service probe"] <+
-+    "tools/arm64cc.sh -Wall -Wextra -Werror -Os -s probe.c -o \{build_dir}/x3"
+@@ -213,6 +213,13 @@
+   let drivers : Plan = sh["Install native drivers"] <+
+     "moon run tools/driver.mbtx --target llvm -- install \{tc.cc} \{tc.compiler}"
+   let setup = sysroot(root) & drivers
++  let probe = @sh.step("Compile service probe", cc.command(tc.cc, [
++    "-Wall", "-Wextra", "-Werror", "-Os", "-s", "probe.c", "-o", build_dir + "/x3",
++  ]))
 +  let setup = setup + probe
 +  if @env.get_env_var("BENCH_MODE") == Some("plain") {
 +    return setup

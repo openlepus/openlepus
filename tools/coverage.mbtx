@@ -5,7 +5,7 @@ import {
   "moonbitlang/core/env",
   "moonbitlang/core/json",
   "moonbitlang/core/string",
-  "openlepus/moonsh@0.2.0" @sh,
+  "openlepus/moonsh@0.4.0" @sh,
 }
 ----
 
@@ -166,49 +166,88 @@ async fn report_inputs(build : String) -> Array[String] {
 }
 
 ///|
-async fn coverage(sh : @sh.Shell) -> Unit {
-  let build_dir = @env.get_env_var("OPENLEPUS_BUILD_DIR")
-    .filter(p => !p.is_empty())
-    .unwrap_or("_build")
-  let build = "\{build_dir}/coverage-tests"
-  let html = match @env.args() {
-    [_] => true
-    [_, "--ci"] => false
-    [_, "--upload"] => {
-      let inputs = report_inputs(build)
+enum Output {
+  Html(String)
+  Summary
+  Upload
+}
+
+///|
+/// Trace paths and runtime logs exist only after both test targets finish.
+fn report(sh : @sh.Shell, build : String, output : Output) -> async () -> Unit {
+  () => {
+    let inputs = report_inputs(build)
+    if output is Upload {
       let @sh.Run = sh <+
         "moon coverage report -f coveralls --send-to coveralls \{inputs}"
       return
     }
-    _ => fail("Usage: moon run tools/coverage.mbtx [-- --ci|--upload]")
+    // A row for every source file can exceed Moonsh's 64 KiB text limit.
+    let @sh.Cmd(full) = sh <+ "moon coverage report -f full_summary \{inputs}"
+    let result = full.run(stdout=Collect)
+    let path = "\{build}/coveralls.json"
+    let @sh.Run = sh <+ "moon coverage report -f coveralls -o \{path} \{inputs}"
+    let lines = line_counts(@json.parse(@fs.read_text(path)))
+    let summary = summarize(result.stdout_text(), lines)
+    println(summary)
+    if @env.get_env_var("GITHUB_STEP_SUMMARY") is Some(path) {
+      @fs.write_text(path, summary, append=true)
+    }
+    if output is Html(dir) {
+      let @sh.Run = sh <+ "moon coverage report -f html -o \{dir} \{inputs}"
+      println("Open \{dir}/index.html for the per-file report.")
+    }
+  }
+}
+
+///|
+fn pipeline(sh : @sh.Shell, build : String, output : Output) -> @sh.Plan raise {
+  let Step(write) = sh.stage("Report coverage")[report(sh, build, output)]
+  if output is Upload {
+    return write
   }
   let Step(clean) = sh.stage("Clean coverage data") <+
     "moon coverage --target-dir \{build} clean"
   let Step(tests) = sh.stage("Test with coverage") <+
     "moon test --target-dir \{build} --target llvm,wasm-gc --enable-coverage --deny-warn"
-  let @sh.Run = sh[clean + tests]
-  let inputs = report_inputs(build)
-  // A row for every source file can exceed Moonsh's 64 KiB text limit.
-  let @sh.Cmd(report) = sh <+ "moon coverage report -f full_summary \{inputs}"
-  let result = report.run(stdout=Collect)
-  let path = "\{build}/coveralls.json"
-  let @sh.Run = sh <+ "moon coverage report -f coveralls -o \{path} \{inputs}"
-  let lines = line_counts(@json.parse(@fs.read_text(path)))
-  let summary = summarize(result.stdout_text(), lines)
-  println(summary)
-  if @env.get_env_var("GITHUB_STEP_SUMMARY") is Some(path) {
-    @fs.write_text(path, summary, append=true)
-  }
-  if html {
-    let @sh.Run = sh <+
-      "moon coverage report -f html -o \{build_dir}/coverage \{inputs}"
-    println("Open \{build_dir}/coverage/index.html for the per-file report.")
-  }
+  clean + tests + write
 }
 
 ///|
 async fn main {
-  @sh.script <| coverage
+  let dir = @env.get_env_var("OPENLEPUS_BUILD_DIR")
+    .filter(p => !p.is_empty())
+    .unwrap_or("_build")
+  let output : Output = match @env.args() {
+    [_] => Html(dir + "/coverage")
+    [_, "--ci"] => Summary
+    [_, "--upload"] => Upload
+    _ => fail("Usage: moon run tools/coverage.mbtx [-- --ci|--upload]")
+  }
+  @sh.script(sh => {
+    let plan = pipeline(sh, dir + "/coverage-tests", output)
+    let @sh.Run = sh[plan]
+  }) catch {
+    @sh.ActionFailed(_, cause) => raise cause
+    e => raise e
+  }
+}
+
+///|
+async test "planning coverage does not need traces or rerun tests for upload" {
+  @sh.script(sh => {
+    let build = "absent-coverage-inputs"
+    for output in [Summary, Html("unused")] {
+      let view = pipeline(sh, build, output).inspect()
+      let clean = view.find("Clean coverage data")[0]
+      let tests = view.find("Test with coverage")[0]
+      assert_true(tests.requires(clean))
+      assert_true(view.find("Report coverage")[0].requires(tests))
+    }
+    let upload = pipeline(sh, build, Upload).inspect()
+    assert_eq(upload.nodes().length(), 1)
+    assert_true(upload.find("Clean coverage data").is_empty())
+  })
 }
 
 ///|

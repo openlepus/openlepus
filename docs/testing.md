@@ -9,25 +9,25 @@ The paths below use the [default build directory](development.md#build-directory
 Install Clang, LLD, the LLVM tools including `llvm-ar` and `llvm-strip`, GNU Make, binutils, GNU cpio, GNU tar, xz, patch, bc, bison, flex, OpenSSL, libelf and OpenSSL development headers, e2fsprogs and a browser test environment. The [system workflow](../.github/workflows/guest.yml) uses LLVM 18 and lists the Ubuntu packages for the lab and firmware builds. First builds download source archives and target packages.
 
 ```sh
-tools/setup-qemu.sh
-JOBS=6 tools/kernel.sh
+moon run tools/host.mbtx -- qemu
+JOBS=6 moon run tools/host.mbtx -- kernel
 moon run tools/arm64.mbtx -- "$(command -v moon)" guest
-tools/lab.sh
+moon run tools/image.mbtx -- lab
 npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
 ```
 
-- [QEMU setup](../tools/setup-qemu.sh) checks the [package hashes](../tools/qemu.sha256) and installs the emulator under `_build/qemu/`. It leaves the system emulator in place.
-- The [kernel build](../tools/kernel.sh) checks the Linux archives and builds 6.18.67 with the [virtual board configuration](../platform/boards/virt/linux.config). Reduce `JOBS` on a small host.
+- [QEMU setup](../tools/host.mbtx) checks the [package hashes](../tools/qemu.sha256) and installs the emulator under `_build/qemu/`. It leaves the system emulator in place.
+- The [kernel build](../tools/host.mbtx) checks the Linux archives and builds 6.18.67 with the [virtual board configuration](../platform/boards/virt/linux.config). Reduce `JOBS` on a small host.
 - The [cross build](../tools/arm64.mbtx) produces static ARM64 executables, a release Wasm-GC dashboard, [pre-rendered guest pages](../apps/manager/build_pages/) and `_build/kernel/initramfs.cpio`. A temporary copy of the SDK core uses the portable WebSocket handshake digest for static linking. The installed SDK stays unchanged.
-- The [packager](../tools/lab.sh) verifies the [target packages](../platform/linux/lab.sha256) and builds both router profiles and the peer archive. Each build replaces the two independent test identities and two-day certificates. Stop guests first, then rebuild any dependent [firmware images](firmware.md). Keep the entire build directory private.
+- The [packager](../tools/image.mbtx) verifies the [target packages](../platform/linux/lab.sha256) and builds both router profiles and the peer archive. Each build replaces the two independent test identities and two-day certificates. Stop guests first, then rebuild any dependent [firmware images](firmware.md). Keep the entire build directory private.
 
 ## MoonBit in the Linux kernel
 
 Run the optional [LepusFS experiment](../tools/lepusfs.mbtx) from the repository root with the [pinned SDK](development.md#moonbit-nightly), the kernel build tools above, `llvm-extract`, `llc` and `llvm-nm`. It builds a separate ARM64 kernel and initramfs under `$OPENLEPUS_BUILD_DIR/lepusfs/`. The guest has two virtual CPUs, 256 MiB of RAM, no disk and no network adapter.
 
 ```sh
-tools/setup-qemu.sh
-. tools/lib/build-dir.sh
+moon run tools/host.mbtx -- qemu
+build_dir=$(moon run tools/host.mbtx -- root)
 PATH="$build_dir/qemu/bin:$PATH" JOBS=7 moon run tools/lepusfs.mbtx
 ```
 
@@ -43,7 +43,7 @@ Use the [same SDK and kernel tools](#moonbit-in-the-linux-kernel), `llvm-objcopy
 **P2.** Run the [writer](../tools/mklepusfs.mbtx) and [independent checker](../tools/check-lepusfs.mbtx) on a directory. Keep the output outside the source tree. The commands below pack the test sources as a small example.
 
 ```sh
-. tools/lib/build-dir.sh
+build_dir=$(moon run tools/host.mbtx -- root)
 mkdir -p "$build_dir"
 moon test tools/mklepusfs.mbtx --deny-warn
 moon test tools/check-lepusfs.mbtx --deny-warn
@@ -56,8 +56,8 @@ The [fixed-block profile](lepusfs.md#fixed-block-baseline) preserves paths, mode
 **P3.** Run the complete test from the repository root. It builds a separate Linux 6.18.67 kernel with both filesystems built in, no FUSE and no modules. No router disk, network adapter, elevated host privileges or installed firmware is needed.
 
 ```sh
-tools/setup-qemu.sh
-. tools/lib/build-dir.sh
+moon run tools/host.mbtx -- qemu
+build_dir=$(moon run tools/host.mbtx -- root)
 PATH="$build_dir/qemu/bin:$PATH" JOBS=7 moon run tools/lepusfs.mbtx -- disk
 ```
 
@@ -101,9 +101,9 @@ The [installed browser check](../tests/e2e/setup.test.mjs) starts each language 
 After [building the guests](#build-the-guests), start one ARM64 guest with a disposable settings disk. Leave `OPENLEPUS_EFI` and `OPENLEPUS_UBOOT` unset.
 
 ```sh
-. tools/lib/build-dir.sh
+build_dir=$(moon run tools/host.mbtx -- root)
 export PATH="$build_dir/qemu/bin:$PATH"
-moon run tools/wired.mbtx -- --device 9443
+moon run tools/run.mbtx -- wired --device 9443
 ```
 
 Visit [the local dashboard](https://127.0.0.1:9443/) and sign in with the [wired setup card](#private-setup-card). The WAN has no peer. Try changing the DHCP pool and confirm within 30 seconds. QEMU forwards loopback traffic directly to the initial LAN address. A LAN address change leaves that fixed mapping unreachable until rollback. Use the [three-guest lab](#open-a-session) to follow address changes. Press Ctrl+C to end the disposable session.
@@ -131,17 +131,17 @@ Before adapting this profile to a board, verify its exact revision, boot medium 
 Set the emulator path in the current shell. For a single guest with a read-only dashboard, run the following commands.
 
 ```sh
-. tools/lib/build-dir.sh
+build_dir=$(moon run tools/host.mbtx -- root)
 export PATH="$build_dir/qemu/bin:$PATH"
-tools/virt.sh 8787 256
+moon run tools/run.mbtx -- guest 8787 256
 ```
 
 Visit [the guest dashboard](http://127.0.0.1:8787/). The last argument is guest memory in MiB. The serial console accepts `status`, `restart`, `reboot` and `poweroff`. Stop this guest with `poweroff`.
 
-For the complete lab, keep the same path and start the [three guests](../tools/wired.mbtx).
+For the complete lab, keep the same path and start the [three guests](../tools/run.mbtx).
 
 ```sh
-moon run tools/wired.mbtx -- 9443
+moon run tools/run.mbtx -- wired 9443
 ```
 
 Wait for a wired DHCP lease, then visit [the local management page](https://127.0.0.1:9443/) with the [matching setup card](#private-setup-card). Type `poweroff` in the router console to stop all three guests. The settings disk at `_build/wired.img` persists between sessions.
@@ -214,11 +214,11 @@ Build the [lab guests](#build-the-guests) and install the [firmware prerequisite
 ```sh
 moon test libs/model/service/probe --target llvm --deny-warn
 moon test libs/model/service/probe --target wasm-gc --deny-warn
-moon run tools/service-probe.mbtx -- linux
-moon run tools/service-probe.mbtx -- rescue
-tools/virt-image.sh --direct
-moon run tools/service-probe.mbtx -- direct
-moon run tools/service-probe.mbtx -- recovery
+moon run tools/run.mbtx -- probe linux
+moon run tools/run.mbtx -- probe rescue
+moon run tools/image.mbtx -- factory --direct
+moon run tools/run.mbtx -- probe direct
+moon run tools/run.mbtx -- probe recovery
 ```
 
 The [ARM64 test](../tests/e2e/service-probe.test.mjs) connects exactly two QEMU NICs over a private Unix stream. The [Linux client](../apps/network/probe_client.mbt) at `10.0.2.20/24` contacts `10.0.2.15:19244` without DHCP, DNS or a QEMU user network. The Linux case starts a [lab worker](../apps/network/probe.mbt), repeats the exchange after both processes restart and has no HTTP server. Only the verification guests without a system slot accept these two roles.
@@ -233,7 +233,7 @@ Each firmware run boots U-Boot and the actual embedded EFI payload with no Linux
 
 Every probe run abandons a sender after its acknowledgement. A different socket checks invalid lengths and tags, races a competing sender against the accepted request, checks for stray replies, then completes 26 exchanges. Firmware runs also read seven pages and the initial event and two heartbeats on a live subscription. A control with UDP disabled checks port silence and repeats the HTTP traffic at the same cadence. Record the worst client times in milliseconds. Allow 2 s per UDP exchange, 3 s per page or initial event and 10 s per heartbeat under emulation.
 
-The [runner](../tools/service-probe.mbtx) builds all four combinations of `OPENLEPUS_RESCUE_PROBE` and `OPENLEPUS_RESCUE_METRICS`. Both default to zero. The `-probe` and `-metrics` suffixes distinguish test payloads. Compare file sizes without counters, with no disk attached for those runs. Repeat with counters and a damaged, read-only disk. QMP verifies the attached drives before and after the client transaction. The client checks the reported media state. The writable installation check runs separately with both flags off.
+The [runner](../tools/run.mbtx) builds all four combinations of `OPENLEPUS_RESCUE_PROBE` and `OPENLEPUS_RESCUE_METRICS`. Both default to zero. The `-probe` and `-metrics` suffixes distinguish test payloads. Compare file sizes without counters, with no disk attached for those runs. Repeat with counters and a damaged, read-only disk. QMP verifies the attached drives before and after the client transaction. The client checks the reported media state. The writable installation check runs separately with both flags off.
 
 With both flags enabled, the EFI application injects a request into its own instance before processing any frames. It stops with a pending timer, checks that the stopped instance ignores input, rebinds its single UDP port and verifies that the old timer stays cancelled. This startup check sends no packets. Only real client exchanges count toward the 28 acknowledged requests and 28 elapsed timers.
 
@@ -241,7 +241,7 @@ Allow at most 4 KiB additional space in each EFI file and U-Boot binary, one 4 K
 
 ### DHCP in Web Rescue
 
-The standalone `moon run tools/service-probe.mbtx -- rescue` run also builds two opt-in variants with `OPENLEPUS_RESCUE_DHCP=1`. The normal diagnostic image still uses only its fixed address. Keep the UDP probe off for DHCP. Use one dedicated virt NIC with MAC `52:54:00:00:03:01` on an isolated Unix stream. Never connect this experiment to an existing LAN or a QEMU user network.
+The standalone `moon run tools/run.mbtx -- probe rescue` run also builds two opt-in variants with `OPENLEPUS_RESCUE_DHCP=1`. The normal diagnostic image still uses only its fixed address. Keep the UDP probe off for DHCP. Use one dedicated virt NIC with MAC `52:54:00:00:03:01` on an isolated Unix stream. Never connect this experiment to an existing LAN or a QEMU user network.
 
 The [firmware test](../tests/e2e/rescue-dhcp.test.mjs) boots the actual EFI application. The server at `10.0.2.15/24` can give out `10.0.2.32` through `10.0.2.35` for up to 60 seconds. The DHCP-only profile advertises neither a default route nor a DNS server. Check the following paths separately.
 
@@ -258,7 +258,7 @@ The optional `rescue-dhcp-dns` image lets a directly attached client open `http:
 
 The firmware offers its address in DHCP option 6 only if the client requests it and both DNS transports started. If either bind fails, it releases the other transport and keeps DHCP and HTTP available. There is no gateway, forwarding, persistent cache or lease import. The single A record has TTL zero. AAAA yields NODATA, missing names under `.test` yield NXDOMAIN and external names receive REFUSED. The server never advertises recursion.
 
-After [building the guests](#build-the-guests), run `moon run tools/service-probe.mbtx -- rescue`. It includes the following checks.
+After [building the guests](#build-the-guests), run `moon run tools/run.mbtx -- probe rescue`. It includes the following checks.
 
 - [UDP and TCP](../tests/e2e/rescue-dns.test.mjs) use a private Unix stream. Check the reply source, mixed case, EDNS, the 1,232-byte limit, split and consecutive TCP frames, a third connection and recovery of both occupied slots. Check direct HTTP and UDP while both slots are occupied.
 - [Chrome](../tests/e2e/rescue-name.test.mjs) opens both languages through a loopback proxy restricted to the recovery origin. The [ARM64 client](../apps/network/rescue_http.mbt) resolves the name using only its leased resolver before connecting. It checks the result and sends the name in the HTTP Host header. The host never supplies an address. Verify renewal, a fresh lookup and continued event delivery during a disk scan.
@@ -306,8 +306,8 @@ Check the [Linux launch contract](service-management.md) with the [role matrix a
 ## Automated checks
 
 ```sh
-tools/system-tests.sh --quick
-tools/system-tests.sh
+moon run tools/run.mbtx -- test --quick
+moon run tools/run.mbtx -- test
 ```
 
 The quick run executes the [guest checks](../tests/e2e/guest.test.mjs) and [routing checks](../tests/e2e/routing.test.mjs) concurrently. Only the verification guest uses shorter confirmation windows of 15 seconds for wired settings and 6 seconds for Wi-Fi. The full run executes both suites in sequence with the usual 30-second windows. Each checks image hashes before and after the tests and uses temporary disks.
@@ -358,7 +358,7 @@ The [forwarding test](../tests/e2e/forwarding.test.mjs) starts two [fixed-addres
 After [building the guests](#build-the-guests), run the direct Linux check alone. For the complete U-Boot path, first build the [direct image and firmware](firmware.md#embedded-diagnostics-and-direct-upgrades).
 
 ```sh
-. tools/lib/build-dir.sh
+build_dir=$(moon run tools/host.mbtx -- root)
 export PATH="$build_dir/qemu/bin:$PATH"
 node --test tests/e2e/forwarding.test.mjs
 OPENLEPUS_UBOOT="$build_dir/direct.bin" OPENLEPUS_BOOT_RUNS=20 \
@@ -391,10 +391,10 @@ The existing browser suites start their peers after the wired checkpoint. Their 
 | `dashboard` | Chrome displays fresh subscription data. Cold boots include launching Chrome. Warm boots measure reconnection. |
 | `station-dhcp` | The simulated Wi-Fi station has obtained a lease. Direct Linux verification first exercises a rejected password. |
 
-The router defaults to one vCPU. Set `OPENLEPUS_ROUTER_CPUS` to 1–4 for the [interactive lab](../tools/wired.mbtx) or a system suite. The client and upstream each keep one vCPU. The two partial radio cases always use one and two router vCPUs respectively.
+The router defaults to one vCPU. Set `OPENLEPUS_ROUTER_CPUS` to 1–4 for the [interactive lab](../tools/run.mbtx) or a system suite. The client and upstream each keep one vCPU. The two partial radio cases always use one and two router vCPUs respectively.
 
 ```sh
-OPENLEPUS_ROUTER_CPUS=2 tools/system-tests.sh --quick
+OPENLEPUS_ROUTER_CPUS=2 moon run tools/run.mbtx -- test --quick
 ```
 
 The upstream and wired client start together when routing is ready. The first dashboard sample can precede the wireless lease. Compare the same boot path, vCPU count, trial mode, emulator, runner load and milestone across several runs. Subtract `pid1` from `routing` in each run to separate guest userspace work from kernel startup. For a suspected regression, check init, the listener and routing first, then compare the wired and wireless paths separately. Earlier dashboard timings included waiting for the wireless checks and rejected HTTP requests.

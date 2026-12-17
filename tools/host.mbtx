@@ -1,0 +1,517 @@
+----
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/os_error",
+  "moonbitlang/core/encoding/hex",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+  "moonbitlang/core/test",
+  "openlepus/moonsh@0.4.0" @sh,
+}
+----
+
+///|
+using @sh {type Plan, type Step, type Line, task}
+
+///|
+struct Source {
+  path : String
+  digest : String
+  url : String
+}
+
+///|
+/// Keep staging on the destination filesystem. Finish creating the directory
+/// before delivering cancellation so the caller can always install its defer.
+async fn staging(prefix : String) -> String {
+  guard @env.rand(16) is Some(bytes) else { fail("No random source") }
+  let path = prefix + "." + @hex.encode(bytes)
+  @async.protect_from_cancel(() => @fs.mkdir(path, permission=0o700))
+  path
+}
+
+///|
+async fn Source::verify(self : Source, sh : @sh.Shell, input : String) -> Unit {
+  guard @fs.kind(input) is Regular else {
+    fail("Expected a file at \{self.path}")
+  }
+  let @sh.Text(sum) = sh <+ "sha256sum -z -- \{input}"
+  guard sum.has_prefix(self.digest + "  ") else {
+    // A caller may resolve a relative build directory by prepending its cwd.
+    // Report the actual cache entry, never the private staging file.
+    let path = if input == self.path && input.has_prefix("/") {
+      @fs.realpath(input)
+    } else {
+      self.path
+    }
+    fail("Checksum failed for \{path}")
+  }
+}
+
+///|
+fn Source::download(self : Source, sh : @sh.Shell) -> async () -> Unit {
+  () => {
+    let { path, url, .. } = self
+    if @fs.exists(path) {
+      self.verify(sh, path)
+      return
+    }
+    let stage = staging(path)
+    defer @fs.remove(stage, recursive=true)
+    let temp = stage + "/download"
+    let @sh.Run = sh <+ "curl -gfsSL --retry 3 -o \{temp} -- \{url}"
+    self.verify(sh, temp)
+    @fs.rename(temp, path, replace=false) catch {
+      // Another invocation may have filled the same cache while we downloaded.
+      @os_error.OsError(AlreadyExists, ..) => self.verify(sh, path)
+      e => raise e
+    }
+  }
+}
+
+///|
+/// Validate the whole batch before any worker can write to the cache.
+fn fetch(sh : @sh.Shell, sources : Array[Source]) -> Plan raise {
+  guard !sources.is_empty() else { fail("Expected PATH SHA256 URL") }
+  let seen : Map[String, Bool] = Map([])
+  let steps : Array[Plan] = []
+  for index, source in sources {
+    let { path, digest, url, } = source
+    guard !path.is_empty() else { fail("Expected a cache path") }
+    guard digest.length() == 64 &&
+      digest.iter().all(c => c is ('0'..<='9' | 'a'..<='f')) else {
+      fail("Invalid digest for \{path}")
+    }
+    guard !url.is_empty() else { fail("Expected a download URL") }
+    guard !seen.contains(path) else { fail("Duplicate cache path \{path}") }
+    seen[path] = true
+    steps.push(task("Verify source \{index+1}", source.download(sh)))
+  }
+  @sh.par(steps)
+}
+
+///|
+fn check_host(sh : @sh.Shell) -> async () -> Unit {
+  () => {
+    let Line(host) = sh <+ "uname -sm"
+    guard host == "Linux x86_64" else { fail("Expected Linux x86_64") }
+  }
+}
+
+///|
+/// Keep private libraries out of the host environment. Resolve them relative
+/// to the launcher so moving the whole installation still works.
+fn launcher(sh : @sh.Shell, root : String) -> async () -> Unit {
+  () => {
+    let path = root + "/bin/qemu-system-aarch64"
+    // Test the wrapper in a sibling of bin, at the same depth as its final path.
+    let stage = staging(root + "/bin")
+    defer @fs.remove(stage, recursive=true)
+    let script =
+      #|#!/bin/sh
+      #|root=$(dirname -- "$0")/../usr
+      #|export LD_LIBRARY_PATH="$root/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+      #|exec "$root/bin/qemu-system-aarch64" "$@"
+      #|
+    @fs.write_text(stage + "/qemu", script, permission=0o755)
+    let version = @sh.capture(sh.command(stage + "/qemu", ["--version"]))
+    println(version.trim_end(chars="\n"))
+    guard version.has_prefix("QEMU emulator version 10.0.13 ") else {
+      fail("Unexpected QEMU version")
+    }
+    @fs.rename(stage + "/qemu", path, replace=true)
+  }
+}
+
+///|
+fn qemu(sh : @sh.Shell, root : String, manifest : Array[String]) -> Plan raise {
+  let mirror = @env.get_env_var("DEBIAN_MIRROR")
+    .filter(v => !v.is_empty())
+    .unwrap_or("https://deb.debian.org/debian")
+  let sources : Array[Source] = []
+  let unpack : Array[Plan] = []
+  for index, line in manifest {
+    guard line.split_once("  ") is Some((digest, file)) &&
+      file.rev_split_once("/") is Some((_, name)) &&
+      !name.is_empty() else {
+      fail("Invalid QEMU source on line \{index+1}")
+    }
+    let path = "\{root}/debs/\{name}"
+    sources.push({ path, digest: digest.to_owned(), url: "\{mirror}/\{file}", })
+    let Step(extract) = sh.stage("Unpack package \{index+1}") <+
+      "llvm-ar p \{path} data.tar.xz | tar -xJf - -C \{root} ./usr"
+    unpack.push(extract)
+  }
+  let host = task("Check Linux x86_64", check_host(sh))
+  let Step(prepare) = sh.stage("Create private QEMU directories") <+
+    "mkdir -p -- \{root}/debs \{root}/bin"
+  let install = task("Install and verify QEMU launcher", launcher(sh, root))
+  @sh.seq([host, prepare, fetch(sh, sources), ..unpack, install])
+}
+
+///|
+enum Kernel {
+  Router
+  LepusFS
+  LepusFSDisk
+}
+
+///|
+let linux : String = "linux-6.18"
+
+///|
+const LINUX_VERSION = "6.18.67"
+
+///|
+let patch : String = "patch-" + LINUX_VERSION + ".xz"
+
+///|
+fn unpack_linux(
+  sh : @sh.Shell,
+  cache : String,
+  tree : String,
+) -> async () -> Unit {
+  () => {
+    let src = tree + "/" + linux
+    if @fs.exists(src) {
+      check_linux(sh, src)
+      return
+    }
+    let stage = staging(tree + "/unpack")
+    defer @fs.remove(stage, recursive=true)
+    let @sh.Run = sh <+ "tar -xf \{cache}/\{linux}.tar.xz -C \{stage}"
+    let @sh.Run = sh <+
+      "xz -dc \{cache}/\{patch} | patch --batch --silent --fuzz=0 -p1 -d \{stage}/\{linux}"
+    check_linux(sh, stage + "/" + linux)
+    @fs.rename(stage + "/" + linux, src, replace=false)
+  }
+}
+
+///|
+async fn check_linux(sh : @sh.Shell, src : String) -> Unit {
+  let Line(version) = sh <+ "make -s -C \{src} kernelversion"
+  guard version == LINUX_VERSION else {
+    fail("Unexpected Linux version \{version} in \{src}")
+  }
+}
+
+///|
+/// Kconfig silently drops options with unsatisfied dependencies.
+fn check_config(config : String, out : String) -> async () -> Unit {
+  () => {
+    let actual = @fs.read_lines(out + "/.config")
+    for option in @fs.read_lines(config) {
+      if option.has_prefix("CONFIG_") && !actual.contains(option) {
+        fail("Missing kernel option \{option}")
+      }
+    }
+  }
+}
+
+///|
+fn kernel(
+  sh : @sh.Shell,
+  build : String,
+  mode : Kernel,
+  jobs : Int32,
+) -> Plan raise {
+  let base = "https://cdn.kernel.org/pub/linux/kernel/v6.x"
+  let cache = build + "/kernel/sources"
+  let tree = build +
+    (match mode {
+      Router => "/kernel"
+      LepusFS => "/lepusfs/kernel"
+      LepusFSDisk => "/lepusfs-disk/kernel"
+    })
+  let src = tree + "/" + linux
+  let out = tree + "/out"
+  let Step(directories) = sh.stage("Prepare Linux directories") <+
+    "mkdir -p -- \{cache} \{out}"
+  let sources = fetch(sh, [
+    {
+      path: "\{cache}/\{linux}.tar.xz",
+      digest: "9106a4605da9e31ff17659d958782b815f9591ab308d03b0ee21aad6c7dced4b",
+      url: "\{base}/\{linux}.tar.xz",
+    },
+    {
+      path: "\{cache}/\{patch}",
+      digest: "1dc56099d73a57411cf6e783e88e9da88bb233170c10bd277a74c2d17c08ebe7",
+      url: "\{base}/\{patch}",
+    },
+  ])
+  let unpack = task(
+    "Prepare Linux \{LINUX_VERSION}",
+    unpack_linux(sh, cache, tree),
+  )
+  let prepare = [directories, sources, unpack]
+  let args = [
+    "-s",
+    "-C",
+    src,
+    "ARCH=arm64",
+    "LLVM=1",
+    "O=" + out,
+    "KBUILD_BUILD_USER=openlepus",
+    "KBUILD_BUILD_HOST=virt",
+    "KBUILD_BUILD_TIMESTAMP=2026-01-01 00:00:00 +0000",
+    "KBUILD_BUILD_VERSION=1",
+  ]
+  let base_config = @env.current_dir().unwrap() +
+    "/platform/boards/virt/linux.config"
+  let config = if mode is LepusFSDisk {
+    tree + "/disk.config"
+  } else {
+    base_config
+  }
+  if mode is (LepusFS | LepusFSDisk) {
+    let adapter = "platform/linux/lepusfs"
+    let dst = src + "/lepusfs"
+    let Step(create) = sh.stage("Prepare LepusFS") <+ "mkdir -p -- \{dst}"
+    let Step(rules) = sh.stage("Copy LepusFS build rules") <+
+      "cp \{adapter}/Kbuild \{dst}/"
+    let driver = if mode is LepusFSDisk {
+      let Step(header) = sh.stage("Copy disk header") <+
+        "cp \{adapter}/disk.h \{dst}/"
+      let Step(disk) = sh.stage("Copy disk driver") <+
+        "cp \{adapter}/disk.c \{dst}/vfs.c"
+      let extend_config = task("Extend disk configuration", () => {
+        @fs.write_text(
+          config,
+          @fs.read_text(base_config) + @fs.read_text(adapter + "/disk.config"),
+        )
+      })
+      header + disk + extend_config
+    } else {
+      let Step(vfs) = sh.stage("Copy LepusFS driver") <+
+        "cp \{adapter}/vfs.c \{dst}/"
+      vfs
+    }
+    let Step(reader) = sh.stage("Install reader") <+
+      "cp \{tree}/../core.o \{dst}/core.o_shipped"
+    prepare.append([create, rules, driver, reader])
+    args.push("ARCH_DRIVERS=lepusfs/")
+  }
+  let Step(configure) = sh.stage("Configure Linux") <+
+    "make \{args} KCONFIG_ALLCONFIG=\{config} allnoconfig"
+  let check = task("Check required options", check_config(config, out))
+  let Step(image) = sh.stage("Build ARM64 image") <+
+    "make \{args} -j\{jobs} Image"
+  let report = task("Report ARM64 image", () => {
+    println("Linux ARM64 image: \{out}/arch/arm64/boot/Image")
+  })
+  @sh.seq([..prepare, configure, check, image, report])
+}
+
+///|
+fn jobs(value : String) -> Int32 raise {
+  let n = @string.parse_int(value, radix=10) catch { _ => 0 }
+  guard n > 0 && value.iter().all(c => c is ('0'..<='9')) else {
+    fail("JOBS must be a positive integer")
+  }
+  n
+}
+
+///|
+fn build_root(path : String?) -> String {
+  let dir = path.filter(d => !d.is_empty()).unwrap_or("_build")
+  if dir.has_prefix("/") {
+    dir
+  } else {
+    @env.current_dir().unwrap() + "/" + dir
+  }
+}
+
+///|
+async fn pipeline(
+  sh : @sh.Shell,
+  args : ArrayView[String],
+  limit : Int32,
+) -> Plan {
+  let build = build_root(@env.get_env_var("OPENLEPUS_BUILD_DIR"))
+  match args {
+    ["root"] => task("Report build directory", () => println(build))
+    ["fetch", .. files] => {
+      let sources : Array[Source] = []
+      for i = 0; i < files.length(); i = i + 3 {
+        guard files[i:] is [path, digest, url, ..] else {
+          fail("Expected PATH SHA256 URL")
+        }
+        sources.push({ path, digest, url, })
+      }
+      fetch(sh, sources)
+    }
+    ["qemu"] => qemu(sh, build + "/qemu", @fs.read_lines("tools/qemu.sha256"))
+    ["kernel"] => kernel(sh, build, Router, limit)
+    ["kernel", "--lepusfs"] => kernel(sh, build, LepusFS, limit)
+    ["kernel", "--lepusfs-disk"] => kernel(sh, build, LepusFSDisk, limit)
+    _ =>
+      fail(
+        "Usage: moon run tools/host.mbtx -- [--preview|--mermaid] root | fetch PATH SHA256 URL ... | qemu | kernel [--lepusfs|--lepusfs-disk]",
+      )
+  }
+}
+
+///|
+async fn main {
+  let (mode, args) = match @env.args()[1:] {
+    ["--preview", .. args] => (Some(@sh.Tree), args)
+    ["--mermaid", .. args] => (Some(@sh.Mermaid), args)
+    args => (None, args)
+  }
+  let limit = if args is ["root"] {
+    1
+  } else {
+    jobs(@env.get_env_var("JOBS").unwrap_or("4"))
+  }
+  @sh.script(
+    sh => {
+      let plan = pipeline(sh, args, limit)
+      match mode {
+        Some(format) => println(plan.render(format))
+        None => {
+          let @sh.Run = sh[plan]
+        }
+      }
+    },
+    jobs=limit,
+  ) catch {
+    @sh.ActionFailed(_, cause) => raise cause
+    e => raise e
+  }
+}
+
+///|
+test "build directory resolution also works before the directory exists" {
+  let cwd = @env.current_dir().unwrap()
+  assert_eq(build_root(None), cwd + "/_build")
+  assert_eq(build_root(Some("")), cwd + "/_build")
+  assert_eq(
+    build_root(Some(".local/build | demo")),
+    cwd + "/.local/build | demo",
+  )
+  assert_eq(build_root(Some("/build path")), "/build path")
+}
+
+///|
+async test "batch fetch validates every digest and cache hit before use" {
+  @sh.script(sh => {
+    let dir = @fs.tmpdir(prefix="openlepus-fetch")
+    defer @fs.remove(dir, recursive=true)
+    let path = dir + "/cache | data"
+    let input = dir + "/input"
+    let digest = "f16d05ec6b29248d2c61adb1e9263f78e4f7bace1b955014a2d17872cfe4064d"
+    let url = "file://" + input
+    let args = ["fetch", path, digest, url]
+    for rest in [[path, digest, url], [path + "2", "bad", url], ["incomplete"]] {
+      ignore(@test.expect_error_async(() => pipeline(sh, [..args, ..rest], 2)))
+    }
+    let one = pipeline(sh, args, 1)
+    assert_false(one.preview().contains(dir))
+    assert_false(one.inspect().to_mermaid().contains(dir))
+    @fs.write_text(input, "corrupt")
+    assert_true(
+      @test.expect_error_async(() => one.run()) is @sh.ActionFailed(_, _),
+    )
+    assert_eq(@fs.readdir(dir), ["input"])
+    @fs.write_text(input, "fixture")
+    let two = pipeline(sh, [..args, path + "2", digest, url], 2)
+    @sh.par([two, one]).run(jobs=3)
+    @fs.remove(input)
+    two.run(jobs=1)
+    assert_eq(@fs.read_text(path), "fixture")
+    assert_eq(@fs.read_text(path + "2"), "fixture")
+    @fs.write_text(path, "corrupt")
+    assert_true(
+      @test.expect_error_async(() => one.run()) is @sh.ActionFailed(_, _),
+    )
+    assert_eq(@fs.read_text(path), "corrupt")
+    assert_eq(@fs.readdir(dir, sort=true), ["cache | data", "cache | data2"])
+  })
+}
+
+///|
+async test "cancelling a blocked transfer removes its private stage" {
+  let dir = @fs.tmpdir(prefix="openlepus-interrupt")
+  defer @fs.remove(dir, recursive=true)
+  @sh.script(sh => {
+    let @sh.Run = sh <+ "mkfifo \{dir}/stream"
+    let source = Source::{
+      path: dir + "/cache",
+      digest: "f16d05ec6b29248d2c61adb1e9263f78e4f7bace1b955014a2d17872cfe4064d",
+      url: "file://" + dir + "/stream",
+    }
+    @async.with_timeout(5000, () => {
+      @async.with_task_group(group => {
+        let task = group.spawn(() => fetch(sh, [source]).run())
+        while @fs.readdir(dir).length() == 1 {
+          @async.sleep(5)
+        }
+        task.cancel()
+      })
+    })
+    assert_eq(@fs.readdir(dir), ["stream"])
+  })
+}
+
+///|
+async test "independent downloads precede ordered extraction and configuration" {
+  let digest = "f16d05ec6b29248d2c61adb1e9263f78e4f7bace1b955014a2d17872cfe4064d"
+  @sh.script(sh => {
+    let q = qemu(sh, "private-build", [
+      digest + "  dir/a.deb",
+      digest + "  dir/b.deb",
+    ]).inspect()
+    let first = q.find("Unpack package 1")[0]
+    let second = q.find("Unpack package 2")[0]
+    assert_true(second.requires(first))
+    assert_true(first.requires(q.find("Verify source 2")[0]))
+    assert_false(
+      q.find("Verify source 2")[0].requires(q.find("Verify source 1")[0]),
+    )
+    assert_false(q.to_mermaid().contains("private-build"))
+    for mode in [Router, LepusFS, LepusFSDisk] {
+      let view = kernel(sh, "private-build", mode, 2).inspect()
+      let build = view.find("Build ARM64 image")[0]
+      assert_true(build.requires(view.find("Check required options")[0]))
+      assert_true(build.requires(view.find("Verify source 2")[0]))
+      assert_eq(
+        view.find("Copy disk driver").length(),
+        if mode is LepusFSDisk {
+          1
+        } else {
+          0
+        },
+      )
+      assert_eq(
+        view.find("Install reader").length(),
+        if mode is Router {
+          0
+        } else {
+          1
+        },
+      )
+    }
+  })
+}
+
+///|
+test "both the plan and kernel make use a positive decimal job limit" {
+  assert_eq(jobs("04"), 4)
+  for input in ["", "0", "-1", "1.5", "0x10", "+1", "4294967296"] {
+    ignore(@test.expect_error(() => jobs(input)))
+  }
+}
+
+///|
+async test "kernel configuration requires exact options including the last line" {
+  let dir = @fs.tmpdir(prefix="openlepus-config")
+  defer @fs.remove(dir, recursive=true)
+  let config = dir + "/config"
+  @fs.write_text(config, "# requested options\nCONFIG_EXAMPLE=y\nCONFIG_DISK=y")
+  @fs.write_text(dir + "/.config", "CONFIG_EXAMPLE=y\nCONFIG_DISK=yes\n")
+  let check = check_config(config, dir)
+  ignore(@test.expect_error_async(check))
+  @fs.write_text(dir + "/.config", "CONFIG_DISK=y\nCONFIG_EXAMPLE=y\n")
+  check()
+}

@@ -1,0 +1,541 @@
+----
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/env",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/encoding/utf8",
+  "openlepus/moonsh@0.4.0" @sh,
+  "moonbitlang/core/string",
+}
+----
+
+///|
+using @sh {type Plan, task}
+
+///|
+let build_dir : String = @env.get_env_var("OPENLEPUS_BUILD_DIR")
+  .filter(p => !p.is_empty())
+  .unwrap_or("_build")
+
+///|
+let qemu_bin : String = build_dir + "/qemu/bin"
+
+///|
+fn with_qemu(sh : @sh.Context) -> @sh.Context {
+  sh.env({ "PATH": qemu_bin + ":" + @env.get_env_var("PATH").unwrap_or("") })
+}
+
+///|
+enum Role {
+  Device
+  Router
+  Upstream
+  Client
+}
+
+///|
+fn command(program : String, args : ArrayView[String]) -> @process.Cmd {
+  @process.Cmd(program, args, accepted_exit_code=c => c == 0)
+}
+
+///|
+fn machine(
+  role : Role,
+  dir : String,
+  port : Int32,
+  cpus~ : String = "1",
+) -> @process.Cmd {
+  let router = role is (Router | Device)
+  let (name, links) = match role {
+    Device => ("router", [("wan", "11:01")])
+    Router => ("router", [("wan", "01:01"), ("lan", "02:01")])
+    Client => ("client", [("lan", "02:02")])
+    Upstream => ("upstream", [("wan", "01:02")])
+  }
+  let efi_firmware = if router {
+    @env.get_env_var("OPENLEPUS_EFI")
+  } else {
+    None
+  }
+  let args = [
+    "-machine",
+    if efi_firmware is Some(_) {
+      "virt,accel=tcg,acpi=off"
+    } else {
+      "virt,accel=tcg"
+    },
+    "-cpu",
+    "cortex-a57",
+    "-m",
+    if efi_firmware is Some(_) {
+      "512M"
+    } else {
+      "256M"
+    },
+    "-nodefaults",
+    "-no-user-config",
+    "-display",
+    "none",
+    "-monitor",
+    "none",
+    "-serial",
+    if router {
+      "stdio"
+    } else {
+      "null"
+    },
+    "-device",
+    "virtio-rng-device",
+  ]
+  if efi_firmware is Some(path) {
+    args.append(["-bios", path])
+  } else {
+    args.append([
+      "-kernel",
+      "\{build_dir}/kernel/out/arch/arm64/boot/Image",
+      "-initrd",
+      if role is Device {
+        "\{build_dir}/wired/boot.cpio"
+      } else if router {
+        "\{build_dir}/admin/router.cpio"
+      } else {
+        "\{build_dir}/lab.cpio"
+      },
+      "-append",
+      "quiet console=ttyAMA0 rdinit=/init OPENLEPUS_ROLE=" +
+      name +
+      (if role is Device {
+        " OPENLEPUS_WAN=eth1 OPENLEPUS_LAN=eth0 mac80211_hwsim.radios=0"
+      } else {
+        ""
+      }),
+    ])
+  }
+  let server = if router { "on" } else { "off" }
+  for (name, mac) in links {
+    args.append([
+      "-netdev",
+      "stream,id=\{name},server=\{server},addr.type=unix,addr.path=\{dir}/\{name}",
+      "-device",
+      "virtio-net-device,netdev=\{name},mac=52:54:00:00:\{mac}",
+    ])
+  }
+  if role is Device {
+    // On virt the second MMIO NIC is eth0. Only the LAN has a host link.
+    args.append([
+      "-netdev",
+      "user,id=lan,restrict=on,net=10.42.0.0/24,hostfwd=tcp:127.0.0.1:\{port}-10.42.0.1:443",
+      "-device",
+      "virtio-net-device,netdev=lan,mac=52:54:00:00:12:01",
+    ])
+  }
+  if router {
+    let disk = if role is Device {
+      dir + "/state"
+    } else if efi_firmware is Some(_) {
+      "\{build_dir}/efi/board.img"
+    } else {
+      "\{build_dir}/wired.img"
+    }
+    args.append([
+      "-smp",
+      cpus,
+      "-drive",
+      "file=" + disk + ",format=raw,if=none,id=state",
+      "-device",
+      "virtio-blk-device,drive=state",
+    ])
+  } else if role is Client {
+    args.append([
+      "-netdev",
+      "user,id=host,restrict=on,hostfwd=tcp:127.0.0.1:\{port}-10.0.2.15:443",
+      "-device",
+      "virtio-net-device,netdev=host,mac=52:54:00:00:03:01",
+    ])
+  }
+  command("qemu-system-aarch64", args)
+}
+
+///|
+// All three guests live in one group. Stopping the router stops its peers.
+fn wired(args : ArrayView[String]) -> (async () -> Unit) raise {
+  let device = args.get(1) == Some("--device")
+  let index = if device { 2 } else { 1 }
+  let port = @string.parse_int(args.get(index).unwrap_or("9443"), radix=10)
+  guard args.length() <= index + 1 && port >= 1024 && port <= 65535 else {
+    fail("Usage: moon run tools/run.mbtx -- wired [--device] [port]")
+  }
+  let cpus = match @env.get_env_var("OPENLEPUS_ROUTER_CPUS") {
+    None | Some("") => "1"
+    Some("1" | "2" | "3" | "4" as count) => count
+    _ => fail("OPENLEPUS_ROUTER_CPUS must be 1 to 4")
+  }
+  () => {
+    let dir = @fs.tmpdir(prefix="openlepus-wired")
+    defer @fs.remove(dir, recursive=true)
+    if device {
+      guard @env.get_env_var("OPENLEPUS_EFI") is None &&
+        @env.get_env_var("OPENLEPUS_UBOOT") is None else {
+        fail("The wired device requires direct Linux boot")
+      }
+      guard @fs.exists("\{build_dir}/wired/boot.cpio") else {
+        fail(
+          "Build the wired image with moon run tools/image.mbtx -- lab first",
+        )
+      }
+      command("mkfs.ext4", ["-q", "-F", dir + "/state", "24M"]).run() |> ignore
+      println(
+        "https://127.0.0.1:\{port}/  Private setup card: \{build_dir}/wired/setup.html",
+      )
+      println(
+        "Check the certificate fingerprint on the card. Press Ctrl+C to stop the disposable device.",
+      )
+      machine(Device, dir, port, cpus~).run() |> ignore
+      return
+    }
+    guard @fs.exists("\{build_dir}/admin/router.cpio") &&
+      @fs.exists("\{build_dir}/lab.cpio") else {
+      fail("Build both lab archives first")
+    }
+    if @env.get_env_var("OPENLEPUS_EFI") is Some(path) {
+      guard @fs.exists(path) && @fs.exists("\{build_dir}/efi/board.img") else {
+        fail(
+          "Check EFI firmware path and copy the factory or recovery image to \{build_dir}/efi/board.img",
+        )
+      }
+    } else if !@fs.exists("\{build_dir}/wired.img") {
+      let state = dir + "/state"
+      @process.Cmd::sequence([
+        command("mkfs.ext4", ["-q", "-F", state, "24M"]),
+        command("cp", ["--no-clobber", state, "\{build_dir}/wired.img"]),
+      ]).run()
+      |> ignore
+    }
+    @async.with_task_group(group => {
+      let router = machine(Router, dir, port, cpus~).spawn(group)
+      @async.with_timeout(10000, () => {
+        while !@fs.exists(dir + "/lan") {
+          @async.sleep(100)
+        }
+      })
+      for role in [Role::Upstream, Client] {
+        machine(role, dir, port).spawn(group, no_wait=true) |> ignore
+      }
+      if @env.get_env_var("OPENLEPUS_EFI") is Some(_) {
+        println(
+          "https://127.0.0.1:\{port}/  Use the original private setup card for this board image.",
+        )
+      } else {
+        println(
+          "https://127.0.0.1:\{port}/  Private setup card: \{build_dir}/admin/setup.html",
+        )
+      }
+      println(
+        "Check the certificate fingerprint on the card. Type poweroff to stop.",
+      )
+      router.wait() |> ignore
+    })
+  }
+}
+
+///|
+enum Profile {
+  Web
+  Dhcp
+  Dns
+}
+
+///|
+/// Run serially. These builds share a workspace and the clients consume the images.
+fn profiles(
+  sh : @sh.Context,
+  args : Array[String],
+  profile : Profile,
+) -> Plan raise {
+  let (name, probes, dhcp, dns) = match profile {
+    Web => ("Rescue", ["0", "1"], "0", "0")
+    Dhcp => ("DHCP", ["0"], "1", "0")
+    Dns => ("DNS", ["0"], "1", "1")
+  }
+  let builds : Array[Plan] = []
+  for metrics in ["0", "1"] {
+    for probe in probes {
+      let ctx = sh.env({
+        "OPENLEPUS_RESCUE_METRICS": metrics,
+        "OPENLEPUS_RESCUE_PROBE": probe,
+        "OPENLEPUS_RESCUE_DHCP": dhcp,
+        "OPENLEPUS_RESCUE_DNS": dns,
+      })
+      builds.push(
+        ctx["\{name} probe=\{probe} metrics=\{metrics}"] <+
+          "moon run tools/efi.mbtx -- rescue \{args}",
+      )
+    }
+  }
+  @sh.seq(builds)
+}
+
+///|
+fn suite(target : String) -> Plan raise {
+  let args = match target {
+    "linux" | "rescue" => []
+    "direct" | "recovery" => ["--" + target]
+    _ => fail("Expected linux, rescue, direct or recovery")
+  }
+  let sh = @sh.context().env({ "OPENLEPUS_PROBE_TARGET": target }, unset=[
+    "OPENLEPUS_UBOOT", "OPENLEPUS_EFI", "OPENLEPUS_SERVICES", "OPENLEPUS_RESCUE_DHCP",
+    "OPENLEPUS_RESCUE_DNS",
+  ])
+  let tests = with_qemu(sh)
+  let steps : Array[Plan] = []
+  if target != "linux" {
+    steps.push(profiles(sh, args, Web))
+  }
+  steps.push(
+    tests["Portable service"] <+ "node --test tests/e2e/service-probe.test.mjs",
+  )
+  if target == "rescue" {
+    steps.push(profiles(sh, args, Dhcp))
+    steps.push(tests["DHCP"] <+ "node --test tests/e2e/rescue-dhcp.test.mjs")
+    let dhcp = tests.env({ "OPENLEPUS_SERVICES": "dhcp" })
+    steps.push(
+      dhcp["DHCP leases"] <+
+        "node --test tests/e2e/rescue-lease-recovery.test.mjs",
+    )
+    steps.push(profiles(sh, args, Dns))
+    let native = tests.env({ "OPENLEPUS_SERVICES": "native" })
+    steps.push(
+      native["DNS and leases"] <+
+        "node --test --test-concurrency=1 tests/e2e/rescue-dns.test.mjs tests/e2e/rescue-name.test.mjs tests/e2e/rescue-lease-recovery.test.mjs",
+    )
+  }
+  @sh.seq(steps)
+}
+
+///|
+async test "only standalone Web Rescue builds the DHCP and DNS profiles" {
+  for
+    (target, count) in [
+      ("linux", 0),
+      ("direct", 4),
+      ("recovery", 4),
+      ("rescue", 8),
+    ] {
+    let workflow = suite(target)
+    let plan = workflow.preview()
+    assert_eq(
+      workflow
+      .inspect()
+      .nodes()
+      .filter(n => n.label().contains("probe="))
+      .length(),
+      count,
+    )
+    assert_eq(plan.split("service-probe.test.mjs").count(), 2)
+    assert_eq(plan.contains("rescue-dns.test.mjs"), target == "rescue")
+    assert_false(plan.contains("DHCP probe=1"))
+    assert_false(plan.contains("DNS probe=1"))
+  }
+}
+
+///|
+fn guest_number(value : String, low : Int32, high : Int32) -> Int32? {
+  guard !value.is_empty() && value.iter().all(c => c is ('0'..<='9')) else {
+    return None
+  }
+  let n = @string.parse_int(value, radix=10) catch { _ => return None }
+  if n >= low && n <= high {
+    Some(n)
+  } else {
+    None
+  }
+}
+
+///|
+async fn guest(args : ArrayView[String]) -> Plan {
+  guard args.length() <= 2 &&
+    guest_number(args.get(0).unwrap_or("8787"), 1024, 65535) is Some(port) &&
+    guest_number(args.get(1).unwrap_or("512"), 128, 4096) is Some(ram) else {
+    @stdio.stderr.write(
+      @utf8.encode(
+        "Usage: moon run tools/run.mbtx -- guest [port (1024-65535) [RAM in MiB (128-4096)]]\n",
+      ),
+    )
+    @env.exit(2)
+  }
+  let kernel = build_dir + "/kernel/out/arch/arm64/boot/Image"
+  let archive = build_dir + "/kernel/initramfs.cpio"
+  let ready = task("Check kernel and initramfs", () => {
+    guard @fs.exists(kernel) &&
+      @fs.kind(@fs.realpath(kernel)) is Regular &&
+      @fs.exists(archive) &&
+      @fs.kind(@fs.realpath(archive)) is Regular else {
+      fail("Build the kernel and guest archive first (see docs/testing.md)")
+    }
+    println("Host dashboard  http://127.0.0.1:\{port}/")
+    println("Serial console  status  restart  reboot  poweroff")
+  })
+  let forward = "tcp:127.0.0.1:\{port}-10.0.2.15:\{port}"
+  let cmdline = "console=ttyAMA0 rdinit=/init ip=10.0.2.15:::255.255.255.0::eth0:off OPENLEPUS_PORT=\{port}"
+  let sh = @sh.context()
+  let boot : Plan = sh["Launch isolated guest"] <+
+    "qemu-system-aarch64 -machine virt,accel=tcg -cpu cortex-a57 -m \{ram}M -nodefaults -no-user-config -display none -monitor none -serial stdio -netdev user,id=lan,restrict=on,hostfwd=\{forward} -device virtio-net-device,netdev=lan -device virtio-rng-device -kernel \{kernel} -initrd \{archive} -append \{cmdline}"
+  ready + boot
+}
+
+///|
+fn system_checks(
+  sh : @sh.Context,
+  manifest : String,
+  quick : Bool,
+) -> Plan raise {
+  let verify : Plan = sh["Check guest inputs"] <+ "sha256sum -c \{manifest}"
+  let tests : Plan = if quick {
+    sh["Quick guest and routing trials"] <+
+      "node --test --test-concurrency=2 tests/e2e/guest.test.mjs tests/e2e/routing.test.mjs"
+  } else {
+    @sh.seq([
+      sh["Guest trials"] <+ "node --test tests/e2e/guest.test.mjs",
+      sh["Routing trials"] <+ "node --test tests/e2e/routing.test.mjs",
+    ])
+  }
+  @sh.seq([
+    verify,
+    sh["Forwarding"] <+ "node --test tests/e2e/forwarding.test.mjs",
+    tests,
+    // Check for mutations after the trial, even within the same run.
+    verify.refresh(),
+  ])
+}
+
+///|
+fn system_tests(dir : String, quick : Bool, compare : Bool) -> Plan raise {
+  let mode = if quick { "quick" } else { "full" }
+  let sh = @sh.context().env({ "OPENLEPUS_TEST_MODE": mode }, unset=[
+    "OPENLEPUS_EFI", "OPENLEPUS_UBOOT", "OPENLEPUS_BROWSER_INSTALL",
+  ])
+  // Core looks up the executable on the parent PATH. The PATH override
+  // reaches Node's children, but cannot select the version probe itself.
+  let pinned_qemu = qemu_bin + "/qemu-system-aarch64"
+  let pinned = sh.command(pinned_qemu, ["--version"])
+  let baseline = sh.command("qemu-system-aarch64", ["--version"])
+  let manifest = dir + "/inputs"
+  let record = task("Record guest inputs", () => {
+    guard @fs.can_execute(pinned_qemu) else {
+      fail("Install the pinned emulator with moon run tools/host.mbtx -- qemu")
+    }
+    if compare && @sh.capture(baseline) == @sh.capture(pinned) {
+      fail("Select a different baseline qemu-system-aarch64 on PATH")
+    }
+    let inputs = [
+      "kernel/out/arch/arm64/boot/Image", "kernel/initramfs.cpio", "lab.cpio", "admin/router.cpio",
+      "wired/router.cpio", "wired/identity.cpio", "wired/boot.cpio",
+    ].map(file => build_dir + "/" + file)
+    let hashes = @sh.capture(sh <+ "sha256sum -- \{inputs}")
+    @fs.write_text(manifest, hashes)
+    println(hashes)
+  })
+  fn trial(
+    ctx : @sh.Context,
+    label : String,
+    version : @process.Cmd,
+  ) -> Plan raise {
+    let mut start = 0UL
+    let begin = task("Start " + label, () => start = @env.now())
+    let checks = system_checks(
+      ctx.env({ "OPENLEPUS_TEST_EMULATOR": label }),
+      manifest,
+      quick,
+    )
+    let report = task("Report " + label, () => {
+      let seconds = (@env.now() - start) / 1000UL
+      let summary = "\{label} \{mode} system tests \{seconds} s"
+      println(summary)
+      if @env.get_env_var("GITHUB_STEP_SUMMARY") is Some(path) &&
+        !path.is_empty() {
+        @fs.write_text(path, summary + "\n", append=true)
+      }
+    })
+    begin + @sh.step("Show emulator", version) + checks + report
+  }
+  let checks = trial(with_qemu(sh), "pinned", pinned)
+  // Compare like-for-like timings on the same host, never concurrently.
+  if compare {
+    record + trial(sh, "baseline", baseline) + checks
+  } else {
+    record + checks
+  }
+}
+
+///|
+async fn pipeline(args : ArrayView[String], dir : String) -> Plan {
+  match args {
+    ["demo"] => {
+      let sh = @sh.context()
+      @sh.seq([
+        sh["Build dashboard"] <+
+          "moon build apps/dashboard --target-dir \{build_dir}",
+        sh["Run dashboard demo"] <+
+          "moon run apps/manager --target-dir \{build_dir}",
+      ])
+    }
+    ["guest", .. options] => guest(options)
+    ["wired", ..] => task("Run isolated wired lab", wired(args))
+    ["test"] => system_tests(dir, false, false)
+    ["test", "--quick"] => system_tests(dir, true, false)
+    ["test", "--compare"] => system_tests(dir, false, true)
+    ["probe", target] => suite(target)
+    _ =>
+      fail(
+        "Usage: moon run tools/run.mbtx -- [--preview|--mermaid] demo | guest [port [MiB]] | wired [--device] [port] | test [--quick|--compare] | probe linux|rescue|direct|recovery",
+      )
+  }
+}
+
+///|
+async fn main {
+  let args = match @env.args() {
+    [_, "--preview", .. args] =>
+      return println(pipeline(args, "<tmp>").render(Tree))
+    [_, "--mermaid", .. args] =>
+      return println(pipeline(args, "<tmp>").render(Mermaid))
+    [_, .. args] => args
+    _ => fail("Missing program name")
+  }
+  let testing = args.get(0) == Some("test")
+  let dir = if testing { @fs.tmpdir(prefix="openlepus-checks") } else { "" }
+  defer (if testing { @fs.remove(dir, recursive=true) })
+  pipeline(args, dir).run() catch {
+    @sh.ActionFailed(_, cause) => raise cause
+    e => raise e
+  }
+}
+
+///|
+async test "comparison shares the manifest and serializes timed trials" {
+  let view = system_tests("<tmp>", false, true).inspect()
+  assert_eq(view.find("Record guest inputs").length(), 1)
+  assert_eq(view.find("Check guest inputs").length(), 4)
+  assert_true(
+    view.find("Start pinned")[0].requires(view.find("Report baseline")[0]),
+  )
+}
+
+///|
+test "wired validates the port before launching a lab" {
+  let result = Some(wired(["wired", "--device", "1"])) catch { _ => None }
+  assert_true(result is None)
+}
+
+///|
+async test "system trials verify the same inputs before and after the run" {
+  for quick in [false, true] {
+    let view = system_checks(@sh.context(), "checksums", quick).inspect()
+    let checks = view.find("Check guest inputs")
+    assert_eq(checks.length(), 2)
+    assert_true(checks[1].requires(checks[0]))
+    assert_true(checks[1].requires(view.find("Forwarding")[0]))
+  }
+}

@@ -40,7 +40,7 @@ jobs:
               *) system=true ;;
             esac
             case "$path" in
-              .github/workflows/sha256.yml|platform/uboot/sha256.patch|tests/sha256/*|tools/lib/uboot.sh|tools/rescue.sh|tools/uboot.sha256)
+              .github/workflows/sha256.yml|platform/uboot/sha256.patch|tests/sha256/*|tools/uboot.args|tools/efi.mbtx|tools/uboot.sha256)
                 hashes=true ;;
             esac
           done < "$RUNNER_TEMP/paths"
@@ -67,9 +67,6 @@ jobs:
       - uses: ./.github/actions/setup-moonbit
       - name: Check build scripts and local cache handling
         run: |
-          for tool in tools/*.sh tools/lib/*.sh; do
-            bash -n "$tool"
-          done
           for test in tests/{e2e,service-layouts,service-bench}/*.mjs; do
             node --check "$test"
           done
@@ -88,9 +85,9 @@ jobs:
       - name: Test LLVM and Wasm-GC and summarize MoonBit coverage
         run: |
           moon test apps/manager/internal/artifacts --release --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
-          moon test tools/arm64.mbtx --deny-warn
-          moon test tools/service-probe.mbtx --deny-warn
-          moon test tools/coverage.mbtx --deny-warn
+          for tool in tools/{arm64,coverage,efi,host,image,lepusfs,run}.mbtx; do
+            moon test "$tool" --deny-warn
+          done
           moon run tools/coverage.mbtx -- --ci
       - name: Build services and browser client with their module defaults
         run: |

@@ -75,7 +75,7 @@ The [pinned core library](development.md#moonbit-nightly) includes MoonBit Async
 
 The same core exposes a Linux socket descriptor but its datagram API supplies the peer address without the receiving interface. It does not expose DHCP broadcast selection. Keep device binding, delivery to unconfigured clients and broadcast handling in the Linux DHCP transport. Bind each worker to its intended subnet. The lease engine operates on the request, selected scope, clock and lease store without owning any socket.
 
-The freestanding build uses [lwIP at the pinned revision](../tools/rescue.sh) under a [three-clause BSD license](https://github.com/lwip-tcpip/lwip/blob/77dcd25a72509eb83f72b033d219b1d40cd8eb95/COPYING). A raw UDP callback must copy the peer and bounded payload, free the received packet buffer exactly once and return to the HTTP pump. Keep DHCP state and local DNS independent of Linux Async. An upstream resolver, LAN forwarding and durable leases have no place in the offline profile.
+The freestanding build uses [lwIP at the pinned revision](../tools/efi.mbtx) under a [three-clause BSD license](https://github.com/lwip-tcpip/lwip/blob/77dcd25a72509eb83f72b033d219b1d40cd8eb95/COPYING). A raw UDP callback must copy the peer and bounded payload, free the received packet buffer exactly once and return to the HTTP pump. Keep DHCP state and local DNS independent of Linux Async. An upstream resolver, LAN forwarding and durable leases have no place in the offline profile.
 
 ## Standalone codec probes
 
