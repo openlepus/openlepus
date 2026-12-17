@@ -2,7 +2,7 @@
 
 OpenLepus OS runs a local management service alongside a separate network controller. The [device control plane](control-plane.md) owns trials, observations and targeted repairs. Closing a browser or restarting the manager leaves forwarding active. Pre-boot recovery runs independently of Linux.
 
-The hardware pilot targets a fresh installation on a new development board with blank storage. The design calls for OpenLepus’s own DHCPv4 server and DNS forwarder from first boot. It excludes upgrades to existing deployments, legacy device compatibility, lease migration and fallback to dnsmasq.
+The [standalone wired image](testing.md#standalone-wired-image) and [BPI-R3 emulator](testing.md#boot-from-a-virtual-microsd-card) start the OpenLepus DHCPv4 server and DNS forwarder on first boot. Both use the same device initramfs. It contains both workers and [rejects provider overrides](../services/router/state.mbt). Physical hardware remains unverified.
 
 ## Service integration
 
@@ -12,12 +12,14 @@ Evaluate existing packages before implementing a protocol. Check licenses, depen
 
 ### Service targets
 
-The table describes the current virtual images. Linux still defaults to dnsmasq for LAN DHCP and DNS. The [native services](service-providers.md) run in isolated direct Linux tests. U-Boot embeds Web Rescue, which runs before Linux. The separate [EFI loader](firmware.md#efi-recovery) boots Linux from recovery slot R, so the Linux column applies there.
+Linux and UEFI Web Rescue share [DHCPv4 lease decisions](../libs/model/service/dhcp/) and [DNS parsing and local answers](../libs/model/service/dns/). Each runtime owns its sockets or firmware callbacks, timers and state. The [Linux comparison profiles](service-providers.md) are separate from the wired device image.
+
+U-Boot can run Web Rescue before Linux. The separate [EFI loader](firmware.md#efi-recovery) starts Linux from recovery slot R. The emulated BPI-R3 microSD image currently boots Linux only.
 
 | Service | Linux | UEFI Web Rescue |
 | --- | --- | --- |
 | Startup and supervision | PID 1 starts and reaps children. The network controller reconciles the active configuration. | The application owns callbacks and timers until exit. No child processes. |
-| LAN addresses | One DHCP server per active subnet. The OpenLepus worker can serve the wired LAN and a separate simulated WLAN. | Fixed address by default. The [optional DHCP profile](testing.md#dhcp-in-web-rescue) uses the same engine with four volatile addresses and no gateway. |
+| LAN addresses | One DHCP server per active subnet. The wired device restores its own leases from `/state`. Lab profiles can add a separate simulated WLAN. | Fixed address by default. The [optional DHCP profile](testing.md#dhcp-in-web-rescue) uses the same engine with four volatile addresses and no gateway. |
 | DNS | Local records and upstream forwarding on the wired LAN. Local records only on a separate simulated WLAN. | Direct IP access by default. The [optional resolver](testing.md#dns-in-web-rescue) requires the DHCP profile and answers for `rescue.test` over UDP and TCP without an upstream. |
 | WAN client, routes, filtering and Wi-Fi | Static IPv4 or the BusyBox `udhcpc` client. Linux handles forwarding and packet policy. The simulated station runs only in the lab. | One recovery interface. No WAN, forwarding, radio management or simulated station. |
 | Administration and observation | Local HTTPS dashboard, WebSocket snapshots, network trials and service health. | HTTP diagnostics and server-sent events. No Linux dashboard session or settings trials. |
@@ -41,12 +43,15 @@ The firmware adapter uses the [existing event pump](../platform/efi/rescue/netwo
 
 ## Runtime boundaries
 
-The following table describes the current images. The [Plan D launch contract](service-management.md#plan-d-experiment) keeps the independent init and puts four separate processes on one service ELF under PID 1. Its two extra workers are fixtures. The [six test layouts](../tests/service-layouts/README.md#role-matrix) isolate executable sharing from supervision. Only direct-boot experiments select these layouts.
+The Linux [multi-call binary](service-management.md#shared-service-executable-with-real-lan-dhcp) runs the manager, controller, DHCPv4 server and DNS forwarder as separate processes of `/sbin/lepus`. Each has its own PID and address space. PID 1 supervises the manager and controller, and the controller starts the two LAN workers. The [standalone wired image](service-management.md#current-images) uses the same roles and supervision with separate executables.
+
+The [six test layouts](../tests/service-layouts/README.md#role-matrix) vary packaging and supervision independently. The [Plan D experiment](service-management.md#plan-d-experiment) tests direct PID 1 supervision of all four roles using two synthetic workers.
 
 | Component | Responsibility |
 | --- | --- |
 | [Init](../apps/init/) | Mount kernel filesystems, supervise the dashboard and network processes independently and enforce the system trial deadline on installed images. Only development builds handle serial commands. |
 | [Network controller](../apps/network/) | Own interfaces, forwarding, daemon configuration and persistent network settings. The lab executable also supports upstream and client roles. |
+| [DHCPv4 server](../apps/network/internal/dhcpd/) and [DNS forwarder](../apps/network/internal/dnsd/) | Run as separate Linux workers under the network controller. DHCP persists LAN leases. DNS serves local names and forwards external queries to the configured upstream. |
 | [Manager](../apps/manager/) | Serve local assets, check incoming HTTP requests, translate service outcomes and carry subscriptions over WebSocket. |
 | [Dashboard](../apps/dashboard/) | Render live readings and manage forms, reconnects, transfers and local chart history in Wasm-GC. |
 | [Model](../libs/model/) | Share configuration, validation, public state and media formats. A separate [UI package](../libs/model/ui/) maps those types to display text and elements. |
@@ -56,7 +61,7 @@ The following table describes the current images. The [Plan D launch contract](s
 
 [Init](../apps/init/main.mbt) brings up loopback before launching the network owner and supervising the [Web manager](../apps/manager/guest/) as `/router`. The manager can bind independently of LAN and radio setup. Restarting it tests management recovery. Interrupting the network owner exercises a different failure path. See [what the dashboard can verify](control-plane.md#what-the-dashboard-can-verify).
 
-The [wired device](testing.md#wired-device) starts `/network`. Its [board configuration](../apps/network/board.mbt) assigns the two Ethernet roles explicitly, selects direct boot and reports an absent radio. The lab starts `/lab`, identifies ports by fixture MAC, and supplies the simulated radio, controlled DNS record and radio forwarding rules. Both entry points use the same wired controller. Initial activation, rollback and scoped repairs keep the selected board policy.
+The [standalone wired image](testing.md#standalone-wired-image) starts `/network`. Its [board configuration](../apps/network/board.mbt) assigns the two Ethernet roles explicitly, selects direct boot and reports an absent radio. The lab starts `/lab`, identifies ports by fixture MAC, and supplies the simulated radio, controlled DNS record and radio forwarding rules. Both entry points use the same wired controller. Initial activation, rollback and scoped repairs keep the selected board policy.
 
 The [page builder](../apps/manager/build_pages/) renders [typed HTML, CSS and SVG components](../apps/manager/internal/pages/) on the build host. It emits one page per [supported locale](i18n.md#current-support) for each profile (read-only guest, router and system), one shared stylesheet and a file list for the initramfs. The guest manager selects the profile at startup. The host demo renders its read-only pages once at startup. Neither path embeds device readings or saved settings.
 
@@ -111,7 +116,7 @@ The network overview shows the last minute of [WAN rates](reactivity.md#wan-rate
 
 The isolated lab connects three ARM64 guests. An upstream serves a controlled HTTP origin, the router forwards and translates traffic, and a client obtains an address and DNS through DHCP. The router also hosts two simulated radios. The station runs in its own network namespace.
 
-The [wired adapter](../apps/network/wired.mbt) sets addresses and starts nginx. The [forwarding adapter](../apps/network/forwarding.mbt) manages its own nftables table. The [DHCP and DNS adapter](../apps/network/dns.mbt) currently starts one dnsmasq instance per local subnet by default. The [radio adapter](../apps/network/radio.mbt) manages hostapd and the simulated station. Wired LAN management uses HTTPS. The [reverse proxy](../platform/linux/admin.conf) terminates TLS and passes requests to the loopback manager. Wireless and upstream peers do not receive management access.
+The [wired adapter](../apps/network/wired.mbt) sets addresses and starts nginx. The [forwarding adapter](../apps/network/forwarding.mbt) manages its own nftables table. The [DHCP and DNS adapter](../apps/network/dns.mbt) starts the two OpenLepus workers on the wired device. The lab’s combined reference profile starts one dnsmasq instance per local subnet. The [radio adapter](../apps/network/radio.mbt) manages hostapd and the simulated station. Wired LAN management uses HTTPS. The [reverse proxy](../platform/linux/admin.conf) terminates TLS and passes requests to the loopback manager. Wireless and upstream peers do not receive management access.
 
 The controller keeps confirmed settings on a separate filesystem. The manager passes validated trial requests to the controller. Confirm wired changes at the new management address before the deadline. Wireless and wired trials have independent state. The controller restores unconfirmed changes after 30 seconds, even if the page reloads.
 
@@ -126,8 +131,8 @@ The Linux router currently boots from a writable initramfs. The [wired root expe
 | Owner | Location | Lifetime and recovery |
 | --- | --- | --- |
 | [PID 1](../apps/init/main.mbt) | `/dev`, `/proc`, `/sys` | Mount devtmpfs, proc and sysfs once on the final root. A bootstrap that mounts its own devices must avoid a second mount on the final `/dev`. |
-| [Network controller](../apps/network/board.mbt) | `/state` | Mount ext4 from `/dev/vda` on direct Linux boots and `/dev/vda2` on installed images. Require the expected mount before reading network settings. Preserve confirmed records across reboots. |
-| [MoonBit LAN DHCP worker](service-providers.md#lease-recovery-and-reservations) on direct Linux | `/state/dhcp-lan.v1` and its initialization marker | Hold a descriptor to the mounted volume. Commit bindings, old-address holds and quarantines across restarts. Keep the controller's confirmed reservations in `/state/settings`. |
+| [Network controller](../apps/network/board.mbt) | `/state` | Mount ext4 from `/dev/vda` on direct `virt` boots, `/dev/mmcblk0p8` on the [BPI-R3 microSD image](../apps/network/board.mbt) or `/dev/vda2` on installed images. Require the expected mount before reading network settings. Preserve confirmed records across reboots. |
+| [OpenLepus LAN DHCP worker](service-providers.md#lease-recovery-and-reservations) on Linux | `/state/dhcp-lan.v1` and its initialization marker | Hold a descriptor to the mounted volume. Commit bindings, old-address holds and quarantines across restarts. Keep the controller's confirmed reservations in `/state/settings`. |
 | Network controller on direct U-Boot | `/data` | Mount user data from `/dev/vda1` with `nodev,nosuid,noexec,noatime` after wired startup. The EFI layout uses this partition for boot files instead. |
 | Controller, manager and services | `/run`, `/tmp`, `/var/lib/nginx/tmp` | Keep requests, observations, lease reports, PID files, generated configuration and temporary files in volatile storage. The [WAN resolver list](../apps/network/dns.mbt) lives in `/run/wan.servers`. The [policy adapter](../apps/network/forwarding.mbt) also stages `/rules`, which needs a writable destination on a read-only system. |
 | Image builder and lab fixtures | `/etc` | Provision the [wired identity](../platform/linux/wired-identity.list) separately from the system tree. Preserve file modes and owners. Resolver writes by the simulated station and peers need their own volatile files. |

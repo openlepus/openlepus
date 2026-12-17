@@ -4,9 +4,9 @@ A manager restart must leave the network owner, active settings, trial ticket an
 
 ## Current images
 
-The new board will use the OpenLepus DHCPv4 server and DNS forwarder from first boot. Current development images still default to combined dnsmasq, the reference for [isolated comparisons](testing.md#compare-lan-roles).
+The [standalone wired image](testing.md#standalone-wired-image) and [emulated BPI-R3](testing.md#boot-from-a-virtual-microsd-card) ship four service executables. PID 1 supervises the manager and controller. The controller starts and monitors `lepus-dhcp` and `lepus-dns`. The [comparison lab](testing.md#compare-lan-roles) defaults to combined dnsmasq.
 
-The ordinary wired image runs an independent `/init`, `/network` and `/router`. The network lab uses `/lab` for the controller. PID 1 supervises the network owner and manager separately and reaps adopted children. The controller reconciles the [LAN services](service-providers.md). The board determines which ports exist. The manager serves the dashboard and forwards admitted requests.
+The device runs `/init` as PID 1, `/network` as the controller and `/router` as the manager. The network lab uses `/lab` for the controller. PID 1 reaps adopted children. The controller reconciles the [LAN services](service-providers.md). The board determines which ports exist. The manager serves the dashboard and forwards admitted requests.
 
 [Pre-boot Web Rescue](architecture.md#service-targets) owns its own event pump. It can use a portable service core with explicit time, state and transport capabilities even if Linux cannot boot. Keep process roles, Unix sockets, child retry policy and the dashboard out of that build. A Linux recovery slot follows the Linux rules.
 
@@ -25,7 +25,7 @@ The [DHCP](service-providers.md#moonbit-lan-dhcp) and [DNS](service-providers.md
 
 ## Plan D experiment
 
-The target keeps a small, separately executable `/init`. Four foreground processes map the same service executable, each with a different role, PID and address space. PID 1 supervises all four. The [role matrix](../tests/service-layouts/README.md#role-matrix) varies the executable map and the parent of the two workers independently. Only `single-init` selects both parts of Plan D. All six experiments use the same real management and networking workload. **DHCP and DNS roles are synthetic** and only advance private counters. They never own a listener, publish health, allocate an address or write a lease.
+Plan D tests direct supervision by a separate `/init` (PID 1). Four foreground processes map the same service executable, each with a different role, PID and address space. The [role matrix](../tests/service-layouts/README.md#role-matrix) varies the executable map and the parent of the two workers independently. Only `single-init` selects both parts of Plan D. All six experiments use the same real management and networking workload. **DHCP and DNS roles are synthetic** and only advance private counters. They never own a listener, publish health, allocate an address or write a lease.
 
 ### Launch contract
 

@@ -13,9 +13,9 @@
 
 # OpenLepus OS
 
-OpenLepus 是一款通过浏览器管理的开源家用路由器操作系统。使用 U-Boot 镜像时，即使 Linux 无法启动，仍可访问 **[Web Rescue](#web-rescue)** 诊断与恢复页面。
+OpenLepus 是一款开源家用路由器操作系统。即使 WAN 断网，电脑接入有线局域网后也能自动获取 IP 地址，通过浏览器管理路由器。
 
-实机验证计划使用新购开发板，在空白存储介质上首次烧录 OpenLepus。OpenLepus 的 DHCP 服务会在重启后恢复自身保存的租约。此次验证不涉及存量设备升级或从其他 DHCP 服务导入租约。
+OpenLepus 自研了 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两个服务负责分配地址、解析本地域名和向上游转发查询。启用可选网络服务后，即使 Linux 无法启动，[UEFI Web Rescue](#web-rescue) 也能复用同一套协议代码，为直连电脑分配临时地址并解析 `rescue.test`。
 
 > [!WARNING]
 > **原型仅在 ARM64 虚拟路由器上验证。** 实验使用受控上游和模拟 Wi-Fi，尚未验证实机和公网接入。请仅使用可丢弃的虚拟磁盘，切勿刷入实体路由器。
@@ -26,7 +26,7 @@ OpenLepus 是一款通过浏览器管理的开源家用路由器操作系统。�
 
 - [只读演示](docs/development.md#read-only-demo)仅显示主机运行时间和内存用量。
 - [BPI-R3 模拟器](docs/testing.md#build-the-bpi-r3-emulator)通过 MT7986 启动固件从虚拟 microSD（TF）卡启动系统，经 MT7531 交换机验证有线管理、DHCP 和 DNS。
-- [纯有线设备](docs/testing.md#wired-device)仅启动一台虚拟路由器，无需上游或模拟 Wi-Fi。可通过 HTTPS 登录本地管理页并试用新配置。
+- [独立有线镜像](docs/testing.md#standalone-wired-image)在 QEMU `virt` 上验证内置的 DHCPv4 和 DNS 服务。[有线交互实验](docs/testing.md#wired-device)使用单独的对照镜像，可通过 HTTPS 登录管理页并试用新配置。
 - [三虚拟机实验环境](docs/testing.md#open-a-session)提供受控上游、DHCP 客户端和模拟 Wi-Fi，可查看流量并验证超时回退。
 - [固件与救援测试](docs/firmware.md#reproduce-the-tests)验证 Web Rescue、签名更新和启动回退。救援页使用 HTTP，仅限在隔离的虚拟网络中访问。
 
@@ -42,35 +42,39 @@ OpenLepus 是一款通过浏览器管理的开源家用路由器操作系统。�
 
 ## 运行环境
 
-![OpenLepus 目标架构。浏览器可访问 Linux 管理页或启动前的 UEFI Web Rescue。Linux 用户态的控制面和网络服务层共用一个可执行文件，由 PID 1 分别监督各进程。底层为 Linux 内核、启动固件和 ARM64 虚拟硬件。](docs/diagrams/architecture-zh-CN.svg)
+![OpenLepus 分层架构。Linux 控制面管理 DHCPv4 服务器和 DNS 转发器。UEFI Web Rescue 独立运行，可复用同一套协议代码，提供临时租约和本地 DNS 解析。](docs/diagrams/architecture-zh-CN.svg)
 
 ### Linux 用户态服务
 
-Linux 用户态服务的[目标架构](docs/architecture.md#runtime-boundaries)采用 **multi-call binary**。控制面和网络服务层共用一个可执行文件，启动参数决定进程的角色。例如，`/sbin/lepus network` 启动网络控制器，`/sbin/lepus manager` 启动 Web 管理服务。
+Linux 用户态采用 **[multi-call binary](docs/service-management.md#shared-service-executable-with-real-lan-dhcp)** 架构。四个进程共用同一个可执行文件 `/sbin/lepus`，通过启动参数 `manager`、`network`、`dhcp` 或 `dns` 选择各自的角色。
 
-- **路由器控制面**　Web 管理服务提供管理页并处理系统更新。网络控制器负责应用配置、协调服务和管理回退期限。
-- **网络服务层**　DHCPv4 服务器向局域网客户端分配地址。DNS 转发器解析本地域名，将其他查询发往上游。支持 Wi-Fi 的镜像还可按需编入接入点（AP）和无线站点（STA）角色。
+- **控制面**　PID 1 分别监督 Web 管理服务和网络控制器。Web 管理服务提供管理页面，网络控制器负责应用网络配置、启动并监控局域网服务。
+- **网络服务层**　DHCPv4 服务器在重启后恢复已保存的租约。即使上游不可用，DNS 转发器也能根据租约解析本地域名。WAN 侧的 DHCP 客户端由独立的 BusyBox `udhcpc` 提供。
 
-在目标架构中，独立的 `/init`（PID 1）直接监督这四个进程。当前的 [ARM64 进程监督实验](docs/service-management.md#plan-d-experiment)使用模拟的 DHCP 和 DNS 进程。在[运行真实服务的 multi-call binary 实验](docs/service-management.md#shared-service-executable-with-real-lan-dhcp)中，这两个进程由网络控制器监督。重启 Web 管理服务时，网络转发继续运行，控制器也会按原定期限回退未经确认的配置。
-
-[独立有线镜像](docs/testing.md#standalone-wired-image)把四个服务分别打包为独立的可执行文件。首次启动时，OpenLepus 就会运行自研的 DHCPv4 服务器和 DNS Forwarder。WAN 使用 DHCP 时由 BusyBox `udhcpc` 获取地址。[对照实验](docs/service-providers.md)保留 dnsmasq 作为参考，独立镜像中没有 dnsmasq 回退路径。
+[独立有线镜像](docs/testing.md#standalone-wired-image)和 [BPI-R3 模拟镜像](docs/testing.md#boot-from-a-virtual-microsd-card)将相同的四个角色[分别打包](docs/service-management.md#current-images)。两种镜像首次启动时就会运行自研的 DHCPv4 服务器和 DNS 转发器，不会回退到 dnsmasq。[对照实验](docs/service-providers.md)保留 dnsmasq 作为参考。
 
 ### Web Rescue
 
-Web Rescue 是 U-Boot 固件内置的 UEFI 应用，在 Linux 启动前独立提供 HTTP 服务。即使设备没有系统盘，也能通过浏览器访问救援页面。另一条启动路径使用 [EFI 加载器](docs/firmware.md#efi-recovery)，需要恢复时从 R 槽启动 Linux 恢复系统。
+Web Rescue 是 [U-Boot 救援固件](docs/firmware.md#offline-installation-and-browser-repair)内置的 UEFI 应用，在 Linux 启动前通过 HTTP 提供本地救援页面。即使系统盘不可用，也能访问该页面。默认构建使用固定 IP 地址，仅提供只读诊断。
 
-默认的 Web Rescue 仅提供**只读诊断**，可识别系统盘缺失、读取失败或安装中断等情况。若已为设备配置[救援固件](docs/firmware.md#offline-installation-and-browser-repair)，还可凭设备授权码上传已签名的系统包。
+在隔离的救援网络中，启用 [DHCPv4](docs/testing.md#dhcp-in-web-rescue) 的固件最多可分配四个短期租约，仅保存在内存中。同时启用[本地 DNS](docs/testing.md#dns-in-web-rescue) 后，客户端可以通过 `http://rescue.test/` 打开救援页面。Web Rescue 不读取 Linux 保存的租约，也不向上游转发 DNS 查询。
+
+若已为设备配置救援固件，还可凭设备授权码上传已签名的系统包。
 
 - **系统安装**　在受支持的空白磁盘上安装 OpenLepus。若安装中断，可使用同一份系统包继续安装。
 - **系统恢复**　将镜像写入备用系统槽，保留设备标识和原有设置。
 
+当前 BPI-R3 模拟镜像从 TF 卡启动 Linux，尚未集成 Web Rescue。另一条启动路径使用 [EFI 加载器](docs/firmware.md#efi-recovery)，从 R 槽启动 Linux 恢复系统。
+
 ### 设备控制面
 
-[控制面](docs/control-plane.md)运行在路由器上，负责应用配置、协调网络服务，并向管理页发布[设备状态](libs/model/protocol.mbt)。它持续比对期望状态与实际状态，按需恢复异常服务，并自动回退未在期限内确认的变更。
+[控制面](docs/control-plane.md)运行在路由器上，负责应用配置、协调网络服务，并向管理页发布[设备状态](libs/model/protocol.mbt)。即使 Web 管理服务重启，网络转发也会继续，配置确认期限保持不变。网络控制器持续比对期望状态与实际状态，按需恢复异常服务，并自动回退未在期限内确认的变更。
 
 ## 同构设计
 
 OpenLepus 将数据模型和业务规则与平台接口分离，供浏览器、Linux 服务和 UEFI 应用复用。
+
+**DHCPv4 和 DNS**　Linux 服务进程与 Web Rescue 共用 [DHCPv4 租约管理逻辑](libs/model/service/dhcp/)和 [DNS 报文处理逻辑](libs/model/service/dns/)。Linux 使用套接字和持久化存储，UEFI 应用在自己的[事件循环](docs/architecture.md#service-targets)中处理网络报文和定时器。
 
 **网络配置校验**　浏览器与设备控制面共用[配置模型和校验规则](libs/model/settings.mbt)。浏览器在提交前检测 LAN 地址与 DHCP 地址池的冲突。控制面在应用配置前执行相同的校验，并检查现有 DHCP 租约是否已占用该地址。
 
@@ -84,7 +88,7 @@ OpenLepus 将数据模型和业务规则与平台接口分离，供浏览器、L
 - **[IPv4 设置](docs/control-plane.md#wired-ipv4-changes)（虚拟路由器）** 配置 LAN 子网和地址池。WAN 可使用静态配置，或[通过 DHCP 获取地址、网关和 DNS 服务器](docs/control-plane.md#wan-leases)。WAN 租约到期后仍能通过有线局域网管理设备。
 - **[首次设置](docs/testing.md#first-setup)（虚拟路由器）** 使用随设备提供的设置卡在本地登录，无需连接互联网。试用新的 LAN 地址后，重新连接并确认保存。超时未确认，设备会自动恢复原地址。
 - **[故障诊断](docs/firmware.md#diagnose-a-router-and-regain-access)（虚拟路由器）** 查看上行链路、DNS、服务和存储的检查结果与采样时间。在已安装系统的设备上确认重启，等待管理页验证设备重新上线。
-- **实机验证（规划中）** 在一款参考设备上先验证[有线管理](https://github.com/openlepus/openlepus/issues/13)和[系统恢复](https://github.com/openlepus/openlepus/issues/14)，再启用更新。单独验证 [Wi-Fi](https://github.com/openlepus/openlepus/issues/15)，公布[性能和恢复时间](https://github.com/openlepus/openlepus/issues/19)。
+- **实机验证（规划中）** 在 Banana Pi BPI-R3 上先验证[有线管理](https://github.com/openlepus/openlepus/issues/13)和[系统恢复](https://github.com/openlepus/openlepus/issues/14)，再启用更新。单独验证 [Wi-Fi](https://github.com/openlepus/openlepus/issues/15)，公布[性能和恢复时间](https://github.com/openlepus/openlepus/issues/19)。
 - **可视化网络配置（规划中）** 支持在网络拓扑图中编辑 LAN 地址和 DHCP 地址池。变更预演将标示受影响的接口和服务，并评估管理连接中断的风险。
 
 ## 参与开发

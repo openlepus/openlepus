@@ -1,6 +1,6 @@
 # DHCPv4 and DNS provider review
 
-OpenLepus targets new boards with its own LAN DHCPv4 server and DNS forwarder. Linux development images still default to combined dnsmasq 2.91-r1, the reference for isolated comparisons. Hardware qualification remains open. Web Rescue keeps its fixed address. Its optional local DNS profile requires the recovery DHCP service.
+The [standalone wired image](testing.md#standalone-wired-image) starts the OpenLepus LAN DHCPv4 server and DNS forwarder. The isolated comparisons below use combined dnsmasq 2.91-r1 as a reference. Hardware qualification remains open. Web Rescue keeps its fixed address. Its optional local DNS profile requires the recovery DHCP service.
 
 | Role | Observed behavior | Remaining limitations |
 | --- | --- | --- |

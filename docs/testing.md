@@ -145,6 +145,8 @@ An isolated Ethernet client obtains a lease and resolves its local name. A secon
 
 ## Wired device
 
+The interactive `wired --device` command boots the [wired lab archive](../tools/run.mbtx) at `wired/boot.cpio` with dnsmasq. To exercise the OpenLepus DHCPv4 server and DNS forwarder together, use the [standalone wired image](#standalone-wired-image) at `device/boot.cpio` or the [BPI-R3 emulator](#build-the-bpi-r3-emulator).
+
 After [building the guests](#build-the-guests), start one ARM64 guest with a disposable settings disk. Leave `OPENLEPUS_EFI` and `OPENLEPUS_UBOOT` unset.
 
 ```sh

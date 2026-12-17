@@ -1,8 +1,8 @@
 # Linux network service providers
 
-OpenLepus targets newly flashed boards. The LAN will use the project's own DHCPv4 server and DNS forwarder from first boot. The plan reserves dnsmasq for lab comparisons.
+The [standalone wired device](testing.md#standalone-wired-image) and [emulated BPI-R3](testing.md#boot-from-a-virtual-microsd-card) use the OpenLepus DHCPv4 server and DNS forwarder from first boot. Their initramfs contains no dnsmasq and accepts no profile override.
 
-Current Linux development images still default to one dnsmasq instance per active LAN subnet. The profiles below select LAN services for [isolated direct Linux tests](testing.md#compare-lan-roles). In every profile, [WAN DHCP](control-plane.md#wan-leases) uses BusyBox `udhcpc`.
+The profiles below apply only to [isolated Linux comparisons](testing.md#compare-lan-roles). The comparison lab defaults to one dnsmasq instance per active LAN subnet. In every profile, [WAN DHCP](control-plane.md#wan-leases) uses BusyBox `udhcpc`.
 
 | `OPENLEPUS_SERVICES` | Wired DHCP | Wired DNS | Simulated radio |
 | --- | --- | --- | --- |
@@ -14,7 +14,7 @@ Current Linux development images still default to one dnsmasq instance per activ
 
 The `combined` profile starts one wired dnsmasq process. Bringing up the simulated radio adds another for its own interface, lease file and local records. In `split`, two processes on each subnet run the same executable with different options. One disables DNS with `--port=0` and owns the lease file. The other has no DHCP range. This separates the cost of a second process from the cost of changing a provider. A test can also stop one role while a client checks that the other still works.
 
-The last three profiles are experiments. The [shared wired image](service-management.md#shared-service-executable-with-real-lan-dhcp) runs three or four roles from one executable. For a matched process comparison the tests append standalone worker archives only to disposable direct-boot routers. The public wired root and installed firmware omit these workers. The six synthetic [launch layout controls](service-management.md#plan-d-experiment) use combined dnsmasq.
+The last three profiles are experiments. The [shared wired image](service-management.md#shared-service-executable-with-real-lan-dhcp) runs three or four roles from one executable. For a matched process comparison the tests append standalone worker archives only to disposable direct-boot routers. The reference and installed test images omit the standalone workers. The six synthetic [launch layout controls](service-management.md#plan-d-experiment) use combined dnsmasq.
 
 ## What a role owns
 
