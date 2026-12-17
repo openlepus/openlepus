@@ -7,6 +7,7 @@ pub struct Actions {
   wired : TrialView
   wireless : TrialView
   install : Bool
+  restart : String?
   reset : Bool
   accept : Bool
 }
@@ -16,6 +17,7 @@ let waiting : Actions = {
   wired: Waiting,
   wireless: Waiting,
   install: false,
+  restart: None,
   reset: false,
   accept: false,
 }
@@ -88,6 +90,21 @@ pub fn actions(values : @model.Values?, uploading~ : Bool = false) -> Actions {
       Waiting
     },
     install: ready && net.wireless is Some({ deadline: 0, .. }),
+    restart: if ready &&
+      net.storage is Some(_) &&
+      (
+        net.wireless is Some({ deadline: 0, .. }) ||
+        (
+          net.wireless is None &&
+          net.evidence is Some(clock) &&
+          clock.radio_state(net.controller, net.wireless_request, now).0 ==
+          Absent
+        )
+      ) {
+      net.boot_session
+    } else {
+      None
+    },
     reset: ready,
     accept: system && net.trial && now < @model.SYSTEM_TRIAL_SECONDS.to_uint64(),
   }

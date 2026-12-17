@@ -1,7 +1,20 @@
 ///|
 fn bind_update() -> Unit {
-  on_click(Toggle(System), () => toggle_editor(System))
-  on_click(ShowReset, () => attr(ResetForm, "data-state", "open"))
+  bind_restart()
+  if has(OpenSystem) {
+    on_click(OpenSystem, () => {
+      set_editor(System, true)
+      focus(@ui.Element::Panel(System).id())
+    })
+  }
+  on_click(Toggle(System), () => {
+    close_restart()
+    toggle_editor(System)
+  })
+  on_click(ShowReset, () => {
+    close_restart()
+    attr(ResetForm, "data-state", "open")
+  })
   on_click(CancelReset, () => {
     set_value(ResetText, "")
     attr(ResetForm, "data-state", "closed")

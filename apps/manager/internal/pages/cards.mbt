@@ -5,6 +5,7 @@ fn Profile::supports(self : Profile, card : @ui.Card) -> Bool {
   match card {
     Throughput
     | Interface(_)
+    | Diagnostics
     | Dns
     | Clients
     | Radio
@@ -34,6 +35,8 @@ fn Dashboard::render_card(self : Dashboard, card : @ui.Card) -> Html {
   match card {
     Throughput => traffic_section(lang)
     Interface(port) => interface_card(lang, port, inline_probe=!self.router)
+    Diagnostics =>
+      diagnostics_card(lang, system=self.cards.contains(Settings(System)))
     Dns => dns_card(lang)
     Clients => clients_card(lang)
     Radio => wireless_card(lang, summary=true, editor=self.router)
@@ -58,7 +61,7 @@ fn Dashboard::content(self : Dashboard) -> Html {
   let resources = []
   for card in self.cards {
     match card {
-      Throughput | Interface(Wan) | Dns | Clients =>
+      Throughput | Interface(Wan) | Diagnostics | Dns | Clients =>
         network.push(self.render_card(card))
       Interface(Lan) => {
         network.push(self.render_card(card))

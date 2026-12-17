@@ -12,6 +12,7 @@ test "capabilities select semantic cards before styling or translation" {
             Throughput,
             Interface(Wan),
             Interface(Lan),
+            Diagnostics,
             Dns,
             Clients,
             Radio,
@@ -22,9 +23,9 @@ test "capabilities select semantic cards before styling or translation" {
         )
         if profile is System {
           assert_true(cards is [.., Settings(System), Device, Memory, Trend])
-          assert_eq(cards.length(), 12)
+          assert_eq(cards.length(), 13)
         } else {
-          assert_eq(cards.length(), 11)
+          assert_eq(cards.length(), 12)
         }
       }
     }
@@ -51,6 +52,27 @@ test "task pages assemble reusable components without implicit siblings" {
         let id = other.anchor().id()
         assert_eq(html.contains(" id=\"" + id + "\""), other == card)
       }
+    }
+  }
+}
+
+///|
+test "diagnostics work by themselves and restart requires an installed system" {
+  for lang in [@ui.ZhCN, @ui.En] {
+    let diagnostics = Profile::System.html(lang~, cards=[Diagnostics])
+    for check in @ui.diagnostics() {
+      assert_true(
+        diagnostics.contains(@ui.Element::DiagnosticResult(check).id()),
+      )
+      assert_true(diagnostics.contains(@ui.Element::DiagnosticAge(check).id()))
+    }
+    assert_false(diagnostics.contains("id=\"open-system\""))
+    let system = Profile::System.html(lang~)
+    assert_true(system.contains("id=\"open-system\""))
+    assert_true(system.contains(lang.text(RescueGuide)))
+    for id in ["show-restart", "do-restart", "cancel-restart", "restart-result"] {
+      assert_true(system.contains("id=\"\{id}\""))
+      assert_false(Profile::Router.html(lang~).contains("id=\"\{id}\""))
     }
   }
 }

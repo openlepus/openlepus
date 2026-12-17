@@ -129,7 +129,9 @@ The [main loop](../apps/network/router.mbt) records progress at startup and on b
 
 The record expires when its age reaches **10 whole seconds** on the device clock. A wired activation has an eight-second budget plus a 400 ms response drain. Two checkpoints bracket the wired checks. Their two-second budgets overlap. Scheduling and cancellation can add time. Radio work can take 25 seconds in a separate task. Neither that task nor the gateway probe can renew the main loop's evidence. A blocked rollback can therefore leave the dashboard read-only until the loop progresses again.
 
-The [write gate](../services/router/gate.mbt) checks the owner on the device for network changes and confirmations, system updates, system confirmation and factory reset. An unavailable owner yields HTTP 503 with code `controller_unavailable` before the request is queued. An upload also requires fresh evidence before selecting the next boot slot. A trial keeps its original deadline. At expiry the browser waits for the owner's result and the device refuses late confirmation.
+The [write gate](../services/router/gate.mbt) checks the owner on the device for network changes and confirmations, system updates, system confirmation, restart and factory reset. An unavailable owner yields HTTP 503 with code `controller_unavailable` before the request is queued. An upload also requires fresh evidence before selecting the next boot slot. A trial keeps its original deadline. At expiry the browser waits for the owner's result and the device refuses late confirmation.
+
+For [device restart](firmware.md#diagnose-a-router-and-regain-access), PID 1 generates a random public tag once per installed boot. The manager rejects requests for any previous tag and blocks restart during a trial or write. Every replacement manager inherits the same tag. Pages verify a different tag only on a fresh controller reading and never send a restart on reconnect. The tag grants no access.
 
 ## Publication and reconnect
 

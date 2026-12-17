@@ -45,6 +45,22 @@ The [pinned U-Boot](../tools/uboot.sha256) enables ARMv8 crypto but routes `hash
 
 Use the [forwarding test](testing.md#first-forwarded-round-trip) for end-to-end timing. Add the two read-to-verified intervals **within each boot** before computing percentiles. The [ARM64 boot hashes workflow](../.github/workflows/sha256.yml) isolates computation by running each [test binary](../tests/sha256/measure.c) natively and under QEMU user mode on the same ARM64 runner. It checks synthetic inputs against OpenSSL outside the timed region. This comparison excludes storage and firmware startup. The emulation ratio depends on the host, emulator and implementation. Measure a physical board separately.
 
+## Diagnose a router and regain access
+
+Open **Network diagnostics** below the WAN readings. The heading flags current faults even when collapsed. The advice changes as the router recovers, leaving open panels and drafts in place. Each row shows the age of the device observation. An expired result or an unknown time leaves the check unverified. A gateway reply verifies the next hop only. If local DNS works but upstream queries fail, check the WAN address and resolver in wired settings, then retry a lookup from a client. With no recent upstream query the result can remain unknown. Service checks report readiness. Settings storage reports the latest save or recovery state without writing to the disk.
+
+On an installed system, select **Show update and restart options** to open **System update** on this page. Finish pending network and system trials first and wait for writes to complete. Select **Restart device** and review the interruption before choosing **Confirm restart**. Saved settings survive.
+
+Leave the page open. The dashboard reports the request and waits for the device to reconnect. It verifies a new boot from a fresh controller snapshot. A lost connection or a restarted Web manager alone cannot confirm it. Other open pages report the new boot independently. If the result times out, check the wired connection before taking another action. The browser never repeats the command on reconnect.
+
+If the dashboard stays offline, check the wired connection and the last confirmed LAN address. An unconfirmed trial may have rolled back. On the direct U-Boot image, firmware starts **Web Rescue** automatically if it cannot load a valid system. A manager outage alone does not start Rescue.
+
+1. Use the isolated recovery link. On the virtual board, set the directly attached client to `10.0.2.20/24` and open `http://10.0.2.15/` in the browser. In the emulated lab, use the supplied loopback port for that page. Keep this HTTP link isolated and never enter the dashboard password there.
+2. Read the disk diagnosis. Default firmware is read-only. On [provisioned recovery firmware](#offline-installation-and-browser-repair), use the separate device approval code and a signed system package to repair a supported disk. Repair preserves settings and identity.
+3. After Linux returns, reconnect at the saved HTTPS address and check the active system and network readings. Confirm any system trial before the deadline.
+
+The [EFI loader](#efi-recovery) uses Linux recovery slot R. The fixed pre-boot Web Rescue address applies to the U-Boot path.
+
 ## Reproduce the tests
 
 Build the [guests and lab](testing.md#build-the-guests) first. Use the [system workflow](../.github/workflows/guest.yml) for the Ubuntu dependency list. U-Boot and the [boot hash comparison](../.github/workflows/sha256.yml) share the [Clang and LLVM build settings](../tools/uboot.args). Clang uses its integrated assembler and LLD links the firmware. The [linker script patch](../platform/uboot/llvm.patch) keeps BSS clear of the relocated U-Boot code.

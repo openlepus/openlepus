@@ -6,38 +6,62 @@ fn update_card(lang : @ui.Locale) -> Html {
       editor_toggle(lang, System, lang.text(Update)),
     ]),
     el(Span, attrs=[Id(Release)], [Text(lang.text(VersionLoading))]),
-    el(Div, attrs=[Id(Panel(System)), Class("editor")], [
-      el(Span, attrs=[Id(UpdateHint)], [Text(lang.text(UpdateInfo))]),
-      image_picker(lang),
-      div("actions", [
-        el(Button, attrs=[Id(Firmware(Install)), Type("button"), Disabled], [
-          Text(lang.text(Install)),
-        ]),
-        el(Button, attrs=[Id(Accept), Type("button"), Disabled], [
-          Text(lang.text(Accept)),
-        ]),
-      ]),
-      div("actions", [
-        el(Button, attrs=[Id(ShowReset), Type("button"), Disabled], [
-          Text(lang.text(Reset)),
-        ]),
-        el(Span, attrs=[Id(Firmware(UpdateResult)), Role("status")], []),
-      ]),
-      el(Div, attrs=[Id(ResetForm), Class("editor")], [
-        el(Label, [
-          Text(lang.text(ResetInfo)),
-          Void(Input, [Id(ResetText), Type("text")]),
+    el(Span, attrs=[Id(RestartResult), Role("status")], []),
+    el(
+      Div,
+      attrs=[
+        Id(Panel(System)),
+        Class("editor"),
+        Tabindex(-1),
+        AriaLabelledby([EditorTitle(System)]),
+      ],
+      [
+        el(Span, attrs=[Id(UpdateHint)], [Text(lang.text(UpdateInfo))]),
+        image_picker(lang),
+        div("actions", [
+          el(Button, attrs=[Id(Firmware(Install)), Type("button"), Disabled], [
+            Text(lang.text(Install)),
+          ]),
+          el(Button, attrs=[Id(Accept), Type("button"), Disabled], [
+            Text(lang.text(Accept)),
+          ]),
         ]),
         div("actions", [
-          el(Button, attrs=[Id(DoReset), Type("button"), Disabled], [
-            Text(lang.text(Erase)),
+          el(Button, attrs=[Id(ShowRestart), Type("button"), Disabled], [
+            Text(lang.text(RestartAction)),
           ]),
-          el(Button, attrs=[Id(CancelReset), Type("button")], [
-            Text(lang.text(Cancel)),
+          el(Button, attrs=[Id(ShowReset), Type("button"), Disabled], [
+            Text(lang.text(Reset)),
+          ]),
+          el(Span, attrs=[Id(Firmware(UpdateResult)), Role("status")], []),
+        ]),
+        el(Div, attrs=[Id(RestartForm), Class("editor")], [
+          el(P, [Text(lang.text(RestartInfo))]),
+          div("actions", [
+            el(Button, attrs=[Id(DoRestart), Type("button"), Disabled], [
+              Text(lang.text(ConfirmRestart)),
+            ]),
+            el(Button, attrs=[Id(CancelRestart), Type("button")], [
+              Text(lang.text(Cancel)),
+            ]),
           ]),
         ]),
-      ]),
-    ]),
+        el(Div, attrs=[Id(ResetForm), Class("editor")], [
+          el(Label, [
+            Text(lang.text(ResetInfo)),
+            Void(Input, [Id(ResetText), Type("text")]),
+          ]),
+          div("actions", [
+            el(Button, attrs=[Id(DoReset), Type("button"), Disabled], [
+              Text(lang.text(Erase)),
+            ]),
+            el(Button, attrs=[Id(CancelReset), Type("button")], [
+              Text(lang.text(Cancel)),
+            ]),
+          ]),
+        ]),
+      ],
+    ),
   ])
 }
 

@@ -75,6 +75,32 @@ pub(all) enum Message {
   DnsNoCounts
   DnsCount(DnsMetric)
   ServiceStale(name~ : String)
+  Diagnostics
+  WanAlert
+  DnsAlert
+  ServiceAlert
+  StorageAlert
+  LocalDns
+  UpstreamDns
+  SettingsStore(@model.NetworkKind)
+  NoSaveError
+  CheckResult(@model.Condition)
+  CheckConnection
+  CheckResolver
+  CheckService
+  CheckStorage
+  RescueGuide
+  SystemActions
+  RestartAction
+  RestartInfo
+  ConfirmRestart
+  RestartInvalid
+  RestartSubmitting
+  RestartWaiting
+  RestartUnconfirmed
+  RestartObserved
+  NewBoot
+  RestartUnknown
   Theme
   Help
   Device
@@ -285,6 +311,128 @@ pub(all) enum Message {
 ///|
 fn Message::entry(self : Message) -> (String, (String, String)) {
   match self {
+    Diagnostics => ("diagnostics", ("网络诊断", "Network diagnostics"))
+    WanAlert => ("wan_alert", ("请检查 WAN", "Check WAN"))
+    DnsAlert => ("dns_alert", ("请检查 DNS", "Check DNS"))
+    ServiceAlert => ("service_alert", ("服务未就绪", "Check services"))
+    StorageAlert => ("storage_alert", ("请检查存储", "Check storage"))
+    LocalDns => ("local_dns", ("本地 DNS", "Local DNS"))
+    UpstreamDns => ("upstream_dns", ("上游 DNS", "Upstream DNS"))
+    SettingsStore(Wired) =>
+      ("wired_store", ("有线设置存储", "Wired settings storage"))
+    SettingsStore(Wireless) =>
+      ("wifi_store", ("无线设置存储", "Wi-Fi settings storage"))
+    NoSaveError =>
+      ("no_save_error", ("未报告保存错误", "No save error reported"))
+    CheckResult(Ready) => ("check_ready", ("就绪", "Ready"))
+    CheckResult(Disabled) => ("check_disabled", ("已停用", "Disabled"))
+    CheckResult(Drifted) => ("check_down", ("未就绪", "Not ready"))
+    CheckResult(TimedOut) =>
+      ("check_timeout", ("检查超时", "Check timed out"))
+    CheckResult(Unknown) => ("check_unknown", ("状态未知", "Unknown"))
+    CheckConnection =>
+      (
+        "check_connection",
+        (
+          "检查 WAN 接线和上游网关。网关回复只能说明下一跳可达。",
+          "Check the WAN cable and upstream gateway. A reply only verifies the next hop.",
+        ),
+      )
+    CheckResolver =>
+      (
+        "check_resolver",
+        (
+          "检查有线设置中的 DNS 服务器和 WAN 地址，再从客户端重试域名解析。",
+          "Check the DNS server and WAN address in wired settings, then retry a lookup from a client.",
+        ),
+      )
+    CheckService =>
+      (
+        "check_service",
+        (
+          "设备将重试未就绪的服务。请查看最新检查结果。", "The router retries unavailable services. Check the next reading.",
+        ),
+      )
+    CheckStorage =>
+      (
+        "check_storage",
+        (
+          "请先处理未完成的保存操作。写入期间请保持通电。",
+          "Resolve pending saves first. Keep the router powered on while it writes.",
+        ),
+      )
+    RescueGuide =>
+      (
+        "rescue_guide",
+        (
+          "若 Linux 无法启动且固件已进入 Web Rescue，请将电脑直连独立恢复网口，在隔离网络上设为 10.0.2.20/24，打开 http://10.0.2.15/ 查看磁盘状态。",
+          "If Linux cannot start and the firmware enters Web Rescue, connect a computer directly to the isolated recovery port. Set 10.0.2.20/24 and open http://10.0.2.15/ to check the disk.",
+        ),
+      )
+    SystemActions =>
+      (
+        "system_actions",
+        ("查看系统更新和重启选项", "Show update and restart options"),
+      )
+    RestartAction => ("restart_action", ("重启设备", "Restart device"))
+    RestartInfo =>
+      (
+        "restart_info",
+        (
+          "重启会暂时中断网络和管理连接。已保存的设置和文件将保留。请保持此页打开，等待设备重新上线。",
+          "Restarting briefly interrupts network and management access. Saved settings and files stay intact. Leave this page open to see when the device returns.",
+        ),
+      )
+    ConfirmRestart => ("confirm_restart", ("确认重启", "Confirm restart"))
+    RestartInvalid =>
+      (
+        "restart_invalid",
+        (
+          "请在当前管理页确认重启。", "Confirm the restart on the current dashboard.",
+        ),
+      )
+    RestartSubmitting =>
+      (
+        "restart_submitting",
+        ("正在请求设备重启…", "Requesting a restart…"),
+      )
+    RestartWaiting =>
+      (
+        "restart_waiting",
+        (
+          "设备正在重启，等待管理连接恢复。", "Restart requested. Waiting for the device to reconnect.",
+        ),
+      )
+    RestartUnconfirmed =>
+      (
+        "restart_unconfirmed",
+        (
+          "未收到重启确认，正在等待设备重新上线。请勿重复提交。",
+          "No acknowledgement yet. Waiting for the device to reconnect. Do not submit again.",
+        ),
+      )
+    RestartObserved =>
+      (
+        "restart_observed",
+        (
+          "设备已重新启动，管理连接已恢复。", "Device restarted. Management is available again.",
+        ),
+      )
+    NewBoot =>
+      (
+        "new_boot",
+        (
+          "检测到新的系统启动，管理连接已恢复。", "New boot detected. Management is available again.",
+        ),
+      )
+    RestartUnknown =>
+      (
+        "restart_unknown",
+        (
+          "尚未确认设备重启。请检查有线连接和网络诊断中的恢复指引。",
+          "Restart not verified. Check the wired connection and the recovery steps in Network diagnostics.",
+        ),
+      )
     Service(LanDhcpDns) =>
       ("lan_dns", ("有线 DHCP 和 DNS", "Wired DHCP and DNS"))
     Service(WirelessDhcpDns) =>

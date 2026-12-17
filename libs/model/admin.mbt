@@ -56,6 +56,29 @@ pub fn reset_body() -> String {
 }
 
 ///|
+/// Bind a restart request to the boot the operator reviewed.
+#derive(Eq, Debug, ToJson, FromJson)
+pub(all) struct RestartRequest {
+  restart : String
+}
+
+///|
+pub fn RestartRequest::encode(self : RestartRequest) -> String {
+  @json.to_json(self).stringify()
+}
+
+///|
+pub fn RestartRequest::decode(text : String) -> RestartRequest raise {
+  let data = @json.parse(text, reject_duplicate_keys=true)
+  guard data is Object(fields) && fields.length() == 1 else {
+    fail("invalid restart request")
+  }
+  let request : RestartRequest = @json.from_json(data)
+  guard request.restart.length() == 36 else { fail("invalid boot session") }
+  request
+}
+
+///|
 #derive(Eq, Debug)
 pub(all) enum NetworkKind {
   Wired
@@ -74,6 +97,7 @@ pub(all) enum TrialAction {
 pub(all) enum SystemAction {
   Install
   Confirm
+  Restart
   Reset
 }
 
@@ -95,6 +119,7 @@ pub fn AdminAction::path(self : AdminAction) -> String {
     Configure(Wireless, Confirm) => "/api/v1/wireless/confirm"
     System(Install) => "/api/v1/update"
     System(Confirm) => "/api/v1/update/confirm"
+    System(Restart) => "/api/v1/restart"
     System(Reset) => "/api/v1/reset"
   }
 }
@@ -107,6 +132,7 @@ let actions : Array[AdminAction] = [
   Configure(Wireless, Confirm),
   System(Install),
   System(Confirm),
+  System(Restart),
   System(Reset),
 ]
 

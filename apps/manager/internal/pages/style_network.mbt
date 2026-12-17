@@ -141,7 +141,7 @@ fn network_rules() -> Array[Rule] {
     ]),
     Style(".network>.gateway-details", [
       GridColumn("1/-1"),
-      PaddingBottom(Px(12)),
+      PaddingBottom(Px(6)),
     ]),
     Style(
       "#wifi-name:empty,#wifi-clients:empty,#wifi-when:empty,#lease-when:empty",
@@ -186,6 +186,45 @@ fn network_rules() -> Array[Rule] {
     Style("#service-health:empty,#lease-empty:empty,#leases:empty", [
       Display(None),
     ]),
+    Style("#diagnostics", [
+      GridColumn("1/-1"),
+      BorderTop(DIVIDER),
+      FontSize(Px(14)),
+      OverflowWrap("anywhere"),
+    ]),
+    Style("#diagnostics summary,#open-system", [
+      MinHeight(Px(44)),
+      FontSize(Px(15)),
+    ]),
+    Style("#open-system", [Color(Token(Accent))]),
+    Style("#diagnostic-alert", [FontSize(Px(13)), Color(Token(Warn))]),
+    Style("#diagnostics p", [Padding(Spacing([5, 0, 10])), Color(Token(Sub))]),
+    Style(
+      "#diagnostic-alert:empty,#diagnostics p:empty,#restart-result:empty",
+      [Display(None)],
+    ),
+    Style("#diagnostics dl>div", [
+      Display(Grid),
+      GridTemplateColumns("minmax(0,1fr) minmax(0,1fr)"),
+      BorderTop(DIVIDER),
+      Gap(Spacing([2, 10])),
+      Padding(Spacing([8, 0])),
+    ]),
+    Style("#diagnostics dd", [TextAlign("end")]),
+    Style("#diagnostics dd:last-child", [
+      GridColumn("2"),
+      FontSize(Px(13)),
+      Color(Token(Muted)),
+    ]),
+    Style(
+      "#diagnostics dd:is([data-state=down],[data-state=expired]),#restart-result",
+      [Color(Token(Warn))],
+    ),
+    Style(
+      "#restart-result:is([data-state=submitting],[data-state=waiting],[data-state=new-boot])",
+      [Color(Token(Sub))],
+    ),
+    Style("#restart-result[data-state=observed]", [Color(Token(Positive))]),
     Style("#dns", [
       GridColumn("1/-1"),
       MinWidth(Px(0)),
@@ -311,7 +350,7 @@ fn form_rules() -> Array[Rule] {
     ]),
     Style(".editor-toggle .icon", [Width(Px(16)), Height(Px(16))]),
     Style(
-      ".editor-toggle:disabled,.settings:has([aria-expanded=false])>.editor,#reset-form:not([data-state=open])",
+      ".editor-toggle:disabled,.settings:has([aria-expanded=false])>.editor,#reset-form:not([data-state=open]),#restart-form:not([data-state=open])",
       [Display(None)],
     ),
     Style(".editor", [
@@ -382,11 +421,11 @@ fn form_rules() -> Array[Rule] {
       Background(Token(Soft)),
       Opacity(1),
     ]),
-    Style("#show-reset:enabled,#cancel-reset", [
-      Background(Token(Soft)),
-      Color(Token(Warn)),
-    ]),
-    Style("#do-reset:enabled", [Background(Token(Warn))]),
+    Style(
+      "#show-reset:enabled,#cancel-reset,#show-restart:enabled,#cancel-restart",
+      [Background(Token(Soft)), Color(Token(Warn))],
+    ),
+    Style("#do-reset:enabled,#do-restart:enabled", [Background(Token(Warn))]),
     Style(".maintenance", [
       Display(Grid),
       Color(Token(Warn)),

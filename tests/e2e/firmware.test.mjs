@@ -10,7 +10,7 @@ import { deviceData, region, seedData, seedSettings, systemSlots } from "./firmw
 import { loopbackPort } from "./loopback.mjs";
 import { recover, watchWrites } from "./recovery.mjs";
 import {
-  admin, boot, browserInstall, connectLab, direct, efiFirmware, firmware, images, localizedError, secondAdmin,
+  admin, boot, browserInstall, connectLab, direct, efiFirmware, firmware, images, localizedError, networkOnReload, secondAdmin,
 } from "./router-lab.mjs";
 import { checkDeviceIdentity, setupCard } from "./setup-card.mjs";
 
@@ -160,15 +160,16 @@ async function interruptUpdate(page, en, router, image, upload) {
     await page.evaluate(() => window.finishPreview());
     await page.locator("#image-info").filter({hasText:"virt-a64 · test-2"}).waitFor({timeout:3000});
     // A late subscriber gets the current device state before the next block.
-    await en.reload();
+    const writing = await networkOnReload(en);
     await en.locator("#maintenance").filter({hasText:"Writing system image"}).waitFor();
     for (const view of [page, en]) {
       assert(await view.locator("#write-progress").isVisible());
-      for (const id of ["apply","wifi-apply","install","bundle","show-reset","do-reset"]) {
+      for (const id of ["apply","wifi-apply","install","bundle","show-reset","do-reset","show-restart","do-restart"]) {
         assert(await view.locator("#"+id).isDisabled(), id+" while writing");
       }
     }
     // Service admission is independent of disabled controls.
+    await localizedError(en, "restart", {restart:writing.boot_session}, 409, "busy", "en", "Another operation is in progress.");
     assert.equal(await page.evaluate(async () => (await fetch("/api/v1/update", {
       method:"POST", headers:{"Content-Type":"application/octet-stream"},body:"bad",
     })).status),409);
@@ -280,16 +281,23 @@ async function updateSystem(t, page, router, client, image, {repair = false} = {
   }
   await expectUpdatedSlot(router, 1);
   await version("test-2 · B · 试用中");
-  // Finish any LAN lease handoff before issuing either one-shot POST.
+  // Finish any LAN lease handoff before issuing one-shot commands.
   await client.waitForRelay();
   await page.locator('#status[data-state="fresh"]').waitFor();
   assert(await page.locator("#update-review").isVisible());
-  for (const id of ["apply","wifi-apply","install","show-reset"]) {
+  for (const id of ["apply","wifi-apply","install","show-reset","show-restart"]) {
     assert(await page.locator("#"+id).isDisabled(), id+" during system trial");
   }
   assert.equal(await page.evaluate(async () => (await fetch("/api/v1/config", {
     method:"POST",headers:{"Content-Type":"application/json"},body:"{}",
   })).status),409);
+  if (checkForms) {
+    await page.route("**/api/v1/update/confirm", route => route.abort(), {times:1});
+    await page.locator("#accept").click();
+    await page.locator("#update-result").filter({hasText:"连接中断，请检查系统版本"}).waitFor();
+    assert(await page.locator("#update-review").isVisible());
+    assert(await page.locator("#show-restart").isDisabled());
+  }
   const [confirmation] = await Promise.all([
     page.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/api/v1/update/confirm")),
     page.locator("#accept").click(),
@@ -298,12 +306,17 @@ async function updateSystem(t, page, router, client, image, {repair = false} = {
   await version("test-2 · B · 已确认");
   // The network can forward packets before the management service is up.
   // Establish a new, live subscription before checking a fresh page load.
+  await page.locator("#show-restart:enabled").click();
   const stale = page.locator('#status[data-state="stale"]').waitFor();
-  router.send("reboot");
+  await Promise.all([
+    page.waitForRequest(r => r.url().endsWith("/api/v1/restart")).then(router.beginReboot),
+    page.locator("#do-restart").click(),
+  ]);
   await stale;
   await expectUpdatedSlot(router, 0);
   await page.locator('#status[data-state="fresh"]').waitFor({timeout:60000});
   router.mark("dashboard");
+  await page.locator("#restart-result[data-state=observed]").waitFor();
   await version("test-2 · B · 已确认");
   await client.waitForRelay();
   await page.locator('#status[data-state="fresh"]').waitFor();

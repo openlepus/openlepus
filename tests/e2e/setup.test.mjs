@@ -8,6 +8,15 @@ import { setupCard } from "./setup-card.mjs";
 
 assert(efiFirmware, "Use an installed EFI guest for first setup");
 
+async function tryRestart(page, restart) {
+  return page.evaluate(async restart => {
+    const result = await fetch("/api/v1/restart", {
+      method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({restart}),
+    });
+    return [result.status, result.headers.get("X-OpenLepus-Code")];
+  }, restart);
+}
+
 // No upstream guest. The only browser route is a restricted loopback relay
 // on a LAN client that must get the new gateway from DHCP after each move.
 for (const locale of ["en-US", "zh-CN"]) {
@@ -71,6 +80,8 @@ for (const locale of ["en-US", "zh-CN"]) {
     await move(interrupted);
     const before = await networkOnReload(interrupted);
     assert(before.deadline > 0 && before.trial_id);
+    assert(await interrupted.locator("#show-restart").isDisabled());
+    assert.deepEqual(await tryRestart(interrupted, before.boot_session), [409,"check_trial"]);
     await interrupted.locator("#language").click();
     await interrupted.locator(en ? "html[lang=zh-CN]" : "html[lang=en]").waitFor();
     const after = await networkOnReload(interrupted);
@@ -95,7 +106,36 @@ for (const locale of ["en-US", "zh-CN"]) {
       return page;
     }
     const configured = await finish();
-    await configured.locator("#update-toggle").click();
+    const observer = await admin(t, port, {card, locale:en ? "zh-CN" : "en-US"});
+    await observer.locator("#show-restart:enabled").waitFor({state:"attached"});
+    await configured.locator("#diagnostics summary").click();
+    await configured.locator("#age-gateway_ping[data-state=fresh]").waitFor();
+    const gateway = await configured.locator("#check-gateway_ping").textContent();
+    assert.match(gateway, en ? /No gateway reply|Gateway unknown/ : /网关无响应|网关状态未知/);
+    if (gateway === (en ? "No gateway reply" : "网关无响应")) {
+      assert.match(await configured.locator("#diagnostic-alert").textContent(), /WAN/);
+    }
+    assert.match(await configured.locator("#diagnostics").innerText(), /Web Rescue/);
+    assert.deepEqual(await tryRestart(configured, ""), [422,"restart_invalid"]);
+    const requests = [];
+    for (const view of [configured, observer]) view.on("request", r => {
+      if (r.url().endsWith("/restart")) requests.push(r.postDataJSON());
+    });
+    await configured.locator("#open-system").click();
+    await configured.locator("#show-restart:enabled").click();
+    await configured.locator("#do-restart").click();
+    await configured.locator("#restart-result[data-state=observed]").waitFor({timeout:150000});
+    assert.match(await configured.locator("#restart-result").textContent(),
+      en ? /Device restarted/ : /设备已重新启动/);
+    await observer.locator("#restart-result[data-state=new-boot]").waitFor({timeout:150000});
+    assert.match(await observer.locator("#restart-result").textContent(),
+      en ? /检测到新的系统启动/ : /New boot detected/);
+    assert.deepEqual(requests, [{restart:before.boot_session}]);
+    await observer.close();
+    assert(await configured.locator("#diagnostics[open]").isVisible());
+    assert.equal(await configured.locator("#set-lan").inputValue(), next);
+    assert.deepEqual(await tryRestart(configured, before.boot_session), [409,"check_trial"]);
+    t.diagnostic("both dashboards observed a new boot and the confirmed LAN, with one restart request");
     await configured.locator("#show-reset").click();
     await configured.locator("#reset-text").fill("RESET");
     await configured.locator("#do-reset").click();

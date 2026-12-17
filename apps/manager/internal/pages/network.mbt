@@ -52,6 +52,44 @@ fn gateway_details(lang : @ui.Locale) -> Html {
 }
 
 ///|
+fn diagnostics_card(lang : @ui.Locale, system~ : Bool) -> Html {
+  let rows = @ui.diagnostics().map(check => {
+    el(Div, [
+      el(Dt, [Text(lang.text(check.label()))]),
+      el(Dd, attrs=[Id(DiagnosticResult(check))], [
+        Text(lang.text(CheckResult(Unknown))),
+      ]),
+      el(Dd, attrs=[Id(DiagnosticAge(check))], [Text(lang.text(AgeUnknown))]),
+    ])
+  })
+  el(
+    Details,
+    attrs=[Id(Diagnostics)],
+    [
+      el(Summary, [
+        Text(lang.text(Diagnostics)),
+        el(Span, attrs=[Id(DiagnosticAlert)], []),
+        icon("chevron-down"),
+      ]),
+      el(P, attrs=[Id(DiagnosticAdvice)], []),
+      el(Dl, rows),
+      ..if system {
+        [
+          el(
+            Button,
+            attrs=[Type("button"), Id(OpenSystem), AriaControls(Panel(System))],
+            [Text(lang.text(SystemActions))],
+          ),
+          el(P, [Text(lang.text(RescueGuide))]),
+        ]
+      } else {
+        []
+      },
+    ],
+  )
+}
+
+///|
 fn dns_card(lang : @ui.Locale) -> Html {
   let panels = []
   for kind in [@model.NetworkKind::Wired, Wireless] {

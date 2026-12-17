@@ -222,7 +222,7 @@ pub(all) struct NetworkEvidence {
   radio : RadioObservation?
   wired_dhcp_epoch : UInt64?
 }
-pub fn NetworkEvidence::freshness(Self, UInt64, UInt64) -> Freshness
+pub fn NetworkEvidence::freshness(Self, UInt64, UInt64, lifetime? : UInt64) -> Freshness
 pub fn NetworkEvidence::gateway(Self, String, UInt64) -> (Reachability, Freshness)
 pub fn NetworkEvidence::radio_state(Self, ControllerState?, TrialAction?, UInt64) -> (RadioState, Freshness)
 
@@ -241,6 +241,7 @@ pub(all) struct NetworkSample {
   health : Array[ServiceStatus]?
   wireless_subnet : IPv4Interface?
   wireless : WirelessStatus?
+  boot_session : String?
   release : String?
   slot : BootSlot?
   trial : Bool
@@ -315,6 +316,13 @@ pub(all) enum Reachability {
   NoReply
   Unverified
 }
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct RestartRequest {
+  restart : String
+}
+pub fn RestartRequest::decode(String) -> Self raise
+pub fn RestartRequest::encode(Self) -> String
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct ServiceStatus {
@@ -396,6 +404,7 @@ pub fn StorageStatus::allows(Self, NetworkKind?) -> Bool
 pub(all) enum SystemAction {
   Install
   Confirm
+  Restart
   Reset
 }
 

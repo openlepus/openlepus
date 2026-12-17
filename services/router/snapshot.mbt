@@ -256,6 +256,7 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
     wireless_request,
     health,
     wireless_subnet,
+    boot_session: boot_session(),
     wireless: radio,
     release,
     slot: slot(),

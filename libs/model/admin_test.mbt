@@ -41,6 +41,7 @@ test "admin routes round-trip without changing existing clients' paths" {
     (Configure(Wireless, Confirm), "/api/v1/wireless/confirm"),
     (System(Install), "/api/v1/update"),
     (System(Confirm), "/api/v1/update/confirm"),
+    (System(Restart), "/api/v1/restart"),
     (System(Reset), "/api/v1/reset"),
   ]
   for (action, path) in routes {
@@ -48,4 +49,24 @@ test "admin routes round-trip without changing existing clients' paths" {
     assert_eq(@model.AdminAction::parse(path), Some(action))
   }
   assert_eq(@model.AdminAction::parse("/api/v1/config/confirm"), None)
+}
+
+///|
+test "restart requires a single explicit boot session" {
+  let id = "12345678-1234-1234-1234-123456789abc"
+  let request : @model.RestartRequest = { restart: id, }
+  let data = request.encode()
+  assert_eq(@model.RestartRequest::decode(data), request)
+  for
+    invalid in [
+      "{}",
+      @model.reset_body(),
+      "{\"restart\":\"\"}",
+      "{\"restart\":\"\{id}\",\"reset\":true}",
+      "{\"restart\":\"\{id}\",\"restart\":\"\{id}\"}",
+    ] {
+    assert_true(
+      (Some(@model.RestartRequest::decode(invalid)) catch { _ => None }) is None,
+    )
+  }
 }

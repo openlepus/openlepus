@@ -160,7 +160,7 @@ pub fn Locale::service_notices(
       continue
     }
     let age = sampled_at.max(uptime) - at
-    if age >= (if status.service == Forwarding { 24UL } else { 6UL }) {
+    if age >= service_lifetime(status.service) {
       warnings.push(self.text(ServiceStale(name~)))
       continue
     }

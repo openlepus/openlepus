@@ -567,6 +567,140 @@ test("DNS distinguishes local checks, upstream results and missing counters", as
   });
 });
 
+test("diagnosis and restart require fresh evidence from the device", async t => {
+  const browser = await chromium.launch({channel:"chrome"});
+  t.after(() => browser.close());
+  for (const lang of ["zh-CN","en"]) await t.test(lang, async t => {
+    const en = lang === "en";
+    const {page, network, tick, push, interrupt, resume} = await dashboard(t, browser, lang);
+    const restart = page.locator("#show-restart");
+    assert(await restart.isDisabled());
+    const session = "e75c80ef-8dd5-4356-956b-9506210a909e";
+    network.boot_session = session;
+    network.storage = {wired:"ready", wireless:"ready"};
+    network.health = [
+      {service:"LanDhcpDns", condition:"Ready", at:"99", repairs:"0"},
+      {service:"Forwarding", condition:"Ready", at:"83", repairs:"0"},
+    ];
+    network.evidence.gateway_ping.result = "NoReply";
+    network.online = false;
+    push();
+    const diagnostics = page.locator("#diagnostics");
+    const alert = page.locator("#diagnostic-alert");
+    await alert.filter({hasText:"WAN"}).waitFor();
+    assert.equal(await diagnostics.getAttribute("open"), null);
+    await page.locator("#diagnostics summary").click();
+    const advice = page.locator("#diagnostic-advice");
+    await advice.filter({hasText:en ? /WAN cable/ : /WAN 接线/}).waitFor();
+    assert.equal(await page.locator("#age-local_dns").textContent(), en ? "1 s ago" : "1 秒前");
+    assert.equal(await page.locator("#check-upstream_dns").textContent(), en ? "Unknown" : "状态未知");
+    assert.equal(await page.locator("#age-upstream_dns").textContent(), en ? "Time unknown" : "观测时间未知");
+    assert.equal(await page.locator("#age-forwarding").textContent(), en ? "17 s ago" : "17 秒前");
+    assert(!(await diagnostics.innerText()).includes(session));
+    assert(!(await diagnostics.innerText()).includes(network.wireless.ssid));
+    assert.match(await diagnostics.innerText(), /Web Rescue/);
+    await page.locator("#wifi-toggle").click();
+    const draft = page.locator("#wifi-ssid");
+    await draft.fill("Unsubmitted");
+    network.evidence.gateway_ping.result = "Reply";
+    network.online = true;
+    push();
+    await alert.waitFor({state:"hidden"});
+    assert.equal(await advice.textContent(), "");
+    assert(await page.locator("#diagnostics[open]").isVisible());
+    assert.equal(await draft.inputValue(), "Unsubmitted");
+    assert(await draft.evaluate(el => el === document.activeElement));
+    tick(106);
+    await page.locator("#age-local_dns[data-state=expired]").waitFor();
+    assert.equal(await page.locator("#check-forwarding").textContent(), en ? "Ready" : "就绪");
+    assert.equal(await advice.textContent(), "");
+    network.evidence.sampled_at = "106";
+    network.storage.wired = "sync_pending";
+    push();
+    await advice.filter({hasText:en ? /powered on/ : /保持通电/}).waitFor();
+    assert.match(await alert.textContent(), en ? /storage/ : /存储/);
+    assert(await restart.isDisabled());
+    network.storage.wired = "ready";
+    push();
+    await alert.waitFor({state:"hidden"});
+    await page.locator("#open-system").click();
+    assert(await page.locator("#update-editor").evaluate(el => el === document.activeElement));
+    assert.equal(new URL(page.url()).hash, "");
+    await restart.click();
+    const cancel = page.locator("#cancel-restart");
+    assert(await cancel.evaluate(el => el === document.activeElement));
+    for (const width of [320, 390, 800, 1240]) for (const colorScheme of ["dark","light"]) {
+      await page.setViewportSize({width,height:844});
+      await page.emulateMedia({colorScheme});
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    await cancel.click();
+    assert(await restart.evaluate(el => el === document.activeElement));
+    await restart.click();
+    push({"system.maintenance":["Writing",{percent:17}]});
+    await page.locator("#restart-form").waitFor({state:"hidden"});
+    assert(await restart.isDisabled());
+    push({"system.maintenance":"Idle"});
+    await restart.click();
+    const denied = en ? "Another operation is in progress." : "有操作正在进行";
+    await page.route("**/api/v1/restart", route => route.fulfill({
+      status:409, headers:{"X-OpenLepus-Code":"busy"}, body:denied,
+    }), {times:1});
+    await page.locator("#do-restart").click();
+    await page.locator("#restart-result[data-state=rejected]").filter({hasText:denied}).waitFor();
+    await restart.click();
+    const requests = [];
+    let release;
+    const sent = new Promise(resolve => { release = resolve; });
+    await page.route("**/api/v1/restart", async route => {
+      requests.push(route.request().postDataJSON());
+      await sent;
+      return route.abort();
+    }, {times:1});
+    await page.locator("#do-restart").click();
+    await page.locator("#restart-result[data-state=submitting]").waitFor();
+    assert(await restart.isDisabled());
+    release();
+    const pending = page.locator("#restart-result[data-state=waiting]");
+    await pending.waitFor();
+    interrupt();
+    await page.locator("#status[data-state=stale]").waitFor();
+    assert.equal(await page.locator("#check-forwarding").textContent(), en ? "Unknown" : "状态未知");
+    resume();
+    await page.locator("#status[data-state=fresh]").waitFor();
+    assert(await pending.isVisible(), "a new manager connection is not a reboot");
+    assert(await restart.isDisabled());
+    network.controller = "Stale";
+    network.boot_session = "36d86158-a9a1-427a-b8b5-165c44722200";
+    push();
+    await page.locator("#controller[data-state=stale]").waitFor();
+    assert(await pending.isVisible());
+    network.controller = "Current";
+    resume();
+    await page.locator("#restart-result[data-state=observed]").waitFor();
+    assert(await restart.isEnabled());
+    assert(await page.locator("#diagnostics[open]").isVisible());
+    assert.equal(await draft.inputValue(), "Unsubmitted");
+    assert.deepEqual(requests, [{restart:session}]);
+    interrupt();
+    await page.locator("#restart-result").waitFor({state:"hidden"});
+    network.boot_session = session;
+    resume();
+    await page.locator("#restart-result[data-state=new-boot]").waitFor();
+    assert.match(await page.locator("#restart-result").textContent(), en ? /New boot/ : /新的系统启动/);
+    await page.clock.install();
+    await page.route("**/api/v1/restart", route => route.fulfill({
+      status:202, headers:{"X-OpenLepus-Code":"restarting"}, body:"accepted",
+    }), {times:1});
+    await restart.click();
+    await page.locator("#do-restart").click();
+    await pending.waitFor();
+    await page.clock.fastForward(181000);
+    await page.locator("#restart-result[data-state=unknown]").waitFor();
+    assert.deepEqual(requests, [{restart:session}]);
+  });
+});
+
 test("a live connection can carry stale controller readings", async t => {
   const browser = await chromium.launch({channel:"chrome"});
   t.after(() => browser.close());

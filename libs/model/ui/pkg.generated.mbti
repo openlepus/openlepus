@@ -26,11 +26,15 @@ pub fn address_fields() -> Array[AddressField]
 
 pub fn card_library() -> Array[Card]
 
+pub fn diagnostics() -> Array[Diagnostic]
+
 pub fn dns_metrics() -> Array[DnsMetric]
 
 pub fn negotiate(String, cookie? : String) -> Locale
 
 pub fn page_topics(Array[Card]) -> Array[@model.Topic]
+
+pub fn service_lifetime(@model.NetworkService) -> UInt64
 
 pub fn trend_windows_seconds() -> Array[Int32]
 
@@ -48,6 +52,7 @@ pub struct Actions {
   wired : TrialView
   wireless : TrialView
   install : Bool
+  restart : String?
   reset : Bool
   accept : Bool
 }
@@ -70,6 +75,7 @@ pub fn AddressField::value(Self, @model.Settings) -> String
 pub(all) enum Card {
   Throughput
   Interface(Port)
+  Diagnostics
   Dns
   Clients
   Radio
@@ -80,6 +86,16 @@ pub(all) enum Card {
 }
 pub fn Card::anchor(Self) -> Element
 pub fn Card::topics(Self) -> Array[@model.Topic]
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Diagnostic {
+  Uplink
+  LocalDns
+  UpstreamDns
+  Health(@model.NetworkService)
+  Store(@model.NetworkKind)
+}
+pub fn Diagnostic::label(Self) -> Message
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Direction {
@@ -141,6 +157,17 @@ pub(all) enum Element {
   TrafficCursor
   TrafficSpan
   Resources
+  Diagnostics
+  DiagnosticAlert
+  DiagnosticResult(Diagnostic)
+  DiagnosticAge(Diagnostic)
+  DiagnosticAdvice
+  OpenSystem
+  ShowRestart
+  RestartForm
+  CancelRestart
+  DoRestart
+  RestartResult
   Dns
   DnsPanel(@model.NetworkKind)
   DnsLocal(@model.NetworkKind)
@@ -294,6 +321,32 @@ pub(all) enum Message {
   DnsNoCounts
   DnsCount(DnsMetric)
   ServiceStale(name~ : String)
+  Diagnostics
+  WanAlert
+  DnsAlert
+  ServiceAlert
+  StorageAlert
+  LocalDns
+  UpstreamDns
+  SettingsStore(@model.NetworkKind)
+  NoSaveError
+  CheckResult(@model.Condition)
+  CheckConnection
+  CheckResolver
+  CheckService
+  CheckStorage
+  RescueGuide
+  SystemActions
+  RestartAction
+  RestartInfo
+  ConfirmRestart
+  RestartInvalid
+  RestartSubmitting
+  RestartWaiting
+  RestartUnconfirmed
+  RestartObserved
+  NewBoot
+  RestartUnknown
   Theme
   Help
   Device
