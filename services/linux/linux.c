@@ -30,10 +30,11 @@ int openlepus_send_signal(int fd, int sig) {
 
 // The clock writer is the only caller of the setter. Return errno so the
 // MoonBit side can fail closed instead of continuing with a wrong epoch.
-long long openlepus_realtime_ns(void) {
+int openlepus_realtime_ns(long long *result) {
   struct timespec ts;
-  if (clock_gettime(CLOCK_REALTIME, &ts)) return -errno;
-  return (long long)ts.tv_sec * 1000000000LL + ts.tv_nsec;
+  if (clock_gettime(CLOCK_REALTIME, &ts)) return errno;
+  *result = (long long)ts.tv_sec * 1000000000LL + ts.tv_nsec;
+  return 0;
 }
 
 int openlepus_set_realtime_ns(long long ns) {

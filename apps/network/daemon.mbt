@@ -196,6 +196,7 @@ async fn Daemon::matches(self : Daemon, pid : String) -> Bool {
         self.entry(shared=shared_workers()).0,
         @fs.realpath(proc + "/exe"),
         @fs.read_text(proc + "/cmdline"),
+        shared=shared_workers(),
       )
     LanDns | RadioDns | LanDhcp | RadioDhcp =>
       @fs.read_text(proc + "/cmdline")
@@ -228,12 +229,19 @@ fn httpd_command(expected : String, exe : String, command : String) -> Bool {
 ///|
 /// The clock owner shares the service executable. Its command carries the
 /// active LAN address and an explicit serve flag, never a wildcard.
-fn ntp_command(expected : String, exe : String, command : String) -> Bool {
+fn ntp_command(
+  expected : String,
+  exe : String,
+  command : String,
+  shared~ : Bool,
+) -> Bool {
+  let args = command.split("\u0000").to_array()
+  let worker_args = if shared { args[2:] } else { args[1:] }
   exe == expected &&
-  command.split("\u0000").to_array()
-  is [path, role, pidfile, address, serve, ""] &&
-  role == @roles.NTPD[:] &&
-  path == expected[:] &&
+  args.length() == (if shared { 6 } else { 5 }) &&
+  args[0] == expected[:] &&
+  (!shared || args[1] == @roles.NTPD[:]) &&
+  worker_args is [pidfile, address, serve, ""] &&
   pidfile == "--pid-file=/run/ntp.pid" &&
   !address.is_empty() &&
   serve is ("lan" | "-")

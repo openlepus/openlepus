@@ -23,7 +23,11 @@ async fn set_ntp(servers : String?) -> Unit {
     }
     None => ""
   }
+  // Every publication has a new identity, including A -> B -> A changes.
+  let revision = @linux.BootTime.nanoseconds().to_string() +
+    ":" +
+    @linux.process_id().to_string()
   let tmp = WAN_NTP + ".tmp"
-  @fs.write_text(tmp, content, permission=0o644)
+  @fs.write_text(tmp, "revision=" + revision + "\n" + content, permission=0o644)
   @fs.rename(tmp, WAN_NTP)
 }

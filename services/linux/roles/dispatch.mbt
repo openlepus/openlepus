@@ -50,11 +50,8 @@ fn wired_worker(
       uplink == wan &&
       ipv4_argument(address) &&
       (source == "lease" || ipv4_argument(source))
-    (
-      Ntp,
-      _,
-      [_, _, "--pid-file=/run/ntp.pid", address, serve],
-    ) => ipv4_argument(address) && serve is ("lan" | "-")
+    (Ntp, _, [_, _, "--pid-file=/run/ntp.pid", address, serve]) =>
+      ipv4_argument(address) && serve is ("lan" | "-")
     _ => false
   }
 }
@@ -134,7 +131,8 @@ fn parent_matches(
   let network = layout.spec(Network)
   match entry {
     Service({ role: Network | Manager, .. }) => parent == 1
-    Service({ role: Dhcp | Dns | Ntp, .. }) if layout.direct_workers() => parent == 1
+    Service({ role: Dhcp | Dns | Ntp, .. }) if layout.direct_workers() =>
+      parent == 1
     Service({ role: Dhcp | Dns | Ntp, .. }) =>
       parent > 1 &&
       command ==

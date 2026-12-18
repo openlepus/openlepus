@@ -1298,5 +1298,6 @@ async test "guest packaging waits for the dashboard and every program" {
   assert_false(view.find("Cross compile")[0].requires(dashboard))
   assert_true(page.requires(dashboard))
   assert_true(page.requires(view.find("Strip lepus-dnsd")[0]))
+  assert_true(page.requires(view.find("Strip lepus-ntpd")[0]))
   assert_true(view.find("Pack initramfs with gen_init_cpio")[0].requires(page))
 }

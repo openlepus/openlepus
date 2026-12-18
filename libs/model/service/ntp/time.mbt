@@ -22,7 +22,9 @@ pub fn Timestamp::from_unix_nanoseconds(value : Int64) -> Timestamp? {
   guard ntp >= 0L && ntp <= 0xffffffffL else { return None }
   Some({
     seconds: ntp.reinterpret_as_uint64().to_uint(),
-    fraction: ((remainder << 32) / 1000000000L).reinterpret_as_uint64().to_uint(),
+    fraction: ((remainder << 32) / 1000000000L)
+    .reinterpret_as_uint64()
+    .to_uint(),
   })
 }
 

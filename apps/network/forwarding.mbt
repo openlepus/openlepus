@@ -51,7 +51,11 @@ fn lab_radio_rules(wan : String) -> RadioRules raise {
 }
 
 ///|
-fn Wired::rules(self : Wired, s : @model.Settings, ntp_lan~ : Bool = false) -> String raise {
+fn Wired::rules(
+  self : Wired,
+  s : @model.Settings,
+  ntp_lan~ : Bool = false,
+) -> String raise {
   let { wan, lan, fixture, .. } = self
   let radio : RadioRules = match fixture {
     Some(lab) if lab.wireless_subnet is Some(_) => (lab.radio_rules)(wan)

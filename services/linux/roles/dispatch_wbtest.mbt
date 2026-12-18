@@ -67,7 +67,8 @@ test "one explicit role is required and neither argv nor a path can assign anoth
     for role in roles {
       let spec = layout.spec(role)
       let allowed : Array[Role] = match (layout, role) {
-        (Family | FamilyInit, Network | Dhcp | Dns | Ntp) => [Network, Dhcp, Dns]
+        (Family | FamilyInit, Network | Dhcp | Dns | Ntp) =>
+          [Network, Dhcp, Dns]
         (Single | SingleInit, _) => roles
         _ => [role]
       }
@@ -508,14 +509,22 @@ test "the clock owner is a provider worker with an explicit serve flag" {
   let get = key => env.get(key)
   let read = () => Some(Layout::Single)
   let provider = args => {
-    select_entry([Network, Manager, Dhcp, Dns, Ntp], args, get, read, provider=true)
+    select_entry(
+      [Network, Manager, Dhcp, Dns, Ntp],
+      args,
+      get,
+      read,
+      provider=true,
+    )
   }
   assert_eq(
     provider(ntp),
     Some((Single, Service({ ..Single.spec(Ntp), uid: 0, gid: 0, }))),
   )
-  assert_eq(provider([path, "ntpd", "--pid-file=/run/ntp.pid", "10.42.0.1", "-"]),
-    Some((Single, Service({ ..Single.spec(Ntp), uid: 0, gid: 0, }))))
+  assert_eq(
+    provider([path, "ntpd", "--pid-file=/run/ntp.pid", "10.42.0.1", "-"]),
+    Some((Single, Service({ ..Single.spec(Ntp), uid: 0, gid: 0, }))),
+  )
   // The fixture allowlist never admits the clock owner.
   assert_eq(dispatch(Single, [Network, Manager, Dhcp, Dns], ntp, get), None)
   for
@@ -532,6 +541,13 @@ test "the clock owner is a provider worker with an explicit serve flag" {
     assert_eq(provider(invalid), None)
   }
   assert_eq(provider(ntp + ["extra"]), None)
-  assert_true(parent_matches(Single, Service(Single.spec(Ntp)), 41, path + "\u0000network\u0000"))
+  assert_true(
+    parent_matches(
+      Single,
+      Service(Single.spec(Ntp)),
+      41,
+      path + "\u0000network\u0000",
+    ),
+  )
   assert_false(parent_matches(Single, Service(Single.spec(Ntp)), 1, ""))
 }

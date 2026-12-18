@@ -260,10 +260,6 @@ async fn WanClient::step(self : WanClient, settings : @model.Settings) -> Unit {
     self.discovery.backoff(@async.now())
   }
   let event = self.session.bind(s => s.inbox.take())
-  let ntp = match event {
-    Some(Ack(_, ntp~, ..)) => ntp
-    _ => None
-  }
   let (next, alternate, restart) = lease_transition(
     settings,
     self.link,
@@ -272,6 +268,7 @@ async fn WanClient::step(self : WanClient, settings : @model.Settings) -> Unit {
     self.ports.wireless_subnet(),
     previous=self.alternate,
   )
+  let ntp = lease_ntp(event, next, self.ntp)
   if self.link != next || self.alternate != alternate || self.ntp != ntp {
     self.install(next, alternate~, ntp~)
     if next.state == Bound {

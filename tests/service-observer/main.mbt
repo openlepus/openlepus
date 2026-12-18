@@ -40,6 +40,9 @@ const DNS = 4
 const HTTPS = 5
 
 ///|
+const NTP = 6
+
+///|
 priv enum Command {
   Snapshot(Bool)
   Interrupt(Int32)
@@ -60,6 +63,7 @@ fn Profile::command(self : Profile, line : Bytes) -> Command? {
     (Dhcp | Native | Fixtures | Direct, b"kill-dhcp") => Some(Interrupt(DHCP))
     (Dns | Native | Fixtures | Direct, b"kill-dns") => Some(Interrupt(DNS))
     (Native, b"kill-httpd") => Some(Interrupt(HTTPS))
+    (Dhcp | Dns | Native, b"kill-ntp") => Some(Interrupt(NTP))
     (Dhcp | Dns | Native, _) => None
     (_, b"reboot") => Some(Reboot)
     (_, b"restart") => Some(Interrupt(MANAGER))

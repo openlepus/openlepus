@@ -14,9 +14,10 @@ fn endpoint(value : String) -> @socket.Addr raise {
 }
 
 ///|
-fn config(args : Array[String], lan : String?) -> Config raise {
+fn config(args : Array[String], lan : String?, wan : String?) -> Config raise {
   guard args is [_, "--pid-file=/run/ntp.pid", address, serve] &&
-    lan == Some(address) &&
+    lan is Some(dev) &&
+    @ports.accepts_lan(dev[:], wan) &&
     serve is ("lan" | "-") else {
     fail("invalid NTP worker")
   }
@@ -72,19 +73,41 @@ fn parse_sources(text : String) -> Array[String] {
 }
 
 ///|
-async fn read_sources() -> Array[String] {
-  let text = @fs.read_text(SOURCES) catch { _ => return [] }
-  parse_sources(text)
+#derive(Eq)
+priv struct Sources {
+  revision : String
+  addresses : Array[String]
+}
+
+///|
+fn sources(text : String) -> Sources {
+  match text.split_once("\n") {
+    Some((header, body)) if header.has_prefix("revision=") &&
+      header.length() > 9 =>
+      {
+        revision: header.to_owned(),
+        addresses: parse_sources(body.to_owned()),
+      }
+    _ => { revision: "", addresses: [], }
+  }
+}
+
+///|
+async fn read_sources() -> Sources {
+  let text = @fs.read_text(SOURCES) catch {
+    err if @async.is_being_cancelled() => raise err
+    _ => return sources("")
+  }
+  sources(text)
 }
 
 ///|
 test "the source file accepts at most four canonical addresses" {
   assert_eq(parse_sources(""), [])
   assert_eq(parse_sources("192.0.2.1@wan\n"), ["192.0.2.1"])
-  assert_eq(
-    parse_sources("192.0.2.1@wan\n192.0.2.2@wan\n"),
-    ["192.0.2.1", "192.0.2.2"],
-  )
+  assert_eq(parse_sources("192.0.2.1@wan\n192.0.2.2@wan\n"), [
+    "192.0.2.1", "192.0.2.2",
+  ])
   assert_eq(parse_sources("192.0.2.1@wan\n192.0.2.1@wan\n"), [])
   assert_eq(parse_sources("192.0.2.1@eth0\n"), [])
   assert_eq(parse_sources("192.0.2.1\n"), [])

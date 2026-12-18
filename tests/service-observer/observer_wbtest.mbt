@@ -23,6 +23,7 @@ test "real profiles can only observe and interrupt their own workers" {
   for name in ["native", "dhcp", "dns"] {
     let plan = profile(b"single", Some(name)).unwrap()
     assert_true(plan.command(b"snapshot") is Some(Snapshot(false)))
+    assert_true(plan.command(b"kill-ntp") is Some(Interrupt(NTP)))
     assert_eq(
       plan.command(b"kill-dhcp") is Some(Interrupt(DHCP)),
       name != "dns",
@@ -68,8 +69,9 @@ test "each LAN command on the shared inode requires its own applet and arguments
       (DHCP, "dhcpd", dhcp),
       (DNS, "dnsd", dns),
       (HTTPS, "httpd", http),
+      (NTP, "ntpd", ["--pid-file=/run/ntp.pid", lan, "-"]),
     ] {
-    for command in ["dhcpd", "dnsd", "httpd", "dhcp", "dns", "https"] {
+    for command in ["dhcpd", "dnsd", "httpd", "ntpd", "dhcp", "dns", "https"] {
       assert_eq(
         single.identify(exe, [exe, command] + fields),
         if command == arg {

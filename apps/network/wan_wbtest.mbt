@@ -14,6 +14,31 @@ fn wan_environment() -> Map[String, String] {
 }
 
 ///|
+test "option 42 survives quiet ticks and is revoked with its lease" {
+  let env = wan_environment()
+  env["ntpsrv"] = "192.0.2.123"
+  let settings = { ..@model.Settings::initial(), wan_mode: Dhcp, }
+  let event = lease_event("bound", key => env.get(key), 10UL)
+  let (bound, _, _) = lease_transition(
+    settings,
+    settings.initial_uplink(),
+    event,
+    11UL,
+    None,
+  )
+  let servers = lease_ntp(event, bound, None)
+  assert_eq(servers, Some("192.0.2.123"))
+  let (quiet, _, _) = lease_transition(settings, bound, None, 12UL, None)
+  assert_eq(lease_ntp(None, quiet, servers), servers)
+  let (expired, _, _) = lease_transition(settings, bound, None, 71UL, None)
+  assert_eq(lease_ntp(None, expired, servers), None)
+  env.remove("ntpsrv")
+  let renewed = lease_event("renew", key => env.get(key), 12UL)
+  assert_eq(lease_ntp(renewed, quiet, servers), None)
+  assert_eq(lease_ntp(Some(Nak), quiet.lost(), servers), None)
+}
+
+///|
 test "a switch WAN callback requires the exact board port mapping" {
   let env = wan_environment()
   env[WAN_INTERFACE] = "wan"

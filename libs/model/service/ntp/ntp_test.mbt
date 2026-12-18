@@ -112,10 +112,7 @@ test "a synchronized clock answers with derived fields" {
   }
   let measurement = @ntp.measure(at(10L), at(11L), at(12L), at(13L)).unwrap()
   let quality = @ntp.Quality::from_upstream(
-    reply,
-    measurement,
-    0xc0000201U,
-    1000L,
+    reply, measurement, 0xc0000201U, 1000L,
   ).unwrap()
   assert_eq(quality.stratum, 3)
   assert_true(quality.serves(2000L))
@@ -157,4 +154,44 @@ test "the limiter permits a burst and refills one token per second" {
   }
   assert_false(limiter.allow(source, 1000L))
   assert_true(limiter.allow(source, 2000L))
+}
+
+///|
+test "subsecond retries preserve the remaining token refill interval" {
+  let limiter = @ntp.Limiter::new()
+  for _ in 0..<4 {
+    assert_true(limiter.allow(1U, 0L))
+  }
+  assert_false(limiter.allow(1U, 500L))
+  assert_true(limiter.allow(1U, 1000L))
+  assert_false(limiter.allow(1U, 1500L))
+  assert_true(limiter.allow(1U, 2000L))
+  assert_true(limiter.allow(1U, 5000000000000L))
+}
+
+///|
+test "router quality accumulates full round trip and rejects unusable upstream quality" {
+  let reply = { ..@ntp.request(at(100L)), mode: @ntp.Server, stratum: 2, }
+  let measurement : @ntp.Measurement = { offset_ns: 0L, delay_ns: 200000000L, }
+  let quality = @ntp.Quality::from_upstream(reply, measurement, 1U, 0L).unwrap()
+  assert_eq(quality.root_delay, @ntp.short_seconds(measurement.delay_ns))
+  assert_eq(
+    @ntp.Quality::from_upstream(
+      { ..reply, root_dispersion: 0xffffffffU, },
+      measurement,
+      1U,
+      0L,
+    ),
+    None,
+  )
+  assert_eq(
+    @ntp.Quality::from_upstream(
+      { ..reply, root_delay: 0x80000000U, },
+      measurement,
+      1U,
+      0L,
+    ),
+    None,
+  )
+  assert_false({ ..quality, error_ns: 2000000000L, }.serves(0L))
 }

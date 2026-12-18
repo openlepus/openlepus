@@ -4,32 +4,65 @@
 let clock_state : Ref[@ntp.Quality] = Ref(@ntp.Quality::unsynchronized())
 
 ///|
-/// Re-read the source set every pass. A replacement resets quality and
-/// fences any result still in flight from the previous set.
+let active_sources : Ref[Sources] = Ref(sources(""))
+
+///|
+/// Return false before applying a result from a retired publication. Check
+/// after every wait, not just after the whole set has been probed.
+async fn collect(
+  selected : Sources,
+  read : async () -> Sources,
+  query : async (String, Int64) -> Sample?,
+  apply : (Sample) -> Unit raise,
+  boot_ms : Int64,
+) -> Bool {
+  let mut best : Sample? = None
+  for source in selected.addresses {
+    let candidate = query(source, boot_ms) catch {
+      err if @async.is_being_cancelled() => raise err
+      _ => None
+    }
+    guard read() == selected else { return false }
+    best = better(candidate, best)
+  }
+  if best is Some(sample) {
+    apply(sample)
+  }
+  true
+}
+
+///|
+/// Configuration is checked every 200 ms even between upstream polls. LAN
+/// replies independently validate the publication before using its quality.
 async fn poll() -> Unit {
-  let mut sources = read_sources()
-  let mut synced = false
+  let mut next_poll = 0L
   for ;; {
-    let next_sources = read_sources()
-    if next_sources != sources {
-      sources = next_sources
+    let current = read_sources()
+    if current != active_sources.val {
+      active_sources.val = current
       clock_state.val = @ntp.Quality::unsynchronized()
-      synced = false
+      next_poll = 0L
     }
-    let boot_ms = @linux.BootTime.milliseconds()
-    let mut best : Sample? = None
-    for source in sources {
-      best = better(probe(source, boot_ms), best)
+    let now = @linux.BootTime.milliseconds()
+    if now >= next_poll {
+      let accepted = collect(
+        current,
+        read_sources,
+        probe,
+        sample => {
+          clock_state.val = @ntp.Quality::unsynchronized()
+          if adjust(sample) {
+            clock_state.val = sample.quality
+          }
+        },
+        now,
+      )
+      if !accepted {
+        clock_state.val = @ntp.Quality::unsynchronized()
+      }
+      next_poll = @linux.BootTime.milliseconds() + POLL_MS.to_int64()
     }
-    if best is Some(sample) {
-      adjust(sample, synced)
-      clock_state.val = sample.quality
-      synced = true
-    } else if synced && !clock_state.val.serves(boot_ms) {
-      clock_state.val = @ntp.Quality::unsynchronized()
-      synced = false
-    }
-    @async.sleep(POLL_MS)
+    @async.sleep(200)
   }
 }
 
@@ -38,7 +71,11 @@ async fn poll() -> Unit {
 /// byte once; the role lock and PID file identify this instance for repair.
 pub async fn run(args : Array[String]) -> Unit {
   @runtime.require_clock_owner()
-  let plan = config(args, @env.get_env_var("OPENLEPUS_LAN"))
+  let plan = config(
+    args,
+    @env.get_env_var("OPENLEPUS_LAN"),
+    @env.get_env_var("OPENLEPUS_WAN"),
+  )
   let lock = @runtime.claim(plan.pidfile + ".lock", owner="NTP worker")
   defer lock.close()
   let server = if plan.serve {
@@ -46,11 +83,7 @@ pub async fn run(args : Array[String]) -> Unit {
   } else {
     None
   }
-  defer {
-    if server is Some(socket) {
-      socket.close()
-    }
-  }
+  defer (if server is Some(socket) { socket.close() })
   @async.with_task_group(group => {
     if server is Some(socket) {
       group.spawn_bg(no_wait=true, () => serve(socket))

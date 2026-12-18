@@ -131,7 +131,7 @@ pub fn parse(data : Bytes) -> Packet? {
   guard version is (3 | 4) else { return None }
   guard mode_from(first & 7) is Some(mode) else { return None }
   let stratum = data[1].to_int()
-  guard stratum is (0..=16) else { return None }
+  guard stratum is (0..<=16) else { return None }
   let poll = signed_byte(data[2])
   let precision = signed_byte(data[3])
   Some({
@@ -190,9 +190,9 @@ pub fn request(transmit : Timestamp) -> Packet {
     root_delay: 0U,
     root_dispersion: 0U,
     reference_id: 0U,
-    reference: { seconds: 0U, fraction: 0U },
-    origin: { seconds: 0U, fraction: 0U },
-    receive: { seconds: 0U, fraction: 0U },
+    reference: { seconds: 0U, fraction: 0U, },
+    origin: { seconds: 0U, fraction: 0U, },
+    receive: { seconds: 0U, fraction: 0U, },
     transmit,
   }
 }

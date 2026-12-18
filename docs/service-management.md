@@ -4,7 +4,7 @@ A manager restart must leave the network owner, active settings, trial ticket an
 
 ## Current images
 
-The [standalone wired image](testing.md#standalone-wired-image) and [emulated BPI-R3](testing.md#boot-from-a-virtual-microsd-card) ship four service executables for five roles. PID 1 supervises the manager and controller. The controller starts and monitors the [HTTPS worker](#https-worker), `lepus-dhcpd`, `lepus-dnsd` and the [clock owner](time.md#first-implementation-linux-only) (`ntpd`). The clock owner shares the multi-call binary; its LAN listener stays closed unless the image carries `/etc/ntp-lan`. The [comparison lab](testing.md#compare-lan-roles) defaults to combined dnsmasq for DHCP and DNS.
+The [standalone wired image](testing.md#standalone-wired-image) and [emulated BPI-R3](testing.md#boot-from-a-virtual-microsd-card) ship five service executables for six roles. PID 1 supervises the manager and controller. The controller starts and monitors the [HTTPS worker](#https-worker), `lepus-dhcpd`, `lepus-dnsd` and the [experimental clock owner](time.md#first-implementation-linux-only), `lepus-ntpd`. The clock owner also shares the multi-call binary in the provider image; its LAN listener stays closed unless the image carries `/etc/ntp-lan`. The [comparison lab](testing.md#compare-lan-roles) defaults to combined dnsmasq for DHCP and DNS.
 
 The device runs `/init` as PID 1 and `/network` as the controller. The network lab and installed Linux firmware use `/lab` for the controller. In both cases PID 1 launches the controller with `NoNewPrivs` and starts `/router` as the loopback manager. The controller runs `/router httpd LAN_IP` as a separate process and reconciles the [LAN services](service-providers.md). PID 1 reaps adopted children.
 
@@ -12,7 +12,7 @@ The device runs `/init` as PID 1 and `/network` as the controller. The network l
 
 ## Shared service executable with real LAN DHCP
 
-The wired [provider check](../tests/service-layouts/providers.test.mjs) boots an opt-in initramfs. The independent init starts `/sbin/lepus network` and `/sbin/lepus manager`. The controller starts `/sbin/lepus httpd LAN_IP` and launches the `dhcpd` role, the `dnsd` role or both from the same executable. Each worker gets a fixed PID file. A marked WAN callback cannot enter a worker role. No simulated service worker is linked into this executable.
+The wired [provider check](../tests/service-layouts/providers.test.mjs) boots an opt-in initramfs. The independent init starts `/sbin/lepus network` and `/sbin/lepus manager`. The controller starts `/sbin/lepus httpd LAN_IP`, the experimental `ntpd` role and the selected `dhcpd` and `dnsd` roles from the same executable. Each worker gets a fixed PID file. The independent observer checks the clock owner's executable, parent, PID and permissions and can interrupt it while the client continues DHCP and DNS. A marked WAN callback cannot enter a worker role. No simulated service worker is linked into this executable.
 
 | Role | Parent | Identity and limits |
 | --- | --- | --- |

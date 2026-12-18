@@ -78,6 +78,7 @@ async fn Wired::activate(
     })
   }
   if s.wan_mode == Dhcp {
+    set_ntp(None)
     self.set_resolver(None, reload=false)
   } else if mode is (Trial | Restore) {
     @fs.remove(WAN_SERVERS, allow_missing=true)
@@ -138,6 +139,10 @@ async fn Wired::start_ntp(self : Wired, s : @model.Settings) -> Unit {
       group,
       path,
       prefix + ["--pid-file=/run/ntp.pid", s.lan, serve],
+      extra_env=Map::from_array([
+        ("OPENLEPUS_LAN", self.lan),
+        ("OPENLEPUS_WAN", self.wan),
+      ]),
     )
   })
   println("\{path} ntpd pid=\{child.pid}")

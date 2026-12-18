@@ -64,7 +64,5 @@ pub fn set_realtime_nanoseconds(value : Int64) -> Unit raise {
 /// Request a one-shot slew. The kernel clamps the offset, so the owner must
 /// re-measure instead of assuming one call converges.
 pub fn slew_microseconds(value : Int64) -> Unit raise {
-  guard realtime_slew(value) == 0 else {
-    fail("clock slew rejected")
-  }
+  guard realtime_slew(value) == 0 else { fail("clock slew rejected") }
 }

@@ -41,8 +41,7 @@ async fn probe(source : String, boot_ms : Int64) -> Sample? {
   guard @ntp.parse(bytes) is Some(reply) && reply.answers(asked) else {
     return None
   }
-  guard
-    @ntp.measure(sent, reply.receive, reply.transmit, received)
+  guard @ntp.measure(sent, reply.receive, reply.transmit, received)
     is Some(measurement) else {
     return None
   }
@@ -50,8 +49,7 @@ async fn probe(source : String, boot_ms : Int64) -> Sample? {
     Ipv4(value) => value
     _ => return None
   }
-  guard
-    @ntp.Quality::from_upstream(reply, measurement, address, boot_ms)
+  guard @ntp.Quality::from_upstream(reply, measurement, address, boot_ms)
     is Some(quality) else {
     return None
   }
@@ -75,15 +73,20 @@ fn better(candidate : Sample?, best : Sample?) -> Sample? {
 }
 
 ///|
-/// The first accepted sample steps the clock. Later corrections slew within
-/// the kernel's limit; a larger residual steps again and is observable as a
-/// new synchronization, not as a silent continuation.
-fn adjust(sample : Sample, synced : Bool) -> Unit raise {
+/// No runtime step is allowed until the pinned Async timers are qualified.
+/// Only an already small residual authorizes LAN service. Slewing is not
+/// evidence of convergence: the next exchange measures the remaining error.
+fn adjust(sample : Sample) -> Bool raise {
   let offset = sample.offset_ns
-  let now = @linux.realtime_nanoseconds()
-  if !synced || offset.abs() > 128000000L {
-    @linux.set_realtime_nanoseconds(now + offset)
-  } else {
+  let (slew, eligible) = correction(offset)
+  if slew {
     @linux.slew_microseconds(offset / 1000L)
   }
+  eligible
+}
+
+///|
+fn correction(offset_ns : Int64) -> (Bool, Bool) {
+  let residual = offset_ns.abs()
+  (residual <= 128000000L, residual <= 1000000L)
 }

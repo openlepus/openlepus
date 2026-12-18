@@ -68,6 +68,13 @@ async fn router(
         println("trial windows wired=\{wired_window} wireless=\{window}")
     }
     let checks = ports.wired_checks()
+    // Readiness of the clock process is separate from synchronization. Keep
+    // its repair policy independent of DNS, DHCP and management health.
+    let clock_owner = @control.Reconciler(
+      observe=(_ : @model.Settings) => Daemon::Ntpd.status(),
+      repair=s => ports.start_ntp(s),
+      timeout_ms=WIRED_APPLY_MS,
+    )
     // Optional work cannot hold up wired readiness or renew its checkpoint.
     on_ready(group)
     group.spawn_bg(() => mount_data(board.media))
@@ -180,6 +187,11 @@ async fn router(
           publish_active()
         }
         checks.run(owner.trial)
+        if owner.trial is Confirmed(settings) {
+          ignore(clock_owner.poll(settings))
+        } else {
+          clock_owner.invalidate()
+        }
       }
       @router.checkpoint()
     }

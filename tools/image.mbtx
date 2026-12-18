@@ -619,7 +619,7 @@ fn device_pipeline(
         list,
         build + "/pages/shared.list",
         manifests,
-        extra=worker_file("dhcpd") + worker_file("dnsd"),
+        extra=worker_file("dhcpd") + worker_file("dnsd") + worker_file("ntpd"),
         serial_rescue~,
       )
     })

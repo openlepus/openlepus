@@ -21,9 +21,9 @@ pub fn measure(
   guard t1 > 0L && t2 > 0L && t3 > 0L && t4 >= t1 && t3 >= t2 else {
     return None
   }
-  let delay = (t4 - t1) - (t3 - t2)
+  let delay = t4 - t1 - (t3 - t2)
   guard delay >= 0L && delay <= 60000000000L else { return None }
-  let offset = ((t2 - t1) + (t3 - t4)) / 2L
+  let offset = (t2 - t1 + (t3 - t4)) / 2L
   Some({ offset_ns: offset, delay_ns: delay, })
 }
 

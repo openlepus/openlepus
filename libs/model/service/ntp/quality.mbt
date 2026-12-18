@@ -35,7 +35,7 @@ pub fn Quality::unsynchronized() -> Quality {
     root_delay: 0U,
     root_dispersion: 0U,
     reference_id: 0U,
-    reference: { seconds: 0U, fraction: 0U },
+    reference: { seconds: 0U, fraction: 0U, },
     precision: -30,
     synchronized: false,
     updated_at_boot_ms: 0L,
@@ -53,19 +53,22 @@ pub fn Quality::from_upstream(
   now_boot_ms : Int64,
 ) -> Quality? {
   guard reply.mode == Server &&
-    reply.stratum is (1..=15) &&
-    reply.leap != Unsynchronized else {
+    reply.stratum is (1..<=15) &&
+    reply.leap != Unsynchronized &&
+    reply.root_delay <= 0x7fffffffU &&
+    reply.root_dispersion <= MAX_DISPERSION else {
     return None
   }
   let stratum = reply.stratum + 1
   guard stratum <= 15 else { return None }
-  let delay = short_seconds(measurement.delay_ns / 2L)
+  let delay = short_seconds(measurement.delay_ns)
   let local_uncertainty = short_seconds(1000000L)
   Some({
     leap: reply.leap,
     stratum,
-    root_delay: reply.root_delay + delay,
-    root_dispersion: reply.root_dispersion + local_uncertainty,
+    root_delay: reply.root_delay + delay.min(0x7fffffffU - reply.root_delay),
+    root_dispersion: reply.root_dispersion +
+    local_uncertainty.min(0xffffffffU - reply.root_dispersion),
     reference_id: server,
     reference: reply.transmit,
     precision: precision_for(1000000L),
@@ -87,7 +90,7 @@ pub fn Quality::age_ms(self : Quality, now_boot_ms : Int64) -> Int64 {
 /// Root dispersion grows at the maximum assumed oscillator error of 15 ppm.
 fn dispersion_at(self : Quality, now_boot_ms : Int64) -> UInt32 {
   let age = self.age_ms(now_boot_ms)
-  let growth = (age * 15L * 65536L) / 1000000000L
+  let growth = age * 15L * 65536L / 1000000000L
   let value = self.root_dispersion.to_int64() + growth
   if value > 0xffffffffL {
     0xffffffffU
@@ -102,12 +105,14 @@ fn dispersion_at(self : Quality, now_boot_ms : Int64) -> UInt32 {
 pub fn Quality::serves(self : Quality, now_boot_ms : Int64) -> Bool {
   guard self.synchronized &&
     self.leap != Unsynchronized &&
-    self.stratum is (1..=15) else {
+    self.stratum is (1..<=15) else {
     return false
   }
   let age = self.age_ms(now_boot_ms)
   age >= 0L &&
   age <= HOLDOVER_MS &&
+  self.error_ns >= 0L &&
+  self.error_ns <= 1000000000L &&
   dispersion_at(self, now_boot_ms) <= MAX_DISPERSION
 }
 
@@ -141,8 +146,7 @@ pub fn answer(
   guard serving else { return Drop(NotServing) }
   guard asked.mode == Client else { return Drop(NotClient) }
   guard quality.serves(now_boot_ms) else { return Drop(Unsynchronized) }
-  guard
-    transmit.unix_nanoseconds() >= received.unix_nanoseconds() &&
+  guard transmit.unix_nanoseconds() >= received.unix_nanoseconds() &&
     received.unix_nanoseconds() > 0L else {
     return Drop(InvalidTime)
   }
@@ -200,12 +204,17 @@ pub fn Limiter::allow(self : Limiter, source : UInt32, now_ms : Int64) -> Bool {
   }
   let (ip, last, tokens) = self.entries[index]
   let elapsed = now_ms - last
-  let refill = if elapsed > 0L { (elapsed / 1000L).to_int() } else { 0 }
+  let refill = if elapsed > 0L { (elapsed / 1000L).min(4L).to_int() } else { 0 }
+  let updated = if elapsed >= 4000L {
+    now_ms
+  } else {
+    last + refill.to_int64() * 1000L
+  }
   let available = if tokens + refill > 4 { 4 } else { tokens + refill }
   if available <= 0 {
-    self.entries[index] = (ip, now_ms, 0)
+    self.entries[index] = (ip, updated, 0)
     return false
   }
-  self.entries[index] = (ip, now_ms, available - 1)
+  self.entries[index] = (ip, updated, available - 1)
   true
 }

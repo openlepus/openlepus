@@ -6,7 +6,7 @@ import { buildPath } from "../e2e/artifacts.mjs";
 const packaging = ["separate", "family", "single"];
 export const layouts = [...packaging, ...packaging.map(name => name + "-init")];
 // Keep protocol and measurement keys independent of executable names.
-export const daemons = {dhcp:"dhcpd", dns:"dnsd", https:"httpd"};
+export const daemons = {dhcp:"dhcpd", dns:"dnsd", https:"httpd", ntp:"ntpd"};
 export const providers = {
   dhcp:{archive:"providers", workers:["dhcp"]},
   dns:{archive:"providers-dns", workers:["dns"]},
@@ -38,7 +38,7 @@ export async function snapshot(router, plan, disabled = false) {
     assert.equal(plan.layout, "single");
     assert(!disabled);
     const {workers} = providers[plan.services];
-    expected = ["init","network","manager","https",...workers];
+    expected = ["init","network","manager","https","ntp",...workers];
     assert.deepEqual(Object.keys(plan.roles).sort(), [...expected].sort());
     for (const worker of workers) {
       assert.equal(plan.roles[worker].fixture, false);

@@ -6,8 +6,9 @@ import {
   "moonbitlang/core/env",
   "moonbitlang/core/string",
   "openlepus/daemons/internal/runtime",
-  "openlepus/model/service/ntp" @ntp,
+  "openlepus/model/service/ntp",
   "openlepus/services/linux",
+  "openlepus/services/linux/ports",
 }
 
 supported_targets = "llvm"
