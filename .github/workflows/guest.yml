@@ -60,10 +60,10 @@ jobs:
         run: |
           # Reject missing or reordered boundaries instead of reusing a partial key.
           sections=$(awk '/^\/\/ CI: / { if (NF != 3) exit 1; print $3 }' tools/build.mbtx | paste -sd' ')
-          [[ "$sections" == 'qemu filogic kernel arm64 filogic-kernel board shared tests' ]]
-          for target in kernel arm64 filogic filogic-kernel; do
+          [[ "$sections" == 'qemu kernel arm64 filogic-kernel board shared tests' ]]
+          for target in kernel arm64 filogic-kernel; do
             digest=$(awk -v target="$target" '/^\/\/ CI: / { section=$3 }
-              !section || (target!="filogic" && section=="shared") || section==target ||
+              !section || section=="shared" || section==target ||
               (target=="filogic-kernel" && section=="kernel")' tools/build.mbtx | sha256sum)
             echo "$target=${digest%% *}" >> "$GITHUB_OUTPUT"
           done
@@ -175,26 +175,24 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - *recipes
-      - name: Identify the emulator and kernel toolchains separately
+      - name: Install emulator libraries and identify the kernel toolchain
         id: host
         run: |
-          packages=(clang-18 libglib2.0-dev libslirp-dev libfdt-dev zlib1g-dev)
           sudo apt-get -o Acquire::Retries=3 update -qq
           sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
-            "${packages[@]}" ninja-build python3-venv lld-18 llvm-18 device-tree-compiler gdisk e2fsprogs gzip cpio
-          digest=$(dpkg-query -W "${packages[@]}" libc6 | sha256sum)
-          echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
+            libatomic1 libfdt1 libglib2.0-0t64 libslirp0 zlib1g \
+            clang-18 lld-18 llvm-18 device-tree-compiler gdisk e2fsprogs gzip cpio
           echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
           digest=$(dpkg-query -W clang-18 lld-18 llvm-18 libc6 | sha256sum)
           echo "toolchain=${digest%% *}" >> "$GITHUB_OUTPUT"
           dpkg-query -W clang-18 lld-18 llvm-18 libc6 device-tree-compiler > "$RUNNER_TEMP/bpi-r3-tools"
           echo "kernel=$(sha256sum "$RUNNER_TEMP/bpi-r3-tools" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-      - name: Restore the exact Filogic emulator
+      - name: Cache the BPI-R3 release archive
         id: emulator
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          key: mt7986-v1-ubuntu24-${{ runner.arch }}-${{ steps.host.outputs.digest }}-${{ steps.recipes.outputs.filogic }}-${{ hashFiles('platform/boards/bpi-r3/qemu.sha256', 'platform/boards/bpi-r3/mt7986-sd.patch') }}
-          path: &emulator-bin ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/qemu/qemu-system-aarch64
+          key: bpi-r3-emulator-v1-${{ runner.arch }}-${{ hashFiles('platform/boards/bpi-r3/qemu.sha256') }}
+          path: ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/qemu/openlepus-emulator-v*-linux-x86_64.tar.gz
       - name: Restore only the BPI-R3 kernel and SD boot artifacts
         if: ${{ !inputs.clean_kernel }}
         id: kernel
@@ -207,24 +205,13 @@ jobs:
             ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/kernel/out/usr/gen_init_cpio
             ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/kernel/out/.config
       - uses: ./.github/actions/setup-moonbit
-      - name: Compile the emulator on a cache miss
-        if: steps.emulator.outputs.cache-hit != 'true'
-        run: CC=clang-18 JOBS=$(nproc) moon run tools/build.mbtx -- qemu bpi-r3
-      - name: Verify the MT7986 machine on both cache hits and cold builds
+      - name: Verify and install the pinned BPI-R3 emulator
         env:
           RESULT: ${{ steps.emulator.outputs.cache-hit == 'true' && 'hit' || 'miss' }}
         run: |
-          qemu="$OPENLEPUS_BUILD_DIR/bpi-r3/qemu/qemu-system-aarch64"
-          "$qemu" --version
-          "$qemu" -machine help | grep '^mt7986-router '
-          "$qemu" -machine mt7986-router,help | grep -F 'sd (MT7986 only)'
-          echo "BPI-R3 QEMU cache $RESULT" >> "$GITHUB_STEP_SUMMARY"
-      - name: Save the verified executable before guest tests
-        if: steps.emulator.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: ${{ steps.emulator.outputs.cache-primary-key }}
-          path: *emulator-bin
+          moon run tools/build.mbtx -- qemu bpi-r3
+          "$OPENLEPUS_BUILD_DIR/bpi-r3/qemu/qemu-system-aarch64" --version
+          echo "BPI-R3 emulator archive cache $RESULT" >> "$GITHUB_STEP_SUMMARY"
       - name: Compile the BPI-R3 kernel on a cache miss or a clean run
         if: steps.kernel.outputs.cache-hit != 'true'
         run: |
