@@ -10,7 +10,7 @@ permissions:
 jobs:
   compare:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Prepare the pinned source and user-mode emulator
@@ -26,12 +26,15 @@ jobs:
           printf '%s  %s\n' "$digest" "$archive" | sha256sum --check --status -
           mkdir "$RUNNER_TEMP/u-boot"
           tar -C "$RUNNER_TEMP/u-boot" -xzf "$archive" --strip-components=1
+      - uses: ./.github/actions/setup-moonbit
+      - name: Install the hash compiler driver
+        run: moon run tools/driver.mbtx --target llvm -- install "$RUNNER_TEMP/hash-clang"
       - name: Verify both digests and time identical ARM64 binaries
         shell: bash
         run: |
           clang --version
           ld.lld --version
-          # Use the same LLVM arguments as Web Rescue without a host SDK.
+          # Use the same LLVM arguments as Web Rescue for the measured hash.
           mapfile -t args < tools/uboot.args
           build=(make -s "${args[@]}")
           cd "$RUNNER_TEMP/u-boot"
@@ -59,8 +62,13 @@ jobs:
               lib/mbedtls/sha256.o lib/mbedtls/external/mbedtls/library/{sha256,platform_util}.o \
               arch/arm/cpu/armv8/sha256_ce_{glue,core}.o
             llvm-objcopy --keep-global-symbol=sha256_csum_wd hash.o
-            clang -fuse-ld=lld -O2 -Wall -Wextra -Werror -no-pie -Wl,--gc-sections \
-              "$GITHUB_WORKSPACE/tests/sha256/measure.c" hash.o -lcrypto -o measure
+            export MOON_CC="$RUNNER_TEMP/hash-clang" OPENLEPUS_HASH_OBJECT="$PWD/hash.o"
+            target="$RUNNER_TEMP/hash-$variant"
+            moon -C "$GITHUB_WORKSPACE/tests/sha256" build --release --deny-warn --target-dir "$target"
+            if [[ "$variant" == compact ]]; then
+              moon -C "$GITHUB_WORKSPACE/tests/sha256" test --release --deny-warn --target-dir "$target"
+            fi
+            cp "$target/llvm/release/build/hash_measure.exe" measure
             llvm-nm measure > symbols
             if [[ "$variant" == armv8 ]]; then
               grep -w sha256_armv8_ce_process symbols

@@ -471,6 +471,12 @@ fn Payload::server(
   if profile.flags.contains("METRICS") {
     self.cc.push("-DOPENLEPUS_RESCUE_METRICS")
     adapters.push("metrics")
+    if profile.flags.contains("PROBE") {
+      steps.push(
+        sh["Stage probe startup check"] <+
+          "cp tests/rescue/selfcheck.mbt \{server}/",
+      )
+    }
   }
   let recovery = profile.target == "recovery"
   let members = ["./server", "./parser", "./shared"]

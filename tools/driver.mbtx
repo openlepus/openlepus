@@ -19,6 +19,15 @@ async fn main {
     .map(pair => pair.1.to_owned())
     .unwrap_or(path)
   let (program, flags) = match name {
+    "hash-clang" => {
+      if !args.contains("-c") {
+        if @env.get_env_var("OPENLEPUS_HASH_OBJECT") is Some(object) {
+          args.push(object)
+        }
+        args.append(["-lcrypto", "-fuse-ld=lld", "-no-pie"])
+      }
+      ("clang", args)
+    }
     "arm64-moonc" => {
       let subcommand = match args {
         ["-rsp-file", file, ..] => @fs.read_lines(file).get(0)
