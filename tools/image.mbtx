@@ -557,7 +557,7 @@ fn device_pipeline(
         list,
         build + "/pages/shared.list",
         ["network", "admin", "wired", "wired-identity"],
-        extra=worker_file("dhcp") + worker_file("dns"),
+        extra=worker_file("dhcpd") + worker_file("dnsd"),
       )
     })
   let pack = (unpack & files) + archive(build, work, list, image, gen~)
@@ -579,10 +579,10 @@ fn lab_pipeline(
   let pages = build + "/pages"
   let unpack = packages(build, work, manifest)
   let candidates = []
-  for role in ["dhcp", "dns"] {
+  for (role, applet) in [("dhcp", "dhcpd"), ("dns", "dnsd")] {
     let list = work + "/" + role + ".list"
     let write = task("List " + role, () => {
-      @fs.write_text(list, worker_file(role))
+      @fs.write_text(list, worker_file(applet))
     })
     candidates.push(
       write + archive(build, work, list, work + "/" + role + ".cpio"),

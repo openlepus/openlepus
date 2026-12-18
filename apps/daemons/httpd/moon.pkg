@@ -1,0 +1,11 @@
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/socket",
+  "moonbitlang/core/async/stdio",
+  "openlepus/daemons/httpd/proxy",
+  "openlepus/daemons/httpd/transport",
+  "openlepus/services/linux/roles",
+  "openlepus/daemons/internal/runtime",
+}
+
+supported_targets = "llvm"

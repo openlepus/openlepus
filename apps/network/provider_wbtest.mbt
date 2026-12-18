@@ -4,8 +4,8 @@ test "DNS selection is independent of the two DHCP providers" {
     let lan = Listeners::new(Lan, option=Some(option))
     let radio = Listeners::new(Radio, option=Some(option))
     assert_eq(lan.layout, Split)
-    assert_true(lan.worker(Dns) is NativeDns(Lan))
-    assert_true(radio.worker(Dns) is NativeDns(Radio))
+    assert_true(lan.worker(Dns) is Dnsd(Lan))
+    assert_true(radio.worker(Dns) is Dnsd(Radio))
     assert_eq(lan.worker(Dns).dns_marker(), "wired")
     assert_eq(radio.worker(Dns).dns_marker(), "wireless")
     let board = { ..wired_ports(Some("eth1"), Some("eth0")), services: lan, }
@@ -36,8 +36,8 @@ test "DNS selection is independent of the two DHCP providers" {
     assert_eq(board.lan_dns_args(saved), board.lan_dns_args(fixed))
     let inherited = board.lan_dns_args(saved, role=Dhcp)
     if option == "native" {
-      assert_true(lan.worker(Dhcp) is NativeDhcp(Lan))
-      assert_true(radio.worker(Dhcp) is NativeDhcp(Radio))
+      assert_true(lan.worker(Dhcp) is Dhcpd(Lan))
+      assert_true(radio.worker(Dhcp) is Dhcpd(Radio))
       assert_eq(radio.radio_args(Dhcp), [
         "--pid-file=/run/wlan-dhcp.pid", "wlan0", "10.43.0.1", "255.255.255.0", "10.43.0.20",
         "10.43.0.80",
@@ -71,7 +71,7 @@ test "DNS selection is independent of the two DHCP providers" {
 test "readback requires the configured role, path, PID argument and subnet" {
   for shared in [false, true] {
     for subnet in [@service.Lan, Radio] {
-      let provider = Daemon::NativeDns(subnet)
+      let provider = Daemon::Dnsd(subnet)
       let (path, prefix) = provider.entry(shared~)
       let change = if subnet == Lan {
         ["--pid-file=/run/dns.pid", "eth1", "10.42.0.1", "lab", "lease", "eth0"]
@@ -87,13 +87,14 @@ test "readback requires the configured role, path, PID argument and subnet" {
       assert_false(
         provider.native_command(path, command + "extra\u0000", shared~),
       )
-      let other = Daemon::NativeDns(if subnet == Lan { Radio } else { Lan })
+      let other = Daemon::Dnsd(if subnet == Lan { Radio } else { Lan })
       assert_false(other.native_command(path, command, shared~))
-      assert_false(
-        Daemon::NativeDhcp(subnet).native_command(path, command, shared~),
-      )
+      assert_false(Daemon::Dhcpd(subnet).native_command(path, command, shared~))
       if shared {
-        for role in ["manager", "network", "dhcp", "renew", "bound", ""] {
+        for
+          role in [
+            "manager", "network", "dhcpd", "httpd", "dns", "renew", "bound", "",
+          ] {
           args[1] = role
           assert_false(
             provider.native_command(

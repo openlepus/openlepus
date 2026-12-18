@@ -1,0 +1,170 @@
+///|
+const INFLIGHT = 32
+
+///|
+const UDP_TASKS = 48
+
+///|
+const TCP_CLIENTS = 16
+
+///|
+const TCP_REQUESTS = 32
+
+///|
+const FRAME_MS = 3000
+
+///|
+const WRITE_MS = 1000
+
+///|
+priv struct Server {
+  listen : @socket.Addr
+  records : Array[@dns.Record]
+  names : LeaseNames?
+  local_only : Bool
+  forwarder : @dns.Forwarder
+  exchanges : @async.Semaphore
+  pending : Array[(@dns.Attempt, @async.Task[@dns.Step])]
+}
+
+///|
+/// Only LAN answers need a fresh clock sample after waiting for the writer.
+fn Server::for_write(
+  self : Server,
+  pending : @dns.PendingReply,
+  generation : UInt64,
+) -> Bytes? {
+  guard self.forwarder.generation() == generation else { return None }
+  let leases = if pending is Leased(_, _, _, ..) {
+    self.names.map(names => names.snapshot())
+  } else {
+    None
+  }
+  pending.for_write(self.records[:], leases?)
+}
+
+///|
+async fn Server::answer(
+  self : Server,
+  packet : Bytes,
+  tcp~ : Bool,
+) -> @dns.PendingReply? {
+  let request = @dns.parse(packet)
+  let leases = if request is Ask(q) && q.is_lan() {
+    self.names.map(names => names.snapshot())
+  } else {
+    None
+  }
+  match
+    self.forwarder.dispatch(
+      request,
+      self.records[:],
+      tcp~,
+      recursive=!self.local_only,
+      leases?,
+    ) {
+    Drop => None
+    Ready(reply) => Some(reply)
+    Forward(q) => self.forward(q, tcp).map(reply => @dns.Fixed(reply))
+  }
+}
+
+///|
+/// One reader and one writer per socket. Slow upstream attempts can occupy
+/// fewer than all UDP slots, leaving room for local and cached answers.
+async fn Server::datagrams(self : Server, socket : @socket.UdpServer) -> Unit {
+  let slots = @async.Semaphore(UDP_TASKS)
+  let write = @async.Mutex()
+  @async.with_task_group(group => {
+    for ;; {
+      slots.acquire()
+      let (packet, peer) = socket.recv(max_len=@dns.MAX_PACKET)
+      let generation = self.forwarder.generation()
+      group.spawn_bg(allow_failure=true, () => {
+        defer slots.release()
+        guard self.forwarder.generation() == generation &&
+          self.answer(packet, tcp=false) is Some(pending) else {
+          return
+        }
+        @async.with_timeout(WRITE_MS, () => {
+          write.acquire()
+          defer write.release()
+          if self.for_write(pending, generation) is Some(reply) {
+            socket.send(reply, peer)
+          }
+        })
+      })
+    }
+  })
+}
+
+///|
+/// Process frames in order without a user-space pipeline. The read budget
+/// covers both the prefix and the body, including a client that stalls.
+async fn Server::client(self : Server, stream : @socket.Tcp) -> Unit {
+  for _ in 0..<TCP_REQUESTS {
+    let packet = @async.with_timeout(FRAME_MS, () => read_frame(stream))
+    let generation = self.forwarder.generation()
+    if self.answer(packet, tcp=true) is Some(pending) {
+      @async.with_timeout(WRITE_MS, () => {
+        if self.for_write(pending, generation) is Some(reply) {
+          stream.write(frame(reply))
+        }
+      })
+    }
+  }
+}
+
+///|
+/// Bind both transports before announcing readiness. The callback owns the
+/// resolver subscription. Its return, failure or cancellation joins all
+/// outstanding reads, writes and upstream exchanges before closing listeners.
+pub async fn serve(
+  listen : @socket.Addr,
+  records : Array[@dns.Record],
+  upstream : String?,
+  ready : async (@dns.Forwarder) -> Unit,
+  local_only~ : Bool = false,
+  lease_names~ : Bool = false,
+  alternate? : String,
+) -> Unit {
+  guard listen.ip is Ipv4(ip) &&
+    ip != 0U &&
+    !listen.ip.is_multicast() &&
+    (!local_only || upstream is None) &&
+    records.length() <= 64 &&
+    @dns.Forwarder::new(upstream, 128, INFLIGHT, 1000L, alternate?)
+    is Some(forwarder) else {
+    fail("invalid DNS server configuration")
+  }
+  let udp = @socket.UdpServer(listen)
+  defer udp.close()
+  let address = udp.local_addr()
+  let tcp = @socket.TcpServer(address, reuse_addr=true)
+  defer tcp.close()
+  let server : Server = {
+    listen: address,
+    records: records.copy(),
+    names: if lease_names && !local_only {
+      Some(LeaseNames::new())
+    } else {
+      None
+    },
+    local_only,
+    forwarder,
+    exchanges: @async.Semaphore(INFLIGHT),
+    pending: [],
+  }
+  @async.with_task_group(group => {
+    if server.names is Some(names) {
+      group.spawn_bg(no_wait=true, () => names.watch(address))
+    }
+    group.spawn_bg(no_wait=true, () => server.datagrams(udp))
+    group.spawn_bg(no_wait=true, () => {
+      tcp.run_forever(max_connections=TCP_CLIENTS, allow_failure=true, stream => {
+        server.client(stream)
+      })
+    })
+    ready(forwarder)
+  })
+}

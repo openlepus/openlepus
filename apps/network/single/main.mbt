@@ -1,7 +1,7 @@
 ///|
 async fn main {
-  if @env.args() is [_, "https", ..] {
-    return @worker.run_https()
+  if @roles.httpd_requested() {
+    return @httpd.run()
   }
   match @roles.enter([Network, Manager, Dhcp, Dns]) {
     Callback(event) => @network.wan_callback(event)

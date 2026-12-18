@@ -17,10 +17,8 @@ fn daemon(
   option~ : String? = @env.get_env_var("OPENLEPUS_SERVICES"),
 ) -> Daemon {
   match (subnet, role, layout) {
-    (subnet, Dhcp, Split) if option is Some("dhcp" | "native") =>
-      NativeDhcp(subnet)
-    (subnet, Dns, Split) if option is Some("dns" | "native") =>
-      NativeDns(subnet)
+    (subnet, Dhcp, Split) if option is Some("dhcp" | "native") => Dhcpd(subnet)
+    (subnet, Dns, Split) if option is Some("dns" | "native") => Dnsd(subnet)
     (Lan, Dhcp, Split) => LanDhcp
     (Radio, Dhcp, Split) => RadioDhcp
     (Lan, _, _) => LanDns
@@ -190,7 +188,7 @@ async fn Listeners::launch(
     repair~,
     launch=role => {
       let worker = self.worker(role)
-      if worker is (NativeDhcp(_) | NativeDns(_)) {
+      if worker is (Dhcpd(_) | Dnsd(_)) {
         self.start_provider(worker, args(role), reservations)
       } else {
         start_dns(args(role))
@@ -200,7 +198,7 @@ async fn Listeners::launch(
     retire=role => {
       // A failed native handshake already joined its own child. With no
       // channel, a matching PID file could belong to another generation.
-      if self.worker(role) is NativeDns(_) && self.channel is None {
+      if self.worker(role) is Dnsd(_) && self.channel is None {
         return
       }
       self.retire(role)
@@ -237,7 +235,7 @@ async fn Listeners::sample(
 
 ///|
 async fn Listeners::invalidate_dns(self : Listeners) -> Unit {
-  if self.worker(Dns) is NativeDns(_) {
+  if self.worker(Dns) is Dnsd(_) {
     @router.check_dns(self.subnet, None)
   }
 }

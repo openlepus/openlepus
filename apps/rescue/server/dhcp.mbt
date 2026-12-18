@@ -38,7 +38,7 @@ let device = b"\x52\x54\x00\x00\x03\x01"
 ///|
 /// One volatile entry per candidate. No firmware buffers or pointers
 /// survive a pump call. The four checks share the existing lease slots.
-let checks : Array[(@dhcp.AddressCheck, UInt64)] = []
+let checks : Array[@dhcp.Probe] = []
 
 ///|
 #export_name("dhcp_start")
@@ -86,11 +86,11 @@ fn transmit(now : UInt64, action : @dhcp.Action) -> Unit {
         ignore(send_frame(data, data.length()))
       }
     Check(check) => {
-      checks.retain(entry => entry.0.current())
-      if checks.length() < 4 &&
+      checks.retain(probe => probe.check.current())
+      if checks.length() < @dhcp.MAX_CHECKS &&
         check.arp_request(device) is Some(query) &&
         send_frame(query, query.length()) == 0 {
-        checks.push((check, milliseconds() + @dhcp.CHECK_MS.to_uint64()))
+        checks.push(check.sent(device, milliseconds()))
       } else {
         ignore(check.finish(now, Inconclusive))
       }
@@ -105,10 +105,10 @@ fn transmit(now : UInt64, action : @dhcp.Action) -> Unit {
 pub fn dhcp_arp(now : UInt64, input : Frame) -> Unit {
   guard !checks.is_empty() else { return }
   let frame = frame_bytes(input, 42)
-  for i, (check, _) in checks {
-    if check.matches(device, frame[:]) {
+  for i, probe in checks {
+    if probe.observe(Arp(frame[:])) is Some(evidence) {
       ignore(checks.remove(i))
-      transmit(now, check.finish(now, Occupied))
+      transmit(now, probe.check.finish(now, evidence))
       return
     }
   }
@@ -119,26 +119,27 @@ pub fn dhcp_arp(now : UInt64, input : Frame) -> Unit {
 /// errors or persistent load abandon checks without authorizing offers.
 #export_name("dhcp_poll")
 pub fn dhcp_poll(now : UInt64, status : Int32) -> Unit {
-  guard checks.get(0) is Some((check, deadline)) else { return }
-  if status < 0 {
-    for (pending, _) in checks {
-      ignore(pending.finish(now, Inconclusive))
-    }
-    checks.clear()
-  } else if milliseconds() >= deadline {
+  guard !checks.is_empty() else { return }
+  let event : @dhcp.ProbeEvent = if status < 0 {
+    Failed
+  } else if status == 0 {
+    Drained(milliseconds())
+  } else {
+    Busy(milliseconds())
+  }
+  while checks.get(0) is Some(probe) {
+    guard probe.observe(event) is Some(evidence) else { return }
     ignore(checks.remove(0))
-    let evidence : @dhcp.Evidence = if status == 0 { Silent } else { Inconclusive }
-    transmit(now, check.finish(now, evidence))
+    transmit(now, probe.check.finish(now, evidence))
+    if !(event is Failed) {
+      return
+    }
   }
 }
 
 ///|
 #export_name("dhcp_receive")
-pub fn dhcp_receive(
-  now : UInt64,
-  input : Frame,
-  size : Int32,
-) -> Unit {
+pub fn dhcp_receive(now : UInt64, input : Frame, size : Int32) -> Unit {
   guard size is (282..<=1514) && address_service.val is Some(engine) else {
     return
   }

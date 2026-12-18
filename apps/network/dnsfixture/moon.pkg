@@ -4,7 +4,9 @@ import {
   "moonbitlang/core/env",
   "moonbitlang/core/string",
   "openlepus/model/service/dns",
-  "openlepus/network/internal/dnsd",
+  "openlepus/daemons/dnsd",
 }
 
 pkgtype(kind: "executable")
+
+supported_targets = "llvm"

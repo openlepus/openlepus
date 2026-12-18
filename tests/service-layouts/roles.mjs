@@ -5,6 +5,8 @@ import { buildPath } from "../e2e/artifacts.mjs";
 
 const packaging = ["separate", "family", "single"];
 export const layouts = [...packaging, ...packaging.map(name => name + "-init")];
+// Keep protocol and measurement keys independent of executable names.
+export const daemons = {dhcp:"dhcpd", dns:"dnsd", https:"httpd"};
 export const providers = {
   dhcp:{archive:"providers", workers:["dhcp"]},
   dns:{archive:"providers-dns", workers:["dns"]},

@@ -42,6 +42,8 @@ pub const UPDATE_INVALID : String = "update_invalid"
 
 pub const UPDATE_RESTARTING : String = "restarting"
 
+pub fn dns_poll(UInt32, UInt32, partial~ : Bool, complete~ : Bool, pending~ : Bool, ended~ : Bool) -> Poll
+
 pub fn event_poll(UInt32, pending~ : Bool) -> Poll
 
 pub fn has_header(Bytes) -> Bool

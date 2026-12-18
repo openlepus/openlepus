@@ -11,7 +11,13 @@ pub const MAX_PACKET : Int32 = 65535
 
 pub const MAX_UDP : Int32 = 1232
 
+pub fn local_reply(BytesView, ArrayView[Record], tcp~ : Bool) -> Bytes?
+
 pub fn parse(BytesView) -> Parsed
+
+pub fn tcp_frame(Bytes) -> Bytes?
+
+pub fn tcp_length(Byte, Byte, min? : Int32, max? : Int32) -> Int32?
 
 // Errors
 
@@ -25,10 +31,17 @@ pub struct Attempt {
   // private fields
 }
 
+pub(all) enum Dispatch {
+  Drop
+  Ready(PendingReply)
+  Forward(Query)
+}
+
 type Forwarder
 pub fn Forwarder::begin(Self, Query, Bool, Int32, Int64) -> Step
 pub fn Forwarder::cancel(Self, Attempt) -> Unit
 pub fn Forwarder::current(Self, Attempt) -> Bool
+pub fn Forwarder::dispatch(Self, Parsed, ArrayView[Record], tcp~ : Bool, recursive~ : Bool, leases? : LeaseView) -> Dispatch
 pub fn Forwarder::generation(Self) -> UInt64
 pub fn Forwarder::local_question(Self, hit~ : Bool) -> Unit
 pub fn Forwarder::new(String?, Int32, Int32, Int64, alternate? : String) -> Self?
@@ -41,12 +54,23 @@ pub fn Forwarder::unavailable(Self, Attempt, Int64) -> Step
 type LanNames
 pub fn LanNames::new(ArrayView[(String, UInt32)]) -> Self?
 
+pub(all) struct LeaseView {
+  version : UInt64
+  index : LanNames?
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) enum Parsed {
   Ignore
   Respond(Bytes)
   Ask(Query)
 }
+
+pub(all) enum PendingReply {
+  Fixed(Bytes)
+  Leased(Bytes, Query, UInt64, tcp~ : Bool, recursive~ : Bool)
+}
+pub fn PendingReply::for_write(Self, ArrayView[Record], leases? : LeaseView) -> Bytes?
 
 #derive(Eq, @debug.Debug)
 pub struct Query {

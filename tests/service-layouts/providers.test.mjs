@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
 import { dirname } from "node:path";
 import test from "node:test";
 import { buildPath } from "../e2e/artifacts.mjs";
 import { ACK, client, openDhcp, REQUEST } from "../e2e/dhcp-client.mjs";
 import { query, TXT } from "../e2e/dns-wire.mjs";
+import { loopbackPort } from "../e2e/loopback.mjs";
 import { manifest, sha } from "../e2e/public-archive.mjs";
-import { boot, servicesProfile } from "../e2e/router-lab.mjs";
+import { admin, boot, servicesProfile } from "../e2e/router-lab.mjs";
 import { serviceClient, serviceLan } from "../e2e/service-client.mjs";
 import { providers, sameRoles, snapshot } from "./roles.mjs";
 
@@ -31,12 +33,16 @@ test("wired multi-call services serve a leased client with " + servicesProfile, 
   assert.equal(service[0].path, "sbin/lepus");
   assert.equal(service[0].sha256, sha(readFileSync(buildPath("aarch64/layouts/providers"))));
   assert.notEqual(service[0].sha256, plan.roles.init.sha256);
-  assert(!entries.some(entry => ["network","router","usr/sbin/lepus-dhcp","usr/sbin/lepus-dns"].includes(entry.path)));
+  assert(!entries.some(entry => ["network","router"].includes(entry.path) || entry.path.startsWith("usr/sbin/lepus-")));
   for (const role of ["manager", "network", "https", ...workers]) {
     assert.equal(plan.roles[role].path, "/sbin/lepus");
     assert.equal(plan.roles[role].sha256, service[0].sha256);
   }
-  assert.deepEqual(plan.roles.https.argv, ["/sbin/lepus", "https", "10.42.0.1"]);
+  assert.deepEqual(plan.roles.https.argv, ["/sbin/lepus", "httpd", "10.42.0.1"]);
+  for (const worker of workers) {
+    assert.deepEqual(plan.roles[worker].argv.slice(0, 3),
+      ["/sbin/lepus", worker + "d", "--pid-file=/run/" + worker + ".pid"]);
+  }
   const device = await serviceClient(t, 255, archive);
   const sample = await snapshot(device, plan);
   const next = await snapshot(device, plan);
@@ -91,6 +97,30 @@ test("wired multi-call workers recover independently with " + servicesProfile, {
   }
 });
 
+if (servicesProfile === "native") {
+  test("httpd recovers on the shared executable without replacing the LAN workers", {timeout:60000}, async t => {
+    // Only this guest has loopback forwarding. The lease tests use a socket-only LAN.
+    const {archive, plan} = providerPlan();
+    const dir = await mkdtemp("/tmp/openlepus-httpd-");
+    t.after(() => rm(dir, {recursive:true, force:true}));
+    const port = await loopbackPort();
+    const wired = {wan:"eth1", lan:"eth0", layout:archive};
+    const device = boot(t, dir, "router", [["wan","11:01"],["lan","12:01"]], port, {wired});
+    await device.expect([/^routing ready wan=eth1 lan=eth0$/, /^OpenLepus OS  http:\/\/127\.0\.0\.1:8787\/$/]);
+    await admin(t, port, {identity:"wired", firstOnly:true});
+    const before = await snapshot(device, plan);
+    const pid = before.children.https.pid;
+    device.send("kill-httpd");
+    await device.expect(new RegExp("^init: kill-httpd pid=" + pid + "$"));
+    await device.expect(new RegExp("^MC1 reaped role=https pid=" + pid + "$"));
+    const after = await snapshot(device, plan);
+    sameRoles(before, after, ["https"]);
+    assert.notEqual(after.children.https.pid, pid);
+    await admin(t, port, {identity:"wired", firstOnly:true});
+    sameRoles(after, await snapshot(device, plan));
+  });
+}
+
 if (providers[servicesProfile]?.workers.includes("dns")) {
   test("wired multi-call DNS over TCP from an ARM64 DHCP client with " + servicesProfile, {timeout:75000}, async t => {
     // Use a fresh isolated link so the guest owns the LAN endpoint for
@@ -105,6 +135,6 @@ if (providers[servicesProfile]?.workers.includes("dns")) {
     const after = await snapshot(device, plan);
     sameRoles(before, after);
     assert.equal(after.dnsmasq, before.dnsmasq);
-    t.diagnostic(lease + " TCP wired ready from /sbin/lepus dns pid=" + after.children.dns.pid);
+    t.diagnostic(lease + " TCP wired ready from /sbin/lepus dnsd pid=" + after.children.dns.pid);
   });
 }

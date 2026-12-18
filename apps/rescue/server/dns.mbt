@@ -25,8 +25,40 @@ pub fn dns_stop() -> Int32 {
 }
 
 ///|
-/// lwIP owns TCP framing. Bound both transports to one datagram-sized
-/// message per call. Zero means no reply, negative means adapter error.
+/// The adapter lends two prefix bytes. Reject oversized frames before
+/// waiting for a body. The parser silently consumes short nonempty ones.
+#export_name("dns_tcp_length")
+pub fn dns_tcp_length(high : Int32, low : Int32) -> Int32 {
+  @dns.tcp_length(high.to_byte(), low.to_byte(), min=1, max=@dns.MAX_UDP).unwrap_or(
+    0,
+  )
+}
+
+///|
+#export_name("dns_tcp_poll")
+pub fn dns_tcp_poll(
+  partial_ms : UInt32,
+  idle_ms : UInt32,
+  received : Int32,
+  complete : Int32,
+  pending : Int32,
+  ended : Int32,
+) -> Int32 {
+  poll_code(
+    @rescue.dns_poll(
+      partial_ms,
+      idle_ms,
+      partial=received != complete,
+      complete=complete != 0,
+      pending=pending != 0,
+      ended=ended != 0,
+    ),
+  )
+}
+
+///|
+/// Accept one unframed message. Return a complete wire reply for the
+/// selected transport, zero for silence or a negative value on error.
 #export_name("dns_answer")
 pub fn dns_answer(
   input : Frame,
@@ -42,16 +74,16 @@ pub fn dns_answer(
     return -1
   }
   let data = frame_bytes(input, size)
-  let reply = match @dns.parse(data[:]) {
-    Ignore => return 0
-    Respond(packet) => packet
-    Ask(query) =>
-      match query.answer_local(records[:], tcp=tcp == 1, recursive=false) {
-        Some(packet) => packet
-        None => query.error(5, recursive=false) // REFUSED outside the test zone
-      }
+  guard @dns.local_reply(data[:], records[:], tcp=tcp == 1) is Some(reply) else {
+    return 0
   }
-  guard reply.length() <= size_cap else { return -1 }
-  ignore(write_frame(output, reply, reply.length().to_uint64()))
-  reply.length()
+  let wire = if tcp == 1 {
+    guard @dns.tcp_frame(reply) is Some(frame) else { return -1 }
+    frame
+  } else {
+    reply
+  }
+  guard wire.length() <= size_cap else { return -1 }
+  ignore(write_frame(output, wire, wire.length().to_uint64()))
+  wire.length()
 }

@@ -46,7 +46,7 @@ OpenLepus 自研了 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两�
 
 ### Linux 用户态服务
 
-在 [multi-call 镜像](docs/service-management.md#shared-service-executable-with-real-lan-dhcp)中，五个 Linux 进程共用同一个可执行文件 `/sbin/lepus`，通过首个启动参数 `manager`、`https`、`network`、`dhcp` 或 `dns` 选择各自的角色。
+在 [multi-call 镜像](docs/service-management.md#shared-service-executable-with-real-lan-dhcp)中，五个 Linux 进程共用同一个可执行文件 `/sbin/lepus`，通过首个启动参数 `manager`、`httpd`、`network`、`dhcpd` 或 `dnsd` 选择各自的角色。
 
 - **控制面**　PID 1 分别监督 Web 管理服务和网络控制器。网络控制器应用网络配置，并在有线局域网上启动 HTTPS 进程。该进程验证身份后，通过回环地址将请求转发给管理服务。
 - **网络服务层**　DHCPv4 服务器在重启后恢复已保存的租约。即使上游不可用，DNS 转发器也能根据租约解析本地域名。WAN 侧的 DHCP 客户端由独立的 BusyBox `udhcpc` 提供。

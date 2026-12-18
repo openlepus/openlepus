@@ -61,7 +61,7 @@ async fn Wired::activate(
   // Only the initial boot can assume fresh VirtIO ports and no daemons.
   // A replacement owner or rollback retires the previous listeners first.
   if mode is (Trial | Restore) {
-    Daemon::Proxy.stop()
+    Daemon::Httpd.stop()
     self.services.stop()
     if mode is Trial && @router.lease_conflict(s) {
       fail("management address leased during admission")
@@ -92,7 +92,7 @@ async fn Wired::activate(
       Policy => self.install_policy(s)
       DefaultRoute => if s.wan_mode == Static { self.set_gateway(s.gateway) }
       DhcpDns => self.start_lan_dns(s)
-      Https => self.start_proxy(s)
+      Https => self.start_httpd(s)
       Forward => @fs.write_text(IP_FORWARD, "1\n")
     }
     if mode is Boot {
@@ -102,33 +102,15 @@ async fn Wired::activate(
 }
 
 ///|
-async fn Wired::start_proxy(self : Wired, s : @model.Settings) -> Unit {
-  let path = @roles.https_executable()
-  guard self.services.group is Some(group) && Daemon::Proxy.pid() is None else {
+async fn Wired::start_httpd(self : Wired, s : @model.Settings) -> Unit {
+  let path = @roles.httpd_executable()
+  guard self.services.group is Some(group) && Daemon::Httpd.pid() is None else {
     fail("HTTPS worker already running or missing its owner")
   }
-  let child = @process.spawn(
-    group,
-    path,
-    ["https", s.lan],
-    stdin=Empty,
-    stdout=Collect,
-    no_wait=true,
-    cancel_handler=@process.hard_cancel(),
-  )
-  defer child.stdout.close()
-  errdefer @async.protect_from_cancel(() => {
-    child.cancel()
-    ignore(child.wait())
-  })
   // Do not spend the first TLS connection on a readiness probe.
-  let ready = b"https ready\n"
-  @async.with_timeout(WIRED_APPLY_MS, () => {
-    guard child.stdout.read_exactly(ready.length()) == ready &&
-      Daemon::Proxy.pid() == Some(child.pid) else {
-      fail("HTTPS worker unavailable")
-    }
+  let child = @async.with_timeout(WIRED_APPLY_MS, () => {
+    Daemon::Httpd.start_foreground(group, path, [@roles.HTTPD, s.lan])
   })
-  println("\{path} https pid=\{child.pid}")
+  println("\{path} httpd pid=\{child.pid}")
   println("https ready")
 }

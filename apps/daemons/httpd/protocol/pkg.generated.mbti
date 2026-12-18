@@ -1,0 +1,61 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/daemons/httpd/protocol"
+
+// Values
+pub const CONNECT_MS : Int32 = 3000
+
+pub const HEAD_MS : Int32 = 10000
+
+pub const MANAGER : String = "127.0.0.1:8787"
+
+pub const RESPONSE_MS : Int32 = 60000
+
+pub const TUNNEL_IDLE_MS : Int32 = 60000
+
+pub const TUNNEL_WRITE_MS : Int32 = 30000
+
+// Errors
+
+// Types and methods
+type Exchange
+pub fn Exchange::authorize(Self, String, (String) -> Bool) -> Result[Forward, Bytes]
+pub fn Exchange::download(Self, Bytes?) -> Transfer raise
+pub fn Exchange::failed(Self, Failure) -> Bytes?
+pub fn Exchange::new() -> Self
+pub fn Exchange::reply(Self, Bytes) -> ReplyHead? raise
+pub fn Exchange::request(Self, Bytes) -> RequestHead
+pub fn Exchange::upload(Self, Bytes?) -> Transfer raise
+
+pub(all) enum Failure {
+  RequestTimeout
+  GatewayTimeout
+  GatewayError
+}
+
+pub struct Forward {
+  head : Bytes
+  interim : Bytes?
+  body_ms : Int32?
+  reply_ms : Int32
+}
+
+pub(all) enum ReplyHead {
+  Response(Bytes, status~ : Int32)
+  Upgrade(Bytes, to_manager~ : Bytes, to_client~ : Bytes)
+}
+
+pub(all) enum RequestHead {
+  Incomplete
+  Received(home~ : Bool)
+  Rejected(Bytes)
+}
+
+pub(all) enum Transfer {
+  Read
+  Write(Bytes)
+  End(Bytes)
+}
+
+// Type aliases
+
+// Traits

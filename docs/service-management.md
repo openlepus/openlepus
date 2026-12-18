@@ -4,35 +4,35 @@ A manager restart must leave the network owner, active settings, trial ticket an
 
 ## Current images
 
-The [standalone wired image](testing.md#standalone-wired-image) and [emulated BPI-R3](testing.md#boot-from-a-virtual-microsd-card) ship four service executables for five roles. PID 1 supervises the manager and controller. The controller starts and monitors the [HTTPS worker](#https-worker), `lepus-dhcp` and `lepus-dns`. The [comparison lab](testing.md#compare-lan-roles) defaults to combined dnsmasq for DHCP and DNS.
+The [standalone wired image](testing.md#standalone-wired-image) and [emulated BPI-R3](testing.md#boot-from-a-virtual-microsd-card) ship four service executables for five roles. PID 1 supervises the manager and controller. The controller starts and monitors the [HTTPS worker](#https-worker), `lepus-dhcpd` and `lepus-dnsd`. The [comparison lab](testing.md#compare-lan-roles) defaults to combined dnsmasq for DHCP and DNS.
 
-The device runs `/init` as PID 1 and `/network` as the controller. The network lab and installed Linux firmware use `/lab` for the controller. In both cases PID 1 launches the controller with `NoNewPrivs` and starts `/router` as the loopback manager. The controller runs `/router https LAN_IP` as a separate process and reconciles the [LAN services](service-providers.md). PID 1 reaps adopted children.
+The device runs `/init` as PID 1 and `/network` as the controller. The network lab and installed Linux firmware use `/lab` for the controller. In both cases PID 1 launches the controller with `NoNewPrivs` and starts `/router` as the loopback manager. The controller runs `/router httpd LAN_IP` as a separate process and reconciles the [LAN services](service-providers.md). PID 1 reaps adopted children.
 
 [Pre-boot Web Rescue](architecture.md#service-targets) owns its own event pump. It can use a portable service core with explicit time, state and transport capabilities even if Linux cannot boot. Keep process roles, Unix sockets, child retry policy and the dashboard out of that build. A Linux recovery slot follows the Linux rules.
 
 ## Shared service executable with real LAN DHCP
 
-The wired [provider check](../tests/service-layouts/providers.test.mjs) boots an opt-in initramfs. The independent init starts `/sbin/lepus network` and `/sbin/lepus manager`. The controller starts `/sbin/lepus https LAN_IP` and launches the `dhcp` role, the `dns` role or both from the same executable. Each worker gets a fixed PID file. A marked WAN callback cannot enter a worker role. No simulated service worker is linked into this executable.
+The wired [provider check](../tests/service-layouts/providers.test.mjs) boots an opt-in initramfs. The independent init starts `/sbin/lepus network` and `/sbin/lepus manager`. The controller starts `/sbin/lepus httpd LAN_IP` and launches the `dhcpd` role, the `dnsd` role or both from the same executable. Each worker gets a fixed PID file. A marked WAN callback cannot enter a worker role. No simulated service worker is linked into this executable.
 
 | Role | Parent | Identity and limits |
 | --- | --- | --- |
 | Network and manager | PID 1 | Root with `NoNewPrivs`. One process and lifetime lock per role. |
 | Real DHCP | Network | Root with `NoNewPrivs` for privileged LAN sockets. One LAN lock, up to four concurrent address checks and one writer for [persistent leases](service-providers.md#lease-recovery-and-reservations) and replies. The worker exits with its parent. |
 | Real DNS | Network | Root with `NoNewPrivs` for port 53 and volatile state. One worker owns both UDP and TCP. It exits with its parent. |
-| [HTTPS worker](#https-worker) | Network | The `https` role binds the active LAN on port 443 and loads the device identity. It drops supplementary groups and runs as `nobody` with `NoNewPrivs` before reporting readiness. It exits with its parent. |
+| [HTTPS worker](#https-worker) | Network | The `httpd` role binds the active LAN on port 443 and loads the device identity. It drops supplementary groups and runs as `nobody` with `NoNewPrivs` before reporting readiness. It exits with its parent. |
 | Reference provider | Started by network | A single-role dnsmasq process when the other role is under test. The `native` wired image includes the dnsmasq executable but runs both OpenLepus workers and no dnsmasq process. |
 
 The [DHCP](service-providers.md#moonbit-lan-dhcp) and [DNS](service-providers.md#moonbit-dns) workers also build as standalone comparisons. Keep both paths on the same implementations. This check establishes executable sharing and client service. Full supervision by PID 1, narrower worker privileges, controller takeover and loss of the service file need separate qualification.
 
 ### HTTPS worker
 
-In every Linux router image, the [controller](../apps/network/wired.mbt) launches the manager executable with `https` and the active LAN address. The [role check](../services/linux/roles/https.mbt) verifies the executable, controller, launch context and lifetime lock. After loading the device credentials and binding port 443, the worker switches to UID and GID 65534 and arms its parent-death signal again. The controller waits for a readiness message and verifies `/run/https.pid` without opening a test connection.
+In every Linux router image, the [controller](../apps/network/wired.mbt) launches the manager executable with `httpd` and the active LAN address. The [role check](../services/linux/roles/httpd.mbt) verifies the executable, controller, launch context and lifetime lock. After loading the device credentials and binding port 443, the worker switches to UID and GID 65534 and arms its parent-death signal again. The controller waits for a readiness message and verifies `/run/https.pid` without opening a test connection.
 
 The controller replaces the listener when applying or reverting a wired trial. Its [health check](control-plane.md) restarts a missing worker. Restarting the loopback manager leaves the listener running. If the manager is unavailable, an authenticated request receives HTTP 502.
 
-The [HTTPS worker](../apps/https/) accepts up to 32 simultaneous connections. It uses [moontls](https://github.com/moonbitstack/moontls) for TLS 1.2 and 1.3 and [moonhttp](https://github.com/moonbitstack/moonhttp) to parse HTTP/1.1. It verifies Basic authentication against the provisioned SHA-512-crypt record, strips the credentials, rebuilds trusted management headers and forwards one request to the MoonBit Async manager on `127.0.0.1:8787`. A successful WebSocket upgrade switches to bidirectional forwarding.
+The [HTTPS worker](../apps/daemons/httpd/) accepts up to 32 simultaneous connections. It uses [moontls](https://github.com/moonbitstack/moontls) for TLS 1.2 and 1.3 and [moonhttp](https://github.com/moonbitstack/moonhttp) to parse HTTP/1.1. It verifies Basic authentication against the provisioned SHA-512-crypt record, strips the credentials, rebuilds trusted management headers and forwards one request to the MoonBit Async manager on `127.0.0.1:8787`. A successful WebSocket upgrade switches to bidirectional forwarding.
 
-The worker accepts GET and POST, requires a fixed length for uploads and rejects chunked request bodies. The body limit is 8 KiB, or 48 MiB for a firmware update. The [relay](../apps/https/proxy/relay.mbt) streams the upload and stops forwarding it when the manager returns an early response.
+The worker accepts GET and POST, requires a fixed length for uploads and rejects chunked request bodies. The body limit is 8 KiB, or 48 MiB for a firmware update. The [relay](../apps/daemons/httpd/proxy/relay.mbt) streams the upload and stops forwarding it when the manager returns an early response.
 
 ## Plan D experiment
 

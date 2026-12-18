@@ -8,7 +8,41 @@ The [standalone wired image](testing.md#standalone-wired-image) and [BPI-R3 emul
 
 Use [Ports and Adapters](https://alistair.cockburn.us/hexagonal-architecture/) to keep dependencies pointing toward the domain. Keep contracts simple (KISS). The [reconciler](../services/control/reconcile.mbt) illustrates the Open–Closed Principle. A new health check supplies observation and repair functions without changing the scheduler.
 
-Evaluate existing packages before implementing a protocol. Check licenses, dependencies, target support and resource costs. Prefer an embeddable library with a stable API. Keep [FFI](https://docs.moonbitlang.com/en/latest/language/ffi.html) bindings small and document ownership and lifetimes. When a service needs its own process, prefer its documented control API. Confine CLI calls, generated files and output parsing to the platform adapter.
+Prefer an embeddable library with a stable API. Keep [FFI](https://docs.moonbitlang.com/en/latest/language/ffi.html) bindings small and document ownership and lifetimes. When a service needs its own process, prefer its documented control API. Confine CLI calls, generated files and output parsing to the platform adapter.
+
+### Network protocol cores
+
+Use **Sans-I/O** for network protocols. A protocol core can hold state, such as leases or outstanding DNS queries. It processes bounded inputs synchronously and tells its caller what to do next. This lets Linux and pre-boot firmware drive the same rules with different event loops.
+
+**Look for reusable MoonBit Sans-I/O code first.** Evaluate a codec, state machine or complete engine at the boundary the service needs. Review the license, maintenance history, transitive dependencies and tests for malformed input, interoperability, timeouts and resource exhaustion. Replay the relevant [protocol cases](protocols.md) and measure image size and memory on each declared target. Verify a running service with an independent client before adoption. Reuse the parts that meet those requirements. Record material gaps in the issue or pull request when keeping a local implementation.
+
+| Responsibility | Protocol core | Platform adapter |
+| --- | --- | --- |
+| Input | Decode messages and consume typed events, configuration, monotonic timestamps and any required random values. | Read bounded input, sample clocks and obtain randomness. Own peer identities, sockets and firmware buffers. |
+| Progress | Update instance-owned state and return a reply, a request for work, a deadline or a decision to stay silent. | Schedule timers, perform network and storage operations and feed completion, failure or cancellation back to the owner. |
+| Lifetime | Reject stale results and bound pending state. Retain only owned data across calls. | Release borrowed buffers, cancel outstanding work on replacement and discard replies from retired instances. |
+
+For example, the [DHCPv4 core](../libs/model/service/dhcp/conflict.mbt) requests an address check. After sending the ARP request, the adapter supplies the send time, observed frames and receive queue status. Only a drained queue after the observation window can establish silence. Linux checkpoints lease changes before sending a reply. Web Rescue uses volatile leases.
+
+The [DNS core](../libs/model/service/dns/dispatch.mbt) decides whether to ignore, answer or forward a question. Linux supplies current LAN names and rechecks queued lease answers before writing. Rescue supplies static records and has no upstream. Both adapters use the [DNS TCP framing rules](../libs/model/service/dns/tcp.mbt). The [firmware pump](../platform/efi/rescue/dns.c) owns lwIP buffers and passes elapsed times to the [Rescue deadline rules](../libs/model/rescue/timing.mbt).
+
+Test transitions with packet fixtures and explicit time advances, including failed operations and late completions. Keep sleeps, socket calls, filesystem access and firmware callbacks outside the core.
+
+### Network daemons
+
+Name each Linux daemon after its command and keep it in its own package under [apps/daemons](../apps/daemons/). The [multi-call entry point](../apps/network/providers/main.mbt) selects one role per process. Standalone builds import the same packages. A daemon can use another service's published data through a typed interface. Keep its live state, sockets, timers and shutdown path private to its own process.
+
+| Command | Sans-I/O core | Linux adapter |
+| --- | --- | --- |
+| `httpd` | [HTTP exchange](../apps/daemons/httpd/protocol/) checks requests, reconstructs trusted headers, frames streaming bodies and decides when to switch to a WebSocket tunnel. | [HTTP worker](../apps/daemons/httpd/) loads credentials, binds the wired TLS listener, drops privileges and relays bytes to the manager on loopback. |
+| `dnsd` | [DNS](../libs/model/service/dns/) selects local or upstream answers and manages cache entries, retries and deadlines. | [DNS worker](../apps/daemons/dnsd/) drives UDP and TCP, follows lease changes and replaces upstream resolvers. |
+| `dhcpd` | [DHCPv4](../libs/model/service/dhcp/) owns address selection, conflict decisions, leases and reply encoding. | [DHCP worker](../apps/daemons/dhcpd/) drives packet sockets and checkpoints leases before delivery. |
+
+The [HTTP core](../apps/daemons/httpd/protocol/exchange.mbt) drives two moonhttp parsers with byte input. A successful admission returns a request and time budgets. An early manager reply ends the upload. A successful upgrade hands both streams' remaining bytes to the [relay](../apps/daemons/httpd/proxy/relay.mbt). The [TLS adapter](../apps/daemons/httpd/transport/) supplies entropy and exchanges records with moontls. The HTTP core and authentication tests run on LLVM and Wasm-GC. Web Rescue keeps its separate pre-boot HTTP implementation.
+
+Share small [Linux helpers](../apps/daemons/internal/runtime/) for numeric endpoints, ownership locks and atomic PID publication. The [controller](../apps/network/daemon.mbt) checks each foreground child's readiness and PID and joins it on failure. Only `dnsd` keeps a control pipe open for resolver changes. Keep daemon-specific privileges, durability and recovery policies with their owners.
+
+For a new service, declare its targets and scope, choose a protocol core, then add its adapter, [launch contract](service-management.md#launch-contract) and independent [client and process checks](../tests/service-layouts/providers.test.mjs). For example, a time server would consume a clock sample and its quality, return a packet or stay silent, and use monotonic time for deadlines. Its adapter would own UDP and clock access. Keep the clock source independent of the listener.
 
 ### Service targets
 
@@ -25,7 +59,7 @@ U-Boot can run Web Rescue before Linux. The separate [EFI loader](firmware.md#ef
 | Administration and observation | Local HTTPS dashboard, WebSocket snapshots, network trials and service health. | HTTP diagnostics and server-sent events. No Linux dashboard session or settings trials. |
 | Firmware and storage | Installed system update, confirmation and rollback. Durable network records in `/state`. | Read-only diagnostics by default. Only the provisioned build writes supported media during installation or repair. No writes to Linux service state. |
 
-Keep parsers, state transitions, deadlines and typed results in portable MoonBit. Supply the current monotonic time, a bounded input and an instance-owned state store at each transition. The adapter owns the peer address, copies borrowed input before returning to the driver, sends the result and releases each transport buffer. On stop, cancel the deadline and discard the peer and pending reply. Use [the same request and timer](testing.md#service-targets) to check both adapters before enabling a protocol in Rescue.
+Use [the same request and timer](testing.md#service-targets) to check both adapters before enabling a protocol in Rescue.
 
 ### I/O ownership and cancellation
 
@@ -53,8 +87,8 @@ The [six test layouts](../tests/service-layouts/README.md#role-matrix) vary pack
 | --- | --- |
 | [Init](../apps/init/) | Mount kernel filesystems, supervise the dashboard and network processes independently and enforce the system trial deadline on installed images. Only development builds handle serial commands. |
 | [Network controller](../apps/network/) | Own interfaces, forwarding, daemon configuration and persistent network settings. The lab executable also supports upstream and client roles. |
-| [DHCPv4 server](../apps/network/internal/dhcpd/) and [DNS forwarder](../apps/network/internal/dnsd/) | Run as separate Linux workers under the network controller. DHCP persists LAN leases. DNS serves local names and forwards external queries to the configured upstream. |
-| [HTTPS worker](../apps/https/) | Terminate TLS on the wired LAN, authenticate the user and stream HTTP and WebSocket traffic to the local manager. |
+| [DHCPv4 server](../apps/daemons/dhcpd/) and [DNS forwarder](../apps/daemons/dnsd/) | Run as separate Linux workers under the network controller. DHCP persists LAN leases. DNS serves local names and forwards external queries to the configured upstream. |
+| [HTTPS worker](../apps/daemons/httpd/) | Terminate TLS on the wired LAN, authenticate the user and stream HTTP and WebSocket traffic to the local manager. |
 | [Manager](../apps/manager/) | Serve local assets, check incoming HTTP requests, translate service outcomes and carry subscriptions over WebSocket. |
 | [Dashboard](../apps/dashboard/) | Render live readings and manage forms, reconnects, transfers and local chart history in Wasm-GC. |
 | [Model](../libs/model/) | Share configuration, validation, public state and media formats. A separate [UI package](../libs/model/ui/) maps those types to display text and elements. |
@@ -148,6 +182,6 @@ For a factory reset, the [firmware service](../services/firmware/update.mbt) req
 
 ## Streaming updates
 
-On the direct U-Boot image, [pre-boot Rescue](../apps/rescue/installer/stream.mbt) and the [Linux firmware service](../services/firmware/stream.mbt) accept the same signed `.olup` package. The browser previews the header and sends the file. The device chooses the destination slot. A [shared verifier](../libs/model/rescue/stream.mbt) checks each block against the signed manifest and returns its offset within the slot. Rescue reuses an upload buffer, and the [HTTPS worker](../apps/https/proxy/relay.mbt) forwards the request body as it arrives.
+On the direct U-Boot image, [pre-boot Rescue](../apps/rescue/installer/stream.mbt) and the [Linux firmware service](../services/firmware/stream.mbt) accept the same signed `.olup` package. The browser previews the header and sends the file. The device chooses the destination slot. A [shared verifier](../libs/model/rescue/stream.mbt) checks each block against the signed manifest and returns its offset within the slot. Rescue reuses an upload buffer, and the [HTTPS worker](../apps/daemons/httpd/proxy/relay.mbt) forwards the request body as it arrives.
 
 An initial installation requires an approved blank disk or a matching interrupted installation. After installation, repairs and signed OpenLepus updates target the inactive slot. Both paths read back the kernel and initramfs and verify their hashes before updating the boot records. A one-shot boot request lets the router try the new system while retaining the confirmed slot. See [firmware and recovery](firmware.md) for the disk layouts and test procedures.

@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { providers } from "../service-layouts/roles.mjs";
+import { daemons, providers } from "../service-layouts/roles.mjs";
 
 export const profiles = {A: "combined", B: "split", C: "dhcp", D: "dns", E: "native"};
 export const overlays = profile => providers[profile]?.workers ?? [];
 const dnsmasq = "/usr/sbin/dnsmasq";
-const binary = role => "/usr/sbin/lepus-" + role;
+export const workerName = role => "lepus-" + daemons[role];
+const binary = role => "/usr/sbin/" + workerName(role);
 const workers = [dnsmasq, binary("dhcp"), binary("dns")];
 
 // DHCP range = 1, DNS record = 2, --port=0 disables DNS on split dnsmasq = 4.

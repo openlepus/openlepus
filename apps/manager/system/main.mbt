@@ -1,7 +1,7 @@
 ///|
 async fn main {
-  if @env.args() is [_, "https", ..] {
-    return @worker.run_https()
+  if @roles.httpd_requested() {
+    return @httpd.run()
   }
   guard @roles.enter([Manager]) is Service(_) else { fail("manager required") }
   @worker.run()

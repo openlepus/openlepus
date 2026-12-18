@@ -1,6 +1,8 @@
 import {
   "moonbitlang/core/env",
-  "openlepus/network/internal/dnsd" @worker,
+  "openlepus/daemons/dnsd" @worker,
 }
 
 pkgtype(kind: "executable")
+
+supported_targets = "llvm"

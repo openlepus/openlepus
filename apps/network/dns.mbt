@@ -13,7 +13,7 @@ fn Wired::dns_records(self : Wired) -> Array[String] {
 
 ///|
 fn Daemon::dns_marker(self : Daemon) -> String {
-  if self is (RadioDns | NativeDns(Radio)) {
+  if self is (RadioDns | Dnsd(Radio)) {
     "wireless"
   } else {
     "wired"
@@ -36,7 +36,7 @@ fn dns_args(
   option~ : String? = @env.get_env_var("OPENLEPUS_SERVICES"),
 ) -> Array[String] raise {
   let daemon = daemon(intent.subnet, role, layout, option~)
-  if daemon is NativeDns(_) {
+  if daemon is Dnsd(_) {
     let source = match intent.resolver {
       LocalOnly => "local"
       FromLease => "lease"
@@ -55,7 +55,7 @@ fn dns_args(
       wan.unwrap_or("-"),
     ]
   }
-  if daemon is NativeDhcp(_) {
+  if daemon is Dhcpd(_) {
     return [
       "--pid-file=" + daemon.pidfile(),
       interface,

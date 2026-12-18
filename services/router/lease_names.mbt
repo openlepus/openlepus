@@ -70,7 +70,7 @@ fn LeaseSource::matches_worker(
   let mask = settings.port(Lan).netmask() catch { _ => return false }
   if self.native {
     let worker = match args {
-      ["/usr/sbin/lepus-dhcp", .. rest] | ["/sbin/lepus", "dhcp", .. rest] =>
+      ["/usr/sbin/lepus-dhcpd", .. rest] | ["/sbin/lepus", "dhcpd", .. rest] =>
         rest
       _ => return false
     }

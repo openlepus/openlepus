@@ -8,9 +8,9 @@ Profile E runs the OpenLepus DHCPv4 server and DNS forwarder together. A measure
 | --- | --- | --- | --- |
 | A | `combined` | dnsmasq | Same dnsmasq process |
 | B | `split` | DHCP-only dnsmasq | DNS-only dnsmasq |
-| C | `dhcp` | `lepus-dhcp` | DNS-only dnsmasq |
-| D | `dns` | DHCP-only dnsmasq | `lepus-dns` |
-| E | `native` | `lepus-dhcp` | `lepus-dns` |
+| C | `dhcp` | `lepus-dhcpd` | DNS-only dnsmasq |
+| D | `dns` | DHCP-only dnsmasq | `lepus-dnsd` |
+| E | `native` | `lepus-dhcpd` | `lepus-dnsd` |
 
 ## Prepare the comparison
 
@@ -49,7 +49,7 @@ node tests/service-bench/summary.mjs tests/service-bench/_build/counted/matrix
 
 - **Package size.** Measure the public, unmodified wired root plus the selected worker archives, raw and compressed with `gzip -n -1`. Exclude the counter, observer and test identity. The common root still contains dnsmasq in E. The distinct provider executable total counts each active path once, including the one ELF shared by both B processes.
 - **Idle activity.** The CPU interval starts after the first wired health record, a four-second wait, a local TXT check and the initial census. The controller counter starts three seconds after loop creation and runs for the same duration on the Async scheduler clock. Report main-thread voluntary context switches separately. Linux task creation includes threads. A PID and birth time identify each observed provider instance.
-- **Memory.** Guest usage is MemTotal minus MemAvailable. Service proportional set size (PSS) covers PID 1, controller, manager, HTTPS worker and active providers. The manager runs `/router` under PID 1. The controller runs `/router https 10.42.0.1` as a separate process identified by `/run/https.pid`. Count each PID once and report observer PSS separately. Samples at idle endpoints and transitions can miss brief peaks. Generated configuration sizes include firewall rules and any dynamic resolver file.
+- **Memory.** Guest usage is MemTotal minus MemAvailable. Service proportional set size (PSS) covers PID 1, controller, manager, HTTPS worker and active providers. The manager runs `/router` under PID 1. The controller runs `/router httpd 10.42.0.1` as a separate process identified by `/run/https.pid`. Count each PID once and report observer PSS separately. Samples at idle endpoints and transitions can miss brief peaks. Generated configuration sizes include firewall rules and any dynamic resolver file.
 - **Trial timing.** Each trial changes the DHCP pool via HTTPS. Linux inotify delivery approximates inbox publication, first controller open and active-record publication on the guest boot clock. Same-batch opens are unresolved. Trial open to publication includes the 400 ms response drain. Readback checks active values, the running pool and local TXT. HTTPS duration uses a separate host clock.
 - **Rollback.** One additional unconfirmed trial checks recovery of the prior durable settings from the original 30-second deadline. Ordinary trial and confirmation samples exclude this final change.
 

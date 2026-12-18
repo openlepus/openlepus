@@ -20,3 +20,29 @@ test "deliver changes immediately and stop retrying after three heartbeats" {
   assert_eq(@rescue.event_poll(15000U, pending=true), Expired)
   assert_eq(@rescue.event_poll(15000U, pending=false), Expired)
 }
+
+///|
+fn poll(
+  age : UInt32,
+  idle : UInt32,
+  partial~ : Bool = false,
+  complete~ : Bool = false,
+  pending~ : Bool = false,
+  ended~ : Bool = false,
+) -> @rescue.Poll {
+  @rescue.dns_poll(age, idle, partial~, complete~, pending~, ended~)
+}
+
+///|
+test "partial DNS frames expire independently of queued queries and replies" {
+  assert_eq(poll(0U, 2999U), Wait)
+  assert_eq(poll(0U, 3000U), Expired)
+  assert_eq(poll(1999U, 3000U, partial=true), Wait)
+  assert_eq(poll(2000U, 0U, partial=true, complete=true), Expired)
+  assert_eq(poll(1999U, 3000U, partial=true, complete=true), Ready)
+  assert_eq(poll(2000U, 3000U, complete=true), Ready)
+  assert_eq(poll(0U, 2999U, complete=true, pending=true), Wait)
+  assert_eq(poll(0U, 3000U, complete=true, pending=true), Expired)
+  assert_eq(poll(0U, 0U, ended=true, pending=true), Wait)
+  assert_eq(poll(0U, 0U, ended=true), Ready)
+}

@@ -9,7 +9,7 @@ import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import { buildPath } from "../e2e/artifacts.mjs";
 import { loopbackPort } from "../e2e/loopback.mjs";
-import { overlays, profiles, roles, verify } from "./profiles.mjs";
+import { overlays, profiles, roles, verify, workerName } from "./profiles.mjs";
 import { summary } from "./summary.mjs";
 
 process.umask(0o077);
@@ -46,9 +46,10 @@ const [, digest, provider] =
 assert.equal(sha(read(buildPath("apk", provider))), digest);
 const workers = {}, archives = {};
 for (const role of new Set([...order].flatMap(letter => overlays(profiles[letter])))) {
-  const path = "usr/sbin/lepus-" + role;
+  const name = workerName(role);
+  const path = "usr/sbin/" + name;
   const bytes = read(out + "/" + role + ".cpio");
-  const elf = read(buildPath("aarch64/lepus-" + role));
+  const elf = read(buildPath("aarch64/" + name));
   const entry = {path, mode: "100755", uid: 0, gid: 0, ...artifact(elf)};
   assert.deepEqual(manifest(bytes), [entry], "unexpected standalone worker overlay");
   assert(!files.some(e => e.path === path));

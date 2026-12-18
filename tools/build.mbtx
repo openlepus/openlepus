@@ -610,8 +610,8 @@ fn arm64(
         ("init/device", "device", "device-init"),
         ("manager/guest", "guest", "guest"),
         ("network/device", "device", "network"),
-        ("network/dhcpd", "dhcpd", "lepus-dhcp"),
-        ("network/dnsd", "dnsd", "lepus-dns"),
+        ("network/dhcpd", "dhcpd", "lepus-dhcpd"),
+        ("network/dnsd", "dnsd", "lepus-dnsd"),
       ]
       if mode is Guest {
         [("init/lab", "lab", "init"), ("network/lab", "lab", "lab"), ..wired]
@@ -1221,14 +1221,14 @@ async test "preview preserves sysroot order and target-specific build steps" {
     (
       Guest,
       [
-        "Build release dashboard", "Cross compile", "parallel", "Strip lepus-dns",
+        "Build release dashboard", "Cross compile", "parallel", "Strip lepus-dnsd",
         "Render guest pages", "Pack initramfs",
       ],
     ),
     (
       Device,
       [
-        "Build release dashboard", "Cross compile", "Strip lepus-dns", "Render guest pages",
+        "Build release dashboard", "Cross compile", "Strip lepus-dnsd", "Render guest pages",
       ],
     ),
     (Layouts, ["Compile observer", "Cross compile", "Strip manager"]),
@@ -1296,6 +1296,6 @@ async test "guest packaging waits for the dashboard and every program" {
   let dashboard = view.find("Build release dashboard")[0]
   assert_false(view.find("Cross compile")[0].requires(dashboard))
   assert_true(page.requires(dashboard))
-  assert_true(page.requires(view.find("Strip lepus-dns")[0]))
+  assert_true(page.requires(view.find("Strip lepus-dnsd")[0]))
   assert_true(view.find("Pack initramfs with gen_init_cpio")[0].requires(page))
 }

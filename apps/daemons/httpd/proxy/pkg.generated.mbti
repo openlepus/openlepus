@@ -1,0 +1,17 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/daemons/httpd/proxy"
+
+import {
+  "openlepus/daemons/httpd/transport",
+}
+
+// Values
+pub async fn serve(@transport.Stream, String, String) -> Unit
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

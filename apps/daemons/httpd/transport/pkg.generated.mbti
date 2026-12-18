@@ -1,0 +1,26 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/daemons/httpd/transport"
+
+import {
+  "moonbitlang/core/async/socket",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+type Server
+pub fn Server::new(String, String) -> Self raise
+pub async fn Server::serve(Self, @socket.Tcp, trace~ : Bool, async (Stream) -> Unit) -> Unit
+
+pub struct Stream {
+  trace : Bool
+  // private fields
+}
+pub async fn Stream::read(Self) -> Bytes?
+pub async fn Stream::write(Self, BytesView) -> Unit
+
+// Type aliases
+
+// Traits

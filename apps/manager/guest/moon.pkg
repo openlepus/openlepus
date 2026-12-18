@@ -1,6 +1,10 @@
 import {
+  "openlepus/services/linux/roles",
+  "openlepus/daemons/httpd",
   "moonbitlang/core/env",
   "openlepus/manager/worker",
 }
 
 pkgtype(kind: "executable")
+
+supported_targets = "llvm"

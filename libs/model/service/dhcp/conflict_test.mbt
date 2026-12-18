@@ -16,6 +16,40 @@ fn answer(action : @dhcp.Action, now~ : UInt64 = 10UL) -> @dhcp.Reply raise {
 }
 
 ///|
+test "both observers require a fully drained queue after the send window" {
+  let server = engine(capacity=1)
+  let check = checking(server.begin(10UL, discover(1)))
+  let probe = check.sent(device, 10995UL)
+  assert_true(probe.observe(Drained(11000UL)) is None)
+  assert_true(probe.observe(Busy(11093UL)) is None)
+  assert_true(probe.observe(Drained(11094UL)) is None)
+  assert_eq(server.snapshot().unwrap().counts.offered, 0)
+  let evidence = probe.observe(Drained(11095UL)).unwrap()
+  assert_true(evidence is Silent)
+  let reply = answer(probe.check.finish(11UL, evidence), now=11UL)
+  assert_eq(reply.yiaddr, pool.first)
+  assert_true(probe.observe(Drained(11096UL)) is Some(Inconclusive))
+  assert_true(probe.check.finish(11UL, evidence) is Done(None))
+}
+
+///|
+test "clock reversal, link failure and a busy queue withdraw unchecked addresses" {
+  let server = engine(capacity=1)
+  for event in [@dhcp.Drained(9999UL), Failed, Busy(10100UL)] {
+    let check = checking(server.begin(10UL, discover(1)))
+    let probe = check.sent(device, 10000UL)
+    let evidence = probe.observe(event).unwrap()
+    assert_true(evidence is Inconclusive)
+    assert_true(check.finish(10UL, evidence) is Done(None))
+    assert_eq(server.snapshot().unwrap().counts.available, 1)
+  }
+  let check = checking(server.begin(10UL, discover(1)))
+  let probe = check.sent(device, 0xfffffffffffffff0UL)
+  assert_true(probe.observe(Drained(0xffffffffffffffffUL)) is None)
+  server.stop()
+}
+
+///|
 test "only the checked candidate and a consistent peer reply establish occupancy" {
   let server = engine()
   let outside = { ..discover(1), requested: Some(0xc0000201U), }
@@ -28,6 +62,9 @@ test "only the checked candidate and a consistent peer reply establish occupancy
   let reply = @hex.decode(
     "52540000030102112233445508060001080006040002021122334455c0000264525400000301c0000201",
   )
+  let probe = check.sent(device, 10000UL)
+  assert_true(probe.observe(Arp(query[:])) is None)
+  assert_true(probe.observe(Arp(reply[:])) is Some(Occupied))
   assert_true(check.matches(device, reply[:]))
   assert_true(check.matches(device, (reply + Bytes::make(18, 0))[:]))
   assert_false(check.matches(device, query[:]))

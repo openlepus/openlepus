@@ -16,9 +16,11 @@ test("the standalone wired device serves DHCP, local names and HTTPS", {timeout:
   const input = await readFile(image);
   const files = execFileSync("cpio", ["-it", "--quiet"], {input, encoding:"utf8"}).trim().split("\n");
   assert.equal(new Set(files).size, files.length, "duplicate path in device image");
-  for (const path of ["init", "router", "network", "usr/sbin/lepus-dhcp", "usr/sbin/lepus-dns"]) {
+  for (const path of ["init", "router", "network"]) {
     assert(files.includes(path), path);
   }
+  assert.deepEqual(files.filter(path => path.startsWith("usr/sbin/lepus-")).sort(),
+    ["usr/sbin/lepus-dhcpd", "usr/sbin/lepus-dnsd"]);
   assert(!files.some(path => /(^|\/)(dnsmasq|lab|observer|hostapd|nginx|admin\.conf|https-trace)$/.test(path)));
   const card = checkDeviceIdentity("device", input);
 

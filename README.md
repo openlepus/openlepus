@@ -46,7 +46,7 @@ Each [dashboard component](docs/reactivity.md) updates independently. While the 
 
 ### Linux services
 
-In the [multi-call image](docs/service-management.md#shared-service-executable-with-real-lan-dhcp), five Linux processes share `/sbin/lepus`. The first argument selects `manager`, `https`, `network`, `dhcp` or `dns`.
+In the [multi-call image](docs/service-management.md#shared-service-executable-with-real-lan-dhcp), five Linux processes share `/sbin/lepus`. The first argument selects `manager`, `httpd`, `network`, `dhcpd` or `dnsd`.
 
 - **Control plane** — PID 1 supervises the Web manager and network controller separately. The controller applies network settings and starts the HTTPS worker on the wired LAN. The worker authenticates requests and forwards them to the manager on loopback.
 - **Network services** — The DHCPv4 server restores saved leases after a restart. The DNS forwarder resolves names from those leases even when the upstream is unavailable. The WAN DHCP client is a separate program, BusyBox `udhcpc`.

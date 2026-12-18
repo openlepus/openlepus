@@ -38,11 +38,11 @@ fn roles(exe : String, raw : Bytes) -> (Int32, Int32)? {
     "/router" =>
       match raw {
         b"/router\x00" => Some((0, 0))
-        b"/router\x00https\x0010.42.0.1\x00" => Some((8, 0))
+        b"/router\x00httpd\x0010.42.0.1\x00" => Some((8, 0))
         _ => None
       }
-    "/usr/sbin/lepus-dhcp" => {
-      let prefix = b"/usr/sbin/lepus-dhcp\x00--pid-file=/run/dhcp.pid\x00eth0\x00" +
+    "/usr/sbin/lepus-dhcpd" => {
+      let prefix = b"/usr/sbin/lepus-dhcpd\x00--pid-file=/run/dhcp.pid\x00eth0\x00" +
         b"10.42.0.1\x00255.255.255.0\x0010.42.0.100\x00"
       match raw.strip_prefix(prefix) {
         Some(b"10.42.0.150\x00") => Some((1, 150))
@@ -50,8 +50,8 @@ fn roles(exe : String, raw : Bytes) -> (Int32, Int32)? {
         _ => None
       }
     }
-    "/usr/sbin/lepus-dns" => {
-      let command = b"/usr/sbin/lepus-dns\x00--pid-file=/run/dns.pid\x00eth0\x00" +
+    "/usr/sbin/lepus-dnsd" => {
+      let command = b"/usr/sbin/lepus-dnsd\x00--pid-file=/run/dns.pid\x00eth0\x00" +
         b"10.42.0.1\x00board\x00192.0.2.1\x00eth1\x00"
       if raw == command {
         Some((2, 0))

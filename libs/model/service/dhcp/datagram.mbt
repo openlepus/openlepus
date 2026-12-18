@@ -1,4 +1,30 @@
 ///|
+/// A complete IPv4 response for direct link delivery. The original request
+/// and scope stay with the pending reply through storage and link checks.
+pub struct Outbound {
+  mac : Bytes
+  ipv4 : Bytes
+  priv pending : PendingReply
+  priv reply : Reply
+}
+
+///|
+pub fn PendingReply::encode(self : PendingReply, now : UInt64) -> Outbound? {
+  guard self.at(now) is Some(reply) else { return None }
+  let network = self.engine.pool.network
+  let packet = encode(network, self.request, reply)
+  guard packet.ipv4_reply(network.server_id) is Some(ipv4) else { return None }
+  Some({ mac: packet.mac, ipv4, pending: self, reply, })
+}
+
+///|
+/// A second clock sample after encoding can invalidate the lease duration
+/// on the wire even when the original transaction still owns the address.
+pub fn Outbound::current(self : Outbound, now : UInt64) -> Bool {
+  self.pending.at(now) == Some(self.reply)
+}
+
+///|
 /// Linux packet sockets and firmware SNP both need an IPv4 datagram
 /// without resolving an unconfigured client through ARP.
 pub fn Datagram::ipv4_reply(self : Datagram, server : UInt32) -> Bytes? {

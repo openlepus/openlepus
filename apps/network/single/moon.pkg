@@ -1,5 +1,5 @@
 import {
-  "moonbitlang/core/env",
+  "openlepus/daemons/httpd",
   "openlepus/manager/worker",
   "openlepus/network",
   "openlepus/network/internal/fixture",
@@ -8,3 +8,5 @@ import {
 }
 
 pkgtype(kind: "executable")
+
+supported_targets = "llvm"

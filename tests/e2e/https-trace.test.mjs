@@ -85,9 +85,9 @@ test("separate complete, truncated and aborted responses without consuming data 
 test("track the listener lifetime independently of manager and owner", () => {
   const trace = httpsTrace();
   trace.serial("init: started pid=11");
-  trace.serial("/router https pid=12");
+  trace.serial("/router httpd pid=12");
   trace.serial("init: reaped pid=12 status=137");
-  trace.serial("/router https pid=13");
+  trace.serial("/router httpd pid=13");
   assert.match(trace.report("close"), /:manager=11 .*:proxy=12 .*:proxy-exit=137 .*:proxy=13$/);
 });
 
@@ -116,15 +116,16 @@ test("wired startup requires a single manager and a distinct ready HTTPS process
     lines.forEach(roles.observe);
     roles.verify({diagnostic() {}});
   }
-  const manager = "init: started pid=12", worker = "/router https pid=18", ready = "https ready";
+  const manager = "init: started pid=12", worker = "/router httpd pid=18", ready = "https ready";
   check([manager, worker, ready]);
   check([worker, ready, manager]);
   for (const lines of [
     [worker, ready], [manager, ready], [manager, worker],
     [manager, worker, ready, "init: started pid=13"],
-    [manager, worker, ready, "/router https pid=19"],
+    [manager, worker, ready, "/router httpd pid=19"],
     [manager, worker, ready, ready],
-    [manager, "/router https pid=12", ready],
+    [manager, "/router httpd pid=12", ready],
+    [manager, "/router https pid=18", ready],
     [manager, worker + " extra", ready],
   ]) assert.throws(() => check(lines));
 });

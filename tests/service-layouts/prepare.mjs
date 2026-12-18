@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync as read, writeFileSync as write } from "node:fs";
 import { buildPath } from "../e2e/artifacts.mjs";
 import { sha as hash } from "../e2e/public-archive.mjs";
-import { layouts, providers } from "./roles.mjs";
+import { daemons, layouts, providers } from "./roles.mjs";
 
 process.umask(0o077);
 const programs = buildPath("aarch64/layouts");
@@ -47,14 +47,15 @@ for (const {layout, archive:profile, services, workers} of builds) {
   const installed = new Set(["/init"]);
   for (const [role, binary] of Object.entries({init:"init", ...roles, https:roles.manager})) {
     const name = binary === "system" ? "manager" : binary;
-    const path = role === "init" ? "/init" : services || binary === "single" ? "/sbin/lepus" : "/sbin/lepus-" + binary;
+    const program = daemons[binary] ?? binary;
+    const path = role === "init" ? "/init" : services || binary === "single" ? "/sbin/lepus" : "/sbin/lepus-" + program;
     if (!installed.has(path)) {
       entries.push("file " + path + " ${ROLE_ELFS}/" + name + " 0755 0 0");
       installed.add(path);
     }
     const worker = ["dhcp","dns"].includes(role);
     manifest[role] = {
-      path, argv:role === "init" ? [path] : [path, role],
+      path, argv:role === "init" ? [path] : [path, daemons[role] ?? role],
       parent:role === "https" || (worker && !direct) ? "network" : role === "init" ? null : "init",
       fixture:worker && !services, sha256:hash(read(programs + "/" + name)),
     };

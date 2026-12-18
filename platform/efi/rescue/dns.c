@@ -9,9 +9,12 @@
 
 extern int dns_start(void);
 extern int dns_stop(void);
+extern int dns_tcp_length(int high, int low);
+extern int dns_tcp_poll(UINT32 partial_ms, UINT32 idle_ms, int received,
+                        int complete, int pending, int ended);
 extern int dns_answer(void *input, int size, int tcp, void *output, int capacity);
 
-enum { LIMIT = 1232, REPLY = 512, PEERS = 2, FRAME_MS = 2000, IDLE_MS = 3000 };
+enum { LIMIT = 1232, REPLY = 512, PEERS = 2 };
 static struct udp_pcb *udp;
 static struct tcp_pcb *listener;
 static UINT8 datagram[LIMIT], answer[2 + REPLY];
@@ -74,9 +77,6 @@ static void finish(struct client *slot, int reset) {
   if (reset || tcp_close(pcb) != ERR_OK)
     tcp_abort(pcb);
 }
-static UINT16 length(const UINT8 *data) {
-  return (data[0] << 8) | data[1];
-}
 static err_t receive_tcp(void *arg, struct tcp_pcb *pcb, struct pbuf *p,
                          err_t error) {
   struct client *slot = arg;
@@ -94,8 +94,9 @@ static err_t receive_tcp(void *arg, struct tcp_pcb *pcb, struct pbuf *p,
   // Frame only the new bytes. The first byte of a partial prefix or body
   // starts an absolute deadline, including a tail behind complete queries.
   while (slot->complete + 2 <= slot->received) {
-    UINT16 size = length(slot->rx + slot->complete);
-    if (!size || size > LIMIT) {
+    const UINT8 *prefix = slot->rx + slot->complete;
+    int size = dns_tcp_length(prefix[0], prefix[1]);
+    if (size <= 0 || size > LIMIT) {
       finish(slot, 1);
       return ERR_ABRT;
     }
@@ -131,8 +132,13 @@ static err_t accept_tcp(void *arg, struct tcp_pcb *pcb, err_t error) {
 }
 
 static void reply_tcp(struct client *slot, UINT32 now) {
-  UINT16 size = length(slot->rx);
-  int n = dns_answer(slot->rx + 2, size, 1, answer + 2, REPLY);
+  int size = dns_tcp_length(slot->rx[0], slot->rx[1]);
+  if (size <= 0 || 2 + size > slot->complete) {
+    COUNT_PROBE(errors);
+    finish(slot, 1);
+    return;
+  }
+  int n = dns_answer(slot->rx + 2, size, 1, answer, sizeof(answer));
   slot->activity = now;
   slot->received -= 2 + size;
   slot->complete -= 2 + size;
@@ -140,10 +146,8 @@ static void reply_tcp(struct client *slot, UINT32 now) {
   tcp_recved(slot->pcb, 2 + size);
   if (!n)
     return;
-  if (n > 0 && n <= REPLY) {
-    answer[0] = n >> 8;
-    answer[1] = n;
-    if (tcp_write(slot->pcb, answer, 2 + n, TCP_WRITE_FLAG_COPY) == ERR_OK) {
+  if (n > 0 && (unsigned)n <= sizeof(answer)) {
+    if (tcp_write(slot->pcb, answer, n, TCP_WRITE_FLAG_COPY) == ERR_OK) {
       COUNT_PROBE(dns_tcp);
       tcp_output(slot->pcb);
       return;
@@ -165,14 +169,15 @@ void poll_dns(void) {
     if (!slot->pcb)
       continue;
     int waiting = tcp_sndbuf(slot->pcb) != TCP_SND_BUF;
-    if ((slot->received != slot->complete && now - slot->partial >= FRAME_MS) ||
-        ((waiting || !slot->received) && now - slot->activity >= IDLE_MS)) {
+    int action = dns_tcp_poll(now - slot->partial, now - slot->activity,
+                              slot->received, slot->complete, waiting, slot->ended);
+    if (action < 0) {
       COUNT_PROBE(dns_expired);
       finish(slot, 1);
-    } else if (!waiting && slot->complete) {
+    } else if (action > 0 && slot->complete) {
       if (ready == PEERS)
         ready = index;
-    } else if (!waiting && slot->ended) {
+    } else if (action > 0) {
       finish(slot, 0);
     }
   }

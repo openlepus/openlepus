@@ -38,10 +38,12 @@ test("the controls replace only the wired launch layout", () => {
       assert.equal(spec.fixture, fixture);
       if (role === "https") {
         assert.equal(spec.parent, "network");
-        assert.deepEqual(spec.argv, [plan.roles.manager.path,"https","10.42.0.1"]);
+        assert.deepEqual(spec.argv, [plan.roles.manager.path,"httpd","10.42.0.1"]);
       } else {
         assert.equal(spec.parent, role === "init" ? null : fixture && !supervisor ? "network" : "init");
-        assert.deepEqual(spec.argv, role === "init" ? ["/init"] : [spec.path,role]);
+        const arg = fixture ? role + "d" : role;
+        assert.deepEqual(spec.argv, role === "init" ? ["/init"] : [spec.path,arg]);
+        if (fixture && packaging === "separate") assert.equal(spec.path, "/sbin/lepus-" + arg);
       }
       if (role !== "init" && packaging === "single") assert.equal(spec.path, "/sbin/lepus");
       assert.equal(spec.path, matched.roles[role].path);
