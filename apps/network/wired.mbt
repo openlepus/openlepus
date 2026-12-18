@@ -62,6 +62,7 @@ async fn Wired::activate(
   // A replacement owner or rollback retires the previous listeners first.
   if mode is (Trial | Restore) {
     Daemon::Httpd.stop()
+    Daemon::Ntpd.stop()
     self.services.stop()
     if mode is Trial && @router.lease_conflict(s) {
       fail("management address leased during admission")
@@ -80,6 +81,7 @@ async fn Wired::activate(
     self.set_resolver(None, reload=false)
   } else if mode is (Trial | Restore) {
     @fs.remove(WAN_SERVERS, allow_missing=true)
+    @fs.remove(WAN_NTP, allow_missing=true)
   }
   start_wired(step => {
     match step {
@@ -99,6 +101,12 @@ async fn Wired::activate(
       println("startup \{step.milestone()}")
     }
   })
+  // Time synchronization is not a prerequisite for first wired access. A
+  // failed clock owner must not block management, forwarding or recovery.
+  self.start_ntp(s) catch {
+    err if @async.is_being_cancelled() => raise err
+    _ => println("ntpd unavailable")
+  }
 }
 
 ///|
@@ -113,4 +121,24 @@ async fn Wired::start_httpd(self : Wired, s : @model.Settings) -> Unit {
   })
   println("\{path} httpd pid=\{child.pid}")
   println("https ready")
+}
+
+///|
+/// The clock owner runs on every wired image. The LAN listener is opened
+/// only when the image carries /etc/ntp-lan; otherwise the worker still
+/// synchronizes upstream but never answers LAN clients.
+async fn Wired::start_ntp(self : Wired, s : @model.Settings) -> Unit {
+  guard self.services.group is Some(group) && Daemon::Ntpd.pid() is None else {
+    fail("NTP worker already running or missing its owner")
+  }
+  let serve = if @fs.exists("/etc/ntp-lan") { "lan" } else { "-" }
+  let (path, prefix) = Daemon::Ntpd.entry(shared=shared_workers())
+  let child = @async.with_timeout(WIRED_APPLY_MS, () => {
+    Daemon::Ntpd.start_foreground(
+      group,
+      path,
+      prefix + ["--pid-file=/run/ntp.pid", s.lan, serve],
+    )
+  })
+  println("\{path} ntpd pid=\{child.pid}")
 }

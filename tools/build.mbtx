@@ -612,6 +612,7 @@ fn arm64(
         ("network/device", "device", "network"),
         ("network/dhcpd", "dhcpd", "lepus-dhcpd"),
         ("network/dnsd", "dnsd", "lepus-dnsd"),
+        ("network/ntpd", "ntpd", "lepus-ntpd"),
       ]
       if mode is Guest {
         [("init/lab", "lab", "init"), ("network/lab", "lab", "lab"), ..wired]

@@ -33,6 +33,7 @@ priv struct WanClient {
   mut session : WanSession?
   mut link : @model.Uplink
   mut alternate : String?
+  mut ntp : String?
   mut discovery : Discovery
   mut dirty : Bool
 }
@@ -73,6 +74,8 @@ fn wan_args(dev : String, script : String) -> Array[String] {
     "6",
     "-O",
     "51",
+    "-O",
+    "42",
   ]
 }
 
@@ -173,6 +176,7 @@ async fn WanClient::activate(
   self.ports.activate(settings, mode)
   self.link = settings.initial_uplink()
   self.alternate = None
+  self.ntp = None
   self.dirty = false
   self.discovery = Discovery::ready()
 }
@@ -213,6 +217,7 @@ async fn WanClient::install(
   self : WanClient,
   next : @model.Uplink,
   alternate~ : String? = None,
+  ntp~ : String? = None,
 ) -> Unit {
   let change_address = self.dirty || self.link.address != next.address
   let change_route = change_address || self.link.gateway != next.gateway
@@ -230,9 +235,13 @@ async fn WanClient::install(
   if change_route || (self.link.resolver, self.alternate) != servers {
     self.ports.set_resolver(servers.0, alternate=servers.1, reload=true)
   }
+  if self.ntp != ntp {
+    set_ntp(ntp)
+  }
   self.dirty = false
   self.link = next
   self.alternate = servers.1
+  self.ntp = ntp
 }
 
 ///|
@@ -250,16 +259,21 @@ async fn WanClient::step(self : WanClient, settings : @model.Settings) -> Unit {
     self.stop()
     self.discovery.backoff(@async.now())
   }
+  let event = self.session.bind(s => s.inbox.take())
+  let ntp = match event {
+    Some(Ack(_, ntp~, ..)) => ntp
+    _ => None
+  }
   let (next, alternate, restart) = lease_transition(
     settings,
     self.link,
-    self.session.bind(s => s.inbox.take()),
+    event,
     @metrics.uptime_seconds(),
     self.ports.wireless_subnet(),
     previous=self.alternate,
   )
-  if self.link != next || self.alternate != alternate {
-    self.install(next, alternate~)
+  if self.link != next || self.alternate != alternate || self.ntp != ntp {
+    self.install(next, alternate~, ntp~)
     if next.state == Bound {
       self.discovery = Discovery::ready()
     }

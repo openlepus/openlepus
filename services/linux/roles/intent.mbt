@@ -63,7 +63,7 @@ fn Intent::send(self : Intent, fd : Int32) -> Bool {
   let key = match (self.subnet, self.role) {
     (Lan, Dhcp) => 1L
     (Lan, Dns) => 2L
-    (Lan, Network | Manager) => return false
+    (Lan, Network | Manager | Ntp) => return false
   }
   send_frame(fd, [key, self.generation, if self.enabled { 1L } else { 0L }])
 }

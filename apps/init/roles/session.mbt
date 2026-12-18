@@ -33,7 +33,7 @@ fn Session::update(
   let worker = match intent.role {
     Dhcp => self.dhcp
     Dns => self.dns
-    Network | Manager => return
+    Network | Manager | Ntp => return
   }
   let event = if worker.select(intent.generation, intent.enabled, now) {
     "intent"

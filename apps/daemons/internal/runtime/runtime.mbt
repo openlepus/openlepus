@@ -40,6 +40,17 @@ pub async fn require_provider(role : @service.Role) -> Unit {
 }
 
 ///|
+/// The clock owner is independent of the LAN service profile. It still runs
+/// only on the isolated router, never in a recovery slot or a lab fixture.
+pub async fn require_clock_owner() -> Unit {
+  guard @router.is_router() &&
+    @env.get_env_var("OPENLEPUS_SLOT") is None &&
+    @fs.realpath("/proc/1/exe") == "/init" else {
+    fail("expected isolated router")
+  }
+}
+
+///|
 /// Hold the returned descriptor for the whole listener lifetime. Keep the
 /// lock on its own inode so replacing the PID or a lease file cannot release it.
 pub async fn claim(path : String, owner~ : String) -> @fs.File {

@@ -4,7 +4,7 @@ A manager restart must leave the network owner, active settings, trial ticket an
 
 ## Current images
 
-The [standalone wired image](testing.md#standalone-wired-image) and [emulated BPI-R3](testing.md#boot-from-a-virtual-microsd-card) ship four service executables for five roles. PID 1 supervises the manager and controller. The controller starts and monitors the [HTTPS worker](#https-worker), `lepus-dhcpd` and `lepus-dnsd`. The [comparison lab](testing.md#compare-lan-roles) defaults to combined dnsmasq for DHCP and DNS.
+The [standalone wired image](testing.md#standalone-wired-image) and [emulated BPI-R3](testing.md#boot-from-a-virtual-microsd-card) ship four service executables for five roles. PID 1 supervises the manager and controller. The controller starts and monitors the [HTTPS worker](#https-worker), `lepus-dhcpd`, `lepus-dnsd` and the [clock owner](time.md#first-implementation-linux-only) (`ntpd`). The clock owner shares the multi-call binary; its LAN listener stays closed unless the image carries `/etc/ntp-lan`. The [comparison lab](testing.md#compare-lan-roles) defaults to combined dnsmasq for DHCP and DNS.
 
 The device runs `/init` as PID 1 and `/network` as the controller. The network lab and installed Linux firmware use `/lab` for the controller. In both cases PID 1 launches the controller with `NoNewPrivs` and starts `/router` as the loopback manager. The controller runs `/router httpd LAN_IP` as a separate process and reconciles the [LAN services](service-providers.md). PID 1 reaps adopted children.
 
@@ -19,6 +19,7 @@ The wired [provider check](../tests/service-layouts/providers.test.mjs) boots an
 | Network and manager | PID 1 | Root with `NoNewPrivs`. One process and lifetime lock per role. |
 | Real DHCP | Network | Root with `NoNewPrivs` for privileged LAN sockets. One LAN lock, up to four concurrent address checks and one writer for [persistent leases](service-providers.md#lease-recovery-and-reservations) and replies. The worker exits with its parent. |
 | Real DNS | Network | Root with `NoNewPrivs` for port 53 and volatile state. One worker owns both UDP and TCP. It exits with its parent. |
+| Clock owner (`ntpd`) | Network | Root with `NoNewPrivs` for the single clock writer and, when enabled, UDP 123. One lifetime lock and `/run/ntp.pid`. It synchronizes from DHCP option 42 and serves LAN only while quality is eligible. It exits with its parent. |
 | [HTTPS worker](#https-worker) | Network | The `httpd` role binds the active LAN on port 443 and loads the device identity. It drops supplementary groups and runs as `nobody` with `NoNewPrivs` before reporting readiness. It exits with its parent. |
 | Reference provider | Started by network | A single-role dnsmasq process when the other role is under test. The `native` wired image includes the dnsmasq executable but runs both OpenLepus workers and no dnsmasq process. |
 

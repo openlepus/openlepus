@@ -32,6 +32,7 @@ async fn router(
       session: None,
       link: initial.initial_uplink(),
       alternate: None,
+      ntp: None,
       discovery: Discovery::ready(),
       dirty: false,
     }

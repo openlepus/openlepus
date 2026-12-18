@@ -79,3 +79,22 @@ Public time service, firmware NTP, hardware timestamping and high-precision targ
 | L2.1 LAN service | Consume L2 quality, default to disabled, implement and test the Sans-I/O core and Linux adapter, then verify independent clients and optional DHCP advertisement. |
 
 Before enabling the LAN feature, use a controlled upstream and an independent NTP client on an isolated guest network. Check cold boot, source loss and return, holdover expiry, forward and backward steps, malformed traffic, overload, source replacement, publisher and worker restart, reboot, DHCP renewal and simultaneous configuration trials. Assert response timestamps and quality fields at the client. Confirm unsolicited WAN access cannot reach the listener. Preserve the DHCP, DNS, HTTPS and recovery checks. Core cases should run without sockets or sleeps on LLVM and Wasm-GC. Accuracy and drift claims require measurement on each supported physical target. Never adjust the host clock for these checks.
+
+## First implementation (Linux only)
+
+The `ntpd` role now ships in the multi-call binary alongside `httpd`, `dhcpd` and `dnsd`. It is one process that owns both the upstream client and the optional LAN server, sharing a single Sans-I/O NTP core. UEFI Web Rescue is unchanged and runs no time service.
+
+| Piece | Location | Behavior |
+| --- | --- | --- |
+| Protocol core | [libs/model/service/ntp](../libs/model/service/ntp/) | NTPv4 base header parse/encode, four-timestamp measurement, quality derivation, server reply decision and a per-source token bucket. No sockets, no clock reads, no sleeps. |
+| Clock adapter | [services/linux/clock.mbt](../services/linux/clock.mbt) | Adds `Realtime` nanoseconds, one privileged `clock_settime` step and a one-shot `adjtimex` slew. Monotonic and boot-time domains are unchanged. |
+| Daemon | [apps/daemons/ntpd](../apps/daemons/ntpd/) | Polls the source set, steps on first sync, slews within 128 ms, steps again on a larger residual, and serves LAN only while the quality snapshot is eligible. |
+| Role wiring | [services/linux/roles](../services/linux/roles/) | `Ntp` is a provider worker under the controller, root with `NoNewPrivs`, one lifetime lock and `/run/ntp.pid`. It is not a Plan D fixture and is not published over the PID 1 intent channel. |
+| Source discovery | [apps/network/ntp.mbt](../apps/network/ntp.mbt) | The WAN client requests DHCP option 42 and the controller publishes at most four addresses to `/run/wan.ntp`. No public pool and no static fallback. |
+| LAN access | [apps/network/forwarding.mbt](../apps/network/forwarding.mbt) | The input chain stays `policy drop`. UDP 123 is accepted only for the active LAN address and only when the image carries `/etc/ntp-lan`. |
+
+The LAN listener defaults to closed. The controller always starts the clock owner for upstream synchronization, but passes the serve flag only when `/etc/ntp-lan` exists in the image. A settings-page toggle and DHCP option 42 advertisement on the LAN are still pending; until then a client must be pointed at the router manually.
+
+Adjustment policy: the first accepted sample steps the clock; later corrections within 128 ms slew; a larger residual steps again and is observable as a new synchronization. Source replacement resets quality and fences in-flight results. Holdover stops claiming synchronized service after one day or when accumulated dispersion exceeds one second. These are policy limits, not measured accuracy claims.
+
+Verification so far is host-side: the core, daemon configuration, role dispatch and firewall rules pass unit tests on LLVM. The full workspace type-checks. Not yet done: an isolated-guest end-to-end run with an independent NTP client, the timer-across-step qualification, a persisted bootstrap seed for the no-RTC cold boot, and packaging `lepus-ntpd` into the separate-executable device image. The initial step still happens after the service tree starts, so the mass-timer-expiry risk noted above remains open until the timer strategy is qualified.

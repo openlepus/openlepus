@@ -12,6 +12,8 @@ pub const DNSD : String = "dnsd"
 
 pub const HTTPD : String = "httpd"
 
+pub const NTPD : String = "ntpd"
+
 pub fn enter(Array[Role]) -> Entry
 
 pub fn enter_httpd() -> (String, () -> Unit raise)
@@ -74,6 +76,7 @@ pub(all) enum Role {
   Manager
   Dhcp
   Dns
+  Ntp
 }
 pub fn Role::argument(Self) -> String
 

@@ -6,14 +6,22 @@ pub fn close_fd(Int32) -> Int32
 
 pub fn process_id() -> Int32
 
+pub fn realtime_nanoseconds() -> Int64 raise
+
+pub fn set_realtime_nanoseconds(Int64) -> Unit raise
+
+pub fn slew_microseconds(Int64) -> Unit raise
+
 // Errors
 
 // Types and methods
 pub(all) enum Clock {
   Monotonic
+  Realtime
   BootTime
 }
 pub fn Clock::milliseconds(Self) -> Int64 raise
+pub fn Clock::nanoseconds(Self) -> Int64 raise
 
 pub(all) enum FileSystem {
   Devtmpfs

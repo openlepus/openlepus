@@ -16,6 +16,8 @@ pub async fn publish_pid(String, suffix? : String, newline? : Bool) -> Unit
 
 pub async fn replace(String, String, suffix? : String) -> Unit
 
+pub async fn require_clock_owner() -> Unit
+
 pub async fn require_provider(@service.Role) -> Unit
 
 // Errors
