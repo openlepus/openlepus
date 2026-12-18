@@ -124,11 +124,11 @@ The controller keeps confirmed settings on a separate filesystem. The manager pa
 
 ## System storage
 
-[LepusFS](lepusfs.md) is a read-only filesystem for the [isolated ARM64 experiment](testing.md#lepusfs-disk-and-root-boot). A MoonBit host tool packs files in independent blocks. Inside Linux, MoonBit validates the index, resolves names and maps file offsets to groups. A Linux adapter handles block reads, XZ decoding and the page cache. The test kernel can boot a LepusFS or SquashFS root directly. Current router firmware still boots an initramfs.
+[LepusFS](lepusfs.md) is an optional [ARM64 filesystem experiment](testing.md#lepusfs-disk-and-root-boot). A dedicated kernel mounts a read-only virtio root and starts a [minimal PID 1](../tests/lepusfs/main.mbt) directly from it. This guest has no network or router services.
 
 ### Mounts and writes
 
-The Linux router currently boots from a writable initramfs. The [wired root experiment](lepusfs.md#wired-root-smoke-test) also needs writable locations when the system tree is read-only.
+The Linux router boots from a writable initramfs. The following mounts and files belong to the router images.
 
 | Owner | Location | Lifetime and recovery |
 | --- | --- | --- |

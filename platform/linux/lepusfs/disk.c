@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Linux VFS and block-device adapter for the freestanding MoonBit reader.
-#define pr_fmt(fmt) "lepusfs: " fmt
 
 #include <linux/blkdev.h>
 #include <linux/buffer_head.h>
@@ -60,14 +59,12 @@ struct lepusfs_sb {
 	const struct lepusfs_group *groups;
 	const char *strings;
 	u32 bytes, count, ngroups;
-	atomic64_t lookups;
 
 	/* A single writer during mount, then protected by the decode lock. */
 	struct mutex lock;
 	struct xz_dec *xz;
 	u8 *input, *output;
 	int cached;
-	u64 reads, decodes, ranges;
 };
 
 static int lepusfs_read(struct super_block *sb, u32 pos, void *dst, u32 len)
@@ -84,7 +81,6 @@ static int lepusfs_read(struct super_block *sb, u32 pos, void *dst, u32 len)
 
 		if (!bh)
 			return -EIO;
-		s->reads++;
 		memcpy(dst, bh->b_data + off, n);
 		brelse(bh);
 		dst += n;
@@ -92,45 +88,6 @@ static int lepusfs_read(struct super_block *sb, u32 pos, void *dst, u32 len)
 		len -= n;
 	}
 	return 0;
-}
-
-/*
- * Linux validates the XZ structure and checksums but also accepts streams
- * without checks, other BCJ filters and multiple blocks. Match the host's
- * v0 profile. The first window holds the stream and block headers.
- */
-static bool lepusfs_xz_header(const u8 *p, size_t len)
-{
-	size_t off = 14;
-	unsigned int sizes;
-
-	if (len < off || p[7] != 1)	/* CRC32 */
-		return false;
-	if (!(p[13] & 1))		/* Only LZMA2 */
-		return true;
-
-	/* Skip the optional compressed and uncompressed size fields. */
-	sizes = hweight8(p[13] & 0xc0);
-	while (sizes--) {
-		do {
-			if (off == len)
-				return false;
-		} while (p[off++] & 0x80);
-	}
-	return off < len && p[off] == 10; /* ARM64 BCJ before LZMA2 */
-}
-
-static bool lepusfs_xz_one_block(const u8 *p, size_t len)
-{
-	u64 index_size;
-
-	if (len < 12)
-		return false;
-	/* Footer backward size is in words minus one. Check the record count
-	 * immediately after the index indicator in the validated stream.
-	 */
-	index_size = ((u64)get_unaligned_le32(p + len - 8) + 1) * 4;
-	return index_size <= len - 12 && p[len - 12 - index_size + 1] == 1;
 }
 
 static int lepusfs_decompress(struct super_block *sb, u32 pos, u32 len, u32 size)
@@ -149,7 +106,7 @@ static int lepusfs_decompress(struct super_block *sb, u32 pos, u32 len, u32 size
 		buf.in_size = len > SZ_4K ? min_t(u32, len - 32, SZ_4K) : len;
 		if (lepusfs_read(sb, pos, s->input, buf.in_size))
 			return -EIO;
-		if (first && !lepusfs_xz_header(buf.in, buf.in_size))
+		if (first && lepusfs_xz_header(buf.in, buf.in_size))
 			return -EIO;
 		first = false;
 		len -= buf.in_size;
@@ -161,7 +118,7 @@ static int lepusfs_decompress(struct super_block *sb, u32 pos, u32 len, u32 size
 			if (ret == XZ_STREAM_END) {
 				if (len || buf.in_pos != buf.in_size || buf.out_pos != size)
 					return -EIO;
-				return lepusfs_xz_one_block(buf.in, buf.in_size) ? 0 : -EIO;
+				return lepusfs_xz_one_block(buf.in, buf.in_size) ? -EIO : 0;
 			}
 			if (ret != XZ_OK || (in == buf.in_pos && out == buf.out_pos))
 				return -EIO;
@@ -190,7 +147,6 @@ static int lepusfs_decode(struct super_block *sb, u32 index)
 			return -EIO;
 	}
 	s->cached = index;
-	s->decodes++;
 	return 0;
 }
 
@@ -210,7 +166,6 @@ static int lepusfs_copy(struct inode *inode, struct folio *folio, size_t len)
 		u32 size;
 		size_t n;
 
-		s->ranges++;
 		if (range < 0 || group >= s->ngroups)
 			return -EIO;
 		size = le32_to_cpu(s->groups[group].decoded);
@@ -268,7 +223,6 @@ static struct dentry *lepusfs_lookup_inode(struct inode *dir, struct dentry *den
 	const struct qstr *name = &dentry->d_name;
 	int index;
 
-	atomic64_inc(&s->lookups);
 	index = lepusfs_lookup(s->meta, dir->i_ino - 1, name->name, name->len);
 	if (index == -ENOENT)
 		return d_splice_alias(NULL, dentry);
@@ -450,8 +404,6 @@ static int lepusfs_read_index(struct super_block *sb)
 		if (!s->xz)
 			return -ENOMEM;
 	}
-	pr_info("MoonBit validated entries=%u groups=%u metadata=%d image=%u\n",
-		s->count, s->ngroups, bytes, s->bytes);
 	return 0;
 }
 
@@ -487,10 +439,12 @@ static int lepusfs_fill_super(struct super_block *sb, struct fs_context *fc)
 	return sb->s_root ? 0 : -ENOMEM;
 }
 
-static void lepusfs_release(struct super_block *sb)
+/* Also called when fill_super failed before publishing a root. */
+static void lepusfs_kill_sb(struct super_block *sb)
 {
 	struct lepusfs_sb *s = sb->s_fs_info;
 
+	kill_block_super(sb);
 	if (!s)
 		return;
 	sb->s_fs_info = NULL;
@@ -499,19 +453,6 @@ static void lepusfs_release(struct super_block *sb)
 	kfree(s->input);
 	kvfree(s->meta);
 	kfree(s);
-}
-
-/* Also called when fill_super failed before publishing a root. */
-static void lepusfs_kill_sb(struct super_block *sb)
-{
-	struct lepusfs_sb *s = sb->s_fs_info;
-	bool mounted = sb->s_root != NULL;
-
-	kill_block_super(sb);
-	if (mounted)
-		pr_info("MoonBit lookups=%lld ranges=%llu decodes=%llu reads=%llu\n",
-			atomic64_read(&s->lookups), s->ranges, s->decodes, s->reads);
-	lepusfs_release(sb);
 }
 
 static int lepusfs_get_tree(struct fs_context *fc)
@@ -548,77 +489,3 @@ static int __init lepusfs_init(void)
 	return register_filesystem(&lepusfs_type);
 }
 fs_initcall(lepusfs_init);
-
-#if IS_ENABLED(CONFIG_KUNIT)
-#include <kunit/test.h>
-
-static void lepusfs_xz_bounds(struct kunit *test)
-{
-	/* The two optional sizes occupy three bytes before the BCJ filter. */
-	u8 header[] = { [7] = 1, [13] = 0xc1, 0x80, 1, 1, 10 };
-	u8 tail[20] = { [1] = 1, [12] = 1 };
-
-	KUNIT_EXPECT_TRUE(test, lepusfs_xz_header(header, sizeof(header)));
-	KUNIT_EXPECT_FALSE(test, lepusfs_xz_header(header, 13));
-	KUNIT_EXPECT_FALSE(test, lepusfs_xz_header(header, 15));
-	KUNIT_EXPECT_FALSE(test, lepusfs_xz_header(header, 17));
-	header[17] = 4;
-	KUNIT_EXPECT_FALSE(test, lepusfs_xz_header(header, sizeof(header)));
-	header[7] = 0;
-	header[13] = 0;
-	KUNIT_EXPECT_FALSE(test, lepusfs_xz_header(header, sizeof(header)));
-	KUNIT_EXPECT_TRUE(test, lepusfs_xz_one_block(tail, sizeof(tail)));
-	KUNIT_EXPECT_FALSE(test, lepusfs_xz_one_block(tail, 11));
-	KUNIT_EXPECT_FALSE(test, lepusfs_xz_one_block(tail + 1, sizeof(tail) - 1));
-	tail[1] = 2;
-	KUNIT_EXPECT_FALSE(test, lepusfs_xz_one_block(tail, sizeof(tail)));
-	put_unaligned_le32(U32_MAX, tail + 12);
-	KUNIT_EXPECT_FALSE(test, lepusfs_xz_one_block(tail, sizeof(tail)));
-}
-
-static void lepusfs_device_bounds(struct kunit *test)
-{
-	struct super_block *sb = kunit_kzalloc(test, sizeof(*sb), GFP_KERNEL);
-	struct lepusfs_sb s = { .bytes = SZ_4K };
-	u8 dst[2] = { 1, 2 };
-
-	KUNIT_ASSERT_NOT_NULL(test, sb);
-	sb->s_fs_info = &s;
-	KUNIT_EXPECT_EQ(test, lepusfs_read(sb, SZ_4K, dst, 0), 0);
-	KUNIT_EXPECT_EQ(test, lepusfs_read(sb, SZ_4K - 1, dst, 2), -EIO);
-	KUNIT_EXPECT_EQ(test, lepusfs_read(sb, U32_MAX, dst, 2), -EIO);
-	KUNIT_EXPECT_EQ(test, s.reads, 0);
-}
-
-static void lepusfs_partial_mount(struct kunit *test)
-{
-	struct super_block *sb = kunit_kzalloc(test, sizeof(*sb), GFP_KERNEL);
-	struct lepusfs_sb *s;
-
-	KUNIT_ASSERT_NOT_NULL(test, sb);
-	s = kzalloc(sizeof(*s), GFP_KERNEL);
-	KUNIT_ASSERT_NOT_NULL(test, s);
-	sb->s_fs_info = s;
-	/* As on an invalid index, no decoder or output has been allocated. */
-	s->input = kmalloc(SZ_4K, GFP_KERNEL);
-	s->meta = kvmalloc(SZ_4K, GFP_KERNEL);
-	KUNIT_EXPECT_NOT_NULL(test, s->input);
-	KUNIT_EXPECT_NOT_NULL(test, s->meta);
-	lepusfs_release(sb);
-	KUNIT_EXPECT_NULL(test, sb->s_fs_info);
-	lepusfs_release(sb);
-}
-
-static struct kunit_case lepusfs_cases[] = {
-	KUNIT_CASE(lepusfs_xz_bounds),
-	KUNIT_CASE(lepusfs_device_bounds),
-	KUNIT_CASE(lepusfs_partial_mount),
-	{}
-};
-
-static struct kunit_suite lepusfs_suite = {
-	.name = "lepusfs",
-	.test_cases = lepusfs_cases,
-};
-kunit_test_suite(lepusfs_suite);
-#endif

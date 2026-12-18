@@ -50,7 +50,7 @@ test("the controls replace only the wired launch layout", () => {
     assert.equal(plan.observer, sha(file("observer")));
     assert.equal(plan.observer, control.observer);
     for (const marker of ["OPENLEPUS_STATION","OPENLEPUS_UPLINK","OPENLEPUS_PROBE_PEER",
-      "/run/peer-action","/run/owner-action","relay ready","MC1 duplicate","kill-manager","snapshot-disabled"]) {
+      "/run/peer-action","/run/owner-action","relay ready","MC1 duplicate","MC1 reaped","snapshot-disabled"]) {
       assert(!root.includes(marker) && !root.includes(marker,"utf16le"), marker);
     }
     assert(file("boot").equals(Buffer.concat([root, identity, file("observer")])));

@@ -12,21 +12,21 @@ out="$bench/_build/$mode"
 mkdir -p "$out"
 tmp=$(mktemp -d "$out/work.XXXXXXXX")
 trap 'rm -r -- "$tmp"' EXIT
-export TMPDIR=$tmp OPENLEPUS_BUILD_DIR="$tmp/build" BENCH_MODE=$mode
+export TMPDIR=$tmp OPENLEPUS_BUILD_DIR="$tmp/build"
 mkdir -p "$tmp/src" "$tmp/build/kernel"
 ln -s "$base/kernel/out" "$tmp/build/kernel/out"
 cp "$base"/*.deb "$tmp/build/"
 # Include local source edits for pre-commit comparisons. Ignore private builds.
-git ls-files -co --exclude-standard -z -- moon.work apps libs services platform tools assets |
+git ls-files -co --exclude-standard -z -- moon.work apps libs services platform tools assets \
+  tests/service-bench/probe.c tests/service-observer/proc.{c,h} |
   tar -cf - --null -T - | tar -xf - -C "$tmp/src"
-cp "$bench/probe.c" "$tmp/src/"
 (
   cd "$tmp/src"
-  patch -s --fuzz=0 -p1 < "$bench/observer.patch"
+  moon run tools/build.mbtx --target-dir "$tmp/tool" -- arm64 probe
   if [[ $mode == counted ]]; then
     patch -s --fuzz=0 -p1 < "$bench/wakeups.patch"
+    moon run tools/build.mbtx --target-dir "$tmp/tool" -- arm64 guest
   fi
-  moon run tools/build.mbtx --target-dir "$tmp/tool" -- arm64 guest
 )
 # Keep one common wired root. Copy the public standalone workers unchanged.
 archive="$base/kernel/out/usr/gen_init_cpio"

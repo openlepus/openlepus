@@ -373,3 +373,43 @@ pub fn lepusfs_range(meta : Span, index : UInt32, offset : UInt64) -> Int64 {
   }
   -1
 }
+
+///|
+/// The Linux decoder handles XZ syntax and checksums. The v0 profile
+/// additionally requires CRC32 and permits only ARM64 BCJ before LZMA2.
+pub fn lepusfs_xz_header(data : Span, len : UInt32) -> Int32 {
+  guard len >= 14 && byte_at(data, 7) == 1 else { return Invalid }
+  let flags = byte_at(data, 13)
+  if (flags & 1) == 0 {
+    return 0
+  }
+  // Skip the optional compressed and uncompressed size fields.
+  let mut off = 14U
+  for bit in 6..<8 {
+    if ((flags >> bit) & 1) != 0 {
+      for ;; {
+        guard off < len else { return Invalid }
+        let b = byte_at(data, off)
+        off += 1
+        if b < 0x80 {
+          break
+        }
+      }
+    }
+  }
+  guard off < len && byte_at(data, off) == 10 else { return Invalid }
+  0
+}
+
+///|
+/// In the final decoder window, the footer gives the index size in words
+/// minus one. The record count follows the one-byte index indicator.
+pub fn lepusfs_xz_one_block(data : Span, len : UInt32) -> Int32 {
+  guard len >= 12 else { return Invalid }
+  let bytes = (word(data, len - 8).to_uint64() + 1) * 4
+  guard bytes <= (len - 12).to_uint64() &&
+    byte_at(data, len - 12 - bytes.to_uint() + 1) == 1 else {
+    return Invalid
+  }
+  0
+}

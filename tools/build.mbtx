@@ -445,6 +445,7 @@ enum Mode {
   Guest
   Device
   Layouts
+  Probe
   LepusFSDisk
 }
 
@@ -555,28 +556,22 @@ fn sysroot(root : String) -> Plan raise {
 }
 
 ///|
-fn lepusfs(cc : @sh.Context, driver : String) -> Plan raise {
+/// The standalone test programs have no product imports or WebSocket dependencies.
+fn test_program(
+  cc : @sh.Context,
+  tc : Toolchain,
+  source : String,
+  name : String,
+  out : String,
+) -> Plan raise {
   let sh = @sh.context()
-  let out = build_dir + "/lepusfs-disk"
-  let create : Plan = sh["Create LepusFS directory"] <+ "mkdir -p -- \{out}"
-  let steps : Array[Plan] = []
-  for (source, file) in [("disk", "init"), ("payload", "payload")] {
-    steps.push(
-      @sh.step(
-        "Compile LepusFS " + source,
-        cc.command(driver, [
-          "-Wall",
-          "-Wextra",
-          "-Werror",
-          "-Os",
-          "tests/lepusfs/\{source}.c",
-          "-o",
-          "\{out}/\{file}",
-        ]),
-      ),
-    )
-  }
-  create + @sh.par(steps)
+  let compiler = cc.env({ "MOON_CC": tc.cc, "MOONC_OVERRIDE": tc.compiler })
+  let target = out + "/build-" + name
+  let Step(build) = compiler.stage("Compile " + name) <+
+    "moon -C tests/\{source} build --release --deny-warn --target-dir \{target}"
+  let Step(strip) = sh.stage("Strip " + name) <+
+    "llvm-strip -o \{out}/\{name} \{target}/llvm/release/build/\{name}.exe"
+  build + strip
 }
 
 ///|
@@ -640,7 +635,25 @@ fn arm64(
   let setup = sysroot(root) & drivers
   let out = build_dir + "/aarch64"
   let programs = match mode {
-    LepusFSDisk => return setup + lepusfs(cc, tc.cc)
+    Probe =>
+      return setup +
+        @sh.step(
+          "Compile service probe",
+          cc.command(tc.cc, [
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-Os",
+            "-s",
+            "tests/service-bench/probe.c",
+            "tests/service-observer/proc.c",
+            "-o",
+            build_dir + "/x3",
+          ]),
+        )
+    LepusFSDisk =>
+      return setup +
+        test_program(cc, tc, "lepusfs", "init", build_dir + "/lepusfs-disk")
     Fixture => [("manager/fixture", "fixture", "router")]
     Guest | Device => {
       let wired = [
@@ -670,25 +683,7 @@ fn arm64(
   }
   let (out, extra) : (String, Plan) = if mode is Layouts {
     let dir = out + "/layouts"
-    (
-      dir,
-      setup +
-      @sh.seq([
-        sh["Create layouts directory"] <+ "mkdir -p -- \{dir}",
-        @sh.step(
-          "Compile service observer",
-          cc.command(tc.cc, [
-            "-Wall",
-            "-Wextra",
-            "-Werror",
-            "-Os",
-            "tests/service-layouts/observer.c",
-            "-o",
-            "\{dir}/observer",
-          ]),
-        ),
-      ]),
-    )
+    (dir, setup + test_program(cc, tc, "service-observer", "observer", dir))
   } else {
     let (label, flags) = if mode is (Guest | Device) {
       ("Build release dashboard", ["--release"])
@@ -709,7 +704,7 @@ fn arm64(
     "moon -C \{tc.temp}/lib/core bundle --target llvm"
   let core = prepare + bundle
   // The observer and the cross build share one sysroot and one driver install.
-  // Only the cross build needs Core. Page rendering waits for both outputs.
+  // Only the services need the adapted Core. Page rendering waits for both outputs.
   let build = extra & ((setup & core) + cross(tc, cc, out, programs))
   if mode is (Guest | Device) {
     let Step(render) = sh.stage("Render guest pages") <+
@@ -964,7 +959,7 @@ let usage : String =
   #|  qemu bpi-r3                   Build a separate MT7986 system emulator
   #|  kernel [--lepusfs-disk]
   #|  kernel bpi-r3                 Build the BPI-R3 Image and SD device tree
-  #|  arm64 [guest|device|layouts|lepusfs-disk]
+  #|  arm64 [guest|device|layouts|probe|lepusfs-disk]
   #|  board-check                   Inspect device trees from the kernel sources
 
 ///|
@@ -1008,6 +1003,7 @@ async fn pipeline(
         ["guest"] => Guest
         ["device"] => Device
         ["layouts"] => Layouts
+        ["probe"] => Probe
         ["lepusfs-disk"] => LepusFSDisk
         _ => fail(usage)
       }
@@ -1260,8 +1256,9 @@ async test "preview preserves sysroot order and target-specific build steps" {
         "Build release dashboard", "Cross compile", "Strip lepus-dns", "Render guest pages",
       ],
     ),
-    (Layouts, ["Compile service observer", "Cross compile", "Strip manager"]),
-    (LepusFSDisk, ["Compile LepusFS disk", "Compile LepusFS payload"]),
+    (Layouts, ["Compile observer", "Cross compile", "Strip manager"]),
+    (LepusFSDisk, ["Compile init", "Strip init"]),
+    (Probe, ["Compile service probe"]),
   ]
   for (mode, steps) in targets {
     let plan = arm64(mode).preview()
@@ -1291,7 +1288,7 @@ async test "preview preserves sysroot order and target-specific build steps" {
 ///|
 async test "the layout observer and compiler share setup and have separate prerequisites" {
   let view = arm64(Layouts).inspect()
-  let observer = view.find("Compile service observer")[0]
+  let observer = view.find("Compile observer")[0]
   let compiler = view.find("Cross compile")[0]
   for
     label in [
@@ -1307,6 +1304,7 @@ async test "the layout observer and compiler share setup and have separate prere
   assert_true(view.find("Unpack musl")[0].requires(verify))
   assert_false(verify.requires(view.find("Verify source 1")[0]))
   assert_false(observer.requires(view.find("Bundle Core")[0]))
+  assert_true(view.find("Strip observer")[0].requires(observer))
   assert_true(compiler.requires(view.find("Bundle Core")[0]))
   assert_false(compiler.requires(observer))
   assert_true(

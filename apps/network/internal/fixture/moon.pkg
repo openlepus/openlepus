@@ -7,7 +7,3 @@ import {
 import {
   "moonbitlang/core/async/fs",
 } for "wbtest"
-
-options(
-  "native-stub": [ "process.c" ],
-)

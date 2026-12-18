@@ -39,6 +39,7 @@ The [recovery check](providers.test.mjs) keeps one client and its lease on the s
 Use the [guest build](../../docs/testing.md#build-the-guests) including the lab images, QEMU and Chrome. Use a fresh build directory and leave `OPENLEPUS_SERVICES` unset. Run from the repository root.
 
 ```sh
+moon -C tests/service-observer test --deny-warn
 moon run tools/build.mbtx -- arm64 layouts
 node tests/service-layouts/prepare.mjs
 node --test tests/service-layouts/archives.test.mjs
@@ -51,7 +52,7 @@ for layout in separate family single separate-init family-init single-init; do
 done
 ```
 
-Each `layouts/<layout>/manifest.json` under the build directory records the kernel, public root, role arguments, parents and ELF hashes. The [archive check](archives.test.mjs) compares all other root entries with the ordinary wired image. Only the local boot archive appends a disposable device identity and the [serial observer](observer.c). Keep that archive private. The observer starts a separate monitor, then executes the independent `/init` as PID 1.
+Each `layouts/<layout>/manifest.json` under the build directory records the kernel, public root, role arguments, parents and ELF hashes. The [archive check](archives.test.mjs) compares all other root entries with the ordinary wired image. Only the local boot archive appends a disposable device identity and the [serial observer](../service-observer/main.mbt). Keep that archive private. The observer starts a separate monitor, then executes the independent `/init` as PID 1. Its command policy has no imports from the services under test. It retries incomplete samples within a bounded window and sends each action once. The [native adapter](../service-observer/linux.c) pins the target process and verifies retirement. Only the [read-only process sampling functions](../service-observer/proc.c) are shared with the benchmark.
 
 [Package sizes](sizes.sh) include the kernel, padded gzip root and signatures. Use only the public root, the direct update envelope and a disposable key. Check the signed slot and stream separately. The harness removes the signed copies after measuring them.
 

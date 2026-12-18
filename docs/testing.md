@@ -56,22 +56,7 @@ This test establishes automatic boot on the emulator. It does not establish boot
 
 ## LepusFS disk and root boot
 
-Use the [pinned SDK](development.md#moonbit-nightly), the kernel build tools above, `llvm-extract`, `llc`, `llvm-nm`, `llvm-objcopy`, GNU coreutils, findutils, tar, `getfattr` from attr, XZ Utils and squashfs-tools. The host checks use XZ's machine-readable block listing. The tested versions are XZ Utils 5.8.4 and squashfs-tools 4.7.5.
-
-**P2.** Run the [writer](../tools/lepusfs.mbtx) and [independent checker](../tools/check-lepusfs.mbtx) on a directory. Keep the output outside the source tree. The commands below pack the test sources as a small example.
-
-```sh
-build_dir=$(moon run tools/build.mbtx -- root)
-mkdir -p "$build_dir"
-moon test tools/lepusfs.mbtx --deny-warn
-moon test tools/check-lepusfs.mbtx --deny-warn
-moon run tools/lepusfs.mbtx -- pack tests/lepusfs "$build_dir/example.lepusfs"
-moon run tools/lepusfs.mbtx -- check tests/lepusfs "$build_dir/example.lepusfs" --ranges
-```
-
-The [fixed-block profile](lepusfs.md#fixed-block-baseline) preserves paths, modes, regular-file contents and symbolic links. UID, GID and timestamps are normalized to zero. Use an immutable staging directory on ordinary storage. The writer checks allocated sectors to reject sparse inputs, which can also reject files on compressed storage. Hard links, device nodes, set-ID files and extended attributes are outside this profile. Linux supplies device nodes through devtmpfs. The checker compares decoded bytes against the source and never writes paths taken from the image.
-
-**P3.** Run the complete test from the repository root. Before linking the [MoonBit reader](../platform/linux/lepusfs/disk.mbt), the build verifies that its only external dependencies are the [three memory accessors](../platform/linux/lepusfs/disk.h). It builds a separate Linux 6.18.67 kernel with both filesystems built in, no FUSE and no modules. No router disk, network adapter, elevated host privileges or installed firmware is needed.
+This optional experiment boots a minimal [LepusFS](lepusfs.md) root in an isolated ARM64 `virt` guest. Use the [pinned SDK](development.md#moonbit-nightly), the [kernel build tools](#build-the-guests), `llvm-extract`, `llc`, `llvm-nm`, `llvm-objcopy`, GNU coreutils, `getfattr` and `xz`.
 
 ```sh
 moon run tools/build.mbtx -- qemu
@@ -79,17 +64,16 @@ build_dir=$(moon run tools/build.mbtx -- root)
 PATH="$build_dir/qemu/bin:$PATH" JOBS=7 moon run tools/lepusfs.mbtx -- disk
 ```
 
-Inspect `lepusfs-disk/` in the build directory. To rebuild only the images from the existing payload, run `moon run tools/lepusfs.mbtx -- fixtures`. The [fixture builder](../tools/lepusfs.mbtx) compares repeat builds byte for byte, checks both trees independently and compares the SquashFS extraction to the same LepusFS contents. It uses the [pinned BusyBox and musl packages](../platform/linux/lab.sha256). The [bootstrap](../tests/lepusfs/disk.list) contains only the test harness and mount points with a console. Each guest gets one read-only virtio disk, two vCPUs and 256 MiB RAM unless stated otherwise.
+The tool builds a dedicated kernel and `lepusfs-disk/root.img` in the build directory. QEMU boots with a read-only virtio disk, no initramfs and no network adapter. In `lepusfs-disk/root.log`, look for Linux mounting the LepusFS root read-only, [`/sbin/init`](../tests/lepusfs/main.mbt) printing `LepusFS ready` from `/message`, and a clean poweroff. The guest has 30 seconds to finish.
 
-| Serial logs | Required result |
-| --- | --- |
-| `a.log`, `b.log`, `squashfs.log` | The [same harness](../tests/lepusfs/disk.c) checks names, contents, reads across the 128 KiB boundary, EOF, mappings, private writes and concurrent reads of different files. It executes the disk ELF and verifies read-only access across mounts. LepusFS must stay read-only even when mounted without `MS_RDONLY`. |
-| `a-root.log`, `squashfs-root.log` | Without an initrd, Linux mounts the requested root read-only. The [static ELF](../tests/lepusfs/payload.c) runs as PID 1 and starts dynamic BusyBox through musl. The file digests match and the guest prints `LEPUSFS ROOT PASS`. |
-| `worked.log`, `reject.log`, `raw.log`, `xz.log` | Check the [shared-group example](lepusfs.md#worked-image), reject a self-parent with a valid metadata CRC, and return `EIO` on damaged raw and XZ groups while other files remain readable. |
-| `pressure.log` | Complete 24 mount, read and unmount cycles with 96 MiB of RAM and 32 MiB held by PID 1. |
-| `control.log`, `restored.log` | Misdirect later pages by changing only MoonBit range selection in a temporary copy. Require the specific cross-block content failure. Rebuild the original kernel, verify `inputs.sha256` and require a clean pass. |
+To try the [writer](../tools/lepusfs.mbtx) alone, choose a [supported source tree](lepusfs.md#fixed-block-baseline) and an output path outside it. This example packs the reader sources as ordinary files.
 
-KUnit exercises decoder framing, read bounds and partial mount cleanup. The adapter logs MoonBit calls, group decodes and block reads including cache hits. A successful run ends with `LepusFS disk suite passed, including the MoonBit negative control`. These are functional checks. Boot-time and memory comparisons await physical hardware.
+```sh
+build_dir=$(moon run tools/build.mbtx -- root)
+mkdir -p "$build_dir"
+moon test tools/lepusfs.mbtx --deny-warn
+moon run tools/lepusfs.mbtx -- pack platform/linux/lepusfs "$build_dir/example.lepusfs"
+```
 
 ## Private setup card
 
