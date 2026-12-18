@@ -1,0 +1,48 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/observer/proc"
+
+// Values
+pub fn args(Bytes) -> Array[String]?
+
+pub fn exe(Int32) -> String?
+
+pub fn field(String, String) -> Int64
+
+pub fn file_size(String) -> Int64
+
+pub fn inode(String) -> (UInt64, UInt64)?
+
+pub fn now() -> Int64
+
+pub fn path(Int32, String) -> String
+
+pub fn pidfile(String) -> Int32
+
+pub fn pids() -> Array[Int32] raise
+
+pub fn pss(Int32) -> Int64
+
+pub fn read(String, Int32) -> Bytes?
+
+pub fn self() -> Int32
+
+pub fn sleep_us(UInt32) -> Unit
+
+pub fn start() -> Int32
+
+pub fn stat(Int32) -> Task? raise
+
+pub fn text(String, Int32) -> String?
+
+// Errors
+
+// Types and methods
+pub struct Task {
+  parent : Int32
+  ticks : Int64
+  start : Int64
+}
+
+// Type aliases
+
+// Traits

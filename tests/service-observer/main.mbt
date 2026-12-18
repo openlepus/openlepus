@@ -25,7 +25,6 @@ fn profile(layout : Bytes, services : String?) -> Profile? {
 }
 
 ///|
-// Indices into the fixed native census. ROLES denotes no external worker.
 const NETWORK = 1
 
 ///|
@@ -36,9 +35,6 @@ const DHCP = 3
 
 ///|
 const DNS = 4
-
-///|
-const ROLES = 5
 
 ///|
 priv enum Command {
@@ -72,20 +68,22 @@ fn Profile::command(self : Profile, line : Bytes) -> Command? {
 }
 
 ///|
-/// Retry only transient observations. Never send an action twice.
-fn Profile::execute(self : Profile, line : Bytes) -> Bool {
-  let cmd = match self.command(line) {
+/// Retry transient observations, never repeat an action.
+fn Layout::execute(self : Layout, line : Bytes) -> Bool {
+  let cmd = match self.profile.command(line) {
     None => return false
     Some(Reboot) => return signal(1, 2) == 0 // SIGINT
     Some(Intent) => return action(line + b"\x00") == 0
     Some(cmd) => cmd
   }
-  let end = boot_us() + (if cmd is Snapshot(_) { 500000L } else { 5000000L })
-  while true {
-    match census(cmd is Snapshot(true)) {
-      1 => break
-      0 if boot_us() < end => ignore(usleep(20000))
-      0 if cmd is Snapshot(_) => {
+  let end = @proc.now() + (if cmd is Snapshot(_) { 500000L } else { 5000000L })
+  let s = for ;; {
+    break self.census(cmd is Snapshot(true)) catch {
+      Retry if @proc.now() < end => {
+        @proc.sleep_us(20000)
+        continue
+      }
+      Retry if cmd is Snapshot(_) => {
         println("MC1 retry")
         return true
       }
@@ -93,50 +91,137 @@ fn Profile::execute(self : Profile, line : Bytes) -> Bool {
     }
   }
   match cmd {
-    Snapshot(_) => {
-      snapshot()
-      true
-    }
-    Wan => wan_status() == 0
+    Snapshot(_) => self.snapshot(s)
+    Wan => return wan_status(s.clients)
     DnsStatus => {
-      dns_status()
-      true
+      println("init: dns-status")
+      println(
+        "owner: pids lan-dns=\{s.dnsmasq} radio-dns=0 proxy=\{s.proxy} ap=0 station=0",
+      )
     }
-    Duplicate => duplicate_owner() == 0
-    Interrupt(role) => interrupt(role, line + b"\x00") == 0
-    Intent | Reboot => false
+    Duplicate =>
+      return duplicate_owner(@utf8.encode(self.paths[NETWORK] + "\u0000")) == 0
+    Interrupt(role) => return interrupt(s, role, line)
+    Intent | Reboot => return false
   }
+  true
+}
+
+///|
+/// Pin the observed task and recheck its start time before signalling.
+fn interrupt(s : Sample, role : Int32, line : Bytes) -> Bool {
+  guard s.tasks.get(role) is Some(t) && t.pid > 1 else { return false }
+  let fd = pidfd(t.pid)
+  guard fd >= 0 else { return false }
+  defer ignore(close(fd))
+  guard (same_process(t.pid, t.start) catch { _ => false }) else {
+    return false
+  }
+  println("init: \{@utf8.decode_lossy(line)} pid=\{t.pid}")
+  guard send_signal(fd, if role == MANAGER { 15 } else { 9 }) == 0 else {
+    return false
+  }
+  // Exit is insufficient. Require reaping, including the owner's adopted workers.
+  let end = @proc.now() + 4000000
+  for r, child in s.tasks {
+    if r != role && !(role == NETWORK && r >= DHCP) {
+      continue
+    }
+    let path = @utf8.encode("/proc/\{child.pid}\u0000")
+    for ;; {
+      match access(path, 0) {
+        2 => break // ENOENT
+        0 | 3 | 4 => () // present, ESRCH or EINTR
+        errno => {
+          println("MC1 proc lookup failed pid=\{child.pid} errno=\{errno}")
+          return false
+        }
+      }
+      if @proc.now() >= end {
+        println("MC1 reap timeout pid=\{child.pid}")
+        return false
+      }
+      @proc.sleep_us(5000)
+    }
+  }
+  println("MC1 reaped role=\{names[role]} pid=\{t.pid}")
+  true
+}
+
+///|
+fn wan_status(clients : Int32) -> Bool {
+  println("init: wan-status")
+  guard wan_addresses() == 0 &&
+    @proc.text("/proc/net/route", 16384) is Some(routes) else {
+    return false
+  }
+  for row in routes.split("\n") {
+    guard row.split("\t").to_array() is ["eth1", "00000000", address, bits, ..] else {
+      continue
+    }
+    let flags = @string.parse_uint(bits, radix=16) catch { _ => return false }
+    if (flags & 1) == 0 {
+      continue
+    }
+    let ip = @string.parse_uint(address, radix=16) catch { _ => return false }
+    println(
+      "owner: wan default via \{ip & 255}.\{ip >> 8 & 255}.\{ip >> 16 & 255}.\{ip >> 24}",
+    )
+  }
+  if @proc.text("/run/wan.servers", 256) is Some(buf) && !buf.is_empty() {
+    guard buf.strip_prefix("server=") is Some(rest) &&
+      rest.strip_suffix("@eth1\n") is Some(ip) &&
+      ipv4(ip.to_owned()) else {
+      return false
+    }
+    println("owner: wan server=\{ip}@eth1")
+  }
+  println("owner: wan clients=\{clients}")
+  true
+}
+
+///|
+fn boot() -> Layout? {
+  guard @proc.start() == 0 && terminal() == 0 else { return None }
+  let end = @proc.now() + 15000000
+  while access(b"/proc/1/status\x00", 4) != 0 ||
+        access(b"/run\x00", 1) != 0 ||
+        access(b"/dev/null\x00", 4) != 0 {
+    if @proc.now() > end {
+      return None
+    }
+    @proc.sleep_us(10000)
+  }
+  guard @proc.read("/etc/lepus-layout", 24) is Some(raw) &&
+    raw.strip_suffix(b"\n") is Some(name) &&
+    profile(name.to_owned(), @env.get_env_var("OPENLEPUS_SERVICES"))
+    is Some(plan) else {
+    return None
+  }
+  layout(
+    @utf8.decode_lossy(name),
+    plan,
+    @env.get_env_var("OPENLEPUS_LAN").unwrap_or(""),
+    @env.get_env_var("OPENLEPUS_WAN").unwrap_or(""),
+  )
 }
 
 ///|
 fn main {
   guard @env.args() is ["/observer"] else { @env.exit(2) }
-  let buf = FixedArray::make(64, b'\x00')
-  let n = start(buf, buf.length())
-  guard n > 0 &&
-    profile(Bytes::from_array(buf[:n]), @env.get_env_var("OPENLEPUS_SERVICES"))
-    is Some(plan) else {
-    println("MC1 error")
-    @env.exit(1)
-  }
-  let external = match plan {
-    Fixtures | Direct => 0
-    Dhcp => DNS
-    Dns => DHCP
-    Native => ROLES
-  }
-  guard setup(plan == Direct, external) == 0 else {
+  guard boot() is Some(plan) else {
     println("MC1 error")
     @env.exit(1)
   }
   println("MC1 ready")
+  let buf = FixedArray::make(64, b'\x00')
   for ;; {
     let n = read_command(buf, buf.length())
-    if n < 0 {
+    guard n > 0 && buf[n - 1] == b'\n' && !buf[:n].contains(b'\x00') else {
       println("MC1 error")
       @env.exit(1)
     }
-    if !plan.execute(Bytes::from_array(buf[:n])) {
+    if !plan.execute(Bytes::from_array(buf[:n - 1])) {
       println("MC1 error")
     }
   }

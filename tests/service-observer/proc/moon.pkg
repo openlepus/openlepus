@@ -1,0 +1,14 @@
+import {
+  "moonbitlang/core/int64",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/string",
+}
+
+options(
+  "native-stub": [ "linux.c" ],
+)
+
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+} for "test"
