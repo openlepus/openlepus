@@ -32,6 +32,10 @@ on:
         description: Run only BPI-R3 suites, including same-card Web Rescue fallback
         type: boolean
         default: false
+      shards:
+        description: Split the long suites into 2-3 cells each (1 keeps one cell per suite)
+        type: number
+        default: 1
 
 permissions:
   contents: read
@@ -47,6 +51,7 @@ jobs:
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
       suites: ${{ steps.plan.outputs.suites }}
+      cells: ${{ steps.plan.outputs.cells }}
       extended_efi: ${{ steps.plan.outputs.extended_efi }}
       userspace: ${{ steps.sources.outputs.key }}
       toolchain: ${{ steps.tools.outputs.digest }}
@@ -92,6 +97,7 @@ jobs:
           FULL: ${{ inputs.full_trials || inputs.clean_kernel || false }}
           TOOLCHAIN: ${{ steps.tools.outputs.digest }}
           HTTPS_BOOTS: ${{ inputs.https_boots || 0 }}
+          SHARDS: ${{ inputs.shards || 1 }}
         run: |
           mode=quick
           if [[ "$COMPARE" == true ]] || { [[ "$GITHUB_EVENT_NAME" == pull_request ]] && ! git diff --quiet -G 'qemu-system-arm_' HEAD^ HEAD -- tools/qemu.sha256; }; then
@@ -123,7 +129,27 @@ jobs:
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           echo "extended_efi=$extended_efi" >> "$GITHUB_OUTPUT"
           echo "suites=$suites" >> "$GITHUB_OUTPUT"
+          # Split the longest suites first. Every other suite stays one cell,
+          # so `suite` remains a plain string for all the conditions below.
+          case "$SHARDS" in
+            1) split='{}' ;;
+            2) split='{"layouts":3,"supervision":3,"services":2,"network":2}' ;;
+            3) split='{"layouts":3,"supervision":3,"services":2,"network":2,"native":2,"reference-dhcp":2}' ;;
+            *) echo "shards must be 1, 2 or 3" >&2; exit 1 ;;
+          esac
+          weight='{"all":6000,"supervision":1141,"layouts":1058,"services":1054,"network":909,"native":826,"reference-dhcp":795,"efi":612,"reference-dns":525,"media":494,"boot":441,"install":357,"first-https":400,"rescue":123}'
+          # Long cells start first so a queued cell is always a short one.
+          cells=$(jq -c --argjson split "$split" --argjson weight "$weight" '
+            sort_by(-($weight[.] // 0))
+            | [ .[] as $suite
+                | ($split[$suite] // 1) as $parts
+                | range(1; $parts + 1) as $part
+                | {suite: $suite, shard: $part, shards: $parts,
+                   label: (if $parts == 1 then "" else " \($part)/\($parts)" end)} ]' \
+            <<< "$suites")
+          echo "cells=$cells" >> "$GITHUB_OUTPUT"
           echo "Trials $mode, extended EFI $extended_efi, suites $suites" >> "$GITHUB_STEP_SUMMARY"
+          echo "Cells ($SHARDS shards) $cells" >> "$GITHUB_STEP_SUMMARY"
       # Stop before image.mbtx lab. Only public programs and pre-rendered
       # pages can be shared, never an archive, a key or a provisioned disk.
       - name: Identify ARM64 userspace inputs
@@ -309,9 +335,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(needs.plan.outputs.suites) }}
+        # One entry per cell. `include` keeps the extra shard keys off the
+        # suite dimension, so `matrix.suite` stays comparable to a string.
+        include: ${{ fromJSON(needs.plan.outputs.cells) }}
+    name: guest (${{ matrix.suite }}${{ matrix.label }})
     env:
       SUITE: ${{ matrix.suite }}
+      SHARD: ${{ matrix.shard }}
+      SHARDS: ${{ matrix.shards }}
       MODE: ${{ needs.plan.outputs.mode }}
       EXTENDED_EFI: ${{ needs.plan.outputs.extended_efi }}
     runs-on: ubuntu-24.04
@@ -449,7 +480,13 @@ jobs:
           case "$MODE" in
             compare) moon run tools/run.mbtx -- test --compare ;;
             full) moon run tools/run.mbtx -- test ;;
-            quick) moon run tools/run.mbtx -- test --quick ;;
+            quick)
+              # A shard owns whole trial files; the tool keeps both input checks.
+              if (( SHARDS == 2 )); then
+                moon run tools/run.mbtx -- test --quick --shard "$SHARD/$SHARDS"
+              else
+                moon run tools/run.mbtx -- test --quick
+              fi ;;
             *) exit 1 ;;
           esac
       - name: Verify NTP correction and independent BusyBox client in isolated ARM64 guest
@@ -462,6 +499,18 @@ jobs:
         run: |
           export PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
           if [[ "$MODE" == quick ]]; then export OPENLEPUS_TEST_MODE=quick; fi
+          echo "Shard $SHARD/$SHARDS of $SUITE" >> "$GITHUB_STEP_SUMMARY"
+          # Round-robin the independent node runs. One shard keeps the original
+          # order; splitting only moves a run to another cell, it never drops it.
+          case_no=0
+          run_if() {
+            local index=$case_no
+            case_no=$((case_no + 1))
+            (( index % SHARDS == SHARD - 1 )) || return 0
+            local start=$SECONDS
+            "$@"
+            echo "Case $index ($*) took $((SECONDS - start))s" >> "$GITHUB_STEP_SUMMARY"
+          }
           case "$SUITE" in
             services) profiles=(split) ;;
             reference-dhcp) profiles=(dhcp) ;;
@@ -470,28 +519,28 @@ jobs:
             all) profiles=(native split dhcp dns) ;;
           esac
           if [[ "$SUITE" == services || "$SUITE" == all ]]; then
-            OPENLEPUS_SERVICES=combined node --test tests/e2e/dhcp.test.mjs
-            OPENLEPUS_SERVICES=combined node --test --test-concurrency=1 tests/e2e/{lease-recovery,reservation-lease,lease-events}.test.mjs
-            OPENLEPUS_SERVICES=combined node --test tests/e2e/activity.test.mjs
+            run_if env OPENLEPUS_SERVICES=combined node --test tests/e2e/dhcp.test.mjs
+            run_if env OPENLEPUS_SERVICES=combined node --test --test-concurrency=1 tests/e2e/{lease-recovery,reservation-lease,lease-events}.test.mjs
+            run_if env OPENLEPUS_SERVICES=combined node --test tests/e2e/activity.test.mjs
           fi
           for profile in "${profiles[@]}"; do
             export OPENLEPUS_SERVICES=$profile
             echo "Testing LAN services with $profile"
             if [[ "$profile" == native ]]; then
-              node --test tests/e2e/lan-reboot.test.mjs
-              node --test tests/e2e/lan-scope.test.mjs
+              run_if node --test tests/e2e/lan-reboot.test.mjs
+              run_if node --test tests/e2e/lan-scope.test.mjs
             fi
-            node --test tests/e2e/dhcp.test.mjs
-            node --test --test-concurrency=1 tests/e2e/{lease-recovery,reservation-lease,lease-events}.test.mjs
+            run_if node --test tests/e2e/dhcp.test.mjs
+            run_if node --test --test-concurrency=1 tests/e2e/{lease-recovery,reservation-lease,lease-events}.test.mjs
             if [[ "$profile" == dhcp || "$profile" == native ]]; then
-              node --test tests/e2e/dhcp-delivery.test.mjs
-              OPENLEPUS_HTTPS_CAPTURE=both node --test --test-name-pattern='wired guest reservations' tests/e2e/reservation-ui.test.mjs
+              run_if node --test tests/e2e/dhcp-delivery.test.mjs
+              run_if env OPENLEPUS_HTTPS_CAPTURE=both node --test --test-name-pattern='wired guest reservations' tests/e2e/reservation-ui.test.mjs
             fi
             if [[ "$profile" != dhcp ]]; then
-              node --test tests/e2e/dns-transport.test.mjs
+              run_if node --test tests/e2e/dns-transport.test.mjs
             fi
             if [[ "$profile" == dns || "$profile" == native ]]; then
-              node --test tests/e2e/dns-leases.test.mjs
+              run_if node --test tests/e2e/dns-leases.test.mjs
             fi
             # Keep the full wired checks for each DHCP implementation.
             # Exercise DNS changes on both links without repeating storage faults.
@@ -501,7 +550,7 @@ jobs:
                 cases='WAN DHCP|service readiness|wired device (answers DHCP|leases to)'
                 if [[ "$profile" == native ]]; then cases+='|interrupted network'; fi ;;
             esac
-            OPENLEPUS_HTTPS_CAPTURE=both node --test --test-name-pattern="$cases" tests/e2e/routing.test.mjs
+            run_if env OPENLEPUS_HTTPS_CAPTURE=both node --test --test-name-pattern="$cases" tests/e2e/routing.test.mjs
           done
       - name: Exercise the portable service on ARM64 Linux
         if: matrix.suite == 'services' || matrix.suite == 'all'
@@ -510,23 +559,30 @@ jobs:
         if: matrix.suite == 'layouts' || matrix.suite == 'supervision' || matrix.suite == 'all'
         run: |
           export PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
+          echo "Shard $SHARD/$SHARDS of $SUITE" >> "$GITHUB_STEP_SUMMARY"
           moon run tools/build.mbtx -- arm64 layouts
           node tests/service-layouts/prepare.mjs
           node --test tests/service-layouts/archives.test.mjs
-          if [[ "$SUITE" != supervision ]]; then
+          # The provider and signature checks cover every archive, so they stay
+          # on the first cell instead of repeating once per shard.
+          if [[ "$SUITE" != supervision ]] && (( SHARD == 1 )); then
             for profile in dhcp dns native; do
               OPENLEPUS_SERVICES=$profile node --test tests/service-layouts/providers.test.mjs
             done
           fi
-          bash tests/service-layouts/sizes.sh
+          if (( SHARD == 1 )); then bash tests/service-layouts/sizes.sh; fi
           case "$SUITE" in
             layouts) plans=(separate family single) ;;
             supervision) plans=(separate-init family-init single-init) ;;
             all) plans=(separate family single separate-init family-init single-init) ;;
           esac
-          for layout in "${plans[@]}"; do
+          for (( i = 0; i < ${#plans[@]}; i++ )); do
+            (( i % SHARDS == SHARD - 1 )) || continue
+            layout=${plans[i]}
+            start=$SECONDS
             OPENLEPUS_LAYOUT=$layout node --test --test-concurrency=2 tests/service-layouts/{lifecycle,wan}.test.mjs
             OPENLEPUS_LAYOUT=$layout node --test tests/e2e/forwarding.test.mjs
+            echo "Layout $layout took $((SECONDS - start))s" >> "$GITHUB_STEP_SUMMARY"
           done
       - name: Check streaming HTTP and memory bounds before Linux
         if: &efi-suite matrix.suite == 'efi' || matrix.suite == 'all' || (matrix.suite == 'network' && needs.plan.outputs.extended_efi != 'true')
