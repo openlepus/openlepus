@@ -392,14 +392,19 @@ fn system_checks(
   let verify : Plan = sh["Check guest inputs"] <+ "sha256sum -c \{manifest}"
   let forward : Plan = sh["Forwarding"] <+
     "node --test tests/e2e/forwarding.test.mjs"
-  // A shard owns whole trial files, never part of one. Both shards still
+  // Keep whole top-level trials together. This shared pattern and its inverse
+  // cover every routing case once, including cases added later. Both shards
   // verify the same inputs before and after their own trials.
   let tests : Plan = if parts > 1 {
+    let routing = "^WAN DHCP |^isolated IPv4 routing,"
     if shard == 1 {
       forward +
-      (sh["Quick guest trials"] <+ "node --test tests/e2e/guest.test.mjs")
+      (sh["Quick guest trials"] <+ "node --test tests/e2e/guest.test.mjs") +
+      (sh["Quick WAN and IPv4 trials"] <+
+        "node --test --test-name-pattern=\{routing} tests/e2e/routing.test.mjs")
     } else {
-      sh["Quick routing trials"] <+ "node --test tests/e2e/routing.test.mjs"
+      sh["Quick remaining routing trials"] <+
+        "node --test --test-skip-pattern=\{routing} tests/e2e/routing.test.mjs"
     }
   } else if quick {
     forward +
@@ -878,7 +883,7 @@ async test "system trials verify the same inputs before and after the run" {
 }
 
 ///|
-async test "a sharded quick trial splits whole files and keeps both input checks" {
+async test "a sharded quick trial splits routing cases and keeps both input checks" {
   for shard in [1, 2] {
     let view = system_checks(@sh.context(), "checksums", true, shard~, parts=2).inspect()
     let checks = view.find("Check guest inputs")
@@ -893,7 +898,15 @@ async test "a sharded quick trial splits whole files and keeps both input checks
       },
     )
     assert_eq(
-      view.find("Quick routing trials").length(),
+      view.find("Quick WAN and IPv4 trials").length(),
+      if shard == 1 {
+        1
+      } else {
+        0
+      },
+    )
+    assert_eq(
+      view.find("Quick remaining routing trials").length(),
       if shard == 2 {
         1
       } else {

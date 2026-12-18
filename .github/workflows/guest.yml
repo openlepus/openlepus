@@ -513,7 +513,7 @@ jobs:
             compare) moon run tools/run.mbtx -- test --compare ;;
             full) moon run tools/run.mbtx -- test ;;
             quick)
-              # A shard owns whole trial files; the tool keeps both input checks.
+              # The tool partitions whole trials and keeps both input checks.
               if (( SHARDS == 2 )); then
                 moon run tools/run.mbtx -- test --quick --shard "$SHARD/$SHARDS"
               else
@@ -535,13 +535,16 @@ jobs:
           export PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
           if [[ "$MODE" == quick ]]; then export OPENLEPUS_TEST_MODE=quick; fi
           echo "Shard $SHARD/$SHARDS of $SUITE" >> "$GITHUB_STEP_SUMMARY"
-          # Round-robin the independent node runs. One shard keeps the original
-          # order; splitting only moves a run to another cell, it never drops it.
+          # Routing trials dominate each provider's time. Give them one cell
+          # and keep the other independent checks together in the other cell.
+          # One shard keeps the original command set and order.
           case_no=0
           run_if() {
+            local owner=$1
+            shift
             local index=$case_no
             case_no=$((case_no + 1))
-            (( index % SHARDS == SHARD - 1 )) || return 0
+            (( SHARDS == 1 || owner == SHARD )) || return 0
             local start=$SECONDS
             "$@"
             echo "Case $index ($*) took $((SECONDS - start))s" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -554,28 +557,28 @@ jobs:
             all) profiles=(native split dhcp dns) ;;
           esac
           if [[ "$SUITE" == services || "$SUITE" == all ]]; then
-            run_if env OPENLEPUS_SERVICES=combined node --test tests/e2e/dhcp.test.mjs
-            run_if env OPENLEPUS_SERVICES=combined node --test --test-concurrency=1 tests/e2e/{lease-recovery,reservation-lease,lease-events}.test.mjs
-            run_if env OPENLEPUS_SERVICES=combined node --test tests/e2e/activity.test.mjs
+            run_if 1 env OPENLEPUS_SERVICES=combined node --test tests/e2e/dhcp.test.mjs
+            run_if 1 env OPENLEPUS_SERVICES=combined node --test --test-concurrency=1 tests/e2e/{lease-recovery,reservation-lease,lease-events}.test.mjs
+            run_if 1 env OPENLEPUS_SERVICES=combined node --test tests/e2e/activity.test.mjs
           fi
           for profile in "${profiles[@]}"; do
             export OPENLEPUS_SERVICES=$profile
             echo "Testing LAN services with $profile"
             if [[ "$profile" == native ]]; then
-              run_if node --test tests/e2e/lan-reboot.test.mjs
-              run_if node --test tests/e2e/lan-scope.test.mjs
+              run_if 1 node --test tests/e2e/lan-reboot.test.mjs
+              run_if 1 node --test tests/e2e/lan-scope.test.mjs
             fi
-            run_if node --test tests/e2e/dhcp.test.mjs
-            run_if node --test --test-concurrency=1 tests/e2e/{lease-recovery,reservation-lease,lease-events}.test.mjs
+            run_if 1 node --test tests/e2e/dhcp.test.mjs
+            run_if 1 node --test --test-concurrency=1 tests/e2e/{lease-recovery,reservation-lease,lease-events}.test.mjs
             if [[ "$profile" == dhcp || "$profile" == native ]]; then
-              run_if node --test tests/e2e/dhcp-delivery.test.mjs
-              run_if env OPENLEPUS_HTTPS_CAPTURE=both node --test --test-name-pattern='wired guest reservations' tests/e2e/reservation-ui.test.mjs
+              run_if 1 node --test tests/e2e/dhcp-delivery.test.mjs
+              run_if 1 env OPENLEPUS_HTTPS_CAPTURE=both node --test --test-name-pattern='wired guest reservations' tests/e2e/reservation-ui.test.mjs
             fi
             if [[ "$profile" != dhcp ]]; then
-              run_if node --test tests/e2e/dns-transport.test.mjs
+              run_if 1 node --test tests/e2e/dns-transport.test.mjs
             fi
             if [[ "$profile" == dns || "$profile" == native ]]; then
-              run_if node --test tests/e2e/dns-leases.test.mjs
+              run_if 1 node --test tests/e2e/dns-leases.test.mjs
             fi
             # Keep the full wired checks for each DHCP implementation.
             # Exercise DNS changes on both links without repeating storage faults.
@@ -585,7 +588,7 @@ jobs:
                 cases='WAN DHCP|service readiness|wired device (answers DHCP|leases to)'
                 if [[ "$profile" == native ]]; then cases+='|interrupted network'; fi ;;
             esac
-            run_if env OPENLEPUS_HTTPS_CAPTURE=both node --test --test-name-pattern="$cases" tests/e2e/routing.test.mjs
+            run_if 2 env OPENLEPUS_HTTPS_CAPTURE=both node --test --test-name-pattern="$cases" tests/e2e/routing.test.mjs
           done
       - name: Exercise the portable service on ARM64 Linux
         if: (matrix.suite == 'services' && matrix.shard == 1) || matrix.suite == 'all'
