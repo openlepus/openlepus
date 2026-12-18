@@ -141,6 +141,12 @@ The [WAN client](../apps/network/wan_client.mbt) starts discovery after wired re
 
 Give a new task only the prerequisites it needs. Keep optional work and external replies out of the path to [wired readiness](testing.md#router-startup). Independent processes can use different cores. MoonBit tasks can overlap I/O on one core. CPU work, storage contention and additional required dependencies can still increase startup time. Measure the affected milestone on both single- and multi-core guests.
 
+## Clock synchronization and time service
+
+The [clock assessment and design](time.md) separates the future upstream synchronization owner from optional LAN `ntpd`. Current images have no configured upstream NTP client or published time-quality state. A wall-clock reading or a browser timestamp cannot establish synchronization.
+
+Preserve boot-time lease and trial deadlines and keep first wired access independent of accurate UTC. Before enabling clock adjustment, qualify the pinned Async timer behavior during forward and backward clock changes. The upstream owner will publish typed time quality independently of the manager. LAN `ntpd` will consume that state through a Sans-I/O core and a Linux adapter, as a separate process in the multi-call binary. L2 in the Roadmap owns the prerequisite clock work and L2.1 owns LAN service.
+
 ## Live data
 
 The [reactive Web guide](reactivity.md) explains how services publish state, how pages select subscriptions and how the browser handles command replies, gaps and reconnection. Pre-boot Rescue uses the same current-state model with a small server-sent event stream. Both surfaces follow the [Web interface guidelines](interface.md).
