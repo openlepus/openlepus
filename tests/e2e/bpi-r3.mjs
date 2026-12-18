@@ -7,9 +7,9 @@ import { createConnection } from "node:net";
 import { buildPath } from "./artifacts.mjs";
 
 const target = process.env.OPENLEPUS_BPI_R3_TARGET;
-assert(target === undefined || target === "hardware");
+assert(target === undefined || target === "hardware" || target === "rescue");
 export const r3Identity = target === "hardware" ? "device-hardware" : "device";
-const source = target === "hardware" ? "bpi-r3/hardware-disk/sd.img" : "bpi-r3/disk/sd.img";
+const source = target === "rescue" ? "bpi-r3/rescue-disk/sd.img" : target === "hardware" ? "bpi-r3/hardware-disk/sd.img" : "bpi-r3/disk/sd.img";
 
 // The controlled peers must address the MACs actually provisioned in this card.
 export async function r3Macs() {
@@ -39,7 +39,7 @@ export async function r3Macs() {
 
 // Use only private copies. A second boot in this directory sees the same card.
 const cards = new Map();
-async function cardFor(dir) {
+export async function cardFor(dir) {
   const disk = dir + "/sd.img";
   if (!cards.has(dir)) {
     await (await open(disk, "wx", 0o600)).close();
@@ -52,7 +52,7 @@ async function cardFor(dir) {
 }
 
 // Observe serial and BROM messages without sending input or publishing the private console.
-function consoleDriver(t, vm) {
+function consoleDriver(t, vm, rescue) {
   const events = new EventEmitter();
   const started = performance.now();
   const mark = name => t.diagnostic("BPI-R3 " + name + " " + Math.round(performance.now() - started) + " ms");
@@ -61,7 +61,10 @@ function consoleDriver(t, vm) {
   if (logDir) t.after(() => writeFileSync(logDir + "/serial-" + vm.pid + ".log", history, {mode:0o600, flag:"wx"}));
   const supervised = new Set();
   function healthy() {
-    if (failure) throw Error("BPI-R3 " + failure);
+    if (failure) {
+      vm.kill("SIGTERM");
+      throw Error("BPI-R3 " + failure);
+    }
   }
   for (const stream of [vm.stdout, vm.stderr]) {
     let partial = "";
@@ -70,9 +73,11 @@ function consoleDriver(t, vm) {
       // Latch failures independently of prompt consumption and keep checking
       // after readiness. A trial can restart the proxy but neither PID 1 child.
       const text = partial + chunk;
-      failure ??= text.match(/Kernel panic|init: fatal|Failed to execute \/init|Unknown command|Bad Linux ARM64|Wrong Ramdisk|BROM: (?:missing|invalid)/)?.[0];
+      failure ??= text.match(/Kernel panic|init: fatal|Failed to execute \/init|Unknown command|Wrong Ramdisk|BROM: (?:missing|invalid)/)?.[0];
+      if (!rescue) failure ??= text.match(/Bad Linux ARM64/)?.[0];
       // A stream can accept connections even if the switch has no matching port.
       failure ??= text.match(/netdev (?:wan|lan[1-3]?) has no peer/)?.[0];
+      failure ??= text.match(/Rescue: EFI RNG (?:protocol unavailable|request failed)|OpenLepus Rescue: fatal error/)?.[0];
       const lines = text.split("\n");
       partial = lines.pop().slice(-512);
       for (const line of lines) {
@@ -110,7 +115,8 @@ function consoleDriver(t, vm) {
   return {mark, expect, healthy};
 }
 
-export async function bootR3(t, dir, {wan = false, port} = {}) {
+export async function bootR3(t, dir, {wan = false, port, rescue = false} = {}) {
+  assert(!rescue || (target === "rescue" && !wan && port !== undefined));
   const disk = await cardFor(dir);
   const stream = name => "stream,id=" + name + ",server=on,addr.type=unix,addr.path=" + dir + "/" + name;
   const spare = wan ? ["lan1", "lan2", "lan3"] : [];
@@ -125,13 +131,15 @@ export async function bootR3(t, dir, {wan = false, port} = {}) {
   if (port === undefined) args.push("-netdev", stream("lan"));
   else {
     assert(Number.isSafeInteger(port) && port > 0 && port < 65536);
-    args.push("-netdev", "user,id=lan,restrict=on,net=10.42.0.0/24,hostfwd=tcp:127.0.0.1:" + port + "-10.42.0.1:443");
+    const network = rescue ? "net=10.0.2.0/24" : "net=10.42.0.0/24";
+    const destination = rescue ? "10.0.2.15:80" : "10.42.0.1:443";
+    args.push("-netdev", "user,id=lan,restrict=on," + network + ",hostfwd=tcp:127.0.0.1:" + port + "-" + destination);
   }
   const vm = spawn(buildPath("bpi-r3/qemu/qemu-system-aarch64"), args, {
     stdio:["ignore", "pipe", "pipe"],
   });
   const closed = once(vm, "close");
-  const {expect, mark, healthy} = consoleDriver(t, vm);
+  const {expect, mark, healthy} = consoleDriver(t, vm, rescue);
   async function stop() {
     if (vm.killed) return closed;
     const running = vm.kill("SIGTERM");
@@ -143,6 +151,13 @@ export async function bootR3(t, dir, {wan = false, port} = {}) {
   await expect([/BROM: SD boot/, /BL2: .*mt7986-sdmmc-ddr4/, /Detected DRAM size: 2048MB/,
     /BL31: v/, /Model: BananaPi BPi-R3/, /mmc0 is current device/]);
   mark("SD and U-Boot");
+  if (rescue) {
+    await expect([/Bad Linux ARM64/, /OpenLepus: automatic SD Rescue/]);
+    mark("automatic Rescue fallback");
+    await expect(/OpenLepus Rescue: SNP \+ lwIP listening 10\.0\.2\.15:80/);
+    mark("Rescue HTTP listener");
+    return {stop, expect, mark};
+  }
   await expect([/Starting kernel/, /Machine model: Bananapi BPI-R3/, /GICv3: 256 SPIs/,
     /Brought up 1 node, 4 CPUs/, /init: ready pid=1/]);
   mark("Linux and PID 1");

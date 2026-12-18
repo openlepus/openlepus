@@ -109,9 +109,14 @@ EFI_STATUS efi_main(EFI_HANDLE h, EFI_SYSTEM_TABLE *t) {
 int moonbit_rt_get_random(moonbit_bytes_t p) {
   EFI_GUID id = EFI_RNG_PROTOCOL_GUID;
   EFI_RNG_PROTOCOL *r = 0;
-  if (st->BootServices->LocateProtocol(&id, 0, (void **)&r) ||
-      r->GetRNG(r, 0, Moonbit_array_length(p), p))
+  if (st->BootServices->LocateProtocol(&id, 0, (void **)&r)) {
+    st->ConOut->OutputString(st->ConOut, L"Rescue: EFI RNG protocol unavailable\r\n");
     moonbit_panic();
+  }
+  if (r->GetRNG(r, 0, Moonbit_array_length(p), p)) {
+    st->ConOut->OutputString(st->ConOut, L"Rescue: EFI RNG request failed\r\n");
+    moonbit_panic();
+  }
   return 0;
 }
 

@@ -685,6 +685,7 @@ enum Command {
   Loader
   Probe(String, String)
   Standalone(String, Profile)
+  EfiOnly(Profile)
   Rescue(Profile, UBoot)
 }
 
@@ -703,6 +704,17 @@ fn pipeline(
       fetch(build, profile.target) +
       headers(build + "/efi") +
       payload(build, out, profile)
+    EfiOnly(profile) => {
+      let dirs = sh["Create EFI staging directories"] <+
+        "mkdir -- \{stage}/shared \{stage}/lwip \{stage}/obj \{stage}/u-boot \{stage}/u-boot/cmd"
+      let model = sh["Stage shared model"] <+
+        "cp -r libs/model/moon.mod libs/model/rescue \{stage}/shared/"
+      fetch(build, profile.target) +
+      ((dirs + model) & headers(build + "/efi")) +
+      payload(build, stage, profile) +
+      (sh["Publish Rescue EFI"] <+
+        "mv -T \{stage}/u-boot/cmd/rescue-snp.efi \{build}/\{profile.image()}.efi")
+    }
     Rescue(profile, config) =>
       fetch(build, profile.target, uboot=config.source) +
       rescue(build, stage, profile, jobs, config)
@@ -722,7 +734,7 @@ async fn checked(target : String) -> Profile {
 ///|
 let usage : String =
   #|Usage: moon run tools/firmware.mbtx -- [--preview|--mermaid|--dot] [--jobs N] COMMAND
-  #|  loader | rescue [--direct|--media-test|--recovery]
+  #|  loader | rescue [--efi-only|--direct|--media-test|--recovery]
   #|  payload OUT rescue|direct|recovery|media-test | http FIRMWARE | dns FIRMWARE
 
 ///|
@@ -753,6 +765,7 @@ async fn main {
   }
   let command : Command = match args {
     ["loader"] => Loader
+    ["rescue", "--efi-only"] => EfiOnly(checked("rescue"))
     ["rescue", .. options] => {
       let target = match options {
         [] => "rescue"
@@ -788,7 +801,7 @@ async fn main {
     _ => fail(usage)
   }
   let prefix = match command {
-    Rescue(_, _) => "rescue-build"
+    Rescue(_, _) | EfiOnly(_) => "rescue-build"
     Probe(_, _) => "probe"
     Loader | Standalone(_, _) => ""
   }
@@ -824,6 +837,22 @@ async fn main {
         e => raise e
       }
   }
+}
+
+///|
+async test "standalone Rescue EFI reuses the payload without rebuilding U-Boot" {
+  let plan = pipeline(
+    EfiOnly({ target: "rescue", flags: [], }),
+    "build",
+    "stage",
+    2,
+  )
+  let graph = plan.inspect()
+  assert_true(graph.find("Unpack U-Boot").is_empty())
+  assert_true(graph.find("Configure U-Boot").is_empty())
+  let publish = graph.find("Publish Rescue EFI")[0]
+  assert_true(publish.requires(graph.find("Link EFI application")[0]))
+  assert_true(publish.requires(graph.find("Stage shared model")[0]))
 }
 
 ///|

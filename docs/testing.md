@@ -60,6 +60,25 @@ This test establishes automatic boot on the emulator. It does not establish boot
 
 For a physical board, prepare the separate [hardware TF image and setup card](bpi-r3-hardware.md). Its independent provisioning can be exercised with the same emulator tests before writing removable media.
 
+### Investigate Rescue on the same virtual TF card
+
+The [same-card fallback case](../tests/e2e/bpi-r3-rescue.test.mjs) is an opt-in experiment tracked in [#180](https://github.com/openlepus/openlepus/issues/180). The pinned OpenWrt SD U-Boot can load the EFI executable but currently exposes no EFI RNG protocol to this payload. Rescue initialization fails before its HTTP listener. This case is not passing coverage or a hardware-ready recovery image.
+
+After building the BPI-R3 Linux image and installing the emulator above, run:
+
+```sh
+moon run tools/firmware.mbtx -- rescue --efi-only
+moon run tools/image.mbtx -- bpi-r3 --rescue
+OPENLEPUS_BPI_R3_TARGET=rescue node --test tests/e2e/bpi-r3.test.mjs
+OPENLEPUS_BPI_R3_TARGET=rescue node --test tests/e2e/bpi-r3-rescue.test.mjs
+```
+
+The EFI-only build uses the existing read-only Rescue payload without compiling another U-Boot. The isolated `bpi-r3/rescue-disk/sd.img` keeps the same GPT and adds the EFI executable at 12 MiB and a separate Rescue DTB at 20 MiB within recovery partition 5. The normal Linux payload and state partition retain their positions. The default emulator and hardware images are unchanged. Do not write this experiment to physical media.
+
+The healthy control must boot Linux and serve its matching dashboard. The fault case changes the ARM64 Image magic in a private copy, then expects U-Boot to load and execute Rescue from that same SD device without serial input or another boot disk. It requires real HTTP responses in both locales and the diagnostics assets, rejects installation, and checks that the boot/recovery regions and state partition stay unchanged. The current EFI RNG failure remains a test failure; no fixed seed or successful-log substitute is used.
+
+For a hosted reproduction, manually dispatch **ARM64 system** on the experimental branch with `bpi_r3_rescue=true` and `https_boots=0`. It reuses the pinned emulator and existing kernel/userspace caches, runs the usual BPI-R3 checks and these two controls, and omits the unrelated virt guest matrix. The experiment is disabled in ordinary PR checks until the firmware dependency is resolved. H1 physical Linux boot remains independent; H2 physical Rescue and SD repair writes are unverified.
+
 ## LepusFS disk and root boot
 
 This optional experiment boots a minimal [LepusFS](lepusfs.md) root in an isolated ARM64 `virt` guest. Use the [pinned SDK](development.md#moonbit-nightly), the [kernel build tools](#build-the-guests), `llvm-extract`, `llc`, `llvm-nm`, `llvm-objcopy`, GNU coreutils, `getfattr` and `xz`.
