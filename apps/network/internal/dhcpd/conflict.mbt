@@ -61,6 +61,10 @@ async fn observe(link : UInt32, check : @dhcp.AddressCheck) -> @dhcp.Evidence {
     deliver(fd, peer, query) else {
     return Inconclusive
   }
+  let probe = check.sent(
+    mac,
+    @linux.BootTime.milliseconds().reinterpret_as_uint64(),
+  )
   // Only the Ethernet and ARP headers are needed, regardless of padding.
   let scratch = FixedArray::make(42, b'\x00')
   let mut budget = 32
@@ -75,14 +79,20 @@ async fn observe(link : UInt32, check : @dhcp.AddressCheck) -> @dhcp.Evidence {
         }
         return Inconclusive
       }
-      if n == 42L && check.matches(mac, Bytes::from_array(scratch[:])[:]) {
-        return Occupied
+      if n == 42L &&
+        probe.observe(Arp(Bytes::from_array(scratch[:])[:])) is Some(evidence) {
+        return evidence
       }
       budget -= 1
       if budget == 0 {
         return Inconclusive
       }
     }
+    let now = @linux.BootTime.milliseconds().reinterpret_as_uint64()
+    if probe.observe(Drained(now)) is Some(evidence) {
+      return evidence
+    }
   }
-  Silent
+  // Early wakeups must not shorten the observation window.
+  Inconclusive
 }

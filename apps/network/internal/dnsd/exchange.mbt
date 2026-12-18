@@ -1,7 +1,7 @@
 ///|
-fn frame(packet : Bytes) -> Bytes {
-  let size = packet.length()
-  Bytes::from_array([(size >> 8).to_byte(), size.to_byte()]) + packet
+fn frame(packet : Bytes) -> Bytes raise {
+  guard @dns.tcp_frame(packet) is Some(data) else { fail("invalid DNS frame") }
+  data
 }
 
 ///|
@@ -9,8 +9,9 @@ fn frame(packet : Bytes) -> Bytes {
 /// frame on the same stream, including when both arrive in one read.
 async fn read_frame(stream : @socket.Tcp) -> Bytes {
   let header = stream.read_exactly(2)
-  let size = (header[0].to_int() << 8) | header[1].to_int()
-  guard size >= 12 else { fail("short DNS frame") }
+  guard @dns.tcp_length(header[0], header[1]) is Some(size) else {
+    fail("short DNS frame")
+  }
   stream.read_exactly(size)
 }
 

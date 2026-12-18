@@ -176,11 +176,9 @@ pub async fn run(args : Array[String]) -> Unit {
     checkpoint=(previous, next, now) => {
       volume.checkpoint("/run", previous, next, now)
     },
-    send=(req, pending) => {
+    send=pending => {
       let result = reply_once(
         pending,
-        req,
-        pool.network,
         link,
         seconds,
         @async.is_being_cancelled,

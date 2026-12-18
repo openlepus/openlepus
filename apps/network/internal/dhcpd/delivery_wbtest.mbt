@@ -41,8 +41,6 @@ fn check_delivery(
   let mut reads = 0
   let result = reply_once(
     pending,
-    request,
-    test_pool().network,
     1U,
     () => {
       reads += 1
@@ -64,6 +62,7 @@ fn check_delivery(
   assert_eq(reads, samples.length())
   assert_eq(packets.length(), if expect is Suppressed { 0 } else { 1 })
   if result is Sent {
+    assert_eq(packets[0][28 + 28:28 + 34], request.chaddr[:])
     assert_true(packets[0][28 + 240:].has_prefix(options[:]))
   }
 }

@@ -28,31 +28,19 @@ priv struct Server {
 }
 
 ///|
-/// Keep the parsed question only while a dynamic LAN response is queued.
-priv enum PendingReply {
-  Fixed(Bytes)
-  Leased(Bytes, @dns.Query, UInt64, tcp~ : Bool)
-}
-
-///|
-/// Check after acquiring the writer. A lease change can turn an address
-/// into a name error or vice versa. Refresh once against the current index,
-/// without forwarding, waiting or counting the question again.
+/// Only LAN answers need a fresh clock sample after waiting for the writer.
 fn Server::for_write(
   self : Server,
-  pending : PendingReply,
+  pending : @dns.PendingReply,
   generation : UInt64,
 ) -> Bytes? {
   guard self.forwarder.generation() == generation else { return None }
-  match pending {
-    Fixed(reply) => Some(reply)
-    Leased(reply, q, version, tcp~) =>
-      if self.names is Some(names) && names.generation() == version {
-        Some(reply)
-      } else {
-        self.answer_local(q, tcp~)
-      }
+  let leases = if pending is Leased(_, _, _, ..) {
+    self.names.map(names => names.snapshot())
+  } else {
+    None
   }
+  pending.for_write(self.records[:], leases?)
 }
 
 ///|
@@ -60,39 +48,24 @@ async fn Server::answer(
   self : Server,
   packet : Bytes,
   tcp~ : Bool,
-) -> PendingReply? {
-  match @dns.parse(packet) {
-    Ignore => None
-    Respond(reply) => Some(Fixed(reply))
-    Ask(q) => {
-      // A temporarily missing lease does not change the wired service's
-      // capabilities. A local-only listener never advertises recursion.
-      let recursive = !self.local_only
-      let generation = if q.is_lan() {
-        self.names.map(names => names.generation())
-      } else {
-        None
-      }
-      if self.answer_local(q, tcp~) is Some(answer) {
-        // Exclude the fixed service readiness transaction on both links.
-        if !(q.qclass == 1 &&
-          q.qtype == 16 &&
-          q.name == b"\x05ready\x09openlepus\x04test\x00") {
-          self.forwarder.local_question(hit=answer[6] != 0 || answer[7] != 0)
-        }
-        return Some(
-          match generation {
-            Some(version) => Leased(answer, q, version, tcp~)
-            None => Fixed(answer)
-          },
-        )
-      }
-      guard recursive && (q.flags & 0x0100) != 0 else {
-        self.forwarder.local_question(hit=false)
-        return Some(Fixed(q.error(5, recursive~)))
-      }
-      self.forward(q, tcp).map(reply => Fixed(reply))
-    }
+) -> @dns.PendingReply? {
+  let request = @dns.parse(packet)
+  let leases = if request is Ask(q) && q.is_lan() {
+    self.names.map(names => names.snapshot())
+  } else {
+    None
+  }
+  match
+    self.forwarder.dispatch(
+      request,
+      self.records[:],
+      tcp~,
+      recursive=!self.local_only,
+      leases?,
+    ) {
+    Drop => None
+    Ready(reply) => Some(reply)
+    Forward(q) => self.forward(q, tcp).map(reply => @dns.Fixed(reply))
   }
 }
 

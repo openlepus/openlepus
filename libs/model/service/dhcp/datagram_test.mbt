@@ -110,6 +110,10 @@ test "Rescue checks before emitting a frame and uses the original request for th
     fail("missing offer")
   }
   let frame = reply.ethernet(1UL, device).unwrap()
+  let packet = reply.encode(1UL).unwrap()
+  assert_eq(frame[:6], packet.mac[:])
+  assert_eq(frame[14:], packet.ipv4[:])
+  assert_true(packet.current(1UL))
   let request = @dhcp.parse(input[42:]).unwrap()
   let expected = @dhcp.encode(network, request, {
     ..wire_offer,
@@ -118,5 +122,7 @@ test "Rescue checks before emitting a frame and uses the original request for th
   assert_eq(frame[:6], request.chaddr[:])
   assert_eq(frame[42:], expected.payload[:])
   server.stop()
+  assert_false(packet.current(1UL))
+  assert_true(reply.encode(1UL) is None)
   assert_eq(reply.ethernet(1UL, device), None)
 }

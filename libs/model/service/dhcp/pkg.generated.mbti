@@ -8,6 +8,8 @@ import {
 // Values
 pub const CHECK_MS : Int32 = 100
 
+pub const MAX_CHECKS : Int32 = 4
+
 pub fn encode(Network, Request, Reply) -> Datagram
 
 pub fn parse(BytesView) -> Request?
@@ -25,6 +27,7 @@ pub fn AddressCheck::arp_request(Self, Bytes) -> Bytes?
 pub fn AddressCheck::current(Self) -> Bool
 pub fn AddressCheck::finish(Self, UInt64, Evidence) -> Action
 pub fn AddressCheck::matches(Self, Bytes, BytesView) -> Bool
+pub fn AddressCheck::sent(Self, Bytes, UInt64) -> Probe
 
 #derive(Eq, @debug.Debug)
 pub(all) struct AddressHold {
@@ -120,8 +123,16 @@ pub(all) struct Network {
   dns : UInt32
 }
 
+pub struct Outbound {
+  mac : Bytes
+  ipv4 : Bytes
+  // private fields
+}
+pub fn Outbound::current(Self, UInt64) -> Bool
+
 type PendingReply
 pub fn PendingReply::at(Self, UInt64) -> Reply?
+pub fn PendingReply::encode(Self, UInt64) -> Outbound?
 pub fn PendingReply::ethernet(Self, UInt64, Bytes) -> Bytes?
 
 #derive(Eq, @debug.Debug)
@@ -130,6 +141,19 @@ pub(all) struct Pool {
   first : UInt32
   last : UInt32
   lease_seconds : UInt32
+}
+
+pub struct Probe {
+  check : AddressCheck
+  // private fields
+}
+pub fn Probe::observe(Self, ProbeEvent) -> Evidence?
+
+pub(all) enum ProbeEvent {
+  Arp(BytesView)
+  Drained(UInt64)
+  Busy(UInt64)
+  Failed
 }
 
 #derive(Eq, @debug.Debug)

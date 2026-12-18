@@ -4,6 +4,11 @@
 pub const CHECK_MS = 100
 
 ///|
+/// Limit concurrent observations independently of the number of candidate
+/// addresses one DISCOVER may try in sequence.
+pub const MAX_CHECKS = 4
+
+///|
 pub(all) enum Evidence {
   Occupied
   Silent
@@ -27,6 +32,60 @@ struct AddressCheck {
   address : UInt32
   token : UInt64
   remaining : Int32
+}
+
+///|
+/// Start the observation window only after the adapter has sent the ARP
+/// request. The adapter owns the socket or pump, never the lease decision.
+pub struct Probe {
+  check : AddressCheck
+  priv device : Bytes
+  priv sent_ms : UInt64
+}
+
+///|
+pub fn AddressCheck::sent(
+  self : AddressCheck,
+  device : Bytes,
+  now_ms : UInt64,
+) -> Probe {
+  { check: self, device, sent_ms: now_ms, }
+}
+
+///|
+/// An ARP frame is borrowed for one step. The other events describe the
+/// receive queue and carry monotonic milliseconds from the sender's clock.
+pub(all) enum ProbeEvent {
+  Arp(BytesView)
+  Drained(UInt64)
+  Busy(UInt64)
+  Failed
+}
+
+///|
+/// Return None while observation should continue. An empty queue before
+/// the deadline cannot authorize an offer. The lease writer passes a final
+/// result to check.finish, which fences late completions and replacements.
+pub fn Probe::observe(self : Probe, event : ProbeEvent) -> Evidence? {
+  match event {
+    Arp(frame) =>
+      if self.check.matches(self.device, frame) {
+        Some(Occupied)
+      } else {
+        None
+      }
+    Failed => Some(Inconclusive)
+    Drained(now) | Busy(now) =>
+      if now < self.sent_ms {
+        Some(Inconclusive)
+      } else if now - self.sent_ms < CHECK_MS.to_uint64() {
+        None
+      } else if event is Drained(_) && self.check.current() {
+        Some(Silent)
+      } else {
+        Some(Inconclusive)
+      }
+  }
 }
 
 ///|

@@ -8,7 +8,25 @@ The [standalone wired image](testing.md#standalone-wired-image) and [BPI-R3 emul
 
 Use [Ports and Adapters](https://alistair.cockburn.us/hexagonal-architecture/) to keep dependencies pointing toward the domain. Keep contracts simple (KISS). The [reconciler](../services/control/reconcile.mbt) illustrates the Open–Closed Principle. A new health check supplies observation and repair functions without changing the scheduler.
 
-Evaluate existing packages before implementing a protocol. Check licenses, dependencies, target support and resource costs. Prefer an embeddable library with a stable API. Keep [FFI](https://docs.moonbitlang.com/en/latest/language/ffi.html) bindings small and document ownership and lifetimes. When a service needs its own process, prefer its documented control API. Confine CLI calls, generated files and output parsing to the platform adapter.
+Prefer an embeddable library with a stable API. Keep [FFI](https://docs.moonbitlang.com/en/latest/language/ffi.html) bindings small and document ownership and lifetimes. When a service needs its own process, prefer its documented control API. Confine CLI calls, generated files and output parsing to the platform adapter.
+
+### Network protocol cores
+
+Use **Sans-I/O** for network protocols. A protocol core can hold state, such as leases or outstanding DNS queries. It processes bounded inputs synchronously and tells its caller what to do next. This lets Linux and pre-boot firmware drive the same rules with different event loops.
+
+**Look for reusable MoonBit Sans-I/O code first.** Evaluate a codec, state machine or complete engine at the boundary the service needs. Review the license, maintenance history, transitive dependencies and tests for malformed input, interoperability, timeouts and resource exhaustion. Replay the relevant [protocol cases](protocols.md) and measure image size and memory on each declared target. Verify a running service with an independent client before adoption. Reuse the parts that meet those requirements. Record material gaps in the issue or pull request when keeping a local implementation.
+
+| Responsibility | Protocol core | Platform adapter |
+| --- | --- | --- |
+| Input | Decode messages and consume typed events, configuration, monotonic timestamps and any required random values. | Read bounded input, sample clocks and obtain randomness. Own peer identities, sockets and firmware buffers. |
+| Progress | Update instance-owned state and return a reply, a request for work, a deadline or a decision to stay silent. | Schedule timers, perform network and storage operations and feed completion, failure or cancellation back to the owner. |
+| Lifetime | Reject stale results and bound pending state. Retain only owned data across calls. | Release borrowed buffers, cancel outstanding work on replacement and discard replies from retired instances. |
+
+For example, the [DHCPv4 core](../libs/model/service/dhcp/conflict.mbt) requests an address check. After sending the ARP request, the adapter supplies the send time, observed frames and receive queue status. Only a drained queue after the observation window can establish silence. Linux checkpoints lease changes before sending a reply. Web Rescue uses volatile leases.
+
+The [DNS core](../libs/model/service/dns/dispatch.mbt) decides whether to ignore, answer or forward a question. Linux supplies current LAN names and rechecks queued lease answers before writing. Rescue supplies static records and has no upstream. Both adapters use the [DNS TCP framing rules](../libs/model/service/dns/tcp.mbt). The [firmware pump](../platform/efi/rescue/dns.c) owns lwIP buffers and passes elapsed times to the [Rescue deadline rules](../libs/model/rescue/timing.mbt).
+
+Test transitions with packet fixtures and explicit time advances, including failed operations and late completions. Keep sleeps, socket calls, filesystem access and firmware callbacks outside the core.
 
 ### Service targets
 
@@ -25,7 +43,7 @@ U-Boot can run Web Rescue before Linux. The separate [EFI loader](firmware.md#ef
 | Administration and observation | Local HTTPS dashboard, WebSocket snapshots, network trials and service health. | HTTP diagnostics and server-sent events. No Linux dashboard session or settings trials. |
 | Firmware and storage | Installed system update, confirmation and rollback. Durable network records in `/state`. | Read-only diagnostics by default. Only the provisioned build writes supported media during installation or repair. No writes to Linux service state. |
 
-Keep parsers, state transitions, deadlines and typed results in portable MoonBit. Supply the current monotonic time, a bounded input and an instance-owned state store at each transition. The adapter owns the peer address, copies borrowed input before returning to the driver, sends the result and releases each transport buffer. On stop, cancel the deadline and discard the peer and pending reply. Use [the same request and timer](testing.md#service-targets) to check both adapters before enabling a protocol in Rescue.
+Use [the same request and timer](testing.md#service-targets) to check both adapters before enabling a protocol in Rescue.
 
 ### I/O ownership and cancellation
 

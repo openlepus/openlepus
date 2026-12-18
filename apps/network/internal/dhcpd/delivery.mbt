@@ -12,31 +12,23 @@ priv enum Delivery {
 /// the transition, writes storage or retries a failed transmission.
 fn reply_once(
   pending : @dhcp.PendingReply,
-  request : @dhcp.Request,
-  network : @dhcp.Network,
   link : UInt32,
   clock : () -> UInt64 raise,
   cancelled : () -> Bool,
   send : (Bytes, Bytes) -> Bool,
 ) -> Delivery raise {
-  guard !cancelled() && pending.at(clock()) is Some(initial) else {
-    return Suppressed
-  }
-  let mut reply = initial
+  guard !cancelled() else { return Suppressed }
+  let mut now = clock()
   for _ in 0..<2 {
-    let packet = @dhcp.encode(network, request, reply)
-    guard packet.ipv4_reply(network.server_id) is Some(data) &&
+    guard pending.encode(now) is Some(packet) &&
       ethernet_peer(link, packet.mac) is Some(peer) else {
       return Suppressed
     }
-    let now = clock()
-    guard !cancelled() && pending.at(now) is Some(current) else {
-      return Suppressed
+    now = clock()
+    guard !cancelled() else { return Suppressed }
+    if packet.current(now) {
+      return if send(peer, packet.ipv4) { Sent } else { SendFailed }
     }
-    if current == reply {
-      return if send(peer, data) { Sent } else { SendFailed }
-    }
-    reply = current
   }
   Suppressed
 }

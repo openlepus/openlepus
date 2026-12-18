@@ -40,3 +40,25 @@ pub fn event_poll(elapsed_ms : UInt32, pending~ : Bool) -> Poll {
     Wait
   }
 }
+
+///|
+/// A partial DNS frame has its own absolute deadline even behind a complete
+/// query. An unacknowledged reply blocks further writes on this peer.
+/// A ready peer can drain a complete query or close after a remote FIN.
+pub fn dns_poll(
+  partial_ms : UInt32,
+  idle_ms : UInt32,
+  partial~ : Bool,
+  complete~ : Bool,
+  pending~ : Bool,
+  ended~ : Bool,
+) -> Poll {
+  if (partial && partial_ms >= 2000U) ||
+    ((pending || (!partial && !complete)) && idle_ms >= 3000U) {
+    Expired
+  } else if !pending && (complete || ended) {
+    Ready
+  } else {
+    Wait
+  }
+}

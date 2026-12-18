@@ -92,11 +92,10 @@ pub fn PendingReply::ethernet(
   now : UInt64,
   device : Bytes,
 ) -> Bytes? {
-  guard device.length() == 6 && self.at(now) is Some(reply) else { return None }
-  let network = self.engine.pool.network
-  let packet = encode(network, self.request, reply)
-  guard packet.ipv4_reply(network.server_id) is Some(data) else { return None }
-  Some(packet.mac + device + b"\x08\x00" + data)
+  guard device.length() == 6 && self.encode(now) is Some(packet) else {
+    return None
+  }
+  Some(packet.mac + device + b"\x08\x00" + packet.ipv4)
 }
 
 ///|

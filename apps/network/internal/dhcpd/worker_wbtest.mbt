@@ -35,9 +35,13 @@ async test "a short lease renews at T1 behind 45 discoveries without waiting for
             committed = next.leases[0].expires_at == 22UL
             true
           },
-          send=(request, reply) => {
-            assert_eq(request, renew)
-            assert_eq(reply.at(14UL).unwrap().kind, Ack)
+          send=reply => {
+            let ack = reply.at(14UL).unwrap()
+            assert_eq(ack.kind, Ack)
+            assert_eq(
+              reply.encode(14UL).unwrap().ipv4[28:],
+              @dhcp.encode(pool.network, renew, ack).payload[:],
+            )
             assert_true(committed)
             assert_true(renewed.try_put(()))
           },
@@ -51,10 +55,10 @@ async test "a short lease renews at T1 behind 45 discoveries without waiting for
       }
       requests.put(renew)
       renewed.get()
-      assert_eq(started, MAX_CHECKS)
+      assert_eq(started, @dhcp.MAX_CHECKS)
       assert_eq(stopped, 0)
       let counts = engine.snapshot().unwrap().counts
-      assert_eq(counts.available, counts.total - MAX_CHECKS - 1)
+      assert_eq(counts.available, counts.total - @dhcp.MAX_CHECKS - 1)
       assert_eq(counts.offered, 0)
     })
   })
@@ -92,7 +96,7 @@ async test "stopping during an alternative check retains the first conflict on d
           checkpoint=(previous, next, now) => {
             volume.checkpoint(root, previous, next, now)
           },
-          send=(_, _) => fail("unexpected response"),
+          send=_ => fail("unexpected response"),
         )
       })
       alternative.get()
@@ -133,7 +137,7 @@ async test "a failed checkpoint prevents both the next check and any pending rep
           @async.pause()
           next.counts.offered == 0 && next.conflicts.is_empty()
         },
-        send=(_, _) => fail("uncommitted reply"),
+        send=_ => fail("uncommitted reply"),
       )
     })
     assert_eq(started, 1)

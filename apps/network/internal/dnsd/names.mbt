@@ -111,7 +111,7 @@ fn LeaseNames::replace(
 ///|
 /// CLOCK_BOOTTIME matches the router's /proc/uptime samples and includes
 /// suspend. No file or worker lookup takes place on the request path.
-fn LeaseNames::generation(self : LeaseNames) -> UInt64 {
+fn LeaseNames::snapshot(self : LeaseNames) -> @dns.LeaseView {
   if self.index is Some(_) {
     try now_ms() catch {
       _ => self.clear()
@@ -119,7 +119,7 @@ fn LeaseNames::generation(self : LeaseNames) -> UInt64 {
       ms => self.advance((ms / 1000L).reinterpret_as_uint64())
     }
   }
-  self.version
+  { version: self.version, index: self.index, }
 }
 
 ///|
@@ -138,18 +138,4 @@ async fn LeaseNames::watch(self : LeaseNames, address : @socket.Addr) -> Unit {
       _ => self.clear()
     }
   })
-}
-
-///|
-fn Server::answer_local(
-  self : Server,
-  query : @dns.Query,
-  tcp~ : Bool,
-) -> Bytes? {
-  let leased = if self.names is Some(names) && query.is_lan() {
-    names.index
-  } else {
-    None
-  }
-  query.answer_local(self.records[:], tcp~, recursive=!self.local_only, leased?)
 }
