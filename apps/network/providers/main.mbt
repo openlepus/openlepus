@@ -2,6 +2,9 @@
 /// Real workers share the service ELF with the controller and the manager.
 /// Each process enters one role. The synthetic profiles remain separate builds.
 async fn main {
+  if @env.args() is [_, "https", ..] {
+    return @worker.run_https()
+  }
   match @roles.enter_provider([Network, Manager, Dhcp, Dns]) {
     Callback(event) => @network.wan_callback(event)
     Service(spec) =>

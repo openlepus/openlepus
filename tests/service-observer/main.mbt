@@ -37,6 +37,9 @@ const DHCP = 3
 const DNS = 4
 
 ///|
+const HTTPS = 5
+
+///|
 priv enum Command {
   Snapshot(Bool)
   Interrupt(Int32)
@@ -96,7 +99,7 @@ fn Layout::execute(self : Layout, line : Bytes) -> Bool {
     DnsStatus => {
       println("init: dns-status")
       println(
-        "owner: pids lan-dns=\{s.dnsmasq} radio-dns=0 proxy=\{s.proxy} ap=0 station=0",
+        "owner: pids lan-dns=\{s.dnsmasq} radio-dns=0 proxy=\{s.tasks[HTTPS].pid} ap=0 station=0",
       )
     }
     Duplicate =>

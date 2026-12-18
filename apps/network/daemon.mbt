@@ -17,7 +17,7 @@ fn Daemon::pidfile(self : Daemon) -> String {
     RadioDns | NativeDns(Radio) => "/run/wlan.pid"
     LanDhcp | NativeDhcp(Lan) => "/run/dhcp.pid"
     RadioDhcp | NativeDhcp(Radio) => "/run/wlan-dhcp.pid"
-    Proxy => "/run/nginx.pid"
+    Proxy => "/run/https.pid"
     Radio(pid_file~, ..) => pid_file
   }
 }
@@ -29,7 +29,7 @@ fn shared_workers() -> Bool {
 }
 
 ///|
-fn Daemon::program(self : Daemon) -> String {
+fn Daemon::program(self : Daemon) -> String raise {
   match self {
     LanDns | RadioDns | LanDhcp | RadioDhcp => "dnsmasq"
     NativeDhcp(_) | NativeDns(_) =>
@@ -38,7 +38,7 @@ fn Daemon::program(self : Daemon) -> String {
       } else {
         "lepus-" + self.native_role()
       }
-    Proxy => "nginx"
+    Proxy => @roles.https_executable().rev_split_once("/").unwrap().1.to_owned()
     Radio(program~, ..) => program
   }
 }
@@ -148,13 +148,26 @@ async fn Daemon::matches(self : Daemon, pid : String) -> Bool {
       .split("\u0000")
       .any(arg => arg.to_owned() == "--pid-file=" + self.pidfile())
     Proxy =>
-      @fs.read_text(proc + "/cmdline").has_prefix("nginx: master process")
+      https_command(
+        @roles.https_executable(),
+        @fs.realpath(proc + "/exe"),
+        @fs.read_text(proc + "/cmdline"),
+      )
     Radio(config_arg~, ..) =>
       @fs.read_text(proc + "/cmdline")
       .split("\u0000")
       .any(arg => arg.to_owned() == config_arg)
   }
   matches && !exited(pid)
+}
+
+///|
+/// The manager can have the same executable and process name.
+fn https_command(expected : String, exe : String, command : String) -> Bool {
+  exe == expected &&
+  command.split("\u0000").to_array() is [path, "https", address, ""] &&
+  path == expected[:] &&
+  !address.is_empty()
 }
 
 ///|

@@ -1,6 +1,6 @@
 import {
-  "openlepus/manager/internal/dashboard",
-  "openlepus/services/metrics",
+  "moonbitlang/core/env",
+  "openlepus/manager/worker",
 }
 
 pkgtype(kind: "executable")

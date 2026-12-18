@@ -96,7 +96,7 @@ int lepus_follow_controller(int parent) {
   return parent > 1 && lepus_restricted_root() && follow_parent(parent);
 }
 
-int lepus_restrict_fixture(int uid, int gid, int parent) {
+int lepus_restrict_worker(int uid, int gid, int parent) {
   if (uid <= 0 || gid <= 0 || parent < 1 || !lepus_restricted_root())
     return 0;
   if (setgroups(0, NULL) || setresgid(gid, gid, gid) ||

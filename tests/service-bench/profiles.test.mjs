@@ -16,10 +16,10 @@ const nativeDns = sample("/usr/sbin/lepus-dns", 9, 2, 3);
 function snapshot(...workers) {
   return {
     mem: {available_kib: 123}, sys: {hz: 100},
-    pidfiles: {dhcp: workers.length === 1 ? 0 : 8, dns: 9},
+    pidfiles: {dhcp: workers.length === 1 ? 0 : 8, dns: 9, https: 5},
     processes: [
-      sample("/init", 1), sample("/x3", 2), sample("/network", 3), sample("/router", 4),
-      sample("/usr/sbin/nginx", 5), sample("/usr/sbin/nginx", 6), ...structuredClone(workers)
+      sample("/init", 1), sample("/x3", 2), sample("/network", 3),
+      sample("/router", 5, 8, 3), sample("/router", 4), ...structuredClone(workers)
     ]
   };
 }
@@ -31,7 +31,7 @@ test("count each provider PID once, including two dnsmasq roles sharing one exec
   for (const [letter, workers] of Object.entries(sets)) {
     const frame = snapshot(...workers);
     verify(frame, profiles[letter], pool);
-    assert.equal(frame.serviceCount, 5 + workers.length);
+    assert.equal(frame.serviceCount, 4 + workers.length);
     assert.equal(frame.servicePssKiB, 10 * frame.serviceCount);
     assert.deepEqual(frame.processes.map(p => p.role).filter(Boolean),
         letter === "A" ? ["combined"] : ["dhcp", "dns"]);
@@ -40,6 +40,14 @@ test("count each provider PID once, including two dnsmasq roles sharing one exec
 
 test("reject an absent, duplicate, stale or mismatched worker and incomplete samples", () => {
   for (const edit of [
+    f => f.processes.splice(3, 1),
+    f => f.processes.push(sample("/router", 6, 8, 3)),
+    f => f.processes.push(sample("/usr/sbin/nginx", 6)),
+    f => f.pidfiles.https = 4,
+    f => f.processes[3].flags = 0,
+    f => f.processes[3].parent = 1,
+    f => f.processes[4].parent = 3,
+    f => f.processes[3].pss_kib = 0,
     f => f.processes.pop(),
     f => f.processes.push({...nativeDns, pid: 10}),
     f => f.pidfiles.dns = 8,
@@ -66,12 +74,20 @@ test("managed idle windows normalize CPU per minute without inventing trials", (
     const frame = snapshot(dhcp, nativeDns);
     frame.sys.at_us = i * 10000000;
     frame.files = {};
+    frame.processes[3].ticks += i;
+    frame.processes[3].pss_kib = 20;
     frame.processes.at(-1).ticks += i * 2;
     verify(frame, "dns", pool);
     return frame;
   });
   const report = summary(meta, [{profile: "dns", frames, samples: [], loops: [[0, 10000, 42, 10100]], updates: 7}]);
   assert(report.includes("DNS CPU (ms/min) | median 120"));
+  assert(report.includes("Manager CPU (ms/min) | median 0"));
+  assert(report.includes("Manager PSS (KiB) | median 10"));
+  assert(report.includes("HTTPS CPU (ms/min) | median 60"));
+  assert(report.includes("HTTPS PSS (KiB) | median 20"));
+  assert(report.includes("Service PSS (KiB) | median 70"));
+  assert(report.includes("Provider PSS (KiB) | median 20"));
   assert(report.includes("Network frames | median 7"));
   assert(!report.includes("trial delivery"));
 });

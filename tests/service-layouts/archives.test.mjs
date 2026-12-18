@@ -8,6 +8,7 @@ import { layouts, manifest } from "./roles.mjs";
 test("the controls replace only the wired launch layout", () => {
   const wired = read(buildPath("wired/router.cpio"));
   const original = archive(wired);
+  assert(!original.some(e => ["usr/sbin/nginx","etc/admin.conf"].includes(e.path)));
   for (const marker of ["/run/sm-action","disable-dhcp","stale-dhcp","enable-dhcp","change-dhcp"]) {
     assert(!wired.includes(marker) && !wired.includes(marker,"utf16le"), marker);
   }
@@ -24,7 +25,8 @@ test("the controls replace only the wired launch layout", () => {
     const entries = archive(root);
     const paths = new Set(Object.values(plan.roles).map(r => r.path.slice(1)));
     assert.equal(paths.size, {separate:5, family:3, single:2}[packaging]);
-    assert.deepEqual(Object.keys(plan.roles), ["init","network","manager","dhcp","dns"]);
+    assert.deepEqual(Object.keys(plan.roles), ["init","network","manager","dhcp","dns","https"]);
+    assert.equal(plan.roles.https.path, plan.roles.manager.path);
     assert.equal(new Set(entries.map(e => e.path)).size, entries.length);
     const existing = entries.filter(e => !paths.has(e.path) && e.path !== "etc/lepus-layout");
     assert.deepEqual(existing, common);
@@ -34,8 +36,13 @@ test("the controls replace only the wired launch layout", () => {
     for (const [role, spec] of Object.entries(plan.roles)) {
       const fixture = role === "dhcp" || role === "dns";
       assert.equal(spec.fixture, fixture);
-      assert.equal(spec.parent, role === "init" ? null : fixture && !supervisor ? "network" : "init");
-      assert.deepEqual(spec.argv, role === "init" ? ["/init"] : [spec.path,role]);
+      if (role === "https") {
+        assert.equal(spec.parent, "network");
+        assert.deepEqual(spec.argv, [plan.roles.manager.path,"https","10.42.0.1"]);
+      } else {
+        assert.equal(spec.parent, role === "init" ? null : fixture && !supervisor ? "network" : "init");
+        assert.deepEqual(spec.argv, role === "init" ? ["/init"] : [spec.path,role]);
+      }
       if (role !== "init" && packaging === "single") assert.equal(spec.path, "/sbin/lepus");
       assert.equal(spec.path, matched.roles[role].path);
       assert.equal(spec.sha256, matched.roles[role].sha256);

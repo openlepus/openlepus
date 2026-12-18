@@ -21,6 +21,9 @@ test("the factory disk has its own login outside the portable system slot", asyn
   const device = await region(images+"/factory.img",65536,65536);
   const slot = await readFile(images+"/factory.olst");
   const archive = gunzipSync(slot.subarray(768 + Math.ceil(slot.readUInt32LE(260)/512)*512));
+  for (const file of ["usr/sbin/nginx", "etc/admin.conf"]) {
+    assert(!archive.includes(file + "\0"), file);
+  }
   const card = checkDeviceIdentity(images+"/admin", device, archive);
   const id = await readFile(images+"/admin/device-id");
   assert(device.includes(id) && card.device.endsWith(id.toString().trim()));

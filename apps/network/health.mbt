@@ -21,10 +21,9 @@ fn Wired::wired_checks(self : Wired) -> Checks[@model.Settings] {
       ),
       (
         ManagementProxy,
-        @control.Reconciler(
-          observe=_ => Daemon::Proxy.status(),
-          repair=start_proxy,
-        ),
+        @control.Reconciler(observe=_ => Daemon::Proxy.status(), repair=s => {
+          self.start_proxy(s)
+        }),
       ),
       (
         Forwarding,

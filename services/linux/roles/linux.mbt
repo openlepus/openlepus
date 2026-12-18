@@ -33,8 +33,4 @@ extern "C" fn restricted_root() -> Bool = "lepus_restricted_root"
 extern "C" fn follow_controller(parent : Int32) -> Bool = "lepus_follow_controller"
 
 ///|
-extern "C" fn restrict_fixture(
-  uid : Int32,
-  gid : Int32,
-  parent : Int32,
-) -> Bool = "lepus_restrict_fixture"
+extern "C" fn restrict_worker(uid : Int32, gid : Int32, parent : Int32) -> Bool = "lepus_restrict_worker"

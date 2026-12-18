@@ -45,7 +45,7 @@ for (const {layout, archive:profile, services, workers} of builds) {
     "file /init ${ROLE_ELFS}/init 0755 0 0"];
   const manifest = {};
   const installed = new Set(["/init"]);
-  for (const [role, binary] of Object.entries({init:"init", ...roles})) {
+  for (const [role, binary] of Object.entries({init:"init", ...roles, https:roles.manager})) {
     const name = binary === "system" ? "manager" : binary;
     const path = role === "init" ? "/init" : services || binary === "single" ? "/sbin/lepus" : "/sbin/lepus-" + binary;
     if (!installed.has(path)) {
@@ -55,10 +55,11 @@ for (const {layout, archive:profile, services, workers} of builds) {
     const worker = ["dhcp","dns"].includes(role);
     manifest[role] = {
       path, argv:role === "init" ? [path] : [path, role],
-      parent:worker && !direct ? "network" : role === "init" ? null : "init",
+      parent:role === "https" || (worker && !direct) ? "network" : role === "init" ? null : "init",
       fixture:worker && !services, sha256:hash(read(programs + "/" + name)),
     };
   }
+  manifest.https.argv.push("10.42.0.1");
   if (services) {
     // Each enabled worker receives the wired guest's initial configuration.
     manifest.dhcp?.argv.push("--pid-file=/run/dhcp.pid", "eth0", "10.42.0.1",

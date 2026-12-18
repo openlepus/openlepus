@@ -6,7 +6,7 @@ test "direct wired init accepts only the router role without firmware slots" {
   }
   guard boot.program is Router(launch) else { fail("expected network owner") }
   assert_eq(launch.executable, "/network")
-  assert_true(launch.role is None && !launch.no_new_privs)
+  assert_true(launch.role is None && launch.no_new_privs)
   assert_eq(boot.manager.executable, "/router")
   assert_true(boot.manager.role is None && !boot.manager.no_new_privs)
   assert_true(boot.serial is None)
@@ -73,7 +73,7 @@ test "only lab init can start a simulated peer or accept serial commands" {
     fail("expected owner")
   }
   assert_eq(owner.executable, "/lab")
-  assert_true(owner.role is None)
+  assert_true(owner.role is None && owner.no_new_privs)
   for role in ["upstream", "client", "lease"] {
     let boot = lab_boot(Some(role))
     guard boot.program is Peer(peer) else { fail("expected peer") }

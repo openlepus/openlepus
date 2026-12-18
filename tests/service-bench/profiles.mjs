@@ -27,12 +27,20 @@ export function verify(frame, profile, expected) {
     assert.equal(matches.length, 1, exe);
     return matches[0];
   };
-  const init = one("/init"), owner = one("/network"), manager = one("/router");
+  const init = one("/init"), owner = one("/network");
   assert.equal(init.pid, 1);
   assert.equal(owner.parent, 1);
+  // The observer distinguishes the bare manager command (0) from HTTPS (8).
+  const routers = processes.filter(p => p.exe === "/router");
+  assert.equal(routers.length, 2, "expected one manager and one HTTPS worker");
+  const manager = routers.find(p => p.flags === 0);
+  const https = routers.find(p => p.flags === 8);
+  assert(manager && https, "unexpected /router commands");
   assert.equal(manager.parent, 1);
-  const nginx = processes.filter(p => p.exe === "/usr/sbin/nginx");
-  assert.equal(nginx.length, 2);
+  assert(https.pid > 1 && https.born > 0, "HTTPS PID missing");
+  assert.equal(https.pid, pidfiles.https, "HTTPS PID file");
+  assert.equal(https.parent, owner.pid, "HTTPS parent");
+  assert(!processes.some(p => p.exe === "/usr/sbin/nginx"), "unexpected nginx");
   const seen = processes.filter(p => workers.includes(p.exe));
   const plan = roles(profile);
   assert.equal(seen.length, plan.length, "unexpected provider count");
@@ -49,7 +57,7 @@ export function verify(frame, profile, expected) {
     if (flags & 1) assert.equal("10.42.0." + worker.last, expected, "effective DHCP pool");
     worker.role = role;
   }
-  const services = [init, owner, manager, ...nginx, ...seen];
+  const services = [init, owner, manager, https, ...seen];
   for (const p of [...services, one("/x3")])
     assert(p.pss_kib > 0 && p.main_vcs >= 0 && p.ticks >= 0 && p.argv_bytes > 0, p.exe + " sample");
   frame.servicePssKiB = services.reduce((a, p) => a + p.pss_kib, 0);

@@ -19,7 +19,7 @@ test("the standalone wired device serves DHCP, local names and HTTPS", {timeout:
   for (const path of ["init", "router", "network", "usr/sbin/lepus-dhcp", "usr/sbin/lepus-dns"]) {
     assert(files.includes(path), path);
   }
-  assert(!files.some(path => /(^|\/)(dnsmasq|lab|observer|hostapd)$/.test(path)));
+  assert(!files.some(path => /(^|\/)(dnsmasq|lab|observer|hostapd|nginx|admin\.conf|https-trace)$/.test(path)));
   const card = checkDeviceIdentity("device", input);
 
   // A socket-only link gives QEMU no opportunity to answer for the guest.

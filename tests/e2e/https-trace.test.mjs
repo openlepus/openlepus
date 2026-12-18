@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import test from "node:test";
-import { httpsTrace } from "./https-trace.mjs";
+import { httpsRoles, httpsTrace } from "./https-trace.mjs";
 
-test("unmodified device images do not expect an nginx trace", () => {
+const access = "OLHTTPS stage=complete status=200";
+
+test("unmodified device images do not expect a proxy trace", () => {
   const trace = httpsTrace({proxyExpected:false});
+  trace.serial(access);
   assert.match(trace.report("ok"), /proxy=off /);
+  assert(!trace.proxy);
 });
-
-const access = "OLHTTPS pid=12 conn=1 status=200 sent=12568 body=12345 upstream=200 upstream_bytes=12345 time=0.024 done=OK";
 
 test("a failed request can collect one late proxy record before teardown", async () => {
   const trace = httpsTrace();
@@ -80,20 +82,51 @@ test("separate complete, truncated and aborted responses without consuming data 
   }
 });
 
-test("only the first strict proxy record is admitted", () => {
-  for (const done of ["", "-", "OK"]) {
-    const trace = httpsTrace();
-    for (const line of [access + " extra", access + "\n", "prefix " + access, access.replace("conn=1", "conn=2"),
-      access.replace("pid=12", "pid=unknown"), access.replace("0.024", "123"), access.replace("OK", "ok")]) {
-      trace.serial(line);
-    }
-    assert(!trace.proxy);
-    const line = access.replace("upstream=200 upstream_bytes=12345", "upstream=- upstream_bytes=-").replace("OK", done);
-    trace.serial(line);
-    trace.serial(access);
-    assert(trace.proxy);
-    assert(trace.report("status").endsWith(line));
+test("track the listener lifetime independently of manager and owner", () => {
+  const trace = httpsTrace();
+  trace.serial("init: started pid=11");
+  trace.serial("/router https pid=12");
+  trace.serial("init: reaped pid=12 status=137");
+  trace.serial("/router https pid=13");
+  assert.match(trace.report("close"), /:manager=11 .*:proxy=12 .*:proxy-exit=137 .*:proxy=13$/);
+});
+
+test("MoonTLS reports only ordered first-request stages and completes after the body", async () => {
+  const trace = httpsTrace();
+  const emit = stage => trace.serial("OLHTTPS stage=" + stage);
+  trace.serial("https ready");
+  for (const stage of ["accept", "tls", "request", "upstream", "response status=200"]) emit(stage);
+  for (const stage of ["tls", "response status=404", "complete", "complete status=200 extra",
+    "complete status=999", "complete status=200\nAuthorization: Basic user"]) emit(stage);
+  assert(!trace.proxy);
+  const pending = trace.drain();
+  emit("complete status=200");
+  await pending;
+  emit("complete status=500");
+  assert(trace.proxy);
+  const report = trace.report("ok");
+  assert.match(report, /:https-ready .*stage=accept .*stage=tls .*stage=request .*stage=upstream .*stage=response status=200 .*stage=complete status=200$/);
+  assert.equal(report.match(/OLHTTPS/g).length, 6);
+  assert.doesNotMatch(report, /Authorization|extra|status=(404|500|999)/);
+});
+
+test("wired startup requires a single manager and a distinct ready HTTPS process", () => {
+  function check(lines) {
+    const roles = httpsRoles();
+    lines.forEach(roles.observe);
+    roles.verify({diagnostic() {}});
   }
+  const manager = "init: started pid=12", worker = "/router https pid=18", ready = "https ready";
+  check([manager, worker, ready]);
+  check([worker, ready, manager]);
+  for (const lines of [
+    [worker, ready], [manager, ready], [manager, worker],
+    [manager, worker, ready, "init: started pid=13"],
+    [manager, worker, ready, "/router https pid=19"],
+    [manager, worker, ready, ready],
+    [manager, "/router https pid=12", ready],
+    [manager, worker + " extra", ready],
+  ]) assert.throws(() => check(lines));
 });
 
 test("bounded output rejects arbitrary fields, ignores later requests and keeps the first error", () => {

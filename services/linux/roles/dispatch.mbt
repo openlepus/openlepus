@@ -191,7 +191,7 @@ fn admit(layout : Layout, entry : Entry, provider~ : Bool) -> Bool {
       match spec.role {
         Network | Manager => parent_pid() == 1
         Dhcp | Dns if provider => follow_controller(parent)
-        Dhcp | Dns => restrict_fixture(spec.uid, spec.gid, parent)
+        Dhcp | Dns => restrict_worker(spec.uid, spec.gid, parent)
       }
     }
   }

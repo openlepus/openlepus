@@ -8,7 +8,11 @@ import {
 // Values
 pub fn enter(Array[Role]) -> Entry
 
+pub fn enter_https() -> (String, () -> Unit raise)
+
 pub fn enter_provider(Array[Role]) -> Entry
+
+pub fn https_executable() -> String raise
 
 // Errors
 

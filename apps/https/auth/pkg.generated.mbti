@@ -1,0 +1,13 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/https/auth"
+
+// Values
+pub fn verify(String, String) -> Bool
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

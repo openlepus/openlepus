@@ -1,6 +1,9 @@
+import assert from "node:assert/strict";
 import { errorMonitor } from "node:events";
 
-const proxyRecord = /^OLHTTPS pid=[1-9]\d{0,6} conn=1 status=\d{3} sent=\d{1,10} body=\d{1,10} upstream=(?:\d{3}|-) upstream_bytes=(?:\d{1,10}|-) time=\d{1,6}\.\d{3} done=(?:OK|-)?$/;
+const listener = /^\/router https pid=([1-9]\d{0,6})$/;
+const proxyStage = /^OLHTTPS stage=(?:(accept|tls|request|upstream)|(response|complete) status=[1-5]\d{2})$/;
+const stages = ["accept", "tls", "request", "upstream", "response", "complete"];
 const codes = new Set([
   "ECONNRESET", "ECONNREFUSED", "EPIPE", "ETIMEDOUT", "ECONNABORTED",
   "ERR_SSL_TLSV1_ALERT_INTERNAL_ERROR", "ERR_SSL_SSLV3_ALERT_HANDSHAKE_FAILURE",
@@ -22,6 +25,33 @@ function count(n) {
   return Number.isSafeInteger(n) && n >= 0 ? n : "?";
 }
 
+// Observe the ordinary wired image without opening a probe connection or
+// delaying the first GET. Both processes use /router and have separate PIDs.
+export function httpsRoles() {
+  let manager, https, launches = 0, workers = 0, ready = 0;
+  function observe(line) {
+    const started = /^init: started pid=([1-9]\d{0,6})$/.exec(line);
+    const worker = listener.exec(line);
+    if (started) {
+      manager = Number(started[1]);
+      launches++;
+    } else if (worker) {
+      https = Number(worker[1]);
+      workers++;
+    } else if (line === "https ready") {
+      ready++;
+    }
+  }
+  function verify(t) {
+    assert.equal(launches, 1, "expected one manager launch before the first response");
+    assert.equal(workers, 1, "expected one /router https launch before the first response");
+    assert.equal(ready, 1, "expected one HTTPS readiness message");
+    assert(manager > 1 && https > 1 && manager !== https, "expected distinct manager and HTTPS processes");
+    t.diagnostic("/router pid=" + manager + " /router https pid=" + https);
+  }
+  return {observe, verify};
+}
+
 // Times are host observations in one monotonic clock. A socket EOF does not
 // identify which endpoint closed the connection, or imply a TCP reset.
 export function httpsTrace({proxyExpected = true} = {}) {
@@ -29,6 +59,7 @@ export function httpsTrace({proxyExpected = true} = {}) {
   const events = [];
   const receipt = Promise.withResolvers();
   const pids = new Map();
+  let lastStage = -1;
   let proxy = false, attached = false, serialCount = 0;
   let read = "?", written = "?";
   function mark(event) {
@@ -37,10 +68,17 @@ export function httpsTrace({proxyExpected = true} = {}) {
 
   function serial(line) {
     if (typeof line !== "string" || line.length > 180) return;
-    if (!proxy && proxyRecord.test(line)) {
-      proxy = true;
+    const match = proxyExpected && !proxy && proxyStage.exec(line);
+    if (match) {
+      const stage = match[1] ?? match[2];
+      const index = stages.indexOf(stage);
+      if (index <= lastStage) return;
+      lastStage = index;
       mark(line);
-      receipt.resolve();
+      if (stage === "complete") {
+        proxy = true;
+        receipt.resolve();
+      }
       return;
     }
     // Bound guest noise separately so it can never evict the client or proxy.
@@ -52,12 +90,17 @@ export function httpsTrace({proxyExpected = true} = {}) {
     }
     else if (line === "init: reboot" || line === "init: poweroff") event = line.slice(6);
     else if (line === "OpenLepus OS  http://127.0.0.1:8787/") event = "http-listener";
+    else if (line === "https ready") event = "https-ready";
     else if (line === "startup https") event = "https";
     else if (/^routing ready wan=eth\d{1,2} lan=eth\d{1,2}$/.test(line)) event = "routing";
     else {
       const launched = /^init: (started|owner) pid=([1-9]\d{0,6})$/.exec(line);
+      const worker = listener.exec(line);
       const exit = /^init: reaped pid=([1-9]\d{0,6}) status=(\d{1,3})$/.exec(line);
-      if (launched) {
+      if (worker) {
+        pids.set(worker[1], "proxy");
+        event = "proxy=" + worker[1];
+      } else if (launched) {
         const role = launched[1] === "started" ? "manager" : "owner";
         pids.set(launched[2], role);
         event = role + "=" + launched[2];

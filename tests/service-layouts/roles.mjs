@@ -23,9 +23,12 @@ function fields(line) {
     [name, /^\d+$/.test(value) ? Number(value) : value]));
 }
 
-const roles = ["init","network","manager","dhcp","dns"];
+const roles = ["init","network","manager","dhcp","dns","https"];
 
 export async function snapshot(router, plan, disabled = false) {
+  assert.equal(plan.roles.https.path, plan.roles.manager.path);
+  assert.equal(plan.roles.https.parent, "network");
+  assert.equal(plan.roles.https.fixture, false);
   const provider = plan.services !== undefined;
   let expected = disabled ? roles.filter(name => name !== "dhcp") : roles;
   if (provider) {
@@ -33,7 +36,7 @@ export async function snapshot(router, plan, disabled = false) {
     assert.equal(plan.layout, "single");
     assert(!disabled);
     const {workers} = providers[plan.services];
-    expected = ["init","network","manager",...workers];
+    expected = ["init","network","manager","https",...workers];
     assert.deepEqual(Object.keys(plan.roles).sort(), [...expected].sort());
     for (const worker of workers) {
       assert.equal(plan.roles[worker].fixture, false);
@@ -58,9 +61,12 @@ export async function snapshot(router, plan, disabled = false) {
       assert.equal(Object.keys(children).length, expected.length);
       assert.equal(new Set(Object.values(children).map(r => r.pid)).size, expected.length);
       assert.equal(children.init.pid, 1);
-      if (provider) {
-        if (plan.services === "native") assert.equal(row.dnsmasq, 0);
-        else assert(row.dnsmasq > 1 && Object.values(children).every(r => r.pid !== row.dnsmasq));
+      if (plan.services === "native") {
+        assert.equal(row.dnsmasq, 0);
+        assert.equal(row.provider, 0);
+      } else {
+        assert(row.dnsmasq > 1 && Object.values(children).every(r => r.pid !== row.dnsmasq));
+        assert(row.provider > 0, "missing dnsmasq PSS");
       }
       let total = 0;
       for (const name of expected) {
@@ -68,7 +74,7 @@ export async function snapshot(router, plan, disabled = false) {
         const spec = plan.roles[name];
         assert.equal(current.exe, spec.path);
         assert.equal(current.ppid, spec.parent ? children[spec.parent].pid : 0);
-        const uid = provider ? 0 : {dhcp:65532, dns:65533}[name] ?? 0;
+        const uid = name === "https" ? 65534 : spec.fixture ? {dhcp:65532, dns:65533}[name] : 0;
         assert.equal(current.uid, uid);
         assert.equal(current.gid, uid);
         assert.equal(current.nnp, name === "init" ? 0 : 1);
