@@ -1,7 +1,4 @@
 ///|
-extern "C" fn getpid() -> Int32 = "getpid"
-
-///|
 #borrow(name)
 extern "C" fn sethostname(name : Bytes, length : Int64) -> Int32 = "sethostname"
 
@@ -45,13 +42,10 @@ extern "C" fn read_fd(
 ) -> Int64 = "read"
 
 ///|
-extern "C" fn close_fd(fd : Int32) -> Int32 = "close"
-
-///|
 fn read_proc(path : Bytes, buf : FixedArray[Byte]) -> Int32 {
   let fd = open_readonly(path)
   guard fd >= 0 else { return -1 }
-  defer ignore(close_fd(fd))
+  defer ignore(@linux.close_fd(fd))
   read_fd(fd, buf, buf.length().to_uint64()).to_int()
 }
 
@@ -73,7 +67,7 @@ fn mount_table(initial~ : Bool) -> String raise {
     return ""
   } // ENOENT
   guard fd >= 0 else { fail("mount table errno=\{-fd}") }
-  defer ignore(close_fd(fd))
+  defer ignore(@linux.close_fd(fd))
   let buf = FixedArray::make(4096, b'\x00')
   let data : Array[Byte] = []
   for ;; {
@@ -95,17 +89,10 @@ fn mount_table(initial~ : Bool) -> String raise {
 extern "C" fn reap(status : FixedArray[Int32]) -> Int32 = "openlepus_reap"
 
 ///|
-// Linux x86-64 and ARM64 use two 64-bit longs for struct timespec.
-#borrow(ts)
-extern "C" fn clock_gettime(clock : Int32, ts : FixedArray[Int64]) -> Int32 = "clock_gettime"
-
-///|
 fn monotonic_ms() -> Int64 {
-  let ts : FixedArray[Int64] = [0L, 0L]
-  if clock_gettime(1, ts) != 0 {
-    halt("CLOCK_MONOTONIC unavailable")
+  @linux.Monotonic.milliseconds() catch {
+    _ => halt("CLOCK_MONOTONIC unavailable")
   }
-  ts[0] * 1000L + ts[1] / 1000000L
 }
 
 ///|

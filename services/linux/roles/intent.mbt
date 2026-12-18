@@ -26,15 +26,36 @@ extern "C" fn claim_sender() -> Bool = "lepus_claim_sender"
 extern "C" fn publisher() -> Int32 = "lepus_publisher"
 
 ///|
-extern "C" fn close(fd : Int32) -> Int32 = "close"
+// Linux x86-64 and ARM64 use 64-bit size_t and ssize_t. Both calls borrow
+// the three native words only until the nonblocking operation returns.
+#borrow(frame)
+extern "C" fn send(
+  fd : Int32,
+  frame : FixedArray[Int64],
+  size : UInt64,
+  flags : Int32,
+) -> Int64 = "send"
 
 ///|
 #borrow(frame)
-extern "C" fn send_frame(fd : Int32, frame : FixedArray[Int64]) -> Bool = "lepus_send_intent"
+extern "C" fn receive_packet(
+  fd : Int32,
+  frame : FixedArray[Int64],
+  capacity : UInt64,
+) -> Int64 = "lepus_receive_packet"
 
 ///|
-#borrow(frame)
-extern "C" fn read_frame(fd : Int32, frame : FixedArray[Int64]) -> Int32 = "lepus_receive_intent"
+const MSG_DONTWAIT = 0x40
+
+///|
+const MSG_NOSIGNAL = 0x4000
+
+///|
+fn send_frame(fd : Int32, frame : FixedArray[Int64]) -> Bool {
+  let size = frame.length().to_int64() * 8L
+  send(fd, frame, size.reinterpret_as_uint64(), MSG_DONTWAIT | MSG_NOSIGNAL) ==
+  size
+}
 
 ///|
 fn Intent::send(self : Intent, fd : Int32) -> Bool {
@@ -81,7 +102,7 @@ pub fn Inbox::sender(self : Inbox) -> Int32 {
 ///|
 pub fn Inbox::seal(self : Inbox) -> Unit {
   if self.writer >= 0 {
-    ignore(close(self.writer))
+    ignore(@linux.close_fd(self.writer))
     self.writer = -1
   }
 }
@@ -90,7 +111,7 @@ pub fn Inbox::seal(self : Inbox) -> Unit {
 pub fn Inbox::close(self : Inbox) -> Unit {
   self.seal()
   if self.reader >= 0 {
-    ignore(close(self.reader))
+    ignore(@linux.close_fd(self.reader))
     self.reader = -1
   }
 }
@@ -108,22 +129,17 @@ pub(all) enum Delivery {
 /// can be interpreted as a worker launch or as authority to retry.
 pub fn Inbox::receive(self : Inbox) -> Delivery {
   let frame : FixedArray[Int64] = [0L, 0L, 0L]
-  match read_frame(self.reader, frame) {
-    0 => Idle
-    1 => {
-      let role = match frame[0] {
-        1L => Role::Dhcp
-        2L => Role::Dns
-        _ => return Closed
-      }
-      guard frame[1] > 0L && frame[2] is (0L | 1L) else { return Closed }
-      Update({
-        role,
-        subnet: Lan,
-        generation: frame[1],
-        enabled: frame[2] == 1L,
-      })
-    }
-    _ => Closed
+  let capacity = frame.length().to_uint64() * 8UL
+  match receive_packet(self.reader, frame, capacity) {
+    -11L | -4L => return Idle // EAGAIN or EINTR
+    24L => ()
+    _ => return Closed
   }
+  let role = match frame[0] {
+    1L => Role::Dhcp
+    2L => Role::Dns
+    _ => return Closed
+  }
+  guard frame[1] > 0L && frame[2] is (0L | 1L) else { return Closed }
+  Update({ role, subnet: Lan, generation: frame[1], enabled: frame[2] == 1L, })
 }

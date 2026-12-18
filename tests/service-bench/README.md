@@ -33,7 +33,7 @@ node tests/service-bench/run.mjs plain control AB 60 20 1
 
 The arguments after the result name are boot order, idle seconds, confirmed trials per boot and vCPUs. Defaults are `ABBAAB 60 20 1`. Two vCPUs are available for exploratory controls only. The matrix rotates the starting profile over three rounds. The plain run checks the effect of the loop counter on A and B.
 
-[Preparation](prepare.sh) copies the current workspace inputs, including local edits, to a temporary directory. It patches the copied [cross build](../../tools/build.mbtx) to compile the observer against the pinned musl sysroot. Both modes append that observer. Only `counted` replaces `/network` to count completed waits in the existing controller loop. The original init runs as PID 1 in both modes.
+[Preparation](prepare.sh) copies the current workspace inputs, including local edits, to a temporary directory. The [cross build](../../tools/build.mbtx) compiles the probe and the shared [process sampler](../service-observer/proc.c) against the pinned musl sysroot with `arm64 probe`. The benchmark has no serial command handler. Both modes append that observer. Only `counted` replaces `/network` to count completed waits in the existing controller loop. The original init runs as PID 1 in both modes.
 
 The [driver](run.mjs) uses the same wired root within each mode and adds only the selected worker archives. Each boot gets a fresh snapshot of the same 24 MiB disk, an isolated WAN and a loopback-only HTTPS client. At every sample the [observer](probe.c) and [role checks](profiles.mjs) verify the PID files, executables, parents, effective roles, pool and process memory. A missing or duplicate worker, failed HTTPS request, incorrect active settings or missing rollback stops the run.
 
@@ -55,7 +55,7 @@ The [summary](summary.mjs) pools observations by profile and metric. Counts show
 
 ### Idle DNS comparison
 
-Prepare `counted` as above and install the [browser dependencies](../../docs/development.md#browser-checks). Use the same observer and driver on both revisions. The observer can start from the current wired health path or its earlier location at the root of `/run`. The controller and manager use only the path for their own image.
+Prepare `counted` as above and install the [browser dependencies](../../docs/development.md#browser-checks). Use the same observer and driver on both revisions. The probe waits for `/run/observations/wired-health` before sampling.
 
 ```sh
 node tests/service-bench/run.mjs counted unattended BDEDEBEBD 60 20 1

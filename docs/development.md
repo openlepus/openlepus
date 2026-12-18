@@ -120,7 +120,8 @@ The preparation job restores or builds the kernel, shared programs and pages onc
 | --- | --- |
 | `network` | Guest restarts, wired and radio management, network trials and [startup measurements](testing.md#router-startup) |
 | `bpi-r3` | Boot a microSD image and verify offline management and wired services in the [MT7986 system emulator](testing.md#build-the-bpi-r3-emulator) |
-| `services`, `dhcp`, `dns` | Repeat the [LAN service cases](testing.md#compare-lan-roles) across the DHCP and DNS providers on the same shared Linux programs |
+| `native` | Boot the standalone wired image without dnsmasq. Exercise both OpenLepus services together in the LAN lab, including address reservations, trial rollback and recovery. |
+| `services`, `reference-dhcp`, `reference-dns` | Run the [isolated comparisons](testing.md#compare-lan-roles) with combined or split dnsmasq, then with one OpenLepus worker at a time. Each guest starts fresh. |
 | `layouts`, `supervision` | Build the [Linux launch controls](testing.md#compare-linux-service-layouts) and compare process isolation, trial rollback and WAN callbacks with combined dnsmasq |
 | `efi` | Pre-boot HTTP bounds, EFI startup, signed updates, rollback and recovery slot R. Manual runs and pull requests affecting this path run the extended suite. Other runs include the HTTP probe and EFI startup in `network`. |
 | `boot` | U-Boot startup and media selection, embedded diagnostics, standard updates, rollback and reset |
@@ -155,13 +156,13 @@ For a host task with several steps, use a standalone `.mbtx` script and [Moonsh 
 
 | Task | Script | Operations |
 | --- | --- | --- |
-| Prepare dependencies and build ARM64 programs | [build.mbtx](../tools/build.mbtx) | `root`, `fetch`, `qemu`, `qemu bpi-r3`, `kernel`, `kernel bpi-r3`, `arm64`, `arm64 device`, `board-check` |
+| Prepare dependencies and build ARM64 programs | [build.mbtx](../tools/build.mbtx) | `root`, `fetch`, `qemu`, `qemu bpi-r3`, `kernel`, `kernel bpi-r3`, `arm64`, `arm64 device`, `arm64 layouts`, `arm64 probe`, `board-check` |
 | Build and test firmware | [firmware.mbtx](../tools/firmware.mbtx) | `loader`, `rescue`, `payload`, `http`, `dns` |
 | Prepare disposable guests and updates | [image.mbtx](../tools/image.mbtx) | `device`, `bpi-r3`, `lab`, `factory`, `update`, `identity`, `provision`, `sign` |
 | Run guests and tests | [run.mbtx](../tools/run.mbtx) | `demo`, `guest`, `wired`, `test`, `probe`, [`coverage`](#moonbit-coverage) |
-| Exercise LepusFS | [lepusfs.mbtx](../tools/lepusfs.mbtx) | Serial test by default, `pack`, `check`, `fixtures`, `disk` |
+| Exercise LepusFS | [lepusfs.mbtx](../tools/lepusfs.mbtx) | `pack`, [`disk`](testing.md#lepusfs-disk-and-root-boot) |
 
-Pass `--help` after `--` to see the subcommands. Select the same SDK in `MOON_HOME` and `PATH` for `build.mbtx -- arm64`. The [compiler driver](../tools/driver.mbtx) runs as a native executable. The [independent checker](../tools/check-lepusfs.mbtx) reads images without sharing the writer's format implementation.
+Pass `--help` after `--` to see the subcommands. Select the same SDK in `MOON_HOME` and `PATH` for `build.mbtx -- arm64`. The [compiler driver](../tools/driver.mbtx) runs as a native executable.
 
 Build the plan in a `pipeline` function. A helper such as [`report`](../tools/run.mbtx) captures its inputs and returns an `async () -> Unit` closure. Use `let Step(write) = sh.stage("Report coverage")[report(sh, build, output)]` to name the step and defer reading the traces until the tests finish. Use `@sh.task(name, work)` to turn a closure directly into a plan. Compose steps with `+` for prerequisites and `&` for independent work. Submit the resulting plan once at the entry point.
 
@@ -181,7 +182,7 @@ moon run tools/run.mbtx -- --mermaid test --compare
 moon run tools/lepusfs.mbtx -- --mermaid disk
 ```
 
-A preview shows groups and hides interpolated arguments. The graph shows the dependencies of the same plan used for execution. In `layouts`, the observer and cross compiler both depend on the same sysroot and [native compiler drivers](../tools/driver.mbtx). Each shared step runs once. The observer can start while Core is still building. The guest plan waits for the dashboard and stripped programs before rendering pages. Use `refresh()` for a distinct invocation, as in the checksum checks before and after a system trial.
+A preview shows groups and hides interpolated arguments. The graph shows the dependencies of the same plan used for execution. In `layouts`, the observer and cross compiler both depend on the same sysroot and [native compiler drivers](../tools/driver.mbtx). Each shared step runs once. The independent observation module can build while the service compiler prepares its adapted copy of Core. The guest plan waits for the dashboard and stripped programs before rendering pages. Use `refresh()` for a distinct invocation, as in the checksum checks before and after a system trial.
 
 Build and firmware plans default to `JOBS` or four workers. Image plans default to four workers and the other plans to two. Subprocesses may run their own workers. The build tool verifies cached bytes and stages each download beside its destination. Downloads can overlap. Extraction into a shared directory follows manifest order. Keep private images, setup cards and keys together until the whole build can be published. Give concurrent builds separate output directories so that only one process publishes a given set of images.
 
@@ -191,7 +192,7 @@ Use strings and arrays for interpolated arguments and keep secrets out of stage 
 
 The [workspace](../moon.work) selects six modules. LLVM and Wasm-GC share the model. A target-specific build skips modules that do not support that target. The firmware builds its own workspaces as described in [Firmware](firmware.md).
 
-The [LepusFS writer tests](testing.md#lepusfs-disk-and-root-boot) need `getfattr` and `xz`. On Ubuntu, install `attr` and `xz-utils`.
+The [LepusFS writer test](testing.md#lepusfs-disk-and-root-boot) needs `getfattr` and `xz`. On Ubuntu, install `attr` and `xz-utils`.
 
 ```sh
 moon fmt --check
@@ -202,7 +203,7 @@ done
 build_dir=$(moon run tools/build.mbtx -- root)
 moon check --target llvm,wasm-gc --deny-warn --target-dir "$build_dir"
 moon test apps/manager/internal/artifacts --release --deny-warn --target-dir "$build_dir"
-for tool in tools/{build,firmware,image,lepusfs,run,check-lepusfs}.mbtx; do
+for tool in tools/{build,firmware,image,lepusfs,run}.mbtx; do
   moon test "$tool" --deny-warn
 done
 moon run tools/run.mbtx -- coverage

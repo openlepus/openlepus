@@ -291,7 +291,6 @@ fn protocol(
     )
   }
   p.adapter("runtime")
-  p.adapter("bytes")
   let app = out + "/probe.efi"
   let disk = out + "/esp.img"
   let drive = "if=none,id=esp,file=\{disk},format=raw,readonly=on"
@@ -498,7 +497,15 @@ fn Payload::server(
   let lwip = out + "/lwip/src"
   let network = ["-Iplatform/efi/port", "-I" + lwip + "/include"]
   for name in adapters {
-    self.adapter(name, extra=network)
+    if name is ("probe" | "metrics") {
+      self.source(
+        "tests/rescue/\{name}.c",
+        name,
+        extra=[..network, "-Iplatform/efi/rescue"],
+      )
+    } else {
+      self.adapter(name, extra=network)
+    }
   }
   let core = [
     "init", "def", "inet_chksum", "ip", "mem", "memp", "netif", "pbuf", "stats",
@@ -538,9 +545,8 @@ fn payload(build : String, out : String, profile : Profile) -> Plan raise {
   if !media {
     steps.push(p.server(build, profile))
   }
-  for name in ["runtime", "bytes", "media"] {
-    p.adapter(name)
-  }
+  p.adapter("runtime")
+  p.adapter("media")
   let output = out + "/u-boot/cmd/rescue-snp.efi"
   if media {
     steps.push(p.build("media-test", "media_test", output))
@@ -868,6 +874,21 @@ async test "Build U-Boot only after configuration and all EFI objects are ready"
       assert_true(graph.find("Enable ARMv8 SHA-256")[0].requires(link))
     } else {
       assert_true(graph.find("Enable ARMv8 SHA-256").is_empty())
+    }
+  }
+}
+
+///|
+async test "Web Rescue links each test adapter only when requested" {
+  for flags in [[], ["PROBE"], ["METRICS"], ["PROBE", "METRICS"]] {
+    let graph = payload("<build>", "<stage>", { target: "rescue", flags, }).inspect()
+    let link = graph.find("Link EFI application")[0]
+    for flag in ["PROBE", "METRICS"] {
+      let steps = graph.find("Compile " + flag.to_lower())
+      assert_eq(steps.length(), if flags.contains(flag) { 1 } else { 0 })
+      for step in steps {
+        assert_true(link.requires(step))
+      }
     }
   }
 }

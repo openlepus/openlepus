@@ -8,13 +8,50 @@ pub(all) enum FileSystem {
 
 ///|
 #borrow(source, target, kind)
-extern "C" fn mount(
+extern "C" fn mount_once(
   source : Bytes,
   target : Bytes,
   kind : Bytes,
-  ext4 : Bool,
-  restricted : Bool,
+  flags : UInt64,
 ) -> Int32 = "openlepus_mount"
+
+///|
+// Linux mount flags and errno values shared by x86-64 and ARM64.
+const MS_RDONLY = 1UL
+
+///|
+const MS_NOSUID = 2UL
+
+///|
+const MS_NODEV = 4UL
+
+///|
+const MS_NOEXEC = 8UL
+
+///|
+const MS_NOATIME = 1024UL
+
+///|
+const EACCES = 13
+
+///|
+const EROFS = 30
+
+///|
+/// Only ext4 may retry read-only. Preserve all restrictions on that attempt.
+fn FileSystem::mount(self : FileSystem, attempt : (UInt64) -> Int32) -> Int32 {
+  let flags = match self {
+    Devtmpfs | Proc | Sysfs => MS_NOSUID
+    Ext4(_, restricted=false) => 0UL
+    Ext4(_, restricted=true) => MS_NOSUID | MS_NODEV | MS_NOEXEC | MS_NOATIME
+  }
+  let err = attempt(flags)
+  if self is Ext4(_, ..) && err is (EROFS | EACCES) {
+    attempt(flags | MS_RDONLY)
+  } else {
+    err
+  }
+}
 
 ///|
 fn FileSystem::names(self : FileSystem) -> (String, String) {
@@ -73,12 +110,9 @@ pub fn FileSystem::ensure(
   guard !source.contains("\u0000") && !target.contains("\u0000") else {
     fail("invalid mount path")
   }
-  let err = mount(
-    @utf8.encode(source + "\u0000"),
-    @utf8.encode(target + "\u0000"),
-    @utf8.encode(kind + "\u0000"),
-    self is Ext4(_, ..),
-    self is Ext4(_, restricted=true),
-  )
+  let device = @utf8.encode(source + "\u0000")
+  let path = @utf8.encode(target + "\u0000")
+  let fs = @utf8.encode(kind + "\u0000")
+  let err = self.mount(flags => mount_once(device, path, fs, flags))
   guard err == 0 else { fail("mount \{target} errno=\{err}") }
 }

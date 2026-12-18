@@ -1,6 +1,7 @@
 // Freestanding Native runtime adapter. Firmware owns the heap until
 // ResetSystem. Account for requested payload bytes, excluding bookkeeping and
 // EFI overhead.
+#include "moonbit.h"
 #include <efi.h>
 #define HEAP_LIMIT (64 * 1024)
 static EFI_SYSTEM_TABLE *st;
@@ -104,12 +105,12 @@ EFI_STATUS efi_main(EFI_HANDLE h, EFI_SYSTEM_TABLE *t) {
   return EFI_SUCCESS;
 #endif
 }
-int hash_random_length(unsigned char *);
-int moonbit_rt_get_random(unsigned char *p) {
+
+int moonbit_rt_get_random(moonbit_bytes_t p) {
   EFI_GUID id = EFI_RNG_PROTOCOL_GUID;
   EFI_RNG_PROTOCOL *r = 0;
   if (st->BootServices->LocateProtocol(&id, 0, (void **)&r) ||
-      r->GetRNG(r, 0, hash_random_length(p), p))
+      r->GetRNG(r, 0, Moonbit_array_length(p), p))
     moonbit_panic();
   return 0;
 }

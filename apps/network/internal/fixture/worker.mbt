@@ -1,8 +1,20 @@
 ///|
-// Name the current thread directly. A deferred filesystem write can run
-// outside the main thread, and procfs ownership can change on a UID drop.
+// pthread_t is one native word on the Linux host and ARM64 musl guest.
+// Only pass it back to libc on this thread before the next suspension.
+#external
+priv type Thread
+
+///|
+extern "C" fn current_thread() -> Thread = "pthread_self"
+
+///|
 #borrow(name)
-extern "C" fn set_name(name : Bytes) -> Int32 = "openlepus_fixture_name"
+extern "C" fn name_thread(thread : Thread, name : Bytes) -> Int32 = "pthread_setname_np"
+
+///|
+fn set_name(name : Bytes) -> Int32 {
+  name_thread(current_thread(), name)
+}
 
 ///|
 /// A decimal UInt32 fits in Linux's 15-byte task name, even after "dhcp-".

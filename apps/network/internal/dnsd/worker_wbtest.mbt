@@ -184,7 +184,7 @@ async test "a changed LAN address cannot claim the PID path until its owner exit
     defer previous.close()
     first.publish_pid()
     assert_eq(previous.read_all(), b"42")
-    assert_eq(@fs.read_text(first.pidfile), getpid().to_string())
+    assert_eq(@fs.read_text(first.pidfile), @linux.process_id().to_string())
     assert_false(@fs.exists(first.pidfile + ".tmp"))
     try next.claim() catch {
       _ => ()

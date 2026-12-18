@@ -292,7 +292,6 @@ fn filogic(
 enum Kernel {
   Router
   BpiR3
-  LepusFS
   LepusFSDisk
 }
 
@@ -361,7 +360,6 @@ fn kernel(
     (match mode {
       Router => "/kernel"
       BpiR3 => "/bpi-r3/kernel"
-      LepusFS => "/lepusfs/kernel"
       LepusFSDisk => "/lepusfs-disk/kernel"
     })
   let src = tree + "/" + linux
@@ -405,32 +403,23 @@ fn kernel(
   } else {
     base_config
   }
-  if mode is (LepusFS | LepusFSDisk) {
+  if mode is LepusFSDisk {
     let adapter = "platform/linux/lepusfs"
     let dst = src + "/lepusfs"
     let Step(create) = sh.stage("Prepare LepusFS") <+ "mkdir -p -- \{dst}"
     let Step(rules) = sh.stage("Copy LepusFS build rules") <+
       "cp \{adapter}/Kbuild \{dst}/"
-    let driver = if mode is LepusFSDisk {
-      let Step(header) = sh.stage("Copy disk header") <+
-        "cp \{adapter}/disk.h \{dst}/"
-      let Step(disk) = sh.stage("Copy disk driver") <+
-        "cp \{adapter}/disk.c \{dst}/vfs.c"
-      let extend_config = task("Extend disk configuration", () => {
-        @fs.write_text(
-          config,
-          @fs.read_text(base_config) + @fs.read_text(adapter + "/disk.config"),
-        )
-      })
-      header + disk + extend_config
-    } else {
-      let Step(vfs) = sh.stage("Copy LepusFS driver") <+
-        "cp \{adapter}/vfs.c \{dst}/"
-      vfs
-    }
+    let Step(driver) = sh.stage("Copy disk driver") <+
+      "cp \{adapter}/disk.c \{adapter}/disk.h \{dst}/"
+    let extend_config = task("Extend disk configuration", () => {
+      @fs.write_text(
+        config,
+        @fs.read_text(base_config) + @fs.read_text(adapter + "/disk.config"),
+      )
+    })
     let Step(reader) = sh.stage("Install reader") <+
       "cp \{tree}/../core.o \{dst}/core.o_shipped"
-    prepare.append([create, rules, driver, reader])
+    prepare.append([create, rules, driver, extend_config, reader])
     args.push("ARCH_DRIVERS=lepusfs/")
   }
   let Step(configure) = sh.stage("Configure Linux") <+
@@ -456,7 +445,7 @@ enum Mode {
   Guest
   Device
   Layouts
-  LepusFS
+  Probe
   LepusFSDisk
 }
 
@@ -567,32 +556,22 @@ fn sysroot(root : String) -> Plan raise {
 }
 
 ///|
-fn lepusfs(cc : @sh.Context, driver : String, disk~ : Bool) -> Plan raise {
+/// The standalone test programs have no product imports or WebSocket dependencies.
+fn test_program(
+  cc : @sh.Context,
+  tc : Toolchain,
+  source : String,
+  name : String,
+  out : String,
+) -> Plan raise {
   let sh = @sh.context()
-  let (out, programs) = if disk {
-    (build_dir + "/lepusfs-disk", [("disk", "init"), ("payload", "payload")])
-  } else {
-    (build_dir + "/lepusfs", [("init", "init")])
-  }
-  let create : Plan = sh["Create LepusFS directory"] <+ "mkdir -p -- \{out}"
-  let steps : Array[Plan] = []
-  for (source, file) in programs {
-    steps.push(
-      @sh.step(
-        "Compile LepusFS " + source,
-        cc.command(driver, [
-          "-Wall",
-          "-Wextra",
-          "-Werror",
-          "-Os",
-          "tests/lepusfs/\{source}.c",
-          "-o",
-          "\{out}/\{file}",
-        ]),
-      ),
-    )
-  }
-  create + @sh.par(steps)
+  let compiler = cc.env({ "MOON_CC": tc.cc, "MOONC_OVERRIDE": tc.compiler })
+  let target = out + "/build-" + name
+  let Step(build) = compiler.stage("Compile " + name) <+
+    "moon -C tests/\{source} build --release --deny-warn --target-dir \{target}"
+  let Step(strip) = sh.stage("Strip " + name) <+
+    "llvm-strip -o \{out}/\{name} \{target}/llvm/release/build/\{name}.exe"
+  build + strip
 }
 
 ///|
@@ -656,8 +635,25 @@ fn arm64(
   let setup = sysroot(root) & drivers
   let out = build_dir + "/aarch64"
   let programs = match mode {
-    LepusFS | LepusFSDisk =>
-      return setup + lepusfs(cc, tc.cc, disk=mode is LepusFSDisk)
+    Probe =>
+      return setup +
+        @sh.step(
+          "Compile service probe",
+          cc.command(tc.cc, [
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-Os",
+            "-s",
+            "tests/service-bench/probe.c",
+            "tests/service-observer/proc.c",
+            "-o",
+            build_dir + "/x3",
+          ]),
+        )
+    LepusFSDisk =>
+      return setup +
+        test_program(cc, tc, "lepusfs", "init", build_dir + "/lepusfs-disk")
     Fixture => [("manager/fixture", "fixture", "router")]
     Guest | Device => {
       let wired = [
@@ -687,25 +683,7 @@ fn arm64(
   }
   let (out, extra) : (String, Plan) = if mode is Layouts {
     let dir = out + "/layouts"
-    (
-      dir,
-      setup +
-      @sh.seq([
-        sh["Create layouts directory"] <+ "mkdir -p -- \{dir}",
-        @sh.step(
-          "Compile service observer",
-          cc.command(tc.cc, [
-            "-Wall",
-            "-Wextra",
-            "-Werror",
-            "-Os",
-            "tests/service-layouts/observer.c",
-            "-o",
-            "\{dir}/observer",
-          ]),
-        ),
-      ]),
-    )
+    (dir, setup + test_program(cc, tc, "service-observer", "observer", dir))
   } else {
     let (label, flags) = if mode is (Guest | Device) {
       ("Build release dashboard", ["--release"])
@@ -726,7 +704,7 @@ fn arm64(
     "moon -C \{tc.temp}/lib/core bundle --target llvm"
   let core = prepare + bundle
   // The observer and the cross build share one sysroot and one driver install.
-  // Only the cross build needs Core. Page rendering waits for both outputs.
+  // Only the services need the adapted Core. Page rendering waits for both outputs.
   let build = extra & ((setup & core) + cross(tc, cc, out, programs))
   if mode is (Guest | Device) {
     let Step(render) = sh.stage("Render guest pages") <+
@@ -979,9 +957,9 @@ let usage : String =
   #|  fetch PATH SHA256 URL ...     Verify and cache downloads
   #|  qemu                          Install the pinned emulator
   #|  qemu bpi-r3                   Build a separate MT7986 system emulator
-  #|  kernel [--lepusfs|--lepusfs-disk]
+  #|  kernel [--lepusfs-disk]
   #|  kernel bpi-r3                 Build the BPI-R3 Image and SD device tree
-  #|  arm64 [guest|device|layouts|lepusfs|lepusfs-disk]
+  #|  arm64 [guest|device|layouts|probe|lepusfs-disk]
   #|  board-check                   Inspect device trees from the kernel sources
 
 ///|
@@ -1017,7 +995,6 @@ async fn pipeline(
       submit(qemu(sh, build_dir + "/qemu", @fs.read_lines("tools/qemu.sha256")))
     ["kernel"] => submit(kernel(sh, build_dir, Router, limit))
     ["kernel", "bpi-r3"] => submit(kernel(sh, build_dir, BpiR3, limit))
-    ["kernel", "--lepusfs"] => submit(kernel(sh, build_dir, LepusFS, limit))
     ["kernel", "--lepusfs-disk"] =>
       submit(kernel(sh, build_dir, LepusFSDisk, limit))
     ["arm64", .. target] => {
@@ -1026,7 +1003,7 @@ async fn pipeline(
         ["guest"] => Guest
         ["device"] => Device
         ["layouts"] => Layouts
-        ["lepusfs"] => LepusFS
+        ["probe"] => Probe
         ["lepusfs-disk"] => LepusFSDisk
         _ => fail(usage)
       }
@@ -1190,28 +1167,25 @@ async test "independent downloads precede ordered extraction and configuration" 
       ),
     )
     assert_true(r3.find("Install and verify QEMU launcher").is_empty())
-    for mode in [Router, LepusFS, LepusFSDisk] {
+    for mode in [Router, LepusFSDisk] {
       let view = kernel(sh, "private-build", mode, 2).inspect()
       let build = view.find("Build ARM64 image")[0]
       assert_true(build.requires(view.find("Check required options")[0]))
       assert_true(build.requires(view.find("Verify source 2")[0]))
       assert_true(view.find("Build BPI-R3 SD overlay and base tree").is_empty())
-      assert_eq(
-        view.find("Copy disk driver").length(),
-        if mode is LepusFSDisk {
-          1
-        } else {
-          0
-        },
-      )
-      assert_eq(
-        view.find("Install reader").length(),
-        if mode is Router {
-          0
-        } else {
-          1
-        },
-      )
+      for
+        step in [
+          "Copy disk driver", "Install reader", "Extend disk configuration",
+        ] {
+        assert_eq(
+          view.find(step).length(),
+          if mode is LepusFSDisk {
+            1
+          } else {
+            0
+          },
+        )
+      }
     }
   })
 }
@@ -1282,9 +1256,9 @@ async test "preview preserves sysroot order and target-specific build steps" {
         "Build release dashboard", "Cross compile", "Strip lepus-dns", "Render guest pages",
       ],
     ),
-    (Layouts, ["Compile service observer", "Cross compile", "Strip manager"]),
-    (LepusFS, ["Compile LepusFS init"]),
-    (LepusFSDisk, ["Compile LepusFS disk", "Compile LepusFS payload"]),
+    (Layouts, ["Compile observer", "Cross compile", "Strip manager"]),
+    (LepusFSDisk, ["Compile init", "Strip init"]),
+    (Probe, ["Compile service probe"]),
   ]
   for (mode, steps) in targets {
     let plan = arm64(mode).preview()
@@ -1314,7 +1288,7 @@ async test "preview preserves sysroot order and target-specific build steps" {
 ///|
 async test "the layout observer and compiler share setup and have separate prerequisites" {
   let view = arm64(Layouts).inspect()
-  let observer = view.find("Compile service observer")[0]
+  let observer = view.find("Compile observer")[0]
   let compiler = view.find("Cross compile")[0]
   for
     label in [
@@ -1330,6 +1304,7 @@ async test "the layout observer and compiler share setup and have separate prere
   assert_true(view.find("Unpack musl")[0].requires(verify))
   assert_false(verify.requires(view.find("Verify source 1")[0]))
   assert_false(observer.requires(view.find("Bundle Core")[0]))
+  assert_true(view.find("Strip observer")[0].requires(observer))
   assert_true(compiler.requires(view.find("Bundle Core")[0]))
   assert_false(compiler.requires(observer))
   assert_true(

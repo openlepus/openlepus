@@ -1,7 +1,4 @@
 ///|
-extern "C" fn getpid() -> Int32 = "getpid"
-
-///|
 priv struct Config {
   pidfile : String
   listen : @socket.Addr
@@ -131,7 +128,7 @@ async fn Config::claim(self : Config) -> @fs.File {
 ///|
 async fn Config::publish_pid(self : Config) -> Unit {
   let stage = self.pidfile + ".tmp"
-  @fs.write_text(stage, getpid().to_string(), permission=0o600)
+  @fs.write_text(stage, @linux.process_id().to_string(), permission=0o600)
   @fs.rename(stage, self.pidfile)
 }
 

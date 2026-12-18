@@ -7,9 +7,6 @@ fn c_string(value : String) -> Bytes {
 extern "C" fn parent_pid() -> Int32 = "getppid"
 
 ///|
-extern "C" fn process_id() -> Int32 = "getpid"
-
-///|
 #borrow(buf)
 extern "C" fn read_layout(buf : FixedArray[Byte], size : Int32) -> Int32 = "lepus_role_layout"
 

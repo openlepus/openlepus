@@ -51,7 +51,7 @@ async fn observe(link : UInt32, check : @dhcp.AddressCheck) -> @dhcp.Evidence {
   }
   let fd = socket(AF_PACKET, SOCK_RAW | SOCK_NONBLOCK | SOCK_CLOEXEC, 0)
   guard fd >= 0 else { return Inconclusive }
-  defer ignore(close(fd))
+  defer ignore(@linux.close_fd(fd))
   let name = FixedArray::make(20, b'\x00')
   let size : FixedArray[UInt32] = [20U]
   guard bind_packet(fd, peer, 20U) == 0 &&

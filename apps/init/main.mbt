@@ -1,5 +1,5 @@
 ///|
-fn halt(message : String) -> Unit {
+fn[T] halt(message : String) -> T {
   // Returning from PID 1 would panic the kernel.
   println("init: fatal \{message}")
   for ;; {
@@ -43,7 +43,7 @@ fn lab_switch(path : Bytes, name : StringView) -> Bool {
   let tmp = b"/run/lab-switch.tmp\x00"
   let fd = create_file(tmp, 0o600)
   guard fd >= 0 else { return false }
-  defer ignore(close_fd(fd))
+  defer ignore(@linux.close_fd(fd))
   let bytes = @utf8.encode(name)
   let n = bytes.length().to_int64()
   write_file(fd, bytes, n) == n && rename_file(tmp, path) == 0
@@ -344,7 +344,7 @@ fn supervise(boot : Boot, workers? : Workers) -> Unit {
 
 ///|
 fn start(boot : Boot?, workers? : Workers) -> Unit {
-  guard getpid() == 1 else {
+  guard @linux.process_id() == 1 else {
     println("init: requires PID 1")
     @env.exit(1)
   }

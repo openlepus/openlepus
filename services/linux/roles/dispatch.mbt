@@ -165,7 +165,7 @@ fn admit(layout : Layout, entry : Entry, provider~ : Bool) -> Bool {
   guard parent >= 1 &&
     restricted_root() &&
     matches_image(1, b"/init\x00") &&
-    matches_image(process_id(), c_string(executable)) &&
+    matches_image(@linux.process_id(), c_string(executable)) &&
     matches_image(parent, c_string(launcher)) else {
     return false
   }

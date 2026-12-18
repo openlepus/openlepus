@@ -67,7 +67,9 @@ The [page builder](../apps/manager/build_pages/) renders [typed HTML, CSS and SV
 
 The browser loads its local Wasm-GC application through a small [JavaScript bridge](../apps/dashboard/public/bridge.js). The [Rescue page builder](../apps/manager/rescue_pages/) renders recovery pages ahead of time so the firmware can serve them from memory.
 
-Keep startup policy, [slot selection](../platform/efi/loader/boot.mbt), [installation order](../apps/rescue/installer/install.mbt) and update validation in MoonBit. Use C for [Linux process and signal handling](../apps/init/linux.c), [UEFI services](../platform/efi/loader/platform.c), [lwIP callbacks](../platform/efi/rescue/network.c) and U-Boot integration. Keep memory ownership and bounds checks at the interface that accesses the raw buffer or device.
+Keep [mount policy](../services/linux/mount.mbt), [request and event deadlines](../libs/model/rescue/timing.mbt), [slot selection](../platform/efi/loader/boot.mbt), [installation order](../apps/rescue/installer/install.mbt) and update validation in MoonBit. Prefer the standard library, then an existing package that meets the target's constraints. Share direct libc bindings for stable scalar or borrowed-buffer interfaces, including the [Linux clocks](../services/linux/clock.mbt).
+
+Use a small C adapter when the platform needs native layouts, callbacks, immediate error capture or special execution rules. Examples include [Linux process and signal handling](../apps/init/linux.c), [UEFI services](../platform/efi/loader/platform.c), [lwIP callbacks](../platform/efi/rescue/network.c) and U-Boot integration. Keep memory ownership and bounds checks at the interface that accesses the raw buffer or device. Verify the affected images and compare their size before replacing an adapter.
 
 ### Linux process ownership
 
@@ -122,11 +124,11 @@ The controller keeps confirmed settings on a separate filesystem. The manager pa
 
 ## System storage
 
-[LepusFS](lepusfs.md) is a read-only filesystem for the [isolated ARM64 experiment](testing.md#lepusfs-disk-and-root-boot). A MoonBit host tool packs files in independent blocks. Inside Linux, MoonBit validates the index, resolves names and maps file offsets to groups. A Linux adapter handles block reads, XZ decoding and the page cache. The test kernel can boot a LepusFS or SquashFS root directly. Current router firmware still boots an initramfs.
+[LepusFS](lepusfs.md) is an optional [ARM64 filesystem experiment](testing.md#lepusfs-disk-and-root-boot). A dedicated kernel mounts a read-only virtio root and starts a [minimal PID 1](../tests/lepusfs/main.mbt) directly from it. This guest has no network or router services.
 
 ### Mounts and writes
 
-The Linux router currently boots from a writable initramfs. The [wired root experiment](lepusfs.md#wired-root-smoke-test) also needs writable locations when the system tree is read-only.
+The Linux router boots from a writable initramfs. The following mounts and files belong to the router images.
 
 | Owner | Location | Lifetime and recovery |
 | --- | --- | --- |

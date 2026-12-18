@@ -476,9 +476,6 @@ test "a WAN callback can never select a service or serve as a lab callback" {
 }
 
 ///|
-extern "C" fn close_lock(fd : Int32) -> Int32 = "close"
-
-///|
 async test "independent opens cannot claim a second owner until the previous descriptor closes" {
   let root = @fs.tmpdir(prefix="lepus-roles")
   defer @fs.remove(root, recursive=true)
@@ -489,10 +486,10 @@ async test "independent opens cannot claim a second owner until the previous des
   assert_true(second < 0)
   let other = acquire(c_string(root + "/manager.lock"))
   guard other >= 0 else { fail("other lock failed") }
-  defer ignore(close_lock(other))
-  assert_eq(close_lock(first), 0)
+  defer ignore(@linux.close_fd(other))
+  assert_eq(@linux.close_fd(first), 0)
   let replacement = acquire(owner)
   guard replacement >= 0 else { fail("takeover failed") }
-  defer ignore(close_lock(replacement))
+  defer ignore(@linux.close_fd(replacement))
   assert_true(acquire(owner) < 0)
 }

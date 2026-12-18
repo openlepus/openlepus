@@ -3,7 +3,6 @@
 #include <fcntl.h>
 #include <grp.h>
 #include <signal.h>
-#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/file.h>
@@ -140,17 +139,8 @@ int lepus_claim_sender(void) {
 
 int lepus_publisher(void) { return publisher; }
 
-// Exactly one fixed-size packet per call. Never wait on a full queue or an
-// idle controller. EOF, a bad frame and an empty live queue are distinct.
-int lepus_send_intent(int fd, const int64_t *frame) {
-  size_t len = 3 * sizeof *frame;
-  return send(fd, frame, len, MSG_DONTWAIT | MSG_NOSIGNAL) == (ssize_t)len;
-}
-
-int lepus_receive_intent(int fd, int64_t *frame) {
-  size_t len = 3 * sizeof *frame;
-  ssize_t n = recv(fd, frame, len, MSG_DONTWAIT | MSG_TRUNC);
-  if (n < 0 && (errno == EAGAIN || errno == EINTR))
-    return 0;
-  return n == (ssize_t)len ? 1 : -1;
+// Preserve errno for PID 1 and return the full length of a truncated packet.
+ssize_t lepus_receive_packet(int fd, void *buffer, size_t capacity) {
+  ssize_t n = recv(fd, buffer, capacity, MSG_DONTWAIT | MSG_TRUNC);
+  return n < 0 ? -errno : n;
 }

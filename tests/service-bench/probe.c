@@ -3,8 +3,6 @@
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <dirent.h>
-#include <errno.h>
-#include <fcntl.h>
 #include <poll.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -12,38 +10,12 @@
 #include <string.h>
 #include <sys/inotify.h>
 #include <sys/stat.h>
-#include <time.h>
 #include <unistd.h>
-
-static long now(void) {
-  struct timespec t;
-  clock_gettime(CLOCK_BOOTTIME, &t);
-  return t.tv_sec * 1000000L + t.tv_nsec / 1000;
-}
+#include "../service-observer/proc.h"
 
 static void die(const char *reason) {
   dprintf(1, "X3 error %s\n", reason);
   _exit(2);
-}
-
-static int load(const char *path, char *buf, size_t cap) {
-  int fd = open(path, O_RDONLY | O_CLOEXEC);
-  if (fd < 0) return -1;
-  int n = read(fd, buf, cap - 1);
-  close(fd);
-  if (n >= 0) buf[n] = 0;
-  return n;
-}
-
-static long field(const char *s, const char *key) {
-  const char *p = strstr(s, key);
-  return p ? strtol(p + strlen(key), NULL, 10) : -1;
-}
-
-static int proc(int pid, const char *key, char *buf, size_t size) {
-  char path[96];
-  snprintf(path, sizeof path, "/proc/%d/%s", pid, key);
-  return load(path, buf, size);
 }
 
 // Synthetic LAN only. Verify a fresh TXT reply, independently of process state.
@@ -51,7 +23,7 @@ static long txt(void) {
   static const unsigned char question[] = "\x05ready\x09openlepus\x04test\0\0\x10\0\1";
   static const unsigned char answer[] = "\xc0\x0c\0\x10\0\1\0\0\0\0\0\6\5wired";
   unsigned char q[12 + sizeof question - 1] = {0}, r[512];
-  uint16_t id = htons((uint16_t)now());
+  uint16_t id = htons((uint16_t)boot_us());
   memcpy(q, &id, 2);
   q[5] = 1;
   memcpy(q + 12, question, sizeof question - 1);
@@ -62,7 +34,7 @@ static long txt(void) {
   struct pollfd p = {.fd = fd, .events = POLLIN};
   if (send(fd, q, sizeof q, 0) != sizeof q || poll(&p, 1, 500) != 1) die("TXT timeout");
   int n = recv(fd, r, sizeof r, MSG_DONTWAIT);
-  long t = now();
+  long t = boot_us();
   close(fd);
   if (n != (int)(sizeof q + sizeof answer - 1)) die("TXT size");
   q[2] = 0x84;
@@ -71,17 +43,6 @@ static long txt(void) {
   if (r[3] || memcmp(q, r, sizeof q) || memcmp(answer, r + sizeof q, sizeof answer - 1))
     die("TXT mismatch");
   return t;
-}
-
-// Combined dnsmasq owns the DNS pidfile alone. A malformed file is never absent.
-static int pidfile(const char *path) {
-  char buf[32], *end;
-  int n = load(path, buf, sizeof buf);
-  if (n < 0 && errno == ENOENT) return 0;
-  if (n < 1 || n > 10 || buf[0] < '1' || buf[0] > '9') die("pidfile");
-  long pid = strtol(buf, &end, 10);
-  if (pid <= 1 || pid > INT32_MAX || end + (*end == '\n') != buf + n) die("pidfile content");
-  return (int)pid;
 }
 
 // These are the standalone device commands, including argv[0] and the last NUL.
@@ -100,9 +61,10 @@ static int native_dhcp(const char *buf, int len) {
 static void snapshot(int seq) {
   char buf[8192], path[128], exe[192];
   if (load("/proc/meminfo", buf, sizeof buf) < 0) die("meminfo");
-  dprintf(1, "X3 mem %d %ld %ld %ld %ld\n", seq, now(), field(buf, "MemTotal:"),
-          field(buf, "MemAvailable:"), field(buf, "Cached:"));
+  dprintf(1, "X3 mem %d %ld %ld %ld %ld\n", seq, boot_us(), field(buf, "MemTotal:"),
+          field(buf, "MemAvailable:"), field(buf, "\nCached:"));
   int dhcp = pidfile("/run/dhcp.pid"), dns = pidfile("/run/dns.pid");
+  if (dhcp < 0 || dns < 0) die("pidfile");
   dprintf(1, "X3 workers %d %d %d\n", seq, dhcp, dns);
   DIR *d = opendir("/proc");
   if (!d) die("proc");
@@ -116,22 +78,15 @@ static void snapshot(int seq) {
     exe[n] = 0;
     if (proc(pid, "status", buf, sizeof buf) < 0) continue;
     long rss = field(buf, "VmRSS:"), hwm = field(buf, "VmHWM:");
-    long vcs = field(buf, "voluntary_ctxt_switches:");
+    long vcs = field(buf, "\nvoluntary_ctxt_switches:");
     long threads = field(buf, "Threads:");
-    long pss = proc(pid, "smaps_rollup", buf, sizeof buf) >= 0 ? field(buf, "\nPss:") : -1;
-    if (proc(pid, "stat", buf, sizeof buf) < 0) continue;
-    char *end = strrchr(buf, ')'), *save = NULL;
-    long ticks = 0, birth = -1, parent = -1;
-    if (!end) die("stat");
-    for (int i = 3; i <= 22; i++) {
-      char *v = strtok_r(i == 3 ? end + 1 : NULL, " ", &save);
-      if (!v) die("stat length");
-      if (i == 4) parent = atol(v);
-      if (i == 14 || i == 15) ticks += atol(v);
-      if (i == 22) birth = atol(v);
-    }
+    long kib = pss(pid);
+    struct task_stat task;
+    int live = task_stat(pid, &task);
+    if (!live) continue;
+    if (live < 0) die("stat");
     // A transient helper can still show its parent's name before exec.
-    if ((!strcmp(exe, "/network") || !strcmp(exe, "/router")) && parent != 1) continue;
+    if ((!strcmp(exe, "/network") || !strcmp(exe, "/router")) && task.parent != 1) continue;
     int flags = 0, last = 0;
     int len = proc(pid, "cmdline", buf, sizeof buf);
     if (!strcmp(exe, "/usr/sbin/dnsmasq")) {
@@ -149,8 +104,8 @@ static void snapshot(int seq) {
       if (len != (int)sizeof command || memcmp(buf, command, sizeof command)) die("DNS command");
       flags = 2;
     }
-    dprintf(1, "X3 proc %d %d %ld %s %ld %ld %ld %ld %ld %ld %d %d %d %ld\n", seq, pid, birth,
-            exe, rss, hwm, pss, ticks, vcs, threads, flags, last, len, parent);
+    dprintf(1, "X3 proc %d %d %ld %s %ld %ld %ld %ld %ld %ld %d %d %d %ld\n", seq, pid, task.start,
+            exe, rss, hwm, kib, task.ticks, vcs, threads, flags, last, len, task.parent);
   }
   closedir(d);
   if (dhcp != pidfile("/run/dhcp.pid") || dns != pidfile("/run/dns.pid")) die("worker changed");
@@ -169,7 +124,7 @@ static void system_stats(int seq) {
   if (sscanf(buf, "cpu %ld %ld %ld %ld %ld %ld %ld %ld", &user, &nice, &sys, &idle, &io, &irq,
              &soft, &steal) != 8)
     die("cpu fields");
-  dprintf(1, "X3 sys %d %ld %ld %ld %ld %ld %ld\n", seq, now(),
+  dprintf(1, "X3 sys %d %ld %ld %ld %ld %ld %ld\n", seq, boot_us(),
           user + nice + sys + irq + soft + steal, idle, io, field(buf, "\nprocesses "),
           sysconf(_SC_CLK_TCK));
 }
@@ -183,7 +138,7 @@ static void consume(int fd) {
   for (;;) {
     int n = read(fd, events.buf, sizeof events.buf);
     if (n <= 0) die("inotify read");
-    long at = now();
+    long at = boot_us();
     batch++;
     for (int i = 0; i < n;) {
       struct inotify_event *e = (void *)(events.buf + i);
@@ -198,7 +153,7 @@ static void consume(int fd) {
         if (strstr(active, "\"deadline\":0") &&
             (load("/state/settings", saved, sizeof saved) <= 0 || !strstr(active, saved)))
           die("saved settings mismatch");
-        long read_at = now(), verified = txt();
+        long read_at = boot_us(), verified = txt();
         seq++;
         system_stats(seq);
         snapshot(seq);
@@ -220,10 +175,9 @@ int main(void) {
     execl("/init", "/init", (char *)NULL);
     die("init");
   }
-  long end = now() + 20000000;
-  // Permit comparison with older images that published directly under /run.
-  while (access("/run/observations/wired-health", R_OK) && access("/run/wired-health", R_OK)) {
-    if (now() > end) die("wired timeout");
+  long end = boot_us() + 20000000;
+  while (access("/run/observations/wired-health", R_OK)) {
+    if (boot_us() > end) die("wired timeout");
     usleep(50000);
   }
   sleep(4);
@@ -235,6 +189,6 @@ int main(void) {
   snapshot(1);
   int fd = inotify_init1(IN_CLOEXEC);
   if (fd < 0 || inotify_add_watch(fd, "/run", IN_OPEN | IN_MOVED_TO) < 0) die("inotify");
-  dprintf(1, "X3 go %ld\n", now());
+  dprintf(1, "X3 go %ld\n", boot_us());
   consume(fd);
 }

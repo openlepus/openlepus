@@ -105,11 +105,10 @@ test("build plans preserve paths and stop at a corrupt EFI cache entry", t => {
   for (const [name, ...target] of [
     ["build", "arm64", "guest"], ["run", "probe", "rescue"], ["run", "test", "--compare"],
     ["build", "qemu"], ["build", "qemu", "bpi-r3"], ["build", "kernel", "bpi-r3"],
-    ["build", "arm64", "device"], ["image", "device"], ["image", "bpi-r3"],
+    ["build", "arm64", "device"], ["build", "arm64", "probe"], ["image", "device"], ["image", "bpi-r3"],
     ["image", "factory", "--direct"], ["firmware", "rescue", "--direct"],
     ["build", "board-check"], ["run", "coverage", "--ci"], ["lepusfs", "disk"],
     ["lepusfs", "pack", "tests/lepusfs", root + "/preview.img"],
-    ["lepusfs", "check", "tests/lepusfs", root + "/preview.img", "--ranges"],
   ]) {
     const preview = run(name, "--preview", ...target);
     assert.equal(preview.status, 0, preview.stderr);
@@ -131,9 +130,9 @@ test("build plans preserve paths and stop at a corrupt EFI cache entry", t => {
     assert.match(dot.stdout, /^digraph /);
     assert(!dot.stdout.includes("openlepus build"));
   }
-  const worked = run("lepusfs", "check", "--worked", root + "/worked.img");
-  assert.notEqual(worked.status, 0);
-  assert.match(worked.stderr, /Usage: moon run tools\/lepusfs\.mbtx/);
+  const missingImage = run("lepusfs", "pack", "tests/lepusfs");
+  assert.notEqual(missingImage.status, 0);
+  assert.match(missingImage.stderr, /Usage: moon run tools\/lepusfs\.mbtx/);
   assert.notEqual(run("firmware", "http", root + "/absent.fd").status, 0);
   assert.deepEqual(readdirSync(root), []);
   mkdirSync(root + "/efi");

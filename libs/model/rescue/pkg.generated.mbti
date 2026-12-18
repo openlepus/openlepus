@@ -42,7 +42,11 @@ pub const UPDATE_INVALID : String = "update_invalid"
 
 pub const UPDATE_RESTARTING : String = "restarting"
 
+pub fn event_poll(UInt32, pending~ : Bool) -> Poll
+
 pub fn has_header(Bytes) -> Bool
+
+pub fn request_poll(UInt32, UInt32, upload~ : Bool, ready~ : Bool) -> Poll
 
 pub fn supported(Bytes, Bytes) -> Bool
 
@@ -95,6 +99,13 @@ pub(all) enum Operation {
   Repair
 }
 pub fn Operation::path(Self) -> Bytes
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Poll {
+  Wait
+  Ready
+  Expired
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Stage {

@@ -104,9 +104,9 @@ jobs:
           if [[ -z "$TOOLCHAIN" ]]; then
             suites='["all","rescue"]'
           elif [[ "$extended_efi" == true ]]; then
-            suites='["network","services","dhcp","dns","layouts","supervision","efi","boot","media","install","rescue"]'
+            suites='["network","native","services","reference-dhcp","reference-dns","layouts","supervision","efi","boot","media","install","rescue"]'
           else
-            suites='["network","services","dhcp","dns","layouts","supervision","boot","media","install","rescue"]'
+            suites='["network","native","services","reference-dhcp","reference-dns","layouts","supervision","boot","media","install","rescue"]'
           fi
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           echo "extended_efi=$extended_efi" >> "$GITHUB_OUTPUT"
@@ -294,7 +294,7 @@ jobs:
         run: |
           packages=()
           case "$SUITE" in
-            network|services|dhcp|dns|layouts|supervision|all) packages+=(cpio) ;;
+            network|native|services|reference-dhcp|reference-dns|layouts|supervision|all) packages+=(cpio) ;;
           esac
           case "$SUITE" in
             network)
@@ -376,7 +376,7 @@ jobs:
       - name: Install browser test dependencies
         run: npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
       - name: Verify the standalone wired image before preparing reference guests
-        if: matrix.suite == 'services' || matrix.suite == 'all'
+        if: matrix.suite == 'native' || matrix.suite == 'all'
         run: |
           moon run tools/image.mbtx -- device
           PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" node --test tests/e2e/embedded-lan.test.mjs
@@ -412,26 +412,29 @@ jobs:
             *) exit 1 ;;
           esac
       - name: Verify client leases, DNS transport and independent service recovery
-        if: contains(fromJSON('["services","dhcp","dns","all"]'), matrix.suite)
+        if: contains(fromJSON('["native","services","reference-dhcp","reference-dns","all"]'), matrix.suite)
         run: |
           export PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
           if [[ "$MODE" == quick ]]; then export OPENLEPUS_TEST_MODE=quick; fi
           case "$SUITE" in
             services) profiles=(split) ;;
-            dhcp) profiles=(dhcp) ;;
-            dns) profiles=(dns native) ;;
-            all) profiles=(split dhcp dns native) ;;
+            reference-dhcp) profiles=(dhcp) ;;
+            reference-dns) profiles=(dns) ;;
+            native) profiles=(native) ;;
+            all) profiles=(native split dhcp dns) ;;
           esac
           if [[ "$SUITE" == services || "$SUITE" == all ]]; then
             OPENLEPUS_SERVICES=combined node --test tests/e2e/dhcp.test.mjs
             OPENLEPUS_SERVICES=combined node --test --test-concurrency=1 tests/e2e/{lease-recovery,reservation-lease,lease-events}.test.mjs
-            OPENLEPUS_SERVICES=native node --test tests/e2e/lan-reboot.test.mjs
             OPENLEPUS_SERVICES=combined node --test tests/e2e/activity.test.mjs
-            OPENLEPUS_SERVICES=native node --test tests/e2e/lan-scope.test.mjs
           fi
           for profile in "${profiles[@]}"; do
             export OPENLEPUS_SERVICES=$profile
             echo "Testing LAN services with $profile"
+            if [[ "$profile" == native ]]; then
+              node --test tests/e2e/lan-reboot.test.mjs
+              node --test tests/e2e/lan-scope.test.mjs
+            fi
             node --test tests/e2e/dhcp.test.mjs
             node --test --test-concurrency=1 tests/e2e/{lease-recovery,reservation-lease,lease-events}.test.mjs
             if [[ "$profile" == dhcp || "$profile" == native ]]; then

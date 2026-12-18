@@ -14,22 +14,19 @@ static EFI_GUID net_id = EFI_SIMPLE_NETWORK_PROTOCOL_GUID;
 static UINT8 tx[TCP_SND_BUF], frame[2048], packet[2048];
 static UINT32 used;
 static struct netif lan;
-enum {
-  PEERS = 4, // A request plus the page's logo, bridge and Wasm module.
-  IDLE_MS = 3500,
-  HEADER_MS = 8000,
-  UPLOAD_MS = 120000,
-};
+enum { PEERS = 4 }; // A request plus the page's logo, bridge and Wasm module.
 // Queue browser preconnects and asset requests without running two installers.
 struct connection {
   struct tcp_pcb *pcb;
-  UINT32 received, accepted, consumed, limit;
-  int ended;
+  UINT32 received, accepted, consumed;
+  int ended, upload;
   UINT8 rx[TCP_WND];
 };
 static struct connection peers[PEERS];
 static struct connection *active;
-static void flush_observers(void);
+extern int poll_request(UINT32 age, UINT32 idle, int upload, int ready);
+extern int poll_event(UINT32 elapsed, int pending);
+static void flush_observers(int changed);
 static void logline(CHAR16 *s) { out->OutputString(out, s); }
 void port_assert(void) {
   logline(L"lwIP assertion\r\n");
@@ -116,7 +113,7 @@ void pump_network(void) {
 #ifdef OPENLEPUS_RESCUE_PROBE
   poll_probe();
 #endif
-  flush_observers();
+  flush_observers(0);
 #ifdef OPENLEPUS_RESCUE_DHCP
   // Use full counter seconds, independent of the wrapping lwIP clock.
   static UINT64 previous;
@@ -192,7 +189,7 @@ static err_t accept_conn(void *a, struct tcp_pcb *c, err_t err) {
       continue;
     slot->received = slot->ended = 0;
     slot->accepted = slot->consumed = sys_now();
-    slot->limit = HEADER_MS;
+    slot->upload = 0;
     slot->pcb = c;
     tcp_arg(c, slot);
     tcp_recv(c, reading);
@@ -284,11 +281,12 @@ int take_peer(void) {
       struct connection *slot = &peers[i];
       if (!slot->pcb && !slot->ended)
         continue;
-      if (now - slot->accepted >= slot->limit)
-        slot->received = 0;
-      else if (!slot->ended && !slot->received &&
-               now - slot->consumed < IDLE_MS)
+      int state = poll_request(now - slot->accepted, now - slot->consumed,
+                               slot->upload, slot->ended || slot->received);
+      if (!state)
         continue;
+      if (state < 0)
+        slot->received = 0;
       next = (i + 1) % PEERS;
       active = slot;
       used = 0;
@@ -337,15 +335,15 @@ void emit_bytes(UINT8 *b, int n) {
 
 // A stream leaves the HTTP request pool after its initial reply. lwIP owns
 // copies of the sent bytes. There is only one latest frame for all observers.
-enum { OBSERVERS = 2, HEARTBEAT_MS = 5000, STALLED_MS = 3 * HEARTBEAT_MS };
+enum { OBSERVERS = 2 };
 struct observer {
   struct tcp_pcb *pcb;
-  UINT32 version, sent;
-  int ended;
+  UINT32 sent;
+  int ended, pending;
 };
 static struct observer observers[OBSERVERS];
 static UINT8 latest[96]; // One bounded ASCII event, including the SSE envelope.
-static UINT32 latest_len, version;
+static UINT32 latest_len;
 static void observer_lost(void *arg, err_t err) {
   ((struct observer *)arg)->pcb = NULL;
 }
@@ -357,24 +355,20 @@ static err_t observer_recv(void *arg, struct tcp_pcb *c, struct pbuf *p,
   ((struct observer *)arg)->ended = 1;
   return ERR_OK;
 }
-static void flush_observers(void) {
+static void flush_observers(int changed) {
   UINT32 now = sys_now();
   for (unsigned i = 0; i < OBSERVERS; ++i) {
     struct observer *o = &observers[i];
     if (!o->pcb)
       continue;
-    UINT32 elapsed = now - o->sent;
-    if (o->ended || elapsed >= STALLED_MS) {
+    o->pending |= changed;
+    int state = o->ended ? -1 : poll_event(now - o->sent, o->pending);
+    if (state < 0) {
       close_peer(o->pcb);
       o->pcb = NULL;
-      continue;
-    }
-    if (o->version == version && elapsed < HEARTBEAT_MS)
-      continue;
-    // Never wait for a reader or queue progress behind unacknowledged data.
-    if (tcp_sndbuf(o->pcb) == TCP_SND_BUF &&
-        tcp_write(o->pcb, latest, latest_len, TCP_WRITE_FLAG_COPY) == ERR_OK) {
-      o->version = version;
+    } else if (state > 0 && tcp_sndbuf(o->pcb) == TCP_SND_BUF &&
+               tcp_write(o->pcb, latest, latest_len, TCP_WRITE_FLAG_COPY) == ERR_OK) {
+      o->pending = 0;
       o->sent = now;
       tcp_output(o->pcb);
     }
@@ -385,8 +379,7 @@ void publish_event(const unsigned char *data, int count) {
     return;
   memcpy(latest, data, count);
   latest_len = count;
-  version++;
-  flush_observers();
+  flush_observers(1);
 }
 int observe_events(UINT8 *header, int count) {
   for (unsigned i = 0; i < OBSERVERS; ++i) {
@@ -400,8 +393,7 @@ int observe_events(UINT8 *header, int count) {
     o->pcb = active->pcb;
     active->pcb = NULL;
     o->sent = sys_now();
-    o->version = version;
-    o->ended = 0;
+    o->pending = o->ended = 0;
     tcp_arg(o->pcb, o);
     tcp_recv(o->pcb, observer_recv);
     tcp_err(o->pcb, observer_lost);
@@ -434,7 +426,7 @@ int atoi(const char *s) {
 }
 
 #ifdef OPENLEPUS_RECOVERY
-void allow_upload(void) { active->limit = UPLOAD_MS; }
+void allow_upload(void) { active->upload = 1; }
 void drain_network(void) {
 #ifdef OPENLEPUS_RESCUE_DHCP
   dhcp_stop();

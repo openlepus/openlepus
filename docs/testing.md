@@ -54,39 +54,9 @@ The [offline test](../tests/e2e/bpi-r3.test.mjs) signs in with WAN disconnected.
 
 This test establishes automatic boot on the emulator. It does not establish boot on a physical board, the physical port order, wireless operation, Web Rescue or eMMC installation. Use the generated image only with the emulator.
 
-## MoonBit in the Linux kernel
-
-Run the optional [LepusFS experiment](../tools/lepusfs.mbtx) from the repository root with the [pinned SDK](development.md#moonbit-nightly), the kernel build tools above, `llvm-extract`, `llc` and `llvm-nm`. It builds a separate ARM64 kernel and initramfs under `$OPENLEPUS_BUILD_DIR/lepusfs/`. The guest has two virtual CPUs, 256 MiB of RAM, no disk and no network adapter.
-
-```sh
-moon run tools/build.mbtx -- qemu
-build_dir=$(moon run tools/build.mbtx -- root)
-PATH="$build_dir/qemu/bin:$PATH" JOBS=7 moon run tools/lepusfs.mbtx
-```
-
-- **P0** checks that the [MoonBit object](../platform/linux/lepusfs/reader.mbt) has no undefined symbols. The kernel calls the integer probe before registering the filesystem. Look for `lepusfs: MoonBit probe 20 + 22 = 42` before Linux starts PID 1.
-- **P1** mounts `lepusfs` at `/mnt`. The [VFS adapter](../platform/linux/lepusfs/vfs.c) supplies fixed directory entries and copies results to userspace. MoonBit validates two run-length pairs per record, calculates file size and decodes individual bytes at 64-bit offsets. The [static test program](../tests/lepusfs/init.c) checks two different files, partial reads, EOF, errors, concurrent readers and read-only behavior across mounts.
-
-The runner checks the guest's `LEPUSFS PASS` and power-off messages in `lepusfs/serial.log`. FUSE and loadable modules are disabled. The files live in the test kernel. This experiment exercises neither disk I/O nor boot from a compressed root filesystem.
-
 ## LepusFS disk and root boot
 
-Use the [same SDK and kernel tools](#moonbit-in-the-linux-kernel), `llvm-objcopy`, GNU coreutils, findutils, tar, `getfattr` from attr, XZ Utils and squashfs-tools. The host checks use XZ's machine-readable block listing. The tested versions are XZ Utils 5.8.4 and squashfs-tools 4.7.5.
-
-**P2.** Run the [writer](../tools/lepusfs.mbtx) and [independent checker](../tools/check-lepusfs.mbtx) on a directory. Keep the output outside the source tree. The commands below pack the test sources as a small example.
-
-```sh
-build_dir=$(moon run tools/build.mbtx -- root)
-mkdir -p "$build_dir"
-moon test tools/lepusfs.mbtx --deny-warn
-moon test tools/check-lepusfs.mbtx --deny-warn
-moon run tools/lepusfs.mbtx -- pack tests/lepusfs "$build_dir/example.lepusfs"
-moon run tools/lepusfs.mbtx -- check tests/lepusfs "$build_dir/example.lepusfs" --ranges
-```
-
-The [fixed-block profile](lepusfs.md#fixed-block-baseline) preserves paths, modes, regular-file contents and symbolic links. UID, GID and timestamps are normalized to zero. Use an immutable staging directory on ordinary storage. The writer checks allocated sectors to reject sparse inputs, which can also reject files on compressed storage. Hard links, device nodes, set-ID files and extended attributes are outside this profile. Linux supplies device nodes through devtmpfs. The checker compares decoded bytes against the source and never writes paths taken from the image.
-
-**P3.** Run the complete test from the repository root. It builds a separate Linux 6.18.67 kernel with both filesystems built in, no FUSE and no modules. No router disk, network adapter, elevated host privileges or installed firmware is needed.
+This optional experiment boots a minimal [LepusFS](lepusfs.md) root in an isolated ARM64 `virt` guest. Use the [pinned SDK](development.md#moonbit-nightly), the [kernel build tools](#build-the-guests), `llvm-extract`, `llc`, `llvm-nm`, `llvm-objcopy`, GNU coreutils, `getfattr` and `xz`.
 
 ```sh
 moon run tools/build.mbtx -- qemu
@@ -94,17 +64,16 @@ build_dir=$(moon run tools/build.mbtx -- root)
 PATH="$build_dir/qemu/bin:$PATH" JOBS=7 moon run tools/lepusfs.mbtx -- disk
 ```
 
-Inspect `lepusfs-disk/` in the build directory. To rebuild only the images from the existing payload, run `moon run tools/lepusfs.mbtx -- fixtures`. The [fixture builder](../tools/lepusfs.mbtx) compares repeat builds byte for byte, checks both trees independently and compares the SquashFS extraction to the same LepusFS contents. It uses the [pinned BusyBox and musl packages](../platform/linux/lab.sha256). The [bootstrap](../tests/lepusfs/disk.list) contains only the test harness and mount points with a console. Each guest gets one read-only virtio disk, two vCPUs and 256 MiB RAM unless stated otherwise.
+The tool builds a dedicated kernel and `lepusfs-disk/root.img` in the build directory. QEMU boots with a read-only virtio disk, no initramfs and no network adapter. In `lepusfs-disk/root.log`, look for Linux mounting the LepusFS root read-only, [`/sbin/init`](../tests/lepusfs/main.mbt) printing `LepusFS ready` from `/message`, and a clean poweroff. The guest has 30 seconds to finish.
 
-| Serial logs | Required result |
-| --- | --- |
-| `a.log`, `b.log`, `squashfs.log` | The [same harness](../tests/lepusfs/disk.c) sees the correct names and contents, reads across the 128 KiB boundary, checks EOF, mappings, private writes, concurrent readers and read-only operations, executes the disk ELF and remounts. |
-| `a-root.log`, `squashfs-root.log` | Without an initrd, Linux mounts the requested root read-only. The [static ELF](../tests/lepusfs/payload.c) runs as PID 1 and starts dynamic BusyBox through musl. The file digests match and the guest prints `LEPUSFS ROOT PASS`. |
-| `worked.log`, `reject.log`, `raw.log`, `xz.log` | Check the [shared-group example](lepusfs.md#worked-image), reject a self-parent with a valid metadata CRC, and return `EIO` on damaged raw and XZ groups while other files remain readable. |
-| `pressure.log` | Complete 24 mount, read and unmount cycles with 96 MiB of RAM and 32 MiB held by PID 1. |
-| `control.log`, `restored.log` | Misdirect later pages by changing only MoonBit range selection in a temporary copy. Require the specific cross-block content failure. Rebuild the original kernel, verify `inputs.sha256` and require a clean pass. |
+To try the [writer](../tools/lepusfs.mbtx) alone, choose a [supported source tree](lepusfs.md#fixed-block-baseline) and an output path outside it. This example packs the reader sources as ordinary files.
 
-KUnit exercises decoder framing, read bounds and partial mount cleanup. The adapter logs MoonBit calls, group decodes and block reads including cache hits. A successful run ends with `LepusFS disk suite passed, including the MoonBit negative control`. These are functional checks. Boot-time and memory comparisons await physical hardware.
+```sh
+build_dir=$(moon run tools/build.mbtx -- root)
+mkdir -p "$build_dir"
+moon test tools/lepusfs.mbtx --deny-warn
+moon run tools/lepusfs.mbtx -- pack platform/linux/lepusfs "$build_dir/example.lepusfs"
+```
 
 ## Private setup card
 
@@ -272,7 +241,7 @@ moon run tools/run.mbtx -- probe recovery
 
 The [ARM64 test](../tests/e2e/service-probe.test.mjs) connects exactly two QEMU NICs over a private Unix stream. The [Linux client](../apps/network/probe_client.mbt) at `10.0.2.20/24` contacts `10.0.2.15:19244` without DHCP, DNS or a QEMU user network. The Linux case starts a [lab worker](../apps/network/probe.mbt), repeats the exchange after both processes restart and has no HTTP server. Only the verification guests without a system slot accept these two roles.
 
-Each firmware run boots U-Boot and the actual embedded EFI payload with no Linux kernel or bootable system disk on the server. Check for the EFI startup message, inspect the embedded ARM64 application and require an empty import directory. The [raw UDP adapter](../platform/efi/rescue/probe.c) copies the accepted source and four bytes before returning the receive buffer. The existing SNP pump polls the timer independently of traffic. It needs no Linux sockets, filesystem, worker or Async runtime. Keep the fixed [Web Rescue address](firmware.md#diagnose-a-router-and-regain-access) available throughout.
+Each firmware run boots U-Boot and the actual embedded EFI payload with no Linux kernel or bootable system disk on the server. Check for the EFI startup message, inspect the embedded ARM64 application and require an empty import directory. The [raw UDP adapter](../tests/rescue/probe.c) copies the accepted source and four bytes before returning the receive buffer. The existing SNP pump polls the timer independently of traffic. It needs no Linux sockets, filesystem, worker or Async runtime. Keep the fixed [Web Rescue address](firmware.md#diagnose-a-router-and-regain-access) available throughout.
 
 | Target | Firmware policy | Additional checks |
 | --- | --- | --- |
@@ -282,7 +251,7 @@ Each firmware run boots U-Boot and the actual embedded EFI payload with no Linux
 
 Every probe run abandons a sender after its acknowledgement. A different socket checks invalid lengths and tags, races a competing sender against the accepted request, checks for stray replies, then completes 26 exchanges. Firmware runs also read seven pages and the initial event and two heartbeats on a live subscription. A control with UDP disabled checks port silence and repeats the HTTP traffic at the same cadence. Record the worst client times in milliseconds. Allow 2 s per UDP exchange, 3 s per page or initial event and 10 s per heartbeat under emulation.
 
-The [runner](../tools/run.mbtx) builds all four combinations of `OPENLEPUS_RESCUE_PROBE` and `OPENLEPUS_RESCUE_METRICS`. Both default to zero. The `-probe` and `-metrics` suffixes distinguish test payloads. Compare file sizes without counters, with no disk attached for those runs. Repeat with counters and a damaged, read-only disk. QMP verifies the attached drives before and after the client transaction. The client checks the reported media state. The writable installation check runs separately with both flags off.
+The [runner](../tools/run.mbtx) builds all four combinations of `OPENLEPUS_RESCUE_PROBE` and `OPENLEPUS_RESCUE_METRICS`. Both default to zero. The `-probe` and `-metrics` suffixes distinguish test payloads. Compare file sizes without counters, with no disk attached for those runs. Repeat with [counters](../tests/rescue/metrics.c) and a damaged, read-only disk. QMP verifies the attached drives before and after the client transaction. The client checks the reported media state. The writable installation check runs separately with both flags off.
 
 With both flags enabled, the EFI application injects a request into its own instance before processing any frames. It stops with a pending timer, checks that the stopped instance ignores input, rebinds its single UDP port and verifies that the old timer stays cancelled. This startup check sends no packets. Only real client exchanges count toward the 28 acknowledged requests and 28 elapsed timers.
 
