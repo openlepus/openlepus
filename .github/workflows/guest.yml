@@ -213,7 +213,7 @@ jobs:
 
   bpi-r3:
     needs: plan
-    if: github.event_name != 'workflow_dispatch' || inputs.bpi_r3_rescue || !inputs.https_boots
+    if: github.event_name != 'workflow_dispatch' || inputs.bpi_r3_rescue || inputs.https_boots == 0
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -450,7 +450,7 @@ jobs:
       - name: Trace the first wired GET across independent cold boots
         if: matrix.suite == 'first-https' || matrix.suite == 'native' || matrix.suite == 'all'
         env:
-          OPENLEPUS_HTTPS_BOOTS: ${{ inputs.https_boots || 2 }}
+          OPENLEPUS_HTTPS_BOOTS: ${{ inputs.https_boots > 0 && inputs.https_boots || 2 }}
           OPENLEPUS_HTTPS_CAPTURE: both
         run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" node --test tests/e2e/wired-https.test.mjs
       - name: Identify the U-Boot C toolchain
