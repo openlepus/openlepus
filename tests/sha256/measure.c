@@ -47,3 +47,14 @@ uint64_t hash_now_ns(void) {
     if (clock_gettime(CLOCK_MONOTONIC, &ts)) abort();
     return (uint64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
 }
+
+#ifdef OPENLEPUS_HASH_MAIN
+// The generated library entry initializes MoonBit before the exported driver.
+extern int hash_init(int, char **);
+extern int hash_measure(void);
+int main(int argc, char **argv) {
+    if (hash_init(argc, argv)) return 1;
+    hash_measure();
+    return 0;
+}
+#endif

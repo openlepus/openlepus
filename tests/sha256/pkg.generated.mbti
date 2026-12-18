@@ -2,6 +2,7 @@
 package "openlepus/hash_measure"
 
 // Values
+pub fn hash_measure() -> Unit
 
 // Errors
 

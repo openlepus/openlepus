@@ -1,4 +1,4 @@
-pkgtype(kind: "executable")
+pkgtype(kind: "foreign_library")
 
 options(
   "native-stub": [ "measure.c" ],

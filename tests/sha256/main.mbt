@@ -23,12 +23,12 @@ extern "C" fn reference(
 extern "C" fn now() -> UInt64 = "hash_now_ns"
 
 ///|
-fn verify(data : Bytes, offset : Int32, size : Int32) -> Unit raise {
+fn verify(data : Bytes, offset : Int32, size : Int32) -> Unit {
   let expected = FixedArray::make(32, b'\x00')
   let digest = FixedArray::make(32, b'\x00')
   firmware(data, offset, size, digest)
   guard reference(data, offset, size, expected) != 0UL && digest == expected else {
-    fail("U-Boot SHA-256 differs from OpenSSL")
+    abort("U-Boot SHA-256 differs from OpenSSL")
   }
 }
 
@@ -40,8 +40,9 @@ fn milliseconds(ns : UInt64) -> String {
 }
 
 ///|
-fn main {
-  guard supported() else { fail("This comparison needs ARM64 CPUID and SHA2") }
+#export_name("hash_measure")
+pub fn hash_measure() -> Unit {
+  guard supported() else { abort("This comparison needs ARM64 CPUID and SHA2") }
   let kernel = 8354304
   let archive = 10865152
   let data = Bytes::from_array(
@@ -54,7 +55,7 @@ fn main {
   let digest = [FixedArray::make(32, b'\x00'), FixedArray::make(32, b'\x00')]
   guard reference(data, 0, kernel, expected[0]) != 0UL &&
     reference(data, kernel, archive, expected[1]) != 0UL else {
-    fail("OpenSSL SHA-256 failed")
+    abort("OpenSSL SHA-256 failed")
   }
   let times : Array[UInt64] = []
   for i = -1; i < 20; i = i + 1 {
@@ -63,7 +64,7 @@ fn main {
     firmware(data, kernel, archive, digest[1])
     let elapsed = now() - start
     guard digest == expected else {
-      fail("U-Boot SHA-256 differs from OpenSSL")
+      abort("U-Boot SHA-256 differs from OpenSSL")
     }
     if i >= 0 {
       times.push(elapsed)

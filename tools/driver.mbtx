@@ -21,21 +21,25 @@ async fn main {
   let (program, flags) = match name {
     "hash-clang" => {
       if !args.contains("-c") {
-        if @env.get_env_var("OPENLEPUS_HASH_OBJECT") is Some(object) {
-          args.push(object)
-        }
         args.append(["-lcrypto", "-fuse-ld=lld", "-no-pie"])
       }
       ("clang", args)
     }
-    "arm64-moonc" => {
+    "arm64-moonc" | "hash-moonc" => {
       let subcommand = match args {
         ["-rsp-file", file, ..] => @fs.read_lines(file).get(0)
         _ => args.get(0)
       }
       if subcommand == Some("link-core") {
         args.append([
-          "-llvm-target", "aarch64-unknown-linux-musl", "-llvm-opt", "2",
+          "-llvm-target",
+          if name == "hash-moonc" {
+            "aarch64-unknown-linux-gnu"
+          } else {
+            "aarch64-unknown-linux-musl"
+          },
+          "-llvm-opt",
+          "2",
         ])
       }
       ("moonc", args)

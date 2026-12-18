@@ -19,8 +19,10 @@ pub fn probe_selfcheck(address : UInt64) -> Bool {
   let ack = probe_receive(0U, 0x57523031U)
   seed_destination(address)
   stop_transport()
-  guard ack == 0x41433031U && transport_clear() &&
-    probe_tick(200U) == 0U && probe_receive(201U, 0x57523031U) == 0U else {
+  guard ack == 0x41433031U &&
+    transport_clear() &&
+    probe_tick(200U) == 0U &&
+    probe_receive(201U, 0x57523031U) == 0U else {
     return false
   }
   bind_again(address) == 0 && probe_tick(401U) == 0U
