@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import test from "node:test";
 import { loopbackPort } from "./loopback.mjs";
-import { initialWired } from "./wired-settings.mjs";
+import { readOnlyWired } from "./wired-settings.mjs";
 import {
   admin, boot, connectLab, firmware, localizedError, networkOnReload, radioServices,
   secondAdmin, subscriptionOnReload, wiredServices,
@@ -281,13 +281,8 @@ test("wired device retries a missing settings disk without using the root direct
 test("wired device keeps management and rolls back a change on read-only storage", async t => {
   const dir = await mkdtemp("/tmp/openlepus-read-only-");
   t.after(() => rm(dir, {recursive:true, force:true}));
-  // A non-default pool distinguishes a read-only mount from an empty directory.
-  await mkdir(dir + "/seed");
-  await writeFile(dir + "/seed/settings", JSON.stringify({
-    ...initialWired, last:"10.42.0.141",
-  }));
+  const wired = await readOnlyWired(dir);
   const port = await loopbackPort();
-  const wired = {wan:"eth1", lan:"eth0", stateDisk:"read-only"};
   const router = boot(t, dir, "router", [["wan","11:01"],["lan","12:01"]], port, {wired, startup:true});
   await router.expect([/^routing ready wan=eth1 lan=eth0$/, /^OpenLepus OS  http:\/\/127\.0\.0\.1:8787\/$/]);
   const page = await admin(t, port, {services:wiredServices, router, identity:"wired"});

@@ -24,7 +24,7 @@ function count(n) {
 
 // Times are host observations in one monotonic clock. A socket EOF does not
 // identify which endpoint closed the connection, or imply a TCP reset.
-export function httpsTrace() {
+export function httpsTrace({proxyExpected = true} = {}) {
   const start = performance.now();
   const events = [];
   const receipt = Promise.withResolvers();
@@ -111,13 +111,13 @@ export function httpsTrace() {
   function report(reason) {
     const [node, openssl] = [process.versions.node, process.versions.openssl].map(
       value => value.match(/^\d{1,3}\.\d{1,3}\.\d{1,3}/)?.[0] ?? "unknown");
-    return `HTTPS ${failure(reason)} node=${node} openssl=${openssl} proxy=${proxy} ` +
+    return `HTTPS ${failure(reason)} node=${node} openssl=${openssl} proxy=${proxyExpected ? proxy : "off"} ` +
       `bytesRead=${read} bytesWritten=${written} ms ${events.join(" ")}`;
   }
-  // On failure only, collect a delayed serial record before guest teardown.
+  // Collect a delayed record after a failure or a standalone probe.
   // The HTTP result and request deadline are already final.
   async function drain() {
-    if (proxy) return;
+    if (!proxyExpected || proxy) return;
     const timer = setTimeout(receipt.resolve, 250);
     try {
       await receipt.promise;
@@ -125,5 +125,5 @@ export function httpsTrace() {
       clearTimeout(timer);
     }
   }
-  return {serial, request, report, drain, get proxy() { return proxy; }};
+  return {serial, request, report, drain, proxyExpected, get proxy() { return proxy; }};
 }

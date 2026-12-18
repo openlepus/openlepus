@@ -10,6 +10,7 @@ import { chromium } from "playwright-core";
 import { loopbackPort } from "./loopback.mjs";
 import { buildPath } from "./artifacts.mjs";
 import { httpsTrace } from "./https-trace.mjs";
+import { captureHttps } from "./https-packets.mjs";
 import { testLog, testLogLevel } from "./trace-steps.mjs";
 import { layouts, providers } from "../service-layouts/roles.mjs";
 
@@ -183,6 +184,8 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
     "-device", "virtio-net-device,netdev=host,mac=52:54:00:00:03:01");
   const directPage = wired && !wired.embedded && !wired.layout && port !== undefined && testLogLevel() !== "off";
   if (directPage) traceProxy(dir, args);
+  const packets = wired && !wired.layout && port !== undefined && testLogLevel() !== "off" ?
+    captureHttps(args, dir, port, process.env.OPENLEPUS_HTTPS_CAPTURE) : undefined;
   let phase = "cold";
   let managerStarts = 0;
   let marks = new Map();
@@ -201,7 +204,7 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
     }
   }
   let started = performance.now();
-  const trace = directPage ? httpsTrace() : undefined;
+  const trace = directPage || packets ? httpsTrace({proxyExpected:directPage}) : undefined;
   if (role === "router") forwarding?.begin("cold", started);
   const vm = spawn("qemu-system-aarch64", args, { stdio: ["pipe", "pipe", "inherit"] });
   const closed = once(vm, "close");
@@ -210,6 +213,7 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
     // A switch attached after boot must close its streams before SIGKILL.
     stopping.abort();
     vm.kill("SIGKILL");
+    await packets?.(false);
     await closed;
   }
   t.after(stop);
@@ -271,6 +275,7 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
   return {
     mark,
     trace,
+    packets,
     beginReboot,
     stop,
     stopping: stopping.signal,
@@ -374,6 +379,7 @@ async function initialHealth(page, services) {
 }
 
 export async function admin(t, port, {
+  firstOnly = false,
   services = allServices, router, identity = adminIdentity, observePage, card, locale = "zh-CN", viewport, trace = router?.trace,
 } = {}) {
   const ca = await readFile(buildPath(identity, "server.crt"));
@@ -415,18 +421,23 @@ export async function admin(t, port, {
   // Register before sending so cancellation still has a partial timeline.
   let outcome = "cancelled", reason = "cancelled";
   if (trace) t.after(() => testLog(t, level, outcome,
-    "Wired HTTPS first GET 200, complete response, proxy=" + (trace.proxy ? "seen" : "missing"),
+    "Wired HTTPS first GET 200, complete response, proxy=" + (!trace.proxyExpected ? "off" : trace.proxy ? "seen" : "missing"),
     () => trace.report(reason)));
   try {
     assert.equal(await check("/", "GET", username + ":" + password, trace), 200);
     outcome = reason = "ok";
+    if (firstOnly) await trace?.drain();
   } catch (error) {
     outcome = "failed";
     reason = error;
     await trace?.drain();
     throw error;
+  } finally {
+    const detail = await router?.packets?.(outcome === "failed" || level === "debug");
+    if (detail) t.diagnostic(detail);
   }
   router?.mark("wired-https");
+  if (firstOnly) return;
   const key = certificate.publicKey.export({type:"spki",format:"der"});
   const pin = createHash("sha256").update(key).digest("base64");
   const browser = await chromium.launch({channel:"chrome",args:["--ignore-certificate-errors-spki-list="+pin]});
