@@ -9,6 +9,7 @@ import {
   "moonbitlang/core/json",
   "openlepus/moonsh@0.4.0" @sh,
   "moonbitlang/core/string",
+  "moonbitlang/core/test",
 }
 ----
 
@@ -337,6 +338,19 @@ fn decimal(value : String, low : Int32, high : Int32) -> Int32? {
 }
 
 ///|
+fn parse_shard(value : StringView) -> (Int32, Int32) raise {
+  guard value.split_once("/") is Some((part, parts)) else {
+    fail("--shard expects 1/2 or 2/2")
+  }
+  let shard = @string.parse_int(part, radix=10)
+  let count = @string.parse_int(parts, radix=10)
+  guard count == 2 && (shard == 1 || shard == 2) else {
+    fail("--shard expects 1/2 or 2/2")
+  }
+  (shard, count)
+}
+
+///|
 async fn guest(args : ArrayView[String]) -> Plan {
   guard args.length() <= 2 &&
     decimal(args.get(0).unwrap_or("8787"), 1024, 65535) is Some(port) &&
@@ -371,20 +385,35 @@ fn system_checks(
   sh : @sh.Context,
   manifest : String,
   quick : Bool,
+  shard~ : Int32 = 1,
+  parts~ : Int32 = 1,
 ) -> Plan raise {
+  guard shard >= 1 && shard <= parts else { fail("shard out of range") }
   let verify : Plan = sh["Check guest inputs"] <+ "sha256sum -c \{manifest}"
-  let tests : Plan = if quick {
-    sh["Quick guest and routing trials"] <+
-      "node --test --test-concurrency=2 tests/e2e/guest.test.mjs tests/e2e/routing.test.mjs"
+  let forward : Plan = sh["Forwarding"] <+
+    "node --test tests/e2e/forwarding.test.mjs"
+  // A shard owns whole trial files, never part of one. Both shards still
+  // verify the same inputs before and after their own trials.
+  let tests : Plan = if parts > 1 {
+    if shard == 1 {
+      forward +
+      (sh["Quick guest trials"] <+ "node --test tests/e2e/guest.test.mjs")
+    } else {
+      sh["Quick routing trials"] <+ "node --test tests/e2e/routing.test.mjs"
+    }
+  } else if quick {
+    forward +
+    (sh["Quick guest and routing trials"] <+
+      "node --test --test-concurrency=2 tests/e2e/guest.test.mjs tests/e2e/routing.test.mjs")
   } else {
     @sh.seq([
+      forward,
       sh["Guest trials"] <+ "node --test tests/e2e/guest.test.mjs",
       sh["Routing trials"] <+ "node --test tests/e2e/routing.test.mjs",
     ])
   }
   @sh.seq([
     verify,
-    sh["Forwarding"] <+ "node --test tests/e2e/forwarding.test.mjs",
     tests,
     // Check for mutations after the trial, even within the same run.
     verify.refresh(),
@@ -392,7 +421,14 @@ fn system_checks(
 }
 
 ///|
-fn system_tests(dir : String, quick : Bool, compare : Bool) -> Plan raise {
+fn system_tests(
+  dir : String,
+  quick : Bool,
+  compare : Bool,
+  shard~ : Int32 = 1,
+  parts~ : Int32 = 1,
+) -> Plan raise {
+  guard !(compare && parts > 1) else { fail("--compare cannot be sharded") }
   let mode = if quick { "quick" } else { "full" }
   let sh = @sh.context().env({ "OPENLEPUS_TEST_MODE": mode }, unset=[
     "OPENLEPUS_EFI", "OPENLEPUS_DIRECT_EFI", "OPENLEPUS_BROWSER_INSTALL",
@@ -429,10 +465,13 @@ fn system_tests(dir : String, quick : Bool, compare : Bool) -> Plan raise {
       ctx.env({ "OPENLEPUS_TEST_EMULATOR": label }),
       manifest,
       quick,
+      shard~,
+      parts~,
     )
     let report = task("Report " + label, () => {
       let seconds = (@env.now() - start) / 1000UL
-      let summary = "\{label} \{mode} system tests \{seconds} s"
+      let shard_label = if parts > 1 { " shard \{shard}/\{parts}" } else { "" }
+      let summary = "\{label} \{mode}\{shard_label} system tests \{seconds} s"
       println(summary)
       if @env.get_env_var("GITHUB_STEP_SUMMARY") is Some(path) &&
         !path.is_empty() {
@@ -747,7 +786,7 @@ fn ntp_fixture() -> Plan {
 let usage : String =
   #|Usage: moon run tools/run.mbtx -- [--preview|--mermaid|--dot] [--jobs N] COMMAND
   #|  demo | guest [port [MiB]] | wired [--device] [port]
-  #|  test [--quick|--compare] | probe linux|rescue|direct|recovery
+  #|  test [--quick|--compare] [--shard 1/2|2/2] | probe linux|rescue|direct|recovery
   #|  coverage [--ci|--upload]
   #|  ntp
 
@@ -767,6 +806,10 @@ async fn pipeline(args : ArrayView[String], dir : String) -> Plan {
     ["wired", ..] => task("Run isolated wired lab", wired(args))
     ["test"] => system_tests(dir, false, false)
     ["test", "--quick"] => system_tests(dir, true, false)
+    ["test", "--quick", "--shard", value] => {
+      let (shard, parts) = parse_shard(value)
+      system_tests(dir, true, false, shard~, parts~)
+    }
     ["test", "--compare"] => system_tests(dir, false, true)
     ["probe", target] => suite(target)
     ["ntp"] => ntp_fixture()
@@ -831,6 +874,48 @@ async test "system trials verify the same inputs before and after the run" {
     assert_eq(checks.length(), 2)
     assert_true(checks[1].requires(checks[0]))
     assert_true(checks[1].requires(view.find("Forwarding")[0]))
+  }
+}
+
+///|
+async test "a sharded quick trial splits whole files and keeps both input checks" {
+  for shard in [1, 2] {
+    let view = system_checks(@sh.context(), "checksums", true, shard~, parts=2).inspect()
+    let checks = view.find("Check guest inputs")
+    assert_eq(checks.length(), 2)
+    assert_eq(view.find("Forwarding").length(), if shard == 1 { 1 } else { 0 })
+    assert_eq(
+      view.find("Quick guest trials").length(),
+      if shard == 1 {
+        1
+      } else {
+        0
+      },
+    )
+    assert_eq(
+      view.find("Quick routing trials").length(),
+      if shard == 2 {
+        1
+      } else {
+        0
+      },
+    )
+    assert_eq(view.find("Quick guest and routing trials").length(), 0)
+  }
+  let whole = system_checks(@sh.context(), "checksums", true).inspect()
+  assert_eq(whole.find("Quick guest and routing trials").length(), 1)
+}
+
+///|
+async test "shard arguments only accept the two quick halves" {
+  let (shard, parts) = parse_shard("1/2")
+  assert_eq(shard, 1)
+  assert_eq(parts, 2)
+  let (second, halves) = parse_shard("2/2")
+  assert_eq(second, 2)
+  assert_eq(halves, 2)
+  for bad in ["3/2", "1/3", "0/2", "1", "a/2"] {
+    ignore(@test.expect_error(() => parse_shard(bad)))
   }
 }
 
