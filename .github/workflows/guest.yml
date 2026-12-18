@@ -7,6 +7,10 @@ on:
   workflow_call:
   workflow_dispatch:
     inputs:
+      https_boots:
+        description: Run only the first wired HTTPS request on 1–50 fresh guests (0 runs the usual suites)
+        type: number
+        default: 0
       test_log:
         description: Guest test diagnostics
         type: choice
@@ -83,6 +87,7 @@ jobs:
           COMPARE: ${{ inputs.compare_qemu || false }}
           FULL: ${{ inputs.full_trials || inputs.clean_kernel || false }}
           TOOLCHAIN: ${{ steps.tools.outputs.digest }}
+          HTTPS_BOOTS: ${{ inputs.https_boots || 0 }}
         run: |
           mode=quick
           if [[ "$COMPARE" == true ]] || { [[ "$GITHUB_EVENT_NAME" == pull_request ]] && ! git diff --quiet -G 'qemu-system-arm_' HEAD^ HEAD -- tools/qemu.sha256; }; then
@@ -101,7 +106,10 @@ jobs:
             extended_efi=true
           fi
           # Only a clean build or an unidentified toolchain needs the serial fallback.
-          if [[ -z "$TOOLCHAIN" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$HTTPS_BOOTS" != 0 ]]; then
+            [[ "$HTTPS_BOOTS" =~ ^([1-9]|[1-4][0-9]|50)$ ]]
+            suites='["first-https"]'
+          elif [[ -z "$TOOLCHAIN" ]]; then
             suites='["all","rescue"]'
           elif [[ "$extended_efi" == true ]]; then
             suites='["network","native","services","reference-dhcp","reference-dns","layouts","supervision","efi","boot","media","install","rescue"]'
@@ -170,6 +178,7 @@ jobs:
 
   bpi-r3:
     needs: plan
+    if: github.event_name != 'workflow_dispatch' || !inputs.https_boots
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -281,7 +290,8 @@ jobs:
         run: |
           packages=()
           case "$SUITE" in
-            network|native|services|reference-dhcp|reference-dns|layouts|supervision|all) packages+=(cpio) ;;
+            native|services|reference-dhcp|reference-dns|first-https|all) packages+=(cpio tcpdump) ;;
+            network|layouts|supervision) packages+=(cpio) ;;
           esac
           case "$SUITE" in
             network)
@@ -366,10 +376,17 @@ jobs:
         if: matrix.suite == 'native' || matrix.suite == 'all'
         run: |
           moon run tools/image.mbtx -- device
-          PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" node --test tests/e2e/embedded-lan.test.mjs
+          OPENLEPUS_HTTPS_CAPTURE=both PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" node --test tests/e2e/embedded-lan.test.mjs
       - name: Package isolated network lab
         if: matrix.suite != 'rescue'
         run: moon run tools/image.mbtx -- lab
+      - name: Trace the first wired GET across independent cold boots
+        if: matrix.suite == 'first-https'
+        env:
+          OPENLEPUS_HTTPS_BOOTS: ${{ inputs.https_boots }}
+          OPENLEPUS_HTTPS_CAPTURE: both
+          OPENLEPUS_SERVICES: dhcp
+        run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" node --test tests/e2e/wired-https.test.mjs
       - name: Identify the U-Boot C toolchain
         id: uboot
         if: contains(fromJSON('["boot","media","install","all","rescue"]'), matrix.suite)
@@ -426,7 +443,7 @@ jobs:
             node --test --test-concurrency=1 tests/e2e/{lease-recovery,reservation-lease,lease-events}.test.mjs
             if [[ "$profile" == dhcp || "$profile" == native ]]; then
               node --test tests/e2e/dhcp-delivery.test.mjs
-              node --test --test-name-pattern='wired guest reservations' tests/e2e/reservation-ui.test.mjs
+              OPENLEPUS_HTTPS_CAPTURE=both node --test --test-name-pattern='wired guest reservations' tests/e2e/reservation-ui.test.mjs
             fi
             if [[ "$profile" != dhcp ]]; then
               node --test tests/e2e/dns-transport.test.mjs
@@ -442,7 +459,7 @@ jobs:
                 cases='WAN DHCP|service readiness|wired device (answers DHCP|leases to)'
                 if [[ "$profile" == native ]]; then cases+='|interrupted network'; fi ;;
             esac
-            node --test --test-name-pattern="$cases" tests/e2e/routing.test.mjs
+            OPENLEPUS_HTTPS_CAPTURE=both node --test --test-name-pattern="$cases" tests/e2e/routing.test.mjs
           done
       - name: Exercise the portable service on ARM64 Linux
         if: matrix.suite == 'services' || matrix.suite == 'all'

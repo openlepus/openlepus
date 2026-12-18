@@ -3,6 +3,11 @@ import { EventEmitter } from "node:events";
 import test from "node:test";
 import { httpsTrace } from "./https-trace.mjs";
 
+test("unmodified device images do not expect an nginx trace", () => {
+  const trace = httpsTrace({proxyExpected:false});
+  assert.match(trace.report("ok"), /proxy=off /);
+});
+
 const access = "OLHTTPS pid=12 conn=1 status=200 sent=12568 body=12345 upstream=200 upstream_bytes=12345 time=0.024 done=OK";
 
 test("a failed request can collect one late proxy record before teardown", async () => {
