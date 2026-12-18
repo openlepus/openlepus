@@ -58,6 +58,8 @@ The [offline test](../tests/e2e/bpi-r3.test.mjs) signs in with WAN disconnected.
 
 This test establishes automatic boot on the emulator. It does not establish boot on a physical board, the physical port order, wireless operation, Web Rescue or eMMC installation. Use the generated image only with the emulator.
 
+For a physical board, prepare the separate [hardware TF image and setup card](bpi-r3-hardware.md). Its independent provisioning can be exercised with the same emulator tests before writing removable media.
+
 ## LepusFS disk and root boot
 
 This optional experiment boots a minimal [LepusFS](lepusfs.md) root in an isolated ARM64 `virt` guest. Use the [pinned SDK](development.md#moonbit-nightly), the [kernel build tools](#build-the-guests), `llvm-extract`, `llc`, `llvm-nm`, `llvm-objcopy`, GNU coreutils, `getfattr` and `xz`.

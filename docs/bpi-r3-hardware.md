@@ -1,0 +1,80 @@
+# Prepare a BPI-R3 hardware card
+
+Track first-board acceptance in [H1](https://github.com/openlepus/openlepus/issues/13). Start with a fresh, removable microSD (TF) card and a wired client on an isolated bench. Keep WAN unplugged. Preserve the original NAND, NOR and eMMC; installing OpenLepus to onboard media is a separate decision after TF feedback.
+
+The [emulator guide](testing.md#boot-from-a-virtual-microsd-card) describes the shared SD layout, pinned boot firmware and build prerequisites. Its default image contains lab Ethernet addresses and a short-lived identity. Prepare the hardware variant below for a physical board.
+
+## Preserve the original board
+
+Before changing the boot medium, record the board revision, working boot-switch positions, serial output and stock firmware version. Read the PCB labels when connecting a 3.3 V TTL adapter: adapter GND to board GND, adapter TX to board RX, and adapter RX to board TX. Leave the adapter power pin disconnected. Use 115200 baud, 8 data bits, no parity, one stop bit and no flow control. Power off before moving boot switches. Confirm physical switch positions against the board's documentation; the printed `ON` direction must not be assumed to mean `1` in a boot-source table.
+
+Back up all accessible original flash partitions and configuration to a private directory. Record partition sizes, offsets, erase/page/OOB sizes, bad-block counts and ECC errors. Compare hashes on the board before and after capture with the host copies, and compare each partition with its range in the full-device capture. For NAND, retain a separate raw capture with OOB and its independently checked digest. Record any inaccessible media explicitly. These checks establish capture integrity; restoration requires a separate, device-specific procedure.
+
+Keep raw backups, configuration, setup cards and identity files outside Git. A missing or blank factory area is a finding to investigate, not permission to overwrite it. Do not infer permanent MAC addresses from the stock running interfaces alone.
+
+## Provision the hardware identity
+
+Create a private file with eight distinct, nonzero unicast MAC addresses, one per line, in this order:
+
+| Line | Device-tree target |
+| --- | --- |
+| 1–2 | GMAC0, GMAC1 |
+| 3 | Switch p0, WAN |
+| 4–8 | Switch p1–p5, LAN0–LAN4 |
+
+Use verified permanent addresses where available. Otherwise generate and retain a stable, locally administered set for this board. This shell example generates such a set once; keep the same file across rebuilds. `noclobber` refuses to replace an existing file, and the image tool checks formatting, duplicates and multicast addresses before building.
+
+```sh
+umask 077
+mkdir -p .local/hardware
+(
+  set -C
+  for index in 1 2 3 4 5 6 7 8; do
+    printf '02:'
+    openssl rand -hex 5 | sed 's/../&:/g;s/:$//'
+  done > .local/hardware/bpi-r3.macs
+)
+```
+
+After setting up the [pinned nightly](development.md#moonbit-nightly) and the build prerequisites, run:
+
+```sh
+moon run tools/build.mbtx -- --jobs 6 kernel bpi-r3
+moon run tools/build.mbtx -- --jobs 4 arm64 device
+moon run tools/image.mbtx -- device --hardware
+moon run tools/image.mbtx -- bpi-r3 --hardware .local/hardware/bpi-r3.macs
+```
+
+Relative to the [build directory](development.md#build-directory), the outputs are:
+
+| Output | Purpose |
+| --- | --- |
+| `bpi-r3/hardware-disk/sd.img` | Private 4 GiB sparse raw card image |
+| `device-hardware/setup.html` | Private bilingual setup card with the management URL, password and certificate fingerprint |
+| `device-hardware/` | Provisioning files, including the private key; retain securely on the provisioning host |
+
+The hardware variant sets all eight Ethernet addresses and creates independent management credentials with a 365-day self-signed certificate. Rebuilding `device --hardware` replaces the provisioning identity; rebuild the dependent disk and hand out the matching setup card together. The emulator's `device/` and `bpi-r3/disk/` outputs remain independent. These commands create regular files and do not write block devices or the board's factory area. The image contains the OpenLepus DHCPv4 server and DNS forwarder.
+
+## Verify before writing a card
+
+Install the pinned emulator and run the existing offline and LAN tests against private copies of the hardware candidate:
+
+```sh
+moon run tools/build.mbtx -- qemu bpi-r3
+npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
+OPENLEPUS_BPI_R3_TARGET=hardware node --test --test-concurrency=1 tests/e2e/{bpi-r3,bpi-r3-lan}.test.mjs
+```
+
+The tests exercise automatic SD boot, the matching setup card, offline HTTPS access, DHCP leases, DNS forwarding, NAT, upstream loss and persisted settings across a restart. The CI job reuses the same cached emulator, kernel and firmware for both variants. Emulator results do not establish physical boot, electrical behavior, wireless support or eMMC installation.
+
+For diagnosis, create a private directory and set `OPENLEPUS_BPI_R3_LOG_DIR` to its absolute path when running the tests. The driver retains the last 128 KiB of each guest's serial output in a separate mode-600 file. Keep these logs private; they can contain device identity and network data.
+
+Check the image GPT and record its SHA-256 digest before hand-off. Keep the image, setup card and a short build-provenance note together in private storage. If compressed for transfer, record hashes of both the raw image and compressed file. Writing a card is a later step: identify the removable block device and its capacity independently before selecting a writer. Never select the host system disk or an onboard device.
+
+## First physical boot
+
+Use the LAN jack in the four-port block nearest the standalone WAN jack. On the inspected stock BPI-R3 this is `lan1`, switch p1; the mainline SD device tree names it `lan0`. Confirm the mapping on each unit with carrier observations. Keep the peer isolated and its normal default route unchanged.
+
+With the board powered off, select the confirmed SD boot positions and insert the newly written TF card. Capture serial output from power-on to a new private log. Expect SD BL2, U-Boot, Linux, `init: ready pid=1` and `routing ready wan=wan lan=lan0`. Stop at the first failed milestone and retain the log before changing anything. Restore the recorded original switch positions with power off if the original boot path is needed.
+
+Open the URL on the matching setup card from the wired peer, check the certificate fingerprint and sign in. Record whether the peer obtained an OpenLepus DHCP lease, compare the observed lease and service state with the displayed data, then restart and repeat. Keep H1 open until this succeeds on hardware. A TF card, exact physical switch confirmation and this boot-to-Web check remain prerequisites even after all emulator tests pass.
