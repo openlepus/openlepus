@@ -8,6 +8,9 @@ extern u32_t probe_tick(u32_t now);
 // The LLVM backend returns an i32 for exported MoonBit Unit functions.
 extern int probe_stop(void);
 extern int probe_reset(void);
+#ifdef OPENLEPUS_RESCUE_METRICS
+extern int probe_selfcheck(UINT64 address);
+#endif
 
 static struct udp_pcb *listener;
 struct destination {
@@ -84,19 +87,22 @@ static int bind_probe(const ip_addr_t *address) {
   return 0;
 }
 
+#ifdef OPENLEPUS_RESCUE_METRICS
+// The synchronous self-check borrows this EFI address only until start returns.
+void probe_seed_destination(UINT64 address) {
+  pending = (struct destination){*(const ip_addr_t *)(UINTN)address, 19244};
+}
+int probe_transport_clear(void) { return !listener && !pending.port; }
+int probe_bind_again(UINT64 address) {
+  return bind_probe((const ip_addr_t *)(UINTN)address);
+}
+#endif
+
 int start_probe(const ip_addr_t *address) {
   if (bind_probe(address))
     goto failed;
 #ifdef OPENLEPUS_RESCUE_METRICS
-  // Exercise the same instance and the single UDP PCB before accepting
-  // traffic. Synthetic WR01 never reaches the wire or the traffic counters.
-  u32_t ack = probe_receive(0, 0x57523031);
-  pending = (struct destination){*address, 19244};
-  stop_probe();
-  if (ack != 0x41433031 || listener || pending.port || probe_tick(200) ||
-      probe_receive(201, 0x57523031))
-    goto failed;
-  if (bind_probe(address) || probe_tick(401))
+  if (!probe_selfcheck((UINT64)(UINTN)address))
     goto failed;
 #endif
   return 0;

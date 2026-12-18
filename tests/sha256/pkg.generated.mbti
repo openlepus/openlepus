@@ -1,0 +1,13 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/hash_measure"
+
+// Values
+pub fn hash_measure() -> Unit
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

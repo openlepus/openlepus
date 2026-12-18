@@ -8,9 +8,26 @@ permissions:
   contents: read
 
 jobs:
-  compare:
-    runs-on: ubuntu-24.04-arm
+  driver:
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/setup-moonbit
+      - name: Check the host driver and emit ARM64 LLVM
+        run: |
+          moon run tools/driver.mbtx --target llvm -- install "$RUNNER_TEMP/hash-clang" "$RUNNER_TEMP/hash-moonc"
+          MOON_CC="$RUNNER_TEMP/hash-clang" moon -C tests/sha256 test --deny-warn
+          MOONC_OVERRIDE="$RUNNER_TEMP/hash-moonc" moon -C tests/sha256 build --release --deny-warn --target-dir "$RUNNER_TEMP/hash-driver"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hash-driver
+          path: ${{ runner.temp }}/hash-driver/llvm/release/build/hash_measure.o
+          retention-days: 1
+  compare:
+    needs: driver
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Prepare the pinned source and user-mode emulator
@@ -26,12 +43,24 @@ jobs:
           printf '%s  %s\n' "$digest" "$archive" | sha256sum --check --status -
           mkdir "$RUNNER_TEMP/u-boot"
           tar -C "$RUNNER_TEMP/u-boot" -xzf "$archive" --strip-components=1
+      - uses: ./.github/actions/setup-moonbit
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: hash-driver
+          path: ${{ runner.temp }}/hash-driver
+      - name: Prepare the MoonBit driver and runtime
+        run: |
+          llvm-readobj --file-headers "$RUNNER_TEMP/hash-driver/hash_measure.o" | grep -F 'Arch: aarch64'
+          llvm-objcopy --redefine-sym main=hash_init "$RUNNER_TEMP/hash-driver/hash_measure.o" "$RUNNER_TEMP/hash-main.o"
+          clang -O2 -I "$MOON_HOME/include" -c "$MOON_HOME"/lib/runtime/{runtime,env,backtrace,utf}.c
+          llvm-ar rcs "$RUNNER_TEMP/hash-runtime.a" runtime.o env.o backtrace.o utf.o
+          clang -Wall -Wextra -Werror -fsyntax-only tests/sha256/measure.c
       - name: Verify both digests and time identical ARM64 binaries
         shell: bash
         run: |
           clang --version
           ld.lld --version
-          # Use the same LLVM arguments as Web Rescue without a host SDK.
+          # Use the same LLVM arguments as Web Rescue for the measured hash.
           mapfile -t args < tools/uboot.args
           build=(make -s "${args[@]}")
           cd "$RUNNER_TEMP/u-boot"
@@ -60,7 +89,10 @@ jobs:
               arch/arm/cpu/armv8/sha256_ce_{glue,core}.o
             llvm-objcopy --keep-global-symbol=sha256_csum_wd hash.o
             clang -fuse-ld=lld -O2 -Wall -Wextra -Werror -no-pie -Wl,--gc-sections \
-              "$GITHUB_WORKSPACE/tests/sha256/measure.c" hash.o -lcrypto -o measure
+              -DOPENLEPUS_HASH_MAIN "$GITHUB_WORKSPACE/tests/sha256/measure.c" \
+              "$RUNNER_TEMP/hash-main.o" "$RUNNER_TEMP/hash-runtime.a" \
+              "$MOON_HOME/lib/libmoonbitrun.o" "$MOON_HOME/lib/libbacktrace.a" \
+              hash.o -lcrypto -lm -lpthread -ldl -o measure
             llvm-nm measure > symbols
             if [[ "$variant" == armv8 ]]; then
               grep -w sha256_armv8_ce_process symbols
