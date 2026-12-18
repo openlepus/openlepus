@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import test from "node:test";
-import { bootR3 } from "./bpi-r3.mjs";
+import { bootR3, r3Identity, r3Macs } from "./bpi-r3.mjs";
 import { ACK, REQUEST, client, openDhcp } from "./dhcp-client.mjs";
 import { A, answer, leaseLookups, query, rr } from "./dns-wire.mjs";
 import { loopbackPort } from "./loopback.mjs";
@@ -11,8 +11,9 @@ import { initialWired } from "./wired-settings.mjs";
 
 const ip = text => Buffer.from(text.split(".").map(Number));
 const server = ip(initialWired.lan), upstream = ip(initialWired.resolver);
+const [wanMac, lanMac] = await r3Macs();
 const scope = {
-  mac:Buffer.from("525400001201", "hex"), server, mask:ip("255.255.255.0"),
+  mac:lanMac, server, mask:ip("255.255.255.0"),
   first:ip(initialWired.first), last:ip(initialWired.last), leaseSeconds:3600,
   router:server, dns:server, durable:true, upstream,
 };
@@ -22,7 +23,7 @@ const scope = {
 async function online(t, dir, lan, peer, address, phase) {
   const gateway = client(21);
   const wan = await openDhcp(t, dir + "/wan", {
-    mac:Buffer.from("525400001101", "hex"), server:ip(initialWired.wan), resolver:upstream,
+    mac:wanMac, server:ip(initialWired.wan), resolver:upstream,
   });
   await wan.resolve(gateway, upstream);
   for (const direct of [false, true]) {
@@ -96,14 +97,14 @@ test("BPI-R3 serves the LAN through WAN loss, reconnection and a cold boot", {ti
   await restored.quiet();
   await second.stop();
 
-  const card = setupCard("device");
+  const card = setupCard(r3Identity);
   const saved = {...initialWired, last:"10.42.0.160"};
   // Each subtest owns a new browser and a cold boot of the same SD card.
   // The WAN port is absent and HTTPS is reachable only over loopback.
   async function dashboard(t, locale, expected) {
     const port = await loopbackPort();
     const router = await bootR3(t, dir, {port});
-    const page = await admin(t, port, {identity:"device", card, services:wiredServices, router, locale});
+    const page = await admin(t, port, {identity:r3Identity, card, services:wiredServices, router, locale});
     const {socket, data} = await subscriptionOnReload(page);
     const network = data["network.status"];
     assert.equal(network.controller, "Current");

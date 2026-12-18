@@ -405,7 +405,11 @@ fn setup_card(
 
 ///|
 /// Keep the card fields out of command arguments, previews and diagnostics.
-fn identity(dir : String, model : String) -> async () -> Unit {
+fn identity(
+  dir : String,
+  model : String,
+  days~ : Int32 = 2,
+) -> async () -> Unit {
   () => {
     @async.protect_from_cancel(() => {
       @fs.mkdir(dir, permission=0o700, allow_existing=false)
@@ -431,7 +435,7 @@ fn identity(dir : String, model : String) -> async () -> Unit {
     let key = dir + "/server.key"
     let san = "subjectAltName=IP:127.0.0.1,IP:10.42.0.1"
     let request : @process.Cmd = sh <+
-      "openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -config \{config} -addext \{san} -keyout \{key} -out \{cert}"
+      "openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days \{days} -config \{config} -addext \{san} -keyout \{key} -out \{cert}"
     request.run(stderr=Collect) |> ignore
     @fs.chmod(cert, 0o600)
     @fs.chmod(key, 0o600)
@@ -542,6 +546,7 @@ fn device_pipeline(
   work : String,
   manifest : Array[String],
   gen~ : String = build + "/kernel/out/usr/gen_init_cpio",
+  hardware~ : Bool = false,
 ) -> (Plan, Array[String]) raise {
   let wired = work + "/wired"
   let list = work + "/device.list"
@@ -551,7 +556,10 @@ fn device_pipeline(
     work,
     manifest.filter(line => !line.contains(" dnsmasq-")),
   )
-  let files = task("Create wired identity", identity(wired, "Wired")) +
+  let files = task(
+      "Create wired identity",
+      identity(wired, "Wired", days=if hardware { 365 } else { 2 }),
+    ) +
     task("List device files", () => {
       listing(
         list,
@@ -563,9 +571,12 @@ fn device_pipeline(
   let pack = (unpack & files) + archive(build, work, list, image, gen~)
   let finish = task("Restrict device image", () => {
     @fs.chmod(image, 0o600)
-    @fs.rename(wired, work + "/device")
+    @fs.rename(
+      wired,
+      work + (if hardware { "/device-hardware" } else { "/device" }),
+    )
   })
-  (pack + finish, ["device"])
+  (pack + finish, [if hardware { "device-hardware" } else { "device" }])
 }
 
 ///|
@@ -956,9 +967,13 @@ fn r3_environment(commands : Array[String], generation : Byte) -> Bytes raise {
 ///|
 /// OpenWrt ships the SD boot stages only inside its complete SD image.
 /// Nothing from its recovery, install or production payloads enters our disk.
-fn r3_disk(work : String, kernel : String) -> async () -> Unit {
+fn r3_disk(
+  work : String,
+  kernel : String,
+  hardware~ : Bool = false,
+) -> async () -> Unit {
   () => {
-    let dest = work + "/disk"
+    let dest = work + (if hardware { "/hardware-disk" } else { "/disk" })
     @fs.mkdir(dest, permission=0o700)
     let image = dest + "/sd.img"
     @fs.rename(work + "/sd.img", image)
@@ -1011,30 +1026,41 @@ fn r3_disk(work : String, kernel : String) -> async () -> Unit {
     commands.push("booti 0x44000000 0x50000000 0x4c000000")
     disk.at(0x400000L).write(r3_environment(commands, 1))
     disk.at(0x440000L).write(r3_environment(commands, 2))
-    @fs.write_text(dest + "/.openlepus-bpi-r3", "1\n", permission=0o600)
+    let marker = if hardware {
+      ".openlepus-bpi-r3-hardware"
+    } else {
+      ".openlepus-bpi-r3"
+    }
+    @fs.write_text(dest + "/" + marker, "1\n", permission=0o600)
   }
 }
 
 ///|
 /// Refuse a dangling link, a non-tool directory or extra contents before
 /// allowing staged publication to retire a previous disposable disk.
-async fn check_r3_disk(board : String) -> Unit {
-  if !@fs.readdir(board).contains("disk") {
+async fn check_r3_disk(board : String, hardware~ : Bool = false) -> Unit {
+  let name = if hardware { "hardware-disk" } else { "disk" }
+  let marker = if hardware {
+    ".openlepus-bpi-r3-hardware"
+  } else {
+    ".openlepus-bpi-r3"
+  }
+  if !@fs.readdir(board).contains(name) {
     return
   }
-  let disk = board + "/disk"
+  let disk = board + "/" + name
   guard @fs.kind(disk, follow_symlink=false) is Directory else {
     fail("Unexpected BPI-R3 output")
   }
   let files = @fs.readdir(disk, include_hidden=true)
   guard files.length() == 2 else { fail("Unexpected BPI-R3 output") }
-  for name in ["sd.img", ".openlepus-bpi-r3"] {
+  for name in ["sd.img", marker] {
     guard files.contains(name) &&
       @fs.kind(disk + "/" + name, follow_symlink=false) is Regular else {
       fail("Unexpected BPI-R3 output")
     }
   }
-  guard @fs.read_text(disk + "/.openlepus-bpi-r3") == "1\n" else {
+  guard @fs.read_text(disk + "/" + marker) == "1\n" else {
     fail("Unknown BPI-R3 disk format")
   }
 }
@@ -1044,12 +1070,18 @@ fn r3_pipeline(
   build : String,
   work : String,
   lines : Array[String],
+  hardware~ : Array[String]? = None,
 ) -> (Plan, Array[String]) raise {
   let board = build + "/bpi-r3"
   let tree = board + "/kernel/out/arch/arm64/boot"
   let kernel = tree + "/Image"
   let dtb = tree + "/dts/mediatek/mt7986a-bananapi-bpi-r3-sd.dtb"
-  let archive = build + "/device/boot.cpio"
+  let archive = build +
+    (if hardware is Some(_) {
+      "/device-hardware/boot.cpio"
+    } else {
+      "/device/boot.cpio"
+    })
   let cache = board + "/firmware"
   let release = "25.12.6"
   let url = "https://downloads.openwrt.org/releases/\{release}/targets/mediatek/filogic/"
@@ -1101,17 +1133,38 @@ fn r3_pipeline(
   ]
   let eth = "/soc/ethernet@15100000"
   let ports = eth + "/mdio-bus/switch@31/ports"
-  for
-    (node, suffix) in [
-      (eth + "/mac@0", ["01", "10"]),
-      (eth + "/mac@1", ["01", "11"]),
-      (ports + "/port@0", ["11", "01"]),
-      (ports + "/port@1", ["12", "01"]),
-    ] {
-    dt.push(
-      scratch["Set lab MAC on " + node] <+
-        "fdtput -t bx sd.dtb \{node} mac-address 52 54 00 00 \{suffix}",
-    )
+  let targets = [
+    eth + "/mac@0",
+    eth + "/mac@1",
+    ports + "/port@0",
+    ports + "/port@1",
+    ports + "/port@2",
+    ports + "/port@3",
+    ports + "/port@4",
+    ports + "/port@5",
+  ]
+  if hardware is Some(macs) {
+    let values = r3_hardware_macs(macs)
+    for i in 0..<targets.length() {
+      let octets = values[i].split(":").map(p => p.to_owned()).to_array()
+      dt.push(
+        scratch["Set provisioned Ethernet MAC"] <+
+          "fdtput -t bx sd.dtb \{targets[i]} mac-address \{octets}",
+      )
+    }
+  } else {
+    for
+      (node, suffix) in [
+        (eth + "/mac@0", ["01", "10"]),
+        (eth + "/mac@1", ["01", "11"]),
+        (ports + "/port@0", ["11", "01"]),
+        (ports + "/port@1", ["12", "01"]),
+      ] {
+      dt.push(
+        scratch["Set lab MAC on " + node] <+
+          "fdtput -t bx sd.dtb \{node} mac-address 52 54 00 00 \{suffix}",
+      )
+    }
   }
   let Step(state) = scratch["Format BPI-R3 state"] <+
     "mkfs.ext4 -q -L state state 32M"
@@ -1122,16 +1175,56 @@ fn r3_pipeline(
     @sh.step("Partition virtual SD", partition.with_context(stdout=Discard)),
     scratch["Verify SD GPT"] <+ "sgdisk --verify sd.img",
   ])
-  let assemble = task("Assemble BPI-R3 virtual SD", r3_disk(work, kernel))
+  let physical = hardware is Some(_)
+  let assemble = task(
+    if physical {
+      "Assemble BPI-R3 hardware SD"
+    } else {
+      "Assemble BPI-R3 virtual SD"
+    },
+    r3_disk(work, kernel, hardware=physical),
+  )
   let prepare = @sh.par([firmware, ramdisk, @sh.seq(dt), state, layout])
-  let check = task("Check previous BPI-R3 disk", () => check_r3_disk(board))
-  (inputs + prepare + assemble + check, ["disk"])
+  let check = task("Check previous BPI-R3 disk", () => {
+    check_r3_disk(board, hardware=physical)
+  })
+  (
+    inputs + prepare + assemble + check,
+    [if physical { "hardware-disk" } else { "disk" }],
+  )
+}
+
+///|
+/// Eight private device addresses in GMAC0, GMAC1, WAN, LAN0–LAN4 order.
+fn r3_hardware_macs(lines : Array[String]) -> Array[String] raise {
+  guard lines.length() == 8 else {
+    fail("Expected eight provisioned Ethernet addresses")
+  }
+  let result : Array[String] = []
+  for line in lines {
+    let mac = line.trim().to_lower().to_owned()
+    let octets = mac.split(":").to_array()
+    guard octets.length() == 6 &&
+      octets.all(p => {
+        p.length() == 2 && p.iter().all(c => c is ('0'..<='9' | 'a'..<='f'))
+      }) else {
+      fail("Invalid provisioned Ethernet address")
+    }
+    let first = @string.parse_int(octets[0], radix=16)
+    guard (first & 1) == 0 &&
+      mac != "00:00:00:00:00:00" &&
+      !result.contains(mac) else {
+      fail("Expected distinct unicast Ethernet addresses")
+    }
+    result.push(mac)
+  }
+  result
 }
 
 ///|
 let usage : String =
   #|Usage: moon run tools/image.mbtx -- [--preview|--mermaid|--dot] [--jobs N] COMMAND
-  #|  lab | device | bpi-r3 | factory --direct|--efi | update VERSION --direct|--efi [--pad-test]
+  #|  lab | device [--hardware] | bpi-r3 [--hardware MAC_FILE] | factory --direct|--efi | update VERSION --direct|--efi [--pad-test]
   #|  identity PATH U-Boot|EFI|Lab|Wired | provision SOURCE OUTPUT
   #|  sign KERNEL ARCHIVE VERSION OUTPUT WORK --direct|--efi
 
@@ -1211,23 +1304,35 @@ async fn main {
         (task("Sign system update", sign) + keep, bundles(version, direct))
       })
     }
-    ["bpi-r3"] => {
+    ["bpi-r3"] | ["bpi-r3", "--hardware", _] => {
       let lines = @fs.read_lines("platform/boards/bpi-r3/firmware.sha256")
       let build = root(Some("/bpi-r3"))
       let board = build + "/bpi-r3"
       if mode is Run(_) && @fs.kind(board, follow_symlink=false) != Directory {
         fail("Expected a private BPI-R3 build directory")
       }
-      staged(mode, board, work => r3_pipeline(build, work, lines))
+      let hardware = match args {
+        ["bpi-r3", "--hardware", path] =>
+          Some(r3_hardware_macs(@fs.read_lines(path)))
+        _ => None
+      }
+      staged(mode, board, work => r3_pipeline(build, work, lines, hardware~))
     }
-    ["lab" | "device" as target] => {
+    ["lab" | "device" as target, .. options] => {
+      guard options.is_empty() ||
+        (target == "device" && options is ["--hardware"]) else {
+        fail("Expected lab or device [--hardware]")
+      }
+      let hardware = !options.is_empty()
       let lines = @fs.read_lines("platform/linux/lab.sha256")
       let build = root(Some(""))
       if target == "device" {
         let tool = "/kernel/out/usr/gen_init_cpio"
         let board = build + "/bpi-r3" + tool
         let gen = if @fs.exists(board) { board } else { build + tool }
-        staged(mode, build, work => device_pipeline(build, work, lines, gen~))
+        staged(mode, build, work => {
+          device_pipeline(build, work, lines, gen~, hardware~)
+        })
       } else {
         staged(mode, build, work => lab_pipeline(build, work, lines))
       }
@@ -1268,13 +1373,26 @@ async test "cards and credentials are private, distinct and never replaced in pl
   let root = @fs.tmpdir(prefix="openlepus cards | ")
   defer @fs.remove(root, recursive=true)
   let seen = []
-  for model in ["U-Boot", "Wired"] {
+  for (model, days) in [("U-Boot", 2), ("Wired", 365)] {
     let dir = root + "/" + model
-    identity(dir, model)()
+    identity(dir, model, days~)()
     let html = @fs.read_text(dir + "/setup.html")
     let password = @fs.read_text(dir + "/password").trim().to_owned()
     let id = @fs.read_text(dir + "/device-id").trim().to_owned()
     let cert = dir + "/server.crt"
+    // Check a boundary on each side of the selected certificate lifetime.
+    let before = (days - 1) * 86400
+    let after = (days + 1) * 86400
+    let valid : @process.Cmd = sh <+
+      "openssl x509 -in \{cert} -noout -checkend \{before}"
+    valid.run(stdout=Discard) |> ignore
+    ignore(
+      @test.expect_error_async(() => {
+        let expired : @process.Cmd = sh <+
+          "openssl x509 -in \{cert} -noout -checkend \{after}"
+        expired.run(stdout=Discard) |> ignore
+      }),
+    )
     let info = @sh.capture(
       sh <+ "openssl x509 -in \{cert} -noout -fingerprint -sha256",
     )
@@ -1490,4 +1608,57 @@ test "padding is restricted to the direct installation fixture" {
     ] {
     ignore(@test.expect_error(() => validate(version, format, true)))
   }
+}
+
+///|
+test "hardware Ethernet identities must contain eight distinct unicast addresses" {
+  let macs = Array::makei(8, i => "02:70:30:00:00:0" + i.to_string())
+  assert_eq(r3_hardware_macs(macs), macs)
+  ignore(@test.expect_error(() => r3_hardware_macs(macs[:7].to_owned())))
+  for
+    bad in [
+      "00:00:00:00:00:00",
+      "ff:ff:ff:ff:ff:ff",
+      "03:70:30:00:00:01",
+      "02:70:30:00:00",
+      "02:70:30:00:00:gg",
+      macs[1],
+    ] {
+    let invalid = macs.copy()
+    invalid[0] = bad
+    ignore(@test.expect_error(() => r3_hardware_macs(invalid)))
+  }
+}
+
+///|
+async test "hardware SD assembly is separate and waits for every provisioned address" {
+  let macs = Array::makei(8, i => "02:70:30:00:00:0" + i.to_string())
+  let (plan, outputs) = r3_pipeline(
+    "build",
+    "stage",
+    ["digest  openwrt-25.12.6-mediatek-filogic-bananapi_bpi-r3-sdcard.img.gz"],
+    hardware=Some(macs),
+  )
+  assert_eq(outputs, ["hardware-disk"])
+  let view = plan.inspect()
+  assert_true(view.find("Set lab MAC").is_empty())
+  let addresses = view.find("Set provisioned Ethernet MAC")
+  assert_eq(addresses.length(), 8)
+  let assemble = view.find("Assemble BPI-R3 hardware SD")[0]
+  for address in addresses {
+    assert_true(assemble.requires(address))
+  }
+  let dir = @fs.tmpdir(prefix="openlepus physical card | ")
+  defer @fs.remove(dir, recursive=true)
+  @fs.mkdir(dir + "/hardware-disk")
+  @fs.write_text(dir + "/hardware-disk/sd.img", "test")
+  @fs.write_text(dir + "/hardware-disk/.openlepus-bpi-r3", "1\n")
+  ignore(@test.expect_error_async(() => check_r3_disk(dir, hardware=true)))
+  @fs.rename(
+    dir + "/hardware-disk/.openlepus-bpi-r3",
+    dir + "/hardware-disk/.openlepus-bpi-r3-hardware",
+  )
+  check_r3_disk(dir, hardware=true)
+  @fs.write_text(dir + "/hardware-disk/unrelated", "retain")
+  ignore(@test.expect_error_async(() => check_r3_disk(dir, hardware=true)))
 }

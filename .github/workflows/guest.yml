@@ -267,6 +267,17 @@ jobs:
           moon run tools/image.mbtx -- device
           moon run tools/image.mbtx -- bpi-r3
           node --test --test-concurrency=1 tests/e2e/{bpi-r3,bpi-r3-lan}.test.mjs
+      - name: Verify the hardware card with independent provisioning
+        run: |
+          umask 077
+          macs="$RUNNER_TEMP/bpi-r3.macs"
+          for index in {1..8}; do
+            printf '02:'
+            openssl rand -hex 5 | sed 's/../&:/g; s/:$//'
+          done > "$macs"
+          moon run tools/image.mbtx -- device --hardware
+          moon run tools/image.mbtx -- bpi-r3 --hardware "$macs"
+          OPENLEPUS_BPI_R3_TARGET=hardware node --test --test-concurrency=1 tests/e2e/{bpi-r3,bpi-r3-lan}.test.mjs
 
   guest:
     needs: plan

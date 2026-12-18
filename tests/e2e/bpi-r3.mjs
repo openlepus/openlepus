@@ -1,9 +1,41 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once, EventEmitter } from "node:events";
-import { lstat, open } from "node:fs/promises";
+import { writeFileSync } from "node:fs";
+import { lstat, mkdtemp, open, rm, writeFile } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { buildPath } from "./artifacts.mjs";
+
+const target = process.env.OPENLEPUS_BPI_R3_TARGET;
+assert(target === undefined || target === "hardware");
+export const r3Identity = target === "hardware" ? "device-hardware" : "device";
+const source = target === "hardware" ? "bpi-r3/hardware-disk/sd.img" : "bpi-r3/disk/sd.img";
+
+// The controlled peers must address the MACs actually provisioned in this card.
+export async function r3Macs() {
+  const dir = await mkdtemp("/tmp/openlepus-r3-dtb-");
+  const disk = await open(buildPath(source), "r");
+  try {
+    const header = Buffer.alloc(8), offset = 256 * 1024 * 1024;
+    assert.equal((await disk.read(header, 0, 8, offset)).bytesRead, 8);
+    assert.equal(header.readUInt32BE(), 0xd00dfeed);
+    const size = header.readUInt32BE(4);
+    assert(size >= 40 && size <= 2 * 1024 * 1024);
+    const dtb = Buffer.alloc(size);
+    assert.equal((await disk.read(dtb, 0, size, offset)).bytesRead, size);
+    await writeFile(dir + "/sd.dtb", dtb, {mode:0o600});
+    return [0, 1].map(port => {
+      const node = "/soc/ethernet@15100000/mdio-bus/switch@31/ports/port@" + port;
+      const hex = execFileSync("fdtget", ["-t", "bx", dir + "/sd.dtb", node, "mac-address"], {encoding:"utf8"});
+      const mac = Buffer.from(hex.trim().split(/\s+/).map(octet => Number.parseInt(octet, 16)));
+      assert(mac.length === 6 && !(mac[0] & 1));
+      return mac;
+    });
+  } finally {
+    await disk.close();
+    await rm(dir, {recursive:true, force:true});
+  }
+}
 
 // Use only private copies. A second boot in this directory sees the same card.
 const cards = new Map();
@@ -11,7 +43,7 @@ async function cardFor(dir) {
   const disk = dir + "/sd.img";
   if (!cards.has(dir)) {
     await (await open(disk, "wx", 0o600)).close();
-    execFileSync("cp", ["--sparse=always", "--reflink=auto", "--", buildPath("bpi-r3/disk/sd.img"), disk]);
+    execFileSync("cp", ["--sparse=always", "--reflink=auto", "--", buildPath(source), disk]);
     cards.set(dir, (await lstat(disk)).ino);
   }
   const file = await lstat(disk);
@@ -24,7 +56,9 @@ function consoleDriver(t, vm) {
   const events = new EventEmitter();
   const started = performance.now();
   const mark = name => t.diagnostic("BPI-R3 " + name + " " + Math.round(performance.now() - started) + " ms");
-  let log = "", ended = false, failure;
+  let log = "", history = "", ended = false, failure;
+  const logDir = process.env.OPENLEPUS_BPI_R3_LOG_DIR;
+  if (logDir) t.after(() => writeFileSync(logDir + "/serial-" + vm.pid + ".log", history, {mode:0o600, flag:"wx"}));
   const supervised = new Set();
   function healthy() {
     if (failure) throw Error("BPI-R3 " + failure);
@@ -45,9 +79,10 @@ function consoleDriver(t, vm) {
         const child = line.match(/init: (owner|started|reaped) pid=(\d+)/);
         if (!child) continue;
         if (child[1] !== "reaped") supervised.add(child[2]);
-        else if (supervised.has(child[2])) failure ??= "supervised process exited";
+        else if (supervised.has(child[2])) failure ??= "supervised process exited: " + line.trim();
       }
       log = (log + chunk).slice(-131072);
+      if (logDir) history = (history + chunk).slice(-131072);
       events.emit("change");
     });
   }
