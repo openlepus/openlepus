@@ -1,15 +1,12 @@
 import {
   "moonbitlang/core/env",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/string",
+  "openlepus/observer/proc",
 }
 
 pkgtype(kind: "executable")
 
 options(
-  "native-stub": [ "linux.c", "proc.c" ],
+  "native-stub": [ "linux.c" ],
 )
-
-import {
-  "moonbitlang/core/async",
-  "moonbitlang/core/async/fs",
-  "moonbitlang/core/encoding/utf8",
-} for "wbtest"

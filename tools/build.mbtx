@@ -525,14 +525,15 @@ fn test_program(
   source : String,
   name : String,
   out : String,
+  pkg~ : String = ".",
 ) -> Plan raise {
   let sh = @sh.context()
   let compiler = cc.env({ "MOON_CC": tc.cc, "MOONC_OVERRIDE": tc.compiler })
   let target = out + "/build-" + name
   let Step(build) = compiler.stage("Compile " + name) <+
-    "moon -C tests/\{source} build --release --deny-warn --target-dir \{target}"
+    "moon -C tests/\{source} build \{pkg} --release --deny-warn --target-dir \{target}"
   let Step(strip) = sh.stage("Strip " + name) <+
-    "llvm-strip -o \{out}/\{name} \{target}/llvm/release/build/\{name}.exe"
+    "llvm-strip -o \{out}/\{name} \{target}/llvm/release/build/\{pkg}/\{name}.exe"
   build + strip
 }
 
@@ -599,20 +600,7 @@ fn arm64(
   let programs = match mode {
     Probe =>
       return setup +
-        @sh.step(
-          "Compile service probe",
-          cc.command(tc.cc, [
-            "-Wall",
-            "-Wextra",
-            "-Werror",
-            "-Os",
-            "-s",
-            "tests/service-bench/probe.c",
-            "tests/service-observer/proc.c",
-            "-o",
-            build_dir + "/x3",
-          ]),
-        )
+        test_program(cc, tc, "service-observer", "x3", build_dir, pkg="x3")
     LepusFSDisk =>
       return setup +
         test_program(cc, tc, "lepusfs", "init", build_dir + "/lepusfs-disk")
@@ -1245,7 +1233,7 @@ async test "preview preserves sysroot order and target-specific build steps" {
     ),
     (Layouts, ["Compile observer", "Cross compile", "Strip manager"]),
     (LepusFSDisk, ["Compile init", "Strip init"]),
-    (Probe, ["Compile service probe"]),
+    (Probe, ["Compile x3", "Strip x3"]),
   ]
   for (mode, steps) in targets {
     let plan = arm64(mode).preview()

@@ -18,7 +18,7 @@ ln -s "$base/kernel/out" "$tmp/build/kernel/out"
 cp "$base"/*.deb "$tmp/build/"
 # Include local source edits for pre-commit comparisons. Ignore private builds.
 git ls-files -co --exclude-standard -z -- moon.work apps libs services platform tools assets \
-  tests/service-bench/probe.c tests/service-observer/proc.{c,h} |
+  tests/service-observer |
   tar -cf - --null -T - | tar -xf - -C "$tmp/src"
 (
   cd "$tmp/src"

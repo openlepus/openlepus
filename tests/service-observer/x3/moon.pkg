@@ -1,0 +1,11 @@
+import {
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+  "openlepus/observer/proc",
+}
+
+pkgtype(kind: "executable")
+
+options(
+  "native-stub": [ "linux.c" ],
+)

@@ -39,42 +39,33 @@ test "real profiles can only observe and interrupt their own workers" {
 }
 
 ///|
-#borrow(path)
-extern "C" fn pidfile(path : Bytes) -> Int32 = "pidfile"
-
-///|
-async test "a missing PID is distinct from an invalid or truncated sample" {
-  let dir = @fs.tmpdir(prefix="lepus-census")
-  defer @fs.remove(dir, recursive=true)
-  let file = dir + "/pid"
-  let path = @utf8.encode(file + "\u0000")
-  assert_eq(pidfile(path), 0)
-  for
-    data in [
-      "", "1", "02", "2x", "23\n\n", "23\u0000", "2147483648", "1234567890\n2",
-    ] {
-    @fs.write_text(file, data)
-    assert_eq(pidfile(path), -1)
-  }
-  for data in ["123", "123\n"] {
-    @fs.write_text(file, data)
-    assert_eq(pidfile(path), 123)
-  }
+test "a shared service executable never makes a WAN callback a controller" {
+  let single = layout("single", Native, "eth0", "eth1").unwrap()
+  let exe = "/sbin/lepus"
+  assert_eq(single.identify(exe, [exe, "network"]), Some(NETWORK))
+  assert_eq(single.identify(exe, [exe, "bound"]), None)
+  assert_eq(single.identify(exe, [exe, "network", ""]), None)
+  assert_eq(single.identify(exe, [exe, "dns"]), None)
+  assert_eq(
+    single.identify(exe, [
+      exe, "dns", "--pid-file=/run/dns.pid", "eth0", "10.42.0.1", "board", "lease",
+      "eth1",
+    ]),
+    Some(DNS),
+  )
+  assert_true(layout("single", Native, "eth1", "eth1") is None)
 }
 
 ///|
-#borrow(data, key)
-extern "C" fn field(data : Bytes, key : Bytes) -> Int64 = "field"
-
-///|
-test "proc fields preserve zero, missing metrics and KiB" {
-  let key = b"\nPss:\x00"
-  assert_eq(field(b"\nPss:\t0 kB\n\x00", key), 0L)
-  assert_eq(field(b"\nPss:\t91 kB\n\x00", key), 91L)
-  for
-    bad in [
-      b"\nSwapPss: 1 kB\n\x00", b"\nPss: 1a\n\x00", b"\nPss: 9223372036854775809\n\x00",
-    ] {
-    assert_eq(field(bad, key), -1L)
-  }
+test "a fixture needs all four matching credentials and the right executable" {
+  let family = layout("family", Fixtures, "", "").unwrap()
+  let net = "/sbin/lepus-net"
+  assert_eq(family.identify(net, [net, "dhcp"]), Some(DHCP))
+  assert_eq(family.identify(net, [net, "manager"]), None)
+  assert_eq(family.identify(net, ["/sbin/lepus", "dhcp"]), None)
+  assert_true(
+    credentials("x\nUid:\t65532\t65532\t65532\t65532\n", "Uid:", 65532),
+  )
+  assert_false(credentials("x\nUid:\t65532\t65532\t0\t65532\n", "Uid:", 65532))
+  assert_false(credentials("x\nUid:\t65532\t65532\t65532\n", "Uid:", 65532))
 }
