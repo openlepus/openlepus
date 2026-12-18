@@ -182,7 +182,7 @@ jobs:
 
   bpi-r3:
     needs: plan
-    if: github.event_name != 'workflow_dispatch' || !inputs.https_boots
+    if: github.event_name != 'workflow_dispatch' || inputs.bpi_r3_rescue || !inputs.https_boots
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
