@@ -448,15 +448,17 @@ The test runner still reports assertions, test results and benchmark measurement
 
 For a wired Linux guest with direct port forwarding, the runner can add a one-request proxy record to a disposable copy of the boot archive. It skips this with `off` and for layout comparisons. Compare the TLS handshake, first response headers, byte counts, response completion and guest process events. Times are host observations. A missing proxy record does not identify which endpoint closed a connection. On failure the runner allows up to 250 ms for a record already in transit, without retrying the request.
 
-To isolate the [first authenticated GET](../tests/e2e/wired-https.test.mjs), select **ARM64 system** and set `https_boots` to 1–50 and diagnostics to `debug`. This manual run uses the wired DHCP profile. Each boot gets a fresh guest, disk and connection. The first failure stops the series. For a local run with the [lab images](#build-the-guests), pinned QEMU and tcpdump on `PATH`, use
+To isolate the [first authenticated GET](../tests/e2e/wired-https.test.mjs), select **ARM64 system** and set `https_boots` to 1–50 and diagnostics to `debug`. Odd boots use the reservation test's `dhcp` profile. Even boots use the `split` profile and the read-only settings fixture. Each boot gets a fresh guest, disk and connection. The first failure stops the series. For a local run with the [lab images](#build-the-guests), pinned QEMU and tcpdump on `PATH`, use
 
 ```sh
-OPENLEPUS_SERVICES=dhcp OPENLEPUS_TEST_LOG=debug OPENLEPUS_HTTPS_CAPTURE=guest OPENLEPUS_HTTPS_BOOTS=2 node --test tests/e2e/wired-https.test.mjs
+OPENLEPUS_TEST_LOG=debug OPENLEPUS_HTTPS_CAPTURE=guest OPENLEPUS_HTTPS_BOOTS=2 node --test tests/e2e/wired-https.test.mjs
 ```
 
 The [packet diagnostic](../tests/e2e/https-packets.mjs) reads a private, truncated QEMU LAN capture. Set `OPENLEPUS_HTTPS_CAPTURE=both` to also observe the forwarded test port on IPv4 loopback if permitted. Local runs never elevate privileges. Hosted wired reservation, routing and standalone image checks request both views. Debug logs show successful requests too. With `off`, neither capture runs. Never publish the raw capture.
 
-Each [summary](../tests/e2e/tcp-summary.mjs) starts its own clock at the first SYN. Read events as elapsed milliseconds, direction, TCP flags and payload length. `c>s` points toward the listener on that leg. `first-close` records the first observed FIN or RST. An absent SYN, unavailable capture or missing close event is inconclusive. The two TCP streams have separate sequence spaces. Correlate their directions and activity with TLS, nginx and the client's response events. A client hangup by itself does not establish a reset on the wire.
+Each [summary](../tests/e2e/tcp-summary.mjs) starts its own clock at the first SYN. Read events as elapsed milliseconds, direction, TCP flags and payload length. `c>s` points toward the listener on that leg. `first-close` records the first observed FIN or RST. An absent SYN, unavailable capture or missing close event is inconclusive.
+
+Only 24 events are printed. The directional totals count observed TCP payload bytes across up to 96 packets, including TLS overhead and any retransmissions. The two TCP streams have separate sequence spaces. Correlate their directions and activity with TLS, nginx and the client's response events. A client hangup by itself does not establish a reset on the wire.
 
 After a rejected Rescue image, compare upload completion, document routing in Chrome, HTTP status, navigation commit and load. If reload fails with diagnostics enabled, look for the second page's event count during navigation and milliseconds since its last event. A separate HTTP client requests one static asset with a 1.5 second timeout. A response establishes reachability only at the time of that check. The original failure stands. The runner does not repeat the navigation or upload.
 

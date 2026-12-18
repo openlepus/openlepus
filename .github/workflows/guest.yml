@@ -290,8 +290,8 @@ jobs:
         run: |
           packages=()
           case "$SUITE" in
-            native|services|reference-dhcp|reference-dns|first-https|all) packages+=(cpio tcpdump) ;;
-            network|layouts|supervision) packages+=(cpio) ;;
+            network|native|services|reference-dhcp|reference-dns|first-https|all) packages+=(cpio tcpdump) ;;
+            layouts|supervision) packages+=(cpio) ;;
           esac
           case "$SUITE" in
             network)
@@ -385,7 +385,6 @@ jobs:
         env:
           OPENLEPUS_HTTPS_BOOTS: ${{ inputs.https_boots }}
           OPENLEPUS_HTTPS_CAPTURE: both
-          OPENLEPUS_SERVICES: dhcp
         run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" node --test tests/e2e/wired-https.test.mjs
       - name: Identify the U-Boot C toolchain
         id: uboot
@@ -408,6 +407,8 @@ jobs:
         run: ccache --dir "$OPENLEPUS_UBOOT_CCACHE" --zero-stats
       - name: Verify ARM64 guests and isolated routing (${{ needs.plan.outputs.mode }})
         if: matrix.suite == 'network' || matrix.suite == 'all'
+        env:
+          OPENLEPUS_HTTPS_CAPTURE: both
         run: |
           case "$MODE" in
             compare) moon run tools/run.mbtx -- test --compare ;;

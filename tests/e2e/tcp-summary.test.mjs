@@ -34,7 +34,7 @@ test("summarize only the first forwarded flow, including a server FIN before res
     frame("502000", user, host, "R") +
     frame("504000", user, host, "S");
   assert.equal(tcpSummary(input, 46464),
-    "first-close=s>c:F@79ms 0:c>s:S/0 1:s>c:S./0 3:c>s:P./155 79:s>c:F./0 80:c>s:R/0");
+    "first-close=s>c:F@79ms observed-bytes(c>s/s>c)=155/0 0:c>s:S/0 1:s>c:S./0 3:c>s:P./155 79:s>c:F./0 80:c>s:R/0");
 });
 
 test("ignore unrelated endpoints, malformed lines, fragments and private data", () => {
@@ -46,8 +46,8 @@ test("ignore unrelated endpoints, malformed lines, fragments and private data", 
   assert.equal(tcpSummary(invalid, 443), "no-syn");
   const syn = frame("200000", peer, router, "S");
   assert.equal(tcpSummary(syn + invalid + frame("204000", peer, router, "R."), 443),
-    "first-close=c>s:R@4ms 0:c>s:S/0 4:c>s:R./0");
-  assert.equal(tcpSummary(syn, 443), "first-close=none 0:c>s:S/0");
+    "first-close=c>s:R@4ms observed-bytes(c>s/s>c)=0/0 0:c>s:S/0 4:c>s:R./0");
+  assert.equal(tcpSummary(syn, 443), "first-close=none observed-bytes(c>s/s>c)=0/0 0:c>s:S/0");
 });
 
 test("bound packet output without losing the first close", () => {
@@ -55,5 +55,6 @@ test("bound packet output without losing the first close", () => {
     frame("100100", router, peer, ".", 1).repeat(500) + frame("202000", router, peer, "R.");
   const summary = tcpSummary(input, 443);
   assert.match(summary, /^first-close=s>c:R@102ms .* \.\.\.$/);
+  assert(summary.includes("observed-bytes(c>s/s>c)=0/500"));
   assert(summary.length < 800);
 });

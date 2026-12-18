@@ -15,6 +15,7 @@ function allowed(client, host, port) {
 export function tcpSummary(text, serverPort) {
   if (!Number.isInteger(serverPort) || serverPort < 1 || serverPort > 65535) return "no-syn";
   const events = [];
+  let toServer = 0, toClient = 0;
   let peer, start, established = false, more = false, close;
   for (const line of text.split("\n")) {
     if (line.length > 512) continue;
@@ -38,11 +39,15 @@ export function tcpSummary(text, serverPort) {
     const ms = Math.round((+stamp - start) * 1000);
     if (ms < 0 || ms > 120000) continue;
     const direction = outbound ? "c>s" : "s>c";
+    if (outbound) toServer += +length;
+    else toClient += +length;
     if (!close && /[FR]/.test(flags)) {
       close = direction + ":" + (flags.includes("R") ? "R" : "F") + "@" + ms + "ms";
     }
     if (events.length < 24) events.push(ms + ":" + direction + ":" + flags + "/" + +length);
     else more = true;
   }
-  return peer ? "first-close=" + (close ?? "none") + " " + events.join(" ") + (more ? " ..." : "") : "no-syn";
+  if (!peer) return "no-syn";
+  return "first-close=" + (close ?? "none") + " observed-bytes(c>s/s>c)=" +
+    toServer + "/" + toClient + " " + events.join(" ") + (more ? " ..." : "");
 }

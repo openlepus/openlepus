@@ -114,7 +114,7 @@ export function httpsTrace({proxyExpected = true} = {}) {
     return `HTTPS ${failure(reason)} node=${node} openssl=${openssl} proxy=${proxyExpected ? proxy : "off"} ` +
       `bytesRead=${read} bytesWritten=${written} ms ${events.join(" ")}`;
   }
-  // On failure only, collect a delayed serial record before guest teardown.
+  // Collect a delayed record after a failure or a standalone probe.
   // The HTTP result and request deadline are already final.
   async function drain() {
     if (!proxyExpected || proxy) return;
