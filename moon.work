@@ -1,6 +1,6 @@
 members = [
   "./apps/dashboard",
-  "./apps/https",
+  "./apps/daemons",
   "./apps/init",
   "./apps/manager",
   "./apps/network",

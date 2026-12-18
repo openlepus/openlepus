@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { buildPath } from "../e2e/artifacts.mjs";
 import { artifact, manifest, sha } from "../e2e/public-archive.mjs";
-import { overlays, profiles } from "./profiles.mjs";
+import { overlays, profiles, workerName } from "./profiles.mjs";
 import { clientChecks } from "./client-metrics.mjs";
 
 process.umask(0o077);
@@ -37,8 +37,9 @@ const inputDigests = new Map([base, kernel, ...workers.map(w => w + ".cpio")]
 const archives = {};
 for (const worker of workers) {
   const cpio = read(worker + ".cpio");
-  const elf = read("aarch64/lepus-" + worker);
-  const expected = {path:"usr/sbin/lepus-" + worker, mode:"100755", uid:0, gid:0, ...artifact(elf)};
+  const name = workerName(worker);
+  const elf = read("aarch64/" + name);
+  const expected = {path:"usr/sbin/" + name, mode:"100755", uid:0, gid:0, ...artifact(elf)};
   assert.deepEqual(manifest(cpio), [expected], "unexpected client worker overlay");
   archives[worker] = {elf:expected, cpio:artifact(cpio)};
 }

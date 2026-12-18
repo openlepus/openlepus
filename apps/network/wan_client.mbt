@@ -199,7 +199,7 @@ fn Listeners::upstreams(
   guard self.subnet == Lan else { return (None, None) }
   if link.state == Bound &&
     link.resolver is Some(_) &&
-    self.worker(Dns) is NativeDns(Lan) {
+    self.worker(Dns) is Dnsd(Lan) {
     (link.resolver, alternate)
   } else {
     (link.resolver, None)

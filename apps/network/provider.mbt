@@ -60,7 +60,7 @@ async fn Listeners::start_provider(
   guard self.group is Some(group) && args is [_, lan, _, _, source, _] else {
     fail("invalid foreground worker")
   }
-  let dns = daemon is NativeDns(_)
+  let dns = daemon is Dnsd(_)
   // A failed worker can already have been reaped by the controller group.
   // Finish its cleanup before reusing the role for a scoped repair.
   if dns && self.channel is Some(previous) {
@@ -71,33 +71,13 @@ async fn Listeners::start_provider(
   // The DHCP worker requires an explicit list, even when empty. Its
   // readiness byte verifies socket ownership, not durable lease recovery.
   let extra_env = Map::from_array([("OPENLEPUS_LAN", lan)])
-  if daemon is NativeDhcp(_) {
-    guard daemon is NativeDhcp(Lan) || reservations.is_empty() else {
+  if daemon is Dhcpd(_) {
+    guard daemon is Dhcpd(Lan) || reservations.is_empty() else {
       fail("unexpected radio reservations")
     }
     extra_env["OPENLEPUS_RESERVATIONS"] = @json.to_json(reservations).stringify()
   }
-  let child = @process.spawn(
-    group,
-    path,
-    prefix + args,
-    extra_env~,
-    stdin=if dns { FeedFromParent } else { Empty },
-    stdout=Collect,
-    no_wait=true,
-    cancel_handler=@process.hard_cancel(),
-  )
-  errdefer @async.protect_from_cancel(() => {
-    if dns {
-      child.stdin.close()
-    }
-    defer child.stdout.close()
-    child.cancel()
-    ignore(child.wait())
-  })
-  guard child.stdout.read_exactly(1) == b"1" && daemon.pid() == Some(child.pid) else {
-    fail("foreground provider unavailable")
-  }
+  let child = daemon.start_foreground(group, path, prefix + args, extra_env~)
   if dns {
     self.channel = Some({
       process: child,
@@ -105,8 +85,6 @@ async fn Listeners::start_provider(
       lease: source == "lease",
       generation: 1UL,
     })
-  } else {
-    child.stdout.close()
   }
 }
 
@@ -125,7 +103,7 @@ fn Listeners::current(self : Listeners, channel : DnsChannel) -> Bool {
 async fn Listeners::reload_dns(self : Listeners) -> Unit {
   guard self.subnet == Lan else { return }
   let daemon = self.worker(Dns)
-  guard daemon is NativeDns(Lan) else {
+  guard daemon is Dnsd(Lan) else {
     ignore(daemon.signal(Reload))
     return
   }

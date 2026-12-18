@@ -1,0 +1,27 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/daemons/internal/runtime"
+
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/socket",
+  "openlepus/model/service",
+}
+
+// Values
+pub async fn claim(String, owner~ : String) -> @fs.File
+
+pub fn endpoint(StringView, UInt16) -> @socket.Addr raise
+
+pub async fn publish_pid(String, suffix? : String, newline? : Bool) -> Unit
+
+pub async fn replace(String, String, suffix? : String) -> Unit
+
+pub async fn require_provider(@service.Role) -> Unit
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

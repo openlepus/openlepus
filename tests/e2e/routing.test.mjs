@@ -218,9 +218,9 @@ test("wired device archive excludes peer programs, radio tools and test identiti
   const lab = await archive("admin/router");
   const wired = await archive("wired/router");
   const candidate = await archive("dhcp");
-  assert.deepEqual(candidate.files, ["usr/sbin/lepus-dhcp"]);
+  assert.deepEqual(candidate.files, ["usr/sbin/lepus-dhcpd"]);
   assert(!wired.files.includes(candidate.files[0]) && !lab.files.includes(candidate.files[0]));
-  assert(candidate.input.includes(await readFile(buildPath("aarch64/lepus-dhcp"))));
+  assert(candidate.input.includes(await readFile(buildPath("aarch64/lepus-dhcpd"))));
   const identity = await archive("wired/identity");
   assert.deepEqual(identity.files.sort(), ["etc/admin.crt", "etc/admin.key", "etc/admin.users"]);
   const peer = await readFile(buildPath("lab.cpio"));

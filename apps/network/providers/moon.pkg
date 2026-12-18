@@ -1,10 +1,13 @@
 import {
+  "openlepus/daemons/httpd",
   "moonbitlang/core/env",
   "openlepus/manager/worker",
   "openlepus/network",
-  "openlepus/network/internal/dhcpd",
-  "openlepus/network/internal/dnsd",
+  "openlepus/daemons/dhcpd",
+  "openlepus/daemons/dnsd",
   "openlepus/services/linux/roles",
 }
 
 pkgtype(kind: "executable")
+
+supported_targets = "llvm"

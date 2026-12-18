@@ -19,14 +19,14 @@ fn test_session() -> Session raise {
   // as a retry deadline without ever invoking a platform executable.
   let worker : @init.Launch = {
     executable: "relative",
-    role: Some("dhcp"),
+    role: Some("dhcpd"),
     no_new_privs: true,
   }
   {
     owner: 72,
     inbox,
     dhcp: @init.Worker::new(worker),
-    dns: @init.Worker::new({ ..worker, role: Some("dns"), }),
+    dns: @init.Worker::new({ ..worker, role: Some("dnsd"), }),
   }
 }
 

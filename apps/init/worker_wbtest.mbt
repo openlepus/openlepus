@@ -77,7 +77,7 @@ async test "an exited worker retries only while its controller and generation re
 test "shutdown cancels a failed spawn and rejects any further generation" {
   let child = Worker::new({
     executable: "relative",
-    role: Some("dns"),
+    role: Some("dnsd"),
     no_new_privs: true,
   })
   assert_true(child.select(1L, true, 0L))

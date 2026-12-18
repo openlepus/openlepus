@@ -1,4 +1,15 @@
 ///|
+/// Command names are independent of protocol names, stored leases and
+/// the service profiles used by the comparison lab.
+pub const HTTPD = "httpd"
+
+///|
+pub const DHCPD = "dhcpd"
+
+///|
+pub const DNSD = "dnsd"
+
+///|
 #derive(Eq, Debug)
 pub(all) enum Role {
   Network
@@ -12,8 +23,8 @@ pub fn Role::argument(self : Role) -> String {
   match self {
     Network => "network"
     Manager => "manager"
-    Dhcp => "dhcp"
-    Dns => "dns"
+    Dhcp => DHCPD
+    Dns => DNSD
   }
 }
 

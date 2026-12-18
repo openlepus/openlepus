@@ -6,13 +6,21 @@ import {
 }
 
 // Values
+pub const DHCPD : String = "dhcpd"
+
+pub const DNSD : String = "dnsd"
+
+pub const HTTPD : String = "httpd"
+
 pub fn enter(Array[Role]) -> Entry
 
-pub fn enter_https() -> (String, () -> Unit raise)
+pub fn enter_httpd() -> (String, () -> Unit raise)
 
 pub fn enter_provider(Array[Role]) -> Entry
 
-pub fn https_executable() -> String raise
+pub fn httpd_executable() -> String raise
+
+pub fn httpd_requested() -> Bool
 
 // Errors
 

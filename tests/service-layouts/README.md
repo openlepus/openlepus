@@ -9,13 +9,13 @@ Use the [Linux launch contract](../../docs/service-management.md) to compare thr
 | PID 1 | `/init` | `/init` | `/init` | 0 |
 | `network` | `/sbin/lepus-network` | `/sbin/lepus-net` | `/sbin/lepus` | 0 |
 | `manager` | `/sbin/lepus-manager` | `/sbin/lepus-system` | `/sbin/lepus` | 0 |
-| `https` | `/sbin/lepus-manager` | `/sbin/lepus-system` | `/sbin/lepus` | 65534 |
-| `dhcp` fixture | `/sbin/lepus-dhcp` | `/sbin/lepus-net` | `/sbin/lepus` | 65532 |
-| `dns` fixture | `/sbin/lepus-dns` | `/sbin/lepus-net` | `/sbin/lepus` | 65533 |
+| `httpd` | `/sbin/lepus-manager` | `/sbin/lepus-system` | `/sbin/lepus` | 65534 |
+| `dhcpd` fixture | `/sbin/lepus-dhcpd` | `/sbin/lepus-net` | `/sbin/lepus` | 65532 |
+| `dnsd` fixture | `/sbin/lepus-dnsd` | `/sbin/lepus-net` | `/sbin/lepus` | 65533 |
 
 PID 1 starts the controller and manager in every image. In `separate`, `family` and `single` the network controller supervises both fixtures. In `separate-init`, `family-init` and `single-init` it requests them from PID 1. The last layout implements Plan D. Compare across a row of this matrix with the parent held constant. Compare a layout with its `-init` partner to change supervision while keeping the same binaries.
 
-All layouts have the same init ELF. The [launcher](../../apps/init/roles/) reads the image's read-only `/etc/lepus-layout`. Each child inherits `NoNewPrivs`. The controller, manager and fixtures receive only the role name. The controller also starts the manager executable with `https` and the active LAN address. This worker drops supplementary groups and switches to `nobody` before reporting readiness. [Dispatch](../../services/linux/roles/) checks the allowed role, image, parent and launch context before claiming one lock per role. Each fixture clears its groups, drops to its own ID and arms a parent-death signal. A lone role string or a link to an ELF cannot select a different launch plan.
+All layouts have the same init ELF. The [launcher](../../apps/init/roles/) reads the image's read-only `/etc/lepus-layout`. Each child inherits `NoNewPrivs`. The controller, manager and fixtures receive only the role name. The controller also starts the manager executable with `httpd` and the active LAN address. This worker drops supplementary groups and switches to `nobody` before reporting readiness. [Dispatch](../../services/linux/roles/) checks the allowed role, image, parent and launch context before claiming one lock per role. Each fixture clears its groups, drops to its own ID and arms a parent-death signal. A lone role string or a link to an ELF cannot select a different launch plan.
 
 The controller enables the fixtures after wired readiness. Each supervisor waits for its exact foreground child, then retries after 2, 4 and at most 8 seconds. Ten seconds of service resets the delay. PID 1 drains its direct children before reboot. The controller's exit retires both fixtures. PID 1 reaps adopted children. Management restarts leave the controller, its trial deadline and packet forwarding intact.
 
@@ -23,7 +23,7 @@ The [WAN client](../../apps/network/wan_client.mbt) calls back into the controll
 
 ## Real provider check
 
-The `providers`, `providers-dns` and `providers-native` boot archives select `single` and a dedicated [multi-call entry](../../apps/network/providers/). Each uses the same init and one service ELF for network, management, HTTPS and the selected real LAN workers. The controller launches the workers. The [role contract](../../docs/service-management.md#shared-service-executable-with-real-lan-dhcp) describes privileges and ownership. After preparing the archives below, run all three profiles.
+The `providers`, `providers-dns` and `providers-native` boot archives select `single` and a dedicated [multi-call entry](../../apps/network/providers/). Each uses the same init and one service ELF for network, management, HTTPS and the selected real LAN workers. In `native` the controller launches `/sbin/lepus httpd`, `/sbin/lepus dhcpd` and `/sbin/lepus dnsd` as separate processes. The [observer](../service-observer/census.mbt) checks each command independently and reports the protocol keys `https`, `dhcp` and `dns` in snapshots. The [role contract](../../docs/service-management.md#shared-service-executable-with-real-lan-dhcp) describes privileges and ownership. After preparing the archives below, run all three profiles.
 
 ```sh
 for profile in dhcp dns native; do
@@ -34,6 +34,8 @@ done
 The client acquires a lease, checks identifier handling for the selected provider, resolves the gateway by ARP and checks local DNS over UDP. With MoonBit DNS, an ARM64 client also queries its assigned resolver over TCP. The observer checks distinct processes with a shared executable inode, the worker arguments and both provider PID files.
 
 The [recovery check](providers.test.mjs) keeps one client and its lease on the same isolated link. In these profiles the observer accepts snapshots and can interrupt only the selected MoonBit workers. It verifies the process identity before signaling and waits for the old process to be reaped. The client immediately queries DNS after a DHCP exit or renews its lease after a DNS exit. Once the replacement appears, the client must renew the same address and receive the wired DNS TXT answer. Only the interrupted role changes PID. Its executable inode, the other roles and any dnsmasq PID must stay unchanged. Keep these results separate from the six fixture controls.
+
+The `native` profile also checks authenticated HTTPS before and after an `httpd` restart on an isolated loopback forward. Both LAN workers, the manager and the network controller must keep their PIDs and start times.
 
 ## Reproduce
 

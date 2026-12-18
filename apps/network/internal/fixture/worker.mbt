@@ -20,7 +20,7 @@ fn set_name(name : Bytes) -> Int32 {
 /// A decimal UInt32 fits in Linux's 15-byte task name, even after "dhcp-".
 fn progress(role : @roles.Role, tick : UInt32) -> String raise {
   guard role is (Dhcp | Dns) else { fail("fixture required") }
-  role.argument() + "-" + tick.to_string()
+  (if role == Dhcp { "dhcp-" } else { "dns-" }) + tick.to_string()
 }
 
 ///|

@@ -2,22 +2,22 @@
 priv enum Daemon {
   LanDns
   RadioDns
-  NativeDns(@service.Subnet)
+  Dnsd(@service.Subnet)
   LanDhcp
-  NativeDhcp(@service.Subnet)
+  Dhcpd(@service.Subnet)
   RadioDhcp
-  Proxy
+  Httpd
   Radio(program~ : String, pid_file~ : String, config_arg~ : String)
 }
 
 ///|
 fn Daemon::pidfile(self : Daemon) -> String {
   match self {
-    LanDns | NativeDns(Lan) => "/run/dns.pid"
-    RadioDns | NativeDns(Radio) => "/run/wlan.pid"
-    LanDhcp | NativeDhcp(Lan) => "/run/dhcp.pid"
-    RadioDhcp | NativeDhcp(Radio) => "/run/wlan-dhcp.pid"
-    Proxy => "/run/https.pid"
+    LanDns | Dnsd(Lan) => "/run/dns.pid"
+    RadioDns | Dnsd(Radio) => "/run/wlan.pid"
+    LanDhcp | Dhcpd(Lan) => "/run/dhcp.pid"
+    RadioDhcp | Dhcpd(Radio) => "/run/wlan-dhcp.pid"
+    Httpd => "/run/https.pid"
     Radio(pid_file~, ..) => pid_file
   }
 }
@@ -32,15 +32,59 @@ fn shared_workers() -> Bool {
 fn Daemon::program(self : Daemon) -> String raise {
   match self {
     LanDns | RadioDns | LanDhcp | RadioDhcp => "dnsmasq"
-    NativeDhcp(_) | NativeDns(_) =>
+    Dhcpd(_) | Dnsd(_) =>
       if shared_workers() {
         "lepus"
       } else {
         "lepus-" + self.native_role()
       }
-    Proxy => @roles.https_executable().rev_split_once("/").unwrap().1.to_owned()
+    Httpd => @roles.httpd_executable().rev_split_once("/").unwrap().1.to_owned()
     Radio(program~, ..) => program
   }
+}
+
+///|
+/// The caller sets the launch deadline. Only a confirmed child may outlive
+/// this handshake. DNS keeps both pipes for its resolver control channel.
+async fn Daemon::start_foreground(
+  self : Daemon,
+  group : @async.TaskGroup,
+  path : String,
+  args : Array[String],
+  extra_env? : Map[String, String],
+) -> @process.Process {
+  let (ready, channel) = match self {
+    Httpd => (b"https ready\n", false)
+    Dhcpd(_) => (b"1", false)
+    Dnsd(_) => (b"1", true)
+    _ => fail("expected a foreground daemon")
+  }
+  let child = @process.spawn(
+    group,
+    path,
+    args,
+    extra_env?,
+    stdin=if channel { FeedFromParent } else { Empty },
+    stdout=Collect,
+    no_wait=true,
+    cancel_handler=@process.hard_cancel(),
+  )
+  errdefer @async.protect_from_cancel(() => {
+    if channel {
+      child.stdin.close()
+    }
+    defer child.stdout.close()
+    child.cancel()
+    ignore(child.wait())
+  })
+  guard child.stdout.read_exactly(ready.length()) == ready &&
+    self.pid() == Some(child.pid) else {
+    fail("foreground daemon unavailable")
+  }
+  if !channel {
+    child.stdout.close()
+  }
+  child
 }
 
 ///|
@@ -59,8 +103,8 @@ fn pid_number(text : StringView) -> Int32? {
 ///|
 fn Daemon::native_role(self : Daemon) -> String {
   match self {
-    NativeDhcp(_) => "dhcp"
-    NativeDns(_) => "dns"
+    Dhcpd(_) => @roles.DHCPD
+    Dnsd(_) => @roles.DNSD
     _ => ""
   }
 }
@@ -97,10 +141,10 @@ fn Daemon::native_command(
   }
   let rest = args[1 + prefix.length():]
   match (self, rest) {
-    (NativeDhcp(Lan), ["--pid-file=/run/dhcp.pid", dev, _, _, _, _, ""]) =>
+    (Dhcpd(Lan), ["--pid-file=/run/dhcp.pid", dev, _, _, _, _, ""]) =>
       @ports.accepts_lan(dev, uplink)
     (
-      NativeDhcp(Radio),
+      Dhcpd(Radio),
       [
         "--pid-file=/run/wlan-dhcp.pid",
         "wlan0",
@@ -111,10 +155,10 @@ fn Daemon::native_command(
         "",
       ],
     ) => uplink != Some("wan")
-    (NativeDns(Lan), ["--pid-file=/run/dns.pid", dev, _, profile, _, wan, ""]) =>
+    (Dnsd(Lan), ["--pid-file=/run/dns.pid", dev, _, profile, _, wan, ""]) =>
       @ports.dns_worker(wan, dev, profile, uplink)
     (
-      NativeDns(Radio),
+      Dnsd(Radio),
       [
         "--pid-file=/run/wlan.pid",
         "wlan0",
@@ -137,7 +181,7 @@ async fn Daemon::matches(self : Daemon, pid : String) -> Bool {
     return false
   }
   let matches = match self {
-    NativeDhcp(_) | NativeDns(_) =>
+    Dhcpd(_) | Dnsd(_) =>
       self.native_command(
         @fs.realpath(proc + "/exe"),
         @fs.read_text(proc + "/cmdline"),
@@ -147,9 +191,9 @@ async fn Daemon::matches(self : Daemon, pid : String) -> Bool {
       @fs.read_text(proc + "/cmdline")
       .split("\u0000")
       .any(arg => arg.to_owned() == "--pid-file=" + self.pidfile())
-    Proxy =>
-      https_command(
-        @roles.https_executable(),
+    Httpd =>
+      httpd_command(
+        @roles.httpd_executable(),
         @fs.realpath(proc + "/exe"),
         @fs.read_text(proc + "/cmdline"),
       )
@@ -163,9 +207,10 @@ async fn Daemon::matches(self : Daemon, pid : String) -> Bool {
 
 ///|
 /// The manager can have the same executable and process name.
-fn https_command(expected : String, exe : String, command : String) -> Bool {
+fn httpd_command(expected : String, exe : String, command : String) -> Bool {
   exe == expected &&
-  command.split("\u0000").to_array() is [path, "https", address, ""] &&
+  command.split("\u0000").to_array() is [path, role, address, ""] &&
+  role == @roles.HTTPD[:] &&
   path == expected[:] &&
   !address.is_empty()
 }

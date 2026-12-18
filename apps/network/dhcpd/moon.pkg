@@ -1,6 +1,8 @@
 import {
   "moonbitlang/core/env",
-  "openlepus/network/internal/dhcpd" @worker,
+  "openlepus/daemons/dhcpd" @worker,
 }
 
 pkgtype(kind: "executable")
+
+supported_targets = "llvm"

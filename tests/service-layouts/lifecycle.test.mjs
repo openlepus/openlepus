@@ -20,7 +20,7 @@ const translated = /^probe source=192\.0\.2\.2 destination=203\.0\.113\.80$/;
 function workerLog() {
   const launches = [], active = new Map(), overlaps = [];
   function observe(line) {
-    const start = line.match(/^init: worker role=(dhcp|dns) subnet=lan generation=(\d+) pid=(\d+)$/);
+    const start = line.match(/^init: worker role=(dhcp|dns)d subnet=lan generation=(\d+) pid=(\d+)$/);
     if (start) {
       const [, role, generation, pid] = start;
       if (active.has(role)) overlaps.push(line);
@@ -46,7 +46,7 @@ function workerLog() {
 async function exerciseIntent(t, router, before, check) {
   async function action(verb, generation, retire) {
     const event = verb === "stale" ? "stale" : "intent";
-    const lines = [new RegExp("^init: " + event + " role=dhcp subnet=lan generation=" +
+    const lines = [new RegExp("^init: " + event + " role=dhcpd subnet=lan generation=" +
       generation + " enabled=" + (verb !== "disable") + "$")];
     if (retire) lines.push(new RegExp("^init: reaped pid=" + retire + " status="));
     router.send(verb + "-dhcp");

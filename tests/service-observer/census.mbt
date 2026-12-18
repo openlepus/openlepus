@@ -19,7 +19,12 @@ fn layout(name : String, plan : Profile, lan : String, wan : String) -> Layout? 
     return None
   }
   let paths = names.map(fn(role) {
-    let r = if role == "https" { "manager" } else { role }
+    let r = match role {
+      "https" => "manager"
+      "dhcp" => "dhcpd"
+      "dns" => "dnsd"
+      _ => role
+    }
     if r == "init" {
       "/init"
     } else if name.has_prefix("single") {
@@ -59,18 +64,14 @@ fn Layout::identify(
     [_] => 0
     [_, "network"] => NETWORK
     [_, "manager"] => MANAGER
-    [_, "https", "10.42.0.1"] => HTTPS
-    [_, "dhcp" | "dns" as name] if self.profile is (Fixtures | Direct) =>
-      if name == "dhcp" {
-        DHCP
-      } else {
-        DNS
-      }
-    [_, "dhcp", "--pid-file=/run/dhcp.pid", lan, ip, mask, first, last] if self.profile
+    [_, "httpd", "10.42.0.1"] => HTTPS
+    [_, "dhcpd"] if self.profile is (Fixtures | Direct) => DHCP
+    [_, "dnsd"] if self.profile is (Fixtures | Direct) => DNS
+    [_, "dhcpd", "--pid-file=/run/dhcp.pid", lan, ip, mask, first, last] if self.profile
       is (Dhcp | Native) &&
       lan == self.lan &&
       [ip, mask, first, last].all(ipv4) => DHCP
-    [_, "dns", "--pid-file=/run/dns.pid", lan, ip, "board", src, wan] if self.profile
+    [_, "dnsd", "--pid-file=/run/dns.pid", lan, ip, "board", src, wan] if self.profile
       is (Dns | Native) &&
       lan == self.lan &&
       wan == self.wan &&

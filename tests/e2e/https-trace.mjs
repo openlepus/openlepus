@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { errorMonitor } from "node:events";
 
-const listener = /^\/router https pid=([1-9]\d{0,6})$/;
+const listener = /^\/router httpd pid=([1-9]\d{0,6})$/;
 const proxyStage = /^OLHTTPS stage=(?:(accept|tls|request|upstream)|(response|complete) status=[1-5]\d{2})$/;
 const stages = ["accept", "tls", "request", "upstream", "response", "complete"];
 const codes = new Set([
@@ -44,10 +44,10 @@ export function httpsRoles() {
   }
   function verify(t) {
     assert.equal(launches, 1, "expected one manager launch before the first response");
-    assert.equal(workers, 1, "expected one /router https launch before the first response");
+    assert.equal(workers, 1, "expected one /router httpd launch before the first response");
     assert.equal(ready, 1, "expected one HTTPS readiness message");
     assert(manager > 1 && https > 1 && manager !== https, "expected distinct manager and HTTPS processes");
-    t.diagnostic("/router pid=" + manager + " /router https pid=" + https);
+    t.diagnostic("/router pid=" + manager + " /router httpd pid=" + https);
   }
   return {observe, verify};
 }

@@ -18,8 +18,8 @@ test "name authorization matches the active pool, provider, wired link and multi
   let reference = LeaseSource(Some("dns"))
   for
     command in [
-      "/sbin/lepus\u0000dhcp\u0000" + lease_args,
-      "/usr/sbin/lepus-dhcp\u0000" + lease_args,
+      "/sbin/lepus\u0000dhcpd\u0000" + lease_args,
+      "/usr/sbin/lepus-dhcpd\u0000" + lease_args,
       dnsmasq_args,
     ] {
     let source = if command == dnsmasq_args { reference } else { native }
@@ -53,12 +53,12 @@ test "name authorization matches the active pool, provider, wired link and multi
   assert_false(native.matches_worker(dnsmasq_args, settings))
   assert_false(
     reference.matches_worker(
-      "/usr/sbin/lepus-dhcp\u0000" + lease_args,
+      "/usr/sbin/lepus-dhcpd\u0000" + lease_args,
       settings,
     ),
   )
   assert_false(
-    native.matches_worker("/sbin/lepus\u0000dns\u0000" + lease_args, settings),
+    native.matches_worker("/sbin/lepus\u0000dnsd\u0000" + lease_args, settings),
   )
 }
 
@@ -118,7 +118,7 @@ async test "a DNS observer requires a current worker and a complete provider sna
       ("dns", dnsmasq_args, PEER + " *\n"),
       (
         "native",
-        "/usr/sbin/lepus-dhcp\u0000" + lease_args,
+        "/usr/sbin/lepus-dhcpd\u0000" + lease_args,
         "#pool 0 1 0 0 50 51\n" + PEER + " * * 20\n",
       ),
     ] {

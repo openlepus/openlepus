@@ -43,7 +43,7 @@ async fn report_instances() -> Unit {
   })
   let wired = count_instances(daemon(Lan, Dns, service_layout()), pids)
   let radio = count_instances(daemon(Radio, Dns, service_layout()), pids)
-  let proxy = count_instances(Proxy, pids)
+  let proxy = count_instances(Httpd, pids)
   let ap = count_instances(access_point, pids)
   let station = count_instances(station_client, pids)
   println(
@@ -109,7 +109,7 @@ async fn dns_action(action : String) -> Unit {
     "dns-status" => {
       let wired = verification_pid(lan_dns)
       let radio = verification_pid(radio_dns)
-      let proxy = verification_pid(Proxy)
+      let proxy = verification_pid(Httpd)
       let ap = verification_pid(access_point)
       let station = verification_pid(station_client)
       println(

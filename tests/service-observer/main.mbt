@@ -59,6 +59,7 @@ fn Profile::command(self : Profile, line : Bytes) -> Command? {
       Some(Intent)
     (Dhcp | Native | Fixtures | Direct, b"kill-dhcp") => Some(Interrupt(DHCP))
     (Dns | Native | Fixtures | Direct, b"kill-dns") => Some(Interrupt(DNS))
+    (Native, b"kill-httpd") => Some(Interrupt(HTTPS))
     (Dhcp | Dns | Native, _) => None
     (_, b"reboot") => Some(Reboot)
     (_, b"restart") => Some(Interrupt(MANAGER))

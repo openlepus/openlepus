@@ -80,8 +80,8 @@ async test "an exited child releases its identity before wait and a stale PID ca
 test "the shared worker has a fixed role, executable and PID argument" {
   let tail = "--pid-file=/run/dhcp.pid\u0000eth0\u000010.42.0.1\u0000255.255.255.0\u000010.42.0.100\u000010.42.0.150\u0000"
   let path = "/sbin/lepus"
-  let worker = path + "\u0000dhcp\u0000" + tail
-  let lan = Daemon::NativeDhcp(Lan)
+  let worker = path + "\u0000dhcpd\u0000" + tail
+  let lan = Daemon::Dhcpd(Lan)
   assert_true(lan.native_command(path, worker, shared=true))
   let board = worker.replace_all(old="eth0", new="lan0")
   assert_true(lan.native_command(path, board, shared=true, uplink=Some("wan")))
@@ -93,7 +93,10 @@ test "the shared worker has a fixed role, executable and PID argument" {
   )
   assert_false(lan.native_command(path, worker, shared=false))
   assert_false(lan.native_command("/other/lepus", worker, shared=true))
-  for role in ["network", "manager", "dns", "renew", "bound", ""] {
+  for
+    role in [
+      "network", "manager", "httpd", "dhcp", "dnsd", "renew", "bound", "",
+    ] {
     assert_false(
       lan.native_command(
         path,
@@ -102,7 +105,7 @@ test "the shared worker has a fixed role, executable and PID argument" {
       ),
     )
   }
-  let solo = "/usr/sbin/lepus-dhcp"
+  let solo = "/usr/sbin/lepus-dhcpd"
   assert_true(lan.native_command(solo, solo + "\u0000" + tail, shared=false))
 }
 
@@ -141,18 +144,19 @@ test "the HTTPS PID cannot identify the manager or a sibling role" {
       "/router", "/sbin/lepus-manager", "/sbin/lepus-system", "/sbin/lepus",
     ] {
     let start = path + "\u0000"
-    let command = start + "https\u000010.42.0.1\u0000"
-    assert_true(https_command(path, path, command))
-    assert_false(https_command(path, "/other", command))
+    let command = start + "httpd\u000010.42.0.1\u0000"
+    assert_true(httpd_command(path, path, command))
+    assert_false(httpd_command(path, "/other", command))
     for
       cmd in [
         start,
         start + "manager\u0000",
+        start + "https\u000010.42.0.1\u0000",
         start + "network\u0000",
         command + "extra\u0000",
-        start + "https\u0000\u0000",
+        start + "httpd\u0000\u0000",
       ] {
-      assert_false(https_command(path, path, cmd))
+      assert_false(httpd_command(path, path, cmd))
     }
   }
 }

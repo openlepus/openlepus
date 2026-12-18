@@ -1,0 +1,14 @@
+import {
+  "openlepus/daemons/httpd/auth",
+  "openlepus/daemons/httpd/protocol",
+  "openlepus/daemons/httpd/transport",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/socket",
+  "moonbitlang/core/async/stdio",
+}
+
+import {
+  "moonbitstack/moonhttp/http1",
+} for "wbtest"
+
+supported_targets = "llvm"

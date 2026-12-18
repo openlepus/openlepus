@@ -31,13 +31,13 @@ test "the first CPU row excludes guest time and preserves idle and iowait" {
 
 ///|
 test "native commands require exact roles and pool while references can split" {
-  let dhcp = b"/usr/sbin/lepus-dhcp\x00--pid-file=/run/dhcp.pid\x00eth0\x0010.42.0.1\x00255.255.255.0\x0010.42.0.100\x0010.42.0."
-  let dns = b"/usr/sbin/lepus-dns\x00--pid-file=/run/dns.pid\x00eth0\x0010.42.0.1\x00board\x00192.0.2.1\x00eth1\x00"
+  let dhcp = b"/usr/sbin/lepus-dhcpd\x00--pid-file=/run/dhcp.pid\x00eth0\x0010.42.0.1\x00255.255.255.0\x0010.42.0.100\x0010.42.0."
+  let dns = b"/usr/sbin/lepus-dnsd\x00--pid-file=/run/dns.pid\x00eth0\x0010.42.0.1\x00board\x00192.0.2.1\x00eth1\x00"
   let range = b"/usr/sbin/dnsmasq\x00--dhcp-range=10.42.0.100,10.42.0.150,255.255.255.0,1h\x00"
-  assert_eq(roles("/usr/sbin/lepus-dhcp", dhcp + b"160\x00"), Some((1, 160)))
-  assert_true(roles("/usr/sbin/lepus-dhcp", dhcp + b"170\x00") is None)
-  assert_eq(roles("/usr/sbin/lepus-dns", dns), Some((2, 0)))
-  assert_true(roles("/usr/sbin/lepus-dns", dns + b"extra\x00") is None)
+  assert_eq(roles("/usr/sbin/lepus-dhcpd", dhcp + b"160\x00"), Some((1, 160)))
+  assert_true(roles("/usr/sbin/lepus-dhcpd", dhcp + b"170\x00") is None)
+  assert_eq(roles("/usr/sbin/lepus-dnsd", dns), Some((2, 0)))
+  assert_true(roles("/usr/sbin/lepus-dnsd", dns + b"extra\x00") is None)
   assert_eq(roles("/usr/sbin/dnsmasq", range + b"--port=0\x00"), Some((5, 150)))
   assert_eq(
     roles(
@@ -51,10 +51,10 @@ test "native commands require exact roles and pool while references can split" {
 ///|
 test "standalone management and HTTPS use distinct commands on the same ELF" {
   let manager = b"/router\x00"
-  let https = manager + b"https\x0010.42.0.1\x00"
+  let https = manager + b"httpd\x0010.42.0.1\x00"
   assert_eq(roles("/router", manager), Some((0, 0)))
   assert_eq(roles("/router", https), Some((8, 0)))
   assert_eq(roles("/router", manager + b"manager\x00"), None)
-  assert_eq(roles("/router", manager + b"https\x000.0.0.0\x00"), None)
+  assert_eq(roles("/router", manager + b"httpd\x000.0.0.0\x00"), None)
   assert_eq(roles("/router", https + b"extra\x00"), None)
 }

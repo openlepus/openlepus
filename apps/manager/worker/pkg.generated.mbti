@@ -4,8 +4,6 @@ package "openlepus/manager/worker"
 // Values
 pub async fn run() -> Unit
 
-pub async fn run_https() -> Unit
-
 // Errors
 
 // Types and methods

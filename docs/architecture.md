@@ -28,6 +28,22 @@ The [DNS core](../libs/model/service/dns/dispatch.mbt) decides whether to ignore
 
 Test transitions with packet fixtures and explicit time advances, including failed operations and late completions. Keep sleeps, socket calls, filesystem access and firmware callbacks outside the core.
 
+### Network daemons
+
+Name each Linux daemon after its command and keep it in its own package under [apps/daemons](../apps/daemons/). The [multi-call entry point](../apps/network/providers/main.mbt) selects one role per process. Standalone builds import the same packages. A daemon can use another service's published data through a typed interface. Keep its live state, sockets, timers and shutdown path private to its own process.
+
+| Command | Sans-I/O core | Linux adapter |
+| --- | --- | --- |
+| `httpd` | [HTTP exchange](../apps/daemons/httpd/protocol/) checks requests, reconstructs trusted headers, frames streaming bodies and decides when to switch to a WebSocket tunnel. | [HTTP worker](../apps/daemons/httpd/) loads credentials, binds the wired TLS listener, drops privileges and relays bytes to the manager on loopback. |
+| `dnsd` | [DNS](../libs/model/service/dns/) selects local or upstream answers and manages cache entries, retries and deadlines. | [DNS worker](../apps/daemons/dnsd/) drives UDP and TCP, follows lease changes and replaces upstream resolvers. |
+| `dhcpd` | [DHCPv4](../libs/model/service/dhcp/) owns address selection, conflict decisions, leases and reply encoding. | [DHCP worker](../apps/daemons/dhcpd/) drives packet sockets and checkpoints leases before delivery. |
+
+The [HTTP core](../apps/daemons/httpd/protocol/exchange.mbt) drives two moonhttp parsers with byte input. A successful admission returns a request and time budgets. An early manager reply ends the upload. A successful upgrade hands both streams' remaining bytes to the [relay](../apps/daemons/httpd/proxy/relay.mbt). The [TLS adapter](../apps/daemons/httpd/transport/) supplies entropy and exchanges records with moontls. The HTTP core and authentication tests run on LLVM and Wasm-GC. Web Rescue keeps its separate pre-boot HTTP implementation.
+
+Share small [Linux helpers](../apps/daemons/internal/runtime/) for numeric endpoints, ownership locks and atomic PID publication. The [controller](../apps/network/daemon.mbt) checks each foreground child's readiness and PID and joins it on failure. Only `dnsd` keeps a control pipe open for resolver changes. Keep daemon-specific privileges, durability and recovery policies with their owners.
+
+For a new service, declare its targets and scope, choose a protocol core, then add its adapter, [launch contract](service-management.md#launch-contract) and independent [client and process checks](../tests/service-layouts/providers.test.mjs). For example, a time server would consume a clock sample and its quality, return a packet or stay silent, and use monotonic time for deadlines. Its adapter would own UDP and clock access. Keep the clock source independent of the listener.
+
 ### Service targets
 
 Linux and UEFI Web Rescue share [DHCPv4 lease decisions](../libs/model/service/dhcp/) and [DNS parsing and local answers](../libs/model/service/dns/). Each runtime owns its sockets or firmware callbacks, timers and state. The [Linux comparison profiles](service-providers.md) are separate from the wired device image.
@@ -71,8 +87,8 @@ The [six test layouts](../tests/service-layouts/README.md#role-matrix) vary pack
 | --- | --- |
 | [Init](../apps/init/) | Mount kernel filesystems, supervise the dashboard and network processes independently and enforce the system trial deadline on installed images. Only development builds handle serial commands. |
 | [Network controller](../apps/network/) | Own interfaces, forwarding, daemon configuration and persistent network settings. The lab executable also supports upstream and client roles. |
-| [DHCPv4 server](../apps/network/internal/dhcpd/) and [DNS forwarder](../apps/network/internal/dnsd/) | Run as separate Linux workers under the network controller. DHCP persists LAN leases. DNS serves local names and forwards external queries to the configured upstream. |
-| [HTTPS worker](../apps/https/) | Terminate TLS on the wired LAN, authenticate the user and stream HTTP and WebSocket traffic to the local manager. |
+| [DHCPv4 server](../apps/daemons/dhcpd/) and [DNS forwarder](../apps/daemons/dnsd/) | Run as separate Linux workers under the network controller. DHCP persists LAN leases. DNS serves local names and forwards external queries to the configured upstream. |
+| [HTTPS worker](../apps/daemons/httpd/) | Terminate TLS on the wired LAN, authenticate the user and stream HTTP and WebSocket traffic to the local manager. |
 | [Manager](../apps/manager/) | Serve local assets, check incoming HTTP requests, translate service outcomes and carry subscriptions over WebSocket. |
 | [Dashboard](../apps/dashboard/) | Render live readings and manage forms, reconnects, transfers and local chart history in Wasm-GC. |
 | [Model](../libs/model/) | Share configuration, validation, public state and media formats. A separate [UI package](../libs/model/ui/) maps those types to display text and elements. |
@@ -166,6 +182,6 @@ For a factory reset, the [firmware service](../services/firmware/update.mbt) req
 
 ## Streaming updates
 
-On the direct U-Boot image, [pre-boot Rescue](../apps/rescue/installer/stream.mbt) and the [Linux firmware service](../services/firmware/stream.mbt) accept the same signed `.olup` package. The browser previews the header and sends the file. The device chooses the destination slot. A [shared verifier](../libs/model/rescue/stream.mbt) checks each block against the signed manifest and returns its offset within the slot. Rescue reuses an upload buffer, and the [HTTPS worker](../apps/https/proxy/relay.mbt) forwards the request body as it arrives.
+On the direct U-Boot image, [pre-boot Rescue](../apps/rescue/installer/stream.mbt) and the [Linux firmware service](../services/firmware/stream.mbt) accept the same signed `.olup` package. The browser previews the header and sends the file. The device chooses the destination slot. A [shared verifier](../libs/model/rescue/stream.mbt) checks each block against the signed manifest and returns its offset within the slot. Rescue reuses an upload buffer, and the [HTTPS worker](../apps/daemons/httpd/proxy/relay.mbt) forwards the request body as it arrives.
 
 An initial installation requires an approved blank disk or a matching interrupted installation. After installation, repairs and signed OpenLepus updates target the inactive slot. Both paths read back the kernel and initramfs and verify their hashes before updating the boot records. A one-shot boot request lets the router try the new system while retaining the confirmed slot. See [firmware and recovery](firmware.md) for the disk layouts and test procedures.

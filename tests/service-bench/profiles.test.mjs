@@ -10,8 +10,8 @@ const sample = (exe, pid, flags = 0, parent = 1) => ({
 const combined = sample("/usr/sbin/dnsmasq", 9, 3);
 const dhcp = sample("/usr/sbin/dnsmasq", 8, 5);
 const dns = sample("/usr/sbin/dnsmasq", 9, 2);
-const nativeDhcp = sample("/usr/sbin/lepus-dhcp", 8, 1, 3);
-const nativeDns = sample("/usr/sbin/lepus-dns", 9, 2, 3);
+const nativeDhcp = sample("/usr/sbin/lepus-dhcpd", 8, 1, 3);
+const nativeDns = sample("/usr/sbin/lepus-dnsd", 9, 2, 3);
 
 function snapshot(...workers) {
   return {

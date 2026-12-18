@@ -1,0 +1,16 @@
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/socket",
+  "moonbitlang/core/env",
+  "openlepus/model/service",
+  "openlepus/services/linux",
+  "openlepus/services/router",
+}
+
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "openlepus/services/linux",
+} for "test"
+
+supported_targets = "llvm"

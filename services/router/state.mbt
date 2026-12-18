@@ -145,8 +145,8 @@ pub async fn prepare_lan_services() -> String? {
   guard is_router() && @fs.exists("/network") else { return requested }
   let profile = wired_services(
     requested,
-    dhcp=@fs.exists("/usr/sbin/lepus-dhcp"),
-    dns=@fs.exists("/usr/sbin/lepus-dns"),
+    dhcp=@fs.exists("/usr/sbin/lepus-dhcpd"),
+    dns=@fs.exists("/usr/sbin/lepus-dnsd"),
     reference=@fs.exists("/usr/sbin/dnsmasq"),
     board=@env.get_env_var("OPENLEPUS_WAN") == Some("wan") ||
       @env.get_env_var("OPENLEPUS_LAN") == Some("lan0"),
