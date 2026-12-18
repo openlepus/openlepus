@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once, EventEmitter } from "node:events";
 import { lstat, open } from "node:fs/promises";
+import { createConnection } from "node:net";
 import { buildPath } from "./artifacts.mjs";
 
 // Use only private copies. A second boot in this directory sees the same card.
@@ -36,6 +37,8 @@ function consoleDriver(t, vm) {
       // after readiness. A trial can restart the proxy but neither PID 1 child.
       const text = partial + chunk;
       failure ??= text.match(/Kernel panic|init: fatal|Failed to execute \/init|Unknown command|Bad Linux ARM64|Wrong Ramdisk|BROM: (?:missing|invalid)/)?.[0];
+      // A stream can accept connections even if the switch has no matching port.
+      failure ??= text.match(/netdev (?:wan|lan[1-3]?) has no peer/)?.[0];
       const lines = text.split("\n");
       partial = lines.pop().slice(-512);
       for (const line of lines) {
@@ -75,12 +78,15 @@ function consoleDriver(t, vm) {
 export async function bootR3(t, dir, {wan = false, port} = {}) {
   const disk = await cardFor(dir);
   const stream = name => "stream,id=" + name + ",server=on,addr.type=unix,addr.path=" + dir + "/" + name;
+  const spare = wan ? ["lan1", "lan2", "lan3"] : [];
   const machine = "mt7986-router,flash-type=sd,ddr=ddr4,gmac0=mt7531,gmac1=none,switch-irq-gpio=66,ports=" +
-    (wan ? "wan" : "-") + ":lan:-:-:-";
+    (wan ? ["wan", "lan", ...spare].join(":") : "-:lan:-:-:-");
   const args = ["-machine", machine, "-m", "2048", "-smp", "4", "-no-reboot", "-nodefaults",
     "-no-user-config", "-display", "none", "-serial", "stdio", "-monitor", "none", "-nic", "none",
     "-drive", "if=sd,format=raw,file=" + disk];
-  if (wan) args.push("-netdev", stream("wan"));
+  if (wan) {
+    for (const name of ["wan", ...spare]) args.push("-netdev", stream(name));
+  }
   if (port === undefined) args.push("-netdev", stream("lan"));
   else {
     assert(Number.isSafeInteger(port) && port > 0 && port < 65536);
@@ -107,5 +113,16 @@ export async function bootR3(t, dir, {wan = false, port} = {}) {
   mark("Linux and PID 1");
   await expect([/BPI-R3 microSD state and switch ports ready/, /routing ready wan=wan lan=lan0/]);
   mark("wired network");
+  // WAN and LAN0 exchange packets in the lab. Check the other three
+  // backends separately without assuming the guest forwards their traffic.
+  for (const name of spare) {
+    const socket = createConnection({path:dir + "/" + name});
+    try {
+      await once(socket, "connect", {signal:AbortSignal.timeout(5000)});
+    } finally {
+      socket.destroy();
+    }
+  }
+  if (wan) mark("LAN1–LAN3 attached");
   return {stop, expect, mark};
 }

@@ -25,7 +25,7 @@ OpenLepus implements its own **DHCPv4 server and DNS forwarder**. Linux uses the
 [Set up the build environment](docs/development.md#toolchain) on an x86-64 Linux host. Both the dashboard and the recovery page require JavaScript and a browser that supports WebAssembly garbage collection (Wasm GC) and the `js-string` builtins.
 
 - [Read-only demo](docs/development.md#read-only-demo) shows only host uptime and memory use.
-- [BPI-R3 emulation](docs/testing.md#build-the-bpi-r3-emulator) boots a virtual microSD card through MT7986 firmware and tests wired management, DHCP and DNS through the MT7531 switch.
+- [BPI-R3 emulation](docs/testing.md#install-the-bpi-r3-emulator) boots a virtual microSD card through MT7986 firmware and tests wired management, DHCP and DNS through the MT7531 switch.
 - [Standalone wired image](docs/testing.md#standalone-wired-image) tests the built-in DHCPv4 and DNS services on QEMU `virt`. The [interactive wired lab](docs/testing.md#wired-device) uses a separate reference image to try dashboard changes over HTTPS.
 - [Three-guest lab](docs/testing.md#open-a-session) adds a controlled upstream, a DHCP client and simulated Wi-Fi. Monitor traffic and verify automatic rollback on timeout.
 - [Firmware and recovery tests](docs/firmware.md#reproduce-the-tests) exercise Web Rescue, signed updates and boot fallback. Access the HTTP recovery page only on the isolated virtual network.

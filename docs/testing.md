@@ -1,6 +1,6 @@
 # Run the virtual router
 
-Set up the [pinned MoonBit nightly](development.md#moonbit-nightly) on x86-64 Linux before building the guests. The daily lab uses QEMU's ARM64 `virt` machine. The [BPI-R3 tests](#build-the-bpi-r3-emulator) exercise a separate MT7986 machine. Both use software emulation. Host access stays on loopback. There is no TAP interface, host routing change or public upstream.
+Set up the [pinned MoonBit nightly](development.md#moonbit-nightly) on x86-64 Linux before building the guests. The daily lab uses QEMU's ARM64 `virt` machine. The [BPI-R3 tests](#install-the-bpi-r3-emulator) exercise a separate MT7986 machine. Both use software emulation. Host access stays on loopback. There is no TAP interface, host routing change or public upstream.
 
 ## Build the guests
 
@@ -21,17 +21,19 @@ npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
 - The [cross build](../tools/build.mbtx) produces static ARM64 executables, a release Wasm-GC dashboard, [pre-rendered guest pages](../apps/manager/build_pages/) and `_build/kernel/initramfs.cpio`. A temporary copy of the SDK core uses the portable WebSocket handshake digest for static linking. The installed SDK stays unchanged.
 - The [packager](../tools/image.mbtx) verifies the [target packages](../platform/linux/lab.sha256) and builds both router profiles and the peer archive. Each build replaces the two independent test identities and two-day certificates. Stop guests first, then rebuild any dependent [firmware images](firmware.md). Keep the entire build directory private.
 
-## Build the BPI-R3 emulator
+## Install the BPI-R3 emulator
 
-Use the separate MT7986 build for board experiments. Keep the default QEMU on the path for the `virt` tests. On x86-64 Linux, install a C compiler, Git, curl, GNU tar, sha256sum, pkg-config, Ninja, Python 3 with venv and development headers for GLib, libslirp, libfdt and zlib. QEMU includes its own Meson wheel.
+The [release manifest](../platform/boards/bpi-r3/qemu.sha256) pins the Linux x86-64 runtime from [OpenLepus Emulator v0.3.0](https://github.com/openlepus/emulator/releases/tag/v0.3.0) and its SHA-256 digest. On Ubuntu 24.04, install curl, GNU tar, gzip, coreutils, `libatomic1`, `libfdt1`, `libglib2.0-0t64`, `libslirp0` and `zlib1g`. The `virt` tests use a separate QEMU installation.
 
 ```sh
-moon run tools/build.mbtx -- --jobs 5 qemu bpi-r3
+moon run tools/build.mbtx -- qemu bpi-r3
 build_dir=$(moon run tools/build.mbtx -- root)
 "$build_dir/bpi-r3/qemu/qemu-system-aarch64" -machine help | grep '^mt7986-router '
 ```
 
-The [source manifest](../platform/boards/bpi-r3/qemu.sha256) pins QEMU 10.1.0, its subprojects and the [router-emulator patch series](https://github.com/stavultras/router-emulator/tree/6308a77ad567d98c723de39413eb7c84bb8ff4c5/qemu-patches). The build applies the changes under `hw/arm` and `target/arm` in filename order and enables Filogic on AArch64 with TCG. The [local SD patch](../platform/boards/bpi-r3/mt7986-sd.patch) connects QEMU's SD model to MSDC0 and loads the BPI-R3 SD preloader at sector 34. Selecting `flash-type=sd` is essential. The existing eMMC path also uses `-drive if=sd` but expects a different boot header and partition map.
+The installer verifies the archive in `bpi-r3/qemu/` on every run, including cache hits. It checks the extracted executable against the bundled checksum and probes MT7986 storage support before replacing the installed copy. If the archive fails verification, remove the named archive and rerun the installer. The SD boot path requires `flash-type=sd`. The eMMC path also uses `-drive if=sd` but expects a different boot header and partition map.
+
+To roll back a release, restore the previous reviewed runtime URL and digest together, rerun the installer and repeat the tests below. For this first release, use the [integrated build before this change](https://github.com/openlepus/openlepus/tree/8796164262f3c7f3e883c126bc4970726b6dd498) in a separate checkout with a fresh `OPENLEPUS_BUILD_DIR` and follow its testing guide.
 
 ### Boot from a virtual microSD card
 
@@ -48,7 +50,9 @@ node --test --test-concurrency=1 tests/e2e/{bpi-r3,bpi-r3-lan}.test.mjs
 
 The kernel build applies the Linux 6.18.67 BPI-R3 SD overlay to its base tree. The image tool supplies fixed lab MAC addresses for the two GMACs, WAN and LAN0. It verifies the [OpenWrt 25.12.6 SD download](../platform/boards/bpi-r3/firmware.sha256) and copies only BL2 and the BL31/U-Boot firmware package. The 4 GiB sparse card retains the first seven partition descriptors. Its production partition holds the OpenLepus kernel, compressed initramfs and DTB, with an additional 32 MiB ext4 state partition at `mmcblk0p8`. The recovery and installer partitions are empty.
 
-The [test driver](../tests/e2e/bpi-r3.mjs) boots a private copy of `bpi-r3/disk/sd.img` with four CPUs and 2 GiB RAM. The card carries two CRC-protected copies of the U-Boot environment in partition 2. Its default menu entry reads the three payloads from SD and runs `booti` automatically. The driver only observes serial output and never sends commands. Expected milestones include `init: ready pid=1` and `routing ready wan=wan lan=lan0`. Port 0 is WAN and port 1 is LAN0. The tests use private Unix sockets and loopback HTTPS.
+The [test driver](../tests/e2e/bpi-r3.mjs) boots a private copy of `bpi-r3/disk/sd.img` with four CPUs and 2 GiB RAM. The card carries two CRC-protected copies of the U-Boot environment in partition 2. Its default menu entry reads the three payloads from SD and runs `booti` automatically. The driver only observes serial output and never sends commands. Expected milestones include `init: ready pid=1` and `routing ready wan=wan lan=lan0`. The tests use private Unix sockets and loopback HTTPS.
+
+The SD device tree maps switch ports 0–4 to WAN and LAN0–LAN3. The LAN test attaches all five ports, rejects unconnected QEMU backends and checks that LAN1–LAN3 accept separate connections. It verifies Linux services and routing only through WAN and LAN0. Forwarding through LAN1–LAN3 and between LAN ports under Linux remains unverified.
 
 The [offline test](../tests/e2e/bpi-r3.test.mjs) signs in with WAN disconnected. The [LAN test](../tests/e2e/bpi-r3-lan.test.mjs) exercises a separate DHCP client, local lease names, DNS forwarding, NAT, loss of the upstream and cold restart. It compares the observed lease to the dashboard, confirms a DHCP pool change over the live feed and checks that the setting survives another restart. Repeat both image commands together for a fresh identity and empty state. Keep the device directory, virtual disk and setup card private.
 
@@ -114,7 +118,7 @@ An isolated Ethernet client obtains a lease and resolves its local name. A secon
 
 ## Wired device
 
-The interactive `wired --device` command boots the [wired lab archive](../tools/run.mbtx) at `wired/boot.cpio` with dnsmasq. To exercise the OpenLepus DHCPv4 server and DNS forwarder together, use the [standalone wired image](#standalone-wired-image) at `device/boot.cpio` or the [BPI-R3 emulator](#build-the-bpi-r3-emulator).
+The interactive `wired --device` command boots the [wired lab archive](../tools/run.mbtx) at `wired/boot.cpio` with dnsmasq. To exercise the OpenLepus DHCPv4 server and DNS forwarder together, use the [standalone wired image](#standalone-wired-image) at `device/boot.cpio` or the [BPI-R3 emulator](#install-the-bpi-r3-emulator).
 
 After [building the guests](#build-the-guests), start one ARM64 guest with a disposable settings disk. Leave `OPENLEPUS_EFI` and `OPENLEPUS_UBOOT` unset.
 

@@ -25,7 +25,7 @@ OpenLepus 自研了 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两�
 在 x86-64 Linux 主机上[准备构建环境](docs/development.md#toolchain)。访问管理页和救援页需启用 JavaScript，浏览器还需支持 WebAssembly 垃圾回收（Wasm GC）和 `js-string` 内置函数。
 
 - [只读演示](docs/development.md#read-only-demo)仅显示主机运行时间和内存用量。
-- [BPI-R3 模拟器](docs/testing.md#build-the-bpi-r3-emulator)通过 MT7986 启动固件从虚拟 microSD（TF）卡启动系统，经 MT7531 交换机验证有线管理、DHCP 和 DNS。
+- [BPI-R3 模拟器](docs/testing.md#install-the-bpi-r3-emulator)通过 MT7986 启动固件从虚拟 microSD（TF）卡启动系统，经 MT7531 交换机验证有线管理、DHCP 和 DNS。
 - [独立有线镜像](docs/testing.md#standalone-wired-image)在 QEMU `virt` 上验证内置的 DHCPv4 和 DNS 服务。[有线交互实验](docs/testing.md#wired-device)使用单独的对照镜像，可通过 HTTPS 登录管理页并试用新配置。
 - [三虚拟机实验环境](docs/testing.md#open-a-session)提供受控上游、DHCP 客户端和模拟 Wi-Fi，可查看流量并验证超时回退。
 - [固件与救援测试](docs/firmware.md#reproduce-the-tests)验证 Web Rescue、签名更新和启动回退。救援页使用 HTTP，仅限在隔离的虚拟网络中访问。

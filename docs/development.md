@@ -119,7 +119,7 @@ The preparation job restores or builds the kernel, shared programs and pages onc
 | Suite | Responsibility |
 | --- | --- |
 | `network` | Guest restarts, wired and radio management, network trials and [startup measurements](testing.md#router-startup) |
-| `bpi-r3` | Boot a microSD image and verify offline management and wired services in the [MT7986 system emulator](testing.md#build-the-bpi-r3-emulator) |
+| `bpi-r3` | Boot a microSD image and verify offline management and wired services in the [MT7986 system emulator](testing.md#install-the-bpi-r3-emulator) |
 | `native` | Boot the standalone wired image without dnsmasq. Exercise both OpenLepus services together in the LAN lab, including address reservations, trial rollback and recovery. |
 | `services`, `reference-dhcp`, `reference-dns` | Run the [isolated comparisons](testing.md#compare-lan-roles) with combined or split dnsmasq, then with one OpenLepus worker at a time. Each guest starts fresh. |
 | `layouts`, `supervision` | Build the [Linux launch controls](testing.md#compare-linux-service-layouts) and compare process isolation, trial rollback and WAN callbacks with combined dnsmasq |
@@ -133,7 +133,7 @@ The kernel cache contains only the ARM64 image, archiver and configuration. Its 
 
 Keep code used by both builds above the first `// CI:` marker in [build.mbtx](../tools/build.mbtx) or in its `shared` section. Both keys include these lines. The Linux key also includes `kernel`, and the userspace key includes `arm64`. Changes confined to QEMU, device tree checks or tests leave both keys intact. The [workflow](../.github/workflows/guest.yml) checks the section order before hashing.
 
-The BPI-R3 emulator cache contains only the final QEMU executable. Its key covers the Ubuntu release, host architecture, compiler and library versions, [source hashes](../platform/boards/bpi-r3/qemu.sha256), [SD patch](../platform/boards/bpi-r3/mt7986-sd.patch), common helpers above the first marker and the `filogic` recipe. Keep board emulator configuration and patch selection in that section. The job checks the machine on every run and records the cache result in the job summary. Guest source, kernel, firmware and test changes reuse the same emulator.
+The BPI-R3 job caches the published Linux x86-64 archive by runner architecture and [release manifest](../platform/boards/bpi-r3/qemu.sha256). Each run verifies the archive digest, extracts and checks the executable, and probes the MT7986 machine before booting the guest. The job summary records the archive cache result. See the [installation and rollback instructions](testing.md#install-the-bpi-r3-emulator) when changing the pin.
 
 The board job reuses the shared ARM64 programs and pages. On a miss it builds just the device programs. Its own Linux cache contains the Image, SD device tree, configuration and archiver. The key includes both `kernel` and `filogic-kernel`. The public firmware download is cached separately and checked against the manifest on each build. The job generates a fresh identity and virtual card for every run.
 
