@@ -134,7 +134,7 @@ The launcher assigns `OPENLEPUS_WAN=eth1` and `OPENLEPUS_LAN=eth0` on this virtu
 
 | Direct Linux profile | Programs and provisioning |
 | --- | --- |
-| Both comparison routers | Init, manager, BusyBox for basic Linux operations, nft, [dnsmasq](../platform/linux/reference.list) and nginx |
+| Both comparison routers | Init, manager and [HTTPS worker](service-management.md#https-worker), BusyBox for basic Linux operations, nft and [dnsmasq](../platform/linux/reference.list) |
 | [Wired](../platform/linux/wired.list) | `/network` and the [shared services](../platform/linux/admin.list). The base archive `wired/router.cpio` has no credentials. Only the private test boot combines it with `wired/identity.cpio`. |
 | [Lab](../platform/linux/lab.list) | `/lab` supports peer roles and adds [radio tools](../platform/linux/radio.list) including ip, iw, hostapd, wpa_supplicant and their control clients. The lab has its own management and Wi-Fi credentials. |
 
@@ -446,9 +446,9 @@ Set `OPENLEPUS_TEST_LOG` in the host test runner or select **Guest test diagnost
 
 The test runner still reports assertions, test results and benchmark measurements. Service, firmware and Rescue traces retain the last 24 steps, their elapsed milliseconds and a count of earlier steps dropped. Compare the last device write frame with the last percentage rendered by the browser. Receiving HTTP 202 alone does not establish that the browser showed the write or that the next boot succeeded.
 
-For a wired Linux guest with direct port forwarding, the runner can add a one-request proxy record to a disposable copy of the boot archive. It skips this with `off` and for layout comparisons. Compare the TLS handshake, first response headers, byte counts, response completion and guest process events. Times are host observations. A missing proxy record does not identify which endpoint closed a connection. On failure the runner allows up to 250 ms for a record already in transit, without retrying the request.
+For a direct wired lab boot, the runner can add `/run/https-trace` to a disposable archive. It skips this with `off`, on embedded images and in layout comparisons. Compare the worker's accept, TLS, request, upstream write, response and completion markers with the client's timeline. Times are host observations. A missing marker does not identify which endpoint closed a connection. On failure the runner allows up to 250 ms for a marker already in transit, without retrying the request.
 
-To isolate the [first authenticated GET](../tests/e2e/wired-https.test.mjs), select **ARM64 system** and set `https_boots` to 1–50 and diagnostics to `debug`. Odd boots use the reservation test's `dhcp` profile. Even boots use the `split` profile and the read-only settings fixture. Each boot gets a fresh guest, disk and connection. The first failure stops the series. For a local run with the [lab images](#build-the-guests), pinned QEMU and tcpdump on `PATH`, use
+To isolate the [first authenticated GET](../tests/e2e/wired-https.test.mjs), select **ARM64 system** and set `https_boots` to 1–50 and diagnostics to `debug`. Odd boots use the reservation test's `dhcp` profile. Even boots use the `split` profile and the read-only settings fixture. Each boot gets a fresh guest, disk and connection. The test checks that the first request reaches a guest with one `/router` manager and one `/router https` process with a distinct PID. The first failure stops the series. For a local run with the [lab images](#build-the-guests), pinned QEMU and tcpdump on `PATH`, use
 
 ```sh
 OPENLEPUS_TEST_LOG=debug OPENLEPUS_HTTPS_CAPTURE=guest OPENLEPUS_HTTPS_BOOTS=2 node --test tests/e2e/wired-https.test.mjs
@@ -458,7 +458,7 @@ The [packet diagnostic](../tests/e2e/https-packets.mjs) reads a private, truncat
 
 Each [summary](../tests/e2e/tcp-summary.mjs) starts its own clock at the first SYN. Read events as elapsed milliseconds, direction, TCP flags and payload length. `c>s` points toward the listener on that leg. `first-close` records the first observed FIN or RST. An absent SYN, unavailable capture or missing close event is inconclusive.
 
-Only 24 events are printed. The directional totals count observed TCP payload bytes across up to 96 packets, including TLS overhead and any retransmissions. The two TCP streams have separate sequence spaces. Correlate their directions and activity with TLS, nginx and the client's response events. A client hangup by itself does not establish a reset on the wire.
+Only 24 events are printed. The directional totals count observed TCP payload bytes across up to 96 packets, including TLS overhead and any retransmissions. The two TCP streams have separate sequence spaces. Correlate their directions and activity with TLS, the proxy and the client's response events. A client hangup by itself does not establish a reset on the wire.
 
 After a rejected Rescue image, compare upload completion, document routing in Chrome, HTTP status, navigation commit and load. If reload fails with diagnostics enabled, look for the second page's event count during navigation and milliseconds since its last event. A separate HTTP client requests one static asset with a 1.5 second timeout. A response establishes reachability only at the time of that check. The original failure stands. The runner does not repeat the navigation or upload.
 

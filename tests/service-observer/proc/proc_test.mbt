@@ -36,6 +36,23 @@ test "argv requires a final NUL and preserves empty arguments" {
 }
 
 ///|
+test "all worker IDs match and supplementary groups are empty" {
+  let uid = "task\nUid:\t65534\t65534\t65534\t65534\n"
+  let gid = "Gid:\t65534\t65534\t65534\t65534\n"
+  let groups = "Groups:\t\n"
+  assert_true(@proc.credentials(uid + gid + groups, 65534))
+  assert_false(@proc.credentials(uid + gid + groups, 65533))
+  assert_false(@proc.credentials(uid + gid + "Groups:\t0\n", 65534))
+  assert_false(@proc.credentials(uid + gid, 65534))
+  assert_false(
+    @proc.credentials(uid + "Gid:\t65534\t65534\t0\t65534\n" + groups, 65534),
+  )
+  assert_false(
+    @proc.credentials(uid + "Gid:\t65534\t65534\t65534\n" + groups, 65534),
+  )
+}
+
+///|
 test "sample the current process without following the observed executable path" {
   let pid = @proc.self()
   assert_true(@proc.pids().contains(pid))

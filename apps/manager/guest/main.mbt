@@ -1,4 +1,8 @@
 ///|
 async fn main {
-  @dashboard.run_guest(@metrics.collect)
+  match @env.args() {
+    [_] => @worker.run()
+    [_, "https", ..] => @worker.run_https()
+    _ => @env.exit(64)
+  }
 }

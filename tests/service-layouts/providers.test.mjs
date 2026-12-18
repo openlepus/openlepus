@@ -32,10 +32,11 @@ test("wired multi-call services serve a leased client with " + servicesProfile, 
   assert.equal(service[0].sha256, sha(readFileSync(buildPath("aarch64/layouts/providers"))));
   assert.notEqual(service[0].sha256, plan.roles.init.sha256);
   assert(!entries.some(entry => ["network","router","usr/sbin/lepus-dhcp","usr/sbin/lepus-dns"].includes(entry.path)));
-  for (const role of ["manager", "network", ...workers]) {
+  for (const role of ["manager", "network", "https", ...workers]) {
     assert.equal(plan.roles[role].path, "/sbin/lepus");
     assert.equal(plan.roles[role].sha256, service[0].sha256);
   }
+  assert.deepEqual(plan.roles.https.argv, ["/sbin/lepus", "https", "10.42.0.1"]);
   const device = await serviceClient(t, 255, archive);
   const sample = await snapshot(device, plan);
   const next = await snapshot(device, plan);

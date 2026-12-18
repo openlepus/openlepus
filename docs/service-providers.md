@@ -14,7 +14,7 @@ The profiles below apply only to [isolated Linux comparisons](testing.md#compare
 
 The `combined` profile starts one wired dnsmasq process. Bringing up the simulated radio adds another for its own interface, lease file and local records. In `split`, two processes on each subnet run the same executable with different options. One disables DNS with `--port=0` and owns the lease file. The other has no DHCP range. This separates the cost of a second process from the cost of changing a provider. A test can also stop one role while a client checks that the other still works.
 
-The last three profiles are experiments. The [shared wired image](service-management.md#shared-service-executable-with-real-lan-dhcp) runs three or four roles from one executable. For a matched process comparison the tests append standalone worker archives only to disposable direct-boot routers. The reference and installed test images omit the standalone workers. The six synthetic [launch layout controls](service-management.md#plan-d-experiment) use combined dnsmasq.
+The last three profiles are experiments. The [shared wired image](service-management.md#shared-service-executable-with-real-lan-dhcp) runs four or five roles from one executable. For a matched process comparison the tests append standalone worker archives only to disposable direct-boot routers. The reference and installed test images omit the standalone workers. The six synthetic [launch layout controls](service-management.md#plan-d-experiment) use combined dnsmasq.
 
 ## What a role owns
 

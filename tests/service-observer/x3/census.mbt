@@ -35,6 +35,12 @@ fn system_stats(seq : Int32) -> Unit {
 // Report role flags and pool end only. Never print raw arguments.
 fn roles(exe : String, raw : Bytes) -> (Int32, Int32)? {
   match exe {
+    "/router" =>
+      match raw {
+        b"/router\x00" => Some((0, 0))
+        b"/router\x00https\x0010.42.0.1\x00" => Some((8, 0))
+        _ => None
+      }
     "/usr/sbin/lepus-dhcp" => {
       let prefix = b"/usr/sbin/lepus-dhcp\x00--pid-file=/run/dhcp.pid\x00eth0\x00" +
         b"10.42.0.1\x00255.255.255.0\x0010.42.0.100\x00"
@@ -84,8 +90,9 @@ fn snapshot(seq : Int32) -> Unit {
   println("X3 mem \{seq} \{@proc.now()} \{total} \{available} \{cached}")
   let dhcp = @proc.pidfile("/run/dhcp.pid")
   let dns = @proc.pidfile("/run/dns.pid")
-  guard dhcp >= 0 && dns >= 0 else { die("pidfile") }
-  println("X3 workers \{seq} \{dhcp} \{dns}")
+  let https = @proc.pidfile("/run/https.pid")
+  guard dhcp >= 0 && dns >= 0 && https > 1 else { die("pidfile") }
+  println("X3 workers \{seq} \{dhcp} \{dns} \{https}")
   let pids = @proc.pids() catch { _ => die("proc") }
   for pid in pids {
     guard @proc.exe(pid) is Some(exe) &&
@@ -100,27 +107,32 @@ fn snapshot(seq : Int32) -> Unit {
     guard (@proc.stat(pid) catch { _ => die("stat") }) is Some(task) else {
       continue
     }
-    // A helper between fork and exec still has its parent's executable.
-    if exe is ("/network" | "/router") && task.parent != 1 {
+    let cmd = @proc.read(@proc.path(pid, "cmdline"), 8192)
+    // A helper between fork and exec still has its parent's command.
+    if task.parent != 1 &&
+      (exe == "/network" || (exe == "/router" && cmd == Some(b"/router\x00"))) {
       continue
     }
-    let cmd = @proc.read(@proc.path(pid, "cmdline"), 8192)
     let len = cmd.map(b => b.length()).unwrap_or(-1)
     guard roles(exe, cmd.unwrap_or(b"")) is Some((flags, last)) else {
       die("provider command")
+    }
+    if pid == https {
+      guard @proc.credentials(status, 65534) &&
+        @proc.field(status, "NoNewPrivs:") == 1 else {
+        die("HTTPS privileges")
+      }
     }
     println(
       "X3 proc \{seq} \{pid} \{task.start} \{exe} \{rss} \{hwm} \{kib} \{task.ticks} \{vcs} \{threads} \{flags} \{last} \{len} \{task.parent}",
     )
   }
   guard dhcp == @proc.pidfile("/run/dhcp.pid") &&
-    dns == @proc.pidfile("/run/dns.pid") else {
+    dns == @proc.pidfile("/run/dns.pid") &&
+    https == @proc.pidfile("/run/https.pid") else {
     die("worker changed")
   }
-  for
-    file in [
-      "/rules", "/run/admin-listen.conf", "/run/wan.servers", "/run/leases", "/state/settings",
-    ] {
+  for file in ["/rules", "/run/wan.servers", "/run/leases", "/state/settings"] {
     println("X3 file \{seq} \{file} \{@proc.file_size(file)}")
   }
 }

@@ -178,7 +178,7 @@ fn lab_boot(role : String?, verify~ : Bool = verification_guest()) -> Boot {
     Some("probe-server" | "probe-client" | "rescue-client") if verify =>
       Peer(Launch::single("/lab"))
     Some("client" | "upstream" | "lease") => Peer(Launch::single("/lab"))
-    Some("router") => Router(Launch::single("/lab"))
+    Some("router") => Router(Launch::single("/lab", no_new_privs=true))
     _ => Demo
   }
   // The Rescue client owns the lab console while streaming HTTP responses.
@@ -205,7 +205,7 @@ fn device_boot(
     return None
   }
   let (network, manager) = pair.unwrap_or_else(() => {
-    (Launch::single("/network"), Launch::single("/router"))
+    (Launch::single("/network", no_new_privs=true), Launch::single("/router"))
   })
   Some({ program: Router(network), manager, serial: None, })
 }

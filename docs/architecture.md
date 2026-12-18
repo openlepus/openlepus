@@ -43,15 +43,18 @@ The firmware adapter uses the [existing event pump](../platform/efi/rescue/netwo
 
 ## Runtime boundaries
 
-The Linux [multi-call binary](service-management.md#shared-service-executable-with-real-lan-dhcp) runs the manager, controller, DHCPv4 server and DNS forwarder as separate processes of `/sbin/lepus`. Each has its own PID and address space. PID 1 supervises the manager and controller, and the controller starts the two LAN workers. The [standalone wired image](service-management.md#current-images) uses the same roles and supervision with separate executables.
+The Linux [multi-call binary](service-management.md#shared-service-executable-with-real-lan-dhcp) runs the manager, HTTPS worker, network controller, DHCPv4 server and DNS forwarder as separate processes of `/sbin/lepus`. PID 1 supervises the manager and controller. The controller starts the three LAN workers.
 
-The [six test layouts](../tests/service-layouts/README.md#role-matrix) vary packaging and supervision independently. The [Plan D experiment](service-management.md#plan-d-experiment) tests direct PID 1 supervision of all four roles using two synthetic workers.
+On the [standalone wired image](service-management.md#current-images), the manager and [HTTPS worker](service-management.md#https-worker) share `/router`. Each has its own PID and address space. The controller, DHCPv4 server and DNS forwarder have dedicated executables.
+
+The [six test layouts](../tests/service-layouts/README.md#role-matrix) vary packaging and supervision independently. The [Plan D experiment](service-management.md#plan-d-experiment) tests direct PID 1 supervision of the controller, manager and two synthetic workers. The HTTPS worker remains a child of the controller in every layout.
 
 | Component | Responsibility |
 | --- | --- |
 | [Init](../apps/init/) | Mount kernel filesystems, supervise the dashboard and network processes independently and enforce the system trial deadline on installed images. Only development builds handle serial commands. |
 | [Network controller](../apps/network/) | Own interfaces, forwarding, daemon configuration and persistent network settings. The lab executable also supports upstream and client roles. |
 | [DHCPv4 server](../apps/network/internal/dhcpd/) and [DNS forwarder](../apps/network/internal/dnsd/) | Run as separate Linux workers under the network controller. DHCP persists LAN leases. DNS serves local names and forwards external queries to the configured upstream. |
+| [HTTPS worker](../apps/https/) | Terminate TLS on the wired LAN, authenticate the user and stream HTTP and WebSocket traffic to the local manager. |
 | [Manager](../apps/manager/) | Serve local assets, check incoming HTTP requests, translate service outcomes and carry subscriptions over WebSocket. |
 | [Dashboard](../apps/dashboard/) | Render live readings and manage forms, reconnects, transfers and local chart history in Wasm-GC. |
 | [Model](../libs/model/) | Share configuration, validation, public state and media formats. A separate [UI package](../libs/model/ui/) maps those types to display text and elements. |
@@ -118,7 +121,7 @@ The network overview shows the last minute of [WAN rates](reactivity.md#wan-rate
 
 The isolated lab connects three ARM64 guests. An upstream serves a controlled HTTP origin, the router forwards and translates traffic, and a client obtains an address and DNS through DHCP. The router also hosts two simulated radios. The station runs in its own network namespace.
 
-The [wired adapter](../apps/network/wired.mbt) sets addresses and starts nginx. The [forwarding adapter](../apps/network/forwarding.mbt) manages its own nftables table. The [DHCP and DNS adapter](../apps/network/dns.mbt) starts the two OpenLepus workers on the wired device. The lab’s combined reference profile starts one dnsmasq instance per local subnet. The [radio adapter](../apps/network/radio.mbt) manages hostapd and the simulated station. Wired LAN management uses HTTPS. The [reverse proxy](../platform/linux/admin.conf) terminates TLS and passes requests to the loopback manager. Wireless and upstream peers do not receive management access.
+The [wired adapter](../apps/network/wired.mbt) sets addresses and starts the HTTPS worker on the active LAN address. The [forwarding adapter](../apps/network/forwarding.mbt) manages its own nftables table. The [DHCP and DNS adapter](../apps/network/dns.mbt) starts the two OpenLepus workers on the wired device. The lab’s combined reference profile starts one dnsmasq instance per local subnet. The [radio adapter](../apps/network/radio.mbt) manages hostapd and the simulated station. Wireless and upstream peers do not receive management access.
 
 The controller keeps confirmed settings on a separate filesystem. The manager passes validated trial requests to the controller. Confirm wired changes at the new management address before the deadline. Wireless and wired trials have independent state. The controller restores unconfirmed changes after 30 seconds, even if the page reloads.
 
@@ -136,7 +139,7 @@ The Linux router boots from a writable initramfs. The following mounts and files
 | [Network controller](../apps/network/board.mbt) | `/state` | Mount ext4 from `/dev/vda` on direct `virt` boots, `/dev/mmcblk0p8` on the [BPI-R3 microSD image](../apps/network/board.mbt) or `/dev/vda2` on installed images. Require the expected mount before reading network settings. Preserve confirmed records across reboots. |
 | [OpenLepus LAN DHCP worker](service-providers.md#lease-recovery-and-reservations) on Linux | `/state/dhcp-lan.v1` and its initialization marker | Hold a descriptor to the mounted volume. Commit bindings, old-address holds and quarantines across restarts. Keep the controller's confirmed reservations in `/state/settings`. |
 | Network controller on direct U-Boot | `/data` | Mount user data from `/dev/vda1` with `nodev,nosuid,noexec,noatime` after wired startup. The EFI layout uses this partition for boot files instead. |
-| Controller, manager and services | `/run`, `/tmp`, `/var/lib/nginx/tmp` | Keep requests, observations, lease reports, PID files, generated configuration and temporary files in volatile storage. The [WAN resolver list](../apps/network/dns.mbt) lives in `/run/wan.servers`. The [policy adapter](../apps/network/forwarding.mbt) also stages `/rules`, which needs a writable destination on a read-only system. |
+| Controller, manager and services | `/run`, `/tmp` | Keep requests, observations, lease reports, PID files, generated configuration and temporary files in volatile storage. The [WAN resolver list](../apps/network/dns.mbt) lives in `/run/wan.servers`. The [policy adapter](../apps/network/forwarding.mbt) also stages `/rules`, which needs a writable destination on a read-only system. |
 | Image builder and lab fixtures | `/etc` | Provision the [wired identity](../platform/linux/wired-identity.list) separately from the system tree. Preserve file modes and owners. Resolver writes by the simulated station and peers need their own volatile files. |
 
 If the settings disk is missing, the owner exits and PID 1 retries. Never save settings in the uncovered mount directory. A readable, read-only volume can supply the last confirmed configuration. A failed save leaves the [trial deadline](control-plane.md#interrupted-saves) in force.
@@ -145,6 +148,6 @@ For a factory reset, the [firmware service](../services/firmware/update.mbt) req
 
 ## Streaming updates
 
-On the direct U-Boot image, [pre-boot Rescue](../apps/rescue/installer/stream.mbt) and the [Linux firmware service](../services/firmware/stream.mbt) accept the same signed `.olup` package. The browser previews the header and sends the file. The device chooses the destination slot. A [shared verifier](../libs/model/rescue/stream.mbt) checks each block against the signed manifest and returns its offset within the slot. Rescue reuses an upload buffer, and the [HTTPS proxy](../platform/linux/admin.conf) forwards the request body as it arrives.
+On the direct U-Boot image, [pre-boot Rescue](../apps/rescue/installer/stream.mbt) and the [Linux firmware service](../services/firmware/stream.mbt) accept the same signed `.olup` package. The browser previews the header and sends the file. The device chooses the destination slot. A [shared verifier](../libs/model/rescue/stream.mbt) checks each block against the signed manifest and returns its offset within the slot. Rescue reuses an upload buffer, and the [HTTPS worker](../apps/https/proxy/relay.mbt) forwards the request body as it arrives.
 
 An initial installation requires an approved blank disk or a matching interrupted installation. After installation, repairs and signed OpenLepus updates target the inactive slot. Both paths read back the kernel and initramfs and verify their hashes before updating the boot records. A one-shot boot request lets the router try the new system while retaining the confirmed slot. See [firmware and recovery](firmware.md) for the disk layouts and test procedures.

@@ -41,7 +41,7 @@ Find `metadata.json`, one JSON capture per successful boot and `summary.md` in `
 
 Use the same observer hash for both sides of a service comparison. The [event loop](../service-observer/x3/main.mbt) timestamps each inotify batch before parsing it. The [UDP adapter](../service-observer/x3/linux.c) records reception time before the independent TXT check. Both use guest boot time in microseconds. Report observer CPU and PSS separately, including when comparing two versions of the probe.
 
-To print a fresh table from a complete set of controller captures, pass its results directory to the summary tool. It reads the JSON files without starting a guest or overwriting the saved summary.
+To print a fresh table from a complete set of controller captures, pass its results directory to the summary tool from the same revision. It reads the JSON files without starting a guest or overwriting the saved summary. The current format records the HTTPS PID and reports the worker separately from the manager.
 
 ```sh
 node tests/service-bench/summary.mjs tests/service-bench/_build/counted/matrix
@@ -49,7 +49,7 @@ node tests/service-bench/summary.mjs tests/service-bench/_build/counted/matrix
 
 - **Package size.** Measure the public, unmodified wired root plus the selected worker archives, raw and compressed with `gzip -n -1`. Exclude the counter, observer and test identity. The common root still contains dnsmasq in E. The distinct provider executable total counts each active path once, including the one ELF shared by both B processes.
 - **Idle activity.** The CPU interval starts after the first wired health record, a four-second wait, a local TXT check and the initial census. The controller counter starts three seconds after loop creation and runs for the same duration on the Async scheduler clock. Report main-thread voluntary context switches separately. Linux task creation includes threads. A PID and birth time identify each observed provider instance.
-- **Memory.** Guest usage is MemTotal minus MemAvailable. Service proportional set size (PSS) covers PID 1, controller, manager, nginx and active providers. Observer PSS is separate. Samples at idle endpoints and transitions can miss brief peaks. Generated configuration sizes include firewall rules, the management listener and any dynamic resolver file.
+- **Memory.** Guest usage is MemTotal minus MemAvailable. Service proportional set size (PSS) covers PID 1, controller, manager, HTTPS worker and active providers. The manager runs `/router` under PID 1. The controller runs `/router https 10.42.0.1` as a separate process identified by `/run/https.pid`. Count each PID once and report observer PSS separately. Samples at idle endpoints and transitions can miss brief peaks. Generated configuration sizes include firewall rules and any dynamic resolver file.
 - **Trial timing.** Each trial changes the DHCP pool via HTTPS. Linux inotify delivery approximates inbox publication, first controller open and active-record publication on the guest boot clock. Same-batch opens are unresolved. Trial open to publication includes the 400 ms response drain. Readback checks active values, the running pool and local TXT. HTTPS duration uses a separate host clock.
 - **Rollback.** One additional unconfirmed trial checks recovery of the prior durable settings from the original 30-second deadline. Ordinary trial and confirmation samples exclude this final change.
 
@@ -67,7 +67,7 @@ node tests/service-bench/clients.mjs transactions BDEDEBEBD 20
 
 Zero confirmations select an idle window alone, with no trial or rollback. Add `managed` to open the wired dashboard in Chrome using its own setup credentials. The driver requires a network reading before the first census, additional network frames during the run, one uninterrupted WebSocket and a fresh page at the end. It records a frame count without saving the page contents. An idle-only run samples memory at the two endpoints. Keep that maximum separate from peaks sampled during configuration changes.
 
-The per-minute CPU rows normalize the process ticks by the guest clock frequency and measured interval. Compare each DNS worker, its controller and the manager separately. A voluntary switch on the main thread and a completed controller wait measure different events. For the delayed upstream checks, inspect both the local and warm `within500ms` counts in the [client results](#client-transactions-and-repair).
+The per-minute CPU rows normalize the process ticks by the guest clock frequency and measured interval. Compare each DNS worker, its controller, the manager and the HTTPS worker separately. A voluntary switch on the main thread and a completed controller wait measure different events. For the delayed upstream checks, inspect both the local and warm `within500ms` counts in the [client results](#client-transactions-and-repair).
 
 ## Client transactions and repair
 

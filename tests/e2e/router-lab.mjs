@@ -9,7 +9,7 @@ import { createInterface } from "node:readline";
 import { chromium } from "playwright-core";
 import { loopbackPort } from "./loopback.mjs";
 import { buildPath } from "./artifacts.mjs";
-import { httpsTrace } from "./https-trace.mjs";
+import { httpsRoles, httpsTrace } from "./https-trace.mjs";
 import { captureHttps } from "./https-packets.mjs";
 import { testLog, testLogLevel } from "./trace-steps.mjs";
 import { layouts, providers } from "../service-layouts/roles.mjs";
@@ -50,21 +50,12 @@ async function reportStartup(phases, wired) {
   await appendFile(process.env.GITHUB_STEP_SUMMARY, rows.join("\n") + "\n\n");
 }
 
-// Only the disposable, directly forwarded guest gets a diagnostic access
-// record. Keep the boot archive, installed images and relay peers unchanged.
+// Enable first-connection markers on a disposable copy of the wired guest.
+// The standalone device, installed images and relay peers stay unchanged.
 function traceProxy(dir, args) {
-  const config = readFileSync("platform/linux/admin.conf", "utf8");
-  const trace = `map "$connection:$request_method:$uri" $first_page {
-        default 0;
-        "1:GET:/" 1;
-    }
-    log_format first_page 'OLHTTPS pid=$pid conn=$connection status=$status sent=$bytes_sent body=$body_bytes_sent '
-                          'upstream=$upstream_status upstream_bytes=$upstream_response_length time=$request_time done=$request_completion';
-    access_log /dev/console first_page if=$first_page;`;
-  assert.equal(config.split("access_log off;").length, 2);
-  writeFileSync(dir + "/admin.conf", config.replace("access_log off;", () => trace));
+  writeFileSync(dir + "/https-trace", "");
   const overlay = execFileSync(buildPath("kernel/out/usr/gen_init_cpio"), ["-t", "0", "-"], {
-    input:'file /etc/admin.conf ${TRACE_DIR}/admin.conf 0644 0 0\n', env:{...process.env, TRACE_DIR:dir},
+    input:'file /run/https-trace ${TRACE_DIR}/https-trace 0444 0 0\n', env:{...process.env, TRACE_DIR:dir},
   });
   const index = args.indexOf("-initrd") + 1;
   const image = dir + "/trace.cpio";
@@ -182,9 +173,12 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
   }
   if (port !== undefined && !wired) args.push("-netdev", `user,id=host,restrict=on,hostfwd=tcp:127.0.0.1:${port}-10.0.2.15:443`,
     "-device", "virtio-net-device,netdev=host,mac=52:54:00:00:03:01");
-  const directPage = wired && !wired.embedded && !wired.layout && port !== undefined && testLogLevel() !== "off";
-  if (directPage) traceProxy(dir, args);
-  const packets = wired && !wired.layout && port !== undefined && testLogLevel() !== "off" ?
+  const directPage = wired && !wired.layout && port !== undefined;
+  let roles = directPage ? httpsRoles() : undefined;
+  const diagnostics = directPage && testLogLevel() !== "off";
+  const proxyExpected = diagnostics && !wired.embedded;
+  if (proxyExpected) traceProxy(dir, args);
+  const packets = diagnostics ?
     captureHttps(args, dir, port, process.env.OPENLEPUS_HTTPS_CAPTURE) : undefined;
   let phase = "cold";
   let managerStarts = 0;
@@ -195,6 +189,7 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
     if (forwarding || role !== "router" || marks.has(name)) return;
     const ms = Math.round(performance.now() - started);
     marks.set(name, ms);
+    if (name === "wired-https") roles?.verify(t);
     t.diagnostic(`router ${phase} ${name} ${ms} ms`);
     if (startup && name === "dashboard") {
       // A second attempt can hide a failed loopback bind behind a healthy
@@ -204,7 +199,7 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
     }
   }
   let started = performance.now();
-  const trace = directPage || packets ? httpsTrace({proxyExpected:directPage}) : undefined;
+  const trace = proxyExpected || packets ? httpsTrace({proxyExpected}) : undefined;
   if (role === "router") forwarding?.begin("cold", started);
   const vm = spawn("qemu-system-aarch64", args, { stdio: ["pipe", "pipe", "inherit"] });
   const closed = once(vm, "close");
@@ -225,6 +220,7 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
   let clientLease, changingRelay = false;
   serial.on("line", line => {
     trace?.serial(line);
+    roles?.observe(line);
     // Timestamp receipt, independent of how far the test has read the serial queue.
     forwarding?.observe(role, line, performance.now());
     onLine?.(line);
@@ -267,6 +263,7 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
   function beginReboot() {
     phase = "warm";
     managerStarts = 0;
+    if (directPage) roles = httpsRoles();
     marks = new Map();
     phases.set(phase, marks);
     started = performance.now();
@@ -425,6 +422,7 @@ export async function admin(t, port, {
     () => trace.report(reason)));
   try {
     assert.equal(await check("/", "GET", username + ":" + password, trace), 200);
+    router?.mark("wired-https");
     outcome = reason = "ok";
     if (firstOnly) await trace?.drain();
   } catch (error) {
@@ -436,7 +434,6 @@ export async function admin(t, port, {
     const detail = await router?.packets?.(outcome === "failed" || level === "debug");
     if (detail) t.diagnostic(detail);
   }
-  router?.mark("wired-https");
   if (firstOnly) return;
   const key = certificate.publicKey.export({type:"spki",format:"der"});
   const pin = createHash("sha256").update(key).digest("base64");

@@ -57,15 +57,40 @@ test "a shared service executable never makes a WAN callback a controller" {
 }
 
 ///|
-test "a fixture needs all four matching credentials and the right executable" {
+test "a fixture needs the right executable" {
   let family = layout("family", Fixtures, "", "").unwrap()
   let net = "/sbin/lepus-net"
   assert_eq(family.identify(net, [net, "dhcp"]), Some(DHCP))
   assert_eq(family.identify(net, [net, "manager"]), None)
   assert_eq(family.identify(net, ["/sbin/lepus", "dhcp"]), None)
-  assert_true(
-    credentials("x\nUid:\t65532\t65532\t65532\t65532\n", "Uid:", 65532),
-  )
-  assert_false(credentials("x\nUid:\t65532\t65532\t0\t65532\n", "Uid:", 65532))
-  assert_false(credentials("x\nUid:\t65532\t65532\t65532\n", "Uid:", 65532))
+}
+
+///|
+test "HTTPS and manager share one executable with distinct complete commands" {
+  for
+    (name, exe) in [
+      ("separate", "/sbin/lepus-manager"),
+      ("family", "/sbin/lepus-system"),
+      ("single", "/sbin/lepus"),
+    ] {
+    for suffix in ["", "-init"] {
+      let plan = layout(
+        name + suffix,
+        if suffix == "" {
+          Fixtures
+        } else {
+          Direct
+        },
+        "",
+        "",
+      ).unwrap()
+      assert_eq(plan.identify(exe, [exe, "manager"]), Some(MANAGER))
+      assert_eq(plan.identify(exe, [exe, "https", "10.42.0.1"]), Some(HTTPS))
+      assert_eq(plan.identify(exe, [exe, "https"]), None)
+      assert_eq(plan.identify(exe, [exe, "https", "0.0.0.0"]), None)
+      assert_eq(plan.identify(exe, [exe, "https", "10.42.0.1", ""]), None)
+      let wrong = "/sbin/lepus-https"
+      assert_eq(plan.identify(wrong, [wrong, "https", "10.42.0.1"]), None)
+    }
+  }
 }

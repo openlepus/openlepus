@@ -38,6 +38,29 @@ pub fn pss(pid : Int32) -> Int64 {
 }
 
 ///|
+/// Check all four UID and GID values. Unprivileged workers must have
+/// dropped their supplementary groups too.
+pub fn credentials(status : String, expected : Int32) -> Bool {
+  for key in ["Uid:", "Gid:"] {
+    guard status.split_once("\n" + key) is Some((_, rest)) &&
+      rest.split_once("\n") is Some((row, _)) else {
+      return false
+    }
+    let values = row.trim().split("\t").to_array()
+    guard values.length() == 4 &&
+      values.all(v => v.to_owned() == expected.to_string()) else {
+      return false
+    }
+  }
+  expected == 0 ||
+  (
+    status.split_once("\nGroups:") is Some((_, tail)) &&
+    tail.split_once("\n") is Some((groups, _)) &&
+    groups.trim().is_empty()
+  )
+}
+
+///|
 pub struct Task {
   parent : Int32
   ticks : Int64

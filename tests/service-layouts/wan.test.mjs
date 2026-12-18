@@ -27,8 +27,8 @@ test(layout + " WAN lease, owner replacement, NAK and static recovery",
         const after = await snapshot(router, plan);
         assert.equal(after.children.network.pid, transition.next);
         assert.equal(transition.retiring.size, 0, "controller launched before the old generation drained");
-        sameRoles(before, after, ["network","dhcp","dns"]);
-        t.diagnostic("controller and both fixtures replaced with manager PID " + after.children.manager.pid + " intact");
+        sameRoles(before, after, ["network","dhcp","dns","https"]);
+        t.diagnostic("controller, HTTPS and both fixtures replaced with manager PID " + after.children.manager.pid + " intact");
       };
     },
   }));

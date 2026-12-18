@@ -133,3 +133,26 @@ test "each DHCP provider matches only its own command and PID file" {
     }
   }
 }
+
+///|
+test "the HTTPS PID cannot identify the manager or a sibling role" {
+  for
+    path in [
+      "/router", "/sbin/lepus-manager", "/sbin/lepus-system", "/sbin/lepus",
+    ] {
+    let start = path + "\u0000"
+    let command = start + "https\u000010.42.0.1\u0000"
+    assert_true(https_command(path, path, command))
+    assert_false(https_command(path, "/other", command))
+    for
+      cmd in [
+        start,
+        start + "manager\u0000",
+        start + "network\u0000",
+        command + "extra\u0000",
+        start + "https\u0000\u0000",
+      ] {
+      assert_false(https_command(path, path, cmd))
+    }
+  }
+}

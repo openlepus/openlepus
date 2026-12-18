@@ -46,12 +46,12 @@ Each [dashboard component](docs/reactivity.md) updates independently. While the 
 
 ### Linux services
 
-The Linux user-space architecture uses a **[multi-call binary](docs/service-management.md#shared-service-executable-with-real-lan-dhcp)**. Four processes share the same executable, `/sbin/lepus`. The first argument selects the role of each process (`manager`, `network`, `dhcp` or `dns`).
+In the [multi-call image](docs/service-management.md#shared-service-executable-with-real-lan-dhcp), five Linux processes share `/sbin/lepus`. The first argument selects `manager`, `https`, `network`, `dhcp` or `dns`.
 
-- **Control plane** — PID 1 supervises the Web manager and network controller separately. The manager serves the dashboard. The controller applies network settings and supervises the LAN services.
+- **Control plane** — PID 1 supervises the Web manager and network controller separately. The controller applies network settings and starts the HTTPS worker on the wired LAN. The worker authenticates requests and forwards them to the manager on loopback.
 - **Network services** — The DHCPv4 server restores saved leases after a restart. The DNS forwarder resolves names from those leases even when the upstream is unavailable. The WAN DHCP client is a separate program, BusyBox `udhcpc`.
 
-The [standalone wired image](docs/testing.md#standalone-wired-image) and [emulated BPI-R3](docs/testing.md#boot-from-a-virtual-microsd-card) package the same four roles as [separate executables](docs/service-management.md#current-images). Both start the OpenLepus DHCPv4 server and DNS forwarder on first boot with no dnsmasq fallback. The [comparison lab](docs/service-providers.md) retains dnsmasq as a reference.
+The [standalone wired image](docs/testing.md#standalone-wired-image) and [emulated BPI-R3](docs/testing.md#boot-from-a-virtual-microsd-card) [package these five roles in four executables](docs/service-management.md#current-images). The manager and HTTPS worker share `/router`. Both images start the OpenLepus DHCPv4 server and DNS forwarder on first boot with no dnsmasq fallback. The [comparison lab](docs/service-providers.md) retains dnsmasq as a reference.
 
 ### Web Rescue
 

@@ -1,5 +1,6 @@
 members = [
   "./apps/dashboard",
+  "./apps/https",
   "./apps/init",
   "./apps/manager",
   "./apps/network",

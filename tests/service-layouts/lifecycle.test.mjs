@@ -155,7 +155,9 @@ for (const cpus of [1, 2]) {
     assert.match(trial.trial_id, /^[0-9a-f-]{36}$/);
     assert(trial.deadline > 0);
     await client.live(translated);
-    current = await interrupt(t, router, plan, current, "manager");
+    const pending = await snapshot(router, plan);
+    sameRoles(current, pending, ["https"]);
+    current = await interrupt(t, router, plan, pending, "manager");
     workers.check(current);
     assert(!withoutManager && probes.length > 0, "no forwarding observation while manager was down");
     for (const probe of probes) assert.match(probe, translated);
@@ -175,7 +177,9 @@ for (const cpus of [1, 2]) {
     assert.equal(restored.deadline, 0);
     assert.equal(restored.trial_id, undefined);
     assert.deepEqual(restored.settings, original.settings);
-    sameRoles(current, await snapshot(router, plan));
+    const rolledBack = await snapshot(router, plan);
+    sameRoles(current, rolledBack, ["https"]);
+    current = rolledBack;
     t.diagnostic("original trial deadline preserved and settings restored");
 
     // A replacement waiting for backoff must not escape a reboot.

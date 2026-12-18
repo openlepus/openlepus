@@ -1,4 +1,6 @@
 import {
+  "openlepus/https",
   "openlepus/manager/internal/dashboard",
+  "openlepus/services/linux/roles",
   "openlepus/services/metrics",
 }

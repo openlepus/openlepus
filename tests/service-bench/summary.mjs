@@ -36,16 +36,18 @@ function idle({mode, windowSec, packages}, {profile, frames, loops}) {
   const workers = providers(b);
   const delta = (process, key) => {
     const before = a.processes.find(p => p.pid === process.pid && p.born === process.born);
-    assert(before && before.exe === process.exe && before.role === process.role, "process replaced during idle");
+    assert(before && before.exe === process.exe && before.role === process.role &&
+      before.flags === process.flags, "process replaced during idle");
     assert(process[key] >= before[key], "counter decreased during idle");
     return process[key] - before[key];
   };
   const observer = b.processes.find(p => p.exe === "/x3");
-  const manager = b.processes.find(p => p.exe === "/router");
+  const manager = b.processes.find(p => p.exe === "/router" && p.flags === 0);
+  const https = b.processes.find(p => p.pid === b.pidfiles.https);
   const instances = new Set(frames.flatMap(providers).map(p => p.pid + "/" + p.born));
   const pss = frame => providers(frame).reduce((n, p) => n + p.pss_kib, 0);
   const configs =
-      ["/rules", "/run/admin-listen.conf", "/run/wan.servers"].map(k => b.files[k]).filter(n => n >= 0);
+      ["/rules", "/run/wan.servers"].map(k => b.files[k]).filter(n => n >= 0);
   const ms = ticks => ticks * 1000 / b.sys.hz;
   const image = packages[profile];
   const byRole = {};
@@ -73,6 +75,8 @@ function idle({mode, windowSec, packages}, {profile, frames, loops}) {
     "Owner PSS (KiB)": last.pss_kib,
     "Manager CPU (ms/min)": ms(delta(manager, "ticks")) * 60 / span,
     "Manager PSS (KiB)": manager.pss_kib,
+    "HTTPS CPU (ms/min)": ms(delta(https, "ticks")) * 60 / span,
+    "HTTPS PSS (KiB)": https.pss_kib,
     "Provider CPU (ms)": ms(workers.reduce((n, p) => n + delta(p, "ticks"), 0)),
     "Observer CPU (ms)": ms(delta(observer, "ticks")),
     "Guest busy (ms)": ms(b.sys.busy - a.sys.busy),

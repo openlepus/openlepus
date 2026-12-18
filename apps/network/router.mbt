@@ -138,7 +138,7 @@ async fn router(
           )
           is None {
           owner.applying(operation)
-          // Let nginx complete the HTTP 202 response before its listener moves.
+          // Let the HTTPS worker finish sending 202 before its listener moves.
           @async.sleep(400)
           try {
             @async.with_timeout(WIRED_APPLY_MS, () => {

@@ -47,3 +47,14 @@ test "native commands require exact roles and pool while references can split" {
     Some((3, 150)),
   )
 }
+
+///|
+test "standalone management and HTTPS use distinct commands on the same ELF" {
+  let manager = b"/router\x00"
+  let https = manager + b"https\x0010.42.0.1\x00"
+  assert_eq(roles("/router", manager), Some((0, 0)))
+  assert_eq(roles("/router", https), Some((8, 0)))
+  assert_eq(roles("/router", manager + b"manager\x00"), None)
+  assert_eq(roles("/router", manager + b"https\x000.0.0.0\x00"), None)
+  assert_eq(roles("/router", https + b"extra\x00"), None)
+}

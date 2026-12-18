@@ -187,7 +187,7 @@ async function boot(profile, dir) {
             frame.sys = {at_us, busy, idle, io, created, hz};
           } else if (type === "workers") {
             assert(!frame.pidfiles, "duplicate PID record");
-            frame.pidfiles = {dhcp: Number(args[0]), dns: Number(args[1])};
+            frame.pidfiles = {dhcp: Number(args[0]), dns: Number(args[1]), https: Number(args[2])};
           } else if (type === "proc") {
             const exe = args[2];
             const [pid, born, , rss_kib, hwm_kib, pss_kib, ticks, main_vcs, threads, flags, last,

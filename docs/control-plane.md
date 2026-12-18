@@ -91,7 +91,7 @@ The [network checks](../apps/network/health.mbt) run under the same owner as act
 | --- | --- | --- |
 | Wired or radio DNS | The same DNS owner before and after a correct local DNS reply | Start the missing DNS worker only after confirmed absence and local port refusal |
 | DHCP on the same subnet | Identity of the shared worker or a separately identified DHCP process | Restore a missing separate lease worker independently. Use the DNS check to decide replacement of a shared worker. |
-| Management proxy | Matching nginx master process identity | Start nginx with the active LAN listener |
+| Management proxy | `/run/https.pid` matches the manager executable with the `https` role and a LAN address | Start the [HTTPS worker](service-management.md#https-worker) on the active LAN address |
 | IPv4 forwarding | The kernel forwarding switch is enabled and the owned nftables table exists | Replace only the owned table and enable forwarding |
 | Access point | A matching hostapd reports enabled, or the desired disabled AP is absent | Reapply the confirmed radio configuration |
 
@@ -107,7 +107,7 @@ The default interval and check timeout are two seconds. The forwarding interval 
 
 Each `health` entry in `network.status` records the check completion time in whole seconds since boot as `at`. Cached results keep their timestamp. The dashboard flags results aged six seconds or more as stale, with a 24-second threshold for forwarding. A missing or future timestamp leaves the result unknown. Controller progress expires separately.
 
-The DNS response proves that the local listener answered that question. DHCP lease acquisition, upstream name resolution and internet reachability require separate evidence. An nginx process cannot establish TLS reachability. AP state cannot establish client association. Table presence cannot establish rule-by-rule equality. Loss of the upstream never authorizes a local service restart. A permanently unreadable device requires separate recovery.
+The DNS response proves that the local listener answered that question. DHCP lease acquisition, upstream name resolution and internet reachability require separate evidence. The HTTPS worker's process identity cannot establish TLS reachability. AP state cannot establish client association. Table presence cannot establish rule-by-rule equality. Loss of the upstream never authorizes a local service restart. A permanently unreadable device requires separate recovery.
 
 ## What the dashboard can verify
 

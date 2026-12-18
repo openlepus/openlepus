@@ -1,6 +1,6 @@
 ///|
 let names : ReadOnlyArray[String] = [
-  "init", "network", "manager", "dhcp", "dns",
+  "init", "network", "manager", "dhcp", "dns", "https",
 ]
 
 ///|
@@ -18,7 +18,8 @@ fn layout(name : String, plan : Profile, lan : String, wan : String) -> Layout? 
     !((lan, wan) is (("eth0", "eth1") | ("eth1", "eth0"))) {
     return None
   }
-  let paths = names.map(fn(r) {
+  let paths = names.map(fn(role) {
+    let r = if role == "https" { "manager" } else { role }
     if r == "init" {
       "/init"
     } else if name.has_prefix("single") {
@@ -58,6 +59,7 @@ fn Layout::identify(
     [_] => 0
     [_, "network"] => NETWORK
     [_, "manager"] => MANAGER
+    [_, "https", "10.42.0.1"] => HTTPS
     [_, "dhcp" | "dns" as name] if self.profile is (Fixtures | Direct) =>
       if name == "dhcp" {
         DHCP
@@ -99,7 +101,6 @@ priv struct Child {
 priv struct Sample {
   tasks : Map[Int32, Child]
   dnsmasq : Int32
-  proxy : Int32
   clients : Int32
   observer : Int64
   provider : Int64
@@ -119,16 +120,6 @@ fn same_process(pid : Int32, start : Int64) -> Bool raise {
 }
 
 ///|
-fn credentials(status : String, key : String, expected : Int32) -> Bool {
-  guard status.split_once("\n" + key) is Some((_, rest)) &&
-    rest.split_once("\n") is Some((row, _)) else {
-    return false
-  }
-  let values = row.trim().split("\t").to_array()
-  values.length() == 4 && values.all(v => v.to_owned() == expected.to_string())
-}
-
-///|
 fn Layout::inspect(
   self : Layout,
   pid : Int32,
@@ -140,7 +131,7 @@ fn Layout::inspect(
     raise Retry
   }
   guard actual == file else { raise Invalid }
-  let fixture = r >= DHCP && self.profile is (Fixtures | Direct)
+  let fixture = r is (DHCP | DNS) && self.profile is (Fixtures | Direct)
   // The first progress marker comes after the fixture's privilege drop.
   let marker = if fixture {
     guard @proc.text(@proc.path(pid, "comm"), 32) is Some(comm) &&
@@ -158,13 +149,13 @@ fn Layout::inspect(
   guard @proc.text(@proc.path(pid, "status"), 4096) is Some(status) else {
     raise Retry
   }
-  let uid = if fixture { if r == DHCP { 65532 } else { 65533 } } else { 0 }
+  let uid = match r {
+    DHCP if fixture => 65532
+    DNS if fixture => 65533
+    HTTPS => 65534
+    _ => 0
+  }
   let progress = if fixture {
-    guard status.split_once("\nGroups:") is Some((_, tail)) &&
-      tail.split_once("\n") is Some((groups, _)) &&
-      groups.trim().is_empty() else {
-      raise Invalid
-    }
     marker
   } else {
     @proc.field(status, "voluntary_ctxt_switches:")
@@ -177,12 +168,14 @@ fn Layout::inspect(
     raise Retry
   }
   let nnp = @proc.field(status, "NoNewPrivs:")
-  guard credentials(status, "Uid:", uid) &&
-    credentials(status, "Gid:", uid) &&
-    nnp == (r != 0).to_int64() &&
-    progress >= 0 else {
+  // The HTTPS PID is published just before the worker drops privileges.
+  guard @proc.credentials(status, uid) else {
+    if r == HTTPS {
+      raise Retry
+    }
     raise Invalid
   }
+  guard nnp == (r != 0).to_int64() && progress >= 0 else { raise Invalid }
   {
     pid,
     parent: task.parent,
@@ -205,8 +198,6 @@ fn Layout::census(self : Layout, disabled : Bool) -> Sample raise {
   let mut provider = 0L
   let mut observer = 0L
   let mut dnsmasq = 0
-  let mut nginx = 0
-  let mut proxy = 0
   let mut clients = 0
   for pid in @proc.pids() {
     guard @proc.exe(pid) is Some(exe) else {
@@ -219,19 +210,16 @@ fn Layout::census(self : Layout, disabled : Bool) -> Sample raise {
       observer = @proc.pss(pid)
       continue
     }
-    if exe is ("/usr/sbin/dnsmasq" | "/usr/sbin/nginx") {
+    if exe == "/usr/sbin/nginx" {
+      raise Invalid
+    }
+    if exe == "/usr/sbin/dnsmasq" {
       let kib = @proc.pss(pid)
-      guard kib > 0 && @proc.stat(pid) is Some(_) else { raise Retry }
-      provider += kib
-      if exe == "/usr/sbin/dnsmasq" {
-        guard dnsmasq == 0 else { raise Retry }
-        dnsmasq = pid
-      } else {
-        nginx += 1
-        if pid == @proc.pidfile("/run/nginx.pid") {
-          proxy = pid
-        }
+      guard dnsmasq == 0 && kib > 0 && @proc.stat(pid) is Some(_) else {
+        raise Retry
       }
+      provider += kib
+      dnsmasq = pid
       continue
     }
     guard @proc.read(@proc.path(pid, "cmdline"), 4096) is Some(raw) &&
@@ -260,7 +248,11 @@ fn Layout::census(self : Layout, disabled : Bool) -> Sample raise {
     }
     tasks[r] = self.inspect(pid, r, task)
   }
-  guard observer > 0 && proxy > 0 && nginx == 2 else { raise Retry }
+  guard observer > 0 &&
+    tasks.get(HTTPS) is Some(https) &&
+    https.pid == @proc.pidfile("/run/https.pid") else {
+    raise Retry
+  }
   let dhcp = @proc.pidfile("/run/dhcp.pid")
   let dns = @proc.pidfile("/run/dns.pid")
   if self.profile is (Fixtures | Direct) {
@@ -282,7 +274,7 @@ fn Layout::census(self : Layout, disabled : Bool) -> Sample raise {
     }
     let parent = if r == 0 {
       0
-    } else if r < DHCP || self.profile == Direct {
+    } else if r < DHCP || (r is (DHCP | DNS) && self.profile == Direct) {
       1
     } else {
       tasks[NETWORK].pid
@@ -293,15 +285,7 @@ fn Layout::census(self : Layout, disabled : Bool) -> Sample raise {
       raise Retry
     }
   }
-  {
-    tasks,
-    dnsmasq,
-    proxy,
-    clients,
-    observer,
-    provider,
-    used: total - available,
-  }
+  { tasks, dnsmasq, clients, observer, provider, used: total - available, }
 }
 
 ///|

@@ -18,8 +18,8 @@ pub(all) struct Launch {
 }
 
 ///|
-fn Launch::single(executable : String) -> Launch {
-  { executable, role: None, no_new_privs: false, }
+fn Launch::single(executable : String, no_new_privs~ : Bool = false) -> Launch {
+  { executable, role: None, no_new_privs, }
 }
 
 ///|

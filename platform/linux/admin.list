@@ -1,15 +1,5 @@
 dir /state 0700 0 0
 dir /var 0755 0 0
-dir /var/lib 0755 0 0
-dir /var/lib/nginx 0755 0 0
-dir /var/lib/nginx/tmp 0755 0 0
-dir /run/nginx 0755 0 0
-file /usr/sbin/nginx ${LAB_ROOT}/lab/usr/sbin/nginx 0755 0 0
-file /usr/lib/libcrypto.so.3 ${LAB_ROOT}/lab/usr/lib/libcrypto.so.3 0755 0 0
-file /usr/lib/libssl.so.3 ${LAB_ROOT}/lab/usr/lib/libssl.so.3 0755 0 0
-file /usr/lib/libpcre2-8.so.0 ${LAB_ROOT}/lab/usr/lib/libpcre2-8.so.0 0755 0 0
-file /usr/lib/libz.so.1 ${LAB_ROOT}/lab/usr/lib/libz.so.1 0755 0 0
-file /etc/admin.conf platform/linux/admin.conf 0644 0 0
 dir /sbin 0755 0 0
 dir /usr/bin 0755 0 0
 slink /var/run /run 0777 0 0
