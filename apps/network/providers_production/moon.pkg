@@ -1,0 +1,7 @@
+import {
+  "openlepus/network/provider_runtime",
+}
+
+pkgtype(kind: "executable")
+
+supported_targets = "llvm"

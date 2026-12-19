@@ -1,0 +1,14 @@
+import {
+  "openlepus/services/diagnostics",
+  "openlepus/daemons/httpd",
+  "moonbitlang/core/env",
+  "moonbitlang/core/async",
+  "openlepus/manager/worker",
+  "openlepus/network",
+  "openlepus/daemons/dhcpd",
+  "openlepus/daemons/dnsd",
+  "openlepus/daemons/ntpd",
+  "openlepus/services/linux/roles",
+}
+
+supported_targets = "llvm"

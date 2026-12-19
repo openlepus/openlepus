@@ -1,6 +1,6 @@
 # Native maintenance shell
 
-The service ELF exposes the transitional `/sbin/lepus shell` entry. The hard-link command `/bin/lsh`, including the login argv name `-lsh`, selects the same handler. Selecting an entry does not authenticate or grant privileges.
+The maintenance service ELF exposes the transitional `/sbin/lepus shell` entry. The hard-link command `/bin/lsh`, including the login argv name `-lsh`, selects the same handler. Selecting an entry does not authenticate or grant privileges. The production hardware image uses a separately built service ELF without this shell or its maintenance catalog, even if a caller forges `argv[0]`; each image still contains one shared ELF for its OpenLepus service roles.
 
 The terminal adapter saves and restores the inherited terminal settings. The editor accepts ASCII commands up to 1024 bytes, retains at most 32 history entries in memory and starts with empty history each session. It supports cursor motion, backspace, line clearing, history navigation and unique command completion. Oversized input is rejected as a whole.
 

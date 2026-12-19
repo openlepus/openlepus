@@ -493,7 +493,11 @@ fn native_board_manifest(manifest : String, generated : String) -> String raise 
     ) else {
     fail("Invalid generated command manifest")
   }
-  manifest.replace(old=original, new=generated)
+  let maintenance = generated.replace(
+    old="${OPENLEPUS_BUILD_DIR}/aarch64/lepus ",
+    new="${OPENLEPUS_BUILD_DIR}/aarch64/lepus-maintenance ",
+  )
+  manifest.replace(old=original, new=maintenance)
 }
 
 ///|
@@ -538,7 +542,10 @@ async fn listing(
 test "native image rejects an invalid generated executable record" {
   let original = "file /sbin/lepus ${OPENLEPUS_BUILD_DIR}/aarch64/lepus 0755 0 0\n"
   let linked = "file /sbin/lepus ${OPENLEPUS_BUILD_DIR}/aarch64/lepus 0755 0 0 /bin/lsh\n"
-  assert_eq(native_board_manifest(original, linked), linked)
+  assert_eq(
+    native_board_manifest(original, linked),
+    linked.replace(old="/aarch64/lepus ", new="/aarch64/lepus-maintenance "),
+  )
   let missing = try {
     ignore(native_board_manifest("", linked))
     false

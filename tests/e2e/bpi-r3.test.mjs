@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import test from "node:test";
 import { buildPath } from "./artifacts.mjs";
@@ -11,7 +12,13 @@ test("BPI-R3 boots from microSD and serves the wired dashboard with WAN unplugge
   const dir = await mkdtemp("/tmp/openlepus-r3-");
   t.after(() => rm(dir, {recursive:true, force:true}));
   const archive = await readFile(buildPath(r3Identity, "boot.cpio"));
-  if (r3Identity === "device-hardware") checkHardwareLayout(archive);
+  if (r3Identity === "device-hardware") {
+    checkHardwareLayout(archive);
+    const entries = execFileSync("cpio", ["-it", "--quiet"], {input:archive, encoding:"utf8"}).split("\n");
+    assert(!entries.includes("bin/lsh"), "production image must not install lsh");
+    const image = execFileSync("cpio", ["-i", "--quiet", "--to-stdout", "sbin/lepus"], {input:archive, maxBuffer:32 * 1024 * 1024});
+    assert.deepEqual(image, await readFile(buildPath("aarch64/lepus")), "production image must use production ELF");
+  }
   const card = checkDeviceIdentity(r3Identity, archive);
   assert(!archive.includes("sbin/serial-rescue\0"), "regular TF image contains a serial login");
   const port = await loopbackPort();
