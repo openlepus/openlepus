@@ -15,6 +15,7 @@ pub(all) enum Diagnostic {
   Sockets
   Network(String)
   Ping(String)
+  Nslookup(String, String?)
 }
 
 ///|
@@ -51,6 +52,16 @@ pub fn select(args : Array[String], get : (String) -> String?) -> Diagnostic? {
     }
     return Some(Ping(target))
   }
+  if args is [_, "nslookup", name, .. rest] {
+    guard name.length() is (1..<=254) else { return None }
+    match rest {
+      [] => return Some(Nslookup(name, None))
+      [resolver] if resolver.length() is (1..<=15) &&
+        resolver.iter().all(c => c is ('0'..<='9' | '.')) =>
+        return Some(Nslookup(name, Some(resolver)))
+      _ => return None
+    }
+  }
   if args is [_, "df", path] {
     guard valid_disk_path(path) else { return None }
     return Some(DiskSpace(path))
@@ -84,7 +95,7 @@ pub async fn run(command : Diagnostic) -> Unit {
   match command {
     Help =>
       println(
-        "Usage: lepus help|status|uptime|free|ps|version|dmesg|df [path]|ls [/proc]|cat path|tail path|service status|logs|ss|ip|ping",
+        "Usage: lepus help|status|uptime|free|ps|version|dmesg|df [path]|ls [/proc]|cat path|tail path|service status|logs|ss|ip|ping|nslookup",
       )
     Processes => processes()
     Version => println("OpenLepus development (services 0.1.0)")
@@ -96,6 +107,7 @@ pub async fn run(command : Diagnostic) -> Unit {
     Sockets => socket_status()
     Network(kind) => network(kind)
     Ping(target) => ping_with(target, @icmp.probe)
+    Nslookup(name, resolver) => nslookup(name, resolver)
     Uptime => println("Uptime: \{@metrics.uptime_seconds()} s")
     Status | Free => {
       let sample = @metrics.collect()

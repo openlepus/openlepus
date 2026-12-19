@@ -97,3 +97,46 @@ async test "a missing reply stays distinct from a probe failure" {
   }
   assert_true(failed)
 }
+
+///|
+test "DNS diagnostics admit bounded names and an optional numeric resolver" {
+  assert_true(
+    select(["lepus", "nslookup", "example.com"], _ => None)
+    is Some(Nslookup(_, None)),
+  )
+  assert_true(
+    select(["lepus", "nslookup", "example.com", "192.0.2.1"], _ => None)
+    is Some(Nslookup(_, Some(_))),
+  )
+  assert_true(
+    select(["lepus", "nslookup", "example.com", "dns.example"], _ => None)
+    is None,
+  )
+  assert_true(
+    select(["lepus", "nslookup", "a", "1.1.1.1", "extra"], _ => None) is None,
+  )
+  assert_true(select(["lepus", "nslookup", "a"], _ => Some("callback")) is None)
+  assert_eq(dns_name(b"\x03a\x1bb\x00"), "a?b")
+}
+
+///|
+async test "DNS command performs A and AAAA against the selected resolver" {
+  @async.with_timeout(3000, () => {
+    let server = @socket.UdpServer(@socket.Addr::parse("127.0.0.1:0"))
+    defer server.close()
+    @async.with_task_group(group => {
+      let task = group.spawn(() => {
+        nslookup_at("example.com", "127.0.0.1", server.local_addr().to_string())
+      })
+      for kind in [1, 28] {
+        let (question, peer) = server.recv()
+        assert_eq(question[question.length() - 3].to_int(), kind)
+        let reply = question[:2].to_owned() +
+          b"\x81\x80" +
+          question[4:].to_owned()
+        server.send(reply, peer)
+      }
+      task.wait()
+    })
+  })
+}

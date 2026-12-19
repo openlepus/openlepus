@@ -46,6 +46,7 @@ pub(all) enum Diagnostic {
   Sockets
   Network(String)
   Ping(String)
+  Nslookup(String, String?)
 }
 
 pub(all) struct FilesystemSpace {
