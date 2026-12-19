@@ -55,7 +55,12 @@ test("native UART login enters the shared ELF and requires fresh authentication 
   await vm.expect([/Unsupported command/, /\r?\n\r\x1b\[Klepus> /], 5000);
   vm.send("exit");
   await vm.expect(/init: serial rescue pid=\d+/, 15000);
-  await login(password);
+  await login("invalid-password");
+  await vm.expect(/Login incorrect/, 10000);
+  await vm.expect(/login: /, 10000);
+  vm.send("root");
+  await vm.expect(/Password: /, 5000);
+  vm.send(password);
   await vm.expect(/lepus> /, 10000);
   // A fresh authenticated session must not inherit the previous command.
   vm.send("\x1b[A");
