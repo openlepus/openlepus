@@ -40,3 +40,20 @@ test "completion and history remain session-local" {
   assert_true(!requested(["/sbin/lepus"], _ => None))
   assert_true(!requested(["lepus", "shell"], _ => Some("callback")))
 }
+
+///|
+test "login context accepts only public observation variables" {
+  assert_eq(parse_context("OPENLEPUS_ROLE=router\n").length(), 1)
+  for
+    text in [
+      "PATH=/tmp\n", "OPENLEPUS_ROLE=router\nOPENLEPUS_ROLE=other\n", "OPENLEPUS_WAN=wan\u0000bad\n",
+    ] {
+    let rejected = try {
+      parse_context(text) |> ignore
+      false
+    } catch {
+      _ => true
+    }
+    assert_true(rejected)
+  }
+}

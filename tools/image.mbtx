@@ -561,7 +561,11 @@ fn device_name(hardware : Bool, serial_rescue : Bool) -> String {
 }
 
 ///|
-async fn serial_identity(work : String, identity_dir : String) -> Unit {
+async fn serial_identity(
+  work : String,
+  identity_dir : String,
+  native_shell~ : Bool = false,
+) -> Unit {
   let password = identity_dir + "/serial-password"
   @fs.write_text(password, random_hex(24) + "\n", permission=0o600)
   let hash = @sh.capture(sh <+ "openssl passwd -6 -in \{password}")
@@ -575,7 +579,8 @@ async fn serial_identity(work : String, identity_dir : String) -> Unit {
     work + "/serial-passwd",
     passwd.replace(
       old="root:x:0:0:root:/:/bin/false",
-      new="root:x:0:0:root:/:/bin/sh",
+      new="root:x:0:0:root:/:" +
+        (if native_shell { "/bin/lepus-shell" } else { "/bin/sh" }),
     ),
     permission=0o600,
   )
@@ -593,6 +598,7 @@ fn device_pipeline(
   watchdog~ : Bool = false,
   hardware~ : Bool = false,
   serial_rescue~ : Bool = false,
+  native_shell~ : Bool = false,
 ) -> (Plan, Array[String]) raise {
   guard !watchdog || (!hardware && !serial_rescue) else {
     fail("watchdog fixture must be isolated")
@@ -613,8 +619,10 @@ fn device_pipeline(
   let layout = if hardware { "board" } else { "wired" }
   let manifests = ["network", "admin", layout, "wired-identity"]
   let rescue = if serial_rescue {
-    manifests.push("serial-rescue")
-    task("Create serial rescue identity", () => serial_identity(work, wired))
+    manifests.push(if native_shell { "serial-native" } else { "serial-rescue" })
+    task("Create serial rescue identity", () => {
+      serial_identity(work, wired, native_shell~)
+    })
   } else {
     @sh.seq([])
   }
@@ -1392,7 +1400,7 @@ fn r3_hardware_macs(lines : Array[String]) -> Array[String] raise {
 ///|
 let usage : String =
   #|Usage: moon run tools/image.mbtx -- [--preview|--mermaid|--dot] [--jobs N] COMMAND
-  #|  lab | device [--hardware [--serial-rescue]|--watchdog] | bpi-r3 [--hardware MAC_FILE [--serial-rescue]|--rescue|--watchdog]
+  #|  lab | device [--hardware [--serial-rescue|--native-shell]|--watchdog] | bpi-r3 [--hardware MAC_FILE [--serial-rescue|--native-shell]|--rescue|--watchdog]
   #|  factory --direct|--efi | update VERSION --direct|--efi [--pad-test]
   #|  identity PATH U-Boot|EFI|Lab|Wired | provision SOURCE OUTPUT
   #|  sign KERNEL ARCHIVE VERSION OUTPUT WORK --direct|--efi
@@ -1477,7 +1485,7 @@ async fn main {
     | ["bpi-r3", "--rescue"]
     | ["bpi-r3", "--watchdog"]
     | ["bpi-r3", "--hardware", _]
-    | ["bpi-r3", "--hardware", _, "--serial-rescue"] => {
+    | ["bpi-r3", "--hardware", _, "--serial-rescue" | "--native-shell"] => {
       let lines = @fs.read_lines("platform/boards/bpi-r3/firmware.sha256")
       let build = root(Some("/bpi-r3"))
       let board = build + "/bpi-r3"
@@ -1491,7 +1499,8 @@ async fn main {
       }
       let watchdog = args is ["bpi-r3", "--watchdog"]
       let rescue = args is ["bpi-r3", "--rescue"]
-      let serial_rescue = args is ["bpi-r3", "--hardware", _, "--serial-rescue"]
+      let serial_rescue = args
+        is ["bpi-r3", "--hardware", _, "--serial-rescue" | "--native-shell"]
       staged(mode, board, work => {
         r3_pipeline(
           build,
@@ -1510,14 +1519,18 @@ async fn main {
           target == "device" &&
           options
           is (["--hardware"]
-          | ["--hardware", "--serial-rescue"]
+          | ["--hardware", "--serial-rescue" | "--native-shell"]
           | ["--watchdog"])
         ) else {
-        fail("Expected lab or device [--hardware [--serial-rescue]]")
+        fail(
+          "Expected lab or device [--hardware [--serial-rescue|--native-shell]|--watchdog]",
+        )
       }
       let watchdog = options is ["--watchdog"]
       let hardware = !options.is_empty() && !watchdog
-      let serial_rescue = options is ["--hardware", "--serial-rescue"]
+      let serial_rescue = options
+        is ["--hardware", "--serial-rescue" | "--native-shell"]
+      let native_shell = options is ["--hardware", "--native-shell"]
       let lines = @fs.read_lines("platform/linux/lab.sha256")
       let build = root(Some(""))
       if target == "device" {
@@ -1533,6 +1546,7 @@ async fn main {
             hardware~,
             serial_rescue~,
             watchdog~,
+            native_shell~,
           )
         })
       } else {

@@ -6,4 +6,12 @@ The terminal adapter saves and restores the inherited terminal settings. The edi
 
 Commands call the shared diagnostic library. No external programs, shell expansion, operators or quoting are accepted. Ctrl+C clears input or cancels a running asynchronous diagnostic. Ctrl+D on an empty line and exit end the session.
 
-This initial implementation has host PTY evidence. UART login wiring, context transfer, crash recovery and ARM64 acceptance are required before adopting the native login program on maintenance images.
+Host PTY checks cover the command session. The optional native UART image has an automated login test. Inspect its current ARM64 results before qualification. Crash recovery and physical-board acceptance remain separate checks.
+
+## Transitional UART image
+
+Build the device archive with `moon run tools/image.mbtx -- device --hardware --native-shell`, then package the matching BPI-R3 card with `moon run tools/image.mbtx -- bpi-r3 --hardware MAC_FILE --native-shell`. These reuse the serial-rescue output names. Preserve any reference card separately before rebuilding.
+
+The native variant sets the account login program to /bin/lepus-shell, a link to /sbin/lepus. PID 1 launches getty directly. The image omits the intermediate sh and serial-rescue script. BusyBox supplies getty and login until DEV3.2 replaces them. Public images retain log-only UART.
+
+PID 1 publishes a root-readable file containing only the router role, service profile, LAN and WAN names and the boot-session identifier. The native shell imports that bounded context after login resets the environment. This file contains no authentication material and does not grant privileges. Diagnostic commands remain read-only. Exit ends the session and PID 1 restores getty, requiring authentication again.

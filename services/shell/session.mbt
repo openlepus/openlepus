@@ -20,6 +20,7 @@ async fn redraw(editor : Editor) -> Unit {
 
 ///|
 pub async fn run() -> Unit {
+  load_context()
   guard enter() == 0 else { fail("interactive terminal required") }
   defer leave()
   let editor = Editor::new()
@@ -81,7 +82,7 @@ pub async fn run() -> Unit {
               .to_array()
             args.insert(0, "/sbin/lepus")
             guard @diagnostics.select(args, _ => None) is Some(command) else {
-              println("Unknown command or invalid arguments")
+              println("Unsupported command or invalid arguments")
               redraw(editor)
               continue
             }

@@ -1,0 +1,52 @@
+import assert from "node:assert/strict";
+import {execFileSync} from "node:child_process";
+import {mkdtemp, readFile, rm} from "node:fs/promises";
+import test from "node:test";
+import {buildPath} from "./artifacts.mjs";
+import {bootR3, checkHardwareLayout} from "./bpi-r3.mjs";
+
+test("native UART login enters the shared ELF and requires fresh authentication on exit", {timeout:180000}, async t => {
+  const dir = await mkdtemp("/tmp/openlepus-native-shell-");
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const archive = await readFile(buildPath("device-hardware-rescue/boot.cpio"));
+  checkHardwareLayout(archive);
+  const list = execFileSync("cpio", ["-it", "--quiet"], {input:archive, encoding:"utf8"}).trim().split("\n");
+  assert(list.includes("bin/lepus-shell"));
+  for (const path of ["bin/sh", "sbin/serial-rescue"]) assert(!list.includes(path), path);
+  const password = (await readFile(buildPath("device-hardware-rescue/serial-password"), "utf8")).trim();
+  const vm = await bootR3(t, dir, {serialRescue:true});
+  async function login(secret) {
+    const wake = setInterval(() => vm.send(""), 500);
+    try {
+      vm.send("");
+      await vm.expect(/login: /, 15000);
+    } finally { clearInterval(wake); }
+    vm.send("root");
+    await vm.expect(/Password: /, 5000);
+    vm.send(secret);
+  }
+  await login("invalid-password");
+  await vm.expect(/Login incorrect/, 10000);
+  // The failed login leaves a new prompt in the stream.
+  vm.send("");
+  await vm.expect(/login: /, 10000);
+  vm.send("root");
+  await vm.expect(/Password: /, 5000);
+  vm.send(password);
+  await vm.expect(/lepus> /, 10000);
+  vm.send("status");
+  await vm.expect([/Executable: \/sbin\/lepus/, /Memory total: \d+ bytes/, /lepus> /], 10000);
+  vm.send("up\t");
+  await vm.expect([/Uptime: \d+ s/, /lepus> /], 10000);
+  vm.send("service status");
+  await vm.expect([/Controller observation: current/, /lepus> /], 10000);
+  vm.send("logs");
+  await vm.expect([/Network: stale=/, /lepus> /], 10000);
+  vm.send("sh");
+  await vm.expect([/Unsupported command/, /lepus> /], 5000);
+  vm.send("exit");
+  await vm.expect(/init: serial rescue pid=\d+/, 15000);
+  await login(password);
+  await vm.expect(/lepus> /, 10000);
+  vm.send("exit");
+});
