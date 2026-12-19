@@ -1,0 +1,42 @@
+///|
+test "bounded editing preserves cursor, history and cancellation" {
+  let e = Editor::new()
+  for byte in b"ac" {
+    e.input(byte) |> ignore
+  }
+  for byte in b"\x1b[D" {
+    e.input(byte) |> ignore
+  }
+  e.input(b'b') |> ignore
+  assert_eq(e.line, "abc")
+  assert_true(e.input(b'\n') is Submit("abc"))
+  for byte in b"\x1b[A" {
+    e.input(byte) |> ignore
+  }
+  assert_eq(e.line, "abc")
+  assert_true(e.input(b'\x03') is Cancel)
+  assert_eq(e.line, "")
+  assert_true(e.input(b'\x04') is Exit)
+  for _ in 0..<1100 {
+    e.input(b'a') |> ignore
+  }
+  assert_eq(e.line.length(), 1024)
+  assert_true(e.input(b'\n') is Rejected)
+  e.input(b'\x1b') |> ignore
+  assert_true(e.input(b'\x03') is Cancel)
+}
+
+///|
+test "completion and history remain session-local" {
+  let e = Editor::new()
+  for byte in b"upt\t" {
+    e.input(byte) |> ignore
+  }
+  assert_eq(e.line, "uptime ")
+  assert_true(e.input(b'\n') is Submit("uptime"))
+  assert_eq(Editor::new().history.length(), 0)
+  assert_true(requested(["-lepus-shell"], _ => None))
+  assert_true(requested(["/sbin/lepus", "shell"], _ => None))
+  assert_true(!requested(["/sbin/lepus"], _ => None))
+  assert_true(!requested(["lepus", "shell"], _ => Some("callback")))
+}

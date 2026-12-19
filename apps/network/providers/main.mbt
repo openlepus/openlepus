@@ -2,6 +2,10 @@
 /// Real workers share the service ELF with the controller and the manager.
 /// Each process enters one role. The synthetic profiles remain separate builds.
 async fn main {
+  if @shell.requested(@env.args(), @env.get_env_var) {
+    @shell.run()
+    return
+  }
   if @diagnostics.select(@env.args(), @env.get_env_var) is Some(command) {
     @diagnostics.run(command) catch {
       err if @async.is_being_cancelled() => raise err
