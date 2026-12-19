@@ -10,7 +10,7 @@ Host PTY checks cover the command session. The optional native UART image has an
 
 ## Transitional UART image
 
-Build the device archive with `moon run tools/image.mbtx -- device --hardware --native-shell`, then package the matching BPI-R3 card with `moon run tools/image.mbtx -- bpi-r3 --hardware MAC_FILE --native-shell`. These reuse the serial-rescue output names. Preserve any reference card separately before rebuilding.
+Build the device archive with `moon run tools/image.mbtx -- device --hardware --native-shell`, then package the matching BPI-R3 card with `moon run tools/image.mbtx -- bpi-r3 --hardware MAC_FILE --native-shell`. The private archive and credentials are written to `device-hardware-native-shell`, and the card image to `bpi-r3/hardware-native-shell-disk`. These are separate from the legacy serial-rescue outputs.
 
 The native variant sets the account login program to /bin/lepus-shell, a link to /sbin/lepus. PID 1 launches getty directly. The image omits the intermediate sh and serial-rescue script. BusyBox supplies getty and login until DEV3.2 replaces them. Public images retain log-only UART.
 

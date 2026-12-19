@@ -1,9 +1,27 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
-import {mkdtemp, readFile, rm} from "node:fs/promises";
+import {mkdtemp, open, readFile, rm} from "node:fs/promises";
+import {gunzipSync} from "node:zlib";
 import test from "node:test";
 import {buildPath} from "./artifacts.mjs";
 import {bootR3, checkHardwareLayout} from "./bpi-r3.mjs";
+
+test("serial variants retain their own archive and disk", async () => {
+  for (const variant of ["rescue", "native-shell"]) {
+    const archive = await readFile(buildPath(`device-hardware-${variant}/boot.cpio`));
+    const disk = await open(buildPath(`bpi-r3/hardware-${variant}-disk/sd.img`), "r");
+    try {
+      const header = Buffer.alloc(64);
+      assert.equal((await disk.read(header, 0, header.length, 128 * 1024 * 1024)).bytesRead, header.length);
+      assert.equal(header.readUInt32BE(0), 0x27051956);
+      const size = header.readUInt32BE(12);
+      assert(size > 0 && size <= 128 * 1024 * 1024);
+      const compressed = Buffer.alloc(size);
+      assert.equal((await disk.read(compressed, 0, size, 128 * 1024 * 1024 + 64)).bytesRead, size);
+      assert.deepEqual(gunzipSync(compressed), archive, `${variant} disk archive`);
+    } finally { await disk.close(); }
+  }
+});
 
 test("native UART login enters the shared ELF and requires fresh authentication on exit", {timeout:180000}, async t => {
   const dir = await mkdtemp("/tmp/openlepus-native-shell-");
