@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
-import {chmod, mkdtemp, open, readFile, rm, symlink, mkdir, writeFile} from "node:fs/promises";
+import {chmod, mkdtemp, open, readFile, rm, stat, symlink, mkdir, writeFile} from "node:fs/promises";
 import {gunzipSync, gzipSync} from "node:zlib";
 import test from "node:test";
 import {buildPath} from "./artifacts.mjs";
@@ -29,8 +29,13 @@ test("native UART login enters the shared ELF and requires fresh authentication 
   const archive = await readFile(buildPath("device-hardware-native-shell/boot.cpio"));
   checkHardwareLayout(archive);
   const list = execFileSync("cpio", ["-it", "--quiet"], {input:archive, encoding:"utf8"}).trim().split("\n");
-  assert(list.includes("bin/lepus-shell"));
+  assert(list.includes("bin/lsh"));
+  assert(!list.includes("bin/lepus-shell"));
   assert(list.includes("bin/lepus-login"));
+  execFileSync("cpio", ["-id", "--quiet", "bin/lsh", "sbin/lepus"], {cwd:dir, input:archive});
+  const [shell, service] = await Promise.all([stat(dir + "/bin/lsh"), stat(dir + "/sbin/lepus")]);
+  assert.equal(shell.dev, service.dev);
+  assert.equal(shell.ino, service.ino);
   for (const path of ["bin/sh", "sbin/serial-rescue"]) assert(!list.includes(path), path);
   const password = (await readFile(buildPath("device-hardware-native-shell/serial-password"), "utf8")).trim();
   const vm = await bootR3(t, dir, {serialRescue:true, nativeShell:true});
@@ -57,7 +62,7 @@ test("native UART login enters the shared ELF and requires fresh authentication 
   const [, authenticated] = await vm.expect(/^([\s\S]*?)lepus> /, 10000);
   assert(!authenticated.includes(password), "successful password must not be echoed");
   vm.send("status");
-  await vm.expect([/Executable: \/sbin\/lepus/, /Memory total: \d+ bytes/, /\r?\n\r\x1b\[Klepus> /], 10000);
+  await vm.expect([/Executable: \/bin\/lsh/, /Memory total: \d+ bytes/, /\r?\n\r\x1b\[Klepus> /], 10000);
   vm.send("up\t");
   await vm.expect([/Uptime: \d+ s/, /\r?\n\r\x1b\[Klepus> /], 10000);
   vm.send("\x1b[A");
@@ -191,9 +196,9 @@ test("native login fails closed when its shell link is broken", {timeout:180000}
   const archive = await readFile(buildPath("device-hardware-native-shell/boot.cpio"));
   const password = (await readFile(buildPath("device-hardware-native-shell/serial-password"), "utf8")).trim();
   await mkdir(dir + "/bin");
-  await symlink("/sbin/not-present", dir + "/bin/lepus-shell");
+  await symlink("/sbin/not-present", dir + "/bin/lsh");
   const overlay = execFileSync("cpio", ["-o", "-H", "newc", "--owner=0:0", "--quiet"],
-    {cwd:dir, input:"bin/lepus-shell\n"});
+    {cwd:dir, input:"bin/lsh\n"});
   const vm = await bootR3(t, dir, {serialRescue:true, nativeShell:true,
     prepareDisk: disk => writeOverlay(disk, archive, overlay)});
   async function prompt() {
@@ -201,7 +206,7 @@ test("native login fails closed when its shell link is broken", {timeout:180000}
     try { vm.send(""); await vm.expect(/login: /, 15000); } finally { clearInterval(wake); }
   }
   await prompt(); vm.send("root"); await vm.expect(/Password: /, 5000); vm.send(password);
-  const result = await vm.expect(/([\s\S]*?)login: can't execute '\/bin\/lepus-shell': [^\r\n]+/, 15000);
+  const result = await vm.expect(/([\s\S]*?)login: can't execute '\/bin\/lsh': [^\r\n]+/, 15000);
   assert(!result[1].includes("lepus> "), "a broken login program must not start a shell");
   assert(!/(?:^|\n)(?:\/|~) # /.test(result[1]), "must not fall back to a root shell");
   vm.send("echo OPENLEPUS_UNEXPECTED_SHELL");

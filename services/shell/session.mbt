@@ -118,7 +118,7 @@ pub fn requested(args : Array[String], get : (String) -> String?) -> Bool {
         .rev_split_once("/")
         .map(pair => pair.1.to_owned())
         .unwrap_or(program)
-      name == "lepus-shell" || name == "-lepus-shell"
+      name == "lsh" || name == "-lsh"
     }
     _ => false
   }

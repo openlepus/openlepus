@@ -486,6 +486,7 @@ async fn listing(
   files : Array[String],
   extra~ : String = "",
   serial_rescue~ : Bool = false,
+  native_shell~ : Bool = false,
 ) -> Unit {
   let list = StringBuilder()
   list.write_string(@fs.read_text(first))
@@ -496,6 +497,16 @@ async fn listing(
         manifest.replace(
           old="platform/linux/lab.passwd",
           new="${WORK_DIR}/serial-passwd",
+        )
+      } else if native_shell && name == "board" {
+        guard manifest.contains(
+          "file /sbin/lepus ${OPENLEPUS_BUILD_DIR}/aarch64/lepus 0755 0 0\n",
+        ) else {
+          fail("Native shell requires the shared board executable")
+        }
+        manifest.replace(
+          old="file /sbin/lepus ${OPENLEPUS_BUILD_DIR}/aarch64/lepus 0755 0 0\n",
+          new="file /sbin/lepus ${OPENLEPUS_BUILD_DIR}/aarch64/lepus 0755 0 0 /bin/lsh\n",
         )
       } else {
         manifest
@@ -586,7 +597,7 @@ async fn serial_identity(
     passwd.replace(
       old="root:x:0:0:root:/:/bin/false",
       new="root:x:0:0:root:/:" +
-        (if native_shell { "/bin/lepus-shell" } else { "/bin/sh" }),
+        (if native_shell { "/bin/lsh" } else { "/bin/sh" }),
     ),
     permission=0o600,
   )
@@ -652,6 +663,7 @@ fn device_pipeline(
           worker_file("dhcpd") + worker_file("dnsd") + worker_file("ntpd")
         },
         serial_rescue~,
+        native_shell~,
       )
       if watchdog {
         @fs.write_text(
