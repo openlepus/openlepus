@@ -54,8 +54,7 @@ static void fault(void) {
           if (count <= 0)
             continue;
           buf[count] = 0;
-          if (eq(buf, "-lepus-shell") || eq(buf, "/bin/lepus-shell") ||
-              eq(buf, "lepus-shell")) {
+          if (eq(buf, "-lsh") || eq(buf, "/bin/lsh") || eq(buf, "lsh")) {
             delay(3);
             if (sc(129, pid, 9, 0, 0, 0, 0) == 0) {
               const char msg[] = "FAULT-INJECT SIGKILL delivered\n";
