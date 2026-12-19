@@ -56,7 +56,7 @@ async fn processes() -> Unit {
     guard !entry.is_empty() && entry.iter().all(c => c >= '0' && c <= '9') else {
       continue
     }
-    let text = @fs.read_text("/proc/" + entry + "/status") catch {
+    let text = proc_text("/proc/" + entry + "/status") catch {
       err if @async.is_being_cancelled() => raise err
       _ => continue
     }
@@ -67,7 +67,7 @@ async fn processes() -> Unit {
     }
     let role = try {
       let executable = @fs.realpath("/proc/" + entry + "/exe")
-      let args = @fs.read_text("/proc/" + entry + "/cmdline")
+      let args = proc_text("/proc/" + entry + "/cmdline")
       process_role(executable, args).unwrap_or("-")
     } catch {
       err if @async.is_being_cancelled() => raise err
@@ -75,6 +75,24 @@ async fn processes() -> Unit {
     }
     println("\{p.pid}\t\{p.parent}\t\{memory}\t\{p.state}\t\{p.name}\t\{role}")
   }
+}
+
+///|
+/// Procfs size is zero. Read with an explicit bound and always close the fd.
+async fn proc_text(path : String) -> String {
+  let file = @fs.open(path, mode=ReadOnly)
+  defer file.close()
+  let buffer : Array[Byte] = Array::make(16385, 0)
+  let mut size = 0
+  while size < buffer.length() {
+    let count = file.read_into(buffer.mut_view(start=size))
+    if count == 0 {
+      break
+    }
+    size += count
+  }
+  guard size <= 16384 else { fail("process reading too large") }
+  @utf8.decode_lossy(Bytes::from_array(buffer[:size])[:])
 }
 
 ///|

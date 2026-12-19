@@ -8,17 +8,25 @@ pub(all) enum Diagnostic {
   Processes
   Version
   KernelLog
-  DiskSpace
+  DiskSpace(String)
 }
 
 ///|
 /// Leave service admission and even partial WAN callbacks to the role dispatcher.
 pub fn select(args : Array[String], get : (String) -> String?) -> Diagnostic? {
-  guard args is [_, command] &&
-    get("OPENLEPUS_WAN_CLIENT_ID") is None &&
+  guard get("OPENLEPUS_WAN_CLIENT_ID") is None &&
     get("OPENLEPUS_WAN_INTERFACE") is None else {
     return None
   }
+  if args is [_, "df", path] {
+    guard path.has_prefix("/") &&
+      path.length() <= 4096 &&
+      !path.iter().any(c => c < ' ' || c == '\u007f') else {
+      return None
+    }
+    return Some(DiskSpace(path))
+  }
+  guard args is [_, command] else { return None }
   match command {
     "help" => Some(Help)
     "status" => Some(Status)
@@ -27,7 +35,7 @@ pub fn select(args : Array[String], get : (String) -> String?) -> Diagnostic? {
     "ps" => Some(Processes)
     "version" => Some(Version)
     "dmesg" => Some(KernelLog)
-    "df" => Some(DiskSpace)
+    "df" => Some(DiskSpace("/"))
     _ => None
   }
 }
@@ -39,7 +47,7 @@ pub async fn run(command : Diagnostic) -> Unit {
     Processes => processes()
     Version => println("OpenLepus development (services 0.1.0)")
     KernelLog => kernel_messages()
-    DiskSpace => disk_space()
+    DiskSpace(path) => disk_space(path)
     Uptime => println("Uptime: \{@metrics.uptime_seconds()} s")
     Status | Free => {
       let sample = @metrics.collect()

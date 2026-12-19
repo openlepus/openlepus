@@ -22,7 +22,7 @@ pub(all) enum Diagnostic {
   Processes
   Version
   KernelLog
-  DiskSpace
+  DiskSpace(String)
 }
 
 pub(all) struct ProcessReading {
