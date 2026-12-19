@@ -8,13 +8,13 @@ import {bootR3, checkHardwareLayout} from "./bpi-r3.mjs";
 test("native UART login enters the shared ELF and requires fresh authentication on exit", {timeout:180000}, async t => {
   const dir = await mkdtemp("/tmp/openlepus-native-shell-");
   t.after(() => rm(dir, {recursive:true, force:true}));
-  const archive = await readFile(buildPath("device-hardware-rescue/boot.cpio"));
+  const archive = await readFile(buildPath("device-hardware-native-shell/boot.cpio"));
   checkHardwareLayout(archive);
   const list = execFileSync("cpio", ["-it", "--quiet"], {input:archive, encoding:"utf8"}).trim().split("\n");
   assert(list.includes("bin/lepus-shell"));
   for (const path of ["bin/sh", "sbin/serial-rescue"]) assert(!list.includes(path), path);
-  const password = (await readFile(buildPath("device-hardware-rescue/serial-password"), "utf8")).trim();
-  const vm = await bootR3(t, dir, {serialRescue:true});
+  const password = (await readFile(buildPath("device-hardware-native-shell/serial-password"), "utf8")).trim();
+  const vm = await bootR3(t, dir, {serialRescue:true, nativeShell:true});
   async function login(secret) {
     const wake = setInterval(() => vm.send(""), 500);
     try {

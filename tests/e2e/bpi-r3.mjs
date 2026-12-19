@@ -62,11 +62,11 @@ export async function hardwareGmac() {
 
 // Use only private copies. A second boot in this directory sees the same card.
 const cards = new Map();
-export async function cardFor(dir, serialRescue = false) {
+export async function cardFor(dir, serialRescue = false, nativeShell = false) {
   const disk = dir + "/sd.img";
   if (!cards.has(dir)) {
     await (await open(disk, "wx", 0o600)).close();
-    const image = serialRescue ? "bpi-r3/hardware-rescue-disk/sd.img" : source;
+    const image = nativeShell ? "bpi-r3/hardware-native-shell-disk/sd.img" : serialRescue ? "bpi-r3/hardware-rescue-disk/sd.img" : source;
     execFileSync("cp", ["--sparse=always", "--reflink=auto", "--", buildPath(image), disk]);
     cards.set(dir, (await lstat(disk)).ino);
   }
@@ -148,9 +148,9 @@ function consoleDriver(t, vm, rescue, serialRescue) {
   };
 }
 
-export async function bootR3(t, dir, {wan = false, port, rescue = false, serialRescue = false, staticWan = false, wanDhcp = false} = {}) {
+export async function bootR3(t, dir, {wan = false, port, rescue = false, serialRescue = false, nativeShell = false, staticWan = false, wanDhcp = false} = {}) {
   assert(!rescue || (!serialRescue && target === "rescue" && !wan && port !== undefined));
-  const disk = await cardFor(dir, serialRescue);
+  const disk = await cardFor(dir, serialRescue, nativeShell);
   // The forwarding comparison deliberately retains its static upstream.
   if (staticWan && target === "hardware") {
     const state = dir + "/seed.ext4", settings = dir + "/settings";
