@@ -35,6 +35,16 @@ test "completion and history remain session-local" {
   assert_eq(e.line, "uptime ")
   assert_true(e.input(b'\n') is Submit("uptime"))
   assert_eq(Editor::new().history.length(), 0)
+  let socket = Editor::new()
+  for byte in b"ss\t" {
+    socket.input(byte) |> ignore
+  }
+  assert_eq(socket.line, "ss ")
+  let dns = Editor::new()
+  for byte in b"nsl\t" {
+    dns.input(byte) |> ignore
+  }
+  assert_eq(dns.line, "nslookup ")
   assert_true(requested(["/bin/lsh"], _ => None))
   assert_true(requested(["-lsh"], _ => None))
   assert_true(requested(["/bin/lsh", "--invalid"], _ => None))
@@ -44,6 +54,16 @@ test "completion and history remain session-local" {
   assert_true(requested(["/sbin/lepus", "shell"], _ => None))
   assert_true(!requested(["/sbin/lepus"], _ => None))
   assert_true(!requested(["lepus", "shell"], _ => Some("callback")))
+}
+
+///|
+async test "shell catalog dispatches only registered diagnostic commands" {
+  assert_eq(@commands.dispatch("uptime", [], (_, _) => false), Some(0))
+  assert_eq(
+    @commands.dispatch("cat", ["/etc/shadow"], (_, _) => false),
+    Some(2),
+  )
+  assert_eq(@commands.dispatch("dhcpd", [], (_, _) => true), None)
 }
 
 ///|

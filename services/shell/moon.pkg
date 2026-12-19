@@ -1,5 +1,5 @@
 import {
-  "openlepus/services/diagnostics",
+  "openlepus/services/shell/commands",
   "moonbitlang/core/async",
   "moonbitlang/core/async/stdio",
   "moonbitlang/core/encoding/utf8",

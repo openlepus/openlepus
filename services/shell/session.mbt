@@ -80,18 +80,22 @@ pub async fn run() -> Unit {
               .filter(s => !s.is_empty())
               .map(s => s.to_owned())
               .to_array()
-            args.insert(0, "/sbin/lepus")
-            guard @diagnostics.select(args, _ => None) is Some(command) else {
-              println("Unsupported command or invalid arguments")
-              redraw(editor)
-              continue
-            }
+            let name = args[0]
+            let arguments = args[1:].to_owned()
             busy = true
             current = Some(
               group.spawn(() => {
-                @diagnostics.run(command) catch {
-                  _ if @async.is_being_cancelled() => ()
-                  _ => println("Diagnostic unavailable")
+                let result = @commands.dispatch(name, arguments, (_, _) => false) catch {
+                  _ if @async.is_being_cancelled() => Some(0)
+                  _ => {
+                    println("Diagnostic unavailable")
+                    Some(0)
+                  }
+                }
+                match result {
+                  None | Some(2) =>
+                    println("Unsupported command or invalid arguments")
+                  Some(_) => ()
                 }
                 busy = false
                 redraw(editor)

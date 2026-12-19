@@ -1,0 +1,3 @@
+import {
+  "openlepus/services/diagnostics" @command0,
+}

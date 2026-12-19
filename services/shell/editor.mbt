@@ -124,10 +124,9 @@ fn Editor::input(self : Editor, byte : Byte) -> InputAction {
       Submit(line)
     }
     b'\t' => {
-      let choices = [
-        "help", "version", "status", "uptime", "free", "ps", "dmesg", "df", "ls",
-        "cat", "tail", "service", "logs", "exit",
-      ].filter(name => name.has_prefix(self.line))
+      let choices = @commands.names()
+      choices.push("exit")
+      let choices = choices.filter(name => name.has_prefix(self.line))
       if choices is [choice] {
         self.replace(choice + " ")
       }

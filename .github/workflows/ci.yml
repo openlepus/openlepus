@@ -87,6 +87,7 @@ jobs:
           for profile in production development maintenance; do
             moon run tools/command-registry.mbtx --target native --deny-warn -- check "$profile" "apps/network/command_catalog/$profile" apps services
           done
+          moon run tools/command-registry.mbtx --target native --deny-warn -- check-shell services/shell/commands apps services
           moon check --target llvm,wasm-gc --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
           git diff --exit-code -- '*.mbti'
           test -z "$(git ls-files --others --exclude-standard -- '*.mbti')"
