@@ -5,6 +5,8 @@ import { writeFileSync } from "node:fs";
 import { lstat, mkdtemp, open, rm, writeFile } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { buildPath } from "./artifacts.mjs";
+import { initialWired } from "./wired-settings.mjs";
+import { upstreamDhcp } from "./dhcp-upstream.mjs";
 
 const target = process.env.OPENLEPUS_BPI_R3_TARGET;
 assert(target === undefined || target === "hardware" || target === "rescue");
@@ -44,6 +46,18 @@ export async function r3Macs() {
     await disk.close();
     await rm(dir, {recursive:true, force:true});
   }
+}
+
+export async function hardwareGmac() {
+  const dir = await mkdtemp("/tmp/openlepus-gmac-");
+  const fd = await open(buildPath("bpi-r3/hardware-rescue-disk/sd.img"), "r");
+  try {
+    const dtb = Buffer.alloc(2 * 1024 * 1024);
+    await fd.read(dtb, 0, dtb.length, 256 * 1024 * 1024);
+    await writeFile(dir + "/sd.dtb", dtb);
+    return execFileSync("fdtget", ["-t","bx",dir+"/sd.dtb","/soc/ethernet@15100000/mac@0","mac-address"], {encoding:"utf8"})
+      .trim().split(/\s+/).map(x=>x.padStart(2,"0")).join(":");
+  } finally { await fd.close(); await rm(dir, {recursive:true,force:true}); }
 }
 
 // Use only private copies. A second boot in this directory sees the same card.
@@ -134,19 +148,28 @@ function consoleDriver(t, vm, rescue, serialRescue) {
   };
 }
 
-export async function bootR3(t, dir, {wan = false, port, rescue = false, serialRescue = false} = {}) {
+export async function bootR3(t, dir, {wan = false, port, rescue = false, serialRescue = false, staticWan = false, wanDhcp = false} = {}) {
   assert(!rescue || (!serialRescue && target === "rescue" && !wan && port !== undefined));
   const disk = await cardFor(dir, serialRescue);
+  // The forwarding comparison deliberately retains its static upstream.
+  if (staticWan && target === "hardware") {
+    const state = dir + "/seed.ext4", settings = dir + "/settings";
+    await writeFile(settings, JSON.stringify(initialWired), {mode:0o600});
+    execFileSync("dd", ["if="+disk,"of="+state,"bs=1M","skip=512","count=32","status=none"]);
+    execFileSync("debugfs", ["-w","-R","write "+settings+" settings",state], {stdio:"ignore"});
+    execFileSync("dd", ["if="+state,"of="+disk,"bs=1M","seek=512","conv=notrunc","status=none"]);
+  }
   const stream = name => "stream,id=" + name + ",server=on,addr.type=unix,addr.path=" + dir + "/" + name;
   const spare = wan ? ["lan1", "lan2", "lan3"] : [];
   const machine = "mt7986-router,flash-type=sd,ddr=ddr4,gmac0=mt7531,gmac1=none,switch-irq-gpio=66,ports=" +
-    (wan ? ["wan", "lan", ...spare].join(":") : "-:lan:-:-:-");
+    (wan ? ["wan", "lan", ...spare].join(":") : wanDhcp ? "wan:lan:-:-:-" : "-:lan:-:-:-");
   const args = ["-machine", machine, "-m", "2048", "-smp", "4", "-no-reboot", "-nodefaults",
     "-no-user-config", "-display", "none", "-serial", "stdio", "-monitor", "none", "-nic", "none",
     "-drive", "if=sd,format=raw,file=" + disk];
   if (wan) {
     for (const name of ["wan", ...spare]) args.push("-netdev", stream(name));
   }
+  if (wanDhcp) args.push("-netdev", stream("wan"));
   if (port === undefined) args.push("-netdev", stream("lan"));
   else {
     assert(Number.isSafeInteger(port) && port > 0 && port < 65536);
@@ -182,6 +205,7 @@ export async function bootR3(t, dir, {wan = false, port, rescue = false, serialR
   mark("Linux and PID 1");
   await expect([/BPI-R3 microSD state and switch ports ready/, /routing ready wan=wan lan=lan0/]);
   mark("wired network");
+  const upstream = wanDhcp ? await upstreamDhcp(t, dir + "/wan") : undefined;
   // WAN and LAN0 exchange packets in the lab. Check the other three
   // backends separately without assuming the guest forwards their traffic.
   for (const name of spare) {
@@ -195,7 +219,7 @@ export async function bootR3(t, dir, {wan = false, port, rescue = false, serialR
   if (wan) mark("LAN1–LAN3 attached");
   if (serialRescue) {
     const send = line => vm.stdin.write(line + "\r");
-    return {stop, expect, mark, send, manager, expectExit};
+    return {stop, expect, mark, send, manager, expectExit, upstream};
   }
   return {stop, expect, mark};
 }

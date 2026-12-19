@@ -97,3 +97,35 @@ Use the LAN jack in the four-port block nearest the standalone WAN jack. On the 
 With the board powered off, select the confirmed SD boot positions and insert the newly written TF card. Capture serial output from power-on to a new private log. Expect SD BL2, U-Boot, Linux, `init: ready pid=1` and `routing ready wan=wan lan=lan0`. Stop at the first failed milestone and retain the log before changing anything. Restore the recorded original switch positions with power off if the original boot path is needed.
 
 Open the URL on the matching setup card from the wired peer, check the certificate fingerprint and sign in. Record whether the peer obtained an OpenLepus DHCP lease, compare the observed lease and service state with the displayed data, then restart and repeat. Keep H1 open until this succeeds on hardware. A TF card, exact physical switch confirmation and this boot-to-Web check remain prerequisites even after all emulator tests pass.
+
+## Hardware image defaults
+
+Fresh hardware images request a WAN DHCPv4 lease. Confirmed static settings
+remain authoritative on restart. The default emulator image retains its
+explicit static test subnet. A linked WAN with no responding server must
+leave local DHCP and authenticated Web access usable.
+
+The card sets U-Boot's GMAC environment from the same private address file as
+the device tree. Check all eight addresses after a cold boot on the board.
+Emulator results alone cannot establish the physical U-Boot handoff.
+
+The development UART image exposes common BusyBox commands directly on PATH,
+including `uname`, `cat`, `free`, `top`, `pstree` and `hexdump`.
+Use `ldd /bin/busybox` to inspect dynamic dependencies. Static programs such
+as `/sbin/lepus` are reported as invalid dynamic programs by the musl loader.
+The regular image retains a log-only UART.
+
+## Executable paths
+
+The hardware initramfs has one kernel entry at `/init` and one canonical
+service ELF at `/sbin/lepus`. The latter contains the early networking and
+recovery roles. This follows the [FHS system-binary convention](https://refspecs.linuxfoundation.org/FHS_3.0/fhs/ch03s16.html).
+Each role keeps its own process and the existing controller supervision.
+There are no root-level `/router` or `/network` executables in this variant.
+
+`/bin` contains early user commands and development command links. System
+configuration is under `/etc`, transient sockets, PID files and locks under
+`/run`, and the writable TF state partition is mounted at `/state`.
+The current image does not require systemd. A later persistent root or
+usr-merged layout must update role admission, executable identity checks and
+WAN callbacks together. This image does not claim full FHS compliance.

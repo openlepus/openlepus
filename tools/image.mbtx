@@ -1048,6 +1048,7 @@ fn r3_disk(
   hardware~ : Bool = false,
   rescue~ : Bool = false,
   serial_rescue~ : Bool = false,
+  macs~ : Array[String]? = None,
 ) -> async () -> Unit {
   () => {
     let (name, marker) = r3_disk_names(hardware, serial_rescue, rescue)
@@ -1084,6 +1085,10 @@ fn r3_disk(
     defer state.close()
     disk.at(512L * 1048576L).write_reader(state)
     let commands = ["mmc dev 0 0"]
+    if macs is Some(values) {
+      commands.push("setenv ethaddr " + values[0])
+      commands.push("setenv eth1addr " + values[1])
+    }
     for
       (path, mib, address, limit) in [
         (kernel, 64, "0x44000000", 64),
@@ -1298,7 +1303,14 @@ fn r3_pipeline(
     } else {
       "Assemble BPI-R3 virtual SD"
     },
-    r3_disk(work, kernel, hardware=physical, rescue~, serial_rescue~),
+    r3_disk(
+      work,
+      kernel,
+      hardware=physical,
+      rescue~,
+      serial_rescue~,
+      macs=hardware.map(r3_hardware_macs),
+    ),
   )
   let prepare = @sh.par([firmware, ramdisk, @sh.seq(dt), state, layout])
   let prepare = if rescue {

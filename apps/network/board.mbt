@@ -295,10 +295,11 @@ fn lab_ports(wan : String, lan : String, shared~ : Bool = false) -> Wired {
 async fn wired_owner(
   store : Store[@model.Settings],
   recovery~ : Bool,
+  defaults~ : @model.Settings = @model.Settings::initial(),
   record~ : (@model.EventKind, String?) -> Unit = (_, _) => (),
 ) -> Persistence[@model.Settings] {
   if recovery {
-    return Persistence::new(store, @model.Settings::initial(), false, record~)
+    return Persistence::new(store, defaults, false, record~)
   }
   // Wi-Fi can be configured first. Inspect the directory once
   // before either owner starts. Never read wireless credentials here.
@@ -306,7 +307,7 @@ async fn wired_owner(
   let (stored, interrupted) = store.read(entries~)
   let resuming = entries.contains(store.name + ".setup")
   let setup = match stored {
-    Some(settings) => resuming && settings == @model.Settings::initial()
+    Some(settings) => resuming && settings == defaults
     None =>
       resuming ||
       (
@@ -316,7 +317,7 @@ async fn wired_owner(
   }
   Persistence::new(
     store,
-    stored.unwrap_or_else(@model.Settings::initial),
+    stored.unwrap_or(defaults),
     interrupted,
     setup~,
     record~,
@@ -342,6 +343,11 @@ async fn load_wired(board : Board) -> Persistence[@model.Settings] {
   }
   wired_owner(
     { ..wired_store, inject: board.store_fault, },
+    defaults=if @env.get_env_var("OPENLEPUS_DEFAULT_WAN") == Some("dhcp") {
+      { ..@model.Settings::initial(), wan_mode: Dhcp, }
+    } else {
+      @model.Settings::initial()
+    },
     recovery=@router.slot() == Some(Recovery),
     record=(kind, operation) => network_log.record(Wired, kind, operation~),
   )
