@@ -386,6 +386,15 @@ Require exactly one owner per active role and subnet. Verify DHCP with DNS pause
 
 Check the [Linux launch contract](service-management.md) with the [role matrix and commands](../tests/service-layouts/README.md). Compare separate, network-family and single service executables with the same worker parent. Then hold packaging constant and switch between the controller and PID 1. Real LAN traffic still uses combined dnsmasq. The synthetic workers exercise startup, retirement and retry. Isolated ARM64 guests verify WAN callbacks, trial rollback, reboot and the first forwarded round trip.
 
+### Qualify hard-link command entries
+
+The current service layouts still use `lepus <role>`; the following checks are acceptance criteria for their migration, not claims about already shipped images.
+
+- Inspect each production, development and maintenance image after packaging and at runtime. Confirm every OpenLepus service role, including manager and network controller, and each included maintenance command has its intended hard-link name. Compare both device and inode, verify one backing ELF and count its storage once. Check ownership, permissions, link collisions and filesystems that cannot create hard links.
+- Invoke each included diagnostic by its hard-link name with valid, invalid and extra arguments. Compare results, exit status and permissions with the corresponding typed operation. Verify `argv[0]` cannot bypass authentication, service admission or a WAN callback guard.
+- Start every service through its intended supervisor, verify executable identity and the complete parent and argument chain independently, then test restart, lock ownership, controller takeover and manager replacement. Reject forged names, unexpected parents and unauthorized direct starts. Confirm a shared inode does not merge the roles into one process.
+- On maintenance media, authenticate into the interactive hard-link shell, run multiple commands without a prefix, and check failed authentication, echo, logout, termination and reauthentication. Verify Web management and recovery with the optional shell omitted. Run the same tests in isolated ARM64 guests and separately record physical-board evidence.
+
 ## Automated checks
 
 ```sh
