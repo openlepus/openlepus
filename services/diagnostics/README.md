@@ -9,3 +9,11 @@ The kernel log read preserves the ring and returns at most the latest 256 KiB. K
 The commands share a library entry for the planned maintenance shell. Partial WAN callback markers remain subject to service admission and cannot enter diagnostic dispatch. The independent UART checks compare the reported service PIDs and parents with BusyBox observations before and after manager replacement.
 
 This package is Linux-only. Record host execution, ARM64 emulation and board qualification separately.
+
+## Files, service observations and history
+
+Use `lepus ls /proc` to list at most 256 names. Without an argument, ls lists the same directory. cat and tail accept only the fixed kernel sources listed in files.mbt. They exclude credentials, private settings and process environment or command lines. Each read is limited to 64 KiB. tail prints the last 20 lines. File resolution refuses symlinks and non-regular files through Linux openat2. Kernels without this operation report an unavailable reading.
+
+Use `lepus service status` to inspect processes and the controller's existing health observations. A live process alone cannot establish service health. Stale or missing controller state is reported separately. `lepus logs` reads the bounded network and manager journals and reports stale, evicted and dropped history. It excludes operation identifiers.
+
+The existing router and journal readers require the router role and boot-session environment supplied by PID 1. A development login that clears those variables receives an explicit unavailable result. The native login integration must preserve the required device context before these observations can be qualified over UART.

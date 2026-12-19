@@ -2,6 +2,10 @@
 package "openlepus/services/diagnostics"
 
 // Values
+pub fn diagnostic_path(String) -> Bool
+
+pub fn last_lines(String, Int32) -> String
+
 pub fn parse_process(String) -> ProcessReading?
 
 pub fn process_role(String, String) -> String?
@@ -23,6 +27,9 @@ pub(all) enum Diagnostic {
   Version
   KernelLog
   DiskSpace(String)
+  Files(String, String)
+  ServiceStatus
+  Logs
 }
 
 pub(all) struct ProcessReading {
