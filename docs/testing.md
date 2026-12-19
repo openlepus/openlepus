@@ -60,6 +60,27 @@ This test establishes automatic boot on the emulator. It does not establish boot
 
 For a physical board, prepare the separate [hardware TF image and setup card](bpi-r3-hardware.md). Its independent provisioning can be exercised with the same emulator tests before writing removable media.
 
+### Verify Rescue on the same virtual TF card
+
+The [same-card fallback case](../tests/e2e/bpi-r3-rescue.test.mjs), tracked in [#180](https://github.com/openlepus/openlepus/issues/180), verifies the combined Linux and read-only Rescue image in the BPI-R3 emulator. It does not qualify physical hardware recovery.
+
+After building the BPI-R3 Linux image and installing the emulator above, run:
+
+```sh
+moon run tools/firmware.mbtx -- rescue --efi-only
+moon run tools/image.mbtx -- bpi-r3 --rescue
+OPENLEPUS_BPI_R3_TARGET=rescue node --test tests/e2e/bpi-r3.test.mjs
+OPENLEPUS_BPI_R3_TARGET=rescue node --test tests/e2e/bpi-r3-rescue.test.mjs
+```
+
+The EFI-only build uses the existing read-only Rescue payload without compiling another U-Boot. The isolated `bpi-r3/rescue-disk/sd.img` keeps the same GPT and adds the EFI executable at 12 MiB and a separate Rescue DTB at 20 MiB within recovery partition 5. The normal Linux payload and state partition retain their positions. The default emulator and hardware images are unchanged. Do not write this experiment to physical media.
+
+The healthy control must boot Linux and serve its matching dashboard. The fault case changes the ARM64 Image magic in a private copy, then expects U-Boot to load and execute Rescue from that same SD device without serial input or another boot disk. It requires real HTTP responses in both locales and the diagnostics assets, rejects installation, and checks that the boot/recovery regions and state partition stay unchanged.
+
+The pinned SD U-Boot does not expose EFI RNG to this payload. The native entropy adapter reports failure to callers rather than terminating the application. The pinned core's ordinary hash-table initialization handles that failure; `env.rand` returns `None` when secure bytes are unavailable. No entropy bytes or successful RNG result are fabricated. Features requiring secure randomness must reject unavailability or provide a validated entropy source.
+
+The BPI-R3 CI job runs both controls alongside the usual Linux and hardware-provisioning checks, reusing the pinned emulator and existing kernel/userspace caches. To run only the BPI-R3 suites, manually dispatch **ARM64 system** with `bpi_r3_rescue=true` and `https_boots=0`; the unrelated virt guest matrix is omitted. H1 physical Linux boot remains independent; H2 physical Rescue and SD repair writes are unverified.
+
 ## LepusFS disk and root boot
 
 This optional experiment boots a minimal [LepusFS](lepusfs.md) root in an isolated ARM64 `virt` guest. Use the [pinned SDK](development.md#moonbit-nightly), the [kernel build tools](#build-the-guests), `llvm-extract`, `llc`, `llvm-nm`, `llvm-objcopy`, GNU coreutils, `getfattr` and `xz`.

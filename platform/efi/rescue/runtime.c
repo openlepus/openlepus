@@ -107,11 +107,18 @@ EFI_STATUS efi_main(EFI_HANDLE h, EFI_SYSTEM_TABLE *t) {
 }
 
 int moonbit_rt_get_random(moonbit_bytes_t p) {
+  // Match the native runtime contract: zero means secure bytes were filled;
+  // nonzero reports unavailable entropy. Callers decide whether it is required.
   EFI_GUID id = EFI_RNG_PROTOCOL_GUID;
   EFI_RNG_PROTOCOL *r = 0;
-  if (st->BootServices->LocateProtocol(&id, 0, (void **)&r) ||
-      r->GetRNG(r, 0, Moonbit_array_length(p), p))
-    moonbit_panic();
+  if (st->BootServices->LocateProtocol(&id, 0, (void **)&r)) {
+    st->ConOut->OutputString(st->ConOut, L"Rescue: EFI RNG protocol unavailable\r\n");
+    return -1;
+  }
+  if (r->GetRNG(r, 0, Moonbit_array_length(p), p)) {
+    st->ConOut->OutputString(st->ConOut, L"Rescue: EFI RNG request failed\r\n");
+    return -1;
+  }
   return 0;
 }
 

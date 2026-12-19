@@ -971,9 +971,17 @@ fn r3_disk(
   work : String,
   kernel : String,
   hardware~ : Bool = false,
+  rescue~ : Bool = false,
 ) -> async () -> Unit {
   () => {
-    let dest = work + (if hardware { "/hardware-disk" } else { "/disk" })
+    let dest = work +
+      (if rescue {
+        "/rescue-disk"
+      } else if hardware {
+        "/hardware-disk"
+      } else {
+        "/disk"
+      })
     @fs.mkdir(dest, permission=0o700)
     let image = dest + "/sd.img"
     @fs.rename(work + "/sd.img", image)
@@ -1024,9 +1032,45 @@ fn r3_disk(
       "setenv bootargs console=ttyS0,115200 rdinit=/init OPENLEPUS_ROLE=router OPENLEPUS_WAN=wan OPENLEPUS_LAN=lan0",
     )
     commands.push("booti 0x44000000 0x50000000 0x4c000000")
+    if rescue {
+      let recovery = []
+      let efi = work + "/rescue.efi"
+      let payload = @fs.open(efi, mode=ReadOnly)
+      defer payload.close()
+      let size = payload.size()
+      guard payload.read_exactly(2) == b"MZ" else {
+        fail("Expected a Rescue EFI executable")
+      }
+      for
+        (path, mib, address, limit) in [
+          (efi, 12, "0x60000000", 4),
+          (work + "/sd.dtb", 20, "0x4c000000", 2),
+        ] {
+        let source = @fs.open(path, mode=ReadOnly)
+        defer source.close()
+        recovery.push(r3_read(address, mib, source.size(), limit))
+        disk.at((mib * MIB).to_int64()).write_reader(source)
+      }
+      recovery.push(
+        "bootefi 0x60000000:0x" +
+        size.to_int().to_string(radix=16) +
+        " 0x4c000000",
+      )
+      let normal = commands.join(" && ")
+      commands.clear()
+      commands.push(
+        "if " +
+        normal +
+        "; then true; else echo OpenLepus: automatic SD Rescue; " +
+        recovery.join(" && ") +
+        "; fi",
+      )
+    }
     disk.at(0x400000L).write(r3_environment(commands, 1))
     disk.at(0x440000L).write(r3_environment(commands, 2))
-    let marker = if hardware {
+    let marker = if rescue {
+      ".openlepus-bpi-r3-rescue"
+    } else if hardware {
       ".openlepus-bpi-r3-hardware"
     } else {
       ".openlepus-bpi-r3"
@@ -1038,9 +1082,21 @@ fn r3_disk(
 ///|
 /// Refuse a dangling link, a non-tool directory or extra contents before
 /// allowing staged publication to retire a previous disposable disk.
-async fn check_r3_disk(board : String, hardware~ : Bool = false) -> Unit {
-  let name = if hardware { "hardware-disk" } else { "disk" }
-  let marker = if hardware {
+async fn check_r3_disk(
+  board : String,
+  hardware~ : Bool = false,
+  rescue~ : Bool = false,
+) -> Unit {
+  let name = if rescue {
+    "rescue-disk"
+  } else if hardware {
+    "hardware-disk"
+  } else {
+    "disk"
+  }
+  let marker = if rescue {
+    ".openlepus-bpi-r3-rescue"
+  } else if hardware {
     ".openlepus-bpi-r3-hardware"
   } else {
     ".openlepus-bpi-r3"
@@ -1071,7 +1127,11 @@ fn r3_pipeline(
   work : String,
   lines : Array[String],
   hardware~ : Array[String]? = None,
+  rescue~ : Bool = false,
 ) -> (Plan, Array[String]) raise {
+  guard !rescue || hardware is None else {
+    fail("Rescue SD is an isolated emulator experiment")
+  }
   let board = build + "/bpi-r3"
   let tree = board + "/kernel/out/arch/arm64/boot"
   let kernel = tree + "/Image"
@@ -1093,8 +1153,12 @@ fn r3_pipeline(
   }
   let sd = cache + "/" + name
   let args = [sd, digest.to_owned(), url + name]
+  let paths = [kernel, dtb, archive]
+  if rescue {
+    paths.push(build + "/rescue.efi")
+  }
   let inputs = task("Check BPI-R3 inputs", () => {
-    for path in [kernel, dtb, archive] {
+    for path in paths {
       guard @fs.kind(path, follow_symlink=false) is Regular else {
         fail("Expected a regular file at \{path}")
       }
@@ -1177,20 +1241,36 @@ fn r3_pipeline(
   ])
   let physical = hardware is Some(_)
   let assemble = task(
-    if physical {
+    if rescue {
+      "Assemble BPI-R3 Rescue SD"
+    } else if physical {
       "Assemble BPI-R3 hardware SD"
     } else {
       "Assemble BPI-R3 virtual SD"
     },
-    r3_disk(work, kernel, hardware=physical),
+    r3_disk(work, kernel, hardware=physical, rescue~),
   )
   let prepare = @sh.par([firmware, ramdisk, @sh.seq(dt), state, layout])
+  let prepare = if rescue {
+    prepare &
+    (sh["Stage SD Rescue EFI"] <+ "cp -- \{build}/rescue.efi \{work}/rescue.efi")
+  } else {
+    prepare
+  }
   let check = task("Check previous BPI-R3 disk", () => {
-    check_r3_disk(board, hardware=physical)
+    check_r3_disk(board, hardware=physical, rescue~)
   })
   (
     inputs + prepare + assemble + check,
-    [if physical { "hardware-disk" } else { "disk" }],
+    [
+      if rescue {
+        "rescue-disk"
+      } else if physical {
+        "hardware-disk"
+      } else {
+        "disk"
+      },
+    ],
   )
 }
 
@@ -1224,7 +1304,7 @@ fn r3_hardware_macs(lines : Array[String]) -> Array[String] raise {
 ///|
 let usage : String =
   #|Usage: moon run tools/image.mbtx -- [--preview|--mermaid|--dot] [--jobs N] COMMAND
-  #|  lab | device [--hardware] | bpi-r3 [--hardware MAC_FILE] | factory --direct|--efi | update VERSION --direct|--efi [--pad-test]
+  #|  lab | device [--hardware] | bpi-r3 [--hardware MAC_FILE|--rescue] | factory --direct|--efi | update VERSION --direct|--efi [--pad-test]
   #|  identity PATH U-Boot|EFI|Lab|Wired | provision SOURCE OUTPUT
   #|  sign KERNEL ARCHIVE VERSION OUTPUT WORK --direct|--efi
 
@@ -1304,7 +1384,7 @@ async fn main {
         (task("Sign system update", sign) + keep, bundles(version, direct))
       })
     }
-    ["bpi-r3"] | ["bpi-r3", "--hardware", _] => {
+    ["bpi-r3"] | ["bpi-r3", "--rescue"] | ["bpi-r3", "--hardware", _] => {
       let lines = @fs.read_lines("platform/boards/bpi-r3/firmware.sha256")
       let build = root(Some("/bpi-r3"))
       let board = build + "/bpi-r3"
@@ -1316,7 +1396,10 @@ async fn main {
           Some(r3_hardware_macs(@fs.read_lines(path)))
         _ => None
       }
-      staged(mode, board, work => r3_pipeline(build, work, lines, hardware~))
+      let rescue = args is ["bpi-r3", "--rescue"]
+      staged(mode, board, work => {
+        r3_pipeline(build, work, lines, hardware~, rescue~)
+      })
     }
     ["lab" | "device" as target, .. options] => {
       guard options.is_empty() ||
@@ -1608,6 +1691,34 @@ test "padding is restricted to the direct installation fixture" {
     ] {
     ignore(@test.expect_error(() => validate(version, format, true)))
   }
+}
+
+///|
+async test "Rescue SD waits for its EFI payload and cannot replace another image variant" {
+  let lines = [
+    "digest  openwrt-25.12.6-mediatek-filogic-bananapi_bpi-r3-sdcard.img.gz",
+  ]
+  let (plan, outputs) = r3_pipeline("build", "stage", lines, rescue=true)
+  assert_eq(outputs, ["rescue-disk"])
+  let graph = plan.inspect()
+  assert_true(
+    graph.find("Assemble BPI-R3 Rescue SD")[0].requires(
+      graph.find("Stage SD Rescue EFI")[0],
+    ),
+  )
+  let dir = @fs.tmpdir(prefix="openlepus rescue SD | ")
+  defer @fs.remove(dir, recursive=true)
+  @fs.mkdir(dir + "/rescue-disk")
+  @fs.write_text(dir + "/rescue-disk/sd.img", "test")
+  @fs.write_text(dir + "/rescue-disk/.openlepus-bpi-r3", "1\n")
+  ignore(@test.expect_error_async(() => check_r3_disk(dir, rescue=true)))
+  @fs.rename(
+    dir + "/rescue-disk/.openlepus-bpi-r3",
+    dir + "/rescue-disk/.openlepus-bpi-r3-rescue",
+  )
+  check_r3_disk(dir, rescue=true)
+  @fs.write_text(dir + "/rescue-disk/unrelated", "preserve")
+  ignore(@test.expect_error_async(() => check_r3_disk(dir, rescue=true)))
 }
 
 ///|

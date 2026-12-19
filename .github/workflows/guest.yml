@@ -28,6 +28,10 @@ on:
         description: Rebuild Linux without reading or writing the kernel cache
         type: boolean
         default: false
+      bpi_r3_rescue:
+        description: Run only BPI-R3 suites, including same-card Web Rescue fallback
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -178,7 +182,7 @@ jobs:
 
   bpi-r3:
     needs: plan
-    if: github.event_name != 'workflow_dispatch' || !inputs.https_boots
+    if: github.event_name != 'workflow_dispatch' || inputs.bpi_r3_rescue || !inputs.https_boots
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -278,9 +282,17 @@ jobs:
           moon run tools/image.mbtx -- device --hardware
           moon run tools/image.mbtx -- bpi-r3 --hardware "$macs"
           OPENLEPUS_BPI_R3_TARGET=hardware node --test --test-concurrency=1 tests/e2e/{bpi-r3,bpi-r3-lan}.test.mjs
+      - name: Exercise same-card BPI-R3 Rescue fallback
+        run: |
+          moon run tools/firmware.mbtx -- rescue --efi-only
+          moon run tools/image.mbtx -- bpi-r3 --rescue
+          export OPENLEPUS_BPI_R3_TARGET=rescue
+          node --test tests/e2e/bpi-r3.test.mjs
+          node --test tests/e2e/bpi-r3-rescue.test.mjs
 
   guest:
     needs: plan
+    if: ${{ !inputs.bpi_r3_rescue }}
     strategy:
       fail-fast: false
       matrix:
