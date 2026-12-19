@@ -4,21 +4,51 @@ import {once} from "node:events";
 import {datagram} from "./dhcp-client.mjs";
 
 // An isolated upstream on the emulator socket. No host routing or DNS.
-export async function upstreamDhcp(t, path) {
+export async function upstreamDhcp(t, path, {echo = false} = {}) {
   const socket=createConnection({path});
   t.after(()=>socket.destroy());
   await once(socket,"connect");
   let tail=Buffer.alloc(0);
   const peer={mac:Buffer.from("525400221101","hex")};
   const server=Buffer.from([192,0,2,2]), lease=Buffer.from([192,0,2,40]);
-  const status={acks:0};
+  const status={acks:0, echoRequests:0, echoes:0, echoEnabled:echo};
+  function checksum(data) {
+    let sum=0;
+    for(let i=0;i<data.length;i+=2) sum+=(data[i]<<8)|(data[i+1]??0);
+    while(sum>65535) sum=(sum&65535)+(sum>>>16);
+    return 65535-sum;
+  }
   socket.on("data",chunk=>{
     tail=Buffer.concat([tail,chunk]);
     while(tail.length>=4) {
       const n=tail.readUInt32BE();
       if(tail.length<4+n)break;
       const f=tail.subarray(4,4+n);tail=tail.subarray(4+n);
-      if(f.length<42||f.readUInt16BE(12)!==0x800||f[23]!==17)continue;
+      if(f.length<42)continue;
+      if(echo && f.readUInt16BE(12)===0x806 && f.readUInt16BE(20)===1 && f.subarray(38,42).equals(server)) {
+        socket.write(Buffer.from([0,0,0,42,...f.subarray(6,12),...peer.mac,8,6,0,1,8,0,6,4,0,2,
+          ...peer.mac,...server,...f.subarray(22,28),...f.subarray(28,32)]));
+        continue;
+      }
+      if(echo && f.readUInt16BE(12)===0x800 && f[23]===1 && f.subarray(30,34).equals(server)) {
+        const header=(f[14]&15)*4, size=f.readUInt16BE(16);
+        if(header<20 || size<header+8 || 14+size>f.length ||
+           (f.readUInt16BE(20)&0x3fff)!==0 || f[14+header]!==8) continue;
+        const diagnostic=f.subarray(14+header+8,14+size).equals(Buffer.from("OpenLepus"));
+        if(diagnostic) status.echoRequests++;
+        if(diagnostic && !status.echoEnabled) continue;
+        const frame=Buffer.alloc(4+14+size);
+        frame.writeUInt32BE(frame.length-4); f.copy(frame,4,0,14+size);
+        f.copy(frame,4,6,12); peer.mac.copy(frame,10);
+        const ip=frame.subarray(18), body=ip.subarray(header);
+        ip.copy(ip,16,12,16); server.copy(ip,12); ip[8]=64;
+        ip.writeUInt16BE(0,10); ip.writeUInt16BE(checksum(ip.subarray(0,header)),10);
+        body[0]=0; body.writeUInt16BE(0,2); body.writeUInt16BE(checksum(body),2);
+        if(diagnostic) status.echoes++;
+        socket.write(frame);
+        continue;
+      }
+      if(f.readUInt16BE(12)!==0x800||f[23]!==17)continue;
       const u=f.subarray(14+(f[14]&15)*4);
       if(u.readUInt16BE(0)!==68||u.readUInt16BE(2)!==67)continue;
       const b=u.subarray(8);assert(b.length>=240);

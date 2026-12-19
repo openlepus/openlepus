@@ -83,7 +83,7 @@ test("BPI-R3 UART requires its own password and can recover the Web manager", {t
   assert(password !== card.password && !archive.includes(password), "serial password must stay private and independent");
   const ca = await readFile(buildPath(identity, "server.crt"));
   const port = await loopbackPort();
-  const router = await bootR3(t, dir, {port, serialRescue:true, wanDhcp:true});
+  const router = await bootR3(t, dir, {port, serialRescue:true, wanDhcp:true, echoPeer:true});
 
   await wakeLogin(router);
   router.send("root");
@@ -149,6 +149,18 @@ test("BPI-R3 UART requires its own password and can recover the Web manager", {t
   t.diagnostic(state);
   assert.match(state, /inet 192\.0\.2\.40\/24/);
   assert.match(state, /default via 192\.0\.2\.2 dev wan/);
+  router.send("echo PEER-BEGIN; /sbin/lepus ping 192.0.2.2; echo PEER-$?; echo PEER-END");
+  const [, peerPing] = await router.expect(/\nPEER-BEGIN\r?\n([\s\S]*?)\nPEER-END\r?\n/, 10000);
+  assert.match(peerPing, /Reply from 192\.0\.2\.2: \d+ ms/);
+  assert.match(peerPing, /PEER-0/);
+  assert.equal(router.upstream.echoes, 1, "independent peer must receive the echo request");
+  router.upstream.echoEnabled = false;
+  router.send("echo SILENT-BEGIN; /sbin/lepus ping 192.0.2.2; echo SILENT-$?; echo SILENT-END");
+  const [, silentPing] = await router.expect(/\nSILENT-BEGIN\r?\n([\s\S]*?)\nSILENT-END\r?\n/, 10000);
+  assert.match(silentPing, /No reply from 192\.0\.2\.2/);
+  assert.match(silentPing, /SILENT-1/);
+  assert.equal(router.upstream.echoRequests, 2, "silent probe must still reach the independent peer");
+  assert.equal(router.upstream.echoes, 1);
   const acknowledgements = router.upstream.acks;
   router.send("kill -USR1 $(cat /run/wan.pid)");
   for (let i=0;i<80 && router.upstream.acks===acknowledgements;i++) await delay(100);

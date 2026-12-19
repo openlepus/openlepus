@@ -148,7 +148,7 @@ function consoleDriver(t, vm, rescue, serialRescue) {
   };
 }
 
-export async function bootR3(t, dir, {wan = false, port, rescue = false, serialRescue = false, staticWan = false, wanDhcp = false} = {}) {
+export async function bootR3(t, dir, {wan = false, port, rescue = false, serialRescue = false, staticWan = false, wanDhcp = false, echoPeer = false} = {}) {
   assert(!rescue || (!serialRescue && target === "rescue" && !wan && port !== undefined));
   const disk = await cardFor(dir, serialRescue);
   // The forwarding comparison deliberately retains its static upstream.
@@ -205,7 +205,7 @@ export async function bootR3(t, dir, {wan = false, port, rescue = false, serialR
   mark("Linux and PID 1");
   await expect([/BPI-R3 microSD state and switch ports ready/, /routing ready wan=wan lan=lan0/]);
   mark("wired network");
-  const upstream = wanDhcp ? await upstreamDhcp(t, dir + "/wan") : undefined;
+  const upstream = wanDhcp ? await upstreamDhcp(t, dir + "/wan", {echo:echoPeer}) : undefined;
   // WAN and LAN0 exchange packets in the lab. Check the other three
   // backends separately without assuming the guest forwards their traffic.
   for (const name of spare) {
