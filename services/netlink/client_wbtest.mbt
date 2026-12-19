@@ -20,3 +20,79 @@ async test "cancellation closes the owned descriptor" {
   assert_true(fd >= 0)
   assert_eq(descriptor_flags(fd, 1), -1)
 }
+
+///|
+async test "receive failures and rejected sender do not produce a snapshot" {
+  for mode in [0, 1, 2] {
+    let mut descriptor = -1
+    let failed = try {
+      dump_with(@route.Links, 43U, (socket, buffer, _, meta) => {
+        descriptor = socket
+        match mode {
+          0 => -5
+          1 => {
+            meta[0] = 0
+            meta[1] = 0
+            buffer[0] = 1
+            1
+          }
+          _ => {
+            meta[0] = 1
+            meta[1] = 1
+            buffer[0] = 1
+            1
+          }
+        }
+      })
+      |> ignore
+      false
+    } catch {
+      _ => true
+    }
+    assert_true(failed)
+    assert_true(descriptor >= 0)
+    assert_eq(descriptor_flags(descriptor, 1), -1)
+  }
+}
+
+///|
+async test "unresponsive receive reaches its deadline and closes the socket" {
+  let mut descriptor = -1
+  let start = @linux.BootTime.milliseconds()
+  let failed = try {
+    dump_with(@route.Links, 44U, (socket, _, _, _) => {
+      descriptor = socket
+      -11
+    })
+    |> ignore
+    false
+  } catch {
+    _ => true
+  }
+  let elapsed = @linux.BootTime.milliseconds() - start
+  assert_true(failed && descriptor >= 0)
+  assert_true(elapsed >= 2000L && elapsed < 5000L)
+  assert_eq(descriptor_flags(descriptor, 1), -1)
+}
+
+///|
+async test "kernel datagram truncation is detected before decoding" {
+  let fd = open_socket()
+  guard fd >= 0 else { fail("cannot open netlink") }
+  defer ignore(@linux.close_fd(fd))
+  let request = @wire.encode(@route.request(@route.Links, 45U))
+  assert_eq(send(fd, request, request.length()), 0)
+  let bytes = FixedArray::make(8, b'\x00')
+  let meta : FixedArray[Int32] = [0, 0]
+  let mut count = -11
+  for _ in 0..<200 {
+    count = receive(fd, bytes, bytes.length(), meta)
+    if count != -11 {
+      break
+    }
+    @async.sleep(5)
+  }
+  assert_eq(count, 8)
+  assert_eq(meta[0], 1)
+  assert_eq(meta[1], 1)
+}
