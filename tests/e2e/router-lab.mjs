@@ -64,7 +64,7 @@ function traceProxy(dir, args) {
   args[index] = image;
 }
 
-export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cpus = routerCpus, forwarding, onLine, wired, uplink, probePeer, rescueMode, dnsProbe, dhcpCounts, profile = servicesProfile, reuseState = false, scope} = {}) {
+export function boot(t, dir, role, links, port, {rescuePort, failWriteSector, radios, startup, cpus = routerCpus, forwarding, onLine, wired, uplink, probePeer, rescueMode, dnsProbe, dhcpCounts, profile = servicesProfile, reuseState = false, scope} = {}) {
   assert(["combined", "split"].includes(profile) || Object.hasOwn(providers, profile));
   const onboard = role === "router" && firmware;
   assert(!onboard || profile === "combined");
@@ -169,7 +169,15 @@ export function boot(t, dir, role, links, port, {rescuePort, radios, startup, cp
       execFileSync("mkfs.ext4", ["-q", "-F", ...seed, disk, "24M"]);
     }
     const mode = readOnly ? ",readonly=on" : "";
-    args.push("-drive", "file=" + disk + ",format=raw,if=none,id=state" + mode, "-device", "virtio-blk-device,drive=state");
+    let file = "file=" + disk;
+    if (failWriteSector !== undefined) {
+      // Inject EIO once at the selected sector. Keep reads and retries on the real disk path.
+      assert(browserInstall && rescuePort && Number.isSafeInteger(failWriteSector) && failWriteSector >= 0);
+      file = "file.driver=blkdebug,file.image.driver=file,file.image.filename=" + disk +
+        ",file.inject-error.0.event=write_aio,file.inject-error.0.iotype=write" +
+        ",file.inject-error.0.errno=5,file.inject-error.0.once=on,file.inject-error.0.sector=" + failWriteSector;
+    }
+    args.push("-drive", file + ",format=raw,if=none,id=state" + mode, "-device", "virtio-blk-device,drive=state");
   }
   if (port !== undefined && !wired) args.push("-netdev", `user,id=host,restrict=on,hostfwd=tcp:127.0.0.1:${port}-10.0.2.15:443`,
     "-device", "virtio-net-device,netdev=host,mac=52:54:00:00:03:01");

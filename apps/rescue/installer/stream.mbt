@@ -25,6 +25,7 @@ extern "C" fn push(data : Bytes, offset : Int32, size : Int32) -> Int32 = "appen
 /// The server owns one instance per authorized request and always calls close.
 pub struct Stream {
   action : @rescue.Operation
+  mut receipt_attempted : Bool
   mut progress : Int32?
   priv length : Int32
   priv mut used : Int32
@@ -39,6 +40,7 @@ pub struct Stream {
 pub fn Stream::new(action : @rescue.Operation, length : Int32) -> Stream {
   {
     action,
+    receipt_attempted: false,
     progress: None,
     length,
     used: 0,
@@ -129,6 +131,8 @@ fn Stream::advance(self : Stream) -> Int32 {
   }
   // Delay even the receipt until the first authenticated block matches.
   if offset == 0 && self.action == Install {
+    // A failed flush or readback can still leave a receipt on disk.
+    self.receipt_attempted = true
     guard store(Receipt) else { return 5 }
   }
   guard write_block(offset, self.used) == 0 else { return 5 }

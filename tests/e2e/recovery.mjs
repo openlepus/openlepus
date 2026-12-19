@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { open, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { chromium } from "playwright-core";
 import { buildPath } from "./artifacts.mjs";
+import { region as readRegion } from "./firmware-disk.mjs";
 import { testLogLevel, traceSteps } from "./trace-steps.mjs";
 
 // The uploader can be in the background while the other page watches the
@@ -80,6 +81,53 @@ export async function watchWrites(view, mark) {
     assert(steps.some(n => n > 0 && n < 100));
     assert(steps.every((n, i) => n <= 100 && n % 5 === 0 && (!i || steps[i - 1] <= n)));
   };
+}
+
+export async function retryInstall(port, image, slotA, hasReceipt) {
+  const origin = "http://127.0.0.1:"+port;
+  const code = (await readFile(buildPath("direct/provision/approval"),"utf8")).trim();
+  const browser = await chromium.launch({channel:"chrome"});
+  try {
+    const page = await browser.newPage();
+    await page.goto(origin+"/en");
+    await page.locator("#check:enabled").click();
+    await page.locator('h1[data-state="blank"]').waitFor();
+    const observer = await browser.newPage();
+    await observer.goto(origin);
+    await observer.locator('h1[data-state="blank"]').waitFor();
+    async function install() {
+      await page.locator("#install:enabled").waitFor();
+      await page.locator("#bundle").setInputFiles(buildPath("direct/factory.olup"));
+      await page.getByText(/virt-a64 · factory/).waitFor();
+      await page.locator("#approval").fill(code);
+      await page.locator("#approve").check();
+      const response = await watchUpload(page);
+      await page.locator("#install").click();
+      return response();
+    }
+    assert.deepEqual(await install(), {status:200, text:"received\nupdate_failed\n"});
+    const receipt = await readRegion(image,11*512,512);
+    if (hasReceipt) assert.equal(receipt.subarray(0,12).toString(),"OLRC-install");
+    else assert(receipt.equals(Buffer.alloc(512)), "receipt changed");
+    assert((await readRegion(image,0,512)).equals(Buffer.alloc(512)), "partition table changed");
+    assert((await readRegion(image,8*512,3*512)).equals(Buffer.alloc(3*512)), "boot records changed");
+    assert((await readRegion(image,slotA,128*1024)).equals(Buffer.alloc(128*1024)), "first block changed");
+    async function checkFailure(view, title) {
+      await view.locator('#activity[data-state="update_failed"]').waitFor();
+      assert.equal(await view.locator("h1").getAttribute("data-state"),hasReceipt ? "incomplete" : "blank");
+      assert.equal(await view.locator("h1").textContent(),title);
+      assert(await view.locator("#write-progress").isHidden());
+      await view.locator("#install:enabled").waitFor();
+    }
+    const title = hasReceipt ? "发现未完成的安装" : "空白系统盘";
+    await checkFailure(page, hasReceipt ? "Incomplete installation" : "Blank system disk");
+    await checkFailure(observer, title);
+    await observer.reload();
+    await checkFailure(observer, title);
+    assert.deepEqual(await install(), {status:200, text:"received\nverified\ninstalled\n"});
+  } finally {
+    await browser.close();
+  }
 }
 
 export async function recover(t, router, port, image, repair=false) {
@@ -194,14 +242,7 @@ async function runRecovery(t, router, port, image, repair, mark) {
     const payload = 512 + Math.ceil(bundle.readUInt32LE(260)/512)*512 + bundle.readUInt32LE(264);
     const prefix = 768 + 32*Math.ceil(payload/block);
     const target = (repair ? 97 : 49)*1048576;
-    const region = async (pos,n) => {
-      const f = await open(image,"r");
-      try {
-        const data = Buffer.alloc(n);
-        assert.equal((await f.read(data,0,n,pos)).bytesRead,n);
-        return data;
-      } finally { await f.close(); }
-    };
+    const region = (pos,n) => readRegion(image,pos,n);
     const control = await region(4096,1024);
     const observer = await browser.newPage();
     // This page stays connected while the first page navigates. Count

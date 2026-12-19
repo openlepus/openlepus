@@ -105,6 +105,8 @@ OPENLEPUS_UBOOT="$build_dir/recovery.bin" OPENLEPUS_BROWSER_INSTALL=1 OPENLEPUS_
 
 The [offline tests](../tests/e2e/media.test.mjs) use temporary files. The [browser tests](../tests/e2e/recovery.mjs) use a per-board approval code and a disposable virtual disk. Installation requires a blank supported target or a matching interrupted installation. Repair preserves identity and settings and writes the inactive slot.
 
+The browser tests use QEMU `blkdebug` to fail one write per disposable disk. If the installation receipt reaches disk but the first slot A write fails, both pages must show an incomplete installation. If the receipt write itself fails and the disk is still empty, a full scan must confirm it is blank. In both cases the tests check the failure on a second page and after reconnecting, verify that the partition table, boot records and first block are untouched, then retry the same package without rebooting. The retry must boot slot A and start Linux PID 1.
+
 ### Streaming memory checks
 
 The two runs above use the same kernel and user space. In the first, Linux writes the standard package to the inactive slot. The second adds 12 MiB of padding to the compressed archive before signing `test-2`. It installs the original factory package, then uses the larger package for the Linux slot write and a separate browser repair. Both Linux trials require confirmation and another reboot. Run `moon run tools/image.mbtx -- update test-2 --direct` to restore the standard package.
