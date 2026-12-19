@@ -1,4 +1,39 @@
 ///|
+extern "C" fn test_pid() -> Int32 = "getpid"
+
+///|
+async test "typed process observations include the current process" {
+  let observations = @diagnostics.collect_processes()
+  assert_true(
+    observations
+    .iter()
+    .any(item => {
+      item.process.pid == test_pid().to_string() &&
+      !item.process.parent.is_empty() &&
+      !item.process.state.is_empty() &&
+      !item.process.name.is_empty()
+    }),
+  )
+}
+
+///|
+test "typed filesystem observations validate paths and report capacity" {
+  let root = @diagnostics.filesystem_space("/")
+  assert_true(root.available_bytes <= root.free_bytes)
+  assert_true(root.free_bytes <= root.total_bytes)
+  for path in ["relative", "/invalid\u0000path", "/openlepus-missing-path"] {
+    assert_true(
+      try {
+        @diagnostics.filesystem_space(path) |> ignore
+        false
+      } catch {
+        _ => true
+      },
+    )
+  }
+}
+
+///|
 test "process snapshot handles unavailable memory and incomplete status" {
   let text = "Name:\tlepus\nState:\tS (sleeping)\nPid:\t82\nPPid:\t1\nVmRSS:\t2048 kB\n"
   let p = @diagnostics.parse_process(text).unwrap()
