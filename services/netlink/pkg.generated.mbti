@@ -8,6 +8,8 @@ import {
 // Values
 pub async fn dump(@route.ObjectKind, UInt32) -> Array[@route.Event]
 
+pub async fn mutate(@openlepus/model/netlink.Mutation, UInt32) -> @openlepus/model/netlink.MutationStatus
+
 // Errors
 
 // Types and methods

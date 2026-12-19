@@ -1,0 +1,14 @@
+import {
+  "moonbitlang/core/async/fs",
+  "openlepus/model/netlink" @model_netlink,
+  "openlepus/services/netlink",
+  "Magic486/moonnetlink/route",
+}
+
+pkgtype(kind: "executable")
+
+supported_targets = "llvm"
+
+options(
+  "native-stub": [ "guard.c" ],
+)

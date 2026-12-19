@@ -25,6 +25,58 @@ pub async fn dump(
 }
 
 ///|
+/// Submit one typed mutation and wait for its matching kernel acknowledgement.
+/// A timeout, cancellation or I/O error leaves the outcome uncertain: callers
+/// must observe the device again before retrying or rolling back.
+pub async fn mutate(
+  change : @core_netlink.Mutation,
+  sequence : UInt32,
+) -> @core_netlink.MutationStatus {
+  let request = change.request(sequence)
+  let fd = open_socket()
+  guard fd >= 0 else { fail("netlink socket unavailable") }
+  defer ignore(@linux.close_fd(fd))
+  mutate_with(fd, request, send, receive)
+}
+
+///|
+async fn mutate_with(
+  fd : Int32,
+  request : @wire.Message,
+  send_packet : (Int32, Bytes, Int32) -> Int32,
+  receive_packet : (Int32, FixedArray[Byte], Int32, FixedArray[Int32]) -> Int32,
+) -> @core_netlink.MutationStatus {
+  let bytes = @wire.encode(request)
+  guard send_packet(fd, bytes, bytes.length()) == 0 else {
+    fail("netlink mutation send failed")
+  }
+  let ack = @core_netlink.MutationAck::new(request)
+  let deadline = @linux.BootTime.milliseconds() + 2000L
+  let buffer = FixedArray::make(65536, b'\x00')
+  let meta : FixedArray[Int32] = [0, 0]
+  for ;; {
+    guard @linux.BootTime.milliseconds() < deadline else {
+      fail("netlink mutation acknowledgement timeout")
+    }
+    let count = receive_packet(fd, buffer, buffer.length(), meta)
+    if count == -11 {
+      @async.sleep(5)
+      continue
+    }
+    guard count >= 0 else { fail("netlink mutation receive failed") }
+    ack.accept(
+      Bytes::from_array(buffer[:count]),
+      kernel=meta[0] == 1,
+      truncated=meta[1] == 1,
+    )
+    match ack.status() {
+      Pending => continue
+      result => return result
+    }
+  }
+}
+
+///|
 async fn retry_dump(
   kind : @route.ObjectKind,
   sequence : UInt32,
