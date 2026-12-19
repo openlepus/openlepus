@@ -12,6 +12,8 @@ pub const MAX_CHECKS : Int32 = 4
 
 pub fn encode(Network, Request, Reply) -> Datagram
 
+pub fn encode_client(Bytes, UInt32, ClientWirePhase) -> Bytes?
+
 pub fn parse(BytesView) -> Request?
 
 pub fn parse_client_reply(BytesView) -> ClientReply?
@@ -59,6 +61,14 @@ pub(all) struct ClientReply {
   lease_seconds : UInt32?
   renewal_seconds : UInt32?
   rebinding_seconds : UInt32?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ClientWirePhase {
+  ClientDiscover
+  ClientSelecting(UInt32, UInt32)
+  ClientRenew(UInt32)
+  ClientRebind(UInt32)
 }
 
 #derive(Eq, @debug.Debug)
