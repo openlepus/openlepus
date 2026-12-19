@@ -10,6 +10,10 @@ pub const CHECK_MS : Int32 = 100
 
 pub const MAX_CHECKS : Int32 = 4
 
+pub fn client_deadlines(UInt32, UInt32?, UInt32?, UInt64, UInt64) -> ClientDeadlines?
+
+pub fn client_reply_matches(ClientReply, UInt32, Bytes, UInt32?) -> Bool
+
 pub fn encode(Network, Request, Reply) -> Datagram
 
 pub fn encode_client(Bytes, UInt32, ClientWirePhase) -> Bytes?
@@ -44,6 +48,13 @@ pub(all) struct Change {
   revision : UInt64
   at : UInt64
   event : Event
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ClientDeadlines {
+  renew_at : UInt64?
+  rebind_at : UInt64?
+  expires_at : UInt64?
 }
 
 #derive(Eq, @debug.Debug)
