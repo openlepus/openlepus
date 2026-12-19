@@ -41,6 +41,7 @@ struct Binding {
 /// Restrict names to unambiguous, portable executable basenames.
 fn command_name(name : String) -> Bool {
   !name.is_empty() &&
+  name != "lepus" &&
   name.length() <= 64 &&
   name.iter().all(c => c is ('a'..<='z' | '0'..<='9' | '-')) &&
   name[0] is ('a'..<='z')
@@ -594,6 +595,9 @@ test "duplicate names and invalid metadata fail closed" {
   let bad_dir =
     #|#custom.command(name="dhcpd", dir="bin", kind="service", summary="Serve DHCP", profiles=["production"])
     #|pub fn dhcpd() -> Unit { () }
+  let reserved =
+    #|#custom.command(name="lepus", dir="bin", kind="command", summary="Reserved entry", profiles=["production"])
+    #|pub fn bad() -> Unit { () }
   let duplicate_rejected = try {
     validate(collect(duplicate, "dup.mbt"))
     false
@@ -606,8 +610,15 @@ test "duplicate names and invalid metadata fail closed" {
   } catch {
     _ => true
   }
+  let reserved_rejected = try {
+    ignore(collect(reserved, "reserved.mbt"))
+    false
+  } catch {
+    _ => true
+  }
   assert_true(duplicate_rejected)
   assert_true(invalid_rejected)
+  assert_true(reserved_rejected)
 }
 
 ///|

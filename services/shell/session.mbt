@@ -112,8 +112,8 @@ pub fn requested(args : Array[String], get : (String) -> String?) -> Bool {
     return false
   }
   match args {
-    [_, "shell"] => true
-    [program] => {
+    ["/sbin/lepus" | "lepus", "shell"] => true
+    [program, ..] => {
       let name = program
         .rev_split_once("/")
         .map(pair => pair.1.to_owned())

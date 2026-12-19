@@ -12,3 +12,33 @@ async test "generated shell entries respect the selected profile" {
   )
   assert_eq(@maintenance.dispatch("unknown", [], (_, _) => false), None)
 }
+
+///|
+test "WAN callback markers cannot select generated commands" {
+  assert_eq(command_invocation(["/bin/lsh"], _ => None), Some(("lsh", [])))
+  assert_eq(command_invocation(["-lsh"], _ => None), Some(("-lsh", [])))
+  assert_eq(
+    command_invocation(["/bin/status", "--bad"], _ => None),
+    Some(("status", ["--bad"])),
+  )
+  assert_eq(
+    command_invocation(["/sbin/lepus", "shell"], _ => None),
+    Some(("lsh", [])),
+  )
+  assert_eq(
+    command_invocation(["/sbin/dhcpd", "shell"], _ => None),
+    Some(("dhcpd", ["shell"])),
+  )
+  for marker in ["OPENLEPUS_WAN_CLIENT_ID", "OPENLEPUS_WAN_INTERFACE"] {
+    assert_eq(
+      command_invocation(["/bin/lsh"], name => {
+        if name == marker {
+          Some("marked")
+        } else {
+          None
+        }
+      }),
+      None,
+    )
+  }
+}
