@@ -36,6 +36,7 @@ test("native UART login enters the shared ELF and requires fresh authentication 
   const [shell, service] = await Promise.all([stat(dir + "/bin/lsh"), stat(dir + "/sbin/lepus")]);
   assert.equal(shell.dev, service.dev);
   assert.equal(shell.ino, service.ino);
+  assert.deepEqual(await readFile(dir + "/sbin/lepus"), await readFile(buildPath("aarch64/lepus-maintenance")));
   for (const path of ["bin/sh", "sbin/serial-rescue"]) assert(!list.includes(path), path);
   const password = (await readFile(buildPath("device-hardware-native-shell/serial-password"), "utf8")).trim();
   const vm = await bootR3(t, dir, {serialRescue:true, nativeShell:true});

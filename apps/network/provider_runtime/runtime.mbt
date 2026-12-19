@@ -1,0 +1,32 @@
+///|
+/// Enter the shared network service runtime after profile-specific dispatch.
+pub async fn run() -> Unit {
+  if @diagnostics.select(@env.args(), @env.get_env_var) is Some(command) {
+    @diagnostics.run(command) catch {
+      err if @async.is_being_cancelled() => raise err
+      @diagnostics.NoReply(target) => {
+        println("No reply from \{target}")
+        @env.exit(1)
+      }
+      err => {
+        println("Diagnostic unavailable: \{err}")
+        @env.exit(1)
+      }
+    }
+    return
+  }
+  if @roles.httpd_requested() {
+    return @httpd.run()
+  }
+  match @roles.enter_provider([Network, Manager, Dhcp, Dns, Ntp]) {
+    Callback(event) => @network.wan_callback(event)
+    Service(spec) =>
+      match spec.role {
+        Network => @network.run_controller(_ => ())
+        Manager => @worker.run()
+        Dhcp => @dhcpd.run(@env.args()[1:].to_owned())
+        Dns => @dnsd.run(@env.args()[1:].to_owned())
+        Ntp => @ntpd.run(@env.args()[1:].to_owned())
+      }
+  }
+}

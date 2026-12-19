@@ -147,6 +147,7 @@ jobs:
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/watchdog-init
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/board-init
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/lepus
+            ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/lepus-maintenance
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/guest
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/lab
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/network

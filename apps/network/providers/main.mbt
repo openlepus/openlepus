@@ -6,8 +6,8 @@ async fn main {
     @shell.handoff_login()
     return
   }
-  // Until profile builds are isolated, only the existing shell entry may use
-  // the maintenance catalog in this shared executable.
+  // Only the shell entry uses the maintenance catalog until the other
+  // commands and their admission rules have migrated.
   if @shell.requested(@env.args(), @env.get_env_var) &&
     command_invocation(@env.args(), @env.get_env_var)
     is Some((selector, arguments)) {
@@ -20,32 +20,5 @@ async fn main {
       return
     }
   }
-  if @diagnostics.select(@env.args(), @env.get_env_var) is Some(command) {
-    @diagnostics.run(command) catch {
-      err if @async.is_being_cancelled() => raise err
-      @diagnostics.NoReply(target) => {
-        println("No reply from \{target}")
-        @env.exit(1)
-      }
-      err => {
-        println("Diagnostic unavailable: \{err}")
-        @env.exit(1)
-      }
-    }
-    return
-  }
-  if @roles.httpd_requested() {
-    return @httpd.run()
-  }
-  match @roles.enter_provider([Network, Manager, Dhcp, Dns, Ntp]) {
-    Callback(event) => @network.wan_callback(event)
-    Service(spec) =>
-      match spec.role {
-        Network => @network.run_controller(_ => ())
-        Manager => @worker.run()
-        Dhcp => @dhcpd.run(@env.args()[1:].to_owned())
-        Dns => @dnsd.run(@env.args()[1:].to_owned())
-        Ntp => @ntpd.run(@env.args()[1:].to_owned())
-      }
-  }
+  @provider_runtime.run()
 }

@@ -1,20 +1,13 @@
 import {
-  "openlepus/services/diagnostics",
   "openlepus/services/shell",
   "openlepus/network/command_catalog/maintenance",
-  "openlepus/daemons/httpd",
+  "openlepus/network/provider_runtime",
   "moonbitlang/core/env",
-  "moonbitlang/core/async",
-  "openlepus/manager/worker",
-  "openlepus/network",
-  "openlepus/daemons/dhcpd",
-  "openlepus/daemons/dnsd",
-  "openlepus/daemons/ntpd",
-  "openlepus/services/linux/roles",
 }
 
 import {
   "openlepus/network/command_catalog/production",
+  "moonbitlang/core/async",
 } for "wbtest"
 
 pkgtype(kind: "executable")
