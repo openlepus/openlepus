@@ -14,6 +14,8 @@ pub fn encode(Network, Request, Reply) -> Datagram
 
 pub fn parse(BytesView) -> Request?
 
+pub fn parse_client_reply(BytesView) -> ClientReply?
+
 // Errors
 
 // Types and methods
@@ -40,6 +42,23 @@ pub(all) struct Change {
   revision : UInt64
   at : UInt64
   event : Event
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ClientReply {
+  kind : ReplyType
+  xid : UInt32
+  chaddr : Bytes
+  client_id : Bytes?
+  server_id : UInt32
+  address : UInt32
+  mask : UInt32?
+  routers : Array[UInt32]?
+  resolvers : Array[UInt32]?
+  ntp : Array[UInt32]?
+  lease_seconds : UInt32?
+  renewal_seconds : UInt32?
+  rebinding_seconds : UInt32?
 }
 
 #derive(Eq, @debug.Debug)

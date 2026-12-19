@@ -5,6 +5,7 @@ fn collect_options(
   fields : FixedArray[Array[Byte]?],
   data : BytesView,
   overloaded~ : Bool,
+  reply~ : Bool = false,
 ) -> Bool {
   let mut i = 0
   while i < data.length() {
@@ -26,21 +27,23 @@ fn collect_options(
     guard i < data.length() else { return false }
     let end = i + 1 + data[i].to_int()
     guard end <= data.length() else { return false }
-    match code {
-      12 | 50 | 51 | 52 | 53 | 54 | 55 | 57 | 61 => {
-        let value = match fields[code] {
-          Some(value) => value
-          None => {
-            let bytes = []
-            fields[code] = Some(bytes)
-            bytes
-          }
-        }
-        for byte in data[i + 1:end] {
-          value.push(byte)
+    let keep = match code {
+      12 | 50 | 51 | 52 | 53 | 54 | 55 | 57 | 61 => true
+      1 | 3 | 6 | 42 | 58 | 59 => reply
+      _ => false
+    }
+    if keep {
+      let value = match fields[code] {
+        Some(value) => value
+        None => {
+          let bytes = []
+          fields[code] = Some(bytes)
+          bytes
         }
       }
-      _ => ()
+      for byte in data[i + 1:end] {
+        value.push(byte)
+      }
     }
     i = end
   }
