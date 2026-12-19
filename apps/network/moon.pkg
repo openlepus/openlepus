@@ -15,6 +15,7 @@ import {
   "openlepus/services/linux/ports",
   "openlepus/services/linux/roles",
   "openlepus/services/metrics",
+  "openlepus/services/netlink",
   "openlepus/services/router",
   "moonbitlang/core/string",
   "moonbitlang/core/async",

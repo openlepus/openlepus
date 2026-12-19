@@ -3,9 +3,14 @@ package "openlepus/services/netlink"
 
 import {
   "Magic486/moonnetlink/route",
+  "openlepus/model",
 }
 
 // Values
+pub async fn bring_up(String) -> Unit
+
+pub async fn configure_ipv4(String, @model.IPv4Interface) -> Unit
+
 pub async fn dump(@route.ObjectKind, UInt32) -> Array[@route.Event]
 
 pub async fn mutate(@openlepus/model/netlink.Mutation, UInt32) -> @openlepus/model/netlink.MutationStatus

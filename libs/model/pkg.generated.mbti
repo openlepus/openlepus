@@ -206,6 +206,7 @@ pub(all) struct IPv4Interface {
   address : String
   prefix : Int32
 }
+pub fn IPv4Interface::bytes(Self) -> Bytes raise
 pub fn IPv4Interface::cidr(Self) -> String
 pub fn IPv4Interface::from_mask(String, String) -> Self?
 pub fn IPv4Interface::netmask(Self) -> String raise

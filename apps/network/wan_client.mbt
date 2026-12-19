@@ -176,7 +176,7 @@ async fn WanClient::install(
   if change_address {
     self.ports.clear_wan()
     if next.address is Some(port) {
-      address(self.ports.wan, port.cidr())
+      @netlink.configure_ipv4(self.ports.wan, port)
     }
   }
   if change_route && next.gateway is Some(gateway) {

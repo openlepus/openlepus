@@ -136,6 +136,20 @@ pub fn IPv4Interface::network(self : IPv4Interface) -> String raise {
 }
 
 ///|
+/// Validated host address in network byte order for platform adapters.
+pub fn IPv4Interface::bytes(self : IPv4Interface) -> Bytes raise {
+  guard self.subnet() is Some(_) && octets(self.address) is Some(value) else {
+    fail("invalid IPv4 interface")
+  }
+  Bytes::from_array([
+    (value >> 24).to_byte(),
+    (value >> 16).to_byte(),
+    (value >> 8).to_byte(),
+    value.to_byte(),
+  ])
+}
+
+///|
 /// Dotted mask for the DHCP range and subnet mask option.
 pub fn IPv4Interface::netmask(self : IPv4Interface) -> String raise {
   guard self.subnet() is Some(subnet) else { fail("invalid IPv4 interface") }

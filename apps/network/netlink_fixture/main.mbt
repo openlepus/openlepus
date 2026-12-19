@@ -31,14 +31,8 @@ async fn main {
   }
   let address = b"\xc0\x00\x02\x02"
   let gateway = b"\xc0\x00\x02\x01"
-  let untouched = b"\xc6\x33\x64\x02"
-  guard @netlink.mutate(@model_netlink.LinkUp(other), 10U) is Applied else {
-    fail("second link up rejected")
-  }
-  guard @netlink.mutate(@model_netlink.AddAddress(other, untouched, 24), 11U)
-    is Applied else {
-    fail("second address rejected")
-  }
+  @netlink.bring_up("eth1")
+  @netlink.configure_ipv4("eth1", { address: "198.51.100.2", prefix: 24, })
   guard @netlink.mutate(@model_netlink.LinkUp(index), 2U) is Applied else {
     fail("link up rejected")
   }

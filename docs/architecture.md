@@ -136,6 +136,8 @@ Init and the network controller use the same [Linux operations](../services/linu
 
 The [network owner](../apps/network/router.mbt) uses a directed acyclic graph (DAG) for [wired activation](../apps/network/wired.mbt). Each arrow is a prerequisite. A task group waits for all required work and cancels its remaining tasks on failure.
 
+The owner uses the typed [netlink adapter](../services/netlink/interface.mbt) to add a validated IPv4 address and enable each wired interface. It verifies the acknowledged change against a fresh snapshot before continuing. A failure can leave a partially applied change; existing trial restoration and WAN cleanup reconcile it. Address and route cleanup, default-route changes and WAN DHCP still use transitional BusyBox operations.
+
 ```mermaid
 flowchart TD
     Ports[Identify WAN and LAN] --> Setup[Validate settings and disable forwarding]

@@ -1,4 +1,5 @@
 import {
+  "openlepus/model",
   "openlepus/model/netlink" @core_netlink,
   "openlepus/services/linux",
   "moonbitlang/core/async",
