@@ -15,7 +15,7 @@
 
 OpenLepus 是一款开源家用路由器操作系统，通过本地 Web 界面进行管理。当 Linux 无法启动或正常管理页面不可用时，独立运行的 [Web Rescue](#web-rescue) 可提供本地故障诊断；使用已配置的救援固件，还可通过浏览器修复系统。
 
-OpenLepus 自研了 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两个服务负责分配地址、解析本地域名和向上游转发查询。UEFI Web Rescue 无需启动 Linux，也能在启用可选网络服务后复用同一套协议代码，为直连电脑分配临时地址并解析 `rescue.test`。
+OpenLepus 内置 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两个服务负责分配地址、解析本地域名和向上游转发查询。UEFI Web Rescue 无需启动 Linux，也能在启用可选网络服务后复用同一套协议代码，为直连电脑分配临时地址并解析 `rescue.test`。
 
 > [!WARNING]
 > **原型仅在 ARM64 虚拟路由器上验证。** 实验使用受控上游和模拟 Wi-Fi，尚未验证实机和公网接入。请仅使用可丢弃的虚拟磁盘，切勿刷入实体路由器。
@@ -46,12 +46,14 @@ OpenLepus 自研了 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两�
 
 ### Linux 用户态服务
 
-在 [multi-call 镜像](docs/service-management.md#shared-service-executable-with-real-lan-dhcp)中，五个 Linux 进程共用同一个可执行文件 `/sbin/lepus`，通过首个启动参数 `manager`、`httpd`、`network`、`dhcpd` 或 `dnsd` 选择各自的角色。
+在采用 [multi-call binary](docs/service-management.md#shared-service-executable-with-real-lan-dhcp) 的镜像中，五个 Linux 进程共用同一个可执行文件 `/sbin/lepus`，通过首个启动参数 `manager`、`httpd`、`network`、`dhcpd` 或 `dnsd` 选择各自的角色。
+
+这种组织方式减少了各个程序中重复打包的公共代码，并允许多个进程共享同一文件的只读代码页，降低存储和内存的重复占用。各角色仍有独立的进程、堆、栈和运行状态。
 
 - **控制面**　PID 1 分别监督 Web 管理服务和网络控制器。网络控制器应用网络配置，并在有线局域网上启动 HTTPS 进程。该进程验证身份后，通过回环地址将请求转发给管理服务。
 - **网络服务层**　DHCPv4 服务器在重启后恢复已保存的租约。即使上游不可用，DNS 转发器也能根据租约解析本地域名。WAN 侧的 DHCP 客户端由独立的 BusyBox `udhcpc` 提供。
 
-[独立有线镜像](docs/testing.md#standalone-wired-image)和 [BPI-R3 模拟镜像](docs/testing.md#boot-from-a-virtual-microsd-card)将这五个角色[打包成四个可执行文件](docs/service-management.md#current-images)。管理服务和 HTTPS 进程共用 `/router`。两种镜像首次启动时就会运行自研的 DHCPv4 服务器和 DNS 转发器，不会回退到 dnsmasq。[对照实验](docs/service-providers.md)保留 dnsmasq 作为参考。
+[独立有线镜像](docs/testing.md#standalone-wired-image)和 [BPI-R3 模拟镜像](docs/testing.md#boot-from-a-virtual-microsd-card)将这五个角色[打包成四个可执行文件](docs/service-management.md#current-images)。管理服务和 HTTPS 进程共用 `/router`。两种镜像首次启动时就会运行 OpenLepus 的 DHCPv4 服务器和 DNS 转发器，不会回退到 dnsmasq。[对照实验](docs/service-providers.md)保留 dnsmasq 作为参考。
 
 ### Web Rescue
 
