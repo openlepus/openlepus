@@ -45,19 +45,14 @@ pub fn select(args : Array[String], get : (String) -> String?) -> Diagnostic? {
     return Some(Network(kind))
   }
   if args is [_, "ping", target] {
-    guard !target.is_empty() &&
-      target.length() <= 15 &&
-      target.iter().all(c => c is ('0'..<='9' | '.')) else {
-      return None
-    }
+    guard numeric_ipv4_argument(target) else { return None }
     return Some(Ping(target))
   }
   if args is [_, "nslookup", name, .. rest] {
     guard name.length() is (1..<=254) else { return None }
     match rest {
       [] => return Some(Nslookup(name, None))
-      [resolver] if resolver.length() is (1..<=15) &&
-        resolver.iter().all(c => c is ('0'..<='9' | '.')) =>
+      [resolver] if numeric_ipv4_argument(resolver) =>
         return Some(Nslookup(name, Some(resolver)))
       _ => return None
     }
@@ -81,6 +76,13 @@ pub fn select(args : Array[String], get : (String) -> String?) -> Diagnostic? {
     "ss" => Some(Sockets)
     _ => None
   }
+}
+
+///|
+/// Both network commands use the same bounded numeric-only argument grammar.
+/// The actual address parser validates octets when the operation runs.
+fn numeric_ipv4_argument(value : String) -> Bool {
+  value.length() is (1..<=15) && value.iter().all(c => c is ('0'..<='9' | '.'))
 }
 
 ///|
