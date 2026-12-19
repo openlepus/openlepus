@@ -8,7 +8,7 @@ import test from "node:test";
 import { gunzipSync } from "node:zlib";
 import { deviceData, region, seedData, seedSettings, systemSlots } from "./firmware-disk.mjs";
 import { loopbackPort } from "./loopback.mjs";
-import { recover, watchWrites } from "./recovery.mjs";
+import { recover, retryInstall, watchWrites } from "./recovery.mjs";
 import {
   admin, boot, browserInstall, connectLab, direct, efiFirmware, firmware, images, localizedError, networkOnReload, secondAdmin,
 } from "./router-lab.mjs";
@@ -31,6 +31,32 @@ test("the factory disk has its own login outside the portable system slot", asyn
   assert(card.password !== lab.password && card.fingerprint !== lab.fingerprint);
   if (direct) assert(device.equals(await readFile(images+"/provision/device")));
 });
+
+async function blankDisk(dir) {
+  const disk = await open(dir+"/state.img","wx");
+  try {
+    await disk.truncate(145*1048576);
+  } finally {
+    await disk.close();
+  }
+}
+
+if (browserInstall) {
+  const slotA = 49*1048576;
+  for (const [write, sector] of [["first payload", slotA/512], ["receipt", 11]]) {
+    test(`Web Rescue retries a failed ${write} write`, async t => {
+      const dir = await mkdtemp("/tmp/openlepus-first-write-");
+      t.after(() => rm(dir, {recursive:true, force:true}));
+      await blankDisk(dir);
+      const rescuePort = await loopbackPort();
+      const router = boot(t, dir, "router", [], undefined, {rescuePort, failWriteSector:sector});
+      await router.expect(/lwIP listening/);
+      await retryInstall(rescuePort, dir+"/state.img", slotA, sector === slotA/512);
+      await router.expect(/OpenLepus: booti slot A trial=0/);
+      await router.expect(/init: ready pid=1/);
+    });
+  }
+}
 
 // HTTP delivery, a device frame and the next selected slot are independent.
 function slotTrace(mark) {
@@ -76,9 +102,7 @@ test((direct ? "U-Boot " : "EFI ") + "isolated IPv4 routing and authenticated su
     let checkData;
     const rescuePort = browserInstall ? await loopbackPort() : undefined;
     if (browserInstall) {
-      const disk = await open(dir+"/state.img","wx");
-      await disk.truncate(145*1048576);
-      await disk.close();
+      await blankDisk(dir);
     } else if (direct) {
       execFileSync("cp",["--sparse=always",images+"/factory.img",dir+"/state.img"]);
       checkData = await seedData(dir);

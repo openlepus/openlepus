@@ -9,24 +9,17 @@ let current : Ref[@installer.Stream?] = { val: None, }
 extern "C" fn free_upload() -> Unit = "release_upload"
 
 ///|
-fn release() -> Unit {
+fn release(stage~ : @rescue.Stage = Interrupted) -> Unit {
   if current.val is Some(stream) {
     stream.close()
     current.val = None
     free_upload()
-    let stage = observed.val.stage
-    if stage != Restarting {
-      let result : @rescue.Stage = if stage.busy() {
-        Interrupted
-      } else {
-        stage
-      }
-      if stream.action == Install && stream.progress is Some(_) {
-        // The receipt can change a blank disk into a resumable installation.
-        publish(result, media=inspect_media())
-      } else {
-        publish(result)
-      }
+    if stream.receipt_attempted && stage != Restarting {
+      // A receipt settles the diagnosis immediately. If the write left no
+      // trace, only a full scan can confirm that the disk is still blank.
+      publish(stage, media=inspect_media(full=true))
+    } else {
+      publish(stage)
     }
   }
 }
@@ -82,8 +75,8 @@ fn apply() -> Unit {
     publish(Activating)
     signal(b"verified\n")
   })
-  publish(
-    match result {
+  release(
+    stage=match result {
       0 => Restarting
       2 => Rejected
       3 | 4 => WrongDisk
@@ -103,7 +96,6 @@ fn apply() -> Unit {
   ignore(signal(code))
   if result == 0 {
     close()
-    release()
     restart()
   }
 }
