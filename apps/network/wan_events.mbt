@@ -10,14 +10,14 @@ const WAN_INTERFACE = "OPENLEPUS_WAN_INTERFACE"
 const WAN_NOTICE = "openlepus-wan "
 
 ///|
-#derive(ToJson, FromJson)
+#derive(ToJson)
 priv enum LeaseEvent {
   Ack(
     @model.IPv4Interface,
     gateway~ : String,
     resolver~ : String,
     alternate~ : String?,
-    expires_at~ : UInt64,
+    expires_at~ : UInt64?,
     ntp~ : String?,
   )
   Nak
@@ -99,7 +99,7 @@ fn lease_event(
           gateway~,
           resolver~,
           alternate~,
-          expires_at=now + seconds,
+          expires_at=Some(now + seconds),
           ntp=get("ntpsrv"),
         ),
       )
@@ -121,31 +121,6 @@ pub async fn wan_callback(action : String) -> Unit {
 }
 
 ///|
-/// Each process owns a separate single-slot inbox. Retired readers cannot
-/// overwrite another generation, even if a callback outlives its parent.
-priv struct LeaseInbox {
-  mut pending : LeaseEvent?
-}
-
-///|
-fn LeaseInbox::receive(self : LeaseInbox, line : String) -> Unit {
-  guard line.strip_prefix(WAN_NOTICE) is Some(payload) else { return }
-  let event : LeaseEvent = @json.from_json(
-    @json.parse(payload, reject_duplicate_keys=true),
-  ) catch {
-    _ => return
-  }
-  self.pending = Some(event)
-}
-
-///|
-fn LeaseInbox::take(self : LeaseInbox) -> LeaseEvent? {
-  let event = self.pending
-  self.pending = None
-  event
-}
-
-///|
 /// A lease renewal that changes only the deadline is a publication, not a
 /// network restart. Invalid results require fresh discovery, never fallback
 /// to the inactive static fields.
@@ -162,8 +137,10 @@ fn lease_transition(
   }
   match event {
     Some(Ack(port, gateway~, resolver~, alternate~, expires_at~, ..)) => {
-      guard expires_at > now &&
-        settings.lease(port, gateway~, resolver~, expires_at~, wireless~)
+      guard (
+          expires_at is None || (expires_at is Some(deadline) && deadline > now)
+        ) &&
+        validated_lease(settings, port, gateway, resolver, expires_at, wireless)
         is Some(link) else {
         return (current.lost(), None, true)
       }
@@ -171,7 +148,7 @@ fn lease_transition(
       // checks as the primary. Its absence revokes any previous choice.
       let backup = match alternate {
         Some(ip) if ip != resolver &&
-          settings.lease(port, gateway~, resolver=ip, expires_at~, wireless~)
+          validated_lease(settings, port, gateway, ip, expires_at, wireless)
           is Some(_) => Some(ip)
         _ => None
       }
@@ -191,5 +168,21 @@ fn lease_transition(
         active != current,
       )
     }
+  }
+}
+
+///|
+fn validated_lease(
+  settings : @model.Settings,
+  port : @model.IPv4Interface,
+  gateway : String,
+  resolver : String,
+  expires_at : UInt64?,
+  wireless : @model.IPv4Interface?,
+) -> @model.Uplink? {
+  match expires_at {
+    Some(deadline) =>
+      settings.lease(port, gateway~, resolver~, expires_at=deadline, wireless~)
+    None => settings.lease_indefinite(port, gateway~, resolver~, wireless~)
   }
 }

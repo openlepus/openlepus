@@ -57,7 +57,7 @@ export async function wanLease(t, {layout, cpus, observeOwner, onLine} = {}) {
     for (;;) {
       const [, line] = await router.expect(/^owner: wan (.*)$/);
       if (line.startsWith("clients=")) {
-        if (cidr) assert.equal(line, resolver ? "clients=1" : "clients=0");
+        assert.equal(line, "clients=0", "the native WAN client has no BusyBox child");
         break;
       }
       if (line.startsWith("server=")) {
@@ -159,7 +159,7 @@ export async function wanLease(t, {layout, cpus, observeOwner, onLine} = {}) {
   await upstream.expect(/^uplink offline$/);
   await client.live(/^probe failed$/);
   await active("DHCP · 已失效", "DHCP · Expired", "—", "—", "—", 165000);
-  await router.expect(/^udhcpc: broadcasting renew$/);
+  await router.expect(/^WAN DHCP rebinding$/);
   const outage = await subscriptionOnReload(en);
   const expired = outage.data["network.status"];
   assert.deepEqual(expired.uplink, {state:"Expired"});
@@ -182,8 +182,8 @@ export async function wanLease(t, {layout, cpus, observeOwner, onLine} = {}) {
   await linuxWan("198.51.100.60/25", "198.51.100.1", "203.0.113.54");
   assert.deepEqual(await dnsCommand(router, "dns-status"), services);
 
-  // No finally block runs in the dead owner. Its successor must retire
-  // the orphaned WAN client before starting another discovery process.
+  // No finally block runs in the dead owner. Its socket descriptors close
+  // with the process; its successor starts a fresh in-process client session.
   const checkReplacement = await observeOwner?.(router);
   router.send("kill-owner");
   const [, owner] = await router.expect(/^init: kill-owner pid=(\d+)$/);
@@ -212,16 +212,16 @@ export async function wanLease(t, {layout, cpus, observeOwner, onLine} = {}) {
   upstream.send("uplink-first");
   await upstream.expect(/^uplink ready 192\.0\.2\.1$/);
   await client.live(first);
-  if (layout) {
+  {
     // Keep the server identifier fixed. A different server's NAK can be
-    // ignored until lease expiry, which would bypass the callback entirely.
+    // ignored until lease expiry, which would bypass NAK handling entirely.
     const live = await subscriptionOnReload(en);
     assert.equal(live.data["network.status"].wan.address, "192.0.2.40/24");
     upstream.send("uplink-reject");
     await upstream.expect(/^uplink ready 192\.0\.2\.1$/);
     const [[nak], [received], invalidated] = await Promise.all([
       upstream.expect(/DHCPNAK\(eth0\) 192\.0\.2\.40 /, 90000),
-      router.expect(/^udhcpc: received DHCP NAK\b/, 90000),
+      router.expect(/^WAN DHCP NAK$/, 90000),
       live.socket.waitForEvent("framereceived", {
         timeout:90000,
         predicate: ({payload}) => JSON.parse(payload).data?.["network.status"]?.uplink?.state === "Expired",

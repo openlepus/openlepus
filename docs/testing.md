@@ -384,7 +384,7 @@ Require exactly one owner per active role and subnet. Verify DHCP with DNS pause
 
 ### Compare Linux service layouts
 
-Check the [Linux launch contract](service-management.md) with the [role matrix and commands](../tests/service-layouts/README.md). Compare separate, network-family and single service executables with the same worker parent. Then hold packaging constant and switch between the controller and PID 1. Real LAN traffic still uses combined dnsmasq. The synthetic workers exercise startup, retirement and retry. Isolated ARM64 guests verify WAN callbacks, trial rollback, reboot and the first forwarded round trip.
+Check the [Linux launch contract](service-management.md) with the [role matrix and commands](../tests/service-layouts/README.md). Compare separate, network-family and single service executables with the same worker parent. Then hold packaging constant and switch between the controller and PID 1. Real LAN traffic still uses combined dnsmasq. The synthetic workers exercise startup, retirement and retry. Isolated ARM64 guests verify native WAN leases, trial rollback, reboot and the first forwarded round trip.
 
 ### Qualify hard-link command entries
 

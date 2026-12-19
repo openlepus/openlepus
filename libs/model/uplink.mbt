@@ -73,6 +73,21 @@ pub fn Settings::lease(
 }
 
 ///|
+/// A DHCP server can grant an infinite lease. It still passes exactly the
+/// same plan validation as a finite lease; None means no lease deadline.
+pub fn Settings::lease_indefinite(
+  self : Settings,
+  address : IPv4Interface,
+  gateway~ : String,
+  resolver~ : String,
+  wireless~ : IPv4Interface?,
+) -> Uplink? {
+  self
+  .lease(address, gateway~, resolver~, expires_at=0UL, wireless~)
+  .map(link => { ..link, expires_at: None, })
+}
+
+///|
 /// Keep a previously lost lease distinct from initial discovery.
 pub fn Uplink::lost(self : Uplink) -> Uplink {
   match self.state {
@@ -102,7 +117,9 @@ pub fn Uplink::lost(self : Uplink) -> Uplink {
 /// }
 /// ```
 pub fn Uplink::at(self : Uplink, uptime : UInt64) -> Uplink {
-  if self.state == Bound && self.expires_at.unwrap_or(0UL) <= uptime {
+  if self.state == Bound &&
+    self.expires_at is Some(deadline) &&
+    deadline <= uptime {
     self.lost()
   } else {
     self

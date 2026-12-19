@@ -1,10 +1,38 @@
 ///|
 /// The controller is the sole writer of network settings. Discovery and
-/// renewal run in a foreground child, with no upstream wait in the boot DAG.
+/// renewal run in-process, with no upstream wait in the boot DAG.
 priv struct WanSession {
-  process : @process.Process
-  inbox : LeaseInbox
-  reader : @async.Task[Unit]
+  transport : @dhcpclient.Transport
+  machine : @dhcp.ClientMachine
+  mut address : UInt32?
+  mut next_xid : UInt32
+  mut retry_at : Int64
+  mut delay : Int64
+}
+
+///|
+#borrow(bytes)
+extern "C" fn wan_getrandom(
+  bytes : FixedArray[Byte],
+  size : UInt64,
+  flags : UInt32,
+) -> Int64 = "getrandom"
+
+///|
+fn wan_xid() -> UInt32 raise {
+  let bytes : FixedArray[Byte] = [0, 0, 0, 0]
+  guard wan_getrandom(bytes, 4UL, 1U) == 4L else {
+    fail("WAN entropy unavailable")
+  }
+  (bytes[0].to_uint() << 24) |
+  (bytes[1].to_uint() << 16) |
+  (bytes[2].to_uint() << 8) |
+  bytes[3].to_uint()
+}
+
+///|
+fn wan_now() -> UInt64 raise {
+  @linux.BootTime.milliseconds().reinterpret_as_uint64()
 }
 
 ///|
@@ -29,7 +57,6 @@ fn Discovery::backoff(self : Discovery, now : Int64) -> Unit {
 ///|
 priv struct WanClient {
   ports : Wired
-  group : @async.TaskGroup
   mut session : WanSession?
   mut link : @model.Uplink
   mut alternate : String?
@@ -40,44 +67,6 @@ priv struct WanClient {
 
 ///|
 const WAN_PID = "/run/wan.pid"
-
-///|
-fn wan_client_id(mac : String) -> String {
-  "01" + mac.replace_all(old=":", new="")
-}
-
-///|
-fn wan_args(dev : String, script : String) -> Array[String] {
-  // Keep BusyBox's MAC-based client ID. Request only the options supported
-  // by the single-default-route adapter, never arbitrary DHCP routes.
-  [
-    "udhcpc",
-    "-f",
-    "-p",
-    WAN_PID,
-    "-i",
-    dev,
-    "-s",
-    script,
-    "-T",
-    "2",
-    "-t",
-    "3",
-    "-A",
-    "4",
-    "-o",
-    "-O",
-    "1",
-    "-O",
-    "3",
-    "-O",
-    "6",
-    "-O",
-    "51",
-    "-O",
-    "42",
-  ]
-}
 
 ///|
 fn previous_client(cmdline : String) -> Bool {
@@ -125,45 +114,47 @@ async fn WanClient::start(self : WanClient) -> Unit {
     is Some(mac) else {
     fail("invalid WAN hardware address")
   }
-  let process = @process.spawn(
-    self.group,
-    "/bin/busybox",
-    wan_args(dev, @fs.realpath("/proc/self/exe")),
-    extra_env=Map::from_array([
-      (WAN_CLIENT_ID, wan_client_id(mac)),
-      (WAN_INTERFACE, dev),
-    ]),
-    stdout=Collect,
-    cancel_handler=@process.hard_cancel(),
-  )
-  self.session = Some(WanSession::new(self.group, process))
+  let bytes = @hex.decode(mac.replace_all(old=":", new=""))
+  let machine = @dhcp.ClientMachine::start(bytes, wan_xid(), wan_now()).unwrap()
+  let next_xid = wan_xid()
+  let transport = @dhcpclient.Transport::open(dev, self.ports.lan, bytes)
+  let session : WanSession = {
+    transport,
+    machine,
+    address: None,
+    next_xid,
+    retry_at: 0L,
+    delay: 2000L,
+  }
+  self.session = Some(session)
+  session.send(machine.outbound())
 }
 
 ///|
-/// Bind a reader to its own inbox once. No callback consults the current
-/// controller session, even when a new instance has the same executable.
-fn WanSession::new(
-  group : @async.TaskGroup,
-  process : @process.Process,
-) -> WanSession {
-  let inbox : LeaseInbox = { pending: None, }
-  let reader = group.spawn(allow_failure=true, () => {
-    defer process.stdout.close()
-    while process.stdout.text.read_line() is Some(line) {
-      inbox.receive(line)
-    }
-  })
-  { process, inbox, reader, }
-}
-
-///|
-async fn WanClient::stop(self : WanClient) -> Unit {
+fn WanClient::stop(self : WanClient) -> Unit {
   if self.session is Some(session) {
-    session.reader.cancel()
-    session.process.cancel()
-    session.process.wait() |> ignore
+    session.transport.close()
     self.session = None
   }
+}
+
+///|
+async fn WanSession::send(
+  self : WanSession,
+  action : @dhcp.ClientAction,
+) -> Unit {
+  guard action is ClientSend(xid, phase, server) else { return }
+  // A blocked send must not extend the server's grant: retain the earlier
+  // clock sample, but record it only after the datagram was sent.
+  let sent_at = wan_now()
+  self.transport.send(xid, phase, server)
+  guard self.machine.sent(sent_at) else { fail("WAN DHCP send state") }
+  let delay = match phase {
+    ClientRenew(_) | ClientRebind(_) => 60000L
+    _ => self.delay
+  }
+  self.retry_at = @async.now() + delay
+  self.delay = (delay * 2L).min(60000L)
 }
 
 ///|
@@ -251,36 +242,85 @@ async fn WanClient::step(self : WanClient, settings : @model.Settings) -> Unit {
     self.stop()
     self.install(self.link.lost())
   }
-  if self.session is Some(session) &&
-    (
-      session.process.try_wait() is Some(_) ||
-      ((session.reader.try_wait() is Some(_)) catch { _ => true })
-    ) {
+  // A transport failure can retire a session while its last valid lease
+  // remains installed. Expire that lease even during fresh discovery.
+  let current = self.link.at(@metrics.uptime_seconds())
+  if current != self.link {
     self.stop()
-    self.discovery.backoff(@async.now())
-  }
-  let event = self.session.bind(s => s.inbox.take())
-  let (next, alternate, restart) = lease_transition(
-    settings,
-    self.link,
-    event,
-    @metrics.uptime_seconds(),
-    self.ports.wireless_subnet(),
-    previous=self.alternate,
-  )
-  let ntp = lease_ntp(event, next, self.ntp)
-  if self.link != next || self.alternate != alternate || self.ntp != ntp {
-    self.install(next, alternate~, ntp~)
-    if next.state == Bound {
-      self.discovery = Discovery::ready()
-    }
-  }
-  if restart {
-    self.stop()
+    self.install(current)
     self.discovery.backoff(@async.now())
   }
   if self.session is None && @async.now() >= self.discovery.retry_at {
     self.start()
+  }
+  guard self.session is Some(session) else { return }
+  let tick = session.machine.tick(wan_now(), session.next_xid)
+  self.native_action(session, settings, tick)
+  guard self.session is Some(_) else { return }
+  if session.transport.receive(current=session.address) is Some(reply) {
+    let action = session.machine.receive(reply, wan_now())
+    if reply.kind is Nak && action is ClientWithdraw {
+      println("WAN DHCP NAK")
+    }
+    self.native_action(session, settings, action)
+  }
+  guard self.session is Some(_) else { return }
+  if @async.now() >= session.retry_at {
+    session.send(session.machine.outbound())
+  }
+}
+
+///|
+async fn WanClient::native_action(
+  self : WanClient,
+  session : WanSession,
+  settings : @model.Settings,
+  action : @dhcp.ClientAction,
+) -> Unit {
+  match action {
+    ClientIdle => ()
+    ClientSend(_, phase, _) => {
+      if phase is ClientRebind(_) {
+        println("WAN DHCP rebinding")
+      }
+      session.send(action)
+    }
+    ClientWithdraw => {
+      self.stop()
+      self.install(self.link.lost())
+      self.discovery.backoff(@async.now())
+    }
+    ClientApply(grant) => {
+      let event = native_lease_event(grant)
+      let (next, alternate, restart) = lease_transition(
+        settings,
+        self.link,
+        Some(event),
+        @metrics.uptime_seconds(),
+        self.ports.wireless_subnet(),
+        previous=self.alternate,
+      )
+      if restart || next.state != Bound {
+        ignore(session.machine.applied(false, wan_now()))
+        self.stop()
+        self.install(self.link.lost())
+        self.discovery.backoff(@async.now())
+        return
+      }
+      let next_xid = wan_xid()
+      let ntp = lease_ntp(Some(event), next, self.ntp)
+      self.install(next, alternate~, ntp~)
+      if session.machine.applied(true, wan_now()) is ClientWithdraw {
+        self.stop()
+        self.install(self.link.lost())
+        self.discovery.backoff(@async.now())
+        return
+      }
+      session.address = Some(grant.address)
+      session.next_xid = next_xid
+      session.delay = 2000L
+      self.discovery = Discovery::ready()
+    }
   }
 }
 
@@ -293,6 +333,7 @@ async fn WanClient::poll(self : WanClient, settings : @model.Settings) -> Bool {
   @async.with_timeout(1500, () => self.step(settings)) catch {
     err if @async.is_being_cancelled() => raise err
     _ => {
+      self.stop()
       if self.dirty {
         self.link = self.link.lost()
         self.alternate = None
