@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
-import {chmod, mkdtemp, open, readFile, rm, writeFile} from "node:fs/promises";
+import {chmod, mkdtemp, open, readFile, rm, symlink, mkdir, writeFile} from "node:fs/promises";
 import {gunzipSync, gzipSync} from "node:zlib";
 import test from "node:test";
 import {buildPath} from "./artifacts.mjs";
@@ -103,6 +103,10 @@ async function injectShellFault(disk, dir, archive) {
   await chmod(dir + "/init", 0o755);
   const overlay = execFileSync("cpio", ["-o", "-H", "newc", "--owner=0:0", "--quiet"],
     {cwd:dir, input:"init.real\ninit\n"});
+  await writeOverlay(disk, archive, overlay);
+}
+
+async function writeOverlay(disk, archive, overlay) {
   const compressed = gzipSync(Buffer.concat([archive, overlay]), {level:9});
   const card = await open(disk, "r+");
   try {
@@ -151,4 +155,26 @@ test("native UART requires fresh authentication after the shell is killed", {tim
   await vm.expect(/lepus> /, 10000);
   vm.send("uptime"); await vm.expect(/Uptime: \d+ s/, 10000);
   vm.send("exit");
+});
+
+
+test("native login fails closed when its shell link is broken", {timeout:180000}, async t => {
+  const dir = await mkdtemp("/tmp/openlepus-native-missing-");
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const archive = await readFile(buildPath("device-hardware-native-shell/boot.cpio"));
+  const password = (await readFile(buildPath("device-hardware-native-shell/serial-password"), "utf8")).trim();
+  await mkdir(dir + "/bin");
+  await symlink("/sbin/not-present", dir + "/bin/lepus-shell");
+  const overlay = execFileSync("cpio", ["-o", "-H", "newc", "--owner=0:0", "--quiet"],
+    {cwd:dir, input:"bin/lepus-shell\n"});
+  const vm = await bootR3(t, dir, {serialRescue:true, nativeShell:true,
+    prepareDisk: disk => writeOverlay(disk, archive, overlay)});
+  async function prompt() {
+    const wake = setInterval(() => vm.send(""), 500);
+    try { vm.send(""); await vm.expect(/login: /, 15000); } finally { clearInterval(wake); }
+  }
+  await prompt(); vm.send("root"); await vm.expect(/Password: /, 5000); vm.send(password);
+  const result = await vm.expect(/([\s\S]*?)login: can't execute '\/bin\/lepus-shell': [^\r\n]+/, 15000);
+  assert(!result[1].includes("lepus> "), "a broken login program must not start a shell");
+  assert(!/(?:^|\n)(?:\/|~) # /.test(result[1]), "must not fall back to a root shell");
 });
