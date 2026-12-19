@@ -104,10 +104,10 @@ async fn processes() -> Unit {
 
 ///|
 /// Procfs size is zero. Read with an explicit bound and always close the fd.
-async fn proc_text(path : String) -> String {
+async fn proc_text(path : String, limit~ : Int32 = 16384) -> String {
   let file = @fs.open(path, mode=ReadOnly)
   defer file.close()
-  let buffer : Array[Byte] = Array::make(16385, 0)
+  let buffer : Array[Byte] = Array::make(limit + 1, 0)
   let mut size = 0
   while size < buffer.length() {
     let count = file.read_into(buffer.mut_view(start=size))
@@ -116,7 +116,7 @@ async fn proc_text(path : String) -> String {
     }
     size += count
   }
-  guard size <= 16384 else { fail("process reading too large") }
+  guard size <= limit else { fail("proc reading too large") }
   @utf8.decode_lossy(Bytes::from_array(buffer[:size])[:])
 }
 

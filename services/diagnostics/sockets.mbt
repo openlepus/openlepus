@@ -68,7 +68,9 @@ pub async fn listening_sockets() -> SocketSnapshot {
       ("/proc/net/udp", "udp", false),
       ("/proc/net/udp6", "udp", true),
     ] {
-    let text = proc_text(path) catch {
+    // Socket tables include non-listening connections, so their input can be
+    // much larger than a single process status even for a small result set.
+    let text = proc_text(path, limit=2097152) catch {
       @os_error.OsError(NotFound, ..) if ipv6 => {
         missing_ipv6 += 1
         continue
