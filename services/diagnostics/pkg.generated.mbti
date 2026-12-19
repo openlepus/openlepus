@@ -1,6 +1,10 @@
 // Generated file, DON'T EDIT IT
 package "openlepus/services/diagnostics"
 
+import {
+  "moonbitlang/core/debug",
+}
+
 // Values
 pub async fn collect_processes() -> Array[ProcessObservation]
 
@@ -9,6 +13,8 @@ pub fn diagnostic_path(String) -> Bool
 pub fn filesystem_space(String) -> FilesystemSpace raise
 
 pub fn last_lines(String, Int32) -> String
+
+pub async fn listening_sockets() -> SocketSnapshot
 
 pub fn parse_process(String) -> ProcessReading?
 
@@ -34,12 +40,20 @@ pub(all) enum Diagnostic {
   Files(String, String)
   ServiceStatus
   Logs
+  Sockets
 }
 
 pub(all) struct FilesystemSpace {
   total_bytes : UInt64
   free_bytes : UInt64
   available_bytes : UInt64
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ListeningSocket {
+  protocol : String
+  address : String
+  port : Int32
 }
 
 pub(all) struct ProcessObservation {
@@ -53,6 +67,12 @@ pub(all) struct ProcessReading {
   state : String
   name : String
   rss_kib : UInt64?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SocketSnapshot {
+  sockets : Array[ListeningSocket]
+  ipv6_available : Bool
 }
 
 // Type aliases

@@ -29,9 +29,14 @@ pub fn filesystem_space(path : String) -> FilesystemSpace raise {
 ///|
 fn disk_space(path : String) -> Unit raise {
   let result = filesystem_space(path)
-  println("PATH\tTOTAL_BYTES\tFREE_BYTES\tAVAILABLE_BYTES")
+  println(table_row(["PATH", "TOTAL_BYTES", "FREE_BYTES", "AVAILABLE_BYTES"]))
   println(
-    "\{path}\t\{result.total_bytes}\t\{result.free_bytes}\t\{result.available_bytes}",
+    table_row([
+      path,
+      result.total_bytes.to_string(),
+      result.free_bytes.to_string(),
+      result.available_bytes.to_string(),
+    ]),
   )
 }
 
