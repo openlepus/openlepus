@@ -2,6 +2,8 @@
 package "openlepus/services/shell"
 
 // Values
+pub async fn command(Array[String]) -> Int32
+
 pub fn handoff_login() -> Unit raise
 
 pub fn login_requested(Array[String], (String) -> String?) -> Bool

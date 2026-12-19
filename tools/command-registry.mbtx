@@ -1,0 +1,891 @@
+----
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/os_error",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/env",
+  "moonbitlang/core/list",
+  "moonbitlang/moon_config@0.4.6",
+  "moonbitlang/parser@0.4.9",
+  "moonbitlang/parser@0.4.9/syntax",
+  "moonbitlang/parser@0.4.9/attribute",
+  "moonbitlang/parser@0.4.9/fmt",
+}
+----
+
+///|
+/// A source declaration, before its package and entry point are resolved.
+#derive(Debug, Eq)
+struct Command {
+  name : String
+  directory : String
+  kind : String
+  summary : String
+  login : Bool
+  profiles : Array[String]
+  source : String
+  handler : String
+  async_handler : Bool
+}
+
+///|
+/// The package is resolved from the source's MoonBit module and package files.
+#derive(Debug, Eq)
+struct Binding {
+  command : Command
+  pkg_path : String
+}
+
+///|
+/// Restrict names to unambiguous, portable executable basenames.
+fn command_name(name : String) -> Bool {
+  !name.is_empty() &&
+  name.length() <= 64 &&
+  name.iter().all(c => c is ('a'..<='z' | '0'..<='9' | '-')) &&
+  name[0] is ('a'..<='z')
+}
+
+///|
+/// Package names become generated source, so reject unsafe path components.
+fn package_name(name : String) -> Bool {
+  !name.is_empty() &&
+  name
+  .split("/")
+  .all(part => {
+    !part.is_empty() &&
+    part != "." &&
+    part != ".." &&
+    part
+    .iter()
+    .all(c => c is ('a'..<='z' | 'A'..<='Z' | '0'..<='9' | '_' | '-' | '.'))
+  })
+}
+
+///|
+/// Parse a single annotation without accepting unknown or duplicated fields.
+fn command_attribute(
+  props : @list.List[@attribute.Prop],
+  source : String,
+  handler : String,
+  async_handler : Bool,
+) -> Command raise {
+  let mut name : String? = None
+  let mut directory : String? = None
+  let mut kind : String? = None
+  let mut summary : String? = None
+  let mut login : Bool? = None
+  let mut profiles : Array[String]? = None
+  for prop in props {
+    match prop {
+      Labeled("name", String(value)) if name is None => name = Some(value)
+      Labeled("dir", String(value)) if directory is None =>
+        directory = Some(value)
+      Labeled("kind", String(value)) if kind is None => kind = Some(value)
+      Labeled("summary", String(value)) if summary is None =>
+        summary = Some(value)
+      Labeled("login", Bool(value)) if login is None => login = Some(value)
+      Labeled("profiles", Array(values)) if profiles is None => {
+        let found = []
+        for value in values {
+          guard value is String(profile) &&
+            profile is ("production" | "development" | "maintenance") &&
+            !found.contains(profile) else {
+            fail("Invalid command profile in \{source}")
+          }
+          found.push(profile)
+        }
+        profiles = Some(found)
+      }
+      _ => fail("Invalid or duplicate command metadata in \{source}")
+    }
+  }
+  guard name is Some(name) &&
+    command_name(name) &&
+    directory is Some(directory) &&
+    directory is ("bin" | "sbin") &&
+    kind is Some(kind) &&
+    kind is ("command" | "service") &&
+    summary is Some(summary) &&
+    !summary.is_empty() &&
+    summary.length() <= 160 &&
+    summary.iter().all(c => c >= ' ' && c != '\u007f') &&
+    profiles is Some(profiles) &&
+    !profiles.is_empty() &&
+    (kind != "service" || directory == "sbin") &&
+    (login != Some(true) || (kind == "command" && directory == "bin")) else {
+    fail("Incomplete or invalid command metadata in \{source}")
+  }
+  {
+    name,
+    directory,
+    kind,
+    summary,
+    login: login.unwrap_or(false),
+    profiles,
+    source,
+    handler,
+    async_handler,
+  }
+}
+
+///|
+/// Match the full namespace, not Attribute::name(), which omits it.
+fn reject_non_function(
+  attrs : @list.List[@attribute.Attribute],
+  filename : String,
+) -> Unit raise {
+  for attr in attrs {
+    match attr.parsed {
+      Some(@attribute.Apply({ qual: Some("custom"), name: "command", }, _))
+      | Some(@attribute.Ident({ qual: Some("custom"), name: "command", })) =>
+        fail("Command metadata requires a function in \{filename}")
+      None if attr.raw.has_prefix("#custom.command(") =>
+        fail("Malformed command metadata in \{filename}")
+      _ => ()
+    }
+  }
+}
+
+///|
+fn collect(source : String, filename : String) -> Array[Command] raise {
+  let (items, reports) = @parser.parse_string(source, name=filename)
+  guard reports.is_empty() else { fail("Invalid MoonBit source: \{filename}") }
+  let commands = []
+  for item in items {
+    let fun_decl = match item {
+      @syntax.TopFuncDef(fun_decl~, ..) => fun_decl
+      @syntax.TopTypeDef(decl) => {
+        reject_non_function(decl.attrs, filename)
+        match decl.components {
+          Record(fields~, ..) =>
+            for field in fields {
+              reject_non_function(field.attrs, filename)
+            }
+          Variant(constructors) | ExtendEnum(constructors~, ..) =>
+            for case_decl in constructors {
+              reject_non_function(case_decl.attrs, filename)
+            }
+          _ => ()
+        }
+        continue
+      }
+      @syntax.TopTrait(decl) => {
+        reject_non_function(decl.attrs, filename)
+        for trait_method in decl.methods {
+          reject_non_function(trait_method.attrs, filename)
+        }
+        continue
+      }
+      @syntax.TopLetDef(attrs~, ..)
+      | @syntax.TopTest(attrs~, ..)
+      | @syntax.TopImpl(attrs~, ..)
+      | @syntax.TopView(attrs~, ..)
+      | @syntax.TopImplRelation(attrs~, ..)
+      | @syntax.TopUsing(attrs~, ..)
+      | @syntax.TopExtend(attrs~, ..) => {
+        reject_non_function(attrs, filename)
+        continue
+      }
+      _ => continue
+    }
+    let mut seen = false
+    let mut conditional = false
+    for attr in fun_decl.attrs {
+      if attr.parsed is Some(@attribute.Apply({ qual: None, name: "cfg", }, _)) {
+        conditional = true
+      }
+      let props = match attr.parsed {
+        Some(
+          @attribute.Apply({ qual: Some("custom"), name: "command", }, props),
+        ) => props
+        Some(@attribute.Ident({ qual: Some("custom"), name: "command", })) =>
+          fail("Command metadata needs arguments in \{filename}")
+        None if attr.raw.has_prefix("#custom.command(") =>
+          fail("Malformed command metadata in \{filename}")
+        _ => continue
+      }
+      guard !seen &&
+        fun_decl.type_name is None &&
+        fun_decl.vis is @syntax.Pub(..) else {
+        fail("Duplicate metadata or non-public function handler in \{filename}")
+      }
+      seen = true
+      commands.push(
+        command_attribute(
+          props,
+          filename,
+          fun_decl.name.name,
+          fun_decl.is_async is Some(_),
+        ),
+      )
+    }
+    guard !seen || !conditional else {
+      fail(
+        "Conditional command declarations need explicit profile handling in \{filename}",
+      )
+    }
+  }
+  commands
+}
+
+///|
+/// Reject duplicate selectors even if they would live in different directories.
+fn validate(commands : Array[Command]) -> Unit raise {
+  let names : Set[String] = Set([])
+  for command in commands {
+    guard !names.contains(command.name) else {
+      fail("Duplicate command selector: \{command.name}")
+    }
+    names.insert(command.name)
+  }
+}
+
+///|
+/// Derive stable absolute image entries from the validated command catalog.
+fn links(commands : Array[Command], profile : String) -> Array[String] raise {
+  guard profile is ("production" | "development" | "maintenance") else {
+    fail("Unknown image profile")
+  }
+  validate(commands)
+  let paths = []
+  for command in commands {
+    if command.profiles.contains(profile) {
+      paths.push("/" + command.directory + "/" + command.name)
+    }
+  }
+  paths.sort()
+  paths
+}
+
+///|
+/// Derive sorted descriptions for help and completion consumers.
+fn descriptions(
+  commands : Array[Command],
+  profile : String,
+) -> Array[String] raise {
+  ignore(links(commands, profile))
+  let lines = []
+  for command in commands {
+    if command.profiles.contains(profile) {
+      lines.push(command.name + "\t" + command.summary)
+    }
+  }
+  lines.sort()
+  lines
+}
+
+///|
+/// Ignore build outputs and private directories while discovering source.
+fn excluded_directory(root : String, path : String) -> Bool {
+  let prefix = if root == "/" { "/" } else { root + "/" }
+  guard path != root && path.strip_prefix(prefix) is Some(relative) else {
+    return false
+  }
+  relative
+  .split("/")
+  .any(part => {
+    part == "_build" ||
+    part == "node_modules" ||
+    (part.has_prefix(".") && part != "." && part != "..")
+  })
+}
+
+///|
+/// Emit one gen_init_cpio file record, with other names as hard links.
+fn archive_record(commands : Array[Command], profile : String) -> String raise {
+  let entries = links(commands, profile)
+  guard !entries.contains("/sbin/lepus") else {
+    fail("The shared executable cannot also be a command alias")
+  }
+  let suffix = if entries.is_empty() { "" } else { " " + entries.join(" ") }
+  "file /sbin/lepus ${OPENLEPUS_BUILD_DIR}/aarch64/lepus 0755 0 0" +
+  suffix +
+  "\n"
+}
+
+///|
+/// Emit static, profile-specific imports and dispatch from the same bindings.
+/// Service handlers cannot run until the caller's admission policy accepts them.
+fn generate_dispatch(
+  bindings : Array[Binding],
+  profile : String,
+) -> (String, String) raise {
+  let commands = bindings.map(binding => binding.command)
+  ignore(links(commands, profile))
+  let packages : Array[String] = []
+  for binding in bindings {
+    guard package_name(binding.pkg_path) else {
+      fail("Invalid command package")
+    }
+    if binding.command.profiles.contains(profile) &&
+      !packages.contains(binding.pkg_path) {
+      packages.push(binding.pkg_path)
+    }
+  }
+  packages.sort()
+  let imports = []
+  for i, pkg_path in packages {
+    imports.push("  \"\{pkg_path}\" @command\{i},")
+  }
+  let arms = []
+  let mut asynchronous = false
+  for binding in bindings {
+    let command = binding.command
+    guard command.profiles.contains(profile) else { continue }
+    asynchronous = asynchronous || command.async_handler
+    guard packages.search_by(pkg_path => pkg_path == binding.pkg_path)
+      is Some(i) else {
+      fail("Missing command package")
+    }
+    let call = "@command\{i}.\{command.handler}(args)"
+    let result = if command.kind == "service" {
+      "if admit(name, args) { Some(\{call}) } else { Some(64) }"
+    } else {
+      "Some(\{call})"
+    }
+    let selector = if command.login {
+      "\"\{command.name}\" | \"-\{command.name}\""
+    } else {
+      "\"\{command.name}\""
+    }
+    arms.push("    \{selector} => \{result}")
+  }
+  arms.sort()
+  let pkg = if imports.is_empty() {
+    "import {\n}\n"
+  } else {
+    "import {\n" + imports.join("\n") + "\n}\n"
+  }
+  let effect = if asynchronous { "async " } else { "" }
+  let code = "pub \{effect}fn dispatch(name : String, args : Array[String], admit : (String, Array[String]) -> Bool) -> Int32? {\n" +
+    "  let _ = (args, admit)\n  match name {\n" +
+    arms.join("\n") +
+    "\n    _ => None\n  }\n}\n"
+  (
+    pkg,
+    "// Generated by command-registry. Do not edit.\n\n" + @fmt.format(code),
+  )
+}
+
+///|
+/// Render every generated artifact from one validated catalog snapshot.
+fn artifacts(
+  bindings : Array[Binding],
+  profile : String,
+) -> Array[(String, String)] raise {
+  let commands = bindings.map(binding => binding.command)
+  let (imports, dispatch) = generate_dispatch(bindings, profile)
+  let lines = descriptions(commands, profile)
+  let help = if lines.is_empty() { "" } else { lines.join("\n") + "\n" }
+  [
+    ("moon.pkg", imports),
+    ("dispatch.mbt", dispatch),
+    ("hardlinks.list", archive_record(commands, profile)),
+    ("help.tsv", help),
+  ]
+}
+
+///|
+/// Inspect an entry without following links; only absence is recoverable.
+async fn entry_kind(path : String) -> @fs.FileKind? {
+  Some(@fs.kind(path, follow_symlink=false)) catch {
+    @os_error.OsError(NotFound, ..) => None
+    err => raise err
+  }
+}
+
+///|
+/// Refuse pre-existing non-regular outputs in the caller's build directory.
+async fn emit(
+  dir : String,
+  outputs : Array[(String, String)],
+  check~ : Bool,
+) -> Unit {
+  guard @fs.kind(dir, follow_symlink=false) is Directory else {
+    fail("Output must be a regular directory: \{dir}")
+  }
+  let changed = []
+  for (name, content) in outputs {
+    let path = dir + "/" + name
+    let current = entry_kind(path)
+    if current is Some(kind) {
+      guard kind is Regular else {
+        fail("Output must be a regular file: \{path}")
+      }
+      if @fs.read_text(path) == content {
+        continue
+      }
+    }
+    guard !check else { fail("Generated output is stale: \{path}") }
+    changed.push((path, content))
+  }
+  for (path, content) in changed {
+    @fs.write_text(path, content)
+  }
+}
+
+///|
+/// Discover command declarations without a per-command input list.
+async fn discover(roots : Array[String]) -> Array[Command] {
+  let files : Array[String] = []
+  for root in roots {
+    let base = @fs.realpath(root)
+    @fs.walk(
+      base,
+      (dir, entries) => {
+        for entry in entries {
+          if entry.has_suffix(".mbt") &&
+            !entry.has_suffix("_test.mbt") &&
+            !entry.has_suffix("_wbtest.mbt") &&
+            !entry.has_suffix(".generated.mbt") {
+            files.push(dir + "/" + entry)
+          }
+        }
+      },
+      exclude=path => excluded_directory(base, path),
+      max_concurrency=1,
+    )
+  }
+  files.sort()
+  let commands = []
+  for file in files {
+    guard @fs.kind(file, follow_symlink=false) is Regular else {
+      fail("Command source must be a regular file: \{file}")
+    }
+    let source = @fs.read_text(file)
+    if source.contains("#custom.command") {
+      commands.append(collect(source, file))
+    }
+  }
+  validate(commands)
+  commands
+}
+
+///|
+/// Read the module name and source root using MoonBit's config parser.
+fn module_config(content : String, path : String) -> (String, String) raise {
+  let result = @moon_config.parse_moon_mod(content, name=path)
+  guard result.diagnostics.errors.is_empty() else {
+    fail("Invalid MoonBit module: \{path}")
+  }
+  let mut name : String? = None
+  let mut source = "."
+  for statement in result.ast.0 {
+    match statement {
+      @moon_config.Assign(
+        { key: "name", value: @moon_config.String(str~, ..), .. },
+      ) => name = Some(str)
+      @moon_config.Assign(
+        { key: "source", value: @moon_config.String(str~, ..), .. },
+      ) => source = str
+      _ => ()
+    }
+  }
+  guard name is Some(name) &&
+    !name.is_empty() &&
+    !source.has_prefix("/") &&
+    source.split("/").all(part => part != ".." && !part.is_empty()) else {
+    fail("Invalid MoonBit module identity: \{path}")
+  }
+  (name, source)
+}
+
+///|
+fn parent_directory(path : String) -> String? {
+  path.rev_split_once("/").map(pair => pair.0.to_owned())
+}
+
+///|
+/// Resolve source ownership; a path alone is never used as a package name.
+async fn bind(command : Command) -> Binding {
+  guard parent_directory(command.source) is Some(dir) &&
+    entry_kind(dir + "/moon.pkg") is Some(Regular) else {
+    fail("Missing MoonBit package for \{command.source}")
+  }
+  let mut cursor = dir
+  for ;; {
+    let mod_path = cursor + "/moon.mod"
+    if entry_kind(mod_path) is Some(kind) {
+      guard kind is Regular else {
+        fail("MoonBit module must be a regular file: \{mod_path}")
+      }
+      let (module_name, source) = module_config(
+        @fs.read_text(mod_path),
+        mod_path,
+      )
+      let base = if source == "." { cursor } else { cursor + "/" + source }
+      let pkg_path = if dir == base {
+        module_name
+      } else {
+        guard dir.strip_prefix(base + "/") is Some(relative) &&
+          !relative.is_empty() else {
+          fail("Command is outside its MoonBit source root: \{command.source}")
+        }
+        module_name + "/" + relative.to_owned()
+      }
+      guard package_name(pkg_path) else {
+        fail("Invalid command package for \{command.source}")
+      }
+      return { command, pkg_path, }
+    }
+    guard parent_directory(cursor) is Some(parent) && !parent.is_empty() else {
+      fail("Missing MoonBit module for \{command.source}")
+    }
+    cursor = parent
+  }
+}
+
+///|
+test "metadata drives sorted per-image paths" {
+  let source =
+    #|#custom.command(name="uptime", dir="bin", kind="command", summary="Show uptime", profiles=["development", "maintenance"])
+    #|pub fn uptime() -> Unit { () }
+    #|#custom.command(name="dhcpd", dir="sbin", kind="service", summary="Serve DHCP", profiles=["production", "maintenance"])
+    #|pub fn dhcpd() -> Unit { () }
+  let catalog = collect(source, "commands.mbt")
+  assert_eq(catalog.length(), 2)
+  assert_eq(catalog[0].handler, "uptime")
+  assert_eq(links(catalog, "production"), ["/sbin/dhcpd"])
+  assert_eq(links(catalog, "maintenance"), ["/bin/uptime", "/sbin/dhcpd"])
+  assert_eq(descriptions(catalog, "maintenance"), [
+    "dhcpd\tServe DHCP", "uptime\tShow uptime",
+  ])
+  inspect(
+    archive_record(catalog, "maintenance"),
+    content="file /sbin/lepus ${OPENLEPUS_BUILD_DIR}/aarch64/lepus 0755 0 0 /bin/uptime /sbin/dhcpd\n",
+  )
+  let bindings = [
+    { command: catalog[0], pkg_path: "example/commands/uptime", },
+    { command: catalog[1], pkg_path: "example/daemons/dhcpd", },
+  ]
+  let (imports, code) = generate_dispatch(bindings, "production")
+  assert_true(imports.contains("example/daemons/dhcpd"))
+  assert_false(imports.contains("example/commands/uptime"))
+  assert_true(code.contains("if admit(name, args)"))
+  assert_false(code.contains("uptime"))
+  let reversed = [bindings[1], bindings[0]]
+  assert_eq(
+    generate_dispatch(bindings, "maintenance"),
+    generate_dispatch(reversed, "maintenance"),
+  )
+  assert_eq(
+    artifacts(bindings, "maintenance"),
+    artifacts(reversed, "maintenance"),
+  )
+}
+
+///|
+test "empty profiles do not emit handlers" {
+  let (imports, dispatch) = generate_dispatch([], "production")
+  assert_false(imports.contains("@command"))
+  assert_false(dispatch.contains("async fn"))
+  assert_true(dispatch.contains("_ => None"))
+  assert_eq(descriptions([], "production"), [])
+}
+
+///|
+test "duplicate names and invalid metadata fail closed" {
+  let duplicate =
+    #|#custom.command(name="status", dir="bin", kind="command", summary="Show status", profiles=["maintenance"])
+    #|pub fn a() -> Unit { () }
+    #|#custom.command(name="status", dir="sbin", kind="service", summary="Run service", profiles=["production"])
+    #|pub fn b() -> Unit { () }
+  let bad_dir =
+    #|#custom.command(name="dhcpd", dir="bin", kind="service", summary="Serve DHCP", profiles=["production"])
+    #|pub fn dhcpd() -> Unit { () }
+  let duplicate_rejected = try {
+    validate(collect(duplicate, "dup.mbt"))
+    false
+  } catch {
+    _ => true
+  }
+  let invalid_rejected = try {
+    ignore(collect(bad_dir, "bad.mbt"))
+    false
+  } catch {
+    _ => true
+  }
+  assert_true(duplicate_rejected)
+  assert_true(invalid_rejected)
+}
+
+///|
+test "bare annotations and private handlers fail closed" {
+  let bare = "#custom.command\npub fn example() -> Unit { () }\n"
+  let private =
+    #|#custom.command(name="uptime", dir="bin", kind="command", summary="Show uptime", profiles=["maintenance"])
+    #|fn uptime() -> Unit { () }
+  let wrong_target =
+    #|#custom.command(name="uptime", dir="bin", kind="command", summary="Show uptime", profiles=["maintenance"])
+    #|pub struct Uptime {}
+  let wrong_field =
+    #|pub struct Uptime {
+    #|  #custom.command(name="uptime", dir="bin", kind="command", summary="Show uptime", profiles=["maintenance"])
+    #|  seconds : Int
+    #|}
+  let conditional =
+    #|#cfg(target="llvm")
+    #|#custom.command(name="uptime", dir="bin", kind="command", summary="Show uptime", profiles=["maintenance"])
+    #|pub fn uptime() -> Unit { () }
+  let bare_rejected = try {
+    ignore(collect(bare, "bare.mbt"))
+    false
+  } catch {
+    _ => true
+  }
+  let private_rejected = try {
+    ignore(collect(private, "private.mbt"))
+    false
+  } catch {
+    _ => true
+  }
+  let target_rejected = try {
+    ignore(collect(wrong_target, "wrong-target.mbt"))
+    false
+  } catch {
+    _ => true
+  }
+  let field_rejected = try {
+    ignore(collect(wrong_field, "wrong-field.mbt"))
+    false
+  } catch {
+    _ => true
+  }
+  let conditional_rejected = try {
+    ignore(collect(conditional, "conditional.mbt"))
+    false
+  } catch {
+    _ => true
+  }
+  assert_true(bare_rejected)
+  assert_true(private_rejected)
+  assert_true(target_rejected)
+  assert_true(field_rejected)
+  assert_true(conditional_rejected)
+}
+
+///|
+test "only declared login commands accept a dash-prefixed selector" {
+  let source =
+    #|#custom.command(name="lsh", dir="bin", kind="command", summary="Maintenance shell", profiles=["maintenance"], login=true)
+    #|pub fn shell() -> Int { 0 }
+  let commands = collect(source, "shell.mbt")
+  let (_, code) = generate_dispatch(
+    [{ command: commands[0], pkg_path: "example/fixture/shell", }],
+    "maintenance",
+  )
+  assert_true(code.contains("\"lsh\" | \"-lsh\""))
+  assert_eq(links(commands, "maintenance"), ["/bin/lsh"])
+  let invalid =
+    #|#custom.command(name="dhcpd", dir="sbin", kind="service", summary="Serve DHCP", profiles=["production"], login=true)
+    #|pub fn dhcpd() -> Int { 0 }
+  let rejected = try {
+    ignore(collect(invalid, "bad.mbt"))
+    false
+  } catch {
+    _ => true
+  }
+  assert_true(rejected)
+}
+
+///|
+test "custom attributes named cfg do not imply conditional compilation" {
+  let source =
+    #|#custom.cfg(note="not a compiler cfg")
+    #|#custom.command(name="status", dir="bin", kind="command", summary="Show status", profiles=["maintenance"])
+    #|pub fn status() -> Int32 { 0 }
+  assert_eq(collect(source, "status.mbt").length(), 1)
+}
+
+///|
+async test "discover new and removed command files across packages" {
+  let root = @fs.tmpdir(prefix="openlepus-command-registry")
+  defer @fs.remove(root, recursive=true)
+  @fs.mkdir(root + "/ordinary")
+  @fs.mkdir(root + "/service")
+  @fs.write_text(
+    root + "/ordinary/uptime.mbt",
+    "#custom.command(name=\"uptime\", dir=\"bin\", kind=\"command\", summary=\"Show uptime\", profiles=[\"maintenance\"])\npub fn uptime() -> Unit { () }\n",
+  )
+  @fs.write_text(
+    root + "/service/dhcpd.mbt",
+    "#custom.command(name=\"dhcpd\", dir=\"sbin\", kind=\"service\", summary=\"Serve DHCP\", profiles=[\"maintenance\"])\npub fn dhcpd() -> Unit { () }\n",
+  )
+  let first = discover([root])
+  assert_eq(links(first, "maintenance"), ["/bin/uptime", "/sbin/dhcpd"])
+  @fs.remove(root + "/ordinary/uptime.mbt")
+  assert_eq(links(discover([root]), "maintenance"), ["/sbin/dhcpd"])
+}
+
+///|
+async test "discover from hidden checkout roots without scanning hidden children" {
+  let root = @fs.tmpdir(prefix="openlepus-hidden-checkout")
+  defer @fs.remove(root, recursive=true)
+  let checkout = root + "/.checkout"
+  @fs.mkdir(checkout + "/commands/.cache", recursive=true)
+  let source = "#custom.command(name=\"uptime\", dir=\"bin\", kind=\"command\", summary=\"Show uptime\", profiles=[\"maintenance\"])\npub fn uptime() -> Unit { () }\n"
+  @fs.write_text(checkout + "/commands/uptime.mbt", source)
+  @fs.write_text(checkout + "/commands/.cache/duplicate.mbt", source)
+  assert_eq(links(discover([checkout]), "maintenance"), ["/bin/uptime"])
+}
+
+///|
+async test "resolve command packages from module source roots" {
+  let root = @fs.tmpdir(prefix="openlepus-command-package")
+  defer @fs.remove(root, recursive=true)
+  @fs.mkdir(root + "/src/daemon", recursive=true)
+  @fs.write_text(
+    root + "/moon.mod",
+    "name = \"example/fixture\"\nversion = \"0.1.0\"\nsource = \"src\"\n",
+  )
+  @fs.write_text(root + "/src/daemon/moon.pkg", "")
+  @fs.write_text(
+    root + "/src/daemon/ntpd.mbt",
+    "#custom.command(name=\"ntpd\", dir=\"sbin\", kind=\"service\", summary=\"Observe time\", profiles=[\"production\"])\npub fn ntpd() -> Unit { () }\n",
+  )
+  let commands = discover([root + "/src"])
+  assert_eq(commands.length(), 1)
+  assert_eq(bind(commands[0]).pkg_path, "example/fixture/daemon")
+  @fs.remove(root + "/src/daemon/moon.pkg")
+  let rejected = try {
+    ignore(bind(commands[0]))
+    false
+  } catch {
+    _ => true
+  }
+  assert_true(rejected)
+}
+
+///|
+async test "check generated outputs without rewriting stale files" {
+  let root = @fs.tmpdir(prefix="openlepus-command-output")
+  defer @fs.remove(root, recursive=true)
+  let outputs = [("dispatch.mbt", "expected\n")]
+  emit(root, outputs, check=false)
+  emit(root, outputs, check=true)
+  @fs.write_text(root + "/dispatch.mbt", "stale\n")
+  let rejected = try {
+    emit(root, outputs, check=true)
+    false
+  } catch {
+    _ => true
+  }
+  assert_true(rejected)
+  assert_eq(@fs.read_text(root + "/dispatch.mbt"), "stale\n")
+  @fs.symlink(root + "/hardlinks.list", target=root + "/absent")
+  let link_rejected = try {
+    emit(root, [..outputs, ("hardlinks.list", "links\n")], check=false)
+    false
+  } catch {
+    _ => true
+  }
+  assert_true(link_rejected)
+  assert_eq(@fs.read_text(root + "/dispatch.mbt"), "stale\n")
+}
+
+///|
+async test "generated packages compile and enforce profile and service admission" {
+  let root = @fs.tmpdir(prefix="openlepus-command-compile")
+  defer @fs.remove(root, recursive=true)
+  @fs.mkdir(root + "/src/ordinary", recursive=true)
+  @fs.mkdir(root + "/src/daemon", recursive=true)
+  @fs.mkdir(root + "/src/registry", recursive=true)
+  @fs.write_text(
+    root + "/moon.mod",
+    "name = \"example/registry\"\nversion = \"0.1.0\"\nsource = \"src\"\n",
+  )
+  @fs.write_text(root + "/src/ordinary/moon.pkg", "")
+  @fs.write_text(
+    root + "/src/ordinary/shell.mbt",
+    "#custom.command(name=\"lsh\", dir=\"bin\", kind=\"command\", summary=\"Maintenance shell\", profiles=[\"maintenance\"], login=true)\npub fn shell(_args : Array[String]) -> Int32 { 7 }\n",
+  )
+  @fs.write_text(
+    root + "/src/daemon/moon.pkg",
+    "import { \"moonbitlang/core/async\" }\n",
+  )
+  @fs.write_text(
+    root + "/src/daemon/dhcpd.mbt",
+    "#custom.command(name=\"dhcpd\", dir=\"sbin\", kind=\"service\", summary=\"Serve DHCP\", profiles=[\"production\", \"maintenance\"])\npub async fn dhcpd(_args : Array[String]) -> Int32 { @async.sleep(1); 42 }\n",
+  )
+  let bindings = []
+  for command in discover([root + "/src/ordinary", root + "/src/daemon"]) {
+    bindings.push(bind(command))
+  }
+  for profile in ["production", "maintenance"] {
+    let dest = root + "/src/registry"
+    emit(dest, artifacts(bindings, profile), check=false)
+    let pkg = @fs.read_text(dest + "/moon.pkg")
+    @fs.write_text(
+      dest + "/moon.pkg",
+      pkg + "\nimport { \"moonbitlang/core/async\" } for \"wbtest\"\n",
+    )
+    let shell = if profile == "production" { "None" } else { "Some(7)" }
+    @fs.write_text(
+      dest + "/dispatch_wbtest.mbt",
+      "async test {\n" +
+      "  assert_eq(dispatch(\"-lsh\", [], (_, _) => true), \{shell})\n" +
+      "  assert_eq(dispatch(\"dhcpd\", [], (_, _) => false), Some(64))\n" +
+      "  assert_eq(dispatch(\"dhcpd\", [], (_, _) => true), Some(42))\n" +
+      "  assert_eq(dispatch(\"-dhcpd\", [], (_, _) => true), None)\n}\n",
+    )
+    @process.run(
+      "moon",
+      ["test", "src/registry", "--target", "native", "--deny-warn"],
+      cwd=root,
+    )
+    |> ignore
+  }
+}
+
+///|
+let usage : String = "Usage: command-registry generate|check PROFILE DEST SOURCE_ROOT...; or links|archive|imports|dispatch|help PROFILE SOURCE_ROOT..."
+
+///|
+async fn main {
+  match @env.args() {
+    [_, "--help"] => println(usage)
+    [_, "generate" | "check" as mode, profile, destination, .. roots] if !roots.is_empty() => {
+      let commands = discover(roots.to_owned())
+      let bindings = []
+      for command in commands {
+        bindings.push(bind(command))
+      }
+      emit(destination, artifacts(bindings, profile), check=mode == "check")
+    }
+    [
+      _,
+      "links"
+      | "archive"
+      | "imports"
+      | "help"
+      | "dispatch" as output,
+      profile,
+      .. roots,
+    ] if !roots.is_empty() => {
+      let catalog = discover(roots.to_owned())
+      let bindings = []
+      for command in catalog {
+        bindings.push(bind(command))
+      }
+      match output {
+        "archive" => println(archive_record(catalog, profile).trim().to_owned())
+        "links" =>
+          for path in links(catalog, profile) {
+            println(path)
+          }
+        "help" =>
+          for line in descriptions(catalog, profile) {
+            println(line)
+          }
+        _ => {
+          let (imports, code) = generate_dispatch(bindings, profile)
+          println(
+            (if output == "imports" { imports } else { code }).trim().to_owned(),
+          )
+        }
+      }
+    }
+    _ => fail(usage)
+  }
+}

@@ -480,6 +480,23 @@ fn archive(
 }
 
 ///|
+/// Replace only the shared executable record with the generated link record.
+fn native_board_manifest(manifest : String, generated : String) -> String raise {
+  let original = "file /sbin/lepus ${OPENLEPUS_BUILD_DIR}/aarch64/lepus 0755 0 0\n"
+  guard manifest.split(original).to_array().length() == 2 else {
+    fail("Native shell requires exactly one shared board executable")
+  }
+  guard generated.split("\n").to_array() is [record, ""] &&
+    record.split(" ").any(entry => entry == "/bin/lsh") &&
+    generated.has_prefix(
+      "file /sbin/lepus ${OPENLEPUS_BUILD_DIR}/aarch64/lepus 0755 0 0 ",
+    ) else {
+    fail("Invalid generated command manifest")
+  }
+  manifest.replace(old=original, new=generated)
+}
+
+///|
 async fn listing(
   path : String,
   first : String,
@@ -499,15 +516,15 @@ async fn listing(
           new="${WORK_DIR}/serial-passwd",
         )
       } else if native_shell && name == "board" {
-        guard manifest.contains(
-          "file /sbin/lepus ${OPENLEPUS_BUILD_DIR}/aarch64/lepus 0755 0 0\n",
-        ) else {
-          fail("Native shell requires the shared board executable")
-        }
-        manifest.replace(
-          old="file /sbin/lepus ${OPENLEPUS_BUILD_DIR}/aarch64/lepus 0755 0 0\n",
-          new="file /sbin/lepus ${OPENLEPUS_BUILD_DIR}/aarch64/lepus 0755 0 0 /bin/lsh\n",
-        )
+        let generated = @process.run(
+          "moon",
+          [
+            "run", "tools/command-registry.mbtx", "--target", "native", "--deny-warn",
+            "--", "archive", "maintenance", "apps", "services",
+          ],
+          stdout=Collect,
+        ).stdout_text()
+        native_board_manifest(manifest, generated)
       } else {
         manifest
       },
@@ -515,6 +532,48 @@ async fn listing(
   }
   list.write_string(extra)
   @fs.write_text(path, list.to_string(), permission=0o600)
+}
+
+///|
+test "native image rejects an invalid generated executable record" {
+  let original = "file /sbin/lepus ${OPENLEPUS_BUILD_DIR}/aarch64/lepus 0755 0 0\n"
+  let linked = "file /sbin/lepus ${OPENLEPUS_BUILD_DIR}/aarch64/lepus 0755 0 0 /bin/lsh\n"
+  assert_eq(native_board_manifest(original, linked), linked)
+  let missing = try {
+    ignore(native_board_manifest("", linked))
+    false
+  } catch {
+    _ => true
+  }
+  let duplicate = try {
+    ignore(native_board_manifest(original + original, linked))
+    false
+  } catch {
+    _ => true
+  }
+  let malformed = try {
+    ignore(native_board_manifest(original, "bad\n"))
+    false
+  } catch {
+    _ => true
+  }
+  let missing_link = try {
+    ignore(native_board_manifest(original, original))
+    false
+  } catch {
+    _ => true
+  }
+  let extra_line = try {
+    ignore(native_board_manifest(original, linked + "dir /tmp 0777 0 0\n"))
+    false
+  } catch {
+    _ => true
+  }
+  assert_true(missing)
+  assert_true(duplicate)
+  assert_true(malformed)
+  assert_true(missing_link)
+  assert_true(extra_line)
 }
 
 ///|

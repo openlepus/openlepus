@@ -45,6 +45,11 @@ test "completion and history remain session-local" {
 }
 
 ///|
+async test "shell command rejects arguments without opening a session" {
+  assert_eq(command(["--invalid"]), 2)
+}
+
+///|
 test "login context accepts only public observation variables" {
   assert_eq(parse_context("OPENLEPUS_ROLE=router\n").length(), 1)
   for

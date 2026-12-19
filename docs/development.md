@@ -157,10 +157,43 @@ For a host task with several steps, use a standalone `.mbtx` script and [Moonsh 
 | Task | Script | Operations |
 | --- | --- | --- |
 | Prepare dependencies and build ARM64 programs | [build.mbtx](../tools/build.mbtx) | `root`, `fetch`, `qemu`, `qemu bpi-r3`, `kernel`, `kernel bpi-r3`, `arm64`, `arm64 device`, `arm64 layouts`, `arm64 probe`, `arm64 ntp`, `board-check` |
+| Generate command metadata | [command-registry.mbtx](../tools/command-registry.mbtx) | `generate`, `check`, `links`, `archive`, `imports`, `dispatch`, `help` |
 | Build and test firmware | [firmware.mbtx](../tools/firmware.mbtx) | `loader`, `rescue`, `payload`, `http`, `dns` |
 | Prepare disposable guests and updates | [image.mbtx](../tools/image.mbtx) | `device`, `bpi-r3`, `lab`, `factory`, `update`, `identity`, `provision`, `sign` |
 | Run guests and tests | [run.mbtx](../tools/run.mbtx) | `demo`, `guest`, `wired`, `test`, `probe`, [`ntp`](testing.md#ntp-correction-and-independent-client), [`coverage`](#moonbit-coverage) |
 | Exercise LepusFS | [lepusfs.mbtx](../tools/lepusfs.mbtx) | `pack`, [`disk`](testing.md#lepusfs-disk-and-root-boot) |
+
+The command registry reads `#custom.command` attributes from public functions.
+It checks names, package ownership and image profiles, then emits deterministic
+dispatch code, imports, help data and hard-link records. The native maintenance
+image currently uses its `archive` output to install `/bin/lsh`; runtime dispatch
+still uses the existing shell and service admission paths. Other command and
+service entries are migrated separately.
+
+A command declaration supplies its name, `bin` or `sbin` directory, `command`
+or `service` kind, summary and enabled image profiles. An optional `login=true`
+also selects the login form with a leading `-`; it does not create another link.
+Handlers are public functions accepting `Array[String]` and returning `Int32`,
+either synchronously or asynchronously. Zero means success; the handler owns
+its other exit codes. Errors and cancellation propagate to the caller. Generated
+dispatch returns `None` for an unknown name and returns 64 when the caller's
+service admission check rejects a role, matching the existing service entry. The
+production caller must still implement and test that check; generated code does
+not authenticate a process. The [shell command](../services/shell/command.mbt)
+is the first declaration.
+
+```sh
+moon run tools/command-registry.mbtx --target native -- archive maintenance apps services
+```
+
+Regenerate the checked-in catalogs after changing a command declaration; use
+`check` in place of `generate` to verify that they are current without writing:
+
+```sh
+for profile in production development maintenance; do
+  moon run tools/command-registry.mbtx --target native -- generate "$profile" "apps/network/command_catalog/$profile" apps services
+done
+```
 
 Pass `--help` after `--` to see the subcommands. Select the same SDK in `MOON_HOME` and `PATH` for `build.mbtx -- arm64`. The [compiler driver](../tools/driver.mbtx) runs as a native executable.
 
@@ -203,7 +236,7 @@ done
 build_dir=$(moon run tools/build.mbtx -- root)
 moon check --target llvm,wasm-gc --deny-warn --target-dir "$build_dir"
 moon test apps/manager/internal/artifacts --release --deny-warn --target-dir "$build_dir"
-for tool in tools/{build,firmware,image,lepusfs,run}.mbtx; do
+for tool in tools/{build,command-registry,firmware,image,lepusfs,run}.mbtx; do
   moon test "$tool" --deny-warn
 done
 moon run tools/run.mbtx -- coverage
