@@ -130,8 +130,13 @@ test("BPI-R3 UART requires its own password and can recover the Web manager", {t
   assert.match(views, /destination=10\.42\.0\.0\/24/);
   router.send("/sbin/lepus ip link delete; echo READONLY-$?");
   await router.expect(/READONLY-64/, 10000);
-  router.send("/sbin/lepus ping 127.0.0.1; echo PING-$?; /sbin/lepus ping 127.0.0.999; echo BADPING-$?");
-  await router.expect([/Reply from 127\.0\.0\.1: \d+ ms/, /PING-0/, /Diagnostic unavailable:.*echo socket failed/, /BADPING-1/], 10000);
+  router.send("echo PING-BEGIN; cat /proc/sys/net/ipv4/ping_group_range; /sbin/lepus ping 127.0.0.1; echo PING-$?; /sbin/lepus ping 127.0.0.999; echo BADPING-$?; echo PING-END");
+  const [, ping] = await router.expect(/\nPING-BEGIN\r?\n([\s\S]*?)\nPING-END\r?\n/, 10000);
+  assert.match(ping, /(?:^|\n)0\s+0\r?\n/);
+  assert.match(ping, /Reply from 127\.0\.0\.1: \d+ ms/);
+  assert.match(ping, /PING-0/);
+  assert.match(ping, /Diagnostic unavailable:.*echo socket failed/);
+  assert.match(ping, /BADPING-1/);
   router.send("/sbin/lepus df /does-not-exist; echo FAILED-$?; /sbin/lepus free extra; echo INVALID-$?");
   await router.expect([/filesystem reading unavailable/, /FAILED-1/, /INVALID-64/], 10000);
   const mac = await hardwareGmac();
@@ -159,7 +164,7 @@ test("BPI-R3 UART requires its own password and can recover the Web manager", {t
   router.expectExit(pid);
   router.send("kill -TERM " + pid + "; kill -CONT " + pid);
   await router.expect(new RegExp("init: reaped pid=" + pid + " status="), 10000);
-  const replacement = await router.expect(/init: started pid=(\d+)/, 18000);
+  const replacement = await router.expect(/init: started pid=(\d+)\r?\n/, 18000);
   assert.notEqual(replacement[1], pid);
   await expectWeb(port, card, ca);
   const after = await servicePids(router);
