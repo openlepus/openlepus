@@ -18,4 +18,5 @@ supported_targets = "llvm"
 
 import {
   "moonbitlang/core/async",
+  "openlepus/services/linux",
 } for "wbtest"
