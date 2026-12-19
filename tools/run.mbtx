@@ -651,11 +651,96 @@ fn coverage(output : Coverage) -> Plan raise {
 }
 
 ///|
+fn ntp_fixture() -> Plan {
+  task("Verify NTP clock correction and independent client in ARM64 guest", () => {
+    let dir = @fs.tmpdir(prefix="openlepus-ntp")
+    defer @fs.remove(dir, recursive=true)
+    let list = dir + "/files"
+    @fs.write_text(
+      list,
+      (
+        #|dir /dev 0755 0 0
+        #|nod /dev/console 0600 0 0 c 5 1
+        #|dir /proc 0555 0 0
+        #|dir /bin 0755 0 0
+        #|dir /lib 0755 0 0
+        #|dir /run 0755 0 0
+        #|dir /usr 0755 0 0
+        #|dir /usr/sbin 0755 0 0
+        #|file /init ${NTP_BUILD}/aarch64/ntp/ntp-test 0755 0 0
+        #|file /usr/sbin/lepus-ntpd ${NTP_BUILD}/aarch64/lepus-ntpd 0755 0 0
+        #|file /bin/busybox ${NTP_BUILD}/lab/bin/busybox 0755 0 0
+        #|file /lib/ld-musl-aarch64.so.1 ${NTP_BUILD}/lab/lib/ld-musl-aarch64.so.1 0755 0 0
+        #|slink /lib/libc.musl-aarch64.so.1 ld-musl-aarch64.so.1 0777 0 0
+        #|
+      ),
+    )
+    let image = dir + "/boot.cpio"
+    ignore(
+      @process.run(
+        build_dir + "/kernel/out/usr/gen_init_cpio",
+        ["-t", "0", "-o", image, list],
+        extra_env=Map::from_array([("NTP_BUILD", build_dir)]),
+        accepted_exit_code=c => c == 0,
+      ),
+    )
+    let log = build_dir + "/ntp-test.log"
+    @fs.write_text(log, "", permission=0o600)
+    ignore(
+      @async.with_timeout(240000, () => {
+        @process.run(
+          build_dir + "/qemu/bin/qemu-system-aarch64",
+          [
+            "-machine",
+            "virt,accel=tcg",
+            "-cpu",
+            "cortex-a57",
+            "-m",
+            "256M",
+            "-nodefaults",
+            "-no-user-config",
+            "-display",
+            "none",
+            "-monitor",
+            "none",
+            "-serial",
+            "stdio",
+            "-device",
+            "virtio-rng-device",
+            "-nic",
+            "none",
+            "-no-reboot",
+            "-kernel",
+            build_dir + "/kernel/out/arch/arm64/boot/Image",
+            "-initrd",
+            image,
+            "-append",
+            "quiet console=ttyAMA0 rdinit=/init OPENLEPUS_ROLE=router OPENLEPUS_LAN=eth0 OPENLEPUS_WAN=eth1 OPENLEPUS_NTP_TEST=1",
+          ],
+          stdout=ToFile(log),
+          accepted_exit_code=c => c == 0,
+        )
+      }),
+    )
+    let output = @fs.read_text(log)
+    for line in output.split("\n") {
+      if line.contains("NTPTEST") {
+        println(line)
+      }
+    }
+    guard output.contains("NTPTEST PASS") && !output.contains("NTPTEST FAIL") else {
+      fail("NTP guest failed; inspect \{build_dir}/ntp-test.log")
+    }
+  })
+}
+
+///|
 let usage : String =
   #|Usage: moon run tools/run.mbtx -- [--preview|--mermaid|--dot] [--jobs N] COMMAND
   #|  demo | guest [port [MiB]] | wired [--device] [port]
   #|  test [--quick|--compare] | probe linux|rescue|direct|recovery
   #|  coverage [--ci|--upload]
+  #|  ntp
 
 ///|
 async fn pipeline(args : ArrayView[String], dir : String) -> Plan {
@@ -675,6 +760,7 @@ async fn pipeline(args : ArrayView[String], dir : String) -> Plan {
     ["test", "--quick"] => system_tests(dir, true, false)
     ["test", "--compare"] => system_tests(dir, false, true)
     ["probe", target] => suite(target)
+    ["ntp"] => ntp_fixture()
     ["coverage"] => coverage(Html(build_dir + "/coverage"))
     ["coverage", "--ci"] => coverage(Summary)
     ["coverage", "--upload"] => coverage(Upload)

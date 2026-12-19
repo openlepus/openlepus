@@ -408,6 +408,7 @@ enum Mode {
   Device
   Layouts
   Probe
+  Ntp
   LepusFSDisk
 }
 
@@ -605,6 +606,7 @@ fn arm64(
       return setup +
         test_program(cc, tc, "lepusfs", "init", build_dir + "/lepusfs-disk")
     Fixture => [("manager/fixture", "fixture", "router")]
+    Ntp => [("network/ntpd", "ntpd", "lepus-ntpd")]
     Guest | Device => {
       let wired = [
         ("init/device", "device", "device-init"),
@@ -635,6 +637,8 @@ fn arm64(
   let (out, extra) : (String, Plan) = if mode is Layouts {
     let dir = out + "/layouts"
     (dir, setup + test_program(cc, tc, "service-observer", "observer", dir))
+  } else if mode is Ntp {
+    (out, setup + test_program(cc, tc, "ntp", "ntp-test", out + "/ntp"))
   } else {
     let (label, flags) = if mode is (Guest | Device) {
       ("Build release dashboard", ["--release"])
@@ -911,7 +915,7 @@ let usage : String =
   #|  qemu bpi-r3                   Install the pinned BPI-R3 emulator release
   #|  kernel [--lepusfs-disk]
   #|  kernel bpi-r3                 Build the BPI-R3 Image and SD device tree
-  #|  arm64 [guest|device|layouts|probe|lepusfs-disk]
+  #|  arm64 [guest|device|layouts|probe|ntp|lepusfs-disk]
   #|  board-check                   Inspect device trees from the kernel sources
 
 ///|
@@ -953,6 +957,7 @@ async fn pipeline(
         ["device"] => Device
         ["layouts"] => Layouts
         ["probe"] => Probe
+        ["ntp"] => Ntp
         ["lepusfs-disk"] => LepusFSDisk
         _ => fail(usage)
       }
@@ -1288,6 +1293,26 @@ async test "the layout observer and compiler share setup and have separate prere
       view.find("Unpack Linux headers")[0],
     ),
   )
+}
+
+///|
+async test "NTP guest builds the real worker and an independent fixture without dashboard dependencies" {
+  let view = arm64(Ntp).inspect()
+  assert_true(
+    view.find("Strip ntp-test")[0].requires(view.find("Compile ntp-test")[0]),
+  )
+  assert_true(
+    view.find("Strip lepus-ntpd")[0].requires(view.find("Cross compile")[0]),
+  )
+  assert_true(
+    view.find("Compile ntp-test")[0].requires(
+      view.find("Install native drivers")[0],
+    ),
+  )
+  assert_false(
+    view.find("Compile ntp-test")[0].requires(view.find("Bundle Core")[0]),
+  )
+  assert_true(view.find("Build release dashboard").is_empty())
 }
 
 ///|

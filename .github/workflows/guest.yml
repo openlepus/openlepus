@@ -443,6 +443,11 @@ jobs:
             quick) moon run tools/run.mbtx -- test --quick ;;
             *) exit 1 ;;
           esac
+      - name: Verify NTP correction and independent BusyBox client in isolated ARM64 guest
+        if: matrix.suite == 'native' || matrix.suite == 'all'
+        run: |
+          moon run tools/build.mbtx -- arm64 ntp
+          moon run tools/run.mbtx -- ntp
       - name: Verify client leases, DNS transport and independent service recovery
         if: contains(fromJSON('["native","services","reference-dhcp","reference-dns","all"]'), matrix.suite)
         run: |
@@ -578,5 +583,13 @@ jobs:
         with:
           name: guest-serial-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ env.OPENLEPUS_BUILD_DIR }}/kernel/serial/guest-*.log
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Retain isolated NTP guest evidence
+        if: always() && (matrix.suite == 'native' || matrix.suite == 'all')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ntp-guest-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.OPENLEPUS_BUILD_DIR }}/ntp-test.log
           if-no-files-found: ignore
           retention-days: 7

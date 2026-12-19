@@ -20,7 +20,7 @@ test("the standalone wired device serves DHCP, local names and HTTPS", {timeout:
     assert(files.includes(path), path);
   }
   assert.deepEqual(files.filter(path => path.startsWith("usr/sbin/lepus-")).sort(),
-    ["usr/sbin/lepus-dhcpd", "usr/sbin/lepus-dnsd"]);
+    ["usr/sbin/lepus-dhcpd", "usr/sbin/lepus-dnsd", "usr/sbin/lepus-ntpd"]);
   assert(!files.some(path => /(^|\/)(dnsmasq|lab|observer|hostapd|nginx|admin\.conf|https-trace)$/.test(path)));
   const card = checkDeviceIdentity("device", input);
 

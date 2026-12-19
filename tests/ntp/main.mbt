@@ -1,0 +1,219 @@
+///|
+extern "C" fn guest_start() -> Int32 = "ntp_guest_start"
+
+///|
+extern "C" fn poweroff() -> Int32 = "ntp_guest_poweroff"
+
+///|
+#borrow(out)
+extern "C" fn clocks(out : FixedArray[Int64]) -> Int32 = "ntp_clock_sample"
+
+///|
+fn sample() -> (Int64, Int64) raise {
+  let out : FixedArray[Int64] = [0L, 0L, 0L]
+  for _ in 0..<100 {
+    guard clocks(out) == 0 else { fail("clock sample failed") }
+    if out[2] - out[0] <= 100000L {
+      return ((out[0] + out[2]) / 2L, out[1])
+    }
+  }
+  fail("clock sample uncertainty exceeds 100 us")
+}
+
+///|
+priv struct Reference {
+  boot_ns : Int64
+  utc_ns : Int64
+  mut shift_ns : Int64
+  mut requests : Int32
+}
+
+///|
+fn Reference::now(self : Reference) -> Int64 raise {
+  let (boot, _) = sample()
+  self.utc_ns + boot - self.boot_ns + self.shift_ns
+}
+
+///|
+fn Reference::residual(self : Reference) -> Int64 raise {
+  let (boot, utc) = sample()
+  self.utc_ns + boot - self.boot_ns + self.shift_ns - utc
+}
+
+///|
+async fn Reference::serve(self : Reference, server : @socket.UdpServer) -> Unit {
+  for ;; {
+    let (asked, peer) = server.recv(max_len=68)
+    let received = self.now()
+    self.requests += 1
+    server.send(response(asked, received, self.now()), peer)
+  }
+}
+
+///|
+async fn publish(revision : Int32, enabled : Bool) -> Unit {
+  let addresses = if enabled { "192.0.2.123@wan\n" } else { "" }
+  @fs.write_text(
+    "/run/wan.ntp.tmp",
+    "revision=fixture-\{revision}\n" + addresses,
+  )
+  @fs.rename("/run/wan.ntp.tmp", "/run/wan.ntp")
+}
+
+///|
+async fn query() -> (Bytes, Bytes, Int64, Int64)? {
+  let socket = @socket.UdpClient(@socket.Addr(@socket.IpAddr("10.42.0.1"), 123))
+  defer socket.close()
+  let (_, sent) = sample()
+  let asked = request(sent)
+  socket.send(asked)
+  match @async.with_timeout_opt(500, () => socket.recv(max_len=68)) {
+    Some(reply) => {
+      let (_, received) = sample()
+      Some((asked, reply, sent, received))
+    }
+    None => None
+  }
+}
+
+///|
+/// Observe the actual kernel clock against the independent monotonic anchor.
+/// Do not accept a quality flag or a successful setter call as convergence.
+async fn converge(reference : Reference, label : String) -> Unit {
+  let start = sample().0
+  let before = reference.residual()
+  assert_true(before.abs() >= 5000000L)
+  for ;; {
+    if query() is Some((asked, reply, t1, t4)) {
+      assert_eq(reply.length(), 48)
+      assert_eq(reply[0], 0x24)
+      assert_eq(reply[1], 3)
+      assert_eq(reply[24:32], asked[40:48])
+      assert_eq(read32(reply, 12), 0xc000027bU)
+      assert_true(read32(reply, 8) >= 16U && read32(reply, 8) <= 65536U)
+      assert_eq(reply[3], 0xf6) // advertised precision -10
+      assert_true(time_at(reply, 40) >= time_at(reply, 32))
+      let residual = reference.residual()
+      let offset = (time_at(reply, 32) - t1 + (time_at(reply, 40) - t4)) / 2L
+      let delay = t4 - t1 - (time_at(reply, 40) - time_at(reply, 32))
+      println(
+        "NTPTEST \{label} before_ns=\{before} after_ns=\{residual} client_offset_ns=\{offset} delay_ns=\{delay} upstream_requests=\{reference.requests}",
+      )
+      assert_true(residual.abs() <= 2000000L)
+      // Scheduling asymmetry is bounded by half the measured network RTT.
+      // Keep it separate from the direct RAW/realtime convergence check.
+      assert_true(delay >= 0L && delay <= 100000000L)
+      assert_true(offset.abs() <= delay / 2L + 1000000L)
+      return
+    }
+    guard sample().0 - start < 120000000000L else {
+      fail("\{label} failed to converge, residual_ns=\{reference.residual()}")
+    }
+    @async.sleep(1000)
+  }
+}
+
+///|
+async fn independent_client(group : @async.TaskGroup) -> Unit {
+  // BusyBox's independently implemented NTP client validates the reply.
+  // Watch mode keeps this process from becoming a second clock writer.
+  let client = @process.spawn(
+    group,
+    "/bin/busybox",
+    ["ntpd", "-w", "-p", "10.42.0.1"],
+    stdout=Collect,
+    stderr=DuplicateStdout,
+    no_wait=true,
+    cancel_handler=@process.hard_cancel(),
+  )
+  defer client.stdout.close()
+  @async.with_timeout(15000, () => {
+    for ;; {
+      guard client.stdout.text.read_line() is Some(line) else {
+        fail("BusyBox client exited before a valid reply")
+      }
+      println("NTPTEST busybox \{line}")
+      if line.contains("reply from 10.42.0.1:") && line.contains("strat:3") {
+        break
+      }
+    }
+  })
+  client.cancel()
+  ignore(client.wait())
+}
+
+///|
+async fn run() -> Unit {
+  guard guest_start() == 0 else { fail("requires disposable guest PID 1") }
+  assert_true(@fs.read_text("/proc/cmdline").contains("OPENLEPUS_NTP_TEST=1"))
+  for
+    args in [
+      ["ip", "link", "set", "lo", "up"],
+      ["ip", "addr", "add", "10.42.0.1/32", "dev", "lo"],
+      ["ip", "addr", "add", "192.0.2.123/32", "dev", "lo"],
+    ] {
+    ignore(@process.run("/bin/busybox", args, accepted_exit_code=c => c == 0))
+  }
+  let (boot, utc) = sample()
+  let reference : Reference = {
+    boot_ns: boot,
+    utc_ns: utc,
+    shift_ns: 8000000L,
+    requests: 0,
+  }
+  let upstream = @socket.UdpServer(
+    @socket.Addr(@socket.IpAddr("192.0.2.123"), 123),
+  )
+  defer upstream.close()
+  @async.with_task_group(group => {
+    group.spawn_bg(no_wait=true, () => reference.serve(upstream))
+    let worker = @process.spawn(
+      group,
+      "/usr/sbin/lepus-ntpd",
+      ["--pid-file=/run/ntp.pid", "10.42.0.1", "lan"],
+      stdout=Collect,
+      no_wait=true,
+      cancel_handler=@process.hard_cancel(),
+    )
+    defer worker.stdout.close()
+    assert_eq(worker.stdout.read_exactly(1), b"1")
+    assert_eq(query(), None)
+    println("NTPTEST unsynchronized client receives no reply")
+    publish(1, true)
+    converge(reference, "positive-slew")
+    independent_client(group)
+    reference.shift_ns -= 12000000L
+    publish(2, true)
+    converge(reference, "negative-slew")
+    independent_client(group)
+    publish(3, false)
+    assert_eq(query(), None)
+    println("NTPTEST revoked source stops LAN replies")
+    let before = reference.residual()
+    reference.shift_ns += 500000000L
+    let count = reference.requests
+    publish(4, true)
+    @async.with_timeout(5000, () => {
+      while reference.requests == count {
+        @async.sleep(100)
+      }
+    })
+    @async.sleep(300)
+    assert_eq(query(), None)
+    assert_true((reference.residual() - before - 500000000L).abs() < 2000000L)
+    println("NTPTEST large offset stays unsynchronized without a clock step")
+    worker.cancel()
+    ignore(worker.wait())
+  })
+}
+
+///|
+async fn main {
+  try {
+    run()
+    println("NTPTEST PASS")
+  } catch {
+    error => println("NTPTEST FAIL \{error}")
+  }
+  ignore(poweroff())
+}
