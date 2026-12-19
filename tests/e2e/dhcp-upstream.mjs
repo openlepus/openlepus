@@ -11,7 +11,7 @@ export async function upstreamDhcp(t, path, {echo = false} = {}) {
   let tail=Buffer.alloc(0);
   const peer={mac:Buffer.from("525400221101","hex")};
   const server=Buffer.from([192,0,2,2]), lease=Buffer.from([192,0,2,40]);
-  const status={acks:0, echoRequests:0, echoes:0, echoEnabled:echo};
+  const status={acks:0, echoRequests:0, echoes:0, echoEnabled:echo, dnsQueries:0};
   function checksum(data) {
     let sum=0;
     for(let i=0;i<data.length;i+=2) sum+=(data[i]<<8)|(data[i+1]??0);
@@ -50,6 +50,32 @@ export async function upstreamDhcp(t, path, {echo = false} = {}) {
       }
       if(f.readUInt16BE(12)!==0x800||f[23]!==17)continue;
       const u=f.subarray(14+(f[14]&15)*4);
+      if(echo && u.length >= 8 && u.readUInt16BE(2) === 53 && f.subarray(30,34).equals(server)) {
+        const length = u.readUInt16BE(4);
+        if (length < 8 || length > u.length) continue;
+        const query = u.subarray(8, length);
+        const question = Buffer.from("036c6162047465737400", "hex"); // lab.test.
+        if (query.length !== 12 + question.length + 4 ||
+            !query.subarray(12, 12 + question.length).equals(question) ||
+            query.readUInt16BE(query.length - 2) !== 1) continue;
+        const type = query.readUInt16BE(query.length - 4);
+        const address = type === 1 ? Buffer.from([192,0,2,77]) :
+          type === 28 ? Buffer.from("20010db8000000000000000000000077", "hex") : null;
+        if (!address) continue;
+        const reply = Buffer.from(query);
+        reply.writeUInt16BE(0x8180, 2);
+        reply.writeUInt16BE(1, 6);
+        const record = Buffer.alloc(12);
+        record.writeUInt16BE(0xc00c, 0);
+        record.writeUInt16BE(type, 2);
+        record.writeUInt16BE(1, 4);
+        record.writeUInt32BE(60, 6);
+        record.writeUInt16BE(address.length, 10);
+        status.dnsQueries++;
+        socket.write(datagram(Buffer.concat([reply, record, address]), peer, server,
+          f.subarray(6,12), f.subarray(26,30), 53, u.readUInt16BE(0)));
+        continue;
+      }
       if(u.readUInt16BE(0)!==68||u.readUInt16BE(2)!==67)continue;
       const b=u.subarray(8);assert(b.length>=240);
       const opts=new Map();

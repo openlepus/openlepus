@@ -155,6 +155,12 @@ test("BPI-R3 UART requires its own password and can recover the Web manager", {t
   t.diagnostic(state);
   assert.match(state, /inet 192\.0\.2\.40\/24/);
   assert.match(state, /default via 192\.0\.2\.2 dev wan/);
+  router.send("echo DNS-PEER-BEGIN; /sbin/lepus nslookup lab.test 192.0.2.2; echo DNS-PEER-$?; echo DNS-PEER-END");
+  const [, peerDns] = await router.expect(/\nDNS-PEER-BEGIN\r?\n([\s\S]*?)\nDNS-PEER-END\r?\n/, 15000);
+  assert.match(peerDns, /lab\.test A 192\.0\.2\.77/);
+  assert.match(peerDns, /lab\.test AAAA \[2001:db8::77\]/);
+  assert.match(peerDns, /DNS-PEER-0/);
+  assert.equal(router.upstream.dnsQueries, 2, "independent peer must answer A and AAAA queries");
   router.send("echo PEER-BEGIN; /sbin/lepus ping 192.0.2.2; echo PEER-$?; echo PEER-END");
   const [, peerPing] = await router.expect(/\nPEER-BEGIN\r?\n([\s\S]*?)\nPEER-END\r?\n/, 10000);
   assert.match(peerPing, /Reply from 192\.0\.2\.2: \d+ ms/);
