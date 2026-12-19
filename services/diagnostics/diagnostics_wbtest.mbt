@@ -48,3 +48,14 @@ test "terminal tables escape control characters and use a shared missing value" 
   assert_eq(optional_cell(None), "-")
   assert_eq(optional_cell(Some("ready")), "ready")
 }
+
+///|
+test "network views are read-only and reject extra parameters" {
+  for kind in ["link", "addr", "route", "neigh"] {
+    assert_true(select(["lepus", "ip", kind], _ => None) is Some(Network(_)))
+    assert_true(select(["lepus", "ip", kind, "delete"], _ => None) is None)
+    assert_true(select(["lepus", "ip", kind], _ => Some("callback")) is None)
+  }
+  assert_true(select(["lepus", "ip", "write"], _ => None) is None)
+  assert_eq(safe(Some("bad\u001bname")), "bad?name")
+}

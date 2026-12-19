@@ -13,6 +13,7 @@ pub(all) enum Diagnostic {
   ServiceStatus
   Logs
   Sockets
+  Network(String)
 }
 
 ///|
@@ -31,6 +32,9 @@ pub fn select(args : Array[String], get : (String) -> String?) -> Diagnostic? {
   if args is [_, "cat" | "tail" as op, path] {
     guard diagnostic_path(path) else { return None }
     return Some(Files(op, path))
+  }
+  if args is [_, "ip", "link" | "addr" | "route" | "neigh" as kind] {
+    return Some(Network(kind))
   }
   if args is [_, "df", path] {
     guard valid_disk_path(path) else { return None }
@@ -65,7 +69,7 @@ pub async fn run(command : Diagnostic) -> Unit {
   match command {
     Help =>
       println(
-        "Usage: lepus help|status|uptime|free|ps|version|dmesg|df [path]|ls [/proc]|cat path|tail path|service status|logs|ss",
+        "Usage: lepus help|status|uptime|free|ps|version|dmesg|df [path]|ls [/proc]|cat path|tail path|service status|logs|ss|ip",
       )
     Processes => processes()
     Version => println("OpenLepus development (services 0.1.0)")
@@ -75,6 +79,7 @@ pub async fn run(command : Diagnostic) -> Unit {
     ServiceStatus => service_status()
     Logs => logs()
     Sockets => socket_status()
+    Network(kind) => network(kind)
     Uptime => println("Uptime: \{@metrics.uptime_seconds()} s")
     Status | Free => {
       let sample = @metrics.collect()

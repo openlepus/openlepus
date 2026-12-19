@@ -41,6 +41,7 @@ pub(all) enum Diagnostic {
   ServiceStatus
   Logs
   Sockets
+  Network(String)
 }
 
 pub(all) struct FilesystemSpace {
