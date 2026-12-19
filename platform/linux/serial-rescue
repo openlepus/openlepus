@@ -1,0 +1,2 @@
+#!/bin/busybox sh
+exec /bin/busybox getty -L -w 115200 ttyS0 vt100

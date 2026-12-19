@@ -282,6 +282,9 @@ jobs:
           moon run tools/image.mbtx -- device --hardware
           moon run tools/image.mbtx -- bpi-r3 --hardware "$macs"
           OPENLEPUS_BPI_R3_TARGET=hardware node --test --test-concurrency=1 tests/e2e/{bpi-r3,bpi-r3-lan}.test.mjs
+          moon run tools/image.mbtx -- device --hardware --serial-rescue
+          moon run tools/image.mbtx -- bpi-r3 --hardware "$macs" --serial-rescue
+          node --test tests/e2e/bpi-r3-serial.test.mjs
       - name: Exercise same-card BPI-R3 Rescue fallback
         run: |
           moon run tools/firmware.mbtx -- rescue --efi-only
