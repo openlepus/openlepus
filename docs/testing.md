@@ -65,7 +65,7 @@ node --test --test-concurrency=1 tests/e2e/{bpi-r3,bpi-r3-lan}.test.mjs
 
 The kernel build applies the Linux 6.18.67 BPI-R3 SD overlay to its base tree. The image tool supplies fixed lab MAC addresses for the two GMACs, WAN and LAN0. It verifies the [OpenWrt 25.12.6 SD download](../platform/boards/bpi-r3/firmware.sha256) and copies only BL2 and the BL31/U-Boot firmware package. The 4 GiB sparse card retains the first seven partition descriptors. Its production partition holds the OpenLepus kernel, compressed initramfs and DTB, with an additional 32 MiB ext4 state partition at `mmcblk0p8`. The recovery and installer partitions are empty.
 
-The [test driver](../tests/e2e/bpi-r3.mjs) boots a private copy of `bpi-r3/disk/sd.img` with four CPUs and 2 GiB RAM. The card carries two CRC-protected copies of the U-Boot environment in partition 2. Its default menu entry reads the three payloads from SD and runs `booti` automatically. The driver only observes serial output and never sends commands. Expected milestones include `init: ready pid=1` and `routing ready wan=wan lan=lan0`. The tests use private Unix sockets and loopback HTTPS.
+The [test driver](../tests/e2e/bpi-r3.mjs) boots a private copy of `bpi-r3/disk/sd.img` with four CPUs and 2 GiB RAM. The card carries two CRC-protected copies of the U-Boot environment in partition 2. Its default menu entry reads the three payloads from SD and runs `booti` automatically. Ordinary card tests only observe serial output. Expected milestones include single-stage watchdog activation, `init: ready pid=1` and `routing ready wan=wan lan=lan0`. The tests use private Unix sockets and loopback HTTPS.
 
 The SD device tree maps switch ports 0–4 to WAN and LAN0–LAN3. The LAN test attaches all five ports, rejects unconnected QEMU backends and checks that LAN1–LAN3 accept separate connections. It verifies Linux services and routing only through WAN and LAN0. Forwarding through LAN1–LAN3 and between LAN ports under Linux remains unverified.
 
@@ -95,6 +95,21 @@ The healthy control must boot Linux and serve its matching dashboard. The fault 
 The pinned SD U-Boot does not expose EFI RNG to this payload. The native entropy adapter reports failure to callers rather than terminating the application. The pinned core's ordinary hash-table initialization handles that failure; `env.rand` returns `None` when secure bytes are unavailable. No entropy bytes or successful RNG result are fabricated. Features requiring secure randomness must reject unavailability or provide a validated entropy source.
 
 The BPI-R3 CI job runs both controls alongside the usual Linux and hardware-provisioning checks, reusing the pinned emulator and existing kernel/userspace caches. To run only the BPI-R3 suites, manually dispatch **ARM64 system** with `bpi_r3_rescue=true` and `https_boots=0`; the unrelated virt guest matrix is omitted. H1 physical Linux boot remains independent; H2 physical Rescue and SD repair writes are unverified.
+### BPI-R3 watchdog recovery
+
+After preparing the emulator, kernel and ARM64 device programs above, run the [watchdog test](../tests/e2e/bpi-r3-watchdog.test.mjs) with `OPENLEPUS_BPI_R3_TARGET` unset.
+
+```sh
+moon run tools/image.mbtx -- device --watchdog
+moon run tools/image.mbtx -- bpi-r3 --watchdog
+node --test tests/e2e/bpi-r3-watchdog.test.mjs
+```
+
+The private `device-watchdog/boot.cpio` and `bpi-r3/watchdog-disk/sd.img` contain a [fault fixture](../apps/init/watchdog/). Never write this card to physical media. The normal and hardware images use a separate init executable without the fixture. All three use the same [PID 1 watchdog policy](service-management.md#bpi-r3-watchdog).
+
+The fixture supplies progress from a separate process that reports its monotonic timestamp every 500 ms. The test stops that process with `SIGSTOP`, then blocks PID 1 itself on the next boot. Only this test enables automatic reboot and sends fault commands. It checks the MT7986 TOPRGU mode, timeout and hardware reset status (bit 31) through read-only QMP queries. A software reset, pretimeout event or unsolicited boot fails the test.
+
+One emulator process must boot the same private SD three times. After each fault the LAN client looks up its saved name before requesting its address again and checks the DHCP ACK. Idle periods longer than the hardware timeout before injection and after recovery check for false resets with the WAN disconnected.
 
 ## LepusFS disk and root boot
 

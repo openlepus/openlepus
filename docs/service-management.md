@@ -11,6 +11,15 @@ These standalone builds run `/init` as PID 1 and `/network` as the controller. T
 [Pre-boot Web Rescue](architecture.md#service-targets) owns its own event pump. It can use a portable service core with explicit time, state and transport capabilities even if Linux cannot boot. Keep process roles, Unix sockets, child retry policy and the dashboard out of that build. A Linux recovery slot follows the Linux rules.
 
 Both [BPI-R3 hardware variants](bpi-r3-hardware.md) use an independent [board init](../apps/init/board/main.mbt) and one [service executable](../apps/network/providers/main.mbt). The read-only selector must be `single`. PID 1 rejects provider overrides and selects the native services. It starts `/sbin/lepus network` and `/sbin/lepus manager` with `NoNewPrivs`. The controller owns the four worker processes (`httpd`, `dhcpd`, `dnsd` and `ntpd`). A manager restart preserves all five other PIDs.
+## BPI-R3 watchdog
+
+The direct [device init](../apps/init/device/) and [hardware board init](../apps/init/board/) checks the first device-tree compatible string after mounting the kernel filesystems. On `bananapi,bpi-r3`, PID 1 opens `/dev/watchdog0` before starting either child. The [Linux adapter](../apps/init/linux.c) verifies `mtk-wdt`, disables the pretimeout interrupt and checks the actual 30-second timeout and zero pretimeout. The MT7986 supports 2–31 seconds per hardware period. The descriptor is close-on-exec. There is no extra watchdog daemon, feeder thread or dependency on WAN, DNS or a browser.
+
+The [supervision loop](../apps/init/main.mbt) reaps children, attempts due restarts and checks stop deadlines before the [watchdog](../apps/init/watchdog.mbt) can feed. It checks progress every five seconds on the monotonic clock. The wait ends at the earliest child or watchdog deadline. A completed pass can feed even while a child is backing off. A progress sample ten seconds old or older suppresses the feed until a fresh sample arrives. A blocked PID 1 cannot feed at all. Thirty seconds after the last successful feed the timer can reset the board. This protects system supervision. Each worker still needs its own health checks and local recovery.
+
+The SD boot path starts protection in Linux userspace, without a bootloader descriptor handoff. A missing device leaves ordinary supervision running with a diagnostic. Opening can already start the countdown, so a configuration failure first attempts to disarm the timer. If disarming fails, PID 1 retains the descriptor and attempts a keepalive every second under the same progress rule. A failed keepalive is reported and retried at the next deadline. The descriptor stays open through filesystem sync. The Linux MTK driver stops the timer on orderly reboot or poweroff.
+
+The [fault-injection regression](testing.md#bpi-r3-watchdog-recovery) verifies this path in the emulator. Physical reset behavior, repeated boot failures, slow storage and interrupted updates remain part of [board qualification](https://github.com/openlepus/openlepus/issues/183).
 
 ## Shared service executable with real LAN DHCP
 

@@ -119,7 +119,7 @@ The preparation job restores or builds the kernel, shared programs and pages onc
 | Suite | Responsibility |
 | --- | --- |
 | `network` | Guest restarts, wired and radio management, network trials and [startup measurements](testing.md#router-startup) |
-| `bpi-r3` | Boot a microSD image and verify offline management and wired services in the [MT7986 system emulator](testing.md#install-the-bpi-r3-emulator) |
+| `bpi-r3` | Boot a microSD image and verify offline management, wired services and [watchdog recovery](testing.md#bpi-r3-watchdog-recovery) in the [MT7986 system emulator](testing.md#install-the-bpi-r3-emulator) |
 | `native` | Boot the standalone wired image without dnsmasq. Exercise both OpenLepus services together in the LAN lab, including address reservations, trial rollback and recovery. |
 | `services`, `reference-dhcp`, `reference-dns` | Run the [isolated comparisons](testing.md#compare-lan-roles) with combined or split dnsmasq, then with one OpenLepus worker at a time. Each guest starts fresh. |
 | `layouts`, `supervision` | Build the [Linux launch controls](testing.md#compare-linux-service-layouts) and compare process isolation, trial rollback and WAN callbacks with combined dnsmasq |

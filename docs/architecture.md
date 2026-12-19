@@ -85,7 +85,7 @@ The [six test layouts](../tests/service-layouts/README.md#role-matrix) vary pack
 
 | Component | Responsibility |
 | --- | --- |
-| [Init](../apps/init/) | Mount kernel filesystems, supervise the dashboard and network processes independently and enforce the system trial deadline on installed images. Only development builds handle serial commands. |
+| [Init](../apps/init/) | Mount kernel filesystems, supervise the dashboard and network processes independently, feed the [BPI-R3 watchdog](service-management.md#bpi-r3-watchdog) and enforce the system trial deadline on installed images. Only development builds handle serial commands. |
 | [Network controller](../apps/network/) | Own interfaces, forwarding, daemon configuration and persistent network settings. The lab executable also supports upstream and client roles. |
 | [DHCPv4 server](../apps/daemons/dhcpd/) and [DNS forwarder](../apps/daemons/dnsd/) | Run as separate Linux workers under the network controller. DHCP persists LAN leases. DNS serves local names and forwards external queries to the configured upstream. |
 | [HTTPS worker](../apps/daemons/httpd/) | Terminate TLS on the wired LAN, authenticate the user and stream HTTP and WebSocket traffic to the local manager. |

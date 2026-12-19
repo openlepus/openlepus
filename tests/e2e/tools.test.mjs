@@ -106,6 +106,7 @@ test("build plans preserve paths and stop at a corrupt EFI cache entry", t => {
     ["build", "arm64", "guest"], ["run", "probe", "rescue"], ["run", "test", "--compare"],
     ["build", "qemu"], ["build", "qemu", "bpi-r3"], ["build", "kernel", "bpi-r3"],
     ["build", "arm64", "device"], ["build", "arm64", "probe"], ["image", "device"], ["image", "bpi-r3"],
+    ["image", "device", "--watchdog"], ["image", "bpi-r3", "--watchdog"],
     ["image", "factory", "--direct"], ["firmware", "rescue", "--direct"],
     ["build", "board-check"], ["run", "coverage", "--ci"], ["lepusfs", "disk"],
     ["lepusfs", "pack", "tests/lepusfs", root + "/preview.img"],
@@ -130,6 +131,8 @@ test("build plans preserve paths and stop at a corrupt EFI cache entry", t => {
     assert.match(dot.stdout, /^digraph /);
     assert(!dot.stdout.includes("openlepus build"));
   }
+  assert.notEqual(run("image", "--preview", "device", "--watchdog", "--hardware").status, 0);
+  assert.notEqual(run("image", "--preview", "bpi-r3", "--watchdog", "--hardware", "macs").status, 0);
   const missingImage = run("lepusfs", "pack", "tests/lepusfs");
   assert.notEqual(missingImage.status, 0);
   assert.match(missingImage.stderr, /Usage: moon run tools\/lepusfs\.mbtx/);

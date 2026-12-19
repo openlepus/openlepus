@@ -2,10 +2,12 @@
 #include <moonbit.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/watchdog.h>
 #include <net/if.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
+#include <string.h>
 #include <sys/ioctl.h>
 #include <sys/prctl.h>
 #include <sys/reboot.h>
@@ -117,4 +119,42 @@ int openlepus_open_readonly(const char *path) {
 
 int openlepus_power(int restart) {
   return reboot(restart ? RB_AUTOBOOT : RB_POWER_OFF);
+}
+
+int openlepus_watchdog_ping(int fd) {
+  int unused = 0;
+  return ioctl(fd, WDIOC_KEEPALIVE, &unused) < 0 ? errno : 0;
+}
+
+static int configure_watchdog(int fd, int seconds) {
+  struct watchdog_info info = {0};
+  if (ioctl(fd, WDIOC_GETSUPPORT, &info) < 0) return errno;
+  if (memcmp(info.identity, "mtk-wdt", sizeof("mtk-wdt"))) return ENODEV;
+  // With a bark IRQ the MediaTek driver starts in dual-stage mode.
+  int pre = 0, actual = seconds;
+  if ((info.options & WDIOF_PRETIMEOUT) &&
+      ioctl(fd, WDIOC_SETPRETIMEOUT, &pre) < 0) return errno;
+  if (ioctl(fd, WDIOC_SETTIMEOUT, &actual) < 0 ||
+      ioctl(fd, WDIOC_GETTIMEOUT, &actual) < 0 ||
+      ioctl(fd, WDIOC_GETPRETIMEOUT, &pre) < 0) return errno;
+  if (actual != seconds || pre != 0) return ERANGE;
+  return openlepus_watchdog_ping(fd);
+}
+
+int openlepus_watchdog_open(int seconds, int *owner) {
+  *owner = -1;
+  int fd = open("/dev/watchdog0", O_WRONLY | O_CLOEXEC);
+  if (fd < 0) return errno;
+  int err = configure_watchdog(fd, seconds);
+  if (err) {
+    // Opening starts the timer. An ordinary close can leave it running.
+    int disable = WDIOS_DISABLECARD;
+    if (ioctl(fd, WDIOC_SETOPTIONS, &disable) == 0) {
+      close(fd);
+      return err;
+    }
+    // Never abandon a possibly live timer when disarming failed.
+  }
+  *owner = fd;
+  return err;
 }

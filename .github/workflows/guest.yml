@@ -144,6 +144,7 @@ jobs:
           path: &userspace-path |
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/init
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/device-init
+            ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/watchdog-init
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/board-init
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/lepus
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/guest
@@ -289,6 +290,11 @@ jobs:
           moon run tools/image.mbtx -- device --hardware --serial-rescue
           moon run tools/image.mbtx -- bpi-r3 --hardware "$macs" --serial-rescue
           node --test tests/e2e/bpi-r3-serial.test.mjs
+      - name: Verify hardware watchdog faults on disposable media
+        run: |
+          moon run tools/image.mbtx -- device --watchdog
+          moon run tools/image.mbtx -- bpi-r3 --watchdog
+          node --test tests/e2e/bpi-r3-watchdog.test.mjs
       - name: Exercise same-card BPI-R3 Rescue fallback
         run: |
           moon run tools/firmware.mbtx -- rescue --efi-only

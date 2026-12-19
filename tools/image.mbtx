@@ -590,13 +590,21 @@ fn device_pipeline(
   work : String,
   manifest : Array[String],
   gen~ : String = build + "/kernel/out/usr/gen_init_cpio",
+  watchdog~ : Bool = false,
   hardware~ : Bool = false,
   serial_rescue~ : Bool = false,
 ) -> (Plan, Array[String]) raise {
+  guard !watchdog || (!hardware && !serial_rescue) else {
+    fail("watchdog fixture must be isolated")
+  }
   let wired = work + "/wired"
   let list = work + "/device.list"
   let image = wired + "/boot.cpio"
-  let name = device_name(hardware, serial_rescue)
+  let name = if watchdog {
+    "device-watchdog"
+  } else {
+    device_name(hardware, serial_rescue)
+  }
   let unpack = packages(
     build,
     work,
@@ -628,6 +636,15 @@ fn device_pipeline(
         },
         serial_rescue~,
       )
+      if watchdog {
+        @fs.write_text(
+          list,
+          @fs.read_text(list).replace(
+            old="/aarch64/device-init",
+            new="/aarch64/watchdog-init",
+          ),
+        )
+      }
     })
   let pack = (unpack & files) + archive(build, work, list, image, gen~)
   let finish = task("Restrict device image", () => {
@@ -1029,8 +1046,11 @@ fn r3_disk_names(
   hardware : Bool,
   serial_rescue : Bool,
   rescue : Bool,
+  watchdog~ : Bool = false,
 ) -> (String, String) {
-  if rescue {
+  if watchdog {
+    ("watchdog-disk", ".openlepus-bpi-r3-watchdog")
+  } else if rescue {
     ("rescue-disk", ".openlepus-bpi-r3-rescue")
   } else if serial_rescue {
     ("hardware-rescue-disk", ".openlepus-bpi-r3-hardware-rescue")
@@ -1046,12 +1066,18 @@ fn r3_disk(
   work : String,
   kernel : String,
   hardware~ : Bool = false,
+  watchdog~ : Bool = false,
   rescue~ : Bool = false,
   serial_rescue~ : Bool = false,
   macs~ : Array[String]? = None,
 ) -> async () -> Unit {
   () => {
-    let (name, marker) = r3_disk_names(hardware, serial_rescue, rescue)
+    let (name, marker) = r3_disk_names(
+      hardware,
+      serial_rescue,
+      rescue,
+      watchdog~,
+    )
     let dest = work + "/" + name
     @fs.mkdir(dest, permission=0o700)
     let image = dest + "/sd.img"
@@ -1153,10 +1179,11 @@ fn r3_disk(
 async fn check_r3_disk(
   board : String,
   hardware~ : Bool = false,
+  watchdog~ : Bool = false,
   rescue~ : Bool = false,
   serial_rescue~ : Bool = false,
 ) -> Unit {
-  let (name, marker) = r3_disk_names(hardware, serial_rescue, rescue)
+  let (name, marker) = r3_disk_names(hardware, serial_rescue, rescue, watchdog~)
   if !@fs.readdir(board).contains(name) {
     return
   }
@@ -1185,6 +1212,7 @@ fn r3_pipeline(
   hardware~ : Array[String]? = None,
   rescue~ : Bool = false,
   serial_rescue~ : Bool = false,
+  watchdog~ : Bool = false,
 ) -> (Plan, Array[String]) raise {
   guard !rescue || hardware is None else {
     fail("Rescue SD is an isolated emulator experiment")
@@ -1194,9 +1222,16 @@ fn r3_pipeline(
   let kernel = tree + "/Image"
   let dtb = tree + "/dts/mediatek/mt7986a-bananapi-bpi-r3-sd.dtb"
   let physical = hardware is Some(_)
+  guard !watchdog || (!physical && !rescue && !serial_rescue) else {
+    fail("watchdog fixture must be isolated")
+  }
   let archive = build +
     "/" +
-    device_name(physical, serial_rescue) +
+    (if watchdog {
+      "device-watchdog"
+    } else {
+      device_name(physical, serial_rescue)
+    }) +
     "/boot.cpio"
   let cache = board + "/firmware"
   let release = "25.12.6"
@@ -1307,6 +1342,7 @@ fn r3_pipeline(
       work,
       kernel,
       hardware=physical,
+      watchdog~,
       rescue~,
       serial_rescue~,
       macs=hardware.map(r3_hardware_macs),
@@ -1320,9 +1356,9 @@ fn r3_pipeline(
     prepare
   }
   let check = task("Check previous BPI-R3 disk", () => {
-    check_r3_disk(board, hardware=physical, rescue~, serial_rescue~)
+    check_r3_disk(board, hardware=physical, rescue~, serial_rescue~, watchdog~)
   })
-  let (disk, _) = r3_disk_names(physical, serial_rescue, rescue)
+  let (disk, _) = r3_disk_names(physical, serial_rescue, rescue, watchdog~)
   (inputs + prepare + assemble + check, [disk])
 }
 
@@ -1356,7 +1392,7 @@ fn r3_hardware_macs(lines : Array[String]) -> Array[String] raise {
 ///|
 let usage : String =
   #|Usage: moon run tools/image.mbtx -- [--preview|--mermaid|--dot] [--jobs N] COMMAND
-  #|  lab | device [--hardware [--serial-rescue]] | bpi-r3 [--hardware MAC_FILE [--serial-rescue]|--rescue]
+  #|  lab | device [--hardware [--serial-rescue]|--watchdog] | bpi-r3 [--hardware MAC_FILE [--serial-rescue]|--rescue|--watchdog]
   #|  factory --direct|--efi | update VERSION --direct|--efi [--pad-test]
   #|  identity PATH U-Boot|EFI|Lab|Wired | provision SOURCE OUTPUT
   #|  sign KERNEL ARCHIVE VERSION OUTPUT WORK --direct|--efi
@@ -1439,6 +1475,7 @@ async fn main {
     }
     ["bpi-r3"]
     | ["bpi-r3", "--rescue"]
+    | ["bpi-r3", "--watchdog"]
     | ["bpi-r3", "--hardware", _]
     | ["bpi-r3", "--hardware", _, "--serial-rescue"] => {
       let lines = @fs.read_lines("platform/boards/bpi-r3/firmware.sha256")
@@ -1452,21 +1489,34 @@ async fn main {
           Some(r3_hardware_macs(@fs.read_lines(path)))
         _ => None
       }
+      let watchdog = args is ["bpi-r3", "--watchdog"]
       let rescue = args is ["bpi-r3", "--rescue"]
       let serial_rescue = args is ["bpi-r3", "--hardware", _, "--serial-rescue"]
       staged(mode, board, work => {
-        r3_pipeline(build, work, lines, hardware~, rescue~, serial_rescue~)
+        r3_pipeline(
+          build,
+          work,
+          lines,
+          hardware~,
+          rescue~,
+          serial_rescue~,
+          watchdog~,
+        )
       })
     }
     ["lab" | "device" as target, .. options] => {
       guard options.is_empty() ||
         (
           target == "device" &&
-          options is (["--hardware"] | ["--hardware", "--serial-rescue"])
+          options
+          is (["--hardware"]
+          | ["--hardware", "--serial-rescue"]
+          | ["--watchdog"])
         ) else {
         fail("Expected lab or device [--hardware [--serial-rescue]]")
       }
-      let hardware = !options.is_empty()
+      let watchdog = options is ["--watchdog"]
+      let hardware = !options.is_empty() && !watchdog
       let serial_rescue = options is ["--hardware", "--serial-rescue"]
       let lines = @fs.read_lines("platform/linux/lab.sha256")
       let build = root(Some(""))
@@ -1475,7 +1525,15 @@ async fn main {
         let board = build + "/bpi-r3" + tool
         let gen = if @fs.exists(board) { board } else { build + tool }
         staged(mode, build, work => {
-          device_pipeline(build, work, lines, gen~, hardware~, serial_rescue~)
+          device_pipeline(
+            build,
+            work,
+            lines,
+            gen~,
+            hardware~,
+            serial_rescue~,
+            watchdog~,
+          )
         })
       } else {
         staged(mode, build, work => lab_pipeline(build, work, lines))
@@ -1833,4 +1891,36 @@ async test "hardware SD assembly is separate and waits for every provisioned add
   check_r3_disk(dir, hardware=true)
   @fs.write_text(dir + "/hardware-disk/unrelated", "retain")
   ignore(@test.expect_error_async(() => check_r3_disk(dir, hardware=true)))
+}
+
+///|
+async test "watchdog staging cannot replace another SD variant" {
+  let lines = [
+    "digest  openwrt-25.12.6-mediatek-filogic-bananapi_bpi-r3-sdcard.img.gz",
+  ]
+  let (_, outputs) = r3_pipeline("build", "stage", lines, watchdog=true)
+  assert_eq(outputs, ["watchdog-disk"])
+  let (_, archives) = device_pipeline(
+    "build",
+    "stage",
+    ["digest  a.apk"],
+    watchdog=true,
+  )
+  assert_eq(archives, ["device-watchdog"])
+  ignore(
+    @test.expect_error(() => {
+      ignore(r3_pipeline("build", "stage", lines, watchdog=true, rescue=true))
+    }),
+  )
+  let dir = @fs.tmpdir(prefix="watchdog-isolation")
+  defer @fs.remove(dir, recursive=true)
+  @fs.mkdir(dir + "/watchdog-disk")
+  @fs.write_text(dir + "/watchdog-disk/sd.img", "test")
+  @fs.write_text(dir + "/watchdog-disk/.openlepus-bpi-r3", "1\n")
+  ignore(@test.expect_error_async(() => check_r3_disk(dir, watchdog=true)))
+  @fs.rename(
+    dir + "/watchdog-disk/.openlepus-bpi-r3",
+    dir + "/watchdog-disk/.openlepus-bpi-r3-watchdog",
+  )
+  check_r3_disk(dir, watchdog=true)
 }
