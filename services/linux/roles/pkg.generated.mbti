@@ -18,6 +18,8 @@ pub fn enter(Array[Role]) -> Entry
 
 pub fn enter_httpd() -> (String, () -> Unit raise)
 
+pub fn enter_named(Role) -> Unit
+
 pub fn enter_provider(Array[Role]) -> Entry
 
 pub fn httpd_executable() -> String raise
@@ -65,6 +67,7 @@ pub(all) enum Layout {
   SeparateInit
   FamilyInit
   SingleInit
+  Board
 }
 pub fn Layout::direct_workers(Self) -> Bool
 pub fn Layout::read() -> Self?

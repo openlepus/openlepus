@@ -19,6 +19,7 @@ test "name authorization matches the active pool, provider, wired link and multi
   for
     command in [
       "/sbin/lepus\u0000dhcpd\u0000" + lease_args,
+      "/sbin/dhcpd\u0000" + lease_args,
       "/usr/sbin/lepus-dhcpd\u0000" + lease_args,
       dnsmasq_args,
     ] {

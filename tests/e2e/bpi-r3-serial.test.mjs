@@ -35,7 +35,10 @@ async function servicePids(router) {
   router.send("echo BEGIN; ps -o pid,ppid,args; echo END");
   const [, table] = await router.expect(/\nBEGIN\r?\n([\s\S]*?)\nEND\r?\n/, 10000);
   const roles = {};
-  for (const [, pid, parent, role] of table.matchAll(/^\s*(\d+)\s+(\d+)\s+\/sbin\/lepus (\w+)\b/gm)) {
+  for (const [, pid, parent, role, rest] of table.matchAll(/^\s*(\d+)\s+(\d+)\s+\/sbin\/(dhcpd|dnsd|httpd|manager|network|ntpd)\b([^\r\n]*)/gm)) {
+    // The short-lived WAN callback shares the network hard link but carries
+    // an event argument. It is not the supervised controller.
+    if ((role === "network" || role === "manager") && rest.trim()) continue;
     assert(!roles[role], "duplicate " + role);
     roles[role] = {pid, parent};
   }
@@ -149,7 +152,7 @@ test("BPI-R3 UART requires its own password and can recover the Web manager", {t
   router.send("echo MAC-$(cat /sys/class/net/eth0/address)-END");
   await router.expect(new RegExp("\\nMAC-" + mac + "-END\\r?\\n"), 5000);
   router.send("uname -r; free -m; pstree -p 1");
-  await router.expect([/6\.18\.67/, /Mem:/, /lepus/], 15000);
+  await router.expect([/6\.18\.67/, /Mem:/, /network/], 15000);
   router.send("for i in 1 2 3 4 5 6 7 8 9 10; do ip -4 addr show dev wan | grep -q 192.0.2.40 && break; sleep 1; done; echo ADDR; ip -4 addr show dev wan; ip route; echo END");
   const [, state] = await router.expect(/\nADDR\r?\n([\s\S]*?)\nEND\r?\n/, 10000);
   t.diagnostic(state);
@@ -193,6 +196,44 @@ test("BPI-R3 UART requires its own password and can recover the Web manager", {t
   await expectWeb(port, card, ca);
   const after = await servicePids(router);
   assert.deepEqual(after, {...before, manager:{pid:replacement[1], parent:"1"}});
+
+  // Even root with a plausible role environment and full worker arguments
+  // is not the authorized controller parent.
+  router.send("OPENLEPUS_ROLE=router OPENLEPUS_SERVICES=native OPENLEPUS_LAN=lan0 OPENLEPUS_WAN=wan /sbin/dhcpd --pid-file=/run/dhcp.pid lan0 10.42.0.1 255.255.255.0 10.42.0.100 10.42.0.150; echo DIRECT-DHCP-$?");
+  await router.expect(/DIRECT-DHCP-64/, 10000);
+
+  // The controller owns one independent process per service. Interrupt each
+  // worker and require a new PID while every other role and Web remain live.
+  let stable = after;
+  for (const [role, file] of [["dhcpd", "dhcp"], ["dnsd", "dns"], ["httpd", "https"], ["ntpd", "ntp"]]) {
+    const old = stable[role].pid;
+    router.send(`kill -9 ${old}; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do p=$(cat /run/${file}.pid 2>/dev/null); [ -n "$p" ] && [ "$p" != ${old} ] && kill -0 "$p" 2>/dev/null && break; sleep 1; done; echo RESTART-${role}-$p`);
+    const replaced = await router.expect(new RegExp(`RESTART-${role}-(\\d+)\\r?\\n`), 25000);
+    assert.notEqual(replaced[1], old, `${role} must restart`);
+    await expectWeb(port, card, ca);
+    const current = await servicePids(router);
+    for (const name of Object.keys(stable)) {
+      if (name === role) assert.notEqual(current[name].pid, old, name);
+      else assert.deepEqual(current[name], stable[name], `${name} must remain independent`);
+    }
+    t.diagnostic(`${role} restarted independently`);
+    stable = current;
+  }
+  const oldNetwork = stable.network.pid;
+  router.expectExit(oldNetwork);
+  router.send("kill -9 " + oldNetwork);
+  await router.expect(new RegExp("init: reaped pid=" + oldNetwork + " status="), 15000);
+  const controller = await router.expect(/init: owner pid=(\d+)\r?\n/, 20000);
+  assert.notEqual(controller[1], oldNetwork);
+  await router.expect(/routing ready wan=wan lan=lan0/, 30000);
+  await expectWeb(port, card, ca);
+  const recovered = await servicePids(router);
+  assert.equal(recovered.network.pid, controller[1]);
+  assert.deepEqual(recovered.manager, stable.manager);
+  for (const role of ["dhcpd", "dnsd", "httpd", "ntpd"]) {
+    assert.notEqual(recovered[role].pid, stable[role].pid, `${role} follows the replaced controller`);
+  }
+  t.diagnostic("network controller and dependent workers recovered");
 
   router.send("exit");
   await router.expect(/init: serial rescue pid=\d+/, 12000);

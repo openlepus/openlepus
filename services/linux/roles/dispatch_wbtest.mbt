@@ -6,6 +6,7 @@ test "the trusted manifest is one exact, newline-terminated layout" {
   assert_eq(parse_layout(b"separate-init\n"), Some(SeparateInit))
   assert_eq(parse_layout(b"family-init\n"), Some(FamilyInit))
   assert_eq(parse_layout(b"single-init\n"), Some(SingleInit))
+  assert_eq(parse_layout(b"board\n"), Some(Board))
   for
     line in [
       b"", b"family", b"family\n\n", b"separate\nx", b"family\x00\n", b"other\n",
@@ -13,6 +14,60 @@ test "the trusted manifest is one exact, newline-terminated layout" {
     ] {
     assert_eq(parse_layout(line), None)
   }
+}
+
+///|
+test "board role paths select candidates but never replace trusted admission" {
+  let env = router_env()
+  env["OPENLEPUS_SERVICES"] = "native"
+  env["OPENLEPUS_LAN"] = "eth0"
+  let get = key => env.get(key)
+  let roles : Array[Role] = [Network, Manager, Dhcp, Dns, Ntp]
+  let select = args => {
+    select_entry(roles, args, get, () => Some(Board), provider=true)
+  }
+  for role in [Network, Manager] {
+    let path = Board.spec(role).executable
+    assert_eq(select([path]), Some((Board, Service(Board.spec(role)))))
+    assert_eq(select([path, role.argument()]), None)
+    assert_eq(dispatch(Board, roles, [path], get), None)
+    assert_eq(
+      select_entry([], [path], get, () => Some(Board), provider=true),
+      None,
+    )
+    assert_eq(
+      select_entry(roles, [path], get, () => Some(Single), provider=true),
+      None,
+    )
+  }
+  let worker = [
+    "/sbin/dhcpd", "--pid-file=/run/dhcp.pid", "eth0", "10.42.0.1", "255.255.255.0",
+    "10.42.0.100", "10.42.0.150",
+  ]
+  let expected = Service({ ..Board.spec(Dhcp), uid: 0, gid: 0, })
+  assert_eq(select(worker), Some((Board, expected)))
+  assert_eq(select(worker + ["extra"]), None)
+  assert_eq(select(["/sbin/network", "dhcpd", ..worker[1:]]), None)
+  assert_true(parent_matches(Board, expected, 42, "/sbin/network\u0000"))
+  assert_false(
+    parent_matches(Board, expected, 42, "/sbin/network\u0000network\u0000"),
+  )
+  assert_false(parent_matches(Board, expected, 1, ""))
+  for marker in ["OPENLEPUS_WAN_CLIENT_ID", "OPENLEPUS_WAN_INTERFACE"] {
+    env[marker] = "partial"
+    assert_eq(select(worker), None)
+    assert_eq(select(["/sbin/network"]), None)
+    env.remove(marker)
+  }
+  env["OPENLEPUS_WAN_CLIENT_ID"] = "client"
+  env["OPENLEPUS_WAN_INTERFACE"] = "eth1"
+  env["interface"] = "eth1"
+  assert_eq(
+    select(["/sbin/network", "bound"]),
+    Some((Board, Callback("bound"))),
+  )
+  assert_eq(select(["/sbin/dhcpd", "bound"]), None)
+  assert_eq(select(worker), None)
 }
 
 ///|

@@ -8,24 +8,60 @@ pub async fn dispatch(
 ) -> Int32? {
   let _ = (args, admit)
   match name {
-    "df" => Some(@command1.df_command(args))
-    "ip" => Some(@command1.ip_command(args))
-    "ls" => Some(@command1.ls_command(args))
-    "ps" => Some(@command1.ps_command(args))
-    "ss" => Some(@command1.ss_command(args))
-    "cat" => Some(@command1.cat_command(args))
-    "free" => Some(@command1.free_command(args))
-    "help" => Some(@command1.help_command(args))
-    "logs" => Some(@command1.logs_command(args))
-    "ping" => Some(@command1.ping_command(args))
-    "tail" => Some(@command1.tail_command(args))
-    "dmesg" => Some(@command1.dmesg_command(args))
-    "lsh" | "-lsh" => Some(@command0.command(args))
-    "status" => Some(@command1.status_command(args))
-    "uptime" => Some(@command1.uptime_command(args))
-    "service" => Some(@command1.service_command(args))
-    "version" => Some(@command1.version_command(args))
-    "nslookup" => Some(@command1.nslookup_command(args))
+    "df" => Some(@command7.df_command(args))
+    "ip" => Some(@command7.ip_command(args))
+    "ls" => Some(@command7.ls_command(args))
+    "ps" => Some(@command7.ps_command(args))
+    "ss" => Some(@command7.ss_command(args))
+    "cat" => Some(@command7.cat_command(args))
+    "free" => Some(@command7.free_command(args))
+    "help" => Some(@command7.help_command(args))
+    "logs" => Some(@command7.logs_command(args))
+    "ping" => Some(@command7.ping_command(args))
+    "tail" => Some(@command7.tail_command(args))
+    "dmesg" => Some(@command7.dmesg_command(args))
+    "lsh" | "-lsh" => Some(@command6.command(args))
+    "status" => Some(@command7.status_command(args))
+    "uptime" => Some(@command7.uptime_command(args))
+    "service" => Some(@command7.service_command(args))
+    "version" => Some(@command7.version_command(args))
+    "nslookup" => Some(@command7.nslookup_command(args))
+    "dnsd" => {
+      if !admit(name, args) {
+        return Some(64)
+      }
+      Some(@command1.dns_command(args))
+    }
+    "ntpd" => {
+      if !admit(name, args) {
+        return Some(64)
+      }
+      Some(@command2.ntp_command(args))
+    }
+    "dhcpd" => {
+      if !admit(name, args) {
+        return Some(64)
+      }
+      Some(@command3.dhcp_command(args))
+    }
+    "httpd" => {
+      if !admit(name, args) {
+        return Some(64)
+      }
+      Some(@command4.http_command(args))
+    }
+    "manager" => {
+      if !admit(name, args) {
+        return Some(64)
+      }
+      Some(@command5.manager_command(args))
+    }
+    "network" => {
+      if !admit(name, args) {
+        return Some(64)
+      }
+      Some(@command0.network_command(args))
+    }
     _ => None
   }
 }

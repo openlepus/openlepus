@@ -9,6 +9,7 @@ import {
   "openlepus/model/service/ntp",
   "openlepus/services/linux",
   "openlepus/services/linux/ports",
+  "openlepus/services/linux/roles",
 }
 
 supported_targets = "llvm"

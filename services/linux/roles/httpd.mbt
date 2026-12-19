@@ -2,7 +2,7 @@
 /// The manager entry points also support the controller's HTTP child.
 /// Only enter_httpd can admit it and return the privilege handoff.
 pub fn httpd_requested() -> Bool {
-  @env.args() is [_, HTTPD, ..]
+  @env.args() is (["/sbin/httpd", ..] | [_, HTTPD, ..])
 }
 
 ///|
@@ -11,8 +11,11 @@ pub fn httpd_requested() -> Bool {
 fn httpd_program(owner : Array[String], read : () -> Layout?) -> String? {
   match owner {
     ["/network" | "/lab"] => Some("/router")
+    ["/sbin/network"] if read() == Some(Board) => Some("/sbin/httpd")
     [path, "network"] => {
-      guard read() is Some(layout) && path == layout.spec(Network).executable else {
+      guard read() is Some(layout) &&
+        layout != Board &&
+        path == layout.spec(Network).executable else {
         return None
       }
       Some(layout.spec(Manager).executable)
@@ -37,7 +40,12 @@ fn httpd_address(
   get : (String) -> String?,
   read : () -> Layout?,
 ) -> String? {
-  guard args is [path, HTTPD, address] &&
+  let normalized = match args {
+    ["/sbin/httpd", address] => ["/sbin/httpd", HTTPD, address]
+    ["/sbin/httpd", ..] => return None
+    _ => args
+  }
+  guard normalized is [path, HTTPD, address] &&
     ipv4_argument(address) &&
     get("OPENLEPUS_ROLE") == Some("router") &&
     get("OPENLEPUS_WAN_CLIENT_ID") is None &&

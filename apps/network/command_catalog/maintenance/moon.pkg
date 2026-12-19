@@ -1,4 +1,10 @@
 import {
-  "openlepus/services/shell" @command0,
-  "openlepus/services/diagnostics" @command1,
+  "openlepus/network" @command0,
+  "openlepus/daemons/dnsd" @command1,
+  "openlepus/daemons/ntpd" @command2,
+  "openlepus/daemons/dhcpd" @command3,
+  "openlepus/daemons/httpd" @command4,
+  "openlepus/manager/worker" @command5,
+  "openlepus/services/shell" @command6,
+  "openlepus/services/diagnostics" @command7,
 }

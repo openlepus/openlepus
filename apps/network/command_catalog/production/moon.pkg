@@ -1,2 +1,8 @@
 import {
+  "openlepus/network" @command0,
+  "openlepus/daemons/dnsd" @command1,
+  "openlepus/daemons/ntpd" @command2,
+  "openlepus/daemons/dhcpd" @command3,
+  "openlepus/daemons/httpd" @command4,
+  "openlepus/manager/worker" @command5,
 }

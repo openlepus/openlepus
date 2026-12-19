@@ -118,7 +118,15 @@ async fn Wired::start_httpd(self : Wired, s : @model.Settings) -> Unit {
   }
   // Do not spend the first TLS connection on a readiness probe.
   let child = @async.with_timeout(WIRED_APPLY_MS, () => {
-    Daemon::Httpd.start_foreground(group, path, [@roles.HTTPD, s.lan])
+    Daemon::Httpd.start_foreground(
+      group,
+      path,
+      if path == "/sbin/httpd" {
+        [s.lan]
+      } else {
+        [@roles.HTTPD, s.lan]
+      },
+    )
   })
   println("\{path} httpd pid=\{child.pid}")
   println("https ready")

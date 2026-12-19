@@ -1,18 +1,24 @@
+dnsd	Run the DNS service
 help	Show diagnostic help
+ntpd	Run the time service
 ss	Show listening sockets
 status	Show system status
 uptime	Show system uptime
+dhcpd	Run the DHCP service
 dmesg	Show kernel messages
 logs	Show service journals
 ping	Probe an IPv4 address
 ps	List observed processes
 df	Show filesystem capacity
+httpd	Run the HTTPS service
 nslookup	Look up a DNS name
 service	Show service status
 ip	Show network observations
 free	Show memory availability
+manager	Run the control plane
 lsh	Open the maintenance shell
 ls	List allowed diagnostic files
+network	Run the network controller
 cat	Read an allowed diagnostic file
 version	Show the development version
 tail	Read the end of an allowed diagnostic file

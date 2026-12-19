@@ -51,6 +51,21 @@ test "process snapshot handles unavailable memory and incomplete status" {
 ///|
 test "role output only identifies canonical service roles" {
   assert_eq(
+    @diagnostics.process_role("/sbin/network", "/sbin/network\u0000"),
+    Some("network"),
+  )
+  assert_eq(
+    @diagnostics.process_role("/sbin/network", "/sbin/network\u0000bound\u0000"),
+    None,
+  )
+  assert_eq(
+    @diagnostics.process_role(
+      "/sbin/dhcpd", "/sbin/dhcpd\u0000--pid-file=/run/dhcp.pid\u0000",
+    ),
+    Some("dhcpd"),
+  )
+  assert_eq(@diagnostics.process_role("/sbin/dhcpd", "/sbin/dnsd\u0000"), None)
+  assert_eq(
     @diagnostics.process_role(
       "/sbin/lepus", "/sbin/lepus\u0000dnsd\u0000secret",
     ),

@@ -22,12 +22,31 @@ static int run(const char *path, const char *arg0, const char *arg1,
              ? status >> 8
              : -1;
 }
+static int forged_worker(void) {
+  const char *args[] = {"/sbin/dhcpd", "--pid-file=/run/dhcp.pid", "lan0",
+                        "10.42.0.1", "255.255.255.0", "10.42.0.100",
+                        "10.42.0.150", 0};
+  const char *env[] = {"OPENLEPUS_ROLE=router", "OPENLEPUS_SERVICES=native",
+                       "OPENLEPUS_LAN=lan0", "OPENLEPUS_WAN=wan", 0};
+  long child = sc(220, 17, 0, 0, 0, 0, 0);
+  if (!child) {
+    if (sc(167, 38, 1, 0, 0, 0, 0) != 0)
+      sc(93, 127, 0, 0, 0, 0, 0);
+    // A valid-looking argv is executed through a different hard-link path.
+    sc(221, (long)"/bin/uptime", (long)args, (long)env, 0, 0, 0);
+    sc(93, 127, 0, 0, 0, 0, 0);
+  }
+  int status = -1;
+  return child > 0 && sc(260, child, (long)&status, 0, 0, 0, 0) == child
+             ? status >> 8
+             : -1;
+}
 static void check(void) {
   long ts[2] = {12, 0};
   sc(101, (long)ts, 0, 0, 0, 0, 0);
   int ok = run("/bin/uptime", "/bin/uptime", 0, 0) == 0 &&
            run("/bin/cat", "/bin/cat", "/etc/shadow", 0) == 2 &&
-           run("/bin/uptime", "/sbin/dhcpd", 0, 0) == 64 &&
+           forged_worker() == 64 &&
            run("/bin/uptime", "/bin/uptime", 0,
                "OPENLEPUS_WAN_CLIENT_ID=partial") == 64;
   const char pass[] = "DIRECT-ENTRY: PASS\n";

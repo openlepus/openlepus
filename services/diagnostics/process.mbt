@@ -123,6 +123,14 @@ async fn proc_text(path : String, limit~ : Int32 = 16384) -> String {
 ///|
 /// Only publish a known role from the canonical service binary.
 pub fn process_role(executable : String, args : String) -> String? {
+  match (executable, args.split("\u0000").to_array()) {
+    ("/sbin/network" | "/sbin/manager", [path, ""]) if path == executable[:] =>
+      return executable.strip_prefix("/sbin/").map(name => name.to_owned())
+    ("/sbin/httpd" | "/sbin/dnsd" | "/sbin/dhcpd" | "/sbin/ntpd", [path, _, ..]) if path ==
+      executable[:] =>
+      return executable.strip_prefix("/sbin/").map(name => name.to_owned())
+    _ => ()
+  }
   guard executable == "/sbin/lepus" else { return None }
   guard args.split("\u0000").to_array() is [_, role, ..] else { return None }
   match role {

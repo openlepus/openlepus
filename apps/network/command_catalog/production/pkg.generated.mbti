@@ -2,7 +2,7 @@
 package "openlepus/network/command_catalog/production"
 
 // Values
-pub fn dispatch(String, Array[String], (String, Array[String]) -> Bool) -> Int32?
+pub async fn dispatch(String, Array[String], (String, Array[String]) -> Bool) -> Int32?
 
 // Errors
 

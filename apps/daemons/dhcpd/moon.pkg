@@ -17,6 +17,7 @@ import {
   "openlepus/model/service/dhcp",
   "openlepus/services/linux",
   "openlepus/services/linux/ports",
+  "openlepus/services/linux/roles",
 }
 
 supported_targets = "llvm"

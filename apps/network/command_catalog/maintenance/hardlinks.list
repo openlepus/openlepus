@@ -1,1 +1,1 @@
-file /sbin/lepus ${OPENLEPUS_BUILD_DIR}/aarch64/lepus 0755 0 0 /bin/df /bin/ip /bin/ls /bin/ps /bin/ss /bin/cat /bin/lsh /bin/free /bin/help /bin/logs /bin/ping /bin/tail /bin/dmesg /bin/status /bin/uptime /bin/version /bin/nslookup /sbin/service
+file /sbin/lepus ${OPENLEPUS_BUILD_DIR}/aarch64/lepus 0755 0 0 /bin/df /bin/ip /bin/ls /bin/ps /bin/ss /bin/cat /bin/lsh /bin/free /bin/help /bin/logs /bin/ping /bin/tail /bin/dmesg /sbin/dnsd /sbin/ntpd /bin/status /bin/uptime /sbin/dhcpd /sbin/httpd /bin/version /bin/nslookup /sbin/manager /sbin/network /sbin/service

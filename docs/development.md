@@ -168,8 +168,8 @@ It checks names, package ownership and image profiles, then emits deterministic
 dispatch code, imports, help data and hard-link records. The native maintenance
 image uses its `archive` output to install `/bin/lsh` and diagnostic command
 hard links. Runtime dispatch uses the generated maintenance catalog for these
-commands. Service entries retain their existing admission paths and are migrated
-separately.
+commands. Hardware service entries also use generated links and dispatch;
+their owning packages perform privileged admission before starting a role.
 
 A command declaration supplies its name, `bin` or `sbin` directory, `command`
 or `service` kind, summary and enabled image profiles. An optional `login=true`
@@ -178,10 +178,11 @@ Handlers are public functions accepting `Array[String]` and returning `Int32`,
 either synchronously or asynchronously. Zero means success; the handler owns
 its other exit codes. Errors and cancellation propagate to the caller. Generated
 dispatch returns `None` for an unknown name and returns 64 when the caller's
-service admission check rejects a role, matching the existing service entry. The
-production caller must still implement and test that check; generated code does
-not authenticate a process. See the [shell command](../services/shell/command.mbt)
-and [diagnostic adapters](../services/diagnostics/command.mbt) for declarations.
+service gate rejects a role. The gate checks the candidate invocation; each
+service handler must independently verify its executable, parent, privileges,
+arguments and lock before I/O. Generated code does not authenticate a process.
+See the [shell command](../services/shell/command.mbt), [diagnostic adapters](../services/diagnostics/command.mbt)
+and [DHCP service adapter](../apps/daemons/dhcpd/command.mbt) for declarations.
 
 ```sh
 moon run tools/command-registry.mbtx --target native -- archive maintenance apps services

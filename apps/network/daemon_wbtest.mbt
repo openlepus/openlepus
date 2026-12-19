@@ -139,6 +139,16 @@ test "each DHCP provider matches only its own command and PID file" {
 
 ///|
 test "the HTTPS PID cannot identify the manager or a sibling role" {
+  assert_true(
+    httpd_command(
+      "/sbin/httpd", "/sbin/httpd", "/sbin/httpd\u000010.42.0.1\u0000",
+    ),
+  )
+  assert_false(
+    httpd_command(
+      "/sbin/httpd", "/sbin/httpd", "/sbin/httpd\u0000httpd\u000010.42.0.1\u0000",
+    ),
+  )
   for
     path in [
       "/router", "/sbin/lepus-manager", "/sbin/lepus-system", "/sbin/lepus",

@@ -2,6 +2,8 @@
 package "openlepus/daemons/ntpd"
 
 // Values
+pub async fn ntp_command(Array[String]) -> Int32
+
 pub async fn run(Array[String], fixture_slew? : (Int64) -> Unit raise) -> Unit
 
 // Errors
