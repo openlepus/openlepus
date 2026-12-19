@@ -37,6 +37,8 @@ test "completion and history remain session-local" {
   assert_eq(Editor::new().history.length(), 0)
   assert_true(requested(["/bin/lsh"], _ => None))
   assert_true(requested(["-lsh"], _ => None))
+  assert_true(requested(["/bin/lsh", "--invalid"], _ => None))
+  assert_false(requested(["/sbin/dhcpd", "shell"], _ => None))
   assert_false(requested(["/bin/lepus-shell"], _ => None))
   assert_false(requested(["/bin/lsh"], _ => Some("callback")))
   assert_true(requested(["/sbin/lepus", "shell"], _ => None))

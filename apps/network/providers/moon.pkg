@@ -1,6 +1,7 @@
 import {
   "openlepus/services/diagnostics",
   "openlepus/services/shell",
+  "openlepus/network/command_catalog/maintenance",
   "openlepus/daemons/httpd",
   "moonbitlang/core/env",
   "moonbitlang/core/async",
@@ -13,7 +14,6 @@ import {
 }
 
 import {
-  "openlepus/network/command_catalog/maintenance",
   "openlepus/network/command_catalog/production",
 } for "wbtest"
 

@@ -6,9 +6,19 @@ async fn main {
     @shell.handoff_login()
     return
   }
-  if @shell.requested(@env.args(), @env.get_env_var) {
-    @shell.run()
-    return
+  // Until profile builds are isolated, only the existing shell entry may use
+  // the maintenance catalog in this shared executable.
+  if @shell.requested(@env.args(), @env.get_env_var) &&
+    command_invocation(@env.args(), @env.get_env_var)
+    is Some((selector, arguments)) {
+    // Service aliases are denied here until their identity, parent, privilege
+    // and role-lock admission has migrated to the generated entry point.
+    if @maintenance.dispatch(selector, arguments, (_, _) => false) is Some(code) {
+      if code != 0 {
+        @env.exit(code)
+      }
+      return
+    }
   }
   if @diagnostics.select(@env.args(), @env.get_env_var) is Some(command) {
     @diagnostics.run(command) catch {
