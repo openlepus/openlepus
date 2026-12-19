@@ -32,10 +32,17 @@ test("native UART login enters the shared ELF and requires fresh authentication 
   assert(list.includes("bin/lsh"));
   assert(!list.includes("bin/lepus-shell"));
   assert(list.includes("bin/lepus-login"));
-  execFileSync("cpio", ["-id", "--quiet", "bin/lsh", "sbin/lepus"], {cwd:dir, input:archive});
+  const links = ["bin/lsh", "bin/uptime", "bin/cat", "sbin/service"];
+  for (const link of links) assert(list.includes(link), link);
+  execFileSync("cpio", ["-id", "--quiet", ...links, "sbin/lepus"], {cwd:dir, input:archive});
   const [shell, service] = await Promise.all([stat(dir + "/bin/lsh"), stat(dir + "/sbin/lepus")]);
   assert.equal(shell.dev, service.dev);
   assert.equal(shell.ino, service.ino);
+  for (const link of links) {
+    const entry = await stat(dir + "/" + link);
+    assert.equal(entry.dev, service.dev, link);
+    assert.equal(entry.ino, service.ino, link);
+  }
   assert.deepEqual(await readFile(dir + "/sbin/lepus"), await readFile(buildPath("aarch64/lepus-maintenance")));
   for (const path of ["bin/sh", "sbin/serial-rescue"]) assert(!list.includes(path), path);
   const password = (await readFile(buildPath("device-hardware-native-shell/serial-password"), "utf8")).trim();
@@ -106,12 +113,12 @@ test("native UART login enters the shared ELF and requires fresh authentication 
 
 // Mutate only the disposable SD copy. The helper restores the original /init
 // before PID 1 runs it, then kills the authenticated shell from a separate process.
-async function injectShellFault(disk, dir, archive) {
+async function injectShellFault(disk, dir, archive, fixture = "native-shell-fault.c") {
   const originalInit = execFileSync("cpio", ["-i", "--quiet", "--to-stdout", "init"], {input:archive});
   await writeFile(dir + "/init.real", originalInit, {mode:0o755});
   execFileSync("clang", ["--target=aarch64-linux-musl", "-fuse-ld=lld", "-Os", "-fno-builtin",
     "-fno-stack-protector", "-nostdlib", "-static", "-Wl,-e,_start",
-    "tests/e2e/native-shell-fault.c", "-o", dir + "/init"]);
+    "tests/e2e/" + fixture, "-o", dir + "/init"]);
   await chmod(dir + "/init", 0o755);
   const overlay = execFileSync("cpio", ["-o", "-H", "newc", "--owner=0:0", "--quiet"],
     {cwd:dir, input:"init.real\ninit\n"});
@@ -188,6 +195,16 @@ test("native UART requires fresh authentication after the shell is killed", {tim
   await vm.expect(/lepus> /, 10000);
   vm.send("uptime"); await vm.expect(/Uptime: \d+ s/, 10000);
   vm.send("exit");
+});
+
+test("ARM64 maintenance image executes diagnostic hard links and rejects forged roles", {timeout:180000}, async t => {
+  const dir = await mkdtemp("/tmp/openlepus-direct-entry-");
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const archive = await readFile(buildPath("device-hardware-native-shell/boot.cpio"));
+  const vm = await bootR3(t, dir, {serialRescue:true, nativeShell:true,
+    prepareDisk: disk => injectShellFault(disk, dir, archive, "diagnostic-entry-guest.c")});
+  const result = await vm.expect(/DIRECT-ENTRY: (PASS|FAIL)/, 30000);
+  assert.equal(result[1], "PASS", "ARM64 hard-link command checks");
 });
 
 

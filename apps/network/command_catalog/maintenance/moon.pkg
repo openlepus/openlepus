@@ -1,3 +1,4 @@
 import {
   "openlepus/services/shell" @command0,
+  "openlepus/services/diagnostics" @command1,
 }

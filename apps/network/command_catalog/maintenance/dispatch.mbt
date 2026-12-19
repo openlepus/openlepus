@@ -8,7 +8,24 @@ pub async fn dispatch(
 ) -> Int32? {
   let _ = (args, admit)
   match name {
+    "df" => Some(@command1.df_command(args))
+    "ip" => Some(@command1.ip_command(args))
+    "ls" => Some(@command1.ls_command(args))
+    "ps" => Some(@command1.ps_command(args))
+    "ss" => Some(@command1.ss_command(args))
+    "cat" => Some(@command1.cat_command(args))
+    "free" => Some(@command1.free_command(args))
+    "help" => Some(@command1.help_command(args))
+    "logs" => Some(@command1.logs_command(args))
+    "ping" => Some(@command1.ping_command(args))
+    "tail" => Some(@command1.tail_command(args))
+    "dmesg" => Some(@command1.dmesg_command(args))
     "lsh" | "-lsh" => Some(@command0.command(args))
+    "status" => Some(@command1.status_command(args))
+    "uptime" => Some(@command1.uptime_command(args))
+    "service" => Some(@command1.service_command(args))
+    "version" => Some(@command1.version_command(args))
+    "nslookup" => Some(@command1.nslookup_command(args))
     _ => None
   }
 }

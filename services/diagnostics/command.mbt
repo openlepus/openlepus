@@ -1,0 +1,121 @@
+///|
+/// Translate standalone command arguments into the existing typed diagnostic
+/// API. The dispatcher checks callback markers before invoking this adapter.
+async fn invoke(name : String, args : Array[String]) -> Int32 {
+  let request = ["lepus", name, ..args]
+  guard select(request, _ => None) is Some(command) else { return 2 }
+  run(command) catch {
+    err if @async.is_being_cancelled() => raise err
+    NoReply(target) => {
+      println("No reply from \{target}")
+      return 1
+    }
+    err => {
+      println("Diagnostic unavailable: \{err}")
+      return 1
+    }
+  }
+  0
+}
+
+///|
+#custom.command(name="help", dir="bin", kind="command", summary="Show diagnostic help", profiles=["development", "maintenance"])
+pub async fn help_command(args : Array[String]) -> Int32 {
+  invoke("help", args)
+}
+
+///|
+#custom.command(name="status", dir="bin", kind="command", summary="Show system status", profiles=["development", "maintenance"])
+pub async fn status_command(args : Array[String]) -> Int32 {
+  invoke("status", args)
+}
+
+///|
+#custom.command(name="uptime", dir="bin", kind="command", summary="Show system uptime", profiles=["development", "maintenance"])
+pub async fn uptime_command(args : Array[String]) -> Int32 {
+  invoke("uptime", args)
+}
+
+///|
+#custom.command(name="free", dir="bin", kind="command", summary="Show memory availability", profiles=["development", "maintenance"])
+pub async fn free_command(args : Array[String]) -> Int32 {
+  invoke("free", args)
+}
+
+///|
+#custom.command(name="ps", dir="bin", kind="command", summary="List observed processes", profiles=["development", "maintenance"])
+pub async fn ps_command(args : Array[String]) -> Int32 {
+  invoke("ps", args)
+}
+
+///|
+#custom.command(name="version", dir="bin", kind="command", summary="Show the development version", profiles=["development", "maintenance"])
+pub async fn version_command(args : Array[String]) -> Int32 {
+  invoke("version", args)
+}
+
+///|
+#custom.command(name="dmesg", dir="bin", kind="command", summary="Show kernel messages", profiles=["development", "maintenance"])
+pub async fn dmesg_command(args : Array[String]) -> Int32 {
+  invoke("dmesg", args)
+}
+
+///|
+#custom.command(name="df", dir="bin", kind="command", summary="Show filesystem capacity", profiles=["development", "maintenance"])
+pub async fn df_command(args : Array[String]) -> Int32 {
+  invoke("df", args)
+}
+
+///|
+#custom.command(name="ls", dir="bin", kind="command", summary="List allowed diagnostic files", profiles=["development", "maintenance"])
+pub async fn ls_command(args : Array[String]) -> Int32 {
+  invoke("ls", args)
+}
+
+///|
+#custom.command(name="cat", dir="bin", kind="command", summary="Read an allowed diagnostic file", profiles=["development", "maintenance"])
+pub async fn cat_command(args : Array[String]) -> Int32 {
+  invoke("cat", args)
+}
+
+///|
+#custom.command(name="tail", dir="bin", kind="command", summary="Read the end of an allowed diagnostic file", profiles=["development", "maintenance"])
+pub async fn tail_command(args : Array[String]) -> Int32 {
+  invoke("tail", args)
+}
+
+///|
+#custom.command(name="service", dir="sbin", kind="command", summary="Show service status", profiles=["development", "maintenance"])
+pub async fn service_command(args : Array[String]) -> Int32 {
+  invoke("service", args)
+}
+
+///|
+#custom.command(name="logs", dir="bin", kind="command", summary="Show service journals", profiles=["development", "maintenance"])
+pub async fn logs_command(args : Array[String]) -> Int32 {
+  invoke("logs", args)
+}
+
+///|
+#custom.command(name="ss", dir="bin", kind="command", summary="Show listening sockets", profiles=["development", "maintenance"])
+pub async fn ss_command(args : Array[String]) -> Int32 {
+  invoke("ss", args)
+}
+
+///|
+#custom.command(name="ip", dir="bin", kind="command", summary="Show network observations", profiles=["development", "maintenance"])
+pub async fn ip_command(args : Array[String]) -> Int32 {
+  invoke("ip", args)
+}
+
+///|
+#custom.command(name="ping", dir="bin", kind="command", summary="Probe an IPv4 address", profiles=["development", "maintenance"])
+pub async fn ping_command(args : Array[String]) -> Int32 {
+  invoke("ping", args)
+}
+
+///|
+#custom.command(name="nslookup", dir="bin", kind="command", summary="Look up a DNS name", profiles=["development", "maintenance"])
+pub async fn nslookup_command(args : Array[String]) -> Int32 {
+  invoke("nslookup", args)
+}
