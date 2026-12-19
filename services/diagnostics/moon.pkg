@@ -6,6 +6,7 @@ import {
   "openlepus/model/ui",
   "moonbitlang/core/debug",
   "openlepus/services/netlink",
+  "openlepus/services/icmp",
   "Magic486/moonnetlink/route",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/os_error",

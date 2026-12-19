@@ -130,6 +130,8 @@ test("BPI-R3 UART requires its own password and can recover the Web manager", {t
   assert.match(views, /destination=10\.42\.0\.0\/24/);
   router.send("/sbin/lepus ip link delete; echo READONLY-$?");
   await router.expect(/READONLY-64/, 10000);
+  router.send("/sbin/lepus ping 127.0.0.1; echo PING-$?; /sbin/lepus ping 127.0.0.999; echo BADPING-$?");
+  await router.expect([/Reply from 127\.0\.0\.1: \d+ ms/, /PING-0/, /Diagnostic unavailable:.*echo socket failed/, /BADPING-1/], 10000);
   router.send("/sbin/lepus df /does-not-exist; echo FAILED-$?; /sbin/lepus free extra; echo INVALID-$?");
   await router.expect([/filesystem reading unavailable/, /FAILED-1/, /INVALID-64/], 10000);
   const mac = await hardwareGmac();
