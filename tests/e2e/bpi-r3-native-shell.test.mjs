@@ -25,8 +25,10 @@ test("native UART login enters the shared ELF and requires fresh authentication 
     await vm.expect(/Password: /, 5000);
     vm.send(secret);
   }
-  await login("invalid-password");
-  await vm.expect(/Login incorrect/, 10000);
+  const rejectedPassword = "not-the-maintenance-password";
+  await login(rejectedPassword);
+  const [, rejectedOutput] = await vm.expect(/^([\s\S]*?)Login incorrect/, 10000);
+  assert(!rejectedOutput.includes(rejectedPassword), "password must not be echoed on UART");
   // The failed login leaves a new prompt in the stream.
   vm.send("");
   await vm.expect(/login: /, 10000);
@@ -55,8 +57,9 @@ test("native UART login enters the shared ELF and requires fresh authentication 
   await vm.expect([/Unsupported command/, /\r?\n\r\x1b\[Klepus> /], 5000);
   vm.send("exit");
   await vm.expect(/init: serial rescue pid=\d+/, 15000);
-  await login("invalid-password");
-  await vm.expect(/Login incorrect/, 10000);
+  await login(rejectedPassword);
+  const [, rejectedAgain] = await vm.expect(/^([\s\S]*?)Login incorrect/, 10000);
+  assert(!rejectedAgain.includes(rejectedPassword), "password must stay hidden after logout");
   await vm.expect(/login: /, 10000);
   vm.send("root");
   await vm.expect(/Password: /, 5000);
