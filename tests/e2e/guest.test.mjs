@@ -111,7 +111,7 @@ async function exercise(t, browser, port, ram) {
   }
 
   async function service() {
-    const [, pid] = await vm.expect(/init: started pid=(\d+)\r?\n/);
+    const [, pid] = await vm.expect(/init: started pid=(\d+)$/);
     await vm.expect(new RegExp("OpenLepus OS\\s+http://10\\.0\\.2\\.15:" + port + "/"));
     assert.deepEqual(await listeners(port), ["0100007F"], "Expected a single IPv4 loopback listener");
     vm.send("status");
