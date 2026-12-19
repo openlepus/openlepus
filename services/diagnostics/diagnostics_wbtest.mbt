@@ -59,3 +59,41 @@ test "network views are read-only and reject extra parameters" {
   assert_true(select(["lepus", "ip", "write"], _ => None) is None)
   assert_eq(safe(Some("bad\u001bname")), "bad?name")
 }
+
+///|
+test "ping accepts one numeric address and never claims WAN callbacks" {
+  assert_true(
+    select(["lepus", "ping", "127.0.0.1"], _ => None) is Some(Ping(_)),
+  )
+  for
+    args in [
+      ["lepus", "ping", "example.com"],
+      ["lepus", "ping", "127.0.0.1", "extra"],
+      ["lepus", "ping", "127.0.0.1\u0000"],
+    ] {
+    assert_true(select(args, _ => None) is None)
+  }
+  assert_true(
+    select(["lepus", "ping", "127.0.0.1"], _ => Some("callback")) is None,
+  )
+}
+
+///|
+async test "a missing reply stays distinct from a probe failure" {
+  let missing = try {
+    ping_with("192.0.2.1", _ => @icmp.NoReply)
+    false
+  } catch {
+    NoReply(target) => target == "192.0.2.1"
+    _ => false
+  }
+  assert_true(missing)
+  let failed = try {
+    ping_with("192.0.2.1", _ => fail("socket failed"))
+    false
+  } catch {
+    NoReply(_) => false
+    _ => true
+  }
+  assert_true(failed)
+}

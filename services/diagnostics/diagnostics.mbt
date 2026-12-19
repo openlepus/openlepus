@@ -14,6 +14,13 @@ pub(all) enum Diagnostic {
   Logs
   Sockets
   Network(String)
+  Ping(String)
+}
+
+///|
+/// A completed probe with no reply is different from an I/O failure.
+pub suberror DiagnosticError {
+  NoReply(String)
 }
 
 ///|
@@ -35,6 +42,14 @@ pub fn select(args : Array[String], get : (String) -> String?) -> Diagnostic? {
   }
   if args is [_, "ip", "link" | "addr" | "route" | "neigh" as kind] {
     return Some(Network(kind))
+  }
+  if args is [_, "ping", target] {
+    guard !target.is_empty() &&
+      target.length() <= 15 &&
+      target.iter().all(c => c is ('0'..<='9' | '.')) else {
+      return None
+    }
+    return Some(Ping(target))
   }
   if args is [_, "df", path] {
     guard valid_disk_path(path) else { return None }
@@ -69,7 +84,7 @@ pub async fn run(command : Diagnostic) -> Unit {
   match command {
     Help =>
       println(
-        "Usage: lepus help|status|uptime|free|ps|version|dmesg|df [path]|ls [/proc]|cat path|tail path|service status|logs|ss|ip",
+        "Usage: lepus help|status|uptime|free|ps|version|dmesg|df [path]|ls [/proc]|cat path|tail path|service status|logs|ss|ip|ping",
       )
     Processes => processes()
     Version => println("OpenLepus development (services 0.1.0)")
@@ -80,6 +95,7 @@ pub async fn run(command : Diagnostic) -> Unit {
     Logs => logs()
     Sockets => socket_status()
     Network(kind) => network(kind)
+    Ping(target) => ping_with(target, @icmp.probe)
     Uptime => println("Uptime: \{@metrics.uptime_seconds()} s")
     Status | Free => {
       let sample = @metrics.collect()
@@ -89,5 +105,16 @@ pub async fn run(command : Diagnostic) -> Unit {
       println("Memory total: \{sample.memory_total_bytes} bytes")
       println("Memory available: \{sample.memory_available_bytes} bytes")
     }
+  }
+}
+
+///|
+async fn ping_with(
+  target : String,
+  probe : async (String) -> @icmp.ProbeResult,
+) -> Unit {
+  match probe(target) {
+    Reply(elapsed) => println("Reply from \{target}: \{elapsed} ms")
+    NoReply => raise NoReply(target)
   }
 }
