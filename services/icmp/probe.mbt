@@ -38,19 +38,29 @@ async fn probe_with(
   target : String,
   receive : (Int32, FixedArray[Byte], Int32, FixedArray[Int32], Bytes) -> Int32,
 ) -> ProbeResult {
+  probe_using(target, open_socket, send_packet, receive)
+}
+
+///|
+async fn probe_using(
+  target : String,
+  open : (Bytes, FixedArray[Int32]) -> Int32,
+  send : (Int32, Bytes, Int32) -> Int32,
+  receive : (Int32, FixedArray[Byte], Int32, FixedArray[Int32], Bytes) -> Int32,
+) -> ProbeResult {
   guard target.length() <= 15 && target.iter().all(c => c is ('0'..<='9' | '.')) else {
     fail("invalid IPv4 address")
   }
   let identifier : FixedArray[Int32] = [0]
   let address = @utf8.encode(target + "\u0000")
-  let fd = open_socket(address, identifier)
+  let fd = open(address, identifier)
   guard fd >= 0 else { fail("echo socket failed (errno \{-fd})") }
   defer ignore(@linux.close_fd(fd))
   let id = identifier[0].to_uint16()
   let payload = b"OpenLepus"
   let request = @echo.echo_request(id, 1, payload[:]).unwrap()
   let start = @linux.BootTime.milliseconds()
-  let sent = send_packet(fd, request, request.length())
+  let sent = send(fd, request, request.length())
   guard sent == 0 else { fail("echo send failed (errno \{-sent})") }
   let buffer = FixedArray::make(73, b'\x00')
   let truncated : FixedArray[Int32] = [0]

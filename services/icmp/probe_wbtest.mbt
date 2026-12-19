@@ -2,10 +2,69 @@
 extern "C" fn descriptor_flags(fd : Int32, command : Int32) -> Int32 = "fcntl"
 
 ///|
+async test "IPv4 loopback responds when the kernel permits ping sockets" {
+  let identifier : FixedArray[Int32] = [0]
+  let fd = open_socket(b"127.0.0.1\x00", identifier)
+  if fd == -13 || fd == -1 {
+    let denied = try {
+      probe("127.0.0.1") |> ignore
+      false
+    } catch {
+      _ => true
+    }
+    assert_true(denied)
+    return
+  }
+  guard fd >= 0 else { fail("unexpected socket error \{fd}") }
+  ignore(@linux.close_fd(fd))
+  assert_true(probe("127.0.0.1") is Reply(_))
+}
+
+///|
+#borrow(path)
+extern "C" fn fixture_open(path : Bytes, flags : Int32) -> Int32 = "open"
+
+///|
+async fn fixture_probe(
+  receive : (Int32, FixedArray[Byte], Int32, FixedArray[Int32], Bytes) -> Int32,
+) -> ProbeResult {
+  probe_using(
+    "127.0.0.1",
+    (_, identifier) => {
+      identifier[0] = 42
+      fixture_open(b"/dev/null\x00", 0)
+    },
+    (_, _, _) => 0,
+    receive,
+  )
+}
+
+///|
+async test "socket permission denial is an error and never sends" {
+  let mut sent = false
+  let denied = try {
+    probe_using(
+      "127.0.0.1",
+      (_, _) => -13,
+      (_, _, _) => {
+        sent = true
+        0
+      },
+      (_, _, _, _, _) => -11,
+    )
+    |> ignore
+    false
+  } catch {
+    _ => true
+  }
+  assert_true(denied && !sent)
+}
+
+///|
 async test "no reply reaches the deadline and closes the socket" {
   let mut fd = -1
   let start = @linux.BootTime.milliseconds()
-  let result = probe_with("127.0.0.1", (socket, _, _, _, _) => {
+  let result = fixture_probe((socket, _, _, _, _) => {
     fd = socket
     -11
   })
@@ -21,7 +80,7 @@ async test "cancellation closes the owned socket" {
   let mut fd = -1
   let cancelled = try {
     @async.with_timeout(20, () => {
-      probe_with("127.0.0.1", (socket, _, _, _, _) => {
+      fixture_probe((socket, _, _, _, _) => {
         fd = socket
         -11
       })
@@ -40,7 +99,7 @@ async test "receive failures and truncated replies are errors" {
   for mode in [0, 1] {
     let mut fd = -1
     let failed = try {
-      probe_with("127.0.0.1", (socket, _, _, truncated, _) => {
+      fixture_probe((socket, _, _, truncated, _) => {
         fd = socket
         if mode == 0 {
           -5
@@ -61,6 +120,13 @@ async test "receive failures and truncated replies are errors" {
 
 ///|
 async test "kernel reply from an unexpected source is rejected" {
+  let identifier : FixedArray[Int32] = [0]
+  let available = open_socket(b"127.0.0.1\x00", identifier)
+  if available == -13 || available == -1 {
+    return
+  }
+  guard available >= 0 else { fail("unexpected socket error \{available}") }
+  ignore(@linux.close_fd(available))
   let mut fd = -1
   let failed = try {
     probe_with("127.0.0.1", (socket, data, capacity, truncated, _) => {
@@ -80,7 +146,7 @@ async test "kernel reply from an unexpected source is rejected" {
 async test "unrelated replies cannot exceed the response budget" {
   let mut reads = 0
   let failed = try {
-    probe_with("127.0.0.1", (_, _, _, truncated, _) => {
+    fixture_probe((_, _, _, truncated, _) => {
       reads += 1
       truncated[0] = 0
       0
