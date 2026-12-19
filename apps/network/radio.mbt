@@ -50,7 +50,7 @@ async fn prepare_radios(services : Listeners?) -> Unit {
       #| }
       #|}
     @fs.write_text("/run/wifi/bridge.nft", policy + "\n")
-    @process.run("/usr/sbin/nft", ["-f", "/run/wifi/bridge.nft"], accepted_exit_code=c => {
+    @process.run("/sbin/nft", ["-f", "/run/wifi/bridge.nft"], accepted_exit_code=c => {
       c == 0
     })
     |> ignore

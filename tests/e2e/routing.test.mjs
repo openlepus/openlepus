@@ -229,7 +229,7 @@ test("wired device archive excludes peer programs, radio tools and test identiti
   assert(labCard.password !== wiredCard.password && labCard.fingerprint !== wiredCard.fingerprint);
   const bootImage = await readFile(buildPath("wired/boot.cpio"));
   assert(bootImage.equals(Buffer.concat([wired.input, identity.input])));
-  for (const name of ["init", "router", "bin/busybox", "usr/sbin/dnsmasq", "usr/sbin/nft"]) {
+  for (const name of ["init", "router", "bin/busybox", "usr/sbin/dnsmasq", "sbin/nft"]) {
     assert(wired.files.includes(name) && lab.files.includes(name), name);
   }
   for (const name of ["usr/sbin/nginx", "etc/admin.conf", "run/https-trace"]) {

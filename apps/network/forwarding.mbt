@@ -10,7 +10,7 @@ const FORWARDING_TABLE = "table ip router"
 /// is distinct from a successful listing in which our table is missing.
 async fn forwarding_status() -> @model.Condition {
   let result = @process.run(
-    "/usr/sbin/nft",
+    "/sbin/nft",
     ["list", "tables"],
     stdout=Collect,
     stderr=Collect,
@@ -103,7 +103,7 @@ fn Wired::rules(self : Wired, s : @model.Settings) -> String raise {
 ///|
 async fn Wired::install_policy(self : Wired, s : @model.Settings) -> Unit {
   @fs.write_text("/rules", self.rules(s))
-  @process.run("/usr/sbin/nft", ["-f", "/rules"], accepted_exit_code=c => c == 0)
+  @process.run("/sbin/nft", ["-f", "/rules"], accepted_exit_code=c => c == 0)
   |> ignore
 }
 
