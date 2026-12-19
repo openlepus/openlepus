@@ -212,6 +212,14 @@ moon build apps/manager apps/manager/fixture apps/init/{lab,device} apps/network
 
 Review changes to `pkg.generated.mbti` after checking both targets. The compiler generates these interfaces. Keep platform-specific imports out of the shared model.
 
+### Network trial proof
+
+With an SMT solver such as Z3 on `PATH`, run the deadline proof from the repository root. The pinned SDK needs module mode because the workspace defaults to Wasm for `moon prove`.
+
+```sh
+(cd libs/model && MOON_WORK=off moon prove service --deny-warn)
+```
+
 ### MoonBit coverage
 
 Both READMEs show [Coveralls](https://coveralls.io/github/openlepus/openlepus?branch=main) **line coverage** on `main`, rounded to a whole percent. [MoonBit](https://docs.moonbitlang.com/en/latest/toolchain/moon/coverage.html) exports line counts for Coveralls and measures **branch coverage** in its own reports. One line can contain several branches. The [CI summary](https://github.com/openlepus/openlepus/actions/workflows/ci.yml) shows both totals and breaks down branch coverage by module. Shared branches count once across LLVM and Wasm-GC.
