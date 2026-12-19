@@ -1,0 +1,17 @@
+import {
+  "openlepus/model/netlink" @core_netlink,
+  "openlepus/services/linux",
+  "moonbitlang/core/async",
+  "Magic486/moonnetlink/wire",
+  "Magic486/moonnetlink/route",
+}
+
+options(
+  "native-stub": [ "socket.c" ],
+)
+
+import {
+  "moonbitlang/core/async",
+} for "test"
+
+supported_targets = "llvm"

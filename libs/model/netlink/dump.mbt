@@ -59,3 +59,8 @@ pub fn Dump::result(self : Dump) -> Array[@route.Event] raise {
   guard !self.failed else { raise Invalid("dump failed") }
   self.tracker.result()
 }
+
+///|
+pub fn Dump::status(self : Dump) -> @tracker.DumpStatus {
+  self.tracker.status()
+}

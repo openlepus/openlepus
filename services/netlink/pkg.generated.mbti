@@ -1,0 +1,17 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/services/netlink"
+
+import {
+  "Magic486/moonnetlink/route",
+}
+
+// Values
+pub async fn dump(@route.ObjectKind, UInt32) -> Array[@route.Event]
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits
