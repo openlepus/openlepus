@@ -1,1 +1,4 @@
 // Keep transport adapters out of the portable DNS model.
+import {
+  "openlepus/model/service/dns/rules",
+}

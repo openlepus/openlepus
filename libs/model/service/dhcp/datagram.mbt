@@ -29,10 +29,9 @@ pub fn Outbound::current(self : Outbound, now : UInt64) -> Bool {
 /// without resolving an unconfigured client through ARP.
 pub fn Datagram::ipv4_reply(self : Datagram, server : UInt32) -> Bytes? {
   let size = self.payload.length()
-  guard self.port == 68 && self.mac.length() == 6 && size >= 240 && size <= 1472 else {
+  guard @rules.reply_size(self.port, self.mac.length(), size) is Some(total) else {
     return None
   }
-  let total = 28 + size
   // IPv4, five words, no fragments, TTL 64, UDP. The checksum word
   // starts at zero and covers only the IPv4 header.
   let header : FixedArray[UInt16] = [

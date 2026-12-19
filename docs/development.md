@@ -212,13 +212,15 @@ moon build apps/manager apps/manager/fixture apps/init/{lab,device} apps/network
 
 Review changes to `pkg.generated.mbti` after checking both targets. The compiler generates these interfaces. Keep platform-specific imports out of the shared model.
 
-### Network trial proof
+### Protocol proofs
 
-With an SMT solver such as Z3 on `PATH`, run the deadline proof from the repository root. The pinned SDK needs module mode because the workspace defaults to Wasm for `moon prove`.
+With Z3 on `PATH` (tested with 4.13.3), run all proof-enabled packages from the repository root. The pinned SDK needs module mode because the workspace defaults to Wasm for `moon prove`.
 
 ```sh
-(cd libs/model && MOON_WORK=off moon prove service --deny-warn)
+(cd libs/model && MOON_WORK=off moon prove --deny-warn)
 ```
+
+Pass a package path after `prove` to check one package, for example `service` for trial deadlines or `service/dns/rules` for decoded frame lengths. The verifier models mathematical integers. Keep tests for machine arithmetic and byte operations, including wrapping clock differences.
 
 ### MoonBit coverage
 

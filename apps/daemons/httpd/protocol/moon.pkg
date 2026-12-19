@@ -1,5 +1,6 @@
 import {
   "openlepus/model",
+  "openlepus/model/service/http",
   "moonbitstack/moonhttp/http1",
   "moonbitstack/moonhttp/header",
 }

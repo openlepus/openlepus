@@ -1,0 +1,13 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/model/service/dns/rules"
+
+// Values
+pub fn checked_length(Int32, Int32, Int32) -> Int32?
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits
