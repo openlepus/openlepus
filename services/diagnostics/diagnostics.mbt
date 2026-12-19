@@ -9,6 +9,9 @@ pub(all) enum Diagnostic {
   Version
   KernelLog
   DiskSpace(String)
+  Files(String, String)
+  ServiceStatus
+  Logs
 }
 
 ///|
@@ -17,6 +20,10 @@ pub fn select(args : Array[String], get : (String) -> String?) -> Diagnostic? {
   guard get("OPENLEPUS_WAN_CLIENT_ID") is None &&
     get("OPENLEPUS_WAN_INTERFACE") is None else {
     return None
+  }
+  if args is [_, "cat" | "tail" as op, path] {
+    guard diagnostic_path(path) else { return None }
+    return Some(Files(op, path))
   }
   if args is [_, "df", path] {
     guard path.has_prefix("/") &&
@@ -36,6 +43,8 @@ pub fn select(args : Array[String], get : (String) -> String?) -> Diagnostic? {
     "version" => Some(Version)
     "dmesg" => Some(KernelLog)
     "df" => Some(DiskSpace("/"))
+    "ls" => Some(Files("ls", "/proc"))
+    "logs" => Some(Logs)
     _ => None
   }
 }
@@ -43,11 +52,17 @@ pub fn select(args : Array[String], get : (String) -> String?) -> Diagnostic? {
 ///|
 pub async fn run(command : Diagnostic) -> Unit {
   match command {
-    Help => println("Usage: lepus help|status|uptime|free|ps|version|dmesg|df")
+    Help =>
+      println(
+        "Usage: lepus help|status|uptime|free|ps|version|dmesg|df [path]|ls [/proc]|cat path|tail path|service status|logs",
+      )
     Processes => processes()
     Version => println("OpenLepus development (services 0.1.0)")
     KernelLog => kernel_messages()
     DiskSpace(path) => disk_space(path)
+    Files(op, path) => files(op, path)
+    ServiceStatus => service_status()
+    Logs => logs()
     Uptime => println("Uptime: \{@metrics.uptime_seconds()} s")
     Status | Free => {
       let sample = @metrics.collect()

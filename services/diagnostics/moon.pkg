@@ -1,5 +1,10 @@
 import {
   "openlepus/services/metrics",
+  "openlepus/services/router",
+  "openlepus/services/journal",
+  "openlepus/model",
+  "openlepus/model/ui",
+  "moonbitlang/core/debug",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async",
   "moonbitlang/core/string",
