@@ -4,7 +4,7 @@ import {once} from "node:events";
 import {datagram} from "./dhcp-client.mjs";
 
 // An isolated upstream on the emulator socket. No host routing or DNS.
-export async function upstreamDhcp(t, path, {echo = false} = {}) {
+export async function upstreamDhcp(t, path, {echo = false, unicast = false} = {}) {
   const socket=createConnection({path});
   t.after(()=>socket.destroy());
   await once(socket,"connect");
@@ -94,7 +94,8 @@ export async function upstreamDhcp(t, path, {echo = false} = {}) {
       const id=opts.get(61);if(id)options.push(61,id.length,...id);
       options.push(255);
       socket.write(datagram(Buffer.concat([r,Buffer.from(options)]),peer,server,
-        Buffer.alloc(6,255),Buffer.alloc(4,255),67,68));
+        unicast ? f.subarray(6,12) : Buffer.alloc(6,255),
+        unicast ? lease : Buffer.alloc(4,255),67,68));
     }
   });
   return status;

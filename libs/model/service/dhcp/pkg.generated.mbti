@@ -20,6 +20,8 @@ pub fn encode_client(Bytes, UInt32, ClientWirePhase) -> Bytes?
 
 pub fn parse(BytesView) -> Request?
 
+pub fn parse_client_ipv4(BytesView, current? : UInt32?) -> ClientReply?
+
 pub fn parse_client_reply(BytesView) -> ClientReply?
 
 // Errors

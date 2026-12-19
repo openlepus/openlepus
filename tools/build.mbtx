@@ -629,6 +629,7 @@ fn arm64(
           ("init/lab", "lab", "init"),
           ("init/wired_fixture", "wired_fixture", "wired-fixture-init"),
           ("network/lab", "lab", "lab"),
+          ("network/dhcpclient_fixture", "dhcpclient_fixture", "dhcpclient-fixture"),
           ..wired,
         ]
       } else {
