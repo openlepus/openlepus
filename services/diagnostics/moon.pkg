@@ -14,3 +14,8 @@ import {
 options(
   "native-stub": [ "linux.c" ],
 )
+
+import {
+  "moonbitlang/core/test",
+  "moonbitlang/core/async/socket",
+} for "wbtest"
