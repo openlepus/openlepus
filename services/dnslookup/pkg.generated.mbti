@@ -1,0 +1,23 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/services/dnslookup"
+
+import {
+  "moonbitlang/core/debug",
+  "openlepus/model/service/dns",
+}
+
+// Values
+pub async fn lookup(String, String, ipv6? : Bool) -> LookupResult
+
+// Errors
+
+// Types and methods
+#derive(@debug.Debug)
+pub(all) enum LookupResult {
+  Answer(rcode~ : Int32, records~ : Array[@dns.LookupRecord])
+  Timeout
+}
+
+// Type aliases
+
+// Traits
