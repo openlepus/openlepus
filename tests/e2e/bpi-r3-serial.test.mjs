@@ -147,7 +147,7 @@ test("BPI-R3 UART requires its own password and can recover the Web manager", {t
   router.expectExit(pid);
   router.send("kill -TERM " + pid + "; kill -CONT " + pid);
   await router.expect(new RegExp("init: reaped pid=" + pid + " status="), 10000);
-  const replacement = await router.expect(/init: started pid=(\d+)/, 18000);
+  const replacement = await router.expect(/init: started pid=(\d+)\r?\n/, 18000);
   assert.notEqual(replacement[1], pid);
   await expectWeb(port, card, ca);
   const after = await servicePids(router);
