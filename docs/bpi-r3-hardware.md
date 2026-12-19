@@ -68,7 +68,7 @@ Pair `bpi-r3/hardware-rescue-disk/sd.img` with `device-hardware-rescue/setup.htm
 
 Connect as [described above](#preserve-the-original-board), press Enter after Linux starts and sign in as `root` with the serial password. Start the terminal capture at power-on for boot and live service output. From the shell, run `dmesg` for the kernel log, `ip link`, `ip addr` and `ip route` for current network state, and `ps -o pid,ppid,args` to identify processes.
 
-For a service restart, identify its current PID and send `kill -TERM PID`. PID 1 replaces the `/router` manager and `/network` controller, and their supervisors replace the HTTPS and LAN workers. Check the process list for a replacement. Where possible, also verify recovery from a wired client. Run `exit` when finished and press Enter for a fresh login.
+For a service restart, identify its current PID and send `kill -TERM PID`. Identify the role by the argument following `/sbin/lepus`. PID 1 replaces `manager` and `network`. The network controller replaces `httpd`, `dhcpd`, `dnsd` and `ntpd`. Target only the selected PID because all six processes share the same program name. Check the process list for a replacement. Where possible, also verify recovery from a wired client. Run `exit` when finished and press Enter for a fresh login.
 
 The login starts under Linux PID 1. If boot stops before PID 1, capture the last serial milestone and follow the board boot procedure below. The standard TF image remains available at `bpi-r3/hardware-disk/sd.img` after building the rescue variant.
 

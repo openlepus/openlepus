@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import test from "node:test";
 import { buildPath } from "./artifacts.mjs";
-import { bootR3, r3Identity } from "./bpi-r3.mjs";
+import { bootR3, checkHardwareLayout, r3Identity } from "./bpi-r3.mjs";
 import { loopbackPort } from "./loopback.mjs";
 import { admin, networkOnReload, wiredServices } from "./router-lab.mjs";
 import { checkDeviceIdentity } from "./setup-card.mjs";
@@ -11,6 +11,7 @@ test("BPI-R3 boots from microSD and serves the wired dashboard with WAN unplugge
   const dir = await mkdtemp("/tmp/openlepus-r3-");
   t.after(() => rm(dir, {recursive:true, force:true}));
   const archive = await readFile(buildPath(r3Identity, "boot.cpio"));
+  if (r3Identity === "device-hardware") checkHardwareLayout(archive);
   const card = checkDeviceIdentity(r3Identity, archive);
   assert(!archive.includes("sbin/serial-rescue\0"), "regular TF image contains a serial login");
   const port = await loopbackPort();

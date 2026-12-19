@@ -144,6 +144,8 @@ jobs:
           path: &userspace-path |
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/init
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/device-init
+            ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/board-init
+            ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/lepus
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/guest
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/lab
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/network
@@ -155,6 +157,7 @@ jobs:
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/style.css
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/initramfs.list
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/shared.list
+            ${{ env.OPENLEPUS_BUILD_DIR }}/pages/board.list
       - uses: ./.github/actions/setup-moonbit
         if: steps.tools.outputs.digest != '' && (steps.kernel.outputs.cache-hit != 'true' || steps.userspace.outputs.cache-hit != 'true')
       - name: Build Linux once before starting independent suites
