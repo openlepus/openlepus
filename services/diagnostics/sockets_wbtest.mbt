@@ -61,3 +61,28 @@ async test "read a bounded live socket snapshot" {
     }),
   )
 }
+
+///|
+async test "socket snapshots handle tables larger than a process status" {
+  let listeners : Array[@socket.TcpServer] = []
+  defer (for listener in listeners {
+    listener.close()
+  })
+  for i = 0; i < 120; i = i + 1 {
+    listeners.push(@socket.TcpServer(@socket.Addr::parse("127.0.0.1:0")))
+  }
+  let table = proc_text("/proc/net/tcp", limit=2097152)
+  assert_true(table.length() > 16384)
+  let sockets = listening_sockets().sockets
+  for listener in listeners {
+    assert_true(
+      sockets
+      .iter()
+      .any(s => {
+        s.protocol == "tcp" &&
+        s.address == "127.0.0.1" &&
+        s.port == listener.local_addr().port.to_int()
+      }),
+    )
+  }
+}
