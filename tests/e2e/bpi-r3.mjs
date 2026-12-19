@@ -77,7 +77,7 @@ function consoleDriver(t, vm, rescue) {
       if (!rescue) failure ??= text.match(/Bad Linux ARM64/)?.[0];
       // A stream can accept connections even if the switch has no matching port.
       failure ??= text.match(/netdev (?:wan|lan[1-3]?) has no peer/)?.[0];
-      failure ??= text.match(/Rescue: EFI RNG (?:protocol unavailable|request failed)|OpenLepus Rescue: fatal error/)?.[0];
+      failure ??= text.match(/OpenLepus Rescue: fatal error/)?.[0];
       const lines = text.split("\n");
       partial = lines.pop().slice(-512);
       for (const line of lines) {
