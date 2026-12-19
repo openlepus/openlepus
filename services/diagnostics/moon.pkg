@@ -1,0 +1,11 @@
+import {
+  "openlepus/services/metrics",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async",
+  "moonbitlang/core/string",
+  "moonbitlang/core/encoding/utf8",
+}
+
+options(
+  "native-stub": [ "linux.c" ],
+)

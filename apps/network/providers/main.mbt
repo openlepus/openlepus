@@ -2,6 +2,16 @@
 /// Real workers share the service ELF with the controller and the manager.
 /// Each process enters one role. The synthetic profiles remain separate builds.
 async fn main {
+  if @diagnostics.select(@env.args(), @env.get_env_var) is Some(command) {
+    @diagnostics.run(command) catch {
+      err if @async.is_being_cancelled() => raise err
+      err => {
+        println("Diagnostic unavailable: \{err}")
+        @env.exit(1)
+      }
+    }
+    return
+  }
   if @roles.httpd_requested() {
     return @httpd.run()
   }
