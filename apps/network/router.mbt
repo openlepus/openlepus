@@ -11,6 +11,12 @@ async fn router(
   if board.media is BpiR3Sd {
     prepare_bpi_r3()
   }
+  // Linux defaults to an empty ping group range. Allow only group 0 to use
+  // ICMP datagram sockets; diagnostic unavailability must not block routing.
+  @fs.write_text("/proc/sys/net/ipv4/ping_group_range", "0 0\n") catch {
+    err if @async.is_being_cancelled() => raise err
+    _ => println("ICMP datagram probes unavailable")
+  }
   let restarting = @router.begin_owner()
   @async.with_task_group(group => {
     group.spawn_bg(() => network_log.serve())

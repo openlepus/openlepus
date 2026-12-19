@@ -83,7 +83,7 @@ test("BPI-R3 UART requires its own password and can recover the Web manager", {t
   assert(password !== card.password && !archive.includes(password), "serial password must stay private and independent");
   const ca = await readFile(buildPath(identity, "server.crt"));
   const port = await loopbackPort();
-  const router = await bootR3(t, dir, {port, serialRescue:true, wanDhcp:true});
+  const router = await bootR3(t, dir, {port, serialRescue:true, wanDhcp:true, echoPeer:true});
 
   await wakeLogin(router);
   router.send("root");
@@ -118,8 +118,31 @@ test("BPI-R3 UART requires its own password and can recover the Web manager", {t
     }
     assert(found, `kernel reports ${protocol} port ${requiredPort}`);
   }
+  router.send("busybox grep -F 'Copyright (c) 2026 MoonNetlink contributors' /usr/share/licenses/moonnetlink/LICENSE; echo NOTICE-$?");
+  await router.expect([/Copyright \(c\) 2026 MoonNetlink contributors/, /NOTICE-0/], 10000);
   router.send("/sbin/lepus help; /sbin/lepus version; /sbin/lepus dmesg | grep -m1 'Machine model'");
   await router.expect([/Usage: lepus/, /OpenLepus development/, /Machine model: Bananapi BPI-R3/], 10000);
+  router.send("echo LINKS; /sbin/lepus ip link; echo ADDRS; /sbin/lepus ip addr; echo ROUTES; /sbin/lepus ip route; echo NEIGH; /sbin/lepus ip neigh; echo VIEWS-END");
+  const [, views] = await router.expect(/\nLINKS\r?\n([\s\S]*?)\nVIEWS-END\r?\n/, 15000);
+  assert.match(views, /name=lan0\b/);
+  assert.match(views, /name=wan\b/);
+  assert.match(views, /address=10\.42\.0\.1\/24/);
+  assert.match(views, /destination=10\.42\.0\.0\/24/);
+  router.send("/sbin/lepus ip link delete; echo READONLY-$?");
+  await router.expect(/READONLY-64/, 10000);
+  router.send("echo PING-BEGIN; cat /proc/sys/net/ipv4/ping_group_range; /sbin/lepus ping 127.0.0.1; echo PING-$?; /sbin/lepus ping 127.0.0.999; echo BADPING-$?; echo PING-END");
+  const [, ping] = await router.expect(/\nPING-BEGIN\r?\n([\s\S]*?)\nPING-END\r?\n/, 10000);
+  assert.match(ping, /(?:^|\n)0\s+0\r?\n/);
+  assert.match(ping, /Reply from 127\.0\.0\.1: \d+ ms/);
+  assert.match(ping, /PING-0/);
+  assert.match(ping, /Diagnostic unavailable:.*echo socket failed/);
+  assert.match(ping, /BADPING-1/);
+  router.send("echo DNS-BEGIN; /sbin/lepus nslookup ready.openlepus.test 10.42.0.1; echo DNS-$?; /sbin/lepus nslookup missing.lan.test 10.42.0.1; echo MISSING-$?; echo DNS-END");
+  const [, dns] = await router.expect(/\nDNS-BEGIN\r?\n([\s\S]*?)\nDNS-END\r?\n/, 15000);
+  assert.match(dns, /Resolver: 10\.42\.0\.1/);
+  assert.match(dns, /DNS-0/);
+  assert.match(dns, /DNS response code 3/);
+  assert.match(dns, /MISSING-1/);
   router.send("/sbin/lepus df /does-not-exist; echo FAILED-$?; /sbin/lepus free extra; echo INVALID-$?");
   await router.expect([/filesystem reading unavailable/, /FAILED-1/, /INVALID-64/], 10000);
   const mac = await hardwareGmac();
@@ -132,6 +155,24 @@ test("BPI-R3 UART requires its own password and can recover the Web manager", {t
   t.diagnostic(state);
   assert.match(state, /inet 192\.0\.2\.40\/24/);
   assert.match(state, /default via 192\.0\.2\.2 dev wan/);
+  router.send("echo DNS-PEER-BEGIN; /sbin/lepus nslookup lab.test 192.0.2.2; echo DNS-PEER-$?; echo DNS-PEER-END");
+  const [, peerDns] = await router.expect(/\nDNS-PEER-BEGIN\r?\n([\s\S]*?)\nDNS-PEER-END\r?\n/, 15000);
+  assert.match(peerDns, /lab\.test A 192\.0\.2\.77/);
+  assert.match(peerDns, /lab\.test AAAA \[2001:db8::77\]/);
+  assert.match(peerDns, /DNS-PEER-0/);
+  assert.equal(router.upstream.dnsQueries, 2, "independent peer must answer A and AAAA queries");
+  router.send("echo PEER-BEGIN; /sbin/lepus ping 192.0.2.2; echo PEER-$?; echo PEER-END");
+  const [, peerPing] = await router.expect(/\nPEER-BEGIN\r?\n([\s\S]*?)\nPEER-END\r?\n/, 10000);
+  assert.match(peerPing, /Reply from 192\.0\.2\.2: \d+ ms/);
+  assert.match(peerPing, /PEER-0/);
+  assert.equal(router.upstream.echoes, 1, "independent peer must receive the echo request");
+  router.upstream.echoEnabled = false;
+  router.send("echo SILENT-BEGIN; /sbin/lepus ping 192.0.2.2; echo SILENT-$?; echo SILENT-END");
+  const [, silentPing] = await router.expect(/\nSILENT-BEGIN\r?\n([\s\S]*?)\nSILENT-END\r?\n/, 10000);
+  assert.match(silentPing, /No reply from 192\.0\.2\.2/);
+  assert.match(silentPing, /SILENT-1/);
+  assert.equal(router.upstream.echoRequests, 2, "silent probe must still reach the independent peer");
+  assert.equal(router.upstream.echoes, 1);
   const acknowledgements = router.upstream.acks;
   router.send("kill -USR1 $(cat /run/wan.pid)");
   for (let i=0;i<80 && router.upstream.acks===acknowledgements;i++) await delay(100);
@@ -147,7 +188,7 @@ test("BPI-R3 UART requires its own password and can recover the Web manager", {t
   router.expectExit(pid);
   router.send("kill -TERM " + pid + "; kill -CONT " + pid);
   await router.expect(new RegExp("init: reaped pid=" + pid + " status="), 10000);
-  const replacement = await router.expect(/init: started pid=(\d+)/, 18000);
+  const replacement = await router.expect(/init: started pid=(\d+)\r?\n/, 18000);
   assert.notEqual(replacement[1], pid);
   await expectWeb(port, card, ca);
   const after = await servicePids(router);
@@ -168,4 +209,24 @@ test("BPI-R3 UART requires its own password and can recover the Web manager", {t
   cold.send("sleep 4; ip -4 addr show dev wan; ldd /bin/busybox; echo VERIFIED");
   await cold.expect([/inet 192\.0\.2\.40\/24/, /libc.musl-aarch64.so.1/, /\nVERIFIED\r?\n/], 15000);
   cold.send("exit");
+  await cold.stop();
+
+  // A fresh private card has no upstream peer or cached WAN lease. A routing
+  // error must remain distinct from a probe that reached a silent peer.
+  const offlineDir = await mkdtemp("/tmp/openlepus-r3-offline-");
+  t.after(() => rm(offlineDir, {recursive:true, force:true}));
+  const offlinePort = await loopbackPort();
+  const offline = await bootR3(t, offlineDir, {port:offlinePort, serialRescue:true});
+  await wakeLogin(offline);
+  offline.send("root");
+  await offline.expect(/Password: /, 5000);
+  offline.send(password);
+  await offline.expect(/(?:^|\n)(?:\/|~) # /, 10000);
+  offline.send("echo OFFLINE-BEGIN; /sbin/lepus ping 192.0.2.2; echo OFFLINE-$?; echo OFFLINE-END");
+  const [, offlinePing] = await offline.expect(/\nOFFLINE-BEGIN\r?\n([\s\S]*?)\nOFFLINE-END\r?\n/, 10000);
+  assert.match(offlinePing, /Diagnostic unavailable:.*echo socket failed/);
+  assert.match(offlinePing, /OFFLINE-1/);
+  assert.doesNotMatch(offlinePing, /No reply from/);
+  await expectWeb(offlinePort, card, ca);
+  offline.send("exit");
 });

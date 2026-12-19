@@ -25,6 +25,9 @@ pub async fn run(Diagnostic) -> Unit
 pub fn select(Array[String], (String) -> String?) -> Diagnostic?
 
 // Errors
+pub suberror DiagnosticError {
+  NoReply(String)
+}
 
 // Types and methods
 #derive(Eq)
@@ -41,6 +44,9 @@ pub(all) enum Diagnostic {
   ServiceStatus
   Logs
   Sockets
+  Network(String)
+  Ping(String)
+  Nslookup(String, String?)
 }
 
 pub(all) struct FilesystemSpace {

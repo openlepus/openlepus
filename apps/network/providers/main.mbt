@@ -5,6 +5,10 @@ async fn main {
   if @diagnostics.select(@env.args(), @env.get_env_var) is Some(command) {
     @diagnostics.run(command) catch {
       err if @async.is_being_cancelled() => raise err
+      @diagnostics.NoReply(target) => {
+        println("No reply from \{target}")
+        @env.exit(1)
+      }
       err => {
         println("Diagnostic unavailable: \{err}")
         @env.exit(1)

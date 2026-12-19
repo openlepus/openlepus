@@ -13,6 +13,15 @@ pub(all) enum Diagnostic {
   ServiceStatus
   Logs
   Sockets
+  Network(String)
+  Ping(String)
+  Nslookup(String, String?)
+}
+
+///|
+/// A completed probe with no reply is different from an I/O failure.
+pub suberror DiagnosticError {
+  NoReply(String)
 }
 
 ///|
@@ -31,6 +40,22 @@ pub fn select(args : Array[String], get : (String) -> String?) -> Diagnostic? {
   if args is [_, "cat" | "tail" as op, path] {
     guard diagnostic_path(path) else { return None }
     return Some(Files(op, path))
+  }
+  if args is [_, "ip", "link" | "addr" | "route" | "neigh" as kind] {
+    return Some(Network(kind))
+  }
+  if args is [_, "ping", target] {
+    guard numeric_ipv4_argument(target) else { return None }
+    return Some(Ping(target))
+  }
+  if args is [_, "nslookup", name, .. rest] {
+    guard name.length() is (1..<=254) else { return None }
+    match rest {
+      [] => return Some(Nslookup(name, None))
+      [resolver] if numeric_ipv4_argument(resolver) =>
+        return Some(Nslookup(name, Some(resolver)))
+      _ => return None
+    }
   }
   if args is [_, "df", path] {
     guard valid_disk_path(path) else { return None }
@@ -54,6 +79,13 @@ pub fn select(args : Array[String], get : (String) -> String?) -> Diagnostic? {
 }
 
 ///|
+/// Both network commands use the same bounded numeric-only argument grammar.
+/// The actual address parser validates octets when the operation runs.
+fn numeric_ipv4_argument(value : String) -> Bool {
+  value.length() is (1..<=15) && value.iter().all(c => c is ('0'..<='9' | '.'))
+}
+
+///|
 fn valid_disk_path(path : String) -> Bool {
   path.has_prefix("/") &&
   path.length() <= 4096 &&
@@ -65,7 +97,7 @@ pub async fn run(command : Diagnostic) -> Unit {
   match command {
     Help =>
       println(
-        "Usage: lepus help|status|uptime|free|ps|version|dmesg|df [path]|ls [/proc]|cat path|tail path|service status|logs|ss",
+        "Usage: lepus help|status|uptime|free|ps|version|dmesg|df [path]|ls [/proc]|cat path|tail path|service status|logs|ss|ip|ping|nslookup",
       )
     Processes => processes()
     Version => println("OpenLepus development (services 0.1.0)")
@@ -75,6 +107,9 @@ pub async fn run(command : Diagnostic) -> Unit {
     ServiceStatus => service_status()
     Logs => logs()
     Sockets => socket_status()
+    Network(kind) => network(kind)
+    Ping(target) => ping_with(target, @icmp.probe)
+    Nslookup(name, resolver) => nslookup(name, resolver)
     Uptime => println("Uptime: \{@metrics.uptime_seconds()} s")
     Status | Free => {
       let sample = @metrics.collect()
@@ -84,5 +119,16 @@ pub async fn run(command : Diagnostic) -> Unit {
       println("Memory total: \{sample.memory_total_bytes} bytes")
       println("Memory available: \{sample.memory_available_bytes} bytes")
     }
+  }
+}
+
+///|
+async fn ping_with(
+  target : String,
+  probe : async (String) -> @icmp.ProbeResult,
+) -> Unit {
+  match probe(target) {
+    Reply(elapsed) => println("Reply from \{target}: \{elapsed} ms")
+    NoReply => raise NoReply(target)
   }
 }

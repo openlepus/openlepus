@@ -5,6 +5,11 @@ import {
   "openlepus/model",
   "openlepus/model/ui",
   "moonbitlang/core/debug",
+  "openlepus/services/netlink",
+  "openlepus/services/icmp",
+  "openlepus/services/dnslookup",
+  "moonbitlang/core/async/socket",
+  "Magic486/moonnetlink/route",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/os_error",
   "moonbitlang/core/async",
@@ -20,3 +25,5 @@ import {
   "moonbitlang/core/test",
   "moonbitlang/core/async/socket",
 } for "wbtest"
+
+supported_targets = "llvm"
