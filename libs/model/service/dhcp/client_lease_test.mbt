@@ -45,6 +45,14 @@ test "client deadlines use request transmission and reject stale grants" {
   assert_true(
     @dhcp.client_deadlines(0xffffffffU, Some(0U), None, 1UL, 2UL) is None,
   )
+  assert_eq(
+    @dhcp.client_deadlines(0xffffffffU, Some(2U), Some(6U), 1000UL, 3000UL),
+    Some({ renew_at: Some(3000UL), rebind_at: Some(7000UL), expires_at: None, }),
+  )
+  assert_true(
+    @dhcp.client_deadlines(0xffffffffU, Some(7U), Some(6U), 1000UL, 3000UL)
+    is None,
+  )
 }
 
 ///|

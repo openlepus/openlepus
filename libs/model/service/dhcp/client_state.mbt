@@ -1,0 +1,240 @@
+///|
+/// One accepted lease, before or after the device adapter applies its plan.
+#derive(Eq, Debug)
+pub(all) struct ClientGrant {
+  reply : ClientReply
+  address : UInt32
+  deadlines : ClientDeadlines
+}
+
+///|
+/// The caller sends packets, validates and applies the complete configuration,
+/// and withdraws it when requested. A Send with no server is broadcast.
+#derive(Eq, Debug)
+pub(all) enum ClientAction {
+  ClientIdle
+  ClientSend(UInt32, ClientWirePhase, UInt32?)
+  ClientApply(ClientGrant)
+  ClientWithdraw
+}
+
+///|
+enum ClientState {
+  Discovering(UInt32)
+  Selecting(UInt32, UInt32, UInt32, UInt64?)
+  BoundClient(ClientGrant)
+  RenewingClient(ClientGrant, UInt32, UInt64?)
+  RebindingClient(ClientGrant, UInt32, UInt64?)
+  ApplyingClient(ClientGrant, ClientGrant?)
+  StoppedClient
+}
+
+///|
+/// A single client generation. The adapter owns retransmission scheduling,
+/// transaction randomness and cancellation when the interface is replaced.
+pub struct ClientMachine {
+  mac : Bytes
+  mut state : ClientState
+  mut last_at : UInt64
+}
+
+///|
+pub fn ClientMachine::start(
+  mac : Bytes,
+  xid : UInt32,
+  now : UInt64,
+) -> ClientMachine? {
+  guard valid_client(mac, None, None) else { return None }
+  Some({ mac, state: Discovering(xid), last_at: now, })
+}
+
+///|
+/// Retransmissions preserve the transaction and the first successful send time.
+pub fn ClientMachine::outbound(self : ClientMachine) -> ClientAction {
+  match self.state {
+    Discovering(xid) => ClientSend(xid, ClientDiscover, None)
+    Selecting(xid, address, server, _) =>
+      ClientSend(xid, ClientSelecting(address, server), None)
+    RenewingClient(grant, xid, _) =>
+      ClientSend(xid, ClientRenew(grant.address), Some(grant.reply.server_id))
+    RebindingClient(grant, xid, _) =>
+      ClientSend(xid, ClientRebind(grant.address), None)
+    _ => ClientIdle
+  }
+}
+
+///|
+/// Call only after the packet was actually sent; ACKs received before this
+/// confirmation cannot create a lease. Repeated sends never extend its basis.
+pub fn ClientMachine::sent(self : ClientMachine, now : UInt64) -> Bool {
+  guard now >= self.last_at else { return false }
+  self.last_at = now
+  self.state = match self.state {
+    Selecting(xid, address, server, sent) =>
+      Selecting(xid, address, server, Some(sent.unwrap_or(now)))
+    RenewingClient(grant, xid, sent) =>
+      RenewingClient(grant, xid, Some(sent.unwrap_or(now)))
+    RebindingClient(grant, xid, sent) =>
+      RebindingClient(grant, xid, Some(sent.unwrap_or(now)))
+    Discovering(_) => self.state
+    _ => return false
+  }
+  true
+}
+
+///|
+fn client_expired(grant : ClientGrant, now : UInt64) -> Bool {
+  grant.deadlines.expires_at is Some(deadline) && now >= deadline
+}
+
+///|
+/// Drive the monotonic lease deadlines. Supply a fresh transaction ID when a
+/// renewal begins; an existing transaction remains stable through rebinding.
+pub fn ClientMachine::tick(
+  self : ClientMachine,
+  now : UInt64,
+  xid : UInt32,
+) -> ClientAction {
+  guard now >= self.last_at else { return ClientIdle }
+  self.last_at = now
+  let active = match self.state {
+    BoundClient(grant)
+    | RenewingClient(grant, _, _)
+    | RebindingClient(grant, _, _) => Some(grant)
+    ApplyingClient(grant, previous) =>
+      if client_expired(grant, now) {
+        Some(grant)
+      } else {
+        previous
+      }
+    _ => None
+  }
+  if active is Some(grant) && client_expired(grant, now) {
+    self.state = StoppedClient
+    return ClientWithdraw
+  }
+  match self.state {
+    BoundClient(grant) if grant.deadlines.rebind_at is Some(at) && now >= at => {
+      self.state = RebindingClient(grant, xid, None)
+      self.outbound()
+    }
+    BoundClient(grant) if grant.deadlines.renew_at is Some(at) && now >= at => {
+      self.state = RenewingClient(grant, xid, None)
+      self.outbound()
+    }
+    RenewingClient(grant, current, sent) if grant.deadlines.rebind_at
+      is Some(at) &&
+      now >= at => {
+      self.state = RebindingClient(grant, current, sent)
+      self.outbound()
+    }
+    _ => ClientIdle
+  }
+}
+
+///|
+/// Parse and validate transaction identity separately from device settings.
+/// An ACK proposes a plan; the caller must accept it after applying the plan.
+pub fn ClientMachine::receive(
+  self : ClientMachine,
+  reply : ClientReply,
+  now : UInt64,
+) -> ClientAction {
+  guard now >= self.last_at else { return ClientIdle }
+  self.last_at = now
+  match self.state {
+    Discovering(xid) => {
+      guard reply.kind == Offer &&
+        reply.address != 0U &&
+        client_reply_matches(reply, xid, self.mac, None) else {
+        return ClientIdle
+      }
+      self.state = Selecting(xid, reply.address, reply.server_id, None)
+      self.outbound()
+    }
+    Selecting(xid, address, server, Some(sent)) =>
+      self.receive_grant(reply, now, xid, address, Some(server), sent, None)
+    RenewingClient(grant, xid, Some(sent)) =>
+      self.receive_grant(
+        reply,
+        now,
+        xid,
+        grant.address,
+        Some(grant.reply.server_id),
+        sent,
+        Some(grant),
+      )
+    RebindingClient(grant, xid, Some(sent)) =>
+      self.receive_grant(
+        reply,
+        now,
+        xid,
+        grant.address,
+        None,
+        sent,
+        Some(grant),
+      )
+    _ => ClientIdle
+  }
+}
+
+///|
+fn ClientMachine::receive_grant(
+  self : ClientMachine,
+  reply : ClientReply,
+  now : UInt64,
+  xid : UInt32,
+  address : UInt32,
+  server : UInt32?,
+  sent : UInt64,
+  previous : ClientGrant?,
+) -> ClientAction {
+  if previous is Some(grant) && client_expired(grant, now) {
+    self.state = StoppedClient
+    return ClientWithdraw
+  }
+  guard client_reply_matches(reply, xid, self.mac, server) else {
+    return ClientIdle
+  }
+  if reply.kind == Nak {
+    self.state = StoppedClient
+    return ClientWithdraw
+  }
+  guard reply.kind == Ack &&
+    (reply.address == address || (previous is Some(_) && reply.address == 0U)) &&
+    reply.lease_seconds is Some(seconds) &&
+    client_deadlines(
+      seconds,
+      reply.renewal_seconds,
+      reply.rebinding_seconds,
+      sent,
+      now,
+    )
+    is Some(deadlines) else {
+    return ClientIdle
+  }
+  let grant = { reply, address, deadlines, }
+  self.state = ApplyingClient(grant, previous)
+  ClientApply(grant)
+}
+
+///|
+/// The adapter confirms only after validating and applying the whole plan.
+/// A failed application stops this generation and requires WAN cleanup.
+pub fn ClientMachine::applied(
+  self : ClientMachine,
+  success : Bool,
+  now : UInt64,
+) -> ClientAction {
+  guard now >= self.last_at else { return ClientIdle }
+  self.last_at = now
+  guard self.state is ApplyingClient(grant, previous) else { return ClientIdle }
+  if !success ||
+    client_expired(grant, now) ||
+    (previous is Some(old) && client_expired(old, now)) {
+    self.state = StoppedClient
+    return ClientWithdraw
+  }
+  self.state = BoundClient(grant)
+  ClientIdle
+}

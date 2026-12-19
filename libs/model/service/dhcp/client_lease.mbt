@@ -42,9 +42,32 @@ pub fn client_deadlines(
 ) -> ClientDeadlines? {
   guard now >= request_sent_at && lease_seconds != 0U else { return None }
   if lease_seconds == 0xffffffffU {
-    // Do not turn a malformed supplied timer into an infinite lease.
-    guard t1_seconds is None && t2_seconds is None else { return None }
-    return Some({ renew_at: None, rebind_at: None, expires_at: None, })
+    let t1 = t1_seconds.map(value => value.to_uint64() * 1000UL)
+    let t2 = t2_seconds.map(value => value.to_uint64() * 1000UL)
+    guard (
+        t1 is None ||
+        (
+          t1 is Some(value) &&
+          value > 0UL &&
+          request_sent_at <= 0xffffffffffffffffUL - value
+        )
+      ) &&
+      (
+        t2 is None ||
+        (
+          t2 is Some(value) &&
+          value > 0UL &&
+          request_sent_at <= 0xffffffffffffffffUL - value
+        )
+      ) &&
+      (t1 is None || t2 is None || (t1 is Some(a) && t2 is Some(b) && a < b)) else {
+      return None
+    }
+    return Some({
+      renew_at: t1.map(value => request_sent_at + value),
+      rebind_at: t2.map(value => request_sent_at + value),
+      expires_at: None,
+    })
   }
   let lease = lease_seconds.to_uint64() * 1000UL
   let t1 = match t1_seconds {

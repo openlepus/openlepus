@@ -51,11 +51,38 @@ pub(all) struct Change {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum ClientAction {
+  ClientIdle
+  ClientSend(UInt32, ClientWirePhase, UInt32?)
+  ClientApply(ClientGrant)
+  ClientWithdraw
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct ClientDeadlines {
   renew_at : UInt64?
   rebind_at : UInt64?
   expires_at : UInt64?
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ClientGrant {
+  reply : ClientReply
+  address : UInt32
+  deadlines : ClientDeadlines
+}
+
+pub struct ClientMachine {
+  mac : Bytes
+  mut state : ClientState
+  mut last_at : UInt64
+}
+pub fn ClientMachine::applied(Self, Bool, UInt64) -> ClientAction
+pub fn ClientMachine::outbound(Self) -> ClientAction
+pub fn ClientMachine::receive(Self, ClientReply, UInt64) -> ClientAction
+pub fn ClientMachine::sent(Self, UInt64) -> Bool
+pub fn ClientMachine::start(Bytes, UInt32, UInt64) -> Self?
+pub fn ClientMachine::tick(Self, UInt64, UInt32) -> ClientAction
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ClientReply {
@@ -73,6 +100,8 @@ pub(all) struct ClientReply {
   renewal_seconds : UInt32?
   rebinding_seconds : UInt32?
 }
+
+type ClientState
 
 #derive(Eq, @debug.Debug)
 pub(all) enum ClientWirePhase {
