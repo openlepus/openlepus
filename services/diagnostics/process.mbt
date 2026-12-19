@@ -93,12 +93,12 @@ pub async fn collect_processes() -> Array[ProcessObservation] {
 ///|
 async fn processes() -> Unit {
   let observations = collect_processes()
-  println("PID\tPPID\tRSS_KiB\tSTATE\tNAME\tROLE")
+  println(table_row(["PID", "PPID", "RSS_KiB", "STATE", "NAME", "ROLE"]))
   for observation in observations {
     let p = observation.process
-    let memory = p.rss_kib.map(n => n.to_string()).unwrap_or("-")
-    let role = observation.role.unwrap_or("-")
-    println("\{p.pid}\t\{p.parent}\t\{memory}\t\{p.state}\t\{p.name}\t\{role}")
+    let memory = optional_cell(p.rss_kib.map(n => n.to_string()))
+    let role = optional_cell(observation.role)
+    println(table_row([p.pid, p.parent, memory, p.state, p.name, role]))
   }
 }
 

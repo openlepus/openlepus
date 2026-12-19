@@ -97,6 +97,27 @@ test("BPI-R3 UART requires its own password and can recover the Web manager", {t
   await router.expect(/(?:^|\n)(?:\/|~) # /, 10000);
   router.send("busybox id -u; dmesg | busybox grep -m1 'Machine model'; ip link show dev lan0");
   await router.expect([/(?:^|\n)0\r?\n/, /Machine model: Bananapi BPI-R3/, /\d+: lan0(?:@[^:\r\n]+)?:/], 15000);
+  router.send("echo SOCKETS; /sbin/lepus ss; echo PROC-TCP; cat /proc/net/tcp; echo PROC-UDP; cat /proc/net/udp; echo SOCKETS-END");
+  const [, socketText] = await router.expect(/\nSOCKETS\r?\n([\s\S]*?)\nSOCKETS-END\r?\n/, 15000);
+  const [native, proc] = socketText.split(/\r?\nPROC-TCP\r?\n/);
+  assert(proc, "independent kernel TCP and UDP readings");
+  t.diagnostic("Native socket snapshot: " + native);
+  const [tcp, udp] = proc.split(/\r?\nPROC-UDP\r?\n/);
+  assert(udp, "independent kernel UDP reading");
+  for (const [protocol, table, state, requiredPort] of [["tcp", tcp, "0A", 443], ["udp", udp, "07", 53]]) {
+    let found = false;
+    for (const line of table.split("\n").slice(1)) {
+      const fields = line.trim().split(/\s+/);
+      if (fields.length < 4 || fields[3] !== state) continue;
+      const [address, port] = fields[1].split(":");
+      if (parseInt(port,16) !== requiredPort) continue;
+      found = true;
+      const ip = address.match(/../g).reverse().map(byte => parseInt(byte, 16)).join(".");
+      const expected = `${protocol}\t${ip}\t${parseInt(port,16)}`;
+      assert(native.split(/\r?\n/).includes(expected), `missing ${expected}`);
+    }
+    assert(found, `kernel reports ${protocol} port ${requiredPort}`);
+  }
   router.send("/sbin/lepus help; /sbin/lepus version; /sbin/lepus dmesg | grep -m1 'Machine model'");
   await router.expect([/Usage: lepus/, /OpenLepus development/, /Machine model: Bananapi BPI-R3/], 10000);
   router.send("/sbin/lepus df /does-not-exist; echo FAILED-$?; /sbin/lepus free extra; echo INVALID-$?");

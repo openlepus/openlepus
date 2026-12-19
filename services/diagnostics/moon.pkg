@@ -6,6 +6,7 @@ import {
   "openlepus/model/ui",
   "moonbitlang/core/debug",
   "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/os_error",
   "moonbitlang/core/async",
   "moonbitlang/core/string",
   "moonbitlang/core/encoding/utf8",

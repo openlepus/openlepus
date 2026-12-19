@@ -14,7 +14,7 @@ pub fn filesystem_space(String) -> FilesystemSpace raise
 
 pub fn last_lines(String, Int32) -> String
 
-pub async fn listening_sockets() -> Array[ListeningSocket]
+pub async fn listening_sockets() -> SocketSnapshot
 
 pub fn parse_process(String) -> ProcessReading?
 
@@ -67,6 +67,12 @@ pub(all) struct ProcessReading {
   state : String
   name : String
   rss_kib : UInt64?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SocketSnapshot {
+  sockets : Array[ListeningSocket]
+  ipv6_available : Bool
 }
 
 // Type aliases

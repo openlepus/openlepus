@@ -9,6 +9,14 @@ pub(all) struct ListeningSocket {
 }
 
 ///|
+/// A missing IPv6 kernel facility is reported explicitly, not as an empty table.
+#derive(Eq, Debug)
+pub(all) struct SocketSnapshot {
+  sockets : Array[ListeningSocket]
+  ipv6_available : Bool
+}
+
+///|
 #borrow(input, output)
 extern "C" fn socket_address(
   input : Bytes,
@@ -50,8 +58,9 @@ fn parse_socket_line(
 
 ///|
 /// Raises on inaccessible or oversized tables rather than claiming no sockets.
-pub async fn listening_sockets() -> Array[ListeningSocket] {
+pub async fn listening_sockets() -> SocketSnapshot {
   let result = []
+  let mut missing_ipv6 = 0
   for
     (path, protocol, ipv6) in [
       ("/proc/net/tcp", "tcp", false),
@@ -59,7 +68,13 @@ pub async fn listening_sockets() -> Array[ListeningSocket] {
       ("/proc/net/udp", "udp", false),
       ("/proc/net/udp6", "udp", true),
     ] {
-    let text = proc_text(path)
+    let text = proc_text(path) catch {
+      @os_error.OsError(NotFound, ..) if ipv6 => {
+        missing_ipv6 += 1
+        continue
+      }
+      err => raise err
+    }
     let lines = text.split("\n").to_array()
     for index = 1; index < lines.length(); index = index + 1 {
       let line = lines[index]
@@ -74,14 +89,22 @@ pub async fn listening_sockets() -> Array[ListeningSocket] {
       }
     }
   }
-  result
+  guard missing_ipv6 == 0 || missing_ipv6 == 2 else {
+    fail("incomplete IPv6 socket tables")
+  }
+  { sockets: result, ipv6_available: missing_ipv6 == 0, }
 }
 
 ///|
 async fn socket_status() -> Unit {
-  let sockets = listening_sockets()
-  println("PROTO\tADDRESS\tPORT")
-  for socket in sockets {
-    println("\{socket.protocol}\t\{socket.address}\t\{socket.port}")
+  let snapshot = listening_sockets()
+  if !snapshot.ipv6_available {
+    println("IPv6 socket tables unavailable")
+  }
+  println(table_row(["PROTO", "ADDRESS", "PORT"]))
+  for socket in snapshot.sockets {
+    println(
+      table_row([socket.protocol, socket.address, socket.port.to_string()]),
+    )
   }
 }

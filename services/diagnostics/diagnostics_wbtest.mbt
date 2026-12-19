@@ -38,3 +38,13 @@ async test "bounded procfs reads work despite zero reported file size" {
   assert_true(out[2] <= out[1] && out[1] <= out[0])
   assert_true(space(b"/openlepus-missing-diagnostic-path\x00", out) != 0)
 }
+
+///|
+test "terminal tables escape control characters and use a shared missing value" {
+  assert_eq(
+    table_row(["name", "line\nnext", "tab\tcell", "\u001b[2J"]),
+    "name\tline?next\ttab?cell\t?[2J",
+  )
+  assert_eq(optional_cell(None), "-")
+  assert_eq(optional_cell(Some("ready")), "ready")
+}

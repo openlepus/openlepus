@@ -41,7 +41,7 @@ async test "read a bounded live socket snapshot" {
   defer listener.close()
   let udp = @socket.UdpServer(@socket.Addr::parse("127.0.0.1:0"))
   defer udp.close()
-  let sockets = listening_sockets()
+  let sockets = listening_sockets().sockets
   assert_true(
     sockets
     .iter()
