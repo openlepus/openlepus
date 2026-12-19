@@ -7,6 +7,7 @@
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/prctl.h>
@@ -99,6 +100,10 @@ int openlepus_spawn(const char *path, const char *role, int no_new_privs,
       (sender == 3 ? fcntl(sender, F_SETFD, 0) : dup2(sender, 3)) < 0)
     _exit(126);
   if (no_new_privs && prctl(PR_SET_NO_NEW_PRIVS, 1L, 0L, 0L, 0L)) _exit(126);
+  if (!strcmp(path, "/bin/busybox") && !strcmp(role, "getty")) {
+    execl(path, path, "getty", "-L", "-w", "-n", "-l", "/bin/lepus-login", "115200", "ttyS0", "vt100", (char *)NULL);
+    _exit(127);
+  }
   execl(path, path, *role ? role : (char *)NULL, (char *)NULL);
   _exit(127);
 }
@@ -156,5 +161,37 @@ int openlepus_watchdog_open(int seconds, int *owner) {
     // Never abandon a possibly live timer when disarming failed.
   }
   *owner = fd;
+  return err;
+}
+
+// Only explicitly selected public device context crosses the login reset.
+int openlepus_console_context(void) {
+  const char *names[] = {"OPENLEPUS_ROLE", "OPENLEPUS_SERVICES",
+    "OPENLEPUS_LAN", "OPENLEPUS_WAN", "OPENLEPUS_BOOT_SESSION"};
+  char body[2048];
+  size_t used = 0;
+  for (unsigned i = 0; i < sizeof(names)/sizeof(names[0]); i++) {
+    const char *value = getenv(names[i]);
+    if (!value) continue;
+    if (strlen(value) > 256 || strpbrk(value, "\n\r")) return EINVAL;
+    int n = snprintf(body + used, sizeof(body) - used, "%s=%s\n", names[i], value);
+    if (n < 0 || (size_t)n >= sizeof(body) - used) return EOVERFLOW;
+    used += n;
+  }
+  const char *tmp = "/run/lepus-console-context.tmp";
+  unlink(tmp);
+  int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0400);
+  if (fd < 0) return errno;
+  size_t pos = 0;
+  int err = 0;
+  while (pos < used) {
+    ssize_t n = write(fd, body + pos, used - pos);
+    if (n < 0 && errno == EINTR) continue;
+    if (n <= 0) { err = errno ? errno : EIO; break; }
+    pos += n;
+  }
+  if (close(fd) && !err) err = errno;
+  if (!err && rename(tmp, "/run/lepus-console-context")) err = errno;
+  if (err) unlink(tmp);
   return err;
 }

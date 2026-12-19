@@ -1,0 +1,209 @@
+import assert from "node:assert/strict";
+import {execFileSync} from "node:child_process";
+import {chmod, mkdtemp, open, readFile, rm, symlink, mkdir, writeFile} from "node:fs/promises";
+import {gunzipSync, gzipSync} from "node:zlib";
+import test from "node:test";
+import {buildPath} from "./artifacts.mjs";
+import {bootR3, checkHardwareLayout} from "./bpi-r3.mjs";
+
+test("serial variants retain their own archive and disk", async () => {
+  for (const variant of ["rescue", "native-shell"]) {
+    const archive = await readFile(buildPath(`device-hardware-${variant}/boot.cpio`));
+    const disk = await open(buildPath(`bpi-r3/hardware-${variant}-disk/sd.img`), "r");
+    try {
+      const header = Buffer.alloc(64);
+      assert.equal((await disk.read(header, 0, header.length, 128 * 1024 * 1024)).bytesRead, header.length);
+      assert.equal(header.readUInt32BE(0), 0x27051956);
+      const size = header.readUInt32BE(12);
+      assert(size > 0 && size <= 128 * 1024 * 1024);
+      const compressed = Buffer.alloc(size);
+      assert.equal((await disk.read(compressed, 0, size, 128 * 1024 * 1024 + 64)).bytesRead, size);
+      assert.deepEqual(gunzipSync(compressed), archive, `${variant} disk archive`);
+    } finally { await disk.close(); }
+  }
+});
+
+test("native UART login enters the shared ELF and requires fresh authentication on exit", {timeout:180000}, async t => {
+  const dir = await mkdtemp("/tmp/openlepus-native-shell-");
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const archive = await readFile(buildPath("device-hardware-native-shell/boot.cpio"));
+  checkHardwareLayout(archive);
+  const list = execFileSync("cpio", ["-it", "--quiet"], {input:archive, encoding:"utf8"}).trim().split("\n");
+  assert(list.includes("bin/lepus-shell"));
+  assert(list.includes("bin/lepus-login"));
+  for (const path of ["bin/sh", "sbin/serial-rescue"]) assert(!list.includes(path), path);
+  const password = (await readFile(buildPath("device-hardware-native-shell/serial-password"), "utf8")).trim();
+  const vm = await bootR3(t, dir, {serialRescue:true, nativeShell:true});
+  async function login(secret) {
+    const wake = setInterval(() => vm.send(""), 500);
+    try {
+      vm.send("");
+      await vm.expect(/login: /, 15000);
+    } finally { clearInterval(wake); }
+    vm.send("root");
+    await vm.expect(/Password: /, 5000);
+    vm.send(secret);
+  }
+  const rejectedPassword = "not-the-maintenance-password";
+  await login(rejectedPassword);
+  const [, rejectedOutput] = await vm.expect(/^([\s\S]*?)Login incorrect/, 10000);
+  assert(!rejectedOutput.includes(rejectedPassword), "password must not be echoed on UART");
+  // The failed login leaves a new prompt in the stream.
+  vm.send("");
+  await vm.expect(/login: /, 10000);
+  vm.send("root");
+  await vm.expect(/Password: /, 5000);
+  vm.send(password);
+  const [, authenticated] = await vm.expect(/^([\s\S]*?)lepus> /, 10000);
+  assert(!authenticated.includes(password), "successful password must not be echoed");
+  vm.send("status");
+  await vm.expect([/Executable: \/sbin\/lepus/, /Memory total: \d+ bytes/, /\r?\n\r\x1b\[Klepus> /], 10000);
+  vm.send("up\t");
+  await vm.expect([/Uptime: \d+ s/, /\r?\n\r\x1b\[Klepus> /], 10000);
+  vm.send("\x1b[A");
+  await vm.expect(/Uptime: \d+ s/, 10000);
+  await vm.expect(/\r?\n\r\x1b\[Klepus> /, 10000);
+  vm.send("discard\x03status");
+  await vm.expect(/Memory total: \d+ bytes/, 10000);
+  await vm.expect(/\r?\n\r\x1b\[Klepus> /, 10000);
+  vm.send("service status");
+  await vm.expect(/Controller observation: current/, 10000);
+  await vm.expect(/\r?\n\r\x1b\[Klepus> /, 10000);
+  vm.send("logs");
+  const [logResult] = await vm.expect([/(?:Network: [^\r\n]+)\r?\n/, /\r?\n\r\x1b\[Klepus> /], 10000);
+  t.diagnostic(logResult[0]);
+  assert.match(logResult[0], /stale=/);
+  vm.send("sh");
+  await vm.expect([/Unsupported command/, /\r?\n\r\x1b\[Klepus> /], 5000);
+  vm.send("exit");
+  await vm.expect(/init: serial rescue pid=\d+/, 15000);
+  await login(rejectedPassword);
+  const [, rejectedAgain] = await vm.expect(/^([\s\S]*?)Login incorrect/, 10000);
+  if (rejectedAgain.includes(rejectedPassword)) {
+    t.diagnostic("UART after password prompt: " + rejectedAgain.replaceAll(rejectedPassword, "<test-password>"));
+  }
+  assert(!rejectedAgain.includes(rejectedPassword), "password must stay hidden after logout");
+  await vm.expect(/login: /, 10000);
+  vm.send("root");
+  await vm.expect(/Password: /, 5000);
+  vm.send(password);
+  const [, authenticatedAgain] = await vm.expect(/^([\s\S]*?)lepus> /, 10000);
+  assert(!authenticatedAgain.includes(password), "successful password must stay hidden after logout");
+  // A fresh authenticated session must not inherit the previous command.
+  vm.send("\x1b[A");
+  await vm.expect(/\r?\n\r\x1b\[Klepus> /, 5000);
+  vm.send("uptime");
+  await vm.expect(/Uptime: \d+ s/, 10000);
+  await vm.expect(/\r?\n\r\x1b\[Klepus> /, 10000);
+  vm.send("exit");
+});
+
+// Mutate only the disposable SD copy. The helper restores the original /init
+// before PID 1 runs it, then kills the authenticated shell from a separate process.
+async function injectShellFault(disk, dir, archive) {
+  const originalInit = execFileSync("cpio", ["-i", "--quiet", "--to-stdout", "init"], {input:archive});
+  await writeFile(dir + "/init.real", originalInit, {mode:0o755});
+  execFileSync("clang", ["--target=aarch64-linux-musl", "-fuse-ld=lld", "-Os", "-fno-builtin",
+    "-fno-stack-protector", "-nostdlib", "-static", "-Wl,-e,_start",
+    "tests/e2e/native-shell-fault.c", "-o", dir + "/init"]);
+  await chmod(dir + "/init", 0o755);
+  const overlay = execFileSync("cpio", ["-o", "-H", "newc", "--owner=0:0", "--quiet"],
+    {cwd:dir, input:"init.real\ninit\n"});
+  await writeOverlay(disk, archive, overlay);
+}
+
+async function writeOverlay(disk, archive, overlay) {
+  const compressed = gzipSync(Buffer.concat([archive, overlay]), {level:9});
+  const card = await open(disk, "r+");
+  try {
+    const offset = 128 * 1024 * 1024;
+    const old = Buffer.alloc(64);
+    assert.equal((await card.read(old, 0, 64, offset)).bytesRead, 64);
+    assert.equal(old.readUInt32BE(0), 0x27051956);
+    assert(compressed.length <= 128 * 1024 * 1024 - 64, "fixture exceeds the ramdisk region");
+    const crc = data => {
+      let value = 0xffffffff;
+      for (const byte of data) {
+        value ^= byte;
+        for (let i=0; i<8; i++) value = (value >>> 1) ^ ((value & 1) ? 0xedb88320 : 0);
+      }
+      return (value ^ 0xffffffff) >>> 0;
+    };
+    const header = Buffer.alloc(64);
+    header.writeUInt32BE(0x27051956, 0);
+    header.writeUInt32BE(compressed.length, 12);
+    header.writeUInt32BE(crc(compressed), 24);
+    Buffer.from([5,22,3,1]).copy(header, 28);
+    header.writeUInt32BE(crc(header), 4);
+    // The test archive may be larger than the original. Update both redundant
+    // U-Boot environments in this private card to read its complete payload.
+    const sectors = Math.ceil((header.length + compressed.length) / 512).toString(16);
+    for (const envOffset of [0x400000, 0x440000]) {
+      const env = Buffer.alloc(0x40000);
+      assert.equal((await card.read(env, 0, env.length, envOffset)).bytesRead, env.length);
+      assert.equal(env.readUInt32LE(0), crc(env.subarray(5)));
+      const end = env.indexOf(0, 5);
+      const command = env.subarray(5, end).toString("ascii");
+      const changed = command.replace(/mmc read 0x50000000 0x40000 0x[0-9a-f]+/,
+        `mmc read 0x50000000 0x40000 0x${sectors}`);
+      assert.notEqual(changed, command, "expected ramdisk read command");
+      let last = env.length - 1;
+      while (last >= end && env[last] === 0) last--;
+      const entries = Buffer.concat([Buffer.from(changed), env.subarray(end, last + 1), Buffer.alloc(2)]);
+      assert(entries.length <= env.length - 5);
+      env.fill(0, 5);
+      entries.copy(env, 5);
+      env.writeUInt32LE(crc(env.subarray(5)), 0);
+      await card.write(env, 0, env.length, envOffset);
+    }
+    await card.write(header, 0, header.length, offset);
+    await card.write(compressed, 0, compressed.length, offset + 64);
+  } finally { await card.close(); }
+}
+
+test("native UART requires fresh authentication after the shell is killed", {timeout:180000}, async t => {
+  const dir = await mkdtemp("/tmp/openlepus-native-fault-");
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const archive = await readFile(buildPath("device-hardware-native-shell/boot.cpio"));
+  const password = (await readFile(buildPath("device-hardware-native-shell/serial-password"), "utf8")).trim();
+  const vm = await bootR3(t, dir, {serialRescue:true, nativeShell:true,
+    prepareDisk: disk => injectShellFault(disk, dir, archive)});
+  async function prompt() {
+    const wake = setInterval(() => vm.send(""), 500);
+    try { vm.send(""); await vm.expect(/login: /, 15000); } finally { clearInterval(wake); }
+  }
+  await prompt(); vm.send("root"); await vm.expect(/Password: /, 5000); vm.send(password);
+  await vm.expect(/lepus> /, 10000);
+  await vm.expect(/FAULT-INJECT SIGKILL delivered/, 15000);
+  await vm.expect(/init: serial rescue pid=\d+/, 15000);
+  await prompt(); vm.send("root"); await vm.expect(/Password: /, 5000); vm.send("invalid-test-password");
+  await vm.expect(/Login incorrect/, 10000);
+  await vm.expect(/login: /, 10000); vm.send("root"); await vm.expect(/Password: /, 5000); vm.send(password);
+  await vm.expect(/lepus> /, 10000);
+  vm.send("uptime"); await vm.expect(/Uptime: \d+ s/, 10000);
+  vm.send("exit");
+});
+
+
+test("native login fails closed when its shell link is broken", {timeout:180000}, async t => {
+  const dir = await mkdtemp("/tmp/openlepus-native-missing-");
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const archive = await readFile(buildPath("device-hardware-native-shell/boot.cpio"));
+  const password = (await readFile(buildPath("device-hardware-native-shell/serial-password"), "utf8")).trim();
+  await mkdir(dir + "/bin");
+  await symlink("/sbin/not-present", dir + "/bin/lepus-shell");
+  const overlay = execFileSync("cpio", ["-o", "-H", "newc", "--owner=0:0", "--quiet"],
+    {cwd:dir, input:"bin/lepus-shell\n"});
+  const vm = await bootR3(t, dir, {serialRescue:true, nativeShell:true,
+    prepareDisk: disk => writeOverlay(disk, archive, overlay)});
+  async function prompt() {
+    const wake = setInterval(() => vm.send(""), 500);
+    try { vm.send(""); await vm.expect(/login: /, 15000); } finally { clearInterval(wake); }
+  }
+  await prompt(); vm.send("root"); await vm.expect(/Password: /, 5000); vm.send(password);
+  const result = await vm.expect(/([\s\S]*?)login: can't execute '\/bin\/lepus-shell': [^\r\n]+/, 15000);
+  assert(!result[1].includes("lepus> "), "a broken login program must not start a shell");
+  assert(!/(?:^|\n)(?:\/|~) # /.test(result[1]), "must not fall back to a root shell");
+  vm.send("echo OPENLEPUS_UNEXPECTED_SHELL");
+  await vm.rejectOutput(/lepus> |(?:^|\n)(?:\/|~) # |(?:^|\n)OPENLEPUS_UNEXPECTED_SHELL\r?\n/, 3000);
+});

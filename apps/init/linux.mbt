@@ -103,3 +103,6 @@ extern "C" fn power(reboot : Bool) -> Int32 = "openlepus_power"
 
 ///|
 extern "C" fn pause() -> Int32 = "pause"
+
+///|
+extern "C" fn console_context() -> Int32 = "openlepus_console_context"

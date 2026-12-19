@@ -241,6 +241,11 @@ fn supervise(
       .to_owned()
     @env.set_env_var("OPENLEPUS_BOOT_SESSION", session)
   }
+  let native_shell = serial_rescue &&
+    proc_text(b"/etc/lepus-native-shell\x00") == "1\n"
+  if native_shell && console_context() != 0 {
+    println("init: maintenance context unavailable")
+  }
   let status : FixedArray[Int32] = [0]
   let input = FixedArray::make(4096, b'\x00')
   let mut service : Service = Waiting(0L, INITIAL_DELAY_MS)
@@ -294,7 +299,15 @@ fn supervise(
     rescue = rescue.escalate(now)
     if service is (Running(_, _, _) | Waiting(_, _)) && rescue is Waiting(_, _) {
       rescue = rescue.start_due(
-        Launch::single("/sbin/serial-rescue"),
+        if native_shell {
+          {
+            executable: "/bin/busybox",
+            role: Some("getty"),
+            no_new_privs: false,
+          }
+        } else {
+          Launch::single("/sbin/serial-rescue")
+        },
         now,
         owner=false,
         worker="serial rescue",
