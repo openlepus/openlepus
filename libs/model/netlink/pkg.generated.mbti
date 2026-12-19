@@ -1,0 +1,27 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/model/netlink"
+
+import {
+  "Magic486/moonnetlink/route",
+  "Magic486/moonnetlink/tracker",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+pub struct Dump {
+  tracker : @tracker.Dump
+  mut bytes : Int32
+  mut datagrams : Int32
+  mut messages : Int32
+  mut failed : Bool
+}
+pub fn Dump::accept(Self, Bytes, kernel~ : Bool, truncated~ : Bool) -> Unit raise
+pub fn Dump::new(UInt32, @route.ObjectKind) -> Self
+pub fn Dump::result(Self) -> Array[@route.Event] raise
+
+// Type aliases
+
+// Traits
