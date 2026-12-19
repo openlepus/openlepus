@@ -59,6 +59,32 @@ pub(all) struct LeaseView {
   index : LanNames?
 }
 
+pub struct Lookup {
+  query : Query
+}
+pub fn Lookup::new(String, UInt16, ipv6? : Bool) -> Self?
+pub fn Lookup::packet(Self) -> Bytes
+pub fn Lookup::receive(Self, BytesView) -> LookupReply?
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LookupRecord {
+  owner : Bytes
+  value : LookupValue
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum LookupReply {
+  Truncated
+  Complete(rcode~ : Int32, answers~ : Array[LookupRecord])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum LookupValue {
+  Address4(Bytes)
+  Address6(Bytes)
+  Alias(Bytes)
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) enum Parsed {
   Ignore
