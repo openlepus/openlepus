@@ -42,6 +42,7 @@ pub(all) enum Layout {
   SeparateInit
   FamilyInit
   SingleInit
+  Board
 }
 
 ///|
@@ -69,6 +70,7 @@ pub fn Layout::spec(self : Layout, role : Role) -> Spec {
     (Family | FamilyInit, Manager) => "/sbin/lepus-system"
     (Family | FamilyInit, Network | Dhcp | Dns | Ntp) => "/sbin/lepus-net"
     (Single | SingleInit, _) => "/sbin/lepus"
+    (Board, _) => "/sbin/" + role.argument()
   }
   // The manager and controller need the existing root-only inboxes.
   // The two fixtures share neither those privileges nor each other's UID.
@@ -94,6 +96,8 @@ fn parse_layout(content : BytesView) -> Layout? {
     Some(FamilyInit)
   } else if content == b"single-init\n"[:] {
     Some(SingleInit)
+  } else if content == b"board\n"[:] {
+    Some(Board)
   } else {
     None
   }

@@ -1,0 +1,6 @@
+dnsd	Run the DNS service
+ntpd	Run the time service
+dhcpd	Run the DHCP service
+httpd	Run the HTTPS service
+manager	Run the control plane
+network	Run the network controller

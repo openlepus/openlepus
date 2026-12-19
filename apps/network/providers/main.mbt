@@ -8,9 +8,16 @@ async fn main {
   }
   if command_invocation(@env.args(), @env.get_env_var)
     is Some((selector, arguments)) {
-    // Service aliases are denied here until their identity, parent, privilege
-    // and role-lock admission has migrated to the generated entry point.
-    if @maintenance.dispatch(selector, arguments, (_, _) => false) is Some(code) {
+    // Service handlers still perform complete role admission before I/O.
+    if @maintenance.dispatch(selector, arguments, (name, args) => {
+        @provider_runtime.service_candidate(
+          name,
+          args,
+          @env.args(),
+          @env.get_env_var,
+        )
+      })
+      is Some(code) {
       if code != 0 {
         @env.exit(code)
       }

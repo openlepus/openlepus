@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import test from "node:test";
 import { buildPath } from "./artifacts.mjs";
 import { bootR3, checkHardwareLayout, r3Identity } from "./bpi-r3.mjs";
@@ -16,8 +16,17 @@ test("BPI-R3 boots from microSD and serves the wired dashboard with WAN unplugge
     checkHardwareLayout(archive);
     const entries = execFileSync("cpio", ["-it", "--quiet"], {input:archive, encoding:"utf8"}).split("\n");
     assert(!entries.includes("bin/lsh"), "production image must not install lsh");
-    const image = execFileSync("cpio", ["-i", "--quiet", "--to-stdout", "sbin/lepus"], {input:archive, maxBuffer:32 * 1024 * 1024});
+    const links = ["sbin/lepus", "sbin/network", "sbin/manager", "sbin/httpd", "sbin/dhcpd", "sbin/dnsd", "sbin/ntpd"];
+    for (const link of links) assert(entries.includes(link), link);
+    execFileSync("cpio", ["-id", "--quiet", ...links], {cwd:dir, input:archive});
+    const image = await readFile(dir + "/sbin/lepus");
     assert.deepEqual(image, await readFile(buildPath("aarch64/lepus")), "production image must use production ELF");
+    const canonical = await stat(dir + "/sbin/lepus");
+    for (const link of links) {
+      const entry = await stat(dir + "/" + link);
+      assert.equal(entry.dev, canonical.dev, link);
+      assert.equal(entry.ino, canonical.ino, link);
+    }
   }
   const card = checkDeviceIdentity(r3Identity, archive);
   assert(!archive.includes("sbin/serial-rescue\0"), "regular TF image contains a serial login");

@@ -481,23 +481,31 @@ fn archive(
 
 ///|
 /// Replace only the shared executable record with the generated link record.
-fn native_board_manifest(manifest : String, generated : String) -> String raise {
+fn board_manifest(
+  manifest : String,
+  generated : String,
+  native~ : Bool,
+) -> String raise {
   let original = "file /sbin/lepus ${OPENLEPUS_BUILD_DIR}/aarch64/lepus 0755 0 0\n"
   guard manifest.split(original).to_array().length() == 2 else {
     fail("Native shell requires exactly one shared board executable")
   }
   guard generated.split("\n").to_array() is [record, ""] &&
-    record.split(" ").any(entry => entry == "/bin/lsh") &&
+    record.split(" ").any(entry => entry == "/bin/lsh") == native &&
     generated.has_prefix(
       "file /sbin/lepus ${OPENLEPUS_BUILD_DIR}/aarch64/lepus 0755 0 0 ",
     ) else {
     fail("Invalid generated command manifest")
   }
-  let maintenance = generated.replace(
-    old="${OPENLEPUS_BUILD_DIR}/aarch64/lepus ",
-    new="${OPENLEPUS_BUILD_DIR}/aarch64/lepus-maintenance ",
-  )
-  manifest.replace(old=original, new=maintenance)
+  let record = if native {
+    generated.replace(
+      old="${OPENLEPUS_BUILD_DIR}/aarch64/lepus ",
+      new="${OPENLEPUS_BUILD_DIR}/aarch64/lepus-maintenance ",
+    )
+  } else {
+    generated
+  }
+  manifest.replace(old=original, new=record)
 }
 
 ///|
@@ -519,16 +527,28 @@ async fn listing(
           old="platform/linux/lab.passwd",
           new="${WORK_DIR}/serial-passwd",
         )
-      } else if native_shell && name == "board" {
+      } else if name == "board" {
         let generated = @process.run(
           "moon",
           [
-            "run", "tools/command-registry.mbtx", "--target", "native", "--deny-warn",
-            "--", "archive", "maintenance", "apps", "services",
+            "run",
+            "tools/command-registry.mbtx",
+            "--target",
+            "native",
+            "--deny-warn",
+            "--",
+            "archive",
+            if native_shell {
+              "maintenance"
+            } else {
+              "production"
+            },
+            "apps",
+            "services",
           ],
           stdout=Collect,
         ).stdout_text()
-        native_board_manifest(manifest, generated)
+        board_manifest(manifest, generated, native=native_shell)
       } else {
         manifest
       },
@@ -542,36 +562,40 @@ async fn listing(
 test "native image rejects an invalid generated executable record" {
   let original = "file /sbin/lepus ${OPENLEPUS_BUILD_DIR}/aarch64/lepus 0755 0 0\n"
   let linked = "file /sbin/lepus ${OPENLEPUS_BUILD_DIR}/aarch64/lepus 0755 0 0 /bin/lsh\n"
+  let production = "file /sbin/lepus ${OPENLEPUS_BUILD_DIR}/aarch64/lepus 0755 0 0 /sbin/network\n"
+  assert_eq(board_manifest(original, production, native=false), production)
   assert_eq(
-    native_board_manifest(original, linked),
+    board_manifest(original, linked, native=true),
     linked.replace(old="/aarch64/lepus ", new="/aarch64/lepus-maintenance "),
   )
   let missing = try {
-    ignore(native_board_manifest("", linked))
+    ignore(board_manifest("", linked, native=true))
     false
   } catch {
     _ => true
   }
   let duplicate = try {
-    ignore(native_board_manifest(original + original, linked))
+    ignore(board_manifest(original + original, linked, native=true))
     false
   } catch {
     _ => true
   }
   let malformed = try {
-    ignore(native_board_manifest(original, "bad\n"))
+    ignore(board_manifest(original, "bad\n", native=true))
     false
   } catch {
     _ => true
   }
   let missing_link = try {
-    ignore(native_board_manifest(original, original))
+    ignore(board_manifest(original, original, native=true))
     false
   } catch {
     _ => true
   }
   let extra_line = try {
-    ignore(native_board_manifest(original, linked + "dir /tmp 0777 0 0\n"))
+    ignore(
+      board_manifest(original, linked + "dir /tmp 0777 0 0\n", native=true),
+    )
     false
   } catch {
     _ => true
@@ -581,6 +605,13 @@ test "native image rejects an invalid generated executable record" {
   assert_true(malformed)
   assert_true(missing_link)
   assert_true(extra_line)
+  let unexpected_shell = try {
+    ignore(board_manifest(original, linked, native=false))
+    false
+  } catch {
+    _ => true
+  }
+  assert_true(unexpected_shell)
 }
 
 ///|

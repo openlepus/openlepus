@@ -12,6 +12,10 @@ async test "generated shell entries respect the selected profile" {
   )
   assert_eq(@maintenance.dispatch("unknown", [], (_, _) => false), None)
   assert_eq(@production.dispatch("uptime", [], (_, _) => false), None)
+  for role in ["network", "manager", "dhcpd", "dnsd", "ntpd", "httpd"] {
+    assert_eq(@production.dispatch(role, [], (_, _) => false), Some(64))
+    assert_eq(@maintenance.dispatch(role, [], (_, _) => false), Some(64))
+  }
   assert_eq(@maintenance.dispatch("uptime", [], (_, _) => false), Some(0))
   assert_eq(
     @maintenance.dispatch("cat", ["/etc/shadow"], (_, _) => false),
@@ -22,6 +26,35 @@ async test "generated shell entries respect the selected profile" {
 
 ///|
 test "WAN callback markers cannot select generated commands" {
+  assert_true(
+    @provider_runtime.service_candidate(
+      "dhcpd",
+      ["arg"],
+      ["/sbin/dhcpd", "arg"],
+      _ => None,
+    ),
+  )
+  assert_false(
+    @provider_runtime.service_candidate(
+      "dnsd",
+      ["arg"],
+      ["/sbin/dhcpd", "arg"],
+      _ => None,
+    ),
+  )
+  assert_false(
+    @provider_runtime.service_candidate("dhcpd", [], ["/sbin/dhcpd", "arg"], _ => {
+      None
+    }),
+  )
+  assert_false(
+    @provider_runtime.service_candidate(
+      "dhcpd",
+      ["arg"],
+      ["/sbin/dhcpd", "arg"],
+      _ => Some("partial"),
+    ),
+  )
   assert_eq(command_invocation(["/bin/lsh"], _ => None), Some(("lsh", [])))
   assert_eq(command_invocation(["-lsh"], _ => None), Some(("-lsh", [])))
   assert_eq(

@@ -44,6 +44,37 @@ test "the controller starts HTTPS in its manager executable on each Linux image"
 }
 
 ///|
+test "board HTTPS uses its own path and the exact controller command" {
+  let env = router_env()
+  let get = key => env.get(key)
+  let owner = ["/sbin/network"]
+  let args = ["/sbin/httpd", "10.42.0.1"]
+  assert_eq(
+    httpd_address(args, owner, get, () => Some(Board)),
+    Some("10.42.0.1"),
+  )
+  assert_eq(httpd_address(args, owner, get, () => Some(Single)), None)
+  assert_eq(
+    httpd_address(args, ["/sbin/network", "network"], get, () => Some(Board)),
+    None,
+  )
+  assert_eq(
+    httpd_address(["/sbin/httpd", "httpd", "10.42.0.1"], owner, get, () => {
+      Some(Board)
+    }),
+    None,
+  )
+  assert_eq(
+    httpd_address(["/sbin/manager", "httpd", "10.42.0.1"], owner, get, () => {
+      Some(Board)
+    }),
+    None,
+  )
+  env["OPENLEPUS_WAN_CLIENT_ID"] = "partial"
+  assert_eq(httpd_address(args, owner, get, () => Some(Board)), None)
+}
+
+///|
 test "HTTPS rejects peers, callbacks, other launchers and malformed commands" {
   let env = router_env()
   let get = key => env.get(key)

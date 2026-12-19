@@ -2,6 +2,8 @@
 package "openlepus/manager/worker"
 
 // Values
+pub async fn manager_command(Array[String]) -> Int32
+
 pub async fn run() -> Unit
 
 // Errors

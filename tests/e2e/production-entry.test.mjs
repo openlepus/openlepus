@@ -17,6 +17,19 @@ test("production binary rejects maintenance entry names even when argv zero is f
   }
 });
 
+test("service names alone do not grant a role", () => {
+  for (const role of ["network", "manager", "httpd", "dhcpd", "dnsd", "ntpd"]) {
+    const result = spawnSync(executable, [], {argv0:"/sbin/" + role, env, input:"", encoding:"utf8", timeout:5000});
+    assert.ifError(result.error);
+    assert.equal(result.status, 64, role);
+  }
+  for (const name of ["lab", "family", "single", "fixture", "unknown"]) {
+    const result = spawnSync(executable, [], {argv0:"/sbin/" + name, env, input:"", encoding:"utf8", timeout:5000});
+    assert.ifError(result.error);
+    assert.equal(result.status, 64, name);
+  }
+});
+
 test("production binary keeps the shared diagnostic runtime", () => {
   const result = spawnSync(executable, ["uptime"], {argv0:"/sbin/lepus", env, encoding:"utf8", timeout:5000});
   assert.ifError(result.error);

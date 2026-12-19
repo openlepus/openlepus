@@ -62,11 +62,25 @@ fn wired_worker(
 /// only destination for lease observations.
 fn select_entry(
   allowed : Array[Role],
-  args : Array[String],
+  raw : Array[String],
   get : (String) -> String?,
   read : () -> Layout?,
   provider~ : Bool = false,
 ) -> (Layout, Entry)? {
+  let client = get("OPENLEPUS_WAN_CLIENT_ID")
+  let wan = get("OPENLEPUS_WAN_INTERFACE")
+  let callback = client is Some(_) || wan is Some(_)
+  // This only normalizes a candidate selector. The trusted layout, actual
+  // executable identity, parent and privileges are checked independently.
+  let args = if !callback && raw is [path, .. rest] {
+    match
+      allowed.iter().find_first(role => Board.spec(role).executable == path) {
+      Some(role) => [path, role.argument(), ..rest]
+      None => raw
+    }
+  } else {
+    raw
+  }
   let profile = get("OPENLEPUS_SERVICES")
   let wired_provider = profile is Some("dhcp" | "dns" | "native")
   guard args is [path, arg, ..] &&
@@ -77,9 +91,6 @@ fn select_entry(
     get("OPENLEPUS_TRY") is None else {
     return None
   }
-  let client = get("OPENLEPUS_WAN_CLIENT_ID")
-  let wan = get("OPENLEPUS_WAN_INTERFACE")
-  let callback = client is Some(_) || wan is Some(_)
   let role = if callback {
     guard allowed.contains(Network) &&
       client is Some(id) &&
@@ -106,7 +117,8 @@ fn select_entry(
     return None
   }
   // Do not even open the manifest for missing, unknown or disallowed roles.
-  guard read() is Some(layout) && (!provider || layout == Single) else {
+  guard read() is Some(layout) &&
+    (if provider { layout is (Single | Board) } else { layout != Board }) else {
     return None
   }
   let spec = layout.spec(role)
@@ -136,7 +148,12 @@ fn parent_matches(
     Service({ role: Dhcp | Dns | Ntp, .. }) =>
       parent > 1 &&
       command ==
-      network.executable + "\u0000" + network.role.argument() + "\u0000"
+      network.executable +
+      (if layout == Board {
+        "\u0000"
+      } else {
+        "\u0000" + network.role.argument() + "\u0000"
+      })
     Callback(_) =>
       parent > 1 &&
       command.split("\u0000").to_array()
@@ -231,4 +248,13 @@ pub fn enter(allowed : Array[Role]) -> Entry {
 /// its foreground workers. PID 1 still owns the manager and controller.
 pub fn enter_provider(allowed : Array[Role]) -> Entry {
   enter_role(allowed, provider=true)
+}
+
+///|
+/// A generated service adapter accepts only its own fully admitted role.
+pub fn enter_named(expected : Role) -> Unit {
+  match enter_provider([expected]) {
+    Service(spec) if spec.role == expected => ()
+    _ => @env.exit(64)
+  }
 }

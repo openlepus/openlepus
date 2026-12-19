@@ -27,7 +27,12 @@ fn Daemon::pidfile(self : Daemon) -> String {
 ///|
 /// Only the admitted wired network entry can launch another shared role.
 fn shared_workers() -> Bool {
-  @env.args() is ["/sbin/lepus", "network"]
+  @env.args() is (["/sbin/lepus", "network"] | ["/sbin/network"])
+}
+
+///|
+fn board_workers() -> Bool {
+  @env.args() is ["/sbin/network"]
 }
 
 ///|
@@ -35,7 +40,9 @@ fn Daemon::program(self : Daemon) -> String raise {
   match self {
     LanDns | RadioDns | LanDhcp | RadioDhcp => "dnsmasq"
     Dhcpd(_) | Dnsd(_) | Ntpd =>
-      if shared_workers() {
+      if board_workers() {
+        self.native_role()
+      } else if shared_workers() {
         "lepus"
       } else {
         "lepus-" + self.native_role()
@@ -118,7 +125,9 @@ fn Daemon::native_role(self : Daemon) -> String {
 /// checked on readback. The shared executable needs an explicit role.
 fn Daemon::entry(self : Daemon, shared~ : Bool) -> (String, Array[String]) {
   let role = self.native_role()
-  if shared {
+  if shared && board_workers() {
+    ("/sbin/" + role, [])
+  } else if shared {
     ("/sbin/lepus", [role])
   } else {
     ("/usr/sbin/lepus-" + role, [])
@@ -140,7 +149,7 @@ fn Daemon::native_command(
   guard exe == path &&
     args.length() == 8 + prefix.length() &&
     args[0] == path[:] &&
-    (!shared || args[1] == prefix[0][:]) else {
+    (prefix.is_empty() || args[1] == prefix[0][:]) else {
     return false
   }
   let rest = args[1 + prefix.length():]
@@ -196,7 +205,7 @@ async fn Daemon::matches(self : Daemon, pid : String) -> Bool {
         self.entry(shared=shared_workers()).0,
         @fs.realpath(proc + "/exe"),
         @fs.read_text(proc + "/cmdline"),
-        shared=shared_workers(),
+        shared=shared_workers() && !board_workers(),
       )
     LanDns | RadioDns | LanDhcp | RadioDhcp =>
       @fs.read_text(proc + "/cmdline")
@@ -219,11 +228,14 @@ async fn Daemon::matches(self : Daemon, pid : String) -> Bool {
 ///|
 /// The manager can have the same executable and process name.
 fn httpd_command(expected : String, exe : String, command : String) -> Bool {
-  exe == expected &&
-  command.split("\u0000").to_array() is [path, role, address, ""] &&
-  role == @roles.HTTPD[:] &&
-  path == expected[:] &&
-  !address.is_empty()
+  guard exe == expected else { return false }
+  match command.split("\u0000").to_array() {
+    [path, address, ""] if expected == "/sbin/httpd" =>
+      path == expected[:] && !address.is_empty()
+    [path, role, address, ""] if expected != "/sbin/httpd" =>
+      role == @roles.HTTPD[:] && path == expected[:] && !address.is_empty()
+    _ => false
+  }
 }
 
 ///|
