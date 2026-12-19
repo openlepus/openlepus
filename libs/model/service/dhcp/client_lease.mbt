@@ -42,8 +42,26 @@ pub fn client_deadlines(
 ) -> ClientDeadlines? {
   guard now >= request_sent_at && lease_seconds != 0U else { return None }
   if lease_seconds == 0xffffffffU {
-    let t1 = t1_seconds.map(value => value.to_uint64() * 1000UL)
-    let t2 = t2_seconds.map(value => value.to_uint64() * 1000UL)
+    // DHCP reserves all-one time values for infinity, including T1/T2.
+    guard t1_seconds != Some(0xffffffffU) ||
+      t2_seconds is None ||
+      t2_seconds == Some(0xffffffffU) else {
+      return None
+    }
+    let t1 = t1_seconds.bind(value => {
+      if value == 0xffffffffU {
+        None
+      } else {
+        Some(value.to_uint64() * 1000UL)
+      }
+    })
+    let t2 = t2_seconds.bind(value => {
+      if value == 0xffffffffU {
+        None
+      } else {
+        Some(value.to_uint64() * 1000UL)
+      }
+    })
     guard (
         t1 is None ||
         (
