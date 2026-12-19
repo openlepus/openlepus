@@ -426,3 +426,17 @@ async test "the owner reports rollback failure and retries only the restoration"
   assert_true(owner.can_apply())
   assert_eq(owner.trial.status(), (good, 0))
 }
+
+///|
+async test "hardware DHCP defaults do not replace a confirmed static plan" {
+  let root = @fs.tmpdir(prefix="hardware-default")
+  defer @fs.remove(root, recursive=true)
+  let store = { ..wired_store, root, }
+  let defaults = { ..@model.Settings::initial(), wan_mode: Dhcp, }
+  let fresh = wired_owner(store, recovery=false, defaults~)
+  assert_eq(fresh.trial.status(), (defaults, 0))
+  let saved = alternative_settings()
+  @fs.write_text(store.path(), saved.encode())
+  let restored = wired_owner(store, recovery=false, defaults~)
+  assert_eq(restored.trial.status(), (saved, 0))
+}

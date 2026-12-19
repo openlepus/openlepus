@@ -74,7 +74,7 @@ export function client(n, type = 1) {
 }
 
 // QEMU's Unix stream prefixes each Ethernet frame with a big-endian length.
-function datagram(payload, client, source, mac, target, from = 68, to = 67) {
+export function datagram(payload, client, source, mac, target, from = 68, to = 67) {
   const frame = Buffer.alloc(4 + 14 + 20 + 8 + payload.length);
   frame.writeUInt32BE(frame.length - 4);
   mac.copy(frame, 4);

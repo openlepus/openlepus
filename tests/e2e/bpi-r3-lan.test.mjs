@@ -68,7 +68,7 @@ async function pushed(socket, matches) {
 test("BPI-R3 serves the LAN through WAN loss, reconnection and a cold boot", {timeout:480000}, async t => {
   const dir = await mkdtemp("/tmp/openlepus-r3-lan-");
   t.after(() => rm(dir, {recursive:true, force:true}));
-  const router = await bootR3(t, dir, {wan:true});
+  const router = await bootR3(t, dir, {wan:true, staticWan:true});
   const lan = await openDhcp(t, dir + "/lan", scope);
   const peer = client(10, 255), hostname = "Desk";
   const {address} = await lan.bind(peer, {hostname});

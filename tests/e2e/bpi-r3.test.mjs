@@ -18,6 +18,7 @@ test("BPI-R3 boots from microSD and serves the wired dashboard with WAN unplugge
   const router = await bootR3(t, dir, {port});
   const page = await admin(t, port, {services:wiredServices, router, identity:r3Identity, card});
   const network = await networkOnReload(page);
+  if (r3Identity === "device-hardware") assert.equal(network.settings.wan_mode, "Dhcp");
   assert.equal(network.controller, "Current");
   assert.deepEqual(network.leases, []);
 });

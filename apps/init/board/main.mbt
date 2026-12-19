@@ -7,6 +7,7 @@ fn main {
     @env.exit(64)
   }
   @env.set_env_var("OPENLEPUS_SERVICES", "native")
+  @env.set_env_var("OPENLEPUS_DEFAULT_WAN", "dhcp")
   fn launch(role : @profile.Role) -> @init.Launch {
     let spec = @profile.Layout::Single.spec(role)
     {
