@@ -16,7 +16,14 @@ pub fn request_poll(
   idle_ms : UInt32,
   upload~ : Bool,
   ready~ : Bool,
-) -> Poll {
+) -> Poll where {
+  proof_ensure: result => {
+    match result {
+      Expired => age_ms >= (if upload { 120000U } else { 8000U })
+      _ => age_ms < (if upload { 120000U } else { 8000U })
+    }
+  },
+} {
   let limit = if upload { 120000U } else { 8000U }
   if age_ms >= limit {
     Expired
@@ -30,7 +37,17 @@ pub fn request_poll(
 ///|
 /// Unacknowledged data never queues another event. Retry only the latest
 /// observation and give a stalled reader three heartbeat intervals.
-pub fn event_poll(elapsed_ms : UInt32, pending~ : Bool) -> Poll {
+pub fn event_poll(
+  elapsed_ms : UInt32,
+  pending~ : Bool,
+) -> Poll where {
+  proof_ensure: result => {
+    match result {
+      Expired => elapsed_ms >= 15000U
+      _ => elapsed_ms < 15000U
+    }
+  },
+} {
   let heartbeat = 5000U
   if elapsed_ms >= 3U * heartbeat {
     Expired
@@ -53,8 +70,29 @@ pub fn dns_poll(
   pending~ : Bool,
   ended~ : Bool,
 ) -> Poll {
-  if (partial && partial_ms >= 2000U) ||
-    ((pending || (!partial && !complete)) && idle_ms >= 3000U) {
+  dns_decision(partial_ms, idle_ms, partial, complete, pending, ended)
+}
+
+///|
+fn dns_decision(
+  partial_ms : UInt32,
+  idle_ms : UInt32,
+  has_partial : Bool,
+  complete : Bool,
+  pending : Bool,
+  ended : Bool,
+) -> Poll where {
+  proof_ensure: result => {
+    match result {
+      Ready =>
+        !pending && (complete || ended) && (!has_partial || partial_ms < 2000U)
+      Wait => !has_partial || partial_ms < 2000U
+      Expired => true
+    }
+  },
+} {
+  if (has_partial && partial_ms >= 2000U) ||
+    ((pending || (!has_partial && !complete)) && idle_ms >= 3000U) {
     Expired
   } else if !pending && (complete || ended) {
     Ready

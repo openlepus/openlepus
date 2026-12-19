@@ -1,0 +1,17 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/model/service/http"
+
+// Values
+pub fn body_error(Int32, install~ : Bool, get~ : Bool) -> Int32?
+
+pub fn remaining_input(Int32, Int32) -> Int32?
+
+pub fn websocket_upgrade(get~ : Bool, websocket~ : Bool, connection~ : Bool, version13~ : Bool) -> Bool
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

@@ -1,0 +1,20 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/model/service/dhcp/rules"
+
+// Values
+pub fn probe_window(UInt64, UInt64, UInt64, drained~ : Bool) -> Window
+
+pub fn reply_size(Int32, Int32, Int32) -> Int32?
+
+// Errors
+
+// Types and methods
+pub(all) enum Window {
+  Observe
+  CheckOwner
+  Reject
+}
+
+// Type aliases
+
+// Traits

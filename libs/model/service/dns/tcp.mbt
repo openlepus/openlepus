@@ -9,8 +9,7 @@ pub fn tcp_length(
   max~ : Int32 = MAX_PACKET,
 ) -> Int32? {
   let size = (high.to_int() << 8) | low.to_int()
-  guard size > 0 && size >= min && size <= max else { return None }
-  Some(size)
+  @rules.checked_length(size, min, max)
 }
 
 ///|

@@ -1,4 +1,5 @@
 import {
+  "openlepus/model/service/http",
   "moonbitlang/core/async",
   "moonbitlang/core/async/socket",
   "moonbitlang/core/env",

@@ -44,9 +44,18 @@ pub fn Probe::receive(
 pub fn Probe::tick(self : Probe, now_ms : UInt32) -> Bytes? {
   guard self.state is Pending(start, hi, lo) else { return None }
   let elapsed = now_ms - start
-  guard elapsed >= DELAY_MS && elapsed < 0x80000000U else { return None }
+  guard reply_due(elapsed) else { return None }
   self.state = Idle
   Some(Bytes::from_array([b'T', b'M', hi, lo]))
+}
+
+///|
+fn reply_due(
+  elapsed : UInt32,
+) -> Bool where {
+  proof_ensure: result => result == (elapsed >= 200U && elapsed < 0x80000000U),
+} {
+  elapsed >= DELAY_MS && elapsed < 0x80000000U
 }
 
 ///|

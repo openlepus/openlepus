@@ -51,7 +51,23 @@ pub fn[T] Trial::decide(
   self : Trial[T],
   now : Int32,
   confirmed~ : Bool,
-) -> Decision[T] {
+) -> Decision[T] where {
+  proof_ensure: result => {
+    match self {
+      Confirmed(_) =>
+        match result {
+          Keep => true
+          _ => false
+        }
+      Pending(_, deadline~, ..) =>
+        match result {
+          Restore(_) => now >= deadline
+          Persist(_) => now < deadline && confirmed
+          Keep => now < deadline && !confirmed
+        }
+    }
+  },
+} {
   match self {
     Pending(_, saved~, deadline~, ..) if now >= deadline => Restore(saved)
     Pending(value, ..) if confirmed => Persist(value)

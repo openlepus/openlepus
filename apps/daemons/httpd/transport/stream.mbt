@@ -26,7 +26,9 @@ async fn Stream::receive(self : Stream, remaining : Int32) -> Int32 {
   guard self.socket.read() is Some(data) else {
     fail("TLS EOF without close_notify")
   }
-  guard data.length() <= remaining else { fail("TLS input limit exceeded") }
+  guard @http.remaining_input(remaining, data.length()) is Some(left) else {
+    fail("TLS input limit exceeded")
+  }
   // Keep a KeyUpdate or alert in the same order as application writes.
   self.lock.acquire()
   defer self.lock.release()
@@ -35,7 +37,7 @@ async fn Stream::receive(self : Stream, remaining : Int32) -> Int32 {
   if result is Err(err) {
     raise err
   }
-  remaining - data.length()
+  left
 }
 
 ///|

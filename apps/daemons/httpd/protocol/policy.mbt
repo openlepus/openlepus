@@ -53,11 +53,9 @@ fn admit(
     return Err(400)
   }
   let update = request.target == @model.AdminAction::System(Install).path()
-  if length > (if update { 48 * 1024 * 1024 } else { 8192 }) {
-    return Err(413)
-  }
-  if request.verb == "GET" && length != 0 {
-    return Err(400)
+  if @http.body_error(length, install=update, get=request.verb == "GET")
+    is Some(code) {
+    return Err(code)
   }
   if headers.get("expect") is Some(expect) &&
     expect.to_lower() != "100-continue" {
@@ -74,12 +72,17 @@ fn admit(
   }
   let ws = request.target == @model.WS_PATH && headers.contains("upgrade")
   if ws {
-    guard request.verb == "GET" &&
-      headers["upgrade"].to_lower() == "websocket" &&
-      headers.get("connection") is Some(connection) &&
-      connection.to_lower().split(",").any(token => token.trim() == "upgrade") &&
+    guard headers.get("connection") is Some(connection) &&
       headers.get("sec-websocket-key") is Some(key) &&
-      headers.get("sec-websocket-version") == Some("13") else {
+      @http.websocket_upgrade(
+        get=request.verb == "GET",
+        websocket=headers["upgrade"].to_lower() == "websocket",
+        connection=connection
+          .to_lower()
+          .split(",")
+          .any(token => token.trim() == "upgrade"),
+        version13=headers.get("sec-websocket-version") == Some("13"),
+      ) else {
       return Err(400)
     }
     fields.push(@header.Header::of("connection", "Upgrade"))

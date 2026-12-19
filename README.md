@@ -86,6 +86,16 @@ OpenLepus separates data models and business rules from platform interfaces so t
 
 **Configuration dry runs (planned)** — The browser and control plane will use the same rules to plan configuration changes. The browser will compute the plan locally from a draft and a snapshot of device state, leaving the router unchanged. For a LAN address change, the plan will list the new management address and any services that may require a restart. On submission, the control plane will recompute the plan against the latest device state.
 
+## Protocol proofs
+
+OpenLepus uses [MoonBit formal verification](https://docs.moonbitlang.com/en/latest/language/verification.html) to check decisions in the running code. For example, a pending network change must roll back even if confirmation arrives exactly at its deadline.
+
+- **DHCPv4 and DNS** — An ARP probe can proceed to the ownership check only after the observation window and a drained queue. DHCP replies fit a 1500-byte IPv4 datagram. Decoded DNS-over-TCP lengths must be positive and within the configured bounds.
+- **HTTPS and WebSocket** — The rules check request body limits, the parsed upgrade conditions and the remaining TLS input budget.
+- **Web Rescue and service probes** — The rules cover HTTP and event stream deadlines, partial DNS frames and the time window for a deferred probe reply.
+
+[Run the proofs](docs/development.md#protocol-proofs) with the pinned SDK and Z3. Tests cover byte decoding, clock wraparound, adapter behavior and exchanges with independent clients.
+
 ## Roadmap
 
 - **[Network overview](https://github.com/openlepus/openlepus/issues/5) (virtual router)** — Inspect WAN rates, gateway replies and client observations on phones and desktops. The dashboard flags stale readings and keeps trial deadlines visible while you inspect past traffic.

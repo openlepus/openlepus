@@ -76,14 +76,16 @@ pub fn Probe::observe(self : Probe, event : ProbeEvent) -> Evidence? {
       }
     Failed => Some(Inconclusive)
     Drained(now) | Busy(now) =>
-      if now < self.sent_ms {
-        Some(Inconclusive)
-      } else if now - self.sent_ms < CHECK_MS.to_uint64() {
-        None
-      } else if event is Drained(_) && self.check.current() {
-        Some(Silent)
-      } else {
-        Some(Inconclusive)
+      match
+        @rules.probe_window(
+          now,
+          self.sent_ms,
+          CHECK_MS.to_uint64(),
+          drained=event is Drained(_),
+        ) {
+        Observe => None
+        CheckOwner if self.check.current() => Some(Silent)
+        CheckOwner | Reject => Some(Inconclusive)
       }
   }
 }

@@ -40,6 +40,10 @@ Reuse metric definitions, including units, sampling windows and missing-data sem
 
 ## Verification
 
+- Prove pure decisions and bounds in the production functions used by the Sans-I/O cores. State the required behavior in contracts. Run [the shared model proofs](docs/development.md#protocol-proofs) with `(cd libs/model && MOON_WORK=off moon prove --deny-warn)` and Z3 on `PATH`. The required CI dashboard job runs every proof-enabled package in this module. Extend CI when adding proofs outside it.
+- Remove repetitive test cases only when a passing contract covers the same assertions. Keep representative boundaries and check concrete outputs the contract leaves open, such as the saved configuration selected for rollback. Retain tests for byte codecs, machine integer overflow, clock wraparound, event sequences and regressions.
+- Exercise adapters with independent clients. Verify restarts and recovery in isolated ARM64 guests and check hardware-specific behavior on the target board. Report proof, host, guest and hardware results separately.
+
 Run focused checks locally, then push the branch and use [GitHub Actions](docs/development.md#local-feedback-and-github-actions) for integration and regression coverage. Inspect generated interfaces. Count passing checks on the latest revision toward verification, including LLVM, Wasm-GC, Chrome and ARM64 guests. Repeat a suite locally when investigating a failure or filling a coverage gap.
 
 Use only isolated lab networks, loopback port forwarding and disposable virtual media. Never change the host's network configuration.
