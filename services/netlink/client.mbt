@@ -21,9 +21,28 @@ pub async fn dump(
   kind : @route.ObjectKind,
   sequence : UInt32,
 ) -> Array[@route.Event] {
+  dump_with(kind, sequence, receive)
+}
+
+///|
+async fn dump_with(
+  kind : @route.ObjectKind,
+  sequence : UInt32,
+  receive_packet : (Int32, FixedArray[Byte], Int32, FixedArray[Int32]) -> Int32,
+) -> Array[@route.Event] {
   let fd = open_socket()
   guard fd >= 0 else { fail("netlink socket unavailable") }
   defer ignore(@linux.close_fd(fd))
+  read_dump(fd, kind, sequence, receive_packet)
+}
+
+///|
+async fn read_dump(
+  fd : Int32,
+  kind : @route.ObjectKind,
+  sequence : UInt32,
+  receive_packet : (Int32, FixedArray[Byte], Int32, FixedArray[Int32]) -> Int32,
+) -> Array[@route.Event] {
   let request = @wire.encode(@route.request(kind, sequence))
   guard send(fd, request, request.length()) == 0 else {
     fail("netlink request failed")
@@ -36,7 +55,7 @@ pub async fn dump(
     guard @linux.BootTime.milliseconds() < deadline else {
       fail("netlink timeout")
     }
-    let count = receive(fd, buffer, buffer.length(), meta)
+    let count = receive_packet(fd, buffer, buffer.length(), meta)
     if count == -11 {
       @async.sleep(5)
       continue

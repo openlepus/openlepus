@@ -15,3 +15,7 @@ import {
 } for "test"
 
 supported_targets = "llvm"
+
+import {
+  "moonbitlang/core/async",
+} for "wbtest"
