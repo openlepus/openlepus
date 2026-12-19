@@ -140,3 +140,20 @@ async test "DNS command performs A and AAAA against the selected resolver" {
     })
   })
 }
+
+///|
+test "network commands share IPv4 argument admission" {
+  for value in ["", "dns.example", "1.2.3.4\u0000", "1234567890123456"] {
+    assert_true(select(["lepus", "ping", value], _ => None) is None)
+    assert_true(
+      select(["lepus", "nslookup", "example.com", value], _ => None) is None,
+    )
+  }
+  for value in ["127.0.0.1", "192.0.2.1", "999.1.1.1"] {
+    assert_true(select(["lepus", "ping", value], _ => None) is Some(Ping(_)))
+    assert_true(
+      select(["lepus", "nslookup", "example.com", value], _ => None)
+      is Some(Nslookup(_, Some(_))),
+    )
+  }
+}
