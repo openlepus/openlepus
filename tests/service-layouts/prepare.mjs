@@ -10,8 +10,9 @@ import { daemons, layouts, providers } from "./roles.mjs";
 process.umask(0o077);
 const programs = buildPath("aarch64/layouts");
 const base = read(buildPath("wired/list"), "utf8").trimEnd().split("\n");
-const common = base.filter(line => !/^file \/(router|network|init) /.test(line));
+const common = base.filter(line => !/^file \/(router|network|sbin\/init) /.test(line));
 assert.equal(common.length + 3, base.length);
+assert(base.some(line => /^file \/sbin\/init \S+ 0755 0 0 \/init$/.test(line)));
 const controls = {
   separate:{network:"network", manager:"manager", dhcp:"dhcp", dns:"dns"},
   family:{network:"net", manager:"system", dhcp:"net", dns:"net"},

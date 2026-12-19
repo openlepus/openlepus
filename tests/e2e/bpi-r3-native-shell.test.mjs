@@ -43,6 +43,10 @@ test("native UART login enters the shared ELF and requires fresh authentication 
     assert.equal(entry.dev, service.dev, link);
     assert.equal(entry.ino, service.ino, link);
   }
+  execFileSync("cpio", ["-id", "--quiet", "init", "sbin/init"], {cwd:dir, input:archive});
+  const [boot, init] = await Promise.all([stat(dir + "/init"), stat(dir + "/sbin/init")]);
+  assert.equal(boot.dev, init.dev);
+  assert.equal(boot.ino, init.ino);
   assert.deepEqual(await readFile(dir + "/sbin/lepus"), await readFile(buildPath("aarch64/lepus-maintenance")));
   for (const path of ["bin/sh", "sbin/serial-rescue"]) assert(!list.includes(path), path);
   const password = (await readFile(buildPath("device-hardware-native-shell/serial-password"), "utf8")).trim();

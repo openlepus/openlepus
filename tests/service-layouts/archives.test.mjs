@@ -12,7 +12,7 @@ test("the controls replace only the wired launch layout", () => {
   for (const marker of ["/run/sm-action","disable-dhcp","stale-dhcp","enable-dhcp","change-dhcp"]) {
     assert(!wired.includes(marker) && !wired.includes(marker,"utf16le"), marker);
   }
-  const common = original.filter(e => !["router","network","init"].includes(e.path));
+  const common = original.filter(e => !["router","network","init","sbin/init"].includes(e.path));
   const identity = read(buildPath("wired/identity.cpio"));
   const kernel = sha(read(buildPath("kernel/out/arch/arm64/boot/Image")));
   const control = manifest("separate");

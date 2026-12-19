@@ -1,2 +1,2 @@
-file /init ${OPENLEPUS_BUILD_DIR}/aarch64/device-init 0755 0 0
+file /sbin/init ${OPENLEPUS_BUILD_DIR}/aarch64/device-init 0755 0 0 /init
 file /network ${OPENLEPUS_BUILD_DIR}/aarch64/network 0755 0 0

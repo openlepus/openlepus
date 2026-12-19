@@ -1,3 +1,3 @@
-file /init ${OPENLEPUS_BUILD_DIR}/aarch64/board-init 0755 0 0
+file /sbin/init ${OPENLEPUS_BUILD_DIR}/aarch64/board-init 0755 0 0 /init
 file /etc/lepus-layout platform/linux/board.layout 0444 0 0
 file /sbin/lepus ${OPENLEPUS_BUILD_DIR}/aarch64/lepus 0755 0 0

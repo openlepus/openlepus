@@ -27,6 +27,10 @@ test("BPI-R3 boots from microSD and serves the wired dashboard with WAN unplugge
       assert.equal(entry.dev, canonical.dev, link);
       assert.equal(entry.ino, canonical.ino, link);
     }
+    execFileSync("cpio", ["-id", "--quiet", "init", "sbin/init"], {cwd:dir, input:archive});
+    const [boot, init] = await Promise.all([stat(dir + "/init"), stat(dir + "/sbin/init")]);
+    assert.equal(boot.dev, init.dev, "PID 1 hard-link filesystem");
+    assert.equal(boot.ino, init.ino, "PID 1 hard-link inode");
   }
   const card = checkDeviceIdentity(r3Identity, archive);
   assert(!archive.includes("sbin/serial-rescue\0"), "regular TF image contains a serial login");
