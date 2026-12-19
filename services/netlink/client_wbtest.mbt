@@ -2,6 +2,57 @@
 extern "C" fn descriptor_flags(fd : Int32, command : Int32) -> Int32 = "fcntl"
 
 ///|
+async test "interrupted dumps retry without returning the discarded snapshot" {
+  let mut reads = 0
+  let link = @scenarios.link()
+  let packets = [
+    @wire.encode({ ..link, header: { ..link.header, sequence: 100U, }, }),
+    @wire.encode(@scenarios.control(3, sequence=100U, flags=0x10)),
+    @wire.encode(@scenarios.control(3, sequence=101U)),
+  ]
+  let events = retry_dump(@route.Links, 100U, (_, buffer, _, meta) => {
+    let bytes = packets[reads]
+    reads += 1
+    for i in 0..<bytes.length() {
+      buffer[i] = bytes[i]
+    }
+    meta[0] = 1
+    meta[1] = 0
+    bytes.length()
+  })
+  assert_eq(reads, 3)
+  assert_eq(events.length(), 0)
+}
+
+///|
+async test "repeated interruptions stop after three attempts" {
+  let mut reads = 0
+  let packets = [
+    @wire.encode(@scenarios.control(3, sequence=200U, flags=0x10)),
+    @wire.encode(@scenarios.control(3, sequence=201U, flags=0x10)),
+    @wire.encode(@scenarios.control(3, sequence=202U, flags=0x10)),
+  ]
+  let failed = try {
+    retry_dump(@route.Links, 200U, (_, buffer, _, meta) => {
+      let bytes = packets[reads]
+      reads += 1
+      for i in 0..<bytes.length() {
+        buffer[i] = bytes[i]
+      }
+      meta[0] = 1
+      meta[1] = 0
+      bytes.length()
+    })
+    |> ignore
+    false
+  } catch {
+    _ => true
+  }
+  assert_true(failed)
+  assert_eq(reads, 3)
+}
+
+///|
 async test "cancellation closes the owned descriptor" {
   let mut fd = -1
   let cancelled = try {
@@ -25,9 +76,11 @@ async test "cancellation closes the owned descriptor" {
 async test "receive failures and rejected sender do not produce a snapshot" {
   for mode in [0, 1, 2] {
     let mut descriptor = -1
+    let mut reads = 0
     let failed = try {
-      dump_with(@route.Links, 43U, (socket, buffer, _, meta) => {
+      retry_dump(@route.Links, 43U, (socket, buffer, _, meta) => {
         descriptor = socket
+        reads += 1
         match mode {
           0 => -5
           1 => {
@@ -50,6 +103,7 @@ async test "receive failures and rejected sender do not produce a snapshot" {
       _ => true
     }
     assert_true(failed)
+    assert_eq(reads, 1)
     assert_true(descriptor >= 0)
     assert_eq(descriptor_flags(descriptor, 1), -1)
   }

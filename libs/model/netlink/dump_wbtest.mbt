@@ -9,6 +9,7 @@ test "dump requires matching completion and discards interruptions" {
   )
   let other = @scenarios.control(3, sequence=99U)
   dump.accept(@wire.encode(other), kernel=true, truncated=false)
+  assert_false(dump.interrupted())
   let pending = try {
     dump.result() |> ignore
     false
@@ -28,6 +29,7 @@ test "dump requires matching completion and discards interruptions" {
     kernel=true,
     truncated=false,
   )
+  assert_true(stopped.interrupted())
   assert_true(
     try {
       stopped.result() |> ignore
@@ -36,6 +38,23 @@ test "dump requires matching completion and discards interruptions" {
       _ => true
     },
   )
+}
+
+///|
+test "another transaction's interruption does not request a retry" {
+  let dump = Dump::new(1U, @route.Links)
+  dump.accept(
+    @wire.encode(@scenarios.control(3, sequence=2U, flags=0x10)),
+    kernel=true,
+    truncated=false,
+  )
+  assert_false(dump.interrupted())
+  dump.accept(
+    @wire.encode(@scenarios.control(3, sequence=1U)),
+    kernel=true,
+    truncated=false,
+  )
+  assert_eq(dump.result().length(), 0)
 }
 
 ///|
