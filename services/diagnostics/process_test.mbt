@@ -4,6 +4,7 @@ test "process snapshot handles unavailable memory and incomplete status" {
   let p = @diagnostics.parse_process(text).unwrap()
   assert_eq(p.pid, "82")
   assert_eq(p.parent, "1")
+  assert_eq(p.state, "S")
   assert_eq(p.rss_kib, Some(2048UL))
   assert_true(@diagnostics.parse_process("Name: gone\n") is None)
   let p = @diagnostics.parse_process(

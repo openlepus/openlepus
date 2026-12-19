@@ -21,7 +21,7 @@ pub fn parse_process(text : String) -> ProcessReading? {
     match key {
       "Pid" => pid = Some(value.to_owned())
       "PPid" => parent = Some(value.to_owned())
-      "State" => state = value.get(0).map(c => c.to_string())
+      "State" => if !value.is_empty() { state = Some(value[:1].to_owned()) }
       "Name" =>
         name = Some(
           String::from_iter(
