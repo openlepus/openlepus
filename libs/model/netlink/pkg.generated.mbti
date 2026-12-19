@@ -21,6 +21,7 @@ pub struct Dump {
 pub fn Dump::accept(Self, Bytes, kernel~ : Bool, truncated~ : Bool) -> Unit raise
 pub fn Dump::new(UInt32, @route.ObjectKind) -> Self
 pub fn Dump::result(Self) -> Array[@route.Event] raise
+pub fn Dump::status(Self) -> @tracker.DumpStatus
 
 // Type aliases
 
