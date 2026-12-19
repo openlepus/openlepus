@@ -13,9 +13,9 @@
 
 # OpenLepus OS
 
-OpenLepus is an open-source operating system for home routers. You can connect a computer to the wired LAN, get an IP address and manage the router from a browser, even when the WAN is offline.
+OpenLepus is an open-source operating system for home routers, managed through a local Web interface. When Linux cannot boot or the normal dashboard is unavailable, independent [Web Rescue](#web-rescue) provides local diagnostics. A provisioned recovery build also lets you repair the system from a browser.
 
-OpenLepus implements its own **DHCPv4 server and DNS forwarder**. Linux uses them to assign addresses, resolve local names and forward queries upstream. If Linux cannot start, [UEFI Web Rescue](#web-rescue) can optionally use the same protocol code to give a directly connected computer a temporary address and resolve `rescue.test`.
+OpenLepus includes a **DHCPv4 server and DNS forwarder**. Linux uses them to assign addresses, resolve local names and forward queries upstream. UEFI Web Rescue runs without Linux and can optionally use the same protocol code to give a directly connected computer a temporary address and resolve `rescue.test`.
 
 > [!WARNING]
 > **The prototype has only been verified on a virtual ARM64 router.** The lab uses a controlled upstream and simulated Wi-Fi. Physical hardware and public internet access remain untested. Use disposable virtual disks only. Do not flash a physical router.
@@ -46,7 +46,9 @@ Each [dashboard component](docs/reactivity.md) updates independently. While the 
 
 ### Linux services
 
-In the [multi-call image](docs/service-management.md#shared-service-executable-with-real-lan-dhcp), five Linux processes share `/sbin/lepus`. The first argument selects `manager`, `httpd`, `network`, `dhcpd` or `dnsd`.
+In an image using a [multi-call binary](docs/service-management.md#shared-service-executable-with-real-lan-dhcp), five Linux processes share `/sbin/lepus`. The first argument selects `manager`, `httpd`, `network`, `dhcpd` or `dnsd`.
+
+Packaging common code once reduces duplication in the image. Linux can also share the executable's read-only code pages across these processes, reducing duplicated memory use. Each role retains its own heap, stack and runtime state in a separate process.
 
 - **Control plane** — PID 1 supervises the Web manager and network controller separately. The controller applies network settings and starts the HTTPS worker on the wired LAN. The worker authenticates requests and forwards them to the manager on loopback.
 - **Network services** — The DHCPv4 server restores saved leases after a restart. The DNS forwarder resolves names from those leases even when the upstream is unavailable. The WAN DHCP client is a separate program, BusyBox `udhcpc`.
@@ -57,6 +59,8 @@ The [standalone wired image](docs/testing.md#standalone-wired-image) and [emulat
 
 Web Rescue is a UEFI application embedded in [U-Boot recovery firmware](docs/firmware.md#offline-installation-and-browser-repair). It serves a local HTTP page before Linux starts, even without a working system disk. The default build uses a fixed IP address and provides read-only diagnostics.
 
+Web Rescue runs independently of the Linux management service. An unreachable dashboard alone does not trigger automatic Rescue; use the recovery entry provided by the boot path.
+
 On an isolated recovery link, a build with [DHCPv4](docs/testing.md#dhcp-in-web-rescue) can issue up to four short leases in memory. Enabling [local DNS](docs/testing.md#dns-in-web-rescue) as well lets the client open `http://rescue.test/`. Rescue does not read Linux leases or forward DNS queries upstream.
 
 With firmware provisioned for the device, you can enter its authorization code and upload a signed system package.
@@ -64,7 +68,7 @@ With firmware provisioned for the device, you can enter its authorization code a
 - **Install OpenLepus** on a supported blank disk. If installation is interrupted, you can resume it with the same package.
 - **Repair OpenLepus.** Web Rescue writes the image to the inactive system slot, preserving the device identity and settings.
 
-The emulated BPI-R3 microSD image currently boots Linux without Web Rescue. The separate [EFI loader](docs/firmware.md#efi-recovery) boots Linux from recovery slot R.
+The default BPI-R3 emulator image boots Linux from microSD. Track [same-card Web Rescue verification](https://github.com/openlepus/openlepus/issues/180) separately from [physical recovery acceptance](https://github.com/openlepus/openlepus/issues/14). The separate [EFI loader](docs/firmware.md#efi-recovery) boots Linux from recovery slot R.
 
 ### Device control plane
 
