@@ -32,11 +32,7 @@ pub fn select(args : Array[String], get : (String) -> String?) -> Diagnostic? {
     return Some(Files(op, path))
   }
   if args is [_, "df", path] {
-    guard path.has_prefix("/") &&
-      path.length() <= 4096 &&
-      !path.iter().any(c => c < ' ' || c == '\u007f') else {
-      return None
-    }
+    guard valid_disk_path(path) else { return None }
     return Some(DiskSpace(path))
   }
   guard args is [_, command] else { return None }
@@ -53,6 +49,13 @@ pub fn select(args : Array[String], get : (String) -> String?) -> Diagnostic? {
     "logs" => Some(Logs)
     _ => None
   }
+}
+
+///|
+fn valid_disk_path(path : String) -> Bool {
+  path.has_prefix("/") &&
+  path.length() <= 4096 &&
+  !path.iter().any(c => c < ' ' || c == '\u007f')
 }
 
 ///|

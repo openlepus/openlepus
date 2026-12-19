@@ -7,14 +7,32 @@ extern "C" fn space(path : Bytes, out : FixedArray[UInt64]) -> Int32 = "openlepu
 extern "C" fn kernel_log(out : Bytes, capacity : Int32) -> Int32 = "openlepus_diagnostic_log"
 
 ///|
-fn disk_space(path : String) -> Unit raise {
+/// Filesystem capacity in bytes, including the amount available to
+/// unprivileged users. Path admission is shared with the command interface.
+pub(all) struct FilesystemSpace {
+  total_bytes : UInt64
+  free_bytes : UInt64
+  available_bytes : UInt64
+}
+
+///|
+pub fn filesystem_space(path : String) -> FilesystemSpace raise {
+  guard valid_disk_path(path) else { fail("invalid filesystem path") }
   let out : FixedArray[UInt64] = [0UL, 0UL, 0UL]
-  println("PATH\tTOTAL_BYTES\tFREE_BYTES\tAVAILABLE_BYTES")
   let error = space(@utf8.encode(path + "\u0000"), out)
   guard error == 0 else {
     fail("filesystem reading unavailable (errno \{error})")
   }
-  println("\{path}\t\{out[0]}\t\{out[1]}\t\{out[2]}")
+  { total_bytes: out[0], free_bytes: out[1], available_bytes: out[2], }
+}
+
+///|
+fn disk_space(path : String) -> Unit raise {
+  let result = filesystem_space(path)
+  println("PATH\tTOTAL_BYTES\tFREE_BYTES\tAVAILABLE_BYTES")
+  println(
+    "\{path}\t\{result.total_bytes}\t\{result.free_bytes}\t\{result.available_bytes}",
+  )
 }
 
 ///|

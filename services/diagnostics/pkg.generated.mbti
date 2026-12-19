@@ -2,7 +2,11 @@
 package "openlepus/services/diagnostics"
 
 // Values
+pub async fn collect_processes() -> Array[ProcessObservation]
+
 pub fn diagnostic_path(String) -> Bool
+
+pub fn filesystem_space(String) -> FilesystemSpace raise
 
 pub fn last_lines(String, Int32) -> String
 
@@ -30,6 +34,17 @@ pub(all) enum Diagnostic {
   Files(String, String)
   ServiceStatus
   Logs
+}
+
+pub(all) struct FilesystemSpace {
+  total_bytes : UInt64
+  free_bytes : UInt64
+  available_bytes : UInt64
+}
+
+pub(all) struct ProcessObservation {
+  process : ProcessReading
+  role : String?
 }
 
 pub(all) struct ProcessReading {

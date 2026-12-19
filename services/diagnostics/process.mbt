@@ -8,6 +8,15 @@ pub(all) struct ProcessReading {
 }
 
 ///|
+/// Public process observation without command-line contents or credentials.
+/// A missing role means that the executable or its canonical role could not
+/// be established; it does not establish that the process is not a service.
+pub(all) struct ProcessObservation {
+  process : ProcessReading
+  role : String?
+}
+
+///|
 /// Status supplies memory in KiB and avoids publishing command-line secrets.
 pub fn parse_process(text : String) -> ProcessReading? {
   let mut pid = None
@@ -50,8 +59,12 @@ pub fn parse_process(text : String) -> ProcessReading? {
 }
 
 ///|
-async fn processes() -> Unit {
-  println("PID\tPPID\tRSS_KiB\tSTATE\tNAME\tROLE")
+/// Collect live process observations independently of any text interface.
+/// Processes that disappear or cannot be read are omitted; a failed procfs
+/// directory read raises, so an unavailable snapshot is not an empty one.
+/// Fail rather than return a partial snapshot beyond 4096 readable processes.
+pub async fn collect_processes() -> Array[ProcessObservation] {
+  let observations : Array[ProcessObservation] = []
   for entry in @fs.readdir("/proc", sort=true) {
     guard !entry.is_empty() && entry.iter().all(c => c >= '0' && c <= '9') else {
       continue
@@ -61,18 +74,30 @@ async fn processes() -> Unit {
       _ => continue
     }
     guard parse_process(text) is Some(p) else { continue }
-    let memory = match p.rss_kib {
-      Some(n) => n.to_string()
-      None => "-"
-    }
     let role = try {
       let executable = @fs.realpath("/proc/" + entry + "/exe")
       let args = proc_text("/proc/" + entry + "/cmdline")
-      process_role(executable, args).unwrap_or("-")
+      process_role(executable, args)
     } catch {
       err if @async.is_being_cancelled() => raise err
-      _ => "-"
+      _ => None
     }
+    guard observations.length() < 4096 else {
+      fail("process observation limit exceeded")
+    }
+    observations.push({ process: p, role, })
+  }
+  observations
+}
+
+///|
+async fn processes() -> Unit {
+  let observations = collect_processes()
+  println("PID\tPPID\tRSS_KiB\tSTATE\tNAME\tROLE")
+  for observation in observations {
+    let p = observation.process
+    let memory = p.rss_kib.map(n => n.to_string()).unwrap_or("-")
+    let role = observation.role.unwrap_or("-")
     println("\{p.pid}\t\{p.parent}\t\{memory}\t\{p.state}\t\{p.name}\t\{role}")
   }
 }
