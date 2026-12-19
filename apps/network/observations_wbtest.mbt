@@ -1,21 +1,34 @@
 ///|
-test "a missing gateway reply requires an actual transmission" {
+async test "gateway probes distinguish replies, silence and operational failure" {
+  assert_eq(ping_with("192.0.2.1", _ => @icmp.Reply(12L)), Reply)
+  assert_eq(ping_with("192.0.2.1", _ => @icmp.NoReply), NoReply)
+  assert_eq(ping_with("192.0.2.1", _ => fail("send failed")), Unverified)
   assert_eq(
-    ping_result(0, "1 packets transmitted, 1 packets received, 0% packet loss"),
-    Reply,
-  )
-  assert_eq(
-    ping_result(
-      1, "1 packets transmitted, 0 packets received, 100% packet loss",
-    ),
+    @async.with_timeout(2500, () => {
+      ping_with("192.0.2.1", _ => {
+        @async.sleep(2000)
+        @icmp.NoReply
+      })
+    }),
     NoReply,
   )
-  assert_eq(
-    ping_result(1, "0 packets transmitted, 0 packets received"),
-    Unverified,
-  )
-  assert_eq(ping_result(1, "network unreachable"), Unverified)
-  assert_eq(ping_result(2, ""), Unverified)
+}
+
+///|
+async test "gateway probe cancellation is not reported as an observation" {
+  let cancelled = try {
+    @async.with_timeout(20, () => {
+      ping_with("192.0.2.1", _ => {
+        @async.sleep(1000)
+        @icmp.NoReply
+      })
+    })
+    |> ignore
+    false
+  } catch {
+    _ => true
+  }
+  assert_true(cancelled)
 }
 
 ///|
