@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFile, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import test from "node:test";
 import { buildPath } from "./artifacts.mjs";
 import { client, openDhcp } from "./dhcp-client.mjs";
@@ -19,6 +19,13 @@ test("the standalone wired device serves DHCP, local names and HTTPS", {timeout:
   for (const path of ["init", "router", "network"]) {
     assert(files.includes(path), path);
   }
+  assert(files.includes("sbin/init"));
+  const extracted = await mkdtemp("/tmp/openlepus-wired-init-");
+  t.after(() => rm(extracted, {recursive:true, force:true}));
+  execFileSync("cpio", ["-id", "--quiet", "init", "sbin/init"], {cwd:extracted, input});
+  const [bootEntry, initEntry] = await Promise.all([stat(extracted + "/init"), stat(extracted + "/sbin/init")]);
+  assert.equal(bootEntry.dev, initEntry.dev);
+  assert.equal(bootEntry.ino, initEntry.ino);
   assert.deepEqual(files.filter(path => path.startsWith("usr/sbin/lepus-")).sort(),
     ["usr/sbin/lepus-dhcpd", "usr/sbin/lepus-dnsd", "usr/sbin/lepus-ntpd"]);
   assert(!files.some(path => /(^|\/)(dnsmasq|lab|observer|hostapd|nginx|admin\.conf|https-trace)$/.test(path)));
