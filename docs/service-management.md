@@ -2,9 +2,17 @@
 
 A manager restart must leave the network owner, active settings, trial ticket and rollback deadline intact. Only the controller changes network intent. A supervisor can replace an exited process without acquiring the controller's right to change settings.
 
+## Target: one OpenLepus service and command executable
+
+All OpenLepus Linux services and maintenance commands are delivered through one multi-call executable, `/sbin/lepus`. Each service role remains a separate process with its own lifecycle and isolation; sharing an executable does not combine services into one process. The CLI and optional maintenance shell call the same typed capabilities as Web and never serve as dependencies of controllers or daemons. Production may omit the shell while retaining all device operations and recovery through Web.
+
+Do not publish or ship separate OpenLepus daemon executables such as `lepus-dhcpd`, `lepus-dnsd` or `lepus-ntpd`. Existing standalone builds and images below are transition and test baselines, not the release target. Isolated lab reference fixtures can remain outside production, development and maintenance device images. Keep PID 1 and pre-boot Web Rescue independent as described in [P2](https://github.com/openlepus/openlepus/issues/17); they are not additional published daemon commands.
+
+Migration is incomplete until every supported production, development and maintenance device image uses the shared executable, no separate OpenLepus daemon binary is published, and BusyBox and its runtime dependencies are removed. Verify each image and role independently rather than inferring completion from the hardware profile alone.
+
 ## Current images
 
-The [standalone wired image](testing.md#standalone-wired-image) and [default BPI-R3 emulator image](testing.md#boot-from-a-virtual-microsd-card) ship five service executables for six roles. PID 1 supervises the manager and controller. The controller starts and monitors the [HTTPS worker](#https-worker), `lepus-dhcpd`, `lepus-dnsd` and the [experimental NTP observer](time.md#first-implementation-linux-only), `lepus-ntpd`. The same observer runs in the multi-call provider image. The [comparison lab](testing.md#compare-lan-roles) defaults to combined dnsmasq for DHCP and DNS.
+Currently, the [standalone wired image](testing.md#standalone-wired-image) and [default BPI-R3 emulator image](testing.md#boot-from-a-virtual-microsd-card) ship five service executables for six roles. PID 1 supervises the manager and controller. The controller starts and monitors the [HTTPS worker](#https-worker), `lepus-dhcpd`, `lepus-dnsd` and the [experimental NTP observer](time.md#first-implementation-linux-only), `lepus-ntpd`. The same observer runs in the multi-call provider image. The [comparison lab](testing.md#compare-lan-roles) defaults to combined dnsmasq for DHCP and DNS.
 
 These standalone builds run `/init` as PID 1 and `/network` as the controller. The network lab and installed Linux firmware use `/lab` for the controller. In both cases PID 1 launches the controller with `NoNewPrivs` and starts `/router` as the loopback manager. The controller runs `/router httpd LAN_IP` as a separate process and reconciles the [LAN services](service-providers.md). PID 1 reaps adopted children.
 
@@ -34,7 +42,7 @@ The wired [provider check](../tests/service-layouts/providers.test.mjs) boots an
 | [HTTPS worker](#https-worker) | Network | The `httpd` role binds the active LAN on port 443 and loads the device identity. It drops supplementary groups and runs as `nobody` with `NoNewPrivs` before reporting readiness. It exits with its parent. |
 | Reference provider | Started by network | A single-role dnsmasq process when the other role is under test. The `native` wired image includes the dnsmasq executable but runs both OpenLepus workers and no dnsmasq process. |
 
-The [DHCP](service-providers.md#moonbit-lan-dhcp) and [DNS](service-providers.md#moonbit-dns) workers also build as standalone comparisons. Keep both paths on the same implementations. This check establishes executable sharing and client service. Full supervision by PID 1, narrower worker privileges, controller takeover and loss of the service file need separate qualification.
+The [DHCP](service-providers.md#moonbit-lan-dhcp) and [DNS](service-providers.md#moonbit-dns) workers currently also build as isolated standalone comparisons. These are test fixtures, not release artifacts; migrate the remaining device images to the shared executable. This check establishes executable sharing and client service. Full supervision by PID 1, narrower worker privileges, controller takeover and loss of the service file need separate qualification.
 
 ### HTTPS worker
 
