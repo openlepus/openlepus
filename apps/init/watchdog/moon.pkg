@@ -1,0 +1,9 @@
+import {
+  "openlepus/init",
+}
+
+pkgtype(kind: "executable")
+
+options(
+  "native-stub": [ "fixture.c" ],
+)

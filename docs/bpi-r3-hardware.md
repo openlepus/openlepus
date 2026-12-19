@@ -74,6 +74,8 @@ The login starts under Linux PID 1. If boot stops before PID 1, capture the last
 
 ## Verify before writing a card
 
+The hardware image enables the [single-stage watchdog](service-management.md#bpi-r3-watchdog) in PID 1. Keep independently verified recovery media available. The separate watchdog fault-injection image is for emulation only. Physical watchdog behavior remains unverified.
+
 Install the pinned emulator and run the existing offline and LAN tests against private copies of the hardware candidate:
 
 ```sh

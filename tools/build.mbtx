@@ -614,6 +614,7 @@ fn arm64(
     Guest | Device => {
       let wired = [
         ("init/device", "device", "device-init"),
+        ("init/watchdog", "watchdog", "watchdog-init"),
         ("init/board", "board", "board-init"),
         ("network/providers", "providers", "lepus"),
         ("manager/guest", "guest", "guest"),

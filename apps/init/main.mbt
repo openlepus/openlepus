@@ -211,7 +211,13 @@ fn device_boot(
 }
 
 ///|
-fn supervise(boot : Boot, workers? : Workers, serial_rescue~ : Bool) -> Unit {
+fn supervise(
+  boot : Boot,
+  workers? : Workers,
+  serial_rescue~ : Bool,
+  watchdog? : Watchdog,
+  progress? : () -> Int64,
+) -> Unit {
   // The manager can bind before the network owner has even been scheduled.
   // Set up their shared loopback first, independently of LAN and Wi-Fi.
   if boot.program is (Router(_) | Peer(_)) {
@@ -326,6 +332,13 @@ fn supervise(boot : Boot, workers? : Workers, serial_rescue~ : Bool) -> Unit {
         delay = delay.min(rescue_delay)
       }
     }
+    if watchdog is Some(timer) {
+      let stamp = match progress {
+        Some(observe) => observe()
+        None => now
+      }
+      delay = timer.wait(delay, monotonic_ms(), stamp)
+    }
     let wait = if onboard && (delay < 0 || delay > 1000) { 1000 } else { delay }
     let n = read_input(input, wait, boot.serial is Some(_), watch.fd)
     if onboard && service is (Running(_, _, _) | Waiting(_, _)) {
@@ -373,6 +386,8 @@ fn start(
   boot : Boot?,
   workers? : Workers,
   serial_rescue~ : Bool = false,
+  device~ : Bool = false,
+  progress? : () -> Int64,
 ) -> Unit {
   guard @linux.process_id() == 1 else {
     println("init: requires PID 1")
@@ -398,8 +413,9 @@ fn start(
   if sethostname(name, name.length().to_int64()) != 0 {
     halt("sethostname failed")
   }
+  let watchdog = if device { board_watchdog() } else { None }
   println("init: ready pid=1")
-  supervise(boot, workers?, serial_rescue~)
+  supervise(boot, workers?, serial_rescue~, watchdog?, progress?)
 }
 
 ///|
@@ -421,9 +437,11 @@ fn wired_boot(pair? : (Launch, Launch)) -> Boot? {
 
 ///|
 /// The direct Linux image always starts the wired owner and local manager.
-pub fn run_device(pair? : (Launch, Launch)) -> Unit {
+pub fn run_device(pair? : (Launch, Launch), progress? : () -> Int64) -> Unit {
   start(
     wired_boot(pair?),
+    device=true,
+    progress?,
     serial_rescue=proc_text(b"/etc/securetty\x00") == "ttyS0\n",
   )
 }
