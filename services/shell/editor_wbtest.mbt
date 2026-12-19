@@ -57,3 +57,13 @@ test "login context accepts only public observation variables" {
     assert_true(rejected)
   }
 }
+
+///|
+test "transitional login handoff accepts only the getty entry" {
+  assert_true(login_requested(["/bin/lepus-login", "--"], _ => None))
+  assert_false(login_requested(["/bin/lepus-login", "--", "root"], _ => None))
+  assert_false(login_requested(["/sbin/lepus", "--"], _ => None))
+  assert_false(
+    login_requested(["/bin/lepus-login", "--"], _ => Some("callback")),
+  )
+}

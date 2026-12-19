@@ -26,3 +26,15 @@ void openlepus_shell_leave(void) {
     active = 0;
   }
 }
+
+// Transitional getty handoff. Disable echo before login emits any prompt;
+// BusyBox login still owns authentication and execs the configured shell.
+int openlepus_login_handoff(void) {
+  struct termios mode;
+  if (geteuid() != 0 || !isatty(0) || !isatty(1)) return EPERM;
+  if (tcgetattr(0, &mode)) return errno;
+  mode.c_lflag &= ~(ECHO | ECHOE | ECHOK | ECHONL);
+  if (tcsetattr(0, TCSANOW, &mode)) return errno;
+  execl("/bin/busybox", "/bin/busybox", "login", (char *)NULL);
+  return errno;
+}

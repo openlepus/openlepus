@@ -123,3 +123,21 @@ pub fn requested(args : Array[String], get : (String) -> String?) -> Bool {
     _ => false
   }
 }
+
+///|
+extern "C" fn login_handoff() -> Int32 = "openlepus_login_handoff"
+
+///|
+/// Only the private getty entry may invoke the transitional login handoff.
+pub fn login_requested(args : Array[String], get : (String) -> String?) -> Bool {
+  get("OPENLEPUS_WAN_CLIENT_ID") is None &&
+  get("OPENLEPUS_WAN_INTERFACE") is None &&
+  args is ["/bin/lepus-login", "--"]
+}
+
+///|
+/// Never authenticates: BusyBox login replaces this process on success.
+pub fn handoff_login() -> Unit raise {
+  let error = login_handoff()
+  fail("login handoff failed (errno \{error})")
+}

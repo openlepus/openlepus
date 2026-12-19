@@ -101,7 +101,7 @@ int openlepus_spawn(const char *path, const char *role, int no_new_privs,
     _exit(126);
   if (no_new_privs && prctl(PR_SET_NO_NEW_PRIVS, 1L, 0L, 0L, 0L)) _exit(126);
   if (!strcmp(path, "/bin/busybox") && !strcmp(role, "getty")) {
-    execl(path, path, "getty", "-L", "-w", "115200", "ttyS0", "vt100", (char *)NULL);
+    execl(path, path, "getty", "-L", "-w", "-n", "-l", "/bin/lepus-login", "115200", "ttyS0", "vt100", (char *)NULL);
     _exit(127);
   }
   execl(path, path, *role ? role : (char *)NULL, (char *)NULL);

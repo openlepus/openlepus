@@ -3,3 +3,4 @@ file /etc/shadow ${WORK_DIR}/serial-shadow 0600 0 0
 file /etc/lepus-native-shell platform/linux/native-shell 0444 0 0
 slink /bin/login busybox 0755 0 0
 slink /bin/lepus-shell /sbin/lepus 0755 0 0
+slink /bin/lepus-login /sbin/lepus 0755 0 0

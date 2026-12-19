@@ -30,6 +30,7 @@ test("native UART login enters the shared ELF and requires fresh authentication 
   checkHardwareLayout(archive);
   const list = execFileSync("cpio", ["-it", "--quiet"], {input:archive, encoding:"utf8"}).trim().split("\n");
   assert(list.includes("bin/lepus-shell"));
+  assert(list.includes("bin/lepus-login"));
   for (const path of ["bin/sh", "sbin/serial-rescue"]) assert(!list.includes(path), path);
   const password = (await readFile(buildPath("device-hardware-native-shell/serial-password"), "utf8")).trim();
   const vm = await bootR3(t, dir, {serialRescue:true, nativeShell:true});
@@ -53,7 +54,8 @@ test("native UART login enters the shared ELF and requires fresh authentication 
   vm.send("root");
   await vm.expect(/Password: /, 5000);
   vm.send(password);
-  await vm.expect(/lepus> /, 10000);
+  const [, authenticated] = await vm.expect(/^([\s\S]*?)lepus> /, 10000);
+  assert(!authenticated.includes(password), "successful password must not be echoed");
   vm.send("status");
   await vm.expect([/Executable: \/sbin\/lepus/, /Memory total: \d+ bytes/, /\r?\n\r\x1b\[Klepus> /], 10000);
   vm.send("up\t");
@@ -85,7 +87,8 @@ test("native UART login enters the shared ELF and requires fresh authentication 
   vm.send("root");
   await vm.expect(/Password: /, 5000);
   vm.send(password);
-  await vm.expect(/lepus> /, 10000);
+  const [, authenticatedAgain] = await vm.expect(/^([\s\S]*?)lepus> /, 10000);
+  assert(!authenticatedAgain.includes(password), "successful password must stay hidden after logout");
   // A fresh authenticated session must not inherit the previous command.
   vm.send("\x1b[A");
   await vm.expect(/\r?\n\r\x1b\[Klepus> /, 5000);
