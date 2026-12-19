@@ -48,6 +48,8 @@ OpenLepus 内置 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两个�
 
 [BPI-R3 实机 TF 卡镜像](docs/bpi-r3-hardware.md)的普通版和串口救援版均采用 [multi-call binary](docs/service-management.md#shared-service-executable-with-real-lan-dhcp)。六个 Linux 进程共用同一个可执行文件 `/sbin/lepus`，通过首个启动参数 `manager`、`httpd`、`network`、`dhcpd`、`dnsd` 或 `ntpd` 选择各自的角色。
 
+计划中的命令接口将为每个服务和维护命令提供独立的硬链接名称，通过 `argv[0]` 选择功能，无需 `lepus` 前缀。上述当前镜像在迁移完成前仍使用首个参数选择角色。
+
 这种组织方式减少了各个程序中重复打包的公共代码，并允许多个进程共享同一文件的只读代码页，降低存储和内存的重复占用。各角色仍有独立的进程、堆、栈和运行状态。
 
 - **控制面**　PID 1 分别监督 Web 管理服务和网络控制器。网络控制器应用网络配置，并在有线局域网上启动 HTTPS 进程。该进程验证身份后，通过回环地址将请求转发给管理服务。

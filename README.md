@@ -48,6 +48,8 @@ Each [dashboard component](docs/reactivity.md) updates independently. While the 
 
 Both [BPI-R3 hardware TF images](docs/bpi-r3-hardware.md) use a [multi-call binary](docs/service-management.md#shared-service-executable-with-real-lan-dhcp). Six Linux processes share `/sbin/lepus`. The first argument selects `manager`, `httpd`, `network`, `dhcpd`, `dnsd` or `ntpd`.
 
+The planned command interface gives each service and maintenance command its own hard-link name, selected by `argv[0]`; no `lepus` prefix will be required. The current image above still uses the first-argument interface until migration is complete.
+
 Packaging common code once reduces duplication in the image. Linux can also share the executable's read-only code pages across these processes, reducing duplicated memory use. Each role retains its own heap, stack and runtime state in a separate process.
 
 - **Control plane** — PID 1 supervises the Web manager and network controller separately. The controller applies network settings and starts the HTTPS worker on the wired LAN. The worker authenticates requests and forwards them to the manager on loopback.

@@ -30,7 +30,7 @@ Test transitions with packet fixtures and explicit time advances, including fail
 
 ### Network daemons
 
-Name each Linux daemon after its command and keep it in its own package under [apps/daemons](../apps/daemons/). The [multi-call entry point](../apps/network/providers/main.mbt) selects one role per process. Deliver all OpenLepus Linux services and maintenance commands in that one executable; do not publish separate daemon binaries. Existing standalone builds are temporary test and migration fixtures, not release artifacts. A daemon can use another service's published data through a typed interface. Keep its live state, sockets, timers and shutdown path private to its own process.
+Name each Linux daemon after its command and keep it in its own package under [apps/daemons](../apps/daemons/). The [multi-call entry point](../apps/network/providers/main.mbt) selects one role per process. Deliver all OpenLepus Linux services and maintenance commands in that one executable; do not publish separate daemon binaries. Each role, including the manager and network controller, and each maintenance command has its own hard-link entry and is selected by argv[0], without a lepus prefix. A name selects behavior but does not authorize it; admission and process supervision remain explicit. Existing standalone builds are temporary test and migration fixtures, not release artifacts. A daemon can use another service's published data through a typed interface. Keep its live state, sockets, timers and shutdown path private to its own process.
 
 | Command | Sans-I/O core | Linux adapter |
 | --- | --- | --- |
