@@ -550,8 +550,14 @@ fn worker_file(role : String) -> String {
 }
 
 ///|
-fn device_name(hardware : Bool, serial_rescue : Bool) -> String {
-  if serial_rescue {
+fn device_name(
+  hardware : Bool,
+  serial_rescue : Bool,
+  native_shell~ : Bool = false,
+) -> String {
+  if native_shell {
+    "device-hardware-native-shell"
+  } else if serial_rescue {
     "device-hardware-rescue"
   } else if hardware {
     "device-hardware"
@@ -561,7 +567,11 @@ fn device_name(hardware : Bool, serial_rescue : Bool) -> String {
 }
 
 ///|
-async fn serial_identity(work : String, identity_dir : String) -> Unit {
+async fn serial_identity(
+  work : String,
+  identity_dir : String,
+  native_shell~ : Bool = false,
+) -> Unit {
   let password = identity_dir + "/serial-password"
   @fs.write_text(password, random_hex(24) + "\n", permission=0o600)
   let hash = @sh.capture(sh <+ "openssl passwd -6 -in \{password}")
@@ -575,7 +585,8 @@ async fn serial_identity(work : String, identity_dir : String) -> Unit {
     work + "/serial-passwd",
     passwd.replace(
       old="root:x:0:0:root:/:/bin/false",
-      new="root:x:0:0:root:/:/bin/sh",
+      new="root:x:0:0:root:/:" +
+        (if native_shell { "/bin/lepus-shell" } else { "/bin/sh" }),
     ),
     permission=0o600,
   )
@@ -593,9 +604,13 @@ fn device_pipeline(
   watchdog~ : Bool = false,
   hardware~ : Bool = false,
   serial_rescue~ : Bool = false,
+  native_shell~ : Bool = false,
 ) -> (Plan, Array[String]) raise {
   guard !watchdog || (!hardware && !serial_rescue) else {
     fail("watchdog fixture must be isolated")
+  }
+  guard !native_shell || (hardware && serial_rescue) else {
+    fail("native shell requires hardware serial rescue")
   }
   let wired = work + "/wired"
   let list = work + "/device.list"
@@ -603,7 +618,7 @@ fn device_pipeline(
   let name = if watchdog {
     "device-watchdog"
   } else {
-    device_name(hardware, serial_rescue)
+    device_name(hardware, serial_rescue, native_shell~)
   }
   let unpack = packages(
     build,
@@ -613,8 +628,10 @@ fn device_pipeline(
   let layout = if hardware { "board" } else { "wired" }
   let manifests = ["network", "admin", layout, "wired-identity"]
   let rescue = if serial_rescue {
-    manifests.push("serial-rescue")
-    task("Create serial rescue identity", () => serial_identity(work, wired))
+    manifests.push(if native_shell { "serial-native" } else { "serial-rescue" })
+    task("Create serial rescue identity", () => {
+      serial_identity(work, wired, native_shell~)
+    })
   } else {
     @sh.seq([])
   }
@@ -1047,11 +1064,14 @@ fn r3_disk_names(
   serial_rescue : Bool,
   rescue : Bool,
   watchdog~ : Bool = false,
+  native_shell~ : Bool = false,
 ) -> (String, String) {
   if watchdog {
     ("watchdog-disk", ".openlepus-bpi-r3-watchdog")
   } else if rescue {
     ("rescue-disk", ".openlepus-bpi-r3-rescue")
+  } else if native_shell {
+    ("hardware-native-shell-disk", ".openlepus-bpi-r3-hardware-native-shell")
   } else if serial_rescue {
     ("hardware-rescue-disk", ".openlepus-bpi-r3-hardware-rescue")
   } else if hardware {
@@ -1069,6 +1089,7 @@ fn r3_disk(
   watchdog~ : Bool = false,
   rescue~ : Bool = false,
   serial_rescue~ : Bool = false,
+  native_shell~ : Bool = false,
   macs~ : Array[String]? = None,
 ) -> async () -> Unit {
   () => {
@@ -1077,6 +1098,7 @@ fn r3_disk(
       serial_rescue,
       rescue,
       watchdog~,
+      native_shell~,
     )
     let dest = work + "/" + name
     @fs.mkdir(dest, permission=0o700)
@@ -1182,8 +1204,15 @@ async fn check_r3_disk(
   watchdog~ : Bool = false,
   rescue~ : Bool = false,
   serial_rescue~ : Bool = false,
+  native_shell~ : Bool = false,
 ) -> Unit {
-  let (name, marker) = r3_disk_names(hardware, serial_rescue, rescue, watchdog~)
+  let (name, marker) = r3_disk_names(
+    hardware,
+    serial_rescue,
+    rescue,
+    watchdog~,
+    native_shell~,
+  )
   if !@fs.readdir(board).contains(name) {
     return
   }
@@ -1213,6 +1242,7 @@ fn r3_pipeline(
   rescue~ : Bool = false,
   serial_rescue~ : Bool = false,
   watchdog~ : Bool = false,
+  native_shell~ : Bool = false,
 ) -> (Plan, Array[String]) raise {
   guard !rescue || hardware is None else {
     fail("Rescue SD is an isolated emulator experiment")
@@ -1225,12 +1255,15 @@ fn r3_pipeline(
   guard !watchdog || (!physical && !rescue && !serial_rescue) else {
     fail("watchdog fixture must be isolated")
   }
+  guard !native_shell || (physical && serial_rescue) else {
+    fail("native shell requires hardware serial rescue")
+  }
   let archive = build +
     "/" +
     (if watchdog {
       "device-watchdog"
     } else {
-      device_name(physical, serial_rescue)
+      device_name(physical, serial_rescue, native_shell~)
     }) +
     "/boot.cpio"
   let cache = board + "/firmware"
@@ -1345,6 +1378,7 @@ fn r3_pipeline(
       watchdog~,
       rescue~,
       serial_rescue~,
+      native_shell~,
       macs=hardware.map(r3_hardware_macs),
     ),
   )
@@ -1356,9 +1390,22 @@ fn r3_pipeline(
     prepare
   }
   let check = task("Check previous BPI-R3 disk", () => {
-    check_r3_disk(board, hardware=physical, rescue~, serial_rescue~, watchdog~)
+    check_r3_disk(
+      board,
+      hardware=physical,
+      rescue~,
+      serial_rescue~,
+      watchdog~,
+      native_shell~,
+    )
   })
-  let (disk, _) = r3_disk_names(physical, serial_rescue, rescue, watchdog~)
+  let (disk, _) = r3_disk_names(
+    physical,
+    serial_rescue,
+    rescue,
+    watchdog~,
+    native_shell~,
+  )
   (inputs + prepare + assemble + check, [disk])
 }
 
@@ -1392,7 +1439,7 @@ fn r3_hardware_macs(lines : Array[String]) -> Array[String] raise {
 ///|
 let usage : String =
   #|Usage: moon run tools/image.mbtx -- [--preview|--mermaid|--dot] [--jobs N] COMMAND
-  #|  lab | device [--hardware [--serial-rescue]|--watchdog] | bpi-r3 [--hardware MAC_FILE [--serial-rescue]|--rescue|--watchdog]
+  #|  lab | device [--hardware [--serial-rescue|--native-shell]|--watchdog] | bpi-r3 [--hardware MAC_FILE [--serial-rescue|--native-shell]|--rescue|--watchdog]
   #|  factory --direct|--efi | update VERSION --direct|--efi [--pad-test]
   #|  identity PATH U-Boot|EFI|Lab|Wired | provision SOURCE OUTPUT
   #|  sign KERNEL ARCHIVE VERSION OUTPUT WORK --direct|--efi
@@ -1477,7 +1524,7 @@ async fn main {
     | ["bpi-r3", "--rescue"]
     | ["bpi-r3", "--watchdog"]
     | ["bpi-r3", "--hardware", _]
-    | ["bpi-r3", "--hardware", _, "--serial-rescue"] => {
+    | ["bpi-r3", "--hardware", _, "--serial-rescue" | "--native-shell"] => {
       let lines = @fs.read_lines("platform/boards/bpi-r3/firmware.sha256")
       let build = root(Some("/bpi-r3"))
       let board = build + "/bpi-r3"
@@ -1491,7 +1538,9 @@ async fn main {
       }
       let watchdog = args is ["bpi-r3", "--watchdog"]
       let rescue = args is ["bpi-r3", "--rescue"]
-      let serial_rescue = args is ["bpi-r3", "--hardware", _, "--serial-rescue"]
+      let serial_rescue = args
+        is ["bpi-r3", "--hardware", _, "--serial-rescue" | "--native-shell"]
+      let native_shell = args is ["bpi-r3", "--hardware", _, "--native-shell"]
       staged(mode, board, work => {
         r3_pipeline(
           build,
@@ -1501,6 +1550,7 @@ async fn main {
           rescue~,
           serial_rescue~,
           watchdog~,
+          native_shell~,
         )
       })
     }
@@ -1510,14 +1560,18 @@ async fn main {
           target == "device" &&
           options
           is (["--hardware"]
-          | ["--hardware", "--serial-rescue"]
+          | ["--hardware", "--serial-rescue" | "--native-shell"]
           | ["--watchdog"])
         ) else {
-        fail("Expected lab or device [--hardware [--serial-rescue]]")
+        fail(
+          "Expected lab or device [--hardware [--serial-rescue|--native-shell]|--watchdog]",
+        )
       }
       let watchdog = options is ["--watchdog"]
       let hardware = !options.is_empty() && !watchdog
-      let serial_rescue = options is ["--hardware", "--serial-rescue"]
+      let serial_rescue = options
+        is ["--hardware", "--serial-rescue" | "--native-shell"]
+      let native_shell = options is ["--hardware", "--native-shell"]
       let lines = @fs.read_lines("platform/linux/lab.sha256")
       let build = root(Some(""))
       if target == "device" {
@@ -1533,6 +1587,7 @@ async fn main {
             hardware~,
             serial_rescue~,
             watchdog~,
+            native_shell~,
           )
         })
       } else {
@@ -1923,4 +1978,57 @@ async test "watchdog staging cannot replace another SD variant" {
     dir + "/watchdog-disk/.openlepus-bpi-r3-watchdog",
   )
   check_r3_disk(dir, watchdog=true)
+}
+
+///|
+async test "native shell and legacy serial images use isolated artifacts" {
+  let macs = Array::makei(8, i => "02:70:30:00:00:0" + i.to_string())
+  let lines = [
+    "digest  openwrt-25.12.6-mediatek-filogic-bananapi_bpi-r3-sdcard.img.gz",
+  ]
+  let (_, legacy) = r3_pipeline(
+    "build",
+    "stage",
+    lines,
+    hardware=Some(macs),
+    serial_rescue=true,
+  )
+  let (_, native) = r3_pipeline(
+    "build",
+    "stage",
+    lines,
+    hardware=Some(macs),
+    serial_rescue=true,
+    native_shell=true,
+  )
+  assert_eq(legacy, ["hardware-rescue-disk"])
+  assert_eq(native, ["hardware-native-shell-disk"])
+  assert_eq(device_name(true, true), "device-hardware-rescue")
+  assert_eq(
+    device_name(true, true, native_shell=true),
+    "device-hardware-native-shell",
+  )
+  ignore(
+    @test.expect_error(() => {
+      r3_pipeline("build", "stage", lines, native_shell=true)
+    }),
+  )
+  let dir = @fs.tmpdir(prefix="openlepus serial variants")
+  defer @fs.remove(dir, recursive=true)
+  @fs.mkdir(dir + "/hardware-native-shell-disk")
+  @fs.write_text(dir + "/hardware-native-shell-disk/sd.img", "test")
+  @fs.write_text(
+    dir + "/hardware-native-shell-disk/.openlepus-bpi-r3-hardware-rescue",
+    "1\n",
+  )
+  ignore(
+    @test.expect_error_async(() => {
+      check_r3_disk(dir, hardware=true, serial_rescue=true, native_shell=true)
+    }),
+  )
+  @fs.rename(
+    dir + "/hardware-native-shell-disk/.openlepus-bpi-r3-hardware-rescue",
+    dir + "/hardware-native-shell-disk/.openlepus-bpi-r3-hardware-native-shell",
+  )
+  check_r3_disk(dir, hardware=true, serial_rescue=true, native_shell=true)
 }

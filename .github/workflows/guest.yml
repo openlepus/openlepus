@@ -290,6 +290,9 @@ jobs:
           moon run tools/image.mbtx -- device --hardware --serial-rescue
           moon run tools/image.mbtx -- bpi-r3 --hardware "$macs" --serial-rescue
           node --test tests/e2e/bpi-r3-serial.test.mjs
+          moon run tools/image.mbtx -- device --hardware --native-shell
+          moon run tools/image.mbtx -- bpi-r3 --hardware "$macs" --native-shell
+          node --test tests/e2e/bpi-r3-native-shell.test.mjs
       - name: Verify hardware watchdog faults on disposable media
         run: |
           moon run tools/image.mbtx -- device --watchdog

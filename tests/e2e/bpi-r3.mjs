@@ -62,11 +62,11 @@ export async function hardwareGmac() {
 
 // Use only private copies. A second boot in this directory sees the same card.
 const cards = new Map();
-export async function cardFor(dir, serialRescue = false) {
+export async function cardFor(dir, serialRescue = false, nativeShell = false) {
   const disk = dir + "/sd.img";
   if (!cards.has(dir)) {
     await (await open(disk, "wx", 0o600)).close();
-    const image = serialRescue ? "bpi-r3/hardware-rescue-disk/sd.img" : source;
+    const image = nativeShell ? "bpi-r3/hardware-native-shell-disk/sd.img" : serialRescue ? "bpi-r3/hardware-rescue-disk/sd.img" : source;
     execFileSync("cp", ["--sparse=always", "--reflink=auto", "--", buildPath(image), disk]);
     cards.set(dir, (await lstat(disk)).ino);
   }
@@ -141,16 +141,29 @@ function consoleDriver(t, vm, rescue, serialRescue) {
       });
     }
   }
+  async function rejectOutput(pattern, duration) {
+    const signal = AbortSignal.timeout(duration);
+    for (;;) {
+      healthy();
+      assert(!pattern.test(log), "unexpected UART output");
+      assert(!ended, "guest exited while checking UART output");
+      if (signal.aborted) return;
+      await once(events, "change", {signal}).catch(error => {
+        if (!signal.aborted) throw error;
+      });
+    }
+  }
   return {
-    mark, expect, healthy,
+    mark, expect, healthy, rejectOutput,
     manager: () => managerPid,
     expectExit: pid => expectedExits.add(pid),
   };
 }
 
-export async function bootR3(t, dir, {wan = false, port, rescue = false, serialRescue = false, staticWan = false, wanDhcp = false} = {}) {
+export async function bootR3(t, dir, {wan = false, port, rescue = false, serialRescue = false, nativeShell = false, prepareDisk, staticWan = false, wanDhcp = false} = {}) {
   assert(!rescue || (!serialRescue && target === "rescue" && !wan && port !== undefined));
-  const disk = await cardFor(dir, serialRescue);
+  const disk = await cardFor(dir, serialRescue, nativeShell);
+  if (prepareDisk) await prepareDisk(disk);
   // The forwarding comparison deliberately retains its static upstream.
   if (staticWan && target === "hardware") {
     const state = dir + "/seed.ext4", settings = dir + "/settings";
@@ -181,7 +194,7 @@ export async function bootR3(t, dir, {wan = false, port, rescue = false, serialR
     stdio:[serialRescue ? "pipe" : "ignore", "pipe", "pipe"],
   });
   const closed = once(vm, "close");
-  const {expect, mark, healthy, manager, expectExit} = consoleDriver(t, vm, rescue, serialRescue);
+  const {expect, mark, healthy, rejectOutput, manager, expectExit} = consoleDriver(t, vm, rescue, serialRescue);
   async function stop() {
     if (vm.killed) return closed;
     const running = vm.kill("SIGTERM");
@@ -219,7 +232,7 @@ export async function bootR3(t, dir, {wan = false, port, rescue = false, serialR
   if (wan) mark("LAN1–LAN3 attached");
   if (serialRescue) {
     const send = line => vm.stdin.write(line + "\r");
-    return {stop, expect, mark, send, manager, expectExit, upstream};
+    return {stop, expect, mark, send, manager, expectExit, rejectOutput, upstream};
   }
   return {stop, expect, mark};
 }

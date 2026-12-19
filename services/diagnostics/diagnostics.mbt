@@ -79,6 +79,7 @@ pub async fn run(command : Diagnostic) -> Unit {
     Status | Free => {
       let sample = @metrics.collect()
       if command == Status {
+        println("Executable: \{@fs.realpath("/proc/self/exe")}")
         println("Uptime: \{sample.uptime_seconds} s")
       }
       println("Memory total: \{sample.memory_total_bytes} bytes")
