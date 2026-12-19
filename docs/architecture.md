@@ -30,7 +30,7 @@ Test transitions with packet fixtures and explicit time advances, including fail
 
 ### Network daemons
 
-Name each Linux daemon after its command and keep it in its own package under [apps/daemons](../apps/daemons/). The [multi-call entry point](../apps/network/providers/main.mbt) selects one role per process. Standalone builds import the same packages. A daemon can use another service's published data through a typed interface. Keep its live state, sockets, timers and shutdown path private to its own process.
+Name each Linux daemon after its command and keep it in its own package under [apps/daemons](../apps/daemons/). The [multi-call entry point](../apps/network/providers/main.mbt) selects one role per process. Deliver all OpenLepus Linux services and maintenance commands in that one executable; do not publish separate daemon binaries. Existing standalone builds are temporary test and migration fixtures, not release artifacts. A daemon can use another service's published data through a typed interface. Keep its live state, sockets, timers and shutdown path private to its own process.
 
 | Command | Sans-I/O core | Linux adapter |
 | --- | --- | --- |
@@ -79,7 +79,7 @@ The firmware adapter uses the [existing event pump](../platform/efi/rescue/netwo
 
 The BPI-R3 hardware TF images use a Linux [multi-call binary](service-management.md#shared-service-executable-with-real-lan-dhcp) that runs the manager, HTTPS worker, network controller, DHCPv4 server, DNS forwarder and NTP observer as separate processes of `/sbin/lepus`. PID 1 supervises the manager and controller. The controller starts the HTTPS, DHCP, DNS and NTP workers.
 
-On the [standalone wired image](service-management.md#current-images), the manager and [HTTPS worker](service-management.md#https-worker) share `/router`. Each has its own PID and address space. The controller, DHCPv4 server and DNS forwarder have dedicated executables.
+In the [standalone wired image](service-management.md#current-images), which still needs migration to the shared executable, the manager and [HTTPS worker](service-management.md#https-worker) share `/router`. Each has its own PID and address space. The controller, DHCPv4 server and DNS forwarder have dedicated executables.
 
 The [six test layouts](../tests/service-layouts/README.md#role-matrix) vary packaging and supervision independently. The [Plan D experiment](service-management.md#plan-d-experiment) tests direct PID 1 supervision of the controller, manager and two synthetic workers. The HTTPS worker remains a child of the controller in every layout.
 
