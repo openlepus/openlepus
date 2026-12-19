@@ -19,6 +19,8 @@ fn routed_plan() -> @model.Settings {
 test "platform addresses retain host bytes and reject invalid settings" {
   let port : @model.IPv4Interface = { address: "198.51.100.130", prefix: 26, }
   assert_eq(port.bytes(), b"\xc6\x33\x64\x82")
+  assert_eq(@model.ipv4_bytes("198.51.100.130"), Some(b"\xc6\x33\x64\x82"))
+  assert_eq(@model.ipv4_bytes("198.051.100.130"), None)
   for address in ["198.051.100.130", "127.0.0.1", "198.51.100.128"] {
     let invalid : @model.IPv4Interface = { address, prefix: 26, }
     assert_true(

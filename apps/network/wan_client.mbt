@@ -134,13 +134,12 @@ async fn WanClient::activate(
 
 ///|
 async fn Wired::clear_wan(self : Wired) -> Unit {
-  busy(["ip", "route", "flush", "dev", self.wan])
-  busy(["ip", "addr", "flush", "dev", self.wan])
+  @netlink.clear_wan(self.wan)
 }
 
 ///|
 async fn Wired::set_gateway(self : Wired, gateway : String) -> Unit {
-  busy(["ip", "route", "replace", "default", "via", gateway, "dev", self.wan])
+  @netlink.set_gateway(self.wan, gateway)
 }
 
 ///|

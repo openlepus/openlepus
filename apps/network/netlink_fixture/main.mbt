@@ -124,6 +124,59 @@ async fn main {
   }) else {
     fail("unrelated interface changed")
   }
+  @netlink.configure_ipv4("eth0", { address: "192.0.2.2", prefix: 24, })
+  guard @netlink.mutate(
+      @model_netlink.AddAddress(index, b"\xc0\x00\x02\x03", 24),
+      17U,
+    )
+    is Applied else {
+    fail("secondary address rejected")
+  }
+  @netlink.set_gateway("eth1", "198.51.100.1")
+  let denied = try {
+    @netlink.set_gateway("eth0", "192.0.2.1")
+    false
+  } catch {
+    _ => true
+  }
+  guard denied else {
+    fail("another interface's default route was replaceable")
+  }
+  let other_routes = @netlink.dump(@route.Routes, 18U)
+  guard other_routes.any(event => {
+    match event {
+      @route.RouteChanged(item, deleted=false) =>
+        item.destination_prefix == 0 &&
+        item.gateway == Some("198.51.100.1") &&
+        item.output_interface == Some(other.reinterpret_as_uint())
+      _ => false
+    }
+  }) else {
+    fail("unrelated default route was not retained")
+  }
+  guard @netlink.mutate(
+      @model_netlink.DeleteDefaultRoute(other, b"\xc6\x33\x64\x01"),
+      19U,
+    )
+    is Applied else {
+    fail("test default route removal failed")
+  }
+  @netlink.set_gateway("eth0", "192.0.2.1")
+  @netlink.clear_wan("eth0")
+  @netlink.clear_wan("eth0") // cleanup is safe to repeat after interruption
+  let retained_routes = @netlink.dump(@route.Routes, 16U)
+  guard retained_routes.any(event => {
+    match event {
+      @route.RouteChanged(item, deleted=false) =>
+        item.destination == Some("198.51.100.0") &&
+        item.output_interface == Some(other.reinterpret_as_uint())
+      _ => false
+    }
+  }) else {
+    fail("WAN cleanup removed an unrelated route")
+  }
+  @netlink.clear_ipv4("eth1")
+  @netlink.clear_ipv4("eth1")
   guard @netlink.mutate(@model_netlink.LinkDown(index), 14U) is Applied else {
     fail("link down rejected")
   }

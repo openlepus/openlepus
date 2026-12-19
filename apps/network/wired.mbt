@@ -74,7 +74,7 @@ async fn Wired::activate(
     // plan. Remove both old addresses before installing either new one.
     @async.with_task_group(group => {
       group.spawn_bg(() => self.clear_wan())
-      busy(["ip", "addr", "flush", "dev", self.lan])
+      @netlink.clear_ipv4(self.lan)
     })
   }
   if s.wan_mode == Dhcp {

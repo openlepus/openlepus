@@ -29,6 +29,8 @@ pub fn decode_command(String) -> Command raise StatusError
 
 pub fn decode_frame(String) -> Frame raise StatusError
 
+pub fn ipv4_bytes(String) -> Bytes?
+
 pub fn journal_id_valid(String) -> Bool
 
 pub fn mac_address(StringView) -> String?

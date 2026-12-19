@@ -59,6 +59,20 @@ fn ipv4(text : String) -> UInt32? {
 }
 
 ///|
+/// Parse canonical dotted IPv4 bytes without inferring an interface prefix.
+pub fn ipv4_bytes(text : String) -> Bytes? {
+  guard octets(text) is Some(value) else { return None }
+  Some(
+    Bytes::from_array([
+      (value >> 24).to_byte(),
+      (value >> 16).to_byte(),
+      (value >> 8).to_byte(),
+      value.to_byte(),
+    ]),
+  )
+}
+
+///|
 /// Convert a DHCP subnet mask without accepting noncontiguous one bits.
 ///
 /// ```mbt check
