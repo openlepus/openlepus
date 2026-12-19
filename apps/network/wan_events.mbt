@@ -18,9 +18,25 @@ priv enum LeaseEvent {
     resolver~ : String,
     alternate~ : String?,
     expires_at~ : UInt64,
+    ntp~ : String?,
   )
   Nak
   Invalid
+}
+
+///|
+/// A quiet inbox preserves option 42 for the lifetime of the accepted lease.
+fn lease_ntp(
+  event : LeaseEvent?,
+  next : @model.Uplink,
+  previous : String?,
+) -> String? {
+  guard next.state == Bound else { return None }
+  match event {
+    Some(Ack(_, ntp~, ..)) => ntp
+    None => previous
+    _ => None
+  }
 }
 
 ///|
@@ -77,7 +93,16 @@ fn lease_event(
         seconds.to_string() == duration else {
         return Some(Invalid)
       }
-      Some(Ack(port, gateway~, resolver~, alternate~, expires_at=now + seconds))
+      Some(
+        Ack(
+          port,
+          gateway~,
+          resolver~,
+          alternate~,
+          expires_at=now + seconds,
+          ntp=get("ntpsrv"),
+        ),
+      )
     }
     // udhcpc also reports "deconfig" before discovery and when it gives up
     // rebinding early. Only a NAK or the actual deadline revokes a lease.
@@ -136,7 +161,7 @@ fn lease_transition(
     return (settings.initial_uplink(), None, false)
   }
   match event {
-    Some(Ack(port, gateway~, resolver~, alternate~, expires_at~)) => {
+    Some(Ack(port, gateway~, resolver~, alternate~, expires_at~, ..)) => {
       guard expires_at > now &&
         settings.lease(port, gateway~, resolver~, expires_at~, wireless~)
         is Some(link) else {

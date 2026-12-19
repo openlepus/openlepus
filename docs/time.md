@@ -1,6 +1,6 @@
 # Clock synchronization and LAN time service
 
-This is a design assessment of `c0155cc`, before the implementation of upstream synchronization or LAN `ntpd`. L2 in the private Roadmap owns router synchronization and time quality. L2.1 consumes that quality to offer optional LAN time service. First wired access, forwarding, local DNS, settings recovery and Web Rescue must work without accurate wall time.
+This is a design assessment of `c0155cc`, before the [first Linux implementation](#first-implementation-linux-only). L2 in the private Roadmap owns router synchronization and time quality. L2.1 consumes that quality to offer optional LAN time service. First wired access, forwarding, local DNS, settings recovery and Web Rescue must work without accurate wall time.
 
 ## Current evidence
 
@@ -79,3 +79,30 @@ Public time service, firmware NTP, hardware timestamping and high-precision targ
 | L2.1 LAN service | Consume L2 quality, default to disabled, implement and test the Sans-I/O core and Linux adapter, then verify independent clients and optional DHCP advertisement. |
 
 Before enabling the LAN feature, use a controlled upstream and an independent NTP client on an isolated guest network. Check cold boot, source loss and return, holdover expiry, forward and backward steps, malformed traffic, overload, source replacement, publisher and worker restart, reboot, DHCP renewal and simultaneous configuration trials. Assert response timestamps and quality fields at the client. Confirm unsolicited WAN access cannot reach the listener. Preserve the DHCP, DNS, HTTPS and recovery checks. Core cases should run without sockets or sleeps on LLVM and Wasm-GC. Accuracy and drift claims require measurement on each supported physical target. Never adjust the host clock for these checks.
+
+## First implementation (Linux only)
+
+The `ntpd` role ships as an observation-only worker in standalone and multi-call images. It probes WAN sources without adjusting the system clock or listening for LAN requests. UEFI Web Rescue is unchanged.
+
+| Piece | Location | Behavior |
+| --- | --- | --- |
+| Protocol core | [libs/model/service/ntp](../libs/model/service/ntp/) | NTPv4 base header parse/encode, four-timestamp measurement, quality derivation, server reply decision and a per-source token bucket. No sockets, no clock reads, no sleeps. |
+| Clock adapter | [Linux clocks](../services/linux/clock.mbt) and [test writer](../apps/network/ntp_fixture/linux.c) | Product images read realtime and boot time. Only the test executable links the one-shot slew adapter. |
+| Daemon | [apps/daemons/ntpd](../apps/daemons/ntpd/) | Polls the source set. The isolated test slews residuals within 128 ms and never steps the running system clock. LAN replies require a measured residual within 1 ms and eligible quality. |
+| Role wiring | [services/linux/roles](../services/linux/roles/) | `Ntp` is a provider worker under the controller, root with `NoNewPrivs`, one lifetime lock and `/run/ntp.pid`. It is not a Plan D fixture and is not published over the PID 1 intent channel. |
+| Source discovery | [apps/network/ntp.mbt](../apps/network/ntp.mbt) | The WAN client requests DHCP option 42 and the controller publishes at most four addresses to `/run/wan.ntp`. No public pool and no static fallback. |
+| LAN access | [Input policy](../apps/network/forwarding.mbt) | The router adds no UDP 123 rule. Only the disposable guest enables the listener on a guest-local address. |
+
+The standalone and multi-call workers accept only observation mode. The [test command](../apps/network/ntp_fixture/) requires the dedicated guest boot marker and supplies the adjustment callback. The controller cannot enable it through settings or a marker file. Timer qualification, separate clock and LAN service privileges and the quality contract must precede enabling either feature on routers.
+
+The isolated test uses the following adjustment policy. Runtime steps are disabled. A residual within 128 ms can request a one-shot slew. Only an exchange measuring a residual within 1 ms can authorize LAN service; requesting a slew does not establish convergence. A larger residual leaves the clock unsynchronized and unchanged. In particular, an invalid cold-boot date cannot yet be bootstrapped by this implementation. These thresholds are conservative policy limits, not measured target accuracy.
+
+Option 42 persists until renewal replaces it or its accepted lease becomes invalid. Each atomic `/run/wan.ntp` publication starts with a `revision=` line containing a boot-time nanosecond sample and publisher PID, followed by the address lines. Reusing an address after replacement creates a new publication. The worker checks that identity after each probe and before using quality for a LAN reply. Activation clears the previous WAN publication. An individual source failure permits other sources and later polling to continue. The controller independently repairs an exited worker; process readiness does not imply clock synchronization.
+
+Holdover expires after at most one day or when accumulated dispersion exceeds one second. Oscillator growth still uses an assumed 15 ppm; target drift measurements and qualification remain prerequisites for treating this experimental clock as a trusted source. Root delay accumulates the full upstream round trip. Initial uncertainty, source age and dispersion limits remain separate from the process readiness handshake.
+
+The core runs on LLVM and Wasm-GC; host regression cases cover board launch arguments, quiet DHCP ticks, publication replacement, source failure and refill timing. The separate-executable device image packages `lepus-ntpd`, and the multi-call image imports the same daemon. The provider guest tests independently observe and restart the multi-call clock process while DHCP and DNS remain usable.
+
+The [isolated ARM64 clock test](testing.md#ntp-correction-and-independent-client) also runs the ordinary observer first, then a fixture with the same daemon, a controlled reference and a separate BusyBox NTP client. A local trial measured positive residual convergence from +8.00 ms to +0.48 ms and negative convergence from -11.52 ms to +0.76 ms against `CLOCK_MONOTONIC_RAW`. BusyBox accepted stratum-3 replies after both adjustments. Every observed reply's advertised root distance covered the measured error. Source revocation stopped replies; a 500 ms offset left the clock unsynchronized without stepping it. These guest-local UDP measurements establish correction and client interoperability, not physical accuracy or cross-guest LAN delivery.
+
+Cross-guest time delivery and access filtering, timer-across-step qualification, a persisted bootstrap seed, target drift measurements and clock-quality publication to the management feed remain pending. This is partial L2/L2.1 work and does not satisfy their complete acceptance criteria.

@@ -1,0 +1,129 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/model/service/ntp"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const HEADER_BYTES : Int32 = 48
+
+pub const HOLDOVER_MS : Int64 = 86400000
+
+pub const MAX_DISPERSION : UInt32 = 65536
+
+pub const UNIX_OFFSET_SECONDS : Int64 = 2208988800
+
+pub fn answer(Packet, Quality, Timestamp, Timestamp, Int64, serving~ : Bool) -> Decision
+
+pub fn client_request(Timestamp) -> (Bytes, Timestamp)
+
+pub fn measure(Timestamp, Timestamp, Timestamp, Timestamp) -> Measurement?
+
+pub fn parse(Bytes) -> Packet?
+
+pub fn precision_for(Int64) -> Int32
+
+pub fn request(Timestamp) -> Packet
+
+pub fn short_milliseconds(UInt32) -> Int64
+
+pub fn short_seconds(Int64) -> UInt32
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Decision {
+  Drop(DropReason)
+  Reply(Packet)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DropReason {
+  NotServing
+  NotClient
+  Unsynchronized
+  InvalidTime
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Leap {
+  NoWarning
+  AddSecond
+  SubtractSecond
+  Unsynchronized
+}
+
+pub struct Limiter {
+  entries : Array[(UInt32, Int64, Int32)]
+}
+pub fn Limiter::allow(Self, UInt32, Int64) -> Bool
+pub fn Limiter::new() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Measurement {
+  offset_ns : Int64
+  delay_ns : Int64
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Mode {
+  SymmetricActive
+  SymmetricPassive
+  Client
+  Server
+  Broadcast
+  Control
+  Private
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Packet {
+  leap : Leap
+  version : Int32
+  mode : Mode
+  stratum : Int32
+  poll : Int32
+  precision : Int32
+  root_delay : UInt32
+  root_dispersion : UInt32
+  reference_id : UInt32
+  reference : Timestamp
+  origin : Timestamp
+  receive : Timestamp
+  transmit : Timestamp
+}
+pub fn Packet::answers(Self, Self) -> Bool
+pub fn Packet::encode(Self) -> Bytes
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Quality {
+  leap : Leap
+  stratum : Int32
+  root_delay : UInt32
+  root_dispersion : UInt32
+  reference_id : UInt32
+  reference : Timestamp
+  precision : Int32
+  synchronized : Bool
+  updated_at_boot_ms : Int64
+  error_ns : Int64
+}
+pub fn Quality::age_ms(Self, Int64) -> Int64
+pub fn Quality::from_upstream(Packet, Measurement, UInt32, Int64) -> Self?
+pub fn Quality::serves(Self, Int64) -> Bool
+pub fn Quality::unsynchronized() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Timestamp {
+  seconds : UInt32
+  fraction : UInt32
+}
+pub fn Timestamp::from_unix_nanoseconds(Int64) -> Self?
+pub fn Timestamp::unix_nanoseconds(Self) -> Int64
+pub fn Timestamp::unix_seconds(Self) -> Int64
+
+// Type aliases
+
+// Traits

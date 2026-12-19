@@ -193,3 +193,11 @@ test "DNS uses the WAN resolver while DHCP advertises the LAN mask and router" {
     assert_false(dhcp.contains("--dhcp-option=6,203.0.113.53"))
   }
 }
+
+///|
+test "ordinary images never admit LAN time requests" {
+  let direct = wired_ports(Some("eth1"), Some("eth0"))
+  let s = @model.Settings::initial()
+  let closed = direct.rules(s)
+  assert_false(closed.contains("udp dport 123"))
+}

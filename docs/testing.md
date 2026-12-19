@@ -21,6 +21,21 @@ npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
 - The [cross build](../tools/build.mbtx) produces static ARM64 executables, a release Wasm-GC dashboard, [pre-rendered guest pages](../apps/manager/build_pages/) and `_build/kernel/initramfs.cpio`. A temporary copy of the SDK core uses the portable WebSocket handshake digest for static linking. The installed SDK stays unchanged.
 - The [packager](../tools/image.mbtx) verifies the [target packages](../platform/linux/lab.sha256) and builds both router profiles and the peer archive. Each build replaces the two independent test identities and two-day certificates. Stop guests first, then rebuild any dependent [firmware images](firmware.md). Keep the entire build directory private.
 
+## NTP correction and independent client
+
+After [building the guests](#build-the-guests), run the isolated clock test with the same pinned SDK and build directory:
+
+```sh
+moon run tools/build.mbtx -- arm64 ntp
+moon run tools/run.mbtx -- ntp
+```
+
+The [fixture](../tests/ntp/) boots the standalone observer `lepus-ntpd` and a separate `ntp-fixture` in a disposable ARM64 `virt` guest with no network adapter. The observer must probe the reference while its clock offset stays stable and UDP 123 remains available on the LAN address. The test then replaces it with the fixture, which links the slew adapter and runs the same daemon with LAN replies enabled. Distinct guest-local UDP addresses represent the upstream and LAN listener. A reference server with its own wire codec anchors time to `CLOCK_MONOTONIC_RAW`, which is unaffected by the system clock's slew. It injects a positive offset and then a negative offset. The test measures the actual realtime clock against that reference and requires convergence within 2 ms, while the daemon's own 1 ms eligibility policy remains unchanged. It waits for actual convergence rather than treating the first eligible reply as proof. Every received reply must advertise a root-distance uncertainty that covers the measured clock error, including the fixture's sampling uncertainty.
+
+A separate BusyBox 1.37.0 NTP client from the [pinned lab package](../platform/linux/lab.sha256) queries the listener in watch mode (`ntpd -w -p 10.42.0.1`). It must report a valid stratum-3 reply after each convergence. Watch mode avoids introducing a second clock writer. The fixture also independently checks origin, timestamps, reference identity, stratum and dispersion. It requires silence before synchronization and after source revocation, and confirms that a 500 ms offset neither authorizes LAN service nor steps the clock.
+
+The serial evidence is saved to `ntp-test.log` in the build directory. Require both slew results, the BusyBox responses and `NTPTEST PASS`. The `native` and `all` GitHub Actions suites run this case and retain the log. This verifies clock correction and UDP interoperability inside the guest. It does not establish cross-guest delivery, interface filtering, DHCP option 42 discovery, absolute UTC accuracy, invalid-date bootstrap or physical oscillator drift. Those remain separate acceptance criteria. The host clock is never adjusted.
+
 ## Install the BPI-R3 emulator
 
 The [release manifest](../platform/boards/bpi-r3/qemu.sha256) pins the Linux x86-64 runtime from [OpenLepus Emulator v0.3.0](https://github.com/openlepus/emulator/releases/tag/v0.3.0) and its SHA-256 digest. On Ubuntu 24.04, install curl, GNU tar, gzip, coreutils, `libatomic1`, `libfdt1`, `libglib2.0-0t64`, `libslirp0` and `zlib1g`. The `virt` tests use a separate QEMU installation.

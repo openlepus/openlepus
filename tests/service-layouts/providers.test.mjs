@@ -34,11 +34,12 @@ test("wired multi-call services serve a leased client with " + servicesProfile, 
   assert.equal(service[0].sha256, sha(readFileSync(buildPath("aarch64/layouts/providers"))));
   assert.notEqual(service[0].sha256, plan.roles.init.sha256);
   assert(!entries.some(entry => ["network","router"].includes(entry.path) || entry.path.startsWith("usr/sbin/lepus-")));
-  for (const role of ["manager", "network", "https", ...workers]) {
+  for (const role of ["manager", "network", "https", "ntp", ...workers]) {
     assert.equal(plan.roles[role].path, "/sbin/lepus");
     assert.equal(plan.roles[role].sha256, service[0].sha256);
   }
   assert.deepEqual(plan.roles.https.argv, ["/sbin/lepus", "httpd", "10.42.0.1"]);
+  assert.deepEqual(plan.roles.ntp.argv, ["/sbin/lepus", "ntpd", "--pid-file=/run/ntp.pid", "10.42.0.1", "-"]);
   for (const worker of workers) {
     assert.deepEqual(plan.roles[worker].argv.slice(0, 3),
       ["/sbin/lepus", worker + "d", "--pid-file=/run/" + worker + ".pid"]);
@@ -74,7 +75,7 @@ test("wired multi-call workers recover independently with " + servicesProfile, {
   }
   await dns();
   let before = await snapshot(device, plan);
-  for (const role of workers) {
+  for (const role of [...workers, "ntp"]) {
     const pid = before.children[role].pid;
     device.send("kill-" + role);
     await device.expect(new RegExp("^init: kill-" + role + " pid=" + pid + "$"), 10000);

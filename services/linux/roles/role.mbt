@@ -10,12 +10,16 @@ pub const DHCPD = "dhcpd"
 pub const DNSD = "dnsd"
 
 ///|
+pub const NTPD = "ntpd"
+
+///|
 #derive(Eq, Debug)
 pub(all) enum Role {
   Network
   Manager
   Dhcp
   Dns
+  Ntp
 }
 
 ///|
@@ -25,6 +29,7 @@ pub fn Role::argument(self : Role) -> String {
     Manager => "manager"
     Dhcp => DHCPD
     Dns => DNSD
+    Ntp => NTPD
   }
 }
 
@@ -62,13 +67,13 @@ pub fn Layout::spec(self : Layout, role : Role) -> Spec {
   let executable = match (self, role) {
     (Separate | SeparateInit, _) => "/sbin/lepus-" + role.argument()
     (Family | FamilyInit, Manager) => "/sbin/lepus-system"
-    (Family | FamilyInit, Network | Dhcp | Dns) => "/sbin/lepus-net"
+    (Family | FamilyInit, Network | Dhcp | Dns | Ntp) => "/sbin/lepus-net"
     (Single | SingleInit, _) => "/sbin/lepus"
   }
   // The manager and controller need the existing root-only inboxes.
   // The two fixtures share neither those privileges nor each other's UID.
   let uid = match role {
-    Network | Manager => 0
+    Network | Manager | Ntp => 0
     Dhcp => 65532
     Dns => 65533
   }

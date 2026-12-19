@@ -34,7 +34,7 @@ const builds = [
   ...Object.entries(providers).map(([services, spec]) => ({layout:"single", services, ...spec})),
 ];
 for (const {layout, archive:profile, services, workers} of builds) {
-  const roles = services ? Object.fromEntries(["network","manager",...workers].map(r => [r,"providers"])) :
+  const roles = services ? Object.fromEntries(["network","manager","ntp",...workers].map(r => [r,"providers"])) :
     controls[layout.split("-")[0]];
   const direct = layout.endsWith("-init");
   const out = buildPath("layouts", profile);
@@ -53,7 +53,7 @@ for (const {layout, archive:profile, services, workers} of builds) {
       entries.push("file " + path + " ${ROLE_ELFS}/" + name + " 0755 0 0");
       installed.add(path);
     }
-    const worker = ["dhcp","dns"].includes(role);
+    const worker = ["dhcp","dns","ntp"].includes(role);
     manifest[role] = {
       path, argv:role === "init" ? [path] : [path, daemons[role] ?? role],
       parent:role === "https" || (worker && !direct) ? "network" : role === "init" ? null : "init",
@@ -62,6 +62,7 @@ for (const {layout, archive:profile, services, workers} of builds) {
   }
   manifest.https.argv.push("10.42.0.1");
   if (services) {
+    manifest.ntp.argv.push("--pid-file=/run/ntp.pid", "10.42.0.1", "-");
     // Each enabled worker receives the wired guest's initial configuration.
     manifest.dhcp?.argv.push("--pid-file=/run/dhcp.pid", "eth0", "10.42.0.1",
       "255.255.255.0", "10.42.0.100", "10.42.0.150");

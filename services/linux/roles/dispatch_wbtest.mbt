@@ -67,7 +67,8 @@ test "one explicit role is required and neither argv nor a path can assign anoth
     for role in roles {
       let spec = layout.spec(role)
       let allowed : Array[Role] = match (layout, role) {
-        (Family | FamilyInit, Network | Dhcp | Dns) => [Network, Dhcp, Dns]
+        (Family | FamilyInit, Network | Dhcp | Dns | Ntp) =>
+          [Network, Dhcp, Dns]
         (Single | SingleInit, _) => roles
         _ => [role]
       }
@@ -82,7 +83,7 @@ test "one explicit role is required and neither argv nor a path can assign anoth
       assert_eq(
         spec.uid,
         match role {
-          Network | Manager => 0
+          Network | Manager | Ntp => 0
           Dhcp => 65532
           Dns => 65533
         },
@@ -496,4 +497,57 @@ async test "independent opens cannot claim a second owner until the previous des
   guard replacement >= 0 else { fail("takeover failed") }
   defer ignore(@linux.close_fd(replacement))
   assert_true(acquire(owner) < 0)
+}
+
+///|
+test "the clock owner is a provider worker with an explicit serve flag" {
+  let env = router_env()
+  env["OPENLEPUS_SERVICES"] = "native"
+  env["OPENLEPUS_LAN"] = "eth0"
+  let path = Single.spec(Network).executable
+  let ntp = [path, "ntpd", "--pid-file=/run/ntp.pid", "10.42.0.1", "-"]
+  let get = key => env.get(key)
+  let read = () => Some(Layout::Single)
+  let provider = args => {
+    select_entry(
+      [Network, Manager, Dhcp, Dns, Ntp],
+      args,
+      get,
+      read,
+      provider=true,
+    )
+  }
+  assert_eq(
+    provider(ntp),
+    Some((Single, Service({ ..Single.spec(Ntp), uid: 0, gid: 0, }))),
+  )
+  assert_eq(
+    provider([path, "ntpd", "--pid-file=/run/ntp.pid", "10.42.0.1", "lan"]),
+    None,
+  )
+  // The fixture allowlist never admits the clock owner.
+  assert_eq(dispatch(Single, [Network, Manager, Dhcp, Dns], ntp, get), None)
+  for
+    (i, value) in [
+      (1, "dnsd"),
+      (2, "--pid-file=/run/dns.pid"),
+      (3, "10.42.0.256"),
+      (3, "10.42.0.01"),
+      (4, "serve"),
+      (4, ""),
+    ] {
+    let invalid = ntp.copy()
+    invalid[i] = value
+    assert_eq(provider(invalid), None)
+  }
+  assert_eq(provider(ntp + ["extra"]), None)
+  assert_true(
+    parent_matches(
+      Single,
+      Service(Single.spec(Ntp)),
+      41,
+      path + "\u0000network\u0000",
+    ),
+  )
+  assert_false(parent_matches(Single, Service(Single.spec(Ntp)), 1, ""))
 }

@@ -161,7 +161,7 @@ Give a new task only the prerequisites it needs. Keep optional work and external
 
 ## Clock synchronization and time service
 
-The [clock assessment and design](time.md) separates the future upstream synchronization owner from optional LAN `ntpd`. Current images have no configured upstream NTP client or published time-quality state. A wall-clock reading or a browser timestamp cannot establish synchronization.
+The [clock assessment and design](time.md) defines the upstream synchronization and LAN service boundary. The experimental Linux `ntpd` worker probes WAN DHCP sources in observation mode. Only the isolated ARM64 test links the clock adjustment adapter and enables LAN replies. Management publication and the full L2 quality contract remain pending.
 
 Preserve boot-time lease and trial deadlines and keep first wired access independent of accurate UTC. Before enabling clock adjustment, qualify the pinned Async timer behavior during forward and backward clock changes. The upstream owner will publish typed time quality independently of the manager. LAN `ntpd` will consume that state through a Sans-I/O core and a Linux adapter, as a separate process in the multi-call binary. L2 in the Roadmap owns the prerequisite clock work and L2.1 owns LAN service.
 

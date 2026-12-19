@@ -50,6 +50,8 @@ fn wired_worker(
       uplink == wan &&
       ipv4_argument(address) &&
       (source == "lease" || ipv4_argument(source))
+    (Ntp, _, [_, _, "--pid-file=/run/ntp.pid", address, serve]) =>
+      ipv4_argument(address) && serve == "-"
     _ => false
   }
 }
@@ -97,7 +99,7 @@ fn select_entry(
     }
     role
   }
-  let worker = provider && role is (Dhcp | Dns)
+  let worker = provider && role is (Dhcp | Dns | Ntp)
   if worker {
     guard wired_worker(role, profile, args, get) else { return None }
   } else if args.length() != 2 {
@@ -129,8 +131,9 @@ fn parent_matches(
   let network = layout.spec(Network)
   match entry {
     Service({ role: Network | Manager, .. }) => parent == 1
-    Service({ role: Dhcp | Dns, .. }) if layout.direct_workers() => parent == 1
-    Service({ role: Dhcp | Dns, .. }) =>
+    Service({ role: Dhcp | Dns | Ntp, .. }) if layout.direct_workers() =>
+      parent == 1
+    Service({ role: Dhcp | Dns | Ntp, .. }) =>
       parent > 1 &&
       command ==
       network.executable + "\u0000" + network.role.argument() + "\u0000"
@@ -152,7 +155,7 @@ fn admit(layout : Layout, entry : Entry, provider~ : Bool) -> Bool {
     Service(spec) => {
       let owner = match spec.role {
         Network | Manager => "/init"
-        Dhcp | Dns =>
+        Dhcp | Dns | Ntp =>
           if layout.direct_workers() {
             "/init"
           } else {
@@ -190,8 +193,9 @@ fn admit(layout : Layout, entry : Entry, provider~ : Bool) -> Bool {
       // It is close-on-exec, including for udhcpc and all child services.
       match spec.role {
         Network | Manager => parent_pid() == 1
-        Dhcp | Dns if provider => follow_controller(parent)
+        Dhcp | Dns | Ntp if provider => follow_controller(parent)
         Dhcp | Dns => restrict_worker(spec.uid, spec.gid, parent)
+        Ntp => false
       }
     }
   }

@@ -10,6 +10,7 @@ async fn main {
         Network => @supervisor.run(spec)
         Manager => @worker.run()
         Dhcp | Dns => @fixture.run(spec)
+        Ntp => fail("clock owner requires the provider image")
       }
   }
 }

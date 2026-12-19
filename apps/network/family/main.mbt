@@ -6,7 +6,7 @@ async fn main {
       match spec.role {
         Network => @supervisor.run(spec)
         Dhcp | Dns => @fixture.run(spec)
-        Manager => fail("network family required")
+        Manager | Ntp => fail("network family required")
       }
   }
 }

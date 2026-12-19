@@ -1,0 +1,13 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/daemons/ntpd"
+
+// Values
+pub async fn run(Array[String], fixture_slew? : (Int64) -> Unit raise) -> Unit
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

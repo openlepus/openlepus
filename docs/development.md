@@ -156,10 +156,10 @@ For a host task with several steps, use a standalone `.mbtx` script and [Moonsh 
 
 | Task | Script | Operations |
 | --- | --- | --- |
-| Prepare dependencies and build ARM64 programs | [build.mbtx](../tools/build.mbtx) | `root`, `fetch`, `qemu`, `qemu bpi-r3`, `kernel`, `kernel bpi-r3`, `arm64`, `arm64 device`, `arm64 layouts`, `arm64 probe`, `board-check` |
+| Prepare dependencies and build ARM64 programs | [build.mbtx](../tools/build.mbtx) | `root`, `fetch`, `qemu`, `qemu bpi-r3`, `kernel`, `kernel bpi-r3`, `arm64`, `arm64 device`, `arm64 layouts`, `arm64 probe`, `arm64 ntp`, `board-check` |
 | Build and test firmware | [firmware.mbtx](../tools/firmware.mbtx) | `loader`, `rescue`, `payload`, `http`, `dns` |
 | Prepare disposable guests and updates | [image.mbtx](../tools/image.mbtx) | `device`, `bpi-r3`, `lab`, `factory`, `update`, `identity`, `provision`, `sign` |
-| Run guests and tests | [run.mbtx](../tools/run.mbtx) | `demo`, `guest`, `wired`, `test`, `probe`, [`coverage`](#moonbit-coverage) |
+| Run guests and tests | [run.mbtx](../tools/run.mbtx) | `demo`, `guest`, `wired`, `test`, `probe`, [`ntp`](testing.md#ntp-correction-and-independent-client), [`coverage`](#moonbit-coverage) |
 | Exercise LepusFS | [lepusfs.mbtx](../tools/lepusfs.mbtx) | `pack`, [`disk`](testing.md#lepusfs-disk-and-root-boot) |
 
 Pass `--help` after `--` to see the subcommands. Select the same SDK in `MOON_HOME` and `PATH` for `build.mbtx -- arm64`. The [compiler driver](../tools/driver.mbtx) runs as a native executable.

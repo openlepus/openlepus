@@ -11,9 +11,11 @@ pub fn process_id() -> Int32
 // Types and methods
 pub(all) enum Clock {
   Monotonic
+  Realtime
   BootTime
 }
 pub fn Clock::milliseconds(Self) -> Int64 raise
+pub fn Clock::nanoseconds(Self) -> Int64 raise
 
 pub(all) enum FileSystem {
   Devtmpfs

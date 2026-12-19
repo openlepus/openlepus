@@ -7,6 +7,7 @@ priv enum Daemon {
   Dhcpd(@service.Subnet)
   RadioDhcp
   Httpd
+  Ntpd
   Radio(program~ : String, pid_file~ : String, config_arg~ : String)
 }
 
@@ -18,6 +19,7 @@ fn Daemon::pidfile(self : Daemon) -> String {
     LanDhcp | Dhcpd(Lan) => "/run/dhcp.pid"
     RadioDhcp | Dhcpd(Radio) => "/run/wlan-dhcp.pid"
     Httpd => "/run/https.pid"
+    Ntpd => "/run/ntp.pid"
     Radio(pid_file~, ..) => pid_file
   }
 }
@@ -32,7 +34,7 @@ fn shared_workers() -> Bool {
 fn Daemon::program(self : Daemon) -> String raise {
   match self {
     LanDns | RadioDns | LanDhcp | RadioDhcp => "dnsmasq"
-    Dhcpd(_) | Dnsd(_) =>
+    Dhcpd(_) | Dnsd(_) | Ntpd =>
       if shared_workers() {
         "lepus"
       } else {
@@ -56,6 +58,7 @@ async fn Daemon::start_foreground(
   let (ready, channel) = match self {
     Httpd => (b"https ready\n", false)
     Dhcpd(_) => (b"1", false)
+    Ntpd => (b"1", false)
     Dnsd(_) => (b"1", true)
     _ => fail("expected a foreground daemon")
   }
@@ -105,6 +108,7 @@ fn Daemon::native_role(self : Daemon) -> String {
   match self {
     Dhcpd(_) => @roles.DHCPD
     Dnsd(_) => @roles.DNSD
+    Ntpd => @roles.NTPD
     _ => ""
   }
 }
@@ -187,6 +191,13 @@ async fn Daemon::matches(self : Daemon, pid : String) -> Bool {
         @fs.read_text(proc + "/cmdline"),
         shared=shared_workers(),
       )
+    Ntpd =>
+      ntp_command(
+        self.entry(shared=shared_workers()).0,
+        @fs.realpath(proc + "/exe"),
+        @fs.read_text(proc + "/cmdline"),
+        shared=shared_workers(),
+      )
     LanDns | RadioDns | LanDhcp | RadioDhcp =>
       @fs.read_text(proc + "/cmdline")
       .split("\u0000")
@@ -213,6 +224,27 @@ fn httpd_command(expected : String, exe : String, command : String) -> Bool {
   role == @roles.HTTPD[:] &&
   path == expected[:] &&
   !address.is_empty()
+}
+
+///|
+/// The clock owner shares the service executable. Its command carries the
+/// active LAN address and an explicit serve flag, never a wildcard.
+fn ntp_command(
+  expected : String,
+  exe : String,
+  command : String,
+  shared~ : Bool,
+) -> Bool {
+  let args = command.split("\u0000").to_array()
+  guard args.length() == (if shared { 6 } else { 5 }) else { return false }
+  let worker_args = if shared { args[2:] } else { args[1:] }
+  exe == expected &&
+  args[0] == expected[:] &&
+  (!shared || args[1] == @roles.NTPD[:]) &&
+  worker_args is [pidfile, address, serve, ""] &&
+  pidfile == "--pid-file=/run/ntp.pid" &&
+  !address.is_empty() &&
+  serve == "-"
 }
 
 ///|

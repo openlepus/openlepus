@@ -5,6 +5,7 @@ import {
   "openlepus/network",
   "openlepus/daemons/dhcpd",
   "openlepus/daemons/dnsd",
+  "openlepus/daemons/ntpd",
   "openlepus/services/linux/roles",
 }
 

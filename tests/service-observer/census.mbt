@@ -1,6 +1,6 @@
 ///|
 let names : ReadOnlyArray[String] = [
-  "init", "network", "manager", "dhcp", "dns", "https",
+  "init", "network", "manager", "dhcp", "dns", "https", "ntp",
 ]
 
 ///|
@@ -23,6 +23,7 @@ fn layout(name : String, plan : Profile, lan : String, wan : String) -> Layout? 
       "https" => "manager"
       "dhcp" => "dhcpd"
       "dns" => "dnsd"
+      "ntp" => "ntpd"
       _ => role
     }
     if r == "init" {
@@ -65,6 +66,8 @@ fn Layout::identify(
     [_, "network"] => NETWORK
     [_, "manager"] => MANAGER
     [_, "httpd", "10.42.0.1"] => HTTPS
+    [_, "ntpd", "--pid-file=/run/ntp.pid", "10.42.0.1", "-"] if self.profile
+      is (Dhcp | Dns | Native) => NTP
     [_, "dhcpd"] if self.profile is (Fixtures | Direct) => DHCP
     [_, "dnsd"] if self.profile is (Fixtures | Direct) => DNS
     [_, "dhcpd", "--pid-file=/run/dhcp.pid", lan, ip, mask, first, last] if self.profile
@@ -256,6 +259,12 @@ fn Layout::census(self : Layout, disabled : Bool) -> Sample raise {
   }
   let dhcp = @proc.pidfile("/run/dhcp.pid")
   let dns = @proc.pidfile("/run/dns.pid")
+  if self.profile is (Dhcp | Dns | Native) {
+    guard tasks.get(NTP) is Some(ntp) &&
+      ntp.pid == @proc.pidfile("/run/ntp.pid") else {
+      raise Retry
+    }
+  }
   if self.profile is (Fixtures | Direct) {
     guard dhcp == 0 && dns > 1 && dns == dnsmasq else { raise Retry }
   } else {
@@ -270,7 +279,8 @@ fn Layout::census(self : Layout, disabled : Bool) -> Sample raise {
   }
   for r in 0..<names.length() {
     if (r == DHCP && (disabled || self.profile == Dns)) ||
-      (r == DNS && self.profile == Dhcp) {
+      (r == DNS && self.profile == Dhcp) ||
+      (r == NTP && self.profile is (Fixtures | Direct)) {
       continue
     }
     let parent = if r == 0 {
