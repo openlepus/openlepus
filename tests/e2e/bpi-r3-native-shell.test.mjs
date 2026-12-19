@@ -57,5 +57,11 @@ test("native UART login enters the shared ELF and requires fresh authentication 
   await vm.expect(/init: serial rescue pid=\d+/, 15000);
   await login(password);
   await vm.expect(/lepus> /, 10000);
+  // A fresh authenticated session must not inherit the previous command.
+  vm.send("\x1b[A");
+  await vm.expect(/\r?\n\r\x1b\[Klepus> /, 5000);
+  vm.send("uptime");
+  await vm.expect(/Uptime: \d+ s/, 10000);
+  await vm.expect(/\r?\n\r\x1b\[Klepus> /, 10000);
   vm.send("exit");
 });
