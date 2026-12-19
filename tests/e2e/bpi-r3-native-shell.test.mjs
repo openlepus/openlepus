@@ -77,6 +77,9 @@ test("native UART login enters the shared ELF and requires fresh authentication 
   await vm.expect(/init: serial rescue pid=\d+/, 15000);
   await login(rejectedPassword);
   const [, rejectedAgain] = await vm.expect(/^([\s\S]*?)Login incorrect/, 10000);
+  if (rejectedAgain.includes(rejectedPassword)) {
+    t.diagnostic("UART after password prompt: " + rejectedAgain.replaceAll(rejectedPassword, "<test-password>"));
+  }
   assert(!rejectedAgain.includes(rejectedPassword), "password must stay hidden after logout");
   await vm.expect(/login: /, 10000);
   vm.send("root");
@@ -114,7 +117,7 @@ async function writeOverlay(disk, archive, overlay) {
     const old = Buffer.alloc(64);
     assert.equal((await card.read(old, 0, 64, offset)).bytesRead, 64);
     assert.equal(old.readUInt32BE(0), 0x27051956);
-    assert(compressed.length <= old.readUInt32BE(12), "fixture exceeds the existing U-Boot read");
+    assert(compressed.length <= 128 * 1024 * 1024 - 64, "fixture exceeds the ramdisk region");
     const crc = data => {
       let value = 0xffffffff;
       for (const byte of data) {
@@ -129,6 +132,27 @@ async function writeOverlay(disk, archive, overlay) {
     header.writeUInt32BE(crc(compressed), 24);
     Buffer.from([5,22,3,1]).copy(header, 28);
     header.writeUInt32BE(crc(header), 4);
+    // The test archive may be larger than the original. Update both redundant
+    // U-Boot environments in this private card to read its complete payload.
+    const sectors = Math.ceil((header.length + compressed.length) / 512).toString(16);
+    for (const envOffset of [0x400000, 0x440000]) {
+      const env = Buffer.alloc(0x40000);
+      assert.equal((await card.read(env, 0, env.length, envOffset)).bytesRead, env.length);
+      assert.equal(env.readUInt32LE(0), crc(env.subarray(5)));
+      const end = env.indexOf(0, 5);
+      const command = env.subarray(5, end).toString("ascii");
+      const changed = command.replace(/mmc read 0x50000000 0x40000 0x[0-9a-f]+/,
+        `mmc read 0x50000000 0x40000 0x${sectors}`);
+      assert.notEqual(changed, command, "expected ramdisk read command");
+      let last = env.length - 1;
+      while (last >= end && env[last] === 0) last--;
+      const entries = Buffer.concat([Buffer.from(changed), env.subarray(end, last + 1), Buffer.alloc(2)]);
+      assert(entries.length <= env.length - 5);
+      env.fill(0, 5);
+      entries.copy(env, 5);
+      env.writeUInt32LE(crc(env.subarray(5)), 0);
+      await card.write(env, 0, env.length, envOffset);
+    }
     await card.write(header, 0, header.length, offset);
     await card.write(compressed, 0, compressed.length, offset + 64);
   } finally { await card.close(); }
