@@ -166,9 +166,10 @@ For a host task with several steps, use a standalone `.mbtx` script and [Moonsh 
 The command registry reads `#custom.command` attributes from public functions.
 It checks names, package ownership and image profiles, then emits deterministic
 dispatch code, imports, help data and hard-link records. The native maintenance
-image currently uses its `archive` output to install `/bin/lsh`; runtime dispatch
-still uses the existing shell and service admission paths. Other command and
-service entries are migrated separately.
+image uses its `archive` output to install `/bin/lsh` and diagnostic command
+hard links. Runtime dispatch uses the generated maintenance catalog for these
+commands. Service entries retain their existing admission paths and are migrated
+separately.
 
 A command declaration supplies its name, `bin` or `sbin` directory, `command`
 or `service` kind, summary and enabled image profiles. An optional `login=true`
@@ -179,8 +180,8 @@ its other exit codes. Errors and cancellation propagate to the caller. Generated
 dispatch returns `None` for an unknown name and returns 64 when the caller's
 service admission check rejects a role, matching the existing service entry. The
 production caller must still implement and test that check; generated code does
-not authenticate a process. The [shell command](../services/shell/command.mbt)
-is the first declaration.
+not authenticate a process. See the [shell command](../services/shell/command.mbt)
+and [diagnostic adapters](../services/diagnostics/command.mbt) for declarations.
 
 ```sh
 moon run tools/command-registry.mbtx --target native -- archive maintenance apps services

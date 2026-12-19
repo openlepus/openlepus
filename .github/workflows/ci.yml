@@ -70,6 +70,7 @@ jobs:
           for test in tests/{e2e,service-layouts,service-bench}/*.mjs; do
             node --check "$test"
           done
+          clang --target=aarch64-linux-musl -Wall -Wextra -Werror -fsyntax-only tests/e2e/diagnostic-entry-guest.c
           node --test tests/e2e/{tools,image-tools,forwarding-trace,forwarding-summary,https-trace,tcp-summary,trace-steps}.test.mjs
           node --test tests/service-bench/{profiles,client-stream}.test.mjs
       - name: Check formatting and package interfaces
@@ -115,7 +116,7 @@ jobs:
         run: |
           moon build apps/manager apps/manager/fixture apps/init/{lab,device} apps/network/{lab,device,dhcpd,dnsd,dnsfixture} apps/manager/guest apps/dashboard --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
           moon build apps/init/roles apps/network/{controller,dhcp,dns,family,single,providers,providers_production} apps/manager/system --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
-          node --test tests/e2e/production-entry.test.mjs
+          node --test tests/e2e/{production-entry,maintenance-entry}.test.mjs
           moon run apps/manager/build_pages --target-dir "$OPENLEPUS_BUILD_DIR"
       - name: Verify DNS forwarding between isolated loopback peers
         run: |

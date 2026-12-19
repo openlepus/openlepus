@@ -6,10 +6,7 @@ async fn main {
     @shell.handoff_login()
     return
   }
-  // Only the shell entry uses the maintenance catalog until the other
-  // commands and their admission rules have migrated.
-  if @shell.requested(@env.args(), @env.get_env_var) &&
-    command_invocation(@env.args(), @env.get_env_var)
+  if command_invocation(@env.args(), @env.get_env_var)
     is Some((selector, arguments)) {
     // Service aliases are denied here until their identity, parent, privilege
     // and role-lock admission has migrated to the generated entry point.

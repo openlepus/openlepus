@@ -6,23 +6,57 @@ import {
 }
 
 // Values
+pub async fn cat_command(Array[String]) -> Int32
+
 pub async fn collect_processes() -> Array[ProcessObservation]
+
+pub async fn df_command(Array[String]) -> Int32
 
 pub fn diagnostic_path(String) -> Bool
 
+pub async fn dmesg_command(Array[String]) -> Int32
+
 pub fn filesystem_space(String) -> FilesystemSpace raise
+
+pub async fn free_command(Array[String]) -> Int32
+
+pub async fn help_command(Array[String]) -> Int32
+
+pub async fn ip_command(Array[String]) -> Int32
 
 pub fn last_lines(String, Int32) -> String
 
 pub async fn listening_sockets() -> SocketSnapshot
 
+pub async fn logs_command(Array[String]) -> Int32
+
+pub async fn ls_command(Array[String]) -> Int32
+
+pub async fn nslookup_command(Array[String]) -> Int32
+
 pub fn parse_process(String) -> ProcessReading?
 
+pub async fn ping_command(Array[String]) -> Int32
+
 pub fn process_role(String, String) -> String?
+
+pub async fn ps_command(Array[String]) -> Int32
 
 pub async fn run(Diagnostic) -> Unit
 
 pub fn select(Array[String], (String) -> String?) -> Diagnostic?
+
+pub async fn service_command(Array[String]) -> Int32
+
+pub async fn ss_command(Array[String]) -> Int32
+
+pub async fn status_command(Array[String]) -> Int32
+
+pub async fn tail_command(Array[String]) -> Int32
+
+pub async fn uptime_command(Array[String]) -> Int32
+
+pub async fn version_command(Array[String]) -> Int32
 
 // Errors
 pub suberror DiagnosticError {

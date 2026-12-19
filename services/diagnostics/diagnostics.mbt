@@ -97,7 +97,7 @@ pub async fn run(command : Diagnostic) -> Unit {
   match command {
     Help =>
       println(
-        "Usage: lepus help|status|uptime|free|ps|version|dmesg|df [path]|ls [/proc]|cat path|tail path|service status|logs|ss|ip|ping|nslookup",
+        "Commands: help, status, uptime, free, ps, version, dmesg, df [path], ls [/proc], cat path, tail path, service status, logs, ss, ip, ping, nslookup",
       )
     Processes => processes()
     Version => println("OpenLepus development (services 0.1.0)")

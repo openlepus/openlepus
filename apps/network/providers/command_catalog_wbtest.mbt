@@ -11,6 +11,13 @@ async test "generated shell entries respect the selected profile" {
     Some(2),
   )
   assert_eq(@maintenance.dispatch("unknown", [], (_, _) => false), None)
+  assert_eq(@production.dispatch("uptime", [], (_, _) => false), None)
+  assert_eq(@maintenance.dispatch("uptime", [], (_, _) => false), Some(0))
+  assert_eq(
+    @maintenance.dispatch("cat", ["/etc/shadow"], (_, _) => false),
+    Some(2),
+  )
+  assert_eq(@maintenance.dispatch("ip", ["write"], (_, _) => false), Some(2))
 }
 
 ///|
