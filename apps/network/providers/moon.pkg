@@ -12,6 +12,11 @@ import {
   "openlepus/services/linux/roles",
 }
 
+import {
+  "openlepus/network/command_catalog/maintenance",
+  "openlepus/network/command_catalog/production",
+} for "wbtest"
+
 pkgtype(kind: "executable")
 
 supported_targets = "llvm"
