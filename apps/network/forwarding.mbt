@@ -51,11 +51,7 @@ fn lab_radio_rules(wan : String) -> RadioRules raise {
 }
 
 ///|
-fn Wired::rules(
-  self : Wired,
-  s : @model.Settings,
-  ntp_lan~ : Bool = false,
-) -> String raise {
+fn Wired::rules(self : Wired, s : @model.Settings) -> String raise {
   let { wan, lan, fixture, .. } = self
   let radio : RadioRules = match fixture {
     Some(lab) if lab.wireless_subnet is Some(_) => (lab.radio_rules)(wan)
@@ -72,13 +68,6 @@ fn Wired::rules(
   } else {
     "iifname \"" + lan + "\" tcp dport 80 reject"
   }
-  // The LAN time listener is only reachable when the image opts in. WAN
-  // input stays dropped; the rule is scoped to the active LAN address.
-  let ntp = if ntp_lan {
-    "iifname \"" + lan + "\" ip daddr " + s.lan + " udp dport 123 accept"
-  } else {
-    ""
-  }
   // A single nft transaction replaces only this controller's table.
   // "destroy" also accepts a missing table during initial activation.
   let rules =
@@ -91,7 +80,6 @@ fn Wired::rules(
     $|  \{renewal}
     $|  iifname "\{lan}" udp dport 67 accept
     $|  iifname "\{lan}" ip daddr \{s.lan} udp dport 53 accept
-    $|  \{ntp}
     $|  \{radio.input}
     $|  iifname "\{lan}" ip protocol icmp accept
     $|  iifname "\{lan}" ip daddr \{s.lan} tcp dport { 53, 443 } accept
@@ -114,8 +102,7 @@ fn Wired::rules(
 
 ///|
 async fn Wired::install_policy(self : Wired, s : @model.Settings) -> Unit {
-  let ntp_lan = @fs.exists("/etc/ntp-lan")
-  @fs.write_text("/rules", self.rules(s, ntp_lan~))
+  @fs.write_text("/rules", self.rules(s))
   @process.run("/usr/sbin/nft", ["-f", "/rules"], accepted_exit_code=c => c == 0)
   |> ignore
 }

@@ -1,7 +1,6 @@
 ///|
-/// The controller supplies the active LAN address. The service profile does
-/// not gate the clock owner: it may run on every wired image, but the LAN
-/// listener is only opened when the controller passes "lan".
+/// The controller starts an observer. Only the isolated fixture supplies
+/// the clock writer required to accept the LAN flag.
 priv struct Config {
   pidfile : String
   listen : @socket.Addr

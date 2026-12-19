@@ -6,7 +6,7 @@ async fn serve(server : @socket.UdpServer) -> Unit {
   let limiter = @ntp.Limiter::new()
   for ;; {
     let (packet, peer) = server.recv(max_len=68)
-    let received_ns = @linux.realtime_nanoseconds()
+    let received_ns = @linux.Realtime.nanoseconds()
     // A retired source must not authorize a reply while the poller sleeps.
     guard read_sources() == active_sources.val else {
       clock_state.val = @ntp.Quality::unsynchronized()
@@ -17,7 +17,7 @@ async fn serve(server : @socket.UdpServer) -> Unit {
       continue
     }
     guard @ntp.parse(packet) is Some(asked) else { continue }
-    let transmit_ns = @linux.realtime_nanoseconds()
+    let transmit_ns = @linux.Realtime.nanoseconds()
     guard @ntp.Timestamp::from_unix_nanoseconds(received_ns) is Some(received) &&
       @ntp.Timestamp::from_unix_nanoseconds(transmit_ns) is Some(transmit) else {
       continue

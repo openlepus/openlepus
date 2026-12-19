@@ -669,6 +669,7 @@ fn ntp_fixture() -> Plan {
         #|dir /usr/sbin 0755 0 0
         #|file /init ${NTP_BUILD}/aarch64/ntp/ntp-test 0755 0 0
         #|file /usr/sbin/lepus-ntpd ${NTP_BUILD}/aarch64/lepus-ntpd 0755 0 0
+        #|file /usr/sbin/ntp-fixture ${NTP_BUILD}/aarch64/ntp-fixture 0755 0 0
         #|file /bin/busybox ${NTP_BUILD}/lab/bin/busybox 0755 0 0
         #|file /lib/ld-musl-aarch64.so.1 ${NTP_BUILD}/lab/lib/ld-musl-aarch64.so.1 0755 0 0
         #|slink /lib/libc.musl-aarch64.so.1 ld-musl-aarch64.so.1 0777 0 0

@@ -51,7 +51,7 @@ fn wired_worker(
       ipv4_argument(address) &&
       (source == "lease" || ipv4_argument(source))
     (Ntp, _, [_, _, "--pid-file=/run/ntp.pid", address, serve]) =>
-      ipv4_argument(address) && serve is ("lan" | "-")
+      ipv4_argument(address) && serve == "-"
     _ => false
   }
 }

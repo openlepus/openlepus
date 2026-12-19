@@ -23,7 +23,7 @@ async fn probe(source : String, boot_ms : Int64) -> Sample? {
   let target = @socket.Addr(ip, 123)
   let socket = @socket.UdpClient(target)
   defer socket.close()
-  let sent_ns = @linux.realtime_nanoseconds()
+  let sent_ns = @linux.Realtime.nanoseconds()
   guard @ntp.Timestamp::from_unix_nanoseconds(sent_ns) is Some(sent) else {
     return None
   }
@@ -34,7 +34,7 @@ async fn probe(source : String, boot_ms : Int64) -> Sample? {
     Some(value) => value
     None => return None
   }
-  let received_ns = @linux.realtime_nanoseconds()
+  let received_ns = @linux.Realtime.nanoseconds()
   guard @ntp.Timestamp::from_unix_nanoseconds(received_ns) is Some(received) else {
     return None
   }
@@ -76,11 +76,11 @@ fn better(candidate : Sample?, best : Sample?) -> Sample? {
 /// No runtime step is allowed until the pinned Async timers are qualified.
 /// Only an already small residual authorizes LAN service. Slewing is not
 /// evidence of convergence: the next exchange measures the remaining error.
-fn adjust(sample : Sample) -> Bool raise {
+fn adjust(sample : Sample, write : (Int64) -> Unit raise) -> Bool raise {
   let offset = sample.offset_ns
   let (slew, eligible) = correction(offset)
   if slew {
-    @linux.slew_microseconds(offset / 1000L)
+    write(offset / 1000L)
   }
   eligible
 }

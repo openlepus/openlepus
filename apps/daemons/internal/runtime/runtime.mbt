@@ -41,7 +41,7 @@ pub async fn require_provider(role : @service.Role) -> Unit {
 
 ///|
 /// The clock owner is independent of the LAN service profile. It still runs
-/// only on the isolated router, never in a recovery slot or a lab fixture.
+/// only with the router role and outside recovery slots.
 pub async fn require_clock_owner() -> Unit {
   guard @router.is_router() &&
     @env.get_env_var("OPENLEPUS_SLOT") is None &&

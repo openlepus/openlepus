@@ -174,9 +174,34 @@ async fn run() -> Unit {
   defer upstream.close()
   @async.with_task_group(group => {
     group.spawn_bg(no_wait=true, () => reference.serve(upstream))
-    let worker = @process.spawn(
+    publish(0, true)
+    let observer = @process.spawn(
       group,
       "/usr/sbin/lepus-ntpd",
+      ["--pid-file=/run/ntp.pid", "10.42.0.1", "-"],
+      stdout=Collect,
+      no_wait=true,
+      cancel_handler=@process.hard_cancel(),
+    )
+    defer observer.stdout.close()
+    assert_eq(observer.stdout.read_exactly(1), b"1")
+    @async.with_timeout(5000, () => {
+      while reference.requests == 0 {
+        @async.sleep(100)
+      }
+    })
+    let baseline = reference.residual()
+    @async.sleep(4000)
+    assert_true((reference.residual() - baseline).abs() < 1000000L)
+    let port = @socket.UdpServer(@socket.Addr(@socket.IpAddr("10.42.0.1"), 123))
+    port.close()
+    observer.cancel()
+    ignore(observer.wait())
+    publish(0, false)
+    println("NTPTEST ordinary worker probes without slewing or binding UDP 123")
+    let worker = @process.spawn(
+      group,
+      "/usr/sbin/ntp-fixture",
       ["--pid-file=/run/ntp.pid", "10.42.0.1", "lan"],
       stdout=Collect,
       no_wait=true,

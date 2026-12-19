@@ -104,6 +104,7 @@ fn dispersion_at(self : Quality, now_boot_ms : Int64) -> UInt32 {
 /// that is not unsynchronized, a bounded age and bounded dispersion.
 pub fn Quality::serves(self : Quality, now_boot_ms : Int64) -> Bool {
   guard self.synchronized &&
+    now_boot_ms >= self.updated_at_boot_ms &&
     self.leap != Unsynchronized &&
     self.stratum is (1..<=15) else {
     return false

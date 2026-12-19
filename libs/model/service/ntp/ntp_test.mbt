@@ -116,6 +116,7 @@ test "a synchronized clock answers with derived fields" {
   ).unwrap()
   assert_eq(quality.stratum, 3)
   assert_true(quality.serves(2000L))
+  assert_false(quality.serves(999L))
   match @ntp.answer(asked, quality, at(21L), at(22L), 2000L, serving=true) {
     @ntp.Reply(packet) => {
       assert_eq(packet.mode, @ntp.Server)

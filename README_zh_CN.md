@@ -53,7 +53,7 @@ OpenLepus 内置 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两个�
 - **控制面**　PID 1 分别监督 Web 管理服务和网络控制器。网络控制器应用网络配置，并在有线局域网上启动 HTTPS 进程。该进程验证身份后，通过回环地址将请求转发给管理服务。
 - **网络服务层**　DHCPv4 服务器在重启后恢复已保存的租约。即使上游不可用，DNS 转发器也能根据租约解析本地域名。WAN 侧的 DHCP 客户端由独立的 BusyBox `udhcpc` 提供。
 
-[独立有线镜像](docs/testing.md#standalone-wired-image)和 [BPI-R3 模拟镜像](docs/testing.md#boot-from-a-virtual-microsd-card)将这六个角色[打包成五个可执行文件](docs/service-management.md#current-images)。管理服务和 HTTPS 进程共用 `/router`。两种镜像首次启动时就会运行 OpenLepus 的 DHCPv4 服务器和 DNS 转发器，不会回退到 dnsmasq。[实验性时钟服务](docs/time.md#first-implementation-linux-only)使用 WAN DHCP 提供的时间源。LAN 授时默认关闭，冷启动日期无效时仍保持未同步。[对照实验](docs/service-providers.md)保留 dnsmasq 作为参考。
+[独立有线镜像](docs/testing.md#standalone-wired-image)和 [BPI-R3 模拟镜像](docs/testing.md#boot-from-a-virtual-microsd-card)将这六个角色[打包成五个可执行文件](docs/service-management.md#current-images)。管理服务和 HTTPS 进程共用 `/router`。两种镜像首次启动时就会运行 OpenLepus 的 DHCPv4 服务器和 DNS 转发器，不会回退到 dnsmasq。[实验性 NTP 进程](docs/time.md#first-implementation-linux-only)仅探测 WAN DHCP 提供的时间源，不调整系统时钟，也不向局域网授时。[对照实验](docs/service-providers.md)保留 dnsmasq 作为参考。
 
 ### Web Rescue
 

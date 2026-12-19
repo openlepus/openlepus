@@ -606,7 +606,11 @@ fn arm64(
       return setup +
         test_program(cc, tc, "lepusfs", "init", build_dir + "/lepusfs-disk")
     Fixture => [("manager/fixture", "fixture", "router")]
-    Ntp => [("network/ntpd", "ntpd", "lepus-ntpd")]
+    Ntp =>
+      [
+        ("network/ntpd", "ntpd", "lepus-ntpd"),
+        ("network/ntp_fixture", "ntp_fixture", "ntp-fixture"),
+      ]
     Guest | Device => {
       let wired = [
         ("init/device", "device", "device-init"),
@@ -1296,13 +1300,13 @@ async test "the layout observer and compiler share setup and have separate prere
 }
 
 ///|
-async test "NTP guest builds the real worker and an independent fixture without dashboard dependencies" {
+async test "NTP guest builds the isolated worker and an independent fixture without dashboard dependencies" {
   let view = arm64(Ntp).inspect()
   assert_true(
     view.find("Strip ntp-test")[0].requires(view.find("Compile ntp-test")[0]),
   )
   assert_true(
-    view.find("Strip lepus-ntpd")[0].requires(view.find("Cross compile")[0]),
+    view.find("Strip ntp-fixture")[0].requires(view.find("Cross compile")[0]),
   )
   assert_true(
     view.find("Compile ntp-test")[0].requires(

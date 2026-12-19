@@ -34,7 +34,7 @@ async fn collect(
 ///|
 /// Configuration is checked every 200 ms even between upstream polls. LAN
 /// replies independently validate the publication before using its quality.
-async fn poll() -> Unit {
+async fn poll(fixture_slew : ((Int64) -> Unit raise)?) -> Unit {
   let mut next_poll = 0L
   for ;; {
     let current = read_sources()
@@ -51,7 +51,7 @@ async fn poll() -> Unit {
         probe,
         sample => {
           clock_state.val = @ntp.Quality::unsynchronized()
-          if adjust(sample) {
+          if fixture_slew is Some(write) && adjust(sample, write) {
             clock_state.val = sample.quality
           }
         },
@@ -69,13 +69,19 @@ async fn poll() -> Unit {
 ///|
 /// Bind before announcing readiness. The controller consumes the readiness
 /// byte once; the role lock and PID file identify this instance for repair.
-pub async fn run(args : Array[String]) -> Unit {
+pub async fn run(
+  args : Array[String],
+  fixture_slew? : (Int64) -> Unit raise,
+) -> Unit {
   @runtime.require_clock_owner()
   let plan = config(
     args,
     @env.get_env_var("OPENLEPUS_LAN"),
     @env.get_env_var("OPENLEPUS_WAN"),
   )
+  guard plan.serve == (fixture_slew is Some(_)) else {
+    fail("NTP service requires the isolated fixture")
+  }
   let lock = @runtime.claim(plan.pidfile + ".lock", owner="NTP worker")
   defer lock.close()
   let server = if plan.serve {
@@ -90,6 +96,6 @@ pub async fn run(args : Array[String]) -> Unit {
     }
     @runtime.publish_pid(plan.pidfile)
     @stdio.stdout.write(b"1")
-    poll()
+    poll(fixture_slew)
   })
 }

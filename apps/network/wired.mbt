@@ -125,20 +125,17 @@ async fn Wired::start_httpd(self : Wired, s : @model.Settings) -> Unit {
 }
 
 ///|
-/// The clock owner runs on every wired image. The LAN listener is opened
-/// only when the image carries /etc/ntp-lan; otherwise the worker still
-/// synchronizes upstream but never answers LAN clients.
+/// Ordinary images only observe WAN time sources.
 async fn Wired::start_ntp(self : Wired, s : @model.Settings) -> Unit {
   guard self.services.group is Some(group) && Daemon::Ntpd.pid() is None else {
     fail("NTP worker already running or missing its owner")
   }
-  let serve = if @fs.exists("/etc/ntp-lan") { "lan" } else { "-" }
   let (path, prefix) = Daemon::Ntpd.entry(shared=shared_workers())
   let child = @async.with_timeout(WIRED_APPLY_MS, () => {
     Daemon::Ntpd.start_foreground(
       group,
       path,
-      prefix + ["--pid-file=/run/ntp.pid", s.lan, serve],
+      prefix + ["--pid-file=/run/ntp.pid", s.lan, "-"],
       extra_env=Map::from_array([
         ("OPENLEPUS_LAN", self.lan),
         ("OPENLEPUS_WAN", self.wan),

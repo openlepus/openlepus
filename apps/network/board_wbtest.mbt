@@ -195,15 +195,9 @@ test "DNS uses the WAN resolver while DHCP advertises the LAN mask and router" {
 }
 
 ///|
-test "the LAN time listener is only reachable when the image opts in" {
+test "ordinary images never admit LAN time requests" {
   let direct = wired_ports(Some("eth1"), Some("eth0"))
   let s = @model.Settings::initial()
   let closed = direct.rules(s)
   assert_false(closed.contains("udp dport 123"))
-  let open = direct.rules(s, ntp_lan=true)
-  assert_true(
-    open.contains("iifname \"eth0\" ip daddr \{s.lan} udp dport 123 accept"),
-  )
-  // WAN input stays dropped; the rule is scoped to the LAN address only.
-  assert_false(open.contains("iifname \"eth1\" udp dport 123"))
 }

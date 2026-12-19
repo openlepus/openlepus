@@ -236,15 +236,15 @@ fn ntp_command(
   shared~ : Bool,
 ) -> Bool {
   let args = command.split("\u0000").to_array()
+  guard args.length() == (if shared { 6 } else { 5 }) else { return false }
   let worker_args = if shared { args[2:] } else { args[1:] }
   exe == expected &&
-  args.length() == (if shared { 6 } else { 5 }) &&
   args[0] == expected[:] &&
   (!shared || args[1] == @roles.NTPD[:]) &&
   worker_args is [pidfile, address, serve, ""] &&
   pidfile == "--pid-file=/run/ntp.pid" &&
   !address.is_empty() &&
-  serve is ("lan" | "-")
+  serve == "-"
 }
 
 ///|

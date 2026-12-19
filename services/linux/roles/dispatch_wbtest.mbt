@@ -505,7 +505,7 @@ test "the clock owner is a provider worker with an explicit serve flag" {
   env["OPENLEPUS_SERVICES"] = "native"
   env["OPENLEPUS_LAN"] = "eth0"
   let path = Single.spec(Network).executable
-  let ntp = [path, "ntpd", "--pid-file=/run/ntp.pid", "10.42.0.1", "lan"]
+  let ntp = [path, "ntpd", "--pid-file=/run/ntp.pid", "10.42.0.1", "-"]
   let get = key => env.get(key)
   let read = () => Some(Layout::Single)
   let provider = args => {
@@ -522,8 +522,8 @@ test "the clock owner is a provider worker with an explicit serve flag" {
     Some((Single, Service({ ..Single.spec(Ntp), uid: 0, gid: 0, }))),
   )
   assert_eq(
-    provider([path, "ntpd", "--pid-file=/run/ntp.pid", "10.42.0.1", "-"]),
-    Some((Single, Service({ ..Single.spec(Ntp), uid: 0, gid: 0, }))),
+    provider([path, "ntpd", "--pid-file=/run/ntp.pid", "10.42.0.1", "lan"]),
+    None,
   )
   // The fixture allowlist never admits the clock owner.
   assert_eq(dispatch(Single, [Network, Manager, Dhcp, Dns], ntp, get), None)
