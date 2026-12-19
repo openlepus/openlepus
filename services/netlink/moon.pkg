@@ -19,4 +19,5 @@ supported_targets = "llvm"
 import {
   "moonbitlang/core/async",
   "openlepus/services/linux",
+  "Magic486/moonnetlink/scenarios",
 } for "wbtest"

@@ -21,7 +21,25 @@ pub async fn dump(
   kind : @route.ObjectKind,
   sequence : UInt32,
 ) -> Array[@route.Event] {
-  dump_with(kind, sequence, receive)
+  retry_dump(kind, sequence, receive)
+}
+
+///|
+async fn retry_dump(
+  kind : @route.ObjectKind,
+  sequence : UInt32,
+  receive_packet : (Int32, FixedArray[Byte], Int32, FixedArray[Int32]) -> Int32,
+) -> Array[@route.Event] {
+  // Each attempt owns a new socket and snapshot. Do not retry errors other
+  // than the kernel's explicit dump interruption.
+  for attempt in 0..<3 {
+    match
+      dump_with(kind, sequence + attempt.reinterpret_as_uint(), receive_packet) {
+      Some(events) => return events
+      None => ()
+    }
+  }
+  fail("netlink dump repeatedly interrupted")
 }
 
 ///|
@@ -29,7 +47,7 @@ async fn dump_with(
   kind : @route.ObjectKind,
   sequence : UInt32,
   receive_packet : (Int32, FixedArray[Byte], Int32, FixedArray[Int32]) -> Int32,
-) -> Array[@route.Event] {
+) -> Array[@route.Event]? {
   let fd = open_socket()
   guard fd >= 0 else { fail("netlink socket unavailable") }
   defer ignore(@linux.close_fd(fd))
@@ -42,7 +60,7 @@ async fn read_dump(
   kind : @route.ObjectKind,
   sequence : UInt32,
   receive_packet : (Int32, FixedArray[Byte], Int32, FixedArray[Int32]) -> Int32,
-) -> Array[@route.Event] {
+) -> Array[@route.Event]? {
   let request = @wire.encode(@route.request(kind, sequence))
   guard send(fd, request, request.length()) == 0 else {
     fail("netlink request failed")
@@ -68,7 +86,8 @@ async fn read_dump(
     )
     match transaction.status() {
       Pending => continue
-      _ => return transaction.result()
+      Failed(_) if transaction.interrupted() => return None
+      _ => return Some(transaction.result())
     }
   }
 }

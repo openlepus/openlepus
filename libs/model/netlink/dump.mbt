@@ -8,20 +8,24 @@ priv suberror DumpError {
 /// and truncation are verified before decoding. Deadlines belong to the adapter.
 pub struct Dump {
   tracker : @tracker.Dump
+  sequence : UInt32
   mut bytes : Int32
   mut datagrams : Int32
   mut messages : Int32
   mut failed : Bool
+  mut interrupted : Bool
 }
 
 ///|
 pub fn Dump::new(sequence : UInt32, kind : @route.ObjectKind) -> Dump {
   {
     tracker: @tracker.Dump::new(sequence, kind),
+    sequence,
     bytes: 0,
     datagrams: 0,
     messages: 0,
     failed: false,
+    interrupted: false,
   }
 }
 
@@ -49,9 +53,19 @@ pub fn Dump::accept(
   }
   self.messages += decoded.length()
   for message in decoded {
+    if message.header.sequence == self.sequence &&
+      (message.header.flags & 0x10) != 0 {
+      self.interrupted = true
+    }
     ignore(self.tracker.accept(message))
   }
   self.failed = false
+}
+
+///|
+/// True only when the kernel marked this transaction as interrupted.
+pub fn Dump::interrupted(self : Dump) -> Bool {
+  !self.failed && self.interrupted
 }
 
 ///|
