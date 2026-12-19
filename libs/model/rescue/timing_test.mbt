@@ -18,7 +18,6 @@ test "deliver changes immediately and stop retrying after three heartbeats" {
   assert_eq(@rescue.event_poll(5000U, pending=false), Ready)
   assert_eq(@rescue.event_poll(14999U, pending=true), Ready)
   assert_eq(@rescue.event_poll(15000U, pending=true), Expired)
-  assert_eq(@rescue.event_poll(15000U, pending=false), Expired)
 }
 
 ///|

@@ -54,11 +54,16 @@ pub fn[T] Trial::decide(
 ) -> Decision[T] where {
   proof_ensure: result => {
     match self {
-      Confirmed(_) => true
+      Confirmed(_) =>
+        match result {
+          Keep => true
+          _ => false
+        }
       Pending(_, deadline~, ..) =>
         match result {
-          Restore(_) => true
-          _ => now < deadline
+          Restore(_) => now >= deadline
+          Persist(_) => now < deadline && confirmed
+          Keep => now < deadline && !confirmed
         }
     }
   },

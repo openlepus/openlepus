@@ -214,6 +214,8 @@ Review changes to `pkg.generated.mbti` after checking both targets. The compiler
 
 ### Protocol proofs
 
+The required **dashboard** job installs Z3 when needed and runs the full model proof suite before runtime tests. A failed proof blocks the pull request.
+
 With Z3 on `PATH` (tested with 4.13.3), run all proof-enabled packages from the repository root. The pinned SDK needs module mode because the workspace defaults to Wasm for `moon prove`.
 
 ```sh
