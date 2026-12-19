@@ -96,15 +96,22 @@ async fn converge(reference : Reference, label : String) -> Unit {
       let residual = reference.residual()
       let offset = (time_at(reply, 32) - t1 + (time_at(reply, 40) - t4)) / 2L
       let delay = t4 - t1 - (time_at(reply, 40) - time_at(reply, 32))
-      println(
-        "NTPTEST \{label} before_ns=\{before} after_ns=\{residual} client_offset_ns=\{offset} delay_ns=\{delay} upstream_requests=\{reference.requests}",
-      )
-      assert_true(residual.abs() <= 2000000L)
       // Scheduling asymmetry is bounded by half the measured network RTT.
       // Keep it separate from the direct RAW/realtime convergence check.
       assert_true(delay >= 0L && delay <= 100000000L)
       assert_true(offset.abs() <= delay / 2L + 1000000L)
-      return
+      let root_distance = ((read32(reply, 4).to_int64() * 1000000000L) >> 16) /
+        2L +
+        ((read32(reply, 8).to_int64() * 1000000000L) >> 16)
+      // A usable reply carries uncertainty; it is not proof of an exact
+      // point estimate. Include the fixture's 100 us sampling uncertainty.
+      assert_true(residual.abs() <= root_distance + 100000L)
+      if residual.abs() <= 2000000L {
+        println(
+          "NTPTEST \{label} before_ns=\{before} after_ns=\{residual} client_offset_ns=\{offset} delay_ns=\{delay} upstream_requests=\{reference.requests}",
+        )
+        return
+      }
     }
     guard sample().0 - start < 120000000000L else {
       fail("\{label} failed to converge, residual_ns=\{reference.residual()}")
