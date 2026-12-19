@@ -148,9 +148,10 @@ function consoleDriver(t, vm, rescue, serialRescue) {
   };
 }
 
-export async function bootR3(t, dir, {wan = false, port, rescue = false, serialRescue = false, nativeShell = false, staticWan = false, wanDhcp = false} = {}) {
+export async function bootR3(t, dir, {wan = false, port, rescue = false, serialRescue = false, nativeShell = false, prepareDisk, staticWan = false, wanDhcp = false} = {}) {
   assert(!rescue || (!serialRescue && target === "rescue" && !wan && port !== undefined));
   const disk = await cardFor(dir, serialRescue, nativeShell);
+  if (prepareDisk) await prepareDisk(disk);
   // The forwarding comparison deliberately retains its static upstream.
   if (staticWan && target === "hardware") {
     const state = dir + "/seed.ext4", settings = dir + "/settings";

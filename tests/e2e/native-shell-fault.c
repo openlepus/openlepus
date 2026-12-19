@@ -1,0 +1,90 @@
+typedef unsigned long U;
+static long sc(long n, long a, long b, long c, long d, long e, long f) {
+  register long x0 __asm__("x0") = a, x1 __asm__("x1") = b,
+                   x2 __asm__("x2") = c, x3 __asm__("x3") = d,
+                   x4 __asm__("x4") = e, x5 __asm__("x5") = f,
+                   x8 __asm__("x8") = n;
+  __asm__ volatile("svc #0"
+                   : "+r"(x0)
+                   : "r"(x1), "r"(x2), "r"(x3), "r"(x4), "r"(x5), "r"(x8)
+                   : "memory");
+  return x0;
+}
+static int eq(const char *a, const char *b) {
+  while (*a && *a == *b)
+    a++, b++;
+  return *a == *b;
+}
+static void delay(int sec) {
+  long ts[2] = {sec, 0};
+  sc(101, (long)ts, 0, 0, 0, 0, 0);
+}
+static void fault(void) {
+  char entries[4096], path[64], buf[256];
+  for (int round = 0; round < 120; round++) {
+    int dir = sc(56, -100, (long)"/proc", 0, 0, 0, 0);
+    if (dir >= 0) {
+      long n;
+      while ((n = sc(61, dir, (long)entries, sizeof(entries), 0, 0, 0)) > 0) {
+        for (long off = 0; off < n;) {
+          unsigned short len = *(unsigned short *)(entries + off + 16);
+          char *name = entries + off + 19;
+          off += len;
+          int pid = 0, i = 0;
+          while (name[i] >= '0' && name[i] <= '9' && i < 10) {
+            pid = pid * 10 + name[i] - '0';
+            i++;
+          }
+          if (!i || name[i] || pid < 2)
+            continue;
+          const char *prefix = "/proc/", *suffix = "/cmdline";
+          int k = 0;
+          for (int j = 0; prefix[j]; j++)
+            path[k++] = prefix[j];
+          for (int j = 0; j < i; j++)
+            path[k++] = name[j];
+          for (int j = 0; suffix[j]; j++)
+            path[k++] = suffix[j];
+          path[k] = 0;
+          int fd = sc(56, -100, (long)path, 0, 0, 0, 0);
+          if (fd < 0)
+            continue;
+          long count = sc(63, fd, (long)buf, sizeof(buf) - 1, 0, 0, 0);
+          sc(57, fd, 0, 0, 0, 0, 0);
+          if (count <= 0)
+            continue;
+          buf[count] = 0;
+          if (eq(buf, "-lepus-shell") || eq(buf, "/bin/lepus-shell") ||
+              eq(buf, "lepus-shell")) {
+            delay(3);
+            if (sc(129, pid, 9, 0, 0, 0, 0) == 0) {
+              const char msg[] = "FAULT-INJECT SIGKILL delivered\n";
+              sc(64, 2, (long)msg, sizeof(msg) - 1, 0, 0, 0);
+            }
+            sc(57, dir, 0, 0, 0, 0, 0);
+            return;
+          }
+        }
+      }
+      sc(57, dir, 0, 0, 0, 0, 0);
+    }
+    delay(1);
+  }
+}
+void start(long *stack) {
+  long argc = stack[0];
+  char **argv = (char **)(stack + 1), **env = argv + argc + 1;
+  long child = sc(220, 17, 0, 0, 0, 0, 0);
+  if (child == 0) {
+    fault();
+    sc(93, 0, 0, 0, 0, 0, 0);
+  }
+  sc(38, -100, (long)"/init", -100, (long)"/init.wrapper", 0, 0);
+  sc(38, -100, (long)"/init.real", -100, (long)"/init", 0, 0);
+  sc(221, (long)"/init", (long)argv, (long)env, 0, 0, 0);
+  sc(93, 127, 0, 0, 0, 0, 0);
+  __builtin_unreachable();
+}
+__attribute__((naked, noreturn)) void _start(void) {
+  __asm__ volatile("mov x0, sp\nb start");
+}

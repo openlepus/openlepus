@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
-import {mkdtemp, open, readFile, rm} from "node:fs/promises";
-import {gunzipSync} from "node:zlib";
+import {chmod, mkdtemp, open, readFile, rm, writeFile} from "node:fs/promises";
+import {gunzipSync, gzipSync} from "node:zlib";
 import test from "node:test";
 import {buildPath} from "./artifacts.mjs";
 import {bootR3, checkHardwareLayout} from "./bpi-r3.mjs";
@@ -89,5 +89,66 @@ test("native UART login enters the shared ELF and requires fresh authentication 
   vm.send("uptime");
   await vm.expect(/Uptime: \d+ s/, 10000);
   await vm.expect(/\r?\n\r\x1b\[Klepus> /, 10000);
+  vm.send("exit");
+});
+
+// Mutate only the disposable SD copy. The helper restores the original /init
+// before PID 1 runs it, then kills the authenticated shell from a separate process.
+async function injectShellFault(disk, dir, archive) {
+  const originalInit = execFileSync("cpio", ["-i", "--quiet", "--to-stdout", "init"], {input:archive});
+  await writeFile(dir + "/init.real", originalInit, {mode:0o755});
+  execFileSync("clang", ["--target=aarch64-linux-musl", "-fuse-ld=lld", "-Os", "-fno-builtin",
+    "-fno-stack-protector", "-nostdlib", "-static", "-Wl,-e,_start",
+    "tests/e2e/native-shell-fault.c", "-o", dir + "/init"]);
+  await chmod(dir + "/init", 0o755);
+  const overlay = execFileSync("cpio", ["-o", "-H", "newc", "--owner=0:0", "--quiet"],
+    {cwd:dir, input:"init.real\ninit\n"});
+  const compressed = gzipSync(Buffer.concat([archive, overlay]), {level:9});
+  const card = await open(disk, "r+");
+  try {
+    const offset = 128 * 1024 * 1024;
+    const old = Buffer.alloc(64);
+    assert.equal((await card.read(old, 0, 64, offset)).bytesRead, 64);
+    assert.equal(old.readUInt32BE(0), 0x27051956);
+    assert(compressed.length <= old.readUInt32BE(12), "fixture exceeds the existing U-Boot read");
+    const crc = data => {
+      let value = 0xffffffff;
+      for (const byte of data) {
+        value ^= byte;
+        for (let i=0; i<8; i++) value = (value >>> 1) ^ ((value & 1) ? 0xedb88320 : 0);
+      }
+      return (value ^ 0xffffffff) >>> 0;
+    };
+    const header = Buffer.alloc(64);
+    header.writeUInt32BE(0x27051956, 0);
+    header.writeUInt32BE(compressed.length, 12);
+    header.writeUInt32BE(crc(compressed), 24);
+    Buffer.from([5,22,3,1]).copy(header, 28);
+    header.writeUInt32BE(crc(header), 4);
+    await card.write(header, 0, header.length, offset);
+    await card.write(compressed, 0, compressed.length, offset + 64);
+  } finally { await card.close(); }
+}
+
+test("native UART requires fresh authentication after the shell is killed", {timeout:180000}, async t => {
+  const dir = await mkdtemp("/tmp/openlepus-native-fault-");
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const archive = await readFile(buildPath("device-hardware-native-shell/boot.cpio"));
+  const password = (await readFile(buildPath("device-hardware-native-shell/serial-password"), "utf8")).trim();
+  const vm = await bootR3(t, dir, {serialRescue:true, nativeShell:true,
+    prepareDisk: disk => injectShellFault(disk, dir, archive)});
+  async function prompt() {
+    const wake = setInterval(() => vm.send(""), 500);
+    try { vm.send(""); await vm.expect(/login: /, 15000); } finally { clearInterval(wake); }
+  }
+  await prompt(); vm.send("root"); await vm.expect(/Password: /, 5000); vm.send(password);
+  await vm.expect(/lepus> /, 10000);
+  await vm.expect(/FAULT-INJECT SIGKILL delivered/, 15000);
+  await vm.expect(/init: serial rescue pid=\d+/, 15000);
+  await prompt(); vm.send("root"); await vm.expect(/Password: /, 5000); vm.send("invalid-test-password");
+  await vm.expect(/Login incorrect/, 10000);
+  await vm.expect(/login: /, 10000); vm.send("root"); await vm.expect(/Password: /, 5000); vm.send(password);
+  await vm.expect(/lepus> /, 10000);
+  vm.send("uptime"); await vm.expect(/Uptime: \d+ s/, 10000);
   vm.send("exit");
 });
