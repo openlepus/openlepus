@@ -39,11 +39,12 @@ export async function r3Macs() {
 
 // Use only private copies. A second boot in this directory sees the same card.
 const cards = new Map();
-export async function cardFor(dir) {
+export async function cardFor(dir, serialRescue = false) {
   const disk = dir + "/sd.img";
   if (!cards.has(dir)) {
     await (await open(disk, "wx", 0o600)).close();
-    execFileSync("cp", ["--sparse=always", "--reflink=auto", "--", buildPath(source), disk]);
+    const image = serialRescue ? "bpi-r3/hardware-rescue-disk/sd.img" : source;
+    execFileSync("cp", ["--sparse=always", "--reflink=auto", "--", buildPath(image), disk]);
     cards.set(dir, (await lstat(disk)).ino);
   }
   const file = await lstat(disk);
@@ -51,15 +52,17 @@ export async function cardFor(dir) {
   return disk;
 }
 
-// Observe serial and BROM messages without sending input or publishing the private console.
-function consoleDriver(t, vm, rescue) {
+// Observe serial and BROM messages. Interactive sessions are never retained.
+function consoleDriver(t, vm, rescue, serialRescue) {
   const events = new EventEmitter();
   const started = performance.now();
   const mark = name => t.diagnostic("BPI-R3 " + name + " " + Math.round(performance.now() - started) + " ms");
   let log = "", history = "", ended = false, failure;
-  const logDir = process.env.OPENLEPUS_BPI_R3_LOG_DIR;
+  const logDir = serialRescue ? undefined : process.env.OPENLEPUS_BPI_R3_LOG_DIR;
   if (logDir) t.after(() => writeFileSync(logDir + "/serial-" + vm.pid + ".log", history, {mode:0o600, flag:"wx"}));
   const supervised = new Set();
+  const expectedExits = new Set();
+  let managerPid;
   function healthy() {
     if (failure) {
       vm.kill("SIGTERM");
@@ -83,8 +86,11 @@ function consoleDriver(t, vm, rescue) {
       for (const line of lines) {
         const child = line.match(/init: (owner|started|reaped) pid=(\d+)/);
         if (!child) continue;
+        if (child[1] === "started") managerPid = child[2];
         if (child[1] !== "reaped") supervised.add(child[2]);
-        else if (supervised.has(child[2])) failure ??= "supervised process exited: " + line.trim();
+        else if (supervised.delete(child[2]) && !expectedExits.delete(child[2])) {
+          failure ??= "supervised process exited: " + line.trim();
+        }
       }
       log = (log + chunk).slice(-131072);
       if (logDir) history = (history + chunk).slice(-131072);
@@ -112,12 +118,16 @@ function consoleDriver(t, vm, rescue) {
       });
     }
   }
-  return {mark, expect, healthy};
+  return {
+    mark, expect, healthy,
+    manager: () => managerPid,
+    expectExit: pid => expectedExits.add(pid),
+  };
 }
 
-export async function bootR3(t, dir, {wan = false, port, rescue = false} = {}) {
-  assert(!rescue || (target === "rescue" && !wan && port !== undefined));
-  const disk = await cardFor(dir);
+export async function bootR3(t, dir, {wan = false, port, rescue = false, serialRescue = false} = {}) {
+  assert(!rescue || (!serialRescue && target === "rescue" && !wan && port !== undefined));
+  const disk = await cardFor(dir, serialRescue);
   const stream = name => "stream,id=" + name + ",server=on,addr.type=unix,addr.path=" + dir + "/" + name;
   const spare = wan ? ["lan1", "lan2", "lan3"] : [];
   const machine = "mt7986-router,flash-type=sd,ddr=ddr4,gmac0=mt7531,gmac1=none,switch-irq-gpio=66,ports=" +
@@ -136,10 +146,10 @@ export async function bootR3(t, dir, {wan = false, port, rescue = false} = {}) {
     args.push("-netdev", "user,id=lan,restrict=on," + network + ",hostfwd=tcp:127.0.0.1:" + port + "-" + destination);
   }
   const vm = spawn(buildPath("bpi-r3/qemu/qemu-system-aarch64"), args, {
-    stdio:["ignore", "pipe", "pipe"],
+    stdio:[serialRescue ? "pipe" : "ignore", "pipe", "pipe"],
   });
   const closed = once(vm, "close");
-  const {expect, mark, healthy} = consoleDriver(t, vm, rescue);
+  const {expect, mark, healthy, manager, expectExit} = consoleDriver(t, vm, rescue, serialRescue);
   async function stop() {
     if (vm.killed) return closed;
     const running = vm.kill("SIGTERM");
@@ -174,5 +184,9 @@ export async function bootR3(t, dir, {wan = false, port, rescue = false} = {}) {
     }
   }
   if (wan) mark("LAN1–LAN3 attached");
+  if (serialRescue) {
+    const send = line => vm.stdin.write(line + "\r");
+    return {stop, expect, mark, send, manager, expectExit};
+  }
   return {stop, expect, mark};
 }

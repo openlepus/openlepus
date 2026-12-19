@@ -10,7 +10,9 @@ import { checkDeviceIdentity } from "./setup-card.mjs";
 test("BPI-R3 boots from microSD and serves the wired dashboard with WAN unplugged", {timeout:240000}, async t => {
   const dir = await mkdtemp("/tmp/openlepus-r3-");
   t.after(() => rm(dir, {recursive:true, force:true}));
-  const card = checkDeviceIdentity(r3Identity, await readFile(buildPath(r3Identity, "boot.cpio")));
+  const archive = await readFile(buildPath(r3Identity, "boot.cpio"));
+  const card = checkDeviceIdentity(r3Identity, archive);
+  assert(!archive.includes("sbin/serial-rescue\0"), "regular TF image contains a serial login");
   const port = await loopbackPort();
   const router = await bootR3(t, dir, {port});
   const page = await admin(t, port, {services:wiredServices, router, identity:r3Identity, card});

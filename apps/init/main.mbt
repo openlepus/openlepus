@@ -211,7 +211,7 @@ fn device_boot(
 }
 
 ///|
-fn supervise(boot : Boot, workers? : Workers) -> Unit {
+fn supervise(boot : Boot, workers? : Workers, serial_rescue~ : Bool) -> Unit {
   // The manager can bind before the network owner has even been scheduled.
   // Set up their shared loopback first, independently of LAN and Wi-Fi.
   if boot.program is (Router(_) | Peer(_)) {
@@ -238,6 +238,11 @@ fn supervise(boot : Boot, workers? : Workers) -> Unit {
   let status : FixedArray[Int32] = [0]
   let input = FixedArray::make(4096, b'\x00')
   let mut service : Service = Waiting(0L, INITIAL_DELAY_MS)
+  let mut rescue : Service = if serial_rescue {
+    Waiting(0L, INITIAL_DELAY_MS)
+  } else {
+    Shutdown(Retire)
+  }
   let start = match workers {
     Some(children) => children.start
     None => launch => launch.spawn()
@@ -255,6 +260,7 @@ fn supervise(boot : Boot, workers? : Workers) -> Unit {
       let now = monotonic_ms()
       owner = owner.reaped(pid, now)
       service = service.reaped(pid, now)
+      rescue = rescue.reaped(pid, now)
       if workers is Some(children) {
         (children.reaped)(pid, now)
       }
@@ -279,8 +285,19 @@ fn supervise(boot : Boot, workers? : Workers) -> Unit {
     }
     owner = owner.escalate(now)
     service = service.escalate(now)
+    rescue = rescue.escalate(now)
+    if service is (Running(_, _, _) | Waiting(_, _)) && rescue is Waiting(_, _) {
+      rescue = rescue.start_due(
+        Launch::single("/sbin/serial-rescue"),
+        now,
+        owner=false,
+        worker="serial rescue",
+      )
+    }
     match service {
-      Shutdown(_) if owner is Stopping(_, _, _) || watch.draining => ()
+      Shutdown(_) if owner is Stopping(_, _, _) ||
+        rescue is Stopping(_, _, _) ||
+        watch.draining => ()
       Shutdown(action) => {
         let reboot = action is Reboot
         println(if reboot { "init: reboot" } else { "init: poweroff" })
@@ -300,6 +317,14 @@ fn supervise(boot : Boot, workers? : Workers) -> Unit {
       delay = watch.timeout
     } else if watch.timeout >= 0 && (delay < 0 || watch.timeout < delay) {
       delay = watch.timeout
+    }
+    if rescue is (Waiting(_, _) | Stopping(_, _, _)) {
+      let rescue_delay = rescue.timeout(monotonic_ms())
+      if delay < 0 || (service is Shutdown(_) && delay == 0) {
+        delay = rescue_delay
+      } else {
+        delay = delay.min(rescue_delay)
+      }
     }
     let wait = if onboard && (delay < 0 || delay > 1000) { 1000 } else { delay }
     let n = read_input(input, wait, boot.serial is Some(_), watch.fd)
@@ -330,6 +355,7 @@ fn supervise(boot : Boot, workers? : Workers) -> Unit {
     if request is Some(action) {
       let now = monotonic_ms()
       service = service.stop(action, now)
+      rescue = rescue.stop(action, now)
       // The opt-in role profile drains both direct children. Their
       // independent retries are disabled before waiting for either PID.
       if boot.manager.role is Some(_) {
@@ -343,7 +369,11 @@ fn supervise(boot : Boot, workers? : Workers) -> Unit {
 }
 
 ///|
-fn start(boot : Boot?, workers? : Workers) -> Unit {
+fn start(
+  boot : Boot?,
+  workers? : Workers,
+  serial_rescue~ : Bool = false,
+) -> Unit {
   guard @linux.process_id() == 1 else {
     println("init: requires PID 1")
     @env.exit(1)
@@ -369,7 +399,7 @@ fn start(boot : Boot?, workers? : Workers) -> Unit {
     halt("sethostname failed")
   }
   println("init: ready pid=1")
-  supervise(boot, workers?)
+  supervise(boot, workers?, serial_rescue~)
 }
 
 ///|
@@ -392,7 +422,10 @@ fn wired_boot(pair? : (Launch, Launch)) -> Boot? {
 ///|
 /// The direct Linux image always starts the wired owner and local manager.
 pub fn run_device() -> Unit {
-  start(wired_boot())
+  start(
+    wired_boot(),
+    serial_rescue=proc_text(b"/etc/securetty\x00") == "ttyS0\n",
+  )
 }
 
 ///|

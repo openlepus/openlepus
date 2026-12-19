@@ -485,11 +485,22 @@ async fn listing(
   first : String,
   files : Array[String],
   extra~ : String = "",
+  serial_rescue~ : Bool = false,
 ) -> Unit {
   let list = StringBuilder()
   list.write_string(@fs.read_text(first))
   for name in files {
-    list.write_string(@fs.read_text("platform/linux/" + name + ".list"))
+    let manifest = @fs.read_text("platform/linux/" + name + ".list")
+    list.write_string(
+      if serial_rescue && name == "network" {
+        manifest.replace(
+          old="platform/linux/lab.passwd",
+          new="${WORK_DIR}/serial-passwd",
+        )
+      } else {
+        manifest
+      },
+    )
   }
   list.write_string(extra)
   @fs.write_text(path, list.to_string(), permission=0o600)
@@ -539,6 +550,39 @@ fn worker_file(role : String) -> String {
 }
 
 ///|
+fn device_name(hardware : Bool, serial_rescue : Bool) -> String {
+  if serial_rescue {
+    "device-hardware-rescue"
+  } else if hardware {
+    "device-hardware"
+  } else {
+    "device"
+  }
+}
+
+///|
+async fn serial_identity(work : String, identity_dir : String) -> Unit {
+  let password = identity_dir + "/serial-password"
+  @fs.write_text(password, random_hex(24) + "\n", permission=0o600)
+  let hash = @sh.capture(sh <+ "openssl passwd -6 -in \{password}")
+  @fs.write_text(
+    work + "/serial-shadow",
+    "root:" + hash.trim().to_owned() + ":::::::\nnobody:!:::::::\n",
+    permission=0o600,
+  )
+  let passwd = @fs.read_text("platform/linux/lab.passwd")
+  @fs.write_text(
+    work + "/serial-passwd",
+    passwd.replace(
+      old="root:x:0:0:root:/:/bin/false",
+      new="root:x:0:0:root:/:/bin/sh",
+    ),
+    permission=0o600,
+  )
+  @fs.write_text(work + "/securetty", "ttyS0\n", permission=0o600)
+}
+
+///|
 /// Package a private, self-contained wired initramfs. Only the boot image
 /// and its identity directory leave staging, never the extraction tree.
 fn device_pipeline(
@@ -547,36 +591,44 @@ fn device_pipeline(
   manifest : Array[String],
   gen~ : String = build + "/kernel/out/usr/gen_init_cpio",
   hardware~ : Bool = false,
+  serial_rescue~ : Bool = false,
 ) -> (Plan, Array[String]) raise {
   let wired = work + "/wired"
   let list = work + "/device.list"
   let image = wired + "/boot.cpio"
+  let name = device_name(hardware, serial_rescue)
   let unpack = packages(
     build,
     work,
     manifest.filter(line => !line.contains(" dnsmasq-")),
   )
+  let manifests = ["network", "admin", "wired", "wired-identity"]
+  let rescue = if serial_rescue {
+    manifests.push("serial-rescue")
+    task("Create serial rescue identity", () => serial_identity(work, wired))
+  } else {
+    @sh.seq([])
+  }
   let files = task(
       "Create wired identity",
       identity(wired, "Wired", days=if hardware { 365 } else { 2 }),
     ) +
+    rescue +
     task("List device files", () => {
       listing(
         list,
         build + "/pages/shared.list",
-        ["network", "admin", "wired", "wired-identity"],
+        manifests,
         extra=worker_file("dhcpd") + worker_file("dnsd"),
+        serial_rescue~,
       )
     })
   let pack = (unpack & files) + archive(build, work, list, image, gen~)
   let finish = task("Restrict device image", () => {
     @fs.chmod(image, 0o600)
-    @fs.rename(
-      wired,
-      work + (if hardware { "/device-hardware" } else { "/device" }),
-    )
+    @fs.rename(wired, work + "/" + name)
   })
-  (pack + finish, [if hardware { "device-hardware" } else { "device" }])
+  (pack + finish, [name])
 }
 
 ///|
@@ -967,21 +1019,33 @@ fn r3_environment(commands : Array[String], generation : Byte) -> Bytes raise {
 ///|
 /// OpenWrt ships the SD boot stages only inside its complete SD image.
 /// Nothing from its recovery, install or production payloads enters our disk.
+fn r3_disk_names(
+  hardware : Bool,
+  serial_rescue : Bool,
+  rescue : Bool,
+) -> (String, String) {
+  if rescue {
+    ("rescue-disk", ".openlepus-bpi-r3-rescue")
+  } else if serial_rescue {
+    ("hardware-rescue-disk", ".openlepus-bpi-r3-hardware-rescue")
+  } else if hardware {
+    ("hardware-disk", ".openlepus-bpi-r3-hardware")
+  } else {
+    ("disk", ".openlepus-bpi-r3")
+  }
+}
+
+///|
 fn r3_disk(
   work : String,
   kernel : String,
   hardware~ : Bool = false,
   rescue~ : Bool = false,
+  serial_rescue~ : Bool = false,
 ) -> async () -> Unit {
   () => {
-    let dest = work +
-      (if rescue {
-        "/rescue-disk"
-      } else if hardware {
-        "/hardware-disk"
-      } else {
-        "/disk"
-      })
+    let (name, marker) = r3_disk_names(hardware, serial_rescue, rescue)
+    let dest = work + "/" + name
     @fs.mkdir(dest, permission=0o700)
     let image = dest + "/sd.img"
     @fs.rename(work + "/sd.img", image)
@@ -1068,13 +1132,6 @@ fn r3_disk(
     }
     disk.at(0x400000L).write(r3_environment(commands, 1))
     disk.at(0x440000L).write(r3_environment(commands, 2))
-    let marker = if rescue {
-      ".openlepus-bpi-r3-rescue"
-    } else if hardware {
-      ".openlepus-bpi-r3-hardware"
-    } else {
-      ".openlepus-bpi-r3"
-    }
     @fs.write_text(dest + "/" + marker, "1\n", permission=0o600)
   }
 }
@@ -1086,21 +1143,9 @@ async fn check_r3_disk(
   board : String,
   hardware~ : Bool = false,
   rescue~ : Bool = false,
+  serial_rescue~ : Bool = false,
 ) -> Unit {
-  let name = if rescue {
-    "rescue-disk"
-  } else if hardware {
-    "hardware-disk"
-  } else {
-    "disk"
-  }
-  let marker = if rescue {
-    ".openlepus-bpi-r3-rescue"
-  } else if hardware {
-    ".openlepus-bpi-r3-hardware"
-  } else {
-    ".openlepus-bpi-r3"
-  }
+  let (name, marker) = r3_disk_names(hardware, serial_rescue, rescue)
   if !@fs.readdir(board).contains(name) {
     return
   }
@@ -1128,6 +1173,7 @@ fn r3_pipeline(
   lines : Array[String],
   hardware~ : Array[String]? = None,
   rescue~ : Bool = false,
+  serial_rescue~ : Bool = false,
 ) -> (Plan, Array[String]) raise {
   guard !rescue || hardware is None else {
     fail("Rescue SD is an isolated emulator experiment")
@@ -1136,12 +1182,11 @@ fn r3_pipeline(
   let tree = board + "/kernel/out/arch/arm64/boot"
   let kernel = tree + "/Image"
   let dtb = tree + "/dts/mediatek/mt7986a-bananapi-bpi-r3-sd.dtb"
+  let physical = hardware is Some(_)
   let archive = build +
-    (if hardware is Some(_) {
-      "/device-hardware/boot.cpio"
-    } else {
-      "/device/boot.cpio"
-    })
+    "/" +
+    device_name(physical, serial_rescue) +
+    "/boot.cpio"
   let cache = board + "/firmware"
   let release = "25.12.6"
   let url = "https://downloads.openwrt.org/releases/\{release}/targets/mediatek/filogic/"
@@ -1239,7 +1284,6 @@ fn r3_pipeline(
     @sh.step("Partition virtual SD", partition.with_context(stdout=Discard)),
     scratch["Verify SD GPT"] <+ "sgdisk --verify sd.img",
   ])
-  let physical = hardware is Some(_)
   let assemble = task(
     if rescue {
       "Assemble BPI-R3 Rescue SD"
@@ -1248,7 +1292,7 @@ fn r3_pipeline(
     } else {
       "Assemble BPI-R3 virtual SD"
     },
-    r3_disk(work, kernel, hardware=physical, rescue~),
+    r3_disk(work, kernel, hardware=physical, rescue~, serial_rescue~),
   )
   let prepare = @sh.par([firmware, ramdisk, @sh.seq(dt), state, layout])
   let prepare = if rescue {
@@ -1258,20 +1302,10 @@ fn r3_pipeline(
     prepare
   }
   let check = task("Check previous BPI-R3 disk", () => {
-    check_r3_disk(board, hardware=physical, rescue~)
+    check_r3_disk(board, hardware=physical, rescue~, serial_rescue~)
   })
-  (
-    inputs + prepare + assemble + check,
-    [
-      if rescue {
-        "rescue-disk"
-      } else if physical {
-        "hardware-disk"
-      } else {
-        "disk"
-      },
-    ],
-  )
+  let (disk, _) = r3_disk_names(physical, serial_rescue, rescue)
+  (inputs + prepare + assemble + check, [disk])
 }
 
 ///|
@@ -1304,7 +1338,8 @@ fn r3_hardware_macs(lines : Array[String]) -> Array[String] raise {
 ///|
 let usage : String =
   #|Usage: moon run tools/image.mbtx -- [--preview|--mermaid|--dot] [--jobs N] COMMAND
-  #|  lab | device [--hardware] | bpi-r3 [--hardware MAC_FILE|--rescue] | factory --direct|--efi | update VERSION --direct|--efi [--pad-test]
+  #|  lab | device [--hardware [--serial-rescue]] | bpi-r3 [--hardware MAC_FILE [--serial-rescue]|--rescue]
+  #|  factory --direct|--efi | update VERSION --direct|--efi [--pad-test]
   #|  identity PATH U-Boot|EFI|Lab|Wired | provision SOURCE OUTPUT
   #|  sign KERNEL ARCHIVE VERSION OUTPUT WORK --direct|--efi
 
@@ -1384,7 +1419,10 @@ async fn main {
         (task("Sign system update", sign) + keep, bundles(version, direct))
       })
     }
-    ["bpi-r3"] | ["bpi-r3", "--rescue"] | ["bpi-r3", "--hardware", _] => {
+    ["bpi-r3"]
+    | ["bpi-r3", "--rescue"]
+    | ["bpi-r3", "--hardware", _]
+    | ["bpi-r3", "--hardware", _, "--serial-rescue"] => {
       let lines = @fs.read_lines("platform/boards/bpi-r3/firmware.sha256")
       let build = root(Some("/bpi-r3"))
       let board = build + "/bpi-r3"
@@ -1392,21 +1430,26 @@ async fn main {
         fail("Expected a private BPI-R3 build directory")
       }
       let hardware = match args {
-        ["bpi-r3", "--hardware", path] =>
+        ["bpi-r3", "--hardware", path, ..] =>
           Some(r3_hardware_macs(@fs.read_lines(path)))
         _ => None
       }
       let rescue = args is ["bpi-r3", "--rescue"]
+      let serial_rescue = args is ["bpi-r3", "--hardware", _, "--serial-rescue"]
       staged(mode, board, work => {
-        r3_pipeline(build, work, lines, hardware~, rescue~)
+        r3_pipeline(build, work, lines, hardware~, rescue~, serial_rescue~)
       })
     }
     ["lab" | "device" as target, .. options] => {
       guard options.is_empty() ||
-        (target == "device" && options is ["--hardware"]) else {
-        fail("Expected lab or device [--hardware]")
+        (
+          target == "device" &&
+          options is (["--hardware"] | ["--hardware", "--serial-rescue"])
+        ) else {
+        fail("Expected lab or device [--hardware [--serial-rescue]]")
       }
       let hardware = !options.is_empty()
+      let serial_rescue = options is ["--hardware", "--serial-rescue"]
       let lines = @fs.read_lines("platform/linux/lab.sha256")
       let build = root(Some(""))
       if target == "device" {
@@ -1414,7 +1457,7 @@ async fn main {
         let board = build + "/bpi-r3" + tool
         let gen = if @fs.exists(board) { board } else { build + tool }
         staged(mode, build, work => {
-          device_pipeline(build, work, lines, gen~, hardware~)
+          device_pipeline(build, work, lines, gen~, hardware~, serial_rescue~)
         })
       } else {
         staged(mode, build, work => lab_pipeline(build, work, lines))
