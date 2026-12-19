@@ -1,0 +1,53 @@
+///|
+#derive(Eq)
+pub(all) enum Diagnostic {
+  Help
+  Status
+  Uptime
+  Free
+  Processes
+  Version
+  KernelLog
+  DiskSpace
+}
+
+///|
+/// Leave service admission and even partial WAN callbacks to the role dispatcher.
+pub fn select(args : Array[String], get : (String) -> String?) -> Diagnostic? {
+  guard args is [_, command] &&
+    get("OPENLEPUS_WAN_CLIENT_ID") is None &&
+    get("OPENLEPUS_WAN_INTERFACE") is None else {
+    return None
+  }
+  match command {
+    "help" => Some(Help)
+    "status" => Some(Status)
+    "uptime" => Some(Uptime)
+    "free" => Some(Free)
+    "ps" => Some(Processes)
+    "version" => Some(Version)
+    "dmesg" => Some(KernelLog)
+    "df" => Some(DiskSpace)
+    _ => None
+  }
+}
+
+///|
+pub async fn run(command : Diagnostic) -> Unit {
+  match command {
+    Help => println("Usage: lepus help|status|uptime|free|ps|version|dmesg|df")
+    Processes => processes()
+    Version => println("OpenLepus development (services 0.1.0)")
+    KernelLog => kernel_messages()
+    DiskSpace => disk_space()
+    Uptime => println("Uptime: \{@metrics.uptime_seconds()} s")
+    Status | Free => {
+      let sample = @metrics.collect()
+      if command == Status {
+        println("Uptime: \{sample.uptime_seconds} s")
+      }
+      println("Memory total: \{sample.memory_total_bytes} bytes")
+      println("Memory available: \{sample.memory_available_bytes} bytes")
+    }
+  }
+}

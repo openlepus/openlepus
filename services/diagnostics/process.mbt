@@ -1,0 +1,90 @@
+///|
+pub(all) struct ProcessReading {
+  pid : String
+  parent : String
+  state : String
+  name : String
+  rss_kib : UInt64?
+}
+
+///|
+/// Status supplies memory in KiB and avoids publishing command-line secrets.
+pub fn parse_process(text : String) -> ProcessReading? {
+  let mut pid = None
+  let mut parent = None
+  let mut state = None
+  let mut name = None
+  let mut rss = None
+  for line in text.split("\n") {
+    guard line.split_once(":") is Some((key, value)) else { continue }
+    let value = value.trim()
+    match key {
+      "Pid" => pid = Some(value.to_owned())
+      "PPid" => parent = Some(value.to_owned())
+      "State" => state = value.get(0).map(c => c.to_string())
+      "Name" =>
+        name = Some(
+          String::from_iter(
+            value
+            .iter()
+            .map(c => if c < ' ' || c == '\u007f' { '?' } else { c }),
+          ),
+        )
+      "VmRSS" => {
+        guard value.split(" ").filter(s => !s.is_empty()).to_array()
+          is [number, "kB"] else {
+          continue
+        }
+        rss = Some(@string.parse_uint64(number)) catch { _ => None }
+      }
+      _ => ()
+    }
+  }
+  guard pid is Some(pid) &&
+    parent is Some(parent) &&
+    state is Some(state) &&
+    name is Some(name) else {
+    return None
+  }
+  Some({ pid, parent, state, name, rss_kib: rss, })
+}
+
+///|
+async fn processes() -> Unit {
+  println("PID\tPPID\tRSS_KiB\tSTATE\tNAME\tROLE")
+  for entry in @fs.readdir("/proc", sort=true) {
+    guard !entry.is_empty() && entry.iter().all(c => c >= '0' && c <= '9') else {
+      continue
+    }
+    let text = @fs.read_text("/proc/" + entry + "/status") catch {
+      err if @async.is_being_cancelled() => raise err
+      _ => continue
+    }
+    guard parse_process(text) is Some(p) else { continue }
+    let memory = match p.rss_kib {
+      Some(n) => n.to_string()
+      None => "-"
+    }
+    let role = try {
+      let executable = @fs.realpath("/proc/" + entry + "/exe")
+      let args = @fs.read_text("/proc/" + entry + "/cmdline")
+      process_role(executable, args).unwrap_or("-")
+    } catch {
+      err if @async.is_being_cancelled() => raise err
+      _ => "-"
+    }
+    println("\{p.pid}\t\{p.parent}\t\{memory}\t\{p.state}\t\{p.name}\t\{role}")
+  }
+}
+
+///|
+/// Only publish a known role from the canonical service binary.
+pub fn process_role(executable : String, args : String) -> String? {
+  guard executable == "/sbin/lepus" else { return None }
+  guard args.split("\u0000").to_array() is [_, role, ..] else { return None }
+  match role {
+    "manager" | "network" | "httpd" | "dnsd" | "dhcpd" | "ntpd" =>
+      Some(role.to_owned())
+    _ => None
+  }
+}

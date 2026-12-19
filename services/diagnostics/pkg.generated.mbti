@@ -1,0 +1,38 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/services/diagnostics"
+
+// Values
+pub fn parse_process(String) -> ProcessReading?
+
+pub fn process_role(String, String) -> String?
+
+pub async fn run(Diagnostic) -> Unit
+
+pub fn select(Array[String], (String) -> String?) -> Diagnostic?
+
+// Errors
+
+// Types and methods
+#derive(Eq)
+pub(all) enum Diagnostic {
+  Help
+  Status
+  Uptime
+  Free
+  Processes
+  Version
+  KernelLog
+  DiskSpace
+}
+
+pub(all) struct ProcessReading {
+  pid : String
+  parent : String
+  state : String
+  name : String
+  rss_kib : UInt64?
+}
+
+// Type aliases
+
+// Traits

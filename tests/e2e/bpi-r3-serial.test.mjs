@@ -44,6 +44,14 @@ async function servicePids(router) {
   assert.equal(roles.manager.parent, "1");
   assert.equal(roles.network.parent, "1");
   for (const name of ["dhcpd","dnsd","httpd","ntpd"]) assert.equal(roles[name].parent, roles.network.pid);
+  router.send("echo NATIVE; /sbin/lepus ps; /sbin/lepus free; /sbin/lepus uptime; /sbin/lepus df; echo NATIVE-END");
+  const [, native] = await router.expect(/\nNATIVE\r?\n([\s\S]*?)\nNATIVE-END\r?\n/, 10000);
+  for (const [role, {pid, parent}] of Object.entries(roles)) {
+    assert.match(native, new RegExp("^" + pid + "\\t" + parent + "\\t[^\\r\\n]*\\t" + role + "\\r?$", "m"));
+  }
+  assert.match(native, /Memory total: [1-9]\d* bytes/);
+  assert.match(native, /Uptime: \d+ s/);
+  assert.match(native, /\/\t\d+\t\d+\t\d+/);
   return roles;
 }
 
@@ -86,6 +94,8 @@ test("BPI-R3 UART requires its own password and can recover the Web manager", {t
   await router.expect(/(?:^|\n)(?:\/|~) # /, 10000);
   router.send("busybox id -u; dmesg | busybox grep -m1 'Machine model'; ip link show dev lan0");
   await router.expect([/(?:^|\n)0\r?\n/, /Machine model: Bananapi BPI-R3/, /\d+: lan0(?:@[^:\r\n]+)?:/], 15000);
+  router.send("/sbin/lepus help; /sbin/lepus version; /sbin/lepus dmesg | grep -m1 'Machine model'");
+  await router.expect([/Usage: lepus/, /OpenLepus development/, /Machine model: Bananapi BPI-R3/], 10000);
   const mac = await hardwareGmac();
   router.send("echo MAC-$(cat /sys/class/net/eth0/address)-END");
   await router.expect(new RegExp("\\nMAC-" + mac + "-END\\r?\\n"), 5000);
