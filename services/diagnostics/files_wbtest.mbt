@@ -1,5 +1,15 @@
 ///|
 test "file commands exclude credentials, traversal and arbitrary sources" {
+  assert_true(
+    select(["lepus", "service", "status"], _ => None) is Some(ServiceStatus),
+  )
+  assert_true(
+    select(["lepus", "ls", "/proc"], _ => None) is Some(Files("ls", "/proc")),
+  )
+  assert_true(
+    select(["lepus", "cat", "/proc/uptime"], _ => None)
+    is Some(Files("cat", "/proc/uptime")),
+  )
   for
     path in [
       "/etc/shadow", "/data/settings", "/proc/self/environ", "/proc/../etc/shadow",

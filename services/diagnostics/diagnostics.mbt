@@ -21,6 +21,12 @@ pub fn select(args : Array[String], get : (String) -> String?) -> Diagnostic? {
     get("OPENLEPUS_WAN_INTERFACE") is None else {
     return None
   }
+  if args is [_, "service", "status"] {
+    return Some(ServiceStatus)
+  }
+  if args is [_, "ls", "/proc"] {
+    return Some(Files("ls", "/proc"))
+  }
   if args is [_, "cat" | "tail" as op, path] {
     guard diagnostic_path(path) else { return None }
     return Some(Files(op, path))
