@@ -1,0 +1,17 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/services/icmp"
+
+// Values
+pub async fn probe(String) -> ProbeResult
+
+// Errors
+
+// Types and methods
+pub(all) enum ProbeResult {
+  Reply(Int64)
+  NoReply
+}
+
+// Type aliases
+
+// Traits

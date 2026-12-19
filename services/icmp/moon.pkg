@@ -1,0 +1,16 @@
+import {
+  "openlepus/model/icmp" @echo,
+  "openlepus/services/linux",
+  "moonbitlang/core/async",
+  "moonbitlang/core/encoding/utf8",
+}
+
+options(
+  "native-stub": [ "socket.c" ],
+)
+
+supported_targets = "llvm"
+
+import {
+  "moonbitlang/core/async",
+} for "wbtest"
