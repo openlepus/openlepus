@@ -141,8 +141,20 @@ function consoleDriver(t, vm, rescue, serialRescue) {
       });
     }
   }
+  async function rejectOutput(pattern, duration) {
+    const signal = AbortSignal.timeout(duration);
+    for (;;) {
+      healthy();
+      assert(!pattern.test(log), "unexpected UART output");
+      assert(!ended, "guest exited while checking UART output");
+      if (signal.aborted) return;
+      await once(events, "change", {signal}).catch(error => {
+        if (!signal.aborted) throw error;
+      });
+    }
+  }
   return {
-    mark, expect, healthy,
+    mark, expect, healthy, rejectOutput,
     manager: () => managerPid,
     expectExit: pid => expectedExits.add(pid),
   };
@@ -182,7 +194,7 @@ export async function bootR3(t, dir, {wan = false, port, rescue = false, serialR
     stdio:[serialRescue ? "pipe" : "ignore", "pipe", "pipe"],
   });
   const closed = once(vm, "close");
-  const {expect, mark, healthy, manager, expectExit} = consoleDriver(t, vm, rescue, serialRescue);
+  const {expect, mark, healthy, rejectOutput, manager, expectExit} = consoleDriver(t, vm, rescue, serialRescue);
   async function stop() {
     if (vm.killed) return closed;
     const running = vm.kill("SIGTERM");
@@ -220,7 +232,7 @@ export async function bootR3(t, dir, {wan = false, port, rescue = false, serialR
   if (wan) mark("LAN1–LAN3 attached");
   if (serialRescue) {
     const send = line => vm.stdin.write(line + "\r");
-    return {stop, expect, mark, send, manager, expectExit, upstream};
+    return {stop, expect, mark, send, manager, expectExit, rejectOutput, upstream};
   }
   return {stop, expect, mark};
 }

@@ -177,4 +177,6 @@ test("native login fails closed when its shell link is broken", {timeout:180000}
   const result = await vm.expect(/([\s\S]*?)login: can't execute '\/bin\/lepus-shell': [^\r\n]+/, 15000);
   assert(!result[1].includes("lepus> "), "a broken login program must not start a shell");
   assert(!/(?:^|\n)(?:\/|~) # /.test(result[1]), "must not fall back to a root shell");
+  vm.send("echo OPENLEPUS_UNEXPECTED_SHELL");
+  await vm.rejectOutput(/lepus> |(?:^|\n)(?:\/|~) # |(?:^|\n)OPENLEPUS_UNEXPECTED_SHELL\r?\n/, 3000);
 });
