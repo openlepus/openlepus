@@ -13,9 +13,9 @@
 
 # OpenLepus OS
 
-OpenLepus 是一款开源家用路由器操作系统。即使 WAN 断网，电脑接入有线局域网后也能自动获取 IP 地址，通过浏览器管理路由器。
+OpenLepus 是一款开源家用路由器操作系统，通过本地 Web 界面进行管理。当 Linux 无法启动或正常管理页面不可用时，独立运行的 [Web Rescue](#web-rescue) 可提供本地故障诊断；使用已配置的救援固件，还可通过浏览器修复系统。
 
-OpenLepus 自研了 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两个服务负责分配地址、解析本地域名和向上游转发查询。启用可选网络服务后，即使 Linux 无法启动，[UEFI Web Rescue](#web-rescue) 也能复用同一套协议代码，为直连电脑分配临时地址并解析 `rescue.test`。
+OpenLepus 自研了 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两个服务负责分配地址、解析本地域名和向上游转发查询。UEFI Web Rescue 无需启动 Linux，也能在启用可选网络服务后复用同一套协议代码，为直连电脑分配临时地址并解析 `rescue.test`。
 
 > [!WARNING]
 > **原型仅在 ARM64 虚拟路由器上验证。** 实验使用受控上游和模拟 Wi-Fi，尚未验证实机和公网接入。请仅使用可丢弃的虚拟磁盘，切勿刷入实体路由器。
@@ -57,6 +57,8 @@ OpenLepus 自研了 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两�
 
 Web Rescue 是 [U-Boot 救援固件](docs/firmware.md#offline-installation-and-browser-repair)内置的 UEFI 应用，在 Linux 启动前通过 HTTP 提供本地救援页面。即使系统盘不可用，也能访问该页面。默认构建使用固定 IP 地址，仅提供只读诊断。
 
+Web Rescue 不依赖 Linux 管理服务。管理页面不可访问本身不会触发自动进入 Rescue，需使用相应启动路径提供的恢复入口。
+
 在隔离的救援网络中，启用 [DHCPv4](docs/testing.md#dhcp-in-web-rescue) 的固件最多可分配四个短期租约，仅保存在内存中。同时启用[本地 DNS](docs/testing.md#dns-in-web-rescue) 后，客户端可以通过 `http://rescue.test/` 打开救援页面。Web Rescue 不读取 Linux 保存的租约，也不向上游转发 DNS 查询。
 
 若已为设备配置救援固件，还可凭设备授权码上传已签名的系统包。
@@ -64,7 +66,7 @@ Web Rescue 是 [U-Boot 救援固件](docs/firmware.md#offline-installation-and-b
 - **系统安装**　在受支持的空白磁盘上安装 OpenLepus。若安装中断，可使用同一份系统包继续安装。
 - **系统恢复**　将镜像写入备用系统槽，保留设备标识和原有设置。
 
-当前 BPI-R3 模拟镜像从 TF 卡启动 Linux，尚未集成 Web Rescue。另一条启动路径使用 [EFI 加载器](docs/firmware.md#efi-recovery)，从 R 槽启动 Linux 恢复系统。
+BPI-R3 默认模拟镜像从 TF 卡启动 Linux。[同卡 Web Rescue 的验证进度](https://github.com/openlepus/openlepus/issues/180)与[真机恢复验收](https://github.com/openlepus/openlepus/issues/14)分别跟踪。另一条启动路径使用 [EFI 加载器](docs/firmware.md#efi-recovery)，从 R 槽启动 Linux 恢复系统。
 
 ### 设备控制面
 
