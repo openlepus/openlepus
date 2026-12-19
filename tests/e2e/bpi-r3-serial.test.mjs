@@ -167,5 +167,15 @@ test("BPI-R3 UART requires its own password and can recover the Web manager", {t
   await cold.expect(new RegExp("\\nMAC-" + mac + "-END\\r?\\n"), 5000);
   cold.send("sleep 4; ip -4 addr show dev wan; ldd /bin/busybox; echo VERIFIED");
   await cold.expect([/inet 192\.0\.2\.40\/24/, /libc.musl-aarch64.so.1/, /\nVERIFIED\r?\n/], 15000);
+  // Replace the authenticated shell in-place, then kill that same session
+  // from an isolated guest helper. PID 1 must reopen getty after a crash.
+  cold.send("(sleep 2; kill -9 $$) & exec /sbin/lepus shell");
+  await cold.expect(/OpenLepus maintenance shell/, 10000);
+  await cold.expect(/init: serial rescue pid=\d+/, 15000);
+  await wakeLogin(cold);
+  cold.send("root");
+  await cold.expect(/Password: /, 5000);
+  cold.send(password);
+  await cold.expect(/(?:^|\n)(?:\/|~) # /, 10000);
   cold.send("exit");
 });
