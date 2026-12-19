@@ -6,12 +6,17 @@ on:
   pull_request:
   public:
   workflow_dispatch:
+    inputs:
+      benchmark_shards:
+        description: Run a cache warmup and three serial comparisons of shard profiles 1, 2 and 3
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ inputs.benchmark_shards && github.ref || github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -51,12 +56,75 @@ jobs:
     if: needs.changes.outputs.system == 'true'
     uses: ./.github/workflows/guest.yml
 
+  # Keep every arm on this workflow's immutable revision. Dependencies serialize
+  # the measurements independently of the dispatch client.
+  benchmark-warmup:
+    if: github.event_name == 'workflow_dispatch' && inputs.benchmark_shards
+    uses: ./.github/workflows/guest.yml
+    with:
+      shards: 3
+
+  r1-s1:
+    needs: benchmark-warmup
+    uses: ./.github/workflows/guest.yml
+    with:
+      shards: 1
+
+  r1-s2:
+    needs: r1-s1
+    uses: ./.github/workflows/guest.yml
+    with:
+      shards: 2
+
+  r1-s3:
+    needs: r1-s2
+    uses: ./.github/workflows/guest.yml
+    with:
+      shards: 3
+
+  r2-s1:
+    needs: r1-s3
+    uses: ./.github/workflows/guest.yml
+    with:
+      shards: 1
+
+  r2-s2:
+    needs: r2-s1
+    uses: ./.github/workflows/guest.yml
+    with:
+      shards: 2
+
+  r2-s3:
+    needs: r2-s2
+    uses: ./.github/workflows/guest.yml
+    with:
+      shards: 3
+
+  r3-s1:
+    needs: r2-s3
+    uses: ./.github/workflows/guest.yml
+    with:
+      shards: 1
+
+  r3-s2:
+    needs: r3-s1
+    uses: ./.github/workflows/guest.yml
+    with:
+      shards: 2
+
+  r3-s3:
+    needs: r3-s2
+    uses: ./.github/workflows/guest.yml
+    with:
+      shards: 3
+
   hashes:
     needs: changes
     if: needs.changes.outputs.hashes == 'true'
     uses: ./.github/workflows/sha256.yml
 
   dashboard:
+    if: github.event_name != 'workflow_dispatch' || !inputs.benchmark_shards
     # Exercise a relocated host build in the existing tests.
     env:
       OPENLEPUS_BUILD_DIR: .local/ci-build
