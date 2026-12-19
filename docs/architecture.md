@@ -8,7 +8,7 @@ The [standalone wired image](testing.md#standalone-wired-image) and [BPI-R3 emul
 
 Use [Ports and Adapters](https://alistair.cockburn.us/hexagonal-architecture/) to keep dependencies pointing toward the domain. Keep contracts simple (KISS). The [reconciler](../services/control/reconcile.mbt) illustrates the Open–Closed Principle. A new health check supplies observation and repair functions without changing the scheduler.
 
-Prefer an embeddable library with a stable API. Keep [FFI](https://docs.moonbitlang.com/en/latest/language/ffi.html) bindings small and document ownership and lifetimes. When a service needs its own process, prefer its documented control API. Confine CLI calls, generated files and output parsing to the platform adapter.
+Prefer an embeddable library with a stable API. Keep [native bindings](#moonbit-and-native-bindings) in platform adapters. When a service needs its own process, prefer its documented control API. Confine CLI calls, generated files and output parsing to the platform adapter.
 
 ### Network protocol cores
 
@@ -104,9 +104,27 @@ The [page builder](../apps/manager/build_pages/) renders [typed HTML, CSS and SV
 
 The browser loads its local Wasm-GC application through a small [JavaScript bridge](../apps/dashboard/public/bridge.js). The [Rescue page builder](../apps/manager/rescue_pages/) renders recovery pages ahead of time so the firmware can serve them from memory.
 
-Keep [mount policy](../services/linux/mount.mbt), [request and event deadlines](../libs/model/rescue/timing.mbt), [slot selection](../platform/efi/loader/boot.mbt), [installation order](../apps/rescue/installer/install.mbt) and update validation in MoonBit. Prefer the standard library, then an existing package that meets the target's constraints. Share direct libc bindings for stable scalar or borrowed-buffer interfaces, including the [Linux clocks](../services/linux/clock.mbt).
+### MoonBit and native bindings
 
-Use a small C adapter when the platform needs native layouts, callbacks, immediate error capture or special execution rules. Examples include [Linux process and signal handling](../apps/init/linux.c), [UEFI services](../platform/efi/loader/platform.c), [lwIP callbacks](../platform/efi/rescue/network.c) and U-Boot integration. Keep memory ownership and bounds checks at the interface that accesses the raw buffer or device. Verify the affected images and compare their size before replacing an adapter.
+Prefer the MoonBit standard library, then an existing package that meets the [target's constraints](#service-targets). Keep [mount policy](../services/linux/mount.mbt), [request and event deadlines](../libs/model/rescue/timing.mbt), [slot selection](../platform/efi/loader/boot.mbt), [installation order](../apps/rescue/installer/install.mbt) and update validation in MoonBit.
+
+| Choice | When to use it | OpenLepus examples |
+| --- | --- | --- |
+| Pure MoonBit | Parse and encode packets, convert byte order and make protocol decisions in the [Sans-I/O core](#network-protocol-cores). Avoid a native call for each field. | [DNS word reads](../libs/model/service/dns/name.mbt) and [DHCPv4 option decoding](../libs/model/service/dhcp/options.mbt) |
+| Direct FFI | Bind a stable native symbol with `extern "C"` when the adapter can verify the argument widths, layout and borrowing rules on every supported target. Share bindings for scalar values and borrowed buffers. | [Linux clocks](../services/linux/clock.mbt) and [DHCP socket operations](../apps/daemons/dhcpd/link.mbt) |
+| Thin `.c` wrapper | Use native headers for complex layouts, macros or `ioctl` requests. Keep callbacks, immediate `errno` capture and special execution rules close to the platform API. Return results to MoonBit for policy decisions. | [PID 1 signals and interface setup](../apps/init/linux.c), [UEFI services](../platform/efi/loader/platform.c), [lwIP callbacks](../platform/efi/rescue/network.c) and U-Boot integration |
+
+Both native paths use MoonBit's [foreign function interface (FFI)](https://docs.moonbitlang.com/en/latest/language/ffi.html). Document who owns each buffer or descriptor, how long a borrow lasts and who releases resources on error or cancellation. Check bounds where code accesses raw memory or a device. Before replacing an adapter, verify the affected images and compare their sizes.
+
+#### BPI-R3 measurements
+
+The [BPI-R3 emulator](testing.md#boot-from-a-virtual-microsd-card) ran three ARM64 LLVM release builds based on [`b2cd0b7`](https://github.com/openlepus/openlepus/commit/b2cd0b7e020a33b62d7cf1dd18a9a665d93ac36a) under QEMU TCG. Only the 16-bit DNS and 32-bit DHCP field reads changed. The parsers used MoonBit shifts, direct calls to `ntohs` or `ntohl`, or C wrappers around the same functions. All three shared the Linux I/O path.
+
+In a separate 32-bit byte-swap loop, LLVM emitted an inline `rev` for MoonBit. With inlining and tail calls disabled for the wrapper, the extra C call cost a median 21.7 ns per iteration over direct FFI across 12 paired blocks. The median times to parse a DNS query were 5.05 µs in MoonBit, 5.62 µs with direct FFI and 5.94 µs with the wrapper. No variant consistently led in end-to-end DNS throughput. UDP loopback compared only direct and wrapped calls, with no consistent advantage for either.
+
+For DHCP INFORM, wrapper throughput was 32.1% below MoonBit in the longer separate-image runs (median of three paired changes). When one daemon selected the read path per request, the median change was +0.9% across 12 blocks, ranging from −42.4% to +36.2%. The cause of the difference between images remains unresolved.
+
+For a performance change, rotate the order of equivalent workloads and check the results for correctness. Measure the operation separately from client throughput and tail latency. Use QEMU to compare implementations and verify capacity claims on physical hardware.
 
 ### Linux process ownership
 
