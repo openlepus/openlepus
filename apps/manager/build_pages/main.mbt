@@ -18,7 +18,11 @@ async fn main {
     }
   }
   let base = @fs.read_text("platform/linux/initramfs.list")
-  let shared = base + "\n" + manifest.to_string()
+  let assets = "\n" + manifest.to_string()
+  @fs.write_text(root + "board.list", base + assets)
+  let shared = base +
+    "file /router ${OPENLEPUS_BUILD_DIR}/aarch64/guest 0755 0 0\n" +
+    assets
   @fs.write_text(root + "shared.list", shared)
   @fs.write_text(
     root + "initramfs.list",

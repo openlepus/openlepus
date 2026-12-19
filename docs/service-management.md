@@ -4,11 +4,13 @@ A manager restart must leave the network owner, active settings, trial ticket an
 
 ## Current images
 
-The [standalone wired image](testing.md#standalone-wired-image) and [emulated BPI-R3](testing.md#boot-from-a-virtual-microsd-card) ship five service executables for six roles. PID 1 supervises the manager and controller. The controller starts and monitors the [HTTPS worker](#https-worker), `lepus-dhcpd`, `lepus-dnsd` and the [experimental NTP observer](time.md#first-implementation-linux-only), `lepus-ntpd`. The same observer runs in the multi-call provider image. The [comparison lab](testing.md#compare-lan-roles) defaults to combined dnsmasq for DHCP and DNS.
+The [standalone wired image](testing.md#standalone-wired-image) and [default BPI-R3 emulator image](testing.md#boot-from-a-virtual-microsd-card) ship five service executables for six roles. PID 1 supervises the manager and controller. The controller starts and monitors the [HTTPS worker](#https-worker), `lepus-dhcpd`, `lepus-dnsd` and the [experimental NTP observer](time.md#first-implementation-linux-only), `lepus-ntpd`. The same observer runs in the multi-call provider image. The [comparison lab](testing.md#compare-lan-roles) defaults to combined dnsmasq for DHCP and DNS.
 
-The device runs `/init` as PID 1 and `/network` as the controller. The network lab and installed Linux firmware use `/lab` for the controller. In both cases PID 1 launches the controller with `NoNewPrivs` and starts `/router` as the loopback manager. The controller runs `/router httpd LAN_IP` as a separate process and reconciles the [LAN services](service-providers.md). PID 1 reaps adopted children.
+These standalone builds run `/init` as PID 1 and `/network` as the controller. The network lab and installed Linux firmware use `/lab` for the controller. In both cases PID 1 launches the controller with `NoNewPrivs` and starts `/router` as the loopback manager. The controller runs `/router httpd LAN_IP` as a separate process and reconciles the [LAN services](service-providers.md). PID 1 reaps adopted children.
 
 [Pre-boot Web Rescue](architecture.md#service-targets) owns its own event pump. It can use a portable service core with explicit time, state and transport capabilities even if Linux cannot boot. Keep process roles, Unix sockets, child retry policy and the dashboard out of that build. A Linux recovery slot follows the Linux rules.
+
+Both [BPI-R3 hardware variants](bpi-r3-hardware.md) use an independent [board init](../apps/init/board/main.mbt) and one [service executable](../apps/network/providers/main.mbt). The read-only selector must be `single`. PID 1 rejects provider overrides and selects the native services. It starts `/sbin/lepus network` and `/sbin/lepus manager` with `NoNewPrivs`. The controller owns the four worker processes (`httpd`, `dhcpd`, `dnsd` and `ntpd`). A manager restart preserves all five other PIDs.
 
 ## Shared service executable with real LAN DHCP
 

@@ -46,14 +46,14 @@ OpenLepus 内置 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两个�
 
 ### Linux 用户态服务
 
-在采用 [multi-call binary](docs/service-management.md#shared-service-executable-with-real-lan-dhcp) 的镜像中，六个 Linux 进程共用同一个可执行文件 `/sbin/lepus`，通过首个启动参数 `manager`、`httpd`、`network`、`dhcpd`、`dnsd` 或 `ntpd` 选择各自的角色。
+[BPI-R3 实机 TF 卡镜像](docs/bpi-r3-hardware.md)的普通版和串口救援版均采用 [multi-call binary](docs/service-management.md#shared-service-executable-with-real-lan-dhcp)。六个 Linux 进程共用同一个可执行文件 `/sbin/lepus`，通过首个启动参数 `manager`、`httpd`、`network`、`dhcpd`、`dnsd` 或 `ntpd` 选择各自的角色。
 
 这种组织方式减少了各个程序中重复打包的公共代码，并允许多个进程共享同一文件的只读代码页，降低存储和内存的重复占用。各角色仍有独立的进程、堆、栈和运行状态。
 
 - **控制面**　PID 1 分别监督 Web 管理服务和网络控制器。网络控制器应用网络配置，并在有线局域网上启动 HTTPS 进程。该进程验证身份后，通过回环地址将请求转发给管理服务。
 - **网络服务层**　DHCPv4 服务器在重启后恢复已保存的租约。即使上游不可用，DNS 转发器也能根据租约解析本地域名。WAN 侧的 DHCP 客户端由独立的 BusyBox `udhcpc` 提供。
 
-[独立有线镜像](docs/testing.md#standalone-wired-image)和 [BPI-R3 模拟镜像](docs/testing.md#boot-from-a-virtual-microsd-card)将这六个角色[打包成五个可执行文件](docs/service-management.md#current-images)。管理服务和 HTTPS 进程共用 `/router`。两种镜像首次启动时就会运行 OpenLepus 的 DHCPv4 服务器和 DNS 转发器，不会回退到 dnsmasq。[实验性 NTP 进程](docs/time.md#first-implementation-linux-only)仅探测 WAN DHCP 提供的时间源，不调整系统时钟，也不向局域网授时。[对照实验](docs/service-providers.md)保留 dnsmasq 作为参考。
+[独立有线镜像](docs/testing.md#standalone-wired-image)和 [BPI-R3 默认模拟镜像](docs/testing.md#boot-from-a-virtual-microsd-card)将这六个角色[打包成五个可执行文件](docs/service-management.md#current-images)。管理服务和 HTTPS 进程共用 `/router`。两种镜像首次启动时就会运行 OpenLepus 的 DHCPv4 服务器和 DNS 转发器，不会回退到 dnsmasq。[实验性 NTP 进程](docs/time.md#first-implementation-linux-only)仅探测 WAN DHCP 提供的时间源，不调整系统时钟，也不向局域网授时。[对照实验](docs/service-providers.md)保留 dnsmasq 作为参考。
 
 ### Web Rescue
 

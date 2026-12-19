@@ -9,6 +9,15 @@ import { buildPath } from "./artifacts.mjs";
 const target = process.env.OPENLEPUS_BPI_R3_TARGET;
 assert(target === undefined || target === "hardware" || target === "rescue");
 export const r3Identity = target === "hardware" ? "device-hardware" : "device";
+
+// Both private TF variants must omit standalone services and lab programs.
+export function checkHardwareLayout(archive) {
+  const paths = execFileSync("cpio", ["-it", "--quiet"], {input:archive, encoding:"utf8"}).trim().split("\n");
+  assert.equal(new Set(paths).size, paths.length);
+  for (const path of ["init", "etc/lepus-layout", "sbin/lepus"]) assert(paths.includes(path), path);
+  assert(!paths.some(p => /^(router|network|lab|observer|usr\/sbin\/(dnsmasq|lepus-.*))$/.test(p)));
+}
+
 const source = target === "rescue" ? "bpi-r3/rescue-disk/sd.img" : target === "hardware" ? "bpi-r3/hardware-disk/sd.img" : "bpi-r3/disk/sd.img";
 
 // The controlled peers must address the MACs actually provisioned in this card.

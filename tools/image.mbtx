@@ -602,7 +602,8 @@ fn device_pipeline(
     work,
     manifest.filter(line => !line.contains(" dnsmasq-")),
   )
-  let manifests = ["network", "admin", "wired", "wired-identity"]
+  let layout = if hardware { "board" } else { "wired" }
+  let manifests = ["network", "admin", layout, "wired-identity"]
   let rescue = if serial_rescue {
     manifests.push("serial-rescue")
     task("Create serial rescue identity", () => serial_identity(work, wired))
@@ -617,9 +618,14 @@ fn device_pipeline(
     task("List device files", () => {
       listing(
         list,
-        build + "/pages/shared.list",
+        build +
+        (if hardware { "/pages/board.list" } else { "/pages/shared.list" }),
         manifests,
-        extra=worker_file("dhcpd") + worker_file("dnsd") + worker_file("ntpd"),
+        extra=if hardware {
+          ""
+        } else {
+          worker_file("dhcpd") + worker_file("dnsd") + worker_file("ntpd")
+        },
         serial_rescue~,
       )
     })

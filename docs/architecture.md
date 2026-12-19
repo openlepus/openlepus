@@ -77,7 +77,7 @@ The firmware adapter uses the [existing event pump](../platform/efi/rescue/netwo
 
 ## Runtime boundaries
 
-The Linux [multi-call binary](service-management.md#shared-service-executable-with-real-lan-dhcp) runs the manager, HTTPS worker, network controller, DHCPv4 server and DNS forwarder as separate processes of `/sbin/lepus`. PID 1 supervises the manager and controller. The controller starts the three LAN workers.
+The BPI-R3 hardware TF images use a Linux [multi-call binary](service-management.md#shared-service-executable-with-real-lan-dhcp) that runs the manager, HTTPS worker, network controller, DHCPv4 server, DNS forwarder and NTP observer as separate processes of `/sbin/lepus`. PID 1 supervises the manager and controller. The controller starts the HTTPS, DHCP, DNS and NTP workers.
 
 On the [standalone wired image](service-management.md#current-images), the manager and [HTTPS worker](service-management.md#https-worker) share `/router`. Each has its own PID and address space. The controller, DHCPv4 server and DNS forwarder have dedicated executables.
 

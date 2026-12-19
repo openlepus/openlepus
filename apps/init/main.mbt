@@ -421,9 +421,9 @@ fn wired_boot(pair? : (Launch, Launch)) -> Boot? {
 
 ///|
 /// The direct Linux image always starts the wired owner and local manager.
-pub fn run_device() -> Unit {
+pub fn run_device(pair? : (Launch, Launch)) -> Unit {
   start(
-    wired_boot(),
+    wired_boot(pair?),
     serial_rescue=proc_text(b"/etc/securetty\x00") == "ttyS0\n",
   )
 }

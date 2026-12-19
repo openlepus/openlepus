@@ -614,6 +614,8 @@ fn arm64(
     Guest | Device => {
       let wired = [
         ("init/device", "device", "device-init"),
+        ("init/board", "board", "board-init"),
+        ("network/providers", "providers", "lepus"),
         ("manager/guest", "guest", "guest"),
         ("network/device", "device", "network"),
         ("network/dhcpd", "dhcpd", "lepus-dhcpd"),
@@ -1259,6 +1261,8 @@ async test "preview preserves sysroot order and target-specific build steps" {
     if mode is Device {
       assert_false(plan.contains("Strip lab"))
       assert_true(plan.contains("Strip device-init"))
+      assert_true(plan.contains("Strip board-init"))
+      assert_true(plan.contains("Strip lepus\n"))
     }
     for
       label in [
