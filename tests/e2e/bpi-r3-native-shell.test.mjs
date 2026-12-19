@@ -38,8 +38,15 @@ test("native UART login enters the shared ELF and requires fresh authentication 
   await vm.expect([/Executable: \/sbin\/lepus/, /Memory total: \d+ bytes/, /\r?\n\r\x1b\[Klepus> /], 10000);
   vm.send("up\t");
   await vm.expect([/Uptime: \d+ s/, /\r?\n\r\x1b\[Klepus> /], 10000);
+  vm.send("\x1b[A");
+  await vm.expect(/Uptime: \d+ s/, 10000);
+  await vm.expect(/\r?\n\r\x1b\[Klepus> /, 10000);
+  vm.send("discard\x03status");
+  await vm.expect(/Memory total: \d+ bytes/, 10000);
+  await vm.expect(/\r?\n\r\x1b\[Klepus> /, 10000);
   vm.send("service status");
-  await vm.expect([/Controller observation: current/, /\r?\n\r\x1b\[Klepus> /], 10000);
+  await vm.expect(/Controller observation: current/, 10000);
+  await vm.expect(/\r?\n\r\x1b\[Klepus> /, 10000);
   vm.send("logs");
   const [logResult] = await vm.expect([/(?:Network: [^\r\n]+)\r?\n/, /\r?\n\r\x1b\[Klepus> /], 10000);
   t.diagnostic(logResult[0]);
