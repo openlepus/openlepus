@@ -207,4 +207,24 @@ test("BPI-R3 UART requires its own password and can recover the Web manager", {t
   cold.send(password);
   await cold.expect(/(?:^|\n)(?:\/|~) # /, 10000);
   cold.send("exit");
+  await cold.stop();
+
+  // A fresh private card has no upstream peer or cached WAN lease. A routing
+  // error must remain distinct from a probe that reached a silent peer.
+  const offlineDir = await mkdtemp("/tmp/openlepus-r3-offline-");
+  t.after(() => rm(offlineDir, {recursive:true, force:true}));
+  const offlinePort = await loopbackPort();
+  const offline = await bootR3(t, offlineDir, {port:offlinePort, serialRescue:true});
+  await wakeLogin(offline);
+  offline.send("root");
+  await offline.expect(/Password: /, 5000);
+  offline.send(password);
+  await offline.expect(/(?:^|\n)(?:\/|~) # /, 10000);
+  offline.send("echo OFFLINE-BEGIN; /sbin/lepus ping 192.0.2.2; echo OFFLINE-$?; echo OFFLINE-END");
+  const [, offlinePing] = await offline.expect(/\nOFFLINE-BEGIN\r?\n([\s\S]*?)\nOFFLINE-END\r?\n/, 10000);
+  assert.match(offlinePing, /Diagnostic unavailable:.*echo socket failed/);
+  assert.match(offlinePing, /OFFLINE-1/);
+  assert.doesNotMatch(offlinePing, /No reply from/);
+  await expectWeb(offlinePort, card, ca);
+  offline.send("exit");
 });
