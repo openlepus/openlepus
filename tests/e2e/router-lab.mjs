@@ -182,7 +182,7 @@ export function boot(t, dir, role, links, port, {rescuePort, failWriteSector, ra
   if (port !== undefined && !wired) args.push("-netdev", `user,id=host,restrict=on,hostfwd=tcp:127.0.0.1:${port}-10.0.2.15:443`,
     "-device", "virtio-net-device,netdev=host,mac=52:54:00:00:03:01");
   const directPage = wired && !wired.layout && port !== undefined;
-  let roles = directPage ? httpsRoles() : undefined;
+  let roles = directPage ? httpsRoles({embedded: wired.embedded}) : undefined;
   const diagnostics = directPage && testLogLevel() !== "off";
   const proxyExpected = diagnostics && !wired.embedded;
   if (proxyExpected) traceProxy(dir, args);
@@ -271,7 +271,7 @@ export function boot(t, dir, role, links, port, {rescuePort, failWriteSector, ra
   function beginReboot() {
     phase = "warm";
     managerStarts = 0;
-    if (directPage) roles = httpsRoles();
+    if (directPage) roles = httpsRoles({embedded: wired.embedded});
     marks = new Map();
     phases.set(phase, marks);
     started = performance.now();

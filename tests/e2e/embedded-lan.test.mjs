@@ -16,18 +16,24 @@ test("the standalone wired device serves DHCP, local names and HTTPS", {timeout:
   const input = await readFile(image);
   const files = execFileSync("cpio", ["-it", "--quiet"], {input, encoding:"utf8"}).trim().split("\n");
   assert.equal(new Set(files).size, files.length, "duplicate path in device image");
-  for (const path of ["init", "router", "network"]) {
+  const links = ["sbin/lepus", "sbin/network", "sbin/manager", "sbin/httpd", "sbin/dhcpd", "sbin/dnsd", "sbin/ntpd"];
+  for (const path of ["init", ...links]) {
     assert(files.includes(path), path);
   }
   assert(files.includes("sbin/init"));
   const extracted = await mkdtemp("/tmp/openlepus-wired-init-");
   t.after(() => rm(extracted, {recursive:true, force:true}));
-  execFileSync("cpio", ["-id", "--quiet", "init", "sbin/init"], {cwd:extracted, input});
+  execFileSync("cpio", ["-id", "--quiet", "init", "sbin/init", ...links], {cwd:extracted, input});
   const [bootEntry, initEntry] = await Promise.all([stat(extracted + "/init"), stat(extracted + "/sbin/init")]);
   assert.equal(bootEntry.dev, initEntry.dev);
   assert.equal(bootEntry.ino, initEntry.ino);
-  assert.deepEqual(files.filter(path => path.startsWith("usr/sbin/lepus-")).sort(),
-    ["usr/sbin/lepus-dhcpd", "usr/sbin/lepus-dnsd", "usr/sbin/lepus-ntpd"]);
+  const executable = await stat(extracted + "/sbin/lepus");
+  for (const link of links) {
+    const entry = await stat(extracted + "/" + link);
+    assert.equal(entry.dev, executable.dev, link);
+    assert.equal(entry.ino, executable.ino, link);
+  }
+  assert(!files.some(path => path === "router" || path === "network" || path.startsWith("usr/sbin/lepus-")));
   assert(!files.some(path => /(^|\/)(dnsmasq|lab|observer|hostapd|nginx|admin\.conf|https-trace)$/.test(path)));
   const card = checkDeviceIdentity("device", input);
 

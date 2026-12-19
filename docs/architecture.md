@@ -79,7 +79,7 @@ The firmware adapter uses the [existing event pump](../platform/efi/rescue/netwo
 
 The BPI-R3 hardware TF images use a Linux [multi-call binary](service-management.md#current-images) with hard-link entries for the manager, HTTPS worker, network controller, DHCPv4 server, DNS forwarder and NTP observer. These are separate processes of one ELF. PID 1 supervises the manager and controller. The controller starts the HTTPS, DHCP, DNS and NTP workers.
 
-In the [standalone wired image](service-management.md#current-images), which still needs migration to the shared executable, the manager and [HTTPS worker](service-management.md#https-worker) share `/router`. Each has its own PID and address space. The controller, DHCPv4 server and DNS forwarder have dedicated executables.
+The [standalone wired image](service-management.md#current-images) uses the same multi-call service layout. Each role has its own PID and address space.
 
 The [six test layouts](../tests/service-layouts/README.md#role-matrix) vary packaging and supervision independently. The [Plan D experiment](service-management.md#plan-d-experiment) tests direct PID 1 supervision of the controller, manager and two synthetic workers. The HTTPS worker remains a child of the controller in every layout.
 
@@ -96,9 +96,9 @@ The [six test layouts](../tests/service-layouts/README.md#role-matrix) vary pack
 | [Rescue](../apps/rescue/) | Expose diagnostics before Linux starts and install or repair supported virtual media. |
 | [Platform](../platform/) | Provide Linux file manifests, kernel configuration, boot commands and freestanding firmware adapters. |
 
-[Init](../apps/init/main.mbt) brings up loopback before launching the network owner and supervising the [Web manager](../apps/manager/guest/) as `/router`. The manager can bind independently of LAN and radio setup. Restarting it tests management recovery. Interrupting the network owner exercises a different failure path. See [what the dashboard can verify](control-plane.md#what-the-dashboard-can-verify).
+[Init](../apps/init/main.mbt) brings up loopback before launching the network owner and supervising the [Web manager](../apps/manager/guest/) independently. The manager can bind independently of LAN and radio setup. Restarting it tests management recovery. Interrupting the network owner exercises a different failure path. See [what the dashboard can verify](control-plane.md#what-the-dashboard-can-verify).
 
-The [standalone wired image](testing.md#standalone-wired-image) starts `/network`. Its [board configuration](../apps/network/board.mbt) assigns the two Ethernet roles explicitly, selects direct boot and reports an absent radio. The lab starts `/lab`, identifies ports by fixture MAC, and supplies the simulated radio, controlled DNS record and radio forwarding rules. Both entry points use the same wired controller. Initial activation, rollback and scoped repairs keep the selected board policy.
+The [standalone wired image](testing.md#standalone-wired-image) starts `/sbin/network`. Its [board configuration](../apps/network/board.mbt) assigns the two Ethernet roles explicitly, selects direct boot and reports an absent radio. The lab starts `/lab`, identifies ports by fixture MAC, and supplies the simulated radio, controlled DNS record and radio forwarding rules. Both entry points use the same wired controller. Initial activation, rollback and scoped repairs keep the selected board policy.
 
 The [page builder](../apps/manager/build_pages/) renders [typed HTML, CSS and SVG components](../apps/manager/internal/pages/) on the build host. It emits one page per [supported locale](i18n.md#current-support) for each profile (read-only guest, router and system), one shared stylesheet and a file list for the initramfs. The guest manager selects the profile at startup. The host demo renders its read-only pages once at startup. Neither path embeds device readings or saved settings.
 

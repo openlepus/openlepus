@@ -18,9 +18,9 @@ Migration is incomplete until every supported production, development and mainte
 
 ## Current images
 
-Currently, the [standalone wired image](testing.md#standalone-wired-image) and [default BPI-R3 emulator image](testing.md#boot-from-a-virtual-microsd-card) ship five service executables for six roles. PID 1 supervises the manager and controller. The controller starts and monitors the [HTTPS worker](#https-worker), `lepus-dhcpd`, `lepus-dnsd` and the [experimental NTP observer](time.md#first-implementation-linux-only), `lepus-ntpd`. The same observer runs in the multi-call provider image. The [comparison lab](testing.md#compare-lan-roles) defaults to combined dnsmasq for DHCP and DNS.
+The [standalone wired image](testing.md#standalone-wired-image), [default BPI-R3 emulator image](testing.md#boot-from-a-virtual-microsd-card) and hardware variants use one multi-call ELF for the manager, controller, [HTTPS worker](#https-worker), DHCP, DNS and the [experimental NTP observer](time.md#first-implementation-linux-only). PID 1 supervises the manager and controller; the controller starts and monitors the four workers. The [comparison lab](testing.md#compare-lan-roles) defaults to combined dnsmasq for DHCP and DNS.
 
-These standalone builds run `/init` as PID 1 and `/network` as the controller. The network lab and installed Linux firmware use `/lab` for the controller. In both cases PID 1 launches the controller with `NoNewPrivs` and starts `/router` as the loopback manager. The controller runs `/router httpd LAN_IP` as a separate process and reconciles the [LAN services](service-providers.md). PID 1 reaps adopted children.
+These device builds run `/init` as PID 1 and `/sbin/network` as the controller. The network lab and installed Linux firmware use `/lab` for the controller and `/router` for the loopback manager. PID 1 launches the controller with `NoNewPrivs`; the controller runs HTTPS as a separate process and reconciles the [LAN services](service-providers.md). PID 1 reaps adopted children.
 
 [Pre-boot Web Rescue](architecture.md#service-targets) owns its own event pump. It can use a portable service core with explicit time, state and transport capabilities even if Linux cannot boot. Keep process roles, Unix sockets, child retry policy and the dashboard out of that build. A Linux recovery slot follows the Linux rules.
 
@@ -48,7 +48,7 @@ The wired [provider check](../tests/service-layouts/providers.test.mjs) boots an
 | [HTTPS worker](#https-worker) | Network | The `httpd` role binds the active LAN on port 443 and loads the device identity. It drops supplementary groups and runs as `nobody` with `NoNewPrivs` before reporting readiness. It exits with its parent. |
 | Reference provider | Started by network | A single-role dnsmasq process when the other role is under test. The `native` wired image includes the dnsmasq executable but runs both OpenLepus workers and no dnsmasq process. |
 
-The [DHCP](service-providers.md#moonbit-lan-dhcp) and [DNS](service-providers.md#moonbit-dns) workers currently also build as isolated standalone comparisons. These are test fixtures, not release artifacts; migrate the remaining device images to the shared executable. This check establishes executable sharing and client service. Full supervision by PID 1, narrower worker privileges, controller takeover and loss of the service file need separate qualification.
+The [DHCP](service-providers.md#moonbit-lan-dhcp) and [DNS](service-providers.md#moonbit-dns) workers currently also build as isolated standalone comparisons. These are test fixtures, not release artifacts. This check establishes executable sharing and client service. Full supervision by PID 1, narrower worker privileges, controller takeover and loss of the service file need separate qualification.
 
 ### HTTPS worker
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { errorMonitor } from "node:events";
 
-const listener = /^\/router httpd pid=([1-9]\d{0,6})$/;
+const listener = /^\/(?:router|sbin\/httpd) httpd pid=([1-9]\d{0,6})$/;
 const proxyStage = /^OLHTTPS stage=(?:(accept|tls|request|upstream)|(response|complete) status=[1-5]\d{2})$/;
 const stages = ["accept", "tls", "request", "upstream", "response", "complete"];
 const codes = new Set([
@@ -26,8 +26,8 @@ function count(n) {
 }
 
 // Observe the ordinary wired image without opening a probe connection or
-// delaying the first GET. Both processes use /router and have separate PIDs.
-export function httpsRoles() {
+// delaying the first GET. The manager and HTTPS worker have separate PIDs.
+export function httpsRoles({embedded = false} = {}) {
   let manager, https, launches = 0, workers = 0, ready = 0;
   function observe(line) {
     const started = /^init: started pid=([1-9]\d{0,6})$/.exec(line);
@@ -35,7 +35,7 @@ export function httpsRoles() {
     if (started) {
       manager = Number(started[1]);
       launches++;
-    } else if (worker) {
+    } else if (worker && line.startsWith(embedded ? "/sbin/httpd " : "/router ")) {
       https = Number(worker[1]);
       workers++;
     } else if (line === "https ready") {
@@ -44,10 +44,10 @@ export function httpsRoles() {
   }
   function verify(t) {
     assert.equal(launches, 1, "expected one manager launch before the first response");
-    assert.equal(workers, 1, "expected one /router httpd launch before the first response");
+    assert.equal(workers, 1, "expected one HTTPS worker launch before the first response");
     assert.equal(ready, 1, "expected one HTTPS readiness message");
     assert(manager > 1 && https > 1 && manager !== https, "expected distinct manager and HTTPS processes");
-    t.diagnostic("/router pid=" + manager + " /router httpd pid=" + https);
+    t.diagnostic("manager pid=" + manager + " httpd pid=" + https);
   }
   return {observe, verify};
 }

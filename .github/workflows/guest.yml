@@ -144,6 +144,7 @@ jobs:
           path: &userspace-path |
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/init
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/device-init
+            ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/wired-fixture-init
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/watchdog-init
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/board-init
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/lepus

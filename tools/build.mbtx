@@ -625,7 +625,12 @@ fn arm64(
         ("network/ntpd", "ntpd", "lepus-ntpd"),
       ]
       if mode is Guest {
-        [("init/lab", "lab", "init"), ("network/lab", "lab", "lab"), ..wired]
+        [
+          ("init/lab", "lab", "init"),
+          ("init/wired_fixture", "wired_fixture", "wired-fixture-init"),
+          ("network/lab", "lab", "lab"),
+          ..wired,
+        ]
       } else {
         wired
       }
