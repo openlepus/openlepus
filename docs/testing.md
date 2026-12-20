@@ -283,6 +283,20 @@ The [lease event test](../tests/e2e/lease-events.test.mjs) adds an independent c
 
 Run the same test with the `combined`, `split` and `dhcp` service profiles. Set `OPENLEPUS_LEASE_SAMPLES=20` for repeated measurements. Keep the images, guest CPU count and browser fixed when comparing runs. These measurements cover lease observations. Applying a pool change and confirming it on disk have separate completion points.
 
+### Demonstrate a WAN outage
+
+Use the [English recording](../assets/demo/dashboard-en.gif) or [Simplified Chinese recording](../assets/demo/dashboard-zh-CN.gif) for a short walkthrough. Both use the generated system page and real Wasm-GC client in Chrome. The [interface fixture](../tests/e2e/interface-fixture.mjs) supplies synthetic observations at selected times. No router receives these events.
+
+| What to watch | Before the outage | While the WAN is unavailable | After a new lease |
+| --- | --- | --- | --- |
+| WAN | DHCP address `192.0.2.40/24`, gateway replies | First the gateway stops replying. At expiry the old WAN address and resolver disappear. | `198.51.100.60/25` and a different gateway appear. Traffic resumes. |
+| DNS | Local service ready, upstream answers | Upstream queries time out, then no upstream remains. The local check stays ready. | A new upstream answers. A gateway reply alone cannot establish this. |
+| Local access | LAN `10.42.0.1/24`, two recorded leases | The local page keeps updating. Neither a recorded lease nor a live page proves forwarding. | The LAN address and two records remain visible. |
+
+For a live demonstration with independent evidence, follow [WAN lease recovery](#verify-wan-lease-recovery) in the isolated native provider lab. Ask a downstream client to renew and resolve a local name during the outage. After recovery use the changed upstream HTTP destination to demonstrate forwarding. The [host preview](development.md#read-only-demo) only shows host readings.
+
+Two separate demonstrations cover different failures. [Try a different IPv4 network](#try-a-different-ipv4-network) and leave the trial unconfirmed to see the saved settings return. For an unbootable Linux image, [exercise same-card Rescue](#verify-rescue-on-the-same-virtual-tf-card) on disposable virtual media. Losing the dashboard connection by itself does not start Rescue.
+
 ### Verify WAN lease recovery
 
 The automated [WAN test](../tests/e2e/uplink.mjs) boots a separate [upstream peer](../apps/network/uplink_fixture.mbt) on an isolated link. Only this peer resolves `transfer.example.com`. The answer has a 300-second TTL and changes between networks. Both the resolver and the HTTP destination require a default route.

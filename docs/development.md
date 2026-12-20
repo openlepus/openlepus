@@ -74,7 +74,7 @@ After [selecting the nightly SDK](#moonbit-nightly), run the demo from the repos
 moon run tools/run.mbtx -- demo
 ```
 
-Open the URL printed by the manager. Stop the demo with Ctrl+C. The host only exposes the read-only dashboard. Editing network settings requires the [router lab](testing.md).
+Open the URL printed by the manager. Stop the demo with Ctrl+C. The host only exposes the read-only dashboard. Use the [WAN outage demonstration](testing.md#demonstrate-a-wan-outage) to inspect network behavior and the [router lab](testing.md#open-a-session) for settings changes.
 
 ## Build directory
 
@@ -231,7 +231,7 @@ Use strings and arrays for interpolated arguments and keep secrets out of stage 
 
 ## Workspace checks
 
-The [workspace](../moon.work) selects six modules. LLVM and Wasm-GC share the model. A target-specific build skips modules that do not support that target. The firmware builds its own workspaces as described in [Firmware](firmware.md).
+The [workspace](../moon.work) selects seven modules. The [device baseline](baseline.md) records the separate firmware builds, supported profiles, historical consumers and comparison results. LLVM and Wasm-GC share the model. A target-specific build skips modules that do not support that target. The firmware builds its own workspaces as described in [Firmware](firmware.md).
 
 The [LepusFS writer test](testing.md#lepusfs-disk-and-root-boot) needs `getfattr` and `xz`. On Ubuntu, install `attr` and `xz-utils`.
 
