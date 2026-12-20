@@ -103,8 +103,9 @@ pub fn ClientMachine::sent(self : ClientMachine, now : UInt64) -> Bool {
 }
 
 ///|
-fn client_expired(grant : ClientGrant, now : UInt64) -> Bool {
-  grant.deadlines.expires_at is Some(deadline) && now >= deadline
+/// The adapter retains the same deadline after losing a transport.
+pub fn ClientDeadlines::expired(self : ClientDeadlines, now : UInt64) -> Bool {
+  @rules.lease_expired(self.expires_at, now)
 }
 
 ///|
@@ -135,14 +136,14 @@ pub fn ClientMachine::tick(
     | RenewingClient(grant, _, _)
     | RebindingClient(grant, _, _) => Some(grant)
     ApplyingClient(grant, previous) =>
-      if client_expired(grant, now) {
+      if grant.deadlines.expired(now) {
         Some(grant)
       } else {
         previous
       }
     _ => None
   }
-  if active is Some(grant) && client_expired(grant, now) {
+  if active is Some(grant) && grant.deadlines.expired(now) {
     self.state = StoppedClient
     return ClientWithdraw
   }
@@ -230,7 +231,7 @@ fn ClientMachine::receive_grant(
   sent : UInt64,
   previous : ClientGrant?,
 ) -> ClientAction {
-  if previous is Some(grant) && client_expired(grant, now) {
+  if previous is Some(grant) && grant.deadlines.expired(now) {
     self.state = StoppedClient
     return ClientWithdraw
   }
@@ -271,8 +272,8 @@ pub fn ClientMachine::applied(
   self.last_at = now
   guard self.state is ApplyingClient(grant, previous) else { return ClientIdle }
   if !success ||
-    client_expired(grant, now) ||
-    (previous is Some(old) && client_expired(old, now)) {
+    grant.deadlines.expired(now) ||
+    (previous is Some(old) && old.deadlines.expired(now)) {
     self.state = StoppedClient
     return ClientWithdraw
   }

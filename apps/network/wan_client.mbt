@@ -37,43 +37,52 @@ fn wan_now() -> UInt64 raise {
 /// A DHCP server can repeatedly return a malformed or conflicting plan.
 /// Throttle rediscovery independently of the running client's own retries.
 priv struct Discovery {
-  mut retry_at : Int64
-  mut delay : Int64
+  mut retry_at : UInt64
+  mut delay : UInt64
 }
 
 ///|
 fn Discovery::ready() -> Discovery {
-  { retry_at: 0L, delay: 2000L, }
+  { retry_at: 0UL, delay: 2000UL, }
 }
 
 ///|
-fn Discovery::backoff(self : Discovery, now : Int64) -> Unit {
+fn Discovery::backoff(self : Discovery, now : UInt64) -> Unit {
   self.retry_at = now + self.delay
-  self.delay = (self.delay * 2L).min(60000L)
+  self.delay = (self.delay * 2UL).min(60000UL)
 }
 
 ///|
 priv struct WanClient {
   ports : Wired
   mut session : WanSession?
-  mut link : @model.Uplink
-  mut alternate : String?
-  mut ntp : String?
+  mut plan : WanPlan
   mut discovery : Discovery
   mut dirty : Bool
 }
 
 ///|
+fn wan_identity(
+  text : StringView,
+  xid : UInt32,
+  now : UInt64,
+) -> (Bytes, @dhcp.ClientMachine)? {
+  guard @model.mac_address(text) is Some(mac) else { return None }
+  let bytes = @hex.decode(mac.replace_all(old=":", new="")) catch {
+    _ => return None
+  }
+  @dhcp.ClientMachine::start(bytes, xid, now).map(machine => (bytes, machine))
+}
+
+///|
 async fn WanClient::start(self : WanClient) -> Unit {
   let dev = self.ports.wan
-  guard @model.mac_address(
-      @fs.read_text("/sys/class/net/" + dev + "/address").trim(),
-    )
-    is Some(mac) else {
-    fail("invalid WAN hardware address")
+  let address = @fs.read_text("/sys/class/net/" + dev + "/address")
+  guard wan_identity(address.trim(), wan_xid(), wan_now())
+    is Some((bytes, machine)) else {
+    self.discovery.backoff(wan_now())
+    return
   }
-  let bytes = @hex.decode(mac.replace_all(old=":", new=""))
-  let machine = @dhcp.ClientMachine::start(bytes, wan_xid(), wan_now()).unwrap()
   let next_xid = wan_xid()
   let transport = @dhcpclient.Transport::open(
     dev,
@@ -115,9 +124,7 @@ async fn WanClient::activate(
 ) -> Unit {
   self.stop()
   self.ports.activate(settings, mode)
-  self.link = settings.initial_uplink()
-  self.alternate = None
-  self.ntp = None
+  self.plan = WanPlan::initial(settings.initial_uplink())
   self.dirty = false
   self.discovery = Discovery::ready()
 }
@@ -153,14 +160,11 @@ fn Listeners::upstreams(
 ///|
 /// Never cycle a LAN listener on a WAN event. On a partial application the
 /// next iteration removes every remaining WAN resource before retrying.
-async fn WanClient::install(
-  self : WanClient,
-  next : @model.Uplink,
-  alternate~ : String? = None,
-  ntp~ : String? = None,
-) -> Unit {
-  let change_address = self.dirty || self.link.address != next.address
-  let change_route = change_address || self.link.gateway != next.gateway
+async fn WanClient::install(self : WanClient, plan : WanPlan) -> Unit {
+  let next = plan.link
+  let change_address = self.dirty || self.plan.link.address != next.address
+  let change_route = change_address || self.plan.link.gateway != next.gateway
+  let change_ntp = self.dirty || self.plan.ntp != plan.ntp
   self.dirty = true
   if change_address {
     self.ports.clear_wan()
@@ -171,35 +175,38 @@ async fn WanClient::install(
   if change_route && next.gateway is Some(gateway) {
     self.ports.set_gateway(gateway)
   }
-  let servers = self.ports.services.upstreams(next, alternate)
-  if change_route || (self.link.resolver, self.alternate) != servers {
+  let servers = self.ports.services.upstreams(next, plan.alternate)
+  if change_route || (self.plan.link.resolver, self.plan.alternate) != servers {
     self.ports.set_resolver(servers.0, alternate=servers.1, reload=true)
   }
-  if self.ntp != ntp {
-    set_ntp(ntp)
+  if change_ntp {
+    set_ntp(plan.ntp)
   }
   self.dirty = false
-  self.link = next
-  self.alternate = servers.1
-  self.ntp = ntp
+  self.plan = { ..plan, alternate: servers.1, }
+}
+
+///|
+async fn WanClient::withdraw(self : WanClient) -> Unit {
+  self.stop()
+  self.install(self.plan.lost())
+  self.discovery.backoff(wan_now())
 }
 
 ///|
 async fn WanClient::step(self : WanClient, settings : @model.Settings) -> Unit {
   if self.dirty {
-    guard @async.now() >= self.discovery.retry_at else { return }
+    guard wan_now() >= self.discovery.retry_at else { return }
     self.stop()
-    self.install(self.link.lost())
+    self.install(self.plan.lost())
   }
   // A transport failure can retire a session while its last valid lease
   // remains installed. Expire that lease even during fresh discovery.
-  let current = self.link.at(@metrics.uptime_seconds())
-  if current != self.link {
-    self.stop()
-    self.install(current)
-    self.discovery.backoff(@async.now())
+  if self.plan.expired(wan_now()) {
+    self.withdraw()
+    return
   }
-  if self.session is None && @async.now() >= self.discovery.retry_at {
+  if self.session is None && wan_now() >= self.discovery.retry_at {
     self.start()
   }
   guard self.session is Some(session) else { return }
@@ -233,35 +240,23 @@ async fn WanClient::native_action(
       }
       session.send(action)
     }
-    ClientWithdraw => {
-      self.stop()
-      self.install(self.link.lost())
-      self.discovery.backoff(@async.now())
-    }
+    ClientWithdraw => self.withdraw()
     ClientApply(grant) => {
-      let event = native_lease_event(grant)
-      let (next, alternate, restart) = lease_transition(
-        settings,
-        self.link,
-        Some(event),
-        @metrics.uptime_seconds(),
-        self.ports.wireless_subnet(),
-        previous=self.alternate,
-      )
-      if restart || next.state != Bound {
+      guard WanPlan::from_grant(
+          settings,
+          grant,
+          wan_now(),
+          self.ports.wireless_subnet(),
+        )
+        is Some(plan) else {
         ignore(session.machine.applied(false, wan_now()))
-        self.stop()
-        self.install(self.link.lost())
-        self.discovery.backoff(@async.now())
+        self.withdraw()
         return
       }
       let next_xid = wan_xid()
-      let ntp = lease_ntp(Some(event), next, self.ntp)
-      self.install(next, alternate~, ntp~)
+      self.install(plan)
       if session.machine.applied(true, wan_now()) is ClientWithdraw {
-        self.stop()
-        self.install(self.link.lost())
-        self.discovery.backoff(@async.now())
+        self.withdraw()
         return
       }
       session.address = Some(grant.address)
@@ -275,22 +270,22 @@ async fn WanClient::native_action(
 /// Do not propagate a DHCP or route failure to the management owner.
 async fn WanClient::poll(self : WanClient, settings : @model.Settings) -> Bool {
   guard settings.wan_mode == Dhcp else { return false }
-  let previous = self.link
+  let started = wan_now() catch { _ => return false }
+  let previous = self.plan.link
   let cleaning = self.dirty
   @async.with_timeout(1500, () => self.step(settings)) catch {
     err if @async.is_being_cancelled() => raise err
     _ => {
       self.stop()
       if self.dirty {
-        self.link = self.link.lost()
-        self.alternate = None
+        self.plan = self.plan.lost()
       }
       // Clean up a partial installation on the next tick. If cleanup itself
       // fails, retry at a limited rate without holding up the LAN.
       if !self.dirty || cleaning {
-        self.discovery.backoff(@async.now())
+        self.discovery.backoff(wan_now() catch { _ => started })
       }
     }
   }
-  self.link != previous
+  self.plan.link != previous
 }

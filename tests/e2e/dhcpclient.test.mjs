@@ -46,6 +46,7 @@ for (const scenario of ["broadcast", "unicast", "rebind"]) test(`native DHCP cli
       assert.match(output, /DHCP CLIENT: PASS/, output);
       assert.equal(peer.acks, rebind ? 2 : 1, `independent upstream received REQUESTs\n${output}`);
       if (rebind) {
+        assert.match(output, /DHCP CLIENT: WALL JUMP/, output);
         assert(peer.renewals > 0, `independent upstream ignored unicast renewal\n${output}`);
         assert(peer.rebindings > 0, `independent upstream received broadcast rebinding\n${output}`);
         assert.match(output, /DHCP CLIENT: REBOUND/, output);

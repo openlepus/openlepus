@@ -4,6 +4,8 @@ package "openlepus/model/service/dhcp/rules"
 // Values
 pub fn acquisition_expired(UInt64, UInt64) -> Bool
 
+pub fn lease_expired(UInt64?, UInt64) -> Bool
+
 pub fn probe_window(UInt64, UInt64, UInt64, drained~ : Bool) -> Window
 
 pub fn reply_size(Int32, Int32, Int32) -> Int32?
