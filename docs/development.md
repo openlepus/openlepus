@@ -292,7 +292,7 @@ node --test tests/e2e/interface.test.mjs
 
 The [fixture](../apps/manager/fixture/main.mbt) uses a synthetic host with a fixed uptime and memory sample. It exercises the same manager as the demo. Use it when working on layout or protocol changes without exposing your host's readings.
 
-The [interface tests](../tests/e2e/interface.test.mjs) run the generated system page and Wasm client in Chrome with an in-memory feed. The current fixtures use `en` and `zh-CN` to check compact and wide layouts, live traffic inspection, trial prompts and draft preservation. Compare test coverage with the [locales offered by the build](i18n.md#acceptance-criteria). Use the [interface guidelines](interface.md#review-a-change) for manual checks.
+The [interface tests](../tests/e2e/interface.test.mjs) run the generated system page and Wasm client in Chrome with an in-memory feed. The current fixtures use `en` and `zh-CN` to check compact and wide layouts, live traffic inspection, trial prompts and draft preservation. Choose [resource and usage checks](i18n.md#acceptance-criteria) by behavior. New OS scenarios need no fixed language pair. Use the [interface guidelines](interface.md#review-a-change) for manual checks.
 
 ## Visual assets
 

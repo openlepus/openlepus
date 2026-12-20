@@ -48,7 +48,7 @@ Use [one subscription per page](reactivity.md). Keep the observed device state, 
 
 ## Review a change
 
-- Check widths of 320, 390 and 800 CSS px and a desktop width in both themes. Apply the [i18n and l10n acceptance criteria](i18n.md#acceptance-criteria) to each affected workflow. Keep addresses and actions fully visible without horizontal scrolling or nested page insets.
+- Check widths of 320, 390 and 800 CSS px and a desktop width in both themes. Sample [resource use, expansion and text direction](i18n.md#acceptance-criteria) where the layout depends on them. Keep addresses and actions fully visible without horizontal scrolling or nested page insets.
 - Try a touch gesture, keyboard navigation, a long lease list, a missing observation and a change in another tab while editing. Disconnect and reconnect during a trial. Verify the deadline on the device.
 - Test generated assets offline in [Chrome](development.md#browser-checks) and verify affected paths on [isolated guests](testing.md). Keep Rescue within its [individual response budget](../apps/manager/rescue_pages/main.mbt).
 

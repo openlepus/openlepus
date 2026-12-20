@@ -183,7 +183,7 @@ The [ARM64 test](../tests/e2e/embedded-lan.test.mjs) boots `device/boot.cpio` di
 
 An isolated Ethernet client obtains a lease and resolves its local name. A second boot reuses the disk and exposes only local HTTPS over loopback. The browser signs in with the matching setup card and checks the saved lease. This test covers direct Linux boot in emulation. Physical port mapping and board storage need separate verification.
 
-The standalone and BPI-R3 production device archives and the opt-in native maintenance archive omit BusyBox. The legacy serial-rescue profile remains frozen with its BusyBox applets until its replacement meets the recovery criteria. Independent lab peers and the installed firmware reference path still include BusyBox and are qualified separately.
+The standalone, BPI-R3 and [installed virtual device](firmware.md#choose-a-boot-path) production archives and the opt-in native maintenance archive omit BusyBox. The legacy serial-rescue profile remains frozen with its BusyBox applets until its replacement meets the recovery criteria. Independent lab peers and the explicit `direct-lab-reference` fixture still include BusyBox and are qualified separately.
 
 ### Inventory BusyBox dependencies
 
@@ -320,7 +320,7 @@ Check the [capabilities of each runtime](architecture.md#service-targets) indepe
 | --- | --- | --- |
 | Host LLVM and Wasm-GC | [Shared service tests](../libs/model/service/) exercise role mapping, stale observations, a single pending request, cancellation and timer wraparound. | No real transport. |
 | ARM64 Linux | The [dedicated wired client](../tests/e2e/service-client.mjs) obtains a lease, checks the options and queries local DNS from that address. [Controller tests](../tests/e2e/controller.mjs) compare worker identities and observe recovery on two subnets. | A local TXT reply verifies one DNS listener. Only the separate DHCP transaction demonstrates assignment. |
-| ARM64 UEFI | Run the [Web Rescue tests](firmware.md) with Linux unavailable. Exercise read-only diagnostics and provisioned installation separately, including both languages and event delivery. | The standard fixed address proves HTTP reachability. Check a UDP service only with its own directly attached client and no competing responder. |
+| ARM64 UEFI | Run the [Web Rescue tests](firmware.md) with Linux unavailable. Exercise read-only diagnostics and provisioned installation separately. Verify operation state and event delivery. Check [localized output](i18n.md#acceptance-criteria) when presentation changes. | The standard fixed address proves HTTP reachability. Check a UDP service only with its own directly attached client and no competing responder. |
 
 The [portable probe](../libs/model/service/probe/) accepts four bytes, `WR` followed by a two-byte nonce. Verify an immediate `AC` and one `TM` carrying the same nonce after 200 ms. Ignore further requests while the timer is pending. Stop before expiry and require no late reply on restart. Repeat idle and concurrent HTTP runs and check that a vanished peer cannot stall service. Live Linux and EFI verification of this fixture requires dedicated test builds. Production images expose no probe port.
 

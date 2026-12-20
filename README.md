@@ -24,7 +24,6 @@ OpenLepus includes a **DHCPv4 server and DNS forwarder**. Linux uses them to ass
 
 [Set up the build environment](docs/development.md#toolchain) on an x86-64 Linux host. Both the dashboard and the recovery page require JavaScript and a browser that supports WebAssembly garbage collection (Wasm GC) and the `js-string` builtins.
 
-- [Read-only demo](docs/development.md#read-only-demo) shows only host uptime and memory use.
 - [BPI-R3 emulation](docs/testing.md#install-the-bpi-r3-emulator) boots a virtual microSD card through MT7986 firmware and tests wired management, DHCP and DNS through the MT7531 switch.
 - [Standalone wired image](docs/testing.md#standalone-wired-image) tests the built-in DHCPv4 and DNS services on QEMU `virt`. The [interactive wired lab](docs/testing.md#wired-device) uses a separate reference image to try dashboard changes over HTTPS.
 - [Three-guest lab](docs/testing.md#open-a-session) adds a controlled upstream, a DHCP client and simulated Wi-Fi. Monitor traffic and verify automatic rollback on timeout.
@@ -45,11 +44,13 @@ The gateway stops replying and the WAN lease expires. Local DNS stays ready and 
 
 ## Runtime environments
 
-![OpenLepus layers. Linux runs management services. UEFI and U-Boot run the same Web Rescue through separate adapters. Portable command and diagnostic logic is shared where the runtime provides the required capabilities.](docs/diagrams/architecture-en.svg)
+The [architecture](docs/architecture.md#architecture-boundaries) separates what a feature does from how you invoke it, which I/O it needs and how it ships. Each image enables a [specific set of services](docs/architecture.md#service-targets). [Supported operations](docs/architecture.md#platform-scope) can differ by platform. For example, UEFI Rescue can answer local DNS questions while Linux can also forward them upstream.
+
+![Views receive device state and submit requests. Linux and pre-boot Web Rescue enforce operations using portable MoonBit rules. Linux, UEFI and U-Boot adapters supply different network and storage capabilities.](docs/diagrams/architecture-en.svg)
 
 ### Linux services
 
-The [standalone wired and BPI-R3 device images](docs/service-management.md#current-images) use a multi-call ELF for the manager, network controller, HTTPS, DHCP, DNS and NTP processes. Each service starts through its own hard-link name under `/sbin`; the executable dispatches by `argv[0]` without a `lepus` prefix. Ordinary maintenance commands use `/bin`, and system administration commands use `/sbin`. PID 1 remains a separate executable. The installed firmware and other profiles are still being migrated to this contract.
+The [standalone wired and BPI-R3 images](docs/service-management.md#current-images) and the [installed virtual device](docs/firmware.md#choose-a-boot-path) package the manager, network controller, HTTPS, DHCP, DNS and NTP roles in one multi-call ELF per image. Each service starts through a hard link under `/sbin` without a `lepus` prefix. Ordinary maintenance commands use `/bin`. The program uses `argv[0]` to select a role and checks separately whether it may run. PID 1 is a separate executable.
 
 Packaging common code once reduces duplication in the image. Linux can also share the executable's read-only code pages across these processes, reducing duplicated memory use. Each role retains its own heap, stack and runtime state in a separate process.
 
@@ -60,9 +61,9 @@ These device images start the OpenLepus DHCPv4 server and DNS forwarder on first
 
 ### Maintenance toolbox
 
-The [OpenLepus maintenance toolbox](https://github.com/openlepus/openlepus/issues/238) keeps command and diagnostic logic in a portable MoonBit core. The Linux CLI, optional Shell and pre-boot recovery page access these capabilities through runtime adapters. Each tool declares and verifies the capabilities it needs on each target. For example, media probing requires block reads. UEFI provides them, and the current U-Boot profile reports media operations as unavailable.
+The [maintenance toolbox](https://github.com/openlepus/openlepus/issues/238) aims to give Web, command-line tools, the optional Shell and automation the same typed operations. For example, the [media probe](libs/model/rescue/media_probe.mbt) decides which blocks to read. UEFI Rescue reads them through firmware. A Linux adapter exists, with CLI and Web integration still pending. The current U-Boot adapter has no block access.
 
-On Linux, an optional authenticated `/bin/lsh` runs as a separate process for interactive maintenance. The target is for commands and Web to use the same typed capabilities without requiring a Shell. Production must operate and recover without depending on it, but an image may include it as a build-time option. Because Shell code is linked into that profile's ELF, removing its hard link only removes the entry: excluding the code requires a build without Shell. The standalone and BPI-R3 production images and the opt-in native maintenance image omit BusyBox; its removal from the remaining installed and legacy profiles is [in progress](https://github.com/openlepus/openlepus/issues/17).
+The default installed image omits Shell. The experimental [maintenance and development profiles](docs/firmware.md#installed-maintenance-profile) can include an authenticated `/bin/lsh` process. Removing its hard link hides that entry. Excluding the code requires a build without Shell. Production operation and recovery must work through Web alone. The standalone, BPI-R3 and installed production images omit BusyBox. [Legacy serial recovery](https://github.com/openlepus/openlepus/issues/17) and isolated reference fixtures still use it.
 
 ### Web Rescue
 
@@ -81,11 +82,13 @@ The default BPI-R3 emulator image boots Linux from microSD. Track [same-card Web
 
 ### Device control plane
 
-The [control plane](docs/control-plane.md) runs on the router. It applies configuration changes, coordinates network services and publishes [device state](libs/model/protocol.mbt) to the dashboard. If the Web manager restarts, the kernel keeps forwarding traffic and the network controller keeps the original rollback deadline. The controller compares the desired and observed state, repairs confirmed faults and rolls back unconfirmed changes when the deadline expires.
+The router's [control plane](docs/control-plane.md) compares the desired configuration with observed state and restores failed services. Try a new LAN address, then close the browser or restart the Web manager. Forwarding continues. If you miss the confirmation deadline, the network controller restores the previous address.
+
+The dashboard is a [projection of device state](docs/architecture.md#device-state-and-its-projections). On reconnect it reads a fresh snapshot and follows subsequent updates. The device validates each request and decides the outcome. The UI uses [typed messages](docs/i18n.md#resource-bundles) to present the result and remaining time in your chosen language. Before Linux boots, Web Rescue independently shows what the firmware can observe.
 
 ## Isomorphic design
 
-OpenLepus separates data models and business rules from platform interfaces so that the browser, Linux services and both firmware targets can share the same implementation.
+[Sans-I/O protocol cores](docs/architecture.md#network-protocol-cores) take bytes, events and explicit time and return typed actions. Adapters run the timers, send packets and report outcomes. The same separation lets us test rollback and diagnostic decisions without a device.
 
 **DHCPv4 and DNS** — Linux workers and UEFI Web Rescue share [DHCPv4 lease logic](libs/model/service/dhcp/) and [DNS message handling](libs/model/service/dns/). Linux uses sockets and persistent storage. The UEFI application handles packets and timers in its own [event loop](docs/architecture.md#service-targets).
 
@@ -93,15 +96,13 @@ OpenLepus separates data models and business rules from platform interfaces so t
 
 **System updates and recovery** — On the Direct EFI path, the browser, Linux updater and Web Rescue share an [`.olup` parser](libs/model/rescue/stream.mbt). The browser displays the version. The device verifies the signed manifest, then checks and writes each block. On the legacy EFI loader path, Linux verifies the entire `.olst` package before writing.
 
-**Configuration dry runs (planned)** — The browser and control plane will use the same rules to plan configuration changes. The browser will compute the plan locally from a draft and a snapshot of device state, leaving the router unchanged. For a LAN address change, the plan will list the new management address and any services that may require a restart. On submission, the control plane will recompute the plan against the latest device state.
-
 ## Protocol proofs
 
-OpenLepus uses [MoonBit formal verification](https://docs.moonbitlang.com/en/latest/language/verification.html) to check decisions in the running code. For example, a pending network change must roll back even if confirmation arrives exactly at its deadline.
+OpenLepus uses [MoonBit formal verification](https://docs.moonbitlang.com/en/latest/language/verification.html) for selected properties of production functions. For example, [the trial contract](libs/model/service/trial.mbt) requires rollback even if confirmation arrives exactly at the deadline. Tests check which saved settings are restored and whether the device actually restores them.
 
 - **DHCPv4 and DNS** — An ARP probe can proceed to the ownership check only after the observation window and a drained queue. DHCP replies fit a 1500-byte IPv4 datagram. Decoded DNS-over-TCP lengths must be positive and within the configured bounds.
 - **HTTPS and WebSocket** — The rules check request body limits, the parsed upgrade conditions and the remaining TLS input budget.
-- **Web Rescue and service probes** — The rules cover HTTP and event stream deadlines, partial DNS frames and the time window for a deferred probe reply.
+- **Web Rescue and service probes** — Contracts check HTTP and event stream deadlines, selected conditions for partial DNS frames and the window for a deferred probe reply.
 
 [Run the proofs](docs/development.md#protocol-proofs) with the pinned SDK and Z3. Tests cover byte decoding, clock wraparound, adapter behavior and exchanges with independent clients.
 

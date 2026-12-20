@@ -24,7 +24,6 @@ OpenLepus 内置 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两个�
 
 在 x86-64 Linux 主机上[准备构建环境](docs/development.md#toolchain)。访问管理页和救援页需启用 JavaScript，浏览器还需支持 WebAssembly 垃圾回收（Wasm GC）和 `js-string` 内置函数。
 
-- [只读演示](docs/development.md#read-only-demo)仅显示主机运行时间和内存用量。
 - [BPI-R3 模拟器](docs/testing.md#install-the-bpi-r3-emulator)通过 MT7986 启动固件从虚拟 microSD（TF）卡启动系统，经 MT7531 交换机验证有线管理、DHCP 和 DNS。
 - [独立有线镜像](docs/testing.md#standalone-wired-image)在 QEMU `virt` 上验证内置的 DHCPv4 和 DNS 服务。[有线交互实验](docs/testing.md#wired-device)使用单独的对照镜像，可通过 HTTPS 登录管理页并试用新配置。
 - [三虚拟机实验环境](docs/testing.md#open-a-session)提供受控上游、DHCP 客户端和模拟 Wi-Fi，可查看流量并验证超时回退。
@@ -45,11 +44,13 @@ OpenLepus 内置 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两个�
 
 ## 运行环境
 
-![OpenLepus 分层架构。Linux 运行管理服务，UEFI 与 U-Boot 通过各自的适配器运行同一套 Web Rescue。可移植的命令与诊断逻辑由各环境按能力复用。](docs/diagrams/architecture-zh-CN.svg)
+[系统架构](docs/architecture.md#architecture-boundaries)将功能逻辑、调用入口、运行时能力和镜像打包分开。各镜像按需启用[不同的服务](docs/architecture.md#service-targets)。同一服务在各平台[支持的操作](docs/architecture.md#platform-scope)也可以不同。例如，UEFI 救援应用可提供本地 DNS 应答，Linux 还可以把查询转发给上游。
+
+![界面接收设备状态并提交请求。Linux 和启动前的 Web Rescue 各自校验请求，复用 MoonBit 决策逻辑。Linux、UEFI 与 U-Boot 适配器分别提供各自的网络和存储能力。](docs/diagrams/architecture-zh-CN.svg)
 
 ### Linux 用户态服务
 
-[独立有线设备和 BPI-R3 镜像](docs/service-management.md#current-images)使用同一个 multi-call ELF 运行管理服务、网络控制器、HTTPS、DHCP、DNS 和 NTP 进程。每个服务通过 `/sbin` 下各自的硬链接启动，程序根据 `argv[0]` 分发，无需 `lepus` 前缀。普通维护命令放在 `/bin`，系统管理命令放在 `/sbin`。PID 1 仍是独立的可执行文件；安装式固件和其他配置仍在向这一约定迁移。
+[独立有线设备和 BPI-R3 镜像](docs/service-management.md#current-images)以及[安装式虚拟设备](docs/firmware.md#choose-a-boot-path)都将管理服务、网络控制器、HTTPS、DHCP、DNS 和 NTP 打包为一个可通过多个名称调用的可执行文件（multi-call ELF）。各服务通过 `/sbin` 下的硬链接直接启动，无需 `lepus` 前缀。普通维护命令放在 `/bin`。程序根据 `argv[0]` 选择角色，再单独检查是否允许启动。PID 1 使用独立的可执行文件。
 
 这种组织方式减少了各个程序中重复打包的公共代码，并允许多个进程共享同一文件的只读代码页，降低存储和内存的重复占用。各角色仍有独立的进程、堆、栈和运行状态。
 
@@ -60,9 +61,9 @@ OpenLepus 内置 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两个�
 
 ### 维护工具箱
 
-OpenLepus 的[维护工具箱](https://github.com/openlepus/openlepus/issues/238)将命令和诊断逻辑放在可移植的 MoonBit 核心中。Linux 命令行、可选 Shell 和启动前的救援网页通过各自的适配器使用这些能力。每项工具按目标环境声明并验证所需能力。例如，介质探测需要块设备读取接口，UEFI 提供此接口，当前 U-Boot 救援配置显示介质操作不可用。
+[维护工具箱](https://github.com/openlepus/openlepus/issues/238)的目标是让 Web、命令行、可选 Shell 和自动化程序调用同一套类型化接口。例如，[介质探测逻辑](libs/model/rescue/media_probe.mbt)决定需要读取哪些块。UEFI 救援应用通过固件读取这些块。Linux 已有适配器，尚未接入命令行和 Web。当前 U-Boot 适配器没有块读取能力。
 
-Linux 下可选的 `/bin/lsh` 作为独立进程提供认证后的交互式维护。目标是让命令行和 Web 使用同一套底层类型化能力，不依赖 Shell。生产系统必须能够在没有 Shell 的情况下运行和恢复，但构建时可以选择包含它。Shell 代码一旦链接进该配置的 ELF，删除硬链接只会移除入口；要移除代码，需要重新构建不含 Shell 的版本。独立有线设备、BPI-R3 生产镜像和可选的原生维护镜像已不含 BusyBox；剩余安装式和旧版配置中的移除工作[仍在进行](https://github.com/openlepus/openlepus/issues/17)。
+默认安装镜像不含 Shell。实验性的[维护和开发镜像](docs/firmware.md#installed-maintenance-profile)可包含独立运行、需要认证的 `/bin/lsh`。删除硬链接只能移除入口，要排除 Shell 代码需在构建时关闭该选项。生产系统必须支持仅通过 Web 完成管理和恢复。独立有线设备、BPI-R3 和安装式生产镜像均不含 BusyBox。[旧版串口救援](https://github.com/openlepus/openlepus/issues/17)和隔离的对照实验仍在使用它。
 
 ### Web Rescue
 
@@ -70,7 +71,7 @@ Web Rescue 在 Linux 启动前通过 HTTP 提供本地救援页面。从系统�
 
 Web Rescue 不依赖 Linux 管理服务。管理页面不可访问本身不会触发自动进入 Rescue，需使用相应启动路径提供的恢复入口。
 
-在隔离的救援网络中，在 UEFI 配置中启用 [DHCPv4](docs/testing.md#dhcp-in-web-rescue) 的固件最多可分配四个短期租约，仅保存在内存中。同时启用[本地 DNS](docs/testing.md#dns-in-web-rescue) 后，客户端可以通过 `http://rescue.test/` 打开救援页面。Web Rescue 不读取 Linux 保存的租约，也不向上游转发 DNS 查询。
+在隔离的救援网络中，启用 [DHCPv4](docs/testing.md#dhcp-in-web-rescue) 的 UEFI 固件最多可分配四个短期租约，仅保存在内存中。同时启用[本地 DNS](docs/testing.md#dns-in-web-rescue) 后，客户端可以通过 `http://rescue.test/` 打开救援页面。Web Rescue 不读取 Linux 保存的租约，也不向上游转发 DNS 查询。
 
 若已为设备配置 UEFI 救援固件，还可凭设备授权码上传已签名的系统包。
 
@@ -81,11 +82,13 @@ BPI-R3 默认模拟镜像从 TF 卡启动 Linux。[同卡 Web Rescue 的验证�
 
 ### 设备控制面
 
-[控制面](docs/control-plane.md)运行在路由器上，负责应用配置、协调网络服务，并向管理页发布[设备状态](libs/model/protocol.mbt)。即使 Web 管理服务重启，网络转发也会继续，配置确认期限保持不变。网络控制器持续比对期望状态与实际状态，按需恢复异常服务，并自动回退未在期限内确认的变更。
+[控制面](docs/control-plane.md)在路由器上持续比对期望配置与实际状态，负责恢复网络服务。试用新的 LAN 地址后，即使关闭浏览器或重启 Web 管理服务，路由器也会继续转发流量。未在期限内确认时，网络控制器会恢复原来的地址。
+
+管理页是[设备状态的投影](docs/architecture.md#device-state-and-its-projections)。重新连接时，页面读取当前快照，随后接收更新。设备负责校验每次操作并决定结果。界面通过[类型化消息](docs/i18n.md#resource-bundles)，按所选语言展示结果和剩余时间。启动前，Web Rescue 独立展示固件能够获取的状态。
 
 ## 同构设计
 
-OpenLepus 将数据模型和业务规则与平台接口分离，供浏览器、Linux 服务及 UEFI、U-Boot 救援应用复用。
+[Sans-I/O 协议核心](docs/architecture.md#network-protocol-cores)接收字节、事件和显式传入的时间，返回类型化动作。适配器负责驱动定时器、收发报文并反馈执行结果。按同样的方式分离回滚和诊断决策后，也能脱离设备测试这些规则。
 
 **DHCPv4 和 DNS**　Linux 服务进程与 UEFI Web Rescue 共用 [DHCPv4 租约管理逻辑](libs/model/service/dhcp/)和 [DNS 报文处理逻辑](libs/model/service/dns/)。Linux 使用套接字和持久化存储，UEFI 应用在自己的[事件循环](docs/architecture.md#service-targets)中处理网络报文和定时器。
 
@@ -93,15 +96,13 @@ OpenLepus 将数据模型和业务规则与平台接口分离，供浏览器、L
 
 **系统更新与救援**　使用 Direct EFI 时，浏览器、Linux 更新服务和 Web Rescue 共用 [`.olup` 系统包解析器](libs/model/rescue/stream.mbt)。浏览器展示版本信息，设备验证清单签名后逐块校验并写入镜像。使用旧版 EFI 加载器时，Linux 先验证完整的 `.olst` 系统包再写入。
 
-**配置变更预演（规划中）**　浏览器与控制面将按相同规则生成变更计划。浏览器依据配置草稿和设备状态快照在本地预演，不修改设备配置。对于 LAN 地址变更，预演结果包括新的管理地址和可能需要重启的服务。控制面收到配置后，依据设备的最新状态重新计算变更计划。
-
 ## 协议规则的形式化验证
 
-OpenLepus 使用 [MoonBit 形式化验证](https://docs.moonbitlang.com/zh-cn/latest/language/verification.html)检查实际运行的决策函数。例如，网络配置试用到期时，即使确认恰好在截止时刻到达，也必须选择回滚。
+OpenLepus 使用 [MoonBit 形式化验证](https://docs.moonbitlang.com/zh-cn/latest/language/verification.html)证明生产代码中的部分关键性质。例如，[配置试用契约](libs/model/service/trial.mbt)要求即使确认恰好在截止时刻到达，也必须选择回滚。测试进一步检查选中了哪份已保存的配置，以及设备是否实际完成恢复。
 
 - **DHCPv4 和 DNS** — ARP 探测只有在观察窗口结束且接收队列排空后，才能继续核对地址归属。DHCP 回复的 IPv4 数据报最多为 1500 字节。DNS-over-TCP 解码后的消息长度必须为正且落在配置范围内。
 - **HTTPS 和 WebSocket** — 验证请求体大小限制、解析后的协议升级条件，以及 TLS 每次读取后的剩余输入额度。
-- **Web Rescue 和服务探针** — 验证 HTTP 请求和事件流的截止时间、DNS 不完整帧的超时规则，以及探针延迟回复的时间窗口。
+- **Web Rescue 和服务探针** — 验证 HTTP 请求和事件流的截止时间、DNS 不完整帧的部分判断条件，以及探针延迟回复的时间窗口。
 
 使用项目指定的 SDK 和 Z3 [运行证明](docs/development.md#protocol-proofs)。字节解码、时钟回绕、适配器行为和独立客户端交互由测试覆盖。
 
