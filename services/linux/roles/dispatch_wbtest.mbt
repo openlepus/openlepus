@@ -186,6 +186,19 @@ test "the wired provider is distinct from a fixture even in the same layout" {
   ]
   let read = () => Some(Layout::Single)
   let provider = args => select_entry(allowed, args, get, read, provider=true)
+  // A complete, well-formed firmware tuple is still outside this direct
+  // image's admission policy; parsing does not authorize a service.
+  for medium in [None, Some("uboot")] {
+    env["OPENLEPUS_SLOT"] = "A"
+    env["OPENLEPUS_TRY"] = "1"
+    if medium is Some(value) {
+      env["OPENLEPUS_BOOT"] = value
+    }
+    assert_eq(provider(worker), None)
+    env.remove("OPENLEPUS_SLOT")
+    env.remove("OPENLEPUS_TRY")
+    env.remove("OPENLEPUS_BOOT")
+  }
   for role in [Network, Manager, Dhcp] {
     let args = if role == Dhcp { worker } else { [path, role.argument()] }
     let spec = Single.spec(role)

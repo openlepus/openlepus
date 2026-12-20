@@ -85,9 +85,12 @@ fn select_entry(
   guard args is [path, arg, ..] &&
     wired_provider == provider &&
     get("OPENLEPUS_ROLE") == Some("router") &&
-    get("OPENLEPUS_SLOT") is None &&
-    get("OPENLEPUS_BOOT") is None &&
-    get("OPENLEPUS_TRY") is None else {
+    @model.BootContext::parse(
+      get("OPENLEPUS_SLOT"),
+      get("OPENLEPUS_BOOT"),
+      get("OPENLEPUS_TRY"),
+    ) ==
+    Some(Direct) else {
     return None
   }
   guard allowed.iter().find_first(role => role.argument() == arg) is Some(role) else {
