@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import {execFileSync} from "node:child_process";
 import {mkdtemp, readFile, rm} from "node:fs/promises";
 import test from "node:test";
 import {buildPath} from "./artifacts.mjs";
@@ -14,8 +13,7 @@ test("production UART stays log-only while authenticated API remains available",
   t.after(() => rm(dir, {recursive:true, force:true}));
   const identity = "device-hardware";
   const archive = await readFile(buildPath(identity, "boot.cpio"));
-  checkHardwareLayout(archive);
-  const entries = execFileSync("cpio", ["-it", "--quiet"], {input:archive, encoding:"utf8"}).split("\n");
+  const entries = checkHardwareLayout(archive);
   for (const path of ["bin/lsh", "bin/login", "etc/lepus-serial-credential", "etc/lepus-native-shell", "sbin/serial-rescue"]) {
     assert(!entries.includes(path), path);
   }

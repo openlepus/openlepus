@@ -30,9 +30,8 @@ test("serial variants retain their own archive and disk", async () => {
 test("native UART login enters the shared ELF and requires fresh authentication on exit", {timeout:180000}, async t => {
   const dir = await mkdtemp("/tmp/openlepus-native-shell-");
   t.after(() => rm(dir, {recursive:true, force:true}));
-  const archive = await readFile(buildPath("device-hardware-native-shell/boot.cpio"));
-  checkHardwareLayout(archive);
-  const list = execFileSync("cpio", ["-it", "--quiet"], {input:archive, encoding:"utf8"}).trim().split("\n");
+  const filename = buildPath("device-hardware-native-shell/boot.cpio");
+  const list = checkHardwareLayout(await readFile(filename));
   assert(list.includes("bin/lsh"));
   assert(!list.includes("bin/lepus-shell"));
   assert(!list.includes("bin/lepus-login"));
@@ -41,7 +40,7 @@ test("native UART login enters the shared ELF and requires fresh authentication 
   assert(list.includes("etc/lepus-serial-credential"));
   const links = ["bin/lsh", "bin/uptime", "bin/cat", "sbin/service"];
   for (const link of links) assert(list.includes(link), link);
-  execFileSync("cpio", ["-id", "--quiet", ...links, "sbin/lepus"], {cwd:dir, input:archive});
+  execFileSync("cpio", ["-id", "--quiet", "-F", filename, ...links, "sbin/lepus", "init", "sbin/init"], {cwd:dir});
   const [shell, service] = await Promise.all([stat(dir + "/bin/lsh"), stat(dir + "/sbin/lepus")]);
   assert.equal(shell.dev, service.dev);
   assert.equal(shell.ino, service.ino);
@@ -50,7 +49,6 @@ test("native UART login enters the shared ELF and requires fresh authentication 
     assert.equal(entry.dev, service.dev, link);
     assert.equal(entry.ino, service.ino, link);
   }
-  execFileSync("cpio", ["-id", "--quiet", "init", "sbin/init"], {cwd:dir, input:archive});
   const [boot, init] = await Promise.all([stat(dir + "/init"), stat(dir + "/sbin/init")]);
   assert.equal(boot.dev, init.dev);
   assert.equal(boot.ino, init.ino);
