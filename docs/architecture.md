@@ -57,14 +57,20 @@ Derive runtime labels and available actions from the active adapter and profile.
 
 ### Decisions and evidence
 
-Apply [Sans-I/O](#network-protocol-cores) to network protocols. For other behavior, extract a pure decision when a choice affects safety, recovery or progress. A single function often suffices. Introduce explicit state when the next decision depends on earlier events. Keep straightforward I/O in the adapter.
+Combine [Sans-I/O](#network-protocol-cores) with **design for verification**. Give each protocol, controller, supervisor, configuration trial and recovery operation a state owner. Use types to rule out illegal combinations. Make the same ownership explicit for resources such as pending exchanges and reserved storage.
+
+When history matters, prefer a deterministic `step(state, event) → (new state, actions)`. The adapter owns sockets, files, clocks, timers and scheduling. It supplies input bytes, time, random values and results of effects, including persistence, asynchronous failure and cancellation. Return completions to the owner with enough identity to reject stale work. This describes the semantics. An implementation can update private state in place and emit actions without copying the state or allocating an event queue. A single pure function often suffices for a local decision.
 
 For example, [the trial decision](../libs/model/service/trial.mbt) takes the current trial, seconds since boot and confirmation status. It selects whether to keep, persist or restore the configuration. The owner performs the save or restore, handles failure and publishes the result. The browser can preview validation, but the device repeats it against current observations.
+
+For a state machine, write down the invariant and the legal input assumptions. Prove that initialization establishes the invariant and that every legal step preserves it. Include failed effects, timeout equality, cancellation, replacement, restart, recovery and late results. Only a complete base case and preservation argument supports a claim for arbitrary finite legal event sequences. A progress claim also needs explicit assumptions about delivery, clocks and scheduling.
+
+Choose properties that matter to the caller. Can two clients hold the same address on one subnet? Can duplicate completion consume a reservation twice? Can a retired instance change its replacement, or a full queue grow after cancellation? Record the [verified scope and gaps](development.md#verification-inventory) alongside the production rules. A proof about a decision to release a socket still needs an adapter test that observes the release.
 
 | Evidence | What to check |
 | --- | --- |
 | [MoonBit Prove](development.md#protocol-proofs) | Specify critical invariants on the production function, including boundary conditions and the allowed results on both sides. For a trial, expiration wins even at equality. Identify any payload or branch the contract leaves unconstrained. |
-| Deterministic tests | Check concrete values such as the saved settings to restore, codec output, machine arithmetic, clock wraparound and event sequences. Include missing, failed and late completions. |
+| [Tests and counterexamples](testing.md#refactoring-tests) | Check exact payloads such as the saved settings to restore. Exercise byte codecs, machine overflow, clock wraparound and event sequences with unit, property, fuzz and regression tests. |
 | Adapter and system tests | Exercise actual I/O, persistence, cancellation and independent client behavior. Report host, emulated target and physical board evidence separately. |
 
 ### State ownership and failure isolation

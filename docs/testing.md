@@ -2,6 +2,16 @@
 
 Set up the [pinned MoonBit nightly](development.md#moonbit-nightly) on x86-64 Linux before building the guests. The daily lab uses QEMU's ARM64 `virt` machine. The [BPI-R3 tests](#install-the-bpi-r3-emulator) exercise a separate MT7986 machine. Both use software emulation. Host access stays on loopback. There is no TAP interface, host routing change or public upstream.
 
+## Refactoring tests
+
+Review tests when an owner or boundary changes. Start from the failure a user would notice. Identify the inputs, the independent observation and the layer that can detect the defect.
+
+- Merge cases that exercise the same rule with the same failure semantics. Use data rows for boundary values and keep a name for each failure. Split a long scenario when one failure hides independent checks. Keep a complete sequence when history causes the defect.
+- Rewrite checks tied to obsolete helpers, process names or page text against the surviving contract. A published command, an executable's inode, a protocol byte and a platform refusal can themselves be contracts. Keep an independent expected result. Calling the production decision to compute it would hide a shared bug.
+- Replay the failing input before and after migration. For each retired assertion, identify its replacement in the review. Keep a small regression case for a discovered defect, even when a proof covers part of it. Preserve useful property generators, fuzz seeds, malformed packets, arithmetic boundaries and sequences of late or repeated events.
+
+For example, test lease expiry at an exact timestamp in the core. Use an independent LAN peer to check actual replies and recovery after restart. Check snapshot delivery and reconnect separately. A missing serial milestone or stale Web view needs its own diagnosis even when the peer succeeds. Keep one integrated recovery path across those layers. Exercise resource selection and fallback on representative messages without repeating the network scenario for each locale.
+
 ## Build the guests
 
 The paths below use the [default build directory](development.md#build-directory) `_build/`. If you followed the nightly setup, read `_build/` as `$OPENLEPUS_BUILD_DIR/` and keep that variable set for both builds and tests.
