@@ -181,26 +181,44 @@ test "only the current controller can authorize a change or an unexpired trial" 
     assert_false(expired.wireless.allows(Confirm))
   }
   let restored = actions(trials, 45UL)
-  let missing = actions(
-    { ..trials, trial_id: None, wireless: Some({ ..radio, deadline: 45, }), },
-    41UL,
-  )
-  assert_eq(missing.wired, Unverified(remaining=9UL))
-  assert_eq(missing.wireless, Unverified(remaining=4UL))
-  assert_false(
-    missing.wired.allows(Confirm) || missing.wireless.allows(Confirm),
-  )
+  // Missing or empty activation IDs cannot authorize a retry, even if
+  // an older reader still sees a queued confirmation and a countdown.
+  for id in [None, Some("")] {
+    for queued in [None, Some(@model.TrialAction::Confirm)] {
+      let missing = actions(
+        {
+          ..trials,
+          trial_id: id,
+          wireless: Some({ ..radio, deadline: 45, trial_id: id, }),
+          wired_request: queued,
+          wireless_request: queued,
+        },
+        41UL,
+      )
+      assert_eq(missing.wired, Unverified(remaining=9UL))
+      assert_eq(missing.wireless, Unverified(remaining=4UL))
+      assert_false(
+        missing.wired.allows(Confirm) || missing.wireless.allows(Confirm),
+      )
+    }
+  }
   assert_true(restored.wired.allows(Confirm))
   assert_false(restored.wireless.allows(Confirm))
   assert_eq(restored.wired, Pending(remaining=5UL))
   assert_eq(actions(active, 52UL), ready)
-  let failed = {
-    ..trials,
-    storage: Some({ wired: WriteFailed, wireless: Ready, }),
+  for
+    (wired, wireless) in [
+      (@model.StorageState::WriteFailed, @model.StorageState::Ready),
+      (Ready, WriteFailed),
+      (WriteFailed, WriteFailed),
+    ] {
+    let failed = { ..trials, storage: Some({ wired, wireless, }), }
+    let retry = actions(failed, 41UL)
+    assert_eq(retry.wired.allows(Confirm), wireless == Ready)
+    assert_eq(retry.wireless.allows(Confirm), wired == Ready)
+    assert_false(actions(failed, 50UL).wired.allows(Confirm))
+    assert_false(actions(failed, 45UL).wireless.allows(Confirm))
   }
-  assert_true(actions(failed, 41UL).wired.allows(Confirm))
-  assert_false(actions(failed, 41UL).wireless.allows(Confirm))
-  assert_false(actions(failed, 50UL).wired.allows(Confirm))
   let blocked = {
     ..active,
     storage: Some({ wired: Ready, wireless: RestoreFailed, }),

@@ -36,38 +36,51 @@ pub fn actions(values : @model.Values?, uploading~ : Bool = false) -> Actions {
     ) else {
     return waiting
   }
-  if net.controller != Some(Current) {
-    return {
-      ..waiting,
-      wired: last_trial(Some(net.deadline), now),
-      wireless: last_trial(net.wireless.map(w => w.deadline), now),
+  let current = net.controller == Some(Current)
+  let changes = !net.trial && net.slot != Some(Recovery)
+  let restricted = match net.storage {
+    Some(status) if !status.allows(None) => Some(status)
+    _ => None
+  }
+  fn editor(
+    kind : @model.NetworkKind,
+    request : @model.TrialAction?,
+    deadline : Int32?,
+    trial_id : String?,
+  ) -> TrialView {
+    guard current else { return last_trial(deadline, now) }
+    if restricted is Some(storage) {
+      // A failed write only permits retrying the affected live trial.
+      guard changes &&
+        deadline is Some(end) &&
+        end > 0 &&
+        storage.allows(Some(kind)) else {
+        return last_trial(deadline, now)
+      }
+    } else if !changes {
+      return Waiting
     }
+    if deadline is Some(end) &&
+      end > 0 &&
+      @model.Confirmation::from_trial(trial_id, end) is None {
+      return last_trial(deadline, now)
+    }
+    match request {
+      Some(action) => Queued(action)
+      None => trial_view(deadline, now)
+    }
+  }
+  let wired = editor(Wired, net.wired_request, Some(net.deadline), net.trial_id)
+  let wireless = editor(
+    Wireless,
+    net.wireless_request,
+    net.wireless.map(w => w.deadline),
+    net.wireless.bind(w => w.trial_id),
+  )
+  guard current && restricted is None else {
+    return { ..waiting, wired, wireless, }
   }
   let system = net.slot is Some(_) && net.release is Some(_)
-  let changes = !net.trial && net.slot != Some(Recovery)
-  if net.storage is Some(status) && !status.allows(None) {
-    return {
-      ..waiting,
-      wired: if changes && status.allows(Some(Wired)) && net.deadline > 0 {
-        editor_view(net.wired_request, Some(net.deadline), net.trial_id, now)
-      } else {
-        last_trial(Some(net.deadline), now)
-      },
-      wireless: if changes &&
-        status.allows(Some(Wireless)) &&
-        net.wireless is Some({ deadline, .. }) &&
-        deadline > 0 {
-        editor_view(
-          net.wireless_request,
-          Some(deadline),
-          net.wireless.bind(w => w.trial_id),
-          now,
-        )
-      } else {
-        last_trial(net.wireless.map(w => w.deadline), now)
-      },
-    }
-  }
   let ready = system &&
     net.deadline == 0 &&
     !net.trial &&
@@ -81,21 +94,8 @@ pub fn actions(values : @model.Values?, uploading~ : Bool = false) -> Actions {
       clock.radio_state(net.controller, net.wireless_request, now).0 == Absent
     )
   {
-    wired: if changes {
-      editor_view(net.wired_request, Some(net.deadline), net.trial_id, now)
-    } else {
-      Waiting
-    },
-    wireless: if changes {
-      editor_view(
-        net.wireless_request,
-        net.wireless.map(w => w.deadline),
-        net.wireless.bind(w => w.trial_id),
-        now,
-      )
-    } else {
-      Waiting
-    },
+    wired,
+    wireless,
     install: ready && wireless_idle,
     restart: if ready && net.storage is Some(_) && wireless_idle {
       net.boot_session
@@ -114,22 +114,6 @@ fn last_trial(deadline : Int32?, now : UInt64) -> TrialView {
   match trial_view(deadline, now) {
     Pending(remaining~) => Unverified(remaining~)
     _ => Waiting
-  }
-}
-
-///|
-fn editor_view(
-  request : @model.TrialAction?,
-  deadline : Int32?,
-  trial_id : String?,
-  now : UInt64,
-) -> TrialView {
-  if deadline is Some(end) && end > 0 && trial_id.unwrap_or("").is_empty() {
-    return last_trial(deadline, now)
-  }
-  match request {
-    Some(action) => Queued(action)
-    None => trial_view(deadline, now)
   }
 }
 

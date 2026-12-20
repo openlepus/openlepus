@@ -40,12 +40,8 @@ fn bind_wireless() -> Unit {
     },
     confirm=() => {
       if wireless_state.val is Some(s) &&
-        s.deadline > 0 &&
-        s.trial_id is Some(trial_id) {
-        let confirmation : @model.Confirmation = {
-          trial_id,
-          deadline: s.deadline,
-        }
+        @model.Confirmation::from_trial(s.trial_id, s.deadline)
+        is Some(confirmation) {
         submit(
           @ui.wireless_trial.action(Confirm),
           confirmation.encode(),
