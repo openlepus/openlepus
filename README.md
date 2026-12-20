@@ -42,20 +42,24 @@ Each [dashboard component](docs/reactivity.md) updates independently. While the 
 
 ## Runtime environments
 
-![OpenLepus layers. The Linux control plane manages the DHCPv4 server and DNS forwarder. UEFI Web Rescue runs independently and can use the same protocol code for temporary leases and local DNS.](docs/diagrams/architecture-en.svg)
+![OpenLepus layers. Linux services and independent UEFI Web Rescue share portable protocol code. A portable maintenance toolbox core for both environments is planned, with separate platform adapters.](docs/diagrams/architecture-en.svg)
 
 ### Linux services
 
-Both [BPI-R3 hardware TF images](docs/bpi-r3-hardware.md) use a [multi-call binary](docs/service-management.md#shared-service-executable-with-real-lan-dhcp). Six Linux processes share `/sbin/lepus`. The first argument selects `manager`, `httpd`, `network`, `dhcpd`, `dnsd` or `ntpd`.
-
-The planned command interface gives each service and maintenance command its own hard-link name, selected by `argv[0]`; no `lepus` prefix will be required. The current image above still uses the first-argument interface until migration is complete.
+The [standalone wired and BPI-R3 device images](docs/service-management.md#current-images) use a multi-call ELF for the manager, network controller, HTTPS, DHCP, DNS and NTP processes. Each service starts through its own hard-link name under `/sbin`; the executable dispatches by `argv[0]` without a `lepus` prefix. Ordinary maintenance commands use `/bin`, and system administration commands use `/sbin`. PID 1 remains a separate executable. The installed firmware and other profiles are still being migrated to this contract.
 
 Packaging common code once reduces duplication in the image. Linux can also share the executable's read-only code pages across these processes, reducing duplicated memory use. Each role retains its own heap, stack and runtime state in a separate process.
 
 - **Control plane** — PID 1 supervises the Web manager and network controller separately. The controller applies network settings and starts the HTTPS worker on the wired LAN. The worker authenticates requests and forwards them to the manager on loopback.
-- **Network services** — The DHCPv4 server restores saved leases after a restart. The DNS forwarder resolves names from those leases even when the upstream is unavailable. The WAN DHCP client is a separate program, BusyBox `udhcpc`.
+- **Network services** — The DHCPv4 server restores saved leases after a restart. The DNS forwarder resolves names from those leases even when the upstream is unavailable. The network controller runs the OpenLepus WAN DHCP client in-process.
 
-The [standalone wired image](docs/testing.md#standalone-wired-image) and [default BPI-R3 emulator image](docs/testing.md#boot-from-a-virtual-microsd-card) [package these six roles in five executables](docs/service-management.md#current-images). The manager and HTTPS worker share `/router`. Both images start the OpenLepus DHCPv4 server and DNS forwarder on first boot with no dnsmasq fallback. The [experimental NTP worker](docs/time.md#first-implementation-linux-only) probes WAN DHCP time sources without adjusting the clock or serving LAN clients. The [comparison lab](docs/service-providers.md) retains dnsmasq as a reference.
+These device images start the OpenLepus DHCPv4 server and DNS forwarder on first boot with no dnsmasq fallback. The [experimental NTP worker](docs/time.md#first-implementation-linux-only) probes WAN DHCP time sources without adjusting the clock or serving LAN clients. The [comparison lab](docs/service-providers.md) retains dnsmasq as a reference.
+
+### Maintenance toolbox
+
+OpenLepus is building its own focused maintenance and diagnostic toolbox. The current BusyBox applets rely on Linux runtime interfaces and cannot serve pre-boot UEFI Rescue. The [cross-runtime goal](https://github.com/openlepus/openlepus/issues/238) is to make suitable tools available on Linux and in Rescue, with Linux and firmware adapters supplying their own I/O and platform capabilities. Each tool must declare and verify its supported targets; the current Linux diagnostics and Shell have not yet been made available in UEFI Rescue.
+
+On Linux, an optional authenticated `/bin/lsh` runs as a separate process for interactive maintenance. The target is for commands and Web to use the same typed capabilities without requiring a Shell. Production must operate and recover without depending on it, but an image may include it as a build-time option. Because Shell code is linked into that profile's ELF, removing its hard link only removes the entry: excluding the code requires a build without Shell. The standalone and BPI-R3 production images and the opt-in native maintenance image omit BusyBox; its removal from the remaining installed and legacy profiles is [in progress](https://github.com/openlepus/openlepus/issues/17).
 
 ### Web Rescue
 
