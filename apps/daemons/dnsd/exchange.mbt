@@ -96,21 +96,13 @@ async fn Server::forward(
   let f = self.forwarder
   let mut step = f.begin(query, tcp, id, now_ms())
   while step is Send(attempt) {
-    // A TCP retry can already be obsolete when the UDP task yields its
-    // result. Never let it cancel reads belonging to a newer resolver.
+    // A TCP retry can already be obsolete when the UDP task yields.
     defer f.cancel(attempt)
     guard f.current(attempt) else { return None }
-    // The model released the old entries on replace. Keep the socket
-    // permits until the corresponding reads finish their cleanup too.
-    for (previous, task) in self.pending {
-      if previous.generation != attempt.generation {
-        task.cancel()
-      }
-    }
     @async.with_task_group(group => {
       let task = group.spawn(allow_failure=true, () => exchange(self, attempt))
-      self.pending.push((attempt, task))
-      defer self.pending.retain(pair => !physical_equal(pair.0, attempt))
+      self.pending.push(task)
+      defer self.pending.retain(other => !physical_equal(other, task))
       step = task.wait() catch {
         err if @async.is_being_cancelled() => raise err
         _ => f.unavailable(attempt, now_ms())

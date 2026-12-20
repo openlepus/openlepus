@@ -20,11 +20,11 @@ async fn main {
     @dns.Record::new("ready.openlepus.test", Txt(b"wired")).unwrap(),
     @dns.Record::new("origin.test", A(0xc0000201U)).unwrap(),
   ]
-  @dnsd.serve(listen, records, Some(upstream.to_string()), forwarder => {
+  @dnsd.serve(listen, records, Some(upstream.to_string()), server => {
     @stdio.stdout.write(b"ready\n")
     while @stdio.stdin.text.read_line() is Some(line) {
       guard line.has_prefix("resolver ") else { fail("expected resolver port") }
-      forwarder.replace(Some(loopback(line[9:]).to_string()))
+      server.replace(Some(loopback(line[9:]).to_string()))
       @stdio.stdout.write(b"changed\n")
     }
   })

@@ -268,6 +268,37 @@ async test "a connected upstream ignores a different source and mismatched IDs" 
 }
 
 ///|
+async test "replacement joins silent UDP reads before returning to the controller" {
+  @async.with_timeout(3000, () => {
+    let upstream = @socket.UdpServer(@socket.Addr::parse("127.0.0.1:0"))
+    defer upstream.close()
+    let address = free_endpoint()
+    let target = Some(upstream.local_addr().to_string())
+    serve(address, [], target, server => {
+      let client = @socket.UdpClient(address)
+      defer client.close()
+      for id in b"\x01\x02" {
+        client.send(query(id, external_name))
+        let (_, peer) = upstream.recv()
+        assert_eq(server.pending.length(), 1)
+        let task = server.pending[0]
+        @async.with_timeout(500, () => server.replace(target))
+        // No subsequent request or timeout may be needed to release the port.
+        let probe = @socket.UdpServer(peer)
+        probe.close()
+        try task.wait() catch {
+          @async.WaitedTaskAlreadyCancelled => ()
+          err => raise err
+        } noraise {
+          _ => fail("retired exchange was not cancelled")
+        }
+        assert_eq(server.stats().timeouts, 0UL)
+      }
+    })
+  })
+}
+
+///|
 async test "a silent primary switches once and a cache hit cannot renew the live answer" {
   @async.with_timeout(5000, () => {
     let loopback = @socket.Addr::parse("127.0.0.1:0")
