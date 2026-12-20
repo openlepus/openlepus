@@ -34,7 +34,7 @@ export async function withRescuePeer(t, dir, mode, check) {
         assert(Number(ms) < 2000, line);
         address = ip;
         const options = named ? "no router, DNS 10.0.2.15" : "no router or DNS";
-        t.diagnostic("DHCP " + ip + " from 10.0.2.15/24, 60 s, " + options + ", bound in " + ms + " ms");
+        t.diagnostic("DHCP " + ip + " from 10.0.2.15/24, up to 60 s, " + options + ", bound in " + ms + " ms");
       } else {
         assert.equal(line, "wr static 10.0.2.20");
         address = "10.0.2.20";

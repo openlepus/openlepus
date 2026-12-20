@@ -3,10 +3,20 @@
 /// named profile supplies one on-link resolver, on both bind and renewal.
 fn rescue_lease(get : (String) -> String?, named~ : Bool) -> (String, String?)? {
   let resolver = get("dns")
+  // Replayed ACKs retain their original deadline and advertise only the
+  // remaining lifetime. Reject expired, malformed and overlong leases.
+  guard get("lease") is Some(lifetime) &&
+    !lifetime.is_empty() &&
+    lifetime.iter().all(c => c.is_ascii_digit()) else {
+    return None
+  }
+  let seconds = @string.parse_uint(lifetime, radix=10) catch {
+    _ => return None
+  }
+  guard seconds >= 1U && seconds <= 60U else { return None }
   guard get("interface") == Some("eth0") &&
     get("serverid") == Some("10.0.2.15") &&
     get("subnet") == Some("255.255.255.0") &&
-    get("lease") == Some("60") &&
     get("router") is None &&
     resolver == (if named { Some("10.0.2.15") } else { None }) &&
     get("ip") is Some(ip) &&

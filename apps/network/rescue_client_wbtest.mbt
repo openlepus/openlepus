@@ -11,6 +11,15 @@ test "the recovery peer accepts only a complete local-only lease" {
     env["ip"] = ip
     assert_eq(rescue_lease(key => env.get(key), named=false), Some((ip, None)))
   }
+  // A retried ACK can report the unexpired remainder of the same lease.
+  for lifetime in ["1", "58", "59", "60"] {
+    env["lease"] = lifetime
+    assert_eq(
+      rescue_lease(key => env.get(key), named=false),
+      Some(("10.0.2.35", None)),
+    )
+  }
+  env["lease"] = "60"
   for field in ["interface", "serverid", "subnet", "lease", "ip"] {
     assert_eq(
       rescue_lease(
@@ -27,7 +36,11 @@ test "the recovery peer accepts only a complete local-only lease" {
       ("serverid", "10.0.2.2"),
       ("interface", "eth1"),
       ("subnet", "255.0.0.0"),
-      ("lease", "59"),
+      ("lease", "0"),
+      ("lease", "61"),
+      ("lease", "-1"),
+      ("lease", "1x"),
+      ("lease", "999999999999999999999"),
       ("router", "10.0.2.15"),
       ("dns", "10.0.2.15"),
     ] {
