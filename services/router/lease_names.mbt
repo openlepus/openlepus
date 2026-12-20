@@ -29,13 +29,14 @@ async fn LeaseSource::name_table(
   }
   let text = @utf8.decode(file.read_exactly(size.to_int()))
   guard text.has_suffix("\n") else { fail("partial lease file") }
-  let lines = []
+  let table = LeaseTable()
+  let mut records = 0
   let mut count = 0
   for line in text.split("\n") {
     if line.is_empty() {
       continue
     }
-    guard line.length() <= 1280 && lines.length() < 12289 else {
+    guard line.length() <= 1280 && records < 12289 else {
       fail("oversized lease file")
     }
     let fields = line.split(" ").to_array()
@@ -47,13 +48,13 @@ async fn LeaseSource::name_table(
       _ => fail("unexpected lease format")
     }
     guard count <= 4096 else { fail("too many leases") }
-    lines.push(line.to_owned())
+    records += 1
+    table.add(fields)
   }
-  let table = parse_leases(lines)
   // The dashboard can collapse a repeated row for display. Do not
   // resolve conflicting client names by their order in the file.
-  guard table.0.length() == count else { fail("ambiguous lease table") }
-  table
+  guard table.rows.length() == count else { fail("ambiguous lease table") }
+  (table.rows, table.pool)
 }
 
 ///|

@@ -64,6 +64,28 @@ test "name authorization matches the active pool, provider, wired link and multi
 }
 
 ///|
+async test "DNS bounds records separately from the number of clients" {
+  let root = @fs.tmpdir(prefix="lease-bounds")
+  defer @fs.remove(root, recursive=true)
+  let path = root + "/leases"
+  let source = LeaseSource(Some("native"))
+  let pool = "#pool 0 1 0 0 3 4\n"
+  let hold = "#held 10.42.0.2 10\n"
+  let client = PEER + " * * 20\n"
+  let full = pool + hold.repeat(12287) + client
+  replace(path, full)
+  assert_eq(source.name_table(path).0.length(), 1)
+  for invalid in [full + hold, pool + client + client] {
+    replace(path, invalid)
+    try source.name_table(path) catch {
+      _ => ()
+    } noraise {
+      _ => fail("oversized or ambiguous lease table enabled name lookup")
+    }
+  }
+}
+
+///|
 async test "idle DNS checks ownership every tick and refreshes the full table every fifth second" {
   let root = @fs.tmpdir(prefix="names-idle")
   defer @fs.remove(root, recursive=true)
