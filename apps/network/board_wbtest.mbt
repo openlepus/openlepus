@@ -62,7 +62,7 @@ test "virt media keep independent direct and firmware settings paths" {
 }
 
 ///|
-test "installed device media use the system state partition and exclude recovery" {
+test "installed system and EFI recovery use the system state partition" {
   for transport in [@model.BootTransport::Efi, UBoot] {
     for slot in [@model.SystemSlot::A, B] {
       for trial in [false, true] {
@@ -87,6 +87,8 @@ test "installed device media use the system state partition and exclude recovery
       }
     }
   }
+  let recovery = device_board(wan=None, lan=None, context=EfiRecovery)
+  assert_true(recovery.media is Efi && recovery.radio is Absent)
   try
     ignore(
       device_board(wan=Some("eth1"), lan=Some("eth0"), context=EfiRecovery),
@@ -94,7 +96,7 @@ test "installed device media use the system state partition and exclude recovery
   catch {
     _ => ()
   } noraise {
-    _ => fail("recovery must not select the system board")
+    _ => fail("recovery must reject inherited port overrides")
   }
 }
 
@@ -140,7 +142,7 @@ test "controller boot context must match the trusted layout" {
   )
   assert_eq(
     controller_boot_context(installed, Some("R"), None, Some("0")),
-    None,
+    Some(EfiRecovery),
   )
   assert_eq(controller_boot_context(installed, Some("A"), None, None), None)
 }

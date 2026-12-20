@@ -62,7 +62,7 @@ pub async fn require_provider(role : @service.Role) -> Unit {
 
 ///|
 /// The clock owner is independent of the LAN service profile. It still runs
-/// only with the router role and outside recovery slots.
+/// only with the router role and an admitted boot profile.
 pub async fn require_clock_owner() -> Unit {
   guard @router.is_router() &&
     provider_context(

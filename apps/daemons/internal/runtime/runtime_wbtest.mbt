@@ -34,7 +34,9 @@ test "providers require a boot context matching the image layout" {
       }
     }
   }
-  assert_false(provider_context(installed, Some("R"), None, Some("0")))
+  assert_true(provider_context(installed, Some("R"), None, Some("0")))
+  assert_false(provider_context(installed, Some("R"), None, Some("1")))
+  assert_false(provider_context(installed, Some("R"), Some("uboot"), Some("0")))
   assert_false(provider_context(installed, Some("A"), Some("efi"), Some("1")))
   assert_false(provider_context(installed, Some("A"), None, None))
 }

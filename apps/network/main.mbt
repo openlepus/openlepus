@@ -72,8 +72,8 @@ async fn probe_gateway(gateway : () -> String?) -> Unit {
 }
 
 ///|
-/// Only the installed image may use firmware system-slot markers. Other
-/// layouts keep the direct-boot behavior and recovery is always excluded.
+/// Only the installed image may use firmware slot markers. Other layouts
+/// keep the direct-boot behavior; recovery remains a distinct boot context.
 fn controller_boot_context(
   layout : @roles.Layout?,
   slot : String?,

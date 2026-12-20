@@ -51,6 +51,9 @@ test "installed role admission requires its matching complete system context" {
   }
   env["OPENLEPUS_SLOT"] = "R"
   env["OPENLEPUS_TRY"] = "0"
+  assert_true(select(Installed) is Some(_))
+  assert_eq(select(Board), None)
+  env["OPENLEPUS_TRY"] = "1"
   assert_eq(select(Installed), None)
   env["OPENLEPUS_SLOT"] = "A"
   env["OPENLEPUS_TRY"] = "0"

@@ -63,6 +63,9 @@ test "installed system init requires explicit services and complete system marke
   }
   let manager = { ..owner, executable: "/sbin/manager", no_new_privs: false, }
   let pair = (owner, manager)
+  assert_true(
+    installed_boot(Some("router"), Some("R"), None, Some("0"), pair) is Some(_),
+  )
   for slot in ["A", "B"] {
     for medium in [None, Some("uboot")] {
       for trial in ["0", "1"] {
@@ -86,7 +89,8 @@ test "installed system init requires explicit services and complete system marke
   for
     (role, slot, medium, trial) in [
       (Some("router"), None, None, None),
-      (Some("router"), Some("R"), None, Some("0")),
+      (Some("router"), Some("R"), None, Some("1")),
+      (Some("router"), Some("R"), Some("uboot"), Some("0")),
       (Some("router"), Some("A"), None, None),
       (Some("router"), Some("A"), Some("efi"), Some("1")),
       (Some("router"), Some("A"), Some("uboot"), Some("2")),

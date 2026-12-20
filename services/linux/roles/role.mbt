@@ -59,7 +59,7 @@ pub fn Layout::accepts_boot(
   context : @model.BootContext?,
 ) -> Bool {
   if self == Installed {
-    context is Some(Installed(_, _, _))
+    context is Some(Installed(_, _, _) | EfiRecovery)
   } else {
     context == Some(Direct)
   }

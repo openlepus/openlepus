@@ -115,11 +115,12 @@ fn device_board(
         Efi => Efi
         UBoot => UBoot
       }
+    EfiRecovery if wan is None && lan is None => Efi
     _ => fail("unsupported device boot context")
   }
   {
     ports: () => {
-      if context is Installed(_, _, _) {
+      if context is (Installed(_, _, _) | EfiRecovery) {
         return installed_virt_ports()
       }
       let ports = wired_ports(wan, lan, profile=@router.prepare_lan_services())

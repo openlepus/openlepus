@@ -210,8 +210,8 @@ fn device_boot(
 }
 
 ///|
-/// Installed system images require their own explicitly provided role pair.
-/// EFI recovery is a separate image and must never select these services.
+/// Installed system and EFI recovery slots require an explicitly provided
+/// role pair. Recovery remains distinct in the shared boot context.
 fn installed_boot(
   role : String?,
   slot : String?,
@@ -220,7 +220,8 @@ fn installed_boot(
   pair : (Launch, Launch),
 ) -> Boot? {
   guard role == Some("router") &&
-    @model.BootContext::parse(slot, medium, trial) is Some(Installed(_, _, _)) else {
+    @model.BootContext::parse(slot, medium, trial)
+    is Some(Installed(_, _, _) | EfiRecovery) else {
     return None
   }
   let (network, manager) = pair
