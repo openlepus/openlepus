@@ -17,7 +17,7 @@ const profile = [path, layout, routerCpus + " vCPU", emulator].filter(Boolean).j
 async function measure(t, dir, rows) {
   const forwarding = new ForwardingTrace();
   const upstream = boot(t, dir, "upstream", [["wan","01:02"]], undefined, {forwarding});
-  const managed = (direct || efiFirmware) && process.env.OPENLEPUS_INSTALLED_NATIVE !== "0";
+  const managed = (direct || efiFirmware) && process.env.OPENLEPUS_LAB_REFERENCE !== "1";
   const port = managed ? await loopbackPort() : undefined;
   const client = boot(t, dir, "client", [["lan","02:02"]], port, {forwarding});
   await Promise.all([

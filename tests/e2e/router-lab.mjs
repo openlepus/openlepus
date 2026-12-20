@@ -29,8 +29,9 @@ export const servicesProfile = process.env.OPENLEPUS_SERVICES || "combined";
 assert(["combined", "split"].includes(servicesProfile) || Object.hasOwn(providers, servicesProfile));
 export const nativeDhcp = providers[servicesProfile]?.workers.includes("dhcp") ?? false;
 assert(!firmware || servicesProfile === "combined", "Installed firmware uses its built-in profile");
-export const images = buildPath(direct ? "direct" : "efi");
-export const adminIdentity = direct ? "direct/admin" : efiFirmware ? "efi/admin" : "admin";
+const imageName = (direct ? "direct" : "efi") + (process.env.OPENLEPUS_LAB_REFERENCE === "1" ? "-lab-reference" : "");
+export const images = buildPath(imageName);
+export const adminIdentity = firmware ? imageName + "/admin" : "admin";
 export const browserInstall = direct && process.env.OPENLEPUS_BROWSER_INSTALL;
 const quick = !firmware && process.env.OPENLEPUS_TEST_MODE === "quick";
 
@@ -113,7 +114,7 @@ export function boot(t, dir, role, links, port, {rescuePort, failWriteSector, ra
         " OPENLEPUS_WAN_ALTERNATE=verify" : "") +
       (quick && role === "router" ? " OPENLEPUS_TRIAL=quick" : "") +
       (radios === undefined ? "" : " mac80211_hwsim.radios=" + radios));
-  if (firmware && process.env.OPENLEPUS_INSTALLED_NATIVE !== "0" &&
+  if (firmware && process.env.OPENLEPUS_LAB_REFERENCE !== "1" &&
       process.env.OPENLEPUS_INSTALLED_UPGRADE !== "1" && role === "client") {
     args[args.indexOf("-append") + 1] += " OPENLEPUS_ORIGIN=verify";
   }
@@ -363,7 +364,7 @@ const allServices = [...radioServices, ...wiredServices].sort();
 
 export async function connectLab(t, dir, router, observePage) {
   await router.expect(/routing ready/);
-  const installedNative = firmware && process.env.OPENLEPUS_INSTALLED_NATIVE !== "0" &&
+  const installedNative = firmware && process.env.OPENLEPUS_LAB_REFERENCE !== "1" &&
     process.env.OPENLEPUS_INSTALLED_UPGRADE !== "1";
   const windows = await router.expect(installedNative ? /^trial windows wired=(\d+)$/ : /^trial windows wired=(\d+) wireless=(\d+)$/);
   assert.deepEqual(windows.slice(1).map(Number), installedNative ? [30] : quick ? [15, 6] : [30, 30]);

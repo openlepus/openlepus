@@ -107,7 +107,9 @@ test("build plans preserve paths and stop at a corrupt EFI cache entry", t => {
     ["build", "qemu"], ["build", "qemu", "bpi-r3"], ["build", "kernel", "bpi-r3"],
     ["build", "arm64", "device"], ["build", "arm64", "probe"], ["image", "device"], ["image", "bpi-r3"],
     ["image", "device", "--watchdog"], ["image", "bpi-r3", "--watchdog"],
-    ["image", "factory", "--direct"], ["firmware", "rescue", "--direct"],
+    ["image", "factory", "--direct"], ["image", "factory", "--direct", "--lab-reference"],
+    ["image", "update", "test-2", "--direct", "--lab-reference", "--pad-test"],
+    ["firmware", "rescue", "--direct"],
     ["build", "board-check"], ["run", "coverage", "--ci"], ["lepusfs", "disk"],
     ["lepusfs", "pack", "tests/lepusfs", root + "/preview.img"],
   ]) {
@@ -131,6 +133,7 @@ test("build plans preserve paths and stop at a corrupt EFI cache entry", t => {
     assert.match(dot.stdout, /^digraph /);
     assert(!dot.stdout.includes("openlepus build"));
   }
+  assert.notEqual(run("image", "--preview", "factory", "--direct", "--lab-reference", "--lab-reference").status, 0);
   assert.notEqual(run("image", "--preview", "device", "--watchdog", "--hardware").status, 0);
   assert.notEqual(run("image", "--preview", "bpi-r3", "--watchdog", "--hardware", "macs").status, 0);
   const missingImage = run("lepusfs", "pack", "tests/lepusfs");

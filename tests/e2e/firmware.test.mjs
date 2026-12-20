@@ -20,7 +20,7 @@ import { traceSteps } from "./trace-steps.mjs";
 
 assert(firmware, "Set OPENLEPUS_EFI to external ARM64 UEFI firmware");
 
-if (process.env.OPENLEPUS_INSTALLED_NATIVE !== "0" && !process.env.OPENLEPUS_INSTALLED_UPGRADE) {
+if (process.env.OPENLEPUS_LAB_REFERENCE !== "1" && !process.env.OPENLEPUS_INSTALLED_UPGRADE) {
   test(firmwareName + " installed virtual board identifies ports with a third NIC", async t => {
     const dir = await mkdtemp("/tmp/openlepus-installed-ports-");
     t.after(() => rm(dir, {recursive:true, force:true}));
@@ -104,6 +104,16 @@ if (process.env.OPENLEPUS_INSTALLED_NATIVE !== "0" && !process.env.OPENLEPUS_INS
     router.send("status");
     await delay(3000);
     assert(!lines.slice(start).some(line => /OPENLEPUS_UART_INPUT_SENTINEL|login: |Password: |lepus> |(?:^|\n)(?:\/|~) # /.test(line)));
+  });
+}
+
+if (process.env.OPENLEPUS_LAB_REFERENCE === "1") {
+  test("lab reference remains isolated from device images", async () => {
+    assert(images.endsWith(direct ? "/direct-lab-reference" : "/efi-lab-reference"));
+    assert.match(setupCard(images + "/admin").device, /LAB-REFERENCE/);
+    const slot = await readFile(images + "/factory.olst");
+    const archive = gunzipSync(slot.subarray(768 + Math.ceil(slot.readUInt32LE(260)/512)*512));
+    assert(auditBusybox(archive).length > 0, "reference fixture must remain explicitly identified");
   });
 }
 
@@ -524,7 +534,7 @@ if (!browserInstall && process.env.OPENLEPUS_RECOVERY) for (const action of reco
       } else {
         await router.expect(/selected slot R/);
         await router.expect(/routing ready/);
-        if (process.env.OPENLEPUS_INSTALLED_NATIVE !== "0") {
+        if (process.env.OPENLEPUS_LAB_REFERENCE !== "1") {
           const upstream = boot(t,dir,"upstream",[["wan","01:02"]]);
           await upstream.expect(/upstream ready/);
           const port = await loopbackPort();
@@ -558,12 +568,12 @@ if (!browserInstall && process.env.OPENLEPUS_RECOVERY) for (const action of reco
     await client.expect(/probe source=192/);
     const page = await admin(t,port,{
       observePage:trace.observePage,
-      ...(process.env.OPENLEPUS_INSTALLED_NATIVE !== "0" ? {services:wiredServices} : {}),
+      ...(process.env.OPENLEPUS_LAB_REFERENCE !== "1" ? {services:wiredServices} : {}),
     });
     if (action==="repair") {
       await updateSystem(t, page, router, client, image, {mark, repair:true});
     } else {
-      if (process.env.OPENLEPUS_INSTALLED_NATIVE === "0") {
+      if (process.env.OPENLEPUS_LAB_REFERENCE === "1") {
         await page.locator("#wifi-name").filter({hasText:"Before-Reset"}).waitFor();
       }
       assert.equal(await page.locator("#set-last").inputValue(),"10.42.0.149");
@@ -573,7 +583,7 @@ if (!browserInstall && process.env.OPENLEPUS_RECOVERY) for (const action of reco
       await page.locator("#update-result").filter({hasText:"请输入 RESET"}).waitFor();
       await page.locator("#reset-text").fill("RESET");
       mark("reset-click");
-      const stale = process.env.OPENLEPUS_INSTALLED_NATIVE !== "0" ?
+      const stale = process.env.OPENLEPUS_LAB_REFERENCE !== "1" ?
         page.locator('#status[data-state="stale"]').waitFor() : null;
       await page.locator("#do-reset").click();
       await router.expect(confirmed);
@@ -585,7 +595,7 @@ if (!browserInstall && process.env.OPENLEPUS_RECOVERY) for (const action of reco
         await page.locator('#status[data-state="fresh"]').waitFor({timeout:60000});
         await page.waitForFunction(() => document.getElementById("set-last").value === "10.42.0.150");
       }
-      if (process.env.OPENLEPUS_INSTALLED_NATIVE === "0") {
+      if (process.env.OPENLEPUS_LAB_REFERENCE === "1") {
         await page.locator("#wifi-name").filter({hasText:"OpenLepus-Lab"}).waitFor();
       }
       assert.equal(await page.locator("#set-last").inputValue(),"10.42.0.150");
