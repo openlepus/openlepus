@@ -97,11 +97,28 @@ test("BPI-R3 automatically serves Web Rescue from the same TF card after a damag
   }
   router = await bootR3(t, dir, {rescue:true, port, serialInput:standalone});
   const origin = "http://127.0.0.1:" + port;
+  const media = standalone ? "unavailable" : "unsupported";
+  const facts = standalone ? ["uboot", "ethernet"] : ["uefi", "snp"];
   for (const path of ["/", "/en"]) {
     const reply = await fetch(origin + path, {signal:AbortSignal.timeout(10000)});
     assert.equal(reply.status, 200);
-    assert.match(await reply.text(), /data-state="unsupported"/);
+    const html = await reply.text();
+    assert(html.includes(`<h1 data-state="${media}"`));
+    for (const code of facts) assert(html.includes(`<dd data-state="${code}"`));
+    assert.doesNotMatch(html, /<(?:button|input|form)\b/);
   }
+  const stream = await fetch(origin + "/events", {signal:AbortSignal.timeout(10000)});
+  assert.equal(stream.status, 200);
+  const reader = stream.body.pipeThrough(new TextDecoderStream()).getReader();
+  let frame = "";
+  while (!frame.includes("\n\n")) {
+    const {value, done} = await reader.read();
+    assert(!done);
+    frame += value;
+    assert(frame.length <= 192);
+  }
+  await reader.cancel();
+  assert.equal(frame.split("\n\n")[0], "data: " + media + " idle");
   for (const path of ["/diagnostics.js", "/diagnostics.wasm"]) {
     const reply = await fetch(origin + path, {signal:AbortSignal.timeout(10000)});
     assert.equal(reply.status, 200);
@@ -109,8 +126,10 @@ test("BPI-R3 automatically serves Web Rescue from the same TF card after a damag
     assert(bytes.length > 0);
     if (path.endsWith(".wasm")) assert(bytes.subarray(0, 4).equals(Buffer.from([0, 97, 115, 109])));
   }
-  const denied = await fetch(origin + "/en/install", {method:"POST", body:"", signal:AbortSignal.timeout(10000)});
-  assert([403, 405, 503].includes(denied.status), "read-only Rescue accepted installation");
+  for (const path of ["/check", "/en/install", "/repair"]) {
+    const denied = await fetch(origin + path, {method:"POST", body:"", signal:AbortSignal.timeout(10000)});
+    assert.equal(denied.status, 405, path);
+  }
   router.mark("read-only Rescue verified over HTTP");
   if (standalone) {
     router.send("\x03");

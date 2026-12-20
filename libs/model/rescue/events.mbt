@@ -38,6 +38,7 @@ pub(all) struct Observation {
 ///|
 pub fn Media::all() -> Array[Media] {
   [
+    Unavailable,
     Missing,
     Unverified,
     Blank,

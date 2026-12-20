@@ -55,12 +55,9 @@ extern "C" fn close() -> Unit = "release_peer"
 
 ///|
 fn inspect_media(full~ : Bool = false) -> @rescue.Media {
-  match media_open() {
-    0 => return Missing
-    1 => ()
-    2 => return Multiple
-    3 => return Unsupported
-    _ => return Unreadable
+  guard platform.block_io() else { return Unavailable }
+  if platform.media(media_open()) is Some(outcome) {
+    return outcome
   }
   defer media_close()
   let buf = FixedArray::make(@rescue.SECTOR_BYTES, b'\x00')

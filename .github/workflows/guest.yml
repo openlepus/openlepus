@@ -307,11 +307,18 @@ jobs:
           moon run tools/image.mbtx -- device --watchdog
           moon run tools/image.mbtx -- bpi-r3 --watchdog
           node --test tests/e2e/bpi-r3-watchdog.test.mjs
-      - name: Exercise same-card BPI-R3 Rescue fallback
+      - name: Exercise same-card BPI-R3 EFI Rescue fallback
         run: |
           moon run tools/firmware.mbtx -- rescue --efi-only
           moon run tools/image.mbtx -- bpi-r3 --rescue
           export OPENLEPUS_BPI_R3_TARGET=rescue
+          node --test tests/e2e/bpi-r3.test.mjs
+          node --test tests/e2e/bpi-r3-rescue.test.mjs
+      - name: Exercise same-card BPI-R3 standalone U-Boot Rescue fallback
+        run: |
+          moon run tools/firmware.mbtx -- rescue --uboot
+          moon run tools/image.mbtx -- bpi-r3 --uboot-rescue
+          export OPENLEPUS_BPI_R3_TARGET=uboot-rescue
           node --test tests/e2e/bpi-r3.test.mjs
           node --test tests/e2e/bpi-r3-rescue.test.mjs
 

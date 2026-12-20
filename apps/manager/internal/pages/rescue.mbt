@@ -4,7 +4,13 @@ pub fn rescue_page(
   lang : @ui.Locale,
   media : @rescue.Media,
   writable~ : Bool = false,
+  platform~ : @rescue.Platform = Uefi,
 ) -> String {
+  let media = if platform.block_io() {
+    media
+  } else {
+    @rescue.Media::Unavailable
+  }
   let en = lang == En
   let action = if writable { media.action() } else { None }
   let title = if en { "Pre-boot recovery" } else { "启动前救援" }
@@ -22,13 +28,33 @@ pub fn rescue_page(
     action
   }
   let rows : Array[Html] = []
+  let boot = match platform {
+    Uefi => ("uefi", "UEFI · ARM64")
+    StandaloneUBoot => ("uboot", "U-Boot · ARM64")
+  }
+  let network = match platform.network() {
+    SimpleNetworkProtocol => ("snp", "SNP + lwIP")
+    RawEthernet => ("ethernet", "Ethernet + lwIP")
+  }
   for
-    pair in [
-      (if en { "Firmware" } else { "启动固件" }, "U-Boot · ARM64"),
-      (if en { "Network" } else { "网络接口" }, "VirtIO · SNP + lwIP"),
-      (if en { "Device address" } else { "设备地址" }, "10.0.2.15"),
+    (key, (code, value)) in [
+      (if en { "Firmware" } else { "启动固件" }, boot),
+      (if en { "Network" } else { "网络接口" }, network),
+      (
+        if en {
+          "Device address"
+        } else {
+          "设备地址"
+        },
+        ("address", "10.0.2.15"),
+      ),
     ] {
-    rows.push(div("row", [el(Dt, [Text(pair.0)]), el(Dd, [Text(pair.1)])]))
+    rows.push(
+      div("row", [
+        el(Dt, [Text(key)]),
+        el(Dd, attrs=[DataState(code)], [Text(value)]),
+      ]),
+    )
   }
   let style = StringBuilder()
   let rules = rescue_rules(offer is Some(_))
