@@ -1,5 +1,5 @@
 // Generated file, DON'T EDIT IT
-package "openlepus/manager/internal/pages"
+package "openlepus/web/pages"
 
 import {
   "openlepus/model/rescue",

@@ -17,14 +17,14 @@ Use the existing views for basic readings and outcomes. Keep setup, trial confir
 
 ## Layout and visual language
 
-The [page renderer](../apps/manager/internal/pages/cards.mbt) composes tasks. A `Card` names an independently mountable component. Its rendering can be a row, plot, list or editor. Use alignment, typography and thin separators to group content. Reserve elevation for temporary surfaces such as dialogs.
+The [page renderer](../libs/web/pages/cards.mbt) composes tasks. A `Card` names an independently mountable component. Its rendering can be a row, plot, list or editor. Use alignment, typography and thin separators to group content. Reserve elevation for temporary surfaces such as dialogs.
 
 | Element | Rule |
 | --- | --- |
 | Compact layout | Through 800 CSS px, use one reading column with a single 12 px inset per edge. Apply it at the page boundary. Let headers, sections, plots and forms share that edge. Pair WAN and LAN, aligning their addresses even when one label wraps. |
 | Wide layout | Keep traffic, interfaces and leases together. Place device information and actions alongside them. Preserve reading order within each task. |
 | Type | Use the local system font, tabular numerals for changing values, 14–16 px body text, at least 12 px for secondary readings and 16 px for text inputs. Keep units beside values. |
-| Color | Use the [shared palette](../apps/manager/internal/pages/style.mbt) in both themes. Blue marks actions and download, teal marks upload. Use a solid and a dashed trace, direction labels and arrows. Pair status colors with text. |
+| Color | Use the [shared palette](../libs/web/pages/style.mbt) in both themes. Blue marks actions and download, teal marks upload. Use a solid and a dashed trace, direction labels and arrows. Pair status colors with text. |
 | Theme | Follow the device's light or dark setting from the first paint. Remember an explicit dashboard choice in the browser. Rescue follows the device setting. |
 | Touch and keyboard | Aim for 44 × 44 CSS px targets. Include the label in a checkbox's hit area. Use native controls, visible focus and a clear path back from a dialog. Keep focused controls clear of the sticky status area. |
 | Accessible names | Start with the visible action. For repeated controls, include the section heading and keep the name in sync when the action changes. |
