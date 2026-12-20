@@ -88,6 +88,15 @@ OPENLEPUS_UBOOT="$build_dir/direct.bin" OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 
 
 [Read-only diagnostics](../tests/e2e/rescue.test.mjs) distinguish missing, damaged, ambiguous and unrecognized disks. An initial probe reads a few sectors. Only a full read of the supported disk can report that every byte is zero. The [live Rescue view](reactivity.md#pre-boot-rescue) reports the result to open pages. Subscribing leaves the disk untouched. Both boot paths check the media and both languages. Standalone Rescue also exercises the heartbeat deadline and a third subscriber waiting for a free stream.
 
+The same diagnostics run as an independent EFI application under unmodified EDK II. This build does not download, compile or link U-Boot. Set `firmware` to the host's ARM64 EDK II image (the Ubuntu workflow uses `/usr/share/AAVMF/AAVMF_CODE.fd`):
+
+```sh
+moon run tools/firmware.mbtx -- rescue --efi-only
+OPENLEPUS_EFI="$firmware" node --test tests/e2e/rescue.test.mjs
+```
+
+The virtual firmware loads `rescue.efi` through QEMU's firmware configuration channel, independently of block storage. The suite checks missing and damaged system disks, both languages, browser assets and the live stream with no Linux boot. The application connects firmware controllers before locating media and opens SNP exclusively with unicast and broadcast reception enabled. This read-only virtual-machine check is a prerequisite for retiring the custom U-Boot path. Installation, repair, normal boot, signed updates and rollback still use their existing paths; physical-board recovery remains separately unverified.
+
 The [firmware tests](../tests/e2e/firmware.test.mjs) check confirmation after reboot, interrupted transfers, resets, damaged media and persistent data. The [fallback tests](../tests/e2e/fallback.test.mjs) boot separate disk copies in parallel, including a full 90-second trial with the manager unavailable. Both suites use the same [offline disk helpers](../tests/e2e/firmware-disk.mjs).
 
 ### Offline installation and browser repair

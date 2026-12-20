@@ -342,6 +342,7 @@ jobs:
             network)
               if [[ "$EXTENDED_EFI" != true ]]; then packages+=(mtools fdisk qemu-efi-aarch64 unzip); fi ;;
             efi|all) packages+=(mtools fdisk qemu-efi-aarch64 unzip) ;;
+            rescue) packages+=(qemu-efi-aarch64) ;;
             boot|media|install) packages+=(fdisk) ;;
           esac
           case "$SUITE" in
@@ -604,6 +605,11 @@ jobs:
         run: |
           moon run tools/firmware.mbtx -- rescue
           PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" node --test tests/e2e/rescue.test.mjs
+      - name: Verify independent EFI Rescue without a functioning system disk
+        if: matrix.suite == 'rescue'
+        run: |
+          moon run tools/firmware.mbtx -- rescue --efi-only
+          OPENLEPUS_EFI=/usr/share/AAVMF/AAVMF_CODE.fd PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" node --test tests/e2e/rescue.test.mjs
       - name: Report U-Boot cache usage
         if: steps.uboot.outputs.compiler != ''
         run: ccache --dir "$OPENLEPUS_UBOOT_CCACHE" --show-stats | sed 's/^/    /' | tee -a "$GITHUB_STEP_SUMMARY"

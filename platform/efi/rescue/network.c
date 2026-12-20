@@ -11,6 +11,7 @@ static EFI_BOOT_SERVICES *bs;
 static EFI_SIMPLE_TEXT_OUT_PROTOCOL *out;
 static EFI_SIMPLE_NETWORK_PROTOCOL *snp;
 static EFI_GUID net_id = EFI_SIMPLE_NETWORK_PROTOCOL_GUID;
+extern EFI_HANDLE application_handle(void);
 static UINT8 tx[TCP_SND_BUF], frame[2048], packet[2048];
 static UINT32 used;
 static struct netif lan;
@@ -200,35 +201,50 @@ static err_t accept_conn(void *a, struct tcp_pcb *c, err_t err) {
   return ERR_ABRT;
 }
 int listen_port(int port) {
-#if defined(OPENLEPUS_RECOVERY) || defined(OPENLEPUS_RESCUE_DHCP)
-  // Writable and local service profiles require the dedicated adapter.
-  // Never select the WAN or LAN based on firmware enumeration order.
-  static const UINT8 rescue_mac[] = {0x52, 0x54, 0, 0, 3, 1};
+  EFI_HANDLE selected = NULL;
   EFI_HANDLE *handles = NULL;
   UINTN count = 0, matches = 0;
   if (bs->LocateHandleBuffer(ByProtocol, &net_id, NULL, &count, &handles))
     return -1;
+#if defined(OPENLEPUS_RECOVERY) || defined(OPENLEPUS_RESCUE_DHCP)
+  // Writable and local service profiles require the dedicated adapter.
+  // Never select the WAN or LAN based on firmware enumeration order.
+  static const UINT8 rescue_mac[] = {0x52, 0x54, 0, 0, 3, 1};
+#endif
   for (UINTN i = 0; i < count; ++i) {
     EFI_SIMPLE_NETWORK_PROTOCOL *candidate = NULL;
     if (!bs->HandleProtocol(handles[i], &net_id, (void **)&candidate) &&
-        candidate && candidate->Mode && candidate->Mode->HwAddressSize == 6 &&
-        !memcmp(candidate->Mode->CurrentAddress.Addr, rescue_mac, 6)) {
-      snp = candidate;
+        candidate && candidate->Mode
+#if defined(OPENLEPUS_RECOVERY) || defined(OPENLEPUS_RESCUE_DHCP)
+        && candidate->Mode->HwAddressSize == 6 &&
+        !memcmp(candidate->Mode->CurrentAddress.Addr, rescue_mac, 6)
+#endif
+    ) {
+      selected = handles[i];
       ++matches;
+#if !defined(OPENLEPUS_RECOVERY) && !defined(OPENLEPUS_RESCUE_DHCP)
+      break;
+#endif
     }
   }
   bs->FreePool(handles);
   if (matches != 1)
     return -1;
-#else
-  if (bs->LocateProtocol(&net_id, NULL, (void **)&snp))
+  // SNP is a single-consumer interface. Disconnect a firmware network stack
+  // that could otherwise receive our ARP/TCP frames before the Rescue pump.
+  if (bs->OpenProtocol(selected, &net_id, (void **)&snp, application_handle(),
+                       NULL, EFI_OPEN_PROTOCOL_EXCLUSIVE))
     return -1;
-#endif
   if (snp->Mode->State == EfiSimpleNetworkStopped && snp->Start(snp))
     return -1;
   if (snp->Mode->State == EfiSimpleNetworkStarted && snp->Initialize(snp, 0, 0))
     return -1;
   if (snp->Mode->State != EfiSimpleNetworkInitialized)
+    return -1;
+  if (snp->ReceiveFilters(snp,
+                          EFI_SIMPLE_NETWORK_RECEIVE_UNICAST |
+                              EFI_SIMPLE_NETWORK_RECEIVE_BROADCAST,
+                          0, FALSE, 0, NULL))
     return -1;
   logline(L"SNP initialized\r\n");
   lwip_init();

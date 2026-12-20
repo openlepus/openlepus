@@ -9,6 +9,9 @@ import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { buildPath } from "./artifacts.mjs";
 
+const efi = process.env.OPENLEPUS_EFI;
+assert(!(efi && process.env.OPENLEPUS_UBOOT), "Select one firmware provider");
+
 const cases = [
   [[], "missing", "未检测到系统盘", "No system disk detected"],
   [["blank"], "blank", "空白系统盘", "Blank system disk"],
@@ -24,15 +27,18 @@ if (process.env.OPENLEPUS_RESCUE_DEDICATED === "1") {
 }
 
 for (const [kinds, state, zh = "不支持的磁盘布局", en = "Unsupported disk layout"] of cases) {
-  test("embedded Rescue with "+(kinds.join("+") || "no disk"), { timeout: 60000 }, async t => {
+  test((efi ? "standalone EFI" : "embedded") + " Rescue with "+(kinds.join("+") || "no disk"), { timeout: 60000 }, async t => {
     const dir = await mkdtemp("/tmp/openlepus-rescue-");
     const port = await loopbackPort();
     const args = ["-machine","virt,acpi=off","-cpu","cortex-a57","-accel","tcg","-m","512",
       "-nodefaults","-display","none","-serial","stdio","-monitor","none","-no-reboot",
-      "-bios",process.env.OPENLEPUS_UBOOT || buildPath("rescue.bin"),"-qmp","unix:"+dir+"/qmp,server=on,wait=off",
+      "-bios",efi || process.env.OPENLEPUS_UBOOT || buildPath("rescue.bin"),"-qmp","unix:"+dir+"/qmp,server=on,wait=off",
       "-netdev","user,id=lan,restrict=on,hostfwd=tcp:127.0.0.1:"+port+"-10.0.2.15:80",
       "-device","virtio-rng-device","-device",
       "virtio-net-device,netdev=lan" + (process.env.OPENLEPUS_RESCUE_DEDICATED === "1" ? ",mac=52:54:00:00:03:01" : "")];
+    // EDK II loads the application from QEMU's firmware configuration channel.
+    // No ESP or other recovery disk can disguise a missing system disk.
+    if (efi) args.push("-kernel",buildPath("rescue.efi"));
     for (const [i, kind] of kinds.entries()) {
       const path = dir+"/"+i+".img";
       await disk(path,kind);
@@ -51,10 +57,10 @@ for (const [kinds, state, zh = "不支持的磁盘布局", en = "Unsupported dis
       await rm(dir,{recursive:true, force:true});
     });
     for (let i=0; i<300 && vm.exitCode===null && !log.includes("lwIP listening"); i++) await delay(100);
-    assert.match(log,/booting embedded Rescue EFI/);
+    if (!efi) assert.match(log,/booting embedded Rescue EFI/);
     assert.match(log,/lwIP listening/);
     const initial = await verifyMedia(dir+"/qmp",kinds.length);
-    t.diagnostic("Boot read " + initial + " bytes including U-Boot probes");
+    t.diagnostic("Boot read " + initial + " bytes including firmware probes");
     assert(initial < 1024 * 1024);
     browser = await chromium.launch({channel:"chrome"});
     const page = await browser.newPage({viewport:{width:390,height:844}});

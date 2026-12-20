@@ -535,8 +535,16 @@ fn Payload::server(
 }
 
 ///|
-fn payload(build : String, out : String, profile : Profile) -> Plan raise {
+fn payload(
+  build : String,
+  out : String,
+  profile : Profile,
+  early~ : Bool = false,
+) -> Plan raise {
   let p = Payload::new(build, out)
+  if early {
+    p.cc.push("-DOPENLEPUS_EARLY_EFI")
+  }
   let target = profile.target
   let media = target == "media-test"
   let steps : Array[Plan] = [
@@ -711,7 +719,7 @@ fn pipeline(
         "cp -r libs/model/moon.mod libs/model/rescue \{stage}/shared/"
       fetch(build, profile.target) +
       ((dirs + model) & headers(build + "/efi")) +
-      payload(build, stage, profile) +
+      payload(build, stage, profile, early=true) +
       (sh["Publish Rescue EFI"] <+
         "mv -T \{stage}/u-boot/cmd/rescue-snp.efi \{build}/\{profile.image()}.efi")
     }
