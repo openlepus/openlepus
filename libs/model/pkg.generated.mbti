@@ -65,6 +65,14 @@ pub fn AdminAction::parse(String) -> Self?
 pub fn AdminAction::path(Self) -> String
 
 #derive(Eq, @debug.Debug)
+pub(all) enum BootContext {
+  Direct
+  Installed(BootTransport, SystemSlot, Bool)
+  EfiRecovery
+}
+pub fn BootContext::parse(String?, String?, String?) -> Self?
+
+#derive(Eq, @debug.Debug)
 pub(all) enum BootSlot {
   System(SystemSlot)
   Recovery
@@ -73,6 +81,12 @@ pub fn BootSlot::name(Self) -> String
 pub fn BootSlot::parse(String) -> Self?
 pub impl @json.FromJson for BootSlot
 pub impl @json.ToJson for BootSlot
+
+#derive(Eq, @debug.Debug)
+pub(all) enum BootTransport {
+  UBoot
+  Efi
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Command {

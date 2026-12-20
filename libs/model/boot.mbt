@@ -42,6 +42,50 @@ pub fn BootSlot::parse(name : String) -> BootSlot? {
 }
 
 ///|
+/// The installed boot loaders supply different transport markers. These
+/// values describe their arguments; they do not authenticate a boot source.
+#derive(Eq, Debug)
+pub(all) enum BootTransport {
+  UBoot
+  Efi
+}
+
+///|
+/// A direct boot has no firmware markers. EFI slot R is a separate recovery
+/// image, never a system trial or an update destination.
+#derive(Eq, Debug)
+pub(all) enum BootContext {
+  Direct
+  Installed(BootTransport, SystemSlot, Bool)
+  EfiRecovery
+}
+
+///|
+/// Parse the complete set of loader arguments. Missing, partial or unknown
+/// markers are rejected. This alone must not grant service authority.
+pub fn BootContext::parse(
+  slot : String?,
+  medium : String?,
+  trial : String?,
+) -> BootContext? {
+  match (slot, medium, trial) {
+    (None, None, None) => Some(Direct)
+    (
+      Some("A" | "B") as name,
+      None
+      | Some("uboot") as source,
+      Some("0" | "1") as flag,
+    ) => {
+      let system = if name == Some("A") { A } else { B }
+      let transport = if source is None { Efi } else { UBoot }
+      Some(Installed(transport, system, flag == Some("1")))
+    }
+    (Some("R"), None, Some("0")) => Some(EfiRecovery)
+    _ => None
+  }
+}
+
+///|
 pub impl @json.ToJson for BootSlot with fn to_json(self) {
   Json::string(self.name())
 }
