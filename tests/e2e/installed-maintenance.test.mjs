@@ -4,6 +4,7 @@ import {copyFile, mkdtemp, open, readFile, rm, stat} from "node:fs/promises";
 import {setTimeout as delay} from "node:timers/promises";
 import test from "node:test";
 import {gunzipSync} from "node:zlib";
+import {slotTrace, traceSteps} from "./trace-steps.mjs";
 import {region} from "./firmware-disk.mjs";
 import {buildPath} from "./artifacts.mjs";
 import {auditBusybox} from "./image-busybox-audit.mjs";
@@ -150,18 +151,16 @@ test(firmwareName + " production remains log-only with a retained serial credent
   assert(!/OPENLEPUS_UART_INPUT_SENTINEL|Press Enter to log in|login: |Password: |lepus> /.test(serial.slice(before)));
 });
 
-test(firmwareName + ` signed updates disable and restore the ${profile} console`, {timeout:240000}, async t => {
+test(firmwareName + ` signed updates disable and restore the ${profile} console`, {timeout:240000}, t => traceSteps(t, "firmware", async mark => {
   const dir = await mkdtemp("/tmp/openlepus-installed-transition-");
   t.after(() => rm(dir, {recursive:true, force:true}));
   let serial = "";
+  const trace = slotTrace(mark);
   const router = boot(t, dir, "router", [["wan", "01:01"], ["lan", "02:01"]], undefined, {
+    onLine: trace.onLine,
     onSerialData: chunk => { serial += chunk.toString(); },
   });
-  const {page, client} = await connectLab(t, dir, router);
-  const updates = [];
-  page.on("request", req => { if (req.url().endsWith("/api/v1/update")) updates.push("request"); });
-  page.on("requestfailed", req => { if (req.url().endsWith("/api/v1/update")) updates.push(`failed:${req.failure()?.errorText}`); });
-  page.on("response", res => { if (res.url().endsWith("/api/v1/update")) updates.push(`response:${res.status()}`); });
+  const {page, client} = await connectLab(t, dir, router, trace.observePage);
   const originalSeed = await region(dir + "/state.img", 65536, 65536);
   await page.locator("#update-toggle").click();
   await page.locator("#bundle:enabled").setInputFiles(images + (direct ? "/test-2.olup" : "/test-2.olst"));
@@ -196,11 +195,7 @@ test(firmwareName + ` signed updates disable and restore the ${profile} console`
   await page.locator("#bundle:enabled").setInputFiles(images + (direct ? "/test-3.olup" : "/test-3.olst"));
   const restored = page.waitForResponse(r => r.url().endsWith("/api/v1/update"), {timeout:120000});
   await page.locator("#install:enabled").click();
-  const restoreResponse = await restored.catch(async error => {
-    t.diagnostic(`update events: ${updates.join(", ")}; result: ${await page.locator("#update-result").textContent()}; image: ${await page.locator("#image-info").textContent()}`);
-    throw error;
-  });
-  assert.equal(restoreResponse.status(), 202);
+  assert.equal((await restored).status(), 202);
   if (direct) await router.expect(slotHandoff("A", 1));
   else await router.expect(/OpenLepus EFI: selected slot A/);
   await router.expect(/routing ready/);
@@ -229,4 +224,4 @@ test(firmwareName + ` signed updates disable and restore the ${profile} console`
   router.send(password);
   await prompt("lepus> ");
   assert(!serial.includes(password), "serial password must not be echoed");
-});
+}));

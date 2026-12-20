@@ -1,13 +1,18 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import test from "node:test";
-import { testLogLevel, traceSteps } from "./trace-steps.mjs";
+import { slotTrace, testLogLevel, traceSteps } from "./trace-steps.mjs";
 
-test("only the selected detail is printed, with the same result and error", async t => {
+function restoreLogLevelAfter(t) {
   const initial = process.env.OPENLEPUS_TEST_LOG;
   t.after(() => {
     if (initial === undefined) delete process.env.OPENLEPUS_TEST_LOG;
     else process.env.OPENLEPUS_TEST_LOG = initial;
   });
+}
+
+test("only the selected detail is printed, with the same result and error", async t => {
+  restoreLogLevelAfter(t);
   delete process.env.OPENLEPUS_TEST_LOG;
   assert.equal(testLogLevel(), "error");
   assert.throws(() => testLogLevel("verbose"), /OPENLEPUS_TEST_LOG/);
@@ -46,4 +51,31 @@ test("only the selected detail is printed, with the same result and error", asyn
     assert.equal(logs.length, Number(level !== "off"));
     if (logs.length) assert.match(logs[0], /cancelled .*trial-expired/);
   }
+});
+
+test("a complete upload keeps the device and browser milestones in the failure trace", async t => {
+  restoreLogLevelAfter(t);
+  process.env.OPENLEPUS_TEST_LOG = "error";
+  const logs = [];
+  const failure = new Error("timeout");
+  await assert.rejects(traceSteps({signal:t.signal, diagnostic:s => logs.push(s)}, "firmware", mark => {
+    const trace = slotTrace(mark);
+    const page = new EventEmitter(), socket = new EventEmitter();
+    trace.observePage(page);
+    page.emit("websocket", socket);
+    const update = {url:() => "https://private.invalid/api/v1/update", status:() => 202};
+    page.emit("request", update);
+    trace.onLine("private");
+    trace.onLine("update: first block durable");
+    for (let percent = 0; percent <= 100; percent += 5) {
+      const payload = JSON.stringify({type:"progress", stage:["Writing",{percent}]});
+      socket.emit("framereceived", {payload});
+    }
+    page.emit("response", update);
+    trace.onLine("OpenLepus EFI: start slot A trial=1");
+    throw failure;
+  }), error => error === failure);
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], /update-request .*first-block-durable .*write-frame=100 .*update-http=202 .*slot-a/);
+  assert.doesNotMatch(logs[0], /private/);
 });

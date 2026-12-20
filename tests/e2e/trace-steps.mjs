@@ -48,3 +48,53 @@ export async function traceSteps(t, area, run) {
     t.signal.removeEventListener("abort", cancelled);
   }
 }
+
+// HTTP delivery, a device frame and the next selected slot are independent.
+export function slotTrace(mark) {
+  let lastStage;
+  return {
+    onLine(line) {
+      const slot = line.match(/^OpenLepus EFI: (?:selected|start) slot ([ABR])/);
+      if (slot) mark({A:"slot-a", B:"slot-b", R:"slot-r"}[slot[1]]);
+      if (line === "update: writing inactive slot") mark("write-start");
+      if (line === "update: first block durable") mark("first-block-durable");
+      if (line === "init: unconfirmed trial expired") mark("trial-expired");
+      if (line.startsWith("reboot: Restarting")) mark("reboot");
+      if (line === "lwIP assertion") mark("lwip-assertion");
+      if (line === "SNP TX timeout") mark("snp-tx-timeout");
+      if (line === "OpenLepus Rescue: fatal error") mark("rescue-fatal");
+    },
+    observePage(page) {
+      page.on("request", request => {
+        if (request.url().endsWith("/api/v1/update")) mark("update-request");
+      });
+      page.on("requestfailed", request => {
+        if (request.url().endsWith("/api/v1/update")) mark("update-failed");
+      });
+      page.on("response", response => {
+        if (response.url().endsWith("/api/v1/update")) mark("update-http", response.status());
+        if (response.url().endsWith("/api/v1/restart")) mark("restart-http", response.status());
+      });
+      page.on("websocket", socket => {
+        socket.on("close", () => mark("ws-closed"));
+        socket.on("socketerror", () => mark("ws-error"));
+        socket.on("framereceived", ({payload}) => {
+          const frame = JSON.parse(payload);
+          const stage = frame.type === "progress" ? frame.stage : frame.data?.["system.maintenance"];
+          const value = frame.type === "unavailable" ? "Unavailable" :
+            Array.isArray(stage) && stage[0] === "Writing" ? stage[1]?.percent : stage;
+          if (value === undefined || value === lastStage) return;
+          // Keep the request and durable block in the bounded trace through
+          // a full upload. A coalesced frame may skip an exact percentage.
+          const previous = lastStage;
+          lastStage = value;
+          if (["Receiving","Verifying","Restarting","Idle","Unavailable"].includes(value)) mark(value.toLowerCase());
+          if (Number.isInteger(value) && value >= 0 && value <= 100 &&
+              (!Number.isInteger(previous) || Math.floor(previous / 20) !== Math.floor(value / 20))) {
+            mark("write-frame", value);
+          }
+        });
+      });
+    },
+  };
+}
