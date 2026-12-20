@@ -8,6 +8,9 @@ extern "C" fn fixture_link_up() -> Int32 = "openlepus_dhcp_fixture_link_up"
 extern "C" fn fixture_address() -> Int32 = "openlepus_dhcp_fixture_address"
 
 ///|
+extern "C" fn fixture_jump() -> Int32 = "openlepus_dhcp_fixture_jump"
+
+///|
 fn now() -> UInt64 raise {
   @linux.BootTime.milliseconds().reinterpret_as_uint64()
 }
@@ -73,6 +76,13 @@ async fn main {
             break
           }
           guard fixture_address() == 0 else { fail("fixture address") }
+          let wall = @linux.Realtime.milliseconds()
+          guard fixture_jump() == 0 &&
+            @linux.Realtime.milliseconds() >= wall + 3600000L &&
+            !grant.deadlines.expired(now()) else {
+            fail("wall clock jump changed the lease")
+          }
+          println("DHCP CLIENT: WALL JUMP")
         }
         _ => ()
       }

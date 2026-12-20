@@ -35,9 +35,7 @@ async fn router(
     let client : WanClient = {
       ports,
       session: None,
-      link: initial.initial_uplink(),
-      alternate: None,
-      ntp: None,
+      plan: WanPlan::initial(initial.initial_uplink()),
       discovery: Discovery::ready(),
       dirty: false,
     }
@@ -50,7 +48,7 @@ async fn router(
       @router.publish(
         Wired(
           settings,
-          uplink=client.link,
+          uplink=client.plan.link,
           deadline~,
           trial_id=owner.trial.id(),
           setup_lan=if owner.setup { Some(initial.lan) } else { None },
@@ -81,7 +79,7 @@ async fn router(
     // Optional work cannot hold up wired readiness or renew its checkpoint.
     on_ready(group)
     group.spawn_bg(() => mount_data(board.media))
-    group.spawn_bg(() => monitor(() => client.link.gateway))
+    group.spawn_bg(() => monitor(() => client.plan.link.gateway))
     group.spawn_bg(() => {
       board.radio.run() catch {
         err if @async.is_being_cancelled() => raise err

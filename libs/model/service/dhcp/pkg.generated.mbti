@@ -66,6 +66,7 @@ pub(all) struct ClientDeadlines {
   rebind_at : UInt64?
   expires_at : UInt64?
 }
+pub fn ClientDeadlines::expired(Self, UInt64) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ClientGrant {

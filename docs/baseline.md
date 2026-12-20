@@ -130,7 +130,7 @@ A removal candidate needs a named consumer check and a rollback path. Compare th
 
 Treat the following as regression cases. Reproducing an incorrect result in a baseline does not make it part of the compatibility contract.
 
-- [WAN acquisition](../libs/model/service/dhcp/client_state.mbt) can remain on a silent selected server. [The adapter](../apps/network/wan_client.mbt) unwraps client construction after a weaker MAC check. [Lease publication](../apps/network/native_wan_event.mbt) can lose subsecond precision. A 60 s lease starting at 990 ms should remain valid until 60,990 ms.
+- [WAN acquisition](../libs/model/service/dhcp/client_state.mbt) can remain on a silent selected server. [The adapter](../apps/network/wan_client.mbt) unwraps client construction after a weaker MAC check. [Lease publication](https://github.com/openlepus/openlepus/blob/3e78bce/apps/network/native_wan_event.mbt) can lose subsecond precision. A 60 s lease starting at 990 ms should remain valid until 60,990 ms.
 - [Resolver replacement](../apps/daemons/dnsd/worker.mbt) invalidates stale answers. Check [task retirement](../apps/daemons/dnsd/exchange.mbt) separately without sending another query.
 - The [Rescue page](../apps/manager/internal/pages/rescue.mbt) embeds firmware and network labels. The [standalone adapter](../platform/uboot/runtime.c) can yield an unsupported-layout message without reading a disk. The current fallback test accepts that heading.
 - A passing proof of [trial choice](../libs/model/service/trial.mbt) leaves the restored payload to tests. The [Rescue DNS contract](../libs/model/rescue/timing.mbt) permits an unconstrained `Expired` branch. Check both early and late expiry against concrete times.
