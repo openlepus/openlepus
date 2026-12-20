@@ -20,7 +20,13 @@ pub fn request_poll(
   proof_ensure: result => {
     match result {
       Expired => age_ms >= (if upload { 120000U } else { 8000U })
-      _ => age_ms < (if upload { 120000U } else { 8000U })
+      Ready =>
+        age_ms < (if upload { 120000U } else { 8000U }) &&
+        (ready || idle_ms >= 3500U)
+      Wait =>
+        age_ms < (if upload { 120000U } else { 8000U }) &&
+        !ready &&
+        idle_ms < 3500U
     }
   },
 } {
@@ -44,7 +50,8 @@ pub fn event_poll(
   proof_ensure: result => {
     match result {
       Expired => elapsed_ms >= 15000U
-      _ => elapsed_ms < 15000U
+      Ready => elapsed_ms < 15000U && (pending || elapsed_ms >= 5000U)
+      Wait => !pending && elapsed_ms < 5000U
     }
   },
 } {
@@ -74,6 +81,8 @@ pub fn dns_poll(
 }
 
 ///|
+/// Keep the public label `partial`. It is a WhyML keyword, so the
+/// verified function receives that flag as `has_partial`.
 fn dns_decision(
   partial_ms : UInt32,
   idle_ms : UInt32,
@@ -84,10 +93,18 @@ fn dns_decision(
 ) -> Poll where {
   proof_ensure: result => {
     match result {
+      Expired =>
+        (has_partial && partial_ms >= 2000U) ||
+        (idle_ms >= 3000U && (pending || (!has_partial && !complete)))
       Ready =>
-        !pending && (complete || ended) && (!has_partial || partial_ms < 2000U)
-      Wait => !has_partial || partial_ms < 2000U
-      Expired => true
+        !pending &&
+        (complete || ended) &&
+        (!has_partial || partial_ms < 2000U) &&
+        (has_partial || complete || idle_ms < 3000U)
+      Wait =>
+        (pending || (!complete && !ended)) &&
+        (!has_partial || partial_ms < 2000U) &&
+        (idle_ms < 3000U || (has_partial && !pending))
     }
   },
 } {
