@@ -21,7 +21,9 @@ async fn uptime() -> Int32 {
 
 ///|
 async fn ping(ip : String) -> @model.Reachability {
-  ping_with(ip, @icmp.probe)
+  // Gateway status has whole-second timestamps and does not expose RTT.
+  // Reduce idle wakeups without changing the interactive ping interval.
+  ping_with(ip, @icmp.probe_for_monitor)
 }
 
 ///|

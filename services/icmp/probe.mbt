@@ -34,11 +34,29 @@ pub async fn probe(target : String) -> ProbeResult {
 }
 
 ///|
+/// Background status does not expose RTT and uses whole-second timestamps.
+/// A longer poll interval reduces idle wakeups while retaining the deadline.
+pub async fn probe_for_monitor(target : String) -> ProbeResult {
+  probe_with(target, receive_packet, poll_interval_ms=50)
+}
+
+///|
+/// Preserve the interactive poll window immediately before the deadline.
+fn poll_delay(remaining : Int64, interval : Int32) -> Int32 {
+  if interval > 5 && remaining > 5L && remaining <= interval.to_int64() {
+    (remaining - 5L).to_int()
+  } else {
+    remaining.min(interval.to_int64()).to_int()
+  }
+}
+
+///|
 async fn probe_with(
   target : String,
   receive : (Int32, FixedArray[Byte], Int32, FixedArray[Int32], Bytes) -> Int32,
+  poll_interval_ms~ : Int32 = 5,
 ) -> ProbeResult {
-  probe_using(target, open_socket, send_packet, receive)
+  probe_using(target, open_socket, send_packet, receive, poll_interval_ms~)
 }
 
 ///|
@@ -47,7 +65,11 @@ async fn probe_using(
   open : (Bytes, FixedArray[Int32]) -> Int32,
   send : (Int32, Bytes, Int32) -> Int32,
   receive : (Int32, FixedArray[Byte], Int32, FixedArray[Int32], Bytes) -> Int32,
+  poll_interval_ms~ : Int32 = 5,
 ) -> ProbeResult {
+  guard poll_interval_ms is (1..<=100) else {
+    fail("invalid echo poll interval")
+  }
   guard target.length() <= 15 && target.iter().all(c => c is ('0'..<='9' | '.')) else {
     fail("invalid IPv4 address")
   }
@@ -72,7 +94,12 @@ async fn probe_using(
     }
     let count = receive(fd, buffer, buffer.length(), truncated, address)
     if count == -11 {
-      @async.sleep(5)
+      let remaining = 2000L - (@linux.BootTime.milliseconds() - start)
+      if remaining > 0L {
+        // Keep the final check as close to the deadline as interactive ping,
+        // so a late valid reply is not lost in the wider monitoring interval.
+        @async.sleep(poll_delay(remaining, poll_interval_ms))
+      }
       continue
     }
     guard count >= 0 else { fail("echo receive failed (errno \{-count})") }

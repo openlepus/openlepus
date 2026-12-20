@@ -4,6 +4,8 @@ package "openlepus/services/icmp"
 // Values
 pub async fn probe(String) -> ProbeResult
 
+pub async fn probe_for_monitor(String) -> ProbeResult
+
 // Errors
 
 // Types and methods
