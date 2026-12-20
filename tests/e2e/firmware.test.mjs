@@ -4,18 +4,60 @@ import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { constants, copyFile, stat, mkdtemp, open, readFile, rm } from "node:fs/promises";
 import { request } from "node:https";
+import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { gunzipSync } from "node:zlib";
 import { deviceData, region, seedData, seedSettings, systemSlots } from "./firmware-disk.mjs";
 import { loopbackPort } from "./loopback.mjs";
 import { recover, retryInstall, watchWrites } from "./recovery.mjs";
 import {
-  admin, boot, browserInstall, connectLab, direct, efiFirmware, firmware, firmwareName, images, localizedError, networkOnReload, secondAdmin, rescueBanner, slotHandoff,
+  admin, boot, browserInstall, connectLab, direct, efiFirmware, firmware, firmwareName, images, localizedError, networkOnReload, secondAdmin, rescueBanner, slotHandoff, wiredServices,
 } from "./router-lab.mjs";
 import { checkDeviceIdentity, setupCard } from "./setup-card.mjs";
 import { traceSteps } from "./trace-steps.mjs";
 
 assert(firmware, "Set OPENLEPUS_EFI to external ARM64 UEFI firmware");
+
+if (process.env.OPENLEPUS_INSTALLED_NATIVE === "1" && !process.env.OPENLEPUS_INSTALLED_UPGRADE) {
+  test((direct ? "U-Boot" : "EFI") + " installed system archive uses named hard links", async t => {
+    const slot = await readFile(images + "/factory.olst");
+    const archive = gunzipSync(slot.subarray(768 + Math.ceil(slot.readUInt32LE(260)/512)*512));
+    const entries = execFileSync("cpio", ["-it", "--quiet"], {input:archive, encoding:"utf8"}).split("\n");
+    for (const path of ["bin/busybox", "bin/lsh", "bin/sh", "lab", "router", "network"]) {
+      assert(!entries.includes(path), path);
+    }
+    const links = ["sbin/lepus", "sbin/network", "sbin/manager", "sbin/httpd", "sbin/dhcpd", "sbin/dnsd", "sbin/ntpd"];
+    const dir = await mkdtemp("/tmp/openlepus-installed-archive-");
+    t.after(() => rm(dir, {recursive:true, force:true}));
+    execFileSync("cpio", ["-id", "--quiet", "init", "sbin/init", ...links], {cwd:dir, input:archive});
+    const init = await stat(dir + "/init"), initEntry = await stat(dir + "/sbin/init");
+    assert.equal(init.ino, initEntry.ino);
+    assert.equal(init.dev, initEntry.dev);
+    const shared = await stat(dir + "/sbin/lepus");
+    assert.notEqual(shared.ino, init.ino);
+    for (const link of links) {
+      const entry = await stat(dir + "/" + link);
+      assert.equal(entry.ino, shared.ino, link);
+      assert.equal(entry.dev, shared.dev, link);
+    }
+  });
+
+  test((direct ? "U-Boot" : "EFI") + " installed production UART remains log-only", async t => {
+    const dir = await mkdtemp("/tmp/openlepus-installed-uart-");
+    t.after(() => rm(dir, {recursive:true, force:true}));
+    const lines = [];
+    const router = boot(t, dir, "router", [["wan", "01:01"], ["lan", "02:01"]], undefined, {
+      onLine: line => lines.push(line),
+    });
+    await router.expect(/routing ready/);
+    const start = lines.length;
+    router.send("OPENLEPUS_UART_INPUT_SENTINEL");
+    router.send("root");
+    router.send("status");
+    await delay(3000);
+    assert(!lines.slice(start).some(line => /OPENLEPUS_UART_INPUT_SENTINEL|login: |Password: |lepus> |(?:^|\n)(?:\/|~) # /.test(line)));
+  });
+}
 
 test("the factory disk has its own login outside the portable system slot", async () => {
   const device = await region(images+"/factory.img",65536,65536);
@@ -301,9 +343,12 @@ async function updateSystem(t, page, router, client, image, {mark, repair = fals
     small.write("virt-a64",12);
     assert.equal(await upload(),422);
   }
-  if (direct) await interruptUpdate(page, en, router, image, upload, mark);
+  if (direct && process.env.OPENLEPUS_INSTALLED_UPGRADE !== "1") {
+    await interruptUpdate(page, en, router, image, upload, mark);
+  }
   await en.close();
-  const checkWrites = await watchWrites(page.locator("#maintenance"), mark);
+  const checkWrites = process.env.OPENLEPUS_INSTALLED_UPGRADE === "1" ?
+    async () => {} : await watchWrites(page.locator("#maintenance"), mark);
   mark("install");
   assert.equal(await install(images+(direct ? "/test-2.olup" : "/test-2.olst")),202);
   await checkWrites();
@@ -318,6 +363,13 @@ async function updateSystem(t, page, router, client, image, {mark, repair = fals
   mark("trial-routing");
   await version("test-2 · B · 试用中");
   mark("trial-ui");
+  if (process.env.OPENLEPUS_INSTALLED_UPGRADE === "1") {
+    // The older reference UI cannot render the new no-radio trial controls.
+    // Load the new image's client before confirming the trial.
+    await page.reload();
+    await page.locator('#status[data-state="fresh"]').waitFor({timeout:60000});
+    await version("test-2 · B · 试用中");
+  }
   // Finish any LAN lease handoff before issuing one-shot commands.
   await client.waitForRelay();
   mark("trial-relay");
@@ -424,7 +476,19 @@ if (!browserInstall && process.env.OPENLEPUS_RECOVERY) for (const action of reco
       } else {
         await router.expect(/selected slot R/);
         await router.expect(/routing ready/);
-        router.send("reboot");
+        if (process.env.OPENLEPUS_INSTALLED_NATIVE === "1") {
+          const upstream = boot(t,dir,"upstream",[["wan","01:02"]]);
+          await upstream.expect(/upstream ready/);
+          const port = await loopbackPort();
+          const client = boot(t,dir,"client",[["lan","02:02"]],port);
+          await client.expect(/relay ready/);
+          const page = await admin(t,port,{services:wiredServices, router});
+          await page.locator("#update-toggle").click();
+          await page.locator("#show-restart:enabled").click();
+          await page.locator("#do-restart").click();
+        } else {
+          router.send("reboot");
+        }
       }
       await router.expect(confirmed);
       await router.expect(/routing ready/);
@@ -444,11 +508,16 @@ if (!browserInstall && process.env.OPENLEPUS_RECOVERY) for (const action of reco
     const port = await loopbackPort();
     const client = boot(t,dir,"client",[["lan","02:02"]],port);
     await client.expect(/probe source=192/);
-    const page = await admin(t,port,{observePage:trace.observePage});
+    const page = await admin(t,port,{
+      observePage:trace.observePage,
+      ...(process.env.OPENLEPUS_INSTALLED_NATIVE === "1" ? {services:wiredServices} : {}),
+    });
     if (action==="repair") {
       await updateSystem(t, page, router, client, image, {mark, repair:true});
     } else {
-      await page.locator("#wifi-name").filter({hasText:"Before-Reset"}).waitFor();
+      if (process.env.OPENLEPUS_INSTALLED_NATIVE !== "1") {
+        await page.locator("#wifi-name").filter({hasText:"Before-Reset"}).waitFor();
+      }
       assert.equal(await page.locator("#set-last").inputValue(),"10.42.0.149");
       await page.locator("#update-toggle").click();
       await page.locator("#show-reset").click();
@@ -456,12 +525,21 @@ if (!browserInstall && process.env.OPENLEPUS_RECOVERY) for (const action of reco
       await page.locator("#update-result").filter({hasText:"请输入 RESET"}).waitFor();
       await page.locator("#reset-text").fill("RESET");
       mark("reset-click");
+      const stale = process.env.OPENLEPUS_INSTALLED_NATIVE === "1" ?
+        page.locator('#status[data-state="stale"]').waitFor() : null;
       await page.locator("#do-reset").click();
       await router.expect(confirmed);
       await router.expect(/factory reset complete/);
       mark("reset-complete");
       await router.expect(/routing ready/);
-      await page.locator("#wifi-name").filter({hasText:"OpenLepus-Lab"}).waitFor();
+      if (stale) {
+        await stale;
+        await page.locator('#status[data-state="fresh"]').waitFor({timeout:60000});
+        await page.waitForFunction(() => document.getElementById("set-last").value === "10.42.0.150");
+      }
+      if (process.env.OPENLEPUS_INSTALLED_NATIVE !== "1") {
+        await page.locator("#wifi-name").filter({hasText:"OpenLepus-Lab"}).waitFor();
+      }
       assert.equal(await page.locator("#set-last").inputValue(),"10.42.0.150");
       assert.equal(await page.locator("#release").textContent(),"factory · A · 已确认");
       assert.equal(await systemSlots(image),slots);

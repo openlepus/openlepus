@@ -528,7 +528,7 @@ async fn listing(
           old="platform/linux/lab.passwd",
           new="${WORK_DIR}/serial-passwd",
         )
-      } else if name is ("board" | "wired") {
+      } else if name is ("board" | "wired" | "installed") {
         let generated = @process.run(
           "moon",
           [
@@ -911,10 +911,12 @@ fn update_files(
     let extra =
       #|file /etc/release ${WORK_DIR}/version 0444 0 0
       #|file /usr/bin/openssl ${LAB_ROOT}/lab/usr/bin/openssl 0755 0 0
+      #|file /usr/lib/libcrypto.so.3 ${LAB_ROOT}/lab/usr/lib/libcrypto.so.3 0755 0 0
+      #|file /usr/lib/libssl.so.3 ${LAB_ROOT}/lab/usr/lib/libssl.so.3 0755 0 0
     listing(
       work + "/list",
-      build + "/pages/initramfs.list",
-      ["network", "busybox-reference", "reference", "lab", "admin", "radio"],
+      build + "/pages/board.list",
+      ["network", "admin", "installed"],
       extra=extra + "\n",
     )
   }

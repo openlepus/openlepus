@@ -4,6 +4,13 @@ async fn upstream() -> Unit {
     return uplink_peer()
   }
   address("eth0", "192.0.2.1/24")
+  // Independent reference DNS on the WAN peer. Production devices do not
+  // inject lab host records into their own resolver.
+  start_dns([
+    "--no-resolv", "--no-hosts", "--listen-address=192.0.2.1", "--bind-interfaces",
+    "--user=root", "--group=root", "--host-record=origin.example.com,192.0.2.1",
+    "--local=/origin.example.com/", "--pid-file=/run/upstream-dns.pid",
+  ])
   let server = @http.Server(
     @socket.Addr(@socket.IpAddr("192.0.2.1"), 80),
     reuse_addr=true,
@@ -199,7 +206,10 @@ async fn relay(gateway : String) -> Unit {
 
 ///|
 async fn probes() -> Unit {
-  let url = if uplink_fixture() {
+  let url = if verification() &&
+    @env.get_env_var("OPENLEPUS_ORIGIN") == Some("verify") {
+    "http://origin.example.com/"
+  } else if uplink_fixture() {
     "http://transfer.example.com/"
   } else {
     "http://origin.test/"
