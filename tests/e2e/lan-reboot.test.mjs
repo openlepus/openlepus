@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import test from "node:test";
-import { accepted, clientLease, dnsCommand } from "./controller.mjs";
+import { clientLease, confirmWiredTrial, dnsCommand, startWiredTrial } from "./controller.mjs";
 import { client, openDhcp, shareLan } from "./dhcp-client.mjs";
 import { leaseLookups } from "./dns-wire.mjs";
 import { loopbackPort } from "./loopback.mjs";
@@ -31,15 +31,8 @@ test("native LAN restores confirmed reservations and lease DNS after reboot duri
   const entry = {mac:mac(owner), address:"10.42.0.151"};
   const saved = {...initial.settings, last:entry.address, reservations:[entry]};
 
-  async function trial(settings) {
-    await accepted(page, "config", settings);
-    await router.expect(/^settings pending$/);
-    await page.locator("#confirm:enabled").waitFor();
-  }
-  await trial(saved);
-  await page.locator("#confirm:enabled").click();
-  await router.expect(/^settings committed$/);
-  await page.locator("#apply:enabled").waitFor({state:"attached"});
+  await startWiredTrial(page, router, saved);
+  await confirmWiredTrial(page, router);
 
   // The relay can renew when its gateway goes down. Keep a second lease
   // offline across the reboot so only persisted evidence can restore it.
@@ -56,7 +49,7 @@ test("native LAN restores confirmed reservations and lease DNS after reboot duri
   disconnect();
 
   // Remove the reservation and shrink the pool, then reboot before confirmation.
-  await trial(initial.settings);
+  await startWiredTrial(page, router, initial.settings);
   const pending = await networkOnReload(page);
   assert.deepEqual(pending.settings, initial.settings);
   assert(pending.deadline > 0 && pending.trial_id);

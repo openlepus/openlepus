@@ -2,19 +2,19 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { accepted, dnsCommand } from "./controller.mjs";
+import { confirmWiredTrial, dnsCommand, startWiredTrial } from "./controller.mjs";
 import { ACK, client, openDhcp, RELEASE, REQUEST, shareLan } from "./dhcp-client.mjs";
-import { AAAA, leaseLookups } from "./dns-wire.mjs";
+import { A, AAAA, answer, leaseLookups, query, rr } from "./dns-wire.mjs";
 import { loopbackPort } from "./loopback.mjs";
 import { admin, boot, nativeDhcp, networkOnReload, servicesProfile, wiredServices } from "./router-lab.mjs";
 
 // Wait for evidence from the replacement process, independent of any
 // dashboard or the previous worker's last successful health check.
-async function replaceWorker(router, role) {
+async function replaceWorker(router, role, traffic) {
   const status = () => dnsCommand(router, role + "-status");
   const before = (await status()).lan;
   assert(Number(before) > 1);
-  await dnsCommand(router, "stop-lan-" + role);
+  await Promise.all([traffic?.(), dnsCommand(router, "stop-lan-" + role)]);
   const until = performance.now() + 30000;
   while (performance.now() < until) {
     const current = (await status()).lan;
@@ -72,8 +72,31 @@ test(servicesProfile + " reconciles wired DHCP names in the local DNS zone", {
     await expect(old);
     old = current;
   }
+  async function duringExit() {
+    // UDP loss is allowed during replacement. Every received answer must
+    // belong to this batch and retain the correct local address.
+    const batch = new Map();
+    for (let i = 0; i < 8; i++) {
+      const packet = query(old);
+      batch.set(packet.readUInt16BE(), packet);
+      link.sendDns(reader, source, packet);
+    }
+    while (batch.size) {
+      const reply = await link.take(300);
+      if (!reply) break;
+      assert.equal(reply.port, 53);
+      assert.deepEqual(reply.source, server);
+      assert.deepEqual(reply.destination, reader.mac);
+      assert.deepEqual(reply.target, source);
+      const id = reply.data.readUInt16BE();
+      const packet = batch.get(id);
+      assert(packet);
+      batch.delete(id);
+      assert.deepEqual(reply.data, answer(packet, {aa:true, record:rr(A, address, 0)}));
+    }
+  }
   for (const role of ["dns", "dhcp"]) {
-    await replaceWorker(router, role);
+    await replaceWorker(router, role, role === "dns" ? duringExit : undefined);
     await expect("new-desk.lan.test", address);
     await expect(desk);
   }
@@ -154,29 +177,19 @@ test(servicesProfile + " restricts local names to the active DHCP pool across ro
   const {expect, removed} = leaseLookups(link, reader, source);
   await expect("reader.lan.test", source);
 
-  async function trial(value) {
-    await accepted(page, "config", value);
-    await router.expect(/^settings pending$/);
-    await page.locator("#confirm:enabled").waitFor();
-  }
-  async function confirm() {
-    await page.locator("#confirm:enabled").click();
-    await router.expect(/^settings committed$/);
-    await page.locator("#apply:enabled").waitFor({state:"attached"});
-  }
   const address = Buffer.from([10,42,0,155]);
   const name = "scope.lan.test";
-  await trial({...settings, last:address.join(".")});
-  await confirm();
+  await startWiredTrial(page, router, {...settings, last:address.join(".")});
+  await confirmWiredTrial(page, router);
   const lease = await link.bind(peer, {hostname:"Scope", requested:address});
   assert.deepEqual(lease.address, address);
   await expect(name, address);
-  await trial(settings);
+  await startWiredTrial(page, router, settings);
   await removed(name, address);
   await router.expect(/^settings restored$/, 65000);
   await expect("reader.lan.test", source);
   await expect(name, address);
-  await trial(settings);
-  await confirm();
+  await startWiredTrial(page, router, settings);
+  await confirmWiredTrial(page, router);
   await removed(name, address);
 });

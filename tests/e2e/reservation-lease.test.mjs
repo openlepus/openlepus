@@ -1,32 +1,18 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import test from "node:test";
-import { clientLease } from "./controller.mjs";
+import { clientLease, expectPost, startWiredTrial } from "./controller.mjs";
 import { ACK, DISCOVER, RELEASE, REQUEST, client, openDhcp } from "./dhcp-client.mjs";
 import { loopbackPort } from "./loopback.mjs";
 import { admin, boot, firmware, nativeDhcp, networkOnReload, servicesProfile, wiredServices } from "./router-lab.mjs";
 
-async function post(page, path, body, error) {
-  const [status, code] = await page.evaluate(async ({path, body}) => {
-    const response = await fetch("/api/v1/" + path, {
-      method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body),
-      signal:AbortSignal.timeout(10000),
-    });
-    return [response.status, response.headers.get("X-OpenLepus-Code")];
-  }, {path, body});
-  assert.equal(status, error ? 422 : 202, path);
-  if (error) assert.equal(code, error);
-}
-
 async function commit(page, router, candidate) {
-  await post(page, "config", candidate);
-  await router.expect(/^settings pending$/);
-  await page.locator("#confirm:enabled").waitFor();
+  await startWiredTrial(page, router, candidate);
   const trial = await networkOnReload(page);
   assert.deepEqual(trial.settings, candidate);
   const {deadline, trial_id} = trial;
   assert(deadline > 0);
-  await post(page, "confirm", {deadline, trial_id});
+  await expectPost(page, "confirm", {deadline, trial_id}, 202);
   await router.expect(/^settings committed$/);
 }
 
@@ -69,7 +55,7 @@ test(scenario, {
   assert.notEqual(occupied, entry.address);
   const candidate = {...initial.settings, reservations:[entry]};
   if (!nativeDhcp) {
-    await post(page, "config", candidate, "reservation_unavailable");
+    await expectPost(page, "config", candidate, 422, "reservation_unavailable");
     return;
   }
 
@@ -80,7 +66,7 @@ test(scenario, {
     [[{...entry, address:"10.42.0.99"}], "reservation_invalid"],
     [[entry, {...entry, address:"10.42.0.149"}], "reservation_duplicate"],
     [[entry, {...entry, mac:mac(guest)}], "reservation_duplicate"],
-  ]) await post(page, "config", {...initial.settings, reservations}, error);
+  ]) await expectPost(page, "config", {...initial.settings, reservations}, 422, error);
   const unchanged = await networkOnReload(page);
   assert.deepEqual(unchanged.settings, initial.settings);
   assert.equal(unchanged.deadline, 0);
@@ -102,7 +88,7 @@ test(scenario, {
 
   // Remove the reservation temporarily. Hand the isolated LAN stream from
   // the HTTPS relay to independent DHCP clients before the trial expires.
-  await post(page, "config", initial.settings);
+  await expectPost(page, "config", initial.settings, 202);
   await router.expect(/^settings pending$/);
   await page.close();
   await relay.stop();
