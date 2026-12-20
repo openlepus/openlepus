@@ -5,6 +5,108 @@ fn client_test_reply() -> @dhcp.ClientReply {
 }
 
 ///|
+test "a silent selected server cannot prevent discovery of its replacement" {
+  let offer = client_test_reply()
+  let client = @dhcp.ClientMachine::start(offer.chaddr, offer.xid, 0UL).unwrap()
+  assert_true(client.sent(0UL))
+  let request = client.receive(offer, 1UL)
+  assert_true(request is ClientSend(_, ClientSelecting(_, _), None))
+  let next = 42U
+  assert_true(client.sent(1UL))
+  for now in [4001UL, 12001UL, 28001UL] {
+    assert_eq(client.tick(now - 1UL, next), @dhcp.ClientIdle)
+    assert_eq(client.tick(now, next), request)
+    assert_true(client.sent(now))
+  }
+  assert_eq(client.tick(59999UL, next), @dhcp.ClientIdle)
+  assert_eq(
+    client.tick(60000UL, next),
+    @dhcp.ClientSend(next, @dhcp.ClientDiscover, None),
+  )
+  assert_true(client.sent(60000UL))
+  let other = { ..offer, xid: next, server_id: 0xc0000202U, }
+  assert_eq(
+    client.receive(other, 60001UL),
+    @dhcp.ClientSend(
+      next,
+      @dhcp.ClientSelecting(other.address, other.server_id),
+      None,
+    ),
+  )
+  assert_true(client.sent(60002UL))
+  let ack = { ..offer, kind: Ack, lease_seconds: Some(60U), }
+  assert_eq(client.receive(ack, 60003UL), @dhcp.ClientIdle)
+  assert_eq(client.receive({ ..ack, kind: Nak, }, 60004UL), @dhcp.ClientIdle)
+  let reply = { ..other, kind: Ack, lease_seconds: Some(60U), }
+  guard client.receive(reply, 60005UL) is ClientApply(grant) else {
+    fail("replacement grant")
+  }
+  assert_eq(grant.reply.server_id, other.server_id)
+  assert_eq(client.applied(true, 60006UL), @dhcp.ClientIdle)
+}
+
+///|
+test "a late offer cannot extend acquisition even when replies precede tick" {
+  let offer = client_test_reply()
+  let ack = { ..offer, kind: Ack, lease_seconds: Some(120U), }
+  for elapsed in [59999UL, 60000UL, 60001UL] {
+    let start = 1000UL
+    let client = @dhcp.ClientMachine::start(offer.chaddr, offer.xid, start).unwrap()
+    assert_true(client.sent(start))
+    assert_true(client.receive(offer, start + 59000UL) is ClientSend(_, _, _))
+    assert_true(client.sent(start + 59001UL))
+    let now = start + elapsed
+    let action = client.receive(ack, now)
+    if elapsed < 60000UL {
+      assert_true(action is ClientApply(_))
+      assert_eq(client.applied(true, now), @dhcp.ClientIdle)
+      assert_eq(client.tick(now + 1UL, 42U), @dhcp.ClientIdle)
+    } else {
+      assert_eq(action, @dhcp.ClientIdle)
+      assert_eq(client.receive({ ..ack, kind: Nak, }, now), @dhcp.ClientIdle)
+      assert_eq(
+        client.tick(now, 42U),
+        @dhcp.ClientSend(42U, @dhcp.ClientDiscover, None),
+      )
+      assert_true(client.sent(now))
+      assert_true(
+        client.receive({ ..offer, xid: 42U, }, now) is ClientSend(_, _, _),
+      )
+      assert_true(client.sent(now))
+      assert_eq(client.receive(ack, now), @dhcp.ClientIdle)
+      assert_eq(client.receive({ ..ack, kind: Nak, }, now), @dhcp.ClientIdle)
+      assert_true(client.receive({ ..ack, xid: 42U, }, now) is ClientApply(_))
+    }
+  }
+}
+
+///|
+test "unanswered discovery resets its backoff and rejects a repeated candidate ID" {
+  let offer = client_test_reply()
+  let client = @dhcp.ClientMachine::start(offer.chaddr, offer.xid, 0UL).unwrap()
+  let discover = client.outbound()
+  assert_true(client.sent(0UL))
+  for now in [2000UL, 6000UL, 14000UL, 30000UL] {
+    assert_eq(client.tick(now, 42U), discover)
+    assert_true(client.sent(now))
+  }
+  assert_eq(client.receive(offer, 60000UL), @dhcp.ClientIdle)
+  let fresh = client.tick(60000UL, offer.xid)
+  guard fresh is ClientSend(xid, ClientDiscover, None) else {
+    fail("no discovery")
+  }
+  assert_true(xid != offer.xid)
+  assert_true(client.sent(60000UL))
+  assert_eq(client.tick(61999UL, 42U), @dhcp.ClientIdle)
+  assert_eq(client.tick(62000UL, 42U), fresh)
+  assert_true(client.sent(62000UL))
+  assert_eq(
+    client.tick(120000UL, 42U),
+    @dhcp.ClientSend(42U, @dhcp.ClientDiscover, None),
+  )
+}
+
+///|
 test "client selects, waits for actual send and applies the whole grant" {
   let mac = b"\x02\x00\x00\x00\x00\x07"
   let client = @dhcp.ClientMachine::start(mac, 0x89abcdefU, 1000UL).unwrap()

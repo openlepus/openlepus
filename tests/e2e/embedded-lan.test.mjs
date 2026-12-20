@@ -5,6 +5,7 @@ import test from "node:test";
 import { buildPath } from "./artifacts.mjs";
 import { auditBusybox } from "./image-busybox-audit.mjs";
 import { client, openDhcp } from "./dhcp-client.mjs";
+import { upstreamDhcp } from "./dhcp-upstream.mjs";
 import { leaseLookups } from "./dns-wire.mjs";
 import { loopbackPort } from "./loopback.mjs";
 import { admin, boot, networkOnReload, wiredServices } from "./router-lab.mjs";
@@ -59,4 +60,28 @@ test("the standalone wired device serves DHCP, local names and HTTPS", {timeout:
   assert.equal(network.leases.length, 1);
   assert.equal(network.leases[0].address, address.join("."));
   assert.equal(network.leases[0].name, "Desk");
+
+  // The selected WAN server disappears after its offer. Confirm locally
+  // and read back the LAN lease while the first transaction is unanswered.
+  const upstream = await upstreamDhcp(t, dir + "/wan", {silentFirst:true, echo:true});
+  if (!await page.locator("#set-dhcp").isVisible()) await page.locator("#wired-toggle").click();
+  await page.locator("#set-dhcp").check();
+  await page.locator("#apply:enabled").click();
+  await router.expect(/^settings pending$/);
+  await page.locator("#confirm:enabled").click();
+  await router.expect(/^settings committed$/);
+  const waiting = await networkOnReload(page);
+  assert.equal(waiting.controller, "Current");
+  assert.equal(waiting.uplink.state, "Waiting");
+  assert.equal(waiting.leases[0].address, address.join("."));
+  assert.equal(upstream.acks, 0);
+  await page.locator("#wan-ip").filter({hasText:"192.0.2.40/24"}).waitFor({timeout:80000});
+  assert(upstream.unanswered >= 2 && upstream.unanswered <= 4);
+  assert.notEqual(upstream.firstXid, upstream.replacementXid);
+  assert(upstream.acks > 0);
+  await page.locator("#wan-link[data-state=up]").waitFor();
+  assert(upstream.gatewayEchoes > 0);
+  const bound = await networkOnReload(page);
+  assert.equal(bound.uplink.state, "Bound");
+  assert.equal(bound.leases[0].address, address.join("."));
 });

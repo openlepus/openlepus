@@ -78,6 +78,9 @@ pub struct ClientMachine {
   mac : Bytes
   mut state : ClientState
   mut last_at : UInt64
+  mut started : UInt64
+  mut last_send : UInt64
+  mut retry_delay : UInt64
 }
 pub fn ClientMachine::applied(Self, Bool, UInt64) -> ClientAction
 pub fn ClientMachine::outbound(Self) -> ClientAction

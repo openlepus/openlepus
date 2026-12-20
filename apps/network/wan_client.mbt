@@ -6,8 +6,6 @@ priv struct WanSession {
   machine : @dhcp.ClientMachine
   mut address : UInt32?
   mut next_xid : UInt32
-  mut retry_at : Int64
-  mut delay : Int64
 }
 
 ///|
@@ -83,14 +81,7 @@ async fn WanClient::start(self : WanClient) -> Unit {
     bytes,
     virt=@roles.installed_virt(),
   )
-  let session : WanSession = {
-    transport,
-    machine,
-    address: None,
-    next_xid,
-    retry_at: 0L,
-    delay: 2000L,
-  }
+  let session : WanSession = { transport, machine, address: None, next_xid, }
   self.session = Some(session)
   session.send(machine.outbound())
 }
@@ -114,12 +105,6 @@ async fn WanSession::send(
   let sent_at = wan_now()
   self.transport.send(xid, phase, server)
   guard self.machine.sent(sent_at) else { fail("WAN DHCP send state") }
-  let delay = match phase {
-    ClientRenew(_) | ClientRebind(_) => 60000L
-    _ => self.delay
-  }
-  self.retry_at = @async.now() + delay
-  self.delay = (delay * 2L).min(60000L)
 }
 
 ///|
@@ -228,10 +213,6 @@ async fn WanClient::step(self : WanClient, settings : @model.Settings) -> Unit {
     }
     self.native_action(session, settings, action)
   }
-  guard self.session is Some(_) else { return }
-  if @async.now() >= session.retry_at {
-    session.send(session.machine.outbound())
-  }
 }
 
 ///|
@@ -244,6 +225,9 @@ async fn WanClient::native_action(
   match action {
     ClientIdle => ()
     ClientSend(_, phase, _) => {
+      if phase is ClientDiscover {
+        session.next_xid = wan_xid()
+      }
       if phase is ClientRebind(_) {
         println("WAN DHCP rebinding")
       }
@@ -282,7 +266,6 @@ async fn WanClient::native_action(
       }
       session.address = Some(grant.address)
       session.next_xid = next_xid
-      session.delay = 2000L
       self.discovery = Discovery::ready()
     }
   }
