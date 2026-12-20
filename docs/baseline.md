@@ -2,10 +2,25 @@
 
 This inventory describes [main at 3e78bce](https://github.com/openlepus/openlepus/tree/3e78bced87998a4bf1fc824d317c434a98ca9060) (20 December 2026). It records observable behavior for comparison. It does not certify a release. Use the pinned tree for historical comparisons, especially when reading links to files that have since changed.
 
+- [Which tasks must work without an open page?](#device-tasks-and-evidence)
 - [Which image or runtime provides a capability?](#capabilities-by-profile)
 - [What must survive a refactor?](#observable-contracts)
+- [Which responsibilities could be reduced or shared?](#scope-review)
 - [Which historical paths still have consumers?](#historical-implementations)
 - [What has actually been exercised?](#verification-record)
+
+## Device tasks and evidence
+
+Start with the device outcome. Check the corresponding view separately. These are comparison cases for future changes. The [verification record](#verification-record) identifies the runs actually completed.
+
+| Task | Independent check | What the UI projects |
+| --- | --- | --- |
+| Get connected offline | Boot fresh media without WAN or trusted UTC. A wired client obtains a lease, resolves a local name and reaches the management address. | Local sign-in and the existing setup path work without Internet access. |
+| Stay connected through WAN loss | Close the dashboard. Expire the WAN lease, repeat local DHCP and DNS transactions, then verify forwarding through the replacement upstream from a downstream client. | A new snapshot distinguishes local service from gateway and upstream failures. A lease alone cannot establish that a client is online. |
+| Recover from a bad change | Activate a different LAN address. Close the page, restart the manager and let the original deadline expire. Check the confirmed address returns. In a separate run confirm the matching trial in time. | Reconnect at the active address. The view follows the device's trial ID and deadline without resubmitting the change. |
+| Recover before Linux starts | Reach the independent Rescue path. Check a refused write and unchanged media. Test authorized repair separately on provisioned EFI with disposable media. | The page should show only capabilities and observations supplied by that boot path. See [known deviations](#known-deviations). |
+
+The [WAN outage walkthrough](testing.md#demonstrate-a-wan-outage) illustrates the second case using synthetic data. The [host viewer](development.md#read-only-demo) exercises uptime and memory display only. Neither supplies evidence of packet forwarding or rollback.
 
 ## Capabilities by profile
 
@@ -73,6 +88,26 @@ Keep volatile requests, progress, resolver lists and PID files in `/run`. Preser
 | Legacy EFI, 193 MiB | Partition 1 holds EFI boot files. The [legacy updater](../services/firmware/legacy.mbt) checks a complete signed `.olst` through an external verifier. | Linux recovery slot R depends on this disk. Losing the disk loses R. |
 
 Both [layouts](firmware.md#boot-and-update-rules) reserve sectors 8 and 9 for the confirmed slot and one-shot trial request. A and B each occupy 48 MiB. Only the inactive system slot receives an update. The 90 s system confirmation deadline is independent of network trials. Neither virtual layout describes the BPI-R3 TF partition map.
+
+## Scope review
+
+These review candidates leave the supported images unchanged. Preserve the [observable contracts](#observable-contracts) until a separate decision addresses affected consumers. Treat a missing operation, duplicated policy and duplicated packaging as different problems.
+
+| Disposition | Evidence at this revision | Boundary for a change |
+| --- | --- | --- |
+| Keep outside the product | The [five DHCP and DNS combinations](service-providers.md) and [Plan D layouts](service-management.md#plan-d-experiment) isolate provider and process costs. Production already uses native services. | Keep independent peers and named failure cases. No operator-facing provider selector, migration between lease stores or firmware parity is required. |
+| Avoid new state | [Gateway status](../services/router/snapshot.mbt) leaves Internet reachability unverified. A reservation expresses intent, a lease grants an address and a station observation expires. | Preserve each source and timestamp. A derived summary needs no additional writer. Do not infer Internet access, durable client identity or per-device traffic from these facts. |
+| Review default startup | The [wired controller](../apps/network/wired.mbt) starts the [NTP observer](../apps/daemons/ntpd/worker.mbt). Clock adjustment and LAN replies require a test fixture. The [feed](../libs/model/protocol.mbt) has no clock quality topic. | Before limiting it to experiments, inventory consumers and compare startup, idle work, supervision, image links, WAN renewal and offline recovery. Keep protocol tests and a way to restore the profile. |
+| Consolidate declarations | The [development](../apps/network/command_catalog/development/hardlinks.list) and [maintenance](../apps/network/command_catalog/maintenance/hardlinks.list) link lists are identical. The builds are separate. | Share command membership where it matches. Verify packaged links, parent, privileges, credentials and update compatibility independently before combining artifacts. Keep production shell-free. |
+| Review policy scope | [Wired forwarding](../apps/network/forwarding.mbt) uses `allow_http` for outbound LAN TCP port 80. The [settings codec](../libs/model/settings.mbt) requires it. It does not enable HTTP management. | Preserve the control until an owner can inspect and reverse a retained deny rule. Any retirement needs migration and rollback checks for both values, including actual forwarded packets. |
+| Review legacy media | Direct EFI and Linux recovery slot R have different boot dependencies and update formats. | Assess fresh virtual media separately from existing installations. Check independent loading after disk loss, repair and older-image rollback before retiring any reader. |
+
+### What to share and what to keep separate
+
+- First setup and later edits use the [wired trial](control-plane.md#wired-ipv4-changes). Preserve the interrupted-first-save marker. Wired and wireless use the same [expiry decision](../libs/model/service/trial.mbt) with separate IDs, deadlines and activation checks. System slot confirmation has a different owner.
+- DHCP owns allocation. DNS consumes changes to local names. Keep independent worker recovery and reject observations from a retired [role and generation](../libs/model/service/listener.mbt).
+- A device owns its operations even when nobody subscribes. A client can request optional samples, maintain drafts and display localized results. Compare stable codes, public arguments, progress and device state. The fixed language pairs in current browser fixtures describe existing coverage. They do not require duplicating each OS check per language.
+- The [catalogue](../libs/model/ui/i18n.mbt), [page builder](../apps/manager/build_pages/main.mbt) and [Rescue routes](../apps/rescue/server/route.mbt) still encode two language choices. Offline resource bundles are a presentation design goal. A useful acceptance case is adding a test locale through data alone and checking selection, fallback and one parameterized result.
 
 ## Historical implementations
 
