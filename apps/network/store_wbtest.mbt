@@ -394,7 +394,7 @@ async test "confirmation and rollback events track different operations and only
 }
 
 ///|
-async test "the owner reports rollback failure and retries only the restoration" {
+async test "confirmation completing at expiry is rejected and only rollback is retried" {
   let root = @fs.tmpdir(prefix="openlepus-rollback")
   defer @fs.remove(root, recursive=true)
   let good = @model.Settings::initial()
@@ -408,21 +408,50 @@ async test "the owner reports rollback failure and retries only the restoration"
       }
     }),
   }
-  let owner = Persistence::new(store, good, false)
-  owner.begin({ ..good, allow_http: false, }, uptime())
-  assert_eq(owner.advance(confirm=(_, _, _) => true, apply=_ => ()), Keep)
+  let events : Array[(@model.EventKind, String?)] = []
+  let owner = Persistence::new(store, good, false, record=(kind, id) => {
+    events.push((kind, id))
+  })
+  let activation = Some(@router.new_id())
+  let confirmation = Some(@router.new_id())
+  let candidate = alternative_settings()
+  owner.applying(activation)
+  owner.begin(candidate, 30)
+  let mut now = 29
+  let result = owner.advance(
+    confirm=(value, deadline, id) => {
+      assert_eq(value, candidate)
+      assert_eq(Some(id), owner.trial.id())
+      assert_eq(deadline, 30)
+      owner.confirmation = confirmation
+      now = deadline
+      true
+    },
+    now=() => now,
+    apply=_ => fail("restore fault ignored"),
+  )
+  assert_eq(result, Keep)
+  assert_eq(events, [
+    (Applying, activation),
+    (TrialActive, activation),
+    (Rejected, confirmation),
+    (RollingBack, activation),
+    (Failed, activation),
+  ])
+  assert_eq(store.read(), (None, false))
   assert_eq(owner.state, RestoreFailed)
   assert_false(owner.can_apply())
   assert_true(owner.retry_at > 0L)
   fault.val = false
   owner.retry_at = 0L
   assert_eq(
-    owner.advance(confirm=(_, _, _) => fail("replayed confirmation"), apply=_ => {
-      ()
+    owner.advance(confirm=(_, _, _) => fail("replayed confirmation"), apply=value => {
+      assert_eq(value, good)
     }),
     Restore(good),
   )
   assert_eq(owner.state, Restored)
+  assert_eq(events.last(), Some((RolledBack, activation)))
   assert_true(owner.can_apply())
   assert_eq(owner.trial.status(), (good, 0))
 }

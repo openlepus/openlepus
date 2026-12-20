@@ -95,6 +95,15 @@ async fn[T] Persistence::rollback(
     Confirmed(value) => value
     Pending(_, saved~, ..) => saved
   }
+  self.restore(good, apply)
+}
+
+///|
+async fn[T] Persistence::restore(
+  self : Persistence[T],
+  good : T,
+  apply : async (T) -> Unit,
+) -> @service.Decision[T] {
   let recovered = self.state is (WriteFailed | RestoreFailed)
   (self.record)(RollingBack, self.activation)
   try {
@@ -143,6 +152,7 @@ async fn[T] Persistence::advance(
   self : Persistence[T],
   confirm~ : async (T, Int32, String) -> Bool,
   apply~ : async (T) -> Unit,
+  now~ : async () -> Int32 = uptime,
 ) -> @service.Decision[T] {
   let remaining = self.retry_at - @async.now()
   if remaining > 0L && remaining <= 30000L {
@@ -154,7 +164,7 @@ async fn[T] Persistence::advance(
   guard self.trial is Pending(candidate, saved~, deadline~, trial_id~) else {
     return Keep
   }
-  if self.state == SyncPending {
+  let committed = if self.state == SyncPending {
     self.store.finish(setup=self.setup) catch {
       err if @async.is_being_cancelled() => raise err
       _ => {
@@ -163,9 +173,10 @@ async fn[T] Persistence::advance(
       }
     }
     self.state = Ready
+    candidate
   } else {
     let confirmed = confirm(candidate, deadline, trial_id)
-    let decision = self.trial.decide(uptime(), confirmed~)
+    let decision = self.trial.decide(now(), confirmed~)
     if decision is (Keep | Restore(_)) &&
       (confirmed || self.confirmation is Some(_)) {
       (self.record)(Rejected, self.confirmation)
@@ -173,10 +184,10 @@ async fn[T] Persistence::advance(
     }
     match decision {
       Keep => return Keep
-      Restore(_) => return self.rollback(apply)
-      Persist(_) => {
+      Restore(saved) => return self.restore(saved, apply)
+      Persist(value) => {
         (self.record)(Saving, self.confirmation)
-        self.state = self.store.save(candidate, saved, setup=self.setup)
+        self.state = self.store.save(value, saved, setup=self.setup)
         if self.state == SyncPending {
           (self.record)(DurabilityUnknown, self.confirmation)
           self.backoff()
@@ -185,15 +196,54 @@ async fn[T] Persistence::advance(
           self.confirmation = None
         }
         guard self.state == Ready else { return Keep }
+        value
       }
     }
   }
-  self.trial = Confirmed(candidate)
+  self.trial = Confirmed(committed)
   self.setup = false
   self.delay = 500L
   self.retry_at = 0L
   (self.record)(Confirmed, self.confirmation)
   self.activation = None
   self.confirmation = None
-  Persist(candidate)
+  Persist(committed)
+}
+
+///|
+/// Hold a matching request through publication even when readiness fails.
+/// Publish a storage fault before the active record and recovery after it.
+async fn[T] Persistence::poll(
+  self : Persistence[T],
+  inbox : @router.Inbox[T],
+  ready~ : async (T) -> Bool = _ => true,
+  apply~ : async (T) -> Unit,
+  publish~ : async (@service.Decision[T]) -> Unit,
+) -> Unit {
+  let kind = self.store.kind
+  let previous = self.state
+  let pending = self.trial is Pending(_, ..)
+  let mut consumed = false
+  let decision = self.advance(
+    confirm=(candidate, deadline, trial_id) => {
+      consumed = inbox.read_confirmation(trial_id, deadline, operation=id => {
+        self.confirmation = id
+      })
+      consumed && @router.storage_allows(Some(kind)) && ready(candidate)
+    },
+    apply~,
+  )
+  // The live configuration can be restored while disk repair still fails.
+  if self.state != previous || (pending && self.trial is Confirmed(_)) {
+    if self.state is (WriteFailed | SyncPending | RestoreFailed) {
+      @router.publish(Storage(kind, self.state))
+    }
+    publish(decision)
+    if self.state is (Ready | Restored) {
+      @router.publish(Storage(kind, self.state))
+    }
+  }
+  if consumed {
+    inbox.finish_confirmation()
+  }
 }

@@ -97,46 +97,25 @@ async fn router(
       if board.lab_control is Some(inspect) {
         inspect(Observe)
       }
-      let previous = owner.state
-      let pending = owner.trial is Pending(_, ..)
-      let mut consumed = false
-      match
-        owner.advance(
-          confirm=(_, deadline, trial_id) => {
-            consumed = @router.wired.read_confirmation(trial_id, deadline, operation=id => {
-              owner.confirmation = id
-            })
-            consumed && @router.storage_allows(Some(Wired))
-          },
-          apply=value => {
-            if board.lab_control is Some(inspect) {
-              inspect(Rollback)
-            }
-            reapply(value)
-          },
-        ) {
-        Keep =>
-          // Restoring the active LAN can succeed while repairing the
-          // saved record still fails. Publish both facts independently.
-          if pending && owner.trial is Confirmed(_) {
-            @router.publish(Storage(Wired, owner.state))
+      owner.poll(
+        @router.wired,
+        apply=value => {
+          if board.lab_control is Some(inspect) {
+            inspect(Rollback)
+          }
+          reapply(value)
+        },
+        publish=decision => {
+          if owner.trial is Confirmed(_) {
             publish_active()
           }
-        Restore(_) => {
-          publish_active()
-          println("settings restored")
-        }
-        Persist(_) => {
-          publish_active()
-          println("settings committed")
-        }
-      }
-      if owner.state != previous {
-        @router.publish(Storage(Wired, owner.state))
-      }
-      if consumed {
-        @router.wired.finish_confirmation()
-      }
+          match decision {
+            Keep => ()
+            Restore(_) => println("settings restored")
+            Persist(_) => println("settings committed")
+          }
+        },
+      )
       let mut operation = None
       if owner.can_apply() &&
         @router.wired.request(operation=id => operation = id) is Some(next) &&

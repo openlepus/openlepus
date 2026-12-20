@@ -166,42 +166,26 @@ async fn wireless(
     report_radio(active, deadline, owner.trial.id(), notice)
     @async.sleep(500)
     check_radio_fault()
-    let previous = owner.state
-    let pending = owner.trial is Pending(_, ..)
-    let mut consumed = false
-    match
-      owner.advance(
-        confirm=(candidate, deadline, trial_id) => {
-          consumed = @router.wireless.read_confirmation(trial_id, deadline, operation=id => {
-            owner.confirmation = id
-          })
-          consumed &&
-          @router.storage_allows(Some(Wireless)) &&
-          (radio_condition(candidate) catch {
-            err if @async.is_being_cancelled() => raise err
-            _ => Unknown
-          }) ==
-          Ready
-        },
-        apply=reapply,
-      ) {
-      Keep => ()
-      Restore(_) => notice = Restored
-      Persist(_) => notice = Saved
-    }
-    if owner.state != previous || (pending && owner.trial is Confirmed(_)) {
-      if owner.state is (RestoreFailed | SyncPending | WriteFailed) {
-        @router.publish(Storage(Wireless, owner.state))
-      }
-      let (active, deadline) = owner.trial.status()
-      report_radio(active, deadline, owner.trial.id(), notice)
-      if owner.state is (Ready | Restored) {
-        @router.publish(Storage(Wireless, owner.state))
-      }
-    }
-    if consumed {
-      @router.wireless.finish_confirmation()
-    }
+    owner.poll(
+      @router.wireless,
+      ready=candidate => {
+        (radio_condition(candidate) catch {
+          err if @async.is_being_cancelled() => raise err
+          _ => Unknown
+        }) ==
+        Ready
+      },
+      apply=reapply,
+      publish=decision => {
+        match decision {
+          Keep => ()
+          Restore(_) => notice = Restored
+          Persist(_) => notice = Saved
+        }
+        let (active, deadline) = owner.trial.status()
+        report_radio(active, deadline, owner.trial.id(), notice)
+      },
+    )
     let mut operation = None
     if owner.can_apply() &&
       owner.trial is Confirmed(saved) &&
