@@ -1,0 +1,15 @@
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "openlepus/model/service/dhcp",
+  "openlepus/services/linux",
+  "openlepus/services/linux/dhcpclient",
+}
+
+pkgtype(kind: "executable")
+
+supported_targets = "llvm"
+
+options(
+  "native-stub": [ "guard.c" ],
+)

@@ -36,9 +36,9 @@ async function servicePids(router) {
   const [, table] = await router.expect(/\nBEGIN\r?\n([\s\S]*?)\nEND\r?\n/, 10000);
   const roles = {};
   for (const [, pid, parent, role, rest] of table.matchAll(/^\s*(\d+)\s+(\d+)\s+\/sbin\/(dhcpd|dnsd|httpd|manager|network|ntpd)\b([^\r\n]*)/gm)) {
-    // The short-lived WAN callback shares the network hard link but carries
-    // an event argument. It is not the supervised controller.
-    if ((role === "network" || role === "manager") && rest.trim()) continue;
+    if (role === "network" || role === "manager") {
+      assert.equal(rest.trim(), "", "unexpected arguments for " + role);
+    }
     assert(!roles[role], "duplicate " + role);
     roles[role] = {pid, parent};
   }
@@ -177,8 +177,11 @@ test("BPI-R3 UART requires its own password and can recover the Web manager", {t
   assert.equal(router.upstream.echoRequests, 2, "silent probe must still reach the independent peer");
   assert.equal(router.upstream.echoes, 1);
   const acknowledgements = router.upstream.acks;
-  router.send("kill -USR1 $(cat /run/wan.pid)");
-  for (let i=0;i<80 && router.upstream.acks===acknowledgements;i++) await delay(100);
+  router.send("test ! -e /run/wan.pid && echo WAN-NATIVE");
+  await router.expect(/\nWAN-NATIVE\r?\n/, 5000);
+  // The independent peer advertises T1=20 seconds. Observe a real renewal;
+  // the native client has no external process to signal.
+  for (let i=0;i<350 && router.upstream.acks===acknowledgements;i++) await delay(100);
   assert(router.upstream.acks > acknowledgements, "WAN renewal must receive a new ACK");
 
   await expectWeb(port, card, ca);

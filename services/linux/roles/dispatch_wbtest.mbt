@@ -62,10 +62,7 @@ test "board role paths select candidates but never replace trusted admission" {
   env["OPENLEPUS_WAN_CLIENT_ID"] = "client"
   env["OPENLEPUS_WAN_INTERFACE"] = "eth1"
   env["interface"] = "eth1"
-  assert_eq(
-    select(["/sbin/network", "bound"]),
-    Some((Board, Callback("bound"))),
-  )
+  assert_eq(select(["/sbin/network", "bound"]), None)
   assert_eq(select(["/sbin/dhcpd", "bound"]), None)
   assert_eq(select(worker), None)
 }
@@ -380,64 +377,31 @@ test "wired DNS rejects lab and radio roles and mismatched arguments" {
 }
 
 ///|
-test "provider callbacks keep the WAN event channel separate from worker launch" {
+test "provider rejects retired WAN markers before opening a layout" {
   let env = router_env()
-  env["OPENLEPUS_SERVICES"] = "dhcp"
+  env["OPENLEPUS_SERVICES"] = "native"
   env["OPENLEPUS_LAN"] = "eth0"
-  env["OPENLEPUS_WAN_CLIENT_ID"] = "01525400000101"
-  let path = Single.spec(Network).executable
-  let provider = args => {
+  let roles : Array[Role] = [Network, Manager, Dhcp, Dns, Ntp]
+  let mut opened = 0
+  let select = args => {
     select_entry(
-      [Network, Manager, Dhcp, Dns],
+      roles,
       args,
       key => env.get(key),
-      () => Some(Single),
+      () => {
+        opened += 1
+        Some(Board)
+      },
       provider=true,
     )
   }
-  let worker = [
-    path, "dhcpd", "--pid-file=/run/dhcp.pid", "eth0", "10.42.0.1", "255.255.255.0",
-    "10.42.0.100", "10.42.0.150",
-  ]
-  assert_eq(provider(worker), None)
-  assert_eq(provider([path, "renew"]), None)
-  env["OPENLEPUS_WAN_INTERFACE"] = "eth1"
-  env["interface"] = "eth1"
-  for profile in ["dhcp", "dns", "native"] {
-    env["OPENLEPUS_SERVICES"] = profile
-    for event in ["bound", "renew", "nak", "deconfig", "leasefail"] {
-      assert_eq(provider([path, event]), Some((Single, Callback(event))))
-      assert_eq(provider([path, event, "extra"]), None)
+  for marker in ["OPENLEPUS_WAN_CLIENT_ID", "OPENLEPUS_WAN_INTERFACE"] {
+    env[marker] = "retired"
+    for args in [["/sbin/network"], ["/sbin/network", "bound"], ["/sbin/dhcpd"]] {
+      assert_eq(select(args), None)
     }
-    assert_eq(provider(worker), None)
-    assert_eq(
-      provider([
-        path, "dnsd", "--pid-file=/run/dns.pid", "eth0", "10.42.0.1", "board", "lease",
-        "eth1",
-      ]),
-      None,
-    )
-    assert_eq(provider([path, "network"]), None)
-    assert_eq(provider([path, "manager"]), None)
   }
-  env["interface"] = "eth0"
-  assert_eq(provider([path, "bound"]), None)
-  for key in ["OPENLEPUS_WAN", "OPENLEPUS_WAN_INTERFACE", "interface"] {
-    env[key] = "wan"
-  }
-  assert_eq(provider([path, "bound"]), None)
-  env["OPENLEPUS_LAN"] = "lan0"
-  assert_eq(provider([path, "bound"]), Some((Single, Callback("bound"))))
-  let parent = [
-    "/bin/busybox", "udhcpc", "-f", "-p", "/run/wan.pid", "-i", "wan", "-s", path,
-    "",
-  ].join("\u0000")
-  assert_true(
-    parent_matches(Single, Callback("bound"), 40, parent, lan=Some("lan0")),
-  )
-  assert_false(
-    parent_matches(Single, Callback("bound"), 40, parent, lan=Some("eth0")),
-  )
+  assert_eq(opened, 0)
 }
 
 ///|
@@ -500,38 +464,18 @@ test "family fixtures need the actual controller parent and cannot launch a sibl
 }
 
 ///|
-test "a WAN callback can never select a service or serve as a lab callback" {
+test "retired WAN markers cannot select any fixture service" {
   let allowed : Array[Role] = [Network, Dhcp, Dns]
   for layout in [Separate, Family, Single, SeparateInit, FamilyInit, SingleInit] {
     let path = layout.spec(Network).executable
-    let command = [
-      "/bin/busybox", "udhcpc", "-f", "-p", "/run/wan.pid", "-i", "eth1", "-s", path,
-      "",
-    ].join("\u0000")
     let env = router_env()
     let get = key => env.get(key)
-    env["OPENLEPUS_WAN_CLIENT_ID"] = "01525400000101"
-    assert_eq(dispatch(layout, allowed, [path, "network"], get), None)
-    env["OPENLEPUS_WAN_INTERFACE"] = "eth1"
-    env["interface"] = "eth1"
-    for event in ["bound", "renew", "nak", "deconfig", "leasefail"] {
-      let entry = Callback(event)
-      assert_eq(dispatch(layout, allowed, [path, event], get), Some(entry))
-      assert_true(parent_matches(layout, entry, 40, command))
-      assert_false(parent_matches(layout, entry, 1, command))
-      assert_false(
-        parent_matches(layout, entry, 40, path + "\u0000network\u0000"),
-      )
-      assert_eq(dispatch(layout, [Dhcp], [path, event], get), None)
-      assert_eq(dispatch(layout, allowed, ["/lab", event], get), None)
+    for marker in ["OPENLEPUS_WAN_CLIENT_ID", "OPENLEPUS_WAN_INTERFACE"] {
+      env[marker] = "retired"
+      for arg in ["network", "bound", "renew", "nak", "deconfig", "leasefail"] {
+        assert_eq(dispatch(layout, allowed, [path, arg], get), None)
+      }
     }
-    for invalid in ["network", "manager", "dhcpd", "dnsd", "unknown"] {
-      assert_eq(dispatch(layout, allowed, [path, invalid], get), None)
-    }
-    env["interface"] = "eth0"
-    assert_eq(dispatch(layout, allowed, [path, "renew"], get), None)
-    env.remove("OPENLEPUS_WAN_CLIENT_ID")
-    assert_eq(dispatch(layout, allowed, [path, "dnsd"], get), None)
   }
 }
 

@@ -135,8 +135,8 @@ fn Daemon::entry(self : Daemon, shared~ : Bool) -> (String, Array[String]) {
 }
 
 ///|
-/// The manager, a WAN callback and the controller can all have the same
-/// executable. Match the complete command shape including its terminator.
+/// The manager and controller can share the same executable as a worker.
+/// Match the complete command shape including its terminator.
 fn Daemon::native_command(
   self : Daemon,
   exe : String,

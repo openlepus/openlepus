@@ -434,6 +434,7 @@ pub fn Settings::initial() -> Self
 pub fn Settings::initial_uplink(Self) -> Uplink
 pub fn Settings::lease(Self, IPv4Interface, gateway~ : String, resolver~ : String, expires_at~ : UInt64, wireless~ : IPv4Interface?) -> Uplink?
 pub fn Settings::lease_conflict(Self, Array[Lease], UInt64?, existing? : Array[AddressReservation]) -> Bool
+pub fn Settings::lease_indefinite(Self, IPv4Interface, gateway~ : String, resolver~ : String, wireless~ : IPv4Interface?) -> Uplink?
 pub fn Settings::port(Self, InterfaceRole) -> IPv4Interface
 pub fn Settings::problem(Self, wireless? : IPv4Interface?, rollback_lan? : String?) -> SettingsProblem?
 pub fn Settings::protects(Self, String, String?, existing? : Array[AddressReservation]) -> Bool

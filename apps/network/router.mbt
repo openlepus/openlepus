@@ -34,7 +34,6 @@ async fn router(
     let initial = owner.trial.status().0
     let client : WanClient = {
       ports,
-      group,
       session: None,
       link: initial.initial_uplink(),
       alternate: None,
@@ -42,6 +41,7 @@ async fn router(
       discovery: Discovery::ready(),
       dirty: false,
     }
+    group.add_defer(() => client.stop())
     async fn reapply(value : @model.Settings) -> Unit {
       @async.with_timeout(WIRED_APPLY_MS, () => client.activate(value, Restore))
     }
@@ -56,9 +56,6 @@ async fn router(
           setup_lan=if owner.setup { Some(initial.lan) } else { None },
         ),
       )
-    }
-    if restarting {
-      stop_previous_client()
     }
     client.activate(initial, if restarting { Restore } else { Boot })
     @router.publish(Ports(wan~, lan~, wireless_subnet~))

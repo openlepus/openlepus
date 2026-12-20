@@ -14,8 +14,6 @@ pub async fn run_device() -> Unit
 
 pub async fn run_lab() -> Unit
 
-pub async fn wan_callback(String) -> Unit
-
 // Errors
 
 // Types and methods

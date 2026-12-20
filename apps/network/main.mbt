@@ -85,29 +85,33 @@ pub async fn run_controller(
 }
 
 ///|
-/// A device serves only the router and its own WAN client callbacks.
+/// A device serves only the router.
 pub async fn run_device() -> Unit {
   guard @fs.realpath("/proc/1/exe") == "/init" &&
     @fs.realpath("/proc/self/exe") == "/network" &&
     @router.is_router() else {
     fail("wired guest required")
   }
-  match @env.args().get(1) {
-    Some(event) => wan_callback(event)
-    None => router(device_board())
+  guard @env.args().length() == 1 &&
+    @env.get_env_var("OPENLEPUS_WAN_CLIENT_ID") is None &&
+    @env.get_env_var("OPENLEPUS_WAN_INTERFACE") is None else {
+    fail("unexpected wired invocation")
   }
+  router(device_board())
 }
 
 ///|
-/// Run the lab router, isolated peers or the lab DHCP lease callback.
+/// Run the lab router, isolated peers or their DHCP lease callback.
 pub async fn run_lab() -> Unit {
   guard @fs.realpath("/proc/1/exe") == "/init" &&
     @fs.realpath("/proc/self/exe") == "/lab" else {
     fail("lab guest required")
   }
+  guard @env.get_env_var("OPENLEPUS_WAN_CLIENT_ID") is None &&
+    @env.get_env_var("OPENLEPUS_WAN_INTERFACE") is None else {
+    fail("retired WAN callback")
+  }
   match @env.args().get(1) {
-    Some(event) if @env.get_env_var(WAN_CLIENT_ID) is Some(_) =>
-      wan_callback(event)
     Some(event) if verification() &&
       @env.get_env_var("OPENLEPUS_ROLE") == Some("rescue-client") =>
       rescue_callback(event)

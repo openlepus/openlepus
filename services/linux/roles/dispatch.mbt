@@ -2,7 +2,6 @@
 #derive(Eq, Debug)
 pub(all) enum Entry {
   Service(Spec)
-  Callback(String)
 }
 
 ///|
@@ -57,9 +56,8 @@ fn wired_worker(
 }
 
 ///|
-/// A marked udhcpc invocation can only deliver an event. A partial marker
-/// cannot fall through to role dispatch. The callback's private pipe is the
-/// only destination for lease observations.
+/// Retired WAN callback markers, including partial markers, cannot select a
+/// service. Native DHCP stays inside the network controller.
 fn select_entry(
   allowed : Array[Role],
   raw : Array[String],
@@ -67,12 +65,13 @@ fn select_entry(
   read : () -> Layout?,
   provider~ : Bool = false,
 ) -> (Layout, Entry)? {
-  let client = get("OPENLEPUS_WAN_CLIENT_ID")
-  let wan = get("OPENLEPUS_WAN_INTERFACE")
-  let callback = client is Some(_) || wan is Some(_)
+  guard get("OPENLEPUS_WAN_CLIENT_ID") is None &&
+    get("OPENLEPUS_WAN_INTERFACE") is None else {
+    return None
+  }
   // This only normalizes a candidate selector. The trusted layout, actual
   // executable identity, parent and privileges are checked independently.
-  let args = if !callback && raw is [path, .. rest] {
+  let args = if raw is [path, .. rest] {
     match
       allowed.iter().find_first(role => Board.spec(role).executable == path) {
       Some(role) => [path, role.argument(), ..rest]
@@ -91,24 +90,8 @@ fn select_entry(
     get("OPENLEPUS_TRY") is None else {
     return None
   }
-  let role = if callback {
-    guard allowed.contains(Network) &&
-      client is Some(id) &&
-      !id.is_empty() &&
-      wan is Some(dev) &&
-      @ports.accepts_wan(dev, get("OPENLEPUS_LAN")) &&
-      get("interface") == wan &&
-      get("OPENLEPUS_WAN") == wan &&
-      arg is ("bound" | "renew" | "nak" | "deconfig" | "leasefail") else {
-      return None
-    }
-    Role::Network
-  } else {
-    guard allowed.iter().find_first(role => role.argument() == arg)
-      is Some(role) else {
-      return None
-    }
-    role
+  guard allowed.iter().find_first(role => role.argument() == arg) is Some(role) else {
+    return None
   }
   let worker = provider && role is (Dhcp | Dns | Ntp)
   if worker {
@@ -127,18 +110,17 @@ fn select_entry(
     // Only the wired provider needs privileged LAN sockets and /run writes.
     return Some((layout, Service({ ..spec, uid: 0, gid: 0, })))
   }
-  Some((layout, if callback { Callback(arg) } else { Service(spec) }))
+  Some((layout, Service(spec)))
 }
 
 ///|
 /// Check the parent while still privileged. A family executable may also
-/// be a callback or a sibling fixture, so compare the entire owner command.
+/// be a sibling fixture, so compare the entire owner command.
 fn parent_matches(
   layout : Layout,
   entry : Entry,
   parent : Int32,
   command : String,
-  lan~ : String? = @env.get_env_var("OPENLEPUS_LAN"),
 ) -> Bool {
   let network = layout.spec(Network)
   match entry {
@@ -154,12 +136,6 @@ fn parent_matches(
       } else {
         "\u0000" + network.role.argument() + "\u0000"
       })
-    Callback(_) =>
-      parent > 1 &&
-      command.split("\u0000").to_array()
-      is [_, "udhcpc", "-f", "-p", "/run/wan.pid", "-i", dev, "-s", script, ..] &&
-      @ports.accepts_wan(dev, lan) &&
-      script == network.executable[:]
   }
 }
 
@@ -168,7 +144,6 @@ fn admit(layout : Layout, entry : Entry, provider~ : Bool) -> Bool {
   let parent = parent_pid()
   let network = layout.spec(Network)
   let (executable, launcher) = match entry {
-    Callback(_) => (network.executable, "/bin/busybox")
     Service(spec) => {
       let owner = match spec.role {
         Network | Manager => "/init"
@@ -199,7 +174,6 @@ fn admit(layout : Layout, entry : Entry, provider~ : Bool) -> Bool {
   }
   guard parent_matches(layout, entry, parent, command) else { return false }
   match entry {
-    Callback(_) => parent_pid() == parent
     Service(spec) => {
       if spec.role == Network && layout.direct_workers() && !claim_sender() {
         return false
@@ -207,7 +181,7 @@ fn admit(layout : Layout, entry : Entry, provider~ : Bool) -> Bool {
       let lock = c_string("/run/lepus-" + spec.role.argument() + ".lock")
       guard acquire(lock) >= 0 else { return false }
       // The descriptor is deliberately held until this process exits.
-      // It is close-on-exec, including for udhcpc and all child services.
+      // It is close-on-exec, including for all child services.
       match spec.role {
         Network | Manager => parent_pid() == 1
         Dhcp | Dns | Ntp if provider => follow_controller(parent)

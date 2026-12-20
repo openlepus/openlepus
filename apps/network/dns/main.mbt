@@ -1,7 +1,5 @@
 ///|
 async fn main {
-  guard @roles.enter([Dns]) is Service(spec) else {
-    fail("DNS fixture required")
-  }
+  let Service(spec) = @roles.enter([Dns])
   @fixture.run(spec)
 }

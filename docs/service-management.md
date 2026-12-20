@@ -78,7 +78,7 @@ Plan D tests direct supervision by a separate `/init` (PID 1). Five foreground p
 | DHCP fixture | Wired readiness and current LAN enablement | UID and GID 65532. One instance on the LAN, one progress counter. |
 | DNS fixture | Wired readiness and current LAN enablement | UID and GID 65533. Independent instance and progress counter. |
 
-The real WAN client invokes the controller's executable for lease callbacks. An invocation marked as a callback must pass the parent, interface and event checks. It can send a result only through the pipe for that discovery session. It cannot select a service role. Reject invalid or incomplete invocations with status 64.
+The native WAN client runs in the network controller and closes its sockets when the session ends. Retired WAN callback invocations and both complete and partial callback markers are rejected before service selection.
 
 ### Ownership and retirement
 

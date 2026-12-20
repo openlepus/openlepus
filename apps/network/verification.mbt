@@ -138,6 +138,12 @@ async fn dns_action(action : String) -> Unit {
 
 ///|
 /// Inspect Linux independently of the owner's published lease.
+fn previous_client(cmdline : String) -> Bool {
+  cmdline.split("\u0000").to_array() is [_, "udhcpc", "-f", "-p", pidfile, ..] &&
+  pidfile.to_owned() == "/run/wan.pid"
+}
+
+///|
 async fn report_wan() -> Unit {
   let wan = discover_ports().wan
   for kind in ["addr", "route"] {
@@ -187,6 +193,15 @@ async fn lab_control(point : Checkpoint) -> Unit {
     ("wan-status", Observe) => {
       @fs.remove(path, allow_missing=true)
       report_wan()
+      return
+    }
+    ("wan-carrier", Observe) => {
+      @fs.remove(path, allow_missing=true)
+      let wan = discover_ports().wan
+      let value = @fs.read_text("/sys/class/net/" + wan + "/carrier")
+        .trim()
+        .to_owned()
+      println("owner: wan carrier=\{value}")
       return
     }
     ("owner-status", Observe) => {

@@ -1,7 +1,5 @@
 ///|
 async fn main {
-  guard @roles.enter([Dhcp]) is Service(spec) else {
-    fail("DHCP fixture required")
-  }
+  let Service(spec) = @roles.enter([Dhcp])
   @fixture.run(spec)
 }

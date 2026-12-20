@@ -81,6 +81,7 @@ fn command(line : StringView, pid : Int32, test_owner : Int32) -> Action? {
     | "hold-rollback"
     | "owner-status"
     | "wan-status"
+    | "wan-carrier"
     | "pause-lan-dns"
     | "resume-lan-dns"
     | "hide-lan-pid"

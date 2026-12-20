@@ -1,0 +1,12 @@
+import {
+  "moonbitlang/core/async/os_error",
+  "moonbitlang/core/async/socket",
+  "moonbitlang/core/async/types",
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/encoding/utf8",
+  "openlepus/model/service/dhcp",
+  "openlepus/services/linux",
+  "openlepus/services/linux/ports",
+}
+
+supported_targets = "llvm"

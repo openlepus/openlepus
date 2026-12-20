@@ -366,6 +366,8 @@ for profile in split dhcp dns native; do
 done
 ```
 
+The [WAN scenario](../tests/e2e/uplink.mjs) exchanges leases with an independent upstream, checks renewal, expiry, NAK and recovery, and confirms the controller starts no BusyBox WAN client. On the ordinary lab layout, QMP also disconnects and reconnects the virtual WAN NIC: the guest reports carrier independently, LAN Web is reloaded during the interruption, and a peer verifies forwarding after reconnection. This is virtual-link evidence; physical cable and board behavior need separate qualification.
+
 The [scope tests](../tests/e2e/lan-scope.test.mjs) attach an ARM64 client and a `mac80211_hwsim` station to a shared bridge, then repeat with a separate radio subnet. The bridge exists only in the verification guest. Check the pool and DNS policy, move a DHCP identity across links, change the identifier, exhaust the six-address LAN and restart the access point. The separate radio has its own DHCP process. The wired dashboard stays reachable in both cases. These tests cover simulated Wi-Fi. The independent [Web Rescue link](#service-targets) uses its own pool.
 
 ```sh
@@ -384,14 +386,14 @@ Require exactly one owner per active role and subnet. Verify DHCP with DNS pause
 
 ### Compare Linux service layouts
 
-Check the [Linux launch contract](service-management.md) with the [role matrix and commands](../tests/service-layouts/README.md). Compare separate, network-family and single service executables with the same worker parent. Then hold packaging constant and switch between the controller and PID 1. Real LAN traffic still uses combined dnsmasq. The synthetic workers exercise startup, retirement and retry. Isolated ARM64 guests verify WAN callbacks, trial rollback, reboot and the first forwarded round trip.
+Check the [Linux launch contract](service-management.md) with the [role matrix and commands](../tests/service-layouts/README.md). Compare separate, network-family and single service executables with the same worker parent. Then hold packaging constant and switch between the controller and PID 1. Real LAN traffic still uses combined dnsmasq. The synthetic workers exercise startup, retirement and retry. Isolated ARM64 guests verify native WAN leases, trial rollback, reboot and the first forwarded round trip.
 
 ### Qualify hard-link command entries
 
 The current service layouts still use `lepus <role>`; the following checks are acceptance criteria for their migration, not claims about already shipped images.
 
 - Inspect each production, development and maintenance image after packaging and at runtime. Confirm every OpenLepus service role, including manager and network controller, and each included maintenance command has its intended hard-link name. Compare both device and inode, verify one backing ELF and count its storage once. Check ownership, permissions, link collisions and filesystems that cannot create hard links.
-- Invoke each included diagnostic by its hard-link name with valid, invalid and extra arguments. Compare results, exit status and permissions with the corresponding typed operation. Verify `argv[0]` cannot bypass authentication, service admission or a WAN callback guard.
+- Invoke each included diagnostic by its hard-link name with valid, invalid and extra arguments. Compare results, exit status and permissions with the corresponding typed operation. Verify `argv[0]` cannot bypass authentication, service admission or rejection of retired WAN callback markers.
 - Start every service through its intended supervisor, verify executable identity and the complete parent and argument chain independently, then test restart, lock ownership, controller takeover and manager replacement. Reject forged names, unexpected parents and unauthorized direct starts. Confirm a shared inode does not merge the roles into one process.
 - On maintenance media, authenticate into the interactive hard-link shell, run multiple commands without a prefix, and check failed authentication, echo, logout, termination and reauthentication. Verify Web management and recovery with the optional shell omitted. Run the same tests in isolated ARM64 guests and separately record physical-board evidence.
 
