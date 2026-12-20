@@ -94,12 +94,14 @@ Start with formatting, checks and tests for the affected packages. Inspect gener
 | Run | Coverage |
 | --- | --- |
 | [CI](../.github/workflows/ci.yml) on pull requests and `main` | Formatting, generated interfaces, LLVM and Wasm-GC tests and builds, [MoonBit coverage](#moonbit-coverage), tools, Chrome dashboard recovery and interface regressions |
-| [ARM64 system](../.github/workflows/guest.yml) on code pull requests | Quick guest and routing trials, firmware, installation, recovery and Rescue checks |
-| ARM64 system on code pushes to `main` | Normal 30-second guest trials, firmware and recovery checks |
+| [ARM64 system](../.github/workflows/guest.yml) on code pull requests | Boot the native device and check LAN recovery. Add suites for affected targets. |
+| ARM64 system on code pushes to `main` | Complete matrix with 30-second trials, both EFI loaders, BPI-R3, Rescue and lab comparisons |
 
 The [rules for main](https://github.com/openlepus/openlepus/rules/29601417) require **dashboard** and **PR checks**. CI compares the test merge with its base to select the ARM64 workflows. Changes confined to Markdown and `docs/` skip the system tests. **PR checks** verifies that selection succeeded and that the dashboard and every selected workflow passed. An unexpected skip, cancellation or failure blocks merging.
 
 Keep the branch up to date with `main` and resolve review conversations before merging. A newer revision of the same pull request replaces its previous run. Other pull requests, pushes and manual runs keep their own results. Report any gaps and distinguish hosted emulation from physical hardware tests.
+
+The [guest plan](../.github/ci/guest-plan.sh) combines both sides of moves and all changed paths. Ordinary application changes run `smoke`. Storage changes add a wired and radio fault replay. Board, boot, shared Web, Rescue and supervision inputs select their respective suites. CI changes, shared builds and unclassified paths select the complete matrix. Check the plan summary for the selected jobs. Update the [selection tests](../tests/e2e/guest-plan.test.mjs) when changing the mapping.
 
 ### Following checks
 
@@ -107,7 +109,7 @@ Use [GitHub Actions notifications](https://docs.github.com/en/subscriptions-and-
 
 While [auto-merge](../CONTRIBUTING.md#merging-a-reviewed-change) is pending, use a separate worktree for independent changes. If the base advances, disable auto-merge, refresh the branch and review the new diff. When a push cancels an older run, follow the replacement run on the latest head. Inspect the first failing job and its attempt log before rerunning a transient failure.
 
-After merge, [CI](https://github.com/openlepus/openlepus/actions/workflows/ci.yml?query=branch%3Amain) and [ARM64 system](https://github.com/openlepus/openlepus/actions/workflows/guest.yml?query=branch%3Amain) run independently. Match results to the merge commit. Documentation-only pushes skip ARM64. Continue unrelated work during these runs and pause dependent changes if a regression appears.
+After merge, [CI](https://github.com/openlepus/openlepus/actions/workflows/ci.yml?query=branch%3Amain) and [ARM64 system](https://github.com/openlepus/openlepus/actions/workflows/guest.yml?query=branch%3Amain) run independently. Match results to the merge commit. Documentation-only pushes skip ARM64. On a regression, prioritize a fix or revert through the usual PR checks and replay the failing case on that revision. Defer changes that depend on the broken path. Unrelated work can continue. Verify recovery on the next complete run.
 
 When a change needs the normal windows before merge, dispatch [ARM64 system](../.github/workflows/guest.yml) on the feature branch with `full_trials` selected or run the [full suite](testing.md#automated-checks) locally. The commands below are also useful for targeted debugging and offline review.
 
@@ -117,12 +119,13 @@ The preparation job restores or builds the kernel, shared programs and pages onc
 
 | Suite | Responsibility |
 | --- | --- |
+| `smoke` | Check the [standalone image](../tests/e2e/embedded-lan.test.mjs), hard links, DHCP, DNS, HTTPS and WAN retry. Verify [lease and settings recovery](../tests/e2e/lan-reboot.test.mjs) through a reboot during a trial. The full matrix covers these in `native`. |
 | `network` | Guest restarts, wired and radio management, network trials and [startup measurements](testing.md#router-startup) |
 | `bpi-r3` | Boot a microSD image and verify offline management, wired services and [watchdog recovery](testing.md#bpi-r3-watchdog-recovery) in the [MT7986 system emulator](testing.md#install-the-bpi-r3-emulator) |
 | `native` | Boot the standalone wired image without dnsmasq. Exercise both OpenLepus services together in the LAN lab, including address reservations, trial rollback and recovery. |
 | `services`, `reference-dhcp`, `reference-dns` | Run the [isolated comparisons](testing.md#compare-lan-roles) with combined or split dnsmasq, then with one OpenLepus worker at a time. Each guest starts fresh. |
 | `layouts`, `supervision` | Build the [Linux launch controls](testing.md#compare-linux-service-layouts) and compare process isolation, trial rollback and native WAN lease recovery with combined dnsmasq |
-| `efi` | Pre-boot HTTP bounds, EFI startup, signed updates, rollback and recovery slot R. Manual runs and pull requests affecting this path run the extended suite. Other runs include the HTTP probe and EFI startup in `network`. |
+| `efi` | Pre-boot HTTP and DNS, offline first setup, signed updates, recovery slot R and [installed command profiles](../.github/ci/installed.sh) |
 | `boot` | Direct EFI startup and media selection, pre-boot diagnostics, signed updates, rollback and reset |
 | `media` | Offline installation and repair on disposable disks |
 | `install` | Chrome installation and repair, padded updates and memory bounds |

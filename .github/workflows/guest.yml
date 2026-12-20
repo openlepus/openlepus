@@ -47,7 +47,8 @@ jobs:
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
       suites: ${{ steps.plan.outputs.suites }}
-      extended_efi: ${{ steps.plan.outputs.extended_efi }}
+      board: ${{ steps.plan.outputs.board }}
+      storage: ${{ steps.plan.outputs.storage }}
       userspace: ${{ steps.sources.outputs.key }}
       toolchain: ${{ steps.tools.outputs.digest }}
     steps:
@@ -92,6 +93,7 @@ jobs:
           FULL: ${{ inputs.full_trials || inputs.clean_kernel || false }}
           TOOLCHAIN: ${{ steps.tools.outputs.digest }}
           HTTPS_BOOTS: ${{ inputs.https_boots || 0 }}
+          BOARD_ONLY: ${{ inputs.bpi_r3_rescue || false }}
         run: |
           mode=quick
           if [[ "$COMPARE" == true ]] || { [[ "$GITHUB_EVENT_NAME" == pull_request ]] && ! git diff --quiet -G 'qemu-system-arm_' HEAD^ HEAD -- tools/qemu.sha256; }; then
@@ -99,31 +101,12 @@ jobs:
           elif [[ "$GITHUB_EVENT_NAME" == push || "$FULL" == true ]]; then
             mode=full
           fi
-          extended_efi=false
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] ||
-             { [[ "$GITHUB_EVENT_NAME" == pull_request ]] && ! git diff --quiet HEAD^ HEAD -- \
-                 platform/efi/loader platform/linux/*.list tools/{build,driver,firmware,image,run}.mbtx \
-                 apps/init apps/network apps/daemons apps/manager/internal/dashboard/update.mbt libs/web/pages/update.mbt \
-                 apps/dashboard/{update.mbt,transfer} libs/model/rescue services/{control,firmware,linux,router} \
-                 tests/e2e/{artifacts,loopback,router-lab,https-trace,trace-steps,setup-card,setup.test,installed-maintenance.test,firmware-disk,firmware.test,fallback.test,recovery}.mjs \
-                 .github/actions/setup-moonbit .github/workflows/guest.yml; }; then
-            extended_efi=true
-          fi
-          # Only a clean build or an unidentified toolchain needs the serial fallback.
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$HTTPS_BOOTS" != 0 ]]; then
-            [[ "$HTTPS_BOOTS" =~ ^([1-9]|[1-4][0-9]|50)$ ]]
-            suites='["first-https"]'
-          elif [[ -z "$TOOLCHAIN" ]]; then
-            suites='["all","rescue"]'
-          elif [[ "$extended_efi" == true ]]; then
-            suites='["network","native","services","reference-dhcp","reference-dns","layouts","supervision","efi","boot","media","install","rescue"]'
-          else
-            suites='["network","native","services","reference-dhcp","reference-dns","layouts","supervision","boot","media","install","rescue"]'
-          fi
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
-          echo "extended_efi=$extended_efi" >> "$GITHUB_OUTPUT"
-          echo "suites=$suites" >> "$GITHUB_OUTPUT"
-          echo "Trials $mode, extended EFI $extended_efi, suites $suites" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            # Include both sides of moves. Fail if the merge parent is missing.
+            git diff --no-renames --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/guest-paths"
+          fi
+          bash .github/ci/guest-plan.sh
       # Stop before image.mbtx lab. Only public programs and pre-rendered
       # pages can be shared, never an archive, a key or a provisioned disk.
       - name: Identify ARM64 userspace inputs
@@ -194,7 +177,7 @@ jobs:
 
   bpi-r3:
     needs: plan
-    if: github.event_name != 'workflow_dispatch' || inputs.bpi_r3_rescue || !inputs.https_boots
+    if: needs.plan.outputs.board == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -332,7 +315,6 @@ jobs:
     env:
       SUITE: ${{ matrix.suite }}
       MODE: ${{ needs.plan.outputs.mode }}
-      EXTENDED_EFI: ${{ needs.plan.outputs.extended_efi }}
       OPENLEPUS_RESCUE_FIRMWARE: /usr/share/AAVMF/AAVMF_CODE.fd
     runs-on: ubuntu-24.04
     # A clean build runs every Linux suite in sequence without the kernel cache.
@@ -346,12 +328,10 @@ jobs:
         run: |
           packages=()
           case "$SUITE" in
-            network|native|services|reference-dhcp|reference-dns|first-https|all) packages+=(cpio tcpdump) ;;
+            smoke|network|native|services|reference-dhcp|reference-dns|first-https|all) packages+=(cpio tcpdump) ;;
             layouts|supervision) packages+=(cpio) ;;
           esac
           case "$SUITE" in
-            network)
-              if [[ "$EXTENDED_EFI" != true ]]; then packages+=(mtools fdisk qemu-efi-aarch64 unzip); fi ;;
             efi|all) packages+=(mtools fdisk qemu-efi-aarch64 unzip) ;;
             rescue) packages+=(qemu-efi-aarch64) ;;
             boot|media|install) packages+=(fdisk qemu-efi-aarch64) ;;
@@ -429,7 +409,7 @@ jobs:
       - name: Install browser test dependencies
         run: npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
       - name: Verify the standalone wired image before preparing reference guests
-        if: matrix.suite == 'native' || matrix.suite == 'all'
+        if: matrix.suite == 'smoke' || matrix.suite == 'native' || matrix.suite == 'all'
         run: |
           moon run tools/image.mbtx -- device
           OPENLEPUS_HTTPS_CAPTURE=both PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" node --test tests/e2e/embedded-lan.test.mjs
@@ -464,68 +444,27 @@ jobs:
         run: |
           moon run tools/build.mbtx -- arm64 ntp
           moon run tools/run.mbtx -- ntp
-      - name: Verify client leases, DNS transport and independent service recovery
-        if: contains(fromJSON('["native","services","reference-dhcp","reference-dns","all"]'), matrix.suite)
-        run: |
-          export PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
-          if [[ "$MODE" == quick ]]; then export OPENLEPUS_TEST_MODE=quick; fi
-          case "$SUITE" in
-            services) profiles=(split) ;;
-            reference-dhcp) profiles=(dhcp) ;;
-            reference-dns) profiles=(dns) ;;
-            native) profiles=(native) ;;
-            all) profiles=(native split dhcp dns) ;;
-          esac
-          if [[ "$SUITE" == services || "$SUITE" == all ]]; then
-            OPENLEPUS_SERVICES=combined node --test tests/e2e/dhcp.test.mjs
-            OPENLEPUS_SERVICES=combined node --test --test-concurrency=1 tests/e2e/{lease-recovery,reservation-lease,lease-events}.test.mjs
-            OPENLEPUS_SERVICES=combined node --test tests/e2e/activity.test.mjs
-          fi
-          for profile in "${profiles[@]}"; do
-            export OPENLEPUS_SERVICES=$profile
-            echo "Testing LAN services with $profile"
-            if [[ "$profile" == native ]]; then
-              node --test tests/e2e/lan-reboot.test.mjs
-              node --test tests/e2e/lan-scope.test.mjs
-            fi
-            node --test tests/e2e/dhcp.test.mjs
-            node --test --test-concurrency=1 tests/e2e/{lease-recovery,reservation-lease,lease-events}.test.mjs
-            if [[ "$profile" == dhcp || "$profile" == native ]]; then
-              node --test tests/e2e/dhcp-delivery.test.mjs
-              OPENLEPUS_HTTPS_CAPTURE=both node --test --test-name-pattern='wired guest reservations' tests/e2e/reservation-ui.test.mjs
-            fi
-            if [[ "$profile" != dhcp ]]; then
-              node --test tests/e2e/dns-transport.test.mjs
-            fi
-            if [[ "$profile" == dns || "$profile" == native ]]; then
-              node --test tests/e2e/dns-leases.test.mjs
-            fi
-            # Keep the full wired checks for each DHCP implementation.
-            # Exercise DNS changes on both links without repeating storage faults.
-            case "$profile" in
-              split|dhcp) cases='WAN DHCP|interrupted network|service readiness|wired device' ;;
-              dns|native)
-                cases='WAN DHCP|service readiness|wired device (answers DHCP|leases to)'
-                if [[ "$profile" == native ]]; then cases+='|interrupted network'; fi ;;
-            esac
-            OPENLEPUS_HTTPS_CAPTURE=both node --test --test-name-pattern="$cases" tests/e2e/routing.test.mjs
-          done
+      - name: Verify LAN services and recovery (${{ matrix.suite }})
+        if: contains(fromJSON('["smoke","native","services","reference-dhcp","reference-dns","all"]'), matrix.suite)
+        env:
+          STORAGE: ${{ needs.plan.outputs.storage }}
+        run: bash .github/ci/lan.sh
       - name: Exercise the portable service on ARM64 Linux
         if: matrix.suite == 'services' || matrix.suite == 'all'
         run: moon run tools/run.mbtx -- probe linux
-      - name: Compare packaging with the same Linux supervisor and WAN callbacks
-        if: matrix.suite == 'layouts' || matrix.suite == 'supervision' || matrix.suite == 'all'
+      - name: Check real multi-call workers and selected launch comparisons
+        if: contains(fromJSON('["layouts","supervision","all"]'), matrix.suite)
         run: |
           export PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
           moon run tools/build.mbtx -- arm64 layouts
           node tests/service-layouts/prepare.mjs
-          node --test tests/service-layouts/archives.test.mjs
           if [[ "$SUITE" != supervision ]]; then
+            node --test tests/service-layouts/archives.test.mjs
             for profile in dhcp dns native; do
               OPENLEPUS_SERVICES=$profile node --test tests/service-layouts/providers.test.mjs
             done
+            bash tests/service-layouts/sizes.sh
           fi
-          bash tests/service-layouts/sizes.sh
           case "$SUITE" in
             layouts) plans=(separate family single) ;;
             supervision) plans=(separate-init family-init single-init) ;;
@@ -535,63 +474,17 @@ jobs:
             OPENLEPUS_LAYOUT=$layout node --test --test-concurrency=2 tests/service-layouts/{lifecycle,wan}.test.mjs
             OPENLEPUS_LAYOUT=$layout node --test tests/e2e/forwarding.test.mjs
           done
-      - name: Check streaming HTTP and memory bounds before Linux
-        if: &efi-suite matrix.suite == 'efi' || matrix.suite == 'all' || (matrix.suite == 'network' && needs.plan.outputs.extended_efi != 'true')
-        run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" moon run tools/firmware.mbtx -- http /usr/share/AAVMF/AAVMF_CODE.fd
-      - name: Check offline DNS answers before Linux
-        if: *efi-suite
-        run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" moon run tools/firmware.mbtx -- dns /usr/share/AAVMF/AAVMF_CODE.fd
-      - name: Verify EFI loader and Linux recovery slot
-        if: *efi-suite
-        run: |
-          moon run tools/image.mbtx -- factory --efi
-          export OPENLEPUS_EFI=/usr/share/AAVMF/AAVMF_CODE.fd PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
-          node --test tests/e2e/forwarding.test.mjs
-          if [[ "$EXTENDED_EFI" == true ]]; then
-            node --test tests/e2e/setup.test.mjs
-            moon run tools/image.mbtx -- update test-2 --efi
-            OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 node --test --test-concurrency=2 tests/e2e/{firmware,fallback}.test.mjs
-          else
-            node --test tests/e2e/firmware.test.mjs
-          fi
-      - name: Verify installed EFI maintenance and development profiles
-        if: matrix.suite == 'efi' || matrix.suite == 'all' || (matrix.suite == 'network' && github.event_name == 'push')
-        run: |
-          export OPENLEPUS_EFI=/usr/share/AAVMF/AAVMF_CODE.fd PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
-          moon run tools/image.mbtx -- factory --efi --native-shell
-          moon run tools/image.mbtx -- update test-2 --efi --maintenance-installation
-          moon run tools/image.mbtx -- update test-3 --efi --maintenance-installation --native-shell
-          OPENLEPUS_INSTALLED_MAINTENANCE=1 node --test tests/e2e/installed-maintenance.test.mjs
-          moon run tools/image.mbtx -- factory --efi --development-shell
-          moon run tools/image.mbtx -- update test-2 --efi --development-installation
-          moon run tools/image.mbtx -- update test-3 --efi --development-installation --development-shell
-          OPENLEPUS_INSTALLED_DEVELOPMENT=1 node --test tests/e2e/installed-maintenance.test.mjs
+      - name: Verify EFI startup, first setup, updates and recovery
+        if: matrix.suite == 'efi' || matrix.suite == 'all'
+        run: bash .github/ci/installed.sh --efi
       - name: Prepare private factory media
         if: matrix.suite == 'boot' || matrix.suite == 'media' || matrix.suite == 'install' || matrix.suite == 'all'
         run: |
           moon run tools/image.mbtx -- factory --direct
           if [[ "$SUITE" != install ]]; then moon run tools/image.mbtx -- update test-2 --direct; fi
-      - name: Verify independent direct EFI boot, rollback and disk-loss Rescue
+      - name: Verify direct EFI startup, updates and disk-loss Rescue
         if: matrix.suite == 'boot' || matrix.suite == 'all'
-        run: |
-          moon run tools/run.mbtx -- probe direct
-          export OPENLEPUS_EFI=/usr/share/AAVMF/AAVMF_CODE.fd OPENLEPUS_DIRECT_EFI="$OPENLEPUS_BUILD_DIR/direct.efi" PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
-          node --test tests/e2e/forwarding.test.mjs
-          OPENLEPUS_ROUTER_CPUS=2 node --test tests/e2e/forwarding.test.mjs
-          node --test tests/e2e/rescue.test.mjs
-          OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 node --test --test-concurrency=2 tests/e2e/{firmware,fallback}.test.mjs
-      - name: Verify installed direct EFI maintenance and development profiles
-        if: matrix.suite == 'boot' || matrix.suite == 'all'
-        run: |
-          export OPENLEPUS_EFI=/usr/share/AAVMF/AAVMF_CODE.fd OPENLEPUS_DIRECT_EFI="$OPENLEPUS_BUILD_DIR/direct.efi" PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
-          moon run tools/image.mbtx -- factory --direct --native-shell
-          moon run tools/image.mbtx -- update test-2 --direct --maintenance-installation
-          moon run tools/image.mbtx -- update test-3 --direct --maintenance-installation --native-shell
-          OPENLEPUS_INSTALLED_MAINTENANCE=1 node --test tests/e2e/installed-maintenance.test.mjs
-          moon run tools/image.mbtx -- factory --direct --development-shell
-          moon run tools/image.mbtx -- update test-2 --direct --development-installation
-          moon run tools/image.mbtx -- update test-3 --direct --development-installation --development-shell
-          OPENLEPUS_INSTALLED_DEVELOPMENT=1 node --test tests/e2e/installed-maintenance.test.mjs
+        run: bash .github/ci/installed.sh --direct
       - name: Preserve simulated-radio firmware regression coverage
         if: matrix.suite == 'boot' || matrix.suite == 'all'
         run: |

@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# The caller already excludes documentation-only changes.
+set -euo pipefail
+full=(network native services reference-dhcp reference-dns layouts supervision efi boot media install rescue)
+board=true
+storage=false
+selected=("${full[@]}")
+if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$HTTPS_BOOTS" != 0 ]]; then
+  [[ "$HTTPS_BOOTS" =~ ^([1-9]|[1-4][0-9]|50)$ && "$BOARD_ONLY" != true ]]
+  board=false
+  selected=(first-https)
+elif [[ -z "$TOOLCHAIN" ]]; then
+  # A clean build or unidentified toolchain needs the serial fallback.
+  selected=(all rescue)
+elif [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+  test -s "$RUNNER_TEMP/guest-paths"
+  board=false
+  selected=(smoke)
+  while IFS= read -r -d '' path; do
+    case "$path" in
+      docs/*|*.md) ;;
+      */moon.mod|*/moon.pkg|apps/network/command.mbt|apps/network/command_catalog/*|apps/manager/system/*)
+        selected=("${full[@]}")
+        board=true
+        break ;;
+      apps/network/board.mbt|platform/boards/bpi-r3/*|tests/e2e/bpi-r3*.mjs|services/shell/*|services/diagnostics/*)
+        board=true ;;
+      apps/rescue/*|platform/uboot/*|platform/efi/rescue/*|services/firmware/*|libs/model/rescue/*)
+        board=true
+        selected+=(rescue boot media install efi) ;;
+      # Rescue embeds these assets and two Wasm modules with a 16,000-byte limit.
+      apps/dashboard/public/mark.webp|apps/dashboard/public/diagnostics.js|apps/dashboard/diagnostics/*)
+        selected+=(efi rescue) ;;
+      apps/dashboard/public/transfer.js|apps/dashboard/recovery/*|apps/dashboard/transfer/*)
+        selected+=(efi rescue install boot) ;;
+      libs/web/*|libs/model/ui/*|apps/manager/rescue_pages/*|assets/*)
+        selected+=(efi rescue install) ;;
+      tests/e2e/rescue*.mjs|apps/network/rescue*.mbt)
+        selected+=(rescue boot media install) ;;
+      apps/manager/internal/dashboard/update.mbt|apps/dashboard/update.mbt|platform/efi/loader/*)
+        selected+=(efi boot install) ;;
+      apps/network/internal/*|tests/service-layouts/*|tests/service-observer/*)
+        selected+=(layouts supervision) ;;
+      apps/network/persistence.mbt|apps/network/store*.mbt|apps/network/router.mbt|apps/network/wireless.mbt)
+        storage=true ;;
+      apps/network/dhcpclient_fixture/*|tests/e2e/dhcpclient.test.mjs)
+        selected+=(network) ;;
+      apps/network/dnsfixture/*|tests/e2e/dns-forwarder.test.mjs|tests/e2e/dhcp-upstream.mjs) ;;
+      apps/network/*/*)
+        board=true
+        selected+=(layouts supervision) ;;
+      apps/network/*.mbt|apps/daemons/*|apps/dashboard/*|apps/manager/*|libs/model/*) ;;
+      services/router/*|services/control/*|services/feed/*|services/metrics/*|services/journal/*) ;;
+      services/dnslookup/*|services/icmp/*|services/netlink/*) ;;
+      tests/e2e/embedded-lan.test.mjs|tests/e2e/lan-reboot.test.mjs) ;;
+      *)
+        # Shared tooling, workflow changes and unclassified paths.
+        selected=("${full[@]}")
+        board=true
+        break ;;
+    esac
+  done < "$RUNNER_TEMP/guest-paths"
+fi
+if [[ " ${selected[*]} " == *" network "* ]]; then storage=false; fi
+suites=$(jq -cn --args '$ARGS.positional | unique' "${selected[@]}")
+echo "board=$board" >> "$GITHUB_OUTPUT"
+echo "storage=$storage" >> "$GITHUB_OUTPUT"
+echo "suites=$suites" >> "$GITHUB_OUTPUT"
+echo "ARM64 suites $suites, BPI-R3 $board, extra storage replay $storage" >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,76 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+
+const full = ["network","native","services","reference-dhcp","reference-dns","layouts",
+  "supervision","efi","boot","media","install","rescue"].sort();
+
+function plan(paths, options = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "guest-plan-"));
+  try {
+    const output = join(dir, "out");
+    if (paths) writeFileSync(join(dir, "guest-paths"), paths.map(p => p + "\0").join(""));
+    execFileSync("bash", [".github/ci/guest-plan.sh"], {env:{
+      PATH:process.env.PATH, RUNNER_TEMP:dir, GITHUB_OUTPUT:output, GITHUB_STEP_SUMMARY:join(dir, "summary"),
+      GITHUB_EVENT_NAME:"pull_request", TOOLCHAIN:"pinned", BOARD_ONLY:"false", HTTPS_BOOTS:"0", ...options,
+    }});
+    return Object.fromEntries(readFileSync(output, "utf8").trim().split("\n").map(line => {
+      const [key, value] = line.split("=");
+      return [key, JSON.parse(value)];
+    }));
+  } finally {
+    rmSync(dir, {recursive:true, force:true});
+  }
+}
+
+test("ordinary PRs boot the device and combine storage, board and firmware risks", () => {
+  const smoke = {suites:["smoke"], board:false, storage:false};
+  assert.deepEqual(plan(["apps/dashboard/main.mbt"]), smoke);
+  assert.deepEqual(plan(["docs/testing.md","apps/network/store.mbt"]), {...smoke, storage:true});
+  assert.deepEqual(plan(["apps/network/board.mbt"]), {...smoke, board:true});
+  assert.deepEqual(plan(["apps/network/router.mbt","tests/e2e/dhcpclient.test.mjs"]), {
+    ...smoke, suites:["network","smoke"],
+  });
+  assert.deepEqual(plan(["apps/network/internal/supervisor/controller.mbt"]), {
+    ...smoke, suites:["layouts","smoke","supervision"],
+  });
+  assert.deepEqual(plan(["apps/rescue/server/server.mbt","apps/network/persistence.mbt"]), {
+    board:true, storage:true, suites:["boot","efi","install","media","rescue","smoke"],
+  });
+});
+
+test("each embedded Rescue asset selects its firmware consumer independently", () => {
+  for (const path of ["public/diagnostics.js","public/mark.webp","diagnostics/main.mbt"]) {
+    assert.deepEqual(plan(["apps/dashboard/" + path]).suites, ["efi","rescue","smoke"], path);
+  }
+  for (const path of ["public/transfer.js","recovery/main.mbt","transfer/main.mbt"]) {
+    assert.deepEqual(plan(["apps/dashboard/" + path]).suites, ["boot","efi","install","rescue","smoke"], path);
+  }
+  for (const path of ["libs/web/pages/update.mbt","apps/manager/rescue_pages/main.mbt","libs/model/ui/i18n.mbt"]) {
+    assert.deepEqual(plan([path]).suites, ["efi","install","rescue","smoke"], path);
+  }
+});
+
+test("shared inputs, unknown paths, main and normal dispatch retain all suites", () => {
+  const all = {suites:full, board:true, storage:false};
+  for (const path of [".github/workflows/guest.yml","tools/firmware.mbtx","moon.work","new\npath","apps/manager/moon.pkg"]) {
+    assert.deepEqual(plan(["apps/network/store.mbt",path]), all);
+  }
+  for (const event of ["push","workflow_dispatch"]) {
+    assert.deepEqual(plan(undefined, {GITHUB_EVENT_NAME:event}), all);
+  }
+  assert.throws(() => plan([]));
+});
+
+test("clean build and first-request dispatch keep their narrower runner plans", () => {
+  assert.deepEqual(plan(undefined, {TOOLCHAIN:""}), {
+    board:true, storage:false, suites:["all","rescue"],
+  });
+  const dispatch = {GITHUB_EVENT_NAME:"workflow_dispatch", HTTPS_BOOTS:"2"};
+  assert.deepEqual(plan(undefined, dispatch), {board:false, storage:false, suites:["first-https"]});
+  assert.throws(() => plan(undefined, {...dispatch, HTTPS_BOOTS:"51"}));
+  assert.throws(() => plan(undefined, {...dispatch, BOARD_ONLY:"true"}));
+});
