@@ -200,9 +200,7 @@ fn device_boot(
   pair? : (Launch, Launch),
 ) -> Boot? {
   guard role == Some("router") &&
-    slot is None &&
-    medium is None &&
-    trial is None else {
+    @model.BootContext::parse(slot, medium, trial) == Some(Direct) else {
     return None
   }
   let (network, manager) = pair.unwrap_or_else(() => {
