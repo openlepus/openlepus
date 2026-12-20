@@ -1,0 +1,17 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/services/media_probe"
+
+import {
+  "openlepus/model/rescue",
+}
+
+// Values
+pub async fn inspect(Int32, interactive? : Bool, full? : Bool) -> @rescue.Media
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

@@ -87,6 +87,36 @@ pub fn Media::action(Self) -> Operation?
 pub fn Media::all() -> Array[Self]
 pub fn Media::code(Self) -> String
 
+pub struct MediaProbe {
+  interactive : Bool
+  full : Bool
+  mut mbr : Bytes
+  mut phase : MediaProbePhase
+}
+pub fn MediaProbe::action(Self) -> MediaProbeAction
+pub fn MediaProbe::blank(Self, Bool?) -> Unit
+pub fn MediaProbe::new(interactive~ : Bool, full~ : Bool) -> Self
+pub fn MediaProbe::sector(Self, Int32, Bytes?) -> Unit
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MediaProbeAction {
+  ReadSector(Int32)
+  ScanBlank
+  Done(Media)
+}
+
+pub enum MediaProbePhase {
+  Mbr
+  Receipt
+  Confirmed
+  Sample(Int32)
+  Marker
+  SlotA
+  SlotB
+  FullScan
+  Complete(Media)
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) struct Observation {
   media : Media

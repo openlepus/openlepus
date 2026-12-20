@@ -1,0 +1,16 @@
+import {
+  "openlepus/model/rescue",
+  "moonbitlang/core/async",
+}
+
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/encoding/utf8",
+  "openlepus/services/linux",
+} for "wbtest"
+
+options(
+  "native-stub": [ "probe.c" ],
+)
+
+supported_targets = "llvm"
