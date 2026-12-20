@@ -169,6 +169,8 @@ The [ARM64 test](../tests/e2e/embedded-lan.test.mjs) boots `device/boot.cpio` di
 
 An isolated Ethernet client obtains a lease and resolves its local name. A second boot reuses the disk and exposes only local HTTPS over loopback. The browser signs in with the matching setup card and checks the saved lease. This test covers direct Linux boot in emulation. Physical port mapping and board storage need separate verification.
 
+The standalone and BPI-R3 production device archives and the opt-in native maintenance archive omit BusyBox. The legacy serial-rescue profile remains frozen with its BusyBox applets until its replacement meets the recovery criteria. Independent lab peers and the installed firmware reference path still include BusyBox and are qualified separately.
+
 ### Inventory BusyBox dependencies
 
 Use the [archive audit](../tests/e2e/image-busybox-audit.mjs) on each device profile's private, uncompressed `newc` boot archive. For example, after building the standalone image above:
@@ -177,7 +179,7 @@ Use the [archive audit](../tests/e2e/image-busybox-audit.mjs) on each device pro
 node tests/e2e/image-busybox-audit.mjs _build/device/boot.cpio
 ```
 
-The command lists BusyBox-named entries and known ELF signatures, their hard and symbolic links, and executable scripts that call BusyBox, require a conventional shell or have a missing interpreter. It exits with status 1 for findings and 2 for an unsupported or malformed archive. Current device images still contain BusyBox, so a finding is expected. Keep the archive private: it contains the device identity.
+The command lists BusyBox-named entries and known ELF signatures, their hard and symbolic links, and executable scripts that call BusyBox, require a conventional shell or have a missing interpreter. It exits with status 1 for findings and 2 for an unsupported or malformed archive. Findings are expected in the retained legacy serial-rescue profile. Keep the archive private: it contains the device identity.
 
 A clean inventory is necessary but does not prove that device code never calls a missing executable, identify every possible renamed BusyBox build, or verify boot and recovery. Review the runtime call sites and exercise each supported image without BusyBox separately. Compressed or concatenated archives must be unpacked or audited separately; they are not silently accepted.
 

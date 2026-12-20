@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import test from "node:test";
 import { buildPath } from "./artifacts.mjs";
+import { auditBusybox } from "./image-busybox-audit.mjs";
 import { bootR3, checkHardwareLayout, r3Identity } from "./bpi-r3.mjs";
 import { loopbackPort } from "./loopback.mjs";
 import { admin, networkOnReload, wiredServices } from "./router-lab.mjs";
@@ -12,9 +13,10 @@ test("BPI-R3 boots from microSD and serves the wired dashboard with WAN unplugge
   const dir = await mkdtemp("/tmp/openlepus-r3-");
   t.after(() => rm(dir, {recursive:true, force:true}));
   const archive = await readFile(buildPath(r3Identity, "boot.cpio"));
+  const entries = execFileSync("cpio", ["-it", "--quiet"], {input:archive, encoding:"utf8"}).split("\n");
+  assert.deepEqual(auditBusybox(archive), [], "device BusyBox inventory");
   if (r3Identity === "device-hardware") {
     checkHardwareLayout(archive);
-    const entries = execFileSync("cpio", ["-it", "--quiet"], {input:archive, encoding:"utf8"}).split("\n");
     assert(!entries.includes("bin/lsh"), "production image must not install lsh");
     const links = ["sbin/lepus", "sbin/network", "sbin/manager", "sbin/httpd", "sbin/dhcpd", "sbin/dnsd", "sbin/ntpd"];
     for (const link of links) assert(entries.includes(link), link);
