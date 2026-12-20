@@ -110,7 +110,7 @@ fn device_board(
   let r3 = (wan, lan) is (Some("wan"), Some("lan0"))
   let media : BootMedia = match context {
     Direct => if r3 { BpiR3Sd } else { Direct }
-    Installed(transport, _, _) if !r3 =>
+    Installed(transport, _, _) if wan is None && lan is None =>
       match transport {
         Efi => Efi
         UBoot => UBoot
@@ -119,6 +119,9 @@ fn device_board(
   }
   {
     ports: () => {
+      if context is Installed(_, _, _) {
+        return installed_virt_ports()
+      }
       let ports = wired_ports(wan, lan, profile=@router.prepare_lan_services())
       let interfaces = @fs.readdir("/sys/class/net")
       guard interfaces.contains(ports.wan) && interfaces.contains(ports.lan) else {
@@ -133,6 +136,47 @@ fn device_board(
     store_fault: None,
     lab_control: None,
   }
+}
+
+///|
+/// The installed firmware currently targets only the isolated virt board.
+/// Match both fixed virtual test NIC identities; never infer one port from
+/// the other or fall back to enumeration order. Other boards need their own
+/// independently validated identity source and policy.
+fn installed_virt_pair(
+  entries : Array[(String, String)],
+) -> (String, String) raise {
+  let by_address : Map[String, String] = Map([])
+  for (name, address) in entries {
+    guard name.has_prefix("eth") && !by_address.contains(address) else {
+      fail("ambiguous virt Ethernet inventory")
+    }
+    by_address[address] = name
+  }
+  guard by_address.get("52:54:00:00:01:01") is Some(wan) &&
+    by_address.get("52:54:00:00:02:01") is Some(lan) &&
+    @ports.wired(wan, lan) else {
+    fail("unsupported installed virt Ethernet pair")
+  }
+  (wan, lan)
+}
+
+///|
+async fn installed_virt_ports() -> Wired {
+  let entries : Array[(String, String)] = []
+  for name in @fs.readdir("/sys/class/net") {
+    if name.has_prefix("eth") {
+      let address = @fs.read_text("/sys/class/net/" + name + "/address")
+        .trim()
+        .to_owned()
+      entries.push((name, address))
+    }
+  }
+  let (wan, lan) = installed_virt_pair(entries)
+  // Child service admission and later observation use this exact pair.
+  @env.set_env_var("OPENLEPUS_WAN", wan)
+  @env.set_env_var("OPENLEPUS_LAN", lan)
+  wired_ports(Some(wan), Some(lan), profile=@router.prepare_lan_services())
 }
 
 ///|

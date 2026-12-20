@@ -67,7 +67,7 @@ test "installed device media use the system state partition and exclude recovery
     for slot in [@model.SystemSlot::A, B] {
       for trial in [false, true] {
         let context : @model.BootContext = Installed(transport, slot, trial)
-        let board = device_board(wan=Some("eth1"), lan=Some("eth0"), context~)
+        let board = device_board(wan=None, lan=None, context~)
         assert_eq(board.media.settings(), "/dev/vda2")
         assert_true(board.radio is Absent && board.lab_control is None)
         try
@@ -76,6 +76,13 @@ test "installed device media use the system state partition and exclude recovery
           _ => ()
         } noraise {
           _ => fail("installed virt context accepted on BPI-R3")
+        }
+        try
+          ignore(device_board(wan=Some("eth1"), lan=Some("eth0"), context~))
+        catch {
+          _ => ()
+        } noraise {
+          _ => fail("installed virt must reject inherited port overrides")
         }
       }
     }
@@ -88,6 +95,34 @@ test "installed device media use the system state partition and exclude recovery
     _ => ()
   } noraise {
     _ => fail("recovery must not select the system board")
+  }
+}
+
+///|
+test "installed virt port identity survives enumeration order and fails closed" {
+  let wan = "52:54:00:00:01:01"
+  let lan = "52:54:00:00:02:01"
+  assert_eq(
+    installed_virt_pair([("eth0", wan), ("eth1", lan)]),
+    ("eth0", "eth1"),
+  )
+  assert_eq(
+    installed_virt_pair([("eth0", lan), ("eth1", wan)]),
+    ("eth1", "eth0"),
+  )
+  for
+    inventory in [
+      [("eth0", wan)],
+      [("eth0", wan), ("eth1", wan)],
+      [("eth0", wan), ("eth2", lan)],
+      [("wan", wan), ("eth1", lan)],
+      [("eth0", wan), ("eth1", lan), ("eth2", lan)],
+    ] {
+    try ignore(installed_virt_pair(inventory)) catch {
+      _ => ()
+    } noraise {
+      _ => fail("ambiguous or unsupported Ethernet inventory")
+    }
   }
 }
 
