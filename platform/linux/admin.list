@@ -1,6 +1,5 @@
 dir /state 0700 0 0
 dir /var 0755 0 0
-dir /sbin 0755 0 0
 dir /usr/bin 0755 0 0
 slink /var/run /run 0777 0 0
 dir /run/wifi 0700 0 0

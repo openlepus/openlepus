@@ -17,6 +17,9 @@ export function checkHardwareLayout(archive) {
   const paths = execFileSync("cpio", ["-it", "--quiet"], {input:archive, encoding:"utf8"}).trim().split("\n");
   assert.equal(new Set(paths).size, paths.length);
   for (const path of ["init", "etc/lepus-layout", "sbin/lepus"]) assert(paths.includes(path), path);
+  assert(paths.includes("sbin/nft"), "system firewall executable");
+  assert(paths.includes("sbin") && paths.indexOf("sbin") < paths.indexOf("sbin/nft"), "firewall directory precedes its executable");
+  assert(!paths.includes("usr/sbin/nft"), "obsolete firewall executable path");
   assert(!paths.some(p => /^(router|network|lab|observer|usr\/sbin\/(dnsmasq|lepus-.*))$/.test(p)));
 }
 
