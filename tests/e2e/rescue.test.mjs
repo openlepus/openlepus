@@ -14,18 +14,15 @@ assert(efi, "Set OPENLEPUS_RESCUE_FIRMWARE to external ARM64 UEFI firmware");
 assert(!process.env.OPENLEPUS_DIRECT_EFI || efi, "Direct EFI needs its external EFI firmware");
 
 const cases = [
-  [[], "missing", "未检测到系统盘", "No system disk detected"],
-  [["read-failure"], "unreadable", null, null],
-  [["blank"], "blank", "空白系统盘", "Blank system disk"],
-  [["damaged"], "damaged", "两个系统槽均无有效镜像头", "Neither slot has a valid image header"],
-  [["recognized"], "recognized", "已识别系统布局，尚未验证镜像", "Layout recognized, images unverified"],
+  [[], "missing"], [["read-failure"], "unreadable"],
+  [["blank"], "blank"], [["damaged"], "damaged"], [["recognized"], "recognized"],
   [["large"], "unsupported"], [["middle"],"unsupported"],
   [["small"], "unsupported"], [["tail"], "unsupported"], [["old"], "unsupported"],
-  [["blank","blank"], "multiple", "检测到多个磁盘", "Multiple disks detected"],
+  [["blank","blank"], "multiple"],
 ];
 
 if (process.env.OPENLEPUS_RESCUE_DEDICATED === "1") {
-  cases.push([["incomplete"], "incomplete", "发现未完成的安装", "Incomplete installation"]);
+  cases.push([["incomplete"], "incomplete"]);
   test("writable EFI Rescue rejects two distinct dedicated adapters", {timeout:30000}, async t => {
     const vm = spawn("qemu-system-aarch64", [
       "-machine","virt,acpi=off","-cpu","cortex-a57","-accel","tcg","-m","512",
@@ -48,7 +45,7 @@ if (process.env.OPENLEPUS_RESCUE_DEDICATED === "1") {
   });
 }
 
-for (const [kinds, state, zh = "不支持的磁盘布局", en = "Unsupported disk layout"] of cases) {
+for (const [kinds, state] of cases) {
   test("standalone EFI Rescue with "+(kinds.join("+") || "no disk"), { timeout: 60000 }, async t => {
     const dir = await mkdtemp("/tmp/openlepus-rescue-");
     const port = await loopbackPort();
@@ -105,7 +102,7 @@ for (const [kinds, state, zh = "不支持的磁盘布局", en = "Unsupported dis
       await page.locator("#language").click();
       await page.waitForURL(origin+"/en");
       await page.locator('#activity[data-state="idle"]').waitFor({state:"attached"});
-      assert.equal(await page.locator("h1").textContent(),"No known layout detected");
+      const beforeScan = await page.locator("h1").textContent();
       const observer = await browser.newPage();
       await observer.goto(origin);
       await observer.locator('#activity[data-state="idle"]').waitFor({state:"attached"});
@@ -148,7 +145,11 @@ for (const [kinds, state, zh = "不支持的磁盘布局", en = "Unsupported dis
         assert(await view.evaluate(() => window.originalHeading === document.querySelector("h1")));
         assert.equal(await view.locator("#check").count(),0);
       }
-      assert.equal(await observer.locator("h1").textContent(),zh);
+      const observed = await observer.locator("h1").textContent();
+      const scanned = await page.locator("h1").textContent();
+      assert(observed.trim() && scanned.trim());
+      assert.notEqual(scanned, beforeScan);
+      assert.notEqual(scanned, observed);
       await observer.close();
       if (waiting) {
         const afterScan = await verifyMedia(dir+"/qmp",1);
@@ -158,37 +159,52 @@ for (const [kinds, state, zh = "不支持的磁盘布局", en = "Unsupported dis
         await waiting.close();
       }
       assert.equal(page.url(),origin+"/en");
-      assert.equal(await page.locator("h1").textContent(),en);
       const read = await verifyMedia(dir+"/qmp",1);
       t.diagnostic("Requested full check read " + (read-initial) + " bytes");
       assert(read - initial >= (kinds[0] === "blank" ? 145 : 72) * 1048576);
       await page.locator("#language").click();
       await page.waitForURL(origin+"/");
-    }
-    for (const [language, title, width] of [["zh-CN",zh,390],["en",en,1024]]) {
-      await page.setViewportSize({width,height:768});
-      if (language === "en") {
-        await page.locator("#language").click();
-        await page.waitForURL(origin+"/en");
-      }
+      // The new subscriber must see the same result after the scan,
+      // even when all stream slots had previously been occupied.
       await page.locator('#activity[data-state="idle"]').waitFor({state:"attached"});
-      assert.equal(await page.locator("html").getAttribute("lang"),language);
-      if (title !== null) assert.equal(await page.locator("h1").textContent(),title);
-      assert.equal(await page.locator('dd[data-state="uefi"],dd[data-state="snp"]').count(), 2);
-      assert.equal(await page.locator("h1").getAttribute("data-state"),state);
-      const writable = process.env.OPENLEPUS_RESCUE_DEDICATED === "1" && ["blank", "incomplete", "recognized", "damaged"].includes(state);
-      if (writable) assert((await page.locator("input,form,button").count()) > 0);
-      else assert.equal(await page.locator("input,form,button").count(),0);
-      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.images[0].naturalWidth > 0));
-      if (process.env.RESCUE_SCREENSHOTS && !kinds.length)
-        await page.screenshot({path:buildPath(`rescue-${language}.png`)});
+      assert.equal(await page.locator("h1").textContent(),observed);
     }
+    const dedicated = process.env.OPENLEPUS_RESCUE_DEDICATED === "1";
+    const install = dedicated && ["blank", "incomplete"].includes(state);
+    const repair = dedicated && ["recognized", "damaged"].includes(state);
+    async function checkProjection() {
+      await page.locator('#activity[data-state="idle"]').waitFor({state:"attached"});
+      for (const fact of ["uefi", "snp"]) {
+        assert.equal(await page.locator('dd[data-state="'+fact+'"]').count(), 1);
+      }
+      assert.equal(await page.locator("h1").getAttribute("data-state"),state);
+      assert.equal((await page.locator("input,form,button").count()) > 0, install || repair);
+    }
+    async function checkLayout(width) {
+      await page.setViewportSize({width,height:768});
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.images[0].naturalWidth > 0));
+    }
+    await checkProjection();
+    await checkLayout(390);
+    // Page tests cover the full operation matrix in each locale.
+    if (!kinds.length) {
+      assert.equal(await page.locator("html").getAttribute("lang"),"zh-CN");
+      assert.equal(await page.locator("h1").textContent(),"未检测到系统盘");
+      if (process.env.RESCUE_SCREENSHOTS)
+        await page.screenshot({path:buildPath("rescue-zh-CN.png")});
+      await page.locator("#language").click();
+      await page.waitForURL(origin+"/en");
+      await checkProjection();
+      assert.equal(await page.locator("html").getAttribute("lang"),"en");
+      assert.equal(await page.locator("h1").textContent(),"No system disk detected");
+    }
+    await checkLayout(1024);
+    if (process.env.RESCUE_SCREENSHOTS && !kinds.length)
+      await page.screenshot({path:buildPath("rescue-en.png")});
     assert.deepEqual(external,[]);
     assert.equal((await page.request.post(origin+"/check")).status(),405);
     if (kinds[0] === "large") assert.equal(await verifyMedia(dir+"/qmp",1),initial);
-    const writable = process.env.OPENLEPUS_RESCUE_DEDICATED === "1" && ["blank", "incomplete"].includes(state);
-    assert.equal((await page.request.post(origin+"/install")).status(),writable ? 403 : 405);
-    const repair = process.env.OPENLEPUS_RESCUE_DEDICATED === "1" && ["recognized", "damaged"].includes(state);
+    assert.equal((await page.request.post(origin+"/install")).status(),install ? 403 : 405);
     assert.equal((await page.request.post(origin+"/repair")).status(),repair ? 403 : 405);
     assert.equal((await page.request.get(origin+"/missing")).status(),404);
     assert.doesNotMatch(log,/Starting kernel|Linux version|panic|assertion/);
