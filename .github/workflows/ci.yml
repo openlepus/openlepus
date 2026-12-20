@@ -66,6 +66,7 @@ jobs:
           clang --target=aarch64-linux-musl -Wall -Wextra -Werror -fsyntax-only tests/e2e/diagnostic-entry-guest.c
           node --test tests/e2e/{tools,image-tools,image-busybox-audit,forwarding-trace,forwarding-summary,https-trace,tcp-summary,trace-steps}.test.mjs
           node --test tests/service-bench/{profiles,client-stream}.test.mjs
+          node --test tests/e2e/guest-plan.test.mjs
       - name: Check formatting and package interfaces
         run: |
           moon fmt --check
