@@ -73,6 +73,7 @@ pub struct ComponentCheck {
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Media {
+  Unavailable
   Missing
   Unverified
   Blank
@@ -118,6 +119,12 @@ pub enum MediaProbePhase {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum NetworkPort {
+  SimpleNetworkProtocol
+  RawEthernet
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Observation {
   media : Media
   stage : Stage
@@ -131,6 +138,15 @@ pub(all) enum Operation {
   Repair
 }
 pub fn Operation::path(Self) -> Bytes
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Platform {
+  Uefi
+  StandaloneUBoot
+}
+pub fn Platform::block_io(Self) -> Bool
+pub fn Platform::media(Self, Int32) -> Media?
+pub fn Platform::network(Self) -> NetworkPort
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Poll {

@@ -1,6 +1,10 @@
 ///|
 pub fn Locale::media_text(self : Locale, media : @rescue.Media) -> String {
   let (zh, en) = match media {
+    Unavailable =>
+      (
+        "当前固件不支持磁盘访问", "Disk access unavailable in this firmware",
+      )
     Missing => ("未检测到系统盘", "No system disk detected")
     Unverified => ("未发现已知磁盘布局", "No known layout detected")
     Blank => ("空白系统盘", "Blank system disk")

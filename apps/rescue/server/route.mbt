@@ -46,6 +46,7 @@ fn select_route(req : @http_parser.Request, media : @rescue.Media) -> Route {
   let path = req.get_url()
   let verb = req.get_case_sensitive_method()
   if verb == b"POST"[:] {
+    guard platform.block_io() else { return MethodNotAllowed }
     if observed.val.stage.busy() {
       return Unavailable
     }

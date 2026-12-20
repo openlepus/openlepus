@@ -9,7 +9,7 @@ import {
 // Values
 pub fn dashboard_css() -> String
 
-pub fn rescue_page(@ui.Locale, @rescue.Media, writable? : Bool) -> String
+pub fn rescue_page(@ui.Locale, @rescue.Media, writable? : Bool, platform? : @rescue.Platform) -> String
 
 // Errors
 

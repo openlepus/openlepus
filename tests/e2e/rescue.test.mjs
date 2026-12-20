@@ -15,6 +15,7 @@ assert(!process.env.OPENLEPUS_DIRECT_EFI || efi, "Direct EFI needs its external 
 
 const cases = [
   [[], "missing", "未检测到系统盘", "No system disk detected"],
+  [["read-failure"], "unreadable", null, null],
   [["blank"], "blank", "空白系统盘", "Blank system disk"],
   [["damaged"], "damaged", "两个系统槽均无有效镜像头", "Neither slot has a valid image header"],
   [["recognized"], "recognized", "已识别系统布局，尚未验证镜像", "Layout recognized, images unverified"],
@@ -63,7 +64,12 @@ for (const [kinds, state, zh = "不支持的磁盘布局", en = "Unsupported dis
     for (const [i, kind] of kinds.entries()) {
       const path = dir+"/"+i+".img";
       await disk(path,kind);
-      args.push("-drive","if=none,id=d"+i+",file="+path+",format=raw,readonly=on",
+      const medium = kind === "read-failure"
+        ? "file.driver=blkdebug,file.image.driver=file,file.image.filename=" + path +
+          ",file.inject-error.0.event=read_aio,file.inject-error.0.iotype=read" +
+          ",file.inject-error.0.errno=5,file.inject-error.0.sector=10"
+        : "file=" + path;
+      args.push("-drive","if=none,id=d"+i+","+medium+",format=raw,readonly=on",
         "-device","virtio-blk-device,drive=d"+i);
     }
     const vm = spawn("qemu-system-aarch64",args,{stdio:["ignore","pipe","inherit"]});
@@ -167,7 +173,8 @@ for (const [kinds, state, zh = "不支持的磁盘布局", en = "Unsupported dis
       }
       await page.locator('#activity[data-state="idle"]').waitFor({state:"attached"});
       assert.equal(await page.locator("html").getAttribute("lang"),language);
-      assert.equal(await page.locator("h1").textContent(),title);
+      if (title !== null) assert.equal(await page.locator("h1").textContent(),title);
+      assert.equal(await page.locator('dd[data-state="uefi"],dd[data-state="snp"]').count(), 2);
       assert.equal(await page.locator("h1").getAttribute("data-state"),state);
       const writable = process.env.OPENLEPUS_RESCUE_DEDICATED === "1" && ["blank", "incomplete", "recognized", "damaged"].includes(state);
       if (writable) assert((await page.locator("input,form,button").count()) > 0);

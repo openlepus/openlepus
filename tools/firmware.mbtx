@@ -518,8 +518,20 @@ fn render(cmd : @process.Cmd, dst : String) -> async () -> Unit {
 }
 
 ///|
-fn pages(build : String, server : String, recovery : Bool) -> Plan raise {
-  let ctx = sh.env({ "OPENLEPUS_BUILD_DIR": build })
+fn pages(
+  build : String,
+  server : String,
+  recovery : Bool,
+  standalone~ : Bool,
+) -> Plan raise {
+  let ctx = sh.env({
+    "OPENLEPUS_BUILD_DIR": build,
+    "OPENLEPUS_RESCUE_PLATFORM": if standalone {
+      "uboot"
+    } else {
+      "uefi"
+    },
+  })
   let ui = ["diagnostics"]
   let ctx = if recovery {
     ui.push("recovery")
@@ -700,7 +712,11 @@ fn Payload::server(
       )
     }
   }
-  let server_sources = stage + (@sh.seq(steps) & pages(build, server, recovery))
+  let server_sources = stage +
+    (
+      @sh.seq(steps) &
+      pages(build, server, recovery, standalone=self.standalone)
+    )
   (network_sources + @sh.seq(retain)) & server_sources
 }
 

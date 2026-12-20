@@ -244,6 +244,20 @@ test "Rescue subscribes in both profiles and only offers operations for known me
     for media in @rescue.Media::all() {
       for writable in [false, true] {
         let html = rescue_page(lang, media, writable~)
+        assert_true(html.contains("data-state=\"uefi\""))
+        assert_true(html.contains("data-state=\"snp\""))
+        let standalone = rescue_page(
+          lang,
+          media,
+          writable~,
+          platform=StandaloneUBoot,
+        )
+        assert_true(standalone.contains("data-state=\"uboot\""))
+        assert_true(standalone.contains("data-state=\"ethernet\""))
+        assert_true(standalone.contains("data-state=\"unavailable\""))
+        assert_false(standalone.contains("<button"))
+        assert_false(standalone.contains("<form"))
+        assert_false(standalone.contains("/transfer.js"))
         let has = (element : @ui.FirmwareElement) => {
           html.contains("id=\"\{element.id()}\"")
         }

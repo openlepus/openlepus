@@ -2,6 +2,7 @@
 /// Read-only diagnosis. No value here grants permission to write.
 #derive(Eq, Debug)
 pub(all) enum Media {
+  Unavailable
   Missing
   Unverified
   Blank
@@ -16,6 +17,7 @@ pub(all) enum Media {
 ///|
 pub fn Media::code(self : Media) -> String {
   match self {
+    Unavailable => "unavailable"
     Missing => "missing"
     Unverified => "unverified"
     Blank => "blank"
@@ -79,6 +81,7 @@ pub fn Media::action(self : Media) -> Operation? {
   match self {
     Blank | Incomplete => Some(Install)
     Recognized | Damaged => Some(Repair)
-    Missing | Unverified | Unsupported | Unreadable | Multiple => None
+    Unavailable | Missing | Unverified | Unsupported | Unreadable | Multiple =>
+      None
   }
 }
