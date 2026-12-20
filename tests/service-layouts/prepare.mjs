@@ -2,7 +2,7 @@
 // final local boot image gets the disposable identity and serial observer.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync as read, writeFileSync as write } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync as read, writeFileSync as write } from "node:fs";
 import { buildPath } from "../e2e/artifacts.mjs";
 import { sha as hash } from "../e2e/public-archive.mjs";
 import { daemons, layouts, providers } from "./roles.mjs";
@@ -30,7 +30,13 @@ function archive(out, name, lines) {
   return read(file);
 }
 
-const builds = [
+const args = process.argv.slice(2);
+assert(args.length === 0 || (args.length === 1 && args[0] === "--native"));
+if (args.length) {
+  // The guest build already linked apps/network/providers for maintenance.
+  copyFileSync(buildPath("aarch64/lepus-maintenance"), programs + "/providers");
+}
+const builds = args.length ? [{layout:"single", services:"native", ...providers.native}] : [
   ...layouts.map(layout => ({layout, archive:layout})),
   ...Object.entries(providers).map(([services, spec]) => ({layout:"single", services, ...spec})),
 ];

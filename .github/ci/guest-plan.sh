@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The caller already excludes documentation-only changes.
 set -euo pipefail
-full=(network native services reference-dhcp reference-dns layouts supervision efi boot media install rescue)
+full=(network native services efi boot media install rescue)
 board=true
 storage=false
 selected=("${full[@]}")
@@ -40,7 +40,7 @@ elif [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
       apps/manager/internal/dashboard/update.mbt|apps/dashboard/update.mbt|platform/efi/loader/*)
         selected+=(efi boot install) ;;
       apps/network/internal/*|tests/service-layouts/*|tests/service-observer/*)
-        selected+=(layouts supervision) ;;
+        selected+=(services) ;;
       apps/network/persistence.mbt|apps/network/store*.mbt|apps/network/router.mbt|apps/network/wireless.mbt)
         storage=true ;;
       apps/network/dhcpclient_fixture/*|tests/e2e/dhcpclient.test.mjs)
@@ -48,7 +48,7 @@ elif [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
       apps/network/dnsfixture/*|tests/e2e/dns-forwarder.test.mjs|tests/e2e/dhcp-upstream.mjs) ;;
       apps/network/*/*)
         board=true
-        selected+=(layouts supervision) ;;
+        selected+=(services) ;;
       apps/network/*.mbt|apps/daemons/*|apps/dashboard/*|apps/manager/*|libs/model/*) ;;
       services/router/*|services/control/*|services/feed/*|services/metrics/*|services/journal/*) ;;
       services/dnslookup/*|services/icmp/*|services/netlink/*) ;;

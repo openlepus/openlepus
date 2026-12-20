@@ -95,7 +95,7 @@ Start with formatting, checks and tests for the affected packages. Inspect gener
 | --- | --- |
 | [CI](../.github/workflows/ci.yml) on pull requests and `main` | Formatting, generated interfaces, LLVM and Wasm-GC tests and builds, [MoonBit coverage](#moonbit-coverage), tools, Chrome dashboard recovery and interface regressions |
 | [ARM64 system](../.github/workflows/guest.yml) on code pull requests | Boot the native device and check LAN recovery. Add suites for affected targets. |
-| ARM64 system on code pushes to `main` | Complete matrix with 30-second trials, both EFI loaders, BPI-R3, Rescue and lab comparisons |
+| ARM64 system on code pushes to `main` | Complete device regression with 30-second trials, both EFI loaders, BPI-R3, Rescue and isolated lab fault tests |
 
 The [rules for main](https://github.com/openlepus/openlepus/rules/29601417) require **dashboard** and **PR checks**. CI compares the test merge with its base to select the ARM64 workflows. Changes confined to Markdown and `docs/` skip the system tests. **PR checks** verifies that selection succeeded and that the dashboard and every selected workflow passed. An unexpected skip, cancellation or failure blocks merging.
 
@@ -122,14 +122,15 @@ The preparation job restores or builds the kernel, shared programs and pages onc
 | `smoke` | Check the [standalone image](../tests/e2e/embedded-lan.test.mjs), hard links, DHCP, DNS, HTTPS and WAN retry. Verify [lease and settings recovery](../tests/e2e/lan-reboot.test.mjs) through a reboot during a trial. The full matrix covers these in `native`. |
 | `network` | Guest restarts, wired and radio management, network trials and [startup measurements](testing.md#router-startup) |
 | `bpi-r3` | Boot a microSD image and verify offline management, wired services and [watchdog recovery](testing.md#bpi-r3-watchdog-recovery) in the [MT7986 system emulator](testing.md#install-the-bpi-r3-emulator) |
-| `native` | Boot the standalone wired image without dnsmasq. Exercise both OpenLepus services together in the LAN lab, including address reservations, trial rollback and recovery. |
-| `services`, `reference-dhcp`, `reference-dns` | Run the [isolated comparisons](testing.md#compare-lan-roles) with combined or split dnsmasq, then with one OpenLepus worker at a time. Each guest starts fresh. |
-| `layouts`, `supervision` | Build the [Linux launch controls](testing.md#compare-linux-service-layouts) and compare process isolation, trial rollback and native WAN lease recovery with combined dnsmasq |
+| `native` | Boot the standalone image without dnsmasq. Exercise LAN scopes, DHCP delivery, DNS transport and local names, WAN renewal and interrupted trials. |
+| `services` | Check native lease recovery, reservations, activity and events. Observe [real multi-call workers](../tests/service-layouts/README.md#real-provider-check) across independent restarts. Run the Linux portability probe. |
 | `efi` | Pre-boot HTTP and DNS, offline first setup, signed updates, recovery slot R and [installed command profiles](../.github/ci/installed.sh) |
 | `boot` | Direct EFI startup and media selection, pre-boot diagnostics, signed updates, rollback and reset |
 | `media` | Offline installation and repair on disposable disks |
 | `install` | Chrome installation and repair, padded updates and memory bounds |
 | `rescue` | Standalone diagnostics, stream capacity and heartbeat recovery |
+
+Both LAN suites run OpenLepus DHCP and DNS together. Use the [provider comparisons](testing.md#compare-lan-roles) and [six launch controls](../tests/service-layouts/README.md#reproduce) locally to investigate a specific difference. Routine and clean builds omit those sweeps. The general routing lab still uses combined dnsmasq, and the direct EFI lab still checks radio isolation and reset. Neither fixture supplies a fallback on the device.
 
 The kernel cache contains only the ARM64 image, archiver and configuration. Its key includes the toolchain packages, Linux recipe and virtual board configuration. The userspace key covers the application and library sources, assets, initramfs list, SDK setup, compiler driver, cross-build recipe and toolchain. Each runner checks its toolchain after installing dependencies and can rebuild from source on a cache miss.
 
