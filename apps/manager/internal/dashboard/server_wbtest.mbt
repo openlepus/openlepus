@@ -83,7 +83,19 @@ async test "local HTTP serves the client and never substitutes a sample after a 
         let (res, body) = @http.get(url + path)
         assert_eq(res.code, 200)
         assert_eq(res.headers.get("Content-Type"), Some(mime))
+        assert_eq(res.headers.get("Cache-Control"), Some("no-cache"))
         assert_eq(body.binary(), content)
+      }
+      // The Linux parser includes the query in the request path.
+      for path in ["/mark.webp", "/transfer.js"] {
+        for suffix in ["?v=1", "/missing"] {
+          let (res, _) = @http.get(url + path + suffix)
+          assert_eq(res.code, 404)
+          assert_eq(res.headers.get("Cache-Control"), Some("no-store"))
+        }
+        let (res, _) = @http.post_text(url + path, "")
+        assert_eq(res.code, 405)
+        assert_eq(res.headers.get("Allow"), Some("GET"))
       }
       let (missing, _) = @http.get(url + "/missing")
       assert_eq(missing.code, 404)

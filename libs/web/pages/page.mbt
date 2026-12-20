@@ -62,7 +62,7 @@ fn icon_button(
 ///|
 fn brand() -> Html {
   div("brand", [
-    Void(Img, [Src("/mark.webp"), Alt(""), Width("36"), Height("36")]),
+    Void(Img, [Src(@assets.MARK_PATH), Alt(""), Width("36"), Height("36")]),
     Text("OpenLepus OS"),
   ])
 }
@@ -126,7 +126,7 @@ fn device_card(lang : @ui.Locale) -> Html {
   card("device", lang.text(Device), "server", [
     el(Div, attrs=[Class("product"), AriaHidden(true)], [
       Void(Img, [Class("gateway"), Src("/gateway.webp"), Alt("")]),
-      Void(Img, [Class("emblem"), Src("/mark.webp"), Alt("")]),
+      Void(Img, [Class("emblem"), Src(@assets.MARK_PATH), Alt("")]),
     ]),
     el(Dl, [
       el(Dt, [Text(lang.text(Hostname))]),
@@ -265,7 +265,7 @@ fn Dashboard::view(self : Dashboard) -> Html {
           },
         ),
       ]),
-      Void(Link, [Rel("icon"), Href("/mark.webp"), Type("image/webp")]),
+      Void(Link, [Rel("icon"), Href(@assets.MARK_PATH), Type(@assets.WEBP)]),
       Void(Link, [Rel("stylesheet"), Href("/style.css")]),
       el(Script, attrs=[Type("module"), Src("/bridge.js")], []),
     ]),

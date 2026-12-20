@@ -81,17 +81,17 @@ async fn run_with(
   css~ : Bytes,
 ) -> Unit {
   let number = port(@env.get_env_var("OPENLEPUS_PORT").unwrap_or("8787"))
-  let root = if guest { "/www/" } else { "apps/dashboard/public/" }
+  let root = if guest { "/www" } else { "apps/dashboard/public" }
   let wasm = if guest { "/www/web.wasm" } else { @artifacts.dashboard_wasm() }
   let assets : Assets = {
     html,
     html_en,
-    transfer: @fs.read_binary(root + "transfer.js"),
-    loader: @fs.read_binary(root + "bridge.js"),
+    transfer: @fs.read_binary(root + @assets.TRANSFER_PATH),
+    loader: @fs.read_binary(root + "/bridge.js"),
     css,
-    gateway: @fs.read_binary(root + "gateway.webp"),
-    mark: @fs.read_binary(root + "mark.webp"),
-    icons: @fs.read_binary(root + "icons.svg"),
+    gateway: @fs.read_binary(root + "/gateway.webp"),
+    mark: @fs.read_binary(root + @assets.MARK_PATH),
+    icons: @fs.read_binary(root + "/icons.svg"),
     wasm: @fs.read_binary(wasm),
   }
   let server = listen(
@@ -264,13 +264,11 @@ async fn serve(
           })
           conn.write(if lang == En { assets.html_en } else { assets.html })
         }
-        "/transfer.js" =>
-          asset(conn, "text/javascript; charset=utf-8", assets.transfer)
-        "/bridge.js" =>
-          asset(conn, "text/javascript; charset=utf-8", assets.loader)
+        @assets.TRANSFER_PATH => asset(conn, script_type, assets.transfer)
+        "/bridge.js" => asset(conn, script_type, assets.loader)
         "/style.css" => asset(conn, "text/css; charset=utf-8", assets.css)
-        "/gateway.webp" => asset(conn, "image/webp", assets.gateway)
-        "/mark.webp" => asset(conn, "image/webp", assets.mark)
+        "/gateway.webp" => asset(conn, @assets.WEBP, assets.gateway)
+        @assets.MARK_PATH => asset(conn, @assets.WEBP, assets.mark)
         "/icons.svg" => asset(conn, "image/svg+xml", assets.icons)
         "/web.wasm" => asset(conn, "application/wasm", assets.wasm)
         _ => reply(req, conn, 404, NotFound)
@@ -278,6 +276,9 @@ async fn serve(
     })
   })
 }
+
+///|
+let script_type : String = @assets.JAVASCRIPT + "; charset=utf-8"
 
 ///|
 async fn asset(

@@ -1,5 +1,6 @@
 import {
   "openlepus/manager/internal/artifacts",
+  "openlepus/web/assets",
   "openlepus/web/pages",
   "openlepus/model/rescue",
   "moonbitlang/core/debug",

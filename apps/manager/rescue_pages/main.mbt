@@ -15,7 +15,22 @@ async fn main {
     fail("no block I/O for recovery")
   }
   println("let platform : @rescue.Platform = \{@debug.to_string(platform)}")
-  let diagnostics = @fs.read_binary("apps/dashboard/public/diagnostics.js")
+  // Emit fixed byte strings so both firmware targets can compare the
+  // parser's borrowed path and reply without encoding text at runtime.
+  println("const MARK_PATH : Bytes = \{@utf8.encode(@assets.MARK_PATH)}")
+  println(
+    "const TRANSFER_PATH : Bytes = \{@utf8.encode(@assets.TRANSFER_PATH)}",
+  )
+  let mark_header = @utf8.encode(
+    "HTTP/1.0 200 OK\r\nContent-Type: \{@assets.WEBP}\r\nConnection: close\r\n\r\n",
+  )
+  let script_header = @utf8.encode(
+    "HTTP/1.0 200 OK\r\nContent-Type: \{@assets.JAVASCRIPT}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+  )
+  println("const MARK_HEADER : Bytes = \{mark_header}")
+  println("const SCRIPT_HEADER : Bytes = \{script_header}")
+  let root = "apps/dashboard/public"
+  let diagnostics = @fs.read_binary(root + "/diagnostics.js")
   let observer = @fs.read_binary(
     @artifacts.path(
       "wasm-gc/release/build/openlepus/dashboard/diagnostics/diagnostics.wasm",
@@ -28,7 +43,7 @@ async fn main {
   println("let diagnostics : Bytes = \{diagnostics}")
   println("let observer : Bytes = \{observer}")
   if writable {
-    let bridge = @fs.read_binary("apps/dashboard/public/transfer.js")
+    let bridge = @fs.read_binary(root + @assets.TRANSFER_PATH)
     let wasm = @fs.read_binary(
       @artifacts.path(
         "wasm-gc/release/build/openlepus/dashboard/recovery/recovery.wasm",
@@ -40,7 +55,7 @@ async fn main {
     println("let bridge : Bytes = \{bridge}")
     println("let wasm : Bytes = \{wasm}")
   }
-  let logo = @fs.read_binary("apps/dashboard/public/mark.webp")
+  let logo = @fs.read_binary(root + @assets.MARK_PATH)
   guard logo.length() <= MAX_BODY_BYTES else { fail("logo too large") }
   println("let logo : Bytes = \{logo}")
   fn render(state : @rescue.Media) -> String raise {
