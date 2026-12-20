@@ -13,7 +13,6 @@ dir /run 0755 0 0
 dir /tmp 1777 0 0
 file /etc/passwd platform/linux/lab.passwd 0644 0 0
 file /etc/group platform/linux/lab.group 0644 0 0
-file /bin/busybox ${LAB_ROOT}/lab/bin/busybox 0755 0 0
 file /lib/ld-musl-aarch64.so.1 ${LAB_ROOT}/lab/lib/ld-musl-aarch64.so.1 0755 0 0
 slink /lib/libc.musl-aarch64.so.1 ld-musl-aarch64.so.1 0777 0 0
 file /sbin/nft ${LAB_ROOT}/lab/usr/sbin/nft 0755 0 0

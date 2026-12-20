@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import test from "node:test";
 import { buildPath } from "./artifacts.mjs";
+import { auditBusybox } from "./image-busybox-audit.mjs";
 import { client, openDhcp } from "./dhcp-client.mjs";
 import { leaseLookups } from "./dns-wire.mjs";
 import { loopbackPort } from "./loopback.mjs";
@@ -16,6 +17,7 @@ test("the standalone wired device serves DHCP, local names and HTTPS", {timeout:
   const input = await readFile(image);
   const files = execFileSync("cpio", ["-it", "--quiet"], {input, encoding:"utf8"}).trim().split("\n");
   assert.equal(new Set(files).size, files.length, "duplicate path in device image");
+  assert.deepEqual(auditBusybox(input), [], "standalone device BusyBox inventory");
   const links = ["sbin/lepus", "sbin/network", "sbin/manager", "sbin/httpd", "sbin/dhcpd", "sbin/dnsd", "sbin/ntpd"];
   for (const path of ["init", ...links]) {
     assert(files.includes(path), path);

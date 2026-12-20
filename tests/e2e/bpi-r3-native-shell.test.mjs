@@ -4,6 +4,7 @@ import {chmod, mkdtemp, open, readFile, rm, stat, symlink, mkdir, writeFile} fro
 import {gunzipSync, gzipSync} from "node:zlib";
 import test from "node:test";
 import {buildPath} from "./artifacts.mjs";
+import {auditBusybox} from "./image-busybox-audit.mjs";
 import {bootR3, checkHardwareLayout} from "./bpi-r3.mjs";
 import {loopbackPort} from "./loopback.mjs";
 import {expectWeb} from "./web-api.mjs";
@@ -11,6 +12,7 @@ import {expectWeb} from "./web-api.mjs";
 test("serial variants retain their own archive and disk", async () => {
   for (const variant of ["rescue", "native-shell"]) {
     const archive = await readFile(buildPath(`device-hardware-${variant}/boot.cpio`));
+    if (variant === "native-shell") assert.deepEqual(auditBusybox(archive), []);
     const disk = await open(buildPath(`bpi-r3/hardware-${variant}-disk/sd.img`), "r");
     try {
       const header = Buffer.alloc(64);
@@ -35,6 +37,7 @@ test("native UART login enters the shared ELF and requires fresh authentication 
   assert(!list.includes("bin/lepus-shell"));
   assert(!list.includes("bin/lepus-login"));
   assert(!list.includes("bin/login"));
+  assert(!list.includes("bin/busybox"));
   assert(list.includes("etc/lepus-serial-credential"));
   const links = ["bin/lsh", "bin/uptime", "bin/cat", "sbin/service"];
   for (const link of links) assert(list.includes(link), link);

@@ -659,6 +659,20 @@ fn worker_file(role : String) -> String {
 }
 
 ///|
+/// The retained legacy serial environment is the only device profile that
+/// still needs the BusyBox package. Lab and firmware reference images use
+/// their own complete package plan.
+fn device_packages(
+  lines : Array[String],
+  legacy_serial~ : Bool,
+) -> Array[String] {
+  lines.filter(line => {
+    !line.contains(" dnsmasq-") &&
+    (legacy_serial || !line.contains(" busybox-"))
+  })
+}
+
+///|
 fn device_name(
   hardware : Bool,
   serial_rescue : Bool,
@@ -740,11 +754,8 @@ fn device_pipeline(
   } else {
     device_name(hardware, serial_rescue, native_shell~)
   }
-  let unpack = packages(
-    build,
-    work,
-    manifest.filter(line => !line.contains(" dnsmasq-")),
-  )
+  let legacy_serial = serial_rescue && !native_shell
+  let unpack = packages(build, work, device_packages(manifest, legacy_serial~))
   let layout = if hardware {
     "board"
   } else if watchdog {
@@ -754,6 +765,9 @@ fn device_pipeline(
   }
   let manifests = ["network", "admin", layout, "wired-identity"]
   let rescue = if serial_rescue {
+    if legacy_serial {
+      manifests.push("busybox-reference")
+    }
     manifests.push(if native_shell { "serial-native" } else { "serial-rescue" })
     task("Create serial rescue identity", () => {
       serial_identity(work, wired, native_shell~)
@@ -822,7 +836,9 @@ fn lab_pipeline(
   // includes credentials. Only the disposable wired boot appends them.
   let peers = work + "/lab.list"
   let list_peers = task("List peer files", () => {
-    listing(peers, pages + "/initramfs.list", ["network", "reference", "lab"])
+    listing(peers, pages + "/initramfs.list", [
+      "network", "busybox-reference", "reference", "lab",
+    ])
   })
   let peer_image = (list_peers & unpack) +
     archive(build, work, peers, work + "/lab.cpio")
@@ -837,7 +853,7 @@ fn lab_pipeline(
   let wired_files = wired_card +
     task("List wired files", () => {
       listing(wired + "/list", pages + "/shared.list", [
-        "network", "reference", "admin", "wired-fixture",
+        "network", "busybox-reference", "reference", "admin", "wired-fixture",
       ])
     })
   let wired_router = (unpack & wired_files) +
@@ -898,7 +914,7 @@ fn update_files(
     listing(
       work + "/list",
       build + "/pages/initramfs.list",
-      ["network", "reference", "lab", "admin", "radio"],
+      ["network", "busybox-reference", "reference", "lab", "admin", "radio"],
       extra=extra + "\n",
     )
   }
@@ -1902,7 +1918,7 @@ async test "one verified batch precedes ordered lab extraction" {
 ///|
 async test "device builds one private archive without the reference daemon" {
   let (plan, outputs) = device_pipeline("build", "stage", [
-    "digest  a.apk", "digest  dnsmasq-1.apk",
+    "digest  a.apk", "digest  dnsmasq-1.apk", "digest  busybox-1.apk",
   ])
   assert_eq(outputs, ["device"])
   let view = plan.inspect()
@@ -1910,6 +1926,24 @@ async test "device builds one private archive without the reference daemon" {
   assert_true(image.requires(view.find("Create wired identity")[0]))
   assert_true(image.requires(view.find("Unpack a.apk")[0]))
   assert_true(view.find("Unpack dnsmasq-1.apk").is_empty())
+  assert_true(view.find("Unpack busybox-1.apk").is_empty())
+  let (legacy, _) = device_pipeline(
+    "build",
+    "stage",
+    ["digest  a.apk", "digest  busybox-1.apk"],
+    hardware=true,
+    serial_rescue=true,
+  )
+  assert_eq(legacy.inspect().find("Unpack busybox-1.apk").length(), 1)
+  let (native, _) = device_pipeline(
+    "build",
+    "stage",
+    ["digest  a.apk", "digest  busybox-1.apk"],
+    hardware=true,
+    serial_rescue=true,
+    native_shell=true,
+  )
+  assert_true(native.inspect().find("Unpack busybox-1.apk").is_empty())
 }
 
 ///|

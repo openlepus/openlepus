@@ -111,11 +111,12 @@ The card sets U-Boot's GMAC environment from the same private address file as
 the device tree. Check all eight addresses after a cold boot on the board.
 Emulator results alone cannot establish the physical U-Boot handoff.
 
-The development UART image exposes common BusyBox commands directly on PATH,
-including `uname`, `cat`, `free`, `top`, `pstree` and `hexdump`.
-Use `ldd /bin/busybox` to inspect dynamic dependencies. Static programs such
-as `/sbin/lepus` are reported as invalid dynamic programs by the musl loader.
-The regular image retains a log-only UART.
+The opt-in native maintenance image enters `/bin/lsh` after authentication and
+provides the installed OpenLepus commands as hard links. It does not include
+BusyBox. The regular image has a log-only UART and also omits BusyBox. The
+frozen legacy serial-rescue image retains BusyBox, its applet links and `ldd`
+until the replacement's independent recovery criteria are met. The installed
+firmware reference path is a separate migration and still includes BusyBox.
 
 ## Executable paths
 
