@@ -78,10 +78,14 @@ fn fetch(
   } else {
     [efi, cache]
   }
+  let verify = if standalone {
+    "Verify standalone sources"
+  } else {
+    "Verify EFI sources"
+  }
   @sh.seq([
     sh["Create cache directories"] <+ "mkdir -p -- \{dirs}",
-    sh["Verify firmware sources"] <+
-      "moon run tools/build.mbtx -- fetch \{args}",
+    sh[verify] <+ "moon run tools/build.mbtx -- fetch \{args}",
   ])
 }
 
