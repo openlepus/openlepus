@@ -107,6 +107,44 @@ test "only the current controller can authorize a change or an unexpired trial" 
     storage: Some({ wired: Ready, wireless: Ready, }),
   }
   assert_eq(actions(installed, 40UL).restart, installed.boot_session)
+  let absent : @model.RadioObservation = {
+    source: Inventory,
+    state: Absent,
+    at: 39UL,
+    stations_known: false,
+  }
+  let evidence : @model.NetworkEvidence = {
+    sampled_at: 40UL,
+    radio: Some(absent),
+    gateway_ping: None,
+    internet: Unverified,
+    wired_dhcp_epoch: None,
+  }
+  let no_radio = { ..installed, wireless: None, evidence: Some(evidence), }
+  assert_true(actions(no_radio, 40UL).install)
+  assert_false(actions(no_radio, 45UL).install)
+  assert_false(actions({ ..no_radio, evidence: None, }, 40UL).install)
+  assert_false(
+    actions({ ..no_radio, wireless_request: Some(Apply), }, 40UL).install,
+  )
+  assert_false(actions({ ..no_radio, controller: Some(Stale), }, 40UL).install)
+  for
+    observation in [
+      { ..absent, state: Unknown, },
+      { ..absent, source: AccessPoint, },
+      { ..absent, stations_known: true, },
+      { ..absent, at: 41UL, },
+    ] {
+    assert_false(
+      actions(
+        {
+          ..no_radio,
+          evidence: Some({ ..evidence, radio: Some(observation), }),
+        },
+        40UL,
+      ).install,
+    )
+  }
   for
     blocked in [
       { ..installed, slot: None, },

@@ -56,6 +56,8 @@ pub async fn storage_allows(@model.NetworkKind?) -> Bool
 
 pub async fn trial_boot() -> Bool
 
+pub async fn update_radio_ready() -> Bool
+
 pub async fn watch(() -> Unit, ready? : () -> Unit) -> Unit
 
 pub async fn watch_wired_leases((WiredLeases?) -> Unit) -> Unit
