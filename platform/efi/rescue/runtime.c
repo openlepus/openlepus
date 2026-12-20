@@ -5,7 +5,9 @@
 #include <efi.h>
 #define HEAP_LIMIT (64 * 1024)
 static EFI_SYSTEM_TABLE *st;
+static EFI_HANDLE image_handle;
 EFI_BOOT_SERVICES *boot_services(void) { return st->BootServices; }
+EFI_HANDLE application_handle(void) { return image_handle; }
 // The pinned LLVM backend's main initializes managed values and the
 // layout table. Each firmware library exports its own explicit entry.
 extern int main(int, char **);
@@ -81,6 +83,19 @@ int printf(const char *f, ...) {
 }
 EFI_STATUS efi_main(EFI_HANDLE h, EFI_SYSTEM_TABLE *t) {
   st = t;
+  image_handle = h;
+#ifdef OPENLEPUS_EARLY_EFI
+  // A firmware-provided application can run before the boot manager connects
+  // the network and block controllers. Let their firmware drivers bind first.
+  EFI_HANDLE *handles = NULL;
+  UINTN count = 0;
+  if (t->BootServices->LocateHandleBuffer(AllHandles, NULL, NULL, &count,
+                                          &handles))
+    moonbit_panic();
+  for (UINTN i = 0; i < count; ++i)
+    t->BootServices->ConnectController(handles[i], NULL, NULL, TRUE);
+  t->BootServices->FreePool(handles);
+#endif
 #ifdef OPENLEPUS_RESCUE
   extern void network_init(EFI_SYSTEM_TABLE *);
   network_init(t);
