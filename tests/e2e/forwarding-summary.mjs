@@ -15,7 +15,7 @@ export function forwardingSummary(path, rows, profile = path) {
   const lines = [
     `### Wired forwarding in ms · ${profile}`,
     "",
-    `Cold starts (n=${groups[0].length}) use QEMU launch. Warm starts (n=${groups[1].length}) use the reboot command.`,
+    `Cold starts (n=${groups[0].length}) use QEMU launch. Warm starts (n=${groups[1].length}) start when a software restart is requested.`,
     "The fixed-address client checks a translated round trip every 50 ms. Δ starts at the latest listed prerequisite. A dash indicates missing or out-of-order evidence.",
   ];
   if (groups.some(group => group.length > 1)) {

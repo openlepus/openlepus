@@ -8,6 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { gunzipSync } from "node:zlib";
 import { deviceData, region, seedData, seedSettings, systemSlots } from "./firmware-disk.mjs";
+import { auditBusybox } from "./image-busybox-audit.mjs";
 import { upstreamDhcp } from "./dhcp-upstream.mjs";
 import { loopbackPort } from "./loopback.mjs";
 import { recover, retryInstall, watchWrites } from "./recovery.mjs";
@@ -19,7 +20,7 @@ import { traceSteps } from "./trace-steps.mjs";
 
 assert(firmware, "Set OPENLEPUS_EFI to external ARM64 UEFI firmware");
 
-if (process.env.OPENLEPUS_INSTALLED_NATIVE === "1" && !process.env.OPENLEPUS_INSTALLED_UPGRADE) {
+if (process.env.OPENLEPUS_INSTALLED_NATIVE !== "0" && !process.env.OPENLEPUS_INSTALLED_UPGRADE) {
   test((direct ? "U-Boot" : "EFI") + " installed virtual board identifies ports with a third NIC", async t => {
     const dir = await mkdtemp("/tmp/openlepus-installed-ports-");
     t.after(() => rm(dir, {recursive:true, force:true}));
@@ -57,9 +58,13 @@ if (process.env.OPENLEPUS_INSTALLED_NATIVE === "1" && !process.env.OPENLEPUS_INS
   test((direct ? "U-Boot" : "EFI") + " installed system archive uses named hard links", async t => {
     const slot = await readFile(images + "/factory.olst");
     const archive = gunzipSync(slot.subarray(768 + Math.ceil(slot.readUInt32LE(260)/512)*512));
+    assert.deepEqual(auditBusybox(archive), [], "installed system must not depend on BusyBox");
     const entries = execFileSync("cpio", ["-it", "--quiet"], {input:archive, encoding:"utf8"}).split("\n");
     for (const path of ["bin/busybox", "bin/lsh", "bin/sh", "lab", "router", "network"]) {
       assert(!entries.includes(path), path);
+    }
+    for (const path of ["usr/bin/openssl", "usr/lib/libcrypto.so.3", "usr/lib/libssl.so.3"]) {
+      assert.equal(entries.includes(path), !direct, path);
     }
     const links = ["sbin/lepus", "sbin/network", "sbin/manager", "sbin/httpd", "sbin/dhcpd", "sbin/dnsd", "sbin/ntpd"];
     const dir = await mkdtemp("/tmp/openlepus-installed-archive-");
@@ -511,7 +516,7 @@ if (!browserInstall && process.env.OPENLEPUS_RECOVERY) for (const action of reco
       } else {
         await router.expect(/selected slot R/);
         await router.expect(/routing ready/);
-        if (process.env.OPENLEPUS_INSTALLED_NATIVE === "1") {
+        if (process.env.OPENLEPUS_INSTALLED_NATIVE !== "0") {
           const upstream = boot(t,dir,"upstream",[["wan","01:02"]]);
           await upstream.expect(/upstream ready/);
           const port = await loopbackPort();
@@ -545,12 +550,12 @@ if (!browserInstall && process.env.OPENLEPUS_RECOVERY) for (const action of reco
     await client.expect(/probe source=192/);
     const page = await admin(t,port,{
       observePage:trace.observePage,
-      ...(process.env.OPENLEPUS_INSTALLED_NATIVE === "1" ? {services:wiredServices} : {}),
+      ...(process.env.OPENLEPUS_INSTALLED_NATIVE !== "0" ? {services:wiredServices} : {}),
     });
     if (action==="repair") {
       await updateSystem(t, page, router, client, image, {mark, repair:true});
     } else {
-      if (process.env.OPENLEPUS_INSTALLED_NATIVE !== "1") {
+      if (process.env.OPENLEPUS_INSTALLED_NATIVE === "0") {
         await page.locator("#wifi-name").filter({hasText:"Before-Reset"}).waitFor();
       }
       assert.equal(await page.locator("#set-last").inputValue(),"10.42.0.149");
@@ -560,7 +565,7 @@ if (!browserInstall && process.env.OPENLEPUS_RECOVERY) for (const action of reco
       await page.locator("#update-result").filter({hasText:"请输入 RESET"}).waitFor();
       await page.locator("#reset-text").fill("RESET");
       mark("reset-click");
-      const stale = process.env.OPENLEPUS_INSTALLED_NATIVE === "1" ?
+      const stale = process.env.OPENLEPUS_INSTALLED_NATIVE !== "0" ?
         page.locator('#status[data-state="stale"]').waitFor() : null;
       await page.locator("#do-reset").click();
       await router.expect(confirmed);
@@ -572,7 +577,7 @@ if (!browserInstall && process.env.OPENLEPUS_RECOVERY) for (const action of reco
         await page.locator('#status[data-state="fresh"]').waitFor({timeout:60000});
         await page.waitForFunction(() => document.getElementById("set-last").value === "10.42.0.150");
       }
-      if (process.env.OPENLEPUS_INSTALLED_NATIVE !== "1") {
+      if (process.env.OPENLEPUS_INSTALLED_NATIVE === "0") {
         await page.locator("#wifi-name").filter({hasText:"OpenLepus-Lab"}).waitFor();
       }
       assert.equal(await page.locator("#set-last").inputValue(),"10.42.0.150");

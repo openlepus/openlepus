@@ -900,6 +900,7 @@ fn update_files(
   work : String,
   version : String,
   kernel : String,
+  direct : Bool,
 ) -> async () -> Unit {
   () => {
     let input = @fs.open(kernel, mode=ReadOnly)
@@ -908,16 +909,19 @@ fn update_files(
       fail("Rebuild Linux with CONFIG_EFI=y")
     }
     @fs.write_text(work + "/version", version + "\n")
-    let extra =
-      #|file /etc/release ${WORK_DIR}/version 0444 0 0
+    let release = "file /etc/release ${WORK_DIR}/version 0444 0 0\n"
+    // The EFI OLST updater still verifies using OpenSSL. Direct OLUP updates
+    // use the linked verifier and must not carry this unused executable.
+    let efi_verifier =
       #|file /usr/bin/openssl ${LAB_ROOT}/lab/usr/bin/openssl 0755 0 0
       #|file /usr/lib/libcrypto.so.3 ${LAB_ROOT}/lab/usr/lib/libcrypto.so.3 0755 0 0
       #|file /usr/lib/libssl.so.3 ${LAB_ROOT}/lab/usr/lib/libssl.so.3 0755 0 0
+    let verifier = if direct { "" } else { efi_verifier }
     listing(
       work + "/list",
       build + "/pages/board.list",
       ["network", "admin", "installed"],
-      extra=extra + "\n",
+      extra=release + verifier + "\n",
     )
   }
 }
@@ -936,7 +940,7 @@ fn update_pipeline(
   let cpio = work + "/router.cpio"
   let gz = cpio + ".gz"
   let steps = [
-    task("Prepare system update", update_files(build, work, version, kernel)),
+    task("Prepare system update", update_files(build, work, version, kernel, direct)),
     archive(build, work, work + "/list", cpio, lab=build),
     sh["Compress router archive"] <+ "gzip -n -1 -- \{cpio}",
     sh["Align archive to sectors"] <+ "truncate -s %512 -- \{gz}",

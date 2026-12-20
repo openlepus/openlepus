@@ -107,12 +107,13 @@ export function boot(t, dir, role, links, port, {rescuePort, failWriteSector, ra
   else args.push("-kernel", buildPath("kernel/out/arch/arm64/boot/Image"), "-initrd", role === "router" ? buildPath("admin/router.cpio") : buildPath("lab.cpio"),
     "-append", "console=ttyAMA0 earlycon=pl011,0x09000000 rdinit=/init OPENLEPUS_STATION=verify OPENLEPUS_ROLE=" + role +
       (forwarding && role !== "router" ? " OPENLEPUS_FORWARDING=1" : "") +
+      (forwarding && role === "client" && port !== undefined ? " OPENLEPUS_FORWARDING_RELAY=1" : "") +
       (uplink && role !== "router" ? " OPENLEPUS_UPLINK=verify" : "") +
       (uplink && role === "upstream" && ["dns", "native"].includes(profile) ?
         " OPENLEPUS_WAN_ALTERNATE=verify" : "") +
       (quick && role === "router" ? " OPENLEPUS_TRIAL=quick" : "") +
       (radios === undefined ? "" : " mac80211_hwsim.radios=" + radios));
-  if (firmware && process.env.OPENLEPUS_INSTALLED_NATIVE === "1" &&
+  if (firmware && process.env.OPENLEPUS_INSTALLED_NATIVE !== "0" &&
       process.env.OPENLEPUS_INSTALLED_UPGRADE !== "1" && role === "client") {
     args[args.indexOf("-append") + 1] += " OPENLEPUS_ORIGIN=verify";
   }
@@ -362,7 +363,7 @@ const allServices = [...radioServices, ...wiredServices].sort();
 
 export async function connectLab(t, dir, router, observePage) {
   await router.expect(/routing ready/);
-  const installedNative = firmware && process.env.OPENLEPUS_INSTALLED_NATIVE === "1" &&
+  const installedNative = firmware && process.env.OPENLEPUS_INSTALLED_NATIVE !== "0" &&
     process.env.OPENLEPUS_INSTALLED_UPGRADE !== "1";
   const windows = await router.expect(installedNative ? /^trial windows wired=(\d+)$/ : /^trial windows wired=(\d+) wireless=(\d+)$/);
   assert.deepEqual(windows.slice(1).map(Number), installedNative ? [30] : quick ? [15, 6] : [30, 30]);

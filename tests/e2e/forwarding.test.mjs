@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { appendFile, mkdtemp, rm } from "node:fs/promises";
 import test from "node:test";
-import { boot, direct, efiFirmware, routerCpus } from "./router-lab.mjs";
+import { admin, boot, direct, efiFirmware, routerCpus, wiredServices } from "./router-lab.mjs";
+import { loopbackPort } from "./loopback.mjs";
 import { ForwardingTrace, stages } from "./forwarding-trace.mjs";
 import { forwardingSummary } from "./forwarding-summary.mjs";
 import { manifest, snapshot } from "../service-layouts/roles.mjs";
@@ -16,10 +17,15 @@ const profile = [path, layout, routerCpus + " vCPU", emulator].filter(Boolean).j
 async function measure(t, dir, rows) {
   const forwarding = new ForwardingTrace();
   const upstream = boot(t, dir, "upstream", [["wan","01:02"]], undefined, {forwarding});
-  const client = boot(t, dir, "client", [["lan","02:02"]], undefined, {forwarding});
+  const managed = (direct || efiFirmware) && process.env.OPENLEPUS_INSTALLED_NATIVE !== "0";
+  const port = managed ? await loopbackPort() : undefined;
+  const client = boot(t, dir, "client", [["lan","02:02"]], port, {forwarding});
   await Promise.all([
     upstream.expect(/^forwarding upstream ready$/),
-    client.expect([/^forwarding client ready$/, /^forwarding down 1$/]),
+    client.expect([
+      /^forwarding client ready$/, /^forwarding down 1$/,
+      ...(managed ? [/^relay ready$/] : []),
+    ]),
   ]);
   const wired = layout ? {layout, wan:"eth1", lan:"eth0"} : undefined;
   const router = boot(t, dir, "router", [["wan","01:01"],["lan","02:01"]], undefined, {forwarding, wired});
@@ -59,7 +65,17 @@ async function measure(t, dir, rows) {
     }
   }
   await sample();
-  router.send("reboot");
+  if (managed) {
+    // The production UART is log-only. The existing forwarding client also
+    // relays the authenticated Web request over a restricted host link.
+    const page = await admin(t, port, {router, services:wiredServices});
+    await page.locator("#update-toggle").click();
+    await page.locator("#show-restart:enabled").click();
+    router.beginReboot();
+    await page.locator("#do-restart").click();
+  } else {
+    router.send("reboot");
+  }
   await sample();
 }
 
