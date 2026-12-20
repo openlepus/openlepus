@@ -21,7 +21,6 @@ jobs:
     timeout-minutes: 5
     outputs:
       system: ${{ steps.select.outputs.system }}
-      hashes: ${{ steps.select.outputs.hashes }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -33,28 +32,18 @@ jobs:
           # Compare the test merge with its base, including both sides of renames.
           git diff --no-renames --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/paths"
           system=false
-          hashes=false
           while IFS= read -r -d '' path; do
             case "$path" in
               docs/*|*.md) ;;
               *) system=true ;;
             esac
-            case "$path" in
-              .github/workflows/sha256.yml|platform/uboot/sha256.patch|tests/sha256/*|tools/uboot.args|tools/firmware.mbtx|tools/uboot.sha256)
-                hashes=true ;;
-            esac
           done < "$RUNNER_TEMP/paths"
-          printf 'system=%s\nhashes=%s\n' "$system" "$hashes" >> "$GITHUB_OUTPUT"
+          printf 'system=%s\n' "$system" >> "$GITHUB_OUTPUT"
 
   system:
     needs: changes
     if: needs.changes.outputs.system == 'true'
     uses: ./.github/workflows/guest.yml
-
-  hashes:
-    needs: changes
-    if: needs.changes.outputs.hashes == 'true'
-    uses: ./.github/workflows/sha256.yml
 
   dashboard:
     # Exercise a relocated host build in the existing tests.
@@ -151,7 +140,7 @@ jobs:
   checks:
     # Reserve the required check name for PRs, even on manual runs of the same commit.
     name: ${{ github.event_name == 'pull_request' && 'PR' || github.event_name }} checks
-    needs: [changes, dashboard, system, hashes]
+    needs: [changes, dashboard, system]
     if: always() && github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -161,9 +150,7 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           DASHBOARD: ${{ needs.dashboard.result }}
           SYSTEM: ${{ needs.changes.outputs.system }}:${{ needs.system.result }}
-          HASHES: ${{ needs.changes.outputs.hashes }}:${{ needs.hashes.result }}
         run: |
-          echo "Selection=$CHANGES dashboard=$DASHBOARD system=$SYSTEM hashes=$HASHES"
+          echo "Selection=$CHANGES dashboard=$DASHBOARD system=$SYSTEM"
           [[ "$CHANGES" == success && "$DASHBOARD" == success ]]
           [[ "$SYSTEM" == true:success || "$SYSTEM" == false:skipped ]]
-          [[ "$HASHES" == true:success || "$HASHES" == false:skipped ]]

@@ -43,7 +43,7 @@ Before `booti`, the [U-Boot sequence](../platform/uboot/ab.env) verifies SHA-256
 
 The [pinned U-Boot](../tools/uboot.sha256) enables ARMv8 crypto but routes `hash -v` through Mbed TLS. Its compact C loop bypasses the existing ARMv8 transform. The [direct and recovery builds](../tools/firmware.mbtx) use a [block adapter](../platform/uboot/sha256.patch) to select the transform when the CPU advertises SHA2. Other CPUs use the unrolled C loop. Mbed TLS keeps the byte count, handles partial blocks and finalizes the digest in both cases.
 
-Use the [forwarding test](testing.md#first-forwarded-round-trip) for end-to-end timing. Add the two read-to-verified intervals **within each boot** before computing percentiles. The [ARM64 boot hashes workflow](../.github/workflows/sha256.yml) isolates computation by running each [test binary](../tests/sha256/measure.c) natively and under QEMU user mode on the same ARM64 runner. It checks synthetic inputs against OpenSSL outside the timed region. This comparison excludes storage and firmware startup. The emulation ratio depends on the host, emulator and implementation. Measure a physical board separately.
+Use the [forwarding test](testing.md#first-forwarded-round-trip) for end-to-end timing. Add the two read-to-verified intervals **within each boot** before computing percentiles. The [fallback tests](../tests/e2e/fallback.test.mjs) compare firmware-reported digests with an independent client after damaging disposable media. Do not link U-Boot's GPL-only objects into an Apache-licensed host test or its runtime. The former native hash microbenchmark is retired; its timings are not interchangeable with whole-boot observations. Measure a physical board separately.
 
 ## Diagnose a router and regain access
 
@@ -63,7 +63,7 @@ The [EFI loader](#efi-recovery) uses Linux recovery slot R. The fixed pre-boot W
 
 ## Reproduce the tests
 
-Build the [guests and lab](testing.md#build-the-guests) first. Use the [system workflow](../.github/workflows/guest.yml) for the Ubuntu dependency list. U-Boot and the [boot hash comparison](../.github/workflows/sha256.yml) share the [Clang and LLVM build settings](../tools/uboot.args). Clang uses its integrated assembler and LLD links the firmware. The [linker script patch](../platform/uboot/llvm.patch) keeps BSS clear of the relocated U-Boot code.
+Build the [guests and lab](testing.md#build-the-guests) first. Use the [system workflow](../.github/workflows/guest.yml) for the Ubuntu dependency list and the firmware's [Clang and LLVM build settings](../tools/uboot.args). Clang uses its integrated assembler and LLD links the firmware. The [linker script patch](../platform/uboot/llvm.patch) keeps BSS clear of the relocated U-Boot code.
 
 U-Boot's own build uses Python 3 and its development headers. Firmware also needs SWIG, GnuTLS development files, unzip, device tree tools, mtools, sfdisk and EDK II for ARM64. Run the sections in order from the same shell. The commands keep firmware selection local to each test.
 

@@ -95,7 +95,6 @@ Start with formatting, checks and tests for the affected packages. Inspect gener
 | --- | --- |
 | [CI](../.github/workflows/ci.yml) on pull requests and `main` | Formatting, generated interfaces, LLVM and Wasm-GC tests and builds, [MoonBit coverage](#moonbit-coverage), tools, Chrome dashboard recovery and interface regressions |
 | [ARM64 system](../.github/workflows/guest.yml) on code pull requests | Quick guest and routing trials, firmware, installation, recovery and Rescue checks |
-| [ARM64 boot hashes](../.github/workflows/sha256.yml) on changes to the hash workflow, patch, benchmarks, Rescue build script or U-Boot pin | Native and emulated SHA-256 comparisons |
 | ARM64 system on code pushes to `main` | Normal 30-second guest trials, firmware and recovery checks |
 
 The [rules for main](https://github.com/openlepus/openlepus/rules/29601417) require **dashboard** and **PR checks**. CI compares the test merge with its base to select the ARM64 workflows. Changes confined to Markdown and `docs/` skip the system tests. **PR checks** verifies that selection succeeded and that the dashboard and every selected workflow passed. An unexpected skip, cancellation or failure blocks merging.
@@ -227,7 +226,7 @@ A preview shows groups and hides interpolated arguments. The graph shows the dep
 
 Build and firmware plans default to `JOBS` or four workers. Image plans default to four workers and the other plans to two. Subprocesses may run their own workers. The build tool verifies cached bytes and stages each download beside its destination. Downloads can overlap. Extraction into a shared directory follows manifest order. Keep private images, setup cards and keys together until the whole build can be published. Give concurrent builds separate output directories so that only one process publishes a given set of images.
 
-Use strings and arrays for interpolated arguments and keep secrets out of stage labels. Use [Core process commands](https://github.com/moonbitlang/core/blob/main/async/MIGRATION.md#shell) for binary I/O and explicit child lifetimes. The generated QEMU launcher sets the emulator's private library path and uses `exec` to preserve the process ID. The native ARM64 hash job reads the [same Make arguments](../tools/uboot.args) as the firmware builder and verifies its disposable download without installing the x86-64 SDK.
+Use strings and arrays for interpolated arguments and keep secrets out of stage labels. Use [Core process commands](https://github.com/moonbitlang/core/blob/main/async/MIGRATION.md#shell) for binary I/O and explicit child lifetimes. The generated QEMU launcher sets the emulator's private library path and uses `exec` to preserve the process ID.
 
 ## Workspace checks
 
