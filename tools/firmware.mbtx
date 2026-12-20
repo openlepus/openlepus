@@ -38,12 +38,16 @@ fn fetch(build : String, target : String, uboot? : String) -> Plan raise {
     }
     args.append([cache + "/u-boot.tar.gz", digest.to_owned(), url.to_owned()])
   }
-  if target is ("recovery" | "media-test") {
-    let registry = "https://download.mooncakes.io/user/moonbit-community/"
+  if target is ("direct" | "recovery" | "media-test") {
     args.append([
       cache + "/mbedtls.tar.bz2",
       "8fb65fae8dcae5840f793c0a334860a411f884cc537ea290ce1c52bb64ca007a",
       "https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.6/mbedtls-3.6.6.tar.bz2",
+    ])
+  }
+  if target is ("recovery" | "media-test") {
+    let registry = "https://download.mooncakes.io/user/moonbit-community/"
+    args.append([
       cache + "/proton_rsa.zip",
       "a922fd3f32afaee4208f161eb11cd7e0d23138142a3e5c4e1630306985d320e0",
       registry + "proton_rsa/0.11.5.zip",
@@ -107,10 +111,14 @@ fn efi_notices(build : String, out : String, profile : Profile) -> Plan raise {
         "cp \{out}/parser/NOTICE \{dest}/HTTP-Parser.NOTICE",
     ])
   }
-  if profile.target is ("recovery" | "media-test") {
-    steps.append([
+  if profile.target is ("direct" | "recovery" | "media-test") {
+    steps.push(
       sh["Retain Mbed TLS license"] <+
         "cp \{out}/mbedtls/LICENSE \{dest}/Mbed-TLS.LICENSE",
+    )
+  }
+  if profile.target is ("recovery" | "media-test") {
+    steps.append([
       sh["Retain RSA license declaration"] <+
         "cp \{out}/proton_rsa/moon.mod \{dest}/Proton-RSA.moon.mod",
       sh["Retain PKI license declaration"] <+
@@ -364,6 +372,31 @@ fn protocol(
 }
 
 ///|
+fn sha_flags(out : String) -> Array[String] {
+  let mb = out + "/mbedtls"
+  [
+    "-Iplatform/efi/port",
+    "-U_MSC_VER",
+    "-U_WIN32",
+    "-I" + mb + "/include",
+    "-Iplatform/efi/sha",
+    "-DMBEDTLS_CONFIG_FILE=\"config.h\"",
+  ]
+}
+
+///|
+fn Payload::hash(self : Payload) -> Plan raise {
+  let mb = self.out + "/mbedtls"
+  self.adapter("hash")
+  self.source(mb + "/library/sha256.c", "sha256", extra=sha_flags(self.out))
+  @sh.seq([
+    sh["Create Mbed TLS directory"] <+ "mkdir -- \{mb}",
+    sh["Unpack independent Mbed TLS"] <+
+      "tar -C \{mb} -xjf \{self.cache}/mbedtls.tar.bz2 --strip-components=1",
+  ])
+}
+
+///|
 fn Payload::installer(
   self : Payload,
   build : String,
@@ -380,23 +413,10 @@ fn Payload::installer(
     self.cc.push("-DOPENLEPUS_RECOVERY")
     self.adapter("upload")
   }
-  let mb = out + "/mbedtls"
-  let options = [
-    "-U_MSC_VER",
-    "-U_WIN32",
-    "-I" + mb + "/include",
-    "-Iplatform/efi/sha",
-    "-DMBEDTLS_CONFIG_FILE=\"config.h\"",
-  ]
-  self.source("platform/efi/rescue/install.c", "install", extra=options)
-  self.source(mb + "/library/sha256.c", "sha256", extra=options)
+  self.source("platform/efi/rescue/install.c", "install", extra=sha_flags(out))
   @sh.seq([
     @sh.par([
-      @sh.seq([
-        sh["Create Mbed TLS directory"] <+ "mkdir -- \{mb}",
-        sh["Unpack independent Mbed TLS"] <+
-          "tar -C \{mb} -xjf \{self.cache}/mbedtls.tar.bz2 --strip-components=1",
-      ]),
+      self.hash(),
       unpack(self.cache, out, "proton_rsa"),
       unpack(self.cache, out, "proton_pki"),
       sh["Stage installer"] <+
@@ -487,6 +507,7 @@ fn Payload::server(
   self : Payload,
   build : String,
   profile : Profile,
+  boot~ : Bool = false,
 ) -> Plan raise {
   let out = self.out
   let server = out + "/server"
@@ -495,6 +516,12 @@ fn Payload::server(
     "tar -C \{out}/lwip -xzf \{archive} --strip-components=1"
   let Step(stage) = sh["Stage Web Rescue"] <+ "cp -r apps/rescue/server \{out}/"
   let steps : Array[Plan] = []
+  if boot {
+    steps.push(
+      sh["Stage EFI boot policy"] <+
+        "cp platform/efi/rescue/boot.mbt \{server}/boot.mbt",
+    )
+  }
   self.cc.push("-DOPENLEPUS_RESCUE")
   let adapters = ["network"]
   for (name, flag) in [("probe", "PROBE"), ("dhcp", "DHCP"), ("dns", "DNS")] {
@@ -610,6 +637,7 @@ fn payload(
     p.cc.push("-DOPENLEPUS_EARLY_EFI")
   }
   let target = profile.target
+  let boot = early && target is ("direct" | "recovery")
   let media = target == "media-test"
   let steps : Array[Plan] = [
     sh["Create service directory"] <+ "mkdir -p -- \{out}/shared/service",
@@ -619,9 +647,16 @@ fn payload(
   }
   if media || target == "recovery" {
     steps.push(p.installer(build, media))
+  } else if boot {
+    p.cc.push("-DOPENLEPUS_INSTALL")
+    steps.push(p.hash())
+  }
+  if boot {
+    p.cc.push("-DOPENLEPUS_DIRECT_BOOT")
+    p.adapter("boot", extra=sha_flags(out))
   }
   if !media {
-    steps.push(p.server(build, profile))
+    steps.push(p.server(build, profile, boot~))
   }
   p.adapter("runtime")
   p.adapter("media")
@@ -810,7 +845,7 @@ async fn checked(target : String) -> Profile {
 let usage : String =
   #|Usage: moon run tools/firmware.mbtx -- [--preview|--mermaid|--dot] [--jobs N] COMMAND
   #|  loader | rescue [--direct|--media-test|--recovery]
-  #|  rescue --efi-only [--media-test|--recovery]
+  #|  rescue --efi-only [--direct|--media-test|--recovery]
   #|  payload OUT rescue|direct|recovery|media-test | http FIRMWARE | dns FIRMWARE
 
 ///|
@@ -842,6 +877,7 @@ async fn main {
   let command : Command = match args {
     ["loader"] => Loader
     ["rescue", "--efi-only"] => EfiOnly(checked("rescue"))
+    ["rescue", "--efi-only", "--direct"] => EfiOnly(checked("direct"))
     ["rescue", "--efi-only", "--media-test"] => EfiOnly(checked("media-test"))
     ["rescue", "--efi-only", "--recovery"] => EfiOnly(checked("recovery"))
     ["rescue", .. options] => {
@@ -919,7 +955,7 @@ async fn main {
 
 ///|
 async test "standalone Rescue EFI reuses the payload without rebuilding U-Boot" {
-  for target in ["rescue", "recovery", "media-test"] {
+  for target in ["rescue", "direct", "recovery", "media-test"] {
     let plan = pipeline(EfiOnly({ target, flags: [], }), "build", "stage", 2)
     let graph = plan.inspect()
     assert_true(graph.find("Unpack U-Boot").is_empty())
@@ -932,6 +968,20 @@ async test "standalone Rescue EFI reuses the payload without rebuilding U-Boot" 
     if target != "rescue" {
       let hash = graph.find("Compile sha256")[0]
       assert_true(hash.requires(graph.find("Unpack independent Mbed TLS")[0]))
+    }
+    if target is ("direct" | "recovery") {
+      assert_true(
+        graph.find("Link EFI application")[0].requires(
+          graph.find("Compile boot")[0],
+        ),
+      )
+      assert_true(
+        graph.find("Build firmware")[0].requires(
+          graph.find("Stage EFI boot policy")[0],
+        ),
+      )
+    } else {
+      assert_true(graph.find("Compile boot").is_empty())
     }
   }
 }

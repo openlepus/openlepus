@@ -107,7 +107,20 @@ OPENLEPUS_EFI="$firmware" node --test tests/e2e/media.test.mjs
 moon run tools/firmware.mbtx -- rescue --efi-only --recovery
 ```
 
-The offline suite checks authentication, malformed and ambiguous media, interrupted installation, activation order and repairs that preserve identity, settings and the confirmed slot. `recovery.efi` includes the browser upload service; the offline fixture has no listener. These independent builds do not yet replace the normal boot path or prove browser installation followed by boot and rollback.
+The offline suite checks authentication, malformed and ambiguous media, interrupted installation, activation order and repairs that preserve identity, settings and the confirmed slot. The offline fixture has no listener. `recovery.efi` combines normal direct-layout boot and the browser upload service. `direct.efi` combines normal boot and read-only diagnostics:
+
+```sh
+moon run tools/firmware.mbtx -- rescue --efi-only --direct
+OPENLEPUS_EFI="$firmware" OPENLEPUS_DIRECT_EFI="$build_dir/direct.efi" \
+  node --test tests/e2e/rescue.test.mjs
+OPENLEPUS_EFI="$firmware" OPENLEPUS_DIRECT_EFI="$build_dir/direct.efi" \
+  OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 \
+  node --test --test-concurrency=2 tests/e2e/firmware.test.mjs tests/e2e/fallback.test.mjs
+OPENLEPUS_EFI="$firmware" OPENLEPUS_DIRECT_EFI="$build_dir/recovery.efi" \
+  OPENLEPUS_BROWSER_INSTALL=1 OPENLEPUS_UPDATE=1 node --test tests/e2e/firmware.test.mjs
+```
+
+The independent boot entry uses the existing 145 MiB layout and consumes a pending request with flush and readback before trying an unconfirmed slot. It verifies kernel and initramfs digests before handing either to Linux through `LoadImage` and `LoadFile2`. Failed handoffs return to Web Rescue; no Linux recovery filesystem is needed. Images are authenticated by the existing signed installation/update paths; this does not add a separate secure-boot trust chain. The installed image's `OPENLEPUS_BOOT=uboot` argument remains a compatibility marker for the existing direct-layout ABI, even when EDK II supplies the external firmware. Installed-runtime migration remains under #228.
 
 Each independent EFI build publishes `<image>.efi` and a matching `<image>.licenses` directory. Distribute both together. The [EFI notice](../platform/efi/NOTICE) records license choices; the directory retains upstream texts, package declarations and individual lwIP source notices. The [dependency inventory](firmware-licenses.md) describes the actual link boundary and remaining work. Writable applications contain device provisioning material and are published with mode `0600`; notices contain no provisioning data.
 

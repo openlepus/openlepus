@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, open, readFile, writeFile } from "node:fs/promises";
-import { efiFirmware } from "./router-lab.mjs";
+import { direct, efiFirmware } from "./router-lab.mjs";
 import { initialWired } from "./wired-settings.mjs";
 
 export async function region(image,offset,length) {
@@ -61,7 +61,7 @@ export async function deviceData(image) {
   assert(identity.includes("etc/device-id"));
   assert(identity.includes("sim-radio-v1"));
   const hash = createHash("sha256").update(identity);
-  if (efiFirmware) hash.update(await region(image,145*1048576,48*1048576));
+  if (efiFirmware && !direct) hash.update(await region(image,145*1048576,48*1048576));
   return hash.digest("hex");
 }
 

@@ -343,7 +343,7 @@ jobs:
               if [[ "$EXTENDED_EFI" != true ]]; then packages+=(mtools fdisk qemu-efi-aarch64 unzip); fi ;;
             efi|all) packages+=(mtools fdisk qemu-efi-aarch64 unzip) ;;
             rescue) packages+=(qemu-efi-aarch64) ;;
-            boot|install) packages+=(fdisk) ;;
+            boot|install) packages+=(fdisk qemu-efi-aarch64) ;;
             media) packages+=(fdisk qemu-efi-aarch64) ;;
           esac
           case "$SUITE" in
@@ -578,6 +578,13 @@ jobs:
           OPENLEPUS_ROUTER_CPUS=2 node --test tests/e2e/forwarding.test.mjs
           node --test tests/e2e/rescue.test.mjs
           OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 node --test --test-concurrency=2 tests/e2e/{firmware,fallback}.test.mjs
+      - name: Verify independent direct EFI boot, rollback and disk-loss Rescue
+        if: matrix.suite == 'boot' || matrix.suite == 'all'
+        run: |
+          moon run tools/firmware.mbtx -- rescue --efi-only --direct
+          export OPENLEPUS_EFI=/usr/share/AAVMF/AAVMF_CODE.fd OPENLEPUS_DIRECT_EFI="$OPENLEPUS_BUILD_DIR/direct.efi" PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
+          node --test tests/e2e/rescue.test.mjs
+          OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 node --test --test-concurrency=2 tests/e2e/{firmware,fallback}.test.mjs
       - name: Check offline EFI installation and repair on disposable media
         if: matrix.suite == 'media' || matrix.suite == 'all'
         run: |
@@ -605,6 +612,12 @@ jobs:
           moon run tools/run.mbtx -- probe recovery
           export OPENLEPUS_UBOOT="$OPENLEPUS_BUILD_DIR/recovery.bin" PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
           OPENLEPUS_RESCUE_DEDICATED=1 node --test --test-concurrency=1 --test-name-pattern='embedded Rescue with (no disk|blank|incomplete)$' tests/e2e/rescue.test.mjs
+          OPENLEPUS_BROWSER_INSTALL=1 OPENLEPUS_UPDATE=1 node --test tests/e2e/firmware.test.mjs
+      - name: Install and repair through independent EFI Web Rescue
+        if: matrix.suite == 'install' || matrix.suite == 'all'
+        run: |
+          moon run tools/firmware.mbtx -- rescue --efi-only --recovery
+          export OPENLEPUS_EFI=/usr/share/AAVMF/AAVMF_CODE.fd OPENLEPUS_DIRECT_EFI="$OPENLEPUS_BUILD_DIR/recovery.efi" PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
           OPENLEPUS_BROWSER_INSTALL=1 OPENLEPUS_UPDATE=1 node --test tests/e2e/firmware.test.mjs
       - name: Verify standalone Rescue diagnostics and streaming in Chrome
         if: matrix.suite == 'rescue'

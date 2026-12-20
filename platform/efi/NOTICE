@@ -18,7 +18,7 @@ its alternative GPL license is not selected. The other included headers
 retain their BSD-style or MIT terms. No GNU EFI library or CRT object is linked.
 The package copyright file also describes upstream files not used here.
 
-Web profiles only (rescue and recovery, including optional service probes):
+Web profiles only (rescue, direct and recovery, including optional service probes):
 
 lwIP, revision 77dcd25a72509eb83f72b033d219b1d40cd8eb95
 Copyright (c) 2001, 2002 Swedish Institute of Computer Science.
@@ -32,7 +32,7 @@ Original MoonBit modifications: MIT. Adapted uWebSockets work: Apache-2.0.
 See HTTP-Parser.LICENSE, HTTP-Parser.LICENSE-APACHE and HTTP-Parser.NOTICE.
 The existing upstream NOTICE records the source revision and modifications.
 
-Writable profiles only (recovery and the isolated media-test fixture):
+Direct boot and writable profiles (direct, recovery and media-test):
 
 Mbed TLS 3.6.6, unmodified SHA-256 source and its required headers
 Copyright The Mbed TLS Contributors.
@@ -40,6 +40,8 @@ Apache-2.0 is selected from Apache-2.0 OR GPL-2.0-or-later.
 See Mbed-TLS.LICENSE and Apache-2.0.txt. Retaining the upstream dual-license
 text does not select its GPL alternative. No U-Boot hash object or transform
 is linked into this application.
+
+Writable profiles only (recovery and the isolated media-test fixture):
 
 moonbit-community/proton_rsa and proton_pki 0.11.5
 Apache-2.0, as declared in the pinned publisher packages. See the unmodified

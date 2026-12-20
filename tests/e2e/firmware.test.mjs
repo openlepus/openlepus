@@ -10,7 +10,7 @@ import { deviceData, region, seedData, seedSettings, systemSlots } from "./firmw
 import { loopbackPort } from "./loopback.mjs";
 import { recover, retryInstall, watchWrites } from "./recovery.mjs";
 import {
-  admin, boot, browserInstall, connectLab, direct, efiFirmware, firmware, images, localizedError, networkOnReload, secondAdmin,
+  admin, boot, browserInstall, connectLab, direct, directEfi, efiFirmware, firmware, firmwareName, images, localizedError, networkOnReload, secondAdmin, rescueBanner, slotHandoff,
 } from "./router-lab.mjs";
 import { checkDeviceIdentity, setupCard } from "./setup-card.mjs";
 import { traceSteps } from "./trace-steps.mjs";
@@ -52,7 +52,7 @@ if (browserInstall) {
       const router = boot(t, dir, "router", [], undefined, {rescuePort, failWriteSector:sector});
       await router.expect(/lwIP listening/);
       await retryInstall(rescuePort, dir+"/state.img", slotA, sector === slotA/512);
-      await router.expect(/OpenLepus: booti slot A trial=0/);
+      await router.expect(slotHandoff("A", 0));
       await router.expect(/init: ready pid=1/);
     });
   }
@@ -63,7 +63,7 @@ function slotTrace(mark) {
   let lastStage;
   return {
     onLine(line) {
-      const slot = line.match(/^OpenLepus(?: EFI: selected|: booti) slot ([ABR])/);
+      const slot = line.match(/^OpenLepus(?: EFI: selected| EFI: start|: booti) slot ([ABR])/);
       if (slot) mark({A:"slot-a", B:"slot-b", R:"slot-r"}[slot[1]]);
       if (line === "update: writing inactive slot") mark("write-start");
       if (line === "update: first block durable") mark("first-block-durable");
@@ -96,7 +96,7 @@ function slotTrace(mark) {
   };
 }
 
-test((direct ? "U-Boot " : "EFI ") + "isolated IPv4 routing and authenticated subscriptions", t => traceSteps(t, "firmware", async mark => {
+test(firmwareName + " isolated IPv4 routing and authenticated subscriptions", t => traceSteps(t, "firmware", async mark => {
   const dir = await mkdtemp("/tmp/openlepus-links-");
   try {
     let checkData;
@@ -112,7 +112,7 @@ test((direct ? "U-Boot " : "EFI ") + "isolated IPv4 routing and authenticated su
       {rescuePort, startup:true, onLine:trace.onLine});
     if (browserInstall) await recover(t,router,rescuePort,dir+"/state.img");
     if (direct) {
-      await router.expect(/OpenLepus: booti slot A trial=0/);
+      await router.expect(slotHandoff("A", 0));
       await router.expect(/init: ready pid=1/);
     } else if (efiFirmware) {
       await router.expect(/OpenLepus EFI: selected slot A/);
@@ -223,7 +223,7 @@ async function interruptUpdate(page, en, router, image, upload, mark) {
 
 async function expectUpdatedSlot(router, trial) {
   if (direct) {
-    await router.expect(new RegExp("booti slot B trial=" + trial));
+    await router.expect(slotHandoff("B", trial));
   } else {
     await router.expect(/OpenLepus EFI: selected slot B/);
   }
@@ -384,12 +384,12 @@ async function updateSystem(t, page, router, client, image, {mark, repair = fals
 const recoveryActions = direct ? ["reset","rescue"] : ["repair","reset","rescue"];
 if (!browserInstall && process.env.OPENLEPUS_RECOVERY) for (const action of recoveryActions) {
   const names = {reset:"factory reset",rescue:"one-shot Rescue",repair:"repair"};
-  test((direct ? "U-Boot " : "EFI ") + names[action], t => traceSteps(t, "firmware", async mark => {
+  test(firmwareName + " " + names[action], t => traceSteps(t, "firmware", async mark => {
     const dir = await mkdtemp("/tmp/openlepus-board-");
     t.after(() => rm(dir,{recursive:true,force:true}));
     const image = dir + "/state.img";
     const factory = images+"/factory.img";
-    if (action === "rescue" && efiFirmware) {
+    if (action === "rescue" && efiFirmware && !direct) {
       const source = await stat(factory);
       assert(source.isFile());
       assert.equal(source.size,193*1048576);
@@ -413,11 +413,11 @@ if (!browserInstall && process.env.OPENLEPUS_RECOVERY) for (const action of reco
     const checkData = direct ? await seedData(dir) : null;
     const trace = slotTrace(mark);
     const start = () => boot(t,dir,"router",[["wan","01:01"],["lan","02:01"]],undefined,{onLine:trace.onLine});
-    const confirmed = direct ? /booti slot A trial=0/ : /selected slot A/;
+    const confirmed = direct ? slotHandoff("A", 0) : /selected slot A/;
     let router = start();
     if (action==="rescue") {
       if (direct) {
-        await router.expect(/booting embedded Rescue EFI/);
+        await router.expect(rescueBanner);
         await router.expect(/lwIP listening/);
         await router.stop();
         router = start();
@@ -475,7 +475,7 @@ if (!browserInstall && process.env.OPENLEPUS_RECOVERY) for (const action of reco
 }
 
 if (direct && !browserInstall) for (const fault of ["large","partition","marker","selector","both slots"]) {
-  test("U-Boot Rescue after "+fault, async t => {
+  test(firmwareName + " Rescue after "+fault, async t => {
     const dir = await mkdtemp("/tmp/openlepus-direct-");
     t.after(() => rm(dir,{recursive:true,force:true}));
     const image = dir+"/state.img";
@@ -500,8 +500,8 @@ if (direct && !browserInstall) for (const fault of ["large","partition","marker"
       await router.expect(/failed slot A/);
       before.fill(0,9*512,10*512);
     }
-    await router.expect(/automatic Rescue/);
-    await router.expect(/booting embedded Rescue EFI/);
+    if (!directEfi) await router.expect(/automatic Rescue/);
+    await router.expect(rescueBanner);
     await router.expect(/lwIP listening/);
     assert.deepEqual(await region(image,0,11*512),before);
   });
@@ -522,7 +522,7 @@ if (browserInstall) test("browser repair keeps identity and saved LAN after slot
   const router = boot(t,dir,"router",[["wan","01:01"],["lan","02:01"]],undefined,{rescuePort:port});
   await recover(t,router,port,image,true);
   mark("repaired");
-  await router.expect(/booti slot B trial=1/);
+  await router.expect(slotHandoff("B", 1));
   mark("trial-b");
   await router.expect(/routing ready/);
   mark("trial-routing");
@@ -534,7 +534,7 @@ if (browserInstall) test("browser repair keeps identity and saved LAN after slot
   await checkData();
 }));
 
-if (direct && !browserInstall && process.env.OPENLEPUS_RECOVERY) test("U-Boot preserves an unmountable data partition", async t => {
+if (direct && !browserInstall && process.env.OPENLEPUS_RECOVERY) test(firmwareName + " preserves an unmountable data partition", async t => {
   const dir = await mkdtemp("/tmp/openlepus-data-");
   t.after(() => rm(dir,{recursive:true,force:true}));
   const image = dir+"/state.img";

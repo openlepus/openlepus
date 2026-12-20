@@ -8,6 +8,7 @@ static EFI_SYSTEM_TABLE *st;
 static EFI_HANDLE image_handle;
 EFI_BOOT_SERVICES *boot_services(void) { return st->BootServices; }
 EFI_HANDLE application_handle(void) { return image_handle; }
+EFI_SIMPLE_TEXT_OUT_PROTOCOL *boot_console(void) { return st->ConOut; }
 // The pinned LLVM backend's main initializes managed values and the
 // layout table. Each firmware library exports its own explicit entry.
 extern int main(int, char **);
@@ -102,7 +103,14 @@ EFI_STATUS efi_main(EFI_HANDLE h, EFI_SYSTEM_TABLE *t) {
 #else
   t->ConOut->OutputString(t->ConOut, L"PROBE START\r\n");
 #endif
-  if (main(0, 0) || openlepus_main())
+  if (main(0, 0))
+    moonbit_panic();
+#ifdef OPENLEPUS_DIRECT_BOOT
+  extern int openlepus_boot(void);
+  openlepus_boot();
+  t->ConOut->OutputString(t->ConOut, L"OpenLepus EFI: Web Rescue\r\n");
+#endif
+  if (openlepus_main())
     moonbit_panic();
 #ifdef OPENLEPUS_RESCUE
   moonbit_panic();

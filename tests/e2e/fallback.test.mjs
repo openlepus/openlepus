@@ -5,7 +5,7 @@ import { mkdtemp, open, readFile, rm } from "node:fs/promises";
 import test from "node:test";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { seedData, seedSettings } from "./firmware-disk.mjs";
-import { boot, browserInstall, direct, firmware, images } from "./router-lab.mjs";
+import { boot, browserInstall, direct, directEfi, firmware, firmwareName, images, slotHandoff } from "./router-lab.mjs";
 import { traceSteps } from "./trace-steps.mjs";
 
 assert(firmware && !browserInstall, "Run fallback checks on the original EFI or U-Boot image");
@@ -14,7 +14,7 @@ assert(firmware && !browserInstall, "Run fallback checks on the original EFI or 
 const faults = ["interrupted","invalid","unavailable"];
 if (direct) faults.push("reset","bad request","archive");
 for (const fault of faults) {
-  test((direct ? "U-Boot" : "EFI") + " fallback after " + fault, t => traceSteps(t, "firmware", async mark => {
+  test(firmwareName + " fallback after " + fault, t => traceSteps(t, "firmware", async mark => {
     const dir = await mkdtemp("/tmp/openlepus-boot-");
     t.after(() => rm(dir, {recursive:true,force:true}));
     const image = dir + "/state.img";
@@ -63,7 +63,7 @@ for (const fault of faults) {
     };
     let router = start();
     if (fault==="reset") {
-      await router.expect(/booti slot A trial=1/);
+      await router.expect(slotHandoff("A", 1));
       mark("trial-a");
       await router.expect(/routing ready/);
       await router.stop();
@@ -81,7 +81,7 @@ for (const fault of faults) {
       const expected = (kernel ? payload.subarray(32,64) : payload.subarray(64,96)).toString("hex");
       assert.notEqual(actual,expected);
       await router.expect(new RegExp("sha256 for .*" + actual + " != " + expected));
-      await router.expect(/OpenLepus: failed slot B/);
+      await router.expect(directEfi ? /OpenLepus EFI: failed slot B/ : /OpenLepus: failed slot B/);
       mark("rejected-b");
     }
     if (fault==="unavailable") {
@@ -90,7 +90,7 @@ for (const fault of faults) {
       await router.expect(/init: unconfirmed trial expired/,120000);
       mark("trial-expired");
     }
-    if (direct) await router.expect(fault==="reset" ? /booti slot B trial=0/ : /booti slot A trial=0/);
+    if (direct) await router.expect(slotHandoff(fault === "reset" ? "B" : "A", 0));
     else await router.expect(/OpenLepus EFI: selected slot A/);
     mark(fault === "reset" ? "fallback-b" : "fallback-a");
     await router.expect(/routing ready/);

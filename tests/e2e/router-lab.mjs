@@ -16,9 +16,18 @@ import { testLog, testLogLevel } from "./trace-steps.mjs";
 import { layouts, providers } from "../service-layouts/roles.mjs";
 
 export const efiFirmware = process.env.OPENLEPUS_EFI;
-export const direct = process.env.OPENLEPUS_UBOOT;
-assert(!(direct && efiFirmware));
-export const firmware = direct || efiFirmware;
+const uboot = process.env.OPENLEPUS_UBOOT;
+export const directEfi = process.env.OPENLEPUS_DIRECT_EFI;
+assert(!(uboot && efiFirmware));
+assert(!directEfi || (efiFirmware && !uboot), "Direct EFI needs its external EFI firmware");
+export const direct = uboot || directEfi;
+export const firmware = uboot || efiFirmware;
+export const firmwareName = directEfi ? "Direct EFI" : uboot ? "U-Boot" : "EFI";
+export const rescueBanner = directEfi ? /OpenLepus EFI: Web Rescue/ : /booting embedded Rescue EFI/;
+export function slotHandoff(slot, trial) {
+  return new RegExp((directEfi ? "OpenLepus EFI: start" : "OpenLepus: booti") +
+    " slot " + slot + " trial=" + trial);
+}
 export const servicesProfile = process.env.OPENLEPUS_SERVICES || "combined";
 assert(["combined", "split"].includes(servicesProfile) || Object.hasOwn(providers, servicesProfile));
 export const nativeDhcp = providers[servicesProfile]?.workers.includes("dhcp") ?? false;
@@ -38,7 +47,7 @@ async function reportStartup(phases, wired) {
   const emulator = process.env.OPENLEPUS_TEST_EMULATOR === "baseline" ? "baseline" : "pinned";
   const profile = wired ? "Linux (wired device, " + emulator + ", 30 s)" :
     browserInstall ? "Browser installation including transfer" :
-    direct ? "U-Boot" : efiFirmware ? "EFI" : "Linux (" + emulator + ", " + (quick ? "quick" : "full") + ")";
+    firmware ? firmwareName : "Linux (" + emulator + ", " + (quick ? "quick" : "full") + ")";
   const rows = [
     "### Router startup in ms · " + profile + " · " + routerCpus + " vCPU",
     "",
@@ -88,7 +97,10 @@ export function boot(t, dir, role, links, port, {rescuePort, failWriteSector, ra
     args.push("-qmp", `unix:${dir}/link-qmp,server=on,wait=off`);
   }
   if (role === "router") args.push("-smp", String(cpus));
-  if (onboard) args.push("-bios", firmware);
+  if (onboard) {
+    args.push("-bios", firmware);
+    if (directEfi) args.push("-kernel", directEfi);
+  }
   else if (wired) args.push("-kernel", buildPath("kernel/out/arch/arm64/boot/Image"),
     "-initrd", wired.layout ? buildPath("layouts", wired.layout, "boot.cpio") :
       buildPath(wired.embedded ? "device" : "wired", "boot.cpio"),
