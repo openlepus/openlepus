@@ -30,15 +30,18 @@ OpenLepus 内置 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两个�
 - [三虚拟机实验环境](docs/testing.md#open-a-session)提供受控上游、DHCP 客户端和模拟 Wi-Fi，可查看流量并验证超时回退。
 - [固件与救援测试](docs/firmware.md#reproduce-the-tests)验证 Web Rescue、签名更新和启动回退。救援页使用 HTTP，仅限在隔离的虚拟网络中访问。
 
-<!--
-## 实时网络概览
+## 外网中断时，局域网还能用吗？
 
-![WAN 流量图暂停在历史采样点时，配置确认倒计时和设备运行时间继续更新，随后图表恢复实时显示。](assets/demo/dashboard-zh-CN.gif)
+网关停止应答，随后 WAN 租约到期。此时本地 DNS 仍然就绪，局域网管理地址依然可用。获得新租约后，管理页会显示新的网关和 DNS 服务器，以及各项检查的恢复情况。
 
-[管理页的各个组件](docs/reactivity.md)独立更新。回看 WAN 历史流量时，配置确认倒计时和设备运行时间继续更新。选择“继续实时”后，图表会补上暂停期间收到的采样。
+<details>
+<summary>观看 14 秒管理页演示（使用模拟数据）</summary>
 
-*使用模拟网络数据录制。*
--->
+![WAN 流量降至零，上游 DNS 超时，局域网的两条租约仍然可见。获取新的 WAN 地址后，流量恢复。](assets/demo/dashboard-zh-CN.gif)
+
+</details>
+
+[使用独立客户端复现外网中断](docs/testing.md#demonstrate-a-wan-outage) · [查看各平台能力边界](docs/baseline.md#capabilities-by-profile)
 
 ## 运行环境
 

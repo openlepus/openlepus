@@ -30,15 +30,18 @@ OpenLepus includes a **DHCPv4 server and DNS forwarder**. Linux uses them to ass
 - [Three-guest lab](docs/testing.md#open-a-session) adds a controlled upstream, a DHCP client and simulated Wi-Fi. Monitor traffic and verify automatic rollback on timeout.
 - [Firmware and recovery tests](docs/firmware.md#reproduce-the-tests) exercise Web Rescue, signed updates and boot fallback. Access the HTTP recovery page only on the isolated virtual network.
 
-<!--
-## Live network overview
+## When the WAN goes down
 
-![The WAN chart pauses on a past sample while the confirmation countdown and uptime keep updating, then returns to live traffic.](assets/demo/dashboard-en.gif)
+The gateway stops replying and the WAN lease expires. Local DNS stays ready and the LAN address remains reachable. A new lease brings a different gateway and resolver. The dashboard shows which checks recovered.
 
-Each [dashboard component](docs/reactivity.md) updates independently. While the WAN chart shows a past sample, the configuration countdown and device uptime keep advancing. **Resume live** reveals the samples received during the pause.
+<details>
+<summary>Watch the 14-second dashboard demo with simulated data</summary>
 
-*Recorded with simulated network data.*
--->
+![WAN traffic falls to zero. Two LAN leases remain visible while upstream DNS times out. A new WAN address appears and traffic resumes.](assets/demo/dashboard-en.gif)
+
+</details>
+
+[Reproduce the outage with an independent client](docs/testing.md#demonstrate-a-wan-outage) · [Compare platform capabilities](docs/baseline.md#capabilities-by-profile)
 
 ## Runtime environments
 
