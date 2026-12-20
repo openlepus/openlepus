@@ -536,7 +536,7 @@ export async function secondAdmin(page, identity = adminIdentity) {
   return other;
 }
 
-export async function subscriptionOnReload(page) {
+export async function subscriptionOnReload(page, navigate = () => page.reload()) {
   // The old document can reconnect between the reload request and the
   // navigation commit. Its socket might close before receiving a snapshot.
   let committed = false;
@@ -551,7 +551,7 @@ export async function subscriptionOnReload(page) {
     return {socket, data:JSON.parse(payload).data};
   });
   try {
-    const [subscription] = await Promise.all([next, page.reload()]);
+    const [subscription] = await Promise.all([next, navigate()]);
     await page.locator("#status[data-state=fresh]").waitFor();
     return subscription;
   } catch (error) {

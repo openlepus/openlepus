@@ -22,15 +22,25 @@ pub fn Confirmation::decode(text : String) -> Confirmation raise {
 }
 
 ///|
+/// A public trial can be visible without enough information to confirm it.
+/// Identity and deadline bind the request. The owner still rechecks time.
+pub fn Confirmation::from_trial(
+  trial_id : String?,
+  deadline : Int32,
+) -> Confirmation? {
+  guard deadline > 0 && trial_id is Some(id) && !id.is_empty() else {
+    return None
+  }
+  Some({ trial_id: id, deadline, })
+}
+
+///|
 pub fn Confirmation::matches(
   self : Confirmation,
   trial_id : String?,
   deadline : Int32,
 ) -> Bool {
-  deadline > 0 &&
-  self.deadline == deadline &&
-  !self.trial_id.is_empty() &&
-  trial_id == Some(self.trial_id)
+  Confirmation::from_trial(trial_id, deadline) == Some(self)
 }
 
 ///|

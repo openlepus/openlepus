@@ -16,7 +16,7 @@ import {
   admin, boot, browserInstall, connectLab, direct, efiFirmware, firmware, firmwareName, images, localizedError, networkOnReload, secondAdmin, rescueBanner, slotHandoff, wiredServices,
 } from "./router-lab.mjs";
 import { checkDeviceIdentity, setupCard } from "./setup-card.mjs";
-import { traceSteps } from "./trace-steps.mjs";
+import { slotTrace, traceSteps } from "./trace-steps.mjs";
 
 assert(firmware, "Set OPENLEPUS_EFI to external ARM64 UEFI firmware");
 
@@ -156,44 +156,6 @@ if (browserInstall) {
       await router.expect(/init: ready pid=1/);
     });
   }
-}
-
-// HTTP delivery, a device frame and the next selected slot are independent.
-function slotTrace(mark) {
-  let lastStage;
-  return {
-    onLine(line) {
-      const slot = line.match(/^OpenLepus EFI: (?:selected|start) slot ([ABR])/);
-      if (slot) mark({A:"slot-a", B:"slot-b", R:"slot-r"}[slot[1]]);
-      if (line === "update: writing inactive slot") mark("write-start");
-      if (line === "update: first block durable") mark("first-block-durable");
-      if (line === "init: unconfirmed trial expired") mark("trial-expired");
-      if (line.startsWith("reboot: Restarting")) mark("reboot");
-      if (line === "lwIP assertion") mark("lwip-assertion");
-      if (line === "SNP TX timeout") mark("snp-tx-timeout");
-      if (line === "OpenLepus Rescue: fatal error") mark("rescue-fatal");
-    },
-    observePage(page) {
-      page.on("response", response => {
-        if (response.url().endsWith("/api/v1/update")) mark("update-http", response.status());
-        if (response.url().endsWith("/api/v1/restart")) mark("restart-http", response.status());
-      });
-      page.on("websocket", socket => {
-        socket.on("close", () => mark("ws-closed"));
-        socket.on("socketerror", () => mark("ws-error"));
-        socket.on("framereceived", ({payload}) => {
-          const frame = JSON.parse(payload);
-          const stage = frame.type === "progress" ? frame.stage : frame.data?.["system.maintenance"];
-          const value = frame.type === "unavailable" ? "Unavailable" :
-            Array.isArray(stage) && stage[0] === "Writing" ? stage[1]?.percent : stage;
-          if (value === undefined || value === lastStage) return;
-          lastStage = value;
-          if (["Receiving","Verifying","Restarting","Idle","Unavailable"].includes(value)) mark(value.toLowerCase());
-          if (Number.isInteger(value) && value >= 0 && value <= 100) mark("write-frame", value);
-        });
-      });
-    },
-  };
 }
 
 test(firmwareName + " isolated IPv4 routing and authenticated subscriptions", t => traceSteps(t, "firmware", async mark => {

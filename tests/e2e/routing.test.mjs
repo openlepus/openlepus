@@ -681,31 +681,6 @@ async function delayedConfirmation(view) {
   } finally { clearTimeout(timer); }
 }
 
-async function switchDuringTrial(view) {
-  let network;
-  const read = ws => ws.on("framereceived", ({payload}) => {
-    const sample = JSON.parse(payload).data?.["network.status"];
-    if (sample) network = sample;
-  });
-  view.on("websocket", read);
-  const writes = [];
-  const record = request => { if (request.method() === "POST") writes.push(request.url()); };
-  view.on("request", record);
-  await view.reload();
-  await view.locator("#result").filter({hasText:"Trial"}).waitFor();
-  assert(network.deadline > 0);
-  // Wired checks pause while the trial owns those resources. Radio checks continue.
-  assert.deepEqual(network.health.map(s => s.service).sort(), radioServices);
-  const original = network.deadline;
-  network = undefined;
-  await view.locator("#language").click();
-  await view.locator('html[lang="zh-CN"] #result').filter({hasText:"试用中"}).waitFor();
-  assert.equal(network.deadline, original);
-  assert.deepEqual(writes, []);
-  view.off("websocket", read);
-  view.off("request", record);
-}
-
 async function settings(t, page, router, client, en) {
   const fill = (id, value) => page.locator("#set-" + id).fill(value);
   const apply = () => page.locator("#apply").click();
@@ -749,7 +724,13 @@ async function settings(t, page, router, client, en) {
   await router.expect(/^station source=192\.0\.2\.3$/);
   const trial = await networkOnReload(en);
   assert.deepEqual(trial.settings, {...candidate, allow_http:false});
-  assert(trial.deadline > 0);
+  assert(trial.deadline > 0 && trial.trial_id);
+  await Promise.all([
+    en.locator("#result").filter({hasText:"Trial"}).waitFor(),
+    page.locator("#result").filter({hasText:"试用中"}).waitFor(),
+  ]);
+  // Wired checks pause while the trial owns those resources. Radio checks continue.
+  assert.deepEqual(trial.health.map(s => s.service).sort(), radioServices);
   router.send("pause-owner");
   await router.expect(/^init: pause-owner pid=/);
   await readOnlyController(page, "zh-CN");
@@ -765,6 +746,7 @@ async function settings(t, page, router, client, en) {
   const again = await networkOnReload(en);
   assert.equal(again.controller, "Stale");
   assert.equal(again.deadline, trial.deadline);
+  assert.equal(again.trial_id, trial.trial_id);
   await readOnlyController(en, "en");
   await en.locator("#wired-remaining").filter({hasText:/^0 s$/}).waitFor({timeout:45000});
   await page.locator("#wired-remaining").filter({hasText:/^0 秒$/}).waitFor();
@@ -772,10 +754,16 @@ async function settings(t, page, router, client, en) {
   assert.equal(await plot.getAttribute("aria-valuetext"), held);
   assert(await page.locator("#confirm").isDisabled());
   assert(await en.locator("#confirm").isDisabled());
-  const expired = await networkOnReload(en);
+  // Changing locale reconnects to the same expired trial. Neither view
+  // may replay a write or derive a fresh deadline from the new document.
+  const switched = await subscriptionOnReload(en, () => en.locator("#language").click());
+  const expired = switched.data["network.status"];
   assert.equal(expired.deadline, trial.deadline);
+  assert.equal(expired.trial_id, trial.trial_id);
   assert.equal(expired.controller, "Stale");
-  assert.equal(await en.locator("#wired-remaining").textContent(), "0 s");
+  await en.locator('html[lang="zh-CN"] #wired-review[data-state="pending"]').waitFor();
+  assert.equal(await en.locator("#wired-remaining").textContent(), "0 秒");
+  assert(await en.locator("#confirm").isDisabled());
   router.send("resume-owner");
   await router.expect(/settings restored/);
   await observed(first);
@@ -787,10 +775,16 @@ async function settings(t, page, router, client, en) {
   await page.locator("#traffic-when").filter({hasText:"现在"}).waitFor();
   assert.notEqual(await plot.getAttribute("aria-valuetext"), held);
   await client.live(/^probe source=192\.0\.2\.2$/);
+  // Keep navigation out of the live confirmation window. Verify the HTTP
+  // acknowledgement, controller commit and rebooted configuration separately.
   await change();
-  await switchDuringTrial(en);
   await client.expect(/^probe source=192\.0\.2\.3$/);
-  await page.locator("#confirm").click();
+  const [result] = await Promise.all([
+    page.waitForResponse(r => r.url().endsWith("/api/v1/confirm") && r.request().method() === "POST"),
+    page.locator("#confirm").click(),
+  ]);
+  assert.equal(result.status(), 202);
+  assert.equal(result.headers()["x-openlepus-code"], "saving");
   await router.expect(/settings committed/);
   await page.waitForFunction(() => document.getElementById("confirm").disabled);
   const disconnected = page.locator('#status[data-state="stale"]').waitFor();

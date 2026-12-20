@@ -2,6 +2,17 @@
 test "confirmation binds one activation and deadline without private input" {
   let ack : @model.Confirmation = { trial_id: "active", deadline: 123, }
   assert_eq(@model.Confirmation::decode(ack.encode()), ack)
+  assert_eq(@model.Confirmation::from_trial(Some("active"), 123), Some(ack))
+  for
+    (id, end) in [
+      (None, 123),
+      (Some(""), 123),
+      (Some("active"), 0),
+      (Some("active"), -1),
+    ] {
+    assert_eq(@model.Confirmation::from_trial(id, end), None)
+    assert_false({ ..ack, deadline: end, }.matches(id, end))
+  }
   assert_true(ack.matches(Some("active"), 123))
   assert_false(ack.matches(Some("earlier"), 123))
   assert_false(ack.matches(Some("active"), 124))
