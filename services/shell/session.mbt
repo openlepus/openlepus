@@ -19,10 +19,20 @@ async fn redraw(editor : Editor) -> Unit {
 }
 
 ///|
-pub async fn run() -> Unit {
-  load_context()
-  guard enter() == 0 else { fail("interactive terminal required") }
-  defer leave()
+/// End an unattended terminal session without suppressing I/O failures or
+/// cancellation. The outer option distinguishes timeout from end-of-file.
+async fn read_with_idle_timeout(
+  read : async () -> Bytes?,
+  timeout_ms : Int32,
+) -> Bytes?? {
+  @async.with_timeout_opt(timeout_ms, read)
+}
+
+///|
+async fn interact(
+  read~ : async () -> Bytes? = () => @stdio.stdin.read(),
+  idle_ms~ : Int32 = 900000,
+) -> Unit {
   let editor = Editor::new()
   println("OpenLepus maintenance shell")
   write("lepus> ")
@@ -30,9 +40,17 @@ pub async fn run() -> Unit {
     let mut busy = false
     let mut current : @async.Task[Unit]? = None
     for ;; {
-      guard @stdio.stdin.read() is Some(bytes) else {
-        group.return_immediately()
-        return
+      let bytes = match read_with_idle_timeout(read, idle_ms) {
+        Some(Some(bytes)) => bytes
+        None => {
+          write("\nSession timed out\n")
+          group.return_immediately()
+          return
+        }
+        Some(None) => {
+          group.return_immediately()
+          return
+        }
       }
       for byte in bytes {
         if busy {
@@ -126,22 +144,4 @@ pub fn requested(args : Array[String], get : (String) -> String?) -> Bool {
     }
     _ => false
   }
-}
-
-///|
-extern "C" fn login_handoff() -> Int32 = "openlepus_login_handoff"
-
-///|
-/// Only the private getty entry may invoke the transitional login handoff.
-pub fn login_requested(args : Array[String], get : (String) -> String?) -> Bool {
-  get("OPENLEPUS_WAN_CLIENT_ID") is None &&
-  get("OPENLEPUS_WAN_INTERFACE") is None &&
-  args is ["/bin/lepus-login", "--"]
-}
-
-///|
-/// Never authenticates: BusyBox login replaces this process on success.
-pub fn handoff_login() -> Unit raise {
-  let error = login_handoff()
-  fail("login handoff failed (errno \{error})")
 }

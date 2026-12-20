@@ -1,5 +1,4 @@
 import {
-  "openlepus/services/shell",
   "openlepus/network/command_catalog/maintenance",
   "openlepus/network/provider_runtime",
   "moonbitlang/core/env",

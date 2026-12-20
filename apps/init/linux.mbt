@@ -3,7 +3,7 @@
 extern "C" fn sethostname(name : Bytes, length : Int64) -> Int32 = "sethostname"
 
 ///|
-extern "C" fn console() -> Int32 = "openlepus_console"
+extern "C" fn console(log_only : Bool) -> Int32 = "openlepus_console"
 
 ///|
 extern "C" fn loopback_up() -> Int32 = "openlepus_loopback_up"

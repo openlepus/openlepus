@@ -157,7 +157,7 @@ function consoleDriver(t, vm, rescue, serialRescue) {
     }
   }
   return {
-    mark, expect, healthy, rejectOutput,
+    mark, expect, healthy, rejectOutput, pendingOutput: () => log,
     manager: () => managerPid,
     expectExit: pid => expectedExits.add(pid),
   };
@@ -165,6 +165,7 @@ function consoleDriver(t, vm, rescue, serialRescue) {
 
 export async function bootR3(t, dir, {
   wan = false, port, rescue = false, serialRescue = false, nativeShell = false,
+  serialInput = false,
   prepareDisk, staticWan = false, wanDhcp = false, echoPeer = false,
 } = {}) {
   assert(!rescue || (!serialRescue && target === "rescue" && !wan && port !== undefined));
@@ -197,10 +198,10 @@ export async function bootR3(t, dir, {
     args.push("-netdev", "user,id=lan,restrict=on," + network + ",hostfwd=tcp:127.0.0.1:" + port + "-" + destination);
   }
   const vm = spawn(buildPath("bpi-r3/qemu/qemu-system-aarch64"), args, {
-    stdio:[serialRescue ? "pipe" : "ignore", "pipe", "pipe"],
+    stdio:[serialRescue || serialInput ? "pipe" : "ignore", "pipe", "pipe"],
   });
   const closed = once(vm, "close");
-  const {expect, mark, healthy, rejectOutput, manager, expectExit} = consoleDriver(t, vm, rescue, serialRescue);
+  const {expect, mark, healthy, rejectOutput, manager, expectExit, pendingOutput} = consoleDriver(t, vm, rescue, serialRescue || serialInput);
   async function stop() {
     if (vm.killed) return closed;
     const running = vm.kill("SIGTERM");
@@ -236,9 +237,9 @@ export async function bootR3(t, dir, {
     }
   }
   if (wan) mark("LAN1–LAN3 attached");
-  if (serialRescue) {
+  if (serialRescue || serialInput) {
     const send = line => vm.stdin.write(line + "\r");
-    return {stop, expect, mark, send, manager, expectExit, rejectOutput, upstream};
+    return {stop, expect, mark, send, manager, expectExit, rejectOutput, pendingOutput, upstream};
   }
   return {stop, expect, mark};
 }

@@ -1,0 +1,47 @@
+///|
+async test "idle input distinguishes data, EOF and timeout" {
+  assert_eq(read_with_idle_timeout(() => Some(b"a"), 1000), Some(Some(b"a")))
+  assert_eq(read_with_idle_timeout(() => None, 1000), Some(None))
+  let mut cleaned = false
+  let result = read_with_idle_timeout(
+    () => {
+      defer {
+        cleaned = true
+      }
+      @async.sleep(1000)
+      Some(b"late")
+    },
+    20,
+  )
+  assert_eq(result, None)
+  assert_true(cleaned)
+}
+
+///|
+async test "idle input does not turn an I/O failure into a timeout" {
+  let failed = try {
+    read_with_idle_timeout(() => fail("input failure"), 1000) |> ignore
+    false
+  } catch {
+    _ => true
+  }
+  assert_true(failed)
+}
+
+///|
+async test "an idle shell session returns after cancelling the pending read" {
+  let mut cleaned = false
+  @async.with_timeout(1000, () => {
+    interact(
+      read=() => {
+        defer {
+          cleaned = true
+        }
+        @async.sleep(1000)
+        Some(b"late")
+      },
+      idle_ms=20,
+    )
+  })
+  assert_true(cleaned)
+}

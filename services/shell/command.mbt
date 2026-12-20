@@ -4,6 +4,6 @@
 #custom.command(name="lsh", dir="bin", kind="command", summary="Open the maintenance shell", profiles=["development", "maintenance"], login=true)
 pub async fn command(args : Array[String]) -> Int32 {
   guard args.is_empty() else { return 2 }
-  run()
+  native_login()
   0
 }

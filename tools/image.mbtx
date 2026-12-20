@@ -11,6 +11,7 @@ import {
   "moonbitlang/core/hash/crc32",
   "moonbitlang/core/string",
   "moonbitlang/core/test",
+  "moonbitstack/mooncrypt@0.5.4/kdf/bcrypt",
   "openlepus/moonsh@0.4.0" @sh,
 }
 ----
@@ -679,16 +680,27 @@ async fn serial_identity(
   work : String,
   identity_dir : String,
   native_shell~ : Bool = false,
+  passwd_path~ : String = "platform/linux/lab.passwd",
 ) -> Unit {
   let password = identity_dir + "/serial-password"
-  @fs.write_text(password, random_hex(24) + "\n", permission=0o600)
-  let hash = @sh.capture(sh <+ "openssl passwd -6 -in \{password}")
-  @fs.write_text(
-    work + "/serial-shadow",
-    "root:" + hash.trim().to_owned() + ":::::::\nnobody:!:::::::\n",
-    permission=0o600,
-  )
-  let passwd = @fs.read_text("platform/linux/lab.passwd")
+  let secret = random_hex(24)
+  @fs.write_text(password, secret + "\n", permission=0o600)
+  if native_shell {
+    guard @env.rand(16) is Some(salt) else {
+      fail("Cannot create maintenance credential")
+    }
+    let record = @bcrypt.encode(@utf8.encode(secret)[:], salt[:], cost=10)
+    @fs.write_text(work + "/serial-credential", record + "\n", permission=0o600)
+  }
+  if !native_shell {
+    let hash = @sh.capture(sh <+ "openssl passwd -6 -in \{password}")
+    @fs.write_text(
+      work + "/serial-shadow",
+      "root:" + hash.trim().to_owned() + ":::::::\nnobody:!:::::::\n",
+      permission=0o600,
+    )
+  }
+  let passwd = @fs.read_text(passwd_path)
   @fs.write_text(
     work + "/serial-passwd",
     passwd.replace(
@@ -1784,6 +1796,45 @@ async test "cards and credentials are private, distinct and never replaced in pl
     }
     ignore(@test.expect_error_async(identity(dir, model)))
     assert_true(html == @fs.read_text(dir + "/setup.html"))
+  }
+}
+
+///|
+async test "native serial credentials are private and independent per build" {
+  let root = @fs.tmpdir(prefix="openlepus serial credentials ")
+  defer @fs.remove(root, recursive=true)
+  let passwd_path = root + "/passwd"
+  @fs.write_text(passwd_path, "root:x:0:0:root:/:/bin/false\n")
+  let mut previous_secret = ""
+  let mut previous_record = ""
+  for name in ["first", "second"] {
+    let work = root + "/" + name + "-work"
+    let identity_dir = root + "/" + name + "-identity"
+    @fs.mkdir(work)
+    @fs.mkdir(identity_dir)
+    serial_identity(work, identity_dir, native_shell=true, passwd_path~)
+    let secret = @fs.read_text(identity_dir + "/serial-password")
+      .trim()
+      .to_owned()
+    let record = @fs.read_text(work + "/serial-credential").trim().to_owned()
+    assert_true(secret.length() == 48 && secret != previous_secret)
+    assert_true(record.has_prefix("$2b$10$") && record != previous_record)
+    assert_true(@bcrypt.verify(@utf8.encode(secret)[:], record))
+    if previous_secret != "" {
+      assert_false(@bcrypt.verify(@utf8.encode(previous_secret)[:], record))
+    }
+    assert_false(record.contains(secret))
+    assert_false(@fs.exists(work + "/serial-shadow"))
+    assert_eq(
+      @sh.capture(sh <+ "stat -c %a -- \{work}/serial-credential"),
+      "600\n",
+    )
+    assert_eq(
+      @sh.capture(sh <+ "stat -c %a -- \{identity_dir}/serial-password"),
+      "600\n",
+    )
+    previous_secret = secret
+    previous_record = record
   }
 }
 
