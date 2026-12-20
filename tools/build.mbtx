@@ -627,11 +627,6 @@ fn arm64(
         (
           "network/providers_development", "providers_development", "lepus-development",
         ),
-        ("manager/guest", "guest", "guest"),
-        ("network/device", "device", "network"),
-        ("network/dhcpd", "dhcpd", "lepus-dhcpd"),
-        ("network/dnsd", "dnsd", "lepus-dnsd"),
-        ("network/ntpd", "ntpd", "lepus-ntpd"),
       ]
       if mode is Guest {
         [
@@ -642,6 +637,10 @@ fn arm64(
             "network/dhcpclient_fixture", "dhcpclient_fixture", "dhcpclient-fixture",
           ),
           ("network/netlink_fixture", "netlink_fixture", "netlink-fixture"),
+          ("manager/guest", "guest", "guest"),
+          ("network/device", "device", "network"),
+          ("network/dhcpd", "dhcpd", "lepus-dhcpd"),
+          ("network/dnsd", "dnsd", "lepus-dnsd"),
           ..wired,
         ]
       } else {
@@ -1272,7 +1271,7 @@ async test "preview preserves sysroot order and target-specific build steps" {
     (
       Device,
       [
-        "Build release dashboard", "Cross compile", "Strip lepus-dnsd", "Render guest pages",
+        "Build release dashboard", "Cross compile", "Strip watchdog-init", "Render guest pages",
       ],
     ),
     (Layouts, ["Compile observer", "Cross compile", "Strip manager"]),
@@ -1300,11 +1299,21 @@ async test "preview preserves sysroot order and target-specific build steps" {
         assert_false(plan.contains("Strip " + control))
       }
     }
-    if mode is Device {
-      assert_false(plan.contains("Strip lab"))
-      assert_true(plan.contains("Strip device-init"))
-      assert_true(plan.contains("Strip board-init"))
-      assert_true(plan.contains("Strip lepus\n"))
+    if mode is (Guest | Device) {
+      let view = arm64(mode).inspect()
+      for
+        program in [
+          "lab", "wired-fixture-init", "guest", "network", "lepus-dhcpd", "lepus-dnsd",
+        ] {
+        assert_eq(view.find("Strip " + program).is_empty(), mode is Device)
+      }
+      for
+        program in [
+          "device-init", "installed-init", "board-init", "watchdog-init", "lepus",
+        ] {
+        assert_eq(view.find("Strip " + program).length(), 1)
+      }
+      assert_true(view.find("Strip lepus-ntpd").is_empty())
     }
     for
       label in [
@@ -1349,6 +1358,9 @@ async test "the layout observer and compiler share setup and have separate prere
 async test "NTP guest builds the isolated worker and an independent fixture without dashboard dependencies" {
   let view = arm64(Ntp).inspect()
   assert_true(
+    view.find("Strip lepus-ntpd")[0].requires(view.find("Cross compile")[0]),
+  )
+  assert_true(
     view.find("Strip ntp-test")[0].requires(view.find("Compile ntp-test")[0]),
   )
   assert_true(
@@ -1373,6 +1385,6 @@ async test "guest packaging waits for the dashboard and every program" {
   assert_false(view.find("Cross compile")[0].requires(dashboard))
   assert_true(page.requires(dashboard))
   assert_true(page.requires(view.find("Strip lepus-dnsd")[0]))
-  assert_true(page.requires(view.find("Strip lepus-ntpd")[0]))
+  assert_true(page.requires(view.find("Strip lepus")[0]))
   assert_true(view.find("Pack initramfs with gen_init_cpio")[0].requires(page))
 }

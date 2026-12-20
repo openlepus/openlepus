@@ -104,12 +104,7 @@ fn select_entry(
     }) else {
     return None
   }
-  let context = @model.BootContext::parse(
-    get("OPENLEPUS_SLOT"),
-    get("OPENLEPUS_BOOT"),
-    get("OPENLEPUS_TRY"),
-  )
-  guard layout.accepts_boot(context) else { return None }
+  guard read_boot_context(Some(layout), get) is Some(_) else { return None }
   if worker {
     guard wired_worker(role, profile, args, get, virt=layout == Installed) else {
       return None

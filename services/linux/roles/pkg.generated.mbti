@@ -29,6 +29,8 @@ pub fn httpd_requested() -> Bool
 
 pub fn installed_virt() -> Bool
 
+pub fn read_boot_context(Layout?, (String) -> String?) -> @model.BootContext?
+
 // Errors
 
 // Types and methods

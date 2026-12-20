@@ -4,7 +4,8 @@ import { get } from "node:https";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { buildPath } from "./artifacts.mjs";
-import { bootR3, checkHardwareLayout, hardwareGmac } from "./bpi-r3.mjs";
+import { bootR3, hardwareGmac } from "./bpi-r3.mjs";
+import { checkHardwareLayout } from "./device-archive.mjs";
 import { loopbackPort } from "./loopback.mjs";
 import { checkDeviceIdentity } from "./setup-card.mjs";
 

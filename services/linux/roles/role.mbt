@@ -66,17 +66,42 @@ pub fn Layout::accepts_boot(
 }
 
 ///|
+/// A missing manifest permits only a direct context for the comparison lab.
+/// Device entry points must separately require the expected manifest.
+fn boot_context(
+  layout : Layout?,
+  slot : String?,
+  medium : String?,
+  trial : String?,
+) -> @model.BootContext? {
+  let context = @model.BootContext::parse(slot, medium, trial)
+  match layout {
+    Some(profile) if profile.accepts_boot(context) => context
+    None if context == Some(Direct) => context
+    _ => None
+  }
+}
+
+///|
+pub fn read_boot_context(
+  layout : Layout?,
+  get : (String) -> String?,
+) -> @model.BootContext? {
+  boot_context(
+    layout,
+    get("OPENLEPUS_SLOT"),
+    get("OPENLEPUS_BOOT"),
+    get("OPENLEPUS_TRY"),
+  )
+}
+
+///|
 /// The installed virt policy requires both the immutable layout and a
 /// consistent firmware context. It does not replace role or parent checks.
 pub fn installed_virt() -> Bool {
-  Layout::read() == Some(Installed) &&
-  Layout::Installed.accepts_boot(
-    @model.BootContext::parse(
-      @env.get_env_var("OPENLEPUS_SLOT"),
-      @env.get_env_var("OPENLEPUS_BOOT"),
-      @env.get_env_var("OPENLEPUS_TRY"),
-    ),
-  )
+  let layout = Layout::read()
+  layout == Some(Installed) &&
+  read_boot_context(layout, @env.get_env_var) is Some(_)
 }
 
 ///|

@@ -28,33 +28,12 @@ fn enabled(role : @service.Role, profile : String?) -> Bool {
 }
 
 ///|
-/// A slot is accepted only with the independently selected installed layout.
-/// This does not replace the caller's role, parent and executable checks.
-fn provider_context(
-  layout : @roles.Layout?,
-  slot : String?,
-  medium : String?,
-  trial : String?,
-) -> Bool {
-  let context = @model.BootContext::parse(slot, medium, trial)
-  match layout {
-    Some(layout) => layout.accepts_boot(context)
-    None => context == Some(Direct)
-  }
-}
-
-///|
 /// Check the image and the selected LAN provider before opening a socket.
 /// The controller's lab profile is independent of the worker's argv.
 pub async fn require_provider(role : @service.Role) -> Unit {
   guard @router.is_router() &&
     enabled(role, @router.prepare_lan_services()) &&
-    provider_context(
-      @roles.Layout::read(),
-      @env.get_env_var("OPENLEPUS_SLOT"),
-      @env.get_env_var("OPENLEPUS_BOOT"),
-      @env.get_env_var("OPENLEPUS_TRY"),
-    ) &&
+    @roles.read_boot_context(@roles.Layout::read(), @env.get_env_var) is Some(_) &&
     @fs.realpath("/proc/1/exe") == "/init" else {
     fail("expected isolated router")
   }
@@ -65,12 +44,7 @@ pub async fn require_provider(role : @service.Role) -> Unit {
 /// only with the router role and an admitted boot profile.
 pub async fn require_clock_owner() -> Unit {
   guard @router.is_router() &&
-    provider_context(
-      @roles.Layout::read(),
-      @env.get_env_var("OPENLEPUS_SLOT"),
-      @env.get_env_var("OPENLEPUS_BOOT"),
-      @env.get_env_var("OPENLEPUS_TRY"),
-    ) &&
+    @roles.read_boot_context(@roles.Layout::read(), @env.get_env_var) is Some(_) &&
     @fs.realpath("/proc/1/exe") == "/init" else {
     fail("expected isolated router")
   }

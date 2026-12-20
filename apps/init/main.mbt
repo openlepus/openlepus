@@ -192,38 +192,34 @@ fn lab_boot(role : String?, verify~ : Bool = verification_guest()) -> Boot {
 }
 
 ///|
-fn device_boot(
-  role : String?,
-  slot : String?,
-  medium : String?,
-  trial : String?,
-  pair? : (Launch, Launch),
-) -> Boot? {
-  guard role == Some("router") &&
-    @model.BootContext::parse(slot, medium, trial) == Some(Direct) else {
+fn native_pair(
+  expected : @profile.Layout,
+  manifest : @profile.Layout?,
+  services : String?,
+) -> (Launch, Launch)? {
+  guard expected is (Board | Installed) &&
+    manifest == Some(expected) &&
+    services is None else {
     return None
   }
-  let (network, manager) = pair.unwrap_or_else(() => {
-    (Launch::single("/network", no_new_privs=true), Launch::single("/router"))
-  })
-  Some({ program: Router(network), manager, serial: None, })
+  fn launch(role : @profile.Role) -> Launch {
+    let spec = expected.spec(role)
+    {
+      executable: spec.executable,
+      role: None,
+      no_new_privs: spec.no_new_privs,
+    }
+  }
+  Some((launch(Network), launch(Manager)))
 }
 
 ///|
-/// Installed system and EFI recovery slots require an explicitly provided
-/// role pair. Recovery remains distinct in the shared boot context.
-fn installed_boot(
-  role : String?,
-  slot : String?,
-  medium : String?,
-  trial : String?,
+fn wired_boot(
   pair : (Launch, Launch),
+  role : String?,
+  context : @model.BootContext?,
 ) -> Boot? {
-  guard role == Some("router") &&
-    @model.BootContext::parse(slot, medium, trial)
-    is Some(Installed(_, _, _) | EfiRecovery) else {
-    return None
-  }
+  guard role == Some("router") && context is Some(_) else { return None }
   let (network, manager) = pair
   Some({ program: Router(network), manager, serial: None, })
 }
@@ -452,21 +448,27 @@ pub fn run_lab() -> Unit {
 }
 
 ///|
-fn wired_boot(pair? : (Launch, Launch)) -> Boot? {
-  device_boot(
+fn read_boot(layout : @profile.Layout?, pair : (Launch, Launch)) -> Boot? {
+  wired_boot(
+    pair,
     @env.get_env_var("OPENLEPUS_ROLE"),
-    @env.get_env_var("OPENLEPUS_SLOT"),
-    @env.get_env_var("OPENLEPUS_BOOT"),
-    @env.get_env_var("OPENLEPUS_TRY"),
-    pair?,
+    @profile.read_boot_context(layout, @env.get_env_var),
   )
 }
 
 ///|
-/// The direct Linux image always starts the wired owner and local manager.
-pub fn run_device(pair? : (Launch, Launch), progress? : () -> Int64) -> Unit {
+fn run_native(layout : @profile.Layout, progress? : () -> Int64) -> Unit {
+  guard native_pair(
+      layout,
+      @profile.Layout::read(),
+      @env.get_env_var("OPENLEPUS_SERVICES"),
+    )
+    is Some(pair) else {
+    @env.exit(64)
+  }
+  @env.set_env_var("OPENLEPUS_SERVICES", "native")
   start(
-    wired_boot(pair?),
+    read_boot(Some(layout), pair),
     device=true,
     progress?,
     serial_rescue=proc_text(b"/etc/securetty\x00") == "ttyS0\n",
@@ -474,26 +476,33 @@ pub fn run_device(pair? : (Launch, Launch), progress? : () -> Int64) -> Unit {
 }
 
 ///|
-/// This entry is only for a separately built installed-system image. Its
-/// caller must supply the admitted network and manager commands, and the
-/// image must independently enforce their roles and board/media identity.
-pub fn run_installed(pair : (Launch, Launch)) -> Unit {
+/// Direct device and emulated watchdog images use the board manifest.
+pub fn run_device(progress? : () -> Int64) -> Unit {
+  run_native(Board, progress?)
+}
+
+///|
+pub fn run_installed() -> Unit {
+  run_native(Installed)
+}
+
+///|
+fn fixture_pair() -> (Launch, Launch) {
+  (Launch::single("/network", no_new_privs=true), Launch::single("/router"))
+}
+
+///|
+/// Only comparison images use standalone programs with no role manifest.
+pub fn run_wired_fixture() -> Unit {
   start(
-    installed_boot(
-      @env.get_env_var("OPENLEPUS_ROLE"),
-      @env.get_env_var("OPENLEPUS_SLOT"),
-      @env.get_env_var("OPENLEPUS_BOOT"),
-      @env.get_env_var("OPENLEPUS_TRY"),
-      pair,
-    ),
+    read_boot(None, fixture_pair()),
     device=true,
     serial_rescue=proc_text(b"/etc/securetty\x00") == "ttyS0\n",
   )
 }
 
 ///|
-/// Only the experimental PID 1 links the role manifest reader. A missing or
-/// invalid manifest must not select a different set of executables.
+/// Synthetic layouts always boot directly, with explicit role arguments.
 pub fn run_roles(pair : (Launch, Launch)?, workers? : Workers) -> Unit {
-  start(pair.bind(pair => wired_boot(pair~)), workers?)
+  start(pair.bind(pair => read_boot(None, pair)), workers?)
 }

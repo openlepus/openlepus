@@ -5,7 +5,8 @@ import {gunzipSync, gzipSync} from "node:zlib";
 import test from "node:test";
 import {buildPath} from "./artifacts.mjs";
 import {auditBusybox} from "./image-busybox-audit.mjs";
-import {bootR3, checkHardwareLayout} from "./bpi-r3.mjs";
+import {bootR3} from "./bpi-r3.mjs";
+import { checkHardwareLayout } from "./device-archive.mjs";
 import {loopbackPort} from "./loopback.mjs";
 import {expectWeb} from "./web-api.mjs";
 

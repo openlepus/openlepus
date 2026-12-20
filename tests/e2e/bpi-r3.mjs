@@ -5,7 +5,6 @@ import { writeFileSync } from "node:fs";
 import { lstat, mkdtemp, open, rm, writeFile } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { buildPath } from "./artifacts.mjs";
-import { readNewc } from "./image-busybox-audit.mjs";
 import { initialWired } from "./wired-settings.mjs";
 import { upstreamDhcp } from "./dhcp-upstream.mjs";
 
@@ -13,26 +12,14 @@ const target = process.env.OPENLEPUS_BPI_R3_TARGET;
 assert(target === undefined || ["hardware", "rescue", "uboot-rescue"].includes(target));
 export const r3Identity = target === "hardware" ? "device-hardware" : "device";
 
-// Both private TF variants must omit standalone services and lab programs.
-export function checkHardwareLayout(archive) {
-  // readNewc rejects duplicate names and checks the padding after TRAILER!!!.
-  const paths = Array.from(readNewc(archive).keys(), name => name.slice(1));
-  for (const path of ["init", "etc/lepus-layout", "sbin/lepus"]) assert(paths.includes(path), path);
-  assert(paths.includes("sbin/nft"), "system firewall executable");
-  assert(paths.includes("sbin") && paths.indexOf("sbin") < paths.indexOf("sbin/nft"), "firewall directory precedes its executable");
-  assert(!paths.includes("usr/sbin/nft"), "obsolete firewall executable path");
-  assert(!paths.some(p => /^(router|network|lab|observer|usr\/sbin\/(dnsmasq|lepus-.*))$/.test(p)));
-  return paths;
-}
-
 const source = target === "uboot-rescue" ? "bpi-r3/uboot-rescue-disk/sd.img" :
   target === "rescue" ? "bpi-r3/rescue-disk/sd.img" :
   target === "hardware" ? "bpi-r3/hardware-disk/sd.img" : "bpi-r3/disk/sd.img";
 
 // The controlled peers must address the MACs actually provisioned in this card.
-export async function r3Macs() {
+export async function r3Macs(path = buildPath(source)) {
   const dir = await mkdtemp("/tmp/openlepus-r3-dtb-");
-  const disk = await open(buildPath(source), "r");
+  const disk = await open(path, "r");
   try {
     const header = Buffer.alloc(8), offset = 256 * 1024 * 1024;
     assert.equal((await disk.read(header, 0, 8, offset)).bytesRead, 8);

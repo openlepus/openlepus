@@ -651,3 +651,35 @@ test "the clock owner is a provider worker with an explicit serve flag" {
   )
   assert_false(parent_matches(Single, Service(Single.spec(Ntp)), 1, ""))
 }
+
+///|
+test "boot context must match the trusted layout" {
+  for layout in [None, Some(Layout::Board), Some(Single)] {
+    assert_eq(boot_context(layout, None, None, None), Some(Direct))
+    assert_eq(boot_context(layout, None, Some("uboot"), None), None)
+    assert_eq(boot_context(layout, Some("A"), None, Some("0")), None)
+  }
+  let installed = Some(Layout::Installed)
+  for slot in ["A", "B"] {
+    for medium in [None, Some("uboot")] {
+      for trial in ["0", "1"] {
+        assert_true(
+          boot_context(installed, Some(slot), medium, Some(trial)) is Some(_),
+        )
+      }
+    }
+  }
+  assert_eq(boot_context(installed, Some("R"), None, Some("1")), None)
+  assert_eq(boot_context(installed, Some("R"), Some("uboot"), Some("0")), None)
+  assert_eq(boot_context(installed, Some("A"), Some("efi"), Some("1")), None)
+  assert_eq(boot_context(installed, None, None, None), None)
+  assert_eq(
+    boot_context(installed, Some("B"), Some("uboot"), Some("1")),
+    Some(Installed(UBoot, B, true)),
+  )
+  assert_eq(
+    boot_context(installed, Some("R"), None, Some("0")),
+    Some(EfiRecovery),
+  )
+  assert_eq(boot_context(installed, Some("A"), None, None), None)
+}

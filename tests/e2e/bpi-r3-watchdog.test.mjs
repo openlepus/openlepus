@@ -4,7 +4,8 @@ import { connect } from "node:net";
 import { createInterface } from "node:readline";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { bootR3, r3Macs } from "./watchdog-r3.mjs";
+import { bootWatchdog } from "./watchdog-r3.mjs";
+import { r3Macs } from "./bpi-r3.mjs";
 import { ACK, REQUEST, client, openDhcp } from "./dhcp-client.mjs";
 import { leaseLookups } from "./dns-wire.mjs";
 import { initialWired } from "./wired-settings.mjs";
@@ -40,7 +41,7 @@ async function checkWatchdog(dir, recovered) {
 test("BPI-R3 watchdog recovers stalled supervision and a blocked PID 1", {timeout:480000}, async t => {
   const dir = await mkdtemp("/tmp/openlepus-r3-watchdog-");
   t.after(() => rm(dir, {recursive:true, force:true}));
-  const router = await bootR3(t, dir, {watchdog:true});
+  const router = await bootWatchdog(t, dir);
   await checkWatchdog(dir, false);
 
   const [, mac] = await r3Macs(dir + "/sd.img");
