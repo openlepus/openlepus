@@ -1,0 +1,13 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/network/internal/shell_entry"
+
+// Values
+pub async fn run(select~ : (Array[String], (String) -> String?) -> (String, Array[String])?, dispatch~ : async (String, Array[String], (String, Array[String]) -> Bool) -> Int32?, names~ : () -> Array[String], commands~ : async (String, Array[String], (String, Array[String]) -> Bool) -> Int32?) -> Unit
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

@@ -5,10 +5,7 @@ pub fn direct_selector(
   args : Array[String],
   get : (String) -> String?,
 ) -> (String, Array[String])? {
-  guard get("OPENLEPUS_WAN_CLIENT_ID") is None &&
-    get("OPENLEPUS_WAN_INTERFACE") is None else {
-    return None
-  }
+  guard !@roles.has_wan_callback(get) else { return None }
   guard args is [program, .. rest] else { return None }
   let name = program
     .rev_split_once("/")
@@ -26,9 +23,7 @@ pub fn service_candidate(
   raw : Array[String],
   get : (String) -> String?,
 ) -> Bool {
-  guard get("OPENLEPUS_WAN_CLIENT_ID") is None &&
-    get("OPENLEPUS_WAN_INTERFACE") is None &&
-    raw is [path, .. rest] else {
+  guard !@roles.has_wan_callback(get) && raw is [path, .. rest] else {
     return false
   }
   path == "/sbin/" + name && rest.to_owned() == args

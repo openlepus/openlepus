@@ -100,9 +100,7 @@ pub async fn run_device() -> Unit {
     @router.is_router() else {
     fail("wired guest required")
   }
-  guard @env.args().length() == 1 &&
-    @env.get_env_var("OPENLEPUS_WAN_CLIENT_ID") is None &&
-    @env.get_env_var("OPENLEPUS_WAN_INTERFACE") is None else {
+  guard @env.args().length() == 1 && !@roles.has_wan_callback(@env.get_env_var) else {
     fail("unexpected wired invocation")
   }
   router(device_board())
@@ -115,8 +113,7 @@ pub async fn run_lab() -> Unit {
     @fs.realpath("/proc/self/exe") == "/lab" else {
     fail("lab guest required")
   }
-  guard @env.get_env_var("OPENLEPUS_WAN_CLIENT_ID") is None &&
-    @env.get_env_var("OPENLEPUS_WAN_INTERFACE") is None else {
+  guard !@roles.has_wan_callback(@env.get_env_var) else {
     fail("retired WAN callback")
   }
   match @env.args().get(1) {

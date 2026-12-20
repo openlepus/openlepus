@@ -1,0 +1,8 @@
+import {
+  "openlepus/network/provider_runtime",
+  "openlepus/services/diagnostics",
+  "openlepus/services/shell",
+  "moonbitlang/core/env",
+}
+
+supported_targets = "llvm"

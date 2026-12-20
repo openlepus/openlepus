@@ -77,10 +77,22 @@ async test "maintenance command selection keeps shell aliases and arguments dist
     command_invocation(["/bin/status", "--bad"], _ => None),
     Some(("status", ["--bad"])),
   )
+  for path in ["lepus", "/sbin/lepus"] {
+    assert_eq(command_invocation([path, "shell"], _ => None), Some(("lsh", [])))
+    assert_eq(
+      @provider_runtime.direct_selector([path, "shell"], _ => None),
+      Some(("lepus", ["shell"])),
+    )
+    assert_eq(
+      command_invocation([path, "shell", "extra"], _ => None),
+      Some(("lepus", ["shell", "extra"])),
+    )
+  }
   assert_eq(
-    command_invocation(["/sbin/lepus", "shell"], _ => None),
-    Some(("lsh", [])),
+    command_invocation(["/bin/lepus", "shell"], _ => None),
+    Some(("lepus", ["shell"])),
   )
+  assert_eq(command_invocation([], _ => None), None)
   assert_eq(
     command_invocation(["/sbin/dhcpd", "shell"], _ => None),
     Some(("dhcpd", ["shell"])),

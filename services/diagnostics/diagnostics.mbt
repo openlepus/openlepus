@@ -27,10 +27,7 @@ pub suberror DiagnosticError {
 ///|
 /// Leave service admission and even partial WAN callbacks to the role dispatcher.
 pub fn select(args : Array[String], get : (String) -> String?) -> Diagnostic? {
-  guard get("OPENLEPUS_WAN_CLIENT_ID") is None &&
-    get("OPENLEPUS_WAN_INTERFACE") is None else {
-    return None
-  }
+  guard !@roles.has_wan_callback(get) else { return None }
   if args is [_, "service", "status"] {
     return Some(ServiceStatus)
   }

@@ -1,10 +1,8 @@
 import {
   "openlepus/network/command_catalog/maintenance",
   "openlepus/network/provider_runtime",
-  "openlepus/services/diagnostics",
-  "openlepus/services/shell",
+  "openlepus/network/internal/shell_entry",
   "openlepus/services/shell/commands" @shell_commands,
-  "moonbitlang/core/env",
 }
 
 import {
