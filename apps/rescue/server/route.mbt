@@ -60,14 +60,14 @@ fn rescue_get(path : BytesView) -> Route {
 ///|
 fn upload_headers(req : @http_parser.Request, code : BytesView) -> Bool {
   guard code.length() == 16 &&
-    req.get_header(b"content-type") == Some(b"application/octet-stream"[:]) &&
+    req.get_header(b"content-type") is Some(content_type) &&
+    content_type == b"application/octet-stream"[:] &&
     req.get_header(b"origin") is Some(origin) &&
     req.get_header(b"host") is Some(host) else {
     return false
   }
-  origin.length() == 7 + host.length() &&
-  origin[:7] == b"http://"[:] &&
-  origin[7:] == host
+  origin is [b'h', b't', b't', b'p', b':', b'/', b'/', .. authority] &&
+  authority == host
 }
 
 ///|
@@ -105,7 +105,8 @@ fn Session::admit(self : Session, req : @http_parser.Request) -> Route {
     Forbidden => Forbidden
     TooLarge => TooLarge
     Check(english~) =>
-      if req.get_header(b"accept") == Some(b"application/json"[:]) {
+      if req.get_header(b"accept") is Some(accept) &&
+        accept == b"application/json"[:] {
         Check
       } else {
         Page(english~, check=true)

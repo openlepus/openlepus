@@ -25,9 +25,13 @@ pub fn Observation::post(
 ) -> Post {
   guard platform.block_io() else { return MethodNotAllowed }
   guard !self.stage.busy() else { return Unavailable }
-  if self.media == Unverified &&
-    (path == b"/check"[:] || path == b"/en/check"[:]) {
-    return Check(english=path == b"/en/check"[:])
+  if self.media == Unverified {
+    if path == b"/check"[:] {
+      return Check(english=false)
+    }
+    if path == b"/en/check"[:] {
+      return Check(english=true)
+    }
   }
   guard writable &&
     self.media.action() is Some(action) &&
