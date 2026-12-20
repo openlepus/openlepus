@@ -139,7 +139,7 @@ Treat the following as regression cases. Reproducing an incorrect result in a ba
 
 ### Build and interface measurements
 
-The [workspace](../moon.work) has seven members. The two Rescue modules and test modules have separate build contexts. The pinned tree has 99 tracked `moon.pkg` files and 94 tracked `pkg.generated.mbti` files across product and test directories. Compare the exported signatures for touched packages against this revision. File counts alone cannot detect a broken interface.
+The [baseline workspace](https://github.com/openlepus/openlepus/blob/3e78bce/moon.work) had seven members. The two Rescue modules and test modules have separate build contexts. The pinned tree has 99 tracked `moon.pkg` files and 94 tracked `pkg.generated.mbti` files across product and test directories. Compare the exported signatures for touched packages against this revision. File counts alone cannot detect a broken interface.
 
 | Boundary | Dependencies to inspect |
 | --- | --- |

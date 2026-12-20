@@ -13,3 +13,5 @@ import {
 options(
   "native-stub": [ "terminal.c" ],
 )
+
+supported_targets = "llvm"

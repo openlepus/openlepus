@@ -84,6 +84,7 @@ jobs:
           moon run tools/command-registry.mbtx --target native --deny-warn -- check-shell services/shell/commands apps services
           moon run tools/command-registry.mbtx --target native --deny-warn -- check-shell-development services/shell/commands_development apps services
           moon check --target llvm,wasm-gc --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
+          node --test tests/e2e/model-imports.test.mjs
           git diff --exit-code -- '*.mbti'
           test -z "$(git ls-files --others --exclude-standard -- '*.mbti')"
       - name: Prepare the proof solver and LepusFS writer tests

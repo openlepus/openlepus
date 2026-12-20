@@ -5,3 +5,5 @@ import {
   "openlepus/network",
   "openlepus/services/linux/roles",
 }
+
+supported_targets = "llvm"
