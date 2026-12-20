@@ -130,6 +130,15 @@ test("wired startup requires a single manager and a distinct ready HTTPS process
   ]) assert.throws(() => check(lines));
 });
 
+test("embedded wired startup requires the named HTTPS worker", () => {
+  const roles = httpsRoles({embedded:true});
+  ["init: started pid=12", "/router httpd pid=19", "/sbin/httpd httpd pid=18", "https ready"].forEach(roles.observe);
+  roles.verify({diagnostic() {}});
+  const wrong = httpsRoles({embedded:true});
+  ["init: started pid=12", "/router httpd pid=18", "https ready"].forEach(wrong.observe);
+  assert.throws(() => wrong.verify({diagnostic() {}}));
+});
+
 test("bounded output rejects arbitrary fields, ignores later requests and keeps the first error", () => {
   const trace = httpsTrace();
   const secret = "secret\nAuthorization: Basic user";

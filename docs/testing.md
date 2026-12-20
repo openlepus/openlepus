@@ -188,7 +188,7 @@ The launcher assigns `OPENLEPUS_WAN=eth1` and `OPENLEPUS_LAN=eth0` on this virtu
 | Direct Linux profile | Programs and provisioning |
 | --- | --- |
 | Both comparison routers | Init, manager and [HTTPS worker](service-management.md#https-worker), BusyBox for basic Linux operations, nft and [dnsmasq](../platform/linux/reference.list) |
-| [Wired](../platform/linux/wired.list) | `/network` and the [shared services](../platform/linux/admin.list). The base archive `wired/router.cpio` has no credentials. Only the private test boot combines it with `wired/identity.cpio`. |
+| [Wired](../platform/linux/wired-fixture.list) | `/network` and the [shared services](../platform/linux/admin.list). The base archive `wired/router.cpio` has no credentials. Only the private test boot combines it with `wired/identity.cpio`. |
 | [Lab](../platform/linux/lab.list) | `/lab` supports peer roles and adds [radio tools](../platform/linux/radio.list) including ip, iw, hostapd, wpa_supplicant and their control clients. The lab has its own management and Wi-Fi credentials. |
 
 Run the following check to compare the unpacked file lists and report uncompressed archive sizes for your build.

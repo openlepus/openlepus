@@ -244,7 +244,7 @@ test("wired device archive excludes peer programs, radio tools and test identiti
   const labControls = ["OPENLEPUS_STATION", "/run/store-fault", "/run/owner-action", "/run/radio-fault",
     "OPENLEPUS_UPLINK", "/run/peer-action"];
   for (const [dev, fixture, markers] of [
-    ["device-init", "init", [...labControls, "init: commands status restart reboot poweroff"]],
+    ["wired-fixture-init", "init", [...labControls, "init: commands status restart reboot poweroff"]],
     ["network", "lab", [...labControls, "OPENLEPUS_TRIAL", "OPENLEPUS_FORWARDING", "OPENLEPUS_LAN_BRIDGE",
       "dhcp-status", "stop-lan-dhcp", "stop-radio-dhcp", "owner: pids lan-dhcp=", "owner: lan-pss-kib ",
       "52:54:00:00:01:01", "origin.test", "transfer.example.com", "wlan1", "relay ready", "wpa_supplicant", "/run/wifi/ap.conf"]],

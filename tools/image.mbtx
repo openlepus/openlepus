@@ -527,7 +527,7 @@ async fn listing(
           old="platform/linux/lab.passwd",
           new="${WORK_DIR}/serial-passwd",
         )
-      } else if name == "board" {
+      } else if name is ("board" | "wired") {
         let generated = @process.run(
           "moon",
           [
@@ -733,7 +733,13 @@ fn device_pipeline(
     work,
     manifest.filter(line => !line.contains(" dnsmasq-")),
   )
-  let layout = if hardware { "board" } else { "wired" }
+  let layout = if hardware {
+    "board"
+  } else if watchdog {
+    "wired-fixture"
+  } else {
+    "wired"
+  }
   let manifests = ["network", "admin", layout, "wired-identity"]
   let rescue = if serial_rescue {
     manifests.push(if native_shell { "serial-native" } else { "serial-rescue" })
@@ -752,12 +758,12 @@ fn device_pipeline(
       listing(
         list,
         build +
-        (if hardware { "/pages/board.list" } else { "/pages/shared.list" }),
+        (if watchdog { "/pages/shared.list" } else { "/pages/board.list" }),
         manifests,
-        extra=if hardware {
-          ""
-        } else {
+        extra=if watchdog {
           worker_file("dhcpd") + worker_file("dnsd") + worker_file("ntpd")
+        } else {
+          ""
         },
         serial_rescue~,
         native_shell~,
@@ -766,7 +772,7 @@ fn device_pipeline(
         @fs.write_text(
           list,
           @fs.read_text(list).replace(
-            old="/aarch64/device-init",
+            old="/aarch64/wired-fixture-init",
             new="/aarch64/watchdog-init",
           ),
         )
@@ -819,7 +825,7 @@ fn lab_pipeline(
   let wired_files = wired_card +
     task("List wired files", () => {
       listing(wired + "/list", pages + "/shared.list", [
-        "network", "reference", "admin", "wired",
+        "network", "reference", "admin", "wired-fixture",
       ])
     })
   let wired_router = (unpack & wired_files) +
