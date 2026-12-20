@@ -25,7 +25,7 @@ test("native maintenance keeps WAN renewal, gateway probing and Web available", 
   const router = await bootR3(t, dir, {port, serialRescue:true, nativeShell:true, wanDhcp:true, echoPeer:true});
   for (let i = 0; i < 900 && router.upstream.acks < 2; i++) await delay(50);
   assert(router.upstream.acks >= 2, "independent upstream must receive acquisition and renewal requests");
-  assert(router.upstream.echoes > 0, "controller gateway probe must reach the independent upstream");
+  assert(router.upstream.gatewayEchoes > 0, "controller gateway probe must reach the independent upstream");
   await expectWeb(port, identity);
   const wake = setInterval(() => router.send(""), 500);
   try { router.send(""); await router.expect(/login: /, 15000); } finally { clearInterval(wake); }

@@ -37,7 +37,12 @@ pub async fn probe(target : String) -> ProbeResult {
 /// Background status does not expose RTT and uses whole-second timestamps.
 /// A longer poll interval reduces idle wakeups while retaining the deadline.
 pub async fn probe_for_monitor(target : String) -> ProbeResult {
-  probe_with(target, receive_packet, poll_interval_ms=50)
+  probe_with(
+    target,
+    receive_packet,
+    poll_interval_ms=50,
+    payload=b"OpenLepus-Gateway",
+  )
 }
 
 ///|
@@ -55,8 +60,16 @@ async fn probe_with(
   target : String,
   receive : (Int32, FixedArray[Byte], Int32, FixedArray[Int32], Bytes) -> Int32,
   poll_interval_ms~ : Int32 = 5,
+  payload~ : Bytes = b"OpenLepus",
 ) -> ProbeResult {
-  probe_using(target, open_socket, send_packet, receive, poll_interval_ms~)
+  probe_using(
+    target,
+    open_socket,
+    send_packet,
+    receive,
+    poll_interval_ms~,
+    payload~,
+  )
 }
 
 ///|
@@ -66,6 +79,7 @@ async fn probe_using(
   send : (Int32, Bytes, Int32) -> Int32,
   receive : (Int32, FixedArray[Byte], Int32, FixedArray[Int32], Bytes) -> Int32,
   poll_interval_ms~ : Int32 = 5,
+  payload~ : Bytes = b"OpenLepus",
 ) -> ProbeResult {
   guard poll_interval_ms is (1..<=100) else {
     fail("invalid echo poll interval")
@@ -79,7 +93,6 @@ async fn probe_using(
   guard fd >= 0 else { fail("echo socket failed (errno \{-fd})") }
   defer ignore(@linux.close_fd(fd))
   let id = identifier[0].to_uint16()
-  let payload = b"OpenLepus"
   let request = @echo.echo_request(id, 1, payload[:]).unwrap()
   let start = @linux.BootTime.milliseconds()
   let sent = send(fd, request, request.length())
