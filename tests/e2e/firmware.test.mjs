@@ -10,12 +10,12 @@ import { deviceData, region, seedData, seedSettings, systemSlots } from "./firmw
 import { loopbackPort } from "./loopback.mjs";
 import { recover, retryInstall, watchWrites } from "./recovery.mjs";
 import {
-  admin, boot, browserInstall, connectLab, direct, directEfi, efiFirmware, firmware, firmwareName, images, localizedError, networkOnReload, secondAdmin, rescueBanner, slotHandoff,
+  admin, boot, browserInstall, connectLab, direct, efiFirmware, firmware, firmwareName, images, localizedError, networkOnReload, secondAdmin, rescueBanner, slotHandoff,
 } from "./router-lab.mjs";
 import { checkDeviceIdentity, setupCard } from "./setup-card.mjs";
 import { traceSteps } from "./trace-steps.mjs";
 
-assert(firmware, "Select OPENLEPUS_EFI or OPENLEPUS_UBOOT for the firmware suite");
+assert(firmware, "Set OPENLEPUS_EFI to external ARM64 UEFI firmware");
 
 test("the factory disk has its own login outside the portable system slot", async () => {
   const device = await region(images+"/factory.img",65536,65536);
@@ -63,7 +63,7 @@ function slotTrace(mark) {
   let lastStage;
   return {
     onLine(line) {
-      const slot = line.match(/^OpenLepus(?: EFI: selected| EFI: start|: booti) slot ([ABR])/);
+      const slot = line.match(/^OpenLepus EFI: (?:selected|start) slot ([ABR])/);
       if (slot) mark({A:"slot-a", B:"slot-b", R:"slot-r"}[slot[1]]);
       if (line === "update: writing inactive slot") mark("write-start");
       if (line === "update: first block durable") mark("first-block-durable");
@@ -500,7 +500,6 @@ if (direct && !browserInstall) for (const fault of ["large","partition","marker"
       await router.expect(/failed slot A/);
       before.fill(0,9*512,10*512);
     }
-    if (!directEfi) await router.expect(/automatic Rescue/);
     await router.expect(rescueBanner);
     await router.expect(/lwIP listening/);
     assert.deepEqual(await region(image,0,11*512),before);

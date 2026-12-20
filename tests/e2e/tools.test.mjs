@@ -153,7 +153,7 @@ test("each build makes a private offline setup card without logging its contents
   t.after(() => rmSync(dir, {recursive:true, force:true}));
   const cards = ["first","second"].map(name => {
     const path = dir + "/" + name;
-    const result = tool("image", ["identity", path, "U-Boot"]);
+    const result = tool("image", ["identity", path, "Direct EFI"]);
     assert.equal(result.status, 0, result.stderr);
     const log = result.stdout + result.stderr;
     const card = setupCard(path);
@@ -245,36 +245,6 @@ test("ARM64 links use the target builtins after musl and leave compile-only call
     "runtime object.o", "-lc", root + "/libclang_rt.builtins-aarch64.a",
     root + "/usr/lib/aarch64-linux-musl/crtn.o",
   ]);
-});
-
-test("only U-Boot C compilation can enter the shared object cache", t => {
-  const root = mkdtempSync(tmpdir() + "/openlepus-cc-");
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  for (const command of ["ccache", "clang"]) {
-    writeFileSync(root + "/" + command, '#!/bin/sh\necho "' + command + ' $@"\n', { mode: 0o700 });
-  }
-  drivers(root, "uboot-cc");
-  const cases = [
-    ["-c cmd/bootefi.c -o cmd/bootefi.o", true],
-    ["-c cmd/openlepus_rescue.S", false],
-    ["-c cmd/rescue-snp.efi", false],
-    ["-E cmd/bootefi.c", false],
-    ["-dumpmachine", false],
-    ["-o u-boot cmd/bootefi.o", false],
-  ];
-  writeFileSync(root + "/Makefile", "all:\n" +
-    cases.map(([args]) => "\t$(CC) " + args + "\n").join(""));
-  const options = readFileSync("tools/uboot.args", "utf8").trimEnd().split("\n");
-  for (const cache of ["", root + "/cache"]) {
-    const compiler = cache ? ["UBOOT_CC=" + root + "/uboot-cc"] : [];
-    const result = spawnSync("make", ["-s", ...options, ...compiler], {
-      cwd:root, env:{PATH:root + ":" + process.env.PATH, CCACHE_DIR:cache},
-      encoding: "utf8", timeout: 3000,
-    });
-    assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(result.stdout.trim().split("\n"), cases.map(([args, cached]) =>
-      (cache && cached ? "ccache " : "") + "clang --target=aarch64-linux-gnu -mno-outline-atomics " + args));
-  }
 });
 
 test("the guest launcher rejects invalid arguments before starting QEMU", () => {

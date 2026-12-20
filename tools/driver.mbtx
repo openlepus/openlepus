@@ -8,7 +8,7 @@ import {
 ----
 
 ///|
-/// Both Moon and Make require an executable for each compiler invocation.
+/// Moon requires an executable for each compiler invocation.
 /// Install one native driver under each ABI name. Never re-enter the build
 /// tool while it is compiling a package or expanding a response file.
 async fn main {
@@ -37,18 +37,6 @@ async fn main {
         fail("Expected the ARM64 build sysroot")
       }
       ("clang", musl(root, args))
-    }
-    "uboot-cc" => {
-      let cache = args.contains("-c") &&
-        args.any(arg => arg.has_suffix(".c")) &&
-        !args.any(arg => {
-          arg.has_suffix(".s") || arg.has_suffix(".S") || arg.has_suffix(".efi")
-        })
-      if cache {
-        ("ccache", ["clang", ..args])
-      } else {
-        ("clang", args)
-      }
     }
     _ => {
       guard args is ["install", first, .. rest] && !path.has_suffix(".mbtx") else {

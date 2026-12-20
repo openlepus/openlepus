@@ -7,7 +7,7 @@ function boot(marks, phase = "cold") {
 }
 
 test("forwarding can precede the checkpoint even when the HTTPS branch finishes last", () => {
-  const report = forwardingSummary("U-Boot", [
+  const report = forwardingSummary("Direct EFI", [
     boot({ slot: 10, "archive-verified": 45, handoff: 50, ports: 130, settings: 115, wan: 145,
       route: 150, lan: 140, policy: 148, "forwarding-enabled": 151,
       forwarded: 155, "dhcp-dns": 152, https: 183, routing: 190 }),
@@ -44,5 +44,5 @@ test("nearest ranks use per-boot intervals and report partial sample sizes", () 
 
 test("the twentieth sample separates p95 from the maximum", () => {
   const runs = Array.from({ length: 20 }, (_, i) => boot({ slot: 20 - i }, "warm"));
-  assert.ok(forwardingSummary("U-Boot", runs).includes("| slot | start | — | — | 10 / 19 | 10 / 19 |"));
+  assert.ok(forwardingSummary("Direct EFI", runs).includes("| slot | start | — | — | 10 / 19 | 10 / 19 |"));
 });

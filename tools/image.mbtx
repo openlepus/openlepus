@@ -1024,7 +1024,7 @@ fn factory_pipeline(
 ) -> (Plan, Array[String]) raise {
   let disk = work + "/factory.img"
   let (model, size, first, sectors) = if direct {
-    ("U-Boot", "145M", "83", 196608)
+    ("Direct EFI", "145M", "83", 196608)
   } else {
     ("EFI", "193M", "ef, bootable", 294912)
   }
@@ -1584,7 +1584,7 @@ let usage : String =
   #|Usage: moon run tools/image.mbtx -- [--preview|--mermaid|--dot] [--jobs N] COMMAND
   #|  lab | device [--hardware [--serial-rescue|--native-shell]|--watchdog] | bpi-r3 [--hardware MAC_FILE [--serial-rescue|--native-shell]|--rescue|--watchdog]
   #|  factory --direct|--efi | update VERSION --direct|--efi [--pad-test]
-  #|  identity PATH U-Boot|EFI|Lab|Wired | provision SOURCE OUTPUT
+  #|  identity PATH "Direct EFI"|EFI|Lab|Wired | provision SOURCE OUTPUT
   #|  sign KERNEL ARCHIVE VERSION OUTPUT WORK --direct|--efi
 
 ///|
@@ -1625,8 +1625,15 @@ async fn main {
     @fs.realpath(dir)
   }
   match args {
-    ["identity", path, "U-Boot" | "EFI" | "Lab" | "Wired" as model] =>
-      execute(mode, task("Create identity", identity(path, model)))
+    [
+      "identity",
+      path,
+      "Direct EFI"
+      | "U-Boot"
+      | "EFI"
+      | "Lab"
+      | "Wired" as model,
+    ] => execute(mode, task("Create identity", identity(path, model)))
     ["provision", source, output] =>
       staged(mode, output, work => {
         let seed = task("Write installation seeds", () => {
@@ -1773,7 +1780,7 @@ async test "cards and credentials are private, distinct and never replaced in pl
   let root = @fs.tmpdir(prefix="openlepus cards | ")
   defer @fs.remove(root, recursive=true)
   let seen = []
-  for (model, days) in [("U-Boot", 2), ("Wired", 365)] {
+  for (model, days) in [("Direct EFI", 2), ("Wired", 365)] {
     let dir = root + "/" + model
     identity(dir, model, days~)()
     let html = @fs.read_text(dir + "/setup.html")

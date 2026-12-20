@@ -16,17 +16,14 @@ import { testLog, testLogLevel } from "./trace-steps.mjs";
 import { layouts, providers } from "../service-layouts/roles.mjs";
 
 export const efiFirmware = process.env.OPENLEPUS_EFI;
-const uboot = process.env.OPENLEPUS_UBOOT;
 export const directEfi = process.env.OPENLEPUS_DIRECT_EFI;
-assert(!(uboot && efiFirmware));
-assert(!directEfi || (efiFirmware && !uboot), "Direct EFI needs its external EFI firmware");
-export const direct = uboot || directEfi;
-export const firmware = uboot || efiFirmware;
-export const firmwareName = directEfi ? "Direct EFI" : uboot ? "U-Boot" : "EFI";
-export const rescueBanner = directEfi ? /OpenLepus EFI: Web Rescue/ : /booting embedded Rescue EFI/;
+assert(!directEfi || efiFirmware, "Direct EFI needs its external EFI firmware");
+export const direct = directEfi;
+export const firmware = efiFirmware;
+export const firmwareName = directEfi ? "Direct EFI" : "EFI";
+export const rescueBanner = /OpenLepus EFI: Web Rescue/;
 export function slotHandoff(slot, trial) {
-  return new RegExp((directEfi ? "OpenLepus EFI: start" : "OpenLepus: booti") +
-    " slot " + slot + " trial=" + trial);
+  return new RegExp("OpenLepus EFI: start slot " + slot + " trial=" + trial);
 }
 export const servicesProfile = process.env.OPENLEPUS_SERVICES || "combined";
 assert(["combined", "split"].includes(servicesProfile) || Object.hasOwn(providers, servicesProfile));

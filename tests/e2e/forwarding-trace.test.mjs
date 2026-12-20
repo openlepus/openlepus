@@ -50,9 +50,9 @@ test("the three paths require only the firmware milestones they can observe", ()
   for (const [path, lines] of [
     ["Direct Linux", []],
     ["EFI", ["OpenLepus EFI: selected slot A", "OpenLepus EFI: kernel read", "OpenLepus EFI: Linux EFI stub"]],
-    ["U-Boot", ["OpenLepus: checking slot A trial=0", "OpenLepus: kernel read",
-      "OpenLepus: kernel verified", "OpenLepus: archive read", "OpenLepus: archive verified",
-      "OpenLepus: booti slot A trial=0"]],
+    ["Direct EFI", ["OpenLepus EFI: checking slot A trial=0", "OpenLepus EFI: kernel read",
+      "OpenLepus EFI: kernel verified", "OpenLepus EFI: archive read", "OpenLepus EFI: archive verified",
+      "OpenLepus EFI: start slot A trial=0"]],
   ]) {
     const trace = new ForwardingTrace();
     trace.begin("cold", 0);

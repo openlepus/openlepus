@@ -52,7 +52,7 @@ To roll back a release, restore the previous reviewed runtime URL and digest tog
 
 ### Boot from a virtual microSD card
 
-Install the Linux and browser prerequisites above, `gdisk`, `gzip` and the device tree compiler with `fdtoverlay`, `fdtget` and `fdtput`. Use a private build directory. Keep `OPENLEPUS_SERVICES`, `OPENLEPUS_EFI` and `OPENLEPUS_UBOOT` unset.
+Install the Linux and browser prerequisites above, `gdisk`, `gzip` and the device tree compiler with `fdtoverlay`, `fdtget` and `fdtput`. Use a private build directory. Keep `OPENLEPUS_SERVICES`, `OPENLEPUS_EFI` and `OPENLEPUS_DIRECT_EFI` unset.
 
 ```sh
 moon run tools/build.mbtx -- --jobs 6 kernel bpi-r3
@@ -158,7 +158,7 @@ The [installed browser check](../tests/e2e/setup.test.mjs) starts each language 
 
 ## Standalone wired image
 
-Use the [guest build](#build-the-guests) with `device` in place of `lab` for a single private initramfs. Each build generates a new test identity. Keep `_build/device/` private, including the setup card and the boot archive with its TLS key. Leave `OPENLEPUS_SERVICES`, `OPENLEPUS_EFI` and `OPENLEPUS_UBOOT` unset.
+Use the [guest build](#build-the-guests) with `device` in place of `lab` for a single private initramfs. Each build generates a new test identity. Keep `_build/device/` private, including the setup card and the boot archive with its TLS key. Leave `OPENLEPUS_SERVICES`, `OPENLEPUS_EFI` and `OPENLEPUS_DIRECT_EFI` unset.
 
 ```sh
 moon run tools/image.mbtx -- device
@@ -187,7 +187,7 @@ A clean inventory is necessary but does not prove that device code never calls a
 
 The interactive `wired --device` command boots the [wired lab archive](../tools/run.mbtx) at `wired/boot.cpio` with dnsmasq. To exercise the OpenLepus DHCPv4 server and DNS forwarder together, use the [standalone wired image](#standalone-wired-image) at `device/boot.cpio` or the [BPI-R3 emulator](#install-the-bpi-r3-emulator).
 
-After [building the guests](#build-the-guests), start one ARM64 guest with a disposable settings disk. Leave `OPENLEPUS_EFI` and `OPENLEPUS_UBOOT` unset.
+After [building the guests](#build-the-guests), start one ARM64 guest with a disposable settings disk. Leave `OPENLEPUS_EFI` and `OPENLEPUS_DIRECT_EFI` unset.
 
 ```sh
 build_dir=$(moon run tools/build.mbtx -- root)
@@ -312,7 +312,7 @@ moon run tools/run.mbtx -- probe recovery
 
 The [ARM64 test](../tests/e2e/service-probe.test.mjs) connects exactly two QEMU NICs over a private Unix stream. The [Linux client](../apps/network/probe_client.mbt) at `10.0.2.20/24` contacts `10.0.2.15:19244` without DHCP, DNS or a QEMU user network. The Linux case starts a [lab worker](../apps/network/probe.mbt), repeats the exchange after both processes restart and has no HTTP server. Only the verification guests without a system slot accept these two roles.
 
-Each firmware run boots U-Boot and the actual embedded EFI payload with no Linux kernel or bootable system disk on the server. Check for the EFI startup message, inspect the embedded ARM64 application and require an empty import directory. The [raw UDP adapter](../tests/rescue/probe.c) copies the accepted source and four bytes before returning the receive buffer. The existing SNP pump polls the timer independently of traffic. It needs no Linux sockets, filesystem, worker or Async runtime. Keep the fixed [Web Rescue address](firmware.md#diagnose-a-router-and-regain-access) available throughout.
+Each firmware run loads the standalone EFI application through external UEFI firmware, without Linux or a bootable system disk on the server. Set `OPENLEPUS_RESCUE_FIRMWARE` to the host's ARM64 EDK II file. Check SNP initialization, inspect the ARM64 PE and require an empty import directory. The [raw UDP adapter](../tests/rescue/probe.c) copies the accepted source and four bytes before returning the receive buffer. The SNP pump polls timers independently of traffic and needs no Linux socket, filesystem, worker or Async runtime. Keep the fixed [Web Rescue address](firmware.md#diagnose-a-router-and-regain-access) available throughout.
 
 | Target | Firmware policy | Additional checks |
 | --- | --- | --- |
@@ -326,7 +326,7 @@ The [runner](../tools/run.mbtx) builds all four combinations of `OPENLEPUS_RESCU
 
 With both flags enabled, the EFI application injects a request into its own instance before processing any frames. It stops with a pending timer, checks that the stopped instance ignores input, rebinds its single UDP port and verifies that the old timer stays cancelled. This startup check sends no packets. Only real client exchanges count toward the 28 acknowledged requests and 28 elapsed timers.
 
-Allow at most 4 KiB additional space in each EFI file and U-Boot binary, one 4 KiB PE image page, 256 more tracked heap bytes and one UDP control block for this probe. Report allocator peaks against separate 64 KiB limits for the MoonBit runtime and lwIP heap. Record TCP and UDP control blocks separately. These figures exclude driver storage, EFI allocator overhead and other static buffers. The counters are test instrumentation. Reassess all limits for each real protocol and confirm them on physical hardware before relying on them.
+Allow at most 4 KiB additional space in each EFI file, one 4 KiB PE image page, 256 more tracked heap bytes and one UDP control block for this probe. Report allocator peaks against separate 64 KiB limits for the MoonBit runtime and lwIP heap. Record TCP and UDP control blocks separately. These figures exclude driver storage, EFI allocator overhead and other static buffers. The counters are test instrumentation. Reassess all limits for each real protocol and confirm them on physical hardware before relying on them.
 
 ### DHCP in Web Rescue
 
@@ -339,7 +339,7 @@ The [firmware test](../tests/e2e/rescue-dhcp.test.mjs) boots the actual EFI appl
 - Scan a separate 145 MiB read-only image. Begin renewal after Chrome observes the busy state. After the ACK, verify by QMP that disk reads have started and the scan is still incomplete. Verify the result and the next heartbeat.
 - With DHCP disabled or all four addresses still occupied after disconnect, require a failed lease attempt before explicitly setting `10.0.2.20/24`. Repeat the browser checks. Do not switch to a static address in a lease test.
 
-Compare matched images without instrumentation. Allow an additional 32 KiB each for EFI and U-Boot files and 40 KiB for the loaded PE image. Check the tracked runtime and lwIP heaps independently against 64 KiB each. The adapter reuses the two SNP buffers, adds no static frame or UDP control block and handles at most one incoming frame and one DHCP reply per pass. The installation upload window remains 128 KiB. Use separate disposable media for installation and repair.
+Compare matched images without instrumentation. Allow an additional 32 KiB for the EFI file and 40 KiB for the loaded PE image. Check the tracked runtime and lwIP heaps independently against 64 KiB each. The adapter reuses the two SNP buffers, adds no static frame or UDP control block and handles at most one incoming frame and one DHCP reply per pass. The installation upload window remains 128 KiB. Use separate disposable media for installation and repair.
 
 ### DNS in Web Rescue
 
@@ -355,7 +355,7 @@ After [building the guests](#build-the-guests), run `moon run tools/run.mbtx -- 
 
 The [transport adapter](../platform/efi/rescue/dns.c) reserves one UDP control block, one TCP listener and two TCP client slots. A partial frame has two seconds from its first byte. Idle and unacknowledged responses expire after three seconds. A peer can have one outstanding reply. Each pump pass submits at most one TCP answer and handles at most one incoming frame. Replies fit in 512 bytes. The larger synthetic TXT record set in the [codec test](../libs/model/service/dns/firmware_test.mbt) exercises truncation separately.
 
-Compare uninstrumented files with the DHCP-only build. Allow an additional 48 KiB each for EFI and U-Boot files, 64 KiB for the loaded EFI image and 8 KiB for static DNS transport storage. Instrumented images retain the separate 64 KiB runtime and lwIP heap limits, 24 TCP control blocks and the existing HTTP, event and upload budgets.
+Compare uninstrumented files with the DHCP-only build. Allow an additional 48 KiB for the EFI file, 64 KiB for the loaded EFI image and 8 KiB for static DNS transport storage. Instrumented images retain the separate 64 KiB runtime and lwIP heap limits, 24 TCP control blocks and the existing HTTP, event and upload budgets.
 
 ### Compare LAN roles
 
@@ -465,21 +465,21 @@ The [forwarding test](../tests/e2e/forwarding.test.mjs) starts two [fixed-addres
 
 **Use `forwarded` for the first successful round trip.** This measures one existing client's IPv4 path to a controlled origin, including return traffic. It excludes client boot, address acquisition, DNS and browser startup. It cannot establish public Internet access or continuous availability. The sampling interval, guest scheduling and serial delivery affect the result. A late response can push the observation into a later interval.
 
-After [building the guests](#build-the-guests), run the direct Linux check alone. For the complete U-Boot path, first build the [direct image and firmware](firmware.md#embedded-diagnostics-and-ab-trials).
+After [building the guests](#build-the-guests), run the direct Linux check alone. For Direct EFI, first build the [direct image and application](firmware.md#embedded-diagnostics-and-ab-trials).
 
 ```sh
 build_dir=$(moon run tools/build.mbtx -- root)
 export PATH="$build_dir/qemu/bin:$PATH"
 node --test tests/e2e/forwarding.test.mjs
-OPENLEPUS_UBOOT="$build_dir/direct.bin" OPENLEPUS_BOOT_RUNS=20 \
+OPENLEPUS_EFI="$firmware" OPENLEPUS_DIRECT_EFI="$build_dir/direct.efi" OPENLEPUS_BOOT_RUNS=20 \
   node --test tests/e2e/forwarding.test.mjs
 ```
 
-Each run uses a new disk and performs one cold start and one reboot. Set `OPENLEPUS_BOOT_RUNS` to 1–100 (default 1) and `OPENLEPUS_ROUTER_CPUS` to 1–4 (default 1). Select EFI with `OPENLEPUS_EFI` and its [matching disk](firmware.md#reproduce-the-tests). Actions measures direct Linux, EFI and U-Boot, including both one and two vCPUs on U-Boot.
+Each run uses a new disk and performs one cold start and one reboot. Set `OPENLEPUS_BOOT_RUNS` to 1–100 (default 1) and `OPENLEPUS_ROUTER_CPUS` to 1–4 (default 1). Select external firmware with `OPENLEPUS_EFI` and the [matching disk](firmware.md#reproduce-the-tests); set `OPENLEPUS_DIRECT_EFI` for the direct-layout application. Actions measures direct Linux, legacy EFI and Direct EFI, including one and two vCPUs on Direct EFI.
 
 | Milestones | What the host observes |
 | --- | --- |
-| `slot`, `kernel-read`, `kernel-verified`, `archive-read`, `archive-verified`, `handoff` | U-Boot starts checking the factory slot, reads and verifies each payload, then announces `booti`. EFI reports slot selection, kernel read and handoff to the stub, which then reads the archive. Direct Linux skips these markers. |
+| `slot`, `kernel-read`, `kernel-verified`, `archive-read`, `archive-verified`, `handoff` | Direct EFI checks the selected slot, reads and verifies both payloads, then starts the Linux stub. The legacy loader reports selection, kernel read and stub handoff. Direct Linux skips these markers. |
 | `linux`, `unpack`, `initrd`, `init`, `pid1` | First Linux banner, initramfs unpack start, initrd release, kernel invocation of init and PID 1 ready after early mounts and console setup. Other kernel work can overlap unpacking. |
 | `owner`, `ports`, `settings` | The network controller starts. Port discovery and loading confirmed settings or defaults run concurrently. |
 | `wan`, `route`, `lan`, `policy`, `forwarding-enabled` | WAN setup, static route selection, LAN setup, packet policy and kernel forwarding follow the [wired dependencies](architecture.md#router-startup). In DHCP mode the route step leaves the port unnumbered until the first accepted lease. |

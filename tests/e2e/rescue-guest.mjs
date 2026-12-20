@@ -34,12 +34,10 @@ export async function checkRescueDnsRuntime(t, samples) {
   return end;
 }
 
-// Inspect the PE actually embedded in each U-Boot binary, including the two
-// instrumented variants. The on-disk file size excludes zero-filled sections.
+// Inspect the standalone PE, including instrumented service profiles.
+// The on-disk file size excludes zero-filled sections.
 export async function sizes(t, name) {
   const efi = await readFile(buildPath(name + ".efi"));
-  const image = await readFile(buildPath(name + ".bin"));
-  assert(image.includes(efi), name + " embeds its matching EFI application");
   const pe = efi.readUInt32LE(60);
   assert.equal(efi.readUInt32LE(pe), 0x4550);
   assert.equal(efi.readUInt16LE(pe + 4), 0xaa64);
@@ -48,17 +46,19 @@ export async function sizes(t, name) {
   assert.equal(efi.readUInt16LE(header + 68), 10); // EFI application
   assert(efi.readUInt32LE(header + 108) >= 2);
   assert.equal(efi.readBigUInt64LE(header + 120), 0n, "no PE imports");
-  const result = {efi:efi.length, uboot:image.length, loaded:efi.readUInt32LE(header + 56)};
+  const result = {efi:efi.length, loaded:efi.readUInt32LE(header + 56)};
   t.diagnostic(name + " bytes " + JSON.stringify(result));
   return result;
 }
 
 export async function runFirmware(t, name, medium, exercise) {
+  const firmware = process.env.OPENLEPUS_RESCUE_FIRMWARE || process.env.OPENLEPUS_EFI;
+  assert(firmware, "Set OPENLEPUS_RESCUE_FIRMWARE to external ARM64 UEFI firmware");
   const dir = await mkdtemp("/tmp/openlepus-probe-");
   t.after(() => rm(dir, {recursive:true, force:true}));
   const args = ["-machine", "virt,acpi=off", "-cpu", "cortex-a57", "-accel", "tcg", "-m", "512",
     "-nodefaults", "-no-user-config", "-display", "none", "-serial", "stdio", "-monitor", "none",
-    "-no-reboot", "-bios", buildPath(name + ".bin"), "-device", "virtio-rng-device",
+    "-no-reboot", "-bios", firmware, "-kernel", buildPath(name + ".efi"), "-device", "virtio-rng-device",
     "-qmp", "unix:" + dir + "/qmp,server=on,wait=off",
     "-netdev", "stream,id=lan,server=on,addr.type=unix,addr.path=" + dir + "/lan",
     "-device", "virtio-net-device,netdev=lan,mac=52:54:00:00:03:01"];
@@ -79,7 +79,7 @@ export async function runFirmware(t, name, medium, exercise) {
   const listening = "SNP + lwIP listening 10.0.2.15:80";
   try {
     for (let i = 0; i < 300 && vm.exitCode === null && !log.includes(listening); i++) await delay(100);
-    assert.match(log, /booting embedded Rescue EFI/);
+    assert.match(log, /SNP initialized/);
     assert(log.includes(listening), log);
     const media = () => verifyMedia(dir + "/qmp", medium ? 1 : 0);
     const read = await media();

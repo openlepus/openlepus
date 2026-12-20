@@ -239,6 +239,8 @@ One initial run timed out after 10 s waiting for the returning client's ACK duri
 
 ## Web Rescue on the same program revision
 
+The observations below predate the standalone EFI migration. U-Boot sizes refer to that historical firmware and are not current build outputs.
+
 The [pre-boot checks](../tools/run.mbtx) ran U-Boot and the EFI application on isolated ARM64 QEMU links. A separate client acquired its own address. The router ran no Linux services during diagnosis. No host resolver or emulator DHCP server answered on the recovery link.
 
 | Image and media | Verified behavior |

@@ -5,10 +5,10 @@ import { mkdtemp, open, readFile, rm } from "node:fs/promises";
 import test from "node:test";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { seedData, seedSettings } from "./firmware-disk.mjs";
-import { boot, browserInstall, direct, directEfi, firmware, firmwareName, images, slotHandoff } from "./router-lab.mjs";
+import { boot, browserInstall, direct, firmware, firmwareName, images, slotHandoff } from "./router-lab.mjs";
 import { traceSteps } from "./trace-steps.mjs";
 
-assert(firmware && !browserInstall, "Run fallback checks on the original EFI or U-Boot image");
+assert(firmware && !browserInstall, "Run fallback checks on an installed EFI image");
 
 // Reproduce disk states at independent power boundaries, before QEMU opens the copy.
 const faults = ["interrupted","invalid","unavailable"];
@@ -74,14 +74,14 @@ for (const fault of faults) {
     }
     if (direct && (fault === "invalid" || fault === "archive")) {
       // Prove the digest check rejected B before handoff. A damaged kernel
-      // header could otherwise fail later in booti and still fall back.
+      // header could otherwise fail later in LoadImage and still fall back.
       const kernel = fault === "invalid";
       const bytes = kernel ? payload.subarray(512,512+kernelSize) : payload.subarray(offset);
       const actual = createHash("sha256").update(bytes).digest("hex");
       const expected = (kernel ? payload.subarray(32,64) : payload.subarray(64,96)).toString("hex");
       assert.notEqual(actual,expected);
       await router.expect(new RegExp("sha256 for .*" + actual + " != " + expected));
-      await router.expect(directEfi ? /OpenLepus EFI: failed slot B/ : /OpenLepus: failed slot B/);
+      await router.expect(/OpenLepus EFI: failed slot B/);
       mark("rejected-b");
     }
     if (fault==="unavailable") {

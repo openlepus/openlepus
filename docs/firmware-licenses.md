@@ -1,6 +1,6 @@
 # EFI application dependencies
 
-This inventory covers the independent applications built by `tools/firmware.mbtx rescue --efi-only`. It does not declare the repository, Linux images or external firmware free of GPL components. Filesystem modules, Linux and external firmware retain their separate licenses.
+This inventory covers the independent applications built by `tools/firmware.mbtx rescue`. `--efi-only` remains an alias. It does not declare the repository, Linux images or external firmware free of GPL components. Filesystem modules, Linux and external firmware retain their separate licenses.
 
 ## Application boundary
 
@@ -20,10 +20,20 @@ Archive digests and URLs are fixed in [the build tool](../tools/firmware.mbtx); 
 
 The HTTP parser's staged warning configuration is adjusted by the build tool; its existing upstream modification notice is retained. Mbed TLS is fetched independently of U-Boot and receives no U-Boot transform patch. The notice package retains the full Core notice and GNU EFI package copyright file, which also describe upstream files not linked by every profile. Compiler/runtime or dependency updates require this inventory and generated notices to be checked again.
 
-## Remaining U-Boot boundary
+## Retired U-Boot integration
 
 The former native SHA benchmark linked GPL-only U-Boot objects into an Apache-licensed test and has been retired. The independent applications do not use those objects.
 
-The custom U-Boot build, media command, embedded-application patch, A/B environment and firmware hash transform still belong to the existing firmware path. Their current licenses and notices remain in force while replacement normal boot, browser installation, signed updates, confirmation and rollback are verified. Passing read-only diagnostics or offline installation alone is not sufficient to remove this path. Track that retirement in [#236](https://github.com/openlepus/openlepus/issues/236), and coordinate installed Linux runtime changes through [#228](https://github.com/openlepus/openlepus/issues/228).
+The current tree no longer contains the custom U-Boot build, media command, embedded-application patch, A/B environment or firmware hash transform. Normal boot and Web Rescue use the standalone EFI implementation. Historical commits retain their original licenses; this change does not relicense their contents. The Linux argument `OPENLEPUS_BOOT=uboot` remains a direct-layout compatibility marker rather than evidence of linked firmware code. Installed Linux runtime migration remains in [#228](https://github.com/openlepus/openlepus/issues/228).
 
-EDK II used for ARM64 virt is separately supplied external firmware. The QEMU firmware-configuration loading used by these tests is a virtual-board mechanism; it is not evidence that a physical board can recover after loss of its entire boot medium. Hardware boot firmware and recovery placement require separate qualification.
+## Separately supplied system components
+
+| Component | Actual use and source record | Distribution boundary |
+| --- | --- | --- |
+| ARM64 UEFI firmware | Caller-selected EDK II file for `virt`; Ubuntu CI installs `qemu-efi-aarch64` and uses `AAVMF_CODE.fd` | Separate firmware artifact. Record the exact distributor package/version and retain that distributor's component notices when supplying it. OpenLepus does not rebuild or relicense it. |
+| BPI-R3 boot stages | [Pinned OpenWrt 25.12.6 SD image](../platform/boards/bpi-r3/firmware.sha256); [the builder](../tools/image.mbtx) extracts BL2 and the BL31/U-Boot firmware package | External firmware retains its upstream licensing, including GPL-covered U-Boot. Use the matching OpenWrt source/build records and notices when redistributing these stages. Only standard boot commands and UEFI interfaces connect them to OpenLepus. |
+| Linux and guest system programs | Kernel and package pins remain in the build tools and platform manifests | Separate system artifacts retain their own licenses and distribution obligations. Their presence does not change the license grant of OpenLepus source. Filesystem licensing is outside this remediation. |
+
+Retain the generated `<image>.licenses` directory with the matching EFI application, including when embedding it in a BPI-R3 Rescue card. These application notices do not replace the external firmware or Linux notices and corresponding-source obligations. No public firmware release is performed by this change.
+
+The QEMU firmware-configuration loading used by `virt` tests is independent of block storage. It is not evidence that physical hardware can recover after loss of its entire boot medium. Hardware boot firmware and recovery placement require separate qualification.

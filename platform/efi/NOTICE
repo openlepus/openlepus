@@ -31,6 +31,8 @@ justjavac/http_parser 0.1.0
 Original MoonBit modifications: MIT. Adapted uWebSockets work: Apache-2.0.
 See HTTP-Parser.LICENSE, HTTP-Parser.LICENSE-APACHE and HTTP-Parser.NOTICE.
 The existing upstream NOTICE records the source revision and modifications.
+OpenLepus adjusts only the staged parser package's compiler warning flags;
+the parser source is unchanged.
 
 Direct boot and writable profiles (direct, recovery and media-test):
 

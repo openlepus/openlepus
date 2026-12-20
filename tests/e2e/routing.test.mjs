@@ -15,7 +15,7 @@ import { serviceClient } from "./service-client.mjs";
 import { buildPath } from "./artifacts.mjs";
 import { checkDeviceIdentity } from "./setup-card.mjs";
 
-assert(!firmware, "Use firmware.test.mjs for EFI and U-Boot");
+assert(!firmware, "Use firmware.test.mjs for installed EFI images");
 
 test("WAN DHCP renewal, expiry and upstream DNS recovery", wanLease);
 

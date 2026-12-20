@@ -10,7 +10,8 @@ import { mkdtempSync, openSync, closeSync, readFileSync, writeFileSync,
 import { buildPath } from "./artifacts.mjs";
 
 const dir = mkdtempSync("/tmp/openlepus-media-");
-const efi = process.env.OPENLEPUS_EFI;
+const efi = process.env.OPENLEPUS_RESCUE_FIRMWARE || process.env.OPENLEPUS_EFI;
+assert(efi, "Set OPENLEPUS_RESCUE_FIRMWARE to external ARM64 UEFI firmware");
 test.after(() => rmSync(dir,{recursive:true,force:true}));
 const base = buildPath("direct") + "/";
 const factory = readFileSync(base+"factory.olst");
@@ -71,9 +72,9 @@ function run(disks, bundle, action, code, interrupt=0) {
   writeFileSync(input,Buffer.concat([header,bundle]));
   const args = ["-machine","virt,acpi=off","-cpu","cortex-a57","-accel","tcg","-m","512",
     "-nodefaults","-display","none","-serial","stdio","-monitor","none","-no-reboot",
-    "-bios",efi || buildPath("media-test.bin"),"-device","virtio-rng-device",
+    "-bios",efi,"-device","virtio-rng-device",
     "-device","loader,file="+input+",addr=0x48000000,force-raw=on"];
-  if (efi) args.push("-kernel",buildPath("media-test.efi"));
+  args.push("-kernel",buildPath("media-test.efi"));
   for (const [i,path] of disks.entries()) {
     args.push("-drive","file="+path+",format=raw,if=none,id=d"+i,
       "-device","virtio-blk-device,drive=d"+i);

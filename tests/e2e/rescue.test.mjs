@@ -9,8 +9,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { buildPath } from "./artifacts.mjs";
 
-const efi = process.env.OPENLEPUS_EFI;
-assert(!(efi && process.env.OPENLEPUS_UBOOT), "Select one firmware provider");
+const efi = process.env.OPENLEPUS_RESCUE_FIRMWARE || process.env.OPENLEPUS_EFI;
+assert(efi, "Set OPENLEPUS_RESCUE_FIRMWARE to external ARM64 UEFI firmware");
 assert(!process.env.OPENLEPUS_DIRECT_EFI || efi, "Direct EFI needs its external EFI firmware");
 
 const cases = [
@@ -28,18 +28,18 @@ if (process.env.OPENLEPUS_RESCUE_DEDICATED === "1") {
 }
 
 for (const [kinds, state, zh = "不支持的磁盘布局", en = "Unsupported disk layout"] of cases) {
-  test((efi ? "standalone EFI" : "embedded") + " Rescue with "+(kinds.join("+") || "no disk"), { timeout: 60000 }, async t => {
+  test("standalone EFI Rescue with "+(kinds.join("+") || "no disk"), { timeout: 60000 }, async t => {
     const dir = await mkdtemp("/tmp/openlepus-rescue-");
     const port = await loopbackPort();
     const args = ["-machine","virt,acpi=off","-cpu","cortex-a57","-accel","tcg","-m","512",
       "-nodefaults","-display","none","-serial","stdio","-monitor","none","-no-reboot",
-      "-bios",efi || process.env.OPENLEPUS_UBOOT || buildPath("rescue.bin"),"-qmp","unix:"+dir+"/qmp,server=on,wait=off",
+      "-bios",efi,"-qmp","unix:"+dir+"/qmp,server=on,wait=off",
       "-netdev","user,id=lan,restrict=on,hostfwd=tcp:127.0.0.1:"+port+"-10.0.2.15:80",
       "-device","virtio-rng-device","-device",
       "virtio-net-device,netdev=lan" + (process.env.OPENLEPUS_RESCUE_DEDICATED === "1" ? ",mac=52:54:00:00:03:01" : "")];
     // EDK II loads the application from QEMU's firmware configuration channel.
     // No ESP or other recovery disk can disguise a missing system disk.
-    if (efi) args.push("-kernel",process.env.OPENLEPUS_DIRECT_EFI || buildPath("rescue.efi"));
+    args.push("-kernel",process.env.OPENLEPUS_DIRECT_EFI || buildPath("rescue.efi"));
     for (const [i, kind] of kinds.entries()) {
       const path = dir+"/"+i+".img";
       await disk(path,kind);
@@ -58,7 +58,6 @@ for (const [kinds, state, zh = "不支持的磁盘布局", en = "Unsupported dis
       await rm(dir,{recursive:true, force:true});
     });
     for (let i=0; i<300 && vm.exitCode===null && !log.includes("lwIP listening"); i++) await delay(100);
-    if (!efi) assert.match(log,/booting embedded Rescue EFI/);
     assert.match(log,/lwIP listening/);
     const initial = await verifyMedia(dir+"/qmp",kinds.length);
     t.diagnostic("Boot read " + initial + " bytes including firmware probes");
@@ -88,7 +87,7 @@ for (const [kinds, state, zh = "不支持的磁盘布局", en = "Unsupported dis
       let waiting;
       // Both boot paths check the media, languages and live scan. Exercise the
       // shared stream deadlines and subscriber limit once in standalone Rescue.
-      if (!process.env.OPENLEPUS_UBOOT && kinds[0] === "blank") {
+      if (kinds[0] === "blank") {
         // A silent stream exercises the heartbeat deadline even while TCP
         // remains open. Pause only this disposable guest, then resume it.
         vm.kill("SIGSTOP");
@@ -101,7 +100,7 @@ for (const [kinds, state, zh = "不支持的磁盘布局", en = "Unsupported dis
         for (const view of [page, observer]) {
           await view.locator("#check:enabled").waitFor({timeout:10000});
         }
-      } else if (!process.env.OPENLEPUS_UBOOT) {
+      } else {
         // The firmware reserves two streams. A third page can still load
         // and must receive current state once an observer disconnects.
         waiting = await browser.newPage();
