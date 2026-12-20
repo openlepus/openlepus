@@ -2,8 +2,10 @@ import {
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/socket",
   "moonbitlang/core/env",
+  "openlepus/model",
   "openlepus/model/service",
   "openlepus/services/linux",
+  "openlepus/services/linux/roles",
   "openlepus/services/router",
 }
 

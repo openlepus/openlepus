@@ -11,10 +11,11 @@ pub fn httpd_requested() -> Bool {
 fn httpd_program(owner : Array[String], read : () -> Layout?) -> String? {
   match owner {
     ["/network" | "/lab"] => Some("/router")
-    ["/sbin/network"] if read() == Some(Board) => Some("/sbin/httpd")
+    ["/sbin/network"] if read() is Some(Board | Installed) =>
+      Some("/sbin/httpd")
     [path, "network"] => {
       guard read() is Some(layout) &&
-        layout != Board &&
+        !(layout is (Board | Installed)) &&
         path == layout.spec(Network).executable else {
         return None
       }
