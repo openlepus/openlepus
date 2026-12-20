@@ -487,7 +487,9 @@ fn board_manifest(
   generated : String,
   native~ : Bool,
   development~ : Bool = false,
+  legacy_serial~ : Bool = false,
 ) -> String raise {
+  guard !(legacy_serial && native) else { fail("Ambiguous serial profile") }
   guard !development || native else {
     fail("Development commands require a shell profile")
   }
@@ -502,7 +504,9 @@ fn board_manifest(
     ) else {
     fail("Invalid generated command manifest")
   }
-  let record = if native {
+  let record = if legacy_serial {
+    generated.replace(old="/aarch64/lepus ", new="/aarch64/lepus-serial ")
+  } else if native {
     generated.replace(
       old="${OPENLEPUS_BUILD_DIR}/aarch64/lepus ",
       new=if development {
@@ -568,6 +572,7 @@ async fn listing(
           generated,
           native=native_shell || development,
           development~,
+          legacy_serial=serial_rescue && !native_shell,
         )
       } else {
         manifest
@@ -584,6 +589,10 @@ test "native image rejects an invalid generated executable record" {
   let linked = "file /sbin/lepus ${OPENLEPUS_BUILD_DIR}/aarch64/lepus 0755 0 0 /bin/lsh\n"
   let production = "file /sbin/lepus ${OPENLEPUS_BUILD_DIR}/aarch64/lepus 0755 0 0 /sbin/network\n"
   assert_eq(board_manifest(original, production, native=false), production)
+  assert_eq(
+    board_manifest(original, production, native=false, legacy_serial=true),
+    production.replace(old="/aarch64/lepus ", new="/aarch64/lepus-serial "),
+  )
   assert_eq(
     board_manifest(original, linked, native=true),
     linked.replace(old="/aarch64/lepus ", new="/aarch64/lepus-maintenance "),

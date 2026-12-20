@@ -4,6 +4,8 @@ package "openlepus/network/provider_runtime"
 // Values
 pub fn direct_selector(Array[String], (String) -> String?) -> (String, Array[String])?
 
+pub async fn dispatch_services(async (String, Array[String], (String, Array[String]) -> Bool) -> Int32?) -> Unit
+
 pub async fn run() -> Unit
 
 pub fn service_candidate(String, Array[String], Array[String], (String) -> String?) -> Bool
