@@ -3,6 +3,6 @@ async fn main {
   if @roles.httpd_requested() {
     return @httpd.run()
   }
-  guard @roles.enter([Manager]) is Service(_) else { fail("manager required") }
+  ignore(@roles.enter([Manager]))
   @worker.run()
 }

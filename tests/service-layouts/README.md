@@ -19,7 +19,7 @@ All layouts have the same init ELF. The [launcher](../../apps/init/roles/) reads
 
 The controller enables the fixtures after wired readiness. Each supervisor waits for its exact foreground child, then retries after 2, 4 and at most 8 seconds. Ten seconds of service resets the delay. PID 1 drains its direct children before reboot. The controller's exit retires both fixtures. PID 1 reaps adopted children. Management restarts leave the controller, its trial deadline and packet forwarding intact.
 
-The [WAN client](../../apps/network/wan_client.mbt) calls back into the controller ELF. Only the marked BusyBox callback path accepts lease events. Its inherited pipe belongs to that discovery session. Closing the retired reader prevents a delayed event from reaching a new session.
+The [WAN client](../../apps/network/wan_client.mbt) runs inside the controller. Each session owns its link-bound sockets and transaction state; replacing the controller closes them. Retired WAN callback markers are rejected before they can select a role.
 
 ## Real provider check
 

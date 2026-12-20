@@ -130,4 +130,4 @@ configuration is under `/etc`, transient sockets, PID files and locks under
 `/run`, and the writable TF state partition is mounted at `/state`.
 The current image does not require systemd. A later persistent root or
 usr-merged layout must update role admission, executable identity checks and
-WAN callbacks together. This image does not claim full FHS compliance.
+recovery together. This image does not claim full FHS compliance.

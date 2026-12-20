@@ -4,7 +4,6 @@ async fn main {
     return @httpd.run()
   }
   match @roles.enter([Network, Manager, Dhcp, Dns]) {
-    Callback(event) => @network.wan_callback(event)
     Service(spec) =>
       match spec.role {
         Network => @supervisor.run(spec)

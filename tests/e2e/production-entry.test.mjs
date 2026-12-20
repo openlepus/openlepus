@@ -30,6 +30,20 @@ test("service names alone do not grant a role", () => {
   }
 });
 
+test("retired WAN callbacks cannot select a service in production", () => {
+  const markers = {
+    OPENLEPUS_WAN_CLIENT_ID:"01525400000101", OPENLEPUS_WAN_INTERFACE:"eth1",
+    OPENLEPUS_WAN:"eth1", OPENLEPUS_LAN:"eth0", OPENLEPUS_ROLE:"router",
+    OPENLEPUS_SERVICES:"native", interface:"eth1",
+  };
+  for (const [argv0, args] of [["/sbin/network", ["bound"]], ["/sbin/lepus", ["renew"]], ["/sbin/dhcpd", []]]) {
+    const result = spawnSync(executable, args, {argv0, env:{...env, ...markers}, encoding:"utf8", timeout:5000});
+    assert.ifError(result.error);
+    assert.equal(result.status, 64, argv0);
+    assert.doesNotMatch(result.stdout, /openlepus-wan|routing ready/);
+  }
+});
+
 test("production binary keeps the shared diagnostic runtime", () => {
   const result = spawnSync(executable, ["uptime"], {argv0:"/sbin/lepus", env, encoding:"utf8", timeout:5000});
   assert.ifError(result.error);

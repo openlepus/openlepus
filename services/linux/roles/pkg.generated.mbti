@@ -39,7 +39,6 @@ pub(all) enum Delivery {
 #derive(Eq, @debug.Debug)
 pub(all) enum Entry {
   Service(Spec)
-  Callback(String)
 }
 
 type Inbox

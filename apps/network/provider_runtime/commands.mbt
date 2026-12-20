@@ -1,6 +1,6 @@
 ///|
 /// Extract an argv-zero selector; this never establishes service authority.
-/// Callback markers, including incomplete ones, stay on the callback path.
+/// Retired WAN callback markers, including incomplete ones, are rejected.
 pub fn direct_selector(
   args : Array[String],
   get : (String) -> String?,

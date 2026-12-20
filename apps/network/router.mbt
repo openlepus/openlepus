@@ -57,9 +57,6 @@ async fn router(
         ),
       )
     }
-    if restarting {
-      stop_previous_client()
-    }
     client.activate(initial, if restarting { Restore } else { Boot })
     @router.publish(Ports(wan~, lan~, wireless_subnet~))
     publish_active()

@@ -66,46 +66,6 @@ priv struct WanClient {
 }
 
 ///|
-const WAN_PID = "/run/wan.pid"
-
-///|
-fn previous_client(cmdline : String) -> Bool {
-  cmdline.split("\u0000").to_array() is [_, "udhcpc", "-f", "-p", pidfile, ..] &&
-  pidfile.to_owned() == WAN_PID
-}
-
-///|
-/// A SIGKILL of the owner bypasses process cancellation. Check the actual
-/// command, not a stale PID file, before retiring the previous WAN client.
-/// A surviving script only has the old pipe, never the new inbox.
-async fn stop_previous_client() -> Unit {
-  for entry in @fs.readdir("/proc") {
-    guard pid_number(entry[:]) is Some(pid) else { continue }
-    let proc = "/proc/" + entry
-    let args = @fs.read_text(proc + "/cmdline") catch {
-      err if @async.is_being_cancelled() => raise err
-      _ => continue
-    }
-    guard previous_client(args) && @linux.Process::open(pid) is Some(target) else {
-      continue
-    }
-    defer target.close()
-    let executable = @fs.realpath(proc + "/exe") catch {
-      err if @async.is_being_cancelled() => raise err
-      _ => continue
-    }
-    guard executable == "/bin/busybox" else { continue }
-    let current = @fs.read_text(proc + "/cmdline") catch {
-      err if @async.is_being_cancelled() || @fs.exists(proc) => raise err
-      _ => continue
-    }
-    if previous_client(current) {
-      ignore(target.send(Kill))
-    }
-  }
-}
-
-///|
 async fn WanClient::start(self : WanClient) -> Unit {
   let dev = self.ports.wan
   guard @model.mac_address(

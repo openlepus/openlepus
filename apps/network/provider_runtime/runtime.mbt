@@ -19,7 +19,6 @@ pub async fn run() -> Unit {
     return @httpd.run()
   }
   match @roles.enter_provider([Network, Manager, Dhcp, Dns, Ntp]) {
-    Callback(event) => @network.wan_callback(event)
     Service(spec) =>
       match spec.role {
         Network => @network.run_controller(_ => ())

@@ -1,6 +1,6 @@
 ///|
-/// Select a command without authorizing it. A marked or partially marked WAN
-/// callback must go to the callback admission path instead.
+/// Select a command without authorizing it. Retired WAN callback markers,
+/// including incomplete ones, must not select a command.
 fn command_invocation(
   args : Array[String],
   get : (String) -> String?,
