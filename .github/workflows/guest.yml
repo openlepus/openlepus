@@ -579,7 +579,7 @@ jobs:
           moon run tools/image.mbtx -- update test-2 --direct --pad-test
           moon run tools/run.mbtx -- probe recovery
           export OPENLEPUS_EFI=/usr/share/AAVMF/AAVMF_CODE.fd OPENLEPUS_DIRECT_EFI="$OPENLEPUS_BUILD_DIR/recovery.efi" PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
-          OPENLEPUS_RESCUE_DEDICATED=1 node --test --test-concurrency=1 --test-name-pattern='embedded Rescue with (no disk|blank|incomplete)$' tests/e2e/rescue.test.mjs
+          OPENLEPUS_RESCUE_DEDICATED=1 node --test --test-concurrency=1 --test-name-pattern='standalone EFI Rescue with (no disk|blank|incomplete)$' tests/e2e/rescue.test.mjs
           OPENLEPUS_BROWSER_INSTALL=1 OPENLEPUS_UPDATE=1 node --test tests/e2e/firmware.test.mjs
       - name: Verify standalone Rescue diagnostics and streaming in Chrome
         if: matrix.suite == 'rescue'
