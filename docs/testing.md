@@ -366,6 +366,8 @@ for profile in split dhcp dns native; do
 done
 ```
 
+The [WAN scenario](../tests/e2e/uplink.mjs) exchanges leases with an independent upstream, checks renewal, expiry, NAK and recovery, and confirms the controller starts no BusyBox WAN client. On the ordinary lab layout, QMP also disconnects and reconnects the virtual WAN NIC: the guest reports carrier independently, LAN Web is reloaded during the interruption, and a peer verifies forwarding after reconnection. This is virtual-link evidence; physical cable and board behavior need separate qualification.
+
 The [scope tests](../tests/e2e/lan-scope.test.mjs) attach an ARM64 client and a `mac80211_hwsim` station to a shared bridge, then repeat with a separate radio subnet. The bridge exists only in the verification guest. Check the pool and DNS policy, move a DHCP identity across links, change the identifier, exhaust the six-address LAN and restart the access point. The separate radio has its own DHCP process. The wired dashboard stays reachable in both cases. These tests cover simulated Wi-Fi. The independent [Web Rescue link](#service-targets) uses its own pool.
 
 ```sh

@@ -30,7 +30,7 @@ export async function wanLease(t, {layout, cpus, observeOwner, onLine} = {}) {
   const wired = layout ? {wan:"eth1", lan:"eth0", layout} : undefined;
   const identity = wired ? "wired" : "admin";
   const dual = ["dns", "native"].includes(servicesProfile);
-  const router = boot(t, dir, "router", [["wan","01:01"],["lan","02:01"]], undefined, {radios:0, wired, cpus, onLine});
+  const router = boot(t, dir, "router", [["wan","01:01"],["lan","02:01"]], undefined, {radios:0, wired, cpus, onLine, linkControl:!layout});
   await router.expect(/routing ready/);
   const upstream = boot(t, dir, "upstream", [["wan","01:02"]], undefined, {uplink:true});
   const port = await loopbackPort();
@@ -143,6 +143,26 @@ export async function wanLease(t, {layout, cpus, observeOwner, onLine} = {}) {
   await linuxWan("192.0.2.40/24", "192.0.2.1", "203.0.113.53");
   await client.live(first);
   await checkDns({socket, data}, true);
+
+  if (!layout) {
+    // QEMU changes the virtual NIC's physical carrier; the guest reports the
+    // kernel observation independently of the monitor's command response.
+    await router.setLink("wan", false);
+    router.send("wan-carrier");
+    await router.expect(/^init: wan-carrier$/);
+    await router.expect(/^owner: wan carrier=0$/);
+    await client.live(/^probe failed$/);
+    const disconnected = await networkOnReload(page);
+    assert.equal(disconnected.controller, "Current", "LAN management remains live without carrier");
+    assert.deepEqual(disconnected.settings, leased);
+    assert(await page.locator("#apply").isEnabled(), "LAN management remains available without carrier");
+    await router.setLink("wan", true);
+    router.send("wan-carrier");
+    await router.expect(/^init: wan-carrier$/);
+    await router.expect(/^owner: wan carrier=1$/);
+    await client.live(first);
+    t.diagnostic("WAN carrier down/up observed; LAN management and forwarding recovered");
+  }
 
   // A later ACK must extend the deadline while the same lease is in use.
   const {payload} = await socket.waitForEvent("framereceived", {

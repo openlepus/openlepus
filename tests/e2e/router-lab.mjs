@@ -5,6 +5,7 @@ import { on, once } from "node:events";
 import { appendFileSync, copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { appendFile, readFile } from "node:fs/promises";
 import { request } from "node:https";
+import { connect } from "node:net";
 import { createInterface } from "node:readline";
 import { chromium } from "playwright-core";
 import { loopbackPort } from "./loopback.mjs";
@@ -64,7 +65,7 @@ function traceProxy(dir, args) {
   args[index] = image;
 }
 
-export function boot(t, dir, role, links, port, {rescuePort, failWriteSector, radios, startup, cpus = routerCpus, forwarding, onLine, wired, uplink, probePeer, rescueMode, dnsProbe, dhcpCounts, profile = servicesProfile, reuseState = false, scope} = {}) {
+export function boot(t, dir, role, links, port, {rescuePort, failWriteSector, radios, startup, cpus = routerCpus, forwarding, onLine, wired, uplink, probePeer, rescueMode, dnsProbe, dhcpCounts, profile = servicesProfile, reuseState = false, scope, linkControl = false} = {}) {
   assert(["combined", "split"].includes(profile) || Object.hasOwn(providers, profile));
   const onboard = role === "router" && firmware;
   assert(!onboard || profile === "combined");
@@ -82,6 +83,10 @@ export function boot(t, dir, role, links, port, {rescuePort, failWriteSector, ra
   const args = ["-machine", onboard ? "virt,accel=tcg,acpi=off" : "virt,accel=tcg", "-cpu", "cortex-a57", "-m", onboard ? "512M" : "256M",
     "-nodefaults", "-no-user-config", "-display", "none", "-monitor", "none",
     "-serial", "stdio", "-device", "virtio-rng-device"];
+  if (linkControl) {
+    assert(role === "router" && !firmware && links.some(([name]) => name === "wan"));
+    args.push("-qmp", `unix:${dir}/link-qmp,server=on,wait=off`);
+  }
   if (role === "router") args.push("-smp", String(cpus));
   if (onboard) args.push("-bios", firmware);
   else if (wired) args.push("-kernel", buildPath("kernel/out/arch/arm64/boot/Image"),
@@ -154,7 +159,7 @@ export function boot(t, dir, role, links, port, {rescuePort, failWriteSector, ra
     const listen = forwarding ? role !== "router" : role === "router" || role === "probe-server";
     const server = listen ? "on" : "off";
     args.push("-netdev", `stream,id=${name},server=${server},addr.type=unix,addr.path=${dir}/${name}`,
-      "-device", `virtio-net-device,netdev=${name},mac=52:54:00:00:${mac}`);
+      "-device", `virtio-net-device,netdev=${name},mac=52:54:00:00:${mac}${linkControl ? `,id=port-${name}` : ""}`);
   }
   if (rescuePort) args.push("-netdev", "user,id=rescue,restrict=on,hostfwd=tcp:127.0.0.1:"+rescuePort+"-10.0.2.15:80",
     "-device","virtio-net-device,netdev=rescue,mac=52:54:00:00:03:01");
@@ -286,6 +291,26 @@ export function boot(t, dir, role, links, port, {rescuePort, failWriteSector, ra
     stopping: stopping.signal,
     get phase() { return stopping.signal.aborted ? "teardown" : phase; },
     scope,
+    async setLink(name, up) {
+      assert(linkControl && name === "wan" && typeof up === "boolean");
+      const socket = connect(dir + "/link-qmp");
+      socket.setTimeout(5000, () => socket.destroy(new Error("QMP timeout")));
+      try {
+        const lines = createInterface({input:socket})[Symbol.asyncIterator]();
+        assert(JSON.parse((await lines.next()).value).QMP);
+        async function query(execute, args) {
+          socket.write(JSON.stringify({execute, arguments:args}) + "\n");
+          for (;;) {
+            const response = JSON.parse((await lines.next()).value);
+            if (response.event) continue;
+            assert(!response.error, response.error?.desc);
+            return response.return;
+          }
+        }
+        await query("qmp_capabilities");
+        await query("set_link", {name:`port-${name}`, up});
+      } finally { socket.destroy(); }
+    },
     async waitForRelay() {
       assert.equal(role, "client");
       if (!changingRelay) return;

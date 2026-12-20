@@ -189,6 +189,15 @@ async fn lab_control(point : Checkpoint) -> Unit {
       report_wan()
       return
     }
+    ("wan-carrier", Observe) => {
+      @fs.remove(path, allow_missing=true)
+      let wan = discover_ports().wan
+      let value = @fs.read_text("/sys/class/net/" + wan + "/carrier")
+        .trim()
+        .to_owned()
+      println("owner: wan carrier=\{value}")
+      return
+    }
     ("owner-status", Observe) => {
       @fs.remove(path, allow_missing=true)
       report_instances()
