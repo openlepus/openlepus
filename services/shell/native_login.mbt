@@ -65,6 +65,7 @@ async fn authenticate(record : String) -> Bool {
 /// Enter only from PID 1 on the opt-in maintenance console. Neither the
 /// executable name nor a terminal provides authentication by itself.
 pub async fn native_login() -> Unit {
+  guard catalog.val is Some(selected) else { fail("shell catalog unavailable") }
   guard native_console() == 0 else { fail("maintenance console unavailable") }
   guard enter() == 0 else { fail("interactive terminal required") }
   defer leave()
@@ -76,5 +77,5 @@ pub async fn native_login() -> Unit {
   guard wait_for_terminal() else { return }
   guard authenticate(@utf8.decode(record[:60])) else { return }
   load_context()
-  interact()
+  interact(names=(selected.names)(), dispatch=selected.dispatch)
 }

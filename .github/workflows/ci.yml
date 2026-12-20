@@ -81,6 +81,7 @@ jobs:
             moon run tools/command-registry.mbtx --target native --deny-warn -- check "$profile" "apps/network/command_catalog/$profile" apps services
           done
           moon run tools/command-registry.mbtx --target native --deny-warn -- check-shell services/shell/commands apps services
+          moon run tools/command-registry.mbtx --target native --deny-warn -- check-shell-development services/shell/commands_development apps services
           moon check --target llvm,wasm-gc --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
           git diff --exit-code -- '*.mbti'
           test -z "$(git ls-files --others --exclude-standard -- '*.mbti')"
@@ -109,7 +110,7 @@ jobs:
       - name: Build services and browser client with their module defaults
         run: |
           moon build apps/manager apps/manager/fixture apps/init/{lab,device} apps/network/{lab,device,dhcpd,dnsd,dnsfixture} apps/manager/guest apps/dashboard --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
-          moon build apps/init/roles apps/network/{controller,dhcp,dns,family,single,providers,providers_production} apps/manager/system --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
+          moon build apps/init/roles apps/network/{controller,dhcp,dns,family,single,providers,providers_production,providers_development} apps/manager/system --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
           node --test tests/e2e/{production-entry,maintenance-entry}.test.mjs
           moon run apps/manager/build_pages --target-dir "$OPENLEPUS_BUILD_DIR"
       - name: Verify DNS forwarding between isolated loopback peers

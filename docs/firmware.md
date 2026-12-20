@@ -96,6 +96,24 @@ The virtual firmware loads the application through QEMU firmware configuration, 
 
 The application connects firmware controllers, takes exclusive SNP ownership and enables unicast/broadcast reception where configurable filters are advertised. A driver advertising no filters retains its defaults. Writable and DHCP profiles select the dedicated adapter by MAC and count distinct SNP interfaces: multiple handles for the same interface are aliases, while two separate matching adapters are rejected. Physical firmware and recovery placement require separate qualification.
 
+### Installed maintenance profile
+
+The experimental installed shell-enabled factory image uses a separate `direct-maintenance` or `efi-maintenance` output and signing key. Production may explicitly select this authenticated maintenance capability at build time; boot, networking, services, Web management and recovery must also work when it is omitted. Its private device provisioning contains a unique UART credential, while the signed system chooses whether `/bin/lsh` is included. Keep the generated `admin/serial-password`, provisioning files and signing key private. A shell-free update leaves the per-device credential in place; a later shell-enabled update uses the same credential. Removing a hard link alone cannot remove shell code from the multi-call ELF: excluding it requires a shell-free build. An installation without a provisioned credential fails closed if it receives a shell-enabled system.
+
+For the isolated direct EFI guest, build the device programs and then run:
+
+```sh
+moon run tools/image.mbtx -- factory --direct --native-shell
+moon run tools/image.mbtx -- update test-2 --direct --maintenance-installation
+moon run tools/image.mbtx -- update test-3 --direct --maintenance-installation --native-shell
+OPENLEPUS_EFI="$firmware" OPENLEPUS_DIRECT_EFI="$build_dir/direct.efi" \
+  OPENLEPUS_INSTALLED_MAINTENANCE=1 node --test tests/e2e/installed-maintenance.test.mjs
+```
+
+The corresponding EFI commands use `--efi` and an ARM64 EFI firmware selected through `OPENLEPUS_EFI`. These outputs and tests use virtual disks; installed profiles and physical boards still need their separate qualification.
+
+The experimental development installation uses its own generated command catalog, interactive shell catalog and ELF. Create it with `factory --direct --development-shell`; it writes to `direct-development` with a separate signing key. Sign updates for that installation with `--development-installation`; append `--development-shell` to select the development executable, or omit it for a shell-free production system. The EFI equivalents use `--efi` and `efi-development`. Set `OPENLEPUS_INSTALLED_DEVELOPMENT=1` instead of `OPENLEPUS_INSTALLED_MAINTENANCE=1` when running the installed profile tests.
+
 ### Offline installation and browser repair
 
 Keep the factory image, provisioning and packages created above:

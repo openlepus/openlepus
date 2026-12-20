@@ -200,6 +200,7 @@ for profile in production development maintenance; do
   moon run tools/command-registry.mbtx --target native -- generate "$profile" "apps/network/command_catalog/$profile" apps services
 done
 moon run tools/command-registry.mbtx --target native -- generate-shell services/shell/commands apps services
+moon run tools/command-registry.mbtx --target native -- generate-shell-development services/shell/commands_development apps services
 ```
 
 Pass `--help` after `--` to see the subcommands. Select the same SDK in `MOON_HOME` and `PATH` for `build.mbtx -- arm64`. The [compiler driver](../tools/driver.mbtx) runs as a native executable.

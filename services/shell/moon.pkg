@@ -1,11 +1,14 @@
 import {
-  "openlepus/services/shell/commands",
   "openlepus/services/shell/login",
   "moonbitlang/core/async",
   "moonbitlang/core/async/stdio",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
 }
+
+import {
+  "openlepus/services/shell/commands",
+} for "wbtest"
 
 options(
   "native-stub": [ "terminal.c" ],
