@@ -42,20 +42,24 @@ OpenLepus 内置 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两个�
 
 ## 运行环境
 
-![OpenLepus 分层架构。Linux 控制面管理 DHCPv4 服务器和 DNS 转发器。UEFI Web Rescue 独立运行，可复用同一套协议代码，提供临时租约和本地 DNS 解析。](docs/diagrams/architecture-zh-CN.svg)
+![OpenLepus 分层架构。Linux 服务和独立运行的 UEFI Web Rescue 共用可移植协议代码；面向两种环境的可移植维护工具核心与各自的平台适配器仍在规划中。](docs/diagrams/architecture-zh-CN.svg)
 
 ### Linux 用户态服务
 
-[BPI-R3 实机 TF 卡镜像](docs/bpi-r3-hardware.md)的普通版和串口救援版均采用 [multi-call binary](docs/service-management.md#shared-service-executable-with-real-lan-dhcp)。六个 Linux 进程共用同一个可执行文件 `/sbin/lepus`，通过首个启动参数 `manager`、`httpd`、`network`、`dhcpd`、`dnsd` 或 `ntpd` 选择各自的角色。
-
-计划中的命令接口将为每个服务和维护命令提供独立的硬链接名称，通过 `argv[0]` 选择功能，无需 `lepus` 前缀。上述当前镜像在迁移完成前仍使用首个参数选择角色。
+[独立有线设备和 BPI-R3 镜像](docs/service-management.md#current-images)使用同一个 multi-call ELF 运行管理服务、网络控制器、HTTPS、DHCP、DNS 和 NTP 进程。每个服务通过 `/sbin` 下各自的硬链接启动，程序根据 `argv[0]` 分发，无需 `lepus` 前缀。普通维护命令放在 `/bin`，系统管理命令放在 `/sbin`。PID 1 仍是独立的可执行文件；安装式固件和其他配置仍在向这一约定迁移。
 
 这种组织方式减少了各个程序中重复打包的公共代码，并允许多个进程共享同一文件的只读代码页，降低存储和内存的重复占用。各角色仍有独立的进程、堆、栈和运行状态。
 
 - **控制面**　PID 1 分别监督 Web 管理服务和网络控制器。网络控制器应用网络配置，并在有线局域网上启动 HTTPS 进程。该进程验证身份后，通过回环地址将请求转发给管理服务。
-- **网络服务层**　DHCPv4 服务器在重启后恢复已保存的租约。即使上游不可用，DNS 转发器也能根据租约解析本地域名。WAN 侧的 DHCP 客户端由独立的 BusyBox `udhcpc` 提供。
+- **网络服务层**　DHCPv4 服务器在重启后恢复已保存的租约。即使上游不可用，DNS 转发器也能根据租约解析本地域名。网络控制器在进程内运行 OpenLepus 的 WAN DHCP 客户端。
 
-[独立有线镜像](docs/testing.md#standalone-wired-image)和 [BPI-R3 默认模拟镜像](docs/testing.md#boot-from-a-virtual-microsd-card)将这六个角色[打包成五个可执行文件](docs/service-management.md#current-images)。管理服务和 HTTPS 进程共用 `/router`。两种镜像首次启动时就会运行 OpenLepus 的 DHCPv4 服务器和 DNS 转发器，不会回退到 dnsmasq。[实验性 NTP 进程](docs/time.md#first-implementation-linux-only)仅探测 WAN DHCP 提供的时间源，不调整系统时钟，也不向局域网授时。[对照实验](docs/service-providers.md)保留 dnsmasq 作为参考。
+这些设备镜像首次启动时就会运行 OpenLepus 的 DHCPv4 服务器和 DNS 转发器，不会回退到 dnsmasq。[实验性 NTP 进程](docs/time.md#first-implementation-linux-only)仅探测 WAN DHCP 提供的时间源，不调整系统时钟，也不向局域网授时。[对照实验](docs/service-providers.md)保留 dnsmasq 作为参考。
+
+### 维护工具箱
+
+OpenLepus 正在实现一套面向设备维护和诊断的工具箱。当前 BusyBox 命令依赖 Linux 运行时接口，无法满足 Linux 启动前的 UEFI Rescue。[跨运行环境的目标](https://github.com/openlepus/openlepus/issues/238)是让适用的工具能够在 Linux 和 Rescue 中运行，由各自的平台适配器提供 I/O 和系统能力。每个工具都需要明确声明并验证支持的运行目标；现有 Linux 诊断命令和 Shell 尚未接入 UEFI Rescue。
+
+Linux 下可选的 `/bin/lsh` 作为独立进程提供认证后的交互式维护。目标是让命令行和 Web 使用同一套底层类型化能力，不依赖 Shell。生产系统必须能够在没有 Shell 的情况下运行和恢复，但构建时可以选择包含它。Shell 代码一旦链接进该配置的 ELF，删除硬链接只会移除入口；要移除代码，需要重新构建不含 Shell 的版本。独立有线设备、BPI-R3 生产镜像和可选的原生维护镜像已不含 BusyBox；剩余安装式和旧版配置中的移除工作[仍在进行](https://github.com/openlepus/openlepus/issues/17)。
 
 ### Web Rescue
 

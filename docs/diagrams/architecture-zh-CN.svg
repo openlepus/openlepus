@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 864 598" width="864" height="598" role="img" aria-labelledby="title desc" lang="zh-CN">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 864 672" width="864" height="672" role="img" aria-labelledby="title desc" lang="zh-CN">
   <title id="title">Linux 与 UEFI 下的 OpenLepus 网络服务</title>
-  <desc id="desc">Linux 控制面管理 DHCPv4 服务器和 DNS 转发器，租约可跨重启恢复。独立的 UEFI 应用可复用同一套协议代码，在 Linux 启动前提供临时租约和本地 DNS 解析。BPI-R3 模拟镜像目前只支持 Linux 路径。</desc>
+  <desc id="desc">Linux 服务使用 multi-call ELF，独立的 UEFI Web Rescue 可以复用可移植网络协议代码。面向 Linux 和 UEFI 的可移植维护工具核心及各自的平台适配器仍在规划中。BPI-R3 模拟镜像目前只支持 Linux 路径。</desc>
   <style>
     text { font: 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, "Noto Sans CJK SC", sans-serif; fill: #354963 }
     .heading { font-size: 18px; font-weight: 700; fill: #14243b }
@@ -102,7 +102,7 @@
       <text class="label dns" x="335" y="25">DNS 转发器</text>
       <text x="335" y="47">本地解析 · 上游转发</text>
     </g>
-    <text class="center" x="239" y="279">multi-call binary · /sbin/lepus · 四个独立进程</text>
+    <text class="center" x="239" y="279">multi-call ELF · 硬链接 · 独立进程</text>
   </g>
 
   <g transform="translate(490 100)">
@@ -137,6 +137,14 @@
   <text class="label dhcp" x="256" y="443">DHCPv4 租约分配</text>
   <text class="label dns" x="517" y="443">DNS 报文解析与本地应答</text>
 
+  <rect class="client" y="473" width="864" height="64" rx="11"/>
+  <text class="label" x="18" y="498">工具箱核心 · 规划中</text>
+  <text x="18" y="521">Linux 与 UEFI 适配器</text>
+  <path class="rule" d="M236 485V525"/>
+  <text class="label" x="256" y="498">可复用的维护与诊断逻辑</text>
+  <text x="256" y="521">Linux 命令行 / 可选 Shell / Web · 计划接入 UEFI Rescue</text>
+
+  <g transform="translate(0 74)">
   <g class="center">
     <rect class="base" y="473" width="478" height="64" rx="11"/>
     <g transform="translate(43 504) scale(.3)" color="#00837e">
@@ -162,4 +170,5 @@
   <text class="label" x="86" y="578">ARM64 模拟环境</text>
   <text x="269" y="578">QEMU virt · Linux 和 Web Rescue</text>
   <text x="546" y="578">BPI-R3 · MT7986 · 仅 Linux</text>
+  </g>
 </svg>

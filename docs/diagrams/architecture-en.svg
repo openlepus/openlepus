@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 864 598" width="864" height="598" role="img" aria-labelledby="title desc" lang="en">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 864 672" width="864" height="672" role="img" aria-labelledby="title desc" lang="en">
   <title id="title">OpenLepus network services on Linux and UEFI</title>
-  <desc id="desc">The Linux control plane manages a DHCPv4 server with persistent leases and a DNS forwarder. A separate UEFI application can reuse the protocol code for temporary leases and local DNS before Linux starts. The BPI-R3 emulator currently runs only the Linux path.</desc>
+  <desc id="desc">Linux services use a multi-call ELF and independent UEFI Web Rescue can reuse portable network protocol code. A portable maintenance toolbox core for Linux and UEFI, with platform-specific adapters, is planned. The BPI-R3 emulator currently runs only the Linux path.</desc>
   <style>
     text { font: 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, "Noto Sans CJK SC", sans-serif; fill: #354963 }
     .heading { font-size: 18px; font-weight: 700; fill: #14243b }
@@ -102,7 +102,7 @@
       <text class="label dns" x="335" y="25">DNS forwarder</text>
       <text x="335" y="47">Local names · Forwarding</text>
     </g>
-    <text class="center" x="239" y="279">Multi-call binary · /sbin/lepus · Four processes</text>
+    <text class="center" x="239" y="279">Multi-call ELF · Hard links · Separate processes</text>
   </g>
 
   <g transform="translate(490 100)">
@@ -137,6 +137,14 @@
   <text class="label dhcp" x="256" y="443">DHCPv4 lease allocation</text>
   <text class="label dns" x="517" y="443">DNS parsing and local answers</text>
 
+  <rect class="client" y="473" width="864" height="64" rx="11"/>
+  <text class="label" x="18" y="498">Toolbox core · planned</text>
+  <text x="18" y="521">Linux + UEFI adapters</text>
+  <path class="rule" d="M236 485V525"/>
+  <text class="label" x="256" y="498">Portable maintenance and diagnostic logic</text>
+  <text x="256" y="521">Linux CLI / optional Shell / Web · UEFI Rescue planned</text>
+
+  <g transform="translate(0 74)">
   <g class="center">
     <rect class="base" y="473" width="478" height="64" rx="11"/>
     <g transform="translate(43 504) scale(.3)" color="#00837e">
@@ -162,4 +170,5 @@
   <text class="label" x="86" y="578">ARM64 emulation</text>
   <text x="269" y="578">QEMU virt · Linux and Rescue</text>
   <text x="546" y="578">BPI-R3 · MT7986 · Linux only</text>
+  </g>
 </svg>
