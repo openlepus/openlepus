@@ -10,29 +10,48 @@ async fn write(text : String) -> Unit {
 }
 
 ///|
-async fn redraw(editor : Editor) -> Unit {
-  write("\r\u001b[Klepus> " + editor.line)
+async fn redraw(editor : Editor, output : async (String) -> Unit) -> Unit {
+  output("\r\u001b[Klepus> " + editor.line)
   let back = editor.line.length() - editor.cursor
   if back > 0 {
-    write("\u001b[\{back}D")
+    output("\u001b[\{back}D")
   }
 }
 
 ///|
-pub async fn run() -> Unit {
-  load_context()
-  guard enter() == 0 else { fail("interactive terminal required") }
-  defer leave()
+/// End an unattended terminal session without suppressing I/O failures or
+/// cancellation. The outer option distinguishes timeout from end-of-file.
+async fn read_with_idle_timeout(
+  read : async () -> Bytes?,
+  timeout_ms : Int32,
+) -> Bytes?? {
+  @async.with_timeout_opt(timeout_ms, read)
+}
+
+///|
+async fn interact(
+  read~ : async () -> Bytes? = () => @stdio.stdin.read(),
+  output~ : async (String) -> Unit = write,
+  idle_ms~ : Int32 = 900000,
+) -> Unit {
   let editor = Editor::new()
-  println("OpenLepus maintenance shell")
-  write("lepus> ")
+  output("OpenLepus maintenance shell\n")
+  output("lepus> ")
   @async.with_task_group(group => {
     let mut busy = false
     let mut current : @async.Task[Unit]? = None
     for ;; {
-      guard @stdio.stdin.read() is Some(bytes) else {
-        group.return_immediately()
-        return
+      let bytes = match read_with_idle_timeout(read, idle_ms) {
+        Some(Some(bytes)) => bytes
+        None => {
+          output("\nSession timed out\n")
+          group.return_immediately()
+          return
+        }
+        Some(None) => {
+          group.return_immediately()
+          return
+        }
       }
       for byte in bytes {
         if busy {
@@ -46,32 +65,32 @@ pub async fn run() -> Unit {
         match editor.input(byte) {
           Ignore => ()
           Rejected => {
-            println("\nInput exceeds the command grammar or size limit")
-            redraw(editor)
+            output("\nInput exceeds the command grammar or size limit\n")
+            redraw(editor, output)
           }
-          Changed => redraw(editor)
+          Changed => redraw(editor, output)
           Cancel => {
-            write("^C\n")
-            redraw(editor)
+            output("^C\n")
+            redraw(editor, output)
           }
           Exit => {
-            write("\n")
+            output("\n")
             group.return_immediately()
             return
           }
           Submit(line) => {
-            write("\n")
+            output("\n")
             if line == "exit" {
               group.return_immediately()
               return
             }
             if line.is_empty() {
-              redraw(editor)
+              redraw(editor, output)
               continue
             }
             if line.contains_any(chars=";&|<>$`\\\"'") {
-              println("Shell operators and quoting are not supported")
-              redraw(editor)
+              output("Shell operators and quoting are not supported\n")
+              redraw(editor, output)
               continue
             }
             // Fixed grammar. No external programs, expansion or shell operators.
@@ -88,17 +107,17 @@ pub async fn run() -> Unit {
                 let result = @commands.dispatch(name, arguments, (_, _) => false) catch {
                   _ if @async.is_being_cancelled() => Some(0)
                   _ => {
-                    println("Diagnostic unavailable")
+                    output("Diagnostic unavailable\n")
                     Some(0)
                   }
                 }
                 match result {
                   None | Some(2) =>
-                    println("Unsupported command or invalid arguments")
+                    output("Unsupported command or invalid arguments\n")
                   Some(_) => ()
                 }
                 busy = false
-                redraw(editor)
+                redraw(editor, output)
               }),
             )
           }
@@ -126,22 +145,4 @@ pub fn requested(args : Array[String], get : (String) -> String?) -> Bool {
     }
     _ => false
   }
-}
-
-///|
-extern "C" fn login_handoff() -> Int32 = "openlepus_login_handoff"
-
-///|
-/// Only the private getty entry may invoke the transitional login handoff.
-pub fn login_requested(args : Array[String], get : (String) -> String?) -> Bool {
-  get("OPENLEPUS_WAN_CLIENT_ID") is None &&
-  get("OPENLEPUS_WAN_INTERFACE") is None &&
-  args is ["/bin/lepus-login", "--"]
-}
-
-///|
-/// Never authenticates: BusyBox login replaces this process on success.
-pub fn handoff_login() -> Unit raise {
-  let error = login_handoff()
-  fail("login handoff failed (errno \{error})")
 }

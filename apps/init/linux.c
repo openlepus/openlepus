@@ -14,6 +14,7 @@
 #include <sys/reboot.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
+#include <termios.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -43,9 +44,17 @@ static void on_signal(int sig) {
   if (sig != SIGCHLD) power_signal = sig;
 }
 
-int openlepus_console(void) {
+int openlepus_console(int log_only) {
   int fd = open("/dev/console", O_RDWR | O_NOCTTY);
   if (fd < 0) return errno;
+  // A production console must not echo input or translate control characters
+  // into signals. Non-TTY consoles have no terminal line discipline to alter.
+  if (log_only && isatty(fd)) {
+    struct termios mode;
+    if (tcgetattr(fd, &mode)) { int err = errno; close(fd); return err; }
+    mode.c_lflag &= ~(ECHO | ECHOE | ECHOK | ECHONL | ISIG);
+    if (tcsetattr(fd, TCSAFLUSH, &mode)) { int err = errno; close(fd); return err; }
+  }
   for (int n = 0; n <= 2; n++) {
     if (dup2(fd, n) < 0) return errno;
   }
@@ -100,10 +109,6 @@ int openlepus_spawn(const char *path, const char *role, int no_new_privs,
       (sender == 3 ? fcntl(sender, F_SETFD, 0) : dup2(sender, 3)) < 0)
     _exit(126);
   if (no_new_privs && prctl(PR_SET_NO_NEW_PRIVS, 1L, 0L, 0L, 0L)) _exit(126);
-  if (!strcmp(path, "/bin/busybox") && !strcmp(role, "getty")) {
-    execl(path, path, "getty", "-L", "-w", "-n", "-l", "/bin/lepus-login", "115200", "ttyS0", "vt100", (char *)NULL);
-    _exit(127);
-  }
   execl(path, path, *role ? role : (char *)NULL, (char *)NULL);
   _exit(127);
 }

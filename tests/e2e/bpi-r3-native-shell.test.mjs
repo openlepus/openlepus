@@ -5,6 +5,8 @@ import {gunzipSync, gzipSync} from "node:zlib";
 import test from "node:test";
 import {buildPath} from "./artifacts.mjs";
 import {bootR3, checkHardwareLayout} from "./bpi-r3.mjs";
+import {loopbackPort} from "./loopback.mjs";
+import {expectWeb} from "./web-api.mjs";
 
 test("serial variants retain their own archive and disk", async () => {
   for (const variant of ["rescue", "native-shell"]) {
@@ -31,7 +33,9 @@ test("native UART login enters the shared ELF and requires fresh authentication 
   const list = execFileSync("cpio", ["-it", "--quiet"], {input:archive, encoding:"utf8"}).trim().split("\n");
   assert(list.includes("bin/lsh"));
   assert(!list.includes("bin/lepus-shell"));
-  assert(list.includes("bin/lepus-login"));
+  assert(!list.includes("bin/lepus-login"));
+  assert(!list.includes("bin/login"));
+  assert(list.includes("etc/lepus-serial-credential"));
   const links = ["bin/lsh", "bin/uptime", "bin/cat", "sbin/service"];
   for (const link of links) assert(list.includes(link), link);
   execFileSync("cpio", ["-id", "--quiet", ...links, "sbin/lepus"], {cwd:dir, input:archive});
@@ -61,17 +65,36 @@ test("native UART login enters the shared ELF and requires fresh authentication 
     await vm.expect(/Password: /, 5000);
     vm.send(secret);
   }
-  const rejectedPassword = "not-the-maintenance-password";
+  // Keep the same generated format so this exercises the credential verifier,
+  // rather than only the input-format rejection path.
+  const rejectedPassword = (password[0] === "0" ? "1" : "0") + password.slice(1);
   await login(rejectedPassword);
   const [, rejectedOutput] = await vm.expect(/^([\s\S]*?)Login incorrect/, 10000);
   assert(!rejectedOutput.includes(rejectedPassword), "password must not be echoed on UART");
-  // The failed login leaves a new prompt in the stream.
-  vm.send("");
+  // The failed attempt automatically emits a new prompt after its delay.
+  const retryStarted = performance.now();
+  await vm.expect(/login: /, 10000);
+  assert(performance.now() - retryStarted >= 1500, "failed authentication must delay the next prompt");
+  vm.send("not-root");
+  await vm.expect(/Password: /, 5000);
+  vm.send(password);
+  const [, rejectedUser] = await vm.expect(/^([\s\S]*?)Login incorrect/, 10000);
+  assert(!rejectedUser.includes(password), "valid credentials must remain hidden for an invalid username");
+  await vm.expect(/login: /, 10000);
+  vm.send("root");
+  await vm.expect(/Password: /, 5000);
+  const oversized = "a".repeat(129);
+  vm.send(oversized);
+  const [, rejectedLong] = await vm.expect(/^([\s\S]*?)Login incorrect/, 10000);
+  assert(!rejectedLong.includes(oversized), "oversized input must remain hidden");
   await vm.expect(/login: /, 10000);
   vm.send("root");
   await vm.expect(/Password: /, 5000);
   vm.send(password);
-  const [, authenticated] = await vm.expect(/^([\s\S]*?)lepus> /, 10000);
+  const [, authenticated] = await vm.expect(/^([\s\S]*?)lepus> /, 10000).catch(error => {
+    t.diagnostic("UART after authentication: " + vm.pendingOutput().replaceAll(password, "<credential>"));
+    throw error;
+  });
   assert(!authenticated.includes(password), "successful password must not be echoed");
   vm.send("status");
   await vm.expect([/Executable: \/bin\/lsh/, /Memory total: \d+ bytes/, /\r?\n\r\x1b\[Klepus> /], 10000);
@@ -114,6 +137,33 @@ test("native UART login enters the shared ELF and requires fresh authentication 
   vm.send("uptime");
   await vm.expect(/Uptime: \d+ s/, 10000);
   await vm.expect(/\r?\n\r\x1b\[Klepus> /, 10000);
+  vm.send("exit");
+});
+
+test("cancelling native login requires a fresh session", {timeout:180000}, async t => {
+  const dir = await mkdtemp("/tmp/openlepus-native-cancel-");
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const password = (await readFile(buildPath("device-hardware-native-shell/serial-password"), "utf8")).trim();
+  const vm = await bootR3(t, dir, {serialRescue:true, nativeShell:true});
+  async function prompt() {
+    const wake = setInterval(() => vm.send(""), 500);
+    try { vm.send(""); await vm.expect(/login: /, 15000); } finally { clearInterval(wake); }
+  }
+  await prompt();
+  vm.send("\x03");
+  await vm.expect(/init: serial rescue pid=\d+\r?\n/, 15000);
+  await prompt();
+  vm.send("root");
+  await vm.expect(/Password: /, 5000);
+  const fragment = "private-fragment";
+  vm.send(fragment + "\x03");
+  const [, cancelled] = await vm.expect(/^([\s\S]*?)init: serial rescue pid=\d+\r?\n/, 15000);
+  assert(!cancelled.includes(fragment), "cancelled password input must not be echoed");
+  await prompt();
+  vm.send("root");
+  await vm.expect(/Password: /, 5000);
+  vm.send(password);
+  await vm.expect(/lepus> /, 10000);
   vm.send("exit");
 });
 
@@ -193,13 +243,44 @@ test("native UART requires fresh authentication after the shell is killed", {tim
   }
   await prompt(); vm.send("root"); await vm.expect(/Password: /, 5000); vm.send(password);
   await vm.expect(/lepus> /, 10000);
-  await vm.expect(/FAULT-INJECT SIGKILL delivered/, 15000);
+  await vm.expect(/FAULT-INJECT SIGKILL delivered/, 30000);
   await vm.expect(/init: serial rescue pid=\d+/, 15000);
   await prompt(); vm.send("root"); await vm.expect(/Password: /, 5000); vm.send("invalid-test-password");
   await vm.expect(/Login incorrect/, 10000);
   await vm.expect(/login: /, 10000); vm.send("root"); await vm.expect(/Password: /, 5000); vm.send(password);
   await vm.expect(/lepus> /, 10000);
   vm.send("uptime"); await vm.expect(/Uptime: \d+ s/, 10000);
+  vm.send("exit");
+});
+
+test("native diagnostics survive a manager crash and Web recovers", {timeout:180000}, async t => {
+  const dir = await mkdtemp("/tmp/openlepus-native-manager-");
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const identity = "device-hardware-native-shell";
+  const archive = await readFile(buildPath(identity, "boot.cpio"));
+  const password = (await readFile(buildPath(identity, "serial-password"), "utf8")).trim();
+  const port = await loopbackPort();
+  const vm = await bootR3(t, dir, {port, serialRescue:true, nativeShell:true,
+    prepareDisk: disk => injectShellFault(disk, dir, archive, "native-manager-fault.c")});
+  const previous = vm.manager();
+  assert(previous, "manager PID was observed during boot");
+  vm.expectExit(previous);
+  const wake = setInterval(() => vm.send(""), 500);
+  try { vm.send(""); await vm.expect(/login: /, 15000); } finally { clearInterval(wake); }
+  vm.send("root");
+  await vm.expect(/Password: /, 5000);
+  vm.send(password);
+  await vm.expect(/lepus> /, 10000);
+  await vm.expect(/FAULT-INJECT MANAGER PAUSED/, 30000);
+  vm.send("service status");
+  await vm.expect(/Controller observation: current/, 6000);
+  await vm.expect(/\r?\n\r\x1b\[Klepus> /, 6000);
+  await vm.expect(/FAULT-INJECT MANAGER SIGKILL delivered/, 30000);
+  const [, replacement] = await vm.expect(/init: started pid=(\d+)\r?\n/, 15000);
+  assert.notEqual(replacement, previous, "supervisor started a replacement manager");
+  vm.send("service status");
+  await vm.expect(/Controller observation: current/, 10000);
+  await expectWeb(port, identity);
   vm.send("exit");
 });
 
@@ -218,21 +299,48 @@ test("native login fails closed when its shell link is broken", {timeout:180000}
   const dir = await mkdtemp("/tmp/openlepus-native-missing-");
   t.after(() => rm(dir, {recursive:true, force:true}));
   const archive = await readFile(buildPath("device-hardware-native-shell/boot.cpio"));
-  const password = (await readFile(buildPath("device-hardware-native-shell/serial-password"), "utf8")).trim();
   await mkdir(dir + "/bin");
   await symlink("/sbin/not-present", dir + "/bin/lsh");
   const overlay = execFileSync("cpio", ["-o", "-H", "newc", "--owner=0:0", "--quiet"],
     {cwd:dir, input:"bin/lsh\n"});
+  const port = await loopbackPort();
+  const vm = await bootR3(t, dir, {port, serialRescue:true, nativeShell:true,
+    prepareDisk: disk => writeOverlay(disk, archive, overlay)});
+  const [, pid] = await vm.expect(/init: serial rescue pid=(\d+)\r?\n/, 15000);
+  await vm.expect(new RegExp(`init: reaped pid=${pid} status=127`), 15000);
+  vm.send("echo OPENLEPUS_UNEXPECTED_SHELL");
+  await vm.rejectOutput(/login: |lepus> |(?:^|\n)(?:\/|~) # |(?:^|\n)OPENLEPUS_UNEXPECTED_SHELL\r?\n/, 3000);
+  await expectWeb(port, "device-hardware-native-shell");
+});
+
+test("native login fails closed when its credential is missing", {timeout:180000}, async t => {
+  const dir = await mkdtemp("/tmp/openlepus-native-credential-");
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const archive = await readFile(buildPath("device-hardware-native-shell/boot.cpio"));
+  await mkdir(dir + "/etc");
+  await symlink("/not-present", dir + "/etc/lepus-serial-credential");
+  const overlay = execFileSync("cpio", ["-o", "-H", "newc", "--owner=0:0", "--quiet"],
+    {cwd:dir, input:"etc/lepus-serial-credential\n"});
   const vm = await bootR3(t, dir, {serialRescue:true, nativeShell:true,
     prepareDisk: disk => writeOverlay(disk, archive, overlay)});
-  async function prompt() {
-    const wake = setInterval(() => vm.send(""), 500);
-    try { vm.send(""); await vm.expect(/login: /, 15000); } finally { clearInterval(wake); }
-  }
-  await prompt(); vm.send("root"); await vm.expect(/Password: /, 5000); vm.send(password);
-  const result = await vm.expect(/([\s\S]*?)login: can't execute '\/bin\/lsh': [^\r\n]+/, 15000);
-  assert(!result[1].includes("lepus> "), "a broken login program must not start a shell");
-  assert(!/(?:^|\n)(?:\/|~) # /.test(result[1]), "must not fall back to a root shell");
-  vm.send("echo OPENLEPUS_UNEXPECTED_SHELL");
-  await vm.rejectOutput(/lepus> |(?:^|\n)(?:\/|~) # |(?:^|\n)OPENLEPUS_UNEXPECTED_SHELL\r?\n/, 3000);
+  const [, pid] = await vm.expect(/init: serial rescue pid=(\d+)\r?\n/, 15000);
+  await vm.expect(new RegExp(`init: reaped pid=${pid} status=(?!0\\b)\\d+`), 15000);
+  await vm.rejectOutput(/login: |lepus> |(?:^|\n)(?:\/|~) # /, 3000);
+});
+
+test("native login refuses a valid credential with unsafe permissions", {timeout:180000}, async t => {
+  const dir = await mkdtemp("/tmp/openlepus-native-mode-");
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const archive = await readFile(buildPath("device-hardware-native-shell/boot.cpio"));
+  const record = execFileSync("cpio", ["-i", "--quiet", "--to-stdout", "etc/lepus-serial-credential"], {input:archive});
+  await mkdir(dir + "/etc");
+  await writeFile(dir + "/etc/lepus-serial-credential", record, {mode:0o644});
+  await chmod(dir + "/etc/lepus-serial-credential", 0o644);
+  const overlay = execFileSync("cpio", ["-o", "-H", "newc", "--owner=0:0", "--quiet"],
+    {cwd:dir, input:"etc/lepus-serial-credential\n"});
+  const vm = await bootR3(t, dir, {serialRescue:true, nativeShell:true,
+    prepareDisk: disk => writeOverlay(disk, archive, overlay)});
+  const [, pid] = await vm.expect(/init: serial rescue pid=(\d+)\r?\n/, 15000);
+  await vm.expect(new RegExp(`init: reaped pid=${pid} status=(?!0\\b)\\d+`), 15000);
+  await vm.rejectOutput(/login: |lepus> |(?:^|\n)(?:\/|~) # /, 3000);
 });

@@ -89,11 +89,6 @@ test "login context accepts only public observation variables" {
 }
 
 ///|
-test "transitional login handoff accepts only the getty entry" {
-  assert_true(login_requested(["/bin/lepus-login", "--"], _ => None))
-  assert_false(login_requested(["/bin/lepus-login", "--", "root"], _ => None))
-  assert_false(login_requested(["/sbin/lepus", "--"], _ => None))
-  assert_false(
-    login_requested(["/bin/lepus-login", "--"], _ => Some("callback")),
-  )
+test "terminal admission rejects a process not started by PID 1" {
+  assert_true(native_console() != 0)
 }

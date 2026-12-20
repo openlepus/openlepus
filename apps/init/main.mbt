@@ -300,11 +300,7 @@ fn supervise(
     if service is (Running(_, _, _) | Waiting(_, _)) && rescue is Waiting(_, _) {
       rescue = rescue.start_due(
         if native_shell {
-          {
-            executable: "/bin/busybox",
-            role: Some("getty"),
-            no_new_privs: false,
-          }
+          Launch::single("/bin/lsh")
         } else {
           Launch::single("/sbin/serial-rescue")
         },
@@ -414,7 +410,7 @@ fn start(
   } catch {
     err => halt(err.to_string())
   }
-  let err = console()
+  let err = console(device && !serial_rescue)
   if err != 0 {
     halt("console errno=\{err}")
   }

@@ -54,10 +54,26 @@ static void fault(void) {
           if (count <= 0)
             continue;
           buf[count] = 0;
+#ifdef TARGET_MANAGER
+          if (eq(buf, "/sbin/manager")) {
+#else
           if (eq(buf, "-lsh") || eq(buf, "/bin/lsh") || eq(buf, "lsh")) {
-            delay(3);
+#endif
+            // Give the test time to enter an authenticated shell session.
+            delay(20);
+#ifdef TARGET_MANAGER
+            if (sc(129, pid, 19, 0, 0, 0, 0) == 0) {
+              const char msg[] = "FAULT-INJECT MANAGER PAUSED\n";
+              sc(64, 2, (long)msg, sizeof(msg) - 1, 0, 0, 0);
+              delay(8);
+            }
+#endif
             if (sc(129, pid, 9, 0, 0, 0, 0) == 0) {
+#ifdef TARGET_MANAGER
+              const char msg[] = "FAULT-INJECT MANAGER SIGKILL delivered\n";
+#else
               const char msg[] = "FAULT-INJECT SIGKILL delivered\n";
+#endif
               sc(64, 2, (long)msg, sizeof(msg) - 1, 0, 0, 0);
             }
             sc(57, dir, 0, 0, 0, 0, 0);

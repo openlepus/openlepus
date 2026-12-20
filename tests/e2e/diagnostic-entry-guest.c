@@ -45,6 +45,7 @@ static void check(void) {
   long ts[2] = {12, 0};
   sc(101, (long)ts, 0, 0, 0, 0, 0);
   int ok = run("/bin/uptime", "/bin/uptime", 0, 0) == 0 &&
+           run("/bin/lsh", "/bin/lsh", 0, 0) != 0 &&
            run("/bin/cat", "/bin/cat", "/etc/shadow", 0) == 2 &&
            forged_worker() == 64 &&
            run("/bin/uptime", "/bin/uptime", 0,

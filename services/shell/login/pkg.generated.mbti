@@ -1,0 +1,49 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/services/shell/login"
+
+// Values
+pub fn credential(BytesView, BytesView) -> String?
+
+pub fn verify(BytesView, String) -> Bool
+
+// Errors
+
+// Types and methods
+pub(all) enum Action {
+  Wait
+  PasswordPrompt
+  Check(Bytes, Bool)
+  RetryPrompt
+  Accepted
+  Closed
+}
+
+pub struct Input {
+  bytes : Array[Byte]
+  mut invalid : Bool
+  mut skip_lf : Bool
+}
+pub fn Input::feed(Self, Byte) -> InputResult
+pub fn Input::new() -> Self
+
+pub(all) enum InputResult {
+  Pending
+  Submitted(Bytes)
+  Cancelled
+  Invalid
+}
+
+pub struct Session {
+  input : Input
+  mut stage : Stage
+}
+pub fn Session::feed(Self, Byte) -> Action
+pub fn Session::new() -> Self
+pub fn Session::tick(Self, Int64) -> Action
+pub fn Session::verified(Self, Bool, Int64) -> Action
+
+type Stage
+
+// Type aliases
+
+// Traits

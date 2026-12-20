@@ -1,9 +1,64 @@
 #include <errno.h>
+#include <fcntl.h>
+#include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <termios.h>
 #include <unistd.h>
 
 static struct termios saved;
 static int active;
+
+// Only PID 1 may start the maintenance console. Open a fresh controlling TTY
+// for this process; the console is optional and failures do not stop PID 1.
+int openlepus_shell_console(void) {
+  if (geteuid() != 0 || getppid() != 1) return EPERM;
+  if (setsid() < 0) return errno;
+  int fd = open("/dev/ttyS0", O_RDWR | O_NOCTTY | O_CLOEXEC);
+  if (fd < 0) return errno;
+  struct stat st;
+  if (fstat(fd, &st)) {
+    int err = errno;
+    close(fd);
+    return err;
+  }
+  if (!S_ISCHR(st.st_mode)) { close(fd); return ENOTTY; }
+  if (ioctl(fd, TIOCSCTTY, 0)) {
+    int err = errno;
+    close(fd);
+    return err;
+  }
+  for (int n = 0; n <= 2; n++) {
+    if (dup2(fd, n) < 0) {
+      int err = errno;
+      close(fd);
+      return err;
+    }
+  }
+  if (fd > 2) close(fd);
+  return 0;
+}
+
+// A missing, replaced, oversized or non-private record never authenticates.
+// The fixed path is installed only in the opt-in maintenance image.
+int openlepus_shell_credential(unsigned char *out) {
+  int fd = open("/etc/lepus-serial-credential", O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+  if (fd < 0) return -errno;
+  struct stat st;
+  if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_uid != 0 ||
+      (st.st_mode & 07777) != 0600 || st.st_size != 61) {
+    close(fd);
+    return -EPERM;
+  }
+  size_t used = 0;
+  while (used < 61) {
+    ssize_t n = read(fd, out + used, 61 - used);
+    if (n < 0 && errno == EINTR) continue;
+    if (n <= 0) { close(fd); return -EIO; }
+    used += n;
+  }
+  close(fd);
+  return out[60] == '\n' ? 60 : -EINVAL;
+}
 
 // One terminal session per process. No descriptors or privileges are acquired.
 int openlepus_shell_enter(void) {
@@ -27,14 +82,6 @@ void openlepus_shell_leave(void) {
   }
 }
 
-// Transitional getty handoff. Disable echo before login emits any prompt;
-// BusyBox login still owns authentication and execs the configured shell.
-int openlepus_login_handoff(void) {
-  struct termios mode;
-  if (geteuid() != 0 || !isatty(0) || !isatty(1)) return EPERM;
-  if (tcgetattr(0, &mode)) return errno;
-  mode.c_lflag &= ~(ECHO | ECHOE | ECHOK | ECHONL);
-  if (tcsetattr(0, TCSANOW, &mode)) return errno;
-  execl("/bin/busybox", "/bin/busybox", "login", (char *)NULL);
-  return errno;
+int openlepus_shell_flush_input(void) {
+  return tcflush(0, TCIFLUSH) ? errno : 0;
 }
