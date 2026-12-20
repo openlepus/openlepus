@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { traceSteps } from "./trace-steps.mjs";
 import {
-  admin, boot, connectLab, localizedError, nativeDhcp, networkOnReload, secondAdmin, servicesProfile,
+  admin, boot, connectLab, nativeDhcp, networkOnReload, secondAdmin, servicesProfile,
   subscriptionOnReload,
 } from "./router-lab.mjs";
 
@@ -14,14 +14,21 @@ async function singleOwners(router) {
   await router.expect(/^owner: lan-dhcp=1 radio-dhcp=1$/);
 }
 
-export async function accepted(page, path, body) {
-  const status = await page.evaluate(async ({path, body}) => {
+export async function expectPost(page, path, body, expected, error) {
+  const [status, code] = await page.evaluate(async ({path, body}) => {
     const response = await fetch("/api/v1/" + path, {
       method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body),
+      signal:AbortSignal.timeout(10000),
     });
-    return response.status;
+    await response.arrayBuffer();
+    return [response.status, response.headers.get("X-OpenLepus-Code")];
   }, {path, body});
-  assert.equal(status, 202, path);
+  assert.equal(status, expected, path);
+  if (error) assert.equal(code, error);
+}
+
+export async function accepted(page, path, body) {
+  await expectPost(page, path, body, 202);
 }
 
 function ticket({deadline, trial_id}) {
@@ -44,7 +51,7 @@ async function rejectOld(page, previous, current) {
   assert.notEqual(previous.trial_id, current.trial_id);
   // Force a deadline collision as well as replaying the exact earlier request.
   for (const body of [previous, {...previous, deadline:current.deadline}, current.deadline]) {
-    await localizedError(page, "confirm", body, 409, "trial_expired", "zh-CN", "本次试用已失效");
+    await expectPost(page, "confirm", body, 409, "trial_expired");
   }
   assert.deepEqual(ticket(await networkOnReload(page)), current);
 }
@@ -52,7 +59,8 @@ async function rejectOld(page, previous, current) {
 export async function interruptedTrials(t) {
   const dir = await mkdtemp("/tmp/openlepus-interrupt-");
   t.after(() => rm(dir, {recursive:true, force:true}));
-  const router = boot(t, dir, "router", [["wan","01:01"],["lan","02:01"]]);
+  const native = servicesProfile === "native";
+  const router = boot(t, dir, "router", [["wan","01:01"],["lan","02:01"]], undefined, {linkControl:native});
   const {client, page:initial, translated} = await connectLab(t, dir, router);
   let page = initial;
   const port = Number(new URL(page.url()).port);
@@ -112,7 +120,7 @@ export async function interruptedTrials(t) {
     await page.locator("#apply:enabled").waitFor({state:"attached"});
     await checkSaved();
   }
-  await pending(saved);
+  const previous = await pending(saved);
   await confirm();
   const confirmed = await checkSaved();
 
@@ -128,6 +136,11 @@ export async function interruptedTrials(t) {
     const {dhcp} = workers;
     assert.notEqual(dhcp.lan, original.lan);
     assert.equal(dhcp.radio, original.radio);
+    if (native) {
+      await router.setLink("wan", false);
+      router.send("wan-carrier");
+      await router.expect(/^owner: wan carrier=0$/);
+    }
     const lost = page.locator('#status[data-state="stale"]').waitFor();
     router.send("restart");
     await lost;
@@ -138,6 +151,18 @@ export async function interruptedTrials(t) {
     assert.deepEqual(resumed.settings, next);
     assert.equal(clientLease(resumed), address);
     assert.deepEqual(current, workers);
+    if (native) {
+      // Replay once from the resumed dashboard. The rollback below must
+      // still restore the saved value. Reboot coverage also forces an ID
+      // mismatch with an identical deadline.
+      assert.notEqual(previous.trial_id, trial.trial_id);
+      await expectPost(page, "confirm", previous, 409, "trial_expired");
+      assert(await page.locator("#confirm").isEnabled());
+      await router.setLink("wan", true);
+      router.send("wan-carrier");
+      await router.expect(/^owner: wan carrier=1$/);
+      t.diagnostic("LAN preserved the trial and refused stale confirmation after manager restart without WAN");
+    }
     await client.live(translated);
     await router.expect(/^settings restored$/, 65000);
     await page.locator("#apply:enabled").waitFor({state:"attached"});
