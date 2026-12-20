@@ -80,6 +80,8 @@ test("native UART login enters the shared ELF and requires fresh authentication 
   vm.send("\x1b[A");
   await vm.expect(/Uptime: \d+ s/, 10000);
   await vm.expect(/\r?\n\r\x1b\[Klepus> /, 10000);
+  vm.send("ss\t");
+  await vm.expect([/PROTO\tADDRESS\tPORT/, /\r?\n\r\x1b\[Klepus> /], 10000);
   vm.send("discard\x03status");
   await vm.expect(/Memory total: \d+ bytes/, 10000);
   await vm.expect(/\r?\n\r\x1b\[Klepus> /, 10000);

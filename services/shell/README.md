@@ -4,7 +4,7 @@ The maintenance service ELF exposes the transitional `/sbin/lepus shell` entry. 
 
 The terminal adapter saves and restores the inherited terminal settings. The editor accepts ASCII commands up to 1024 bytes, retains at most 32 history entries in memory and starts with empty history each session. It supports cursor motion, backspace, line clearing, history navigation and unique command completion. Oversized input is rejected as a whole.
 
-Commands call the shared diagnostic library. No external programs, shell expansion, operators or quoting are accepted. Ctrl+C clears input or cancels a running asynchronous diagnostic. Ctrl+D on an empty line and exit end the session.
+Commands call generated adapters to shared diagnostic capabilities. Their command metadata also supplies completion, so adding a shell-enabled diagnostic does not require a separate completion list. No external programs, shell expansion, operators or quoting are accepted. Ctrl+C clears input or cancels a running asynchronous diagnostic. Ctrl+D on an empty line and exit end the session.
 
 Host PTY checks cover the command session. The optional native UART image has an automated login test. Inspect its current ARM64 results before qualification. Crash recovery and physical-board acceptance remain separate checks.
 

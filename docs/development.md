@@ -174,6 +174,11 @@ their owning packages perform privileged admission before starting a role.
 A command declaration supplies its name, `bin` or `sbin` directory, `command`
 or `service` kind, summary and enabled image profiles. An optional `login=true`
 also selects the login form with a leading `-`; it does not create another link.
+Set `shell=true` on a maintenance command whose typed handler is available to
+the interactive shell; it adds the command to the generated shell dispatcher
+and completion list. Service roles and the login shell cannot set this flag.
+Packages selected by the shell catalog must be importable by `openlepus/services`
+without dependency cycles.
 Handlers are public functions accepting `Array[String]` and returning `Int32`,
 either synchronously or asynchronously. Zero means success; the handler owns
 its other exit codes. Errors and cancellation propagate to the caller. Generated
@@ -195,6 +200,7 @@ Regenerate the checked-in catalogs after changing a command declaration; use
 for profile in production development maintenance; do
   moon run tools/command-registry.mbtx --target native -- generate "$profile" "apps/network/command_catalog/$profile" apps services
 done
+moon run tools/command-registry.mbtx --target native -- generate-shell services/shell/commands apps services
 ```
 
 Pass `--help` after `--` to see the subcommands. Select the same SDK in `MOON_HOME` and `PATH` for `build.mbtx -- arm64`. The [compiler driver](../tools/driver.mbtx) runs as a native executable.
