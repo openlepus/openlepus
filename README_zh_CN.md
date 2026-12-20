@@ -63,7 +63,7 @@ Linux 下可选的 `/bin/lsh` 作为独立进程提供认证后的交互式维�
 
 ### Web Rescue
 
-Web Rescue 是 [U-Boot 救援固件](docs/firmware.md#offline-installation-and-browser-repair)内置的 UEFI 应用，在 Linux 启动前通过 HTTP 提供本地救援页面。即使系统盘不可用，也能访问该页面。默认构建使用固定 IP 地址，仅提供只读诊断。
+Web Rescue 是[独立的 UEFI 应用](docs/firmware.md#offline-installation-and-browser-repair)，在 Linux 启动前通过 HTTP 提供本地救援页面。应用从系统盘之外加载时，即使系统盘不可用，也能访问该页面。默认构建使用固定 IP 地址，仅提供只读诊断。ARM64 virt 测试通过外部 UEFI 固件加载应用；物理设备的恢复介质放置方式需要单独验证。
 
 Web Rescue 不依赖 Linux 管理服务。管理页面不可访问本身不会触发自动进入 Rescue，需使用相应启动路径提供的恢复入口。
 
@@ -88,7 +88,7 @@ OpenLepus 将数据模型和业务规则与平台接口分离，供浏览器、L
 
 **网络配置校验**　浏览器与设备控制面共用[配置模型和校验规则](libs/model/settings.mbt)。浏览器在提交前检测 LAN 地址与 DHCP 地址池的冲突。控制面在应用配置前执行相同的校验，并检查现有 DHCP 租约是否已占用该地址。
 
-**系统更新与救援**　使用 U-Boot 时，浏览器、Linux 更新服务和 Web Rescue 共用 [`.olup` 系统包解析器](libs/model/rescue/stream.mbt)。浏览器展示版本信息，设备验证清单签名后逐块校验并写入镜像。使用 EFI 加载器时，Linux 先验证完整的 `.olst` 系统包再写入。
+**系统更新与救援**　使用 Direct EFI 时，浏览器、Linux 更新服务和 Web Rescue 共用 [`.olup` 系统包解析器](libs/model/rescue/stream.mbt)。浏览器展示版本信息，设备验证清单签名后逐块校验并写入镜像。使用旧版 EFI 加载器时，Linux 先验证完整的 `.olst` 系统包再写入。
 
 **配置变更预演（规划中）**　浏览器与控制面将按相同规则生成变更计划。浏览器依据配置草稿和设备状态快照在本地预演，不修改设备配置。对于 LAN 地址变更，预演结果包括新的管理地址和可能需要重启的服务。控制面收到配置后，依据设备的最新状态重新计算变更计划。
 
@@ -117,4 +117,4 @@ OpenLepus 使用 [MoonBit 形式化验证](https://docs.moonbitlang.com/zh-cn/la
 
 ## 许可证
 
-除另有说明外，OpenLepus 的源代码和文档采用 [Apache License 2.0](LICENSE)。[固件介质检查命令](platform/uboot/olmedia.c)和 [Rescue 补丁新增的汇编代码](platform/uboot/rescue.patch)均标有 `GPL-2.0+`。[实验性 Linux 文件系统](platform/linux/lepusfs/)采用 `GPL-2.0-only`。系统镜像中的第三方组件沿用各自的许可证。
+除另有说明外，OpenLepus 的源代码和文档采用 [Apache License 2.0](LICENSE)。[实验性 Linux 文件系统](platform/linux/lepusfs/)采用 `GPL-2.0-only`。系统镜像中的第三方组件沿用各自的许可证。[EFI 依赖清单](docs/firmware-licenses.md)记录了应用使用的宽松许可证依赖、所选许可选项，以及单独授权的外部固件。

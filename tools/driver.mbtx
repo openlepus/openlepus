@@ -8,7 +8,7 @@ import {
 ----
 
 ///|
-/// Both Moon and Make require an executable for each compiler invocation.
+/// Moon requires an executable for each compiler invocation.
 /// Install one native driver under each ABI name. Never re-enter the build
 /// tool while it is compiling a package or expanding a response file.
 async fn main {
@@ -19,27 +19,14 @@ async fn main {
     .map(pair => pair.1.to_owned())
     .unwrap_or(path)
   let (program, flags) = match name {
-    "hash-clang" => {
-      if !args.contains("-c") {
-        args.append(["-lcrypto", "-fuse-ld=lld", "-no-pie"])
-      }
-      ("clang", args)
-    }
-    "arm64-moonc" | "hash-moonc" => {
+    "arm64-moonc" => {
       let subcommand = match args {
         ["-rsp-file", file, ..] => @fs.read_lines(file).get(0)
         _ => args.get(0)
       }
       if subcommand == Some("link-core") {
         args.append([
-          "-llvm-target",
-          if name == "hash-moonc" {
-            "aarch64-unknown-linux-gnu"
-          } else {
-            "aarch64-unknown-linux-musl"
-          },
-          "-llvm-opt",
-          "2",
+          "-llvm-target", "aarch64-unknown-linux-musl", "-llvm-opt", "2",
         ])
       }
       ("moonc", args)
@@ -50,18 +37,6 @@ async fn main {
         fail("Expected the ARM64 build sysroot")
       }
       ("clang", musl(root, args))
-    }
-    "uboot-cc" => {
-      let cache = args.contains("-c") &&
-        args.any(arg => arg.has_suffix(".c")) &&
-        !args.any(arg => {
-          arg.has_suffix(".s") || arg.has_suffix(".S") || arg.has_suffix(".efi")
-        })
-      if cache {
-        ("ccache", ["clang", ..args])
-      } else {
-        ("clang", args)
-      }
     }
     _ => {
       guard args is ["install", first, .. rest] && !path.has_suffix(".mbtx") else {

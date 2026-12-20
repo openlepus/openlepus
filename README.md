@@ -63,7 +63,7 @@ On Linux, an optional authenticated `/bin/lsh` runs as a separate process for in
 
 ### Web Rescue
 
-Web Rescue is a UEFI application embedded in [U-Boot recovery firmware](docs/firmware.md#offline-installation-and-browser-repair). It serves a local HTTP page before Linux starts, even without a working system disk. The default build uses a fixed IP address and provides read-only diagnostics.
+Web Rescue is a [standalone UEFI application](docs/firmware.md#offline-installation-and-browser-repair). It serves a local HTTP page before Linux starts, even without a working system disk when loaded independently of that disk. The default build uses a fixed IP address and provides read-only diagnostics. ARM64 virt tests load it through external UEFI firmware; physical recovery placement is qualified separately.
 
 Web Rescue runs independently of the Linux management service. An unreachable dashboard alone does not trigger automatic Rescue; use the recovery entry provided by the boot path.
 
@@ -88,7 +88,7 @@ OpenLepus separates data models and business rules from platform interfaces so t
 
 **Network configuration validation** — The browser and the device control plane share a [configuration model and validation rules](libs/model/settings.mbt). The browser flags a proposed LAN address within the DHCP pool before submission. Before applying the configuration, the control plane repeats the validation and checks the address against current DHCP leases.
 
-**System updates and recovery** — On the U-Boot path, the browser, Linux updater and Web Rescue share an [`.olup` parser](libs/model/rescue/stream.mbt). The browser displays the version. The device verifies the signed manifest, then checks and writes each block. On the EFI loader path, Linux verifies the entire `.olst` package before writing.
+**System updates and recovery** — On the Direct EFI path, the browser, Linux updater and Web Rescue share an [`.olup` parser](libs/model/rescue/stream.mbt). The browser displays the version. The device verifies the signed manifest, then checks and writes each block. On the legacy EFI loader path, Linux verifies the entire `.olst` package before writing.
 
 **Configuration dry runs (planned)** — The browser and control plane will use the same rules to plan configuration changes. The browser will compute the plan locally from a draft and a snapshot of device state, leaving the router unchanged. For a LAN address change, the plan will list the new management address and any services that may require a restart. On submission, the control plane will recompute the plan against the latest device state.
 
@@ -117,4 +117,4 @@ OpenLepus uses [MoonBit formal verification](https://docs.moonbitlang.com/en/lat
 
 ## License
 
-OpenLepus source code and documentation use the [Apache License 2.0](LICENSE) unless otherwise noted. The [firmware media command](platform/uboot/olmedia.c) and the [assembly added by the Rescue patch](platform/uboot/rescue.patch) carry `GPL-2.0+` notices. The [experimental Linux filesystem](platform/linux/lepusfs/) uses `GPL-2.0-only`. Third-party components in system images retain their own licenses.
+OpenLepus source code and documentation use the [Apache License 2.0](LICENSE) unless otherwise noted. The [experimental Linux filesystem](platform/linux/lepusfs/) uses `GPL-2.0-only`. Third-party components in system images retain their own licenses. The [EFI dependency inventory](docs/firmware-licenses.md) records permissive application dependencies, selected license alternatives and separately licensed external firmware.

@@ -2,7 +2,7 @@
 // streams report independently, so a reply can precede the checkpoint.
 export function stages(path) {
   const firmware = [];
-  if (path === "U-Boot") {
+  if (path === "Direct EFI") {
     firmware.push(["slot"], ["kernel-read", "slot"], ["kernel-verified", "kernel-read"],
       ["archive-read", "kernel-verified"], ["archive-verified", "archive-read"],
       ["handoff", "archive-verified"]);
@@ -32,12 +32,12 @@ export function stages(path) {
 }
 
 const banners = [
-  ["slot", /OpenLepus: checking slot A trial=0|OpenLepus EFI: selected slot A/],
+  ["slot", /OpenLepus EFI: checking slot A trial=0|OpenLepus EFI: selected slot A/],
   ["kernel-read", /OpenLepus(?: EFI)?: kernel read/],
-  ["kernel-verified", /OpenLepus: kernel verified/],
-  ["archive-read", /OpenLepus: archive read/],
-  ["archive-verified", /OpenLepus: archive verified/],
-  ["handoff", /OpenLepus: booti slot A trial=0|OpenLepus EFI: Linux EFI stub/],
+  ["kernel-verified", /OpenLepus EFI: kernel verified/],
+  ["archive-read", /OpenLepus EFI: archive read/],
+  ["archive-verified", /OpenLepus EFI: archive verified/],
+  ["handoff", /OpenLepus EFI: start slot A trial=0|OpenLepus EFI: Linux EFI stub/],
   ["linux", /Booting Linux on physical CPU/],
   ["unpack", /Unpacking initramfs/],
   ["initrd", /Freeing initrd memory/],

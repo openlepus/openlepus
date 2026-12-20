@@ -41,7 +41,7 @@ int media_open(void) {
   if (disk->Media->BlockSize != 512 || disk->Media->LastBlock != SECTORS - 1 ||
       disk->Media->IoAlign > 4096)
     return 3;
-  // U-Boot may reject ReadBlocks into statically allocated EFI image data.
+  // Block I/O buffers must satisfy the firmware's page alignment constraints.
   if (bs->AllocatePages(AllocateAnyPages, EfiLoaderData, PAGES, &buffer))
     return -1;
   return 1;

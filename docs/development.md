@@ -62,7 +62,7 @@ The [module defaults](https://docs.moonbitlang.com/en/latest/toolchain/moon/modu
 
 LLVM generates machine code for MoonBit without intermediate C. The compiler driver selects the ARM64 Linux musl target for MoonBit. Clang compiles the SDK runtime and C adapters, then uses LLD for the static link.
 
-The [cross build](../tools/build.mbtx) verifies the target packages and extracts only the AArch64 builtins archive from compiler-rt. The driver places this archive after musl to resolve operations such as long double formatting. The target sysroot is independent of the host compiler's runtime search paths. The kernel, EFI and [U-Boot](../tools/uboot.args) builds use their own freestanding link rules.
+The [cross build](../tools/build.mbtx) verifies the target packages and extracts only the AArch64 builtins archive from compiler-rt. The driver places this archive after musl to resolve operations such as long double formatting. The target sysroot is independent of the host compiler's runtime search paths. The kernel and EFI applications use their own freestanding link rules.
 
 MoonBit describes LLVM [FFI](https://docs.moonbitlang.com/en/latest/language/ffi.html) as unsupported. Before changing the pin, verify the Linux and [EFI](firmware.md) programs in QEMU, including startup, installation and recovery. For a reproducible comparison, use [the C-backend baseline](https://github.com/openlepus/openlepus/commit/1b75f72a69ef8f520fe2f0a05ec0c4626981108a) with its own SDK setup and a separate build directory.
 
@@ -95,7 +95,6 @@ Start with formatting, checks and tests for the affected packages. Inspect gener
 | --- | --- |
 | [CI](../.github/workflows/ci.yml) on pull requests and `main` | Formatting, generated interfaces, LLVM and Wasm-GC tests and builds, [MoonBit coverage](#moonbit-coverage), tools, Chrome dashboard recovery and interface regressions |
 | [ARM64 system](../.github/workflows/guest.yml) on code pull requests | Quick guest and routing trials, firmware, installation, recovery and Rescue checks |
-| [ARM64 boot hashes](../.github/workflows/sha256.yml) on changes to the hash workflow, patch, benchmarks, Rescue build script or U-Boot pin | Native and emulated SHA-256 comparisons |
 | ARM64 system on code pushes to `main` | Normal 30-second guest trials, firmware and recovery checks |
 
 The [rules for main](https://github.com/openlepus/openlepus/rules/29601417) require **dashboard** and **PR checks**. CI compares the test merge with its base to select the ARM64 workflows. Changes confined to Markdown and `docs/` skip the system tests. **PR checks** verifies that selection succeeded and that the dashboard and every selected workflow passed. An unexpected skip, cancellation or failure blocks merging.
@@ -124,7 +123,7 @@ The preparation job restores or builds the kernel, shared programs and pages onc
 | `services`, `reference-dhcp`, `reference-dns` | Run the [isolated comparisons](testing.md#compare-lan-roles) with combined or split dnsmasq, then with one OpenLepus worker at a time. Each guest starts fresh. |
 | `layouts`, `supervision` | Build the [Linux launch controls](testing.md#compare-linux-service-layouts) and compare process isolation, trial rollback and native WAN lease recovery with combined dnsmasq |
 | `efi` | Pre-boot HTTP bounds, EFI startup, signed updates, rollback and recovery slot R. Manual runs and pull requests affecting this path run the extended suite. Other runs include the HTTP probe and EFI startup in `network`. |
-| `boot` | U-Boot startup and media selection, embedded diagnostics, standard updates, rollback and reset |
+| `boot` | Direct EFI startup and media selection, pre-boot diagnostics, signed updates, rollback and reset |
 | `media` | Offline installation and repair on disposable disks |
 | `install` | Chrome installation and repair, padded updates and memory bounds |
 | `rescue` | Standalone diagnostics, stream capacity and heartbeat recovery |
@@ -137,7 +136,7 @@ The BPI-R3 job caches the published Linux x86-64 archive by runner architecture 
 
 The board job reuses the shared ARM64 programs and pages. On a miss it builds just the device programs. Its own Linux cache contains the Image, SD device tree, configuration and archiver. The key includes both `kernel` and `filogic-kernel`. The public firmware download is cached separately and checked against the manifest on each build. The job generates a fresh identity and virtual card for every run.
 
-The [U-Boot compiler wrapper](../tools/driver.mbtx) lets ccache reuse C objects across fresh builds. The workflow keeps that cache outside the lab. Assembly that embeds EFI, provisioned payloads, final firmware images, credentials and keys stay out of all caches.
+The standalone [EFI applications](firmware.md) use verified public dependencies and separately supplied UEFI firmware. Provisioned payloads, final images, credentials and keys stay out of shared caches.
 
 ## Choose a test environment
 
@@ -158,7 +157,7 @@ For a host task with several steps, use a standalone `.mbtx` script and [Moonsh 
 | --- | --- | --- |
 | Prepare dependencies and build ARM64 programs | [build.mbtx](../tools/build.mbtx) | `root`, `fetch`, `qemu`, `qemu bpi-r3`, `kernel`, `kernel bpi-r3`, `arm64`, `arm64 device`, `arm64 layouts`, `arm64 probe`, `arm64 ntp`, `board-check` |
 | Generate command metadata | [command-registry.mbtx](../tools/command-registry.mbtx) | `generate`, `check`, `links`, `archive`, `imports`, `dispatch`, `help` |
-| Build and test firmware | [firmware.mbtx](../tools/firmware.mbtx) | `loader`, `rescue`, `payload`, `http`, `dns` |
+| Build and test firmware | [firmware.mbtx](../tools/firmware.mbtx) | `loader`, `rescue`, `http`, `dns` |
 | Prepare disposable guests and updates | [image.mbtx](../tools/image.mbtx) | `device`, `bpi-r3`, `lab`, `factory`, `update`, `identity`, `provision`, `sign` |
 | Run guests and tests | [run.mbtx](../tools/run.mbtx) | `demo`, `guest`, `wired`, `test`, `probe`, [`ntp`](testing.md#ntp-correction-and-independent-client), [`coverage`](#moonbit-coverage) |
 | Exercise LepusFS | [lepusfs.mbtx](../tools/lepusfs.mbtx) | `pack`, [`disk`](testing.md#lepusfs-disk-and-root-boot) |
@@ -227,7 +226,7 @@ A preview shows groups and hides interpolated arguments. The graph shows the dep
 
 Build and firmware plans default to `JOBS` or four workers. Image plans default to four workers and the other plans to two. Subprocesses may run their own workers. The build tool verifies cached bytes and stages each download beside its destination. Downloads can overlap. Extraction into a shared directory follows manifest order. Keep private images, setup cards and keys together until the whole build can be published. Give concurrent builds separate output directories so that only one process publishes a given set of images.
 
-Use strings and arrays for interpolated arguments and keep secrets out of stage labels. Use [Core process commands](https://github.com/moonbitlang/core/blob/main/async/MIGRATION.md#shell) for binary I/O and explicit child lifetimes. The generated QEMU launcher sets the emulator's private library path and uses `exec` to preserve the process ID. The native ARM64 hash job reads the [same Make arguments](../tools/uboot.args) as the firmware builder and verifies its disposable download without installing the x86-64 SDK.
+Use strings and arrays for interpolated arguments and keep secrets out of stage labels. Use [Core process commands](https://github.com/moonbitlang/core/blob/main/async/MIGRATION.md#shell) for binary I/O and explicit child lifetimes. The generated QEMU launcher sets the emulator's private library path and uses `exec` to preserve the process ID.
 
 ## Workspace checks
 

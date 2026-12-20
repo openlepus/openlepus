@@ -9,6 +9,10 @@ import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { buildPath } from "./artifacts.mjs";
 
+const efi = process.env.OPENLEPUS_RESCUE_FIRMWARE || process.env.OPENLEPUS_EFI;
+assert(efi, "Set OPENLEPUS_RESCUE_FIRMWARE to external ARM64 UEFI firmware");
+assert(!process.env.OPENLEPUS_DIRECT_EFI || efi, "Direct EFI needs its external EFI firmware");
+
 const cases = [
   [[], "missing", "未检测到系统盘", "No system disk detected"],
   [["blank"], "blank", "空白系统盘", "Blank system disk"],
@@ -21,18 +25,41 @@ const cases = [
 
 if (process.env.OPENLEPUS_RESCUE_DEDICATED === "1") {
   cases.push([["incomplete"], "incomplete", "发现未完成的安装", "Incomplete installation"]);
+  test("writable EFI Rescue rejects two distinct dedicated adapters", {timeout:30000}, async t => {
+    const vm = spawn("qemu-system-aarch64", [
+      "-machine","virt,acpi=off","-cpu","cortex-a57","-accel","tcg","-m","512",
+      "-nodefaults","-display","none","-serial","stdio","-monitor","none","-no-reboot",
+      "-bios",efi,"-kernel",process.env.OPENLEPUS_DIRECT_EFI || buildPath("recovery.efi"),
+      "-device","virtio-rng-device",
+      "-netdev","user,id=first,restrict=on","-device","virtio-net-device,netdev=first,mac=52:54:00:00:03:01",
+      "-netdev","user,id=second,restrict=on","-device","virtio-net-device,netdev=second,mac=52:54:00:00:03:01",
+    ], {stdio:["ignore","pipe","inherit"]});
+    const closed = once(vm,"close");
+    t.after(async () => {
+      if (vm.exitCode === null) vm.kill("SIGKILL");
+      await closed;
+    });
+    let log = "";
+    vm.stdout.on("data", chunk => { log += chunk; });
+    await closed;
+    assert.match(log,/SNP adapter selection failed/);
+    assert.doesNotMatch(log,/SNP initialized|lwIP listening|Linux version/);
+  });
 }
 
 for (const [kinds, state, zh = "不支持的磁盘布局", en = "Unsupported disk layout"] of cases) {
-  test("embedded Rescue with "+(kinds.join("+") || "no disk"), { timeout: 60000 }, async t => {
+  test("standalone EFI Rescue with "+(kinds.join("+") || "no disk"), { timeout: 60000 }, async t => {
     const dir = await mkdtemp("/tmp/openlepus-rescue-");
     const port = await loopbackPort();
     const args = ["-machine","virt,acpi=off","-cpu","cortex-a57","-accel","tcg","-m","512",
       "-nodefaults","-display","none","-serial","stdio","-monitor","none","-no-reboot",
-      "-bios",process.env.OPENLEPUS_UBOOT || buildPath("rescue.bin"),"-qmp","unix:"+dir+"/qmp,server=on,wait=off",
+      "-bios",efi,"-qmp","unix:"+dir+"/qmp,server=on,wait=off",
       "-netdev","user,id=lan,restrict=on,hostfwd=tcp:127.0.0.1:"+port+"-10.0.2.15:80",
       "-device","virtio-rng-device","-device",
       "virtio-net-device,netdev=lan" + (process.env.OPENLEPUS_RESCUE_DEDICATED === "1" ? ",mac=52:54:00:00:03:01" : "")];
+    // EDK II loads the application from QEMU's firmware configuration channel.
+    // No ESP or other recovery disk can disguise a missing system disk.
+    args.push("-kernel",process.env.OPENLEPUS_DIRECT_EFI || buildPath("rescue.efi"));
     for (const [i, kind] of kinds.entries()) {
       const path = dir+"/"+i+".img";
       await disk(path,kind);
@@ -51,10 +78,9 @@ for (const [kinds, state, zh = "不支持的磁盘布局", en = "Unsupported dis
       await rm(dir,{recursive:true, force:true});
     });
     for (let i=0; i<300 && vm.exitCode===null && !log.includes("lwIP listening"); i++) await delay(100);
-    assert.match(log,/booting embedded Rescue EFI/);
     assert.match(log,/lwIP listening/);
     const initial = await verifyMedia(dir+"/qmp",kinds.length);
-    t.diagnostic("Boot read " + initial + " bytes including U-Boot probes");
+    t.diagnostic("Boot read " + initial + " bytes including firmware probes");
     assert(initial < 1024 * 1024);
     browser = await chromium.launch({channel:"chrome"});
     const page = await browser.newPage({viewport:{width:390,height:844}});
@@ -81,7 +107,7 @@ for (const [kinds, state, zh = "不支持的磁盘布局", en = "Unsupported dis
       let waiting;
       // Both boot paths check the media, languages and live scan. Exercise the
       // shared stream deadlines and subscriber limit once in standalone Rescue.
-      if (!process.env.OPENLEPUS_UBOOT && kinds[0] === "blank") {
+      if (kinds[0] === "blank") {
         // A silent stream exercises the heartbeat deadline even while TCP
         // remains open. Pause only this disposable guest, then resume it.
         vm.kill("SIGSTOP");
@@ -94,7 +120,7 @@ for (const [kinds, state, zh = "不支持的磁盘布局", en = "Unsupported dis
         for (const view of [page, observer]) {
           await view.locator("#check:enabled").waitFor({timeout:10000});
         }
-      } else if (!process.env.OPENLEPUS_UBOOT) {
+      } else {
         // The firmware reserves two streams. A third page can still load
         // and must receive current state once an observer disconnects.
         waiting = await browser.newPage();
@@ -143,7 +169,7 @@ for (const [kinds, state, zh = "不支持的磁盘布局", en = "Unsupported dis
       assert.equal(await page.locator("html").getAttribute("lang"),language);
       assert.equal(await page.locator("h1").textContent(),title);
       assert.equal(await page.locator("h1").getAttribute("data-state"),state);
-      const writable = process.env.OPENLEPUS_RESCUE_DEDICATED === "1" && ["blank", "incomplete"].includes(state);
+      const writable = process.env.OPENLEPUS_RESCUE_DEDICATED === "1" && ["blank", "incomplete", "recognized", "damaged"].includes(state);
       if (writable) assert((await page.locator("input,form,button").count()) > 0);
       else assert.equal(await page.locator("input,form,button").count(),0);
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.images[0].naturalWidth > 0));
@@ -155,6 +181,8 @@ for (const [kinds, state, zh = "不支持的磁盘布局", en = "Unsupported dis
     if (kinds[0] === "large") assert.equal(await verifyMedia(dir+"/qmp",1),initial);
     const writable = process.env.OPENLEPUS_RESCUE_DEDICATED === "1" && ["blank", "incomplete"].includes(state);
     assert.equal((await page.request.post(origin+"/install")).status(),writable ? 403 : 405);
+    const repair = process.env.OPENLEPUS_RESCUE_DEDICATED === "1" && ["recognized", "damaged"].includes(state);
+    assert.equal((await page.request.post(origin+"/repair")).status(),repair ? 403 : 405);
     assert.equal((await page.request.get(origin+"/missing")).status(),404);
     assert.doesNotMatch(log,/Starting kernel|Linux version|panic|assertion/);
   });

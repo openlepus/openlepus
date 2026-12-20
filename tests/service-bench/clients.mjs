@@ -14,7 +14,7 @@ const count = Number(samples);
 assert(label && /^[a-zA-Z0-9_-]+$/.test(label), "supply a fresh result name");
 assert(/^[ABCDE]{1,20}$/.test(order), "use one to twenty profiles A–E");
 assert(Number.isInteger(count) && count >= 2 && count <= 20);
-assert(!process.env.OPENLEPUS_EFI && !process.env.OPENLEPUS_UBOOT);
+assert(!process.env.OPENLEPUS_EFI && !process.env.OPENLEPUS_DIRECT_EFI);
 const directory = "tests/service-bench/_build/clients";
 const results = directory + "/" + label;
 mkdirSync(directory, {recursive:true});

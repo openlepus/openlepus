@@ -9,11 +9,6 @@ extern int media_write(unsigned, unsigned, const unsigned char *);
 extern void pump_network(void);
 #endif
 #include <mbedtls/sha256.h>
-void mbedtls_platform_zeroize(void *p, size_t n) {
-  volatile unsigned char *v = p;
-  while (n--)
-    *v++ = 0;
-}
 
 enum { A = 100352, B = 198656, END = 296960, CHUNK = 256 };
 static const unsigned char *bundle;

@@ -48,7 +48,7 @@ For a new service, declare its targets and scope, choose a protocol core, then a
 
 Linux and UEFI Web Rescue share [DHCPv4 lease decisions](../libs/model/service/dhcp/) and [DNS parsing and local answers](../libs/model/service/dns/). Each runtime owns its sockets or firmware callbacks, timers and state. The [Linux comparison profiles](service-providers.md) are separate from the wired device image.
 
-U-Boot can run Web Rescue before Linux. The separate [EFI loader](firmware.md#efi-recovery) starts Linux from recovery slot R. The emulated BPI-R3 microSD image currently boots Linux only.
+The standalone EFI application can run Web Rescue before Linux without a functioning system disk when loaded independently of it. The separate [legacy EFI loader](firmware.md#efi-recovery) starts Linux from recovery slot R. The default emulated BPI-R3 microSD image boots Linux; its isolated Rescue variant uses separately supplied firmware and a standalone application.
 
 | Service | Linux | UEFI Web Rescue |
 | --- | --- | --- |
@@ -114,7 +114,7 @@ Prefer the MoonBit standard library, then an existing package that meets the [ta
 | --- | --- | --- |
 | Pure MoonBit | Parse and encode packets, convert byte order and make protocol decisions in the [Sans-I/O core](#network-protocol-cores). Avoid a native call for each field. | [DNS word reads](../libs/model/service/dns/name.mbt) and [DHCPv4 option decoding](../libs/model/service/dhcp/options.mbt) |
 | Direct FFI | Bind a stable native symbol with `extern "C"` when the adapter can verify the argument widths, layout and borrowing rules on every supported target. Share bindings for scalar values and borrowed buffers. | [Linux clocks](../services/linux/clock.mbt) and [DHCP socket operations](../apps/daemons/dhcpd/link.mbt) |
-| Thin `.c` wrapper | Use native headers for complex layouts, macros or `ioctl` requests. Keep callbacks, immediate `errno` capture and special execution rules close to the platform API. Return results to MoonBit for policy decisions. | [PID 1 signals and interface setup](../apps/init/linux.c), [UEFI services](../platform/efi/loader/platform.c), [lwIP callbacks](../platform/efi/rescue/network.c) and U-Boot integration |
+| Thin `.c` wrapper | Use native headers for complex layouts, macros or `ioctl` requests. Keep callbacks, immediate `errno` capture and special execution rules close to the platform API. Return results to MoonBit for policy decisions. | [PID 1 signals and interface setup](../apps/init/linux.c), [UEFI services](../platform/efi/loader/platform.c), [lwIP callbacks](../platform/efi/rescue/network.c) and [direct EFI handoff](../platform/efi/rescue/boot.c) |
 
 Both native paths use MoonBit's [foreign function interface (FFI)](https://docs.moonbitlang.com/en/latest/language/ffi.html). Document who owns each buffer or descriptor, how long a borrow lasts and who releases resources on error or cancellation. Check bounds where code accesses raw memory or a device. Before replacing an adapter, verify the affected images and compare their sizes.
 
@@ -154,7 +154,7 @@ flowchart TD
     Ready --> Lease[Acquire and renew WAN lease in DHCP mode]
     Ready --> Radio[Radio discovery and station]
     Ready --> Gateway[Gateway probes]
-    Ready --> Data[Mount user data on U-Boot]
+    Ready --> Data[Mount user data on the direct layout]
 ```
 
 The first owner starts with fresh interfaces. A [replacement owner](control-plane.md#controller-interruption) checks existing mounts and reuses the port, listener and address cleanup used for rollback. Each port drops its old addresses before receiving its replacement. A failed activation cannot publish a new trial. The [ordering tests](../apps/network/startup_wbtest.mbt) hold back dependencies and inject failure without relying on wall-clock speed.
@@ -200,7 +200,7 @@ The Linux router boots from a writable initramfs. The following mounts and files
 | [PID 1](../apps/init/main.mbt) | `/dev`, `/proc`, `/sys` | Mount devtmpfs, proc and sysfs once on the final root. A bootstrap that mounts its own devices must avoid a second mount on the final `/dev`. |
 | [Network controller](../apps/network/board.mbt) | `/state` | Mount ext4 from `/dev/vda` on direct `virt` boots, `/dev/mmcblk0p8` on the [BPI-R3 microSD image](../apps/network/board.mbt) or `/dev/vda2` on installed images. Require the expected mount before reading network settings. Preserve confirmed records across reboots. |
 | [OpenLepus LAN DHCP worker](service-providers.md#lease-recovery-and-reservations) on Linux | `/state/dhcp-lan.v1` and its initialization marker | Hold a descriptor to the mounted volume. Commit bindings, old-address holds and quarantines across restarts. Keep the controller's confirmed reservations in `/state/settings`. |
-| Network controller on direct U-Boot | `/data` | Mount user data from `/dev/vda1` with `nodev,nosuid,noexec,noatime` after wired startup. The EFI layout uses this partition for boot files instead. |
+| Network controller on the direct layout | `/data` | Mount user data from `/dev/vda1` with `nodev,nosuid,noexec,noatime` after wired startup. The legacy EFI layout uses this partition for boot files instead. |
 | Controller, manager and services | `/run`, `/tmp` | Keep requests, observations, lease reports, PID files, generated configuration and temporary files in volatile storage. The [WAN resolver list](../apps/network/dns.mbt) lives in `/run/wan.servers`. The [policy adapter](../apps/network/forwarding.mbt) also stages `/rules`, which needs a writable destination on a read-only system. |
 | Image builder and lab fixtures | `/etc` | Provision the [wired identity](../platform/linux/wired-identity.list) separately from the system tree. Preserve file modes and owners. Resolver writes by the simulated station and peers need their own volatile files. |
 
@@ -210,6 +210,6 @@ For a factory reset, the [firmware service](../services/firmware/update.mbt) req
 
 ## Streaming updates
 
-On the direct U-Boot image, [pre-boot Rescue](../apps/rescue/installer/stream.mbt) and the [Linux firmware service](../services/firmware/stream.mbt) accept the same signed `.olup` package. The browser previews the header and sends the file. The device chooses the destination slot. A [shared verifier](../libs/model/rescue/stream.mbt) checks each block against the signed manifest and returns its offset within the slot. Rescue reuses an upload buffer, and the [HTTPS worker](../apps/daemons/httpd/proxy/relay.mbt) forwards the request body as it arrives.
+On the Direct EFI image, [pre-boot Rescue](../apps/rescue/installer/stream.mbt) and the [Linux firmware service](../services/firmware/stream.mbt) accept the same signed `.olup` package. The browser previews the header and sends the file. The device chooses the destination slot. A [shared verifier](../libs/model/rescue/stream.mbt) checks each block against the signed manifest and returns its offset within the slot. Rescue reuses an upload buffer, and the [HTTPS worker](../apps/daemons/httpd/proxy/relay.mbt) forwards the request body as it arrives.
 
 An initial installation requires an approved blank disk or a matching interrupted installation. After installation, repairs and signed OpenLepus updates target the inactive slot. Both paths read back the kernel and initramfs and verify their hashes before updating the boot records. A one-shot boot request lets the router try the new system while retaining the confirmed slot. See [firmware and recovery](firmware.md) for the disk layouts and test procedures.

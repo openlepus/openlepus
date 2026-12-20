@@ -1,0 +1,54 @@
+OpenLepus independent EFI applications
+
+Distribute the matching <image>.licenses directory together with the EFI file.
+The application and OpenLepus adaptations are licensed under Apache-2.0.
+Third-party contributions retain their own licenses and notices below.
+
+MoonBit Core and the freestanding native runtime
+Copyright 2026 International Digital Economy Academy.
+Apache-2.0. See Apache-2.0.txt and the unmodified MoonBit-Core.NOTICE,
+including the notices for permissively licensed adaptations in Core.
+Only runtime.c and the required Core packages enter the EFI application;
+the hosted runtime, libmoonbitrun and host system libraries are not linked.
+
+GNU EFI 3.0.18 headers
+See GNU-EFI.copyright for the upstream copyrights and license texts.
+The AArch64 binding's permissive Linaro license alternative is selected;
+its alternative GPL license is not selected. The other included headers
+retain their BSD-style or MIT terms. No GNU EFI library or CRT object is linked.
+The package copyright file also describes upstream files not used here.
+
+Web profiles only (rescue, direct and recovery, including optional service probes):
+
+lwIP, revision 77dcd25a72509eb83f72b033d219b1d40cd8eb95
+Copyright (c) 2001, 2002 Swedish Institute of Computer Science.
+BSD-3-Clause. See lwIP.COPYING and the source files' individual notices.
+lwIP-source-notices retains the compiled C files and the public header set
+with their individual copyright and license notices, without modification.
+The retained header set includes declarations not used by every profile.
+
+justjavac/http_parser 0.1.0
+Original MoonBit modifications: MIT. Adapted uWebSockets work: Apache-2.0.
+See HTTP-Parser.LICENSE, HTTP-Parser.LICENSE-APACHE and HTTP-Parser.NOTICE.
+The existing upstream NOTICE records the source revision and modifications.
+OpenLepus adjusts only the staged parser package's compiler warning flags;
+the parser source is unchanged.
+
+Direct boot and writable profiles (direct, recovery and media-test):
+
+Mbed TLS 3.6.6, unmodified SHA-256 source and its required headers
+Copyright The Mbed TLS Contributors.
+Apache-2.0 is selected from Apache-2.0 OR GPL-2.0-or-later.
+See Mbed-TLS.LICENSE and Apache-2.0.txt. Retaining the upstream dual-license
+text does not select its GPL alternative. No U-Boot hash object or transform
+is linked into this application.
+
+Writable profiles only (recovery and the isolated media-test fixture):
+
+moonbit-community/proton_rsa and proton_pki 0.11.5
+Apache-2.0, as declared in the pinned publisher packages. See the unmodified
+Proton-RSA.moon.mod and Proton-PKI.moon.mod declarations and Apache-2.0.txt.
+
+This notice concerns the independent EFI application. External firmware,
+Linux images, host tools and filesystem modules are separate artifacts and
+require their own inventories. It does not change their licensing.

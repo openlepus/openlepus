@@ -155,7 +155,7 @@ fn wired(args : ArrayView[String]) -> (async () -> Unit) raise {
     defer @fs.remove(dir, recursive=true)
     if device {
       guard @env.get_env_var("OPENLEPUS_EFI") is None &&
-        @env.get_env_var("OPENLEPUS_UBOOT") is None else {
+        @env.get_env_var("OPENLEPUS_DIRECT_EFI") is None else {
         fail("The wired device requires direct Linux boot")
       }
       guard @fs.exists("\{build_dir}/wired/boot.cpio") else {
@@ -263,9 +263,17 @@ fn suite(target : String) -> Plan raise {
     _ => fail("Expected linux, rescue, direct or recovery")
   }
   let sh = @sh.context().env({ "OPENLEPUS_PROBE_TARGET": target }, unset=[
-    "OPENLEPUS_UBOOT", "OPENLEPUS_EFI", "OPENLEPUS_SERVICES", "OPENLEPUS_RESCUE_DHCP",
+    "OPENLEPUS_DIRECT_EFI", "OPENLEPUS_EFI", "OPENLEPUS_SERVICES", "OPENLEPUS_RESCUE_DHCP",
     "OPENLEPUS_RESCUE_DNS",
   ])
+  let firmware = match @env.get_env_var("OPENLEPUS_RESCUE_FIRMWARE") {
+    Some(value) => Some(value)
+    None => @env.get_env_var("OPENLEPUS_EFI")
+  }
+  let sh = match firmware {
+    Some(firmware) => sh.env({ "OPENLEPUS_RESCUE_FIRMWARE": firmware })
+    None => sh
+  }
   let tests = with_qemu(sh)
   let steps : Array[Plan] = []
   if target != "linux" {
@@ -387,7 +395,7 @@ fn system_checks(
 fn system_tests(dir : String, quick : Bool, compare : Bool) -> Plan raise {
   let mode = if quick { "quick" } else { "full" }
   let sh = @sh.context().env({ "OPENLEPUS_TEST_MODE": mode }, unset=[
-    "OPENLEPUS_EFI", "OPENLEPUS_UBOOT", "OPENLEPUS_BROWSER_INSTALL",
+    "OPENLEPUS_EFI", "OPENLEPUS_DIRECT_EFI", "OPENLEPUS_BROWSER_INSTALL",
   ])
   // Core looks up the executable on the parent PATH. The PATH override
   // reaches Node's children, but cannot select the version probe itself.

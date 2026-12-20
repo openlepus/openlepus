@@ -323,6 +323,7 @@ jobs:
       SUITE: ${{ matrix.suite }}
       MODE: ${{ needs.plan.outputs.mode }}
       EXTENDED_EFI: ${{ needs.plan.outputs.extended_efi }}
+      OPENLEPUS_RESCUE_FIRMWARE: /usr/share/AAVMF/AAVMF_CODE.fd
     runs-on: ubuntu-24.04
     # A clean build runs every Linux suite in sequence without the kernel cache.
     timeout-minutes: ${{ matrix.suite == 'all' && 180 || 45 }}
@@ -342,12 +343,12 @@ jobs:
             network)
               if [[ "$EXTENDED_EFI" != true ]]; then packages+=(mtools fdisk qemu-efi-aarch64 unzip); fi ;;
             efi|all) packages+=(mtools fdisk qemu-efi-aarch64 unzip) ;;
-            boot|media|install) packages+=(fdisk) ;;
+            rescue) packages+=(qemu-efi-aarch64) ;;
+            boot|media|install) packages+=(fdisk qemu-efi-aarch64) ;;
           esac
           case "$SUITE" in
             boot|media|install|all|rescue)
-              packages+=(ccache bison flex libssl-dev libgnutls28-dev swig
-                         python3-setuptools python3-dev python3-pyelftools device-tree-compiler unzip) ;;
+              packages+=(bison flex libssl-dev device-tree-compiler unzip) ;;
           esac
           if [[ "$MODE" == compare && ( "$SUITE" == network || "$SUITE" == all ) ]]; then
             packages+=(qemu-system-arm)
@@ -431,25 +432,6 @@ jobs:
           OPENLEPUS_HTTPS_BOOTS: ${{ inputs.https_boots || 2 }}
           OPENLEPUS_HTTPS_CAPTURE: both
         run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" node --test tests/e2e/wired-https.test.mjs
-      - name: Identify the U-Boot C toolchain
-        id: uboot
-        if: contains(fromJSON('["boot","media","install","all","rescue"]'), matrix.suite)
-        run: |
-          dpkg-query -W clang-18 lld-18 llvm-18 | tee "$RUNNER_TEMP/uboot-tools"
-          echo "compiler=$(sha256sum "$RUNNER_TEMP/uboot-tools" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-          echo "OPENLEPUS_UBOOT_CCACHE=$RUNNER_TEMP/uboot-ccache" >> "$GITHUB_ENV"
-          echo "CCACHE_MAXSIZE=96M" >> "$GITHUB_ENV"
-      - name: Reuse U-Boot C objects
-        if: steps.uboot.outputs.compiler != ''
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: uboot-c-v2-ubuntu24-${{ runner.arch }}-${{ matrix.suite }}-${{ steps.uboot.outputs.compiler }}-${{ hashFiles('tools/firmware.mbtx', 'tools/uboot.args', 'tools/uboot.sha256', 'tools/driver.mbtx', 'platform/uboot/**') }}
-          restore-keys: |
-            uboot-c-v2-ubuntu24-${{ runner.arch }}-rescue-${{ steps.uboot.outputs.compiler }}-${{ hashFiles('tools/firmware.mbtx', 'tools/uboot.args', 'tools/uboot.sha256', 'tools/driver.mbtx', 'platform/uboot/**') }}
-          path: ${{ runner.temp }}/uboot-ccache
-      - name: Count object cache hits for this run
-        if: steps.uboot.outputs.compiler != ''
-        run: ccache --dir "$OPENLEPUS_UBOOT_CCACHE" --zero-stats
       - name: Verify typed netlink mutations in an isolated ARM64 guest
         if: matrix.suite == 'network' || matrix.suite == 'all'
         run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" node --test tests/e2e/netlink-mutation.test.mjs
@@ -567,11 +549,11 @@ jobs:
         run: |
           moon run tools/image.mbtx -- factory --direct
           if [[ "$SUITE" != install ]]; then moon run tools/image.mbtx -- update test-2 --direct; fi
-      - name: Verify direct U-Boot, signed updates, rollback and embedded Rescue
+      - name: Verify independent direct EFI boot, rollback and disk-loss Rescue
         if: matrix.suite == 'boot' || matrix.suite == 'all'
         run: |
           moon run tools/run.mbtx -- probe direct
-          export OPENLEPUS_UBOOT="$OPENLEPUS_BUILD_DIR/direct.bin" PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
+          export OPENLEPUS_EFI=/usr/share/AAVMF/AAVMF_CODE.fd OPENLEPUS_DIRECT_EFI="$OPENLEPUS_BUILD_DIR/direct.efi" PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
           node --test tests/e2e/forwarding.test.mjs
           OPENLEPUS_ROUTER_CPUS=2 node --test tests/e2e/forwarding.test.mjs
           node --test tests/e2e/rescue.test.mjs
@@ -591,22 +573,19 @@ jobs:
       - name: Exercise the portable service in standalone Web Rescue
         if: matrix.suite == 'media' || matrix.suite == 'all'
         run: moon run tools/run.mbtx -- probe rescue
-      - name: Install and repair via Chrome, reboot and verify a signed slot trial
+      - name: Install and repair through independent EFI Web Rescue
         if: matrix.suite == 'install' || matrix.suite == 'all'
         run: |
           moon run tools/image.mbtx -- update test-2 --direct --pad-test
           moon run tools/run.mbtx -- probe recovery
-          export OPENLEPUS_UBOOT="$OPENLEPUS_BUILD_DIR/recovery.bin" PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
-          OPENLEPUS_RESCUE_DEDICATED=1 node --test --test-concurrency=1 --test-name-pattern='embedded Rescue with (no disk|blank|incomplete)$' tests/e2e/rescue.test.mjs
+          export OPENLEPUS_EFI=/usr/share/AAVMF/AAVMF_CODE.fd OPENLEPUS_DIRECT_EFI="$OPENLEPUS_BUILD_DIR/recovery.efi" PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
+          OPENLEPUS_RESCUE_DEDICATED=1 node --test --test-concurrency=1 tests/e2e/rescue.test.mjs
           OPENLEPUS_BROWSER_INSTALL=1 OPENLEPUS_UPDATE=1 node --test tests/e2e/firmware.test.mjs
       - name: Verify standalone Rescue diagnostics and streaming in Chrome
         if: matrix.suite == 'rescue'
         run: |
           moon run tools/firmware.mbtx -- rescue
           PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" node --test tests/e2e/rescue.test.mjs
-      - name: Report U-Boot cache usage
-        if: steps.uboot.outputs.compiler != ''
-        run: ccache --dir "$OPENLEPUS_UBOOT_CCACHE" --show-stats | sed 's/^/    /' | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Retain guest serial output on failure
         if: failure() && (matrix.suite == 'network' || matrix.suite == 'all')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

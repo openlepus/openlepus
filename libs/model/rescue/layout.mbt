@@ -1,6 +1,6 @@
 ///|
 /// ARM64 virt uses 512-byte logical sectors. See the board disk layouts in
-/// docs/firmware.md and the boot record readers in platform/uboot/ab.env.
+/// docs/firmware.md and the boot record reader in platform/efi/rescue/boot.mbt.
 pub const SECTOR_BYTES : Int32 = 512
 
 ///|

@@ -8,7 +8,7 @@ import { manifest, snapshot } from "../service-layouts/roles.mjs";
 
 const count = Number(process.env.OPENLEPUS_BOOT_RUNS ?? 1);
 assert(Number.isInteger(count) && count >= 1 && count <= 100, "OPENLEPUS_BOOT_RUNS must be 1 to 100");
-const path = direct ? "U-Boot" : efiFirmware ? "EFI" : "Direct Linux";
+const path = direct ? "Direct EFI" : efiFirmware ? "EFI" : "Direct Linux";
 const emulator = process.env.OPENLEPUS_TEST_EMULATOR;
 const layout = process.env.OPENLEPUS_LAYOUT;
 const profile = [path, layout, routerCpus + " vCPU", emulator].filter(Boolean).join(" · ");

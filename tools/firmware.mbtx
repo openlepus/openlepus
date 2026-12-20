@@ -24,7 +24,7 @@ let home : String = @env.get_env_var("MOON_HOME")
 ///|
 /// Verify the complete set before extracting any archive. The host plan
 /// schedules independent downloads within its job limit.
-fn fetch(build : String, target : String, uboot? : String) -> Plan raise {
+fn fetch(build : String, target : String) -> Plan raise {
   let efi = build + "/efi"
   let cache = build + "/rescue-cache"
   let args = [
@@ -32,11 +32,12 @@ fn fetch(build : String, target : String, uboot? : String) -> Plan raise {
     "0934f575d002553f2c241829c5b0bf3fcbdfa27a606c72ccd87870e705ff8ad1",
     "https://deb.debian.org/debian/pool/main/g/gnu-efi/gnu-efi_3.0.18-1+deb13u1_arm64.deb",
   ]
-  if uboot is Some(uboot) {
-    guard uboot.trim().split_once("  ") is Some((digest, url)) else {
-      fail("Expected SHA256 and URL in tools/uboot.sha256")
-    }
-    args.append([cache + "/u-boot.tar.gz", digest.to_owned(), url.to_owned()])
+  if target is ("direct" | "recovery" | "media-test") {
+    args.append([
+      cache + "/mbedtls.tar.bz2",
+      "8fb65fae8dcae5840f793c0a334860a411f884cc537ea290ce1c52bb64ca007a",
+      "https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.6/mbedtls-3.6.6.tar.bz2",
+    ])
   }
   if target is ("recovery" | "media-test") {
     let registry = "https://download.mooncakes.io/user/moonbit-community/"
@@ -74,7 +75,55 @@ fn fetch(build : String, target : String, uboot? : String) -> Plan raise {
 fn headers(efi : String) -> Plan raise {
   let deb = efi + "/headers.deb"
   sh["Unpack EFI headers"] <+
-    "ar p \{deb} data.tar.xz | tar -xJf - -C \{efi} ./usr/include"
+    "ar p \{deb} data.tar.xz | tar -xJf - -C \{efi} ./usr/include ./usr/share/doc/gnu-efi/copyright"
+}
+
+///|
+/// Publish the upstream notices with each independent EFI artifact.
+fn efi_notices(build : String, out : String, profile : Profile) -> Plan raise {
+  let dest = out + "/licenses"
+  let published = build + "/" + profile.image() + ".licenses"
+  let steps : Array[Plan] = [
+    sh["Create EFI license directory"] <+ "mkdir -p -- \{dest}",
+    sh["Retain EFI license choices"] <+ "cp platform/efi/NOTICE \{dest}/NOTICE",
+    sh["Retain Apache license"] <+ "cp LICENSE \{dest}/Apache-2.0.txt",
+    sh["Retain MoonBit notices"] <+
+      "cp \{home}/lib/core/NOTICE \{dest}/MoonBit-Core.NOTICE",
+    sh["Retain EFI header licenses"] <+
+      "cp \{build}/efi/usr/share/doc/gnu-efi/copyright \{dest}/GNU-EFI.copyright",
+  ]
+  if profile.target != "media-test" {
+    steps.append([
+      sh["Retain lwIP license"] <+ "cp \{out}/lwip/COPYING \{dest}/lwIP.COPYING",
+      sh["Retain lwIP source notices"] <+
+        "cp -r \{out}/lwip-notices \{dest}/lwIP-source-notices",
+      sh["Retain parser license"] <+
+        "cp \{out}/parser/LICENSE \{dest}/HTTP-Parser.LICENSE",
+      sh["Retain parser upstream license"] <+
+        "cp \{out}/parser/LICENSE-APACHE \{dest}/HTTP-Parser.LICENSE-APACHE",
+      sh["Retain parser notices"] <+
+        "cp \{out}/parser/NOTICE \{dest}/HTTP-Parser.NOTICE",
+    ])
+  }
+  if profile.target is ("direct" | "recovery" | "media-test") {
+    steps.push(
+      sh["Retain Mbed TLS license"] <+
+        "cp \{out}/mbedtls/LICENSE \{dest}/Mbed-TLS.LICENSE",
+    )
+  }
+  if profile.target is ("recovery" | "media-test") {
+    steps.append([
+      sh["Retain RSA license declaration"] <+
+        "cp \{out}/proton_rsa/moon.mod \{dest}/Proton-RSA.moon.mod",
+      sh["Retain PKI license declaration"] <+
+        "cp \{out}/proton_pki/moon.mod \{dest}/Proton-PKI.moon.mod",
+    ])
+  }
+  steps.append([
+    sh["Replace previous EFI notices"] <+ "rm -rf -- \{published}",
+    sh["Publish EFI notices"] <+ "mv -T -- \{dest} \{published}",
+  ])
+  @sh.seq(steps)
 }
 
 ///|
@@ -131,6 +180,7 @@ fn parser(out : String) -> async () -> Unit {
     guard source.contains(old) else { fail("Review the HTTP parser warnings") }
     @fs.write_text(
       file,
+      "// OpenLepus adjusts compiler warning flags; parser source is unchanged.\n" +
       source.replace(old~, new=old + "-pub_struct_all_private"),
     )
   }
@@ -317,6 +367,31 @@ fn protocol(
 }
 
 ///|
+fn sha_flags(out : String) -> Array[String] {
+  let mb = out + "/mbedtls"
+  [
+    "-Iplatform/efi/port",
+    "-U_MSC_VER",
+    "-U_WIN32",
+    "-I" + mb + "/include",
+    "-Iplatform/efi/sha",
+    "-DMBEDTLS_CONFIG_FILE=\"config.h\"",
+  ]
+}
+
+///|
+fn Payload::hash(self : Payload) -> Plan raise {
+  let mb = self.out + "/mbedtls"
+  self.adapter("hash")
+  self.source(mb + "/library/sha256.c", "sha256", extra=sha_flags(self.out))
+  @sh.seq([
+    sh["Create Mbed TLS directory"] <+ "mkdir -- \{mb}",
+    sh["Unpack independent Mbed TLS"] <+
+      "tar -C \{mb} -xjf \{self.cache}/mbedtls.tar.bz2 --strip-components=1",
+  ])
+}
+
+///|
 fn Payload::installer(
   self : Payload,
   build : String,
@@ -333,18 +408,10 @@ fn Payload::installer(
     self.cc.push("-DOPENLEPUS_RECOVERY")
     self.adapter("upload")
   }
-  let mb = out + "/u-boot/lib/mbedtls/external/mbedtls"
-  let options = [
-    "-U_MSC_VER",
-    "-U_WIN32",
-    "-I" + mb + "/include",
-    "-Iplatform/efi/sha",
-    "-DMBEDTLS_CONFIG_FILE=\"config.h\"",
-  ]
-  self.source("platform/efi/rescue/install.c", "install", extra=options)
-  self.source(mb + "/library/sha256.c", "sha256", extra=options)
+  self.source("platform/efi/rescue/install.c", "install", extra=sha_flags(out))
   @sh.seq([
     @sh.par([
+      self.hash(),
       unpack(self.cache, out, "proton_rsa"),
       unpack(self.cache, out, "proton_pki"),
       sh["Stage installer"] <+
@@ -435,6 +502,7 @@ fn Payload::server(
   self : Payload,
   build : String,
   profile : Profile,
+  boot~ : Bool = false,
 ) -> Plan raise {
   let out = self.out
   let server = out + "/server"
@@ -443,6 +511,12 @@ fn Payload::server(
     "tar -C \{out}/lwip -xzf \{archive} --strip-components=1"
   let Step(stage) = sh["Stage Web Rescue"] <+ "cp -r apps/rescue/server \{out}/"
   let steps : Array[Plan] = []
+  if boot {
+    steps.push(
+      sh["Stage EFI boot policy"] <+
+        "cp platform/efi/rescue/boot.mbt \{server}/boot.mbt",
+    )
+  }
   self.cc.push("-DOPENLEPUS_RESCUE")
   let adapters = ["network"]
   for (name, flag) in [("probe", "PROBE"), ("dhcp", "DHCP"), ("dns", "DNS")] {
@@ -520,6 +594,14 @@ fn Payload::server(
   if profile.flags.contains("PROBE") || profile.flags.contains("DNS") {
     core.push("udp")
   }
+  let notices = out + "/lwip-notices"
+  let retain : Array[Plan] = [
+    sh["Create lwIP notice directory"] <+ "mkdir -- \{notices}",
+    sh["Retain lwIP public header notices"] <+
+      "cp -r \{lwip}/include/lwip \{notices}/headers",
+    sh["Retain Ethernet header notices"] <+
+      "cp \{lwip}/include/netif/ethernet.h \{notices}/ethernet.h",
+  ]
   for
     (folder, files) in [
       ("core", core),
@@ -527,17 +609,23 @@ fn Payload::server(
       ("netif", ["ethernet"]),
     ] {
     for file in files {
-      self.source("\{lwip}/\{folder}/\{file}.c", file, extra=network)
+      let source = "\{lwip}/\{folder}/\{file}.c"
+      self.source(source, file, extra=network)
+      retain.push(
+        sh["Retain " + file + " notices"] <+ "cp \{source} \{notices}/\{file}.c",
+      )
     }
   }
   let server_sources = stage + (@sh.seq(steps) & pages(build, server, recovery))
-  network_sources & server_sources
+  (network_sources + @sh.seq(retain)) & server_sources
 }
 
 ///|
 fn payload(build : String, out : String, profile : Profile) -> Plan raise {
   let p = Payload::new(build, out)
+  p.cc.push("-DOPENLEPUS_EARLY_EFI")
   let target = profile.target
+  let boot = target is ("direct" | "recovery")
   let media = target == "media-test"
   let steps : Array[Plan] = [
     sh["Create service directory"] <+ "mkdir -p -- \{out}/shared/service",
@@ -547,13 +635,20 @@ fn payload(build : String, out : String, profile : Profile) -> Plan raise {
   }
   if media || target == "recovery" {
     steps.push(p.installer(build, media))
+  } else if boot {
+    p.cc.push("-DOPENLEPUS_INSTALL")
+    steps.push(p.hash())
+  }
+  if boot {
+    p.cc.push("-DOPENLEPUS_DIRECT_BOOT")
+    p.adapter("boot", extra=sha_flags(out))
   }
   if !media {
-    steps.push(p.server(build, profile))
+    steps.push(p.server(build, profile, boot~))
   }
   p.adapter("runtime")
   p.adapter("media")
-  let output = out + "/u-boot/cmd/rescue-snp.efi"
+  let output = out + "/application.efi"
   if media {
     steps.push(p.build("media-test", "media_test", output))
   } else {
@@ -563,161 +658,31 @@ fn payload(build : String, out : String, profile : Profile) -> Plan raise {
 }
 
 ///|
-fn media(uboot : String) -> async () -> Unit {
-  () => {
-    @fs.write_text(uboot + "/cmd/Makefile", "obj-y += olmedia.o\n", append=true)
-    @fs.write_text(
-      uboot + "/board/emulation/qemu-arm/qemu-arm.env",
-      @fs.read_text("platform/uboot/ab.env"),
-      append=true,
-    )
-  }
-}
-
-///|
-struct UBoot {
-  source : String
-  args : Array[String]
-  ccache : String
-}
-
-///|
-fn rescue(
-  build : String,
-  out : String,
-  profile : Profile,
-  jobs : Int32,
-  config : UBoot,
-) -> Plan raise {
-  let root = @env.current_dir().unwrap()
-  let patches = root + "/platform/uboot"
-  let uboot = out + "/u-boot"
-  let tree = sh.at(uboot)
-  // The shared make arguments clear CLANG_FLAGS to keep Clang's integrated
-  // assembler. Only the cached build overrides UBOOT_CC with a local driver.
-  let args = config.args.copy()
-  let ccache = config.ccache
-  let setup : Array[Plan] = [
-    headers(build + "/efi"),
-    sh["Stage shared model"] <+
-      "cp -r libs/model/moon.mod libs/model/rescue \{out}/shared/",
-    sh["Unpack U-Boot"] <+
-      "tar -C \{uboot} -xzf \{build}/rescue-cache/u-boot.tar.gz --strip-components=1",
-  ]
-  let make = if ccache.is_empty() {
-    tree
-  } else {
-    setup.push(
-      sh["Install U-Boot compiler driver"] <+
-        "moon run tools/driver.mbtx --target llvm -- install \{out}/uboot-cc",
-    )
-    args.push("UBOOT_CC=\{out}/uboot-cc")
-    args.push("KCFLAGS=-fdebug-prefix-map=\{uboot}=.")
-    tree.env({
-      "CCACHE_DIR": if ccache.has_prefix("/") {
-        ccache
-      } else {
-        root + "/" + ccache
-      },
-      "CCACHE_BASEDIR": uboot,
-      "CCACHE_COMPILERCHECK": "content",
-    })
-  }
-  let configure = @sh.seq([
-    tree["Embed Rescue"] <+ "patch -p1 --fuzz=0 -i \{patches}/rescue.patch",
-    tree["Apply LLVM layout"] <+ "patch -p1 --fuzz=0 -i \{patches}/llvm.patch",
-    make["Configure U-Boot"] <+ "make -s \{args} qemu_arm64_defconfig",
-  ])
-  let Step(dirs) = sh["Create staging directories"] <+
-    "mkdir -- \{out}/shared \{out}/lwip \{uboot} \{out}/obj"
-  let steps : Array[Plan] = []
-  let boot = if profile.target is ("direct" | "recovery") {
-    // The installer compiles the original Mbed TLS source. Apply U-Boot's
-    // ARMv8 transform only after EFI links and keep the unrolled C fallback.
-    steps.push(
-      tree["Enable ARMv8 SHA-256"] <+
-        "patch -p1 --fuzz=0 -i \{patches}/sha256.patch",
-    )
-    steps.push(
-      tree["Configure boot hashes"] <+
-        "scripts/config --disable SHA256_SMALLER --enable CMD_HASH --enable HASH_VERIFY",
-    )
-    steps.push(tree["Install media command"] <+ "cp \{patches}/olmedia.c cmd/")
-    steps.push(task("Register media command", media(uboot)))
-    "run ol_scan"
-  } else {
-    "bootefi rescue"
-  }
-  steps.push(
-    tree["Set boot command"] <+
-      "scripts/config --set-str BOOTCOMMAND \{boot} --set-val BOOTDELAY 0",
-  )
-  steps.push(
-    make["Finalize U-Boot configuration"] <+ "make -s \{args} olddefconfig",
-  )
-  // The default target also requests S-records, which LLVM 18 cannot emit.
-  steps.push(make["Build U-Boot"] <+ "make -s \{args} -j\{jobs} u-boot.bin")
-  let size = "%n %s bytes"
-  steps.push(
-    tree["Measure firmware"] <+ "stat -c \{size} cmd/rescue-snp.efi u-boot.bin",
-  )
-  let image = build + "/" + profile.image()
-  if profile.target is ("recovery" | "media-test") {
-    // Restrict provisioned files before moving them out of private staging.
-    steps.push(
-      tree["Protect provisioned images"] <+
-        "chmod 600 cmd/rescue-snp.efi u-boot.bin",
-    )
-  }
-  if profile.target != "media-test" {
-    steps.push(
-      tree["Publish Rescue EFI"] <+ "mv -T cmd/rescue-snp.efi \{image}.efi",
-    )
-  }
-  steps.push(tree["Publish firmware"] <+ "mv -T u-boot.bin \{image}.bin")
-  let prepare = dirs + @sh.par(setup)
-  let firmware = configure & payload(build, out, profile)
-  prepare + firmware + @sh.seq(steps)
-}
-
-///|
 enum Command {
   Loader
   Probe(String, String)
-  Standalone(String, Profile)
   EfiOnly(Profile)
-  Rescue(Profile, UBoot)
 }
 
 ///|
-fn pipeline(
-  command : Command,
-  build : String,
-  stage : String,
-  jobs : Int32,
-) -> Plan raise {
+fn pipeline(command : Command, build : String, stage : String) -> Plan raise {
   match command {
     Loader => fetch(build, "loader") + loader(build)
     Probe(kind, firmware) =>
       fetch(build, kind) + protocol(build, stage, firmware, kind)
-    Standalone(out, profile) =>
-      fetch(build, profile.target) +
-      headers(build + "/efi") +
-      payload(build, out, profile)
     EfiOnly(profile) => {
       let dirs = sh["Create EFI staging directories"] <+
-        "mkdir -- \{stage}/shared \{stage}/lwip \{stage}/obj \{stage}/u-boot \{stage}/u-boot/cmd"
+        "mkdir -- \{stage}/shared \{stage}/lwip \{stage}/obj"
       let model = sh["Stage shared model"] <+
         "cp -r libs/model/moon.mod libs/model/rescue \{stage}/shared/"
       fetch(build, profile.target) +
       ((dirs + model) & headers(build + "/efi")) +
       payload(build, stage, profile) +
+      efi_notices(build, stage, profile) +
+      (sh["Protect standalone EFI"] <+ "chmod 600 \{stage}/application.efi") +
       (sh["Publish Rescue EFI"] <+
-        "mv -T \{stage}/u-boot/cmd/rescue-snp.efi \{build}/\{profile.image()}.efi")
+        "mv -T \{stage}/application.efi \{build}/\{profile.image()}.efi")
     }
-    Rescue(profile, config) =>
-      fetch(build, profile.target, uboot=config.source) +
-      rescue(build, stage, profile, jobs, config)
   }
 }
 
@@ -734,8 +699,9 @@ async fn checked(target : String) -> Profile {
 ///|
 let usage : String =
   #|Usage: moon run tools/firmware.mbtx -- [--preview|--mermaid|--dot] [--jobs N] COMMAND
-  #|  loader | rescue [--efi-only|--direct|--media-test|--recovery]
-  #|  payload OUT rescue|direct|recovery|media-test | http FIRMWARE | dns FIRMWARE
+  #|  loader | rescue [--direct|--media-test|--recovery]
+  #|  rescue --efi-only [--direct|--media-test|--recovery]
+  #|  http FIRMWARE | dns FIRMWARE
 
 ///|
 async fn main {
@@ -766,6 +732,9 @@ async fn main {
   let command : Command = match args {
     ["loader"] => Loader
     ["rescue", "--efi-only"] => EfiOnly(checked("rescue"))
+    ["rescue", "--efi-only", "--direct"] => EfiOnly(checked("direct"))
+    ["rescue", "--efi-only", "--media-test"] => EfiOnly(checked("media-test"))
+    ["rescue", "--efi-only", "--recovery"] => EfiOnly(checked("recovery"))
     ["rescue", .. options] => {
       let target = match options {
         [] => "rescue"
@@ -779,16 +748,8 @@ async fn main {
           @env.exit(2)
         }
       }
-      let profile = checked(target)
-      let config : UBoot = {
-        source: @fs.read_text("tools/uboot.sha256"),
-        args: @fs.read_lines("tools/uboot.args"),
-        ccache: @env.get_env_var("OPENLEPUS_UBOOT_CCACHE").unwrap_or(""),
-      }
-      Rescue(profile, config)
+      EfiOnly(checked(target))
     }
-    ["payload", out, "rescue" | "direct" | "recovery" | "media-test" as target] =>
-      Standalone(out, checked(target))
     ["dns" | "http" as kind, firmware] => {
       if mode is None {
         guard @fs.can_read(firmware) &&
@@ -801,9 +762,9 @@ async fn main {
     _ => fail(usage)
   }
   let prefix = match command {
-    Rescue(_, _) | EfiOnly(_) => "rescue-build"
+    EfiOnly(_) => "rescue-build"
     Probe(_, _) => "probe"
-    Loader | Standalone(_, _) => ""
+    Loader => ""
   }
   // Only the commands that own staging may remove it. Keep publication on
   // the destination filesystem and finish mktemp before accepting cancellation.
@@ -821,14 +782,13 @@ async fn main {
   }
   defer @async.protect_from_cancel(() => {
     if stage is Some(path) {
-      // Removing the U-Boot tree in one process saves a host call per file.
       @process.run("rm", ["-rf", "--", path], accepted_exit_code=code => {
         code == 0
       })
       |> ignore
     }
   })
-  let plan = pipeline(command, build, stage.unwrap_or("<stage>"), jobs)
+  let plan = pipeline(command, build, stage.unwrap_or("<stage>"))
   match mode {
     Some(format) => println(plan.render(format))
     None =>
@@ -840,44 +800,51 @@ async fn main {
 }
 
 ///|
-async test "standalone Rescue EFI reuses the payload without rebuilding U-Boot" {
-  let plan = pipeline(
-    EfiOnly({ target: "rescue", flags: [], }),
-    "build",
-    "stage",
-    2,
-  )
-  let graph = plan.inspect()
-  assert_true(graph.find("Unpack U-Boot").is_empty())
-  assert_true(graph.find("Configure U-Boot").is_empty())
-  let publish = graph.find("Publish Rescue EFI")[0]
-  assert_true(publish.requires(graph.find("Link EFI application")[0]))
-  assert_true(publish.requires(graph.find("Stage shared model")[0]))
+async test "each Rescue profile publishes standalone EFI without U-Boot inputs" {
+  for target in ["rescue", "direct", "recovery", "media-test"] {
+    let plan = pipeline(EfiOnly({ target, flags: [], }), "build", "stage")
+    let graph = plan.inspect()
+    assert_true(graph.find("Unpack U-Boot").is_empty())
+    assert_true(graph.find("Configure U-Boot").is_empty())
+    let publish = graph.find("Publish Rescue EFI")[0]
+    assert_true(publish.requires(graph.find("Link EFI application")[0]))
+    assert_true(publish.requires(graph.find("Stage shared model")[0]))
+    assert_true(publish.requires(graph.find("Protect standalone EFI")[0]))
+    assert_true(publish.requires(graph.find("Publish EFI notices")[0]))
+    if target != "rescue" {
+      let hash = graph.find("Compile sha256")[0]
+      assert_true(hash.requires(graph.find("Unpack independent Mbed TLS")[0]))
+    }
+    if target is ("direct" | "recovery") {
+      assert_true(
+        graph.find("Link EFI application")[0].requires(
+          graph.find("Compile boot")[0],
+        ),
+      )
+      assert_true(
+        graph.find("Build firmware")[0].requires(
+          graph.find("Stage EFI boot policy")[0],
+        ),
+      )
+    } else {
+      assert_true(graph.find("Compile boot").is_empty())
+    }
+  }
 }
 
 ///|
-async test "Build U-Boot only after configuration and all EFI objects are ready" {
+async test "Publish EFI only after all code, UI and provisioning are ready" {
   for target in ["rescue", "direct", "recovery", "media-test"] {
     let profile = profile(target, _ => None)
-    let plan = pipeline(
-      Rescue(profile, { source: "digest  url", args: [], ccache: "", }),
-      "<build>",
-      "<stage>",
-      4,
-    )
+    let plan = pipeline(EfiOnly(profile), "<build>", "<stage>")
     let graph = plan.inspect()
-    let configured = graph.find("Configure U-Boot")[0]
     let compiled = graph.find("Check ARM64 COFF object")[0]
     let adapter = graph.find("Compile runtime")[0]
     let link = graph.find("Link EFI application")[0]
-    let boot = graph.find("Build U-Boot")[0]
-    let publish = graph.find("Publish firmware")[0]
-    assert_true(configured.requires(graph.find("Verify EFI sources")[0]))
+    let publish = graph.find("Publish Rescue EFI")[0]
     assert_true(link.requires(compiled) && link.requires(adapter))
     assert_false(compiled.requires(adapter) || adapter.requires(compiled))
-    assert_false(configured.requires(link) || link.requires(configured))
-    assert_true(boot.requires(configured) && boot.requires(link))
-    assert_true(publish.requires(boot))
+    assert_true(publish.requires(link))
     assert_true(graph.find("Build recovery UI").is_empty())
     let assets = graph
       .nodes()
@@ -894,21 +861,11 @@ async test "Build U-Boot only after configuration and all EFI objects are ready"
       assert_true(assets.is_empty())
       assert_true(graph.find("Generate Rescue pages").is_empty())
     }
-    assert_true(graph.find("Install U-Boot compiler driver").is_empty())
-    assert_eq(
-      graph.find("Publish Rescue EFI").is_empty(),
-      target == "media-test",
-    )
     if target is ("recovery" | "media-test") {
       assert_true(link.requires(graph.find("Provision installer")[0]))
-      assert_true(publish.requires(graph.find("Protect provisioned images")[0]))
+      assert_true(publish.requires(graph.find("Protect standalone EFI")[0]))
     } else {
       assert_true(graph.find("Provision installer").is_empty())
-    }
-    if target is ("direct" | "recovery") {
-      assert_true(graph.find("Enable ARMv8 SHA-256")[0].requires(link))
-    } else {
-      assert_true(graph.find("Enable ARMv8 SHA-256").is_empty())
     }
   }
 }
@@ -929,7 +886,7 @@ async test "Web Rescue links each test adapter only when requested" {
 }
 
 ///|
-async test "The cached DNS profile stages UDP and the compiler driver" {
+async test "The DNS profile stages the same portable UDP service" {
   let options = profile("direct", key => {
     if key == "OPENLEPUS_RESCUE_PROBE" {
       None
@@ -938,16 +895,7 @@ async test "The cached DNS profile stages UDP and the compiler driver" {
     }
   })
   assert_eq(options.image(), "direct-dhcp-dns-metrics")
-  let graph = pipeline(
-    Rescue(options, { source: "digest  url", args: [], ccache: "<cache>", }),
-    "<build>",
-    "<stage>",
-    4,
-  ).inspect()
-  let configure = graph.find("Configure U-Boot")[0]
-  assert_true(
-    configure.requires(graph.find("Install U-Boot compiler driver")[0]),
-  )
+  let graph = pipeline(EfiOnly(options), "<build>", "<stage>").inspect()
   let link = graph.find("Link EFI application")[0]
   for stage in ["Stage dhcp", "Compile dns", "Compile udp", "Compile metrics"] {
     assert_true(link.requires(graph.find(stage)[0]))

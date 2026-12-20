@@ -1,136 +1,123 @@
 # Firmware and recovery
 
-The hardware pilot starts with a first installation on a new development board. These experiments exercise installation, signed A/B slot writes and recovery on disposable QEMU ARM64 `virt` disks with 512-byte sectors. Keep every guest isolated. The pre-boot server uses HTTP on a restricted virtual network. No image here is intended for physical hardware.
+The hardware pilot starts with new boards and fresh media. These experiments exercise installation, signed A/B updates and recovery on disposable QEMU ARM64 `virt` disks with 512-byte sectors. Keep every guest isolated. Pre-boot HTTP runs on a restricted recovery network. Virtual-machine results do not qualify physical hardware or recovery after loss of an entire boot medium.
 
 ## Choose a boot path
 
 | Path | System disk | Recovery |
 | --- | --- | --- |
 | Direct Linux boot | Temporary settings disk | The [network lab](testing.md) loads the kernel and initramfs directly. |
-| [U-Boot](../platform/uboot/ab.env) | 145 MiB | Embedded Rescue starts even when Linux cannot boot. The default build offers diagnostics. A provisioned build also supports browser installation and repair. |
-| [EFI loader](../platform/efi/loader/boot.mbt) | 193 MiB | A third Linux slot, R, holds a separate recovery system. |
+| [Direct EFI](../platform/efi/rescue/boot.mbt) | 145 MiB | A standalone application verifies and boots A/B slots, or serves Web Rescue without Linux. The application must be loaded independently of a failed system disk. |
+| [Legacy EFI loader](../platform/efi/loader/boot.mbt) | 193 MiB | Linux slot R supplies recovery. Loss of that disk also loses R. |
 
-The [image builder](../tools/image.mbtx) creates a device identity, calibration data and a public update key outside the system slots. Each factory build creates a new device identity and a separate [private setup card](testing.md#private-setup-card). Give just that card to the owner offline. The device name and certificate fingerprint identify the matching router. Keep the original card to sign in after a factory reset. If you provision another image, keep its new card with that instance. Signing keys, lab credentials, provisioned firmware and factory images stay in the [build directory](development.md#build-directory). Do not share them or attach them to bug reports.
+The [image builder](../tools/image.mbtx) provisions identity, calibration data and an update public key outside the system slots. Every factory build creates a separate identity and [private setup card](testing.md#private-setup-card). Give the matching card to the owner offline and retain it for sign-in after reset. Keep signing keys, credentials, provisioned applications and disk images in the private [build directory](development.md#build-directory); do not attach them to reports.
 
-The [EFI loader](../tools/firmware.mbtx) extracts the heap-free MoonBit boot routine and its callees with `llvm-extract` and emits ARM64 code with `llc`. The [Rescue build](../tools/firmware.mbtx) takes the ARM64 COFF object from each MoonBit library and links it with the freestanding [runtime adapter](../platform/efi/rescue/runtime.c). With the pinned SDK, the generated `main` initializes managed values before the adapter calls `openlepus_main`. The HTTP probe, media tests and Rescue exercise this entry on the emulated board.
+The [build tool](../tools/firmware.mbtx) links ARM64 COFF objects with the freestanding [runtime adapter](../platform/efi/rescue/runtime.c). The generated MoonBit `main` initializes managed values before the optional boot policy and `openlepus_main`. Firmware services use standard UEFI protocols. No U-Boot source, object, assembly transform, library or custom firmware extension enters these applications. The [license inventory](firmware-licenses.md) records dependencies and notices.
 
 ## Boot and update rules
 
-The [board layout](../libs/model/rescue/layout.mbt) records the confirmed slot in sector 8. Sector 9 requests a one-time boot. The firmware consumes that request before handing control to Linux. A successful trial must be confirmed within 90 seconds. Otherwise the system reboots into the previous confirmed slot. This deadline is independent of the 30-second network settings trial.
+The [layout](../libs/model/rescue/layout.mbt) stores the confirmed slot in sector 8 and a one-shot request in sector 9. Direct EFI flushes and reads back the cleared request before attempting an unconfirmed slot. A trial must be confirmed within 90 seconds or Linux reboots into the previous confirmed slot. This deadline is independent of the 30-second network settings trial.
 
-A factory reset clears saved wired and Wi-Fi settings. It preserves the device identity and both system slots. On the direct U-Boot image, files in `/data` also survive a reset. If the router cannot mount that partition, it reports the failure and leaves the partition untouched.
+Factory reset clears wired and Wi-Fi settings while retaining identity and system slots. On the direct layout, `/data` also survives reset. An unmountable data partition is reported and left untouched.
 
-| Offset | Direct U-Boot | EFI |
+| Offset | Direct EFI | Legacy EFI |
 | --- | --- | --- |
-| Below 1 MiB | Partition table, boot records, board identity | Partition table, boot records, board identity |
+| Below 1 MiB | Partition table, boot records, identity | Partition table, boot records, identity |
 | 1 MiB | 16 MiB persistent data | 16 MiB EFI system partition |
 | 17 MiB | 32 MiB settings | 32 MiB settings |
 | 49 and 97 MiB | 48 MiB each for A and B | 48 MiB each for A and B |
-| 145 MiB | End of disk | 48 MiB recovery slot |
+| 145 MiB | End of disk | 48 MiB Linux recovery slot |
 
-The [media parser](../libs/model/rescue/media.mbt) reads the four 16-byte partition records at byte 446 of the legacy MBR as specified in [UEFI 2.10, section 5.2.1](https://uefi.org/specs/UEFI/2.10/05_GUID_Partition_Table_Format.html#legacy-master-boot-record-mbr). Sector positions, slot limits and image markers are OpenLepus board choices.
+The [media parser](../libs/model/rescue/media.mbt) checks the MBR records described by [UEFI section 5.2.1](https://uefi.org/specs/UEFI/2.10/05_GUID_Partition_Table_Format.html#legacy-master-boot-record-mbr). The extents and `OLRCvirt-a64` marker are OpenLepus board choices. Unsupported media requires a fresh supported image; renaming a package does not convert it.
 
-The [update builder](../tools/image.mbtx) produces two distinct formats.
+The update builder produces two formats:
 
-- `.olst` contains an RSA signature over a complete `OLST` slot image with a header, kernel and padded initramfs. The [EFI update path](../services/firmware/legacy.mbt) stages the payload in the guest's volatile filesystem, verifies the whole file and copies it in blocks. Staging still requires space for the full payload. Direct slot images also have an `OLIM` marker, component hashes and a release label.
-- `.olup` contains an RSA-signed `OLUP` manifest and the exact direct-boot slot bytes. The [streaming reader](../libs/model/rescue/stream.mbt) checks each 128 KiB block against an ordered SHA-256 digest. A partial final block uses its actual length. The [firmware service](../services/firmware/update.mbt) writes the inactive slot and requests a trial only after verification.
+- `.olst` signs a complete `OLST` slot image containing the header, kernel and padded initramfs. The [legacy EFI updater](../services/firmware/legacy.mbt) stages and verifies the complete file. Direct slot headers additionally carry an `OLIM` marker, component hashes and release label.
+- `.olup` signs an `OLUP` manifest and ordered SHA-256 hashes for the exact direct-layout slot bytes. The [shared streaming reader](../libs/model/rescue/stream.mbt) checks each 128 KiB block. A final partial block uses its actual length. The [updater](../services/firmware/update.mbt) requests a trial only after verification and writing.
 
-The direct layout uses the `OLRCvirt-a64` marker. Unsupported media must be recreated from a fresh image. Renaming a package does not convert it. Signature checks cover update packages. Secure Boot, rollback protection against older signed releases and physical flash recovery are outside the verified scope.
+Installation and update paths authenticate packages. The boot adapter verifies component digests; it does not add a separate Secure Boot trust chain or protection against older signed releases. The `OPENLEPUS_BOOT=uboot` Linux argument is retained as the existing direct-layout ABI marker for installed-image compatibility, including when EDK II supplies firmware. Installed Linux runtime migration is tracked in [#228](https://github.com/openlepus/openlepus/issues/228).
 
 ### Time spent verifying a slot
 
-Before `booti`, the [U-Boot sequence](../platform/uboot/ab.env) verifies SHA-256 over the entire kernel and padded initramfs on every attempt. A mismatch rejects the slot. The [fallback tests](../tests/e2e/fallback.test.mjs) check the reported digests against independently hashed damaged data, including a change to the final archive byte.
+Before `LoadImage` and Linux handoff, the [direct adapter](../platform/efi/rescue/boot.c) verifies the full kernel and padded initramfs using unmodified upstream Mbed TLS SHA-256 under its Apache-2.0 option. A mismatch rejects the slot. The [fallback tests](../tests/e2e/fallback.test.mjs) independently hash damaged media and compare reported digests, including a change to the final archive byte.
 
-The [pinned U-Boot](../tools/uboot.sha256) enables ARMv8 crypto but routes `hash -v` through Mbed TLS. Its compact C loop bypasses the existing ARMv8 transform. The [direct and recovery builds](../tools/firmware.mbtx) use a [block adapter](../platform/uboot/sha256.patch) to select the transform when the CPU advertises SHA2. Other CPUs use the unrolled C loop. Mbed TLS keeps the byte count, handles partial blocks and finalizes the digest in both cases.
-
-Use the [forwarding test](testing.md#first-forwarded-round-trip) for end-to-end timing. Add the two read-to-verified intervals **within each boot** before computing percentiles. The [ARM64 boot hashes workflow](../.github/workflows/sha256.yml) isolates computation by running each [test binary](../tests/sha256/measure.c) natively and under QEMU user mode on the same ARM64 runner. It checks synthetic inputs against OpenSSL outside the timed region. This comparison excludes storage and firmware startup. The emulation ratio depends on the host, emulator and implementation. Measure a physical board separately.
+Use the [forwarding test](testing.md#first-forwarded-round-trip) for whole-boot observations. Sum the two read-to-verified intervals within each boot before computing percentiles. The former U-Boot hash transform and native microbenchmark are retired. Their timings do not describe this path. Measure physical boards separately.
 
 ## Diagnose a router and regain access
 
-Open **Network diagnostics** below the WAN readings. The heading flags current faults even when collapsed. The advice changes as the router recovers, leaving open panels and drafts in place. Each row shows the age of the device observation. An expired result or an unknown time leaves the check unverified. A gateway reply verifies the next hop only. If local DNS works but upstream queries fail, check the WAN address and resolver in wired settings, then retry a lookup from a client. With no recent upstream query the result can remain unknown. Service checks report readiness. Settings storage reports the latest save or recovery state without writing to the disk.
+Open **Network diagnostics** below the WAN readings. Each row shows observation age; expired or untimed evidence remains unverified. A gateway reply proves the next hop only. If local DNS works but upstream queries fail, check the WAN address and resolver, then retry from a client. Without a recent query, the result can remain unknown. Storage observations do not write to disk.
 
-On an installed system, select **Show update and restart options** to open **System update** on this page. Finish pending network and system trials first and wait for writes to complete. Select **Restart device** and review the interruption before choosing **Confirm restart**. Saved settings survive.
+On an installed system, open **Show update and restart options**. Finish pending network and system trials and wait for writes before requesting restart. Leave the dashboard open: it verifies a new boot using a fresh controller snapshot. A disconnected browser or replacement Web manager cannot confirm a reboot. Other pages observe the new boot independently, and reconnecting never repeats the command.
 
-Leave the page open. The dashboard reports the request and waits for the device to reconnect. It verifies a new boot from a fresh controller snapshot. A lost connection or a restarted Web manager alone cannot confirm it. Other open pages report the new boot independently. If the result times out, check the wired connection before taking another action. The browser never repeats the command on reconnect.
+If access does not return, check the wired connection and last confirmed LAN address. A failed trial may have rolled back. Direct EFI enters **Web Rescue** if it cannot boot a valid system. A manager outage alone does not start Rescue.
 
-If the dashboard stays offline, check the wired connection and the last confirmed LAN address. An unconfirmed trial may have rolled back. On the direct U-Boot image, firmware starts **Web Rescue** automatically if it cannot load a valid system. A manager outage alone does not start Rescue.
+1. Use the isolated recovery link. On `virt`, configure the directly attached client as `10.0.2.20/24` and open `http://10.0.2.15/`. Tests expose only a loopback port. Never enter the dashboard password on this HTTP link.
+2. Read the diagnosis. Default Rescue is read-only. A [provisioned application](#offline-installation-and-browser-repair) uses a separate approval code and a signed package for installation or repair. Repair retains identity and settings.
+3. After Linux returns, reconnect at the saved HTTPS address, inspect the active system and confirm any trial before its deadline.
 
-1. Use the isolated recovery link. On the virtual board, set the directly attached client to `10.0.2.20/24` and open `http://10.0.2.15/` in the browser. In the emulated lab, use the supplied loopback port for that page. Keep this HTTP link isolated and never enter the dashboard password there.
-2. Read the disk diagnosis. Default firmware is read-only. On [provisioned recovery firmware](#offline-installation-and-browser-repair), use the separate device approval code and a signed system package to repair a supported disk. Repair preserves settings and identity.
-3. After Linux returns, reconnect at the saved HTTPS address and check the active system and network readings. Confirm any system trial before the deadline.
-
-The [EFI loader](#efi-recovery) uses Linux recovery slot R. The fixed pre-boot Web Rescue address applies to the U-Boot path.
+The legacy EFI loader uses Linux slot R instead of pre-boot Web Rescue.
 
 ## Reproduce the tests
 
-Build the [guests and lab](testing.md#build-the-guests) first. Use the [system workflow](../.github/workflows/guest.yml) for the Ubuntu dependency list. U-Boot and the [boot hash comparison](../.github/workflows/sha256.yml) share the [Clang and LLVM build settings](../tools/uboot.args). Clang uses its integrated assembler and LLD links the firmware. The [linker script patch](../platform/uboot/llvm.patch) keeps BSS clear of the relocated U-Boot code.
+Build the [guests and lab](testing.md#build-the-guests) first. Install the Clang/LLVM, unzip, mtools, partition tools and ARM64 UEFI firmware packages used by the [system workflow](../.github/workflows/guest.yml). Set `firmware` to the external EDK II file installed on your host; Ubuntu CI uses `/usr/share/AAVMF/AAVMF_CODE.fd`. The examples were also exercised with `/usr/share/qemu/edk2-aarch64-code.fd` locally. Run these sections from the same shell:
 
-U-Boot's own build uses Python 3 and its development headers. Firmware also needs SWIG, GnuTLS development files, unzip, device tree tools, mtools, sfdisk and EDK II for ARM64. Run the sections in order from the same shell. The commands keep firmware selection local to each test.
+```sh
+build_dir=$(moon run tools/build.mbtx -- root)
+export PATH="$build_dir/qemu/bin:$PATH"
+firmware=/usr/share/AAVMF/AAVMF_CODE.fd
+export OPENLEPUS_RESCUE_FIRMWARE="$firmware"
+```
+
+`rescue` now builds an independent `.efi` application by default. `--efi-only` remains an alias for existing callers. Every application has a matching `<image>.licenses` directory; distribute both together. The [EFI notice](../platform/efi/NOTICE) records license choices and retained upstream notices. Provisioned applications use mode `0600`. Notice directories contain no provisioning data.
 
 <a id="embedded-diagnostics-and-direct-upgrades"></a>
 
 ### Embedded diagnostics and A/B trials
 
-For repeated builds with ccache installed, set `OPENLEPUS_UBOOT_CCACHE` to an absolute directory dedicated to U-Boot C objects. Leave it unset to build without ccache. Each build links the current EFI payload.
-
 ```sh
-build_dir=$(moon run tools/build.mbtx -- root)
-export PATH="$build_dir/qemu/bin:$PATH"
 moon run tools/firmware.mbtx -- rescue
 node --test tests/e2e/rescue.test.mjs
 moon run tools/firmware.mbtx -- rescue --direct
 moon run tools/image.mbtx -- factory --direct
 moon run tools/image.mbtx -- update test-2 --direct
-OPENLEPUS_UBOOT="$build_dir/direct.bin" node --test tests/e2e/rescue.test.mjs
-OPENLEPUS_UBOOT="$build_dir/direct.bin" OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 \
+OPENLEPUS_DIRECT_EFI="$build_dir/direct.efi" node --test tests/e2e/rescue.test.mjs
+OPENLEPUS_EFI="$firmware" OPENLEPUS_DIRECT_EFI="$build_dir/direct.efi" \
+  OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 \
   node --test --test-concurrency=2 tests/e2e/firmware.test.mjs tests/e2e/fallback.test.mjs
 ```
 
-[Read-only diagnostics](../tests/e2e/rescue.test.mjs) distinguish missing, damaged, ambiguous and unrecognized disks. An initial probe reads a few sectors. Only a full read of the supported disk can report that every byte is zero. The [live Rescue view](reactivity.md#pre-boot-rescue) reports the result to open pages. Subscribing leaves the disk untouched. Both boot paths check the media and both languages. Standalone Rescue also exercises the heartbeat deadline and a third subscriber waiting for a free stream.
+The virtual firmware loads the application through QEMU firmware configuration, independently of block storage. The missing-disk case mounts no block devices, including no ESP or recovery disk. Tests fetch both languages and assets in Chrome, check missing/damaged/ambiguous media and exercise scans and live stream deadlines without Linux. An initial probe reads only metadata; only a requested full scan can establish that the supported disk is entirely zero.
 
-The [firmware tests](../tests/e2e/firmware.test.mjs) check confirmation after reboot, interrupted transfers, resets, damaged media and persistent data. The [fallback tests](../tests/e2e/fallback.test.mjs) boot separate disk copies in parallel, including a full 90-second trial with the manager unavailable. Both suites use the same [offline disk helpers](../tests/e2e/firmware-disk.mjs).
+The application connects firmware controllers, takes exclusive SNP ownership and enables unicast/broadcast reception where configurable filters are advertised. A driver advertising no filters retains its defaults. Writable and DHCP profiles select the dedicated adapter by MAC and count distinct SNP interfaces: multiple handles for the same interface are aliases, while two separate matching adapters are rejected. Physical firmware and recovery placement require separate qualification.
 
 ### Offline installation and browser repair
 
-Keep the direct image and packages from the preceding section.
+Keep the factory image, provisioning and packages created above:
 
 ```sh
 moon run tools/firmware.mbtx -- rescue --media-test
 node --test tests/e2e/media.test.mjs
-moon run tools/firmware.mbtx -- rescue --recovery
 moon run tools/image.mbtx -- update test-2 --direct --pad-test
-OPENLEPUS_UBOOT="$build_dir/recovery.bin" OPENLEPUS_BROWSER_INSTALL=1 OPENLEPUS_UPDATE=1 \
-  node --test tests/e2e/firmware.test.mjs
+moon run tools/firmware.mbtx -- rescue --recovery
+OPENLEPUS_EFI="$firmware" OPENLEPUS_DIRECT_EFI="$build_dir/recovery.efi" \
+  OPENLEPUS_BROWSER_INSTALL=1 OPENLEPUS_UPDATE=1 node --test tests/e2e/firmware.test.mjs
 ```
 
-The [offline tests](../tests/e2e/media.test.mjs) use temporary files. The [browser tests](../tests/e2e/recovery.mjs) use a per-board approval code and a disposable virtual disk. Installation requires a blank supported target or a matching interrupted installation. Repair preserves identity and settings and writes the inactive slot.
+`media-test.efi` is an offline fixture with no listener. `recovery.efi` combines normal A/B boot and the browser installer. Installation requires a blank supported target or an identical interrupted installation. Repair writes the inactive slot and preserves settings, identity and the confirmed slot.
 
-The browser tests use QEMU `blkdebug` to fail one write per disposable disk. If the installation receipt reaches disk but the first slot A write fails, both pages must show an incomplete installation. If the receipt write itself fails and the disk is still empty, a full scan must confirm it is blank. In both cases the tests check the failure on a second page and after reconnecting, verify that the partition table, boot records and first block are untouched, then retry the same package without rebooting. The retry must boot slot A and start Linux PID 1.
+The [offline suite](../tests/e2e/media.test.mjs) checks authentication, malformed and ambiguous media, interrupted retries and activation order. Browser tests use `blkdebug` to fail a receipt or first payload write. Two pages and reconnecting observers must agree on the resulting diagnosis, preserved metadata and successful retry without rebooting. Installation and repair then boot Linux and exercise signed trials and confirmation.
 
 ### Streaming memory checks
 
-The two runs above use the same kernel and user space. In the first, Linux writes the standard package to the inactive slot. The second adds 12 MiB of padding to the compressed archive before signing `test-2`. It installs the original factory package, then uses the larger package for the Linux slot write and a separate browser repair. Both Linux trials require confirmation and another reboot. Run `moon run tools/image.mbtx -- update test-2 --direct` to restore the standard package.
+In one local independent-EFI run with ARM64 QEMU 10.0.13 and Chrome, installing a 19,809,280-byte factory package used 18,760 bytes of runtime heap. Repairing with a 32,395,264-byte padded package used 20,355 bytes. Both retained the 128 KiB upload buffer. The corresponding Linux update runs reported manager `VmHWM` values of 4,248 and 4,224 KiB. These observations are not a controlled package-size comparison.
 
-The table shows one local run on ARM64 QEMU 10.0.13 with Chrome. Package sizes include the signature and manifest.
-
-| Measurement | Standard | Padded | Test requirement |
-| --- | ---: | ---: | ---: |
-| Package size | 19,052,864 bytes | 31,638,848 bytes | Matches the verified length |
-| Rescue operation | Install | Repair | Completes successfully |
-| Rescue peak heap | 18,472 bytes | 20,067 bytes | Below 64 KiB |
-| EFI upload buffer | 128 KiB | 128 KiB | Exactly 128 KiB |
-| Linux manager peak resident memory | 2,412 KiB | 2,408 KiB | Below 12 MiB |
-
-Rescue tracks runtime heap allocations separately from the upload buffer, the 128 KiB disk readback buffer and the network stack. Installation and repair exercise different paths, so the heap difference cannot be attributed to package size alone. Linux reports the manager's `VmHWM` after verification. This includes other requests in the same process and excludes the HTTPS proxy, kernel page cache and browser. These thresholds catch accidental whole-package buffering in the virtual lab. They do not predict total device memory use.
-
-For an uncached kernel build with the full trial windows, enable `clean_kernel` and `full_trials` in the [ARM64 system workflow](../.github/workflows/guest.yml) and leave `compare_qemu` off.
+Runtime heap stays below the 64 KiB limit and is counted separately from upload, disk and network buffers. Normal boot additionally retains a kernel of up to 16 MiB and an initramfs of up to 31 MiB plus provisioning in firmware-allocated pages so both can be checked before handoff. Firmware, `LoadImage` and Linux can allocate additional memory. The virtual tests do not establish total hardware RAM requirements. Restore the standard update with `moon run tools/image.mbtx -- update test-2 --direct` when the padded test is finished.
 
 ### EFI recovery
 
-Set `firmware` to the ARM64 EDK II image on your host. The Ubuntu workflow uses `/usr/share/AAVMF/AAVMF_CODE.fd`.
+The legacy 193 MiB layout remains available for its separate Linux recovery slot:
 
 ```sh
-firmware=/usr/share/qemu/edk2-aarch64-code.fd
 moon run tools/firmware.mbtx -- http "$firmware"
 moon run tools/firmware.mbtx -- dns "$firmware"
 moon run tools/image.mbtx -- factory --efi
@@ -139,6 +126,4 @@ OPENLEPUS_EFI="$firmware" OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 \
   node --test --test-concurrency=2 tests/e2e/firmware.test.mjs tests/e2e/fallback.test.mjs
 ```
 
-The [HTTP probe](../tests/http-probe/main.mbt) runs the parser on the host and in firmware. Its heap accounting covers requested runtime allocations only. The EFI suite exercises normal and one-shot boots, trial expiry, factory reset and repair through slot R. It checks both the selected slot and the arguments Linux received.
-
-The [DNS probe](../tests/dns-probe/main.mbt) boots a separate EFI application without a network interface. It runs the same [wire cases](../libs/model/service/dns/firmware_test.mbt) as LLVM and Wasm-GC. It checks the local IPv4 answer, NODATA for absent types and an empty parent, NXDOMAIN for a missing name, FORMERR for multiple questions, the recursion flag and UDP versus TCP size limits. A pass covers local parsing and answer generation only. For real UDP, TCP, DHCP and browser checks, run the [isolated Web Rescue profile](testing.md#dns-in-web-rescue). Firmware does not forward queries.
+The heap-free [legacy loader](../platform/efi/loader/boot.mbt) uses `llvm-extract` and `llc`. The suite checks normal and one-shot boots, trial expiry, reset and repair through R. The [HTTP probe](../tests/http-probe/main.mbt) covers parser/runtime startup. The [DNS probe](../tests/dns-probe/main.mbt) runs the shared wire cases without a NIC. It does not prove network delivery; use the [Web Rescue DNS profile](testing.md#dns-in-web-rescue) for UDP, TCP, DHCP and browser coverage. Rescue does not forward DNS queries.
