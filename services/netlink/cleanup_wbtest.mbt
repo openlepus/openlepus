@@ -83,6 +83,23 @@ test "WAN route cleanup rejects unfamiliar routes before any write" {
       deleted=false,
     )
     assert_eq(route_cleanup([connected], 7), [])
+    let disconnected = @route.RouteChanged(
+      { ..item, protocol: 2, scope: 253, flags: 16U, },
+      deleted=false,
+    )
+    assert_eq(route_cleanup([disconnected], 7), [])
+    let dead = @route.RouteChanged(
+      { ..item, protocol: 2, scope: 253, flags: 17U, },
+      deleted=false,
+    )
+    assert_true(
+      try {
+        route_cleanup([dead], 7) |> ignore
+        false
+      } catch {
+        _ => true
+      },
+    )
     assert_true(wan_route_present([connected], 7))
     assert_false(wan_route_present([connected], 8))
     let abnormal = @route.RouteChanged(
@@ -153,6 +170,18 @@ test "WAN route cleanup rejects unfamiliar routes before any write" {
     )
   } else {
     fail("expected route")
+  }
+  if default is @route.RouteChanged(item, deleted=false) {
+    let disconnected = @route.RouteChanged(
+      { ..item, flags: 16U, },
+      deleted=false,
+    )
+    assert_eq(route_cleanup([disconnected], 7), [
+      @core_netlink.DeleteDefaultRoute(7, gateway),
+    ])
+    check_gateway_replacement([disconnected], 7)
+  } else {
+    fail("expected default route")
   }
 }
 

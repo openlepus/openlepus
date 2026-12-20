@@ -28,6 +28,13 @@ fn address_cleanup(
 }
 
 ///|
+/// RTNH_F_LINKDOWN is a kernel observation of carrier, not a different route
+/// owner. It can appear on both routes while the WAN cable is disconnected.
+fn supported_route_flags(flags : UInt32) -> Bool {
+  flags == 0U || flags == 16U
+}
+
+///|
 /// Kernel connected routes disappear when their addresses are removed. Only
 /// a plain, main-table default created by this controller is deleted directly.
 /// Unknown routes on this interface fail closed before any change.
@@ -47,7 +54,7 @@ fn route_cleanup(
           item.route_type == 1 &&
           item.source_prefix == 0 &&
           item.tos == 0 &&
-          item.flags == 0U &&
+          supported_route_flags(item.flags) &&
           item.destination is Some(_) &&
           item.gateway is None else {
           fail("unsupported non-connected WAN route")
@@ -60,7 +67,7 @@ fn route_cleanup(
         item.destination is None &&
         item.source_prefix == 0 &&
         item.tos == 0 &&
-        item.flags == 0U &&
+        supported_route_flags(item.flags) &&
         (item.priority is None || item.priority == Some(0U)) &&
         item.gateway is Some(gateway) &&
         @model.ipv4_bytes(gateway) is Some(bytes) &&
