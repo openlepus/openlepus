@@ -106,24 +106,10 @@ async fn prepare_bpi_r3() -> Unit {
 fn device_board(
   wan~ : String? = @env.get_env_var("OPENLEPUS_WAN"),
   lan~ : String? = @env.get_env_var("OPENLEPUS_LAN"),
-  context~ : @model.BootContext = Direct,
-) -> Board raise {
+) -> Board {
   let r3 = (wan, lan) is (Some("wan"), Some("lan0"))
-  let media : BootMedia = match context {
-    Direct => if r3 { BpiR3Sd } else { Direct }
-    Installed(transport, _, _) if wan is None && lan is None =>
-      match transport {
-        Efi => Efi
-        UBoot => UBoot
-      }
-    EfiRecovery if wan is None && lan is None => Efi
-    _ => fail("unsupported device boot context")
-  }
   {
     ports: () => {
-      if context is (Installed(_, _, _) | EfiRecovery) {
-        return installed_virt_ports()
-      }
       let ports = wired_ports(wan, lan, profile=@router.prepare_lan_services())
       let interfaces = @fs.readdir("/sys/class/net")
       guard interfaces.contains(ports.wan) && interfaces.contains(ports.lan) else {
@@ -131,6 +117,36 @@ fn device_board(
       }
       ports
     },
+    media: if r3 {
+      BpiR3Sd
+    } else {
+      Direct
+    },
+    radio: Absent,
+    wired_window: @model.NETWORK_TRIAL_SECONDS,
+    station_probe: None,
+    store_fault: None,
+    lab_control: None,
+  }
+}
+
+///|
+/// Keep the virtual board's identities out of the direct device executable.
+fn installed_board(
+  context : @model.BootContext,
+  wan~ : String? = @env.get_env_var("OPENLEPUS_WAN"),
+  lan~ : String? = @env.get_env_var("OPENLEPUS_LAN"),
+) -> Board raise {
+  guard wan is None && lan is None else {
+    fail("installed virt must not inherit Ethernet overrides")
+  }
+  let media : BootMedia = match context {
+    Installed(Efi, _, _) | EfiRecovery => Efi
+    Installed(UBoot, _, _) => UBoot
+    _ => fail("unsupported installed boot context")
+  }
+  {
+    ports: installed_virt_ports,
     media,
     radio: Absent,
     wired_window: @model.NETWORK_TRIAL_SECONDS,

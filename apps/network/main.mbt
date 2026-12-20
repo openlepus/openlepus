@@ -111,7 +111,11 @@ pub async fn run_controller(
     is Some(context) else {
     fail("unsupported controller boot context")
   }
-  router(device_board(context~), on_ready~, on_tick~)
+  let board = match context {
+    Direct => device_board()
+    Installed(_, _, _) | EfiRecovery => installed_board(context)
+  }
+  router(board, on_ready~, on_tick~)
 }
 
 ///|

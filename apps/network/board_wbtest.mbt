@@ -63,22 +63,27 @@ test "virt media keep independent direct and firmware settings paths" {
 
 ///|
 test "installed system and EFI recovery use the system state partition" {
+  try ignore(installed_board(Direct, wan=None, lan=None)) catch {
+    _ => ()
+  } noraise {
+    _ => fail("installed board must reject direct boot")
+  }
   for transport in [@model.BootTransport::Efi, UBoot] {
     for slot in [@model.SystemSlot::A, B] {
       for trial in [false, true] {
         let context : @model.BootContext = Installed(transport, slot, trial)
-        let board = device_board(wan=None, lan=None, context~)
+        let board = installed_board(context, wan=None, lan=None)
         assert_eq(board.media.settings(), "/dev/vda2")
         assert_true(board.radio is Absent && board.lab_control is None)
         try
-          ignore(device_board(wan=Some("wan"), lan=Some("lan0"), context~))
+          ignore(installed_board(context, wan=Some("wan"), lan=Some("lan0")))
         catch {
           _ => ()
         } noraise {
           _ => fail("installed virt context accepted on BPI-R3")
         }
         try
-          ignore(device_board(wan=Some("eth1"), lan=Some("eth0"), context~))
+          ignore(installed_board(context, wan=Some("eth1"), lan=Some("eth0")))
         catch {
           _ => ()
         } noraise {
@@ -87,12 +92,10 @@ test "installed system and EFI recovery use the system state partition" {
       }
     }
   }
-  let recovery = device_board(wan=None, lan=None, context=EfiRecovery)
+  let recovery = installed_board(EfiRecovery, wan=None, lan=None)
   assert_true(recovery.media is Efi && recovery.radio is Absent)
   try
-    ignore(
-      device_board(wan=Some("eth1"), lan=Some("eth0"), context=EfiRecovery),
-    )
+    ignore(installed_board(EfiRecovery, wan=Some("eth1"), lan=Some("eth0")))
   catch {
     _ => ()
   } noraise {
