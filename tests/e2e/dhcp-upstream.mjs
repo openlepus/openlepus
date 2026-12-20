@@ -4,13 +4,14 @@ import {once} from "node:events";
 import {datagram} from "./dhcp-client.mjs";
 
 // An isolated upstream on the emulator socket. No host routing or DNS.
-export async function upstreamDhcp(t, path, {echo = false, unicast = false, rebind = false} = {}) {
+export async function upstreamDhcp(t, path, {echo = false, unicast = false, rebind = false, silentFirst = false} = {}) {
   const socket=createConnection({path});
   t.after(()=>socket.destroy());
   await once(socket,"connect");
   let tail=Buffer.alloc(0);
   const peer={mac:Buffer.from("525400221101","hex")};
   const server=Buffer.from([192,0,2,2]), lease=Buffer.from([192,0,2,40]);
+  const silent = Buffer.from([192,0,2,9]);
   const status={acks:0, renewals:0, rebindings:0, echoRequests:0, echoes:0, gatewayRequests:0, gatewayEchoes:0, echoEnabled:echo, dnsQueries:0};
   function checksum(data) {
     let sum=0;
@@ -90,20 +91,38 @@ export async function upstreamDhcp(t, path, {echo = false, unicast = false, rebi
       }
       const type=opts.get(53)?.[0];
       if(type!==1&&type!==3)continue;
+      let source = server;
+      if (silentFirst) {
+        const xid = b.readUInt32BE(4);
+        if (type === 1) status.firstXid ??= xid;
+        if (xid === status.firstXid) {
+          if (type === 3) {
+            assert.deepEqual(opts.get(54), silent);
+            status.unanswered = (status.unanswered ?? 0) + 1;
+            continue;
+          }
+          source = silent;
+        } else if (type === 1) {
+          status.replacementXid = xid;
+        } else if (opts.has(54)) {
+          assert.equal(xid, status.replacementXid);
+          assert.deepEqual(opts.get(54), server);
+        }
+      }
       const renewing = type===3 && !b.subarray(12,16).equals(Buffer.alloc(4));
       const broadcast = f.subarray(30,34).equals(Buffer.alloc(4,255));
       if(rebind && renewing && !broadcast) { status.renewals++; continue; }
       if(rebind && renewing && broadcast) status.rebindings++;
       if(type===3)status.acks++;
       const r=Buffer.from(b.subarray(0,236));
-      r[0]=2;r.fill(0,12,28);lease.copy(r,16);server.copy(r,20);
-      const identifier = rebind && renewing && broadcast ? [192,0,2,9] : [...server];
+      r[0]=2;r.fill(0,12,28);lease.copy(r,16);source.copy(r,20);
+      const identifier = rebind && renewing && broadcast ? silent : source;
       const options=[99,130,83,99,53,1,type===1?2:5,54,4,...identifier,
         1,4,255,255,255,0,3,4,...server,6,4,192,0,2,3,
         51,4,0,0,0,rebind?12:60,58,4,0,0,0,rebind?1:20,59,4,0,0,0,rebind?3:50];
       const id=opts.get(61);if(id)options.push(61,id.length,...id);
       options.push(255);
-      socket.write(datagram(Buffer.concat([r,Buffer.from(options)]),peer,server,
+      socket.write(datagram(Buffer.concat([r,Buffer.from(options)]),peer,source,
         unicast ? f.subarray(6,12) : Buffer.alloc(6,255),
         unicast ? lease : Buffer.alloc(4,255),67,68));
     }

@@ -30,12 +30,15 @@ enum ClientState {
 }
 
 ///|
-/// A single client generation. The adapter owns retransmission scheduling,
-/// transaction randomness and cancellation when the interface is replaced.
+/// The adapter supplies monotonic milliseconds, candidate transaction IDs
+/// and successful send times. The machine decides when to retransmit.
 pub struct ClientMachine {
   mac : Bytes
   mut state : ClientState
   mut last_at : UInt64
+  mut started : UInt64
+  mut last_send : UInt64
+  mut retry_delay : UInt64
 }
 
 ///|
@@ -45,7 +48,14 @@ pub fn ClientMachine::start(
   now : UInt64,
 ) -> ClientMachine? {
   guard valid_client(mac, None, None) else { return None }
-  Some({ mac, state: Discovering(xid), last_at: now, })
+  Some({
+    mac,
+    state: Discovering(xid),
+    last_at: now,
+    started: now,
+    last_send: now,
+    retry_delay: 0UL,
+  })
 }
 
 ///|
@@ -79,6 +89,16 @@ pub fn ClientMachine::sent(self : ClientMachine, now : UInt64) -> Bool {
     Discovering(_) => self.state
     _ => return false
   }
+  self.last_send = now
+  self.retry_delay = match self.state {
+    Discovering(_) | Selecting(_, _, _, _) =>
+      if self.retry_delay == 0UL {
+        2000UL
+      } else {
+        (self.retry_delay * 2UL).min(60000UL)
+      }
+    _ => 60000UL
+  }
   true
 }
 
@@ -88,8 +108,8 @@ fn client_expired(grant : ClientGrant, now : UInt64) -> Bool {
 }
 
 ///|
-/// Drive the monotonic lease deadlines. Supply a fresh transaction ID when a
-/// renewal begins; an existing transaction remains stable through rebinding.
+/// Supply a fresh candidate for rediscovery or renewal. Lease deadlines
+/// take precedence over retransmissions, including at exact equality.
 pub fn ClientMachine::tick(
   self : ClientMachine,
   now : UInt64,
@@ -97,6 +117,19 @@ pub fn ClientMachine::tick(
 ) -> ClientAction {
   guard now >= self.last_at else { return ClientIdle }
   self.last_at = now
+  match self.state {
+    Discovering(current) | Selecting(current, _, _, _) if @rules.acquisition_expired(
+        self.started,
+        now,
+      ) => {
+      let next = if xid == current { current ^ 1U } else { xid }
+      self.state = Discovering(next)
+      self.started = now
+      self.retry_delay = 0UL
+      return self.outbound()
+    }
+    _ => ()
+  }
   let active = match self.state {
     BoundClient(grant)
     | RenewingClient(grant, _, _)
@@ -130,6 +163,8 @@ pub fn ClientMachine::tick(
       self.state = RebindingClient(grant, current, None)
       self.outbound()
     }
+    _ if self.retry_delay > 0UL && now - self.last_send >= self.retry_delay =>
+      self.outbound()
     _ => ClientIdle
   }
 }
@@ -145,6 +180,10 @@ pub fn ClientMachine::receive(
   guard now >= self.last_at else { return ClientIdle }
   self.last_at = now
   match self.state {
+    Discovering(_) | Selecting(_, _, _, _) if @rules.acquisition_expired(
+        self.started,
+        now,
+      ) => ClientIdle
     Discovering(xid) => {
       guard reply.kind == Offer &&
         reply.address != 0U &&
