@@ -14,6 +14,7 @@ priv enum StoreStep {
 ///|
 /// Only the network owner reads or replaces these confirmed records.
 priv struct Store[T] {
+  kind : @model.NetworkKind
   root : String
   name : String
   permission : Int32
@@ -24,6 +25,7 @@ priv struct Store[T] {
 
 ///|
 let wired_store : Store[@model.Settings] = {
+  kind: Wired,
   root: "/state",
   name: "settings",
   permission: 0o644,
@@ -38,6 +40,7 @@ let wired_store : Store[@model.Settings] = {
 
 ///|
 let wireless_store : Store[@model.WirelessSettings] = {
+  kind: Wireless,
   root: "/state",
   name: "wireless",
   permission: 0o600,

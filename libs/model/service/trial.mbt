@@ -59,10 +59,11 @@ pub fn[T] Trial::decide(
           Keep => true
           _ => false
         }
-      Pending(_, deadline~, ..) =>
+      Pending(candidate, saved~, deadline~, ..) =>
         match result {
-          Restore(_) => now >= deadline
-          Persist(_) => now < deadline && confirmed
+          Restore(value) => now >= deadline && same_payload(value, saved)
+          Persist(value) =>
+            now < deadline && confirmed && same_payload(value, candidate)
           Keep => now < deadline && !confirmed
         }
     }
