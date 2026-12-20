@@ -27,8 +27,18 @@ export async function expectPost(page, path, body, expected, error) {
   if (error) assert.equal(code, error);
 }
 
-export async function accepted(page, path, body) {
-  await expectPost(page, path, body, 202);
+// A 202 acknowledges admission. The controller and live dashboard
+// independently report when the candidate is active.
+export async function startWiredTrial(page, router, settings) {
+  await expectPost(page, "config", settings, 202);
+  await router.expect(/^settings pending$/);
+  await page.locator("#confirm:enabled").waitFor();
+}
+
+export async function confirmWiredTrial(page, router) {
+  await page.locator("#confirm:enabled").click();
+  await router.expect(/^settings committed$/);
+  await page.locator("#apply:enabled").waitFor({state:"attached"});
 }
 
 function ticket({deadline, trial_id}) {
@@ -67,13 +77,8 @@ export async function interruptedTrials(t) {
   const saved = {...(await networkOnReload(page)).settings, last:"10.42.0.160"};
   const next = {...saved, last:"10.42.0.170"};
 
-  async function startTrial(settings) {
-    await accepted(page, "config", settings);
-    await router.expect(/^settings pending$/);
-    await page.locator("#confirm:enabled").waitFor();
-  }
   async function pending(settings) {
-    await startTrial(settings);
+    await startWiredTrial(page, router, settings);
     const current = await networkOnReload(page);
     assert.deepEqual(current.settings, settings);
     return ticket(current);
@@ -84,11 +89,6 @@ export async function interruptedTrials(t) {
     const dhcp = await dnsCommand(router, "dhcp-status");
     const dns = await dnsCommand(router, "dns-status");
     return {dhcp, dns};
-  }
-  async function confirm() {
-    await page.locator("#confirm:enabled").click();
-    await router.expect(/^settings committed$/);
-    await page.locator("#apply:enabled").waitFor({state:"attached"});
   }
   async function checkSaved() {
     const current = await networkOnReload(page);
@@ -121,7 +121,7 @@ export async function interruptedTrials(t) {
     await checkSaved();
   }
   const previous = await pending(saved);
-  await confirm();
+  await confirmWiredTrial(page, router);
   const confirmed = await checkSaved();
 
   if (servicesProfile !== "combined") {
@@ -129,7 +129,7 @@ export async function interruptedTrials(t) {
     // must not restart either worker or reset the pending trial's deadline.
     const address = clientLease(confirmed);
     const original = await dnsCommand(router, "dhcp-status");
-    await startTrial(next);
+    await startWiredTrial(page, router, next);
     const [active, workers] = await Promise.all([networkOnReload(page), workerPids()]);
     assert.deepEqual(active.settings, next);
     const trial = ticket(active);
@@ -178,7 +178,7 @@ export async function interruptedTrials(t) {
   // browser to take part in recovery. Do not replay it on the next start.
   router.send("hold-activation");
   await router.expect(/^init: hold-activation$/);
-  await accepted(page, "config", next);
+  await expectPost(page, "config", next, 202);
   await router.expect(/^owner: activation held$/);
   await page.close();
   await interrupt("activation");
@@ -186,14 +186,14 @@ export async function interruptedTrials(t) {
   const queued = await pending(next);
   router.send("pause-owner");
   await router.expect(/^init: pause-owner pid=/);
-  await accepted(page, "confirm", queued);
+  await expectPost(page, "confirm", queued, 202);
   await interrupt("queued confirmation");
 
   const replacing = await pending(next);
   await rejectOld(page, queued, replacing);
   router.send("store-sync");
   await router.expect(/^init: store-sync$/);
-  await accepted(page, "confirm", replacing);
+  await expectPost(page, "confirm", replacing, 202);
   await page.locator("#storage[data-wired=sync_pending]").waitFor();
   await interrupt("replacement before directory sync", true);
 
@@ -227,7 +227,7 @@ export async function interruptedTrials(t) {
   await checkSaved();
   const current = await pending(next);
   await rejectOld(page, priorBoot, current);
-  await confirm();
+  await confirmWiredTrial(page, router);
   assert.deepEqual((await networkOnReload(page)).settings, next);
 }
 
@@ -495,7 +495,7 @@ async function observeServices(t, mark) {
   }
   assert.equal(await page.locator("#service-health").textContent(), "");
   mark("radio-disable");
-  await accepted(page, "wireless", {enabled:false, ssid:baseline.wireless.ssid, password:""});
+  await expectPost(page, "wireless", {enabled:false, ssid:baseline.wireless.ssid, password:""}, 202);
   await page.locator("#wifi-confirm:enabled").click();
   await page.locator("#wifi-result").filter({hasText:"无线设置已保存"}).waitFor();
   const disabled = await observe("Ready", "Disabled");
@@ -509,7 +509,7 @@ async function observeServices(t, mark) {
   assert.equal(count(off, "WirelessDhcpDns"), count(disabled, "WirelessDhcpDns"));
   assert.equal((await dnsCommand(router, "dns-status")).radio, "0");
   mark("radio-enable");
-  await accepted(page, "wireless", {enabled:true, ssid:baseline.wireless.ssid, password:""});
+  await expectPost(page, "wireless", {enabled:true, ssid:baseline.wireless.ssid, password:""}, 202);
   await page.locator("#wifi-confirm:enabled").click({timeout:40000});
   await router.expect(/^station DHCP ready$/);
   mark("station-ready");

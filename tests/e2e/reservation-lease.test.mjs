@@ -1,20 +1,18 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import test from "node:test";
-import { accepted, clientLease, expectPost } from "./controller.mjs";
+import { clientLease, expectPost, startWiredTrial } from "./controller.mjs";
 import { ACK, DISCOVER, RELEASE, REQUEST, client, openDhcp } from "./dhcp-client.mjs";
 import { loopbackPort } from "./loopback.mjs";
 import { admin, boot, firmware, nativeDhcp, networkOnReload, servicesProfile, wiredServices } from "./router-lab.mjs";
 
 async function commit(page, router, candidate) {
-  await accepted(page, "config", candidate);
-  await router.expect(/^settings pending$/);
-  await page.locator("#confirm:enabled").waitFor();
+  await startWiredTrial(page, router, candidate);
   const trial = await networkOnReload(page);
   assert.deepEqual(trial.settings, candidate);
   const {deadline, trial_id} = trial;
   assert(deadline > 0);
-  await accepted(page, "confirm", {deadline, trial_id});
+  await expectPost(page, "confirm", {deadline, trial_id}, 202);
   await router.expect(/^settings committed$/);
 }
 
@@ -90,7 +88,7 @@ test(scenario, {
 
   // Remove the reservation temporarily. Hand the isolated LAN stream from
   // the HTTPS relay to independent DHCP clients before the trial expires.
-  await accepted(page, "config", initial.settings);
+  await expectPost(page, "config", initial.settings, 202);
   await router.expect(/^settings pending$/);
   await page.close();
   await relay.stop();

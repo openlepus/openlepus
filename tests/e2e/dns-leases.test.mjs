@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { accepted, dnsCommand } from "./controller.mjs";
+import { confirmWiredTrial, dnsCommand, startWiredTrial } from "./controller.mjs";
 import { ACK, client, openDhcp, RELEASE, REQUEST, shareLan } from "./dhcp-client.mjs";
 import { A, AAAA, answer, leaseLookups, query, rr } from "./dns-wire.mjs";
 import { loopbackPort } from "./loopback.mjs";
@@ -177,29 +177,19 @@ test(servicesProfile + " restricts local names to the active DHCP pool across ro
   const {expect, removed} = leaseLookups(link, reader, source);
   await expect("reader.lan.test", source);
 
-  async function trial(value) {
-    await accepted(page, "config", value);
-    await router.expect(/^settings pending$/);
-    await page.locator("#confirm:enabled").waitFor();
-  }
-  async function confirm() {
-    await page.locator("#confirm:enabled").click();
-    await router.expect(/^settings committed$/);
-    await page.locator("#apply:enabled").waitFor({state:"attached"});
-  }
   const address = Buffer.from([10,42,0,155]);
   const name = "scope.lan.test";
-  await trial({...settings, last:address.join(".")});
-  await confirm();
+  await startWiredTrial(page, router, {...settings, last:address.join(".")});
+  await confirmWiredTrial(page, router);
   const lease = await link.bind(peer, {hostname:"Scope", requested:address});
   assert.deepEqual(lease.address, address);
   await expect(name, address);
-  await trial(settings);
+  await startWiredTrial(page, router, settings);
   await removed(name, address);
   await router.expect(/^settings restored$/, 65000);
   await expect("reader.lan.test", source);
   await expect(name, address);
-  await trial(settings);
-  await confirm();
+  await startWiredTrial(page, router, settings);
+  await confirmWiredTrial(page, router);
   await removed(name, address);
 });
