@@ -235,7 +235,9 @@ Use strings and arrays for interpolated arguments and keep secrets out of stage 
 
 ## Workspace checks
 
-The [workspace](../moon.work) selects seven modules. The [device baseline](baseline.md) records the separate firmware builds, supported profiles, historical consumers and comparison results. LLVM and Wasm-GC share the model. A target-specific build skips modules that do not support that target. The firmware builds its own workspaces as described in [Firmware](firmware.md).
+The [workspace](../moon.work) includes the shared model and Web libraries. The [device baseline](baseline.md) records the separate firmware builds, supported profiles, historical consumers and comparison results. LLVM and Wasm-GC share the model. A target-specific build skips modules that do not support that target. The firmware builds its own workspaces as described in [Firmware](firmware.md).
+
+The [model import check](../tests/e2e/model-imports.test.mjs) reads both package graphs from the pinned SDK immediately after checking the workspace. It inspects production imports, including Core, and excludes test dependencies. Decisions can use other model packages and the listed Core data types and codecs. Keep the UI downstream. Only [Netlink](../libs/model/netlink/moon.pkg) uses the external wire, route and tracker packages. Check their imports too. Review new dependencies for side effects before extending these lists.
 
 The [LepusFS writer test](testing.md#lepusfs-disk-and-root-boot) needs `getfattr` and `xz`. On Ubuntu, install `attr` and `xz-utils`.
 
@@ -247,6 +249,7 @@ for tool in tools/*.mbtx; do
 done
 build_dir=$(moon run tools/build.mbtx -- root)
 moon check --target llvm,wasm-gc --deny-warn --target-dir "$build_dir"
+OPENLEPUS_BUILD_DIR="$build_dir" node --test tests/e2e/model-imports.test.mjs
 moon test apps/manager/internal/artifacts --release --deny-warn --target-dir "$build_dir"
 for tool in tools/{build,command-registry,firmware,image,lepusfs,run}.mbtx; do
   moon test "$tool" --deny-warn

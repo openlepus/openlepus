@@ -1,3 +1,5 @@
 import {
   "openlepus/services/diagnostics" @command0,
 }
+
+supported_targets = "llvm"

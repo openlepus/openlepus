@@ -8,3 +8,5 @@ import {
   "openlepus/services/shell" @command6,
   "openlepus/services/diagnostics" @command7,
 }
+
+supported_targets = "llvm"

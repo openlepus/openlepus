@@ -6,3 +6,5 @@ import {
   "openlepus/daemons/httpd" @command4,
   "openlepus/manager/worker" @command5,
 }
+
+supported_targets = "llvm"
