@@ -55,6 +55,49 @@ test "an explicit role pair keeps the direct board and no lab commands" {
 }
 
 ///|
+test "installed system init requires explicit services and complete system markers" {
+  let owner : Launch = {
+    executable: "/sbin/network",
+    role: None,
+    no_new_privs: true,
+  }
+  let manager = { ..owner, executable: "/sbin/manager", no_new_privs: false, }
+  let pair = (owner, manager)
+  for slot in ["A", "B"] {
+    for medium in [None, Some("uboot")] {
+      for trial in ["0", "1"] {
+        guard installed_boot(
+            Some("router"),
+            Some(slot),
+            medium,
+            Some(trial),
+            pair,
+          )
+          is Some(boot) &&
+          boot.program is Router(network) else {
+          fail("installed system profile missing")
+        }
+        assert_eq(network.executable, owner.executable)
+        assert_eq(boot.manager.executable, manager.executable)
+        assert_true(boot.serial is None && network.no_new_privs)
+      }
+    }
+  }
+  for
+    (role, slot, medium, trial) in [
+      (Some("router"), None, None, None),
+      (Some("router"), Some("R"), None, Some("0")),
+      (Some("router"), Some("A"), None, None),
+      (Some("router"), Some("A"), Some("efi"), Some("1")),
+      (Some("router"), Some("A"), Some("uboot"), Some("2")),
+      (Some("client"), Some("A"), None, Some("0")),
+      (None, Some("A"), Some("uboot"), Some("1")),
+    ] {
+    assert_true(installed_boot(role, slot, medium, trial, pair) is None)
+  }
+}
+
+///|
 test "only the verified Rescue client takes over the peer console" {
   for role in ["probe-client", "probe-server", "rescue-client"] {
     assert_true(lab_boot(Some(role), verify=false).program is Demo)

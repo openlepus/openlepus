@@ -62,6 +62,36 @@ test "virt media keep independent direct and firmware settings paths" {
 }
 
 ///|
+test "installed device media use the system state partition and exclude recovery" {
+  for transport in [@model.BootTransport::Efi, UBoot] {
+    for slot in [@model.SystemSlot::A, B] {
+      for trial in [false, true] {
+        let context : @model.BootContext = Installed(transport, slot, trial)
+        let board = device_board(wan=Some("eth1"), lan=Some("eth0"), context~)
+        assert_eq(board.media.settings(), "/dev/vda2")
+        assert_true(board.radio is Absent && board.lab_control is None)
+        try
+          ignore(device_board(wan=Some("wan"), lan=Some("lan0"), context~))
+        catch {
+          _ => ()
+        } noraise {
+          _ => fail("installed virt context accepted on BPI-R3")
+        }
+      }
+    }
+  }
+  try
+    ignore(
+      device_board(wan=Some("eth1"), lan=Some("eth0"), context=EfiRecovery),
+    )
+  catch {
+    _ => ()
+  } noraise {
+    _ => fail("recovery must not select the system board")
+  }
+}
+
+///|
 test "recovery reuses matching state and data mounts and refuses conflicts" {
   let table =
     #|rootfs / rootfs rw 0 0

@@ -105,11 +105,17 @@ async fn prepare_bpi_r3() -> Unit {
 fn device_board(
   wan~ : String? = @env.get_env_var("OPENLEPUS_WAN"),
   lan~ : String? = @env.get_env_var("OPENLEPUS_LAN"),
-) -> Board {
-  let media : BootMedia = if (wan, lan) is (Some("wan"), Some("lan0")) {
-    BpiR3Sd
-  } else {
-    Direct
+  context~ : @model.BootContext = Direct,
+) -> Board raise {
+  let r3 = (wan, lan) is (Some("wan"), Some("lan0"))
+  let media : BootMedia = match context {
+    Direct => if r3 { BpiR3Sd } else { Direct }
+    Installed(transport, _, _) if !r3 =>
+      match transport {
+        Efi => Efi
+        UBoot => UBoot
+      }
+    _ => fail("unsupported device boot context")
   }
   {
     ports: () => {
