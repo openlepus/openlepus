@@ -121,13 +121,8 @@ fn Session::consume(self : Session, data : BytesView) -> Bool {
         self.route = BadRequest
         return Stop
       }
-      self.route = select_route(req, observed.val.media)
-      if self.route is Upload(_) {
-        self.owns_upload = true
-        Continue
-      } else {
-        Stop
-      }
+      self.route = self.admit(req)
+      if self.owns_upload { Continue } else { Stop }
     },
     on_body=fn(body, _) {
       guard self.route is Upload(length) &&
