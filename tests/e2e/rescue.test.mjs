@@ -25,6 +25,26 @@ const cases = [
 
 if (process.env.OPENLEPUS_RESCUE_DEDICATED === "1") {
   cases.push([["incomplete"], "incomplete", "发现未完成的安装", "Incomplete installation"]);
+  test("writable EFI Rescue rejects two distinct dedicated adapters", {timeout:30000}, async t => {
+    const vm = spawn("qemu-system-aarch64", [
+      "-machine","virt,acpi=off","-cpu","cortex-a57","-accel","tcg","-m","512",
+      "-nodefaults","-display","none","-serial","stdio","-monitor","none","-no-reboot",
+      "-bios",efi,"-kernel",process.env.OPENLEPUS_DIRECT_EFI || buildPath("recovery.efi"),
+      "-device","virtio-rng-device",
+      "-netdev","user,id=first,restrict=on","-device","virtio-net-device,netdev=first,mac=52:54:00:00:03:01",
+      "-netdev","user,id=second,restrict=on","-device","virtio-net-device,netdev=second,mac=52:54:00:00:03:01",
+    ], {stdio:["ignore","pipe","inherit"]});
+    const closed = once(vm,"close");
+    t.after(async () => {
+      if (vm.exitCode === null) vm.kill("SIGKILL");
+      await closed;
+    });
+    let log = "";
+    vm.stdout.on("data", chunk => { log += chunk; });
+    await closed;
+    assert.match(log,/SNP adapter selection failed/);
+    assert.doesNotMatch(log,/SNP initialized|lwIP listening|Linux version/);
+  });
 }
 
 for (const [kinds, state, zh = "不支持的磁盘布局", en = "Unsupported disk layout"] of cases) {

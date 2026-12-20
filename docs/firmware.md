@@ -88,7 +88,7 @@ OPENLEPUS_EFI="$firmware" OPENLEPUS_DIRECT_EFI="$build_dir/direct.efi" \
 
 The virtual firmware loads the application through QEMU firmware configuration, independently of block storage. The missing-disk case mounts no block devices, including no ESP or recovery disk. Tests fetch both languages and assets in Chrome, check missing/damaged/ambiguous media and exercise scans and live stream deadlines without Linux. An initial probe reads only metadata; only a requested full scan can establish that the supported disk is entirely zero.
 
-The application connects firmware controllers, takes exclusive SNP ownership and enables unicast/broadcast reception where configurable filters are advertised. A driver advertising no filters retains its defaults. Physical firmware and recovery placement require separate qualification.
+The application connects firmware controllers, takes exclusive SNP ownership and enables unicast/broadcast reception where configurable filters are advertised. A driver advertising no filters retains its defaults. Writable and DHCP profiles select the dedicated adapter by MAC and count distinct SNP interfaces: multiple handles for the same interface are aliases, while two separate matching adapters are rejected. Physical firmware and recovery placement require separate qualification.
 
 ### Offline installation and browser repair
 
