@@ -48,14 +48,15 @@ test "client selects, waits for actual send and applies the whole grant" {
     client.tick(8100UL, 10U),
     @dhcp.ClientSend(9U, @dhcp.ClientRebind(offer.address), None),
   )
-  assert_true(client.sent(8101UL))
   let rebound = { ..ack, xid: 9U, address: 0U, server_id: 0xc0000202U, }
+  assert_eq(client.receive(rebound, 8100UL), @dhcp.ClientIdle)
+  assert_true(client.sent(8101UL))
   guard client.receive(rebound, 8200UL) is @dhcp.ClientApply(next) else {
     fail("rebind")
   }
-  assert_eq(next.deadlines.expires_at, Some(13101UL))
+  assert_eq(next.deadlines.expires_at, Some(16101UL))
   assert_eq(client.applied(true, 8201UL), @dhcp.ClientIdle)
-  assert_eq(client.tick(13101UL, 11U), @dhcp.ClientWithdraw)
+  assert_eq(client.tick(16101UL, 11U), @dhcp.ClientWithdraw)
   assert_eq(client.outbound(), @dhcp.ClientIdle)
 }
 

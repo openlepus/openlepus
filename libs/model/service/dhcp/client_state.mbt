@@ -122,10 +122,12 @@ pub fn ClientMachine::tick(
       self.state = RenewingClient(grant, xid, None)
       self.outbound()
     }
-    RenewingClient(grant, current, sent) if grant.deadlines.rebind_at
-      is Some(at) &&
+    RenewingClient(grant, current, _) if grant.deadlines.rebind_at is Some(at) &&
       now >= at => {
-      self.state = RebindingClient(grant, current, sent)
+      // Rebinding is a new broadcast request phase, even though it retains
+      // the transaction ID. An ACK from another server is admissible only
+      // after that request was sent, and its lease is anchored to that send.
+      self.state = RebindingClient(grant, current, None)
       self.outbound()
     }
     _ => ClientIdle
