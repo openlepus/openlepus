@@ -210,6 +210,23 @@ for (const [kinds, state] of cases) {
     if (kinds[0] === "large") assert.equal(await verifyMedia(dir+"/qmp",1),initial);
     assert.equal((await page.request.post(origin+"/install")).status(),install ? 403 : 405);
     assert.equal((await page.request.post(origin+"/repair")).status(),repair ? 403 : 405);
+    if (install || repair) {
+      // A short body reaches the size check only with an exact target and
+      // matching HTTP origin. No real credential or upload buffer is needed.
+      const target = origin + (install ? "/install" : "/repair");
+      for (const [url, source, status] of [
+        [target, origin, 413],
+        [target, origin + "/", 403],
+        [target, origin.replace("http:", "https:"), 403],
+        [target + "?probe=1", origin, 405],
+      ]) {
+        const response = await page.request.post(url, {
+          headers:{Origin:source, "X-OpenLepus-Confirm":"0000000000000000", "Content-Type":"application/octet-stream"},
+          data:Buffer.alloc(1),
+        });
+        assert.equal(response.status(), status);
+      }
+    }
     assert.equal((await page.request.get(origin+"/missing")).status(),404);
     assert.doesNotMatch(log,/Starting kernel|Linux version|panic|assertion/);
   });

@@ -1,0 +1,34 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/web/routes"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn dashboard(Verb, String) -> Route
+
+pub fn rescue(BytesView, BytesView, mark~ : BytesView, transfer~ : BytesView, serve_transfer~ : Bool) -> Route
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Route {
+  Home
+  Mark
+  Transfer
+  OtherGet
+  Submit
+  MethodNotAllowed
+}
+
+pub(all) enum Verb {
+  Get
+  Post
+  Other
+}
+
+// Type aliases
+
+// Traits

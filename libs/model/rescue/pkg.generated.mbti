@@ -131,6 +131,7 @@ pub(all) struct Observation {
 }
 pub fn Observation::encode(Self) -> String
 pub fn Observation::parse(String) -> Self?
+pub fn Observation::post(Self, Platform, BytesView, BytesView, writable~ : Bool, headers_ok~ : Bool, size~ : BytesView?) -> Post
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Operation {
@@ -153,6 +154,16 @@ pub(all) enum Poll {
   Wait
   Ready
   Expired
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Post {
+  Check(english~ : Bool)
+  MethodNotAllowed
+  Unavailable
+  Forbidden
+  TooLarge
+  Reserve(Operation, Int32)
 }
 
 #derive(Eq, @debug.Debug)
