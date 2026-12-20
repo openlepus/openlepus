@@ -55,8 +55,24 @@ test "WAN callback markers cannot select generated commands" {
       _ => Some("partial"),
     ),
   )
+}
+
+///|
+async test "maintenance command selection keeps shell aliases and arguments distinct" {
   assert_eq(command_invocation(["/bin/lsh"], _ => None), Some(("lsh", [])))
   assert_eq(command_invocation(["-lsh"], _ => None), Some(("-lsh", [])))
+  assert_eq(
+    command_invocation(["/bin/lsh", "--invalid"], _ => None),
+    Some(("lsh", ["--invalid"])),
+  )
+  for
+    (path, name) in [
+      ("/sbin/lepus", "lepus"),
+      ("/bin/lepus-shell", "lepus-shell"),
+    ] {
+    assert_eq(command_invocation([path], _ => None), Some((name, [])))
+    assert_eq(@maintenance.dispatch(name, [], (_, _) => false), None)
+  }
   assert_eq(
     command_invocation(["/bin/status", "--bad"], _ => None),
     Some(("status", ["--bad"])),
@@ -70,15 +86,17 @@ test "WAN callback markers cannot select generated commands" {
     Some(("dhcpd", ["shell"])),
   )
   for marker in ["OPENLEPUS_WAN_CLIENT_ID", "OPENLEPUS_WAN_INTERFACE"] {
-    assert_eq(
-      command_invocation(["/bin/lsh"], name => {
-        if name == marker {
-          Some("marked")
-        } else {
-          None
-        }
-      }),
-      None,
-    )
+    for args in [["/bin/lsh"], ["lepus", "shell"]] {
+      assert_eq(
+        command_invocation(args, name => {
+          if name == marker {
+            Some("marked")
+          } else {
+            None
+          }
+        }),
+        None,
+      )
+    }
   }
 }

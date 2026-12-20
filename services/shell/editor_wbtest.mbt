@@ -46,15 +46,6 @@ test "completion and history remain session-local" {
     dns.input(byte) |> ignore
   }
   assert_eq(dns.line, "nslookup ")
-  assert_true(requested(["/bin/lsh"], _ => None))
-  assert_true(requested(["-lsh"], _ => None))
-  assert_true(requested(["/bin/lsh", "--invalid"], _ => None))
-  assert_false(requested(["/sbin/dhcpd", "shell"], _ => None))
-  assert_false(requested(["/bin/lepus-shell"], _ => None))
-  assert_false(requested(["/bin/lsh"], _ => Some("callback")))
-  assert_true(requested(["/sbin/lepus", "shell"], _ => None))
-  assert_true(!requested(["/sbin/lepus"], _ => None))
-  assert_true(!requested(["lepus", "shell"], _ => Some("callback")))
 }
 
 ///|
