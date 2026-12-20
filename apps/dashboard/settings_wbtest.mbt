@@ -29,3 +29,47 @@ test "a draft uses the latest lease and wireless constraints from the shared fee
     Some(Problem(NetworkOverlap)),
   )
 }
+
+///|
+test "an unverified observation cannot bridge two wired activations" {
+  let saved = @model.Settings::initial()
+  fn observe(review : WiredReview, id : String?) -> WiredReview {
+    review.pending(
+      @model.Confirmation::from_trial(id, 30),
+      controlled=true,
+      setup=None,
+    )
+  }
+  let first = observe(Confirmed(saved), Some("a"))
+  assert_true(
+    first.pending(
+      @model.Confirmation::from_trial(Some("a"), 30),
+      controlled=false,
+      setup=None,
+    )
+    is Pending(Some(_), Some(before), ..) &&
+    before == saved,
+  )
+  assert_true(observe(first, Some("b")) is Pending(Some(_), None, ..))
+  assert_true(
+    first.pending(
+      @model.Confirmation::from_trial(Some("a"), 31),
+      controlled=true,
+      setup=None,
+    )
+    is Pending(Some(_), None, ..),
+  )
+  for id in [None, Some("")] {
+    let gap = observe(first, id)
+    assert_true(gap is Pending(None, None, ..))
+    assert_true(observe(gap, id) is Pending(None, None, ..))
+    assert_true(observe(gap, Some("a")) is Pending(Some(_), None, ..))
+    assert_true(observe(gap, Some("b")) is Pending(Some(_), None, ..))
+    assert_true(observe(Confirmed(saved), id) is Pending(None, None, ..))
+  }
+  let setup = Some((saved.lan, saved))
+  assert_true(
+    first.pending(None, controlled=false, setup~)
+    is Pending(None, None, setup=Some(_)),
+  )
+}

@@ -33,10 +33,27 @@ priv enum WiredReview {
   Unknown
   Confirmed(@model.Settings)
   Pending(
-    @model.Confirmation,
+    @model.Confirmation?,
     @model.Settings?,
     setup~ : (String, @model.Settings)?,
   )
+}
+
+///|
+/// Only carry the earlier settings across observations of one activation.
+/// Setup has separate evidence from the device's original LAN address.
+fn WiredReview::pending(
+  self : WiredReview,
+  activation : @model.Confirmation?,
+  controlled~ : Bool,
+  setup~ : (String, @model.Settings)?,
+) -> WiredReview {
+  let previous = match (self, activation) {
+    (Confirmed(saved), Some(_)) if controlled => Some(saved)
+    (Pending(Some(id), saved, ..), Some(next)) if id == next => saved
+    _ => None
+  }
+  Pending(activation, previous, setup~)
 }
 
 ///|
@@ -161,7 +178,7 @@ fn bind_settings() -> Unit {
       })
     },
     confirm=() => {
-      guard trial.val is Pending(confirmation, _, ..) else { return }
+      guard trial.val is Pending(Some(confirmation), _, ..) else { return }
       submit(@ui.wired_trial.action(Confirm), confirmation.encode(), (ok, msg) => {
         if !ok {
           text(@ui.wired_trial.result, if msg == "" { tr(Lost) } else { msg })
@@ -182,18 +199,10 @@ fn update_settings(
 ) -> Unit {
   if deadline > 0 {
     switching.val = false
-    let confirmation : @model.Confirmation = {
-      trial_id: trial_id.unwrap_or(""),
-      deadline,
-    }
-    let previous = match trial.val {
-      Confirmed(saved) if controlled => Some(saved)
-      Pending(id, saved, ..) if id == confirmation => saved
-      _ => None
-    }
-    trial.val = Pending(
+    let confirmation = @model.Confirmation::from_trial(trial_id, deadline)
+    trial.val = trial.val.pending(
       confirmation,
-      previous,
+      controlled~,
       setup=setup_lan.map(lan => (lan, s)),
     )
   } else if controlled && deadline == 0 {

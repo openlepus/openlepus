@@ -114,6 +114,7 @@ pub(all) struct Confirmation {
 }
 pub fn Confirmation::decode(String) -> Self raise
 pub fn Confirmation::encode(Self) -> String
+pub fn Confirmation::from_trial(String?, Int32) -> Self?
 pub fn Confirmation::matches(Self, String?, Int32) -> Bool
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
