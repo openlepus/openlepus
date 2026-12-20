@@ -45,7 +45,7 @@ The gateway stops replying and the WAN lease expires. Local DNS stays ready and 
 
 ## Runtime environments
 
-The [architecture](docs/architecture.md#architecture-boundaries) separates what a feature does from how you invoke it, which I/O it needs and how it ships. Each image enables a [specific set of services](docs/architecture.md#service-targets).
+The [architecture](docs/architecture.md#architecture-boundaries) separates what a feature does from how you invoke it, which I/O it needs and how it ships. Each image enables a [specific set of services](docs/architecture.md#service-targets). [Supported operations](docs/architecture.md#platform-scope) can differ by platform. For example, UEFI Rescue can answer local DNS questions while Linux can also forward them upstream.
 
 ![Linux management and pre-boot Web Rescue use portable MoonBit decisions. Linux, UEFI and U-Boot adapters supply different network and storage capabilities.](docs/diagrams/architecture-en.svg)
 

@@ -45,7 +45,7 @@ OpenLepus 内置 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两个�
 
 ## 运行环境
 
-[系统架构](docs/architecture.md#architecture-boundaries)将功能逻辑、调用入口、运行时能力和镜像打包分开。各镜像按需启用[不同的服务](docs/architecture.md#service-targets)。
+[系统架构](docs/architecture.md#architecture-boundaries)将功能逻辑、调用入口、运行时能力和镜像打包分开。各镜像按需启用[不同的服务](docs/architecture.md#service-targets)。同一服务在各平台[支持的操作](docs/architecture.md#platform-scope)也可以不同。例如，UEFI 救援应用可提供本地 DNS 应答，Linux 还可以把查询转发给上游。
 
 ![Linux 管理服务和启动前的 Web Rescue 复用可移植的 MoonBit 决策逻辑。Linux、UEFI 与 U-Boot 适配器分别提供各自的网络和存储能力。](docs/diagrams/architecture-zh-CN.svg)
 

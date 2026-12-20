@@ -19,6 +19,18 @@ Use these boundaries to design and review a feature. The [service matrix](#servi
 
 Keep dependencies pointing toward the operation. An entry point can invoke a typed service directly or through an authenticated transport. A controller must never script an interactive command or parse presentation text. Compose adapters at startup. Avoid a universal platform interface and platform switches inside the operation.
 
+### Platform scope
+
+Start with the task a user needs to complete. A profile may support the whole task, a useful subset or none of it. Record which operations, inputs, limits and permissions apply. Keep the meaning of shared results consistent, including units, freshness and errors. Allow each adapter to use its own scheduling, storage and presentation.
+
+| Example | Common behavior | Intentional differences |
+| --- | --- | --- |
+| DNS | Parse questions and form answers for local records. | Linux can forward queries. Optional UEFI DNS serves recovery records only. Standalone U-Boot uses direct IP access. |
+| Storage diagnostics | Interpret bytes from an authorized read. | UEFI can read supported media. Standalone U-Boot has no block port. Linux has a read adapter, with user-facing integration still pending. |
+| [Maintenance commands](../services/shell/README.md) | Report the requested observation with defined units and failure behavior. | A familiar name such as `ip` can expose a read-only subset. Document supported options. Firmware can omit Linux process inspection entirely. |
+
+Test common cases against the same fixtures, then check each profile's limits and refusal paths. An unsupported option must never silently produce a different operation or a fabricated success. Keep published command, wire and storage contracts stable during refactoring. Review a change in supported behavior separately.
+
 Derive runtime labels and available actions from the active adapter and profile. Distinguish a missing capability, absent media, a read failure and a successfully read but unsupported layout. Carry the same facts through the initial snapshot, subsequent events and localized views. Only a successful observation can establish the layout.
 
 ### Decisions and evidence
