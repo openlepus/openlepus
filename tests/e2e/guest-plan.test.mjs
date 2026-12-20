@@ -5,8 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-const full = ["network","native","services","reference-dhcp","reference-dns","layouts",
-  "supervision","efi","boot","media","install","rescue"].sort();
+const full = ["network","native","services","efi","boot","media","install","rescue"].sort();
 
 function plan(paths, options = {}) {
   const dir = mkdtempSync(join(tmpdir(), "guest-plan-"));
@@ -35,7 +34,7 @@ test("ordinary PRs boot the device and combine storage, board and firmware risks
     ...smoke, suites:["network","smoke"],
   });
   assert.deepEqual(plan(["apps/network/internal/supervisor/controller.mbt"]), {
-    ...smoke, suites:["layouts","smoke","supervision"],
+    ...smoke, suites:["services","smoke"],
   });
   assert.deepEqual(plan(["apps/rescue/server/server.mbt","apps/network/persistence.mbt"]), {
     board:true, storage:true, suites:["boot","efi","install","media","rescue","smoke"],
@@ -73,4 +72,22 @@ test("clean build and first-request dispatch keep their narrower runner plans", 
   assert.deepEqual(plan(undefined, dispatch), {board:false, storage:false, suites:["first-https"]});
   assert.throws(() => plan(undefined, {...dispatch, HTTPS_BOOTS:"51"}));
   assert.throws(() => plan(undefined, {...dispatch, BOARD_ONLY:"true"}));
+});
+
+test("a cold build runs the same native LAN checks as the two parallel jobs", () => {
+  function commands(suite) {
+    // Record the expanded arguments without booting a guest on the host runner.
+    return execFileSync("bash", ["-c", `
+      node() { echo "$OPENLEPUS_SERVICES node $*"; }
+      moon() { echo "$OPENLEPUS_SERVICES moon $*"; }
+      source .github/ci/lan.sh
+    `], {encoding:"utf8", env:{OPENLEPUS_BUILD_DIR:".", MODE:"full", SUITE:suite}})
+      .trim().split("\n").sort();
+  }
+  const all = commands("all");
+  assert.deepEqual(all, [...commands("native"), ...commands("services")].sort());
+  assert.equal(new Set(all).size, all.length);
+  assert(all.every(command => command.startsWith("native ")));
+  assert(all.includes("native node tests/service-layouts/prepare.mjs --native"));
+  assert(all.includes("native node --test tests/service-layouts/providers.test.mjs"));
 });

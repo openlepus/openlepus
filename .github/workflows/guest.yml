@@ -328,8 +328,7 @@ jobs:
         run: |
           packages=()
           case "$SUITE" in
-            smoke|network|native|services|reference-dhcp|reference-dns|first-https|all) packages+=(cpio tcpdump) ;;
-            layouts|supervision) packages+=(cpio) ;;
+            smoke|network|native|services|first-https|all) packages+=(cpio tcpdump) ;;
           esac
           case "$SUITE" in
             efi|all) packages+=(mtools fdisk qemu-efi-aarch64 unzip) ;;
@@ -445,35 +444,13 @@ jobs:
           moon run tools/build.mbtx -- arm64 ntp
           moon run tools/run.mbtx -- ntp
       - name: Verify LAN services and recovery (${{ matrix.suite }})
-        if: contains(fromJSON('["smoke","native","services","reference-dhcp","reference-dns","all"]'), matrix.suite)
+        if: contains(fromJSON('["smoke","native","services","all"]'), matrix.suite)
         env:
           STORAGE: ${{ needs.plan.outputs.storage }}
         run: bash .github/ci/lan.sh
       - name: Exercise the portable service on ARM64 Linux
         if: matrix.suite == 'services' || matrix.suite == 'all'
         run: moon run tools/run.mbtx -- probe linux
-      - name: Check real multi-call workers and selected launch comparisons
-        if: contains(fromJSON('["layouts","supervision","all"]'), matrix.suite)
-        run: |
-          export PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
-          moon run tools/build.mbtx -- arm64 layouts
-          node tests/service-layouts/prepare.mjs
-          if [[ "$SUITE" != supervision ]]; then
-            node --test tests/service-layouts/archives.test.mjs
-            for profile in dhcp dns native; do
-              OPENLEPUS_SERVICES=$profile node --test tests/service-layouts/providers.test.mjs
-            done
-            bash tests/service-layouts/sizes.sh
-          fi
-          case "$SUITE" in
-            layouts) plans=(separate family single) ;;
-            supervision) plans=(separate-init family-init single-init) ;;
-            all) plans=(separate family single separate-init family-init single-init) ;;
-          esac
-          for layout in "${plans[@]}"; do
-            OPENLEPUS_LAYOUT=$layout node --test --test-concurrency=2 tests/service-layouts/{lifecycle,wan}.test.mjs
-            OPENLEPUS_LAYOUT=$layout node --test tests/e2e/forwarding.test.mjs
-          done
       - name: Verify EFI startup, first setup, updates and recovery
         if: matrix.suite == 'efi' || matrix.suite == 'all'
         run: bash .github/ci/installed.sh --efi

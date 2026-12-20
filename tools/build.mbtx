@@ -407,6 +407,7 @@ enum Mode {
   Guest
   Device
   Layouts
+  Observer
   Probe
   MediaProbe
   Ntp
@@ -647,6 +648,7 @@ fn arm64(
         wired
       }
     }
+    Observer => [("init/roles", "roles", "init")]
     Layouts =>
       [
         ("init/roles", "roles", "init"),
@@ -668,7 +670,7 @@ fn arm64(
       "moon -C \{tc.temp}/lib/core bundle --target llvm"
     return (setup & (prepare + bundle)) + cross(tc, cc, out, programs)
   }
-  let (out, extra) : (String, Plan) = if mode is Layouts {
+  let (out, extra) : (String, Plan) = if mode is (Layouts | Observer) {
     let dir = out + "/layouts"
     (dir, setup + test_program(cc, tc, "service-observer", "observer", dir))
   } else if mode is Ntp {
@@ -949,7 +951,7 @@ let usage : String =
   #|  qemu bpi-r3                   Install the pinned BPI-R3 emulator release
   #|  kernel [--lepusfs-disk]
   #|  kernel bpi-r3                 Build the BPI-R3 Image and SD device tree
-  #|  arm64 [guest|device|layouts|probe|media-probe|ntp|lepusfs-disk]
+  #|  arm64 [guest|device|observer|layouts|probe|media-probe|ntp|lepusfs-disk]
   #|  board-check                   Inspect device trees from the kernel sources
 
 ///|
@@ -990,6 +992,7 @@ async fn pipeline(
         ["guest"] => Guest
         ["device"] => Device
         ["layouts"] => Layouts
+        ["observer"] => Observer
         ["probe"] => Probe
         ["media-probe"] => MediaProbe
         ["ntp"] => Ntp
@@ -1273,6 +1276,7 @@ async test "preview preserves sysroot order and target-specific build steps" {
       ],
     ),
     (Layouts, ["Compile observer", "Cross compile", "Strip manager"]),
+    (Observer, ["Compile observer", "Strip init"]),
     (LepusFSDisk, ["Compile init", "Strip init"]),
     (Probe, ["Compile x3", "Strip x3"]),
     (MediaProbe, ["Cross compile", "Strip media-probe-init"]),
@@ -1281,13 +1285,21 @@ async test "preview preserves sysroot order and target-specific build steps" {
     let plan = arm64(mode).preview()
     assert_eq(
       plan.contains("Bundle Core"),
-      mode is (Fixture | Device | Guest | Layouts | MediaProbe),
+      mode is (Fixture | Device | Guest | Layouts | Observer | MediaProbe),
     )
     assert_eq(
       plan.contains("apps/dashboard"),
       mode is (Fixture | Device | Guest),
     )
     assert_eq(plan.contains("Pack initramfs"), mode is Guest)
+    if mode is Observer {
+      for
+        control in [
+          "manager", "network", "net", "single", "dhcp", "dns", "providers",
+        ] {
+        assert_false(plan.contains("Strip " + control))
+      }
+    }
     if mode is Device {
       assert_false(plan.contains("Strip lab"))
       assert_true(plan.contains("Strip device-init"))
