@@ -118,7 +118,7 @@ fn notices(
       sh["Retain standalone notices"] <+
         "cp platform/uboot/NOTICE \{dest}/NOTICE",
       sh["Retain callback ABI license"] <+
-        "cp platform/uboot/rescue_abi.h \{dest}/rescue_abi.h",
+        "cp platform/uboot/standalone_abi.h \{dest}/standalone_abi.h",
     ])
   } else {
     steps.append([

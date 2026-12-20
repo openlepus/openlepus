@@ -1313,15 +1313,15 @@ fn r3_disk(
       guard @hex.encode(@sha256.sum256(stage)) == digest else {
         fail("Unexpected SD firmware at \{offset}")
       }
-      if !uboot || offset != 0x680000L {
+      if hardware || offset != 0x680000L {
         disk.at(offset).write(stage)
       }
     }
-    if uboot {
+    if !hardware {
       let fip = @fs.open(work + "/bpi-r3-sd.fip", mode=ReadOnly)
       defer fip.close()
       guard fip.size() <= 4194304L && fip.read_exactly(4) == b"\x01\x00\x64\xaa" else {
-        fail("Expected the BPI-R3 SD FIP from openlepus/uboot")
+        fail("Expected the BPI-R3 SD FIP from openlepus/openlepus-uboot")
       }
       disk.at(0x680000L).write_reader(fip.at(0L))
     }
@@ -1372,7 +1372,9 @@ fn r3_disk(
         disk.at((mib * MIB).to_int64()).write_reader(source)
       }
       if uboot {
-        recovery.append(["rescueapi", "go 0x60000000 ${rescue_api_addr}"])
+        recovery.append([
+          "standaloneapi", "go 0x60000000 ${standalone_api_addr}",
+        ])
       } else {
         recovery.push(
           "bootefi 0x60000000:0x" +
@@ -1447,6 +1449,7 @@ fn r3_pipeline(
   watchdog~ : Bool = false,
   native_shell~ : Bool = false,
   uboot~ : Bool = false,
+  uboot_release~ : Array[String] = [],
 ) -> (Plan, Array[String]) raise {
   guard !(rescue || uboot) || hardware is None else {
     fail("Rescue SD is an isolated emulator experiment")
@@ -1486,7 +1489,7 @@ fn r3_pipeline(
     paths.push(build + "/rescue.efi")
   }
   if uboot {
-    paths.append([build + "/rescue.bin", build + "/bpi-r3-sd.fip"])
+    paths.push(build + "/rescue.bin")
   }
   let inputs = task("Check BPI-R3 inputs", () => {
     for path in paths {
@@ -1591,10 +1594,30 @@ fn r3_pipeline(
     ),
   )
   let prepare = @sh.par([firmware, ramdisk, @sh.seq(dt), state, layout])
+  let prepare = if !physical {
+    guard uboot_release is [line] &&
+      line.split_once("  ") is Some((digest, url)) &&
+      url.has_prefix(
+        "https://github.com/openlepus/openlepus-uboot/releases/download/",
+      ) &&
+      url.has_suffix("/bpi-r3-sd.fip") else {
+      fail("Unexpected OpenLepus U-Boot release manifest")
+    }
+    let fip = cache + "/openlepus-" + digest.to_owned() + ".fip"
+    let args = [fip, digest.to_owned(), url.to_owned()]
+    let Step(download) = sh["Verify OpenLepus U-Boot release"] <+
+      "moon run tools/build.mbtx -- fetch \{args}"
+    prepare &
+    (
+      download +
+      (sh["Stage OpenLepus SD FIP"] <+ "cp -- \{fip} \{work}/bpi-r3-sd.fip")
+    )
+  } else {
+    prepare
+  }
   let prepare = if uboot {
     prepare &
-    (sh["Stage standalone Rescue and SD FIP"] <+
-      "cp -- \{build}/rescue.bin \{build}/bpi-r3-sd.fip \{work}/")
+    (sh["Stage standalone Rescue"] <+ "cp -- \{build}/rescue.bin \{work}/")
   } else if rescue {
     prepare &
     (sh["Stage SD Rescue EFI"] <+ "cp -- \{build}/rescue.efi \{work}/rescue.efi")
@@ -1761,6 +1784,11 @@ async fn main {
       let watchdog = args is ["bpi-r3", "--watchdog"]
       let rescue = args is ["bpi-r3", "--rescue"]
       let uboot = args is ["bpi-r3", "--uboot-rescue"]
+      let uboot_release = if hardware is None {
+        @fs.read_lines("platform/boards/bpi-r3/openlepus-uboot.sha256")
+      } else {
+        []
+      }
       let serial_rescue = args
         is ["bpi-r3", "--hardware", _, "--serial-rescue" | "--native-shell"]
       let native_shell = args is ["bpi-r3", "--hardware", _, "--native-shell"]
@@ -1775,6 +1803,7 @@ async fn main {
           watchdog~,
           native_shell~,
           uboot~,
+          uboot_release~,
         )
       })
     }
@@ -2125,17 +2154,27 @@ async test "BPI-R3 rebuilds only replace complete disposable output directories"
 }
 
 ///|
+let r3_test_release : Array[String] = [
+  "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  https://github.com/openlepus/openlepus-uboot/releases/download/openlepus-uboot-20261220-r1/bpi-r3-sd.fip",
+]
+
+///|
 async test "BPI-R3 assembly waits for both firmware and private system inputs" {
   let names = [
     "digest  openwrt-25.12.6-mediatek-filogic-bananapi_bpi-r3-sdcard.img.gz",
   ]
-  let (plan, _) = r3_pipeline("build | dir", "stage", names)
+  let (plan, _) = r3_pipeline(
+    "build | dir",
+    "stage",
+    names,
+    uboot_release=r3_test_release,
+  )
   let view = plan.inspect()
   let assemble = view.find("Assemble BPI-R3 virtual SD")[0]
   for
     step in [
       "Verify BPI-R3 firmware", "Wrap device initramfs", "Check SD medium", "Verify SD GPT",
-      "Format BPI-R3 state",
+      "Format BPI-R3 state", "Verify OpenLepus U-Boot release",
     ] {
     assert_true(assemble.requires(view.find(step)[0]))
   }
@@ -2163,7 +2202,13 @@ async test "Rescue SD waits for its EFI payload and cannot replace another image
   let lines = [
     "digest  openwrt-25.12.6-mediatek-filogic-bananapi_bpi-r3-sdcard.img.gz",
   ]
-  let (plan, outputs) = r3_pipeline("build", "stage", lines, rescue=true)
+  let (plan, outputs) = r3_pipeline(
+    "build",
+    "stage",
+    lines,
+    rescue=true,
+    uboot_release=r3_test_release,
+  )
   assert_eq(outputs, ["rescue-disk"])
   let graph = plan.inspect()
   assert_true(
@@ -2218,6 +2263,7 @@ async test "hardware SD assembly is separate and waits for every provisioned add
   assert_eq(outputs, ["hardware-disk"])
   let view = plan.inspect()
   assert_true(view.find("Set lab MAC").is_empty())
+  assert_true(view.find("Verify OpenLepus U-Boot release").is_empty())
   let addresses = view.find("Set provisioned Ethernet MAC")
   assert_eq(addresses.length(), 8)
   let assemble = view.find("Assemble BPI-R3 hardware SD")[0]
@@ -2244,7 +2290,13 @@ async test "watchdog staging cannot replace another SD variant" {
   let lines = [
     "digest  openwrt-25.12.6-mediatek-filogic-bananapi_bpi-r3-sdcard.img.gz",
   ]
-  let (_, outputs) = r3_pipeline("build", "stage", lines, watchdog=true)
+  let (_, outputs) = r3_pipeline(
+    "build",
+    "stage",
+    lines,
+    watchdog=true,
+    uboot_release=r3_test_release,
+  )
   assert_eq(outputs, ["watchdog-disk"])
   let (_, archives) = device_pipeline(
     "build",

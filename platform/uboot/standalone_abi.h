@@ -27,17 +27,17 @@
  * OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE,
  * EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
-#ifndef OPENLEPUS_RESCUE_ABI_H
-#define OPENLEPUS_RESCUE_ABI_H
+#ifndef OPENLEPUS_STANDALONE_ABI_H
+#define OPENLEPUS_STANDALONE_ABI_H
 
 #include <stdint.h>
 
-#define RESCUE_API_MAGIC 0x4f4c5253u
-#define RESCUE_API_VERSION 1
-#define RESCUE_FRAME_MAX 1514
+#define STANDALONE_API_MAGIC 0x4f4c5253u
+#define STANDALONE_API_VERSION 1
+#define STANDALONE_FRAME_MAX 1514
 
 /* The standalone app owns its buffers. No callbacks survive its return. */
-struct rescue_api {
+struct standalone_api {
 	uint32_t magic;
 	uint16_t version;
 	uint16_t size;

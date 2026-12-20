@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "platform.h"
-#include "rescue_abi.h"
+#include "standalone_abi.h"
 #include "moonbit.h"
 #include <stddef.h>
 #include <string.h>
 
-static const struct rescue_api *api;
+static const struct standalone_api *api;
 extern unsigned long rescue_call(uintptr_t callback, uintptr_t arg1, uintptr_t arg2);
 extern char __bss_start[], __bss_end[];
 extern int main(int, char **);
@@ -146,10 +146,10 @@ unsigned long rescue_start(int argc, char **argv) {
   if (argc != 2)
     return 1;
   uintptr_t address = hex_address(argv[1]);
-  if (!address || address % _Alignof(struct rescue_api))
+  if (!address || address % _Alignof(struct standalone_api))
     return 1;
-  const struct rescue_api *table = (void *)address;
-  if (table->magic != RESCUE_API_MAGIC || table->version != RESCUE_API_VERSION ||
+  const struct standalone_api *table = (void *)address;
+  if (table->magic != STANDALONE_API_MAGIC || table->version != STANDALONE_API_VERSION ||
       table->size < sizeof(*table) || !table->net_open || !table->net_tx ||
       !table->net_rx || !table->net_close || !table->now_ms ||
       !table->poll_console || !table->log)

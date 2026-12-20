@@ -28,14 +28,14 @@ The current tree no longer contains the custom U-Boot build, media command, embe
 
 ## Standalone U-Boot Rescue for BPI-R3 QEMU
 
-The opt-in QEMU build links the shared read-only Rescue server, its freestanding MoonBit runtime, HTTP parser and lwIP into an independent ARM64 ELF and flattens it to `rescue.bin`. It emits the dependency notices in `rescue-uboot.licenses`. The local [callback ABI](../platform/uboot/rescue_abi.h) uses BSD-2-Clause. [OpenLepus U-Boot](https://github.com/openlepus/uboot) maintains the firmware adapter and FIP recipe separately. The application invokes that firmware through the versioned callback table at runtime. Its build uses no U-Boot objects or GNU EFI headers.
+The opt-in QEMU build links the shared read-only Rescue server, its freestanding MoonBit runtime, HTTP parser and lwIP into an independent ARM64 ELF and flattens it to `rescue.bin`. It emits the dependency notices in `rescue-uboot.licenses`. The local [callback ABI](../platform/uboot/standalone_abi.h) uses BSD-2-Clause. [OpenLepus U-Boot](https://github.com/openlepus/openlepus-uboot) maintains the firmware adapter and FIP recipe separately. The application invokes that firmware through the versioned callback table at runtime. Its build uses no U-Boot objects or GNU EFI headers.
 
 ## Separately supplied system components
 
 | Component | Actual use and source record | Distribution boundary |
 | --- | --- | --- |
 | ARM64 UEFI firmware | Caller-selected EDK II file for `virt`; Ubuntu CI installs `qemu-efi-aarch64` and uses `AAVMF_CODE.fd` | Separate firmware artifact. Record the exact distributor package/version and retain that distributor's component notices when supplying it. OpenLepus does not rebuild or relicense it. |
-| BPI-R3 boot stages | [Pinned OpenWrt 25.12.6 SD image](../platform/boards/bpi-r3/firmware.sha256); [the builder](../tools/image.mbtx) extracts BL2 and the BL31/U-Boot firmware package | External firmware retains its upstream licensing, including GPL-covered U-Boot. Use the matching OpenWrt source/build records and notices when redistributing these stages. Only standard boot commands and UEFI interfaces connect them to OpenLepus. |
+| BPI-R3 boot stages | The [OpenWrt 25.12.6 SD image](../platform/boards/bpi-r3/firmware.sha256) supplies BL2 and the physical-board FIP. QEMU images use the [OpenLepus U-Boot release FIP](../platform/boards/bpi-r3/openlepus-uboot.sha256). | External firmware retains its upstream licensing, including GPL-covered U-Boot. Use the matching OpenWrt and OpenLepus U-Boot source/build records when redistributing these stages. |
 | Linux and guest system programs | Kernel and package pins remain in the build tools and platform manifests | Separate system artifacts retain their own licenses and distribution obligations. Their presence does not change the license grant of OpenLepus source. Filesystem licensing is outside this remediation. |
 
 Retain the generated `<image>.licenses` directory with the matching EFI application, including when embedding it in a BPI-R3 Rescue card. These application notices do not replace the external firmware or Linux notices and corresponding-source obligations. No public firmware release is performed by this change.

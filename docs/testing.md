@@ -63,7 +63,7 @@ npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
 node --test --test-concurrency=1 tests/e2e/{bpi-r3,bpi-r3-lan}.test.mjs
 ```
 
-The kernel build applies the Linux 6.18.67 BPI-R3 SD overlay to its base tree. The image tool supplies fixed lab MAC addresses for the two GMACs, WAN and LAN0. It verifies the [OpenWrt 25.12.6 SD download](../platform/boards/bpi-r3/firmware.sha256) and copies only BL2 and the BL31/U-Boot firmware package. The 4 GiB sparse card retains the first seven partition descriptors. Its production partition holds the OpenLepus kernel, compressed initramfs and DTB, with an additional 32 MiB ext4 state partition at `mmcblk0p8`. The recovery and installer partitions are empty.
+The kernel build applies the Linux 6.18.67 BPI-R3 SD overlay to its base tree. The image tool supplies fixed lab MAC addresses for the two GMACs, WAN and LAN0. It verifies the [OpenWrt 25.12.6 SD download](../platform/boards/bpi-r3/firmware.sha256) for BL2 and the [OpenLepus U-Boot release](../platform/boards/bpi-r3/openlepus-uboot.sha256) for the FIP. All BPI-R3 QEMU cards share this FIP. The physical SD image uses the OpenWrt FIP. The 4 GiB sparse card retains the first seven partition descriptors. Its production partition holds the OpenLepus kernel, compressed initramfs and DTB, with an additional 32 MiB ext4 state partition at `mmcblk0p8`. The recovery and installer partitions are empty.
 
 The [test driver](../tests/e2e/bpi-r3.mjs) boots a private copy of `bpi-r3/disk/sd.img` with four CPUs and 2 GiB RAM. The card carries two CRC-protected copies of the U-Boot environment in partition 2. Its default menu entry reads the three payloads from SD and runs `booti` automatically. Ordinary card tests only observe serial output. Expected milestones include single-stage watchdog activation, `init: ready pid=1` and `routing ready wan=wan lan=lan0`. The tests use private Unix sockets and loopback HTTPS.
 
@@ -98,11 +98,9 @@ The BPI-R3 CI job runs both controls alongside the usual Linux and hardware-prov
 
 ### Verify standalone U-Boot Rescue in QEMU
 
-Build the SD FIP using [openlepus/uboot](https://github.com/openlepus/uboot) and prepare the ordinary BPI-R3 emulator build above. Use a private build directory for the test card. The standalone application uses the shared read-only MoonBit server and its own lwIP stack. The firmware callback table supplies raw Ethernet frames, time and console access. The emulated LAN is the only connected port.
+Prepare the ordinary BPI-R3 emulator build above and use a private build directory for the test card. The image builder fetches the SD FIP from the pinned [OpenLepus U-Boot release](../platform/boards/bpi-r3/openlepus-uboot.sha256) and verifies its SHA-256 digest. The standalone application uses the shared read-only MoonBit server and its own lwIP stack. The firmware callback table supplies raw Ethernet frames, time and console access. The emulated LAN is the only connected port.
 
 ```sh
-build_dir=$(moon run tools/build.mbtx -- root)
-install -m 600 /path/to/uboot/build/bpi-r3-sd.fip "$build_dir/bpi-r3-sd.fip"
 moon run tools/firmware.mbtx -- rescue --uboot
 moon run tools/image.mbtx -- bpi-r3 --uboot-rescue
 OPENLEPUS_BPI_R3_TARGET=uboot-rescue node --test tests/e2e/bpi-r3.test.mjs
