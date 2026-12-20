@@ -6,7 +6,7 @@ fn native_dhcp() -> Bool {
 ///|
 /// Read capacity from the same atomic publication as the leases. Unknown
 /// records must not be mistaken for an empty, healthy address pool.
-fn pool_summary(line : String) -> @model.PoolOccupancy raise {
+fn pool_summary(fields : Array[StringView]) -> @model.PoolOccupancy raise {
   fn count(s : StringView) -> Int32 raise {
     let n = @string.parse_int(s, radix=10)
     guard n >= 0 && n.to_string() == s.to_owned() else {
@@ -14,7 +14,7 @@ fn pool_summary(line : String) -> @model.PoolOccupancy raise {
     }
     n
   }
-  guard line.split(" ").to_array() is ["#pool", a, b, c, d, e, f] else {
+  guard fields is ["#pool", a, b, c, d, e, f] else {
     fail("invalid DHCP summary")
   }
   let result : @model.PoolOccupancy = {

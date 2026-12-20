@@ -90,6 +90,52 @@ test "management admission includes old addresses and quarantines through the fi
 }
 
 ///|
+test "admission checks native columns before ignoring blank reference rows" {
+  let plan = @model.Settings::initial()
+  let pool = "#pool 0 1 0 0 3 4"
+  let current = "1 02:00:00:00:00:ab 10.42.0.1 peer * * 600"
+  let malformed = " ".repeat(6)
+  for blank in ["", " ", "\t", " ".repeat(5), " ".repeat(7)] {
+    assert_false(conflicts(plan, [pool, blank], 600UL, 99UL))
+  }
+  assert_true(conflicts(plan, [pool, current, malformed], 600UL, 99UL))
+  for rows in [[pool, malformed], [pool, malformed, current]] {
+    try conflicts(plan, rows, 600UL, 99UL) catch {
+      _ => ()
+    } noraise {
+      _ => fail("ignored a seven-column record without an owner")
+    }
+  }
+}
+
+///|
+test "display collapses a repeated lease but admission protects each native grant" {
+  let plan = @model.Settings::initial()
+  let current = "1 02:00:00:00:00:AB 10.42.0.1 current * * 600"
+  let old = "1 02:00:00:00:00:ab 10.42.0.1 old 0102 70656572 500"
+  let lines = [current, old]
+  let rows = parse_leases(lines).0
+  assert_eq(rows.length(), 1)
+  assert_eq(rows[0].lease.name, "old")
+  assert_eq(rows[0].at(600UL, 99UL).lifetime(Some(99UL)), Expired)
+  assert_true(conflicts(plan, lines, 600UL, 99UL))
+  assert_false(conflicts(plan, lines, 601UL, 0UL))
+  // Distinguish an observed conflict from unavailable storage.
+  assert_true(conflicts(plan, ["#pool 0", current], 600UL, 99UL))
+  try conflicts(plan, ["#pool 0", old], 600UL, 99UL) catch {
+    _ => ()
+  } noraise {
+    _ => fail("ignored invalid pool metadata without an active conflict")
+  }
+  // Reference files have no boot deadline. The last row for the same
+  // owner and address determines the lifetime, including legacy rows.
+  let active = "101 02:00:00:00:00:AB 10.42.0.1 active *"
+  let expired = "100  02:00:00:00:00:ab 10.42.0.1 *"
+  assert_false(conflicts(plan, [active, expired], 1UL, 100UL))
+  assert_true(conflicts(plan, [expired, active], 1UL, 100UL))
+}
+
+///|
 async test "absent hardware and failed inventory do not fabricate an editor" {
   let root = @fs.tmpdir(prefix="radio-evidence")
   defer @fs.remove(root, recursive=true)
