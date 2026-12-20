@@ -128,23 +128,3 @@ async fn interact(
     }
   })
 }
-
-///|
-/// Invocation selects functionality and never authenticates the caller.
-pub fn requested(args : Array[String], get : (String) -> String?) -> Bool {
-  guard get("OPENLEPUS_WAN_CLIENT_ID") is None &&
-    get("OPENLEPUS_WAN_INTERFACE") is None else {
-    return false
-  }
-  match args {
-    ["/sbin/lepus" | "lepus", "shell"] => true
-    [program, ..] => {
-      let name = program
-        .rev_split_once("/")
-        .map(pair => pair.1.to_owned())
-        .unwrap_or(program)
-      name == "lsh" || name == "-lsh"
-    }
-    _ => false
-  }
-}

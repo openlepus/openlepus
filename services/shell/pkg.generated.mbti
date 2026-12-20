@@ -8,8 +8,6 @@ pub fn configure_catalog(() -> Array[String], async (String, Array[String]) -> I
 
 pub async fn native_login() -> Unit
 
-pub fn requested(Array[String], (String) -> String?) -> Bool
-
 // Errors
 
 // Types and methods
