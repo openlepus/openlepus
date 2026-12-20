@@ -11,6 +11,7 @@ priv enum InputAction {
 ///|
 /// ASCII command grammar, bounded line and per-session history.
 priv struct Editor {
+  names : Array[String]
   mut line : String
   mut cursor : Int32
   history : Array[String]
@@ -21,8 +22,9 @@ priv struct Editor {
 }
 
 ///|
-fn Editor::new() -> Editor {
+fn Editor::new(names~ : Array[String] = []) -> Editor {
   {
+    names,
     line: "",
     cursor: 0,
     history: [],
@@ -124,8 +126,7 @@ fn Editor::input(self : Editor, byte : Byte) -> InputAction {
       Submit(line)
     }
     b'\t' => {
-      let choices = @commands.names()
-      choices.push("exit")
+      let choices = [..self.names, "exit"]
       let choices = choices.filter(name => name.has_prefix(self.line))
       if choices is [choice] {
         self.replace(choice + " ")

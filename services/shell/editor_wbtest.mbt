@@ -28,19 +28,20 @@ test "bounded editing preserves cursor, history and cancellation" {
 
 ///|
 test "completion and history remain session-local" {
-  let e = Editor::new()
+  let names = @commands.names()
+  let e = Editor::new(names~)
   for byte in b"upt\t" {
     e.input(byte) |> ignore
   }
   assert_eq(e.line, "uptime ")
   assert_true(e.input(b'\n') is Submit("uptime"))
   assert_eq(Editor::new().history.length(), 0)
-  let socket = Editor::new()
+  let socket = Editor::new(names~)
   for byte in b"ss\t" {
     socket.input(byte) |> ignore
   }
   assert_eq(socket.line, "ss ")
-  let dns = Editor::new()
+  let dns = Editor::new(names~)
   for byte in b"nsl\t" {
     dns.input(byte) |> ignore
   }
@@ -54,6 +55,18 @@ test "completion and history remain session-local" {
   assert_true(requested(["/sbin/lepus", "shell"], _ => None))
   assert_true(!requested(["/sbin/lepus"], _ => None))
   assert_true(!requested(["lepus", "shell"], _ => Some("callback")))
+}
+
+///|
+test "completion uses only the selected profile's commands" {
+  let development = Editor::new(names=["devonly"])
+  let maintenance = Editor::new(names=["maintonly"])
+  for byte in b"dev\t" {
+    development.input(byte) |> ignore
+    maintenance.input(byte) |> ignore
+  }
+  assert_eq(development.line, "devonly ")
+  assert_eq(maintenance.line, "dev")
 }
 
 ///|

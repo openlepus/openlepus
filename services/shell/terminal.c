@@ -1,5 +1,6 @@
 #include <errno.h>
 #include <fcntl.h>
+#include <string.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <termios.h>
@@ -8,12 +9,32 @@
 static struct termios saved;
 static int active;
 
+// Select only a supported kernel console. The last active console is the
+// one used by /dev/console; never interpret a kernel string as a pathname.
+static const char *console_device(void) {
+  int fd = open("/sys/class/tty/console/active", O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return NULL;
+  char names[128];
+  ssize_t n = read(fd, names, sizeof(names) - 1);
+  close(fd);
+  if (n <= 0 || n == (ssize_t)sizeof(names) - 1) return NULL;
+  names[n] = '\0';
+  while (n > 0 && (names[n - 1] == '\n' || names[n - 1] == ' ')) names[--n] = '\0';
+  char *last = strrchr(names, ' ');
+  last = last ? last + 1 : names;
+  if (strcmp(last, "ttyS0") == 0) return "/dev/ttyS0";
+  if (strcmp(last, "ttyAMA0") == 0) return "/dev/ttyAMA0";
+  return NULL;
+}
+
 // Only PID 1 may start the maintenance console. Open a fresh controlling TTY
 // for this process; the console is optional and failures do not stop PID 1.
 int openlepus_shell_console(void) {
   if (geteuid() != 0 || getppid() != 1) return EPERM;
+  const char *device = console_device();
+  if (!device) return ENOTTY;
   if (setsid() < 0) return errno;
-  int fd = open("/dev/ttyS0", O_RDWR | O_NOCTTY | O_CLOEXEC);
+  int fd = open(device, O_RDWR | O_NOCTTY | O_CLOEXEC | O_NOFOLLOW);
   if (fd < 0) return errno;
   struct stat st;
   if (fstat(fd, &st)) {

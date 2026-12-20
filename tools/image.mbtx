@@ -486,7 +486,11 @@ fn board_manifest(
   manifest : String,
   generated : String,
   native~ : Bool,
+  development~ : Bool = false,
 ) -> String raise {
+  guard !development || native else {
+    fail("Development commands require a shell profile")
+  }
   let original = "file /sbin/lepus ${OPENLEPUS_BUILD_DIR}/aarch64/lepus 0755 0 0\n"
   guard manifest.split(original).to_array().length() == 2 else {
     fail("Native shell requires exactly one shared board executable")
@@ -501,7 +505,11 @@ fn board_manifest(
   let record = if native {
     generated.replace(
       old="${OPENLEPUS_BUILD_DIR}/aarch64/lepus ",
-      new="${OPENLEPUS_BUILD_DIR}/aarch64/lepus-maintenance ",
+      new=if development {
+        "${OPENLEPUS_BUILD_DIR}/aarch64/lepus-development "
+      } else {
+        "${OPENLEPUS_BUILD_DIR}/aarch64/lepus-maintenance "
+      },
     )
   } else {
     generated
@@ -517,7 +525,11 @@ async fn listing(
   extra~ : String = "",
   serial_rescue~ : Bool = false,
   native_shell~ : Bool = false,
+  development~ : Bool = false,
 ) -> Unit {
+  guard !(native_shell && development) else {
+    fail("Ambiguous command profile")
+  }
   let list = StringBuilder()
   list.write_string(@fs.read_text(first))
   for name in files {
@@ -539,7 +551,9 @@ async fn listing(
             "--deny-warn",
             "--",
             "archive",
-            if native_shell {
+            if development {
+              "development"
+            } else if native_shell {
               "maintenance"
             } else {
               "production"
@@ -549,7 +563,12 @@ async fn listing(
           ],
           stdout=Collect,
         ).stdout_text()
-        board_manifest(manifest, generated, native=native_shell)
+        board_manifest(
+          manifest,
+          generated,
+          native=native_shell || development,
+          development~,
+        )
       } else {
         manifest
       },
@@ -568,6 +587,15 @@ test "native image rejects an invalid generated executable record" {
   assert_eq(
     board_manifest(original, linked, native=true),
     linked.replace(old="/aarch64/lepus ", new="/aarch64/lepus-maintenance "),
+  )
+  assert_eq(
+    board_manifest(original, linked, native=true, development=true),
+    linked.replace(old="/aarch64/lepus ", new="/aarch64/lepus-development "),
+  )
+  ignore(
+    @test.expect_error(() => {
+      board_manifest(original, linked, native=false, development=true)
+    }),
   )
   let missing = try {
     ignore(board_manifest("", linked, native=true))
@@ -901,9 +929,15 @@ fn update_files(
   version : String,
   kernel : String,
   direct : Bool,
-  lab_reference : Bool,
+  native_shell~ : Bool = false,
+  development~ : Bool = false,
+  lab_reference~ : Bool = false,
 ) -> async () -> Unit {
   () => {
+    guard !(native_shell && development) &&
+      !(lab_reference && (native_shell || development)) else {
+      fail("Ambiguous command profile")
+    }
     let input = @fs.open(kernel, mode=ReadOnly)
     defer input.close()
     guard input.read_exactly(2) == b"MZ" else {
@@ -918,8 +952,7 @@ fn update_files(
       #|file /usr/lib/libcrypto.so.3 ${LAB_ROOT}/lab/usr/lib/libcrypto.so.3 0755 0 0
       #|file /usr/lib/libssl.so.3 ${LAB_ROOT}/lab/usr/lib/libssl.so.3 0755 0 0
     if lab_reference {
-      // An explicitly named, disposable comparison fixture retains the
-      // simulated radios and reference providers. Never use it as a device.
+      // A disposable comparison fixture is never a device image.
       listing(
         work + "/list",
         build + "/pages/initramfs.list",
@@ -929,11 +962,22 @@ fn update_files(
       )
     } else {
       let verifier = if direct { "" } else { efi_verifier }
+      let maintenance = if native_shell || development {
+        @fs.write_text(work + "/maintenance-securetty", "ttyS0\n")
+        (
+          #|file /etc/securetty ${WORK_DIR}/maintenance-securetty 0644 0 0
+          #|file /etc/lepus-native-shell platform/linux/native-shell 0444 0 0
+        )
+      } else {
+        ""
+      }
       listing(
         work + "/list",
         build + "/pages/board.list",
         ["network", "admin", "installed"],
-        extra=release + verifier + "\n",
+        extra=release + verifier + "\n" + maintenance + "\n",
+        native_shell~,
+        development~,
       )
     }
   }
@@ -947,6 +991,8 @@ fn update_pipeline(
   key : String,
   direct : Bool,
   pad~ : Bool = false,
+  native_shell~ : Bool = false,
+  development~ : Bool = false,
   lab_reference~ : Bool = false,
   signing? : Plan,
 ) -> Plan raise {
@@ -956,7 +1002,16 @@ fn update_pipeline(
   let steps = [
     task(
       "Prepare system update",
-      update_files(build, work, version, kernel, direct, lab_reference),
+      update_files(
+        build,
+        work,
+        version,
+        kernel,
+        direct,
+        native_shell~,
+        development~,
+        lab_reference~,
+      ),
     ),
     archive(build, work, work + "/list", cpio, lab=build),
     sh["Compress router archive"] <+ "gzip -n -1 -- \{cpio}",
@@ -987,11 +1042,11 @@ fn partitions(build : String, work : String, direct : Bool) -> Plan raise {
   let esp = sh.at(work)
   @sh.seq([
     sh["Build EFI loader"] <+ "moon run tools/firmware.mbtx -- loader",
+    sh["Stage EFI loader"] <+
+      "cp -- \{build}/efi/BOOTAA64.EFI \{work}/BOOTAA64.EFI",
     esp["Allocate ESP"] <+ "truncate -s 16M esp",
     esp["Format ESP"] <+ "mformat -i esp ::",
     esp["Prepare boot directory"] <+ "mmd -i esp ::EFI ::EFI/BOOT",
-    sh["Stage EFI loader"] <+
-      "cp -- \{build}/efi/BOOTAA64.EFI \{work}/BOOTAA64.EFI",
     esp["Copy EFI loader"] <+ "mcopy -i esp BOOTAA64.EFI ::EFI/BOOT/",
   ])
 }
@@ -1046,8 +1101,14 @@ fn factory_pipeline(
   work : String,
   direct : Bool,
   create_key : Bool,
+  native_shell~ : Bool = false,
+  development~ : Bool = false,
   lab_reference~ : Bool = false,
 ) -> (Plan, Array[String]) raise {
+  guard !(native_shell && development) &&
+    !(lab_reference && (native_shell || development)) else {
+    fail("Ambiguous command profile")
+  }
   let disk = work + "/factory.img"
   let (model, size, first, sectors) = if direct {
     ("Direct EFI", "145M", "83", 196608)
@@ -1095,7 +1156,17 @@ fn factory_pipeline(
       #|file /etc/device-id ${WORK_DIR}/admin/device-id 0444 0 0
       #|file /etc/calibration ${WORK_DIR}/calibration 0444 0 0
       #|file /etc/update.pub ${WORK_DIR}/update.pub 0444 0 0
-    listing(list, "platform/linux/device.list", [], extra=extra + "\n")
+    let maintenance = if native_shell || development {
+      "file /etc/lepus-serial-credential ${WORK_DIR}/serial-credential 0600 0 0\n"
+    } else {
+      ""
+    }
+    listing(
+      list,
+      "platform/linux/device.list",
+      [],
+      extra=extra + "\n" + maintenance,
+    )
   })
   let check = task("Check provisioning size", () => {
     guard @fs.file_size(device) <= 65536 else {
@@ -1106,7 +1177,15 @@ fn factory_pipeline(
       resize.run() |> ignore
     }
   })
-  let seed = @sh.par([admin, files, signing + public_key]) +
+  let identity = if native_shell || development {
+    admin +
+    task("Create maintenance credential", () => {
+      serial_identity(work, work + "/admin", native_shell=true)
+    })
+  } else {
+    admin
+  }
+  let seed = @sh.par([identity, files, signing + public_key]) +
     archive(build, work, list, device) +
     check
   let system = update_pipeline(
@@ -1115,6 +1194,8 @@ fn factory_pipeline(
     "factory",
     key,
     direct,
+    native_shell~,
+    development~,
     lab_reference~,
     signing~,
   )
@@ -1677,9 +1758,48 @@ fn r3_hardware_macs(lines : Array[String]) -> Array[String] raise {
 let usage : String =
   #|Usage: moon run tools/image.mbtx -- [--preview|--mermaid|--dot] [--jobs N] COMMAND
   #|  lab | device [--hardware [--serial-rescue|--native-shell]|--watchdog] | bpi-r3 [--hardware MAC_FILE [--serial-rescue|--native-shell]|--rescue|--uboot-rescue|--watchdog]
-  #|  factory --direct|--efi [--lab-reference] | update VERSION --direct|--efi [--lab-reference] [--pad-test]
+  #|  factory --direct|--efi [--native-shell|--development-shell|--lab-reference]
+  #|  update VERSION --direct|--efi [--pad-test|--maintenance-installation [--native-shell]|--development-installation [--development-shell]|--lab-reference [--pad-test]]
   #|  identity PATH "Direct EFI"|EFI|Lab|Wired | provision SOURCE OUTPUT
   #|  sign KERNEL ARCHIVE VERSION OUTPUT WORK --direct|--efi
+
+///|
+fn installed_output(
+  direct : Bool,
+  maintenance : Bool,
+  development~ : Bool = false,
+) -> String raise {
+  guard !(maintenance && development) else {
+    fail("Ambiguous installation profile")
+  }
+  (if direct { "/direct" } else { "/efi" }) +
+  (if development {
+    "-development"
+  } else if maintenance {
+    "-maintenance"
+  } else {
+    ""
+  })
+}
+
+///|
+test "installed maintenance factory and update outputs are isolated" {
+  assert_eq(installed_output(true, false), "/direct")
+  assert_eq(installed_output(true, true), "/direct-maintenance")
+  assert_eq(installed_output(false, false), "/efi")
+  assert_eq(installed_output(false, true), "/efi-maintenance")
+  assert_eq(
+    installed_output(true, false, development=true),
+    "/direct-development",
+  )
+  assert_eq(
+    installed_output(false, false, development=true),
+    "/efi-development",
+  )
+  ignore(
+    @test.expect_error(() => installed_output(true, true, development=true)),
+  )
+}
 
 ///|
 async fn main {
@@ -1847,29 +1967,56 @@ async fn main {
         staged(mode, build, work => lab_pipeline(build, work, lines))
       }
     }
-    ["factory", format, .. options] if options is ([] | ["--lab-reference"]) => {
+    ["factory", format, .. rest] if rest
+      is ([]
+      | ["--native-shell"]
+      | ["--development-shell"]
+      | ["--lab-reference"]) => {
       let direct = validate("factory", format, false)
-      let lab_reference = !options.is_empty()
-      let dst = (if direct { "/direct" } else { "/efi" }) +
+      let native_shell = rest is ["--native-shell"]
+      let development = rest is ["--development-shell"]
+      let lab_reference = rest is ["--lab-reference"]
+      let dst = installed_output(direct, native_shell, development~) +
         (if lab_reference { "-lab-reference" } else { "" })
       let build = root(Some(dst))
       let out = build + dst
       let create_key = mode is Inspect(_) || !@fs.exists(out + "/signing.pem")
       staged(mode, out, work => {
-        factory_pipeline(build, out, work, direct, create_key, lab_reference~)
+        factory_pipeline(
+          build,
+          out,
+          work,
+          direct,
+          create_key,
+          native_shell~,
+          development~,
+          lab_reference~,
+        )
       })
     }
     ["update", version, format, .. rest] if rest
       is ([]
       | ["--pad-test"]
+      | ["--maintenance-installation"]
+      | ["--maintenance-installation", "--native-shell"]
+      | ["--development-installation"]
+      | ["--development-installation", "--development-shell"]
       | ["--lab-reference"]
       | ["--lab-reference", "--pad-test"]) => {
       let pad = rest.contains("--pad-test")
       let lab_reference = rest.contains("--lab-reference")
+      let maintenance_installation = rest.contains("--maintenance-installation")
+      let native_shell = rest.contains("--native-shell")
+      let development_installation = rest.contains("--development-installation")
+      let development = rest.contains("--development-shell")
       let direct = validate(version, format, pad)
       let build = root(None)
       let out = build +
-        (if direct { "/direct" } else { "/efi" }) +
+        installed_output(
+          direct,
+          maintenance_installation,
+          development=development_installation,
+        ) +
         (if lab_reference { "-lab-reference" } else { "" })
       staged(mode, out, work => {
         let pipeline = update_pipeline(
@@ -1879,6 +2026,8 @@ async fn main {
           out + "/signing.pem",
           direct,
           pad~,
+          native_shell~,
+          development~,
           lab_reference~,
         )
         (pipeline, bundles(version, direct))
@@ -2085,6 +2234,44 @@ async test "factory assembly joins private provisioning and the shared signed up
     assert_false(view.to_mermaid().contains(dir))
   }
   assert_true(@fs.readdir(dir, include_hidden=true).is_empty())
+}
+
+///|
+async test "installed maintenance credential is generated before provisioning" {
+  let root = @fs.tmpdir(prefix="openlepus installed profile ")
+  defer @fs.remove(root, recursive=true)
+  for
+    (native_shell, development) in [
+      (false, false),
+      (true, false),
+      (false, true),
+    ] {
+    let (factory, _) = factory_pipeline(
+      root,
+      root,
+      root,
+      true,
+      true,
+      native_shell~,
+      development~,
+    )
+    let view = factory.inspect()
+    assert_eq(
+      view.find("Create maintenance credential").length(),
+      if native_shell || development {
+        1
+      } else {
+        0
+      },
+    )
+    if native_shell || development {
+      assert_true(
+        view.find("Pack device")[0].requires(
+          view.find("Create maintenance credential")[0],
+        ),
+      )
+    }
+  }
 }
 
 ///|

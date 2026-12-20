@@ -29,9 +29,14 @@ export const servicesProfile = process.env.OPENLEPUS_SERVICES || "combined";
 assert(["combined", "split"].includes(servicesProfile) || Object.hasOwn(providers, servicesProfile));
 export const nativeDhcp = providers[servicesProfile]?.workers.includes("dhcp") ?? false;
 assert(!firmware || servicesProfile === "combined", "Installed firmware uses its built-in profile");
-const imageName = (direct ? "direct" : "efi") + (process.env.OPENLEPUS_LAB_REFERENCE === "1" ? "-lab-reference" : "");
-export const images = buildPath(imageName);
-export const adminIdentity = firmware ? imageName + "/admin" : "admin";
+const maintenanceInstallation = process.env.OPENLEPUS_INSTALLED_MAINTENANCE === "1";
+const developmentInstallation = process.env.OPENLEPUS_INSTALLED_DEVELOPMENT === "1";
+const labReference = process.env.OPENLEPUS_LAB_REFERENCE === "1";
+assert(Number(maintenanceInstallation) + Number(developmentInstallation) + Number(labReference) <= 1);
+const installation = (direct ? "direct" : "efi") +
+  (labReference ? "-lab-reference" : maintenanceInstallation ? "-maintenance" : developmentInstallation ? "-development" : "");
+export const images = buildPath(installation);
+export const adminIdentity = firmware ? installation + "/admin" : "admin";
 export const browserInstall = direct && process.env.OPENLEPUS_BROWSER_INSTALL;
 const quick = !firmware && process.env.OPENLEPUS_TEST_MODE === "quick";
 
@@ -72,7 +77,7 @@ function traceProxy(dir, args) {
   args[index] = image;
 }
 
-export function boot(t, dir, role, links, port, {rescuePort, failWriteSector, radios, startup, cpus = routerCpus, forwarding, onLine, wired, uplink, probePeer, rescueMode, dnsProbe, dhcpCounts, profile = servicesProfile, reuseState = false, scope, linkControl = false} = {}) {
+export function boot(t, dir, role, links, port, {rescuePort, failWriteSector, radios, startup, cpus = routerCpus, forwarding, onLine, onSerialData, wired, uplink, probePeer, rescueMode, dnsProbe, dhcpCounts, profile = servicesProfile, reuseState = false, scope, linkControl = false} = {}) {
   assert(["combined", "split"].includes(profile) || Object.hasOwn(providers, profile));
   const onboard = role === "router" && firmware;
   assert(!onboard || profile === "combined");
@@ -230,6 +235,7 @@ export function boot(t, dir, role, links, port, {rescuePort, failWriteSector, ra
   const trace = proxyExpected || packets ? httpsTrace({proxyExpected}) : undefined;
   if (role === "router") forwarding?.begin("cold", started);
   const vm = spawn("qemu-system-aarch64", args, { stdio: ["pipe", "pipe", "inherit"] });
+  if (onSerialData) vm.stdout.on("data", onSerialData);
   const closed = once(vm, "close");
   const stopping = new AbortController();
   async function stop() {

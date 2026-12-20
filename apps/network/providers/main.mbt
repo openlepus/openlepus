@@ -4,6 +4,12 @@
 async fn main {
   if command_invocation(@env.args(), @env.get_env_var)
     is Some((selector, arguments)) {
+    if selector is ("lsh" | "-lsh") &&
+      !@shell.configure_catalog(@shell_commands.names, (name, args) => {
+        @shell_commands.dispatch(name, args, (_, _) => false)
+      }) {
+      @env.exit(64)
+    }
     // Service handlers still perform complete role admission before I/O.
     if @maintenance.dispatch(selector, arguments, (name, args) => {
         @provider_runtime.service_candidate(

@@ -135,6 +135,8 @@ test("build plans preserve paths and stop at a corrupt EFI cache entry", t => {
     assert(!dot.stdout.includes("openlepus build"));
   }
   assert.notEqual(run("image", "--preview", "factory", "--direct", "--lab-reference", "--lab-reference").status, 0);
+  assert.notEqual(run("image", "--preview", "factory", "--direct", "--native-shell", "--lab-reference").status, 0);
+  assert.notEqual(run("image", "--preview", "update", "test-2", "--direct", "--maintenance-installation", "--lab-reference").status, 0);
   assert.notEqual(run("image", "--preview", "device", "--watchdog", "--hardware").status, 0);
   assert.notEqual(run("image", "--preview", "bpi-r3", "--watchdog", "--hardware", "macs").status, 0);
   const missingImage = run("lepusfs", "pack", "tests/lepusfs");

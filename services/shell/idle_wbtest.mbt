@@ -71,3 +71,45 @@ async test "session rejects operators through the same output adapter" {
     output.contains("Shell operators and quoting are not supported\n"),
   )
 }
+
+///|
+async test "interactive dispatch uses the selected profile catalog" {
+  for enabled in [false, true] {
+    let complete : @async.Queue[Unit] = @async.Queue(kind=Blocking(1))
+    let output : Array[String] = []
+    let mut reads = 0
+    let mut calls = 0
+    interact(
+      names=if enabled { ["devonly"] } else { [] },
+      dispatch=(name, _) => {
+        calls += 1
+        if enabled && name == "devonly" {
+          Some(0)
+        } else {
+          None
+        }
+      },
+      read=() => {
+        reads += 1
+        if reads == 1 {
+          Some(b"devonly\n")
+        } else {
+          complete.get()
+          None
+        }
+      },
+      output=text => {
+        output.push(text)
+        if calls > 0 && text.has_prefix("\r") {
+          complete.put(())
+        }
+      },
+      idle_ms=1000,
+    )
+    assert_eq(calls, 1)
+    assert_eq(
+      output.contains("Unsupported command or invalid arguments\n"),
+      !enabled,
+    )
+  }
+}

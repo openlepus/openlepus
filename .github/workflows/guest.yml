@@ -105,7 +105,7 @@ jobs:
                  platform/efi/loader platform/linux/*.list tools/{build,driver,firmware,image,run}.mbtx \
                  apps/init apps/network apps/daemons apps/manager/internal/{dashboard,pages}/update.mbt \
                  apps/dashboard/{update.mbt,transfer} libs/model/rescue services/{control,firmware,linux,router} \
-                 tests/e2e/{artifacts,loopback,router-lab,https-trace,trace-steps,setup-card,setup.test,firmware-disk,firmware.test,fallback.test,recovery}.mjs \
+                 tests/e2e/{artifacts,loopback,router-lab,https-trace,trace-steps,setup-card,setup.test,installed-maintenance.test,firmware-disk,firmware.test,fallback.test,recovery}.mjs \
                  .github/actions/setup-moonbit .github/workflows/guest.yml; }; then
             extended_efi=true
           fi
@@ -150,6 +150,7 @@ jobs:
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/board-init
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/lepus
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/lepus-maintenance
+            ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/lepus-development
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/guest
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/lab
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/dhcpclient-fixture
@@ -545,6 +546,18 @@ jobs:
           else
             node --test tests/e2e/firmware.test.mjs
           fi
+      - name: Verify installed EFI maintenance and development profiles
+        if: matrix.suite == 'efi' || matrix.suite == 'all' || (matrix.suite == 'network' && github.event_name == 'push')
+        run: |
+          export OPENLEPUS_EFI=/usr/share/AAVMF/AAVMF_CODE.fd PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
+          moon run tools/image.mbtx -- factory --efi --native-shell
+          moon run tools/image.mbtx -- update test-2 --efi --maintenance-installation
+          moon run tools/image.mbtx -- update test-3 --efi --maintenance-installation --native-shell
+          OPENLEPUS_INSTALLED_MAINTENANCE=1 node --test tests/e2e/installed-maintenance.test.mjs
+          moon run tools/image.mbtx -- factory --efi --development-shell
+          moon run tools/image.mbtx -- update test-2 --efi --development-installation
+          moon run tools/image.mbtx -- update test-3 --efi --development-installation --development-shell
+          OPENLEPUS_INSTALLED_DEVELOPMENT=1 node --test tests/e2e/installed-maintenance.test.mjs
       - name: Prepare private factory media
         if: matrix.suite == 'boot' || matrix.suite == 'media' || matrix.suite == 'install' || matrix.suite == 'all'
         run: |
@@ -559,6 +572,18 @@ jobs:
           OPENLEPUS_ROUTER_CPUS=2 node --test tests/e2e/forwarding.test.mjs
           node --test tests/e2e/rescue.test.mjs
           OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 node --test --test-concurrency=2 tests/e2e/{firmware,fallback}.test.mjs
+      - name: Verify installed direct EFI maintenance and development profiles
+        if: matrix.suite == 'boot' || matrix.suite == 'all'
+        run: |
+          export OPENLEPUS_EFI=/usr/share/AAVMF/AAVMF_CODE.fd OPENLEPUS_DIRECT_EFI="$OPENLEPUS_BUILD_DIR/direct.efi" PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
+          moon run tools/image.mbtx -- factory --direct --native-shell
+          moon run tools/image.mbtx -- update test-2 --direct --maintenance-installation
+          moon run tools/image.mbtx -- update test-3 --direct --maintenance-installation --native-shell
+          OPENLEPUS_INSTALLED_MAINTENANCE=1 node --test tests/e2e/installed-maintenance.test.mjs
+          moon run tools/image.mbtx -- factory --direct --development-shell
+          moon run tools/image.mbtx -- update test-2 --direct --development-installation
+          moon run tools/image.mbtx -- update test-3 --direct --development-installation --development-shell
+          OPENLEPUS_INSTALLED_DEVELOPMENT=1 node --test tests/e2e/installed-maintenance.test.mjs
       - name: Preserve simulated-radio firmware regression coverage
         if: matrix.suite == 'boot' || matrix.suite == 'all'
         run: |

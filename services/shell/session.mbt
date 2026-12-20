@@ -30,11 +30,13 @@ async fn read_with_idle_timeout(
 
 ///|
 async fn interact(
+  names~ : Array[String] = [],
+  dispatch~ : async (String, Array[String]) -> Int32? = (_, _) => None,
   read~ : async () -> Bytes? = () => @stdio.stdin.read(),
   output~ : async (String) -> Unit = write,
   idle_ms~ : Int32 = 900000,
 ) -> Unit {
-  let editor = Editor::new()
+  let editor = Editor::new(names~)
   output("OpenLepus maintenance shell\n")
   output("lepus> ")
   @async.with_task_group(group => {
@@ -104,7 +106,7 @@ async fn interact(
             busy = true
             current = Some(
               group.spawn(() => {
-                let result = @commands.dispatch(name, arguments, (_, _) => false) catch {
+                let result = dispatch(name, arguments) catch {
                   _ if @async.is_being_cancelled() => Some(0)
                   _ => {
                     output("Diagnostic unavailable\n")
