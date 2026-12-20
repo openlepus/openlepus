@@ -136,25 +136,6 @@ test "installed virt port identity survives enumeration order and fails closed" 
 }
 
 ///|
-test "controller boot context must match the trusted layout" {
-  for layout in [None, Some(@roles.Layout::Board), Some(Single)] {
-    assert_eq(controller_boot_context(layout, None, None, None), Some(Direct))
-    assert_eq(controller_boot_context(layout, Some("A"), None, Some("0")), None)
-  }
-  let installed = Some(@roles.Layout::Installed)
-  assert_eq(controller_boot_context(installed, None, None, None), None)
-  assert_eq(
-    controller_boot_context(installed, Some("B"), Some("uboot"), Some("1")),
-    Some(Installed(UBoot, B, true)),
-  )
-  assert_eq(
-    controller_boot_context(installed, Some("R"), None, Some("0")),
-    Some(EfiRecovery),
-  )
-  assert_eq(controller_boot_context(installed, Some("A"), None, None), None)
-}
-
-///|
 test "recovery reuses matching state and data mounts and refuses conflicts" {
   let table =
     #|rootfs / rootfs rw 0 0

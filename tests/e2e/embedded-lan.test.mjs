@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import test from "node:test";
 import { buildPath } from "./artifacts.mjs";
-import { auditBusybox } from "./image-busybox-audit.mjs";
+import { checkDevicePrograms } from "./device-archive.mjs";
 import { client, openDhcp } from "./dhcp-client.mjs";
 import { upstreamDhcp } from "./dhcp-upstream.mjs";
 import { leaseLookups } from "./dns-wire.mjs";
@@ -16,28 +15,9 @@ test("the standalone wired device serves DHCP, local names and HTTPS", {timeout:
   const image = buildPath("device/boot.cpio");
   assert.equal((await stat(image)).mode & 0o777, 0o600);
   const input = await readFile(image);
-  const files = execFileSync("cpio", ["-it", "--quiet"], {input, encoding:"utf8"}).trim().split("\n");
-  assert.equal(new Set(files).size, files.length, "duplicate path in device image");
-  assert.deepEqual(auditBusybox(input), [], "standalone device BusyBox inventory");
-  const links = ["sbin/lepus", "sbin/network", "sbin/manager", "sbin/httpd", "sbin/dhcpd", "sbin/dnsd", "sbin/ntpd"];
-  for (const path of ["init", ...links]) {
-    assert(files.includes(path), path);
-  }
-  assert(files.includes("sbin/init"));
   const extracted = await mkdtemp("/tmp/openlepus-wired-init-");
   t.after(() => rm(extracted, {recursive:true, force:true}));
-  execFileSync("cpio", ["-id", "--quiet", "init", "sbin/init", ...links], {cwd:extracted, input});
-  const [bootEntry, initEntry] = await Promise.all([stat(extracted + "/init"), stat(extracted + "/sbin/init")]);
-  assert.equal(bootEntry.dev, initEntry.dev);
-  assert.equal(bootEntry.ino, initEntry.ino);
-  const executable = await stat(extracted + "/sbin/lepus");
-  for (const link of links) {
-    const entry = await stat(extracted + "/" + link);
-    assert.equal(entry.dev, executable.dev, link);
-    assert.equal(entry.ino, executable.ino, link);
-  }
-  assert(!files.some(path => path === "router" || path === "network" || path.startsWith("usr/sbin/lepus-")));
-  assert(!files.some(path => /(^|\/)(dnsmasq|lab|observer|hostapd|nginx|admin\.conf|https-trace)$/.test(path)));
+  await checkDevicePrograms(extracted, input, "device-init");
   const card = checkDeviceIdentity("device", input);
 
   // A socket-only link gives QEMU no opportunity to answer for the guest.

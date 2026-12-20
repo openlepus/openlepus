@@ -65,7 +65,7 @@ The legacy EFI loader uses Linux slot R instead of pre-boot Web Rescue.
 
 ## Reproduce the tests
 
-Build the [guests and lab](testing.md#build-the-guests) first, then run `moon run tools/build.mbtx -- arm64 device` to build the installed system programs. Install the Clang/LLVM, unzip, mtools, partition tools and ARM64 UEFI firmware packages used by the [system workflow](../.github/workflows/guest.yml). Set `firmware` to the external EDK II file installed on your host; Ubuntu CI uses `/usr/share/AAVMF/AAVMF_CODE.fd`. The examples were also exercised with `/usr/share/qemu/edk2-aarch64-code.fd` locally. Run these sections from the same shell:
+Build the [guests and lab](testing.md#build-the-guests) first. The guest build includes the installed system programs. Install the Clang/LLVM, unzip, mtools, partition tools and ARM64 UEFI firmware packages used by the [system workflow](../.github/workflows/guest.yml). Set `firmware` to the external EDK II file installed on your host; Ubuntu CI uses `/usr/share/AAVMF/AAVMF_CODE.fd`. The examples were also exercised with `/usr/share/qemu/edk2-aarch64-code.fd` locally. Run these sections from the same shell:
 
 ```sh
 build_dir=$(moon run tools/build.mbtx -- root)

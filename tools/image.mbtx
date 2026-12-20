@@ -544,7 +544,7 @@ async fn listing(
           old="platform/linux/lab.passwd",
           new="${WORK_DIR}/serial-passwd",
         )
-      } else if name is ("board" | "wired" | "installed") {
+      } else if name is ("board" | "installed") {
         let generated = @process.run(
           "moon",
           [
@@ -793,14 +793,14 @@ fn device_pipeline(
   }
   let legacy_serial = serial_rescue && !native_shell
   let unpack = packages(build, work, device_packages(manifest, legacy_serial~))
-  let layout = if hardware {
-    "board"
-  } else if watchdog {
-    "wired-fixture"
+  let init = if watchdog {
+    "watchdog-init"
+  } else if hardware {
+    "board-init"
   } else {
-    "wired"
+    "device-init"
   }
-  let manifests = ["network", "admin", layout, "wired-identity"]
+  let manifests = ["network", "admin", "board", "wired-identity"]
   let rescue = if serial_rescue {
     if legacy_serial {
       manifests.push("busybox-reference")
@@ -820,26 +820,12 @@ fn device_pipeline(
     task("List device files", () => {
       listing(
         list,
-        build +
-        (if watchdog { "/pages/shared.list" } else { "/pages/board.list" }),
+        build + "/pages/board.list",
         manifests,
-        extra=if watchdog {
-          worker_file("dhcpd") + worker_file("dnsd") + worker_file("ntpd")
-        } else {
-          ""
-        },
+        extra="file /sbin/init ${OPENLEPUS_BUILD_DIR}/aarch64/\{init} 0755 0 0 /init\n",
         serial_rescue~,
         native_shell~,
       )
-      if watchdog {
-        @fs.write_text(
-          list,
-          @fs.read_text(list).replace(
-            old="/aarch64/wired-fixture-init",
-            new="/aarch64/watchdog-init",
-          ),
-        )
-      }
     })
   let pack = (unpack & files) + archive(build, work, list, image, gen~)
   let finish = task("Restrict device image", () => {

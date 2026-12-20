@@ -142,7 +142,6 @@ jobs:
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/network
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/lepus-dhcpd
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/lepus-dnsd
-            ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/lepus-ntpd
             ${{ env.OPENLEPUS_BUILD_DIR }}/wasm-gc/release/build/openlepus/dashboard/dashboard.wasm
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/*.html
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/style.css

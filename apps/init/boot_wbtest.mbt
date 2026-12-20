@@ -1,7 +1,38 @@
 ///|
+test "only a matching device manifest with no inherited service selection starts native roles" {
+  for layout in [@profile.Layout::Board, Installed] {
+    guard native_pair(layout, Some(layout), None) is Some((network, manager)) else {
+      fail("missing native pair")
+    }
+    assert_eq(network.executable, "/sbin/network")
+    assert_eq(manager.executable, "/sbin/manager")
+    assert_true(network.role is None && manager.role is None)
+    assert_true(network.no_new_privs && manager.no_new_privs)
+    for
+      inherited in ["", "combined", "split", "dhcp", "dns", "native", "unknown"] {
+      assert_true(native_pair(layout, Some(layout), Some(inherited)) is None)
+    }
+    for
+      manifest in [
+        None,
+        Some(@profile.Layout::Board),
+        Some(Installed),
+        Some(Single),
+        Some(SeparateInit),
+      ] {
+      if manifest != Some(layout) {
+        assert_true(native_pair(layout, manifest, None) is None)
+      }
+    }
+  }
+  assert_true(native_pair(Single, Some(Single), None) is None)
+}
+
+///|
 test "direct wired init accepts only the router role without firmware slots" {
+  let pair = fixture_pair()
   let router = Some("router")
-  guard device_boot(router, None, None, None) is Some(boot) else {
+  guard wired_boot(pair, router, Some(Direct)) is Some(boot) else {
     fail("expected wired profile")
   }
   guard boot.program is Router(launch) else { fail("expected network owner") }
@@ -20,11 +51,9 @@ test "direct wired init accepts only the router role without firmware slots" {
       Some("rescue-client"),
       Some("probe-server"),
     ] {
-    assert_true(device_boot(role, None, None, None) is None)
+    assert_true(wired_boot(pair, role, Some(Direct)) is None)
   }
-  assert_true(device_boot(router, Some("A"), None, None) is None)
-  assert_true(device_boot(router, None, Some("uboot"), None) is None)
-  assert_true(device_boot(router, None, None, Some("1")) is None)
+  assert_true(wired_boot(pair, router, None) is None)
 }
 
 ///|
@@ -40,7 +69,7 @@ test "an explicit role pair keeps the direct board and no lab commands" {
     role: Some("manager"),
   }
   let pair = (owner, manager)
-  guard device_boot(Some("router"), None, None, None, pair~) is Some(boot) &&
+  guard wired_boot(pair, Some("router"), Some(Direct)) is Some(boot) &&
     boot.program is Router(network) else {
     fail("missing wired role pair")
   }
@@ -50,55 +79,33 @@ test "an explicit role pair keeps the direct board and no lab commands" {
   assert_eq(boot.manager.role, manager.role)
   assert_true(network.no_new_privs && boot.manager.no_new_privs)
   assert_true(boot.serial is None)
-  assert_true(device_boot(Some("client"), None, None, None, pair~) is None)
-  assert_true(device_boot(Some("router"), Some("A"), None, None, pair~) is None)
+  assert_true(wired_boot(pair, Some("client"), Some(Direct)) is None)
+  assert_true(wired_boot(pair, Some("router"), None) is None)
 }
 
 ///|
-test "installed system init requires explicit services and complete system markers" {
-  let owner : Launch = {
-    executable: "/sbin/network",
-    role: None,
-    no_new_privs: true,
-  }
-  let manager = { ..owner, executable: "/sbin/manager", no_new_privs: false, }
-  let pair = (owner, manager)
-  assert_true(
-    installed_boot(Some("router"), Some("R"), None, Some("0"), pair) is Some(_),
-  )
-  for slot in ["A", "B"] {
-    for medium in [None, Some("uboot")] {
-      for trial in ["0", "1"] {
-        guard installed_boot(
-            Some("router"),
-            Some(slot),
-            medium,
-            Some(trial),
-            pair,
-          )
-          is Some(boot) &&
-          boot.program is Router(network) else {
-          fail("installed system profile missing")
-        }
-        assert_eq(network.executable, owner.executable)
-        assert_eq(boot.manager.executable, manager.executable)
-        assert_true(boot.serial is None && network.no_new_privs)
-      }
-    }
+test "only the router can start admitted system and recovery roles" {
+  guard native_pair(Installed, Some(Installed), None) is Some(pair) else {
+    fail("missing installed pair")
   }
   for
-    (role, slot, medium, trial) in [
-      (Some("router"), None, None, None),
-      (Some("router"), Some("R"), None, Some("1")),
-      (Some("router"), Some("R"), Some("uboot"), Some("0")),
-      (Some("router"), Some("A"), None, None),
-      (Some("router"), Some("A"), Some("efi"), Some("1")),
-      (Some("router"), Some("A"), Some("uboot"), Some("2")),
-      (Some("client"), Some("A"), None, Some("0")),
-      (None, Some("A"), Some("uboot"), Some("1")),
+    context in [
+      @model.BootContext::EfiRecovery,
+      Installed(Efi, A, false),
+      Installed(UBoot, B, true),
     ] {
-    assert_true(installed_boot(role, slot, medium, trial, pair) is None)
+    guard wired_boot(pair, Some("router"), Some(context)) is Some(boot) &&
+      boot.program is Router(network) else {
+      fail("installed system profile missing")
+    }
+    assert_eq(network.executable, "/sbin/network")
+    assert_eq(boot.manager.executable, "/sbin/manager")
+    assert_true(boot.serial is None && network.no_new_privs)
+    for role in [None, Some("client")] {
+      assert_true(wired_boot(pair, role, Some(context)) is None)
+    }
   }
+  assert_true(wired_boot(pair, Some("router"), None) is None)
 }
 
 ///|

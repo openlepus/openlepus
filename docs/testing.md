@@ -28,7 +28,7 @@ npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
 
 - [QEMU setup](../tools/build.mbtx) checks the [package hashes](../tools/qemu.sha256) and installs the emulator under `_build/qemu/`. It leaves the system emulator in place.
 - The [kernel build](../tools/build.mbtx) checks the Linux archives and builds 6.18.67 with the [virtual board configuration](../platform/boards/virt/linux.config). Reduce `JOBS` on a small host.
-- The [cross build](../tools/build.mbtx) produces static ARM64 executables, a release Wasm-GC dashboard, [pre-rendered guest pages](../apps/manager/build_pages/) and `_build/kernel/initramfs.cpio`. A temporary copy of the SDK core uses the portable WebSocket handshake digest for static linking. The installed SDK stays unchanged.
+- The [cross build](../tools/build.mbtx) produces static ARM64 executables, a release Wasm-GC dashboard, [pre-rendered guest pages](../apps/manager/build_pages/) and `_build/kernel/initramfs.cpio`. The guest build includes the device programs and the comparison fixtures. Use `arm64 device` for the device programs alone and `arm64 ntp` for the standalone clock test. A temporary copy of the SDK core uses the portable WebSocket handshake digest for static linking. The installed SDK stays unchanged.
 - The [packager](../tools/image.mbtx) verifies the [target packages](../platform/linux/lab.sha256) and builds both router profiles and the peer archive. Each build replaces the two independent test identities and two-day certificates. Stop guests first, then rebuild any dependent [firmware images](firmware.md). Keep the entire build directory private.
 
 ## NTP correction and independent client
@@ -129,7 +129,7 @@ moon run tools/image.mbtx -- bpi-r3 --watchdog
 node --test tests/e2e/bpi-r3-watchdog.test.mjs
 ```
 
-The private `device-watchdog/boot.cpio` and `bpi-r3/watchdog-disk/sd.img` contain a [fault fixture](../apps/init/watchdog/). Never write this card to physical media. The normal and hardware images use a separate init executable without the fixture. All three use the same [PID 1 watchdog policy](service-management.md#bpi-r3-watchdog).
+The private `device-watchdog/boot.cpio` and `bpi-r3/watchdog-disk/sd.img` contain a [fault fixture](../apps/init/watchdog/). Never write this card to physical media. Only the test PID 1 accepts fault commands. The test checks the init hard link, the board manifest and all six service links against the production multi-call executable before boot. The normal, hardware and watchdog images use the same [PID 1 watchdog policy](service-management.md#bpi-r3-watchdog).
 
 The fixture supplies progress from a separate process that reports its monotonic timestamp every 500 ms. The test stops that process with `SIGSTOP`, then blocks PID 1 itself on the next boot. Only this test enables automatic reboot and sends fault commands. It checks the MT7986 TOPRGU mode, timeout and hardware reset status (bit 31) through read-only QMP queries. A software reset, pretimeout event or unsolicited boot fails the test.
 

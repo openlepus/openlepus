@@ -2,13 +2,15 @@
 package "openlepus/init"
 
 // Values
-pub fn run_device(pair? : (Launch, Launch), progress? : () -> Int64) -> Unit
+pub fn run_device(progress? : () -> Int64) -> Unit
 
-pub fn run_installed((Launch, Launch)) -> Unit
+pub fn run_installed() -> Unit
 
 pub fn run_lab() -> Unit
 
 pub fn run_roles((Launch, Launch)?, workers? : Workers) -> Unit
+
+pub fn run_wired_fixture() -> Unit
 
 // Errors
 

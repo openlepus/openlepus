@@ -108,20 +108,21 @@ fn device_board(
   lan~ : String? = @env.get_env_var("OPENLEPUS_LAN"),
 ) -> Board {
   let r3 = (wan, lan) is (Some("wan"), Some("lan0"))
+  Board::wired(if r3 { BpiR3Sd } else { Direct }, () => {
+    let ports = wired_ports(wan, lan, profile=@router.prepare_lan_services())
+    let interfaces = @fs.readdir("/sys/class/net")
+    guard interfaces.contains(ports.wan) && interfaces.contains(ports.lan) else {
+      fail("missing Ethernet port")
+    }
+    ports
+  })
+}
+
+///|
+fn Board::wired(media : BootMedia, ports : async () -> Wired) -> Board {
   {
-    ports: () => {
-      let ports = wired_ports(wan, lan, profile=@router.prepare_lan_services())
-      let interfaces = @fs.readdir("/sys/class/net")
-      guard interfaces.contains(ports.wan) && interfaces.contains(ports.lan) else {
-        fail("missing Ethernet port")
-      }
-      ports
-    },
-    media: if r3 {
-      BpiR3Sd
-    } else {
-      Direct
-    },
+    ports,
+    media,
     radio: Absent,
     wired_window: @model.NETWORK_TRIAL_SECONDS,
     station_probe: None,
@@ -145,15 +146,7 @@ fn installed_board(
     Installed(UBoot, _, _) => UBoot
     _ => fail("unsupported installed boot context")
   }
-  {
-    ports: installed_virt_ports,
-    media,
-    radio: Absent,
-    wired_window: @model.NETWORK_TRIAL_SECONDS,
-    station_probe: None,
-    store_fault: None,
-    lab_control: None,
-  }
+  Board::wired(media, installed_virt_ports)
 }
 
 ///|
