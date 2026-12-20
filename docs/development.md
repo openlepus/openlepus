@@ -265,6 +265,22 @@ With Z3 on `PATH` (tested with 4.13.3), run all proof-enabled packages from the 
 
 Pass a package path after `prove` to check one package, for example `service` for trial deadlines or `service/dns/rules` for decoded frame lengths. The verifier models mathematical integers. Keep tests for machine arithmetic and byte operations, including wrapping clock differences.
 
+### Verification inventory
+
+Use [design for verification](architecture.md#decisions-and-evidence) when a transition changes. Prove the production function. State which inputs the caller validates, where that check lives and which effects remain trusted. If a smaller model is necessary, map its states, events and actions to production and show that the mapping preserves each step. Record any missing correspondence. Avoid unproved axioms, preconditions that exclude reachable failures and postconditions that admit an incorrect result.
+
+Update the affected row with the change. Distinguish individual decision contracts from proofs of initialization and preservation over a sequence. Include new proofs in the [required CI job](../.github/workflows/ci.yml), extending its module list if necessary. Keep the [reference cases](protocols.md) and [independent tests](testing.md#refactoring-tests) for the remaining obligations.
+
+| Owner and production source | What the current contracts establish | What remains to verify |
+| --- | --- | --- |
+| DHCPv4 [lease engine](../libs/model/service/dhcp/engine.mbt) and [store](../libs/model/service/dhcp/store.mbt) | [Reply size and ARP window](../libs/model/service/dhcp/rules/) constrain individual decisions. A full observation window and drained queue are required before checking ownership. | Lease uniqueness per subnet, capacity and exclusion of stale writers across all transitions lack an inductive proof. Keep [engine sequences](../libs/model/service/dhcp/engine_test.mbt) and [restart tests](../tests/e2e/lease-recovery.test.mjs). |
+| DHCPv4 [client](../libs/model/service/dhcp/client_state.mbt) | [Acquisition](../libs/model/service/dhcp/rules/acquisition.mbt) expires at 60,000 elapsed ms. A [finite lease](../libs/model/service/dhcp/rules/expiry.mbt) expires at equality. An absent deadline never expires. | Test [stale replies and retransmission](../libs/model/service/dhcp/client_state_test.mbt), machine arithmetic, transport replacement and [real packet delivery](../tests/e2e/dhcpclient.test.mjs). |
+| DNS [TCP length](../libs/model/service/dns/rules/length.mbt) | The decoded length must be positive and inside the supplied bounds. | Check [split frames](../libs/model/service/dns/tcp_test.mbt), buffering and [retired exchanges](../tests/e2e/dns-forwarder.test.mjs). |
+| HTTP [admission](../libs/model/service/http/admission.mbt) and [TLS input](../libs/model/service/http/tls.mbt) | Decoded body limits, WebSocket upgrade flags and the remaining ciphertext budget for one read. | Check [parsing](../apps/daemons/httpd/protocol/exchange_test.mbt), including invalid lengths, and [transport behavior](../apps/daemons/httpd/transport/server_test.mbt). |
+| Rescue [polling](../libs/model/rescue/timing.mbt) | Request and event expiry thresholds are specified. DNS constrains some ready and wait results. Its contract permits premature expiry. | Check [idle and partial input, pending output and wraparound](../libs/model/rescue/timing_test.mbt) and [firmware delivery](../tests/e2e/rescue.test.mjs). |
+| Configuration [trial](../libs/model/service/trial.mbt) | Expiry wins over confirmation. The proof selects the decision variant. | Check [saved and pending payloads](../libs/model/service/trial_test.mbt), stale IDs, [failed persistence and recovery](../tests/e2e/controller.mjs). |
+| Service [probe](../libs/model/service/probe/probe.mbt) | The delayed reply is due for elapsed values in `[200, 2³¹)` ms. | Check [wrapping subtraction](../libs/model/service/probe/probe_test.mbt) and [client exchanges](../tests/e2e/service-probe.test.mjs). |
+
 ### MoonBit coverage
 
 Both READMEs show [Coveralls](https://coveralls.io/github/openlepus/openlepus?branch=main) **line coverage** on `main`, rounded to a whole percent. [MoonBit](https://docs.moonbitlang.com/en/latest/toolchain/moon/coverage.html) exports line counts for Coveralls and measures **branch coverage** in its own reports. One line can contain several branches. The [CI summary](https://github.com/openlepus/openlepus/actions/workflows/ci.yml) shows both totals and breaks down branch coverage by module. Shared branches count once across LLVM and Wasm-GC.
