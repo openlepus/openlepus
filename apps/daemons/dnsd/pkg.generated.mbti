@@ -11,11 +11,14 @@ pub async fn dns_command(Array[String]) -> Int32
 
 pub async fn run(Array[String]) -> Unit
 
-pub async fn serve(@socket.Addr, Array[@dns.Record], String?, async (@dns.Forwarder) -> Unit, local_only? : Bool, lease_names? : Bool, alternate? : String) -> Unit
+pub async fn serve(@socket.Addr, Array[@dns.Record], String?, async (Server) -> Unit, local_only? : Bool, lease_names? : Bool, alternate? : String) -> Unit
 
 // Errors
 
 // Types and methods
+type Server
+pub async fn Server::replace(Self, String?, alternate? : String) -> Unit
+pub fn Server::stats(Self) -> @dns.Stats
 
 // Type aliases
 

@@ -17,14 +17,42 @@ const FRAME_MS = 3000
 const WRITE_MS = 1000
 
 ///|
-priv struct Server {
+struct Server {
   listen : @socket.Addr
   records : Array[@dns.Record]
   names : LeaseNames?
   local_only : Bool
   forwarder : @dns.Forwarder
   exchanges : @async.Semaphore
-  pending : Array[(@dns.Attempt, @async.Task[@dns.Step])]
+  pending : Array[@async.Task[@dns.Step]]
+}
+
+///|
+pub fn Server::stats(self : Server) -> @dns.Stats {
+  self.forwarder.stats()
+}
+
+///|
+/// Invalidate before yielding. Only join tasks present at replacement,
+/// leaving new exchanges free to use the listeners during cleanup.
+pub async fn Server::replace(
+  self : Server,
+  resolver : String?,
+  alternate? : String,
+) -> Unit {
+  self.forwarder.replace(resolver, alternate?)
+  let retired = self.pending.copy()
+  for task in retired {
+    task.cancel()
+  }
+  for task in retired {
+    // The request owner handles exchange errors. Preserve cancellation
+    // of the control connection itself.
+    ignore(task.wait()) catch {
+      err if @async.is_being_cancelled() => raise err
+      _ => ()
+    }
+  }
 }
 
 ///|
@@ -123,7 +151,7 @@ pub async fn serve(
   listen : @socket.Addr,
   records : Array[@dns.Record],
   upstream : String?,
-  ready : async (@dns.Forwarder) -> Unit,
+  ready : async (Server) -> Unit,
   local_only~ : Bool = false,
   lease_names~ : Bool = false,
   alternate? : String,
@@ -165,6 +193,6 @@ pub async fn serve(
         server.client(stream)
       })
     })
-    ready(forwarder)
+    ready(server)
   })
 }

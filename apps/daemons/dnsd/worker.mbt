@@ -134,10 +134,10 @@ pub async fn run(args : Array[String]) -> Unit {
     alternate?,
     local_only=plan.source is LocalOnly,
     lease_names=!(plan.source is LocalOnly),
-    forwarder => {
+    server => {
       @async.with_task_group(group => {
         @runtime.publish_pid(plan.pidfile)
-        group.spawn_bg(no_wait=true, () => plan.monitor(forwarder))
+        group.spawn_bg(no_wait=true, () => plan.monitor(server))
         @stdio.stdout.write(b"1")
         while @stdio.stdin.text.read_line() is Some(line) {
           guard plan.source == FromLease else {
@@ -145,7 +145,7 @@ pub async fn run(args : Array[String]) -> Unit {
           }
           guard line == "reload" else { fail("invalid resolver command") }
           let (primary, next) = plan.snapshot(SERVERS)
-          forwarder.replace(primary, alternate?=next)
+          server.replace(primary, alternate?=next)
           @stdio.stdout.write(b"1")
         }
       })

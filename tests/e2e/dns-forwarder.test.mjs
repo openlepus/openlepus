@@ -92,6 +92,12 @@ async function resolver(t) {
   });
   return {
     port:pair.port, empty:inbox.empty,
+    async expectDisconnected() {
+      // Observe EOF before the normal one-second exchange timeout.
+      const signal = AbortSignal.timeout(500);
+      await Promise.all([...peers].map(socket => once(socket, "close", {signal})));
+      assert.equal(peers.size, 0);
+    },
     async receive(query, tcp = false) {
       // The forwarder owns the upstream ID. Check every other octet.
       const request = await inbox.take(r => r.packet.subarray(2).equals(query.subarray(2)));
@@ -153,6 +159,23 @@ async function client(t, port, tcp = false) {
     },
   };
 }
+
+test("resolver replacement closes silent exchanges without another query", {timeout:10000}, async t => {
+  const first = await resolver(t), second = await resolver(t);
+  const server = await start(t, first);
+  const tcp = await client(t, server.port, true);
+  for (const [current, next] of [[first, second], [second, first], [first, first]]) {
+    const question = query("quiet.example");
+    tcp.send(question);
+    await current.receive(question, true);
+    await server.replace(next);
+    await current.expectDisconnected();
+    const local = query("origin.test");
+    tcp.send(local);
+    await tcp.expect(local, {record:ip(1, 0)});
+  }
+  await server.stop();
+});
 
 test("Linux DNS forwarding between isolated loopback peers", {timeout:30000}, async t => {
   const first = await resolver(t), second = await resolver(t);
