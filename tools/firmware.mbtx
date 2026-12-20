@@ -649,7 +649,12 @@ fn Payload::server(
     }
   }
   let recovery = profile.target == "recovery"
-  let members = ["./server", "./parser", "./shared"]
+  let members = ["./server", "./parser", "./shared", "./web"]
+  steps.push(sh["Prepare Web module"] <+ "mkdir -- \{out}/web")
+  steps.push(
+    sh["Stage portable Web routes"] <+
+      "cp -r libs/web/moon.mod libs/web/assets libs/web/routes \{out}/web/",
+  )
   if recovery {
     members.append(["./installer", "./proton_rsa", "./proton_pki"])
     steps.push(

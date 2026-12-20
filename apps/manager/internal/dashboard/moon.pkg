@@ -2,6 +2,7 @@ import {
   "openlepus/manager/internal/artifacts",
   "openlepus/web/assets",
   "openlepus/web/pages",
+  "openlepus/web/routes",
   "openlepus/model",
   "openlepus/model/ui",
   "openlepus/services/feed",

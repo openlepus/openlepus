@@ -41,21 +41,15 @@ fn Route::needs_input(self : Route, received : Int32) -> Bool {
 }
 
 ///|
-fn get_route(path : BytesView) -> Route {
-  if path == b"/"[:] {
-    Page(english=false, check=false)
-  } else if path == b"/en"[:] {
+fn rescue_get(path : BytesView) -> Route {
+  if path == b"/en"[:] {
     Page(english=true, check=false)
-  } else if path == MARK_PATH[:] {
-    Logo
   } else if path == @rescue.EVENTS_PATH[:] {
     Events
   } else if path == b"/diagnostics.js"[:] {
     Diagnostics(Bridge)
   } else if path == b"/diagnostics.wasm"[:] {
     Diagnostics(Wasm)
-  } else if interactive() && path == TRANSFER_PATH[:] {
-    Asset(Bridge)
   } else if interactive() && path == b"/recovery.wasm"[:] {
     Asset(Wasm)
   } else {
@@ -80,12 +74,22 @@ fn upload_headers(req : @http_parser.Request, code : BytesView) -> Bool {
 /// The confirmation stays in this parser callback. Only a successful
 /// reservation lets the session accept body chunks and release the buffer.
 fn Session::admit(self : Session, req : @http_parser.Request) -> Route {
-  let verb = req.get_case_sensitive_method()
   let path = req.get_url()
-  if verb == b"GET"[:] {
-    return get_route(path)
+  match
+    @routes.rescue(
+      req.get_case_sensitive_method(),
+      path,
+      mark=MARK_PATH[:],
+      transfer=TRANSFER_PATH[:],
+      serve_transfer=interactive(),
+    ) {
+    Home => return Page(english=false, check=false)
+    Mark => return Logo
+    Transfer => return Asset(Bridge)
+    OtherGet => return rescue_get(path)
+    MethodNotAllowed => return MethodNotAllowed
+    Submit => ()
   }
-  guard verb == b"POST"[:] else { return MethodNotAllowed }
   let code = req.get_header(b"x-openlepus-confirm").unwrap_or(b""[:])
   match
     observed.val.post(

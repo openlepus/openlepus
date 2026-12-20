@@ -189,6 +189,8 @@ The [Linux page builder](../apps/manager/build_pages/), host demo and [Rescue ge
 
 The browser loads its local Wasm-GC application through a small [JavaScript bridge](../apps/dashboard/public/bridge.js). Linux and the [Rescue generator](../apps/manager/rescue_pages/) share [asset paths and media types](../libs/web/assets/). Linux reads files at startup. The generator embeds pages, resource bytes, paths and response headers at build time. Each firmware resource must fit within 16,000 bytes. Only writable Rescue includes the transfer client. Each server keeps its own query handling and cache policy.
 
+The [Web router](../libs/web/routes/) selects the home page, logo and transfer script and separates other reads from submissions. Linux passes its full string target. Rescue passes a borrowed byte path. The manager checks roles, slots and pending changes before dispatch. [Rescue admission](../libs/model/rescue/admission.mbt) checks the complete target for writes and returns a reservation request. The [firmware session](../apps/rescue/server/route.mbt) verifies the confirmation through the platform adapter and owns the buffer only after successful allocation.
+
 ### MoonBit and native bindings
 
 Prefer the MoonBit standard library, then an existing package that meets the [target's constraints](#service-targets). Keep [mount policy](../services/linux/mount.mbt), [request and event deadlines](../libs/model/rescue/timing.mbt), [slot selection](../platform/efi/loader/boot.mbt), [installation order](../apps/rescue/installer/install.mbt) and update validation in MoonBit.

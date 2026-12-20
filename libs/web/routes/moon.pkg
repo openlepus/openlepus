@@ -1,0 +1,8 @@
+import {
+  "openlepus/web/assets",
+}
+
+import {
+  "openlepus/web/assets",
+  "moonbitlang/core/encoding/utf8",
+} for "test"

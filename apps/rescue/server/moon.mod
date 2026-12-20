@@ -14,5 +14,6 @@ options(
 
 import {
   "openlepus/model@0.1.0",
+  "openlepus/web@0.1.0",
   "justjavac/http_parser@0.1.0",
 }

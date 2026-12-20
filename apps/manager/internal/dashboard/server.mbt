@@ -205,56 +205,45 @@ async fn serve(
       group.spawn_bg(no_wait=true, () => forward_network_events(hub))
     }
     server.run_forever(allow_failure=true, max_connections=64) <| ((req, conn) => {
-      if req.meth == Post &&
-        @router.is_router() &&
-        @model.AdminAction::parse(req.path) is Some(action) {
-        match action {
-          System(operation) => {
-            guard @router.slot() is Some(_) else {
-              return reply(req, conn, 405, Method)
+      let verb : @routes.Verb = match req.meth {
+        Get => Get
+        Post => Post
+        _ => Other
+      }
+      match @routes.dashboard(verb, req.path) {
+        MethodNotAllowed => reply(req, conn, 405, Method)
+        Submit => {
+          guard @router.is_router() &&
+            @model.AdminAction::parse(req.path) is Some(action) else {
+            return reply(req, conn, 405, Method)
+          }
+          match action {
+            System(operation) => {
+              guard @router.slot() is Some(_) else {
+                return reply(req, conn, 405, Method)
+              }
+              update(req, conn, address, operation, stage => {
+                hub.publish_maintenance(stage)
+              }) catch {
+                err => {
+                  println("update error: \{err}")
+                  reply(req, conn, 500, UpdateFailed)
+                }
+              }
             }
-            update(req, conn, address, operation, stage => {
-              hub.publish_maintenance(stage)
-            }) catch {
-              err => {
-                println("update error: \{err}")
-                reply(req, conn, 500, UpdateFailed)
+            Configure(kind, operation) => {
+              if @router.changes_blocked() {
+                return reply(req, conn, 409, UpdatePending)
+              }
+              configuration(req, conn, address, kind, operation, () => {
+                hub.network_changed()
+              }) catch {
+                _ => reply(req, conn, 500, SettingsFailed)
               }
             }
           }
-          Configure(kind, operation) => {
-            if @router.changes_blocked() {
-              return reply(req, conn, 409, UpdatePending)
-            }
-            configuration(req, conn, address, kind, operation, () => {
-              hub.network_changed()
-            }) catch {
-              _ => reply(req, conn, 500, SettingsFailed)
-            }
-          }
         }
-        return
-      }
-      if req.meth != Get {
-        reply(req, conn, 405, Method)
-        return
-      }
-      match req.path {
-        @model.WS_PATH => stream(req, conn, address, hub)
-        @model.SYSTEM_PATH => {
-          let body = sample().encode() catch {
-            _ => {
-              reply(req, conn, 503, Unavailable)
-              return
-            }
-          }
-          conn.send_response(200, "OK", extra_headers={
-            "Content-Type": "application/json",
-            "Cache-Control": "no-store",
-          })
-          conn.text.write(body)
-        }
-        "/" => {
+        Home => {
           let lang = locale(req)
           conn.send_response(200, "OK", extra_headers={
             "Content-Type": "text/html; charset=utf-8",
@@ -264,14 +253,31 @@ async fn serve(
           })
           conn.write(if lang == En { assets.html_en } else { assets.html })
         }
-        @assets.TRANSFER_PATH => asset(conn, script_type, assets.transfer)
-        "/bridge.js" => asset(conn, script_type, assets.loader)
-        "/style.css" => asset(conn, "text/css; charset=utf-8", assets.css)
-        "/gateway.webp" => asset(conn, @assets.WEBP, assets.gateway)
-        @assets.MARK_PATH => asset(conn, @assets.WEBP, assets.mark)
-        "/icons.svg" => asset(conn, "image/svg+xml", assets.icons)
-        "/web.wasm" => asset(conn, "application/wasm", assets.wasm)
-        _ => reply(req, conn, 404, NotFound)
+        Transfer => asset(conn, script_type, assets.transfer)
+        Mark => asset(conn, @assets.WEBP, assets.mark)
+        OtherGet =>
+          match req.path {
+            @model.WS_PATH => stream(req, conn, address, hub)
+            @model.SYSTEM_PATH => {
+              let body = sample().encode() catch {
+                _ => {
+                  reply(req, conn, 503, Unavailable)
+                  return
+                }
+              }
+              conn.send_response(200, "OK", extra_headers={
+                "Content-Type": "application/json",
+                "Cache-Control": "no-store",
+              })
+              conn.text.write(body)
+            }
+            "/bridge.js" => asset(conn, script_type, assets.loader)
+            "/style.css" => asset(conn, "text/css; charset=utf-8", assets.css)
+            "/gateway.webp" => asset(conn, @assets.WEBP, assets.gateway)
+            "/icons.svg" => asset(conn, "image/svg+xml", assets.icons)
+            "/web.wasm" => asset(conn, "application/wasm", assets.wasm)
+            _ => reply(req, conn, 404, NotFound)
+          }
       }
     })
   })

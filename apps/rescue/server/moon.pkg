@@ -2,6 +2,7 @@ import {
   "justjavac/http_parser",
   "moonbitlang/core/encoding/ascii",
   "openlepus/model/rescue",
+  "openlepus/web/routes",
 }
 
 pkgtype(kind: "foreign_library")
