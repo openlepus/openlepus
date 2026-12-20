@@ -268,21 +268,41 @@ async test "a connected upstream ignores a different source and mismatched IDs" 
 }
 
 ///|
-async test "replacement joins silent UDP reads before returning to the controller" {
+async test "replacement joins silent UDP and TCP retries before acknowledging a reload" {
   @async.with_timeout(3000, () => {
-    let upstream = @socket.UdpServer(@socket.Addr::parse("127.0.0.1:0"))
+    let upstream = @socket.UdpServer(free_endpoint())
     defer upstream.close()
+    let tcp = @socket.TcpServer(upstream.local_addr())
+    defer tcp.close()
     let address = free_endpoint()
     let target = Some(upstream.local_addr().to_string())
     serve(address, [], target, server => {
       let client = @socket.UdpClient(address)
       defer client.close()
-      for id in b"\x01\x02" {
+      for id in b"\x01\x02\x03" {
         client.send(query(id, external_name))
-        let (_, peer) = upstream.recv()
+        let (question, peer) = upstream.recv()
         assert_eq(server.pending.length(), 1)
         let task = server.pending[0]
+        let retry = if id == 2 {
+          upstream.send(
+            question[:2].to_owned() + b"\x83\x80" + question[4:].to_owned(),
+            peer,
+          )
+          Some(tcp.accept())
+        } else {
+          None
+        }
+        defer (if retry is Some(stream) { stream.close() })
+        if retry is Some(stream) {
+          assert_eq(read_frame(stream), question)
+          assert_eq(server.pending.length(), 1)
+          assert_true(physical_equal(server.pending[0], task))
+        }
         @async.with_timeout(500, () => server.replace(target))
+        if retry is Some(stream) {
+          assert_eq(stream.read(), None)
+        }
         // No subsequent request or timeout may be needed to release the port.
         let probe = @socket.UdpServer(peer)
         probe.close()
@@ -294,6 +314,11 @@ async test "replacement joins silent UDP reads before returning to the controlle
         }
         assert_eq(server.stats().timeouts, 0UL)
       }
+      client.send(query(4, local_name))
+      let reply = client.recv()
+      assert_eq(reply[1], 4)
+      assert_eq(reply[3] & 15, 3)
+      assert_eq(server.pending.length(), 0)
     })
   })
 }
@@ -369,16 +394,21 @@ async test "a TCP retry uses the same transport and reports only the final live 
       let p = primary.accept()
       defer p.close()
       let question = read_frame(p)
+      assert_eq(f.pending.length(), 1)
+      let owner = f.pending[0]
       p.write(
         frame(question[:2].to_owned() + b"\x81\x82" + question[4:].to_owned()),
       )
       let s = backup.accept()
       defer s.close()
       let retry = read_frame(s)
+      assert_eq(f.pending.length(), 1)
+      assert_true(physical_equal(f.pending[0], owner))
       assert_eq(retry[2:], question[2:])
       assert_eq(f.stats().last_ms, None)
       s.write(frame(retry[:2].to_owned() + b"\x81\x85" + retry[4:].to_owned()))
       assert_eq(read_frame(tcp)[3], 0x85)
+      assert_eq(f.pending.length(), 0)
       let stats = f.stats()
       assert_eq(stats.queries, 1UL)
       assert_eq(stats.servfail, 1UL)
