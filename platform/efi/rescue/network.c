@@ -241,10 +241,13 @@ int listen_port(int port) {
     return -1;
   if (snp->Mode->State != EfiSimpleNetworkInitialized)
     return -1;
-  if (snp->ReceiveFilters(snp,
-                          EFI_SIMPLE_NETWORK_RECEIVE_UNICAST |
-                              EFI_SIMPLE_NETWORK_RECEIVE_BROADCAST,
-                          0, FALSE, 0, NULL))
+  // Some firmware exposes an unfiltered SNP with no configurable filters.
+  // Keep its defaults; a driver advertising filters must accept both modes.
+  const UINT32 filters = EFI_SIMPLE_NETWORK_RECEIVE_UNICAST |
+                         EFI_SIMPLE_NETWORK_RECEIVE_BROADCAST;
+  if (snp->Mode->ReceiveFilterMask &&
+      ((snp->Mode->ReceiveFilterMask & filters) != filters ||
+       snp->ReceiveFilters(snp, filters, 0, FALSE, 0, NULL)))
     return -1;
   logline(L"SNP initialized\r\n");
   lwip_init();
