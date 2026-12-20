@@ -343,7 +343,8 @@ jobs:
               if [[ "$EXTENDED_EFI" != true ]]; then packages+=(mtools fdisk qemu-efi-aarch64 unzip); fi ;;
             efi|all) packages+=(mtools fdisk qemu-efi-aarch64 unzip) ;;
             rescue) packages+=(qemu-efi-aarch64) ;;
-            boot|media|install) packages+=(fdisk) ;;
+            boot|install) packages+=(fdisk) ;;
+            media) packages+=(fdisk qemu-efi-aarch64) ;;
           esac
           case "$SUITE" in
             boot|media|install|all|rescue)
@@ -582,6 +583,11 @@ jobs:
         run: |
           moon run tools/firmware.mbtx -- rescue --media-test
           PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" node --test tests/e2e/media.test.mjs
+      - name: Check independent EFI installation and repair without U-Boot links
+        if: matrix.suite == 'media' || matrix.suite == 'all'
+        run: |
+          moon run tools/firmware.mbtx -- rescue --efi-only --media-test
+          OPENLEPUS_EFI=/usr/share/AAVMF/AAVMF_CODE.fd PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" node --test tests/e2e/media.test.mjs
       # This suite already has a Linux client. The separate standalone
       # diagnostics job can still run without building any Linux images.
       - name: Exercise the portable service in standalone Web Rescue

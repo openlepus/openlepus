@@ -41,6 +41,9 @@ fn fetch(build : String, target : String, uboot? : String) -> Plan raise {
   if target is ("recovery" | "media-test") {
     let registry = "https://download.mooncakes.io/user/moonbit-community/"
     args.append([
+      cache + "/mbedtls.tar.bz2",
+      "8fb65fae8dcae5840f793c0a334860a411f884cc537ea290ce1c52bb64ca007a",
+      "https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.6/mbedtls-3.6.6.tar.bz2",
       cache + "/proton_rsa.zip",
       "a922fd3f32afaee4208f161eb11cd7e0d23138142a3e5c4e1630306985d320e0",
       registry + "proton_rsa/0.11.5.zip",
@@ -74,7 +77,51 @@ fn fetch(build : String, target : String, uboot? : String) -> Plan raise {
 fn headers(efi : String) -> Plan raise {
   let deb = efi + "/headers.deb"
   sh["Unpack EFI headers"] <+
-    "ar p \{deb} data.tar.xz | tar -xJf - -C \{efi} ./usr/include"
+    "ar p \{deb} data.tar.xz | tar -xJf - -C \{efi} ./usr/include ./usr/share/doc/gnu-efi/copyright"
+}
+
+///|
+/// Publish the upstream notices with each independent EFI artifact.
+fn efi_notices(build : String, out : String, profile : Profile) -> Plan raise {
+  let dest = out + "/licenses"
+  let published = build + "/" + profile.image() + ".licenses"
+  let steps : Array[Plan] = [
+    sh["Create EFI license directory"] <+ "mkdir -p -- \{dest}",
+    sh["Retain EFI license choices"] <+ "cp platform/efi/NOTICE \{dest}/NOTICE",
+    sh["Retain Apache license"] <+ "cp LICENSE \{dest}/Apache-2.0.txt",
+    sh["Retain MoonBit notices"] <+
+      "cp \{home}/lib/core/NOTICE \{dest}/MoonBit-Core.NOTICE",
+    sh["Retain EFI header licenses"] <+
+      "cp \{build}/efi/usr/share/doc/gnu-efi/copyright \{dest}/GNU-EFI.copyright",
+  ]
+  if profile.target != "media-test" {
+    steps.append([
+      sh["Retain lwIP license"] <+ "cp \{out}/lwip/COPYING \{dest}/lwIP.COPYING",
+      sh["Retain lwIP source notices"] <+
+        "cp -r \{out}/lwip-notices \{dest}/lwIP-source-notices",
+      sh["Retain parser license"] <+
+        "cp \{out}/parser/LICENSE \{dest}/HTTP-Parser.LICENSE",
+      sh["Retain parser upstream license"] <+
+        "cp \{out}/parser/LICENSE-APACHE \{dest}/HTTP-Parser.LICENSE-APACHE",
+      sh["Retain parser notices"] <+
+        "cp \{out}/parser/NOTICE \{dest}/HTTP-Parser.NOTICE",
+    ])
+  }
+  if profile.target is ("recovery" | "media-test") {
+    steps.append([
+      sh["Retain Mbed TLS license"] <+
+        "cp \{out}/mbedtls/LICENSE \{dest}/Mbed-TLS.LICENSE",
+      sh["Retain RSA license declaration"] <+
+        "cp \{out}/proton_rsa/moon.mod \{dest}/Proton-RSA.moon.mod",
+      sh["Retain PKI license declaration"] <+
+        "cp \{out}/proton_pki/moon.mod \{dest}/Proton-PKI.moon.mod",
+    ])
+  }
+  steps.append([
+    sh["Replace previous EFI notices"] <+ "rm -rf -- \{published}",
+    sh["Publish EFI notices"] <+ "mv -T -- \{dest} \{published}",
+  ])
+  @sh.seq(steps)
 }
 
 ///|
@@ -333,7 +380,7 @@ fn Payload::installer(
     self.cc.push("-DOPENLEPUS_RECOVERY")
     self.adapter("upload")
   }
-  let mb = out + "/u-boot/lib/mbedtls/external/mbedtls"
+  let mb = out + "/mbedtls"
   let options = [
     "-U_MSC_VER",
     "-U_WIN32",
@@ -345,6 +392,11 @@ fn Payload::installer(
   self.source(mb + "/library/sha256.c", "sha256", extra=options)
   @sh.seq([
     @sh.par([
+      @sh.seq([
+        sh["Create Mbed TLS directory"] <+ "mkdir -- \{mb}",
+        sh["Unpack independent Mbed TLS"] <+
+          "tar -C \{mb} -xjf \{self.cache}/mbedtls.tar.bz2 --strip-components=1",
+      ]),
       unpack(self.cache, out, "proton_rsa"),
       unpack(self.cache, out, "proton_pki"),
       sh["Stage installer"] <+
@@ -520,6 +572,14 @@ fn Payload::server(
   if profile.flags.contains("PROBE") || profile.flags.contains("DNS") {
     core.push("udp")
   }
+  let notices = out + "/lwip-notices"
+  let retain : Array[Plan] = [
+    sh["Create lwIP notice directory"] <+ "mkdir -- \{notices}",
+    sh["Retain lwIP public header notices"] <+
+      "cp -r \{lwip}/include/lwip \{notices}/headers",
+    sh["Retain Ethernet header notices"] <+
+      "cp \{lwip}/include/netif/ethernet.h \{notices}/ethernet.h",
+  ]
   for
     (folder, files) in [
       ("core", core),
@@ -527,11 +587,15 @@ fn Payload::server(
       ("netif", ["ethernet"]),
     ] {
     for file in files {
-      self.source("\{lwip}/\{folder}/\{file}.c", file, extra=network)
+      let source = "\{lwip}/\{folder}/\{file}.c"
+      self.source(source, file, extra=network)
+      retain.push(
+        sh["Retain " + file + " notices"] <+ "cp \{source} \{notices}/\{file}.c",
+      )
     }
   }
   let server_sources = stage + (@sh.seq(steps) & pages(build, server, recovery))
-  network_sources & server_sources
+  (network_sources + @sh.seq(retain)) & server_sources
 }
 
 ///|
@@ -640,8 +704,8 @@ fn rescue(
     "mkdir -- \{out}/shared \{out}/lwip \{uboot} \{out}/obj"
   let steps : Array[Plan] = []
   let boot = if profile.target is ("direct" | "recovery") {
-    // The installer compiles the original Mbed TLS source. Apply U-Boot's
-    // ARMv8 transform only after EFI links and keep the unrolled C fallback.
+    // This transform belongs only to external firmware. The installer uses
+    // its separately fetched Mbed TLS source under the Apache-2.0 option.
     steps.push(
       tree["Enable ARMv8 SHA-256"] <+
         "patch -p1 --fuzz=0 -i \{patches}/sha256.patch",
@@ -720,6 +784,9 @@ fn pipeline(
       fetch(build, profile.target) +
       ((dirs + model) & headers(build + "/efi")) +
       payload(build, stage, profile, early=true) +
+      efi_notices(build, stage, profile) +
+      (sh["Protect standalone EFI"] <+
+        "chmod 600 \{stage}/u-boot/cmd/rescue-snp.efi") +
       (sh["Publish Rescue EFI"] <+
         "mv -T \{stage}/u-boot/cmd/rescue-snp.efi \{build}/\{profile.image()}.efi")
     }
@@ -742,7 +809,8 @@ async fn checked(target : String) -> Profile {
 ///|
 let usage : String =
   #|Usage: moon run tools/firmware.mbtx -- [--preview|--mermaid|--dot] [--jobs N] COMMAND
-  #|  loader | rescue [--efi-only|--direct|--media-test|--recovery]
+  #|  loader | rescue [--direct|--media-test|--recovery]
+  #|  rescue --efi-only [--media-test|--recovery]
   #|  payload OUT rescue|direct|recovery|media-test | http FIRMWARE | dns FIRMWARE
 
 ///|
@@ -774,6 +842,8 @@ async fn main {
   let command : Command = match args {
     ["loader"] => Loader
     ["rescue", "--efi-only"] => EfiOnly(checked("rescue"))
+    ["rescue", "--efi-only", "--media-test"] => EfiOnly(checked("media-test"))
+    ["rescue", "--efi-only", "--recovery"] => EfiOnly(checked("recovery"))
     ["rescue", .. options] => {
       let target = match options {
         [] => "rescue"
@@ -849,18 +919,21 @@ async fn main {
 
 ///|
 async test "standalone Rescue EFI reuses the payload without rebuilding U-Boot" {
-  let plan = pipeline(
-    EfiOnly({ target: "rescue", flags: [], }),
-    "build",
-    "stage",
-    2,
-  )
-  let graph = plan.inspect()
-  assert_true(graph.find("Unpack U-Boot").is_empty())
-  assert_true(graph.find("Configure U-Boot").is_empty())
-  let publish = graph.find("Publish Rescue EFI")[0]
-  assert_true(publish.requires(graph.find("Link EFI application")[0]))
-  assert_true(publish.requires(graph.find("Stage shared model")[0]))
+  for target in ["rescue", "recovery", "media-test"] {
+    let plan = pipeline(EfiOnly({ target, flags: [], }), "build", "stage", 2)
+    let graph = plan.inspect()
+    assert_true(graph.find("Unpack U-Boot").is_empty())
+    assert_true(graph.find("Configure U-Boot").is_empty())
+    let publish = graph.find("Publish Rescue EFI")[0]
+    assert_true(publish.requires(graph.find("Link EFI application")[0]))
+    assert_true(publish.requires(graph.find("Stage shared model")[0]))
+    assert_true(publish.requires(graph.find("Protect standalone EFI")[0]))
+    assert_true(publish.requires(graph.find("Publish EFI notices")[0]))
+    if target != "rescue" {
+      let hash = graph.find("Compile sha256")[0]
+      assert_true(hash.requires(graph.find("Unpack independent Mbed TLS")[0]))
+    }
+  }
 }
 
 ///|
