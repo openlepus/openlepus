@@ -6,6 +6,7 @@ import { createConnection } from "node:net";
 import test from "node:test";
 import { bootR3, cardFor } from "./bpi-r3.mjs";
 import { loopbackPort } from "./loopback.mjs";
+import { checkRescueAssets } from "./rescue-assets.mjs";
 
 const target = process.env.OPENLEPUS_BPI_R3_TARGET;
 assert(["rescue", "uboot-rescue"].includes(target));
@@ -107,6 +108,7 @@ test("BPI-R3 automatically serves Web Rescue from the same TF card after a damag
     for (const code of facts) assert(html.includes(`<dd data-state="${code}"`));
     assert.doesNotMatch(html, /<(?:button|input|form)\b/);
   }
+  await checkRescueAssets(origin, false);
   const stream = await fetch(origin + "/events", {signal:AbortSignal.timeout(10000)});
   assert.equal(stream.status, 200);
   const reader = stream.body.pipeThrough(new TextDecoderStream()).getReader();

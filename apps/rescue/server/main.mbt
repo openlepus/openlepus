@@ -180,11 +180,7 @@ fn Session::respond(self : Session) -> Unit {
         b"HTTP/1.0 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nX-Frame-Options: DENY\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
         page(observed.val.media, english),
       )
-    Logo =>
-      reply(
-        b"HTTP/1.0 200 OK\r\nContent-Type: image/webp\r\nConnection: close\r\n\r\n",
-        logo,
-      )
+    Logo => reply(MARK_HEADER, logo)
     Asset(kind) => reply(kind.header(), resource(kind))
     Forbidden =>
       reply(b"HTTP/1.0 403 Forbidden\r\nConnection: close\r\n\r\n", b"denied\n")

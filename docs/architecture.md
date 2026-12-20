@@ -187,7 +187,7 @@ The [standalone wired image](testing.md#standalone-wired-image) starts `/sbin/ne
 
 The [Linux page builder](../apps/manager/build_pages/), host demo and [Rescue generator](../apps/manager/rescue_pages/) share the [page renderer](../libs/web/pages/). The renderer depends only on the shared model. The Linux builder runs on the build host. It emits one page per [supported locale](i18n.md#current-support) for each profile (read-only guest, router and system), one shared stylesheet and a file list for the initramfs. The guest manager selects the profile at startup. The host demo renders its read-only pages once at startup. Neither path embeds device readings or saved settings.
 
-The browser loads its local Wasm-GC application through a small [JavaScript bridge](../apps/dashboard/public/bridge.js). The [Rescue page builder](../apps/manager/rescue_pages/) renders recovery pages ahead of time so the firmware can serve them from memory.
+The browser loads its local Wasm-GC application through a small [JavaScript bridge](../apps/dashboard/public/bridge.js). Linux and the [Rescue generator](../apps/manager/rescue_pages/) share [asset paths and media types](../libs/web/assets/). Linux reads files at startup. The generator embeds pages, resource bytes, paths and response headers at build time. Each firmware resource must fit within 16,000 bytes. Only writable Rescue includes the transfer client. Each server keeps its own query handling and cache policy.
 
 ### MoonBit and native bindings
 

@@ -7,8 +7,7 @@ priv enum Asset {
 ///|
 fn Asset::header(self : Asset) -> Bytes {
   match self {
-    Bridge =>
-      b"HTTP/1.0 200 OK\r\nContent-Type: text/javascript\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+    Bridge => SCRIPT_HEADER
     Wasm =>
       b"HTTP/1.0 200 OK\r\nContent-Type: application/wasm\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
   }
@@ -64,7 +63,7 @@ fn select_route(req : @http_parser.Request, media : @rescue.Media) -> Route {
     Page(english=false, check=false)
   } else if path == b"/en"[:] {
     Page(english=true, check=false)
-  } else if path == b"/mark.webp"[:] {
+  } else if path == MARK_PATH[:] {
     Logo
   } else if path == @rescue.EVENTS_PATH[:] {
     Events
@@ -72,7 +71,7 @@ fn select_route(req : @http_parser.Request, media : @rescue.Media) -> Route {
     Diagnostics(Bridge)
   } else if path == b"/diagnostics.wasm"[:] {
     Diagnostics(Wasm)
-  } else if interactive() && path == b"/transfer.js"[:] {
+  } else if interactive() && path == TRANSFER_PATH[:] {
     Asset(Bridge)
   } else if interactive() && path == b"/recovery.wasm"[:] {
     Asset(Wasm)

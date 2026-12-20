@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { loopbackPort } from "./loopback.mjs";
+import { checkRescueAssets } from "./rescue-assets.mjs";
 import { disk, verifyMedia } from "./rescue-media.mjs";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
@@ -88,6 +89,9 @@ for (const [kinds, state] of cases) {
     browser = await chromium.launch({channel:"chrome"});
     const page = await browser.newPage({viewport:{width:390,height:844}});
     const origin = "http://127.0.0.1:"+port;
+    if (kinds.length === 0) {
+      await checkRescueAssets(origin, process.env.OPENLEPUS_RESCUE_DEDICATED === "1");
+    }
     const external = [];
     await page.route("**/*", route => {
       const url = new URL(route.request().url());
