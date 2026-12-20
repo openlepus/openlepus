@@ -155,9 +155,14 @@ fn notices(
         "cp \{out}/proton_pki/moon.mod \{dest}/Proton-PKI.moon.mod",
     ])
   }
+  let publish = if standalone {
+    "Publish standalone notices"
+  } else {
+    "Publish EFI notices"
+  }
   steps.append([
     sh["Replace previous firmware notices"] <+ "rm -rf -- \{published}",
-    sh["Publish firmware notices"] <+ "mv -T -- \{dest} \{published}",
+    sh[publish] <+ "mv -T -- \{dest} \{published}",
   ])
   @sh.seq(steps)
 }
