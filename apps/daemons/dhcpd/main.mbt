@@ -8,12 +8,14 @@ fn seconds() -> UInt64 raise {
 fn config(
   args : Array[String],
   uplink~ : String? = None,
+  virt~ : Bool = false,
 ) -> (Authority, String, @dhcp.Pool) raise {
   guard args is [_, pid, dev, address, mask, first, last] else {
     fail("invalid LAN worker")
   }
   let owner = match (pid, dev) {
-    ("--pid-file=/run/dhcp.pid", _) if @ports.accepts_lan(dev, uplink) => lan
+    ("--pid-file=/run/dhcp.pid", _) if @ports.accepts_lan(dev, uplink, virt~) =>
+      lan
     ("--pid-file=/run/wlan-dhcp.pid", "wlan0") if uplink != Some("wan") &&
       address == "10.43.0.1" &&
       mask == "255.255.255.0" &&
@@ -82,6 +84,7 @@ pub async fn run(args : Array[String]) -> Unit {
   let (owner, dev, pool) = config(
     args,
     uplink=@env.get_env_var("OPENLEPUS_WAN"),
+    virt=@roles.installed_virt(),
   )
   let counts = if owner.scope == Lan &&
     @env.get_env_var("OPENLEPUS_STATION") == Some("verify") &&

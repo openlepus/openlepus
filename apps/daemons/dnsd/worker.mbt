@@ -24,6 +24,7 @@ fn config(
   args : Array[String],
   lan : String?,
   uplink~ : String? = None,
+  virt~ : Bool = false,
 ) -> Config raise {
   guard args is [_, pid, dev, address, profile, source, wan] &&
     lan == Some(dev) &&
@@ -32,7 +33,11 @@ fn config(
   }
   let (pidfile, marker) = match (pid, dev, wan) {
     ("--pid-file=/run/dns.pid", _, _) if @ports.dns_worker(
-        wan, dev, profile, uplink,
+        wan,
+        dev,
+        profile,
+        uplink,
+        virt~,
       ) => ("/run/dns.pid", b"wired")
     ("--pid-file=/run/wlan.pid", "wlan0", "-") if uplink != Some("wan") &&
       profile == "lab" &&
@@ -117,6 +122,7 @@ pub async fn run(args : Array[String]) -> Unit {
     args,
     @env.get_env_var("OPENLEPUS_LAN"),
     uplink=@env.get_env_var("OPENLEPUS_WAN"),
+    virt=@roles.installed_virt(),
   )
   let lock = plan.claim()
   defer lock.close()

@@ -112,11 +112,15 @@ test "installed virt port identity survives enumeration order and fails closed" 
     installed_virt_pair([("eth0", lan), ("eth1", wan)]),
     ("eth1", "eth0"),
   )
+  assert_eq(
+    installed_virt_pair([("eth0", wan), ("eth2", lan)]),
+    ("eth0", "eth2"),
+  )
   for
     inventory in [
       [("eth0", wan)],
       [("eth0", wan), ("eth1", wan)],
-      [("eth0", wan), ("eth2", lan)],
+      [("eth0", wan), ("eth3", lan)],
       [("wan", wan), ("eth1", lan)],
       [("eth0", wan), ("eth1", lan), ("eth2", lan)],
     ] {

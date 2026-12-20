@@ -55,6 +55,28 @@ test "switch DNS requires board records and the exact WAN and LAN mapping" {
 }
 
 ///|
+test "DNS accepts eth2 only under the installed virt policy" {
+  let input = wired("board", "192.0.2.1")
+  input[2] = "eth2"
+  assert_true(
+    (Some(config(input, Some("eth2"), uplink=Some("eth1"))) catch { _ => None })
+    is None,
+  )
+  assert_true(
+    (Some(config(input, Some("eth2"), uplink=Some("eth1"), virt=true)) catch {
+      _ => None
+    })
+    is Some(_),
+  )
+  assert_true(
+    (Some(config(input, Some("eth2"), uplink=Some("eth0"), virt=true)) catch {
+      _ => None
+    })
+    is None,
+  )
+}
+
+///|
 test "the guest plan scopes the R4 marker and the lab-only origin by subnet" {
   let board = config(wired("board", "192.0.2.1"), Some("eth0"))
   assert_eq(board.pidfile, "/run/dns.pid")

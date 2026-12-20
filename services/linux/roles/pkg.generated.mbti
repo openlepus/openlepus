@@ -27,6 +27,8 @@ pub fn httpd_executable() -> String raise
 
 pub fn httpd_requested() -> Bool
 
+pub fn installed_virt() -> Bool
+
 // Errors
 
 // Types and methods

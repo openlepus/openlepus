@@ -155,7 +155,7 @@ fn Daemon::native_command(
   let rest = args[1 + prefix.length():]
   match (self, rest) {
     (Dhcpd(Lan), ["--pid-file=/run/dhcp.pid", dev, _, _, _, _, ""]) =>
-      @ports.accepts_lan(dev, uplink)
+      @ports.accepts_lan(dev, uplink, virt=@roles.installed_virt())
     (
       Dhcpd(Radio),
       [
@@ -169,7 +169,7 @@ fn Daemon::native_command(
       ],
     ) => uplink != Some("wan")
     (Dnsd(Lan), ["--pid-file=/run/dns.pid", dev, _, profile, _, wan, ""]) =>
-      @ports.dns_worker(wan, dev, profile, uplink)
+      @ports.dns_worker(wan, dev, profile, uplink, virt=@roles.installed_virt())
     (
       Dnsd(Radio),
       [

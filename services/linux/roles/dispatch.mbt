@@ -28,10 +28,11 @@ fn wired_worker(
   profile : String?,
   args : Array[String],
   get : (String) -> String?,
+  virt~ : Bool = false,
 ) -> Bool {
   guard get("OPENLEPUS_LAN") is Some(lan) &&
     get("OPENLEPUS_WAN") is Some(wan) &&
-    @ports.wired(wan, lan) else {
+    @ports.wired(wan, lan, virt~) else {
     return false
   }
   match (role, profile, args) {
@@ -91,9 +92,7 @@ fn select_entry(
     return None
   }
   let worker = provider && role is (Dhcp | Dns | Ntp)
-  if worker {
-    guard wired_worker(role, profile, args, get) else { return None }
-  } else if args.length() != 2 {
+  if !worker && args.length() != 2 {
     return None
   }
   // Do not even open the manifest for missing, unknown or disallowed roles.
@@ -111,6 +110,11 @@ fn select_entry(
     get("OPENLEPUS_TRY"),
   )
   guard layout.accepts_boot(context) else { return None }
+  if worker {
+    guard wired_worker(role, profile, args, get, virt=layout == Installed) else {
+      return None
+    }
+  }
   let spec = layout.spec(role)
   guard path == spec.executable else { return None }
   if worker {

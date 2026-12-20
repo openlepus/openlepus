@@ -3,6 +3,7 @@ import {
   "openlepus/model/service",
   "openlepus/model/service/dns",
   "openlepus/services/linux/ports",
+  "openlepus/services/linux/roles",
   "openlepus/services/metrics",
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",

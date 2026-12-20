@@ -73,8 +73,9 @@ pub async fn Transport::open(
   wan : String,
   lan : String,
   mac : Bytes,
+  virt~ : Bool = false,
 ) -> Transport {
-  guard @ports.wired(wan, lan) &&
+  guard @ports.wired(wan, lan, virt~) &&
     mac.length() == 6 &&
     (mac[0] & 1) == 0 &&
     mac != b"\x00\x00\x00\x00\x00\x00" else {

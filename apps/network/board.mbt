@@ -59,8 +59,9 @@ fn wired_ports(
   wan : String?,
   lan : String?,
   profile~ : String? = None,
+  virt~ : Bool = false,
 ) -> Wired raise {
-  guard wan is Some(wan) && lan is Some(lan) && @ports.wired(wan, lan) else {
+  guard wan is Some(wan) && lan is Some(lan) && @ports.wired(wan, lan, virt~) else {
     fail("expected a supported WAN and LAN pair")
   }
   { wan, lan, fixture: None, services: Listeners::new(Lan, option=profile), }
@@ -156,7 +157,7 @@ fn installed_virt_pair(
   }
   guard by_address.get("52:54:00:00:01:01") is Some(wan) &&
     by_address.get("52:54:00:00:02:01") is Some(lan) &&
-    @ports.wired(wan, lan) else {
+    @ports.wired(wan, lan, virt=true) else {
     fail("unsupported installed virt Ethernet pair")
   }
   (wan, lan)
@@ -177,7 +178,12 @@ async fn installed_virt_ports() -> Wired {
   // Child service admission and later observation use this exact pair.
   @env.set_env_var("OPENLEPUS_WAN", wan)
   @env.set_env_var("OPENLEPUS_LAN", lan)
-  wired_ports(Some(wan), Some(lan), profile=@router.prepare_lan_services())
+  wired_ports(
+    Some(wan),
+    Some(lan),
+    profile=@router.prepare_lan_services(),
+    virt=true,
+  )
 }
 
 ///|

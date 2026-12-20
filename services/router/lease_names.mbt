@@ -77,7 +77,7 @@ fn LeaseSource::matches_worker(
     }
     worker
     is ["--pid-file=/run/dhcp.pid", dev, address, subnet, first, last, ""] &&
-    @ports.accepts_lan(dev, uplink) &&
+    @ports.accepts_lan(dev, uplink, virt=@roles.installed_virt()) &&
     address == settings.lan[:] &&
     subnet == mask[:] &&
     first == settings.first[:] &&

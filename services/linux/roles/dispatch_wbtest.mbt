@@ -70,6 +70,24 @@ test "installed role admission requires its matching complete system context" {
     select_entry(roles, worker, get, () => Some(Board), provider=true),
     None,
   )
+  env["OPENLEPUS_LAN"] = "eth2"
+  env["OPENLEPUS_WAN"] = "eth1"
+  let extended = [
+    "/sbin/dhcpd", "--pid-file=/run/dhcp.pid", "eth2", "10.42.0.1", "255.255.255.0",
+    "10.42.0.100", "10.42.0.150",
+  ]
+  assert_eq(
+    select_entry(roles, extended, get, () => Some(Installed), provider=true),
+    Some((Installed, expected)),
+  )
+  env.remove("OPENLEPUS_SLOT")
+  env.remove("OPENLEPUS_TRY")
+  assert_eq(
+    select_entry(roles, extended, get, () => Some(Board), provider=true),
+    None,
+  )
+  env["OPENLEPUS_SLOT"] = "A"
+  env["OPENLEPUS_TRY"] = "0"
   env["OPENLEPUS_BOOT"] = "efi"
   assert_eq(select(Installed), None)
   env.remove("OPENLEPUS_BOOT")

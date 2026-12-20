@@ -28,6 +28,25 @@ test "the switch listener requires its board uplink" {
 }
 
 ///|
+test "the extra virt NIC requires the installed policy" {
+  let input = [
+    "lepus-dhcpd", "--pid-file=/run/dhcp.pid", "eth2", "10.42.0.1", "255.255.255.0",
+    "10.42.0.100", "10.42.0.150",
+  ]
+  assert_true(
+    (Some(config(input, uplink=Some("eth1"))) catch { _ => None }) is None,
+  )
+  assert_true(
+    (Some(config(input, uplink=Some("eth1"), virt=true)) catch { _ => None })
+    is Some(_),
+  )
+  assert_true(
+    (Some(config(input, uplink=Some("eth2"), virt=true)) catch { _ => None })
+    is None,
+  )
+}
+
+///|
 test "the simulated radio accepts only its own device, PID and pool" {
   for
     (pid, dev, first) in [

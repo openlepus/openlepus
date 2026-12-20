@@ -66,6 +66,20 @@ pub fn Layout::accepts_boot(
 }
 
 ///|
+/// The installed virt policy requires both the immutable layout and a
+/// consistent firmware context. It does not replace role or parent checks.
+pub fn installed_virt() -> Bool {
+  Layout::read() == Some(Installed) &&
+  Layout::Installed.accepts_boot(
+    @model.BootContext::parse(
+      @env.get_env_var("OPENLEPUS_SLOT"),
+      @env.get_env_var("OPENLEPUS_BOOT"),
+      @env.get_env_var("OPENLEPUS_TRY"),
+    ),
+  )
+}
+
+///|
 /// Each executable uses this same mapping. Only the immutable image selects
 /// a layout. A retry preserves this spec and gets a new child PID.
 #derive(Eq, Debug)

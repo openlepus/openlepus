@@ -8,6 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { gunzipSync } from "node:zlib";
 import { deviceData, region, seedData, seedSettings, systemSlots } from "./firmware-disk.mjs";
+import { upstreamDhcp } from "./dhcp-upstream.mjs";
 import { loopbackPort } from "./loopback.mjs";
 import { recover, retryInstall, watchWrites } from "./recovery.mjs";
 import {
@@ -19,6 +20,40 @@ import { traceSteps } from "./trace-steps.mjs";
 assert(firmware, "Set OPENLEPUS_EFI to external ARM64 UEFI firmware");
 
 if (process.env.OPENLEPUS_INSTALLED_NATIVE === "1" && !process.env.OPENLEPUS_INSTALLED_UPGRADE) {
+  test((direct ? "U-Boot" : "EFI") + " installed virtual board identifies ports with a third NIC", async t => {
+    const dir = await mkdtemp("/tmp/openlepus-installed-ports-");
+    t.after(() => rm(dir, {recursive:true, force:true}));
+    // The extra fixture is enumerated first by this guest, pushing at least
+    // one selected MAC to eth2. It is not attached to the LAN or WAN peer.
+    let route;
+    const router = boot(t, dir, "router", [["wan", "01:01"], ["lan", "02:01"], ["spare", "03:01"]], undefined, {
+      onLine: line => { route ||= line.match(/^routing ready wan=(eth[0-2]) lan=(eth[0-2])$/); },
+    });
+    const {upstream, page} = await connectLab(t, dir, router);
+    assert(route, "missing selected interface evidence");
+    assert(route[1] === "eth2" || route[2] === "eth2", route[0]);
+    assert.notEqual(route[1], route[2]);
+    await upstream.stop();
+    await page.locator("#wired-toggle").click();
+    await page.locator("#set-dhcp").check();
+    await page.locator("#apply:enabled").click();
+    await router.expect(/^settings pending$/);
+    await page.locator("#confirm:enabled").click();
+    await router.expect(/^settings committed$/);
+    const peer = await upstreamDhcp(t, dir + "/wan", {echo:true});
+    await page.locator("#wan-ip").filter({hasText:"192.0.2.40/24"}).waitFor({timeout:45000});
+    for (let i = 0; i < 900 && (peer.acks < 2 || peer.gatewayEchoes < 1); i++) await delay(50);
+    assert(peer.acks >= 2, "WAN lease must be acquired and renewed");
+    assert(peer.gatewayEchoes > 0, "gateway probe must reach the independent peer");
+    await page.locator("#update-toggle").click();
+    await page.locator("#show-restart:enabled").click();
+    const stale = page.locator('#status[data-state="stale"]').waitFor();
+    await page.locator("#do-restart").click();
+    await stale;
+    await page.locator('#status[data-state="fresh"]').waitFor({timeout:60000});
+    await page.locator("#wan-ip").filter({hasText:"192.0.2.40/24"}).waitFor({timeout:45000});
+  });
+
   test((direct ? "U-Boot" : "EFI") + " installed system archive uses named hard links", async t => {
     const slot = await readFile(images + "/factory.olst");
     const archive = gunzipSync(slot.subarray(768 + Math.ceil(slot.readUInt32LE(260)/512)*512));
