@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 864 685" width="864" height="685" role="img" aria-labelledby="title desc" lang="zh-CN">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 864 805" width="864" height="805" role="img" aria-labelledby="title desc" lang="zh-CN">
   <title id="title">Linux、UEFI 与 U-Boot 下的系统分层架构</title>
-  <desc id="desc">Linux 运行管理服务。UEFI 与 U-Boot 通过各自的适配器运行同一套 Web Rescue。Linux、UEFI 和 U-Boot 复用共享层的网络协议与工具箱逻辑，各环境按能力启用功能。Linux 已在 BPI-R3 真机上运行。BPI-R3 QEMU 已验证三条路径。</desc>
+  <desc id="desc">Linux 分进程运行受监督的服务，UEFI 与 U-Boot 共用 Web Rescue。可移植的 MoonBit 规则接收事件并返回动作。Linux 使用 Async，固件使用事件循环。两种救援环境中只有 UEFI 支持块读取。BPI-R3 模拟环境覆盖三条启动路径。</desc>
   <style>
     text { font: 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, "Noto Sans CJK SC", sans-serif; fill: #354963 }
     .heading { font-size: 18px; font-weight: 700; fill: #14243b }
@@ -16,7 +16,6 @@
     .badge { fill: white; font-weight: 700; font-size: 14px; text-anchor: middle }
     .link { fill: none; stroke: #536896; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
     .card { fill: white; stroke: #b4c6d7 }
-    .dhcp { fill: #1365bd }
     .base { fill: #eff3f9 }
     .rule { stroke: #b7c4db }
     .section-icon { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round }
@@ -40,7 +39,6 @@
       .badge { fill: #14243b }
       .link { stroke: #a9bdf7 }
       .card { fill: #192639; stroke: #54657c }
-      .dhcp { fill: #8cc7ff }
       .base { fill: #1b2535 }
       .rule { stroke: #485976 }
     }
@@ -83,15 +81,15 @@
     <text class="meta" x="461" y="71">由 /init（PID 1）监督</text>
     <g class="center" transform="translate(17 90)">
       <rect class="card" width="217" height="68" rx="8"/>
-      <text class="label" x="108" y="28">管理应用</text>
-      <text x="108" y="51">HTTPS 入口 · 管理与实时状态</text>
+      <text class="label" x="108" y="28">Web 管理服务</text>
+      <text x="108" y="51">请求与状态快照</text>
       <rect class="card" x="227" width="217" height="68" rx="8"/>
       <text class="label" x="335" y="28">网络控制器</text>
       <text x="335" y="51">配置生效与回退</text>
     </g>
     <rect class="card" x="17" y="170" width="444" height="76" rx="8"/>
-    <text class="label center" x="239" y="202">本地维护</text>
-    <text class="center" x="239" y="226">命令行 · 可选认证 Shell</text>
+    <text class="label center" x="239" y="202">服务进程 · HTTPS、DHCPv4、DNS、NTP 观测</text>
+    <text class="center" x="239" y="226">维护配置 · 命令行与可选 Shell</text>
     <text class="center" x="239" y="277">multi-call ELF · 硬链接 · 独立进程</text>
   </g>
 
@@ -102,8 +100,8 @@
     <g class="center" transform="translate(0 9)">
       <rect class="card" x="17" y="53" width="340" height="95" rx="8"/>
       <text class="label rescue-ink" x="187" y="79">共用应用 · HTTP / lwIP</text>
-      <text x="187" y="106">默认：只读诊断 · 固定 IP</text>
-      <text x="187" y="130">UEFI 可选：DHCPv4 · 本地 DNS</text>
+      <text x="187" y="106">默认只读诊断 · 固定 IP</text>
+      <text x="187" y="130">UEFI 可选服务 · DHCPv4 与本地 DNS</text>
       <path class="link" d="M187 148v12H99v13M187 160h87v13"/>
       <rect class="card" x="17" y="173" width="165" height="85" rx="8"/>
       <text class="label" x="99" y="194">UEFI</text>
@@ -118,34 +116,49 @@
     </g>
   </g>
 
-  <path class="link" d="M239 401v9m-3-3 3 3 3-3M677 401v9m-3-3 3 3 3-3" aria-hidden="true"/>
-  <rect class="client" y="411" width="864" height="126" rx="11"/>
-  <use href="#icon-layers" x="18" y="436" width="20" height="20" class="section-icon tone-client" aria-hidden="true"/>
-  <text class="heading" x="46" y="452" style="font-size: 16px">共享代码层（MoonBit）</text>
-  <text x="18" y="477">Linux · UEFI · U-Boot</text>
-  <text x="18" y="500">按目标能力启用功能</text>
-  <path class="rule" d="M236 423v102M256 473h590"/>
-  <text class="label" x="256" y="435">网络协议核心 · Sans-I/O</text>
-  <text class="dhcp" x="256" y="458">DHCPv4 · DNS · NTP</text>
-  <text x="517" y="458">其他协议</text>
-  <text class="label" x="256" y="498">维护工具箱</text>
-  <text x="256" y="521">命令与诊断 · 适用工具可脱离操作系统运行</text>
-
-  <g transform="translate(0 74)">
-  <g class="center">
-    <rect class="base" y="473" width="478" height="64" rx="11"/>
-    <use href="#icon-kernel" x="183" y="484" width="17" height="17" class="section-icon tone-linux" aria-hidden="true"/>
-    <text class="label" x="250" y="499">Linux 内核</text>
-    <text x="239" y="521">套接字 · IPv4 转发 · nftables · 存储</text>
-    <rect class="base" x="490" y="473" width="182" height="64" rx="11"/>
-    <use href="#icon-uefi" x="528" y="484" width="17" height="17" class="section-icon tone-rescue" aria-hidden="true"/>
-    <text class="label" x="591" y="499">UEFI 适配器</text>
-    <text x="581" y="521">SNP · 块设备 I/O</text>
-    <rect class="base" x="682" y="473" width="182" height="64" rx="11"/>
-    <use href="#icon-plug" x="709" y="484" width="17" height="17" class="section-icon tone-rescue" aria-hidden="true"/>
-    <text class="label" x="784" y="499">U-Boot 适配器</text>
-    <text x="773" y="521">Standalone ABI</text>
+  <use href="#exchange" x="239" y="406"/>
+  <use href="#exchange" x="677" y="406"/>
+  <g transform="translate(0 427)">
+    <rect class="client" width="864" height="148" rx="12"/>
+    <use href="#icon-layers" x="17" y="11" width="18" height="18" class="section-icon tone-client" aria-hidden="true"/>
+    <text class="heading" x="44" y="30">可移植的 MoonBit 核心</text>
+    <text class="meta" x="847" y="30">按目标环境的能力启用功能</text>
+    <g class="center">
+      <rect class="card" x="17" y="45" width="410" height="85" rx="8"/>
+      <text class="label wasm-ink" x="222" y="70">Sans-I/O 网络协议</text>
+      <text x="222" y="94">字节、事件与时间 → 动作与截止时间</text>
+      <text x="222" y="116">DHCPv4 租约 · DNS 应答 · NTP 报文</text>
+      <rect class="card" x="437" y="45" width="410" height="85" rx="8"/>
+      <text class="label wasm-ink" x="642" y="70">配置与诊断</text>
+      <text x="642" y="94">配置试用回滚 · 介质探测决策</text>
+      <text x="642" y="116">用 MoonBit Prove 验证关键不变量</text>
+    </g>
   </g>
+
+  <g class="center" transform="translate(0 585)">
+    <rect class="base" width="864" height="36" rx="9"/>
+    <text class="label" x="432" y="24">能力接口 · 报文收发 · 单调时钟 · 有界块读取</text>
+  </g>
+  <g class="center" transform="translate(0 631)">
+    <rect class="linux" width="478" height="100" rx="11"/>
+    <use href="#icon-kernel" x="160" y="11" width="18" height="18" class="section-icon tone-linux" aria-hidden="true"/>
+    <text class="label linux-ink" x="250" y="27">Linux 适配器</text>
+    <text x="239" y="53">MoonBit Async · 套接字 · Netlink · 存储</text>
+    <path class="rule" d="M17 65h444"/>
+    <text x="239" y="87">Linux 内核 · IPv4 转发 · nftables</text>
+    <rect class="rescue" x="490" width="182" height="100" rx="11"/>
+    <use href="#icon-uefi" x="513" y="11" width="18" height="18" class="section-icon tone-rescue" aria-hidden="true"/>
+    <text class="label rescue-ink" x="593" y="27">UEFI 适配器</text>
+    <text x="581" y="53">事件循环 · SNP</text>
+    <text x="581" y="80">块设备 I/O</text>
+    <rect class="rescue" x="682" width="182" height="100" rx="11"/>
+    <use href="#icon-plug" x="698" y="11" width="18" height="18" class="section-icon tone-rescue" aria-hidden="true"/>
+    <text class="label rescue-ink" x="786" y="27">U-Boot 适配器</text>
+    <text x="773" y="53">事件循环 · 以太网帧</text>
+    <text x="773" y="80">无块设备 I/O</text>
+  </g>
+
+  <g transform="translate(0 194)">
   <rect class="base" y="547" width="248" height="64" rx="11"/>
   <use href="#icon-board" x="18" y="557" width="17" height="17" class="section-icon tone-neutral" aria-hidden="true"/>
   <text class="label" x="43" y="572">实体硬件</text>

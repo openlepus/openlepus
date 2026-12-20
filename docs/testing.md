@@ -183,7 +183,7 @@ The [ARM64 test](../tests/e2e/embedded-lan.test.mjs) boots `device/boot.cpio` di
 
 An isolated Ethernet client obtains a lease and resolves its local name. A second boot reuses the disk and exposes only local HTTPS over loopback. The browser signs in with the matching setup card and checks the saved lease. This test covers direct Linux boot in emulation. Physical port mapping and board storage need separate verification.
 
-The standalone and BPI-R3 production device archives and the opt-in native maintenance archive omit BusyBox. The legacy serial-rescue profile remains frozen with its BusyBox applets until its replacement meets the recovery criteria. Independent lab peers and the installed firmware reference path still include BusyBox and are qualified separately.
+The standalone, BPI-R3 and [installed virtual device](firmware.md#choose-a-boot-path) production archives and the opt-in native maintenance archive omit BusyBox. The legacy serial-rescue profile remains frozen with its BusyBox applets until its replacement meets the recovery criteria. Independent lab peers and the explicit `direct-lab-reference` fixture still include BusyBox and are qualified separately.
 
 ### Inventory BusyBox dependencies
 

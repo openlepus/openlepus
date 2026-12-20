@@ -4,6 +4,43 @@ OpenLepus OS runs a local management service alongside a separate network contro
 
 The [standalone wired image](testing.md#standalone-wired-image) and [BPI-R3 emulator](testing.md#boot-from-a-virtual-microsd-card) start the OpenLepus DHCPv4 server and DNS forwarder on first boot. Both use the same device initramfs. It contains both workers and [rejects provider overrides](../services/router/state.mbt). OpenLepus Linux has run on physical BPI-R3 hardware. Full [wired first-boot acceptance](https://github.com/openlepus/openlepus/issues/13) and [physical Web Rescue acceptance](https://github.com/openlepus/openlepus/issues/14) are tracked separately.
 
+## Architecture boundaries
+
+![Entry points, portable decisions, runtime adapters and deployment targets](diagrams/architecture-en.svg)
+
+Use these boundaries to design and review a feature. The [service matrix](#service-targets) describes current availability. Check the active profile before exposing a shared operation.
+
+| Question | Contract | Example |
+| --- | --- | --- |
+| What does the operation do? | Define typed inputs, results, errors and any state transitions in portable MoonBit. Expose configuration, lifecycle, snapshots and events for long-running services. | A media probe decides which sectors to request and how to interpret the bytes. |
+| Who invokes it? | Web, CLI, optional Shell and automation entry points translate input and present results. Enforce the operation's access policy on the device. | A diagnostic request permits reads only. Installation requires separate authorization and fresh checks. |
+| What does it need? | Declare small ports for specific capabilities. The runtime supplies their implementations and owns handles, scheduling and resource limits. | A bounded block read can use a borrowed Linux descriptor or UEFI Block I/O. The standalone U-Boot profile lacks this capability. |
+| How is it delivered? | Select implementations and entry points when building the image. Check the installed names and actual contents of each profile. | Linux uses hard links to a multi-call ELF. Firmware loads a separate Rescue application. |
+
+Keep dependencies pointing toward the operation. An entry point can invoke a typed service directly or through an authenticated transport. A controller must never script an interactive command or parse presentation text. Compose adapters at startup. Avoid a universal platform interface and platform switches inside the operation.
+
+Derive runtime labels and available actions from the active adapter and profile. Distinguish a missing capability, absent media, a read failure and a successfully read but unsupported layout. Carry the same facts through the initial snapshot, subsequent events and localized views. Only a successful observation can establish the layout.
+
+### Decisions and evidence
+
+Apply [Sans-I/O](#network-protocol-cores) to network protocols. For other behavior, extract a pure decision when a choice affects safety, recovery or progress. A single function often suffices. Introduce explicit state when the next decision depends on earlier events. Keep straightforward I/O in the adapter.
+
+For example, [the trial decision](../libs/model/service/trial.mbt) takes the current trial, seconds since boot and confirmation status. It selects whether to keep, persist or restore the configuration. The owner performs the save or restore, handles failure and publishes the result. The browser can preview validation, but the device repeats it against current observations.
+
+| Evidence | What to check |
+| --- | --- |
+| [MoonBit Prove](development.md#protocol-proofs) | Specify critical invariants on the production function, including boundary conditions and the allowed results on both sides. For a trial, expiration wins even at equality. Identify any payload or branch the contract leaves unconstrained. |
+| Deterministic tests | Check concrete values such as the saved settings to restore, codec output, machine arithmetic, clock wraparound and event sequences. Include missing, failed and late completions. |
+| Adapter and system tests | Exercise actual I/O, persistence, cancellation and independent client behavior. Report host, emulated target and physical board evidence separately. |
+
+### State ownership and failure isolation
+
+For each resource identify the writer of desired state, the source and freshness of observations, and the owner of durable records. The network controller owns network intent and confirmed settings. DHCP owns its leases. The manager relays requests and snapshots. Reconnecting clients refresh observations without replaying commands.
+
+Use a monotonic clock for elapsed time and deadlines. Specify its epoch, unit and rounding at each boundary. Preserve precision through comparisons. Keep civil time for timestamps and protocols that require it. Define restart behavior explicitly before persisting a deadline tied to a boot. Track both the configuration revision and the running instance, since a restart can reuse the same configuration. [Cancel replaced work](#io-ownership-and-cancellation) and reject late results independently.
+
+Test failures at their own boundary. A manager restart must preserve kernel forwarding and the controller's pending trial. A failed worker needs a scoped repair and a fresh client check. Controller recovery must reconcile saved intent with observed state before replacing workers. Pre-boot Rescue has its own entry path. A disconnected dashboard alone establishes neither a forwarding failure nor a reason to enter Rescue.
+
 ## Service integration
 
 Use [Ports and Adapters](https://alistair.cockburn.us/hexagonal-architecture/) to keep dependencies pointing toward the domain. Keep contracts simple (KISS). The [reconciler](../services/control/reconcile.mbt) illustrates the Open–Closed Principle. A new health check supplies observation and repair functions without changing the scheduler.
@@ -30,19 +67,24 @@ Test transitions with packet fixtures and explicit time advances, including fail
 
 ### Network daemons
 
-Name each Linux daemon after its command and keep it in its own package under [apps/daemons](../apps/daemons/). The [multi-call entry point](../apps/network/providers/main.mbt) selects one role per process. Deliver all OpenLepus Linux services and maintenance commands in that one executable; do not publish separate daemon binaries. Each role, including the manager and network controller, and each maintenance command has its own hard-link entry and is selected by argv[0], without a lepus prefix. A name selects behavior but does not authorize it; admission and process supervision remain explicit. Existing standalone builds are temporary test and migration fixtures, not release artifacts. A daemon can use another service's published data through a typed interface. Keep its live state, sockets, timers and shutdown path private to its own process.
+Name each Linux daemon after its command and keep it in its own package under [apps/daemons](../apps/daemons/). A daemon can use another service's published data through a typed interface. Keep its live state, sockets, timers and shutdown path private to its own process.
+
+The [production](../apps/network/providers_production/main.mbt), [development](../apps/network/providers_development/main.mbt) and [maintenance](../apps/network/providers/main.mbt) entry points select one role per process. Build one multi-call ELF per Linux device profile. Install hard links under `/bin` for ordinary commands and `/sbin` for services and administrative commands. Dispatch by `argv[0]` without a `lepus` prefix. Verify [role admission](service-management.md#launch-contract) independently of the name. Keep PID 1 separate and standalone daemon builds confined to tests and migration.
+
+The dispatch contract requires rejection of undeclared selectors. The current [shared runtime](../apps/network/provider_runtime/runtime.mbt) still accepts legacy `lepus help` and `lepus version` after a production catalog miss. Check the enabled entries and the rejection paths for each profile.
 
 | Command | Sans-I/O core | Linux adapter |
 | --- | --- | --- |
 | `httpd` | [HTTP exchange](../apps/daemons/httpd/protocol/) checks requests, reconstructs trusted headers, frames streaming bodies and decides when to switch to a WebSocket tunnel. | [HTTP worker](../apps/daemons/httpd/) loads credentials, binds the wired TLS listener, drops privileges and relays bytes to the manager on loopback. |
 | `dnsd` | [DNS](../libs/model/service/dns/) selects local or upstream answers and manages cache entries, retries and deadlines. | [DNS worker](../apps/daemons/dnsd/) drives UDP and TCP, follows lease changes and replaces upstream resolvers. |
 | `dhcpd` | [DHCPv4](../libs/model/service/dhcp/) owns address selection, conflict decisions, leases and reply encoding. | [DHCP worker](../apps/daemons/dhcpd/) drives packet sockets and checkpoints leases before delivery. |
+| `ntpd` | [NTP](../libs/model/service/ntp/) handles packets and sample validation. | The [experimental observer](../apps/daemons/ntpd/) probes DHCP time sources on Linux. Clock adjustment and LAN serving are isolated experiments. |
 
 The [HTTP core](../apps/daemons/httpd/protocol/exchange.mbt) drives two moonhttp parsers with byte input. A successful admission returns a request and time budgets. An early manager reply ends the upload. A successful upgrade hands both streams' remaining bytes to the [relay](../apps/daemons/httpd/proxy/relay.mbt). The [TLS adapter](../apps/daemons/httpd/transport/) supplies entropy and exchanges records with moontls. The HTTP core and authentication tests run on LLVM and Wasm-GC. Web Rescue keeps its separate pre-boot HTTP implementation.
 
 Share small [Linux helpers](../apps/daemons/internal/runtime/) for numeric endpoints, ownership locks and atomic PID publication. The [controller](../apps/network/daemon.mbt) checks each foreground child's readiness and PID and joins it on failure. Only `dnsd` keeps a control pipe open for resolver changes. Keep daemon-specific privileges, durability and recovery policies with their owners.
 
-For a new service, declare its targets and scope, choose a protocol core, then add its adapter, [launch contract](service-management.md#launch-contract) and independent [client and process checks](../tests/service-layouts/providers.test.mjs). For example, a time server would consume a clock sample and its quality, return a packet or stay silent, and use monotonic time for deadlines. Its adapter would own UDP and clock access. Keep the clock source independent of the listener.
+For a new service, declare its targets and scope, choose a protocol core, then add its adapter, [launch contract](service-management.md#launch-contract) and independent [client and process checks](../tests/service-layouts/providers.test.mjs). For example, the [isolated time server](time.md#first-implementation-linux-only) separates the clock source from the listener. Its adapter owns UDP and clock access.
 
 ### Service targets
 
@@ -56,8 +98,9 @@ Web Rescue shares the [MoonBit server](../apps/rescue/server/) and lwIP transpor
 | LAN addresses | One DHCP server per active subnet. The wired device restores its own leases from `/state`. Lab profiles can add a separate simulated WLAN. | Fixed address by default. The [optional DHCP profile](testing.md#dhcp-in-web-rescue) uses the same engine with four volatile addresses and no gateway. | Fixed address on the recovery LAN. |
 | DNS | Local records and upstream forwarding on the wired LAN. Local records only on a separate simulated WLAN. | Direct IP access by default. The [optional resolver](testing.md#dns-in-web-rescue) requires the DHCP profile and answers for `rescue.test` over UDP and TCP without an upstream. | Direct IP access. |
 | WAN client, routes, filtering and Wi-Fi | Static IPv4 or an in-process native DHCP client. Linux handles forwarding and packet policy. The simulated station runs only in the lab. | One recovery interface. No WAN, forwarding, radio management or simulated station. | One recovery interface. |
+| Time service | [Experimental NTP observer](time.md#first-implementation-linux-only) on device images. No clock adjustment or LAN replies. | No NTP service. | No NTP service. |
 | Administration and observation | Local HTTPS dashboard, WebSocket snapshots, network trials and service health. | HTTP diagnostics and server-sent events. | The same read-only HTTP diagnostics and server-sent events. |
-| Firmware and storage | Installed system update, confirmation and rollback. Durable network records in `/state`. | Read-only diagnostics by default. Only the provisioned build writes supported media during installation or repair. No writes to Linux service state. | The standalone adapter reports media operations as unavailable. |
+| Firmware and storage | Installed system update, confirmation and rollback. Durable network records in `/state`. | Read-only diagnostics by default. Only the provisioned build writes supported media during installation or repair. No writes to Linux service state. | The standalone ABI provides no block I/O. The shared page currently shows an unsupported layout for this case. |
 
 Keep maintenance commands and diagnostic decisions in the portable toolbox. Each runtime adapter supplies the required capabilities and each entry point exposes the tools available on its target. Use independent clients to verify the enabled services.
 
@@ -81,7 +124,7 @@ The firmware adapter uses the [existing event pump](../platform/efi/rescue/netwo
 
 The BPI-R3 hardware TF images use a Linux [multi-call binary](service-management.md#current-images) with hard-link entries for the manager, HTTPS worker, network controller, DHCPv4 server, DNS forwarder and NTP observer. These are separate processes of one ELF. PID 1 supervises the manager and controller. The controller starts the HTTPS, DHCP, DNS and NTP workers.
 
-The [standalone wired image](service-management.md#current-images) uses the same multi-call service layout. Each role has its own PID and address space.
+The [standalone wired image](service-management.md#current-images) and [installed virtual device](firmware.md#choose-a-boot-path) use the same multi-call service layout. Each role has its own PID and address space. The default installed image omits Shell. The experimental [maintenance and development builds](firmware.md#installed-maintenance-profile) each select their own command catalog and ELF.
 
 The [six test layouts](../tests/service-layouts/README.md#role-matrix) vary packaging and supervision independently. The [Plan D experiment](service-management.md#plan-d-experiment) tests direct PID 1 supervision of the controller, manager and two synthetic workers. The HTTPS worker remains a child of the controller in every layout.
 
