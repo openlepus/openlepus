@@ -25,5 +25,8 @@ async fn main {
       return
     }
   }
+  if @diagnostics.dispatch_legacy(@env.args(), @env.get_env_var) is Some(code) {
+    @env.exit(code)
+  }
   @provider_runtime.run()
 }

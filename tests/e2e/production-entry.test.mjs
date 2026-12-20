@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import {execFileSync, spawnSync} from "node:child_process";
+import {linkSync, mkdtempSync, rmSync} from "node:fs";
+import {dirname, join} from "node:path";
 import test from "node:test";
 import {buildPath} from "./artifacts.mjs";
 
@@ -44,14 +46,44 @@ test("retired WAN callbacks cannot select a service in production", () => {
   }
 });
 
-test("production binary keeps the shared diagnostic runtime", () => {
-  const result = spawnSync(executable, ["uptime"], {argv0:"/sbin/lepus", env, encoding:"utf8", timeout:5000});
-  assert.ifError(result.error);
-  assert.equal(result.status, 0);
-  assert.match(result.stdout, /Uptime: \d+ s/);
+test("production rejects undeclared links and prefixed diagnostics", t => {
+  const dir = mkdtempSync(join(dirname(executable), "entry-"));
+  t.after(() => rmSync(dir, {recursive:true, force:true}));
+  for (const name of ["help", "version", "uptime", "status", "lsh", "unknown"]) {
+    const path = join(dir, name);
+    linkSync(executable, path);
+    for (const [file, argv0, args] of [[path, path, []], [executable, "/sbin/lepus", [name]],
+      [executable, "lepus", [name]], [executable, "unknown", [name]]]) {
+      const result = spawnSync(file, args, {argv0, env, input:"", encoding:"utf8", timeout:5000});
+      assert.ifError(result.error);
+      assert.equal(result.status, 64, [argv0, ...args].join(" "));
+      assert.equal(result.stdout, "");
+    }
+  }
 });
 
-test("production source dependencies exclude the maintenance shell and catalog", () => {
+test("only explicit diagnostic profiles accept legacy prefixes", () => {
+  for (const profile of ["providers_serial", "providers", "providers_development"]) {
+    const file = buildPath(`llvm/debug/build/openlepus/network/${profile}/${profile}.exe`);
+    function run(argv0, args, vars = env) {
+      const result = spawnSync(file, args, {argv0, env:vars, input:"", encoding:"utf8", timeout:5000});
+      assert.ifError(result.error);
+      return result;
+    }
+    for (const name of ["uptime", "help", "version"]) {
+      assert.equal(run("/sbin/lepus", [name]).status, 0, profile);
+      assert.equal(run("/bin/" + name, []).status, profile === "providers_serial" ? 64 : 0, profile);
+      assert.equal(run("unknown", [name]).status, 64, profile);
+      assert.equal(run("lepus", [name, "extra"]).status, 64, profile);
+      for (const marker of ["OPENLEPUS_WAN_CLIENT_ID", "OPENLEPUS_WAN_INTERFACE"]) {
+        assert.equal(run("lepus", [name], {...env, [marker]:"partial"}).status, 64, profile);
+      }
+    }
+    if (profile === "providers_serial") assert.equal(run("/bin/lsh", []).status, 64);
+  }
+});
+
+test("production source dependencies exclude diagnostics, the maintenance shell and catalog", () => {
   const tree = JSON.parse(execFileSync("moon", ["-C", "apps/network", "tree", "--package", "--target", "llvm", "--json"], {encoding:"utf8"}));
   assert.equal(tree.status, "success");
   const start = tree.nodes.findIndex(n => n.module === "openlepus/network" && n.rel === "providers_production");
@@ -68,7 +100,7 @@ test("production source dependencies exclude the maintenance shell and catalog",
   }
   for (const i of seen) {
     const node = tree.nodes[i];
-    assert(!(node.module === "openlepus/services" && node.rel === "shell"), "shell linked into production");
+    assert(!(node.module === "openlepus/services" && ["shell", "diagnostics"].includes(node.rel)), node.rel + " linked into production");
     assert(!(node.module === "openlepus/network" && node.rel === "command_catalog/maintenance"), "maintenance catalog linked into production");
   }
 });

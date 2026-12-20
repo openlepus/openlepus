@@ -78,6 +78,8 @@ test("BPI-R3 UART requires its own password and can recover the Web manager", {t
   const identity = "device-hardware-rescue";
   const archive = await readFile(buildPath(identity, "boot.cpio"));
   checkHardwareLayout(archive);
+  assert(archive.includes(await readFile(buildPath("aarch64/lepus-serial"))));
+  assert(!archive.includes("bin/lsh\0"));
   const card = checkDeviceIdentity(identity, archive);
   const passwordPath = buildPath(identity, "serial-password");
   const password = (await readFile(passwordPath, "utf8")).trim();

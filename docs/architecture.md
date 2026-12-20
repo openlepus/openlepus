@@ -105,7 +105,7 @@ Name each Linux daemon after its command and keep it in its own package under [a
 
 The [production](../apps/network/providers_production/main.mbt), [development](../apps/network/providers_development/main.mbt) and [maintenance](../apps/network/providers/main.mbt) entry points select one role per process. Build one multi-call ELF per Linux device profile. Install hard links under `/bin` for ordinary commands and `/sbin` for services and administrative commands. Dispatch by `argv[0]` without a `lepus` prefix. Verify [role admission](service-management.md#launch-contract) independently of the name. Keep PID 1 separate and standalone daemon builds confined to tests and migration.
 
-The dispatch contract requires rejection of undeclared selectors. The current [shared runtime](../apps/network/provider_runtime/runtime.mbt) still accepts legacy `lepus help` and `lepus version` after a production catalog miss. Check the enabled entries and the rejection paths for each profile.
+The [production dispatcher](../apps/network/provider_runtime/runtime.mbt) rejects undeclared selectors with exit 64. Production links only the six service entries. The opt-in [legacy serial image](../apps/network/providers_serial/main.mbt) uses the same service links and accepts prefixed diagnostics such as `lepus help` without linking the native Shell. Maintenance and development retain these prefixes alongside their generated diagnostic links. A selector never grants service authority.
 
 | Command | Sans-I/O core | Linux adapter |
 | --- | --- | --- |

@@ -14,6 +14,8 @@ pub async fn df_command(Array[String]) -> Int32
 
 pub fn diagnostic_path(String) -> Bool
 
+pub async fn dispatch_legacy(Array[String], (String) -> String?) -> Int32?
+
 pub async fn dmesg_command(Array[String]) -> Int32
 
 pub fn filesystem_space(String) -> FilesystemSpace raise

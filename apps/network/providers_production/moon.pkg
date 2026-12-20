@@ -1,7 +1,6 @@
 import {
   "openlepus/network/provider_runtime",
   "openlepus/network/command_catalog/production",
-  "moonbitlang/core/env",
 }
 
 pkgtype(kind: "executable")

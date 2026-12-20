@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import {execFileSync} from "node:child_process";
 import {mkdtemp, readFile, rm} from "node:fs/promises";
 import {setTimeout as delay} from "node:timers/promises";
 import test from "node:test";
@@ -14,10 +13,9 @@ test("native maintenance keeps WAN renewal, gateway probing and Web available", 
   t.after(() => rm(dir, {recursive:true, force:true}));
   const identity = "device-hardware-native-shell";
   const archive = await readFile(buildPath(identity, "boot.cpio"));
-  checkHardwareLayout(archive);
+  const entries = checkHardwareLayout(archive);
   checkDeviceIdentity(identity, archive);
   if (process.env.OPENLEPUS_EXPECT_NO_BUSYBOX === "1") {
-    const entries = execFileSync("cpio", ["-it", "--quiet"], {input:archive, encoding:"utf8"}).trim().split("\n");
     assert(!entries.includes("bin/busybox"), "device archive contains BusyBox");
   }
   const password = (await readFile(buildPath(identity, "serial-password"), "utf8")).trim();

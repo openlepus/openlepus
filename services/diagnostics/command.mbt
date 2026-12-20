@@ -4,6 +4,25 @@
 async fn invoke(name : String, args : Array[String]) -> Int32 {
   let request = ["lepus", name, ..args]
   guard select(request, _ => None) is Some(command) else { return 2 }
+  execute(command)
+}
+
+///|
+/// The serial and diagnostic profiles retain the original prefixed syntax.
+/// Preserve exit 64 for an unrecognized legacy invocation.
+pub async fn dispatch_legacy(
+  args : Array[String],
+  get : (String) -> String?,
+) -> Int32? {
+  guard args is ["/sbin/lepus" | "lepus", ..] &&
+    select(args, get) is Some(command) else {
+    return None
+  }
+  Some(execute(command))
+}
+
+///|
+async fn execute(command : Diagnostic) -> Int32 {
   run(command) catch {
     err if @async.is_being_cancelled() => raise err
     NoReply(target) => {

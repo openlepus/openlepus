@@ -12,15 +12,15 @@ import { checkDeviceIdentity } from "./setup-card.mjs";
 test("BPI-R3 boots from microSD and serves the wired dashboard with WAN unplugged", {timeout:240000}, async t => {
   const dir = await mkdtemp("/tmp/openlepus-r3-");
   t.after(() => rm(dir, {recursive:true, force:true}));
-  const archive = await readFile(buildPath(r3Identity, "boot.cpio"));
-  const entries = execFileSync("cpio", ["-it", "--quiet"], {input:archive, encoding:"utf8"}).split("\n");
+  const filename = buildPath(r3Identity, "boot.cpio");
+  const archive = await readFile(filename);
   assert.deepEqual(auditBusybox(archive), [], "device BusyBox inventory");
   if (r3Identity === "device-hardware") {
-    checkHardwareLayout(archive);
+    const entries = checkHardwareLayout(archive);
     assert(!entries.includes("bin/lsh"), "production image must not install lsh");
     const links = ["sbin/lepus", "sbin/network", "sbin/manager", "sbin/httpd", "sbin/dhcpd", "sbin/dnsd", "sbin/ntpd"];
     for (const link of links) assert(entries.includes(link), link);
-    execFileSync("cpio", ["-id", "--quiet", ...links], {cwd:dir, input:archive});
+    execFileSync("cpio", ["-id", "--quiet", "-F", filename, ...links, "init", "sbin/init"], {cwd:dir});
     const image = await readFile(dir + "/sbin/lepus");
     assert.deepEqual(image, await readFile(buildPath("aarch64/lepus")), "production image must use production ELF");
     const canonical = await stat(dir + "/sbin/lepus");
@@ -29,7 +29,6 @@ test("BPI-R3 boots from microSD and serves the wired dashboard with WAN unplugge
       assert.equal(entry.dev, canonical.dev, link);
       assert.equal(entry.ino, canonical.ino, link);
     }
-    execFileSync("cpio", ["-id", "--quiet", "init", "sbin/init"], {cwd:dir, input:archive});
     const [boot, init] = await Promise.all([stat(dir + "/init"), stat(dir + "/sbin/init")]);
     assert.equal(boot.dev, init.dev, "PID 1 hard-link filesystem");
     assert.equal(boot.ino, init.ino, "PID 1 hard-link inode");

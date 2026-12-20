@@ -1,8 +1,6 @@
 import {
-  "openlepus/services/diagnostics",
   "openlepus/daemons/httpd",
   "moonbitlang/core/env",
-  "moonbitlang/core/async",
   "openlepus/manager/worker",
   "openlepus/network",
   "openlepus/daemons/dhcpd",
