@@ -18,7 +18,7 @@ OpenLepus is an open-source operating system for home routers, managed through a
 OpenLepus includes a **DHCPv4 server and DNS forwarder**. Linux uses them to assign addresses, resolve local names and forward queries upstream. UEFI Web Rescue runs without Linux and can optionally use the same protocol code to give a directly connected computer a temporary address and resolve `rescue.test`.
 
 > [!WARNING]
-> **The prototype has only been verified on a virtual ARM64 router.** The lab uses a controlled upstream and simulated Wi-Fi. Physical hardware and public internet access remain untested. Use disposable virtual disks only. Do not flash a physical router.
+> **OpenLepus Linux has run on a physical BPI-R3.** The UEFI and U-Boot Web Rescue paths shown here were tested in QEMU. Use disposable virtual disks for the emulator builds and follow the [separate hardware guide](docs/bpi-r3-hardware.md) for a physical BPI-R3.
 
 ## Run the prototype
 
@@ -42,7 +42,7 @@ Each [dashboard component](docs/reactivity.md) updates independently. While the 
 
 ## Runtime environments
 
-![OpenLepus layers. Linux services and independent UEFI Web Rescue share portable protocol code. A portable maintenance toolbox core for both environments is planned, with separate platform adapters.](docs/diagrams/architecture-en.svg)
+![OpenLepus layers. Linux runs management services. UEFI and U-Boot run the same Web Rescue through separate adapters. Portable command and diagnostic logic is shared where the runtime provides the required capabilities.](docs/diagrams/architecture-en.svg)
 
 ### Linux services
 
@@ -57,19 +57,19 @@ These device images start the OpenLepus DHCPv4 server and DNS forwarder on first
 
 ### Maintenance toolbox
 
-OpenLepus is building its own focused maintenance and diagnostic toolbox. The current BusyBox applets rely on Linux runtime interfaces and cannot serve pre-boot UEFI Rescue. The [cross-runtime goal](https://github.com/openlepus/openlepus/issues/238) is to make suitable tools available on Linux and in Rescue, with Linux and firmware adapters supplying their own I/O and platform capabilities. Each tool must declare and verify its supported targets; the current Linux diagnostics and Shell have not yet been made available in UEFI Rescue.
+The [OpenLepus maintenance toolbox](https://github.com/openlepus/openlepus/issues/238) keeps command and diagnostic logic in a portable MoonBit core. The Linux CLI, optional Shell and pre-boot recovery page access these capabilities through runtime adapters. Each tool declares and verifies the capabilities it needs on each target. For example, media probing requires block reads. UEFI provides them, and the current U-Boot profile reports media operations as unavailable.
 
 On Linux, an optional authenticated `/bin/lsh` runs as a separate process for interactive maintenance. The target is for commands and Web to use the same typed capabilities without requiring a Shell. Production must operate and recover without depending on it, but an image may include it as a build-time option. Because Shell code is linked into that profile's ELF, removing its hard link only removes the entry: excluding the code requires a build without Shell. The standalone and BPI-R3 production images and the opt-in native maintenance image omit BusyBox; its removal from the remaining installed and legacy profiles is [in progress](https://github.com/openlepus/openlepus/issues/17).
 
 ### Web Rescue
 
-Web Rescue is a [standalone UEFI application](docs/firmware.md#offline-installation-and-browser-repair). It serves a local HTTP page before Linux starts, even without a working system disk when loaded independently of that disk. The default build uses a fixed IP address and provides read-only diagnostics. ARM64 virt tests load it through external UEFI firmware; physical recovery placement is qualified separately.
+Web Rescue serves a local HTTP page before Linux starts. It can operate with an unavailable system disk when loaded independently of it. The [UEFI application](docs/firmware.md#offline-installation-and-browser-repair) and the [U-Boot standalone application](docs/testing.md#verify-standalone-u-boot-rescue-in-qemu) use the same MoonBit server, built as `rescue.efi` and `rescue.bin` respectively. The default profiles use a fixed IP address and serve read-only diagnostics. BPI-R3 QEMU verifies both recovery entry points. Physical recovery is qualified separately.
 
 Web Rescue runs independently of the Linux management service. An unreachable dashboard alone does not trigger automatic Rescue; use the recovery entry provided by the boot path.
 
-On an isolated recovery link, a build with [DHCPv4](docs/testing.md#dhcp-in-web-rescue) can issue up to four short leases in memory. Enabling [local DNS](docs/testing.md#dns-in-web-rescue) as well lets the client open `http://rescue.test/`. Rescue does not read Linux leases or forward DNS queries upstream.
+On an isolated recovery link, a UEFI build with [DHCPv4](docs/testing.md#dhcp-in-web-rescue) can issue up to four short leases in memory. Enabling [local DNS](docs/testing.md#dns-in-web-rescue) as well lets the client open `http://rescue.test/`. Rescue does not read Linux leases or forward DNS queries upstream.
 
-With firmware provisioned for the device, you can enter its authorization code and upload a signed system package.
+With UEFI Rescue provisioned for the device, you can enter its authorization code and upload a signed system package.
 
 - **Install OpenLepus** on a supported blank disk. If installation is interrupted, you can resume it with the same package.
 - **Repair OpenLepus.** Web Rescue writes the image to the inactive system slot, preserving the device identity and settings.
@@ -82,9 +82,9 @@ The [control plane](docs/control-plane.md) runs on the router. It applies config
 
 ## Isomorphic design
 
-OpenLepus separates data models and business rules from platform interfaces so that the browser, Linux services and UEFI applications can share the same implementation.
+OpenLepus separates data models and business rules from platform interfaces so that the browser, Linux services and both firmware targets can share the same implementation.
 
-**DHCPv4 and DNS** — Linux workers and Web Rescue share [DHCPv4 lease logic](libs/model/service/dhcp/) and [DNS message handling](libs/model/service/dns/). Linux uses sockets and persistent storage. The UEFI application handles packets and timers in its own [event loop](docs/architecture.md#service-targets).
+**DHCPv4 and DNS** — Linux workers and UEFI Web Rescue share [DHCPv4 lease logic](libs/model/service/dhcp/) and [DNS message handling](libs/model/service/dns/). Linux uses sockets and persistent storage. The UEFI application handles packets and timers in its own [event loop](docs/architecture.md#service-targets).
 
 **Network configuration validation** — The browser and the device control plane share a [configuration model and validation rules](libs/model/settings.mbt). The browser flags a proposed LAN address within the DHCP pool before submission. Before applying the configuration, the control plane repeats the validation and checks the address against current DHCP leases.
 

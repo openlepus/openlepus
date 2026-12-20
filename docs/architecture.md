@@ -2,7 +2,7 @@
 
 OpenLepus OS runs a local management service alongside a separate network controller. The [device control plane](control-plane.md) owns trials, observations and targeted repairs. Closing a browser or restarting the manager leaves forwarding active. Pre-boot recovery runs independently of Linux.
 
-The [standalone wired image](testing.md#standalone-wired-image) and [BPI-R3 emulator](testing.md#boot-from-a-virtual-microsd-card) start the OpenLepus DHCPv4 server and DNS forwarder on first boot. Both use the same device initramfs. It contains both workers and [rejects provider overrides](../services/router/state.mbt). Physical hardware remains unverified.
+The [standalone wired image](testing.md#standalone-wired-image) and [BPI-R3 emulator](testing.md#boot-from-a-virtual-microsd-card) start the OpenLepus DHCPv4 server and DNS forwarder on first boot. Both use the same device initramfs. It contains both workers and [rejects provider overrides](../services/router/state.mbt). OpenLepus Linux has run on physical BPI-R3 hardware. Full [wired first-boot acceptance](https://github.com/openlepus/openlepus/issues/13) and [physical Web Rescue acceptance](https://github.com/openlepus/openlepus/issues/14) are tracked separately.
 
 ## Service integration
 
@@ -48,18 +48,18 @@ For a new service, declare its targets and scope, choose a protocol core, then a
 
 Linux and UEFI Web Rescue share [DHCPv4 lease decisions](../libs/model/service/dhcp/) and [DNS parsing and local answers](../libs/model/service/dns/). Each runtime owns its sockets or firmware callbacks, timers and state. The [Linux comparison profiles](service-providers.md) are separate from the wired device image.
 
-The standalone EFI application can run Web Rescue before Linux without a functioning system disk when loaded independently of it. The separate [legacy EFI loader](firmware.md#efi-recovery) starts Linux from recovery slot R. The default emulated BPI-R3 microSD image boots Linux; its isolated Rescue variant uses separately supplied firmware and a standalone application.
+Web Rescue shares the [MoonBit server](../apps/rescue/server/) and lwIP transport across UEFI and U-Boot. UEFI loads `rescue.efi` and supplies SNP and block I/O. U-Boot starts `rescue.bin` with `go` and supplies raw Ethernet, time and console callbacks through the [standalone ABI](../platform/uboot/standalone_abi.h). [BPI-R3 QEMU](testing.md#verify-standalone-u-boot-rescue-in-qemu) verifies Linux and both firmware paths. The separate [legacy EFI loader](firmware.md#efi-recovery) starts Linux from recovery slot R.
 
-| Service | Linux | UEFI Web Rescue |
-| --- | --- | --- |
-| Startup and supervision | PID 1 starts and reaps children. The network controller reconciles the active configuration. | The application owns callbacks and timers until exit. No child processes. |
-| LAN addresses | One DHCP server per active subnet. The wired device restores its own leases from `/state`. Lab profiles can add a separate simulated WLAN. | Fixed address by default. The [optional DHCP profile](testing.md#dhcp-in-web-rescue) uses the same engine with four volatile addresses and no gateway. |
-| DNS | Local records and upstream forwarding on the wired LAN. Local records only on a separate simulated WLAN. | Direct IP access by default. The [optional resolver](testing.md#dns-in-web-rescue) requires the DHCP profile and answers for `rescue.test` over UDP and TCP without an upstream. |
-| WAN client, routes, filtering and Wi-Fi | Static IPv4 or an in-process native DHCP client. Linux handles forwarding and packet policy. The simulated station runs only in the lab. | One recovery interface. No WAN, forwarding, radio management or simulated station. |
-| Administration and observation | Local HTTPS dashboard, WebSocket snapshots, network trials and service health. | HTTP diagnostics and server-sent events. No Linux dashboard session or settings trials. |
-| Firmware and storage | Installed system update, confirmation and rollback. Durable network records in `/state`. | Read-only diagnostics by default. Only the provisioned build writes supported media during installation or repair. No writes to Linux service state. |
+| Service | Linux | UEFI Web Rescue | U-Boot Web Rescue |
+| --- | --- | --- | --- |
+| Startup and supervision | PID 1 starts and reaps children. The network controller reconciles the active configuration. | The application owns callbacks and timers until exit. | The same Rescue loop uses standalone callbacks. |
+| LAN addresses | One DHCP server per active subnet. The wired device restores its own leases from `/state`. Lab profiles can add a separate simulated WLAN. | Fixed address by default. The [optional DHCP profile](testing.md#dhcp-in-web-rescue) uses the same engine with four volatile addresses and no gateway. | Fixed address on the recovery LAN. |
+| DNS | Local records and upstream forwarding on the wired LAN. Local records only on a separate simulated WLAN. | Direct IP access by default. The [optional resolver](testing.md#dns-in-web-rescue) requires the DHCP profile and answers for `rescue.test` over UDP and TCP without an upstream. | Direct IP access. |
+| WAN client, routes, filtering and Wi-Fi | Static IPv4 or an in-process native DHCP client. Linux handles forwarding and packet policy. The simulated station runs only in the lab. | One recovery interface. No WAN, forwarding, radio management or simulated station. | One recovery interface. |
+| Administration and observation | Local HTTPS dashboard, WebSocket snapshots, network trials and service health. | HTTP diagnostics and server-sent events. | The same read-only HTTP diagnostics and server-sent events. |
+| Firmware and storage | Installed system update, confirmation and rollback. Durable network records in `/state`. | Read-only diagnostics by default. Only the provisioned build writes supported media during installation or repair. No writes to Linux service state. | The standalone adapter reports media operations as unavailable. |
 
-Use [the same request and timer](testing.md#service-targets) to check both adapters before enabling a protocol in Rescue.
+Keep maintenance commands and diagnostic decisions in the portable toolbox. Each runtime adapter supplies the required capabilities and each entry point exposes the tools available on its target. Use independent clients to verify the enabled services.
 
 The read-only [media probe](../libs/model/rescue/media_probe.mbt) is a portable toolbox building block. It requests bounded sector reads and, separately, a full blank-media scan; it does not open a disk or authorize a write. The UEFI Rescue adapter executes those requests through firmware block I/O. The [Linux adapter](../services/media_probe/) accepts a borrowed read-only descriptor selected and authorized by its caller, uses positional reads, and yields between full-scan blocks. Its result is an observation that can become stale, not permission to modify media. Linux CLI and Web entry points for this capability are not yet integrated.
 

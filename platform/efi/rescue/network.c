@@ -1,5 +1,11 @@
+#ifdef OPENLEPUS_UBOOT
+#include "platform.h"
+#define COUNT_PROBE(field) ((void)0)
+#else
 #include "service.h"
 #include <efi.h>
+#endif
+#include <stdint.h>
 #include <lwip/etharp.h>
 #include <lwip/init.h>
 #include <lwip/tcp.h>
@@ -7,27 +13,42 @@
 #include <netif/ethernet.h>
 #include <string.h>
 
+#ifndef OPENLEPUS_UBOOT
 static EFI_BOOT_SERVICES *bs;
 static EFI_SIMPLE_TEXT_OUT_PROTOCOL *out;
 static EFI_SIMPLE_NETWORK_PROTOCOL *snp;
 static EFI_GUID net_id = EFI_SIMPLE_NETWORK_PROTOCOL_GUID;
 extern EFI_HANDLE application_handle(void);
-static UINT8 tx[TCP_SND_BUF], frame[2048], packet[2048];
-static UINT32 used;
+#else
+static unsigned char mac[6];
+#endif
+static uint8_t tx[TCP_SND_BUF], frame[2048], packet[2048];
+static uint32_t used;
 static struct netif lan;
 enum { PEERS = 4 }; // A request plus the page's logo, bridge and Wasm module.
 // Queue browser preconnects and asset requests without running two installers.
 struct connection {
   struct tcp_pcb *pcb;
-  UINT32 received, accepted, consumed;
+  uint32_t received, accepted, consumed;
   int ended, upload;
-  UINT8 rx[TCP_WND];
+  uint8_t rx[TCP_WND];
 };
 static struct connection peers[PEERS];
 static struct connection *active;
-extern int poll_request(UINT32 age, UINT32 idle, int upload, int ready);
-extern int poll_event(UINT32 elapsed, int pending);
+extern int poll_request(uint32_t age, uint32_t idle, int upload, int ready);
+extern int poll_event(uint32_t elapsed, int pending);
 static void flush_observers(int changed);
+#ifdef OPENLEPUS_UBOOT
+void port_assert(void) {
+  extern void moonbit_panic(void);
+  moonbit_panic();
+}
+u32_t sys_now(void) { return rescue_now(); }
+static int frame_ready(void) { return 1; }
+static err_t send_frame(size_t size) {
+  return rescue_net_tx(frame, size) == 0 ? ERR_OK : ERR_IF;
+}
+#else
 static void logline(CHAR16 *s) { out->OutputString(out, s); }
 void port_assert(void) {
   logline(L"lwIP assertion\r\n");
@@ -62,6 +83,7 @@ static err_t send_frame(UINTN size) {
   logline(L"SNP TX timeout\r\n");
   return ERR_IF;
 }
+#endif
 static err_t output(struct netif *n, struct pbuf *p) {
   if (p->tot_len > sizeof(frame))
     return ERR_BUF;
@@ -75,7 +97,11 @@ static err_t net_init(struct netif *n) {
   n->name[1] = '0';
   n->mtu = 1500;
   n->hwaddr_len = 6;
+#ifdef OPENLEPUS_UBOOT
+  memcpy(n->hwaddr, mac, 6);
+#else
   memcpy(n->hwaddr, snp->Mode->CurrentAddress.Addr, 6);
+#endif
   n->flags = NETIF_FLAG_BROADCAST | NETIF_FLAG_ETHARP | NETIF_FLAG_ETHERNET;
   n->output = etharp_output;
   n->linkoutput = output;
@@ -127,6 +153,12 @@ void pump_network(void) {
 #ifdef OPENLEPUS_RESCUE_DNS
   poll_dns();
 #endif
+#ifdef OPENLEPUS_UBOOT
+  int count = rescue_net_rx(packet, sizeof(packet));
+  if (count <= 0)
+    return;
+  size_t size = count;
+#else
   UINTN size = sizeof(packet);
   EFI_STATUS rx = snp->Receive(snp, NULL, &size, packet, NULL, NULL, NULL);
   if (rx) {
@@ -136,6 +168,7 @@ void pump_network(void) {
     bs->Stall(500);
     return;
   }
+#endif
   if (size > sizeof(packet))
     return;
 #ifdef OPENLEPUS_RESCUE_DHCP
@@ -200,7 +233,10 @@ static err_t accept_conn(void *a, struct tcp_pcb *c, err_t err) {
   tcp_abort(c);
   return ERR_ABRT;
 }
-int listen_port(int port) {
+static int open_link(void) {
+#ifdef OPENLEPUS_UBOOT
+  return rescue_net_open(mac);
+#else
   EFI_HANDLE selected = NULL;
   EFI_HANDLE *handles = NULL;
   UINTN count = 0, matches = 0;
@@ -262,11 +298,21 @@ int listen_port(int port) {
        snp->ReceiveFilters(snp, filters, 0, FALSE, 0, NULL)))
     return -1;
   logline(L"SNP initialized\r\n");
+  return 0;
+#endif
+}
+int listen_port(int port) {
+  if (open_link())
+    return -1;
   lwip_init();
   ip4_addr_t addr, mask, gw;
   IP4_ADDR(&addr, 10, 0, 2, 15);
   IP4_ADDR(&mask, 255, 255, 255, 0);
+#ifdef OPENLEPUS_UBOOT
+  ip4_addr_set_zero(&gw);
+#else
   IP4_ADDR(&gw, 10, 0, 2, 2);
+#endif
   if (!netif_add(&lan, &addr, &mask, &gw, NULL, net_init, ethernet_input))
     return -1;
   netif_set_default(&lan);
@@ -293,7 +339,11 @@ int listen_port(int port) {
   if (start_probe(&addr))
     logline(L"UDP probe unavailable\r\n");
 #endif
+#ifdef OPENLEPUS_UBOOT
+  rescue_log("OpenLepus Rescue: U-Boot + lwIP listening 10.0.2.15:80\n");
+#else
   logline(L"OpenLepus Rescue: SNP + lwIP listening 10.0.2.15:80\r\n");
+#endif
   return 0;
 }
 int peer_capacity(void) { return PEERS; }
@@ -305,8 +355,12 @@ int take_peer(void) {
   static unsigned next;
   active = NULL;
   for (;;) {
+#ifdef OPENLEPUS_UBOOT
+    if (rescue_poll())
+      return -1;
+#endif
     pump_network();
-    UINT32 now = sys_now();
+    uint32_t now = sys_now();
     for (unsigned n = 0; n < PEERS; ++n) {
       unsigned i = (next + n) % PEERS;
       struct connection *slot = &peers[i];
@@ -329,7 +383,7 @@ int receive_chunk(unsigned char *dest, int capacity) {
   if (!active->pcb || !active->received || capacity < 0 ||
       active->received > (unsigned)capacity)
     return -1;
-  UINT32 n = active->received;
+  uint32_t n = active->received;
   memcpy(dest, active->rx, n);
   active->consumed = sys_now();
   active->received = 0;
@@ -355,7 +409,7 @@ void release_peer(void) {
   active->ended = 0;
   active = NULL;
 }
-void emit_bytes(UINT8 *b, int n) {
+void emit_bytes(uint8_t *b, int n) {
   if (used > sizeof(tx) || (unsigned)n > sizeof(tx) - used) {
     used = sizeof(tx) + 1;
     return;
@@ -369,12 +423,12 @@ void emit_bytes(UINT8 *b, int n) {
 enum { OBSERVERS = 2 };
 struct observer {
   struct tcp_pcb *pcb;
-  UINT32 sent;
+  uint32_t sent;
   int ended, pending;
 };
 static struct observer observers[OBSERVERS];
-static UINT8 latest[96]; // One bounded ASCII event, including the SSE envelope.
-static UINT32 latest_len;
+static uint8_t latest[96]; // One bounded ASCII event, including the SSE envelope.
+static uint32_t latest_len;
 static void observer_lost(void *arg, err_t err) {
   ((struct observer *)arg)->pcb = NULL;
 }
@@ -387,7 +441,7 @@ static err_t observer_recv(void *arg, struct tcp_pcb *c, struct pbuf *p,
   return ERR_OK;
 }
 static void flush_observers(int changed) {
-  UINT32 now = sys_now();
+  uint32_t now = sys_now();
   for (unsigned i = 0; i < OBSERVERS; ++i) {
     struct observer *o = &observers[i];
     if (!o->pcb)
@@ -412,7 +466,7 @@ void publish_event(const unsigned char *data, int count) {
   latest_len = count;
   flush_observers(1);
 }
-int observe_events(UINT8 *header, int count) {
+int observe_events(uint8_t *header, int count) {
   for (unsigned i = 0; i < OBSERVERS; ++i) {
     struct observer *o = &observers[i];
     if (o->pcb)
@@ -432,11 +486,13 @@ int observe_events(UINT8 *header, int count) {
   }
   return -1;
 }
+#ifndef OPENLEPUS_UBOOT
 void network_init(EFI_SYSTEM_TABLE *st) {
   bs = st->BootServices;
   out = st->ConOut;
   bs->SetWatchdogTimer(0, 0, 0, NULL);
 }
+#endif
 size_t strlen(const char *s) {
   size_t n = 0;
   while (s[n])

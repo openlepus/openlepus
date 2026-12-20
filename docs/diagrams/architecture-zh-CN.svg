@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 864 672" width="864" height="672" role="img" aria-labelledby="title desc" lang="zh-CN">
-  <title id="title">Linux 与 UEFI 下的 OpenLepus 网络服务</title>
-  <desc id="desc">Linux 服务使用 multi-call ELF，独立的 UEFI Web Rescue 可以复用可移植网络协议代码。面向 Linux 和 UEFI 的可移植维护工具核心及各自的平台适配器仍在规划中。BPI-R3 模拟镜像目前只支持 Linux 路径。</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 864 685" width="864" height="685" role="img" aria-labelledby="title desc" lang="zh-CN">
+  <title id="title">Linux、UEFI 与 U-Boot 下的系统分层架构</title>
+  <desc id="desc">Linux 运行管理服务。UEFI 与 U-Boot 通过各自的适配器运行同一套 Web Rescue。Linux、UEFI 和 U-Boot 复用共享层的网络协议与工具箱逻辑，各环境按能力启用功能。Linux 已在 BPI-R3 真机上运行。BPI-R3 QEMU 已验证三条路径。</desc>
   <style>
     text { font: 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, "Noto Sans CJK SC", sans-serif; fill: #354963 }
     .heading { font-size: 18px; font-weight: 700; fill: #14243b }
@@ -17,10 +17,18 @@
     .link { fill: none; stroke: #536896; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
     .card { fill: white; stroke: #b4c6d7 }
     .dhcp { fill: #1365bd }
-    .dns { fill: #5948c7 }
     .base { fill: #eff3f9 }
     .rule { stroke: #b7c4db }
+    .section-icon { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round }
+    .tone-neutral { color: #405d82 }
+    .tone-client { color: #4539be }
+    .tone-linux { color: #005d61 }
+    .tone-rescue { color: #8b4108 }
     @media (prefers-color-scheme: dark) {
+      .tone-neutral { color: #b5cce8 }
+      .tone-client { color: #c1c7ff }
+      .tone-linux { color: #a1f0e3 }
+      .tone-rescue { color: #ffcb8b }
       text { fill: #d1dcee }
       .heading, .label { fill: #f3f7ff }
       .client { fill: #202947 }
@@ -33,40 +41,28 @@
       .link { stroke: #a9bdf7 }
       .card { fill: #192639; stroke: #54657c }
       .dhcp { fill: #8cc7ff }
-      .dns { fill: #c5baff }
       .base { fill: #1b2535 }
       .rule { stroke: #485976 }
     }
   </style>
   <defs>
-    <linearGradient id="shine" x2="1" y2="0.4">
-      <stop stop-color="white" stop-opacity=".24"/>
-      <stop offset="1" stop-color="white" stop-opacity="0"/>
-    </linearGradient>
-    <path id="face" d="M-80 -3 -7 -30 Q0 -33 7 -30 L80 -3 Q87 0 80 3 L7 30 Q0 33 -7 30 L-80 3 Q-87 0 -80 -3Z"/>
-    <g id="layer" fill="currentColor" transform="scale(1 .82)">
-      <path d="M-83.5 0v8q0 2 3.5 3l73 27q7 3 14 0l73-27q3.5-1 3.5-3V0Z"/>
-      <path fill="#091737" opacity=".30" d="M-83.5 0v8q0 2 3.5 3l73 27q7 3 14 0l73-27q3.5-1 3.5-3V0Z"/>
-      <path fill="white" opacity=".15" d="M-83 1v7l3 3 73 27 7 1.5v-9Z"/>
-      <use href="#face"/>
-      <use href="#face" fill="url(#shine)" stroke="white" stroke-opacity=".45"/>
-      <path d="M-66 0 -54 -4.5 M-66 0 -54 4.5 M66 0 54 -4.5 M66 0 54 4.5" fill="none" stroke="white" stroke-width="1.5" opacity=".4"/>
-    </g>
     <path id="exchange" class="link" d="M-5 5 0 0 5 5M0 0V16M-5 11 0 16 5 11"/>
+    <symbol id="icon-browser" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18m-14-2.5h.01m3 0h.01"/></symbol>
+    <symbol id="icon-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 8 4 4-4 4m7 0h3"/></symbol>
+    <symbol id="icon-rescue" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="m5.6 5.6 3.6 3.6m5.6 5.6 3.6 3.6m0-12.8-3.6 3.6m-5.6 5.6-3.6 3.6"/></symbol>
+    <symbol id="icon-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5m-18 4 9 5 9-5"/></symbol>
+    <symbol id="icon-kernel" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3m-11-5h4v4h-4z"/></symbol>
+    <symbol id="icon-uefi" viewBox="0 0 24 24"><path d="m12 3 8 3v5c0 4-3 7-8 10-5-3-8-6-8-10V6l8-3Z"/><path d="m12 7-3 5h6l-3 5"/></symbol>
+    <symbol id="icon-plug" viewBox="0 0 24 24"><path d="M9 3v4m6-4v4M6 7h12v3a6 6 0 0 1-12 0V7Zm6 9v5m-3 0h6"/></symbol>
+    <symbol id="icon-board" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9h4v6H7zm7 0h3m-3 3h3m-3 3h3"/></symbol>
+    <symbol id="icon-emulator" viewBox="0 0 24 24"><rect x="5" y="4" width="16" height="13" rx="2"/><path d="M3 8v10a2 2 0 0 0 2 2h12m-7-10 3-3 3 3-3 3-3-3Z"/></symbol>
   </defs>
 
   <rect class="client" width="864" height="74" rx="13"/>
-  <g transform="translate(48 37) scale(.58)">
-    <rect x="-49" y="-28" width="98" height="56" rx="6" fill="#fff" stroke="#554ee9" stroke-width="2"/>
-    <path fill="#554ee9" d="M-49-22q0-6 6-6h86q6 0 6 6v6h-98Z"/>
-    <g fill="white"><circle cx="-41" cy="-22" r="1.6"/><circle cx="-35" cy="-22" r="1.6"/><circle cx="-29" cy="-22" r="1.6"/></g>
-    <path fill="#ececff" d="M-39 12 -27 6 -20 10 -7 -6 5 4 14 0 26 9 39 -5V20H-39Z"/>
-    <path fill="none" stroke="#4942e7" stroke-width="2" stroke-linejoin="round" d="M-39 12 -27 6 -20 10 -7 -6 5 4 14 0 26 9 39 -5"/>
-    <path stroke="#008e89" stroke-width="2" stroke-dasharray="5 2" fill="none" d="M-39 16 -16 14 1 17 16 11 30 15 39 13"/>
-  </g>
-  <text class="heading" x="166" y="28" text-anchor="middle">浏览器</text>
-  <rect class="wasm-ink" x="83" y="37" width="166" height="25" rx="6"/>
-  <text class="badge" x="166" y="54">MoonBit → Wasm GC</text>
+  <use href="#icon-browser" x="76" y="12" width="20" height="20" class="section-icon tone-client" aria-hidden="true"/>
+  <text class="heading" x="144" y="28" text-anchor="middle">浏览器</text>
+  <rect class="wasm-ink" x="84" y="37" width="96" height="25" rx="6"/>
+  <text class="badge" x="132" y="54">Wasm GC</text>
   <path class="rule" d="M265 14V60M484 14V60"/>
   <g class="center">
     <text class="label" x="374" y="32">管理页</text>
@@ -79,96 +75,86 @@
 
   <g transform="translate(0 100)">
     <rect class="linux" width="478" height="301" rx="13"/>
-    <text class="heading" x="17" y="35">Linux 用户态</text>
-    <rect class="linux-ink" x="295" y="17" width="166" height="25" rx="6"/>
-    <text class="badge" x="378" y="34">MoonBit → ELF64</text>
+    <use href="#icon-terminal" x="17" y="18" width="20" height="20" class="section-icon tone-linux" aria-hidden="true"/>
+    <text class="heading" x="44" y="35">Linux 用户态</text>
+    <rect class="linux-ink" x="383" y="17" width="78" height="25" rx="6"/>
+    <text class="badge" x="422" y="34">ELF64</text>
     <text class="label linux-ink" x="17" y="71">控制面</text>
     <text class="meta" x="461" y="71">由 /init（PID 1）监督</text>
-    <g class="center" transform="translate(17 82)">
-      <rect class="card" width="217" height="61" rx="8"/>
-      <text class="label" x="108" y="25">Web 管理服务</text>
-      <text x="108" y="47">管理页 · 实时状态</text>
-      <rect class="card" x="227" width="217" height="61" rx="8"/>
-      <text class="label" x="335" y="25">网络控制器</text>
-      <text x="335" y="47">配置生效与回退</text>
+    <g class="center" transform="translate(17 90)">
+      <rect class="card" width="217" height="68" rx="8"/>
+      <text class="label" x="108" y="28">管理应用</text>
+      <text x="108" y="51">HTTPS 入口 · 管理与实时状态</text>
+      <rect class="card" x="227" width="217" height="68" rx="8"/>
+      <text class="label" x="335" y="28">网络控制器</text>
+      <text x="335" y="51">配置生效与回退</text>
     </g>
-    <text class="label linux-ink" x="17" y="173">网络服务层</text>
-    <text class="meta" x="461" y="173">由网络控制器管理</text>
-    <g class="center" transform="translate(17 184)">
-      <rect class="card" width="217" height="61" rx="8"/>
-      <text class="label dhcp" x="108" y="25">DHCPv4 服务器</text>
-      <text x="108" y="47">局域网租约持久化</text>
-      <rect class="card" x="227" width="217" height="61" rx="8"/>
-      <text class="label dns" x="335" y="25">DNS 转发器</text>
-      <text x="335" y="47">本地解析 · 上游转发</text>
-    </g>
-    <text class="center" x="239" y="279">multi-call ELF · 硬链接 · 独立进程</text>
+    <rect class="card" x="17" y="170" width="444" height="76" rx="8"/>
+    <text class="label center" x="239" y="202">本地维护</text>
+    <text class="center" x="239" y="226">命令行 · 可选认证 Shell</text>
+    <text class="center" x="239" y="277">multi-call ELF · 硬链接 · 独立进程</text>
   </g>
 
   <g transform="translate(490 100)">
     <rect class="rescue" width="374" height="301" rx="13"/>
-    <text class="heading" x="17" y="35">UEFI Web Rescue</text>
-    <rect class="rescue-ink" x="191" y="17" width="166" height="25" rx="6"/>
-    <text class="badge" x="274" y="34">MoonBit → PE32+</text>
-    <text class="label rescue-ink" x="17" y="71">启动前的救援应用</text>
-    <text class="meta" x="357" y="71">单一事件循环</text>
-    <g class="center" transform="translate(17 82)">
-      <rect class="card" width="340" height="61" rx="8"/>
-      <text class="label" x="170" y="25">默认提供只读诊断</text>
-      <text x="170" y="47">固定地址 · 10.0.2.15</text>
+    <use href="#icon-rescue" x="17" y="18" width="20" height="20" class="section-icon tone-rescue" aria-hidden="true"/>
+    <text class="heading" x="44" y="35">Web Rescue</text>
+    <g class="center" transform="translate(0 9)">
+      <rect class="card" x="17" y="53" width="340" height="95" rx="8"/>
+      <text class="label rescue-ink" x="187" y="79">共用应用 · HTTP / lwIP</text>
+      <text x="187" y="106">默认：只读诊断 · 固定 IP</text>
+      <text x="187" y="130">UEFI 可选：DHCPv4 · 本地 DNS</text>
+      <path class="link" d="M187 148v12H99v13M187 160h87v13"/>
+      <rect class="card" x="17" y="173" width="165" height="85" rx="8"/>
+      <text class="label" x="99" y="194">UEFI</text>
+      <text x="99" y="215">rescue.efi</text>
+      <rect class="rescue-ink" x="60" y="224" width="78" height="25" rx="6"/>
+      <text class="badge" x="99" y="241">PE32+</text>
+      <rect class="card" x="192" y="173" width="165" height="85" rx="8"/>
+      <text class="label" x="274" y="194">U-Boot</text>
+      <text x="274" y="215">go · rescue.bin</text>
+      <rect class="rescue-ink" x="218" y="224" width="112" height="25" rx="6"/>
+      <text class="badge" x="274" y="241">裸二进制</text>
     </g>
-    <text class="label rescue-ink" x="17" y="173">可选网络服务</text>
-    <text class="meta" x="357" y="173">DNS 依赖 DHCP</text>
-    <g class="center" transform="translate(17 184)">
-      <rect class="card" width="165" height="61" rx="8"/>
-      <text class="label dhcp" x="82" y="25">DHCPv4 服务器</text>
-      <text x="82" y="47">最多四个临时租约</text>
-      <rect class="card" x="175" width="165" height="61" rx="8"/>
-      <text class="label dns" x="257" y="25">本地 DNS</text>
-      <text x="257" y="47">rescue.test</text>
-    </g>
-    <text class="center" x="187" y="279">租约仅保存在内存中 · 不向上游转发查询</text>
   </g>
 
-  <rect class="client" y="411" width="864" height="52" rx="11"/>
-  <text class="label" x="18" y="433">共享协议代码</text>
-  <text x="18" y="452">OpenLepus · MoonBit</text>
-  <path class="rule" d="M236 423V451"/>
-  <text class="label dhcp" x="256" y="443">DHCPv4 租约分配</text>
-  <text class="label dns" x="517" y="443">DNS 报文解析与本地应答</text>
-
-  <rect class="client" y="473" width="864" height="64" rx="11"/>
-  <text class="label" x="18" y="498">工具箱核心 · 规划中</text>
-  <text x="18" y="521">Linux 与 UEFI 适配器</text>
-  <path class="rule" d="M236 485V525"/>
-  <text class="label" x="256" y="498">可复用的维护与诊断逻辑</text>
-  <text x="256" y="521">Linux 命令行 / 可选 Shell / Web · 计划接入 UEFI Rescue</text>
+  <path class="link" d="M239 401v9m-3-3 3 3 3-3M677 401v9m-3-3 3 3 3-3" aria-hidden="true"/>
+  <rect class="client" y="411" width="864" height="126" rx="11"/>
+  <use href="#icon-layers" x="18" y="436" width="20" height="20" class="section-icon tone-client" aria-hidden="true"/>
+  <text class="heading" x="46" y="452" style="font-size: 16px">共享代码层（MoonBit）</text>
+  <text x="18" y="477">Linux · UEFI · U-Boot</text>
+  <text x="18" y="500">按目标能力启用功能</text>
+  <path class="rule" d="M236 423v102M256 473h590"/>
+  <text class="label" x="256" y="435">网络协议核心 · Sans-I/O</text>
+  <text class="dhcp" x="256" y="458">DHCPv4 · DNS · NTP</text>
+  <text x="517" y="458">其他协议</text>
+  <text class="label" x="256" y="498">维护工具箱</text>
+  <text x="256" y="521">命令与诊断 · 适用工具可脱离操作系统运行</text>
 
   <g transform="translate(0 74)">
   <g class="center">
     <rect class="base" y="473" width="478" height="64" rx="11"/>
-    <g transform="translate(43 504) scale(.3)" color="#00837e">
-      <use href="#layer"/>
-      <path transform="translate(-18 -18) scale(.375)" fill="#fff" d="M43 35.55 A22 22 0 1 0 53 35.55 L53 27 C53 14 59 2 65 2 C70.2 2 73 15 68.6 26.27 A37 37 0 1 1 27.4 26.27 C23 15 25.8 2 31 2 C37 2 43 14 43 27 Z"/>
-    </g>
-    <text class="label" x="261" y="499">Linux 内核</text>
-    <text x="261" y="521">套接字 · IPv4 转发 · nftables · 存储</text>
-    <rect class="base" x="490" y="473" width="374" height="64" rx="11"/>
-    <g transform="translate(533 504) scale(.3)" color="#d97716">
-      <use href="#layer"/>
-      <path d="M0-15 19-10V-3Q19 8 0 16Q-19 8-19-3V-10Z" fill="#fff"/>
-      <path stroke="currentColor" stroke-width="4" d="M-9-1H9M0-9V7"/>
-    </g>
-    <text class="label" x="696" y="499">U-Boot 固件</text>
-    <text x="696" y="521">UEFI 网络与块设备 I/O</text>
+    <use href="#icon-kernel" x="183" y="484" width="17" height="17" class="section-icon tone-linux" aria-hidden="true"/>
+    <text class="label" x="250" y="499">Linux 内核</text>
+    <text x="239" y="521">套接字 · IPv4 转发 · nftables · 存储</text>
+    <rect class="base" x="490" y="473" width="182" height="64" rx="11"/>
+    <use href="#icon-uefi" x="528" y="484" width="17" height="17" class="section-icon tone-rescue" aria-hidden="true"/>
+    <text class="label" x="591" y="499">UEFI 适配器</text>
+    <text x="581" y="521">SNP · 块设备 I/O</text>
+    <rect class="base" x="682" y="473" width="182" height="64" rx="11"/>
+    <use href="#icon-plug" x="709" y="484" width="17" height="17" class="section-icon tone-rescue" aria-hidden="true"/>
+    <text class="label" x="784" y="499">U-Boot 适配器</text>
+    <text x="773" y="521">Standalone ABI</text>
   </g>
-  <rect class="base" y="547" width="864" height="51" rx="11"/>
-  <g transform="translate(46 572) scale(.36)" color="#4b6081">
-    <use href="#layer"/>
-    <path d="M-26 0 0-11 26 0 0 11Z M-15 0 0-6 15 0 0 6Z M-20-5l-8-3m15 0-8-3m15 0-8-3M20 5l8 3M13 8l8 3M6 11l8 3M20-5l8-3M13-8l8-3M6-11l8-3M-20 5l-8 3M-13 8l-8 3M-6 11l-8 3" fill="none" stroke="white" stroke-width="2" stroke-linejoin="round"/>
-  </g>
-  <text class="label" x="86" y="578">ARM64 模拟环境</text>
-  <text x="269" y="578">QEMU virt · Linux 和 Web Rescue</text>
-  <text x="546" y="578">BPI-R3 · MT7986 · 仅 Linux</text>
+  <rect class="base" y="547" width="248" height="64" rx="11"/>
+  <use href="#icon-board" x="18" y="557" width="17" height="17" class="section-icon tone-neutral" aria-hidden="true"/>
+  <text class="label" x="43" y="572">实体硬件</text>
+  <text x="18" y="594">BPI-R3 · Linux</text>
+  <rect class="base" x="260" y="547" width="604" height="64" rx="11"/>
+  <use href="#icon-emulator" x="278" y="557" width="17" height="17" class="section-icon tone-neutral" aria-hidden="true"/>
+  <text class="label" x="304" y="572">ARM64 模拟环境</text>
+  <text x="278" y="594">QEMU virt · Linux 和 UEFI</text>
+  <path class="rule" d="M484 581v18"/>
+  <text x="503" y="594">BPI-R3 · Linux、UEFI 与 U-Boot</text>
   </g>
 </svg>

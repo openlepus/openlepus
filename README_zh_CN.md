@@ -18,7 +18,7 @@ OpenLepus 是一款开源家用路由器操作系统，通过本地 Web 界面�
 OpenLepus 内置 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两个服务负责分配地址、解析本地域名和向上游转发查询。UEFI Web Rescue 无需启动 Linux，也能在启用可选网络服务后复用同一套协议代码，为直连电脑分配临时地址并解析 `rescue.test`。
 
 > [!WARNING]
-> **原型仅在 ARM64 虚拟路由器上验证。** 实验使用受控上游和模拟 Wi-Fi，尚未验证实机和公网接入。请仅使用可丢弃的虚拟磁盘，切勿刷入实体路由器。
+> **OpenLepus Linux 已在 BPI-R3 真机上运行。** 图中的 UEFI 和 U-Boot Web Rescue 路径已在 QEMU 中验证。模拟镜像请使用可丢弃的虚拟磁盘，BPI-R3 真机请参照[单独的硬件指南](docs/bpi-r3-hardware.md)。
 
 ## 运行原型
 
@@ -42,7 +42,7 @@ OpenLepus 内置 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两个�
 
 ## 运行环境
 
-![OpenLepus 分层架构。Linux 服务和独立运行的 UEFI Web Rescue 共用可移植协议代码；面向两种环境的可移植维护工具核心与各自的平台适配器仍在规划中。](docs/diagrams/architecture-zh-CN.svg)
+![OpenLepus 分层架构。Linux 运行管理服务，UEFI 与 U-Boot 通过各自的适配器运行同一套 Web Rescue。可移植的命令与诊断逻辑由各环境按能力复用。](docs/diagrams/architecture-zh-CN.svg)
 
 ### Linux 用户态服务
 
@@ -57,19 +57,19 @@ OpenLepus 内置 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两个�
 
 ### 维护工具箱
 
-OpenLepus 正在实现一套面向设备维护和诊断的工具箱。当前 BusyBox 命令依赖 Linux 运行时接口，无法满足 Linux 启动前的 UEFI Rescue。[跨运行环境的目标](https://github.com/openlepus/openlepus/issues/238)是让适用的工具能够在 Linux 和 Rescue 中运行，由各自的平台适配器提供 I/O 和系统能力。每个工具都需要明确声明并验证支持的运行目标；现有 Linux 诊断命令和 Shell 尚未接入 UEFI Rescue。
+OpenLepus 的[维护工具箱](https://github.com/openlepus/openlepus/issues/238)将命令和诊断逻辑放在可移植的 MoonBit 核心中。Linux 命令行、可选 Shell 和启动前的救援网页通过各自的适配器使用这些能力。每项工具按目标环境声明并验证所需能力。例如，介质探测需要块设备读取接口，UEFI 提供此接口，当前 U-Boot 救援配置显示介质操作不可用。
 
 Linux 下可选的 `/bin/lsh` 作为独立进程提供认证后的交互式维护。目标是让命令行和 Web 使用同一套底层类型化能力，不依赖 Shell。生产系统必须能够在没有 Shell 的情况下运行和恢复，但构建时可以选择包含它。Shell 代码一旦链接进该配置的 ELF，删除硬链接只会移除入口；要移除代码，需要重新构建不含 Shell 的版本。独立有线设备、BPI-R3 生产镜像和可选的原生维护镜像已不含 BusyBox；剩余安装式和旧版配置中的移除工作[仍在进行](https://github.com/openlepus/openlepus/issues/17)。
 
 ### Web Rescue
 
-Web Rescue 是[独立的 UEFI 应用](docs/firmware.md#offline-installation-and-browser-repair)，在 Linux 启动前通过 HTTP 提供本地救援页面。应用从系统盘之外加载时，即使系统盘不可用，也能访问该页面。默认构建使用固定 IP 地址，仅提供只读诊断。ARM64 virt 测试通过外部 UEFI 固件加载应用；物理设备的恢复介质放置方式需要单独验证。
+Web Rescue 在 Linux 启动前通过 HTTP 提供本地救援页面。从系统盘之外加载时，即使系统盘不可用，也能访问该页面。[UEFI 应用](docs/firmware.md#offline-installation-and-browser-repair)和 [U-Boot standalone 应用](docs/testing.md#verify-standalone-u-boot-rescue-in-qemu)共用同一套 MoonBit 服务，分别构建为 `rescue.efi` 和 `rescue.bin`。默认配置使用固定 IP 地址，提供只读诊断。BPI-R3 QEMU 已验证两种救援入口。真机恢复单独验收。
 
 Web Rescue 不依赖 Linux 管理服务。管理页面不可访问本身不会触发自动进入 Rescue，需使用相应启动路径提供的恢复入口。
 
-在隔离的救援网络中，启用 [DHCPv4](docs/testing.md#dhcp-in-web-rescue) 的固件最多可分配四个短期租约，仅保存在内存中。同时启用[本地 DNS](docs/testing.md#dns-in-web-rescue) 后，客户端可以通过 `http://rescue.test/` 打开救援页面。Web Rescue 不读取 Linux 保存的租约，也不向上游转发 DNS 查询。
+在隔离的救援网络中，在 UEFI 配置中启用 [DHCPv4](docs/testing.md#dhcp-in-web-rescue) 的固件最多可分配四个短期租约，仅保存在内存中。同时启用[本地 DNS](docs/testing.md#dns-in-web-rescue) 后，客户端可以通过 `http://rescue.test/` 打开救援页面。Web Rescue 不读取 Linux 保存的租约，也不向上游转发 DNS 查询。
 
-若已为设备配置救援固件，还可凭设备授权码上传已签名的系统包。
+若已为设备配置 UEFI 救援固件，还可凭设备授权码上传已签名的系统包。
 
 - **系统安装**　在受支持的空白磁盘上安装 OpenLepus。若安装中断，可使用同一份系统包继续安装。
 - **系统恢复**　将镜像写入备用系统槽，保留设备标识和原有设置。
@@ -82,9 +82,9 @@ BPI-R3 默认模拟镜像从 TF 卡启动 Linux。[同卡 Web Rescue 的验证�
 
 ## 同构设计
 
-OpenLepus 将数据模型和业务规则与平台接口分离，供浏览器、Linux 服务和 UEFI 应用复用。
+OpenLepus 将数据模型和业务规则与平台接口分离，供浏览器、Linux 服务及 UEFI、U-Boot 救援应用复用。
 
-**DHCPv4 和 DNS**　Linux 服务进程与 Web Rescue 共用 [DHCPv4 租约管理逻辑](libs/model/service/dhcp/)和 [DNS 报文处理逻辑](libs/model/service/dns/)。Linux 使用套接字和持久化存储，UEFI 应用在自己的[事件循环](docs/architecture.md#service-targets)中处理网络报文和定时器。
+**DHCPv4 和 DNS**　Linux 服务进程与 UEFI Web Rescue 共用 [DHCPv4 租约管理逻辑](libs/model/service/dhcp/)和 [DNS 报文处理逻辑](libs/model/service/dns/)。Linux 使用套接字和持久化存储，UEFI 应用在自己的[事件循环](docs/architecture.md#service-targets)中处理网络报文和定时器。
 
 **网络配置校验**　浏览器与设备控制面共用[配置模型和校验规则](libs/model/settings.mbt)。浏览器在提交前检测 LAN 地址与 DHCP 地址池的冲突。控制面在应用配置前执行相同的校验，并检查现有 DHCP 租约是否已占用该地址。
 

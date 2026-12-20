@@ -63,7 +63,7 @@ npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
 node --test --test-concurrency=1 tests/e2e/{bpi-r3,bpi-r3-lan}.test.mjs
 ```
 
-The kernel build applies the Linux 6.18.67 BPI-R3 SD overlay to its base tree. The image tool supplies fixed lab MAC addresses for the two GMACs, WAN and LAN0. It verifies the [OpenWrt 25.12.6 SD download](../platform/boards/bpi-r3/firmware.sha256) and copies only BL2 and the BL31/U-Boot firmware package. The 4 GiB sparse card retains the first seven partition descriptors. Its production partition holds the OpenLepus kernel, compressed initramfs and DTB, with an additional 32 MiB ext4 state partition at `mmcblk0p8`. The recovery and installer partitions are empty.
+The kernel build applies the Linux 6.18.67 BPI-R3 SD overlay to its base tree. The image tool supplies fixed lab MAC addresses for the two GMACs, WAN and LAN0. It verifies the [OpenWrt 25.12.6 SD download](../platform/boards/bpi-r3/firmware.sha256) for BL2 and the [OpenLepus U-Boot release](../platform/boards/bpi-r3/openlepus-uboot.sha256) for the FIP. All BPI-R3 QEMU cards share this FIP. The physical SD image uses the OpenWrt FIP. The 4 GiB sparse card retains the first seven partition descriptors. Its production partition holds the OpenLepus kernel, compressed initramfs and DTB, with an additional 32 MiB ext4 state partition at `mmcblk0p8`. The recovery and installer partitions are empty.
 
 The [test driver](../tests/e2e/bpi-r3.mjs) boots a private copy of `bpi-r3/disk/sd.img` with four CPUs and 2 GiB RAM. The card carries two CRC-protected copies of the U-Boot environment in partition 2. Its default menu entry reads the three payloads from SD and runs `booti` automatically. Ordinary card tests only observe serial output. Expected milestones include single-stage watchdog activation, `init: ready pid=1` and `routing ready wan=wan lan=lan0`. The tests use private Unix sockets and loopback HTTPS.
 
@@ -95,6 +95,20 @@ The healthy control must boot Linux and serve its matching dashboard. The fault 
 The pinned SD U-Boot does not expose EFI RNG to this payload. The native entropy adapter reports failure to callers rather than terminating the application. The pinned core's ordinary hash-table initialization handles that failure; `env.rand` returns `None` when secure bytes are unavailable. No entropy bytes or successful RNG result are fabricated. Features requiring secure randomness must reject unavailability or provide a validated entropy source.
 
 The BPI-R3 CI job runs both controls alongside the usual Linux and hardware-provisioning checks, reusing the pinned emulator and existing kernel/userspace caches. To run only the BPI-R3 suites, manually dispatch **ARM64 system** with `bpi_r3_rescue=true` and `https_boots=0`; the unrelated virt guest matrix is omitted. H1 physical Linux boot remains independent; H2 physical Rescue and SD repair writes are unverified.
+
+### Verify standalone U-Boot Rescue in QEMU
+
+Prepare the ordinary BPI-R3 emulator build above and use a private build directory for the test card. The image builder fetches the SD FIP from the pinned [OpenLepus U-Boot release](../platform/boards/bpi-r3/openlepus-uboot.sha256) and verifies its SHA-256 digest. The standalone application uses the shared read-only MoonBit server and its own lwIP stack. The firmware callback table supplies raw Ethernet frames, time and console access. The emulated LAN is the only connected port.
+
+```sh
+moon run tools/firmware.mbtx -- rescue --uboot
+moon run tools/image.mbtx -- bpi-r3 --uboot-rescue
+OPENLEPUS_BPI_R3_TARGET=uboot-rescue node --test tests/e2e/bpi-r3.test.mjs
+OPENLEPUS_BPI_R3_TARGET=uboot-rescue node --test tests/e2e/bpi-r3-rescue.test.mjs
+```
+
+The separate `bpi-r3/uboot-rescue-disk/sd.img` combines the original SD BL2, the custom FIP, Linux and `rescue.bin`. The fault case corrupts the kernel magic in a test copy. From that card, U-Boot loads the raw application at `0x60000000` and calls it through `go`. The test checks ARP in both directions, both HTTP locales, the diagnostics assets, rejected writes and console exit. It also compares a hash of the whole test card before and after Rescue. Use the image only in QEMU.
+
 ### BPI-R3 watchdog recovery
 
 After preparing the emulator, kernel and ARM64 device programs above, run the [watchdog test](../tests/e2e/bpi-r3-watchdog.test.mjs) with `OPENLEPUS_BPI_R3_TARGET` unset.
