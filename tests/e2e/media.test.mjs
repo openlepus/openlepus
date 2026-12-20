@@ -6,16 +6,38 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, generateKeyPairSync, sign, verify } from "node:crypto";
 import { mkdtempSync, openSync, closeSync, readFileSync, writeFileSync,
-  writeSync, readSync, truncateSync, rmSync } from "node:fs";
+  writeSync, readSync, truncateSync, rmSync, statSync, readdirSync } from "node:fs";
 import { buildPath } from "./artifacts.mjs";
 
 const dir = mkdtempSync("/tmp/openlepus-media-");
+const efi = process.env.OPENLEPUS_EFI;
 test.after(() => rmSync(dir,{recursive:true,force:true}));
 const base = buildPath("direct") + "/";
 const factory = readFileSync(base+"factory.olst");
 const trialBundle = readFileSync(base+"test-2.olst");
 const key = readFileSync(base+"signing.pem");
 const MiB = 1048576;
+
+test("independent provisioned EFI has no PE imports and carries its notices", {skip:!efi}, () => {
+  const path = buildPath("media-test.efi");
+  assert.equal(statSync(path).mode & 0o777, 0o600);
+  const image = readFileSync(path);
+  const pe = image.readUInt32LE(60);
+  assert.equal(image.readUInt32LE(pe), 0x4550);
+  assert.equal(image.readUInt16LE(pe + 4), 0xaa64);
+  const header = pe + 24;
+  assert.equal(image.readUInt16LE(header), 0x20b);
+  assert.equal(image.readBigUInt64LE(header + 120), 0n, "no imported library");
+  const notices = buildPath("media-test.licenses");
+  assert.match(readFileSync(notices + "/NOTICE", "utf8"), /Apache-2.0 is selected/);
+  for (const file of ["Apache-2.0.txt", "MoonBit-Core.NOTICE", "GNU-EFI.copyright",
+    "Mbed-TLS.LICENSE", "Proton-RSA.moon.mod", "Proton-PKI.moon.mod"]) {
+    assert(statSync(notices + "/" + file).size > 0, file);
+  }
+  assert(!readdirSync(notices, {recursive:true}).some(name => /seed\.h|signing|approval|\.pem$|\.key$/.test(name)),
+    "license bundle contains provisioning material");
+});
+
 function disk(name, size=145) {
   const path = dir+"/"+name;
   writeFileSync(path,"",{flag:"wx"});
@@ -49,8 +71,9 @@ function run(disks, bundle, action, code, interrupt=0) {
   writeFileSync(input,Buffer.concat([header,bundle]));
   const args = ["-machine","virt,acpi=off","-cpu","cortex-a57","-accel","tcg","-m","512",
     "-nodefaults","-display","none","-serial","stdio","-monitor","none","-no-reboot",
-    "-bios",buildPath("media-test.bin"),"-device","virtio-rng-device",
+    "-bios",efi || buildPath("media-test.bin"),"-device","virtio-rng-device",
     "-device","loader,file="+input+",addr=0x48000000,force-raw=on"];
+  if (efi) args.push("-kernel",buildPath("media-test.efi"));
   for (const [i,path] of disks.entries()) {
     args.push("-drive","file="+path+",format=raw,if=none,id=d"+i,
       "-device","virtio-blk-device,drive=d"+i);

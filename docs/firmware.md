@@ -97,6 +97,20 @@ OPENLEPUS_EFI="$firmware" node --test tests/e2e/rescue.test.mjs
 
 The virtual firmware loads `rescue.efi` through QEMU's firmware configuration channel, independently of block storage. The suite checks missing and damaged system disks, both languages, browser assets and the live stream with no Linux boot. The application connects firmware controllers before locating media and opens SNP exclusively. It enables unicast and broadcast reception when the driver advertises configurable filters; a driver advertising no filters keeps its firmware defaults. This read-only virtual-machine check is a prerequisite for retiring the custom U-Boot path. Installation, repair, normal boot, signed updates and rollback still use their existing paths; physical-board recovery remains separately unverified.
 
+### Independent EFI installer and licenses
+
+After preparing the private factory media below, build and test the same offline installer under EDK II:
+
+```sh
+moon run tools/firmware.mbtx -- rescue --efi-only --media-test
+OPENLEPUS_EFI="$firmware" node --test tests/e2e/media.test.mjs
+moon run tools/firmware.mbtx -- rescue --efi-only --recovery
+```
+
+The offline suite checks authentication, malformed and ambiguous media, interrupted installation, activation order and repairs that preserve identity, settings and the confirmed slot. `recovery.efi` includes the browser upload service; the offline fixture has no listener. These independent builds do not yet replace the normal boot path or prove browser installation followed by boot and rollback.
+
+Each independent EFI build publishes `<image>.efi` and a matching `<image>.licenses` directory. Distribute both together. The [EFI notice](../platform/efi/NOTICE) records license choices; the directory retains upstream texts, package declarations and individual lwIP source notices. The [dependency inventory](firmware-licenses.md) describes the actual link boundary and remaining work. Writable applications contain device provisioning material and are published with mode `0600`; notices contain no provisioning data.
+
 The [firmware tests](../tests/e2e/firmware.test.mjs) check confirmation after reboot, interrupted transfers, resets, damaged media and persistent data. The [fallback tests](../tests/e2e/fallback.test.mjs) boot separate disk copies in parallel, including a full 90-second trial with the manager unavailable. Both suites use the same [offline disk helpers](../tests/e2e/firmware-disk.mjs).
 
 ### Offline installation and browser repair
