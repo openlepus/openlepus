@@ -37,7 +37,7 @@ elif [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
         selected+=(efi rescue install) ;;
       tests/e2e/rescue*.mjs|apps/network/rescue*.mbt)
         selected+=(rescue boot media install) ;;
-      apps/manager/internal/dashboard/update.mbt|apps/dashboard/update.mbt|platform/efi/loader/*)
+      apps/manager/internal/dashboard/update.mbt|apps/manager/internal/operations/*|apps/dashboard/update.mbt|platform/efi/loader/*)
         selected+=(efi boot install) ;;
       apps/network/internal/*|tests/service-layouts/*|tests/service-observer/*)
         selected+=(services) ;;

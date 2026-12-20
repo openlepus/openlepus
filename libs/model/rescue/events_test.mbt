@@ -1,4 +1,49 @@
 ///|
+test "progress coalesces but an explicit media diagnosis is always published" {
+  let writing : @rescue.Observation = {
+    media: Blank,
+    stage: Writing(percent=20),
+  }
+  assert_eq(writing.advance(Writing(percent=20), None), None)
+  assert_eq(writing.advance(Writing(percent=20), Some(Blank)), Some(writing))
+  assert_eq(
+    writing.advance(Writing(percent=21), None),
+    Some({ media: Blank, stage: Writing(percent=21), }),
+  )
+  let interrupted : @rescue.Observation = {
+    media: Incomplete,
+    stage: Interrupted,
+  }
+  assert_eq(writing.advance(Interrupted, Some(Incomplete)), Some(interrupted))
+  assert_eq(
+    interrupted.advance(Receiving, None),
+    Some({ media: Incomplete, stage: Receiving, }),
+  )
+}
+
+///|
+test "the final response and public recovery stage agree for every installer result" {
+  for action in [@rescue.Operation::Install, Repair] {
+    let success = if action == Install { b"installed\n" } else { b"repaired\n" }
+    let cases : Array[(Int32, @rescue.Stage, Bytes)] = [
+      (0, Restarting, success),
+      (2, Rejected, b"update_invalid\n"),
+      (3, WrongDisk, b"wrong_disk\n"),
+      (4, WrongDisk, b"wrong_disk\n"),
+      (5, Failed, b"update_failed\n"),
+      (-1, Failed, b"update_failed\n"),
+      (1, Failed, b"update_failed\n"),
+    ]
+    for (code, stage, line) in cases {
+      let result = action.completion(code)
+      assert_eq(result.stage(), stage)
+      assert_eq(result.line(), line)
+      assert_eq(result.stage().busy(), code == 0)
+    }
+  }
+}
+
+///|
 test "recovery events encode complete bounded observations for both profiles" {
   let stages : Array[@rescue.Stage] = [
     Idle,

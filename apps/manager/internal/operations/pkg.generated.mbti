@@ -1,0 +1,42 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/manager/internal/operations"
+
+import {
+  "moonbitlang/core/debug",
+  "openlepus/model",
+  "openlepus/model/ui",
+  "openlepus/services/firmware",
+  "openlepus/services/router",
+}
+
+// Values
+pub async fn configure(@router.Change, address~ : String?, changed~ : () -> Unit) -> Receipt
+
+pub async fn serve_history() -> Unit
+
+pub async fn update(@firmware.Command, address~ : String?, report~ : (@model.Maintenance) -> Unit) -> Receipt
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Decision {
+  Accepted(@ui.Message)
+  Confirmed
+  Restarting
+  Resetting
+  Forbidden
+  Conflict(@ui.Message)
+  Invalid(@ui.Message)
+  Unavailable(@ui.Message)
+  Failed(@ui.Message)
+}
+
+pub(all) struct Receipt {
+  operation : String?
+  decision : Decision
+}
+
+// Type aliases
+
+// Traits

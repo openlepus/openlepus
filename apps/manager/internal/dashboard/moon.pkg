@@ -1,5 +1,6 @@
 import {
   "openlepus/manager/internal/artifacts",
+  "openlepus/manager/internal/operations",
   "openlepus/web/assets",
   "openlepus/web/pages",
   "openlepus/web/routes",

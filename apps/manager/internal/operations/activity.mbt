@@ -4,6 +4,11 @@
 let manager_log : @journal.Writer = @journal.Writer(Manager)
 
 ///|
+pub async fn serve_history() -> Unit {
+  manager_log.serve()
+}
+
+///|
 priv struct Activity {
   subject : @model.EventSubject
   operation : String?
@@ -32,23 +37,49 @@ fn Activity::record(self : Activity, kind : @model.EventKind) -> Unit {
 }
 
 ///|
-/// Keep the receipt on an execution error so that the initiating browser
-/// can still follow this exact operation. Never echo the underlying error.
-async fn[T] Activity::attempt(
+/// A network request can be accepted before the controller commits it.
+/// Only a successful boot-slot confirmation reports Confirmed here.
+#derive(Eq, Debug)
+pub(all) enum Decision {
+  Accepted(@ui.Message)
+  Confirmed
+  Restarting
+  Resetting
+  Forbidden
+  Conflict(@ui.Message)
+  Invalid(@ui.Message)
+  Unavailable(@ui.Message)
+  Failed(@ui.Message)
+}
+
+///|
+pub(all) struct Receipt {
+  operation : String?
+  decision : Decision
+}
+
+///|
+/// Cancellation belongs to the caller. Other errors leave a public receipt
+/// for the initiator without exposing the underlying error.
+async fn Activity::attempt(
   self : Activity,
-  req : @http.RequestHeader,
-  conn : @http.ServerConnection,
-  message : @ui.Message,
-  run : async () -> T,
-) -> T? {
-  Some(run()) catch {
+  failure : @ui.Message,
+  run : async () -> Decision,
+) -> Receipt {
+  let decision = run() catch {
     err if @async.is_being_cancelled() => raise err
-    _ => {
-      self.record(Failed)
-      reply(req, conn, 500, message, operation=self.operation)
-      None
-    }
+    _ => Failed(failure)
   }
+  self.record(
+    match decision {
+      Accepted(_) => Accepted
+      Confirmed => Confirmed
+      Restarting | Resetting => Restarting
+      Forbidden | Conflict(_) | Invalid(_) | Unavailable(_) => Rejected
+      Failed(_) => Failed
+    },
+  )
+  { operation: self.operation, decision, }
 }
 
 ///|

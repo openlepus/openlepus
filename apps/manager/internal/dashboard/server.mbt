@@ -201,7 +201,7 @@ async fn serve(
   @async.with_task_group(group => {
     group.spawn_bg(no_wait=true, () => hub.run())
     if @router.is_router() {
-      group.spawn_bg(no_wait=true, () => manager_log.serve())
+      group.spawn_bg(no_wait=true, @operations.serve_history)
       group.spawn_bg(no_wait=true, () => forward_network_events(hub))
     }
     server.run_forever(allow_failure=true, max_connections=64) <| ((req, conn) => {

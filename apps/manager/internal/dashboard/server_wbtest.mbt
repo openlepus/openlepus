@@ -121,40 +121,55 @@ async test "local HTTP serves the client and never substitutes a sample after a 
 }
 
 ///|
-async test "failed configuration and system requests return their own activity receipt" {
+async test "execution errors return only the localized message and optional receipt" {
   @async.with_timeout(5000, () => {
     @async.with_task_group(group => {
       let server = listen(0)
       defer server.close()
-      let wired = activity(Wired)
-      let system = activity(SystemConfirm)
-      guard wired.operation is Some(_) &&
-        system.operation is Some(_) &&
-        wired.operation != system.operation else {
-        fail("missing operation IDs")
-      }
+      let cases : Array[(String, String?, @ui.Message)] = [
+        ("/wired", Some("wired-request"), SettingsFailed),
+        ("/system", Some("system-request"), UpdateFailed),
+        ("/optional", None, SettingsFailed),
+      ]
       group.spawn_bg(no_wait=true, () => {
         server.run_forever((req, conn) => {
-          let (log, message) : (Activity, @ui.Message) = if req.path == "/wired" {
-            (wired, SettingsFailed)
-          } else {
-            (system, UpdateFailed)
+          guard cases.iter().find_first(x => x.0 == req.path)
+            is Some((_, operation, key)) else {
+            fail("unknown path")
           }
-          let result : Unit? = log.attempt(req, conn, message, () => {
-            fail("synthetic private details")
-          })
-          assert_true(result is None)
+          send_receipt(req, conn, { operation, decision: Failed(key), })
         })
       })
-      for (path, log) in [("/wired", wired), ("/system", system)] {
-        let (res, body) = @http.get("http://\{server.local_addr()}" + path)
-        assert_eq(res.code, 500)
-        assert_eq(res.headers.get("X-OpenLepus-Operation"), log.operation)
-        assert_eq(log.last, Some(Failed))
-        assert_false(body.text().contains("synthetic private details"))
+      for (path, operation, key) in cases {
+        for lang in [@ui.Locale::En, ZhCN] {
+          let (res, body) = @http.get("http://\{server.local_addr()}" + path, headers={
+            "Accept-Language": lang.tag(),
+          })
+          assert_eq(res.code, 500)
+          assert_eq(res.headers.get("Content-Language"), Some(lang.tag()))
+          assert_eq(res.headers.get("Cache-Control"), Some("no-store"))
+          assert_eq(res.headers.get("X-OpenLepus-Operation"), operation)
+          assert_eq(res.headers.get("X-OpenLepus-Code"), Some(key.code()))
+          assert_eq(body.text(), lang.text(key))
+        }
       }
     })
   })
+}
+
+///|
+test "the adapter preserves request status across different activity events" {
+  assert_eq(response(Accepted(Saving)), (202, Saving))
+  assert_eq(response(Confirmed), (202, UpdateConfirmed))
+  assert_eq(response(Restarting), (202, Restarting))
+  assert_eq(response(Resetting), (202, Resetting))
+  assert_eq(response(Forbidden), (403, LocalOnly))
+  assert_eq(response(Conflict(TrialExpired)), (409, TrialExpired))
+  assert_eq(response(Invalid(UpdateInvalid)), (422, UpdateInvalid))
+  assert_eq(
+    response(Unavailable(StorageUnavailable)),
+    (503, StorageUnavailable),
+  )
 }
 
 ///|

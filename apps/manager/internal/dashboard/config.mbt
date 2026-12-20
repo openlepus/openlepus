@@ -115,42 +115,35 @@ async fn configuration(
         (Wireless, Apply) => reply(req, conn, 400, WifiFormat)
       }
   }
-  let log = activity(
-    match kind {
-      Wired => Wired
-      Wireless => Wireless
-    },
+  let receipt = @operations.configure(
+    change,
+    address=req.headers.get("X-Admin-Address"),
+    changed~,
   )
-  guard log.attempt(req, conn, SettingsFailed, () => {
-      @router.configure(
-        change,
-        address=req.headers.get("X-Admin-Address"),
-        operation=log.operation,
-        changed~,
-      )
-    })
-    is Some(outcome) else {
-    return
+  send_receipt(req, conn, receipt)
+}
+
+///|
+fn response(decision : @operations.Decision) -> (Int32, @ui.Message) {
+  match decision {
+    Accepted(key) => (202, key)
+    Confirmed => (202, UpdateConfirmed)
+    Restarting => (202, Restarting)
+    Resetting => (202, Resetting)
+    Forbidden => (403, LocalOnly)
+    Conflict(key) => (409, key)
+    Invalid(key) => (422, key)
+    Unavailable(key) => (503, key)
+    Failed(key) => (500, key)
   }
-  let (status, key) : (Int32, @ui.Message) = match outcome {
-    Busy => (409, SettingsBusy)
-    ControllerUnavailable => (503, ControllerUnavailable)
-    StorageUnavailable => (503, StorageUnavailable)
-    Updating => (409, UpdatePending)
-    Reconnect => (409, Reconnect)
-    Expired => (409, TrialExpired)
-    Pending => (409, TrialPending)
-    WirelessUnavailable => (503, WifiUnavailable)
-    Invalid(problem) => (422, Problem(problem))
-    LeaseConflict => (422, LeaseConflict)
-    Saving => (202, Saving)
-    WirelessApplying => (202, WifiApplying)
-    Switching(lan) =>
-      (
-        202,
-        Switching(address=lan, seconds=@model.NETWORK_TRIAL_SECONDS.to_string()),
-      )
-  }
-  log.record(if status == 202 { Accepted } else { Rejected })
-  reply(req, conn, status, key, operation=log.operation)
+}
+
+///|
+async fn send_receipt(
+  req : @http.RequestHeader,
+  conn : @http.ServerConnection,
+  receipt : @operations.Receipt,
+) -> Unit {
+  let (status, key) = response(receipt.decision)
+  reply(req, conn, status, key, operation=receipt.operation)
 }

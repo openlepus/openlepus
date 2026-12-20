@@ -19,14 +19,7 @@ pub fn poll_event(elapsed : UInt32, pending : Int32) -> Int32 {
 
 ///|
 fn publish(stage : @rescue.Stage, media? : @rescue.Media) -> Unit {
-  let previous = observed.val
-  if media is None && previous.stage == stage {
-    return
-  }
-  let next : @rescue.Observation = {
-    media: media.unwrap_or(previous.media),
-    stage,
-  }
+  guard observed.val.advance(stage, media) is Some(next) else { return }
   observed.val = next
   let frame = @ascii.encode("data: " + next.encode() + "\n\n")
   broadcast(frame, frame.length())
