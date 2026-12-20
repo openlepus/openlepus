@@ -108,6 +108,7 @@ test("build plans preserve paths and stop at a corrupt EFI cache entry", t => {
     ["build", "arm64", "device"], ["build", "arm64", "probe"], ["image", "device"], ["image", "bpi-r3"],
     ["image", "device", "--watchdog"], ["image", "bpi-r3", "--watchdog"],
     ["image", "factory", "--direct"], ["image", "factory", "--direct", "--lab-reference"],
+    ["image", "factory", "--efi", "--lab-reference"],
     ["image", "update", "test-2", "--direct", "--lab-reference", "--pad-test"],
     ["firmware", "rescue", "--direct"],
     ["build", "board-check"], ["run", "coverage", "--ci"], ["lepusfs", "disk"],

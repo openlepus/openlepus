@@ -974,7 +974,7 @@ fn update_pipeline(
 }
 
 ///|
-fn partitions(work : String, direct : Bool) -> Plan raise {
+fn partitions(build : String, work : String, direct : Bool) -> Plan raise {
   if direct {
     return sh["Format data"] <+
       "mkfs.ext4 -q -F -L openlepus-data \{work}/data 16M"
@@ -987,7 +987,8 @@ fn partitions(work : String, direct : Bool) -> Plan raise {
     esp["Allocate ESP"] <+ "truncate -s 16M esp",
     esp["Format ESP"] <+ "mformat -i esp ::",
     esp["Prepare boot directory"] <+ "mmd -i esp ::EFI ::EFI/BOOT",
-    esp["Copy EFI loader"] <+ "mcopy -i esp ../BOOTAA64.EFI ::EFI/BOOT/",
+    sh["Stage EFI loader"] <+ "cp -- \{build}/efi/BOOTAA64.EFI \{work}/BOOTAA64.EFI",
+    esp["Copy EFI loader"] <+ "mcopy -i esp BOOTAA64.EFI ::EFI/BOOT/",
   ])
 }
 
@@ -1104,7 +1105,7 @@ fn factory_pipeline(
   let system = update_pipeline(build, work, "factory", key, direct, lab_reference~, signing~)
   let prepared = @sh.par([
     layout,
-    partitions(work, direct),
+    partitions(build, work, direct),
     settings,
     seed,
     system,
