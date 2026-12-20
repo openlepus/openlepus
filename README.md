@@ -24,7 +24,6 @@ OpenLepus includes a **DHCPv4 server and DNS forwarder**. Linux uses them to ass
 
 [Set up the build environment](docs/development.md#toolchain) on an x86-64 Linux host. Both the dashboard and the recovery page require JavaScript and a browser that supports WebAssembly garbage collection (Wasm GC) and the `js-string` builtins.
 
-- [Read-only demo](docs/development.md#read-only-demo) shows only host uptime and memory use.
 - [BPI-R3 emulation](docs/testing.md#install-the-bpi-r3-emulator) boots a virtual microSD card through MT7986 firmware and tests wired management, DHCP and DNS through the MT7531 switch.
 - [Standalone wired image](docs/testing.md#standalone-wired-image) tests the built-in DHCPv4 and DNS services on QEMU `virt`. The [interactive wired lab](docs/testing.md#wired-device) uses a separate reference image to try dashboard changes over HTTPS.
 - [Three-guest lab](docs/testing.md#open-a-session) adds a controlled upstream, a DHCP client and simulated Wi-Fi. Monitor traffic and verify automatic rollback on timeout.
@@ -47,7 +46,7 @@ The gateway stops replying and the WAN lease expires. Local DNS stays ready and 
 
 The [architecture](docs/architecture.md#architecture-boundaries) separates what a feature does from how you invoke it, which I/O it needs and how it ships. Each image enables a [specific set of services](docs/architecture.md#service-targets). [Supported operations](docs/architecture.md#platform-scope) can differ by platform. For example, UEFI Rescue can answer local DNS questions while Linux can also forward them upstream.
 
-![Linux management and pre-boot Web Rescue use portable MoonBit decisions. Linux, UEFI and U-Boot adapters supply different network and storage capabilities.](docs/diagrams/architecture-en.svg)
+![Views receive device state and submit requests. Linux and pre-boot Web Rescue enforce operations using portable MoonBit rules. Linux, UEFI and U-Boot adapters supply different network and storage capabilities.](docs/diagrams/architecture-en.svg)
 
 ### Linux services
 
@@ -83,7 +82,9 @@ The default BPI-R3 emulator image boots Linux from microSD. Track [same-card Web
 
 ### Device control plane
 
-The [control plane](docs/control-plane.md) runs on the router. It applies configuration changes, coordinates network services and publishes [device state](libs/model/protocol.mbt) to the dashboard. If the Web manager restarts, the kernel keeps forwarding traffic and the network controller keeps the original rollback deadline. The controller compares the desired and observed state, repairs confirmed faults and rolls back unconfirmed changes when the deadline expires.
+The router's [control plane](docs/control-plane.md) compares the desired configuration with observed state and restores failed services. Try a new LAN address, then close the browser or restart the Web manager. Forwarding continues. If you miss the confirmation deadline, the network controller restores the previous address.
+
+The dashboard is a [projection of device state](docs/architecture.md#device-state-and-its-projections). On reconnect it reads a fresh snapshot and follows subsequent updates. The device validates each request and decides the outcome. The UI uses [typed messages](docs/i18n.md#resource-bundles) to present the result and remaining time in your chosen language. Before Linux boots, Web Rescue independently shows what the firmware can observe.
 
 ## Isomorphic design
 
@@ -94,8 +95,6 @@ The [control plane](docs/control-plane.md) runs on the router. It applies config
 **Network configuration validation** — The browser and the device control plane share a [configuration model and validation rules](libs/model/settings.mbt). The browser flags a proposed LAN address within the DHCP pool before submission. Before applying the configuration, the control plane repeats the validation and checks the address against current DHCP leases.
 
 **System updates and recovery** — On the Direct EFI path, the browser, Linux updater and Web Rescue share an [`.olup` parser](libs/model/rescue/stream.mbt). The browser displays the version. The device verifies the signed manifest, then checks and writes each block. On the legacy EFI loader path, Linux verifies the entire `.olst` package before writing.
-
-**Configuration dry runs (planned)** — The browser and control plane will use the same rules to plan configuration changes. The browser will compute the plan locally from a draft and a snapshot of device state, leaving the router unchanged. For a LAN address change, the plan will list the new management address and any services that may require a restart. On submission, the control plane will recompute the plan against the latest device state.
 
 ## Protocol proofs
 

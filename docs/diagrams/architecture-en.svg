@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 864 805" width="864" height="805" role="img" aria-labelledby="title desc" lang="en">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 864 847" width="864" height="847" role="img" aria-labelledby="title desc" lang="en">
   <title id="title">System layers on Linux, UEFI and U-Boot</title>
-  <desc id="desc">Linux runs supervised services in separate processes. UEFI and U-Boot share Web Rescue. Portable MoonBit rules consume events and return actions. Linux uses Async. Firmware uses an event pump. Only the UEFI Rescue profile supports block reads. BPI-R3 emulation covers all three boot paths.</desc>
+  <desc id="desc">Views display public device state and send requests. Each system enforces its own operations. Linux runs supervised services in separate processes. UEFI and U-Boot share Web Rescue. Portable MoonBit rules consume events and return actions. Linux uses Async. Firmware uses an event pump. Only the UEFI Rescue profile supports block reads. BPI-R3 emulation covers all three boot paths.</desc>
   <style>
     text { font: 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, "Noto Sans CJK SC", sans-serif; fill: #354963 }
     .heading { font-size: 18px; font-weight: 700; fill: #14243b }
@@ -57,10 +57,9 @@
   </defs>
 
   <rect class="client" width="864" height="74" rx="13"/>
-  <use href="#icon-browser" x="76" y="12" width="20" height="20" class="section-icon tone-client" aria-hidden="true"/>
-  <text class="heading" x="144" y="28" text-anchor="middle">Browser</text>
-  <rect class="wasm-ink" x="84" y="37" width="96" height="25" rx="6"/>
-  <text class="badge" x="132" y="54">Wasm GC</text>
+  <use href="#icon-browser" x="22" y="16" width="20" height="20" class="section-icon tone-client" aria-hidden="true"/>
+  <text class="heading" x="51" y="32">UI projections</text>
+  <text x="51" y="55">Wasm GC · Formatting · i18n</text>
   <path class="rule" d="M265 14V60M484 14V60"/>
   <g class="center">
     <text class="label" x="374" y="32">Dashboard</text>
@@ -68,10 +67,18 @@
     <text class="label" x="677" y="32">Recovery page</text>
     <text x="677" y="55">HTTP · Server-sent events</text>
   </g>
-  <use href="#exchange" x="374" y="79"/>
-  <use href="#exchange" x="677" y="79"/>
 
-  <g transform="translate(0 100)">
+  <g transform="translate(0 84)">
+    <rect class="base" width="478" height="48" rx="9"/>
+    <rect class="base" x="490" width="374" height="48" rx="9"/>
+    <path class="link" d="M28 34V14m-6 6 6-6 6 6M302 14v20m-6-6 6 6 6-6M514 34V14m-6 6 6-6 6 6M720 14v20m-6-6 6 6 6-6"/>
+    <text class="label" x="48" y="30">Snapshots and events</text>
+    <text class="label" x="322" y="30">Requests</text>
+    <text class="label" x="534" y="30">Status and progress</text>
+    <text class="label" x="740" y="30">Requests</text>
+  </g>
+
+  <g transform="translate(0 142)">
     <rect class="linux" width="478" height="301" rx="13"/>
     <use href="#icon-terminal" x="17" y="18" width="20" height="20" class="section-icon tone-linux" aria-hidden="true"/>
     <text class="heading" x="44" y="35">Linux user space</text>
@@ -82,10 +89,10 @@
     <g class="center" transform="translate(17 90)">
       <rect class="card" width="217" height="68" rx="8"/>
       <text class="label" x="108" y="28">Web manager</text>
-      <text x="108" y="51">Requests · Snapshots</text>
+      <text x="108" y="51">Access checks · Delivery</text>
       <rect class="card" x="227" width="217" height="68" rx="8"/>
       <text class="label" x="335" y="28">Network controller</text>
-      <text x="335" y="51">Settings · Rollback</text>
+      <text x="335" y="51">Intent · Trials · Rollback</text>
     </g>
     <rect class="card" x="17" y="170" width="444" height="76" rx="8"/>
     <text class="label center" x="239" y="202">Workers · HTTPS, DHCPv4, DNS, NTP observer</text>
@@ -93,7 +100,7 @@
     <text class="center" x="239" y="277">Multi-call ELF · Hard links · Separate processes</text>
   </g>
 
-  <g transform="translate(490 100)">
+  <g transform="translate(490 142)">
     <rect class="rescue" width="374" height="301" rx="13"/>
     <use href="#icon-rescue" x="17" y="18" width="20" height="20" class="section-icon tone-rescue" aria-hidden="true"/>
     <text class="heading" x="44" y="35">Web Rescue</text>
@@ -116,9 +123,9 @@
     </g>
   </g>
 
-  <use href="#exchange" x="239" y="406"/>
-  <use href="#exchange" x="677" y="406"/>
-  <g transform="translate(0 427)">
+  <use href="#exchange" x="239" y="448"/>
+  <use href="#exchange" x="677" y="448"/>
+  <g transform="translate(0 469)">
     <rect class="client" width="864" height="148" rx="12"/>
     <use href="#icon-layers" x="17" y="11" width="18" height="18" class="section-icon tone-client" aria-hidden="true"/>
     <text class="heading" x="44" y="30">Portable MoonBit core</text>
@@ -135,11 +142,11 @@
     </g>
   </g>
 
-  <g class="center" transform="translate(0 585)">
+  <g class="center" transform="translate(0 627)">
     <rect class="base" width="864" height="36" rx="9"/>
     <text class="label" x="432" y="24">Capability ports · Packet I/O · Monotonic time · Bounded block reads</text>
   </g>
-  <g class="center" transform="translate(0 631)">
+  <g class="center" transform="translate(0 673)">
     <rect class="linux" width="478" height="100" rx="11"/>
     <use href="#icon-kernel" x="160" y="11" width="18" height="18" class="section-icon tone-linux" aria-hidden="true"/>
     <text class="label linux-ink" x="250" y="27">Linux adapter</text>
@@ -158,7 +165,7 @@
     <text x="773" y="80">No block I/O</text>
   </g>
 
-  <g transform="translate(0 194)">
+  <g transform="translate(0 236)">
   <rect class="base" y="547" width="248" height="64" rx="11"/>
   <use href="#icon-board" x="18" y="557" width="17" height="17" class="section-icon tone-neutral" aria-hidden="true"/>
   <text class="label" x="43" y="572">Physical hardware</text>

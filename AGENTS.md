@@ -16,11 +16,13 @@ Read the [overview](README.md), [architecture](docs/architecture.md) and [contri
 
 ## Design defaults
 
-Prioritize networking. Support management and recovery entirely through the local Web UI. Isolate lab fixtures.
+Prioritize networking. Keep addressing, forwarding, reconciliation and rollback independent of any open page. Support management and recovery entirely through the local Web UI. Isolate lab fixtures.
 
 Target new boards and fresh media. Verify first wired Web access offline, without a synchronized clock or prior installation. Use OpenLepus DHCPv4 and DNS on the device. Keep dnsmasq as an isolated reference. Test recovery of confirmed settings and the same service’s leases across restarts. No cross-provider lease migration is required.
 
-Prioritize network stability and accurate observations. Verify the device behavior independently, then check event delivery and basic display in the existing views. Keep essential Web operations and recovery usable. Track new mobile layouts, navigation and interaction design separately in the Roadmap.
+Start with the operator's task. Before adding a service, setting or stored value, check whether the behavior can be omitted, derived or covered by an existing operation. Share a decision when callers agree on its meaning and failure cases. Review any change to published behavior separately, including remaining consumers, migration and rollback.
+
+Treat the [UI as a projection of device state](docs/architecture.md#device-state-and-its-projections). Verify the device first with no subscriber, then check state delivery, reconnect and essential Web actions. Keep visual design and localization work separate from OS changes.
 
 - **Full-stack MoonBit.** Share [typed models](libs/model/), messages and validation across native programs (LLVM) and Wasm-GC. Prefer exhaustive matches. Keep wire names in codecs and private fields server-side.
 - **[Architecture boundaries](docs/architecture.md#architecture-boundaries).** Separate the operation, its entry points, runtime capabilities and image packaging. Let Web, CLI, optional Shell and automation call typed operations. Authenticate callers where required and enforce authorization on the device. Keep platform names, handles and I/O out of portable rules.
@@ -34,9 +36,8 @@ Prioritize network stability and accurate observations. Verify the device behavi
 - **[Linux service management](docs/service-management.md).** Keep one writer of intent and one supervisor per role and subnet. Distinguish the supported images from the Plan D experiments. Check the executable map and child ownership independently.
 - **[Reconciliation loops](docs/control-plane.md).** Identify who owns the desired state, observations and durable record for each resource. Use explicit monotonic time units for deadlines. [Cancel retired work](docs/architecture.md#io-ownership-and-cancellation) and reject stale revisions and instances. Preserve forwarding, trial deadlines, confirmation and rollback across management restarts.
 - **[Publish–Subscribe and fine-grained reactivity](docs/reactivity.md).** Components subscribe to observed state through the shared feed. Reconnect from snapshots without replaying commands. Bound queues and history. Keep [connection, controller and service health](docs/control-plane.md#what-the-dashboard-can-verify) distinct.
-- **[Headless UI](docs/reactivity.md#compose-a-page).** Compose reusable components by task. Separate behavior from styling and pre-render static content.
-- **[Internationalization (i18n) and localization (l10n)](docs/i18n.md#acceptance-criteria).** Keep device state independent of locale. Use typed messages, locale-aware formatting and logical layout. Test changed dashboard and Rescue workflows in every locale each interface offers.
-- **[Mobile first and progressive disclosure](docs/interface.md).** Use one page gutter and aligned rows. Keep live network evidence and pending trials visible. Preserve drafts and focus across updates.
+- **[Presentation](docs/reactivity.md#compose-a-page).** Build views from authorized snapshots, events and typed results. Keep drafts, focus and selection local. Never let a view extend a deadline, authorize a write or replay a command on reconnect. Follow the [interface guidelines](docs/interface.md) when changing layout.
+- **[Internationalization](docs/i18n.md#acceptance-criteria).** Keep language selection and formatting in presentation adapters. Use typed messages with public arguments. Design for offline resource bundles or equivalent generated tables. Test resource selection, fallback and representative usage. Avoid repeating device scenarios per language or asserting every translated field.
 - **[In-process integration](docs/architecture.md#service-integration).** Prefer embedded library APIs over CLIs or generated configuration. Preserve privilege and fault isolation.
 
 Reuse metric definitions, including units, sampling windows and missing-data semantics. [Choose tools by task](docs/development.md#choosing-a-build-tool).

@@ -6,7 +6,7 @@ The [standalone wired image](testing.md#standalone-wired-image) and [BPI-R3 emul
 
 ## Architecture boundaries
 
-![Entry points, portable decisions, runtime adapters and deployment targets](diagrams/architecture-en.svg)
+![Views receive device state and submit requests. Linux and pre-boot Rescue enforce operations using portable rules and platform capabilities.](diagrams/architecture-en.svg)
 
 Use these boundaries to design and review a feature. The [service matrix](#service-targets) describes current availability. Check the active profile before exposing a shared operation.
 
@@ -18,6 +18,28 @@ Use these boundaries to design and review a feature. The [service matrix](#servi
 | How is it delivered? | Select implementations and entry points when building the image. Check the installed names and actual contents of each profile. | Linux uses hard links to a multi-call ELF. Firmware loads a separate Rescue application. |
 
 Keep dependencies pointing toward the operation. An entry point can invoke a typed service directly or through an authenticated transport. A controller must never script an interactive command or parse presentation text. Compose adapters at startup. Avoid a universal platform interface and platform switches inside the operation.
+
+### Device state and its projections
+
+A **projection** selects and formats the facts a caller may see. The dashboard presents Linux state. A maintenance command can report the same observation. Before Linux boots, Web Rescue presents the firmware application's own state. Each can use a different transport and expose a different subset of operations.
+
+| Responsibility | Owner | Example |
+| --- | --- | --- |
+| Intent and reconciliation | One controller for the resource compares desired and observed state and performs repairs. | A WAN lease expires. The controller withdraws expired upstream settings while LAN service continues. |
+| Observations | The producer defines scope, units, sample time, freshness and missing values. | DHCP reports a lease. A station association has a different source and lifetime. Neither establishes public Internet access. |
+| Operations | The device checks authorization, capability and current state. The operation owner controls progress, persistence and deadlines. | A network trial identifies its candidate and expires even with no subscriber. |
+| Publication | The service exposes only authorized facts and typed results. Preserve stable codes and public arguments. | Linux sends a [snapshot and revisions](../libs/model/protocol.mbt). [Rescue events](../libs/model/rescue/events.mbt) carry the current media and operation state. |
+| Presentation | A client or page renderer owns formatting, language, selection and unsaved input. | A view displays remaining time using the device deadline. A reload can discard a draft but cannot reset the trial. |
+
+**Follow a LAN address change.** The browser submits a candidate. The device checks the request. The [network owner](control-plane.md#intent-trials-and-observations) activates the candidate and publishes the trial ID and deadline. Close the browser and restart the manager. The owner still restores the confirmed address at expiry. A reconnecting client reads a fresh snapshot without resubmitting the request. Confirmations must match the current trial and arrive before its deadline. Verify the address with an independent LAN client before checking the page.
+
+A subscription can start [optional sampling](#live-data). Network service and recovery must continue without it. Keep private data out of snapshots and events. Put [resource bundles and formatting](i18n.md#resource-bundles) at the presentation boundary, including when an HTTP adapter renders a reply. A new language should require no change to device decisions, persistence or wire semantics.
+
+### Choosing what to share
+
+Start by asking which task would fail if a feature disappeared. Prefer an existing operation or a derived observation to another writer, daemon or durable record. For example, [first setup](control-plane.md#wired-ipv4-changes) uses the ordinary wired trial. A setup prompt needs no separate commit path.
+
+Share a rule when two consumers need the same decision and agree on its failure semantics. Reuse the [trial model](../libs/model/service/trial.mbt) for wired and wireless expiry while keeping their readiness checks distinct. DNS can consume lease changes without taking ownership of DHCP state. Keep the two services independently restartable. Before retiring a path, identify its remaining consumers, compatibility obligations, replacement evidence and rollback procedure.
 
 ### Platform scope
 

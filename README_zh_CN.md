@@ -24,7 +24,6 @@ OpenLepus 内置 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两个�
 
 在 x86-64 Linux 主机上[准备构建环境](docs/development.md#toolchain)。访问管理页和救援页需启用 JavaScript，浏览器还需支持 WebAssembly 垃圾回收（Wasm GC）和 `js-string` 内置函数。
 
-- [只读演示](docs/development.md#read-only-demo)仅显示主机运行时间和内存用量。
 - [BPI-R3 模拟器](docs/testing.md#install-the-bpi-r3-emulator)通过 MT7986 启动固件从虚拟 microSD（TF）卡启动系统，经 MT7531 交换机验证有线管理、DHCP 和 DNS。
 - [独立有线镜像](docs/testing.md#standalone-wired-image)在 QEMU `virt` 上验证内置的 DHCPv4 和 DNS 服务。[有线交互实验](docs/testing.md#wired-device)使用单独的对照镜像，可通过 HTTPS 登录管理页并试用新配置。
 - [三虚拟机实验环境](docs/testing.md#open-a-session)提供受控上游、DHCP 客户端和模拟 Wi-Fi，可查看流量并验证超时回退。
@@ -47,7 +46,7 @@ OpenLepus 内置 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两个�
 
 [系统架构](docs/architecture.md#architecture-boundaries)将功能逻辑、调用入口、运行时能力和镜像打包分开。各镜像按需启用[不同的服务](docs/architecture.md#service-targets)。同一服务在各平台[支持的操作](docs/architecture.md#platform-scope)也可以不同。例如，UEFI 救援应用可提供本地 DNS 应答，Linux 还可以把查询转发给上游。
 
-![Linux 管理服务和启动前的 Web Rescue 复用可移植的 MoonBit 决策逻辑。Linux、UEFI 与 U-Boot 适配器分别提供各自的网络和存储能力。](docs/diagrams/architecture-zh-CN.svg)
+![界面接收设备状态并提交请求。Linux 和启动前的 Web Rescue 各自校验请求，复用 MoonBit 决策逻辑。Linux、UEFI 与 U-Boot 适配器分别提供各自的网络和存储能力。](docs/diagrams/architecture-zh-CN.svg)
 
 ### Linux 用户态服务
 
@@ -83,7 +82,9 @@ BPI-R3 默认模拟镜像从 TF 卡启动 Linux。[同卡 Web Rescue 的验证�
 
 ### 设备控制面
 
-[控制面](docs/control-plane.md)运行在路由器上，负责应用配置、协调网络服务，并向管理页发布[设备状态](libs/model/protocol.mbt)。即使 Web 管理服务重启，网络转发也会继续，配置确认期限保持不变。网络控制器持续比对期望状态与实际状态，按需恢复异常服务，并自动回退未在期限内确认的变更。
+[控制面](docs/control-plane.md)在路由器上持续比对期望配置与实际状态，负责恢复网络服务。试用新的 LAN 地址后，即使关闭浏览器或重启 Web 管理服务，路由器也会继续转发流量。未在期限内确认时，网络控制器会恢复原来的地址。
+
+管理页是[设备状态的投影](docs/architecture.md#device-state-and-its-projections)。重新连接时，页面读取当前快照，随后接收更新。设备负责校验每次操作并决定结果。界面通过[类型化消息](docs/i18n.md#resource-bundles)，按所选语言展示结果和剩余时间。启动前，Web Rescue 独立展示固件能够获取的状态。
 
 ## 同构设计
 
@@ -94,8 +95,6 @@ BPI-R3 默认模拟镜像从 TF 卡启动 Linux。[同卡 Web Rescue 的验证�
 **网络配置校验**　浏览器与设备控制面共用[配置模型和校验规则](libs/model/settings.mbt)。浏览器在提交前检测 LAN 地址与 DHCP 地址池的冲突。控制面在应用配置前执行相同的校验，并检查现有 DHCP 租约是否已占用该地址。
 
 **系统更新与救援**　使用 Direct EFI 时，浏览器、Linux 更新服务和 Web Rescue 共用 [`.olup` 系统包解析器](libs/model/rescue/stream.mbt)。浏览器展示版本信息，设备验证清单签名后逐块校验并写入镜像。使用旧版 EFI 加载器时，Linux 先验证完整的 `.olst` 系统包再写入。
-
-**配置变更预演（规划中）**　浏览器与控制面将按相同规则生成变更计划。浏览器依据配置草稿和设备状态快照在本地预演，不修改设备配置。对于 LAN 地址变更，预演结果包括新的管理地址和可能需要重启的服务。控制面收到配置后，依据设备的最新状态重新计算变更计划。
 
 ## 协议规则的形式化验证
 
