@@ -84,9 +84,7 @@ pub async fn execute(
         Confirmed
       }
       Install(source, length~) => {
-        guard @router.wireless_status().deadline == 0 else {
-          return WirelessPending
-        }
+        guard @router.update_radio_ready() else { return WirelessPending }
         let disk = UpdateDisk::open("/dev/vda")
         defer disk.close()
         report(Receiving)
@@ -96,6 +94,7 @@ pub async fn execute(
         // Both paths publish a one-shot boot only after a durable, exact readback.
         guard @router.has_control() else { return ControllerUnavailable }
         guard @router.storage_allows(None) else { return StorageUnavailable }
+        guard @router.update_radio_ready() else { return WirelessPending }
         disk.record(Trial, next)
         record_saved()
         @router.restart()

@@ -73,6 +73,13 @@ pub fn actions(values : @model.Values?, uploading~ : Bool = false) -> Actions {
     !net.trial &&
     net.wired_request is None &&
     net.wireless_request is None
+  let wireless_idle = net.wireless is Some({ deadline: 0, .. }) ||
+    (
+      net.wireless is None &&
+      net.evidence is Some(clock) &&
+      clock.radio is Some({ source: Inventory, stations_known: false, .. }) &&
+      clock.radio_state(net.controller, net.wireless_request, now).0 == Absent
+    )
   {
     wired: if changes {
       editor_view(net.wired_request, Some(net.deadline), net.trial_id, now)
@@ -89,18 +96,8 @@ pub fn actions(values : @model.Values?, uploading~ : Bool = false) -> Actions {
     } else {
       Waiting
     },
-    install: ready && net.wireless is Some({ deadline: 0, .. }),
-    restart: if ready &&
-      net.storage is Some(_) &&
-      (
-        net.wireless is Some({ deadline: 0, .. }) ||
-        (
-          net.wireless is None &&
-          net.evidence is Some(clock) &&
-          clock.radio_state(net.controller, net.wireless_request, now).0 ==
-          Absent
-        )
-      ) {
+    install: ready && wireless_idle,
+    restart: if ready && net.storage is Some(_) && wireless_idle {
       net.boot_session
     } else {
       None

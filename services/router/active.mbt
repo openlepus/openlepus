@@ -35,6 +35,30 @@ pub async fn wireless_status() -> @model.WirelessStatus {
 }
 
 ///|
+/// A confirmed absent radio is safe only while its inventory observation is
+/// fresh. Missing, stale and malformed records never authorize an update.
+async fn State::update_radio_ready(self : State, now : UInt64) -> Bool {
+  let radio = self.radio() catch {
+    err if @async.is_being_cancelled() => raise err
+    _ => return false
+  }
+  match radio.status {
+    Some(current) => current.deadline == 0
+    None =>
+      radio.observation.source == Inventory &&
+      radio.observation.state == Absent &&
+      !radio.observation.stations_known &&
+      radio.observation.at <= now &&
+      now - radio.observation.at < @model.EVIDENCE_LIFETIME_SECONDS
+  }
+}
+
+///|
+pub async fn update_radio_ready() -> Bool {
+  live.update_radio_ready(@metrics.uptime_seconds())
+}
+
+///|
 fn decode_active(data : String) -> Active raise {
   let record : Active = @json.from_json(
     @json.parse(data, reject_duplicate_keys=true),

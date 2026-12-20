@@ -96,6 +96,46 @@ async test "only the reviewed boot and an idle radio can authorize a restart" {
 }
 
 ///|
+async test "updates require a present idle radio or fresh confirmed absence" {
+  let root = @fs.tmpdir(prefix="openlepus-update-radio")
+  defer @fs.remove(root, recursive=true)
+  @fs.mkdir(root + "/wifi")
+  let owner = State(root)
+  assert_false(owner.update_radio_ready(40UL))
+  let observation : @model.RadioObservation = {
+    source: Inventory,
+    state: Absent,
+    at: 39UL,
+    stations_known: false,
+  }
+  owner.publish(Wireless(None, observation))
+  assert_true(owner.update_radio_ready(40UL))
+  assert_false(owner.update_radio_ready(45UL))
+  assert_false(owner.update_radio_ready(38UL))
+  owner.publish(Wireless(None, { ..observation, state: Unknown, }))
+  assert_false(owner.update_radio_ready(40UL))
+  owner.publish(Wireless(None, { ..observation, source: AccessPoint, }))
+  assert_false(owner.update_radio_ready(40UL))
+  let status : @model.WirelessStatus = {
+    enabled: false,
+    ssid: "lab",
+    stations: [],
+    notice: Quiet,
+    deadline: 0,
+    trial_id: None,
+  }
+  owner.publish(Wireless(Some(status), { ..observation, state: Disabled, }))
+  assert_true(owner.update_radio_ready(40UL))
+  owner.publish(
+    Wireless(Some({ ..status, deadline: 45, trial_id: Some("trial"), }), {
+      ..observation,
+      state: Disabled,
+    }),
+  )
+  assert_false(owner.update_radio_ready(40UL))
+}
+
+///|
 async test "atomic public status wakes a watcher but private requests and repeats do not" {
   let root = @fs.tmpdir(prefix="openlepus-state")
   defer @fs.remove(root, recursive=true)
