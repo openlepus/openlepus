@@ -19,7 +19,7 @@ The HTTP response describes one request. A successful response can arrive after 
 
 ## Compose a page
 
-The [component catalogue](../libs/model/ui/card.mbt) identifies a component by purpose and target. The [server renderer](../apps/manager/internal/pages/cards.mbt) filters the selection by device profile, removes duplicates and preserves explicit ordering. The default router groups components by task using the [Web interface guidelines](interface.md). Each mounted component contributes its required topics to a single subscription. On the router, expanding system resources adds the memory topic. Closing the disclosure drops it and interrupts memory history.
+The [component catalogue](../libs/model/ui/card.mbt) identifies a component by purpose and target. The [server renderer](../libs/web/pages/cards.mbt) filters the selection by device profile, removes duplicates and preserves explicit ordering. The default router groups components by task using the [Web interface guidelines](interface.md). Each mounted component contributes its required topics to a single subscription. On the router, expanding system resources adds the memory topic. Closing the disclosure drops it and interrupts memory history.
 
 ```mbt
 let cards : Array[@ui.Card] = [Settings(Wireless), Clients]

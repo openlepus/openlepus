@@ -103,7 +103,7 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] ||
              { [[ "$GITHUB_EVENT_NAME" == pull_request ]] && ! git diff --quiet HEAD^ HEAD -- \
                  platform/efi/loader platform/linux/*.list tools/{build,driver,firmware,image,run}.mbtx \
-                 apps/init apps/network apps/daemons apps/manager/internal/{dashboard,pages}/update.mbt \
+                 apps/init apps/network apps/daemons apps/manager/internal/dashboard/update.mbt libs/web/pages/update.mbt \
                  apps/dashboard/{update.mbt,transfer} libs/model/rescue services/{control,firmware,linux,router} \
                  tests/e2e/{artifacts,loopback,router-lab,https-trace,trace-steps,setup-card,setup.test,installed-maintenance.test,firmware-disk,firmware.test,fallback.test,recovery}.mjs \
                  .github/actions/setup-moonbit .github/workflows/guest.yml; }; then
