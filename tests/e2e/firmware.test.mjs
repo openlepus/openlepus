@@ -82,6 +82,14 @@ if (process.env.OPENLEPUS_INSTALLED_NATIVE !== "0" && !process.env.OPENLEPUS_INS
     }
   });
 
+  if (process.env.OPENLEPUS_UPDATE === "1") {
+    test((direct ? "U-Boot" : "EFI") + " signed update has no BusyBox dependency", async () => {
+      const slot = await readFile(images + "/test-2.olst");
+      const archive = gunzipSync(slot.subarray(768 + Math.ceil(slot.readUInt32LE(260) / 512) * 512));
+      assert.deepEqual(auditBusybox(archive), [], "signed update must not depend on BusyBox");
+    });
+  }
+
   test((direct ? "U-Boot" : "EFI") + " installed production UART remains log-only", async t => {
     const dir = await mkdtemp("/tmp/openlepus-installed-uart-");
     t.after(() => rm(dir, {recursive:true, force:true}));
