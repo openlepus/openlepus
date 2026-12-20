@@ -95,6 +95,22 @@ The healthy control must boot Linux and serve its matching dashboard. The fault 
 The pinned SD U-Boot does not expose EFI RNG to this payload. The native entropy adapter reports failure to callers rather than terminating the application. The pinned core's ordinary hash-table initialization handles that failure; `env.rand` returns `None` when secure bytes are unavailable. No entropy bytes or successful RNG result are fabricated. Features requiring secure randomness must reject unavailability or provide a validated entropy source.
 
 The BPI-R3 CI job runs both controls alongside the usual Linux and hardware-provisioning checks, reusing the pinned emulator and existing kernel/userspace caches. To run only the BPI-R3 suites, manually dispatch **ARM64 system** with `bpi_r3_rescue=true` and `https_boots=0`; the unrelated virt guest matrix is omitted. H1 physical Linux boot remains independent; H2 physical Rescue and SD repair writes are unverified.
+
+### Verify standalone U-Boot Rescue in QEMU
+
+Build the SD FIP using [openlepus/uboot](https://github.com/openlepus/uboot) and prepare the ordinary BPI-R3 emulator build above. Use a private build directory for the test card. The standalone application uses the shared read-only MoonBit server and its own lwIP stack. The firmware callback table supplies raw Ethernet frames, time and console access. The emulated LAN is the only connected port.
+
+```sh
+build_dir=$(moon run tools/build.mbtx -- root)
+install -m 600 /path/to/uboot/build/bpi-r3-sd.fip "$build_dir/bpi-r3-sd.fip"
+moon run tools/firmware.mbtx -- rescue --uboot
+moon run tools/image.mbtx -- bpi-r3 --uboot-rescue
+OPENLEPUS_BPI_R3_TARGET=uboot-rescue node --test tests/e2e/bpi-r3.test.mjs
+OPENLEPUS_BPI_R3_TARGET=uboot-rescue node --test tests/e2e/bpi-r3-rescue.test.mjs
+```
+
+The separate `bpi-r3/uboot-rescue-disk/sd.img` combines the original SD BL2, the custom FIP, Linux and `rescue.bin`. The fault case corrupts the kernel magic in a test copy. From that card, U-Boot loads the raw application at `0x60000000` and calls it through `go`. The test checks ARP in both directions, both HTTP locales, the diagnostics assets, rejected writes and console exit. It also compares a hash of the whole test card before and after Rescue. Use the image only in QEMU.
+
 ### BPI-R3 watchdog recovery
 
 After preparing the emulator, kernel and ARM64 device programs above, run the [watchdog test](../tests/e2e/bpi-r3-watchdog.test.mjs) with `OPENLEPUS_BPI_R3_TARGET` unset.

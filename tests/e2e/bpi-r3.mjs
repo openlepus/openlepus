@@ -9,7 +9,7 @@ import { initialWired } from "./wired-settings.mjs";
 import { upstreamDhcp } from "./dhcp-upstream.mjs";
 
 const target = process.env.OPENLEPUS_BPI_R3_TARGET;
-assert(target === undefined || target === "hardware" || target === "rescue");
+assert(target === undefined || ["hardware", "rescue", "uboot-rescue"].includes(target));
 export const r3Identity = target === "hardware" ? "device-hardware" : "device";
 
 // Both private TF variants must omit standalone services and lab programs.
@@ -23,7 +23,9 @@ export function checkHardwareLayout(archive) {
   assert(!paths.some(p => /^(router|network|lab|observer|usr\/sbin\/(dnsmasq|lepus-.*))$/.test(p)));
 }
 
-const source = target === "rescue" ? "bpi-r3/rescue-disk/sd.img" : target === "hardware" ? "bpi-r3/hardware-disk/sd.img" : "bpi-r3/disk/sd.img";
+const source = target === "uboot-rescue" ? "bpi-r3/uboot-rescue-disk/sd.img" :
+  target === "rescue" ? "bpi-r3/rescue-disk/sd.img" :
+  target === "hardware" ? "bpi-r3/hardware-disk/sd.img" : "bpi-r3/disk/sd.img";
 
 // The controlled peers must address the MACs actually provisioned in this card.
 export async function r3Macs() {
@@ -168,7 +170,8 @@ export async function bootR3(t, dir, {
   serialInput = false,
   prepareDisk, staticWan = false, wanDhcp = false, echoPeer = false,
 } = {}) {
-  assert(!rescue || (!serialRescue && target === "rescue" && !wan && port !== undefined));
+  assert(!rescue || (!serialRescue && ["rescue", "uboot-rescue"].includes(target) &&
+    !wan && (port !== undefined || target === "uboot-rescue")));
   const disk = await cardFor(dir, serialRescue, nativeShell);
   if (prepareDisk) await prepareDisk(disk);
   // The forwarding comparison deliberately retains its static upstream.
@@ -216,9 +219,14 @@ export async function bootR3(t, dir, {
   if (rescue) {
     await expect([/Bad Linux ARM64/, /OpenLepus: automatic SD Rescue/]);
     mark("automatic Rescue fallback");
-    await expect(/OpenLepus Rescue: SNP \+ lwIP listening 10\.0\.2\.15:80/);
+    if (target === "uboot-rescue") {
+      await expect(/## Starting application at 0x60000000/);
+      await expect(/OpenLepus Rescue: U-Boot \+ lwIP listening 10\.0\.2\.15:80/);
+    } else {
+      await expect(/OpenLepus Rescue: SNP \+ lwIP listening 10\.0\.2\.15:80/);
+    }
     mark("Rescue HTTP listener");
-    return {stop, expect, mark};
+    return {stop, expect, mark, ...(serialInput && {send: line => vm.stdin.write(line)})};
   }
   await expect([/Starting kernel/, /Machine model: Bananapi BPI-R3/, /GICv3: 256 SPIs/,
     /Brought up 1 node, 4 CPUs/, /init: ready pid=1/]);

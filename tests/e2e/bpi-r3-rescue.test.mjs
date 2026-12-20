@@ -2,14 +2,62 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { mkdtemp, open, rm } from "node:fs/promises";
+import { createConnection } from "node:net";
 import test from "node:test";
 import { bootR3, cardFor } from "./bpi-r3.mjs";
 import { loopbackPort } from "./loopback.mjs";
 
-assert.equal(process.env.OPENLEPUS_BPI_R3_TARGET, "rescue");
+const target = process.env.OPENLEPUS_BPI_R3_TARGET;
+assert(["rescue", "uboot-rescue"].includes(target));
+const standalone = target === "uboot-rescue";
+
+async function verifyEthernet(path) {
+  const mac = Buffer.from([2, 0, 0, 0, 0, 23]);
+  const ip = Buffer.from([10, 0, 2, 23]);
+  const rescue = Buffer.from([10, 0, 2, 15]);
+  const record = Buffer.alloc(64);
+  record.writeUInt32BE(60);
+  const request = record.subarray(4);
+  request.fill(255, 0, 6);
+  mac.copy(request, 6);
+  Buffer.from("08060001080006040001", "hex").copy(request, 12);
+  mac.copy(request, 22);
+  ip.copy(request, 28);
+  rescue.copy(request, 38);
+  const link = createConnection(path);
+  link.setTimeout(5000, () => link.destroy(Error("Rescue ARP reply timed out")));
+  try {
+    link.write(record);
+    let pending = Buffer.alloc(0);
+    for await (const chunk of link) {
+      pending = Buffer.concat([pending, chunk]);
+      while (pending.length >= 4) {
+        const length = pending.readUInt32BE();
+        assert(length <= 2048, "QEMU Ethernet frame length");
+        if (pending.length < 4 + length) break;
+        const frame = pending.subarray(4, 4 + length);
+        pending = pending.subarray(4 + length);
+        if (frame.length >= 42 && frame.readUInt16BE(12) === 0x0806 &&
+            frame.readUInt16BE(20) === 2 && frame.subarray(28, 32).equals(rescue)) {
+          assert.deepEqual(frame.subarray(0, 6), mac);
+          assert.deepEqual(frame.subarray(32, 38), mac);
+          assert.deepEqual(frame.subarray(38, 42), ip);
+          return;
+        }
+      }
+    }
+    assert.fail("QEMU LAN closed before Rescue replied");
+  } finally {
+    link.destroy();
+  }
+}
 
 async function preserved(file) {
   const sum = createHash("sha256"), mib = 1024 * 1024;
+  if (standalone) {
+    for await (const bytes of createReadStream(file, {highWaterMark:mib})) sum.update(bytes);
+    return sum.digest("hex");
+  }
   // Includes BL2, both environments, Factory, FIP, Rescue and its own DTB,
   // plus the state partition holding settings and saved leases.
   for (const [start, length] of [[0, 64 * mib], [512 * mib, 32 * mib]]) {
@@ -25,7 +73,7 @@ test("BPI-R3 automatically serves Web Rescue from the same TF card after a damag
   t.after(async () => {
     try {
       await router?.stop();
-      if (before) assert.equal(await preserved(file), before, "Rescue changed protected card regions");
+      if (before) assert.equal(await preserved(file), before, "Rescue changed the card");
     } finally {
       await rm(dir, {recursive:true, force:true});
     }
@@ -41,7 +89,13 @@ test("BPI-R3 automatically serves Web Rescue from the same TF card after a damag
   }
   before = await preserved(file);
   const port = await loopbackPort();
-  router = await bootR3(t, dir, {rescue:true, port});
+  if (standalone) {
+    router = await bootR3(t, dir, {rescue:true});
+    await verifyEthernet(dir + "/lan");
+    router.mark("Rescue ARP request and reply verified on the LAN");
+    await router.stop();
+  }
+  router = await bootR3(t, dir, {rescue:true, port, serialInput:standalone});
   const origin = "http://127.0.0.1:" + port;
   for (const path of ["/", "/en"]) {
     const reply = await fetch(origin + path, {signal:AbortSignal.timeout(10000)});
@@ -58,4 +112,9 @@ test("BPI-R3 automatically serves Web Rescue from the same TF card after a damag
   const denied = await fetch(origin + "/en/install", {method:"POST", body:"", signal:AbortSignal.timeout(10000)});
   assert([403, 405, 503].includes(denied.status), "read-only Rescue accepted installation");
   router.mark("read-only Rescue verified over HTTP");
+  if (standalone) {
+    router.send("\x03");
+    await router.expect(/## Application terminated/);
+    await router.stop();
+  }
 });

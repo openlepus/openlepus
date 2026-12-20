@@ -24,14 +24,21 @@ let home : String = @env.get_env_var("MOON_HOME")
 ///|
 /// Verify the complete set before extracting any archive. The host plan
 /// schedules independent downloads within its job limit.
-fn fetch(build : String, target : String) -> Plan raise {
+fn fetch(
+  build : String,
+  target : String,
+  standalone~ : Bool = false,
+) -> Plan raise {
   let efi = build + "/efi"
   let cache = build + "/rescue-cache"
-  let args = [
-    efi + "/headers.deb",
-    "0934f575d002553f2c241829c5b0bf3fcbdfa27a606c72ccd87870e705ff8ad1",
-    "https://deb.debian.org/debian/pool/main/g/gnu-efi/gnu-efi_3.0.18-1+deb13u1_arm64.deb",
-  ]
+  let args = []
+  if !standalone {
+    args.append([
+      efi + "/headers.deb",
+      "0934f575d002553f2c241829c5b0bf3fcbdfa27a606c72ccd87870e705ff8ad1",
+      "https://deb.debian.org/debian/pool/main/g/gnu-efi/gnu-efi_3.0.18-1+deb13u1_arm64.deb",
+    ])
+  }
   if target is ("direct" | "recovery" | "media-test") {
     args.append([
       cache + "/mbedtls.tar.bz2",
@@ -64,10 +71,17 @@ fn fetch(build : String, target : String) -> Plan raise {
       ])
     }
   }
-  let dirs = if target == "loader" { [efi] } else { [efi, cache] }
+  let dirs = if standalone {
+    [cache]
+  } else if target == "loader" {
+    [efi]
+  } else {
+    [efi, cache]
+  }
   @sh.seq([
     sh["Create cache directories"] <+ "mkdir -p -- \{dirs}",
-    sh["Verify EFI sources"] <+ "moon run tools/build.mbtx -- fetch \{args}",
+    sh["Verify firmware sources"] <+
+      "moon run tools/build.mbtx -- fetch \{args}",
   ])
 }
 
@@ -80,18 +94,36 @@ fn headers(efi : String) -> Plan raise {
 
 ///|
 /// Publish the upstream notices with each independent EFI artifact.
-fn efi_notices(build : String, out : String, profile : Profile) -> Plan raise {
+fn notices(
+  build : String,
+  out : String,
+  profile : Profile,
+  standalone~ : Bool = false,
+) -> Plan raise {
   let dest = out + "/licenses"
-  let published = build + "/" + profile.image() + ".licenses"
+  let name = if standalone { "rescue-uboot" } else { profile.image() }
+  let published = build + "/" + name + ".licenses"
   let steps : Array[Plan] = [
-    sh["Create EFI license directory"] <+ "mkdir -p -- \{dest}",
-    sh["Retain EFI license choices"] <+ "cp platform/efi/NOTICE \{dest}/NOTICE",
+    sh["Create firmware license directory"] <+ "mkdir -p -- \{dest}",
     sh["Retain Apache license"] <+ "cp LICENSE \{dest}/Apache-2.0.txt",
     sh["Retain MoonBit notices"] <+
       "cp \{home}/lib/core/NOTICE \{dest}/MoonBit-Core.NOTICE",
-    sh["Retain EFI header licenses"] <+
-      "cp \{build}/efi/usr/share/doc/gnu-efi/copyright \{dest}/GNU-EFI.copyright",
   ]
+  if standalone {
+    steps.append([
+      sh["Retain standalone notices"] <+
+        "cp platform/uboot/NOTICE \{dest}/NOTICE",
+      sh["Retain callback ABI license"] <+
+        "cp platform/uboot/rescue_abi.h \{dest}/rescue_abi.h",
+    ])
+  } else {
+    steps.append([
+      sh["Retain EFI license choices"] <+
+        "cp platform/efi/NOTICE \{dest}/NOTICE",
+      sh["Retain EFI header licenses"] <+
+        "cp \{build}/efi/usr/share/doc/gnu-efi/copyright \{dest}/GNU-EFI.copyright",
+    ])
+  }
   if profile.target != "media-test" {
     steps.append([
       sh["Retain lwIP license"] <+ "cp \{out}/lwip/COPYING \{dest}/lwIP.COPYING",
@@ -120,8 +152,8 @@ fn efi_notices(build : String, out : String, profile : Profile) -> Plan raise {
     ])
   }
   steps.append([
-    sh["Replace previous EFI notices"] <+ "rm -rf -- \{published}",
-    sh["Publish EFI notices"] <+ "mv -T -- \{dest} \{published}",
+    sh["Replace previous firmware notices"] <+ "rm -rf -- \{published}",
+    sh["Publish firmware notices"] <+ "mv -T -- \{dest} \{published}",
   ])
   @sh.seq(steps)
 }
@@ -218,6 +250,7 @@ fn library(
   out : String,
   pkg : String,
   dst : String,
+  standalone~ : Bool = false,
 ) -> Plan raise {
   let name = match pkg {
     "server" => "firmware"
@@ -240,7 +273,11 @@ fn library(
       "moon -C \{out} build --target-dir \{target} \{pkg} --release --deny-warn",
   )
   let object = "\{target}/llvm/release/build/openlepus/\{name}/\{name}.o"
-  steps.push(task("Check ARM64 COFF object", coff(object, dst)))
+  if standalone {
+    steps.push(sh["Copy ARM64 ELF object"] <+ "cp -- \{object} \{dst}")
+  } else {
+    steps.push(task("Check ARM64 COFF object", coff(object, dst)))
+  }
   @sh.seq(steps)
 }
 
@@ -251,12 +288,25 @@ struct Payload {
   cc : Array[String]
   objects : Array[String]
   compile : Array[Plan]
+  standalone : Bool
 }
 
 ///|
-fn Payload::new(build : String, out : String) -> Payload raise {
+fn Payload::new(
+  build : String,
+  out : String,
+  standalone~ : Bool = false,
+) -> Payload raise {
+  let target = if standalone {
+    [
+      "-target", "aarch64-none-elf", "-ffreestanding", "-fno-stack-protector", "-ffunction-sections",
+      "-fdata-sections", "-DOPENLEPUS_UBOOT", "-Iplatform/efi/port", "-Iplatform/uboot",
+    ]
+  } else {
+    flags(build + "/efi")
+  }
   let cc = [
-    ..flags(build + "/efi"),
+    ..target,
     "-Oz",
     "-DMOONBIT_NATIVE_NO_SYS_HEADER",
     "-I",
@@ -268,6 +318,7 @@ fn Payload::new(build : String, out : String) -> Payload raise {
     cc,
     objects: [],
     compile: [],
+    standalone,
   }
   p.source(home + "/lib/runtime/runtime.c", "sdk")
   p
@@ -305,10 +356,22 @@ fn Payload::build(
   output : String,
 ) -> Plan raise {
   let object = self.out + "/obj/" + name + ".obj"
-  let lib = library(self.cache, self.out, pkg, object)
+  let lib = library(
+    self.cache,
+    self.out,
+    pkg,
+    object,
+    standalone=self.standalone,
+  )
   self.objects.push(object)
   self.objects.sort()
-  (lib & @sh.par(self.compile)) + link(output, self.objects)
+  let linked = if self.standalone {
+    sh["Link standalone Rescue"] <+
+      "ld.lld --gc-sections -static -T platform/uboot/rescue.ld -o \{output} \{self.objects}"
+  } else {
+    link(output, self.objects)
+  }
+  (lib & @sh.par(self.compile)) + linked
 }
 
 ///|
@@ -511,6 +574,18 @@ fn Payload::server(
     "tar -C \{out}/lwip -xzf \{archive} --strip-components=1"
   let Step(stage) = sh["Stage Web Rescue"] <+ "cp -r apps/rescue/server \{out}/"
   let steps : Array[Plan] = []
+  if self.standalone {
+    steps.push(
+      task("Select AArch64 ELF", () => {
+        let path = server + "/moon.mod"
+        let text = @fs.read_text(path)
+        @fs.write_text(
+          path,
+          text.replace(old="aarch64-pc-windows-msvc", new="aarch64-none-elf"),
+        )
+      }),
+    )
+  }
   if boot {
     steps.push(
       sh["Stage EFI boot policy"] <+
@@ -621,9 +696,16 @@ fn Payload::server(
 }
 
 ///|
-fn payload(build : String, out : String, profile : Profile) -> Plan raise {
-  let p = Payload::new(build, out)
-  p.cc.push("-DOPENLEPUS_EARLY_EFI")
+fn payload(
+  build : String,
+  out : String,
+  profile : Profile,
+  standalone~ : Bool = false,
+) -> Plan raise {
+  let p = Payload::new(build, out, standalone~)
+  if !standalone {
+    p.cc.push("-DOPENLEPUS_EARLY_EFI")
+  }
   let target = profile.target
   let boot = target is ("direct" | "recovery")
   let media = target == "media-test"
@@ -646,9 +728,15 @@ fn payload(build : String, out : String, profile : Profile) -> Plan raise {
   if !media {
     steps.push(p.server(build, profile, boot~))
   }
-  p.adapter("runtime")
-  p.adapter("media")
-  let output = out + "/application.efi"
+  let output = if standalone {
+    p.source("platform/uboot/entry.S", "entry")
+    p.source("platform/uboot/runtime.c", "runtime")
+    out + "/rescue.elf"
+  } else {
+    p.adapter("runtime")
+    p.adapter("media")
+    out + "/application.efi"
+  }
   if media {
     steps.push(p.build("media-test", "media_test", output))
   } else {
@@ -662,6 +750,7 @@ enum Command {
   Loader
   Probe(String, String)
   EfiOnly(Profile)
+  Uboot(Profile)
 }
 
 ///|
@@ -678,10 +767,25 @@ fn pipeline(command : Command, build : String, stage : String) -> Plan raise {
       fetch(build, profile.target) +
       ((dirs + model) & headers(build + "/efi")) +
       payload(build, stage, profile) +
-      efi_notices(build, stage, profile) +
+      notices(build, stage, profile) +
       (sh["Protect standalone EFI"] <+ "chmod 600 \{stage}/application.efi") +
       (sh["Publish Rescue EFI"] <+
         "mv -T \{stage}/application.efi \{build}/\{profile.image()}.efi")
+    }
+    Uboot(profile) => {
+      let dirs = sh["Create standalone staging directories"] <+
+        "mkdir -- \{stage}/shared \{stage}/lwip \{stage}/obj"
+      let model = sh["Stage shared model"] <+
+        "cp -r libs/model/moon.mod libs/model/rescue \{stage}/shared/"
+      fetch(build, profile.target, standalone=true) +
+      dirs +
+      model +
+      payload(build, stage, profile, standalone=true) +
+      notices(build, stage, profile, standalone=true) +
+      (sh["Flatten standalone Rescue"] <+
+        "llvm-objcopy -O binary \{stage}/rescue.elf \{stage}/rescue.bin") +
+      (sh["Publish standalone Rescue"] <+
+        "install -m 600 \{stage}/rescue.bin \{build}/rescue.bin")
     }
   }
 }
@@ -701,6 +805,7 @@ let usage : String =
   #|Usage: moon run tools/firmware.mbtx -- [--preview|--mermaid|--dot] [--jobs N] COMMAND
   #|  loader | rescue [--direct|--media-test|--recovery]
   #|  rescue --efi-only [--direct|--media-test|--recovery]
+  #|  rescue --uboot
   #|  http FIRMWARE | dns FIRMWARE
 
 ///|
@@ -731,6 +836,15 @@ async fn main {
   }
   let command : Command = match args {
     ["loader"] => Loader
+    ["rescue", "--uboot"] => {
+      let profile = checked("rescue")
+      guard profile.flags.is_empty() else {
+        fail(
+          "Standalone Rescue supports the default fixed-address read-only profile",
+        )
+      }
+      Uboot(profile)
+    }
     ["rescue", "--efi-only"] => EfiOnly(checked("rescue"))
     ["rescue", "--efi-only", "--direct"] => EfiOnly(checked("direct"))
     ["rescue", "--efi-only", "--media-test"] => EfiOnly(checked("media-test"))
@@ -762,7 +876,7 @@ async fn main {
     _ => fail(usage)
   }
   let prefix = match command {
-    EfiOnly(_) => "rescue-build"
+    EfiOnly(_) | Uboot(_) => "rescue-build"
     Probe(_, _) => "probe"
     Loader => ""
   }

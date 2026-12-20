@@ -26,6 +26,10 @@ The former native SHA benchmark linked GPL-only U-Boot objects into an Apache-li
 
 The current tree no longer contains the custom U-Boot build, media command, embedded-application patch, A/B environment or firmware hash transform. Normal boot and Web Rescue use the standalone EFI implementation. Historical commits retain their original licenses; this change does not relicense their contents. The Linux argument `OPENLEPUS_BOOT=uboot` remains a direct-layout compatibility marker rather than evidence of linked firmware code. Installed Linux runtime migration remains in [#228](https://github.com/openlepus/openlepus/issues/228).
 
+## Standalone U-Boot Rescue for BPI-R3 QEMU
+
+The opt-in QEMU build links the shared read-only Rescue server, its freestanding MoonBit runtime, HTTP parser and lwIP into an independent ARM64 ELF and flattens it to `rescue.bin`. It emits the dependency notices in `rescue-uboot.licenses`. The local [callback ABI](../platform/uboot/rescue_abi.h) uses BSD-2-Clause. [OpenLepus U-Boot](https://github.com/openlepus/uboot) maintains the firmware adapter and FIP recipe separately. The application invokes that firmware through the versioned callback table at runtime. Its build uses no U-Boot objects or GNU EFI headers.
+
 ## Separately supplied system components
 
 | Component | Actual use and source record | Distribution boundary |

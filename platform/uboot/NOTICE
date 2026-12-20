@@ -1,0 +1,10 @@
+OpenLepus standalone Rescue
+Copyright the OpenLepus contributors.
+
+The application links OpenLepus (Apache-2.0), the selected MoonBit Core and
+freestanding runtime, lwIP, and justjavac/http_parser. See the accompanying
+license files for their notices.
+
+The versioned rescue_abi.h is independently licensed under BSD-2-Clause.
+U-Boot and its drivers are separate firmware built in openlepus/uboot.
+No U-Boot object or private implementation is part of the application.
