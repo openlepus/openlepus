@@ -191,6 +191,10 @@ The browser loads its local Wasm-GC application through a small [JavaScript brid
 
 The [Web router](../libs/web/routes/) selects the home page, logo and transfer script and separates other reads from submissions. Linux passes its full string target. Rescue passes a borrowed byte path. The manager checks roles, slots and pending changes before dispatch. [Rescue admission](../libs/model/rescue/admission.mbt) checks the complete target for writes and returns a reservation request. The [firmware session](../apps/rescue/server/route.mbt) verifies the confirmation through the platform adapter and owns the buffer only after successful allocation.
 
+The [manager operations](../apps/manager/internal/operations/) return a decision and an optional activity ID. The HTTP adapter localizes that receipt for the initiator. A network request can be accepted while its trial is still pending. The [feed](../services/feed/subscription.mbt) delivers device observations independently of the response.
+
+In Rescue, one [installer result](../libs/model/rescue/transfer.mbt) determines both the final upload line and the observed stage. The [upload adapter](../apps/rescue/upload/upload.mbt) acknowledges receipt before verification and reports verification before activation. An observer can miss intermediate progress and reconnect to the latest [full snapshot](../libs/model/rescue/events.mbt) without repeating a write.
+
 ### MoonBit and native bindings
 
 Prefer the MoonBit standard library, then an existing package that meets the [target's constraints](#service-targets). Keep [mount policy](../services/linux/mount.mbt), [request and event deadlines](../libs/model/rescue/timing.mbt), [slot selection](../platform/efi/loader/boot.mbt), [installation order](../apps/rescue/installer/install.mbt) and update validation in MoonBit.

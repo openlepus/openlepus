@@ -75,26 +75,11 @@ fn apply() -> Unit {
     publish(Activating)
     signal(b"verified\n")
   })
-  release(
-    stage=match result {
-      0 => Restarting
-      2 => Rejected
-      3 | 4 => WrongDisk
-      _ => Failed
-    },
-  )
-  let code = match result {
-    0 =>
-      match stream.action {
-        Install => b"installed\n"
-        Repair => b"repaired\n"
-      }
-    2 => b"update_invalid\n"
-    3 | 4 => b"wrong_disk\n"
-    _ => b"update_failed\n"
-  }
-  ignore(signal(code))
-  if result == 0 {
+  let completion = stream.action.completion(result)
+  let stage = completion.stage()
+  release(stage~)
+  ignore(signal(completion.line()))
+  if stage == Restarting {
     close()
     restart()
   }

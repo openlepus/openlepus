@@ -65,6 +65,17 @@ pub(all) struct Bundle {
 pub fn Bundle::parse(Bytes, Int32) -> Self?
 pub fn Bundle::update(Bytes, Int32) -> Self?
 
+#derive(Eq, @debug.Debug)
+pub(all) enum Completion {
+  Installed
+  Repaired
+  Invalid
+  WrongDisk
+  Failed
+}
+pub fn Completion::line(Self) -> Bytes
+pub fn Completion::stage(Self) -> Stage
+
 pub struct ComponentCheck {
   offset : Int32
   length : Int32
@@ -129,6 +140,7 @@ pub(all) struct Observation {
   media : Media
   stage : Stage
 }
+pub fn Observation::advance(Self, Stage, Media?) -> Self?
 pub fn Observation::encode(Self) -> String
 pub fn Observation::parse(String) -> Self?
 pub fn Observation::post(Self, Platform, BytesView, BytesView, writable~ : Bool, headers_ok~ : Bool, size~ : BytesView?) -> Post
@@ -138,6 +150,7 @@ pub(all) enum Operation {
   Install
   Repair
 }
+pub fn Operation::completion(Self, Int32) -> Completion
 pub fn Operation::path(Self) -> Bytes
 
 #derive(Eq, @debug.Debug)

@@ -41,6 +41,12 @@ test("ordinary PRs boot the device and combine storage, board and firmware risks
   });
 });
 
+test("the manager adapter and operation results retain the same update coverage", () => {
+  for (const path of ["dashboard/update.mbt","operations/activity.mbt","operations/update.mbt"]) {
+    assert.deepEqual(plan(["apps/manager/internal/" + path]).suites, ["boot","efi","install","smoke"], path);
+  }
+});
+
 test("each embedded Rescue asset selects its firmware consumer independently", () => {
   for (const path of ["public/diagnostics.js","public/mark.webp","diagnostics/main.mbt"]) {
     assert.deepEqual(plan(["apps/dashboard/" + path]).suites, ["efi","rescue","smoke"], path);

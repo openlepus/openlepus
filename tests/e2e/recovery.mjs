@@ -297,13 +297,33 @@ async function runRecovery(t, router, port, image, repair, mark) {
       // Subscribe before sending and surface the same error at the close check.
       const closed = once(socket,"close");
       closed.catch(() => mark("partial-error"));
+      const before = events;
       socket.write(["POST "+operation+" HTTP/1.1","Host: 127.0.0.1:"+port,
         ...Object.entries(headers).map(([k,v]) => k+": "+v),"Content-Length: "+length,"",""].join("\r\n"));
       socket.write(bytes, error => { if (!error) mark("partial-flushed", socket.bytesWritten); });
       if (observe) {
         // No browser initiated this upload. Both pages learn from the device
         // while the body and original HTTP response are still incomplete.
-        await observer.locator('#activity[data-state="writing"]').waitFor({timeout:3000});
+        try {
+          await observer.locator('#activity[data-state="writing"]').waitFor({timeout:3000});
+        } catch (error) {
+          if (tracing) {
+            // A local socket flush cannot establish that the first block
+            // reached the disk. Sample once without retrying the upload.
+            if (lastEvent === undefined) mark("observer-no-events");
+            else mark("observer-events", events-before, Math.round(performance.now()-lastEvent));
+            const writing = view => view.locator("#activity").getAttribute("data-state", {timeout:250})
+              .then(state => Number(state === "writing"), () => null);
+            const [matches, primary, secondary] = await Promise.all([
+              region(target,block).then(data => Number(data.equals(bundle.subarray(prefix,prefix+block))), () => null),
+              writing(page), writing(observer),
+            ]);
+            mark("partial-block", matches);
+            mark("partial-writing", primary, secondary);
+          }
+          socket.destroy();
+          throw error;
+        }
         mark("observer-writing");
         // A reconnect must not wait for the uploader to send more data.
         await observer.reload({timeout:3000});

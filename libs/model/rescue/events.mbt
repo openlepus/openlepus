@@ -36,6 +36,21 @@ pub(all) struct Observation {
 }
 
 ///|
+/// Coalesce repeated progress. An explicit media check always publishes
+/// a fresh observation, even if it confirms the previous diagnosis.
+pub fn Observation::advance(
+  self : Observation,
+  stage : Stage,
+  media : Media?,
+) -> Observation? {
+  if media is None && self.stage == stage {
+    None
+  } else {
+    Some({ media: media.unwrap_or(self.media), stage, })
+  }
+}
+
+///|
 pub fn Media::all() -> Array[Media] {
   [
     Unavailable,

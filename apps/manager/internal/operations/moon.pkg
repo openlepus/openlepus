@@ -1,0 +1,8 @@
+import {
+  "openlepus/model",
+  "openlepus/model/ui",
+  "openlepus/services/firmware",
+  "openlepus/services/journal",
+  "openlepus/services/router",
+  "moonbitlang/core/async",
+}

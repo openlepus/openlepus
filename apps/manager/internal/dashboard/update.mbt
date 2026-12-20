@@ -43,45 +43,10 @@ async fn update(
       Install(conn, length~)
     }
   }
-  let log = activity(
-    match action {
-      Install => Update
-      Confirm => SystemConfirm
-      Restart => Restart
-      Reset => Reset
-    },
+  let receipt = @operations.update(
+    command,
+    address=req.headers.get("X-Admin-Address"),
+    report~,
   )
-  guard log.attempt(req, conn, UpdateFailed, () => {
-      @firmware.execute(
-        command,
-        address=req.headers.get("X-Admin-Address"),
-        record_saved=() => log.record(BootRecordSaved),
-        report=stage => {
-          report(stage)
-          log.progress(stage)
-        },
-      )
-    })
-    is Some(result) else {
-    return
-  }
-  match result {
-    Restarting | Resetting => log.record(Restarting)
-    Confirmed => log.record(Confirmed)
-    _ => log.record(Rejected)
-  }
-  let (status, key) : (Int32, @ui.Message) = match result {
-    Busy => (409, Busy)
-    ControllerUnavailable => (503, ControllerUnavailable)
-    StorageUnavailable => (503, StorageUnavailable)
-    Unavailable => (403, LocalOnly)
-    Conflict => (409, CheckTrial)
-    Expired => (409, UpdateExpired)
-    Confirmed => (202, UpdateConfirmed)
-    WirelessPending => (409, WifiPending)
-    Invalid => (422, UpdateInvalid)
-    Restarting => (202, Restarting)
-    Resetting => (202, Resetting)
-  }
-  reply(req, conn, status, key, operation=log.operation)
+  send_receipt(req, conn, receipt)
 }
