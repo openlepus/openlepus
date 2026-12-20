@@ -21,7 +21,7 @@ import { traceSteps } from "./trace-steps.mjs";
 assert(firmware, "Set OPENLEPUS_EFI to external ARM64 UEFI firmware");
 
 if (process.env.OPENLEPUS_INSTALLED_NATIVE !== "0" && !process.env.OPENLEPUS_INSTALLED_UPGRADE) {
-  test((direct ? "U-Boot" : "EFI") + " installed virtual board identifies ports with a third NIC", async t => {
+  test(firmwareName + " installed virtual board identifies ports with a third NIC", async t => {
     const dir = await mkdtemp("/tmp/openlepus-installed-ports-");
     t.after(() => rm(dir, {recursive:true, force:true}));
     // The extra fixture is enumerated first by this guest, pushing at least
@@ -55,7 +55,7 @@ if (process.env.OPENLEPUS_INSTALLED_NATIVE !== "0" && !process.env.OPENLEPUS_INS
     await page.locator("#wan-ip").filter({hasText:"192.0.2.40/24"}).waitFor({timeout:45000});
   });
 
-  test((direct ? "U-Boot" : "EFI") + " installed system archive uses named hard links", async t => {
+  test(firmwareName + " installed system archive uses named hard links", async t => {
     const slot = await readFile(images + "/factory.olst");
     const archive = gunzipSync(slot.subarray(768 + Math.ceil(slot.readUInt32LE(260)/512)*512));
     assert.deepEqual(auditBusybox(archive), [], "installed system must not depend on BusyBox");
@@ -83,14 +83,14 @@ if (process.env.OPENLEPUS_INSTALLED_NATIVE !== "0" && !process.env.OPENLEPUS_INS
   });
 
   if (process.env.OPENLEPUS_UPDATE === "1") {
-    test((direct ? "U-Boot" : "EFI") + " signed update has no BusyBox dependency", async () => {
+    test(firmwareName + " signed update has no BusyBox dependency", async () => {
       const slot = await readFile(images + "/test-2.olst");
       const archive = gunzipSync(slot.subarray(768 + Math.ceil(slot.readUInt32LE(260) / 512) * 512));
       assert.deepEqual(auditBusybox(archive), [], "signed update must not depend on BusyBox");
     });
   }
 
-  test((direct ? "U-Boot" : "EFI") + " installed production UART remains log-only", async t => {
+  test(firmwareName + " installed production UART remains log-only", async t => {
     const dir = await mkdtemp("/tmp/openlepus-installed-uart-");
     t.after(() => rm(dir, {recursive:true, force:true}));
     const lines = [];
