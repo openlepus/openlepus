@@ -83,24 +83,31 @@ test("only explicit diagnostic profiles accept legacy prefixes", () => {
   }
 });
 
-test("production source dependencies exclude diagnostics, the maintenance shell and catalog", () => {
+test("each entry links only its own service and shell catalogs", () => {
   const tree = JSON.parse(execFileSync("moon", ["-C", "apps/network", "tree", "--package", "--target", "llvm", "--json"], {encoding:"utf8"}));
   assert.equal(tree.status, "success");
-  const start = tree.nodes.findIndex(n => n.module === "openlepus/network" && n.rel === "providers_production");
-  assert(start >= 0);
-  const seen = new Set([start]);
-  const queue = [start];
-  for (const from of queue) {
-    for (const edge of tree.edges) {
-      if (edge.from === from && edge.kinds.includes("source") && !seen.has(edge.to)) {
-        seen.add(edge.to);
-        queue.push(edge.to);
+  for (const [entry, catalog, shell] of [
+    ["providers_production", "production", null],
+    ["providers_serial", "production", null],
+    ["providers", "maintenance", "commands"],
+    ["providers_development", "development", "commands_development"],
+  ]) {
+    const start = tree.nodes.findIndex(n => n.module === "openlepus/network" && n.rel === entry);
+    assert(start >= 0, entry);
+    const seen = new Set([start]);
+    for (const from of seen) {
+      for (const edge of tree.edges) {
+        if (edge.from === from && edge.kinds.includes("source")) seen.add(edge.to);
       }
     }
-  }
-  for (const i of seen) {
-    const node = tree.nodes[i];
-    assert(!(node.module === "openlepus/services" && ["shell", "diagnostics"].includes(node.rel)), node.rel + " linked into production");
-    assert(!(node.module === "openlepus/network" && node.rel === "command_catalog/maintenance"), "maintenance catalog linked into production");
+    const paths = new Set(Array.from(seen, i => tree.nodes[i].module + "/" + tree.nodes[i].rel));
+    for (const name of ["production", "maintenance", "development"]) {
+      assert.equal(paths.has("openlepus/network/command_catalog/" + name), catalog === name, entry + " " + name);
+    }
+    for (const name of ["commands", "commands_development"]) {
+      assert.equal(paths.has("openlepus/services/shell/" + name), shell === name, entry + " " + name);
+    }
+    assert.equal(paths.has("openlepus/services/shell"), shell !== null, entry);
+    assert.equal(paths.has("openlepus/services/diagnostics"), entry !== "providers_production", entry);
   }
 });

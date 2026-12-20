@@ -49,8 +49,7 @@ fn httpd_address(
   guard normalized is [path, HTTPD, address] &&
     ipv4_argument(address) &&
     get("OPENLEPUS_ROLE") == Some("router") &&
-    get("OPENLEPUS_WAN_CLIENT_ID") is None &&
-    get("OPENLEPUS_WAN_INTERFACE") is None &&
+    !has_wan_callback(get) &&
     httpd_program(owner, read) == Some(path) else {
     return None
   }

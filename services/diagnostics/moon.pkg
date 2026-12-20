@@ -1,6 +1,7 @@
 import {
   "openlepus/services/metrics",
   "openlepus/services/router",
+  "openlepus/services/linux/roles",
   "openlepus/services/journal",
   "openlepus/model",
   "openlepus/model/ui",

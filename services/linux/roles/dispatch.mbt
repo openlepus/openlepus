@@ -57,8 +57,14 @@ fn wired_worker(
 }
 
 ///|
-/// Retired WAN callback markers, including partial markers, cannot select a
-/// service. Native DHCP stays inside the network controller.
+/// Either retired WAN callback marker precludes command and service dispatch,
+/// even when its value is empty. Native DHCP stays inside the controller.
+pub fn has_wan_callback(get : (String) -> String?) -> Bool {
+  get("OPENLEPUS_WAN_CLIENT_ID") is Some(_) ||
+  get("OPENLEPUS_WAN_INTERFACE") is Some(_)
+}
+
+///|
 fn select_entry(
   allowed : Array[Role],
   raw : Array[String],
@@ -66,10 +72,7 @@ fn select_entry(
   read : () -> Layout?,
   provider~ : Bool = false,
 ) -> (Layout, Entry)? {
-  guard get("OPENLEPUS_WAN_CLIENT_ID") is None &&
-    get("OPENLEPUS_WAN_INTERFACE") is None else {
-    return None
-  }
+  guard !has_wan_callback(get) else { return None }
   // This only normalizes a candidate selector. The trusted layout, actual
   // executable identity, parent and privileges are checked independently.
   let args = if raw is [path, .. rest] {
