@@ -29,6 +29,8 @@ pub fn decode_command(String) -> Command raise StatusError
 
 pub fn decode_frame(String) -> Frame raise StatusError
 
+pub fn ipv4_bytes(String) -> Bytes?
+
 pub fn journal_id_valid(String) -> Bool
 
 pub fn mac_address(StringView) -> String?
@@ -206,6 +208,7 @@ pub(all) struct IPv4Interface {
   address : String
   prefix : Int32
 }
+pub fn IPv4Interface::bytes(Self) -> Bytes raise
 pub fn IPv4Interface::cidr(Self) -> String
 pub fn IPv4Interface::from_mask(String, String) -> Self?
 pub fn IPv4Interface::netmask(Self) -> String raise

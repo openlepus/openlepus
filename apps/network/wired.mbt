@@ -74,7 +74,7 @@ async fn Wired::activate(
     // plan. Remove both old addresses before installing either new one.
     @async.with_task_group(group => {
       group.spawn_bg(() => self.clear_wan())
-      busy(["ip", "addr", "flush", "dev", self.lan])
+      @netlink.clear_ipv4(self.lan)
     })
   }
   if s.wan_mode == Dhcp {
@@ -88,10 +88,10 @@ async fn Wired::activate(
     match step {
       WanAddress =>
         match s.wan_mode {
-          Static => address(self.wan, s.port(Wan).cidr())
-          Dhcp => busy(["ip", "link", "set", self.wan, "up"])
+          Static => @netlink.configure_ipv4(self.wan, s.port(Wan))
+          Dhcp => @netlink.bring_up(self.wan)
         }
-      LanAddress => address(self.lan, s.port(Lan).cidr())
+      LanAddress => @netlink.configure_ipv4(self.lan, s.port(Lan))
       Policy => self.install_policy(s)
       DefaultRoute => if s.wan_mode == Static { self.set_gateway(s.gateway) }
       DhcpDns => self.start_lan_dns(s)

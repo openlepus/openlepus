@@ -152,6 +152,7 @@ jobs:
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/guest
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/lab
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/dhcpclient-fixture
+            ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/netlink-fixture
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/network
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/lepus-dhcpd
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/lepus-dnsd
@@ -449,6 +450,9 @@ jobs:
       - name: Count object cache hits for this run
         if: steps.uboot.outputs.compiler != ''
         run: ccache --dir "$OPENLEPUS_UBOOT_CCACHE" --zero-stats
+      - name: Verify typed netlink mutations in an isolated ARM64 guest
+        if: matrix.suite == 'network' || matrix.suite == 'all'
+        run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" node --test tests/e2e/netlink-mutation.test.mjs
       - name: Verify ARM64 guests and isolated routing (${{ needs.plan.outputs.mode }})
         if: matrix.suite == 'network' || matrix.suite == 'all'
         env:

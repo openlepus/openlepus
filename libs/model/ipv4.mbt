@@ -59,6 +59,20 @@ fn ipv4(text : String) -> UInt32? {
 }
 
 ///|
+/// Parse canonical dotted IPv4 bytes without inferring an interface prefix.
+pub fn ipv4_bytes(text : String) -> Bytes? {
+  guard octets(text) is Some(value) else { return None }
+  Some(
+    Bytes::from_array([
+      (value >> 24).to_byte(),
+      (value >> 16).to_byte(),
+      (value >> 8).to_byte(),
+      value.to_byte(),
+    ]),
+  )
+}
+
+///|
 /// Convert a DHCP subnet mask without accepting noncontiguous one bits.
 ///
 /// ```mbt check
@@ -133,6 +147,20 @@ fn IPv4Interface::subnet(self : IPv4Interface) -> Subnet? {
 pub fn IPv4Interface::network(self : IPv4Interface) -> String raise {
   guard self.subnet() is Some(subnet) else { fail("invalid IPv4 interface") }
   "\{dotted(subnet.network)}/\{self.prefix}"
+}
+
+///|
+/// Validated host address in network byte order for platform adapters.
+pub fn IPv4Interface::bytes(self : IPv4Interface) -> Bytes raise {
+  guard self.subnet() is Some(_) && octets(self.address) is Some(value) else {
+    fail("invalid IPv4 interface")
+  }
+  Bytes::from_array([
+    (value >> 24).to_byte(),
+    (value >> 16).to_byte(),
+    (value >> 8).to_byte(),
+    value.to_byte(),
+  ])
 }
 
 ///|

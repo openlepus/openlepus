@@ -632,6 +632,7 @@ fn arm64(
           (
             "network/dhcpclient_fixture", "dhcpclient_fixture", "dhcpclient-fixture",
           ),
+          ("network/netlink_fixture", "netlink_fixture", "netlink-fixture"),
           ..wired,
         ]
       } else {
