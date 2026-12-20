@@ -136,7 +136,7 @@ Init and the network controller use the same [Linux operations](../services/linu
 
 The [network owner](../apps/network/router.mbt) uses a directed acyclic graph (DAG) for [wired activation](../apps/network/wired.mbt). Each arrow is a prerequisite. A task group waits for all required work and cancels its remaining tasks on failure.
 
-The owner uses the typed netlink adapter to add a validated IPv4 address, enable each wired interface, [clear addresses and supported WAN routes](../services/netlink/cleanup.mbt), and set the default gateway. It validates cleanup plans before making changes and verifies acknowledged changes against fresh snapshots. Unsupported WAN routes or interface address families stop cleanup rather than being silently removed. A failure can leave a partially applied change; existing trial restoration and WAN cleanup reconcile it. WAN DHCP still uses the transitional BusyBox client.
+The owner uses the typed netlink adapter to add a validated IPv4 address, enable each wired interface, [clear addresses and supported WAN routes](../services/netlink/cleanup.mbt), and set the default gateway. It validates cleanup plans before making changes and verifies acknowledged changes against fresh snapshots. Unsupported WAN routes or interface address families stop cleanup rather than being silently removed. A failure can leave a partially applied change; existing trial restoration and WAN cleanup reconcile it. This depends on the controller being the sole WAN route writer: a route's kernel protocol and attributes cannot prove which process created a matching route on the same interface.
 
 ```mermaid
 flowchart TD

@@ -36,7 +36,9 @@ fn supported_route_flags(flags : UInt32) -> Bool {
 
 ///|
 /// Kernel connected routes disappear when their addresses are removed. Only
-/// a plain, main-table default created by this controller is deleted directly.
+/// a plain, main-table default matching the controller's expected route shape
+/// is deleted directly. This relies on the device's single WAN route writer:
+/// the kernel's route protocol does not identify the process that created it.
 /// Unknown routes on this interface fail closed before any change.
 fn route_cleanup(
   events : Array[@route.Event],
@@ -109,7 +111,7 @@ fn wan_route_present(events : Array[@route.Event], index : Int32) -> Bool raise 
 
 ///|
 /// Replacing a metric-zero default can otherwise replace another interface's
-/// route. Refuse an unowned default before sending any mutation.
+/// route. Refuse a default on another interface before sending any mutation.
 fn check_gateway_replacement(
   events : Array[@route.Event],
   index : Int32,
