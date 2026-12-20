@@ -43,11 +43,40 @@ pub(all) enum Layout {
   FamilyInit
   SingleInit
   Board
+  Installed
 }
 
 ///|
 pub fn Layout::direct_workers(self : Layout) -> Bool {
   self is (SeparateInit | FamilyInit | SingleInit)
+}
+
+///|
+/// Layout and parsed boot markers must agree before role admission. The
+/// layout and markers are not themselves a substitute for ownership checks.
+pub fn Layout::accepts_boot(
+  self : Layout,
+  context : @model.BootContext?,
+) -> Bool {
+  if self == Installed {
+    context is Some(Installed(_, _, _) | EfiRecovery)
+  } else {
+    context == Some(Direct)
+  }
+}
+
+///|
+/// The installed virt policy requires both the immutable layout and a
+/// consistent firmware context. It does not replace role or parent checks.
+pub fn installed_virt() -> Bool {
+  Layout::read() == Some(Installed) &&
+  Layout::Installed.accepts_boot(
+    @model.BootContext::parse(
+      @env.get_env_var("OPENLEPUS_SLOT"),
+      @env.get_env_var("OPENLEPUS_BOOT"),
+      @env.get_env_var("OPENLEPUS_TRY"),
+    ),
+  )
 }
 
 ///|
@@ -70,7 +99,7 @@ pub fn Layout::spec(self : Layout, role : Role) -> Spec {
     (Family | FamilyInit, Manager) => "/sbin/lepus-system"
     (Family | FamilyInit, Network | Dhcp | Dns | Ntp) => "/sbin/lepus-net"
     (Single | SingleInit, _) => "/sbin/lepus"
-    (Board, _) => "/sbin/" + role.argument()
+    (Board | Installed, _) => "/sbin/" + role.argument()
   }
   // The manager and controller need the existing root-only inboxes.
   // The two fixtures share neither those privileges nor each other's UID.
@@ -98,6 +127,8 @@ fn parse_layout(content : BytesView) -> Layout? {
     Some(SingleInit)
   } else if content == b"board\n"[:] {
     Some(Board)
+  } else if content == b"installed\n"[:] {
+    Some(Installed)
   } else {
     None
   }

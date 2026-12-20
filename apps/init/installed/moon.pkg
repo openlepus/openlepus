@@ -1,0 +1,7 @@
+import {
+  "openlepus/init",
+  "openlepus/services/linux/roles",
+  "moonbitlang/core/env",
+}
+
+pkgtype(kind: "executable")

@@ -62,6 +62,99 @@ test "virt media keep independent direct and firmware settings paths" {
 }
 
 ///|
+test "installed system and EFI recovery use the system state partition" {
+  try ignore(installed_board(Direct, wan=None, lan=None)) catch {
+    _ => ()
+  } noraise {
+    _ => fail("installed board must reject direct boot")
+  }
+  for transport in [@model.BootTransport::Efi, UBoot] {
+    for slot in [@model.SystemSlot::A, B] {
+      for trial in [false, true] {
+        let context : @model.BootContext = Installed(transport, slot, trial)
+        let board = installed_board(context, wan=None, lan=None)
+        assert_eq(board.media.settings(), "/dev/vda2")
+        assert_true(board.radio is Absent && board.lab_control is None)
+        try
+          ignore(installed_board(context, wan=Some("wan"), lan=Some("lan0")))
+        catch {
+          _ => ()
+        } noraise {
+          _ => fail("installed virt context accepted on BPI-R3")
+        }
+        try
+          ignore(installed_board(context, wan=Some("eth1"), lan=Some("eth0")))
+        catch {
+          _ => ()
+        } noraise {
+          _ => fail("installed virt must reject inherited port overrides")
+        }
+      }
+    }
+  }
+  let recovery = installed_board(EfiRecovery, wan=None, lan=None)
+  assert_true(recovery.media is Efi && recovery.radio is Absent)
+  try
+    ignore(installed_board(EfiRecovery, wan=Some("eth1"), lan=Some("eth0")))
+  catch {
+    _ => ()
+  } noraise {
+    _ => fail("recovery must reject inherited port overrides")
+  }
+}
+
+///|
+test "installed virt port identity survives enumeration order and fails closed" {
+  let wan = "52:54:00:00:01:01"
+  let lan = "52:54:00:00:02:01"
+  assert_eq(
+    installed_virt_pair([("eth0", wan), ("eth1", lan)]),
+    ("eth0", "eth1"),
+  )
+  assert_eq(
+    installed_virt_pair([("eth0", lan), ("eth1", wan)]),
+    ("eth1", "eth0"),
+  )
+  assert_eq(
+    installed_virt_pair([("eth0", wan), ("eth2", lan)]),
+    ("eth0", "eth2"),
+  )
+  for
+    inventory in [
+      [("eth0", wan)],
+      [("eth0", wan), ("eth1", wan)],
+      [("eth0", wan), ("eth3", lan)],
+      [("wan", wan), ("eth1", lan)],
+      [("eth0", wan), ("eth1", lan), ("eth2", lan)],
+    ] {
+    try ignore(installed_virt_pair(inventory)) catch {
+      _ => ()
+    } noraise {
+      _ => fail("ambiguous or unsupported Ethernet inventory")
+    }
+  }
+}
+
+///|
+test "controller boot context must match the trusted layout" {
+  for layout in [None, Some(@roles.Layout::Board), Some(Single)] {
+    assert_eq(controller_boot_context(layout, None, None, None), Some(Direct))
+    assert_eq(controller_boot_context(layout, Some("A"), None, Some("0")), None)
+  }
+  let installed = Some(@roles.Layout::Installed)
+  assert_eq(controller_boot_context(installed, None, None, None), None)
+  assert_eq(
+    controller_boot_context(installed, Some("B"), Some("uboot"), Some("1")),
+    Some(Installed(UBoot, B, true)),
+  )
+  assert_eq(
+    controller_boot_context(installed, Some("R"), None, Some("0")),
+    Some(EfiRecovery),
+  )
+  assert_eq(controller_boot_context(installed, Some("A"), None, None), None)
+}
+
+///|
 test "recovery reuses matching state and data mounts and refuses conflicts" {
   let table =
     #|rootfs / rootfs rw 0 0

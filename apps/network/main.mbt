@@ -72,6 +72,27 @@ async fn probe_gateway(gateway : () -> String?) -> Unit {
 }
 
 ///|
+/// Only the installed image may use firmware slot markers. Other layouts
+/// keep the direct-boot behavior; recovery remains a distinct boot context.
+fn controller_boot_context(
+  layout : @roles.Layout?,
+  slot : String?,
+  medium : String?,
+  trial : String?,
+) -> @model.BootContext? {
+  let context = @model.BootContext::parse(slot, medium, trial)
+  let accepted = match layout {
+    Some(layout) => layout.accepts_boot(context)
+    None => context == Some(Direct)
+  }
+  if accepted {
+    context
+  } else {
+    None
+  }
+}
+
+///|
 /// The experimental entry validates the executable, parent and exclusive
 /// role before this controller can claim any configuration inbox.
 pub async fn run_controller(
@@ -81,7 +102,20 @@ pub async fn run_controller(
   guard @fs.realpath("/proc/1/exe") == "/init" && @router.is_router() else {
     fail("wired guest required")
   }
-  router(device_board(), on_ready~, on_tick~)
+  guard controller_boot_context(
+      @roles.Layout::read(),
+      @env.get_env_var("OPENLEPUS_SLOT"),
+      @env.get_env_var("OPENLEPUS_BOOT"),
+      @env.get_env_var("OPENLEPUS_TRY"),
+    )
+    is Some(context) else {
+    fail("unsupported controller boot context")
+  }
+  let board = match context {
+    Direct => device_board()
+    Installed(_, _, _) | EfiRecovery => installed_board(context)
+  }
+  router(board, on_ready~, on_tick~)
 }
 
 ///|

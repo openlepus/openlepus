@@ -34,8 +34,9 @@ for (const fault of faults) {
         assert.equal(archive.toString("ascii",pos,pos+6),"070701");
         const field = i => parseInt(archive.toString("ascii",pos+i,pos+i+8),16);
         const name = archive.toString("ascii",pos+110,pos+109+field(94));
-        if (name === "router") {
-          archive.write("absent",pos+110);
+        const installedNative = process.env.OPENLEPUS_LAB_REFERENCE !== "1";
+        if (name === (installedNative ? "sbin/manager" : "router")) {
+          archive.write(installedNative ? "sbin/missing" : "absent",pos+110);
           break;
         }
         assert.notEqual(name,"TRAILER!!!");

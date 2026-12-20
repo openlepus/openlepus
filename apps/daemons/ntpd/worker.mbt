@@ -78,6 +78,7 @@ pub async fn run(
     args,
     @env.get_env_var("OPENLEPUS_LAN"),
     @env.get_env_var("OPENLEPUS_WAN"),
+    virt=@roles.installed_virt(),
   )
   guard plan.serve == (fixture_slew is Some(_)) else {
     fail("NTP service requires the isolated fixture")

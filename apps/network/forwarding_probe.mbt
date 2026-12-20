@@ -47,11 +47,31 @@ async fn forwarding_exchange(
 
 ///|
 async fn forwarding_client() -> Unit {
-  address("eth0", "10.42.0.2/24")
+  if @env.get_env_var("OPENLEPUS_FORWARDING_RELAY") == Some("1") {
+    let first = @fs.read_text("/sys/class/net/eth0/address").trim()
+    let second = @fs.read_text("/sys/class/net/eth1/address").trim()
+    let (lan, host) = match (first, second) {
+      ("52:54:00:00:02:02", "52:54:00:00:03:01") => ("eth0", "eth1")
+      ("52:54:00:00:03:01", "52:54:00:00:02:02") => ("eth1", "eth0")
+      _ => fail("unexpected forwarding fixture interfaces")
+    }
+    address(host, "10.0.2.15/24")
+    @async.with_task_group(group => {
+      group.spawn_bg(() => relay("10.42.0.1"))
+      forwarding_measure(lan)
+    })
+  } else {
+    forwarding_measure("eth0")
+  }
+}
+
+///|
+async fn forwarding_measure(lan : String) -> Unit {
+  address(lan, "10.42.0.2/24")
   busy(["ip", "route", "replace", "default", "via", "10.42.0.1"])
   // These peers start before the router. Avoid measuring a retry of the
   // client's address resolution for the fixed virtual gateway.
-  busy(["arp", "-i", "eth0", "-s", "10.42.0.1", "52:54:00:00:02:01"])
+  busy(["arp", "-i", lan, "-s", "10.42.0.1", "52:54:00:00:02:01"])
   let socket = @socket.UdpClient(forwarding_target())
   defer socket.close()
   println("forwarding client ready")

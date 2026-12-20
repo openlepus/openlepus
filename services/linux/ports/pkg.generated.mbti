@@ -2,13 +2,13 @@
 package "openlepus/services/linux/ports"
 
 // Values
-pub fn accepts_lan(StringView, String?) -> Bool
+pub fn accepts_lan(StringView, String?, virt? : Bool) -> Bool
 
-pub fn accepts_wan(StringView, String?) -> Bool
+pub fn accepts_wan(StringView, String?, virt? : Bool) -> Bool
 
-pub fn dns_worker(StringView, StringView, StringView, String?) -> Bool
+pub fn dns_worker(StringView, StringView, StringView, String?, virt? : Bool) -> Bool
 
-pub fn wired(StringView, StringView) -> Bool
+pub fn wired(StringView, StringView, virt? : Bool) -> Bool
 
 // Errors
 

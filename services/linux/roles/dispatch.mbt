@@ -28,10 +28,11 @@ fn wired_worker(
   profile : String?,
   args : Array[String],
   get : (String) -> String?,
+  virt~ : Bool = false,
 ) -> Bool {
   guard get("OPENLEPUS_LAN") is Some(lan) &&
     get("OPENLEPUS_WAN") is Some(wan) &&
-    @ports.wired(wan, lan) else {
+    @ports.wired(wan, lan, virt~) else {
     return false
   }
   match (role, profile, args) {
@@ -84,28 +85,35 @@ fn select_entry(
   let wired_provider = profile is Some("dhcp" | "dns" | "native")
   guard args is [path, arg, ..] &&
     wired_provider == provider &&
-    get("OPENLEPUS_ROLE") == Some("router") &&
-    @model.BootContext::parse(
-      get("OPENLEPUS_SLOT"),
-      get("OPENLEPUS_BOOT"),
-      get("OPENLEPUS_TRY"),
-    ) ==
-    Some(Direct) else {
+    get("OPENLEPUS_ROLE") == Some("router") else {
     return None
   }
   guard allowed.iter().find_first(role => role.argument() == arg) is Some(role) else {
     return None
   }
   let worker = provider && role is (Dhcp | Dns | Ntp)
-  if worker {
-    guard wired_worker(role, profile, args, get) else { return None }
-  } else if args.length() != 2 {
+  if !worker && args.length() != 2 {
     return None
   }
   // Do not even open the manifest for missing, unknown or disallowed roles.
   guard read() is Some(layout) &&
-    (if provider { layout is (Single | Board) } else { layout != Board }) else {
+    (if provider {
+      layout is (Single | Board | Installed)
+    } else {
+      !(layout is (Board | Installed))
+    }) else {
     return None
+  }
+  let context = @model.BootContext::parse(
+    get("OPENLEPUS_SLOT"),
+    get("OPENLEPUS_BOOT"),
+    get("OPENLEPUS_TRY"),
+  )
+  guard layout.accepts_boot(context) else { return None }
+  if worker {
+    guard wired_worker(role, profile, args, get, virt=layout == Installed) else {
+      return None
+    }
   }
   let spec = layout.spec(role)
   guard path == spec.executable else { return None }
@@ -134,7 +142,7 @@ fn parent_matches(
       parent > 1 &&
       command ==
       network.executable +
-      (if layout == Board {
+      (if layout is (Board | Installed) {
         "\u0000"
       } else {
         "\u0000" + network.role.argument() + "\u0000"

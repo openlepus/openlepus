@@ -528,7 +528,7 @@ async fn listing(
           old="platform/linux/lab.passwd",
           new="${WORK_DIR}/serial-passwd",
         )
-      } else if name is ("board" | "wired") {
+      } else if name is ("board" | "wired" | "installed") {
         let generated = @process.run(
           "moon",
           [
@@ -900,6 +900,8 @@ fn update_files(
   work : String,
   version : String,
   kernel : String,
+  direct : Bool,
+  lab_reference : Bool,
 ) -> async () -> Unit {
   () => {
     let input = @fs.open(kernel, mode=ReadOnly)
@@ -908,15 +910,32 @@ fn update_files(
       fail("Rebuild Linux with CONFIG_EFI=y")
     }
     @fs.write_text(work + "/version", version + "\n")
-    let extra =
-      #|file /etc/release ${WORK_DIR}/version 0444 0 0
+    let release = "file /etc/release ${WORK_DIR}/version 0444 0 0\n"
+    // The EFI OLST updater still verifies using OpenSSL. Direct OLUP updates
+    // use the linked verifier and must not carry this unused executable.
+    let efi_verifier =
       #|file /usr/bin/openssl ${LAB_ROOT}/lab/usr/bin/openssl 0755 0 0
-    listing(
-      work + "/list",
-      build + "/pages/initramfs.list",
-      ["network", "busybox-reference", "reference", "lab", "admin", "radio"],
-      extra=extra + "\n",
-    )
+      #|file /usr/lib/libcrypto.so.3 ${LAB_ROOT}/lab/usr/lib/libcrypto.so.3 0755 0 0
+      #|file /usr/lib/libssl.so.3 ${LAB_ROOT}/lab/usr/lib/libssl.so.3 0755 0 0
+    if lab_reference {
+      // An explicitly named, disposable comparison fixture retains the
+      // simulated radios and reference providers. Never use it as a device.
+      listing(
+        work + "/list",
+        build + "/pages/initramfs.list",
+        ["network", "busybox-reference", "reference", "lab", "admin", "radio"],
+        extra=release +
+          "file /usr/bin/openssl ${LAB_ROOT}/lab/usr/bin/openssl 0755 0 0\n",
+      )
+    } else {
+      let verifier = if direct { "" } else { efi_verifier }
+      listing(
+        work + "/list",
+        build + "/pages/board.list",
+        ["network", "admin", "installed"],
+        extra=release + verifier + "\n",
+      )
+    }
   }
 }
 
@@ -928,13 +947,17 @@ fn update_pipeline(
   key : String,
   direct : Bool,
   pad~ : Bool = false,
+  lab_reference~ : Bool = false,
   signing? : Plan,
 ) -> Plan raise {
   let kernel = build + "/kernel/out/arch/arm64/boot/Image"
   let cpio = work + "/router.cpio"
   let gz = cpio + ".gz"
   let steps = [
-    task("Prepare system update", update_files(build, work, version, kernel)),
+    task(
+      "Prepare system update",
+      update_files(build, work, version, kernel, direct, lab_reference),
+    ),
     archive(build, work, work + "/list", cpio, lab=build),
     sh["Compress router archive"] <+ "gzip -n -1 -- \{cpio}",
     sh["Align archive to sectors"] <+ "truncate -s %512 -- \{gz}",
@@ -954,7 +977,7 @@ fn update_pipeline(
 }
 
 ///|
-fn partitions(work : String, direct : Bool) -> Plan raise {
+fn partitions(build : String, work : String, direct : Bool) -> Plan raise {
   if direct {
     return sh["Format data"] <+
       "mkfs.ext4 -q -F -L openlepus-data \{work}/data 16M"
@@ -967,7 +990,9 @@ fn partitions(work : String, direct : Bool) -> Plan raise {
     esp["Allocate ESP"] <+ "truncate -s 16M esp",
     esp["Format ESP"] <+ "mformat -i esp ::",
     esp["Prepare boot directory"] <+ "mmd -i esp ::EFI ::EFI/BOOT",
-    esp["Copy EFI loader"] <+ "mcopy -i esp ../BOOTAA64.EFI ::EFI/BOOT/",
+    sh["Stage EFI loader"] <+
+      "cp -- \{build}/efi/BOOTAA64.EFI \{work}/BOOTAA64.EFI",
+    esp["Copy EFI loader"] <+ "mcopy -i esp BOOTAA64.EFI ::EFI/BOOT/",
   ])
 }
 
@@ -1021,6 +1046,7 @@ fn factory_pipeline(
   work : String,
   direct : Bool,
   create_key : Bool,
+  lab_reference~ : Bool = false,
 ) -> (Plan, Array[String]) raise {
   let disk = work + "/factory.img"
   let (model, size, first, sectors) = if direct {
@@ -1056,7 +1082,11 @@ fn factory_pipeline(
   })
   let Step(public_key) = sh["Export update public key"] <+
     "openssl pkey -in \{key} -pubout -out \{work}/update.pub"
-  let admin = task("Create factory identity", identity(work + "/admin", model))
+  let card_model = if lab_reference { "LAB-REFERENCE" } else { model }
+  let admin = task(
+    "Create factory identity",
+    identity(work + "/admin", card_model),
+  )
   let list = work + "/device.list"
   let device = work + "/device"
   let files = task("List provisioning files", () => {
@@ -1079,10 +1109,18 @@ fn factory_pipeline(
   let seed = @sh.par([admin, files, signing + public_key]) +
     archive(build, work, list, device) +
     check
-  let system = update_pipeline(build, work, "factory", key, direct, signing~)
+  let system = update_pipeline(
+    build,
+    work,
+    "factory",
+    key,
+    direct,
+    lab_reference~,
+    signing~,
+  )
   let prepared = @sh.par([
     layout,
-    partitions(work, direct),
+    partitions(build, work, direct),
     settings,
     seed,
     system,
@@ -1583,7 +1621,7 @@ fn r3_hardware_macs(lines : Array[String]) -> Array[String] raise {
 let usage : String =
   #|Usage: moon run tools/image.mbtx -- [--preview|--mermaid|--dot] [--jobs N] COMMAND
   #|  lab | device [--hardware [--serial-rescue|--native-shell]|--watchdog] | bpi-r3 [--hardware MAC_FILE [--serial-rescue|--native-shell]|--rescue|--watchdog]
-  #|  factory --direct|--efi | update VERSION --direct|--efi [--pad-test]
+  #|  factory --direct|--efi [--lab-reference] | update VERSION --direct|--efi [--lab-reference] [--pad-test]
   #|  identity PATH "Direct EFI"|EFI|Lab|Wired | provision SOURCE OUTPUT
   #|  sign KERNEL ARCHIVE VERSION OUTPUT WORK --direct|--efi
 
@@ -1744,21 +1782,30 @@ async fn main {
         staged(mode, build, work => lab_pipeline(build, work, lines))
       }
     }
-    ["factory", format] => {
+    ["factory", format, .. options] if options is ([] | ["--lab-reference"]) => {
       let direct = validate("factory", format, false)
-      let dst = if direct { "/direct" } else { "/efi" }
+      let lab_reference = !options.is_empty()
+      let dst = (if direct { "/direct" } else { "/efi" }) +
+        (if lab_reference { "-lab-reference" } else { "" })
       let build = root(Some(dst))
       let out = build + dst
       let create_key = mode is Inspect(_) || !@fs.exists(out + "/signing.pem")
       staged(mode, out, work => {
-        factory_pipeline(build, out, work, direct, create_key)
+        factory_pipeline(build, out, work, direct, create_key, lab_reference~)
       })
     }
-    ["update", version, format, .. rest] if rest is ([] | ["--pad-test"]) => {
-      let pad = !rest.is_empty()
+    ["update", version, format, .. rest] if rest
+      is ([]
+      | ["--pad-test"]
+      | ["--lab-reference"]
+      | ["--lab-reference", "--pad-test"]) => {
+      let pad = rest.contains("--pad-test")
+      let lab_reference = rest.contains("--lab-reference")
       let direct = validate(version, format, pad)
       let build = root(None)
-      let out = build + (if direct { "/direct" } else { "/efi" })
+      let out = build +
+        (if direct { "/direct" } else { "/efi" }) +
+        (if lab_reference { "-lab-reference" } else { "" })
       staged(mode, out, work => {
         let pipeline = update_pipeline(
           build,
@@ -1767,6 +1814,7 @@ async fn main {
           out + "/signing.pem",
           direct,
           pad~,
+          lab_reference~,
         )
         (pipeline, bundles(version, direct))
       })

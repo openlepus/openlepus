@@ -77,7 +77,12 @@ async fn WanClient::start(self : WanClient) -> Unit {
   let bytes = @hex.decode(mac.replace_all(old=":", new=""))
   let machine = @dhcp.ClientMachine::start(bytes, wan_xid(), wan_now()).unwrap()
   let next_xid = wan_xid()
-  let transport = @dhcpclient.Transport::open(dev, self.ports.lan, bytes)
+  let transport = @dhcpclient.Transport::open(
+    dev,
+    self.ports.lan,
+    bytes,
+    virt=@roles.installed_virt(),
+  )
   let session : WanSession = {
     transport,
     machine,

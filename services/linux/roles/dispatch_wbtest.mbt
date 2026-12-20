@@ -7,6 +7,7 @@ test "the trusted manifest is one exact, newline-terminated layout" {
   assert_eq(parse_layout(b"family-init\n"), Some(FamilyInit))
   assert_eq(parse_layout(b"single-init\n"), Some(SingleInit))
   assert_eq(parse_layout(b"board\n"), Some(Board))
+  assert_eq(parse_layout(b"installed\n"), Some(Installed))
   for
     line in [
       b"", b"family", b"family\n\n", b"separate\nx", b"family\x00\n", b"other\n",
@@ -14,6 +15,93 @@ test "the trusted manifest is one exact, newline-terminated layout" {
     ] {
     assert_eq(parse_layout(line), None)
   }
+}
+
+///|
+test "installed role admission requires its matching complete system context" {
+  let env = router_env()
+  env["OPENLEPUS_SERVICES"] = "native"
+  env["OPENLEPUS_LAN"] = "eth0"
+  let get = key => env.get(key)
+  let roles : Array[Role] = [Network, Manager, Dhcp, Dns, Ntp]
+  let select = layout => {
+    select_entry(
+      roles,
+      ["/sbin/network"],
+      get,
+      () => Some(layout),
+      provider=true,
+    )
+  }
+  assert_eq(select(Installed), None)
+  for slot in ["A", "B"] {
+    for medium in [None, Some("uboot")] {
+      for trial in ["0", "1"] {
+        env["OPENLEPUS_SLOT"] = slot
+        env["OPENLEPUS_TRY"] = trial
+        if medium is Some(value) {
+          env["OPENLEPUS_BOOT"] = value
+        }
+        let expected = Service(Installed.spec(Network))
+        assert_eq(select(Installed), Some((Installed, expected)))
+        assert_eq(select(Board), None)
+        env.remove("OPENLEPUS_BOOT")
+      }
+    }
+  }
+  env["OPENLEPUS_SLOT"] = "R"
+  env["OPENLEPUS_TRY"] = "0"
+  assert_true(select(Installed) is Some(_))
+  assert_eq(select(Board), None)
+  env["OPENLEPUS_TRY"] = "1"
+  assert_eq(select(Installed), None)
+  env["OPENLEPUS_SLOT"] = "A"
+  env["OPENLEPUS_TRY"] = "0"
+  let worker = [
+    "/sbin/dhcpd", "--pid-file=/run/dhcp.pid", "eth0", "10.42.0.1", "255.255.255.0",
+    "10.42.0.100", "10.42.0.150",
+  ]
+  let expected = Service({ ..Installed.spec(Dhcp), uid: 0, gid: 0, })
+  assert_eq(
+    select_entry(roles, worker, get, () => Some(Installed), provider=true),
+    Some((Installed, expected)),
+  )
+  assert_eq(
+    select_entry(roles, worker, get, () => Some(Board), provider=true),
+    None,
+  )
+  env["OPENLEPUS_LAN"] = "eth2"
+  env["OPENLEPUS_WAN"] = "eth1"
+  let extended = [
+    "/sbin/dhcpd", "--pid-file=/run/dhcp.pid", "eth2", "10.42.0.1", "255.255.255.0",
+    "10.42.0.100", "10.42.0.150",
+  ]
+  assert_eq(
+    select_entry(roles, extended, get, () => Some(Installed), provider=true),
+    Some((Installed, expected)),
+  )
+  env.remove("OPENLEPUS_SLOT")
+  env.remove("OPENLEPUS_TRY")
+  assert_eq(
+    select_entry(roles, extended, get, () => Some(Board), provider=true),
+    None,
+  )
+  env["OPENLEPUS_SLOT"] = "A"
+  env["OPENLEPUS_TRY"] = "0"
+  env["OPENLEPUS_BOOT"] = "efi"
+  assert_eq(select(Installed), None)
+  env.remove("OPENLEPUS_BOOT")
+  env.remove("OPENLEPUS_TRY")
+  assert_eq(select(Installed), None)
+  assert_true(
+    parent_matches(
+      Installed,
+      Service(Installed.spec(Dhcp)),
+      42,
+      "/sbin/network\u0000",
+    ),
+  )
+  assert_false(parent_matches(Installed, Service(Installed.spec(Dhcp)), 1, ""))
 }
 
 ///|

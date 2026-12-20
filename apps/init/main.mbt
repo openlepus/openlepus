@@ -210,6 +210,25 @@ fn device_boot(
 }
 
 ///|
+/// Installed system and EFI recovery slots require an explicitly provided
+/// role pair. Recovery remains distinct in the shared boot context.
+fn installed_boot(
+  role : String?,
+  slot : String?,
+  medium : String?,
+  trial : String?,
+  pair : (Launch, Launch),
+) -> Boot? {
+  guard role == Some("router") &&
+    @model.BootContext::parse(slot, medium, trial)
+    is Some(Installed(_, _, _) | EfiRecovery) else {
+    return None
+  }
+  let (network, manager) = pair
+  Some({ program: Router(network), manager, serial: None, })
+}
+
+///|
 fn supervise(
   boot : Boot,
   workers? : Workers,
@@ -450,6 +469,24 @@ pub fn run_device(pair? : (Launch, Launch), progress? : () -> Int64) -> Unit {
     wired_boot(pair?),
     device=true,
     progress?,
+    serial_rescue=proc_text(b"/etc/securetty\x00") == "ttyS0\n",
+  )
+}
+
+///|
+/// This entry is only for a separately built installed-system image. Its
+/// caller must supply the admitted network and manager commands, and the
+/// image must independently enforce their roles and board/media identity.
+pub fn run_installed(pair : (Launch, Launch)) -> Unit {
+  start(
+    installed_boot(
+      @env.get_env_var("OPENLEPUS_ROLE"),
+      @env.get_env_var("OPENLEPUS_SLOT"),
+      @env.get_env_var("OPENLEPUS_BOOT"),
+      @env.get_env_var("OPENLEPUS_TRY"),
+      pair,
+    ),
+    device=true,
     serial_rescue=proc_text(b"/etc/securetty\x00") == "ttyS0\n",
   )
 }

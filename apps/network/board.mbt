@@ -59,8 +59,9 @@ fn wired_ports(
   wan : String?,
   lan : String?,
   profile~ : String? = None,
+  virt~ : Bool = false,
 ) -> Wired raise {
-  guard wan is Some(wan) && lan is Some(lan) && @ports.wired(wan, lan) else {
+  guard wan is Some(wan) && lan is Some(lan) && @ports.wired(wan, lan, virt~) else {
     fail("expected a supported WAN and LAN pair")
   }
   { wan, lan, fixture: None, services: Listeners::new(Lan, option=profile), }
@@ -106,11 +107,7 @@ fn device_board(
   wan~ : String? = @env.get_env_var("OPENLEPUS_WAN"),
   lan~ : String? = @env.get_env_var("OPENLEPUS_LAN"),
 ) -> Board {
-  let media : BootMedia = if (wan, lan) is (Some("wan"), Some("lan0")) {
-    BpiR3Sd
-  } else {
-    Direct
-  }
+  let r3 = (wan, lan) is (Some("wan"), Some("lan0"))
   {
     ports: () => {
       let ports = wired_ports(wan, lan, profile=@router.prepare_lan_services())
@@ -120,6 +117,36 @@ fn device_board(
       }
       ports
     },
+    media: if r3 {
+      BpiR3Sd
+    } else {
+      Direct
+    },
+    radio: Absent,
+    wired_window: @model.NETWORK_TRIAL_SECONDS,
+    station_probe: None,
+    store_fault: None,
+    lab_control: None,
+  }
+}
+
+///|
+/// Keep the virtual board's identities out of the direct device executable.
+fn installed_board(
+  context : @model.BootContext,
+  wan~ : String? = @env.get_env_var("OPENLEPUS_WAN"),
+  lan~ : String? = @env.get_env_var("OPENLEPUS_LAN"),
+) -> Board raise {
+  guard wan is None && lan is None else {
+    fail("installed virt must not inherit Ethernet overrides")
+  }
+  let media : BootMedia = match context {
+    Installed(Efi, _, _) | EfiRecovery => Efi
+    Installed(UBoot, _, _) => UBoot
+    _ => fail("unsupported installed boot context")
+  }
+  {
+    ports: installed_virt_ports,
     media,
     radio: Absent,
     wired_window: @model.NETWORK_TRIAL_SECONDS,
@@ -127,6 +154,52 @@ fn device_board(
     store_fault: None,
     lab_control: None,
   }
+}
+
+///|
+/// The installed firmware currently targets only the isolated virt board.
+/// Match both fixed virtual test NIC identities; never infer one port from
+/// the other or fall back to enumeration order. Other boards need their own
+/// independently validated identity source and policy.
+fn installed_virt_pair(
+  entries : Array[(String, String)],
+) -> (String, String) raise {
+  let by_address : Map[String, String] = Map([])
+  for (name, address) in entries {
+    guard name.has_prefix("eth") && !by_address.contains(address) else {
+      fail("ambiguous virt Ethernet inventory")
+    }
+    by_address[address] = name
+  }
+  guard by_address.get("52:54:00:00:01:01") is Some(wan) &&
+    by_address.get("52:54:00:00:02:01") is Some(lan) &&
+    @ports.wired(wan, lan, virt=true) else {
+    fail("unsupported installed virt Ethernet pair")
+  }
+  (wan, lan)
+}
+
+///|
+async fn installed_virt_ports() -> Wired {
+  let entries : Array[(String, String)] = []
+  for name in @fs.readdir("/sys/class/net") {
+    if name.has_prefix("eth") {
+      let address = @fs.read_text("/sys/class/net/" + name + "/address")
+        .trim()
+        .to_owned()
+      entries.push((name, address))
+    }
+  }
+  let (wan, lan) = installed_virt_pair(entries)
+  // Child service admission and later observation use this exact pair.
+  @env.set_env_var("OPENLEPUS_WAN", wan)
+  @env.set_env_var("OPENLEPUS_LAN", lan)
+  wired_ports(
+    Some(wan),
+    Some(lan),
+    profile=@router.prepare_lan_services(),
+    virt=true,
+  )
 }
 
 ///|

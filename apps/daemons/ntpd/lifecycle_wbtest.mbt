@@ -25,6 +25,26 @@ test "worker admits board interfaces separately from the listen address" {
 }
 
 ///|
+test "NTP accepts eth2 only under the installed virt policy" {
+  let args = ["ntpd", "--pid-file=/run/ntp.pid", "10.42.0.1", "-"]
+  assert_true(
+    (Some(config(args, Some("eth2"), Some("eth1"))) catch { _ => None }) is None,
+  )
+  assert_true(
+    (Some(config(args, Some("eth2"), Some("eth1"), virt=true)) catch {
+      _ => None
+    })
+    is Some(_),
+  )
+  assert_true(
+    (Some(config(args, Some("eth2"), Some("eth2"), virt=true)) catch {
+      _ => None
+    })
+    is None,
+  )
+}
+
+///|
 test "publication identity distinguishes restored sources from an old attempt" {
   let a = sources("revision=1:10\n192.0.2.1@wan\n")
   let b = sources("revision=2:10\n192.0.2.1@wan\n")

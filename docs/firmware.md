@@ -10,6 +10,10 @@ The hardware pilot starts with new boards and fresh media. These experiments exe
 | [Direct EFI](../platform/efi/rescue/boot.mbt) | 145 MiB | A standalone application verifies and boots A/B slots, or serves Web Rescue without Linux. The application must be loaded independently of a failed system disk. |
 | [Legacy EFI loader](../platform/efi/loader/boot.mbt) | 193 MiB | Linux slot R supplies recovery. Loss of that disk also loses R. |
 
+The installed virtual device uses the native wired controller and service roles. Its `/sbin` role names are hard links to one OpenLepus multi-call executable; PID 1 is separate. The default production image includes no BusyBox or interactive shell. Production services and recovery do not depend on a shell. This virtual-board profile identifies its WAN and LAN by their test MAC addresses and does not provide a simulated radio. It is not a physical-board image.
+
+The firmware regression suite also builds an explicitly named `direct-lab-reference` fixture to retain the simulated-radio and configuration-reset checks. It contains BusyBox and reference providers, is isolated from device images and is never shipped. Build it only for tests with `moon run tools/image.mbtx -- factory --direct --lab-reference` and `moon run tools/image.mbtx -- update test-2 --direct --lab-reference`. The normal factory and update commands always select the native device image.
+
 The [image builder](../tools/image.mbtx) provisions identity, calibration data and an update public key outside the system slots. Every factory build creates a separate identity and [private setup card](testing.md#private-setup-card). Give the matching card to the owner offline and retain it for sign-in after reset. Keep signing keys, credentials, provisioned applications and disk images in the private [build directory](development.md#build-directory); do not attach them to reports.
 
 The [build tool](../tools/firmware.mbtx) links ARM64 COFF objects with the freestanding [runtime adapter](../platform/efi/rescue/runtime.c). The generated MoonBit `main` initializes managed values before the optional boot policy and `openlepus_main`. Firmware services use standard UEFI protocols. No U-Boot source, object, assembly transform, library or custom firmware extension enters these applications. The [license inventory](firmware-licenses.md) records dependencies and notices.
@@ -35,7 +39,9 @@ The update builder produces two formats:
 - `.olst` signs a complete `OLST` slot image containing the header, kernel and padded initramfs. The [legacy EFI updater](../services/firmware/legacy.mbt) stages and verifies the complete file. Direct slot headers additionally carry an `OLIM` marker, component hashes and release label.
 - `.olup` signs an `OLUP` manifest and ordered SHA-256 hashes for the exact direct-layout slot bytes. The [shared streaming reader](../libs/model/rescue/stream.mbt) checks each 128 KiB block. A final partial block uses its actual length. The [updater](../services/firmware/update.mbt) requests a trial only after verification and writing.
 
-Installation and update paths authenticate packages. The boot adapter verifies component digests; it does not add a separate Secure Boot trust chain or protection against older signed releases. The `OPENLEPUS_BOOT=uboot` Linux argument is retained as the existing direct-layout ABI marker for installed-image compatibility, including when EDK II supplies firmware. Installed Linux runtime migration is tracked in [#228](https://github.com/openlepus/openlepus/issues/228).
+Installation and update paths authenticate packages. The boot adapter verifies component digests; it does not add a separate Secure Boot trust chain or protection against older signed releases. The `OPENLEPUS_BOOT=uboot` Linux argument is retained as the existing direct-layout ABI marker for installed-image compatibility, including when EDK II supplies firmware.
+
+The direct image verifies OLUP updates in the linked firmware service and does not include an OpenSSL executable. The legacy EFI OLST updater still invokes a separate OpenSSL verifier, which remains in that image. Installed Linux runtime migration is tracked in [#228](https://github.com/openlepus/openlepus/issues/228).
 
 ### Time spent verifying a slot
 
@@ -59,7 +65,7 @@ The legacy EFI loader uses Linux slot R instead of pre-boot Web Rescue.
 
 ## Reproduce the tests
 
-Build the [guests and lab](testing.md#build-the-guests) first. Install the Clang/LLVM, unzip, mtools, partition tools and ARM64 UEFI firmware packages used by the [system workflow](../.github/workflows/guest.yml). Set `firmware` to the external EDK II file installed on your host; Ubuntu CI uses `/usr/share/AAVMF/AAVMF_CODE.fd`. The examples were also exercised with `/usr/share/qemu/edk2-aarch64-code.fd` locally. Run these sections from the same shell:
+Build the [guests and lab](testing.md#build-the-guests) first, then run `moon run tools/build.mbtx -- arm64 device` to build the installed system programs. Install the Clang/LLVM, unzip, mtools, partition tools and ARM64 UEFI firmware packages used by the [system workflow](../.github/workflows/guest.yml). Set `firmware` to the external EDK II file installed on your host; Ubuntu CI uses `/usr/share/AAVMF/AAVMF_CODE.fd`. The examples were also exercised with `/usr/share/qemu/edk2-aarch64-code.fd` locally. Run these sections from the same shell:
 
 ```sh
 build_dir=$(moon run tools/build.mbtx -- root)

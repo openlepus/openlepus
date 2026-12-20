@@ -3,6 +3,7 @@ package "openlepus/services/linux/roles"
 
 import {
   "moonbitlang/core/debug",
+  "openlepus/model",
 }
 
 // Values
@@ -25,6 +26,8 @@ pub fn enter_provider(Array[Role]) -> Entry
 pub fn httpd_executable() -> String raise
 
 pub fn httpd_requested() -> Bool
+
+pub fn installed_virt() -> Bool
 
 // Errors
 
@@ -67,7 +70,9 @@ pub(all) enum Layout {
   FamilyInit
   SingleInit
   Board
+  Installed
 }
+pub fn Layout::accepts_boot(Self, @model.BootContext?) -> Bool
 pub fn Layout::direct_workers(Self) -> Bool
 pub fn Layout::read() -> Self?
 pub fn Layout::spec(Self, Role) -> Spec

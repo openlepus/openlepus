@@ -144,6 +144,7 @@ jobs:
           path: &userspace-path |
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/init
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/device-init
+            ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/installed-init
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/wired-fixture-init
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/watchdog-init
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/board-init
@@ -558,6 +559,13 @@ jobs:
           OPENLEPUS_ROUTER_CPUS=2 node --test tests/e2e/forwarding.test.mjs
           node --test tests/e2e/rescue.test.mjs
           OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 node --test --test-concurrency=2 tests/e2e/{firmware,fallback}.test.mjs
+      - name: Preserve simulated-radio firmware regression coverage
+        if: matrix.suite == 'boot' || matrix.suite == 'all'
+        run: |
+          moon run tools/image.mbtx -- factory --direct --lab-reference
+          moon run tools/image.mbtx -- update test-2 --direct --lab-reference
+          export OPENLEPUS_EFI=/usr/share/AAVMF/AAVMF_CODE.fd OPENLEPUS_DIRECT_EFI="$OPENLEPUS_BUILD_DIR/direct.efi" PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
+          OPENLEPUS_LAB_REFERENCE=1 OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 node --test --test-name-pattern='lab reference remains isolated|isolated IPv4 routing|factory reset' tests/e2e/firmware.test.mjs
       - name: Check offline EFI installation and repair on disposable media
         if: matrix.suite == 'media' || matrix.suite == 'all'
         run: |

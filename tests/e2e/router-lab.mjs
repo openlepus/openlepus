@@ -29,8 +29,9 @@ export const servicesProfile = process.env.OPENLEPUS_SERVICES || "combined";
 assert(["combined", "split"].includes(servicesProfile) || Object.hasOwn(providers, servicesProfile));
 export const nativeDhcp = providers[servicesProfile]?.workers.includes("dhcp") ?? false;
 assert(!firmware || servicesProfile === "combined", "Installed firmware uses its built-in profile");
-export const images = buildPath(direct ? "direct" : "efi");
-export const adminIdentity = direct ? "direct/admin" : efiFirmware ? "efi/admin" : "admin";
+const imageName = (direct ? "direct" : "efi") + (process.env.OPENLEPUS_LAB_REFERENCE === "1" ? "-lab-reference" : "");
+export const images = buildPath(imageName);
+export const adminIdentity = firmware ? imageName + "/admin" : "admin";
 export const browserInstall = direct && process.env.OPENLEPUS_BROWSER_INSTALL;
 const quick = !firmware && process.env.OPENLEPUS_TEST_MODE === "quick";
 
@@ -107,11 +108,16 @@ export function boot(t, dir, role, links, port, {rescuePort, failWriteSector, ra
   else args.push("-kernel", buildPath("kernel/out/arch/arm64/boot/Image"), "-initrd", role === "router" ? buildPath("admin/router.cpio") : buildPath("lab.cpio"),
     "-append", "console=ttyAMA0 earlycon=pl011,0x09000000 rdinit=/init OPENLEPUS_STATION=verify OPENLEPUS_ROLE=" + role +
       (forwarding && role !== "router" ? " OPENLEPUS_FORWARDING=1" : "") +
+      (forwarding && role === "client" && port !== undefined ? " OPENLEPUS_FORWARDING_RELAY=1" : "") +
       (uplink && role !== "router" ? " OPENLEPUS_UPLINK=verify" : "") +
       (uplink && role === "upstream" && ["dns", "native"].includes(profile) ?
         " OPENLEPUS_WAN_ALTERNATE=verify" : "") +
       (quick && role === "router" ? " OPENLEPUS_TRIAL=quick" : "") +
       (radios === undefined ? "" : " mac80211_hwsim.radios=" + radios));
+  if (firmware && process.env.OPENLEPUS_LAB_REFERENCE !== "1" &&
+      process.env.OPENLEPUS_INSTALLED_UPGRADE !== "1" && role === "client") {
+    args[args.indexOf("-append") + 1] += " OPENLEPUS_ORIGIN=verify";
+  }
   // Only the router gets the opt-in profile. Leave the supported kernel
   // command line unchanged for peers and for the default provider.
   if (!onboard && role === "router" && profile !== "combined") {
@@ -358,8 +364,10 @@ const allServices = [...radioServices, ...wiredServices].sort();
 
 export async function connectLab(t, dir, router, observePage) {
   await router.expect(/routing ready/);
-  const windows = await router.expect(/^trial windows wired=(\d+) wireless=(\d+)$/);
-  assert.deepEqual(windows.slice(1).map(Number), quick ? [15, 6] : [30, 30]);
+  const installedNative = firmware && process.env.OPENLEPUS_LAB_REFERENCE !== "1" &&
+    process.env.OPENLEPUS_INSTALLED_UPGRADE !== "1";
+  const windows = await router.expect(installedNative ? /^trial windows wired=(\d+)$/ : /^trial windows wired=(\d+) wireless=(\d+)$/);
+  assert.deepEqual(windows.slice(1).map(Number), installedNative ? [30] : quick ? [15, 6] : [30, 30]);
   t.diagnostic(windows[0]);
   // IPv4 management does not depend on the station's deliberate bad-password
   // trial. Start both peers now and consume the queued radio events afterward.
@@ -380,10 +388,16 @@ export async function connectLab(t, dir, router, observePage) {
   const lease = await client.expect(/lease=10\.42\.0\.1(?:[0-4]\d|50) mask=255\.255\.255\.0 gateway=10\.42\.0\.1 dns=10\.42\.0\.1$/);
   t.diagnostic(lease[0]);
   await client.expect(/^relay ready$/);
-  const services = router.scope === "shared" ? allServices.filter(s => s !== "WirelessDhcpDns") : allServices;
+  const services = installedNative ? wiredServices : router.scope === "shared" ? allServices.filter(s => s !== "WirelessDhcpDns") : allServices;
   const page = await admin(t, port, {router, observePage, services});
   await upstream.expect(/upstream ready, WAN management denied/);
-  if (direct) {
+  if (firmware && process.env.OPENLEPUS_INSTALLED_UPGRADE === "1") {
+    await router.expect([/station associated/, /station DHCP ready/]);
+  } else if (installedNative && direct) {
+    await router.expect(/persistent data mounted/);
+  } else if (installedNative) {
+    // Installed native virt has no simulated radio.
+  } else if (direct) {
     await router.expect([/persistent data mounted/, /simulated radios ready/, /station associated/, /station DHCP ready/]);
   } else {
     await router.expect(/simulated radios ready/);

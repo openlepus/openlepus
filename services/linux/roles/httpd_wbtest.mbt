@@ -53,6 +53,14 @@ test "board HTTPS uses its own path and the exact controller command" {
     httpd_address(args, owner, get, () => Some(Board)),
     Some("10.42.0.1"),
   )
+  assert_eq(
+    httpd_address(args, owner, get, () => Some(Installed)),
+    Some("10.42.0.1"),
+  )
+  assert_eq(
+    httpd_address(args, ["/sbin/network", "network"], get, () => Some(Installed)),
+    None,
+  )
   assert_eq(httpd_address(args, owner, get, () => Some(Single)), None)
   assert_eq(
     httpd_address(args, ["/sbin/network", "network"], get, () => Some(Board)),
