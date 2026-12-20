@@ -11,7 +11,7 @@ export async function upstreamDhcp(t, path, {echo = false, unicast = false, rebi
   let tail=Buffer.alloc(0);
   const peer={mac:Buffer.from("525400221101","hex")};
   const server=Buffer.from([192,0,2,2]), lease=Buffer.from([192,0,2,40]);
-  const status={acks:0, renewals:0, rebindings:0, echoRequests:0, echoes:0, echoEnabled:echo, dnsQueries:0};
+  const status={acks:0, renewals:0, rebindings:0, echoRequests:0, echoes:0, gatewayRequests:0, gatewayEchoes:0, echoEnabled:echo, dnsQueries:0};
   function checksum(data) {
     let sum=0;
     for(let i=0;i<data.length;i+=2) sum+=(data[i]<<8)|(data[i+1]??0);
@@ -34,8 +34,12 @@ export async function upstreamDhcp(t, path, {echo = false, unicast = false, rebi
         const header=(f[14]&15)*4, size=f.readUInt16BE(16);
         if(header<20 || size<header+8 || 14+size>f.length ||
            (f.readUInt16BE(20)&0x3fff)!==0 || f[14+header]!==8) continue;
-        const diagnostic=f.subarray(14+header+8,14+size).equals(Buffer.from("OpenLepus"));
-        if(diagnostic) status.echoRequests++;
+        const payload=f.subarray(14+header+8,14+size);
+        const gateway=payload.equals(Buffer.from("OpenLepus-Gateway"));
+        const interactive=payload.equals(Buffer.from("OpenLepus"));
+        const diagnostic=gateway || interactive;
+        if(gateway) status.gatewayRequests++;
+        if(interactive) status.echoRequests++;
         if(diagnostic && !status.echoEnabled) continue;
         const frame=Buffer.alloc(4+14+size);
         frame.writeUInt32BE(frame.length-4); f.copy(frame,4,0,14+size);
@@ -44,7 +48,8 @@ export async function upstreamDhcp(t, path, {echo = false, unicast = false, rebi
         ip.copy(ip,16,12,16); server.copy(ip,12); ip[8]=64;
         ip.writeUInt16BE(0,10); ip.writeUInt16BE(checksum(ip.subarray(0,header)),10);
         body[0]=0; body.writeUInt16BE(0,2); body.writeUInt16BE(checksum(body),2);
-        if(diagnostic) status.echoes++;
+        if(gateway) status.gatewayEchoes++;
+        if(interactive) status.echoes++;
         socket.write(frame);
         continue;
       }

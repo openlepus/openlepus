@@ -134,7 +134,7 @@ async fn wait_for_peer_change(
     if requested {
       @fs.remove("/run/peer-action")
     }
-    if requested || uptime() >= renew || ping(gateway) != Reply {
+    if requested || uptime() >= renew || lab_ping(gateway) != Reply {
       lease(lan)
       if @fs.read_text("/run/peer-lease") != current {
         return
@@ -146,6 +146,25 @@ async fn wait_for_peer_change(
       }
       renew = uptime() + 1800
     }
+  }
+}
+
+///|
+/// The disposable client remains an independent reference implementation.
+async fn lab_ping(ip : String) -> @model.Reachability {
+  let result = @process.run(
+    "/bin/busybox",
+    ["ping", "-q", "-c1", "-W1", ip],
+    stdout=Collect,
+    stderr=Collect,
+  )
+  if result.exit_code == 0 {
+    Reply
+  } else if result.exit_code == 1 &&
+    result.stdout_text().contains("1 packets transmitted, 0 packets received") {
+    NoReply
+  } else {
+    Unverified
   }
 }
 

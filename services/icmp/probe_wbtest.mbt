@@ -2,6 +2,16 @@
 extern "C" fn descriptor_flags(fd : Int32, command : Int32) -> Int32 = "fcntl"
 
 ///|
+test "background polling preserves the final interactive deadline window" {
+  assert_eq(poll_delay(100L, 50), 50)
+  assert_eq(poll_delay(50L, 50), 45)
+  assert_eq(poll_delay(6L, 50), 1)
+  assert_eq(poll_delay(5L, 50), 5)
+  assert_eq(poll_delay(20L, 5), 5)
+  assert_eq(poll_delay(3L, 5), 3)
+}
+
+///|
 async test "IPv4 loopback responds when the kernel permits ping sockets" {
   let identifier : FixedArray[Int32] = [0]
   let fd = open_socket(b"127.0.0.1\x00", identifier)
@@ -18,6 +28,7 @@ async test "IPv4 loopback responds when the kernel permits ping sockets" {
   guard fd >= 0 else { fail("unexpected socket error \{fd}") }
   ignore(@linux.close_fd(fd))
   assert_true(probe("127.0.0.1") is Reply(_))
+  assert_true(probe_for_monitor("127.0.0.1") is Reply(_))
 }
 
 ///|
@@ -27,6 +38,7 @@ extern "C" fn fixture_open(path : Bytes, flags : Int32) -> Int32 = "open"
 ///|
 async fn fixture_probe(
   receive : (Int32, FixedArray[Byte], Int32, FixedArray[Int32], Bytes) -> Int32,
+  poll_interval_ms~ : Int32 = 5,
 ) -> ProbeResult {
   probe_using(
     "127.0.0.1",
@@ -36,6 +48,7 @@ async fn fixture_probe(
     },
     (_, _, _) => 0,
     receive,
+    poll_interval_ms~,
   )
 }
 
@@ -63,14 +76,20 @@ async test "socket permission denial is an error and never sends" {
 ///|
 async test "no reply reaches the deadline and closes the socket" {
   let mut fd = -1
+  let mut attempts = 0
   let start = @linux.BootTime.milliseconds()
-  let result = fixture_probe((socket, _, _, _, _) => {
-    fd = socket
-    -11
-  })
+  let result = fixture_probe(
+    (socket, _, _, _, _) => {
+      fd = socket
+      attempts += 1
+      -11
+    },
+    poll_interval_ms=50,
+  )
   let elapsed = @linux.BootTime.milliseconds() - start
   assert_true(result is NoReply)
   assert_true(elapsed >= 2000L && elapsed < 5000L)
+  assert_true(attempts > 1 && attempts <= 42)
   assert_true(fd >= 0)
   assert_eq(descriptor_flags(fd, 1), -1)
 }
@@ -80,10 +99,13 @@ async test "cancellation closes the owned socket" {
   let mut fd = -1
   let cancelled = try {
     @async.with_timeout(20, () => {
-      fixture_probe((socket, _, _, _, _) => {
-        fd = socket
-        -11
-      })
+      fixture_probe(
+        (socket, _, _, _, _) => {
+          fd = socket
+          -11
+        },
+        poll_interval_ms=50,
+      )
       |> ignore
     })
     false

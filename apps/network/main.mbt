@@ -21,26 +21,24 @@ async fn uptime() -> Int32 {
 
 ///|
 async fn ping(ip : String) -> @model.Reachability {
-  let result = @process.run(
-    "/bin/busybox",
-    ["ping", "-q", "-c1", "-W1", ip],
-    stdout=Collect,
-    stderr=Collect,
-  )
-  ping_result(result.exit_code, result.stdout_text())
+  // Gateway status has whole-second timestamps and does not expose RTT.
+  // Reduce idle wakeups without changing the interactive ping interval.
+  ping_with(ip, @icmp.probe_for_monitor)
 }
 
 ///|
-/// BusyBox also returns a failure code when it could not send a packet.
-/// Only a completed transmission can establish a missing reply.
-fn ping_result(code : Int32, output : String) -> @model.Reachability {
-  if code == 0 {
-    Reply
-  } else if code == 1 &&
-    output.contains("1 packets transmitted, 0 packets received") {
-    NoReply
-  } else {
-    Unverified
+/// A failed socket or send cannot establish that a transmitted probe timed out.
+async fn ping_with(
+  ip : String,
+  probe : async (String) -> @icmp.ProbeResult,
+) -> @model.Reachability {
+  let result = probe(ip) catch {
+    err if @async.is_being_cancelled() => raise err
+    _ => return Unverified
+  }
+  match result {
+    Reply(_) => Reply
+    NoReply => NoReply
   }
 }
 
@@ -60,13 +58,15 @@ async fn monitor(gateway : () -> String?) -> Unit {
 ///|
 async fn probe_gateway(gateway : () -> String?) -> Unit {
   guard gateway() is Some(target) else { return }
-  let at = @metrics.uptime_seconds()
-  let result = @async.with_timeout(2000, () => ping(target)) catch {
+  // The ICMP adapter allows two seconds for the reply; leave time for it to
+  // return NoReply rather than cancelling at the same deadline.
+  let result = @async.with_timeout(2500, () => ping(target)) catch {
     err if @async.is_being_cancelled() => raise err
     _ => Unverified
   }
   // The reader checks the target again when assembling active settings.
   if Some(target) == gateway() {
+    let at = @metrics.uptime_seconds()
     @router.publish(Gateway({ target, at, result, }))
   }
 }
