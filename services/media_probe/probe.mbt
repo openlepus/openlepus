@@ -1,0 +1,72 @@
+///|
+extern "C" fn check_descriptor(fd : Int32, size : Int64) -> Int32 = "openlepus_media_probe_check"
+
+///|
+#borrow(buffer)
+extern "C" fn read_at(
+  fd : Int32,
+  buffer : FixedArray[Byte],
+  size : Int32,
+  offset : Int64,
+) -> Int32 = "openlepus_media_probe_read"
+
+///|
+/// Inspect a borrowed read-only descriptor for the supported virt-a64 disk.
+/// The caller owns discovery, authorization and descriptor lifetime. The
+/// interactive flag checks installation receipts and grants no permissions.
+/// Results are observations, never permission to write; concurrent changes
+/// require a fresh check by the operation that would modify the disk.
+pub async fn inspect(
+  fd : Int32,
+  interactive~ : Bool = false,
+  full~ : Bool = false,
+) -> @rescue.Media {
+  let size = @rescue.DIRECT_SECTORS.to_int64() * @rescue.SECTOR_BYTES.to_int64()
+  match check_descriptor(fd, size) {
+    1 => ()
+    0 => return Unsupported
+    _ => return Unreadable
+  }
+  let probe = @rescue.MediaProbe::new(interactive~, full~)
+  let buffer = FixedArray::make(@rescue.BLOCK_BYTES, b'\x00')
+  for ;; {
+    match probe.action() {
+      ReadSector(lba) => {
+        let result = read_at(
+          fd,
+          buffer,
+          @rescue.SECTOR_BYTES,
+          lba.to_int64() * @rescue.SECTOR_BYTES.to_int64(),
+        )
+        probe.sector(
+          lba,
+          if result == 0 {
+            Some(Bytes::from_array(buffer[:@rescue.SECTOR_BYTES]))
+          } else {
+            None
+          },
+        )
+      }
+      ScanBlank => {
+        let mut offset = 0L
+        let mut result : Bool? = Some(true)
+        while offset < size {
+          let count = (size - offset).min(buffer.length().to_int64()).to_int()
+          if read_at(fd, buffer, count, offset) != 0 {
+            result = None
+            break
+          }
+          if buffer[:count].iter().any(byte => byte != 0) {
+            result = Some(false)
+            break
+          }
+          offset += count.to_int64()
+          @async.pause()
+        }
+        probe.blank(result)
+      }
+      Done(result) => return result
+    }
+  }
+  Unreadable
+}

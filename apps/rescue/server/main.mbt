@@ -64,55 +64,26 @@ fn inspect_media(full~ : Bool = false) -> @rescue.Media {
   }
   defer media_close()
   let buf = FixedArray::make(@rescue.SECTOR_BYTES, b'\x00')
-  guard sector(0, buf) == 0 else { return Unreadable }
-  let mbr = Bytes::from_array(buf[:])
-  let zero = Bytes::make(@rescue.SECTOR_BYTES, 0)
-  if interactive() {
-    guard sector(@rescue.RECEIPT_SECTOR, buf) == 0 else { return Unreadable }
-    if Bytes::from_array(buf[:12]) == b"OLRC-install" {
-      guard sector(@rescue.CONFIRMED_SECTOR, buf) == 0 else {
-        return Unreadable
+  let probe = @rescue.MediaProbe::new(interactive=interactive(), full~)
+  for ;; {
+    match probe.action() {
+      ReadSector(lba) => {
+        let data = if sector(lba, buf) == 0 {
+          Some(Bytes::from_array(buf[:]))
+        } else {
+          None
+        }
+        probe.sector(lba, data)
       }
-      if Bytes::from_array(buf[:]) == zero {
-        return Incomplete
-      }
+      ScanBlank => probe.blank(match blank() {
+        1 => Some(true)
+        0 => Some(false)
+        _ => None
+      })
+      Done(result) => return result
     }
   }
-  if mbr == zero {
-    // Known metadata locations only. A negative sample cannot prove vacancy.
-    for
-      lba in [
-        1,
-        @rescue.LAYOUT_SECTOR,
-        @rescue.SLOT_A_SECTOR,
-        @rescue.SLOT_B_SECTOR,
-        @rescue.DIRECT_SECTORS - 1,
-      ] {
-      guard sector(lba, buf) == 0 else { return Unreadable }
-      if Bytes::from_array(buf[:]) != zero {
-        return Unsupported
-      }
-    }
-    if !full {
-      return Unverified
-    }
-    return match blank() {
-      1 => Blank
-      0 => Unsupported
-      _ => Unreadable
-    }
-  }
-  guard sector(@rescue.LAYOUT_SECTOR, buf) == 0 else { return Unreadable }
-  guard @rescue.supported(mbr, Bytes::from_array(buf[:])) else {
-    return Unsupported
-  }
-  for start in [@rescue.SLOT_A_SECTOR, @rescue.SLOT_B_SECTOR] {
-    guard sector(start, buf) == 0 else { return Unreadable }
-    if @rescue.has_header(Bytes::from_array(buf[:])) {
-      return Recognized
-    }
-  }
-  Damaged
+  Unreadable
 }
 
 ///|

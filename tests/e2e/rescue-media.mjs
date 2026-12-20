@@ -10,6 +10,7 @@ export async function disk(path, kind) {
     await image.truncate(kind === "large" ? 2**40 : kind === "small" ? 1048576 : bytes);
     if (kind === "middle") await image.write(Buffer.of(1), 0, 1, bytes / 2);
     if (kind === "tail") await image.write(Buffer.of(1), 0, 1, bytes - 1);
+    if (kind === "incomplete") await image.write("OLRC-install", 512 * 11);
     if (!["old", "damaged", "recognized"].includes(kind)) return;
     const mbr = Buffer.alloc(512);
     for (const [index, [start, count]] of [[2048,32768],[34816,65536],[100352,196608]].entries()) {

@@ -1,0 +1,13 @@
+import {
+  "openlepus/services/media_probe",
+  "openlepus/services/linux",
+  "moonbitlang/core/env",
+}
+
+pkgtype(kind: "executable")
+
+options(
+  "native-stub": [ "fixture.c" ],
+)
+
+supported_targets = "llvm"

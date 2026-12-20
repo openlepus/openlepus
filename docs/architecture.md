@@ -61,6 +61,8 @@ U-Boot can run Web Rescue before Linux. The separate [EFI loader](firmware.md#ef
 
 Use [the same request and timer](testing.md#service-targets) to check both adapters before enabling a protocol in Rescue.
 
+The read-only [media probe](../libs/model/rescue/media_probe.mbt) is a portable toolbox building block. It requests bounded sector reads and, separately, a full blank-media scan; it does not open a disk or authorize a write. The UEFI Rescue adapter executes those requests through firmware block I/O. The [Linux adapter](../services/media_probe/) accepts a borrowed read-only descriptor selected and authorized by its caller, uses positional reads, and yields between full-scan blocks. Its result is an observation that can become stale, not permission to modify media. Linux CLI and Web entry points for this capability are not yet integrated.
+
 ### I/O ownership and cancellation
 
 Use MoonBit Async by default for Linux service I/O. Scope sockets, readers, timers and child waits to the task group that owns the current instance. Serialize writes, confirmation and rollback per resource. A role and subnet identify the intent. An instance distinguishes successive workers even if the executable and arguments repeat. Accept a result only while its instance and configuration revision are current. Cancel and join old tasks before reusing a listener. Treat cancellation separately from a failed health check.

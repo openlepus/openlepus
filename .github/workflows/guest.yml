@@ -581,6 +581,11 @@ jobs:
         run: |
           moon run tools/firmware.mbtx -- rescue --media-test
           PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" node --test tests/e2e/media.test.mjs
+      - name: Compare portable media diagnosis on ARM64 Linux
+        if: matrix.suite == 'media' || matrix.suite == 'all'
+        run: |
+          moon run tools/build.mbtx -- arm64 media-probe
+          PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" node --test --test-concurrency=1 tests/e2e/media-probe.test.mjs
       # This suite already has a Linux client. The separate standalone
       # diagnostics job can still run without building any Linux images.
       - name: Exercise the portable service in standalone Web Rescue
@@ -592,6 +597,7 @@ jobs:
           moon run tools/image.mbtx -- update test-2 --direct --pad-test
           moon run tools/run.mbtx -- probe recovery
           export OPENLEPUS_UBOOT="$OPENLEPUS_BUILD_DIR/recovery.bin" PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
+          OPENLEPUS_RESCUE_DEDICATED=1 node --test --test-concurrency=1 --test-name-pattern='embedded Rescue with (no disk|blank|incomplete)$' tests/e2e/rescue.test.mjs
           OPENLEPUS_BROWSER_INSTALL=1 OPENLEPUS_UPDATE=1 node --test tests/e2e/firmware.test.mjs
       - name: Verify standalone Rescue diagnostics and streaming in Chrome
         if: matrix.suite == 'rescue'

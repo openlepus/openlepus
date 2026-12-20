@@ -19,6 +19,10 @@ const cases = [
   [["blank","blank"], "multiple", "检测到多个磁盘", "Multiple disks detected"],
 ];
 
+if (process.env.OPENLEPUS_RESCUE_DEDICATED === "1") {
+  cases.push([["incomplete"], "incomplete", "发现未完成的安装", "Incomplete installation"]);
+}
+
 for (const [kinds, state, zh = "不支持的磁盘布局", en = "Unsupported disk layout"] of cases) {
   test("embedded Rescue with "+(kinds.join("+") || "no disk"), { timeout: 60000 }, async t => {
     const dir = await mkdtemp("/tmp/openlepus-rescue-");
@@ -27,7 +31,8 @@ for (const [kinds, state, zh = "不支持的磁盘布局", en = "Unsupported dis
       "-nodefaults","-display","none","-serial","stdio","-monitor","none","-no-reboot",
       "-bios",process.env.OPENLEPUS_UBOOT || buildPath("rescue.bin"),"-qmp","unix:"+dir+"/qmp,server=on,wait=off",
       "-netdev","user,id=lan,restrict=on,hostfwd=tcp:127.0.0.1:"+port+"-10.0.2.15:80",
-      "-device","virtio-rng-device","-device","virtio-net-device,netdev=lan"];
+      "-device","virtio-rng-device","-device",
+      "virtio-net-device,netdev=lan" + (process.env.OPENLEPUS_RESCUE_DEDICATED === "1" ? ",mac=52:54:00:00:03:01" : "")];
     for (const [i, kind] of kinds.entries()) {
       const path = dir+"/"+i+".img";
       await disk(path,kind);
@@ -138,7 +143,9 @@ for (const [kinds, state, zh = "不支持的磁盘布局", en = "Unsupported dis
       assert.equal(await page.locator("html").getAttribute("lang"),language);
       assert.equal(await page.locator("h1").textContent(),title);
       assert.equal(await page.locator("h1").getAttribute("data-state"),state);
-      assert.equal(await page.locator("input,form,button").count(),0);
+      const writable = process.env.OPENLEPUS_RESCUE_DEDICATED === "1" && ["blank", "incomplete"].includes(state);
+      if (writable) assert((await page.locator("input,form,button").count()) > 0);
+      else assert.equal(await page.locator("input,form,button").count(),0);
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.images[0].naturalWidth > 0));
       if (process.env.RESCUE_SCREENSHOTS && !kinds.length)
         await page.screenshot({path:buildPath(`rescue-${language}.png`)});
@@ -146,7 +153,8 @@ for (const [kinds, state, zh = "不支持的磁盘布局", en = "Unsupported dis
     assert.deepEqual(external,[]);
     assert.equal((await page.request.post(origin+"/check")).status(),405);
     if (kinds[0] === "large") assert.equal(await verifyMedia(dir+"/qmp",1),initial);
-    assert.equal((await page.request.post(origin+"/install")).status(),405);
+    const writable = process.env.OPENLEPUS_RESCUE_DEDICATED === "1" && ["blank", "incomplete"].includes(state);
+    assert.equal((await page.request.post(origin+"/install")).status(),writable ? 403 : 405);
     assert.equal((await page.request.get(origin+"/missing")).status(),404);
     assert.doesNotMatch(log,/Starting kernel|Linux version|panic|assertion/);
   });

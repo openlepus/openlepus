@@ -408,6 +408,7 @@ enum Mode {
   Device
   Layouts
   Probe
+  MediaProbe
   Ntp
   LepusFSDisk
 }
@@ -599,6 +600,8 @@ fn arm64(
   let setup = sysroot(root) & drivers
   let out = build_dir + "/aarch64"
   let programs = match mode {
+    MediaProbe =>
+      [("init/media_probe_fixture", "media_probe_fixture", "media-probe-init")]
     Probe =>
       return setup +
         test_program(cc, tc, "service-observer", "x3", build_dir, pkg="x3")
@@ -650,6 +653,15 @@ fn arm64(
         ("network/providers", "providers", "providers"),
         ("manager/system", "system", "manager"),
       ]
+  }
+  if mode is MediaProbe {
+    let prepare = task(
+      "Adapt temporary Core for static WebSockets",
+      prepare_core(tc),
+    )
+    let Step(bundle) = sh.stage("Bundle Core") <+
+      "moon -C \{tc.temp}/lib/core bundle --target llvm"
+    return (setup & (prepare + bundle)) + cross(tc, cc, out, programs)
   }
   let (out, extra) : (String, Plan) = if mode is Layouts {
     let dir = out + "/layouts"
@@ -932,7 +944,7 @@ let usage : String =
   #|  qemu bpi-r3                   Install the pinned BPI-R3 emulator release
   #|  kernel [--lepusfs-disk]
   #|  kernel bpi-r3                 Build the BPI-R3 Image and SD device tree
-  #|  arm64 [guest|device|layouts|probe|ntp|lepusfs-disk]
+  #|  arm64 [guest|device|layouts|probe|media-probe|ntp|lepusfs-disk]
   #|  board-check                   Inspect device trees from the kernel sources
 
 ///|
@@ -974,6 +986,7 @@ async fn pipeline(
         ["device"] => Device
         ["layouts"] => Layouts
         ["probe"] => Probe
+        ["media-probe"] => MediaProbe
         ["ntp"] => Ntp
         ["lepusfs-disk"] => LepusFSDisk
         _ => fail(usage)
@@ -1257,12 +1270,13 @@ async test "preview preserves sysroot order and target-specific build steps" {
     (Layouts, ["Compile observer", "Cross compile", "Strip manager"]),
     (LepusFSDisk, ["Compile init", "Strip init"]),
     (Probe, ["Compile x3", "Strip x3"]),
+    (MediaProbe, ["Cross compile", "Strip media-probe-init"]),
   ]
   for (mode, steps) in targets {
     let plan = arm64(mode).preview()
     assert_eq(
       plan.contains("Bundle Core"),
-      mode is (Fixture | Device | Guest | Layouts),
+      mode is (Fixture | Device | Guest | Layouts | MediaProbe),
     )
     assert_eq(
       plan.contains("apps/dashboard"),
