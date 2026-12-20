@@ -149,7 +149,7 @@ for (const [kinds, state, zh = "不支持的磁盘布局", en = "Unsupported dis
       assert.equal(await page.locator("html").getAttribute("lang"),language);
       assert.equal(await page.locator("h1").textContent(),title);
       assert.equal(await page.locator("h1").getAttribute("data-state"),state);
-      const writable = process.env.OPENLEPUS_RESCUE_DEDICATED === "1" && ["blank", "incomplete"].includes(state);
+      const writable = process.env.OPENLEPUS_RESCUE_DEDICATED === "1" && ["blank", "incomplete", "recognized", "damaged"].includes(state);
       if (writable) assert((await page.locator("input,form,button").count()) > 0);
       else assert.equal(await page.locator("input,form,button").count(),0);
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.images[0].naturalWidth > 0));
@@ -161,6 +161,8 @@ for (const [kinds, state, zh = "不支持的磁盘布局", en = "Unsupported dis
     if (kinds[0] === "large") assert.equal(await verifyMedia(dir+"/qmp",1),initial);
     const writable = process.env.OPENLEPUS_RESCUE_DEDICATED === "1" && ["blank", "incomplete"].includes(state);
     assert.equal((await page.request.post(origin+"/install")).status(),writable ? 403 : 405);
+    const repair = process.env.OPENLEPUS_RESCUE_DEDICATED === "1" && ["recognized", "damaged"].includes(state);
+    assert.equal((await page.request.post(origin+"/repair")).status(),repair ? 403 : 405);
     assert.equal((await page.request.get(origin+"/missing")).status(),404);
     assert.doesNotMatch(log,/Starting kernel|Linux version|panic|assertion/);
   });
