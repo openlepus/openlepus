@@ -141,7 +141,7 @@ async function checkPage(t, page, peer, origin, mode, media, progress) {
     assert.equal(first.data, media + " idle");
 
     // Keep the original EventSource open across repeated full page reads
-    // and one renewal per lease. A second early SIGUSR1 can reuse the same
+    // and two renewals per lease. A repeated SIGUSR1 can reuse the same
     // transaction ID and receive only the remaining lifetime as a retry.
     const renewHere = mode !== "static" && index === (media === "missing" ? 0 : 1);
     for (let i = 0; !scan && i < 5; i++) {
@@ -150,6 +150,11 @@ async function checkPage(t, page, peer, origin, mode, media, progress) {
         return response.status === 200 && (await response.text()).includes("</html>");
       });
       const [ok] = await Promise.all([refresh, i === 2 && renewHere ? peer.renew() : null]);
+      if (i === 2 && renewHere) {
+        // Cross a whole second before retrying so the ACK has a shorter TTL.
+        await delay(1200);
+        await peer.renew();
+      }
       assert(ok);
       await delay(400);
     }
