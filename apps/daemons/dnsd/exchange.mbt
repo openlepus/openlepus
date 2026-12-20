@@ -86,6 +86,8 @@ async fn exchange(server : Server, attempt : @dns.Attempt) -> @dns.Step {
 }
 
 ///|
+/// One cancellable task owns the whole question across TCP retries and
+/// resolver failover. Each attempt still owns its socket and deadline.
 async fn Server::forward(
   self : Server,
   query : @dns.Query,
@@ -95,18 +97,23 @@ async fn Server::forward(
   let id = transaction_id().unwrap_or(-1)
   let f = self.forwarder
   let mut step = f.begin(query, tcp, id, now_ms())
-  while step is Send(attempt) {
-    // A TCP retry can already be obsolete when the UDP task yields.
-    defer f.cancel(attempt)
-    guard f.current(attempt) else { return None }
+  if step is Send(_) {
+    // Only an interrupted exchange can leave a live attempt to cancel.
+    defer (if step is Send(active) { f.cancel(active) })
     @async.with_task_group(group => {
-      let task = group.spawn(allow_failure=true, () => exchange(self, attempt))
+      guard !@async.is_being_cancelled() else { return }
+      let task = group.spawn(() => {
+        while step is Send(attempt) && f.current(attempt) {
+          step = exchange(self, attempt) catch {
+            err if @async.is_being_cancelled() => raise err
+            _ => f.unavailable(attempt, now_ms())
+          }
+        }
+      })
       self.pending.push(task)
-      defer self.pending.retain(other => !physical_equal(other, task))
-      step = task.wait() catch {
-        err if @async.is_being_cancelled() => raise err
-        _ => f.unavailable(attempt, now_ms())
-      }
+      group.add_defer(() => {
+        self.pending.retain(other => !physical_equal(other, task))
+      })
     })
   }
   if step is Reply(packet) {

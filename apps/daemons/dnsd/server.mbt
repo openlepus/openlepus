@@ -24,7 +24,7 @@ struct Server {
   local_only : Bool
   forwarder : @dns.Forwarder
   exchanges : @async.Semaphore
-  pending : Array[@async.Task[@dns.Step]]
+  pending : Array[@async.Task[Unit]]
 }
 
 ///|
