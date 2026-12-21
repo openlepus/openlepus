@@ -62,7 +62,12 @@ pub fn[L] protection(
       } else {
         Unrestricted
       }
-    Checking(_, _) | Pending(_) => if same_id { CheckTarget } else { Unrestricted }
+    Checking(_, _) | Pending(_) =>
+      if same_id {
+        CheckTarget
+      } else {
+        Unrestricted
+      }
     Held(_) | Quarantined(_) => Unrestricted
   }
 }
