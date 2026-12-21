@@ -4,6 +4,11 @@ The hardware pilot starts with new boards and fresh media. These experiments exe
 
 ## Choose a boot path
 
+The physical BPI-R3 TF image has a separate
+[system-operation integration contract](tf-system-operations.md). Its
+fixed-payload boot is not an installed A/B disk. The restart/reset and
+signed-update gates below must not be assumed to apply to that board image.
+
 | Path | System disk | Recovery |
 | --- | --- | --- |
 | Direct Linux boot | Temporary settings disk | The [network lab](testing.md) loads the kernel and initramfs directly. |
