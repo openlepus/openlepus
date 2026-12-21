@@ -65,6 +65,7 @@ fn late_completion(accelerate~ : Bool) -> Bool raise {
     ticket.at(0UL) is Some({ kind: Offer, yiaddr: first, .. }) &&
     first == first_ip
   assert_eq(offered, !fresh.current())
+  assert_true(fresh.finish(0UL, Silent) is Done(Some(_)))
   offered
 }
 
@@ -74,13 +75,6 @@ test "a stale check is inert before token reuse" {
 }
 
 ///|
-/// This is a counter boundary, not a measured packet rate.
-test "a reused probe token can consume the next client's check" {
-  assert_true(late_completion(accelerate=true))
-}
-
-///|
-#skip
 test "a completed probe can never complete again, even after wrap" {
   assert_false(late_completion(accelerate=true))
 }
@@ -158,13 +152,6 @@ fn stale_ack(accelerate~ : Bool) -> Bool raise {
 }
 
 ///|
-test "retained ACK and a repeated revision in the same second" {
-  assert_false(stale_ack(accelerate=false))
-  assert_true(stale_ack(accelerate=true))
-}
-
-///|
-#skip
 test "an old ACK cannot authorize the previous owner after revision reuse" {
   assert_false(stale_ack(accelerate=false))
   assert_false(stale_ack(accelerate=true))

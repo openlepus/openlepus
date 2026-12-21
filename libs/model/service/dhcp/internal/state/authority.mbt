@@ -31,8 +31,7 @@ pub(all) enum Protection {
 }
 
 ///|
-/// Preserve the existing treatment of an in-flight check. An identifier
-/// and xid alone can currently withdraw it on a foreign selection.
+/// Apply the same reservation target check before and after a probe succeeds.
 pub fn[L] protection(
   row : Occupancy[L],
   same_id : Bool,
@@ -46,7 +45,7 @@ pub fn[L] protection(
         } else {
           same(policy, Unrestricted)
         }
-      Pending(_) =>
+      Checking(_, _) | Pending(_) =>
         if same_id {
           same(policy, CheckTarget)
         } else {
@@ -63,7 +62,12 @@ pub fn[L] protection(
       } else {
         Unrestricted
       }
-    Pending(_) => if same_id { CheckTarget } else { Unrestricted }
-    Checking(_, _) | Held(_) | Quarantined(_) => Unrestricted
+    Checking(_, _) | Pending(_) =>
+      if same_id {
+        CheckTarget
+      } else {
+        Unrestricted
+      }
+    Held(_) | Quarantined(_) => Unrestricted
   }
 }
