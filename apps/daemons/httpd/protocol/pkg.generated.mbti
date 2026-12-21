@@ -3,12 +3,15 @@ package "openlepus/daemons/httpd/protocol"
 
 import {
   "moonbitlang/core/debug",
+  "moonbitstack/moonhttp/header",
 }
 
 // Values
 pub const CONNECT_MS : Int32 = 3000
 
 pub const HEAD_MS : Int32 = 10000
+
+pub const INSTALL_REPLY_MS : Int32 = 150000
 
 pub const PREFIX : Int32 = 8
 
@@ -17,6 +20,12 @@ pub const RESPONSE_MS : Int32 = 60000
 pub const TUNNEL_IDLE_MS : Int32 = 60000
 
 pub const TUNNEL_WRITE_MS : Int32 = 30000
+
+pub const UPLOAD_MS : Int32 = 130000
+
+pub fn admit_http2(Array[@header.Header], String, (String) -> Bool) -> Result[(Call, Bool), Int32]
+
+pub fn http2_rejection(Int32, Array[@header.Header]) -> Array[@header.Header]
 
 pub fn packet_size(BytesView) -> Int32 raise
 
@@ -35,6 +44,7 @@ pub(all) struct Answer {
 }
 pub fn Answer::decode(Bytes) -> Self raise
 pub fn Answer::encode(Self) -> Bytes
+pub fn Answer::http2_headers(Self) -> Array[@header.Header] raise
 pub fn Answer::new(Int32, Int32, mime? : String, lang? : String, code? : String, params? : String, operation? : String) -> Self
 
 #derive(Eq, @debug.Debug)
@@ -50,6 +60,7 @@ pub(all) struct Call {
 }
 pub fn Call::decode(Bytes) -> Self raise
 pub fn Call::encode(Self) -> Bytes
+pub fn Call::upload(Self) -> Bool
 
 type Exchange
 pub fn Exchange::authorize(Self, String, (String) -> Bool) -> Result[Forward, Bytes]
@@ -72,6 +83,11 @@ pub struct Forward {
   body_ms : Int32?
   reply_ms : Int32
 }
+
+type FrameClock
+pub fn FrameClock::feed(Self, Bytes, Int64) -> Unit raise
+pub fn FrameClock::new(Int64) -> Self
+pub fn FrameClock::remaining(Self, Int64) -> Int32?
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Kind {

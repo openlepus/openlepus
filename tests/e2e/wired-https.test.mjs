@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
+import { negotiate } from "./http2.mjs";
 import test from "node:test";
 import { loopbackPort } from "./loopback.mjs";
 import { admin, boot } from "./router-lab.mjs";
@@ -28,3 +29,14 @@ for (let i = 1; i <= boots; i++) {
     failed = false;
   });
 }
+
+test("negotiate wired HTTPS and isolate HTTP/2 requests", {timeout:60000}, async t => {
+  const dir = await mkdtemp("/tmp/openlepus-http2-");
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const port = await loopbackPort();
+  const router = boot(t, dir, "router", [["wan","11:01"],["lan","12:01"]], port, {
+    wired:{wan:"eth1", lan:"eth0"}, profile:"native",
+  });
+  await router.expect([/^routing ready wan=eth1 lan=eth0$/, /^OpenLepus OS  manager ready$/]);
+  await negotiate(port);
+});

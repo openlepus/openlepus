@@ -1,0 +1,4 @@
+///|
+/// Why3 logical equality keeps the proof independent of runtime Eq instances.
+#proof_import("BuiltIn")
+fn[T] same_state(x : T, y : T) -> Bool = "infix ="

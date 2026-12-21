@@ -1,6 +1,10 @@
 // Generated file, DON'T EDIT IT
 package "openlepus/model/service/http"
 
+import {
+  "moonbitlang/core/debug",
+}
+
 // Values
 pub fn body_error(Int32, install~ : Bool, get~ : Bool) -> Int32?
 
@@ -11,6 +15,22 @@ pub fn websocket_upgrade(get~ : Bool, websocket~ : Bool, connection~ : Bool, ver
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Input {
+  Receiving
+  Ended
+  Refused
+}
+pub fn Input::finish(Self, reject~ : Bool) -> Self
+pub fn Input::transfer(Self, Int32, Int32, Int32, upload~ : Bool) -> Transfer
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Transfer {
+  Abort
+  Wait
+  Send(Int32)
+  Complete
+}
 
 // Type aliases
 

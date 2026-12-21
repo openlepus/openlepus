@@ -1,5 +1,11 @@
 ///|
 /// Budgets apply to an entire stage, including any fragmented reads.
+pub const UPLOAD_MS = 130000
+
+///|
+pub const INSTALL_REPLY_MS = 150000
+
+///|
 pub const HEAD_MS = 10000
 
 ///|
@@ -121,8 +127,7 @@ pub fn Exchange::authorize(
     }
   }
   // Allow the manager's 120 s firmware deadline within the browser's 150 s.
-  let upload = body &&
-    outgoing.target == @model.AdminAction::System(Install).path()
+  let upload = outgoing.upload()
   self.phase = Waiting
   Ok({
     head,
@@ -132,14 +137,14 @@ pub fn Exchange::authorize(
       None
     },
     body_ms: if upload {
-      Some(130000)
+      Some(UPLOAD_MS)
     } else if body {
       Some(10000)
     } else {
       None
     },
     reply_ms: if upload {
-      150000
+      INSTALL_REPLY_MS
     } else {
       RESPONSE_MS
     },
