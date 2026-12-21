@@ -1435,6 +1435,18 @@ test("explicit network probes preserve drafts and distinguish outcomes without r
       await page.emulateMedia({colorScheme});
       assert(await echo.evaluate(button => button.offsetHeight >= 44 &&
         document.documentElement.scrollWidth <= innerWidth));
+      const controls = await page.locator(".network-probe button").evaluateAll(buttons =>
+        buttons.map(button => {
+          const {left,right,top,bottom,width,height} = button.getBoundingClientRect();
+          return {left,right,top,bottom,width,height};
+        }));
+      assert(controls.every(rect => rect.width >= 44 && rect.height >= 44 &&
+        rect.left >= 0 && rect.right <= width), "probe actions retain their touch targets");
+      for (let i = 1; i < controls.length; i++) {
+        const previous = controls[i - 1], current = controls[i];
+        assert(current.left - previous.right >= 8 || current.top - previous.bottom >= 8,
+          "separate adjacent probe actions at " + lang + " " + width + " " + colorScheme);
+      }
     }
     await page.setViewportSize({width:320,height:844});
     await target.fill("example.com");
