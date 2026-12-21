@@ -39,10 +39,10 @@ QEMU with SIGTERM. A timeout or missing marker fails the run.
 
 - P0 reaches the application on the serial console.
 - P1 checks 10,000 array results and balanced allocations using the
-  SDK runtime on the 64 KiB Zephyr system heap. The switch, frame and management buffers
-  retain 10,333 requested bytes across this probe. Peak requested bytes
-  were 11,365. These figures exclude allocator overhead, network buffers
-  and stacks. The linker reported 796 KiB of RAM for the image.
+  SDK runtime on the 64 KiB Zephyr system heap. The switch, DHCP engine and buffers
+  retain 10,641 requested bytes across this probe. Peak requested bytes
+  were 11,673. These figures exclude allocator overhead, network buffers
+  and stacks. The linker reported 828 KiB of RAM for the image.
 - P3 exercises the [MoonBit core](../../libs/model/switching/switch.mbt)
   with five independent virtio-net devices. Each has its own Unix
   socket pair. The host sends 34 baseline frames, compares every expected
@@ -188,3 +188,33 @@ CRC damage and recovery after a later save. The lab UART command F injects
 a partial write on the next save to exercise the error path. These tests
 cover emulated flash only. Board-specific erase behavior, power failure
 and endurance still need hardware validation.
+
+## P7 DHCPv4 on the data ports
+
+The browser test above first runs an [independent DHCP client](../e2e/switch-dhcp.mjs)
+over the five Ethernet socket pairs. It boots a fresh guest before the UI
+checks. No host network configuration or external DHCP provider is needed.
+
+The guest links the [OpenLepus MoonBit DHCP engine](../../libs/model/service/dhcp/ethernet.mbt)
+and uses Zephyr uptime in seconds. The lab server answers untagged traffic
+on enabled ports with PVID 1. Its address is 192.0.2.1/24 and its MAC is
+02:00:00:00:07:01. ARP requests for this address support unicast renewal.
+Replies go back through the ingress port. The sixth management interface
+stays separate. The four-address pool spans 192.0.2.100 through 192.0.2.103
+with a maximum lease of 60 seconds. It advertises no router or DNS service.
+
+The test checks a damaged IPv4 header, DISCOVER/OFFER and REQUEST/ACK,
+ARP, unicast renewal, NAK for an occupied address, pool exhaustion, RELEASE,
+reuse after expiry, a disabled port and a different VLAN. It reads replies
+from the wire without inspecting the lease table.
+
+This single-LAN fixture uses the synchronous engine without conflict probes.
+Leases live in RAM and reset at boot. Use only disposable clients on the
+isolated lab links. P6 flash records still contain only port settings.
+
+To run only the DHCP checks with the same build and Node dependencies,
+use the following command from this directory. It skips Chrome.
+
+```sh
+node ../e2e/switch-web.mjs "$out/zephyr/zephyr.elf" --dhcp-only
+```
