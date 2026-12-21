@@ -157,7 +157,9 @@ test("settings storage faults preserve confirmed records and live diagnosis", as
   assert(await en.locator("#wifi-apply").isDisabled());
   await localizedError(page, "config", failed.settings, 503,
     "storage_unavailable", "zh-CN", "设置存储暂不可用，请稍后重试。");
-  const syncing = await sustainedControl(t, en);
+  // On reload the pending trial opens its editor and replaces the initial
+  // selection. Measure the entire interval on that second, watched stream.
+  const syncing = await sustainedControl(t, en, {history:true});
   assert.equal(syncing.deadline, pending.deadline);
   assert.equal(syncing.storage.wired, "sync_pending");
   await client.expect(translated);
@@ -498,8 +500,8 @@ async function originOutage(t, page, en, upstream, client) {
 
 // Idle, slow association and blocked persistence must all preserve controller
 // progress beyond the stale threshold, measured on the device clock.
-async function sustainedControl(t, page, apply) {
-  const {feed, data} = await subscriptionOnReload(page);
+async function sustainedControl(t, page, {apply, history} = {}) {
+  const {feed, data} = await subscriptionOnReload(page, {history});
   const before = data["network.status"];
   assert.equal(before.controller, "Current");
   const syncing = before.storage?.wired === "sync_pending";
@@ -756,7 +758,7 @@ async function settings(t, page, router, client, en) {
   assert(await en.locator("#confirm").isDisabled());
   // Changing locale reconnects to the same expired trial. Neither view
   // may replay a write or derive a fresh deadline from the new document.
-  const switched = await subscriptionOnReload(en, () => en.locator("#language").click());
+  const switched = await subscriptionOnReload(en, {navigate:() => en.locator("#language").click()});
   const expired = switched.data["network.status"];
   assert.equal(expired.deadline, trial.deadline);
   assert.equal(expired.trial_id, trial.trial_id);
@@ -914,7 +916,7 @@ async function wireless(t, page, en) {
   const secret = randomBytes(16).toString("hex");
   await page.locator("#wifi-ssid").fill("客厅-Lab");
   await password.fill(secret);
-  await sustainedControl(t, en, () => apply.click());
+  await sustainedControl(t, en, {apply:() => apply.click()});
   await page.locator("#wifi-name").filter({hasText:"客厅-Lab"}).waitFor();
   await clients.filter({hasText:"已关联"}).waitFor();
   assert.equal(await password.inputValue(), "");

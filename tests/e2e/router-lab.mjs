@@ -539,7 +539,7 @@ export async function secondAdmin(page, identity = adminIdentity) {
   return other;
 }
 
-export async function subscriptionOnReload(page, navigate = () => page.reload()) {
+export async function subscriptionOnReload(page, {navigate = () => page.reload(), history = false} = {}) {
   // The old document can reconnect between the reload request and the
   // navigation commit. Its feed might close before receiving a snapshot.
   let committed = false;
@@ -547,7 +547,9 @@ export async function subscriptionOnReload(page, navigate = () => page.reload())
     if (frame === page.mainFrame()) committed = true;
   };
   page.on("framenavigated", navigated);
-  const next = page.waitForEvent("observation", {predicate: () => committed}).then(async feed => {
+  const next = page.waitForEvent("observation", {
+    predicate: feed => committed && (!history || feed.history),
+  }).then(async feed => {
     const {payload} = await feed.waitForFrame({
       predicate: ({payload}) => JSON.parse(payload).type === "snapshot",
     });

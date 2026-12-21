@@ -45,12 +45,13 @@ export async function observeDashboard(page) {
     current = undefined;
   };
   page.on("close", close);
-  await page.exposeBinding("dashboardObservation", ({frame}, id, payload) => {
+  await page.exposeBinding("dashboardObservation", ({frame}, id, payload, history) => {
     if (frame !== page.mainFrame()) return;
     if (payload === null) {
       close();
       current = new Observation();
       current.id = id;
+      current.history = history;
       page.emit("observation", current);
     } else if (current?.id === id) {
       if (payload === "") close();
@@ -67,7 +68,7 @@ export async function observeDashboard(page) {
           const publish = payload => window.dashboardObservation(key, payload);
           const leaving = () => publish("");
           window.addEventListener("pagehide", leaving, {once:true});
-          publish(null);
+          window.dashboardObservation(key, null, Object.hasOwn(JSON.parse(body), "watch"));
           let pending = "";
           return observe(path, id, body, (generation, text) => {
             // A snapshot can open the trial editor synchronously. Record the

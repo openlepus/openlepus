@@ -43,4 +43,15 @@ test("a reconnect during reload cannot supply the next document's snapshot", {ti
   assert.equal(result.feed, current);
   assert.deepEqual(result.data, {id:3});
   assert.equal(page.listenerCount("framenavigated"), 0);
+
+  const editor = {...feed(4), history:true};
+  const watching = await subscriptionOnReload(page, {history:true, navigate:async () => {
+    page.emit("observation", {...feed(2), history:true});
+    page.emit("framenavigated", main);
+    page.emit("observation", current);
+    page.emit("observation", editor);
+  }});
+  assert.equal(watching.feed, editor);
+  assert.deepEqual(watching.data, {id:4});
+  assert.equal(page.listenerCount("framenavigated"), 0);
 });
