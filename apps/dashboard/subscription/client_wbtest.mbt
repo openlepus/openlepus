@@ -20,64 +20,34 @@ let delta : @model.Values = {
 fn connected(events : Array[Effect]) -> Client {
   let client = Client::new(event => events.push(event))
   client.subscribe([Hostname, Uptime, Memory])
-  client.opened(client.session)
   events.clear()
   client
 }
 
 ///|
-test "one session subscribes to a set and closes after the final cancellation" {
+test "topics are deduplicated and the final cancellation stops the feed" {
   let events = []
-  let client = Client::new(event => events.push(event))
+  let client = Client::new(e => events.push(e))
   client.subscribe([Hostname, Hostname])
-  client.subscribe([Hostname, Uptime])
-  assert_true(events is [SetTimer(_, 5000), Open(1)])
-  events.clear()
-  client.opened(1)
-  guard events is [SetTimer(_, 5000), Send(cmd)] else {
-    fail("missing subscription")
+  client.subscribe([Hostname])
+  guard events is [SetTimer(_, 5000), Observe(1, body)] else {
+    fail("duplicate request")
   }
-  assert_true(@model.decode_command(cmd) == Subscribe([Hostname, Uptime]))
+  assert_eq(@model.Selection::decode(body).topics, [Hostname])
   events.clear()
   client.subscribe([Uptime])
+  guard events is [Close, Reselecting, SetTimer(_, 5000), Observe(2, next)] else {
+    fail("missing replacement")
+  }
+  assert_eq(@model.Selection::decode(next).topics, [Hostname, Uptime])
+  let timer = client.timer
+  events.clear()
   client.unsubscribe([Memory])
-  assert_true(events.is_empty())
-  client.subscribe([Memory])
-  client.unsubscribe([Memory, Hostname, Hostname])
-  guard events
-    is [SetTimer(_, 5000), Send(add), SetTimer(_, 5000), Send(remove)] else {
-    fail("expected subscription changes")
-  }
-  assert_true(@model.decode_command(add) == Subscribe([Memory]))
-  assert_true(@model.decode_command(remove) == Unsubscribe([Hostname, Memory]))
-  client.message(1, @model.Frame::Snapshot(1UL, delta).encode())
-  assert_true(client.sample == Some(delta))
-  events.clear()
-  let token = client.timer
-  client.unsubscribe([Uptime])
-  client.timeout(token)
-  client.disconnected(1)
-  assert_true(events is [Send(_), SetTimer(_, 0), Close])
-}
-
-///|
-test "refresh uses the current session and coalesces until a full snapshot" {
-  let events = []
-  let client = connected(events)
-  client.message(1, @model.Frame::Snapshot(1UL, initial).encode())
-  events.clear()
-  client.refresh()
-  client.refresh()
-  guard events is [SetTimer(_, 5000), Send(cmd)] else {
-    fail("expected a single request")
-  }
-  assert_true(@model.decode_command(cmd) is Refresh)
-  client.message(1, @model.Frame::Update(2UL, delta).encode())
-  assert_true(client.sample == Some({ ..initial, uptime_seconds: Some(42UL), }))
-  assert_true(client.is_refreshing())
-  client.message(1, @model.Frame::Snapshot(3UL, initial).encode())
-  assert_false(client.is_refreshing())
-  assert_true(client.sample == Some(initial))
+  client.unsubscribe([Hostname, Uptime])
+  client.ended(2, false)
+  client.timeout(timer)
+  assert_true(events is [SetTimer(_, 0), Close])
+  assert_true(client.phase is Idle)
 }
 
 ///|
@@ -85,13 +55,12 @@ test "history cannot revive readings, move a deadline or satisfy a refresh" {
   let events = []
   let client = connected(events)
   client.message(1, @model.Frame::Snapshot(1UL, initial).encode())
+  client.watch_history(true)
+  client.watch_history(true)
+  assert_eq(client.session, 2)
   client.refresh()
   let timer = client.timer
   events.clear()
-  client.watch_history(true)
-  client.watch_history(true)
-  guard events is [Send(command)] else { fail("expected one watch") }
-  assert_eq(@model.decode_command(command), WatchHistory(1UL))
   let journal : @model.Journal = {
     manager: None,
     network: Some({
@@ -106,16 +75,16 @@ test "history cannot revive readings, move a deadline or satisfy a refresh" {
     }),
   }
   let history = @model.Frame::History(1UL, Some(journal)).encode()
-  client.message(1, history)
-  assert_true(events is [Send(_), History(Some(_))])
+  client.message(3, history)
+  assert_true(events is [History(Some(_))])
   assert_true(client.is_refreshing())
   assert_eq(client.timer, timer)
-  assert_eq(client.sample, Some(initial))
-  assert_eq(client.revision, 1UL)
-  client.message(1, @model.Frame::Unavailable.encode())
+  assert_eq(client.sample, None)
+  assert_eq(client.revision, 0UL)
+  client.message(3, @model.Frame::Unavailable.encode())
   events.clear()
   let deadline = client.timer
-  client.message(1, history)
+  client.message(3, history)
   assert_true(events is [History(Some(_))])
   assert_eq(client.sample, None)
   assert_eq(client.timer, deadline)
@@ -126,132 +95,75 @@ test "history cannot revive readings, move a deadline or satisfy a refresh" {
 }
 
 ///|
-test "progress during an outage cannot establish a delta baseline or renew a refresh" {
-  let events = []
-  let client = Client::new(event => events.push(event))
-  client.subscribe([Uptime, Maintenance])
-  client.opened(1)
+test "only the current maintenance selection receives outage progress without renewing freshness" {
+  let effects = []
+  let client = Client::new(e => effects.push(e))
   client.watch_history(true)
-  let sample = { ..delta, maintenance: Some(Idle), }
-  client.message(1, @model.Frame::Snapshot(1UL, sample).encode())
-  let progress = @model.Frame::Progress(1UL, Writing(percent=45)).encode()
-  events.clear()
-  client.message(1, progress)
-  assert_true(events.is_empty())
-  client.message(1, @model.Frame::Unavailable.encode())
-  client.refresh()
-  events.clear()
-  let timer = client.timer
-  client.message(1, progress)
-  assert_true(events is [Progress(Writing(percent~))] && percent == 45)
-  assert_true(client.is_refreshing())
-  assert_eq(client.sample, None)
-  assert_eq(client.revision, 1UL)
-  assert_eq(client.timer, timer)
-  client.message(1, @model.Frame::Update(2UL, delta).encode())
-  assert_true(
-    events is [.., Close, Changed(None), History(None), SetTimer(_, 500)],
-  )
-}
-
-///|
-test "only the current watch, session and maintenance topic accept progress" {
-  let events = []
-  let client = Client::new(event => events.push(event))
   client.subscribe([Uptime])
-  client.opened(1)
-  client.watch_history(true)
   let first = @model.Frame::Progress(1UL, Verifying).encode()
   let second = @model.Frame::Progress(2UL, Verifying).encode()
   client.message(1, @model.Frame::Unavailable.encode())
-  events.clear()
+  effects.clear()
   client.message(1, first)
-  assert_true(events.is_empty())
+  assert_true(effects.is_empty())
   client.subscribe([Maintenance])
-  client.message(1, @model.Frame::Unavailable.encode())
-  client.subscribe([Memory])
   client.watch_history(false)
-  events.clear()
-  client.message(1, first)
   client.watch_history(true)
-  client.message(1, first)
-  client.message(1, second)
-  assert_true(events is [Send(_), Progress(Verifying)])
-  client.disconnected(1)
-  client.timeout(client.timer)
-  client.opened(2)
-  events.clear()
-  client.message(2, second)
-  assert_true(events.is_empty())
-  client.message(2, @model.Frame::Unavailable.encode())
-  events.clear()
-  client.message(1, second)
-  client.message(2, second)
-  assert_true(events is [Progress(Verifying)])
+  let id = client.session
+  effects.clear()
+  client.message(id, second)
+  assert_true(effects.is_empty())
+  client.message(id, @model.Frame::Unavailable.encode())
+  let timer = client.timer
+  effects.clear()
+  client.message(id - 1, second)
+  client.message(id, first)
+  client.message(id, second)
+  assert_true(effects is [Progress(Verifying)])
+  assert_eq(client.timer, timer)
+  assert_eq(client.sample, None)
+  client.message(id, @model.Frame::Update(1UL, delta).encode())
+  assert_true(client.phase is Retrying)
 }
 
 ///|
-test "closing and reopening a history view rejects old windows across reconnects" {
+test "closing and reopening history fences prior replies across reconnects" {
   let events = []
   let client = connected(events)
   client.watch_history(true)
-  events.clear()
   client.watch_history(false)
-  client.message(1, @model.Frame::History(1UL, None).encode())
   client.watch_history(true)
-  client.message(1, @model.Frame::History(1UL, None).encode())
-  guard events is [Send(cancel), Send(watch)] else { fail("unexpected change") }
-  assert_eq(@model.decode_command(cancel), UnwatchHistory)
-  assert_eq(@model.decode_command(watch), WatchHistory(2UL))
-  client.disconnected(1)
+  client.ended(4, false)
   client.timeout(client.timer)
+  guard events is [.., Observe(5, body)] else { fail("missing retry") }
+  assert_eq(@model.Selection::decode(body).watch, Some(2UL))
   events.clear()
-  client.opened(2)
-  guard events is [SetTimer(_, _), Send(state), Send(restored)] else {
-    fail("missing selection on reconnect")
-  }
-  assert_eq(@model.decode_command(state), Subscribe([Hostname, Uptime, Memory]))
-  assert_eq(restored, watch)
-  events.clear()
-  let frame = @model.Frame::History(2UL, None).encode()
-  client.message(1, frame)
+  client.message(4, @model.Frame::History(2UL, None).encode())
+  client.message(5, @model.Frame::History(1UL, None).encode())
   assert_true(events.is_empty())
-  client.message(2, frame)
-  client.message(2, @model.Frame::Snapshot(1UL, initial).encode())
-  assert_true(events is [History(None), SetTimer(_, _), Changed(Some(_))])
+  client.message(5, @model.Frame::History(2UL, None).encode())
+  client.message(5, @model.Frame::Snapshot(1UL, initial).encode())
+  assert_true(events is [History(None), SetTimer(_, 5000), Changed(Some(_))])
 }
 
 ///|
-test "only the current session's rejected watch disables history for this page" {
+test "only a rejected selection with a pending history request suspends history" {
   let events = []
   let client = connected(events)
   client.watch_history(true)
-  client.message(1, @model.Frame::History(1UL, None).encode())
-  // An unavailable window still proves this session accepts the command.
-  client.disconnected(1, invalid_command=true)
+  client.message(2, @model.Frame::History(1UL, None).encode())
+  client.ended(2, true)
+  assert_false(client.history_disabled)
   client.timeout(client.timer)
-  events.clear()
-  client.opened(2)
-  client.disconnected(1, invalid_command=true)
-  guard events is [SetTimer(_, _), Send(_), Send(watch)] else {
-    fail("a stale close or an acknowledged watch suppressed the next watch")
-  }
-  assert_eq(@model.decode_command(watch), WatchHistory(1UL))
-  client.message(2, @model.Frame::Snapshot(1UL, initial).encode())
-  events.clear()
-  client.disconnected(2, invalid_command=true)
-  assert_true(events is [Close, Changed(None), History(None), SetTimer(_, 500)])
+  client.ended(3, true)
+  assert_true(client.history_disabled)
   client.timeout(client.timer)
-  events.clear()
-  client.opened(3)
-  client.watch_history(false)
   client.watch_history(true)
-  client.message(3, @model.Frame::History(1UL, None).encode())
-  guard events is [SetTimer(_, _), Send(cmd)] else {
-    fail("a rejected history watch must not disrupt readings again")
+  guard events is [.., Observe(4, body)] else {
+    fail("missing state-only retry")
   }
-  assert_eq(@model.decode_command(cmd), Subscribe([Hostname, Uptime, Memory]))
-  client.message(3, @model.Frame::Snapshot(1UL, initial).encode())
+  assert_eq(@model.Selection::decode(body).watch, None)
+  client.message(4, @model.Frame::Snapshot(1UL, initial).encode())
   assert_eq(client.sample, Some(initial))
 }
 
@@ -303,11 +215,10 @@ test "heartbeat postpones the silence deadline and reconnection restores subscri
   assert_true(events is [.., Close, Changed(None), SetTimer(_, 500)])
   client.unsubscribe([Memory])
   client.timeout(client.timer)
-  client.opened(2)
-  guard events is [.., Open(2), SetTimer(_, 5000), Send(cmd)] else {
+  guard events is [.., SetTimer(_, 5000), Observe(2, cmd)] else {
     fail("missing reconnect")
   }
-  assert_true(@model.decode_command(cmd) == Subscribe([Hostname, Uptime]))
+  assert_eq(@model.Selection::decode(cmd).topics, [Hostname, Uptime])
   events.clear()
   client.disconnected(1)
   client.message(1, @model.Frame::Snapshot(2UL, initial).encode())
@@ -349,8 +260,9 @@ test "heartbeats cannot replace an initial or requested snapshot" {
   next.message(1, @model.Frame::Snapshot(1UL, initial).encode())
   next.refresh()
   let deadline = next.timer
-  next.message(1, @model.Frame::Heartbeat.encode())
+  next.message(2, @model.Frame::Heartbeat.encode())
   next.message(1, @model.Frame::Update(2UL, delta).encode())
+  assert_eq(next.timer, deadline)
   next.timeout(deadline)
   assert_true(events is [.., Close, Changed(None), SetTimer(_, 500)])
 }
@@ -362,19 +274,19 @@ test "an unavailable response ends a refresh and only a new snapshot restores it
   client.message(1, @model.Frame::Snapshot(1UL, initial).encode())
   client.refresh()
   let old = client.timer
-  client.message(1, @model.Frame::Unavailable.encode())
+  client.message(2, @model.Frame::Unavailable.encode())
   client.timeout(old)
   assert_false(client.is_refreshing())
   let deadline = client.timer
-  client.message(1, @model.Frame::Heartbeat.encode())
+  client.message(2, @model.Frame::Heartbeat.encode())
   assert_eq(client.timer, deadline)
-  client.message(1, @model.Frame::Snapshot(2UL, initial).encode())
+  client.message(2, @model.Frame::Snapshot(1UL, initial).encode())
   client.timeout(deadline)
   assert_true(client.sample == Some(initial))
 }
 
 ///|
-test "switch topics across old in-flight frames without rendering or reconnecting" {
+test "switch topics across old in-flight frames without rendering the old selection" {
   let events = []
   let client = connected(events)
   client.message(1, @model.Frame::Snapshot(1UL, initial).encode())
@@ -386,14 +298,14 @@ test "switch topics across old in-flight frames without rendering or reconnectin
   client.message(1, @model.Frame::Heartbeat.encode())
   assert_true(events.is_empty())
   let pair = { ..initial, memory: None, }
-  client.message(1, @model.Frame::Snapshot(4UL, pair).encode())
+  client.message(2, @model.Frame::Snapshot(1UL, pair).encode())
   client.timeout(deadline)
   assert_true(client.sample == Some(pair))
   client.subscribe([Memory])
   client.message(1, @model.Frame::Update(5UL, delta).encode())
-  client.message(1, @model.Frame::Snapshot(6UL, initial).encode())
+  client.message(3, @model.Frame::Snapshot(1UL, initial).encode())
   assert_true(client.sample == Some(initial))
-  client.message(1, @model.Frame::Snapshot(7UL, pair).encode())
+  client.message(3, @model.Frame::Snapshot(2UL, pair).encode())
   assert_true(events is [.., Close, Changed(None), SetTimer(_, 500)])
 }
 
@@ -416,7 +328,6 @@ test "a maintenance event merges independently of the device clock" {
   let events = []
   let client = Client::new(event => events.push(event))
   client.subscribe([Uptime, Maintenance])
-  client.opened(1)
   let base = { ..delta, maintenance: Some(Idle), }
   client.message(1, @model.Frame::Snapshot(1UL, base).encode())
   let progress = {
@@ -442,7 +353,6 @@ test "a maintenance-only subscription rejects unsolicited host readings" {
   let events = []
   let client = Client::new(event => events.push(event))
   client.subscribe([Maintenance])
-  client.opened(1)
   let stage = { ..delta, uptime_seconds: None, maintenance: Some(Verifying), }
   client.message(1, @model.Frame::Snapshot(1UL, stage).encode())
   assert_true(client.sample == Some(stage))
@@ -453,7 +363,7 @@ test "a maintenance-only subscription rejects unsolicited host readings" {
 ///|
 test "event batches replace the delta baseline without extending freshness" {
   let events = []
-  let client = Client::new(e => events.push(e), events=true)
+  let client = Client::new(e => events.push(e))
   client.subscribe([Hostname, Uptime, Memory])
   guard events is [SetTimer(_, 5000), Observe(1, body)] else {
     fail("expected selection")
@@ -486,7 +396,7 @@ test "event batches replace the delta baseline without extending freshness" {
 ///|
 test "a new selection revokes control before accepting data or history" {
   let events = []
-  let client = Client::new(e => events.push(e), events=true)
+  let client = Client::new(e => events.push(e))
   client.subscribe([Hostname, Uptime, Memory])
   let frame = "data: " + @model.Frame::Snapshot(1UL, initial).encode() + "\n\n"
   client.chunk(1, frame)
@@ -512,7 +422,7 @@ test "a new selection revokes control before accepting data or history" {
 
 ///|
 test "a new batch must begin with a snapshot and never resume an old revision" {
-  let client = Client::new(_ => (), events=true)
+  let client = Client::new(_ => ())
   client.subscribe([Hostname, Uptime, Memory])
   let frame = "data: " + @model.Frame::Snapshot(1UL, initial).encode() + "\n\n"
   client.chunk(1, frame + "event: batch-end\ndata: next\n\n")
@@ -524,7 +434,7 @@ test "a new batch must begin with a snapshot and never resume an old revision" {
 
 ///|
 test "refresh coalesces until the next event snapshot" {
-  let client = Client::new(_ => (), events=true)
+  let client = Client::new(_ => ())
   client.subscribe([Hostname, Uptime, Memory])
   let frame = "data: " + @model.Frame::Snapshot(1UL, initial).encode() + "\n\n"
   client.chunk(1, frame)

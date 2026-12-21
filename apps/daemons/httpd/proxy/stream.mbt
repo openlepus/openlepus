@@ -147,7 +147,7 @@ async fn Slot::forward(
 ///|
 async fn Slot::events(self : Slot, peer : Manager) -> Unit {
   while true {
-    let payload = @async.with_timeout(@protocol.TUNNEL_IDLE_MS, () => {
+    let payload = @async.with_timeout(@protocol.STREAM_IDLE_MS, () => {
       let n = @protocol.event_size((peer.read)(4))
       (peer.read)(n)
     })

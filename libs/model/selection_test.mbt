@@ -26,7 +26,13 @@ test "allow only a complete topic selection and one optional positive history ID
         #|{"topics":["network.status"],"topics":["system.hostname"]}
       ),
       (
-        #|{"topics":["unknown"]}
+        #|{"topics":["system.uptime","unknown"]}
+      ),
+      (
+        #|{"topics":[42]}
+      ),
+      (
+        #|{"topics":"system.memory"}
       ),
     ] {
     try @model.Selection::decode(text) catch {

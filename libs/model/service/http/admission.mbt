@@ -25,18 +25,3 @@ pub fn body_error(
     None
   }
 }
-
-///|
-/// Require a GET with a WebSocket upgrade and version 13.
-pub fn websocket_upgrade(
-  get~ : Bool,
-  websocket~ : Bool,
-  connection~ : Bool,
-  version13~ : Bool,
-) -> Bool where {
-  proof_ensure: result => {
-    result == (get && websocket && connection && version13)
-  },
-} {
-  get && websocket && connection && version13
-}

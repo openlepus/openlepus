@@ -27,7 +27,6 @@ async function post(path, type, body, done, ticket, linked) {
   if (linked(ticket, operation)) done(accepted, message);
 }
 
-let socket;
 let observation;
 const timers = new Map();
 const browser = {
@@ -154,9 +153,6 @@ const browser = {
     clearTimeout(timers.get(name));
     if (ms > 0) timers.set(name, setTimeout(callback, ms, token));
   },
-  events() {
-    return location.hash !== "#socket";
-  },
   async observe(path, id, body, chunk, ended) {
     const controller = new AbortController();
     observation = controller;
@@ -190,27 +186,10 @@ const browser = {
       }
     }
   },
-  open(path, id, opened, received, closed) {
-    try {
-      socket = new WebSocket(path);
-    } catch {
-      queueMicrotask(() => closed(id, false));
-      return;
-    }
-    socket.onopen = () => opened(id);
-    socket.onmessage = ({ data }) => received(id, typeof data === "string" ? data : "");
-    socket.onclose = ({ code, reason }) =>
-      closed(id, code === 1008 && reason === "Invalid dashboard command");
-  },
-  send(message) {
-    if (socket?.readyState === WebSocket.OPEN) socket.send(message);
-  },
   close() {
     clearTimeout(timers.get("batch"));
     observation?.abort();
     observation = undefined;
-    socket?.close();
-    socket = undefined;
   }
 };
 

@@ -41,8 +41,7 @@ async fn Stream::receive(self : Stream, remaining : Int32) -> Int32 {
 }
 
 ///|
-/// Read until plaintext or an authenticated close. The HTTP and WebSocket
-/// handlers own their different idle deadlines.
+/// Read until plaintext or an authenticated close. The HTTP adapter sets idle deadlines.
 pub async fn Stream::read(self : Stream) -> Bytes? {
   let mut remaining = CONTROL_LIMIT
   for ;; {

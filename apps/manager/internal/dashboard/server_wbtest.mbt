@@ -204,21 +204,3 @@ test "network confirmations retain the browser's activation identity" {
     assert_false(legacy.matches(Some("active"), 100))
   }
 }
-
-///|
-test "unsupported binary messages need the mask even across a split length" {
-  for
-    header in [
-      b"\x02\x81mask", b"\x82\xfe\x10\x01mask", b"\x82\xff\x00\x00\x00\x00\x00\x01\x00\x00mask",
-    ] {
-    for i in 2..<=header.length() {
-      assert_eq(binary_header_size(header[:i]), Some(header.length()))
-    }
-  }
-  for
-    invalid in [
-      b"\x81\x80mask", b"\x82\x00", b"\xc2\x80mask", b"\x82\xfe\x00\x01mask", b"\x82\xff\xff\x00\x00\x00\x00\x01\x00\x00mask",
-    ] {
-    assert_eq(binary_header_size(invalid), None)
-  }
-}

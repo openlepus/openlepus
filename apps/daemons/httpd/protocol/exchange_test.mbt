@@ -68,7 +68,7 @@ test "upload only until a manager response, even with late client bytes" {
   assert_true(session.reply(rejection[:3].to_owned()) is None)
   assert_true(session.upload(Some(b"de")) is Write(b"de"))
   assert_true(
-    session.reply(rejection[3:].to_owned()) is Some(Response(_, status=409)),
+    session.reply(rejection[3:].to_owned()) is Some({ status: 409, .. }),
   )
   assert_true(session.upload(Some(b"late")) is End(b""))
   assert_eq(session.failed(RequestTimeout), None)
@@ -91,7 +91,7 @@ test "a completed request stops before pipelined bytes and replies are length bo
   assert_true(session.upload(Some(b"abc" + home)) is Write(b"abc"))
   assert_true(session.upload(None) is End(b""))
   let head = @protocol.Answer::new(200, 3).encode()
-  guard session.reply(head + b"ye") is Some(Response(wire, status=200)) else {
+  guard session.reply(head + b"ye") is Some({ wire, status: 200, }) else {
     fail("missing response")
   }
   assert_true(wire.has_suffix(b"2\r\nye\r\n"))
@@ -127,30 +127,6 @@ test "explicit failure events retire the exchange and select one error response"
 }
 
 ///|
-test "switching hands off exactly the bytes following each HTTP head" {
-  let (session, _) = admitted(
-    b"GET /api/v1/ws HTTP/1.1\r\nHost: r\r\nAuthorization: Basic fixture\r\n" +
-    b"Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: fixture\r\n" +
-    b"Sec-WebSocket-Version: 13\r\n\r\nfirst",
-  )
-  let response = @protocol.Answer::new(101, 0).encode() + b"second"
-  guard session.reply(response) is Some(Upgrade(head, to_manager~, to_client~)) else {
-    fail("missing handoff")
-  }
-  let (reply, _) = @http1.response(head)
-  assert_eq(reply.status, 101)
-  assert_eq(to_manager, b"first")
-  assert_eq(to_client, b"second")
-  assert_eq(session.failed(GatewayError), None)
-  let (ordinary, _) = admitted(home)
-  try ordinary.reply(response) catch {
-    _ => assert_true(ordinary.failed(GatewayError) is Some(_))
-  } noraise {
-    _ => fail("switched without a client upgrade")
-  }
-}
-
-///|
 test "refuse truncated, oversized, unknown version and wrong direction messages" {
   let (_, plan) = admitted(home)
   for n in 0..<plan.head.length() {
@@ -162,6 +138,7 @@ test "refuse truncated, oversized, unknown version and wrong direction messages"
   }
   for
     bytes in [
+      b"OL\x01\x03" + plan.head[4:].to_owned(),
       b"OL\x02" + plan.head[3:].to_owned(),
       b"OL\x01\x01\x7f\xff\xff\xff",
       b"OL\x01\x01\xff\xff\xff\xff",
@@ -183,7 +160,7 @@ test "every two-piece split of a reply retains the operation and length" {
     let (session, _) = admitted(home)
     assert_eq(session.reply(answer[:n].to_owned()) is None, true)
     guard session.reply(answer[n:].to_owned() + b"done")
-      is Some(Response(wire, status=202)) else {
+      is Some({ wire, status: 202, }) else {
       fail("missing result")
     }
     let (reply, used) = @http1.response(wire)
@@ -201,7 +178,7 @@ test "reject malformed response fields before sending the first external byte" {
       @protocol.Answer::new(200, 1, params="\u{007f}"),
       @protocol.Answer::new(204, 1),
       @protocol.Answer::new(304, 1),
-      @protocol.Answer::new(101, 0, lang="en"),
+      @protocol.Answer::new(101, 0),
       @protocol.Answer::new(101, 1),
     ] {
     let (session, _) = admitted(home)
@@ -221,7 +198,7 @@ test "reject malformed response fields before sending the first external byte" {
 test "a partial local response never appends an HTTP error or a final chunk" {
   let (session, _) = admitted(home)
   let first = @protocol.Answer::new(200, 3).encode() + b"a"
-  guard session.reply(first) is Some(Response(wire, status=200)) else {
+  guard session.reply(first) is Some({ wire, status: 200, }) else {
     fail("missing header")
   }
   let (response, _) = @http1.response(wire)

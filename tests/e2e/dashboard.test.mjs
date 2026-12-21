@@ -58,7 +58,6 @@ test("Linux dashboard subscribes, survives outages and reloads offline", { timeo
     uptime: document.querySelector("#uptime").dataset.seconds,
   }));
 
-  const endpoint = url.replace("http:", "ws:") + "api/v1/ws";
   let external = false;
   let pageError = false;
   let navigations = 0;
@@ -78,54 +77,62 @@ test("Linux dashboard subscribes, survives outages and reloads offline", { timeo
     return route.continue();
   });
 
-  // Keep the real handshake and service. Delay subscription during outages
-  // so that even a fast reconnect cannot hide a missing or stale reading.
-  const sessions = [];
-  const open = new Set();
-  let peak = 0;
-  page.on("websocket", ws => {
-    open.add(ws);
-    peak = Math.max(peak, open.size);
-    ws.on("close", () => open.delete(ws));
+  // Inject faults at the fetch boundary. Healthy batches still come from the
+  // real loopback service and use the production decoder and reconnect clock.
+  await page.addInitScript(() => {
+    const fetch = window.fetch.bind(window);
+    const probe = window.probe = {
+      mode: performance.getEntriesByType("navigation")[0]?.type === "reload" ? "live" : "initial",
+      requests: [], active: 0, peak: 0,
+    };
+    window.fetch = (path, options) => {
+      if (path !== "/api/v1/events") return fetch(path, options);
+      probe.requests.push(JSON.parse(options.body));
+      probe.peak = Math.max(probe.peak, ++probe.active);
+      const healthy = probe.mode === "live";
+      options.signal.addEventListener("abort", () => {
+        probe.active--;
+        if (healthy) probe.lastBatch = performance.now();
+      }, {once:true});
+      if (probe.mode === "live") return fetch(path, options);
+      const stream = new ReadableStream({
+        start(controller) {
+          const send = text => controller.enqueue(new TextEncoder().encode(text));
+          options.signal.addEventListener("abort", () => controller.error(options.signal.reason), {once:true});
+          if (probe.mode === "initial") {
+            send('data: {"type":"unavailable"}\n\n');
+            probe.resume = () => {
+              send("event: batch-end\ndata: next\n\n");
+              controller.close();
+            };
+          } else if (probe.mode === "invalid") {
+            send('data: {"type":"snapshot","revision":"1","data":{"system.hostname":"bad","system.uptime":"1_0"}}\n\n');
+          } else {
+            probe.stalled = true;
+          }
+        },
+      });
+      return Promise.resolve(new Response(stream, {headers: {"Content-Type": "text/event-stream"}}));
+    };
   });
-  let held = true;
-  const waiting = [];
-  const resume = () => {
-    held = false;
-    for (const send of waiting.splice(0)) send();
-  };
-  await page.routeWebSocket("**/*", socket => {
-    if (socket.url() !== endpoint) {
-      external = true;
-      return socket.close();
+  const mode = name => page.evaluate(name => {
+    window.probe.mode = name;
+    if (name === "live") {
+      window.probe.resume?.();
+      delete window.probe.resume;
     }
-    const server = socket.connectToServer();
-    const session = { socket, commands: [], muted: false, updates: 0 };
-    sessions.push(session);
-    socket.onMessage(message => {
-      const command = JSON.parse(message);
-      session.commands.push(command);
-      if (held && command.type === "subscribe") {
-        waiting.push(() => server.send(message));
-        if (sessions.length === 1) socket.send('{"type":"unavailable"}');
-      } else {
-        server.send(message);
-      }
-    });
-    server.onMessage(message => {
-      if (session.muted) return;
-      const frame = JSON.parse(message);
-      if (frame.type === "update") session.updates++;
-      if (frame.revision) session.revision = frame.revision;
-      socket.send(message);
-    });
-  });
-  const subscribed = () => {
-    const current = sessions.at(-1);
-    assert.deepEqual(current.commands.map(c => c.type), ["subscribe"]);
-    assert.deepEqual([...current.commands[0].topics].sort(),
-      ["system.hostname", "system.memory", "system.uptime"]);
-    return current;
+  }, name);
+  const checkSelections = async () => {
+    const {requests, peak} = await page.evaluate(() => ({
+      requests: window.probe.requests, peak: window.probe.peak,
+    }));
+    assert.equal(peak, 1, "Overlapping observations");
+    assert(requests.length > 0);
+    for (const selection of requests) {
+      assert.deepEqual(Object.keys(selection), ["topics"]);
+      assert.deepEqual(selection.topics.sort(), ["system.hostname", "system.memory", "system.uptime"]);
+    }
+    return requests.length;
   };
 
   // Exercise the clipboard boundary without writing to the host clipboard.
@@ -136,7 +143,7 @@ test("Linux dashboard subscribes, survives outages and reloads offline", { timeo
       },
     } });
   });
-  await page.goto(url + "#socket");
+  await page.goto(url);
   await state("unavailable");
   assert.match(await page.locator("#feedback").textContent(), /不可用/);
   assert(!(await readings()).total, "Unavailable readings must not become zero");
@@ -144,7 +151,7 @@ test("Linux dashboard subscribes, survives outages and reloads offline", { timeo
     assert((await page.locator("#" + id).innerText()) === "—", "Expected an empty reading");
   }
   assert(await page.locator("#copy").isDisabled());
-  resume();
+  await mode("live");
   await state("fresh");
   await page.locator("#copy").click();
   await page.getByText("已复制主机名").waitFor();
@@ -157,11 +164,10 @@ test("Linux dashboard subscribes, survives outages and reloads offline", { timeo
   const scale = { B: 1, KiB: 1024, MiB: 1024 ** 2, GiB: 1024 ** 3 }[unit];
   assert(Math.abs(Number(first.total) / scale - Number(amount)) <= 0.005001,
     "Visible memory figure does not match the API after rounding");
-  const live = subscribed();
+  const firstCount = await checkSelections();
   await page.waitForFunction(previous =>
     Number(document.querySelector("#uptime").dataset.seconds) > Number(previous), first.uptime);
-  assert(live.updates > 0, "Uptime should advance via a pushed update");
-  assert.equal(sessions.length, 1, "Automatic updates should share one socket");
+  assert(await checkSelections() > firstCount, "Expected another observation batch");
 
   t.diagnostic("Checking the subscription-only dashboard and local history controls");
   assert.equal(await page.getByRole("button", { name: "刷新" }).count(), 0);
@@ -204,44 +210,32 @@ test("Linux dashboard subscribes, survives outages and reloads offline", { timeo
       .filter(icon => icon.checkVisibility() && icon.getBBox().width === 0)
       .map(icon => icon.querySelector("use").getAttribute("href"))), []);
   }
-  assert.equal(sessions.length, 1);
-  assert.equal(live.commands.length, 1, "Viewing history should not request additional data");
+  await checkSelections();
 
   t.diagnostic("Checking malformed readings");
-  held = true;
-  live.muted = true;
+  await mode("invalid");
   const beforeInvalid = await readings();
-  live.socket.send(JSON.stringify({
-    type: "update",
-    revision: String(BigInt(live.revision) + 1n),
-    data: { "system.hostname": "bad", "system.uptime": "1_0" },
-  }));
   await state("stale", 2500);
   assert.match(await page.locator("#feedback").textContent(), /过期/);
   assert(JSON.stringify(beforeInvalid) === JSON.stringify(await readings()),
     "Invalid update changed the displayed readings");
-  resume();
+  await mode("live");
   await state("fresh");
-  assert.equal(sessions.length, 2, "Malformed data should trigger a new subscription");
 
-  t.diagnostic("Checking silent socket timeout and resubscription");
-  const silent = subscribed();
-  silent.muted = true;
-  held = true;
-  const started = performance.now();
-  silent.socket.send('{"type":"heartbeat"}');
+  t.diagnostic("Checking silence timeout and resubscription");
+  await mode("silent");
   const last = await readings();
   await state("stale");
-  assert(performance.now() - started >= 4500, "Connection failed before the silence timeout");
+  assert(await page.evaluate(() => window.probe.stalled &&
+    performance.now() - window.probe.lastBatch >= 4500), "Connection failed before the silence timeout");
   assert(JSON.stringify(last) === JSON.stringify(await readings()), "Last valid sample was lost");
-  resume();
+  const attempts = await checkSelections();
+  await mode("live");
   await state("fresh");
-  assert.equal(sessions.length, 3, "Timeout should replace a silent socket");
-  subscribed();
+  assert(await checkSelections() > attempts, "Timeout should replace the stalled observation");
 
   t.diagnostic("Checking same-port restart and offline reload");
-  const prior = sessions.length;
-  sessions.at(-1).muted = true;
+  const prior = await checkSelections();
   const beforeStop = await readings();
   await stop();
   await state("stale", 2500);
@@ -250,82 +244,52 @@ test("Linux dashboard subscribes, survives outages and reloads offline", { timeo
   await sleep(1100);
   await start(t, Number(new URL(url).port));
   await state("fresh");
-  assert(sessions.length > prior, "Restart should open a new socket");
-  subscribed();
+  assert(await checkSelections() > prior, "Restart should open a new observation");
   assert(BigInt((await readings()).uptime) > BigInt(beforeRestart.uptime),
     "Restart should replace stale data with a later sample");
   assert.equal(navigations, 1, "Recovery should not require navigation");
-  assert.equal(peak, 1, "Overlapping WebSocket connections");
-  const previous = sessions.length;
   await page.reload();
   await state("fresh");
   assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
-  assert.equal(sessions.length, previous + 1, "Reload should open one socket");
-  subscribed();
+  await checkSelections();
   assert.equal(statusRequests, 0, "Browser requested the HTTP status API");
   assert(!external, "Dashboard attempted to load a non-loopback resource");
   assert(!pageError, "Browser execution failed");
 });
 
-// Exercise native browser WebSockets without Playwright routing. A static
-// document gives both independent clients the dashboard origin without a UI.
-test("subscriptions isolate readers and stop sending after unsubscribe", { timeout: 50_000 }, async t => {
-  const { url, stop } = await start(t, 0);
-  const browser = await chromium.launch({ channel: "chrome", timeout: 30_000 });
+// A static document gives two independent readers the same origin without a UI.
+test("observation batches isolate readers and reject invalid selections", async t => {
+  const {url, stop} = await start(t, 0);
+  const browser = await chromium.launch({channel:"chrome"});
   t.after(() => browser.close());
   const page = await browser.newPage();
-  page.setDefaultTimeout(5000);
   await page.goto(url + "style.css");
-  await page.evaluate(() => {
-    window.clients = ["system.hostname", "system.uptime"].map(topic => {
-      const ws = new WebSocket("/api/v1/ws");
-      const frames = [];
-      const send = type => ws.send(JSON.stringify({ type, topics: [topic] }));
-      ws.onopen = () => send("subscribe");
-      ws.onmessage = ({ data }) => frames.push(JSON.parse(data));
-      return { ws, frames, send };
+  const request = topics => page.evaluate(async topics => {
+    const response = await fetch("/api/v1/events", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({topics}), signal: AbortSignal.timeout(5000),
     });
-  });
-  const waitFor = (index, count) => page.waitForFunction(([i, n]) =>
-    window.clients[i].frames.length >= n, [index, count]);
-  // Keep host data inside the browser, even on assertion failure.
-  const summary = index => page.evaluate(i => window.clients[i].frames.map(frame =>
-    [frame.type, frame.revision ?? null, Object.keys(frame.data ?? {})]), index);
-  await Promise.all([waitFor(0, 1), waitFor(1, 1)]);
-  await page.evaluate(() => window.clients[0].send("subscribe"));
-  // Uptime is truncated to seconds, so a tick on a boundary can be a heartbeat.
-  const nextUpdate = after => page.waitForFunction(n =>
-    window.clients[1].frames.slice(n).some(f => f.type === "update"), after);
-  await Promise.all([waitFor(0, 2), nextUpdate(1)]);
-  assert.deepEqual((await summary(0)).slice(0, 2), [
-    ["snapshot", "1", ["system.hostname"]], ["heartbeat", null, []],
-  ]);
-  assert.deepEqual((await summary(1)).filter(([type]) => type !== "heartbeat").slice(0, 2), [
-    ["snapshot", "1", ["system.uptime"]], ["update", "2", ["system.uptime"]],
-  ]);
-  const [hosts, times] = await page.evaluate(() => {
-    const [host, time] = window.clients;
-    host.send("unsubscribe");
-    return [host.frames.length, time.frames.length];
-  });
-  await Promise.all([waitFor(1, times + 2), nextUpdate(times)]);
-  assert.equal((await summary(0)).length, hosts, "Unsubscribed reader received a frame");
-  assert((await summary(1)).slice(times).every(([type]) => type === "update" || type === "heartbeat"));
-  await page.evaluate(() => {
-    window.clients[1].ws.close();
-    window.clients[0].send("subscribe");
-  });
-  await waitFor(0, hosts + 1);
-  assert.deepEqual((await summary(0))[hosts], ["snapshot", "2", ["system.hostname"]]);
-  // Snapshot requests are still supported for other protocol consumers.
-  await page.evaluate(() => window.clients[0].ws.send(JSON.stringify({ type: "refresh" })));
-  await page.waitForFunction(() => window.clients[0].frames.some(f => f.revision === "3"));
-  assert.deepEqual((await summary(0)).find(([, revision]) => revision === "3"),
-    ["snapshot", "3", ["system.hostname"]]);
-  await page.evaluate(() => window.clients[0].ws.close());
-  await page.waitForFunction(() => window.clients.every(c => c.ws.readyState === WebSocket.CLOSED));
+    if (!response.ok) return [response.status, response.headers.get("X-OpenLepus-Code")];
+    const body = await response.text();
+    const snapshot = JSON.parse(body.split("\n\n")[0].slice(5));
+    // Never print host readings in test output.
+    return [response.headers.get("Content-Type"), snapshot.type, snapshot.revision,
+      Object.keys(snapshot.data), body.endsWith("event: batch-end\ndata: next\n\n")];
+  }, topics);
+  const expected = topic => ["text/event-stream", "snapshot", "1", [topic], true];
+  const host = "system.hostname", uptime = "system.uptime";
+  assert.deepEqual(await Promise.all([request([host]), request([uptime])]),
+    [expected(host), expected(uptime)]);
+  assert.deepEqual(await request([host, "unknown"]), [400, "invalid_selection"]);
+  assert.deepEqual(await request([uptime]), expected(uptime));
+  for (const origin of [undefined, "http://localhost:1"]) {
+    const response = await fetch(url + "api/v1/events", {
+      method: "POST", headers: {"Content-Type": "application/json", ...(origin && {Origin:origin})},
+      body: JSON.stringify({topics:[host]}),
+    });
+    assert.equal(response.status, 403);
+  }
   await stop();
-  // Rebind the same port after all subscribers and the server have exited.
   const restarted = await start(t, Number(new URL(url).port));
   await restarted.stop();
 });
@@ -411,11 +375,9 @@ test("HTTP/1.1 observation batches yield connections and recover across eight sa
     const context = await browser.newContext({locale:"en"});
     const fresh = page => page.locator('#status[data-state="fresh"]').waitFor({timeout:12000});
     const counts = new Map();
-    let upgrades = 0;
     const tabs = await Promise.all(Array.from({length:8}, async () => {
       const page = await context.newPage();
       await observeDashboard(page);
-      page.on("websocket", () => upgrades++);
       page.on("response", response => {
         if (response.url() === url + "api/v1/events" && response.ok()) {
           assert.equal(response.headers()["content-type"], "text/event-stream");
@@ -439,7 +401,6 @@ test("HTTP/1.1 observation batches yield connections and recover across eight sa
       assert(performance.now() < deadline, "all open views need another batch");
       await sleep(100);
     }
-    assert.equal(upgrades, 0);
     await stop();
     await Promise.all(tabs.map(page => page.locator('#status[data-state="stale"]').waitFor({timeout:9000})));
     await start(t, Number(new URL(url).port));

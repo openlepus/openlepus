@@ -24,9 +24,7 @@ pub const PREFIX : Int32 = 8
 
 pub const RESPONSE_MS : Int32 = 60000
 
-pub const TUNNEL_IDLE_MS : Int32 = 60000
-
-pub const TUNNEL_WRITE_MS : Int32 = 30000
+pub const STREAM_IDLE_MS : Int32 = 60000
 
 pub const UPLOAD_MS : Int32 = 130000
 
@@ -107,14 +105,13 @@ pub fn FrameClock::remaining(Self, Int64) -> Int32?
 pub(all) enum Kind {
   Read
   Change
-  Watch
   Observe
   Poll
 }
 
-pub(all) enum ReplyHead {
-  Response(Bytes, status~ : Int32)
-  Upgrade(Bytes, to_manager~ : Bytes, to_client~ : Bytes)
+pub struct ReplyHead {
+  wire : Bytes
+  status : Int32
 }
 
 pub(all) enum RequestHead {

@@ -55,6 +55,7 @@ OpenLepus 内置 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两个�
 这种组织方式减少了各个程序中重复打包的公共代码，并允许多个进程共享同一文件的只读代码页，降低存储和内存的重复占用。各角色仍有独立的进程、堆、栈和运行状态。
 
 - **控制面**　PID 1 分别监督 Web 管理服务和网络控制器。网络控制器应用网络配置，并在有线局域网上启动 HTTPS 进程。HTTPS 进程验证身份后，通过 Unix 域套接字向管理服务发送类型化请求。
+- **实时看板**　每个页面通过[服务器发送事件（SSE）](docs/reactivity.md#read-only-event-subscription)接收状态更新。使用 HTTP/2 时，多个标签页可以共用一条连接。回退到 HTTP/1.1 时，看板分批读取事件，在两批之间让出连接供其他请求使用。
 - **网络服务层**　DHCPv4 服务器在重启后恢复已保存的租约。即使上游不可用，DNS 转发器也能根据租约解析本地域名。网络控制器在进程内运行 OpenLepus 的 WAN DHCP 客户端。
 
 这些设备镜像首次启动时就会运行 OpenLepus 的 DHCPv4 服务器和 DNS 转发器，不会回退到 dnsmasq。[实验性 NTP 进程](docs/time.md#first-implementation-linux-only)仅探测 WAN DHCP 提供的时间源，不调整系统时钟，也不向局域网授时。[对照实验](docs/service-providers.md)保留 dnsmasq 作为参考。
@@ -101,7 +102,7 @@ BPI-R3 默认模拟镜像从 TF 卡启动 Linux。[同卡 Web Rescue 的验证�
 OpenLepus 使用 [MoonBit 形式化验证](https://docs.moonbitlang.com/zh-cn/latest/language/verification.html)证明生产代码中的部分关键性质。例如，[配置试用契约](libs/model/service/trial.mbt)要求即使确认恰好在截止时刻到达，也必须选择回滚。测试进一步检查选中了哪份已保存的配置，以及设备是否实际完成恢复。
 
 - **DHCPv4 和 DNS** — ARP 探测只有在观察窗口结束且接收队列排空后，才能继续核对地址归属。DHCP 回复的 IPv4 数据报最多为 1500 字节。DNS-over-TCP 解码后的消息长度必须为正且落在配置范围内。
-- **HTTPS 和 WebSocket** — 验证请求体大小限制、解析后的协议升级条件，以及 TLS 每次读取后的剩余输入额度。
+- **HTTPS** — 验证请求体大小限制、TLS 剩余输入额度，以及 HTTP/2 上传时允许转发最后一个字节的条件。
 - **Web Rescue 和服务探针** — 验证 HTTP 请求和事件流的截止时间、DNS 不完整帧的部分判断条件，以及探针延迟回复的时间窗口。
 
 使用项目指定的 SDK 和 Z3 [运行证明](docs/development.md#protocol-proofs)。字节解码、时钟回绕、适配器行为和独立客户端交互由测试覆盖。

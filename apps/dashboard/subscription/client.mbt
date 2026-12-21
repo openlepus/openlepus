@@ -2,10 +2,8 @@
 /// The host carries out these effects. Pass connection and timer IDs back
 /// unchanged so callbacks left over from older sessions are harmless.
 pub(all) enum Effect {
-  Open(Int32)
   Observe(Int32, String)
   NextBatch(Int32)
-  Send(String)
   Close
   SetTimer(Int32, Int32)
   Reselecting
@@ -17,7 +15,6 @@ pub(all) enum Effect {
 ///|
 priv enum Phase {
   Idle
-  Connecting
   Connected
   Retrying
 }
@@ -26,7 +23,6 @@ priv enum Phase {
 /// One subscription set and one connection, independent of the DOM.
 struct Client {
   emit : (Effect) -> Unit
-  events : Bool
   parser : @sse.Parser
   mut batch_end : Bool
   mut buffered : Int32
@@ -39,7 +35,6 @@ struct Client {
   mut sample : @model.Values?
   mut outage : Bool
   mut refreshing : Bool
-  mut switching : Bool
   mut watching : Bool
   mut watch_id : UInt64
   mut watch_pending : Bool
@@ -47,10 +42,9 @@ struct Client {
 }
 
 ///|
-pub fn Client::new(emit : (Effect) -> Unit, events~ : Bool = false) -> Client {
+pub fn Client::new(emit : (Effect) -> Unit) -> Client {
   {
     emit,
-    events,
     parser: @sse.Parser::new(),
     batch_end: false,
     buffered: 0,
@@ -63,7 +57,6 @@ pub fn Client::new(emit : (Effect) -> Unit, events~ : Bool = false) -> Client {
     sample: None,
     outage: false,
     refreshing: false,
-    switching: false,
     watching: false,
     watch_id: 0UL,
     watch_pending: false,
@@ -80,74 +73,44 @@ fn Client::arm(self : Client, ms : Int32) -> Unit {
 ///|
 fn Client::connect(self : Client) -> Unit {
   self.session += 1
-  self.phase = Connecting
   self.revision = 0UL
   self.outage = false
-  self.switching = false
-  self.watch_pending = false
   self.arm(5000)
-  if self.events {
-    self.observe()
-  } else {
-    (self.emit)(Open(self.session))
-  }
+  self.observe()
 }
 
 ///|
-fn Client::send(self : Client, cmd : @model.Command) -> Unit {
-  if self.events {
-    if !self.topics.is_empty() {
-      (self.emit)(Close)
-      self.sample = None
-      (self.emit)(Reselecting)
-      self.connect()
-    }
-    return
-  }
-  if cmd is WatchHistory(_) {
-    self.watch_pending = true
-  }
-  (self.emit)(Send(cmd.encode()))
-}
-
-///|
-/// A changed selection may cross an old delta or snapshot already on the wire.
-/// Wait for the new selection's snapshot under a fixed deadline.
-fn Client::change(self : Client, cmd : @model.Command) -> Unit {
-  if !self.topics.is_empty() {
-    self.switching = true
-    self.sample = None
-    self.arm(5000)
-  }
-  self.send(cmd)
+/// Retire the previous generation and revoke its write authority until the
+/// replacement selection supplies its own complete snapshot.
+fn Client::reselect(self : Client) -> Unit {
+  (self.emit)(Close)
+  self.sample = None
+  (self.emit)(Reselecting)
+  self.connect()
 }
 
 ///|
 pub fn Client::subscribe(self : Client, topics : Array[@model.Topic]) -> Unit {
-  let added = []
+  let previous = self.topics.length()
   for topic in topics {
     if !self.topics.contains(topic) {
       self.topics.push(topic)
-      added.push(topic)
     }
   }
-  guard !added.is_empty() else { return }
+  guard self.topics.length() != previous else { return }
   match self.phase {
     Idle => self.connect()
-    Connected => self.change(Subscribe(added))
-    Connecting | Retrying => ()
+    Connected => self.reselect()
+    Retrying => ()
   }
 }
 
 ///|
 pub fn Client::unsubscribe(self : Client, topics : Array[@model.Topic]) -> Unit {
-  let removed = self.topics.filter(t => topics.contains(t))
-  guard !removed.is_empty() else { return }
-  self.topics = self.topics.filter(t => !topics.contains(t))
+  let remaining = self.topics.filter(t => !topics.contains(t))
+  guard remaining.length() != self.topics.length() else { return }
+  self.topics = remaining
   self.sample = None
-  if self.phase is Connected {
-    self.change(Unsubscribe(removed))
-  }
   if self.topics.is_empty() {
     self.phase = Idle
     self.refreshing = false
@@ -157,12 +120,13 @@ pub fn Client::unsubscribe(self : Client, topics : Array[@model.Topic]) -> Unit 
     if self.watching {
       (self.emit)(History(None))
     }
+  } else if self.phase is Connected {
+    self.reselect()
   }
 }
 
 ///|
-/// Follow the page's existing connection. Reopening the view fences any
-/// reply to an earlier watch still in transit on that same connection.
+/// Reopening the view fences replies to earlier history requests.
 pub fn Client::watch_history(self : Client, open : Bool) -> Unit {
   guard !self.history_disabled && self.watching != open else { return }
   self.watching = open
@@ -170,7 +134,7 @@ pub fn Client::watch_history(self : Client, open : Bool) -> Unit {
     self.watch_id += 1UL
   }
   if self.phase is Connected {
-    self.send(if open { WatchHistory(self.watch_id) } else { UnwatchHistory })
+    self.reselect()
   }
 }
 
@@ -179,8 +143,7 @@ pub fn Client::watch_history(self : Client, open : Bool) -> Unit {
 pub fn Client::refresh(self : Client) -> Unit {
   guard self.phase is Connected && !self.refreshing else { return }
   self.refreshing = true
-  self.arm(5000)
-  self.send(Refresh)
+  self.reselect()
 }
 
 ///|
@@ -189,34 +152,19 @@ pub fn Client::is_refreshing(self : Client) -> Bool {
 }
 
 ///|
-pub fn Client::opened(self : Client, id : Int32) -> Unit {
-  guard id == self.session && self.phase is Connecting else { return }
-  self.phase = Connected
-  self.arm(5000)
-  self.send(Subscribe(self.topics))
-  if self.watching {
-    self.send(WatchHistory(self.watch_id))
-  }
-}
-
-///|
 fn Client::unavailable(self : Client) -> Unit {
   self.sample = None
-  self.switching = false
   self.refreshing = false
   (self.emit)(Changed(None))
 }
 
 ///|
-pub fn Client::disconnected(
+fn Client::disconnected(
   self : Client,
   id : Int32,
-  invalid_command~ : Bool = false,
+  invalid_selection~ : Bool = false,
 ) -> Unit {
-  guard id == self.session &&
-    (self.phase is Connecting || self.phase is Connected) else {
-    return
-  }
+  guard id == self.session && self.phase is Connected else { return }
   self.phase = Retrying
   (self.emit)(Close)
   self.unavailable()
@@ -225,7 +173,7 @@ pub fn Client::disconnected(
   }
   // Replaying a rejected watch on every reconnect would also interrupt
   // regular snapshots. Suspend only history until page reload.
-  if invalid_command && self.watch_pending {
+  if invalid_selection && self.watch_pending {
     self.history_disabled = true
     self.watching = false
   }
@@ -239,7 +187,7 @@ pub fn Client::timeout(self : Client, token : Int32) -> Unit {
   match self.phase {
     Idle => ()
     Retrying => self.connect()
-    Connecting | Connected => self.disconnected(self.session)
+    Connected => self.disconnected(self.session)
   }
 }
 
@@ -266,15 +214,14 @@ fn merge(last : @model.Values, next : @model.Values) -> @model.Values {
 ///|
 /// Only a complete snapshot establishes a baseline for deltas. Invalid
 /// frames or a gap in the connection's sequence require a new subscription.
-pub fn Client::message(self : Client, id : Int32, text : String) -> Unit {
+fn Client::message(self : Client, id : Int32, text : String) -> Unit {
   guard id == self.session && self.phase is Connected else { return }
   let frame = @model.decode_frame(text) catch {
     _ => return self.disconnected(id)
   }
   match frame {
     Progress(id, stage) =>
-      // Topic changes clear the delta baseline without ending an outage.
-      // Progress never restores that baseline or moves the status timeout.
+      // Progress never restores the delta baseline or moves the status timeout.
       if self.watching &&
         self.watch_id == id &&
         self.topics.contains(Maintenance) &&
@@ -305,9 +252,6 @@ pub fn Client::message(self : Client, id : Int32, text : String) -> Unit {
       let sample = if frame is Snapshot(_, _) {
         values
       } else {
-        if self.switching && revision > 1UL {
-          return
-        }
         guard self.sample is Some(last) else { return self.disconnected(id) }
         if values.restores_control(last) {
           self.refresh()
@@ -320,13 +264,9 @@ pub fn Client::message(self : Client, id : Int32, text : String) -> Unit {
         self.topics.contains(Network) == (sample.network is Some(_)) &&
         self.topics.contains(Maintenance) == (sample.maintenance is Some(_)) &&
         self.topics.contains(Memory) == (sample.memory is Some(_)) else {
-        if self.switching {
-          return
-        }
         return self.disconnected(id)
       }
       if frame is Snapshot(_, _) {
-        self.switching = false
         self.refreshing = false
       }
       if !self.refreshing {

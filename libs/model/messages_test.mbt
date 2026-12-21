@@ -1,15 +1,14 @@
 ///|
-test "commands use named topics and preserve order" {
-  assert_eq(@model.WS_PATH, "/api/v1/ws")
+test "a read-only selection preserves topic names and order" {
+  assert_eq(@model.EVENTS_PATH, "/api/v1/events")
   let text =
-    #|{"type":"subscribe","topics":["system.hostname","system.uptime","system.memory"]}
-  let command : @model.Command = Subscribe([Hostname, Uptime, Memory])
-  assert_true(@model.decode_command(text) == command)
-  assert_true(@json.parse(command.encode()) == @json.parse(text))
-  let remove : @model.Command = Unsubscribe([Memory])
-  assert_true(@model.decode_command(remove.encode()) == remove)
-  let refresh : @model.Command = Refresh
-  assert_true(@model.decode_command(refresh.encode()) == refresh)
+    #|{"topics":["system.hostname","system.uptime","system.memory"]}
+  let choice : @model.Selection = {
+    topics: [Hostname, Uptime, Memory],
+    watch: None,
+  }
+  assert_eq(@model.Selection::decode(text), choice)
+  assert_eq(@json.parse(choice.encode()), @json.parse(text))
 }
 
 ///|
@@ -58,9 +57,6 @@ test "control frames have no data or revision" {
 
 ///|
 test "history carries a view ID and independent typed windows" {
-  for command in [@model.Command::WatchHistory(2UL), UnwatchHistory] {
-    assert_eq(@model.decode_command(command.encode()), command)
-  }
   let unavailable : @model.Frame = History(2UL, None)
   assert_eq(@model.decode_frame(unavailable.encode()), unavailable)
   let window : @model.JournalWindow = {
@@ -95,31 +91,6 @@ test "history carries a view ID and independent typed windows" {
       { network: None, manager: None, },
     ] {
     reject_frame(@model.Frame::History(2UL, Some(bad)).encode())
-  }
-}
-
-///|
-test "empty, mistyped and unknown topics reject the entire command" {
-  let invalid : Array[Json] = [
-    { "type": "invalid" },
-    { "type": "subscribe" },
-    { "type": "subscribe", "topics": [] },
-    { "type": "unsubscribe", "topics": [""] },
-    { "type": "subscribe", "topics": ["system.uptime", "unknown"] },
-    { "type": "subscribe", "topics": [42] },
-    { "type": "unsubscribe", "topics": "system.memory" },
-    { "type": "refresh", "topics": ["system.hostname"] },
-    { "type": "watch-history" },
-    { "type": "watch-history", "watch": "0" },
-    { "type": "watch-history", "watch": 1 },
-    { "type": "unwatch-history", "watch": "1" },
-  ]
-  for cmd in invalid {
-    try @model.decode_command(cmd.stringify()) catch {
-      _ => ()
-    } noraise {
-      _ => fail("accepted invalid command")
-    }
   }
 }
 
@@ -168,9 +139,9 @@ test "revisions and uptime require full precision decimal strings" {
 
 ///|
 test "maintenance is opt-in, typed and bounded" {
-  let command : @model.Command = Subscribe([Maintenance])
-  assert_eq(@model.decode_command(command.encode()), command)
-  assert_true(command.encode().contains("system.maintenance"))
+  let choice : @model.Selection = { topics: [Maintenance], watch: None, }
+  assert_eq(@model.Selection::decode(choice.encode()), choice)
+  assert_true(choice.encode().contains("system.maintenance"))
   for
     stage in [
       @model.Maintenance::Idle,

@@ -10,11 +10,13 @@ test "subscription admission is read-only on both transports" {
   assert_true(admit_http2(fields, "lan", _ => false) is Err(401))
   let (live, _) = admit_http2(fields, "lan", auth).unwrap()
   assert_eq(live.kind, Observe)
+  assert_eq(live.encode()[3], b'\x05')
   assert_eq(Call::decode(live.encode()), live)
-  let (poll, _) = policy(
+  let poll = policy(
     b"POST /api/v1/events HTTP/1.1\r\nHost: r\r\nOrigin: https://r\r\nAuthorization: Basic fixture\r\nContent-Length: 20\r\nContent-Type: application/json\r\n\r\n",
   ).unwrap()
   assert_eq(poll.kind, Poll)
+  assert_eq(poll.encode()[3], b'\x06')
   assert_eq(Call::decode(poll.encode()), poll)
   for
     wrong in [
@@ -76,7 +78,7 @@ test "only a completed batch can yield the connection to a separately authentica
     assert_true(session.upload(None) is End(_))
     assert_eq(session.following(), None)
     let head = Answer::new(status, 1, mime=EVENT_STREAM).encode()
-    assert_true(session.reply(head + b"x") is Some(Response(_, ..)))
+    assert_true(session.reply(head + b"x") is Some(_))
     assert_true(session.download(None) is End(_))
     if reuse {
       let bytes = session.following().unwrap()

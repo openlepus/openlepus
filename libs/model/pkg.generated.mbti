@@ -23,11 +23,7 @@ pub const SYSTEM_PATH : String = "/api/v1/system"
 
 pub const SYSTEM_TRIAL_SECONDS : Int32 = 90
 
-pub const WS_PATH : String = "/api/v1/ws"
-
 pub fn decode(String) -> SystemStatus raise StatusError
-
-pub fn decode_command(String) -> Command raise StatusError
 
 pub fn decode_frame(String) -> Frame raise StatusError
 
@@ -89,16 +85,6 @@ pub(all) enum BootTransport {
   UBoot
   Efi
 }
-
-#derive(Eq, @debug.Debug)
-pub(all) enum Command {
-  Subscribe(Array[Topic])
-  Unsubscribe(Array[Topic])
-  Refresh
-  WatchHistory(UInt64)
-  UnwatchHistory
-}
-pub fn Command::encode(Self) -> String
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) enum Condition {

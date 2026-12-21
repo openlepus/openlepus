@@ -5,7 +5,7 @@ fn admit(
   request : @http1.Request,
   address : String,
   verify : (String) -> Bool,
-) -> Result[(Call, String?), Int32] {
+) -> Result[Call, Int32] {
   guard request.version == "HTTP/1.1" && request.target =~ re"^/[!-~]*$" else {
     return Err(400)
   }
@@ -22,8 +22,6 @@ fn admit(
       | "accept-language"
       | "upgrade"
       | "connection"
-      | "sec-websocket-key"
-      | "sec-websocket-version"
       | "expect" => {
         guard !headers.contains(name) else { return Err(400) }
         headers[name] = value
@@ -69,52 +67,29 @@ fn admit(
     }
     guard length <= MAX_SELECTION else { return Err(413) }
   }
-  let ws = request.target == @model.WS_PATH && headers.contains("upgrade")
-  let key = if ws {
-    guard headers.get("connection") is Some(connection) &&
-      headers.get("sec-websocket-key") is Some(key) &&
-      @http.websocket_upgrade(
-        get=request.verb == "GET",
-        websocket=headers["upgrade"].to_lower() == "websocket",
-        connection=connection
-          .to_lower()
-          .split(",")
-          .any(token => token.trim() == "upgrade"),
-        version13=headers.get("sec-websocket-version") == Some("13"),
-      ) else {
-      return Err(400)
-    }
-    Some(key)
-  } else {
-    None
+  if headers.contains("upgrade") {
+    return Err(400)
   }
   let lang = @ui.negotiate(
     headers.get("accept-language").unwrap_or(""),
     cookie=headers.get("cookie").unwrap_or(""),
   )
-  Ok(
-    (
-      {
-        kind: if poll {
-          Poll
-        } else if ws {
-          Watch
-        } else if request.verb == "GET" {
-          Read
-        } else {
-          Change
-        },
-        target: request.target,
-        address,
-        host,
-        length,
-        origin: headers.get("origin").unwrap_or(""),
-        mime: headers.get("content-type").unwrap_or(""),
-        english: lang == En,
-      },
-      key,
-    ),
-  )
+  Ok({
+    kind: if poll {
+      Poll
+    } else if request.verb == "GET" {
+      Read
+    } else {
+      Change
+    },
+    target: request.target,
+    address,
+    host,
+    length,
+    origin: headers.get("origin").unwrap_or(""),
+    mime: headers.get("content-type").unwrap_or(""),
+    english: lang == En,
+  })
 }
 
 ///|
@@ -151,19 +126,9 @@ fn refused(status : Int32, target~ : String = "") -> Bytes {
 }
 
 ///|
-fn external(
-  answer : Answer,
-  key : String?,
-  reuse~ : Bool = false,
-) -> @http1.Response raise {
+fn external(answer : Answer, reuse~ : Bool = false) -> @http1.Response raise {
   let fields = secure_fields()
-  if answer.status == 101 {
-    guard key is Some(k) else { fail("unsolicited upgrade") }
-    fields.push(@header.Header::of("connection", "Upgrade"))
-    fields.push(@header.Header::of("upgrade", "websocket"))
-    fields.push(@header.Header::of("sec-websocket-accept", @upgrade.accept(k)))
-    return @http1.Response::of(101, fields~, keep_alive=true)
-  }
+  guard answer.status >= 200 else { fail("unexpected informational response") }
   for
     (name, value) in [
       ("content-type", answer.mime),

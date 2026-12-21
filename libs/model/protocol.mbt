@@ -1,8 +1,4 @@
 ///|
-/// Same-origin WebSocket endpoint for live system readings.
-pub const WS_PATH : String = "/api/v1/ws"
-
-///|
 #derive(Eq, Hash, Debug)
 pub(all) enum Topic {
   Hostname
@@ -52,16 +48,6 @@ pub fn Values::restores_control(self : Values, previous : Values) -> Bool {
   previous.network is Some(before) &&
   before.controller != Some(Current) &&
   self.network is Some({ controller: Some(Current), .. })
-}
-
-///|
-#derive(Eq, Debug)
-pub(all) enum Command {
-  Subscribe(Array[Topic])
-  Unsubscribe(Array[Topic])
-  Refresh
-  WatchHistory(UInt64)
-  UnwatchHistory
 }
 
 ///|

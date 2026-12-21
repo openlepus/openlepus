@@ -9,7 +9,7 @@ A page renders the device's latest public state. The device keeps working when e
 | Observe or perform the operation | Network controllers, kernel metrics, firmware writer | Disk probe and installer |
 | Define public data | [Topics and values](../libs/model/protocol.mbt) | [Media and stage](../libs/model/rescue/events.mbt) |
 | Publish a change | [Public records](../services/router/state.mbt) or a [typed progress callback](../services/firmware/update.mbt) | [Current observation](../apps/rescue/server/events.mbt) |
-| Deliver the current state | [One WebSocket per page](../apps/manager/internal/dashboard/socket.mbt) or [SSE](#read-only-event-subscription) | [One event stream per page](../platform/efi/rescue/network.c) |
+| Deliver the current state | [One SSE subscription per page](#read-only-event-subscription) | [One event stream per page](../platform/efi/rescue/network.c) |
 | Keep a local view | [Subscription client](../apps/dashboard/subscription/client.mbt) and [signals](../apps/dashboard/readings.mbt) | [Diagnostics subscriber](../apps/dashboard/diagnostics/main.mbt) |
 | Render only the affected parts | [Business components](../apps/dashboard/cards.mbt) | [Diagnostic fields and transfer controls](../apps/dashboard/public/diagnostics.js) |
 
@@ -36,11 +36,11 @@ The feed may coalesce intermediate observations. A [service repair](../services/
 
 ### Read-only event subscription
 
-The [SSE client](../apps/dashboard/subscription/events.mbt) starts by default. Open `/#socket` to compare the WebSocket client. With SSE, the page sends a same-origin `POST /api/v1/events` with a JSON [selection](../libs/model/selection.mbt) of distinct topics and an optional positive history watch ID. It reads the response through Fetch. Only the page schedules reconnects. Changing the selection or refreshing cancels the old request, disables actions and requests a complete snapshot. Late responses from earlier requests are discarded. Changing the selection alone does not break the traffic chart. A missing observation or interrupted connection still starts a new segment.
+The [SSE client](../apps/dashboard/subscription/events.mbt) sends a same-origin `POST /api/v1/events` with a JSON [selection](../libs/model/selection.mbt) of distinct topics and an optional positive history watch ID. It reads the response through Fetch. Only the page schedules reconnects. Changing the selection or refreshing cancels the old request, disables actions and requests a complete snapshot. Late responses from earlier requests are discarded. Changing the selection alone does not break the traffic chart. A missing observation or interrupted connection still starts a new segment.
 
 The [manager](../apps/manager/internal/dashboard/events.mbt) connects each selection to the same feed. HTTP/2 carries a continuous stream. HTTP/1.1 returns a short batch with a snapshot or unavailable state and any requested history. A batch waits at most two seconds for up to four feed frames. When history is missing it reports a null window. The final `batch-end` event lets the browser release the connection and schedule a new batch after 700 ms. This interval adds observation latency on HTTP/1.1 and brief progress updates can be missed.
 
-Normal batch completion preserves the displayed state without extending the five-second freshness timer. Unexpected termination or an invalid sequence disables actions until a new snapshot. Only a specific `400 invalid_selection` rejection while awaiting history suspends that watch until reload. Every retry is read-only. Device deadlines continue across refresh, connection loss and manager restart.
+Normal batch completion preserves the displayed state without extending the five-second freshness timer. Unexpected termination or an invalid sequence disables actions until a new snapshot. Only a `400 invalid_selection` rejection while awaiting history suspends that watch until reload. An empty history window leaves the watch active. Every retry is read-only. Device deadlines continue across refresh, connection loss and manager restart.
 
 The last batch reader stops the collector immediately. The feed may retain one raw WAN counter sample between batches. A rate still requires another device reading on the same interface within two sampling periods. Opening a continuous subscription after an idle gap starts a new baseline.
 
@@ -94,8 +94,6 @@ Each producer keeps a [32-entry ring](../services/journal/ring.mbt). It combines
 The [history feed](../services/feed/history.mbt) follows the optional `watch` field of the current selection. One watch serves every open editor and Diagnostics. Closing the last view stops delivery. Each reader has one pending replacement. A `history` frame echoes the view ID and carries both available windows, or null if neither is available. Replies from an earlier watch are discarded. History never advances the status revision, satisfies a refresh, extends a trial or unlocks controls. A slow log reader cannot delay recording or controller decisions.
 
 If a network snapshot is unavailable, a watching client can still receive a `progress` frame for its current view. The manager owns the write and can report its latest stage independently. This fallback carries no network data or state revision. It cannot make a stale page current or re-enable an action. A fresh snapshot restores normal delivery.
-
-The [manager](../apps/manager/internal/dashboard/socket.mbt) rejects an unknown or malformed command with WebSocket close code `1008` and reason `Invalid dashboard command`. If this happens while a history watch awaits its first reply, the page reconnects to its regular topics and suspends history until reload. This avoids a reconnect loop. Other close codes or reasons, a stale socket and a null history reply do not disable the watch.
 
 ### Firmware progress
 

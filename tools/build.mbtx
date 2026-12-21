@@ -423,16 +423,14 @@ struct Toolchain {
 }
 
 ///|
-/// Core 1.0.0-rc2 loads OpenSSL dynamically even for a plain WS
-/// handshake. Use core's own portable digest in this build's WebSocket
-/// package only. Do not change TLS or the installed toolchain.
+/// Enable raw file descriptors in the isolated LLVM build of Core.
 fn prepare_core(tc : Toolchain) -> async () -> Unit {
   () => {
     let src = tc.sdk + "/lib/core"
     let dst = tc.temp + "/lib/core"
     let version = @fs.read_text(src + "/moon.mod")
     guard version.contains("version = \"1.0.0-rc2+5c9cb3262-nightly\"") else {
-      fail("Review the static WebSocket adapter for this SDK before building")
+      fail("Review the raw_fd LLVM overlay for this SDK before building")
     }
     @fs.mkdir(dst, recursive=true)
     for path in ["bin", "include", "lib/runtime"] {
@@ -459,26 +457,6 @@ fn prepare_core(tc : Toolchain) -> async () -> Unit {
         old=declaration,
         new="supported_targets = \"-all+native+llvm\"",
       ),
-    )
-    let utils = dst + "/async/websocket/utils.mbt"
-    let source = @fs.read_text(utils)
-    let portable = @fs.read_text(
-      dst + "/async/internal/tls_util/crypto_util.wasm.mbt",
-    )
-    let call = "@tls_util.sha1(combined_bytes)"
-    guard source.contains(call) &&
-      portable.find("fn sha1_rotate_left(") is Some(start) &&
-      portable.contains("pub fn sha1(input : Bytes)") else {
-      fail("Unexpected WebSocket or portable digest sources")
-    }
-    let helper = portable[start:]
-      .to_owned()
-      .replace(old="pub fn sha1(", new="fn sha1(")
-    @fs.write_text(
-      utils,
-      source.replace(old=call, new="sha1(combined_bytes)") +
-      "\n///|\n// Static build: reuse the digest from core/async/internal/tls_util/crypto_util.wasm.mbt.\n" +
-      helper,
     )
   }
 }
@@ -535,7 +513,7 @@ fn sysroot(root : String) -> Plan raise {
 }
 
 ///|
-/// The standalone test programs have no product imports or WebSocket dependencies.
+/// The standalone test programs have no product imports.
 fn test_program(
   cc : @sh.Context,
   tc : Toolchain,
@@ -676,7 +654,7 @@ fn arm64(
   }
   if mode is MediaProbe {
     let prepare = task(
-      "Adapt temporary Core for static WebSockets",
+      "Enable LLVM raw descriptors in temporary Core",
       prepare_core(tc),
     )
     let Step(bundle) = sh.stage("Bundle Core") <+
@@ -701,7 +679,7 @@ fn arm64(
     )
   }
   let prepare = task(
-    "Adapt temporary Core for static WebSockets",
+    "Enable LLVM raw descriptors in temporary Core",
     prepare_core(tc),
   )
   let Step(bundle) = sh.stage("Bundle Core") <+
