@@ -19,7 +19,8 @@ function checkImports(packages) {
   for (const [name, pkg] of paths) {
     if (!name.startsWith("openlepus/") || name === audit) continue;
     for (const {path} of pkg.deps) {
-      assert(path !== audit && !proof.has(path), name + " imports proof code " + path);
+      const bridge = path === "mizchi/veri" || path.startsWith("mizchi/veri/");
+      assert(path !== audit && !bridge, name + " imports proof code " + path);
     }
   }
   const decisions = new Set([...paths.keys()].filter(path =>
