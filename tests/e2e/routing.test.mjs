@@ -157,7 +157,9 @@ test("settings storage faults preserve confirmed records and live diagnosis", as
   assert(await en.locator("#wifi-apply").isDisabled());
   await localizedError(page, "config", failed.settings, 503,
     "storage_unavailable", "zh-CN", "设置存储暂不可用，请稍后重试。");
-  const syncing = await sustainedControl(t, en);
+  // On reload the pending trial opens its editor and replaces the initial
+  // selection. Measure the entire interval on that second, watched stream.
+  const syncing = await sustainedControl(t, en, {history:true});
   assert.equal(syncing.deadline, pending.deadline);
   assert.equal(syncing.storage.wired, "sync_pending");
   await client.expect(translated);
@@ -354,7 +356,7 @@ test("wired device serves both dashboards before its WAN connects", async t => {
   await page.locator("#confirm").click();
   await router.expect(/^settings committed$/);
   await en.locator("#apply:enabled").waitFor({state:"attached"});
-  const {data, socket} = await subscriptionOnReload(en);
+  const {data, feed} = await subscriptionOnReload(en);
   const saved = data["network.status"];
   assert.equal(saved.setup_lan, undefined);
   assert(await en.locator("#setup").isHidden());
@@ -365,7 +367,7 @@ test("wired device serves both dashboards before its WAN connects", async t => {
   assert.equal(saved.deadline, 0);
   assert.equal(saved.evidence.radio.state, "Absent");
   // Observe a new inventory sample even if the save took less than one poll.
-  await socket.waitForEvent("framereceived", {
+  await feed.waitForFrame({
     timeout:10000,
     predicate({payload}) {
       const status = JSON.parse(payload).data?.["network.status"];
@@ -453,9 +455,9 @@ async function originOutage(t, page, en, upstream, client) {
   await client.expect(/^probe failed$/);
   // Require another ping started after the failed HTTP request. A cached
   // result from before the outage cannot satisfy this check.
-  const {socket, data} = await subscriptionOnReload(en);
+  const {feed, data} = await subscriptionOnReload(en);
   const start = BigInt(data["network.status"].evidence.sampled_at);
-  const {payload} = await socket.waitForEvent("framereceived", {
+  const {payload} = await feed.waitForFrame({
     timeout:15000,
     predicate({payload}) {
       const ping = JSON.parse(payload).data?.["network.status"]?.evidence.gateway_ping;
@@ -498,14 +500,14 @@ async function originOutage(t, page, en, upstream, client) {
 
 // Idle, slow association and blocked persistence must all preserve controller
 // progress beyond the stale threshold, measured on the device clock.
-async function sustainedControl(t, page, apply) {
-  const {socket, data} = await subscriptionOnReload(page);
+async function sustainedControl(t, page, {apply, history} = {}) {
+  const {feed, data} = await subscriptionOnReload(page, {history});
   const before = data["network.status"];
   assert.equal(before.controller, "Current");
   const syncing = before.storage?.wired === "sync_pending";
   let start, now = Number(data["system.uptime"]);
   let network = before;
-  const observed = socket.waitForEvent("framereceived", {
+  const observed = feed.waitForFrame({
     timeout:25000,
     predicate({payload}) {
       const frame = JSON.parse(payload);
@@ -737,7 +739,7 @@ async function settings(t, page, router, client, en) {
   await page.locator("#wired-review").waitFor();
   await rejectedChange(page, "confirm", trial.deadline, "zh-CN");
   const writes = [];
-  const record = request => { if (request.method() === "POST") writes.push(request.url()); };
+  const record = request => { if (request.method() === "POST" && !request.url().endsWith("/api/v1/events")) writes.push(request.url()); };
   for (const view of [page, en]) view.on("request", record);
   const lost = page.locator("#status[data-state=stale]").waitFor();
   router.send("restart");
@@ -756,7 +758,7 @@ async function settings(t, page, router, client, en) {
   assert(await en.locator("#confirm").isDisabled());
   // Changing locale reconnects to the same expired trial. Neither view
   // may replay a write or derive a fresh deadline from the new document.
-  const switched = await subscriptionOnReload(en, () => en.locator("#language").click());
+  const switched = await subscriptionOnReload(en, {navigate:() => en.locator("#language").click()});
   const expired = switched.data["network.status"];
   assert.equal(expired.deadline, trial.deadline);
   assert.equal(expired.trial_id, trial.trial_id);
@@ -914,7 +916,7 @@ async function wireless(t, page, en) {
   const secret = randomBytes(16).toString("hex");
   await page.locator("#wifi-ssid").fill("客厅-Lab");
   await password.fill(secret);
-  await sustainedControl(t, en, () => apply.click());
+  await sustainedControl(t, en, {apply:() => apply.click()});
   await page.locator("#wifi-name").filter({hasText:"客厅-Lab"}).waitFor();
   await clients.filter({hasText:"已关联"}).waitFor();
   assert.equal(await password.inputValue(), "");

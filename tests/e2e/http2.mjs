@@ -31,6 +31,7 @@ async function requests(session, authorization, origin) {
   }
 
   await observations(session, authorization, origin);
+  await stalledObservers(session, authorization, origin);
 
   const post = {":method":"POST", ":path":"/api/v1/config", "content-length":"2", "content-type":"application/json", authorization, origin};
   const expect = session.request({...post, expect:"100-continue"}, {endStream:false});
@@ -146,4 +147,36 @@ async function observations(session, authorization, origin) {
     assert(messages.length < 512 * 1024, "missing history or initial snapshot");
   }
   assert.fail("observation ended before a snapshot and history");
+}
+
+// Prevent the first network snapshot from fitting in the receive window.
+// The browser can still read state and closed observations release slots.
+async function stalledObservers(session, authorization, origin) {
+  const body = JSON.stringify({topics:["network.status"]});
+  const fields = {
+    ":method":"POST", ":path":"/api/v1/events", authorization, origin,
+    "content-type":"application/json", "content-length":body.length,
+  };
+  async function open(expected) {
+    const stream = session.request(fields);
+    stream.end(body);
+    const [head] = await once(stream, "response");
+    assert.equal(head[":status"], expected);
+    return stream;
+  }
+  const settings = initialWindowSize => new Promise((resolve, reject) =>
+    session.settings({initialWindowSize}, error => error ? reject(error) : resolve()));
+  await settings(512);
+  const pending = await Promise.all(Array.from({length:10}, () => open(200)));
+  await Promise.all(pending.map(async stream => {
+    if (!stream.readableLength) await once(stream, "readable");
+    assert.equal(stream.state.localWindowSize, 0);
+  }));
+  (await open(503)).resume();
+  const sibling = await read(session, {":path":"/api/v1/system", authorization});
+  assert.equal(sibling.head[":status"], 200);
+  JSON.parse(sibling.body);
+  for (const stream of pending) stream.close(constants.NGHTTP2_CANCEL);
+  await settings(65535);
+  (await open(200)).close(constants.NGHTTP2_CANCEL);
 }

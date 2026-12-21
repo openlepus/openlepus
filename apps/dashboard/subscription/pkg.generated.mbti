@@ -32,6 +32,7 @@ pub(all) enum Effect {
   Send(String)
   Close
   SetTimer(Int32, Int32)
+  Reselecting
   Changed(@model.Values?)
   History(@model.Journal?)
   Progress(@model.Maintenance)

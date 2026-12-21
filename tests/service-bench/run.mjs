@@ -141,7 +141,7 @@ async function boot(profile, dir) {
   const frames = [], samples = [], loops = [];
   // Reuse the pinned certificate and normal dashboard. Require one live
   // network subscription from before the first census until after the last.
-  let opening, close, dashboardError, sockets = 0, updates = 0, disconnected = false;
+  let opening, close, dashboardError, observations = 0, updates = 0, disconnected = false;
   let ready = false, listening = false;
   async function readUntil(kind, timeout) {
     const timer = setTimeout(() => vm.kill("SIGTERM"), timeout);
@@ -154,10 +154,10 @@ async function boot(profile, dir) {
         if (dashboard && ready && listening && !opening) {
           opening = dashboard.admin({after: fn => close = fn, diagnostic: console.log}, port, {
             services: dashboard.wiredServices, identity: "wired",
-            observePage: p => p.on("websocket", socket => {
-              sockets++;
-              socket.on("close", () => disconnected = true);
-              socket.on("framereceived", ({payload}) => {
+            observePage: p => p.on("observation", feed => {
+              observations++;
+              feed.on("close", () => disconnected = true);
+              feed.on("frame", ({payload}) => {
                 if (JSON.parse(payload).data?.["network.status"]) updates++;
               });
             }),
@@ -264,7 +264,7 @@ async function boot(profile, dir) {
     assert.equal(loops.length, mode === "counted" ? 1 : 0, "wrong wakeup counter mode");
     if (dashboard) {
       const page = await opening;
-      assert(page && sockets === 1 && !disconnected && updates > 1, "expected a live wired subscription");
+      assert(page && observations === 1 && !disconnected && updates > 1, "expected a live wired subscription");
       assert.equal(await page.locator("#status").getAttribute("data-state"), "fresh");
     }
     if (+count === 0) return {profile, loops, frames, samples, updates};

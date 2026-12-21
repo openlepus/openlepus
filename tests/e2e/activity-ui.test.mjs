@@ -209,7 +209,7 @@ test("a live operation follows its receipt and preserves a reader's place", asyn
     assert(await page.locator("#apply").isDisabled());
     progress(writing(60));
     await expectWrite(60);
-    await closeHistory(1011, "Reconnect");
+    await closeHistory();
     await watch(watches, ["1", null, "2", "2"]);
     await page.locator("#status[data-state=fresh]").waitFor();
     await expectWrite(35);
@@ -219,13 +219,13 @@ test("a live operation follows its receipt and preserves a reader's place", asyn
     const summary = page.locator("#diagnostics summary");
     await summary.click();
     await watch(watches, ["1"]);
-    // Only the exact command rejection can stop replay of a pending watch.
-    await closeHistory(1008, "Other policy");
-    await watch(watches, ["1", "1"]);
-    await closeHistory(1011, "Invalid dashboard command");
+    // Only the exact selection rejection can stop replay of a pending watch.
+    await closeHistory(400, "other");
     await watch(watches, ["1", "1", "1"]);
+    await closeHistory(503, "invalid_selection");
+    await watch(watches, Array(5).fill("1"));
     network.lan.address = "10.42.0.9/24";
-    await closeHistory(1008, "Invalid dashboard command");
+    await closeHistory(400, "invalid_selection");
     await page.locator("#lan-ip").filter({hasText:"10.42.0.9/24"}).waitFor();
     await page.locator("#status[data-state=fresh]").waitFor();
     await summary.click();
@@ -237,11 +237,11 @@ test("a live operation follows its receipt and preserves a reader's place", asyn
     network.lan.address = "10.42.0.10/24";
     push();
     await page.locator("#lan-ip").filter({hasText:"10.42.0.10/24"}).waitFor();
-    assert.deepEqual(watches, ["1", "1", "1"]);
+    assert.deepEqual(watches, Array(6).fill("1"));
     await page.reload();
     await page.locator("#status[data-state=fresh]").waitFor();
     await page.locator("#wired-toggle").click();
-    await watch(watches, ["1", "1", "1", "1"]);
+    await watch(watches, Array(7).fill("1"));
     history({network:{...window("Network"), entries:[event(1, "Applying")]}});
     await page.locator("#wired-steps").filter({
       hasText:lang === "en" ? "Applying changes" : "正在应用",

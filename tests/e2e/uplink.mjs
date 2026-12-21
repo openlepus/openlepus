@@ -80,7 +80,7 @@ export async function wanLease(t, {layout, cpus, observeOwner, onLine} = {}) {
     const report = payload => JSON.parse(payload).data?.["network.status"]?.dns?.wired;
     let sample = stream.data["network.status"].dns?.wired;
     if (!matches(sample)) {
-      const frame = await stream.socket.waitForEvent("framereceived", {
+      const frame = await stream.feed.waitForFrame({
         predicate: ({payload}) => matches(report(payload)),
       });
       sample = report(frame.payload);
@@ -132,7 +132,7 @@ export async function wanLease(t, {layout, cpus, observeOwner, onLine} = {}) {
   await client.live(/^probe source=192\.0\.2\.2 destination=203\.0\.113\.80$/);
   await selectMode(true);
   await active("DHCP · 已获取", "DHCP · Bound", "192.0.2.40/24", "192.0.2.1", "203.0.113.53");
-  const {socket, data} = await subscriptionOnReload(en);
+  const {feed, data} = await subscriptionOnReload(en);
   const bound = data["network.status"];
   assert.deepEqual(bound.settings, leased);
   assert.equal(bound.wan.address, "192.0.2.40/24");
@@ -142,7 +142,7 @@ export async function wanLease(t, {layout, cpus, observeOwner, onLine} = {}) {
   assert.notEqual(services.lan, "0");
   await linuxWan("192.0.2.40/24", "192.0.2.1", "203.0.113.53");
   await client.live(first);
-  await checkDns({socket, data}, true);
+  await checkDns({feed, data}, true);
 
   if (!layout) {
     // QEMU changes the virtual NIC's physical carrier; the guest reports the
@@ -165,7 +165,7 @@ export async function wanLease(t, {layout, cpus, observeOwner, onLine} = {}) {
   }
 
   // A later ACK must extend the deadline while the same lease is in use.
-  const {payload} = await socket.waitForEvent("framereceived", {
+  const {payload} = await feed.waitForFrame({
     timeout:80000,
     predicate({payload}) {
       const link = JSON.parse(payload).data?.["network.status"]?.uplink;
@@ -242,7 +242,7 @@ export async function wanLease(t, {layout, cpus, observeOwner, onLine} = {}) {
     const [[nak], [received], invalidated] = await Promise.all([
       upstream.expect(/DHCPNAK\(eth0\) 192\.0\.2\.40 /, 90000),
       router.expect(/^WAN DHCP NAK$/, 90000),
-      live.socket.waitForEvent("framereceived", {
+      live.feed.waitForFrame({
         timeout:90000,
         predicate: ({payload}) => JSON.parse(payload).data?.["network.status"]?.uplink?.state === "Expired",
       }),

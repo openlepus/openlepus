@@ -117,7 +117,7 @@ The DNS response proves that the local listener answered that question. DHCP lea
 
 | Evidence | What it establishes | What remains unknown |
 | --- | --- | --- |
-| WebSocket heartbeat or a fresh host sample | The manager can deliver a message to this browser. | Whether the network owner is still processing requests. |
+| Feed heartbeat or a fresh host sample | The manager can deliver a message to this browser. | Whether the network owner is still processing requests. |
 | Public records under `/run` | The last state the network owner published. Unchanged values normally cause no write. | Whether the owner still has control. An old record can also belong to a healthy idle service. |
 | [Controller progress](../services/router/progress.mbt) | The same live network process recently advanced its main control loop. | Whether an individual service is ready or a pending command succeeded. |
 | [WAN mode and lease](../libs/model/uplink.mbt) | The active address, default gateway and resolver, or the absence of a valid lease. | Whether the upstream is reachable. |

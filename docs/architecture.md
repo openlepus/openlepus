@@ -115,7 +115,7 @@ The [production dispatcher](../apps/network/provider_runtime/runtime.mbt) reject
 
 | Command | Sans-I/O core | Linux adapter |
 | --- | --- | --- |
-| `httpd` | [HTTP exchange](../apps/daemons/httpd/protocol/) checks requests, constructs typed management calls, frames streaming bodies and decides when to switch to a WebSocket tunnel. | [HTTP worker](../apps/daemons/httpd/) loads credentials, binds the wired TLS listener, drops privileges and opens an authenticated Unix stream to the manager. |
+| `httpd` | [HTTP exchange](../apps/daemons/httpd/protocol/) checks requests, constructs typed management calls, frames streaming bodies and encodes server-sent events. | [HTTP worker](../apps/daemons/httpd/) loads credentials, binds the wired TLS listener, drops privileges and opens an authenticated Unix stream to the manager. |
 | `dnsd` | [DNS](../libs/model/service/dns/) selects local or upstream answers and manages cache entries, retries and deadlines. | [DNS worker](../apps/daemons/dnsd/) drives UDP and TCP, follows lease changes and replaces upstream resolvers. |
 | `dhcpd` | [DHCPv4](../libs/model/service/dhcp/) owns address selection, conflict decisions, leases and reply encoding. | [DHCP worker](../apps/daemons/dhcpd/) drives packet sockets and checkpoints leases before delivery. |
 | `ntpd` | [NTP](../libs/model/service/ntp/) handles packets and sample validation. | The [experimental observer](../apps/daemons/ntpd/) probes DHCP time sources on Linux. Clock adjustment and LAN serving are isolated experiments. |
@@ -139,7 +139,7 @@ Web Rescue shares the [MoonBit server](../apps/rescue/server/) and lwIP transpor
 | DNS | Local records and upstream forwarding on the wired LAN. Local records only on a separate simulated WLAN. | Direct IP access by default. The [optional resolver](testing.md#dns-in-web-rescue) requires the DHCP profile and answers for `rescue.test` over UDP and TCP without an upstream. | Direct IP access. |
 | WAN client, routes, filtering and Wi-Fi | Static IPv4 or an in-process native DHCP client. Linux handles forwarding and packet policy. The simulated station runs only in the lab. | One recovery interface. No WAN, forwarding, radio management or simulated station. | One recovery interface. |
 | Time service | [Experimental NTP observer](time.md#first-implementation-linux-only) on device images. No clock adjustment or LAN replies. | No NTP service. | No NTP service. |
-| Administration and observation | Local HTTPS dashboard, WebSocket snapshots, network trials and service health. | HTTP diagnostics and server-sent events. | The same read-only HTTP diagnostics and server-sent events. |
+| Administration and observation | Local HTTPS dashboard, live snapshots over SSE, network trials and service health. | HTTP diagnostics and server-sent events. | The same read-only HTTP diagnostics and server-sent events. |
 | Firmware and storage | Installed system update, confirmation and rollback. Durable network records in `/state`. | Read-only diagnostics by default. Only the provisioned build writes supported media during installation or repair. No writes to Linux service state. | The standalone ABI provides no block I/O. The [adapter profile](../libs/model/rescue/platform.mbt) reports disk access as unavailable on the initial page and event stream. The server refuses disk checks, installation and repair. |
 
 Keep maintenance commands and diagnostic decisions in the portable toolbox. Each runtime adapter supplies the required capabilities and each entry point exposes the tools available on its target. Use independent clients to verify the enabled services.
@@ -173,8 +173,8 @@ The [six test layouts](../tests/service-layouts/README.md#role-matrix) vary pack
 | [Init](../apps/init/) | Mount kernel filesystems, supervise the dashboard and network processes independently, feed the [BPI-R3 watchdog](service-management.md#bpi-r3-watchdog) and enforce the system trial deadline on installed images. Only development builds handle serial commands. |
 | [Network controller](../apps/network/) | Own interfaces, forwarding, daemon configuration and persistent network settings. The lab executable also supports upstream and client roles. |
 | [DHCPv4 server](../apps/daemons/dhcpd/) and [DNS forwarder](../apps/daemons/dnsd/) | Run as separate Linux workers under the network controller. DHCP persists LAN leases. DNS serves local names and forwards external queries to the configured upstream. |
-| [HTTPS worker](../apps/daemons/httpd/) | Terminate TLS on the wired LAN, authenticate the user and send typed calls, upload bytes and WebSocket frames to the local manager. |
-| [Manager](../apps/manager/) | Serve local assets, check management calls, translate service outcomes and carry subscriptions over WebSocket. |
+| [HTTPS worker](../apps/daemons/httpd/) | Terminate TLS on the wired LAN, authenticate the user and send typed calls and upload bytes to the local manager. Encode its event records for the browser. |
+| [Manager](../apps/manager/) | Serve local assets, check management calls, translate service outcomes and publish the selected readings and history. |
 | [Dashboard](../apps/dashboard/) | Render live readings and manage forms, reconnects, transfers and local chart history in Wasm-GC. |
 | [Model](../libs/model/) | Share configuration, validation, public state and media formats. A separate [UI package](../libs/model/ui/) maps those types to display text and elements. |
 | [Services](../services/) | Admit configuration changes, coordinate repairs, verify and write updates, collect readings and coordinate subscribers through one on-demand feed. |
@@ -262,7 +262,7 @@ Preserve boot-time lease and trial deadlines and keep first wired access indepen
 
 The [reactive Web guide](reactivity.md) explains how services publish state, how pages select subscriptions and how the browser handles command replies, gaps and reconnection. Pre-boot Rescue uses the same current-state model with a small server-sent event stream. Both surfaces follow the [Web interface guidelines](interface.md).
 
-The [metrics package](../services/metrics/) reads Linux kernel counters. A [feed](../services/feed/) starts collecting on demand with a default interval of one second. Each subscriber selects topics over a single WebSocket. A snapshot establishes the current revision. Updates carry changes and a heartbeat signals liveness. A failed sample is distinct from a numeric zero.
+The [metrics package](../services/metrics/) reads Linux kernel counters. A [feed](../services/feed/) starts collecting on demand with a default interval of one second. Each page sends a [read-only selection](reactivity.md#read-only-event-subscription) and reads SSE over HTTP/2 or short HTTP/1.1 responses. A snapshot establishes the current revision. Updates carry changes and a heartbeat signals liveness. A failed sample is distinct from a numeric zero.
 
 The network owner [publishes public records](../services/router/state.mbt) independently of browser demand. Changes wake subscribed network readers between ticks. A separate [private progress record](../services/router/progress.mbt) lets the manager check the owner when collecting a reading or admitting a change. The [reactive client](../apps/dashboard/readings.mbt) uses [mizchi/signals](https://mooncakes.io/docs/mizchi/signals) to update each card only when its inputs change.
 

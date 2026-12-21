@@ -62,7 +62,25 @@ fn status(state : String, message : String) -> Unit {
 }
 
 ///|
+let effects : Array[@subscription.Effect] = []
+
+///|
+/// Rendering a trial can open the editor and request history synchronously.
+/// Finish publishing the current reading before revoking it for the new
+/// selection. Drain nested effects before returning control to the browser.
 fn apply(effect : @subscription.Effect) -> Unit {
+  effects.push(effect)
+  if effects.length() > 1 {
+    return
+  }
+  defer effects.clear()
+  for i = 0; i < effects.length(); i = i + 1 {
+    render_effect(effects[i])
+  }
+}
+
+///|
+fn render_effect(effect : @subscription.Effect) -> Unit {
   match effect {
     Observe(id, body) =>
       observe(
@@ -93,50 +111,58 @@ fn apply(effect : @subscription.Effect) -> Unit {
       if has(Maintenance) {
         display_maintenance(stage, fallback=true)
       }
-    Changed(sample) => {
-      readings.publish(sample)
-      if sample is Some(values) {
-        text(Updated, tr(Updated(time=local_time(clock_ms()))))
-        has_reading.val = true
-        // A standalone editor should explain why changes are temporarily
-        // disabled even if this composition has no system card.
-        let note = if values.maintenance is Some(stage) && !has(Maintenance) {
-          locale.val.maintenance_text(stage)
-        } else {
-          ""
-        }
-        status("fresh", note)
-      } else {
-        render_operations()
-        chart.history.interrupt()
-        traffic.history.interrupted = true
-        if has_reading.val {
-          if has(Link(Wan)) {
-            text(Link(Wan), tr(LastKnown))
-            attr(Link(Wan), "data-state", "unknown")
-          }
-          if has(WifiState) {
-            text(WifiState, tr(LastKnown))
-            attr(WifiState, "data-state", "unknown")
-            text(WifiClients, tr(StationsUnknown))
-          }
-          if has(DhcpStatus) {
-            unknown_dhcp()
-          }
-          for id in [@ui.Element::GatewayWhen, WifiWhen, LeaseWhen] {
-            if has(id) {
-              attr(id, "data-state", "unknown")
-              text(id, tr(LastKnown))
-            }
-          }
-          if has(TrafficWhen) && traffic.held is None {
-            text(TrafficWhen, tr(LastKnown))
-          }
-          status("stale", tr(Stale))
-        } else {
-          status("unavailable", tr(Retry))
+    Reselecting => publish(None, interrupted=false)
+    Changed(sample) => publish(sample, interrupted=sample is None)
+  }
+}
+
+///|
+/// Revoke write access while waiting for a replacement snapshot. A new
+/// selection alone does not establish a gap in the device samples.
+fn publish(sample : @model.Values?, interrupted~ : Bool) -> Unit {
+  readings.publish(sample)
+  if sample is Some(values) {
+    text(Updated, tr(Updated(time=local_time(clock_ms()))))
+    has_reading.val = true
+    // A standalone editor should explain why changes are temporarily
+    // disabled even if this composition has no system card.
+    let note = if values.maintenance is Some(stage) && !has(Maintenance) {
+      locale.val.maintenance_text(stage)
+    } else {
+      ""
+    }
+    status("fresh", note)
+  } else {
+    render_operations()
+    if interrupted {
+      chart.history.interrupt()
+      traffic.history.interrupted = true
+    }
+    if has_reading.val {
+      if has(Link(Wan)) {
+        text(Link(Wan), tr(LastKnown))
+        attr(Link(Wan), "data-state", "unknown")
+      }
+      if has(WifiState) {
+        text(WifiState, tr(LastKnown))
+        attr(WifiState, "data-state", "unknown")
+        text(WifiClients, tr(StationsUnknown))
+      }
+      if has(DhcpStatus) {
+        unknown_dhcp()
+      }
+      for id in [@ui.Element::GatewayWhen, WifiWhen, LeaseWhen] {
+        if has(id) {
+          attr(id, "data-state", "unknown")
+          text(id, tr(LastKnown))
         }
       }
+      if has(TrafficWhen) && traffic.held is None {
+        text(TrafficWhen, tr(LastKnown))
+      }
+      status("stale", tr(Stale))
+    } else {
+      status("unavailable", tr(Retry))
     }
   }
 }

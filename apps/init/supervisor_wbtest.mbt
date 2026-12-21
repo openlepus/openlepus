@@ -1,4 +1,41 @@
 ///|
+test "restart leaves one bounded receipt window across wakes and worker loss" {
+  let window : RestartWindow = { due: None, }
+  assert_eq(window.wait(-1, 10L, trial=false), 1000)
+  assert_false(window.ready(10L, requested=false, expired=false))
+  assert_false(window.ready(20L, requested=true, expired=false))
+  assert_eq(window.wait(-1, 20L, trial=false), 250)
+  assert_eq(window.wait(2, 20L, trial=false), 2)
+  assert_eq(window.wait(0, 20L, trial=false), 0)
+  for i in 1..<250 {
+    let now = 20L + i.to_int64()
+    assert_false(window.ready(now, requested=i % 2 == 0, expired=false))
+    assert_eq(window.wait(1000, now, trial=false), 250 - i)
+  }
+  assert_eq(window.wait(-1, 270L, trial=false), 0)
+  assert_true(window.ready(270L, requested=false, expired=false))
+  assert_true(window.ready(271L, requested=true, expired=false))
+}
+
+///|
+test "unconfirmed boot expiry takes priority over a pending receipt" {
+  let end = @model.SYSTEM_TRIAL_SECONDS.to_int64() * 1000L
+  for left in [1, 249, 250, 251] {
+    let window : RestartWindow = { due: None, }
+    let now = end - left.to_int64()
+    assert_false(window.ready(now, requested=true, expired=false))
+    assert_eq(window.wait(-1, now, trial=true), left.min(250))
+    assert_true(window.ready(end, requested=false, expired=true))
+  }
+  let window : RestartWindow = { due: None, }
+  assert_eq(window.wait(-1, end, trial=true), 0)
+  assert_eq(window.wait(-1, end + 1L, trial=true), 0)
+  assert_eq(window.wait(-1, end + 1L, trial=false), 1000)
+  assert_true(window.ready(end, requested=true, expired=true))
+  assert_eq(window.due, None)
+}
+
+///|
 test "reaping an adopted child leaves the service running" {
   let running : Service = Running(42, 0L, INITIAL_DELAY_MS)
   let unchanged = running.reaped(43, 77L)

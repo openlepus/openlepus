@@ -16,23 +16,22 @@ test("a reconnect during reload cannot supply the next document's snapshot", {ti
     }
     page.on(name, observe);
   });
-  function socket(id) {
+  function feed(id) {
     return {
-      async waitForEvent(name, {predicate}) {
-        assert.equal(name, "framereceived");
+      async waitForFrame({predicate}) {
         const frame = {payload:JSON.stringify({type:"snapshot", data:{id}})};
         assert(predicate(frame));
         return frame;
       },
     };
   }
-  const current = socket(3);
+  const current = feed(3);
   page.reload = async () => {
-    page.emit("websocket", socket(1));
+    page.emit("observation", feed(1));
     page.emit("framenavigated", {});
-    page.emit("websocket", socket(2));
+    page.emit("observation", feed(2));
     page.emit("framenavigated", main);
-    page.emit("websocket", current);
+    page.emit("observation", current);
   };
   let fresh = false;
   page.locator = selector => {
@@ -41,7 +40,18 @@ test("a reconnect during reload cannot supply the next document's snapshot", {ti
   };
   const result = await subscriptionOnReload(page);
   assert(fresh);
-  assert.equal(result.socket, current);
+  assert.equal(result.feed, current);
   assert.deepEqual(result.data, {id:3});
+  assert.equal(page.listenerCount("framenavigated"), 0);
+
+  const editor = {...feed(4), history:true};
+  const watching = await subscriptionOnReload(page, {history:true, navigate:async () => {
+    page.emit("observation", {...feed(2), history:true});
+    page.emit("framenavigated", main);
+    page.emit("observation", current);
+    page.emit("observation", editor);
+  }});
+  assert.equal(watching.feed, editor);
+  assert.deepEqual(watching.data, {id:4});
   assert.equal(page.listenerCount("framenavigated"), 0);
 });

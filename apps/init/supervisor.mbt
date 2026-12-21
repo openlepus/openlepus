@@ -2,6 +2,52 @@
 const INITIAL_DELAY_MS = 2000
 
 ///|
+/// Manager blocks further writes before it hands a restart, reset or
+/// install receipt to httpd. Allow one short interval for that handoff
+/// without requiring an acknowledgement from either process or the client.
+priv struct RestartWindow {
+  mut due : Int64?
+}
+
+///|
+fn RestartWindow::ready(
+  self : RestartWindow,
+  now : Int64,
+  requested~ : Bool,
+  expired~ : Bool,
+) -> Bool {
+  if expired {
+    return true
+  }
+  if self.due is Some(at) {
+    return now >= at
+  }
+  if requested {
+    self.due = Some(now + 250L)
+  }
+  false
+}
+
+///|
+fn RestartWindow::wait(
+  self : RestartWindow,
+  delay : Int32,
+  now : Int64,
+  trial~ : Bool,
+) -> Int32 {
+  let mut wait = if delay < 0 { 1000 } else { delay.min(1000) }
+  if self.due is Some(at) {
+    wait = wait.min((at - now).max(0L).to_int())
+  }
+  // If supervision crossed the deadline, check expiry without sleeping.
+  if trial {
+    let end = @model.SYSTEM_TRIAL_SECONDS.to_int64() * 1000L
+    wait = wait.min((end - now).max(0L).to_int())
+  }
+  wait
+}
+
+///|
 priv enum Action {
   Reboot
   Poweroff
