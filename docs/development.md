@@ -173,7 +173,6 @@ For a host task with several steps, use a standalone `.mbtx` script and [Moonsh 
 | Build and test firmware | [firmware.mbtx](../tools/firmware.mbtx) | `loader`, `rescue`, `http`, `dns` |
 | Prepare disposable guests and updates | [image.mbtx](../tools/image.mbtx) | `device`, `bpi-r3`, `lab`, `factory`, `update`, `identity`, `provision`, `sign` |
 | Run guests and tests | [run.mbtx](../tools/run.mbtx) | `demo`, `guest`, `wired`, `test`, `probe`, [`ntp`](testing.md#ntp-correction-and-independent-client), [`coverage`](#moonbit-coverage) |
-| Exercise LepusFS | [lepusfs.mbtx](../tools/lepusfs.mbtx) | `pack`, [`disk`](testing.md#lepusfs-disk-and-root-boot) |
 
 The command registry reads `#custom.command` attributes from public functions.
 It checks names, package ownership and image profiles, then emits deterministic
@@ -233,7 +232,6 @@ moon run tools/firmware.mbtx -- --preview rescue --direct
 moon run tools/image.mbtx -- --mermaid factory --direct
 moon run tools/run.mbtx -- --preview probe rescue
 moon run tools/run.mbtx -- --mermaid test --compare
-moon run tools/lepusfs.mbtx -- --mermaid disk
 ```
 
 A preview shows groups and hides interpolated arguments. The graph shows the dependencies of the same plan used for execution. In `layouts`, the observer and cross compiler both depend on the same sysroot and [native compiler drivers](../tools/driver.mbtx). Each shared step runs once. The independent observation module can build while the service compiler prepares its adapted copy of Core. The guest plan waits for the dashboard and stripped programs before rendering pages. Use `refresh()` for a distinct invocation, as in the checksum checks before and after a system trial.
@@ -248,8 +246,6 @@ The [workspace](../moon.work) includes the shared model and Web libraries. The [
 
 The [model import check](../tests/e2e/model-imports.test.mjs) reads both package graphs from the pinned SDK immediately after checking the workspace. It inspects production imports, including Core, and excludes test dependencies. Decisions can use other model packages and the listed Core data types and codecs. Keep the UI downstream. Only [Netlink](../libs/model/netlink/moon.pkg) uses the external wire, route and tracker packages. Check their imports too. Review new dependencies for side effects before extending these lists.
 
-The [LepusFS writer test](testing.md#lepusfs-disk-and-root-boot) needs `getfattr` and `xz`. On Ubuntu, install `attr` and `xz-utils`.
-
 ```sh
 moon fmt --check
 moon fmt --check tools/*.mbtx
@@ -260,7 +256,7 @@ build_dir=$(moon run tools/build.mbtx -- root)
 moon check --target llvm,wasm-gc --deny-warn --target-dir "$build_dir"
 OPENLEPUS_BUILD_DIR="$build_dir" node --test tests/e2e/model-imports.test.mjs
 moon test apps/manager/internal/artifacts --release --deny-warn --target-dir "$build_dir"
-for tool in tools/{build,command-registry,firmware,image,lepusfs,run}.mbtx; do
+for tool in tools/{build,command-registry,firmware,image,run}.mbtx; do
   moon test "$tool" --deny-warn
 done
 moon run tools/run.mbtx -- coverage

@@ -122,4 +122,4 @@ OpenLepus uses [MoonBit formal verification](https://docs.moonbitlang.com/en/lat
 
 ## License
 
-OpenLepus source code and documentation use the [Apache License 2.0](LICENSE) unless otherwise noted. The [experimental Linux filesystem](platform/linux/lepusfs/) uses `GPL-2.0-only`. Third-party components in system images retain their own licenses. The [EFI dependency inventory](docs/firmware-licenses.md) records permissive application dependencies, selected license alternatives and separately licensed external firmware.
+OpenLepus source code and documentation use the [Apache License 2.0](LICENSE) unless otherwise noted. Third-party components in system images retain their own licenses. The [EFI dependency inventory](docs/firmware-licenses.md) records permissive application dependencies, selected license alternatives and separately licensed external firmware.

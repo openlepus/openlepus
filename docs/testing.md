@@ -135,27 +135,6 @@ The fixture supplies progress from a separate process that reports its monotonic
 
 One emulator process must boot the same private SD three times. After each fault the LAN client looks up its saved name before requesting its address again and checks the DHCP ACK. Idle periods longer than the hardware timeout before injection and after recovery check for false resets with the WAN disconnected.
 
-## LepusFS disk and root boot
-
-This optional experiment boots a minimal [LepusFS](lepusfs.md) root in an isolated ARM64 `virt` guest. Use the [pinned SDK](development.md#moonbit-nightly), the [kernel build tools](#build-the-guests), `llvm-extract`, `llc`, `llvm-nm`, `llvm-objcopy`, GNU coreutils, `getfattr` and `xz`.
-
-```sh
-moon run tools/build.mbtx -- qemu
-build_dir=$(moon run tools/build.mbtx -- root)
-PATH="$build_dir/qemu/bin:$PATH" JOBS=7 moon run tools/lepusfs.mbtx -- disk
-```
-
-The tool builds a dedicated kernel and `lepusfs-disk/root.img` in the build directory. QEMU boots with a read-only virtio disk, no initramfs and no network adapter. In `lepusfs-disk/root.log`, look for Linux mounting the LepusFS root read-only, [`/sbin/init`](../tests/lepusfs/main.mbt) printing `LepusFS ready` from `/message`, and a clean poweroff. The guest has 30 seconds to finish.
-
-To try the [writer](../tools/lepusfs.mbtx) alone, choose a [supported source tree](lepusfs.md#fixed-block-baseline) and an output path outside it. This example packs the reader sources as ordinary files.
-
-```sh
-build_dir=$(moon run tools/build.mbtx -- root)
-mkdir -p "$build_dir"
-moon test tools/lepusfs.mbtx --deny-warn
-moon run tools/lepusfs.mbtx -- pack platform/linux/lepusfs "$build_dir/example.lepusfs"
-```
-
 ## Private setup card
 
 Give the owner the single bilingual `setup.html` card in private, printed or on offline media. Match the card to the device when provisioning it. The owner needs a LAN cable and a browser. No build directory, terminal or Internet connection is required. Keep the directory containing the card on the provisioning machine. It includes private material that must never accompany the handout.

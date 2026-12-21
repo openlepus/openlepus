@@ -80,7 +80,7 @@ jobs:
         run: |
           moon fmt --check
           moon fmt --check tools/*.mbtx
-          for module in tests/{service-observer,lepusfs,ntp}; do
+          for module in tests/{service-observer,ntp}; do
             moon -C "$module" fmt --check
             moon -C "$module" check --deny-warn
           done
@@ -96,12 +96,6 @@ jobs:
           node --test tests/e2e/model-imports.test.mjs
           git diff --exit-code -- '*.mbti'
           test -z "$(git ls-files --others --exclude-standard -- '*.mbti')"
-      - name: Prepare LepusFS writer tests
-        run: |
-          if ! command -v getfattr || ! command -v xz; then
-            bash .github/ci/ubuntu-apt.sh update -qq
-            bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends attr xz-utils
-          fi
       - name: Prove shared model contracts with Z3
         run: |
           moon test tools/prove.mbtx --deny-warn
@@ -111,7 +105,7 @@ jobs:
           moon test apps/manager/internal/artifacts --release --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
           moon -C tests/service-observer test --deny-warn
           clang -Wall -Wextra -Werror -fsyntax-only tests/service-observer/{,proc/,x3/}linux.c
-          for tool in tools/{build,command-registry,firmware,image,lepusfs,run}.mbtx; do
+          for tool in tools/{build,command-registry,firmware,image,run}.mbtx; do
             moon test "$tool" --deny-warn
           done
           moon run tools/run.mbtx -- coverage --ci

@@ -254,7 +254,6 @@ fn bpi_r3_emulator(
 enum Kernel {
   Router
   BpiR3
-  LepusFSDisk
 }
 
 ///|
@@ -322,7 +321,6 @@ fn kernel(
     (match mode {
       Router => "/kernel"
       BpiR3 => "/bpi-r3/kernel"
-      LepusFSDisk => "/lepusfs-disk/kernel"
     })
   let src = tree + "/" + linux
   let out = tree + "/out"
@@ -358,32 +356,8 @@ fn kernel(
     "KBUILD_BUILD_TIMESTAMP=2026-01-01 00:00:00 +0000",
     "KBUILD_BUILD_VERSION=1",
   ]
-  let base_config = @env.current_dir().unwrap() +
+  let config = @env.current_dir().unwrap() +
     "/platform/boards/\{board}/linux.config"
-  let config = if mode is LepusFSDisk {
-    tree + "/disk.config"
-  } else {
-    base_config
-  }
-  if mode is LepusFSDisk {
-    let adapter = "platform/linux/lepusfs"
-    let dst = src + "/lepusfs"
-    let Step(create) = sh.stage("Prepare LepusFS") <+ "mkdir -p -- \{dst}"
-    let Step(rules) = sh.stage("Copy LepusFS build rules") <+
-      "cp \{adapter}/Kbuild \{dst}/"
-    let Step(driver) = sh.stage("Copy disk driver") <+
-      "cp \{adapter}/disk.c \{adapter}/disk.h \{dst}/"
-    let extend_config = task("Extend disk configuration", () => {
-      @fs.write_text(
-        config,
-        @fs.read_text(base_config) + @fs.read_text(adapter + "/disk.config"),
-      )
-    })
-    let Step(reader) = sh.stage("Install reader") <+
-      "cp \{tree}/../core.o \{dst}/core.o_shipped"
-    prepare.append([create, rules, driver, extend_config, reader])
-    args.push("ARCH_DRIVERS=lepusfs/")
-  }
   let Step(configure) = sh.stage("Configure Linux") <+
     "make \{args} KCONFIG_ALLCONFIG=\{config} allnoconfig"
   let check = task("Check required options", check_config(config, out))
@@ -411,7 +385,6 @@ enum Mode {
   Probe
   MediaProbe
   Ntp
-  LepusFSDisk
 }
 
 ///|
@@ -598,9 +571,6 @@ fn arm64(
     Probe =>
       return setup +
         test_program(cc, tc, "service-observer", "x3", build_dir, pkg="x3")
-    LepusFSDisk =>
-      return setup +
-        test_program(cc, tc, "lepusfs", "init", build_dir + "/lepusfs-disk")
     Fixture => [("manager/fixture", "fixture", "router")]
     Ntp =>
       [
@@ -940,9 +910,9 @@ let usage : String =
   #|  fetch PATH SHA256 URL ...     Verify and cache downloads
   #|  qemu                          Install the pinned emulator
   #|  qemu bpi-r3                   Install the pinned BPI-R3 emulator release
-  #|  kernel [--lepusfs-disk]
+  #|  kernel                         Build the ARM64 virt Image
   #|  kernel bpi-r3                 Build the BPI-R3 Image and SD device tree
-  #|  arm64 [guest|device|observer|layouts|probe|media-probe|ntp|lepusfs-disk]
+  #|  arm64 [guest|device|observer|layouts|probe|media-probe|ntp]
   #|  board-check                   Inspect device trees from the kernel sources
 
 ///|
@@ -975,8 +945,6 @@ async fn pipeline(
       submit(qemu(sh, build_dir + "/qemu", @fs.read_lines("tools/qemu.sha256")))
     ["kernel"] => submit(kernel(sh, build_dir, Router, limit))
     ["kernel", "bpi-r3"] => submit(kernel(sh, build_dir, BpiR3, limit))
-    ["kernel", "--lepusfs-disk"] =>
-      submit(kernel(sh, build_dir, LepusFSDisk, limit))
     ["arm64", .. target] => {
       let mode : Mode = match target {
         [] => Fixture
@@ -987,7 +955,6 @@ async fn pipeline(
         ["probe"] => Probe
         ["media-probe"] => MediaProbe
         ["ntp"] => Ntp
-        ["lepusfs-disk"] => LepusFSDisk
         _ => fail(usage)
       }
       if format is Some(_) {
@@ -1177,26 +1144,11 @@ async test "independent downloads precede ordered extraction and configuration" 
       q.find("Verify source 2")[0].requires(q.find("Verify source 1")[0]),
     )
     assert_false(q.to_mermaid().contains("private-build"))
-    for mode in [Router, LepusFSDisk] {
-      let view = kernel(sh, "private-build", mode, 2).inspect()
-      let build = view.find("Build ARM64 image")[0]
-      assert_true(build.requires(view.find("Check required options")[0]))
-      assert_true(build.requires(view.find("Verify source 2")[0]))
-      assert_true(view.find("Build BPI-R3 SD overlay and base tree").is_empty())
-      for
-        step in [
-          "Copy disk driver", "Install reader", "Extend disk configuration",
-        ] {
-        assert_eq(
-          view.find(step).length(),
-          if mode is LepusFSDisk {
-            1
-          } else {
-            0
-          },
-        )
-      }
-    }
+    let view = kernel(sh, "private-build", Router, 2).inspect()
+    let build = view.find("Build ARM64 image")[0]
+    assert_true(build.requires(view.find("Check required options")[0]))
+    assert_true(build.requires(view.find("Verify source 2")[0]))
+    assert_true(view.find("Build BPI-R3 SD overlay and base tree").is_empty())
   })
 }
 
@@ -1268,7 +1220,6 @@ async test "preview preserves sysroot order and target-specific build steps" {
     ),
     (Layouts, ["Compile observer", "Cross compile", "Strip manager"]),
     (Observer, ["Compile observer", "Strip init"]),
-    (LepusFSDisk, ["Compile init", "Strip init"]),
     (Probe, ["Compile x3", "Strip x3"]),
     (MediaProbe, ["Cross compile", "Strip media-probe-init"]),
   ]
