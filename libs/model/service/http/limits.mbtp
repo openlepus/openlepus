@@ -1,0 +1,42 @@
+///|
+predicate within_pool(pool : StreamPool, on_link : Int32, total : Int32) {
+  0 <= on_link && on_link <= total &&
+  (match pool {
+    Calls => on_link <= 16 && total <= 32
+    Observers => on_link <= 10 && total <= 20
+  })
+}
+
+///|
+lemma new_connection(pool : StreamPool, total : Int32, existing : Int32) where {
+  proof_require: within_pool(pool,existing,total),
+  proof_ensure: within_pool(pool,0,total),
+} {
+}
+
+///|
+lemma empty_worker(pool : StreamPool) where {
+  proof_ensure: within_pool(pool,0,0),
+} {
+}
+
+///|
+/// A deferred release belongs to one live reservation. Connections other
+/// than its owner lose only one unit of worker-wide occupancy.
+lemma released(pool : StreamPool, on_link : Int32, total : Int32, other : Int32) where {
+  proof_require: within_pool(pool,on_link,total),
+  proof_require: within_pool(pool,other,total),
+  proof_require: on_link > 0,
+  proof_require: on_link + other <= total,
+  proof_ensure: within_pool(pool,on_link - 1,total - 1),
+  proof_ensure: within_pool(pool,other,total - 1),
+} {
+}
+
+///|
+lemma other_connection(pool : StreamPool, on_link : Int32, total : Int32, other : Int32) where {
+  proof_require: within_pool(pool,on_link + 1,total + 1),
+  proof_require: within_pool(pool,other,total),
+  proof_ensure: within_pool(pool,other,total + 1),
+} {
+}

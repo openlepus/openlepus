@@ -1,12 +1,36 @@
 // Generated file, DON'T EDIT IT
 package "openlepus/model/service/dns/rules"
 
+import {
+  "moonbitlang/core/debug",
+}
+
 // Values
+pub fn cache_live(Int64, Int64) -> Bool
+
+pub fn can_advance(Int64, Int64, Int64) -> Bool
+
+pub fn can_start(Int32, Int32) -> Bool
+
 pub fn checked_length(Int32, Int32, Int32) -> Int32?
+
+pub fn evict(Int32, Int32) -> Bool
+
+pub fn reception(Bool, Int64, Int64) -> Reception
+
+pub fn reply_header(Int32, Int32, Int32, Int32) -> Bool
+
+pub fn same_question(Bool, Int32, Int32, Int32, Int32, Int32, Int32) -> Bool
 
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Reception {
+  Ignore
+  Timeout
+  Inspect
+}
 
 // Type aliases
 

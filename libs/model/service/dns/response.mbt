@@ -104,15 +104,23 @@ fn valid_rdata(data : BytesView, start : Int32, kind : Int32) -> Bool {
 /// a truncated response before granting a TCP retry.
 fn check_response(query : Query, xid : Int32, data : BytesView) -> Checked? {
   guard data.length() is (12..<=MAX_PACKET) &&
-    get16(data, 0) == xid &&
-    (get16(data, 2) & 0xf800) == 0x8000 &&
-    get16(data, 4) == 1 &&
+    @rules.reply_header(
+      xid,
+      get16(data, 0),
+      get16(data, 2) & 0xf800,
+      get16(data, 4),
+    ) &&
     read_name(data, 12) is Some((name, end)) &&
-    name == query.name &&
-    end + 4 == query.question_end &&
     end + 4 <= data.length() &&
-    get16(data, end) == query.qtype &&
-    get16(data, end + 2) == query.qclass else {
+    @rules.same_question(
+      name == query.name,
+      end + 4,
+      query.question_end,
+      get16(data, end),
+      query.qtype,
+      get16(data, end + 2),
+      query.qclass,
+    ) else {
     return None
   }
   let flags = get16(data, 2)

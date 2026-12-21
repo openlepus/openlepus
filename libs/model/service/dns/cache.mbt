@@ -63,7 +63,7 @@ fn CacheItem::matches(
 
 ///|
 fn CacheItem::live(self : CacheItem, now : Int64) -> Bool {
-  now - self.at < self.seconds.to_int64() * 1000L
+  @rules.cache_live(now - self.at, self.seconds.to_int64())
 }
 
 ///|
@@ -102,7 +102,7 @@ fn Forwarder::cached(
 
 ///|
 fn Forwarder::save(self : Forwarder, item : CacheItem) -> Unit {
-  if self.cache.length() == self.capacity {
+  if @rules.evict(self.cache.length(), self.capacity) {
     let mut oldest = 0
     for i, entry in self.cache {
       if !entry.live(item.at) {
