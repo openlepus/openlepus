@@ -102,13 +102,13 @@ Start with formatting, checks and tests for the affected packages. Inspect gener
 
 | Run | Coverage |
 | --- | --- |
-| [CI](../.github/workflows/ci.yml) on pull requests and `main` | Formatting, generated interfaces, LLVM and Wasm-GC tests and builds, [MoonBit coverage](#moonbit-coverage), tools, Chrome dashboard recovery and interface regressions |
-| [ARM64 system](../.github/workflows/guest.yml) on code pull requests | Boot the native device and check LAN recovery. Add suites for affected targets. |
+| [CI](../.github/workflows/ci.yml) on pull requests, merge groups and `main` | Formatting, generated interfaces, LLVM and Wasm-GC tests and builds, [MoonBit coverage](#moonbit-coverage), tools, Chrome dashboard recovery and interface regressions |
+| [ARM64 system](../.github/workflows/guest.yml) on code pull requests and merge groups | Boot the native device and check LAN recovery. Add suites for affected targets. |
 | ARM64 system on code pushes to `main` | Complete device regression with 30-second trials, both EFI loaders, BPI-R3, Rescue and isolated lab fault tests |
 
-The [rules for main](https://github.com/openlepus/openlepus/rules/29601417) require **dashboard** and **PR checks**. CI compares the test merge with its base to select the ARM64 workflows. Changes confined to Markdown and `docs/` skip the system tests. **PR checks** verifies that selection succeeded and that the dashboard and every selected workflow passed. An unexpected skip, cancellation or failure blocks merging.
+The [rules for main](https://github.com/openlepus/openlepus/rules/29601417) require **dashboard** and **PR checks**. CI compares a PR test merge with its first parent. For a merge group it compares the group head with the event’s base SHA so ARM64 selection includes earlier queued changes. Both required checks run again on the group. Changes confined to Markdown and `docs/` skip the system tests. **PR checks** verifies that selection succeeded and that the dashboard and every selected workflow passed. An unexpected skip, cancellation or failure blocks merging.
 
-Keep the branch up to date with `main` and resolve review conversations before merging. A newer revision of the same pull request replaces its previous run. Other pull requests, pushes and manual runs keep their own results. Report any gaps and distinguish hosted emulation from physical hardware tests.
+Resolve review conversations before merging. A newer revision of the same pull request replaces its previous run. Merge groups, other pull requests, pushes and manual runs keep their own results. Report any gaps and distinguish hosted emulation from physical hardware tests.
 
 The [guest plan](../.github/ci/guest-plan.sh) combines both sides of moves and all changed paths. Ordinary application changes run `smoke`. Storage changes add a wired and radio fault replay. Board, boot, shared Web, Rescue and supervision inputs select their respective suites. CI changes, shared builds and unclassified paths select the complete matrix. Check the plan summary for the selected jobs. Update the [selection tests](../tests/e2e/guest-plan.test.mjs) when changing the mapping.
 
@@ -116,7 +116,7 @@ The [guest plan](../.github/ci/guest-plan.sh) combines both sides of moves and a
 
 Use [GitHub Actions notifications](https://docs.github.com/en/subscriptions-and-notifications/how-tos/managing-github-actions-notifications) for runs you trigger. You can opt in to failure alerts only. For other contributors' runs, use the pull request's Checks tab. At a handoff, record the pull request, reviewed head, run link and who will investigate failures. Check those links when resuming work.
 
-While [auto-merge](../CONTRIBUTING.md#merging-a-reviewed-change) is pending, use a separate worktree for independent changes. If the base advances, disable auto-merge, refresh the branch and review the new diff. When a push cancels an older run, follow the replacement run on the latest head. Inspect the first failing job and its attempt log before rerunning a transient failure.
+While [queue entry or auto-merge](../CONTRIBUTING.md#merging-a-reviewed-change) is pending, use a separate worktree for independent changes. A base advance alone requires no branch update. Follow the new group checks if GitHub rebuilds the queue. When a push cancels an older run, follow the replacement run on the latest head. Inspect the first failing job and its attempt log before rerunning a transient failure.
 
 After merge, [CI](https://github.com/openlepus/openlepus/actions/workflows/ci.yml?query=branch%3Amain) and [ARM64 system](https://github.com/openlepus/openlepus/actions/workflows/guest.yml?query=branch%3Amain) run independently. Match results to the merge commit. Documentation-only pushes skip ARM64. On a regression, prioritize a fix or revert through the usual PR checks and replay the failing case on that revision. Defer changes that depend on the broken path. Unrelated work can continue. Verify recovery on the next complete run.
 

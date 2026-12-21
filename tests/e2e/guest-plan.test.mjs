@@ -97,3 +97,10 @@ test("a cold build runs the same native LAN checks as the two parallel jobs", ()
   assert(all.includes("native node tests/service-layouts/prepare.mjs --native"));
   assert(all.includes("native node --test tests/service-layouts/providers.test.mjs"));
 });
+
+test("merge groups select suites across all queued changes", () => {
+  const paths = ["apps/network/store.mbt", "apps/network/board.mbt", "docs/testing.md"];
+  const queue = {GITHUB_EVENT_NAME:"merge_group"};
+  assert.deepEqual(plan(paths, queue), {suites:["smoke"], board:true, storage:true});
+  assert.throws(() => plan(undefined, queue));
+});

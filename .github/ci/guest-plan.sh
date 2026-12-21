@@ -12,7 +12,7 @@ if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$HTTPS_BOOTS" != 0 ]]; then
 elif [[ -z "$TOOLCHAIN" ]]; then
   # A clean build or unidentified toolchain needs the serial fallback.
   selected=(all rescue)
-elif [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+elif [[ "$GITHUB_EVENT_NAME" == pull_request || "$GITHUB_EVENT_NAME" == merge_group ]]; then
   test -s "$RUNNER_TEMP/guest-paths"
   board=false
   selected=(smoke)

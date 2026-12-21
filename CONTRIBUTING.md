@@ -22,7 +22,11 @@ If the scope changes or a decision needs maintainer input, explain the specific 
 
 Review the complete diff against the issue and verify the head commit and current base. Resolve feedback and complete any requested reviews or agreed checkpoints before enabling a merge.
 
-When only [required checks](docs/development.md#local-feedback-and-github-actions) remain, the branch owner can enable **Auto-merge** with **Squash and merge** on a branch they alone update. Verify the head still matches the reviewed commit when enabling it. GitHub can keep auto-merge enabled across pushes by writers. Disable it before changing the branch, then review the new revision. For a shared branch, merge manually against the reviewed head after checks pass.
+Keep the reviewed head when `main` advances. Update the branch for conflicts or dependencies and review the resulting diff again. Resolve review conversations and verify the head SHA before requesting a merge.
+
+With the merge queue enabled, add the reviewed revision to the queue. GitHub tests it with the latest base and the changes ahead of it, then squashes passing changes in order. While [required checks](docs/development.md#local-feedback-and-github-actions) run on a sole-owner branch, enable auto-merge to enter the queue when eligible. Without a queue, choose **Squash and merge** for auto-merge. On shared branches, wait for checks and verify the reviewed head with the other writers before queuing or merging manually.
+
+Before pushing changes, remove any queue entry and disable auto-merge. Review the new revision before submitting it again. If GitHub removes a change from the queue, inspect the merge group checks and any conflicts before rejoining.
 
 If a check fails, investigate the failed attempt before retrying. Confirm the merged commit on `main` and report any [outstanding runs](docs/development.md#following-checks) separately.
 
