@@ -73,6 +73,32 @@ fn diagnostics_card(lang : @ui.Locale, system~ : Bool) -> Html {
       ]),
       el(P, attrs=[Id(DiagnosticAdvice)], []),
       el(Dl, rows),
+      div("network-probe", [
+        el(H3, [Text(lang.text(ProbeTitle))]),
+        div("fields", [
+          el(Label, [
+            Text(lang.text(ProbeTarget)),
+            Void(Input, [Type("text"), Id(ProbeTarget), Dir("ltr")]),
+          ]),
+          el(Label, [
+            Text(lang.text(ProbeResolver)),
+            Void(Input, [Type("text"), Id(ProbeResolver), Dir("ltr")]),
+          ]),
+        ]),
+        div("actions", [
+          el(Button, attrs=[Type("button"), Id(ProbeEcho)], [
+            Text(lang.text(ProbeEcho)),
+          ]),
+          el(Button, attrs=[Type("button"), Id(ProbeA)], [
+            Text(lang.text(ProbeA)),
+          ]),
+          el(Button, attrs=[Type("button"), Id(ProbeAAAA)], [
+            Text(lang.text(ProbeAAAA)),
+          ]),
+        ]),
+        el(P, attrs=[Id(ProbeStatus), AriaLive("polite")], []),
+        el(Pre, attrs=[Id(ProbeOutput), Dir("ltr"), Tabindex(0)], []),
+      ]),
       el(Button, attrs=[Type("button"), Id(ListenerRefresh)], [
         Text(lang.text(ListenerRefresh)),
       ]),

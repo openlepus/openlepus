@@ -53,6 +53,13 @@ pub(all) enum Element {
   ProcStatus
   ProcOutput
   DiagnosticAdvice
+  ProbeTarget
+  ProbeResolver
+  ProbeEcho
+  ProbeA
+  ProbeAAAA
+  ProbeStatus
+  ProbeOutput
   ListenerRefresh
   ListenerStatus
   ListenerRows
@@ -241,6 +248,13 @@ pub fn Element::id(self : Element) -> String {
     ProcStatus => "proc-status"
     ProcOutput => "proc-output"
     DiagnosticAdvice => "diagnostic-advice"
+    ProbeTarget => "probe-target"
+    ProbeResolver => "probe-resolver"
+    ProbeEcho => "probe-echo"
+    ProbeA => "probe-a"
+    ProbeAAAA => "probe-aaaa"
+    ProbeStatus => "probe-status"
+    ProbeOutput => "probe-output"
     ListenerRefresh => "listener-refresh"
     ListenerStatus => "listener-status"
     ListenerRows => "listener-rows"

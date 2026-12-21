@@ -62,6 +62,7 @@ The authenticated Linux device dashboard also offers read-only snapshots. Select
 
 | View | What to inspect |
 | --- | --- |
+| Network probes | Enter a numeric IPv4 address for one echo probe, or a DNS name for an A or AAAA lookup. A blank DNS server uses the device's current LAN address. Results are explicit samples and are not retried automatically. |
 | Processes | Process IDs, parents, known roles and resident memory. Missing role or memory information remains unknown. |
 | Filesystem space | Total, free and available capacity. Available space accounts for blocks reserved by the filesystem. |
 | Kernel diagnostics | Select a fixed kernel source, then choose **Read**. **Show last 20 lines** uses the same snapshot. Directory listings stop at 256 entries, and files above 64 KiB are refused. |

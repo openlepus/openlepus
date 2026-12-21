@@ -182,6 +182,13 @@ pub(all) enum Element {
   ProcStatus
   ProcOutput
   DiagnosticAdvice
+  ProbeTarget
+  ProbeResolver
+  ProbeEcho
+  ProbeA
+  ProbeAAAA
+  ProbeStatus
+  ProbeOutput
   ListenerRefresh
   ListenerStatus
   ListenerRows
@@ -390,6 +397,21 @@ pub(all) enum Message {
   TableEmpty
   TableSnapshot
   Diagnostics
+  ProbeTitle
+  ProbeTarget
+  ProbeResolver
+  ProbeEcho
+  ProbeA
+  ProbeAAAA
+  ProbeLoading
+  ProbeUnavailable
+  ProbeInvalid
+  ProbeNoReply
+  ProbeReply(String)
+  ProbeDnsCode(String)
+  ProbeTimeout
+  ProbeEmpty
+  ProbeSnapshot
   ListenerRefresh
   ListenerLoading
   ListenerUnavailable

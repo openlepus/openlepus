@@ -1,4 +1,8 @@
 import {
+  "openlepus/model/network_probe" @probe,
+  "openlepus/model/service/dns",
+  "openlepus/services/dnslookup",
+  "openlepus/services/icmp",
   "openlepus/services/listeners",
   "openlepus/services/netlink",
   "openlepus/services/filesystems",

@@ -1,0 +1,57 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/model/network_probe"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub const PATH : String = "/api/v1/diagnostics/probe"
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum Outcome {
+  EchoReply(Int64)
+  EchoNoReply
+  DnsAnswer(resolver~ : String, rcode~ : Int32, records~ : Array[Record])
+  DnsTimeout(String)
+  Unavailable
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct Record {
+  owner : String
+  kind : RecordKind
+  value : String
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum RecordKind {
+  A
+  AAAA
+  Cname
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum Request {
+  Echo(String)
+  Resolve(name~ : String, resolver~ : String?, ipv6~ : Bool)
+}
+pub fn Request::decode(String) -> Self raise
+pub fn Request::encode(Self) -> String raise
+pub fn Request::valid(Self) -> Bool
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct Response {
+  request : Request
+  outcome : Outcome
+}
+pub fn Response::decode(String) -> Self raise
+pub fn Response::encode(Self) -> String raise
+
+// Type aliases
+
+// Traits

@@ -104,6 +104,27 @@ const browser = {
     if (reset) list.scrollTop = 0;
     return list.scrollTop > 0;
   },
+  networkProbe(body, done) {
+    (async () => {
+      const response = await fetch("/api/v1/diagnostics/probe", {
+        method:"POST", body, cache:"no-store", redirect:"error",
+        headers:{"Content-Type":"application/json"}, signal:AbortSignal.timeout(6000),
+      });
+      if (!response.ok || !response.body) return "";
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder("utf-8", {fatal:true});
+      let size = 0, text = "";
+      try {
+        for (;;) {
+          const {done, value} = await reader.read();
+          if (done) return text + decoder.decode();
+          size += value.byteLength;
+          if (size > 131072) { await reader.cancel(); return ""; }
+          text += decoder.decode(value, {stream:true});
+        }
+      } finally { reader.releaseLock(); }
+    })().then(done, () => done(""));
+  },
   diagnosticRead(path, done) {
     (async () => {
       const response = await fetch(path, {cache:"no-store", signal:AbortSignal.timeout(5000)});
