@@ -2,6 +2,7 @@
 package "openlepus/model/switching"
 
 // Values
+pub fn record_generation(FixedArray[Byte]) -> Int32
 
 // Errors
 
@@ -24,6 +25,8 @@ pub fn Switch::counts(Self, Int32) -> (Int64, Int64)
 pub fn Switch::forward(Self, Int32, Int64, Int64, Int64) -> Int32
 pub fn Switch::new(expiry_ms~ : Int64) -> Self
 pub fn Switch::receive(Self, Int32, FixedArray[Byte], Int32, Int64) -> Plan
+pub fn Switch::record(Self, Int32) -> FixedArray[Byte]
+pub fn Switch::restore(Self, FixedArray[Byte]) -> Bool
 pub fn Switch::set_enabled(Self, Int32, Bool) -> Bool
 pub fn Switch::traffic(Self, Int32) -> (Int64, Int64, Int64)
 

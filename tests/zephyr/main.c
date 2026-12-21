@@ -44,6 +44,9 @@ void probe_free(void *ptr) {
 // only when the queue accepts the packet. Never transmit in interrupt context.
 K_MUTEX_DEFINE(switch_lock);
 extern int management_start(void);
+extern void flash_start(void);
+extern void interrupt_flash_once(void);
+extern void expire(int64_t now);
 extern int __real_net_recv_data(struct net_if *, struct net_pkt *);
 K_MSGQ_DEFINE(frames, sizeof(struct net_pkt *), 4, 8);
 int __wrap_net_recv_data(struct net_if *iface, struct net_pkt *pkt) {
@@ -83,15 +86,25 @@ int main(void) {
 
   uint8_t *input = frame_buffer(0), *output = frame_buffer(1);
   const struct device *uart = DEVICE_DT_GET(DT_CHOSEN(zephyr_console));
+  flash_start();
   if (management_start()) {
     printk("FAIL management\n");
     return 1;
   }
   printk("P3 ready\n");
   while (true) {
+    k_mutex_lock(&switch_lock, K_FOREVER);
+    expire(k_uptime_get());
+    k_mutex_unlock(&switch_lock);
     unsigned char command;
     if (!uart_poll_in(uart, &command)) {
       k_mutex_lock(&switch_lock, K_FOREVER);
+      if (command == 'F') {
+        interrupt_flash_once();
+        k_mutex_unlock(&switch_lock);
+        printk("P6 interrupt armed\n");
+        continue;
+      }
       if (!profile(command)) {
         k_mutex_unlock(&switch_lock);
         printk("FAIL profile\n");

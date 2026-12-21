@@ -48,6 +48,9 @@ pub fn emit_frame(port : Int32) -> Int32 {
 ///|
 /// UART fixture profiles, applied between frames.
 pub fn profile(command : Int32) -> Bool {
+  if pending() {
+    return false
+  }
   version.revision += 1
   match command.to_byte() {
     b'V' =>
@@ -101,6 +104,9 @@ fn put(offset : Int32, value : Int32) -> Unit {
 
 ///|
 pub fn management_buffer(write : Int32) -> FixedArray[Byte] {
+  if write == 2 {
+    return io_buffer
+  }
   if write == 1 {
     edit
   } else {
@@ -144,6 +150,11 @@ pub fn snapshot(now : Int64) -> Unit {
       }
     }
   }
+  let (_, deadline) = journal.trial.status()
+  put(24, if pending() { deadline - seconds(now) } else { 0 })
+  put(26, journal.outcome)
+  put(152, journal.port)
+  put(88, if journal.slot >= 0 { 1 } else { 0 })
   for i in 0..<64 {
     let row = 324 + i * 10
     if bridge.port[i] == 0 || now - bridge.seen[i] >= bridge.expiry {
@@ -161,44 +172,142 @@ pub fn snapshot(now : Int64) -> Unit {
 }
 
 ///|
-pub fn apply_port() -> Int32 {
-  let revision = (word(edit, 0) << 16) | word(edit, 2)
-  guard revision == version.revision else { return 409 }
-  let port = edit[4].to_int()
-  let flags = edit[5].to_int()
-  let native = word(edit, 6)
-  let mut n = 0
-  for i in 0..<8 {
-    let id = word(edit, 8 + 2 * i)
-    if id == 0 {
+extern "C" fn flash_io(write : Int32, slot : Int32) -> Int32 = "flash_io"
+
+///|
+let io_buffer : FixedArray[Byte] = FixedArray::make(116, b'\x00')
+
+///|
+priv struct Journal {
+  mut slot : Int32
+  mut port : Int32
+  mut generation : Int32
+  mut trial : Trial[FixedArray[Byte]]
+  mut outcome : Int32
+}
+
+///|
+let journal : Journal = {
+  slot: -1,
+  port: 0,
+  generation: 0,
+  trial: Confirmed(FixedArray::make(0, b'\x00')),
+  outcome: 0,
+}
+
+///|
+fn pending() -> Bool {
+  journal.trial is Pending(_, _, _, _)
+}
+
+///|
+fn seconds(now : Int64) -> Int32 {
+  (now / 1000L).to_int()
+}
+
+///|
+pub fn recover(nonce : Int32) -> Unit {
+  version.revision = nonce
+  let best = bridge.record(1)
+  for slot in 0..<2 {
+    if flash_io(0, slot) == 0 {
       continue
     }
-    guard n == i else { return 400 }
-    for j in 0..<i {
-      if word(edit, 8 + 2 * j) == id {
+    let generation = record_generation(io_buffer)
+    if generation > journal.generation {
+      for i in 0..<116 {
+        best[i] = io_buffer[i]
+      }
+      journal.generation = generation
+      journal.slot = slot
+    }
+  }
+  if journal.slot >= 0 {
+    ignore(bridge.restore(best))
+  }
+  journal.trial = Confirmed(best)
+}
+
+///|
+fn rollback(saved : FixedArray[Byte]) -> Unit {
+  if bridge.restore(saved) {
+    journal.trial = Confirmed(saved)
+    journal.outcome = 2
+    version.revision += 1
+  }
+}
+
+///|
+pub fn expire(now : Int64) -> Unit {
+  if pending() {
+    if journal.trial.decide(seconds(now), confirmed=false) is Restore(saved) {
+      rollback(saved)
+    }
+  }
+}
+
+///|
+fn persist(candidate : FixedArray[Byte]) -> Int32 {
+  let target = if journal.slot == 0 { 1 } else { 0 }
+  for i in 0..<116 {
+    io_buffer[i] = candidate[i]
+  }
+  if flash_io(1, target) == 0 ||
+    flash_io(0, target) == 0 ||
+    record_generation(io_buffer) != journal.generation + 1 {
+    journal.outcome = 3
+    return 503
+  }
+  journal.slot = target
+  journal.generation += 1
+  journal.trial = Confirmed(candidate)
+  journal.outcome = 1
+  version.revision += 1
+  200
+}
+
+///|
+pub fn apply_port(now : Int64) -> Int32 {
+  guard load32(edit, 0) == version.revision else { return 409 }
+  let port = edit[4].to_int()
+  if port == 0 {
+    guard pending() else { return 409 }
+    for i in 6..<24 {
+      if edit[i] != b'\x00' {
         return 400
       }
     }
-    n += 1
+    match edit[5].to_int() {
+      1 =>
+        match journal.trial.decide(seconds(now), confirmed=true) {
+          Persist(candidate) => return persist(candidate)
+          _ => return 409
+        }
+      2 => {
+        rollback(journal.trial.saved())
+        return 200
+      }
+      _ => return 400
+    }
   }
-  guard flags <= 7 && ((flags & 1) != 0 || n == 0) else { return 400 }
-  let ids = FixedArray::make(n, 0)
-  for i in 0..<n {
-    ids[i] = word(edit, 8 + 2 * i)
-  }
-  let mode : Mode = if (flags & 1) == 0 {
-    Access(native)
-  } else {
-    Trunk(native, ids)
-  }
+  guard !pending() && journal.generation < 0x7fffffff else { return 409 }
+  edit[4] = b'\x00'
+  guard settings(edit, 4) is Some(s) else { return 400 }
   guard bridge.configure(
     port,
-    mode,
-    enabled=(flags & 2) != 0,
-    isolated=(flags & 4) != 0,
+    s.mode,
+    enabled=(s.flags & 2) != 0,
+    isolated=(s.flags & 4) != 0,
   ) else {
     return 400
   }
   version.revision += 1
+  journal.port = port
+  journal.trial = journal.trial.begin(
+    bridge.record(journal.generation + 1),
+    deadline=seconds(now) + 16,
+    trial_id="port",
+  )
+  journal.outcome = 0
   200
 }

@@ -40,9 +40,9 @@ QEMU with SIGTERM. A timeout or missing marker fails the run.
 - P0 reaches the application on the serial console.
 - P1 checks 10,000 array results and balanced allocations using the
   SDK runtime on the 64 KiB Zephyr system heap. The switch, frame and management buffers
-  retain 10,152 requested bytes across this probe. Peak requested bytes
-  were 11,184. These figures exclude allocator overhead, network buffers
-  and stacks. The linker reported 792 KiB of RAM for the image.
+  retain 10,333 requested bytes across this probe. Peak requested bytes
+  were 11,365. These figures exclude allocator overhead, network buffers
+  and stacks. The linker reported 796 KiB of RAM for the image.
 - P3 exercises the [MoonBit core](../../libs/model/switching/switch.mbt)
   with five independent virtio-net devices. Each has its own Unix
   socket pair. The host sends 34 baseline frames, compares every expected
@@ -138,23 +138,53 @@ open the printed loopback URL. Stop it with Ctrl+C.
 node ../e2e/switch-web.mjs "$out/zephyr/zephyr.elf" --serve
 ```
 
-Choose a port, edit its mode and membership, then apply. A trunk accepts
+Choose a port, edit its mode and membership, then start a trial. A trunk accepts
 up to eight distinct tagged VLANs in this lab UI. PVID 0 selects tagged-only
 operation. Port indicators show administrative state. The page fetches a
 snapshot about once per second, including the nonexpired MAC table and
 64-bit counters. A background refresh preserves the selected port's draft.
 Reload discards that draft and reads the last received configuration.
 After a conflict, wait for a fresh snapshot before reloading. Writes apply
-to one port, are never replayed on reconnect and last only until reboot.
-Refresh the browser after reboot because revision numbers restart.
+to one port and are never replayed on reconnect. Confirm to keep the change.
+Refresh after reboot to get the new boot revision.
 
 The binary API uses network byte order. GET /switch returns a four-byte
 revision, five 64-byte port records and 64 ten-byte MAC records. The port
 record starts with flags, PVID and eight tagged slots as 16-bit words,
-then four reserved bytes and the five 64-bit counters described above.
+then four management bytes and the five 64-bit counters described above.
 A MAC record has a 16-bit port (zero if unused), a 16-bit VID and six
 address bytes. POST /switch accepts exactly 24 bytes with the revision,
 one-byte port, one-byte flags (trunk, enabled, isolated in bits 0–2),
 16-bit PVID and eight zero-padded 16-bit tagged slots. A successful write
 returns the updated snapshot. Both methods require X-OpenLepus set to
 switch. A switch lock serializes snapshots, changes and forwarding.
+
+## P6 Confirmation and recovery
+
+A change takes effect immediately. Confirm within 15–16 seconds or revert
+early. Zephyr checks the deadline even when the browser disconnects.
+Only one trial can run at a time. An expired or stale request returns 409.
+A failed save returns 503 and restores the confirmed settings. Recovery
+discards learned MAC entries. Counters survive a live rollback and reset
+on boot.
+
+In the snapshot, offsets 24 and 26 hold the remaining seconds and outcome
+as 16-bit words (0 initial or trying, 1 saved, 2 restored, 3 save failed).
+Offsets 88 and 152 indicate whether a saved configuration exists and which
+port is on trial (zero when idle). To finish, send the current revision,
+port zero, action 1 to confirm or 2 to revert and 18 zero bytes.
+
+Manual mode reuses a disposable 64 MiB switch-pflash.raw beside the ELF.
+Keep it private and stop the guest before moving the file. The QEMU virt
+second CFI bank holds two 256 KiB erase blocks. Each confirmation writes
+the inactive block with a 116-byte [record](../../libs/model/switching/record.mbt)
+containing a version, generation, five port configurations, CRC32 and a
+final commit marker. Boot selects the highest valid generation or uses
+defaults if neither record validates. Unconfirmed changes stay in RAM.
+
+The browser test uses separate temporary media. It checks cold boots,
+power loss during a trial, timeout with no browser, missing commit markers,
+CRC damage and recovery after a later save. The lab UART command F injects
+a partial write on the next save to exercise the error path. These tests
+cover emulated flash only. Board-specific erase behavior, power failure
+and endurance still need hardware validation.

@@ -410,6 +410,27 @@
       font-size: 13px;
     }
   }
+  #trial {
+    background: var(--soft);
+    border-radius: 10px;
+    padding: 14px;
+    margin-bottom: 14px;
+  }
+  #trial:not(.active),
+  #storage:empty {
+    display: none;
+  }
+  #storage {
+    margin: 0 0 12px;
+    color: var(--teal);
+  }
+  #confirm {
+    background: #3432e8;
+    color: white;
+    border: 0;
+    margin: 12px 6px 0 0;
+    font-weight: 600;
+  }
 </style>
 <body>
   <div id="app">OpenLepus · SW–05</div>
@@ -426,6 +447,7 @@
     async function request(body) {
       if (busy) return;
       $("save")?.setAttribute("disabled", "");
+      $("confirm").disabled = $("cancel").disabled = true;
       busy = true;
       clearTimeout(timer);
       const edit = $("editor");
@@ -452,10 +474,13 @@
         update(500);
       } finally {
         busy = false;
-        edit.inert = false;
+        const pending = state && state.getUint16(24) > 0;
+        $("trial").classList.toggle("active", Boolean(pending));
+        $("confirm").disabled = $("cancel").disabled = !online || !pending;
+        edit.inert = Boolean(pending);
         document
           .querySelectorAll("[data-port],#save,#reset")
-          .forEach((b) => (b.disabled = !online));
+          .forEach((b) => (b.disabled = !online || pending));
         timer = setTimeout(() => request(), 1000);
       }
     }
@@ -491,9 +516,15 @@
         if (tags) tags.split(",").forEach((tag, i) => data.setUint16(8 + 2 * i, Number(tag)));
         if (!busy) request(data);
       },
-      mount(page, receive, select, submit) {
+      mount(page, receive, select, submit, finish) {
         $("app").innerHTML = page;
         update = receive;
+        $("confirm").onclick = () => {
+          if (online && !busy) finish(1);
+        };
+        $("cancel").onclick = () => {
+          if (online && !busy) finish(2);
+        };
         const ports = document.querySelectorAll("[data-port]");
         for (const b of ports)
           b.onclick = () => {
