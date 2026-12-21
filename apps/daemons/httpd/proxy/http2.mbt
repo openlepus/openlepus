@@ -186,7 +186,7 @@ async fn multiplex(
     link.flush()
     while true {
       let left = clock.remaining(@async.now())
-      let budget = left.unwrap_or(@protocol.TUNNEL_IDLE_MS)
+      let budget = left.unwrap_or(@protocol.STREAM_IDLE_MS)
       guard budget > 0 else { break }
       let input = @async.with_timeout_opt(budget, io.read)
       if input is None && left is None && !link.slots.is_empty() {

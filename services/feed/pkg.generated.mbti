@@ -12,6 +12,15 @@ import {
 // Errors
 
 // Types and methods
+#derive(Eq)
+pub(all) enum Command {
+  Subscribe(Array[@model.Topic])
+  Unsubscribe(Array[@model.Topic])
+  Refresh
+  WatchHistory(UInt64)
+  UnwatchHistory
+}
+
 type Hub
 pub fn Hub::Hub(async () -> @model.SystemStatus, network? : async () -> @metrics.NetworkReading?, network_generation? : () -> UInt64, history? : async () -> @model.Journal?, watch_history? : async (() -> Unit) -> Unit, interval_ms? : Int32) -> Self
 pub fn Hub::connect(Self, batch? : Bool) -> Subscription
@@ -21,7 +30,7 @@ pub fn Hub::publish_maintenance(Self, @model.Maintenance) -> Unit
 pub async fn Hub::run(Self) -> Unit
 
 type Subscription
-pub fn Subscription::apply(Self, @model.Command) -> Unit
+pub fn Subscription::apply(Self, Command) -> Unit
 pub fn Subscription::close(Self) -> Unit
 pub async fn Subscription::next(Self) -> @model.Frame
 

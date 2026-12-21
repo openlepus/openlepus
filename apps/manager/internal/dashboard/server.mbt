@@ -214,9 +214,6 @@ async fn serve(
       if req.meth != Get {
         return reply(req, conn, 405, Method)
       }
-      if req.path == @model.WS_PATH {
-        return stream(req, conn, server.local_addr(), hub)
-      }
       let result = page(assets, sample, req.path, locale(req))
       respond(conn, req.path, result)
     })

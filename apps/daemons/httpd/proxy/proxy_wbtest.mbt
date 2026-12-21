@@ -205,58 +205,6 @@ async test "manager EOF before a response becomes one uncacheable gateway error"
 }
 
 ///|
-async test "a WebSocket upgrade preserves coalesced frames in both directions" {
-  @async.with_timeout(3000, () => {
-    let handshake = b"GET /api/v1/ws HTTP/1.1\r\nHost: r\r\nOrigin: https://r\r\n" +
-      b"Authorization: Basic fixture\r\nConnection: keep-alive, Upgrade\r\nUpgrade: websocket\r\n" +
-      b"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
-    let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
-    defer listener.close()
-    @async.with_task_group(group => {
-      let answer = Buffer()
-      let mut start = true
-      let client : Peer = {
-        read: () => {
-          if start {
-            start = false
-            Some(handshake + b"first")
-          } else {
-            @async.sleep(10000)
-            fail("tunnel did not cancel the reader on upstream EOF")
-          }
-        },
-        write: data => answer.write_bytesview(data),
-      }
-      group.spawn_bg(() => {
-        let manager = listener.accept()
-        defer manager.close()
-        let request = call(manager)
-        assert_eq(request.origin, "https://r")
-        assert_eq(request.kind, Watch)
-        manager.write(@protocol.Answer::new(101, 0).encode() + b"second")
-        assert_eq(manager.read_exactly(5), b"first")
-        manager.write(b"third")
-      })
-      exchange(
-        client,
-        "10.42.0.1",
-        value => value == "Basic fixture",
-        trace=false,
-        () => fixture(listener),
-      )
-      let result = answer.to_bytes()
-      let (reply, used) = @http1.response(result)
-      assert_eq(reply.status, 101)
-      assert_eq(
-        reply.field("sec-websocket-accept"),
-        Some(b"s3pPLMBiTxaQ9kYGzzhZRbK+xOo="),
-      )
-      assert_eq(result[used:].to_owned(), b"secondthird")
-    })
-  })
-}
-
-///|
 async test "a second fragmented header after Poll requires new credentials" {
   @async.with_timeout(3000, () => {
     let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))

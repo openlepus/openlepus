@@ -61,17 +61,7 @@ async fn run_router(
       @channel.check(stream, call.address)
       let lang : @ui.Locale = if call.english { En } else { ZhCN }
       let result = match call.kind {
-        Read if call.target == @model.WS_PATH =>
-          if call.origin != "https://" + call.host {
-            message(lang, 403, LocalOnly)
-          } else {
-            let body = b"Missing or invalid Upgrade header"
-            { head: @protocol.Answer::new(400, body.length()), body, }
-          }
         Read => page(assets, sample, call.target, lang)
-        Watch if call.origin != "https://" + call.host =>
-          message(lang, 403, LocalOnly)
-        Watch => return watch(stream, hub)
         Observe | Poll =>
           if call.origin != "https://" + call.host ||
             call.mime != "application/json" {

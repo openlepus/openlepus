@@ -15,10 +15,7 @@ pub const CONNECT_MS = 3000
 pub const RESPONSE_MS = 60000
 
 ///|
-pub const TUNNEL_IDLE_MS = 60000
-
-///|
-pub const TUNNEL_WRITE_MS = 30000
+pub const STREAM_IDLE_MS = 60000
 
 ///|
 priv enum Phase {
@@ -34,7 +31,6 @@ priv enum Phase {
 /// overlap until the manager replies. No client or manager socket is held.
 struct Exchange {
   client : @http1.Conn
-  mut key : String?
   metadata : @buffer.Buffer
   mut needed : Int32
   mut left : Int32
@@ -46,7 +42,6 @@ struct Exchange {
 pub fn Exchange::new() -> Exchange {
   {
     client: @http1.Conn::new(Server),
-    key: None,
     metadata: @buffer.Buffer(),
     needed: PREFIX,
     left: 0,
@@ -107,7 +102,7 @@ pub struct Forward {
 
 ///|
 /// Consume the parsed credentials once. Only the reconstructed request
-/// survives admission. Finish an empty body before a possible upgrade.
+/// survives admission.
 pub fn Exchange::authorize(
   self : Exchange,
   address : String,
@@ -115,11 +110,10 @@ pub fn Exchange::authorize(
 ) -> Result[Forward, Bytes] {
   guard self.phase is Checking(request) else { return Err(refused(400)) }
   self.phase = Finished
-  let (outgoing, key) = match admit(request, address, verify) {
+  let outgoing = match admit(request, address, verify) {
     Ok(outgoing) => outgoing
     Err(status) => return Err(refused(status, target=request.target))
   }
-  self.key = key
   self.poll = outgoing.kind is Poll && request.keep_alive
   let head = outgoing.encode()
   guard head.length() <= PREFIX + MAX_METADATA else { return Err(refused(400)) }
@@ -163,7 +157,7 @@ pub(all) enum Failure {
 
 ///|
 /// A failure can generate one final reply until the response starts.
-/// Never append another HTTP response after a partial body or upgrade.
+/// Never append another HTTP response after a partial body.
 pub fn Exchange::failed(self : Exchange, reason : Failure) -> Bytes? {
   guard self.phase is (Reading | Checking(_) | Waiting) else { return None }
   self.phase = Finished
@@ -201,13 +195,13 @@ pub fn Exchange::upload(self : Exchange, input : Bytes?) -> Transfer raise {
 }
 
 ///|
-pub(all) enum ReplyHead {
-  Response(Bytes, status~ : Int32)
-  Upgrade(Bytes, to_manager~ : Bytes, to_client~ : Bytes)
+pub struct ReplyHead {
+  wire : Bytes
+  status : Int32
 }
 
 ///|
-/// Buffer only the bounded envelope. Preserve coalesced data in both directions.
+/// Buffer only the bounded envelope. Preserve any coalesced body bytes.
 pub fn Exchange::reply(self : Exchange, data : Bytes) -> ReplyHead? raise {
   guard self.phase is Waiting && !data.is_empty() else {
     fail("missing local reply")
@@ -226,18 +220,7 @@ pub fn Exchange::reply(self : Exchange, data : Bytes) -> ReplyHead? raise {
   }
   let answer = Answer::decode(self.metadata.to_bytes())
   self.poll = self.poll && answer.status == 200 && answer.mime == EVENT_STREAM
-  let response = external(answer, self.key, reuse=self.poll)
-  if answer.status == 101 {
-    let head = self.client.send(Informational(response))
-    self.phase = Finished
-    return Some(
-      Upgrade(
-        head,
-        to_manager=self.client.trailing(),
-        to_client=data[pos:].to_owned(),
-      ),
-    )
-  }
+  let response = external(answer, reuse=self.poll)
   let head = self.client.send(Response(response))
   let count = data.length() - pos
   guard count <= answer.length else { fail("excess local body") }
@@ -248,7 +231,7 @@ pub fn Exchange::reply(self : Exchange, data : Bytes) -> ReplyHead? raise {
   } else {
     head + self.client.send(Data(data[pos:].to_owned()))
   }
-  Some(Response(wire, status=answer.status))
+  Some({ wire, status: answer.status, })
 }
 
 ///|

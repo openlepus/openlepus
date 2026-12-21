@@ -1,4 +1,15 @@
 ///|
+/// In-process changes to a reader's subscription.
+#derive(Eq)
+pub(all) enum Command {
+  Subscribe(Array[@model.Topic])
+  Unsubscribe(Array[@model.Topic])
+  Refresh
+  WatchHistory(UInt64)
+  UnwatchHistory
+}
+
+///|
 #derive(Eq)
 priv enum Source {
   Events
@@ -72,10 +83,7 @@ pub fn Hub::connect(self : Hub, batch~ : Bool = false) -> Subscription {
 
 ///|
 /// Change the selection atomically. Changes and refreshes force a full snapshot.
-pub fn Subscription::apply(
-  self : Subscription,
-  command : @model.Command,
-) -> Unit {
+pub fn Subscription::apply(self : Subscription, command : Command) -> Unit {
   guard !self.closed else { return }
   let before = self.topics.length()
   let network_active = self.hub.wants_network()

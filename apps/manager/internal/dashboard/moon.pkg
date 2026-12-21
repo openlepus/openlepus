@@ -1,7 +1,6 @@
 import {
   "openlepus/daemons/httpd/channel",
   "openlepus/daemons/httpd/protocol",
-  "moonbitstack/moonhttp/ws",
   "moonbitlang/core/async/raw_fd",
   "moonbitlang/core/async/io",
   "openlepus/manager/internal/artifacts",
@@ -18,7 +17,6 @@ import {
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/http",
-  "moonbitlang/core/async/websocket",
   "moonbitlang/core/async/socket",
   "moonbitlang/core/async/stdio",
   "moonbitlang/core/buffer",

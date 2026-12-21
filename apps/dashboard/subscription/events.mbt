@@ -47,7 +47,7 @@ pub fn Client::chunk(self : Client, id : Int32, text : String) -> Unit {
 pub fn Client::ended(self : Client, id : Int32, invalid : Bool) -> Unit {
   guard id == self.session && self.phase is Connected else { return }
   if invalid || !self.batch_end {
-    return self.disconnected(id, invalid_command=invalid)
+    return self.disconnected(id, invalid_selection=invalid)
   }
   // Do not clear the page or extend freshness just because a short
   // HTTP/1.1 response completed. Require a new baseline for every batch.

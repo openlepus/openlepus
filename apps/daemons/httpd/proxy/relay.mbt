@@ -15,22 +15,6 @@ async fn marker(stage : String) -> Unit {
 }
 
 ///|
-async fn Peer::pipe(
-  self : Peer,
-  other : Peer,
-  trailing : Bytes,
-  idle : @async.Timer,
-) -> Unit {
-  if !trailing.is_empty() {
-    (other.write)(trailing)
-  }
-  while (self.read)() is Some(data) {
-    @async.with_timeout(@protocol.TUNNEL_WRITE_MS, () => (other.write)(data))
-    idle.refresh()
-  }
-}
-
-///|
 async fn Peer::report(
   self : Peer,
   session : @protocol.Exchange,
@@ -129,45 +113,32 @@ async fn relay(
     err if @async.is_being_cancelled() => raise err
     _ => return client.report(session, GatewayError)
   }
-  match head {
-    Upgrade(wire, to_manager~, to_client~) => {
-      @async.with_timeout(@protocol.RESPONSE_MS, () => (client.write)(wire))
-      // A viewer can be silent while receiving a live feed. Count progress
-      // in either direction and cancel both pumps when either peer disconnects.
-      let idle = @async.Timer(@protocol.TUNNEL_IDLE_MS)
-      @async.any([
-        () => client.pipe(upstream, to_manager, idle),
-        () => upstream.pipe(client, to_client, idle),
-        () => idle.wait(),
-      ])
+  let { wire, status, } = head
+  @async.with_timeout(@protocol.RESPONSE_MS, () => {
+    (client.write)(wire)
+    if trace {
+      marker("response status=\{status}")
     }
-    Response(wire, status~) =>
-      @async.with_timeout(@protocol.RESPONSE_MS, () => {
-        (client.write)(wire)
-        if trace {
-          marker("response status=\{status}")
+    let mut input = None
+    for ;; {
+      match session.download(input) {
+        Read => input = Some((upstream.read)().unwrap_or(b""))
+        Write(piece) => {
+          (client.write)(piece)
+          input = None
         }
-        let mut input = None
-        for ;; {
-          match session.download(input) {
-            Read => input = Some((upstream.read)().unwrap_or(b""))
-            Write(piece) => {
-              (client.write)(piece)
-              input = None
-            }
-            End(tail) => {
-              if !tail.is_empty() {
-                (client.write)(tail)
-              }
-              break
-            }
+        End(tail) => {
+          if !tail.is_empty() {
+            (client.write)(tail)
           }
+          break
         }
-        if trace {
-          marker("complete status=\{status}")
-        }
-      })
-  }
+      }
+    }
+    if trace {
+      marker("complete status=\{status}")
+    }
+  })
 }
 
 ///|

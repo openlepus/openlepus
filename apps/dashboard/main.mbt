@@ -2,18 +2,6 @@
 fn bind(hide : FuncRef[() -> Unit], restore : FuncRef[() -> Unit]) -> Unit = "browser" "bind"
 
 ///|
-fn open_socket(
-  path : String,
-  id : Int32,
-  opened : FuncRef[(Int32) -> Unit],
-  received : FuncRef[(Int32, String) -> Unit],
-  closed : FuncRef[(Int32, Bool) -> Unit],
-) -> Unit = "browser" "open"
-
-///|
-fn use_events() -> Bool = "browser" "events"
-
-///|
 fn observe(
   path : String,
   id : Int32,
@@ -23,10 +11,7 @@ fn observe(
 ) -> Unit = "browser" "observe"
 
 ///|
-fn close_socket() -> Unit = "browser" "close"
-
-///|
-fn send(message : String) -> Unit = "browser" "send"
+fn close_observation() -> Unit = "browser" "close"
 
 ///|
 fn schedule(
@@ -91,19 +76,10 @@ fn render_effect(effect : @subscription.Effect) -> Unit {
         (id, invalid) => client().ended(id, invalid),
       )
     NextBatch(id) => schedule("batch", id, 700, id => client().next_batch(id))
-    Open(id) =>
-      open_socket(
-        @model.WS_PATH,
-        id,
-        id => client().opened(id),
-        (id, text) => client().message(id, text),
-        (id, invalid_command) => client().disconnected(id, invalid_command~),
-      )
     Close => {
       attr(Status, "data-progress", "false")
-      close_socket()
+      close_observation()
     }
-    Send(message) => send(message)
     SetTimer(token, ms) =>
       schedule("subscription", token, ms, t => client().timeout(t))
     History(window) => receive_activity(window)
@@ -234,7 +210,7 @@ fn main {
     )
   }
   topics.append(@ui.page_topics(cards))
-  active.val = Some(@subscription.Client::new(apply, events=use_events()))
+  active.val = Some(@subscription.Client::new(apply))
   if has(Resources) {
     topics.retain(t => t != Memory)
     on_toggle(@ui.Element::Resources.id(), open => {

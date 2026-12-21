@@ -46,68 +46,10 @@ fn message(text : String) -> Map[String, Json] raise StatusError {
 }
 
 ///|
-/// Encode a dashboard command. Subscription changes require at least one topic.
-///
-/// ```mbt check
-/// test {
-///   let command : @model.Command = Subscribe([Hostname, Uptime])
-///   assert_true(@model.decode_command(command.encode()) == command)
-/// }
-/// ```
-pub fn Command::encode(self : Command) -> String {
-  let json : Json = match self {
-    Refresh => { "type": "refresh" }
-    WatchHistory(id) =>
-      { "type": "watch-history", "watch": Json::string(id.to_string()) }
-    UnwatchHistory => { "type": "unwatch-history" }
-    Subscribe(topics) | Unsubscribe(topics) => {
-      let name = if self is Subscribe(_) { "subscribe" } else { "unsubscribe" }
-      {
-        "type": Json::string(name),
-        "topics": Json::array(topics.map(t => Json::string(t.wire_name()))),
-      }
-    }
-  }
-  json.stringify()
-}
-
-///|
 fn watch_id(text : String) -> UInt64 raise StatusError {
   let id = counter(text)
   guard id > 0UL else { raise InvalidResponse }
   id
-}
-
-///|
-/// Reject the entire command if any topic is unknown.
-pub fn decode_command(text : String) -> Command raise StatusError {
-  let fields = message(text)
-  match (fields.length(), fields) {
-    (1, { "type": String("refresh"), .. }) => Refresh
-    (1, { "type": String("unwatch-history"), .. }) => UnwatchHistory
-    (2, { "type": String("watch-history"), "watch": String(id), .. }) =>
-      WatchHistory(watch_id(id))
-    (
-      2,
-      {
-        "type": String("subscribe" | "unsubscribe" as name),
-        "topics": Array(items),
-        ..
-      },
-    ) => {
-      guard !items.is_empty() else { raise InvalidResponse }
-      let topics = items.map(item => {
-        guard item is String(key) else { raise InvalidResponse }
-        topic(key)
-      })
-      if name == "subscribe" {
-        Subscribe(topics)
-      } else {
-        Unsubscribe(topics)
-      }
-    }
-    _ => raise InvalidResponse
-  }
 }
 
 ///|

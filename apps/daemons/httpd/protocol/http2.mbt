@@ -63,7 +63,7 @@ pub fn admit_http2(
     keep_alive: true,
   }
   match admit(request, address, verify) {
-    Ok((call, None)) if call.encode().length() <= PREFIX + MAX_METADATA =>
+    Ok(call) if call.encode().length() <= PREFIX + MAX_METADATA =>
       Ok(
         (
           if call.kind is Poll {
@@ -99,7 +99,7 @@ pub fn http2_rejection(
 ///|
 pub fn Answer::http2_headers(self : Answer) -> Array[@header.Header] raise {
   let fields = [@header.Header::of(":status", self.status.to_string())]
-  for h in external(self, None).fields {
+  for h in external(self).fields {
     if h.name != b"connection" && h.name != b"transfer-encoding" {
       fields.push(h)
     }

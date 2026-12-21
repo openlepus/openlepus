@@ -5,7 +5,6 @@
 pub(all) enum Kind {
   Read
   Change
-  Watch
   Observe
   Poll
 }
@@ -110,7 +109,6 @@ pub fn Call::encode(self : Call) -> Bytes {
   let op : Byte = match self.kind {
     Read => 1
     Change => 2
-    Watch => 3
     Observe => 5
     Poll => 6
   }
@@ -134,7 +132,6 @@ pub fn Call::decode(data : Bytes) -> Call raise {
   let kind = match tag {
     1 => Kind::Read
     2 => Change
-    3 => Watch
     5 => Observe
     6 => Poll
     _ => fail("unknown management operation")
@@ -144,7 +141,6 @@ pub fn Call::decode(data : Bytes) -> Call raise {
     !host.is_empty() &&
     !address.is_empty() &&
     (lang == "en" || lang == "zh") &&
-    (kind != Watch || target == @model.WS_PATH) &&
     (
       !(kind is (Observe | Poll)) ||
       (target == @model.EVENTS_PATH && length > 0 && length <= MAX_SELECTION)
@@ -154,7 +150,7 @@ pub fn Call::decode(data : Bytes) -> Call raise {
     @http.body_error(
       length,
       install=target == @model.AdminAction::System(Install).path(),
-      get=kind is (Read | Watch),
+      get=kind is Read,
     )
     is None else {
     fail("invalid management call")
@@ -193,11 +189,6 @@ pub fn Answer::decode(data : Bytes, events~ : Bool = false) -> Answer raise {
         length == 0 &&
         mime == EVENT_STREAM &&
         [lang, code, params, operation].iter().all(v => v.is_empty())
-      ) ||
-      (
-        status == 101 &&
-        length == 0 &&
-        [mime, lang, code, params, operation].iter().all(v => v.is_empty())
       ) ||
       (
         status

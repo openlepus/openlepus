@@ -1,5 +1,5 @@
 ///|
-fn policy(raw : Bytes) -> Result[(Call, String?), Int32] {
+fn policy(raw : Bytes) -> Result[Call, Int32] {
   let (request, _) = @http1.request(raw) catch {
     err => return Err(err.status())
   }
@@ -14,9 +14,7 @@ test "only authenticated dashboard headers and trusted address metadata reach th
     b"X-Admin-Host: other\r\nX-Admin-Address: other\r\nProxy-Authorization: other\r\n" +
     b"Accept-Language: en\r\nCookie: lang=en\r\nConnection: keep-alive\r\n\r\n"
   let (parsed, _) = @http1.request(wire)
-  let (request, key) = admit(parsed, "10.42.0.1", value => {
-    @auth.verify(users, value)
-  }).unwrap()
+  let request = admit(parsed, "10.42.0.1", value => @auth.verify(users, value)).unwrap()
   assert_eq(request, {
     kind: Read,
     target: "/",
@@ -27,7 +25,6 @@ test "only authenticated dashboard headers and trusted address metadata reach th
     length: 0,
     english: true,
   })
-  assert_eq(key, None)
   assert_eq(Call::decode(request.encode()), request)
 }
 
@@ -72,7 +69,7 @@ test "one bounded request body per connection, larger only for firmware" {
     header in [
       b"Content-Length: 1\r\nContent-Length: 1", b"Content-Length: 1\r\nTransfer-Encoding: chunked",
       b"Transfer-Encoding: chunked", b"Authorization: Basic fixture", b"Origin: https://r\r\nOrigin: https://other",
-      b"Host: other",
+      b"Host: other", b"Connection: Upgrade\r\nUpgrade: example",
     ] {
     assert_true(policy(ordinary + base + header + b"\r\n\r\n") is Err(400))
   }

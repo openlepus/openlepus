@@ -55,6 +55,7 @@ The [standalone wired and BPI-R3 images](docs/service-management.md#current-imag
 Packaging common code once reduces duplication in the image. Linux can also share the executable's read-only code pages across these processes, reducing duplicated memory use. Each role retains its own heap, stack and runtime state in a separate process.
 
 - **Control plane** — PID 1 supervises the Web manager and network controller separately. The controller applies network settings and starts the HTTPS worker on the wired LAN. After authentication, the worker sends a typed request to the manager over a Unix domain socket.
+- **Live dashboard** — Each page requests [server-sent events](docs/reactivity.md#read-only-event-subscription). HTTP/2 lets tabs share a connection. With HTTP/1.1 the dashboard requests short batches so other requests can use the connection between batches.
 - **Network services** — The DHCPv4 server restores saved leases after a restart. The DNS forwarder resolves names from those leases even when the upstream is unavailable. The network controller runs the OpenLepus WAN DHCP client in-process.
 
 These device images start the OpenLepus DHCPv4 server and DNS forwarder on first boot with no dnsmasq fallback. The [experimental NTP worker](docs/time.md#first-implementation-linux-only) probes WAN DHCP time sources without adjusting the clock or serving LAN clients. The [comparison lab](docs/service-providers.md) retains dnsmasq as a reference.
@@ -101,7 +102,7 @@ The dashboard is a [projection of device state](docs/architecture.md#device-stat
 OpenLepus uses [MoonBit formal verification](https://docs.moonbitlang.com/en/latest/language/verification.html) for selected properties of production functions. For example, [the trial contract](libs/model/service/trial.mbt) requires rollback even if confirmation arrives exactly at the deadline. Tests check which saved settings are restored and whether the device actually restores them.
 
 - **DHCPv4 and DNS** — An ARP probe can proceed to the ownership check only after the observation window and a drained queue. DHCP replies fit a 1500-byte IPv4 datagram. Decoded DNS-over-TCP lengths must be positive and within the configured bounds.
-- **HTTPS and WebSocket** — The rules check request body limits, the parsed upgrade conditions and the remaining TLS input budget.
+- **HTTPS** — The rules check request body limits, the remaining TLS input budget and when an HTTP/2 upload may forward its final byte.
 - **Web Rescue and service probes** — Contracts check HTTP and event stream deadlines, selected conditions for partial DNS frames and the window for a deferred probe reply.
 
 [Run the proofs](docs/development.md#protocol-proofs) with the pinned SDK and Z3. Tests cover byte decoding, clock wraparound, adapter behavior and exchanges with independent clients.
