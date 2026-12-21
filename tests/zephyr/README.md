@@ -29,7 +29,7 @@ touch "$out/Kconfig/kconfig_module_dirs.cmake"
 cmake -S . -B "$out" -GNinja -DBUILD_VERSION=v4.3.0 -DBOARD=qemu_cortex_a53
 ninja -C "$out" -j8
 cc -Wall -Wextra -Werror clients.c -o "$out/clients"
-timeout -k 2 12 "$out/clients" "$out/zephyr/zephyr.elf"
+timeout -k 2 16 "$out/clients" "$out/zephyr/zephyr.elf"
 ```
 
 ## Reading the result
@@ -39,40 +39,73 @@ QEMU with SIGTERM. A timeout or missing marker fails the run.
 
 - P0 reaches the application on the serial console.
 - P1 checks 10,000 array results and balanced allocations using the
-  SDK runtime on the 64 KiB Zephyr system heap. The five-port switch
-  retains 1,456 requested bytes across this probe. Peak requested bytes
-  were 2,488. These figures exclude allocator overhead, network buffers
-  and stacks. The linker reported 544 KiB of RAM for the image.
+  SDK runtime on the 64 KiB Zephyr system heap. The switch and frame buffers
+  retain 9,134 requested bytes across this probe. Peak requested bytes
+  were 10,166. These figures exclude allocator overhead, network buffers
+  and stacks. The linker reported 552 KiB of RAM for the image.
 - P3 exercises the [MoonBit core](../../libs/model/switching/switch.mbt)
   with five independent virtio-net devices. Each has its own Unix
-  socket pair. The host sends 34 frames per boot, compares every expected
+  socket pair. The host sends 34 baseline frames, compares every expected
   copy byte for byte and checks all five sockets for unexpected traffic
   for 60 ms after each exchange. Frame sizes exclude FCS and QEMU framing.
   The learned reply is 1,514 bytes. The initial unknown unicast is 60 bytes.
 
-The guest reports the input port, expected egress mask (bit zero means
-port one) and the ingress port's cumulative admitted frames and requested
-copies. The harness checks these against its own counters. It covers
-unknown unicast, broadcast, multicast, same-port suppression, movement
-from port one to four and all 20 directed pairs. The lab expires entries
-after three seconds of source inactivity, checked on the next frame.
-The client waits four seconds to verify renewed flooding. Use an idle
-host so the guest can complete each learning sequence within the interval.
+- P4 adds 22 exchanges after the baseline. The client changes the guest
+  configuration over a private serial channel between frames. Every exchange
+  verifies the selected ports, all copies and all five ports' counters.
 
-The fixed 64-entry table replaces the least recently seen source on
-overflow. Host tests also cover invalid inputs, refresh, the exact expiry
-boundary and eviction. Run from the repository root.
+## VLAN and port checks
+
+The baseline uses access VLAN 1 and checks all 20 directed pairs, movement,
+same-port filtering and flooding. The guest expires learned entries after
+three seconds of source inactivity. The host waits four seconds to verify
+renewed flooding. Use an idle host to avoid unintended expiry during a run.
+
+The V command selects this topology.
+
+| Port | Mode | PVID and untagged egress | Tagged egress |
+| --- | --- | --- | --- |
+| 1, 2 | Access | 10 | None |
+| 3 | Access | 20 | None |
+| 4 | Trunk | 10 | 20 |
+| 5 | Trunk | None | 10, 20 |
+
+Access ports reject tags. Trunks admit a single 802.1Q tag for any member
+VLAN, including the native VLAN. Untagged ingress needs a PVID. The lab
+rejects VID 0 and 4095, stacked tags and provider tags. It checks the same
+MAC on two VLANs, preservation of priority and DEI on trunk copies, and
+insertion and removal of tags on full-size frames. The 64-entry table
+shares capacity across VLANs and replaces the least recently seen source.
+
+The I command isolates ports 1 and 2 from each other while retaining
+uplink access. D disables port 2 and flushes its learned addresses.
+E enables it with the previous isolation and VLAN membership. These
+commands are lab fixtures. Settings last for one boot.
+
+Each UART record lists the ingress port and egress mask (bit zero means
+port one), then five values per port in order. They are admitted frames,
+requested copies, admitted bytes, requested bytes and drops. Drops include
+ingress rejection and frames with no eligible output. Byte counts reflect
+tag and padding changes. The harness checks the low 32 bits of the 64-bit
+counters. Queue overflow and driver errors are outside these counters.
+
+Run the core tests from the repository root.
 
 ```sh
 moon test libs/model/switching --target llvm --deny-warn
 moon test libs/model/switching --target wasm-gc --deny-warn
 ```
 
+## Lab boundaries
+
 The C adapter wraps net_recv_data before local MAC filtering and queues
-up to four packets. It extracts the MAC addresses, supplies uptime and
-sends copies through the Zephyr drivers. MoonBit owns all forwarding
-decisions and counters. This fixture exercises serialized frames in a
-single untagged broadcast domain. It bypasses the normal IP receive path.
-Management, VLANs, loop prevention, throughput and hardware offload remain
+up to four packets. It passes frames and uptime to MoonBit, which parses
+the headers, decides where to forward and writes each output frame.
+Zephyr 4.3 uses a 14-byte header allowance in the virtio driver. CMake
+builds a private copy using NET_ETH_MAX_HDR_SIZE with VLAN support enabled
+for 1,518 bytes without FCS. The SDK source tree stays unchanged.
+
+Only serialized software forwarding is exercised. The lab bypasses normal
+IP reception. Web management, loops, throughput and hardware offload remain
 untested. Keep the image isolated. The build uses test randomness and
 reports an RWX load segment and ignored LLVM debug metadata.

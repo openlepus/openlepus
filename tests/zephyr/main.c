@@ -1,10 +1,14 @@
+#include <zephyr/drivers/uart.h>
 #include <zephyr/kernel.h>
 #include <zephyr/net/ethernet.h>
 #include <zephyr/net/net_pkt.h>
 
 extern int probe_init(int argc, char **argv);
 extern int probe(int seed);
-extern int egress(int port, int64_t src, int64_t dst, int64_t now);
+extern int egress(int port, int length, int64_t now);
+extern int profile(int command);
+extern uint8_t *frame_buffer(int output);
+extern int emit_frame(int port);
 extern int64_t count(int port, int tx);
 extern void moonbit_allocator_init(void);
 static unsigned allocations, releases, live, peak;
@@ -72,42 +76,61 @@ int main(void) {
     if (!device_is_ready(ports[i]))
       return 1;
 
+  uint8_t *input = frame_buffer(0), *output = frame_buffer(1);
+  const struct device *uart = DEVICE_DT_GET(DT_CHOSEN(zephyr_console));
   printk("P3 ready\n");
   while (true) {
+    unsigned char command;
+    if (!uart_poll_in(uart, &command)) {
+      if (!profile(command)) {
+        printk("FAIL profile\n");
+        return 1;
+      }
+      printk("P4 profile=%c\n", command);
+    }
     struct net_pkt *pkt;
-    k_msgq_get(&frames, &pkt, K_FOREVER);
+    if (k_msgq_get(&frames, &pkt, K_MSEC(10)))
+      continue;
     const struct device *in = net_if_get_device(net_pkt_iface(pkt));
     int port = 0;
     for (int i = 0; i < 5; ++i)
       if (ports[i] == in)
         port = i + 1;
     size_t len = net_pkt_get_len(pkt);
-    uint8_t header[14];
     net_pkt_cursor_init(pkt);
-    if (!port || len < sizeof(header) || len > 1514 ||
-        net_pkt_read(pkt, header, sizeof(header))) {
+    if (!port || len > 1518 || net_pkt_read(pkt, input, len)) {
       net_pkt_unref(pkt);
-      continue;
+      printk("FAIL receive\n");
+      return 1;
     }
-    int64_t src = 0, dst = 0;
-    for (int i = 0; i < 6; ++i) {
-      src = (src << 8) | header[i + 6];
-      dst = (dst << 8) | header[i];
-    }
-    int mask = egress(port, src, dst, k_uptime_get());
-    for (int i = 0; i < 5; ++i) {
+    net_pkt_unref(pkt);
+    int mask = egress(port, len, k_uptime_get());
+    for (int i = 0; i < 5; i++) {
       if (!(mask & (1 << i)))
         continue;
+      int size = emit_frame(i + 1);
       const struct ethernet_api *api = ports[i]->api;
-      net_pkt_cursor_init(pkt);
-      if (api->send(ports[i], pkt)) {
+      struct net_if *iface = net_if_lookup_by_dev(ports[i]);
+      struct net_pkt *copy =
+          net_pkt_alloc_with_buffer(iface, size, AF_UNSPEC, 0, K_NO_WAIT);
+      if (!copy || !size || net_pkt_write(copy, output, size)) {
+        if (copy)
+          net_pkt_unref(copy);
+        printk("FAIL buffer\n");
+        return 1;
+      }
+      net_pkt_cursor_init(copy);
+      int result = api->send(ports[i], copy);
+      net_pkt_unref(copy);
+      if (result) {
         printk("FAIL transmit\n");
-        net_pkt_unref(pkt);
         return 1;
       }
     }
-    net_pkt_unref(pkt);
-    printk("P3 in=%d mask=%d rx=%u tx=%u\n", port, mask,
-           (unsigned)count(port, 0), (unsigned)count(port, 1));
+    printk("P4 in=%d mask=%d", port, mask);
+    for (int p = 1; p <= 5; p++)
+      for (int f = 0; f < 5; f++)
+        printk(" %u", (unsigned)count(p, f));
+    printk("\n");
   }
 }
