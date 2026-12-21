@@ -3,6 +3,7 @@ import {execFileSync, spawnSync} from "node:child_process";
 import {link, mkdir, mkdtemp, rm, symlink, writeFile} from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
+import {checkCommandEntries} from "./command-archive.mjs";
 import {auditBusybox, readNewc} from "./image-busybox-audit.mjs";
 
 async function fixture(t) {
@@ -20,9 +21,9 @@ function archive(dir, names) {
 }
 
 // gen_init_cpio includes a NUL in symlink data, unlike GNU cpio.
-function newcEntry(name, mode, data, ino) {
+function newcEntry(name, mode, data, ino, nlink = 1) {
   const filename = Buffer.from(name + "\0");
-  const fields = [ino, mode, 0, 0, 1, 0, data.length, 0, 0, 0, 0, filename.length, 0];
+  const fields = [ino, mode, 0, 0, nlink, 0, data.length, 0, 0, 0, 0, filename.length, 0];
   const header = Buffer.from("070701" + fields.map(n => n.toString(16).padStart(8, "0")).join(""));
   const pad = bytes => Buffer.alloc((4 - bytes.length % 4) % 4);
   const prefix = Buffer.concat([header, filename]);
@@ -122,4 +123,32 @@ test("reject symlink cycles instead of reporting a clean image", async t => {
   await symlink("two", path.join(dir, "bin/one"));
   await symlink("one", path.join(dir, "bin/two"));
   assert.throws(() => auditBusybox(archive(dir, ["bin", "bin/one", "bin/two"])), /invalid symlink chain/);
+});
+
+test("command archives require exact paths, independent PID 1 and a single payload per group", () => {
+  const empty = Buffer.alloc(0), shared = Buffer.from("commands"), init = Buffer.from("init");
+  const paths = ["/sbin/lepus", "/bin/ps"];
+  function check({name = "bin/ps", ino = 1, count = 2, payload = shared, extra = [],
+                  boot = 2, first = empty, mode = 0o100755} = {}) {
+    const image = Buffer.concat([
+      newcEntry("sbin/lepus", 0o100755, first, 1, count),
+      newcEntry(name, mode, payload, ino, count),
+      newcEntry("init", 0o100755, init, boot, 2),
+      newcEntry("sbin/init", 0o100755, empty, boot, 2),
+      newcEntry("sbin/nft", 0o100755, Buffer.from("nft"), 3),
+      ...extra,
+      newcEntry("TRAILER!!!", 0, empty, 4),
+    ]);
+    checkCommandEntries(readNewc(image), paths, shared, init, false);
+  }
+  check();
+  assert.throws(() => check({name:"sbin/ps"}), /command paths/);
+  assert.throws(() => check({ino:5}), /sbin\/lepus/);
+  assert.throws(() => check({boot:1}), /sbin\/lepus/);
+  assert.throws(() => check({count:3}), /sbin\/lepus/);
+  assert.throws(() => check({mode:0o120777}), /bin\/ps/);
+  assert.throws(() => check({payload:init}), /wrong executable/);
+  assert.throws(() => check({first:shared}), /sbin\/lepus/);
+  assert.throws(() => check({extra:[newcEntry("usr/bin/lab", 0o100755, shared, 5)]}), /command paths/);
+  assert.throws(() => check({extra:[newcEntry("other", 0o100755, empty, 1, 2)]}), /sbin\/lepus/);
 });

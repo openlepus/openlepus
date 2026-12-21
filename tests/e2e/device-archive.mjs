@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { readFile, stat } from "node:fs/promises";
 import { buildPath } from "./artifacts.mjs";
 import { auditBusybox, readNewc } from "./image-busybox-audit.mjs";
+import {checkCommandArchive} from "./command-archive.mjs";
 
 // Device images must omit standalone services and lab programs.
 export function checkHardwareLayout(archive) {
@@ -19,6 +20,7 @@ export function checkHardwareLayout(archive) {
 // The emulator may inject faults into PID 1, never into the device services.
 export async function checkDevicePrograms(dir, archive, program) {
   const entries = checkHardwareLayout(archive);
+  await checkCommandArchive(archive, "production", program);
   assert.deepEqual(auditBusybox(archive), [], "device BusyBox inventory");
   assert(!entries.some(path => /(^|\/)(dnsmasq|lab|observer|hostapd|nginx|admin\.conf|https-trace)$/.test(path)));
   assert(!entries.includes("bin/lsh"), "production image must not install lsh");

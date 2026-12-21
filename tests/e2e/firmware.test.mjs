@@ -9,6 +9,7 @@ import test from "node:test";
 import { gunzipSync } from "node:zlib";
 import { deviceData, region, seedData, seedSettings, systemSlots } from "./firmware-disk.mjs";
 import { auditBusybox } from "./image-busybox-audit.mjs";
+import {checkInstalledCommands} from "./command-archive.mjs";
 import { upstreamDhcp } from "./dhcp-upstream.mjs";
 import { loopbackPort } from "./loopback.mjs";
 import { recover, retryInstall, watchWrites } from "./recovery.mjs";
@@ -56,9 +57,7 @@ if (process.env.OPENLEPUS_LAB_REFERENCE !== "1" && !process.env.OPENLEPUS_INSTAL
   });
 
   test(firmwareName + " installed system archive uses named hard links", async t => {
-    const slot = await readFile(images + "/factory.olst");
-    const archive = gunzipSync(slot.subarray(768 + Math.ceil(slot.readUInt32LE(260)/512)*512));
-    assert.deepEqual(auditBusybox(archive), [], "installed system must not depend on BusyBox");
+    const {archive} = await checkInstalledCommands(images + "/factory", "production", direct);
     const entries = execFileSync("cpio", ["-it", "--quiet"], {input:archive, encoding:"utf8"}).split("\n");
     for (const path of ["bin/busybox", "bin/lsh", "bin/sh", "lab", "router", "network"]) {
       assert(!entries.includes(path), path);
@@ -84,9 +83,7 @@ if (process.env.OPENLEPUS_LAB_REFERENCE !== "1" && !process.env.OPENLEPUS_INSTAL
 
   if (process.env.OPENLEPUS_UPDATE === "1") {
     test(firmwareName + " signed update has no BusyBox dependency", async () => {
-      const slot = await readFile(images + "/test-2.olst");
-      const archive = gunzipSync(slot.subarray(768 + Math.ceil(slot.readUInt32LE(260) / 512) * 512));
-      assert.deepEqual(auditBusybox(archive), [], "signed update must not depend on BusyBox");
+      await checkInstalledCommands(images + "/test-2", "production", direct);
     });
   }
 
