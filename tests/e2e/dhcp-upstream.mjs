@@ -12,7 +12,8 @@ export async function upstreamDhcp(t, path, {echo = false, unicast = false, rebi
   const peer={mac:Buffer.from("525400221101","hex")};
   const server=Buffer.from([192,0,2,2]), lease=Buffer.from([192,0,2,40]);
   const silent = Buffer.from([192,0,2,9]);
-  const status={acks:0, renewals:0, rebindings:0, echoRequests:0, echoes:0, gatewayRequests:0, gatewayEchoes:0, echoEnabled:echo, dnsQueries:0};
+  const status={acks:0, renewals:0, rebindings:0, replacementRenewals:0, echoRequests:0, echoes:0, gatewayRequests:0, gatewayEchoes:0, echoEnabled:echo, dnsQueries:0};
+  let renewalXid;
   function checksum(data) {
     let sum=0;
     for(let i=0;i<data.length;i+=2) sum+=(data[i]<<8)|(data[i+1]??0);
@@ -26,9 +27,11 @@ export async function upstreamDhcp(t, path, {echo = false, unicast = false, rebi
       if(tail.length<4+n)break;
       const f=tail.subarray(4,4+n);tail=tail.subarray(4+n);
       if(f.length<42)continue;
-      if(echo && f.readUInt16BE(12)===0x806 && f.readUInt16BE(20)===1 && f.subarray(38,42).equals(server)) {
+      if(echo && f.readUInt16BE(12)===0x806 && f.readUInt16BE(20)===1) {
+        const target = f.subarray(38,42);
+        if (!target.equals(server) && !(rebind && target.equals(silent))) continue;
         socket.write(Buffer.from([0,0,0,42,...f.subarray(6,12),...peer.mac,8,6,0,1,8,0,6,4,0,2,
-          ...peer.mac,...server,...f.subarray(22,28),...f.subarray(28,32)]));
+          ...peer.mac,...target,...f.subarray(22,28),...f.subarray(28,32)]));
         continue;
       }
       if(echo && f.readUInt16BE(12)===0x800 && f[23]===1 && f.subarray(30,34).equals(server)) {
@@ -111,8 +114,28 @@ export async function upstreamDhcp(t, path, {echo = false, unicast = false, rebi
       }
       const renewing = type===3 && !b.subarray(12,16).equals(Buffer.alloc(4));
       const broadcast = f.subarray(30,34).equals(Buffer.alloc(4,255));
-      if(rebind && renewing && !broadcast) { status.renewals++; continue; }
-      if(rebind && renewing && broadcast) status.rebindings++;
+      if (rebind && renewing) {
+        assert.deepEqual(b.subarray(12,16), lease);
+        assert.deepEqual(f.subarray(26,30), lease);
+        assert.deepEqual(opts.get(61), Buffer.from([1,...f.subarray(6,12)]));
+        assert(!opts.has(50) && !opts.has(54), "renewal must use ciaddr");
+        if (broadcast) {
+          assert(status.renewals > 0 && !status.rebindings, "expected T2 after unanswered T1");
+          assert.equal(b.readUInt32BE(4), renewalXid, "T2 continues the renewal transaction");
+          status.rebindings++;
+        } else if (status.rebindings) {
+          // The rebind ACK came from .2 but option 54 selected .9.
+          assert.deepEqual(f.subarray(30,34), silent, "renew with the new server identifier");
+          assert.notEqual(b.readUInt32BE(4), renewalXid, "new renewal transaction");
+          source = silent;
+          status.replacementRenewals++;
+        } else {
+          assert.deepEqual(f.subarray(30,34), server);
+          renewalXid ??= b.readUInt32BE(4);
+          status.renewals++;
+          continue;
+        }
+      }
       if(type===3)status.acks++;
       const r=Buffer.from(b.subarray(0,236));
       r[0]=2;r.fill(0,12,28);lease.copy(r,16);source.copy(r,20);

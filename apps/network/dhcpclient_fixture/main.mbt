@@ -41,9 +41,11 @@ async fn main {
   let mut selected = false
   let mut applied = false
   let mut rebound = false
+  let mut renewed = false
   for _ in 0..<(if rebind { 1200 } else { 500 }) {
     if applied {
-      if machine.tick(now(), 0x87654321U) is ClientSend(xid, phase, server) {
+      let next = if rebound { 0x87654322U } else { 0x87654321U }
+      if machine.tick(now(), next) is ClientSend(xid, phase, server) {
         transport.send(xid, phase, server)
         assert_true(machine.sent(now()))
       }
@@ -67,9 +69,13 @@ async fn main {
             guard rebind && grant.reply.server_id == 0xc0000209U else {
               fail("unexpected rebinding server")
             }
+            if rebound {
+              renewed = true
+              break
+            }
             println("DHCP CLIENT: REBOUND")
             rebound = true
-            break
+            continue
           }
           applied = true
           if !rebind {
@@ -91,6 +97,7 @@ async fn main {
   }
   guard applied else { fail("WAN DHCP exchange timed out") }
   guard !rebind || rebound else { fail("WAN DHCP rebinding timed out") }
+  guard !rebind || renewed else { fail("replacement server renewal timed out") }
   println("DHCP CLIENT: PASS")
   for ;; {
     @async.sleep(60000)
