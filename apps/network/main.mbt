@@ -120,6 +120,10 @@ pub async fn run_lab() -> Unit {
     Some(event) if verification() &&
       @env.get_env_var("OPENLEPUS_ROLE") == Some("rescue-client") =>
       rescue_callback(event)
+    Some(event) if verification() &&
+      @env.get_env_var("OPENLEPUS_ROLE") == Some("lease") &&
+      @env.get_env_var("OPENLEPUS_LEASE_LIFECYCLE") == Some("verify") =>
+      lease_callback(event)
     Some("bound" | "renew") => bound()
     Some(_) => ()
     None => {

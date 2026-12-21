@@ -91,11 +91,45 @@ async fn bound() -> Unit {
 /// A single isolated LAN peer. No host link, relay or upstream probe.
 async fn lease_client() -> Unit {
   busy(["ip", "link", "set", "eth0", "up"])
+  if verification() &&
+    @env.get_env_var("OPENLEPUS_LEASE_LIFECYCLE") == Some("verify") {
+    // Keep the independent client alive through its own T1, T2 and expiry.
+    // The ordinary relay and first-access clients still use one-shot leases.
+    // BusyBox clamps leases below 30 seconds. Five-second retries span
+    // the remaining 20 seconds after T1 instead of abandoning it early.
+    busy([
+      "udhcpc", "-i", "eth0", "-s", "/lab", "-f", "-T", "5", "-x", "lease:40",
+    ])
+    return
+  }
   lease("eth0")
   for ;; {
     @async.sleep(1800000)
     lease("eth0")
   }
+}
+
+///|
+async fn lease_callback(event : String) -> Unit {
+  match event {
+    "bound" | "renew" => bound()
+    "deconfig" => {
+      busy(["ip", "addr", "flush", "dev", "eth0"])
+      busy(["ip", "route", "flush", "dev", "eth0"])
+    }
+    _ => return
+  }
+  let addresses = @process.run(
+    "/bin/busybox",
+    ["ip", "-4", "-o", "addr", "show", "dev", "eth0"],
+    stdout=Collect,
+    stderr=Collect,
+    accepted_exit_code=c => c == 0,
+  )
+  println(
+    "lifecycle \{event} addressed=\{!addresses.stdout_text().trim().is_empty()}" +
+    " at_ms=\{@linux.BootTime.milliseconds()}",
+  )
 }
 
 ///|

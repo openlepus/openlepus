@@ -5,6 +5,11 @@ import { checkDhcp, checkOccupied } from "./dhcp-cases.mjs";
 import { ACK, DISCOVER, OFFER, REQUEST, client, openDhcp } from "./dhcp-client.mjs";
 import { nativeDhcp } from "./router-lab.mjs";
 import { serviceLan } from "./service-client.mjs";
+import { checkIndependentLifecycle } from "./dhcp-lifecycle.mjs";
+
+test("an independent LAN client renews, rebinds, expires and recovers", {
+  skip:!nativeDhcp, timeout:120000,
+}, checkIndependentLifecycle);
 
 test("isolated DHCPv4 lifecycle, delivery and allocation", {timeout:90000}, async t => {
   const {path, scope} = await serviceLan(t, true);
