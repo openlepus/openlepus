@@ -26,7 +26,7 @@ add_custom_command(OUTPUT ${obj}
     ${dhcp}/internal/state/state.core ${dhcp}/internal/table/table.core
     ${dhcp}/rules/rules.core ${dhcp}/dhcp.core
     ${dns}/rules/rules.core ${dns}/dns.core probe.core -main probe
-    -exported_functions probe,egress,count,profile,frame_buffer,emit_frame,management_buffer,snapshot,apply_port,recover,expire,lan_address,lan_vlan,lan_name,client_poll,client_sent,lan_allowed -target llvm -llvm-target aarch64-none-elf
+    -exported_functions probe,egress,count,profile,frame_buffer,emit_frame,management_buffer,snapshot,apply_port,recover,expire,lan_address,lan_vlan,lan_name,client_poll,client_sent,lan_allowed,awaiting_client -target llvm -llvm-target aarch64-none-elf
     -llvm-opt z -emit-llvm-ir -o probe.bc
   COMMAND llc -mattr=-neon,-fp-armv8 -filetype=obj probe.bc -o ${obj}
   COMMAND llvm-objcopy --redefine-sym main=probe_init ${obj}

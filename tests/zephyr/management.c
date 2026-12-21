@@ -6,7 +6,8 @@
 #include <zephyr/net/socket.h>
 
 extern struct k_mutex switch_lock;
-extern bool lan_host(const char *host);
+extern void lan_sync(void);
+extern bool lan_host(int fd, const char *host);
 extern uint8_t *management_buffer(int write);
 extern void snapshot(int64_t now);
 extern int apply_port(int64_t now);
@@ -59,10 +60,10 @@ static int api(struct http_client_ctx *client, enum http_data_status status,
     if (!strncasecmp(h->name, "X-OpenLepus", 12))
       lab = !strcmp(h->value, "switch");
     if (!strncasecmp(h->name, "Host", 5))
-      host = !strncmp(h->value, "127.0.0.1:", 10) || lan_host(h->value);
+      host = lan_host(client->fd, h->value);
   }
-  if (used > 24 || request->data_len > 24 - used) {
-    used = 25;
+  if (used > 28 || request->data_len > 28 - used) {
+    used = 29;
   } else if (request->data_len) {
     memcpy(edit + used, request->data, request->data_len);
     used += request->data_len;
@@ -73,10 +74,16 @@ static int api(struct http_client_ctx *client, enum http_data_status status,
   k_mutex_lock(&switch_lock, K_FOREVER);
   int64_t now = k_uptime_get();
   expire(now);
+  lan_sync();
   if (!host || !lab)
     result = 403;
   else if (client->method == HTTP_POST)
-    result = used == 24 ? apply_port(now) : 400;
+    result = ((used == 28 && edit[4] >= 6 && edit[4] <= 9) ||
+              (used == 24 && edit[4] <= 5))
+                 ? apply_port(now)
+                 : 400;
+  if (result == 200 && client->method == HTTP_POST)
+    lan_sync();
   if (result == 200)
     snapshot(now);
   k_mutex_unlock(&switch_lock);
@@ -84,7 +91,7 @@ static int api(struct http_client_ctx *client, enum http_data_status status,
   host = lab = false;
   response->status = result;
   response->body = result == 200 ? state : (const uint8_t *)"Rejected";
-  response->body_len = result == 200 ? 1080 : 8;
+  response->body_len = result == 200 ? 5860 : 8;
   response->headers = no_store;
   response->header_count = 1;
   response->final_chunk = true;

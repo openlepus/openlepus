@@ -40,18 +40,36 @@ pub fn frame_buffer(output : Int32) -> FixedArray[Byte] {
 pub fn egress(port : Int32, length : Int32, now : Int64) -> Int32 {
   current.reply_port = 0
   let index = port - 1
-  guard port >= 1 &&
-    port <= 5 &&
-    length >= 42 &&
-    length <= 1514 &&
-    bridge.ports[index].enabled &&
-    bridge.ports[index].pvid == services.config.vlan &&
-    (word(incoming, 12) == 0x0806 || word(incoming, 12) == 0x0800) &&
+  let tagged = length >= 18 && word(incoming, 12) == 0x8100
+  let skip = if tagged { 4 } else { 0 }
+  let kind = if length >= 14 + skip { word(incoming, 12 + skip) } else { 0 }
+  let vid = if tagged {
+    word(incoming, 14) & 4095
+  } else if port >= 1 && port <= 5 {
+    bridge.ports[index].pvid
+  } else {
+    0
+  }
+  let mut slot = -1
+  for i, s in profiles {
+    if s.config.enabled() && s.config.vlan == vid {
+      slot = i
+      break
+    }
+  }
+  guard slot >= 0 &&
+    length >= 42 + skip &&
+    length <= 1514 + skip &&
+    lan_allowed(slot, port, skip) &&
+    (kind == 0x0806 || kind == 0x0800) &&
     (incoming[6] & 1) == 0 else {
     current.plan = bridge.receive(port, incoming, length, now)
     return current.plan.mask
   }
-  let frame = Bytes::from_array(incoming[:length])
+  let services = profiles[slot]
+  let frame = Bytes::makei(length - skip, i => {
+    incoming[if i < 12 { i } else { i + skip }]
+  })
   let direct = frame[:6].equal_to_bytes(server_mac)
   current.plan = if direct {
     blocked
@@ -67,33 +85,32 @@ pub fn egress(port : Int32, length : Int32, now : Int64) -> Int32 {
     bridge.rx[index] += 1L
     bridge.received[index] += length.to_int64()
   }
-  if port == 1 &&
-    word(incoming, 12) == 0x0800 &&
-    services.client is Some(machine) {
+  if port == 1 && !tagged && kind == 0x0800 && services.client is Some(machine) {
     receive_client(machine, frame, now)
   }
   if services.active == 0 {
     return current.plan.mask
   }
-  if direct && word(incoming, 12) == 0x0800 && incoming[23] == 6 {
-    if incoming[14] == 0x45 &&
-      length >= 54 &&
-      word(incoming, 36) == 80 &&
-      (word(incoming, 20) & 0xbfff) == 0 &&
-      frame[30:34].equal_to_bytes(address_bytes(services.active)) &&
-      frame[26:29].equal_to_bytes(b"\xc0\x00\x02") &&
+  if direct && kind == 0x0800 && frame[23] == 6 {
+    if lan_address(slot) != 0 &&
+      frame[14] == 0x45 &&
+      frame.length() >= 54 &&
+      word(incoming, 36 + skip) == 80 &&
+      (word(incoming, 20 + skip) & 0xbfff) == 0 &&
+      frame[30:34].equal_to_bytes(services.config.bytes(services.active)) &&
+      services.config.on_link(frame) &&
       frame[29] > 0 &&
       frame[29] < 255 &&
       frame[29] != services.active.to_byte() {
-      return 32
+      return 32 + slot
     }
     return 0
   }
-  let result = if word(incoming, 12) == 0x0806 {
-    arp_answer(frame)
-  } else if direct && incoming[14] == 0x45 && word(incoming, 36) == 53 {
+  let result = if kind == 0x0806 {
+    arp_answer(frame, services)
+  } else if direct && frame[14] == 0x45 && word(incoming, 36 + skip) == 53 {
     if (services.config.flags & 2) != 0 {
-      dns_answer(frame)
+      dns_answer(frame, services)
     } else {
       None
     }
@@ -106,13 +123,25 @@ pub fn egress(port : Int32, length : Int32, now : Int64) -> Int32 {
   } else {
     None
   }
-  guard result is Some(reply) && reply.length() <= outgoing.length() else {
+  guard result is Some(reply) && reply.length() + skip <= outgoing.length() else {
     return current.plan.mask
   }
-  current.reply = reply
+  current.reply = if tagged {
+    Bytes::makei(reply.length() + 4, i => {
+      if i < 12 {
+        reply[i]
+      } else if i < 16 {
+        incoming[i]
+      } else {
+        reply[i - 4]
+      }
+    })
+  } else {
+    reply
+  }
   current.reply_port = port
   bridge.tx[index] += 1L
-  bridge.sent[index] += reply.length().to_int64()
+  bridge.sent[index] += current.reply.length().to_int64()
   current.plan.mask | (1 << index)
 }
 
@@ -165,10 +194,10 @@ pub fn count(port : Int32, field : Int32) -> Int64 {
 ///|
 /// Management and forwarding share the switch lock. The fixed lab wire
 /// format is big endian. Each of five rows reserves eight tagged VIDs.
-let state : FixedArray[Byte] = FixedArray::make(1080, b'\x00')
+let state : FixedArray[Byte] = FixedArray::make(5860, b'\x00')
 
 ///|
-let edit : FixedArray[Byte] = FixedArray::make(24, b'\x00')
+let edit : FixedArray[Byte] = FixedArray::make(28, b'\x00')
 
 ///|
 priv struct Generation {
@@ -255,13 +284,13 @@ pub fn snapshot(now : Int64) -> Unit {
 }
 
 ///|
-extern "C" fn lan_ready() -> Int32 = "lan_ready"
+extern "C" fn lan_ready(slot : Int32) -> Int32 = "lan_ready"
 
 ///|
 extern "C" fn flash_io(write : Int32, slot : Int32) -> Int32 = "flash_io"
 
 ///|
-let io_buffer : FixedArray[Byte] = FixedArray::make(144, b'\x00')
+let io_buffer : FixedArray[Byte] = FixedArray::make(212, b'\x00')
 
 ///|
 priv struct Journal {
@@ -301,7 +330,7 @@ pub fn recover(nonce : Int32) -> Unit {
     }
     let generation = image_generation(io_buffer)
     if generation > journal.generation {
-      for i in 0..<144 {
+      for i in 0..<212 {
         best[i] = io_buffer[i]
       }
       journal.generation = generation
@@ -335,7 +364,7 @@ pub fn expire(now : Int64) -> Unit {
 ///|
 fn persist(candidate : FixedArray[Byte]) -> Int32 {
   let target = if journal.slot == 0 { 1 } else { 0 }
-  for i in 0..<144 {
+  for i in 0..<212 {
     io_buffer[i] = candidate[i]
   }
   if flash_io(1, target) == 0 ||
@@ -344,6 +373,7 @@ fn persist(candidate : FixedArray[Byte]) -> Int32 {
     journal.outcome = 3
     return 503
   }
+  displaced.val = None
   journal.slot = target
   journal.generation += 1
   journal.trial = Confirmed(candidate)
@@ -367,8 +397,7 @@ pub fn apply_port(now : Int64) -> Int32 {
       1 =>
         match journal.trial.decide(seconds(now), confirmed=true) {
           Persist(candidate) => {
-            guard journal.port != 6 ||
-              (services.active != 0 && lan_ready() != 0) else {
+            guard journal.port < 6 || lan_ready(journal.port - 6) != 0 else {
               return 409
             }
             return persist(candidate)
@@ -383,11 +412,25 @@ pub fn apply_port(now : Int64) -> Int32 {
     }
   }
   guard !pending() && journal.generation < 0x7fffffff else { return 409 }
-  if port == 6 {
-    guard decode_network(edit, 5) is Some(cfg) else { return 400 }
-    let previous = services.config.host
-    guard (previous < cfg.first || previous > cfg.last || (cfg.flags & 1) == 0) &&
-      configure_network(cfg, now) else {
+  if port >= 6 && port <= 9 {
+    let slot = port - 6
+    guard edit[27] == 0 && decode_network(edit, 5) is Some(cfg) else {
+      return 400
+    }
+    for i, s in profiles {
+      if i != slot && !compatible(slot, cfg, s.config) {
+        return 400
+      }
+    }
+    let old = profiles[slot].config
+    guard (
+        old.prefix != cfg.prefix ||
+        old.vlan != cfg.vlan ||
+        old.host < cfg.first ||
+        old.host > cfg.last ||
+        (cfg.flags & 1) == 0
+      ) &&
+      configure_network(slot, cfg, now) else {
       return 409
     }
   } else {
@@ -408,7 +451,7 @@ pub fn apply_port(now : Int64) -> Int32 {
   journal.trial = journal.trial.begin(
     image(journal.generation + 1),
     deadline=seconds(now) + 16,
-    trial_id=if port == 6 { "network" } else { "port" },
+    trial_id=if port >= 6 { "network" } else { "port" },
   )
   journal.outcome = 0
   200
@@ -419,9 +462,9 @@ let server_mac : Bytes = b"\x02\x00\x00\x00\x07\x01"
 
 ///|
 /// Resolve just the lab server address for unicast renewal and release.
-fn arp_answer(frame : Bytes) -> Bytes? {
+fn arp_answer(frame : Bytes, services : Services) -> Bytes? {
   let sender = Bytes::makei(6, i => frame[6 + i])
-  let address = address_bytes(services.active)
+  let address = services.config.bytes(services.active)
   guard frame[14:22].equal_to_bytes(b"\x00\x01\x08\x00\x06\x04\x00\x01") &&
     frame[22:28].equal_to_bytes(sender) &&
     frame[38:42].equal_to_bytes(address) else {

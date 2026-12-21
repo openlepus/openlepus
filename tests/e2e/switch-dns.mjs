@@ -28,7 +28,7 @@ export async function verifyDns(
   label = "OpenLepus",
 ) {
   const client = [2, 0, 0, 0, 1, id];
-  const source = [192, 0, 2, address];
+  const source = [...server.slice(0, 3), address];
   async function ask(question, damage = () => {}) {
     const wire = Buffer.alloc(46 + question.length);
     wire.writeUInt32BE(wire.length - 4);
