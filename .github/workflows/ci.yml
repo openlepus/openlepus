@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  merge_group:
+    types: [checks_requested]
   public:
   workflow_dispatch:
 
@@ -16,7 +18,7 @@ concurrency:
 
 jobs:
   changes:
-    if: github.event_name == 'pull_request'
+    if: (github.event_name == 'pull_request' || github.event_name == 'merge_group')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -24,13 +26,19 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          fetch-depth: 2
-      - name: Select ARM64 checks for the pull request
+          fetch-depth: ${{ github.event_name == 'merge_group' && '0' || '2' }}
+      - name: Select ARM64 checks for the proposed merge
         id: select
+        env:
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
         shell: bash
         run: |
-          # Compare the test merge with its base, including both sides of renames.
-          git diff --no-renames --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/paths"
+          # The first parent can already contain earlier queued changes.
+          base=HEAD^1
+          if [[ "$GITHUB_EVENT_NAME" == merge_group ]]; then
+            base=${GROUP_BASE:?}
+          fi
+          git diff --no-renames --name-only -z "$base" HEAD > "$RUNNER_TEMP/paths"
           system=false
           while IFS= read -r -d '' path; do
             case "$path" in
@@ -142,10 +150,10 @@ jobs:
         run: moon run tools/prove.mbtx --target native --deny-warn -- cvc5
 
   checks:
-    # Reserve the required check name for PRs, even on manual runs of the same commit.
-    name: ${{ github.event_name == 'pull_request' && 'PR' || github.event_name }} checks
+    # Reserve the required check name for PRs and queue runs.
+    name: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'PR' || github.event_name }} checks
     needs: [changes, dashboard, system]
-    if: always() && github.event_name == 'pull_request'
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

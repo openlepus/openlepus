@@ -54,7 +54,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          fetch-depth: 2
+          fetch-depth: ${{ github.event_name == 'merge_group' && '0' || '2' }}
       - name: Identify preinstalled kernel tools
         id: tools
         if: ${{ !inputs.clean_kernel }}
@@ -89,22 +89,28 @@ jobs:
       - name: Select trials and independent suites
         id: plan
         env:
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
           COMPARE: ${{ inputs.compare_qemu || false }}
           FULL: ${{ inputs.full_trials || inputs.clean_kernel || false }}
           TOOLCHAIN: ${{ steps.tools.outputs.digest }}
           HTTPS_BOOTS: ${{ inputs.https_boots || 0 }}
           BOARD_ONLY: ${{ inputs.bpi_r3_rescue || false }}
         run: |
+          base=
+          case "$GITHUB_EVENT_NAME" in
+            pull_request) base=HEAD^1 ;;
+            merge_group) base=${GROUP_BASE:?} ;;
+          esac
           mode=quick
-          if [[ "$COMPARE" == true ]] || { [[ "$GITHUB_EVENT_NAME" == pull_request ]] && ! git diff --quiet -G 'qemu-system-arm_' HEAD^ HEAD -- tools/qemu.sha256; }; then
+          if [[ "$COMPARE" == true ]] || { [[ -n "$base" ]] && ! git diff --quiet -G 'qemu-system-arm_' "$base" HEAD -- tools/qemu.sha256; }; then
             mode=compare
           elif [[ "$GITHUB_EVENT_NAME" == push || "$FULL" == true ]]; then
             mode=full
           fi
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+          if [[ -n "$base" ]]; then
             # Include both sides of moves. Fail if the merge parent is missing.
-            git diff --no-renames --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/guest-paths"
+            git diff --no-renames --name-only -z "$base" HEAD > "$RUNNER_TEMP/guest-paths"
           fi
           bash .github/ci/guest-plan.sh
       # Stop before image.mbtx lab. Only public programs and pre-rendered
