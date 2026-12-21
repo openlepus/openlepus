@@ -204,8 +204,12 @@ fn network_rules() -> Array[Rule] {
       "#diagnostic-alert:empty,#diagnostics p:empty,#restart-result:empty",
       [Display(None)],
     ),
+    Style("#space-rows", [WhiteSpace("pre-line")]),
     Style("#process-rows:empty", [Display(None)]),
-    Style("#process-refresh", [MinHeight(Px(44)), Color(Token(Accent))]),
+    Style("#process-refresh,#space-refresh", [
+      MinHeight(Px(44)),
+      Color(Token(Accent)),
+    ]),
     Style("#process-rows", [
       MaxHeight(Computed("min(24rem,50vh)")),
       Overflow("auto"),

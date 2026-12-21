@@ -1204,3 +1204,36 @@ test("on-demand process snapshots distinguish missing, empty and failed readings
     await rows.filter({hasText:en ? "No readable processes" : "没有可读取的进程"}).waitFor();
   });
 });
+
+test("filesystem space keeps reserved blocks and absent mounts distinct", async t => {
+  const browser = await chromium.launch({channel:"chrome"});
+  t.after(() => browser.close());
+  for (const lang of ["zh-CN","en"]) await t.test(lang, async t => {
+    const {page} = await dashboard(t, browser, lang);
+    const en = lang === "en";
+    const rows = page.locator("#space-rows");
+    const refresh = page.locator("#space-refresh");
+    let result = {json:{
+      root:{total_bytes:"0",free_bytes:"0",available_bytes:"0"},
+      state:{total_bytes:"9007199254740993",free_bytes:"12345",available_bytes:"6789"},
+    }};
+    await page.route("**/api/v1/filesystems", route => route.fulfill(result));
+    await page.locator("#diagnostics summary").click();
+    await refresh.click();
+    await rows.filter({hasText:"9,007,199,254,740,993 B"}).waitFor();
+    const text = await rows.textContent();
+    assert(text.includes(en ? "Free 12,345 B" : "空闲 12,345 B"));
+    assert(text.includes(en ? "Available to users 6,789 B" : "普通用户可用 6,789 B"));
+    assert(text.includes(en ? "/data · Not mounted or unavailable" : "/data · 未挂载或暂不可用"));
+    for (const width of [320,390,800,1280]) for (const colorScheme of ["dark","light"]) {
+      await page.setViewportSize({width,height:844});
+      await page.emulateMedia({colorScheme});
+      assert(await refresh.evaluate(el => el.offsetHeight >= 44 &&
+        document.documentElement.scrollWidth <= innerWidth));
+    }
+    result = {status:503,body:""};
+    await refresh.click();
+    await rows.filter({hasText:en ? "Filesystem information unavailable" : "容量信息暂不可用"}).waitFor();
+    assert(!(await rows.textContent()).includes("12,345"));
+  });
+});

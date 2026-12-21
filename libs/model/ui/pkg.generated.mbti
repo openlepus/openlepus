@@ -171,6 +171,8 @@ pub(all) enum Element {
   DiagnosticResult(Diagnostic)
   DiagnosticAge(Diagnostic)
   DiagnosticAdvice
+  SpaceRefresh
+  SpaceRows
   ProcessRefresh
   ProcessStatus
   ProcessRows
@@ -351,6 +353,11 @@ pub(all) enum Message {
   DnsCount(DnsMetric)
   ServiceStale(name~ : String)
   Diagnostics
+  SpaceRefresh
+  SpaceLoading
+  SpaceUnavailable
+  SpaceMissing
+  SpaceBytes(total~ : String, free~ : String, available~ : String)
   ProcessRefresh
   ProcessLoading
   ProcessUnavailable

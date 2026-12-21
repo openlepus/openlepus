@@ -1,0 +1,10 @@
+import {
+  "openlepus/model",
+  "moonbitlang/core/encoding/utf8",
+}
+
+options(
+  "native-stub": [ "linux.c" ],
+)
+
+supported_targets = "llvm"

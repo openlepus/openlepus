@@ -1,30 +1,12 @@
 ///|
-#borrow(path, out)
-extern "C" fn space(path : Bytes, out : FixedArray[UInt64]) -> Int32 = "openlepus_diagnostic_space"
+pub using @model {type FilesystemSpace}
+
+///|
+pub using @filesystems {filesystem_space}
 
 ///|
 #borrow(out)
 extern "C" fn kernel_log(out : Bytes, capacity : Int32) -> Int32 = "openlepus_diagnostic_log"
-
-///|
-/// Filesystem capacity in bytes, including the amount available to
-/// unprivileged users. Path admission is shared with the command interface.
-pub(all) struct FilesystemSpace {
-  total_bytes : UInt64
-  free_bytes : UInt64
-  available_bytes : UInt64
-}
-
-///|
-pub fn filesystem_space(path : String) -> FilesystemSpace raise {
-  guard valid_disk_path(path) else { fail("invalid filesystem path") }
-  let out : FixedArray[UInt64] = [0UL, 0UL, 0UL]
-  let error = space(@utf8.encode(path + "\u0000"), out)
-  guard error == 0 else {
-    fail("filesystem reading unavailable (errno \{error})")
-  }
-  { total_bytes: out[0], free_bytes: out[1], available_bytes: out[2], }
-}
 
 ///|
 fn disk_space(path : String) -> Unit raise {

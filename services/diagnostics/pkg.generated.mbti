@@ -19,7 +19,7 @@ pub async fn dispatch_legacy(Array[String], (String) -> String?) -> Int32?
 
 pub async fn dmesg_command(Array[String]) -> Int32
 
-pub fn filesystem_space(String) -> FilesystemSpace raise
+pub fn filesystem_space(String) -> @model.FilesystemSpace raise
 
 pub async fn free_command(Array[String]) -> Int32
 
@@ -86,12 +86,6 @@ pub(all) enum Diagnostic {
   Nslookup(String, String?)
 }
 
-pub(all) struct FilesystemSpace {
-  total_bytes : UInt64
-  free_bytes : UInt64
-  available_bytes : UInt64
-}
-
 #derive(Eq, @debug.Debug)
 pub(all) struct ListeningSocket {
   protocol : String
@@ -106,6 +100,8 @@ pub(all) struct SocketSnapshot {
 }
 
 // Type aliases
+pub using @model {type FilesystemSpace}
+
 pub using @model {type ProcessObservation}
 
 pub using @model {type ProcessReading}

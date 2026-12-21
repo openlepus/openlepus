@@ -1,5 +1,5 @@
 ///|
-fn fetch_processes(path : String, done : FuncRef[(String) -> Unit]) -> Unit = "browser" "processes"
+fn diagnostic_read(path : String, done : FuncRef[(String) -> Unit]) -> Unit = "browser" "diagnosticRead"
 
 ///|
 let process_reply : FuncRef[(String) -> Unit] = body => {
@@ -38,6 +38,6 @@ fn bind_processes() -> Unit {
     disabled(ProcessRefresh, true)
     text(ProcessRows, "")
     text(ProcessStatus, tr(ProcessLoading))
-    fetch_processes(@model.PROCESSES_PATH, process_reply)
+    diagnostic_read(@model.PROCESSES_PATH, process_reply)
   })
 }

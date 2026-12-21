@@ -93,6 +93,11 @@ pub(all) enum Message {
   DnsCount(DnsMetric)
   ServiceStale(name~ : String)
   Diagnostics
+  SpaceRefresh
+  SpaceLoading
+  SpaceUnavailable
+  SpaceMissing
+  SpaceBytes(total~ : String, free~ : String, available~ : String)
   ProcessRefresh
   ProcessLoading
   ProcessUnavailable
@@ -449,6 +454,31 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
     ActivityLevel(Warning) => ("level_warning", ("注意", "Warning"))
     ActivityLevel(Error) => ("level_error", ("错误", "Error"))
     Diagnostics => ("diagnostics", ("网络诊断", "Network diagnostics"))
+    SpaceRefresh =>
+      ("space_refresh", ("查看文件系统容量", "View filesystem space"))
+    SpaceLoading =>
+      (
+        "space_loading",
+        ("正在读取容量…", "Reading filesystem space…"),
+      )
+    SpaceUnavailable =>
+      (
+        "space_unavailable",
+        ("容量信息暂不可用", "Filesystem information unavailable"),
+      )
+    SpaceMissing =>
+      (
+        "space_missing",
+        ("未挂载或暂不可用", "Not mounted or unavailable"),
+      )
+    SpaceBytes(total~, free~, available~) =>
+      (
+        "space_bytes",
+        (
+          "总计 \{total} B · 空闲 \{free} B · 普通用户可用 \{available} B",
+          "Total \{total} B · Free \{free} B · Available to users \{available} B",
+        ),
+      )
     ProcessRefresh => ("process_refresh", ("查看进程", "View processes"))
     ProcessLoading =>
       ("process_loading", ("正在读取进程…", "Reading processes…"))

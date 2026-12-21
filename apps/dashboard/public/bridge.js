@@ -49,7 +49,7 @@ const browser = {
     if (reset) list.scrollTop = 0;
     return list.scrollTop > 0;
   },
-  processes(path, done) {
+  diagnosticRead(path, done) {
     (async () => {
       const response = await fetch(path, {cache:"no-store", signal:AbortSignal.timeout(5000)});
       if (!response.ok || !response.body) return "";

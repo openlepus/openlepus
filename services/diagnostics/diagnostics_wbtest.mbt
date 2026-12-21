@@ -46,10 +46,6 @@ async test "bounded procfs reads work despite zero reported file size" {
   let snapshot = parse_process(text).unwrap()
   assert_true(!snapshot.pid.is_empty())
   assert_true(!snapshot.parent.is_empty())
-  let out : FixedArray[UInt64] = [0UL, 0UL, 0UL]
-  assert_eq(space(b"/\x00", out), 0)
-  assert_true(out[2] <= out[1] && out[1] <= out[0])
-  assert_true(space(b"/openlepus-missing-diagnostic-path\x00", out) != 0)
 }
 
 ///|

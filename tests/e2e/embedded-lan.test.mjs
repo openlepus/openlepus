@@ -64,6 +64,17 @@ test("the standalone wired device serves DHCP, local names and HTTPS", {timeout:
   const bound = await networkOnReload(page);
   assert.equal(bound.uplink.state, "Bound");
   assert.equal(bound.leases[0].address, address.join("."));
+  const volumes = await page.evaluate(async () => {
+    const res = await fetch("/api/v1/filesystems");
+    return {status:res.status, cache:res.headers.get("cache-control"), body:await res.json()};
+  });
+  assert.equal(volumes.status, 200);
+  assert.equal(volumes.cache, "no-store");
+  assert(volumes.body.root);
+  assert(BigInt(volumes.body.state.total_bytes) > 0n);
+  assert(BigInt(volumes.body.state.free_bytes) >= BigInt(volumes.body.state.available_bytes));
+  assert.equal(volumes.body.data, undefined, "no separate data mount on direct boot");
+
   const snapshot = await page.evaluate(async () => {
     const response = await fetch("/api/v1/processes", {cache:"no-store"});
     return {status:response.status, cache:response.headers.get("cache-control"), body:await response.json()};
