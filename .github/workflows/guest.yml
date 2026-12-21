@@ -153,8 +153,8 @@ jobs:
       - name: Build Linux once before starting independent suites
         if: steps.tools.outputs.digest != '' && steps.kernel.outputs.cache-hit != 'true'
         run: &build-kernel |
-          sudo apt-get -o Acquire::Retries=3 update -qq
-          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends bc bison flex libelf-dev libssl-dev
+          bash .github/ci/ubuntu-apt.sh update -qq
+          bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends bc bison flex libelf-dev libssl-dev
           dpkg-query -W clang-18 lld-18 llvm-18 libc6 | cmp - "$RUNNER_TEMP/kernel-tools"
           PATH="/usr/lib/llvm-18/bin:$PATH" JOBS=$(nproc) moon run tools/build.mbtx -- kernel
           echo "Linux build including source preparation took ${SECONDS}s." >> "$GITHUB_STEP_SUMMARY"
@@ -185,8 +185,8 @@ jobs:
       - name: Install emulator libraries and identify the kernel toolchain
         id: host
         run: |
-          sudo apt-get -o Acquire::Retries=3 update -qq
-          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+          bash .github/ci/ubuntu-apt.sh update -qq
+          bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends \
             libatomic1 libfdt1 libglib2.0-0t64 libslirp0 zlib1g \
             clang-18 lld-18 llvm-18 device-tree-compiler gdisk e2fsprogs gzip cpio
           echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
@@ -222,7 +222,7 @@ jobs:
       - name: Compile the BPI-R3 kernel on a cache miss or a clean run
         if: steps.kernel.outputs.cache-hit != 'true'
         run: |
-          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends bc bison flex libelf-dev libssl-dev
+          bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends bc bison flex libelf-dev libssl-dev
           dpkg-query -W clang-18 lld-18 llvm-18 libc6 device-tree-compiler | cmp - "$RUNNER_TEMP/bpi-r3-tools"
           PATH="/usr/lib/llvm-18/bin:$PATH" JOBS=$(nproc) moon run tools/build.mbtx -- kernel bpi-r3
       - name: Verify the ARM64 Image and BPI-R3 SD tree
@@ -348,8 +348,8 @@ jobs:
             fi
           done
           if (( ${#packages[@]} )); then
-            sudo apt-get -o Acquire::Retries=3 update -qq
-            sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends "${packages[@]}"
+            bash .github/ci/ubuntu-apt.sh update -qq
+            bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends "${packages[@]}"
           fi
           echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
       - uses: ./.github/actions/setup-moonbit
