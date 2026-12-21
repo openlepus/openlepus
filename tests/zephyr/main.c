@@ -4,7 +4,8 @@
 
 extern int probe_init(int argc, char **argv);
 extern int probe(int seed);
-extern int egress(int port, int enabled);
+extern int egress(int port, int64_t src, int64_t dst, int64_t now);
+extern int64_t count(int port, int tx);
 extern void moonbit_allocator_init(void);
 static unsigned allocations, releases, live, peak;
 
@@ -47,6 +48,7 @@ int main(void) {
   printk("P0 Zephyr boot\n");
   probe_init(0, NULL);
   unsigned start = live;
+  unsigned initial_alloc = allocations, initial_free = releases;
   for (int i = 0; i < 10000; i++) {
     int n = 1 + (i & 255);
     int result = probe(i);
@@ -55,39 +57,57 @@ int main(void) {
       return 1;
     }
   }
-  if (allocations < 10000 || releases != allocations) {
+  if (allocations - initial_alloc != 10000 ||
+      releases - initial_free != 10000) {
     printk("FAIL allocation count\n");
     return 1;
   }
-  printk("P1 alloc=%u free=%u live=%u peak=%u\n", allocations, releases, live,
-         peak);
-  const struct device *a = DEVICE_DT_GET(DT_NODELABEL(port_a));
-  const struct device *b = DEVICE_DT_GET(DT_NODELABEL(port_b));
-  if (!device_is_ready(a) || !device_is_ready(b)) {
-    return 1;
-  }
-  int enabled = 0;
-  printk("P2 ready\n");
+  printk("P1 alloc=%u free=%u live=%u peak=%u\n", allocations - initial_alloc,
+         releases - initial_free, live, peak);
+  const struct device *ports[] = {
+      DEVICE_DT_GET(DT_NODELABEL(port_a)), DEVICE_DT_GET(DT_NODELABEL(port_b)),
+      DEVICE_DT_GET(DT_NODELABEL(port_c)), DEVICE_DT_GET(DT_NODELABEL(port_d)),
+      DEVICE_DT_GET(DT_NODELABEL(port_e))};
+  for (int i = 0; i < 5; ++i)
+    if (!device_is_ready(ports[i]))
+      return 1;
+
+  printk("P3 ready\n");
   while (true) {
     struct net_pkt *pkt;
     k_msgq_get(&frames, &pkt, K_FOREVER);
     const struct device *in = net_if_get_device(net_pkt_iface(pkt));
-    int port = egress(in == a ? 1 : in == b ? 2 : 0, enabled);
-    if (!port) {
+    int port = 0;
+    for (int i = 0; i < 5; ++i)
+      if (ports[i] == in)
+        port = i + 1;
+    size_t len = net_pkt_get_len(pkt);
+    uint8_t header[14];
+    net_pkt_cursor_init(pkt);
+    if (!port || len < sizeof(header) || len > 1514 ||
+        net_pkt_read(pkt, header, sizeof(header))) {
       net_pkt_unref(pkt);
-      printk("P2 blocked\n");
-      enabled = 1;
       continue;
     }
-    const struct device *out = port == 1 ? a : b;
-    const struct ethernet_api *api = out->api;
-    size_t len = net_pkt_get_len(pkt);
-    net_pkt_cursor_init(pkt);
-    if (len >= 14 && len <= 1514 && !api->send(out, pkt)) {
-      printk("P2 %s %u\n", in == a ? "A>B" : "B>A", (unsigned)len);
-    } else {
-      printk("FAIL transmit\n");
+    int64_t src = 0, dst = 0;
+    for (int i = 0; i < 6; ++i) {
+      src = (src << 8) | header[i + 6];
+      dst = (dst << 8) | header[i];
+    }
+    int mask = egress(port, src, dst, k_uptime_get());
+    for (int i = 0; i < 5; ++i) {
+      if (!(mask & (1 << i)))
+        continue;
+      const struct ethernet_api *api = ports[i]->api;
+      net_pkt_cursor_init(pkt);
+      if (api->send(ports[i], pkt)) {
+        printk("FAIL transmit\n");
+        net_pkt_unref(pkt);
+        return 1;
+      }
     }
     net_pkt_unref(pkt);
+    printk("P3 in=%d mask=%d rx=%u tx=%u\n", port, mask,
+           (unsigned)count(port, 0), (unsigned)count(port, 1));
   }
 }

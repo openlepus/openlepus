@@ -7,14 +7,20 @@ pub fn probe(seed : Int32) -> Int32 {
 }
 
 ///|
-/// Two-port lab only. Zero means the egress gate is closed.
-pub fn egress(port : Int32, enabled : Int32) -> Int32 {
-  if enabled == 0 {
-    return 0
-  }
-  match port {
-    1 => 2
-    2 => 1
-    _ => 0
+/// Short expiry for the QEMU lab.
+let bridge : Switch = Switch::new(expiry_ms=3000L)
+
+///|
+pub fn egress(port : Int32, src : Int64, dst : Int64, now : Int64) -> Int32 {
+  bridge.forward(port, src, dst, now)
+}
+
+///|
+pub fn count(port : Int32, tx : Int32) -> Int64 {
+  let (received, sent) = bridge.counts(port)
+  if tx == 0 {
+    received
+  } else {
+    sent
   }
 }
