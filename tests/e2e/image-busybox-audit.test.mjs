@@ -4,6 +4,7 @@ import {link, mkdir, mkdtemp, rm, symlink, writeFile} from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import {checkCommandEntries} from "./command-archive.mjs";
+import {checkSystemFiles} from "./system-libraries.mjs";
 import {auditBusybox, readNewc} from "./image-busybox-audit.mjs";
 
 async function fixture(t) {
@@ -151,4 +152,38 @@ test("command archives require exact paths, independent PID 1 and a single paylo
   assert.throws(() => check({first:shared}), /sbin\/lepus/);
   assert.throws(() => check({extra:[newcEntry("usr/bin/lab", 0o100755, shared, 5)]}), /command paths/);
   assert.throws(() => check({extra:[newcEntry("other", 0o100755, empty, 1, 2)]}), /sbin\/lepus/);
+});
+
+test("device dependencies retain their payload, mode, links and license", () => {
+  const nft = {mode:0o100755, data:Buffer.from("nft")};
+  const license = {mode:0o100644, data:Buffer.from("notice")};
+  const loader = {mode:0o120777, data:Buffer.from("ld-musl-aarch64.so.1\0")};
+  const expected = new Map([
+    ["/sbin/nft", nft],
+    ["/lib/libc.musl-aarch64.so.1", loader],
+    ["/usr/share/licenses/moonnetlink/LICENSE", license],
+  ]);
+  function check({program = nft, link = loader, notice = license, extra = []} = {}) {
+    const image = Buffer.concat([
+      newcEntry("sbin/nft", program.mode, program.data, 1, program.nlink),
+      newcEntry("lib/libc.musl-aarch64.so.1", link.mode, link.data, 2),
+      ...(notice ? [newcEntry("usr/share/licenses/moonnetlink/LICENSE", notice.mode, notice.data, 3)] : []),
+      ...extra,
+      newcEntry("TRAILER!!!", 0, Buffer.alloc(0), 5),
+    ]);
+    checkSystemFiles(readNewc(image), expected, []);
+  }
+  check();
+  assert.throws(() => check({program:{...nft, data:Buffer.from("fixture")}}), /wrong payload/);
+  assert.throws(() => check({program:{...nft, mode:0o120777}}), /sbin\/nft/);
+  assert.throws(() => check({program:{...nft, nlink:2}}), /sbin\/nft/);
+  assert.throws(() => check({link:{...loader, data:Buffer.from("other")}}), /wrong payload/);
+  assert.throws(() => check({notice:null}), /missing.*LICENSE/);
+  assert.throws(() => check({notice:{...license, data:Buffer.alloc(0)}}), /wrong payload/);
+  assert.throws(() => check({extra:[newcEntry("other", 0o100644, Buffer.alloc(0), 1)]}), /shared system inode/);
+  for (const extra of [
+    newcEntry("usr/lib/libssl.so.3", 0o100644, Buffer.alloc(0), 4),
+    newcEntry("opt/tool", 0o100755, Buffer.from("fixture"), 4),
+    newcEntry("etc/hidden", 0o100644, Buffer.from("\x7fELF"), 4),
+  ]) assert.throws(() => check({extra:[extra]}), /unexpected system file/);
 });
