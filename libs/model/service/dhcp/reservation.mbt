@@ -64,16 +64,19 @@ fn Engine::allows_hardware(self : Engine, key : Client, chaddr : Bytes) -> Bool 
     return true
   }
   for row in self.store.slots() {
-    match row.state {
-      Assigned(lease, _, _) if lease.client() == key && lease.chaddr != chaddr =>
+    let changed = row.state is Assigned(previous, _, _) &&
+      previous.chaddr != chaddr
+    match @state.protection(row.state, row.state.belongs_to(key), changed) {
+      CheckInterfaces => {
+        guard row.state is Assigned(lease, _, _) else { return false }
         if self.reserved(row.address) ||
           self.reservation(chaddr) is Some(_) ||
           self.reservation(lease.chaddr) is Some(_) {
           return false
         }
-      Pending(p) if p.client == key && !self.eligible(chaddr, row.address) =>
-        return false
-      _ => ()
+      }
+      CheckTarget => if !self.eligible(chaddr, row.address) { return false }
+      Unrestricted => ()
     }
   }
   true

@@ -1,0 +1,60 @@
+///|
+predicate[L] checking(row : Occupancy[L]) {
+  match row { Checking(_p,_t) => true; _ => false }
+}
+
+///|
+predicate retained(p : Proposal, next : Proposal, until : UInt64) {
+  same(p.client,next.client) && p.xid == next.xid &&
+  same(p.term,next.term) && same(p.hostname,next.hostname) &&
+  next.expires_at == until
+}
+
+///|
+predicate[L] fresh(row : Occupancy[L], p : Proposal, checks : Int32, now : UInt64, token : UInt64) {
+  match row {
+    Checking(next,t) => checks > 0 && t == token && retained(p,next,now + 2UL)
+    Pending(next) => checks <= 0 && same(next,p)
+    _ => false
+  }
+}
+
+///|
+predicate[L] offered(row : Occupancy[L], p : Proposal, outcome : Option[Occupancy[L]]) {
+  match row {
+    Pending(_) => same(outcome,Some(Pending(p)))
+    Assigned(l,r,_) => same(outcome,Some(Assigned(l,r,Some(p))))
+    _ => same(outcome,None)
+  }
+}
+
+///|
+predicate[L] completed(row : Occupancy[L], current : Bool, token : UInt64, now : UInt64, outcome : Option[Proposal]) {
+  match row {
+    Checking(p,t) =>
+      if !current || token != t || now >= p.expires_at { same(outcome,None) } else { same(outcome,Some(p)) }
+    _ => same(outcome,None)
+  }
+}
+
+///|
+predicate[L] pending(row : Occupancy[L], p : Proposal, now : UInt64) {
+  match row {
+    Pending(next) => retained(p,next,now + 60UL)
+    _ => false
+  }
+}
+
+///|
+/// The resulting slot cannot accept a second completion for *any* token.
+/// Inserting a new Checking row is a separate transition.
+lemma[L] consumed(row : Occupancy[L], active : Bool, t : UInt64, now : UInt64, outcome : Option[Proposal]) where {
+  proof_require: checking(row) == false,
+  proof_require: completed(row,active,t,now,outcome),
+  proof_ensure: same(outcome,None),
+} {
+  match row {
+    Checking(_p,_id) => { proof_assert (false) }
+    _ => { proof_assert (same(outcome,None)) }
+  }
+}

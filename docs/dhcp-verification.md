@@ -16,6 +16,13 @@ model on each pull request. Pushes to `main` add a second solver.
   xid reuse at T1 and preserve the larger of the requested and remaining lease.
   With a truncated clock, occupancy includes the deadline second. The [reply
   path](../libs/model/service/dhcp/delivery.mbt) still requires positive time left.
+* [Lease transitions](../libs/model/service/dhcp/internal/state/) operate on
+  the same occupancy values as the server. The [client invariant](#client-invariant)
+  covers pairs of addresses, including the old and new address on a move.
+  [Probe completion](../libs/model/service/dhcp/internal/state/offer.mbtp)
+  requires the current generation, matching token and time strictly before
+  expiry. After consumption, a non-checking row cannot complete again.
+  Reusing an address and token together is a [separate case](#counterexamples).
 * [Storage](../libs/model/service/dhcp/internal/table/storage.mbt) starts empty
   and grows on demand up to the configured limit of 1 to 4,096 slots. Growth
   copies every live row. [Unsigned search](../libs/model/service/dhcp/internal/table/slot.mbt)
@@ -47,10 +54,10 @@ model on each pull request. Pushes to `main` add a second solver.
 ## Correspondence with the server
 
 Each [Store](../libs/model/service/dhcp/store.mbt) has a single writer.
-The table projects to one map per store. A [slot](../libs/model/service/dhcp/lease.mbt)
+The table projects to one map per store. A [slot](../libs/model/service/dhcp/internal/state/types.mbt)
 has one state. The checker interns exact Client keys, using option 61 when
 present and Ethernet address otherwise. An attached offer must belong to
-the binding's client. Receipt and transaction checks remain in the engine.
+the binding's client. The engine supplies receipt comparisons and reservation lookups.
 
 | Event | Effect to check |
 | --- | --- |
@@ -66,6 +73,46 @@ duplicate callbacks, both clock policies, pool migration and restore.
 The checker never chooses an address or sends a reply. The [import test](../tests/e2e/model-imports.test.mjs)
 keeps the checker and its proof library out of production. No extra table,
 per-lease field or runtime scan is needed.
+
+## Client invariant
+
+Fix a scope, two different addresses and an arbitrary client. At most one
+address may contain an assigned lease for that client. A hold protects a
+previous promise without identifying another binding. Checks and offers
+do not count as bindings. If an offer is attached to a grant, both must
+belong to the same client.
+
+The [production types](../libs/model/service/dhcp/internal/state/types.mbt)
+use the server's immutable `Lease` as the type parameter `L`. The proof
+quantifies over any fixed function from that payload to a client identity.
+The function used at runtime is `Lease::client`. No second store or
+per-address verification data is needed.
+
+| Induction case | Condition and result |
+| --- | --- |
+| [Base and frame](../libs/model/service/dhcp/internal/state/transfer.mbtp) | Empty slots have no owner. A successful restore starts from unique keys under the [storage assumptions](#storage-proof-boundary). Two non-target slots remain separate when each keeps the same lease payload or loses its binding. This includes unchanged slots. |
+| [Advance, stop and withdrawal](../libs/model/service/dhcp/internal/state/sweep.mbt) | Filtering removes rows or keeps their complete lease. It can retain a pending offer after the grant expires, strip an expired offer or discard a receipt at retirement. Replacements in these passes have no attached offer. |
+| [Attach and authorize](../libs/model/service/dhcp/internal/state/invariant.mbtp) | Attaching an offer for the slot's client preserves the holder. Selecting requires its xid and client. Renewing requires the existing holder. A new binding or renewal consumes any attached offer. |
+| [Grant or move](../libs/model/service/dhcp/internal/state/transfer.mbt) | A renewal preserves the key. Before a new binding, each other assignment for that key becomes a hold through its old deadline. All other rows stay unchanged. The new binding is distinct from each resulting row. |
+| [Duplicate requests](../libs/model/service/dhcp/internal/state/discover.mbt) and [removal](../libs/model/service/dhcp/internal/state/request.mbt) | A repeated discovery can reuse an offer or prior selecting receipt. A matching live offer takes priority over replay or silence on selection. Release removes only an assignment. Decline can also quarantine a pending offer. Neither creates a binding. |
+
+These cases compose for sequences of the specified edits. They rely on the
+caller to visit every other assignment before a new grant, project client
+keys exactly, dispatch the selected edit once and report its changes in order.
+The solver checks the generic slot functions and lemmas. It does not compile
+the mutable `Store` and the entire `Engine::step` call graph into this proof.
+The caller also supplies pool membership, MAC and reservation comparisons,
+receipt matches, deadlines and guarded occupancy. A selector cannot use
+an expired offer because the caller advances time before lookup.
+
+The [clock bound](../libs/model/service/dhcp/internal/state/discover.mbtp)
+leaves room for finite leases and the 2, 60 and 600 second deadlines. The
+[deadline test](../libs/model/service/dhcp/engine_test.mbt) exercises a
+longer offer selected at the original grant's deadline. With the guard
+the engine renews the existing assignment. Without it the old lease expires
+and the pending offer becomes a new binding. Both advertise the same duration.
+The [mixed trace](../libs/model/service/dhcp/exploration_wbtest.mbt) checks
+actual deadlines, key uniqueness and old handles under both clock policies.
 
 ## Storage proof boundary
 
@@ -92,11 +139,11 @@ conversion. The client proof models one arbitrary `Map.contains` result and
 assumes exact client equality and ordinary map updates. [Store tests](../libs/model/service/dhcp/table_wbtest.mbt)
 compare mutations with a separate map and check late rejection and retry.
 
-The compiler does not yet prove the complete sequence of engine calls,
-unique client bindings across all events, or the correspondence between
-each state transition and the ownership checker. The solver does not establish packet validity,
-machine arithmetic, absence of revision wrap, atomic storage, boot identity
-or cancellation of adapter work. Generation exhaustion rejects activation.
+Tests cover the mapping between transitions and the independent ownership
+checker. The solver does not establish packet validity, machine arithmetic,
+absence of revision wrap, atomic storage, boot identity or cancellation of
+adapter work. [Generation exhaustion](../libs/model/service/dhcp/internal/state/authority.mbt)
+rejects activation.
 A 64-bit revision must not repeat while an old ticket can still be presented.
 Keep [packet tests](../libs/model/service/dhcp/wire_test.mbt), [delivery tests](../libs/model/service/dhcp/delivery_test.mbt)
 and [guest recovery](../tests/e2e/lease-recovery.test.mjs) for these boundaries.
@@ -108,6 +155,7 @@ Each command below deliberately includes a skipped assertion that fails on
 the current implementation. The ordinary control cases run in CI.
 
 ```sh
+moon test libs/model/service/dhcp/rollover_wbtest.mbt --target llvm,wasm-gc --include-skipped
 moon test libs/model/service/dhcp/reservation_replay_test.mbt --target llvm,wasm-gc --include-skipped
 moon test services/router/snapshot_wbtest.mbt --target llvm --deny-warn --include-skipped
 ```
@@ -119,6 +167,14 @@ moon test services/router/snapshot_wbtest.mbt --target llvm --deny-warn --includ
   checks pending and assigned rows but omits checks in flight. Client
   equality alone cannot establish reservation authority. The replay
   demonstrates a lost check, without a second grant.
+* [Token reuse](../libs/model/service/dhcp/rollover_wbtest.mbt). Finish A's
+  probe inconclusively. Inject a revision of `UInt64::MAX - 1` and let three
+  actual rejections cross zero. B checks the same address with the same xid.
+  A repeated silent completion of A consumes B's check and returns an offer.
+  No lease is granted. Without the counter jump the same traffic leaves B's
+  check intact. This accelerates a counter boundary. It does not demonstrate
+  a full cycle within two seconds on a device. Same-second reply publication
+  also relies on the revision not repeating while a ticket survives.
 * [Record boundary](../services/router/snapshot_wbtest.mbt). The native
   writer emits single separators. Inserting an extra space can route a
   damaged row through legacy wall-clock handling in [admission](../services/router/lease_table.mbt).

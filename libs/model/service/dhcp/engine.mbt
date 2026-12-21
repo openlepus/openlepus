@@ -9,39 +9,38 @@ struct Engine {
 }
 
 ///|
-fn Store::can_start(
+fn Store::next_generation(
   self : Store,
   pool : Pool,
   now : UInt64,
   reservations : Array[Reservation],
-) -> Bool {
+) -> UInt64? {
   guard self.accepts_time(now) &&
-    self.generation < 0xffffffffffffffffUL &&
+    @state.successor(self.generation) is Some(generation) &&
     pool.valid(self.scope) &&
     pool.valid_reservations(self.scope, reservations) else {
-    return false
+    return None
   }
   // A pool change must not assign the server an address still in use.
-  !self
-  .slots()
-  .any(row => {
-    pool.infrastructure(row.address) &&
-    (match row.state {
-      Assigned(lease, _, _) => self.occupied(lease.expires_at, now)
-      Quarantined(until) | Held(until) => self.occupied(until, now)
-      Pending(_) | Checking(_, _) => false
-    })
-  })
+  guard !self
+    .slots()
+    .any(row => {
+      pool.infrastructure(row.address) && self.protects(row.state, now)
+    }) else {
+    return None
+  }
+  Some(generation)
 }
 
 ///|
 fn Store::activate(
   self : Store,
+  generation : UInt64,
   pool : Pool,
   now : UInt64,
   reservations : Array[Reservation],
 ) -> Engine {
-  self.generation += 1UL
+  self.generation = generation
   self.changes.clear()
   self.running = true
   self.advance(now)
@@ -64,10 +63,11 @@ pub fn Engine::start(
   now : UInt64,
   reservations~ : Array[Reservation] = [],
 ) -> Engine? {
-  guard !store.running && store.can_start(pool, now, reservations) else {
+  guard !store.running &&
+    store.next_generation(pool, now, reservations) is Some(generation) else {
     return None
   }
-  Some(store.activate(pool, now, reservations))
+  Some(store.activate(generation, pool, now, reservations))
 }
 
 ///|
@@ -86,11 +86,12 @@ pub fn Engine::replace(
   now : UInt64,
   reservations~ : Array[Reservation] = [],
 ) -> Engine? {
-  guard self.current() && self.store.can_start(pool, now, reservations) else {
+  guard self.current() &&
+    self.store.next_generation(pool, now, reservations) is Some(generation) else {
     return None
   }
   self.store.retire()
-  Some(self.store.activate(pool, now, reservations))
+  Some(self.store.activate(generation, pool, now, reservations))
 }
 
 ///|
@@ -226,15 +227,22 @@ fn Engine::step(
     Decline | Release => {
       let address = request.requested.unwrap_or(request.ciaddr)
       guard request.server_id == Some(self.pool.network.server_id) &&
-        store.find(address) is Some(i) &&
-        store.rows[i].state.belongs_to(key) else {
+        store.find(address) is Some(i) else {
         return Done(None)
       }
-      if request.kind == Decline {
-        store.quarantine(i)
-      } else if store.rows[i].state is Assigned(_, _, _) {
-        store.retain((j, _) => i != j)
-        store.record(Released(address))
+      let state = store.rows[i].state
+      match
+        @state.remove(
+          state,
+          belongs=state.belongs_to(key),
+          decline=request.kind == Decline,
+        ) {
+        Decline => store.quarantine(i)
+        Release => {
+          store.retain((j, _) => i != j)
+          store.record(Released(address))
+        }
+        Ignore => ()
       }
       None
     }

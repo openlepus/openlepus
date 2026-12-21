@@ -99,7 +99,7 @@ pub fn Engine::begin(self : Engine, now : UInt64, request : Request) -> Action {
 
 ///|
 fn Store::quarantine(self : Store, i : Int32) -> Unit {
-  self.set(i, Quarantined(self.now + 600UL))
+  self.set(i, @state.quarantine(self.now))
   self.record(Conflict(self.rows[i].address))
 }
 
@@ -133,9 +133,9 @@ pub fn AddressCheck::finish(
   guard store.accepts_time(now) && self.current() else { return Done(None) }
   store.advance(now)
   // Expiring an earlier row can shift this check to a different index.
-  guard self.active() is Some(i) &&
-    store.rows[i].state is Checking(proposal, _) &&
-    now < proposal.expires_at else {
+  guard store.find(self.address) is Some(i) &&
+    @state.complete(store.rows[i].state, engine.current(), self.token, now)
+    is Some(proposal) else {
     return Done(None)
   }
   match evidence {
@@ -152,7 +152,7 @@ pub fn AddressCheck::finish(
       Done(None)
     }
     Silent => {
-      store.set(i, Pending({ ..proposal, expires_at: now + 60UL, }))
+      store.set(i, @state.cleared(proposal, now))
       store.record(Offered(self.address))
       let reply = offer(self.address, proposal.seconds(now))
       Done(engine.pending(self.request, Some(reply)))
