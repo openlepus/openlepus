@@ -1,0 +1,72 @@
+///|
+/// Why3 finite map for one scope. Read an absent key as a free slot.
+fn lookup(m : @fmap.Fmap[UInt32, Cell], ip : UInt32) -> Cell {
+  if @fmap.mem(ip, m) { @fmap.find(ip, m) } else { Free }
+}
+
+///|
+fn update(m : @fmap.Fmap[UInt32, Cell], ip : UInt32, v : Cell) -> @fmap.Fmap[UInt32, Cell] {
+  match v {
+    Free => @fmap.remove(ip, m)
+    _ => @fmap.add(ip, v, m)
+  }
+}
+
+///|
+predicate binds(c : Cell, owner : Int32, expiry : UInt64) {
+  match c {
+    Assigned(who, d, _) => who == owner && d == expiry
+    _ => false
+  }
+}
+
+///|
+lemma initial(ip : UInt32, owner : Int32, d : UInt64) where {
+  proof_ensure: binds(lookup(@fmap.empty(), ip), owner, d) == false,
+} {
+}
+
+///|
+lemma frame(m : @fmap.Fmap[UInt32, Cell], ip : UInt32, v : Cell, other : UInt32, owner : Int32, d : UInt64) where {
+  proof_require: ip != other,
+  proof_ensure: @fmap.same_entry(m, update(m, ip, v), other),
+  proof_ensure: binds(lookup(update(m, ip, v), other), owner, d) == binds(lookup(m, other), owner, d),
+} {
+}
+
+///|
+lemma changed(m : @fmap.Fmap[UInt32, Cell], ip : UInt32, v : Cell, owner : Int32, d : UInt64) where {
+  proof_ensure: binds(lookup(update(m, ip, v), ip), owner, d) == binds(v, owner, d),
+} {
+}
+
+///|
+/// For each observed address a live binding survives under the same
+/// owner, is held without reallocation, or ends by its owner's action.
+/// The observed address need not be the one being edited.
+lemma preserve_binding(
+  m : @fmap.Fmap[UInt32, Cell],
+  ip : UInt32,
+  v : Cell,
+  edit : Edit,
+  now : UInt64,
+  guard_second : Bool,
+  observed : UInt32,
+  owner : Int32,
+  d : UInt64,
+) where {
+  proof_require: safe(lookup(m, ip), v, edit, now, guard_second),
+  proof_require: binds(lookup(m, observed), owner, d),
+  proof_require: live(d, now, guard_second),
+  proof_ensure: protected(lookup(update(m, ip, v), observed), owner, d, edit),
+} {
+}
+
+///|
+lemma exclusive(m : @fmap.Fmap[UInt32, Cell], ip : UInt32, a : Int32, b : Int32, d : UInt64, e : UInt64) where {
+  proof_require: binds(lookup(m, ip), a, d),
+  proof_require: binds(lookup(m, ip), b, e),
+  proof_ensure: a == b,
+  proof_ensure: d == e,
+} {
+}

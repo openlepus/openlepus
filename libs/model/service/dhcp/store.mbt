@@ -49,7 +49,7 @@ pub fn Store::new(
 
 ///|
 fn Store::occupied(self : Store, deadline : UInt64, now : UInt64) -> Bool {
-  deadline > now || (self.guard_second && deadline == now)
+  @rules.occupied(deadline, now, self.guard_second)
 }
 
 ///|
@@ -65,7 +65,7 @@ fn Store::record(self : Store, event : Event) -> Unit {
 /// Leave room for the longest finite lease. Reject an invalid clock
 /// sample before it can expire the table or wrap a new deadline.
 fn Store::accepts_time(self : Store, now : UInt64) -> Bool {
-  now >= self.now && now <= 0xffffffff00000000UL
+  @rules.valid_time(self.now, now)
 }
 
 ///|

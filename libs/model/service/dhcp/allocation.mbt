@@ -181,11 +181,12 @@ fn Engine::request(self : Engine, req : Request, key : Client) -> Reply? {
       // Retransmit a lost ACK without turning a retry into a new lease.
       // Clients can reuse a renewal xid at T1.
       let retry = receipt is Some(r) &&
-        r.phase == phase &&
-        r.xid == req.xid &&
-        (
-          phase == Selecting ||
-          store.now - r.at < (lease.expires_at - r.at) / 2UL
+        @rules.replay(
+          phase == Selecting,
+          r.phase == phase,
+          r.xid == req.xid,
+          store.now - r.at,
+          lease.expires_at - r.at,
         )
       // A restored reservation can conflict with an unexpired trial
       // binding. Honor its original deadline without extending it.
@@ -225,7 +226,7 @@ fn Store::grant(
   // Honor the deadline already promised to the holder in either case.
   let seconds = match row.state {
     Assigned(lease, _, _) =>
-      seconds.max((lease.expires_at - self.now).to_uint())
+      @rules.renewal(seconds, (lease.expires_at - self.now).to_uint())
     _ => seconds
   }
   if !renew {

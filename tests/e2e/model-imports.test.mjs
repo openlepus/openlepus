@@ -9,9 +9,19 @@ const model = "openlepus/model";
 const core = new Set(["builtin", "prelude", "buffer", "encoding/utf8", "json", "string"]
   .map(name => "moonbitlang/core/" + name));
 const netlink = new Set(["route", "tracker", "wire"].map(name => "Magic486/moonnetlink/" + name));
+const audit = model + "/service/dhcp/verification";
+const proof = new Set(["fmap", "fset", "integer"].map(name => "mizchi/veri/" + name));
 
 function checkImports(packages) {
   const paths = new Map(packages.map(pkg => [pkg.rel ? pkg.root + "/" + pkg.rel : pkg.root, pkg]));
+  // The lease checker belongs to white-box tests. Keep the checker and its
+  // Why3 bridge out of every production import, including transitive edges.
+  for (const [name, pkg] of paths) {
+    if (!name.startsWith("openlepus/") || name === audit) continue;
+    for (const {path} of pkg.deps) {
+      assert(path !== audit && !proof.has(path), name + " imports proof code " + path);
+    }
+  }
   const decisions = new Set([...paths.keys()].filter(path =>
     (path === model || path.startsWith(model + "/")) &&
     path !== model + "/ui" && !path.startsWith(model + "/ui/")));
@@ -26,6 +36,10 @@ function checkImports(packages) {
       }
     }
     for (const {path} of pkg.deps) {
+      if ((from === audit && path === "mizchi/veri/fmap") || (proof.has(from) && proof.has(path))) {
+        reachable.add(path);
+        continue;
+      }
       if (core.has(path) || decisions.has(path)) continue;
       if ((from === model + "/netlink" || netlink.has(from)) && netlink.has(path)) {
         reachable.add(path);

@@ -6,3 +6,8 @@ import {
 import {
   "moonbitlang/core/encoding/hex",
 } for "test"
+
+import {
+  "openlepus/model/service/dhcp/verification" @audit,
+  "moonbitlang/core/debug",
+} for "wbtest"
