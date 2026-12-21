@@ -10,6 +10,8 @@ import {region} from "./firmware-disk.mjs";
 import {buildPath} from "./artifacts.mjs";
 import {checkInstalledCommands} from "./command-archive.mjs";
 import {boot, connectLab, direct, firmware, firmwareName, images, slotHandoff} from "./router-lab.mjs";
+import {ACK, REQUEST, client as dhcpClient, openDhcp, shareLan} from "./dhcp-client.mjs";
+import {leaseLookups} from "./dns-wire.mjs";
 import {setupCard} from "./setup-card.mjs";
 
 assert(firmware, "Select OPENLEPUS_EFI and optionally OPENLEPUS_DIRECT_EFI");
@@ -277,17 +279,67 @@ async function installAndCheckReceipt(page, mark) {
   mark("update-body", size);
 }
 
+// Compare the actual boot medium with the audited system, excluding the
+// transport signature and unused space at the end of the 48 MiB slot.
+async function checkSlot(disk, offsetMiB, release) {
+  const signed = await readFile(images + "/" + release + ".olst");
+  const payload = signed.subarray(256);
+  assert(payload.length > 512 && payload.length <= 48 * 1048576);
+  const installed = await region(disk, offsetMiB * 1048576, payload.length);
+  assert(installed.equals(payload), release + " differs from the installed slot at " + offsetMiB + " MiB");
+}
+
+// Exercise the confirmed production slot through the Web UI while the
+// optional console is absent. A separate peer owns the lease under test.
+async function restartInstalledDhcp(t, dir, router, page, peer) {
+  const server = Buffer.from([10,42,0,1]);
+  const link = await openDhcp(t, dir + "/peer", {
+    stopping:router.stopping, mac:Buffer.from("525400000201", "hex"),
+    server, router:server, dns:server, mask:Buffer.from([255,255,255,0]),
+    first:Buffer.from([10,42,0,100]), last:Buffer.from([10,42,0,150]),
+    leaseSeconds:3600, durable:true, reference:false,
+  });
+  const {address} = await link.bind(peer, {hostname:"Desk"});
+  const dns = leaseLookups(link, peer, address);
+  await dns.expect("desk.lan.test", address);
+  const snapshot = () => page.evaluate(async () => {
+    const response = await fetch("/api/v1/service/restart", {cache:"no-store"});
+    if (!response.ok) throw Error("cannot review installed workers");
+    return response.json();
+  });
+  const before = await snapshot();
+  assert(before["lan-dhcpd"] > 0 && before["lan-dnsd"] > 0);
+  await page.locator("#diagnostics").evaluate(element => { element.open = true; });
+  await page.locator("#service-restart-refresh").click();
+  await page.locator("#service-restart-dhcp:enabled").click();
+  await page.locator("#service-restart-confirm:enabled").click();
+  await page.locator("#service-restart-feedback").filter({hasText:"服务已重启"}).waitFor();
+  const after = await snapshot();
+  assert.equal(after.owner, before.owner);
+  assert.equal(after["lan-dnsd"], before["lan-dnsd"]);
+  assert(after["lan-dhcpd"] > 0 && after["lan-dhcpd"] !== before["lan-dhcpd"]);
+  await dns.expect("desk.lan.test", address);
+  const renewal = link.send(peer, REQUEST, {ciaddr:address, unicast:true});
+  assert.deepEqual(await link.reply(renewal, ACK), address);
+  await dns.expect("desk.lan.test", address);
+}
+
 test(firmwareName + ` signed updates disable and restore the ${profile} console`, {timeout:240000}, t => traceSteps(t, "firmware", async mark => {
   const dir = await mkdtemp("/tmp/openlepus-installed-transition-");
   t.after(() => rm(dir, {recursive:true, force:true}));
   let serial = "";
   const trace = slotTrace(mark);
-  const router = boot(t, dir, "router", [["wan", "01:01"], ["lan", "02:01"]], undefined, {
+  const router = boot(t, dir, "router", [["wan", "01:01"], ["switch", "02:01"]], undefined, {
     onLine: trace.onLine,
     onSerialData: chunk => { serial += chunk.toString(); },
   });
+  await router.expect(/init: ready pid=1/);
+  const peer = dhcpClient(10);
+  const disconnect = await shareLan(router, dir, peer.mac);
   const {page, client} = await connectLab(t, dir, router, trace.observePage);
-  const originalSeed = await region(dir + "/state.img", 65536, 65536);
+  const disk = dir + "/state.img";
+  const originalSeed = await region(disk, 65536, 65536);
+  await checkSlot(disk, 49, "factory");
   await page.locator("#update-toggle").click();
   await page.locator("#bundle:enabled").setInputFiles(images + (direct ? "/test-2.olup" : "/test-2.olst"));
   await installAndCheckReceipt(page, mark);
@@ -311,11 +363,17 @@ test(firmwareName + ` signed updates disable and restore the ${profile} console`
   await router.expect(/routing ready/);
   await page.locator('#status[data-state="fresh"]').waitFor({timeout:60000});
   await page.locator("#release").filter({hasText:"test-2 · B · 已确认"}).waitFor({timeout:60000});
-  assert.deepEqual(await region(dir + "/state.img", 65536, 65536), originalSeed);
+  assert.deepEqual(await region(disk, 65536, 65536), originalSeed);
+  await checkSlot(disk, 49, "factory");
+  await checkSlot(disk, 97, "test-2");
   const before = serial.length;
   router.send("OPENLEPUS_UART_INPUT_SENTINEL");
   await delay(2000);
   assert(!/OPENLEPUS_UART_INPUT_SENTINEL|Press Enter to log in|login: |Password: |lepus> /.test(serial.slice(before)));
+  await client.waitForRelay();
+  await restartInstalledDhcp(t, dir, router, page, peer);
+  disconnect();
+  await client.live(/^probe source=192\.0\.2\.2$/);
   await checkInstalledCommands(images + "/test-3", profile, direct);
   await page.locator("#bundle:enabled").setInputFiles(images + (direct ? "/test-3.olup" : "/test-3.olst"));
   await installAndCheckReceipt(page, mark);
@@ -327,7 +385,9 @@ test(firmwareName + ` signed updates disable and restore the ${profile} console`
   await client.waitForRelay();
   await page.locator("#accept:enabled").click();
   await page.locator("#release").filter({hasText:"test-3 · A · 已确认"}).waitFor({timeout:60000});
-  assert.deepEqual(await region(dir + "/state.img", 65536, 65536), originalSeed);
+  assert.deepEqual(await region(disk, 65536, 65536), originalSeed);
+  await checkSlot(disk, 49, "test-3");
+  await checkSlot(disk, 97, "test-2");
   let cursor = before;
   async function prompt(text) {
     const until = Date.now() + 30000;
