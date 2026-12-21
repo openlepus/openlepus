@@ -210,6 +210,26 @@ test("the standalone wired device serves DHCP, local names and HTTPS", {timeout:
   const bound = await networkOnReload(page);
   assert.equal(bound.uplink.state, "Bound");
   assert.equal(bound.leases[0].address, address.join("."));
+  const probes = await page.evaluate(async () => {
+    const results = [];
+    for (const request of [["Echo","192.0.2.2"], ["Resolve",{name:"desk.lan.test",ipv6:false}]]) {
+      const response = await fetch("/api/v1/diagnostics/probe", {
+        method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(request),
+      });
+      results.push({status:response.status, cache:response.headers.get("cache-control"), body:await response.json()});
+    }
+    return results;
+  });
+  for (const result of probes) {
+    assert.equal(result.status, 200);
+    assert.equal(result.cache, "no-store");
+  }
+  assert.equal(probes[0].body.outcome[0], "EchoReply");
+  assert(BigInt(probes[0].body.outcome[1]) >= 0n);
+  assert.equal(probes[1].body.outcome[0], "DnsAnswer");
+  assert.equal(probes[1].body.outcome[1].rcode, 0);
+  assert(probes[1].body.outcome[1].records.some(record =>
+    record.owner === "desk.lan.test" && record.kind[0] === "A" && record.value === address.join(".")));
   const listeners = await page.evaluate(async () => {
     const res = await fetch("/api/v1/listeners", {cache:"no-store"});
     return {status:res.status, cache:res.headers.get("cache-control"), body:await res.json()};

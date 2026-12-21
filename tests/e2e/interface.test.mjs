@@ -1410,6 +1410,91 @@ test("reselection cannot extend write permission before a new snapshot", {timeou
   assert.equal(await page.locator("#status").getAttribute("data-state"), "fresh");
 });
 
+test("explicit network probes preserve drafts and distinguish outcomes without replay", async t => {
+  const browser = await chromium.launch({channel:"chrome"});
+  t.after(() => browser.close());
+  for (const lang of ["zh-CN","en"]) await t.test(lang, async t => {
+    const {page, interrupt, resume} = await dashboard(t, browser, lang);
+    const en = lang === "en";
+    const output = page.locator("#probe-output");
+    const status = page.locator("#probe-status");
+    const target = page.locator("#probe-target");
+    const echo = page.locator("#probe-echo");
+    let count = 0, request, held;
+    let outcome = ["EchoReply", "12"];
+    await page.route("**/api/v1/diagnostics/probe", async route => {
+      count++;
+      assert.equal(route.request().method(), "POST");
+      request = route.request().postDataJSON();
+      if (held) await held;
+      await route.fulfill({json:{request, outcome}});
+    });
+    await page.locator("#diagnostics summary").click();
+    for (const width of [320,390,800,1280]) for (const colorScheme of ["dark","light"]) {
+      await page.setViewportSize({width,height:844});
+      await page.emulateMedia({colorScheme});
+      assert(await echo.evaluate(button => button.offsetHeight >= 44 &&
+        document.documentElement.scrollWidth <= innerWidth));
+    }
+    await page.setViewportSize({width:320,height:844});
+    await target.fill("example.com");
+    await echo.click();
+    await status.filter({hasText:en ? "Check the address" : "请检查地址"}).waitFor();
+    assert.equal(count, 0, "invalid echo target never leaves the browser");
+    await target.fill("192.0.2.1");
+    await echo.press("Enter");
+    await output.filter({hasText:en ? "Reply in 12 ms" : "用时 12 毫秒"}).waitFor();
+    assert.deepEqual(request, ["Echo","192.0.2.1"]);
+    assert.equal(await target.inputValue(), "192.0.2.1");
+    outcome = ["EchoNoReply"];
+    await echo.click();
+    await output.filter({hasText:en ? "No reply within" : "两秒内没有收到回复"}).waitFor();
+    const pending = Promise.withResolvers();
+    held = pending.promise;
+    outcome = ["Unavailable"];
+    await echo.click();
+    await page.locator("#probe-a:disabled").waitFor();
+    await target.fill("next.example");
+    await target.focus();
+    pending.resolve();
+    await output.filter({hasText:en ? "Probe failed" : "探测执行失败"}).waitFor();
+    assert.equal(await target.inputValue(), "next.example");
+    assert(await target.evaluate(input => input === document.activeElement));
+    assert((await output.textContent()).startsWith("192.0.2.1\n"), "result retains its actual target");
+    held = undefined;
+    const before = count;
+    interrupt();
+    resume();
+    await page.waitForTimeout(300);
+    assert.equal(count, before, "feed reconnection never replays probes");
+    outcome = ["DnsAnswer", {resolver:"192.0.2.53",rcode:3,records:[]}];
+    await page.locator("#probe-resolver").fill("192.0.2.53");
+    await page.locator("#probe-a").click();
+    await output.filter({hasText:en ? "DNS response code 3" : "DNS 响应码 3"}).waitFor();
+    assert.equal(request[0], "Resolve");
+    assert.equal(request[1].name, "next.example");
+    assert.equal(request[1].ipv6, false);
+    for (const [result, expected] of [
+      [["DnsTimeout","192.0.2.53"], en ? "DNS query timed out" : "DNS 查询超时"],
+      [["DnsAnswer",{resolver:"192.0.2.53",rcode:0,records:[]}], en ? "No matching DNS records" : "没有对应的 DNS 记录"],
+    ]) {
+      outcome = result;
+      await page.locator("#probe-a").click();
+      await output.filter({hasText:expected}).waitFor();
+    }
+    outcome = ["DnsAnswer", {resolver:"192.0.2.53",rcode:0,records:[{owner:"<host>",kind:["AAAA"],value:"2001:db8::1"}]}];
+    await page.locator("#probe-aaaa").click();
+    await output.filter({hasText:"<host> AAAA 2001:db8::1"}).waitFor();
+    assert.equal(await output.locator("host").count(), 0);
+    assert.equal(request[1].ipv6, true);
+    await page.unroute("**/api/v1/diagnostics/probe");
+    await page.route("**/api/v1/diagnostics/probe", route => route.fulfill({status:503,body:""}));
+    await page.locator("#probe-a").click();
+    await status.filter({hasText:en ? "Probe failed" : "探测执行失败"}).waitFor();
+    assert.equal(await output.textContent(), "", "failed request clears earlier answers");
+  });
+});
+
 test("listening ports distinguish IPv4-only, empty and unavailable snapshots", async t => {
   const browser = await chromium.launch({channel:"chrome"});
   t.after(() => browser.close());

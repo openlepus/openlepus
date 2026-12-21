@@ -102,6 +102,21 @@ pub(all) enum Message {
   TableEmpty
   TableSnapshot
   Diagnostics
+  ProbeTitle
+  ProbeTarget
+  ProbeResolver
+  ProbeEcho
+  ProbeA
+  ProbeAAAA
+  ProbeLoading
+  ProbeUnavailable
+  ProbeInvalid
+  ProbeNoReply
+  ProbeReply(String)
+  ProbeDnsCode(String)
+  ProbeTimeout
+  ProbeEmpty
+  ProbeSnapshot
   ListenerRefresh
   ListenerLoading
   ListenerUnavailable
@@ -609,6 +624,55 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
         (
           "总计 \{total} B · 空闲 \{free} B · 普通用户可用 \{available} B",
           "Total \{total} B · Free \{free} B · Available to users \{available} B",
+        ),
+      )
+    ProbeTitle => ("probe_title", ("网络探测", "Network probes"))
+    ProbeTarget =>
+      ("probe_target", ("IPv4 地址或域名", "IPv4 address or DNS name"))
+    ProbeResolver =>
+      (
+        "probe_resolver",
+        (
+          "DNS 服务器 IPv4（留空使用本机）", "DNS server IPv4 (blank uses this device)",
+        ),
+      )
+    ProbeEcho => ("probe_echo", ("探测 IPv4", "Probe IPv4"))
+    ProbeA => ("probe_a", ("查询 A", "Query A"))
+    ProbeAAAA => ("probe_aaaa", ("查询 AAAA", "Query AAAA"))
+    ProbeLoading => ("probe_loading", ("正在探测…", "Running probe…"))
+    ProbeUnavailable =>
+      (
+        "probe_unavailable",
+        ("探测执行失败或暂不可用", "Probe failed or unavailable"),
+      )
+    ProbeInvalid =>
+      (
+        "probe_invalid",
+        (
+          "请检查地址、域名及 DNS 服务器", "Check the address, DNS name and server",
+        ),
+      )
+    ProbeNoReply =>
+      (
+        "probe_no_reply",
+        ("两秒内没有收到回复", "No reply within two seconds"),
+      )
+    ProbeReply(ms) =>
+      (
+        "probe_reply",
+        ("收到回复，用时 \{ms} 毫秒", "Reply in \{ms} ms"),
+      )
+    ProbeDnsCode(code) =>
+      ("probe_dns_code", ("DNS 响应码 \{code}", "DNS response code \{code}"))
+    ProbeTimeout =>
+      ("probe_timeout", ("DNS 查询超时", "DNS query timed out"))
+    ProbeEmpty =>
+      ("probe_empty", ("没有对应的 DNS 记录", "No matching DNS records"))
+    ProbeSnapshot =>
+      (
+        "probe_snapshot",
+        (
+          "本次探测结果，不会自动重试", "Probe result. No automatic retry",
         ),
       )
     ProcessRefresh => ("process_refresh", ("查看进程", "View processes"))

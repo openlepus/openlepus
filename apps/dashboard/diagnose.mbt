@@ -163,6 +163,7 @@ let diagnostics_open : @signals.Signal[Bool] = @signals.signal(false)
 
 ///|
 fn bind_diagnostics() -> Unit {
+  bind_network_probe()
   bind_processes()
   bind_listeners()
   bind_network_tables()

@@ -131,7 +131,11 @@ async fn run_router(
               left: call.length,
               controller: @io.BinaryReaderController(),
             }
-            submit(call, lang, body, hub)
+            if call.target == @probe.PATH {
+              network_probe(call, lang, body, diagnostic_busy)
+            } else {
+              submit(call, lang, body, hub)
+            }
           }
         }
         @async.with_timeout(@protocol.RESPONSE_MS, () => {

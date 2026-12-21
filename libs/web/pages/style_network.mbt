@@ -198,6 +198,16 @@ fn network_rules() -> Array[Rule] {
       FontSize(Px(15)),
     ]),
     Style("#open-system", [Color(Token(Accent))]),
+    Style(".network-probe", [BorderTop(DIVIDER), Padding(Spacing([12, 0]))]),
+    Style(".network-probe .fields", [GridTemplateColumns("minmax(0,1fr)")]),
+    Style(".network-probe .actions", [FlexWrap("wrap")]),
+    Style(".network-probe button", [MinHeight(Px(44))]),
+    Style("#probe-output", [
+      Overflow("auto"),
+      MaxHeight(Px(320)),
+      Font("12px/1.5 monospace"),
+    ]),
+    Style("#probe-output:empty", [Display(None)]),
     Style(".network-tables,.table-pages", [
       Display(Grid),
       GridTemplateColumns("repeat(2,minmax(0,1fr))"),
