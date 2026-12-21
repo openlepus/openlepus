@@ -17,6 +17,10 @@ export async function withRescuePeer(t, dir, mode, check) {
   const vm = boot(t, dir, "rescue-client", [["lan", "03:02"]], undefined, {
     radios:0, rescueMode:mode,
     onLine(line) {
+      if (line.startsWith("lease-check ")) {
+        t.diagnostic(line);
+        return;
+      }
       if (!line.startsWith("wr ")) return;
       try {
         receive(line);
