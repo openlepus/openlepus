@@ -258,3 +258,49 @@ async test "an unavailable report after sync leaves the promise on disk" {
   assert_true(ack.at(12UL) is None)
   assert_eq(replacement.snapshot().unwrap().leases, bound.leases)
 }
+
+///|
+/// Reopen each file layout that a writer can leave at a commit boundary.
+/// The rename case models a visible rename, without claiming power-loss
+/// behavior for a directory that has not yet been synced.
+async test "recovery reads only the visible primary across renewal checkpoints" {
+  for cut in 0..<=3 {
+    let root = @fs.tmpdir(prefix="renew-reopen")
+    defer @fs.remove(root, recursive=true)
+    let disk = test_volume(root)
+    let pool = test_pool()
+    let engine = restart(disk, pool, 10UL)
+    ignore(engine.receive(10UL, discover()))
+    let first = engine.prepare(10UL, select(pool)).unwrap()
+    let bound = engine.snapshot().unwrap()
+    disk.commit(bound, 10UL)
+    assert_true(first.at(10UL) is Some(_))
+    let req = { ..discover(), kind: Request, ciaddr: pool.first, xid: 99U, }
+    let renewal = engine.prepare(14UL, req).unwrap()
+    let bytes = lan.encode_archive(engine.snapshot().unwrap(), disk.boot, 14UL)
+    let path = root + "/" + ARCHIVE
+    let stage = path + ".tmp"
+    if cut == 0 {
+      @fs.write_binary(stage, bytes[:bytes.length() - 1].to_owned())
+    } else {
+      write_new(stage, bytes)
+      if cut >= 2 {
+        @fs.rename(stage, path)
+      }
+      if cut == 3 {
+        disk.sync()
+      }
+    }
+    engine.stop()
+    let replacement = restart(disk, pool, 15UL)
+    defer replacement.stop()
+    assert_true(renewal.at(15UL) is None)
+    let expected = if cut < 2 { 18UL } else { 22UL }
+    let recovered = replacement.snapshot().unwrap()
+    assert_eq(recovered.leases, [{ ..bound.leases[0], expires_at: expected, }])
+    ignore(replacement.tick(expected))
+    assert_eq(replacement.snapshot().unwrap().leases, recovered.leases)
+    ignore(replacement.tick(expected + 1UL))
+    assert_true(replacement.snapshot().unwrap().leases.is_empty())
+  }
+}

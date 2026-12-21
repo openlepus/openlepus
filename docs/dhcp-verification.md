@@ -112,7 +112,26 @@ longer offer selected at the original grant's deadline. With the guard
 the engine renews the existing assignment. Without it the old lease expires
 and the pending offer becomes a new binding. Both advertise the same duration.
 The [mixed trace](../libs/model/service/dhcp/exploration_wbtest.mbt) checks
-actual deadlines, key uniqueness and old handles under both clock policies.
+each changed cell against the edit relation, as well as deadlines, key
+uniqueness and old handles under both clock policies. It includes invalid
+inputs and no-op events.
+
+A [whole-table checker](../libs/model/service/dhcp/verification/move.mbt)
+also compares every projected address when a pending offer becomes a grant.
+The [proof](../libs/model/service/dhcp/verification/move.mbtp) requires the
+target to be the sole assignment for the client after acceptance. Every old
+assignment for that key must become a hold with its original deadline. All
+other projected cells must match exactly. Any two addresses that previously
+had distinct owners retain client uniqueness. The projection omits raw names,
+receipts and hardware details.
+
+[Movement tests](../libs/model/service/dhcp/move_wbtest.mbt) exercise all
+ordered pairs of distinct positions in an eight-slot store and selected
+pairs in a full 4,096-slot store. They check the order of hold and grant
+events, restart and expiry. Leaving the original assignment, shortening a
+hold or losing another row must fail the comparison. This verifies the
+checker for arbitrary inputs within its bounds. The mapping from actual
+engine calls to the compared tables is tested on these traces.
 
 ## Storage proof boundary
 
@@ -180,8 +199,11 @@ completion, truthful I/O results, exact snapshot comparison, the file lock
 and actual crash durability remain adapter assumptions. A timeout input
 models abandonment of the operation. It makes no liveness guarantee.
 [Worker tests](../apps/daemons/dhcpd/worker_wbtest.mbt) cancel a grant on
-both sides of a real checkpoint. [Volume tests](../apps/daemons/dhcpd/volume_wbtest.mbt)
-also cover failure after sync and reopening with a previous boot ID.
+both sides of a real checkpoint and count sends after archive and report
+failures. [Volume tests](../apps/daemons/dhcpd/volume_wbtest.mbt) reopen a
+renewal with a partial or synced stage, a visible rename or a synced
+directory. They also cover a previous boot ID. Reopening a visible file
+layout does not simulate power loss during a sync.
 
 The [archive rules](../libs/model/service/dhcp/rules/archive.mbt) assume
 exact comparisons of the scope tags and kernel boot IDs. LAN and radio

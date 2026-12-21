@@ -24,7 +24,7 @@ fn Trace::view(self : Trace) -> Array[@audit.Cell] raise {
   let store = self.engine.store
   assert_true(store.size <= store.capacity)
   assert_true(store.changes.length() <= 32)
-  let cells : Array[@audit.Cell] = Array::make(4, Free)
+  let cells : Array[@audit.Cell] = Array::make(store.capacity.max(4), Free)
   let mut last = 0U
   let owners : Map[Client, Bool] = Map([])
   for row in store.slots() {
@@ -103,10 +103,52 @@ fn Trace::packet(
   self : Trace,
   req : Request,
   edit : @audit.Edit,
+  direct~ : Bool = false,
 ) -> Action raise {
   let before = self.view()
-  let result = self.engine.begin(self.engine.store.now, req)
+  let now = self.engine.store.now
+  let result = if direct {
+    Action::Done(self.engine.prepare(now, req))
+  } else {
+    self.engine.begin(now, req)
+  }
   self.verify(before, edit)
+  if edit is Grant(owner) {
+    let after = self.view()
+    // A replay may leave a binding unchanged. An ACK for an offer
+    // must install it, and each installation must carry its own ACK.
+    if result is Done(Some(ticket)) &&
+      ticket.reply.kind == Ack &&
+      req.requested is Some(address) {
+      assert_eq(ticket.reply.yiaddr, address)
+      let index = (address - first_ip).reinterpret_as_int()
+      if before[index] is Pending(_, _) {
+        assert_true(after[index] is Assigned(_, _, _))
+      }
+    }
+    for index, prior in before {
+      if prior is Pending(_, _) && after[index] is Assigned(_, _, _) {
+        let address = first_ip + index.reinterpret_as_uint()
+        assert_eq(req.requested, Some(address))
+        guard result is Done(Some(ticket)) && ticket.at(now) is Some(ack) else {
+          fail("new assignment without a current ACK")
+        }
+        assert_eq(ack.kind, Ack)
+        assert_eq(ack.yiaddr, address)
+        let ttl = ack.lease_seconds.unwrap().to_uint64()
+        assert_true(
+          @audit.transfer(
+            FixedArray::from_array(before),
+            FixedArray::from_array(after),
+            index,
+            owner,
+            now,
+            now + ttl,
+          ),
+        )
+      }
+    }
+  }
   result
 }
 

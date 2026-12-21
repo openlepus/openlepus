@@ -54,18 +54,19 @@ test "mixed events preserve client ownership and deadline bounds" {
           },
         }
         let engine = trace.engine
+        let key = trace.id(req.client())
         let op = ((seed >> 8) % 24U).reinterpret_as_int()
         let act = match op {
-          0..<=4 => engine.begin(now, req)
-          5..<=7 => Done(engine.prepare(now, req))
+          0..<=4 => trace.packet(req, Discover(key))
+          5..<=7 => trace.packet(req, Discover(key), direct=true)
           8..<=11 =>
             if checks.is_empty() {
               Done(None)
             } else {
               let check = checks[(seed >> 22).reinterpret_as_int() %
                 checks.length()]
-              check.finish(
-                now,
+              trace.finish(
+                check,
                 if op == 8 {
                   Occupied
                 } else if op == 9 {
@@ -76,29 +77,36 @@ test "mixed events preserve client ownership and deadline bounds" {
               )
             }
           12..<=15 =>
-            engine.begin(now, { ..req, kind: Request, server_id: server, })
+            trace.packet(
+              { ..req, kind: Request, server_id: server, },
+              Grant(key),
+            )
           16 =>
-            engine.begin(now, {
-              ..req,
-              kind: Request,
-              server_id: Some(0xc0000202U),
-            })
+            trace.packet(
+              { ..req, kind: Request, server_id: Some(0xc0000202U), },
+              Withdraw(key),
+            )
           17 =>
-            engine.begin(now, {
-              ..req,
-              kind: Release,
-              requested: None,
-              ciaddr: addr,
-              server_id: server,
-            })
-          18 => engine.begin(now, { ..req, kind: Decline, server_id: server, })
+            trace.packet(
+              {
+                ..req,
+                kind: Release,
+                requested: None,
+                ciaddr: addr,
+                server_id: server,
+              },
+              Release(key),
+            )
+          18 =>
+            trace.packet(
+              { ..req, kind: Decline, server_id: server, },
+              Decline(key),
+            )
           19 =>
-            engine.begin(now, {
-              ..req,
-              kind: Request,
-              requested: None,
-              ciaddr: addr,
-            })
+            trace.packet(
+              { ..req, kind: Request, requested: None, ciaddr: addr, },
+              Grant(key),
+            )
           20 => {
             let next = if (seed & 0x800U) == 0U {
               pool
@@ -110,12 +118,14 @@ test "mixed events preserve client ownership and deadline bounds" {
             } else {
               []
             }
+            let before = trace.view()
             trace.engine = engine.replace(next, now, reservations~).unwrap()
+            trace.verify(before, Retire)
             Done(None)
           }
           _ => {
             now += [1UL, 2UL, 60UL, 600UL][who]
-            ignore(engine.tick(now))
+            trace.tick(now)
             Done(None)
           }
         }
@@ -138,7 +148,6 @@ test "mixed events preserve client ownership and deadline bounds" {
           }
           Done(None) => ()
         }
-        ignore(trace.view())
         let store = trace.engine.store
         for row in store.slots() {
           match row.state {

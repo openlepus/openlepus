@@ -1,0 +1,71 @@
+///|
+#proof_import("BuiltIn")
+fn[T] same(x : T, y : T) -> Bool = "infix ="
+
+///|
+predicate moved(prior : Cell, next : Cell, target : Bool, owner : Int32, now : UInt64, until : UInt64) {
+  if target {
+    match prior {
+      Pending(key, deadline) => key == owner && now < deadline && now < until && same(next,Assigned(owner,until,None))
+      _ => false
+    }
+  } else {
+    match prior {
+      Assigned(key, d, _) => if key == owner { same(next,Held(d)) } else { same(next,prior) }
+      _ => same(next,prior)
+    }
+  }
+}
+
+///|
+predicate prefix(before : FixedArray[Cell], after : FixedArray[Cell], n : Int32, pos : Int32, owner : Int32, now : UInt64, until : UInt64) {
+  ∀ j : Int32, 0 <= j && j < n → moved(before[j],after[j],j == pos,owner,now,until)
+}
+
+///|
+predicate owner_at(row : Cell, key : Int32) {
+  match row { Assigned(k,_d,_offer) => k == key; _ => false }
+}
+
+///|
+predicate separate(a : Cell, b : Cell, key : Int32) {
+  !owner_at(a,key) || !owner_at(b,key)
+}
+
+///|
+/// No uniqueness premise for the moving client. The target is its
+/// sole assignment, even with multiple prior assignments.
+lemma sole_target(
+  before : FixedArray[Cell], after : FixedArray[Cell], pos : Int32, owner : Int32,
+  now : UInt64, until : UInt64, j : Int32,
+) where {
+  proof_require: before.length() == after.length(),
+  proof_require: 0 <= pos,
+  proof_require: pos < before.length(),
+  proof_require: 0 <= j,
+  proof_require: j < before.length(),
+  proof_require: prefix(before,after,before.length(),pos,owner,now,until),
+  proof_ensure: binds(after[pos],owner,until),
+  proof_ensure: owner_at(after[j],owner) == (j == pos),
+} {
+  proof_assert (moved(before[pos],after[pos],true,owner,now,until))
+  proof_assert (moved(before[j],after[j],j == pos,owner,now,until))
+}
+
+///|
+/// Take any two distinct addresses and a client in the scope.
+lemma pair(
+  before : FixedArray[Cell], after : FixedArray[Cell], pos : Int32, owner : Int32,
+  now : UInt64, until : UInt64, i : Int32, j : Int32, key : Int32,
+) where {
+  proof_require: before.length() == after.length(),
+  proof_require: 0 <= i,
+  proof_require: i < j,
+  proof_require: j < before.length(),
+  proof_require: prefix(before,after,before.length(),pos,owner,now,until),
+  proof_require: separate(before[i],before[j],key),
+  proof_ensure: separate(after[i],after[j],key),
+} {
+  proof_assert (moved(before[i],after[i],i == pos,owner,now,until))
+  proof_assert (moved(before[j],after[j],j == pos,owner,now,until))
+}
