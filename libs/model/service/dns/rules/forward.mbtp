@@ -1,0 +1,33 @@
+///|
+predicate bounded(count : Int32, limit : Int32, maximum : Int32) {
+  0 <= count && count <= limit && 1 <= limit && limit <= maximum
+}
+
+///|
+/// Both structures start empty and replacement clears them together.
+lemma empty(flights : Int32, cache : Int32) where {
+  proof_require: 1 <= flights,
+  proof_require: flights <= 64,
+  proof_require: 1 <= cache,
+  proof_require: cache <= 256,
+  proof_ensure: bounded(0,flights,64),
+  proof_ensure: bounded(0,cache,256),
+} {
+}
+
+///|
+/// Cancel and retention remove only present rows. Retrying an exchange
+/// or moving a cache hit to the back first removes exactly one row.
+lemma retire(count : Int32, limit : Int32, maximum : Int32, removed : Int32) where {
+  proof_require: bounded(count,limit,maximum),
+  proof_require: 0 <= removed,
+  proof_require: removed <= count,
+  proof_ensure: bounded(count - removed,limit,maximum),
+  proof_ensure: refilled(count,removed,limit,maximum),
+} {
+}
+
+///|
+predicate refilled(count : Int32, removed : Int32, limit : Int32, maximum : Int32) {
+  removed != 1 || bounded(count - removed + 1,limit,maximum)
+}

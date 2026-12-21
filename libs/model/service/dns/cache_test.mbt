@@ -267,3 +267,17 @@ test "strip the live OPT from an empty EDNS profile and keep transaction options
     assert_true(fresh.begin(original, false, 1, 1L) is Send(_))
   }
 }
+
+///|
+test "the longest cacheable TTL has one second left just before expiry" {
+  let f = forwarder()
+  let q = forward_query()
+  let answer = forward_answer(q, answers=1, body=ip_rr(seconds=2147483647))
+  ignore(insert_response(f, q, answer, 10L))
+  let end = 10L + 2147483647000L
+  assert_eq(
+    replied(f.begin(q, false, 1, end - 1L)),
+    forward_answer(q, id=q.id, answers=1, body=ip_rr(seconds=1)),
+  )
+  assert_true(f.begin(q, false, 1, end) is Send(_))
+}

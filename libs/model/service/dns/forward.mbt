@@ -112,9 +112,7 @@ pub fn Forwarder::cancel(self : Forwarder, attempt : Attempt) -> Unit {
 
 ///|
 fn Forwarder::advance(self : Forwarder, now : Int64) -> Bool {
-  guard self.now <= now && now <= 0x7fffffffffffffffL - self.timeout_ms else {
-    return false
-  }
+  guard @rules.can_advance(self.now, now, self.timeout_ms) else { return false }
   self.now = now
   true
 }
@@ -137,7 +135,8 @@ pub fn Forwarder::begin(
   if self.cached(query, tcp, now) is Some(answer) {
     return Reply(answer)
   }
-  guard self.resolver is Some(resolver) && self.active.length() < self.inflight else {
+  guard self.resolver is Some(resolver) &&
+    @rules.can_start(self.active.length(), self.inflight) else {
     return Reply(query.error(2))
   }
   let out = query.packet.to_fixedarray()
@@ -239,9 +238,11 @@ pub fn Forwarder::receive(
   payload : BytesView,
   now : Int64,
 ) -> Step {
-  guard self.current(attempt) && self.advance(now) else { return Ignore }
-  if now >= attempt.deadline_ms {
-    return self.timeout(attempt, now)
+  let admitted = self.current(attempt) && self.advance(now)
+  match @rules.reception(admitted, now, attempt.deadline_ms) {
+    Ignore => return Ignore
+    Timeout => return self.timeout(attempt, now)
+    Inspect => ()
   }
   let query = attempt.query
   let xid = get16(attempt.payload[:], 0)

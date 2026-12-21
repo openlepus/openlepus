@@ -235,3 +235,44 @@ test "inflight limits, cancellation and generation identity survive a resolver r
   f.replace(Some("192.0.2.53"))
   assert_true(f.begin(q, false, 0xcafe, 14L) is Send(_))
 }
+
+///|
+test "saturated identical attempts cannot escape replacement or advance the new clock" {
+  let f = forwarder(inflight=64)
+  let q = forward_query()
+  let answer = forward_answer(q, answers=1, body=ip_rr())
+  let stale = []
+  for _ in 0..<64 {
+    stale.push(sending(f.begin(q, false, 0xcafe, 0L)))
+  }
+  assert_eq(replied(f.begin(q, false, 0xcafe, 0L)), q.error(2))
+  f.replace(Some("192.0.2.53"))
+  let next = sending(f.begin(q, false, 0xcafe, 0L))
+  let before = f.stats()
+  for prior in stale {
+    assert_true(f.receive(prior, answer[:], 500L) is Ignore)
+    assert_true(f.timeout(prior, 500L) is Ignore)
+    f.cancel(prior)
+  }
+  assert_eq(f.stats(), before)
+  assert_true(f.current(next))
+  assert_true(f.receive(next, answer[:], 499L) is Reply(_))
+  assert_false(f.current(next))
+}
+
+///|
+test "exact DNS deadlines and the last representable attempt" {
+  let f = forwarder()
+  let q = forward_query()
+  let answer = forward_answer(q, answers=1, body=ip_rr())
+  let last = 0x7fffffffffffffffL - 500L
+  let a = sending(f.begin(q, false, 0xcafe, last - 500L))
+  assert_eq(replied(f.receive(a, answer[:], last)), q.error(2))
+  f.replace(Some("192.0.2.53"))
+  assert_eq(replied(f.begin(q, false, 0xcafe, last + 1L)), q.error(2))
+  let b = sending(f.begin(q, false, 0xcafe, last))
+  assert_eq(b.deadline_ms, 0x7fffffffffffffffL)
+  assert_true(f.receive(b, answer[:], last - 1L) is Ignore)
+  assert_true(f.current(b))
+  assert_true(f.receive(b, answer[:], last) is Reply(_))
+}
