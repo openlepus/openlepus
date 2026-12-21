@@ -120,6 +120,40 @@ async test "failure to sync marker removal cannot acknowledge success or trigger
 }
 
 ///|
+async test "restart follows the surviving marker, even for identical pending sync results" {
+  let root = @fs.tmpdir(prefix="openlepus-restart")
+  defer @fs.remove(root, recursive=true)
+  let saved = alternative_settings()
+  let next = @model.Settings::initial()
+  assert_true(saved != next)
+  for step in [StoreStep::Sync, Cleanup] {
+    let store = { ..wired_store, root, }
+    store.reset()
+    assert_eq(store.save(saved, saved), Ready)
+    let failing = {
+      ..store,
+      inject: Some(point => if point == step { fail("interrupted") }),
+    }
+    assert_eq(failing.save(next, saved), SyncPending)
+    assert_eq(@fs.read_text(store.path()), next.encode())
+    let restart = wired_owner(store, recovery=false)
+    let backup = step == Sync
+    assert_eq(restart.trial.status(), (if backup { saved } else { next }, 0))
+    assert_eq(restart.trial.id(), None)
+    assert_eq(restart.can_apply(), !backup)
+    let decision = restart.advance(
+      confirm=(_, _, _) => fail("no live confirmation after restart"),
+      apply=_ => fail("repair should touch disk only"),
+    )
+    assert_eq(decision, if backup { Restore(saved) } else { Keep })
+    assert_true(restart.can_apply())
+    let again = wired_owner(store, recovery=false)
+    assert_eq(again.trial.status(), restart.trial.status())
+    assert_false(@fs.exists(store.path() + ".prev"))
+  }
+}
+
+///|
 async test "radio recovery keeps private settings and retries disk work without reapplying the AP" {
   let root = @fs.tmpdir(prefix="openlepus-radio-record")
   defer @fs.remove(root, recursive=true)
@@ -347,7 +381,7 @@ async test "confirmation and rollback events track different operations and only
   }
   assert_eq(save(first), Keep)
   assert_eq(owner.state, WriteFailed)
-  assert_true(owner.trial is Pending(_, ..))
+  assert_true(owner.trial is Pending(_, _, _, _))
   assert_eq(events, [
     (Applying, activate),
     (TrialActive, activate),

@@ -33,7 +33,7 @@ fn[T] Persistence::new(
   {
     store,
     setup,
-    trial: Confirmed(initial),
+    trial: @service.Trial::settled(initial),
     state: if interrupted {
       RestoreFailed
     } else {
@@ -66,15 +66,14 @@ async fn[T] Persistence::begin(
   next : T,
   deadline : Int32,
 ) -> Unit {
-  let saved = self.trial.status().0
-  self.trial = Pending(next, saved~, deadline~, trial_id=@router.new_id())
+  self.trial = self.trial.begin(next, deadline~, trial_id=@router.new_id())
   self.state = Ready
   (self.record)(TrialActive, self.activation)
 }
 
 ///|
 fn[T] Persistence::can_apply(self : Persistence[T]) -> Bool {
-  self.trial is Confirmed(_) && self.state is (Ready | Restored)
+  self.trial.can_begin(writable=self.state is (Ready | Restored))
 }
 
 ///|
@@ -91,11 +90,7 @@ async fn[T] Persistence::rollback(
   self : Persistence[T],
   apply : async (T) -> Unit,
 ) -> @service.Decision[T] {
-  let good = match self.trial {
-    Confirmed(value) => value
-    Pending(_, saved~, ..) => saved
-  }
-  self.restore(good, apply)
+  self.restore(self.trial.saved(), apply)
 }
 
 ///|
@@ -110,7 +105,7 @@ async fn[T] Persistence::restore(
     if self.disk is Idle {
       self.store.check(Restore)
       apply(good)
-      self.trial = Confirmed(good)
+      self.trial = @service.Trial::settled(good)
       if recovered {
         self.disk = Inspect
       }
@@ -154,17 +149,20 @@ async fn[T] Persistence::advance(
   apply~ : async (T) -> Unit,
   now~ : async () -> Int32 = uptime,
 ) -> @service.Decision[T] {
-  let remaining = self.retry_at - @async.now()
-  if remaining > 0L && remaining <= 30000L {
+  let work = self.trial.work(
+    self.retry_at - @async.now(),
+    restoring=self.state == RestoreFailed,
+    replaced=self.state == SyncPending,
+  )
+  match work {
+    Wait => return Keep
+    Rollback => return self.rollback(apply)
+    Synchronize | Check => ()
+  }
+  guard self.trial is Pending(candidate, saved, deadline, trial_id) else {
     return Keep
   }
-  if self.state == RestoreFailed {
-    return self.rollback(apply)
-  }
-  guard self.trial is Pending(candidate, saved~, deadline~, trial_id~) else {
-    return Keep
-  }
-  let committed = if self.state == SyncPending {
+  let committed = if work is Synchronize {
     self.store.finish(setup=self.setup) catch {
       err if @async.is_being_cancelled() => raise err
       _ => {
@@ -200,7 +198,7 @@ async fn[T] Persistence::advance(
       }
     }
   }
-  self.trial = Confirmed(committed)
+  self.trial = @service.Trial::settled(committed)
   self.setup = false
   self.delay = 500L
   self.retry_at = 0L
@@ -222,7 +220,7 @@ async fn[T] Persistence::poll(
 ) -> Unit {
   let kind = self.store.kind
   let previous = self.state
-  let pending = self.trial is Pending(_, ..)
+  let pending = self.trial is Pending(_, _, _, _)
   let mut consumed = false
   let decision = self.advance(
     confirm=(candidate, deadline, trial_id) => {

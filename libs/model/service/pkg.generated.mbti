@@ -6,13 +6,33 @@ import {
 }
 
 // Values
+pub const CONTROL_TIMEOUT_SECONDS : UInt64 = 10
+
 pub fn[T] capture(Runtime[(Subnet, Role), T]) -> Instance
 
+pub fn control_current(UInt64, UInt64, same_owner~ : Bool) -> Bool
+
 pub fn[T] observe(Runtime[(Subnet, Role), T], Instance, T?) -> Bool
+
+pub fn recovery_record(previous~ : Bool, primary~ : Bool) -> RecoveryRecord
 
 // Errors
 
 // Types and methods
+pub(all) enum Child {
+  Waiting(Int64, Int64)
+  Running(Int32, Int64, Int64)
+  Stopping(Int32, Int64, ExitAction)
+  Shutdown(ExitAction)
+}
+pub fn Child::after_kill(Self, Int64) -> Self
+pub fn Child::due(Self, Int64) -> Bool
+pub fn Child::initial(Int64) -> Self
+pub fn Child::pid(Self) -> Int32
+pub fn Child::reaped(Self, Int32, Int64) -> Self
+pub fn Child::request(Self, ExitAction, Int64) -> Self
+pub fn Child::spawned(Self, Int32, Int64) -> Self
+
 #derive(Eq, @debug.Debug)
 pub(all) enum Decision[T] {
   Keep
@@ -30,6 +50,12 @@ pub(all) enum Event {
   Published
   Failed
   Recovered
+}
+
+pub(all) enum ExitAction {
+  Reboot
+  Poweroff
+  Retire
 }
 
 #derive(Eq, @debug.Debug)
@@ -59,6 +85,13 @@ pub(all) enum Layout {
 pub(all) struct Metrics {
   published : UInt64
   failures : UInt64
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RecoveryRecord {
+  Missing
+  Primary
+  Previous
 }
 
 #derive(Eq, @debug.Debug)
@@ -106,11 +139,24 @@ pub(all) enum Subnet {
 
 pub(all) enum Trial[T] {
   Confirmed(T)
-  Pending(T, saved~ : T, deadline~ : Int32, trial_id~ : String)
+  Pending(T, T, Int32, String)
 }
+pub fn[T] Trial::begin(Self[T], T, deadline~ : Int32, trial_id~ : String) -> Self[T]
+pub fn[T] Trial::can_begin(Self[T], writable~ : Bool) -> Bool
 pub fn[T] Trial::decide(Self[T], Int32, confirmed~ : Bool) -> Decision[T]
 pub fn[T] Trial::id(Self[T]) -> String?
+pub fn[T] Trial::saved(Self[T]) -> T
+pub fn[T] Trial::settled(T) -> Self[T]
 pub fn[T] Trial::status(Self[T]) -> (T, Int32)
+pub fn[T] Trial::work(Self[T], Int64, restoring~ : Bool, replaced~ : Bool) -> TrialWork
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TrialWork {
+  Wait
+  Rollback
+  Synchronize
+  Check
+}
 
 // Type aliases
 
