@@ -46,7 +46,11 @@ OpenLepus 内置 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两个�
 
 [系统架构](docs/architecture.md#architecture-boundaries)将功能逻辑、调用入口、运行时能力和镜像打包分开。各镜像按需启用[不同的服务](docs/architecture.md#service-targets)。同一服务在各平台[支持的操作](docs/architecture.md#platform-scope)也可以不同。例如，UEFI 救援应用可提供本地 DNS 应答，Linux 还可以把查询转发给上游。
 
-![界面接收设备状态并提交请求。Linux 和启动前的 Web Rescue 各自校验请求，复用 MoonBit 决策逻辑。Linux、UEFI 与 U-Boot 适配器分别提供各自的网络和存储能力。](docs/diagrams/architecture-zh-CN.svg)
+![界面接收设备状态并提交请求。Linux 和启动前的 Web Rescue 各自校验请求，复用 MoonBit 决策逻辑。Linux、UEFI、U-Boot 与 Zephyr 适配器分别提供网络和存储能力；RTOS 交换机目前仅在 QEMU 中运行过。](docs/diagrams/architecture-zh-CN.svg)
+
+### Zephyr RTOS 交换机
+
+[RTOS 平台](platform/rtos/)提供五端口软件交换机、VLAN、DHCPv4、本地 DNS 和 Web 管理。**目前仅在 QEMU 模拟器中运行验证过**，尚未在物理硬件上验证。其 HTTP 管理接口没有身份认证，仅适用于隔离的实验网络。详见[构建与验证指南](tests/zephyr/README.md)。
 
 ### Linux 用户态服务
 

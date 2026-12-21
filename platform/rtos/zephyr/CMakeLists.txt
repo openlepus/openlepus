@@ -6,10 +6,10 @@ zephyr_compile_options(-mno-outline-atomics)
 set(sdk "$ENV{MOON_HOME}")
 set(core "${sdk}/lib/core/_build/llvm/release/bundle")
 file(GLOB_RECURSE core_packages CONFIGURE_DEPENDS "${core}/*.core")
-set(switch_core "${CMAKE_CURRENT_SOURCE_DIR}/../../libs/model/switching/switch.mbt")
-list(APPEND switch_core "${CMAKE_CURRENT_SOURCE_DIR}/../../libs/model/switching/record.mbt"
-  "${CMAKE_CURRENT_SOURCE_DIR}/../../libs/model/service/trial.mbt")
-set(root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
+set(switch_core "${CMAKE_CURRENT_SOURCE_DIR}/../../../libs/model/switching/switch.mbt")
+list(APPEND switch_core "${CMAKE_CURRENT_SOURCE_DIR}/../../../libs/model/switching/record.mbt"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../../libs/model/service/trial.mbt")
+set(root "${CMAKE_CURRENT_SOURCE_DIR}/../../..")
 set(dhcp "${root}/_build/llvm/release/build/openlepus/model/service/dhcp")
 set(dns "${root}/_build/llvm/release/build/openlepus/model/service/dns")
 file(GLOB_RECURSE dns_sources CONFIGURE_DEPENDS "${root}/libs/model/service/dns/*.mbt"
@@ -61,15 +61,15 @@ target_include_directories(drivers__ethernet PRIVATE "${ZEPHYR_BASE}/drivers/eth
 zephyr_linker_sources(SECTIONS sections.ld)
 zephyr_linker_section(NAME http_resource_desc_management KVMA RAM_REGION GROUP RODATA_REGION)
 target_sources(app PRIVATE management.c flash.c lan.c)
-set(web_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../apps/dashboard/switch")
+set(web_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../../apps/dashboard/switch")
 set(wasm "${CMAKE_CURRENT_BINARY_DIR}/switch.wasm")
 add_custom_command(OUTPUT "${wasm}"
   COMMAND moon build apps/dashboard/switch --release --target wasm-gc --deny-warn
   COMMAND ${CMAKE_COMMAND} -E copy
     _build/wasm-gc/release/build/openlepus/dashboard/switch/switch.wasm "${wasm}"
-  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../../.."
   DEPENDS ${web_dir}/main.mbt ${web_dir}/moon.pkg VERBATIM)
 generate_inc_file_for_target(app "${wasm}" "${ZEPHYR_BINARY_DIR}/include/generated/switch.inc")
 generate_inc_file_for_target(app "${web_dir}/index.html" "${ZEPHYR_BINARY_DIR}/include/generated/page.inc")
 target_compile_options(subsys__net__lib__http PRIVATE -include "${CMAKE_CURRENT_SOURCE_DIR}/http_compat.h")
-generate_inc_file_for_target(app "${CMAKE_CURRENT_SOURCE_DIR}/../../assets/brand/symbol.svg" "${ZEPHYR_BINARY_DIR}/include/generated/symbol.inc")
+generate_inc_file_for_target(app "${CMAKE_CURRENT_SOURCE_DIR}/../../../assets/brand/symbol.svg" "${ZEPHYR_BINARY_DIR}/include/generated/symbol.inc")
