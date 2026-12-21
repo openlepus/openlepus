@@ -1,0 +1,16 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/model/switching"
+
+// Values
+
+// Errors
+
+// Types and methods
+type Switch
+pub fn Switch::counts(Self, Int32) -> (Int64, Int64)
+pub fn Switch::forward(Self, Int32, Int64, Int64, Int64) -> Int32
+pub fn Switch::new(expiry_ms~ : Int64) -> Self
+
+// Type aliases
+
+// Traits

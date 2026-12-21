@@ -14,4 +14,28 @@
 	};
 };
 
+&virtio_mmio3 {
+	status = "okay";
+	port_c: ethernet {
+		compatible = "virtio,net";
+		local-mac-address = [02 00 00 00 00 03];
+	};
+};
+
+&virtio_mmio4 {
+	status = "okay";
+	port_d: ethernet {
+		compatible = "virtio,net";
+		local-mac-address = [02 00 00 00 00 04];
+	};
+};
+
+&virtio_mmio5 {
+	status = "okay";
+	port_e: ethernet {
+		compatible = "virtio,net";
+		local-mac-address = [02 00 00 00 00 05];
+	};
+};
+
 &eth0 { status = "disabled"; };

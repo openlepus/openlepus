@@ -1,4 +1,4 @@
-# Zephyr two-port feasibility probe
+# Zephyr five-port learning switch
 
 Run this isolated experiment on x86-64 Linux. The guest uses the Zephyr
 v4.3.0 Cortex-A53 board with its default 128 MiB RAM. No Linux guest, TAP,
@@ -29,7 +29,7 @@ touch "$out/Kconfig/kconfig_module_dirs.cmake"
 cmake -S . -B "$out" -GNinja -DBUILD_VERSION=v4.3.0 -DBOARD=qemu_cortex_a53
 ninja -C "$out" -j8
 cc -Wall -Wextra -Werror clients.c -o "$out/clients"
-timeout -k 2 8 "$out/clients" "$out/zephyr/zephyr.elf"
+timeout -k 2 12 "$out/clients" "$out/zephyr/zephyr.elf"
 ```
 
 ## Reading the result
@@ -38,23 +38,41 @@ The harness exits zero only after the following checks. It then terminates
 QEMU with SIGTERM. A timeout or missing marker fails the run.
 
 - P0 reaches the application on the serial console.
-- P1 uses the SDK runtime with a 64 KiB Zephyr system heap. The guest
-  verifies 10,000 array results and checks live requested bytes after
-  every call. The observed 10,000 allocations and frees left zero bytes
-  live with a 1,032-byte peak. This excludes allocator overhead, network
-  buffers, stacks and other Zephyr memory. The linker reported 516 KiB
-  RAM usage for the image.
-- P2 gives each virtio-net device its own Unix socket pair. The host
-  represents two clients with distinct MACs. The MoonBit gate rejects
-  the first 80-byte frame. After the guest confirms the drop, the peer
-  must remain quiet for 100 ms. The gate then permits A to B (60 bytes)
-  and B to A (1,514 bytes). Both receivers compare every byte including
-  the Ethernet header. Sizes exclude FCS and QEMU framing.
+- P1 checks 10,000 array results and balanced allocations using the
+  SDK runtime on the 64 KiB Zephyr system heap. The five-port switch
+  retains 1,456 requested bytes across this probe. Peak requested bytes
+  were 2,488. These figures exclude allocator overhead, network buffers
+  and stacks. The linker reported 544 KiB of RAM for the image.
+- P3 exercises the [MoonBit core](../../libs/model/switching/switch.mbt)
+  with five independent virtio-net devices. Each has its own Unix
+  socket pair. The host sends 34 frames per boot, compares every expected
+  copy byte for byte and checks all five sockets for unexpected traffic
+  for 60 ms after each exchange. Frame sizes exclude FCS and QEMU framing.
+  The learned reply is 1,514 bytes. The initial unknown unicast is 60 bytes.
 
-This fixture wraps net_recv_data before local MAC filtering and queues
-up to four packets for the main thread. MoonBit chooses the opposite port
-and C calls the Zephyr Ethernet driver. This tests serialized forwarding
-only. It bypasses the normal IP receive path and does not exercise a
-management endpoint, MAC learning, VLANs, throughput or hardware offload.
-Keep the image confined to the lab. The build uses test randomness and
+The guest reports the input port, expected egress mask (bit zero means
+port one) and the ingress port's cumulative admitted frames and requested
+copies. The harness checks these against its own counters. It covers
+unknown unicast, broadcast, multicast, same-port suppression, movement
+from port one to four and all 20 directed pairs. The lab expires entries
+after three seconds of source inactivity, checked on the next frame.
+The client waits four seconds to verify renewed flooding. Use an idle
+host so the guest can complete each learning sequence within the interval.
+
+The fixed 64-entry table replaces the least recently seen source on
+overflow. Host tests also cover invalid inputs, refresh, the exact expiry
+boundary and eviction. Run from the repository root.
+
+```sh
+moon test libs/model/switching --target llvm --deny-warn
+moon test libs/model/switching --target wasm-gc --deny-warn
+```
+
+The C adapter wraps net_recv_data before local MAC filtering and queues
+up to four packets. It extracts the MAC addresses, supplies uptime and
+sends copies through the Zephyr drivers. MoonBit owns all forwarding
+decisions and counters. This fixture exercises serialized frames in a
+single untagged broadcast domain. It bypasses the normal IP receive path.
+Management, VLANs, loop prevention, throughput and hardware offload remain
+untested. Keep the image isolated. The build uses test randomness and
 reports an RWX load segment and ignored LLVM debug metadata.
