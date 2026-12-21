@@ -29,6 +29,8 @@ lemma one_slot(keys : FixedArray[UInt32], limit : Int32, i : Int32, j : Int32) w
   proof_require: keys[i] == keys[j],
   proof_ensure: i == j,
 } {
+  proof_assert (i < j → keys[i] < keys[j])
+  proof_assert (j < i → keys[j] < keys[i])
 }
 
 ///|
