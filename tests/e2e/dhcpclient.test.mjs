@@ -44,11 +44,12 @@ for (const scenario of ["broadcast", "unicast", "rebind"]) test(`native DHCP cli
       const peer = await upstreamDhcp(t, dir + "/wan", {unicast:true, echo:rebind, rebind});
       await completed;
       assert.match(output, /DHCP CLIENT: PASS/, output);
-      assert.equal(peer.acks, rebind ? 2 : 1, `independent upstream received REQUESTs\n${output}`);
+      assert.equal(peer.acks, rebind ? 3 : 1, `independent upstream received REQUESTs\n${output}`);
       if (rebind) {
         assert.match(output, /DHCP CLIENT: WALL JUMP/, output);
         assert(peer.renewals > 0, `independent upstream ignored unicast renewal\n${output}`);
         assert(peer.rebindings > 0, `independent upstream received broadcast rebinding\n${output}`);
+        assert.equal(peer.replacementRenewals, 1, "replacement must accept the next unicast renewal");
         assert.match(output, /DHCP CLIENT: REBOUND/, output);
       }
     } else await completed;
