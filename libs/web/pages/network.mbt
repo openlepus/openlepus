@@ -82,6 +82,33 @@ fn diagnostics_card(lang : @ui.Locale, system~ : Bool) -> Html {
         Text(lang.text(SpaceRefresh)),
       ]),
       el(P, attrs=[Id(SpaceRows), AriaLive("polite")], []),
+      div(
+        "network-tables",
+        @model.NetworkTable::all().map(table => {
+          el(Button, attrs=[Type("button"), Id(TableButton(table))], [
+            Text(lang.text(TableButton(table))),
+          ])
+        }),
+      ),
+      el(P, attrs=[Id(TableStatus), AriaLive("polite")], []),
+      el(
+        Div,
+        attrs=[
+          Id(TableRows),
+          Dir("ltr"),
+          Tabindex(0),
+          AriaLabelledby([TableStatus]),
+        ],
+        [],
+      ),
+      div("table-pages", [
+        el(Button, attrs=[Type("button"), Id(TablePrevious), Disabled], [
+          Text(lang.text(TablePrevious)),
+        ]),
+        el(Button, attrs=[Type("button"), Id(TableNext), Disabled], [
+          Text(lang.text(TableNext)),
+        ]),
+      ]),
       div("service-restart", [
         el(
           Button,

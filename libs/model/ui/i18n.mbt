@@ -93,6 +93,14 @@ pub(all) enum Message {
   DnsNotReported
   DnsCount(DnsMetric)
   ServiceStale(name~ : String)
+  TablePrevious
+  TableNext
+  TableButton(@model.NetworkTable)
+  TableColumns(@model.NetworkTable)
+  TableLoading
+  TableUnavailable
+  TableEmpty
+  TableSnapshot
   Diagnostics
   SpaceRefresh
   SpaceLoading
@@ -472,6 +480,57 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
     ActivityLevel(Info) => ("level_info", ("信息", "Info"))
     ActivityLevel(Warning) => ("level_warning", ("注意", "Warning"))
     ActivityLevel(Error) => ("level_error", ("错误", "Error"))
+    TablePrevious => ("table_previous", ("上一页", "Previous page"))
+    TableNext => ("table_next", ("下一页", "Next page"))
+    TableButton(table) =>
+      match table {
+        Links => ("table_links", ("网络接口", "Interfaces"))
+        Addresses => ("table_addresses", ("IP 地址", "IP addresses"))
+        Routes => ("table_routes", ("路由表", "Routes"))
+        Neighbors => ("table_neighbors", ("邻居表", "Neighbors"))
+      }
+    TableColumns(table) =>
+      match table {
+        Links =>
+          (
+            "columns_links",
+            (
+              "索引\t接口\tMTU\t标志\t硬件地址", "Index\tName\tMTU\tFlags\tHardware address",
+            ),
+          )
+        Addresses =>
+          (
+            "columns_addresses",
+            (
+              "索引\t地址族\t地址/前缀\t作用域", "Index\tFamily\tAddress/prefix\tScope",
+            ),
+          )
+        Routes =>
+          (
+            "columns_routes",
+            (
+              "表\t地址族\t目标/前缀\t网关\t接口索引\t类型", "Table\tFamily\tDestination/prefix\tGateway\tInterface index\tType",
+            ),
+          )
+        Neighbors =>
+          (
+            "columns_neighbors",
+            (
+              "索引\t地址族\t地址\t硬件地址\t状态", "Index\tFamily\tAddress\tHardware address\tState",
+            ),
+          )
+      }
+    TableLoading => ("table_loading", ("正在读取…", "Reading…"))
+    TableUnavailable =>
+      ("table_unavailable", ("暂时无法读取", "Reading unavailable"))
+    TableEmpty => ("table_empty", ("没有条目", "No entries"))
+    TableSnapshot =>
+      (
+        "table_snapshot",
+        (
+          "内核快照，点击可刷新", "Kernel snapshot. Select again to refresh.",
+        ),
+      )
     Diagnostics => ("diagnostics", ("网络诊断", "Network diagnostics"))
     SpaceRefresh =>
       ("space_refresh", ("查看文件系统容量", "View filesystem space"))

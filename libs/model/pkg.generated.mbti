@@ -349,6 +349,14 @@ pub(all) enum NetworkKind {
 }
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum NetworkRow {
+  Link(index~ : Int32, name~ : String?, mtu~ : UInt32?, flags~ : UInt32, mac~ : String?)
+  Address(index~ : UInt32, family~ : Int32, address~ : String?, prefix~ : Int32, scope~ : Int32)
+  Route(family~ : Int32, destination~ : String?, prefix~ : Int32, gateway~ : String?, output~ : UInt32?, table~ : UInt32, kind~ : Int32)
+  Neighbor(family~ : Int32, address~ : String?, index~ : Int32, mac~ : String?, state~ : Int32)
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct NetworkSample {
   controller : ControllerState?
   storage : StorageStatus?
@@ -384,6 +392,25 @@ pub(all) enum NetworkService {
   Forwarding
   AccessPoint
 }
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum NetworkTable {
+  Links
+  Addresses
+  Routes
+  Neighbors
+}
+pub fn NetworkTable::all() -> Array[Self]
+pub fn NetworkTable::from_target(String) -> Self?
+pub fn NetworkTable::path(Self) -> String
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct NetworkTableSnapshot {
+  table : NetworkTable
+  rows : Array[NetworkRow]
+}
+pub fn NetworkTableSnapshot::decode(NetworkTable, String) -> Self raise
+pub fn NetworkTableSnapshot::encode(Self) -> String raise
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct PoolOccupancy {

@@ -198,6 +198,29 @@ fn network_rules() -> Array[Rule] {
       FontSize(Px(15)),
     ]),
     Style("#open-system", [Color(Token(Accent))]),
+    Style(".network-tables,.table-pages", [
+      Display(Grid),
+      GridTemplateColumns("repeat(2,minmax(0,1fr))"),
+      Gap(Spacing([4, 8])),
+    ]),
+    Style(".network-tables button,.table-pages button", [
+      MinHeight(Px(44)),
+      Color(Token(Accent)),
+    ]),
+    Style("#table-rows:empty,.table-pages:not(:has(button:enabled))", [
+      Display(None),
+    ]),
+    Style("#table-rows", [
+      MaxHeight(Computed("min(24rem,50vh)")),
+      Overflow("auto"),
+      Font("12px/1.5 monospace"),
+    ]),
+    Style("#table-rows :is(th,td)", [
+      WhiteSpace("nowrap"),
+      TextAlign("start"),
+      Padding(Spacing([6, 8])),
+      BorderTop(DIVIDER),
+    ]),
     Style("#diagnostic-alert", [FontSize(Px(13)), Color(Token(Warn))]),
     Style("#diagnostics p", [Padding(Spacing([5, 0, 10])), Color(Token(Sub))]),
     Style(

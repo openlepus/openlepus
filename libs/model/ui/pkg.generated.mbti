@@ -168,6 +168,11 @@ pub(all) enum Element {
   TrafficSpan
   Resources
   Diagnostics
+  TablePrevious
+  TableNext
+  TableButton(@model.NetworkTable)
+  TableStatus
+  TableRows
   DiagnosticAlert
   DiagnosticResult(Diagnostic)
   DiagnosticAge(Diagnostic)
@@ -366,6 +371,14 @@ pub(all) enum Message {
   DnsNotReported
   DnsCount(DnsMetric)
   ServiceStale(name~ : String)
+  TablePrevious
+  TableNext
+  TableButton(@model.NetworkTable)
+  TableColumns(@model.NetworkTable)
+  TableLoading
+  TableUnavailable
+  TableEmpty
+  TableSnapshot
   Diagnostics
   SpaceRefresh
   SpaceLoading

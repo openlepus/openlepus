@@ -17,6 +17,10 @@ async function verifyRestartTrials(page, router, address) {
   try {
     const denied = await anonymous.request.get(new URL("/api/v1/service/restart", page.url()).href);
     assert.equal(denied.status(), 401);
+    for (const name of ["links","addresses","routes","neighbors"]) {
+      const result = await anonymous.request.get(new URL("/api/v1/network/" + name, page.url()).href);
+      assert.equal(result.status(), 401);
+    }
   } finally { await anonymous.close(); }
   async function snapshot(view) {
     return view.evaluate(async () => {
@@ -175,6 +179,22 @@ test("the standalone wired device serves DHCP, local names and HTTPS", {timeout:
   const bound = await networkOnReload(page);
   assert.equal(bound.uplink.state, "Bound");
   assert.equal(bound.leases[0].address, address.join("."));
+  // Compare the kernel view with the isolated upstream and the controller.
+  const table = async name => page.evaluate(async name => {
+    const res = await fetch("/api/v1/network/" + name, {cache:"no-store"});
+    if (!res.ok || res.headers.get("cache-control") !== "no-store") throw Error(name + " unavailable");
+    return (await res.json()).rows;
+  }, name);
+  const links = await table("links");
+  const wan = links.find(([kind,row]) => kind === "Link" && row.name === "eth1");
+  assert(wan && wan[1].index > 0);
+  const index = wan[1].index;
+  assert((await table("addresses")).some(([kind,row]) =>
+    kind === "Address" && row.index === index && row.address + "/" + row.prefix === bound.wan.address));
+  assert((await table("routes")).some(([kind,row]) =>
+    kind === "Route" && row.output === index && row.prefix === 0 && row.gateway === "192.0.2.2"));
+  assert((await table("neighbors")).some(([kind,row]) =>
+    kind === "Neighbor" && row.index === index && row.address === "192.0.2.2" && row.mac === "52:54:00:22:11:01"));
   const volumes = await page.evaluate(async () => {
     const res = await fetch("/api/v1/filesystems");
     return {status:res.status, cache:res.headers.get("cache-control"), body:await res.json()};
@@ -216,6 +236,8 @@ test("the standalone wired device serves DHCP, local names and HTTPS", {timeout:
   assert.match(await page.locator("#process-rows").innerText(), /manager/);
   const english = await secondAdmin(page, "device");
   await english.locator("#diagnostics summary").click();
+  await english.locator("#table-routes").click();
+  await english.locator("#table-rows td").filter({hasText:"192.0.2.2"}).first().waitFor();
   await english.locator("#process-refresh").click();
   await english.getByText("Process snapshot. Select again to refresh").waitFor();
   assert.match(await english.locator("#process-rows").innerText(), /dnsd/);

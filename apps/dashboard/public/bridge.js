@@ -47,6 +47,25 @@ const browser = {
     bar.hidden = percent < 0;
     if (percent >= 0) bar.value = percent / 100;
   },
+  writeTable(id, label, columns, rows) {
+    const region = element(id);
+    const table = document.createElement("table");
+    table.setAttribute("aria-label", label);
+    const header = table.createTHead().insertRow();
+    for (const name of columns.split("\t")) {
+      const cell = document.createElement("th");
+      cell.scope = "col";
+      cell.textContent = name;
+      header.append(cell);
+    }
+    const body = table.createTBody();
+    for (const cells of JSON.parse(rows)) {
+      const row = body.insertRow();
+      for (const value of cells) row.insertCell().textContent = value;
+    }
+    region.replaceChildren(table);
+    region.scrollTop = region.scrollLeft = 0;
+  },
   historyScrolled(id, reset) {
     const list = element(id);
     if (reset) list.scrollTop = 0;

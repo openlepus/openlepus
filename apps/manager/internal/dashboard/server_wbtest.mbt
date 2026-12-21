@@ -97,6 +97,10 @@ async test "local HTTP serves the client and never substitutes a sample after a 
         assert_eq(res.code, 405)
         assert_eq(res.headers.get("Allow"), Some("GET"))
       }
+      for table in @model.NetworkTable::all() {
+        let (device_only, _) = @http.get(url + table.path())
+        assert_eq(device_only.code, 404)
+      }
       let (space, _) = @http.get(url + @model.FILESYSTEMS_PATH)
       assert_eq(space.code, 404)
       let (private_data, _) = @http.get(url + @model.PROCESSES_PATH)

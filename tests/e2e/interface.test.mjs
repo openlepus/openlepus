@@ -879,6 +879,70 @@ test("diagnosis and restart require fresh evidence from the device", async t => 
   });
 });
 
+test("kernel network tables use one bounded snapshot and clear stale rows", async t => {
+  const browser = await chromium.launch({channel:"chrome"});
+  t.after(() => browser.close());
+  for (const lang of ["zh-CN","en"]) await t.test(lang, async t => {
+    const {page} = await dashboard(t, browser, lang);
+    const en = lang === "en";
+    await page.setViewportSize({width:320,height:844});
+    const rows = page.locator("#table-rows");
+    const status = page.locator("#table-status");
+    const next = page.locator("#table-next");
+    const previous = page.locator("#table-previous");
+    let requests = 0;
+    const results = {
+      links:{table:"Links", rows:Array.from({length:33}, (_,i) =>
+        ["Link",{index:i+1,name:i ? "eth"+i : "<b>lo</b>",flags:1}])},
+      addresses:{table:"Addresses", rows:[["Address",{index:2,family:10,address:"2001:db8::1",prefix:64,scope:0}]]},
+      routes:{table:"Routes",rows:[["Route",{family:2,prefix:0,gateway:"192.0.2.1",table:88,kind:1}]]},
+      neighbors:{table:"Neighbors",rows:[]},
+    };
+    await page.route("**/api/v1/network/*", route => {
+      requests++;
+      const json = results[new URL(route.request().url()).pathname.split("/").at(-1)];
+      return route.fulfill(json ? {json} : {status:503,body:""});
+    });
+    await page.locator("#diagnostics summary").click();
+    assert.equal(requests, 0);
+    const links = page.locator("#table-links");
+    assert.equal(await links.innerText(), en ? "Interfaces" : "网络接口");
+    assert((await links.boundingBox()).height >= 44);
+    await links.click();
+    await status.filter({hasText:"1–32 / 33"}).waitFor();
+    assert.equal(await rows.locator("tbody tr").count(), 32);
+    assert.equal(await rows.locator("b").count(), 0);
+    assert.equal(await rows.locator("tbody tr").first().locator("td").nth(1).textContent(), "<b>lo</b>");
+    await next.click();
+    await rows.filter({hasText:"eth32"}).waitFor();
+    assert.equal(await rows.locator("tbody tr").count(),1);
+    assert(await next.isDisabled());
+    await previous.click();
+    assert.equal(requests, 1);
+    await page.locator("#table-addresses").click();
+    await rows.filter({hasText:"2001:db8::1/64"}).waitFor();
+    assert(!await next.isVisible());
+    await page.locator("#table-routes").click();
+    await rows.filter({hasText:"192.0.2.1"}).waitFor();
+    assert.equal(await rows.locator("td").first().textContent(), "88");
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert(await rows.evaluate(el => el.scrollWidth > el.clientWidth &&
+      [...el.querySelectorAll("td,th")].every(cell => getComputedStyle(cell).whiteSpace === "nowrap")));
+    await page.locator("#table-neighbors").click();
+    await status.filter({hasText:en ? "No entries" : "没有条目"}).waitFor();
+    for (const bad of [null, results.routes, {table:"Links",rows:results.routes.rows}]) {
+      await links.click();
+      await rows.filter({hasText:"eth1"}).waitFor();
+      const good = results.links;
+      results.links = bad;
+      await links.click();
+      await status.filter({hasText:en ? "Reading unavailable" : "暂时无法读取"}).waitFor();
+      assert.equal(await rows.textContent(), "");
+      results.links = good;
+    }
+  });
+});
+
 test("a live connection can carry stale controller readings", async t => {
   const browser = await chromium.launch({channel:"chrome"});
   t.after(() => browser.close());
