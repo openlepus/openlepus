@@ -36,19 +36,24 @@ pub fn actions(values : @model.Values?, uploading~ : Bool = false) -> Actions {
     ) else {
     return waiting
   }
-  let current = net.controller == Some(Current)
   let changes = !net.trial && net.slot != Some(Recovery)
   let restricted = match net.storage {
     Some(status) if !status.allows(None) => Some(status)
     _ => None
   }
+  let scope = @service.control_scope(
+    net.controller == Some(Current),
+    restricted is Some(_),
+  )
   fn editor(
     kind : @model.NetworkKind,
     request : @model.TrialAction?,
     deadline : Int32?,
     trial_id : String?,
   ) -> TrialView {
-    guard current else { return last_trial(deadline, now) }
+    if scope is ReadOnly {
+      return last_trial(deadline, now)
+    }
     if restricted is Some(storage) {
       // A failed write only permits retrying the affected live trial.
       guard changes &&
@@ -77,9 +82,7 @@ pub fn actions(values : @model.Values?, uploading~ : Bool = false) -> Actions {
     net.wireless.map(w => w.deadline),
     net.wireless.bind(w => w.trial_id),
   )
-  guard current && restricted is None else {
-    return { ..waiting, wired, wireless, }
-  }
+  guard scope is Current else { return { ..waiting, wired, wireless, } }
   let system = net.slot is Some(_) && net.release is Some(_)
   let ready = system &&
     net.deadline == 0 &&

@@ -65,6 +65,13 @@ pub fn Client::new(emit : (Effect) -> Unit) -> Client {
 }
 
 ///|
+/// Recheck on every decoded event. Publishing an earlier event can
+/// synchronously replace the subscription during the same chunk.
+fn Client::current(self : Client, id : Int32) -> Bool {
+  id == self.session && self.phase is Connected
+}
+
+///|
 fn Client::arm(self : Client, ms : Int32) -> Unit {
   self.timer += 1
   (self.emit)(SetTimer(self.timer, ms))
@@ -164,7 +171,7 @@ fn Client::disconnected(
   id : Int32,
   invalid_selection~ : Bool = false,
 ) -> Unit {
-  guard id == self.session && self.phase is Connected else { return }
+  guard self.current(id) else { return }
   self.phase = Retrying
   (self.emit)(Close)
   self.unavailable()
@@ -215,7 +222,7 @@ fn merge(last : @model.Values, next : @model.Values) -> @model.Values {
 /// Only a complete snapshot establishes a baseline for deltas. Invalid
 /// frames or a gap in the connection's sequence require a new subscription.
 fn Client::message(self : Client, id : Int32, text : String) -> Unit {
-  guard id == self.session && self.phase is Connected else { return }
+  guard self.current(id) else { return }
   let frame = @model.decode_frame(text) catch {
     _ => return self.disconnected(id)
   }
@@ -245,19 +252,30 @@ fn Client::message(self : Client, id : Int32, text : String) -> Unit {
       self.unavailable()
     }
     Snapshot(revision, values) | Update(revision, values) => {
-      guard revision > self.revision && revision - self.revision == 1UL else {
+      guard @service.next_revision(self.revision, revision) else {
         return self.disconnected(id)
       }
       self.revision = revision
-      let sample = if frame is Snapshot(_, _) {
-        values
-      } else {
-        guard self.sample is Some(last) else { return self.disconnected(id) }
-        if values.restores_control(last) {
+      let snapshot = frame is Snapshot(_, _)
+      let restored = !snapshot &&
+        self.sample is Some(prior) &&
+        values.restores_control(prior)
+      let plan = @service.reading_plan(
+        snapshot~,
+        baseline=self.sample is Some(_),
+        restored~,
+      )
+      let sample = match plan {
+        Replace => values
+        Refresh => {
           self.refresh()
           return
         }
-        merge(last, values)
+        Merge => {
+          guard self.sample is Some(last) else { return self.disconnected(id) }
+          merge(last, values)
+        }
+        Reconnect => return self.disconnected(id)
       }
       guard self.topics.contains(Hostname) == (sample.hostname is Some(_)) &&
         self.topics.contains(Uptime) == (sample.uptime_seconds is Some(_)) &&
@@ -266,7 +284,7 @@ fn Client::message(self : Client, id : Int32, text : String) -> Unit {
         self.topics.contains(Memory) == (sample.memory is Some(_)) else {
         return self.disconnected(id)
       }
-      if frame is Snapshot(_, _) {
+      if snapshot {
         self.refreshing = false
       }
       if !self.refreshing {

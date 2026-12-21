@@ -1,0 +1,88 @@
+///|
+predicate full_reading(baseline : Bool, restored : Bool) {
+  !baseline || restored
+}
+
+///|
+predicate consecutive(previous : UInt64, incoming : UInt64) {
+  incoming > previous && incoming == previous + 1UL
+}
+
+///|
+predicate reading_step(snapshot : Bool, baseline : Bool, restored : Bool, result : ReadingPlan) {
+  match result {
+    Reconnect => !snapshot && !baseline
+    Refresh => !snapshot && baseline && restored
+    Replace => snapshot
+    Merge => !snapshot && baseline && !restored
+  }
+}
+
+///|
+predicate publishes(plan : ReadingPlan) {
+  match plan {
+    Replace => true
+    Merge => true
+    _ => false
+  }
+}
+
+///|
+predicate initial_reading(incoming : UInt64, snapshot : Bool) {
+  snapshot && incoming == 1UL
+}
+
+///|
+predicate safe_publication(previous : UInt64, snapshot : Bool, baseline : Bool, restored : Bool, plan : ReadingPlan) {
+  !publishes(plan) || snapshot || (previous > 0UL && baseline && !restored)
+}
+
+///|
+/// A reading available for deltas belongs to a nonzero revision. A reset
+/// clears both fields. Outage and a withheld reading clear the baseline.
+predicate valid_reading(revision : UInt64, baseline : Bool) {
+  revision >= 0UL && (!baseline || revision > 0UL)
+}
+
+///|
+lemma initial_baseline() where {
+  proof_ensure: valid_reading(0UL, false),
+} {
+}
+
+///|
+lemma clear_baseline(revision : UInt64, baseline : Bool) where {
+  proof_require: valid_reading(revision, baseline),
+  proof_ensure: valid_reading(revision, false),
+} {
+}
+
+///|
+/// Connections and finite batches start at revision zero without a baseline.
+lemma first_reading(incoming : UInt64, snapshot : Bool, restored : Bool, plan : ReadingPlan) where {
+  proof_require: consecutive(0UL, incoming),
+  proof_require: reading_step(snapshot, false, restored, plan),
+  proof_ensure: publishes(plan) == initial_reading(incoming, snapshot),
+} {
+}
+
+///|
+/// Unavailable clears the baseline without resetting the revision. A
+/// reselected stream resets both. Neither permits recovery through a delta.
+lemma snapshot_fence(previous : UInt64, incoming : UInt64, snapshot : Bool, baseline : Bool, restored : Bool, plan : ReadingPlan) where {
+  proof_require: valid_reading(previous, baseline),
+  proof_require: consecutive(previous, incoming),
+  proof_require: reading_step(snapshot, baseline, restored, plan),
+  proof_ensure: valid_reading(incoming, publishes(plan)),
+  proof_ensure: safe_publication(previous, snapshot, baseline, restored, plan),
+} {
+}
+
+///|
+/// A frame sent under the producer rule fits the consumer with the same
+/// baseline. Malformed deltas are handled separately by snapshot_fence.
+lemma agreement(baseline : Bool, restored : Bool, plan : ReadingPlan) where {
+  proof_require: reading_step(full_reading(baseline, restored), baseline, restored, plan),
+  proof_ensure: publishes(plan),
+} {
+}

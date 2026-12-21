@@ -447,3 +447,64 @@ test "refresh coalesces until the next event snapshot" {
   client.chunk(2, frame)
   assert_false(client.is_refreshing())
 }
+
+///|
+test "retries send only the selection and retire every callback from the previous subscription" {
+  let events = []
+  let client = connected(events)
+  let snapshot = "data: " +
+    @model.Frame::Snapshot(1UL, initial).encode() +
+    "\n\n"
+  let change = "data: " + @model.Frame::Update(2UL, delta).encode() + "\n\n"
+  for id in 1..<=32 {
+    client.chunk(id, snapshot)
+    assert_eq(client.sample, Some(initial))
+    let old_timer = client.timer
+    events.clear()
+    client.ended(id, false)
+    guard events is [Close, Changed(None), SetTimer(retry, 500)] else {
+      fail("loss did not revoke the reading")
+    }
+    events.clear()
+    client.timeout(retry)
+    guard events is [SetTimer(_, 5000), Observe(next, body)] else {
+      fail("retry must only resubscribe")
+    }
+    assert_eq(next, id + 1)
+    let selection : @model.Selection = {
+      topics: [Hostname, Uptime, Memory],
+      watch: None,
+    }
+    assert_eq(body, selection.encode())
+    events.clear()
+    client.timeout(old_timer)
+    client.timeout(retry)
+    client.chunk(id, snapshot + change)
+    client.ended(id, true)
+    client.next_batch(id)
+    assert_true(events.is_empty())
+    assert_eq(client.sample, None)
+    assert_eq(client.revision, 0UL)
+  }
+}
+
+///|
+test "a reentrant selection cannot inherit the previous chunk's batch end" {
+  let frame = "data: " + @model.Frame::Snapshot(1UL, initial).encode() + "\n\n"
+  let mut owner : Client? = None
+  let client = Client::new(effect => {
+    if effect is Changed(Some(_)) && owner is Some(view) && view.session == 1 {
+      view.watch_history(true)
+      view.chunk(2, frame)
+    }
+  })
+  owner = Some(client)
+  client.subscribe([Hostname, Uptime, Memory])
+  client.chunk(1, frame + "event: batch-end\ndata: next\n\n")
+  assert_eq(client.session, 2)
+  assert_eq(client.sample, Some(initial))
+  assert_false(client.batch_end)
+  client.ended(2, false)
+  assert_true(client.phase is Retrying)
+  assert_eq(client.sample, None)
+}

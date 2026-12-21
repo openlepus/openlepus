@@ -668,3 +668,27 @@ async test "finite batches measure adjacent WAN counters without leaving a colle
     assert_false(hub.wants_network())
   }
 }
+
+///|
+test "restored control requires a new clock and maintenance baseline even when only the controller changed" {
+  let hub = Hub(() => sample(20UL))
+  let sub = hub.connect()
+  defer sub.close()
+  let net = network_sample()
+  let current : @model.Values = {
+    uptime_seconds: Some(20UL),
+    maintenance: Some(Idle),
+    network: Some(net),
+    hostname: None,
+    memory: None,
+  }
+  for controller in [None, Some(@model.ControllerState::Stale)] {
+    let stale = { ..current, network: Some({ ..net, controller, }), }
+    ignore(sub.deliver(stale))
+    guard sub.deliver(current) is Snapshot(_, values) else {
+      fail("restored control was delivered as a partial update")
+    }
+    assert_eq(values, current)
+    assert_true(sub.deliver(current) is Heartbeat)
+  }
+}

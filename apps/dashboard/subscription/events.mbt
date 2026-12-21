@@ -20,7 +20,7 @@ fn Client::observe(self : Client) -> Unit {
 
 ///|
 pub fn Client::chunk(self : Client, id : Int32, text : String) -> Unit {
-  guard id == self.session && self.phase is Connected else { return }
+  guard self.current(id) else { return }
   // Bound even an unterminated event. The browser adapter delivers at
   // most 64 Ki UTF-16 units per callback.
   self.buffered += text.length()
@@ -30,7 +30,7 @@ pub fn Client::chunk(self : Client, id : Int32, text : String) -> Unit {
     self.buffered = text.length()
   }
   for event in events {
-    guard id == self.session && self.phase is Connected else { return }
+    guard self.current(id) else { return }
     if self.batch_end {
       return self.disconnected(id)
     }
@@ -45,7 +45,7 @@ pub fn Client::chunk(self : Client, id : Int32, text : String) -> Unit {
 
 ///|
 pub fn Client::ended(self : Client, id : Int32, invalid : Bool) -> Unit {
-  guard id == self.session && self.phase is Connected else { return }
+  guard self.current(id) else { return }
   if invalid || !self.batch_end {
     return self.disconnected(id, invalid_selection=invalid)
   }
@@ -60,7 +60,7 @@ pub fn Client::ended(self : Client, id : Int32, invalid : Bool) -> Unit {
 
 ///|
 pub fn Client::next_batch(self : Client, id : Int32) -> Unit {
-  if id == self.session && self.phase is Connected && self.batch_end {
+  if self.current(id) && self.batch_end {
     self.observe()
   }
 }

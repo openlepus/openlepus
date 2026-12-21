@@ -12,7 +12,15 @@ pub fn[T] capture(Runtime[(Subnet, Role), T]) -> Instance
 
 pub fn control_current(UInt64, UInt64, same_owner~ : Bool) -> Bool
 
+pub fn control_scope(Bool, Bool) -> ControlScope
+
+pub fn needs_snapshot(Bool, Bool) -> Bool
+
+pub fn next_revision(UInt64, UInt64) -> Bool
+
 pub fn[T] observe(Runtime[(Subnet, Role), T], Instance, T?) -> Bool
+
+pub fn reading_plan(snapshot~ : Bool, baseline~ : Bool, restored~ : Bool) -> ReadingPlan
 
 pub fn recovery_record(previous~ : Bool, primary~ : Bool) -> RecoveryRecord
 
@@ -32,6 +40,13 @@ pub fn Child::pid(Self) -> Int32
 pub fn Child::reaped(Self, Int32, Int64) -> Self
 pub fn Child::request(Self, ExitAction, Int64) -> Self
 pub fn Child::spawned(Self, Int32, Int64) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ControlScope {
+  ReadOnly
+  RetryOnly
+  Current
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Decision[T] {
@@ -85,6 +100,14 @@ pub(all) enum Layout {
 pub(all) struct Metrics {
   published : UInt64
   failures : UInt64
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ReadingPlan {
+  Reconnect
+  Refresh
+  Replace
+  Merge
 }
 
 #derive(Eq, @debug.Debug)
