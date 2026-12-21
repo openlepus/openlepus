@@ -76,7 +76,7 @@ pub async fn ps_command(args : Array[String]) -> Int32 {
 }
 
 ///|
-#custom.command(name="version", dir="bin", kind="command", summary="Show the development version", profiles=["development", "maintenance"], shell=true)
+#custom.command(name="version", dir="bin", kind="command", summary="Show the installed release", profiles=["development", "maintenance"], shell=true)
 pub async fn version_command(args : Array[String]) -> Int32 {
   invoke("version", args)
 }

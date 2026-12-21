@@ -10,8 +10,8 @@ nslookup	Look up a DNS name
 ip	Show network observations
 free	Show memory availability
 ls	List allowed diagnostic files
+version	Show the installed release
 cat	Read an allowed diagnostic file
-version	Show the development version
 tail	Read the end of an allowed diagnostic file
 status	Show system status or sample installation media with status media
 service	Show service status or restart manager, network, httpd, ntpd, lan-dnsd or lan-dhcpd
