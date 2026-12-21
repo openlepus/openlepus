@@ -78,7 +78,7 @@ function traceProxy(dir, args) {
   args[index] = image;
 }
 
-export function boot(t, dir, role, links, port, {rescuePort, failWriteSector, radios, startup, cpus = routerCpus, forwarding, onLine, onSerialData, wired, uplink, probePeer, rescueMode, dnsProbe, dhcpCounts, profile = servicesProfile, reuseState = false, scope, linkControl = false} = {}) {
+export function boot(t, dir, role, links, port, {rescuePort, failWriteSector, radios, startup, cpus = routerCpus, forwarding, onLine, onSerialData, wired, uplink, probePeer, rescueMode, dnsProbe, dhcpCounts, leaseLifecycle = false, profile = servicesProfile, reuseState = false, scope, linkControl = false} = {}) {
   assert(["combined", "split"].includes(profile) || Object.hasOwn(providers, profile));
   const onboard = role === "router" && firmware;
   assert(!onboard || profile === "combined");
@@ -161,6 +161,11 @@ export function boot(t, dir, role, links, port, {rescuePort, failWriteSector, ra
     assert(role === "router" && !firmware && !wired && radios === 0 && port === undefined);
     assert(providers[profile]?.workers.includes("dhcp"));
     args[args.indexOf("-append") + 1] += " OPENLEPUS_DHCP_COUNTS=verify";
+  }
+  if (leaseLifecycle) {
+    assert(role === "lease" && !firmware && !wired && !forwarding && radios === 0 && port === undefined);
+    assert.deepEqual(links, [["peer","03:02"]]);
+    args[args.indexOf("-append") + 1] += " OPENLEPUS_LEASE_LIFECYCLE=verify";
   }
   if (role === "probe-server" || role === "probe-client") {
     assert(!forwarding && !rescuePort && port === undefined && links.length === 1);
