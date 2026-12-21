@@ -1,6 +1,7 @@
 ///|
 fn bind_update() -> Unit {
   bind_restart()
+  bind_disk_sample()
   if has(OpenSystem) {
     on_click(OpenSystem, () => {
       set_editor(System, true)

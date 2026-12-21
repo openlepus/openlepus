@@ -10,6 +10,8 @@ import {
   "openlepus/web/pages",
   "openlepus/web/routes",
   "openlepus/model",
+  "openlepus/model/rescue",
+  "openlepus/services/media_probe",
   "openlepus/model/ui",
   "openlepus/services/feed",
   "openlepus/services/firmware",

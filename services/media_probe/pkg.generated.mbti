@@ -8,7 +8,12 @@ import {
 // Values
 pub async fn inspect(Int32, interactive? : Bool, full? : Bool) -> @rescue.Media
 
+pub async fn installed() -> @rescue.Media
+
 // Errors
+pub(all) suberror AccessError {
+  Denied
+}
 
 // Types and methods
 

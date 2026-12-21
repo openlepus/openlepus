@@ -279,6 +279,8 @@ pub(all) enum Element {
   Theme
   ThemeIcon
   Total
+  DiskSample
+  DiskResult
   UpdateHint
   Updated
   Uptime
@@ -507,6 +509,12 @@ pub(all) enum Message {
   WifiInfo
   WifiApply
   Update
+  DiskSample
+  DiskSampling
+  DiskUnavailable
+  DiskDenied
+  DiskUnsupportedProfile
+  DiskUnverified
   VersionLoading
   UpdateInfo
   ChooseFile

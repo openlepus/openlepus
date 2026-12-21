@@ -64,6 +64,7 @@ pub async fn version_command(Array[String]) -> Int32
 // Errors
 pub suberror DiagnosticError {
   NoReply(String)
+  MediaFailure(String)
 }
 
 // Types and methods
@@ -71,6 +72,7 @@ pub suberror DiagnosticError {
 pub(all) enum Diagnostic {
   Help
   Status
+  MediaStatus
   Uptime
   Free
   Processes

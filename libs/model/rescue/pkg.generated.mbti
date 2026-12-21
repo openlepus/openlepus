@@ -16,6 +16,8 @@ pub const EVENTS_PATH : Bytes = b"/events"
 
 pub const LAYOUT_SECTOR : Int32 = 10
 
+pub const LINUX_MEDIA_PATH : String = "/api/v1/diagnostics/media"
+
 pub const MAX_PACKAGE_BYTES : Int32 = 50331648
 
 pub const RECEIPT_SECTOR : Int32 = 11

@@ -2,7 +2,6 @@ dnsd	Run the DNS service
 help	Show diagnostic help
 ntpd	Run the time service
 ss	Show listening sockets
-status	Show system status
 uptime	Show system uptime
 dhcpd	Run the DHCP service
 dmesg	Show kernel messages
@@ -21,4 +20,5 @@ network	Run the network controller
 cat	Read an allowed diagnostic file
 version	Show the development version
 tail	Read the end of an allowed diagnostic file
+status	Show system status or sample installation media with status media
 service	Show service status or restart manager, network, httpd, ntpd, lan-dnsd or lan-dhcpd

@@ -21,8 +21,31 @@ pub async fn inspect(
   interactive~ : Bool = false,
   full~ : Bool = false,
 ) -> @rescue.Media {
+  classify(Borrowed(fd), interactive~, full~)
+}
+
+///|
+priv enum Source {
+  Borrowed(Int32)
+  Installed(@fs.File)
+}
+
+///|
+#borrow(fd)
+extern "C" fn check_file(fd : @types.Fd, size : Int64) -> Int32 = "openlepus_media_probe_check"
+
+///|
+async fn classify(
+  source : Source,
+  interactive~ : Bool,
+  full~ : Bool,
+) -> @rescue.Media {
   let size = @rescue.DIRECT_SECTORS.to_int64() * @rescue.SECTOR_BYTES.to_int64()
-  match check_descriptor(fd, size) {
+  let checked = match source {
+    Borrowed(fd) => check_descriptor(fd, size)
+    Installed(disk) => check_file(disk.fd(), size)
+  }
+  match checked {
     1 => ()
     0 => return Unsupported
     _ => return Unreadable
@@ -32,22 +55,21 @@ pub async fn inspect(
   for ;; {
     match probe.action() {
       ReadSector(lba) => {
-        let result = read_at(
-          fd,
-          buffer,
-          @rescue.SECTOR_BYTES,
-          lba.to_int64() * @rescue.SECTOR_BYTES.to_int64(),
-        )
-        probe.sector(
-          lba,
-          if result == 0 {
-            Some(Bytes::from_array(buffer[:@rescue.SECTOR_BYTES]))
-          } else {
-            None
-          },
-        )
+        let offset = lba.to_int64() * @rescue.SECTOR_BYTES.to_int64()
+        let bytes = match source {
+          Installed(disk) =>
+            Some(disk.at(offset).read_exactly(@rescue.SECTOR_BYTES))
+          Borrowed(fd) =>
+            if read_at(fd, buffer, @rescue.SECTOR_BYTES, offset) == 0 {
+              Some(Bytes::from_array(buffer[:@rescue.SECTOR_BYTES]))
+            } else {
+              None
+            }
+        }
+        probe.sector(lba, bytes)
       }
       ScanBlank => {
+        guard source is Borrowed(fd) else { return Unverified }
         let mut offset = 0L
         let mut result : Bool? = Some(true)
         while offset < size {

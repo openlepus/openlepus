@@ -150,6 +150,8 @@ pub(all) enum Element {
   Theme
   ThemeIcon
   Total
+  DiskSample
+  DiskResult
   UpdateHint
   Updated
   Uptime
@@ -318,6 +320,8 @@ pub fn Element::id(self : Element) -> String {
     Theme => "theme"
     ThemeIcon => "theme-icon"
     Total => "total"
+    DiskSample => "disk-sample"
+    DiskResult => "disk-result"
     UpdateHint => "update-hint"
     Updated => "updated"
     Uptime => "uptime"

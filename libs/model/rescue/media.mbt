@@ -1,4 +1,7 @@
 ///|
+pub const LINUX_MEDIA_PATH = "/api/v1/diagnostics/media"
+
+///|
 /// Read-only diagnosis. No value here grants permission to write.
 #derive(Eq, Debug)
 pub(all) enum Media {

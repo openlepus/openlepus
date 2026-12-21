@@ -25,6 +25,14 @@ pub async fn dispatch_legacy(
 async fn execute(command : Diagnostic) -> Int32 {
   run(command) catch {
     err if @async.is_being_cancelled() => raise err
+    MediaFailure(code) => {
+      println("Installation media (read-only sample): " + code)
+      return 1
+    }
+    @media_probe.Denied => {
+      println("Installation media access denied")
+      return 1
+    }
     NoReply(target) => {
       println("No reply from \{target}")
       return 1
@@ -44,7 +52,7 @@ pub async fn help_command(args : Array[String]) -> Int32 {
 }
 
 ///|
-#custom.command(name="status", dir="bin", kind="command", summary="Show system status", profiles=["development", "maintenance"], shell=true)
+#custom.command(name="status", dir="bin", kind="command", summary="Show system status or sample installation media with status media", profiles=["development", "maintenance"], shell=true)
 pub async fn status_command(args : Array[String]) -> Int32 {
   invoke("status", args)
 }

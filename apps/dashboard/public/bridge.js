@@ -42,6 +42,39 @@ const browser = {
   disabled(id, value) { element(id).disabled = value; },
   readOnly(id, value) { element(id).readOnly = value; },
   focus(id) { element(id).focus(); },
+  async readDiskSample(path, done) {
+    let status = 0, body = "";
+    try {
+      const response = await fetch(path, {cache:"no-store", signal:AbortSignal.timeout(4000)});
+      status = response.status;
+      if (status === 200 && response.body) {
+        // The router can stream a short result without Content-Length.
+        const reader = response.body.getReader();
+        const bytes = new Uint8Array(32);
+        let used = 0;
+        try {
+          for (;;) {
+            const {done, value} = await reader.read();
+            if (done) {
+              body = new TextDecoder("utf-8", {fatal:true}).decode(bytes.subarray(0, used));
+              break;
+            }
+            if (value.byteLength > bytes.length - used) {
+              await reader.cancel();
+              break;
+            }
+            bytes.set(value, used);
+            used += value.byteLength;
+          }
+        } finally {
+          reader.releaseLock();
+        }
+      } else {
+        await response.body?.cancel();
+      }
+    } catch { status = 0; }
+    done(status, body);
+  },
   writeProgress(id, percent) {
     const bar = element(id);
     bar.hidden = percent < 0;

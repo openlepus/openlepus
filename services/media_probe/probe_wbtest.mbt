@@ -59,6 +59,9 @@ async test "Linux reads a disposable blank image without changing its offset" {
   guard reader >= 0 else { fail("fixture read-only open") }
   defer ignore(@linux.close_fd(reader))
   assert_eq(fixture_seek(reader, 23L, 0), 23L)
+  let disk = @fs.open(path, mode=ReadOnly)
+  defer disk.close()
+  assert_eq(sample(disk), Unverified)
   assert_eq(inspect(reader), Unverified)
   let scheduled = Ref(false)
   @async.with_task_group(group => {
@@ -96,6 +99,9 @@ async test "Linux observes the same recognized, damaged and interrupted layouts"
   let reader = open_fixture(path, 0)
   guard reader >= 0 else { fail("fixture read-only open") }
   defer ignore(@linux.close_fd(reader))
+  let disk = @fs.open(path, mode=ReadOnly)
+  defer disk.close()
+  assert_eq(sample(disk), Damaged)
   assert_eq(inspect(reader), Damaged)
   let header = b"OLST\x00\x02\x00\x00\x00\x02\x00\x00virt-a64" +
     Bytes::make(492, 0)
@@ -106,8 +112,10 @@ async test "Linux observes the same recognized, damaged and interrupted layouts"
     @rescue.RECEIPT_SECTOR,
     b"OLRC-install" + Bytes::make(500, 0),
   )
+  assert_eq(sample(disk), Incomplete)
   assert_eq(inspect(reader, interactive=true), Incomplete)
   write_fixture(writer, @rescue.CONFIRMED_SECTOR, b"A" + Bytes::make(511, 0))
+  assert_eq(sample(disk), Recognized)
   assert_eq(inspect(reader, interactive=true), Recognized)
 }
 

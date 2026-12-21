@@ -3,6 +3,7 @@
 pub(all) enum Diagnostic {
   Help
   Status
+  MediaStatus
   Uptime
   Free
   Processes
@@ -22,12 +23,16 @@ pub(all) enum Diagnostic {
 /// A completed probe with no reply is different from an I/O failure.
 pub suberror DiagnosticError {
   NoReply(String)
+  MediaFailure(String)
 }
 
 ///|
 /// Leave service admission and even partial WAN callbacks to the role dispatcher.
 pub fn select(args : Array[String], get : (String) -> String?) -> Diagnostic? {
   guard !@roles.has_wan_callback(get) else { return None }
+  if args is [_, "status", "media"] {
+    return Some(MediaStatus)
+  }
   if args is [_, "service", "status"] {
     return Some(ServiceStatus)
   }
@@ -87,8 +92,15 @@ pub async fn run(command : Diagnostic) -> Unit {
   match command {
     Help =>
       println(
-        "Commands: help, status, uptime, free, ps, version, dmesg, df [path], ls [/proc], cat path, tail path, service status, service restart manager|network|httpd|ntpd|lan-dhcpd|lan-dnsd, logs, ss, ip, ping, nslookup",
+        "Commands: help, status [media], uptime, free, ps, version, dmesg, df [path], ls [/proc], cat path, tail path, service status, service restart manager|network|httpd|ntpd|lan-dhcpd|lan-dnsd, logs, ss, ip, ping, nslookup",
       )
+    MediaStatus => {
+      let media = @media_probe.installed()
+      if media is (Unavailable | Unreadable | Missing) {
+        raise MediaFailure(media.code())
+      }
+      println("Installation media (read-only sample): " + media.code())
+    }
     Processes => processes()
     Version => println("OpenLepus development (services 0.1.0)")
     KernelLog => kernel_messages()
