@@ -103,6 +103,7 @@ fn Engine::candidate(
       request: req,
       address,
       token: store.revision,
+      candidate: state,
       remaining: checks - 1,
     })
   }

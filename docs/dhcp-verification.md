@@ -22,7 +22,8 @@ model on each pull request. Pushes to `main` add a second solver.
   [Probe completion](../libs/model/service/dhcp/internal/state/offer.mbtp)
   requires the current generation, matching token and time strictly before
   expiry. After consumption, a non-checking row cannot complete again.
-  Reusing an address and token together is a [separate case](#counterexamples).
+  The runtime also checks the identity of the stored candidate when a
+  [numeric token repeats](#counterexamples).
 * [Storage](../libs/model/service/dhcp/internal/table/storage.mbt) starts empty
   and grows on demand up to the configured limit of 1 to 4,096 slots. Growth
   copies every live row. [Unsigned search](../libs/model/service/dhcp/internal/table/slot.mbt)
@@ -226,39 +227,33 @@ archive between owners and check independent recovery.
   [Rescue](../apps/rescue/server/dhcp.mbt) sends within the current call
   and starts empty on boot. It has no Linux checkpoint.
 
+The [reserved probe regression](../libs/model/service/dhcp/reservation_replay_test.mbt)
+checks that a different MAC using the same client identifier and xid cannot
+withdraw a reserved address check. The [hardware gate](../libs/model/service/dhcp/reservation.mbt)
+checks the target before and after probe completion. The original client
+can still withdraw its own check by selecting another server.
+
 ## Counterexamples
+[Issue 305](https://github.com/openlepus/openlepus/issues/305) tracks the verification.
+The [rollover regressions](../libs/model/service/dhcp/rollover_wbtest.mbt)
+inject a jump near the UInt64 limit. They exercise actual rejections across
+zero and repeat the same traces without the jump. These are runtime checks
+outside the integer proofs.
+
+* A probe must still identify the original checking row. Moving the row
+  preserves the candidate object. Reusing its address, xid and numeric token
+  for another check creates a different object. Only the fresh probe can finish.
+* A pending ACK and its encoded packet must match the current revision and
+  its epoch. The store replaces the epoch on wrap, so the previous owner
+  cannot publish a stale reply even in the same second and generation.
 
 [Issue 305](https://github.com/openlepus/openlepus/issues/305) tracks the verification.
-Each command below deliberately includes a skipped assertion that fails on
-the current implementation. The ordinary control cases run in CI.
+The following command includes a skipped assertion for a damaged record.
 
 ```sh
-moon test libs/model/service/dhcp/rollover_wbtest.mbt --target llvm,wasm-gc --include-skipped
-moon test libs/model/service/dhcp/reservation_replay_test.mbt --target llvm,wasm-gc --include-skipped
 moon test services/router/snapshot_wbtest.mbt --target llvm --deny-warn --include-skipped
 ```
 
-* [Reserved probe](../libs/model/service/dhcp/reservation_replay_test.mbt).
-  A different MAC with the same client identifier and xid can withdraw a
-  reserved address check by selecting another server. The same request
-  after the offer is ignored. The [hardware gate](../libs/model/service/dhcp/reservation.mbt)
-  checks pending and assigned rows but omits checks in flight. Client
-  equality alone cannot establish reservation authority. The replay
-  demonstrates a lost check, without a second grant.
-* [Token reuse](../libs/model/service/dhcp/rollover_wbtest.mbt). Finish A's
-  probe inconclusively. Inject a revision of `UInt64::MAX - 1` and let three
-  actual rejections cross zero. B checks the same address with the same xid.
-  A repeated silent completion of A consumes B's check and returns an offer.
-  No lease is granted. Without the counter jump the same traffic leaves B's
-  check intact. This accelerates a counter boundary. It does not demonstrate
-  a full cycle within two seconds on a device.
-* [Retained ACK](../libs/model/service/dhcp/rollover_wbtest.mbt). Keep A's
-  encoded ACK across release and a grant of that address to B. Jump to
-  `UInt64::MAX - 1` and cross zero with five rejections. In the original
-  second and generation, A's ticket and packet pass revalidation again.
-  B is the only holder. Without the jump, both checks reject A. Neither
-  production adapter retains the ticket across these grants. The test
-  demonstrates a limit of the freshness check, without sending a stale ACK.
 * [Record boundary](../services/router/snapshot_wbtest.mbt). The native
   writer emits single separators. Inserting an extra space can route a
   damaged row through legacy wall-clock handling in [admission](../services/router/lease_table.mbt).

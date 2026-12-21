@@ -1,6 +1,4 @@
 ///|
-/// Reproducer for the unresolved reservation guard. Run with --include-skipped.
-#skip
 test "a changed MAC cannot withdraw the reserved owner's in-flight check" {
   let ip = pool.last
   let server = engine()

@@ -10,6 +10,7 @@ struct Store {
   changes : Array[Change]
   mut generation : UInt64
   mut revision : UInt64
+  mut epoch : Ref[Unit]
   mut now : UInt64
   mut running : Bool
   mut restored : Bool
@@ -43,6 +44,7 @@ pub fn Store::new(
     changes: [],
     generation: 0UL,
     revision: 0UL,
+    epoch: Ref(()),
     now: 0UL,
     running: false,
     restored: false,
@@ -57,6 +59,11 @@ fn Store::occupied(self : Store, deadline : UInt64, now : UInt64) -> Bool {
 ///|
 fn Store::record(self : Store, event : Event) -> Unit {
   self.revision += 1UL
+  // A retained reply can outlive a numeric revision. Rotate its identity
+  // only on wrap, without retaining a history of previous epochs.
+  if self.revision == 0UL {
+    self.epoch = Ref(())
+  }
   if self.changes.length() == 32 {
     ignore(self.changes.remove(0))
   }

@@ -12,6 +12,7 @@ struct PendingReply {
   engine : Engine
   request : Request
   revision : UInt64
+  epoch : Ref[Unit]
   received : UInt64
   reply : Reply
   validity : Validity
@@ -58,6 +59,7 @@ fn Engine::pending(
     engine: self,
     request,
     revision: self.store.revision,
+    epoch: self.store.epoch,
     received: now,
     checked: now,
     reply,
@@ -71,6 +73,7 @@ fn Engine::pending(
 /// Discard the work on None, including a reversed sample between checks.
 pub fn PendingReply::at(self : PendingReply, now : UInt64) -> Reply? {
   let store = self.engine.store
+  guard physical_equal(self.epoch, store.epoch) else { return None }
   guard @rules.publishable(
     self.engine.current(),
     store.revision,

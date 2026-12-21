@@ -66,7 +66,13 @@ fn Engine::allows_hardware(self : Engine, key : Client, chaddr : Bytes) -> Bool 
   for row in self.store.slots() {
     let changed = row.state is Assigned(previous, _, _) &&
       previous.chaddr != chaddr
-    match @state.protection(row.state, row.state.belongs_to(key), changed) {
+    // A probe identifies its client for reservation checks only. It does
+    // not authorize selection or renewal until the probe succeeds.
+    let same_id = match row.state {
+      Checking(p, _) => p.client == key
+      _ => row.state.belongs_to(key)
+    }
+    match @state.protection(row.state, same_id, changed) {
       CheckInterfaces => {
         guard row.state is Assigned(lease, _, _) else { return false }
         if self.reserved(row.address) ||

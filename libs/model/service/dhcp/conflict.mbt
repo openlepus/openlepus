@@ -31,6 +31,7 @@ struct AddressCheck {
   request : Request
   address : UInt32
   token : UInt64
+  candidate : Occupancy[Lease]
   remaining : Int32
 }
 
@@ -107,6 +108,7 @@ fn Store::quarantine(self : Store, i : Int32) -> Unit {
 fn AddressCheck::active(self : AddressCheck) -> Int32? {
   guard self.engine.store.find(self.address) is Some(i) &&
     self.engine.store.rows[i].state is Checking(_, token) &&
+    physical_equal(self.candidate, self.engine.store.rows[i].state) &&
     @rules.active_probe(self.engine.current(), self.token, token) else {
     return None
   }
