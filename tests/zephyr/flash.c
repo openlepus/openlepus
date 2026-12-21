@@ -6,7 +6,7 @@
 #include <zephyr/sys/sys_io.h>
 
 #define BLOCK 0x40000
-#define RECORD 116
+#define RECORD 144
 static mm_reg_t bank;
 static uint8_t *buffer;
 static bool interrupt_next;

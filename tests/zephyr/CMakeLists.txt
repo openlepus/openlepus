@@ -19,18 +19,18 @@ file(GLOB_RECURSE dhcp_sources CONFIGURE_DEPENDS "${root}/libs/model/service/dhc
 set(obj "${CMAKE_CURRENT_BINARY_DIR}/probe.o")
 add_custom_command(OUTPUT ${obj}
   COMMAND ${CMAKE_COMMAND} -E chdir ${root} moon build libs/model/service/dhcp libs/model/service/dns --release --target llvm --deny-warn
-  COMMAND moonc build-package ${CMAKE_CURRENT_SOURCE_DIR}/probe.mbt ${CMAKE_CURRENT_SOURCE_DIR}/dns.mbt ${switch_core} -pkg probe
+  COMMAND moonc build-package ${CMAKE_CURRENT_SOURCE_DIR}/probe.mbt ${CMAKE_CURRENT_SOURCE_DIR}/dns.mbt ${CMAKE_CURRENT_SOURCE_DIR}/network.mbt ${switch_core} -pkg probe
     -target llvm -i ${core}/builtin/builtin.mi:moonbitlang/core/builtin
     -i ${dns}/dns.mi:dns -i ${dhcp}/dhcp.mi:dhcp -i ${core}/prelude/prelude.mi:prelude -o probe.core
   COMMAND moonc link-core ${core_packages}
     ${dhcp}/internal/state/state.core ${dhcp}/internal/table/table.core
     ${dhcp}/rules/rules.core ${dhcp}/dhcp.core
     ${dns}/rules/rules.core ${dns}/dns.core probe.core -main probe
-    -exported_functions probe,egress,count,profile,frame_buffer,emit_frame,management_buffer,snapshot,apply_port,recover,expire -target llvm -llvm-target aarch64-none-elf
+    -exported_functions probe,egress,count,profile,frame_buffer,emit_frame,management_buffer,snapshot,apply_port,recover,expire,lan_address,lan_vlan,lan_name,client_poll,client_sent,lan_allowed -target llvm -llvm-target aarch64-none-elf
     -llvm-opt z -emit-llvm-ir -o probe.bc
   COMMAND llc -mattr=-neon,-fp-armv8 -filetype=obj probe.bc -o ${obj}
   COMMAND llvm-objcopy --redefine-sym main=probe_init ${obj}
-  DEPENDS probe.mbt dns.mbt ${dns_sources} ${dhcp_sources} ${switch_core} ${core_packages} VERBATIM)
+  DEPENDS probe.mbt dns.mbt network.mbt ${dns_sources} ${dhcp_sources} ${switch_core} ${core_packages} VERBATIM)
 set(runtime "${sdk}/lib/runtime/runtime.c")
 set_source_files_properties(${runtime} PROPERTIES COMPILE_DEFINITIONS
   "MOONBIT_NATIVE_NO_SYS_HEADER;malloc=probe_alloc;free=probe_free")
@@ -60,7 +60,7 @@ target_include_directories(drivers__ethernet PRIVATE "${ZEPHYR_BASE}/drivers/eth
 
 zephyr_linker_sources(SECTIONS sections.ld)
 zephyr_linker_section(NAME http_resource_desc_management KVMA RAM_REGION GROUP RODATA_REGION)
-target_sources(app PRIVATE management.c flash.c)
+target_sources(app PRIVATE management.c flash.c lan.c)
 set(web_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../apps/dashboard/switch")
 set(wasm "${CMAKE_CURRENT_BINARY_DIR}/switch.wasm")
 add_custom_command(OUTPUT "${wasm}"

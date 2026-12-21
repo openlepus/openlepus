@@ -1,3 +1,4 @@
+import { verifyNetwork } from "./switch-network.mjs";
 import { verifyDhcp } from "./switch-dhcp.mjs";
 // Explicit lab test. The ELF contains the actual page, Wasm and API.
 import {
@@ -134,6 +135,54 @@ suite: try {
   if (process.argv.includes("--serve")) {
     await Promise.race([once(process, "SIGINT"), once(process, "SIGTERM"), once(guest, "exit")]);
   } else {
+    if (process.argv.includes("--network-only")) {
+      browser = await chromium.launch({ channel: "chrome" });
+      try {
+        await verifyNetwork(
+          browser,
+          url,
+          boot,
+          async (wire, ms = 120) => {
+            received[0] = Buffer.alloc(0);
+            peers[0].write(wire);
+            await sleep(ms);
+            return received[0];
+          },
+          () => received[0],
+        );
+        // Convert the only confirmed record back to the P6 port-only layout.
+        await stop();
+        const legacy = Buffer.alloc(144);
+        const fd = openSync(media, "r+");
+        assert.equal(readSync(fd, legacy, 0, 144, 0), 144);
+        assert.equal(legacy[3], 2);
+        legacy[3] = 1;
+        legacy.fill(255, 116);
+        writeSync(fd, legacy, 0, 144, 0);
+        closeSync(fd);
+        await boot();
+        const headers = { "X-OpenLepus": "switch" };
+        const snapshot = Buffer.from(
+          await (await fetch(url + "/switch", { headers })).arrayBuffer(),
+        );
+        assert.equal(snapshot.readUInt16BE(88), 1);
+        assert.equal(snapshot[983], 1);
+        const body = Buffer.alloc(24);
+        snapshot.copy(body, 0, 0, 4);
+        body[4] = 6;
+        snapshot.copy(body, 5, 964, 983);
+        body[5] = 7;
+        assert.equal((await fetch(url + "/switch", { method: "POST", body, headers })).status, 400);
+        body[5] = 3;
+        body[6] = body[7];
+        assert.equal((await fetch(url + "/switch", { method: "POST", body, headers })).status, 400);
+        console.log("P6 recovery and API validation verified");
+      } catch (error) {
+        console.error(uart.slice(-800));
+        throw error;
+      }
+      break suite;
+    }
     let vlanProfile = false;
     await verifyDhcp(
       async (id, wire) => {
@@ -280,7 +329,7 @@ suite: try {
       const api = page.request;
       assert.equal((await api.post(endpoint, { data: Buffer.alloc(24) })).status(), 403);
       const state = await (await api.get(endpoint, { headers })).body();
-      assert.equal(state.length, 964);
+      assert.equal(state.length, 1080);
       const edit = Buffer.alloc(24);
       state.copy(edit, 0, 0, 4);
       edit[4] = 5;
@@ -376,18 +425,18 @@ suite: try {
     // Corrupt only the disposable test medium, with QEMU fully stopped.
     await stop();
     const fd = openSync(media, "r+");
-    const records = [Buffer.alloc(116), Buffer.alloc(116)];
+    const records = [Buffer.alloc(144), Buffer.alloc(144)];
     records.forEach((r, i) => assert.equal(readSync(fd, r, 0, r.length, i * block), r.length));
     const newest = records[1].readUInt32BE(4) > records[0].readUInt32BE(4) ? 1 : 0;
     // Reproduce a reset just before programming the final commit word.
-    writeSync(fd, Buffer.alloc(4, 255), 0, 4, newest * block + 112);
+    writeSync(fd, Buffer.alloc(4, 255), 0, 4, newest * block + 140);
     closeSync(fd);
     await boot();
     await check(1, trunk);
     await stop();
     const damage = openSync(media, "r+");
     records[newest][10] ^= 1;
-    writeSync(damage, records[newest], 0, 116, newest * block);
+    writeSync(damage, records[newest], 0, 144, newest * block);
     closeSync(damage);
     await boot();
     await check(1, trunk);

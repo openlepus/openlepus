@@ -40,9 +40,9 @@ QEMU with SIGTERM. A timeout or missing marker fails the run.
 - P0 reaches the application on the serial console.
 - P1 checks 10,000 array results and balanced allocations using the
   SDK runtime on the 64 KiB Zephyr system heap. The switch, network services and buffers
-  retain 10,764 requested bytes across this probe. Peak requested bytes
-  were 11,796. These figures exclude allocator overhead, network buffers
-  and stacks. The linker reported 836 KiB of RAM for the image.
+  retain 10,915 requested bytes across this probe. Peak requested bytes
+  were 11,947. These figures exclude allocator overhead, network buffers
+  and stacks. The linker reported 880 KiB of RAM for the image.
 - P3 exercises the [MoonBit core](../../libs/model/switching/switch.mbt)
   with five independent virtio-net devices. Each has its own Unix
   socket pair. The host sends 34 baseline frames, compares every expected
@@ -114,8 +114,8 @@ reports an RWX load segment and ignored LLVM debug metadata.
 
 CMake embeds the [MoonBit Wasm-GC dashboard](../../apps/dashboard/switch/main.mbt)
 and its browser adapter in the ELF. The Zephyr HTTP server listens on
-10.0.2.15 on a sixth virtio interface. Only this interface enters the IP
-stack. QEMU forwards one ephemeral IPv4 loopback port to the guest. Keep
+10.0.2.15 on a sixth virtio interface and the configurable LAN address.
+QEMU forwards one ephemeral IPv4 loopback port to the guest. Keep
 the lab private. HTTP is plaintext and has no login. The request header
 and host checks do not authenticate local processes.
 
@@ -145,11 +145,11 @@ snapshot about once per second, including the nonexpired MAC table and
 64-bit counters. A background refresh preserves the selected port's draft.
 Reload discards that draft and reads the last received configuration.
 After a conflict, wait for a fresh snapshot before reloading. Writes apply
-to one port and are never replayed on reconnect. Confirm to keep the change.
+to one port or the LAN services and are never replayed on reconnect. Confirm to keep the change.
 Refresh after reboot to get the new boot revision.
 
 The binary API uses network byte order. GET /switch returns a four-byte
-revision, five 64-byte port records and 64 ten-byte MAC records. The port
+revision, five 64-byte port records and 64 ten-byte MAC records followed by the P9 network snapshot. The port
 record starts with flags, PVID and eight tagged slots as 16-bit words,
 then four management bytes and the five 64-bit counters described above.
 A MAC record has a 16-bit port (zero if unused), a 16-bit VID and six
@@ -164,7 +164,7 @@ switch. A switch lock serializes snapshots, changes and forwarding.
 A change takes effect immediately. Confirm within 15–16 seconds or revert
 early. Zephyr checks the deadline even when the browser disconnects.
 Only one trial can run at a time. An expired or stale request returns 409.
-A failed save returns 503 and restores the confirmed settings. Recovery
+A failed save returns 503. Retry, revert or let the deadline expire. Recovery
 discards learned MAC entries. Counters survive a live rollback and reset
 on boot.
 
@@ -177,8 +177,8 @@ port zero, action 1 to confirm or 2 to revert and 18 zero bytes.
 Manual mode reuses a disposable 64 MiB switch-pflash.raw beside the ELF.
 Keep it private and stop the guest before moving the file. The QEMU virt
 second CFI bank holds two 256 KiB erase blocks. Each confirmation writes
-the inactive block with a 116-byte [record](../../libs/model/switching/record.mbt)
-containing a version, generation, five port configurations, CRC32 and a
+the inactive block with a 144-byte image including the [record](../../libs/model/switching/record.mbt)
+for five ports, network settings, generation, CRC32 and a
 final commit marker. Boot selects the highest valid generation or uses
 defaults if neither record validates. Unconfirmed changes stay in RAM.
 
@@ -197,10 +197,10 @@ checks. No host network configuration or external DHCP provider is needed.
 
 The guest links the [OpenLepus MoonBit DHCP engine](../../libs/model/service/dhcp/ethernet.mbt)
 and uses Zephyr uptime in seconds. The lab server answers untagged traffic
-on enabled ports with PVID 1. Its address is 192.0.2.1/24 and its MAC is
+on enabled ports with the management PVID. Its default address is 192.0.2.1/24 and its MAC is
 02:00:00:00:07:01. ARP requests for this address support unicast renewal.
 Replies go back through the ingress port. The sixth management interface
-stays separate. The four-address pool spans 192.0.2.100 through 192.0.2.103
+stays separate. The default four-address pool spans 192.0.2.100 through 192.0.2.103
 with a maximum lease of 60 seconds. It advertises the local DNS server and no router.
 
 The test checks a damaged IPv4 header, DISCOVER/OFFER and REQUEST/ACK,
@@ -210,7 +210,7 @@ from the wire without inspecting the lease table.
 
 This single-LAN fixture uses the synchronous engine without conflict probes.
 Leases live in RAM and reset at boot. Use only disposable clients on the
-isolated lab links. P6 flash records still contain only port settings.
+isolated lab links. Flash stores settings only.
 
 To run only the DHCP and DNS checks with the same build and Node dependencies,
 use the following command from this directory. It skips Chrome.
@@ -221,7 +221,7 @@ node ../e2e/switch-web.mjs "$out/zephyr/zephyr.elf" --dhcp-only
 
 ## P8 Offline DNS on the data ports
 
-The same guest advertises 192.0.2.1 via DHCP option 6. On enabled ports
+By default the guest advertises 192.0.2.1 via DHCP option 6. On enabled ports
 with PVID 1, the [MoonBit adapter](dns.mbt) accepts untagged unicast
 IPv4 UDP queries to that address on port 53 from the directly attached
 192.0.2.0/24 subnet. It validates packet lengths and checksums, rejects
@@ -232,9 +232,9 @@ Responses carry both IPv4 and UDP checksums.
 The static A record for openlepus.test points to 192.0.2.1 with a 30-second
 TTL. An AAAA query for that name gets an empty successful answer. Missing
 names under .test return NXDOMAIN. External names are refused. This fixture
-has no upstream, recursion, TCP listener or lease-derived names. The HTTP
-management interface remains on its separate link. Resolving the name
-does not expose the dashboard on a data port.
+has no upstream, recursion, TCP DNS or lease-derived names. The HTTP
+management service also accepts requests on this LAN address. The
+sixth interface remains available for recovery.
 
 The [wire client](../e2e/switch-dns.mjs) uses the DNS address from the
 DHCP ACK and the MAC from ARP. It verifies mixed-case lookup, answer
@@ -244,3 +244,55 @@ The P7 command with --dhcp-only runs these checks without Chrome.
 
 MoonBit hash initialization uses Zephyr's random API. The QEMU board
 uses a test random source suitable only for this isolated experiment.
+
+## P9 LAN management and service configuration
+
+Run the [network test](../e2e/switch-network.mjs) with the P5 Chrome
+dependencies and the same ELF. This test uses its own temporary flash.
+
+```sh
+node ../e2e/switch-web.mjs "$out/zephyr/zephyr.elf" --network-only
+```
+
+The wire client uses a socket pair on P1 to fetch the HTML, Wasm and
+management API over TCP. Chrome edits settings over the independent
+loopback recovery link. No TAP or host route is required. The default
+LAN name is openlepus.test. The guest serves plaintext HTTP on port 80.
+Use disposable isolated clients only. There is no authentication.
+
+In **Management and services**, choose a static address in 192.0.2.0/24
+or obtain an address in that subnet from a DHCP server on P1. Automatic
+mode turns off the guest DHCP server. The guest uses the configured
+management VLAN on untagged ports only. P1 must be enabled and have
+the matching PVID for automatic addressing. The fixed recovery link is
+independent of these settings. DNS serves the current address under the
+configured lowercase label plus .test. The guest advertises that address
+via DHCP option 6 only when DNS is enabled.
+
+The pool must exclude the static address and contain one to eight hosts.
+Lease durations range from 8 through 65535 seconds. Active leases appear
+with the client MAC and remaining time. A pool edit preserves active
+leases in RAM. Reboot clears leases and reacquires an automatic address.
+The lab has no routed management, upstream DNS or address conflict probes.
+
+A network trial shares the port trial deadline. If the LAN connection
+drops, reconnect at the new address and confirm, use the independent
+recovery page or wait 16 seconds for rollback. Automatic mode must have
+an address before confirmation. Version 2 images store both network and
+port settings. A valid version 1 image restores the old ports and default
+network settings until the next confirmation.
+
+The [MoonBit service controller](network.mbt) handles configuration,
+trial records and DHCP client state. [lan.c](lan.c) feeds admitted TCP
+traffic into a Zephyr virtual interface and returns replies through the
+ingress peer. Retiring TCP connections can temporarily retain an old IP
+in the stack. Admission always checks the currently selected LAN address.
+
+GET /switch returns 1080 bytes. Offsets 964–982 contain flags (DHCP
+server, DNS and DHCP client in bits 0–2), static host octet, first and
+last pool octets, label length, 16-bit lease seconds, 16-bit VLAN and
+ten zero-padded ASCII label bytes. Byte 983 holds the active host octet
+or zero while waiting. Eight 12-byte lease slots follow, each holding
+IPv4, MAC and 16-bit remaining seconds. Empty slots are zero. To start
+a network trial, POST the four-byte current revision, selector 6 and
+the 19 configuration bytes. Confirmation and revert use the P6 actions.
