@@ -117,11 +117,7 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
   let storage = Some(live.storage())
   let trial = trial_boot()
   let wired_request = wired.queued(deadline)
-  let release = if slot() is Some(_) {
-    Some(@fs.read_text("/etc/release").trim().to_owned())
-  } else {
-    None
-  }
+  let release = if slot() is Some(_) { installed_release() } else { None }
   let wireless_request = if status is Some(current) {
     wireless.queued(current.deadline)
   } else {

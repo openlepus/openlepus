@@ -127,7 +127,7 @@ test("BPI-R3 UART requires its own password and can recover the Web manager", {t
   router.send("busybox grep -F 'Copyright (c) 2026 MoonNetlink contributors' /usr/share/licenses/moonnetlink/LICENSE; echo NOTICE-$?");
   await router.expect([/Copyright \(c\) 2026 MoonNetlink contributors/, /NOTICE-0/], 10000);
   router.send("/sbin/lepus help; /sbin/lepus version; /sbin/lepus dmesg | grep -m1 'Machine model'");
-  await router.expect([/Commands: help/, /OpenLepus development/, /Machine model: Bananapi BPI-R3/], 10000);
+  await router.expect([/Commands: help/, /OpenLepus \(release unavailable\)/, /Machine model: Bananapi BPI-R3/], 10000);
   router.send("echo LINKS; /sbin/lepus ip link; echo ADDRS; /sbin/lepus ip addr; echo ROUTES; /sbin/lepus ip route; echo NEIGH; /sbin/lepus ip neigh; echo VIEWS-END");
   const [, views] = await router.expect(/\nLINKS\r?\n([\s\S]*?)\nVIEWS-END\r?\n/, 15000);
   assert.match(views, /name=lan0\b/);
