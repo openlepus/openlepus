@@ -71,7 +71,8 @@ fn RescueLease::diagnostic(self : RescueLease, action : String) -> String {
 fn rescue_callback(action : String) -> Unit {
   match action {
     "bound" | "renew" => {
-      let named = @env.get_env_var("OPENLEPUS_RESCUE_CLIENT") == Some("dns")
+      let named = @env.get_env_var("OPENLEPUS_RESCUE_CLIENT")
+        is Some("dns" | "dns-auto")
       let checked = rescue_lease(@env.get_env_var, named~)
       println(checked.diagnostic(action))
       let lease = match checked.value {
@@ -123,7 +124,7 @@ async fn rescue_network() -> Unit {
       println("wr static 10.0.2.20")
       rescue_console("10.0.2.20", () => fail("no lease"))
     }
-    Some("dhcp" | "dns") => rescue_dhcp(args)
+    Some("dhcp" | "dns" | "dns-auto") => rescue_dhcp(args)
     _ => fail("unknown Rescue client mode")
   }
 }
@@ -151,6 +152,8 @@ async fn rescue_dhcp(args : Array[String]) -> Unit {
     let ready = @async.Semaphore(1, initial_value=0)
     let mut lease = ""
     let mut pending = false
+    let automatic = @env.get_env_var("OPENLEPUS_RESCUE_CLIENT") ==
+      Some("dns-auto")
     group.spawn_bg(() => {
       while child.stdout.text.read_line() is Some(line) {
         if line.has_prefix("lease-check ") {
@@ -167,6 +170,9 @@ async fn rescue_dhcp(args : Array[String]) -> Unit {
           lease = value.to_owned()
         } else if pending && event == "renew \{lease}" {
           pending = false
+        } else if automatic && event == "renew \{lease}" {
+          println("wr automatic \{lease} \{@async.now() - start}")
+          continue
         } else {
           fail("unexpected DHCP callback \{event}")
         }
@@ -181,7 +187,8 @@ async fn rescue_dhcp(args : Array[String]) -> Unit {
       Some((ip, server)) => (ip.to_owned(), Some(server.to_owned()))
       None => (lease, None)
     }
-    let named = @env.get_env_var("OPENLEPUS_RESCUE_CLIENT") == Some("dns")
+    let named = @env.get_env_var("OPENLEPUS_RESCUE_CLIENT")
+      is Some("dns" | "dns-auto")
     guard named == (resolver is Some(_)) else { fail("unexpected DNS lease") }
     address("eth0", ip + "/24")
     if resolver is Some(server) {
@@ -194,6 +201,7 @@ async fn rescue_dhcp(args : Array[String]) -> Unit {
       rescue_transport(ip)
     }
     rescue_console(ip, resolver~, () => {
+      guard !automatic else { fail("manual renewal in automatic fixture") }
       let sent = @async.now()
       pending = true
       guard client.send(User1) else { fail("lost DHCP client") }

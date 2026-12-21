@@ -82,6 +82,8 @@ In the [two-client lease test](../tests/e2e/dns-leases.test.mjs), the native DHC
 
 **Rescue acceptance.** Check a real lease, offline recovery name and page, and a fresh diagnostic event. Repeat with renewals and queries during a scan or provisioned upload. Check direct address fallback on exhaustion or failure, interface loss, reboot and handoff to Linux. Report unsupported transports and resource limits. Claim forwarding only after a separate controlled upstream test.
 
+The [named-client suite](../tests/e2e/rescue-name.test.mjs) also waits for a natural-timer renewal of the firmware's 60-second lease. A separate ARM64 BusyBox client reads the recovery page before and after the renewal, then obtains a fresh diagnostic event. Each HTTP request uses the client's leased DNS resolver. This case sends no manual renewal signal and remains separate from the existing scan-overlap and manual-renewal checks. It qualifies the emulated UEFI DHCP/local-DNS profile, not physical recovery or upstream forwarding.
+
 ## Transport constraints
 
 The [pinned core library](development.md#moonbit-nightly) includes MoonBit Async under Apache-2.0. The ARM64 Linux [DNS check](../apps/network/dns_probe.mbt) uses connected UDP and closes the socket on return or cancellation. A DNS listener can use `UdpServer.recv_into` with a bounded buffer and `send` before releasing it. Copy any data retained across receives. For TCP, bound the two-byte length before reading a complete frame and limit active streams and outstanding requests. A connected UDP check alone leaves TCP fallback, overload and cancellation under sustained demand unverified.

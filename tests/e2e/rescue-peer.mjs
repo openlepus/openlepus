@@ -10,7 +10,9 @@ export async function withRescuePeer(t, dir, mode, check) {
   const ready = new Promise(resolve => { connected = resolve; });
   const failed = new Promise((_, reject) => { fail = reject; });
   const channels = new Map();
-  const named = mode === "dns";
+  const named = mode === "dns" || mode === "dns-auto";
+  let automatic;
+  const automaticallyRenewed = new Promise(resolve => { automatic = resolve; });
   const resolved = new Set();
   let slowest = 0;
   let issued = 0, address, renewal;
@@ -67,6 +69,12 @@ export async function withRescuePeer(t, dir, mode, check) {
       renewal = undefined;
       return;
     }
+    if (line.startsWith("wr automatic ")) {
+      const [, ip, ms] = /^wr automatic (10\.0\.2\.3[2-5]) 10\.0\.2\.15 (\d+)$/.exec(line) || [];
+      assert(mode === "dns-auto" && ip === address && Number(ms) >= 29000 && Number(ms) < 40000, line);
+      automatic({address:ip, ms:Number(ms)});
+      return;
+    }
     const match = /^wr (?:data (\d+) ((?:[a-f0-9]{2}){1,1024})|end (\d+))$/.exec(line);
     assert(match, line.slice(0, 120));
     const id = Number(match[1] || match[3]);
@@ -89,6 +97,10 @@ export async function withRescuePeer(t, dir, mode, check) {
   }
   const peer = {
     failed,
+    automatic() {
+      assert.equal(mode, "dns-auto");
+      return Promise.race([automaticallyRenewed, failed]);
+    },
     open(path, sink) {
       const route = path === "/check" ? 8 : routes.indexOf(path);
       if (route <= 0) return false;
@@ -108,7 +120,7 @@ export async function withRescuePeer(t, dir, mode, check) {
       return true;
     },
     async renew() {
-      assert((mode === "dhcp" || named) && !renewal);
+      assert(mode !== "dns-auto" && (mode === "dhcp" || named) && !renewal);
       const id = ++issued;
       const acknowledgement = new Promise(resolve => { renewal = {id, resolve}; });
       send(id, 7);
