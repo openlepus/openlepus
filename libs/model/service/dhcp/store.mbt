@@ -99,13 +99,14 @@ fn Store::set(self : Store, i : Int32, state : Occupancy) -> Unit {
 ///|
 /// Callbacks may update the current slot and record events. Search
 /// resumes only once all marked rows have been removed.
+#locals(keep)
 fn Store::retain(
   self : Store,
   keep : (Int32, @table.Row[Occupancy]) -> Bool,
 ) -> Unit {
   let mut removed = false
-  for i, row in self.slots() {
-    if !keep(i, row) {
+  for i in 0..<self.size {
+    if !keep(i, self.rows[i]) {
       @table.edit(self.rows, self.size, i, vacant)
       removed = true
     }
