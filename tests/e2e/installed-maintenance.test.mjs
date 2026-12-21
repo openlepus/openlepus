@@ -3,11 +3,10 @@ import {execFileSync} from "node:child_process";
 import {copyFile, mkdtemp, open, readFile, rm, stat} from "node:fs/promises";
 import {setTimeout as delay} from "node:timers/promises";
 import test from "node:test";
-import {gunzipSync} from "node:zlib";
 import {slotTrace, traceSteps} from "./trace-steps.mjs";
 import {region} from "./firmware-disk.mjs";
 import {buildPath} from "./artifacts.mjs";
-import {auditBusybox} from "./image-busybox-audit.mjs";
+import {checkInstalledCommands} from "./command-archive.mjs";
 import {boot, connectLab, direct, firmware, firmwareName, images, slotHandoff} from "./router-lab.mjs";
 
 assert(firmware, "Select OPENLEPUS_EFI and optionally OPENLEPUS_DIRECT_EFI");
@@ -15,9 +14,7 @@ const profile = process.env.OPENLEPUS_INSTALLED_DEVELOPMENT === "1" ? "developme
 
 test(firmwareName + ` installed ${profile} provisions a private login and enters lsh`, {timeout:120000}, async t => {
   const device = await region(images + "/factory.img", 65536, 65536);
-  const slot = await readFile(images + "/factory.olst");
-  const system = gunzipSync(slot.subarray(768 + Math.ceil(slot.readUInt32LE(260) / 512) * 512));
-  assert.deepEqual(auditBusybox(system), [], "installed shell profile must not depend on BusyBox");
+  const {archive:system} = await checkInstalledCommands(images + "/factory", profile, direct);
   const entries = data => execFileSync("cpio", ["-it", "--quiet"], {input:data, encoding:"utf8"}).trim().split("\n");
   const seed = entries(device), signed = entries(system);
   for (const path of ["usr/bin/openssl", "usr/lib/libcrypto.so.3", "usr/lib/libssl.so.3"]) {
@@ -127,9 +124,7 @@ test(firmwareName + ` installed ${profile} fails closed without its device crede
 });
 
 test(firmwareName + " production remains log-only with a retained serial credential", {timeout:120000}, async t => {
-  const update = await readFile(images + "/test-2.olst");
-  const system = gunzipSync(update.subarray(768 + Math.ceil(update.readUInt32LE(260) / 512) * 512));
-  assert.deepEqual(auditBusybox(system), [], "installed production profile must not depend on BusyBox");
+  const {slot:update, archive:system} = await checkInstalledCommands(images + "/test-2", "production", direct);
   const entries = execFileSync("cpio", ["-it", "--quiet"], {input:system, encoding:"utf8"}).trim().split("\n");
   for (const name of ["bin/lsh", "bin/busybox", "etc/securetty", "etc/lepus-native-shell", "etc/lepus-serial-credential"]) {
     assert(!entries.includes(name), name);
@@ -214,6 +209,7 @@ test(firmwareName + ` signed updates disable and restore the ${profile} console`
   router.send("OPENLEPUS_UART_INPUT_SENTINEL");
   await delay(2000);
   assert(!/OPENLEPUS_UART_INPUT_SENTINEL|Press Enter to log in|login: |Password: |lepus> /.test(serial.slice(before)));
+  await checkInstalledCommands(images + "/test-3", profile, direct);
   await page.locator("#bundle:enabled").setInputFiles(images + (direct ? "/test-3.olup" : "/test-3.olst"));
   await installAndCheckReceipt(page, mark);
   if (direct) await router.expect(slotHandoff("A", 1));

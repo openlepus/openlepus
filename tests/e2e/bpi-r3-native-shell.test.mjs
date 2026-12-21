@@ -5,6 +5,7 @@ import {gunzipSync, gzipSync} from "node:zlib";
 import test from "node:test";
 import {buildPath} from "./artifacts.mjs";
 import {auditBusybox} from "./image-busybox-audit.mjs";
+import {checkCommandArchive} from "./command-archive.mjs";
 import {bootR3} from "./bpi-r3.mjs";
 import { checkHardwareLayout } from "./device-archive.mjs";
 import {loopbackPort} from "./loopback.mjs";
@@ -32,7 +33,9 @@ test("native UART login enters the shared ELF and requires fresh authentication 
   const dir = await mkdtemp("/tmp/openlepus-native-shell-");
   t.after(() => rm(dir, {recursive:true, force:true}));
   const filename = buildPath("device-hardware-native-shell/boot.cpio");
-  const list = checkHardwareLayout(await readFile(filename));
+  const archive = await readFile(filename);
+  await checkCommandArchive(archive, "maintenance", "board-init");
+  const list = checkHardwareLayout(archive);
   assert(list.includes("bin/lsh"));
   assert(!list.includes("bin/lepus-shell"));
   assert(!list.includes("bin/lepus-login"));
