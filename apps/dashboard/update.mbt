@@ -15,10 +15,12 @@ fn bind_update() -> Unit {
   on_click(ShowReset, () => {
     close_restart()
     attr(ResetForm, "data-state", "open")
+    focus(@ui.Element::ResetText.id())
   })
   on_click(CancelReset, () => {
     set_value(ResetText, "")
     attr(ResetForm, "data-state", "closed")
+    focus(@ui.Element::ShowReset.id())
   })
   on_click(DoReset, () => {
     if value(ResetText) != @model.RESET_CONFIRMATION {

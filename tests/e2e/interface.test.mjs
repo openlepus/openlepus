@@ -879,6 +879,50 @@ test("diagnosis and restart require fresh evidence from the device", async t => 
   });
 });
 
+test("reset confirmation keeps a keyboard path back without submitting a draft", async t => {
+  const browser = await chromium.launch({channel:"chrome"});
+  t.after(() => browser.close());
+  for (const lang of ["zh-CN","en"]) await t.test(lang, async t => {
+    const {page, network, push, interrupt, resume} = await dashboard(t, browser, lang);
+    network.boot_session = "e75c80ef-8dd5-4356-956b-9506210a909e";
+    network.storage = {wired:"ready", wireless:"ready"};
+    await push();
+    await page.locator("#update-toggle").press("Enter");
+    const show = page.locator("#show-reset");
+    const input = page.locator("#reset-text");
+    const cancel = page.locator("#cancel-reset");
+    const requests = [];
+    await page.route("**/api/v1/reset", route => {
+      requests.push(route.request().postData());
+      return route.abort();
+    });
+    for (const width of [320,390,800,1280]) for (const colorScheme of ["dark","light"]) {
+      await page.setViewportSize({width,height:844});
+      await page.emulateMedia({colorScheme});
+      await show.press("Enter");
+      assert(await input.evaluate(el => el === document.activeElement));
+      await input.fill("RES");
+      const y = await page.evaluate(() => scrollY);
+      await push({"system.uptime":"101"});
+      await interrupt();
+      await page.locator("#status[data-state=stale]").waitFor();
+      assert(await page.locator("#do-reset").isDisabled());
+      await resume();
+      await page.locator("#status[data-state=fresh]").waitFor();
+      assert.equal(await input.inputValue(), "RES");
+      assert(await input.evaluate(el => el === document.activeElement));
+      assert.equal(await page.evaluate(() => scrollY), y);
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      assert(await input.evaluate(el => el.offsetHeight >= 44));
+      await cancel.press("Enter");
+      await page.locator("#reset-form").waitFor({state:"hidden"});
+      assert(await show.evaluate(el => el === document.activeElement));
+      assert.equal(await input.inputValue(), "");
+    }
+    assert.deepEqual(requests, [], "opening, editing, reconnecting and cancelling never reset the device");
+  });
+});
+
 test("kernel network tables use one bounded snapshot and clear stale rows", async t => {
   const browser = await chromium.launch({channel:"chrome"});
   t.after(() => browser.close());
