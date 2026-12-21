@@ -39,3 +39,11 @@
 };
 
 &eth0 { status = "disabled"; };
+
+&virtio_mmio6 {
+	status = "okay";
+	management: ethernet {
+		compatible = "virtio,net";
+		local-mac-address = [02 00 00 00 00 06];
+	};
+};

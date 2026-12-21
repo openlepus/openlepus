@@ -12,7 +12,7 @@ add_custom_command(OUTPUT ${obj}
     -target llvm -i ${core}/builtin/builtin.mi:moonbitlang/core/builtin
     -i ${core}/prelude/prelude.mi:prelude -o probe.core
   COMMAND moonc link-core ${core}/builtin/builtin.core probe.core -main probe
-    -exported_functions probe,egress,count,profile,frame_buffer,emit_frame -target llvm -llvm-target aarch64-none-elf
+    -exported_functions probe,egress,count,profile,frame_buffer,emit_frame,management_buffer,snapshot,apply_port -target llvm -llvm-target aarch64-none-elf
     -llvm-opt z -emit-llvm-ir -o probe.bc
   COMMAND llc -mattr=-neon,-fp-armv8 -filetype=obj probe.bc -o ${obj}
   COMMAND llvm-objcopy --redefine-sym main=probe_init ${obj}
@@ -43,3 +43,19 @@ get_target_property(all_sources drivers__ethernet SOURCES)
 list(REMOVE_ITEM all_sources ${sources})
 set_property(TARGET drivers__ethernet PROPERTY SOURCES ${all_sources} "${copy}")
 target_include_directories(drivers__ethernet PRIVATE "${ZEPHYR_BASE}/drivers/ethernet")
+
+zephyr_linker_sources(SECTIONS sections.ld)
+zephyr_linker_section(NAME http_resource_desc_management KVMA RAM_REGION GROUP RODATA_REGION)
+target_sources(app PRIVATE management.c)
+set(web_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../apps/dashboard/switch")
+set(wasm "${CMAKE_CURRENT_BINARY_DIR}/switch.wasm")
+add_custom_command(OUTPUT "${wasm}"
+  COMMAND moon build apps/dashboard/switch --release --target wasm-gc --deny-warn
+  COMMAND ${CMAKE_COMMAND} -E copy
+    _build/wasm-gc/release/build/openlepus/dashboard/switch/switch.wasm "${wasm}"
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
+  DEPENDS ${web_dir}/main.mbt ${web_dir}/moon.pkg VERBATIM)
+generate_inc_file_for_target(app "${wasm}" "${ZEPHYR_BINARY_DIR}/include/generated/switch.inc")
+generate_inc_file_for_target(app "${web_dir}/index.html" "${ZEPHYR_BINARY_DIR}/include/generated/page.inc")
+target_compile_options(subsys__net__lib__http PRIVATE -include "${CMAKE_CURRENT_SOURCE_DIR}/http_compat.h")
+generate_inc_file_for_target(app "${CMAKE_CURRENT_SOURCE_DIR}/../../assets/brand/symbol.svg" "${ZEPHYR_BINARY_DIR}/include/generated/symbol.inc")
