@@ -102,7 +102,7 @@ pub async fn run(command : Diagnostic) -> Unit {
       println("Installation media (read-only sample): " + media.code())
     }
     Processes => processes()
-    Version => println("OpenLepus development (services 0.1.0)")
+    Version => println(release_text(@router.installed_release()))
     KernelLog => kernel_messages()
     DiskSpace(path) => disk_space(path)
     Files(op, path) => files(op, path)
@@ -133,5 +133,13 @@ async fn ping_with(
   match probe(target) {
     Reply(elapsed) => println("Reply from \{target}: \{elapsed} ms")
     NoReply => raise NoReply(target)
+  }
+}
+
+///|
+fn release_text(release : String?) -> String {
+  match release {
+    Some(label) => "OpenLepus " + label
+    None => "OpenLepus (release unavailable)"
   }
 }

@@ -179,3 +179,10 @@ async test "host cannot select a disk or request the installation scan" {
   assert_eq(status_command(["media", "/dev/vda"]), 2)
   assert_eq(status_command(["media", "--full"]), 2)
 }
+
+///|
+test "version distinguishes the installed label from missing release metadata" {
+  assert_eq(release_text(Some("0.0.1")), "OpenLepus 0.0.1")
+  assert_eq(release_text(Some("test-2")), "OpenLepus test-2")
+  assert_eq(release_text(None), "OpenLepus (release unavailable)")
+}

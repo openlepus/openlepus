@@ -169,6 +169,9 @@ test(firmwareName + ` installed ${profile} provisions a private login and enters
   await expect("Password: ");
   router.send(password);
   await expect("lepus> ");
+  router.send("version");
+  await expect("OpenLepus factory");
+  await expect("lepus> ");
   router.send("status");
   await expect("Executable: /bin/lsh");
   await expect("lepus> ");

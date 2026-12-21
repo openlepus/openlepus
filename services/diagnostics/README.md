@@ -1,6 +1,6 @@
 # Linux maintenance commands
 
-The maintenance image provides read-only diagnostics as hard links to its shared service executable. Invoke ordinary commands directly, for example `/bin/uptime`, `/bin/ss` or `/bin/ip link`; `/sbin/service status` is a system command. The development version identifies the services module version and does not identify a release artifact. The legacy `/sbin/lepus <command>` interface remains temporarily available.
+The maintenance image provides read-only diagnostics as hard links to its shared service executable. Invoke ordinary commands directly, for example `/bin/uptime`, `/bin/ss` or `/bin/ip link`; `/sbin/service status` is a system command. `version` reports the installed system label from `/etc/release`, using the same reader as the dashboard. Missing, unreadable or invalid metadata produces `OpenLepus (release unavailable)`. The legacy `/sbin/lepus <command>` interface remains temporarily available.
 
 These read-only commands run without the manager. Status and memory reuse the dashboard metric definitions. Memory values are bytes, process RSS is KiB and uptime uses whole boot-time seconds. Missing process RSS and unavailable roles appear as a dash. Processes that disappear during collection are skipped. The process list reports known roles only for the canonical service executable and excludes full command lines.
 
