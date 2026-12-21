@@ -234,7 +234,7 @@ checks the target before and after probe completion. The original client
 can still withdraw its own check by selecting another server.
 
 ## Counterexamples
-[Issue 305](https://github.com/openlepus/openlepus/issues/305) tracks the verification.
+
 The [rollover regressions](../libs/model/service/dhcp/rollover_wbtest.mbt)
 inject a jump near the UInt64 limit. They exercise actual rejections across
 zero and repeat the same traces without the jump. These are runtime checks
@@ -247,16 +247,17 @@ outside the integer proofs.
   its epoch. The store replaces the epoch on wrap, so the previous owner
   cannot publish a stale reply even in the same second and generation.
 
-[Issue 305](https://github.com/openlepus/openlepus/issues/305) tracks the verification.
-The following command includes a skipped assertion for a damaged record.
+[Issue 305](https://github.com/openlepus/openlepus/issues/305) also tracks the
+record boundary. Run the snapshot suite with skipped cases included to
+compare revisions before and after the [spacing fix](https://github.com/openlepus/openlepus/pull/335).
 
 ```sh
 moon test services/router/snapshot_wbtest.mbt --target llvm --deny-warn --include-skipped
 ```
 
 * [Record boundary](../services/router/snapshot_wbtest.mbt). The native
-  writer emits single separators. Inserting an extra space can route a
-  damaged row through legacy wall-clock handling in [admission](../services/router/lease_table.mbt).
-  At the boot deadline with a past wall expiry the canonical row still
-  protects the address, while the damaged one can admit a conflict.
-  This case is outside the store's typed restore input.
+  writer emits single separators. Before the fix, an extra space could route a
+  native row through legacy wall-clock handling in [admission](../services/router/lease_table.mbt).
+  The regression requires protection throughout the final boot second even
+  when the wall expiry is past. This check covers text records outside the
+  store’s typed restore input.
