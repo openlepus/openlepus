@@ -1,5 +1,5 @@
 ///|
-const INITIAL_DELAY_MS = 2000
+using @service {type Child, type ExitAction}
 
 ///|
 /// Manager blocks further writes before it hands a restart, reset or
@@ -48,13 +48,6 @@ fn RestartWindow::wait(
 }
 
 ///|
-priv enum Action {
-  Reboot
-  Poweroff
-  Retire
-}
-
-///|
 /// The trusted boot profile supplies these immutable launch parameters.
 /// A role is one explicit argument. It never grants additional privileges.
 pub(all) struct Launch {
@@ -86,23 +79,7 @@ pub fn Launch::spawn(self : Launch, sender~ : Int32 = -1) -> Int32 {
 }
 
 ///|
-priv enum Service {
-  Waiting(Int64, Int32) // start time, backoff in ms
-  Running(Int32, Int64, Int32) // pid, started at, backoff in ms
-  Stopping(Int32, Int64, Action) // pid, deadline, action after exit
-  Shutdown(Action)
-}
-
-///|
-fn Service::pid(self : Service) -> Int32 {
-  match self {
-    Running(pid, _, _) | Stopping(pid, _, _) => pid
-    _ => 0
-  }
-}
-
-///|
-fn Service::timeout(self : Service, now : Int64) -> Int32 {
+fn Child::timeout(self : Child, now : Int64) -> Int32 {
   match self {
     Waiting(at, _) | Stopping(_, at, _) => (at - now).max(0L).to_int()
     Running(_, _, _) => -1
@@ -111,9 +88,9 @@ fn Service::timeout(self : Service, now : Int64) -> Int32 {
 }
 
 ///|
-fn Service::next_timeout(
-  self : Service,
-  owner : Service,
+fn Child::next_timeout(
+  self : Child,
+  owner : Child,
   router : Bool,
   now : Int64,
 ) -> Int32 {
@@ -134,56 +111,30 @@ fn Service::next_timeout(
 }
 
 ///|
-fn retry(now : Int64, delay : Int32) -> Service {
-  Waiting(now + delay.to_int64(), (delay * 2).min(8000))
-}
-
-///|
 /// One unreaped PID identifies one instance. Only waitpid can move a running
 /// service back to Waiting. A retry uses the original launch specification.
-fn Service::start_due(
-  self : Service,
+fn Child::start_due(
+  self : Child,
   launch : Launch,
   now : Int64,
   owner~ : Bool,
   start~ : (Launch) -> Int32 = launch => launch.spawn(),
   worker? : String,
-) -> Service {
-  guard self is Waiting(at, delay) && now >= at else { return self }
+) -> Child {
+  guard self.due(now) else { return self }
   let pid = start(launch)
-  guard pid > 1 else {
+  if pid <= 1 {
     let prefix = if owner { "owner " } else { "" }
     println("init: \{prefix}spawn failed errno=\{-pid}")
-    return retry(now, delay)
+  } else {
+    let label = worker.unwrap_or(if owner { "owner" } else { "started" })
+    println("init: \{label} pid=\{pid}")
   }
-  let label = worker.unwrap_or(if owner { "owner" } else { "started" })
-  println("init: \{label} pid=\{pid}")
-  Running(pid, now, delay)
+  self.spawned(pid, now)
 }
 
 ///|
-fn Service::reaped(self : Service, pid : Int32, now : Int64) -> Service {
-  // Reaping an adopted child must not affect the running service.
-  guard self.pid() == pid else { return self }
-  match self {
-    Running(_, started, delay) =>
-      retry(now, if now - started >= 10000L { INITIAL_DELAY_MS } else { delay })
-    Stopping(_, _, action) => Shutdown(action)
-    _ => self
-  }
-}
-
-///|
-fn Service::request(self : Service, action : Action, now : Int64) -> Service {
-  match self {
-    Running(pid, _, _) => Stopping(pid, now + 2000L, action)
-    Waiting(_, _) => Shutdown(action)
-    Stopping(_, _, _) | Shutdown(_) => self
-  }
-}
-
-///|
-fn Service::stop(self : Service, action : Action, now : Int64) -> Service {
+fn Child::stop(self : Child, action : ExitAction, now : Int64) -> Child {
   if self is Running(pid, _, _) {
     signal(pid, Terminate)
   }
@@ -191,12 +142,12 @@ fn Service::stop(self : Service, action : Action, now : Int64) -> Service {
 }
 
 ///|
-fn Service::escalate(self : Service, now : Int64) -> Service {
-  guard self is Stopping(pid, deadline, action) && now >= deadline else {
+fn Child::escalate(self : Child, now : Int64) -> Child {
+  guard self is Stopping(pid, deadline, _) && now >= deadline else {
     return self
   }
   signal(pid, Kill)
-  Stopping(pid, now + 2000L, action)
+  self.after_kill(now)
 }
 
 ///|

@@ -1,10 +1,4 @@
 ///|
-/// The main loop checkpoints on either side of the wired checks. The longest
-/// single step is an 8 s address change plus the 400 ms response drain. Radio
-/// work runs in a separate task. A wedged step cannot renew its own evidence.
-const CONTROL_TIMEOUT_SECONDS = 10UL
-
-///|
 #derive(Eq, ToJson, FromJson)
 priv struct Owner {
   pid : Int32
@@ -39,16 +33,23 @@ fn owner_of(stat : String) -> Owner? {
 }
 
 ///|
+/// The main loop checkpoints on either side of the wired checks. The longest
+/// single step is an 8 s address change plus the 400 ms response drain. Radio
+/// work runs in a separate task. A wedged step cannot renew its own evidence.
 fn Progress::state(
   self : Progress,
   owner : Owner?,
   now : UInt64,
 ) -> @model.ControllerState? {
   guard self.at <= now else { return None }
-  if owner != Some(self.owner) || now - self.at >= CONTROL_TIMEOUT_SECONDS {
-    Some(Stale)
-  } else {
+  if @service.control_current(
+      self.at,
+      now,
+      same_owner=owner == Some(self.owner),
+    ) {
     Some(Current)
+  } else {
+    Some(Stale)
   }
 }
 

@@ -2,3 +2,109 @@
 /// Why3 logical equality keeps the proof independent of runtime Eq instances.
 #proof_import("BuiltIn")
 fn[T] same_payload(x : T, y : T) -> Bool = "infix ="
+
+///|
+/// The saved value is the rollback target, even while the candidate is live.
+predicate[T] anchored(trial : Trial[T], durable : T) {
+  match trial {
+    Confirmed(v) => same_payload(v,durable)
+    Pending(_v,s,_d,_i) => same_payload(s,durable)
+  }
+}
+
+///|
+predicate[T] admitted(trial : Trial[T], writable : Bool) {
+  match trial {
+    Confirmed(_) => writable
+    Pending(_v,_s,_d,_i) => false
+  }
+}
+
+///|
+predicate[T] opened(prior : Trial[T], trial : Trial[T], candidate : T, end_at : Int32, id : String) {
+  match trial {
+    Confirmed(_) => false
+    Pending(value,saved,d,i) =>
+      same_payload(value,candidate) && d == end_at && same_payload(i,id) &&
+      (match prior {
+        Confirmed(v) => same_payload(saved,v)
+        Pending(v,_s,_d,_i) => same_payload(saved,v)
+      })
+  }
+}
+
+///|
+predicate[T] decided(trial : Trial[T], now : Int32, confirmed : Bool, outcome : Decision[T]) {
+  match trial {
+    Confirmed(_) => same_payload(outcome,Keep)
+    Pending(candidate,saved,deadline,_i) =>
+      match outcome {
+        Restore(value) => now >= deadline && same_payload(value,saved)
+        Persist(value) => now < deadline && confirmed && same_payload(value,candidate)
+        Keep => now < deadline && !confirmed
+      }
+  }
+}
+
+///|
+predicate[T] scheduled(trial : Trial[T], remaining : Int64, restoring : Bool, replaced : Bool, action : TrialWork) {
+  if remaining > 0L && remaining <= 30000L {
+    same_payload(action,Wait)
+  } else {
+    if restoring {
+      same_payload(action,Rollback)
+    } else {
+      match trial {
+        Confirmed(_) => same_payload(action,Wait)
+        Pending(_v,_s,_d,_i) => if replaced { same_payload(action,Synchronize) } else { same_payload(action,Check) }
+      }
+    }
+  }
+}
+
+///|
+/// Opening an admitted trial preserves the rollback target and closes
+/// admission until settlement, irrespective of the next storage reading.
+lemma[T] open_preserves(prior : Trial[T], trial : Trial[T], saved : T, candidate : T, d : Int32, id : String, writable : Bool) where {
+  proof_require: anchored(prior,saved),
+  proof_require: admitted(prior,writable),
+  proof_require: opened(prior,trial,candidate,d,id),
+  proof_ensure: anchored(trial,saved),
+  proof_ensure: admitted(trial,true) == false,
+} {
+  match prior {
+    Confirmed(v) => {
+      proof_assert same_payload(v,saved)
+      match trial {
+        Pending(_c,s,_d,_i) => { proof_assert same_payload(s,v) }
+        Confirmed(_) => { proof_assert false }
+      }
+    }
+    Pending(_c,_s,_d,_i) => { proof_assert false }
+  }
+}
+
+///|
+/// Relate the decision to the pre-activation value, even when a readiness
+/// check that started earlier finally succeeds at the deadline.
+lemma[T] expired_restores(prior : Trial[T], trial : Trial[T], saved : T, candidate : T, d : Int32, id : String, now : Int32, confirmed : Bool, outcome : Decision[T]) where {
+  proof_require: anchored(prior,saved),
+  proof_require: admitted(prior,true),
+  proof_require: opened(prior,trial,candidate,d,id),
+  proof_require: decided(trial,now,confirmed,outcome),
+  proof_require: now >= d,
+  proof_ensure: same_payload(outcome,Restore(saved)),
+} {
+  open_preserves(prior,trial,saved,candidate,d,id,true)
+  match trial {
+    Confirmed(_) => { proof_assert false }
+    Pending(_v,s,deadline,_i) => {
+      proof_assert (deadline == d)
+      proof_assert same_payload(s,saved)
+      match outcome {
+        Restore(value) => { proof_assert same_payload(s,value) }
+        _ => { proof_assert false }
+      }
+    }
+  }
+}

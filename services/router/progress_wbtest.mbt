@@ -65,8 +65,8 @@ async test "unverifiable and expired evidence never enters the write closure" {
     assert_eq(submit(), ControllerUnavailable)
   }
   let now = @metrics.uptime_seconds()
-  if now >= CONTROL_TIMEOUT_SECONDS {
-    state.checkpoint(now - CONTROL_TIMEOUT_SECONDS)
+  if now >= @service.CONTROL_TIMEOUT_SECONDS {
+    state.checkpoint(now - @service.CONTROL_TIMEOUT_SECONDS)
     assert_eq(state.controller(), Some(Stale))
     assert_eq(submit(), ControllerUnavailable)
   }

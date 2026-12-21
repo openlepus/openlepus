@@ -1,0 +1,113 @@
+///|
+/// Leave room for the longest retry when forming an absolute deadline.
+predicate clock_ms(now : Int64) {
+  0L <= now && now <= 0x7fffffffffffffffL - 8000L
+}
+
+///|
+predicate timestamp(ms : Int64) {
+  0L <= ms && ms <= 0x7fffffffffffffffL
+}
+
+///|
+predicate bounded_retry(delay : Int64) {
+  2000L <= delay && delay <= 8000L
+}
+
+///|
+predicate sound(child : Child) {
+  match child {
+    Waiting(t,d) => timestamp(t) && bounded_retry(d)
+    Running(p,t,d) => p > 1 && timestamp(t) && bounded_retry(d)
+    Stopping(p,t,_a) => p > 1 && timestamp(t)
+    Shutdown(_) => true
+  }
+}
+
+///|
+fn owned(child : Child) -> Int32 {
+  match child {
+    Running(p,_t,_d) => p
+    Stopping(p,_t,_a) => p
+    _ => 0
+  }
+}
+
+///|
+predicate launchable(child : Child, now : Int64) {
+  match child {
+    Waiting(start,_d) => now >= start
+    _ => false
+  }
+}
+
+///|
+predicate retried(next : Child, now : Int64, delay : Int64) {
+  match next {
+    Waiting(start,d) => start == now + delay && (if delay * 2L > 8000L { d == 8000L } else { d == delay * 2L })
+    _ => false
+  }
+}
+
+///|
+predicate started(prior : Child, next : Child, pid : Int32, now : Int64) {
+  match prior {
+    Waiting(start,d) => if now < start { same_payload(prior,next) } else {
+      if pid <= 1 { retried(next,now,d) } else { same_payload(next,Running(pid,now,d)) }
+    }
+    _ => same_payload(prior,next)
+  }
+}
+
+///|
+predicate reaped_child(prior : Child, next : Child, pid : Int32, now : Int64) {
+  if owned(prior) != pid {
+    same_payload(prior,next)
+  } else {
+    match prior {
+      Running(_p,since,d) => if now - since < 10000L { retried(next,now,d) } else { retried(next,now,2000L) }
+      Stopping(_p,_t,a) => same_payload(next,Shutdown(a))
+      _ => same_payload(prior,next)
+    }
+  }
+}
+
+///|
+predicate stopping(prior : Child, next : Child, action : ExitAction, now : Int64) {
+  match prior {
+    Waiting(_t,_d) => same_payload(next,Shutdown(action))
+    Running(pid,_t,_d) => same_payload(next,Stopping(pid,now+2000L,action))
+    _ => same_payload(prior,next)
+  }
+}
+
+///|
+predicate escalated(prior : Child, next : Child, now : Int64) {
+  match prior {
+    Stopping(pid,d,a) => if now < d { same_payload(prior,next) } else { same_payload(next,Stopping(pid,now+2000L,a)) }
+    _ => same_payload(prior,next)
+  }
+}
+
+///|
+/// Until the matching reap, neither another stop nor escalation can
+/// replace the first shutdown action or make the slot launchable.
+predicate retained(prior : Child, next : Child) {
+  match prior {
+    Stopping(p,_t,a) =>
+      match next {
+        Stopping(q,_u,b) => p == q && same_payload(a,b)
+        _ => false
+      }
+    _ => true
+  }
+}
+
+///|
+/// Disabled roles start without a PID and cannot spawn until reinitialized.
+lemma disabled(action : ExitAction, now : Int64) where {
+  proof_ensure: sound(Shutdown(action)),
+  proof_ensure: owned(Shutdown(action)) == 0,
+  proof_ensure: launchable(Shutdown(action),now) == false,
+} {
+}

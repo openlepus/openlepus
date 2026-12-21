@@ -80,9 +80,16 @@ async fn[T] Store::read(
     None => @fs.readdir(self.root)
   }
   let previous = files.contains(self.name + ".prev")
-  guard previous || files.contains(self.name) else { return (None, false) }
-  let path = if previous { self.path() + ".prev" } else { self.path() }
-  (Some((self.decode)(@fs.read_text(path))), previous)
+  let record = @service.recovery_record(
+    previous~,
+    primary=!previous && files.contains(self.name),
+  )
+  let path = match record {
+    Missing => return (None, false)
+    Previous => self.path() + ".prev"
+    Primary => self.path()
+  }
+  (Some((self.decode)(@fs.read_text(path))), record is Previous)
 }
 
 ///|

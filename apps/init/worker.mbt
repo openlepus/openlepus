@@ -23,7 +23,7 @@ struct Worker {
   launch : Launch
   mut generation : Int64
   mut enabled : Bool? // None after the owner exits or PID 1 starts shutdown.
-  mut child : Service
+  mut child : Child
 }
 
 ///|
@@ -71,9 +71,9 @@ pub fn Worker::poll(self : Worker, now : Int64, ready~ : Bool) -> Int32 {
   self.child = self.child.escalate(now)
   if ready && self.enabled == Some(true) && self.launch.role is Some(name) {
     if self.child is Shutdown(Retire) {
-      self.child = Waiting(now, INITIAL_DELAY_MS)
+      self.child = Child::initial(now)
     }
-    if self.child is Waiting(at, _) && now >= at {
+    if self.child.due(now) {
       let label = "worker role=\{name} subnet=lan generation=\{self.generation}"
       self.child = self.child.start_due(
         self.launch,

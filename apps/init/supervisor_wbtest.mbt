@@ -37,7 +37,7 @@ test "unconfirmed boot expiry takes priority over a pending receipt" {
 
 ///|
 test "reaping an adopted child leaves the service running" {
-  let running : Service = Running(42, 0L, INITIAL_DELAY_MS)
+  let running : Child = Running(42, 0L, 2000L)
   let unchanged = running.reaped(43, 77L)
   assert_eq(unchanged.pid(), 42)
   assert_eq(unchanged.timeout(100L), -1)
@@ -45,23 +45,23 @@ test "reaping an adopted child leaves the service running" {
 
 ///|
 test "rapid exits back off up to eight seconds and stable uptime resets it" {
-  let mut delay = INITIAL_DELAY_MS
+  let mut delay = 2000L
   for wait in [2000, 4000, 8000, 8000] {
-    let running : Service = Running(42, 0L, delay)
+    let running : Child = Running(42, 0L, delay)
     let next = running.reaped(42, 100L)
     assert_eq(next.pid(), 0)
     assert_eq(next.timeout(100L), wait)
     guard next is Waiting(_, backoff) else { fail("expected retry") }
     delay = backoff
   }
-  let running : Service = Running(42, 0L, delay)
-  assert_eq(running.reaped(42, 10000L).timeout(10000L), INITIAL_DELAY_MS)
+  let running : Child = Running(42, 0L, delay)
+  assert_eq(running.reaped(42, 10000L).timeout(10000L), 2000)
 }
 
 ///|
 test "a single reaped owner restarts independently while manager shutdown suppresses retries" {
-  let manager : Service = Running(20, 0L, INITIAL_DELAY_MS)
-  let owner : Service = Running(21, 0L, INITIAL_DELAY_MS)
+  let manager : Child = Running(20, 0L, 2000L)
+  let owner : Child = Running(21, 0L, 2000L)
   let waiting = owner.reaped(21, 100L)
   assert_eq(manager.reaped(21, 100L).pid(), 20)
   assert_eq(manager.next_timeout(waiting, true, 1100L), 1000)
@@ -76,7 +76,7 @@ test "a single reaped owner restarts independently while manager shutdown suppre
 
 ///|
 test "an unexpected child exit schedules one replacement" {
-  let running : Service = Running(42, 0L, INITIAL_DELAY_MS)
+  let running : Child = Running(42, 0L, 2000L)
   let waiting = running.reaped(42, 2200L)
   assert_eq(waiting.pid(), 0)
   assert_eq(waiting.timeout(2200L), 2000)
@@ -85,21 +85,18 @@ test "an unexpected child exit schedules one replacement" {
 
 ///|
 test "shutdown cancels pending retries and repeated requests do not extend the deadline" {
-  let running : Service = Running(44, 0L, INITIAL_DELAY_MS)
+  let running : Child = Running(44, 0L, 2000L)
   let stopping = running.request(Reboot, 10L).request(Poweroff, 30L)
   assert_eq(stopping.timeout(30L), 1980)
   assert_true(stopping.reaped(44, 50L) is Shutdown(Reboot))
-  let waiting : Service = Waiting(4000L, INITIAL_DELAY_MS)
+  let waiting : Child = Waiting(4000L, 2000L)
   assert_true(waiting.request(Poweroff, 100L) is Shutdown(Poweroff))
 }
 
 ///|
 test "shutdown waits for the remaining child and never restarts a retired PID" {
-  let owner = Service::Running(24, 0L, INITIAL_DELAY_MS).request(Poweroff, 20L)
-  let manager = Service::Running(25, 0L, INITIAL_DELAY_MS).request(
-    Poweroff,
-    10L,
-  )
+  let owner = Child::Running(24, 0L, 2000L).request(Poweroff, 20L)
+  let manager = Child::Running(25, 0L, 2000L).request(Poweroff, 10L)
   assert_eq(manager.next_timeout(owner, true, 100L), 1910)
   let early = manager.reaped(25, 120L)
   assert_eq(early.next_timeout(owner, true, 120L), 1900)

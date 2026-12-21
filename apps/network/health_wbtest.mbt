@@ -47,7 +47,12 @@ async test "wired checks overlap, retain order and suspend together during a tri
     )
     assert_true(first.all(status => status.at is Some(_)))
     assert_eq(checks.sample(Confirmed(1)), first)
-    assert_eq(checks.sample(Pending(2, saved=1, deadline=30, trial_id="one")), [])
+    assert_eq(
+      checks.sample(
+        @service.Trial::settled(1).begin(2, deadline=30, trial_id="one"),
+      ),
+      [],
+    )
     assert_eq(calls, 1)
     let resumed = checks.sample(Confirmed(2))
     assert_eq(resumed.map(s => s.condition), first.map(s => s.condition))

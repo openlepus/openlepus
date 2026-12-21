@@ -50,7 +50,7 @@ fn lab_switch(path : Bytes, name : StringView) -> Bool {
 }
 
 ///|
-fn command(line : StringView, pid : Int32, test_owner : Int32) -> Action? {
+fn command(line : StringView, pid : Int32, test_owner : Int32) -> ExitAction? {
   match line {
     "uplink-off"
     | "uplink-next"
@@ -170,7 +170,7 @@ priv enum Program {
 priv struct Boot {
   program : Program
   manager : Launch
-  serial : ((StringView, Int32, Int32) -> Action?)?
+  serial : ((StringView, Int32, Int32) -> ExitAction?)?
 }
 
 ///|
@@ -245,7 +245,7 @@ fn supervise(
     Peer(launch) => launch
     Router(_) | Demo => boot.manager
   }
-  let mut owner : Service = Waiting(0L, INITIAL_DELAY_MS)
+  let mut owner = Child::initial(0L)
   let trial = @env.get_env_var("OPENLEPUS_TRY") == Some("1")
   let mut trial_pending = trial
   let onboard = @env.get_env_var("OPENLEPUS_SLOT") is Some(_)
@@ -264,9 +264,9 @@ fn supervise(
   }
   let status : FixedArray[Int32] = [0]
   let input = FixedArray::make(4096, b'\x00')
-  let mut service : Service = Waiting(0L, INITIAL_DELAY_MS)
-  let mut rescue : Service = if serial_rescue {
-    Waiting(0L, INITIAL_DELAY_MS)
+  let mut service = Child::initial(0L)
+  let mut rescue : Child = if serial_rescue {
+    Child::initial(0L)
   } else {
     Shutdown(Retire)
   }
@@ -299,8 +299,7 @@ fn supervise(
     }
     // Reap before restarting. A stopped process is still the sole writer.
     if boot.program is Router(launch) &&
-      owner is Waiting(at, _) &&
-      now >= at &&
+      owner.due(now) &&
       !watch.draining &&
       service is (Running(_, _, _) | Waiting(_, _)) {
       owner = owner.start_due(launch, now, owner=true, start~)
@@ -388,8 +387,8 @@ fn supervise(
       }
     }
     let request = match n {
-      -2 => Some(Action::Reboot)
-      -15 => Some(Action::Poweroff)
+      -2 => Some(ExitAction::Reboot)
+      -15 => Some(ExitAction::Poweroff)
       n if n > 0 && boot.serial is Some(handle) =>
         handle(
           @utf8.decode_lossy(Bytes::from_array(input[:n])).trim(),

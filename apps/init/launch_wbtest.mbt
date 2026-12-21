@@ -39,7 +39,7 @@ async test "the same executable keeps a distinct argument and privilege policy f
     no_new_privs: true,
   }
   let second = { ..first, role: Some("21"), no_new_privs: false, }
-  let ready : Service = Waiting(0L, INITIAL_DELAY_MS)
+  let ready = Child::initial(0L)
   let owner = ready.start_due(first, 0L, owner=true)
   let original = owner.pid()
   guard original > 1 else { fail("owner did not start") }
@@ -118,11 +118,7 @@ async test "a suspended role stays owned until forced shutdown is reaped" {
     role: Some("20"),
     no_new_privs: true,
   }
-  let child = Service::Waiting(0L, INITIAL_DELAY_MS).start_due(
-    launch,
-    0L,
-    owner=true,
-  )
+  let child = Child::initial(0L).start_due(launch, 0L, owner=true)
   let pid = child.pid()
   guard pid > 1 else { fail("child did not start") }
   let mut reaped = false
