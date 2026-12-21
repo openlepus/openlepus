@@ -1,3 +1,4 @@
+import { observeDashboard } from "./observations.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, X509Certificate } from "node:crypto";
@@ -423,8 +424,8 @@ export async function connectLab(t, dir, router, observePage) {
 }
 
 async function initialHealth(page, services) {
-  const socket = await page.waitForEvent("websocket", { timeout: 15000 });
-  const { payload } = await socket.waitForEvent("framereceived", {
+  const feed = await page.waitForEvent("observation", { timeout: 15000 });
+  const { payload } = await feed.waitForFrame({
     timeout: 15000,
     predicate({payload}) {
       const health = JSON.parse(payload).data?.["network.status"]?.health;
@@ -502,8 +503,9 @@ export async function admin(t, port, {
   const browser = await chromium.launch({channel:"chrome",args:["--ignore-certificate-errors-spki-list="+pin]});
   t.after(() => browser.close());
   const page = await browser.newPage({locale, viewport, httpCredentials:{username,password,origin}});
+  await observeDashboard(page);
   observePage?.(page);
-  page.on("websocket", socket => socket.on("framereceived", ({payload}) => {
+  page.on("observation", feed => feed.on("frame", ({payload}) => {
     assert(!String(payload).includes('"password"'), "private field in subscription");
     if (card) assert(!String(payload).includes(password), "private login in subscription");
   }));
@@ -531,6 +533,7 @@ export async function secondAdmin(page, identity = adminIdentity) {
     locale: "en-GB", httpCredentials: { username:"admin", password, origin },
     viewport: { width:390, height:844 },
   });
+  await observeDashboard(other);
   await other.goto(origin);
   await other.locator('html[lang=en] #status[data-state=fresh]').waitFor();
   return other;
@@ -538,17 +541,17 @@ export async function secondAdmin(page, identity = adminIdentity) {
 
 export async function subscriptionOnReload(page, navigate = () => page.reload()) {
   // The old document can reconnect between the reload request and the
-  // navigation commit. Its socket might close before receiving a snapshot.
+  // navigation commit. Its feed might close before receiving a snapshot.
   let committed = false;
   const navigated = frame => {
     if (frame === page.mainFrame()) committed = true;
   };
   page.on("framenavigated", navigated);
-  const next = page.waitForEvent("websocket", {predicate: () => committed}).then(async socket => {
-    const {payload} = await socket.waitForEvent("framereceived", {
+  const next = page.waitForEvent("observation", {predicate: () => committed}).then(async feed => {
+    const {payload} = await feed.waitForFrame({
       predicate: ({payload}) => JSON.parse(payload).type === "snapshot",
     });
-    return {socket, data:JSON.parse(payload).data};
+    return {feed, data:JSON.parse(payload).data};
   });
   try {
     const [subscription] = await Promise.all([next, navigate()]);

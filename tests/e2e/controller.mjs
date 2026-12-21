@@ -36,7 +36,12 @@ export async function startWiredTrial(page, router, settings) {
 }
 
 export async function confirmWiredTrial(page, router) {
-  await page.locator("#confirm:enabled").click();
+  const [response] = await Promise.all([
+    page.waitForResponse(r => r.url().endsWith("/api/v1/confirm")),
+    page.locator("#confirm:enabled").click(),
+  ]);
+  assert.equal(response.status(), 202);
+  assert.equal(response.headers()["x-openlepus-code"], "saving");
   await router.expect(/^settings committed$/);
   await page.locator("#apply:enabled").waitFor({state:"attached"});
 }
@@ -309,12 +314,12 @@ function traceHealth(mark, net) {
 
 async function observeDns(mark, page, lan = "Ready", radio = "Ready") {
   mark("dns-reload");
-  const {socket, data} = await subscriptionOnReload(page);
+  const {feed, data} = await subscriptionOnReload(page);
   const after = BigInt(data["network.status"].evidence.sampled_at);
   mark("dns-snapshot", ...counters(data["network.status"].evidence.sampled_at));
   traceHealth(mark, data["network.status"]);
   let seen = 0, latest;
-  const {payload} = await socket.waitForEvent("framereceived", {
+  const {payload} = await feed.waitForFrame({
     timeout:45000,
     predicate({payload}) {
       const frame = JSON.parse(payload);
@@ -431,10 +436,10 @@ async function observeServices(t, mark) {
     const leaseWorker = servicesProfile === "combined" ? "dns" : "dhcp";
     if (role !== "lan" || service !== leaseWorker) return stop();
     // A reload after the repair would always return a fresh snapshot. Keep
-    // this socket open across the worker change, even for identical rows.
-    const {socket} = await subscriptionOnReload(page);
+    // this feed open across the worker change, even for identical rows.
+    const {feed} = await subscriptionOnReload(page);
     const [{payload}] = await Promise.all([
-      socket.waitForEvent("framereceived", {
+      feed.waitForFrame({
         timeout:45000,
         predicate:({payload}) => {
           const frame = JSON.parse(payload);

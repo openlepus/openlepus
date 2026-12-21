@@ -1107,3 +1107,69 @@ test("phone layout, live inspection, trials and independent drafts", async t => 
     });
   }
 });
+
+test("a trial opening its own editor waits for the history selection before confirmation", async t => {
+  const browser = await chromium.launch({channel:"chrome"});
+  t.after(() => browser.close());
+  for (const locale of ["en", "zh-CN"]) {
+    const {page, network, push} = await dashboard(t, browser, locale);
+    await page.evaluate(() => {
+      const original = window.fetch;
+      window.fetch = async (...args) => {
+        const response = await original(...args);
+        if (args[0] === "/api/v1/events")
+          await new Promise(resolve => window.releaseHistory = resolve);
+        return response;
+      };
+    });
+    network.trial_id = "00000000-0000-4000-8000-000000000007";
+    network.deadline = 130;
+    await push();
+    await page.waitForFunction(() => !!window.releaseHistory);
+    assert(await page.locator("#confirm").isDisabled());
+    assert.equal(await page.locator("#status").getAttribute("data-state"), "stale");
+    await page.evaluate(() => window.releaseHistory());
+    const posts = [];
+    await page.route("**/api/v1/confirm", route => {
+      posts.push(route.request().postDataJSON());
+      return route.fulfill({status:202, headers:{"X-OpenLepus-Code":"saving"}, body:"saving"});
+    });
+    const [reply] = await Promise.all([
+      page.waitForResponse(r => r.url().endsWith("/api/v1/confirm")),
+      page.locator("#confirm:enabled").click(),
+    ]);
+    assert.equal(reply.status(), 202);
+    assert.deepEqual(posts, [{trial_id:network.trial_id, deadline:network.deadline}]);
+  }
+});
+
+test("reselection cannot extend write permission before a new snapshot", {timeout:20000}, async t => {
+  const browser = await chromium.launch({channel:"chrome"});
+  t.after(() => browser.close());
+  const {page} = await dashboard(t, browser, "en");
+  await page.clock.install();
+  const apply = page.locator("#apply");
+  assert(await apply.isEnabled());
+  await page.evaluate(() => {
+    const original = window.fetch;
+    window.selections = [];
+    window.fetch = async (...args) => {
+      const response = await original(...args);
+      if (args[0] === "/api/v1/events")
+        await new Promise(resolve => window.selections.push(resolve));
+      return response;
+    };
+  });
+  for (let i = 1; i <= 6; i++) {
+    await page.locator("#resources summary").click();
+    await page.waitForFunction(n => window.selections.length === n, i);
+    assert(await apply.isDisabled());
+    await page.clock.fastForward(900);
+  }
+  await page.evaluate(() => window.selections.slice(0, -1).forEach(release => release()));
+  assert.equal(await page.locator("#status").getAttribute("data-state"), "stale");
+  assert(await apply.isDisabled());
+  await page.evaluate(() => window.selections.at(-1)());
+  await page.locator("#apply:enabled").waitFor({state:"attached"});
+  assert.equal(await page.locator("#status").getAttribute("data-state"), "fresh");
+});

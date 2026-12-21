@@ -75,10 +75,9 @@ export function slotTrace(mark) {
         if (response.url().endsWith("/api/v1/update")) mark("update-http", response.status());
         if (response.url().endsWith("/api/v1/restart")) mark("restart-http", response.status());
       });
-      page.on("websocket", socket => {
-        socket.on("close", () => mark("ws-closed"));
-        socket.on("socketerror", () => mark("ws-error"));
-        socket.on("framereceived", ({payload}) => {
+      page.on("observation", feed => {
+        feed.on("close", () => mark("feed-closed"));
+        feed.on("frame", ({payload}) => {
           const frame = JSON.parse(payload);
           const stage = frame.type === "progress" ? frame.stage : frame.data?.["system.maintenance"];
           const value = frame.type === "unavailable" ? "Unavailable" :

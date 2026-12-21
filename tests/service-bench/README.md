@@ -65,7 +65,7 @@ node tests/service-bench/run.mjs counted dashboard BDEDEBEBD 60 0 1 managed
 node tests/service-bench/clients.mjs transactions BDEDEBEBD 20
 ```
 
-Zero confirmations select an idle window alone, with no trial or rollback. Add `managed` to open the wired dashboard in Chrome using its own setup credentials. The driver requires a network reading before the first census, additional network frames during the run, one uninterrupted WebSocket and a fresh page at the end. It records a frame count without saving the page contents. An idle-only run samples memory at the two endpoints. Keep that maximum separate from peaks sampled during configuration changes.
+Zero confirmations select an idle window alone, with no trial or rollback. Add `managed` to open the wired dashboard in Chrome using its own setup credentials. The driver requires a network reading before the first census, additional network frames during the run, one uninterrupted HTTP/2 event stream and a fresh page at the end. It records a frame count without saving the page contents. An idle-only run samples memory at the two endpoints. Keep that maximum separate from peaks sampled during configuration changes.
 
 The per-minute CPU rows normalize the process ticks by the guest clock frequency and measured interval. Compare each DNS worker, its controller, the manager and the HTTPS worker separately. A voluntary switch on the main thread and a completed controller wait measure different events. For the delayed upstream checks, inspect both the local and warm `within500ms` counts in the [client results](#client-transactions-and-repair).
 

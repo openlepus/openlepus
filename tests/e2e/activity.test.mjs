@@ -9,7 +9,7 @@ import { admin, boot, firmware } from "./router-lab.mjs";
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const steps = (source, id) => source.entries.filter(e => e.operation === id).map(e => e.kind);
 
-// Observe exactly the socket used by this page, including later connections.
+// Observe exactly the subscription used by this page, including later connections.
 // Never open a second subscription or retain a stream of private snapshots.
 async function dashboard(t, port, locale) {
   const trace = {posts:[], watches:0, history:null, network:null, frames:0, largest:0, used:0, peak:0};
@@ -17,13 +17,13 @@ async function dashboard(t, port, locale) {
   const snapshot = new Promise(resolve => { ready = resolve; });
   trace.page = await admin(t, port, {locale, viewport:{width:390,height:844}, observePage(page) {
     page.on("request", req => {
-      if (req.method() === "POST") trace.posts.push(new URL(req.url()).pathname);
+      if (req.method() !== "POST") return;
+      if (req.url().endsWith("/api/v1/events")) {
+        if (req.postDataJSON().watch) trace.watches++;
+      } else trace.posts.push(new URL(req.url()).pathname);
     });
-    page.on("websocket", ws => {
-      ws.on("framesent", ({payload}) => {
-        if (JSON.parse(payload).type === "watch-history") trace.watches++;
-      });
-      ws.on("framereceived", ({payload}) => {
+    page.on("observation", feed => {
+      feed.on("frame", ({payload}) => {
         const frame = JSON.parse(payload);
         if (frame.data?.["network.status"]) trace.network = frame.data["network.status"];
         const ram = frame.data?.["system.memory"];
@@ -99,7 +99,14 @@ test("activity follows real settings, rollback and LAN repair across manager res
     await progress("试用已生效");
     return id;
   }
-  await page.locator("#resources summary").click();
+  // Adding memory starts a new selection. Its initial history can arrive
+  // on either side of the snapshot and precedes the idle interval below.
+  await Promise.all([
+    page.waitForEvent("observation").then(feed => feed.waitForFrame({
+      predicate: ({payload}) => JSON.parse(payload).type === "history",
+    })),
+    page.locator("#resources summary").click(),
+  ]);
   await page.locator("#total[data-bytes]").waitFor();
   await page.locator("#wired-toggle").click();
   await en.page.locator("#wifi-toggle").click();

@@ -53,39 +53,76 @@ export async function dashboard(t, browser, language, {
   };
   const topics = new Set();
   const watches = [];
-  let journal;
-  const history = (data, watch = watches.at(-1)) => journal.send(JSON.stringify({
-    type:"history", watch, data,
-  }));
-  const progress = (stage, watch = watches.at(-1)) => journal.send(JSON.stringify({
-    type:"progress", watch, stage,
-  }));
-  let send, interrupt, onMemoryRemoved, onRefresh;
+  let revision = 0, lastSelection, outage = false, rejection;
+  let onMemoryRemoved, onRefresh;
   const memoryRemoved = new Promise(resolve => { onMemoryRemoved = resolve; });
   const refresh = new Promise(resolve => { onRefresh = resolve; });
-  await page.routeWebSocket("**/api/v1/ws", socket => {
-    let revision = 0;
-    interrupt = () => socket.send('{"type":"unavailable"}');
-    send = (type, keys) => socket.send(JSON.stringify({
-      type, revision:String(++revision), data:Object.fromEntries([...keys].map(k => [k,data[k]])),
-    }));
-    socket.onMessage(message => {
-      const cmd = JSON.parse(message);
-      if (cmd.type === "refresh") return onRefresh();
-      if (cmd.type === "watch-history" || cmd.type === "unwatch-history") {
-        journal = socket;
-        watches.push(cmd.watch ?? null);
-        return;
-      }
-      for (const topic of cmd.topics) {
-        if (cmd.type === "subscribe") topics.add(topic);
-        else {
-          topics.delete(topic);
-          if (topic === "system.memory") onMemoryRemoved();
-        }
-      }
-      if (topics.size) send("snapshot",topics);
-    });
+  const values = (type, keys) => ({
+    type, revision:String(++revision), data:Object.fromEntries([...keys].map(k => [k,data[k]])),
+  });
+  const publish = frame => page.evaluate(value => window.emitEvent(value), frame);
+  const history = (data, watch = watches.at(-1)) => publish({type:"history", watch, data});
+  const progress = (stage, watch = watches.at(-1)) => publish({type:"progress", watch, stage});
+  const interrupt = () => {
+    outage = true;
+    return publish({type:"unavailable"});
+  };
+  const resume = () => {
+    outage = false;
+    return publish(values("snapshot", topics));
+  };
+  const closeHistory = async (status, code) => {
+    // Fail the next request at admission. Only a new request can carry
+    // an HTTP error after the current stream has started.
+    rejection = status ? {status, code} : undefined;
+    outage = false;
+    lastSelection = undefined;
+    await page.evaluate(() => window.emitEvent(null));
+  };
+  await page.exposeFunction("selectReadings", (selection, first) => {
+    const {topics:selected, watch} = selection;
+    if (topics.has("system.memory") && !selected.includes("system.memory")) onMemoryRemoved();
+    topics.clear();
+    for (const topic of selected) topics.add(topic);
+    if (watch || (!first && lastSelection?.watch)) watches.push(watch ?? null);
+    const refreshing = !first && JSON.stringify(lastSelection) === JSON.stringify(selection);
+    lastSelection = selection;
+    revision = 0;
+    if (rejection) {
+      const failure = rejection;
+      rejection = lastSelection = undefined;
+      return failure;
+    }
+    if (refreshing) {
+      onRefresh();
+      return {};
+    }
+    return {frame:outage ? {type:"unavailable"} : values("snapshot", topics)};
+  });
+  await page.addInitScript(() => {
+    const original = window.fetch;
+    let first = true;
+    window.fetch = async (input, options) => {
+      if (input !== "/api/v1/events") return original(input, options);
+      const {signal, body} = options;
+      const selected = window.selectReadings(JSON.parse(body), first);
+      first = false;
+      const {frame, status, code} = await selected;
+      signal.throwIfAborted();
+      if (status) return new Response(null, {status, headers:{"X-OpenLepus-Code":code}});
+      const stream = new ReadableStream({
+        start(controller) {
+          window.emitEvent = frame => {
+            if (signal.aborted) return;
+            if (!frame) return controller.close();
+            controller.enqueue(new TextEncoder().encode("data: " + JSON.stringify(frame) + "\n\n"));
+          };
+          signal.addEventListener("abort", () => controller.error(signal.reason), {once:true});
+          if (frame) window.emitEvent(frame);
+        },
+      });
+      return new Response(stream, {headers:{"Content-Type":"text/event-stream"}});
+    };
   });
   if (radioOnly) {
     // Mount just the generated summary before bridge.js starts the client.
@@ -105,7 +142,7 @@ export async function dashboard(t, browser, language, {
     ["network.status","system.hostname","system.maintenance","system.uptime"]);
   const push = (changes = {}) => {
     Object.assign(data, changes);
-    send("update", ["network.status", ...Object.keys(changes)]);
+    return publish(values("update", ["network.status", ...Object.keys(changes)]));
   };
   const tick = seconds => {
     network.traffic = {at_ms:String(1000 * seconds), interval_ms:"1000",
@@ -113,6 +150,5 @@ export async function dashboard(t, browser, language, {
     push({"system.uptime":String(seconds)});
   };
   return {page, network, topics, push, tick, watches, history, progress, memoryRemoved, interrupt, refresh,
-    closeHistory: (code, reason) => journal.close({code, reason}),
-    resume: () => send("snapshot", topics)};
+    closeHistory, resume};
 }

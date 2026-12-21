@@ -8,6 +8,7 @@ pub(all) enum Effect {
   Send(String)
   Close
   SetTimer(Int32, Int32)
+  Reselecting
   Changed(@model.Values?)
   History(@model.Journal?)
   Progress(@model.Maintenance)
@@ -98,7 +99,7 @@ fn Client::send(self : Client, cmd : @model.Command) -> Unit {
     if !self.topics.is_empty() {
       (self.emit)(Close)
       self.sample = None
-      (self.emit)(Changed(None))
+      (self.emit)(Reselecting)
       self.connect()
     }
     return

@@ -492,7 +492,7 @@ test "a new selection revokes control before accepting data or history" {
   client.chunk(1, frame)
   events.clear()
   client.watch_history(true)
-  guard events is [Close, Changed(None), SetTimer(_, 5000), Observe(2, body)] else {
+  guard events is [Close, Reselecting, SetTimer(_, 5000), Observe(2, body)] else {
     fail("expected resubscription")
   }
   assert_eq(@model.Selection::decode(body).watch, Some(1UL))

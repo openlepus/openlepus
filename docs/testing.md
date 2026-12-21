@@ -460,7 +460,7 @@ The quick run executes the [guest checks](../tests/e2e/guest.test.mjs) and [rout
 
 [GitHub Actions](development.md#local-feedback-and-github-actions) runs the quick suite on ordinary code pull requests and the full suite on code pushes to `main`. The guest step names the selected mode. A pull request that changes the pinned QEMU package uses comparison mode instead.
 
-The suites cover 256 and 512 MiB guests, live subscriptions, service and guest restarts, DHCP, DNS, forwarding, management isolation, configuration trials, persistence and operation during an upstream outage. Chrome checks all five [service observations](control-plane.md#what-a-controller-can-repair) in WebSocket frames. During a wired trial, the two radio observations remain available while wired checks pause.
+The suites cover 256 and 512 MiB guests, live subscriptions, service and guest restarts, DHCP, DNS, forwarding, management isolation, configuration trials, persistence and operation during an upstream outage. Chrome checks all five [service observations](control-plane.md#what-a-controller-can-repair) in SSE messages. During a wired trial, the two radio observations remain available while wired checks pause.
 
 The routing suite injects write, rename, directory sync and restoration failures on a disposable settings disk. It checks both dashboard languages, observes the controller through a persistent fault, rejects competing changes and reboots with an unresolved replacement. It compares the [recovered records](control-plane.md#interrupted-saves) with the confirmed wired and wireless settings. These faults exercise the software recovery protocol. Physical power loss requires separate board tests.
 

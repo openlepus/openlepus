@@ -60,16 +60,16 @@ test("a complete upload keeps the device and browser milestones in the failure t
   const failure = new Error("timeout");
   await assert.rejects(traceSteps({signal:t.signal, diagnostic:s => logs.push(s)}, "firmware", mark => {
     const trace = slotTrace(mark);
-    const page = new EventEmitter(), socket = new EventEmitter();
+    const page = new EventEmitter(), feed = new EventEmitter();
     trace.observePage(page);
-    page.emit("websocket", socket);
+    page.emit("observation", feed);
     const update = {url:() => "https://private.invalid/api/v1/update", status:() => 202};
     page.emit("request", update);
     trace.onLine("private");
     trace.onLine("update: first block durable");
     for (let percent = 0; percent <= 100; percent += 5) {
       const payload = JSON.stringify({type:"progress", stage:["Writing",{percent}]});
-      socket.emit("framereceived", {payload});
+      feed.emit("frame", {payload});
     }
     page.emit("response", update);
     trace.onLine("OpenLepus EFI: start slot A trial=1");

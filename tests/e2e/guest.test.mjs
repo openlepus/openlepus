@@ -1,3 +1,4 @@
+import { observeDashboard } from "./observations.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { EventEmitter, once } from "node:events";
@@ -92,15 +93,15 @@ async function exercise(t, browser, port, ram) {
   const frames = new EventEmitter();
   let snapshot;
   page.on("framenavigated", frame => { if (frame === page.mainFrame()) navigations++; });
-  page.on("websocket", ws => {
-    if (ws.url() !== url.replace("http:", "ws:") + "api/v1/ws") return;
-    ws.on("framereceived", ({ payload }) => {
+  await observeDashboard(page);
+  page.on("observation", feed => {
+    feed.on("frame", ({payload}) => {
       const frame = JSON.parse(payload);
       if (frame.type === "snapshot") {
         snapshot = frame.data;
         frames.emit("snapshot");
       }
-      if (frame.type === "update" && frame.data["system.uptime"]) updates++;
+      if (["snapshot", "update"].includes(frame.type) && frame.data["system.uptime"]) updates++;
     });
   });
 
@@ -140,9 +141,9 @@ async function exercise(t, browser, port, ram) {
     const previous = await page.locator("#uptime").getAttribute("data-seconds");
     await page.waitForFunction(value =>
       Number(document.querySelector("#uptime").dataset.seconds) > Number(value), previous);
-    assert(updates > before, "Expected a pushed uptime update");
+    assert(updates > before, "Expected a new uptime observation");
     assert.equal(navigations, 1, "Recovery must not reload the page");
-    t.diagnostic(`Guest PID ${pid}, MemTotal ${kb} KiB, browser matched HTTP and WebSocket`);
+    t.diagnostic(`Guest PID ${pid}, MemTotal ${kb} KiB, browser matched HTTP and SSE`);
     return pid;
   }
 

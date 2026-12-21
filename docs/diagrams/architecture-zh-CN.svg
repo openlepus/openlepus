@@ -63,7 +63,7 @@
   <path class="rule" d="M265 14V60M484 14V60"/>
   <g class="center">
     <text class="label" x="374" y="32">管理页</text>
-    <text x="374" y="55">HTTPS · WebSocket</text>
+    <text x="374" y="55">HTTPS · SSE</text>
     <text class="label" x="677" y="32">救援页</text>
     <text x="677" y="55">HTTP · 服务器发送事件（SSE）</text>
   </g>

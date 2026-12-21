@@ -155,7 +155,7 @@ const browser = {
     if (ms > 0) timers.set(name, setTimeout(callback, ms, token));
   },
   events() {
-    return location.hash === "#events";
+    return location.hash !== "#socket";
   },
   async observe(path, id, body, chunk, ended) {
     const controller = new AbortController();

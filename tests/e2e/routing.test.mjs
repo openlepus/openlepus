@@ -354,7 +354,7 @@ test("wired device serves both dashboards before its WAN connects", async t => {
   await page.locator("#confirm").click();
   await router.expect(/^settings committed$/);
   await en.locator("#apply:enabled").waitFor({state:"attached"});
-  const {data, socket} = await subscriptionOnReload(en);
+  const {data, feed} = await subscriptionOnReload(en);
   const saved = data["network.status"];
   assert.equal(saved.setup_lan, undefined);
   assert(await en.locator("#setup").isHidden());
@@ -365,7 +365,7 @@ test("wired device serves both dashboards before its WAN connects", async t => {
   assert.equal(saved.deadline, 0);
   assert.equal(saved.evidence.radio.state, "Absent");
   // Observe a new inventory sample even if the save took less than one poll.
-  await socket.waitForEvent("framereceived", {
+  await feed.waitForFrame({
     timeout:10000,
     predicate({payload}) {
       const status = JSON.parse(payload).data?.["network.status"];
@@ -453,9 +453,9 @@ async function originOutage(t, page, en, upstream, client) {
   await client.expect(/^probe failed$/);
   // Require another ping started after the failed HTTP request. A cached
   // result from before the outage cannot satisfy this check.
-  const {socket, data} = await subscriptionOnReload(en);
+  const {feed, data} = await subscriptionOnReload(en);
   const start = BigInt(data["network.status"].evidence.sampled_at);
-  const {payload} = await socket.waitForEvent("framereceived", {
+  const {payload} = await feed.waitForFrame({
     timeout:15000,
     predicate({payload}) {
       const ping = JSON.parse(payload).data?.["network.status"]?.evidence.gateway_ping;
@@ -499,13 +499,13 @@ async function originOutage(t, page, en, upstream, client) {
 // Idle, slow association and blocked persistence must all preserve controller
 // progress beyond the stale threshold, measured on the device clock.
 async function sustainedControl(t, page, apply) {
-  const {socket, data} = await subscriptionOnReload(page);
+  const {feed, data} = await subscriptionOnReload(page);
   const before = data["network.status"];
   assert.equal(before.controller, "Current");
   const syncing = before.storage?.wired === "sync_pending";
   let start, now = Number(data["system.uptime"]);
   let network = before;
-  const observed = socket.waitForEvent("framereceived", {
+  const observed = feed.waitForFrame({
     timeout:25000,
     predicate({payload}) {
       const frame = JSON.parse(payload);
@@ -737,7 +737,7 @@ async function settings(t, page, router, client, en) {
   await page.locator("#wired-review").waitFor();
   await rejectedChange(page, "confirm", trial.deadline, "zh-CN");
   const writes = [];
-  const record = request => { if (request.method() === "POST") writes.push(request.url()); };
+  const record = request => { if (request.method() === "POST" && !request.url().endsWith("/api/v1/events")) writes.push(request.url()); };
   for (const view of [page, en]) view.on("request", record);
   const lost = page.locator("#status[data-state=stale]").waitFor();
   router.send("restart");

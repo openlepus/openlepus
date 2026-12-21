@@ -6,6 +6,7 @@ import test from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { buildPath } from "./artifacts.mjs";
+import { observeDashboard } from "./observations.mjs";
 
 const executable = buildPath("llvm/debug/build/openlepus/manager/manager.exe");
 
@@ -135,7 +136,7 @@ test("Linux dashboard subscribes, survives outages and reloads offline", { timeo
       },
     } });
   });
-  await page.goto(url);
+  await page.goto(url + "#socket");
   await state("unavailable");
   assert.match(await page.locator("#feedback").textContent(), /不可用/);
   assert(!(await readings()).total, "Unavailable readings must not become zero");
@@ -353,7 +354,7 @@ test("language selection survives reload and reconnection without affecting anot
   for (const page of [en, zh]) {
     page.setDefaultTimeout(10000);
     page.on("request", req => {
-      if (!req.url().startsWith(url) || req.method() !== "GET") writes.push(req.url());
+      if (!req.url().startsWith(url) || (req.method() !== "GET" && req.url() !== url + "api/v1/events")) writes.push(req.url());
     });
     await page.goto(url);
   }
@@ -413,6 +414,7 @@ test("HTTP/1.1 observation batches yield connections and recover across eight sa
     let upgrades = 0;
     const tabs = await Promise.all(Array.from({length:8}, async () => {
       const page = await context.newPage();
+      await observeDashboard(page);
       page.on("websocket", () => upgrades++);
       page.on("response", response => {
         if (response.url() === url + "api/v1/events" && response.ok()) {
@@ -420,10 +422,15 @@ test("HTTP/1.1 observation batches yield connections and recover across eight sa
           counts.set(page, (counts.get(page) || 0) + 1);
         }
       });
-      await page.goto(url + "#events");
+      await page.goto(url);
       await fresh(page);
       return page;
     }));
+    const next = await tabs[0].waitForEvent("observation", {timeout:5000});
+    const {payload} = await next.waitForFrame({
+      predicate: ({payload}) => JSON.parse(payload).type === "snapshot", timeout:5000,
+    });
+    assert.equal(JSON.parse(payload).revision, "1");
     const first = new Map(counts);
     assert.equal(await tabs[0].evaluate(async () =>
       (await fetch("/api/v1/system", {signal:AbortSignal.timeout(4000)})).status), 200);

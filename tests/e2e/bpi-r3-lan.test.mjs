@@ -53,8 +53,8 @@ async function online(t, dir, lan, peer, address, phase) {
 
 // Only live frames on this connection can satisfy an in-flight setting
 // change. A new snapshot after a disconnect cannot stand in for a push.
-async function pushed(socket, matches) {
-  const {payload} = await socket.waitForEvent("framereceived", {
+async function pushed(feed, matches) {
+  const {payload} = await feed.waitForFrame({
     timeout:30000,
     predicate: ({payload}) => {
       const {type, data} = JSON.parse(payload);
@@ -105,7 +105,7 @@ test("BPI-R3 serves the LAN through WAN loss, reconnection and a cold boot", {ti
     const port = await loopbackPort();
     const router = await bootR3(t, dir, {port});
     const page = await admin(t, port, {identity:r3Identity, card, services:wiredServices, router, locale});
-    const {socket, data} = await subscriptionOnReload(page);
+    const {feed, data} = await subscriptionOnReload(page);
     const network = data["network.status"];
     assert.equal(network.controller, "Current");
     assert.equal(network.deadline, 0);
@@ -127,17 +127,23 @@ test("BPI-R3 serves the LAN through WAN loss, reconnection and a cold boot", {ti
     for (const value of [lease.name, lease.address, lease.mac]) {
       await page.locator("#leases").filter({hasText:value}).waitFor();
     }
-    await page.locator("#wired-toggle").click();
+    // Opening the history view replaces the selection before the trial.
+    // Capture that stream so only the later HTTPS restart counts as recovery.
+    const [editor] = await Promise.all([
+      page.waitForEvent("observation"), page.locator("#wired-toggle").click(),
+    ]);
+    await page.locator("#apply:enabled").waitFor();
+    assert(feed.closed && !editor.closed);
     assert.equal(await page.locator("#set-last").inputValue(), expected.last);
-    return {page, socket};
+    return {page, feed:editor};
   }
 
   await t.test("offline HTTPS shows the lease, reconnects for trial and pushes confirmation", async t => {
-    const {page, socket} = await dashboard(t, "zh-CN", initialWired);
+    const {page, feed} = await dashboard(t, "zh-CN", initialWired);
     // Activation restarts the HTTPS proxy. The existing document must
     // reconnect on its own and get a fresh snapshot before confirmation.
     let subscription, trial;
-    page.on("websocket", next => next.on("framereceived", ({payload}) => {
+    page.on("observation", next => next.on("frame", ({payload}) => {
       const {type, data} = JSON.parse(payload);
       if (type === "snapshot") subscription = next;
       const net = data?.["network.status"];
@@ -146,7 +152,7 @@ test("BPI-R3 serves the LAN through WAN loss, reconnection and a cold boot", {ti
     await page.locator("#set-last").fill(saved.last);
     await page.locator("#apply:enabled").click();
     await page.locator("#confirm:enabled").waitFor();
-    assert(socket.isClosed() && subscription && !subscription.isClosed());
+    assert(feed.closed && subscription && !subscription.closed);
     assert(trial?.trial_id);
     assert.deepEqual(trial.settings, saved);
     const [committed] = await Promise.all([
