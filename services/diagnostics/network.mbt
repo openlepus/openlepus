@@ -11,33 +11,31 @@ fn safe(value : String?) -> String {
 
 ///|
 async fn network(kind : String) -> Unit {
-  let query = match kind {
-    "link" => @route.Links
-    "addr" => @route.Addresses
-    "route" => @route.Routes
-    "neigh" => @route.Neighbors
+  let query : @model.NetworkTable = match kind {
+    "link" => Links
+    "addr" => Addresses
+    "route" => Routes
+    "neigh" => Neighbors
     _ => fail("invalid network view")
   }
-  let events = @netlink.dump(query, 1U)
-  for event in events {
-    match event {
-      @route.LinkChanged(link, deleted=false) =>
+  for row in @netlink.observe_table(query).rows {
+    match row {
+      Link(index~, name~, mtu~, flags~, mac~) =>
         println(
-          "index=\{link.index} name=\{safe(link.name)} mtu=\{link.mtu.map(n => n.to_string()).unwrap_or("-")} flags=\{link.flags} mac=\{safe(link.address)}",
+          "index=\{index} name=\{safe(name)} mtu=\{mtu.map(n => n.to_string()).unwrap_or("-")} flags=\{flags} mac=\{safe(mac)}",
         )
-      @route.AddressChanged(addr, deleted=false) =>
+      Address(index~, family~, address~, prefix~, scope~) =>
         println(
-          "index=\{addr.index} family=\{addr.family} address=\{safe(if addr.local_address is Some(_) { addr.local_address } else { addr.address })}/\{addr.prefix_length} scope=\{addr.scope}",
+          "index=\{index} family=\{family} address=\{safe(address)}/\{prefix} scope=\{scope}",
         )
-      @route.RouteChanged(route, deleted=false) =>
+      Route(family~, destination~, prefix~, gateway~, output~, table~, kind~) =>
         println(
-          "family=\{route.family} destination=\{safe(route.destination)}/\{route.destination_prefix} gateway=\{safe(route.gateway)} interface=\{route.output_interface.map(n => n.to_string()).unwrap_or("-")} table=\{route.table} type=\{route.route_type}",
+          "family=\{family} destination=\{safe(destination)}/\{prefix} gateway=\{safe(gateway)} interface=\{output.map(n => n.to_string()).unwrap_or("-")} table=\{table} type=\{kind}",
         )
-      @route.NeighborChanged(neighbor, deleted=false) =>
+      Neighbor(family~, address~, index~, mac~, state~) =>
         println(
-          "family=\{neighbor.family} address=\{safe(neighbor.destination)} interface=\{neighbor.index} mac=\{safe(neighbor.lladdr)} state=\{neighbor.state}",
+          "family=\{family} address=\{safe(address)} interface=\{index} mac=\{safe(mac)} state=\{state}",
         )
-      _ => fail("unexpected network observation")
     }
   }
 }

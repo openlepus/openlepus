@@ -44,7 +44,7 @@ async fn run_router(
   sample : async () -> @model.SystemStatus,
 ) -> Unit {
   let hub = new_hub(sample)
-  let process_busy = Ref(false)
+  let diagnostic_busy = Ref(false)
   if @router.restarting() {
     hub.publish_maintenance(Restarting)
   }
@@ -63,13 +63,30 @@ async fn run_router(
         @channel.check(stream, call.address)
         let lang : @ui.Locale = if call.english { En } else { ZhCN }
         let result = match call.kind {
+          Read if @model.NetworkTable::from_target(call.target) is Some(table) =>
+            match
+              diagnostic_snapshot(diagnostic_busy, () => {
+                @netlink.observe_table(table).encode()
+              }) {
+              Some(body) => asset("application/json", @utf8.encode(body))
+              None => message(lang, 503, Unavailable)
+            }
           Read if call.target == @model.FILESYSTEMS_PATH =>
             asset(
               "application/json",
               @utf8.encode(@json.to_json(@filesystems.snapshot()).stringify()),
             )
+          Read if call.target == @model.LISTENERS_PATH =>
+            match
+              diagnostic_snapshot(diagnostic_busy, () => {
+                @listeners.listening_sockets().encode()
+              }) {
+              Some(body) => asset("application/json", @utf8.encode(body))
+              None => message(lang, 503, Unavailable)
+            }
           Read if call.target == @model.PROCESSES_PATH =>
-            match process_snapshot(process_busy, @processes.collect_processes) {
+            match
+              process_snapshot(diagnostic_busy, @processes.collect_processes) {
               Some(body) => asset("application/json", @utf8.encode(body))
               None => message(lang, 503, Unavailable)
             }
@@ -84,6 +101,11 @@ async fn run_router(
               message(lang, 409, Busy),
               unavailable=message(lang, 503, DiskUnavailable),
               () => media_sample(lang, @media_probe.installed),
+            )
+          Read if @model.ProcSource::from_target(call.target) is Some(source) =>
+            asset(
+              "application/json",
+              @utf8.encode(@json.to_json(@procfiles.sample(source)).stringify()),
             )
           Read => page(assets, sample, call.target, lang)
           Observe | Poll =>

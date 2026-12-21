@@ -164,7 +164,10 @@ let diagnostics_open : @signals.Signal[Bool] = @signals.signal(false)
 ///|
 fn bind_diagnostics() -> Unit {
   bind_processes()
+  bind_listeners()
+  bind_network_tables()
   bind_space()
+  bind_proc_files()
   let checks = @ui.diagnostics()
   on_toggle(@ui.Element::Diagnostics.id(), open => {
     diagnostics_open.set(open)

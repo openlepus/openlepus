@@ -879,6 +879,70 @@ test("diagnosis and restart require fresh evidence from the device", async t => 
   });
 });
 
+test("kernel network tables use one bounded snapshot and clear stale rows", async t => {
+  const browser = await chromium.launch({channel:"chrome"});
+  t.after(() => browser.close());
+  for (const lang of ["zh-CN","en"]) await t.test(lang, async t => {
+    const {page} = await dashboard(t, browser, lang);
+    const en = lang === "en";
+    await page.setViewportSize({width:320,height:844});
+    const rows = page.locator("#table-rows");
+    const status = page.locator("#table-status");
+    const next = page.locator("#table-next");
+    const previous = page.locator("#table-previous");
+    let requests = 0;
+    const results = {
+      links:{table:"Links", rows:Array.from({length:33}, (_,i) =>
+        ["Link",{index:i+1,name:i ? "eth"+i : "<b>lo</b>",flags:1}])},
+      addresses:{table:"Addresses", rows:[["Address",{index:2,family:10,address:"2001:db8::1",prefix:64,scope:0}]]},
+      routes:{table:"Routes",rows:[["Route",{family:2,prefix:0,gateway:"192.0.2.1",table:88,kind:1}]]},
+      neighbors:{table:"Neighbors",rows:[]},
+    };
+    await page.route("**/api/v1/network/*", route => {
+      requests++;
+      const json = results[new URL(route.request().url()).pathname.split("/").at(-1)];
+      return route.fulfill(json ? {json} : {status:503,body:""});
+    });
+    await page.locator("#diagnostics summary").click();
+    assert.equal(requests, 0);
+    const links = page.locator("#table-links");
+    assert.equal(await links.innerText(), en ? "Interfaces" : "网络接口");
+    assert((await links.boundingBox()).height >= 44);
+    await links.click();
+    await status.filter({hasText:"1–32 / 33"}).waitFor();
+    assert.equal(await rows.locator("tbody tr").count(), 32);
+    assert.equal(await rows.locator("b").count(), 0);
+    assert.equal(await rows.locator("tbody tr").first().locator("td").nth(1).textContent(), "<b>lo</b>");
+    await next.click();
+    await rows.filter({hasText:"eth32"}).waitFor();
+    assert.equal(await rows.locator("tbody tr").count(),1);
+    assert(await next.isDisabled());
+    await previous.click();
+    assert.equal(requests, 1);
+    await page.locator("#table-addresses").click();
+    await rows.filter({hasText:"2001:db8::1/64"}).waitFor();
+    assert(!await next.isVisible());
+    await page.locator("#table-routes").click();
+    await rows.filter({hasText:"192.0.2.1"}).waitFor();
+    assert.equal(await rows.locator("td").first().textContent(), "88");
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert(await rows.evaluate(el => el.scrollWidth > el.clientWidth &&
+      [...el.querySelectorAll("td,th")].every(cell => getComputedStyle(cell).whiteSpace === "nowrap")));
+    await page.locator("#table-neighbors").click();
+    await status.filter({hasText:en ? "No entries" : "没有条目"}).waitFor();
+    for (const bad of [null, results.routes, {table:"Links",rows:results.routes.rows}]) {
+      await links.click();
+      await rows.filter({hasText:"eth1"}).waitFor();
+      const good = results.links;
+      results.links = bad;
+      await links.click();
+      await status.filter({hasText:en ? "Reading unavailable" : "暂时无法读取"}).waitFor();
+      assert.equal(await rows.textContent(), "");
+      results.links = good;
+    }
+  });
+});
+
 test("a live connection can carry stale controller readings", async t => {
   const browser = await chromium.launch({channel:"chrome"});
   t.after(() => browser.close());
@@ -1346,6 +1410,40 @@ test("reselection cannot extend write permission before a new snapshot", {timeou
   assert.equal(await page.locator("#status").getAttribute("data-state"), "fresh");
 });
 
+test("listening ports distinguish IPv4-only, empty and unavailable snapshots", async t => {
+  const browser = await chromium.launch({channel:"chrome"});
+  t.after(() => browser.close());
+  for (const lang of ["zh-CN","en"]) await t.test(lang, async t => {
+    const {page} = await dashboard(t, browser, lang);
+    const en = lang === "en";
+    const rows = page.locator("#listener-rows");
+    const status = page.locator("#listener-status");
+    const refresh = page.locator("#listener-refresh");
+    const tcp = {protocol:"tcp",address:"0.0.0.0",port:443};
+    const udp = {protocol:"udp6",address:"2001:db8:abcd:abcd:abcd:abcd:abcd:abcd",port:53};
+    let result = {json:{ipv6_available:true,sockets:[tcp,...Array(64).fill(udp)]}};
+    await page.route("**/api/v1/listeners", route => route.fulfill(result));
+    await page.setViewportSize({width:320,height:844});
+    await page.locator("#diagnostics summary").click();
+    assert((await refresh.boundingBox()).height >= 44);
+    await refresh.click();
+    await rows.filter({hasText:"TCP\t0.0.0.0:443"}).waitFor();
+    assert((await rows.textContent()).includes("UDP6\t["+udp.address+"]:53"));
+    assert(await rows.evaluate(el => el.scrollHeight > el.clientHeight &&
+      document.documentElement.scrollWidth <= innerWidth));
+    for (const failed of [{status:503,body:""}, {json:{ipv6_available:false,sockets:[udp]}}]) {
+      result = failed;
+      await refresh.click();
+      await status.filter({hasText:en ? "Listening ports unavailable" : "监听端口信息暂不可用"}).waitFor();
+      assert.equal(await rows.textContent(), "");
+    }
+    result = {json:{ipv6_available:false,sockets:[]}};
+    await refresh.click();
+    await status.filter({hasText:en ? "IPv4 only" : "仅显示 IPv4"}).waitFor();
+    await rows.filter({hasText:en ? "No listening ports" : "没有监听端口"}).waitFor();
+  });
+});
+
 test("on-demand process snapshots distinguish missing, empty and failed readings", async t => {
   const browser = await chromium.launch({channel:"chrome"});
   t.after(() => browser.close());
@@ -1459,6 +1557,64 @@ test("an explicit system disk sample never claims a blank disk or authorizes a w
       assert.match(await result.innerText(), text);
       assert.deepEqual(requests.slice(count), ["GET"]);
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+  });
+});
+
+test("kernel diagnostics show a bounded snapshot in both languages", async t => {
+  const browser = await chromium.launch({channel:"chrome"});
+  t.after(() => browser.close());
+  for (const lang of ["zh-CN","en"]) await t.test(lang, async t => {
+    const {page} = await dashboard(t, browser, lang);
+    const en = lang === "en";
+    const source = page.locator("#proc-source"), read = page.locator("#proc-read");
+    const status = page.locator("#proc-status"), output = page.locator("#proc-output");
+    const tail = page.locator("#proc-tail");
+    const lines = Array.from({length:50}, (_,i) => i + " <entry>" + "x".repeat(100));
+    const requests = [];
+    let result = {json:["Content",lines.join("\n") + "\n"]};
+    await page.route("**/api/v1/diagnostics/proc/*", route => {
+      requests.push(route.request().url().split("/").pop());
+      return route.fulfill(result);
+    });
+    await page.setViewportSize({width:320,height:844});
+    await page.locator("#diagnostics summary").click();
+    assert.equal(await source.locator("option").count(), 7);
+    await source.selectOption("memory");
+    await read.click();
+    await status.filter({hasText:"/proc/meminfo"}).waitFor({timeout:3000});
+    assert.equal(await output.textContent(), lines.join("\n") + "\n");
+    assert.equal(await output.locator("entry").count(), 0);
+    for (const width of [320,390,800,1280]) for (const colorScheme of ["dark","light"]) {
+      await page.setViewportSize({width,height:844});
+      await page.emulateMedia({colorScheme});
+      assert(await output.evaluate(el => el.scrollHeight > el.clientHeight &&
+        document.documentElement.scrollWidth <= innerWidth));
+      assert(await source.evaluate(el => el.offsetHeight >= 44));
+    }
+    await tail.check();
+    assert.equal(await output.textContent(), lines.slice(-20).join("\n"));
+    await tail.uncheck();
+    assert.equal(await output.textContent(), lines.join("\n") + "\n");
+    assert.deepEqual(requests, ["memory"]);
+    await source.selectOption("directory");
+    assert.equal(await output.textContent(), "");
+    result = {json:["Limited","stat\nuptime"]};
+    await read.click();
+    await status.filter({hasText:"256"}).waitFor({timeout:3000});
+    assert(await tail.isDisabled());
+    assert.equal(await output.textContent(), "stat\nuptime");
+    for (const [response, expected] of [
+      [{json:"Denied"}, en ? "Read access denied" : "设备拒绝读取"],
+      [{json:"Missing"}, en ? "Source not found" : "未找到该来源"],
+      [{json:"Oversized"}, "64 KiB"],
+      [{json:["Content",""]}, en ? "No entries" : "内容为空"],
+      [{status:503,body:""}, en ? "Reading unavailable" : "暂时无法读取"],
+    ]) {
+      result = response;
+      await read.click();
+      await status.filter({hasText:expected}).waitFor({timeout:3000});
+      assert.equal(await output.textContent(), "");
     }
   });
 });

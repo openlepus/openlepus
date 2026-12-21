@@ -35,15 +35,15 @@ test "filesystem diagnostics accept bounded absolute paths" {
 
 ///|
 async test "bounded procfs reads work despite zero reported file size" {
-  let text = proc_text("/proc/self/status")
+  let text = @processes.read_text("/proc/self/status")
   let root = @fs.tmpdir(prefix="diagnostic-bound")
   defer @fs.remove(root, recursive=true)
   let path = root + "/input"
   @fs.write_text(path, "1234")
-  assert_eq(proc_text(path, limit=4), "1234")
+  assert_eq(@processes.read_text(path, limit=4), "1234")
   assert_true(
     try {
-      proc_text(path, limit=3) |> ignore
+      @processes.read_text(path, limit=3) |> ignore
       false
     } catch {
       _ => true

@@ -15,6 +15,10 @@ pub const FILESYSTEMS_PATH : String = "/api/v1/filesystems"
 
 pub const JOURNAL_CAPACITY : Int32 = 32
 
+pub const LISTENERS_PATH : String = "/api/v1/listeners"
+
+pub const LISTENER_LIMIT : Int32 = 4096
+
 pub const MAX_RESERVATIONS : Int32 = 32
 
 pub const NETWORK_TRIAL_SECONDS : Int32 = 30
@@ -22,6 +26,8 @@ pub const NETWORK_TRIAL_SECONDS : Int32 = 30
 pub const PROCESSES_PATH : String = "/api/v1/processes"
 
 pub const PROCESS_LIMIT : Int32 = 4096
+
+pub const PROC_PREFIX : String = "/api/v1/diagnostics/proc/"
 
 pub const RESET_CONFIRMATION : String = "RESET"
 
@@ -36,6 +42,8 @@ pub fn decode_frame(String) -> Frame raise StatusError
 pub fn ipv4_bytes(String) -> Bytes?
 
 pub fn journal_id_valid(String) -> Bool
+
+pub fn last_lines(String, Int32) -> String
 
 pub fn mac_address(StringView) -> String?
 
@@ -314,6 +322,13 @@ pub(all) enum LeaseStorage {
 }
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct ListeningSocket {
+  protocol : String
+  address : String
+  port : Int32
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) enum Maintenance {
   Idle
   Receiving
@@ -346,6 +361,14 @@ pub fn NetworkEvidence::radio_state(Self, ControllerState?, TrialAction?, UInt64
 pub(all) enum NetworkKind {
   Wired
   Wireless
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum NetworkRow {
+  Link(index~ : Int32, name~ : String?, mtu~ : UInt32?, flags~ : UInt32, mac~ : String?)
+  Address(index~ : UInt32, family~ : Int32, address~ : String?, prefix~ : Int32, scope~ : Int32)
+  Route(family~ : Int32, destination~ : String?, prefix~ : Int32, gateway~ : String?, output~ : UInt32?, table~ : UInt32, kind~ : Int32)
+  Neighbor(family~ : Int32, address~ : String?, index~ : Int32, mac~ : String?, state~ : Int32)
 }
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
@@ -386,6 +409,25 @@ pub(all) enum NetworkService {
 }
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum NetworkTable {
+  Links
+  Addresses
+  Routes
+  Neighbors
+}
+pub fn NetworkTable::all() -> Array[Self]
+pub fn NetworkTable::from_target(String) -> Self?
+pub fn NetworkTable::path(Self) -> String
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct NetworkTableSnapshot {
+  table : NetworkTable
+  rows : Array[NetworkRow]
+}
+pub fn NetworkTableSnapshot::decode(NetworkTable, String) -> Self raise
+pub fn NetworkTableSnapshot::encode(Self) -> String raise
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct PoolOccupancy {
   offered : Int32
   bound : Int32
@@ -402,6 +444,33 @@ pub(all) struct PortStatus {
   tx : String
 }
 pub fn PortStatus::counters(Self, ifindex~ : Int32, at_ms~ : UInt64) -> WanCounters?
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum ProcReading {
+  Content(String)
+  Limited(String)
+  Missing
+  Denied
+  Oversized
+  Unavailable
+}
+pub fn ProcReading::decode(String) -> Self raise
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ProcSource {
+  Directory
+  Uptime
+  Memory
+  Statistics
+  Filesystems
+  Interfaces
+  Routes
+}
+pub fn ProcSource::all() -> Array[Self]
+pub fn ProcSource::file(String) -> Self?
+pub fn ProcSource::from_target(String) -> Self?
+pub fn ProcSource::key(Self) -> String
+pub fn ProcSource::path(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ProcessObservation {
@@ -533,6 +602,14 @@ pub(all) enum Severity {
   Warning
   Error
 }
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct SocketSnapshot {
+  sockets : Array[ListeningSocket]
+  ipv6_available : Bool
+}
+pub fn SocketSnapshot::decode(String) -> Self raise
+pub fn SocketSnapshot::encode(Self) -> String raise
 
 #derive(Eq, @debug.Debug)
 pub(all) enum StorageState {

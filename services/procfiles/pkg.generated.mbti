@@ -1,0 +1,17 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/services/procfiles"
+
+import {
+  "openlepus/model",
+}
+
+// Values
+pub fn sample(@model.ProcSource) -> @model.ProcReading
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

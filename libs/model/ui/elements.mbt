@@ -39,10 +39,23 @@ pub(all) enum Element {
   TrafficSpan
   Resources
   Diagnostics
+  TablePrevious
+  TableNext
+  TableButton(@model.NetworkTable)
+  TableStatus
+  TableRows
   DiagnosticAlert
   DiagnosticResult(Diagnostic)
   DiagnosticAge(Diagnostic)
+  ProcSource
+  ProcRead
+  ProcTail
+  ProcStatus
+  ProcOutput
   DiagnosticAdvice
+  ListenerRefresh
+  ListenerStatus
+  ListenerRows
   SpaceRefresh
   SpaceRows
   ProcessRefresh
@@ -208,10 +221,29 @@ pub fn Element::id(self : Element) -> String {
     TrafficSpan => "traffic-span"
     Resources => "resources"
     Diagnostics => "diagnostics"
+    TablePrevious => "table-previous"
+    TableNext => "table-next"
+    TableButton(table) =>
+      match table {
+        Links => "table-links"
+        Addresses => "table-addresses"
+        Routes => "table-routes"
+        Neighbors => "table-neighbors"
+      }
+    TableStatus => "table-status"
+    TableRows => "table-rows"
     DiagnosticAlert => "diagnostic-alert"
     DiagnosticResult(check) => "check-" + check.label().code()
     DiagnosticAge(check) => "age-" + check.label().code()
+    ProcSource => "proc-source"
+    ProcRead => "proc-read"
+    ProcTail => "proc-tail"
+    ProcStatus => "proc-status"
+    ProcOutput => "proc-output"
     DiagnosticAdvice => "diagnostic-advice"
+    ListenerRefresh => "listener-refresh"
+    ListenerStatus => "listener-status"
+    ListenerRows => "listener-rows"
     SpaceRefresh => "space-refresh"
     SpaceRows => "space-rows"
     ProcessRefresh => "process-refresh"
