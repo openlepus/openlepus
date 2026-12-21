@@ -24,6 +24,8 @@ pub(all) struct DnsObservation {
   queries : UInt64
   cache_hits : UInt64
   local_hits : UInt64
+  /// Misses rejected at the upstream limit. None means no measurement.
+  capacity_rejections : UInt64?
   /// Successful upstream resolutions.
   forwarded : UInt64
   timeouts : UInt64

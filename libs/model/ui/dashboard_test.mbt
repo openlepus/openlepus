@@ -43,6 +43,7 @@ test "DNS panels have independent counter labels and local and upstream states" 
     DnsTitle(Wireless),
     DnsPeriod,
     DnsNoCounts,
+    DnsNotReported,
     DnsUnavailable,
     DnsLocalOnly,
     DnsNoResolver,

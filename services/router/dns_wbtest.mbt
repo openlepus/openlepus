@@ -13,6 +13,7 @@ test "DNS needs the active worker, a matching reload and two fresh reports" {
   assert_eq(live.at, 20UL)
   assert_eq(live.readiness, Ready)
   assert_eq(live.queries, 0UL)
+  assert_eq(live.capacity_rejections, Some(0UL))
   assert_eq(live.upstream, None)
   assert_eq(sample(report, check, None, 22UL), None)
   assert_eq(sample(report, check, Some(reused), 22UL), None)
@@ -43,6 +44,7 @@ test "local traffic cannot move the upstream clock across status publications" {
     f.begin(query, false, 1, 10499L) is Send(attempt) else {
     fail("missing upstream attempt")
   }
+  assert_true(f.begin(query, true, 2, 10500L) is Reply(_))
   ignore(f.timeout(attempt, 10999L))
   let read = fn(at : UInt64, now : UInt64) {
     let r : DnsReport = { owner, at, stats: f.stats(), }
@@ -57,8 +59,10 @@ test "local traffic cannot move the upstream clock across status publications" {
   assert_eq(aged.upstream, None)
   assert_eq(aged.upstream_at, None)
   assert_eq(aged.timeouts, 1UL)
+  assert_eq(aged.capacity_rejections, Some(1UL))
+  assert_eq(aged.servfail, 0UL)
   assert_eq(aged.local_hits, 1UL)
-  assert_eq(aged.queries, 2UL)
+  assert_eq(aged.queries, 3UL)
 }
 
 ///|

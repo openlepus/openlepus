@@ -135,8 +135,12 @@ pub fn Forwarder::begin(
   if self.cached(query, tcp, now) is Some(answer) {
     return Reply(answer)
   }
-  guard self.resolver is Some(resolver) &&
-    @rules.can_start(self.active.length(), self.inflight) else {
+  guard self.resolver is Some(resolver) else { return Reply(query.error(2)) }
+  guard @rules.can_start(self.active.length(), self.inflight) else {
+    self.totals = {
+      ..self.totals,
+      capacity_rejections: self.totals.capacity_rejections + 1UL,
+    }
     return Reply(query.error(2))
   }
   let out = query.packet.to_fixedarray()

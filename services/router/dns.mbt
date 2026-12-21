@@ -119,6 +119,7 @@ fn DnsReport::observation(
     queries: stats.queries,
     cache_hits: stats.cache_hits,
     local_hits: stats.local_hits,
+    capacity_rejections: Some(stats.capacity_rejections),
     forwarded: stats.forwarded,
     timeouts: stats.timeouts,
     servfail: stats.servfail,

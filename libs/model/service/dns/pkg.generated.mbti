@@ -127,6 +127,7 @@ pub struct Stats {
   queries : UInt64
   local_hits : UInt64
   cache_hits : UInt64
+  capacity_rejections : UInt64
   forwarded : UInt64
   timeouts : UInt64
   servfail : UInt64

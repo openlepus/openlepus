@@ -62,6 +62,7 @@ test "DNS observations expose only aggregate counters and independent check time
     "queries": "18446744073709551615",
     "cache_hits": "3",
     "local_hits": "4",
+    "capacity_rejections": "12",
     "forwarded": "5",
     "timeouts": "6",
     "servfail": "7",
@@ -73,6 +74,16 @@ test "DNS observations expose only aggregate counters and independent check time
   let observation : @model.DnsObservation = @json.from_json(public)
   assert_eq(@json.ToJson::to_json(observation), public)
   assert_eq(observation.queries, 18446744073709551615UL)
+  assert_eq(observation.capacity_rejections, Some(12UL))
+  for count in [None, Some(0UL)] {
+    let sample = { ..observation, capacity_rejections: count, }
+    let wire = @json.ToJson::to_json(sample)
+    assert_eq(
+      wire.stringify().contains("\"capacity_rejections\""),
+      count is Some(_),
+    )
+    assert_eq(@json.from_json(wire), sample)
+  }
   assert_eq(observation.upstream, Some(Refused))
   let unknown : @model.DnsStatus = @json.from_json({})
   assert_eq(unknown, { wired: None, wireless: None, })

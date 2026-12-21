@@ -10,6 +10,7 @@ test "DNS results expire on the observation clock or loss of their WAN lease" {
     queries: 1UL,
     cache_hits: 0UL,
     local_hits: 0UL,
+    capacity_rejections: Some(0UL),
     forwarded: 0UL,
     timeouts: 0UL,
     servfail: 1UL,

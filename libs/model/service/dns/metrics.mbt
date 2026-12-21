@@ -20,6 +20,7 @@ pub struct Stats {
   queries : UInt64
   local_hits : UInt64
   cache_hits : UInt64
+  capacity_rejections : UInt64
   forwarded : UInt64
   timeouts : UInt64
   servfail : UInt64
@@ -39,6 +40,7 @@ fn Stats::initial(has_resolver : Bool) -> Stats {
     queries: 0UL,
     local_hits: 0UL,
     cache_hits: 0UL,
+    capacity_rejections: 0UL,
     forwarded: 0UL,
     timeouts: 0UL,
     servfail: 0UL,

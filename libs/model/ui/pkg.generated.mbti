@@ -110,6 +110,7 @@ pub(all) enum DnsMetric {
   Queries
   LocalHits
   CacheHits
+  CapacityRejections
   Forwarded
   Timeouts
   Servfail
@@ -119,7 +120,7 @@ pub(all) enum DnsMetric {
   AlternateSuccesses
 }
 pub fn DnsMetric::uses_upstream(Self) -> Bool
-pub fn DnsMetric::value(Self, @model.DnsObservation) -> UInt64
+pub fn DnsMetric::value(Self, @model.DnsObservation) -> UInt64?
 
 #derive(Eq, Hash, @debug.Debug)
 pub(all) enum Editor {
@@ -345,6 +346,7 @@ pub(all) enum Message {
   DnsUpstream(@model.UpstreamResult?)
   DnsPeriod
   DnsNoCounts
+  DnsNotReported
   DnsCount(DnsMetric)
   ServiceStale(name~ : String)
   Diagnostics
