@@ -42,8 +42,13 @@ void probe_free(void *ptr) {
 
 // Intercept driver ingress before local MAC filtering. Transfer ownership
 // only when the queue accepts the packet. Never transmit in interrupt context.
+K_MUTEX_DEFINE(switch_lock);
+extern int management_start(void);
+extern int __real_net_recv_data(struct net_if *, struct net_pkt *);
 K_MSGQ_DEFINE(frames, sizeof(struct net_pkt *), 4, 8);
 int __wrap_net_recv_data(struct net_if *iface, struct net_pkt *pkt) {
+  if (net_if_get_device(iface) == DEVICE_DT_GET(DT_NODELABEL(management)))
+    return __real_net_recv_data(iface, pkt);
   net_pkt_set_iface(pkt, iface);
   return k_msgq_put(&frames, &pkt, K_NO_WAIT);
 }
@@ -78,14 +83,21 @@ int main(void) {
 
   uint8_t *input = frame_buffer(0), *output = frame_buffer(1);
   const struct device *uart = DEVICE_DT_GET(DT_CHOSEN(zephyr_console));
+  if (management_start()) {
+    printk("FAIL management\n");
+    return 1;
+  }
   printk("P3 ready\n");
   while (true) {
     unsigned char command;
     if (!uart_poll_in(uart, &command)) {
+      k_mutex_lock(&switch_lock, K_FOREVER);
       if (!profile(command)) {
+        k_mutex_unlock(&switch_lock);
         printk("FAIL profile\n");
         return 1;
       }
+      k_mutex_unlock(&switch_lock);
       printk("P4 profile=%c\n", command);
     }
     struct net_pkt *pkt;
@@ -104,6 +116,7 @@ int main(void) {
       return 1;
     }
     net_pkt_unref(pkt);
+    k_mutex_lock(&switch_lock, K_FOREVER);
     int mask = egress(port, len, k_uptime_get());
     for (int i = 0; i < 5; i++) {
       if (!(mask & (1 << i)))
@@ -116,6 +129,7 @@ int main(void) {
       if (!copy || !size || net_pkt_write(copy, output, size)) {
         if (copy)
           net_pkt_unref(copy);
+        k_mutex_unlock(&switch_lock);
         printk("FAIL buffer\n");
         return 1;
       }
@@ -123,6 +137,7 @@ int main(void) {
       int result = api->send(ports[i], copy);
       net_pkt_unref(copy);
       if (result) {
+        k_mutex_unlock(&switch_lock);
         printk("FAIL transmit\n");
         return 1;
       }
@@ -132,5 +147,6 @@ int main(void) {
       for (int f = 0; f < 5; f++)
         printk(" %u", (unsigned)count(p, f));
     printk("\n");
+    k_mutex_unlock(&switch_lock);
   }
 }

@@ -216,6 +216,11 @@ int main(int argc, char **argv) {
       args[next++] = "-device";
       args[next++] = dev[i];
     }
+    args[next++] = "-netdev";
+    args[next++] = "user,id=mgmt,restrict=on";
+    args[next++] = "-device";
+    args[next++] = "virtio-net-device,bus=virtio-mmio-bus.6,netdev=mgmt,mac=02:"
+                   "00:00:00:00:06";
     execvp(args[0], args);
     _exit(127);
   }
