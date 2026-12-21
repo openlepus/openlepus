@@ -196,7 +196,7 @@ async fn State::watch_wired_leases(
     let mut seen = None
     for ;; {
       try {
-        if self.wired_leases(@metrics.uptime_seconds(), seen) is Some(next) {
+        if self.wired_leases(dns_boot_seconds(), seen) is Some(next) {
           seen = Some(source.revision)
           publish(Some(next))
         }

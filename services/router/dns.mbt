@@ -26,12 +26,19 @@ fn State::dns_reports(self : State, subnet : @service.Subnet) -> String {
 }
 
 ///|
+/// Match the DNS request clock and the controller's whole uptime seconds.
+/// Linux boot time includes suspend, so sleeping cannot extend a lease.
+fn dns_boot_seconds() -> UInt64 raise {
+  (@linux.BootTime.milliseconds() / 1000L).reinterpret_as_uint64()
+}
+
+///|
 pub async fn report_dns(subnet : @service.Subnet, stats : @dns.Stats) -> Unit {
   guard live.native_dns() &&
     owner_of(@fs.read_text("/proc/self/stat")) is Some(owner) else {
     return
   }
-  let report : DnsReport = { owner, at: @metrics.uptime_seconds(), stats, }
+  let report : DnsReport = { owner, at: dns_boot_seconds(), stats, }
   replace_report(
     live.dns_reports(subnet) + ".stats",
     @json.to_json(report).stringify(),

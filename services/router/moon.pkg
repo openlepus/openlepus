@@ -2,6 +2,7 @@ import {
   "openlepus/model",
   "openlepus/model/service",
   "openlepus/model/service/dns",
+  "openlepus/services/linux",
   "openlepus/services/linux/ports",
   "openlepus/services/linux/roles",
   "openlepus/services/metrics",
