@@ -1173,3 +1173,34 @@ test("reselection cannot extend write permission before a new snapshot", {timeou
   await page.locator("#apply:enabled").waitFor({state:"attached"});
   assert.equal(await page.locator("#status").getAttribute("data-state"), "fresh");
 });
+
+test("on-demand process snapshots distinguish missing, empty and failed readings", async t => {
+  const browser = await chromium.launch({channel:"chrome"});
+  t.after(() => browser.close());
+  for (const lang of ["zh-CN","en"]) await t.test(lang, async t => {
+    const {page} = await dashboard(t, browser, lang);
+    const en = lang === "en";
+    const rows = page.locator("#process-rows");
+    const status = page.locator("#process-status");
+    const refresh = page.locator("#process-refresh");
+    const many = Array.from({length:100}, (_, i) => ({
+      pid:String(i + 1), parent:"1", state:"S", name:"<worker>", rss_kib:null, role:null,
+    }));
+    let result = {json:{processes:many}};
+    await page.route("**/api/v1/processes", route => route.fulfill(result));
+    await page.setViewportSize({width:320,height:844});
+    await page.locator("#diagnostics summary").click();
+    await refresh.click();
+    await rows.filter({hasText:"100\t1\t—\tS\t<worker>\t—"}).waitFor();
+    assert(await rows.evaluate(el => el.scrollHeight > el.clientHeight &&
+      document.documentElement.scrollWidth <= innerWidth));
+    assert.equal(await rows.locator("worker").count(), 0);
+    result = {status:503, body:""};
+    await refresh.click();
+    await status.filter({hasText:en ? "Process information unavailable" : "进程信息暂不可用"}).waitFor();
+    assert.equal(await rows.textContent(), "");
+    result = {json:{processes:[]}};
+    await refresh.click();
+    await rows.filter({hasText:en ? "No readable processes" : "没有可读取的进程"}).waitFor();
+  });
+});

@@ -33,6 +33,7 @@ priv enum Tag {
   H2
   H3
   P
+  Pre
   Section
   Strong
   Dl
@@ -76,6 +77,7 @@ fn Tag::name(self : Tag) -> String {
     H2 => "h2"
     H3 => "h3"
     P => "p"
+    Pre => "pre"
     Section => "section"
     Strong => "strong"
     Dl => "dl"
@@ -131,6 +133,7 @@ priv enum Attr {
   Height(String)
   Title(String)
   Role(String)
+  AriaLive(String)
   AriaLabel(String)
   AriaLabelledby(Array[@ui.Element])
   AriaValuetext(String)
@@ -209,6 +212,7 @@ fn Attr::write(self : Attr, out : StringBuilder) -> Unit {
     Height(v) => ("height", v)
     Title(v) => ("title", v)
     Role(v) => ("role", v)
+    AriaLive(v) => ("aria-live", v)
     AriaLabel(v) => ("aria-label", v)
     AriaLabelledby(ids) => ("aria-labelledby", ids.map(id => id.id()).join(" "))
     AriaValuetext(v) => ("aria-valuetext", v)

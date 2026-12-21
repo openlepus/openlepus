@@ -93,6 +93,12 @@ pub(all) enum Message {
   DnsCount(DnsMetric)
   ServiceStale(name~ : String)
   Diagnostics
+  ProcessRefresh
+  ProcessLoading
+  ProcessUnavailable
+  ProcessSnapshot
+  ProcessColumns
+  ProcessEmpty
   WanAlert
   DnsAlert
   ServiceAlert
@@ -443,6 +449,30 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
     ActivityLevel(Warning) => ("level_warning", ("注意", "Warning"))
     ActivityLevel(Error) => ("level_error", ("错误", "Error"))
     Diagnostics => ("diagnostics", ("网络诊断", "Network diagnostics"))
+    ProcessRefresh => ("process_refresh", ("查看进程", "View processes"))
+    ProcessLoading =>
+      ("process_loading", ("正在读取进程…", "Reading processes…"))
+    ProcessUnavailable =>
+      (
+        "process_unavailable",
+        ("进程信息暂不可用", "Process information unavailable"),
+      )
+    ProcessSnapshot =>
+      (
+        "process_snapshot",
+        (
+          "进程快照，点击可刷新", "Process snapshot. Select again to refresh",
+        ),
+      )
+    ProcessColumns =>
+      (
+        "process_columns",
+        (
+          "PID\t父 PID\t驻留内存 KiB\t状态\t名称\t角色", "PID\tParent PID\tRSS KiB\tState\tName\tRole",
+        ),
+      )
+    ProcessEmpty =>
+      ("process_empty", ("没有可读取的进程", "No readable processes"))
     WanAlert => ("wan_alert", ("请检查 WAN", "Check WAN"))
     DnsAlert => ("dns_alert", ("请检查 DNS", "Check DNS"))
     ServiceAlert => ("service_alert", ("服务未就绪", "Check services"))

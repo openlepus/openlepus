@@ -171,6 +171,9 @@ pub(all) enum Element {
   DiagnosticResult(Diagnostic)
   DiagnosticAge(Diagnostic)
   DiagnosticAdvice
+  ProcessRefresh
+  ProcessStatus
+  ProcessRows
   OpenSystem
   ShowRestart
   RestartForm
@@ -348,6 +351,12 @@ pub(all) enum Message {
   DnsCount(DnsMetric)
   ServiceStale(name~ : String)
   Diagnostics
+  ProcessRefresh
+  ProcessLoading
+  ProcessUnavailable
+  ProcessSnapshot
+  ProcessColumns
+  ProcessEmpty
   WanAlert
   DnsAlert
   ServiceAlert

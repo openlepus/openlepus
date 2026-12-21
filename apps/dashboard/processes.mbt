@@ -1,0 +1,43 @@
+///|
+fn fetch_processes(path : String, done : FuncRef[(String) -> Unit]) -> Unit = "browser" "processes"
+
+///|
+let process_reply : FuncRef[(String) -> Unit] = body => {
+  disabled(ProcessRefresh, false)
+  let snapshot = Some(@model.ProcessSnapshot::decode(body)) catch { _ => None }
+  guard snapshot is Some(snapshot) else {
+    text(ProcessRows, "")
+    text(ProcessStatus, tr(ProcessUnavailable))
+    return
+  }
+  text(ProcessStatus, tr(ProcessSnapshot))
+  let lines = snapshot.processes.map(item => {
+    let p = item.process
+    [
+      p.pid,
+      p.parent,
+      p.rss_kib.map(n => n.to_string()).unwrap_or("—"),
+      p.state,
+      p.name,
+      item.role.unwrap_or("—"),
+    ].join("\t")
+  })
+  text(
+    ProcessRows,
+    if lines.is_empty() {
+      tr(ProcessEmpty)
+    } else {
+      tr(ProcessColumns) + "\n" + lines.join("\n")
+    },
+  )
+}
+
+///|
+fn bind_processes() -> Unit {
+  on_click(ProcessRefresh, () => {
+    disabled(ProcessRefresh, true)
+    text(ProcessRows, "")
+    text(ProcessStatus, tr(ProcessLoading))
+    fetch_processes(@model.PROCESSES_PATH, process_reply)
+  })
+}
