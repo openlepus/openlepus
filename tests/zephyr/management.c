@@ -8,7 +8,8 @@
 extern struct k_mutex switch_lock;
 extern uint8_t *management_buffer(int write);
 extern void snapshot(int64_t now);
-extern int apply_port(void);
+extern int apply_port(int64_t now);
+extern void expire(int64_t now);
 static uint8_t *state, *edit;
 static uint8_t symbol[] = {
 #include "symbol.inc"
@@ -69,12 +70,14 @@ static int api(struct http_client_ctx *client, enum http_data_status status,
     return 0;
   int result = 200;
   k_mutex_lock(&switch_lock, K_FOREVER);
+  int64_t now = k_uptime_get();
+  expire(now);
   if (!host || !lab)
     result = 403;
   else if (client->method == HTTP_POST)
-    result = used == 24 ? apply_port() : 400;
+    result = used == 24 ? apply_port(now) : 400;
   if (result == 200)
-    snapshot(k_uptime_get());
+    snapshot(now);
   k_mutex_unlock(&switch_lock);
   used = 0;
   host = lab = false;

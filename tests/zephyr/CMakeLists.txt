@@ -6,13 +6,15 @@ zephyr_compile_options(-mno-outline-atomics)
 set(sdk "$ENV{MOON_HOME}")
 set(core "${sdk}/lib/core/_build/llvm/release/bundle")
 set(switch_core "${CMAKE_CURRENT_SOURCE_DIR}/../../libs/model/switching/switch.mbt")
+list(APPEND switch_core "${CMAKE_CURRENT_SOURCE_DIR}/../../libs/model/switching/record.mbt"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../libs/model/service/trial.mbt")
 set(obj "${CMAKE_CURRENT_BINARY_DIR}/probe.o")
 add_custom_command(OUTPUT ${obj}
   COMMAND moonc build-package ${CMAKE_CURRENT_SOURCE_DIR}/probe.mbt ${switch_core} -pkg probe
     -target llvm -i ${core}/builtin/builtin.mi:moonbitlang/core/builtin
     -i ${core}/prelude/prelude.mi:prelude -o probe.core
   COMMAND moonc link-core ${core}/builtin/builtin.core probe.core -main probe
-    -exported_functions probe,egress,count,profile,frame_buffer,emit_frame,management_buffer,snapshot,apply_port -target llvm -llvm-target aarch64-none-elf
+    -exported_functions probe,egress,count,profile,frame_buffer,emit_frame,management_buffer,snapshot,apply_port,recover,expire -target llvm -llvm-target aarch64-none-elf
     -llvm-opt z -emit-llvm-ir -o probe.bc
   COMMAND llc -mattr=-neon,-fp-armv8 -filetype=obj probe.bc -o ${obj}
   COMMAND llvm-objcopy --redefine-sym main=probe_init ${obj}
@@ -46,7 +48,7 @@ target_include_directories(drivers__ethernet PRIVATE "${ZEPHYR_BASE}/drivers/eth
 
 zephyr_linker_sources(SECTIONS sections.ld)
 zephyr_linker_section(NAME http_resource_desc_management KVMA RAM_REGION GROUP RODATA_REGION)
-target_sources(app PRIVATE management.c)
+target_sources(app PRIVATE management.c flash.c)
 set(web_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../apps/dashboard/switch")
 set(wasm "${CMAKE_CURRENT_BINARY_DIR}/switch.wasm")
 add_custom_command(OUTPUT "${wasm}"

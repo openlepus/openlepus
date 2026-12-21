@@ -4,6 +4,7 @@ fn mount(
   update : FuncRef[(Int32) -> Unit],
   select : FuncRef[(Int32) -> Unit],
   submit : FuncRef[() -> Unit],
+  finish : FuncRef[(Int32) -> Unit],
 ) -> Unit = "ui" "mount"
 
 ///|
@@ -39,11 +40,12 @@ fn send(
 ///|
 priv struct Editor {
   mut port : Int32
+  mut trial : Bool
   mut revision : Int32
 }
 
 ///|
-let editor : Editor = { port: 0, revision: 0, }
+let editor : Editor = { port: 0, revision: 0, trial: false, }
 
 ///|
 fn t(en : String, zh : String) -> String {
@@ -129,7 +131,7 @@ fn select_port(p : Int32) -> Unit {
     t("Isolate from other isolated ports", "与其他隔离端口互相隔离") +
     "</label>" +
     "<button id=save type=submit>" +
-    t("Apply changes", "应用更改") +
+    t("Try changes", "试用更改") +
     "</button><button id=reset type=button>" +
     t("Reload", "重新载入") +
     "</button>" +
@@ -179,7 +181,7 @@ fn submit() -> Unit {
   let flags = (if trunk { 1 } else { 0 }) +
     (if input("enabled") == "1" { 2 } else { 0 }) +
     (if input("isolated") == "1" { 4 } else { 0 })
-  html("note", t("Applying…", "正在应用…"))
+  html("note", t("Starting trial…", "正在启动试用…"))
   send(editor.revision, editor.port, flags, native, list(ids))
 }
 
@@ -291,12 +293,59 @@ fn update(status : Int32) -> Unit {
       entries
     },
   )
-  if editor.port == 0 {
-    select_port(1)
+  let seconds = read(24)
+  let pending = seconds > 0
+  let outcome = read(26)
+  if editor.port == 0 ||
+    (pending && (!editor.trial || editor.revision != revision())) ||
+    (editor.trial && !pending) {
+    select_port(
+      if pending {
+        read(152)
+      } else if editor.port == 0 {
+        1
+      } else {
+        editor.port
+      },
+    )
   }
-  if status == 201 {
-    select_port(editor.port)
-    html("note", t("Changes applied", "更改已应用"))
+  editor.trial = pending
+  if pending {
+    html(
+      "remaining",
+      "P" +
+      read(152).to_string() +
+      t(" · Reverting in ", " · 自动回滚倒计时 ") +
+      seconds.to_string() +
+      t(" s", " 秒"),
+    )
+    html(
+      "warning",
+      if outcome == 3 {
+        t(
+          "Save failed. Retry or revert.", "保存失败，请重试或回滚。",
+        )
+      } else {
+        t(
+          "Check connectivity before confirming.", "请在确认前检查网络连通性。",
+        )
+      },
+    )
+  }
+  html(
+    "storage",
+    if pending {
+      ""
+    } else if outcome == 2 {
+      t("Previous settings restored", "已恢复原配置")
+    } else if read(88) != 0 {
+      t("Confirmed settings on flash", "已使用 Flash 中的确认配置")
+    } else {
+      t("Factory settings", "出厂配置")
+    },
+  )
+  if status == 201 && outcome == 1 {
+    html("note", t("Saved to flash", "已保存到 Flash"))
   }
 }
 
@@ -364,13 +413,19 @@ fn main {
     "</h2><table><thead><tr><th>MAC</th><th>VLAN</th><th>" +
     port +
     "</th></tr></thead><tbody id=fdb></tbody></table></article></section>" +
-    "<aside><form id=editor></form><p>" +
+    "<aside><div id=trial><strong id=remaining></strong><p id=warning></p><button id=confirm>" +
+    t("Confirm and save", "确认并保存") +
+    "</button><button id=cancel>" +
+    t("Revert", "立即回滚") +
+    "</button></div><p id=storage role=status></p><form id=editor></form><p>" +
     t(
-      "Lab settings reset on reboot. Port lights show administrative state.", "实验配置重启后重置。端口灯表示管理启用状态。",
+      "Only confirmed settings survive a restart. Lights show administrative state.",
+      "重启后只保留已确认的配置。端口灯表示管理启用状态。",
     ) +
     "</p></aside></div></main>",
     status => update(status),
     p => select_port(p),
     () => submit(),
+    action => if editor.trial { send(revision(), 0, action, 0, "") },
   )
 }
