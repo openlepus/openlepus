@@ -1,0 +1,47 @@
+///|
+predicate[T] ordered(xs : FixedArray[Row[T]], n : Int32) {
+  ∀ i : Int32, ∀ j : Int32, 0 <= i && i < j && j < n → xs[i].address < xs[j].address
+}
+
+///|
+#proof_import("BuiltIn")
+fn[T] same(x : T, y : T) -> Bool = "infix ="
+
+///|
+predicate[T] tracks(a : FixedArray[Row[T]], gap : Int32, i : Int32, r : Row[T], value : Row[T]) {
+  (i == gap → same(r, value)) &&
+  (i < gap → same(a[i], r)) &&
+  (gap < i → same(a[i - 1], r))
+}
+
+///|
+fn[T] project(prior : Option[(Int32, Row[T])], value : Row[T]) -> Row[T] {
+  match prior {
+    None => value
+    Some((_, old_row)) => old_row
+  }
+}
+
+///|
+fn[T] index_of(prior : Option[(Int32, Row[T])], pos : Int32) -> Int32 {
+  match prior {
+    None => pos
+    Some((idx, _)) => idx
+  }
+}
+
+///|
+predicate[T] hole(a : FixedArray[Row[T]], n : Int32, pos : Int32, key : UInt32) {
+  (∀ i : Int32, 0 <= i && i < pos → a[i].address < key) &&
+  (∀ i : Int32, pos <= i && i < n → key < a[i].address)
+}
+
+///|
+predicate[T] copied(dst : FixedArray[Row[T]], src : FixedArray[Row[T]], stop : Int32) {
+  ∀ j : Int32, 0 <= j && j < stop → same(dst[j], src[j])
+}
+
+///|
+predicate[T] placed(rows : FixedArray[Row[T]], pos : Int32, i : Int32, value : Row[T], carry : Row[T]) {
+  (i == pos → same(carry, value)) && (i > pos → same(rows[pos], value))
+}

@@ -156,14 +156,8 @@ priv enum Occupancy {
 }
 
 ///|
-priv struct Slot {
-  address : UInt32
-  mut state : Occupancy
-}
-
-///|
-fn Slot::proposal(self : Slot) -> Proposal? {
-  match self.state {
+fn Occupancy::proposal(self : Occupancy) -> Proposal? {
+  match self {
     Checking(_, _) => None
     Pending(proposal) => Some(proposal)
     Assigned(_, _, proposal) => proposal
@@ -172,8 +166,8 @@ fn Slot::proposal(self : Slot) -> Proposal? {
 }
 
 ///|
-fn Slot::belongs_to(self : Slot, key : Client) -> Bool {
-  match self.state {
+fn Occupancy::belongs_to(self : Occupancy, key : Client) -> Bool {
+  match self {
     Checking(_, _) => false
     Pending(p) => p.client == key
     Assigned(lease, _, _) => lease.client() == key

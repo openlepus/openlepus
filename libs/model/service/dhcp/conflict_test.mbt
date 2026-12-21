@@ -229,3 +229,35 @@ test "a valid binding bypasses checks while release and expiry require fresh evi
     { address: pool.first, expires_at: 618UL, },
   ])
 }
+
+///|
+test "an earlier check expires while a later reply is being processed" {
+  for evidence in [@dhcp.Silent, Occupied, Inconclusive] {
+    let server = engine(capacity=3)
+    let first = checking(server.begin(10UL, discover(1)))
+    let middle = checking(server.begin(11UL, discover(2)))
+    let last = checking(server.begin(11UL, discover(3)))
+    let action = middle.finish(12UL, evidence)
+    assert_false(first.current())
+    assert_false(middle.current())
+    assert_true(last.current())
+    match evidence {
+      Silent => assert_eq(answer(action, now=12UL).yiaddr, pool.first + 1U)
+      Occupied => {
+        assert_eq(server.snapshot().unwrap().conflicts, [
+          { address: pool.first + 1U, expires_at: 612UL, },
+        ])
+        assert_eq(
+          answer(checking(action).finish(12UL, Silent), now=12UL).yiaddr,
+          pool.first,
+        )
+      }
+      Inconclusive => assert_true(action is Done(None))
+    }
+    assert_true(middle.finish(12UL, Silent) is Done(None))
+    assert_eq(
+      answer(last.finish(12UL, Silent), now=12UL).yiaddr,
+      pool.first + 2U,
+    )
+  }
+}

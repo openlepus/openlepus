@@ -30,20 +30,20 @@ fn Engine::discover(
     term: Duration(seconds),
     hostname: req.hostname,
   }
-  for row in store.slots {
+  for i, row in store.slots() {
     // A repeated DISCOVER cannot collect an unchecked offer or reserve
     // a second address by changing the transaction ID.
     if row.state is Checking(p, _) && p.client == key {
       return Done(None)
     }
     if self.pool.contains(row.address) &&
-      row.belongs_to(key) &&
+      row.state.belongs_to(key) &&
       self.eligible(req.chaddr, row.address) {
       // The guard second reserves the address but is never a lease.
       if row.state is Assigned(lease, _, _) && lease.expires_at <= store.now {
         return Done(None)
       }
-      if row.proposal() is Some(p) && p.xid == req.xid {
+      if row.state.proposal() is Some(p) && p.xid == req.xid {
         return Done(
           self.pending(req, Some(offer(row.address, p.seconds(store.now)))),
         )
@@ -72,11 +72,12 @@ fn Engine::discover(
           }
         _ => proposal
       }
-      row.state = match row.state {
+      let state : Occupancy = match row.state {
         Assigned(lease, receipt, _) => Assigned(lease, receipt, Some(proposal))
         Pending(_) => Pending(proposal)
         Checking(_, _) | Quarantined(_) | Held(_) => continue
       }
+      store.set(i, state)
       store.record(Offered(row.address))
       return Done(
         self.pending(req, Some(offer(row.address, proposal.seconds(store.now)))),
@@ -121,19 +122,19 @@ fn Engine::candidate(
 /// Selection of another server releases only this transaction's hold.
 /// An existing lease is still valid until release, decline or expiry.
 fn Store::withdraw(self : Store, key : Client, xid : UInt32) -> Unit {
-  self.slots.retain(row => {
+  self.retain((i, row) => {
     if row.state is Checking(p, _) && p.client == key && p.xid == xid {
       self.record(Withdrawn(row.address))
       return false
     }
-    guard row.proposal() is Some(p) && p.client == key && p.xid == xid else {
+    guard row.state.proposal() is Some(p) && p.client == key && p.xid == xid else {
       return true
     }
     self.record(Withdrawn(row.address))
     match row.state {
       Pending(_) | Checking(_, _) => false
       Assigned(lease, receipt, _) => {
-        row.state = Assigned(lease, receipt, None)
+        self.set(i, Assigned(lease, receipt, None))
         true
       }
       Quarantined(_) | Held(_) => true
@@ -167,14 +168,15 @@ fn Engine::request(self : Engine, req : Request, key : Client) -> Reply? {
     return Some(store.reject(address))
   }
   if self.pool.contains(address) &&
-    store.find(address) is Some(row) &&
-    row.belongs_to(key) {
-    if phase == Selecting && row.proposal() is Some(p) && p.xid == req.xid {
+    store.find(address) is Some(i) &&
+    store.rows[i].state.belongs_to(key) {
+    let row = store.rows[i]
+    if phase == Selecting && row.state.proposal() is Some(p) && p.xid == req.xid {
       let hostname = match (p.hostname, row.state) {
         (None, Assigned(lease, _, _)) => lease.hostname
         _ => p.hostname
       }
-      return Some(store.grant(row, req, phase, p.seconds(store.now), hostname))
+      return Some(store.grant(i, req, phase, p.seconds(store.now), hostname))
     }
     if row.state is Assigned(lease, receipt, _) {
       guard lease.expires_at > store.now else { return None }
@@ -199,12 +201,14 @@ fn Engine::request(self : Engine, req : Request, key : Client) -> Reply? {
       }
       if phase != Selecting {
         let seconds = self.pool.duration(req.lease_seconds)
-        return Some(store.grant(row, req, phase, seconds, lease.hostname))
+        return Some(store.grant(i, req, phase, seconds, lease.hostname))
       }
     }
   }
   if phase == Selecting ||
-    store.slots.any(row => row.state is Assigned(_, _, _) && row.belongs_to(key)) {
+    store
+    .slots()
+    .any(row => row.state is Assigned(_, _, _) && row.state.belongs_to(key)) {
     Some(store.reject(address))
   } else {
     None
@@ -214,12 +218,13 @@ fn Engine::request(self : Engine, req : Request, key : Client) -> Reply? {
 ///|
 fn Store::grant(
   self : Store,
-  row : Slot,
+  i : Int32,
   req : Request,
   phase : Phase,
   seconds : UInt32,
   hostname : Bytes?,
 ) -> Reply {
+  let row = self.rows[i]
   let address = row.address
   let renew = row.state is Assigned(_, _, _)
   // A short renewal can arrive out of order, or its ACK can be lost.
@@ -234,11 +239,11 @@ fn Store::grant(
     // Keep the old promise through its deadline even if the pool returns.
     // Only the new binding can be renewed or reported as a client.
     let key = req.client()
-    for other in self.slots {
+    for j, other in self.slots() {
       if other.address != address &&
         other.state is Assigned(previous, _, _) &&
         previous.client() == key {
-        other.state = Held(previous.expires_at)
+        self.set(j, Held(previous.expires_at))
         self.record(Held(other.address))
       }
     }
@@ -255,7 +260,7 @@ fn Store::grant(
     expires_at: self.now + seconds.to_uint64(),
   }
   let receipt : Receipt = { xid: req.xid, phase, at: self.now, }
-  row.state = Assigned(lease, Some(receipt), None)
+  self.set(i, Assigned(lease, Some(receipt), None))
   self.record(if renew { Renewed(address) } else { Bound(address) })
   { kind: Ack, yiaddr: address, lease_seconds: Some(seconds), }
 }

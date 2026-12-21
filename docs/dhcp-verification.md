@@ -7,7 +7,8 @@ unavailable through its original deadline even if the pool changes back.
 ## What is proved
 
 Run the [model proofs](development.md#protocol-proofs) with the pinned SDK.
-The dashboard job checks both packages on each pull request.
+The dashboard job checks the server rules, storage algorithms and verification
+model on each pull request. Pushes to `main` add a second solver.
 
 * [Server rules](../libs/model/service/dhcp/rules/server.mbt) are the functions the
   engine calls. They check the active generation, probe token, accepted clock
@@ -15,12 +16,24 @@ The dashboard job checks both packages on each pull request.
   xid reuse at T1 and preserve the larger of the requested and remaining lease.
   With a truncated clock, occupancy includes the deadline second. The [reply
   path](../libs/model/service/dhcp/delivery.mbt) still requires positive time left.
-* [Table lemmas](../libs/model/service/dhcp/verification/table.mbtp) start with
-  an empty, strictly increasing sequence of immutable slot addresses and a
-  capacity of 1 to 4,096. Insertion into a strict gap with room, stable removal
-  and in-place state updates preserve order and capacity. A sorted, bounded
-  restore with no equal neighbours also satisfies the invariant. Equal keys
-  therefore identify the same slot.
+* [Storage](../libs/model/service/dhcp/internal/table/storage.mbt) starts empty
+  and grows on demand up to the configured limit of 1 to 4,096 slots. Growth
+  copies every live row. [Unsigned search](../libs/model/service/dhcp/internal/table/slot.mbt)
+  identifies every equal key at the same index or finds a strict insertion
+  gap. A full table or a duplicate refuses insertion. Insertion moves the
+  suffix by one and preserves strict order.
+* Editing changes one row at its address or marks it with zero. Nonzero
+  addresses stay strictly ordered. [Compaction](../libs/model/service/dhcp/internal/table/compact.mbt)
+  preserves exactly the nonzero rows in order and clears the discarded tail.
+  Pools, reservations and typed restore inputs exclude address zero.
+* [Restore](../libs/model/service/dhcp/internal/table/restore.mbt) checks the
+  combined input count by subtraction. The final scan accepts the entire
+  staged array exactly when it fits and its addresses strictly increase.
+  This rejects duplicates across leases, quarantines and holds. The
+  [staging model](../libs/model/service/dhcp/verification/restore.mbtp)
+  proves the remaining budget for each skipped or appended row. Starting
+  with no clients, setting one membership bit records exactly the live
+  identities seen so far. Rejecting a repeated identity preserves uniqueness.
 * [Ownership](../libs/model/service/dhcp/verification/ownership.mbtp) specifies
   the postconditions of an [edit checker](../libs/model/service/dhcp/verification/ownership.mbt).
   [Map lemmas](../libs/model/service/dhcp/verification/bindings.mbtp) use
@@ -54,11 +67,34 @@ The checker never chooses an address or sends a reply. The [import test](../test
 keeps the checker and its proof library out of production. No extra table,
 per-lease field or runtime scan is needed.
 
-The proofs assume the search gap, sorting, insertion and retention semantics
-of the array operations. The compiler does not prove that every mutation of
-the real store implements these edits. The trace tests check that correspondence
-on concrete runs. They also check unique client bindings, a separate property
-from one binding per address. The solver does not establish packet validity,
+## Storage proof boundary
+
+The production functions operate on a fixed array with a live prefix. They
+require the caller to maintain the bounds and ordering at entry. During
+filtering, callbacks can edit the current row and record events. Search
+resumes only after compaction. Indices expire on insertion or compaction.
+For example, probe completion checks the token again after advancing time.
+
+The pinned prover cannot refer to an old mutable array directly. A proof
+can observe an arbitrary index and expected row for insertion or editing,
+or an arbitrary row and its prior membership for compaction. Equality covers
+the complete payload, including deadlines and tokens. Applying the result
+to all rows in a normal call relies on the executable code ignoring those
+optional arguments. Review this condition on changes. [Table tests](../libs/model/service/dhcp/internal/table/slot_test.mbt)
+exercise both forms, all ten-slot deletion masks and high-bit keys.
+
+The store checks scope, generation, restore permission, capacity and clock
+before staging. Staging has no reference to the store. A rejection leaves
+the table, clock and permission alone. After acceptance the single writer
+publishes the batch without another fallible step. This argument relies on
+the caller and on Core preserving the rows through append, sorting and array
+conversion. The client proof models one arbitrary `Map.contains` result and
+assumes exact client equality and ordinary map updates. [Store tests](../libs/model/service/dhcp/table_wbtest.mbt)
+compare mutations with a separate map and check late rejection and retry.
+
+The compiler does not yet prove the complete sequence of engine calls,
+unique client bindings across all events, or the correspondence between
+each state transition and the ownership checker. The solver does not establish packet validity,
 machine arithmetic, absence of revision wrap, atomic storage, boot identity
 or cancellation of adapter work. Generation exhaustion rejects activation.
 A 64-bit revision must not repeat while an old ticket can still be presented.

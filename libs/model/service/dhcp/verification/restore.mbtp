@@ -1,0 +1,73 @@
+///|
+/// Exact Client identities of live leases in input order before sorting.
+/// The observed key is arbitrary. Each Map.contains bit starts false
+/// and Map.set turns on the written key without changing any other bit.
+predicate repeated(keys : FixedArray[Int32], n : Int32, k : Int32) {
+  ∃ i : Int32, 0 <= i && i < n && keys[i] == k
+}
+
+///|
+predicate unique_clients(keys : FixedArray[Int32], n : Int32) {
+  ∀ i : Int32, ∀ j : Int32, 0 <= i && i < j && j < n → keys[i] != keys[j]
+}
+
+///|
+lemma no_clients(keys : FixedArray[Int32], k : Int32) where {
+  proof_ensure: repeated(keys, 0, k) == false,
+  proof_ensure: unique_clients(keys, 0),
+} {}
+
+///|
+predicate after_set(seen : Bool, key : Int32, k : Int32) {
+  seen || key == k
+}
+
+///|
+lemma stage_client(keys : FixedArray[Int32], n : Int32, k : Int32, seen : Bool) where {
+  proof_require: 0 <= n,
+  proof_require: n < keys.length(),
+  proof_require: seen == repeated(keys, n, k),
+  proof_ensure: after_set(seen, keys[n], k) == repeated(keys, n + 1, k),
+} {}
+
+///|
+lemma unique_after_append(keys : FixedArray[Int32], n : Int32, i : Int32, j : Int32) where {
+  proof_require: 0 <= n,
+  proof_require: n < keys.length(),
+  proof_require: unique_clients(keys, n),
+  proof_require: repeated(keys, n, keys[n]) == false,
+  proof_require: 0 <= i,
+  proof_require: i < j,
+  proof_require: j <= n,
+  proof_ensure: keys[i] != keys[j],
+} {
+  proof_assert (keys[i] != keys[n])
+  proof_assert (j < n → keys[i] != keys[j])
+  proof_assert (j == n → keys[i] != keys[j])
+}
+
+///|
+/// The three input loops share a budget. Each iteration consumes one
+/// input and appends either zero (expired) or one (live) row.
+predicate room(used : Int32, left : Int32, limit : Int32) {
+  0 <= used && 0 <= left && used + left <= limit && limit <= 4096
+}
+
+///|
+lemma begin_stage(limit : Int32, leases : Int32, conflicts : Int32, holds : Int32) where {
+  proof_require: 0 <= leases,
+  proof_require: 0 <= conflicts,
+  proof_require: 0 <= holds,
+  proof_require: leases + conflicts + holds <= limit,
+  proof_require: limit <= 4096,
+  proof_ensure: room(0, leases + conflicts + holds, limit),
+} {}
+
+///|
+lemma stage_row(used : Int32, left : Int32, limit : Int32) where {
+  proof_require: room(used, left, limit),
+  proof_require: 0 < left,
+  proof_ensure: used < limit,
+  proof_ensure: room(used, left - 1, limit),
+  proof_ensure: room(used + 1, left - 1, limit),
+} {}

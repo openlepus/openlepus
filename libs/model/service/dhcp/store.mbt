@@ -5,7 +5,8 @@ struct Store {
   scope : Scope
   capacity : Int32
   guard_second : Bool
-  slots : Array[Slot]
+  mut rows : FixedArray[@table.Row[Occupancy]]
+  mut size : Int32
   changes : Array[Change]
   mut generation : UInt64
   mut revision : UInt64
@@ -37,7 +38,8 @@ pub fn Store::new(
     scope,
     capacity,
     guard_second,
-    slots: [],
+    rows: @table.empty(),
+    size: 0,
     changes: [],
     generation: 0UL,
     revision: 0UL,
@@ -69,21 +71,60 @@ fn Store::accepts_time(self : Store, now : UInt64) -> Bool {
 }
 
 ///|
-fn Store::find(self : Store, address : UInt32) -> Slot? {
-  match self.slots.binary_search_by(row => row.address.compare(address)) {
-    Ok(index) => Some(self.slots[index])
-    Err(_) => None
+/// Pools, reservations and restored addresses exclude zero. A marked
+/// row or unused cell contains no client data.
+let vacant : @table.Row[Occupancy] = { address: 0U, state: Held(0UL), }
+
+///|
+fn Store::slots(self : Store) -> ArrayView[@table.Row[Occupancy]] {
+  self.rows[:self.size]
+}
+
+///|
+/// Indices stay valid only until insertion or compaction.
+fn Store::find(self : Store, address : UInt32) -> Int32? {
+  let i = @table.locate(self.rows, self.size, address)
+  if i < self.size && self.rows[i].address == address {
+    Some(i)
+  } else {
+    None
+  }
+}
+
+///|
+fn Store::set(self : Store, i : Int32, state : Occupancy) -> Unit {
+  @table.edit(self.rows, self.size, i, { address: self.rows[i].address, state, })
+}
+
+///|
+/// Callbacks may update the current slot and record events. Search
+/// resumes only once all marked rows have been removed.
+#locals(keep)
+fn Store::retain(
+  self : Store,
+  keep : (Int32, @table.Row[Occupancy]) -> Bool,
+) -> Unit {
+  let mut removed = false
+  for i in 0..<self.size {
+    if !keep(i, self.rows[i]) {
+      @table.edit(self.rows, self.size, i, vacant)
+      removed = true
+    }
+  }
+  if removed {
+    self.size = @table.compact(self.rows, self.size, vacant)
   }
 }
 
 ///|
 fn Store::insert(self : Store, address : UInt32, state : Occupancy) -> Bool {
-  guard self.slots.length() < self.capacity &&
-    self.slots.binary_search_by(row => row.address.compare(address))
-    is Err(index) else {
-    return false
+  let index = @table.insertion_at(self.rows, self.size, self.capacity, address)
+  guard index >= 0 else { return false }
+  if self.size == self.rows.length() {
+    self.rows = @table.grow_rows(self.rows, self.capacity, vacant)
   }
-  self.slots.insert(index, { address, state, })
+  @table.insert(self.rows, self.size, index, { address, state, })
+  self.size += 1
   true
 }
 
@@ -101,16 +142,48 @@ pub fn Store::restore(
   guard self.scope != Rescue &&
     self.generation == 0UL &&
     !self.restored &&
-    bindings.length() <= self.capacity &&
-    conflicts.length() <= self.capacity - bindings.length() &&
-    holds.length() <= self.capacity - bindings.length() - conflicts.length() &&
+    @table.fits(
+      self.capacity,
+      bindings.length(),
+      conflicts.length(),
+      holds.length(),
+    ) &&
     self.accepts_time(now) else {
     return false
   }
-  let staged : Array[Slot] = []
+  guard stage_rows(
+      bindings,
+      conflicts,
+      holds,
+      now,
+      self.guard_second,
+      self.capacity,
+    )
+    is Some(rows) else {
+    return false
+  }
+  self.rows = rows
+  self.size = rows.length()
+  self.restored = true
+  self.now = now
+  true
+}
+
+///|
+/// Staging has no handle to the destination store. All fallible checks,
+/// including the last address comparison, precede publication.
+fn stage_rows(
+  bindings : Array[Lease],
+  conflicts : Array[AddressHold],
+  holds : Array[AddressHold],
+  now : UInt64,
+  guard_second : Bool,
+  limit : Int32,
+) -> FixedArray[@table.Row[Occupancy]]? {
+  let staged : Array[@table.Row[Occupancy]] = []
   let clients : Map[Client, Bool] = Map([])
   for lease in bindings {
-    if !self.occupied(lease.expires_at, now) {
+    if !@rules.occupied(lease.expires_at, now, guard_second) {
       continue
     }
     let key = lease.client()
@@ -118,17 +191,17 @@ pub fn Store::restore(
       lease.expires_at - now < 0xffffffffUL &&
       valid_client(lease.chaddr, lease.client_id, lease.hostname) &&
       !clients.contains(key) else {
-      return false
+      return None
     }
     clients[key] = true
     staged.push({ address: lease.address, state: Assigned(lease, None, None), })
   }
   for conflict in conflicts {
-    if !self.occupied(conflict.expires_at, now) {
+    if !@rules.occupied(conflict.expires_at, now, guard_second) {
       continue
     }
     guard unicast(conflict.address) && conflict.expires_at - now <= 600UL else {
-      return false
+      return None
     }
     staged.push({
       address: conflict.address,
@@ -136,24 +209,16 @@ pub fn Store::restore(
     })
   }
   for hold in holds {
-    if !self.occupied(hold.expires_at, now) {
+    if !@rules.occupied(hold.expires_at, now, guard_second) {
       continue
     }
     guard unicast(hold.address) && hold.expires_at - now < 0xffffffffUL else {
-      return false
+      return None
     }
     staged.push({ address: hold.address, state: Held(hold.expires_at), })
   }
   staged.sort_by((a, b) => a.address.compare(b.address))
-  for i in 1..<staged.length() {
-    if staged[i - 1].address == staged[i].address {
-      return false
-    }
-  }
-  self.slots.append(staged)
-  self.restored = true
-  self.now = now
-  true
+  @table.approve(FixedArray::from_array(staged), limit)
 }
 
 ///|
@@ -161,11 +226,11 @@ pub fn Store::restore(
 /// quarantines. A late callback cannot authorize a new-generation ACK.
 fn Store::retire(self : Store) -> Unit {
   self.running = false
-  self.slots.retain(row => {
+  self.retain((i, row) => {
     match row.state {
       Pending(_) | Checking(_, _) => false
       Assigned(lease, _, _) => {
-        row.state = Assigned(lease, None, None)
+        self.set(i, Assigned(lease, None, None))
         true
       }
       Quarantined(_) | Held(_) => true
@@ -179,7 +244,7 @@ fn Store::advance(self : Store, now : UInt64) -> Unit {
     return
   }
   self.now = now
-  self.slots.retain(row => {
+  self.retain((i, row) => {
     match row.state {
       Checking(p, _) if p.expires_at <= now => {
         self.record(Withdrawn(row.address))
@@ -197,14 +262,14 @@ fn Store::advance(self : Store, now : UInt64) -> Unit {
         if !self.occupied(lease.expires_at, now) {
           self.record(Expired(row.address))
           if proposal is Some(p) && p.expires_at > now {
-            row.state = Pending(p)
+            self.set(i, Pending(p))
             true
           } else {
             false
           }
         } else {
           if proposal is Some(p) && p.expires_at <= now {
-            row.state = Assigned(lease, receipt, None)
+            self.set(i, Assigned(lease, receipt, None))
             self.record(Withdrawn(row.address))
           }
           true
@@ -218,7 +283,7 @@ fn Store::advance(self : Store, now : UInt64) -> Unit {
 fn Engine::next_free(self : Engine, request : Request) -> UInt32? {
   let store = self.store
   let pool = self.pool
-  guard store.slots.length() < store.capacity else { return None }
+  guard store.size < store.capacity else { return None }
   if self.reservation(request.chaddr) is Some(ip) {
     return if store.find(ip) is None { Some(ip) } else { None }
   }
@@ -233,11 +298,10 @@ fn Engine::next_free(self : Engine, request : Request) -> UInt32? {
   let mut next = pool.first
   let mut i = 0
   while next <= pool.last {
-    while i < store.slots.length() && store.slots[i].address < next {
+    while i < store.size && store.rows[i].address < next {
       i += 1
     }
-    if (i == store.slots.length() || store.slots[i].address > next) &&
-      !self.reserved(next) {
+    if (i == store.size || store.rows[i].address > next) && !self.reserved(next) {
       return Some(next)
     }
     next += 1U

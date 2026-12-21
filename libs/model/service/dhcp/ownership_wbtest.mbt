@@ -22,12 +22,12 @@ let first_ip = 0xc0000264U
 ///|
 fn Trace::view(self : Trace) -> Array[@audit.Cell] raise {
   let store = self.engine.store
-  assert_true(store.slots.length() <= store.capacity)
+  assert_true(store.size <= store.capacity)
   assert_true(store.changes.length() <= 32)
   let cells : Array[@audit.Cell] = Array::make(4, Free)
   let mut last = 0U
   let owners : Map[Client, Bool] = Map([])
-  for row in store.slots {
+  for row in store.slots() {
     assert_true(row.address > last)
     last = row.address
     cells[(row.address - first_ip).reinterpret_as_int()] = match row.state {

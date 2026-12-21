@@ -22,7 +22,9 @@ fn Store::can_start(
     return false
   }
   // A pool change must not assign the server an address still in use.
-  !self.slots.any(row => {
+  !self
+  .slots()
+  .any(row => {
     pool.infrastructure(row.address) &&
     (match row.state {
       Assigned(lease, _, _) => self.occupied(lease.expires_at, now)
@@ -124,7 +126,7 @@ pub fn Engine::snapshot(self : Engine) -> Snapshot? {
   let mut offered = 0
   let mut declined = 0
   let mut checking = 0
-  for row in store.slots {
+  for row in store.slots() {
     let in_range = self.pool.contains(row.address)
     match row.state {
       Assigned(lease, _, _) => {
@@ -157,7 +159,7 @@ pub fn Engine::snapshot(self : Engine) -> Snapshot? {
     }
   }
   let free = total - bound - offered - declined - held - unused - checking
-  let available = free.min(store.capacity - store.slots.length())
+  let available = free.min(store.capacity - store.size)
   Some({
     scope: store.scope,
     generation: self.generation,
@@ -224,14 +226,14 @@ fn Engine::step(
     Decline | Release => {
       let address = request.requested.unwrap_or(request.ciaddr)
       guard request.server_id == Some(self.pool.network.server_id) &&
-        store.find(address) is Some(row) &&
-        row.belongs_to(key) else {
+        store.find(address) is Some(i) &&
+        store.rows[i].state.belongs_to(key) else {
         return Done(None)
       }
       if request.kind == Decline {
-        store.quarantine(row)
-      } else if row.state is Assigned(_, _, _) {
-        store.slots.retain(item => item.address != address)
+        store.quarantine(i)
+      } else if store.rows[i].state is Assigned(_, _, _) {
+        store.retain((j, _) => i != j)
         store.record(Released(address))
       }
       None

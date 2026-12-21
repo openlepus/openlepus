@@ -1,0 +1,45 @@
+///|
+predicate[T] segment(a : FixedArray[Row[T]], start : Int32, n : Int32) {
+  ∀ i : Int32, ∀ j : Int32,
+    start <= i && i < j && j < n &&
+    a[i].address != 0U && a[j].address != 0U →
+    a[i].address < a[j].address
+}
+
+///|
+predicate[T] lead(a : FixedArray[Row[T]], used : Int32) {
+  ∀ i : Int32, 0 <= i && i < used → a[i].address != 0U
+}
+
+///|
+predicate[T] separates(a : FixedArray[Row[T]], used : Int32, start : Int32, n : Int32) {
+  ∀ i : Int32, ∀ j : Int32,
+    0 <= i && i < used && start <= j && j < n && a[j].address != 0U →
+    a[i].address < a[j].address
+}
+
+///|
+predicate[T] present(a : FixedArray[Row[T]], start : Int32, n : Int32, r : Row[T]) {
+  ∃ i : Int32, start <= i && i < n && same(a[i], r)
+}
+
+///|
+predicate[T] exact(a : FixedArray[Row[T]], used : Int32, start : Int32, n : Int32, r : Row[T], has : Bool) {
+  r.address != 0U → (
+    (has → present(a, 0, used, r) || present(a, start, n, r)) &&
+    ((present(a, 0, used, r) || present(a, start, n, r)) → has))
+}
+
+///|
+predicate[T] cleared(a : FixedArray[Row[T]], used : Int32, stop : Int32, vacant : Row[T]) {
+  ∀ i : Int32, used <= i && i < stop → same(a[i], vacant)
+}
+
+///|
+/// Isolate the one row crossing the boundary between the untouched
+/// suffix and the retained prefix.
+predicate[T] crossing(a : FixedArray[Row[T]], used : Int32, i : Int32, n : Int32, row : Row[T], r : Row[T], has : Bool) {
+  r.address != 0U → (
+    (has → present(a, 0, used, r) || same(row, r) || present(a, i + 1, n, r)) &&
+    ((present(a, 0, used, r) || same(row, r) || present(a, i + 1, n, r)) → has))
+}

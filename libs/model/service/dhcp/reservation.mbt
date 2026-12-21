@@ -63,7 +63,7 @@ fn Engine::allows_hardware(self : Engine, key : Client, chaddr : Bytes) -> Bool 
   guard !self.reservations.is_empty() && key is Identifier(_) else {
     return true
   }
-  for row in self.store.slots {
+  for row in self.store.slots() {
     match row.state {
       Assigned(lease, _, _) if lease.client() == key && lease.chaddr != chaddr =>
         if self.reserved(row.address) ||
