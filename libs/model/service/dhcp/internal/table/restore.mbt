@@ -10,6 +10,8 @@ fn[T] accepts(
     if i > 0 && rows[i - 1].address >= rows[i].address {
       break false
     }
+    proof_assert ∀ j : Int32,
+      0 <= j && j < i → rows[j].address < rows[i].address
   } nobreak {
     true
   } where {
