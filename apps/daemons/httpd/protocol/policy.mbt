@@ -113,7 +113,7 @@ fn secure_fields() -> Array[@header.Header] {
 }
 
 ///|
-fn refused(status : Int32, target~ : String = "") -> Bytes {
+fn refusal_fields(status : Int32, target : String) -> Array[@header.Header] {
   let fields = secure_fields()
   if status == 401 {
     fields.push(
@@ -127,6 +127,12 @@ fn refused(status : Int32, target~ : String = "") -> Bytes {
     }
     fields.push(@header.Header::of("allow", verb))
   }
+  fields
+}
+
+///|
+fn refused(status : Int32, target~ : String = "") -> Bytes {
+  let fields = refusal_fields(status, target)
   @http1.Response::of(status, fields~, keep_alive=false).encode()
 }
 

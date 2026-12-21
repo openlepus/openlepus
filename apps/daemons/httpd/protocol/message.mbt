@@ -191,3 +191,10 @@ pub fn Answer::decode(data : Bytes) -> Answer raise {
   }
   { status, length, mime, lang, code, params, operation, }
 }
+
+///|
+pub fn Call::upload(self : Call) -> Bool {
+  self.kind is Change &&
+  self.length > 0 &&
+  self.target == @model.AdminAction::System(Install).path()
+}

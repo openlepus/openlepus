@@ -8,13 +8,13 @@ struct Server {
 
 ///|
 /// Parse the provisioned PEM files and check that the leaf owns the key
-/// before advertising readiness. The manager speaks HTTP/1.1, including WSS.
+/// before advertising readiness. Keep HTTP/1.1 for older clients and WSS.
 pub fn Server::new(certificate : String, key : String) -> Server raise {
   let config = @tls.Server::new(
     @x509.pems(certificate),
     @x509.PrivateKey::pem(key),
     versions=[Tls13, Tls12],
-    alpn=["http/1.1"],
+    alpn=["h2", "http/1.1"],
     groups=[@ext.x25519, @ext.secp256r1],
     strict=true,
   )

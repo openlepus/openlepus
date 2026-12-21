@@ -18,6 +18,7 @@ pub struct Stream {
   trace : Bool
   // private fields
 }
+pub fn Stream::h2(Self) -> Bool
 pub async fn Stream::read(Self) -> Bytes?
 pub async fn Stream::write(Self, BytesView) -> Unit
 

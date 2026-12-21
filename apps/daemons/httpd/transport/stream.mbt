@@ -67,3 +67,8 @@ pub async fn Stream::write(self : Stream, data : BytesView) -> Unit {
     self.flush()
   }
 }
+
+///|
+pub fn Stream::h2(self : Stream) -> Bool {
+  self.tls.alpn() == Some("h2")
+}

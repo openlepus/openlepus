@@ -10,6 +10,22 @@ pub async fn serve(
     read: () => stream.read(),
     write: data => stream.write(data),
   }
+  if stream.h2() {
+    return multiplex(
+      client,
+      active,
+      address,
+      authorization => @auth.verify(users, authorization),
+      () => {
+        let socket = @channel.connect()
+        {
+          read: n => socket.read_exactly(n),
+          write: bytes => socket.write(bytes),
+          close: () => socket.close(),
+        }
+      },
+    )
+  }
   exchange(
     client,
     address,
