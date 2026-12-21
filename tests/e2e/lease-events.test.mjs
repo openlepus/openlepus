@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import test from "node:test";
 import { ACK, client, DISCOVER, OFFER, openDhcp, RELEASE, REQUEST, shareLan } from "./dhcp-client.mjs";
+import { leaseLookups } from "./dns-wire.mjs";
 import { boot, connectLab, nativeDhcp, networkOnReload, secondAdmin, servicesProfile } from "./router-lab.mjs";
 
 // Arm before REQUEST or RELEASE. The timer ends when the first matching DOM
@@ -9,13 +10,15 @@ import { boot, connectLab, nativeDhcp, networkOnReload, secondAdmin, servicesPro
 async function observe(page, mac, present) {
   await page.evaluate(({mac, present}) => {
     const list = document.getElementById("leases");
-    if (list.textContent.includes(mac) === present) throw new Error("unexpected initial lease");
+    const find = () => [...list.children].find(item => item.children[2]?.textContent === mac);
+    if (Boolean(find()) === present) throw new Error("unexpected initial lease");
     window.nextLease = new Promise(resolve => {
       const observer = new MutationObserver(() => {
-        if (list.textContent.includes(mac) !== present) return;
+        const row = find();
+        if (Boolean(row) !== present) return;
         clearTimeout(timer);
         observer.disconnect();
-        resolve(true);
+        resolve(present ? [row.children[0].textContent, row.children[1].textContent] : true);
       });
       const timer = setTimeout(() => { observer.disconnect(); resolve(false); }, 8000);
       observer.observe(list, {subtree:true, childList:true, characterData:true});
@@ -45,22 +48,38 @@ test("LAN lease events update live dashboards and survive a manager restart", {t
   const rounds = Number(process.env.OPENLEPUS_LEASE_SAMPLES || 1);
   assert(Number.isInteger(rounds) && rounds >= 1 && rounds <= 30);
   const pages = [page];
+  let previous;
   for (const readers of [1, 2]) {
     if (readers === 2) pages.push(await secondAdmin(page));
     const view = pages.at(-1);
     for (let n = 0; n < rounds; n++) {
-      const discover = link.send(peer, DISCOVER, {flag:true});
+      const hostname = "peer-" + readers + "-" + n;
+      const discover = link.send(peer, DISCOVER, {flag:true, hostname});
       const requested = await link.reply(discover, OFFER);
       await observe(view, mac, true);
       const request = link.send(peer, REQUEST, {...discover, requested, selected:server});
-      const [visible, address] = await Promise.all([
-        view.evaluate(() => window.nextLease).then(ok => {
-          assert(ok, "lease did not appear");
-          return performance.now();
+      const [visible, lease] = await Promise.all([
+        view.evaluate(() => window.nextLease).then(row => ({row, at:performance.now()})),
+        link.reply(request, ACK).then(async address => {
+          const ack = performance.now();
+          if (servicesProfile !== "native") return {address, ack};
+          // Count ARP and every lookup attempt from the same verified ACK.
+          await link.resolve(peer, address);
+          const {expect} = leaseLookups(link, peer, address);
+          await expect(hostname + ".lan.test", address);
+          const dns = performance.now();
+          // Once the returning client's new name resolves, the old one must be gone.
+          if (previous) await expect(previous + ".lan.test");
+          previous = hostname;
+          return {address, ack, dns};
         }),
-        link.reply(request, ACK),
       ]);
-      const added = visible - request.sentAt;
+      const {address, ack, dns} = lease;
+      assert.deepEqual(visible.row, [hostname, address.join(".")], "first lease row after REQUEST");
+      const added = visible.at - request.sentAt;
+      // Independent host observations can arrive in either order.
+      if (dns !== undefined) t.diagnostic("readers=" + readers + " ACK→DNS=" +
+        (dns - ack).toFixed(1) + " ms ACK→DOM=" + (visible.at - ack).toFixed(1) + " ms");
       if (readers === 2 && n === rounds - 1) {
         // Disconnect without releasing. A valid lease remains visible,
         // including after the manager reconstructs it on a new connection.
@@ -72,7 +91,8 @@ test("LAN lease events update live dashboards and survive a manager restart", {t
         await router.expect(/^init: started pid=/);
         await page.locator("#status[data-state=fresh]").waitFor();
         const net = await networkOnReload(view);
-        assert.equal(net.leases.find(row => row.mac === mac)?.address, address.join("."));
+        const restored = net.leases.filter(row => row.mac === mac);
+        assert.deepEqual(restored.map(row => [row.name, row.address]), [visible.row]);
         if (nativeDhcp) {
           assert.equal(net.dhcp.storage, "Ready");
           assert.equal(net.dhcp.pool.bound, 2);
@@ -86,6 +106,7 @@ test("LAN lease events update live dashboards and survive a manager restart", {t
       }
       await observe(view, mac, false);
       const release = link.send(peer, RELEASE, {ciaddr:address, selected:server, unicast:true});
+      link.forget(address);
       assert(await view.evaluate(() => window.nextLease), "released lease did not disappear");
       const removed = performance.now() - release.sentAt;
       t.diagnostic(servicesProfile + " readers=" + readers + " REQUEST→DOM=" + added.toFixed(1) +
