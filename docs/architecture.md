@@ -278,8 +278,6 @@ The controller keeps confirmed settings on a separate filesystem. The manager pa
 
 ## System storage
 
-[LepusFS](lepusfs.md) is an optional [ARM64 filesystem experiment](testing.md#lepusfs-disk-and-root-boot). A dedicated kernel mounts a read-only virtio root and starts a [minimal PID 1](../tests/lepusfs/main.mbt) directly from it. This guest has no network or router services.
-
 ### Mounts and writes
 
 The Linux router boots from a writable initramfs. The following mounts and files belong to the router images.

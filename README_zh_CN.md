@@ -122,4 +122,4 @@ OpenLepus 使用 [MoonBit 形式化验证](https://docs.moonbitlang.com/zh-cn/la
 
 ## 许可证
 
-除另有说明外，OpenLepus 的源代码和文档采用 [Apache License 2.0](LICENSE)。[实验性 Linux 文件系统](platform/linux/lepusfs/)采用 `GPL-2.0-only`。系统镜像中的第三方组件沿用各自的许可证。[EFI 依赖清单](docs/firmware-licenses.md)记录了应用使用的宽松许可证依赖、所选许可选项，以及单独授权的外部固件。
+除另有说明外，OpenLepus 的源代码和文档采用 [Apache License 2.0](LICENSE)。系统镜像中的第三方组件沿用各自的许可证。[EFI 依赖清单](docs/firmware-licenses.md)记录了应用使用的宽松许可证依赖、所选许可选项，以及单独授权的外部固件。

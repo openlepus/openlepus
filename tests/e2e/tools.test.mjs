@@ -111,8 +111,7 @@ test("build plans preserve paths and stop at a corrupt EFI cache entry", t => {
     ["image", "factory", "--efi", "--lab-reference"],
     ["image", "update", "test-2", "--direct", "--lab-reference", "--pad-test"],
     ["firmware", "rescue", "--direct"],
-    ["build", "board-check"], ["run", "coverage", "--ci"], ["lepusfs", "disk"],
-    ["lepusfs", "pack", "tests/lepusfs", root + "/preview.img"],
+    ["build", "board-check"], ["run", "coverage", "--ci"],
   ]) {
     const preview = run(name, "--preview", ...target);
     assert.equal(preview.status, 0, preview.stderr);
@@ -139,9 +138,6 @@ test("build plans preserve paths and stop at a corrupt EFI cache entry", t => {
   assert.notEqual(run("image", "--preview", "update", "test-2", "--direct", "--maintenance-installation", "--lab-reference").status, 0);
   assert.notEqual(run("image", "--preview", "device", "--watchdog", "--hardware").status, 0);
   assert.notEqual(run("image", "--preview", "bpi-r3", "--watchdog", "--hardware", "macs").status, 0);
-  const missingImage = run("lepusfs", "pack", "tests/lepusfs");
-  assert.notEqual(missingImage.status, 0);
-  assert.match(missingImage.stderr, /Usage: moon run tools\/lepusfs\.mbtx/);
   assert.notEqual(run("firmware", "http", root + "/absent.fd").status, 0);
   assert.deepEqual(readdirSync(root), []);
   mkdirSync(root + "/efi");
