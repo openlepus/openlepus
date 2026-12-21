@@ -92,6 +92,7 @@ pub(all) enum Event {
 
 type Inbox[T]
 pub async fn[T] Inbox::claim(Self[T]) -> Bool
+pub async fn[T] Inbox::confirming(Self[T]) -> Bool
 pub async fn[T] Inbox::finish(Self[T]) -> Unit
 pub async fn[T] Inbox::finish_confirmation(Self[T]) -> Unit
 pub async fn[T] Inbox::pending(Self[T]) -> Bool

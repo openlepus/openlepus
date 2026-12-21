@@ -17,6 +17,12 @@ fn submit(
     Configure(Wired, _) => Wired
     Configure(Wireless, _) => Wireless
     System(_) => System
+    ServiceRestart
+    | ServiceResult
+    | ManagerRestart
+    | ManagerResult
+    | NetworkRestart
+    | NetworkResult => System
   }
   post(action.path(), body, done, begin_operation(editor), (ticket, id) => {
     link_operation(ticket, id)

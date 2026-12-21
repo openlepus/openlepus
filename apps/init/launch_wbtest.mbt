@@ -106,9 +106,26 @@ async test "only the designated controller retains a sender across exec" {
   assert_eq(inbox.receive(), Idle)
   assert_eq(stop_test_child(owner), owner)
   reaped = true
-  assert_eq(read_input([b'\x00'], 0, false, inbox.fd()), 0)
+  assert_eq(read_input([b'\x00'], 0, false, inbox.fd(), -1), 0)
   assert_eq(inbox.receive(), Closed)
   check_child(peer, "20", restricted=true)
+}
+
+///|
+test "supervisor waits on both control descriptors without consuming either" {
+  guard @profile.Inbox::open() is Some(inbox) &&
+    @profile.Inbox::open() is Some(control) else {
+    fail("socketpairs unavailable")
+  }
+  defer inbox.close()
+  defer control.close()
+  let frame = b"control"
+  assert_eq(write_file(control.sender(), frame, frame.length().to_int64()), 7L)
+  let before = monotonic_ms()
+  assert_eq(read_input([b'\x00'], 1000, false, inbox.fd(), control.fd()), 0)
+  assert_true(monotonic_ms() - before < 750L)
+  // The waiting primitive must leave the frame for the actual protocol.
+  assert_true(control.receive() is Closed)
 }
 
 ///|

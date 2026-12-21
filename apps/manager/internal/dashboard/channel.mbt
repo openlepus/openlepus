@@ -52,58 +52,78 @@ async fn run_router(
     group.spawn_bg(no_wait=true, () => hub.run())
     group.spawn_bg(no_wait=true, @operations.serve_history)
     group.spawn_bg(no_wait=true, () => forward_network_events(hub))
-    @channel.serve(stream => {
-      let call = @async.with_timeout(@protocol.HEAD_MS, () => {
-        let prefix = stream.read_exactly(@protocol.PREFIX)
-        @protocol.Call::decode(
-          prefix + stream.read_exactly(@protocol.packet_size(prefix)),
-        )
-      })
-      @channel.check(stream, call.address)
-      let lang : @ui.Locale = if call.english { En } else { ZhCN }
-      let result = match call.kind {
-        Read if call.target == @model.FILESYSTEMS_PATH =>
-          asset(
-            "application/json",
-            @utf8.encode(@json.to_json(@filesystems.snapshot()).stringify()),
+    @channel.serve(
+      stream => {
+        let call = @async.with_timeout(@protocol.HEAD_MS, () => {
+          let prefix = stream.read_exactly(@protocol.PREFIX)
+          @protocol.Call::decode(
+            prefix + stream.read_exactly(@protocol.packet_size(prefix)),
           )
-        Read if call.target == @model.PROCESSES_PATH =>
-          match process_snapshot(process_busy, @processes.collect_processes) {
-            Some(body) => asset("application/json", @utf8.encode(body))
-            None => message(lang, 503, Unavailable)
-          }
-        Read => page(assets, sample, call.target, lang)
-        Observe | Poll =>
-          if call.origin != "https://" + call.host ||
-            call.mime != "application/json" {
-            message(lang, 403, LocalOnly)
-          } else {
+        })
+        @channel.check(stream, call.address)
+        let lang : @ui.Locale = if call.english { En } else { ZhCN }
+        let result = match call.kind {
+          Read if call.target == @model.FILESYSTEMS_PATH =>
+            asset(
+              "application/json",
+              @utf8.encode(@json.to_json(@filesystems.snapshot()).stringify()),
+            )
+          Read if call.target == @model.PROCESSES_PATH =>
+            match process_snapshot(process_busy, @processes.collect_processes) {
+              Some(body) => asset("application/json", @utf8.encode(body))
+              None => message(lang, 503, Unavailable)
+            }
+          Read if call.target == @model.AdminAction::ServiceRestart.path() =>
+            service_restart_snapshot(lang)
+          Read if call.target == @model.AdminAction::ManagerRestart.path() =>
+            supervised_snapshot(lang, Manager)
+          Read if call.target == @model.AdminAction::NetworkRestart.path() =>
+            supervised_snapshot(lang, Network)
+          Read => page(assets, sample, call.target, lang)
+          Observe | Poll =>
+            if call.origin != "https://" + call.host ||
+              call.mime != "application/json" {
+              message(lang, 403, LocalOnly)
+            } else {
+              let body : Body = {
+                stream,
+                left: call.length,
+                controller: @io.BinaryReaderController(),
+              }
+              match selection(body) {
+                None => invalid_selection()
+                Some(choice) if call.kind is Observe =>
+                  return observe(stream, hub, choice)
+                Some(choice) => batch(hub, choice, lang)
+              }
+            }
+          Change => {
             let body : Body = {
               stream,
               left: call.length,
               controller: @io.BinaryReaderController(),
             }
-            match selection(body) {
-              None => invalid_selection()
-              Some(choice) if call.kind is Observe =>
-                return observe(stream, hub, choice)
-              Some(choice) => batch(hub, choice, lang)
-            }
+            submit(call, lang, body, hub)
           }
-        Change => {
-          let body : Body = {
-            stream,
-            left: call.length,
-            controller: @io.BinaryReaderController(),
-          }
-          submit(call, lang, body, hub)
         }
-      }
-      @async.with_timeout(@protocol.RESPONSE_MS, () => {
-        stream.write(result.head.encode())
-        stream.write(result.body)
-      })
-    })
+        @async.with_timeout(@protocol.RESPONSE_MS, () => {
+          stream.write(result.head.encode())
+          stream.write(result.body)
+        })
+      },
+      ready=() => {
+        // The Unix listener is now bound. A delayed peer must not prevent
+        // other clients from reaching this manager.
+        for attempt in 0..<4 {
+          if @restart.notify_supervisor_ready() {
+            return
+          }
+          if attempt < 3 {
+            @async.sleep(100)
+          }
+        }
+      },
+    )
   })
 }
 
@@ -119,6 +139,26 @@ async fn submit(
     return message(lang, 405, Method)
   }
   match action {
+    ManagerRestart | ManagerResult | NetworkRestart | NetworkResult =>
+      supervised_change(
+        call,
+        lang,
+        body,
+        target=if action is (NetworkRestart | NetworkResult) {
+          Network
+        } else {
+          Manager
+        },
+        query=action is (ManagerResult | NetworkResult),
+      ) catch {
+        err if @async.is_being_cancelled() => raise err
+        _ => message(lang, 503, ServiceRestartUnknown)
+      }
+    ServiceRestart | ServiceResult =>
+      service_restart(call, lang, body, query=action is ServiceResult) catch {
+        err if @async.is_being_cancelled() => raise err
+        _ => message(lang, 503, ServiceRestartUnknown)
+      }
     System(operation) => {
       guard @router.slot() is Some(_) else { return message(lang, 405, Method) }
       update(call, lang, body, operation, stage => {

@@ -319,6 +319,24 @@ pub(all) enum Message {
   Restarting
   UpdateFailed
   UpdatePending
+  ServiceRestartDone
+  ServiceRestartUnknown
+  ServiceRestartUnavailable
+  ServiceRestartRefresh
+  ServiceRestartManager
+  ServiceRestartReviewManager
+  ServiceRestartNetwork
+  ServiceRestartReviewNetwork
+  ServiceRestartReviewHttps
+  ServiceRestartReviewNtp
+  ServiceRestartHttps
+  ServiceRestartNtp
+  ServiceRestartDns
+  ServiceRestartDhcp
+  ServiceRestartReviewDns
+  ServiceRestartReviewDhcp
+  ServiceRestartLoading
+  ServiceRestartSubmitting
   SettingsOrigin
   SettingsLarge
   SettingsBusy
@@ -1395,6 +1413,90 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
       (
         "update_pending",
         ("请先完成系统更新", "Finish the system update first."),
+      )
+    ServiceRestartDone =>
+      ("service_restart_done", ("服务已重启", "Service restarted."))
+    ServiceRestartUnknown =>
+      (
+        "service_restart_unknown",
+        (
+          "无法确认重启结果，请先检查服务状态。", "Restart outcome unknown. Check service status before retrying.",
+        ),
+      )
+    ServiceRestartUnavailable =>
+      (
+        "service_restart_unavailable",
+        (
+          "服务暂不可重启，请检查当前设置和状态。", "Service restart unavailable. Check current settings and status.",
+        ),
+      )
+    ServiceRestartRefresh =>
+      (
+        "service_restart_refresh",
+        ("检查可重启服务", "Check restartable services"),
+      )
+    ServiceRestartNetwork =>
+      (
+        "service_restart_network",
+        ("重启网络控制器", "Restart network controller"),
+      )
+    ServiceRestartReviewNetwork =>
+      (
+        "service_restart_review_network",
+        (
+          "重启网络控制器？网络和管理页面会短暂断开。重连后将查询结果。",
+          "Restart the network controller? Networking and this page will briefly disconnect. The page will check the result after reconnecting.",
+        ),
+      )
+    ServiceRestartManager =>
+      ("service_restart_manager", ("重启管理服务", "Restart Web manager"))
+    ServiceRestartReviewManager =>
+      (
+        "service_restart_review_manager",
+        (
+          "重启管理服务？页面会短暂断开，重连后将查询结果。",
+          "Restart the Web manager? This page will briefly disconnect and check the result after reconnecting.",
+        ),
+      )
+    ServiceRestartHttps =>
+      ("service_restart_https", ("重启 HTTPS", "Restart HTTPS"))
+    ServiceRestartNtp => ("service_restart_ntp", ("重启 NTP", "Restart NTP"))
+    ServiceRestartReviewHttps =>
+      (
+        "service_restart_review_https",
+        (
+          "重启 HTTPS 服务？管理连接会短暂中断，重连后将查询结果。",
+          "Restart HTTPS? Management will briefly disconnect. This page will check the result after reconnecting.",
+        ),
+      )
+    ServiceRestartReviewNtp =>
+      (
+        "service_restart_review_ntp",
+        ("确认重启 NTP 时间服务？", "Restart the NTP time service?"),
+      )
+    ServiceRestartDns =>
+      ("service_restart_dns", ("重启 LAN DNS", "Restart LAN DNS"))
+    ServiceRestartDhcp =>
+      ("service_restart_dhcp", ("重启 LAN DHCP", "Restart LAN DHCP"))
+    ServiceRestartReviewDns =>
+      (
+        "service_restart_review_dns",
+        ("确认重启 LAN DNS？", "Restart LAN DNS?"),
+      )
+    ServiceRestartReviewDhcp =>
+      (
+        "service_restart_review_dhcp",
+        ("确认重启 LAN DHCP？", "Restart LAN DHCP?"),
+      )
+    ServiceRestartLoading =>
+      (
+        "service_restart_loading",
+        ("正在检查服务…", "Checking services…"),
+      )
+    ServiceRestartSubmitting =>
+      (
+        "service_restart_submitting",
+        ("正在重启服务…", "Restarting service…"),
       )
     SettingsOrigin =>
       (

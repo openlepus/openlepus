@@ -1,0 +1,36 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/services/restart"
+
+import {
+  "moonbitlang/core/debug",
+  "openlepus/model/service",
+}
+
+// Values
+pub async fn notify_supervisor_ready() -> Bool
+
+pub async fn observe() -> @service.RestartSnapshot?
+
+pub async fn observe_supervisor() -> @service.SupervisorRestartSnapshot?
+
+pub async fn restart(@service.RestartTarget) -> ClientResult
+
+pub async fn restart_observed(@service.RestartIntent) -> ClientResult
+
+pub async fn supervisor_request(@service.SupervisorRestartIntent, query~ : Bool) -> ClientResult
+
+pub async fn worker_result(@service.RestartIntent) -> ClientResult
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum ClientResult {
+  Result(@service.RestartAdmission)
+  NoOwner
+  Unknown
+}
+
+// Type aliases
+
+// Traits

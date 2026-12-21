@@ -1,1 +1,6 @@
+import {
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+}
+
 proof_enabled = true

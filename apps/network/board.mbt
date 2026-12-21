@@ -28,6 +28,8 @@ priv struct Wired {
   lan : String
   fixture : LabServices?
   services : Listeners
+  https : ForegroundSlot
+  ntp : ForegroundSlot
 }
 
 ///|
@@ -64,7 +66,14 @@ fn wired_ports(
   guard wan is Some(wan) && lan is Some(lan) && @ports.wired(wan, lan, virt~) else {
     fail("expected a supported WAN and LAN pair")
   }
-  { wan, lan, fixture: None, services: Listeners::new(Lan, option=profile), }
+  {
+    wan,
+    lan,
+    fixture: None,
+    https: ForegroundSlot::new(),
+    ntp: ForegroundSlot::new(),
+    services: Listeners::new(Lan, option=profile),
+  }
 }
 
 ///|
@@ -345,6 +354,8 @@ fn lab_ports(wan : String, lan : String, shared~ : Bool = false) -> Wired {
     wan,
     lan,
     services: Listeners::new(Lan),
+    https: ForegroundSlot::new(),
+    ntp: ForegroundSlot::new(),
     fixture: Some({
       wireless_subnet: if shared {
         None

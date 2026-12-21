@@ -5,6 +5,7 @@ import {
   "openlepus/model",
   "openlepus/model/rescue",
   "openlepus/services/linux",
+  "openlepus/services/linux/roles",
   "openlepus/services/router",
   "openlepus/services/metrics",
   "moonbitlang/core/async",

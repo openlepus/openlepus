@@ -26,6 +26,19 @@ pub(all) enum Outcome {
 }
 
 ///|
+/// This lease is shared with the network owner's service replacement. Keep
+/// it for the entire write, and release it on cancellation or failure.
+async fn with_firmware_lease(work : async () -> Outcome) -> Outcome {
+  let lease = match @roles.ChangeLease::acquire() {
+    Acquired(lease) => lease
+    Busy => return Busy
+    Unavailable => return Unavailable
+  }
+  defer lease.close()
+  work()
+}
+
+///|
 pub async fn execute(
   command : Command,
   address~ : String?,
@@ -37,71 +50,74 @@ pub async fn execute(
     return Unavailable
   }
   @router.with_change(Busy, unavailable=ControllerUnavailable, () => {
-    guard @router.storage_allows(None) else { return StorageUnavailable }
-    // The owner publishes the trial before removing its request. Check
-    // the inbox first so a concurrent handoff cannot hide both records.
-    guard !@router.wired.pending() && !@router.wireless.pending() else {
-      return Conflict
-    }
-    let (deadline, settings) = @router.active_settings()
-    guard address == Some(settings.lan) &&
-      deadline == 0 &&
-      !@router.restarting() &&
-      (command is Confirm) == @router.trial_boot() else {
-      return Conflict
-    }
-    // Only the owner of the change gate can end an operation. A rejected
-    // concurrent request must never clear another operator's progress.
-    let mut restarting = false
-    defer (if !restarting { report(Idle) })
-    match command {
-      Restart(request) => {
-        guard @router.restart_allowed(request) else { return Conflict }
-        @router.restart()
-        restarting = true
-        report(Restarting)
-        Restarting
+    with_firmware_lease(() => {
+      guard @router.storage_allows(None) else { return StorageUnavailable }
+      // The owner publishes the trial before removing its request. Check
+      // the inbox first so a concurrent handoff cannot hide both records.
+      guard !@router.wired.pending() && !@router.wireless.pending() else {
+        return Conflict
       }
-      Reset => {
-        report(Resetting)
-        @fs.write_text("/state/reset", "yes", permission=0o600)
-        @router.restart()
-        restarting = true
-        Resetting
+      let (deadline, settings) = @router.active_settings()
+      guard address == Some(settings.lan) &&
+        deadline == 0 &&
+        !@router.restarting() &&
+        (command is Confirm) == @router.trial_boot() else {
+        return Conflict
       }
-      Confirm => {
-        guard current is System(active) else { return Conflict }
-        guard @metrics.uptime_seconds() <
-          @model.SYSTEM_TRIAL_SECONDS.to_uint64() else {
-          return Expired
+      // Only the owner of the change gate can end an operation. A rejected
+      // concurrent request must never clear another operator's progress.
+      let mut restarting = false
+      defer (if !restarting { report(Idle) })
+      match command {
+        Restart(request) => {
+          guard @router.restart_allowed(request) else { return Conflict }
+          @router.restart()
+          restarting = true
+          report(Restarting)
+          Restarting
         }
-        report(Confirming)
-        let disk = UpdateDisk::open("/dev/vda")
-        defer disk.close()
-        disk.record(Confirmed, active)
-        record_saved()
-        @router.publish(SystemConfirmed)
-        Confirmed
-      }
-      Install(source, length~) => {
-        guard @router.update_radio_ready() else { return WirelessPending }
-        let disk = UpdateDisk::open("/dev/vda")
-        defer disk.close()
-        report(Receiving)
-        guard write_upgrade(length, source, disk, current, report) is Some(next) else {
-          return Invalid
+        Reset => {
+          report(Resetting)
+          @fs.write_text("/state/reset", "yes", permission=0o600)
+          @router.restart()
+          restarting = true
+          Resetting
         }
-        // Both paths publish a one-shot boot only after a durable, exact readback.
-        guard @router.has_control() else { return ControllerUnavailable }
-        guard @router.storage_allows(None) else { return StorageUnavailable }
-        guard @router.update_radio_ready() else { return WirelessPending }
-        disk.record(Trial, next)
-        record_saved()
-        @router.restart()
-        restarting = true
-        report(Restarting)
-        Restarting
+        Confirm => {
+          guard current is System(active) else { return Conflict }
+          guard @metrics.uptime_seconds() <
+            @model.SYSTEM_TRIAL_SECONDS.to_uint64() else {
+            return Expired
+          }
+          report(Confirming)
+          let disk = UpdateDisk::open("/dev/vda")
+          defer disk.close()
+          disk.record(Confirmed, active)
+          record_saved()
+          @router.publish(SystemConfirmed)
+          Confirmed
+        }
+        Install(source, length~) => {
+          guard @router.update_radio_ready() else { return WirelessPending }
+          let disk = UpdateDisk::open("/dev/vda")
+          defer disk.close()
+          report(Receiving)
+          guard write_upgrade(length, source, disk, current, report)
+            is Some(next) else {
+            return Invalid
+          }
+          // Both paths publish a one-shot boot only after a durable, exact readback.
+          guard @router.has_control() else { return ControllerUnavailable }
+          guard @router.storage_allows(None) else { return StorageUnavailable }
+          guard @router.update_radio_ready() else { return WirelessPending }
+          disk.record(Trial, next)
+          record_saved()
+          @router.restart()
+          restarting = true
+          report(Restarting)
+          Restarting
+        }
       }
-    }
+    })
   })
 }

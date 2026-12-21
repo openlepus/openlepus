@@ -16,6 +16,8 @@ import {
   "openlepus/services/journal",
   "openlepus/services/processes",
   "openlepus/services/router",
+  "openlepus/services/restart",
+  "openlepus/model/service",
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/http",

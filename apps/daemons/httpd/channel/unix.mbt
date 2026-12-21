@@ -46,7 +46,10 @@ pub async fn connect() -> @raw_fd.RawFdStream {
 }
 
 ///|
-pub async fn serve(handle : async (@raw_fd.RawFdStream) -> Unit) -> Unit {
+pub async fn serve(
+  handle : async (@raw_fd.RawFdStream) -> Unit,
+  ready~ : async () -> Unit = () => (),
+) -> Unit {
   let fd = start()
   guard fd >= 0 else { fail("cannot start management socket") }
   defer stop()
@@ -56,6 +59,7 @@ pub async fn serve(handle : async (@raw_fd.RawFdStream) -> Unit) -> Unit {
   let slots = @async.Semaphore(64)
   println("OpenLepus OS  manager ready")
   @async.with_task_group(group => {
+    group.spawn_bg(no_wait=true, allow_failure=true, ready)
     while true {
       slots.acquire()
       match accept() {

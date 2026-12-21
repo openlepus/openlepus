@@ -10,8 +10,9 @@ import {
 import {
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
 } for "wbtest"
 
 options(
-  "native-stub": [ "roles.c" ],
+  "native-stub": [ "roles.c", "control.c", "change_gate.c" ],
 )

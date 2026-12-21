@@ -69,7 +69,7 @@ pub async fn[T] Inbox::pending(self : Inbox[T]) -> Bool {
 }
 
 ///|
-async fn[T] Inbox::confirming(self : Inbox[T]) -> Bool {
+pub async fn[T] Inbox::confirming(self : Inbox[T]) -> Bool {
   @fs.exists(self.confirmation)
 }
 

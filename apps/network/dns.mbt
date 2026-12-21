@@ -188,6 +188,101 @@ async fn Wired::start_lan_dns(
 }
 
 ///|
+/// The network owner calls this only from its serialized reconciliation
+/// loop, after authenticating and binding the request to its generation.
+/// Never substitute a trial candidate for the confirmed listener settings.
+fn lan_replacement_settings(
+  owner : Persistence[@model.Settings],
+  instance : @service.Instance,
+) -> @model.Settings raise {
+  guard instance.subnet == Lan &&
+    owner.can_apply() &&
+    owner.trial is Confirmed(settings) else {
+    fail("listener replacement unavailable")
+  }
+  settings
+}
+
+///|
+/// Replace only the selected LAN role using the same arguments and
+/// reservations as normal activation. The caller owns request admission,
+/// trial serialization, operation results and shutdown handling.
+async fn Wired::replace_lan_listener(
+  self : Wired,
+  owner : Persistence[@model.Settings],
+  instance : @service.Instance,
+  retry~ : Bool = false,
+) -> Unit {
+  let settings = lan_replacement_settings(owner, instance)
+  guard !@async.is_being_cancelled() else {
+    fail("listener replacement cancelled")
+  }
+  self.services.launch(
+    role => self.lan_dns_args(settings, role~),
+    replace=if retry { None } else { Some(instance) },
+    retry=if retry { Some(instance) } else { None },
+    reservations=settings.reservations,
+  )
+}
+
+///|
+/// Called by the authenticated request adapter on the network owner's
+/// serialized loop. The gate only correlates requests; it is not authority.
+async fn Wired::request_lan_restart(
+  self : Wired,
+  owner : Persistence[@model.Settings],
+  gate : @service.RestartGate,
+  request : @service.RestartRequest,
+) -> @service.RestartAdmission {
+  let role : @service.Role = match request.target {
+    LanDhcp => Dhcp
+    LanDns => Dns
+    _ => return Unavailable
+  }
+  let runtime = match role {
+    Dhcp => self.services.dhcp
+    Dns => self.services.dns
+  }
+  let candidate = if self.services.replacement is Some(pending) &&
+    pending.instance.role == role &&
+    pending.retired {
+    Some((pending.instance, true))
+  } else if runtime.snapshot().running {
+    Some((@service.capture(runtime), false))
+  } else {
+    None
+  }
+  let epoch = match candidate {
+    Some((instance, _)) => instance.epoch
+    None => request.epoch
+  }
+  let decision = gate.admit(
+    request,
+    epoch~,
+    available=candidate is Some(_) &&
+      owner.can_apply() &&
+      !self.services.writing,
+  )
+  guard decision == Accepted else { return decision }
+  guard candidate is Some((instance, retry)) else {
+    ignore(gate.finish(request, RestartFailed))
+    return Finished(RestartFailed)
+  }
+  let result : @service.RestartResult = try {
+    self.replace_lan_listener(owner, instance, retry~)
+    RestartSucceeded
+  } catch {
+    err if @async.is_being_cancelled() => {
+      ignore(gate.finish(request, RestartFailed))
+      raise err
+    }
+    _ => RestartFailed
+  }
+  guard gate.finish(request, result) else { fail("restart result lost") }
+  Finished(result)
+}
+
+///|
 fn Listeners::radio_args(
   self : Listeners,
   role : @service.Role,

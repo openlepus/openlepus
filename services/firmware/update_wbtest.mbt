@@ -82,3 +82,50 @@ async test "buffered writes let an observer run before the next progress step" {
     })
   })
 }
+
+///|
+/// Run only inside a private mount namespace with disposable /run.
+async test "isolated firmware lease excludes a service restart owner" {
+  if @env.get_env_var("OPENLEPUS_CONTROL_ISOLATED") != Some("1") {
+    return
+  }
+  guard @roles.ChangeLease::acquire() is Acquired(restart_owner) else {
+    fail("restart owner lease unavailable")
+  }
+  let called = Ref(false)
+  assert_true(
+    with_firmware_lease(() => {
+      called.val = true
+      Confirmed
+    })
+    is Busy,
+  )
+  assert_false(called.val)
+  restart_owner.close()
+  assert_true(
+    with_firmware_lease(() => {
+      called.val = true
+      assert_true(@roles.ChangeLease::acquire() is Busy)
+      Confirmed
+    })
+    is Confirmed,
+  )
+  assert_true(called.val)
+  try with_firmware_lease(() => raise Failure("interrupted write")) catch {
+    Failure("interrupted write") => ()
+    err => raise err
+  } noraise {
+    _ => fail("write failure was suppressed")
+  }
+  let cancelled = @async.with_timeout_opt(50, () => {
+    with_firmware_lease(() => {
+      @async.sleep(5000)
+      Confirmed
+    })
+  })
+  assert_true(cancelled is None)
+  guard @roles.ChangeLease::acquire() is Acquired(after) else {
+    fail("firmware lease not released")
+  }
+  after.close()
+}

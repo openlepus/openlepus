@@ -9,6 +9,7 @@ import {
 
 import {
   "moonbitlang/core/async",
+  "moonbitlang/core/async/process",
 } for "wbtest"
 
 options(

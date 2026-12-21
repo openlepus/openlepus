@@ -125,6 +125,74 @@ pub(all) enum Resolver {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum RestartAdmission {
+  Accepted
+  Pending
+  Finished(RestartResult)
+  Invalid
+  Stale
+  Unavailable
+  Busy
+  Conflict
+}
+pub fn RestartAdmission::from_wire(String) -> Self?
+pub fn RestartAdmission::wire(Self) -> String
+
+type RestartGate
+pub fn RestartGate::admit(Self, RestartRequest, epoch~ : UInt64, available~ : Bool) -> RestartAdmission
+pub fn RestartGate::finish(Self, RestartRequest, RestartResult) -> Bool
+pub fn RestartGate::new(String) -> Self?
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RestartIntent {
+  operation : String?
+  owner : String
+  target : RestartTarget
+  epoch : UInt64
+}
+pub fn RestartIntent::decode(String) -> Self raise
+pub fn RestartIntent::encode(Self) -> String raise
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RestartRequest {
+  owner : String
+  operation : String
+  target : RestartTarget
+  epoch : UInt64
+}
+pub fn RestartRequest::decode(String) -> Self raise
+pub fn RestartRequest::encode(Self) -> String raise
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RestartResult {
+  RestartSucceeded
+  RestartFailed
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RestartSnapshot {
+  owner : String
+  lan_dhcp : UInt64?
+  lan_dns : UInt64?
+  https : UInt64?
+  ntp : UInt64?
+}
+pub fn RestartSnapshot::decode(String) -> Self raise
+pub fn RestartSnapshot::encode(Self) -> String raise
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RestartTarget {
+  Manager
+  Network
+  Https
+  Ntp
+  LanDhcp
+  LanDns
+  RadioDhcp
+  RadioDns
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum Role {
   Dhcp
   Dns
@@ -159,6 +227,26 @@ pub(all) enum Subnet {
   Lan
   Radio
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SupervisorRestartIntent {
+  owner : String
+  operation : String
+  target : RestartTarget
+  epoch : UInt64
+}
+pub fn SupervisorRestartIntent::decode(String) -> Self raise
+pub fn SupervisorRestartIntent::encode(Self) -> String raise
+pub fn SupervisorRestartIntent::request(Self) -> RestartRequest
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SupervisorRestartSnapshot {
+  owner : String
+  manager : UInt64?
+  network : UInt64?
+}
+pub fn SupervisorRestartSnapshot::decode(String) -> Self raise
+pub fn SupervisorRestartSnapshot::encode(Self) -> String raise
 
 pub(all) enum Trial[T] {
   Confirmed(T)

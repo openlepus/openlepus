@@ -9,22 +9,25 @@ element("language").onclick = () => {
 const timeFormat = new Intl.DateTimeFormat(language(), {
   hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
 });
-async function post(path, type, body, done, ticket, linked) {
+async function post(path, type, body, done, ticket, linked, timeout = 0) {
   let operation = "";
   let message = "";
   let accepted = false;
+  let code = "";
   try {
     const response = await fetch(path, {
       method: "POST", headers: { "Accept-Language": language(), "Content-Type": type }, body,
+      ...(timeout ? { signal: AbortSignal.timeout(timeout) } : {}),
     });
     // A proxy error page has no localized management message.
     if (response.headers.has("X-OpenLepus-Code")) {
+      code = response.headers.get("X-OpenLepus-Code");
       message = await response.text();
       accepted = response.ok;
       operation = response.headers.get("X-OpenLepus-Operation") ?? "";
     }
   } catch { /* The network or the management address may have changed. */ }
-  if (linked(ticket, operation)) done(accepted, message);
+  if (linked(ticket, operation)) done(accepted, message, code);
 }
 
 let observation;
@@ -74,6 +77,43 @@ const browser = {
   },
   submit(path, body, done, ticket, linked) {
     post(path, "application/json", body, done, ticket, linked);
+  },
+  serviceOperation() { return crypto.randomUUID(); },
+  serviceSubmit(path, resultPath, body, done, ticket, linked) {
+    if (!resultPath) return post(path, "application/json", body, done, ticket, linked, 15000);
+    // The manager or HTTPS listener can disappear before writing its response.
+    // Only the read-only endpoint may be contacted again.
+    post(path, "application/json", body, async (ok, message, code) => {
+      if (ok || (message && code !== "service_restart_unknown")) return done(ok, message);
+      const deadline = performance.now() + 13000;
+      while (performance.now() < deadline && linked(ticket, "")) {
+        await new Promise(resolve => setTimeout(resolve, 400));
+        try {
+          const response = await fetch(resultPath, {
+            method:"POST", headers:{"Accept-Language":language(),"Content-Type":"application/json"},
+            body, signal:AbortSignal.timeout(1500), cache:"no-store",
+          });
+          const code = response.headers.get("X-OpenLepus-Code");
+          if (code && code !== "service_restart_unknown") {
+            const result = await response.text();
+            if (linked(ticket, "")) done(response.ok, result);
+            return;
+          }
+        } catch { /* The management socket can still be reopening. */ }
+      }
+      if (linked(ticket, "")) done(false, "");
+    }, ticket, linked, 3000);
+  },
+  async serviceSnapshot(ticket, managerPath, networkPath, done) {
+    async function read(path) {
+      try {
+        const response = await fetch(path, {cache:"no-store", signal:AbortSignal.timeout(5000)});
+        const text = response.ok ? await response.text() : "";
+        return text.length <= 512 ? text : "";
+      } catch { return ""; }
+    }
+    const [lan, manager, network] = await Promise.all([read("/api/v1/service/restart"),read(managerPath),read(networkPath)]);
+    done(ticket, lan, manager, network);
   },
   has(id) { return element(id) !== null; },
   text(id, value) {

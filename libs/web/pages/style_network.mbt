@@ -362,7 +362,7 @@ fn form_rules() -> Array[Rule] {
     ]),
     Style(".editor-toggle .icon", [Width(Px(16)), Height(Px(16))]),
     Style(
-      ".editor-toggle:disabled,.settings:has([aria-expanded=false])>.editor,#reset-form:not([data-state=open]),#restart-form:not([data-state=open])",
+      ".editor-toggle:disabled,.settings:has([aria-expanded=false])>.editor,#reset-form:not([data-state=open]),#restart-form:not([data-state=open]),#service-restart-review:not([data-state=open])",
       [Display(None)],
     ),
     Style(".editor", [

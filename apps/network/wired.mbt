@@ -128,6 +128,7 @@ async fn Wired::start_httpd(self : Wired, s : @model.Settings) -> Unit {
       },
     )
   })
+  self.https.started(child)
   println("\{path} httpd pid=\{child.pid}")
   println("https ready")
 }
@@ -150,5 +151,6 @@ async fn Wired::start_ntp(self : Wired, s : @model.Settings) -> Unit {
       ]),
     )
   })
+  self.ntp.started(child)
   println("\{path} ntpd pid=\{child.pid}")
 }

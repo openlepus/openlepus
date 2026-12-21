@@ -204,6 +204,20 @@ async function interruptUpdate(page, en, router, image, upload, mark) {
   const records = await region(image,4096,1536);
   const base = 97*1048576;
   const untouched = await region(image,base+block,block);
+  const nativeDevice = process.env.OPENLEPUS_LAB_REFERENCE !== "1";
+  const serviceBefore = nativeDevice ? await page.evaluate(async () => {
+    const response = await fetch("/api/v1/service/restart", {cache:"no-store"});
+    if (!response.ok) throw Error("service snapshot unavailable");
+    return response.json();
+  }) : undefined;
+  if (nativeDevice) assert(serviceBefore["lan-dnsd"] > 0);
+  const serviceRestart = () => page.evaluate(async previous => {
+    const response = await fetch("/api/v1/service/restart", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({owner:previous.owner, target:"lan-dnsd", epoch:previous["lan-dnsd"]}),
+    });
+    return response.status;
+  }, serviceBefore);
   const start = () => request(origin+"/api/v1/update", {
     method:"POST", auth, ca, agent:false,
     headers:{Origin:origin,"Content-Type":"application/octet-stream","Content-Length":bytes.length},
@@ -261,6 +275,11 @@ async function interruptUpdate(page, en, router, image, upload, mark) {
     }
     // Service admission is independent of disabled controls.
     await localizedError(en, "restart", {restart:writing.boot_session}, 409, "busy", "en", "Another operation is in progress.");
+    if (nativeDevice) {
+      assert.equal(await serviceRestart(), 409);
+      const current = await page.evaluate(async () => (await fetch("/api/v1/service/restart")).json());
+      assert.deepEqual(current, serviceBefore);
+    }
     assert.equal(await page.evaluate(async () => (await fetch("/api/v1/update", {
       method:"POST", headers:{"Content-Type":"application/octet-stream"},body:"bad",
     })).status),409);
@@ -273,11 +292,75 @@ async function interruptUpdate(page, en, router, image, upload, mark) {
     assert.equal(await view.locator("#maintenance").textContent(), "");
     assert(await view.locator("#apply").isEnabled());
   }
+  if (nativeDevice) {
+    const deadline = performance.now() + 10000;
+    let result = 409;
+    while (result === 409 && performance.now() < deadline) {
+      result = await serviceRestart();
+      if (result === 409) await delay(100);
+    }
+    assert.equal(result, 202);
+  }
   assert.equal(await upload(),422);
   bytes[prefix+block] ^= 1;
   await reject();
   assert((await region(image,base+block,block)).equals(untouched));
   assert((await region(image,4096,1536)).equals(records));
+}
+
+// OLST must be staged in full before it is verified and written. Keep a real
+// upload incomplete while checking the shell-free production Web capability.
+async function interruptLegacyUpdate(page, mark, repair) {
+  const bytes = await readFile(images + "/test-2.olst");
+  const before = await page.evaluate(async () => {
+    const response = await fetch("/api/v1/service/restart", {cache:"no-store"});
+    if (!response.ok) throw Error("service snapshot unavailable");
+    return response.json();
+  });
+  assert(before["lan-dnsd"] > 0);
+  const restart = () => page.evaluate(async previous => {
+    const response = await fetch("/api/v1/service/restart", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({owner:previous.owner, target:"lan-dnsd", epoch:previous["lan-dnsd"]}),
+    });
+    return response.status;
+  }, before);
+  const origin = new URL(page.url()).origin;
+  const {username, password} = setupCard(images + "/admin");
+  const ca = await readFile(images + "/admin/server.crt");
+  const upload = request(origin + "/api/v1/update", {
+    method:"POST", auth:username + ":" + password, ca, agent:false,
+    headers:{Origin:origin, "Content-Type":"application/octet-stream", "Content-Length":bytes.length},
+  });
+  upload.on("error", () => {});
+  try {
+    const early = once(upload, "response").then(([r]) => assert.fail("early status " + r.statusCode));
+    upload.write(bytes.subarray(0, 8192));
+    await Promise.race([
+      early,
+      page.locator("#maintenance").filter({hasText:"设备正在接收镜像"}).waitFor({timeout:60000}),
+    ]);
+    mark("legacy-partial-receive");
+    assert.equal(await restart(), 409);
+    const current = await page.evaluate(async () => (await fetch("/api/v1/service/restart")).json());
+    assert.deepEqual(current, before);
+  } finally { upload.destroy(); }
+  await page.locator("#bundle:enabled").waitFor({state:"attached", timeout:60000});
+  if (repair) {
+    // Slot R permits repair uploads but never admits service changes.
+    // An aborted upload must leave the same owner and worker generations.
+    assert.equal(await restart(), 409);
+    const current = await page.evaluate(async () => (await fetch("/api/v1/service/restart")).json());
+    assert.deepEqual(current, before);
+    return;
+  }
+  const deadline = performance.now() + 10000;
+  let result = 409;
+  while (result === 409 && performance.now() < deadline) {
+    result = await restart();
+    if (result === 409) await delay(100);
+  }
+  assert.equal(result, 202);
 }
 
 async function expectUpdatedSlot(router, trial) {
@@ -362,6 +445,10 @@ async function updateSystem(t, page, router, client, image, {mark, repair = fals
   }
   if (direct && process.env.OPENLEPUS_INSTALLED_UPGRADE !== "1") {
     await interruptUpdate(page, en, router, image, upload, mark);
+  }
+  if (!direct && process.env.OPENLEPUS_INSTALLED_UPGRADE !== "1" &&
+      process.env.OPENLEPUS_LAB_REFERENCE !== "1") {
+    await interruptLegacyUpdate(page, mark, repair);
   }
   await en.close();
   const checkWrites = process.env.OPENLEPUS_INSTALLED_UPGRADE === "1" ?

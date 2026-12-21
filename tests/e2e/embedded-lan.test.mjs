@@ -11,7 +11,116 @@ import { admin, boot, networkOnReload, secondAdmin, wiredServices } from "./rout
 import { serviceLan } from "./service-client.mjs";
 import { checkDeviceIdentity } from "./setup-card.mjs";
 
-test("the standalone wired device serves DHCP, local names and HTTPS", {timeout:120000}, async t => {
+async function verifyRestartTrials(page, router, address) {
+  const browser = page.context().browser();
+  const anonymous = await browser.newContext({ignoreHTTPSErrors:true});
+  try {
+    const denied = await anonymous.request.get(new URL("/api/v1/service/restart", page.url()).href);
+    assert.equal(denied.status(), 401);
+  } finally { await anonymous.close(); }
+  async function snapshot(view) {
+    return view.evaluate(async () => {
+      const response = await fetch("/api/v1/service/restart", {cache:"no-store"});
+      if (!response.ok) throw Error("restart snapshot unavailable");
+      return response.json();
+    });
+  }
+  const before = await snapshot(page);
+  const stale = await page.evaluate(async value => {
+    const response = await fetch("/api/v1/service/restart", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({owner:"stale-owner", target:"lan-dnsd", epoch:value}),
+    });
+    return response.status;
+  }, before["lan-dnsd"]);
+  assert.equal(stale, 409);
+  assert.deepEqual(await snapshot(page), before);
+  await page.locator("#diagnostics").evaluate(element => { element.open = true; });
+  await page.locator("#service-restart-refresh").click();
+  await page.locator("#service-restart-dns:enabled").click();
+  await page.locator("#service-restart-confirm:enabled").click();
+  await page.locator("#service-restart-feedback").filter({hasText:"服务已重启"}).waitFor();
+  const dns = await snapshot(page);
+  assert.equal(dns.owner, before.owner);
+  assert.notEqual(dns["lan-dnsd"], before["lan-dnsd"]);
+  assert.equal(dns["lan-dhcpd"], before["lan-dhcpd"]);
+  // A second browser can still hold the previously reviewed generation. It
+  // must not turn a replay into another restart after the first one succeeds.
+  const replay = await page.evaluate(async previous => {
+    const response = await fetch("/api/v1/service/restart", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({owner:previous.owner, target:"lan-dnsd", epoch:previous["lan-dnsd"]}),
+    });
+    return response.status;
+  }, before);
+  assert.equal(replay, 409);
+  assert.deepEqual(await snapshot(page), dns);
+  const english = await secondAdmin(page, "device");
+  await english.locator("#diagnostics").evaluate(element => { element.open = true; });
+  await english.locator("#service-restart-refresh").click();
+  await english.locator("#service-restart-dhcp:enabled").click();
+  await english.locator("#service-restart-confirm:enabled").click();
+  await english.locator("#service-restart-feedback").filter({hasText:"Service restarted."}).waitFor();
+  const dhcp = await snapshot(english);
+  assert.equal(dhcp["lan-dnsd"], dns["lan-dnsd"]);
+  assert.notEqual(dhcp["lan-dhcpd"], dns["lan-dhcpd"]);
+  assert.equal((await networkOnReload(english)).leases[0].address, address.join("."));
+  assert(await english.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  // A previously reviewed request cannot interrupt a live settings trial.
+  await page.locator("#wired-toggle").click();
+  await page.locator("#set-last").fill("10.42.0.160");
+  await page.locator("#apply").click();
+  await router.expect(/^settings pending$/);
+  await page.locator("#confirm:enabled").waitFor();
+  const trial = await networkOnReload(english);
+  assert(trial.deadline > 0);
+  const during = await snapshot(page);
+  assert.equal(during["lan-dnsd"], null);
+  assert.equal(during["lan-dhcpd"], null);
+  const rejected = await page.evaluate(async previous => {
+    const response = await fetch("/api/v1/service/restart", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({owner:previous.owner, target:"lan-dnsd", epoch:previous["lan-dnsd"]}),
+    });
+    return response.status;
+  }, dhcp);
+  assert.equal(rejected, 409);
+  const afterRejected = await networkOnReload(english);
+  assert.equal(afterRejected.deadline, trial.deadline);
+  assert.equal(afterRejected.trial_id, trial.trial_id);
+  await page.locator("#confirm:enabled").click();
+  await router.expect(/^settings committed$/);
+  assert.equal((await networkOnReload(english)).leases[0].address, address.join("."));
+
+  // An unconfirmed change must still roll back on its original deadline
+  // after an operator attempts to restart a worker during that trial.
+  await page.locator("#apply:enabled").waitFor();
+  const reviewed = await snapshot(page);
+  assert(reviewed["lan-dnsd"] > 0);
+  await page.locator("#set-last").fill("10.42.0.170");
+  await page.locator("#apply").click();
+  await router.expect(/^settings pending$/);
+  await page.locator("#confirm:enabled").waitFor();
+  const pending = await networkOnReload(english);
+  assert(pending.deadline > 0);
+  const refused = await page.evaluate(async previous => {
+    const response = await fetch("/api/v1/service/restart", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({owner:previous.owner, target:"lan-dnsd", epoch:previous["lan-dnsd"]}),
+    });
+    return response.status;
+  }, reviewed);
+  assert.equal(refused, 409);
+  assert.equal((await networkOnReload(english)).deadline, pending.deadline);
+  await router.expect(/^settings restored$/, 65000);
+  const restored = await networkOnReload(english);
+  assert.equal(restored.deadline, 0);
+  assert.equal(restored.settings.last, "10.42.0.160");
+  assert.equal(restored.leases[0].address, address.join("."));
+  await english.close();
+}
+
+test("the standalone wired device serves DHCP, local names and HTTPS", {timeout:240000}, async t => {
   const image = buildPath("device/boot.cpio");
   assert.equal((await stat(image)).mode & 0o777, 0o600);
   const input = await readFile(image);
@@ -40,6 +149,8 @@ test("the standalone wired device serves DHCP, local names and HTTPS", {timeout:
   assert.equal(network.leases.length, 1);
   assert.equal(network.leases[0].address, address.join("."));
   assert.equal(network.leases[0].name, "Desk");
+
+  await verifyRestartTrials(page, router, address);
 
   // The selected WAN server disappears after its offer. Confirm locally
   // and read back the LAN lease while the first transaction is unanswered.

@@ -12,7 +12,6 @@ ps	List observed processes
 df	Show filesystem capacity
 httpd	Run the HTTPS service
 nslookup	Look up a DNS name
-service	Show service status
 ip	Show network observations
 free	Show memory availability
 manager	Run the control plane
@@ -22,3 +21,4 @@ network	Run the network controller
 cat	Read an allowed diagnostic file
 version	Show the development version
 tail	Read the end of an allowed diagnostic file
+service	Show service status or restart manager, network, httpd, ntpd, lan-dnsd or lan-dhcpd

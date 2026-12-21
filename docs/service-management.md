@@ -75,6 +75,32 @@ The version 1 envelope starts with `OL`, the version and operation bytes and a b
 
 The worker accepts GET and POST, requires a fixed length for uploads and rejects chunked request bodies. The body limit is 8 KiB, or 48 MiB for a firmware update. The [relay](../apps/daemons/httpd/proxy/relay.mbt) streams the upload and stops forwarding it when the manager returns an early response.
 
+### Scoped network service restart
+
+The controller can replace the LAN DNS or DHCP worker in a split layout after confirming the previous instance has exited. The maintenance commands are `service restart lan-dnsd` and `service restart lan-dhcpd`; the authenticated Web diagnostics card presents the same choices after an explicit refresh and confirmation. Both interfaces use the same typed client. A combined provider cannot be restarted as one logical role, and an active settings trial or incomplete storage recovery makes the action unavailable.
+
+For the LAN HTTPS listener use `service restart httpd`. For the experimental time observer use `service restart ntpd`. Restarting the observer does not establish clock synchronization. These actions are also available from diagnostics when the controller has a live instance. It checks the retained process handle and role identity, waits for exit and publishes a new generation after the replacement's startup handshake.
+
+The controller owns a root-only Unix socket, checks kernel peer credentials, bounds messages and idle peers, and serializes the operation with its reconciliation loop. Web requires HTTPS proxy authentication and a verified management channel, plus a same-origin JSON request. Owner generation and role epoch detect stale reviews; neither is a credential. After losing an acknowledgement the client queries the original operation without resending the command. This also lets the browser check the result after the HTTPS listener disconnects it. If the owner no longer has a matching result, the outcome is unknown. Check current service health before submitting a new operation after an unknown result.
+
+The controller holds the root-only cross-process change lease while replacing a worker. Firmware operations hold the same lease for their full write or transition, so a CLI request cannot bypass the manager's in-process change gate. A competing operation returns busy; an unsafe or unavailable lock fails closed. After acquiring the lease, the controller rechecks system trial and restart state before changing a worker.
+
+### Web manager restart
+
+On native device and installed images, choose **Check restartable services** in Network diagnostics, then **Restart Web manager** and confirm. The local maintenance command is `service restart manager`. The console contacts PID 1 directly, so the manager need not be responsive. The controller remains responsible for network settings, leases and trial deadlines. The page disables review during a wired trial or a gap in observations.
+
+PID 1 checks the kernel credentials, boot session and reviewed manager generation. It holds the change lease across replacement to exclude firmware writes, settings submissions and competing restarts. A pending system trial, recovery slot or pending shutdown prevents admission. PID 1 signals the current manager, waits for its exit and starts the same launch plan. A power request during retirement takes precedence over relaunch.
+
+Only the supervised replacement can acknowledge readiness once the private management listener is bound. The browser can lose its connection during replacement. It checks the original operation through a read-only result request and never resubmits the change. PID 1 retains one result and releases the lease after readiness or a ten-second timeout. If the result is unknown, check management and network health before starting another review.
+
+### Network controller restart
+
+On native device and installed images choose **Restart network controller** after refreshing Network diagnostics, or use `service restart network` in the maintenance console. This interrupts networking and the HTTPS session while the controller restores confirmed settings and its dependent workers. The Web manager remains running. The page checks the same operation after reconnection.
+
+PID 1 holds the change lease while asking the current controller whether its wired and wireless settings are settled. A queued change, confirmation, active trial or incomplete storage recovery prevents replacement. A missing controller reply within one second also prevents replacement. PID 1 checks the responding process and reviewed generation again, waits for the old controller to exit and requires the replacement to report wired routing readiness. Verify client connectivity and any optional radio separately.
+
+Wireless scopes and physical-board qualification remain tracked in [#225](https://github.com/openlepus/openlepus/issues/225).
+
 ## Plan D experiment
 
 Plan D tests direct supervision by a separate `/init` (PID 1). Five foreground processes map the same service executable, each with a different role, PID and address space. The [role matrix](../tests/service-layouts/README.md#role-matrix) varies the executable map and the parent of the two fixtures independently. Only `single-init` selects both parts of Plan D. All six experiments use the same real management and networking workload. **DHCP and DNS roles are synthetic** and only advance private counters. They never own a listener, publish health, allocate an address or write a lease.

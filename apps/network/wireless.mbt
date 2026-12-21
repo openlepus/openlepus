@@ -118,6 +118,11 @@ async fn run_radio(window : Int32) -> Unit {
 }
 
 ///|
+/// The wired loop checks this owner under PID 1's change lease. The
+/// wireless inbox remains present until activation publishes its trial.
+let radio_owner : Ref[Persistence[@model.WirelessSettings]?] = Ref(None)
+
+///|
 /// The controller owns the deadline and the confirmed record. Closing the
 /// browser or restarting the dashboard never extends the trial.
 async fn wireless(
@@ -149,6 +154,7 @@ async fn wireless(
     interrupted,
     record=(kind, operation) => network_log.record(Wireless, kind, operation~),
   )
+  radio_owner.val = Some(owner)
   async fn reapply(value : @model.WirelessSettings) -> Unit {
     @async.with_timeout(RADIO_APPLY_MS, () => {
       apply_radio(services, value, was_disabled=!owner.trial.status().0.enabled)

@@ -36,6 +36,46 @@ pub fn read_boot_context(Layout?, (String) -> String?) -> @model.BootContext?
 // Errors
 
 // Types and methods
+type ChangeLease
+pub fn ChangeLease::acquire() -> ChangeLeaseResult
+pub fn ChangeLease::close(Self) -> Unit
+
+pub(all) enum ChangeLeaseResult {
+  Acquired(ChangeLease)
+  Busy
+  Unavailable
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ControlEndpoint {
+  NetworkControl
+  SupervisorControl
+}
+
+type ControlListener
+pub fn ControlListener::accept(Self) -> ControlPeer? raise
+pub fn ControlListener::close(Self) -> Unit
+pub fn ControlListener::fd(Self) -> Int32
+pub fn ControlListener::open() -> Self?
+pub fn ControlListener::open_for(ControlEndpoint) -> Self?
+
+type ControlPeer
+pub fn ControlPeer::close(Self) -> Unit
+pub fn ControlPeer::connect() -> Self?
+pub fn ControlPeer::connect_for(ControlEndpoint) -> Self?
+pub fn ControlPeer::fd(Self) -> Int32
+pub fn ControlPeer::receive(Self) -> ControlRead
+pub fn ControlPeer::root_process_id(Self) -> Int32?
+pub fn ControlPeer::send(Self, Bytes) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ControlRead {
+  ControlIdle
+  ControlClosed
+  ControlInvalid
+  ControlPacket(Bytes)
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) enum Delivery {
   Idle

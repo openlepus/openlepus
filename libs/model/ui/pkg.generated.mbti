@@ -183,6 +183,18 @@ pub(all) enum Element {
   CancelRestart
   DoRestart
   RestartResult
+  ServiceRestartRefresh
+  ServiceRestartManager
+  ServiceRestartNetwork
+  ServiceRestartHttps
+  ServiceRestartNtp
+  ServiceRestartDns
+  ServiceRestartDhcp
+  ServiceRestartReview
+  ServiceRestartLabel
+  ServiceRestartConfirm
+  ServiceRestartCancel
+  ServiceRestartFeedback
   Dns
   DnsPanel(@model.NetworkKind)
   DnsLocal(@model.NetworkKind)
@@ -580,6 +592,24 @@ pub(all) enum Message {
   Restarting
   UpdateFailed
   UpdatePending
+  ServiceRestartDone
+  ServiceRestartUnknown
+  ServiceRestartUnavailable
+  ServiceRestartRefresh
+  ServiceRestartManager
+  ServiceRestartReviewManager
+  ServiceRestartNetwork
+  ServiceRestartReviewNetwork
+  ServiceRestartReviewHttps
+  ServiceRestartReviewNtp
+  ServiceRestartHttps
+  ServiceRestartNtp
+  ServiceRestartDns
+  ServiceRestartDhcp
+  ServiceRestartReviewDns
+  ServiceRestartReviewDhcp
+  ServiceRestartLoading
+  ServiceRestartSubmitting
   SettingsOrigin
   SettingsLarge
   SettingsBusy

@@ -82,6 +82,55 @@ fn diagnostics_card(lang : @ui.Locale, system~ : Bool) -> Html {
         Text(lang.text(SpaceRefresh)),
       ]),
       el(P, attrs=[Id(SpaceRows), AriaLive("polite")], []),
+      div("service-restart", [
+        el(
+          Button,
+          attrs=[Id(ServiceRestartRefresh), Type("button"), Disabled],
+          [Text(lang.text(ServiceRestartRefresh))],
+        ),
+        div("actions", [
+          el(Button, attrs=[Id(ServiceRestartDns), Type("button"), Disabled], [
+            Text(lang.text(ServiceRestartDns)),
+          ]),
+          el(Button, attrs=[Id(ServiceRestartDhcp), Type("button"), Disabled], [
+            Text(lang.text(ServiceRestartDhcp)),
+          ]),
+        ]),
+        div("actions", [
+          el(
+            Button,
+            attrs=[Id(ServiceRestartHttps), Type("button"), Disabled],
+            [Text(lang.text(ServiceRestartHttps))],
+          ),
+          el(Button, attrs=[Id(ServiceRestartNtp), Type("button"), Disabled], [
+            Text(lang.text(ServiceRestartNtp)),
+          ]),
+        ]),
+        el(
+          Button,
+          attrs=[Id(ServiceRestartManager), Type("button"), Disabled],
+          [Text(lang.text(ServiceRestartManager))],
+        ),
+        el(
+          Button,
+          attrs=[Id(ServiceRestartNetwork), Type("button"), Disabled],
+          [Text(lang.text(ServiceRestartNetwork))],
+        ),
+        el(Div, attrs=[Id(ServiceRestartReview), Class("editor")], [
+          el(P, attrs=[Id(ServiceRestartLabel)], []),
+          div("actions", [
+            el(
+              Button,
+              attrs=[Id(ServiceRestartConfirm), Type("button"), Disabled],
+              [Text(lang.text(ConfirmRestart))],
+            ),
+            el(Button, attrs=[Id(ServiceRestartCancel), Type("button")], [
+              Text(lang.text(Cancel)),
+            ]),
+          ]),
+        ]),
+        el(P, attrs=[Id(ServiceRestartFeedback), Role("status")], []),
+      ]),
       activity_history(lang),
       ..if system {
         [
