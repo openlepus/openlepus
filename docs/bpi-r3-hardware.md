@@ -100,6 +100,64 @@ With the board powered off, select the confirmed SD boot positions and insert th
 
 Open the URL on the matching setup card from the wired peer, check the certificate fingerprint and sign in. Record whether the peer obtained an OpenLepus DHCP lease, compare the observed lease and service state with the displayed data, then restart and repeat. Keep H1 open until this succeeds on hardware. A TF card, exact physical switch confirmation and this boot-to-Web check remain prerequisites even after all emulator tests pass.
 
+## TF cold-start qualification
+
+[SD1 #328](https://github.com/openlepus/openlepus/issues/328) tracks an
+observed cold-start failure before Linux: U-Boot reports
+`mmc fail to send stop cmd`, fails to load its environment and falls back
+from the normal TF boot. The repeated failure remained after the backup
+GPT was relocated to the larger card's end. Manual TF reads and boot, and
+later UART/TFTP RAM boots, restored access. These results do not qualify
+unattended cold startup or establish whether the card, timing or controller
+initialization caused the failure.
+
+The message comes from U-Boot's multi-block read path when its following
+CMD12 stop command fails. Capture the preceding MMC errors before changing
+the partition table or application. A valid GPT cannot establish that the
+controller reliably reads it. A software reset and a RAM-loaded kernel
+also answer different questions from a physical cold boot.
+
+Use the same board and boot firmware to compare the affected card with a
+known-good, expendable spare. Retain the first failed serial milestone and
+record the card, reset type and actual mode from `mmc info`. At an interrupted
+U-Boot prompt, the following commands read the environment region into RAM;
+they do not write the card:
+
+```text
+mmc rescan
+mmc info
+mmc read 0x44000000 0x2000 0x1
+crc32 0x44000000 0x200
+mmc read 0x44000000 0x2000 0x400
+crc32 0x44000000 0x80000
+```
+
+These RAM and sector addresses apply to the current BPI-R3 SD layout.
+Compare a CRC only after the preceding read succeeds and against the
+matching archived bytes. Do not treat stale RAM after a failed read as
+card data. Capture the first attempt separately: a rescan can change the
+state that caused the failure. Never use `mmc write`, `saveenv` or installation
+menu entries for this read-only comparison.
+
+For command-level errors, the
+[U-Boot diagnostic build](https://github.com/openlepus/openlepus-uboot/pull/1)
+enables MMC error logging and explicit mode selection on a separate build.
+Verify the selected mode with `mmc info`. The numeric argument to
+`mmc rescan` does not establish a mode change when the firmware omits
+`CONFIG_MMC_SPEED_MODE_SET`; an earlier bench attempt retained 50 MHz after
+`mmc rescan 0`.
+
+An [upstream BPI-R3 eMMC discussion](https://lore-kernel.gnuweeb.org/u-boot/175d490b-ce6e-4d03-a501-1fbab6d07d63@baylibre.com/T/)
+describes similar high-speed errors. It concerns eMMC, not the TF card in
+this investigation, and is not evidence for a TF fix. Keep card replacement,
+actual mode selection and an instrumented driver as separate comparisons.
+
+Accept a supported candidate only after at least two consecutive physical
+cold boots reach offline authenticated Web without UART selection or TFTP
+injection. Independently verify DHCP renewal, local DNS, confirmed settings
+and eligible saved leases after restart. Preserve original onboard media,
+calibration and the original boot fallback throughout the check.
+
 ## Hardware image defaults
 
 Fresh hardware images request a WAN DHCPv4 lease. Confirmed static settings
