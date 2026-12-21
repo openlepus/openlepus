@@ -2,14 +2,17 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createConnection } from "node:net";
-import { openDhcp } from "../e2e/dhcp-client.mjs";
-import { boot, firmware, nativeDhcp, servicesProfile } from "../e2e/router-lab.mjs";
+import { dnsCommand } from "../e2e/controller.mjs";
+import { client, openDhcp, shareLan } from "../e2e/dhcp-client.mjs";
+import { loopbackPort } from "../e2e/loopback.mjs";
+import { admin, boot, firmware, nativeDhcp, servicesProfile, wiredServices } from "../e2e/router-lab.mjs";
 
-// Two simulated LAN clients share a cache. Keep the working set below
-// both cache limits and use a different answer for every question.
-export const questions = Array.from({length:64}, (_, i) =>
-  Buffer.from([3, ...Buffer.from("q" + String(i).padStart(2, "0")), 7, ...Buffer.from("example"), 0, 0,1, 0,1]));
-const answer = i => [203,0,113,i+1];
+// The overload pass needs fresh misses well beyond either cache limit.
+export const questions = Array.from({length:1024}, (_, i) => {
+  const label = Buffer.from("q" + String(i).padStart(2, "0"));
+  return Buffer.from([label.length, ...label, 7, ...Buffer.from("example"), 0, 0,1, 0,1]);
+});
+const answer = i => i < 254 ? [203,0,113,i+1] : [198,18,i>>8,i&255];
 
 export function checkAnswer(data, request, index) {
   assert.equal(data.readUInt16BE(), request.readUInt16BE());
@@ -37,6 +40,7 @@ async function upstream(t, path, count) {
   const mac = Buffer.from("525400000102", "hex"), router = Buffer.from("525400000101", "hex");
   const address = Buffer.from([192,0,2,1]), source = Buffer.from([192,0,2,2]);
   const forwards = Array(count).fill(0);
+  const lookup = new Map(questions.slice(0,count).map((q,i) => [q.toString("latin1"),i]));
   const held = [];
   let batch;
   function respond(frame) {
@@ -58,8 +62,8 @@ async function upstream(t, path, count) {
     const question = query.subarray(12, query.indexOf(0, 12) + 5);
     // dnsmasq may randomize the case of the name sent upstream.
     const name = question.toString("latin1").toLowerCase();
-    const i = questions.findIndex(q => q.toString("latin1") === name);
-    assert(i >= 0 && i < count, "unexpected upstream question");
+    const i = lookup.get(name);
+    assert(i !== undefined, "unexpected upstream question");
     forwards[i]++;
     const response = Buffer.from([query[0],query[1], 0x81,0x80, 0,1, 0,1, 0,0, 0,0, ...question,
       0xc0,12, 0,1, 0,1, 0,0,0,60, 0,4, ...answer(i)]);
@@ -146,25 +150,60 @@ export function probe(frame, {mac, server, occupant}) {
   return reply;
 }
 
+// The lab controller verifies the executable and role behind each PID
+// before reading smaps_rollup. A shared dnsmasq is counted only once.
+export async function lanPss(router, sampled) {
+  router.send("dhcp-status");
+  await router.expect(/^init: dhcp-status$/);
+  const [, dhcp] = await router.expect(/^owner: pids lan-dhcp=(\d+) radio-dhcp=0$/);
+  const [, dnsKiB, dhcpKiB, at] = await router.expect(
+    /^owner: lan-pss-kib dns=(\d+) dhcp=(\d+|shared) at=(\d+)$/,
+  );
+  // The controller already rechecked both owners around smaps_rollup.
+  // Time that report separately from the next command for the PID.
+  sampled?.();
+  const {lan:dns} = await dnsCommand(router, "dns-status");
+  assert(+dns > 1 && +dhcp > 1 && +dnsKiB > 0);
+  const shared = servicesProfile === "combined";
+  assert.equal(dns === dhcp, shared);
+  assert(shared ? dhcpKiB === "shared" : +dhcpKiB > 0);
+  return {dns, dhcp, at:+at, dnsKiB:+dnsKiB, totalKiB:+dnsKiB + (shared ? 0 : +dhcpKiB)};
+}
+
 // All client passes use the same lab root with its verified stop commands.
 // The headless controller experiment uses the wired root and an observer.
-export async function clientLab(t, count = questions.length) {
+export async function clientLab(t, count = 64, managedClients = 0) {
   assert(!firmware);
   const dir = await mkdtemp("/tmp/openlepus-client-bench-");
   t.after(() => rm(dir, {recursive:true, force:true}));
-  const router = boot(t, dir, "router", [["wan","01:01"],["lan","02:01"]], undefined,
+  const router = boot(t, dir, "router", [["wan","01:01"],[managedClients ? "switch" : "lan","02:01"]], undefined,
     {radios:0, cpus:1});
   const [command] = await router.expect(/^Kernel command line: .*$/);
   const profile = command.match(/ OPENLEPUS_SERVICES=(\S+)/)?.[1] ?? "combined";
   assert.equal(profile, servicesProfile);
+  if (managedClients) {
+    await router.expect(/^init: ready pid=1$/);
+    const ids = [...Array.from({length:managedClients}, (_, i) => i+1), 240, 241];
+    await shareLan(router, dir, ...ids.map(i => client(i).mac));
+  }
   await router.expect(/^routing ready wan=eth1 lan=eth0$/);
   const wan = await upstream(t, dir + "/wan", count);
+  let page, relayAddress;
+  if (managedClients) {
+    const port = await loopbackPort();
+    const relay = boot(t, dir, "client", [["lan","02:02"]], port);
+    const [, address] = await relay.expect(/^lease=(10\.42\.0\.\d+) .*gateway=10\.42\.0\.1 /);
+    relayAddress = Buffer.from(address.split(".").map(Number));
+    await relay.expect(/^relay ready$/);
+    page = await admin(t, port, {services:wiredServices});
+  }
   const server = Buffer.from([10,42,0,1]);
   const scope = {
+    stopping:router.stopping,
     mac:Buffer.from("525400000201","hex"), server, mask:Buffer.from([255,255,255,0]),
     first:Buffer.from([10,42,0,100]), last:Buffer.from([10,42,0,150]),
-    leaseSeconds:3600, router:server, dns:server, reference:!nativeDhcp, durable:true,
+    leaseSeconds:3600, router:server, dns:server, reference:!nativeDhcp, durable:true, relayAddress,
   };
-  const link = await openDhcp(t, dir + "/lan", scope, frame => probe(frame, scope));
-  return {router, wan, scope, link};
+  const link = await openDhcp(t, dir + (managedClients ? "/peer" : "/lan"), scope, frame => probe(frame, scope));
+  return {router, wan, scope, link, page};
 }

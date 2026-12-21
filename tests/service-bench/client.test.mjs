@@ -6,13 +6,14 @@ import { dnsCommand } from "../e2e/controller.mjs";
 import { servicesProfile } from "../e2e/router-lab.mjs";
 import { query, TXT } from "../e2e/dns-wire.mjs";
 import { ACK, client, DISCOVER, OFFER, REQUEST } from "../e2e/dhcp-client.mjs";
-import { clientLab, checkAnswer, questions } from "./client-lab.mjs";
-import { repairMetrics } from "./client-metrics.mjs";
+import { clientLab, checkAnswer, lanPss, questions } from "./client-lab.mjs";
+import { repairMetrics, sustainedBatches } from "./client-metrics.mjs";
 
 const now = () => performance.now();
 const us = ms => Math.round(ms * 1000);
 const toMs = t => Number(t.toFixed(3));
 const count = Number(process.env.OPENLEPUS_CLIENT_COUNT ?? 2);
+const overload = process.env.OPENLEPUS_CLIENT_LOAD === "overload";
 assert(Number.isInteger(count) && count >= 2 && count <= 20);
 const local = () => query("ready.openlepus.test", TXT);
 let serial = 0x1100;
@@ -46,6 +47,7 @@ async function routine(link, wan, scope) {
     const req = link.send(peer, REQUEST, {...discover, requested, selected:scope.server});
     const address = await link.reply(req, ACK);
     const ack = now();
+    assert(!scope.relayAddress?.equals(address));
     assert(!peers.some(p => p.address.equals(address)));
     await link.resolve(peer, address);
     const arp = now();
@@ -74,14 +76,28 @@ async function routine(link, wan, scope) {
   return {peers, rows};
 }
 
-// Hold either one miss or 40 misses at the upstream. The controls are a
+// Start both probes during the hold. Keep their completion times independent.
+async function management(page, router, batch) {
+  const start = now();
+  const http = page.evaluate(async () => {
+    const response = await fetch("/api/v1/system", {cache:"no-store",signal:AbortSignal.timeout(2000)});
+    return response.ok && Boolean((await response.json()).hostname);
+  }).catch(()=>false).then(ok=>({ok,us:us(now()-start),beforeRelease:batch.released===null}));
+  let pssBeforeRelease = false;
+  const pss = await lanPss(router, () => { pssBeforeRelease = batch.released === null; });
+  return {pss,pssBeforeRelease,management:await http};
+}
+
+// Hold distinct misses at the upstream. The controls are a
 // previously cached answer and a local TXT. The client and upstream peaks
 // are observations at those endpoints, not internal server queue lengths.
-async function delayed(link, wan, peer, width) {
+async function delayed({link,wan,page,router}, peer, width, first, warm=0) {
   const deadline = 2000, grace = 500;
-  const indices = width===1 ? [61] : Array.from({length:40},(_,i)=>20+i);
+  const indices = Array.from({length:width},(_,i)=>first+i);
+  const cached = wan.forwards[warm];
+  assert(cached > 0 && indices.every(i=>wan.forwards[i]===0));
   const pending = new Map(), failures = {};
-  let submitted=0, ok=0, error=0, late=0, peak=0, release, lastSent;
+  let submitted=0, ok=0, error=0, late=0, peak=0, release, lastSent, probe;
   const control = {};
   function send(index,key) {
     const q = index===null ? local() : external(index);
@@ -94,7 +110,8 @@ async function delayed(link, wan, peer, width) {
   const batch = wan.hold(indices,()=>{
     release = setTimeout(()=>wan.release(),350);
     send(null,"local");
-    send(0,"warm");
+    send(warm,"warm");
+    if (page) probe = management(page,router,batch).catch(cause=>({cause}));
   });
   for (const i of indices) send(i);
   // Controls are submitted only on the first upstream arrival. Give
@@ -124,13 +141,15 @@ async function delayed(link, wan, peer, width) {
   assert(batch.released!==null);
   const noReply = [...pending.values()].filter(item=>!item.key).length;
   assert.equal(ok+error+late+noReply,submitted);
-  assert.equal(wan.forwards[0],1);
+  assert.equal(wan.forwards[warm],cached);
   for (const key of ["local","warm"]) control[key] ??= {timeout:true};
-  const post = width===1 ? 62 : 60;
+  const post = first+width;
   const unseen = external(post);
   checkAnswer(await link.dns(peer.client,peer.address,unseen),unseen,post);
   assert.equal(wan.forwards[post],1);
-  return {sent:submitted,received:ok+error+late,completed:ok+error,ok,error,
+  const observed = await probe;
+  if (observed?.cause) throw observed.cause;
+  return {...observed,sent:submitted,received:ok+error+late,completed:ok+error,ok,error,
     deadlineMs:deadline,graceMs:grace,timeout:late+noReply,late,noReply,failures,control,
     clientPeakIncludingControls:peak,upstreamPeak:batch.peak,serverQueuePeak:null,
     forwarded:indices.reduce((a,i)=>a+wan.forwards[i],0),
@@ -216,7 +235,7 @@ async function repair(router,link,peer,role) {
 // unknown to DHCP. The challenger never REQUESTs or configures that IP.
 async function occupied(link,scope,peers) {
   const address = Buffer.from(scope.last);
-  while (peers.some(p=>p.address.equals(address))) address[3]--;
+  while (scope.relayAddress?.equals(address) || peers.some(p=>p.address.equals(address))) address[3]--;
   assert(address.compare(scope.first)>=0);
   const occupant = client(240);
   await link.resolve(occupant,address);
@@ -231,21 +250,69 @@ async function occupied(link,scope,peers) {
 }
 
 test(servicesProfile + " wired client transactions and repair", {timeout:360000}, async t => {
-  const {router, wan, scope, link} = await clientLab(t);
+  const lab = overload ? await clientLab(t,questions.length,count) : await clientLab(t);
+  const {router, wan, scope, link, page} = lab;
   const {peers,rows} = await routine(link,wan,scope);
-  const single = await delayed(link,wan,peers[1],1);
-  const burst = await delayed(link,wan,peers[1],40);
+  const load = overload ? {before:await lanPss(router),sustained:[],recovered:[]} : undefined;
+  const single = await delayed(lab,peers[1],1,61);
+  if (load) load.boundary = await delayed(lab,peers[1],32,63);
+  const burst = await delayed(lab,peers[1],40,20);
+  async function counters(forwarded) {
+    if (servicesProfile === "split") return null;
+    // Synchronize on the final successful upstream exchange, independently
+    // of how many rejections reached the client before its deadline.
+    const until = now()+15000;
+    let sample;
+    do {
+      sample = await page.evaluate(() => {
+        if (!document.querySelector('#status[data-state="fresh"]')) return null;
+        const count = metric => {
+          const text = document.getElementById("dns-wired-"+metric)?.textContent;
+          return /^\d+$/.test(text) ? Number(text) : null;
+        };
+        return {forwarded:count("forwarded"),capacity:count("capacity-rejections"),servfail:count("servfail")};
+      });
+      if (sample?.forwarded===forwarded) return sample;
+      await delay(200);
+    } while (now()<until);
+    return null;
+  }
+  let first = 96;
+  if (load) {
+    // The fresh post-release answer becomes the next control, so eviction
+    // of old entries cannot turn a warm probe into an unintended miss.
+    const start = now();
+    for (let i=0;i<sustainedBatches;i++,first+=41) {
+      load.sustained.push(await delayed(lab,peers[1],40,first,i===0 ? 60 : first-1));
+    }
+    load.sustainedMs = toMs(now()-start);
+    load.counters = await counters(wan.forwards.reduce((n,value)=>n+value,0));
+    load.drained = await lanPss(router);
+    assert.equal(load.before.dns,load.drained.dns);
+    // The sustained workload may have evicted the original repair control.
+    const q = external(0);
+    checkAnswer(await link.dns(peers[0].client,peers[0].address,q),q,0);
+  }
   const repairs = [];
-  for (const role of ["dns","dhcp"]) {
+  for (const role of load ? ["dns","dns","dhcp"] : ["dns","dhcp"]) {
     const event = await repair(router,link,peers[0],role);
     const before = wan.forwards[0];
     const packet = external(0);
     checkAnswer(await link.dns(peers[0].client,peers[0].address,packet),packet,0);
     event.previouslyCachedForwards = wan.forwards[0]-before;
     repairs.push(event);
+    if (load && role==="dns") {
+      assert.equal(event.previouslyCachedForwards,1);
+      // Observe the reset before two replacements can report equal totals.
+      const reset = await counters(1);
+      const held = await delayed(lab,peers[1],32,first);
+      load.recovered.push({...held,reset,counters:await counters(1+held.forwarded+1)});
+      first+=33;
+    }
   }
+  if (load) load.after = await lanPss(router);
   const claim = await occupied(link,scope,peers);
-  const report = {profile:servicesProfile, vcpu:1, ramMiB:256, latencyUs:rows, single, burst, repairs, claim};
+  const report = {profile:servicesProfile, vcpu:1, ramMiB:256, latencyUs:rows, single, burst, repairs, claim, load};
   const capture = process.env.OPENLEPUS_CLIENT_CAPTURE;
   if (capture) {
     assert.match(capture, /^[A-Za-z0-9_-]+\/[0-9]+-[a-z]+$/);

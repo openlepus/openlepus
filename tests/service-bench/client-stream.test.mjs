@@ -66,6 +66,80 @@ test("completed measurements distinguish missed controls and occupied offers", (
   assert(Object.values(clientChecks([good],1).checks).every(value => value === true));
 });
 
+test("pressure summaries separate DNS errors, late replies, silence and the management deadline", () => {
+  const ok = {rcode:0,us:500000,beforeRelease:true};
+  const batch = n => ({
+    sent:n, ok:n, error:0, late:0, noReply:0, failures:{}, forwarded:n, control:{local:ok,warm:ok},
+    clientPeakIncludingControls:n+2, upstreamPeak:n, management:{ok:true,us:50000,beforeRelease:true},
+  });
+  const full = batch(32);
+  const replacement = {...full,reset:{capacity:0,servfail:0},counters:{capacity:0,servfail:0}};
+  const burst = {...full,sent:40,clientPeakIncludingControls:42,error:8,failures:{2:8}};
+  const slow = {...burst,ok:30,late:1,noReply:1,management:{ok:true,us:2000001,beforeRelease:false}};
+  const series = (first,last) => [...Array(19).fill(first),last];
+  const boot = {profile:"native",single:batch(1),burst,claim:{occupiedOffered:false,arps:0,echoes:0,offerUs:1000},
+    load:{boundary:full,sustained:series(burst,slow),counters:{capacity:168,servfail:0},recovered:[replacement,replacement]}};
+  const {load,checks,measurementComplete} = clientChecks([boot],1,"overload");
+  assert.deepEqual(load.sustained,{
+    batches:20,sent:800,ok:638,error:160,servfail:160,late:1,noReply:1,forwarded:640,
+    clientPeakIncludingControls:42,upstreamPeak:32,managementBeforeRelease:19,
+  });
+  assert(measurementComplete && checks.fullBoundary && checks.localDnsWithin500ms);
+  assert.equal(checks.burstPolicy,true);
+  assert.equal(checks.sustainedPolicy,false);
+  assert.equal(checks.wiredManagement,false);
+  assert.equal(checks.allMissesRepliedWithin2s,false);
+  const captured = (profile,first,next,expected=1) => clientChecks([
+    {...boot,profile,burst:first,load:{...boot.load,sustained:series(first,next)}},
+  ],expected,"overload");
+  const reference = batch(40);
+  for (const [profile,expected,wrong] of [
+    ["split",reference,burst], ["dns",burst,reference], ["native",burst,reference],
+  ]) {
+    const good = captured(profile,expected,expected);
+    assert(Object.values(good.checks).every(Boolean));
+    assert.equal("dashboardCounters" in good.checks,profile !== "split");
+    const changed = captured(profile,wrong,expected);
+    assert(changed.measurementComplete && changed.checks.allMissesRepliedWithin2s);
+    assert.equal(changed.checks.burstPolicy,false);
+    assert.equal(changed.checks.sustainedPolicy,false);
+  }
+  for (const change of [{failures:{5:8}},{forwarded:33},{upstreamPeak:31}]) {
+    const changed = captured("dns",burst,{...burst,...change});
+    assert(changed.measurementComplete && changed.checks.burstPolicy);
+    assert.equal(changed.checks.sustainedPolicy,false);
+  }
+  assert.equal(captured("native",burst,burst,2).checks.burstPolicy,null);
+  assert.equal(captured("native",burst,reference,2).checks.sustainedPolicy,false);
+  const rejected = {...batch(1),ok:0,error:1,failures:{2:1}};
+  for (const single of [rejected,{...batch(1),forwarded:0},{...batch(1),upstreamPeak:0}]) {
+    const ref = {...boot,profile:"split",single,burst:reference,load:{...boot.load,sustained:series(reference,reference)}};
+    assert.equal(clientChecks([ref],1,"overload").checks.singleMiss,false);
+  }
+  for (const change of [
+    {counters:null}, {counters:{capacity:168,servfail:1}},
+    {sustained:series(burst,{...burst,error:7,late:1,failures:{2:7}})},
+    {sustained:series(burst,{...burst,error:7,noReply:1,failures:{2:7}})},
+    {recovered:[replacement,{...replacement,reset:null}]},
+    {recovered:[replacement,{...replacement,counters:{capacity:1,servfail:0}}]},
+  ]) {
+    const row = {...boot,load:{...boot.load,...change}};
+    const report = clientChecks([row],1,"overload");
+    assert(report.measurementComplete && report.checks.singleMiss);
+    assert.equal(report.checks.dashboardCounters,false);
+  }
+  for (const change of [{sustained:[]}, {sustained:Array(19).fill(burst)}, {recovered:[]}]) {
+    const row = {...boot,load:{...boot.load,sustained:series(burst,burst),...change}};
+    const report = clientChecks([row],1,"overload");
+    assert.equal(report.measurementComplete,false);
+    assert.equal(report.checks.sustainedPolicy,null);
+    assert.equal(report.checks.fullBoundary,null);
+  }
+  const partial = clientChecks([],1,"overload");
+  assert.equal(partial.load.sustained.upstreamPeak,null);
+  assert(Object.values(partial.checks).every(value => value === null));
+});
+
 // This checks stream framing and dispatch only. The ARM64 tests validate
 // complete replies against the actual DHCP and DNS implementations.
 test("stopping a guest closes the shared LAN with an unread DHCP frame", {timeout:5000}, async t=>{
