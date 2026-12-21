@@ -202,16 +202,20 @@ test "a station list expires independently of settings and a pending trial" {
 }
 
 ///|
-/// #305 reproducer. A damaged native row falls back to the wall clock.
-/// Neither rejection nor protection would allow the conflicting write.
-#skip
-test "an extra separator cannot bypass the last boot second of a native grant" {
+test "extra separators preserve the boot deadline of each native grant" {
   let plan = @model.Settings::initial()
   let pool = "#pool 0 1 0 0 3 4"
   let lease = "02:00:00:00:00:AB 10.42.0.1 current * * 600"
-  assert_true(conflicts(plan, [pool, "1 " + lease], 600UL, 99UL))
-  let guarded = conflicts(plan, [pool, "1  " + lease], 600UL, 99UL) catch {
-    _ => true
+  let old = "1 02:00:00:00:00:ab 10.42.0.1 old * * 500"
+  for
+    line in [
+      "1 " + lease,
+      "1  " + lease,
+      "  1 " + lease + " ",
+      "1 02:00:00:00:00:AB 10.42.0.1 current * *  600",
+    ] {
+    assert_true(conflicts(plan, [pool, line], 600UL, 99UL))
+    assert_true(conflicts(plan, [pool, line, old], 600UL, 99UL))
+    assert_false(conflicts(plan, [pool, line], 601UL, 0UL))
   }
-  assert_true(guarded)
 }
