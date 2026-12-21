@@ -15,6 +15,10 @@ pub const FILESYSTEMS_PATH : String = "/api/v1/filesystems"
 
 pub const JOURNAL_CAPACITY : Int32 = 32
 
+pub const LISTENERS_PATH : String = "/api/v1/listeners"
+
+pub const LISTENER_LIMIT : Int32 = 4096
+
 pub const MAX_RESERVATIONS : Int32 = 32
 
 pub const NETWORK_TRIAL_SECONDS : Int32 = 30
@@ -308,6 +312,13 @@ pub(all) enum LeaseStorage {
 }
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct ListeningSocket {
+  protocol : String
+  address : String
+  port : Int32
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) enum Maintenance {
   Idle
   Receiving
@@ -527,6 +538,14 @@ pub(all) enum Severity {
   Warning
   Error
 }
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct SocketSnapshot {
+  sockets : Array[ListeningSocket]
+  ipv6_available : Bool
+}
+pub fn SocketSnapshot::decode(String) -> Self raise
+pub fn SocketSnapshot::encode(Self) -> String raise
 
 #derive(Eq, @debug.Debug)
 pub(all) enum StorageState {

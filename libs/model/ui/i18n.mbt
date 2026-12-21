@@ -94,6 +94,13 @@ pub(all) enum Message {
   DnsCount(DnsMetric)
   ServiceStale(name~ : String)
   Diagnostics
+  ListenerRefresh
+  ListenerLoading
+  ListenerUnavailable
+  ListenerSnapshot
+  ListenerIPv4Only
+  ListenerEmpty
+  ListenerColumns
   SpaceRefresh
   SpaceLoading
   SpaceUnavailable
@@ -455,6 +462,36 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
     ActivityLevel(Warning) => ("level_warning", ("注意", "Warning"))
     ActivityLevel(Error) => ("level_error", ("错误", "Error"))
     Diagnostics => ("diagnostics", ("网络诊断", "Network diagnostics"))
+    ListenerRefresh =>
+      ("listener_refresh", ("查看监听端口", "View listening ports"))
+    ListenerLoading =>
+      (
+        "listener_loading",
+        ("正在读取监听端口…", "Reading listening ports…"),
+      )
+    ListenerUnavailable =>
+      (
+        "listener_unavailable",
+        ("监听端口信息暂不可用", "Listening ports unavailable"),
+      )
+    ListenerSnapshot =>
+      (
+        "listener_snapshot",
+        (
+          "TCP 监听端口和未连接的 UDP 端口", "TCP listeners and unconnected UDP ports",
+        ),
+      )
+    ListenerIPv4Only =>
+      (
+        "listener_ipv4only",
+        (
+          "仅显示 IPv4，系统未提供 IPv6 端口表", "IPv4 only. IPv6 socket tables are unavailable.",
+        ),
+      )
+    ListenerEmpty =>
+      ("listener_empty", ("没有监听端口", "No listening ports"))
+    ListenerColumns =>
+      ("listener_columns", ("协议\t本地端点", "Proto\tLocal endpoint"))
     SpaceRefresh =>
       ("space_refresh", ("查看文件系统容量", "View filesystem space"))
     SpaceLoading =>

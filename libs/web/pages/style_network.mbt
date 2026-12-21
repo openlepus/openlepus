@@ -205,12 +205,12 @@ fn network_rules() -> Array[Rule] {
       [Display(None)],
     ),
     Style("#space-rows", [WhiteSpace("pre-line")]),
-    Style("#process-rows:empty", [Display(None)]),
-    Style("#process-refresh,#space-refresh", [
+    Style("#listener-rows:empty,#process-rows:empty", [Display(None)]),
+    Style("#listener-refresh,#process-refresh,#space-refresh", [
       MinHeight(Px(44)),
       Color(Token(Accent)),
     ]),
-    Style("#process-rows", [
+    Style("#listener-rows,#process-rows", [
       MaxHeight(Computed("min(24rem,50vh)")),
       Overflow("auto"),
       Font("12px/1.5 monospace"),

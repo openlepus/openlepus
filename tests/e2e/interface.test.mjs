@@ -1184,6 +1184,40 @@ test("reselection cannot extend write permission before a new snapshot", {timeou
   assert.equal(await page.locator("#status").getAttribute("data-state"), "fresh");
 });
 
+test("listening ports distinguish IPv4-only, empty and unavailable snapshots", async t => {
+  const browser = await chromium.launch({channel:"chrome"});
+  t.after(() => browser.close());
+  for (const lang of ["zh-CN","en"]) await t.test(lang, async t => {
+    const {page} = await dashboard(t, browser, lang);
+    const en = lang === "en";
+    const rows = page.locator("#listener-rows");
+    const status = page.locator("#listener-status");
+    const refresh = page.locator("#listener-refresh");
+    const tcp = {protocol:"tcp",address:"0.0.0.0",port:443};
+    const udp = {protocol:"udp6",address:"2001:db8:abcd:abcd:abcd:abcd:abcd:abcd",port:53};
+    let result = {json:{ipv6_available:true,sockets:[tcp,...Array(64).fill(udp)]}};
+    await page.route("**/api/v1/listeners", route => route.fulfill(result));
+    await page.setViewportSize({width:320,height:844});
+    await page.locator("#diagnostics summary").click();
+    assert((await refresh.boundingBox()).height >= 44);
+    await refresh.click();
+    await rows.filter({hasText:"TCP\t0.0.0.0:443"}).waitFor();
+    assert((await rows.textContent()).includes("UDP6\t["+udp.address+"]:53"));
+    assert(await rows.evaluate(el => el.scrollHeight > el.clientHeight &&
+      document.documentElement.scrollWidth <= innerWidth));
+    for (const failed of [{status:503,body:""}, {json:{ipv6_available:false,sockets:[udp]}}]) {
+      result = failed;
+      await refresh.click();
+      await status.filter({hasText:en ? "Listening ports unavailable" : "监听端口信息暂不可用"}).waitFor();
+      assert.equal(await rows.textContent(), "");
+    }
+    result = {json:{ipv6_available:false,sockets:[]}};
+    await refresh.click();
+    await status.filter({hasText:en ? "IPv4 only" : "仅显示 IPv4"}).waitFor();
+    await rows.filter({hasText:en ? "No listening ports" : "没有监听端口"}).waitFor();
+  });
+});
+
 test("on-demand process snapshots distinguish missing, empty and failed readings", async t => {
   const browser = await chromium.launch({channel:"chrome"});
   t.after(() => browser.close());

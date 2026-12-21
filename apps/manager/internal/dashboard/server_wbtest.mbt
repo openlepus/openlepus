@@ -97,6 +97,8 @@ async test "local HTTP serves the client and never substitutes a sample after a 
         assert_eq(res.code, 405)
         assert_eq(res.headers.get("Allow"), Some("GET"))
       }
+      let (listeners, _) = @http.get(url + @model.LISTENERS_PATH)
+      assert_eq(listeners.code, 404)
       let (space, _) = @http.get(url + @model.FILESYSTEMS_PATH)
       assert_eq(space.code, 404)
       let (private_data, _) = @http.get(url + @model.PROCESSES_PATH)

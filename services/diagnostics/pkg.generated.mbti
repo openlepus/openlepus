@@ -2,7 +2,6 @@
 package "openlepus/services/diagnostics"
 
 import {
-  "moonbitlang/core/debug",
   "openlepus/model",
 }
 
@@ -29,7 +28,7 @@ pub async fn ip_command(Array[String]) -> Int32
 
 pub fn last_lines(String, Int32) -> String
 
-pub async fn listening_sockets() -> SocketSnapshot
+pub async fn listening_sockets() -> @model.SocketSnapshot
 
 pub async fn logs_command(Array[String]) -> Int32
 
@@ -86,24 +85,15 @@ pub(all) enum Diagnostic {
   Nslookup(String, String?)
 }
 
-#derive(Eq, @debug.Debug)
-pub(all) struct ListeningSocket {
-  protocol : String
-  address : String
-  port : Int32
-}
-
-#derive(Eq, @debug.Debug)
-pub(all) struct SocketSnapshot {
-  sockets : Array[ListeningSocket]
-  ipv6_available : Bool
-}
-
 // Type aliases
 pub using @model {type FilesystemSpace}
+
+pub using @model {type ListeningSocket}
 
 pub using @model {type ProcessObservation}
 
 pub using @model {type ProcessReading}
+
+pub using @model {type SocketSnapshot}
 
 // Traits

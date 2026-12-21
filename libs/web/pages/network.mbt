@@ -73,6 +73,11 @@ fn diagnostics_card(lang : @ui.Locale, system~ : Bool) -> Html {
       ]),
       el(P, attrs=[Id(DiagnosticAdvice)], []),
       el(Dl, rows),
+      el(Button, attrs=[Type("button"), Id(ListenerRefresh)], [
+        Text(lang.text(ListenerRefresh)),
+      ]),
+      el(P, attrs=[Id(ListenerStatus), AriaLive("polite")], []),
+      el(Pre, attrs=[Id(ListenerRows), Tabindex(0)], []),
       el(Button, attrs=[Type("button"), Id(ProcessRefresh)], [
         Text(lang.text(ProcessRefresh)),
       ]),

@@ -71,7 +71,7 @@ async test "socket snapshots handle tables larger than a process status" {
   for i = 0; i < 120; i = i + 1 {
     listeners.push(@socket.TcpServer(@socket.Addr::parse("127.0.0.1:0")))
   }
-  let table = proc_text("/proc/net/tcp", limit=2097152)
+  let table = @processes.read_text("/proc/net/tcp", limit=2097152)
   assert_true(table.length() > 16384)
   let sockets = listening_sockets().sockets
   for listener in listeners {
@@ -84,5 +84,56 @@ async test "socket snapshots handle tables larger than a process status" {
         s.port == listener.local_addr().port.to_int()
       }),
     )
+  }
+}
+
+///|
+async test "missing headers and incomplete tables cannot appear empty" {
+  let header = "sl local_address rem_address st\n"
+  let snapshot = read_socket_tables(_ => header)
+  assert_true(snapshot.sockets.is_empty() && snapshot.ipv6_available)
+  for invalid in ["", "wrong\n", header + "0: 0100007F:0050 00000000:0000 0A"] {
+    try
+      read_socket_tables(path => {
+        if path == "/proc/net/udp6" {
+          invalid
+        } else {
+          header
+        }
+      })
+    catch {
+      _ => continue
+    } noraise {
+      _ => fail("incomplete table was accepted")
+    }
+  }
+}
+
+///|
+async test "IPv4-only kernels differ from one missing IPv6 table" {
+  let root = @fs.tmpdir(prefix="socket-table")
+  defer @fs.remove(root, recursive=true)
+  let header = "sl local_address rem_address st\n"
+  let table = read_socket_tables(path => {
+    if path.has_suffix("6") {
+      @fs.read_text(root + "/missing")
+    } else {
+      header
+    }
+  })
+  assert_false(table.ipv6_available)
+  assert_true(table.sockets.is_empty())
+  try
+    read_socket_tables(path => {
+      if path == "/proc/net/tcp6" {
+        @fs.read_text(root + "/missing")
+      } else {
+        header
+      }
+    })
+  catch {
+    _ => ()
+  } noraise {
+    _ => fail("a partial IPv6 observation cannot be presented as complete")
   }
 }

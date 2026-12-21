@@ -1,4 +1,5 @@
 import {
+  "openlepus/services/listeners",
   "openlepus/services/filesystems",
   "openlepus/services/processes",
   "openlepus/services/metrics",
@@ -14,9 +15,7 @@ import {
   "moonbitlang/core/async/socket",
   "Magic486/moonnetlink/route",
   "moonbitlang/core/async/fs",
-  "moonbitlang/core/async/os_error",
   "moonbitlang/core/async",
-  "moonbitlang/core/string",
   "moonbitlang/core/encoding/utf8",
 }
 
@@ -25,7 +24,6 @@ options(
 )
 
 import {
-  "moonbitlang/core/test",
   "moonbitlang/core/async/socket",
 } for "wbtest"
 

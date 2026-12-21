@@ -64,6 +64,17 @@ test("the standalone wired device serves DHCP, local names and HTTPS", {timeout:
   const bound = await networkOnReload(page);
   assert.equal(bound.uplink.state, "Bound");
   assert.equal(bound.leases[0].address, address.join("."));
+  const listeners = await page.evaluate(async () => {
+    const res = await fetch("/api/v1/listeners", {cache:"no-store"});
+    return {status:res.status, cache:res.headers.get("cache-control"), body:await res.json()};
+  });
+  assert.equal(listeners.status, 200);
+  assert.equal(listeners.cache, "no-store");
+  assert.equal(typeof listeners.body.ipv6_available, "boolean");
+  for (const [protocol,port] of [["tcp",443],["udp",53]]) {
+    assert(listeners.body.sockets.some(row => row.protocol === protocol && row.port === port),
+      "expected a bound "+protocol+" port "+port);
+  }
   const volumes = await page.evaluate(async () => {
     const res = await fetch("/api/v1/filesystems");
     return {status:res.status, cache:res.headers.get("cache-control"), body:await res.json()};

@@ -44,7 +44,7 @@ async fn run_router(
   sample : async () -> @model.SystemStatus,
 ) -> Unit {
   let hub = new_hub(sample)
-  let process_busy = Ref(false)
+  let diagnostic_busy = Ref(false)
   if @router.restarting() {
     hub.publish_maintenance(Restarting)
   }
@@ -67,8 +67,17 @@ async fn run_router(
             "application/json",
             @utf8.encode(@json.to_json(@filesystems.snapshot()).stringify()),
           )
+        Read if call.target == @model.LISTENERS_PATH =>
+          match
+            diagnostic_snapshot(diagnostic_busy, () => {
+              @listeners.listening_sockets().encode()
+            }) {
+            Some(body) => asset("application/json", @utf8.encode(body))
+            None => message(lang, 503, Unavailable)
+          }
         Read if call.target == @model.PROCESSES_PATH =>
-          match process_snapshot(process_busy, @processes.collect_processes) {
+          match
+            process_snapshot(diagnostic_busy, @processes.collect_processes) {
             Some(body) => asset("application/json", @utf8.encode(body))
             None => message(lang, 503, Unavailable)
           }

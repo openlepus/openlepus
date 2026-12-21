@@ -43,6 +43,9 @@ pub(all) enum Element {
   DiagnosticResult(Diagnostic)
   DiagnosticAge(Diagnostic)
   DiagnosticAdvice
+  ListenerRefresh
+  ListenerStatus
+  ListenerRows
   SpaceRefresh
   SpaceRows
   ProcessRefresh
@@ -198,6 +201,9 @@ pub fn Element::id(self : Element) -> String {
     DiagnosticResult(check) => "check-" + check.label().code()
     DiagnosticAge(check) => "age-" + check.label().code()
     DiagnosticAdvice => "diagnostic-advice"
+    ListenerRefresh => "listener-refresh"
+    ListenerStatus => "listener-status"
+    ListenerRows => "listener-rows"
     SpaceRefresh => "space-refresh"
     SpaceRows => "space-rows"
     ProcessRefresh => "process-refresh"

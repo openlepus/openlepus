@@ -8,11 +8,6 @@ pub using @processes {
 }
 
 ///|
-async fn proc_text(path : String, limit~ : Int32 = 16384) -> String {
-  @processes.read_text(path, limit~)
-}
-
-///|
 async fn processes() -> Unit {
   let observations = collect_processes()
   println(table_row(["PID", "PPID", "RSS_KiB", "STATE", "NAME", "ROLE"]))
