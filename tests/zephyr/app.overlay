@@ -1,0 +1,17 @@
+&virtio_mmio1 {
+	status = "okay";
+	port_a: ethernet {
+		compatible = "virtio,net";
+		local-mac-address = [02 00 00 00 00 01];
+	};
+};
+
+&virtio_mmio2 {
+	status = "okay";
+	port_b: ethernet {
+		compatible = "virtio,net";
+		local-mac-address = [02 00 00 00 00 02];
+	};
+};
+
+&eth0 { status = "disabled"; };
