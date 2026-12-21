@@ -204,6 +204,17 @@ fn network_rules() -> Array[Rule] {
       "#diagnostic-alert:empty,#diagnostics p:empty,#restart-result:empty",
       [Display(None)],
     ),
+    Style("#space-rows", [WhiteSpace("pre-line")]),
+    Style("#process-rows:empty", [Display(None)]),
+    Style("#process-refresh,#space-refresh", [
+      MinHeight(Px(44)),
+      Color(Token(Accent)),
+    ]),
+    Style("#process-rows", [
+      MaxHeight(Computed("min(24rem,50vh)")),
+      Overflow("auto"),
+      Font("12px/1.5 monospace"),
+    ]),
     Style("#diagnostics dl>div", [
       Display(Grid),
       GridTemplateColumns("minmax(0,1fr) minmax(0,1fr)"),

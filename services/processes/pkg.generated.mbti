@@ -1,0 +1,26 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/services/processes"
+
+import {
+  "openlepus/model",
+}
+
+// Values
+pub async fn collect_processes() -> Array[@model.ProcessObservation]
+
+pub fn parse_process(String) -> @model.ProcessReading?
+
+pub fn process_role(String, String) -> String?
+
+pub async fn read_text(String, limit? : Int32) -> String
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+pub using @model {type ProcessObservation}
+
+pub using @model {type ProcessReading}
+
+// Traits

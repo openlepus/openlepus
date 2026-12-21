@@ -55,7 +55,7 @@ pub fn select(args : Array[String], get : (String) -> String?) -> Diagnostic? {
     }
   }
   if args is [_, "df", path] {
-    guard valid_disk_path(path) else { return None }
+    guard @filesystems.valid_disk_path(path) else { return None }
     return Some(DiskSpace(path))
   }
   guard args is [_, command] else { return None }
@@ -80,13 +80,6 @@ pub fn select(args : Array[String], get : (String) -> String?) -> Diagnostic? {
 /// The actual address parser validates octets when the operation runs.
 fn numeric_ipv4_argument(value : String) -> Bool {
   value.length() is (1..<=15) && value.iter().all(c => c is ('0'..<='9' | '.'))
-}
-
-///|
-fn valid_disk_path(path : String) -> Bool {
-  path.has_prefix("/") &&
-  path.length() <= 4096 &&
-  !path.iter().any(c => c < ' ' || c == '\u007f')
 }
 
 ///|

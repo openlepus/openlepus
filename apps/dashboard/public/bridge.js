@@ -49,6 +49,29 @@ const browser = {
     if (reset) list.scrollTop = 0;
     return list.scrollTop > 0;
   },
+  diagnosticRead(path, done) {
+    (async () => {
+      const response = await fetch(path, {cache:"no-store", signal:AbortSignal.timeout(5000)});
+      if (!response.ok || !response.body) return "";
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let size = 0, text = "";
+      try {
+        while (true) {
+          const {done, value} = await reader.read();
+          if (done) return text + decoder.decode();
+          size += value.byteLength;
+          if (size > 1048576) {
+            await reader.cancel();
+            return "";
+          }
+          text += decoder.decode(value, {stream:true});
+        }
+      } finally {
+        reader.releaseLock();
+      }
+    })().then(done, () => done(""));
+  },
   submit(path, body, done, ticket, linked) {
     post(path, "application/json", body, done, ticket, linked);
   },

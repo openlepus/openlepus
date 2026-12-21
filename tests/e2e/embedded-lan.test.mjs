@@ -7,7 +7,7 @@ import { client, openDhcp } from "./dhcp-client.mjs";
 import { upstreamDhcp } from "./dhcp-upstream.mjs";
 import { leaseLookups } from "./dns-wire.mjs";
 import { loopbackPort } from "./loopback.mjs";
-import { admin, boot, networkOnReload, wiredServices } from "./router-lab.mjs";
+import { admin, boot, networkOnReload, secondAdmin, wiredServices } from "./router-lab.mjs";
 import { serviceLan } from "./service-client.mjs";
 import { checkDeviceIdentity } from "./setup-card.mjs";
 
@@ -64,4 +64,50 @@ test("the standalone wired device serves DHCP, local names and HTTPS", {timeout:
   const bound = await networkOnReload(page);
   assert.equal(bound.uplink.state, "Bound");
   assert.equal(bound.leases[0].address, address.join("."));
+  const volumes = await page.evaluate(async () => {
+    const res = await fetch("/api/v1/filesystems");
+    return {status:res.status, cache:res.headers.get("cache-control"), body:await res.json()};
+  });
+  assert.equal(volumes.status, 200);
+  assert.equal(volumes.cache, "no-store");
+  assert(volumes.body.root);
+  assert(BigInt(volumes.body.state.total_bytes) > 0n);
+  assert(BigInt(volumes.body.state.free_bytes) >= BigInt(volumes.body.state.available_bytes));
+  assert.equal(volumes.body.data, undefined, "no separate data mount on direct boot");
+
+  const snapshot = await page.evaluate(async () => {
+    const response = await fetch("/api/v1/processes", {cache:"no-store"});
+    return {status:response.status, cache:response.headers.get("cache-control"), body:await response.json()};
+  });
+  assert.equal(snapshot.status, 200);
+  assert.equal(snapshot.cache, "no-store");
+  const rows = snapshot.body.processes;
+  assert(rows.length > 0);
+  for (const row of rows) {
+    assert.deepEqual(Object.keys(row).sort(), ["name", "parent", "pid", "role", "rss_kib", "state"]);
+    assert.match(row.pid, /^\d+$/);
+    assert.match(row.parent, /^\d+$/);
+    assert(!row.name.includes(card.password));
+  }
+  const find = role => rows.find(row => row.role === role);
+  const manager = find("manager"), controller = find("network");
+  assert(manager && controller, "independent manager and network processes");
+  assert.equal(manager.parent, "1");
+  assert.equal(controller.parent, "1");
+  for (const role of ["httpd", "dhcpd", "dnsd"]) {
+    assert.equal(find(role)?.parent, controller.pid, role + " parent");
+  }
+  assert(!rows.some(row => row.name === "lsh"), "default production runs without a shell");
+
+  await page.locator("#diagnostics summary").click();
+  await page.locator("#process-refresh").click();
+  await page.getByText("进程快照，点击可刷新").waitFor();
+  assert.match(await page.locator("#process-rows").innerText(), /manager/);
+  const english = await secondAdmin(page, "device");
+  await english.locator("#diagnostics summary").click();
+  await english.locator("#process-refresh").click();
+  await english.getByText("Process snapshot. Select again to refresh").waitFor();
+  assert.match(await english.locator("#process-rows").innerText(), /dnsd/);
+  assert(await english.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "mobile page must not overflow");
+  await english.close();
 });

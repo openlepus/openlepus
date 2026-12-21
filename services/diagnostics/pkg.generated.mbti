@@ -3,12 +3,13 @@ package "openlepus/services/diagnostics"
 
 import {
   "moonbitlang/core/debug",
+  "openlepus/model",
 }
 
 // Values
 pub async fn cat_command(Array[String]) -> Int32
 
-pub async fn collect_processes() -> Array[ProcessObservation]
+pub async fn collect_processes() -> Array[@model.ProcessObservation]
 
 pub async fn df_command(Array[String]) -> Int32
 
@@ -18,7 +19,7 @@ pub async fn dispatch_legacy(Array[String], (String) -> String?) -> Int32?
 
 pub async fn dmesg_command(Array[String]) -> Int32
 
-pub fn filesystem_space(String) -> FilesystemSpace raise
+pub fn filesystem_space(String) -> @model.FilesystemSpace raise
 
 pub async fn free_command(Array[String]) -> Int32
 
@@ -36,7 +37,7 @@ pub async fn ls_command(Array[String]) -> Int32
 
 pub async fn nslookup_command(Array[String]) -> Int32
 
-pub fn parse_process(String) -> ProcessReading?
+pub fn parse_process(String) -> @model.ProcessReading?
 
 pub async fn ping_command(Array[String]) -> Int32
 
@@ -85,30 +86,11 @@ pub(all) enum Diagnostic {
   Nslookup(String, String?)
 }
 
-pub(all) struct FilesystemSpace {
-  total_bytes : UInt64
-  free_bytes : UInt64
-  available_bytes : UInt64
-}
-
 #derive(Eq, @debug.Debug)
 pub(all) struct ListeningSocket {
   protocol : String
   address : String
   port : Int32
-}
-
-pub(all) struct ProcessObservation {
-  process : ProcessReading
-  role : String?
-}
-
-pub(all) struct ProcessReading {
-  pid : String
-  parent : String
-  state : String
-  name : String
-  rss_kib : UInt64?
 }
 
 #derive(Eq, @debug.Debug)
@@ -118,5 +100,10 @@ pub(all) struct SocketSnapshot {
 }
 
 // Type aliases
+pub using @model {type FilesystemSpace}
+
+pub using @model {type ProcessObservation}
+
+pub using @model {type ProcessReading}
 
 // Traits

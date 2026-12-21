@@ -1,4 +1,6 @@
 import {
+  "openlepus/services/filesystems",
+  "openlepus/services/processes",
   "openlepus/services/metrics",
   "openlepus/services/router",
   "openlepus/services/linux/roles",
