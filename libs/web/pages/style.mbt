@@ -244,7 +244,13 @@ fn layout_rules() -> Array[Rule] {
     Style(".leases,.traffic,.settings,.card:only-child,#resources", [
       GridColumn("1/-1"),
     ]),
-    Style(".controls", [Display(Flex), FlexDirection("column"), MinWidth(Px(0))]),
+    Style(".controls", [
+      GridRow("span 2"),
+      Display(Flex),
+      FlexDirection("column"),
+      MinWidth(Px(0)),
+    ]),
+    Style(".network-details", [MinWidth(Px(0))]),
     Style(".controls .device", [Order(-1)]),
     Style(".controls .settings,.interface,.leases,.trend,#resources", [
       BorderTop(DIVIDER),
