@@ -1,29 +1,68 @@
 ///|
+priv struct RescueLease {
+  value : (String, String?)?
+  rejected : Array[String]
+  seconds : UInt32?
+}
+
+///|
 /// Request both options. Recovery never advertises a router. Only the
 /// named profile supplies one on-link resolver, on both bind and renewal.
-fn rescue_lease(get : (String) -> String?, named~ : Bool) -> (String, String?)? {
-  let resolver = get("dns")
+fn rescue_lease(get : (String) -> String?, named~ : Bool) -> RescueLease {
+  let rejected : Array[String] = []
   // Replayed ACKs retain their original deadline and advertise only the
   // remaining lifetime. Reject expired, malformed and overlong leases.
-  guard get("lease") is Some(lifetime) &&
-    !lifetime.is_empty() &&
-    lifetime.iter().all(c => c.is_ascii_digit()) else {
-    return None
+  let seconds = match get("lease") {
+    Some(value) if !value.is_empty() &&
+      value.iter().all(c => c.is_ascii_digit()) =>
+      Some(@string.parse_uint(value, radix=10)) catch {
+        _ => None
+      }
+    _ => None
   }
-  let seconds = @string.parse_uint(lifetime, radix=10) catch {
-    _ => return None
+  if !(seconds is Some(1U..<=60U)) {
+    rejected.push("lease")
   }
-  guard seconds >= 1U && seconds <= 60U else { return None }
-  guard get("interface") == Some("eth0") &&
-    get("serverid") == Some("10.0.2.15") &&
-    get("subnet") == Some("255.255.255.0") &&
-    get("router") is None &&
-    resolver == (if named { Some("10.0.2.15") } else { None }) &&
-    get("ip") is Some(ip) &&
-    ip is ("10.0.2.32" | "10.0.2.33" | "10.0.2.34" | "10.0.2.35") else {
-    return None
+  let resolver = get("dns")
+  for
+    (field, expected) in [
+      ("interface", Some("eth0")),
+      ("serverid", Some("10.0.2.15")),
+      ("subnet", Some("255.255.255.0")),
+      ("router", None),
+    ] {
+    if get(field) != expected {
+      rejected.push(field)
+    }
   }
-  Some((ip, resolver))
+  if resolver != (if named { Some("10.0.2.15") } else { None }) {
+    rejected.push("dns")
+  }
+  let address = get("ip")
+  if !(address is Some("10.0.2.32" | "10.0.2.33" | "10.0.2.34" | "10.0.2.35")) {
+    rejected.push("ip")
+  }
+  {
+    value: if rejected.is_empty() {
+      Some((address.unwrap(), resolver))
+    } else {
+      None
+    },
+    rejected,
+    seconds,
+  }
+}
+
+///|
+/// Only field names and a parsed duration leave the callback environment.
+fn RescueLease::diagnostic(self : RescueLease, action : String) -> String {
+  let fields = if self.rejected.is_empty() {
+    "none"
+  } else {
+    self.rejected.join(",")
+  }
+  let seconds = self.seconds.map(s => s.to_string()).unwrap_or("unavailable")
+  "lease-check \{action} rejected=\{fields} lifetime=\{seconds}"
 }
 
 ///|
@@ -33,7 +72,9 @@ fn rescue_callback(action : String) -> Unit {
   match action {
     "bound" | "renew" => {
       let named = @env.get_env_var("OPENLEPUS_RESCUE_CLIENT") == Some("dns")
-      let lease = match rescue_lease(@env.get_env_var, named~) {
+      let checked = rescue_lease(@env.get_env_var, named~)
+      println(checked.diagnostic(action))
+      let lease = match checked.value {
         Some((ip, Some(server))) => "\{ip} \{server}"
         Some((ip, None)) => ip
         None => "invalid"
@@ -112,6 +153,10 @@ async fn rescue_dhcp(args : Array[String]) -> Unit {
     let mut pending = false
     group.spawn_bg(() => {
       while child.stdout.text.read_line() is Some(line) {
+        if line.has_prefix("lease-check ") {
+          println(line)
+          continue
+        }
         guard line.strip_prefix("lease-event ") is Some(event) else { continue }
         if event == "deconfig" && lease == "" {
           continue

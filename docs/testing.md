@@ -358,6 +358,8 @@ The [firmware test](../tests/e2e/rescue-dhcp.test.mjs) boots the actual EFI appl
 
 Compare matched images without instrumentation. Allow an additional 32 KiB for the EFI file and 40 KiB for the loaded PE image. Check the tracked runtime and lwIP heaps independently against 64 KiB each. The adapter reuses the two SNP buffers, adds no static frame or UDP control block and handles at most one incoming frame and one DHCP reply per pass. The installation upload window remains 128 KiB. Use separate disposable media for installation and repair.
 
+The isolated ARM64 client reports each bind or renewal as `lease-check`, with rejected field names and the parsed lifetime in seconds. Malformed or missing durations are unavailable. Raw callback values are excluded. The original accepted-lease event and manual-renewal rules remain separate from this diagnostic line.
+
 ### DNS in Web Rescue
 
 The optional `rescue-dhcp-dns` image lets a directly attached client open `http://rescue.test/` without a working system disk. Build with both `OPENLEPUS_RESCUE_DHCP=1` and `OPENLEPUS_RESCUE_DNS=1` on the same isolated link as the DHCP test. The default image and the DHCP-only image retain direct access at `http://10.0.2.15/`. Neither starts DNS.
