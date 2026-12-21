@@ -27,6 +27,13 @@ pub fn[T] compact(
       if used != i {
         rows[used] = row
       }
+      proof_assert crossing(rows, used, i, n, row, witness, has)
+      // The new prefix contains the old prefix and exactly the copied row.
+      proof_assert present(rows, 0, used + 1, witness) ==
+        (present(rows, 0, used, witness) || same(row, witness))
+      proof_assert ∀ j : Int32,
+        i < j && j < n && rows[j].address != 0U →
+        rows[used].address < rows[j].address
       proof_assert ordered(rows, used + 1)
       proof_assert exact(rows, used + 1, i + 1, n, witness, has)
       used = used + 1

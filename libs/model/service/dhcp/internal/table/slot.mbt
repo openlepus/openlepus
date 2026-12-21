@@ -67,6 +67,20 @@ pub fn[T] insert(
   for i = pos; i < n; i = i + 1 {
     let next = rows[i]
     rows[i] = carry
+    // Split pairs into untouched indices and the two sides of the written slot.
+    proof_assert ∀ j : Int32,
+      ∀ k : Int32,
+        0 <= j && j < k && k < n && j != i && k != i →
+        rows[j].address < rows[k].address
+    proof_assert ∀ j : Int32,
+      0 <= j && j < i → rows[j].address < rows[i].address
+    proof_assert ∀ j : Int32,
+      i < j && j < n → rows[i].address < rows[j].address
+    proof_assert ordered(rows, n)
+    proof_assert ∀ j : Int32,
+      0 <= j && j <= i → rows[j].address < next.address
+    proof_assert ∀ j : Int32,
+      i < j && j < n → next.address < rows[j].address
     proof_assert hole(rows, n, i + 1, next.address)
     carry = next
   } where {
