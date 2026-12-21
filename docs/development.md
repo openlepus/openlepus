@@ -286,6 +286,9 @@ It runs `moon prove` in module mode with the SDK's bundled Why3 and checks the
 generated solver path, version and `MoonBit_Auto` strategy. Each invocation
 uses a fresh directory because Why3 can reuse an absolute solver path after
 `PATH` changes. The runner prints the configuration and removes the directory.
+Packages run serially. For cvc5 the runner discovers the SDK configuration
+with a separate probe, limits Why3 to two simultaneous prover processes and
+checks the full inventory in a fresh build. Per-goal budgets stay unchanged.
 
 Add each new proof package to `required` in the runner and update the inventory
 below. A missing, disabled, empty or unsuccessful package fails the check.
@@ -315,7 +318,7 @@ Update the affected row with the change. Distinguish individual decision contrac
 
 | Owner and production source | What the current contracts establish | What remains to verify |
 | --- | --- | --- |
-| DHCPv4 [lease engine](../libs/model/service/dhcp/engine.mbt) and [store](../libs/model/service/dhcp/store.mbt) | [Production rules](../libs/model/service/dhcp/rules/) cover reply size, ARP timing, expiry guards, renewal, retries and stale work. The [lease proof](dhcp-verification.md) establishes slot bounds and exclusive ownership under the stated array and transition contracts. | The link from each mutable operation to its contract is tested. Hardware reservations and malformed records have [open counterexamples](dhcp-verification.md#counterexamples). Keep [restart tests](../tests/e2e/lease-recovery.test.mjs). |
+| DHCPv4 [lease engine](../libs/model/service/dhcp/engine.mbt) and [store](../libs/model/service/dhcp/store.mbt) | [Production rules](../libs/model/service/dhcp/rules/) cover reply size, ARP timing, expiry guards, renewal, retries and stale work. [Table functions](../libs/model/service/dhcp/internal/table/) prove bounded growth, search, insertion, editing, compaction and restore admission. | Check the [storage assumptions and transition model](dhcp-verification.md). Hardware reservations and malformed records have [open counterexamples](dhcp-verification.md#counterexamples). Keep [restart tests](../tests/e2e/lease-recovery.test.mjs). |
 | DHCPv4 [client](../libs/model/service/dhcp/client_state.mbt) | [Acquisition](../libs/model/service/dhcp/rules/acquisition.mbt) expires at 60,000 elapsed ms. A [finite lease](../libs/model/service/dhcp/rules/expiry.mbt) expires at equality. An absent deadline never expires. | Test [stale replies and retransmission](../libs/model/service/dhcp/client_state_test.mbt), machine arithmetic, transport replacement and [real packet delivery](../tests/e2e/dhcpclient.test.mjs). |
 | DNS [TCP length](../libs/model/service/dns/rules/length.mbt) | The decoded length must be positive and inside the supplied bounds. | Check [split frames](../libs/model/service/dns/tcp_test.mbt), buffering and [retired exchanges](../tests/e2e/dns-forwarder.test.mjs). |
 | Rescue [upload admission](../libs/model/rescue/admission.mbt) | The decoded length fits exactly when it is between 1,792 and 50,331,648 bytes inclusive. | Check [decimal input and refusal order](../libs/model/rescue/admission_test.mbt), [confirmation and buffer ownership](../apps/rescue/server/route.mbt) and [release on disconnect](../apps/rescue/server/main.mbt). |

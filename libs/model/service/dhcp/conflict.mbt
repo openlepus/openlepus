@@ -98,19 +98,19 @@ pub fn Engine::begin(self : Engine, now : UInt64, request : Request) -> Action {
 }
 
 ///|
-fn Store::quarantine(self : Store, row : Slot) -> Unit {
-  row.state = Quarantined(self.now + 600UL)
-  self.record(Conflict(row.address))
+fn Store::quarantine(self : Store, i : Int32) -> Unit {
+  self.set(i, Quarantined(self.now + 600UL))
+  self.record(Conflict(self.rows[i].address))
 }
 
 ///|
-fn AddressCheck::active(self : AddressCheck) -> Slot? {
-  guard self.engine.store.find(self.address) is Some(row) &&
-    row.state is Checking(_, token) &&
+fn AddressCheck::active(self : AddressCheck) -> Int32? {
+  guard self.engine.store.find(self.address) is Some(i) &&
+    self.engine.store.rows[i].state is Checking(_, token) &&
     @rules.active_probe(self.engine.current(), self.token, token) else {
     return None
   }
-  Some(row)
+  Some(i)
 }
 
 ///|
@@ -130,16 +130,17 @@ pub fn AddressCheck::finish(
 ) -> Action {
   let engine = self.engine
   let store = engine.store
-  guard store.accepts_time(now) &&
-    self.active() is Some(row) &&
-    row.state is Checking(proposal, _) else {
+  guard store.accepts_time(now) && self.current() else { return Done(None) }
+  store.advance(now)
+  // Expiring an earlier row can shift this check to a different index.
+  guard self.active() is Some(i) &&
+    store.rows[i].state is Checking(proposal, _) &&
+    now < proposal.expires_at else {
     return Done(None)
   }
-  store.advance(now)
-  guard now < proposal.expires_at else { return Done(None) }
   match evidence {
     Occupied => {
-      store.quarantine(row)
+      store.quarantine(i)
       if self.remaining > 0 {
         engine.candidate(self.request, proposal, self.remaining)
       } else {
@@ -151,9 +152,9 @@ pub fn AddressCheck::finish(
       Done(None)
     }
     Silent => {
-      row.state = Pending({ ..proposal, expires_at: now + 60UL, })
-      store.record(Offered(row.address))
-      let reply = offer(row.address, proposal.seconds(now))
+      store.set(i, Pending({ ..proposal, expires_at: now + 60UL, }))
+      store.record(Offered(self.address))
+      let reply = offer(self.address, proposal.seconds(now))
       Done(engine.pending(self.request, Some(reply)))
     }
   }

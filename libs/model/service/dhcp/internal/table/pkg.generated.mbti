@@ -1,0 +1,33 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/model/service/dhcp/internal/table"
+
+// Values
+pub fn[T] approve(FixedArray[Row[T]], Int32) -> FixedArray[Row[T]]?
+
+pub fn[T] compact(FixedArray[Row[T]], Int32, Row[T], witness? : Row[T], has? : Bool) -> Int32
+
+pub fn[T] edit(FixedArray[Row[T]], Int32, Int32, Row[T], witness? : (Int32, Row[T])) -> Unit
+
+pub fn[T] empty() -> FixedArray[Row[T]]
+
+pub fn fits(Int32, Int32, Int32, Int32) -> Bool
+
+pub fn[T] grow_rows(FixedArray[Row[T]], Int32, Row[T]) -> FixedArray[Row[T]]
+
+pub fn[T] insert(FixedArray[Row[T]], Int32, Int32, Row[T], witness? : (Int32, Row[T])) -> Unit
+
+pub fn[T] insertion_at(FixedArray[Row[T]], Int32, Int32, UInt32) -> Int32
+
+pub fn[T] locate(FixedArray[Row[T]], Int32, UInt32) -> Int32
+
+// Errors
+
+// Types and methods
+pub(all) struct Row[T] {
+  address : UInt32
+  state : T
+}
+
+// Type aliases
+
+// Traits

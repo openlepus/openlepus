@@ -40,8 +40,9 @@ fn Engine::pending(
   let now = self.store.now
   let validity = match reply.kind {
     Offer => {
-      guard self.store.find(reply.yiaddr) is Some(row) else { return None }
-      if row.proposal() is Some(p) && p.xid == request.xid {
+      guard self.store.find(reply.yiaddr) is Some(i) else { return None }
+      let row = self.store.rows[i]
+      if row.state.proposal() is Some(p) && p.xid == request.xid {
         Proposed(p)
       } else if row.state is Assigned(lease, _, _) {
         // A repeated DISCOVER after SELECTING replays the binding.
