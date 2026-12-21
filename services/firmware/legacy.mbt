@@ -73,7 +73,7 @@ async fn legacy_update(
   let written = write_progress(size, report)
   println("update: writing inactive slot")
   for pos = 0; pos < size; {
-    let block = file.read_exactly((size - pos).min(@rescue.BLOCK_BYTES))
+    let block = file.read_exactly(@rescue.block_size(size, pos))
     disk.store(base + pos.to_int64(), block)
     written(pos + block.length())
     continue pos + block.length()

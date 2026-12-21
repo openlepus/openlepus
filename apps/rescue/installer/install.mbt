@@ -42,29 +42,18 @@ extern "C" fn media_store(part : Int32, lba : Int32, size : Int32) -> Int32 = "m
 ///|
 /// Keep the part numbers, LBAs and sizes required by the media_store ABI
 /// in platform/efi/rescue/install.c together, including the fixture fault IDs.
-priv enum Write {
-  Receipt
-  Identity
-  Filesystems
-  Image(Int32, size~ : Int32)
-  Marker
-  PartitionTable
-  Activate
-  TrySlot(Int32)
-}
-
-///|
-fn store(part : Write) -> Bool {
+fn store(part : @rescue.WriteStep, slot : Int32, size : Int32) -> Bool {
   let sector = @rescue.SECTOR_BYTES
   let (id, lba, size) = match part {
     Receipt => (1, @rescue.RECEIPT_SECTOR, sector)
     Identity => (2, 128, 65536)
     Filesystems => (3, 2048, 48 * 1024 * 1024)
-    Image(lba, size~) => (4, lba, size)
+    Image => (4, slot, size)
     Marker => (5, @rescue.LAYOUT_SECTOR, sector)
     PartitionTable => (6, 0, sector)
     Activate => (7, @rescue.CONFIRMED_SECTOR, sector)
-    TrySlot(slot) => {
+    Complete | Failed => return false
+    TrySlot => {
       let id = match slot {
         @rescue.SLOT_A_SECTOR => 7
         @rescue.SLOT_B_SECTOR => 8
@@ -77,8 +66,24 @@ fn store(part : Write) -> Bool {
 }
 
 ///|
-fn activate_installation() -> Bool {
-  store(Marker) && store(PartitionTable) && store(Activate)
+/// A staged image is written as part of this plan. For a stream the
+/// caller has already verified the blocks and both components on disk.
+fn commit(
+  operation : @rescue.Operation,
+  slot : Int32,
+  image_size : Int32?,
+) -> Bool {
+  let streamed = image_size is None
+  for step = operation.first_write(streamed~) {
+    match step {
+      Failed => return false
+      Complete => return true
+      _ => {
+        let ok = store(step, slot, image_size.unwrap_or(0))
+        continue operation.after_write(step, streamed~, ok~)
+      }
+    }
+  }
 }
 
 ///|
@@ -140,20 +145,13 @@ pub fn apply(
   if operation == Install {
     guard prepare(operation_id(operation)) == 0 else { return 4 }
     guard verified() else { return 5 }
-    // Receipt, private provisioning and filesystems, A, layout, then activation.
-    guard store(Receipt) &&
-      store(Identity) &&
-      store(Filesystems) &&
-      store(Image(@rescue.SLOT_A_SECTOR, size~)) &&
-      activate_installation() else {
-      return 5
-    }
+    guard commit(operation, @rescue.SLOT_A_SECTOR, Some(size)) else { return 5 }
   } else {
     let next = repair_target()
     guard next != 0 else { return 4 }
     guard prepare(operation_id(operation)) == 0 else { return 4 }
     guard verified() else { return 5 }
-    guard store(Image(next, size~)) && store(TrySlot(next)) else { return 5 }
+    guard commit(operation, next, Some(size)) else { return 5 }
   }
   0
 }

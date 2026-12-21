@@ -133,7 +133,7 @@ fn Stream::advance(self : Stream) -> Int32 {
   if offset == 0 && self.action == Install {
     // A failed flush or readback can still leave a receipt on disk.
     self.receipt_attempted = true
-    guard store(Receipt) else { return 5 }
+    guard store(Receipt, self.slot, 0) else { return 5 }
   }
   guard write_block(offset, self.used) == 0 else { return 5 }
   self.progress = Some(
@@ -180,12 +180,6 @@ pub fn Stream::finish(self : Stream, verified : () -> Bool) -> Int32 {
     return 5
   }
   guard verified() else { return 5 }
-  if self.action == Install {
-    guard store(Identity) && store(Filesystems) && activate_installation() else {
-      return 5
-    }
-  } else {
-    guard store(TrySlot(self.slot)) else { return 5 }
-  }
+  guard commit(self.action, self.slot, None) else { return 5 }
   0
 }
