@@ -77,6 +77,10 @@ pub fn[T] insert(
     proof_assert ∀ j : Int32,
       i < j && j < n → rows[i].address < rows[j].address
     proof_assert ordered(rows, n)
+    proof_assert ∀ j : Int32,
+      0 <= j && j <= i → rows[j].address < next.address
+    proof_assert ∀ j : Int32,
+      i < j && j < n → next.address < rows[j].address
     proof_assert hole(rows, n, i + 1, next.address)
     carry = next
   } where {
