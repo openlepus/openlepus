@@ -69,6 +69,8 @@ pub fn egress(port : Int32, length : Int32, now : Int64) -> Int32 {
   }
   let result = if word(incoming, 12) == 0x0806 {
     arp_answer(frame)
+  } else if direct && incoming[14] == 0x45 && word(incoming, 36) == 53 {
+    dns_answer(frame)
   } else {
     server.ethernet((now / 1000L).reinterpret_as_uint64(), server_mac, frame[:])
   }
@@ -361,10 +363,23 @@ pub fn apply_port(now : Int64) -> Int32 {
 }
 
 ///|
+let server_ip : UInt32 = 0xc0000201U
+
+///|
+let server_address : Bytes = Bytes::makei(4, i => {
+  (server_ip >> (24 - 8 * i)).to_byte()
+})
+
+///|
 let server : @dhcp.Engine = @dhcp.Engine::start(
   @dhcp.Store::new(Lan, 8).unwrap(),
   {
-    network: { server_id: 0xc0000201U, mask: 0xffffff00U, router: 0U, dns: 0U, },
+    network: {
+      server_id: server_ip,
+      mask: 0xffffff00U,
+      router: 0U,
+      dns: server_ip,
+    },
     first: 0xc0000264U,
     last: 0xc0000267U,
     lease_seconds: 60U,
@@ -379,7 +394,7 @@ let server_mac : Bytes = b"\x02\x00\x00\x00\x07\x01"
 /// Resolve just the lab server address for unicast renewal and release.
 fn arp_answer(frame : Bytes) -> Bytes? {
   let sender = Bytes::makei(6, i => frame[6 + i])
-  let address = b"\xc0\x00\x02\x01"
+  let address = server_address
   guard frame[14:22].equal_to_bytes(b"\x00\x01\x08\x00\x06\x04\x00\x01") &&
     frame[22:28].equal_to_bytes(sender) &&
     frame[38:42].equal_to_bytes(address) else {

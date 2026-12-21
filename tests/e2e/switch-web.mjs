@@ -134,6 +134,7 @@ suite: try {
   if (process.argv.includes("--serve")) {
     await Promise.race([once(process, "SIGINT"), once(process, "SIGTERM"), once(guest, "exit")]);
   } else {
+    let vlanProfile = false;
     await verifyDhcp(
       async (id, wire) => {
         const before = uart.length;
@@ -141,7 +142,17 @@ suite: try {
         await until(() => uart.slice(before).includes("P4 in="));
         await sleep(80);
         const response = received[id - 1];
-        if (wire[4] !== 255) {
+        if (vlanProfile) {
+          // VLAN 10 floods the request locally. No DNS answer or VLAN 20 copy.
+          assert.equal(id, 1);
+          const tagged = Buffer.concat([
+            wire.subarray(0, 16),
+            Buffer.from([0x81, 0, 0, 10]),
+            wire.subarray(16),
+          ]);
+          tagged.writeUInt32BE(tagged.length - 4);
+          assert.deepEqual(received, [Buffer.alloc(0), wire, Buffer.alloc(0), wire, tagged]);
+        } else if (wire[4] !== 255) {
           for (const [i, data] of received.entries())
             if (i !== id - 1) assert.equal(data.length, 0);
         }
@@ -151,6 +162,7 @@ suite: try {
       async (profile) => {
         guest.stdin.write(profile);
         await until(() => uart.includes("P4 profile=" + profile));
+        vlanProfile = profile === "V";
       },
     );
     if (process.argv.includes("--dhcp-only")) break suite;
