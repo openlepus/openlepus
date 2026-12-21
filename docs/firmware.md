@@ -58,6 +58,21 @@ Use the [forwarding test](testing.md#first-forwarded-round-trip) for whole-boot 
 
 Open **Network diagnostics** below the WAN readings. Each row shows observation age; expired or untimed evidence remains unverified. A gateway reply proves the next hop only. If local DNS works but upstream queries fail, check the WAN address and resolver, then retry from a client. Without a recent query, the result can remain unknown. Storage observations do not write to disk.
 
+The authenticated Linux device dashboard also offers read-only snapshots. Select a view again when you need a new reading. These views remain separate from the live service-health observations above.
+
+| View | What to inspect |
+| --- | --- |
+| Processes | Process IDs, parents, known roles and resident memory. Missing role or memory information remains unknown. |
+| Filesystem space | Total, free and available capacity. Available space accounts for blocks reserved by the filesystem. |
+| Kernel diagnostics | Select a fixed kernel source, then choose **Read**. **Show last 20 lines** uses the same snapshot. Directory listings stop at 256 entries, and files above 64 KiB are refused. |
+| Listening ports | Bound TCP and UDP sockets. A listening socket alone does not establish that a client can reach the service. |
+| Interfaces, IP addresses, routes and neighbors | Kernel network observations. Each page shows up to 32 rows from the selected snapshot. Paging does not refresh it. |
+| Installation media | A read-only diagnosis. Recognizing the layout does not verify image contents or enable update or repair. Check the [TF operation boundary](tf-system-operations.md) for the board image. |
+
+An empty snapshot, a missing value and a failed read have different meanings. A dash marks an attribute the device did not report. If a read is unavailable, retry after the current request finishes. Compare observations with an independent client when investigating connectivity. The [maintenance command guide](../services/diagnostics/README.md) describes the corresponding local commands, which remain available in the optional console when the manager is down.
+
+With the optional native console, run `version` to read the installed system label. It uses the same packaged label as the Web dashboard. Missing, unreadable or invalid metadata produces `OpenLepus (release unavailable)`. Raw board images can have no installed release label. Record the build's source revision and recipe alongside the label when reporting a problem. A system label does not identify the boot firmware or replace the source revision.
+
 On an installed system, open **Show update and restart options**. Finish pending network and system trials and wait for writes before requesting restart. Leave the dashboard open: it verifies a new boot using a fresh controller snapshot. A disconnected browser or replacement Web manager cannot confirm a reboot. Other pages observe the new boot independently, and reconnecting never repeats the command.
 
 If access does not return, check the wired connection and last confirmed LAN address. A failed trial may have rolled back. Direct EFI enters **Web Rescue** if it cannot boot a valid system. A manager outage alone does not start Rescue.
