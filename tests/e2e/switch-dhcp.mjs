@@ -13,7 +13,13 @@ function checksum(ip) {
   return 65535 - sum;
 }
 
-function packet(id, type, xid, { address, requested, seconds = 60, corrupt = false }) {
+export function packet(
+  id,
+  type,
+  xid,
+  { address, requested, seconds = 60, corrupt = false },
+  server = [192, 0, 2, 1],
+) {
   const frame = Buffer.alloc(342);
   frame.set(address ? mac : broadcast);
   frame.set([2, 0, 0, 0, 1, id], 6);

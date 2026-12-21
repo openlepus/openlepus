@@ -5,6 +5,7 @@ fn mount(
   select : FuncRef[(Int32) -> Unit],
   submit : FuncRef[() -> Unit],
   finish : FuncRef[(Int32) -> Unit],
+  network : FuncRef[(Int32) -> Unit],
 ) -> Unit = "ui" "mount"
 
 ///|
@@ -41,11 +42,19 @@ fn send(
 priv struct Editor {
   mut port : Int32
   mut trial : Bool
+  mut network_revision : Int32
+  mut loaded : Bool
   mut revision : Int32
 }
 
 ///|
-let editor : Editor = { port: 0, revision: 0, trial: false, }
+let editor : Editor = {
+  port: 0,
+  revision: 0,
+  trial: false,
+  network_revision: 0,
+  loaded: false,
+}
 
 ///|
 fn t(en : String, zh : String) -> String {
@@ -219,6 +228,16 @@ fn matrix() -> Unit {
 fn update(status : Int32) -> Unit {
   if status != 200 && status != 201 {
     html(
+      "netnote",
+      if status == 409 {
+        t(
+          "Conflict. Reload settings before retrying.", "配置冲突，请重新载入后再试。",
+        )
+      } else {
+        t("Network update unavailable", "网络设置暂不可用")
+      },
+    )
+    html(
       "health",
       if status == 409 {
         t("Settings changed", "配置已变化")
@@ -296,12 +315,22 @@ fn update(status : Int32) -> Unit {
   let seconds = read(24)
   let pending = seconds > 0
   let outcome = read(26)
+  if !editor.loaded ||
+    editor.trial != pending ||
+    (pending && editor.network_revision != revision()) {
+    load_network()
+  }
+  live_network()
   if editor.port == 0 ||
     (pending && (!editor.trial || editor.revision != revision())) ||
     (editor.trial && !pending) {
     select_port(
       if pending {
-        read(152)
+        if read(152) == 6 {
+          1
+        } else {
+          read(152)
+        }
       } else if editor.port == 0 {
         1
       } else {
@@ -313,8 +342,11 @@ fn update(status : Int32) -> Unit {
   if pending {
     html(
       "remaining",
-      "P" +
-      read(152).to_string() +
+      (if read(152) == 6 {
+        t("Network", "网络")
+      } else {
+        "P" + read(152).to_string()
+      }) +
       t(" · Reverting in ", " · 自动回滚倒计时 ") +
       seconds.to_string() +
       t(" s", " 秒"),
@@ -376,7 +408,7 @@ fn main {
     "</a></nav></header>" +
     "<main><div class=title><h1>" +
     title +
-    "</h1><span>Zephyr · 10.0.2.15</span></div>" +
+    "</h1><span id=active></span></div>" +
     "<div class=grid><section><div class=panel><div class=face><b>SW–05</b><span>QEMU &nbsp; / &nbsp; ARM64</span></div><div class=ports>" +
     ports +
     "</div></div>" +
@@ -412,7 +444,13 @@ fn main {
     t("Learned addresses", "MAC 地址表") +
     "</h2><table><thead><tr><th>MAC</th><th>VLAN</th><th>" +
     port +
-    "</th></tr></thead><tbody id=fdb></tbody></table></article></section>" +
+    "</th></tr></thead><tbody id=fdb></tbody></table></article><article id=network><h2>" +
+    t("Management and services", "管理与服务") +
+    "</h2><p id=address></p><form id=netform></form><p id=netnote role=status></p></article><article><h2>" +
+    t("DHCP leases", "DHCP 租约") +
+    "</h2><div class=scroll><table><thead><tr><th>IPv4</th><th>MAC</th><th>" +
+    t("Remaining", "剩余时间") +
+    "</th></tr></thead><tbody id=leases></tbody></table></div></article></section>" +
     "<aside><div id=trial><strong id=remaining></strong><p id=warning></p><button id=confirm>" +
     t("Confirm and save", "确认并保存") +
     "</button><button id=cancel>" +
@@ -427,5 +465,180 @@ fn main {
     p => select_port(p),
     () => submit(),
     action => if editor.trial { send(revision(), 0, action, 0, "") },
+    action => if action == 0 { load_network() } else { submit_network() },
   )
+}
+
+///|
+fn octet(at : Int32) -> Int32 {
+  read(at) >> 8
+}
+
+///|
+fn ipv4(n : Int32) -> String {
+  "192.0.2." + n.to_string()
+}
+
+///|
+fn current_name() -> String {
+  let mut s = ""
+  for i in 0..<octet(968) {
+    s += octet(973 + i).to_byte().to_char().to_string()
+  }
+  s
+}
+
+///|
+fn live_network() -> Unit {
+  let active = octet(983)
+  let addr = if active == 0 {
+    t("Waiting for DHCP", "等待 DHCP 分配")
+  } else {
+    ipv4(active)
+  }
+  html("active", "VLAN " + read(971).to_string() + " · " + addr)
+  html(
+    "address",
+    addr +
+    (if (octet(964) & 2) != 0 { " · " + current_name() + ".test" } else { "" }),
+  )
+  let mut rows = ""
+  for i in 0..<8 {
+    let at = 984 + 12 * i
+    if read(at) != 0 {
+      rows += "<tr><td>" +
+        ipv4(octet(at + 3)) +
+        "</td><td>" +
+        mac(at + 4) +
+        "</td><td>" +
+        read(at + 10).to_string() +
+        t(" s", " 秒") +
+        "</td></tr>"
+    }
+  }
+  html(
+    "leases",
+    if rows == "" {
+      "<tr><td colspan=3>" +
+      t("No active leases", "暂无有效租约") +
+      "</td></tr>"
+    } else {
+      rows
+    },
+  )
+}
+
+///|
+fn load_network() -> Unit {
+  editor.loaded = true
+  editor.network_revision = revision()
+  let flags = octet(964)
+  fn field(id : String, label : String, value : String) -> String {
+    "<label>" +
+    label +
+    "<input required id=" +
+    id +
+    " value='" +
+    value +
+    "'></label>"
+  }
+  fn check(id : String, label : String, bit : Int32) -> String {
+    "<label class=check><input type=checkbox id=" +
+    id +
+    (if (flags & bit) != 0 { " checked" } else { "" }) +
+    ">" +
+    label +
+    "</label>"
+  }
+  html(
+    "netform",
+    "<div class=fields>" +
+    field("lanip", t("Static IPv4 /24", "静态 IPv4 /24"), ipv4(octet(965))) +
+    field("lanvid", t("Management VLAN", "管理 VLAN"), read(971).to_string()) +
+    "</div>" +
+    check(
+      "autoip",
+      t("Obtain IPv4 via DHCP on P1", "通过 P1 自动获取 IPv4"),
+      4,
+    ) +
+    check("dhcp", t("DHCP server", "DHCP 服务"), 1) +
+    "<div class=fields>" +
+    field("first", t("Pool start", "起始地址"), ipv4(octet(966))) +
+    field("last", t("Pool end", "结束地址"), ipv4(octet(967))) +
+    field("ttl", t("Lease (seconds)", "租期（秒）"), read(969).to_string()) +
+    field(
+      "hostname",
+      t("Host under .test", "主机名（.test）"),
+      current_name(),
+    ) +
+    "</div>" +
+    check("dns", t("Local DNS", "本地 DNS"), 2) +
+    "<p>" +
+    t(
+      "Use 192.0.2.0/24, up to eight addresses and a lowercase host label of 1–10 characters. Keep a port on the management VLAN.",
+      "使用 192.0.2.0/24，地址池最多 8 个地址，主机名使用 1–10 个小写字母、数字或连字符。请保留管理 VLAN 端口。",
+    ) +
+    "</p><button id=netapply>" +
+    t("Try network settings", "试用网络配置") +
+    "</button><button id=netreset type=button>" +
+    t("Reload", "重新载入") +
+    "</button>",
+  )
+  html("netnote", "")
+}
+
+///|
+fn submit_network() -> Unit {
+  fn host(id : String) -> Int32 {
+    let text = input(id)
+    guard text.has_prefix("192.0.2.") else { return -1 }
+    let n = vid(text[8:].to_owned())
+    if n > 0 && n < 255 && ipv4(n) == text {
+      n
+    } else {
+      -1
+    }
+  }
+  let addr = host("lanip")
+  let first = host("first")
+  let last = host("last")
+  let lifetime = @string.parse_int(input("ttl"), radix=10) catch { _ => 0 }
+  let vlan = vid(input("lanvid"))
+  let name = input("hostname")
+  let flags = (if input("dhcp") == "1" { 1 } else { 0 }) +
+    (if input("dns") == "1" { 2 } else { 0 }) +
+    (if input("autoip") == "1" { 4 } else { 0 })
+  guard addr > 0 &&
+    first > 0 &&
+    last >= first &&
+    last - first < 8 &&
+    (addr < first || addr > last) &&
+    lifetime >= 8 &&
+    lifetime <= 65535 &&
+    vlan > 0 &&
+    name.length() >= 1 &&
+    name.length() <= 10 &&
+    name
+    .iter()
+    .all(c => (c >= 'a' && c <= 'z') || c.is_ascii_digit() || c == '-') &&
+    !name.has_prefix("-") &&
+    !name.has_suffix("-") &&
+    (flags & 5) != 5 else {
+    html(
+      "netnote",
+      t(
+        "Check IPv4, pool, VLAN, name and lease (8–65535 seconds).", "请检查 IP、地址池、VLAN、主机名和租期（8–65535 秒）。",
+      ),
+    )
+    return
+  }
+  let words = [last * 256 + name.length(), lifetime, vlan]
+  for i in 0..<5 {
+    let j = i * 2
+    words.push(
+      (if j < name.length() { name[j].to_int() * 256 } else { 0 }) +
+      (if j + 1 < name.length() { name[j + 1].to_int() } else { 0 }),
+    )
+  }
+  send(editor.network_revision, 6, flags, addr * 256 + first, list(words))
 }

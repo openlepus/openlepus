@@ -18,7 +18,15 @@ function query(name, type) {
   return Buffer.from([0x13, 0x57, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, ...labels, 0, 0, type, 0, 1]);
 }
 
-export async function verifyDns(exchange, server, mac, id, address, isolated = false) {
+export async function verifyDns(
+  exchange,
+  server,
+  mac,
+  id,
+  address,
+  isolated = false,
+  label = "OpenLepus",
+) {
   const client = [2, 0, 0, 0, 1, id];
   const source = [192, 0, 2, address];
   async function ask(question, damage = () => {}) {
@@ -52,14 +60,14 @@ export async function verifyDns(exchange, server, mac, id, address, isolated = f
     assert.equal(udpChecksum(packet), 0);
     return packet.subarray(28);
   }
-  const a = query("OpenLepus.test", 1);
+  const a = query(label + ".test", 1);
   if (isolated) {
     assert.equal(await ask(a), null);
     return;
   }
   for (const [q, flags, count] of [
     [a, 0x8500, 1],
-    [query("openlepus.test", 28), 0x8500, 0],
+    [query(label.toLowerCase() + ".test", 28), 0x8500, 0],
     [query("missing.test", 1), 0x8503, 0],
     [query("outside.example", 1), 0x8105, 0],
   ]) {

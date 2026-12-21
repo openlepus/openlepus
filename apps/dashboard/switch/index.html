@@ -323,7 +323,8 @@
     height: 18px;
     margin: 0;
   }
-  #save {
+  #save,
+  #netapply {
     background: #3432e8;
     color: white;
     border: 0;
@@ -431,6 +432,17 @@
     margin: 12px 6px 0 0;
     font-weight: 600;
   }
+  .fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+    column-gap: 14px;
+  }
+  #netnote {
+    color: var(--blue);
+  }
+  #netform input:disabled {
+    opacity: 0.55;
+  }
 </style>
 <body>
   <div id="app">OpenLepus · SW–05</div>
@@ -461,7 +473,7 @@
           signal: AbortSignal.timeout(4000),
         });
         const data = await response.arrayBuffer();
-        if (!response.ok || data.byteLength !== 964) {
+        if (!response.ok || data.byteLength !== 1080) {
           online = false;
           update(response.status === 409 ? 409 : 500);
         } else {
@@ -476,13 +488,24 @@
         busy = false;
         const pending = state && state.getUint16(24) > 0;
         $("trial").classList.toggle("active", Boolean(pending));
+        if (body && online && pending && state.getUint16(152) === 6)
+          $("trial").scrollIntoView({ block: "center" });
         $("confirm").disabled = $("cancel").disabled = !online || !pending;
+        if (pending && state.getUint16(152) === 6 && state.getUint8(983) === 0)
+          $("confirm").disabled = true;
         edit.inert = Boolean(pending);
+        $("netform").inert = !online || Boolean(pending);
         document
           .querySelectorAll("[data-port],#save,#reset")
           .forEach((b) => (b.disabled = !online || pending));
         timer = setTimeout(() => request(), 1000);
       }
+    }
+    function syncMode() {
+      const auto = $("autoip").checked;
+      if (auto) $("dhcp").checked = false;
+      $("dhcp").disabled = auto;
+      $("lanip").disabled = auto;
     }
     const ui = {
       chinese: () => chinese,
@@ -500,6 +523,11 @@
         return el.type === "checkbox" ? String(+el.checked) : el.value;
       },
       html(id, markup) {
+        if (id === "netform") {
+          $(id).innerHTML = markup;
+          syncMode();
+          return;
+        }
         $(id).innerHTML = markup;
       },
       mark(port) {
@@ -516,9 +544,20 @@
         if (tags) tags.split(",").forEach((tag, i) => data.setUint16(8 + 2 * i, Number(tag)));
         if (!busy) request(data);
       },
-      mount(page, receive, select, submit, finish) {
+      mount(page, receive, select, submit, finish, network) {
         $("app").innerHTML = page;
         update = receive;
+        $("netform").oninput = () => {
+          $("netnote").textContent = "";
+        };
+        $("netform").onchange = syncMode;
+        $("netform").onclick = (e) => {
+          if (e.target.id === "netreset" && online && !busy) network(0);
+        };
+        $("netform").onsubmit = (e) => {
+          e.preventDefault();
+          if (online && !busy) network(1);
+        };
         $("confirm").onclick = () => {
           if (online && !busy) finish(1);
         };
