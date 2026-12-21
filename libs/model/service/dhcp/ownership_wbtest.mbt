@@ -113,24 +113,29 @@ fn Trace::packet(
     self.engine.begin(now, req)
   }
   self.verify(before, edit)
-  if edit is Grant(owner) &&
-    result is Done(Some(pending)) &&
-    pending.reply.kind == Ack &&
-    req.requested is Some(address) {
-    assert_eq(pending.reply.yiaddr, address)
-    let index = (address - first_ip).reinterpret_as_int()
-    if before[index] is Pending(_, _) {
-      let ttl = pending.reply.lease_seconds.unwrap().to_uint64()
-      assert_true(
-        @audit.transfer(
-          FixedArray::from_array(before),
-          FixedArray::from_array(self.view()),
-          index,
-          owner,
-          now,
-          now + ttl,
-        ),
-      )
+  if edit is Grant(owner) {
+    let after = self.view()
+    for index, prior in before {
+      if prior is Pending(_, _) && after[index] is Assigned(_, _, _) {
+        let address = first_ip + index.reinterpret_as_uint()
+        assert_eq(req.requested, Some(address))
+        guard result is Done(Some(ticket)) && ticket.at(now) is Some(ack) else {
+          fail("new assignment without a current ACK")
+        }
+        assert_eq(ack.kind, Ack)
+        assert_eq(ack.yiaddr, address)
+        let ttl = ack.lease_seconds.unwrap().to_uint64()
+        assert_true(
+          @audit.transfer(
+            FixedArray::from_array(before),
+            FixedArray::from_array(after),
+            index,
+            owner,
+            now,
+            now + ttl,
+          ),
+        )
+      }
     }
   }
   result

@@ -204,7 +204,8 @@ async test "cancellation across the checkpoint never delivers a grant" {
 /// before rename and can publish Failed. In the second the commit returns
 /// but neither the report nor the failure marker can be written.
 async test "the writer retires without sending after archive or report failure" {
-  for report in [false, true] {
+  for fault in [None, Some(@rules.Save), Some(@rules.Report)] {
+    let report = fault is Some(Report)
     let root = @fs.tmpdir(prefix="writer-failure")
     defer @fs.remove(root, recursive=true)
     let disk = test_volume(root)
@@ -214,7 +215,7 @@ async test "the writer retires without sending after archive or report failure" 
     let inbox : @async.Queue[Input] = @async.Queue(kind=Blocking(1))
     inbox.put(Datagram(Some(select(pool))))
     let runtime = if report { root + "/absent" } else { root }
-    if !report {
+    if fault is Some(Save) {
       let stage = root + "/" + ARCHIVE + ".tmp"
       @fs.mkdir(stage)
       @fs.write_text(stage + "/busy", "")
@@ -222,33 +223,55 @@ async test "the writer retires without sending after archive or report failure" 
     let mut checkpoints = 0
     let mut sent = 0
     let mut raised = false
+    let mut allowed = false
+    let finished : @async.Queue[Unit] = @async.Queue(kind=Blocking(1))
     @async.with_timeout(2000, () => {
-      serve(
-        engine,
-        clock=() => 11UL,
-        receive=() => inbox.get(),
-        probe=_ => fail("unexpected probe"),
-        checkpoint=(previous, next, now) => {
-          checkpoints += 1
-          errdefer {
-            raised = true
+      @async.with_task_group(group => {
+        group.spawn_bg(no_wait=true, () => {
+          serve(
+            engine,
+            clock=() => 11UL,
+            receive=() => inbox.get(),
+            probe=_ => fail("unexpected probe"),
+            checkpoint=(previous, next, now) => {
+              checkpoints += 1
+              assert_eq(next.leases.length(), 1)
+              assert_eq(next.leases[0].address, pool.first)
+              assert_eq(next.leases[0].chaddr, discover().chaddr)
+              assert_eq(next.leases[0].expires_at, 19UL)
+              errdefer {
+                raised = true
+              }
+              allowed = disk.checkpoint(runtime, previous, next, now)
+              allowed
+            },
+            send=reply => {
+              sent += 1
+              assert_true(allowed)
+              let ack = reply.at(11UL).unwrap()
+              assert_eq(ack.kind, Ack)
+              assert_eq(ack.yiaddr, pool.first)
+              assert_eq(ack.lease_seconds, Some(8U))
+              assert_true(finished.try_put(()))
+            },
+          ) catch {
+            _ if raised && !@async.is_being_cancelled() => ()
+            err => raise err
           }
-          disk.checkpoint(runtime, previous, next, now)
-        },
-        send=_ => sent += 1,
-      ) catch {
-        _ if raised && !@async.is_being_cancelled() => ()
-        err => raise err
-      }
+          finished.put(())
+        })
+        finished.get()
+      })
     })
     assert_eq(checkpoints, 1)
     assert_eq(raised, report)
-    assert_eq(sent, 0)
+    assert_eq(allowed, fault is None)
+    assert_eq(sent, if fault is None { 1 } else { 0 })
     assert_false(engine.current())
     let replacement = restart(disk, pool, 12UL)
     defer replacement.stop()
     let leases = replacement.snapshot().unwrap().leases
-    if report {
+    if !(fault is Some(Save)) {
       assert_eq(leases.length(), 1)
       assert_eq(leases[0].expires_at, 19UL)
     } else {

@@ -6,6 +6,7 @@ fn check_move(
   old_slot : Int32,
   target : Int32,
   guard_second : Bool,
+  by_id : Bool,
 ) -> Unit raise {
   let address = first_ip + target.reinterpret_as_uint()
   let pool = {
@@ -16,7 +17,7 @@ fn check_move(
   }
   let req = {
     ..initial_discover,
-    client_id: if guard_second {
+    client_id: if by_id {
       Some(b"\x00old")
     } else {
       None
@@ -83,6 +84,7 @@ fn check_move(
     Held(first_ip + old_slot.reinterpret_as_uint()),
   )
   assert_eq(store.changes[after - 1].event, Bound(address))
+  assert_true(@audit.transfer(prior, rows, target, owner, now, now + 120UL))
   // Omission, shortened protection and collateral change must all fail.
   rows[old_slot] = prior[old_slot]
   assert_false(@audit.transfer(prior, rows, target, owner, now, now + 120UL))
@@ -107,15 +109,17 @@ fn check_move(
 ///|
 test "moving a client covers both sides of a full table and preserves the old promise" {
   for guarded in [true, false] {
-    for i in 0..<8 {
-      for j in 0..<8 {
-        if i != j {
-          check_move(8, i, j, guarded)
+    for by_id in [true, false] {
+      for i in 0..<8 {
+        for j in 0..<8 {
+          if i != j {
+            check_move(8, i, j, guarded, by_id)
+          }
         }
       }
+      check_move(4096, 0, 4095, guarded, by_id)
+      check_move(4096, 4095, 0, guarded, by_id)
+      check_move(4096, 2048, 2047, guarded, by_id)
     }
-    check_move(4096, 0, 4095, guarded)
-    check_move(4096, 4095, 0, guarded)
-    check_move(4096, 2048, 2047, guarded)
   }
 }
