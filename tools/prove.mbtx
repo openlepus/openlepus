@@ -11,8 +11,9 @@ import {
 ///|
 /// Keep this list independent of proof_enabled so disabling a package fails CI.
 let required : ReadOnlyArray[String] = [
-  "rescue", "service", "service/dhcp/internal/state", "service/dhcp/internal/table", "service/dhcp/rules", "service/dhcp/verification",
-  "service/dns/rules", "service/http", "service/probe",
+  "rescue", "service", "service/dhcp/internal/state", "service/dhcp/internal/table",
+  "service/dhcp/rules", "service/dhcp/verification", "service/dns/rules", "service/http",
+  "service/probe",
 ]
 
 ///|
