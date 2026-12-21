@@ -143,21 +143,33 @@ async fn Volume::checkpoint(
   next : @dhcp.Snapshot,
   now : UInt64,
 ) -> Bool {
-  guard previous.scope == self.owner.scope && next.scope == self.owner.scope else {
-    return false
-  }
-  let durable = table_changed(previous, next)
+  let before = previous.scope == self.owner.scope
+  let after = next.scope == self.owner.scope
   // Offers affect availability but are never restored after a restart.
-  guard durable || previous.counts != next.counts else { return true }
+  let phase = @rules.checkpoint(
+    before,
+    after,
+    before && after && table_changed(previous, next),
+    previous.counts != next.counts,
+  )
   try {
-    if durable {
-      self.commit(next, now)
+    for pending = phase {
+      match pending {
+        Blocked => return false
+        Ready => return true
+        Save => {
+          self.commit(next, now)
+          continue @rules.complete(pending, Synced)
+        }
+        Report => {
+          @runtime.replace(
+            root + "/" + self.owner.leases,
+            self.owner.report_table(next, now),
+          )
+          continue @rules.complete(pending, Reported)
+        }
+      }
     }
-    @runtime.replace(
-      root + "/" + self.owner.leases,
-      self.owner.report_table(next, now),
-    )
-    true
   } catch {
     err if @async.is_being_cancelled() => raise err
     _ => {

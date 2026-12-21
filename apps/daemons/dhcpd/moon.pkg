@@ -15,6 +15,7 @@ import {
   "openlepus/daemons/internal/runtime",
   "openlepus/model",
   "openlepus/model/service/dhcp",
+  "openlepus/model/service/dhcp/rules",
   "openlepus/services/linux",
   "openlepus/services/linux/ports",
   "openlepus/services/linux/roles",

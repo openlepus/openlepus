@@ -1,0 +1,91 @@
+///|
+predicate initial(phase : Checkpoint, owned : Bool, changed : Bool, counts : Bool) {
+  match phase {
+    Blocked => !owned
+    Save => owned && changed
+    Report => owned && !changed && counts
+    Ready => owned && !changed && !counts
+  }
+}
+
+///|
+predicate transition(phase : Checkpoint, event : Completion, next : Checkpoint) {
+  match (phase, event) {
+    (Save, Synced) => match next { Report => true; _ => false }
+    (Report, Reported) => match next { Ready => true; _ => false }
+    _ => match next { Blocked => true; _ => false }
+  }
+}
+
+///|
+/// durable and published track successful effects for this checkpoint
+/// only. No runtime history or second lease table is needed.
+predicate safe(phase : Checkpoint, owned : Bool, dirty : Bool, visible : Bool, durable : Bool, published : Bool) {
+  match phase {
+    Blocked => true
+    Save => owned && dirty && visible
+    Report => owned && visible && (!dirty || durable)
+    Ready => owned && (!dirty || durable) && (!visible || published)
+  }
+}
+
+///|
+predicate continued(next : Checkpoint, event : Completion, owned : Bool, dirty : Bool, visible : Bool, durable : Bool, published : Bool) {
+  match event {
+    Synced => safe(next, owned, dirty, visible, true, published)
+    Reported => safe(next, owned, dirty, visible, durable, true)
+    _ => match next { Blocked => true; _ => false }
+  }
+}
+
+///|
+lemma preserve(
+  phase : Checkpoint, event : Completion, next : Checkpoint,
+  owned : Bool, dirty : Bool, visible : Bool, durable : Bool, published : Bool,
+) where {
+  proof_require: safe(phase, owned, dirty, visible, durable, published),
+  proof_require: transition(phase, event, next),
+  proof_ensure: continued(next, event, owned, dirty, visible, durable, published),
+} {}
+
+
+///|
+predicate decision(action : Dispatch, cancelled : Bool, current : Bool, first : Bool) {
+  match action {
+    Send => !cancelled && current
+    Reencode => !cancelled && !current && first
+    Suppress => cancelled || (!current && !first)
+  }
+}
+
+///|
+predicate satisfied(required : Bool, confirmed : Bool) {
+  !required || confirmed
+}
+
+///|
+predicate blocked(phase : Checkpoint) {
+  match phase { Blocked => true; _ => false }
+}
+
+///|
+/// The worker enters delivery only from Ready. Apply the checkpoint
+/// invariant and the final packet decision at that call boundary.
+lemma sent(
+  owned : Bool, dirty : Bool, visible : Bool, durable : Bool, published : Bool,
+  cancelled : Bool, current : Bool, first : Bool,
+) where {
+  proof_require: safe(Ready, owned, dirty, visible, durable, published),
+  proof_require: decision(Send, cancelled, current, first),
+  proof_ensure: owned,
+  proof_ensure: current,
+  proof_ensure: cancelled == false,
+  proof_ensure: satisfied(dirty, durable),
+  proof_ensure: satisfied(visible, published),
+} {}
+
+///|
+lemma retired(event : Completion, next : Checkpoint) where {
+  proof_require: transition(Blocked, event, next),
+  proof_ensure: blocked(next),
+} {}

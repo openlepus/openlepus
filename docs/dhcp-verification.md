@@ -148,6 +148,62 @@ A 64-bit revision must not repeat while an old ticket can still be presented.
 Keep [packet tests](../libs/model/service/dhcp/wire_test.mbt), [delivery tests](../libs/model/service/dhcp/delivery_test.mbt)
 and [guest recovery](../tests/e2e/lease-recovery.test.mjs) for these boundaries.
 
+## Publication and recovery
+
+The Linux [worker](../apps/daemons/dhcpd/worker.mbt) serializes input, edits,
+checkpoint and dispatch. The previous durable projection comes from a
+successful [recovery](../apps/daemons/dhcpd/volume.mbt) or the last completed
+checkpoint. A new iteration cannot read another input while awaiting storage.
+
+| Event | Required result |
+| --- | --- |
+| Open a checkpoint | Both snapshots must belong to the worker. Any change to leases, holds or quarantines requires a save. With only count changes, update the report. With neither, reuse the durable state. |
+| Save | Write and sync the stage, replace the primary and sync its directory before reporting. Offers and probes stay volatile. |
+| Report | Atomically replace the observation in `/run`. Only success permits the next probe or reply. If reporting fails after the sync, the promise survives on disk. |
+| Failure, cancellation or replacement | Discard the action. A blocked checkpoint cannot reopen on a late success. A stalled write grants no permission. The worker has no separate storage timeout. |
+| Deliver | Recheck cancellation and the encoded reply against the owner, revision and sampled clocks. A changed duration permits one re-encode. An expired grant, another mismatch or a failed send ends this attempt. |
+| Restart | Accept only the correct authority's archive and marker. Finish an interrupted first initialization only with an empty primary. A fresh volume can initialize. A damaged or missing initialized primary cannot fall back to an older copy. A read-only owner can report but cannot allocate. |
+
+The [checkpoint proof](../libs/model/service/dhcp/rules/checkpoint.mbtp)
+tracks successful save and report effects for one iteration. The initial
+state requires neither effect to have happened. Each transition preserves
+the condition that reaching `Ready` implies ownership and every required
+effect. The send lemma combines this condition with the [last packet
+decision](../libs/model/service/dhcp/rules/checkpoint.mbt). It relies on
+[checkpoint](../apps/daemons/dhcpd/state.mbt) returning true only from
+`Ready` and [delivery](../apps/daemons/dhcpd/delivery.mbt) running after it.
+
+The worker obtains completions by awaiting its own operations. Exceptions
+and cancellation return failure or unwind the worker. The model represents
+these exits, timeout and a stale result explicitly. Identifying the correct
+completion, truthful I/O results, exact snapshot comparison, the file lock
+and actual crash durability remain adapter assumptions. A timeout input
+models abandonment of the operation. It makes no liveness guarantee.
+[Worker tests](../apps/daemons/dhcpd/worker_wbtest.mbt) cancel a grant on
+both sides of a real checkpoint. [Volume tests](../apps/daemons/dhcpd/volume_wbtest.mbt)
+also cover failure after sync and reopening with a previous boot ID.
+
+The [archive rules](../libs/model/service/dhcp/rules/archive.mbt) assume
+exact comparisons of the scope tags and kernel boot IDs. LAN and radio
+have different tags and limits. The [archive decoder](../apps/daemons/dhcpd/archive.mbt)
+checks the bytes, checksum, identities, count, ranges and row lengths.
+[Scope tests](../apps/daemons/dhcpd/authority_wbtest.mbt) copy a valid
+archive between owners and check independent recovery.
+
+* Store whole seconds left, at most 3,600 for a grant or hold and 600 for a
+  quarantine. [Time lemmas](../libs/model/service/dhcp/rules/archive.mbtp)
+  recover the exact same-boot deadline. Advance to the current sample after
+  restore. At equality the guarded address remains occupied with zero seconds
+  to advertise.
+* On a different boot, start the saved remainder at zero. Elapsed uptime
+  reduces it. The first writable recovery checkpoints the surviving rows
+  against this boot. Later worker restarts keep those absolute deadlines.
+  Time spent powered off is unknown.
+* The wall-clock column is for display. [Legacy record parsing](../services/router/lease_table.mbt)
+  and [damaged records](#counterexamples) are separate from the binary archive.
+  [Rescue](../apps/rescue/server/dhcp.mbt) sends within the current call
+  and starts empty on boot. It has no Linux checkpoint.
+
 ## Counterexamples
 
 [Issue 305](https://github.com/openlepus/openlepus/issues/305) tracks the verification.
@@ -173,8 +229,14 @@ moon test services/router/snapshot_wbtest.mbt --target llvm --deny-warn --includ
   A repeated silent completion of A consumes B's check and returns an offer.
   No lease is granted. Without the counter jump the same traffic leaves B's
   check intact. This accelerates a counter boundary. It does not demonstrate
-  a full cycle within two seconds on a device. Same-second reply publication
-  also relies on the revision not repeating while a ticket survives.
+  a full cycle within two seconds on a device.
+* [Retained ACK](../libs/model/service/dhcp/rollover_wbtest.mbt). Keep A's
+  encoded ACK across release and a grant of that address to B. Jump to
+  `UInt64::MAX - 1` and cross zero with five rejections. In the original
+  second and generation, A's ticket and packet pass revalidation again.
+  B is the only holder. Without the jump, both checks reject A. Neither
+  production adapter retains the ticket across these grants. The test
+  demonstrates a limit of the freshness check, without sending a stale ACK.
 * [Record boundary](../services/router/snapshot_wbtest.mbt). The native
   writer emits single separators. Inserting an extra space can route a
   damaged row through legacy wall-clock handling in [admission](../services/router/lease_table.mbt).

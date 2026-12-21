@@ -144,3 +144,57 @@ async test "a failed checkpoint prevents both the next check and any pending rep
     assert_false(engine.current())
   }
 }
+
+///|
+/// Park the writer on each side of the real checkpoint. The task group
+/// cancels it at a rendezvous, without depending on a race with disk I/O.
+async test "cancellation across the checkpoint never delivers a grant" {
+  for committed in [false, true] {
+    let root = @fs.tmpdir(prefix="grant-cancel")
+    defer @fs.remove(root, recursive=true)
+    let disk = test_volume(root)
+    let pool = test_pool()
+    let engine = restart(disk, pool, 10UL)
+    assert_eq(engine.receive(10UL, discover()).unwrap().yiaddr, pool.first)
+    let inbox : @async.Queue[Input] = @async.Queue(kind=Blocking(1))
+    inbox.put(Datagram(Some(select(pool))))
+    let paused : @async.Queue[Unit] = @async.Queue(kind=Blocking(1))
+    let blocked : @async.Queue[Unit] = @async.Queue(kind=Blocking(0))
+    let mut sent = 0
+    @async.with_timeout(2000, () => {
+      @async.with_task_group(group => {
+        group.spawn_bg(no_wait=true, () => {
+          serve(
+            engine,
+            clock=() => 11UL,
+            receive=() => inbox.get(),
+            probe=_ => fail("unexpected probe"),
+            checkpoint=(previous, next, now) => {
+              assert_eq(next.leases[0].expires_at, 19UL)
+              if committed {
+                assert_true(disk.checkpoint(root, previous, next, now))
+              }
+              paused.put(())
+              blocked.get()
+              true
+            },
+            send=_ => sent += 1,
+          )
+        })
+        paused.get()
+      })
+    })
+    assert_false(engine.current())
+    assert_eq(sent, 0)
+    let replacement = restart(disk, pool, 12UL)
+    defer replacement.stop()
+    let leases = replacement.snapshot().unwrap().leases
+    if committed {
+      assert_eq(leases.length(), 1)
+      assert_eq(leases[0].address, pool.first)
+      assert_eq(leases[0].expires_at, 19UL)
+    } else {
+      assert_true(leases.is_empty())
+    }
+  }
+}

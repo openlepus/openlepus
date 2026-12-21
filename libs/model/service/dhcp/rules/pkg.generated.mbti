@@ -6,6 +6,16 @@ pub fn acquisition_expired(UInt64, UInt64) -> Bool
 
 pub fn active_probe(Bool, UInt64, UInt64) -> Bool
 
+pub fn archive_matches(Bool, Int32, Int32) -> Bool
+
+pub fn archive_seconds(UInt64, UInt64) -> UInt64
+
+pub fn checkpoint(Bool, Bool, Bool, Bool) -> Checkpoint
+
+pub fn complete(Checkpoint, Completion) -> Checkpoint
+
+pub fn dispatch(Bool, Bool, Bool) -> Dispatch
+
 pub fn lease_expired(UInt64?, UInt64) -> Bool
 
 pub fn occupied(UInt64, UInt64, Bool) -> Bool
@@ -20,6 +30,12 @@ pub fn replay(Bool, Bool, Bool, UInt64, UInt64) -> Bool
 
 pub fn reply_size(Int32, Int32, Int32) -> Int32?
 
+pub fn restore_base(Bool, UInt64, UInt64) -> UInt64?
+
+pub fn restored_deadline(UInt64, UInt64) -> UInt64
+
+pub fn storable(UInt64, UInt64, UInt64) -> Bool
+
 pub fn valid_time(UInt64, UInt64) -> Bool
 
 pub fn writer(Bool, UInt64, UInt64) -> Bool
@@ -27,6 +43,29 @@ pub fn writer(Bool, UInt64, UInt64) -> Bool
 // Errors
 
 // Types and methods
+pub(all) enum Checkpoint {
+  Save
+  Report
+  Ready
+  Blocked
+}
+
+pub(all) enum Completion {
+  Synced
+  Reported
+  Failed
+  TimedOut
+  Cancelled
+  Replaced
+  Stale
+}
+
+pub(all) enum Dispatch {
+  Send
+  Reencode
+  Suppress
+}
+
 pub(all) enum Window {
   Observe
   CheckOwner

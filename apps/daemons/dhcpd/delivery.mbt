@@ -19,15 +19,18 @@ fn reply_once(
 ) -> Delivery raise {
   guard !cancelled() else { return Suppressed }
   let mut now = clock()
-  for _ in 0..<2 {
+  for attempt in 0..<2 {
     guard pending.encode(now) is Some(packet) &&
       ethernet_peer(link, packet.mac) is Some(peer) else {
       return Suppressed
     }
     now = clock()
-    guard !cancelled() else { return Suppressed }
-    if packet.current(now) {
-      return if send(peer, packet.ipv4) { Sent } else { SendFailed }
+    let stopped = cancelled()
+    match
+      @rules.dispatch(stopped, !stopped && packet.current(now), attempt == 0) {
+      Suppress => return Suppressed
+      Reencode => continue
+      Send => return if send(peer, packet.ipv4) { Sent } else { SendFailed }
     }
   }
   Suppressed

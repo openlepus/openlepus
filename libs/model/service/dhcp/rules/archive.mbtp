@@ -1,0 +1,36 @@
+///|
+/// All three durable row kinds share the same arithmetic. A zero
+/// remainder retains the deadline second when the clock is truncated.
+lemma same_boot(saved : UInt64, deadline : UInt64, now : UInt64) where {
+  proof_require: saved <= deadline,
+  proof_require: saved <= now,
+  proof_require: saved <= 0xffffffff00000000UL,
+  proof_require: deadline - saved <= 3600UL,
+  proof_ensure: restored_deadline(saved, archive_seconds(saved, deadline)) == deadline,
+  proof_ensure: (restored_deadline(saved, archive_seconds(saved, deadline)) >= now) == (now <= deadline),
+  proof_ensure: restored_deadline(saved, archive_seconds(saved, deadline)) < 0xffffffffffffffffUL,
+} {}
+
+///|
+/// A new boot starts at zero. Consider a surviving row at the first
+/// refresh. Subsequent same-boot restores must use its new saved time.
+lemma across_boot(remaining : UInt64, now : UInt64) where {
+  proof_require: remaining <= 3600UL,
+  proof_require: now >= 0UL,
+  proof_require: now <= remaining,
+  proof_ensure: archive_seconds(now, restored_deadline(0UL, remaining)) <= remaining,
+  proof_ensure: restored_deadline(now, archive_seconds(now, restored_deadline(0UL, remaining))) == remaining,
+} {}
+
+
+///|
+/// The decoder bounds the value by row kind and starts from a validated
+/// checkpoint. This also covers zero seconds and already elapsed rows.
+lemma decode_room(base : UInt64, seconds : UInt64) where {
+  proof_require: base <= 0xffffffff00000000UL,
+  proof_require: seconds >= 0UL,
+  proof_require: seconds <= 3600UL,
+  proof_ensure: restored_deadline(base, seconds) >= base,
+  proof_ensure: restored_deadline(base, seconds) < 0xffffffffffffffffUL,
+  proof_ensure: archive_seconds(base, restored_deadline(base, seconds)) == seconds,
+} {}
