@@ -401,3 +401,40 @@ test("HTTP replies keep stable codes and localize only the text", async t => {
     }
   }
 });
+
+test("HTTP/1.1 observation batches yield connections and recover across eight same-origin tabs",
+  {timeout:60000}, async t => {
+    const {url, stop} = await start(t, 0);
+    const browser = await chromium.launch({channel:"chrome"});
+    t.after(() => browser.close());
+    const context = await browser.newContext({locale:"en"});
+    const fresh = page => page.locator('#status[data-state="fresh"]').waitFor({timeout:12000});
+    const counts = new Map();
+    let upgrades = 0;
+    const tabs = await Promise.all(Array.from({length:8}, async () => {
+      const page = await context.newPage();
+      page.on("websocket", () => upgrades++);
+      page.on("response", response => {
+        if (response.url() === url + "api/v1/events" && response.ok()) {
+          assert.equal(response.headers()["content-type"], "text/event-stream");
+          counts.set(page, (counts.get(page) || 0) + 1);
+        }
+      });
+      await page.goto(url + "#events");
+      await fresh(page);
+      return page;
+    }));
+    const first = new Map(counts);
+    assert.equal(await tabs[0].evaluate(async () =>
+      (await fetch("/api/v1/system", {signal:AbortSignal.timeout(4000)})).status), 200);
+    const deadline = performance.now() + 8000;
+    while (tabs.some(page => counts.get(page) === first.get(page))) {
+      assert(performance.now() < deadline, "all open views need another batch");
+      await sleep(100);
+    }
+    assert.equal(upgrades, 0);
+    await stop();
+    await Promise.all(tabs.map(page => page.locator('#status[data-state="stale"]').waitFor({timeout:9000})));
+    await start(t, Number(new URL(url).port));
+    await Promise.all(tabs.map(fresh));
+  });

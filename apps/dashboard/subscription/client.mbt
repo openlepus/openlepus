@@ -3,6 +3,8 @@
 /// unchanged so callbacks left over from older sessions are harmless.
 pub(all) enum Effect {
   Open(Int32)
+  Observe(Int32, String)
+  NextBatch(Int32)
   Send(String)
   Close
   SetTimer(Int32, Int32)
@@ -23,6 +25,10 @@ priv enum Phase {
 /// One subscription set and one connection, independent of the DOM.
 struct Client {
   emit : (Effect) -> Unit
+  events : Bool
+  parser : @sse.Parser
+  mut batch_end : Bool
+  mut buffered : Int32
   mut topics : Array[@model.Topic]
   mut phase : Phase
   mut session : Int32
@@ -40,9 +46,13 @@ struct Client {
 }
 
 ///|
-pub fn Client::new(emit : (Effect) -> Unit) -> Client {
+pub fn Client::new(emit : (Effect) -> Unit, events~ : Bool = false) -> Client {
   {
     emit,
+    events,
+    parser: @sse.Parser::new(),
+    batch_end: false,
+    buffered: 0,
     topics: [],
     phase: Idle,
     session: 0,
@@ -75,11 +85,24 @@ fn Client::connect(self : Client) -> Unit {
   self.switching = false
   self.watch_pending = false
   self.arm(5000)
-  (self.emit)(Open(self.session))
+  if self.events {
+    self.observe()
+  } else {
+    (self.emit)(Open(self.session))
+  }
 }
 
 ///|
 fn Client::send(self : Client, cmd : @model.Command) -> Unit {
+  if self.events {
+    if !self.topics.is_empty() {
+      (self.emit)(Close)
+      self.sample = None
+      (self.emit)(Changed(None))
+      self.connect()
+    }
+    return
+  }
   if cmd is WatchHistory(_) {
     self.watch_pending = true
   }

@@ -255,3 +255,45 @@ async test "a WebSocket upgrade preserves coalesced frames in both directions" {
     })
   })
 }
+
+///|
+async test "a second fragmented header after Poll requires new credentials" {
+  @async.with_timeout(3000, () => {
+    let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
+    defer listener.close()
+    @async.with_task_group(group => {
+      group.spawn_bg(() => {
+        let manager = listener.accept()
+        defer manager.close()
+        assert_eq(call(manager).kind, Poll)
+        assert_eq(manager.read_exactly(2), b"{}")
+        manager.write(
+          @protocol.Answer::new(200, 1, mime=@protocol.EVENT_STREAM).encode() +
+          b"x",
+        )
+        assert_eq(manager.read(), None)
+      })
+      let pieces = [
+        b"POST /api/v1/events HTTP/1.1\r\nHost: r\r\nOrigin: https://r\r\nAuthorization: Basic fixture\r\nContent-Length: 2\r\nContent-Type: application/json\r\n\r\n{}",
+        b"G", b"ET / HTTP/1.1\r\nHost: ", b"r\r\n\r\n",
+      ]
+      let pending = pieces.iter()
+      let output = Buffer()
+      let client : Peer = {
+        read: () => pending.next(),
+        write: data => output.write_bytesview(data),
+      }
+      exchange(client, "lan", token => token == "Basic fixture", trace=false, () => {
+        fixture(listener)
+      })
+      assert_eq(pending.next(), None)
+      let wire = output.to_bytes()
+      let (first, used) = @http1.response(wire)
+      assert_eq(first.status, 200)
+      let body = b"1\r\nx\r\n0\r\n\r\n"
+      assert_true(wire[used:].has_prefix(body))
+      let (second, _) = @http1.response(wire[used + body.length():])
+      assert_eq(second.status, 401)
+    })
+  })
+}

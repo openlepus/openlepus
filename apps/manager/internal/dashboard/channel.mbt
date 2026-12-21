@@ -72,6 +72,23 @@ async fn run_router(
         Watch if call.origin != "https://" + call.host =>
           message(lang, 403, LocalOnly)
         Watch => return watch(stream, hub)
+        Observe | Poll =>
+          if call.origin != "https://" + call.host ||
+            call.mime != "application/json" {
+            message(lang, 403, LocalOnly)
+          } else {
+            let body : Body = {
+              stream,
+              left: call.length,
+              controller: @io.BinaryReaderController(),
+            }
+            match selection(body) {
+              None => invalid_selection()
+              Some(choice) if call.kind is Observe =>
+                return observe(stream, hub, choice)
+              Some(choice) => batch(hub, choice, lang)
+            }
+          }
         Change => {
           let body : Body = {
             stream,

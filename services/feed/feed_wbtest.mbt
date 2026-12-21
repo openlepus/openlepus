@@ -624,3 +624,47 @@ async test "the shared sampler publishes one measured rate even across early eve
     fast.next() is Snapshot(_, { network: Some({ traffic: None, .. }), .. }),
   )
 }
+
+///|
+async test "finite batches measure adjacent WAN counters without leaving a collector running" {
+  let mut at = 0UL
+  let mut index = 1
+  let hub = Hub(() => sample(1UL), network=() => {
+    Some({
+      state: network_sample(),
+      sample: Some({ ifindex: index, at_ms: at, rx: at, tx: 0UL, }),
+    })
+  })
+  for
+    (ms, device, batch, measured) in [
+      (100UL, 1, true, false),
+      (900UL, 1, true, true),
+      (2900UL, 1, true, true),
+      (4901UL, 1, true, false),
+      (5600UL, 2, true, false),
+      (6300UL, 2, true, true),
+      (7000UL, 2, false, false),
+      (7700UL, 2, true, false),
+    ] {
+    at = ms
+    index = device
+    let reader = hub.connect(batch~)
+    reader.apply(Subscribe([Network]))
+    hub.publish(hub.collect(hub.runtime.config()))
+    guard reader.next() is Snapshot(1UL, { network: Some(net), .. }) else {
+      fail("missing network observation")
+    }
+    assert_eq(net.traffic is Some(_), measured)
+    if net.traffic is Some(rate) {
+      assert_eq(rate.at_ms, ms)
+      assert_eq(rate.download_bps, 8000.0)
+    }
+    reader.close()
+    // A reader of unrelated topics must not discard the rate baseline.
+    let other = hub.connect()
+    other.apply(Subscribe([Maintenance]))
+    other.close()
+    assert_true(hub.readers.is_empty())
+    assert_false(hub.wants_network())
+  }
+}

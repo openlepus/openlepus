@@ -64,7 +64,16 @@ pub fn admit_http2(
   }
   match admit(request, address, verify) {
     Ok((call, None)) if call.encode().length() <= PREFIX + MAX_METADATA =>
-      Ok((call, expects))
+      Ok(
+        (
+          if call.kind is Poll {
+            { ..call, kind: Observe, }
+          } else {
+            call
+          },
+          expects,
+        ),
+      )
     Ok(_) => Err(400)
     Err(code) => Err(code)
   }

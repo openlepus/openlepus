@@ -28,6 +28,7 @@ async function post(path, type, body, done, ticket, linked) {
 }
 
 let socket;
+let observation;
 const timers = new Map();
 const browser = {
   language,
@@ -153,6 +154,42 @@ const browser = {
     clearTimeout(timers.get(name));
     if (ms > 0) timers.set(name, setTimeout(callback, ms, token));
   },
+  events() {
+    return location.hash === "#events";
+  },
+  async observe(path, id, body, chunk, ended) {
+    const controller = new AbortController();
+    observation = controller;
+    let invalid = false;
+    try {
+      const response = await fetch(path, {
+        method: "POST", body, signal: controller.signal, redirect: "error", cache: "no-store",
+        headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+      });
+      invalid = response.status === 400 && response.headers.get("X-OpenLepus-Code") === "invalid_selection";
+      if (response.status !== 200 || response.headers.get("Content-Type") !== "text/event-stream") return;
+      const reader = response.body.pipeThrough(new TextDecoderStream("utf-8", {fatal:true})).getReader();
+      while (observation === controller) {
+        const {value, done} = await reader.read();
+        if (done) break;
+        for (let i = 0; i < value.length && observation === controller;) {
+          let end = Math.min(i + 65536, value.length);
+          const last = value.charCodeAt(end - 1);
+          if (end < value.length && last >= 0xd800 && last <= 0xdbff) end--;
+          chunk(id, value.slice(i, end));
+          i = end;
+        }
+      }
+    } catch {
+      // The subscription owns retry timing and rejects old generations.
+    } finally {
+      controller.abort();
+      if (observation === controller) {
+        observation = undefined;
+        ended(id, invalid);
+      }
+    }
+  },
   open(path, id, opened, received, closed) {
     try {
       socket = new WebSocket(path);
@@ -169,6 +206,9 @@ const browser = {
     if (socket?.readyState === WebSocket.OPEN) socket.send(message);
   },
   close() {
+    clearTimeout(timers.get("batch"));
+    observation?.abort();
+    observation = undefined;
     socket?.close();
     socket = undefined;
   }

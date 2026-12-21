@@ -14,6 +14,7 @@ priv struct Link {
   verify : (String) -> Bool
   connect : async () -> Manager
   writer : @async.Queue[@async.Queue[Unit]]
+  mut observers : Int32
   slots : Map[Int32, Slot]
 }
 
@@ -176,6 +177,7 @@ async fn multiplex(
     verify,
     connect,
     writer: @async.Queue(kind=Blocking(MAX_STREAMS + 2)),
+    observers: 0,
     slots: Map([]),
   }
   let clock = @protocol.FrameClock::new(@async.now())

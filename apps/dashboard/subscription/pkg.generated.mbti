@@ -11,10 +11,13 @@ import {
 
 // Types and methods
 type Client
+pub fn Client::chunk(Self, Int32, String) -> Unit
 pub fn Client::disconnected(Self, Int32, invalid_command? : Bool) -> Unit
+pub fn Client::ended(Self, Int32, Bool) -> Unit
 pub fn Client::is_refreshing(Self) -> Bool
 pub fn Client::message(Self, Int32, String) -> Unit
-pub fn Client::new((Effect) -> Unit) -> Self
+pub fn Client::new((Effect) -> Unit, events? : Bool) -> Self
+pub fn Client::next_batch(Self, Int32) -> Unit
 pub fn Client::opened(Self, Int32) -> Unit
 pub fn Client::refresh(Self) -> Unit
 pub fn Client::subscribe(Self, Array[@model.Topic]) -> Unit
@@ -24,6 +27,8 @@ pub fn Client::watch_history(Self, Bool) -> Unit
 
 pub(all) enum Effect {
   Open(Int32)
+  Observe(Int32, String)
+  NextBatch(Int32)
   Send(String)
   Close
   SetTimer(Int32, Int32)

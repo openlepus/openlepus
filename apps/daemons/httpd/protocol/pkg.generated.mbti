@@ -4,14 +4,21 @@ package "openlepus/daemons/httpd/protocol"
 import {
   "moonbitlang/core/debug",
   "moonbitstack/moonhttp/header",
+  "openlepus/model",
 }
 
 // Values
 pub const CONNECT_MS : Int32 = 3000
 
+pub const EVENT_STREAM : String = "text/event-stream"
+
 pub const HEAD_MS : Int32 = 10000
 
 pub const INSTALL_REPLY_MS : Int32 = 150000
+
+pub const MAX_EVENT : Int32 = 131072
+
+pub const MAX_SELECTION : Int32 = 4096
 
 pub const PREFIX : Int32 = 8
 
@@ -24,6 +31,12 @@ pub const TUNNEL_WRITE_MS : Int32 = 30000
 pub const UPLOAD_MS : Int32 = 130000
 
 pub fn admit_http2(Array[@header.Header], String, (String) -> Bool) -> Result[(Call, Bool), Int32]
+
+pub fn event_data(Bytes) -> Bytes raise
+
+pub fn event_packet(@model.Frame) -> Bytes raise
+
+pub fn event_size(Bytes) -> Int32 raise
 
 pub fn http2_rejection(Int32, Array[@header.Header]) -> Array[@header.Header]
 
@@ -42,7 +55,7 @@ pub(all) struct Answer {
   params : String
   operation : String
 }
-pub fn Answer::decode(Bytes) -> Self raise
+pub fn Answer::decode(Bytes, events? : Bool) -> Self raise
 pub fn Answer::encode(Self) -> Bytes
 pub fn Answer::http2_headers(Self) -> Array[@header.Header] raise
 pub fn Answer::new(Int32, Int32, mime? : String, lang? : String, code? : String, params? : String, operation? : String) -> Self
@@ -66,6 +79,7 @@ type Exchange
 pub fn Exchange::authorize(Self, String, (String) -> Bool) -> Result[Forward, Bytes]
 pub fn Exchange::download(Self, Bytes?) -> Transfer raise
 pub fn Exchange::failed(Self, Failure) -> Bytes?
+pub fn Exchange::following(Self) -> Bytes?
 pub fn Exchange::new() -> Self
 pub fn Exchange::reply(Self, Bytes) -> ReplyHead? raise
 pub fn Exchange::request(Self, Bytes) -> RequestHead
@@ -94,6 +108,8 @@ pub(all) enum Kind {
   Read
   Change
   Watch
+  Observe
+  Poll
 }
 
 pub(all) enum ReplyHead {
