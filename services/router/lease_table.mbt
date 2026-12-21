@@ -105,12 +105,20 @@ fn conflicts(
   let mut invalid = None
   for line in lines {
     let fields = line.split(" ").to_array()
+    // Extra separators must not hide a native deadline. Preserve strict
+    // validation of seven raw columns, including a missing owner, and
+    // leave metadata and legacy display rows to their original parsers.
+    let binding = if fields.length() > 7 && fields.contains("") {
+      fields.filter(s => !s.is_empty())
+    } else {
+      fields
+    }
     let (address, deadline, mac) = match fields {
       ["#declined" | "#held", address, deadline] =>
         (address.to_owned(), @string.parse_uint64(deadline, radix=10), None)
       ["#declined" | "#held", ..] => fail("incomplete address hold")
       [tag, ..] if tag != "#pool" &&
-        native_binding(fields) is Some(((mac, address), end)) =>
+        native_binding(binding) is Some(((mac, address), end)) =>
         (address, end, Some(mac))
       _ => {
         // A native conflict takes priority over errors in pool metadata
