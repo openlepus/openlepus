@@ -7,6 +7,8 @@ import {
 }
 
 // Values
+pub const EVENTS_PATH : String = "/api/v1/events"
+
 pub const EVIDENCE_LIFETIME_SECONDS : UInt64 = 6
 
 pub const JOURNAL_CAPACITY : Int32 = 32
@@ -423,6 +425,14 @@ pub(all) struct RestartRequest {
 }
 pub fn RestartRequest::decode(String) -> Self raise
 pub fn RestartRequest::encode(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Selection {
+  topics : Array[Topic]
+  watch : UInt64?
+}
+pub fn Selection::decode(String) -> Self raise StatusError
+pub fn Selection::encode(Self) -> String
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct ServiceStatus {

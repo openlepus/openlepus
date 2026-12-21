@@ -101,6 +101,7 @@ async test "saturation across connections isolates a malformed head and returns 
           waiting.get()
         },
         writer: @async.Queue(kind=Blocking(18)),
+        observers: 0,
         slots: Map([]),
       }
     }

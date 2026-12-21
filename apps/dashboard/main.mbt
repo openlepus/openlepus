@@ -11,6 +11,18 @@ fn open_socket(
 ) -> Unit = "browser" "open"
 
 ///|
+fn use_events() -> Bool = "browser" "events"
+
+///|
+fn observe(
+  path : String,
+  id : Int32,
+  body : String,
+  chunk : FuncRef[(Int32, String) -> Unit],
+  done : FuncRef[(Int32, Bool) -> Unit],
+) -> Unit = "browser" "observe"
+
+///|
 fn close_socket() -> Unit = "browser" "close"
 
 ///|
@@ -52,6 +64,15 @@ fn status(state : String, message : String) -> Unit {
 ///|
 fn apply(effect : @subscription.Effect) -> Unit {
   match effect {
+    Observe(id, body) =>
+      observe(
+        @model.EVENTS_PATH,
+        id,
+        body,
+        (id, text) => client().chunk(id, text),
+        (id, invalid) => client().ended(id, invalid),
+      )
+    NextBatch(id) => schedule("batch", id, 700, id => client().next_batch(id))
     Open(id) =>
       open_socket(
         @model.WS_PATH,
@@ -187,7 +208,7 @@ fn main {
     )
   }
   topics.append(@ui.page_topics(cards))
-  active.val = Some(@subscription.Client::new(apply))
+  active.val = Some(@subscription.Client::new(apply, events=use_events()))
   if has(Resources) {
     topics.retain(t => t != Memory)
     on_toggle(@ui.Element::Resources.id(), open => {

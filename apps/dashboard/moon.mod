@@ -9,6 +9,7 @@ preferred_target = "wasm-gc"
 supported_targets = "wasm-gc"
 
 import {
+  "moonbitstack/moonhttp@0.16.4",
   "mizchi/signals@0.6.6",
   "openlepus/model@0.1.0",
 }

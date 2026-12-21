@@ -38,6 +38,7 @@ fn Mailbox::reading(self : Mailbox) -> Reading {
 
 ///|
 struct Subscription {
+  batch : Bool
   hub : Hub
   id : UInt64
   topics : @set.Set[@model.Topic]
@@ -49,10 +50,11 @@ struct Subscription {
 
 ///|
 /// Create a client without starting collection. Call close on disconnect.
-pub fn Hub::connect(self : Hub) -> Subscription {
+pub fn Hub::connect(self : Hub, batch~ : Bool = false) -> Subscription {
   self.next_id += 1UL
   {
     hub: self,
+    batch,
     id: self.next_id,
     topics: @set.Set([]),
     view: None,
@@ -111,6 +113,12 @@ pub fn Subscription::apply(
   } else {
     Host
   }
+  // A finite batch can use the previous raw counters after an idle gap
+  // only within the usual two-period window. Always sample the device
+  // again. A new continuous subscription starts with no baseline.
+  if !network_active && self.mailbox.source == Network && !self.batch {
+    self.hub.last_wan = None
+  }
   if before == 0 {
     self.hub.attach(self.id, self.mailbox)
   }
@@ -153,7 +161,7 @@ pub fn Subscription::close(self : Subscription) -> Unit {
   self.closed = true
   self.watch(None)
   if !self.topics.is_empty() {
-    self.hub.detach(self.id)
+    self.hub.detach(self.id, batch=self.batch)
   }
   self.mailbox.ready.signal()
 }

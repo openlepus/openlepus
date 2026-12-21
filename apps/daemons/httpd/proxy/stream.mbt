@@ -136,12 +136,27 @@ async fn Slot::forward(
         let prefix = (peer.read)(@protocol.PREFIX)
         @protocol.Answer::decode(
           prefix + (peer.read)(@protocol.packet_size(prefix)),
+          events=call.kind is Observe,
         )
       }),
     )
   })
   answer.unwrap()
 }
+
+///|
+async fn Slot::events(self : Slot, peer : Manager) -> Unit {
+  while true {
+    let payload = @async.with_timeout(@protocol.TUNNEL_IDLE_MS, () => {
+      let n = @protocol.event_size((peer.read)(4))
+      (peer.read)(n)
+    })
+    @async.with_timeout(5000, () => self.output(@protocol.event_data(payload)))
+  }
+}
+
+///|
+let observers : Ref[Int32] = { val: 0, }
 
 ///|
 async fn Slot::run(self : Slot, fields : Array[@header.Header]) -> Unit {
@@ -154,6 +169,18 @@ async fn Slot::run(self : Slot, fields : Array[@header.Header]) -> Unit {
     Err(n) => return self.reject(n, fields)
     Ok(plan) => plan
   }
+  let observe = call.kind is Observe
+  if observe {
+    guard link.observers < 10 && observers.val < 20 else {
+      return self.reject(503, fields)
+    }
+    link.observers += 1
+    observers.val += 1
+  }
+  defer (if observe {
+    link.observers -= 1
+    observers.val -= 1
+  })
   let peer = @async.with_timeout(@protocol.CONNECT_MS, link.connect) catch {
     err if @async.is_being_cancelled() => raise err
     _ => return self.reject(502, fields)
@@ -179,6 +206,15 @@ async fn Slot::run(self : Slot, fields : Array[@header.Header]) -> Unit {
     return self.reject(400, fields)
   }
   let head = self.forward(call, peer)
+  if observe && head.status == 200 {
+    guard head.length == 0 && head.mime == @protocol.EVENT_STREAM else {
+      fail("expected event stream")
+    }
+    link.conn.headers(self.id, head.http2_headers())
+    self.started = true
+    link.flush()
+    return self.events(peer)
+  }
   @async.with_timeout(@protocol.RESPONSE_MS, () => {
     link.conn.headers(self.id, head.http2_headers())
     self.started = true

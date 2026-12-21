@@ -178,11 +178,42 @@ async fn exchange(
   trace~ : Bool,
   connect : async () -> (Peer, () -> Unit),
 ) -> Unit {
-  let session = @protocol.Exchange::new()
+  let mut pending = b""
+  while true {
+    let session = @protocol.Exchange::new()
+    run_exchange(client, session, pending, address, verify, trace~, connect)
+    guard session.following() is Some(rest) else { return }
+    pending = rest
+    // An idle reused connection may close silently. Once the first byte
+    // arrives, the next header has its own fixed deadline.
+    if pending.is_empty() {
+      guard @async.with_timeout_opt(@protocol.HEAD_MS, client.read)
+        is Some(Some(bytes)) else {
+        return
+      }
+      pending = bytes
+    }
+  }
+}
+
+///|
+async fn run_exchange(
+  client : Peer,
+  session : @protocol.Exchange,
+  pending : Bytes,
+  address : String,
+  verify : (String) -> Bool,
+  trace~ : Bool,
+  connect : async () -> (Peer, () -> Unit),
+) -> Unit {
   let head = @async.with_timeout_opt(@protocol.HEAD_MS, () => {
-    for ;; {
-      match session.request((client.read)().unwrap_or(b"")) {
-        Incomplete => continue
+    for bytes = (if pending.is_empty() {
+            (client.read)().unwrap_or(b"")
+          } else {
+            pending
+          }) {
+      match session.request(bytes) {
+        Incomplete => continue (client.read)().unwrap_or(b"")
         Received(home~) => return Ok(home)
         Rejected(reply) => return Err(reply)
       }

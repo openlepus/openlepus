@@ -58,6 +58,17 @@ fn admit(
     expect.to_lower() != "100-continue" {
     return Err(417)
   }
+  let poll = request.target == @model.EVENTS_PATH
+  if poll {
+    guard request.verb == "POST" else { return Err(405) }
+    guard headers.get("origin") == Some("https://" + host) else {
+      return Err(403)
+    }
+    guard headers.get("content-type") == Some("application/json") && length > 0 else {
+      return Err(400)
+    }
+    guard length <= MAX_SELECTION else { return Err(413) }
+  }
   let ws = request.target == @model.WS_PATH && headers.contains("upgrade")
   let key = if ws {
     guard headers.get("connection") is Some(connection) &&
@@ -84,7 +95,9 @@ fn admit(
   Ok(
     (
       {
-        kind: if ws {
+        kind: if poll {
+          Poll
+        } else if ws {
           Watch
         } else if request.verb == "GET" {
           Read
@@ -120,7 +133,8 @@ fn refusal_fields(status : Int32, target : String) -> Array[@header.Header] {
       @header.Header::of("www-authenticate", "Basic realm=\"OpenLepus OS\""),
     )
   } else if status == 405 {
-    let verb = if @model.AdminAction::parse(target) is Some(_) {
+    let verb = if target == @model.EVENTS_PATH ||
+      @model.AdminAction::parse(target) is Some(_) {
       "POST"
     } else {
       "GET"
@@ -137,7 +151,11 @@ fn refused(status : Int32, target~ : String = "") -> Bytes {
 }
 
 ///|
-fn external(answer : Answer, key : String?) -> @http1.Response raise {
+fn external(
+  answer : Answer,
+  key : String?,
+  reuse~ : Bool = false,
+) -> @http1.Response raise {
   let fields = secure_fields()
   if answer.status == 101 {
     guard key is Some(k) else { fail("unsolicited upgrade") }
@@ -164,5 +182,5 @@ fn external(answer : Answer, key : String?) -> @http1.Response raise {
   if answer.status == 405 {
     fields.push(@header.Header::of("allow", "GET"))
   }
-  @http1.Response::of(answer.status, fields~, body=Chunked, keep_alive=false)
+  @http1.Response::of(answer.status, fields~, body=Chunked, keep_alive=reuse)
 }

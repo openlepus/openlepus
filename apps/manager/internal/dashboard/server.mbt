@@ -208,6 +208,9 @@ async fn serve(
   @async.with_task_group(group => {
     group.spawn_bg(no_wait=true, () => hub.run())
     server.run_forever(allow_failure=true, max_connections=64) <| ((req, conn) => {
+      if req.path == @model.EVENTS_PATH {
+        return local_events(req, conn, server.local_addr(), hub)
+      }
       if req.meth != Get {
         return reply(req, conn, 405, Method)
       }
@@ -291,7 +294,9 @@ async fn respond(
   let head = result.head
   let headers : Map[@http.CaseInsensitiveString, String] = {
     "Content-Type": head.mime,
-    "Cache-Control": if head.code.is_empty() && path != @model.SYSTEM_PATH {
+    "Cache-Control": if head.code.is_empty() &&
+      path != @model.SYSTEM_PATH &&
+      path != @model.EVENTS_PATH {
       "no-cache"
     } else {
       "no-store"
@@ -309,7 +314,7 @@ async fn respond(
     headers["X-OpenLepus-Operation"] = head.operation
   }
   if head.status == 405 {
-    headers["Allow"] = "GET"
+    headers["Allow"] = if path == @model.EVENTS_PATH { "POST" } else { "GET" }
   }
   conn.send_response(
     head.status,

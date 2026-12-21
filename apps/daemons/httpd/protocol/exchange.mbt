@@ -39,6 +39,7 @@ struct Exchange {
   mut needed : Int32
   mut left : Int32
   mut phase : Phase
+  mut poll : Bool
 }
 
 ///|
@@ -50,6 +51,7 @@ pub fn Exchange::new() -> Exchange {
     needed: PREFIX,
     left: 0,
     phase: Reading,
+    poll: false,
   }
 }
 
@@ -118,6 +120,7 @@ pub fn Exchange::authorize(
     Err(status) => return Err(refused(status, target=request.target))
   }
   self.key = key
+  self.poll = outgoing.kind is Poll && request.keep_alive
   let head = outgoing.encode()
   guard head.length() <= PREFIX + MAX_METADATA else { return Err(refused(400)) }
   let body = outgoing.length > 0
@@ -222,7 +225,8 @@ pub fn Exchange::reply(self : Exchange, data : Bytes) -> ReplyHead? raise {
     }
   }
   let answer = Answer::decode(self.metadata.to_bytes())
-  let response = external(answer, self.key)
+  self.poll = self.poll && answer.status == 200 && answer.mime == EVENT_STREAM
+  let response = external(answer, self.key, reuse=self.poll)
   if answer.status == 101 {
     let head = self.client.send(Informational(response))
     self.phase = Finished
@@ -260,4 +264,17 @@ pub fn Exchange::download(self : Exchange, input : Bytes?) -> Transfer raise {
   }
   self.left -= bytes.length()
   Write(self.client.send(Data(bytes)))
+}
+
+///|
+/// Reuse TLS only after a complete short observation. Both directions
+/// must have reached Done. Pass any pipelined bytes to a fresh exchange,
+/// with no inherited credentials or Manager stream.
+pub fn Exchange::following(self : Exchange) -> Bytes? {
+  guard self.poll && self.phase is Finished else { return None }
+  self.poll = false
+  self.client.start_next() catch {
+    _ => return None
+  }
+  Some(self.client.trailing())
 }

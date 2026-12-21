@@ -30,6 +30,8 @@ async function requests(session, authorization, origin) {
     if (status === 200) assert(body.length > 0);
   }
 
+  await observations(session, authorization, origin);
+
   const post = {":method":"POST", ":path":"/api/v1/config", "content-length":"2", "content-type":"application/json", authorization, origin};
   const expect = session.request({...post, expect:"100-continue"}, {endStream:false});
   await once(expect, "continue");
@@ -101,4 +103,47 @@ export async function negotiate(port) {
       socket.destroy();
     }
   }
+}
+
+async function observations(session, authorization, origin) {
+  const start = (input, site = origin) => {
+    const body = JSON.stringify(input);
+    const stream = session.request({
+      ":method":"POST", ":path":"/api/v1/events", authorization, origin:site,
+      "content-type":"application/json", "content-length":Buffer.byteLength(body),
+    });
+    stream.end(body);
+    return stream;
+  };
+  const choice = {topics:["network.status", "system.uptime"], watch:"9"};
+  const wrong = start(choice, "https://other.invalid");
+  assert.equal((await once(wrong, "response"))[0][":status"], 403);
+  wrong.resume();
+  const unknown = start({...choice, topics:["unknown"]});
+  const [error] = await once(unknown, "response");
+  assert.equal(error[":status"], 400);
+  assert.equal(error["x-openlepus-code"], "invalid_selection");
+  unknown.resume();
+
+  const live = start(choice);
+  const [head] = await once(live, "response");
+  assert.equal(head[":status"], 200);
+  assert.equal(head["content-type"], "text/event-stream");
+  assert.equal(head["cache-control"], "no-store");
+  live.setEncoding("utf8");
+  let messages = "";
+  for await (const chunk of live) {
+    messages += chunk;
+    const records = messages.split("\n\n").slice(0,-1);
+    const frames = records.map(record => JSON.parse(record.replace(/^data: */, "")));
+    if (frames.some(f => f.type === "history" && f.watch === "9") &&
+        frames.some(f => f.type === "snapshot" && f.revision === "1" && f.data["network.status"])) {
+      const result = await read(session, {":path":"/api/v1/system", authorization});
+      assert.equal(result.head[":status"], 200);
+      live.close(constants.NGHTTP2_CANCEL);
+      return;
+    }
+    assert(messages.length < 512 * 1024, "missing history or initial snapshot");
+  }
+  assert.fail("observation ended before a snapshot and history");
 }

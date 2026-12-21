@@ -9,7 +9,7 @@ A page renders the device's latest public state. The device keeps working when e
 | Observe or perform the operation | Network controllers, kernel metrics, firmware writer | Disk probe and installer |
 | Define public data | [Topics and values](../libs/model/protocol.mbt) | [Media and stage](../libs/model/rescue/events.mbt) |
 | Publish a change | [Public records](../services/router/state.mbt) or a [typed progress callback](../services/firmware/update.mbt) | [Current observation](../apps/rescue/server/events.mbt) |
-| Deliver the current state | [One WebSocket per page](../apps/manager/internal/dashboard/socket.mbt) | [One event stream per page](../platform/efi/rescue/network.c) |
+| Deliver the current state | [One WebSocket per page](../apps/manager/internal/dashboard/socket.mbt) or [SSE](#read-only-event-subscription) | [One event stream per page](../platform/efi/rescue/network.c) |
 | Keep a local view | [Subscription client](../apps/dashboard/subscription/client.mbt) and [signals](../apps/dashboard/readings.mbt) | [Diagnostics subscriber](../apps/dashboard/diagnostics/main.mbt) |
 | Render only the affected parts | [Business components](../apps/dashboard/cards.mbt) | [Diagnostic fields and transfer controls](../apps/dashboard/public/diagnostics.js) |
 
@@ -33,6 +33,18 @@ The client validates the selected topics and revision, merges a whole update, th
 The feed may coalesce intermediate observations. A [service repair](../services/control/reconcile.mbt) can complete between consecutive healthy snapshots. Its counter records that a repair succeeded. The feed cannot reconstruct the sequence of attempts. Keep historical events separate from the [evidence used to authorize changes](control-plane.md#what-the-dashboard-can-verify).
 
 ## Linux publication contract
+
+### Read-only event subscription
+
+Open `/#events` to use the [SSE client](../apps/dashboard/subscription/events.mbt). The ordinary URL still uses WebSocket. The page sends a same-origin `POST /api/v1/events` with a JSON [selection](../libs/model/selection.mbt) of distinct topics and an optional positive history watch ID. It reads the response through Fetch. Only the page schedules reconnects. Changing the selection or refreshing cancels the old request, disables actions and requests a complete snapshot. Late responses from earlier requests are discarded.
+
+The [manager](../apps/manager/internal/dashboard/events.mbt) connects each selection to the same feed. HTTP/2 carries a continuous stream. HTTP/1.1 returns a short batch with a snapshot or unavailable state and any requested history. A batch waits at most two seconds for up to four feed frames. When history is missing it reports a null window. The final `batch-end` event lets the browser release the connection and schedule a new batch after 700 ms. This interval adds observation latency on HTTP/1.1 and brief progress updates can be missed.
+
+Normal batch completion preserves the displayed state without extending the five-second freshness timer. Unexpected termination or an invalid sequence disables actions until a new snapshot. Only a specific `400 invalid_selection` rejection while awaiting history suspends that watch until reload. Every retry is read-only. Device deadlines continue across refresh, connection loss and manager restart.
+
+The last batch reader stops the collector immediately. The feed may retain one raw WAN counter sample between batches. A rate still requires another device reading on the same interface within two sampling periods. Opening a continuous subscription after an idle gap starts a new baseline.
+
+### Published topics
 
 | Topic | Value and units | Source of updates |
 | --- | --- | --- |

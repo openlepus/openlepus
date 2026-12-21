@@ -449,3 +449,91 @@ test "a maintenance-only subscription rejects unsolicited host readings" {
   client.message(1, @model.Frame::Update(2UL, delta).encode())
   assert_true(events is [.., Close, Changed(None), SetTimer(_, 500)])
 }
+
+///|
+test "event batches replace the delta baseline without extending freshness" {
+  let events = []
+  let client = Client::new(e => events.push(e), events=true)
+  client.subscribe([Hostname, Uptime, Memory])
+  guard events is [SetTimer(_, 5000), Observe(1, body)] else {
+    fail("expected selection")
+  }
+  assert_eq(@model.Selection::decode(body), {
+    topics: [Hostname, Uptime, Memory],
+    watch: None,
+  })
+  let snapshot = @model.Frame::Snapshot(1UL, initial).encode()
+  client.chunk(1, "data: " + snapshot + "\r")
+  assert_eq(client.sample, None)
+  client.chunk(1, "\n\r\n")
+  assert_eq(client.sample, Some(initial))
+  let deadline = client.timer
+  events.clear()
+  client.chunk(1, "event: batch-end\ndata: next\n\n")
+  client.ended(1, false)
+  assert_true(events is [NextBatch(2)])
+  client.next_batch(2)
+  assert_true(events is [NextBatch(2), Observe(2, _)])
+  client.chunk(1, "data: " + snapshot + "\n\n")
+  client.chunk(2, ": heartbeat\n\n")
+  assert_eq(client.timer, deadline)
+  assert_eq(client.sample, None)
+  client.timeout(deadline)
+  assert_true(client.phase is Retrying)
+  assert_true(events.any(e => e is Changed(None)))
+}
+
+///|
+test "a new selection revokes control before accepting data or history" {
+  let events = []
+  let client = Client::new(e => events.push(e), events=true)
+  client.subscribe([Hostname, Uptime, Memory])
+  let frame = "data: " + @model.Frame::Snapshot(1UL, initial).encode() + "\n\n"
+  client.chunk(1, frame)
+  events.clear()
+  client.watch_history(true)
+  guard events is [Close, Changed(None), SetTimer(_, 5000), Observe(2, body)] else {
+    fail("expected resubscription")
+  }
+  assert_eq(@model.Selection::decode(body).watch, Some(1UL))
+  client.chunk(1, frame)
+  client.ended(1, true)
+  assert_eq(client.sample, None)
+  assert_true(client.watching)
+  client.chunk(2, frame)
+  assert_eq(client.sample, Some(initial))
+  client.ended(2, false)
+  assert_true(client.watching)
+  client.timeout(client.timer)
+  client.ended(client.session, true)
+  assert_true(client.history_disabled)
+  assert_false(client.watching)
+}
+
+///|
+test "a new batch must begin with a snapshot and never resume an old revision" {
+  let client = Client::new(_ => (), events=true)
+  client.subscribe([Hostname, Uptime, Memory])
+  let frame = "data: " + @model.Frame::Snapshot(1UL, initial).encode() + "\n\n"
+  client.chunk(1, frame + "event: batch-end\ndata: next\n\n")
+  client.ended(1, false)
+  client.next_batch(2)
+  client.chunk(2, "data: " + @model.Frame::Update(2UL, delta).encode() + "\n\n")
+  assert_true(client.phase is Retrying)
+}
+
+///|
+test "refresh coalesces until the next event snapshot" {
+  let client = Client::new(_ => (), events=true)
+  client.subscribe([Hostname, Uptime, Memory])
+  let frame = "data: " + @model.Frame::Snapshot(1UL, initial).encode() + "\n\n"
+  client.chunk(1, frame)
+  client.refresh()
+  client.refresh()
+  assert_true(client.is_refreshing())
+  assert_eq(client.session, 2)
+  client.chunk(1, frame)
+  assert_true(client.is_refreshing())
+  client.chunk(2, frame)
+  assert_false(client.is_refreshing())
+}
