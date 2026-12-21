@@ -10,4 +10,5 @@ supported_targets = "llvm+wasm-gc"
 
 import {
   "Magic486/moonnetlink@0.2.0",
+  "mizchi/veri@0.3.0",
 }

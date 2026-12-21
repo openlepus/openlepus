@@ -1,0 +1,81 @@
+///|
+/// A grant can only come from that client's offer or binding.
+/// Moving an existing binding to Held does not issue another grant here.
+predicate authorized(prior : Cell, who : Int32, deadline : UInt64, edit : Edit) {
+  match prior {
+    Pending(owner, _) => owner == who && (match edit { Grant(k) => k == who; _ => false })
+    Assigned(owner, until, _) => owner == who && until <= deadline
+    _ => false
+  }
+}
+
+///|
+predicate protected(next : Cell, who : Int32, until : UInt64, edit : Edit) {
+  match next {
+    Assigned(owner, d, _) => who == owner && d >= until
+    Held(d) => d == until
+    Quarantined(_) => match edit { Decline(k) => k == who; _ => false }
+    Free => match edit { Release(k) => k == who; _ => false }
+    _ => false
+  }
+}
+
+///|
+predicate completed(prior : Cell, id : UInt64, current : Bool, now : UInt64) {
+  match prior {
+    Checking(_, token, limit) => current && token == id && now < limit
+    _ => false
+  }
+}
+
+///|
+predicate safe(prior : Cell, next : Cell, edit : Edit, now : UInt64, guard_second : Bool) {
+  promise(prior, next, edit, now) &&
+  (match next {
+    Assigned(who, d, _) => authorized(prior, who, d, edit)
+    _ => true
+  }) &&
+  (match prior {
+    Assigned(who, d, _) => !live(d, now, guard_second) || protected(next, who, d, edit)
+    Held(d) => !live(d, now, guard_second)
+    Quarantined(d) => !live(d, now, guard_second)
+    _ => true
+  }) &&
+  (match edit {
+    Probe(id, current) => completed(prior, id, current, now) && !completed(next, id, current, now)
+    _ => true
+  })
+}
+
+///|
+/// A pending offer cannot change hands. A probe may be consumed once,
+/// withdrawn by the same Client, retired, or expire. Hardware reservation
+/// authorization is a separate property from Client equality.
+predicate promise(prior : Cell, next : Cell, edit : Edit, now : UInt64) {
+  match prior {
+    Checking(who, _, d) =>
+      match edit {
+        Probe(_id, _current) => match next {
+          Pending(owner, _) => owner == who
+          Quarantined(_) => true
+          Free => true
+          _ => false
+        }
+        Withdraw(owner) => owner == who
+        Tick => now >= d
+        Retire => true
+        _ => false
+      }
+    Pending(who, d) =>
+      match edit {
+        Discover(k) => k == who && (match next { Pending(owner, _) => owner == who; _ => false })
+        Grant(k) => k == who && now < d
+        Decline(k) => k == who
+        Withdraw(k) => k == who
+        Tick => now >= d
+        Retire => true
+        _ => false
+      }
+    _ => true
+  }
+}

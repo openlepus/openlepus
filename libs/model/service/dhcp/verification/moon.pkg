@@ -1,0 +1,5 @@
+import {
+  "mizchi/veri/fmap",
+}
+
+proof_enabled = true

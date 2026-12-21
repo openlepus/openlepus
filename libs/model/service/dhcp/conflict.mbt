@@ -105,10 +105,9 @@ fn Store::quarantine(self : Store, row : Slot) -> Unit {
 
 ///|
 fn AddressCheck::active(self : AddressCheck) -> Slot? {
-  guard self.engine.current() &&
-    self.engine.store.find(self.address) is Some(row) &&
+  guard self.engine.store.find(self.address) is Some(row) &&
     row.state is Checking(_, token) &&
-    self.token == token else {
+    @rules.active_probe(self.engine.current(), self.token, token) else {
     return None
   }
   Some(row)

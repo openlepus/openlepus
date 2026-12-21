@@ -1,0 +1,38 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/model/service/dhcp/verification"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn allows(Cell, Cell, Edit, UInt64, Bool) -> Bool
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Cell {
+  Free
+  Checking(Int32, UInt64, UInt64)
+  Pending(Int32, UInt64)
+  Assigned(Int32, UInt64, UInt64?)
+  Held(UInt64)
+  Quarantined(UInt64)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Edit {
+  Discover(Int32)
+  Probe(UInt64, Bool)
+  Withdraw(Int32)
+  Grant(Int32)
+  Release(Int32)
+  Decline(Int32)
+  Tick
+  Retire
+}
+
+// Type aliases
+
+// Traits

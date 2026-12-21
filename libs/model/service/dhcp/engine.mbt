@@ -71,7 +71,7 @@ pub fn Engine::start(
 ///|
 /// Check again before delivering a reply after asynchronous work.
 pub fn Engine::current(self : Engine) -> Bool {
-  self.store.running && self.generation == self.store.generation
+  @rules.writer(self.store.running, self.store.generation, self.generation)
 }
 
 ///|

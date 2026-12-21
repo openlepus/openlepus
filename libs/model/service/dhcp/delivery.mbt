@@ -70,11 +70,15 @@ fn Engine::pending(
 /// Discard the work on None, including a reversed sample between checks.
 pub fn PendingReply::at(self : PendingReply, now : UInt64) -> Reply? {
   let store = self.engine.store
-  guard self.engine.current() &&
-    store.revision == self.revision &&
-    store.now == self.received &&
-    store.accepts_time(now) &&
-    now >= self.checked else {
+  guard @rules.publishable(
+    self.engine.current(),
+    store.revision,
+    self.revision,
+    store.now,
+    self.received,
+    self.checked,
+    now,
+  ) else {
     return None
   }
   self.checked = now
