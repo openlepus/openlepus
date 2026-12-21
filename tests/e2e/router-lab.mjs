@@ -148,7 +148,7 @@ export function boot(t, dir, role, links, port, {rescuePort, failWriteSector, ra
   if (rescueClient) {
     assert(!forwarding && !rescuePort && !wired && !uplink && port === undefined && radios === 0);
     assert.deepEqual(links, [["lan", "03:02"]]);
-    assert(["dhcp", "static", "dns"].includes(rescueMode));
+    assert(["dhcp", "static", "dns", "dns-auto"].includes(rescueMode));
     assert(dnsProbe === true || typeof onLine === "function");
     args[args.indexOf("-append") + 1] += " OPENLEPUS_RESCUE_CLIENT=" + rescueMode;
   }
