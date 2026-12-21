@@ -90,6 +90,7 @@ pub(all) enum Message {
   DnsUpstream(@model.UpstreamResult?)
   DnsPeriod
   DnsNoCounts
+  DnsNotReported
   DnsCount(DnsMetric)
   ServiceStale(name~ : String)
   Diagnostics
@@ -624,11 +625,14 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
       )
     DnsNoCounts =>
       ("dns_no_counts", ("暂无统计数据", "Counts unavailable"))
+    DnsNotReported => ("dns_not_reported", ("未上报", "Not reported"))
     DnsCount(metric) => {
       let labels = match metric {
         Queries => ("查询总数", "Queries")
         LocalHits => ("本地命中", "Local hits")
         CacheHits => ("缓存命中", "Cache hits")
+        CapacityRejections =>
+          ("本地过载拒绝", "Local overload rejections")
         Forwarded => ("上游成功应答", "Successful upstream replies")
         Timeouts => ("上游超时", "Upstream timeouts")
         Servfail => ("上游故障 (SERVFAIL)", "Upstream SERVFAIL")

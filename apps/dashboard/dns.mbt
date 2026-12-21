@@ -117,7 +117,10 @@ fn display_dns(kind : @model.NetworkKind, view : DnsView) -> Unit {
   for metric in @ui.dns_metrics() {
     let value = match view {
       Measured(sample, _) if !sample.local_only || !metric.uses_upstream() =>
-        local_count(metric.value(sample).to_string())
+        match metric.value(sample) {
+          Some(count) => local_count(count.to_string())
+          None => tr(DnsNotReported)
+        }
       _ => ""
     }
     text(DnsCount(kind, metric), value)

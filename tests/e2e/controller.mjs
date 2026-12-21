@@ -271,7 +271,7 @@ const nativeDns = ["dns", "native"].includes(servicesProfile);
 
 function verifyDnsReport(net, lan, radio) {
   // No worker identity, lease names, questions or resolver addresses.
-  const counts = ["queries", "cache_hits", "local_hits", "forwarded", "timeouts", "servfail",
+  const counts = ["queries", "cache_hits", "local_hits", "capacity_rejections", "forwarded", "timeouts", "servfail",
     "refused", "other_failures", "alternate_attempts", "alternate_successes"];
   const fields = ["at", "readiness", "local_only", "has_resolver", "upstream", "upstream_at", ...counts];
   const {wired, wireless} = net.dns;
@@ -291,6 +291,7 @@ function verifyDnsReport(net, lan, radio) {
     const age = BigInt(net.evidence.sampled_at) - BigInt(sample.at);
     assert(age >= 0n && age < 6n);
     if (localOnly) {
+      assert.equal(sample.capacity_rejections, "0");
       assert.equal(sample.upstream, undefined);
       assert.equal(sample.upstream_at, undefined);
     }

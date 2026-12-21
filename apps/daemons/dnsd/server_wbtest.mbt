@@ -57,21 +57,66 @@ async fn free_endpoint() -> @socket.Addr {
 }
 
 ///|
+fn test_server(forwarder : @dns.Forwarder, names? : LeaseNames) -> Server raise {
+  {
+    listen: @socket.Addr::parse("10.42.0.1:53"),
+    records: [],
+    names,
+    local_only: false,
+    forwarder,
+    exchanges: @async.Semaphore(INFLIGHT),
+    pending: [],
+  }
+}
+
+///|
+async test "a full upstream pool releases all pending reads across repeated cancellation" {
+  @async.with_timeout(5000, () => {
+    let upstream = @socket.UdpServer(@socket.Addr::parse("127.0.0.1:0"))
+    defer upstream.close()
+    let target = Some(upstream.local_addr().to_string())
+    let f = @dns.Forwarder::new(target, 8, INFLIGHT, 5000L).unwrap()
+    let server = test_server(f)
+    guard @dns.parse(query(7, external_name)[:]) is Ask(q) else {
+      fail("invalid fixture")
+    }
+    for _ in 0..<4 {
+      @async.with_task_group(group => {
+        for _ in 0..<INFLIGHT {
+          group.spawn_bg(() => assert_eq(server.forward(q, false), None))
+        }
+        for _ in 0..<INFLIGHT {
+          ignore(upstream.recv())
+        }
+        for i in 0..<8 {
+          assert_eq(server.forward(q, i % 2 == 0), Some(q.error(2)))
+        }
+        assert_eq(server.pending.length(), INFLIGHT)
+        server.replace(target)
+        let fresh = group.spawn(() => server.forward(q, false))
+        let (packet, peer) = upstream.recv()
+        upstream.send(
+          packet[:2].to_owned() + b"\x81\x80" + packet[4:].to_owned(),
+          peer,
+        )
+        assert_true(fresh.wait() is Some(_))
+      })
+      assert_eq(server.pending.length(), 0)
+    }
+    assert_eq(f.stats().capacity_rejections, 32UL)
+    assert_eq(f.stats().forwarded, 4UL)
+    assert_eq(f.stats().last_result, Some(Answer))
+  })
+}
+
+///|
 async test "queued LAN answers use the latest leases exactly once and never cross resolver generations" {
   let settings = @model.Settings::initial()
   let packet = query(7, b"\x04dEsK\x03lan\x04test")
   for tcp in [false, true] {
     let names = LeaseNames::new()
     let f = @dns.Forwarder::new(None, 8, 1, 1000L).unwrap()
-    let server : Server = {
-      listen: @socket.Addr::parse("10.42.0.1:53"),
-      records: [],
-      names: Some(names),
-      local_only: false,
-      forwarder: f,
-      exchanges: @async.Semaphore(INFLIGHT),
-      pending: [],
-    }
+    let server = test_server(f, names~)
     // Change the table between lookup and writing, without scheduling
     // races. Keep deadlines beyond the test host's boot clock.
     fn publish(rows : Array[@model.Lease]) -> Unit {

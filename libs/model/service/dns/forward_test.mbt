@@ -232,6 +232,7 @@ test "inflight limits, cancellation and generation identity survive a resolver r
   assert_true(f.current(e))
   f.replace(None)
   assert_eq(replied(f.begin(q, false, 0xcafe, 13L)), q.error(2))
+  assert_eq(f.stats().capacity_rejections, 1UL)
   f.replace(Some("192.0.2.53"))
   assert_true(f.begin(q, false, 0xcafe, 14L) is Send(_))
 }
@@ -285,4 +286,25 @@ test "exact DNS deadlines and the last representable attempt" {
   assert_true(f.current(c))
   assert_eq(replied(f.timeout(c, end)), q.error(2))
   assert_false(f.current(c))
+}
+
+///|
+test "a full upstream pool rejects only misses and preserves the last result" {
+  let f = forwarder(inflight=1)
+  let warm = forward_query()
+  let answer = forward_answer(warm, answers=1, body=ip_rr())
+  let cached = insert_response(f, warm, answer, 0L)
+  let miss = forward_query(kind=28)
+  let active = sending(f.begin(miss, false, 1, 10L))
+  assert_eq(replied(f.begin(miss, true, 2, 11L)), miss.error(2))
+  assert_eq(replied(f.begin(warm, false, 0, 12L)), cached)
+  let after = f.stats()
+  assert_eq(after.queries, 4UL)
+  assert_eq(after.cache_hits, 1UL)
+  assert_eq(after.capacity_rejections, 1UL)
+  assert_eq(after.servfail, 0UL)
+  assert_eq(after.last_ms, Some(0L))
+  assert_eq(after.last_result, Some(Answer))
+  f.cancel(active)
+  assert_true(f.begin(miss, false, 0, 13L) is Send(_))
 }

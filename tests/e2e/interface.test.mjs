@@ -460,7 +460,7 @@ test("DNS distinguishes local checks, upstream results and missing counters", as
     };
     const sample = network.dns.wired = {...empty};
     network.dns.wireless = {...empty, local_only:true, has_resolver:false};
-    push();
+    await push();
     await check("wired-local", ready);
     await check("wired-upstream", unknown);
     await check("wireless-upstream", en ? "Local only" : "仅限本地解析");
@@ -469,16 +469,26 @@ test("DNS distinguishes local checks, upstream results and missing counters", as
     await check("wired-queries", "0");
     await check("wireless-local-hits", "0");
     assert.equal(await radio.locator("dt:visible").count(), 3);
-    assert.equal(await wired.locator("dt:visible").count(), 10);
+    assert.equal(await wired.locator("dt:visible").count(), 11);
+    assert.equal(await wired.locator("dt").nth(3).textContent(), en ? "Local overload rejections" : "本地过载拒绝");
+    // A missing counter must leave the other readings visible.
+    await check("wired-capacity-rejections", en ? "Not reported" : "未上报");
+    sample.capacity_rejections = "0";
+    push();
+    await check("wired-capacity-rejections", "0");
     Object.assign(sample, {queries:"18446744073709551615", cache_hits:"1024", local_hits:"4",
-      forwarded:"5", timeouts:"6", servfail:"7", refused:"8", other_failures:"9",
+      capacity_rejections:"12", forwarded:"5", timeouts:"6", servfail:"7", refused:"8", other_failures:"9",
       alternate_attempts:"3", alternate_successes:"2", upstream:"Timeout", upstream_at:"95"});
     push();
     await check("wired-upstream", en ? "Upstream timed out" : "上游超时");
     await check("wired-local", ready);
     assert.deepEqual(await wired.locator("dd").allTextContents(), [
-      "18,446,744,073,709,551,615", "4", "1,024", "5", "6", "7", "8", "9", "3", "2",
+      "18,446,744,073,709,551,615", "4", "1,024", "12", "5", "6", "7", "8", "9", "3", "2",
     ]);
+    delete sample.capacity_rejections;
+    push();
+    await check("wired-capacity-rejections", en ? "Not reported" : "未上报");
+    await check("wired-servfail", "7");
     assert.equal(await page.locator("#service-health").textContent(), "");
     // Stretch static labels independently of the live values.
     await wired.locator("dt,strong").evaluateAll(labels => {
