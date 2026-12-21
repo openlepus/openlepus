@@ -110,8 +110,12 @@ test "readback requires the configured role, path, PID argument and subnet" {
 }
 
 ///|
-/// The child accepts only a complete line and counts acknowledgements in
-/// its exit code. No guest identity, PID file or network access is needed.
+extern "C" fn test_signal_child(pid : Int32, signal : Int32) -> Int32 = "kill"
+
+///|
+/// The child accepts only complete lines and acknowledges each command.
+/// Its graceful exit code reports the count, but bounded owner cleanup may
+/// kill it. Observe the send boundary to prove that no command was issued.
 async fn test_channel(
   group : @async.TaskGroup,
   services : Listeners,
@@ -153,23 +157,36 @@ async test "lease reload is scoped to the current epoch and exact child" {
       services.dns.start()
       let channel = test_channel(group, services)
       let pid = channel.process.pid
+      let sent : Array[Int32] = []
+      async fn send(child : @process.Process) -> Unit {
+        sent.push(child.pid)
+        send_reload(child)
+      }
       services.channel = Some({ ..channel, lease: false, })
-      services.reload_channel(() => fail("static source consulted"))
+      services.reload_channel(() => fail("static source consulted"), send~)
       assert_eq(channel.generation, 1UL)
+      assert_eq(sent, [])
       services.channel = Some(channel)
-      services.reload_channel(() => Some(pid))
+      services.reload_channel(() => Some(pid), send~)
       assert_eq(channel.generation, 2UL)
+      assert_eq(sent, [pid])
       assert_true(services.current(channel))
       services.dns.stop()
       services.dns.start()
-      services.reload_channel(() => fail("retired source consulted"))
+      services.reload_channel(() => fail("retired source consulted"), send~)
+      assert_eq(sent, [pid])
       services.retire(Dns)
-      assert_eq(channel.process.wait(), 1)
+      assert_true(channel.process.wait() is (1 | -9))
       let next = test_channel(group, services)
       services.channel = Some(next)
-      services.reload_channel(() => Some(pid))
+      assert_false(next.process.pid == pid)
+      // Force the permitted hard-stop path instead of depending on whether
+      // this host schedules a graceful EOF before the owner's 250 ms limit.
+      assert_eq(test_signal_child(next.process.pid, 19), 0)
+      services.reload_channel(() => Some(pid), send~)
       assert_true(services.channel is None)
-      assert_eq(next.process.wait(), 0)
+      assert_eq(sent, [pid])
+      assert_eq(next.process.wait(), -9)
     })
   })
 }
@@ -329,8 +346,14 @@ async test "an unmatched or missing acknowledgement retires only the DNS child" 
       for reply in ["0", ""] {
         let channel = test_channel(group, services, reply~)
         services.channel = Some(channel)
-        services.reload_channel(() => Some(channel.process.pid))
-        assert_eq(channel.process.wait(), 1)
+        let sent : Array[Int32] = []
+        services.reload_channel(() => Some(channel.process.pid), send=child => {
+          sent.push(child.pid)
+          send_reload(child)
+        })
+        assert_eq(sent, [channel.process.pid])
+        assert_eq(channel.generation, 1UL)
+        assert_true(channel.process.wait() is (1 | -9))
         assert_true(services.channel is None)
         assert_eq(services.dhcp.snapshot(), before)
         assert_false(services.writing)
@@ -365,13 +388,22 @@ async test "stale identities and cancellation cannot reuse an outstanding reload
       services.dns.start()
       let old = test_channel(group, services)
       services.channel = Some(old)
-      services.reload_channel(() => {
-        services.dns.stop()
-        services.dns.start()
-        Some(old.process.pid)
-      })
+      assert_eq(test_signal_child(old.process.pid, 19), 0)
+      let sent : Array[Int32] = []
+      services.reload_channel(
+        () => {
+          services.dns.stop()
+          services.dns.start()
+          Some(old.process.pid)
+        },
+        send=child => {
+          sent.push(child.pid)
+          send_reload(child)
+        },
+      )
+      assert_eq(sent, [])
       services.retire(Dns)
-      assert_eq(old.process.wait(), 0)
+      assert_eq(old.process.wait(), -9)
       let current = test_channel(group, services, reply="")
       services.channel = Some(current)
       let checked = @async.Semaphore(1, initial_value=0)

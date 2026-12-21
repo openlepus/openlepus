@@ -111,9 +111,15 @@ async fn Listeners::reload_dns(self : Listeners) -> Unit {
 }
 
 ///|
+async fn send_reload(child : @process.Process) -> Unit {
+  child.stdin.write(b"reload\n")
+}
+
+///|
 async fn Listeners::reload_channel(
   self : Listeners,
   identify : async () -> Int32?,
+  send~ : async (@process.Process) -> Unit = send_reload,
 ) -> Unit {
   guard !self.writing &&
     self.channel is Some(channel) &&
@@ -142,7 +148,7 @@ async fn Listeners::reload_channel(
       self.current(channel) else {
       fail("DNS worker unavailable")
     }
-    child.stdin.write(b"reload\n")
+    send(child)
     guard child.stdout.read_exactly(1) == b"1" &&
       child.try_wait() is None &&
       self.current(channel) else {
