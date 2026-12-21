@@ -440,6 +440,9 @@
   #netnote {
     color: var(--blue);
   }
+  #netform [hidden] {
+    display: none;
+  }
   #netform input:disabled {
     opacity: 0.55;
   }
@@ -473,7 +476,7 @@
           signal: AbortSignal.timeout(4000),
         });
         const data = await response.arrayBuffer();
-        if (!response.ok || data.byteLength !== 1080) {
+        if (!response.ok || data.byteLength !== 5860) {
           online = false;
           update(response.status === 409 ? 409 : 500);
         } else {
@@ -488,13 +491,19 @@
         busy = false;
         const pending = state && state.getUint16(24) > 0;
         $("trial").classList.toggle("active", Boolean(pending));
-        if (body && online && pending && state.getUint16(152) === 6)
+        if (body && online && pending && state.getUint16(152) >= 6)
           $("trial").scrollIntoView({ block: "center" });
         $("confirm").disabled = $("cancel").disabled = !online || !pending;
-        if (pending && state.getUint16(152) === 6 && state.getUint8(983) === 0)
+        if (
+          pending &&
+          state.getUint16(152) === 6 &&
+          state.getUint8(964) & 4 &&
+          state.getUint8(983) === 0
+        )
           $("confirm").disabled = true;
         edit.inert = Boolean(pending);
         $("netform").inert = !online || Boolean(pending);
+        $("scope").disabled = !online || Boolean(pending);
         document
           .querySelectorAll("[data-port],#save,#reset")
           .forEach((b) => (b.disabled = !online || pending));
@@ -503,6 +512,7 @@
     }
     function syncMode() {
       const auto = $("autoip").checked;
+      $("autoip").parentElement.hidden = +$("scope").value !== 0;
       if (auto) $("dhcp").checked = false;
       $("dhcp").disabled = auto;
       $("lanip").disabled = auto;
@@ -536,7 +546,7 @@
           .forEach((b) => b.setAttribute("aria-pressed", +b.dataset.port === port));
       },
       send(revision, port, flags, native, tags) {
-        const data = new DataView(new ArrayBuffer(24));
+        const data = new DataView(new ArrayBuffer(port >= 6 ? 28 : 24));
         data.setInt32(0, revision);
         data.setUint8(4, port);
         data.setUint8(5, flags);
@@ -547,6 +557,7 @@
       mount(page, receive, select, submit, finish, network) {
         $("app").innerHTML = page;
         update = receive;
+        $("scope").onchange = () => network(2 + Number($("scope").value));
         $("netform").oninput = () => {
           $("netnote").textContent = "";
         };

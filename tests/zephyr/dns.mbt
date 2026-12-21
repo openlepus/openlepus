@@ -22,20 +22,20 @@ fn internet_sum(data : BytesView, initial : Int32) -> Int32 {
 ///|
 /// One directly attached /24. Accept only complete, unfragmented IPv4
 /// datagrams without IP options, addressed to our own unicast endpoint.
-fn dns_answer(frame : Bytes) -> Bytes? {
+fn dns_answer(frame : Bytes, services : Services) -> Bytes? {
   fn field(i : Int32) -> Int32 {
     (frame[i].to_int() << 8) | frame[i + 1].to_int()
   }
   let size = field(16)
   let port = field(34)
-  let address = address_bytes(services.active)
+  let address = services.config.bytes(services.active)
   guard frame[14] == 0x45 &&
     size >= 40 &&
     size <= frame.length() - 14 &&
     (field(20) & 0xbfff) == 0 &&
     frame[22] != 0 &&
     frame[23] == 17 &&
-    frame[26:29].equal_to_bytes(b"\xc0\x00\x02") &&
+    services.config.on_link(frame) &&
     frame[29] > 0 &&
     frame[29] != services.active.to_byte() &&
     frame[29] < 255 &&
@@ -54,7 +54,7 @@ fn dns_answer(frame : Bytes) -> Bytes? {
   let records = [
     @dns.Record::new(
       services.config.name + ".test",
-      A(ip(services.active)),
+      A(services.config.ip(services.active)),
       ttl=30U,
     ).unwrap(),
   ]

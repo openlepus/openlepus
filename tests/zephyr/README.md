@@ -39,10 +39,10 @@ QEMU with SIGTERM. A timeout or missing marker fails the run.
 
 - P0 reaches the application on the serial console.
 - P1 checks 10,000 array results and balanced allocations using the
-  SDK runtime on the 64 KiB Zephyr system heap. The switch, network services and buffers
-  retain 10,915 requested bytes across this probe. Peak requested bytes
-  were 11,947. These figures exclude allocator overhead, network buffers
-  and stacks. The linker reported 880 KiB of RAM for the image.
+  SDK runtime on the 384 KiB Zephyr system heap. The switch, network services and buffers
+  retain 17,245 requested bytes across this probe. Peak requested bytes
+  were 18,277. These figures exclude allocator overhead, network buffers
+  and stacks. The linker reported 1228 KiB of RAM for the image.
 - P3 exercises the [MoonBit core](../../libs/model/switching/switch.mbt)
   with five independent virtio-net devices. Each has its own Unix
   socket pair. The host sends 34 baseline frames, compares every expected
@@ -149,11 +149,11 @@ to one port or the LAN services and are never replayed on reconnect. Confirm to 
 Refresh after reboot to get the new boot revision.
 
 The binary API uses network byte order. GET /switch returns a four-byte
-revision, five 64-byte port records and 64 ten-byte MAC records followed by the P9 network snapshot. The port
+revision, five 64-byte port records and 64 ten-byte MAC records followed by the P10 profile blocks. The port
 record starts with flags, PVID and eight tagged slots as 16-bit words,
 then four management bytes and the five 64-bit counters described above.
 A MAC record has a 16-bit port (zero if unused), a 16-bit VID and six
-address bytes. POST /switch accepts exactly 24 bytes with the revision,
+address bytes. Port edits to POST /switch use 24 bytes with the revision,
 one-byte port, one-byte flags (trunk, enabled, isolated in bits 0–2),
 16-bit PVID and eight zero-padded 16-bit tagged slots. A successful write
 returns the updated snapshot. Both methods require X-OpenLepus set to
@@ -171,13 +171,13 @@ on boot.
 In the snapshot, offsets 24 and 26 hold the remaining seconds and outcome
 as 16-bit words (0 initial or trying, 1 saved, 2 restored, 3 save failed).
 Offsets 88 and 152 indicate whether a saved configuration exists and which
-port is on trial (zero when idle). To finish, send the current revision,
+port or profile is on trial (zero when idle). To finish, send the current revision,
 port zero, action 1 to confirm or 2 to revert and 18 zero bytes.
 
 Manual mode reuses a disposable 64 MiB switch-pflash.raw beside the ELF.
 Keep it private and stop the guest before moving the file. The QEMU virt
 second CFI bank holds two 256 KiB erase blocks. Each confirmation writes
-the inactive block with a 144-byte image including the [record](../../libs/model/switching/record.mbt)
+the inactive block with a 212-byte image including the [record](../../libs/model/switching/record.mbt)
 for five ports, network settings, generation, CRC32 and a
 final commit marker. Boot selects the highest valid generation or uses
 defaults if neither record validates. Unconfirmed changes stay in RAM.
@@ -260,16 +260,16 @@ loopback recovery link. No TAP or host route is required. The default
 LAN name is openlepus.test. The guest serves plaintext HTTP on port 80.
 Use disposable isolated clients only. There is no authentication.
 
-In **Management and services**, choose a static address in 192.0.2.0/24
+In the first profile, keep a static address in 192.0.2.0/24
 or obtain an address in that subnet from a DHCP server on P1. Automatic
-mode turns off the guest DHCP server. The guest uses the configured
-management VLAN on untagged ports only. P1 must be enabled and have
+mode turns off that profile’s DHCP server. The DHCP client uses the
+untagged management VLAN. P1 must be enabled and have
 the matching PVID for automatic addressing. The fixed recovery link is
 independent of these settings. DNS serves the current address under the
 configured lowercase label plus .test. The guest advertises that address
 via DHCP option 6 only when DNS is enabled.
 
-The pool must exclude the static address and contain one to eight hosts.
+The pool must exclude the static address and contain one to 100 hosts.
 Lease durations range from 8 through 65535 seconds. Active leases appear
 with the client MAC and remaining time. A pool edit preserves active
 leases in RAM. Reboot clears leases and reacquires an automatic address.
@@ -278,7 +278,7 @@ The lab has no routed management, upstream DNS or address conflict probes.
 A network trial shares the port trial deadline. If the LAN connection
 drops, reconnect at the new address and confirm, use the independent
 recovery page or wait 16 seconds for rollback. Automatic mode must have
-an address before confirmation. Version 2 images store both network and
+an address before confirmation. Legacy version 2 images store network and
 port settings. A valid version 1 image restores the old ports and default
 network settings until the next confirmation.
 
@@ -288,11 +288,60 @@ traffic into a Zephyr virtual interface and returns replies through the
 ingress peer. Retiring TCP connections can temporarily retain an old IP
 in the stack. Admission always checks the currently selected LAN address.
 
-GET /switch returns 1080 bytes. Offsets 964–982 contain flags (DHCP
-server, DNS and DHCP client in bits 0–2), static host octet, first and
-last pool octets, label length, 16-bit lease seconds, 16-bit VLAN and
-ten zero-padded ASCII label bytes. Byte 983 holds the active host octet
-or zero while waiting. Eight 12-byte lease slots follow, each holding
-IPv4, MAC and 16-bit remaining seconds. Empty slots are zero. To start
-a network trial, POST the four-byte current revision, selector 6 and
-the 19 configuration bytes. Confirmation and revert use the P6 actions.
+## P10 Independent VLAN services
+
+Use the same build, Chrome and Node dependencies as P9. Run the
+[multi-VLAN test](../e2e/switch-vlans.mjs) from this directory.
+
+```sh
+node ../e2e/switch-web.mjs "$out/zephyr/zephyr.elf" --vlans-only
+```
+
+**Management and services** provides four profiles. VLAN 1 starts with
+the previous lab settings. The three other slots start disabled with
+suggested VLAN IDs 10, 20 and 30 and Web management denied. Select a
+profile, set its address and pool, choose services, then try and confirm
+the change. Configure port membership separately. The recovery interface
+remains reachable even if every profile denies management.
+
+Each enabled profile needs a unique VID and a distinct /24 within
+10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 or 192.0.2.0/24. The recovery
+subnet 10.0.2.0/24 is reserved. Only the first slot supports automatic
+addressing, on the P9 lab subnet. No traffic is routed between VLANs.
+
+The [MoonBit adapter](probe.mbt) selects a profile by admitted tag or
+ingress PVID. Local replies preserve the request's tagging. ARP, DHCP
+and DNS use the profile address. Web permission gates TCP port 80
+independently of DNS and DHCP. A client allowed to manage the switch
+can edit all profiles. This lab has no user authentication or per-user
+roles. Keep the QEMU links isolated.
+
+Each profile owns a bounded DHCP store. Replacing the VLAN or prefix
+starts a fresh store. A trial retains the previous store until confirmation
+or rollback. The lease view follows the selected profile. Confirmed
+version 3 flash records include four 22-byte configurations. Version 1
+and 2 records recover with the extra profiles disabled.
+
+The test uses P1–P4 as access ports and P5 as a tagged trunk. It checks
+independent grants for the same MAC, local DNS and management policy,
+duplicate rejection, cold boot and rollback. A separate capacity pass
+binds 100 clients per VLAN, checks each full pool and reads all 400
+leases through the snapshot and the four Web views. This measures
+concurrent lease occupancy, not concurrent request throughput.
+
+### Lab API
+
+GET /switch returns 5860 bytes. The original 964-byte prefix is followed
+by four 1224-byte profile blocks. Each block starts with 19 configuration
+bytes (flags, host octet, pool endpoints, label length, 16-bit lease
+seconds, 16-bit VID and ten zero-padded ASCII label bytes). Flag bits
+0–4 mean DHCP server, DNS, DHCP client, deny management and disabled.
+Offset 19 holds the active host octet, 20–22 the subnet prefix and 23
+a reserved byte. The remaining 100 slots each contain IPv4, six MAC
+bytes and 16-bit remaining seconds. Empty entries are zero.
+
+POST a network trial with the current four-byte revision, selector 6–9,
+the 19 configuration bytes, three prefix bytes and a zero byte. Port edits,
+confirmation and revert retain the P6 24-byte format. Reload the bundled
+dashboard after upgrading because the snapshot and profile edit sizes
+changed.

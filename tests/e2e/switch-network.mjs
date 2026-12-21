@@ -43,7 +43,15 @@ function frames(buf) {
   }
   return result;
 }
-async function http(exchange, host, name, expected = true, path = "/switch") {
+export async function http(
+  exchange,
+  host,
+  name,
+  expected = true,
+  path = "/switch",
+  prefix = [192, 0, 2],
+  slot = 0,
+) {
   const port = sport++;
   let seq = 1234,
     ack = 0;
@@ -57,7 +65,7 @@ async function http(exchange, host, name, expected = true, path = "/switch") {
     tcp.writeUInt32BE(ack, 8);
     tcp.set([hlen << 2, flags, 0x12, 0], 12);
     tcp.write(payload, hlen);
-    return frame(tcp, 6, [192, 0, 2, 50], [192, 0, 2, host]);
+    return frame(tcp, 6, [...prefix, 50], [...prefix, host]);
   }
   const syn = await exchange(segment(2), 300);
   if (!expected) {
@@ -119,8 +127,8 @@ async function http(exchange, host, name, expected = true, path = "/switch") {
     assert.equal(body.length, Number(head.match(/content-length: *(\d+)/i)[1]));
   }
   if (path === "/switch") {
-    assert.equal(body.length, 1080);
-    assert.equal(body[983], host);
+    assert.equal(body.length, 5860);
+    assert.equal(body[983 + 1224 * slot], host);
   }
   console.log("LAN HTTP verified", host, name, path, body.length);
   return body;

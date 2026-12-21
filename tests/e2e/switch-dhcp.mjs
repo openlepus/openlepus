@@ -28,7 +28,7 @@ export function packet(
   ip[0] = 0x45;
   ip.writeUInt16BE(ip.length, 2);
   ip.set([64, 17], 8);
-  if (address) ip.set([192, 0, 2, address], 12);
+  if (address) ip.set([...server.slice(0, 3), address], 12);
   ip.set(address ? server : [255, 255, 255, 255], 16);
   ip.writeUInt16BE(checksum(ip) ^ Number(corrupt), 10);
   ip.set([0, 68, 0, 67, 1, 52], 20);
@@ -39,7 +39,7 @@ export function packet(
   boot.set(ip.subarray(12, 16), 12);
   boot.set(frame.subarray(6, 12), 28);
   const options = [99, 130, 83, 99, 53, 1, type];
-  if (requested) options.push(50, 4, 192, 0, 2, requested);
+  if (requested) options.push(50, 4, ...server.slice(0, 3), requested);
   if (requested || type === 7) options.push(54, 4, ...server);
   if (type !== 7) options.push(51, 4, 0, 0, 0, seconds);
   boot.set([...options, 255], 236);

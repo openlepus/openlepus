@@ -1,3 +1,5 @@
+import { crc32 } from "node:zlib";
+import { verifyVlans } from "./switch-vlans.mjs";
 import { verifyNetwork } from "./switch-network.mjs";
 import { verifyDhcp } from "./switch-dhcp.mjs";
 // Explicit lab test. The ELF contains the actual page, Wasm and API.
@@ -135,6 +137,23 @@ suite: try {
   if (process.argv.includes("--serve")) {
     await Promise.race([once(process, "SIGINT"), once(process, "SIGTERM"), once(guest, "exit")]);
   } else {
+    if (process.argv.includes("--vlans-only")) {
+      browser = await chromium.launch({ channel: "chrome" });
+      try {
+        await verifyVlans(browser, url, boot, async (id, wire, ms = 100) => {
+          received = peers.map(() => Buffer.alloc(0));
+          peers[id - 1].write(wire);
+          if (ms === 0) {
+            for (let step = 0; step < 500 && received[id - 1].length < 346; step++) await sleep(2);
+          } else await sleep(ms);
+          return received;
+        });
+      } catch (error) {
+        console.error(uart.slice(-750));
+        throw error;
+      }
+      break suite;
+    }
     if (process.argv.includes("--network-only")) {
       browser = await chromium.launch({ channel: "chrome" });
       try {
@@ -152,25 +171,45 @@ suite: try {
         );
         // Convert the only confirmed record back to the P6 port-only layout.
         await stop();
-        const legacy = Buffer.alloc(144);
+        const legacy = Buffer.alloc(212);
         const fd = openSync(media, "r+");
-        assert.equal(readSync(fd, legacy, 0, 144, 0), 144);
-        assert.equal(legacy[3], 2);
-        legacy[3] = 1;
-        legacy.fill(255, 116);
-        writeSync(fd, legacy, 0, 144, 0);
+        assert.equal(readSync(fd, legacy, 0, 212, 0), 212);
+        assert.equal(legacy[3], 3);
+        // Simulate a P9 image retaining its original network and inner port CRC.
+        legacy[3] = 2;
+        legacy[135] = 0;
+        legacy.writeUInt32BE(crc32(legacy.subarray(0, 136)), 136);
+        legacy.write("SAVE", 140);
+        legacy.fill(255, 144);
+        writeSync(fd, legacy, 0, 212, 0);
         closeSync(fd);
         await boot();
         const headers = { "X-OpenLepus": "switch" };
+        const upgraded = Buffer.from(
+          await (await fetch(url + "/switch", { headers })).arrayBuffer(),
+        );
+        assert.equal(upgraded.readUInt16BE(88), 1);
+        assert.equal(upgraded[983], 9);
+        assert.deepEqual([...upgraded.subarray(984, 987)], [192, 0, 2]);
+        for (let slot = 1; slot < 4; slot++) assert.equal(upgraded[964 + 1224 * slot] & 16, 16);
+        console.log("P9 profile recovery verified");
+        await stop();
+        const oldFd = openSync(media, "r+");
+        legacy[3] = 1;
+        legacy.fill(255, 116);
+        writeSync(oldFd, legacy, 0, 212, 0);
+        closeSync(oldFd);
+        await boot();
         const snapshot = Buffer.from(
           await (await fetch(url + "/switch", { headers })).arrayBuffer(),
         );
         assert.equal(snapshot.readUInt16BE(88), 1);
         assert.equal(snapshot[983], 1);
-        const body = Buffer.alloc(24);
+        const body = Buffer.alloc(28);
         snapshot.copy(body, 0, 0, 4);
         body[4] = 6;
         snapshot.copy(body, 5, 964, 983);
+        snapshot.copy(body, 24, 984, 987);
         body[5] = 7;
         assert.equal((await fetch(url + "/switch", { method: "POST", body, headers })).status, 400);
         body[5] = 3;
@@ -329,7 +368,7 @@ suite: try {
       const api = page.request;
       assert.equal((await api.post(endpoint, { data: Buffer.alloc(24) })).status(), 403);
       const state = await (await api.get(endpoint, { headers })).body();
-      assert.equal(state.length, 1080);
+      assert.equal(state.length, 5860);
       const edit = Buffer.alloc(24);
       state.copy(edit, 0, 0, 4);
       edit[4] = 5;
@@ -425,18 +464,18 @@ suite: try {
     // Corrupt only the disposable test medium, with QEMU fully stopped.
     await stop();
     const fd = openSync(media, "r+");
-    const records = [Buffer.alloc(144), Buffer.alloc(144)];
+    const records = [Buffer.alloc(212), Buffer.alloc(212)];
     records.forEach((r, i) => assert.equal(readSync(fd, r, 0, r.length, i * block), r.length));
     const newest = records[1].readUInt32BE(4) > records[0].readUInt32BE(4) ? 1 : 0;
     // Reproduce a reset just before programming the final commit word.
-    writeSync(fd, Buffer.alloc(4, 255), 0, 4, newest * block + 140);
+    writeSync(fd, Buffer.alloc(4, 255), 0, 4, newest * block + 208);
     closeSync(fd);
     await boot();
     await check(1, trunk);
     await stop();
     const damage = openSync(media, "r+");
     records[newest][10] ^= 1;
-    writeSync(damage, records[newest], 0, 144, newest * block);
+    writeSync(damage, records[newest], 0, 212, newest * block);
     closeSync(damage);
     await boot();
     await check(1, trunk);

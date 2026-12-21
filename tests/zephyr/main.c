@@ -61,7 +61,8 @@ K_MUTEX_DEFINE(switch_lock);
 extern int management_start(void);
 extern void flash_start(void);
 extern void lan_poll(const struct device *, uint8_t *);
-extern void lan_ingress(const struct device *, int, const uint8_t *, size_t);
+extern void lan_ingress(int, const struct device *, int, const uint8_t *,
+                        size_t);
 extern void interrupt_flash_once(void);
 extern void expire(int64_t now);
 extern int __real_net_recv_data(struct net_if *, struct net_pkt *);
@@ -149,8 +150,8 @@ int main(void) {
     net_pkt_unref(pkt);
     k_mutex_lock(&switch_lock, K_FOREVER);
     int mask = egress(port, len, k_uptime_get());
-    if (mask == 32) {
-      lan_ingress(in, port, input, len);
+    if (mask >= 32) {
+      lan_ingress(mask - 32, in, port, input, len);
       k_mutex_unlock(&switch_lock);
       continue;
     }

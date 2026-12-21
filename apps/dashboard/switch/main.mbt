@@ -41,6 +41,7 @@ fn send(
 ///|
 priv struct Editor {
   mut port : Int32
+  mut slot : Int32
   mut trial : Bool
   mut network_revision : Int32
   mut loaded : Bool
@@ -50,6 +51,7 @@ priv struct Editor {
 ///|
 let editor : Editor = {
   port: 0,
+  slot: 0,
   revision: 0,
   trial: false,
   network_revision: 0,
@@ -315,6 +317,9 @@ fn update(status : Int32) -> Unit {
   let seconds = read(24)
   let pending = seconds > 0
   let outcome = read(26)
+  if pending && read(152) >= 6 {
+    editor.slot = read(152) - 6
+  }
   if !editor.loaded ||
     editor.trial != pending ||
     (pending && editor.network_revision != revision()) {
@@ -326,7 +331,7 @@ fn update(status : Int32) -> Unit {
     (editor.trial && !pending) {
     select_port(
       if pending {
-        if read(152) == 6 {
+        if read(152) >= 6 {
           1
         } else {
           read(152)
@@ -342,7 +347,7 @@ fn update(status : Int32) -> Unit {
   if pending {
     html(
       "remaining",
-      (if read(152) == 6 {
+      (if read(152) >= 6 {
         t("Network", "网络")
       } else {
         "P" + read(152).to_string()
@@ -446,7 +451,9 @@ fn main {
     port +
     "</th></tr></thead><tbody id=fdb></tbody></table></article><article id=network><h2>" +
     t("Management and services", "管理与服务") +
-    "</h2><p id=address></p><form id=netform></form><p id=netnote role=status></p></article><article><h2>" +
+    "</h2><label>" +
+    t("VLAN profile", "VLAN 配置") +
+    "<select id=scope></select></label><p id=address></p><form id=netform></form><p id=netnote role=status></p></article><article><h2>" +
     t("DHCP leases", "DHCP 租约") +
     "</h2><div class=scroll><table><thead><tr><th>IPv4</th><th>MAC</th><th>" +
     t("Remaining", "剩余时间") +
@@ -465,7 +472,17 @@ fn main {
     p => select_port(p),
     () => submit(),
     action => if editor.trial { send(revision(), 0, action, 0, "") },
-    action => if action == 0 { load_network() } else { submit_network() },
+    action => {
+      if action == 1 {
+        submit_network()
+      } else {
+        if action >= 2 && action <= 5 {
+          editor.slot = action - 2
+        }
+        load_network()
+        live_network()
+      }
+    },
   )
 }
 
@@ -475,36 +492,58 @@ fn octet(at : Int32) -> Int32 {
 }
 
 ///|
+fn base() -> Int32 {
+  964 + editor.slot * 1224
+}
+
+///|
+fn prefix() -> String {
+  let at = base() + 20
+  octet(at).to_string() +
+  "." +
+  octet(at + 1).to_string() +
+  "." +
+  octet(at + 2).to_string() +
+  "."
+}
+
+///|
 fn ipv4(n : Int32) -> String {
-  "192.0.2." + n.to_string()
+  prefix() + n.to_string()
 }
 
 ///|
 fn current_name() -> String {
   let mut s = ""
-  for i in 0..<octet(968) {
-    s += octet(973 + i).to_byte().to_char().to_string()
+  for i in 0..<octet(base() + 4) {
+    s += octet(base() + 9 + i).to_byte().to_char().to_string()
   }
   s
 }
 
 ///|
 fn live_network() -> Unit {
-  let active = octet(983)
-  let addr = if active == 0 {
+  let active = octet(base() + 19)
+  let addr = if (octet(base()) & 16) != 0 {
+    t("Off", "未启用")
+  } else if active == 0 {
     t("Waiting for DHCP", "等待 DHCP 分配")
   } else {
     ipv4(active)
   }
-  html("active", "VLAN " + read(971).to_string() + " · " + addr)
+  html("active", "VLAN " + read(base() + 7).to_string() + " · " + addr)
   html(
     "address",
     addr +
-    (if (octet(964) & 2) != 0 { " · " + current_name() + ".test" } else { "" }),
+    (if (octet(base()) & 18) == 2 {
+      " · " + current_name() + ".test"
+    } else {
+      ""
+    }),
   )
   let mut rows = ""
-  for i in 0..<8 {
-    let at = 984 + 12 * i
+  for i in 0..<100 {
+    let at = base() + 24 + 12 * i
     if read(at) != 0 {
       rows += "<tr><td>" +
         ipv4(octet(at + 3)) +
@@ -532,7 +571,19 @@ fn live_network() -> Unit {
 fn load_network() -> Unit {
   editor.loaded = true
   editor.network_revision = revision()
-  let flags = octet(964)
+  let flags = octet(base())
+  let mut choices = ""
+  for i in 0..<4 {
+    let at = 964 + 1224 * i
+    choices += "<option value=" +
+      i.to_string() +
+      (if i == editor.slot { " selected" } else { "" }) +
+      ">VLAN " +
+      read(at + 7).to_string() +
+      (if (octet(at) & 16) != 0 { t(" · Off", " · 未启用") } else { "" }) +
+      "</option>"
+  }
+  html("scope", choices)
   fn field(id : String, label : String, value : String) -> String {
     "<label>" +
     label +
@@ -545,16 +596,22 @@ fn load_network() -> Unit {
   fn check(id : String, label : String, bit : Int32) -> String {
     "<label class=check><input type=checkbox id=" +
     id +
-    (if (flags & bit) != 0 { " checked" } else { "" }) +
+    (if ((flags ^ 24) & bit) != 0 { " checked" } else { "" }) +
     ">" +
     label +
     "</label>"
   }
   html(
     "netform",
+    check("enabledScope", t("Enable VLAN services", "启用 VLAN 服务"), 16) +
+    check("manage", t("Allow Web management", "允许 Web 管理"), 8) +
     "<div class=fields>" +
-    field("lanip", t("Static IPv4 /24", "静态 IPv4 /24"), ipv4(octet(965))) +
-    field("lanvid", t("Management VLAN", "管理 VLAN"), read(971).to_string()) +
+    field(
+      "lanip",
+      t("Static IPv4 /24", "静态 IPv4 /24"),
+      ipv4(octet(base() + 1)),
+    ) +
+    field("lanvid", t("VLAN ID", "VLAN ID"), read(base() + 7).to_string()) +
     "</div>" +
     check(
       "autoip",
@@ -563,9 +620,13 @@ fn load_network() -> Unit {
     ) +
     check("dhcp", t("DHCP server", "DHCP 服务"), 1) +
     "<div class=fields>" +
-    field("first", t("Pool start", "起始地址"), ipv4(octet(966))) +
-    field("last", t("Pool end", "结束地址"), ipv4(octet(967))) +
-    field("ttl", t("Lease (seconds)", "租期（秒）"), read(969).to_string()) +
+    field("first", t("Pool start", "起始地址"), ipv4(octet(base() + 2))) +
+    field("last", t("Pool end", "结束地址"), ipv4(octet(base() + 3))) +
+    field(
+      "ttl",
+      t("Lease (seconds)", "租期（秒）"),
+      read(base() + 5).to_string(),
+    ) +
     field(
       "hostname",
       t("Host under .test", "主机名（.test）"),
@@ -575,8 +636,8 @@ fn load_network() -> Unit {
     check("dns", t("Local DNS", "本地 DNS"), 2) +
     "<p>" +
     t(
-      "Use 192.0.2.0/24, up to eight addresses and a lowercase host label of 1–10 characters. Keep a port on the management VLAN.",
-      "使用 192.0.2.0/24，地址池最多 8 个地址，主机名使用 1–10 个小写字母、数字或连字符。请保留管理 VLAN 端口。",
+      "Use a distinct private /24 or 192.0.2.0/24, up to 100 leases and a lowercase label of 1–10 characters. Set port membership separately.",
+      "使用独立的私有 /24 网段或 192.0.2.0/24，地址池最多 100 个地址，主机名用 1–10 个小写字母、数字或连字符。请另行设置端口成员。",
     ) +
     "</p><button id=netapply>" +
     t("Try network settings", "试用网络配置") +
@@ -589,11 +650,22 @@ fn load_network() -> Unit {
 
 ///|
 fn submit_network() -> Unit {
+  let parts = input("lanip").split(".").map(p => vid(p.to_owned())).to_array()
+  guard parts.length() == 4 && parts.iter().all(x => x >= 0 && x < 256) else {
+    html("netnote", t("Enter an IPv4 address.", "请输入 IPv4 地址。"))
+    return
+  }
+  let subnet = parts[0].to_string() +
+    "." +
+    parts[1].to_string() +
+    "." +
+    parts[2].to_string() +
+    "."
   fn host(id : String) -> Int32 {
     let text = input(id)
-    guard text.has_prefix("192.0.2.") else { return -1 }
-    let n = vid(text[8:].to_owned())
-    if n > 0 && n < 255 && ipv4(n) == text {
+    guard text.has_prefix(subnet) else { return -1 }
+    let n = vid(text[subnet.length():].to_owned())
+    if n > 0 && n < 255 && subnet + n.to_string() == text {
       n
     } else {
       -1
@@ -607,11 +679,43 @@ fn submit_network() -> Unit {
   let name = input("hostname")
   let flags = (if input("dhcp") == "1" { 1 } else { 0 }) +
     (if input("dns") == "1" { 2 } else { 0 }) +
-    (if input("autoip") == "1" { 4 } else { 0 })
-  guard addr > 0 &&
+    (if input("autoip") == "1" { 4 } else { 0 }) +
+    (if input("manage") == "1" { 0 } else { 8 }) +
+    (if input("enabledScope") == "1" { 0 } else { 16 })
+  if (flags & 16) == 0 {
+    for i in 0..<4 {
+      let at = 964 + 1224 * i
+      if i != editor.slot &&
+        (octet(at) & 16) == 0 &&
+        (
+          read(at + 7) == vlan ||
+          (
+            read(at + 20) == parts[0] * 256 + parts[1] &&
+            octet(at + 22) == parts[2]
+          )
+        ) {
+        html(
+          "netnote",
+          t(
+            "VLAN ID and subnet must be unique.", "VLAN ID 和网段不能重复。",
+          ),
+        )
+        return
+      }
+    }
+  }
+  guard (
+      parts[0] == 10 ||
+      (parts[0] == 172 && parts[1] >= 16 && parts[1] <= 31) ||
+      (parts[0] == 192 && parts[1] == 168) ||
+      subnet == "192.0.2."
+    ) &&
+    subnet != "10.0.2." &&
+    ((flags & 4) == 0 || ((flags & 16) == 0 && subnet == "192.0.2.")) &&
+    addr > 0 &&
     first > 0 &&
     last >= first &&
-    last - first < 8 &&
+    last - first < 100 &&
     (addr < first || addr > last) &&
     lifetime >= 8 &&
     lifetime <= 65535 &&
@@ -640,5 +744,13 @@ fn submit_network() -> Unit {
       (if j + 1 < name.length() { name[j + 1].to_int() } else { 0 }),
     )
   }
-  send(editor.network_revision, 6, flags, addr * 256 + first, list(words))
+  words.push(parts[0] * 256 + parts[1])
+  words.push(parts[2] * 256)
+  send(
+    editor.network_revision,
+    6 + editor.slot,
+    flags,
+    addr * 256 + first,
+    list(words),
+  )
 }
