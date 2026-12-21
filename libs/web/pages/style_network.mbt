@@ -200,8 +200,13 @@ fn network_rules() -> Array[Rule] {
     Style("#open-system", [Color(Token(Accent))]),
     Style(".network-probe", [BorderTop(DIVIDER), Padding(Spacing([12, 0]))]),
     Style(".network-probe .fields", [GridTemplateColumns("minmax(0,1fr)")]),
-    Style(".network-probe .actions", [FlexWrap("wrap")]),
-    Style(".network-probe button", [MinHeight(Px(44))]),
+    Style(".network-probe .actions", [FlexWrap("wrap"), Gap(Px(8))]),
+    Style(".network-probe button", [
+      MinHeight(Px(44)),
+      Padding(Spacing([8, 12])),
+      Color(Token(Accent)),
+      Background(Token(Soft)),
+    ]),
     Style("#probe-output", [
       Overflow("auto"),
       MaxHeight(Px(320)),
