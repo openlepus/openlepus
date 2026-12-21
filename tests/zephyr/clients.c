@@ -12,12 +12,13 @@
 
 enum { N = 5 };
 static int peers[N][2];
-static unsigned rx[N], tx[N];
+static unsigned stats[N][5];
 
-static int exchange(FILE *uart, int port, unsigned char from, unsigned char to,
-                    int size, int mask) {
-  unsigned char frame[1518] = {0}, copy[1518];
-  uint32_t length = htonl(size);
+// Size excludes the optional VLAN header and the QEMU length prefix.
+static int encode(unsigned char *frame, int port, int from, int to, int size,
+                  int tag) {
+  int extra = tag < 0 ? 0 : 4;
+  uint32_t length = htonl(size + extra);
   memcpy(frame, &length, 4);
   frame[4] = frame[10] = 2;
   frame[9] = to;
@@ -26,17 +27,21 @@ static int exchange(FILE *uart, int port, unsigned char from, unsigned char to,
     memset(frame + 4, 255, 6);
   if (to == 254)
     frame[4] = 1;
-  frame[16] = 0x88;
-  frame[17] = 0xb5;
+  if (extra) {
+    frame[16] = 0x81;
+    frame[17] = 0;
+    frame[18] = tag >> 8;
+    frame[19] = tag;
+  }
+  frame[16 + extra] = 0x88;
+  frame[17 + extra] = 0xb5;
   for (int i = 18; i < size + 4; i++)
-    frame[i] = i + from + port;
-  if (send(peers[port - 1][0], frame, size + 4, MSG_NOSIGNAL) != size + 4)
-    return 0;
+    frame[i + extra] = i + from + port;
+  return size + extra + 4;
+}
 
-  char line[256], expected[128];
-  rx[port - 1]++;
-  snprintf(expected, sizeof(expected), "P3 in=%d mask=%d rx=%u tx=%u", port,
-           mask, rx[port - 1], tx[port - 1]);
+static int check_line(FILE *uart, const char *expected) {
+  char line[512];
   if (!fgets(line, sizeof(line), uart))
     return 0;
   fputs(line, stdout);
@@ -45,21 +50,95 @@ static int exchange(FILE *uart, int port, unsigned char from, unsigned char to,
     fprintf(stderr, "Expected %s\n", expected);
     return 0;
   }
+  return 1;
+}
+
+static int packet(FILE *uart, int port, int from, int to, int size,
+                  int input_tag, int mask, int tagged, int output_tag,
+                  int admitted) {
+  unsigned char frame[1522] = {0}, copy[1522];
+  int len = encode(frame, port, from, to, size, input_tag);
+  if (send(peers[port - 1][0], frame, len, MSG_NOSIGNAL) != len)
+    return 0;
+  unsigned *in = stats[port - 1];
+  if (admitted) {
+    in[0]++;
+    in[2] += len - 4;
+  }
+  if (!mask)
+    in[4]++;
+  for (int i = 0; i < N; i++) {
+    if (mask & (1 << i)) {
+      stats[i][1]++;
+      stats[i][3] += size + ((tagged & (1 << i)) ? 4 : 0);
+    }
+  }
+  char expected[512];
+  int used =
+      snprintf(expected, sizeof(expected), "P4 in=%d mask=%d", port, mask);
+  for (int i = 0; i < N; i++)
+    for (int j = 0; j < 5; j++)
+      used += snprintf(expected + used, sizeof(expected) - used, " %u",
+                       stats[i][j]);
+  if (!check_line(uart, expected))
+    return 0;
   struct pollfd check[N];
-  for (int i = 0; i < N; ++i) {
+  for (int i = 0; i < N; i++) {
     int fd = peers[i][0];
     check[i] = (struct pollfd){.fd = fd, .events = POLLIN};
     if (mask & (1 << i)) {
-      tx[i]++;
-      if (recv(fd, copy, size + 4, MSG_WAITALL) != size + 4 ||
-          memcmp(frame, copy, size + 4))
+      int tag = (tagged & (1 << i)) ? output_tag : -1;
+      len = encode(frame, port, from, to, size, tag);
+      if (recv(fd, copy, len, MSG_WAITALL) != len || memcmp(frame, copy, len)) {
+        fprintf(stderr, "Incorrect copy on port %d\n", i + 1);
         return 0;
+      }
     }
   }
-  // Includes the sender, non-targets and any duplicate copies.
   return poll(check, N, 60) == 0;
 }
 
+static int exchange(FILE *uart, int port, int from, int to, int size,
+                    int mask) {
+  return packet(uart, port, from, to, size, -1, mask, 0, -1, 1);
+}
+
+static int configure(FILE *uart, char cmd) {
+  char expected[32];
+  snprintf(expected, sizeof(expected), "P4 profile=%c", cmd);
+  return send(fileno(uart), &cmd, 1, MSG_NOSIGNAL) == 1 &&
+         check_line(uart, expected);
+}
+
+static int vlans(FILE *u) {
+  // port, source, destination, base length, input tag, expected mask,
+  // tagged subset, expected tag, admitted
+  return configure(u, 'V') && packet(u, 1, 30, 255, 1514, -1, 26, 16, 10, 1) &&
+         packet(u, 3, 30, 255, 64, -1, 24, 24, 20, 1) &&
+         // The same MAC lives on different ports in the two VLANs.
+         packet(u, 5, 31, 30, 1514, 10, 1, 0, -1, 1) &&
+         packet(u, 5, 31, 30, 64, 20, 4, 0, -1, 1) &&
+         packet(u, 4, 32, 30, 64, -1, 1, 0, -1, 1) &&
+         packet(u, 5, 31, 255, 64, 0xb014, 12, 8, 0xb014, 1) &&
+         packet(u, 5, 31, 255, 64, 10, 11, 0, -1, 1) &&
+         // Reject foreign VLAN, access tag and untagged traffic on tagged-only
+         // trunk.
+         packet(u, 5, 33, 255, 64, 30, 0, 0, -1, 0) &&
+         packet(u, 1, 33, 255, 64, 10, 0, 0, -1, 0) &&
+         packet(u, 5, 33, 255, 64, -1, 0, 0, -1, 0) && configure(u, 'I') &&
+         packet(u, 1, 30, 255, 64, -1, 24, 16, 10, 1) &&
+         packet(u, 2, 34, 30, 64, -1, 0, 0, -1, 1) &&
+         packet(u, 1, 30, 34, 64, -1, 0, 0, -1, 1) &&
+         packet(u, 4, 32, 34, 64, -1, 2, 0, -1, 1) && configure(u, 'D') &&
+         packet(u, 2, 34, 255, 64, -1, 0, 0, -1, 0) &&
+         packet(u, 4, 32, 34, 64, -1, 17, 16, 10, 1) && configure(u, 'E') &&
+         packet(u, 4, 32, 34, 64, -1, 19, 16, 10, 1) &&
+         packet(u, 2, 34, 32, 64, -1, 8, 0, -1, 1) &&
+         packet(u, 4, 32, 34, 64, -1, 2, 0, -1, 1) &&
+         packet(u, 1, 30, 34, 64, -1, 0, 0, -1, 1) &&
+         packet(u, 5, 34, 255, 64, 4095, 0, 0, -1, 0) &&
+         packet(u, 4, 32, 34, 64, -1, 2, 0, -1, 1);
+}
 static int run(FILE *uart) {
   char line[256];
   while (fgets(line, sizeof(line), uart)) {
@@ -87,7 +166,7 @@ static int run(FILE *uart) {
       for (int j = 0; j < N; ++j)
         if (i != j && !exchange(uart, i + 1, 20 + i, 20 + j, 128, 1 << j))
           return 0;
-    return 1;
+    return vlans(uart);
   }
   return 0;
 }
@@ -95,7 +174,7 @@ static int run(FILE *uart) {
 int main(int argc, char **argv) {
   setbuf(stdout, NULL);
   int uart[2];
-  if (argc != 2 || pipe(uart))
+  if (argc != 2 || socketpair(AF_UNIX, SOCK_STREAM, 0, uart))
     return 2;
   for (int i = 0; i < N; i++)
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, peers[i]))
@@ -106,6 +185,7 @@ int main(int argc, char **argv) {
   if (!pid) {
     close(uart[0]);
     dup2(uart[1], STDOUT_FILENO);
+    dup2(uart[1], STDIN_FILENO);
     close(uart[1]);
     char *args[48] = {"qemu-system-aarch64",
                       "-machine",

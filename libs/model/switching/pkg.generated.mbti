@@ -6,10 +6,26 @@ package "openlepus/model/switching"
 // Errors
 
 // Types and methods
+pub(all) enum Mode {
+  Access(Int32)
+  Trunk(Int32, FixedArray[Int32])
+}
+
+pub struct Plan {
+  mask : Int32
+  tagged : Int32
+  // private fields
+}
+pub fn Plan::render(Self, Int32, FixedArray[Byte], FixedArray[Byte]) -> Int32
+
 type Switch
+pub fn Switch::configure(Self, Int32, Mode, enabled~ : Bool, isolated~ : Bool) -> Bool
 pub fn Switch::counts(Self, Int32) -> (Int64, Int64)
 pub fn Switch::forward(Self, Int32, Int64, Int64, Int64) -> Int32
 pub fn Switch::new(expiry_ms~ : Int64) -> Self
+pub fn Switch::receive(Self, Int32, FixedArray[Byte], Int32, Int64) -> Plan
+pub fn Switch::set_enabled(Self, Int32, Bool) -> Bool
+pub fn Switch::traffic(Self, Int32) -> (Int64, Int64, Int64)
 
 // Type aliases
 
