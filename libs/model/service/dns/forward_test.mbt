@@ -275,4 +275,14 @@ test "exact DNS deadlines and the last representable attempt" {
   assert_true(f.receive(b, answer[:], last - 1L) is Ignore)
   assert_true(f.current(b))
   assert_true(f.receive(b, answer[:], last) is Reply(_))
+  // At MAX there is no headroom for another attempt. Reception ignores
+  // the packet and only an explicit timeout retires this flight.
+  f.replace(Some("192.0.2.53"))
+  let c = sending(f.begin(q, false, 0xcafe, last))
+  let end = c.deadline_ms
+  assert_eq(end, 0x7fffffffffffffffL)
+  assert_true(f.receive(c, answer[:], end) is Ignore)
+  assert_true(f.current(c))
+  assert_eq(replied(f.timeout(c, end)), q.error(2))
+  assert_false(f.current(c))
 }
