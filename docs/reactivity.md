@@ -105,6 +105,8 @@ Rescue has no Linux services. Its [HTTP loop](../apps/rescue/server/main.mbt) ac
 
 The virtual board reserves four HTTP request slots and two separate observers. Each request owns a bounded parser. Serving one chunk at a time lets a browser join while an upload is in progress. Only the accepted upload owns the installer. The transport retains a single latest frame of at most 96 bytes including the event envelope, copies it into lwIP for each ready reader and coalesces changes while a prior frame awaits acknowledgement. A repeated observation every five seconds supplies liveness. A stalled reader is released after fifteen seconds. Clients retry with a new snapshot. An observed restart ends the pre-boot subscription.
 
+The browser waits at most three seconds for a new connection's first event, then closes it and retries after one second. After an event arrives, the existing fifteen-second heartbeat window applies. Reconnection keeps operations disabled until a fresh observation arrives and never resubmits a disk check or write.
+
 When both observer slots are occupied, another page can still load. Its subscription receives HTTP 503. The page disables changes, waits a second and retries. Once admitted, the new observer receives the latest snapshot, including the result of a check that completed during the wait. A failed upload module fetch leaves the static form disabled until a subsequent observation can load the client.
 
 The stream describes current state. Fast stages can be skipped by slow readers. The original upload's response carries its own result. Both the initiating page and a second page can observe device progress independently.

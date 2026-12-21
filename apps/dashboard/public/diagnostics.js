@@ -6,6 +6,8 @@ let locked = true;
 let allowTransfer;
 let loading;
 const retryMs = 1000;
+// A new connection must deliver its first event within the page-load budget.
+const firstEventMs = 3000;
 // Firmware repeats its current observation every five seconds.
 const watchdogMs = 3 * 5000;
 
@@ -76,13 +78,13 @@ const diagnostics = {
         return;
       }
       source.onerror = reconnect;
-      const arm = () => {
+      const arm = milliseconds => {
         clearTimeout(watchdog);
-        watchdog = setTimeout(reconnect, watchdogMs);
+        watchdog = setTimeout(reconnect, milliseconds);
       };
-      arm();
+      arm(firstEventMs);
       source.onmessage = event => {
-        arm();
+        arm(watchdogMs);
         receive(event.data);
         // A dropped module fetch leaves the static controls disabled. Let
         // the next observation retry the load, without repeating an action.

@@ -349,6 +349,8 @@ Install Node.js, npm and the stable Chrome channel, then run the commands below 
 npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
 build_dir=$(moon run tools/build.mbtx -- root)
 moon run apps/manager/build_pages --target-dir "$build_dir"
+moon build apps/dashboard/diagnostics --target wasm-gc --release --target-dir "$build_dir"
+node --test tests/e2e/rescue-subscription.test.mjs
 node --test tests/e2e/tools.test.mjs
 node --test tests/e2e/dashboard.test.mjs
 node --test tests/e2e/interface.test.mjs
