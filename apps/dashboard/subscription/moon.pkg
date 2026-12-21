@@ -1,4 +1,5 @@
 import {
   "moonbitstack/moonhttp/sse",
   "openlepus/model",
+  "openlepus/model/service",
 }

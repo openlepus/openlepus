@@ -213,6 +213,13 @@ test "only the current controller can authorize a change or an unexpired trial" 
       (WriteFailed, WriteFailed),
     ] {
     let failed = { ..trials, storage: Some({ wired, wireless, }), }
+    for controller in [None, Some(@model.ControllerState::Stale)] {
+      let read_only = actions({ ..failed, controller, }, 41UL)
+      assert_false(read_only.wired.allows(Confirm))
+      assert_false(read_only.wireless.allows(Confirm))
+      assert_eq(read_only.wired, Unverified(remaining=9UL))
+      assert_eq(read_only.wireless, Unverified(remaining=4UL))
+    }
     let retry = actions(failed, 41UL)
     assert_eq(retry.wired.allows(Confirm), wireless == Ready)
     assert_eq(retry.wireless.allows(Confirm), wired == Ready)

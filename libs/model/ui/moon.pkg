@@ -1,5 +1,6 @@
 import {
   "openlepus/model",
   "openlepus/model/rescue",
+  "openlepus/model/service",
   "moonbitlang/core/string",
 }
