@@ -235,3 +235,26 @@ async test "reservations affect only the current pool after restoring prior comm
   assert_eq(ordinary.conflicts, sample.conflicts)
   assert_eq(ordinary.holds, sample.holds)
 }
+
+///|
+async test "an unavailable report after sync leaves the promise on disk" {
+  let root = @fs.tmpdir(prefix="grant-report")
+  defer @fs.remove(root, recursive=true)
+  let disk = test_volume(root)
+  let pool = test_pool()
+  let engine = restart(disk, pool, 10UL)
+  let empty = engine.snapshot().unwrap()
+  ignore(engine.receive(10UL, discover()))
+  let ack = engine.prepare(11UL, select(pool)).unwrap()
+  let bound = engine.snapshot().unwrap()
+  // No directory for either the report or the failure marker.
+  let allowed = disk.checkpoint(root + "/absent", empty, bound, 11UL) catch {
+    _ => false
+  }
+  assert_false(allowed)
+  engine.stop()
+  let replacement = restart(disk, pool, 12UL)
+  defer replacement.stop()
+  assert_true(ack.at(12UL) is None)
+  assert_eq(replacement.snapshot().unwrap().leases, bound.leases)
+}

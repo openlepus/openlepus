@@ -32,12 +32,12 @@ fn put_row(
   expires_at : UInt64,
   now : UInt64,
 ) -> Unit raise {
-  guard expires_at >= now && expires_at - now <= max_seconds(tag) else {
+  guard @rules.storable(now, expires_at, max_seconds(tag)) else {
     fail("invalid DHCP lifetime")
   }
   buf.write_byte(tag)
   buf.write_uint_be(address)
-  buf.write_uint16_be((expires_at - now).to_uint16())
+  buf.write_uint16_be(@rules.archive_seconds(now, expires_at).to_uint16())
 }
 
 ///|
@@ -124,8 +124,11 @@ fn Authority::decode_archive(
   now : UInt64,
 ) -> (@dhcp.Store, Bool) raise {
   guard bytes.length() >= EMPTY_ARCHIVE &&
-    bytes.length() <= self.max_archive() &&
-    bytes[:8].equal_to_bytes(self.magic) else {
+    @rules.archive_matches(
+      bytes[:8].equal_to_bytes(self.magic),
+      bytes.length(),
+      self.max_archive(),
+    ) else {
     fail("unknown DHCP archive")
   }
   let end = bytes.length() - 4
@@ -139,14 +142,12 @@ fn Authority::decode_archive(
   guard rows <= self.capacity &&
     valid_boot(data[8:24]) &&
     valid_boot(boot) &&
-    saved_at <= 0xffffffff00000000UL &&
-    (!same_boot || saved_at <= now) else {
+    @rules.restore_base(same_boot, saved_at, now) is Some(base) else {
     fail("invalid DHCP checkpoint")
   }
   // No trusted RTC. Retain all time left at the previous checkpoint,
   // less only the time already observed in the new boot. Reopening the
   // worker during this boot never grants a fresh lifetime.
-  let base = if same_boot { saved_at } else { 0UL }
   let mut refresh = !same_boot
   let leases : Array[@dhcp.Lease] = []
   let conflicts : Array[@dhcp.AddressHold] = []
@@ -158,7 +159,7 @@ fn Authority::decode_archive(
     let address = number(data[i + 1:i + 5]).to_uint()
     let remaining = number(data[i + 5:i + 7])
     guard remaining <= max_seconds(tag) else { fail("invalid DHCP lifetime") }
-    let expires_at = base + remaining
+    let expires_at = @rules.restored_deadline(base, remaining)
     if expires_at < now {
       refresh = true
     }

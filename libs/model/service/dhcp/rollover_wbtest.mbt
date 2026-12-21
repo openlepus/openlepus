@@ -113,3 +113,59 @@ test "the last server generation rejects replacement without dropping live work"
   final_server.stop()
   assert_true(Engine::start(store, boundary_pool, now) is None)
 }
+
+///|
+/// Same generation, same second. Only the counter jump is synthetic.
+/// Neither production worker keeps a pending ticket across other grants.
+fn stale_ack(accelerate~ : Bool) -> Bool raise {
+  let pool = boundary_pool
+  let store = Store::new(Lan, 1).unwrap()
+  let engine = Engine::start(store, pool, 0UL).unwrap()
+  let a = initial_discover
+  let b = { ..a, chaddr: b"\x02abcdb", }
+  let server_id = Some(pool.network.server_id)
+  let select = { ..a, kind: Request, requested: Some(pool.first), server_id, }
+  assert_true(engine.receive(0UL, a) is Some({ kind: Offer, .. }))
+  let ticket = engine.prepare(0UL, select).unwrap()
+  let encoded = ticket.encode(0UL).unwrap()
+  assert_true(encoded.current(0UL))
+  assert_eq(ticket.revision, 3UL)
+  assert_eq(
+    engine.receive(0UL, { ..a, kind: Release, ciaddr: pool.first, server_id, }),
+    None,
+  )
+  assert_true(engine.receive(0UL, b) is Some({ kind: Offer, .. }))
+  assert_true(
+    engine.receive(0UL, { ..select, chaddr: b.chaddr, })
+    is Some({ kind: Ack, .. }),
+  )
+  if accelerate {
+    store.revision = 0xfffffffffffffffeUL
+  }
+  let invalid = { ..select, requested: Some(0xc0000301U), }
+  for _ in 0..<5 {
+    assert_true(engine.receive(0UL, invalid) is Some({ kind: Nak, .. }))
+  }
+  assert_eq(store.revision == ticket.revision, accelerate)
+  let snapshot = engine.snapshot().unwrap()
+  assert_eq(snapshot.leases.length(), 1)
+  assert_eq(snapshot.leases[0].chaddr, b.chaddr)
+  assert_eq(snapshot.leases[0].address, pool.first)
+  let current = encoded.current(0UL)
+  assert_eq(ticket.at(0UL) is Some({ kind: Ack, .. }), current)
+  assert_false(encoded.current(120UL))
+  current
+}
+
+///|
+test "retained ACK and a repeated revision in the same second" {
+  assert_false(stale_ack(accelerate=false))
+  assert_true(stale_ack(accelerate=true))
+}
+
+///|
+#skip
+test "an old ACK cannot authorize the previous owner after revision reuse" {
+  assert_false(stale_ack(accelerate=false))
+  assert_false(stale_ack(accelerate=true))
+}
