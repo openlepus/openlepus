@@ -9,6 +9,30 @@ pub(all) enum Poll {
 }
 
 ///|
+/// The pump retires an expired peer even if work became ready on this turn.
+/// Each protocol owns its clocks, readiness signals and cleanup.
+fn poll_turn(
+  expired : Bool,
+  ready : Bool,
+) -> Poll where {
+  proof_ensure: action => {
+    match action {
+      Expired => expired
+      Ready => !expired && ready
+      Wait => !expired && !ready
+    }
+  },
+} {
+  if expired {
+    Expired
+  } else if ready {
+    Ready
+  } else {
+    Wait
+  }
+}
+
+///|
 /// Both elapsed times use wrapping millisecond differences. A slow sender
 /// cannot extend the absolute limit by dribbling in another header byte.
 pub fn request_poll(
@@ -31,13 +55,7 @@ pub fn request_poll(
   },
 } {
   let limit = if upload { 120000U } else { 8000U }
-  if age_ms >= limit {
-    Expired
-  } else if ready || idle_ms >= 3500U {
-    Ready
-  } else {
-    Wait
-  }
+  poll_turn(age_ms >= limit, ready || idle_ms >= 3500U)
 }
 
 ///|
@@ -56,13 +74,7 @@ pub fn event_poll(
   },
 } {
   let heartbeat = 5000U
-  if elapsed_ms >= 3U * heartbeat {
-    Expired
-  } else if pending || elapsed_ms >= heartbeat {
-    Ready
-  } else {
-    Wait
-  }
+  poll_turn(elapsed_ms >= 3U * heartbeat, pending || elapsed_ms >= heartbeat)
 }
 
 ///|
@@ -108,12 +120,7 @@ fn dns_decision(
     }
   },
 } {
-  if (has_partial && partial_ms >= 2000U) ||
-    ((pending || (!has_partial && !complete)) && idle_ms >= 3000U) {
-    Expired
-  } else if !pending && (complete || ended) {
-    Ready
-  } else {
-    Wait
-  }
+  let expired = (has_partial && partial_ms >= 2000U) ||
+    ((pending || (!has_partial && !complete)) && idle_ms >= 3000U)
+  poll_turn(expired, !pending && (complete || ended))
 }

@@ -21,6 +21,32 @@ test "deliver changes immediately and stop retrying after three heartbeats" {
 }
 
 ///|
+test "expiry wins over a simultaneous wakeup across clock wrap" {
+  // Each deadline falls at tick zero. Work is ready on both sides.
+  let header = 0U - 8000U
+  let upload = 0U - 120000U
+  let event = 0U - 15000U
+  let frame = 0U - 2000U
+  for now in [0xffffffffU, 0U, 1U] {
+    let expected : @rescue.Poll = if now == 0xffffffffU {
+      Ready
+    } else {
+      Expired
+    }
+    assert_eq(
+      @rescue.request_poll(now - header, 3500U, upload=false, ready=false),
+      expected,
+    )
+    assert_eq(
+      @rescue.request_poll(now - upload, 0U, upload=true, ready=true),
+      expected,
+    )
+    assert_eq(@rescue.event_poll(now - event, pending=true), expected)
+    assert_eq(poll(now - frame, 0U, partial=true, complete=true), expected)
+  }
+}
+
+///|
 fn poll(
   age : UInt32,
   idle : UInt32,
