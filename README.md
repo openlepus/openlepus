@@ -54,7 +54,7 @@ The [standalone wired and BPI-R3 images](docs/service-management.md#current-imag
 
 Packaging common code once reduces duplication in the image. Linux can also share the executable's read-only code pages across these processes, reducing duplicated memory use. Each role retains its own heap, stack and runtime state in a separate process.
 
-- **Control plane** — PID 1 supervises the Web manager and network controller separately. The controller applies network settings and starts the HTTPS worker on the wired LAN. The worker authenticates requests and forwards them to the manager on loopback.
+- **Control plane** — PID 1 supervises the Web manager and network controller separately. The controller applies network settings and starts the HTTPS worker on the wired LAN. After authentication, the worker sends a typed request to the manager over a Unix domain socket.
 - **Network services** — The DHCPv4 server restores saved leases after a restart. The DNS forwarder resolves names from those leases even when the upstream is unavailable. The network controller runs the OpenLepus WAN DHCP client in-process.
 
 These device images start the OpenLepus DHCPv4 server and DNS forwarder on first boot with no dnsmasq fallback. The [experimental NTP worker](docs/time.md#first-implementation-linux-only) probes WAN DHCP time sources without adjusting the clock or serving LAN clients. The [comparison lab](docs/service-providers.md) retains dnsmasq as a reference.

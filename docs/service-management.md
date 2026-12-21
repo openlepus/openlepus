@@ -78,7 +78,7 @@ Plan D tests direct supervision by a separate `/init` (PID 1). Five foreground p
 | Role | Prerequisites | Identity and limits |
 | --- | --- | --- |
 | Network controller | PID 1, loopback, explicit WAN and LAN assignment | Root for link and policy changes. One controller session, one writer of intent. |
-| Manager | PID 1 and loopback | Root for existing private request and storage paths. One manager. Its listener can start before routing. |
+| Manager | PID 1 and a root-controlled `/run` for the Unix socket | Root for existing private request and storage paths. One manager. Its listener can start before routing. |
 | HTTPS worker | Network controller, active LAN address and device credentials | UID and GID 65534 after bind. One LAN listener sharing the manager executable. |
 | DHCP fixture | Wired readiness and current LAN enablement | UID and GID 65532. One instance on the LAN, one progress counter. |
 | DNS fixture | Wired readiness and current LAN enablement | UID and GID 65533. Independent instance and progress counter. |
