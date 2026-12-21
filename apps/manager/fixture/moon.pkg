@@ -3,4 +3,6 @@ import {
   "openlepus/manager/internal/dashboard",
 }
 
+supported_targets = "llvm"
+
 pkgtype(kind: "executable")

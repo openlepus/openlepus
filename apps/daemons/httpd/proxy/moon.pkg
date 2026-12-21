@@ -3,12 +3,13 @@ import {
   "openlepus/daemons/httpd/protocol",
   "openlepus/daemons/httpd/transport",
   "moonbitlang/core/async",
-  "moonbitlang/core/async/socket",
+  "openlepus/daemons/httpd/channel",
   "moonbitlang/core/async/stdio",
 }
 
 import {
   "moonbitstack/moonhttp/http1",
+  "moonbitlang/core/async/socket",
 } for "wbtest"
 
 supported_targets = "llvm"

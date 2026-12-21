@@ -1,5 +1,5 @@
 ///|
-fn policy(raw : Bytes) -> Result[@http1.Request, Int32] {
+fn policy(raw : Bytes) -> Result[(Call, String?), Int32] {
   let (request, _) = @http1.request(raw) catch {
     err => return Err(err.status())
   }
@@ -14,16 +14,21 @@ test "only authenticated dashboard headers and trusted address metadata reach th
     b"X-Admin-Host: other\r\nX-Admin-Address: other\r\nProxy-Authorization: other\r\n" +
     b"Accept-Language: en\r\nCookie: lang=en\r\nConnection: keep-alive\r\n\r\n"
   let (parsed, _) = @http1.request(wire)
-  let request = admit(parsed, "10.42.0.1", value => @auth.verify(users, value)).unwrap()
-  assert_eq(request.field("host"), Some(b"127.0.0.1:8787"))
-  assert_eq(request.field("x-admin-address"), Some(b"10.42.0.1"))
-  assert_eq(request.field("x-admin-host"), Some(b"localhost:9443"))
-  assert_eq(request.field("cookie"), Some(b"lang=en"))
-  assert_eq(request.field("accept-language"), Some(b"en"))
-  assert_eq(request.field("connection"), Some(b"close"))
-  assert_eq(request.field("authorization"), None)
-  assert_eq(request.field("proxy-authorization"), None)
-  assert_eq(request.fields.length(), 6)
+  let (request, key) = admit(parsed, "10.42.0.1", value => {
+    @auth.verify(users, value)
+  }).unwrap()
+  assert_eq(request, {
+    kind: Read,
+    target: "/",
+    host: "localhost:9443",
+    address: "10.42.0.1",
+    origin: "",
+    mime: "",
+    length: 0,
+    english: true,
+  })
+  assert_eq(key, None)
+  assert_eq(Call::decode(request.encode()), request)
 }
 
 ///|

@@ -23,7 +23,7 @@ for (let i = 1; i <= boots; i++) {
     const router = boot(t, dir, "router", [["wan","11:01"],["lan","12:01"]], port, {
       wired, profile, startup:readOnly,
     });
-    await router.expect([/^routing ready wan=eth1 lan=eth0$/, /^OpenLepus OS  http:\/\/127\.0\.0\.1:8787\/$/]);
+    await router.expect([/^routing ready wan=eth1 lan=eth0$/, /^OpenLepus OS  manager ready$/]);
     await admin(t, port, {identity:"wired", router, firstOnly:true});
     failed = false;
   });

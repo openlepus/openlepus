@@ -1,5 +1,22 @@
 ///|
-async test "forward fragments before upload completion and stop at the end of a chunked response" {
+async fn fixture(listener : @socket.TcpServer) -> (Peer, () -> Unit) {
+  let socket = @socket.Tcp::connect(listener.local_addr())
+  (
+    { read: () => socket.read(), write: data => socket.write(data), },
+    () => socket.close(),
+  )
+}
+
+///|
+async fn call(manager : @socket.Tcp) -> @protocol.Call {
+  let head = manager.read_exactly(@protocol.PREFIX)
+  @protocol.Call::decode(
+    head + manager.read_exactly(@protocol.packet_size(head)),
+  )
+}
+
+///|
+async test "forward fragments before upload completion and stop at the declared response length" {
   @async.with_timeout(3000, () => {
     let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
     defer listener.close()
@@ -7,10 +24,9 @@ async test "forward fragments before upload completion and stop at the end of a 
       let prefix = group.spawn(() => {
         let manager = listener.accept()
         errdefer manager.close()
-        guard manager.read_until(b"\r\n\r\n") is Some(request) else {
-          fail("missing request")
-        }
-        assert_true(request.has_prefix(b"POST /api/v1/update HTTP/1.1"))
+        let request = call(manager)
+        assert_eq(request.kind, Change)
+        assert_eq(request.target, "/api/v1/update")
         assert_eq(manager.read_exactly(3), b"abc")
         manager
       })
@@ -19,8 +35,7 @@ async test "forward fragments before upload completion and stop at the end of a 
         defer manager.close()
         assert_eq(manager.read_exactly(3), b"def")
         manager.write(
-          b"HTTP/1.1 202 Accepted\r\nTransfer-Encoding: chunked\r\n" +
-          b"X-OpenLepus-Operation: 17\r\nCache-Control: public\r\n\r\n3\r\nyes\r\n0\r\n\r\n",
+          @protocol.Answer::new(202, 3, operation="17").encode() + b"yes",
         )
         assert_eq(manager.read(), None)
       })
@@ -49,7 +64,7 @@ async test "forward fragments before upload completion and stop at the end of a 
         "10.42.0.1",
         value => value == "Basic fixture",
         trace=false,
-        () => @socket.Tcp::connect(listener.local_addr()),
+        () => fixture(listener),
       )
       let result = answer.to_bytes()
       let (reply, _) = @http1.response(result)
@@ -57,7 +72,7 @@ async test "forward fragments before upload completion and stop at the end of a 
       assert_eq(reply.field("x-openlepus-operation"), Some(b"17"))
       assert_eq(reply.field("cache-control"), Some(b"no-store"))
       assert_eq(reply.field("connection"), Some(b"close"))
-      assert_true(result.has_suffix(b"3\r\nyes\r\n0\r\n\r\n"))
+      assert_true(result.has_suffix(b"\r\n\r\n3\r\nyes\r\n0\r\n\r\n"))
     })
   })
 }
@@ -71,23 +86,21 @@ async test "a busy manager can reject a partial firmware upload before the brows
       group.spawn_bg(() => {
         let manager = listener.accept()
         defer manager.close()
-        guard manager.read_until(b"\r\n\r\n", include_delimiter=true)
-          is Some(head) else {
-          fail("missing upload")
-        }
-        let (request, _) = @http1.request(head)
-        assert_eq(request.field("origin"), Some(b"https://r"))
-        assert_eq(
-          request.field("content-type"),
-          Some(b"application/octet-stream"),
-        )
-        assert_eq(request.field("content-length"), Some(b"50331648"))
-        assert_eq(request.field("expect"), None)
+        let request = call(manager)
+        assert_eq(request.origin, "https://r")
+        assert_eq(request.mime, "application/octet-stream")
+        assert_eq(request.length, 50331648)
         assert_eq(manager.read_exactly(3), b"abc")
         manager.write(
-          b"HTTP/1.1 409 Conflict\r\nContent-Length: 4\r\nContent-Language: en\r\n" +
-          b"X-OpenLepus-Code: busy\r\nX-OpenLepus-Params: {}\r\n" +
-          b"X-OpenLepus-Operation: 18\r\n\r\nBusy",
+          @protocol.Answer::new(
+            409,
+            4,
+            lang="en",
+            code="busy",
+            params="{}",
+            operation="18",
+          ).encode() +
+          b"Busy",
         )
         assert_eq(manager.read(), None)
       })
@@ -120,7 +133,7 @@ async test "a busy manager can reject a partial firmware upload before the brows
         "10.42.0.1",
         value => value == "Basic fixture",
         trace=false,
-        () => @socket.Tcp::connect(listener.local_addr()),
+        () => fixture(listener),
       )
       let result = answer.to_bytes()
       let (reply, _) = @http1.response(result[@http1.continue_.length():])
@@ -129,7 +142,7 @@ async test "a busy manager can reject a partial firmware upload before the brows
       assert_eq(reply.field("x-openlepus-code"), Some(b"busy"))
       assert_eq(reply.field("x-openlepus-params"), Some(b"{}"))
       assert_eq(reply.field("x-openlepus-operation"), Some(b"18"))
-      assert_true(result.has_suffix(b"\r\n\r\nBusy"))
+      assert_true(result.has_suffix(b"\r\n\r\n4\r\nBusy\r\n0\r\n\r\n"))
     })
   })
 }
@@ -162,7 +175,7 @@ async test "interrupting a partial upload cancels the manager read without writi
       write: data => sent.write_bytesview(data),
     }
     try relay(client, manager, session, plan, trace=false) catch {
-      UploadAborted => assert_true(sent.to_bytes().has_suffix(b"\r\n\r\nabc"))
+      UploadAborted => assert_eq(sent.to_bytes(), plan.head + b"abc")
       err => raise err
     } noraise {
       _ => fail("lost client disconnect")
@@ -196,7 +209,7 @@ async test "a WebSocket upgrade preserves coalesced frames in both directions" {
   @async.with_timeout(3000, () => {
     let handshake = b"GET /api/v1/ws HTTP/1.1\r\nHost: r\r\nOrigin: https://r\r\n" +
       b"Authorization: Basic fixture\r\nConnection: keep-alive, Upgrade\r\nUpgrade: websocket\r\n" +
-      b"Sec-WebSocket-Key: fixture\r\nSec-WebSocket-Version: 13\r\n\r\n"
+      b"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
     let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
     defer listener.close()
     @async.with_task_group(group => {
@@ -217,18 +230,10 @@ async test "a WebSocket upgrade preserves coalesced frames in both directions" {
       group.spawn_bg(() => {
         let manager = listener.accept()
         defer manager.close()
-        guard manager.read_until(b"\r\n\r\n", include_delimiter=true)
-          is Some(head) else {
-          fail("missing handshake")
-        }
-        let (request, _) = @http1.request(head)
-        assert_eq(request.field("origin"), Some(b"https://r"))
-        assert_eq(request.field("upgrade"), Some(b"websocket"))
-        assert_eq(request.field("sec-websocket-key"), Some(b"fixture"))
-        manager.write(
-          b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n" +
-          b"Connection: Upgrade\r\nSec-WebSocket-Accept: accepted\r\n\r\nsecond",
-        )
+        let request = call(manager)
+        assert_eq(request.origin, "https://r")
+        assert_eq(request.kind, Watch)
+        manager.write(@protocol.Answer::new(101, 0).encode() + b"second")
         assert_eq(manager.read_exactly(5), b"first")
         manager.write(b"third")
       })
@@ -237,12 +242,15 @@ async test "a WebSocket upgrade preserves coalesced frames in both directions" {
         "10.42.0.1",
         value => value == "Basic fixture",
         trace=false,
-        () => @socket.Tcp::connect(listener.local_addr()),
+        () => fixture(listener),
       )
       let result = answer.to_bytes()
       let (reply, used) = @http1.response(result)
       assert_eq(reply.status, 101)
-      assert_eq(reply.field("sec-websocket-accept"), Some(b"accepted"))
+      assert_eq(
+        reply.field("sec-websocket-accept"),
+        Some(b"s3pPLMBiTxaQ9kYGzzhZRbK+xOo="),
+      )
       assert_eq(result[used:].to_owned(), b"secondthird")
     })
   })

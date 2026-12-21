@@ -8,12 +8,6 @@ fn local_origin(req : @http.RequestHeader, address : @socket.Addr) -> Bool {
   guard host == "127.0.0.1" + suffix || host == "localhost" + suffix else {
     return false
   }
-  if @router.is_router() {
-    guard req.headers.get("X-Admin-Host") is Some(external) else {
-      return false
-    }
-    return req.headers.get("Origin") == Some("https://" + external)
-  }
   match req.headers.get("Origin") {
     None => true
     Some(origin) => origin == "http://" + host

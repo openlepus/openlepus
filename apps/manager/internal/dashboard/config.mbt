@@ -7,38 +7,23 @@ fn locale(req : @http.RequestHeader) -> @ui.Locale {
 }
 
 ///|
-async fn reply(
-  req : @http.RequestHeader,
-  conn : @http.ServerConnection,
-  code : Int32,
+fn message(
+  lang : @ui.Locale,
+  status : Int32,
   key : @ui.Message,
   operation~ : String? = None,
-) -> Unit {
-  let lang = locale(req)
-  let headers : Map[@http.CaseInsensitiveString, String] = {
-    "Content-Type": "text/plain; charset=utf-8",
-    "Content-Language": lang.tag(),
-    "Cache-Control": "no-store",
-    "Vary": "Cookie, Accept-Language",
-    "X-OpenLepus-Code": key.code(),
-    "X-OpenLepus-Params": @json.ToJson::to_json(key.params()).stringify(),
-  }
-  if operation is Some(id) {
-    headers["X-OpenLepus-Operation"] = id
-  }
-  if code == 405 {
-    headers["Allow"] = "GET"
-  }
-  conn.send_response(
-    code,
-    if code == 202 {
-      "Accepted"
-    } else {
-      "Request rejected"
-    },
-    extra_headers=headers,
+) -> ResultBody {
+  let body = @utf8.encode(lang.text(key))
+  let head = @protocol.Answer::new(
+    status,
+    body.length(),
+    mime="text/plain; charset=utf-8",
+    lang=lang.tag(),
+    code=key.code(),
+    params=@json.ToJson::to_json(key.params()).stringify(),
+    operation=operation.unwrap_or(""),
   )
-  conn.text.write(lang.text(key))
+  { head, body, }
 }
 
 ///|
@@ -52,7 +37,7 @@ const MAX_WIRED_BYTES = 4096
 const REQUEST_TIMEOUT_MS = 4000
 
 ///|
-async fn read_body(conn : @http.ServerConnection, limit~ : Int32) -> Bytes? {
+async fn read_body(conn : &@io.BinaryReader, limit~ : Int32) -> Bytes? {
   @async.with_timeout(REQUEST_TIMEOUT_MS, () => {
     let buf = @buffer.Buffer()
     while conn.read() is Some(chunk) {
@@ -89,38 +74,37 @@ fn decode_change(
 
 ///|
 async fn configuration(
-  req : @http.RequestHeader,
-  conn : @http.ServerConnection,
-  address : @socket.Addr,
+  call : @protocol.Call,
+  lang : @ui.Locale,
+  conn : &@io.BinaryReader,
   kind : @model.NetworkKind,
   action : @model.TrialAction,
   changed : () -> Unit,
-) -> Unit {
-  guard local_origin(req, address) &&
-    req.headers.get("Content-Type") == Some("application/json") else {
-    return reply(req, conn, 403, SettingsOrigin)
+) -> ResultBody {
+  guard call.origin == "https://" + call.host && call.mime == "application/json" else {
+    return message(lang, 403, SettingsOrigin)
   }
   let limit = match (kind, action) {
     (Wired, Apply) => MAX_WIRED_BYTES
     _ => MAX_SETTINGS_BYTES
   }
   guard read_body(conn, limit~) is Some(data) else {
-    return reply(req, conn, 413, SettingsLarge)
+    return message(lang, 413, SettingsLarge)
   }
   let change = decode_change(@utf8.decode(data), kind, action) catch {
     _ =>
       return match (kind, action) {
-        (_, Confirm) => reply(req, conn, 409, TrialExpired)
-        (Wired, Apply) => reply(req, conn, 400, SettingsFormat)
-        (Wireless, Apply) => reply(req, conn, 400, WifiFormat)
+        (_, Confirm) => message(lang, 409, TrialExpired)
+        (Wired, Apply) => message(lang, 400, SettingsFormat)
+        (Wireless, Apply) => message(lang, 400, WifiFormat)
       }
   }
   let receipt = @operations.configure(
     change,
-    address=req.headers.get("X-Admin-Address"),
+    address=Some(call.address),
     changed~,
   )
-  send_receipt(req, conn, receipt)
+  receipt_body(lang, receipt)
 }
 
 ///|
@@ -139,11 +123,7 @@ fn response(decision : @operations.Decision) -> (Int32, @ui.Message) {
 }
 
 ///|
-async fn send_receipt(
-  req : @http.RequestHeader,
-  conn : @http.ServerConnection,
-  receipt : @operations.Receipt,
-) -> Unit {
+fn receipt_body(lang : @ui.Locale, receipt : @operations.Receipt) -> ResultBody {
   let (status, key) = response(receipt.decision)
-  reply(req, conn, status, key, operation=receipt.operation)
+  message(lang, status, key, operation=receipt.operation)
 }

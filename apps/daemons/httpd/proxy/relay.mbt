@@ -176,7 +176,7 @@ async fn exchange(
   address : String,
   verify : (String) -> Bool,
   trace~ : Bool,
-  connect : async () -> @socket.Tcp,
+  connect : async () -> (Peer, () -> Unit),
 ) -> Unit {
   let session = @protocol.Exchange::new()
   let head = @async.with_timeout_opt(@protocol.HEAD_MS, () => {
@@ -200,17 +200,13 @@ async fn exchange(
     Ok(plan) => plan
     Err(reply) => return (client.write)(reply)
   }
-  let socket = @async.with_timeout(@protocol.CONNECT_MS, connect) catch {
+  let (upstream, close) = @async.with_timeout(@protocol.CONNECT_MS, connect) catch {
     err if @async.is_being_cancelled() => raise err
     _ => return client.report(session, GatewayError)
   }
-  defer socket.close()
+  defer close()
   if plan.interim is Some(reply) {
     (client.write)(reply)
-  }
-  let upstream : Peer = {
-    read: () => socket.read(),
-    write: data => socket.write(data),
   }
   relay(client, upstream, session, plan, trace~)
 }

@@ -1,0 +1,25 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/daemons/httpd/channel"
+
+import {
+  "moonbitlang/core/async/raw_fd",
+}
+
+// Values
+pub fn check(@raw_fd.RawFdStream, String) -> Unit raise
+
+pub async fn connect() -> @raw_fd.RawFdStream
+
+pub fn publish(String) -> Int32 raise
+
+pub async fn serve(async (@raw_fd.RawFdStream) -> Unit) -> Unit
+
+pub fn unregister(Int32) -> Unit
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

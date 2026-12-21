@@ -116,7 +116,7 @@ export async function interrupt(t, router, plan, before, role) {
   if (role === "manager") {
     // Sample the replacement after its own listener is ready. PID 1's
     // launch notification still ends the independent forwarding window.
-    await router.expect(/^OpenLepus OS  http:\/\/127\.0\.0\.1:8787\/$/, 18000);
+    await router.expect(/^OpenLepus OS  manager ready$/, 18000);
   }
   const after = await snapshot(router, plan);
   sameRoles(before, after, [role]);

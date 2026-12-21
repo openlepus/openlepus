@@ -225,7 +225,7 @@ export function boot(t, dir, role, links, port, {rescuePort, failWriteSector, ra
     if (name === "wired-https") roles?.verify(t);
     t.diagnostic(`router ${phase} ${name} ${ms} ms`);
     if (startup && name === "dashboard") {
-      // A second attempt can hide a failed loopback bind behind a healthy
+      // A second attempt can hide a failed manager startup behind a healthy
       // first page. Count launches before any deliberate service restart.
       t.diagnostic(`router ${phase} manager starts ${managerStarts}`);
       assert.equal(managerStarts, 1, phase + " boot should reach the dashboard on the first manager start");
@@ -271,7 +271,7 @@ export function boot(t, dir, role, links, port, {rescuePort, failWriteSector, ra
     }
     if (line === "init: ready pid=1") mark("pid1");
     if (startup && /^init: started pid=\d+$/.test(line)) managerStarts++;
-    if (line.startsWith("OpenLepus OS  http://")) mark("http-listener");
+    if (line === "OpenLepus OS  manager ready" || line.startsWith("OpenLepus OS  http://")) mark("http-listener");
     if (line.startsWith("routing ready ")) mark("routing");
     if (line === "station DHCP ready") mark("station-dhcp");
     if (process.env.LAB_TRACE) console.log(role, line);

@@ -1,0 +1,12 @@
+import {
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/raw_fd",
+  "moonbitlang/core/async/types",
+}
+
+supported_targets = "llvm"
+
+options(
+  "native-stub": [ "unix.c" ],
+)

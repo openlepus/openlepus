@@ -1,4 +1,5 @@
 import {
+  "openlepus/daemons/httpd/channel",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/socket",
   "moonbitlang/core/async/stdio",

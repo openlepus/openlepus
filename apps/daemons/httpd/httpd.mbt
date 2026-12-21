@@ -22,6 +22,8 @@ pub async fn run() -> Unit {
   // The role lock covers publication. An interrupted launch must not leave
   // a partial PID that prevents a later controller from repairing the role.
   @runtime.publish_pid("/run/https.pid", suffix=".new", newline=true)
+  let record = @channel.publish(address)
+  defer @channel.unregister(record)
   drop_privileges()
   // The controller consumes stdout once and then closes its pipe.
   @stdio.stdout.write(b"https ready\n")

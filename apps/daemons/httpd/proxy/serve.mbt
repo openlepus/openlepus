@@ -15,6 +15,12 @@ pub async fn serve(
     address,
     authorization => @auth.verify(users, authorization),
     trace=stream.trace,
-    () => @socket.Tcp::connect(@socket.Addr::parse(@protocol.MANAGER)),
+    () => {
+      let socket = @channel.connect()
+      (
+        { read: () => socket.read(), write: data => socket.write(data), },
+        () => socket.close(),
+      )
+    },
   )
 }

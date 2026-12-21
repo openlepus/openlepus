@@ -150,7 +150,7 @@ async function boot(profile, dir) {
         const {value: line, done} = await serial.next();
         assert(!done, "guest closed waiting for " + kind);
         if (line.startsWith("routing ready ")) ready = true;
-        if (line.startsWith("OpenLepus OS  http://127.0.0.1:8787/")) listening = true;
+        if (line.startsWith("OpenLepus OS  manager ready")) listening = true;
         if (dashboard && ready && listening && !opening) {
           opening = dashboard.admin({after: fn => close = fn, diagnostic: console.log}, port, {
             services: dashboard.wiredServices, identity: "wired",

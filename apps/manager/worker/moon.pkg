@@ -3,3 +3,5 @@ import {
   "openlepus/services/metrics",
   "openlepus/services/linux/roles",
 }
+
+supported_targets = "llvm"

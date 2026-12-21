@@ -446,6 +446,20 @@ fn prepare_core(tc : Toolchain) -> async () -> Unit {
     }
     args.push(dst)
     @sh.context().command("cp", args).run() |> ignore
+    let raw = dst + "/async/raw_fd/moon.pkg"
+    // Match the host overlay in tools/prepare-llvm.sh.
+    let manifest = @fs.read_text(raw)
+    let declaration = "supported_targets = \"-all+native\""
+    guard manifest.contains(declaration) else {
+      fail("Unexpected raw_fd manifest")
+    }
+    @fs.write_text(
+      raw,
+      manifest.replace(
+        old=declaration,
+        new="supported_targets = \"-all+native+llvm\"",
+      ),
+    )
     let utils = dst + "/async/websocket/utils.mbt"
     let source = @fs.read_text(utils)
     let portable = @fs.read_text(

@@ -1,4 +1,9 @@
 import {
+  "openlepus/daemons/httpd/channel",
+  "openlepus/daemons/httpd/protocol",
+  "moonbitstack/moonhttp/ws",
+  "moonbitlang/core/async/raw_fd",
+  "moonbitlang/core/async/io",
   "openlepus/manager/internal/artifacts",
   "openlepus/manager/internal/operations",
   "openlepus/web/assets",
@@ -22,3 +27,5 @@ import {
   "moonbitlang/core/string",
   "moonbitlang/core/json",
 }
+
+supported_targets = "llvm"

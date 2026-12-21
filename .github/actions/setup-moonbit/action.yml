@@ -34,4 +34,8 @@ runs:
         echo "MOON_HOME=$MOON_HOME" >> "$GITHUB_ENV"
         moon version --all
         moon update
+        # The firmware and LepusFS builders use the unmodified SDK bundle.
         moon -C "$MOON_HOME/lib/core" bundle --target llvm,wasm-gc,wasm
+        export MOON_TOOLCHAIN_ROOT="$RUNNER_TEMP/openlepus-llvm"
+        bash "$GITHUB_WORKSPACE/tools/prepare-llvm.sh" "$MOON_TOOLCHAIN_ROOT"
+        echo "MOON_TOOLCHAIN_ROOT=$MOON_TOOLCHAIN_ROOT" >> "$GITHUB_ENV"

@@ -1,14 +1,11 @@
 ///|
-pub const MANAGER = "127.0.0.1:8787"
-
-///|
 /// Rebuild each request from the fields the manager consumes. Credentials,
 /// hop-by-hop fields and caller-supplied management metadata stop here.
 fn admit(
   request : @http1.Request,
   address : String,
   verify : (String) -> Bool,
-) -> Result[@http1.Request, Int32] {
+) -> Result[(Call, String?), Int32] {
   guard request.version == "HTTP/1.1" && request.target =~ re"^/[!-~]*$" else {
     return Err(400)
   }
@@ -48,7 +45,7 @@ fn admit(
     Chunked | Closed => return Err(400)
   }
   // A single canonical length must agree with the parser and be representable
-  // within the route limit before any bytes go to the loopback socket.
+  // within the route limit before any bytes go to the management socket.
   if headers.get("content-length") is Some(value) && value != length.to_string() {
     return Err(400)
   }
@@ -61,17 +58,8 @@ fn admit(
     expect.to_lower() != "100-continue" {
     return Err(417)
   }
-  let fields = [
-    @header.Header::of("x-admin-host", host),
-    @header.Header::of("x-admin-address", address),
-  ]
-  for name in ["content-type", "origin", "cookie", "accept-language"] {
-    if headers.get(name) is Some(value) {
-      fields.push(@header.Header::of(name, value))
-    }
-  }
   let ws = request.target == @model.WS_PATH && headers.contains("upgrade")
-  if ws {
+  let key = if ws {
     guard headers.get("connection") is Some(connection) &&
       headers.get("sec-websocket-key") is Some(key) &&
       @http.websocket_upgrade(
@@ -85,19 +73,33 @@ fn admit(
       ) else {
       return Err(400)
     }
-    fields.push(@header.Header::of("connection", "Upgrade"))
-    fields.push(@header.Header::of("upgrade", "websocket"))
-    fields.push(@header.Header::of("sec-websocket-key", key))
-    fields.push(@header.Header::of("sec-websocket-version", "13"))
+    Some(key)
+  } else {
+    None
   }
+  let lang = @ui.negotiate(
+    headers.get("accept-language").unwrap_or(""),
+    cookie=headers.get("cookie").unwrap_or(""),
+  )
   Ok(
-    @http1.Request::of(
-      request.verb,
-      request.target,
-      host=MANAGER,
-      fields~,
-      body=if request.verb == "POST" { Sized(length) } else { Empty },
-      keep_alive=ws,
+    (
+      {
+        kind: if ws {
+          Watch
+        } else if request.verb == "GET" {
+          Read
+        } else {
+          Change
+        },
+        target: request.target,
+        address,
+        host,
+        length,
+        origin: headers.get("origin").unwrap_or(""),
+        mime: headers.get("content-type").unwrap_or(""),
+        english: lang == En,
+      },
+      key,
     ),
   )
 }
@@ -129,30 +131,32 @@ fn refused(status : Int32, target~ : String = "") -> Bytes {
 }
 
 ///|
-fn protect(reply : @http1.Response) -> @http1.Response {
+fn external(answer : Answer, key : String?) -> @http1.Response raise {
   let fields = secure_fields()
-  for field in reply.fields {
-    match field.name {
-      b"content-type"
-      | b"content-language"
-      | b"vary"
-      | b"set-cookie"
-      | b"x-openlepus-code"
-      | b"x-openlepus-params"
-      | b"x-openlepus-operation"
-      | b"allow"
-      | b"sec-websocket-accept" => fields.push(field)
-      _ => ()
-    }
-  }
-  if reply.status == 101 {
+  if answer.status == 101 {
+    guard key is Some(k) else { fail("unsolicited upgrade") }
     fields.push(@header.Header::of("connection", "Upgrade"))
     fields.push(@header.Header::of("upgrade", "websocket"))
+    fields.push(@header.Header::of("sec-websocket-accept", @upgrade.accept(k)))
+    return @http1.Response::of(101, fields~, keep_alive=true)
   }
-  @http1.Response::of(
-    reply.status,
-    fields~,
-    body=reply.body,
-    keep_alive=reply.status == 101,
-  )
+  for
+    (name, value) in [
+      ("content-type", answer.mime),
+      ("content-language", answer.lang),
+      ("x-openlepus-code", answer.code),
+      ("x-openlepus-params", answer.params),
+      ("x-openlepus-operation", answer.operation),
+    ] {
+    if !value.is_empty() {
+      fields.push(@header.Header::of(name, value))
+    }
+  }
+  if !answer.lang.is_empty() {
+    fields.push(@header.Header::of("vary", "Cookie, Accept-Language"))
+  }
+  if answer.status == 405 {
+    fields.push(@header.Header::of("allow", "GET"))
+  }
+  @http1.Response::of(answer.status, fields~, body=Chunked, keep_alive=false)
 }
