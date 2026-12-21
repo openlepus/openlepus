@@ -271,15 +271,41 @@ Review changes to `pkg.generated.mbti` after checking both targets. The compiler
 
 ### Protocol proofs
 
-The required **dashboard** job installs Z3 when needed and runs the full model proof suite before runtime tests. A failed proof blocks the pull request.
-
-With Z3 on `PATH` (tested with 4.13.3), run all proof-enabled packages from the repository root. The pinned SDK needs module mode because the workspace defaults to Wasm for `moon prove`.
+The required **dashboard** job runs Z3 4.13.3 on every pull request. Pushes to
+`main` also run cvc5 1.3.1 in that job. Repeat either check from the repository
+root with the [pinned SDK](#moonbit-nightly), `curl`, `sha256sum` and `unzip`.
+Both archives target x86-64 Linux. The Z3 build targets glibc 2.35.
 
 ```sh
-(cd libs/model && MOON_WORK=off moon prove --deny-warn)
+moon run tools/prove.mbtx --target native --deny-warn -- z3
+moon run tools/prove.mbtx --target native --deny-warn -- cvc5
 ```
 
-Pass a package path after `prove` to check one package, for example `service` for trial deadlines or `service/dns/rules` for decoded frame lengths. The verifier models mathematical integers. Keep tests for machine arithmetic and byte operations, including wrapping clock differences.
+The [runner](../tools/prove.mbtx) verifies the archive digest before extraction.
+It runs `moon prove` in module mode with the SDK's bundled Why3 and checks the
+generated solver path, version and `MoonBit_Auto` strategy. Each invocation
+uses a fresh directory because Why3 can reuse an absolute solver path after
+`PATH` changes. The runner prints the configuration and removes the directory.
+
+Add each new proof package to `required` in the runner and update the inventory
+below. A missing, disabled, empty or unsuccessful package fails the check.
+The log reports source lines beginning with `proof_ensure:`, valid goals,
+timeouts and elapsed proof time. Multiple clauses can share one goal. Why3 can
+also split it differently from one run to the next. Review the properties
+themselves when coverage changes.
+
+If solvers disagree, compare the same revision and generated settings, then
+locate the failing package and source condition. A timeout leaves the claim
+open. Reproduce a suspected violation with a minimal input before reporting
+a defect. For a focused run with your own solver on `PATH`, pass a package
+path after `prove`, for example `service` for trial deadlines.
+
+```sh
+(cd libs/model && MOON_WORK=off moon prove service --deny-warn)
+```
+
+The verifier models mathematical integers. Keep tests for machine arithmetic
+and byte operations, including wrapping clock differences.
 
 ### Verification inventory
 
