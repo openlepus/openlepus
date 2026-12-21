@@ -255,8 +255,11 @@ fn Store::advance(self : Store, now : UInt64) -> Unit {
   }
   self.now = now
   self.retain((i, row) => {
-    let live = self.protects(row.state, now)
-    self.apply_sweep(i, @state.advance(row.state, now, live), silent=false)
+    // Read the state once. Most ticks leave the entire table untouched.
+    let state = row.state
+    let live = self.protects(state, now)
+    let step = @state.advance(state, now, live)
+    step is Keep || self.apply_sweep(i, step, silent=false)
   })
 }
 
