@@ -84,6 +84,19 @@ The [client driver](clients.mjs) takes a result name, boot order and client coun
 
 See `tests/service-bench/_build/clients/<name>/` for metadata, per-boot JSON and `summary.json`. The [workload](client.test.mjs) measures host elapsed time in microseconds for routine requests. The driver pools individual samples and emits percentiles only for a complete run with at least three boots per reported profile and 20 clients per boot. Check `measurementComplete` for missing boots and `checks` for delayed controls, the local deadline and occupied offers. A complete measurement can expose a failed check. A null check means the evidence is incomplete. Keep burst and recovery observations separate from routine latency.
 
+### DNS overload and recovery
+
+Run this comparison separately with the browser dependencies and the lab relay image available. Use B for the split reference, D for OpenLepus DNS and E for the OpenLepus pair.
+
+```sh
+node tests/service-bench/clients.mjs capacity-native E 2 overload
+node tests/service-bench/clients.mjs capacity-formal BDEDEBEBD 20 overload
+```
+
+The optional `overload` pass adds a wired dashboard via the isolated relay. Each boot holds one miss, then 32 and 40 distinct misses, followed by 20 more batches of 40. After each of two DNS replacements, it checks the 32-request boundary again. During each hold the client requests local TXT and a cached answer, the browser requests system status and the controller samples provider memory. The reports distinguish management responses received during the hold from responses meeting the two-second deadline.
+
+Expect all 32 boundary answers. For each batch of 40, expect 40 successes on B and 32 successes plus eight SERVFAIL replies on D and E. Check upstream traffic as well as client replies. After the sustained phase, the dashboard should show 168 capacity rejections and zero upstream failures for D and E. Verify the counters reset after each replacement. Inspect the per-boot captures for timing, PSS and repair traces. Missing batches leave the measurement incomplete. A complete run can still report a policy failure.
+
 ## Focused checks
 
 The [32-name DNS test](dns.test.mjs) preserves the earlier comparison with two leased clients and one query in flight. It samples LAN provider PSS after leasing and after each cold and warm pass. Keep the individual microsecond samples when alternating providers and pool by cache state.

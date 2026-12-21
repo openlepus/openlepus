@@ -1,29 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dnsCommand } from "../e2e/controller.mjs";
 import { client } from "../e2e/dhcp-client.mjs";
 import { firmware, servicesProfile } from "../e2e/router-lab.mjs";
-import { clientLab, questions as bank, checkAnswer } from "./client-lab.mjs";
+import { clientLab, questions as bank, checkAnswer, lanPss } from "./client-lab.mjs";
 
 // Preserve the original 32 names and cross-client cache order.
 const questions = bank.slice(0, 32);
-
-// The lab controller verifies the executable and role behind each PID
-// before reading smaps_rollup. A shared dnsmasq is counted only once.
-async function sample(router) {
-  const {lan:dns} = await dnsCommand(router, "dns-status");
-  router.send("dhcp-status");
-  await router.expect(/^init: dhcp-status$/);
-  const [, dhcp] = await router.expect(/^owner: pids lan-dhcp=(\d+) radio-dhcp=0$/);
-  const [, dnsKiB, dhcpKiB, at] = await router.expect(
-    /^owner: lan-pss-kib dns=(\d+) dhcp=(\d+|shared) at=(\d+)$/,
-  );
-  assert(+dns > 1 && +dhcp > 1 && +dnsKiB > 0);
-  const shared = servicesProfile === "combined";
-  assert.equal(dns === dhcp, shared);
-  assert(shared ? dhcpKiB === "shared" : +dhcpKiB > 0);
-  return {dns, dhcp, at:+at, dnsKiB:+dnsKiB, totalKiB:+dnsKiB + (shared ? 0 : +dhcpKiB)};
-}
 
 async function measure(t, timings, memory) {
   const {router, link, wan} = await clientLab(t, questions.length);
@@ -34,7 +16,7 @@ async function measure(t, timings, memory) {
   router.send("owner-status");
   await router.expect(/^owner: lan-dns=1 radio-dns=0 proxy=1 ap=0 station=0$/);
   await router.expect(/^owner: lan-dhcp=1 radio-dhcp=0$/);
-  const samples = [await sample(router)];
+  const samples = [await lanPss(router)];
   for (const phase of ["cold","warm"]) {
     for (const [i, question] of questions.entries()) {
       const peer = (i + (phase === "warm" ? 1 : 0)) % 2;
@@ -46,7 +28,7 @@ async function measure(t, timings, memory) {
       assert.equal(forwards[i], 1, phase + " query " + i);
       timings[phase].push(ms);
     }
-    samples.push(await sample(router));
+    samples.push(await lanPss(router));
   }
   assert.deepEqual(forwards, questions.map(() => 1));
   for (const row of samples) {

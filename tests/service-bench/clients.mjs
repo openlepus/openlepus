@@ -9,10 +9,12 @@ import { overlays, profiles, workerName } from "./profiles.mjs";
 import { clientChecks } from "./client-metrics.mjs";
 
 process.umask(0o077);
-const [label, order = "ABCDEBCDEACDEAB", samples = "20"] = process.argv.slice(2);
+const [label, order = "ABCDEBCDEACDEAB", samples = "20", mode] = process.argv.slice(2);
 const count = Number(samples);
 assert(label && /^[a-zA-Z0-9_-]+$/.test(label), "supply a fresh result name");
 assert(/^[ABCDE]{1,20}$/.test(order), "use one to twenty profiles A–E");
+assert(mode === undefined || (mode === "overload" && /^[BDE]+$/.test(order)),
+  "overload compares split, dns and native");
 assert(Number.isInteger(count) && count >= 2 && count <= 20);
 assert(!process.env.OPENLEPUS_EFI && !process.env.OPENLEPUS_DIRECT_EFI);
 const directory = "tests/service-bench/_build/clients";
@@ -34,6 +36,7 @@ const selected = [...order].map(letter => profiles[letter]);
 const workers = [...new Set(selected.flatMap(overlays))];
 const inputDigests = new Map([base, kernel, ...workers.map(w => w + ".cpio")]
   .map(path => [path, sha(read(path))]));
+if (mode) inputDigests.set("lab.cpio",sha(read("lab.cpio")));
 const archives = {};
 for (const worker of workers) {
   const cpio = read(worker + ".cpio");
@@ -44,7 +47,7 @@ for (const worker of workers) {
   archives[worker] = {elf:expected, cpio:artifact(cpio)};
 }
 save("metadata", {
-  order, count, cpus:1, cpu:"cortex-a57", ramMiB:256, machine:"virt,accel=tcg",
+  order, count, mode, cpus:1, cpu:"cortex-a57", ramMiB:256, machine:"virt,accel=tcg",
   root:base, kernel:artifact(read(kernel)), workers:archives,
   profiles:Object.fromEntries(selected.map(profile => [profile, overlays(profile)])),
 });
@@ -56,6 +59,7 @@ for (const [index, profile] of selected.entries()) {
     env:{
       ...process.env,
       OPENLEPUS_SERVICES:profile, OPENLEPUS_CLIENT_COUNT:String(count),
+      OPENLEPUS_CLIENT_LOAD:mode??"",
       OPENLEPUS_CLIENT_CAPTURE:label + "/" + id, OPENLEPUS_TEST_MODE:"full", LAB_TRACE:"",
     },
     encoding:"utf8",
@@ -84,7 +88,9 @@ for (const profile of new Set(selected)) {
   const boots = captures.filter(row => row.profile === profile);
   const rows = boots.flatMap(boot => boot.latencyUs);
   const metrics = {};
-  if (!failures.length && boots.length >= 3 && count >= 20) {
+  const expected = selected.filter(name => name === profile).length;
+  const evidence = clientChecks(boots,expected,mode);
+  if (!failures.length && evidence.measurementComplete && boots.length >= 3 && count >= 20) {
     for (const key of Object.keys(rows[0])) {
       const times = rows.map(row => row[key]).sort((a,b) => a-b);
       assert(times.every(n => Number.isSafeInteger(n) && n >= 0));
@@ -92,10 +98,9 @@ for (const profile of new Set(selected)) {
       metrics[key] = {n:times.length, p50_us:rank(.5), p95_us:rank(.95)};
     }
   }
-  const expected = selected.filter(name => name === profile).length;
-  const evidence = clientChecks(boots,expected);
   summary[profile] = {boots:boots.length, samples:rows.length, metrics, ...evidence};
   console.log(profile, "measurement complete", evidence.measurementComplete, "checks", evidence.checks);
 }
-save("summary", {failures, measurementComplete:failures.length === 0, profiles:summary});
-if (failures.length) process.exitCode = 1;
+const measurementComplete = Object.values(summary).every(row => row.measurementComplete);
+save("summary", {failures, measurementComplete, profiles:summary});
+if (!measurementComplete) process.exitCode = 1;
