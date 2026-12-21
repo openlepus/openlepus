@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {buildPath} from "./artifacts.mjs";
+import {checkSystemFiles, systemFiles} from "./system-libraries.mjs";
 import {gunzipSync} from "node:zlib";
 import {auditBusybox, readNewc} from "./image-busybox-audit.mjs";
 
@@ -42,7 +43,9 @@ export async function checkCommandArchive(archive, profile, program, legacy = fa
   const shared = profile === "production" ? "lepus" : "lepus-" + profile;
   const [lepus, init] = await Promise.all([shared, program].map(name =>
     readFile(buildPath("aarch64", name))));
-  checkCommandEntries(readNewc(archive), commands, lepus, init, legacy);
+  const entries = readNewc(archive);
+  checkCommandEntries(entries, commands, lepus, init, legacy);
+  checkSystemFiles(entries, await systemFiles(legacy), commands);
 }
 
 // Direct EFI sends the signed system through a separate streaming bundle.
