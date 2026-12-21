@@ -15,3 +15,13 @@ Build the device archive with `moon run tools/image.mbtx -- device --hardware --
 On the opt-in native profile, PID 1 starts `/bin/lsh` directly as a separate process. The process takes control of the UART and disables echo. Press Enter to display the login prompt; it validates the build-specific maintenance credential before opening a shell session. The image contains a root-only credential record; the private password is emitted separately with the image artifacts. Failed authentication is delayed, input is bounded, and an idle session ends after 15 minutes. Missing or invalid credential files fail closed. Public images retain log-only UART. Other device components can still depend on BusyBox until P2 is complete.
 
 PID 1 publishes a root-readable file containing only the router role, service profile, LAN and WAN names and the boot-session identifier. The native shell imports that bounded context after authentication. This file contains no authentication material and does not grant privileges. Diagnostic commands remain read-only. Exit ends the session and PID 1 restarts the maintenance process, requiring authentication again.
+
+## Qualify the full idle window
+
+After preparing the private native-shell card and the pinned BPI-R3 emulator, run the long idle check separately from the ordinary UART suite:
+
+```sh
+node --test tests/e2e/bpi-r3-native-idle.test.mjs
+```
+
+The test keeps the actual 15-minute image deadline and leaves the UART untouched while checking authenticated Web access once per minute. It rejects an early timeout or login-process replacement, waits for the idle message, then checks failed and successful authentication in the new session. Neither the host clock nor the guest deadline is changed. Allow up to 18 minutes including startup and failure margins. This is disposable QEMU media evidence; physical UART acceptance remains separate.
