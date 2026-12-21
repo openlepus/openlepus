@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { buildPath } from "./artifacts.mjs";
@@ -27,6 +27,8 @@ test("requested LAN restarts preserve independent DNS and DHCP clients", {timeou
   // built multi-call ELF only to this test archive to exercise the real CLI.
   await mkdir(dir + "/sbin");
   await copyFile(buildPath("aarch64/lepus-maintenance"), dir + "/sbin/service");
+  // The unprivileged probe must reach the CLI even with a private build umask.
+  await chmod(dir + "/sbin/service", 0o755);
   const overlay = execFileSync("cpio", ["-o", "-H", "newc", "--owner=0:0", "--quiet"],
     {cwd:dir, input:"init.real\ninit\nsbin/service\n", maxBuffer:16*1024*1024});
   const testInitrd = dir + "/observed.cpio";
