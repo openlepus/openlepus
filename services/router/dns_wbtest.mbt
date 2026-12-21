@@ -1,4 +1,12 @@
 ///|
+async test "DNS worker time falls between the controller uptime samples" {
+  let before = @metrics.uptime_seconds()
+  let sampled_at = dns_boot_seconds()
+  let after = @metrics.uptime_seconds()
+  assert_true(before <= sampled_at && sampled_at <= after)
+}
+
+///|
 test "DNS needs the active worker, a matching reload and two fresh reports" {
   let owner : Owner = { pid: 42, started: 7UL, }
   let reused = { ..owner, started: 9UL, }
