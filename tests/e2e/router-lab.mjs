@@ -87,6 +87,7 @@ export function boot(t, dir, role, links, port, {rescuePort, failWriteSector, ra
     assert(!wired.layout && profile === "combined" && process.env.OPENLEPUS_SERVICES === undefined,
       "the embedded device must boot with its own service layout");
   }
+  if (wired?.testInitrd) assert(wired.embedded && !wired.layout && !firmware);
   if (wired?.layout?.startsWith("providers")) {
     assert.equal(wired.layout, providers[profile]?.archive);
   } else if (wired?.layout) {
@@ -106,8 +107,8 @@ export function boot(t, dir, role, links, port, {rescuePort, failWriteSector, ra
     if (directEfi) args.push("-kernel", directEfi);
   }
   else if (wired) args.push("-kernel", buildPath("kernel/out/arch/arm64/boot/Image"),
-    "-initrd", wired.layout ? buildPath("layouts", wired.layout, "boot.cpio") :
-      buildPath(wired.embedded ? "device" : "wired", "boot.cpio"),
+    "-initrd", wired.testInitrd || (wired.layout ? buildPath("layouts", wired.layout, "boot.cpio") :
+      buildPath(wired.embedded ? "device" : "wired", "boot.cpio")),
     "-append", "console=ttyAMA0 earlycon=pl011,0x09000000 rdinit=" + (wired.layout ? "/observer" : "/init") +
       " OPENLEPUS_ROLE=router mac80211_hwsim.radios=0" +
       " OPENLEPUS_WAN=" + wired.wan + " OPENLEPUS_LAN=" + wired.lan);

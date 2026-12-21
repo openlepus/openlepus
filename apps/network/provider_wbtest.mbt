@@ -175,6 +175,149 @@ async test "lease reload is scoped to the current epoch and exact child" {
 }
 
 ///|
+async test "scoped DNS replacement joins its owned child before launching" {
+  @async.with_timeout(3000, () => {
+    @async.with_task_group(group => {
+      let services = Listeners::new(Lan, option=Some("native"))
+      services.attach(group)
+      services.dns.start()
+      services.dhcp.start()
+      let peer = services.dhcp.snapshot()
+      let old = test_channel(group, services)
+      services.channel = Some(old)
+      let instance = @service.capture(services.dns)
+      services.start(
+        repair=false,
+        replace=Some(instance),
+        retire_existing=Some(role => services.retire(role)),
+        launch=role => {
+          assert_eq(role, Dns)
+          assert_true(old.process.try_wait() is Some(_))
+          assert_false(services.current(old))
+          services.channel = Some(test_channel(group, services))
+        },
+        retire=role => services.retire(role),
+      )
+      assert_eq(services.dhcp.snapshot(), peer)
+      assert_true(services.channel is Some(_))
+      assert_false(@service.observe(services.dns, instance, Some(Ready)))
+      services.retire(Dns)
+    })
+  })
+}
+
+///|
+async test "DNS replacement retry joins a failed child before relaunch" {
+  @async.with_timeout(3000, () => {
+    @async.with_task_group(group => {
+      let services = Listeners::new(Lan, option=Some("native"))
+      services.attach(group)
+      services.dns.start()
+      services.dhcp.start()
+      let peer = services.dhcp.snapshot()
+      let old = test_channel(group, services)
+      services.channel = Some(old)
+      let instance = @service.capture(services.dns)
+      let mut failed_child : DnsChannel? = None
+      let failed = try {
+        services.start(
+          repair=false,
+          replace=Some(instance),
+          retire_existing=Some(role => services.retire(role)),
+          launch=_ => {
+            let child = test_channel(group, services)
+            failed_child = Some(child)
+            services.channel = Some(child)
+            fail("failed after child start")
+          },
+          retire=role => services.retire(role),
+        )
+        false
+      } catch {
+        err if @async.is_being_cancelled() => raise err
+        _ => true
+      }
+      assert_true(failed)
+      assert_true(old.process.try_wait() is Some(_))
+      guard failed_child is Some(child) else { fail("missing failed child") }
+      assert_true(child.process.try_wait() is Some(_))
+      assert_true(services.channel is None)
+      services.start(
+        repair=false,
+        retry=Some(instance),
+        retire_existing=Some(_ => fail("retired child was consulted")),
+        launch=_ => {
+          assert_true(child.process.try_wait() is Some(_))
+          services.channel = Some(test_channel(group, services))
+        },
+        retire=role => services.retire(role),
+      )
+      assert_eq(services.dhcp.snapshot(), peer)
+      assert_true(services.channel is Some(_))
+      services.retire(Dns)
+    })
+  })
+}
+
+///|
+async test "DNS replacement cannot retry while cleanup leaves a live child" {
+  @async.with_timeout(3000, () => {
+    @async.with_task_group(group => {
+      let services = Listeners::new(Lan, option=Some("native"))
+      services.attach(group)
+      services.dns.start()
+      services.dhcp.start()
+      let peer = services.dhcp.snapshot()
+      let old = test_channel(group, services)
+      services.channel = Some(old)
+      let instance = @service.capture(services.dns)
+      let mut failed_child : DnsChannel? = None
+      let failed = try {
+        services.start(
+          repair=false,
+          replace=Some(instance),
+          retire_existing=Some(role => services.retire(role)),
+          launch=_ => {
+            let child = test_channel(group, services)
+            failed_child = Some(child)
+            services.channel = Some(child)
+            fail("failed after child start")
+          },
+          retire=_ => fail("cleanup unconfirmed"),
+        )
+        false
+      } catch {
+        err if @async.is_being_cancelled() => raise err
+        _ => true
+      }
+      assert_true(failed)
+      guard failed_child is Some(child) else { fail("missing failed child") }
+      assert_true(child.process.try_wait() is None)
+      let mut launched = false
+      let rejected = try {
+        services.start(
+          repair=false,
+          retry=Some(instance),
+          retire_existing=Some(role => services.retire(role)),
+          launch=_ => launched = true,
+          retire=role => services.retire(role),
+        )
+        false
+      } catch {
+        err if @async.is_being_cancelled() => raise err
+        _ => true
+      }
+      assert_true(rejected)
+      assert_false(launched)
+      assert_true(child.process.try_wait() is None)
+      assert_eq(services.dhcp.snapshot(), peer)
+      services.retire(Dns)
+      assert_true(child.process.try_wait() is Some(_))
+    })
+  })
+}
+
+///|
 async test "an unmatched or missing acknowledgement retires only the DNS child" {
   @async.with_timeout(4000, () => {
     @async.with_task_group(group => {

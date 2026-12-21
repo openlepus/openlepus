@@ -1,16 +1,123 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
+import {once} from "node:events";
 import {copyFile, mkdtemp, open, readFile, rm, stat} from "node:fs/promises";
 import {setTimeout as delay} from "node:timers/promises";
+import {request} from "node:https";
 import test from "node:test";
 import {slotTrace, traceSteps} from "./trace-steps.mjs";
 import {region} from "./firmware-disk.mjs";
 import {buildPath} from "./artifacts.mjs";
 import {checkInstalledCommands} from "./command-archive.mjs";
 import {boot, connectLab, direct, firmware, firmwareName, images, slotHandoff} from "./router-lab.mjs";
+import {setupCard} from "./setup-card.mjs";
 
 assert(firmware, "Select OPENLEPUS_EFI and optionally OPENLEPUS_DIRECT_EFI");
 const profile = process.env.OPENLEPUS_INSTALLED_DEVELOPMENT === "1" ? "development" : "maintenance";
+
+test(firmwareName + ` installed ${profile} excludes restarts during a firmware update`,
+  {timeout:150000}, async t => {
+  const dir = await mkdtemp("/tmp/openlepus-installed-write-gate-");
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const serialPassword = (await readFile(images + "/admin/serial-password", "utf8")).trim();
+  let serial = "", cursor = 0;
+  const router = boot(t, dir, "router", [["wan", "01:01"], ["lan", "02:01"]], undefined, {
+    onSerialData: chunk => { serial += chunk.toString(); },
+  });
+  async function prompt(text, timeout = 30000) {
+    const until = Date.now() + timeout;
+    while (Date.now() < until) {
+      const index = serial.indexOf(text, cursor);
+      if (index >= 0) { cursor = index + text.length; return; }
+      await delay(25);
+    }
+    t.diagnostic(serial.slice(-4000).replaceAll(serialPassword, "<credential>"));
+    throw Error("serial output not observed: " + text);
+  }
+  await prompt("Press Enter to log in", 30000);
+  router.send("");
+  await prompt("login: ");
+  router.send("root");
+  await prompt("Password: ");
+  router.send(serialPassword);
+  await prompt("lepus> ");
+  const {page} = await connectLab(t, dir, router);
+  await page.locator('#status[data-state="fresh"]').waitFor({timeout:60000});
+  const before = await page.evaluate(async () => (await fetch("/api/v1/service/restart")).json());
+  assert(before["lan-dnsd"] > 0);
+  const review = role => page.evaluate(async role => {
+    const response = await fetch("/api/v1/service/" + role);
+    if (!response.ok) throw Error("missing " + role + " review");
+    return response.json();
+  }, role);
+  const supervised = [await review("manager"), await review("network")];
+  assert.deepEqual(supervised.map(intent => intent.target), ["manager","network"]);
+  const bytes = await readFile(images + (direct ? "/test-3.olup" : "/test-3.olst"));
+  const block = 131072;
+  const prefix = 768 + 32 * Math.ceil((bytes.length - 768) / (block + 32));
+  const origin = new URL(page.url()).origin;
+  const {username, password} = setupCard(images + "/admin");
+  const ca = await readFile(images + "/admin/server.crt");
+  const upload = request(origin + "/api/v1/update", {
+    method:"POST", auth:username + ":" + password, ca, agent:false,
+    headers:{Origin:origin, "Content-Type":"application/octet-stream", "Content-Length":bytes.length},
+  });
+  upload.on("error", () => {});
+  try {
+    const received = once(upload, "response").then(([r]) => assert.fail("early status " + r.statusCode));
+    if (direct) {
+      upload.write(bytes.subarray(0, prefix + block + 8192));
+      await Promise.race([received, router.expect(/update: first block durable/, 60000)]);
+    } else {
+      // Legacy OLST stages its whole upload before writing the inactive slot.
+      // Holding a partial body tests the same lease during real staging.
+      upload.write(bytes.subarray(0, 8192));
+      await Promise.race([
+        received,
+        page.locator("#maintenance").filter({hasText:"设备正在接收镜像"}).waitFor({timeout:60000}),
+      ]);
+    }
+    const web = await page.evaluate(async previous => {
+      const response = await fetch("/api/v1/service/restart", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({owner:previous.owner, target:"lan-dnsd", epoch:previous["lan-dnsd"]}),
+      });
+      return response.status;
+    }, before);
+    assert.equal(web, 409);
+    for (const intent of supervised) {
+      const status = await page.evaluate(async intent => (await fetch("/api/v1/service/" + intent.target, {
+        method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(intent),
+      })).status, intent);
+      assert.equal(status, 409);
+      router.send("service restart " + intent.target);
+      await prompt("Restart " + intent.target + ": unavailable");
+      await prompt("lepus> ");
+      const current = await review(intent.target);
+      assert.equal(current.owner, intent.owner);
+      assert.equal(current.epoch, intent.epoch);
+    }
+    router.send("service restart lan-dnsd");
+    await prompt("Restart lan-dnsd: busy");
+    await prompt("lepus> ");
+    assert.deepEqual(await page.evaluate(async () => (await fetch("/api/v1/service/restart")).json()), before);
+  } finally { upload.destroy(); }
+  await page.locator("#bundle:enabled").waitFor({state:"attached", timeout:60000});
+  let after = 409;
+  const releaseDeadline = performance.now() + 10000;
+  while (after === 409 && performance.now() < releaseDeadline) {
+    after = await page.evaluate(async previous => {
+      const response = await fetch("/api/v1/service/restart", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({owner:previous.owner, target:"lan-dnsd", epoch:previous["lan-dnsd"]}),
+      });
+      return response.status;
+    }, before);
+    if (after === 409) await delay(100);
+  }
+  assert.equal(after, 202);
+  assert(!serial.includes(serialPassword), "serial password must not be echoed");
+});
 
 test(firmwareName + ` installed ${profile} provisions a private login and enters lsh`, {timeout:120000}, async t => {
   const device = await region(images + "/factory.img", 65536, 65536);

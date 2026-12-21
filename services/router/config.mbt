@@ -131,6 +131,14 @@ pub async fn configure(
     }
   }
   let outcome = with_change(Outcome::Busy, unavailable=ControllerUnavailable, () => {
+    // Serialize the inbox write with PID 1 replacing this manager from
+    // the local console. The controller continues to own accepted trials.
+    let lease = match @roles.ChangeLease::acquire() {
+      Acquired(lease) => lease
+      Busy => return Busy
+      Unavailable => return ControllerUnavailable
+    }
+    defer lease.close()
     match change {
       Confirm(Wired, _) => wired.with_confirmation_slot(submit)
       Confirm(Wireless, _) => wireless.with_confirmation_slot(submit)

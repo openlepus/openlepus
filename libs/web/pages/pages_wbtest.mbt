@@ -67,6 +67,25 @@ test "diagnostics work by themselves and restart requires an installed system" {
       assert_true(diagnostics.contains(@ui.Element::DiagnosticAge(check).id()))
     }
     assert_false(diagnostics.contains("id=\"open-system\""))
+    for
+      id in [
+        @ui.Element::ServiceRestartRefresh,
+        ServiceRestartManager,
+        ServiceRestartNetwork,
+        ServiceRestartHttps,
+        ServiceRestartNtp,
+        ServiceRestartDns,
+        ServiceRestartDhcp,
+        ServiceRestartReview,
+        ServiceRestartConfirm,
+        ServiceRestartCancel,
+        ServiceRestartFeedback,
+      ] {
+      assert_true(diagnostics.contains("id=\"\{id.id()}\""))
+      assert_true(Profile::Router.html(lang~).contains("id=\"\{id.id()}\""))
+    }
+    assert_true(diagnostics.contains(lang.text(ServiceRestartDns)))
+    assert_true(diagnostics.contains(lang.text(ServiceRestartDhcp)))
     let system = Profile::System.html(lang~)
     assert_true(system.contains("id=\"open-system\""))
     assert_true(system.contains(lang.text(RescueGuide)))

@@ -89,7 +89,7 @@ pub async fn run_controller(
     Direct => device_board()
     Installed(_, _, _) | EfiRecovery => installed_board(context)
   }
-  router(board, on_ready~, on_tick~)
+  router(board, on_ready~, on_tick~, control=true)
 }
 
 ///|

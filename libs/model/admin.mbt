@@ -118,6 +118,12 @@ pub(all) enum SystemAction {
 pub(all) enum AdminAction {
   Configure(NetworkKind, TrialAction)
   System(SystemAction)
+  ServiceRestart
+  ServiceResult
+  ManagerRestart
+  NetworkRestart
+  ManagerResult
+  NetworkResult
 }
 
 ///|
@@ -131,6 +137,12 @@ pub fn AdminAction::path(self : AdminAction) -> String {
     System(Confirm) => "/api/v1/update/confirm"
     System(Restart) => "/api/v1/restart"
     System(Reset) => "/api/v1/reset"
+    ManagerRestart => "/api/v1/service/manager"
+    NetworkRestart => "/api/v1/service/network"
+    ManagerResult => "/api/v1/service/manager/result"
+    NetworkResult => "/api/v1/service/network/result"
+    ServiceResult => "/api/v1/service/restart/result"
+    ServiceRestart => "/api/v1/service/restart"
   }
 }
 
@@ -144,6 +156,12 @@ let actions : Array[AdminAction] = [
   System(Confirm),
   System(Restart),
   System(Reset),
+  ServiceRestart,
+  ServiceResult,
+  ManagerRestart,
+  NetworkRestart,
+  ManagerResult,
+  NetworkResult,
 ]
 
 ///|

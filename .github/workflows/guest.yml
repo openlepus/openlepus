@@ -414,6 +414,9 @@ jobs:
       - name: Package isolated network lab
         if: matrix.suite != 'rescue'
         run: moon run tools/image.mbtx -- lab
+      - name: Verify scoped restarts with an independent client relay
+        if: matrix.suite == 'smoke' || matrix.suite == 'native' || matrix.suite == 'all'
+        run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" node --test tests/e2e/service-restart.test.mjs
       - name: Trace the first wired GET across independent cold boots
         if: matrix.suite == 'first-https' || matrix.suite == 'native' || matrix.suite == 'all'
         env:

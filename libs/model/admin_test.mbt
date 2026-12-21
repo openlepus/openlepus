@@ -54,6 +54,12 @@ test "admin routes round-trip without changing existing clients' paths" {
     (System(Confirm), "/api/v1/update/confirm"),
     (System(Restart), "/api/v1/restart"),
     (System(Reset), "/api/v1/reset"),
+    (ManagerRestart, "/api/v1/service/manager"),
+    (NetworkRestart, "/api/v1/service/network"),
+    (ManagerResult, "/api/v1/service/manager/result"),
+    (NetworkResult, "/api/v1/service/network/result"),
+    (ServiceResult, "/api/v1/service/restart/result"),
+    (ServiceRestart, "/api/v1/service/restart"),
   ]
   for (action, path) in routes {
     assert_eq(action.path(), path)

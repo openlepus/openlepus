@@ -1,0 +1,13 @@
+import {
+  "openlepus/model/service",
+  "openlepus/services/linux/roles",
+  "openlepus/services/router",
+  "moonbitlang/core/async",
+  "moonbitlang/core/encoding/utf8",
+}
+
+import {
+  "moonbitlang/core/env",
+} for "wbtest"
+
+supported_targets = "llvm"

@@ -17,6 +17,7 @@ import {
   "openlepus/services/metrics",
   "openlepus/services/netlink",
   "openlepus/services/router",
+  "openlepus/services/restart",
   "moonbitlang/core/string",
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
@@ -27,5 +28,9 @@ import {
   "moonbitlang/core/env",
   "moonbitlang/core/json",
 }
+
+import {
+  "openlepus/services/diagnostics",
+} for "wbtest"
 
 supported_targets = "llvm"

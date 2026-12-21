@@ -72,22 +72,26 @@ int openlepus_console(int log_only) {
 }
 
 // Canonical mode returns at most one line. Never busy-loop on a closed tty.
-int openlepus_input(unsigned char *buf, int timeout_ms, int serial, int inbox) {
+int openlepus_input(unsigned char *buf, int timeout_ms, int serial, int inbox, int control) {
   static struct pollfd tty = {.fd = STDIN_FILENO, .events = POLLIN};
-  struct pollfd channel = {.fd = inbox, .events = POLLIN};
+  struct pollfd channels[] = {
+    {.fd = serial ? tty.fd : -1, .events = POLLIN},
+    {.fd = inbox, .events = POLLIN},
+    {.fd = control, .events = POLLIN},
+  };
   struct timespec limit = {timeout_ms / 1000, (timeout_ms % 1000) * 1000000L};
   // The direct profiles have no serial commands. Wake for input but leave
   // each controller packet intact for the supervisor's nonblocking drain.
-  int ready = ppoll(serial ? &tty : &channel, serial || inbox >= 0,
+  int ready = ppoll(channels, sizeof channels / sizeof channels[0],
                     timeout_ms < 0 ? NULL : &limit, &original_mask);
   if (power_signal) {
     int sig = power_signal;
     power_signal = 0;
     return -sig;
   }
-  if (ready <= 0 || !serial) return 0;
+  if (ready <= 0 || !serial || !channels[0].revents) return 0;
   int n = read(tty.fd, buf, Moonbit_array_length(buf));
-  if (n < 0 || (n == 0 && (tty.revents & POLLHUP))) tty.fd = -1;
+  if (n < 0 || (n == 0 && (channels[0].revents & POLLHUP))) tty.fd = -1;
   return n > 0 ? n : 0;
 }
 

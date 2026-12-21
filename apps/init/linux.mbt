@@ -15,6 +15,7 @@ extern "C" fn read_input(
   timeout_ms : Int32,
   serial : Bool,
   inbox : Int32,
+  control : Int32,
 ) -> Int32 = "openlepus_input"
 
 ///|

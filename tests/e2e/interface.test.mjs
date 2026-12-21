@@ -574,6 +574,131 @@ test("DNS distinguishes local checks, upstream results and missing counters", as
   });
 });
 
+test("scoped service reviews expire on a gap and never replay a lost result", async t => {
+  const browser = await chromium.launch({channel:"chrome"});
+  t.after(() => browser.close());
+  for (const lang of ["zh-CN","en"]) await t.test(lang, async t => {
+    const {page, network, push, interrupt, resume} = await dashboard(t, browser, lang);
+    await page.setViewportSize({width:320,height:844});
+    const submitted = [];
+    await page.route("**/api/v1/service/manager", route => route.fulfill({status:503}));
+    await page.route("**/api/v1/service/network", route => route.fulfill({status:503}));
+    await page.route("**/api/v1/service/restart", route => {
+      if (route.request().method() === "GET") {
+        return route.fulfill({json:{owner:"controller-1","lan-dnsd":"7","lan-dhcpd":null,httpd:null,ntpd:null}});
+      }
+      submitted.push(route.request().postDataJSON());
+      return route.abort();
+    });
+    await page.locator("#diagnostics summary").click();
+    const refresh = page.locator("#service-restart-refresh");
+    const confirm = page.locator("#service-restart-confirm");
+    async function review() {
+      await refresh.click();
+      await page.locator("#service-restart-dns:enabled").click();
+      assert(await page.locator("#service-restart-dhcp").isDisabled());
+      assert(await page.locator("#service-restart-cancel").evaluate(el => el === document.activeElement));
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    await review();
+    interrupt();
+    await page.locator("#status[data-state=stale]").waitFor();
+    assert(await confirm.isDisabled());
+    assert(await refresh.isDisabled());
+    resume();
+    await review();
+    await confirm.click();
+    await page.locator("#service-restart-feedback").filter({hasText:lang === "en" ? /unknown/ : /无法确认/}).waitFor();
+    network.controller = "Stale";
+    push();
+    await page.locator("#service-restart-refresh:disabled").waitFor();
+    network.controller = "Current";
+    // A controller recovery requires a complete snapshot.
+    await resume();
+    await page.locator("#service-restart-refresh:enabled").waitFor();
+    assert(await confirm.isDisabled());
+    assert.deepEqual(submitted, [{owner:"controller-1",target:"lan-dnsd",epoch:"7"}]);
+  });
+});
+
+test("HTTPS recovery queries one operation while NTP uses the reviewed epoch", async t => {
+  const browser = await chromium.launch({channel:"chrome"});
+  t.after(() => browser.close());
+  for (const lang of ["zh-CN","en"]) await t.test(lang, async t => {
+    const {page, interrupt, resume} = await dashboard(t, browser, lang);
+    await page.setViewportSize({width:320,height:844});
+    const snapshot = {owner:"controller-1",httpd:"4",ntpd:"6","lan-dnsd":null,"lan-dhcpd":null};
+    const writes = [], queries = [];
+    const done = {status:202,headers:{"X-OpenLepus-Code":"service_restart_done"},
+      body:lang === "en" ? "Service restarted." : "服务已重启"};
+    await page.route("**/api/v1/service/manager", route => route.fulfill({status:503}));
+    await page.route("**/api/v1/service/network", route => route.fulfill({status:503}));
+    await page.route("**/api/v1/service/restart", async route => {
+      if (route.request().method() === "GET") return route.fulfill({json:snapshot});
+      writes.push(route.request().postDataJSON());
+      if (writes.at(-1).target === "ntpd") return route.fulfill(done);
+      await interrupt();
+      return route.abort();
+    });
+    await page.route("**/api/v1/service/restart/result", async route => {
+      queries.push(route.request().postDataJSON());
+      await resume();
+      return route.fulfill(done);
+    });
+    await page.locator("#diagnostics summary").click();
+    for (const role of ["ntp","https"]) {
+      await page.locator("#service-restart-refresh").click();
+      await page.locator("#service-restart-" + role + ":enabled").click();
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.locator("#service-restart-confirm").click();
+      await page.locator("#service-restart-feedback").filter({hasText:done.body}).waitFor();
+    }
+    assert.match(writes[1].operation, /^[0-9a-f-]{36}$/);
+    assert.deepEqual(writes, [
+      {owner:snapshot.owner,target:"ntpd",epoch:"6"},
+      {owner:snapshot.owner,target:"httpd",epoch:"4",operation:writes[1].operation},
+    ]);
+    assert.deepEqual(queries,[writes[1]]);
+  });
+});
+
+for (const role of ["manager","network"]) test(role + " recovery checks the original result and never resends the command", async t => {
+  const browser = await chromium.launch({channel:"chrome"});
+  t.after(() => browser.close());
+  for (const lang of ["zh-CN","en"]) await t.test(lang, async t => {
+    const {page, interrupt, resume} = await dashboard(t, browser, lang);
+    await page.setViewportSize({width:320,height:844});
+    const intent = {owner:"boot-1",operation:"review-1",target:role,epoch:"9"};
+    const writes = [], queries = [];
+    await page.route("**/api/v1/service/restart", route => route.fulfill({status:503}));
+    const other = role === "manager" ? "network" : "manager";
+    await page.route("**/api/v1/service/" + other, route => route.fulfill({status:503}));
+    await page.route("**/api/v1/service/" + role, async route => {
+      if (route.request().method() === "GET") return route.fulfill({json:intent});
+      writes.push(route.request().postDataJSON());
+      await interrupt();
+      return route.abort();
+    });
+    await page.route("**/api/v1/service/" + role + "/result", async route => {
+      queries.push(route.request().postDataJSON());
+      if (queries.length === 1) return route.abort();
+      await resume();
+      return route.fulfill({status:202,headers:{"X-OpenLepus-Code":"service_restart_done"},
+        body:lang === "en" ? "Service restarted." : "服务已重启"});
+    });
+    await page.locator("#diagnostics summary").click();
+    await page.locator("#service-restart-refresh").click();
+    await page.locator("#service-restart-" + role + ":enabled").click();
+    assert(await page.locator("#service-restart-dns").isDisabled());
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.locator("#service-restart-confirm").click();
+    await page.locator("#service-restart-feedback").filter({hasText:lang === "en" ? /restarted/ : /已重启/}).waitFor();
+    assert.deepEqual(writes,[intent]);
+    assert.deepEqual(queries,[intent,intent]);
+    assert(await page.locator("#service-restart-" + role).isDisabled());
+  });
+});
+
 test("diagnosis and restart require fresh evidence from the device", async t => {
   const browser = await chromium.launch({channel:"chrome"});
   t.after(() => browser.close());

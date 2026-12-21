@@ -229,6 +229,7 @@ fn supervise(
   boot : Boot,
   workers? : Workers,
   serial_rescue~ : Bool,
+  native_control~ : Bool,
   watchdog? : Watchdog,
   progress? : () -> Int64,
 ) -> Unit {
@@ -265,6 +266,16 @@ fn supervise(
   let status : FixedArray[Int32] = [0]
   let input = FixedArray::make(4096, b'\x00')
   let mut service = Child::initial(0L)
+  let mut control = if native_control &&
+    boot.program is Router(_) &&
+    @env.get_env_var("OPENLEPUS_SLOT") != Some("R") {
+    SupervisorControl::open(
+      @env.get_env_var("OPENLEPUS_BOOT_SESSION").unwrap_or(""),
+    )
+  } else {
+    None
+  }
+  let mut shutdown : ExitAction? = None
   let mut rescue : Child = if serial_rescue {
     Child::initial(0L)
   } else {
@@ -285,14 +296,29 @@ fn supervise(
       }
       println("init: reaped pid=\{pid} status=\{exit_status(status[0])}")
       let now = monotonic_ms()
-      owner = owner.reaped(pid, now)
-      service = service.reaped(pid, now)
+      owner = supervised_reaped(owner, pid, now, shutdown)
+      service = supervised_reaped(service, pid, now, shutdown)
       rescue = rescue.reaped(pid, now)
       if workers is Some(children) {
         (children.reaped)(pid, now)
       }
     }
     let now = monotonic_ms()
+    if control is Some(endpoint) {
+      let (next, next_owner) = endpoint.poll(service, owner, now, allowed=() => {
+        restart.due is None &&
+        (!trial || proc_text(b"/run/confirmed\x00") == "yes") &&
+        proc_text(b"/run/restarting\x00") != "yes"
+      })
+      if service is Running(pid, _, _) && next is Stopping(_, _, Retire) {
+        signal(pid, Terminate)
+      }
+      if owner is Running(pid, _, _) && next_owner is Stopping(_, _, Retire) {
+        signal(pid, Terminate)
+      }
+      owner = next_owner
+      service = next
+    }
     let mut watch : Watch = match workers {
       Some(children) => (children.poll)(now)
       None => { fd: -1, timeout: -1, draining: false, }
@@ -363,11 +389,26 @@ fn supervise(
       }
       delay = timer.wait(delay, monotonic_ms(), stamp)
     }
-    let active = onboard && service is (Running(_, _, _) | Waiting(_, _))
+    let active = onboard && shutdown is None
     if active {
       delay = restart.wait(delay, monotonic_ms(), trial=trial_pending)
     }
-    let n = read_input(input, delay, boot.serial is Some(_), watch.fd)
+    let control_fd = if control is Some(endpoint) {
+      let wait = endpoint.timeout(monotonic_ms())
+      if wait >= 0 && (delay < 0 || wait < delay) {
+        delay = wait
+      }
+      endpoint.fd()
+    } else {
+      -1
+    }
+    let n = read_input(
+      input,
+      delay,
+      boot.serial is Some(_),
+      watch.fd,
+      control_fd,
+    )
     if active {
       let now = monotonic_ms()
       let at_deadline = trial &&
@@ -397,7 +438,12 @@ fn supervise(
         )
       _ => None
     }
-    if request is Some(action) {
+    if request is Some(action) && shutdown is None {
+      shutdown = Some(action)
+      if control is Some(endpoint) {
+        endpoint.close()
+        control = None
+      }
       let now = monotonic_ms()
       service = service.stop(action, now)
       rescue = rescue.stop(action, now)
@@ -419,6 +465,7 @@ fn start(
   workers? : Workers,
   serial_rescue~ : Bool = false,
   device~ : Bool = false,
+  native_control~ : Bool = false,
   progress? : () -> Int64,
 ) -> Unit {
   guard @linux.process_id() == 1 else {
@@ -447,7 +494,14 @@ fn start(
   }
   let watchdog = if device { board_watchdog() } else { None }
   println("init: ready pid=1")
-  supervise(boot, workers?, serial_rescue~, watchdog?, progress?)
+  supervise(
+    boot,
+    workers?,
+    serial_rescue~,
+    native_control~,
+    watchdog?,
+    progress?,
+  )
 }
 
 ///|
@@ -478,6 +532,7 @@ fn run_native(layout : @profile.Layout, progress? : () -> Int64) -> Unit {
   @env.set_env_var("OPENLEPUS_SERVICES", "native")
   start(
     read_boot(Some(layout), pair),
+    native_control=true,
     device=true,
     progress?,
     serial_rescue=proc_text(b"/etc/securetty\x00") == "ttyS0\n",

@@ -117,3 +117,21 @@ test "Linux child exit codes and terminating signals" {
   assert_eq(exit_status(15), 143)
   assert_eq(exit_status(11 | 0x80), 139)
 }
+
+///|
+test "retiring a manager cannot launch early or override power control" {
+  let old : Child = Running(30, 1L, 2000L)
+  let retiring = old.request(Retire, 100L)
+  let unrelated = supervised_reaped(retiring, 31, 101L, None)
+  assert_eq(unrelated.pid(), 30)
+  assert_false(unrelated.due(3000L))
+  let killed = unrelated.after_kill(2100L)
+  assert_eq(killed.pid(), 30)
+  assert_true(supervised_reaped(killed, 30, 2101L, None).due(2101L))
+  assert_true(
+    supervised_reaped(killed, 30, 2101L, Some(Reboot)) is Shutdown(Reboot),
+  )
+  assert_true(
+    supervised_reaped(retiring, 30, 102L, Some(Poweroff)) is Shutdown(Poweroff),
+  )
+}

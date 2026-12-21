@@ -54,6 +54,18 @@ pub(all) enum Element {
   CancelRestart
   DoRestart
   RestartResult
+  ServiceRestartRefresh
+  ServiceRestartManager
+  ServiceRestartNetwork
+  ServiceRestartHttps
+  ServiceRestartNtp
+  ServiceRestartDns
+  ServiceRestartDhcp
+  ServiceRestartReview
+  ServiceRestartLabel
+  ServiceRestartConfirm
+  ServiceRestartCancel
+  ServiceRestartFeedback
   Dns
   DnsPanel(@model.NetworkKind)
   DnsLocal(@model.NetworkKind)
@@ -209,6 +221,18 @@ pub fn Element::id(self : Element) -> String {
     CancelRestart => "cancel-restart"
     DoRestart => "do-restart"
     RestartResult => "restart-result"
+    ServiceRestartRefresh => "service-restart-refresh"
+    ServiceRestartManager => "service-restart-manager"
+    ServiceRestartNetwork => "service-restart-network"
+    ServiceRestartHttps => "service-restart-https"
+    ServiceRestartNtp => "service-restart-ntp"
+    ServiceRestartDns => "service-restart-dns"
+    ServiceRestartDhcp => "service-restart-dhcp"
+    ServiceRestartReview => "service-restart-review"
+    ServiceRestartLabel => "service-restart-label"
+    ServiceRestartConfirm => "service-restart-confirm"
+    ServiceRestartCancel => "service-restart-cancel"
+    ServiceRestartFeedback => "service-restart-feedback"
     Dns => "dns"
     DnsPanel(Wired) => "dns-wired"
     DnsPanel(Wireless) => "dns-wireless"

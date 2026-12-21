@@ -97,6 +97,9 @@ fn render_effect(effect : @subscription.Effect) -> Unit {
 /// selection alone does not establish a gap in the device samples.
 fn publish(sample : @model.Values?, interrupted~ : Bool) -> Unit {
   readings.publish(sample)
+  if has(ServiceRestartRefresh) {
+    service_availability(sample)
+  }
   if sample is Some(values) {
     text(Updated, tr(Updated(time=local_time(clock_ms()))))
     has_reading.val = true
@@ -226,6 +229,9 @@ fn main {
   }
   bind_activity()
   bind_controls()
+  if has(ServiceRestartRefresh) {
+    bind_service_restart()
+  }
   bind(() => client().unsubscribe(topics), () => {
     apply(Changed(None))
     client().subscribe(topics)

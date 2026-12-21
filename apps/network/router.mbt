@@ -6,6 +6,7 @@ async fn router(
   board : Board,
   on_ready~ : (@async.TaskGroup) -> Unit raise = _ => (),
   on_tick~ : (async () -> Unit)? = None,
+  control~ : Bool = false,
 ) -> Unit {
   println("startup owner")
   if board.media is BpiR3Sd {
@@ -31,6 +32,15 @@ async fn router(
     let wireless_subnet = ports.wireless_subnet()
     println("startup ports")
     let owner = settings.wait()
+    let mut restart_control = if control {
+      RestartControl::open()
+    } else {
+      None
+    }
+    if control && restart_control is None {
+      println("restart control unavailable")
+    }
+    defer (if restart_control is Some(service) { service.close() })
     let initial = owner.trial.status().0
     let client : WanClient = {
       ports,
@@ -78,6 +88,9 @@ async fn router(
     )
     // Optional work cannot hold up wired readiness or renew its checkpoint.
     on_ready(group)
+    if restart_control is Some(_) {
+      group.spawn_bg(() => ignore(@restart.notify_supervisor_ready()))
+    }
     group.spawn_bg(() => mount_data(board.media))
     group.spawn_bg(() => monitor(() => client.plan.link.gateway))
     group.spawn_bg(() => {
@@ -96,6 +109,16 @@ async fn router(
       }
       if board.lab_control is Some(inspect) {
         inspect(Observe)
+      }
+      if restart_control is Some(service) {
+        service.poll(ports, owner) catch {
+          err if @async.is_being_cancelled() => raise err
+          _ => {
+            service.close()
+            restart_control = None
+            println("restart control unavailable")
+          }
+        }
       }
       owner.poll(
         @router.wired,

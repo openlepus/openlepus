@@ -104,8 +104,40 @@ pub async fn tail_command(args : Array[String]) -> Int32 {
 }
 
 ///|
-#custom.command(name="service", dir="sbin", kind="command", summary="Show service status", profiles=["development", "maintenance"], shell=true)
+#custom.command(name="service", dir="sbin", kind="command", summary="Show service status or restart manager, network, httpd, ntpd, lan-dnsd or lan-dhcpd", profiles=["development", "maintenance"], shell=true)
 pub async fn service_command(args : Array[String]) -> Int32 {
+  if args is ["restart", name] {
+    guard @env.get_env_var("OPENLEPUS_WAN_CLIENT_ID") is None &&
+      @env.get_env_var("OPENLEPUS_WAN_INTERFACE") is None else {
+      return 64
+    }
+    let target : @service.RestartTarget = match name {
+      "manager" => Manager
+      "network" => Network
+      "httpd" => Https
+      "ntpd" => Ntp
+      "lan-dhcpd" => LanDhcp
+      "lan-dnsd" => LanDns
+      _ => {
+        println("Unknown or unsupported service scope")
+        return 2
+      }
+    }
+    let outcome = @restart.restart(target) catch {
+      err if @async.is_being_cancelled() => raise err
+      _ => @restart.ClientResult::Unknown
+    }
+    match outcome {
+      Result(Finished(RestartSucceeded)) => {
+        println("Restarted \{name}")
+        return 0
+      }
+      Result(answer) => println("Restart \{name}: \{answer.wire()}")
+      NoOwner => println("Restart \{name}: owner unavailable")
+      Unknown => println("Restart \{name}: outcome unknown")
+    }
+    return 1
+  }
   invoke("service", args)
 }
 

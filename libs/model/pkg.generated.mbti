@@ -64,6 +64,12 @@ pub impl @json.FromJson for AddressReservation
 pub(all) enum AdminAction {
   Configure(NetworkKind, TrialAction)
   System(SystemAction)
+  ServiceRestart
+  ServiceResult
+  ManagerRestart
+  NetworkRestart
+  ManagerResult
+  NetworkResult
 }
 pub fn AdminAction::parse(String) -> Self?
 pub fn AdminAction::path(Self) -> String

@@ -38,6 +38,15 @@ priv struct Listeners {
   mut writing : Bool
   mut group : @async.TaskGroup?
   mut channel : DnsChannel?
+  mut replacement : Replacement?
+}
+
+///|
+/// A failed replacement remains bound to its original instance. Until an
+/// exact retirement succeeds, no retry may launch a new worker.
+priv struct Replacement {
+  instance : @service.Instance
+  mut retired : Bool
 }
 
 ///|
@@ -53,6 +62,7 @@ fn Listeners::new(
     writing: false,
     group: None,
     channel: None,
+    replacement: None,
     dns: @service.Runtime::new((subnet, @service.Dns), accepts=_ => true).unwrap(),
     dhcp: @service.Runtime::new((subnet, @service.Dhcp), accepts=_ => true).unwrap(),
   }
@@ -118,6 +128,7 @@ async fn Listeners::stop(self : Listeners) -> Unit {
   self.dhcp.stop()
   self.invalidate_dns()
   retire_workers(self.workers(), role => self.retire(role))
+  self.replacement = None
 }
 
 ///|
@@ -132,14 +143,61 @@ fn Listeners::missing(self : Listeners, role : @service.Role) -> Bool {
 /// A batch contains at most two launchers. Join each daemonization before
 /// honoring cancellation. If startup fails, retire only this batch, keeping
 /// a healthy peer and its lease file intact. An unverified stop is an error.
+/// A replacement token is local to this controller instance: its caller must
+/// authenticate the request, verify the owner generation, and serialize it
+/// with trials and shutdown before using this internal operation.
 async fn Listeners::start(
   self : Listeners,
   repair~ : Bool,
+  replace~ : @service.Instance? = None,
+  retry~ : @service.Instance? = None,
+  invalidate~ : async (@service.Role) -> Unit = _ => (),
+  retire_existing~ : (async (@service.Role) -> Unit)? = None,
   launch~ : async (@service.Role) -> Unit,
   retire~ : async (@service.Role) -> Unit,
 ) -> Unit {
+  guard replace is None || retry is None else {
+    fail("conflicting replacement requests")
+  }
+  let replacing = match (replace, retry) {
+    (None, Some(instance)) => {
+      guard self.replacement is Some(pending) &&
+        pending.instance == instance &&
+        pending.retired &&
+        retire_existing is Some(_) else {
+        fail("listener replacement retry rejected")
+      }
+      Some(instance.role)
+    }
+    (None, None) => None
+    (Some(instance), None) => {
+      let runtime = match instance.role {
+        Dns => self.dns
+        Dhcp => self.dhcp
+      }
+      guard !repair &&
+        self.replacement is None &&
+        self.layout == Split &&
+        runtime.snapshot().running &&
+        @service.capture(runtime) == instance &&
+        retire_existing is Some(_) else {
+        fail("listener replacement rejected")
+      }
+      Some(instance.role)
+    }
+    (Some(_), Some(_)) => fail("conflicting replacement requests")
+  }
+  guard retry is None || !repair else { fail("invalid replacement retry") }
   guard !self.writing &&
-    (repair || (!self.dns.snapshot().running && !self.dhcp.snapshot().running)) else {
+    (
+      repair ||
+      replacing is Some(_) ||
+      (
+        self.replacement is None &&
+        !self.dns.snapshot().running &&
+        !self.dhcp.snapshot().running
+      )
+    ) else {
     fail("listener already owned")
   }
   self.writing = true
@@ -159,9 +217,43 @@ async fn Listeners::start(
         }
       }
     }
+    if replacing is Some(_) &&
+      attempted.length() > 0 &&
+      self.replacement is Some(pending) {
+      // A partially started worker is uncertain until cleanup completes.
+      pending.retired = false
+    }
     retire_workers(attempted, retire)
+    if replacing is Some(_) &&
+      attempted.length() > 0 &&
+      self.replacement is Some(pending) {
+      pending.retired = true
+    }
   })
+  if replacing is Some(role) && retire_existing is Some(stop) {
+    // Invalidate old callbacks before awaiting the exact old worker. If its
+    // exit cannot be verified, do not start a competing provider.
+    for runtime in self.runtimes(role) {
+      runtime.stop()
+    }
+    if replace is Some(instance) {
+      self.replacement = Some({ instance, retired: false, })
+    }
+    guard self.replacement is Some(pending) else {
+      fail("missing replacement state")
+    }
+    if !pending.retired {
+      @async.protect_from_cancel(() => {
+        invalidate(role)
+        retire_workers([role], stop)
+        pending.retired = true
+      })
+    }
+  }
   for role in self.workers() {
+    if replacing is Some(selected) && role != selected {
+      continue
+    }
     if repair && !self.missing(role) {
       continue
     }
@@ -175,6 +267,9 @@ async fn Listeners::start(
     })
     @async.pause()
   }
+  if replacing is Some(_) {
+    self.replacement = None
+  }
 }
 
 ///|
@@ -182,10 +277,16 @@ async fn Listeners::launch(
   self : Listeners,
   args : (@service.Role) -> Array[String] raise,
   repair~ : Bool = false,
+  replace~ : @service.Instance? = None,
+  retry~ : @service.Instance? = None,
   reservations~ : Array[@model.AddressReservation] = [],
 ) -> Unit {
   self.start(
     repair~,
+    replace~,
+    retry~,
+    invalidate=role => if role == Dns { self.invalidate_dns() },
+    retire_existing=Some(role => self.retire(role)),
     launch=role => {
       let worker = self.worker(role)
       if worker is (Dhcpd(_) | Dnsd(_)) {

@@ -161,3 +161,22 @@ fn exit_status(raw : Int32) -> Int32 {
     128 + signal
   }
 }
+
+///|
+/// Retire is internal to a supervised replacement. Only a matching waitpid
+/// releases the old slot. Power requests received during retirement win.
+fn supervised_reaped(
+  child : Child,
+  pid : Int32,
+  now : Int64,
+  shutdown : ExitAction?,
+) -> Child {
+  match child.reaped(pid, now) {
+    Shutdown(Retire) =>
+      match shutdown {
+        Some(action) => Shutdown(action)
+        None => Child::initial(now)
+      }
+    other => other
+  }
+}

@@ -101,6 +101,21 @@ async test "local HTTP serves the client and never substitutes a sample after a 
       assert_eq(space.code, 404)
       let (private_data, _) = @http.get(url + @model.PROCESSES_PATH)
       assert_eq(private_data.code, 404)
+      for
+        action in [
+          @model.AdminAction::ServiceRestart,
+          ServiceResult,
+          ManagerRestart,
+          NetworkRestart,
+          ManagerResult,
+          NetworkResult,
+        ] {
+        let path = url + action.path()
+        let (snapshot, _) = @http.get(path)
+        assert_eq(snapshot.code, 404)
+        let (restart, _) = @http.post_text(path, "{}")
+        assert_eq(restart.code, 405)
+      }
       let (missing, _) = @http.get(url + "/missing")
       assert_eq(missing.code, 404)
       assert_eq(calls, 0)
