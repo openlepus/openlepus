@@ -115,6 +115,17 @@ fn Trace::packet(
   self.verify(before, edit)
   if edit is Grant(owner) {
     let after = self.view()
+    // A replay may leave a binding unchanged. An ACK for an offer
+    // must install it, and each installation must carry its own ACK.
+    if result is Done(Some(ticket)) &&
+      ticket.reply.kind == Ack &&
+      req.requested is Some(address) {
+      assert_eq(ticket.reply.yiaddr, address)
+      let index = (address - first_ip).reinterpret_as_int()
+      if before[index] is Pending(_, _) {
+        assert_true(after[index] is Assigned(_, _, _))
+      }
+    }
     for index, prior in before {
       if prior is Pending(_, _) && after[index] is Assigned(_, _, _) {
         let address = first_ip + index.reinterpret_as_uint()
