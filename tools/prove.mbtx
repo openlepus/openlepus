@@ -1,0 +1,270 @@
+----
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+}
+----
+
+///|
+/// Keep this list independent of proof_enabled so disabling a package fails CI.
+let required : ReadOnlyArray[String] = [
+  "rescue", "service", "service/dhcp/rules", "service/dhcp/verification", "service/dns/rules",
+  "service/http", "service/probe",
+]
+
+///|
+struct Solver {
+  binary : String
+  name : String
+  version : String
+  url : String
+  digest : String
+}
+
+///|
+let z3 : Solver = {
+  binary: "z3",
+  name: "Z3",
+  version: "4.13.3",
+  url: "https://github.com/Z3Prover/z3/releases/download/z3-4.13.3/z3-4.13.3-x64-glibc-2.35.zip",
+  digest: "32c7377026733c9d7b33c21cd77a68f50ba682367207b031a6bfd80140a8722f",
+}
+
+///|
+let cvc5 : Solver = {
+  binary: "cvc5",
+  name: "CVC5",
+  version: "1.3.1",
+  url: "https://github.com/cvc5/cvc5/releases/download/cvc5-1.3.1/cvc5-Linux-x86_64-static.zip",
+  digest: "1a1cda20d2df4938fa4944a69f33ddc9172e319ece0eed0aa09c4d7abede3ed1",
+}
+
+///|
+async fn Solver::install(self : Solver, dir : String) -> Unit {
+  let archive = dir + "/solver.zip"
+  @process.run("curl", ["--retry", "3", "-fsSL", self.url, "-o", archive], accepted_exit_code=c => {
+    c == 0
+  })
+  |> ignore
+  let sum = @process.run("sha256sum", [archive], stdout=Collect, accepted_exit_code=c => {
+    c == 0
+  })
+  guard sum.stdout_text().has_prefix(self.digest + "  ") else {
+    fail("Solver checksum mismatch")
+  }
+  @process.run("unzip", ["-jq", archive, "*/bin/" + self.binary, "-d", dir], accepted_exit_code=c => {
+    c == 0
+  })
+  |> ignore
+}
+
+///|
+fn Solver::configured(self : Solver, dir : String, conf : String) -> Bool {
+  let prover = "[partial_prover]\nname = \"\{self.name}\"\npath = \"\{dir}/\{self.binary}\"\nversion = \"\{self.version}\"\n"
+  conf.contains(prover) &&
+  conf.contains("name = \"MoonBit_Auto\"\n") &&
+  conf.contains("\nc \{self.name},\{self.version} ") &&
+  conf.split("[partial_prover]").count() == 2
+}
+
+///|
+/// Count source clauses separately from solver-dependent splits. Look for
+/// proof sources even when the package no longer produces a report.
+async fn inventory(
+  root : String,
+  pkg : String,
+  counts : Map[String, Int32],
+) -> Unit {
+  let dir = root + "/" + pkg
+  let mut clauses = 0
+  let mut enabled = false
+  for file in @fs.readdir(dir, include_hidden=false) {
+    let path = dir + "/" + file
+    if file == "moon.pkg" {
+      enabled = @fs.read_lines(path)
+        .iter()
+        .any(line => line.trim() == "proof_enabled = true")
+    } else if file.has_suffix(".mbt") || file.has_suffix(".mbtp") {
+      for line in @fs.read_lines(path) {
+        if line.trim().has_prefix("proof_ensure:") {
+          clauses += 1
+        }
+      }
+    } else if file != "_build" &&
+      @fs.kind(path, follow_symlink=false) is Directory {
+      inventory(root, if pkg == "" { file } else { pkg + "/" + file }, counts)
+    }
+  }
+  if enabled || clauses > 0 {
+    guard required.contains(pkg) && enabled && clauses > 0 else {
+      fail("Check proof inventory and moon.pkg for \{pkg}")
+    }
+    counts[pkg] = clauses
+  }
+}
+
+///|
+#derive(FromJson)
+struct Summary {
+  valid : Int32
+  timeout : Int32
+  invalid : Int32
+  oom : Int32
+  step_limit : Int32
+  unknown : Int32
+  failure : Int32
+}
+
+///|
+fn successful(report : Json, s : Summary) -> Bool {
+  report is { "result": "success", "failures": [], .. } &&
+  s.valid > 0 &&
+  s.timeout == 0 &&
+  s.invalid == 0 &&
+  s.oom == 0 &&
+  s.step_limit == 0 &&
+  s.unknown == 0 &&
+  s.failure == 0
+}
+
+///|
+async fn check_reports(verif : String, counts : Map[String, Int32]) -> Unit {
+  let mut ok = true
+  for pkg in required {
+    let name = pkg.split("/").last().unwrap()
+    let path = "\{verif}/\{pkg}/\{name}.proof.json"
+    guard counts.get(pkg) is Some(n) && @fs.exists(path) else {
+      println("Missing proof source or report for \{pkg}")
+      ok = false
+      continue
+    }
+    let report = @json.parse(@fs.read_text(path))
+    guard report is { "summary": summary, .. } else {
+      fail("Missing summary for \{pkg}")
+    }
+    let s : Summary = @json.from_json(summary)
+    println(
+      "\{pkg}  postconditions=\{n}  valid goals=\{s.valid}  timeouts=\{s.timeout}",
+    )
+    if !successful(report, s) {
+      println("Unproved or empty report for \{pkg}")
+      if report is { "failures": Array(failures), .. } {
+        for failure in failures {
+          if failure is { "goal": String(goal), "result": String(result), .. } {
+            println("  \{goal}  \{result}")
+          }
+        }
+      }
+      ok = false
+    }
+  }
+  guard ok else { fail("Incomplete model proofs") }
+}
+
+///|
+async fn main {
+  let solver = match @env.args() {
+    [_, "z3"] => z3
+    [_, "cvc5"] => cvc5
+    _ => fail("Expected z3 or cvc5")
+  }
+  let counts = Map([])
+  inventory("libs/model", "", counts)
+  for pkg in required {
+    guard counts.contains(pkg) else { fail("Missing proof package \{pkg}") }
+  }
+  let dir = @fs.tmpdir(prefix="openlepus-prove")
+  defer @fs.remove(dir, recursive=true)
+  solver.install(dir)
+  let home = @env.get_env_var("MOON_HOME").unwrap_or_else(() => {
+    @env.get_env_var("HOME").unwrap() + "/.moon"
+  })
+  let target = dir + "/build"
+  let start = @async.now()
+  let run = @process.run(
+    home + "/bin/moon",
+    ["prove", "--deny-warn", "--target-dir", target],
+    cwd="libs/model",
+    extra_env={ "PATH": dir + ":" + home + "/bin", "MOON_WORK": "off" },
+  )
+  println(
+    "moon prove elapsed \{@async.now() - start} ms, exit \{run.exit_code}",
+  )
+  let verif = target + "/verif"
+  let config = @fs.read_text(verif + "/why3.conf")
+  println(config)
+  guard solver.configured(dir, config) else {
+    fail("Unexpected Why3 prover or strategy")
+  }
+  check_reports(verif, counts)
+  guard run.exit_code == 0 else { fail("moon prove failed") }
+}
+
+///|
+test "reject stale prover paths, versions and strategies" {
+  let conf =
+    #|[partial_prover]
+    #|name = "Z3"
+    #|path = "/run/test/z3"
+    #|version = "4.13.3"
+    #|
+    #|[strategy]
+    #|code = "start:
+    #|c Z3,4.13.3 .2 1000
+    #|"
+    #|name = "MoonBit_Auto"
+    #|
+  assert_true(z3.configured("/run/test", conf))
+  assert_false(z3.configured("/another", conf))
+  assert_false(
+    z3.configured("/run/test", conf.replace(old="4.13.3", new="4.8.12")),
+  )
+  assert_false(
+    z3.configured("/run/test", conf.replace(old="MoonBit_Auto", new="other")),
+  )
+  assert_false(z3.configured("/run/test", conf + conf))
+}
+
+///|
+test "reject an empty proof, timeout or inconsistent status" {
+  let ok : Json = { "result": "success", "failures": [] }
+  let s : Summary = {
+    valid: 1,
+    timeout: 0,
+    invalid: 0,
+    oom: 0,
+    step_limit: 0,
+    unknown: 0,
+    failure: 0,
+  }
+  assert_true(successful(ok, s))
+  assert_false(successful(ok, { ..s, valid: 0, }))
+  assert_false(successful(ok, { ..s, timeout: 1, }))
+  assert_false(successful({ "result": "failure", "failures": [] }, s))
+  assert_false(successful({ "result": "success", "failures": [1] }, s))
+}
+
+///|
+async test "skip dependencies and reject a disabled model proof" {
+  let root = @fs.tmpdir(prefix="inventory")
+  defer @fs.remove(root, recursive=true)
+  @fs.mkdir(root + "/.mooncakes")
+  @fs.write_text(root + "/.mooncakes/moon.pkg", "proof_enabled = true\n")
+  @fs.mkdir(root + "/rescue")
+  @fs.write_text(root + "/rescue/moon.pkg", "proof_enabled = true\n")
+  @fs.write_text(root + "/rescue/a.mbtp", "  proof_ensure: true,\n")
+  let counts = Map([])
+  inventory(root, "", counts)
+  assert_eq(counts.get("rescue"), Some(1))
+  @fs.write_text(root + "/rescue/moon.pkg", "proof_enabled = false\n")
+  let rejected = try {
+    inventory(root, "", Map([]))
+    false
+  } catch {
+    _ => true
+  }
+  assert_true(rejected)
+}
