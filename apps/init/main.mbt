@@ -247,7 +247,9 @@ fn supervise(
   }
   let mut owner : Service = Waiting(0L, INITIAL_DELAY_MS)
   let trial = @env.get_env_var("OPENLEPUS_TRY") == Some("1")
+  let mut trial_pending = trial
   let onboard = @env.get_env_var("OPENLEPUS_SLOT") is Some(_)
+  let restart : RestartWindow = { due: None, }
   if onboard || boot.program is Router(_) {
     // One public tag for this boot. Every replacement manager inherits it.
     let session = proc_text(b"/proc/sys/kernel/random/uuid\x00")
@@ -362,13 +364,21 @@ fn supervise(
       }
       delay = timer.wait(delay, monotonic_ms(), stamp)
     }
-    let wait = if onboard && (delay < 0 || delay > 1000) { 1000 } else { delay }
-    let n = read_input(input, wait, boot.serial is Some(_), watch.fd)
-    if onboard && service is (Running(_, _, _) | Waiting(_, _)) {
-      let expired = trial &&
-        monotonic_ms() >= @model.SYSTEM_TRIAL_SECONDS.to_int64() * 1000L &&
-        proc_text(b"/run/confirmed\x00") != "yes"
-      if expired || proc_text(b"/run/restarting\x00") == "yes" {
+    let active = onboard && service is (Running(_, _, _) | Waiting(_, _))
+    if active {
+      delay = restart.wait(delay, monotonic_ms(), trial=trial_pending)
+    }
+    let n = read_input(input, delay, boot.serial is Some(_), watch.fd)
+    if active {
+      let now = monotonic_ms()
+      let at_deadline = trial &&
+        now >= @model.SYSTEM_TRIAL_SECONDS.to_int64() * 1000L
+      trial_pending = trial && !at_deadline
+      let expired = at_deadline && proc_text(b"/run/confirmed\x00") != "yes"
+      let requested = !expired &&
+        restart.due is None &&
+        proc_text(b"/run/restarting\x00") == "yes"
+      if restart.ready(now, requested~, expired~) {
         if expired {
           println("init: unconfirmed trial expired")
         }

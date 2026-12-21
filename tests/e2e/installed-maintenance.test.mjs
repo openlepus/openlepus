@@ -151,6 +151,30 @@ test(firmwareName + " production remains log-only with a retained serial credent
   assert(!/OPENLEPUS_UART_INPUT_SENTINEL|Press Enter to log in|login: |Password: |lepus> /.test(serial.slice(before)));
 });
 
+// A progress event or a new boot slot cannot stand in for a delivered receipt.
+async function installAndCheckReceipt(page, mark) {
+  const start = await page.evaluate(() => performance.now());
+  const [response] = await Promise.all([
+    page.waitForResponse(r => r.request().method() === "POST" &&
+      r.url().endsWith("/api/v1/update"), {timeout:120000}),
+    page.locator("#install:enabled").click(),
+  ]);
+  assert.equal(response.status(), 202);
+  assert.equal(response.headers()["x-openlepus-code"], "restarting");
+  assert.equal(await response.finished(), null);
+  // Large uploads can evict the response from Chrome's inspector cache.
+  // Read the browser's completed same-origin transfer size instead.
+  const bytes = await page.waitForFunction(({url, start}) =>
+    performance.getEntriesByName(url, "resource")
+      .find(entry => entry.initiatorType === "xmlhttprequest" && entry.startTime >= start)?.decodedBodySize,
+    {url:response.url(), start}, {timeout:5000});
+  const size = await bytes.jsonValue();
+  assert(size > 0);
+  const length = response.headers()["content-length"];
+  if (length !== undefined) assert.equal(size, Number(length));
+  mark("update-body", size);
+}
+
 test(firmwareName + ` signed updates disable and restore the ${profile} console`, {timeout:240000}, t => traceSteps(t, "firmware", async mark => {
   const dir = await mkdtemp("/tmp/openlepus-installed-transition-");
   t.after(() => rm(dir, {recursive:true, force:true}));
@@ -164,9 +188,7 @@ test(firmwareName + ` signed updates disable and restore the ${profile} console`
   const originalSeed = await region(dir + "/state.img", 65536, 65536);
   await page.locator("#update-toggle").click();
   await page.locator("#bundle:enabled").setInputFiles(images + (direct ? "/test-2.olup" : "/test-2.olst"));
-  const response = page.waitForResponse(r => r.url().endsWith("/api/v1/update"), {timeout:120000});
-  await page.locator("#install").click();
-  assert.equal((await response).status(), 202);
+  await installAndCheckReceipt(page, mark);
   if (direct) await router.expect(slotHandoff("B", 1));
   else await router.expect(/OpenLepus EFI: selected slot B/);
   await router.expect(/routing ready/);
@@ -193,9 +215,7 @@ test(firmwareName + ` signed updates disable and restore the ${profile} console`
   await delay(2000);
   assert(!/OPENLEPUS_UART_INPUT_SENTINEL|Press Enter to log in|login: |Password: |lepus> /.test(serial.slice(before)));
   await page.locator("#bundle:enabled").setInputFiles(images + (direct ? "/test-3.olup" : "/test-3.olst"));
-  const restored = page.waitForResponse(r => r.url().endsWith("/api/v1/update"), {timeout:120000});
-  await page.locator("#install:enabled").click();
-  assert.equal((await restored).status(), 202);
+  await installAndCheckReceipt(page, mark);
   if (direct) await router.expect(slotHandoff("A", 1));
   else await router.expect(/OpenLepus EFI: selected slot A/);
   await router.expect(/routing ready/);
