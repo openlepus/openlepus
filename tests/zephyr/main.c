@@ -1,3 +1,4 @@
+#include <moonbit.h>
 #include <zephyr/drivers/uart.h>
 #include <zephyr/kernel.h>
 #include <zephyr/net/ethernet.h>
@@ -14,6 +15,13 @@ extern void moonbit_allocator_init(void);
 static unsigned allocations, releases, live, peak;
 
 void moonbit_runtime_init(int argc, char **argv) { moonbit_allocator_init(); }
+// The freestanding runtime has no stderr for MoonBit diagnostics.
+void moonbit_eprintln(moonbit_string_t message) {
+  for (unsigned i = 0; i < Moonbit_array_length(message); ++i)
+    printk("%c", message[i] < 128 ? message[i] : 63);
+  printk("\n");
+}
+
 _Noreturn void moonbit_panic(void) {
   k_panic();
   CODE_UNREACHABLE;

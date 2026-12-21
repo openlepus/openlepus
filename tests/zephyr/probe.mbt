@@ -19,10 +19,12 @@ let outgoing : FixedArray[Byte] = FixedArray::make(1518, b'\x00')
 ///|
 priv struct Pending {
   mut plan : Plan
+  mut reply_port : Int32
+  mut reply : Bytes
 }
 
 ///|
-let current : Pending = { plan: blocked, }
+let current : Pending = { plan: blocked, reply_port: 0, reply: b"", }
 
 ///|
 /// The adapter retains both buffers for the lifetime of the guest.
@@ -36,12 +38,58 @@ pub fn frame_buffer(output : Int32) -> FixedArray[Byte] {
 
 ///|
 pub fn egress(port : Int32, length : Int32, now : Int64) -> Int32 {
-  current.plan = bridge.receive(port, incoming, length, now)
-  current.plan.mask
+  current.reply_port = 0
+  let index = port - 1
+  guard port >= 1 &&
+    port <= 5 &&
+    length >= 42 &&
+    length <= 1514 &&
+    bridge.ports[index].enabled &&
+    bridge.ports[index].pvid == 1 &&
+    (word(incoming, 12) == 0x0806 || word(incoming, 12) == 0x0800) &&
+    (incoming[6] & 1) == 0 else {
+    current.plan = bridge.receive(port, incoming, length, now)
+    return current.plan.mask
+  }
+  let frame = Bytes::from_array(incoming[:length])
+  let direct = frame[:6].equal_to_bytes(server_mac)
+  current.plan = if direct {
+    blocked
+  } else {
+    bridge.receive(port, incoming, length, now)
+  }
+  guard (direct || frame[:6].equal_to_bytes(b"\xff\xff\xff\xff\xff\xff")) &&
+    !frame[6:12].equal_to_bytes(b"\x00\x00\x00\x00\x00\x00") &&
+    !frame[6:12].equal_to_bytes(server_mac) else {
+    return current.plan.mask
+  }
+  if direct {
+    bridge.rx[index] += 1L
+    bridge.received[index] += length.to_int64()
+  }
+  let result = if word(incoming, 12) == 0x0806 {
+    arp_answer(frame)
+  } else {
+    server.ethernet((now / 1000L).reinterpret_as_uint64(), server_mac, frame[:])
+  }
+  guard result is Some(reply) && reply.length() <= outgoing.length() else {
+    return current.plan.mask
+  }
+  current.reply = reply
+  current.reply_port = port
+  bridge.tx[index] += 1L
+  bridge.sent[index] += reply.length().to_int64()
+  current.plan.mask | (1 << index)
 }
 
 ///|
 pub fn emit_frame(port : Int32) -> Int32 {
+  if port == current.reply_port {
+    for i in 0..<current.reply.length() {
+      outgoing[i] = current.reply[i]
+    }
+    return current.reply.length()
+  }
   current.plan.render(port, incoming, outgoing)
 }
 
@@ -310,4 +358,41 @@ pub fn apply_port(now : Int64) -> Int32 {
   )
   journal.outcome = 0
   200
+}
+
+///|
+let server : @dhcp.Engine = @dhcp.Engine::start(
+  @dhcp.Store::new(Lan, 8).unwrap(),
+  {
+    network: { server_id: 0xc0000201U, mask: 0xffffff00U, router: 0U, dns: 0U, },
+    first: 0xc0000264U,
+    last: 0xc0000267U,
+    lease_seconds: 60U,
+  },
+  0UL,
+).unwrap()
+
+///|
+let server_mac : Bytes = b"\x02\x00\x00\x00\x07\x01"
+
+///|
+/// Resolve just the lab server address for unicast renewal and release.
+fn arp_answer(frame : Bytes) -> Bytes? {
+  let sender = Bytes::makei(6, i => frame[6 + i])
+  let address = b"\xc0\x00\x02\x01"
+  guard frame[14:22].equal_to_bytes(b"\x00\x01\x08\x00\x06\x04\x00\x01") &&
+    frame[22:28].equal_to_bytes(sender) &&
+    frame[38:42].equal_to_bytes(address) else {
+    return None
+  }
+  Some(
+    sender +
+    server_mac +
+    b"\x08\x06\x00\x01\x08\x00\x06\x04\x00\x02" +
+    server_mac +
+    address +
+    sender +
+    Bytes::makei(4, i => frame[28 + i]) +
+    Bytes::make(18, 0),
+  )
 }

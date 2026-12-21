@@ -1,3 +1,4 @@
+import { verifyDhcp } from "./switch-dhcp.mjs";
 // Explicit lab test. The ELF contains the actual page, Wasm and API.
 import {
   mkdtempSync,
@@ -127,12 +128,34 @@ async function boot() {
   guest.stdout.on("data", (data) => (uart = (uart + data).slice(-65536)));
   await until(() => uart.includes("P3 ready"));
 }
-try {
+suite: try {
   await boot();
   console.log("Guest ready", url);
   if (process.argv.includes("--serve")) {
     await Promise.race([once(process, "SIGINT"), once(process, "SIGTERM"), once(guest, "exit")]);
   } else {
+    await verifyDhcp(
+      async (id, wire) => {
+        const before = uart.length;
+        peers[id - 1].write(wire);
+        await until(() => uart.slice(before).includes("P4 in="));
+        await sleep(80);
+        const response = received[id - 1];
+        if (wire[4] !== 255) {
+          for (const [i, data] of received.entries())
+            if (i !== id - 1) assert.equal(data.length, 0);
+        }
+        received = peers.map(() => Buffer.alloc(0));
+        return response;
+      },
+      async (profile) => {
+        guest.stdin.write(profile);
+        await until(() => uart.includes("P4 profile=" + profile));
+      },
+    );
+    if (process.argv.includes("--dhcp-only")) break suite;
+    await boot();
+
     browser = await chromium.launch({ channel: "chrome" });
     for (const lang of ["en", "zh"]) {
       const zh = lang === "zh";

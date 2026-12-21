@@ -5,20 +5,28 @@ zephyr_compile_options(-mno-outline-atomics)
 
 set(sdk "$ENV{MOON_HOME}")
 set(core "${sdk}/lib/core/_build/llvm/release/bundle")
+file(GLOB_RECURSE core_packages CONFIGURE_DEPENDS "${core}/*.core")
 set(switch_core "${CMAKE_CURRENT_SOURCE_DIR}/../../libs/model/switching/switch.mbt")
 list(APPEND switch_core "${CMAKE_CURRENT_SOURCE_DIR}/../../libs/model/switching/record.mbt"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../libs/model/service/trial.mbt")
+set(root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
+set(dhcp "${root}/_build/llvm/release/build/openlepus/model/service/dhcp")
+file(GLOB_RECURSE dhcp_sources CONFIGURE_DEPENDS "${root}/libs/model/service/dhcp/*.mbt"
+  "${root}/libs/model/service/dhcp/*pkg")
 set(obj "${CMAKE_CURRENT_BINARY_DIR}/probe.o")
 add_custom_command(OUTPUT ${obj}
+  COMMAND ${CMAKE_COMMAND} -E chdir ${root} moon build libs/model/service/dhcp --release --target llvm --deny-warn
   COMMAND moonc build-package ${CMAKE_CURRENT_SOURCE_DIR}/probe.mbt ${switch_core} -pkg probe
     -target llvm -i ${core}/builtin/builtin.mi:moonbitlang/core/builtin
-    -i ${core}/prelude/prelude.mi:prelude -o probe.core
-  COMMAND moonc link-core ${core}/builtin/builtin.core probe.core -main probe
+    -i ${dhcp}/dhcp.mi:dhcp -i ${core}/prelude/prelude.mi:prelude -o probe.core
+  COMMAND moonc link-core ${core_packages}
+    ${dhcp}/internal/state/state.core ${dhcp}/internal/table/table.core
+    ${dhcp}/rules/rules.core ${dhcp}/dhcp.core probe.core -main probe
     -exported_functions probe,egress,count,profile,frame_buffer,emit_frame,management_buffer,snapshot,apply_port,recover,expire -target llvm -llvm-target aarch64-none-elf
     -llvm-opt z -emit-llvm-ir -o probe.bc
   COMMAND llc -mattr=-neon,-fp-armv8 -filetype=obj probe.bc -o ${obj}
   COMMAND llvm-objcopy --redefine-sym main=probe_init ${obj}
-  DEPENDS probe.mbt ${switch_core} ${core}/builtin/builtin.core VERBATIM)
+  DEPENDS probe.mbt ${dhcp_sources} ${switch_core} ${core_packages} VERBATIM)
 set(runtime "${sdk}/lib/runtime/runtime.c")
 set_source_files_properties(${runtime} PROPERTIES COMPILE_DEFINITIONS
   "MOONBIT_NATIVE_NO_SYS_HEADER;malloc=probe_alloc;free=probe_free")
