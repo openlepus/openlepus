@@ -1,0 +1,95 @@
+import assert from "node:assert/strict";
+import {createServer} from "node:http";
+import {once} from "node:events";
+import {readFile} from "node:fs/promises";
+import test from "node:test";
+import {chromium} from "playwright-core";
+import {buildPath} from "./artifacts.mjs";
+
+// Real browser transport, adapter and Wasm decoder, with an independent server.
+// A stalled opening request differs from a live stream missing its heartbeat.
+for (const stall of ["headers", "snapshot"]) {
+  test("Rescue bounds the first snapshot after reconnect: " + stall, async t => {
+    const script = await readFile("apps/dashboard/public/diagnostics.js");
+    const wasm = await readFile(buildPath("wasm-gc/release/build/openlepus/dashboard/diagnostics/diagnostics.wasm"));
+    const streams = [], sockets = new Set();
+    let posts = 0;
+    const server = createServer((req, res) => {
+      if (req.method !== "GET") {
+        posts++;
+        res.writeHead(405).end();
+      } else if (req.url === "/diagnostics.js") {
+        res.writeHead(200, {"Content-Type":"text/javascript"}).end(script);
+      } else if (req.url === "/diagnostics.wasm") {
+        res.writeHead(200, {"Content-Type":"application/wasm"}).end(wasm);
+      } else if (req.url === "/events") {
+        const stream = {res, closed:false};
+        streams.push(stream);
+        res.on("close", () => { stream.closed = true; });
+        if (streams.length !== 2 || stall === "snapshot") {
+          res.writeHead(200, {"Content-Type":"text/event-stream", "Cache-Control":"no-store"});
+          res.flushHeaders();
+        }
+        if (streams.length !== 2) res.write("data: unverified idle\n\n");
+      } else {
+        res.writeHead(200, {"Content-Type":"text/html"}).end(`<!doctype html>
+          <html lang=en><head><link rel=icon href="data:,"></head><body>
+          <h1></h1><span id=activity role=status></span><p id=media-note></p>
+          <progress id=write-progress hidden></progress>
+          <form action=/check method=post><button id=check disabled>Check entire disk</button></form>
+          <script type=module src=/diagnostics.js></script></body></html>`);
+      }
+    });
+    server.on("connection", socket => {
+      sockets.add(socket);
+      socket.on("close", () => sockets.delete(socket));
+    });
+    t.after(async () => {
+      const closed = once(server, "close");
+      server.close();
+      for (const socket of sockets) socket.destroy();
+      await closed;
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const browser = await chromium.launch({channel:"chrome"});
+    t.after(() => browser.close());
+    const page = await browser.newPage({serviceWorkers:"block"});
+    page.setDefaultTimeout(2000);
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.clock.install({time:new Date("2026-01-01T00:00:00Z")});
+    await page.clock.pauseAt(new Date("2026-01-01T00:00:01Z"));
+    await page.goto("http://127.0.0.1:" + server.address().port);
+    const check = page.locator("#check");
+    const idle = page.locator('#activity[data-state="idle"]');
+    const stale = page.locator('#activity[data-state="stale"]');
+    await idle.waitFor({state:"attached"});
+    assert(await check.isEnabled());
+    const requests = async count => {
+      for (let i = 0; i < 100 && streams.length < count; i++)
+        await new Promise(resolve => setTimeout(resolve, 10));
+      assert.equal(streams.length, count, "expected a fresh event request");
+    };
+    streams[0].res.destroy();
+    await stale.waitFor({state:"attached"});
+    assert(await check.isDisabled());
+    await page.clock.runFor(1000);
+    await requests(2);
+    await page.clock.runFor(3000);
+    assert(await check.isDisabled(), "a silent connection cannot restore authority");
+    await page.clock.runFor(1000);
+    await requests(3);
+    assert(streams[1].closed, "retire the stalled connection before retrying");
+    await idle.waitFor({state:"attached"});
+    assert(await check.isEnabled());
+    // After the first snapshot, retain the existing three-heartbeat window.
+    await page.clock.runFor(14999);
+    assert(await check.isEnabled());
+    await page.clock.runFor(1);
+    await stale.waitFor({state:"attached"});
+    assert(await check.isDisabled());
+    assert.equal(posts, 0, "recovery never submits a disk check or write");
+    assert.deepEqual(errors, []);
+  });
+}

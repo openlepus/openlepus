@@ -89,6 +89,24 @@ for (const [kinds, state] of cases) {
     browser = await chromium.launch({channel:"chrome"});
     const page = await browser.newPage({viewport:{width:390,height:844}});
     const origin = "http://127.0.0.1:"+port;
+    const traces = new Map();
+    const started = performance.now();
+    function observe(view, label) {
+      const events = [];
+      traces.set(view, {label, events});
+      const record = (kind, value) => {
+        if (events.length === 16) events.shift();
+        events.push({ms:Math.round(performance.now() - started), kind, value});
+      };
+      view.on("response", response => {
+        if (new URL(response.url()).pathname === "/events") record("events", response.status());
+      });
+      view.on("requestfailed", request => {
+        if (new URL(request.url()).pathname === "/events") record("failed", request.failure()?.errorText);
+      });
+      view.on("pageerror", error => record("pageerror", error.name));
+    }
+    observe(page, "page");
     if (kinds.length === 0) {
       await checkRescueAssets(origin, process.env.OPENLEPUS_RESCUE_DEDICATED === "1");
     }
@@ -108,6 +126,7 @@ for (const [kinds, state] of cases) {
       await page.locator('#activity[data-state="idle"]').waitFor({state:"attached"});
       const beforeScan = await page.locator("h1").textContent();
       const observer = await browser.newPage();
+      observe(observer, "observer");
       await observer.goto(origin);
       await observer.locator('#activity[data-state="idle"]').waitFor({state:"attached"});
       assert.equal(await observer.locator("h1").getAttribute("data-state"),"unverified");
@@ -124,8 +143,26 @@ for (const [kinds, state] of cases) {
         } finally {
           vm.kill("SIGCONT");
         }
-        for (const view of [page, observer]) {
-          await view.locator("#check:enabled").waitFor({timeout:10000});
+        const views = [page, observer];
+        try {
+          await Promise.all(views.map(view =>
+            view.locator("#check:enabled").waitFor({timeout:10000})));
+        } catch (error) {
+          const states = await Promise.allSettled(views.map(view => view.evaluate(() => ({
+            path:location.pathname,
+            state:document.querySelector("#activity")?.dataset.state,
+            media:document.querySelector("h1")?.dataset.state,
+            disabled:document.querySelector("#check")?.disabled,
+            visibility:document.visibilityState,
+          }))));
+          for (let i = 0; i < views.length; i++) {
+            const state = states[i];
+            t.diagnostic("Rescue resume " + JSON.stringify({
+              ...traces.get(views[i]),
+              state:state.status === "fulfilled" ? state.value : "unavailable",
+            }));
+          }
+          throw error;
         }
       } else {
         // The firmware reserves two streams. A third page can still load

@@ -113,6 +113,7 @@ jobs:
         run: |
           moon build apps/manager apps/manager/fixture apps/init/{lab,device} apps/network/{lab,device,dhcpd,dnsd,dnsfixture} apps/manager/guest apps/dashboard --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
           moon build apps/init/roles apps/network/{providers,providers_production,providers_serial,providers_development} --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
+          moon build apps/dashboard/diagnostics --target wasm-gc --release --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
           node --test tests/e2e/{production-entry,maintenance-entry}.test.mjs
           moon run apps/manager/build_pages --target-dir "$OPENLEPUS_BUILD_DIR"
       - name: Verify DNS forwarding between isolated loopback peers
@@ -123,6 +124,7 @@ jobs:
         run: |
           npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
           node --test tests/e2e/{subscription,dashboard}.test.mjs
+          node --test tests/e2e/rescue-subscription.test.mjs
           node --test --test-concurrency=1 tests/e2e/{interface,activity-ui,reservation-ui}.test.mjs
       - name: Publish line coverage to Coveralls
         id: coveralls
