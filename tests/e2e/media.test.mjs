@@ -199,8 +199,17 @@ test("interrupted install retries only identical media and activates last", t =>
   run([path],factory,1,4);
   assert.equal(digest(path),changed);
   patch(path,144*MiB,Buffer.of(0));
-  run([path],factory,1,5,7);
-  assert.equal(digest(path,4096,5120),createHash("sha256").update(Buffer.alloc(1024)).digest("hex"));
+  // Interrupt before the marker, partition table and final activation.
+  // Retry the very same medium each time and inspect it between boots.
+  const blank = createHash("sha256").update(Buffer.alloc(512)).digest("hex");
+  for (const part of [5,6,7]) {
+    run([path],factory,1,5,part);
+    assert.equal(digest(path,49*MiB,49*MiB+factory.length-256),
+      digest(base+"factory.olst",256,factory.length));
+    assert.equal(digest(path,5120,5632),part>5 ? digest(base+"factory.img",5120,5632) : blank);
+    assert.equal(digest(path,0,512),part>6 ? digest(base+"factory.img",0,512) : blank);
+    assert.equal(digest(path,4096,5120),createHash("sha256").update(Buffer.alloc(1024)).digest("hex"));
+  }
   const log = run([path],factory,1,0);
   t.diagnostic(log.match(/peak bytes \d+/)[0]);
   // The receipt at sector 11 is the only difference from the factory disk.
@@ -224,6 +233,11 @@ for (const active of ["A","B"]) test("repair protects identity, settings and con
   const before = protectedData();
   run([path],trialBundle,2,5,40);
   assert.deepEqual(protectedData(),before);
+  assert.equal(digest(path,4608,5120),digest(base+"factory.img",4608,5120));
+  // Stop after the inactive payload has been flushed but before its trial tag.
+  run([path],trialBundle,2,5,next==="A" ? 7 : 8);
+  assert.deepEqual(protectedData(),before);
+  assert.equal(digest(path,start,start+trialBundle.length-256),digest(base+"test-2.olst",256,trialBundle.length));
   assert.equal(digest(path,4608,5120),digest(base+"factory.img",4608,5120));
   run([path],trialBundle,2,0);
   assert.deepEqual(protectedData(),before);

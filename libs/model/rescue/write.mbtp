@@ -1,0 +1,64 @@
+///|
+#proof_import("BuiltIn")
+fn same_step(a : WriteStep, b : WriteStep) -> Bool = "infix ="
+
+///|
+fn plan_length(op : Operation, streamed : Bool) -> Int32 {
+  match op {
+    Install => if streamed { 5 } else { 7 }
+    Repair => if streamed { 1 } else { 2 }
+  }
+}
+
+///|
+/// A positive rank identifies exactly one pending write in each plan.
+/// Zero is successful completion. Negative ranks are not pending writes.
+fn writes_left(op : Operation, streamed : Bool, step : WriteStep) -> Int32 {
+  match step {
+    Complete => 0
+    Failed => -1
+    _ => match op {
+      Install => match step {
+        Receipt => if streamed { -1 } else { 7 }
+        Identity => if streamed { 5 } else { 6 }
+        Filesystems => if streamed { 4 } else { 5 }
+        Image => if streamed { -1 } else { 4 }
+        Marker => 3
+        PartitionTable => 2
+        Activate => 1
+        _ => -1
+      }
+      Repair => match step {
+        Image => if streamed { -1 } else { 2 }
+        TrySlot => 1
+        _ => -1
+      }
+    }
+  }
+}
+
+///|
+lemma unique_write(op : Operation, streamed : Bool, a : WriteStep, b : WriteStep) where {
+  proof_require: writes_left(op, streamed, a) >= 0,
+  proof_require: writes_left(op, streamed, a) == writes_left(op, streamed, b),
+  proof_ensure: same_step(a, b),
+} {
+}
+
+///|
+lemma last_write(op : Operation, streamed : Bool, step : WriteStep) where {
+  proof_require: writes_left(op, streamed, step) == 1,
+  proof_ensure: match op {
+    Install => same_step(step, Activate)
+    Repair => same_step(step, TrySlot)
+  },
+} {
+}
+
+///|
+lemma plan_bounds(op : Operation, streamed : Bool, step : WriteStep) where {
+  proof_ensure: plan_length(op, streamed) > 0,
+  proof_ensure: writes_left(op, streamed, step) <= plan_length(op, streamed),
+  proof_ensure: (writes_left(op, streamed, step) == 0) == same_step(step, Complete),
+} {
+}

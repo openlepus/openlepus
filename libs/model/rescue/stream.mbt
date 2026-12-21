@@ -63,7 +63,7 @@ pub fn StreamCursor::new(manifest : Bytes, length : Int32) -> StreamCursor? {
 ///|
 /// Return the exact size required before a digest can be consumed.
 pub fn StreamCursor::needed(self : StreamCursor) -> Int32 {
-  (self.plan.payload - self.offset).min(BLOCK_BYTES)
+  block_size(self.plan.payload, self.offset)
 }
 
 ///|

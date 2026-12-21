@@ -42,6 +42,8 @@ pub const UPDATE_INVALID : String = "update_invalid"
 
 pub const UPDATE_RESTARTING : String = "restarting"
 
+pub fn block_size(Int32, Int32) -> Int32
+
 pub fn dns_poll(UInt32, UInt32, partial~ : Bool, complete~ : Bool, pending~ : Bool, ended~ : Bool) -> Poll
 
 pub fn event_poll(UInt32, pending~ : Bool) -> Poll
@@ -150,7 +152,9 @@ pub(all) enum Operation {
   Install
   Repair
 }
+pub fn Operation::after_write(Self, WriteStep, streamed~ : Bool, ok~ : Bool) -> WriteStep
 pub fn Operation::completion(Self, Int32) -> Completion
+pub fn Operation::first_write(Self, streamed~ : Bool) -> WriteStep
 pub fn Operation::path(Self) -> Bytes
 
 #derive(Eq, @debug.Debug)
@@ -230,6 +234,20 @@ pub(all) enum Transfer {
   Interrupted
 }
 pub fn Transfer::parse(String) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum WriteStep {
+  Receipt
+  Identity
+  Filesystems
+  Image
+  Marker
+  PartitionTable
+  Activate
+  TrySlot
+  Complete
+  Failed
+}
 
 // Type aliases
 
