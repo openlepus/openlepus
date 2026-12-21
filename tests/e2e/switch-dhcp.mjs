@@ -1,3 +1,4 @@
+import { verifyDns } from "./switch-dns.mjs";
 // Independent Ethernet client. No host sockets or guest lease introspection.
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -44,6 +45,7 @@ function packet(id, type, xid, { address, requested, seconds = 60, corrupt = fal
 
 export async function verifyDhcp(exchange, changeProfile) {
   let xid = 42;
+  let dns;
   async function send(id, type, expected, args = {}) {
     const wire = packet(id, type, xid, args);
     const response = await exchange(id, wire);
@@ -79,7 +81,9 @@ export async function verifyDhcp(exchange, changeProfile) {
     assert.deepEqual([...options.get(54)], server);
     if (expected === 6) return;
     assert.deepEqual([...options.get(1)], [255, 255, 255, 0]);
-    assert(!options.has(3) && !options.has(6));
+    assert(!options.has(3));
+    assert.deepEqual([...options.get(6)], server);
+    if (expected === 5) dns = options.get(6);
     assert.equal(options.get(51).readUInt32BE(), args.seconds ?? 60);
     assert.deepEqual([...boot.subarray(16, 19)], [192, 0, 2]);
     assert(boot[19] >= 100 && boot[19] <= 103);
@@ -107,6 +111,8 @@ export async function verifyDhcp(exchange, changeProfile) {
   );
   xid++;
   assert.equal(await send(1, 3, 5, { address: a }), a);
+  const resolvedMac = answer.subarray(26, 32);
+  await verifyDns(exchange, dns, resolvedMac, 1, a);
   xid++;
   await send(2, 3, 6, { requested: a });
   const b = await bind(2),
@@ -121,8 +127,10 @@ export async function verifyDhcp(exchange, changeProfile) {
   assert.equal(await bind(1), d);
   console.log("DHCP expiry verified");
   await changeProfile("D");
+  await verifyDns(exchange, dns, resolvedMac, 2, b, true);
   await send(2, 1, 0);
   await changeProfile("V");
+  await verifyDns(exchange, dns, resolvedMac, 1, d, true);
   await send(1, 1, 0);
   console.log("disabled port and VLAN isolation verified");
 }

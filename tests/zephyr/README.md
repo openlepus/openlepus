@@ -39,10 +39,10 @@ QEMU with SIGTERM. A timeout or missing marker fails the run.
 
 - P0 reaches the application on the serial console.
 - P1 checks 10,000 array results and balanced allocations using the
-  SDK runtime on the 64 KiB Zephyr system heap. The switch, DHCP engine and buffers
-  retain 10,641 requested bytes across this probe. Peak requested bytes
-  were 11,673. These figures exclude allocator overhead, network buffers
-  and stacks. The linker reported 828 KiB of RAM for the image.
+  SDK runtime on the 64 KiB Zephyr system heap. The switch, network services and buffers
+  retain 10,764 requested bytes across this probe. Peak requested bytes
+  were 11,796. These figures exclude allocator overhead, network buffers
+  and stacks. The linker reported 836 KiB of RAM for the image.
 - P3 exercises the [MoonBit core](../../libs/model/switching/switch.mbt)
   with five independent virtio-net devices. Each has its own Unix
   socket pair. The host sends 34 baseline frames, compares every expected
@@ -201,7 +201,7 @@ on enabled ports with PVID 1. Its address is 192.0.2.1/24 and its MAC is
 02:00:00:00:07:01. ARP requests for this address support unicast renewal.
 Replies go back through the ingress port. The sixth management interface
 stays separate. The four-address pool spans 192.0.2.100 through 192.0.2.103
-with a maximum lease of 60 seconds. It advertises no router or DNS service.
+with a maximum lease of 60 seconds. It advertises the local DNS server and no router.
 
 The test checks a damaged IPv4 header, DISCOVER/OFFER and REQUEST/ACK,
 ARP, unicast renewal, NAK for an occupied address, pool exhaustion, RELEASE,
@@ -212,9 +212,35 @@ This single-LAN fixture uses the synchronous engine without conflict probes.
 Leases live in RAM and reset at boot. Use only disposable clients on the
 isolated lab links. P6 flash records still contain only port settings.
 
-To run only the DHCP checks with the same build and Node dependencies,
+To run only the DHCP and DNS checks with the same build and Node dependencies,
 use the following command from this directory. It skips Chrome.
 
 ```sh
 node ../e2e/switch-web.mjs "$out/zephyr/zephyr.elf" --dhcp-only
 ```
+
+## P8 Offline DNS on the data ports
+
+The same guest advertises 192.0.2.1 via DHCP option 6. On enabled ports
+with PVID 1, the [MoonBit adapter](dns.mbt) accepts untagged unicast
+IPv4 UDP queries to that address on port 53 from the directly attached
+192.0.2.0/24 subnet. It validates packet lengths and checksums, rejects
+fragments and IP options, and passes the DNS payload to the
+[shared local resolver](../../libs/model/service/dns/dispatch.mbt).
+Responses carry both IPv4 and UDP checksums.
+
+The static A record for openlepus.test points to 192.0.2.1 with a 30-second
+TTL. An AAAA query for that name gets an empty successful answer. Missing
+names under .test return NXDOMAIN. External names are refused. This fixture
+has no upstream, recursion, TCP listener or lease-derived names. The HTTP
+management interface remains on its separate link. Resolving the name
+does not expose the dashboard on a data port.
+
+The [wire client](../e2e/switch-dns.mjs) uses the DNS address from the
+DHCP ACK and the MAC from ARP. It verifies mixed-case lookup, answer
+bytes, TTL, negative answers, malformed questions, transport checksums,
+source and destination filtering, disabled ports and VLAN isolation.
+The P7 command with --dhcp-only runs these checks without Chrome.
+
+MoonBit hash initialization uses Zephyr's random API. The QEMU board
+uses a test random source suitable only for this isolated experiment.

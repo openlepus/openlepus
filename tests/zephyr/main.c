@@ -3,6 +3,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/net/ethernet.h>
 #include <zephyr/net/net_pkt.h>
+#include <zephyr/random/random.h>
 
 extern int probe_init(int argc, char **argv);
 extern int probe(int seed);
@@ -15,6 +16,12 @@ extern void moonbit_allocator_init(void);
 static unsigned allocations, releases, live, peak;
 
 void moonbit_runtime_init(int argc, char **argv) { moonbit_allocator_init(); }
+
+// MoonBit seeds its hash tables here. QEMU uses Zephyr test randomness.
+int32_t moonbit_rt_get_random(moonbit_bytes_t bytes) {
+  return sys_csrand_get(bytes, Moonbit_array_length(bytes));
+}
+
 // The freestanding runtime has no stderr for MoonBit diagnostics.
 void moonbit_eprintln(moonbit_string_t message) {
   for (unsigned i = 0; i < Moonbit_array_length(message); ++i)
