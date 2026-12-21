@@ -39,26 +39,21 @@ fn Engine::discover(
     if self.pool.contains(row.address) &&
       row.state.belongs_to(key) &&
       self.eligible(req.chaddr, row.address) {
-      // The guard second reserves the address but is never a lease.
-      if row.state is Assigned(lease, _, _) && lease.expires_at <= store.now {
-        return Done(None)
-      }
-      if row.state.proposal() is Some(p) && p.xid == req.xid {
-        return Done(
-          self.pending(req, Some(offer(row.address, p.seconds(store.now)))),
-        )
-      }
-      // A delayed copy of the original DISCOVER can arrive after the
-      // ACK. Replaying the pair must not create a second transaction.
-      if row.state is Assigned(lease, Some(r), _) &&
-        r.phase == Selecting &&
-        r.xid == req.xid {
-        return Done(
-          self.pending(
-            req,
-            Some(offer(row.address, (lease.expires_at - store.now).to_uint())),
-          ),
-        )
+      let deadline = row.state.lease_deadline()
+      match @state.discover(row.state, store.now, deadline, req.xid) {
+        Wait => return Done(None)
+        RepeatOffer(p) =>
+          return Done(
+            self.pending(req, Some(offer(row.address, p.seconds(store.now)))),
+          )
+        RepeatLease =>
+          return Done(
+            self.pending(
+              req,
+              Some(offer(row.address, (deadline - store.now).to_uint())),
+            ),
+          )
+        Refresh => ()
       }
       // RFC 2131 §4.3.1. A new transaction without option 51 keeps the
       // previous expiry. Recompute the remaining lifetime even on retries.
@@ -72,11 +67,7 @@ fn Engine::discover(
           }
         _ => proposal
       }
-      let state : Occupancy = match row.state {
-        Assigned(lease, receipt, _) => Assigned(lease, receipt, Some(proposal))
-        Pending(_) => Pending(proposal)
-        Checking(_, _) | Quarantined(_) | Held(_) => continue
-      }
+      guard @state.offer(row.state, proposal) is Some(state) else { continue }
       store.set(i, state)
       store.record(Offered(row.address))
       return Done(
@@ -95,11 +86,12 @@ fn Engine::candidate(
   checks : Int32,
 ) -> Action {
   let store = self.store
-  let state : Occupancy = if checks > 0 {
-    Checking({ ..proposal, expires_at: store.now + 2UL, }, store.revision + 1UL)
-  } else {
-    Pending(proposal)
-  }
+  let state : Occupancy[Lease] = @state.candidate(
+    proposal,
+    checks,
+    store.now,
+    store.revision + 1UL,
+  )
   guard self.next_free(req) is Some(address) && store.insert(address, state) else {
     store.record(Exhausted)
     return Done(None)
@@ -123,22 +115,11 @@ fn Engine::candidate(
 /// An existing lease is still valid until release, decline or expiry.
 fn Store::withdraw(self : Store, key : Client, xid : UInt32) -> Unit {
   self.retain((i, row) => {
-    if row.state is Checking(p, _) && p.client == key && p.xid == xid {
-      self.record(Withdrawn(row.address))
-      return false
+    let matches = match row.state {
+      Checking(p, _) | Pending(p) | Assigned(_, _, Some(p)) => p.client == key
+      _ => false
     }
-    guard row.state.proposal() is Some(p) && p.client == key && p.xid == xid else {
-      return true
-    }
-    self.record(Withdrawn(row.address))
-    match row.state {
-      Pending(_) | Checking(_, _) => false
-      Assigned(lease, receipt, _) => {
-        self.set(i, Assigned(lease, receipt, None))
-        true
-      }
-      Quarantined(_) | Held(_) => true
-    }
+    self.apply_sweep(i, @state.withdraw(row.state, matches, xid), silent=false)
   })
 }
 
@@ -167,42 +148,59 @@ fn Engine::request(self : Engine, req : Request, key : Client) -> Reply? {
   if !self.pool.on_link(address) {
     return Some(store.reject(address))
   }
-  if self.pool.contains(address) &&
-    store.find(address) is Some(i) &&
-    store.rows[i].state.belongs_to(key) {
-    let row = store.rows[i]
-    if phase == Selecting && row.state.proposal() is Some(p) && p.xid == req.xid {
-      let hostname = match (p.hostname, row.state) {
-        (None, Assigned(lease, _, _)) => lease.hostname
-        _ => p.hostname
+  if self.pool.contains(address) && store.find(address) is Some(i) {
+    let state = store.rows[i].state
+    let belongs = state.belongs_to(key)
+    let selecting = phase == Selecting
+    let deadline = state.lease_deadline()
+    // Receipt timestamps are taken at the grant. A client may reuse
+    // the same renewal xid at T1.
+    let retry = belongs &&
+      deadline > store.now &&
+      state is Assigned(_, Some(r), _) &&
+      @rules.replay(
+        selecting,
+        r.phase == phase,
+        r.xid == req.xid,
+        store.now - r.at,
+        deadline - r.at,
+      )
+    let eligible = belongs &&
+      !selecting &&
+      !retry &&
+      self.eligible(req.chaddr, address)
+    match
+      @state.request(
+        state,
+        belongs~,
+        selecting~,
+        xid=req.xid,
+        now=store.now,
+        deadline~,
+        retry~,
+        eligible~,
+      ) {
+      Select(p) => {
+        let hostname = match (p.hostname, state) {
+          (None, Assigned(lease, _, _)) => lease.hostname
+          _ => p.hostname
+        }
+        return Some(store.grant(i, req, phase, p.seconds(store.now), hostname))
       }
-      return Some(store.grant(i, req, phase, p.seconds(store.now), hostname))
-    }
-    if row.state is Assigned(lease, receipt, _) {
-      guard lease.expires_at > store.now else { return None }
-      // Retransmit a lost ACK without turning a retry into a new lease.
-      // Clients can reuse a renewal xid at T1.
-      let retry = receipt is Some(r) &&
-        @rules.replay(
-          phase == Selecting,
-          r.phase == phase,
-          r.xid == req.xid,
-          store.now - r.at,
-          lease.expires_at - r.at,
-        )
-      // A restored reservation can conflict with an unexpired trial
-      // binding. Honor its original deadline without extending it.
-      if retry || (phase != Selecting && !self.eligible(req.chaddr, address)) {
-        return Some({
-          kind: Ack,
-          yiaddr: address,
-          lease_seconds: Some((lease.expires_at - store.now).to_uint()),
-        })
-      }
-      if phase != Selecting {
+      Renew(lease) => {
         let seconds = self.pool.duration(req.lease_seconds)
         return Some(store.grant(i, req, phase, seconds, lease.hostname))
       }
+      // Honor a lost ACK or a trial binding that conflicts with a
+      // restored reservation without extending the promise.
+      Replay =>
+        return Some({
+          kind: Ack,
+          yiaddr: address,
+          lease_seconds: Some((deadline - store.now).to_uint()),
+        })
+      Silence => return None
+      Unknown => ()
     }
   }
   if phase == Selecting ||
@@ -242,8 +240,13 @@ fn Store::grant(
     for j, other in self.slots() {
       if other.address != address &&
         other.state is Assigned(previous, _, _) &&
-        previous.client() == key {
-        self.set(j, Held(previous.expires_at))
+        @state.transfer(
+          other.state,
+          previous.client() == key,
+          previous.expires_at,
+        )
+        is Some(hold) {
+        self.set(j, hold)
         self.record(Held(other.address))
       }
     }
@@ -260,7 +263,7 @@ fn Store::grant(
     expires_at: self.now + seconds.to_uint64(),
   }
   let receipt : Receipt = { xid: req.xid, phase, at: self.now, }
-  self.set(i, Assigned(lease, Some(receipt), None))
+  self.set(i, @state.bind(lease, receipt))
   self.record(if renew { Renewed(address) } else { Bound(address) })
   { kind: Ack, yiaddr: address, lease_seconds: Some(seconds), }
 }

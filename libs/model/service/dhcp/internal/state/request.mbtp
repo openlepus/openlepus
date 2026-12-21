@@ -1,0 +1,61 @@
+///|
+predicate[L] offered_to(row : Occupancy[L], p : Proposal) {
+  match row {
+    Pending(current) => same(p,current)
+    Assigned(_l,_r,Some(current)) => same(p,current)
+    _ => false
+  }
+}
+
+///|
+predicate[L] authorized(row : Occupancy[L], belongs : Bool, selecting : Bool, xid : UInt32, action : Decision[L]) {
+  match action {
+    Select(p) => belongs && selecting && xid == p.xid && offered_to(row,p)
+    Renew(l) => belongs && !selecting && (match row {
+      Assigned(current,_r,_p) => same(l,current)
+      _ => false
+    })
+    _ => true
+  }
+}
+
+///|
+predicate matches_offer(extra : Option[Proposal], selecting : Bool, xid : UInt32) {
+  match extra {
+    Some(p) => selecting && xid == p.xid
+    None => false
+  }
+}
+
+///|
+predicate[L] decided(row : Occupancy[L], belongs : Bool, selecting : Bool, xid : UInt32, now : UInt64, deadline : UInt64, retry : Bool, eligible : Bool, action : Decision[L]) {
+  if belongs {
+    match row {
+      Pending(p) => if selecting && p.xid == xid { same(action,Select(p)) } else { same(action,Unknown) }
+      Assigned(l,_r,extra) =>
+        if matches_offer(extra,selecting,xid) {
+          match action { Select(_) => true; _ => false }
+        } else {
+          (now >= deadline → same(action,Silence)) &&
+          (now < deadline && retry → same(action,Replay)) &&
+          (now < deadline && !retry && selecting → same(action,Unknown)) &&
+          (now < deadline && !retry && !selecting && eligible → same(action,Renew(l))) &&
+          (now < deadline && !retry && !selecting && !eligible → same(action,Replay))
+        }
+      _ => same(action,Unknown)
+    }
+  } else {
+    same(action,Unknown)
+  }
+}
+
+///|
+predicate[L] removal(row : Occupancy[L], belongs : Bool, decline : Bool, action : Removal) {
+  match row {
+    Assigned(_l,_r,_p) => if belongs {
+      if decline { same(action,Decline) } else { same(action,Release) }
+    } else { same(action,Ignore) }
+    Pending(_) => if belongs && decline { same(action,Decline) } else { same(action,Ignore) }
+    _ => same(action,Ignore)
+  }
+}

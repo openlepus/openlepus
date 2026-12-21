@@ -1,0 +1,41 @@
+///|
+predicate acknowledged(receipt : Option[Receipt], xid : UInt32) {
+  match receipt {
+    Some(r) => same(r.phase, Selecting) && r.xid == xid
+    None => false
+  }
+}
+
+///|
+predicate[L] discovery(row : Occupancy[L], now : UInt64, deadline : UInt64, xid : UInt32, action : Discovery) {
+  match row {
+    Pending(p) =>
+      if xid == p.xid { same(action, RepeatOffer(p)) } else { same(action, Refresh) }
+    Assigned(_l, receipt, extra) =>
+      if now >= deadline {
+        same(action, Wait)
+      } else {
+        match action {
+          Wait => false
+          RepeatOffer(p) => same(extra, Some(p)) && xid == p.xid
+          RepeatLease => !matches_offer(extra, true, xid) && acknowledged(receipt, xid)
+          Refresh => !matches_offer(extra, true, xid) && !acknowledged(receipt, xid)
+        }
+      }
+    _ => same(action, Wait)
+  }
+}
+
+///|
+/// The same clock ceiling covers the probe, offer, quarantine and
+/// longest finite lease. Keep the integer boundary tests as well.
+lemma lease_room(now : UInt64, duration : UInt64) where {
+  proof_require: now <= 0xffffffff00000000UL,
+  proof_require: duration > 0UL,
+  proof_require: duration < 0xffffffffUL,
+  proof_ensure: now + duration > now,
+  proof_ensure: now + duration < 0xffffffffffffffffUL,
+  proof_ensure: now + 2UL < 0xffffffffffffffffUL,
+  proof_ensure: now + 60UL < 0xffffffffffffffffUL,
+  proof_ensure: now + 600UL < 0xffffffffffffffffUL,
+} {}

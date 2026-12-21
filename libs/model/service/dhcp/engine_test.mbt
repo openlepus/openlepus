@@ -296,3 +296,34 @@ test "INFORM and malformed requests leave allocation and deadlines untouched" {
   assert_eq(server.snapshot(), before)
   assert_eq(server.receive(1UL, a), Some(wire_offer))
 }
+
+///|
+/// An outstanding longer offer can outlive its original lease. The
+/// guard changes the edit path, never the advertised duration.
+test "a new offer wins at the old deadline under both clock policies" {
+  for guard_second in [false, true] {
+    let store = @dhcp.Store::new(Lan, 1, guard_second~).unwrap()
+    let server = @dhcp.Engine::start(store, pool, 0UL).unwrap()
+    let short = { ..discover(1), lease_seconds: Some(8U), }
+    let ip = bind(server, short, 0UL)
+    let next = { ..short, xid: 27U, lease_seconds: Some(120U), }
+    let offer = server.receive(7UL, next).unwrap()
+    assert_eq(offer, { kind: Offer, yiaddr: ip, lease_seconds: Some(120U), })
+    let before = server.snapshot().unwrap().revision
+    // Without a matching SELECTING request, there is no extra second
+    // to advertise and no lease to extend.
+    let renewal = { ..next, kind: Request, ciaddr: ip, }
+    assert_eq(server.receive(8UL, renewal), None)
+    let ack = server.receive(8UL, selecting(next, ip)).unwrap()
+    assert_eq(ack, { ..offer, kind: Ack, })
+    let view = server.snapshot().unwrap()
+    assert_eq(view.leases.length(), 1)
+    assert_eq(view.leases[0].expires_at, 128UL)
+    let edits = view.changes.filter(c => c.revision > before).map(c => c.event)
+    if guard_second {
+      assert_eq(edits, [Renewed(ip)])
+    } else {
+      assert_eq(edits, [Expired(ip), Bound(ip)])
+    }
+  }
+}

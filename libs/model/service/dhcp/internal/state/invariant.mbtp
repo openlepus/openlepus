@@ -1,0 +1,133 @@
+///|
+/// A live proposal on an assigned address must have the same owner.
+/// Its clock can differ from the grant's clock.
+predicate[L] aligned(row : Occupancy[L], key : (L) -> Client) {
+  match row {
+    Assigned(l,_r,Some(p)) => same(key(l),p.client)
+    _ => true
+  }
+}
+
+///|
+/// The caller projects exact equality on the option 61 or hardware key.
+/// Checking, Held and Quarantined are never grant sources.
+predicate[L] belongs_to(row : Occupancy[L], key : (L) -> Client, who : Client) {
+  match row {
+    Assigned(l,_r,_p) => same(key(l),who)
+    Pending(p) => same(p.client,who)
+    _ => false
+  }
+}
+
+///|
+/// Install an offer for the request's client only on its current row.
+/// A duplicate DISCOVER reuses the prior offer or receipt unchanged.
+lemma[L] attach(
+  row : Occupancy[L], key : (L) -> Client, p : Proposal, next : Occupancy[L],
+) where {
+  proof_require: belongs_to(row,key,p.client),
+  proof_require: offered(row,p,Some(next)),
+  proof_ensure: aligned(next,key),
+  proof_ensure: carries(row,next),
+} {
+  match row {
+    Assigned(l,r,_) => {
+      proof_assert (same(key(l),p.client))
+      proof_assert (same(next,Assigned(l,r,Some(p))))
+    }
+    Pending(_) => { proof_assert (same(next,Pending(p))) }
+    _ => { proof_assert (false) }
+  }
+}
+
+///|
+/// Every SELECTING write consumes a proposal for this client and xid.
+/// In particular, a reply for another client's transaction cannot be
+/// used to renew a binding with a different key.
+lemma[L] selected_owner(
+  row : Occupancy[L], key : (L) -> Client, who : Client, p : Proposal, xid : UInt32, selecting : Bool,
+) where {
+  proof_require: aligned(row,key),
+  proof_require: authorized(row,belongs_to(row,key,who),selecting,xid,Select(p)),
+  proof_ensure: same(p.client,who),
+  proof_ensure: p.xid == xid,
+  proof_ensure: selecting,
+} {
+  proof_assert (belongs_to(row,key,who))
+  proof_assert (offered_to(row,p))
+  match row {
+    Pending(current) => { proof_assert (same(current,p)) }
+    Assigned(l,_r,Some(current)) => {
+      proof_assert (same(current,p))
+      proof_assert (same(key(l),current.client))
+      proof_assert (same(key(l),who))
+    }
+    _ => { proof_assert (false) }
+  }
+}
+
+///|
+/// A renewal never needs the move pass. Its holder is the same as
+/// the one that will be encoded in the new lease.
+lemma[L] renewed_owner(
+  row : Occupancy[L], key : (L) -> Client, who : Client, lease : L, xid : UInt32, selecting : Bool,
+) where {
+  proof_require: authorized(row,belongs_to(row,key,who),selecting,xid,Renew(lease)),
+  proof_ensure: same(key(lease),who),
+  proof_ensure: selecting == false,
+} {
+  proof_assert (belongs_to(row,key,who))
+  match row {
+    Assigned(l,_r,_p) => { proof_assert (same(l,lease)) }
+    _ => { proof_assert (false) }
+  }
+}
+
+///|
+/// All edits except attaching an offer either keep the whole row or
+/// install a row with no attached offer. A pending offer is not attached
+/// to an existing grant.
+predicate[L] clean(row : Occupancy[L]) {
+  match row {
+    Assigned(_l,_r,p) => same(p,None)
+    _ => true
+  }
+}
+
+///|
+lemma[L] unattached(row : Occupancy[L], key : (L) -> Client) where {
+  proof_require: clean(row),
+  proof_ensure: aligned(row,key),
+} {
+  match row {
+    Assigned(_l,_r,Some(_)) => { proof_assert (false) }
+    _ => { proof_assert (aligned(row,key)) }
+  }
+}
+
+///|
+/// Unify the target and non-target formulations. Quantifying over
+/// arbitrary clients makes the statement symmetric in the two slots.
+lemma[L] pair_owner(a : Occupancy[L], b : Occupancy[L], key : (L) -> Client, who : Client) where {
+  proof_require: distinct(a,b,key),
+  proof_ensure: separate(a,b,key,who),
+  proof_ensure: separate(b,a,key,who),
+} {
+  match a {
+    Assigned(l,_r,_p) => {
+      proof_assert (!owns(b,key,key(l)))
+      proof_assert (owns(a,key,who) → same(key(l),who))
+    }
+    _ => { proof_assert (!owns(a,key,who)) }
+  }
+}
+
+///|
+/// Re-establish the target formulation for the next grant. It suffices
+/// to instantiate separation at the first address's own client.
+lemma[L] pair_binding(l : L, receipt : Option[Receipt], extra : Option[Proposal], b : Occupancy[L], key : (L) -> Client) where {
+  proof_require: separate(Assigned(l,receipt,extra),b,key,key(l)),
+  proof_ensure: distinct(Assigned(l,receipt,extra),b,key),
+} {
+  proof_assert (owns(Assigned(l,receipt,extra),key,key(l)))
+}

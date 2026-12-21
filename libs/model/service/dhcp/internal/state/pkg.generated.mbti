@@ -1,0 +1,116 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/model/service/dhcp/internal/state"
+
+// Values
+pub fn[L] advance(Occupancy[L], UInt64, Bool) -> Sweep[L]
+
+pub fn[L] bind(L, Receipt) -> Occupancy[L]
+
+pub fn[L] candidate(Proposal, Int32, UInt64, UInt64) -> Occupancy[L]
+
+pub fn[L] cleared(Proposal, UInt64) -> Occupancy[L]
+
+pub fn[L] complete(Occupancy[L], Bool, UInt64, UInt64) -> Proposal?
+
+pub fn[L] discover(Occupancy[L], UInt64, UInt64, UInt32) -> Discovery
+
+pub fn[L] offer(Occupancy[L], Proposal) -> Occupancy[L]?
+
+pub fn[L] protection(Occupancy[L], Bool, Bool) -> Protection
+
+pub fn[L] quarantine(UInt64) -> Occupancy[L]
+
+pub fn[L] remove(Occupancy[L], belongs~ : Bool, decline~ : Bool) -> Removal
+
+pub fn[L] request(Occupancy[L], belongs~ : Bool, selecting~ : Bool, xid~ : UInt32, now~ : UInt64, deadline~ : UInt64, retry~ : Bool, eligible~ : Bool) -> Decision[L]
+
+pub fn[L] retire(Occupancy[L]) -> Sweep[L]
+
+pub fn successor(UInt64) -> UInt64?
+
+pub fn[L] transfer(Occupancy[L], Bool, UInt64) -> Occupancy[L]?
+
+pub fn[L] withdraw(Occupancy[L], Bool, UInt32) -> Sweep[L]
+
+// Errors
+
+// Types and methods
+#derive(Eq, Hash)
+pub(all) enum Client {
+  Identifier(Bytes)
+  Hardware(Bytes)
+}
+
+pub(all) enum Decision[L] {
+  Select(Proposal)
+  Renew(L)
+  Replay
+  Silence
+  Unknown
+}
+
+pub(all) enum Discovery {
+  Wait
+  RepeatOffer(Proposal)
+  RepeatLease
+  Refresh
+}
+
+pub(all) enum Occupancy[L] {
+  Checking(Proposal, UInt64)
+  Pending(Proposal)
+  Assigned(L, Receipt?, Proposal?)
+  Quarantined(UInt64)
+  Held(UInt64)
+}
+
+pub(all) enum OfferTerm {
+  Duration(UInt32)
+  Until(UInt64)
+}
+
+#derive(Eq)
+pub(all) enum Phase {
+  Selecting
+  Reboot
+  Extend
+}
+
+pub(all) struct Proposal {
+  client : Client
+  xid : UInt32
+  expires_at : UInt64
+  term : OfferTerm
+  hostname : Bytes?
+}
+
+pub(all) enum Protection {
+  CheckInterfaces
+  CheckTarget
+  Unrestricted
+}
+
+pub(all) struct Receipt {
+  xid : UInt32
+  phase : Phase
+  at : UInt64
+}
+
+pub(all) enum Removal {
+  Ignore
+  Release
+  Decline
+}
+
+pub(all) enum Sweep[L] {
+  Keep
+  Withdraw
+  Available
+  Expire
+  Promote(Occupancy[L])
+  Detach(Occupancy[L])
+}
+
+// Type aliases
+
+// Traits

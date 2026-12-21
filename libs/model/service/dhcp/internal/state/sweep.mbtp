@@ -1,0 +1,53 @@
+///|
+#proof_import("BuiltIn")
+fn[T] same(x : T, y : T) -> Bool = "infix ="
+
+///|
+/// Neither a sweep nor a transfer from a binding to a pending offer
+/// can introduce a bound client at this address.
+predicate[L] subset(row : Occupancy[L], step : Sweep[L]) {
+  match step {
+    Promote(next) => carries(row,next) && clean(next)
+    Detach(next) => carries(row,next) && clean(next)
+    _ => true
+  }
+}
+
+///|
+predicate[L] retired(row : Occupancy[L], step : Sweep[L]) {
+  match row {
+    Checking(_p, _t) => same(step, Withdraw)
+    Pending(_) => same(step, Withdraw)
+    Assigned(l, _r, _p) => same(step, Detach(Assigned(l, None, None)))
+    Held(_) => same(step, Keep)
+    Quarantined(_) => same(step, Keep)
+  }
+}
+
+///|
+predicate[L] timed(row : Occupancy[L], now : UInt64, live : Bool, step : Sweep[L]) {
+  match row {
+    Checking(p, _) => if now < p.expires_at { same(step, Keep) } else { same(step, Withdraw) }
+    Pending(p) => if now < p.expires_at { same(step, Keep) } else { same(step, Withdraw) }
+    Held(_) => if live { same(step, Keep) } else { same(step, Available) }
+    Quarantined(_) => if live { same(step, Keep) } else { same(step, Available) }
+    Assigned(l,r,offer) => match offer {
+      None => if live { same(step, Keep) } else { same(step, Expire) }
+      Some(p) => if now < p.expires_at {
+        if live { same(step, Keep) } else { same(step, Promote(Pending(p))) }
+      } else {
+        if live { same(step, Detach(Assigned(l,r,None))) } else { same(step, Expire) }
+      }
+    }
+  }
+}
+
+///|
+predicate[L] withdrawn(row : Occupancy[L], matches : Bool, xid : UInt32, step : Sweep[L]) {
+  match row {
+    Checking(p, _) => if matches && p.xid == xid { same(step, Withdraw) } else { same(step, Keep) }
+    Pending(p) => if matches && p.xid == xid { same(step, Withdraw) } else { same(step, Keep) }
+    Assigned(l,r,Some(p)) => if matches && p.xid == xid { same(step, Detach(Assigned(l,r,None))) } else { same(step, Keep) }
+    _ => same(step, Keep)
+  }
+}

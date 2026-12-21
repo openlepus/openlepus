@@ -1,0 +1,131 @@
+///|
+predicate[L] moved(row : Occupancy[L], matches : Bool, deadline : UInt64, replacement : Option[Occupancy[L]]) {
+  match row {
+    Assigned(_l,_r,_p) => if matches { same(replacement,Some(Held(deadline))) } else { same(replacement,None) }
+    _ => same(replacement,None)
+  }
+}
+
+///|
+predicate[L] owns(row : Occupancy[L], key : (L) -> Client, who : Client) {
+  match row {
+    Assigned(l,_r,_p) => same(key(l),who)
+    _ => false
+  }
+}
+
+///|
+predicate[L] distinct(a : Occupancy[L], b : Occupancy[L], key : (L) -> Client) {
+  match a {
+    Assigned(l,_r,_p) => !owns(b,key,key(l))
+    _ => true
+  }
+}
+
+///|
+fn[L] applied(prior : Occupancy[L], replacement : Option[Occupancy[L]]) -> Occupancy[L] {
+  match replacement {
+    None => prior
+    Some(row) => row
+  }
+}
+
+///|
+lemma[L] new_binding(
+  other : Occupancy[L],
+  replacement : Option[Occupancy[L]],
+  key : (L) -> Client,
+  l : L,
+  r : Receipt,
+  d : UInt64,
+) where {
+  proof_require: moved(other,owns(other,key,key(l)),d,replacement),
+  proof_ensure: distinct(Assigned(l,Some(r),None),applied(other,replacement),key),
+} {
+  proof_assert (owns(other,key,key(l)) → same(replacement,Some(Held(d))))
+  proof_assert (!owns(other,key,key(l)) → same(replacement,None))
+  proof_assert (!owns(applied(other,replacement),key,key(l)))
+}
+
+///|
+/// The projection key is Lease::client. It is arbitrary but fixed
+/// across both rows, including a renewal with changed hardware.
+lemma[L] renew_binding(
+  prior : L,
+  receipt : Option[Receipt],
+  proposal : Option[Proposal],
+  other : Occupancy[L],
+  key : (L) -> Client,
+  fresh : L,
+  r : Receipt,
+) where {
+  proof_require: distinct(Assigned(prior,receipt,proposal),other,key),
+  proof_require: same(key(prior),key(fresh)),
+  proof_ensure: distinct(Assigned(fresh,Some(r),None),other,key),
+} {
+  proof_assert (!owns(other,key,key(prior)))
+}
+
+///|
+/// Free slots and deleted rows have no occupant. The store uses Held(0)
+/// as a sentinel in the unused tail and during compaction.
+lemma[L] empty(key : (L) -> Client, who : Client) where {
+  proof_ensure: owns(Held(0UL),key,who) == false,
+} {}
+
+///|
+predicate[L] carries(before : Occupancy[L], after : Occupancy[L]) {
+  match after {
+    Assigned(l,_r,_p) => match before {
+      Assigned(prev,_receipt,_offer) => same(l,prev)
+      _ => false
+    }
+    _ => true
+  }
+}
+
+///|
+lemma[L] retains(a : Occupancy[L], x : Occupancy[L], key : (L) -> Client, who : Client) where {
+  proof_require: carries(a,x),
+  proof_require: owns(x,key,who),
+  proof_ensure: owns(a,key,who),
+} {
+  match x {
+    Assigned(l,_r,_p) => {
+      proof_assert (same(key(l),who))
+      match a {
+        Assigned(prev,_receipt,_offer) => {
+          proof_assert (same(l,prev))
+          proof_assert (same(key(prev),who))
+        }
+        _ => { proof_assert (false) }
+      }
+    }
+    _ => { proof_assert (false) }
+  }
+}
+
+///|
+predicate[L] separate(a : Occupancy[L], b : Occupancy[L], key : (L) -> Client, who : Client) {
+  !owns(a,key,who) || !owns(b,key,who)
+}
+
+///|
+/// Apply to two arbitrary distinct addresses when neither receives a
+/// grant. This covers both non-target rows during a client move.
+lemma[L] preserve_pair(
+  a : Occupancy[L],
+  b : Occupancy[L],
+  x : Occupancy[L],
+  y : Occupancy[L],
+  key : (L) -> Client,
+  who : Client,
+) where {
+  proof_require: separate(a,b,key,who),
+  proof_require: carries(a,x),
+  proof_require: carries(b,y),
+  proof_ensure: separate(x,y,key,who),
+} {
+  proof_assert (owns(x,key,who) → owns(a,key,who))
+  proof_assert (owns(y,key,who) → owns(b,key,who))
+}

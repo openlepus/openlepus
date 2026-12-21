@@ -5,7 +5,7 @@ struct Store {
   scope : Scope
   capacity : Int32
   guard_second : Bool
-  mut rows : FixedArray[@table.Row[Occupancy]]
+  mut rows : FixedArray[@table.Row[Occupancy[Lease]]]
   mut size : Int32
   changes : Array[Change]
   mut generation : UInt64
@@ -73,10 +73,10 @@ fn Store::accepts_time(self : Store, now : UInt64) -> Bool {
 ///|
 /// Pools, reservations and restored addresses exclude zero. A marked
 /// row or unused cell contains no client data.
-let vacant : @table.Row[Occupancy] = { address: 0U, state: Held(0UL), }
+let vacant : @table.Row[Occupancy[Lease]] = { address: 0U, state: Held(0UL), }
 
 ///|
-fn Store::slots(self : Store) -> ArrayView[@table.Row[Occupancy]] {
+fn Store::slots(self : Store) -> ArrayView[@table.Row[Occupancy[Lease]]] {
   self.rows[:self.size]
 }
 
@@ -92,7 +92,7 @@ fn Store::find(self : Store, address : UInt32) -> Int32? {
 }
 
 ///|
-fn Store::set(self : Store, i : Int32, state : Occupancy) -> Unit {
+fn Store::set(self : Store, i : Int32, state : Occupancy[Lease]) -> Unit {
   @table.edit(self.rows, self.size, i, { address: self.rows[i].address, state, })
 }
 
@@ -102,7 +102,7 @@ fn Store::set(self : Store, i : Int32, state : Occupancy) -> Unit {
 #locals(keep)
 fn Store::retain(
   self : Store,
-  keep : (Int32, @table.Row[Occupancy]) -> Bool,
+  keep : (Int32, @table.Row[Occupancy[Lease]]) -> Bool,
 ) -> Unit {
   let mut removed = false
   for i in 0..<self.size {
@@ -117,7 +117,11 @@ fn Store::retain(
 }
 
 ///|
-fn Store::insert(self : Store, address : UInt32, state : Occupancy) -> Bool {
+fn Store::insert(
+  self : Store,
+  address : UInt32,
+  state : Occupancy[Lease],
+) -> Bool {
   let index = @table.insertion_at(self.rows, self.size, self.capacity, address)
   guard index >= 0 else { return false }
   if self.size == self.rows.length() {
@@ -179,8 +183,8 @@ fn stage_rows(
   now : UInt64,
   guard_second : Bool,
   limit : Int32,
-) -> FixedArray[@table.Row[Occupancy]]? {
-  let staged : Array[@table.Row[Occupancy]] = []
+) -> FixedArray[@table.Row[Occupancy[Lease]]]? {
+  let staged : Array[@table.Row[Occupancy[Lease]]] = []
   let clients : Map[Client, Bool] = Map([])
   for lease in bindings {
     if !@rules.occupied(lease.expires_at, now, guard_second) {
@@ -227,15 +231,21 @@ fn stage_rows(
 fn Store::retire(self : Store) -> Unit {
   self.running = false
   self.retain((i, row) => {
-    match row.state {
-      Pending(_) | Checking(_, _) => false
-      Assigned(lease, _, _) => {
-        self.set(i, Assigned(lease, None, None))
-        true
-      }
-      Quarantined(_) | Held(_) => true
-    }
+    self.apply_sweep(i, @state.retire(row.state), silent=true)
   })
+}
+
+///|
+fn Store::protects(
+  self : Store,
+  state : Occupancy[Lease],
+  now : UInt64,
+) -> Bool {
+  match state {
+    Assigned(lease, _, _) => self.occupied(lease.expires_at, now)
+    Quarantined(until) | Held(until) => self.occupied(until, now)
+    Pending(_) | Checking(_, _) => false
+  }
 }
 
 ///|
@@ -245,38 +255,50 @@ fn Store::advance(self : Store, now : UInt64) -> Unit {
   }
   self.now = now
   self.retain((i, row) => {
-    match row.state {
-      Checking(p, _) if p.expires_at <= now => {
-        self.record(Withdrawn(row.address))
-        false
-      }
-      Pending(p) if p.expires_at <= now => {
-        self.record(Withdrawn(row.address))
-        false
-      }
-      Quarantined(until) | Held(until) if !self.occupied(until, now) => {
-        self.record(Available(row.address))
-        false
-      }
-      Assigned(lease, receipt, proposal) =>
-        if !self.occupied(lease.expires_at, now) {
-          self.record(Expired(row.address))
-          if proposal is Some(p) && p.expires_at > now {
-            self.set(i, Pending(p))
-            true
-          } else {
-            false
-          }
-        } else {
-          if proposal is Some(p) && p.expires_at <= now {
-            self.set(i, Assigned(lease, receipt, None))
-            self.record(Withdrawn(row.address))
-          }
-          true
-        }
-      _ => true
-    }
+    let live = self.protects(row.state, now)
+    self.apply_sweep(i, @state.advance(row.state, now, live), silent=false)
   })
+}
+
+///|
+/// The retiring generation publishes no more events. Expiry precedes
+/// the promotion of a surviving offer at the same address.
+fn Store::apply_sweep(
+  self : Store,
+  i : Int32,
+  step : @state.Sweep[Lease],
+  silent~ : Bool,
+) -> Bool {
+  let address = self.rows[i].address
+  match step {
+    Keep => true
+    Available => {
+      self.record(Available(address))
+      false
+    }
+    Expire => {
+      self.record(Expired(address))
+      false
+    }
+    Promote(next) => {
+      self.record(Expired(address))
+      self.set(i, next)
+      true
+    }
+    Withdraw => {
+      if !silent {
+        self.record(Withdrawn(address))
+      }
+      false
+    }
+    Detach(next) => {
+      self.set(i, next)
+      if !silent {
+        self.record(Withdrawn(address))
+      }
+      true
+    }
+  }
 }
 
 ///|

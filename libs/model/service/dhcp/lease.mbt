@@ -79,10 +79,12 @@ pub(all) struct Snapshot {
 }
 
 ///|
-#derive(Eq, Hash)
-priv enum Client {
-  Identifier(Bytes)
-  Hardware(Bytes)
+using @state {
+  type Client,
+  type Proposal,
+  type Phase,
+  type Occupancy,
+  type Receipt,
 }
 
 ///|
@@ -115,48 +117,7 @@ fn valid_client(chaddr : Bytes, id : Bytes?, hostname : Bytes?) -> Bool {
 }
 
 ///|
-priv enum OfferTerm {
-  Duration(UInt32)
-  Until(UInt64)
-}
-
-///|
-priv struct Proposal {
-  client : Client
-  xid : UInt32
-  expires_at : UInt64
-  term : OfferTerm
-  hostname : Bytes?
-}
-
-///|
-#derive(Eq)
-priv enum Phase {
-  Selecting
-  Reboot
-  Extend
-}
-
-///|
-priv struct Receipt {
-  xid : UInt32
-  phase : Phase
-  at : UInt64
-}
-
-///|
-/// A repeated DISCOVER by a bound client must never shorten its lease.
-/// Hold at most one offer and one ACK receipt at an address.
-priv enum Occupancy {
-  Checking(Proposal, UInt64)
-  Pending(Proposal)
-  Assigned(Lease, Receipt?, Proposal?)
-  Quarantined(UInt64)
-  Held(UInt64)
-}
-
-///|
-fn Occupancy::proposal(self : Occupancy) -> Proposal? {
+fn Occupancy::proposal(self : Occupancy[Lease]) -> Proposal? {
   match self {
     Checking(_, _) => None
     Pending(proposal) => Some(proposal)
@@ -166,11 +127,20 @@ fn Occupancy::proposal(self : Occupancy) -> Proposal? {
 }
 
 ///|
-fn Occupancy::belongs_to(self : Occupancy, key : Client) -> Bool {
+fn Occupancy::belongs_to(self : Occupancy[Lease], key : Client) -> Bool {
   match self {
     Checking(_, _) => false
     Pending(p) => p.client == key
     Assigned(lease, _, _) => lease.client() == key
     Quarantined(_) | Held(_) => false
+  }
+}
+
+///|
+/// A non-binding has no lease time. Only Assigned can replay a grant.
+fn Occupancy::lease_deadline(self : Occupancy[Lease]) -> UInt64 {
+  match self {
+    Assigned(lease, _, _) => lease.expires_at
+    _ => 0UL
   }
 }
