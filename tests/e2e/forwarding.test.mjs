@@ -36,7 +36,7 @@ async function measure(t, dir, rows) {
       // Only the live serial observer records evidence. A buffered line can
       // wake the reader but cannot satisfy the next boot's measurement.
       const ready = [/^routing ready /];
-      if (layout) ready.push(/^OpenLepus OS  http:\/\/127\.0\.0\.1:8787\/$/);
+      if (layout) ready.push(/^OpenLepus OS  manager ready$/);
       await router.expect(ready);
       const deadline = performance.now() + 10000;
       // Start the reboot with a working path, even if a subsequent request

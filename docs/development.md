@@ -18,6 +18,7 @@ Start a fresh Bash shell at the repository root. These settings keep the SDK and
 export MOON_HOME="$PWD/.local/moonbit-20261215-nightly"
 export PATH="$MOON_HOME/bin:$PATH"
 export OPENLEPUS_BUILD_DIR="$PWD/.local/build-20261215-nightly"
+export MOON_TOOLCHAIN_ROOT="$PWD/.local/llvm-20261215-nightly"
 ```
 
 #### Install once on x86-64 Linux
@@ -41,9 +42,17 @@ SUMS
   tar -xzf core.tar.gz -C lib
   chmod +x bin/*
   rm sdk.tar.gz core.tar.gz
-  moon update
-  moon -C "$MOON_HOME/lib/core" bundle --target llvm,wasm-gc,wasm
+  MOON_TOOLCHAIN_ROOT="$MOON_HOME" moon update
+  MOON_TOOLCHAIN_ROOT="$MOON_HOME" moon -C "$MOON_HOME/lib/core" bundle --target llvm,wasm-gc,wasm
 )
+```
+
+#### Prepare the project core once
+
+Run this step even if you already installed the pinned SDK. The pinned core exposes its Linux file descriptor adapter to the native backend only. The [setup script](../tools/prepare-llvm.sh) enables LLVM in the package metadata and bundles a private copy for this checkout. The installed SDK stays unchanged. Use a fresh destination when rebuilding the copy.
+
+```sh
+bash tools/prepare-llvm.sh "$MOON_TOOLCHAIN_ROOT"
 ```
 
 #### Verify the compiler

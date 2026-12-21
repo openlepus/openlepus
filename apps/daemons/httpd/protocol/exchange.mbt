@@ -24,11 +24,14 @@ priv enum Phase {
 }
 
 ///|
-/// One exchange owns both HTTP parsers. Upload and response reads can
+/// One exchange owns the external HTTP parser. Upload and response reads can
 /// overlap until the manager replies. No client or manager socket is held.
 struct Exchange {
   client : @http1.Conn
-  manager : @http1.Conn
+  mut key : String?
+  metadata : @buffer.Buffer
+  mut needed : Int32
+  mut left : Int32
   mut phase : Phase
 }
 
@@ -36,7 +39,10 @@ struct Exchange {
 pub fn Exchange::new() -> Exchange {
   {
     client: @http1.Conn::new(Server),
-    manager: @http1.Conn::new(Client),
+    key: None,
+    metadata: @buffer.Buffer(),
+    needed: PREFIX,
+    left: 0,
     phase: Reading,
   }
 }
@@ -101,19 +107,18 @@ pub fn Exchange::authorize(
 ) -> Result[Forward, Bytes] {
   guard self.phase is Checking(request) else { return Err(refused(400)) }
   self.phase = Finished
-  let outgoing = match admit(request, address, verify) {
+  let (outgoing, key) = match admit(request, address, verify) {
     Ok(outgoing) => outgoing
     Err(status) => return Err(refused(status, target=request.target))
   }
-  let head = self.manager.send(Request(outgoing)) catch {
-    _ => return Err(refused(502))
-  }
-  let body = outgoing.body is Sized(n) && n > 0
+  self.key = key
+  let head = outgoing.encode()
+  guard head.length() <= PREFIX + MAX_METADATA else { return Err(refused(400)) }
+  let body = outgoing.length > 0
   if !body {
     guard (self.client.next() catch { _ => Closed }) is End([]) else {
       return Err(refused(400))
     }
-    let _ = self.manager.send(End([])) catch { _ => return Err(refused(502)) }
   }
   // Allow the manager's 120 s firmware deadline within the browser's 150 s.
   let upload = body &&
@@ -173,29 +178,18 @@ pub(all) enum Transfer {
 }
 
 ///|
-/// Drain buffered data with None. Some(b"") signals EOF. The final bytes
-/// can include a terminating chunk. Do not forward untrusted trailers.
-fn transfer(
-  source : @http1.Conn,
-  destination : @http1.Conn,
-  input : Bytes?,
-) -> Transfer raise {
-  if input is Some(bytes) {
-    source.receive(bytes)
-  }
-  match source.next() {
-    NeedData => Read
-    Data(data) => Write(destination.send(Data(data)))
-    End(_) => End(destination.send(End([])))
-    _ => fail("unexpected HTTP body framing")
-  }
-}
-
-///|
-/// A manager response retires any outstanding upload immediately.
+/// Only the external stream has HTTP framing.
 pub fn Exchange::upload(self : Exchange, input : Bytes?) -> Transfer raise {
   guard self.phase is Waiting else { return End(b"") }
-  transfer(self.client, self.manager, input)
+  if input is Some(bytes) {
+    self.client.receive(bytes)
+  }
+  match self.client.next() {
+    NeedData => Read
+    Data(piece) => Write(piece)
+    End(_) => End(b"")
+    _ => fail("invalid client body")
+  }
 }
 
 ///|
@@ -205,38 +199,60 @@ pub(all) enum ReplyHead {
 }
 
 ///|
-/// The parsers verify that a switching response follows an upgrade
-/// request. Hand off any coalesced non-HTTP bytes in their original order.
+/// Buffer only the bounded envelope. Preserve coalesced data in both directions.
 pub fn Exchange::reply(self : Exchange, data : Bytes) -> ReplyHead? raise {
-  guard self.phase is Waiting else { fail("unexpected manager response") }
-  match receive(self.manager, data) {
-    NeedData => None
-    Informational(reply) if reply.status == 101 => {
-      let head = self.client.send(Informational(protect(reply)))
-      self.phase = Finished
-      Some(
-        Upgrade(
-          head,
-          to_manager=self.client.trailing(),
-          to_client=self.manager.trailing(),
-        ),
-      )
-    }
-    Response(reply) => {
-      let head = self.client.send(Response(protect(reply)))
-      self.phase = Responding
-      Some(Response(head, status=reply.status))
-    }
-    _ => fail("unexpected manager response")
+  guard self.phase is Waiting && !data.is_empty() else {
+    fail("missing local reply")
   }
+  let mut pos = 0
+  while self.metadata.length() < self.needed {
+    let n = (self.needed - self.metadata.length()).min(data.length() - pos)
+    self.metadata.write_bytesview(data[pos:pos + n])
+    pos += n
+    if self.metadata.length() < self.needed {
+      return None
+    }
+    if self.needed == PREFIX {
+      self.needed += packet_size(self.metadata.to_bytes())
+    }
+  }
+  let answer = Answer::decode(self.metadata.to_bytes())
+  let response = external(answer, self.key)
+  if answer.status == 101 {
+    let head = self.client.send(Informational(response))
+    self.phase = Finished
+    return Some(
+      Upgrade(
+        head,
+        to_manager=self.client.trailing(),
+        to_client=data[pos:].to_owned(),
+      ),
+    )
+  }
+  let head = self.client.send(Response(response))
+  let count = data.length() - pos
+  guard count <= answer.length else { fail("excess local body") }
+  self.left = answer.length - count
+  self.phase = Responding
+  let wire = if count == 0 {
+    head
+  } else {
+    head + self.client.send(Data(data[pos:].to_owned()))
+  }
+  Some(Response(wire, status=answer.status))
 }
 
 ///|
 pub fn Exchange::download(self : Exchange, input : Bytes?) -> Transfer raise {
-  guard self.phase is Responding else { fail("unexpected manager body") }
-  let step = transfer(self.manager, self.client, input)
-  if step is End(_) {
+  guard self.phase is Responding else { fail("unexpected local body") }
+  if self.left == 0 {
     self.phase = Finished
+    return End(self.client.send(End([])))
   }
-  step
+  guard input is Some(bytes) else { return Read }
+  guard bytes.length() > 0 && bytes.length() <= self.left else {
+    fail("invalid local body")
+  }
+  self.left -= bytes.length()
+  Write(self.client.send(Data(bytes)))
 }

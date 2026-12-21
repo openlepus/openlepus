@@ -89,7 +89,7 @@ export function httpsTrace({proxyExpected = true} = {}) {
       event = "pid1";
     }
     else if (line === "init: reboot" || line === "init: poweroff") event = line.slice(6);
-    else if (line === "OpenLepus OS  http://127.0.0.1:8787/") event = "http-listener";
+    else if (line === "OpenLepus OS  manager ready") event = "http-listener";
     else if (line === "https ready") event = "https-ready";
     else if (line === "startup https") event = "https";
     else if (/^routing ready wan=eth\d{1,2} lan=eth\d{1,2}$/.test(line)) event = "routing";

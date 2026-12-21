@@ -1,0 +1,125 @@
+///|
+/// No pipelining. A short upload raises instead of terminating a successful
+/// read. Reaching the advertised length acts as EOF for the firmware reader.
+priv struct Body {
+  stream : @raw_fd.RawFdStream
+  controller : @io.BinaryReaderController
+  mut left : Int32
+}
+
+///|
+impl @io.BinaryReaderImpl for Body with fn name(_) {
+  "management body"
+}
+
+///|
+impl @io.BinaryReaderImpl for Body with fn get_controller(self) {
+  self.controller
+}
+
+///|
+impl @io.BinaryReaderImpl for Body with fn raw_read_impl(
+  self,
+  buf,
+  offset~,
+  max_len~,
+) {
+  if self.left == 0 {
+    return 0
+  }
+  let n = self.stream.read_into(
+    buf.mut_view(start=offset, end=offset + self.left.min(max_len)),
+  )
+  guard n > 0 else { fail("short management body") }
+  self.left -= n
+  n
+}
+
+///|
+impl @io.BinaryReader for Body
+
+///|
+async fn run_router(
+  assets : Assets,
+  sample : async () -> @model.SystemStatus,
+) -> Unit {
+  let hub = new_hub(sample)
+  if @router.restarting() {
+    hub.publish_maintenance(Restarting)
+  }
+  @async.with_task_group(group => {
+    group.spawn_bg(no_wait=true, () => hub.run())
+    group.spawn_bg(no_wait=true, @operations.serve_history)
+    group.spawn_bg(no_wait=true, () => forward_network_events(hub))
+    @channel.serve(stream => {
+      let call = @async.with_timeout(@protocol.HEAD_MS, () => {
+        let prefix = stream.read_exactly(@protocol.PREFIX)
+        @protocol.Call::decode(
+          prefix + stream.read_exactly(@protocol.packet_size(prefix)),
+        )
+      })
+      @channel.check(stream, call.address)
+      let lang : @ui.Locale = if call.english { En } else { ZhCN }
+      let result = match call.kind {
+        Read if call.target == @model.WS_PATH =>
+          if call.origin != "https://" + call.host {
+            message(lang, 403, LocalOnly)
+          } else {
+            let body = b"Missing or invalid Upgrade header"
+            { head: @protocol.Answer::new(400, body.length()), body, }
+          }
+        Read => page(assets, sample, call.target, lang)
+        Watch if call.origin != "https://" + call.host =>
+          message(lang, 403, LocalOnly)
+        Watch => return watch(stream, hub)
+        Change => {
+          let body : Body = {
+            stream,
+            left: call.length,
+            controller: @io.BinaryReaderController(),
+          }
+          submit(call, lang, body, hub)
+        }
+      }
+      @async.with_timeout(@protocol.RESPONSE_MS, () => {
+        stream.write(result.head.encode())
+        stream.write(result.body)
+      })
+    })
+  })
+}
+
+///|
+async fn submit(
+  call : @protocol.Call,
+  lang : @ui.Locale,
+  body : Body,
+  hub : @feed.Hub,
+) -> ResultBody {
+  guard @routes.dashboard(Post, call.target) is Submit &&
+    @model.AdminAction::parse(call.target) is Some(action) else {
+    return message(lang, 405, Method)
+  }
+  match action {
+    System(operation) => {
+      guard @router.slot() is Some(_) else { return message(lang, 405, Method) }
+      update(call, lang, body, operation, stage => {
+        hub.publish_maintenance(stage)
+      }) catch {
+        err if @async.is_being_cancelled() => raise err
+        _ => message(lang, 500, UpdateFailed)
+      }
+    }
+    Configure(kind, operation) => {
+      if @router.changes_blocked() {
+        return message(lang, 409, UpdatePending)
+      }
+      configuration(call, lang, body, kind, operation, () => {
+        hub.network_changed()
+      }) catch {
+        err if @async.is_being_cancelled() => raise err
+        _ => message(lang, 500, SettingsFailed)
+      }
+    }
+  }
+}

@@ -41,49 +41,15 @@ async fn listen(number : UInt16, guest~ : Bool = false) -> @http.Server {
 }
 
 ///|
-/// Keep the host demo self-contained for local development.
-pub async fn run(sample : async () -> @model.SystemStatus) -> Unit {
-  run_with(
-    sample,
-    guest=false,
-    html=@utf8.encode(@pages.Host.html()),
-    html_en=@utf8.encode(@pages.Host.html(lang=En)),
-    css=@utf8.encode(@pages.dashboard_css()),
-  )
-}
-
-///|
-/// The guest links only the asset selector, not the HTML and CSS builders.
-pub async fn run_guest(sample : async () -> @model.SystemStatus) -> Unit {
-  @router.prepare_lan_services() |> ignore
-  let profile : @pages.Profile = if @router.slot() is Some(_) {
-    System
-  } else if @router.is_router() {
-    Router
-  } else {
-    Guest
-  }
-  run_with(
-    sample,
-    guest=true,
-    html=@fs.read_binary("/www/" + profile.filename(ZhCN)),
-    html_en=@fs.read_binary("/www/" + profile.filename(En)),
-    css=@fs.read_binary("/www/style.css"),
-  )
-}
-
-///|
-async fn run_with(
-  sample : async () -> @model.SystemStatus,
+async fn load_assets(
   guest~ : Bool,
   html~ : Bytes,
   html_en~ : Bytes,
   css~ : Bytes,
-) -> Unit {
-  let number = port(@env.get_env_var("OPENLEPUS_PORT").unwrap_or("8787"))
+) -> Assets {
   let root = if guest { "/www" } else { "apps/dashboard/public" }
   let wasm = if guest { "/www/web.wasm" } else { @artifacts.dashboard_wasm() }
-  let assets : Assets = {
+  {
     html,
     html_en,
     transfer: @fs.read_binary(root + @assets.TRANSFER_PATH),
@@ -94,6 +60,57 @@ async fn run_with(
     icons: @fs.read_binary(root + "/icons.svg"),
     wasm: @fs.read_binary(wasm),
   }
+}
+
+///|
+async fn guest_assets(profile : @pages.Profile) -> Assets {
+  load_assets(
+    guest=true,
+    html=@fs.read_binary("/www/" + profile.filename(ZhCN)),
+    html_en=@fs.read_binary("/www/" + profile.filename(En)),
+    css=@fs.read_binary("/www/style.css"),
+  )
+}
+
+///|
+/// The device never needs to link the demo HTTP server.
+pub async fn run_device(sample : async () -> @model.SystemStatus) -> Unit {
+  guard @router.is_router() else { fail("missing router context") }
+  @router.prepare_lan_services() |> ignore
+  let profile : @pages.Profile = if @router.slot() is Some(_) {
+    System
+  } else {
+    Router
+  }
+  run_router(guest_assets(profile), sample)
+}
+
+///|
+pub async fn run_guest(sample : async () -> @model.SystemStatus) -> Unit {
+  if @router.is_router() {
+    return run_device(sample)
+  }
+  run_demo(guest_assets(Guest), sample, guest=true)
+}
+
+///|
+pub async fn run(sample : async () -> @model.SystemStatus) -> Unit {
+  let assets = load_assets(
+    guest=false,
+    html=@utf8.encode(@pages.Host.html()),
+    html_en=@utf8.encode(@pages.Host.html(lang=En)),
+    css=@utf8.encode(@pages.dashboard_css()),
+  )
+  run_demo(assets, sample, guest=false)
+}
+
+///|
+async fn run_demo(
+  assets : Assets,
+  sample : async () -> @model.SystemStatus,
+  guest~ : Bool,
+) -> Unit {
+  let number = port(@env.get_env_var("OPENLEPUS_PORT").unwrap_or("8787"))
   let server = listen(
     number,
     guest=guest && @env.get_env_var("OPENLEPUS_ROLE") is None,
@@ -187,114 +204,131 @@ async fn serve(
   assets : Assets,
   sample : async () -> @model.SystemStatus,
 ) -> Unit {
-  let hub = @feed.Hub(
+  let hub = new_hub(sample)
+  @async.with_task_group(group => {
+    group.spawn_bg(no_wait=true, () => hub.run())
+    server.run_forever(allow_failure=true, max_connections=64) <| ((req, conn) => {
+      if req.meth != Get {
+        return reply(req, conn, 405, Method)
+      }
+      if req.path == @model.WS_PATH {
+        return stream(req, conn, server.local_addr(), hub)
+      }
+      let result = page(assets, sample, req.path, locale(req))
+      respond(conn, req.path, result)
+    })
+  })
+}
+
+///|
+fn new_hub(sample : async () -> @model.SystemStatus) -> @feed.Hub {
+  @feed.Hub(
     sample,
     network=@router.snapshot,
     network_generation=@router.lease_generation,
     history=read_history,
     watch_history~,
   )
-  if @router.is_router() && @router.restarting() {
-    hub.publish_maintenance(Restarting)
-  }
-  let address = server.local_addr()
-  @async.with_task_group(group => {
-    group.spawn_bg(no_wait=true, () => hub.run())
-    if @router.is_router() {
-      group.spawn_bg(no_wait=true, @operations.serve_history)
-      group.spawn_bg(no_wait=true, () => forward_network_events(hub))
-    }
-    server.run_forever(allow_failure=true, max_connections=64) <| ((req, conn) => {
-      let verb : @routes.Verb = match req.meth {
-        Get => Get
-        Post => Post
-        _ => Other
-      }
-      match @routes.dashboard(verb, req.path) {
-        MethodNotAllowed => reply(req, conn, 405, Method)
-        Submit => {
-          guard @router.is_router() &&
-            @model.AdminAction::parse(req.path) is Some(action) else {
-            return reply(req, conn, 405, Method)
-          }
-          match action {
-            System(operation) => {
-              guard @router.slot() is Some(_) else {
-                return reply(req, conn, 405, Method)
-              }
-              update(req, conn, address, operation, stage => {
-                hub.publish_maintenance(stage)
-              }) catch {
-                err => {
-                  println("update error: \{err}")
-                  reply(req, conn, 500, UpdateFailed)
-                }
-              }
-            }
-            Configure(kind, operation) => {
-              if @router.changes_blocked() {
-                return reply(req, conn, 409, UpdatePending)
-              }
-              configuration(req, conn, address, kind, operation, () => {
-                hub.network_changed()
-              }) catch {
-                _ => reply(req, conn, 500, SettingsFailed)
-              }
-            }
-          }
-        }
-        Home => {
-          let lang = locale(req)
-          conn.send_response(200, "OK", extra_headers={
-            "Content-Type": "text/html; charset=utf-8",
-            "Content-Language": lang.tag(),
-            "Vary": "Cookie, Accept-Language",
-            "Cache-Control": "no-cache",
-          })
-          conn.write(if lang == En { assets.html_en } else { assets.html })
-        }
-        Transfer => asset(conn, script_type, assets.transfer)
-        Mark => asset(conn, @assets.WEBP, assets.mark)
-        OtherGet =>
-          match req.path {
-            @model.WS_PATH => stream(req, conn, address, hub)
-            @model.SYSTEM_PATH => {
-              let body = sample().encode() catch {
-                _ => {
-                  reply(req, conn, 503, Unavailable)
-                  return
-                }
-              }
-              conn.send_response(200, "OK", extra_headers={
-                "Content-Type": "application/json",
-                "Cache-Control": "no-store",
-              })
-              conn.text.write(body)
-            }
-            "/bridge.js" => asset(conn, script_type, assets.loader)
-            "/style.css" => asset(conn, "text/css; charset=utf-8", assets.css)
-            "/gateway.webp" => asset(conn, @assets.WEBP, assets.gateway)
-            "/icons.svg" => asset(conn, "image/svg+xml", assets.icons)
-            "/web.wasm" => asset(conn, "application/wasm", assets.wasm)
-            _ => reply(req, conn, 404, NotFound)
-          }
-      }
-    })
-  })
 }
 
 ///|
-let script_type : String = @assets.JAVASCRIPT + "; charset=utf-8"
+priv struct ResultBody {
+  head : @protocol.Answer
+  body : Bytes
+}
 
 ///|
-async fn asset(
+fn asset(mime : String, body : Bytes, lang~ : String = "") -> ResultBody {
+  { head: @protocol.Answer::new(200, body.length(), mime~, lang~), body, }
+}
+
+///|
+async fn page(
+  assets : Assets,
+  sample : async () -> @model.SystemStatus,
+  path : String,
+  lang : @ui.Locale,
+) -> ResultBody {
+  let script = @assets.JAVASCRIPT + "; charset=utf-8"
+  match @routes.dashboard(Get, path) {
+    Home =>
+      asset(
+        "text/html; charset=utf-8",
+        if lang == En {
+          assets.html_en
+        } else {
+          assets.html
+        },
+        lang=lang.tag(),
+      )
+    Transfer => asset(script, assets.transfer)
+    Mark => asset(@assets.WEBP, assets.mark)
+    _ =>
+      match path {
+        @model.SYSTEM_PATH => {
+          let body = sample().encode() catch {
+            err if @async.is_being_cancelled() => raise err
+            _ => return message(lang, 503, Unavailable)
+          }
+          asset("application/json", @utf8.encode(body))
+        }
+        "/bridge.js" => asset(script, assets.loader)
+        "/style.css" => asset("text/css; charset=utf-8", assets.css)
+        "/gateway.webp" => asset(@assets.WEBP, assets.gateway)
+        "/icons.svg" => asset("image/svg+xml", assets.icons)
+        "/web.wasm" => asset("application/wasm", assets.wasm)
+        _ => message(lang, 404, NotFound)
+      }
+  }
+}
+
+///|
+async fn respond(
   conn : @http.ServerConnection,
-  mime : String,
-  body : Bytes,
+  path : String,
+  result : ResultBody,
 ) -> Unit {
-  conn.send_response(200, "OK", extra_headers={
-    "Content-Type": mime,
-    "Cache-Control": "no-cache",
-  })
-  conn.write(body)
+  let head = result.head
+  let headers : Map[@http.CaseInsensitiveString, String] = {
+    "Content-Type": head.mime,
+    "Cache-Control": if head.code.is_empty() && path != @model.SYSTEM_PATH {
+      "no-cache"
+    } else {
+      "no-store"
+    },
+  }
+  if !head.lang.is_empty() {
+    headers["Content-Language"] = head.lang
+    headers["Vary"] = "Cookie, Accept-Language"
+  }
+  if !head.code.is_empty() {
+    headers["X-OpenLepus-Code"] = head.code
+    headers["X-OpenLepus-Params"] = head.params
+  }
+  if !head.operation.is_empty() {
+    headers["X-OpenLepus-Operation"] = head.operation
+  }
+  if head.status == 405 {
+    headers["Allow"] = "GET"
+  }
+  conn.send_response(
+    head.status,
+    if head.status == 200 {
+      "OK"
+    } else {
+      "Request rejected"
+    },
+    extra_headers=headers,
+  )
+  conn.write(result.body)
+}
+
+///|
+async fn reply(
+  req : @http.RequestHeader,
+  conn : @http.ServerConnection,
+  status : Int32,
+  key : @ui.Message,
+) -> Unit {
+  respond(conn, req.path, message(locale(req), status, key))
 }

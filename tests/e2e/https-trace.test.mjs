@@ -30,7 +30,7 @@ test("guest and client observations share a clock and distinguish TLS from a res
   t.mock.method(performance, "now", () => now++);
   const trace = httpsTrace();
   ["init: ready pid=1", "init: owner pid=10", "init: started pid=11",
-    "OpenLepus OS  http://127.0.0.1:8787/", "startup https",
+    "OpenLepus OS  manager ready", "startup https",
     "routing ready wan=eth1 lan=eth0"].forEach(trace.serial);
   const req = new EventEmitter();
   const socket = Object.assign(new EventEmitter(), {getProtocol:() => "TLSv1.3", bytesRead:0, bytesWritten:134});
@@ -144,7 +144,7 @@ test("bounded output rejects arbitrary fields, ignores later requests and keeps 
   const secret = "secret\nAuthorization: Basic user";
   trace.serial(secret);
   trace.serial("init: started pid=11 " + secret);
-  trace.serial("OpenLepus OS  http://127.0.0.1:8787/" + secret);
+  trace.serial("OpenLepus OS  manager ready" + secret);
   trace.serial(access + secret);
   for (let i = 0; i < 1000; ++i) trace.serial("init: started pid=11");
   trace.serial(access);

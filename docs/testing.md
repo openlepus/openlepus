@@ -547,7 +547,7 @@ OPENLEPUS_ROUTER_CPUS=2 moon run tools/run.mbtx -- test --quick
 
 The upstream and wired client start together when routing is ready. The first dashboard sample can precede the wireless lease. Compare the same boot path, vCPU count, trial mode, emulator, runner load and milestone across several runs. Subtract `pid1` from `routing` in each run to separate guest userspace work from kernel startup. For a suspected regression, check init, the listener and routing first, then compare the wired and wireless paths separately. Earlier dashboard timings included waiting for the wireless checks and rejected HTTP requests.
 
-On a normal cold boot and after a requested reboot, the dashboard must become live on the first manager start. Counting launches catches a failed loopback bind even when a fast retry hides it from the browser. Deliberate service restarts and [missing-manager rollback](firmware.md#embedded-diagnostics-and-ab-trials) have separate checks.
+On a normal cold boot and after a requested reboot, the dashboard must become live on the first manager start. Counting launches catches a failed manager startup even when a fast retry hides it from the browser. Deliberate service restarts and [missing-manager rollback](firmware.md#embedded-diagnostics-and-ab-trials) have separate checks.
 
 ### Guest test diagnostics
 

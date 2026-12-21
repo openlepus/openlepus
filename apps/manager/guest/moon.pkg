@@ -2,7 +2,8 @@ import {
   "openlepus/services/linux/roles",
   "openlepus/daemons/httpd",
   "moonbitlang/core/env",
-  "openlepus/manager/worker",
+  "openlepus/manager/internal/dashboard",
+  "openlepus/services/metrics",
 }
 
 pkgtype(kind: "executable")

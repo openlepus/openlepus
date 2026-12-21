@@ -115,7 +115,7 @@ jobs:
         shell: bash
         run: |
           source_hash=$(git ls-tree -r HEAD -- apps assets libs services platform/linux/initramfs.list moon.work \
-            tools/driver.mbtx .github/actions/setup-moonbit \
+            tools/driver.mbtx tools/prepare-llvm.sh .github/actions/setup-moonbit \
             | sha256sum | cut -d' ' -f1)
           echo "key=userspace-v2-ubuntu24-$RUNNER_ARCH-${{ steps.tools.outputs.digest }}-${{ steps.recipes.outputs.arm64 }}-$source_hash" >> "$GITHUB_OUTPUT"
       - name: Reuse ARM64 programs and pre-rendered pages

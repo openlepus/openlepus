@@ -33,7 +33,7 @@ test("the standalone wired device serves DHCP, local names and HTTPS", {timeout:
   const port = await loopbackPort();
   const router = boot(t, dir, "router", [["wan","11:01"],["lan","12:01"]], port,
     {wired, reuseState:true, startup:true});
-  await router.expect([/^routing ready wan=eth1 lan=eth0$/, /^OpenLepus OS  http:\/\/127\.0\.0\.1:8787\/$/]);
+  await router.expect([/^routing ready wan=eth1 lan=eth0$/, /^OpenLepus OS  manager ready$/]);
   const page = await admin(t, port, {services:wiredServices, router, identity:"device", card});
   const network = await networkOnReload(page);
   assert.equal(network.controller, "Current");

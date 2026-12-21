@@ -107,7 +107,7 @@ if (servicesProfile === "native") {
     const port = await loopbackPort();
     const wired = {wan:"eth1", lan:"eth0", layout:archive};
     const device = boot(t, dir, "router", [["wan","11:01"],["lan","12:01"]], port, {wired});
-    await device.expect([/^routing ready wan=eth1 lan=eth0$/, /^OpenLepus OS  http:\/\/127\.0\.0\.1:8787\/$/]);
+    await device.expect([/^routing ready wan=eth1 lan=eth0$/, /^OpenLepus OS  manager ready$/]);
     await admin(t, port, {identity:"wired", firstOnly:true});
     const before = await snapshot(device, plan);
     const pid = before.children.https.pid;

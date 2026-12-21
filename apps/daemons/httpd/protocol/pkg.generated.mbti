@@ -1,12 +1,16 @@
 // Generated file, DON'T EDIT IT
 package "openlepus/daemons/httpd/protocol"
 
+import {
+  "moonbitlang/core/debug",
+}
+
 // Values
 pub const CONNECT_MS : Int32 = 3000
 
 pub const HEAD_MS : Int32 = 10000
 
-pub const MANAGER : String = "127.0.0.1:8787"
+pub const PREFIX : Int32 = 8
 
 pub const RESPONSE_MS : Int32 = 60000
 
@@ -14,9 +18,39 @@ pub const TUNNEL_IDLE_MS : Int32 = 60000
 
 pub const TUNNEL_WRITE_MS : Int32 = 30000
 
+pub fn packet_size(BytesView) -> Int32 raise
+
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Answer {
+  status : Int32
+  length : Int32
+  mime : String
+  lang : String
+  code : String
+  params : String
+  operation : String
+}
+pub fn Answer::decode(Bytes) -> Self raise
+pub fn Answer::encode(Self) -> Bytes
+pub fn Answer::new(Int32, Int32, mime? : String, lang? : String, code? : String, params? : String, operation? : String) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Call {
+  kind : Kind
+  target : String
+  address : String
+  host : String
+  origin : String
+  mime : String
+  english : Bool
+  length : Int32
+}
+pub fn Call::decode(Bytes) -> Self raise
+pub fn Call::encode(Self) -> Bytes
+
 type Exchange
 pub fn Exchange::authorize(Self, String, (String) -> Bool) -> Result[Forward, Bytes]
 pub fn Exchange::download(Self, Bytes?) -> Transfer raise
@@ -37,6 +71,13 @@ pub struct Forward {
   interim : Bytes?
   body_ms : Int32?
   reply_ms : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Kind {
+  Read
+  Change
+  Watch
 }
 
 pub(all) enum ReplyHead {

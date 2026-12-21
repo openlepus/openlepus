@@ -8,6 +8,8 @@ import {
 // Values
 pub async fn run(async () -> @model.SystemStatus) -> Unit
 
+pub async fn run_device(async () -> @model.SystemStatus) -> Unit
+
 pub async fn run_guest(async () -> @model.SystemStatus) -> Unit
 
 // Errors
