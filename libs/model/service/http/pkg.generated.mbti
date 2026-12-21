@@ -6,6 +6,8 @@ import {
 }
 
 // Values
+pub const MAX_STREAMS : Int32 = 16
+
 pub fn body_error(Int32, install~ : Bool, get~ : Bool) -> Int32?
 
 pub fn remaining_input(Int32, Int32) -> Int32?
@@ -21,6 +23,12 @@ pub(all) enum Input {
 }
 pub fn Input::finish(Self, reject~ : Bool) -> Self
 pub fn Input::transfer(Self, Int32, Int32, Int32, upload~ : Bool) -> Transfer
+
+pub(all) enum StreamPool {
+  Calls
+  Observers
+}
+pub fn StreamPool::permits(Self, Int32, Int32) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Transfer {

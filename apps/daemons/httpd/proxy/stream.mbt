@@ -171,7 +171,7 @@ async fn Slot::run(self : Slot, fields : Array[@header.Header]) -> Unit {
   }
   let observe = call.kind is Observe
   if observe {
-    guard link.observers < 10 && observers.val < 20 else {
+    guard @http.StreamPool::Observers.permits(link.observers, observers.val) else {
       return self.reject(503, fields)
     }
     link.observers += 1

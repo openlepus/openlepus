@@ -1,9 +1,4 @@
 ///|
-/// Even with 31 HTTP/1.1 clients and a multiplexed connection, keep
-/// concurrent calls below the Manager's 64 handlers.
-const MAX_STREAMS = 16
-
-///|
 let active : Ref[Int32] = { val: 0, }
 
 ///|
@@ -72,7 +67,7 @@ fn Link::start(
   id : Int32,
   fields : Array[@header.Header],
 ) -> Unit raise {
-  if self.live.val >= 32 || self.slots.length() >= MAX_STREAMS {
+  guard @http.StreamPool::Calls.permits(self.slots.length(), self.live.val) else {
     // Only unsubmitted work may be advertised as safe to retry.
     return self.reset(id, @http2.error_refused_stream)
   }
@@ -163,7 +158,7 @@ async fn multiplex(
 ) -> Unit {
   let settings = {
     ..@http2.settings,
-    max_concurrent_streams: Some(MAX_STREAMS),
+    max_concurrent_streams: Some(@http.MAX_STREAMS),
     max_header_list_size: Some(16384),
   }
   let conn = @http2.Conn::new(Server, settings~)
@@ -176,7 +171,7 @@ async fn multiplex(
     address,
     verify,
     connect,
-    writer: @async.Queue(kind=Blocking(MAX_STREAMS + 2)),
+    writer: @async.Queue(kind=Blocking(@http.MAX_STREAMS + 2)),
     observers: 0,
     slots: Map([]),
   }

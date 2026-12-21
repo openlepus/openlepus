@@ -13,13 +13,7 @@ pub fn Input::finish(
   self : Input,
   reject~ : Bool,
 ) -> Input where {
-  proof_ensure: result => {
-    match result {
-      Refused => reject || same_state(self, Refused)
-      Ended => !reject && !same_state(self, Refused)
-      Receiving => false
-    }
-  },
+  proof_ensure: result => finished(self, reject, result),
 } {
   match self {
     Refused => Refused
@@ -48,6 +42,9 @@ pub fn Input::transfer(
   upload~ : Bool,
 ) -> Transfer where {
   proof_ensure: result => {
+    !same_state(self, Refused) || same_state(result, Abort)
+  },
+  proof_ensure: result => {
     match result {
       Abort =>
         same_state(self, Refused) ||
@@ -71,7 +68,8 @@ pub fn Input::transfer(
           (
             same_state(self, Receiving) &&
             upload &&
-            received - pending + n < declared
+            received - pending + n < declared &&
+            (if received < declared { n == pending } else { n == pending - 1 })
           )
         )
       Complete =>

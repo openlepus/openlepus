@@ -2,3 +2,30 @@
 /// Why3 logical equality keeps the proof independent of runtime Eq instances.
 #proof_import("BuiltIn")
 fn[T] same_state(x : T, y : T) -> Bool = "infix ="
+
+///|
+predicate finished(before : Input, reject : Bool, after : Input) {
+  match after {
+    Refused => reject || same_state(before, Refused)
+    Ended => !reject && !same_state(before, Refused)
+    Receiving => false
+  }
+}
+
+///|
+/// The slot starts Receiving with no rejection. A codec turn may deliver
+/// more than one termination indication before the upload pump resumes.
+lemma first_end(after : Input) where {
+  proof_require: finished(Receiving, false, after),
+  proof_ensure: same_state(after, Ended),
+} {
+}
+
+///|
+lemma rejection_sticks(before : Input, mid : Input, after : Input, next : Bool) where {
+  proof_require: finished(before, true, mid),
+  proof_require: finished(mid, next, after),
+  proof_ensure: same_state(mid, Refused),
+  proof_ensure: same_state(after, Refused),
+} {
+}
