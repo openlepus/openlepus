@@ -57,12 +57,13 @@ fn Dashboard::content(self : Dashboard) -> Html {
     return div("dashboard", self.cards.map(card => self.render_card(card)))
   }
   let network = []
+  let details = []
   let controls = []
   let resources = []
   for card in self.cards {
     match card {
-      Throughput | Interface(Wan) | Diagnostics | Dns | Clients =>
-        network.push(self.render_card(card))
+      Diagnostics | Dns | Clients => details.push(self.render_card(card))
+      Throughput | Interface(Wan) => network.push(self.render_card(card))
       Interface(Lan) => {
         network.push(self.render_card(card))
         network.push(gateway_details(self.lang))
@@ -78,6 +79,7 @@ fn Dashboard::content(self : Dashboard) -> Html {
     setup_prompt(self.lang),
     div("network", network),
     div("controls", controls),
+    div("network-details", details),
     el(Details, attrs=[Id(Resources)], [
       el(Summary, [
         icon("activity"),

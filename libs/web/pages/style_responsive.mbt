@@ -35,6 +35,7 @@ fn responsive_rules() -> Array[Rule] {
         GridTemplateColumns("repeat(2,minmax(0,1fr))"),
       ]),
       Style(".dashboard>.card:not(.interface)", [GridColumn("1/-1")]),
+      Style(".controls", [GridRow("auto")]),
       Style(".controls .device", [Order(0), BorderTop(DIVIDER)]),
       Style(".traffic", [Padding(Spacing([2, 0, 12]))]),
       Style(".rates", [Margin(Spacing([1, 0, 17]))]),

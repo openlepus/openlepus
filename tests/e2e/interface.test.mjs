@@ -433,6 +433,43 @@ test("network observations use the device clocks and preserve unknown results", 
   }
 });
 
+test("network controls fit above lease and DNS details", async t => {
+  const browser = await chromium.launch({channel:"chrome"});
+  t.after(() => browser.close());
+  for (const lang of ["zh-CN","en"]) await t.test(lang, async t => {
+    const {page, network, push, tick} = await dashboard(t, browser, lang);
+    const mac = "02:00:00:00:01:02";
+    network.leases = [{name:"client", mac:"02:00:00:00:02:01", address:"10.42.0.120", expires:"3600"}];
+    network.wireless.stations = [mac];
+    const wired = {at:"100", readiness:"Ready", local_only:false, has_resolver:true,
+      queries:"12", cache_hits:"3", local_hits:"4", forwarded:"5", timeouts:"0",
+      servfail:"0", refused:"0", other_failures:"0", alternate_attempts:"0", alternate_successes:"0"};
+    network.dns = {wired, wireless:{...wired, local_only:true, has_resolver:false}};
+    await push();
+    await page.locator("#wifi-clients").filter({hasText:mac}).waitFor();
+    await page.locator("#dns-wireless-local").waitFor();
+    await page.locator("#dns-wired-local").waitFor();
+    assert.equal(await page.locator("#leases li:visible").count(), 1);
+    for (const sampled of [false,true]) {
+      if (sampled) {
+        tick(101);
+        await page.locator("#traffic-plot[data-points='1']").waitFor();
+      }
+      for (const width of [320,390,800,1280]) for (const colorScheme of ["dark","light"]) {
+        await page.setViewportSize({width,height:844});
+        await page.emulateMedia({colorScheme});
+        const bounds = await page.evaluate(() => ["wifi-toggle","wired-toggle"].map(id => {
+          const {top,bottom,left,right,width,height} = document.getElementById(id).getBoundingClientRect();
+          return {id,top,bottom,left,right,width,height};
+        }));
+        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        for (const b of bounds) assert(b.top >= 0 && b.bottom <= 844 && b.left >= 0 &&
+          b.right <= width && b.width >= 44 && b.height >= 44, JSON.stringify(b));
+      }
+    }
+  });
+});
+
 test("DNS distinguishes local checks, upstream results and missing counters", async t => {
   const browser = await chromium.launch({channel:"chrome"});
   t.after(() => browser.close());
