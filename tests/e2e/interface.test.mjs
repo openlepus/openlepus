@@ -1409,3 +1409,56 @@ test("filesystem space keeps reserved blocks and absent mounts distinct", async 
     assert(!(await rows.textContent()).includes("12,345"));
   });
 });
+
+test("an explicit system disk sample never claims a blank disk or authorizes a write", async t => {
+  const browser = await chromium.launch({channel:"chrome"});
+  t.after(() => browser.close());
+  for (const lang of ["zh-CN","en"]) await t.test(lang, async t => {
+    const {page} = await dashboard(t, browser, lang);
+    await page.setViewportSize({width:320,height:844});
+    const en = lang === "en", requests = [];
+    // Simulate a device response without Content-Length. The first chunk can
+    // look like a valid code even if the complete result is oversized.
+    await page.evaluate(() => {
+      const fetch = window.fetch.bind(window);
+      window.fetch = async (...args) => {
+        const response = await fetch(...args);
+        if (!response.url.endsWith("/diagnostics/media") || !response.ok) return response;
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        return new Response(new ReadableStream({
+          start(controller) {
+            controller.enqueue(bytes.slice(0, 10));
+            controller.enqueue(bytes.slice(10));
+            controller.close();
+          },
+        }));
+      };
+    });
+    let reply;
+    await page.route("**/api/v1/diagnostics/media", route => {
+      requests.push(route.request().method());
+      return route.fulfill(reply);
+    });
+    await page.locator("#update-toggle").click();
+    assert.deepEqual(requests, []);
+    const button = page.locator("#disk-sample"), result = page.locator("#disk-result");
+    for (const [status, body, text] of [
+      [200,"recognized",en ? /images unverified/ : /尚未验证镜像/],
+      [200,"unverified",en ? /may still contain data/ : /无法确认磁盘为空/],
+      [200,"missing",en ? /No system disk/ : /未检测到系统盘/],
+      [200,"unsupported",en ? /Unsupported disk layout/ : /不支持的磁盘布局/],
+      [200,"unreadable",en ? /Disk read failed/ : /无法读取系统盘/],
+      [403,"private",en ? /access denied/ : /无权读取/],
+      [200,"blank",en ? /check unavailable/ : /暂时无法/],
+      [200,"recognized" + "x".repeat(23),en ? /check unavailable/ : /暂时无法/],
+    ]) {
+      reply = {status,body,headers:{"Content-Length":String(body.length)}};
+      const count = requests.length;
+      await button.click();
+      await page.locator("#disk-sample:enabled").waitFor();
+      assert.match(await result.innerText(), text);
+      assert.deepEqual(requests.slice(count), ["GET"]);
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+  });
+});

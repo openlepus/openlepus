@@ -1,10 +1,13 @@
 import {
   "openlepus/model/rescue",
   "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/types",
+  "moonbitlang/core/async/os_error",
+  "openlepus/services/linux/roles",
 }
 
 import {
-  "moonbitlang/core/async/fs",
   "moonbitlang/core/encoding/utf8",
   "openlepus/services/linux",
 } for "wbtest"

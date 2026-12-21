@@ -1,6 +1,5 @@
 help	Show diagnostic help
 ss	Show listening sockets
-status	Show system status
 uptime	Show system uptime
 dmesg	Show kernel messages
 logs	Show service journals
@@ -14,4 +13,5 @@ ls	List allowed diagnostic files
 cat	Read an allowed diagnostic file
 version	Show the development version
 tail	Read the end of an allowed diagnostic file
+status	Show system status or sample installation media with status media
 service	Show service status or restart manager, network, httpd, ntpd, lan-dnsd or lan-dhcpd

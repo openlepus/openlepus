@@ -116,6 +116,8 @@ async test "local HTTP serves the client and never substitutes a sample after a 
         let (restart, _) = @http.post_text(path, "{}")
         assert_eq(restart.code, 405)
       }
+      let (media, _) = @http.get(url + @rescue.LINUX_MEDIA_PATH)
+      assert_eq(media.code, 404)
       let (missing, _) = @http.get(url + "/missing")
       assert_eq(missing.code, 404)
       assert_eq(calls, 0)

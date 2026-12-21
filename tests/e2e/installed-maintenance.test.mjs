@@ -173,6 +173,9 @@ test(firmwareName + ` installed ${profile} provisions a private login and enters
   await expect("Executable: /bin/lsh");
   await expect("lepus> ");
   await router.expect(/routing ready/);
+  router.send("status media");
+  await expect("Installation media (read-only sample): " + (direct ? "recognized" : "unsupported"));
+  await expect("lepus> ");
   let processOutput = "", processes = {};
   const processDeadline = Date.now() + 10000;
   do {
@@ -289,6 +292,11 @@ test(firmwareName + ` signed updates disable and restore the ${profile} console`
   const {page, client} = await connectLab(t, dir, router, trace.observePage);
   const originalSeed = await region(dir + "/state.img", 65536, 65536);
   await page.locator("#update-toggle").click();
+  await page.locator("#disk-sample").click();
+  await page.locator("#disk-result").filter({
+    hasText:direct ? "已识别系统布局，尚未验证镜像" : "不支持的磁盘布局",
+  }).waitFor();
+  assert.deepEqual(await region(dir + "/state.img", 65536, 65536), originalSeed);
   await page.locator("#bundle:enabled").setInputFiles(images + (direct ? "/test-2.olup" : "/test-2.olst"));
   await installAndCheckReceipt(page, mark);
   if (direct) await router.expect(slotHandoff("B", 1));

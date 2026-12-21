@@ -17,6 +17,10 @@ fn update_card(lang : @ui.Locale) -> Html {
       ],
       [
         el(Span, attrs=[Id(UpdateHint)], [Text(lang.text(UpdateInfo))]),
+        el(Button, attrs=[Id(DiskSample), Type("button")], [
+          Text(lang.text(DiskSample)),
+        ]),
+        el(P, attrs=[Id(DiskResult), Role("status")], []),
         image_picker(lang),
         div("actions", [
           el(Button, attrs=[Id(Firmware(Install)), Type("button"), Disabled], [

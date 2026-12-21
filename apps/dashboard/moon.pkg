@@ -3,6 +3,7 @@ import {
   "moonbitlang/core/set",
   "moonbitlang/core/string",
   "openlepus/model",
+  "openlepus/model/rescue",
   "openlepus/model/service",
   "openlepus/model/ui",
   "openlepus/dashboard/subscription",

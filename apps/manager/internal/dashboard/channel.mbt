@@ -79,6 +79,12 @@ async fn run_router(
             supervised_snapshot(lang, Manager)
           Read if call.target == @model.AdminAction::NetworkRestart.path() =>
             supervised_snapshot(lang, Network)
+          Read if call.target == @rescue.LINUX_MEDIA_PATH =>
+            @router.with_change(
+              message(lang, 409, Busy),
+              unavailable=message(lang, 503, DiskUnavailable),
+              () => media_sample(lang, @media_probe.installed),
+            )
           Read => page(assets, sample, call.target, lang)
           Observe | Poll =>
             if call.origin != "https://" + call.host ||

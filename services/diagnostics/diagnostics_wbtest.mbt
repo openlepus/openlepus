@@ -2,6 +2,12 @@
 test "diagnostics do not claim service commands or marked WAN callbacks" {
   let args = ["/sbin/lepus", "status"]
   assert_true(select(args, _ => None) is Some(Status))
+  assert_true(
+    select(["lepus", "status", "media"], _ => None) is Some(MediaStatus),
+  )
+  assert_true(
+    select(["lepus", "status", "media", "/dev/vdb"], _ => None) is None,
+  )
   for marker in ["OPENLEPUS_WAN_CLIENT_ID", "OPENLEPUS_WAN_INTERFACE"] {
     assert_true(
       select(args, key => if key == marker { Some("") } else { None }) is None,
@@ -165,4 +171,11 @@ test "network commands share IPv4 argument admission" {
       is Some(Nslookup(_, Some(_))),
     )
   }
+}
+
+///|
+async test "host cannot select a disk or request the installation scan" {
+  assert_eq(status_command(["media"]), 1)
+  assert_eq(status_command(["media", "/dev/vda"]), 2)
+  assert_eq(status_command(["media", "--full"]), 2)
 }

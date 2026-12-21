@@ -234,6 +234,12 @@ pub(all) enum Message {
   WifiInfo
   WifiApply
   Update
+  DiskSample
+  DiskSampling
+  DiskUnavailable
+  DiskDenied
+  DiskUnsupportedProfile
+  DiskUnverified
   VersionLoading
   UpdateInfo
   ChooseFile
@@ -949,6 +955,34 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
     UploadBar => ("upload_bar", ("上传进度", "Browser upload"))
     WriteBar => ("write_bar", ("设备写入进度", "Device write progress"))
     Update => ("update", ("系统更新", "System update"))
+    DiskSample =>
+      (
+        "disk_sample",
+        ("只读检查系统盘", "Check system disk (read-only)"),
+      )
+    DiskSampling =>
+      ("disk_sampling", ("正在读取系统盘…", "Reading system disk…"))
+    DiskUnavailable =>
+      (
+        "disk_unavailable",
+        ("暂时无法检查系统盘", "System disk check unavailable"),
+      )
+    DiskDenied =>
+      ("disk_denied", ("无权读取系统盘", "System disk access denied"))
+    DiskUnsupportedProfile =>
+      (
+        "disk_unsupported_profile",
+        (
+          "此系统不支持磁盘检查", "Disk checks are unavailable on this system",
+        ),
+      )
+    DiskUnverified =>
+      (
+        "disk_unverified",
+        (
+          "抽样未识别出系统布局，无法确认磁盘为空", "No layout found in the sample. The disk may still contain data.",
+        ),
+      )
     VersionLoading =>
       ("version_loading", ("读取版本中", "Reading version…"))
     UpdateInfo =>

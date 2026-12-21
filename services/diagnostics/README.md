@@ -12,6 +12,8 @@ On the Linux router, **Network diagnostics → View filesystem space** reads `GE
 
 The kernel log read preserves the ring and returns at most the latest 256 KiB. Kernel permissions may deny it. The filesystem report defaults to the root mount. Use `df /absolute/path` to inspect a persistent mount or another filesystem. Free bytes and bytes available to unprivileged users are reported separately. Failed readings exit with status 1. Unknown commands or extra arguments retain the service dispatcher's rejection.
 
+Use `status media` for a read-only installation disk sample on installed virtual systems. The command accepts no path or scan options. The authenticated Web system panel reads the same classification through `GET /api/v1/diagnostics/media`. A recognized layout does not verify an image, and an unverified sample can still contain data. Missing, unreadable or unavailable disks and denied access return status 1. Unsupported layouts are a completed observation. Repeat the sample after an update because an observation can become stale.
+
 The commands and maintenance shell share the diagnostic library. Invalid command arguments exit with status 2. Partial WAN callback markers remain subject to service admission and cannot enter diagnostic dispatch. The independent UART checks compare the reported service PIDs and parents with BusyBox observations before and after manager replacement.
 
 This package is Linux-only. Record host execution, ARM64 emulation and board qualification separately.
