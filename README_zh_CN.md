@@ -62,7 +62,7 @@ OpenLepus 内置 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两个�
 
 ### 维护工具箱
 
-[维护工具箱](https://github.com/openlepus/openlepus/issues/238)的目标是让 Web、命令行、可选 Shell 和自动化程序调用同一套类型化接口。例如，[介质探测逻辑](libs/model/rescue/media_probe.mbt)决定需要读取哪些块。UEFI 救援应用通过固件读取这些块。Linux 已有适配器，尚未接入命令行和 Web。当前 U-Boot 适配器没有块读取能力。
+[维护工具箱](https://github.com/openlepus/openlepus/issues/238)的目标是让 Web、命令行、可选 Shell 和自动化程序调用同一套类型化接口。例如，[介质探测逻辑](libs/model/rescue/media_probe.mbt)决定需要读取哪些块。Linux 已通过本地命令和经过认证的 Web 管理页提供只读介质诊断；UEFI 救援应用通过固件读取块。识别出介质布局不代表已验证内容，也不授予写入权限。当前 U-Boot 适配器没有块读取能力。
 
 默认安装镜像不含 Shell。实验性的[维护和开发镜像](docs/firmware.md#installed-maintenance-profile)可包含独立运行、需要认证的 `/bin/lsh`。删除硬链接只能移除入口，要排除 Shell 代码需在构建时关闭该选项。生产系统必须支持仅通过 Web 完成管理和恢复。独立有线设备、BPI-R3 和安装式生产镜像均不含 BusyBox。[旧版串口救援](https://github.com/openlepus/openlepus/issues/17)和隔离的对照实验仍在使用它。
 
