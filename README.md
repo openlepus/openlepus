@@ -46,7 +46,11 @@ The gateway stops replying and the WAN lease expires. Local DNS stays ready and 
 
 The [architecture](docs/architecture.md#architecture-boundaries) separates what a feature does from how you invoke it, which I/O it needs and how it ships. Each image enables a [specific set of services](docs/architecture.md#service-targets). [Supported operations](docs/architecture.md#platform-scope) can differ by platform. For example, UEFI Rescue can answer local DNS questions while Linux can also forward them upstream.
 
-![Views receive device state and submit requests. Linux and pre-boot Web Rescue enforce operations using portable MoonBit rules. Linux, UEFI and U-Boot adapters supply different network and storage capabilities.](docs/diagrams/architecture-en.svg)
+![Views receive device state and submit requests. Linux and pre-boot Web Rescue enforce operations using portable MoonBit rules. Linux, UEFI, U-Boot and Zephyr adapters supply different network and storage capabilities; the RTOS switch has only been run in QEMU.](docs/diagrams/architecture-en.svg)
+
+### Zephyr RTOS switch
+
+The [RTOS target](platform/rtos/) provides a five-port software switch with VLAN, DHCPv4, local DNS and Web management. **It has only been run in QEMU**, not on physical hardware. Its unauthenticated HTTP interface is intended for isolated lab networks. See the [build and verification guide](tests/zephyr/README.md).
 
 ### Linux services
 

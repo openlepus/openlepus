@@ -26,7 +26,7 @@ export ZEPHYR_TOOLCHAIN_VARIANT=cross-compile
 out=$(mktemp -d)
 mkdir -p "$out/Kconfig"
 touch "$out/Kconfig/kconfig_module_dirs.cmake"
-cmake -S . -B "$out" -GNinja -DBUILD_VERSION=v4.3.0 -DBOARD=qemu_cortex_a53
+cmake -S ../../platform/rtos/zephyr -B "$out" -GNinja -DBUILD_VERSION=v4.3.0 -DBOARD=qemu_cortex_a53
 ninja -C "$out" -j8
 cc -Wall -Wextra -Werror clients.c -o "$out/clients"
 timeout -k 2 16 "$out/clients" "$out/zephyr/zephyr.elf"
@@ -222,7 +222,7 @@ node ../e2e/switch-web.mjs "$out/zephyr/zephyr.elf" --dhcp-only
 ## P8 Offline DNS on the data ports
 
 By default the guest advertises 192.0.2.1 via DHCP option 6. On enabled ports
-with PVID 1, the [MoonBit adapter](dns.mbt) accepts untagged unicast
+with PVID 1, the [MoonBit adapter](../../platform/rtos/zephyr/dns.mbt) accepts untagged unicast
 IPv4 UDP queries to that address on port 53 from the directly attached
 192.0.2.0/24 subnet. It validates packet lengths and checksums, rejects
 fragments and IP options, and passes the DNS payload to the
@@ -282,8 +282,8 @@ an address before confirmation. Legacy version 2 images store network and
 port settings. A valid version 1 image restores the old ports and default
 network settings until the next confirmation.
 
-The [MoonBit service controller](network.mbt) handles configuration,
-trial records and DHCP client state. [lan.c](lan.c) feeds admitted TCP
+The [MoonBit service controller](../../platform/rtos/zephyr/network.mbt) handles configuration,
+trial records and DHCP client state. [lan.c](../../platform/rtos/zephyr/lan.c) feeds admitted TCP
 traffic into a Zephyr virtual interface and returns replies through the
 ingress peer. Retiring TCP connections can temporarily retain an old IP
 in the stack. Admission always checks the currently selected LAN address.
@@ -309,7 +309,7 @@ Each enabled profile needs a unique VID and a distinct /24 within
 subnet 10.0.2.0/24 is reserved. Only the first slot supports automatic
 addressing, on the P9 lab subnet. No traffic is routed between VLANs.
 
-The [MoonBit adapter](probe.mbt) selects a profile by admitted tag or
+The [MoonBit adapter](../../platform/rtos/zephyr/probe.mbt) selects a profile by admitted tag or
 ingress PVID. Local replies preserve the request's tagging. ARP, DHCP
 and DNS use the profile address. Web permission gates TCP port 80
 independently of DNS and DHCP. A client allowed to manage the switch
