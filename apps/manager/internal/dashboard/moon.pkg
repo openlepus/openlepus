@@ -1,4 +1,6 @@
 import {
+  "openlepus/services/listeners",
+  "openlepus/services/netlink",
   "openlepus/services/filesystems",
   "openlepus/daemons/httpd/channel",
   "openlepus/daemons/httpd/protocol",
@@ -13,6 +15,7 @@ import {
   "openlepus/model/rescue",
   "openlepus/services/media_probe",
   "openlepus/model/ui",
+  "openlepus/services/procfiles",
   "openlepus/services/feed",
   "openlepus/services/firmware",
   "openlepus/services/journal",

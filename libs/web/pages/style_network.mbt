@@ -198,6 +198,29 @@ fn network_rules() -> Array[Rule] {
       FontSize(Px(15)),
     ]),
     Style("#open-system", [Color(Token(Accent))]),
+    Style(".network-tables,.table-pages", [
+      Display(Grid),
+      GridTemplateColumns("repeat(2,minmax(0,1fr))"),
+      Gap(Spacing([4, 8])),
+    ]),
+    Style(".network-tables button,.table-pages button", [
+      MinHeight(Px(44)),
+      Color(Token(Accent)),
+    ]),
+    Style("#table-rows:empty,.table-pages:not(:has(button:enabled))", [
+      Display(None),
+    ]),
+    Style("#table-rows", [
+      MaxHeight(Computed("min(24rem,50vh)")),
+      Overflow("auto"),
+      Font("12px/1.5 monospace"),
+    ]),
+    Style("#table-rows :is(th,td)", [
+      WhiteSpace("nowrap"),
+      TextAlign("start"),
+      Padding(Spacing([6, 8])),
+      BorderTop(DIVIDER),
+    ]),
     Style("#diagnostic-alert", [FontSize(Px(13)), Color(Token(Warn))]),
     Style("#diagnostics p", [Padding(Spacing([5, 0, 10])), Color(Token(Sub))]),
     Style(
@@ -205,12 +228,36 @@ fn network_rules() -> Array[Rule] {
       [Display(None)],
     ),
     Style("#space-rows", [WhiteSpace("pre-line")]),
-    Style("#process-rows:empty", [Display(None)]),
-    Style("#process-refresh,#space-refresh", [
+    Style("#listener-rows:empty,#process-rows:empty", [Display(None)]),
+    Style("#listener-refresh,#process-refresh,#space-refresh", [
       MinHeight(Px(44)),
       Color(Token(Accent)),
     ]),
-    Style("#process-rows", [
+    Style(".proc-files", [BorderTop(DIVIDER), Padding(Spacing([12, 0]))]),
+    Style(".proc-actions", [
+      Display(Flex),
+      AlignItems("center"),
+      JustifyContent(SpaceBetween),
+    ]),
+    Style("#proc-source", [
+      Width(Percent(100)),
+      MinHeight(Px(44)),
+      Color(Token(Text)),
+      Background(Token(Soft)),
+    ]),
+    Style("#proc-read", [
+      MinHeight(Px(44)),
+      Color(Token(Accent)),
+      Padding(Spacing([0, 12])),
+    ]),
+    Style(".proc-files label", [
+      Display(Flex),
+      AlignItems("center"),
+      MinHeight(Px(44)),
+      Gap(Spacing([6])),
+    ]),
+    Style("#proc-output:empty", [Display(None)]),
+    Style("#listener-rows,#process-rows,#proc-output", [
       MaxHeight(Computed("min(24rem,50vh)")),
       Overflow("auto"),
       Font("12px/1.5 monospace"),

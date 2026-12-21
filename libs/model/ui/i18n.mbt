@@ -93,7 +93,22 @@ pub(all) enum Message {
   DnsNotReported
   DnsCount(DnsMetric)
   ServiceStale(name~ : String)
+  TablePrevious
+  TableNext
+  TableButton(@model.NetworkTable)
+  TableColumns(@model.NetworkTable)
+  TableLoading
+  TableUnavailable
+  TableEmpty
+  TableSnapshot
   Diagnostics
+  ListenerRefresh
+  ListenerLoading
+  ListenerUnavailable
+  ListenerSnapshot
+  ListenerIPv4Only
+  ListenerEmpty
+  ListenerColumns
   SpaceRefresh
   SpaceLoading
   SpaceUnavailable
@@ -105,6 +120,17 @@ pub(all) enum Message {
   ProcessSnapshot
   ProcessColumns
   ProcessEmpty
+  ProcTitle
+  ProcRead
+  ProcTail
+  ProcSnapshot
+  ProcMissing
+  ProcDenied
+  ProcOversized
+  ProcUnavailable
+  ProcLimited
+  ProcEmpty
+  ProcLabel(@model.ProcSource)
   WanAlert
   DnsAlert
   ServiceAlert
@@ -478,7 +504,88 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
     ActivityLevel(Info) => ("level_info", ("信息", "Info"))
     ActivityLevel(Warning) => ("level_warning", ("注意", "Warning"))
     ActivityLevel(Error) => ("level_error", ("错误", "Error"))
+    TablePrevious => ("table_previous", ("上一页", "Previous page"))
+    TableNext => ("table_next", ("下一页", "Next page"))
+    TableButton(table) =>
+      match table {
+        Links => ("table_links", ("网络接口", "Interfaces"))
+        Addresses => ("table_addresses", ("IP 地址", "IP addresses"))
+        Routes => ("table_routes", ("路由表", "Routes"))
+        Neighbors => ("table_neighbors", ("邻居表", "Neighbors"))
+      }
+    TableColumns(table) =>
+      match table {
+        Links =>
+          (
+            "columns_links",
+            (
+              "索引\t接口\tMTU\t标志\t硬件地址", "Index\tName\tMTU\tFlags\tHardware address",
+            ),
+          )
+        Addresses =>
+          (
+            "columns_addresses",
+            (
+              "索引\t地址族\t地址/前缀\t作用域", "Index\tFamily\tAddress/prefix\tScope",
+            ),
+          )
+        Routes =>
+          (
+            "columns_routes",
+            (
+              "表\t地址族\t目标/前缀\t网关\t接口索引\t类型", "Table\tFamily\tDestination/prefix\tGateway\tInterface index\tType",
+            ),
+          )
+        Neighbors =>
+          (
+            "columns_neighbors",
+            (
+              "索引\t地址族\t地址\t硬件地址\t状态", "Index\tFamily\tAddress\tHardware address\tState",
+            ),
+          )
+      }
+    TableLoading => ("table_loading", ("正在读取…", "Reading…"))
+    TableUnavailable =>
+      ("table_unavailable", ("暂时无法读取", "Reading unavailable"))
+    TableEmpty => ("table_empty", ("没有条目", "No entries"))
+    TableSnapshot =>
+      (
+        "table_snapshot",
+        (
+          "内核快照，点击可刷新", "Kernel snapshot. Select again to refresh.",
+        ),
+      )
     Diagnostics => ("diagnostics", ("网络诊断", "Network diagnostics"))
+    ListenerRefresh =>
+      ("listener_refresh", ("查看监听端口", "View listening ports"))
+    ListenerLoading =>
+      (
+        "listener_loading",
+        ("正在读取监听端口…", "Reading listening ports…"),
+      )
+    ListenerUnavailable =>
+      (
+        "listener_unavailable",
+        ("监听端口信息暂不可用", "Listening ports unavailable"),
+      )
+    ListenerSnapshot =>
+      (
+        "listener_snapshot",
+        (
+          "TCP 监听端口和未连接的 UDP 端口", "TCP listeners and unconnected UDP ports",
+        ),
+      )
+    ListenerIPv4Only =>
+      (
+        "listener_ipv4only",
+        (
+          "仅显示 IPv4，系统未提供 IPv6 端口表", "IPv4 only. IPv6 socket tables are unavailable.",
+        ),
+      )
+    ListenerEmpty =>
+      ("listener_empty", ("没有监听端口", "No listening ports"))
+    ListenerColumns =>
+      ("listener_columns", ("协议\t本地端点", "Proto\tLocal endpoint"))
     SpaceRefresh =>
       ("space_refresh", ("查看文件系统容量", "View filesystem space"))
     SpaceLoading =>
@@ -528,6 +635,35 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
       )
     ProcessEmpty =>
       ("process_empty", ("没有可读取的进程", "No readable processes"))
+    ProcTitle => ("proc_title", ("内核诊断文件", "Kernel diagnostics"))
+    ProcRead => ("proc_read", ("读取", "Read"))
+    ProcTail => ("proc_tail", ("仅显示最后 20 行", "Show last 20 lines"))
+    ProcSnapshot =>
+      ("proc_snapshot", ("读取时的快照", "Snapshot at read time"))
+    ProcMissing => ("proc_missing", ("未找到该来源", "Source not found"))
+    ProcDenied => ("proc_denied", ("设备拒绝读取", "Read access denied"))
+    ProcOversized =>
+      (
+        "proc_oversized",
+        (
+          "文件超过 64 KiB，未显示内容", "File exceeds 64 KiB. No content shown.",
+        ),
+      )
+    ProcUnavailable =>
+      ("proc_unavailable", ("暂时无法读取", "Reading unavailable"))
+    ProcLimited =>
+      ("proc_limited", ("仅列出 256 项", "Listing limited to 256 entries"))
+    ProcEmpty => ("proc_empty", ("内容为空", "No entries"))
+    ProcLabel(Directory) => ("proc_directory", ("目录", "Directory"))
+    ProcLabel(Uptime) => ("proc_uptime", ("运行时间", "Uptime"))
+    ProcLabel(Memory) => ("proc_memory", ("内存", "Memory"))
+    ProcLabel(Statistics) =>
+      ("proc_statistics", ("系统统计", "System statistics"))
+    ProcLabel(Filesystems) =>
+      ("proc_filesystems", ("文件系统", "Filesystems"))
+    ProcLabel(Interfaces) =>
+      ("proc_interfaces", ("网络接口", "Network interfaces"))
+    ProcLabel(Routes) => ("proc_routes", ("路由表", "Routes"))
     WanAlert => ("wan_alert", ("请检查 WAN", "Check WAN"))
     DnsAlert => ("dns_alert", ("请检查 DNS", "Check DNS"))
     ServiceAlert => ("service_alert", ("服务未就绪", "Check services"))

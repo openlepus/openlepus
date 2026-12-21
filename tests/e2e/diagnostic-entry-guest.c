@@ -47,6 +47,9 @@ static void check(void) {
   int ok = run("/bin/uptime", "/bin/uptime", 0, 0) == 0 &&
            run("/bin/lsh", "/bin/lsh", 0, 0) != 0 &&
            run("/bin/cat", "/bin/cat", "/etc/shadow", 0) == 2 &&
+           run("/bin/ls", "/bin/ls", "/proc", 0) == 0 &&
+           run("/bin/cat", "/bin/cat", "/proc/uptime", 0) == 0 &&
+           run("/bin/tail", "/bin/tail", "/proc/1/net/route", 0) == 0 &&
            forged_worker() == 64 &&
            run("/bin/uptime", "/bin/uptime", 0,
                "OPENLEPUS_WAN_CLIENT_ID=partial") == 64;

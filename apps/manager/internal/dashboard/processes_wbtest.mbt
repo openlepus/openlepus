@@ -32,3 +32,16 @@ async test "cancelled process read releases the request gate" {
   assert_false(busy.val)
   assert_true(process_snapshot(busy, () => []) is Some(_))
 }
+
+///|
+async test "socket reads reject contention and release the gate after errors" {
+  let busy = Ref(false)
+  let snapshot : @model.SocketSnapshot = { sockets: [], ipv6_available: false, }
+  let body = diagnostic_snapshot(busy, () => {
+    assert_true(process_snapshot(busy, () => []) is None)
+    snapshot.encode()
+  }).unwrap()
+  assert_eq(@model.SocketSnapshot::decode(body), snapshot)
+  assert_true(diagnostic_snapshot(busy, () => fail("no table")) is None)
+  assert_false(busy.val)
+}

@@ -20,6 +20,8 @@ priv enum Tag {
   Ul
   Li
   Form
+  Select
+  Option
   Style
   A
   Body
@@ -57,6 +59,8 @@ fn Tag::name(self : Tag) -> String {
     Head => "head"
     Title => "title"
     Form => "form"
+    Select => "select"
+    Option => "option"
     Progress => "progress"
     Script => "script"
     Template => "template"
@@ -121,6 +125,7 @@ priv enum Attr {
   Dir(String)
   Charset(String)
   Name(String)
+  Value(String)
   Content(String)
   Rel(String)
   Method(String)
@@ -200,6 +205,7 @@ fn Attr::write(self : Attr, out : StringBuilder) -> Unit {
     Dir(v) => ("dir", v)
     Charset(v) => ("charset", v)
     Name(v) => ("name", v)
+    Value(v) => ("value", v)
     Content(v) => ("content", v)
     Rel(v) => ("rel", v)
     Method(v) => ("method", v)

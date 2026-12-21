@@ -73,6 +73,11 @@ fn diagnostics_card(lang : @ui.Locale, system~ : Bool) -> Html {
       ]),
       el(P, attrs=[Id(DiagnosticAdvice)], []),
       el(Dl, rows),
+      el(Button, attrs=[Type("button"), Id(ListenerRefresh)], [
+        Text(lang.text(ListenerRefresh)),
+      ]),
+      el(P, attrs=[Id(ListenerStatus), AriaLive("polite")], []),
+      el(Pre, attrs=[Id(ListenerRows), Tabindex(0)], []),
       el(Button, attrs=[Type("button"), Id(ProcessRefresh)], [
         Text(lang.text(ProcessRefresh)),
       ]),
@@ -82,6 +87,33 @@ fn diagnostics_card(lang : @ui.Locale, system~ : Bool) -> Html {
         Text(lang.text(SpaceRefresh)),
       ]),
       el(P, attrs=[Id(SpaceRows), AriaLive("polite")], []),
+      div(
+        "network-tables",
+        @model.NetworkTable::all().map(table => {
+          el(Button, attrs=[Type("button"), Id(TableButton(table))], [
+            Text(lang.text(TableButton(table))),
+          ])
+        }),
+      ),
+      el(P, attrs=[Id(TableStatus), AriaLive("polite")], []),
+      el(
+        Div,
+        attrs=[
+          Id(TableRows),
+          Dir("ltr"),
+          Tabindex(0),
+          AriaLabelledby([TableStatus]),
+        ],
+        [],
+      ),
+      div("table-pages", [
+        el(Button, attrs=[Type("button"), Id(TablePrevious), Disabled], [
+          Text(lang.text(TablePrevious)),
+        ]),
+        el(Button, attrs=[Type("button"), Id(TableNext), Disabled], [
+          Text(lang.text(TableNext)),
+        ]),
+      ]),
       div("service-restart", [
         el(
           Button,
@@ -130,6 +162,29 @@ fn diagnostics_card(lang : @ui.Locale, system~ : Bool) -> Html {
           ]),
         ]),
         el(P, attrs=[Id(ServiceRestartFeedback), Role("status")], []),
+      ]),
+      el(Div, attrs=[Class("proc-files")], [
+        el(Strong, [Text(lang.text(ProcTitle))]),
+        el(
+          Select,
+          attrs=[Id(ProcSource), AriaLabel(lang.text(ProcTitle))],
+          @model.ProcSource::all().map(source => {
+            el(Option, attrs=[Value(source.key())], [
+              Text(lang.text(ProcLabel(source)) + " · " + source.path()),
+            ])
+          }),
+        ),
+        div("proc-actions", [
+          el(Button, attrs=[Type("button"), Id(ProcRead)], [
+            Text(lang.text(ProcRead)),
+          ]),
+          el(Label, [
+            Void(Input, [Type("checkbox"), Id(ProcTail), Disabled]),
+            Text(lang.text(ProcTail)),
+          ]),
+        ]),
+        el(P, attrs=[Id(ProcStatus), AriaLive("polite")], []),
+        el(Pre, attrs=[Id(ProcOutput), Tabindex(0)], []),
       ]),
       activity_history(lang),
       ..if system {

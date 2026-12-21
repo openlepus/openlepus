@@ -520,6 +520,7 @@ export async function admin(t, port, {
   if (router) {
     assert.equal(await check("/api/v1/update", "POST"), 401);
     assert.equal(await check("/api/v1/system", "GET"), 401);
+    if (card) assert.equal(await check("/api/v1/listeners", "GET"), 401);
     if (card) assert.equal(await check("/api/v1/processes", "GET"), 401);
     if (card) assert.equal(await check("/api/v1/filesystems", "GET"), 401);
     assert.equal(await check("/api/v1/wireless", "POST"), 401);

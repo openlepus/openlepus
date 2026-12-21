@@ -1,0 +1,15 @@
+import {
+  "openlepus/model",
+  "moonbitlang/core/encoding/utf8",
+}
+
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+} for "wbtest"
+
+options(
+  "native-stub": [ "linux.c" ],
+)
+
+supported_targets = "llvm"

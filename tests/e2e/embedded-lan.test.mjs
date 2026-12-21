@@ -17,6 +17,10 @@ async function verifyRestartTrials(page, router, address) {
   try {
     const denied = await anonymous.request.get(new URL("/api/v1/service/restart", page.url()).href);
     assert.equal(denied.status(), 401);
+    for (const name of ["links","addresses","routes","neighbors"]) {
+      const result = await anonymous.request.get(new URL("/api/v1/network/" + name, page.url()).href);
+      assert.equal(result.status(), 401);
+    }
   } finally { await anonymous.close(); }
   async function snapshot(view) {
     return view.evaluate(async () => {
@@ -172,9 +176,67 @@ test("the standalone wired device serves DHCP, local names and HTTPS", {timeout:
   assert(upstream.acks > 0);
   await page.locator("#wan-link[data-state=up]").waitFor();
   assert(upstream.gatewayEchoes > 0);
+  const samples = await page.evaluate(async () => {
+    const reports = {};
+    for (const key of ["directory","uptime","statistics","memory","filesystems","interfaces","routes","cmdline"]) {
+      const result = await fetch("/api/v1/diagnostics/proc/" + key);
+      reports[key] = {
+        status:result.status, cache:result.headers.get("cache-control"),
+        value:result.ok ? await result.json() : null,
+      };
+    }
+    return reports;
+  });
+  assert.equal(samples.cmdline.status, 404);
+  delete samples.cmdline;
+  for (const [key, sample] of Object.entries(samples)) {
+    assert.equal(sample.status, 200, key);
+    assert.equal(sample.cache, "no-store", key);
+    assert.equal(sample.value[0], "Content", key);
+    assert(sample.value[1].length > 0 && Buffer.byteLength(sample.value[1]) <= 65536, key);
+    assert(!sample.value[1].includes(card.password), key);
+  }
+  assert.match(samples.memory.value[1], /^MemTotal:/m);
+  assert.match(samples.interfaces.value[1], /eth0:/);
+  assert.match(samples.routes.value[1], /^Iface/);
+  assert(samples.directory.value[1].split("\n").length <= 256);
+  await page.locator("#diagnostics summary").click();
+  await page.locator("#proc-source").selectOption("memory");
+  await page.locator("#proc-read").click();
+  await page.locator("#proc-output").filter({hasText:"MemTotal:"}).waitFor();
+  await page.locator("#proc-tail").check();
+  assert.equal((await page.locator("#proc-output").textContent()).split("\n").length, 20);
+  await page.locator("#diagnostics summary").click();
   const bound = await networkOnReload(page);
   assert.equal(bound.uplink.state, "Bound");
   assert.equal(bound.leases[0].address, address.join("."));
+  const listeners = await page.evaluate(async () => {
+    const res = await fetch("/api/v1/listeners", {cache:"no-store"});
+    return {status:res.status, cache:res.headers.get("cache-control"), body:await res.json()};
+  });
+  assert.equal(listeners.status, 200);
+  assert.equal(listeners.cache, "no-store");
+  assert.equal(typeof listeners.body.ipv6_available, "boolean");
+  for (const [protocol,port] of [["tcp",443],["udp",53]]) {
+    assert(listeners.body.sockets.some(row => row.protocol === protocol && row.port === port),
+      "expected a bound "+protocol+" port "+port);
+  }
+  // Compare the kernel view with the isolated upstream and the controller.
+  const table = async name => page.evaluate(async name => {
+    const res = await fetch("/api/v1/network/" + name, {cache:"no-store"});
+    if (!res.ok || res.headers.get("cache-control") !== "no-store") throw Error(name + " unavailable");
+    return (await res.json()).rows;
+  }, name);
+  const links = await table("links");
+  const wan = links.find(([kind,row]) => kind === "Link" && row.name === "eth1");
+  assert(wan && wan[1].index > 0);
+  const index = wan[1].index;
+  assert((await table("addresses")).some(([kind,row]) =>
+    kind === "Address" && row.index === index && row.address + "/" + row.prefix === bound.wan.address));
+  assert((await table("routes")).some(([kind,row]) =>
+    kind === "Route" && row.output === index && row.prefix === 0 && row.gateway === "192.0.2.2"));
+  assert((await table("neighbors")).some(([kind,row]) =>
+    kind === "Neighbor" && row.index === index && row.address === "192.0.2.2" && row.mac === "52:54:00:22:11:01"));
   const volumes = await page.evaluate(async () => {
     const res = await fetch("/api/v1/filesystems");
     return {status:res.status, cache:res.headers.get("cache-control"), body:await res.json()};
@@ -216,6 +278,8 @@ test("the standalone wired device serves DHCP, local names and HTTPS", {timeout:
   assert.match(await page.locator("#process-rows").innerText(), /manager/);
   const english = await secondAdmin(page, "device");
   await english.locator("#diagnostics summary").click();
+  await english.locator("#table-routes").click();
+  await english.locator("#table-rows td").filter({hasText:"192.0.2.2"}).first().waitFor();
   await english.locator("#process-refresh").click();
   await english.getByText("Process snapshot. Select again to refresh").waitFor();
   assert.match(await english.locator("#process-rows").innerText(), /dnsd/);

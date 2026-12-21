@@ -168,10 +168,23 @@ pub(all) enum Element {
   TrafficSpan
   Resources
   Diagnostics
+  TablePrevious
+  TableNext
+  TableButton(@model.NetworkTable)
+  TableStatus
+  TableRows
   DiagnosticAlert
   DiagnosticResult(Diagnostic)
   DiagnosticAge(Diagnostic)
+  ProcSource
+  ProcRead
+  ProcTail
+  ProcStatus
+  ProcOutput
   DiagnosticAdvice
+  ListenerRefresh
+  ListenerStatus
+  ListenerRows
   SpaceRefresh
   SpaceRows
   ProcessRefresh
@@ -368,7 +381,22 @@ pub(all) enum Message {
   DnsNotReported
   DnsCount(DnsMetric)
   ServiceStale(name~ : String)
+  TablePrevious
+  TableNext
+  TableButton(@model.NetworkTable)
+  TableColumns(@model.NetworkTable)
+  TableLoading
+  TableUnavailable
+  TableEmpty
+  TableSnapshot
   Diagnostics
+  ListenerRefresh
+  ListenerLoading
+  ListenerUnavailable
+  ListenerSnapshot
+  ListenerIPv4Only
+  ListenerEmpty
+  ListenerColumns
   SpaceRefresh
   SpaceLoading
   SpaceUnavailable
@@ -380,6 +408,17 @@ pub(all) enum Message {
   ProcessSnapshot
   ProcessColumns
   ProcessEmpty
+  ProcTitle
+  ProcRead
+  ProcTail
+  ProcSnapshot
+  ProcMissing
+  ProcDenied
+  ProcOversized
+  ProcUnavailable
+  ProcLimited
+  ProcEmpty
+  ProcLabel(@model.ProcSource)
   WanAlert
   DnsAlert
   ServiceAlert

@@ -178,6 +178,15 @@ test(firmwareName + ` installed ${profile} provisions a private login and enters
   router.send("status media");
   await expect("Installation media (read-only sample): " + (direct ? "recognized" : "unsupported"));
   await expect("lepus> ");
+  for (const [command, marker] of [
+    ["ls /proc", "meminfo"],
+    ["cat /proc/meminfo", "MemTotal:"],
+    ["tail /proc/1/net/route", "Iface"],
+  ]) {
+    router.send(command);
+    await expect(marker);
+    await expect("lepus> ");
+  }
   let processOutput = "", processes = {};
   const processDeadline = Date.now() + 10000;
   do {
