@@ -24,7 +24,7 @@ fn Trace::view(self : Trace) -> Array[@audit.Cell] raise {
   let store = self.engine.store
   assert_true(store.size <= store.capacity)
   assert_true(store.changes.length() <= 32)
-  let cells : Array[@audit.Cell] = Array::make(4, Free)
+  let cells : Array[@audit.Cell] = Array::make(store.capacity.max(4), Free)
   let mut last = 0U
   let owners : Map[Client, Bool] = Map([])
   for row in store.slots() {
@@ -103,10 +103,36 @@ fn Trace::packet(
   self : Trace,
   req : Request,
   edit : @audit.Edit,
+  direct~ : Bool = false,
 ) -> Action raise {
   let before = self.view()
-  let result = self.engine.begin(self.engine.store.now, req)
+  let now = self.engine.store.now
+  let result = if direct {
+    Action::Done(self.engine.prepare(now, req))
+  } else {
+    self.engine.begin(now, req)
+  }
   self.verify(before, edit)
+  if edit is Grant(owner) &&
+    result is Done(Some(pending)) &&
+    pending.reply.kind == Ack &&
+    req.requested is Some(address) {
+    assert_eq(pending.reply.yiaddr, address)
+    let index = (address - first_ip).reinterpret_as_int()
+    if before[index] is Pending(_, _) {
+      let ttl = pending.reply.lease_seconds.unwrap().to_uint64()
+      assert_true(
+        @audit.transfer(
+          FixedArray::from_array(before),
+          FixedArray::from_array(self.view()),
+          index,
+          owner,
+          now,
+          now + ttl,
+        ),
+      )
+    }
+  }
   result
 }
 

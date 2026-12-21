@@ -198,3 +198,62 @@ async test "cancellation across the checkpoint never delivers a grant" {
     }
   }
 }
+
+///|
+/// Inject failures through the actual filesystem calls. The first fails
+/// before rename and can publish Failed. In the second the commit returns
+/// but neither the report nor the failure marker can be written.
+async test "the writer retires without sending after archive or report failure" {
+  for report in [false, true] {
+    let root = @fs.tmpdir(prefix="writer-failure")
+    defer @fs.remove(root, recursive=true)
+    let disk = test_volume(root)
+    let pool = test_pool()
+    let engine = restart(disk, pool, 10UL)
+    ignore(engine.receive(10UL, discover()))
+    let inbox : @async.Queue[Input] = @async.Queue(kind=Blocking(1))
+    inbox.put(Datagram(Some(select(pool))))
+    let runtime = if report { root + "/absent" } else { root }
+    if !report {
+      let stage = root + "/" + ARCHIVE + ".tmp"
+      @fs.mkdir(stage)
+      @fs.write_text(stage + "/busy", "")
+    }
+    let mut checkpoints = 0
+    let mut sent = 0
+    let mut raised = false
+    @async.with_timeout(2000, () => {
+      serve(
+        engine,
+        clock=() => 11UL,
+        receive=() => inbox.get(),
+        probe=_ => fail("unexpected probe"),
+        checkpoint=(previous, next, now) => {
+          checkpoints += 1
+          errdefer {
+            raised = true
+          }
+          disk.checkpoint(runtime, previous, next, now)
+        },
+        send=_ => sent += 1,
+      ) catch {
+        _ if raised && !@async.is_being_cancelled() => ()
+        err => raise err
+      }
+    })
+    assert_eq(checkpoints, 1)
+    assert_eq(raised, report)
+    assert_eq(sent, 0)
+    assert_false(engine.current())
+    let replacement = restart(disk, pool, 12UL)
+    defer replacement.stop()
+    let leases = replacement.snapshot().unwrap().leases
+    if report {
+      assert_eq(leases.length(), 1)
+      assert_eq(leases[0].expires_at, 19UL)
+    } else {
+      assert_eq(@fs.read_text(root + "/dhcp.storage"), "failed\n")
+      assert_true(leases.is_empty())
+    }
+  }
+}

@@ -8,6 +8,8 @@ import {
 // Values
 pub fn allows(Cell, Cell, Edit, UInt64, Bool) -> Bool
 
+pub fn transfer(FixedArray[Cell], FixedArray[Cell], Int32, Int32, UInt64, UInt64) -> Bool
+
 // Errors
 
 // Types and methods
