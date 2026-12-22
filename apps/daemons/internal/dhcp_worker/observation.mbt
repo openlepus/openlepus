@@ -1,7 +1,7 @@
 ///|
 /// Opt-in lab observation only. Report at idle, never between receipt
 /// and send. Bound both the counters and the number of serial records.
-priv struct Observation {
+struct Observation {
   mut received : Int32
   mut suppressed : Int32
   mut send_failed : Int32
@@ -11,7 +11,7 @@ priv struct Observation {
 }
 
 ///|
-fn observation() -> Observation {
+pub fn observation() -> Observation {
   {
     received: 0,
     suppressed: 0,
@@ -23,7 +23,7 @@ fn observation() -> Observation {
 }
 
 ///|
-fn Observation::record(self : Observation, result : Delivery) -> Unit {
+pub fn Observation::record(self : Observation, result : Delivery) -> Unit {
   match result {
     Sent => self.sent = (self.sent + 1).min(65535)
     SendFailed => self.send_failed = (self.send_failed + 1).min(65535)
@@ -32,7 +32,7 @@ fn Observation::record(self : Observation, result : Delivery) -> Unit {
 }
 
 ///|
-fn Observation::sample(
+pub fn Observation::sample(
   self : Observation,
   recv_error~ : Int32 = 0,
   unavailable~ : Int32 = 0,
@@ -51,7 +51,7 @@ fn Observation::sample(
 }
 
 ///|
-async fn report(line : String?) -> Unit {
+pub async fn report(line : String?) -> Unit {
   if line is Some(text) {
     @stdio.stderr.write(@utf8.encode(text)) catch {
       err if @async.is_being_cancelled() => raise err

@@ -1,4 +1,11 @@
 ///|
+fn test_clock() -> Int64 raise {
+  let ms = @env.now().reinterpret_as_int64()
+  guard ms >= 0L else { fail("invalid test clock") }
+  ms
+}
+
+///|
 fn query(id : Byte, name : Bytes) -> Bytes {
   b"\x33" +
   Bytes::from_array([id]) +
@@ -59,6 +66,7 @@ async fn free_endpoint() -> @socket.Addr {
 ///|
 fn test_server(forwarder : @dns.Forwarder, names? : LeaseNames) -> Server raise {
   {
+    clock: test_clock,
     listen: @socket.Addr::parse("10.42.0.1:53"),
     records: [],
     names,
@@ -172,7 +180,7 @@ async test "local-only DNS answers authoritatively and refuses recursion on UDP 
     ]
     let txt = b"\x33\x01\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00" +
       b"\x05ready\x09openlepus\x04test\x00\x00\x10\x00\x01"
-    serve(address, records, None, local_only=true, forwarder => {
+    serve(clock=test_clock, address, records, None, local_only=true, forwarder => {
       let udp = @socket.UdpClient(address)
       defer udp.close()
       let tcp = @socket.Tcp::connect(address)
@@ -210,7 +218,7 @@ async test "TCP preserves pipelined frames and missing WAN leases keep recursion
   @async.with_timeout(4000, () => {
     let address = free_endpoint()
     let records = [@dns.Record::new("only.test", A(0xc0000201U)).unwrap()]
-    serve(address, records, None, forwarder => {
+    serve(clock=test_clock, address, records, None, forwarder => {
       let client = @socket.Tcp::connect(address)
       defer client.close()
       let mut packets = b""
@@ -257,23 +265,29 @@ async test "a callback failure cancels incomplete reads and permits immediate re
     let mut pending : @socket.Tcp? = None
     defer (if pending is Some(client) { client.close() })
     try
-      serve(address, [], Some(upstream.local_addr().to_string()), _ => {
-        let stream = @socket.Tcp::connect(address)
-        pending = Some(stream)
-        stream.write(b"\x00")
-        let udp = @socket.UdpClient(address)
-        defer udp.close()
-        udp.send(query(0x11, external_name))
-        let (_, _) = upstream.recv()
-        raise StopFixture
-      })
+      serve(
+        clock=test_clock,
+        address,
+        [],
+        Some(upstream.local_addr().to_string()),
+        _ => {
+          let stream = @socket.Tcp::connect(address)
+          pending = Some(stream)
+          stream.write(b"\x00")
+          let udp = @socket.UdpClient(address)
+          defer udp.close()
+          udp.send(query(0x11, external_name))
+          let (_, _) = upstream.recv()
+          raise StopFixture
+        },
+      )
     catch {
       StopFixture => ()
       err => raise err
     } noraise {
       _ => fail("callback error lost")
     }
-    serve(address, [], None, _ => {
+    serve(clock=test_clock, address, [], None, _ => {
       let client = @socket.UdpClient(address)
       defer client.close()
       client.send(query(0x12, local_name))
@@ -291,24 +305,32 @@ async test "a connected upstream ignores a different source and mismatched IDs" 
     let other = @socket.UdpServer(loopback)
     defer other.close()
     let address = free_endpoint()
-    serve(address, [], Some(upstream.local_addr().to_string()), _ => {
-      let client = @socket.UdpClient(address)
-      defer client.close()
-      let question = query(0x22, external_name)
-      client.send(question)
-      let (packet, peer) = upstream.recv()
-      assert_eq(packet[2:], question[2:])
-      assert_true(peer.port > 1023 && peer.port != address.port)
-      let valid = packet[:2].to_owned() + b"\x81\x80" + packet[4:].to_owned()
-      let invalid = packet[:2].to_owned() + b"\x81\x85" + packet[4:].to_owned()
-      other.send(invalid, peer)
-      upstream.send(
-        Bytes::from_array([invalid[0] ^ 1]) + invalid[1:].to_owned(),
-        peer,
-      )
-      upstream.send(valid, peer)
-      assert_eq(client.recv(), question[:2].to_owned() + valid[2:].to_owned())
-    })
+    serve(
+      clock=test_clock,
+      address,
+      [],
+      Some(upstream.local_addr().to_string()),
+      _ => {
+        let client = @socket.UdpClient(address)
+        defer client.close()
+        let question = query(0x22, external_name)
+        client.send(question)
+        let (packet, peer) = upstream.recv()
+        assert_eq(packet[2:], question[2:])
+        assert_true(peer.port > 1023 && peer.port != address.port)
+        let valid = packet[:2].to_owned() + b"\x81\x80" + packet[4:].to_owned()
+        let invalid = packet[:2].to_owned() +
+          b"\x81\x85" +
+          packet[4:].to_owned()
+        other.send(invalid, peer)
+        upstream.send(
+          Bytes::from_array([invalid[0] ^ 1]) + invalid[1:].to_owned(),
+          peer,
+        )
+        upstream.send(valid, peer)
+        assert_eq(client.recv(), question[:2].to_owned() + valid[2:].to_owned())
+      },
+    )
   })
 }
 
@@ -321,7 +343,7 @@ async test "replacement joins silent UDP and TCP retries before acknowledging a 
     defer tcp.close()
     let address = free_endpoint()
     let target = Some(upstream.local_addr().to_string())
-    serve(address, [], target, server => {
+    serve(clock=test_clock, address, [], target, server => {
       let client = @socket.UdpClient(address)
       defer client.close()
       for id in b"\x01\x02\x03" {
@@ -379,7 +401,7 @@ async test "a silent primary switches once and a cache hit cannot renew the live
     let address = free_endpoint()
     let first = Some(primary.local_addr().to_string())
     let alternate = backup.local_addr().to_string()
-    serve(address, [], first, alternate~, f => {
+    serve(clock=test_clock, address, [], first, alternate~, f => {
       let client = @socket.UdpClient(address)
       defer client.close()
       let question = query(0x44, external_name)
@@ -432,7 +454,7 @@ async test "a TCP retry uses the same transport and reports only the final live 
     let address = free_endpoint()
     let first = Some(primary.local_addr().to_string())
     let alternate = backup.local_addr().to_string()
-    serve(address, [], first, alternate~, f => {
+    serve(clock=test_clock, address, [], first, alternate~, f => {
       let tcp = @socket.Tcp::connect(address)
       defer tcp.close()
       tcp.write(frame(query(1, external_name)))
@@ -477,7 +499,7 @@ async test "a TCP retry uses the same transport and reports only the final live 
 async test "stalled TCP frames expire without consuming the UDP budget" {
   @async.with_timeout(FRAME_MS + 3000, () => {
     let address = free_endpoint()
-    serve(address, [], None, _ => {
+    serve(clock=test_clock, address, [], None, _ => {
       let idle : Array[@socket.Tcp] = []
       defer (for stream in idle {
         stream.close()

@@ -11,5 +11,8 @@ test "$(dig +time=2 +tries=1 +short @$dns router.openlepus.test A)" = "$gw"
 wan=$(dig +time=2 +tries=1 +short @$dns wan.openlepus.test A)
 test "$wan" = 198.51.100.2
 test "$(dig +tcp +time=2 +tries=1 +short @$dns wan.openlepus.test A)" = "198.51.100.2"
+for transport in +notcp +tcp; do
+  dig "$transport" +ignore +time=2 +tries=1 +noall +comments "@$dns" outside.example. A | grep -q "status: REFUSED,"
+done
 curl -fsS --resolve "wan.openlepus.test:80:$wan" --max-time 5 "http://wan.openlepus.test/?phase=$2"
 curl -sS --max-time 6 --cacert root/etc/admin.crt -w 'HTTPS %{http_code}\n' -o /dev/null "https://$gw/"

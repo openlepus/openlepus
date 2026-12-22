@@ -7,6 +7,9 @@ out=$repo/_build/freebsd
 test -d root/rescue && test -d root/boot/kernel && test ! -L root || exit 1
 test -f ../esp.img
 cp -a "$out/root/." root/
+# A private build umask must not block the unprivileged guest HTTP worker
+# from traversing / to reach the manager socket. Keep the scratch parent private.
+chmod 0755 root
 cp "$repo"/tests/freebsd/{status,haltmgr} root/
 cp "$repo"/tests/freebsd/{netlab,client,lease} .
 mkdir -p wan

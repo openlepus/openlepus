@@ -1,4 +1,7 @@
 ///|
+using @dhcp_worker {lan, table_changed, serve, observation, reply_once}
+
+///|
 #borrow(dst)
 extern "C" fn boot_id(dst : FixedArray[Byte]) -> Int32 = "boot_id"
 
@@ -122,10 +125,13 @@ async fn main {
       }
     },
     send=p => {
-      let result = reply_once(p, 1U, seconds, @async.is_being_cancelled, (
-        peer,
-        packet,
-      ) => inject(fd, peer + packet) == 0)
+      let result = reply_once(
+        p,
+        mac => ethernet_peer(1U, mac),
+        seconds,
+        @async.is_being_cancelled,
+        (peer, packet) => inject(fd, peer + packet) == 0,
+      )
       counts.record(result)
       guard result is Sent else { fail("output") }
       println("DHCP sent")

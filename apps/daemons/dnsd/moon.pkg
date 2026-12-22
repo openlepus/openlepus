@@ -1,4 +1,5 @@
 import {
+  "openlepus/daemons/dnsd/server",
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/socket",
@@ -6,7 +7,6 @@ import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
   "openlepus/daemons/internal/runtime",
-  "openlepus/model",
   "openlepus/model/service",
   "openlepus/model/service/dns",
   "openlepus/services/linux",

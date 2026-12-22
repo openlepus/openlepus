@@ -1,5 +1,5 @@
 ///|
-priv enum Input {
+pub(all) enum Input {
   Idle
   Datagram(@dhcp.Request?)
   Observed(@dhcp.AddressCheck, @dhcp.Evidence)
@@ -9,7 +9,7 @@ priv enum Input {
 /// One UDP reader and at most four observers rendezvous with one writer.
 /// Each producer holds at most one input. There is no buffered backlog.
 /// Stop and join the producers before retiring the engine on every exit.
-async fn serve(
+pub async fn serve(
   engine : @dhcp.Engine,
   receive~ : async () -> Input,
   counts? : Observation,

@@ -1,0 +1,12 @@
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/socket",
+  "openlepus/model",
+  "openlepus/model/service/dns",
+}
+
+import {
+  "moonbitlang/core/env",
+} for "wbtest"
+
+supported_targets = "llvm"

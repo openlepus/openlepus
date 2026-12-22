@@ -1,7 +1,10 @@
 import {
+  "openlepus/daemons/dnsd/server",
   "moonbitlang/core/async",
   "moonbitlang/core/async/socket",
   "openlepus/model/service/dns",
 }
 
 pkgtype(kind: "executable")
+
+supported_targets = "llvm"

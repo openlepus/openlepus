@@ -88,7 +88,7 @@ async test "reboot preserves uncertain time once and worker restarts keep absolu
   assert_eq(state.holds[0].expires_at, 1200UL)
   let saved = @fs.read_binary(path)
   assert_true(saved[8:24].equal_to_bytes(second.boot))
-  assert_eq(number(saved[24:32]), 5UL)
+  assert_eq(saved[24:32].to_owned(), b"\x00\x00\x00\x00\x00\x00\x00\x05")
   let same = restart(second, pool, 9UL).snapshot().unwrap()
   assert_true(second.checkpoint(root, state, same, 9UL))
   assert_true(@fs.read_binary(path) == saved)
@@ -104,7 +104,10 @@ async test "reboot preserves uncertain time once and worker restarts keep absolu
   assert_eq(expired.leases, [])
   assert_eq(expired.conflicts, deadline.conflicts)
   assert_eq(expired.holds, deadline.holds)
-  assert_eq(number(@fs.read_binary(path)[24:32]), 26UL)
+  assert_eq(
+    @fs.read_binary(path)[24:32].to_owned(),
+    b"\x00\x00\x00\x00\x00\x00\x00\x1a",
+  )
 }
 
 ///|
