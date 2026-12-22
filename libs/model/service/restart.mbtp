@@ -1,0 +1,50 @@
+///|
+predicate fresh_slot(before : RestartState, same_id : Bool) {
+  match before {
+    Empty => true
+    Running(_) => false
+    Done(_prior, _result) => !same_id
+  }
+}
+
+///|
+predicate restart_step(before : RestartState, request : RestartRequest, valid : Bool, owner_matches : Bool, same_id : Bool, epoch : UInt64, available : Bool, out : (RestartState, RestartAdmission)) {
+  match out {
+    (state, Accepted) => same_payload(state, Running(request)) && valid && owner_matches && !(request.epoch == 0UL) && request.epoch == epoch && available && fresh_slot(before, same_id)
+    (state, _) => same_payload(state, before)
+  }
+}
+
+///|
+predicate restart_completed(before : RestartState, exact : Bool, result : RestartResult, out : Option[RestartState]) {
+  match before {
+    Running(active) => if exact { same_payload(out, Some(Done(active, result))) } else { same_payload(out, None) }
+    _ => same_payload(out, None)
+  }
+}
+
+///|
+predicate retained_reply(same_id : Bool, exact : Bool, reply : RestartAdmission, expected : RestartAdmission) {
+  if same_id {
+    if exact { same_payload(reply, expected) } else { same_payload(reply, Conflict) }
+  } else { true }
+}
+
+///|
+predicate retry_reply(before : RestartState, same_id : Bool, exact : Bool, out : (RestartState, RestartAdmission)) {
+  match out {
+    (_next, reply) => match before {
+      Running(_) => if same_id { retained_reply(same_id, exact, reply, Pending) } else { same_payload(reply, Busy) }
+      Done(_prior, outcome) => retained_reply(same_id, exact, reply, Finished(outcome))
+      Empty => true
+    }
+  }
+}
+
+///|
+lemma completion_is_terminal(before : RestartState, exact : Bool, outcome : RestartResult, next : RestartState, late : RestartResult, matches : Bool, after : Option[RestartState]) where {
+  proof_require: restart_completed(before, exact, outcome, Some(next)),
+  proof_require: restart_completed(next, matches, late, after),
+  proof_ensure: same_payload(after, None),
+} {
+}
