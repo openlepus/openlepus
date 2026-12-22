@@ -107,6 +107,8 @@ pub(all) struct NetworkSample {
   /// Explicit permission from the direct TF image. Missing capability
   /// never turns a partial installed snapshot into a writable device.
   tf_operations : Bool?
+  /// Display only. Never authorizes a TF operation or an installed slot.
+  tf_build : String?
   /// A random public tag for this boot. Never the kernel boot ID.
   boot_session : String?
   release : String?

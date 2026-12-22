@@ -190,13 +190,18 @@ async fn sign(key : String, sig : String, path : String) -> Unit {
 }
 
 ///|
+fn valid_label(version : String) -> Bool {
+  version.length() > 0 &&
+  version.length() <= 40 &&
+  version
+  .iter()
+  .all(c => c is ('0'..<='9' | 'a'..<='z' | 'A'..<='Z' | '.' | '_' | '-'))
+}
+
+///|
 fn validate(version : String, format : String, pad : Bool) -> Bool raise {
   guard format is ("--direct" | "--efi") &&
-    version.length() > 0 &&
-    version.length() <= 40 &&
-    version
-    .iter()
-    .all(c => c is ('0'..<='9' | 'a'..<='z' | 'A'..<='Z' | '.' | '_' | '-')) &&
+    valid_label(version) &&
     (!pad || (version == "test-2" && format == "--direct")) else {
     fail("Invalid update format or release identifier")
   }
@@ -745,12 +750,18 @@ fn device_pipeline(
   gen~ : String = build + "/kernel/out/usr/gen_init_cpio",
   watchdog~ : Bool = false,
   local_tf~ : Bool = false,
+  tf_version~ : String = "dev",
   hardware~ : Bool = false,
   serial_rescue~ : Bool = false,
   native_shell~ : Bool = false,
 ) -> (Plan, Array[String]) raise {
   guard !local_tf || (hardware && !serial_rescue) else {
     fail("local identity requires a dedicated TF image")
+  }
+  guard valid_label(tf_version) &&
+    tf_version.length() <= 23 &&
+    (local_tf || tf_version == "dev") else {
+    fail("Invalid TF version")
   }
   guard !watchdog || (!hardware && !serial_rescue) else {
     fail("watchdog fixture must be isolated")
@@ -797,8 +808,15 @@ fn device_pipeline(
     @sh.seq([])
   }
   let credentials = if local_tf {
-    task("Create empty TF staging directory", () => {
+    task("Identify TF application", () => {
       @fs.mkdir(wired, permission=0o700)
+      // Identify the actual stripped executable, even for cached builds.
+      let binary = build + "/aarch64/lepus"
+      let @sh.Cmd(hash) = sh <+ "openssl dgst -sha256 -binary -- \{binary}"
+      let digest = hash.run(stdout=Collect).stdout_binary()
+      guard digest.length() == 32 else { fail("Expected SHA-256 digest") }
+      let label = tf_version + "-" + @hex.encode(digest[:8])
+      @fs.write_text(work + "/tf-release", label + "\n")
     })
   } else {
     task(
@@ -1772,7 +1790,7 @@ fn r3_hardware_macs(lines : Array[String]) -> Array[String] raise {
 ///|
 let usage : String =
   #|Usage: moon run tools/image.mbtx -- [--preview|--mermaid|--dot] [--jobs N] COMMAND
-  #|  lab | device [--tf-local|--hardware [--serial-rescue|--native-shell]|--watchdog] | bpi-r3 [--tf-local|--hardware MAC_FILE [--serial-rescue|--native-shell]|--rescue|--uboot-rescue|--watchdog]
+  #|  lab | device [--tf-local [--version VERSION]|--hardware [--serial-rescue|--native-shell]|--watchdog] | bpi-r3 [--tf-local|--hardware MAC_FILE [--serial-rescue|--native-shell]|--rescue|--uboot-rescue|--watchdog]
   #|  factory --direct|--efi [--native-shell|--development-shell|--lab-reference]
   #|  update VERSION --direct|--efi [--pad-test|--maintenance-installation [--native-shell]|--development-installation [--development-shell]|--lab-reference [--pad-test]]
   #|  identity PATH "Direct EFI"|EFI|Lab|Wired | provision SOURCE OUTPUT
@@ -1951,12 +1969,13 @@ async fn main {
           target == "device" &&
           options
           is (["--tf-local"]
+          | ["--tf-local", "--version", _]
           | ["--hardware"]
           | ["--hardware", "--serial-rescue" | "--native-shell"]
           | ["--watchdog"])
         ) else {
         fail(
-          "Expected lab or device [--tf-local|--hardware [--serial-rescue|--native-shell]|--watchdog]",
+          "Expected lab or device [--tf-local [--version VERSION]|--hardware [--serial-rescue|--native-shell]|--watchdog]",
         )
       }
       let watchdog = options is ["--watchdog"]
@@ -1976,7 +1995,11 @@ async fn main {
             work,
             lines,
             gen~,
-            local_tf=options is ["--tf-local"],
+            local_tf=options is ["--tf-local", ..],
+            tf_version=match options {
+              ["--tf-local", "--version", version] => version
+              _ => "dev"
+            },
             hardware~,
             serial_rescue~,
             watchdog~,
@@ -2564,6 +2587,21 @@ async test "local TF identity starts with a seed marker and no provisioned crede
   )
   assert_eq(outputs, ["device-tf-local"])
   assert_true(device.inspect().find("Create wired identity").is_empty())
+  assert_eq(device.inspect().find("Identify TF application").length(), 1)
+  for version in ["", "two words", "../test", "invalid\n", "a".repeat(24)] {
+    ignore(
+      @test.expect_error(() => {
+        device_pipeline(
+          "build",
+          "stage",
+          [],
+          hardware=true,
+          local_tf=true,
+          tf_version=version,
+        )
+      }),
+    )
+  }
   let lines = [
     "digest  openwrt-25.12.6-mediatek-filogic-bananapi_bpi-r3-sdcard.img.gz",
   ]

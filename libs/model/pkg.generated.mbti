@@ -406,6 +406,7 @@ pub(all) struct NetworkSample {
   wireless_subnet : IPv4Interface?
   wireless : WirelessStatus?
   tf_operations : Bool?
+  tf_build : String?
   boot_session : String?
   release : String?
   slot : BootSlot?

@@ -59,6 +59,7 @@ async fn reading() -> @metrics.NetworkReading? {
       wireless_subnet: None,
       wireless: None,
       tf_operations: None,
+    tf_build: None,
       boot_session: None,
       release: None,
       slot: None,

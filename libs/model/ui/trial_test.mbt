@@ -81,6 +81,7 @@ test "only the current controller can authorize a change or an unexpired trial" 
     setup_lan: None,
     wireless_subnet: None,
     tf_operations: None,
+    tf_build: None,
     boot_session: Some("12345678-1234-1234-1234-123456789abc"),
     uplink: None,
     wireless_request: None,
@@ -115,11 +116,14 @@ test "only the current controller can authorize a change or an unexpired trial" 
     release: None,
   }
   let controls = actions(tf, 40UL)
+  let labeled = { ..tf, tf_build: Some("dev-0123456789abcdef"), }
+  assert_eq(actions(labeled, 40UL), controls)
   assert_eq(controls.restart, tf.boot_session)
   assert_true(controls.reset && !controls.install && !controls.accept)
   for
     partial in [
       { ..tf, tf_operations: None, },
+      { ..labeled, tf_operations: None, },
       { ..installed, tf_operations: Some(true), },
       { ..tf, boot_session: Some(""), },
       { ..tf, release: Some("lab"), },
