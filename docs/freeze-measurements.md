@@ -121,6 +121,55 @@ in the same archive. Verify all consumers before narrowing page packaging.
 Keep the installed-image regression profile separate. No files were removed
 from this measurement.
 
+### Noninteractive nft experiment
+
+Retain Alpine's complete package and its dependencies for the first release.
+The [firewall owner](../apps/network/forwarding.mbt) uses the CLI for both
+table inspection and rule loading. Only the executable links readline
+directly. A private build of upstream `src/main.c` with the interactive
+backend disabled linked just libnftables.so.1 and musl. All other shared
+objects matched the [package pins](../platform/linux/lab.sha256).
+
+| ARM64 device at `0ce6752` | Packaged | Probe | Saving |
+| --- | ---: | ---: | ---: |
+| nft executable | 67,544 | 13,264 | 54,280 |
+| nft and runtime dependencies | 3,207,464 | 2,406,080 | 801,384 |
+| Raw CPIO | 8,844,800 | 8,043,520 | 801,280 |
+| gzip -3 | 3,988,565 | 3,686,674 | 301,891 |
+
+The probe used the [1.1.5 source](https://netfilter.org/projects/nftables/files/nftables-1.1.5.tar.xz)
+with SHA-512 `01fbbea43fd01250b0176a200dfdb6b84d3d51156cc2350acb25a5e66960e1908c3d17a0363baddb32897ea8bea0569b67500a94f708c8587b0e29402f51cbb6`,
+matching Alpine 3.23 r2. It used Clang 23.1.6 targeting aarch64-linux-musl,
+LLD 23.1.1, the [pinned Linux headers](../tools/build.mbtx), musl PIE
+startup objects, `-Oz`, strong stack protection, RELRO and immediate binding.
+The private config selected GMP and JSON, the upstream version and release
+name, and /usr/share for includes. It defined no line editor. Two stripped
+links yielded SHA-256 `51fad49ff7c7e3d8431c117b87d3871c5889cb9443dda6e97a5fdee53b4e92d1`.
+
+The following SHA-256 values identify the additional Alpine 3.23 aarch64 inputs.
+
+```text
+8e3a2e5b78069ebd1307cb092972de2f95deb0b21b866a788d1ac7d6972db43e  musl-dev-1.2.5-r24.apk
+f0c8c87730d1e0ce3cda77185939db0285d627e200f2b3f1a759c7baa3919c61  gmp-dev-6.3.0-r4.apk
+f864d8305a839cf1a7aa2a753725ba9a8c3e62e1e6b81900d4257b0490bbd78c  jansson-dev-2.14.1-r0.apk
+c3b1fe7c6a9eb37b7e1b655e0e4d947918d79283cd77d9ecb4b1be23c08f63da  libmnl-dev-1.0.5-r2.apk
+26cb73422482db4d5b1bc9d183c73bf9a653e7f06f3730d2591cc06b868ac4b8  libnftnl-dev-1.3.0-r0.apk
+```
+
+In isolated ARM64 guests both variants listed tables, loaded a rules file,
+replaced it, rejected syntax and missing-chain errors without changing
+the active ruleset, then restored the original. Separate BPI-R3 emulator
+runs exercised DNS forwarding and NAT with independent peers, a silent
+WAN DNS probe, DHCP renewal, local DNS and HTTPS through a rejected
+transaction after policy loads. The fault wrapper was excluded from sizes.
+
+The Alpine recipe labels the package GPL-2.0-or-later. The CLI source header
+specifies version 2. Keep the probe private. Adoption would require maintaining
+the configuration against upstream changes, reviewing the source notices
+and preparing corresponding source and build instructions alongside the
+existing dependency inventory. The measured reduction alone does not justify
+a separate release build or a change to the firewall writer.
+
 ### Inside lepus
 
 The [production catalog](../apps/network/command_catalog/production/moon.pkg)
