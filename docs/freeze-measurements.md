@@ -71,6 +71,47 @@ on a fresh build. Certificate lengths may vary. Measure the kernel, partition
 capacity and actual media usage separately. This archive excludes the kernel
 and does not measure memory consumption.
 
+### Measure a fresh wired TF build
+
+Use the local-address profile for the [fresh TF image](bpi-r3-hardware.md#first-boot-with-local-addresses).
+Run the first command on the baseline. Keep its report for the second
+build and pass that file to the second command.
+
+```sh
+moon run tools/size.mbtx -- --tf-local > .local/tf-reference
+moon run tools/size.mbtx -- --tf-local --compare .local/tf-reference
+```
+
+The TF report checks the local identity markers, certificate links,
+production programs and linked data. A report from the provisioned
+profile cannot serve as its comparison input. The optional card check
+compares the raw kernel and ramdisk at their boot offsets. Run the
+[template test](../tests/e2e/bpi-r3-identity.test.mjs) separately to
+inspect fresh state and verify independent initialization.
+
+One local pair compared the application sources of
+[9312b71](https://github.com/openlepus/openlepus/tree/9312b71) and
+[974c136](https://github.com/openlepus/openlepus/tree/974c136) across the
+kernel diagnostics change. The earlier build used a local integration
+of the image recipe. Both cards used the same 8,425,480-byte kernel.
+
+| Bytes | Earlier TF | Diagnostics TF |
+| --- | ---: | ---: |
+| Stripped lepus | 4,890,616 | 4,897,736 |
+| Web assets | 545,558 | 553,617 |
+| Regular file payload, counting linked data once | 8,887,347 | 8,902,526 |
+| CPIO | 8,894,976 | 8,910,336 |
+| gzip -3 ramdisk before header | 4,026,608 | 4,032,123 |
+| Raw card | 4,294,967,296 | 4,294,967,296 |
+| Whole card compressed with zstd -9 | 8,293,549 | 8,299,054 |
+
+The extra 15,179 payload bytes split between lepus and Web assets. The
+firewall stack stayed at 3,207,464 bytes. The raw images also differed
+in the boot environment and state partition, so the compressed card
+difference cannot be attributed solely to diagnostics. The provisioned
+baseline above has a different identity and page set. Keep it as a
+historical reference and repeat these measurements on the selected build.
+
 ### What takes space in the private image?
 
 The [BPI-R3 image recipe](../tools/image.mbtx) compresses the archive before

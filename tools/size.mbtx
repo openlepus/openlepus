@@ -107,11 +107,15 @@ fn attribute(
 }
 
 ///|
-let signature = "OpenLepus production ARM64 LLVM --release -O2 llvm-strip gzip -n -3 v1"
+fn signature(tf_local : Bool) -> String {
+  let profile = if tf_local { "production tf-local" } else { "production" }
+  "OpenLepus " + profile + " ARM64 LLVM --release -O2 llvm-strip gzip -n -3 v1"
+}
 
 ///|
-fn parse_report(data : String) -> Map[String, Int32] raise {
-  guard data.has_prefix(signature + "\n") && data.has_suffix("\nend\n") else {
+fn parse_report(data : String, tf_local : Bool) -> Map[String, Int32] raise {
+  guard data.has_prefix(signature(tf_local) + "\n") &&
+    data.has_suffix("\nend\n") else {
     fail("Incompatible size report")
   }
   let metrics : Map[String, Int32] = Map([])
@@ -134,11 +138,19 @@ fn parse_report(data : String) -> Map[String, Int32] raise {
 
 ///|
 async fn main {
-  let baseline = match @env.args()[1:] {
-    [] => None
-    ["--compare", path] => Some(parse_report(@fs.read_text(path)))
-    _ => fail("Usage: moon run tools/size.mbtx -- [--compare REPORT]")
+  let (tf_local, reference) = match @env.args()[1:] {
+    [] => (false, None)
+    ["--tf-local"] => (true, None)
+    ["--compare", path] => (false, Some(path))
+    ["--tf-local", "--compare", path] => (true, Some(path))
+    _ =>
+      fail("Usage: moon run tools/size.mbtx -- [--tf-local] [--compare REPORT]")
   }
+  let baseline = match reference {
+    Some(path) => Some(parse_report(@fs.read_text(path), tf_local))
+    None => None
+  }
+  let profile = if tf_local { "tf-local" } else { "hardware" }
   let root = @env.get_env_var("OPENLEPUS_BUILD_DIR")
     .filter(p => !p.is_empty())
     .unwrap_or("_build")
@@ -146,15 +158,15 @@ async fn main {
   let lepus = bin + "lepus"
   let debug = bin +
     "clang/llvm/release/build/openlepus/network/providers_production/providers_production.exe"
-  let archive = root + "/device-hardware/boot.cpio"
+  let archive = root + "/device-" + profile + "/boot.cpio"
   let metrics : Map[String, Int32] = Map([])
   let adapter =
     #|import {productionSizes} from "./tests/e2e/device-archive.mjs";
     #|try {
-    #|  for (const [key,value] of Object.entries(await productionSizes())) console.log(key,value);
-    #|} catch { console.error("Production archive, dependencies or private identity mismatch"); process.exitCode=1; }
+    #|  for (const [key,value] of Object.entries(await productionSizes(process.argv[1]))) console.log(key,value);
+    #|} catch { console.error("Production archive, dependencies or identity profile mismatch"); process.exitCode=1; }
   for
-    line in lines("node", ["--input-type=module", "-e", adapter])
+    line in lines("node", ["--input-type=module", "-e", adapter, profile])
     .trim()
     .split("\n") {
     guard line.split(" ").to_array() is [key, value] else {
@@ -201,7 +213,7 @@ async fn main {
   let compressed = output("gzip", ["-n", "-3", "-c", "--", archive])
   metrics["gzip"] = compressed.length()
   let kernel = root + "/bpi-r3/kernel/out/arch/arm64/boot/Image"
-  let card = root + "/bpi-r3/hardware-disk/sd.img"
+  let card = root + "/bpi-r3/" + profile + "-disk/sd.img"
   if @fs.exists(card) {
     // The hardware recipe writes the kernel at 64 MiB and a legacy uImage
     // header followed by gzip data at 128 MiB. Reject stale paired media.
@@ -231,7 +243,7 @@ async fn main {
   let revision = lines("git", ["rev-parse", "HEAD"]).trim().to_owned()
   let dirty = !lines("git", ["status", "--porcelain"]).is_empty()
   let sdk = lines("moon", ["version", "--all"])
-  println(signature)
+  println(signature(tf_local))
   println("checkout \{revision} dirty=\{dirty}")
   for line in sdk.split("\n") {
     if line.split(" ").to_array() is ["moon" | "moonc" as tool, version, ..] {
@@ -287,9 +299,20 @@ test "missing, truncated and wrong profile reports are invalid" {
     report in [
       "",
       "maintenance\nmetric lepus 20",
-      signature + "\nmetric lepus 20",
+      signature(false) + "\nmetric lepus 20",
     ] {
-    let parsed = Some(parse_report(report)) catch { _ => None }
+    let parsed = Some(parse_report(report, false)) catch { _ => None }
     assert_true(parsed is None)
+  }
+}
+
+///|
+test "only compare reports for the selected identity profile" {
+  for tf_local in [false, true] {
+    let report = signature(tf_local) +
+      "\nmetric lepus 1\nmetric section.text 1\nmetric payload 1\nmetric nft 1\nmetric cpio 1\nmetric gzip 1\nend\n"
+    assert_eq(parse_report(report, tf_local)["lepus"], 1)
+    let mixed = Some(parse_report(report, !tf_local)) catch { _ => None }
+    assert_true(mixed is None)
   }
 }

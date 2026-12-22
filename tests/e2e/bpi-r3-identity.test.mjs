@@ -10,7 +10,6 @@ import { gunzipSync } from "node:zlib";
 import { buildPath } from "./artifacts.mjs";
 import { bootR3, cardFor } from "./bpi-r3.mjs";
 import { checkDevicePrograms } from "./device-archive.mjs";
-import { readNewc } from "./image-busybox-audit.mjs";
 import { loopbackPort } from "./loopback.mjs";
 
 async function cold(t, dir) {
@@ -89,16 +88,6 @@ test("unbooted TF template contains production programs and fresh state", async 
   assert.equal(process.env.OPENLEPUS_BPI_R3_TARGET, "tf-local");
   assert.deepEqual(await readdir(buildPath("device-tf-local")), ["boot.cpio"]);
   const archive = await readFile(buildPath("device-tf-local/boot.cpio"));
-  const files = readNewc(archive);
-  for (const [name, entry] of files) {
-    assert(!/setup\.html|admin\.users|serial-rescue/.test(name));
-    assert(!entry.data.toString("ascii", 0, 80).includes("-----BEGIN "));
-  }
-  for (const suffix of ["crt", "key"]) {
-    const entry = files.get("/etc/admin." + suffix);
-    assert.equal(entry.mode & 0o170000, 0o120000);
-    assert.equal(entry.data.toString().replace(/\0$/, ""), "/run/device/server." + suffix);
-  }
   await checkDevicePrograms(dir, archive, "board-init", {tf:true});
   const disk = buildPath("bpi-r3/tf-local-disk/sd.img");
   assert((await lstat(disk)).isFile(), "expected a regular TF image");
