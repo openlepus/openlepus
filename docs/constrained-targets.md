@@ -81,10 +81,65 @@ reading FIP, before U-Boot could use the new offsets. A separate 2 GiB
 file retaining the original eight extents failed at the same stage.
 The 128 MiB and 4 GiB traces both resolved the first multi-block read to
 byte 0x680000, using byte and sector addressing respectively. The smaller
-guest reported an incomplete transfer. This locates the first difference
-without establishing whether the firmware, the emulated controller or a
-physical card is responsible. Keep this distinct from the
-[physical U-Boot environment failure](bpi-r3-hardware.md#tf-cold-start-qualification).
+guest reported an incomplete transfer.
+
+A diagnostic rebuild of [MediaTek TF-A](https://github.com/mtk-openwrt/arm-trusted-firmware/tree/78a0dfd927bb00ce973a1f8eb4079df0f755887a)
+reproduced the failure on the 256 MiB guest. The MMC layer interpreted
+the standard-capacity card's CSD read block length as 15 (32 KiB).
+Changing only the order of the four R2 response words in the MediaTek
+driver gave 9 (512 bytes). The high-capacity path uses a fixed 512-byte
+block. With the experimental BL2, all three sizes reached Linux, state,
+HTTPS and routing readiness. This result covers the emulated controller.
+
+## Does FIT help?
+
+Compare [U-Boot FIT](https://docs.u-boot.org/en/latest/usage/fit/howto.html)
+against three raw reads with the same Linux, ramdisk and device tree as
+the production experiment above. Place one FIT at 64 MiB in a 16 MiB
+slot, keeping state at 80 MiB. Only the last variant compresses Linux.
+The ramdisk already uses gzip. FIT replaces its legacy 64-byte wrapper.
+
+| 256 MiB guest | Boot payload bytes | Whole disk zstd -9 bytes | Mapped bytes | Seconds to routing |
+| --- | ---: | ---: | ---: | ---: |
+| Raw reads | 12,428,850 | 8,123,249 | 46,661,632 | 11.06 |
+| FIT | 12,430,044 | 8,123,715 | 46,657,536 | 11.35 |
+| FIT with gzip Linux | 7,665,060 | 8,295,297 | 42,635,264 | 9.16 |
+
+Times are single host observations from QEMU launch to the routing log.
+Count nonzero 4 KiB blocks plus the entire state volume for all three maps.
+Each blank-file restore matched the source. Simulating a used card filled
+with nonzero bytes left stale contents in skipped regions including recovery.
+The map policy differs from the original sparse file measurement above.
+
+All six FIT guests across the three sizes verified three SHA-256 hashes
+and reached routing. Changing one kernel byte stopped U-Boot before Linux.
+These hashes detect corruption without authenticating the publisher.
+Gzip FIT saved about 4.5 MiB in the slot but slightly increased the
+download. Keep the current release path pending physical boot, recovery,
+persistence and peak memory tests. The experimental FIT staging address
+is 384 MiB above the RAM base. Smaller RAM targets need their own load map.
+
+## Physical small-card boundary
+
+A separate [272c056](https://github.com/openlepus/openlepus/tree/272c056)
+maintenance build used a board-specific 8,215,396-byte FIT. The nominal
+256 MB card exposed 491,520 sectors (240 MiB). Both GPT copies and the
+payloads matched the prepared file on full readback. Writing and syncing
+took 22.92 s and direct readback took 14.77 s. The 256 MiB emulated twin
+passed with identical partition contents. The emulator requires a
+power-of-two disk size.
+
+Two cold starts, including one after reseating, ended at BootROM
+`F5: 480A 0031` and `System halt!` before the first BL2 notice.
+This precedes both FIT and the emulated R2 failure. It is also earlier
+than the [physical U-Boot environment failure](bpi-r3-hardware.md#tf-cold-start-qualification).
+The failure code alone does not establish a minimum card capacity.
+
+The first experimental BL2 used the TF-A image builder. A file-only
+rebuild with the OpenWrt mkimage settings matched the working reference
+card's first 2,560 bytes of BL2, including the MediaTek header layout.
+It booted in emulation. It has not been written to the card or tested
+on the board. Neither physical 128 MB nor 256 MB boot is qualified.
 
 ## Resource decisions for future boards
 
