@@ -8,8 +8,11 @@ import {buildPath} from "./artifacts.mjs";
 
 // Real browser transport, adapter and Wasm decoder, with an independent server.
 // A stalled opening request differs from a live stream missing its heartbeat.
-for (const stall of ["headers", "snapshot"]) {
-  test("Rescue bounds the first snapshot after reconnect: " + stall, async t => {
+for (const [lang, reconnect] of [
+  ["en", "Reconnecting to the device…"],
+  ["zh-CN", "正在重新连接设备…"],
+]) for (const stall of ["headers", "snapshot"]) {
+  test("Rescue bounds the first snapshot after reconnect: " + stall + " " + lang, {timeout:20000}, async t => {
     const script = await readFile("apps/dashboard/public/diagnostics.js");
     const wasm = await readFile(buildPath("wasm-gc/release/build/openlepus/dashboard/diagnostics/diagnostics.wasm"));
     const streams = [], sockets = new Set();
@@ -33,7 +36,7 @@ for (const stall of ["headers", "snapshot"]) {
         if (streams.length !== 2) res.write("data: unverified idle\n\n");
       } else {
         res.writeHead(200, {"Content-Type":"text/html"}).end(`<!doctype html>
-          <html lang=en><head><link rel=icon href="data:,"></head><body>
+          <html lang="${lang}"><head><link rel=icon href="data:,"></head><body>
           <h1></h1><span id=activity role=status></span><p id=media-note></p>
           <progress id=write-progress hidden></progress>
           <form action=/check method=post><button id=check disabled>Check entire disk</button></form>
@@ -58,6 +61,19 @@ for (const stall of ["headers", "snapshot"]) {
     page.setDefaultTimeout(2000);
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
+    // Keep the trace independent of both server counters and the rendered state.
+    const session = await page.context().newCDPSession(page);
+    await session.send("Network.enable");
+    const trace = [];
+    session.on("Network.requestWillBeSent", ({request, requestId}) => {
+      if (new URL(request.url).pathname === "/events")
+        trace.push({id:requestId, method:request.method, messages:0});
+    });
+    session.on("Network.eventSourceMessageReceived", ({requestId}) => {
+      const stream = trace.find(row => row.id === requestId);
+      if (stream) stream.messages++;
+    });
+    t.after(() => t.diagnostic(JSON.stringify({trace, posts, errors})));
     await page.clock.install({time:new Date("2026-01-01T00:00:00Z")});
     await page.clock.pauseAt(new Date("2026-01-01T00:00:01Z"));
     await page.goto("http://127.0.0.1:" + server.address().port);
@@ -73,6 +89,7 @@ for (const stall of ["headers", "snapshot"]) {
     };
     streams[0].res.destroy();
     await stale.waitFor({state:"attached"});
+    assert.equal(await stale.textContent(), reconnect);
     assert(await check.isDisabled());
     await page.clock.runFor(1000);
     await requests(2);
@@ -88,8 +105,12 @@ for (const stall of ["headers", "snapshot"]) {
     assert(await check.isEnabled());
     await page.clock.runFor(1);
     await stale.waitFor({state:"attached"});
+    assert.equal(await stale.textContent(), reconnect);
     assert(await check.isDisabled());
     assert.equal(posts, 0, "recovery never submits a disk check or write");
+    assert.deepEqual(trace.map(row => [row.method, row.messages]), [
+      ["GET", 1], ["GET", 0], ["GET", 1],
+    ]);
     assert.deepEqual(errors, []);
   });
 }
