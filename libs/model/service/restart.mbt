@@ -451,7 +451,7 @@ fn restart_id_valid(id : String) -> Bool {
 /// deliberately not a secret and cannot authenticate a sender.
 pub fn RestartGate::new(owner : String) -> RestartGate? {
   if restart_id_valid(owner) {
-    Some({ owner, state: Empty, })
+    Some({ owner, state: restart_initial(), })
   } else {
     None
   }
@@ -467,10 +467,17 @@ pub fn RestartGate::admit(
   epoch~ : UInt64,
   available~ : Bool,
 ) -> RestartAdmission {
+  let (same_id, exact) = match self.state {
+    Empty => (false, false)
+    Running(prior) | Done(prior, _) =>
+      (request.operation == prior.operation, request == prior)
+  }
   let (state, decision) = self.state.admission(
     request,
     valid=restart_id_valid(request.operation),
-    owner=self.owner,
+    owner_matches=request.owner == self.owner,
+    same_id~,
+    exact~,
     epoch~,
     available~,
   )
@@ -485,36 +492,76 @@ fn RestartState::admission(
   self : RestartState,
   request : RestartRequest,
   valid~ : Bool,
-  owner~ : String,
+  owner_matches~ : Bool,
+  same_id~ : Bool,
+  exact~ : Bool,
   epoch~ : UInt64,
   available~ : Bool,
-) -> (RestartState, RestartAdmission) {
-  guard valid && request.epoch > 0UL else { return (self, Invalid) }
-  guard request.owner == owner else { return (self, Stale) }
-  match self {
-    Running(active) => {
-      guard request.operation == active.operation else { return (self, Busy) }
-      (self, if request == active { Pending } else { Conflict })
-    }
-    Done(previous, result) if request.operation == previous.operation =>
-      (self, if request == previous { Finished(result) } else { Conflict })
-    Empty | Done(_, _) => {
-      guard request.epoch == epoch else { return (self, Stale) }
-      guard available else { return (self, Unavailable) }
-      (Running(request), Accepted)
+) -> (RestartState, RestartAdmission) where {
+  proof_ensure: out => {
+    restart_step(
+      self, request, valid, owner_matches, same_id, epoch, available, out,
+    )
+  },
+  proof_ensure: out => {
+    !valid ||
+    request.epoch == 0UL ||
+    !owner_matches ||
+    retry_reply(self, same_id, exact, out)
+  },
+} {
+  if !valid || request.epoch == 0UL {
+    (self, Invalid)
+  } else if !owner_matches {
+    (self, Stale)
+  } else {
+    match self {
+      Running(_) =>
+        if !same_id {
+          (self, Busy)
+        } else if exact {
+          (self, Pending)
+        } else {
+          (self, Conflict)
+        }
+      Done(_, result) if same_id =>
+        if exact {
+          (self, Finished(result))
+        } else {
+          (self, Conflict)
+        }
+      Empty | Done(_, _) =>
+        if !(request.epoch == epoch) {
+          (self, Stale)
+        } else if !available {
+          (self, Unavailable)
+        } else {
+          (Running(request), Accepted)
+        }
     }
   }
+}
+
+///|
+fn restart_initial() -> RestartState where {
+  proof_ensure: state => same_payload(state, Empty),
+} {
+  Empty
 }
 
 ///|
 /// Cancellation completes the matching request with RestartFailed.
 fn RestartState::completion(
   self : RestartState,
-  request : RestartRequest,
-  result : RestartResult,
-) -> RestartState? {
-  guard self is Running(active) && active == request else { return None }
-  Some(Done(request, result))
+  exact : Bool,
+  outcome : RestartResult,
+) -> RestartState? where {
+  proof_ensure: out => restart_completed(self, exact, outcome, out),
+} {
+  match self {
+    Running(active) if exact => Some(Done(active, outcome))
+    _ => None
+  }
 }
 
 ///|
@@ -525,9 +572,8 @@ pub fn RestartGate::finish(
   request : RestartRequest,
   result : RestartResult,
 ) -> Bool {
-  guard self.state.completion(request, result) is Some(next) else {
-    return false
-  }
+  let exact = self.state is Running(active) && active == request
+  guard self.state.completion(exact, result) is Some(next) else { return false }
   self.state = next
   true
 }
