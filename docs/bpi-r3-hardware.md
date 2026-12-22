@@ -135,9 +135,32 @@ Repeat on the selected TF image without UART input or network boot before
 accepting the current identity handoff.
 
 A separate [compact maintenance experiment](constrained-targets.md#physical-retest-with-512-byte-transfers)
-completed two cold starts on one nominal 256 MB SDSC card. It used a
-modified BL2 and a single FIT. Do not apply the standard raw-read commands
-below to this layout.
+completed three consecutive unattended cold starts on one nominal 256 MB
+SDSC card. It used a modified BL2 and a single FIT. Do not apply the
+standard raw-read commands below to this layout.
+
+Before moving to SD, the board booted from 128 MiB SPI-NAND. The
+corrected dump, five named partitions and separate raw capture with OOB
+passed a fresh offline integrity check. Factory was erased. A retained
+private set of local addresses supplied the wired identity. Stock radio
+initialization failed. NOR and eMMC were inaccessible from that system.
+Leave all original media untouched.
+
+The purchase record identifies v1.1. The PCB marking remained obscured.
+The printed SD row reads A/B/C/D = 1/1/X/1. All four levers appeared
+aligned and the serial traces confirmed SD boot. The first RJ45 LAN jack
+beside WAN maps to switch p1 (stock lan1, mainline lan0). It carried
+the wired peer at 1 Gbit/s full duplex with WAN disconnected. The tree
+assigns p2 to lan1, but that interface was administratively down. The
+second jack was not independently verified.
+
+Despite early random-address warnings in U-Boot, all eight provisioned
+Linux interface addresses and the peer's LAN0 neighbor matched on each
+start. Both GMAC nodes had the expected address properties in the live
+tree after the third boot. The [third cold start](constrained-targets.md#minimum-geometry-and-the-third-cold-start)
+also exercised confirmed settings and a fresh lease. The archived spare
+remains available. Re-entry into stock firmware was not tested in this
+sequence.
 
 ### Replay a private capture
 

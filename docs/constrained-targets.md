@@ -178,6 +178,41 @@ one maintenance build and one physical card. The 128 MiB, 256 MiB,
 result. Retain the existing production layout until a generic image,
 recovery, persistent state and load behavior are qualified.
 
+### Minimum geometry and the third cold start
+
+The last state sector is LBA 229,375. With 512-byte sectors, 128 GPT
+entries of 128 bytes each and the final header, the layout requires at
+least **229,409 sectors (117,457,408 bytes)**. One sector less would
+overlap state. Disposable files at that limit, 245,760 sectors (120 MiB)
+and 250,000 sectors (128 MB decimal) passed GPT verification. Both header
+and table CRCs, reciprocal header locations, protective MBR length and
+all bytes from LBA 34 through the end of state matched the expected layout
+or the 128 MiB reference payload. Each file had its own end-of-disk GPT.
+Check the exposed sector count before preparing a specific card. These
+file checks do not test a physical 128 MB card or its controller.
+
+On the same 240 MiB card, closing the browser during a pool trial left
+the original settings in place at the 37-second check. After the earlier
+lease expired, the wired client acquired a fresh 3,600-second lease.
+A confirmed pool change survived the third physical cold start. The
+saved DHCP record passed CRC verification and contained the matching
+address and MAC with 3,591 seconds remaining at second nine of the new
+boot. The client, fresh dashboard snapshots and local DNS over UDP and
+TCP agreed. Matching addresses alone cannot establish lease recovery.
+The original pool was then restored and checked. Without any client
+intervention, the observed lifetime increased from 1,807 to 3,591 seconds.
+A fresh checkpoint at boot second 1,747 recorded 3,600 seconds for that
+binding. The controller, UDP and TCP DNS, and both dashboard languages
+over HTTP/1.1 and HTTP/2 agreed after renewal.
+
+On this 2 GiB board, ten idle samples of Linux total minus available
+memory ranged from 73,136 to 73,632 KiB. During 5.6 seconds of dashboard
+navigation and reconnects, 23 samples ranged from 73,172 to 74,320 KiB.
+Eight readable process rollups summed to 10,008 KiB PSS afterwards.
+These measurements overlap and exclude bootloader staging. The highest
+sample is a lower bound on peak use. Forwarding under load and the boot
+memory peak still need separate measurements.
+
 ## Resource decisions for future boards
 
 - **Router.** Measure boot, idle, forwarding under load, DNS saturation,
