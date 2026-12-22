@@ -154,5 +154,9 @@ pub fn wait_ms(
   guard active && issued == generation else { return None }
   guard now >= 0L && now >= previous && now < deadline else { return Some(0L) }
   let left = deadline - now
-  if left <= 30000L { Some(left) } else { Some(0L) }
+  if left <= 30000L {
+    Some(left)
+  } else {
+    Some(0L)
+  }
 }

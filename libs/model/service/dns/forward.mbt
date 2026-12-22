@@ -296,8 +296,11 @@ pub fn Forwarder::remaining_ms(
   now : Int64,
 ) -> Int64? {
   @rules.wait_ms(
-    self.generation(), attempt.generation,
+    self.generation(),
+    attempt.generation,
     self.active.any(other => physical_equal(other, attempt)),
-    self.now, now, attempt.deadline_ms,
+    self.now,
+    now,
+    attempt.deadline_ms,
   )
 }
