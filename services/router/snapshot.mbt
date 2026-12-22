@@ -148,6 +148,11 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
     wireless_request,
     health,
     wireless_subnet,
+    tf_operations: if direct_tf() {
+      Some(true)
+    } else {
+      None
+    },
     boot_session: boot_session(),
     wireless: radio,
     release,

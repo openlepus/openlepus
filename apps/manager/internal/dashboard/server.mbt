@@ -34,6 +34,8 @@ pub async fn run_device(sample : async () -> @model.SystemStatus) -> Unit {
   @router.prepare_lan_services() |> ignore
   let profile : @pages.Profile = if @router.slot() is Some(_) {
     System
+  } else if @router.direct_tf() {
+    Tf
   } else {
     Router
   }

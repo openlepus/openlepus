@@ -71,3 +71,15 @@ test "read-only state remains readable and data cannot lose its mount restrictio
     }
   }
 }
+
+///|
+test "a writable state mount must match both the TF path and device number" {
+  let info = "mnt_id:\t42\n"
+  let mount = "42 21 179:8 / /state rw,relatime - ext4 /dev/mmcblk0p8 rw\n"
+  assert_true(state_writable(info, mount, device=("/dev/mmcblk0p8", "179:8")))
+  for device in [("/dev/mmcblk0p8", "179:7"), ("/dev/vda", "179:8")] {
+    assert_true(
+      (Some(state_writable(info, mount, device~)) catch { _ => None }) is None,
+    )
+  }
+}

@@ -30,43 +30,13 @@ fn boot_id(text : String) -> Bytes raise {
 }
 
 ///|
-/// The controller selects and mounts the device. Match the descriptor to
-/// the single ext4 root mounted at /state, independent of its source name.
-fn state_writable(fdinfo : String, mounts : String) -> Bool raise {
-  let mut id = None
-  for line in fdinfo.split("\n") {
-    if line.has_prefix("mnt_id:") {
-      id = Some(line[7:].trim().to_owned())
-    }
-  }
-  let mut result = None
-  for row in mounts.split("\n") {
-    guard row.split(" - ").to_array() is [left, right] &&
-      left.split(" ").to_array() is [mount, _, _, root, "/state", flags, ..] else {
-      continue
-    }
-    guard result is None &&
-      id == Some(mount.to_owned()) &&
-      root == "/" &&
-      right.split(" ").to_array() is ["ext4", _, options] else {
-      fail("unexpected state mount")
-    }
-    result = Some(
-      flags.split(",").contains("rw") && options.split(",").contains("rw"),
-    )
-  }
-  guard result is Some(writable) else { fail("missing state mount") }
-  writable
-}
-
-///|
 async fn state_volume(owner : Authority) -> (Volume, Int32) {
   let directory = @fs.open("/state", mode=ReadOnly)
   defer directory.close()
   let fd = duplicate(directory.fd())
   guard fd >= 0 else { fail("cannot pin state volume") }
   errdefer ignore(@linux.close_fd(fd))
-  let writable = state_writable(
+  let writable = @linux.state_writable(
     @fs.read_text("/proc/self/fdinfo/\{fd}"),
     @fs.read_text("/proc/self/mountinfo"),
   )

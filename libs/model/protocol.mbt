@@ -104,7 +104,10 @@ pub(all) struct NetworkSample {
   /// Board reservation, independent of the current AP observation.
   wireless_subnet : IPv4Interface?
   wireless : WirelessStatus?
-  /// A random public tag for this installed boot. Never the kernel boot ID.
+  /// Explicit permission from the direct TF image. Missing capability
+  /// never turns a partial installed snapshot into a writable device.
+  tf_operations : Bool?
+  /// A random public tag for this boot. Never the kernel boot ID.
   boot_session : String?
   release : String?
   slot : BootSlot?

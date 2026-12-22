@@ -213,6 +213,22 @@ These measurements overlap and exclude bootloader staging. The highest
 sample is a lower bound on peak use. Forwarding under load and the boot
 memory peak still need separate measurements.
 
+### Offline identity and Web operations in emulation
+
+A separate test repackaged the [local TF profile](bpi-r3-hardware.md#first-boot-with-local-addresses)
+with the experimental BL2 and a 7,711,624-byte gzip Linux FIT. The
+128,000,000-byte file compressed to 8,337,759 bytes with zstd -9. Counting
+nonzero 4 KiB blocks plus the entire state extent gave 42,680,320 bytes.
+This count does not include erasing skipped blocks on previously used media.
+
+A 128 MiB guest copy with the same payloads generated independent identities
+on two fresh virtual cards and kept the first identity after a power cycle.
+In English and Simplified Chinese, the dashboard retained a confirmed pool
+on restart and restored defaults on reset. Both paths preserved the serial
+ID and certificate fingerprint. The same Web checks passed on the standard
+4 GiB raw layout. These are isolated guest results. Physical small-card
+evidence above covers only the privately provisioned maintenance image.
+
 ## Resource decisions for future boards
 
 - **Router.** Measure boot, idle, forwarding under load, DNS saturation,

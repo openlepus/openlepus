@@ -455,7 +455,8 @@ async fn load_wired(board : Board) -> Persistence[@model.Settings] {
     @fs.read_text("/proc/self/mounts"),
   )
   // Complete interrupted resets before either controller reads a setting.
-  if media is (Efi | UBoot) && finish_reset("/state") {
+  if (media is (Efi | UBoot) || (media is BpiR3Sd && @router.direct_tf())) &&
+    finish_reset("/state") {
     println("factory reset complete")
   }
   wired_owner(

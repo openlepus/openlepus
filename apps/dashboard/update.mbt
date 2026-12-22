@@ -1,7 +1,22 @@
 ///|
+let reset_session : Ref[String?] = Ref(None)
+
+///|
 fn bind_update() -> Unit {
   bind_restart()
-  bind_disk_sample()
+  let tf = !has(Firmware(Install))
+  if !tf {
+    bind_disk_sample()
+  }
+  if tf {
+    ignore(
+      readings.controls(access => access.restart, _ => {
+        reset_session.val = None
+        set_value(ResetText, "")
+        attr(ResetForm, "data-state", "closed")
+      }),
+    )
+  }
   if has(OpenSystem) {
     on_click(OpenSystem, () => {
       set_editor(System, true)
@@ -13,6 +28,10 @@ fn bind_update() -> Unit {
     toggle_editor(System)
   })
   on_click(ShowReset, () => {
+    if !has(Firmware(Install)) {
+      guard (readings.actions)().restart is Some(session) else { return }
+      reset_session.val = Some(session)
+    }
     close_restart()
     attr(ResetForm, "data-state", "open")
     focus(@ui.Element::ResetText.id())
@@ -27,21 +46,36 @@ fn bind_update() -> Unit {
       text(Firmware(UpdateResult), tr(ResetToken))
       return
     }
-    submit(System(Reset), @model.reset_body(), (ok, msg) => {
-      if !ok {
-        text(
-          Firmware(UpdateResult),
-          if msg == "" {
-            tr(LostUpdate)
-          } else {
-            msg
-          },
-        )
+    if !has(Firmware(Install)) {
+      guard reset_session.val is Some(session) &&
+        (readings.actions)().restart == Some(session) else {
+        return
       }
-    })
+      reset_session.val = None
+      readings.restarting.set(true)
+      restart_result("submitting", tr(RestartSubmitting))
+      schedule("restart", 0, 180000, _ => restart_timeout())
+      submit(System(Reset), @model.tf_reset_body(session), restart_reply)
+    } else {
+      submit(System(Reset), @model.reset_body(), (ok, msg) => {
+        if !ok {
+          text(
+            Firmware(UpdateResult),
+            if msg == "" {
+              tr(LostUpdate)
+            } else {
+              msg
+            },
+          )
+        }
+      })
+    }
     set_value(ResetText, "")
     attr(ResetForm, "data-state", "closed")
   })
+  if tf {
+    return
+  }
   let upload = Ref(0)
   @transfer.bind(
     @model.AdminAction::System(Install).path(),
@@ -136,11 +170,13 @@ fn display_maintenance(
 fn bind_system_readings() -> Unit {
   ignore(
     readings.controls(access => (access.install, access.reset, access.accept), flags => {
-      disabled(Firmware(Install), !flags.0)
-      disabled(Firmware(Bundle), !flags.0)
+      if has(Firmware(Install)) {
+        disabled(Firmware(Install), !flags.0)
+        disabled(Firmware(Bundle), !flags.0)
+        disabled(Accept, !flags.2)
+      }
       disabled(ShowReset, !flags.1)
       disabled(DoReset, !flags.1)
-      disabled(Accept, !flags.2)
     }),
   )
   ignore(

@@ -12,12 +12,12 @@ const MAGIC = b"OL-DHCP1"
 test "require the pinned state mount, including both read-only flags" {
   let info = "pos:\t0\nmnt_id:\t42\nino:\t2\n"
   let mount = "42 21 254:0 / /state rw,relatime - ext4 /dev/vda rw\n"
-  assert_true(state_writable(info, mount))
+  assert_true(@linux.state_writable(info, mount))
   assert_false(
-    state_writable(info, "42 21 254:0 / /state ro - ext4 /dev/vda rw\n"),
+    @linux.state_writable(info, "42 21 254:0 / /state ro - ext4 /dev/vda rw\n"),
   )
   assert_false(
-    state_writable(info, "42 21 254:0 / /state rw - ext4 /dev/vda ro\n"),
+    @linux.state_writable(info, "42 21 254:0 / /state rw - ext4 /dev/vda ro\n"),
   )
   for
     bad in [
@@ -28,7 +28,9 @@ test "require the pinned state mount, including both read-only flags" {
       "42 21 254:0 /other /state rw - ext4 /dev/vda rw",
       "42 21 254:0 / /state rw - tmpfs tmpfs rw",
     ] {
-    assert_true((Some(state_writable(info, bad)) catch { _ => None }) is None)
+    assert_true(
+      (Some(@linux.state_writable(info, bad)) catch { _ => None }) is None,
+    )
   }
   for
     bad in [

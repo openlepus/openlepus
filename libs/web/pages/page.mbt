@@ -5,6 +5,7 @@ pub(all) enum Profile {
   Host
   Guest
   Router
+  Tf
   System
 }
 
@@ -14,6 +15,7 @@ pub fn Profile::filename(self : Profile, lang : @ui.Locale) -> String {
     Host => "host"
     Guest => "guest"
     Router => "router"
+    Tf => "tf"
     System => "system"
   }
   "\{name}-\{lang.tag()}.html"
@@ -23,6 +25,7 @@ pub fn Profile::filename(self : Profile, lang : @ui.Locale) -> String {
 priv struct Dashboard {
   cards : Array[@ui.Card]
   router : Bool
+  tf : Bool
   lang : @ui.Locale
   scope : String
   periods : Array[Int32]
@@ -287,9 +290,10 @@ pub fn Profile::html(
   let page : Dashboard = {
     lang,
     cards: self.compose(cards.unwrap_or(@ui.card_library())),
-    router: cards is None && self is (Router | System),
+    tf: self is Tf,
+    router: cards is None && self is (Router | Tf | System),
     scope: match self {
-      Router | System => lang.text(Admin)
+      Router | Tf | System => lang.text(Admin)
       Guest => lang.text(Guest)
       Host => lang.text(Host)
     },

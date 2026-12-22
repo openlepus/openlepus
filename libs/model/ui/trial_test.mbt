@@ -80,6 +80,7 @@ test "only the current controller can authorize a change or an unexpired trial" 
     wired_request: None,
     setup_lan: None,
     wireless_subnet: None,
+    tf_operations: None,
     boot_session: Some("12345678-1234-1234-1234-123456789abc"),
     uplink: None,
     wireless_request: None,
@@ -107,6 +108,27 @@ test "only the current controller can authorize a change or an unexpired trial" 
     storage: Some({ wired: Ready, wireless: Ready, }),
   }
   assert_eq(actions(installed, 40UL).restart, installed.boot_session)
+  let tf = {
+    ..installed,
+    tf_operations: Some(true),
+    slot: None,
+    release: None,
+  }
+  let controls = actions(tf, 40UL)
+  assert_eq(controls.restart, tf.boot_session)
+  assert_true(controls.reset && !controls.install && !controls.accept)
+  for
+    partial in [
+      { ..tf, tf_operations: None, },
+      { ..installed, tf_operations: Some(true), },
+      { ..tf, boot_session: Some(""), },
+      { ..tf, release: Some("lab"), },
+      { ..tf, boot_session: None, },
+      { ..tf, controller: Some(Stale), },
+    ] {
+    let blocked = actions(partial, 40UL)
+    assert_true(!blocked.reset && blocked.restart is None && !blocked.install)
+  }
   let absent : @model.RadioObservation = {
     source: Inventory,
     state: Absent,

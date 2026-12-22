@@ -7,6 +7,7 @@ fn network_fixture() -> @model.NetworkSample {
     wired_request: None,
     setup_lan: None,
     wireless_subnet: None,
+    tf_operations: None,
     boot_session: None,
     uplink: None,
     wireless_request: None,

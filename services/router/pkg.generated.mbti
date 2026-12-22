@@ -24,6 +24,8 @@ pub async fn clear_wireless() -> Unit
 
 pub async fn configure(Change, address~ : String?, changed~ : () -> Unit, operation? : String?) -> Outcome
 
+pub fn direct_tf() -> Bool
+
 pub async fn has_control() -> Bool
 
 pub async fn installed_release() -> String?

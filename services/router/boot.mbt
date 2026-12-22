@@ -16,8 +16,16 @@ pub async fn trial_boot() -> Bool {
 }
 
 ///|
+/// PID 1 grants the direct TF profile a boot session without an installed slot.
+pub fn direct_tf() -> Bool {
+  is_router() &&
+  @env.get_env_var("OPENLEPUS_SLOT") is None &&
+  @env.get_env_var("OPENLEPUS_TF_OPERATIONS") == Some("1")
+}
+
+///|
 fn boot_session() -> String? {
-  guard slot() is Some(_) &&
+  guard (slot() is Some(_) || direct_tf()) &&
     @env.get_env_var("OPENLEPUS_BOOT_SESSION") is Some(session) &&
     session.length() == 36 else {
     return None

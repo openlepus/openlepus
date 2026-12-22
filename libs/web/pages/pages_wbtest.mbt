@@ -1,11 +1,11 @@
 ///|
 test "capabilities select semantic cards before styling or translation" {
-  for profile in [Profile::Host, Guest, Router, System] {
+  for profile in [Profile::Host, Guest, Router, Tf, System] {
     let cards = profile.compose(@ui.card_library())
     assert_true(cards is [.., Device, Memory, Trend])
     match profile {
       Host | Guest => assert_eq(cards.length(), 3)
-      Router | System => {
+      Router | Tf | System => {
         assert_true(
           cards
           is [
@@ -21,7 +21,7 @@ test "capabilities select semantic cards before styling or translation" {
             ..,
           ],
         )
-        if profile is System {
+        if profile is (Tf | System) {
           assert_true(cards is [.., Settings(System), Device, Memory, Trend])
           assert_eq(cards.length(), 13)
         } else {
@@ -174,7 +174,7 @@ test "typed media rules serialize lengths and theme references" {
 ///|
 test "both languages bind unique elements and expose only the profile's capabilities" {
   let files : Map[String, Bool] = Map([])
-  for profile in [Profile::Host, Guest, Router, System] {
+  for profile in [Profile::Host, Guest, Router, Tf, System] {
     for lang in [@ui.ZhCN, @ui.En] {
       let filename = profile.filename(lang)
       assert_false(files.contains(filename))
@@ -205,7 +205,7 @@ test "both languages bind unique elements and expose only the profile's capabili
           }
         }
       }
-      let router = profile is (Router | System)
+      let router = profile is (Router | Tf | System)
       for field in @ui.address_fields() {
         assert_eq(ids.contains(@ui.Element::Address(field).id()), router)
       }
@@ -243,7 +243,10 @@ test "both languages bind unique elements and expose only the profile's capabili
         ] {
         assert_eq(ids.contains(id.id()), router)
       }
-      for id in [@ui.Element::Panel(System), Firmware(Bundle), DoReset] {
+      for id in [@ui.Element::Panel(System), DoRestart, DoReset] {
+        assert_eq(ids.contains(id.id()), profile is (System | Tf))
+      }
+      for id in [@ui.Element::Firmware(Bundle), Firmware(Install), Accept] {
         assert_eq(ids.contains(id.id()), profile is System)
       }
       for seconds in @ui.trend_windows_seconds() {

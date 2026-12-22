@@ -52,7 +52,7 @@ fn gateway_details(lang : @ui.Locale) -> Html {
 }
 
 ///|
-fn diagnostics_card(lang : @ui.Locale, system~ : Bool) -> Html {
+fn diagnostics_card(lang : @ui.Locale, tf~ : Bool, system~ : Bool) -> Html {
   let rows = @ui.diagnostics().map(check => {
     el(Div, [
       el(Dt, [Text(lang.text(check.label()))]),
@@ -218,9 +218,13 @@ fn diagnostics_card(lang : @ui.Locale, system~ : Bool) -> Html {
           el(
             Button,
             attrs=[Type("button"), Id(OpenSystem), AriaControls(Panel(System))],
-            [Text(lang.text(SystemActions))],
+            [Text(lang.text(if tf { TfActions } else { SystemActions }))],
           ),
-          el(P, [Text(lang.text(RescueGuide))]),
+          ..if tf {
+            []
+          } else {
+            [el(P, [Text(lang.text(RescueGuide))])]
+          },
         ]
       } else {
         []

@@ -455,6 +455,7 @@ pub(all) enum Message {
   CheckService
   CheckStorage
   RescueGuide
+  TfActions
   SystemActions
   RestartAction
   RestartInfo

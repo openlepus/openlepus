@@ -8,6 +8,7 @@ pub(all) enum Command {
   Confirm
   Restart(@model.RestartRequest)
   Reset
+  TfReset(@model.RestartRequest)
 }
 
 ///|
@@ -45,7 +46,13 @@ pub async fn execute(
   report~ : (@model.Maintenance) -> Unit,
   record_saved~ : () -> Unit = () => (),
 ) -> Outcome {
-  guard @router.slot() is Some(current) &&
+  let slot = @router.slot()
+  let tf = @router.direct_tf()
+  guard (if tf {
+      command is (Restart(_) | TfReset(_))
+    } else {
+      slot is Some(_) && !(command is TfReset(_))
+    }) &&
     @fs.realpath("/proc/1/exe") == "/init" else {
     return Unavailable
   }
@@ -76,6 +83,14 @@ pub async fn execute(
           report(Restarting)
           Restarting
         }
+        TfReset(request) => {
+          guard @router.restart_allowed(request) else { return Conflict }
+          report(Resetting)
+          stage_tf_reset()
+          @router.restart()
+          restarting = true
+          Resetting
+        }
         Reset => {
           report(Resetting)
           stage_reset("/state")
@@ -84,7 +99,7 @@ pub async fn execute(
           Resetting
         }
         Confirm => {
-          guard current is System(active) else { return Conflict }
+          guard slot is Some(System(active)) else { return Conflict }
           guard @metrics.uptime_seconds() <
             @model.SYSTEM_TRIAL_SECONDS.to_uint64() else {
             return Expired
@@ -98,6 +113,7 @@ pub async fn execute(
           Confirmed
         }
         Install(source, length~) => {
+          guard slot is Some(current) else { return Unavailable }
           guard @router.update_radio_ready() else { return WirelessPending }
           let disk = UpdateDisk::open("/dev/vda")
           defer disk.close()
