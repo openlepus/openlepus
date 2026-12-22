@@ -229,6 +229,69 @@ ID and certificate fingerprint. The same Web checks passed on the standard
 4 GiB raw layout. These are isolated guest results. Physical small-card
 evidence above covers only the privately provisioned maintenance image.
 
+### Compact TF with independent Rescue under load
+
+A second comparison used the local TF profile at `dc9a015` with a separate
+EFI Rescue image. Both layouts used the same experimental DDR4 BL2, stock
+FIP, kernel, compressed initramfs, device tree, Rescue and initial state.
+The gzip FIT occupied 7,732,036 bytes of a 16 MiB slot. The raw control
+kept the reference offsets. Compare the two 4 GiB rows to isolate the
+layout change. The smaller files also save the cost of compressing padding.
+
+| Virtual media | Disk bytes | zstd -3 bytes | Mapped bytes |
+| --- | ---: | ---: | ---: |
+| Raw 4 GiB | 4,294,967,296 | 8,720,097 | 48,214,016 |
+| FIT 4 GiB | 4,294,967,296 | 8,585,979 | 43,442,176 |
+| FIT 128 MiB | 134,217,728 | 8,455,525 | 43,442,176 |
+| FIT 128 MB | 128,000,000 | 8,455,337 | 43,442,176 |
+| FIT minimum | 117,457,408 | 8,454,999 | 43,438,592 |
+
+Map the GPT copies, firmware, redundant environments, payloads and all
+32 MiB of state in 4 KiB blocks. Clip the final block to the file length.
+At 229,409 sectors, counting the last 512 bytes as a full block overstates
+the write by 3,584 bytes. These counts exclude controller write amplification.
+
+On five disposable files from the minimum through 256 MiB, the test cut
+the copy in BL2, environment, FIP, EFI, FIT, state and backup GPT in turn.
+All 35 incomplete copies differed from the template. Each complete retry
+matched the whole image hash and passed GPT verification. When reusing
+files, a marker at 40 MiB survived a successful mapped copy in every case.
+Use a separate erasure procedure if old data must be removed.
+
+An instrumented BL2 reported the expected sector count at each doubling
+from 128 MiB to 8 GiB and at 32 GiB. The 2 GiB CSD specified 1,024-byte
+blocks. Calculate capacity before requesting 512-byte transfers on SDSC.
+All eight reached U-Boot. At 128 MiB, corrupting the kernel, ramdisk or
+device tree separately triggered read-only EFI Rescue before Linux.
+English and Chinese status pages remained available. Writes returned
+HTTP 405 and the disk hash stayed unchanged.
+
+Each layout below ran on three fresh guests with 2 GiB of RAM. The order
+rotated between rounds. Each run combined five Chrome reloads with
+400 batches of eight unique DNS queries. Half used the device
+resolver and half went directly through NAT. The independent WAN peer
+saw the leased source and 1,600 forwarded packets with TTL 63 per run.
+All 28,800 answers matched at the LAN client. Each browser retained its
+boot session across reconnects.
+
+| Layout | Median seconds to routing | Samples | Median used KiB | Highest observed KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Raw 4 GiB | 13.80 | 32 | 87,682 | 93,032 |
+| FIT 4 GiB | 12.13 | 34 | 86,764 | 89,144 |
+| FIT 128 MiB | 12.08 | 30 | 89,170 | 92,684 |
+
+Timing runs from emulator launch to the routing log. Memory is Linux
+`MemTotal` minus `MemAvailable`, sampled over HTTPS during the workload.
+Samples were up to 927 ms apart. These maxima are lower bounds on peak
+use and exclude early boot. Across all runs, the highest observed RSS in
+KiB was 4,376 for the network controller, 4,360 for the manager, 4,148 for
+HTTP, 3,788 for DNS, 3,224 for DHCP and 3,088 for NTP. Shared pages overlap.
+
+The compact layout saved 4,771,840 mapped bytes at equal disk capacity.
+The memory ranges overlap. Both variants unpack the same initramfs.
+Keep the reference builder while evaluating FIT on physical media.
+The minimum RAM requirement remains unknown.
+
 ## Does a read-only root save RAM?
 
 An isolated BPI-R3 experiment used [9312b71](https://github.com/openlepus/openlepus/tree/9312b71)
