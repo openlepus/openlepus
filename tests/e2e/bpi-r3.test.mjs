@@ -100,6 +100,15 @@ test("one cold TF trace requires ordered boot, complete loads and service readin
   for (const [profile, loads] of [["raw", raw], ["fit", fit]]) {
     const lines = [...start, ...loads, ...end];
     checkColdTrace(profile, capture(lines));
+    const wired = "Wired device " + "a".repeat(32) + " certificate SHA256 " + "b".repeat(64);
+    const at = lines.indexOf("init: ready pid=1") + 1;
+    const local = input => checkColdTrace(profile, capture(input), {local:true});
+    assert.equal(local(lines.toSpliced(at, 0, wired))[1], "a".repeat(32));
+    assert.throws(() => local(lines), /wired identity|UART event/);
+    assert.throws(() => local(lines.toSpliced(at - 1, 0, wired)));
+    assert.throws(() => local(lines.toSpliced(at, 0, wired, wired)));
+    assert.throws(() => local(lines.toSpliced(at, 0, wired.slice(0, -1))));
+    assert.throws(() => local([...lines.toSpliced(at, 0, wired), "Kernel panic - not syncing"]));
     const split = ["Loading Environment from MMC... unable to read ssr",
       "unable to read ssr", "Reading from redundant MMC(0)... OK"];
     checkColdTrace(profile, capture(lines.toSpliced(start.indexOf(env), 1, ...split)));

@@ -226,6 +226,28 @@ and failed reads. Keep captures local. Record physical power cycling,
 card placement, candidate digest and the independent wired checks
 separately. UART output alone cannot establish these facts.
 
+### Pair local TF cold traces with wired certificates
+
+For the [local-address profile](#first-boot-with-local-addresses), retain
+a separate trusted UART log and the public leaf certificate seen by the
+isolated wired client for each cold start. Verify the fingerprint on
+each connection before using the dashboard. Export just the leaf as a
+single PEM certificate. Keep these files private and never copy a key.
+With both sets of regular files available locally, run the offline check.
+
+```sh
+node tests/e2e/bpi-r3-wired.mjs raw "$UART_A" "$LEAF_A" "$UART_B" "$LEAF_B"
+```
+
+Use `fit` only for experimental TF builds with the three FIT components
+above. Each log must contain exactly one wired identity between PID 1
+and switch readiness. Each PEM file must fit in 16 KiB. The check matches
+the full SHA-256 fingerprint, device name, initial IP address, fixed
+validity dates and self-signature. It rejects a changed certificate and
+byte-identical UART logs. The command opens no connections and prints no
+identifiers. Keep separate evidence of physical power removal, the same
+card and image, and a successful authenticated HTTPS request on each boot.
+
 ### Diagnose an MMC stop failure
 
 The stop error comes from U-Boot's multi-block read path when its following
