@@ -129,3 +129,16 @@ async test "isolated firmware lease excludes a service restart owner" {
   }
   after.close()
 }
+
+///|
+async test "reset intent replaces only an interrupted stage and refuses existing intent" {
+  let root = @fs.tmpdir(prefix="openlepus-reset-intent")
+  defer @fs.remove(root, recursive=true)
+  @fs.write_text(root + "/reset.tmp", "y")
+  stage_reset(root)
+  assert_eq(@fs.read_text(root + "/reset"), "yes")
+  assert_false(@fs.exists(root + "/reset.tmp"))
+  @fs.write_text(root + "/reset", "other")
+  assert_true((Some(stage_reset(root)) catch { _ => None }) is None)
+  assert_eq(@fs.read_text(root + "/reset"), "other")
+}

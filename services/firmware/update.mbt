@@ -78,7 +78,7 @@ pub async fn execute(
         }
         Reset => {
           report(Resetting)
-          @fs.write_text("/state/reset", "yes", permission=0o600)
+          stage_reset("/state")
           @router.restart()
           restarting = true
           Resetting
@@ -120,4 +120,24 @@ pub async fn execute(
       }
     })
   })
+}
+
+///|
+/// Publish only durable reset intent. The boot owner ignores a partial
+/// stage and retires the marker only after syncing all authorized removals.
+async fn stage_reset(root : String) -> Unit {
+  let directory = @fs.open(root, mode=ReadOnly)
+  defer directory.close()
+  let path = root + "/reset"
+  let stage = path + ".tmp"
+  @fs.remove(stage, allow_missing=true)
+  @fs.write_text(
+    stage,
+    "yes",
+    permission=0o600,
+    create_mode=CreateNew,
+    sync=Full,
+  )
+  @fs.rename(stage, path, replace=false)
+  directory.sync()
 }
