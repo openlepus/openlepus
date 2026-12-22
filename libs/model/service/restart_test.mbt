@@ -31,9 +31,13 @@ test "restart gate binds requests to owner, epoch and availability" {
   assert_eq(gate.admit(request, epoch=3UL, available=false), Unavailable)
   assert_eq(gate.admit(request, epoch=3UL, available=true), Accepted)
   assert_eq(gate.admit(request, epoch=4UL, available=false), Pending)
-  assert_eq(
-    gate.admit({ ..request, target: LanDns, }, epoch=3UL, available=true),
-    Conflict,
+  for other in [{ ..request, target: LanDns, }, { ..request, epoch: 2UL, }] {
+    assert_eq(gate.admit(other, epoch=3UL, available=true), Conflict)
+    assert_false(gate.finish(other, RestartSucceeded))
+    assert_eq(gate.admit(request, epoch=3UL, available=true), Pending)
+  }
+  assert_false(
+    gate.finish({ ..request, operation: "operation-2", }, RestartSucceeded),
   )
   let next = { ..request, operation: "operation-2", epoch: 4UL, }
   assert_eq(gate.admit(next, epoch=4UL, available=true), Busy)
