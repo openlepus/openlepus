@@ -113,3 +113,53 @@ async test "interactive dispatch uses the selected profile catalog" {
     )
   }
 }
+
+///|
+async test "Ctrl+C joins the diagnostic and restores an interactive prompt" {
+  let started : @async.Queue[Unit] = @async.Queue(kind=Blocking(1))
+  let prompt : @async.Queue[Unit] = @async.Queue(kind=Blocking(1))
+  let mut reads = 0
+  let mut stopped = false
+  let calls : Array[String] = []
+  @async.with_timeout(2000, () => {
+    interact(
+      dispatch=(name, _) => {
+        calls.push(name)
+        if name == "ping" {
+          defer {
+            stopped = true
+          }
+          started.put(())
+          prompt.get()
+        }
+        Some(0)
+      },
+      read=() => {
+        reads += 1
+        match reads {
+          1 => Some(b"ping\n")
+          2 => {
+            started.get()
+            Some(b"\x03")
+          }
+          3 => {
+            prompt.get()
+            Some(b"uptime\n")
+          }
+          _ => {
+            prompt.get()
+            None
+          }
+        }
+      },
+      output=text => {
+        if stopped && text == "\r\u001b[Klepus> " {
+          // Like a real terminal write, yield at a cancellation point.
+          @async.pause()
+          prompt.put(())
+        }
+      },
+    )
+  })
+  assert_eq(calls, ["ping", "uptime"])
+}

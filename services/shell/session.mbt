@@ -59,7 +59,16 @@ async fn interact(
         if busy {
           if byte == b'\x03' {
             if current is Some(task) {
+              // The cancelled command cannot reliably write to the terminal.
+              // Wait for cleanup and restore the prompt from the input task.
               task.cancel()
+              task.wait() catch {
+                @async.WaitedTaskAlreadyCancelled => ()
+                err => raise err
+              }
+              busy = false
+              output("^C\n")
+              redraw(editor, output)
             }
           }
           continue
@@ -107,7 +116,7 @@ async fn interact(
             current = Some(
               group.spawn(() => {
                 let result = dispatch(name, arguments) catch {
-                  _ if @async.is_being_cancelled() => Some(0)
+                  err if @async.is_being_cancelled() => raise err
                   _ => {
                     output("Diagnostic unavailable\n")
                     Some(0)
