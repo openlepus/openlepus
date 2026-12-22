@@ -4,12 +4,12 @@ import { createReadStream } from "node:fs";
 import { mkdtemp, open, rm } from "node:fs/promises";
 import { createConnection } from "node:net";
 import test from "node:test";
-import { bootR3, cardFor } from "./bpi-r3.mjs";
+import { bootR3, cardFor, coldTf } from "./bpi-r3.mjs";
 import { loopbackPort } from "./loopback.mjs";
 import { checkRescueAssets } from "./rescue-assets.mjs";
 
 const target = process.env.OPENLEPUS_BPI_R3_TARGET;
-assert(["rescue", "uboot-rescue"].includes(target));
+assert(["rescue", "tf-local-rescue", "uboot-rescue"].includes(target));
 const standalone = target === "uboot-rescue";
 
 async function verifyEthernet(path) {
@@ -96,12 +96,20 @@ test("BPI-R3 manual Web Rescue leaves a bootable card intact", {timeout:180000},
   const dir = await mkdtemp("/tmp/openlepus-r3-menu-");
   t.after(() => rm(dir, {recursive:true, force:true}));
   const file = await cardFor(dir);
+  // Exercise a populated p8 here, while the fault case starts from a fresh card.
+  const original = target === "tf-local-rescue" ? await coldTf(t, dir) : undefined;
   const before = await preserved(file);
   const port = await loopbackPort();
   const router = await bootR3(t, dir, {rescue:true, manualRescue:true, serialInput:true, port});
   await checkReadOnly(router, port);
   await router.stop();
   assert.equal(await preserved(file), before, "manual Rescue changed the card");
+  if (original) {
+    const restored = await coldTf(t, dir);
+    assert(restored.id === original.id && restored.pem === original.pem,
+      "manual Rescue changed the local TF identity");
+    return;
+  }
   const linux = await bootR3(t, dir, {port:await loopbackPort()});
   await linux.stop();
 });

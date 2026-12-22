@@ -131,7 +131,17 @@ OPENLEPUS_BPI_R3_TARGET=rescue node --test tests/e2e/bpi-r3-rescue.test.mjs
 
 The EFI-only build uses the existing read-only Rescue payload without compiling another U-Boot. The isolated `bpi-r3/rescue-disk/sd.img` keeps the same GPT and adds the EFI executable at 12 MiB and a separate Rescue DTB at 20 MiB within recovery partition 5. The normal Linux payload and state partition retain their positions. The default emulator and hardware images are unchanged. Do not write this experiment to physical media.
 
-Both QEMU Rescue images offer a three-second startup menu. With an intact card, press Down then Enter on the emulated serial console to select **Web Rescue (read only)**. Leaving the menu alone selects Linux. The manual test checks the read-only responses and the whole card digest, then boots the same card without input through wired network readiness.
+For the local TF profile, keep the same read-only EFI build and run the following in the isolated emulator workspace.
+
+```sh
+moon run tools/image.mbtx -- device --tf-local
+moon run tools/image.mbtx -- bpi-r3 --tf-local --rescue
+OPENLEPUS_BPI_R3_TARGET=tf-local-rescue moon run tools/e2e.mbtx -- bpi-r3-rescue
+```
+
+This creates `bpi-r3/tf-local-rescue-disk/sd.img` separately from the regular `tf-local-disk`. It uses the reference OpenWrt SD BL2 and FIP, the local TF initramfs and a fresh identity marker. Both device trees omit the lab MAC overrides. The damaged-kernel case runs before Linux initializes the card. The manual case first boots Linux and verifies HTTPS, then checks the entire initialized card across Rescue and the device ID and TLS certificate after returning to Linux.
+
+The QEMU Rescue images offer a three-second startup menu. With an intact card, press Down then Enter on the emulated serial console to select **Web Rescue (read only)**. Leaving the menu alone selects Linux. The manual test checks the read-only responses and the whole card digest, then boots the same card without input through wired network readiness.
 
 The healthy control must boot Linux and serve its matching dashboard. The fault case changes the ARM64 Image magic in a private copy, then expects U-Boot to load and execute Rescue from that same SD device without serial input or another boot disk. It requires real HTTP responses in both locales and the diagnostics assets, rejects installation, and compares the entire card before and after Rescue. This tests a failure that returns control to U-Boot. A hang after the kernel starts requires separate recovery logic.
 
