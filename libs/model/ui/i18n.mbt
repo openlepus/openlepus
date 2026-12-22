@@ -300,6 +300,8 @@ pub(all) enum Message {
   DiskUnsupportedProfile
   DiskUnverified
   VersionLoading
+  BuildUnavailable
+  TfBuild(label~ : String)
   UpdateInfo
   ChooseFile
   Bundle
@@ -1236,6 +1238,9 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
           "抽样未识别出系统布局，无法确认磁盘为空", "No layout found in the sample. The disk may still contain data.",
         ),
       )
+    BuildUnavailable =>
+      ("build_unavailable", ("构建版本不可用", "Build unavailable"))
+    TfBuild(label~) => ("tf_build", ("构建版本 \{label}", "Build \{label}"))
     VersionLoading =>
       ("version_loading", ("读取版本中", "Reading version…"))
     UpdateInfo =>

@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import test from "node:test";
+import { buildPath } from "./artifacts.mjs";
+import { tfBuild } from "./device-archive.mjs";
+import { readNewc } from "./image-busybox-audit.mjs";
 import { wiredIdentity } from "./bpi-r3-trace.mjs";
 import { chromium } from "playwright-core";
 import { bootR3, checkUpdateRefusal, guestCertificate } from "./bpi-r3.mjs";
@@ -37,6 +40,11 @@ for (const locale of ["en-US","zh-CN"]) {
     const before = await networkOnReload(page);
     assert.equal(before.boot_session.length,36);
     assert.equal(before.slot ?? null, null);
+    assert.equal(before.release ?? null, null);
+    const label = tfBuild(readNewc(await readFile(buildPath("device-tf-local/boot.cpio"))));
+    const title = (locale === "zh-CN" ? "构建版本 " : "Build ") + label;
+    assert.equal(before.tf_build, label);
+    await page.locator("#release").filter({hasText:title}).waitFor({state:"attached"});
     await checkUpdateRefusal(page);
     assert.equal(await post(page,"reset","RESET"),422);
     assert.equal(await page.locator("#install,#bundle").count(),0);
@@ -59,6 +67,8 @@ for (const locale of ["en-US","zh-CN"]) {
     for (const action of ["restart","reset"]) {
       const net = await networkOnReload(page);
       await page.locator("#diagnostics summary").first().click();
+      await page.locator("#release").filter({hasText:title}).waitFor();
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await page.locator("#open-system").click();
       await page.locator("#show-"+action+":enabled").click();
       if (action==="reset") await page.locator("#reset-text").fill("RESET");
@@ -74,6 +84,8 @@ for (const locale of ["en-US","zh-CN"]) {
       assert.equal(writes.length,count+1);
       const current = await networkOnReload(page);
       assert.notEqual(current.boot_session,net.boot_session);
+      assert.equal(current.tf_build, label);
+      await page.locator("#release").filter({hasText:title}).waitFor({state:"attached"});
       assert.equal(current.settings.last,action==="restart" ? changed : original);
       assert.equal(await post(page,"restart",{restart:net.boot_session}),409);
       assert.equal(await post(page,"reset",{reset:"RESET",boot:net.boot_session}),409);

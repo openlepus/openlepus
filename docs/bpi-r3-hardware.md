@@ -82,6 +82,20 @@ and rejects unexpected files such as configuration backups. It also
 checks the fresh state directory. These checks assume trusted build
 inputs and do not inspect unused disk sectors.
 
+Under **Network diagnostics**, the restart and reset card shows the TF
+application build. The default label is `dev-` followed by the first 16
+hexadecimal digits of the stripped `lepus` SHA-256. To identify a specific
+build, use `moon run tools/image.mbtx -- device --tf-local --version test-1`
+in place of the device step above. This changes the prefix to `test-1`.
+Use 1–23 ASCII letters, digits, dots, underscores or hyphens. Packaging
+writes the label to `/etc/release`. The dashboard reads `tf_build` from the
+network snapshot independently of slot and operation permissions.
+
+Record the label alongside the source revision, profile, byte length and
+full disk SHA-256. The short suffix identifies only the application.
+The same executable can ship with different Web assets, kernel, firmware
+or state. Verify the full image digest before writing media.
+
 The template under `bpi-r3/tf-local-disk/` contains an explicit fresh
 marker on p8. Only that marker permits initialization. The network owner
 checks the board, SD partition and mount, obtains OS randomness and stages

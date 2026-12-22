@@ -1,9 +1,24 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { buildPath } from "./artifacts.mjs";
 import { auditBusybox, readNewc } from "./image-busybox-audit.mjs";
 import {checkCommandArchive} from "./command-archive.mjs";
+
+// A build token identifies the packaged application. It grants no slot or
+// update authority. Check against the actual linked bytes, not a checkout.
+export function tfBuild(entries) {
+  const file = entries.get("/etc/release");
+  assert(file && file.mode === 0o100444 && file.nlink === 1, "missing or writable TF build label");
+  const label = file.data.toString("utf8");
+  assert(/^[A-Za-z0-9_.-]{1,23}-[0-9a-f]{16}\n$/.test(label), "invalid TF build label");
+  const inode = entries.get("/sbin/lepus").inode;
+  const binary = [...entries.values()].find(entry => entry.inode === inode && entry.data.length);
+  const prefix = createHash("sha256").update(binary.data).digest("hex").slice(0,16);
+  assert(label.endsWith("-" + prefix + "\n"), "TF application does not match build label");
+  return label.trimEnd();
+}
 
 // Device images must omit standalone services and lab programs.
 export function checkHardwareLayout(archive) {
@@ -41,6 +56,7 @@ export async function checkTfContents({entries, accounted}) {
   for (const dir of ["/state", "/run/wifi"]) check(dir, 0o040700);
   check("/tmp", 0o041777);
   check("/etc/tf-local", 0o040500);
+  check("/etc/release", 0o100444, Buffer.from(tfBuild(entries) + "\n"));
   check("/dev/console", 0o020600);
   const console = entries.get("/dev/console");
   assert(console.rdevMajor === 5 && console.rdevMinor === 1, "wrong TF console device");

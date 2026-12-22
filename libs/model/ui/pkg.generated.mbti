@@ -595,6 +595,8 @@ pub(all) enum Message {
   DiskUnsupportedProfile
   DiskUnverified
   VersionLoading
+  BuildUnavailable
+  TfBuild(label~ : String)
   UpdateInfo
   ChooseFile
   Bundle

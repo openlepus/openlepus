@@ -111,6 +111,7 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
   let storage = Some(live.storage())
   let trial = trial_boot()
   let wired_request = wired.queued(deadline)
+  let tf = direct_tf()
   let release = if slot() is Some(_) { installed_release() } else { None }
   let wireless_request = if status is Some(current) {
     wireless.queued(current.deadline)
@@ -148,7 +149,12 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
     wireless_request,
     health,
     wireless_subnet,
-    tf_operations: if direct_tf() {
+    tf_build: if tf {
+      installed_release()
+    } else {
+      None
+    },
+    tf_operations: if tf {
       Some(true)
     } else {
       None

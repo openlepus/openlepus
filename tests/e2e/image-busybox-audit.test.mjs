@@ -198,3 +198,20 @@ test("size accounting counts linked bytes once and rejects a repeated payload", 
   assert.deepEqual(payloadSizes(entries("")), {files:2, inodes:1, payload:4, web:0, nft:0});
   assert.throws(() => payloadSizes(entries("init")), /duplicate hard link payload/);
 });
+
+test("TF label follows the stripped application across hard links", async () => {
+  const {tfBuild} = await import("./device-archive.mjs");
+  const entries = (label, body = "abc", mode = 0o100444) => readNewc(Buffer.concat([
+    newcEntry("sbin/lepus", 0o100755, Buffer.alloc(0), 1, 2),
+    newcEntry("sbin/network", 0o100755, Buffer.from(body), 1, 2),
+    newcEntry("etc/release", mode, Buffer.from(label), 2),
+    newcEntry("TRAILER!!!", 0, Buffer.alloc(0), 0),
+  ]));
+  const label = "dev-ba7816bf8f01cfea\n";
+  assert.equal(tfBuild(entries(label)), label.trim());
+  assert.throws(() => tfBuild(entries(label, "abcd")), /does not match/);
+  assert.throws(() => tfBuild(entries(label, "abc", 0o100644)), /writable/);
+  for (const bad of ["", label + "extra", label + "\n", "bad/" + label, "x".repeat(21) + label]) {
+    assert.throws(() => tfBuild(entries(bad)), /invalid TF build/);
+  }
+});

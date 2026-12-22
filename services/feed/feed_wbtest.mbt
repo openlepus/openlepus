@@ -213,6 +213,7 @@ fn network_sample() -> @model.NetworkSample {
     setup_lan: None,
     wireless_subnet: None,
     tf_operations: None,
+    tf_build: None,
     boot_session: None,
     uplink: None,
     storage: None,

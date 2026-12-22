@@ -10,6 +10,17 @@ fn bind_update() -> Unit {
   }
   if tf {
     ignore(
+      readings.network(net => net.tf_build, build => {
+        text(
+          Release,
+          match build {
+            Some(label) => tr(TfBuild(label~))
+            None => tr(BuildUnavailable)
+          },
+        )
+      }),
+    )
+    ignore(
       readings.controls(access => access.restart, _ => {
         reset_session.val = None
         set_value(ResetText, "")
