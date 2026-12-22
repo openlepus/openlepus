@@ -31,3 +31,7 @@ lemma retire(count : Int32, limit : Int32, maximum : Int32, removed : Int32) whe
 predicate refilled(count : Int32, removed : Int32, limit : Int32, maximum : Int32) {
   removed != 1 || bounded(count - removed + 1,limit,maximum)
 }
+
+///|
+#proof_import("BuiltIn")
+fn same_wait(a : Option[Int64], b : Option[Int64]) -> Bool = "infix ="

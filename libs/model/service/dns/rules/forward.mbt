@@ -150,13 +150,38 @@ pub fn wait_ms(
   previous : Int64,
   now : Int64,
   deadline : Int64,
-) -> Int64? {
-  guard active && issued == generation else { return None }
-  guard now >= 0L && now >= previous && now < deadline else { return Some(0L) }
-  let left = deadline - now
-  if left <= 30000L {
-    Some(left)
-  } else {
+) -> Int64? where {
+  proof_ensure: budget => {
+    match budget {
+      None => !active || issued != generation
+      Some(ms) =>
+        active &&
+        issued == generation &&
+        ms >= 0L &&
+        ms <= 30000L &&
+        (ms == 0L || (now >= 0L && now >= previous && now + ms == deadline))
+    }
+  },
+  proof_ensure: budget => {
+    !active ||
+    issued != generation ||
+    now < 0L ||
+    now < previous ||
+    now >= deadline ||
+    deadline - now > 30000L ||
+    same_wait(budget, Some(deadline - now))
+  },
+} {
+  if !active || !(issued == generation) {
+    None
+  } else if now < 0L || now < previous || now >= deadline {
     Some(0L)
+  } else {
+    let left = deadline - now
+    if left <= 30000L {
+      Some(left)
+    } else {
+      Some(0L)
+    }
   }
 }
