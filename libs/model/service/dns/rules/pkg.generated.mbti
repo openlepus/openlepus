@@ -22,6 +22,8 @@ pub fn reply_header(Int32, Int32, Int32, Int32) -> Bool
 
 pub fn same_question(Bool, Int32, Int32, Int32, Int32, Int32, Int32) -> Bool
 
+pub fn wait_ms(UInt64, UInt64, Bool, Int64, Int64, Int64) -> Int64?
+
 // Errors
 
 // Types and methods

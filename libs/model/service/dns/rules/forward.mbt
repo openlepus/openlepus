@@ -138,3 +138,25 @@ pub fn cache_live(
 } {
   elapsed < seconds * 1000L
 }
+
+///|
+/// An absent budget means the attempt no longer owns a socket. A zero
+/// budget makes the owner retire it before acquiring a transport permit.
+/// Reject a regressing boot clock before subtracting signed milliseconds.
+pub fn wait_ms(
+  generation : UInt64,
+  issued : UInt64,
+  active : Bool,
+  previous : Int64,
+  now : Int64,
+  deadline : Int64,
+) -> Int64? {
+  guard active && issued == generation else { return None }
+  guard now >= 0L && now >= previous && now < deadline else { return Some(0L) }
+  let left = deadline - now
+  if left <= 30000L {
+    Some(left)
+  } else {
+    Some(0L)
+  }
+}

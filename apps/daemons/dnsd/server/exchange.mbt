@@ -55,11 +55,12 @@ async fn receive(
 /// One fresh connected socket per attempt fixes both endpoints and lets
 /// the kernel choose a new ephemeral port. Never share the read task.
 async fn exchange(server : Server, attempt : @dns.Attempt) -> @dns.Step {
-  let target = resolver(attempt.resolver, server.listen)
-  let remaining = attempt.deadline_ms - (server.clock)()
-  guard remaining > 0L else {
-    return server.forwarder.timeout(attempt, (server.clock)())
+  let now = (server.clock)()
+  guard server.forwarder.remaining_ms(attempt, now) is Some(remaining) else {
+    return Ignore
   }
+  guard remaining > 0L else { return server.forwarder.timeout(attempt, now) }
+  let target = resolver(attempt.resolver, server.listen)
   let result : @dns.Step? = @async.with_timeout_opt(remaining.to_int(), () => {
     server.exchanges.acquire()
     defer server.exchanges.release()
@@ -102,7 +103,7 @@ async fn Server::forward(
     @async.with_task_group(group => {
       guard !@async.is_being_cancelled() else { return }
       let task = group.spawn(() => {
-        while step is Send(attempt) && f.current(attempt) {
+        while step is Send(attempt) {
           step = exchange(self, attempt) catch {
             err if @async.is_being_cancelled() => raise err
             _ => f.unavailable(attempt, (self.clock)())
