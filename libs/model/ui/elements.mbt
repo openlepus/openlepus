@@ -139,8 +139,6 @@ pub(all) enum Element {
   HelpTitle
   Hostname
   Language
-  LanguageDialog
-  LanguageApply
   Latest
   Leases
   Line
@@ -337,8 +335,6 @@ pub fn Element::id(self : Element) -> String {
     HelpTitle => "help-title"
     Hostname => "hostname"
     Language => "language"
-    LanguageDialog => "language-dialog"
-    LanguageApply => "language-apply"
     Latest => "latest"
     Leases => "leases"
     Line => "line"

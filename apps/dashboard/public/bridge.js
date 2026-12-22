@@ -1,14 +1,55 @@
 import { transfer } from "./transfer.js";
 const element = id => document.getElementById(id);
 const language = () => document.documentElement.lang;
-element("language-apply").onclick = () => {
-  const next = language() === "en" ? "zh-CN" : "en";
-  document.cookie = "openlepus_lang=" + next + "; Path=/; Max-Age=31536000; SameSite=Strict";
-  location.reload();
-};
-const timeFormat = new Intl.DateTimeFormat(language(), {
-  hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
-});
+// Alternate text ships with its owning element. Only swap text nodes and
+// display attributes, including the templates used for future rows.
+function languageBindings(root, bindings) {
+  for (const node of root.querySelectorAll("*")) {
+    if (node instanceof HTMLTemplateElement && !languageBindings(node.content, bindings)) return null;
+    for (const attr of node.attributes) {
+      if (!attr.name.startsWith("data-l-")) continue;
+      const key = attr.name.slice(7);
+      const target = /^\d+$/.test(key) ? node.childNodes[Number(key)] :
+        ["aria-label","aria-valuetext","title","content"].includes(key) && node.getAttributeNode(key);
+      if (!target || ![Node.TEXT_NODE, Node.ATTRIBUTE_NODE].includes(target.nodeType)) return null;
+      bindings.push([target, attr]);
+    }
+  }
+  return bindings;
+}
+
+function formats() {
+  return {
+    time: new Intl.DateTimeFormat(language(), {
+      hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+    }),
+    count: new Intl.NumberFormat(language()),
+  };
+}
+let format = formats();
+
+function bindLanguage(changed) {
+  const button = element("language");
+  button.onmousedown = event => event.preventDefault();
+  button.onclick = () => {
+    const bindings = languageBindings(document, []);
+    if (!bindings?.length) return;
+    const next = language() === "en" ? "zh-CN" : "en";
+    const active = document.activeElement;
+    const top = active.getBoundingClientRect().top;
+    for (const [target, alternate] of bindings) {
+      const original = target.nodeValue;
+      target.nodeValue = alternate.value;
+      alternate.value = original;
+    }
+    document.documentElement.lang = next;
+    format = formats();
+    changed();
+    if (active !== document.body) scrollBy(0, active.getBoundingClientRect().top - top);
+    document.cookie = "openlepus_lang=" + next + "; Path=/; Max-Age=31536000; SameSite=Strict";
+  };
+}
+
 async function post(path, type, body, done, ticket, linked, timeout = 0) {
   let operation = "";
   let message = "";
@@ -33,7 +74,7 @@ async function post(path, type, body, done, ticket, linked, timeout = 0) {
 let observation;
 const timers = new Map();
 const browser = {
-  language,
+  language, bindLanguage,
   loopback() { return ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname); },
   value(id) { return element(id).value; },
   setValue(id, value) { element(id).value = value; },
@@ -191,9 +232,15 @@ const browser = {
   has(id) { return element(id) !== null; },
   text(id, value) {
     const node = element(id);
+    // Once Wasm owns this field, static labels must never replace live data.
+    node.removeAttribute("data-l-0");
     if (node.textContent !== value) node.textContent = value;
   },
-  attr(id, key, value) { element(id).setAttribute(key, value); },
+  attr(id, key, value) {
+    const node = element(id);
+    if (key === "aria-valuetext") node.removeAttribute("data-l-" + key);
+    node.setAttribute(key, value);
+  },
   percentStyle(id, property, value) { element(id).style.setProperty(property, value + "%"); },
   enable(id) { element(id).disabled = false; },
   onChange(id, action) { element(id).onchange = action; },
@@ -252,8 +299,8 @@ const browser = {
     result(true);
   },
   clockMs: Date.now,
-  localTime: timeFormat.format,
-  localCount: new Intl.NumberFormat(language()).format,
+  localTime: ms => format.time.format(ms),
+  localCount: n => format.count.format(n),
   bindInspector(id, select, key) {
     const plot = element(id);
     // A tap selects. Starting a vertical scroll must not pause the chart.

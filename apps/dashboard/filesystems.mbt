@@ -19,24 +19,23 @@ let space_reply : FuncRef[(String) -> Unit] = body => {
   disabled(SpaceRefresh, false)
   let result = Some(@model.Filesystems::decode(body)) catch { _ => None }
   guard result is Some(sample) else {
-    text(SpaceRows, tr(SpaceUnavailable))
+    set_label(SpaceRows, SpaceUnavailable)
     return
   }
-  text(
-    SpaceRows,
+  localized(SpaceRows, () => {
     [
       volume_text("/", sample.root),
       volume_text("/state", sample.state),
       volume_text("/data", sample.data),
-    ].join("\n\n"),
-  )
+    ].join("\n\n")
+  })
 }
 
 ///|
 fn bind_space() -> Unit {
   on_click(SpaceRefresh, () => {
     disabled(SpaceRefresh, true)
-    text(SpaceRows, tr(SpaceLoading))
+    set_label(SpaceRows, SpaceLoading)
     diagnostic_read(@model.FILESYSTEMS_PATH, space_reply)
   })
 }

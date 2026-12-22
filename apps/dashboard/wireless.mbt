@@ -11,14 +11,13 @@ fn bind_wireless() -> Unit {
     @ui.wireless_trial,
     queued=active => {
       let notice = wireless_state.val.map(s => s.notice).unwrap_or(Unknown)
-      text(
-        @ui.wireless_trial.result,
+      localized(@ui.wireless_trial.result, () => {
         if active {
           tr(WifiApplying)
         } else {
           tr(Notice(notice))
-        },
-      )
+        }
+      })
     },
     toggle=() => toggle_editor(Wireless),
     apply=() => {
@@ -28,7 +27,7 @@ fn bind_wireless() -> Unit {
         password: value(WifiPassword),
       }
       if settings.problem() is Some(problem) {
-        text(@ui.wireless_trial.result, tr(Problem(problem)))
+        set_label(@ui.wireless_trial.result, Problem(problem))
         return
       }
       set_value(WifiPassword, "")
@@ -55,7 +54,13 @@ fn bind_wireless() -> Unit {
 ///|
 let wireless_reply : FuncRef[(Bool, String) -> Unit] = (ok, msg) => {
   if !ok {
-    text(@ui.wireless_trial.result, if msg == "" { tr(Lost) } else { msg })
+    localized(@ui.wireless_trial.result, () => {
+      if msg == "" {
+        tr(Lost)
+      } else {
+        msg
+      }
+    })
   }
 }
 
@@ -95,7 +100,7 @@ fn display_wireless(state : @model.WirelessStatus?, controlled : Bool) -> Unit {
     } else {
       Notice(s.notice)
     }
-    text(@ui.wireless_trial.result, tr(message))
+    set_label(@ui.wireless_trial.result, message)
     wireless_review.val = false
   }
   wireless_state.val = visible

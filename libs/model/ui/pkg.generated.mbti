@@ -268,8 +268,6 @@ pub(all) enum Element {
   HelpTitle
   Hostname
   Language
-  LanguageDialog
-  LanguageApply
   Latest
   Leases
   Line
@@ -663,8 +661,6 @@ pub(all) enum Message {
   LostUpdate
   Lost
   SwitchLanguage
-  LanguageWarning
-  ReloadPage
   Language
   WifiUnavailable
   TrialExpired

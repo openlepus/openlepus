@@ -84,7 +84,7 @@ fn display_dns(kind : @model.NetworkKind, view : DnsView) -> Unit {
       )
   }
   attr(DnsPanel(kind), "data-state", state)
-  text(DnsLocal(kind), tr(label))
+  set_label(DnsLocal(kind), label)
   attr(
     DnsLocal(kind),
     "data-state",
@@ -98,7 +98,7 @@ fn display_dns(kind : @model.NetworkKind, view : DnsView) -> Unit {
     Measured(_, result) => Some(result)
     _ => None
   }
-  text(DnsUpstream(kind), upstream.map(tr).unwrap_or(""))
+  localized(DnsUpstream(kind), () => upstream.map(tr).unwrap_or(""))
   attr(
     DnsUpstream(kind),
     "data-state",
@@ -110,20 +110,25 @@ fn display_dns(kind : @model.NetworkKind, view : DnsView) -> Unit {
       _ => "neutral"
     },
   )
-  text(
+  set_label(
     DnsPeriod(kind),
-    tr(if view is Measured(_, _) { DnsPeriod } else { DnsNoCounts }),
+    if view is Measured(_, _) {
+      DnsPeriod
+    } else {
+      DnsNoCounts
+    },
   )
   for metric in @ui.dns_metrics() {
-    let value = match view {
-      Measured(sample, _) if !sample.local_only || !metric.uses_upstream() =>
-        match metric.value(sample) {
-          Some(count) => local_count(count.to_string())
-          None => tr(DnsNotReported)
-        }
-      _ => ""
-    }
-    text(DnsCount(kind, metric), value)
+    localized(DnsCount(kind, metric), () => {
+      match view {
+        Measured(sample, _) if !sample.local_only || !metric.uses_upstream() =>
+          match metric.value(sample) {
+            Some(count) => local_count(count.to_string())
+            None => tr(DnsNotReported)
+          }
+        _ => ""
+      }
+    })
   }
 }
 

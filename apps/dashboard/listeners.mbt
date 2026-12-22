@@ -4,18 +4,16 @@ let listeners_reply : FuncRef[(String) -> Unit] = body => {
   let result = Some(@model.SocketSnapshot::decode(body)) catch { _ => None }
   guard result is Some(snapshot) else {
     text(ListenerRows, "")
-    text(ListenerStatus, tr(ListenerUnavailable))
+    set_label(ListenerStatus, ListenerUnavailable)
     return
   }
-  let scope = tr(ListenerSnapshot)
-  text(
-    ListenerStatus,
+  localized(ListenerStatus, () => {
     if snapshot.ipv6_available {
-      scope
+      tr(ListenerSnapshot)
     } else {
-      scope + " · " + tr(ListenerIPv4Only)
-    },
-  )
+      tr(ListenerSnapshot) + " · " + tr(ListenerIPv4Only)
+    }
+  })
   let lines = snapshot.sockets.map(row => {
     let addr = if row.address.contains(":") {
       "[" + row.address + "]"
@@ -24,14 +22,13 @@ let listeners_reply : FuncRef[(String) -> Unit] = body => {
     }
     row.protocol.to_upper() + "\t" + addr + ":" + row.port.to_string()
   })
-  text(
-    ListenerRows,
+  localized(ListenerRows, () => {
     if lines.is_empty() {
       tr(ListenerEmpty)
     } else {
       tr(ListenerColumns) + "\n" + lines.join("\n")
-    },
-  )
+    }
+  })
 }
 
 ///|
@@ -39,7 +36,7 @@ fn bind_listeners() -> Unit {
   on_click(ListenerRefresh, () => {
     disabled(ListenerRefresh, true)
     text(ListenerRows, "")
-    text(ListenerStatus, tr(ListenerLoading))
+    set_label(ListenerStatus, ListenerLoading)
     diagnostic_read(@model.LISTENERS_PATH, listeners_reply)
   })
 }

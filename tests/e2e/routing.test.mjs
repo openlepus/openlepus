@@ -652,7 +652,8 @@ async function checkForms(page, en) {
     await view.locator("#wired-toggle").click();
     await view.locator("#set-first").fill(invalid.first);
     await view.locator("#language").click();
-    await view.locator("#language-dialog").getByRole("button", {name:lang === "en" ? "Cancel" : "取消"}).click();
+    assert.equal(await view.locator("#set-first").inputValue(), invalid.first);
+    await view.locator("#language").click();
     assert.equal(await view.locator("#set-first").inputValue(), invalid.first);
     await view.locator("#apply").click();
     assert.equal(await view.locator("#result").textContent(), conflict);
@@ -760,10 +761,11 @@ async function settings(t, page, router, client, en) {
   assert.equal(await plot.getAttribute("aria-valuetext"), held);
   assert(await page.locator("#confirm").isDisabled());
   assert(await en.locator("#confirm").isDisabled());
-  // Changing locale reconnects to the same expired trial. Neither view
-  // may replay a write or derive a fresh deadline from the new document.
+  // Switching in place and a later explicit reload both retain the expired trial.
   await en.locator("#language").click();
-  const switched = await subscriptionOnReload(en, {navigate:() => en.locator("#language-apply").click()});
+  assert.equal(await en.locator("#wired-remaining").textContent(), "0 秒");
+  assert(await en.locator("#confirm").isDisabled());
+  const switched = await subscriptionOnReload(en);
   const expired = switched.data["network.status"];
   assert.equal(expired.deadline, trial.deadline);
   assert.equal(expired.trial_id, trial.trial_id);

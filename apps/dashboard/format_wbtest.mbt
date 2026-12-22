@@ -26,10 +26,8 @@ test "uptime rolls over at midnight" {
 
 ///|
 test "English uptime keeps singular and plural days distinct" {
-  locale.val = En
-  defer {
-    locale.val = ZhCN
-  }
+  locale.set(En)
+  defer locale.set(ZhCN)
   assert_eq(duration(86401UL), "1 day 00:00:01")
   assert_eq(duration(172801UL), "2 days 00:00:01")
 }

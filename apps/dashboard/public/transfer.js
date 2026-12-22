@@ -30,11 +30,10 @@ export const transfer = {
     transferring = busy;
     allowTransfer(allowed);
   },
-  init(select, start, headerStart, headerEnd, bundle, button, filename, progress) {
+  init(select, start, headerStart, headerEnd, bundle, button, progress) {
     input = el(bundle);
     install = el(button);
     bar = el(progress);
-    const prompt = el(filename).textContent;
     // An unrelated operation may temporarily disable this input while a
     // local read is pending. Only a new selection or submit supersedes it.
     let preview;
@@ -42,7 +41,7 @@ export const transfer = {
       const file = input.files[0];
       preview = file;
       if (approve) approve.checked = false;
-      select(file?.name || prompt, 0);
+      select(file?.name || "", 0);
       if (!file) return;
       const bytes = await file.slice(headerStart, headerEnd).arrayBuffer().catch(() => null);
       if (!bytes || preview !== file || input.files[0] !== file) return;

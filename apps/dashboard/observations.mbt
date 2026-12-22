@@ -2,7 +2,7 @@
 fn display_age(
   id : @ui.Element,
   age : @model.Freshness,
-  source~ : String = "",
+  source~ : @ui.Message? = None,
 ) -> Unit {
   let (state, message) : (String, @ui.Message) = match age {
     Fresh(0UL) => ("fresh", JustNow)
@@ -11,14 +11,13 @@ fn display_age(
     Unknown => ("unknown", AgeUnknown)
   }
   attr(id, "data-state", state)
-  text(
-    id,
-    if source.is_empty() {
-      tr(message)
+  localized(id, () => {
+    if source is Some(label) {
+      tr(label) + " · " + tr(message)
     } else {
-      source + " · " + tr(message)
-    },
-  )
+      tr(message)
+    }
+  })
 }
 
 ///|
@@ -66,9 +65,9 @@ fn display_gateway(view : GatewayView) -> Unit {
       Unverified => ("unknown", GatewayUnknown)
     }
   }
-  text(Link(Wan), tr(label))
+  set_label(Link(Wan), label)
   attr(Link(Wan), "data-state", state)
-  text(WanSource, tr(WanSource(view.state)))
+  set_label(WanSource, WanSource(view.state))
   text(WanResolver, view.resolver.unwrap_or("—"))
   text(GatewayTarget, view.target)
   display_age(GatewayWhen, view.age)
@@ -133,23 +132,22 @@ fn bind_radio() -> Unit {
           Unknown => ("unknown", WifiUnknown)
         }
       }
-      text(WifiState, tr(label))
+      set_label(WifiState, label)
       attr(WifiState, "data-state", state)
-      let source = match view.source {
-        Some(Inventory) => tr(Inventory)
-        Some(AccessPoint) => tr(RadioSource)
-        None => ""
+      let source : @ui.Message? = match view.source {
+        Some(Inventory) => Some(Inventory)
+        Some(AccessPoint) => Some(RadioSource)
+        None => None
       }
       display_age(WifiWhen, view.age, source~)
-      text(
-        WifiClients,
+      localized(WifiClients, () => {
         match (view.state, view.stations) {
           (Ready, Some([])) | (Disabled, _) => tr(NoClients)
           (Ready, Some(stations)) => tr(Associated) + stations.join(" · ")
           (Absent, _) => ""
           _ => tr(StationsUnknown)
-        },
-      )
+        }
+      })
     }),
   )
 }

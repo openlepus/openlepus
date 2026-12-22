@@ -48,12 +48,12 @@ let probe_reply : FuncRef[(String) -> Unit] = body => {
   let response = Some(@probe.Response::decode(body)) catch { _ => None }
   match response {
     None => {
-      text(ProbeStatus, tr(ProbeUnavailable))
+      set_label(ProbeStatus, ProbeUnavailable)
       text(ProbeOutput, "")
     }
     Some(response) => {
-      text(ProbeStatus, tr(ProbeSnapshot))
-      text(ProbeOutput, probe_result(response))
+      set_label(ProbeStatus, ProbeSnapshot)
+      localized(ProbeOutput, () => probe_result(response))
     }
   }
 }
@@ -73,13 +73,13 @@ fn start_probe(echo : Bool, ipv6 : Bool) -> Unit {
   }
   let body = request.encode() catch {
     _ => {
-      text(ProbeStatus, tr(ProbeInvalid))
+      set_label(ProbeStatus, ProbeInvalid)
       text(ProbeOutput, "")
       return
     }
   }
   probe_enabled(false)
-  text(ProbeStatus, tr(ProbeLoading))
+  set_label(ProbeStatus, ProbeLoading)
   text(ProbeOutput, "")
   probe_submit(body, probe_reply)
 }

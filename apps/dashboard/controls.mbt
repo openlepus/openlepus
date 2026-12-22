@@ -49,7 +49,7 @@ fn bind_controls() -> Unit {
 fn bind_copy() -> Unit {
   on_click(Copy, () => {
     copy_text(Hostname, ok => {
-      text(Notice, if ok { tr(Copied) } else { tr(CopyFailed) })
+      localized(Notice, () => if ok { tr(Copied) } else { tr(CopyFailed) })
       schedule("notice", 0, 2000, _ => text(Notice, ""))
     })
   })

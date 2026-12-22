@@ -14,7 +14,7 @@ fn sample_message(status : Int32, body : String) -> String {
         Some(Unavailable) => tr(DiskUnsupportedProfile)
         Some(Unverified) => tr(DiskUnverified)
         Some(Blank) | None => tr(DiskUnavailable)
-        Some(media) => locale.val.media_text(media)
+        Some(media) => locale.get().media_text(media)
       }
     _ => tr(DiskUnavailable)
   }
@@ -24,10 +24,10 @@ fn sample_message(status : Int32, body : String) -> String {
 fn bind_disk_sample() -> Unit {
   on_click(DiskSample, () => {
     disabled(DiskSample, true)
-    text(DiskResult, tr(DiskSampling))
+    set_label(DiskResult, DiskSampling)
     read_disk_sample(@rescue.LINUX_MEDIA_PATH, (status, body) => {
       disabled(DiskSample, false)
-      text(DiskResult, sample_message(status, body))
+      localized(DiskResult, () => sample_message(status, body))
     })
   })
 }

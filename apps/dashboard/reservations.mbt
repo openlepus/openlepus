@@ -20,14 +20,13 @@ fn show_reservation_plan(
     "saved"
   }
   attr(Reservations, "data-state", state)
-  text(
-    ReservationHint,
+  localized(ReservationHint, () => {
     if native {
       tr(ReservationHelp)
     } else {
       tr(SavedReservations)
-    },
-  )
+    }
+  })
   display_reservations(rows)
 }
 
@@ -89,15 +88,20 @@ fn new_reservation() -> Unit {
     remove.id(),
     index => remove_reservation(index),
   )
+  reservation_labels(i)
+  reservation_count.val += 1
+}
+
+///|
+fn reservation_labels(i : Int32) -> Unit {
   for
     (id, label) in [
-      (mac, @ui.Message::ReservationMac),
-      (address, ReservationIp),
-      (remove, RemoveReservation),
+      (@ui.Element::ReservationMac(i), @ui.Message::ReservationMac),
+      (ReservationIp(i), ReservationIp),
+      (RemoveReservation(i), RemoveReservation),
     ] {
     attr(id, "aria-label", tr(ReservationField(label=tr(label), index=i + 1)))
   }
-  reservation_count.val += 1
 }
 
 ///|
@@ -140,8 +144,8 @@ fn remove_reservation(index : Int32) -> Unit {
 ///|
 fn unknown_dhcp() -> Unit {
   attr(LeaseStorage, "data-state", "unknown")
-  text(LeaseStorage, tr(LeaseStorageUnknown))
-  text(DhcpPool, tr(PoolUnknown))
+  set_label(LeaseStorage, LeaseStorageUnknown)
+  set_label(DhcpPool, PoolUnknown)
   text(PoolEmpty, "")
   text(PoolConflict, "")
 }
@@ -161,30 +165,27 @@ fn display_dhcp(status : @model.DhcpStatus?, controlled : Bool) -> Unit {
       "unavailable"
     },
   )
-  text(LeaseStorage, tr(LeaseStorage(storage)))
-  text(
-    DhcpPool,
+  set_label(LeaseStorage, LeaseStorage(storage))
+  localized(DhcpPool, () => {
     match pool {
       Some(usage) => tr(PoolUsage(usage))
       None => tr(PoolUnknown)
-    },
-  )
-  text(
-    PoolEmpty,
+    }
+  })
+  localized(PoolEmpty, () => {
     if pool is Some({ available: 0, .. }) {
       tr(PoolEmpty)
     } else {
       ""
-    },
-  )
-  text(
-    PoolConflict,
+    }
+  })
+  localized(PoolConflict, () => {
     if pool is Some({ declined, .. }) && declined > 0 {
       tr(AddressConflicts)
     } else {
       ""
-    },
-  )
+    }
+  })
 }
 
 ///|

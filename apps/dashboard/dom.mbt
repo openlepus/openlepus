@@ -3,6 +3,7 @@ fn dom_text(id : String, value : String) -> Unit = "browser" "text"
 
 ///|
 fn text(id : @ui.Element, value : String) -> Unit {
+  translations.remove(id.id())
   dom_text(id.id(), value)
 }
 

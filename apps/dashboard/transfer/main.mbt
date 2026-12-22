@@ -6,7 +6,6 @@ fn register(
   header_end : Int32,
   input : String,
   install : String,
-  filename : String,
   progress : String,
 ) -> Unit = "transfer" "init"
 
@@ -20,8 +19,16 @@ fn english() -> Bool = "transfer" "english"
 fn dom_text(id : String, value : String) -> Unit = "transfer" "text"
 
 ///|
+fn display(id : @ui.FirmwareElement, format : (@ui.Locale) -> String) -> Unit {
+  dom_text(id.id(), format(if english() { En } else { ZhCN }))
+}
+
+///|
+let present : Ref[(@ui.FirmwareElement, (@ui.Locale) -> String) -> Unit] = Ref(display)
+
+///|
 fn text(id : @ui.FirmwareElement, value : String) -> Unit {
-  dom_text(id.id(), value)
+  (present.val)(id, _ => value)
 }
 
 ///|
@@ -55,13 +62,12 @@ let receipt : Ref[(String) -> Unit] = Ref(_ => ())
 
 ///|
 fn show(state : @rescue.Transfer) -> Unit {
-  let locale : @ui.Locale = if english() { En } else { ZhCN }
-  text(UpdateResult, locale.transfer_text(state))
+  (present.val)(UpdateResult, lang => lang.transfer_text(state))
 }
 
 ///|
 fn selected(name : String, size : Int32) -> Unit {
-  text(Filename, name)
+  (present.val)(Filename, lang => if name.is_empty() { lang.text(ChooseFile) } else { name })
   text(ImageInfo, "")
   text(UpdateResult, "")
   progress(-1)
@@ -144,9 +150,11 @@ fn start() -> Unit {
 ///|
 pub fn bind(
   endpoint : String,
+  on_display~ : (@ui.FirmwareElement, (@ui.Locale) -> String) -> Unit = display,
   on_busy~ : (Bool) -> Unit = lock,
   on_receipt~ : (String) -> Unit = _ => (),
 ) -> Unit {
+  present.val = on_display
   receipt.val = on_receipt
   path.val = endpoint
   changed.val = on_busy
@@ -157,7 +165,6 @@ pub fn bind(
     @rescue.SIGNED_HEADER_BYTES,
     @ui.FirmwareElement::Bundle.id(),
     @ui.FirmwareElement::Install.id(),
-    @ui.FirmwareElement::Filename.id(),
     @ui.FirmwareElement::UploadProgress.id(),
   )
 }

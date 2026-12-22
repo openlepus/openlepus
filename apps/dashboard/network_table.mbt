@@ -106,7 +106,9 @@ fn read_network_table(table : @model.NetworkTable) -> Unit {
   for kind in @model.NetworkTable::all() {
     disabled(TableButton(kind), true)
   }
-  text(TableStatus, tr(TableButton(table)) + " · " + tr(TableLoading))
+  localized(TableStatus, () => {
+    tr(TableButton(table)) + " · " + tr(TableLoading)
+  })
   match table {
     Links => diagnostic_read(table.path(), body => table_reply(Links, body))
     Addresses =>
@@ -124,7 +126,9 @@ fn table_reply(table : @model.NetworkTable, body : String) -> Unit {
   }
   table_sample.val = Some(@model.NetworkTableSnapshot::decode(table, body)) catch {
     _ => {
-      text(TableStatus, tr(TableButton(table)) + " · " + tr(TableUnavailable))
+      localized(TableStatus, () => {
+        tr(TableButton(table)) + " · " + tr(TableUnavailable)
+      })
       None
     }
   }
