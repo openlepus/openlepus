@@ -1262,16 +1262,28 @@ fn r3_partitions() -> Array[String] {
 /// Each half of the SD ubootenv partition holds a little-endian CRC,
 /// a generation byte and a zero-padded sequence of NUL-terminated entries.
 /// This firmware starts the boot menu before it evaluates bootcmd.
-fn r3_environment(commands : Array[String], generation : Byte) -> Bytes raise {
+fn r3_environment(
+  commands : Array[String],
+  generation : Byte,
+  fallback? : String,
+) -> Bytes raise {
   let data = @buffer.Buffer()
-  for
-    item in [
-      "bootcmd=" + commands.join(" && "),
-      "bootdelay=0",
-      "bootmenu_delay=0",
-      "bootmenu_0=OpenLepus=run bootcmd",
-      "bootmenu_default=0",
-    ] {
+  // The startup menu reads bootdelay. A later bootmenu command uses bootmenu_delay.
+  let delay = if fallback is Some(_) { "3" } else { "0" }
+  let entries = [
+    "bootcmd=" + commands.join(" && "),
+    "bootdelay=" + delay,
+    "bootmenu_delay=" + delay,
+    "bootmenu_0=OpenLepus=run bootcmd",
+    "bootmenu_default=0",
+  ]
+  if fallback is Some(script) {
+    entries.append([
+      "sd_rescue=" + script,
+      "bootmenu_1=Web Rescue (read only)=echo OpenLepus: manual SD Rescue && mmc dev 0 0 && run sd_rescue",
+    ])
+  }
+  for item in entries {
     data.write_string_utf8(item)
     data.write_byte(0)
   }
@@ -1405,7 +1417,7 @@ fn r3_disk(
       "setenv bootargs console=ttyS0,115200 rdinit=/init OPENLEPUS_ROLE=router OPENLEPUS_WAN=wan OPENLEPUS_LAN=lan0",
     )
     commands.push("booti 0x44000000 0x50000000 0x4c000000")
-    if rescue || uboot {
+    let fallback = if rescue || uboot {
       let recovery = []
       let executable = work +
         (if uboot { "/rescue.bin" } else { "/rescue.efi" })
@@ -1441,13 +1453,14 @@ fn r3_disk(
       commands.push(
         "if " +
         normal +
-        "; then true; else echo OpenLepus: automatic SD Rescue; " +
-        recovery.join(" && ") +
-        "; fi",
+        "; then true; else echo OpenLepus: automatic SD Rescue; run sd_rescue; fi",
       )
+      Some(recovery.join(" && "))
+    } else {
+      None
     }
-    disk.at(0x400000L).write(r3_environment(commands, 1))
-    disk.at(0x440000L).write(r3_environment(commands, 2))
+    disk.at(0x400000L).write(r3_environment(commands, 1, fallback?))
+    disk.at(0x440000L).write(r3_environment(commands, 2, fallback?))
     @fs.write_text(dest + "/" + marker, "1\n", permission=0o600)
   }
 }
@@ -2260,6 +2273,13 @@ test "SD boot menu selects the device without any serial input" {
   assert_true(text.has_prefix("bootcmd=mmc dev 0 0 && booti\u0000"))
   assert_true(text.contains("bootmenu_0=OpenLepus=run bootcmd\u0000"))
   assert_true(text.contains("bootmenu_delay=0\u0000"))
+  assert_false(text.contains("bootmenu_1="))
+  let menu = @utf8.decode(r3_environment(commands, 1, fallback="test")[5:])
+  assert_true(menu.contains("bootdelay=3\u0000"))
+  assert_true(menu.contains("bootmenu_delay=3\u0000"))
+  assert_true(menu.contains("bootmenu_default=0\u0000"))
+  assert_true(menu.contains("sd_rescue=test\u0000"))
+  assert_true(menu.contains("bootmenu_1=Web Rescue (read only)="))
 }
 
 ///|
