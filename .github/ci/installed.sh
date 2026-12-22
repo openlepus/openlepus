@@ -8,19 +8,19 @@ case "$1" in
     moon run tools/firmware.mbtx -- http "$OPENLEPUS_EFI"
     moon run tools/firmware.mbtx -- dns "$OPENLEPUS_EFI"
     moon run tools/image.mbtx -- factory --efi
-    node --test tests/e2e/forwarding.test.mjs
-    node --test tests/e2e/setup.test.mjs
+    moon run tools/e2e.mbtx -- forwarding
+    moon run tools/e2e.mbtx -- setup
     moon run tools/image.mbtx -- update test-2 --efi ;;
   --direct)
     # The same direct image also supplies the media and install checks.
     moon run tools/run.mbtx -- probe direct
     export OPENLEPUS_DIRECT_EFI="$OPENLEPUS_BUILD_DIR/direct.efi"
-    node --test tests/e2e/forwarding.test.mjs
-    OPENLEPUS_ROUTER_CPUS=2 node --test tests/e2e/forwarding.test.mjs
-    node --test tests/e2e/rescue.test.mjs ;;
+    moon run tools/e2e.mbtx -- forwarding
+    OPENLEPUS_ROUTER_CPUS=2 moon run tools/e2e.mbtx -- forwarding
+    moon run tools/e2e.mbtx -- rescue ;;
   *) exit 1 ;;
 esac
-OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 node --test --test-concurrency=2 tests/e2e/{firmware,fallback}.test.mjs
+OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 moon run tools/e2e.mbtx -- installed
 
 for profile in maintenance development; do
   echo "::group::Installed $profile ($1)"
@@ -29,6 +29,6 @@ for profile in maintenance development; do
   moon run tools/image.mbtx -- factory "$1" "$shell"
   moon run tools/image.mbtx -- update test-2 "$1" "--$profile-installation"
   moon run tools/image.mbtx -- update test-3 "$1" "--$profile-installation" "$shell"
-  env "OPENLEPUS_INSTALLED_${profile^^}=1" node --test tests/e2e/installed-maintenance.test.mjs
+  env "OPENLEPUS_INSTALLED_${profile^^}=1" moon run tools/e2e.mbtx -- installed-maintenance
   echo "::endgroup::"
 done

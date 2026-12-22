@@ -1,0 +1,116 @@
+----
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+  "openlepus/moonsh@0.4.0" @sh,
+}
+----
+
+///|
+let usage =
+  #|Usage: moon run tools/e2e.mbtx -- [--preview] [--timeout-ms N] SUITE [NODE_TEST_OPTIONS...]
+  #|Use an E2E file stem or a named CI group. Build and select the target profile first.
+
+///|
+fn cases(suite : String) -> (String, Array[String], Array[String]) raise {
+  let serial = ["--test-concurrency=1"]
+  let (files, flags) = match suite {
+    "host-tools" =>
+      (
+        [
+          "tools", "image-tools", "image-busybox-audit", "forwarding-trace", "forwarding-summary",
+          "https-trace", "tcp-summary", "trace-steps",
+        ],
+        [],
+      )
+    "bench" => return ("service-bench", ["profiles", "client-stream"], [])
+    "providers" => return ("service-layouts", ["providers"], [])
+    "entry" => (["production-entry", "maintenance-entry"], [])
+    "dashboard-feed" => (["subscription", "dashboard"], [])
+    "browser" => (["interface", "activity-ui", "reservation-ui"], serial)
+    "board" => (["bpi-r3", "bpi-r3-lan"], serial)
+    "leases" =>
+      (
+        ["lease-recovery", "reservation-lease", "lease-events", "activity"],
+        serial,
+      )
+    "installed" => (["firmware", "fallback"], ["--test-concurrency=2"])
+    "dedicated-rescue" => (["rescue"], serial)
+    "media-probe" => (["media-probe"], serial)
+    "storage" => (["routing"], ["--test-name-pattern=settings storage faults"])
+    "reservations" =>
+      (["reservation-ui"], ["--test-name-pattern=wired guest reservations"])
+    "native-routing" =>
+      (
+        ["routing"],
+        [
+          "--test-name-pattern=WAN DHCP|service readiness|wired device (answers DHCP|leases to)|interrupted network",
+        ],
+      )
+    "lab-reference" =>
+      (
+        ["firmware"],
+        [
+          "--test-name-pattern=lab reference remains isolated|isolated IPv4 routing|factory reset",
+        ],
+      )
+    name => {
+      guard !name.is_empty() &&
+        name.iter().all(c => c is ('a'..<='z' | '0'..<='9' | '-')) else {
+        fail(usage)
+      }
+      ([name], [])
+    }
+  }
+  ("e2e", files, flags)
+}
+
+///|
+fn arguments(
+  suite : String,
+  options : ArrayView[String],
+) -> Array[String] raise {
+  let (dir, files, flags) = cases(suite)
+  let args = ["--test", ..flags, ..options]
+  for file in files {
+    args.push("tests/\{dir}/\{file}.test.mjs")
+  }
+  args
+}
+
+///|
+async fn main {
+  let (preview, args) = match @env.args()[1:] {
+    ["--help"] => return println(usage)
+    ["--preview", .. rest] => (true, rest)
+    args => (false, args)
+  }
+  let (timeout, args) = match args {
+    ["--timeout-ms", value, .. rest] => {
+      let ms = @string.parse_int(value, radix=10)
+      guard ms > 0 else { fail(usage) }
+      (Some(ms), rest)
+    }
+    args => (None, args)
+  }
+  guard args is [suite, .. options] else { fail(usage) }
+  let argv = arguments(suite, options)
+  if preview {
+    return println(Json::array(argv.map(s => Json::string(s))).stringify())
+  }
+  let plan = @sh.task(suite, () => {
+    @process.Cmd("node", argv, accepted_exit_code=c => c == 0).run() |> ignore
+  })
+  async fn execute() -> Unit {
+    plan.run() catch {
+      @sh.ActionFailed(_, cause) => raise cause
+      e => raise e
+    }
+  }
+  match timeout {
+    Some(ms) => @async.with_timeout(ms, execute)
+    None => execute()
+  }
+}

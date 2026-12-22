@@ -4,9 +4,9 @@ export PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
 if [[ "$MODE" == quick ]]; then export OPENLEPUS_TEST_MODE=quick; fi
 case "$SUITE" in
   smoke)
-    OPENLEPUS_SERVICES=native node --test tests/e2e/lan-reboot.test.mjs
+    OPENLEPUS_SERVICES=native moon run tools/e2e.mbtx -- lan-reboot
     if [[ "$STORAGE" == true ]]; then
-      OPENLEPUS_HTTPS_CAPTURE=both node --test --test-name-pattern='settings storage faults' tests/e2e/routing.test.mjs
+      OPENLEPUS_HTTPS_CAPTURE=both moon run tools/e2e.mbtx -- storage
     fi
     exit 0 ;;
   native|services|all) export OPENLEPUS_SERVICES=native ;;
@@ -14,19 +14,19 @@ case "$SUITE" in
 esac
 
 if [[ "$SUITE" == services || "$SUITE" == all ]]; then
-  node --test --test-concurrency=1 tests/e2e/{lease-recovery,reservation-lease,lease-events,activity}.test.mjs
-  OPENLEPUS_HTTPS_CAPTURE=both node --test --test-name-pattern='wired guest reservations' tests/e2e/reservation-ui.test.mjs
+  moon run tools/e2e.mbtx -- leases
+  OPENLEPUS_HTTPS_CAPTURE=both moon run tools/e2e.mbtx -- reservations
   moon run tools/build.mbtx -- arm64 observer
   node tests/service-layouts/prepare.mjs --native
-  node --test tests/service-layouts/providers.test.mjs
+  moon run tools/e2e.mbtx -- providers
 fi
 
 if [[ "$SUITE" == native || "$SUITE" == all ]]; then
-  node --test tests/e2e/lan-reboot.test.mjs
-  node --test tests/e2e/lan-scope.test.mjs
-  node --test tests/e2e/dhcp.test.mjs
-  node --test tests/e2e/dhcp-delivery.test.mjs
-  node --test tests/e2e/dns-transport.test.mjs
-  node --test tests/e2e/dns-leases.test.mjs
-  OPENLEPUS_HTTPS_CAPTURE=both node --test --test-name-pattern='WAN DHCP|service readiness|wired device (answers DHCP|leases to)|interrupted network' tests/e2e/routing.test.mjs
+  moon run tools/e2e.mbtx -- lan-reboot
+  moon run tools/e2e.mbtx -- lan-scope
+  moon run tools/e2e.mbtx -- dhcp
+  moon run tools/e2e.mbtx -- dhcp-delivery
+  moon run tools/e2e.mbtx -- dns-transport
+  moon run tools/e2e.mbtx -- dns-leases
+  OPENLEPUS_HTTPS_CAPTURE=both moon run tools/e2e.mbtx -- native-routing
 fi

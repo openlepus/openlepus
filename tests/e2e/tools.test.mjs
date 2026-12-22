@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { buildPath } from "./artifacts.mjs";
@@ -278,4 +278,49 @@ test("downloads publish only verified bytes and recheck cache hits without the n
   assert.equal(rejected.status, 1);
   assert.match(rejected.stderr, /Checksum failed/);
   assert.deepEqual(readdirSync(root), ["cached file"]);
+});
+
+test("E2E plans preserve Node filters, shard boundaries and file order", () => {
+  const preview = (...args) => {
+    const result = tool("e2e", ["--preview", ...args]);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  assert.deepEqual(preview("installed", "--test-shard=1/2"), [
+    "--test", "--test-concurrency=2", "--test-shard=1/2",
+    "tests/e2e/firmware.test.mjs", "tests/e2e/fallback.test.mjs",
+  ]);
+  assert.deepEqual(preview("native-routing"), [
+    "--test", "--test-name-pattern=WAN DHCP|service readiness|wired device (answers DHCP|leases to)|interrupted network",
+    "tests/e2e/routing.test.mjs",
+  ]);
+  assert.deepEqual(preview("rescue-subscription"), ["--test", "tests/e2e/rescue-subscription.test.mjs"]);
+  assert.notEqual(tool("e2e", ["--preview", "../outside"]).status, 0);
+});
+
+test("E2E failure keeps diagnostics and a deadline cancels the test child", t => {
+  const cwd = mkdtempSync(join(tmpdir(), "openlepus e2e-"));
+  t.after(() => rmSync(cwd, {recursive:true, force:true}));
+  mkdirSync(join(cwd, "tests/e2e"), {recursive:true});
+  const fixture = join(cwd, "tests/e2e/fixture.test.mjs");
+  // Node suppresses recursive --test runs inside a test worker.
+  const env = {...process.env};
+  delete env.NODE_TEST_CONTEXT;
+  const run = (...options) => spawnSync("moon", [
+    "run", resolve("tools/e2e.mbtx"), "--", ...options, "fixture",
+  ], {cwd, env, encoding:"utf8", timeout:15000});
+  writeFileSync(fixture, 'throw Error("deliberate fixture failure");');
+  const failure = run();
+  assert.equal(failure.status, 1);
+  assert.match(failure.stdout + failure.stderr, /deliberate fixture failure/);
+  writeFileSync(fixture, `
+    import {writeFileSync} from "node:fs";
+    writeFileSync("child", String(process.pid));
+    setTimeout(() => {}, 10000);
+  `);
+  const timeout = run("--timeout-ms", "1500");
+  assert.equal(timeout.status, 1);
+  assert.match(timeout.stderr, /TimeoutError/);
+  const pid = Number(readFileSync(join(cwd, "child"), "utf8"));
+  assert.throws(() => process.kill(pid, 0), {code:"ESRCH"});
 });

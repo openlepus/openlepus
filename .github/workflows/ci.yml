@@ -73,9 +73,9 @@ jobs:
             node --check "$test"
           done
           clang --target=aarch64-linux-musl -Wall -Wextra -Werror -fsyntax-only tests/e2e/diagnostic-entry-guest.c
-          node --test tests/e2e/{tools,image-tools,image-busybox-audit,forwarding-trace,forwarding-summary,https-trace,tcp-summary,trace-steps}.test.mjs
-          node --test tests/service-bench/{profiles,client-stream}.test.mjs
-          node --test tests/e2e/guest-plan.test.mjs
+          moon run tools/e2e.mbtx -- host-tools
+          moon run tools/e2e.mbtx -- bench
+          moon run tools/e2e.mbtx -- guest-plan
       - name: Check formatting and package interfaces
         run: |
           moon fmt --check
@@ -94,7 +94,7 @@ jobs:
           moon run tools/command-registry.mbtx --target native --deny-warn -- check-shell-development services/shell/commands_development apps services
           moon check --target llvm,wasm-gc --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
           bash platform/freebsd/stage.sh
-          node --test tests/e2e/model-imports.test.mjs
+          moon run tools/e2e.mbtx -- model-imports
           git diff --exit-code -- '*.mbti'
           test -z "$(git ls-files --others --exclude-standard -- '*.mbti')"
       - name: Prove shared model contracts with Z3
@@ -115,18 +115,18 @@ jobs:
           moon build apps/manager apps/manager/fixture apps/init/{lab,device} apps/network/{lab,device,dhcpd,dnsd,dnsfixture} apps/manager/guest apps/dashboard --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
           moon build apps/init/roles apps/network/{providers,providers_production,providers_serial,providers_development} --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
           moon build apps/dashboard/diagnostics --target wasm-gc --release --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
-          node --test tests/e2e/{production-entry,maintenance-entry}.test.mjs
+          moon run tools/e2e.mbtx -- entry
           moon run apps/manager/build_pages --target-dir "$OPENLEPUS_BUILD_DIR"
       - name: Verify DNS forwarding between isolated loopback peers
         run: |
           export OPENLEPUS_DNS_FIXTURE="$OPENLEPUS_BUILD_DIR/llvm/debug/build/openlepus/network/dnsfixture/dnsfixture.exe"
-          node --test tests/e2e/dns-forwarder.test.mjs
+          moon run tools/e2e.mbtx -- dns-forwarder
       - name: Check dashboard recovery, subscriptions and responsive interactions
         run: |
           npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
-          node --test tests/e2e/{subscription,dashboard}.test.mjs
-          node --test tests/e2e/rescue-subscription.test.mjs
-          node --test --test-concurrency=1 tests/e2e/{interface,activity-ui,reservation-ui}.test.mjs
+          moon run tools/e2e.mbtx -- dashboard-feed
+          moon run tools/e2e.mbtx -- rescue-subscription
+          moon run tools/e2e.mbtx -- browser
       - name: Publish line coverage to Coveralls
         id: coveralls
         if: >-
