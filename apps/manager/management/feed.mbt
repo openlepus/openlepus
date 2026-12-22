@@ -1,7 +1,7 @@
 ///|
 /// Only a complete read-only selection can open a feed. Report an explicit
 /// rejection so other HTTP errors cannot disable history in the client.
-fn invalid_selection() -> ResultBody {
+pub fn invalid_selection() -> ResultBody {
   let body = b"Invalid dashboard selection"
   {
     head: @protocol.Answer::new(
@@ -15,7 +15,7 @@ fn invalid_selection() -> ResultBody {
 }
 
 ///|
-async fn selection(body : &@io.BinaryReader) -> @model.Selection? {
+pub async fn selection(body : &@io.BinaryReader) -> @model.Selection? {
   guard read_body(body, limit=@protocol.MAX_SELECTION) is Some(data) else {
     return None
   }
@@ -41,7 +41,7 @@ fn subscribe(
 ///|
 /// Give an HTTP/1.1 connection back after a bounded initial view. History
 /// can arrive before the first snapshot and has its own availability.
-async fn batch(
+pub async fn batch(
   hub : @feed.Hub,
   choice : @model.Selection,
   lang : @ui.Locale,

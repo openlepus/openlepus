@@ -26,6 +26,10 @@ the expected role and its live record lock. This checks identity at
 connection time and does not pin a process across PID reuse. The web socket
 carries the shared management protocol. On the controller socket, S reads
 a trial snapshot and C carries one framed change and its reply.
+Both routers import the [management package](../../apps/manager/management/)
+for request framing, bounded bodies, assets, origin checks on event requests
+and subscription cancellation. Platform adapters own changes and diagnostics.
+Preboot HTTP runs independently of the Unix socket channel.
 
 The guest has three fixed /24 plans with gateways 10.42.0.1, 10.43.0.1
 and 10.44.0.1 on vtnet0. The [BPF adapter](workers.c) uses the lab LAN MAC

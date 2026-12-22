@@ -85,7 +85,7 @@ async fn reading() -> @metrics.NetworkReading? {
 async fn submit(
   call : @protocol.Call,
   lang : @ui.Locale,
-  body : Body,
+  body : &@io.BinaryReader,
 ) -> ResultBody {
   guard call.origin == "https://" + call.host &&
     call.mime == "application/json" &&

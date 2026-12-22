@@ -1,5 +1,5 @@
 ///|
-priv struct Assets {
+pub(all) struct Assets {
   html : Bytes
   html_en : Bytes
   transfer : Bytes
@@ -12,7 +12,7 @@ priv struct Assets {
 }
 
 ///|
-async fn load_assets(
+pub async fn load_assets(
   root~ : String,
   wasm~ : String,
   html~ : Bytes,
@@ -33,7 +33,7 @@ async fn load_assets(
 }
 
 ///|
-async fn guest_assets(profile : @pages.Profile) -> Assets {
+pub async fn guest_assets(profile : @pages.Profile) -> Assets {
   load_assets(
     root="/www",
     wasm="/www/web.wasm",
@@ -44,18 +44,18 @@ async fn guest_assets(profile : @pages.Profile) -> Assets {
 }
 
 ///|
-priv struct ResultBody {
+pub(all) struct ResultBody {
   head : @protocol.Answer
   body : Bytes
 }
 
 ///|
-fn asset(mime : String, body : Bytes, lang~ : String = "") -> ResultBody {
+pub fn asset(mime : String, body : Bytes, lang~ : String = "") -> ResultBody {
   { head: @protocol.Answer::new(200, body.length(), mime~, lang~), body, }
 }
 
 ///|
-async fn page(
+pub async fn page(
   assets : Assets,
   sample : async () -> @model.SystemStatus,
   path : String,

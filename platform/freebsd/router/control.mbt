@@ -94,11 +94,7 @@ async fn controller() -> Unit {
               fail("invalid request")
             }
             let lang : @ui.Locale = if call.english { En } else { ZhCN }
-            let reply = submit(call, lang, {
-              stream: s,
-              left: call.length,
-              controller: @io.BinaryReaderController(),
-            })
+            let reply = submit(call, lang, @management.request_body(s, call))
             s.write(reply.head.encode() + reply.body)
             checkpoint(1)
           }
