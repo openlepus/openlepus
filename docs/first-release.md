@@ -10,7 +10,7 @@ assumptions.
 
 | Profile | Owner and intended use | Limits and refusal to check | Evidence required |
 | --- | --- | --- | --- |
-| BPI-R3 TF Linux, production | PID 1 supervises roles. Network Controller owns the wired LAN, WAN and rollback. Manager serves local operations through httpd. | Shell omitted, UART log only. Keep management off WAN. Refuse firmware upload and confirmation. Restart and reset still need the [direct TF contract](tf-system-operations.md). | Independent wired peer, Chrome and serial evidence on the same physical candidate after emulation |
+| BPI-R3 TF Linux, production | PID 1 supervises roles. Network Controller owns the wired LAN, WAN and rollback. Manager serves local operations through httpd. | Shell omitted, UART log only. Keep management off WAN. Refuse firmware upload and confirmation. The local-address profile enables [restart and reset](tf-system-operations.md). | Independent wired peer, Chrome and serial evidence on the same physical candidate after emulation |
 | Optional native maintenance | The same network owners plus the [local toolbox](../services/shell/README.md) | Direct UART access requires physical control. Verify timeout, exit and re-entry. Keep privileged legacy serial rescue out of production. | Separate archive and session checks with Manager unavailable |
 | Installed Linux on virtual media | Direct and legacy EFI guests exercise native roles, storage and recovery | Installed slot operations include update paths. Keep these test images out of the first public TF package. A virtual disk or slot cannot authorize TF writes. | Isolated ARM64 guests and disposable disks |
 | UEFI Web Rescue | [Rescue server](../apps/rescue/server/) and EFI adapters provide diagnostics before Linux. Optional volatile DHCP and local DNS. | Installation requires a provisioned writer and verified media. Reject unknown layouts, mismatched receipts and unauthorized writes. Treat the BPI-R3 fallback as read-only until independently qualified. | Separate EFI guest checks, then physical recovery with Linux unavailable |
@@ -29,7 +29,7 @@ remaining limits on the final candidate. Missing evidence stays open.
 | --- | --- | --- |
 | F01 | Cold boot unattended from a supported TF card. Verify geometry, stable port identities and untouched onboard media. | [SD1](https://github.com/openlepus/openlepus/issues/328) and [H1](https://github.com/openlepus/openlepus/issues/13) need repeated physical cold starts. |
 | F02 | Open HTTPS on LAN port 443 without WAN, synchronized time or prior setup. Verify the device fingerprint and deny WAN access. | [WEB1](https://github.com/openlepus/openlepus/issues/393), then repeat on the generic candidate |
-| F03 | Two fresh initializations produce distinct persistent identities. Interrupt initialization and reject corrupt established state. Preserve identity on restart and reset. | REL1 follows H1. The current builder provisions the key before boot. |
+| F03 | Two fresh initializations produce distinct persistent identities. Interrupt initialization and reject corrupt established state. Preserve identity on restart and reset. | [REL1](https://github.com/openlepus/openlepus/issues/442) needs physical checks on fresh media. Keep the provisioned variant private. |
 | F04 | No login, Basic challenge or account setup. Restrict use to an isolated trusted LAN. Anyone reaching the port can administer the device. | WEB1 retains TLS and origin checks. Login and sessions are deferred. |
 | F05 | Complete setup through the normal LAN edit. Reconnect at the new address. | Controller and Web client |
 | F06 | Validate subnet, pool and reservation conflicts before changing service. | LAN owner and independent lease client |
@@ -44,7 +44,7 @@ remaining limits on the final candidate. Missing evidence stays open.
 | F15 | Map shipped diagnostic commands to bounded Web operations and explicit unsupported results. | [Toolbox](https://github.com/openlepus/openlepus/issues/17) and Web parity |
 | F16 | Check opt-in direct UART sessions separately. Default images stay log-only. | Native maintenance profile |
 | F17 | Reject stale, duplicate and conflicting scoped restarts. Preserve unrelated roles and leases. | [Actual supervisors](https://github.com/openlepus/openlepus/issues/225), including lost replies |
-| F18 | Restart retains confirmed settings and eligible leases. Factory reset clears documented state and returns to offline setup. | [REL-TF](https://github.com/openlepus/openlepus/issues/329) is open for both operations. |
+| F18 | Restart retains confirmed settings and eligible leases. Factory reset clears documented state and returns to offline setup. | [REL-TF](https://github.com/openlepus/openlepus/issues/329) needs physical persistence and recovery checks on the local-address profile. |
 | F19 | Defer online updates, A/B redesign, firmware rollback, migration, compatibility and upgrade proofs. | Preserve existing regression tests. Verify refusal on every shipping profile. |
 | F20 | Diagnose independently before writes. Interrupt first installation on designated disposable media and retry with the matching input. | [H2](https://github.com/openlepus/openlepus/issues/14) needs a proven safe physical procedure. Existing-slot repair is deferred. |
 | F21 | Verify manual Rescue entry, failed Linux fallback and return to known-good boot. | H2. Emulated standalone U-Boot supplies read-only evidence only. |
@@ -62,15 +62,19 @@ Stop for lost access or state, unsafe writes, leaked credentials, false success,
 failed network rollback or unrecoverable boot (P0). Keep required journeys open
 until demonstrated (P1). In particular:
 
-- The [private builder](../tools/image.mbtx) still creates a wired identity.
-  The [identity check](../tests/e2e/setup-card.mjs) expects its key in the
-  private archive. Never distribute that archive as a generic image.
-- On direct TF the [manager](../apps/manager/internal/dashboard/channel.mbt)
-  rejects system operations without an installed slot. The [executor](../services/firmware/update.mbt)
-  checks again. The [wired test](../tests/e2e/router-lab.mjs) expects HTTP 405
-  for an update POST on this path. When enabling restart and reset, keep
-  upload and confirmation unavailable even with a valid origin. Check both
-  the controls and direct requests, with unchanged media on refusal.
+- The [provisioned build](bpi-r3-hardware.md#provision-the-hardware-identity)
+  includes a private key. Keep the card and setup information private.
+  The experimental [local-address profile](bpi-r3-hardware.md#first-boot-with-local-addresses)
+  requires a board without verified factory addresses. Its
+  [template test](../tests/e2e/bpi-r3-identity.test.mjs) checks the production
+  programs, pages, runtime key links, raw ramdisk and fresh state volume.
+  Inspect the entire delivery package separately. Confirm identity on two
+  physical media and verify how an operator obtains the certificate fingerprint.
+- The [direct TF test](../tests/e2e/bpi-r3-operations.test.mjs) exercises
+  restart and reset in both dashboard languages. Verify both on hardware.
+  Check upload and confirmation refusal even with a valid origin and verify
+  protected media stay unchanged. The separate provisioned image still lacks
+  the direct TF operations marker.
 - Read-only recovery alone cannot prove installation retry. Review the
   allowed TF ranges and independent fallback before any write. Preserve the
   working card. Missing spare media or an unverified recovery route blocks
