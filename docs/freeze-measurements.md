@@ -5,6 +5,8 @@ before moving an owner or replacing a test. Scope follows the
 [first wired release review](first-release.md). This is one observation per
 listed workload. Timing samples are neither percentiles nor release budgets.
 
+See [storage and RAM on constrained targets](constrained-targets.md) for media limits and mapped writes.
+
 ## Build and installed files
 
 Use the [pinned development environment](development.md#toolchain) on Linux
