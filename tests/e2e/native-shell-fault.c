@@ -19,6 +19,32 @@ static void delay(int sec) {
   long ts[2] = {sec, 0};
   sc(101, (long)ts, 0, 0, 0, 0, 0);
 }
+// The native shell reads its context only after receiving Enter. Arm the
+// watch before the host can wake it. A slow boot must never spend a timer
+// intended for an interactive test. These are Linux arm64 syscall numbers.
+static int entered(void) {
+  int fd = sc(26, 04000, 0, 0, 0, 0, 0); // inotify_init1(O_NONBLOCK)
+  if (fd < 0)
+    return 0;
+  int wd = sc(27, fd, (long)"/run/lepus-console-context", 0x10, 0, 0, 0);
+  if (wd >= 0) {
+    const char msg[] = "FAULT-INJECT ARMED\n";
+    sc(64, 2, (long)msg, sizeof(msg) - 1, 0, 0, 0);
+    for (int i = 0; i < 90; i++) {
+      int event[4];
+      long n = sc(63, fd, (long)event, sizeof(event), 0, 0, 0);
+      if (n == sizeof(event) && event[0] == wd && (event[1] & 0x10)) {
+        sc(57, fd, 0, 0, 0, 0, 0);
+        return 1; // IN_CLOSE_NOWRITE
+      }
+      if (n != -11) // EAGAIN
+        break;
+      delay(1);
+    }
+  }
+  sc(57, fd, 0, 0, 0, 0, 0);
+  return 0;
+}
 static void fault(void) {
   char entries[4096], path[64], buf[256];
   for (int round = 0; round < 120; round++) {
@@ -59,8 +85,10 @@ static void fault(void) {
 #else
           if (eq(buf, "-lsh") || eq(buf, "/bin/lsh") || eq(buf, "lsh")) {
 #endif
-            // Give the test time to enter a demo shell session.
-            delay(20);
+            if (!entered())
+              return;
+            // Allow the shell to finish drawing its first prompt.
+            delay(1);
 #ifdef TARGET_MANAGER
             if (sc(129, pid, 19, 0, 0, 0, 0) == 0) {
               const char msg[] = "FAULT-INJECT MANAGER PAUSED\n";
