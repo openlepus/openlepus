@@ -744,7 +744,8 @@ async function settings(t, page, router, client, en) {
   const lost = page.locator("#status[data-state=stale]").waitFor();
   router.send("restart");
   await lost;
-  await router.expect(/init: started pid=/);
+  // PID 1 reports the launch before the replacement binds its management socket.
+  await router.expect([/init: started pid=/, /^OpenLepus OS  manager ready$/]);
   const again = await networkOnReload(en);
   assert.equal(again.controller, "Stale");
   assert.equal(again.deadline, trial.deadline);

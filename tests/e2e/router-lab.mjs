@@ -445,7 +445,7 @@ async function initialHealth(page, services) {
 }
 
 export async function admin(t, port, {
-  firstOnly = false,
+  firstOnly = false, recoverySlot = false,
   services = allServices, router, identity = adminIdentity, observePage, card, locale = "zh-CN", viewport, trace = router?.trace,
 } = {}) {
   const ca = await readFile(buildPath(identity, "server.crt"));
@@ -527,8 +527,10 @@ export async function admin(t, port, {
     if (card) assert.equal(await check("/api/v1/processes", "GET"), 200);
     if (card) assert.equal(await check("/api/v1/diagnostics/probe", "POST"), 403);
     if (card) assert.equal(await check("/api/v1/filesystems", "GET"), 200);
-    assert.equal(await check("/api/v1/wireless", "POST"), 403);
-    assert.equal(await check("/api/v1/config", "POST"), 403);
+    // Slot R blocks all settings writes before the manager checks Origin.
+    const refusal = recoverySlot ? 409 : 403;
+    assert.equal(await check("/api/v1/wireless", "POST"), refusal);
+    assert.equal(await check("/api/v1/config", "POST"), refusal);
   }
   return page;
 }

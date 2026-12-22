@@ -583,7 +583,7 @@ if (!browserInstall && process.env.OPENLEPUS_RECOVERY) for (const action of reco
           const port = await loopbackPort();
           const client = boot(t,dir,"client",[["lan","02:02"]],port);
           await client.expect(/relay ready/);
-          const page = await admin(t,port,{services:wiredServices, router});
+          const page = await admin(t,port,{services:wiredServices, router, recoverySlot:true});
           await page.locator("#update-toggle").click();
           await page.locator("#show-restart:enabled").click();
           await page.locator("#do-restart").click();
