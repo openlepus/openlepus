@@ -789,7 +789,7 @@ fn device_pipeline(
     task("List device files", () => {
       listing(
         list,
-        build + "/pages/board.list",
+        build + "/pages/device.list",
         manifests,
         extra="file /sbin/init ${OPENLEPUS_BUILD_DIR}/aarch64/\{init} 0755 0 0 /init\n",
         serial_rescue~,
