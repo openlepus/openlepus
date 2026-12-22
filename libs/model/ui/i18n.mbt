@@ -366,6 +366,8 @@ pub(all) enum Message {
   LostUpdate
   Lost
   SwitchLanguage
+  LanguageWarning
+  ReloadPage
   Language
   WifiUnavailable
   TrialExpired
@@ -1486,6 +1488,15 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
       )
     SwitchLanguage =>
       ("switch_language", ("切换到英文", "Switch to Simplified Chinese"))
+    LanguageWarning =>
+      (
+        "language_warning",
+        (
+          "切换语言会重新加载页面，清除未保存的输入和本页的图表历史。设备上的试用倒计时会继续。",
+          "Switching languages reloads this page and clears unsaved edits and chart history. Any active trial countdown continues on the device.",
+        ),
+      )
+    ReloadPage => ("reload_page", ("重新加载", "Reload"))
     Language => ("language", ("EN", "中文"))
     Problem(WanRange) =>
       (
