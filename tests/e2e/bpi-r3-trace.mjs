@@ -2,7 +2,7 @@
 // power, media identity or client reachability from a serial log alone.
 import { fileURLToPath } from "node:url";
 
-const limit = 512 * 1024;
+export const traceLimit = 512 * 1024;
 const environment = ["TF environment", /^Reading from (?:redundant )?MMC\(0\)\.\.\. OK$/];
 const hash = ["FIT hash", /^Verifying Hash Integrity \.\.\. sha256\+ OK$/];
 const payload = block => ["TF block " + block, new RegExp(
@@ -25,20 +25,25 @@ const start = [
   ["U-Boot", /^U-Boot 20\d\d\./],
   environment, environment,
 ];
-const ready = [
+export const wiredIdentity = /^Wired device ([a-f0-9]{32}) certificate SHA256 ([a-f0-9]{64})$/m;
+const identity = ["wired identity", wiredIdentity];
+const linux = [
   ["Linux", /^Starting kernel \.\.\.$/],
   ["PID 1", /^init: ready pid=1$/],
+];
+const ready = [
   ["TF state", /^BPI-R3 microSD state and switch ports ready$/],
   ["HTTPS", /^https ready$/],
   ["routing", /^routing ready wan=wan lan=lan0$/],
 ];
-const markers = [...start, ...loads.raw, ...loads.fit, ...ready];
-const failure = /System halt!|PANIC at PC|^ERROR:|TFTP from server|using default environment|MT7986>|U-Boot>|^=>|Bad Data Hash|sha256 error!|mmc fail to send stop cmd/i;
+const markers = [...start, ...loads.raw, ...loads.fit, ...linux, ...ready];
+const failure = /System halt!|PANIC at PC|Kernel panic|init: fatal|Out of memory: Killed process|^ERROR:|TFTP from server|using default environment|MT7986>|U-Boot>|^=>|Bad Data Hash|sha256 error!|mmc fail to send stop cmd/i;
 
-export function checkColdTrace(profile, data) {
+export function checkColdTrace(profile, data, {local = false} = {}) {
   if (!Object.hasOwn(loads, profile)) throw new Error("expected raw or fit");
-  if (data.length > limit) throw new Error("capture too large");
-  const steps = [...start, ...loads[profile], ...ready];
+  if (data.length > traceLimit) throw new Error("capture too large");
+  const steps = [...start, ...loads[profile], ...linux, ...(local ? [identity] : []), ...ready];
+  let device;
   let index = 0;
   let reading = false;
   for (const line of data.toString("latin1").split(/[\r\n]+/)) {
@@ -54,6 +59,12 @@ export function checkColdTrace(profile, data) {
       if (reading !== environment[1].test(text)) throw new Error("incomplete TF environment read");
     }
     if (/^ERROR:\s+MSDC:/.test(text)) throw new Error("BL2 MMC command failed");
+    if (local && text.startsWith("Wired device")) {
+      device = text.match(wiredIdentity);
+      if (steps[index] !== identity || !device) {
+        throw new Error("unexpected wired identity");
+      }
+    }
     if (steps[index]?.[1].test(text)) {
       reading = false;
       index++;
@@ -63,6 +74,7 @@ export function checkColdTrace(profile, data) {
     }
   }
   if (index !== steps.length) throw new Error("missing " + steps[index][0]);
+  return device;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -71,7 +83,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     let size = 0;
     for await (const chunk of process.stdin) {
       size += chunk.length;
-      if (size > limit) throw new Error("capture too large");
+      if (size > traceLimit) throw new Error("capture too large");
       chunks.push(chunk);
     }
     checkColdTrace(process.argv[2], Buffer.concat(chunks));

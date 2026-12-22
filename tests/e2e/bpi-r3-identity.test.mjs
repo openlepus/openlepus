@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
 import { statSync } from "node:fs";
-import { execFileSync } from "node:child_process";
-import { once } from "node:events";
+import { execFileSync, spawnSync } from "node:child_process";
 import { lstat, mkdtemp, open, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { get } from "node:https";
 import test from "node:test";
-import { connect, checkServerIdentity } from "node:tls";
+import { checkServerIdentity } from "node:tls";
 import { gunzipSync } from "node:zlib";
 import { buildPath } from "./artifacts.mjs";
-import { bootR3, cardFor } from "./bpi-r3.mjs";
+import { bootR3, cardFor, guestCertificate } from "./bpi-r3.mjs";
 import { checkDevicePrograms } from "./device-archive.mjs";
 import { loopbackPort } from "./loopback.mjs";
 
@@ -17,33 +16,20 @@ async function cold(t, dir) {
   const router = await bootR3(t, dir, {port});
   try {
     const [, id, pin] = router.identity;
-    // Obtain the public certificate without sending an HTTP request.
-    // Only the fingerprint from the independent console can authorize it.
-    const socket = connect({host:"127.0.0.1", port, rejectUnauthorized:false,
-      signal:AbortSignal.timeout(15000)});
-    let cert;
-    try {
-      await once(socket, "secureConnect");
-      cert = socket.getPeerX509Certificate();
-      assert.equal(cert.fingerprint256.replaceAll(":", "").toLowerCase(), pin);
-      assert.equal(cert.subject, "CN=OpenLepus Wired " + id);
-      assert(cert.verify(cert.publicKey));
-    } finally {
-      socket.destroy();
-    }
+    const cert = await guestCertificate(port, router.identity);
     const response = await new Promise((resolve, reject) => {
       const req = get({host:"127.0.0.1", port, agent:false, ca:cert.toString(),
         checkServerIdentity:(_, leaf) => checkServerIdentity("10.42.0.1", leaf),
         signal:AbortSignal.timeout(15000)}, resolve);
       req.on("error", reject);
     });
-    assert.equal(response.socket.getPeerX509Certificate().fingerprint256, cert.fingerprint256);
+    assert(response.socket.getPeerX509Certificate().raw.equals(cert.raw), "HTTPS leaf changed");
     assert.equal(response.statusCode, 200);
     assert.equal(response.headers["www-authenticate"], undefined);
     let body = "";
     for await (const chunk of response) body += chunk;
     assert.match(body, /OpenLepus/);
-    return {id, pin, publicKey:cert.publicKey.export({format:"der", type:"spki"})};
+    return {id, pin, pem:cert.toString(), publicKey:cert.publicKey.export({format:"der", type:"spki"})};
   } finally {
     await router.stop();
   }
@@ -111,6 +97,49 @@ test("unbooted TF template contains production programs and fresh state", async 
   }
 });
 
+// Supply synthetic cold markers around real guest identities. QEMU cannot
+// establish a physical power cycle or a separate peer's cable placement.
+async function checkOfflinePair(dir, first, second, other) {
+  async function record(name, {id, pin, pem}) {
+    const env = "Loading Environment from MMC... Reading from MMC(0)... OK";
+    const lines = [
+      "F0: 102B 0000", "F5: 0000 0000", "NOTICE: BL2: v2.13.0 (mt7986-sdmmc-ddr4)",
+      "NOTICE: WDT: Cold boot", "U-Boot 2025.10", env, env,
+      ...[131072, 262144, 524288].map(block =>
+        "MMC read: dev # 0, block # " + block + ", count 46 ... 46 blocks read: OK"),
+      "Starting kernel ...", "init: ready pid=1", "Wired device " + id + " certificate SHA256 " + pin,
+      "BPI-R3 microSD state and switch ports ready", "https ready", "routing ready wan=wan lan=lan0",
+      "private sample " + name,
+    ];
+    await writeFile(dir + "/" + name, lines.join("\r\n"));
+    await writeFile(dir + "/" + name + ".pem", pem);
+  }
+  await record("first", first);
+  await record("second", second);
+  await record("other", other);
+  const run = (name, cert = name) => {
+    const result = spawnSync(process.execPath, ["tests/e2e/bpi-r3-wired.mjs", "raw",
+      dir + "/first", dir + "/first.pem", dir + "/" + name, dir + "/" + cert + ".pem"],
+      {encoding:"utf8", timeout:10000});
+    assert.equal(result.error, undefined);
+    const text = result.stdout + result.stderr;
+    for (const value of [dir, first.id, other.id, first.pin, other.pin, "private sample", "BEGIN CERTIFICATE"]) {
+      assert(!text.includes(value), "private trace data in output");
+    }
+    return result.status;
+  };
+  assert.equal(run("second"), 0);
+  assert.equal(run("first"), 1);
+  assert.equal(run("other"), 1);
+  assert.equal(run("second", "other"), 1);
+  await record("wrong-id", {...second, id:other.id});
+  assert.equal(run("wrong-id"), 1);
+  await writeFile(dir + "/second.pem", Buffer.alloc(16385));
+  assert.equal(run("second"), 1);
+  await writeFile(dir + "/second.pem", second.pem + first.pem);
+  assert.equal(run("second"), 1);
+}
+
 test("fresh TF cards initialize independently and retain their offline HTTPS identity", {timeout:300000}, async t => {
   assert.equal(process.env.OPENLEPUS_BPI_R3_TARGET, "tf-local");
   const a = await mkdtemp("/tmp/openlepus-id-");
@@ -118,11 +147,12 @@ test("fresh TF cards initialize independently and retain their offline HTTPS ide
   const b = await mkdtemp("/tmp/openlepus-id-");
   t.after(() => rm(b, {recursive:true, force:true}));
   const first = await cold(t, a);
-  assert.deepEqual(await cold(t, a), first);
+  const second = await cold(t, a);
+  assert(first.pem === second.pem, "identity changed after restart");
   const other = await cold(t, b);
-  assert.notEqual(first.id, other.id);
-  assert.notEqual(first.pin, other.pin);
+  assert(first.id !== other.id && first.pin !== other.pin, "shared fresh identity");
   assert(!first.publicKey.equals(other.publicKey));
+  await checkOfflinePair(a, first, second, other);
 });
 
 // Inject durable directory states on an offline private copy. This models
@@ -150,12 +180,14 @@ test("TF reset requires committed intent and resumes partial cleanup", {timeout:
     execFileSync("e2fsck", ["-E", "journal_only", "-y", file], {stdio:"pipe"});
   }
   await writeFile(dir + "/sample", "yes");
+  seed("identity.tmp"); // A partial first write must not supersede the fresh marker.
   seed("reset.tmp");
   seed("dhcp-radio.v1.initialized");
   seed("dhcp-radio.v1.keep");
   install();
   const identity = await cold(t, dir);
   recoverJournal();
+  assert(!has("identity.tmp"), "stale identity staging record survived initialization");
   assert(has("dhcp-radio.v1.initialized"), "staged intent erased a lease marker");
   if (has("reset.tmp")) debug("rm /reset.tmp");
   assert(!has("reset.tmp"));
@@ -165,7 +197,7 @@ test("TF reset requires committed intent and resumes partial cleanup", {timeout:
   seed("dhcp-radio.v1.tmp");
   seed("dhcp-radio.v1");
   install();
-  assert.deepEqual(await cold(t, dir), identity);
+  assert((await cold(t, dir)).pem === identity.pem, "identity changed after reset");
   recoverJournal();
   for (const name of ["reset", "dhcp-radio.v1", "dhcp-radio.v1.tmp", "dhcp-radio.v1.initialized"]) {
     assert(!has(name), "reset left " + name);

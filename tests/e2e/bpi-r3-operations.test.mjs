@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import test from "node:test";
-import { connect } from "node:tls";
+import { wiredIdentity } from "./bpi-r3-trace.mjs";
 import { chromium } from "playwright-core";
-import { bootR3, checkUpdateRefusal } from "./bpi-r3.mjs";
+import { bootR3, checkUpdateRefusal, guestCertificate } from "./bpi-r3.mjs";
 import { loopbackPort } from "./loopback.mjs";
 import { observeDashboard } from "./observations.mjs";
 import { networkOnReload } from "./router-lab.mjs";
@@ -27,17 +26,8 @@ for (const locale of ["en-US","zh-CN"]) {
     const port = await loopbackPort();
     const router = await bootR3(t, dir, {port, allowReboot:true});
     const [, id, fingerprint] = router.identity;
-    const socket = connect({host:"127.0.0.1", port, rejectUnauthorized:false,
-      signal:AbortSignal.timeout(15000)});
-    let pin;
-    try {
-      await once(socket, "secureConnect");
-      const cert = socket.getPeerX509Certificate();
-      assert.equal(cert.fingerprint256.replaceAll(":", "").toLowerCase(), fingerprint);
-      pin = createHash("sha256").update(cert.publicKey.export({type:"spki",format:"der"})).digest("base64");
-    } finally {
-      socket.destroy();
-    }
+    const cert = await guestCertificate(port, router.identity);
+    const pin = createHash("sha256").update(cert.publicKey.export({type:"spki",format:"der"})).digest("base64");
     const browser = await chromium.launch({channel:"chrome", args:["--ignore-certificate-errors-spki-list="+pin]});
     t.after(() => browser.close());
     const page = await browser.newPage({locale,viewport:{width:390,height:844}});
@@ -74,12 +64,13 @@ for (const locale of ["en-US","zh-CN"]) {
       if (action==="reset") await page.locator("#reset-text").fill("RESET");
       const count = writes.length;
       await page.locator("#do-"+action).click();
-      const [, nextId, nextPin] = await router.expect(/Wired device ([a-f0-9]{32}) certificate SHA256 ([a-f0-9]{64})/,90000);
-      assert.equal(nextId,id);
-      assert.equal(nextPin,fingerprint);
+      const [, nextId, nextPin] = await router.expect(wiredIdentity,90000);
+      assert(nextId === id && nextPin === fingerprint, "wired identity changed");
       if (action==="reset") await router.expect(/factory reset complete/,90000);
       await router.expect(/routing ready wan=wan lan=lan0/,90000);
       await page.locator("#restart-result[data-state=observed]").waitFor({timeout:60000});
+      const active = await guestCertificate(port, router.identity);
+      assert(active.raw.equals(cert.raw), "wired TLS certificate changed");
       assert.equal(writes.length,count+1);
       const current = await networkOnReload(page);
       assert.notEqual(current.boot_session,net.boot_session);

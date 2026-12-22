@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
+import { connect } from "node:tls";
 import { once, EventEmitter } from "node:events";
 import { writeFileSync } from "node:fs";
 import { lstat, mkdtemp, open, rm, writeFile } from "node:fs/promises";
@@ -7,6 +8,22 @@ import { createConnection } from "node:net";
 import { buildPath } from "./artifacts.mjs";
 import { initialWired } from "./wired-settings.mjs";
 import { upstreamDhcp } from "./dhcp-upstream.mjs";
+import { wiredIdentity } from "./bpi-r3-trace.mjs";
+import { checkWiredCertificate } from "./bpi-r3-wired.mjs";
+
+// Observe the guest leaf before sending any HTTP request or trusting a key in Chrome.
+export async function guestCertificate(port, identity) {
+  const socket = connect({host:"127.0.0.1", port, rejectUnauthorized:false,
+    signal:AbortSignal.timeout(15000)});
+  try {
+    await once(socket, "secureConnect");
+    const cert = socket.getPeerX509Certificate();
+    checkWiredCertificate(identity, cert);
+    return cert;
+  } finally {
+    socket.destroy();
+  }
+}
 
 const target = process.env.OPENLEPUS_BPI_R3_TARGET;
 assert(target === undefined || ["tf-local", "hardware", "rescue", "uboot-rescue"].includes(target));
@@ -248,7 +265,7 @@ export async function bootR3(t, dir, {
     /Brought up 1 node, 4 CPUs/, /init: ready pid=1/]);
   mark("Linux and PID 1");
   const identity = target === "tf-local" ?
-    await expect(/Wired device ([a-f0-9]{32}) certificate SHA256 ([a-f0-9]{64})/) : undefined;
+    await expect(wiredIdentity) : undefined;
   const ready = [/BPI-R3 microSD state and switch ports ready/, /routing ready wan=wan lan=lan0/];
   if (faultReady) ready.push(/FAULT-INJECT ARMED/);
   await expect(ready);
