@@ -192,6 +192,28 @@ client and repetitions. Use power-on to first wired success on hardware and
 report it separately from QEMU. For CPU comparisons sample process CPU deltas
 over equal idle intervals with identical subscriptions and network load.
 
+### Physical RAM boot checks
+
+Two consecutive warm starts on a dedicated BPI-R3 used the serial rescue
+profile with the WAN link down. The first moved from d27d665 to fc39480
+through the earlier maintenance login. The second started 7ab030c from
+fc39480 through the direct maintenance shell. The production UART remains
+log-only.
+
+For each run, take exclusive control and match the running certificate to
+a known setup card before using UART. Abort on an unknown pin or console
+profile. Bound the console and transfer waits. Check the byte count and RAM
+CRC32 for the kernel, ramdisk and device tree against the local candidate
+before booting. Keep the saved boot policy and TF image intact.
+
+Both runs reached routing readiness. Each candidate served the system API
+over wired HTTPS on port 443 with its own pinned certificate. The client
+rejected the previous pin on the second run. The SSE snapshot
+reported a current controller and ready wired storage. The client's dynamic
+IPv4 address matched one lease and its local DNS answer over both UDP and
+TCP. These checks reused the TF state partition. They do not establish a
+fresh DHCP exchange, a cold power-on result or a first boot on blank media.
+
 ## Ownership and rollback
 
 Imports should lead from entry points through services to portable rules.
