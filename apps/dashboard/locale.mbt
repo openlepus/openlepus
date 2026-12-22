@@ -47,5 +47,5 @@ fn change_language() -> Unit {
   if activity.open {
     render_history(false, translate=true)
   }
-  show_network_table(table_offset.val)
+  translate_table()
 }

@@ -24,7 +24,9 @@ fn display(id : @ui.FirmwareElement, format : (@ui.Locale) -> String) -> Unit {
 }
 
 ///|
-let present : Ref[(@ui.FirmwareElement, (@ui.Locale) -> String) -> Unit] = Ref(display)
+let present : Ref[(@ui.FirmwareElement, (@ui.Locale) -> String) -> Unit] = Ref(
+  display,
+)
 
 ///|
 fn text(id : @ui.FirmwareElement, value : String) -> Unit {
@@ -67,7 +69,13 @@ fn show(state : @rescue.Transfer) -> Unit {
 
 ///|
 fn selected(name : String, size : Int32) -> Unit {
-  (present.val)(Filename, lang => if name.is_empty() { lang.text(ChooseFile) } else { name })
+  (present.val)(Filename, lang => {
+    if name.is_empty() {
+      lang.text(ChooseFile)
+    } else {
+      name
+    }
+  })
   text(ImageInfo, "")
   text(UpdateResult, "")
   progress(-1)

@@ -957,6 +957,18 @@ test("kernel network tables use one bounded snapshot and clear stale rows", asyn
     assert.equal(await rows.locator("tbody tr").count(), 32);
     assert.equal(await rows.locator("b").count(), 0);
     assert.equal(await rows.locator("tbody tr").first().locator("td").nth(1).textContent(), "<b>lo</b>");
+    const offset = await rows.evaluate(region => {
+      window.firstRow = region.querySelector("tbody tr");
+      region.scrollTop = 60;
+      return region.scrollTop;
+    });
+    assert(offset > 0);
+    await page.locator("#language").click();
+    assert.equal(await rows.locator("table").getAttribute("aria-label"), en ? "网络接口" : "Interfaces");
+    assert(await rows.evaluate(region => window.firstRow === region.querySelector("tbody tr")));
+    assert.equal(await rows.evaluate(region => region.scrollTop), offset);
+    await page.locator("#language").click();
+    assert.equal(requests, 1);
     await next.click();
     await rows.filter({hasText:"eth32"}).waitFor();
     assert.equal(await rows.locator("tbody tr").count(),1);

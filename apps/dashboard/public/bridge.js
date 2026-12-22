@@ -121,17 +121,10 @@ const browser = {
     bar.hidden = percent < 0;
     if (percent >= 0) bar.value = percent / 100;
   },
-  writeTable(id, label, columns, rows) {
+  writeTable(id, rows) {
     const region = element(id);
     const table = document.createElement("table");
-    table.setAttribute("aria-label", label);
-    const header = table.createTHead().insertRow();
-    for (const name of columns.split("\t")) {
-      const cell = document.createElement("th");
-      cell.scope = "col";
-      cell.textContent = name;
-      header.append(cell);
-    }
+    table.createTHead().insertRow();
     const body = table.createTBody();
     for (const cells of JSON.parse(rows)) {
       const row = body.insertRow();
@@ -139,6 +132,17 @@ const browser = {
     }
     region.replaceChildren(table);
     region.scrollTop = region.scrollLeft = 0;
+  },
+  labelTable(id, label, columns) {
+    const table = element(id).querySelector("table");
+    table.setAttribute("aria-label", label);
+    const header = table.tHead.rows[0];
+    columns.split("\t").forEach((name, index) => {
+      const cell = header.cells[index] ?? document.createElement("th");
+      cell.scope = "col";
+      cell.textContent = name;
+      if (!cell.parentNode) header.append(cell);
+    });
   },
   historyScrolled(id, reset) {
     const list = element(id);
