@@ -2,6 +2,37 @@
 
 Set up the [pinned MoonBit nightly](development.md#moonbit-nightly) on x86-64 Linux before building the guests. The daily lab uses QEMU's ARM64 `virt` machine. The [BPI-R3 tests](#install-the-bpi-r3-emulator) exercise a separate MT7986 machine. Both use software emulation. Host access stays on loopback. There is no TAP interface, host routing change or public upstream.
 
+## Run a CI test group locally
+
+Use [the E2E runner](../tools/e2e.mbtx) from the checkout root. Preview prints
+the exact Node arguments without starting a test. For example, run the host
+selection tests or inspect the two installed firmware files on one shard.
+
+```sh
+moon run tools/e2e.mbtx -- guest-plan
+moon run tools/e2e.mbtx -- --preview installed --test-shard=1/2
+moon run tools/e2e.mbtx -- --timeout-ms 30000 guest-plan
+```
+
+Use a file stem from `tests/e2e` or a group from the table. Node still owns
+test IDs, skips, filtering and reporting. To reproduce a direct invocation,
+pass the preview array as arguments to `node`. The optional deadline covers
+the entire Node invocation. Existing per-test timeouts still apply.
+
+| Workload | Groups |
+| --- | --- |
+| Host and build contracts | `host-tools`, `guest-plan`, `bench`, `model-imports`, `entry` |
+| Chrome and subscriptions | `dashboard-feed`, `rescue-subscription`, `browser` |
+| LAN and storage | `leases`, `reservations`, `native-routing`, `storage`, `providers` |
+| Firmware and board | `installed`, `lab-reference`, `dedicated-rescue`, `media-probe`, `board` |
+
+Keep the same build directory, firmware, QEMU path and profile variables as
+the corresponding [host](../.github/workflows/ci.yml) or
+[guest](../.github/workflows/guest.yml) step. The
+[LAN](../.github/ci/lan.sh) and [installed](../.github/ci/installed.sh)
+scripts select profiles and order the builds. The existing
+[guest and probe plans](../tools/run.mbtx) coordinate their own fixtures.
+
 ## Refactoring tests
 
 Review tests when an owner or boundary changes. Start from the failure a user would notice. Identify the inputs, the independent observation and the layer that can detect the defect.

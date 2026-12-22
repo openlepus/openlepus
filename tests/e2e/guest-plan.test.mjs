@@ -95,7 +95,7 @@ test("a cold build runs the same native LAN checks as the two parallel jobs", ()
   assert.equal(new Set(all).size, all.length);
   assert(all.every(command => command.startsWith("native ")));
   assert(all.includes("native node tests/service-layouts/prepare.mjs --native"));
-  assert(all.includes("native node --test tests/service-layouts/providers.test.mjs"));
+  assert(all.includes("native moon run tools/e2e.mbtx -- providers"));
 });
 
 test("merge groups select suites across all queued changes", () => {

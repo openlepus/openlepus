@@ -270,7 +270,7 @@ jobs:
           npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
           moon run tools/image.mbtx -- device
           moon run tools/image.mbtx -- bpi-r3
-          node --test --test-concurrency=1 tests/e2e/{bpi-r3,bpi-r3-lan}.test.mjs
+          moon run tools/e2e.mbtx -- board
       - name: Verify the hardware card with independent provisioning
         run: |
           umask 077
@@ -281,34 +281,34 @@ jobs:
           done > "$macs"
           moon run tools/image.mbtx -- device --hardware
           moon run tools/image.mbtx -- bpi-r3 --hardware "$macs"
-          OPENLEPUS_BPI_R3_TARGET=hardware node --test --test-concurrency=1 tests/e2e/{bpi-r3,bpi-r3-lan}.test.mjs
-          OPENLEPUS_BPI_R3_TARGET=hardware node --test tests/e2e/bpi-r3-production-uart.test.mjs
+          OPENLEPUS_BPI_R3_TARGET=hardware moon run tools/e2e.mbtx -- board
+          OPENLEPUS_BPI_R3_TARGET=hardware moon run tools/e2e.mbtx -- bpi-r3-production-uart
           moon run tools/image.mbtx -- device --hardware --serial-rescue
           moon run tools/image.mbtx -- bpi-r3 --hardware "$macs" --serial-rescue
-          node --test tests/e2e/bpi-r3-serial.test.mjs
+          moon run tools/e2e.mbtx -- bpi-r3-serial
           moon run tools/image.mbtx -- device --hardware --native-shell
           moon run tools/image.mbtx -- bpi-r3 --hardware "$macs" --native-shell
-          node --test tests/e2e/bpi-r3-native-shell.test.mjs
-          node --test tests/e2e/bpi-r3-native-wan.test.mjs
+          moon run tools/e2e.mbtx -- bpi-r3-native-shell
+          moon run tools/e2e.mbtx -- bpi-r3-native-wan
       - name: Verify hardware watchdog faults on disposable media
         run: |
           moon run tools/image.mbtx -- device --watchdog
           moon run tools/image.mbtx -- bpi-r3 --watchdog
-          node --test tests/e2e/bpi-r3-watchdog.test.mjs
+          moon run tools/e2e.mbtx -- bpi-r3-watchdog
       - name: Exercise same-card BPI-R3 EFI Rescue fallback
         run: |
           moon run tools/firmware.mbtx -- rescue --efi-only
           moon run tools/image.mbtx -- bpi-r3 --rescue
           export OPENLEPUS_BPI_R3_TARGET=rescue
-          node --test tests/e2e/bpi-r3.test.mjs
-          node --test tests/e2e/bpi-r3-rescue.test.mjs
+          moon run tools/e2e.mbtx -- bpi-r3
+          moon run tools/e2e.mbtx -- bpi-r3-rescue
       - name: Exercise same-card BPI-R3 standalone U-Boot Rescue fallback
         run: |
           moon run tools/firmware.mbtx -- rescue --uboot
           moon run tools/image.mbtx -- bpi-r3 --uboot-rescue
           export OPENLEPUS_BPI_R3_TARGET=uboot-rescue
-          node --test tests/e2e/bpi-r3.test.mjs
-          node --test tests/e2e/bpi-r3-rescue.test.mjs
+          moon run tools/e2e.mbtx -- bpi-r3
+          moon run tools/e2e.mbtx -- bpi-r3-rescue
 
   guest:
     needs: plan
@@ -416,22 +416,22 @@ jobs:
         if: matrix.suite == 'smoke' || matrix.suite == 'native' || matrix.suite == 'all'
         run: |
           moon run tools/image.mbtx -- device
-          OPENLEPUS_HTTPS_CAPTURE=both PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" node --test tests/e2e/embedded-lan.test.mjs
+          OPENLEPUS_HTTPS_CAPTURE=both PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" moon run tools/e2e.mbtx -- embedded-lan
       - name: Package isolated network lab
         if: matrix.suite != 'rescue'
         run: moon run tools/image.mbtx -- lab
       - name: Verify scoped restarts with an independent client relay
         if: matrix.suite == 'smoke' || matrix.suite == 'native' || matrix.suite == 'all'
-        run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" node --test tests/e2e/service-restart.test.mjs
+        run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" moon run tools/e2e.mbtx -- service-restart
       - name: Trace the first wired GET across independent cold boots
         if: matrix.suite == 'first-https' || matrix.suite == 'native' || matrix.suite == 'all'
         env:
           OPENLEPUS_HTTPS_BOOTS: ${{ inputs.https_boots || 2 }}
           OPENLEPUS_HTTPS_CAPTURE: both
-        run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" node --test tests/e2e/wired-https.test.mjs
+        run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" moon run tools/e2e.mbtx -- wired-https
       - name: Verify typed netlink mutations in an isolated ARM64 guest
         if: matrix.suite == 'network' || matrix.suite == 'all'
-        run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" node --test tests/e2e/netlink-mutation.test.mjs
+        run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" moon run tools/e2e.mbtx -- netlink-mutation
       - name: Verify ARM64 guests and isolated routing (${{ needs.plan.outputs.mode }})
         if: matrix.suite == 'network' || matrix.suite == 'all'
         env:
@@ -445,7 +445,7 @@ jobs:
           esac
       - name: Verify DHCP client link transport in an isolated ARM64 guest
         if: matrix.suite == 'network' || matrix.suite == 'all'
-        run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" node --test tests/e2e/dhcpclient.test.mjs
+        run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" moon run tools/e2e.mbtx -- dhcpclient
       - name: Verify NTP correction and independent BusyBox client in isolated ARM64 guest
         if: matrix.suite == 'native' || matrix.suite == 'all'
         run: |
@@ -476,17 +476,17 @@ jobs:
           moon run tools/image.mbtx -- factory --direct --lab-reference
           moon run tools/image.mbtx -- update test-2 --direct --lab-reference
           export OPENLEPUS_EFI=/usr/share/AAVMF/AAVMF_CODE.fd OPENLEPUS_DIRECT_EFI="$OPENLEPUS_BUILD_DIR/direct.efi" PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
-          OPENLEPUS_LAB_REFERENCE=1 OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 node --test --test-name-pattern='lab reference remains isolated|isolated IPv4 routing|factory reset' tests/e2e/firmware.test.mjs
+          OPENLEPUS_LAB_REFERENCE=1 OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 moon run tools/e2e.mbtx -- lab-reference
       - name: Check offline EFI installation and repair on disposable media
         if: matrix.suite == 'media' || matrix.suite == 'all'
         run: |
           moon run tools/firmware.mbtx -- rescue --media-test
-          PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" node --test tests/e2e/media.test.mjs
+          PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" moon run tools/e2e.mbtx -- media
       - name: Compare portable media diagnosis on ARM64 Linux
         if: matrix.suite == 'media' || matrix.suite == 'all'
         run: |
           moon run tools/build.mbtx -- arm64 media-probe
-          PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" node --test --test-concurrency=1 tests/e2e/media-probe.test.mjs
+          PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" moon run tools/e2e.mbtx -- media-probe
       # This suite already has a Linux client. The separate standalone
       # diagnostics job can still run without building any Linux images.
       - name: Exercise the portable service in standalone Web Rescue
@@ -498,13 +498,13 @@ jobs:
           moon run tools/image.mbtx -- update test-2 --direct --pad-test
           moon run tools/run.mbtx -- probe recovery
           export OPENLEPUS_EFI=/usr/share/AAVMF/AAVMF_CODE.fd OPENLEPUS_DIRECT_EFI="$OPENLEPUS_BUILD_DIR/recovery.efi" PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
-          OPENLEPUS_RESCUE_DEDICATED=1 node --test --test-concurrency=1 tests/e2e/rescue.test.mjs
-          OPENLEPUS_BROWSER_INSTALL=1 OPENLEPUS_UPDATE=1 node --test tests/e2e/firmware.test.mjs
+          OPENLEPUS_RESCUE_DEDICATED=1 moon run tools/e2e.mbtx -- dedicated-rescue
+          OPENLEPUS_BROWSER_INSTALL=1 OPENLEPUS_UPDATE=1 moon run tools/e2e.mbtx -- firmware
       - name: Verify standalone Rescue diagnostics and streaming in Chrome
         if: matrix.suite == 'rescue'
         run: |
           moon run tools/firmware.mbtx -- rescue
-          PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" node --test tests/e2e/rescue.test.mjs
+          PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" moon run tools/e2e.mbtx -- rescue
       - name: Retain guest serial output on failure
         if: failure() && (matrix.suite == 'network' || matrix.suite == 'all')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
