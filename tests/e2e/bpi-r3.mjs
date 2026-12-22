@@ -27,35 +27,40 @@ export async function guestCertificate(port, identity) {
   }
 }
 
+export async function checkTfWeb(port, identity) {
+  const [, id, pin] = identity;
+  const cert = await guestCertificate(port, identity);
+  const response = await new Promise((resolve, reject) => {
+    const req = get({host:"127.0.0.1", port, agent:false, ca:cert.toString(),
+      checkServerIdentity:(_, leaf) => checkServerIdentity("10.42.0.1", leaf),
+      signal:AbortSignal.timeout(15000)}, resolve);
+    req.on("error", reject);
+  });
+  assert(response.socket.getPeerX509Certificate().raw.equals(cert.raw), "HTTPS leaf changed");
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.headers["www-authenticate"], undefined);
+  let body = "";
+  for await (const chunk of response) body += chunk;
+  assert.match(body, /OpenLepus/);
+  return {id, pin, pem:cert.toString(), publicKey:cert.publicKey.export({format:"der", type:"spki"})};
+}
+
 export async function coldTf(t, dir) {
   const port = await loopbackPort();
   const router = await bootR3(t, dir, {port});
   try {
-    const [, id, pin] = router.identity;
-    const cert = await guestCertificate(port, router.identity);
-    const response = await new Promise((resolve, reject) => {
-      const req = get({host:"127.0.0.1", port, agent:false, ca:cert.toString(),
-        checkServerIdentity:(_, leaf) => checkServerIdentity("10.42.0.1", leaf),
-        signal:AbortSignal.timeout(15000)}, resolve);
-      req.on("error", reject);
-    });
-    assert(response.socket.getPeerX509Certificate().raw.equals(cert.raw), "HTTPS leaf changed");
-    assert.equal(response.statusCode, 200);
-    assert.equal(response.headers["www-authenticate"], undefined);
-    let body = "";
-    for await (const chunk of response) body += chunk;
-    assert.match(body, /OpenLepus/);
-    return {id, pin, pem:cert.toString(), publicKey:cert.publicKey.export({format:"der", type:"spki"})};
+    return await checkTfWeb(port, router.identity);
   } finally {
     await router.stop();
   }
 }
 
 const target = process.env.OPENLEPUS_BPI_R3_TARGET;
-assert(target === undefined || ["tf-local", "hardware", "rescue", "tf-local-rescue", "uboot-rescue"].includes(target));
+assert(target === undefined || ["tf-local", "tf-local-native-shell", "hardware", "rescue", "tf-local-rescue", "uboot-rescue"].includes(target));
 export const r3Identity = target === "hardware" ? "device-hardware" : "device";
 
-const source = target === "tf-local" ? "bpi-r3/tf-local-disk/sd.img" :
+const source = target === "tf-local-native-shell" ? "bpi-r3/tf-local-native-shell-disk/sd.img" :
+  target === "tf-local" ? "bpi-r3/tf-local-disk/sd.img" :
   target === "tf-local-rescue" ? "bpi-r3/tf-local-rescue-disk/sd.img" :
   target === "uboot-rescue" ? "bpi-r3/uboot-rescue-disk/sd.img" :
   target === "rescue" ? "bpi-r3/rescue-disk/sd.img" :
@@ -291,7 +296,7 @@ export async function bootR3(t, dir, {
   await expect([/Starting kernel/, /Machine model: Bananapi BPI-R3/, /GICv3: 256 SPIs/,
     /Brought up 1 node, 4 CPUs/, /init: ready pid=1/]);
   mark("Linux and PID 1");
-  const identity = target === "tf-local" || target === "tf-local-rescue" ?
+  const identity = ["tf-local","tf-local-native-shell","tf-local-rescue"].includes(target) ?
     await expect(wiredIdentity) : undefined;
   const ready = [/BPI-R3 microSD state and switch ports ready/, /routing ready wan=wan lan=lan0/];
   if (faultReady) ready.push(/FAULT-INJECT ARMED/);
@@ -311,7 +316,7 @@ export async function bootR3(t, dir, {
   if (wan) mark("LAN1–LAN3 attached");
   if (serialRescue || serialInput) {
     const send = line => vm.stdin.write(line + "\r");
-    return {stop, expect, mark, send, manager, expectExit, rejectOutput, pendingOutput, upstream};
+    return {stop, expect, mark, identity, send, manager, expectExit, rejectOutput, pendingOutput, upstream};
   }
   return {stop, expect, mark, identity};
 }

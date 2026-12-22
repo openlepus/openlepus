@@ -141,6 +141,35 @@ Independent fingerprint delivery without UART, physical qualification
 and reuse from Web Rescue remain open.
 Physical UEFI support is outside this profile.
 
+### Optional native maintenance with local addresses
+
+Use a separate card in a physically restricted lab. Anyone with UART
+access can press Enter after Linux starts and run the maintenance commands
+without a password. The default local TF build keeps UART log-only.
+
+After the regular local build above, select the native console explicitly
+for both the archive and disk. These steps create files and boot disposable
+copies in the emulator.
+
+```sh
+moon run tools/image.mbtx -- device --tf-local --native-shell
+moon run tools/image.mbtx -- bpi-r3 --tf-local --native-shell
+OPENLEPUS_BPI_R3_TARGET=tf-local moon run tools/e2e.mbtx -- bpi-r3-production-uart
+OPENLEPUS_BPI_R3_TARGET=tf-local-native-shell moon run tools/e2e.mbtx -- bpi-r3-tf-maintenance
+```
+
+The archive is `device-tf-local-native-shell/boot.cpio`. Its build label
+uses the stripped `lepus-maintenance` digest. The separate disk at
+`bpi-r3/tf-local-native-shell-disk/sd.img` starts with the same fresh
+identity marker as the regular profile. Keep each initialized card private.
+
+The [maintenance test](../tests/e2e/bpi-r3-tf-maintenance.test.mjs)
+checks the command inventory, first boot, console exit and re-entry,
+then HTTPS identity after reboot. Run `status` or `service status` to
+inspect the device and `exit` to leave the console. This profile omits
+BusyBox and the legacy shell. The independent EFI Rescue experiment
+uses its own disk. Physical maintenance recovery remains unverified.
+
 ## Optional serial rescue console
 
 Build a separate hardware TF card with a UART shell for maintenance when Linux has started and the Web interface is unavailable.

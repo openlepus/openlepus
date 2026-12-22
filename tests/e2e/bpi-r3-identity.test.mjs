@@ -3,46 +3,11 @@ import { statSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { lstat, mkdtemp, open, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import test from "node:test";
-import { checkRawTf, checkFreshExt4 } from "./bpi-r3-disk.mjs";
+import { checkRawTf, checkFreshExt4, checkFreshState, extractState } from "./bpi-r3-disk.mjs";
 import { buildPath } from "./artifacts.mjs";
 import { cardFor, coldTf } from "./bpi-r3.mjs";
 import { checkCommandArchive } from "./command-archive.mjs";
 import { checkDevicePrograms, checkTfContents } from "./device-archive.mjs";
-
-// Extract p8 without mounting the image or logging its contents.
-function extractState(dir, disk) {
-  const info = execFileSync("sgdisk", ["-i", "8", disk],
-    {encoding:"utf8", env:{...process.env, LC_ALL:"C"}});
-  assert.match(info, /^Partition name: 'state'$/m);
-  const first = Number(info.match(/^First sector: (\d+) /m)?.[1]);
-  const last = Number(info.match(/^Last sector: (\d+) /m)?.[1]);
-  assert(Number.isSafeInteger(first) && first > 0 && last - first + 1 === 65536);
-  const file = dir + "/state.ext4";
-  execFileSync("dd", ["if=" + disk, "of=" + file, "bs=512", "skip=" + first,
-    "count=65536", "status=none"]);
-  assert.equal(statSync(file).size, 32 * 1024 * 1024);
-  const inspect = request => execFileSync("debugfs", ["-R", request, file], {stdio:"pipe"});
-  function entries(path) {
-    return inspect("ls -p " + path).toString().trim().split("\n")
-      .map(row => {
-        const [, inode, mode, uid, gid, name] = row.split("/");
-        assert(inode && mode && name !== undefined, "invalid debugfs listing");
-        return {inode, mode, uid, gid, name};
-      }).filter(({inode, name}) => inode !== "0" && name !== "." && name !== "..");
-  }
-  return {file, first, inspect, entries};
-}
-
-function checkFreshState(dir, disk) {
-  const {inspect, entries, file} = extractState(dir, disk);
-  checkFreshExt4(file);
-  const root = entries("/");
-  assert(root.length === 2 && root.some(row => row.name === "identity" && row.mode === "100600") &&
-    root.some(row => row.name === "lost+found" && row.mode === "040700"), "unexpected TF state");
-  assert(root.every(row => row.uid === "0" && row.gid === "0"), "expected root-owned TF state");
-  assert.equal(entries("/lost+found").length, 0);
-  assert(inspect("cat /identity").equals(Buffer.from("OpenLepus TF fresh v1\n")), "expected fresh marker");
-}
 
 test("unbooted TF inventory rejects undeclared data and substituted resources", async () => {
   const archive = await readFile(buildPath("device-tf-local/boot.cpio"));
