@@ -229,6 +229,78 @@ ID and certificate fingerprint. The same Web checks passed on the standard
 4 GiB raw layout. These are isolated guest results. Physical small-card
 evidence above covers only the privately provisioned maintenance image.
 
+## Does a read-only root save RAM?
+
+An isolated BPI-R3 experiment used [9312b71](https://github.com/openlepus/openlepus/tree/9312b71)
+with a common Linux 6.18.67 kernel, DTB and PID 1 on fresh 128 MiB virtual
+cards. Each guest had 2 GiB of RAM. The control FIT contained a gzip -3
+initramfs. The alternative FIT contained just gzip Linux and the DTB.
+Linux mounted partition 9 read-only by PARTUUID and ran `/init` directly.
+The two 8 MiB slots at 64 and 72 MiB shared the previous 16 MiB extent.
+The 32 MiB writable state partition still started at 80 MiB.
+
+| Root | FIT bytes | External root bytes | Combined bytes |
+| --- | ---: | ---: | ---: |
+| initramfs | 7,776,440 | 0 | 7,776,440 |
+| SquashFS gzip | 3,748,984 | 3,907,584 | 7,656,568 |
+| SquashFS zstd | 3,748,984 | 3,526,656 | 7,275,640 |
+| SquashFS xz | 3,748,984 | 3,047,424 | 6,796,408 |
+
+SquashFS used 128 KiB blocks and a single decompressor. Each regular
+file matched the original 8,896,512-byte CPIO archive's corresponding
+file after extraction. All four configurations reached the dashboard.
+Combined bytes exclude firmware, partition padding and state. The minimum
+card geometry stayed the same.
+
+The first read-only boot stopped when forwarding tried to write `/rules`.
+The experiment redirected it to `/run/rules` and mounted temporary
+filesystems on `/run` and `/tmp` with limits of 8 and 4 MiB respectively.
+The normal manager still read all 545,558 bytes under `/www` at startup.
+A separate zstd prototype read only the asset selected by each fixed Web
+route on request. This changed the manager binary and reduced the compressed
+root by 4,096 bytes.
+
+Medians across three interleaved fresh boots per row follow. The first
+sample followed TLS identity verification and volume discovery, before
+opening the dashboard. The second came 500 ms after one reload. Used
+memory is `MemTotal - MemAvailable`. Manager RSS and `Shmem` overlap other
+accounting and should not be added to it. All memory columns are KiB.
+
+| Root and asset policy | Used before | Used after | Shmem before | Manager RSS before | Wired ready (ms) | First page (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| initramfs, preload | 91,284 | 91,216 | 8,768 | 4,176 | 9,643 | 1,152 |
+| zstd, preload | 76,360 | 78,084 | 68 | 4,232 | 9,171 | 1,149 |
+| zstd, on request | 75,776 | 77,280 | 32 | 3,592 | 9,122 | 1,139 |
+
+The clearest change was 8,700 KiB less shared memory with the same
+manager. Deferring assets reduced median manager RSS by another 640 KiB
+versus zstd with preload. Whole-guest readings varied substantially.
+For example, zstd with preload ranged from 75,088 to 79,756 KiB before
+navigation. These samples cannot establish peak RAM or minimum RAM.
+Wired time runs from the emulator console observer to routing readiness.
+Page time runs from Chrome navigation to fresh dashboard data. Emulator
+timings cannot predict physical card latency.
+
+A separate QEMU `sdcard_read_block` trace per variant counted unique
+512-byte sectors in the two slots, including read-ahead. Before opening
+the page, the control read 7,776,768 bytes. The zstd guests read
+3,749,376 bytes of FIT plus 3,490,816 bytes of root with preload or
+3,286,016 bytes of root on demand. With preload, 99% of the compressed
+root had already been read. With deferred assets, the browser workload
+touched another 199,680 bytes of root. SquashFS allowed cache reclamation
+even when startup touched most of the image.
+
+With zstd and the normal manager, isolated clients verified LAN and WAN
+DHCP renewal, forwarded DNS, NAT, TTL decrement and recovery after ten
+bursts of 40 cache misses against a 32-query upstream limit.
+
+The external root falls outside the FIT component hashes. Overwriting
+the first four bytes of the root on a disposable copy caused a kernel
+panic before PID 1. The entire state partition remained byte-identical.
+A release would need independent root integrity checks and a recovery
+path that works when the root fails. The experiment did not exercise
+physical media loss or change the supported image builder.
+
 ## Resource decisions for future boards
 
 - **Router.** Measure boot, idle, forwarding under load, DNS saturation,
