@@ -1,0 +1,25 @@
+[ "$(/rescue/sysctl -n kern.ostype)" = FreeBSD ] || exit 1
+set -e
+export PATH=/rescue:/sbin:/bin
+ifconfig lo0 inet 127.0.0.1/8 up
+hostname freebsd-router
+mount -t tmpfs tmpfs /tmp
+ifconfig vtnet1 inet 198.51.100.1/24 up
+ifconfig vtnet0 up
+kldload /boot/kernel/pf.ko
+pfctl -f - <<EOF
+block in quick on vtnet1
+pass all
+EOF
+pfctl -e
+sysctl net.inet.ip.forwarding=1
+mount -t tmpfs tmpfs /run
+chown 0:0 /run /tmp
+chmod 0755 /run
+ROLE=3 /router >>/run/ctrl 2>&1 &
+echo $! >/run/cpid
+sleep 2
+/bin/sh /manager
+sleep 1
+ROLE=1 /router >>/run/http 2>&1 &
+echo $! >/run/hpid

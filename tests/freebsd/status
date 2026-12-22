@@ -1,0 +1,6 @@
+export PATH=/rescue:/sbin:/bin
+date +%s
+for r in c m h;do read p </run/${r}pid; if kill -0 "$p" 2>/dev/null;then echo "ALIVE $r $p";else echo "DEAD $r $p";fi;done
+ifconfig vtnet0
+pfctl -sn
+cat /run/workers /run/ctrl /run/mgr /run/http

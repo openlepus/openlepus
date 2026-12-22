@@ -1,0 +1,12 @@
+#!/bin/bash
+set -eu
+[ "$(readlink /proc/self/ns/net)" = "$(cat lab.net)" ] && [ "$(readlink /proc/self/ns/mnt)" = "$(cat lab.mnt)" ] || exit 88
+case "$1" in
+ deconfig) ip -4 addr flush dev lan ;;
+ bound|renew)
+  echo "LEASE ip=$ip mask=$subnet gateway=$router dns=$dns"
+  test "$subnet" = 255.255.255.0
+  ip addr add "$ip/24" dev lan
+  ip route replace default via "$router" dev lan
+  echo "$ip $router $dns" >assigned
+esac

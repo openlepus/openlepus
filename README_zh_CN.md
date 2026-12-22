@@ -50,7 +50,7 @@ OpenLepus 内置 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两个�
 
 ### FreeBSD ARM64
 
-[FreeBSD 实验目标](platform/freebsd/)在隔离的 ARM64 虚拟机中提供带认证的 Router 管理界面。可以试用回环接口上的 IPv4 地址，确认保存或等待 30 秒自动恢复。配置保存在内存中。当前目标不包含 BPI-R3 实体网口和数据包转发。
+[FreeBSD ARM64 实验目标](platform/freebsd/)在双网卡虚拟机中运行带认证的 Router 管理界面、OpenLepus DHCP 和 DNS，并通过 IPv4 转发和 PF NAT 路由流量。试用新 LAN 网段后，可在 30 秒内从新管理地址确认。即使 Manager 停止，控制器仍会在超时后回滚。状态仅在本次启动期间保留，尚未验证 BPI-R3 实体网口。
 
 ### Zephyr RTOS 交换机
 

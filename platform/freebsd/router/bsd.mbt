@@ -25,25 +25,38 @@ fn sample() -> @model.SystemStatus raise {
 
 ///|
 async fn main {
-  state.last = saved()
-  guard state.last > 0 && commit(state.last) == 0 else { fail("storage") }
-  guard lan_set(state.last) == 0 else { fail("lan init") }
-  run_router(router_assets(Router), () => sample())
+  let role = identity()
+  if role == 1 {
+    return https()
+  }
+  if role == 2 {
+    return run_router(guest_assets(Router), () => sample())
+  }
+  guard role == 3 else { fail("role") }
+  let last = saved()
+  trial.val = Confirmed(last)
+  guard last > 0 && commit(last) == 0 else { fail("storage") }
+  guard lan_set(last) == 0 else { fail("lan init") }
+  controller()
 }
 
 ///|
 async fn https() -> Unit {
-  let address = "127.0.0.1"
   let tls = @transport.Server::new(
     @fs.read_text("/etc/admin.crt"),
     @fs.read_text("/etc/admin.key"),
   )
   let users = @fs.read_text("/etc/admin.users")
   let server = @socket.TcpServer(
-    @socket.Addr::parse("127.0.0.1:443"),
+    @socket.Addr::parse("0.0.0.0:443"),
     reuse_addr=true,
   )
+  let lock = @channel.publish("vtnet0")
+  defer @channel.unregister(lock)
+  guard drop() == 0 else { fail("drop privileges") }
   server.run_forever(max_connections=32, allow_failure=true, socket => {
+    let address = socket.local_addr().ip.to_string()
+    guard address == ip(lan_read()) else { return }
     tls.serve(socket, trace=false, stream => {
       @proxy.serve(stream, address, users)
     })

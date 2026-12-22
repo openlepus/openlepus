@@ -50,7 +50,7 @@ The [architecture](docs/architecture.md#architecture-boundaries) separates what 
 
 ### FreeBSD ARM64
 
-The [FreeBSD target](platform/freebsd/) runs the authenticated Router dashboard in an isolated ARM64 guest. Try a loopback IPv4 address, confirm it or let it revert after 30 seconds. This experimental build uses volatile settings. Physical BPI-R3 networking and packet forwarding are outside the target.
+The experimental [FreeBSD ARM64 target](platform/freebsd/) runs an authenticated Router dashboard with two virtual NICs, OpenLepus DHCP and DNS, IPv4 forwarding and PF NAT. Try a LAN subnet, reconnect at the new address and confirm within 30 seconds. The controller rolls back even while Manager is down. State lasts for one boot. Physical BPI-R3 ports remain unverified.
 
 ### Zephyr RTOS switch
 

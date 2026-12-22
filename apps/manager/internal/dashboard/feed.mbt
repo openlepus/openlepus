@@ -82,7 +82,7 @@ async fn batch(
 
 ///|
 async fn observe(
-  stream : @socket.Tcp,
+  stream : @raw_fd.RawFdStream,
   hub : @feed.Hub,
   choice : @model.Selection,
 ) -> Unit {

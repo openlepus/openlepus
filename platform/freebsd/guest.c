@@ -21,18 +21,13 @@
 #include <time.h>
 #include <unistd.h>
 
-int bsd_equal(const unsigned char *a, const unsigned char *b) {
-  return timingsafe_bcmp(a, b, 32) == 0;
-}
-
-void bsd_random(unsigned char *dst) { arc4random_buf(dst, 32); }
 uint64_t bsd_nonce(void) {
   uint64_t id;
   arc4random_buf(&id, sizeof id);
   return id;
 }
 
-#define STATE "/tmp/openlepus"
+#define STATE "/run/openlepus"
 int lan_saved(void) {
   if (mkdir(STATE, 0700) && errno != EEXIST)
     return -1;
@@ -62,64 +57,6 @@ int lan_commit(int n) {
   return rename(STATE "/next", STATE "/confirmed");
 }
 
-// A conflicting alias or prefix is not ours to remove.
-int lan_read(void) {
-  struct ifaddrs *head;
-  int n = 0;
-  if (getifaddrs(&head))
-    return -1;
-  for (struct ifaddrs *p = head; p; p = p->ifa_next) {
-    if (!p->ifa_addr || p->ifa_addr->sa_family != AF_INET ||
-        strcmp(p->ifa_name, "lo0"))
-      continue;
-    uint32_t x = ntohl(((struct sockaddr_in *)p->ifa_addr)->sin_addr.s_addr);
-    if ((x >> 8) != 0x0a2a00)
-      continue;
-    int host = x & 255;
-    if (n || host < 1 || host > 3 || !p->ifa_netmask ||
-        ntohl(((struct sockaddr_in *)p->ifa_netmask)->sin_addr.s_addr) !=
-            0xffffff00) {
-      n = -1;
-      break;
-    }
-    n = host;
-  }
-  freeifaddrs(head);
-  return n;
-}
-static int change(int add, int n) {
-  struct ifaliasreq a = {0};
-  strcpy(a.ifra_name, "lo0");
-  struct sockaddr_in ip = {.sin_len = sizeof(ip),
-                           .sin_family = AF_INET,
-                           .sin_addr.s_addr = htonl(0x0a2a0000 + n)};
-  memcpy(&a.ifra_addr, &ip, sizeof ip);
-  ip.sin_addr.s_addr = htonl(0xffffff00);
-  memcpy(&a.ifra_mask, &ip, sizeof ip);
-  int s = socket(AF_INET, SOCK_DGRAM, 0);
-  if (s < 0)
-    return -1;
-  int r = ioctl(s, add ? SIOCAIFADDR : SIOCDIFADDR, &a);
-  if (r)
-    perror("addr");
-  close(s);
-  return r;
-}
-int lan_set(int n) {
-  int old = lan_read();
-  if (old < 0 || n < 1 || n > 3)
-    return -1;
-  if (old == n)
-    return 0;
-  if (old && change(0, old))
-    return -1;
-  if (change(1, n)) {
-    if (old)
-      change(1, old);
-    return -1;
-  }
-  return lan_read() != n;
-}
 int bsd_name(char *buf) {
   return gethostname(buf, 256) ? -1 : (int)strnlen(buf, 256);
 }
@@ -140,4 +77,34 @@ uint64_t bsd_value(int i) {
   sysctlbyname("vm.stats.vm.v_free_count", &freepages, &size, 0, 0);
   sysctlbyname("vm.stats.vm.v_inactive_count", &inactive, &size, 0, 0);
   return (uint64_t)(freepages + inactive) * getpagesize();
+}
+int lan_read(void) {
+  struct ifaddrs *h;
+  if (getifaddrs(&h))
+    return -1;
+  int n = 0;
+  for (struct ifaddrs *p = h; p; p = p->ifa_next)
+    if (p->ifa_addr && p->ifa_addr->sa_family == AF_INET &&
+        !strcmp(p->ifa_name, "vtnet0")) {
+      unsigned x = ntohl(((struct sockaddr_in *)p->ifa_addr)->sin_addr.s_addr);
+      if ((x & 0xff00ffff) == 0x0a000001 && x >= 0x0a2a0001 &&
+          x <= 0x0a2c0001 && p->ifa_netmask &&
+          ntohl(((struct sockaddr_in *)p->ifa_netmask)->sin_addr.s_addr) ==
+              0xffffff00 &&
+          !n)
+        n = ((x >> 16) & 255) - 41;
+      else
+        n = -1;
+    }
+  freeifaddrs(h);
+  return n;
+}
+int lan_set(int n) {
+  if (n < 1 || n > 3)
+    return -1;
+  char cmd[96];
+  snprintf(cmd, sizeof cmd, "/bin/sh /activate %d >>/run/changes 2>&1", 41 + n);
+  int r = system(cmd);
+  fprintf(stderr, "switch %d rc=%d actual=%d\n", n, r, lan_read());
+  return r || lan_read() != n;
 }

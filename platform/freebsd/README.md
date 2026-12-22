@@ -1,55 +1,57 @@
-# FreeBSD ARM64 guest
+# FreeBSD ARM64 Router lab
 
-This experimental target serves the Router dashboard over HTTPS on guest
-`127.0.0.1:443`. Use a disposable, single-user VM with an isolated network.
-The process requires guest root privileges. Keep the management port on
-loopback and reserve `10.42.0.0/24` for the lab.
+Run only in a disposable, single-user QEMU guest. The [startup script](lab/start)
+changes interfaces, forwarding and PF. The [activation script](lab/activate)
+replaces the PF ruleset and flushes states, so existing flows can break.
+Do not install these scripts on an existing router.
 
-The [trial controller](router/lan.mbt) accepts only changes between
-`10.42.0.1`, `10.42.0.2` and `10.42.0.3` with the default /24 plan.
-The [FreeBSD adapter](guest.c) changes an IPv4 alias on `lo0` and reads it
-back with `getifaddrs`. Address replacement can briefly leave the alias
-absent. HTTPS stays on the separate management loopback address. The test
-does not demonstrate reconnection through a changed LAN address.
+| Process | Responsibility |
+| --- | --- |
+| `ROLE=1 /router` | httpd binds HTTPS, registers its PID, drops to UID/GID 65534 and authenticates the browser on the current LAN address. |
+| `ROLE=2 /router` | Manager serves pages and events and sends wired changes to the controller. |
+| `ROLE=3 /router` | Network Controller owns the [30-second trial](router/lan.mbt), address, PF rules and worker replacement. |
+| `/dhcpd` and `/dnsd` | Serve the current LAN with a .100–.150 pool and local router and WAN names over UDP/TCP DNS. |
 
-The dashboard shares the wired editor with Linux. Its WAN and pool defaults
-are model inputs. The target has no WAN traffic or lease collector, physical
-Ethernet, wireless, forwarding, DHCP/DNS workers or firmware controls.
-Unsupported changes are rejected. Available memory estimates free plus
-inactive pages.
+[Staging](stage.sh) selects shared MoonBit sources without rewriting them.
+These include the Linux Unix socket channel, HTTP authentication and proxy,
+Dashboard assets and event handling, trial model, DHCP worker and lease archive,
+and DNS transactions and server. The [IPC adapter](ipc.c) signals kqueue
+listener readiness through a socket pair. RawFdStream handles connected
+Unix streams. Both ends compare LOCAL_PEERCRED UID, GID and PID with
+the expected role and its live record lock. This checks identity at
+connection time and does not pin a process across PID reuse. The web socket
+carries the shared management protocol. On the controller socket, S reads
+a trial snapshot and C carries one framed change and its reply.
+
+The guest has three fixed /24 plans with gateways 10.42.0.1, 10.43.0.1
+and 10.44.0.1 on vtnet0. The [BPF adapter](workers.c) uses the lab LAN MAC
+52:54:00:12:34:56. WAN is 198.51.100.1/24 on vtnet1. The Dashboard shows
+the lab plan and trial state without live traffic or lease collection.
+There is no upstream DNS, automatic process supervision or physical board
+support here. Manager can restart during a trial. Rollback requires the
+controller to run. Confirmations and per-subnet leases live in /run tmpfs.
 
 ## Build on Linux
 
-Select the [pinned nightly](../../docs/development.md#moonbit-nightly).
-Install Python 3, GNU patch, Clang and LLD. Supply an ARM64 FreeBSD 14.4
-sysroot from a verified base distribution with `usr/include` and `usr/lib`
-(including startup objects and static libraries). Set `FREEBSD_SYSROOT`
-to its absolute root. From the checkout root run
+Select the [pinned nightly](../../docs/development.md#moonbit-nightly)
+and prepare the project's private LLVM core once with
+`bash tools/prepare-llvm.sh "$MOON_TOOLCHAIN_ROOT"` using a fresh absolute
+output path. Export MOON_TOOLCHAIN_ROOT and FREEBSD_SYSROOT. The latter
+must point to a FreeBSD 14.4 ARM64 base tree with usr/include, startup
+objects and static libraries. Install Python 3, GNU patch, Clang, LLD and
+OpenSSL. Run from the checkout root.
 
 ```bash
 bash platform/freebsd/build.sh
-file _build/freebsd/root/router
+file _build/freebsd/root/{router,dhcpd,dnsd}
 ```
 
-This build selects the stock SDK bundle even when a private Linux core is active.
-The result is a static AArch64 FreeBSD executable and a `www` directory.
-The build produces a filesystem overlay. Bring your own bootable FreeBSD
-guest and never unpack this overlay over the host root.
+The [compiler driver](compile.py) replays the pinned LLVM build plan.
+The [runtime patch](runtime.patch) adapts a temporary SDK copy for kqueue,
+sockets and file metadata. CI checks staged formatting and types.
+Cross-linking and the guest lab require separate local inputs.
 
-[Staging](stage.sh) selects the shared httpd packages and supplies a
-FreeBSD channel in an isolated Moon workspace. CI checks formatting and
-types with `bash platform/freebsd/stage.sh`. The [compiler driver](compile.py)
-uses the pinned CLI's build plan and LLVM target triple. The [runtime
-patch](runtime.patch) applies to temporary SDK sources under
-`_build/freebsd` only. It selects kqueue, adapts socket options and
-implements handle-based file metadata for asset reads. Path-based stat
-and general FreeBSD runtime compatibility remain outside this subset.
-
-## Provision a disposable guest
-
-Generate a fresh lab password, self-signed certificate and admin entry
-on the build host. Keep the password file off the guest. Do this after
-each build because the overlay is recreated.
+Generate fresh test credentials after each build. Keep all files private.
 
 ```bash
 umask 077
@@ -57,40 +59,45 @@ etc=_build/freebsd/root/etc
 mkdir -p "$etc"
 openssl rand -hex 16 >_build/freebsd/password
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
-  -days 2 -subj /CN=localhost -addext subjectAltName=IP:127.0.0.1 \
+  -days 2 -subj /CN=router -addext subjectAltName=IP:10.42.0.1,IP:10.43.0.1,IP:10.44.0.1 \
   -keyout "$etc/admin.key" -out "$etc/admin.crt"
 printf 'admin:%s\n' "$(openssl passwd -6 -stdin <_build/freebsd/password)" >"$etc/admin.users"
 ```
 
-Install the overlay's `router`, `www` and three `etc/admin.*` files under
-the guest root with root ownership. Require mode 0600 for the key and
-password hash. Start with a fresh writable temporary filesystem, a
-hostname and the usual IPv4 loopback address. Launch `/router` in the
-guest. Keep the process running for the entire trial. A process exit
-interrupts the timer. The next launch restores the last confirmation
-from `/tmp/openlepus/confirmed` if the temporary filesystem survives.
-Reboot persistence and independent rollback supervision are not provided.
+## Verify with an independent LAN client
 
-## Verify the trial
+Use a private Linux scratch directory with a fresh extracted FreeBSD 14.4
+ARM64 guest tree in `root/` and a matching EFI boot disk at `../esp.img`.
+Use a minimal tree that fits a 192 MiB UFS image. Include the kernel,
+pf.ko, rescue utilities, ifconfig, pfctl, /bin/sh and required libraries.
+Create dev, tmp and etc directories. Set these loader.conf entries.
 
-Forward host `127.0.0.1:28443` to guest `127.0.0.1:443` over a private
-tunnel. A forward to a guest Ethernet address will not reach this listener.
-Use only a fresh guest starting at `10.42.0.1`. With `CHROME` pointing to
-a local Chrome executable, run
-
-```bash
-npm ci --prefix tests/e2e
-FREEBSD_PASSWORD_FILE=_build/freebsd/password node tests/e2e/freebsd-router.mjs
+```text
+autoboot_delay="-1"
+boot_single="YES"
+vfs.root.mountfrom="ufs:/dev/vtbd1"
+console="comconsole"
 ```
 
-The [browser test](../../tests/e2e/freebsd-router.mjs) accepts the lab
-certificate, confirms .2, tries .3 and replays the stale confirmation.
-Expect HTTP 409 and a return to .2 after 30 guest seconds. A new English
-session repeats the rollback. Independently inspect `/sbin/ifconfig lo0`
-in the guest during each stage. The management address must remain
-127.0.0.1 throughout.
+Install QEMU virt with EDK2, makefs, util-linux, iproute2, socat, dig,
+curl, BusyBox with udhcpc, Node, Chrome and the tests/e2e dependencies.
+Enable unprivileged user namespaces and TUN/TAP. Set REPO to the absolute
+checkout path, MAKEFS and BUSYBOX to executable paths, and CHROME to Chrome.
+Export these variables. In the scratch directory run
 
-The BPI-R3 QEMU experiment used FreeBSD 16-CURRENT at `29168dee2841`,
-a modified emulator with SD DMA completion, adjusted device-tree clocks
-and a serial tunnel. These external lab prerequisites are not bundled.
-No physical BPI-R3 boot or Ethernet operation has been verified.
+```bash
+bash "$REPO/tests/freebsd/prepare.sh"
+bash netlab
+```
+
+In another terminal in that directory run
+`bash "$REPO/tests/freebsd/verify.sh"` with the same environment.
+The [lab](../../tests/freebsd/netlab) isolates the LAN client and WAN
+server in network namespaces. The [checks](../../tests/freebsd/verify.sh)
+exercise wrong peers and duplicate ownership. The [browser](../../tests/e2e/freebsd-router.mjs)
+changes to 10.43, confirms after a Manager restart, tries 10.44 and leaves
+Manager down across expiry. It reacquires DHCP, checks DNS and reaches WAN
+at each step. The WAN server must observe the translated source. Finally
+the same page must recover events after another Manager restart.
+Stop QEMU with Ctrl+C and discard the scratch directory, credentials and
+captures. The guest media and credentials are never repository inputs.

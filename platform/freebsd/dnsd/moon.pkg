@@ -1,0 +1,7 @@
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/socket",
+  "openlepus/model/service/dns",
+}
+
+pkgtype(kind: "executable")

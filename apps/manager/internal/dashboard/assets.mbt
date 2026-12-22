@@ -12,9 +12,13 @@ priv struct Assets {
 }
 
 ///|
-async fn load_assets(html~ : Bytes, html_en~ : Bytes, css~ : Bytes) -> Assets {
-  let root = "/www"
-  let wasm = "/www/web.wasm"
+async fn load_assets(
+  root~ : String,
+  wasm~ : String,
+  html~ : Bytes,
+  html_en~ : Bytes,
+  css~ : Bytes,
+) -> Assets {
   {
     html,
     html_en,
@@ -29,8 +33,10 @@ async fn load_assets(html~ : Bytes, html_en~ : Bytes, css~ : Bytes) -> Assets {
 }
 
 ///|
-async fn router_assets(profile : @pages.Profile) -> Assets {
+async fn guest_assets(profile : @pages.Profile) -> Assets {
   load_assets(
+    root="/www",
+    wasm="/www/web.wasm",
     html=@fs.read_binary("/www/" + profile.filename(ZhCN)),
     html_en=@fs.read_binary("/www/" + profile.filename(En)),
     css=@fs.read_binary("/www/style.css"),

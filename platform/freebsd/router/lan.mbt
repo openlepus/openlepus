@@ -14,19 +14,15 @@ extern "C" fn commit(n : Int32) -> Int32 = "lan_commit"
 extern "C" fn saved() -> Int32 = "lan_saved"
 
 ///|
-priv struct State {
-  mut last : Int32
-  mut candidate : Int32
-  mut deadline : Int32
-  mut id : String?
-}
+// Only the controller owns a trial. The delay lets the HTTPS reply leave before the address changes.
+let trial : Ref[@service.Trial[Int32]] = Ref(Confirmed(1))
 
 ///|
-let state : State = { last: 1, candidate: 0, deadline: 0, id: None, }
+let queued : Ref[Int32?] = Ref(None)
 
 ///|
 fn ip(n : Int32) -> String {
-  "10.42.0." + n.to_string()
+  "10." + (41 + n).to_string() + ".0.1"
 }
 
 ///|
@@ -35,20 +31,21 @@ fn now() -> Int32 {
 }
 
 ///|
-fn expire(hub : @feed.Hub) -> Unit {
-  if state.deadline > 0 && now() >= state.deadline && lan_set(state.last) == 0 {
-    state.deadline = 0
-    state.id = None
-    hub.network_changed()
+fn expire() -> Unit {
+  if trial.val.decide(now(), confirmed=false) is Restore(last) &&
+    lan_set(last) == 0 {
+    trial.val = Confirmed(last)
+    checkpoint(4)
   }
 }
 
 ///|
-fn reading() -> @metrics.NetworkReading? {
+async fn reading() -> @metrics.NetworkReading? {
   let n = lan_read()
   guard n > 0 else { return None }
-  let s = @model.Settings::initial()
-  let settings = { ..s, lan: ip(n), }
+  let settings = plan(n)
+  let current = trial_status()
+  guard current is Some(info) else { return None }
   Some({
     sample: None,
     state: {
@@ -63,7 +60,7 @@ fn reading() -> @metrics.NetworkReading? {
       release: None,
       slot: None,
       trial: false,
-      wan: { address: "", rx: "0", tx: "0", },
+      wan: { address: "198.51.100.1/24", rx: "0", tx: "0", },
       uplink: None,
       lan: { address: ip(n) + "/24", rx: "0", tx: "0", },
       traffic: None,
@@ -74,8 +71,12 @@ fn reading() -> @metrics.NetworkReading? {
       dns: None,
       settings,
       setup_lan: None,
-      deadline: state.deadline,
-      trial_id: state.id,
+      deadline: info.deadline,
+      trial_id: if info.deadline > 0 {
+        Some(info.trial_id)
+      } else {
+        None
+      },
     },
   })
 }
@@ -85,11 +86,11 @@ async fn submit(
   call : @protocol.Call,
   lang : @ui.Locale,
   body : Body,
-  hub : @feed.Hub,
 ) -> ResultBody {
   guard call.origin == "https://" + call.host &&
     call.mime == "application/json" &&
-    call.address == "127.0.0.1" &&
+    call.address == ip(lan_read()) &&
+    call.host == call.address &&
     @routes.dashboard(Post, call.target) is Submit &&
     @model.AdminAction::parse(call.target) is Some(Configure(Wired, op)) else {
     return message(lang, 403, LocalOnly)
@@ -98,15 +99,16 @@ async fn submit(
     return message(lang, 413, SettingsLarge)
   }
   let raw = @utf8.decode(data)
-  expire(hub)
+  expire()
   match op {
     Apply => {
-      guard state.deadline == 0 else { return message(lang, 409, TrialPending) }
+      guard trial.val is Confirmed(last) && queued.val is None else {
+        return message(lang, 409, TrialPending)
+      }
       let s = @model.Settings::decode(raw) catch {
         _ => return message(lang, 400, SettingsFormat)
       }
-      let base = @model.Settings::initial()
-      guard s.problem() is None && { ..s, lan: base.lan, } == base else {
+      guard s.problem() is None else {
         return message(lang, 422, SettingsFormat)
       }
       let n = if s.lan == ip(2) {
@@ -118,34 +120,46 @@ async fn submit(
       } else {
         0
       }
-      guard n > 0 && n != state.last else {
+      guard n > 0 && s == plan(n) && n != last else {
         return message(lang, 422, SettingsFormat)
       }
-      guard lan_read() == state.last && lan_set(n) == 0 else {
+      guard lan_read() == last else {
         return message(lang, 500, SettingsFailed)
       }
-      state.deadline = now() + 30
-      state.candidate = n
-      state.id = Some(nonce().to_string())
-      hub.network_changed()
+      queued.val = Some(n)
       message(lang, 202, WiredApplying)
     }
     Confirm => {
       let ack = @model.Confirmation::decode(raw) catch {
         _ => return message(lang, 409, TrialExpired)
       }
-      guard now() < state.deadline && ack.matches(state.id, state.deadline) else {
+      let (_, deadline) = trial.val.status()
+      guard trial.val.decide(
+          now(),
+          confirmed=ack.matches(trial.val.id(), deadline),
+        )
+        is Persist(n) else {
         return message(lang, 409, TrialExpired)
       }
-      let n = lan_read()
-      guard n == state.candidate && commit(n) == 0 else {
+      guard lan_read() == n && commit(n) == 0 else {
         return message(lang, 500, SettingsFailed)
       }
-      state.last = n
-      state.deadline = 0
-      state.id = None
-      hub.network_changed()
+      trial.val = Confirmed(n)
       message(lang, 202, UpdateConfirmed)
     }
+  }
+}
+
+///|
+fn plan(n : Int32) -> @model.Settings {
+  let s = @model.Settings::initial()
+  {
+    ..s,
+    wan: "198.51.100.1",
+    gateway: "198.51.100.2",
+    resolver: "198.51.100.2",
+    lan: ip(n),
+    first: ip(n) + "00",
+    last: ip(n) + "50",
   }
 }
