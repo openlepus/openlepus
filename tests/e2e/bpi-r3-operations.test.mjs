@@ -5,7 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import test from "node:test";
 import { connect } from "node:tls";
 import { chromium } from "playwright-core";
-import { bootR3 } from "./bpi-r3.mjs";
+import { bootR3, checkUpdateRefusal } from "./bpi-r3.mjs";
 import { loopbackPort } from "./loopback.mjs";
 import { observeDashboard } from "./observations.mjs";
 import { networkOnReload } from "./router-lab.mjs";
@@ -47,7 +47,7 @@ for (const locale of ["en-US","zh-CN"]) {
     const before = await networkOnReload(page);
     assert.equal(before.boot_session.length,36);
     assert.equal(before.slot ?? null, null);
-    assert.equal(await post(page,"update",{}),405);
+    await checkUpdateRefusal(page);
     assert.equal(await post(page,"reset","RESET"),422);
     assert.equal(await page.locator("#install,#bundle").count(),0);
     const original = before.settings.last;

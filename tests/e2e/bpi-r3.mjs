@@ -55,6 +55,21 @@ export async function hardwareGmac() {
   } finally { await fd.close(); await rm(dir, {recursive:true,force:true}); }
 }
 
+export async function checkUpdateRefusal(page) {
+  // Same-origin POSTs must stop at the missing-slot guard before any operation starts.
+  for (const [path, type, body] of [
+    ["/api/v1/update", "application/octet-stream", "invalid"],
+    ["/api/v1/update/confirm", "application/json", "{}"],
+  ]) {
+    const [status, operation] = await page.evaluate(async ([path, type, body]) => {
+      const reply = await fetch(path, {method:"POST", headers:{"Content-Type":type}, body});
+      return [reply.status, reply.headers.get("x-openlepus-operation")];
+    }, [path, type, body]);
+    assert.equal(status, 405, path);
+    assert.equal(operation, null, path);
+  }
+}
+
 // Use only private copies. A second boot in this directory sees the same card.
 const cards = new Map();
 export async function cardFor(dir, serialRescue = false, nativeShell = false) {
