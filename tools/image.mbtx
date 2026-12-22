@@ -348,11 +348,7 @@ fn publish(
 }
 
 ///|
-fn setup_card(
-  device : String,
-  fingerprint : StringView,
-  password : StringView,
-) -> String {
+fn setup_card(device : String, fingerprint : StringView) -> String {
   let html =
     #|<!doctype html>
     #|<html lang="en">
@@ -383,22 +379,20 @@ fn setup_card(
     #|</section>
     #|<section>
     #|  <b>2 · Check the certificate / <span lang="zh-CN">核对证书</span></b>
-    #|  <p>Before signing in, view the self-signed certificate. Stop if you cannot verify the name and full SHA-256 fingerprint.</p>
-    #|  <p lang="zh-CN">登录前查看自签名证书。若无法确认设备名称和完整的 SHA-256 指纹均与下方一致，请勿继续。</p>
+    #|  <p>Before opening the dashboard, view the self-signed certificate. Stop if you cannot verify the name and full SHA-256 fingerprint.</p>
+    #|  <p lang="zh-CN">打开管理页面前查看自签名证书。若无法确认设备名称和完整的 SHA-256 指纹均与下方一致，请勿继续。</p>
     $|  <code id="device">\{device}</code>
     $|  <code id="fingerprint">\{fingerprint}</code>
     #|</section>
     #|<section>
-    #|  <b>3 · Sign in / <span lang="zh-CN">登录</span></b>
-    #|  <p>Username / <span lang="zh-CN">账户</span></p>
-    #|  <code id="username">admin</code>
-    #|  <p>Initial password / <span lang="zh-CN">初始密码</span></p>
-    $|  <code id="password">\{password}</code>
+    #|  <b>3 · Trusted LAN only / <span lang="zh-CN">仅限可信局域网</span></b>
+    #|  <p>Anyone who can reach this address can change settings without signing in.</p>
+    #|  <p lang="zh-CN">能访问此地址的人无需登录即可修改设置。</p>
     #|</section>
     #|<section>
     #|  <b>Reconnect / <span lang="zh-CN">重新连接</span></b>
-    #|  <p>After a LAN change, reconnect at the new address and verify the certificate again. If the trial rolls back, use the previous address. Updates keep this login. After a factory reset, reuse this card at the original address.</p>
-    #|  <p lang="zh-CN">更改 LAN 地址后，请重新连接，打开新地址并再次核对证书。若试用回滚，请用更改前的地址。系统更新保留登录信息。恢复出厂设置后，请用本卡和出厂地址重新登录。</p>
+    #|  <p>After a LAN change, reconnect at the new address and verify the certificate again. If the trial rolls back, use the previous address. After a factory reset, reuse this card at the original address.</p>
+    #|  <p lang="zh-CN">更改 LAN 地址后，请重新连接，打开新地址并再次核对证书。若试用回滚，请用更改前的地址。恢复出厂设置后，请使用出厂地址重新连接。</p>
     #|</section>
     #|</html>
   html + "\n"
@@ -416,7 +410,7 @@ fn identity(
       @fs.mkdir(dir, permission=0o700, allow_existing=false)
     })
     errdefer @fs.remove(dir, recursive=true)
-    for (name, bytes) in [("device-id", 16), ("password", 24), ("wireless", 16)] {
+    for (name, bytes) in [("device-id", 16), ("wireless", 16)] {
       if name == "wireless" && model == "Wired" {
         continue
       }
@@ -446,12 +440,9 @@ fn identity(
     guard info.trim().split_once("=") is Some((_, fingerprint)) else {
       fail("Missing certificate fingerprint")
     }
-    let password = @fs.read_text(dir + "/password").trim()
-    let hash = @sh.capture(sh <+ "openssl passwd -6 -in \{dir}/password")
-    @fs.write_text(dir + "/users", "admin:" + hash, permission=0o600)
     @fs.write_text(
       dir + "/setup.html",
-      setup_card(device, fingerprint, password),
+      setup_card(device, fingerprint),
       permission=0o600,
     )
   }
@@ -2041,7 +2032,6 @@ async test "cards and credentials are private, distinct and never replaced in pl
     let dir = root + "/" + model
     identity(dir, model, days~)()
     let html = @fs.read_text(dir + "/setup.html")
-    let password = @fs.read_text(dir + "/password").trim().to_owned()
     let id = @fs.read_text(dir + "/device-id").trim().to_owned()
     let cert = dir + "/server.crt"
     // Check a boundary on each side of the selected certificate lifetime.
@@ -2063,12 +2053,12 @@ async test "cards and credentials are private, distinct and never replaced in pl
     guard info.trim().split_once("=") is Some((_, fingerprint)) else {
       fail("Missing certificate fingerprint")
     }
-    for value in [id, password, fingerprint.to_owned()] {
+    for value in [id, fingerprint.to_owned()] {
       assert_true(html.contains(value) && !seen.contains(value))
       seen.push(value)
     }
-    assert_true(password.length() == 48 && id.length() == 32)
-    assert_false(@fs.read_text(dir + "/users").contains(password))
+    assert_true(id.length() == 32)
+    assert_false(@fs.exists(dir + "/users") || @fs.exists(dir + "/password"))
     assert_eq(@fs.exists(dir + "/wireless"), model != "Wired")
     assert_eq(@sh.capture(sh <+ "stat -c %a -- \{dir}"), "700\n")
     for name in @fs.readdir(dir) {

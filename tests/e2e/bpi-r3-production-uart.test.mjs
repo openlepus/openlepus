@@ -8,7 +8,7 @@ import {loopbackPort} from "./loopback.mjs";
 import {checkDeviceIdentity} from "./setup-card.mjs";
 import {expectWeb} from "./web-api.mjs";
 
-test("production UART stays log-only while authenticated API remains available", {timeout:180000}, async t => {
+test("production UART stays log-only while HTTPS API remains available", {timeout:180000}, async t => {
   assert.equal(process.env.OPENLEPUS_BPI_R3_TARGET, "hardware");
   const dir = await mkdtemp("/tmp/openlepus-production-uart-");
   t.after(() => rm(dir, {recursive:true, force:true}));

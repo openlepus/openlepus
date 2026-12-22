@@ -6,7 +6,6 @@ import {buildPath} from "./artifacts.mjs";
 import {bootR3} from "./bpi-r3.mjs";
 import {loopbackPort} from "./loopback.mjs";
 import {expectWeb} from "./web-api.mjs";
-import {setupCard} from "./setup-card.mjs";
 
 // Run explicitly for qualification. Keep the production 15-minute deadline;
 // no test-only timeout or guest clock change enters the image.
@@ -16,12 +15,11 @@ test("native UART expires an unattended session while Web remains reachable", {t
   const identity = "device-hardware-native-shell";
   const password = (await readFile(buildPath(identity, "serial-password"), "utf8")).trim();
   const port = await loopbackPort();
-  const card = setupCard(identity);
   const ca = await readFile(buildPath(identity, "server.crt"));
   async function uptime() {
     return new Promise((resolve, reject) => {
       const request = get({hostname:"127.0.0.1", port, ca, path:"/api/v1/system",
-        auth:card.username + ":" + card.password, agent:false, signal:AbortSignal.timeout(3000)}, response => {
+        agent:false, signal:AbortSignal.timeout(3000)}, response => {
         let text = "";
         response.on("data", bytes => {
           text += bytes.toString("utf8");

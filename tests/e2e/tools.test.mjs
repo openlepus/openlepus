@@ -164,11 +164,10 @@ test("each build makes a private offline setup card without logging its contents
     assert(html.includes('lang="zh-CN"') && html.includes('lang="en"'));
     assert(!/<script|<form|src=/i.test(html));
     assert(card.lan === "https://10.42.0.1:443/" && card.loopback === "https://127.0.0.1:9443/");
-    assert(card.username === "admin" && /^[a-f0-9]{48}$/.test(card.password));
-    for (const field of [card.password, card.fingerprint, card.device]) assert(!log.includes(field));
+    for (const field of [card.fingerprint, card.device]) assert(!log.includes(field));
     return card;
   });
-  for (const field of ["password","fingerprint","device"]) assert(cards[0][field] !== cards[1][field]);
+  for (const field of ["fingerprint","device"]) assert(cards[0][field] !== cards[1][field]);
 });
 
 test("Web Rescue test flags reject invalid or incompatible profiles before building", t => {

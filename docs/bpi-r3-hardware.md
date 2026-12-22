@@ -50,10 +50,10 @@ Relative to the [build directory](development.md#build-directory), the outputs a
 | Output | Purpose |
 | --- | --- |
 | `bpi-r3/hardware-disk/sd.img` | Private 4 GiB sparse raw card image |
-| `device-hardware/setup.html` | Private bilingual setup card with the management URL, password and certificate fingerprint |
+| `device-hardware/setup.html` | Private bilingual setup card with the management URL and certificate fingerprint |
 | `device-hardware/` | Provisioning files, including the private key; retain securely on the provisioning host |
 
-The hardware variant sets all eight Ethernet addresses and creates independent management credentials with a 365-day self-signed certificate. Rebuilding `device --hardware` replaces the provisioning identity; rebuild the dependent disk and hand out the matching setup card together. The emulator's `device/` and `bpi-r3/disk/` outputs remain independent. These commands create regular files and do not write block devices or the board's factory area. The image contains the OpenLepus DHCPv4 server and DNS forwarder.
+The hardware variant sets all eight Ethernet addresses and creates a unique TLS key and a 365-day self-signed certificate. Rebuilding `device --hardware` replaces the provisioning identity; rebuild the dependent disk and hand out the matching setup card together. The emulator's `device/` and `bpi-r3/disk/` outputs remain independent. These commands create regular files and do not write block devices or the board's factory area. The image contains the OpenLepus DHCPv4 server and DNS forwarder.
 
 ## Optional serial rescue login
 
@@ -98,7 +98,7 @@ Use the LAN jack in the four-port block nearest the standalone WAN jack. On the 
 
 With the board powered off, select the confirmed SD boot positions and insert the newly written TF card. Capture serial output from power-on to a new private log. Expect SD BL2, U-Boot, Linux, `init: ready pid=1` and `routing ready wan=wan lan=lan0`. Stop at the first failed milestone and retain the log before changing anything. Restore the recorded original switch positions with power off if the original boot path is needed.
 
-Open the URL on the matching setup card from the wired peer, check the certificate fingerprint and sign in. Record whether the peer obtained an OpenLepus DHCP lease, compare the observed lease and service state with the displayed data, then restart and repeat. Keep H1 open until this succeeds on hardware. A TF card, exact physical switch confirmation and this boot-to-Web check remain prerequisites even after all emulator tests pass.
+Open the URL on the matching setup card from the wired peer, check the certificate fingerprint and open the dashboard without signing in. Record whether the peer obtained an OpenLepus DHCP lease, compare the observed lease and service state with the displayed data, then restart and repeat. Keep H1 open until this succeeds on hardware. A TF card, exact physical switch confirmation and this boot-to-Web check remain prerequisites even after all emulator tests pass.
 
 ## TF cold-start qualification
 
@@ -153,7 +153,7 @@ this investigation, and is not evidence for a TF fix. Keep card replacement,
 actual mode selection and an instrumented driver as separate comparisons.
 
 Accept a supported candidate only after at least two consecutive physical
-cold boots reach offline authenticated Web without UART selection or TFTP
+cold boots reach offline HTTPS without UART selection or TFTP
 injection. Independently verify DHCP renewal, local DNS, confirmed settings
 and eligible saved leases after restart. Preserve original onboard media,
 calibration and the original boot fallback throughout the check.
@@ -163,7 +163,7 @@ calibration and the original boot fallback throughout the check.
 Fresh hardware images request a WAN DHCPv4 lease. Confirmed static settings
 remain authoritative on restart. The default emulator image retains its
 explicit static test subnet. A linked WAN with no responding server must
-leave local DHCP and authenticated Web access usable.
+leave local DHCP and HTTPS access usable.
 
 The card sets U-Boot's GMAC environment from the same private address file as
 the device tree. Check all eight addresses after a cold boot on the board.

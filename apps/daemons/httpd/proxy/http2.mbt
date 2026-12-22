@@ -6,7 +6,6 @@ priv struct Link {
   live : Ref[Int32]
   conn : @http2.Conn
   address : String
-  verify : (String) -> Bool
   connect : async () -> Manager
   writer : @async.Queue[@async.Queue[Unit]]
   mut observers : Int32
@@ -153,7 +152,6 @@ async fn multiplex(
   io : Peer,
   live : Ref[Int32],
   address : String,
-  verify : (String) -> Bool,
   connect : async () -> Manager,
 ) -> Unit {
   let settings = {
@@ -169,7 +167,6 @@ async fn multiplex(
     live,
     conn,
     address,
-    verify,
     connect,
     writer: @async.Queue(kind=Blocking(@http.MAX_STREAMS + 2)),
     observers: 0,

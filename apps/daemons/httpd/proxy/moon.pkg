@@ -3,7 +3,6 @@ import {
   "moonbitlang/core/buffer",
   "moonbitstack/moonhttp/http2",
   "moonbitstack/moonhttp/header",
-  "openlepus/daemons/httpd/auth",
   "openlepus/daemons/httpd/protocol",
   "openlepus/daemons/httpd/transport",
   "moonbitlang/core/async",

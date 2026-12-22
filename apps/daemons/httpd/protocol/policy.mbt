@@ -1,11 +1,7 @@
 ///|
 /// Rebuild each request from the fields the manager consumes. Credentials,
 /// hop-by-hop fields and caller-supplied management metadata stop here.
-fn admit(
-  request : @http1.Request,
-  address : String,
-  verify : (String) -> Bool,
-) -> Result[Call, Int32] {
+fn admit(request : @http1.Request, address : String) -> Result[Call, Int32] {
   guard request.version == "HTTP/1.1" && request.target =~ re"^/[!-~]*$" else {
     return Err(400)
   }
@@ -32,9 +28,6 @@ fn admit(
   guard headers.get("host") is Some(host) &&
     host =~ re"^[a-zA-Z0-9.\u{2d}]+(:[0-9]{1,5})?$" else {
     return Err(400)
-  }
-  guard headers.get("authorization") is Some(auth) && verify(auth) else {
-    return Err(401)
   }
   guard request.verb == "GET" || request.verb == "POST" else { return Err(405) }
   let length = match request.body {
@@ -103,11 +96,7 @@ fn secure_fields() -> Array[@header.Header] {
 ///|
 fn refusal_fields(status : Int32, target : String) -> Array[@header.Header] {
   let fields = secure_fields()
-  if status == 401 {
-    fields.push(
-      @header.Header::of("www-authenticate", "Basic realm=\"OpenLepus OS\""),
-    )
-  } else if status == 405 {
+  if status == 405 {
     let verb = if target == @model.EVENTS_PATH ||
       @model.AdminAction::parse(target) is Some(_) {
       "POST"

@@ -79,7 +79,7 @@ The [test driver](../tests/e2e/bpi-r3.mjs) boots a private copy of `bpi-r3/disk/
 
 The SD device tree maps switch ports 0–4 to WAN and LAN0–LAN3. The LAN test attaches all five ports, rejects unconnected QEMU backends and checks that LAN1–LAN3 accept separate connections. It verifies Linux services and routing only through WAN and LAN0. Forwarding through LAN1–LAN3 and between LAN ports under Linux remains unverified.
 
-The [offline test](../tests/e2e/bpi-r3.test.mjs) signs in with WAN disconnected. The [LAN test](../tests/e2e/bpi-r3-lan.test.mjs) exercises a separate DHCP client, local lease names, DNS forwarding, NAT, loss of the upstream and cold restart. It compares the observed lease to the dashboard, confirms a DHCP pool change over the live feed and checks that the setting survives another restart. Repeat both image commands together for a fresh identity and empty state. Keep the device directory, virtual disk and setup card private.
+The [offline test](../tests/e2e/bpi-r3.test.mjs) opens the HTTPS dashboard with WAN disconnected. The [LAN test](../tests/e2e/bpi-r3-lan.test.mjs) exercises a separate DHCP client, local lease names, DNS forwarding, NAT, loss of the upstream and cold restart. It compares the observed lease to the dashboard, confirms a DHCP pool change over the live feed and checks that the setting survives another restart. Repeat both image commands together for a fresh identity and empty state. Keep the device directory, virtual disk and setup card private.
 
 This test establishes automatic boot on the emulator. It does not establish boot on a physical board, the physical port order, wireless operation, Web Rescue or eMMC installation. Use the generated image only with the emulator.
 
@@ -146,16 +146,16 @@ Give the owner the single bilingual `setup.html` card in private, printed or on 
 | Three-guest lab with direct Linux boot | `admin/setup.html` |
 | Installed EFI or U-Boot router | `efi/admin/setup.html` or `direct/admin/setup.html` |
 
-Connect to the LAN with automatic addressing and use the address on the card. For a virtual device, use its assigned loopback port. Compare the certificate name and full SHA-256 fingerprint with the card before entering the login. Stop if either differs. The self-signed lab certificate is short-lived. Keep the matching card while using this disposable instance. Generating a new lab or factory identity invalidates the pairing with an older card. Never publish the card or include it in logs or screenshots.
+Connect to the LAN with automatic addressing and use the address on the card. For a virtual device, use its assigned loopback port. Compare the certificate name and full SHA-256 fingerprint with the card before opening the dashboard. Stop if either differs. The self-signed lab certificate is short-lived. Keep the matching card while using this disposable instance. Generating a new lab or factory identity invalidates the pairing with an older card. Never publish the card or include it in logs or screenshots.
 
 ## First setup
 
-1. Connect over the LAN and sign in with the [private setup card](#private-setup-card). The dashboard opens in English or Simplified Chinese according to the browser preference. Other preferences fall back to Simplified Chinese. The language switch keeps the active trial and its deadline.
+1. Use a trusted LAN. Anyone who can reach the dashboard can change settings without a password. Verify the certificate against the [private setup card](#private-setup-card). The dashboard opens in English or Simplified Chinese according to the browser preference. Other preferences fall back to Simplified Chinese. The language switch keeps the active trial and its deadline.
 2. Under **Set up this router**, select **Set LAN address** to review the wired settings. Keep the current address or try a new LAN subnet with a matching DHCP range. Keep the router address outside that range. A WAN connection is optional. Wireless controls appear only if the device supports them.
-3. If you change the address, renew your LAN connection and open the new HTTPS address. Verify the same certificate fingerprint before signing in. In the three-guest lab the LAN client follows the gateway, so keep the forwarded loopback URL. The single-guest wired lab has fixed forwarding and should keep its original LAN address.
+3. If you change the address, renew your LAN connection and open the new HTTPS address. Verify the same certificate fingerprint before confirming. In the three-guest lab the LAN client follows the gateway, so keep the forwarded loopback URL. The single-guest wired lab has fixed forwarding and should keep its original LAN address.
 4. Select **Confirm and save** within the 30-second trial. If disconnected, let the trial expire, reconnect to the previous address and start again. Closing the browser leaves the device timer running.
 
-On installed systems, a factory reset clears wired and wireless settings and restarts setup at the factory address. The login, certificate, user files and system slots survive. Sign in again with the original setup card. Direct Linux boot without an installed system has no Web reset action.
+On installed systems, a factory reset clears wired and wireless settings and restarts setup at the factory address. The certificate, user files and system slots survive. Verify the certificate again with the original setup card. Direct Linux boot without an installed system has no Web reset action.
 
 The [installed browser check](../tests/e2e/setup.test.mjs) starts each language with a fresh disposable EFI disk and a clean browser. A client on the isolated LAN renews its lease without any upstream guest. The check rejects a restart during a trial, interrupts that trial, then confirms the next. Two browsers verify a [device restart](firmware.md#diagnose-a-router-and-regain-access) and the saved LAN after one request. The check then resets the router and completes setup again.
 
@@ -170,7 +170,7 @@ node --test tests/e2e/embedded-lan.test.mjs
 
 The [ARM64 test](../tests/e2e/embedded-lan.test.mjs) boots `device/boot.cpio` directly on QEMU `virt` with an empty ext4 disk at `/dev/vda`. The controller starts one DHCPv4 server and one DNS forwarder. Both workers ship in the archive alongside the manager and controller. A missing worker fails startup. There is no dnsmasq fallback.
 
-An isolated Ethernet client obtains a lease and resolves its local name. A second boot reuses the disk and exposes only local HTTPS over loopback. The browser signs in with the matching setup card and checks the saved lease. This test covers direct Linux boot in emulation. Physical port mapping and board storage need separate verification.
+An isolated Ethernet client obtains a lease and resolves its local name. A second boot reuses the disk and exposes only local HTTPS over loopback. The browser verifies the matching certificate and checks the saved lease. This test covers direct Linux boot in emulation. Physical port mapping and board storage need separate verification.
 
 The standalone, BPI-R3 and [installed virtual device](firmware.md#choose-a-boot-path) production archives and the opt-in native maintenance archive omit BusyBox. The legacy serial-rescue profile remains frozen with its BusyBox applets until its replacement meets the recovery criteria. Independent lab peers and the explicit `direct-lab-reference` fixture still include BusyBox and are qualified separately.
 
@@ -198,7 +198,7 @@ export PATH="$build_dir/qemu/bin:$PATH"
 moon run tools/run.mbtx -- wired --device 9443
 ```
 
-Visit [the local dashboard](https://127.0.0.1:9443/) and sign in with the [wired setup card](#private-setup-card). The WAN has no peer. Try changing the DHCP pool and confirm within 30 seconds. QEMU forwards loopback traffic directly to the initial LAN address. A LAN address change leaves that fixed mapping unreachable until rollback. Use the [three-guest lab](#open-a-session) to follow address changes. Press Ctrl+C to end the disposable session.
+Visit [the local dashboard](https://127.0.0.1:9443/) and verify the certificate against the [wired setup card](#private-setup-card). The WAN has no peer. Try changing the DHCP pool and confirm within 30 seconds. QEMU forwards loopback traffic directly to the initial LAN address. A LAN address change leaves that fixed mapping unreachable until rollback. Use the [three-guest lab](#open-a-session) to follow address changes. Press Ctrl+C to end the disposable session.
 
 The launcher assigns `OPENLEPUS_WAN=eth1` and `OPENLEPUS_LAN=eth0` on this virtual board, disables simulated radios and supplies an ext4 disk at `/dev/vda`. The device has no station, serial command interpreter or upstream DNS provider. It starts with the static lab subnets. The [routing tests](../tests/e2e/routing.test.mjs) confirm DHCP mode offline and then attach an isolated WAN server. They also reverse the two port roles and verify a DHCP lease with a single isolated peer on a socket-only LAN.
 
@@ -516,7 +516,7 @@ The existing browser suites start their peers after the wired checkpoint. Their 
 | `http-listener` | The manager announces its listener inside the guest. |
 | `routing` | The [wired activation tasks](architecture.md#router-startup) have completed and the controller has published its first checkpoint. |
 | `client-start`, `discover`, `lease` | Client launch, first DHCP discovery attempt and configured wired lease. The interval from discovery to lease includes retries and client configuration. |
-| `wired-https` | The first authenticated request through the simulated wired client returns 200. This includes client boot and DHCP. Warm boots reuse the client and skip this request. |
+| `wired-https` | The first HTTPS request through the simulated wired client returns 200. This includes client boot and DHCP. Warm boots reuse the client and skip this request. |
 | `dashboard` | Chrome displays fresh subscription data. Cold boots include launching Chrome. Warm boots measure reconnection. |
 | `station-dhcp` | The simulated Wi-Fi station has obtained a lease. Direct Linux verification first exercises a rejected password. |
 
@@ -545,7 +545,7 @@ The test runner still reports assertions, test results and benchmark measurement
 
 For a direct wired lab boot, the runner can add `/run/https-trace` to a disposable archive. It skips this with `off`, on embedded images and in layout comparisons. Compare the worker's accept, TLS, request, upstream write, response and completion markers with the client's timeline. Times are host observations. A missing marker does not identify which endpoint closed a connection. On failure the runner allows up to 250 ms for a marker already in transit, without retrying the request.
 
-To isolate the [first authenticated GET](../tests/e2e/wired-https.test.mjs), select **ARM64 system** and set `https_boots` to 1–50 and diagnostics to `debug`. Odd boots use the reservation test's `dhcp` profile. Even boots use the `split` profile and the read-only settings fixture. Each boot gets a fresh guest, disk and connection. The test checks that the first request reaches a guest with one `/router` manager and one `/router httpd` process with a distinct PID. The first failure stops the series. For a local run with the [lab images](#build-the-guests), pinned QEMU and tcpdump on `PATH`, use
+To isolate the [first HTTPS GET](../tests/e2e/wired-https.test.mjs), select **ARM64 system** and set `https_boots` to 1–50 and diagnostics to `debug`. Odd boots use the reservation test's `dhcp` profile. Even boots use the `split` profile and the read-only settings fixture. Each boot gets a fresh guest, disk and connection. The test checks that the first request reaches a guest with one `/router` manager and one `/router httpd` process with a distinct PID. The first failure stops the series. For a local run with the [lab images](#build-the-guests), pinned QEMU and tcpdump on `PATH`, use
 
 ```sh
 OPENLEPUS_TEST_LOG=debug OPENLEPUS_HTTPS_CAPTURE=guest OPENLEPUS_HTTPS_BOOTS=2 node --test tests/e2e/wired-https.test.mjs

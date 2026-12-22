@@ -9,11 +9,11 @@ import { checkHardwareLayout } from "./device-archive.mjs";
 import { loopbackPort } from "./loopback.mjs";
 import { checkDeviceIdentity } from "./setup-card.mjs";
 
-async function systemStatus(port, card, ca) {
+async function systemStatus(port, ca) {
   return new Promise(resolve => {
     const request = get({
       hostname:"127.0.0.1", port, ca, path:"/api/v1/system",
-      auth:card.username + ":" + card.password, agent:false,
+      agent:false,
       signal:AbortSignal.timeout(2000),
     }, response => {
       response.resume();
@@ -23,9 +23,9 @@ async function systemStatus(port, card, ca) {
   });
 }
 
-async function expectWeb(port, card, ca) {
+async function expectWeb(port, ca) {
   for (let attempt = 0; attempt < 8; attempt++) {
-    if ((await systemStatus(port, card, ca)) === 200) return;
+    if ((await systemStatus(port, ca)) === 200) return;
     await delay(250);
   }
   assert.fail("Authenticated Web API did not recover");
@@ -81,12 +81,12 @@ test("BPI-R3 UART requires its own password and can recover the Web manager", {t
   checkHardwareLayout(archive);
   assert(archive.includes(await readFile(buildPath("aarch64/lepus-serial"))));
   assert(!archive.includes("bin/lsh\0"));
-  const card = checkDeviceIdentity(identity, archive);
+  checkDeviceIdentity(identity, archive);
   const passwordPath = buildPath(identity, "serial-password");
   const password = (await readFile(passwordPath, "utf8")).trim();
   assert.equal((await stat(passwordPath)).mode & 0o777, 0o600);
   assert(/^[0-9a-f]{48}$/.test(password));
-  assert(password !== card.password && !archive.includes(password), "serial password must stay private and independent");
+  assert(!archive.includes(password), "serial password must stay private and independent");
   const ca = await readFile(buildPath(identity, "server.crt"));
   const port = await loopbackPort();
   const router = await bootR3(t, dir, {port, serialRescue:true, wanDhcp:true, echoPeer:true});
@@ -94,7 +94,7 @@ test("BPI-R3 UART requires its own password and can recover the Web manager", {t
   await wakeLogin(router);
   router.send("root");
   await router.expect(/Password: /, 5000);
-  router.send(card.password);
+  router.send("invalid-serial-password");
   await router.expect(/Login incorrect/, 10000);
   await router.expect(/login: /, 10000);
   router.send("root");
@@ -187,19 +187,19 @@ test("BPI-R3 UART requires its own password and can recover the Web manager", {t
   for (let i=0;i<350 && router.upstream.acks===acknowledgements;i++) await delay(100);
   assert(router.upstream.acks > acknowledgements, "WAN renewal must receive a new ACK");
 
-  await expectWeb(port, card, ca);
+  await expectWeb(port, ca);
   const before = await servicePids(router);
   const pid = router.manager();
   assert(/^\d+$/.test(pid ?? "") && Number(pid) > 1);
   router.send("kill -STOP " + pid + " && printf 'manager paused\\n'");
   await router.expect(/(?:^|\n)manager paused\r?\n/, 5000);
-  assert.notEqual(await systemStatus(port, card, ca), 200);
+  assert.notEqual(await systemStatus(port, ca), 200);
   router.expectExit(pid);
   router.send("kill -TERM " + pid + "; kill -CONT " + pid);
   await router.expect(new RegExp("init: reaped pid=" + pid + " status="), 10000);
   const replacement = await router.expect(/init: started pid=(\d+)\r?\n/, 18000);
   assert.notEqual(replacement[1], pid);
-  await expectWeb(port, card, ca);
+  await expectWeb(port, ca);
   const after = await servicePids(router);
   assert.deepEqual(after, {...before, manager:{pid:replacement[1], parent:"1"}});
 
@@ -216,7 +216,7 @@ test("BPI-R3 UART requires its own password and can recover the Web manager", {t
     router.send(`kill -9 ${old}; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do p=$(cat /run/${file}.pid 2>/dev/null); [ -n "$p" ] && [ "$p" != ${old} ] && kill -0 "$p" 2>/dev/null && break; sleep 1; done; echo RESTART-${role}-$p`);
     const replaced = await router.expect(new RegExp(`RESTART-${role}-(\\d+)\\r?\\n`), 25000);
     assert.notEqual(replaced[1], old, `${role} must restart`);
-    await expectWeb(port, card, ca);
+    await expectWeb(port, ca);
     const current = await servicePids(router);
     for (const name of Object.keys(stable)) {
       if (name === role) assert.notEqual(current[name].pid, old, name);
@@ -232,7 +232,7 @@ test("BPI-R3 UART requires its own password and can recover the Web manager", {t
   const controller = await router.expect(/init: owner pid=(\d+)\r?\n/, 20000);
   assert.notEqual(controller[1], oldNetwork);
   await router.expect(/routing ready wan=wan lan=lan0/, 30000);
-  await expectWeb(port, card, ca);
+  await expectWeb(port, ca);
   const recovered = await servicePids(router);
   assert.equal(recovered.network.pid, controller[1]);
   assert.deepEqual(recovered.manager, stable.manager);
@@ -284,6 +284,6 @@ test("BPI-R3 UART requires its own password and can recover the Web manager", {t
   assert.match(offlinePing, /Diagnostic unavailable:.*echo socket failed/);
   assert.match(offlinePing, /OFFLINE-1/);
   assert.doesNotMatch(offlinePing, /No reply from/);
-  await expectWeb(offlinePort, card, ca);
+  await expectWeb(offlinePort, ca);
   offline.send("exit");
 });

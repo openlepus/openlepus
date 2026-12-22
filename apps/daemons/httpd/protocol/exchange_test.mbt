@@ -5,9 +5,7 @@ let home = b"GET / HTTP/1.1\r\nHost: r\r\nAuthorization: Basic fixture\r\n\r\n"
 fn admitted(request : Bytes) -> (@protocol.Exchange, @protocol.Forward) raise {
   let session = @protocol.Exchange::new()
   guard session.request(request) is Received(..) else { fail("missing head") }
-  let plan = session
-    .authorize("10.42.0.1", auth => auth == "Basic fixture")
-    .unwrap()
+  let plan = session.authorize("10.42.0.1").unwrap()
   (session, plan)
 }
 
@@ -19,7 +17,7 @@ test "admission consumes one fragmented request and never forwards credentials" 
     session.request(b"st: r\r\nAuthorization: Basic fixture\r\n\r\n" + home)
     is Received(home=true),
   )
-  let plan = session.authorize("10.42.0.1", _ => true).unwrap()
+  let plan = session.authorize("10.42.0.1").unwrap()
   assert_eq(plan.interim, None)
   assert_eq(plan.body_ms, None)
   assert_eq(plan.reply_ms, 60000)
@@ -28,11 +26,11 @@ test "admission consumes one fragmented request and never forwards credentials" 
   assert_eq(request.address, "10.42.0.1")
   assert_eq(request.target, "/")
   assert_eq(request.encode(), plan.head)
-  assert_true(session.authorize("10.42.0.1", _ => true) is Err(_))
+  assert_true(session.authorize("10.42.0.1") is Err(_))
 }
 
 ///|
-test "a partial header, EOF or refusal never produces a manager request" {
+test "partial input or EOF never produces a manager request" {
   for input in [b"", b"GET / HTTP/1.1\r\nHost: "] {
     let session = @protocol.Exchange::new()
     if !input.is_empty() {
@@ -43,14 +41,6 @@ test "a partial header, EOF or refusal never produces a manager request" {
     assert_eq(response.status, 400)
     assert_eq(session.failed(GatewayError), None)
   }
-  let session = @protocol.Exchange::new()
-  assert_true(session.request(home) is Received(..))
-  guard session.authorize("10.42.0.1", _ => false) is Err(wire) else {
-    fail("accepted invalid credentials")
-  }
-  let (response, _) = @http1.response(wire)
-  assert_eq(response.status, 401)
-  assert_eq(session.failed(RequestTimeout), None)
 }
 
 ///|

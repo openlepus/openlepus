@@ -164,8 +164,7 @@ async fn Slot::run(self : Slot, fields : Array[@header.Header]) -> Unit {
   if self.input is Refused {
     return
   }
-  let (call, expects) = match
-    @protocol.admit_http2(fields, link.address, link.verify) {
+  let (call, expects) = match @protocol.admit_http2(fields, link.address) {
     Err(n) => return self.reject(n, fields)
     Ok(plan) => plan
   }

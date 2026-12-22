@@ -24,7 +24,7 @@ for (const type of [1, 255]) {
     {timeout:45000}, t => serviceClient(t, type));
 }
 
-test("isolated IPv4 routing, authenticated subscriptions and recoverable settings", async t => {
+test("isolated IPv4 routing, HTTPS subscriptions and recoverable settings", async t => {
   const dir = await mkdtemp("/tmp/openlepus-links-");
   try {
     const router = boot(t, dir, "router", [["wan","01:01"],["lan","02:01"]], undefined, {startup:true});
@@ -224,11 +224,11 @@ test("wired device archive excludes peer programs, radio tools and test identiti
   assert(!wired.files.includes(candidate.files[0]) && !lab.files.includes(candidate.files[0]));
   assert(candidate.input.includes(await readFile(buildPath("aarch64/lepus-dhcpd"))));
   const identity = await archive("wired/identity");
-  assert.deepEqual(identity.files.sort(), ["etc/admin.crt", "etc/admin.key", "etc/admin.users"]);
+  assert.deepEqual(identity.files.sort(), ["etc/admin.crt", "etc/admin.key"]);
   const peer = await readFile(buildPath("lab.cpio"));
   const labCard = checkDeviceIdentity("admin", lab.input, peer, wired.input, identity.input);
   const wiredCard = checkDeviceIdentity("wired", identity.input, peer, wired.input, lab.input);
-  assert(labCard.password !== wiredCard.password && labCard.fingerprint !== wiredCard.fingerprint);
+  assert(labCard.fingerprint !== wiredCard.fingerprint);
   const bootImage = await readFile(buildPath("wired/boot.cpio"));
   assert(bootImage.equals(Buffer.concat([wired.input, identity.input])));
   for (const name of ["init", "router", "bin/busybox", "usr/sbin/dnsmasq", "sbin/nft"]) {
@@ -291,7 +291,7 @@ test("wired device keeps management and rolls back a change on read-only storage
   const router = boot(t, dir, "router", [["wan","11:01"],["lan","12:01"]], port, {wired, startup:true});
   await router.expect([/^routing ready wan=eth1 lan=eth0$/, /^OpenLepus OS  manager ready$/]);
   const page = await admin(t, port, {services:wiredServices, router, identity:"wired"});
-  const en = await secondAdmin(page, "wired");
+  const en = await secondAdmin(page);
   const before = await networkOnReload(en);
   assert.equal(before.settings.last, "10.42.0.141");
   await page.locator("#wired-toggle").click();
@@ -326,7 +326,7 @@ test("wired device serves both dashboards before its WAN connects", async t => {
     /^OpenLepus OS  manager ready$/,
   ]);
   const page = await admin(t, port, {services:wiredServices, router, identity:"wired"});
-  const en = await secondAdmin(page, "wired");
+  const en = await secondAdmin(page);
   for (const view of [page, en]) {
     await view.locator("#setup[data-state=ready]").waitFor();
     await view.locator("#wifi-state[data-state=absent]").waitFor();

@@ -4,7 +4,6 @@
 pub fn admit_http2(
   fields : Array[@header.Header],
   address : String,
-  verify : (String) -> Bool,
 ) -> Result[(Call, Bool), Int32] {
   let mut authority = None
   let mut host = None
@@ -62,7 +61,7 @@ pub fn admit_http2(
     expects,
     keep_alive: true,
   }
-  match admit(request, address, verify) {
+  match admit(request, address) {
     Ok(call) if call.encode().length() <= PREFIX + MAX_METADATA =>
       Ok(
         (

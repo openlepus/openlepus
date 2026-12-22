@@ -114,7 +114,7 @@ if (process.env.OPENLEPUS_LAB_REFERENCE === "1") {
   });
 }
 
-test("the factory disk has its own login outside the portable system slot", async () => {
+test("the factory disk has its own TLS identity outside the portable system slot", async () => {
   const device = await region(images+"/factory.img",65536,65536);
   const slot = await readFile(images+"/factory.olst");
   const archive = gunzipSync(slot.subarray(768 + Math.ceil(slot.readUInt32LE(260)/512)*512));
@@ -125,7 +125,7 @@ test("the factory disk has its own login outside the portable system slot", asyn
   const id = await readFile(images+"/admin/device-id");
   assert(device.includes(id) && card.device.endsWith(id.toString().trim()));
   const lab = setupCard("admin");
-  assert(card.password !== lab.password && card.fingerprint !== lab.fingerprint);
+  assert(card.fingerprint !== lab.fingerprint);
   if (direct) assert(device.equals(await readFile(images+"/provision/device")));
 });
 
@@ -155,7 +155,7 @@ if (browserInstall) {
   }
 }
 
-test(firmwareName + " isolated IPv4 routing and authenticated subscriptions", t => traceSteps(t, "firmware", async mark => {
+test(firmwareName + " isolated IPv4 routing and HTTPS subscriptions", t => traceSteps(t, "firmware", async mark => {
   const dir = await mkdtemp("/tmp/openlepus-links-");
   try {
     let checkData;
@@ -198,8 +198,6 @@ async function interruptUpdate(page, en, router, image, upload, mark) {
   const block = 131072;
   const prefix = 768 + 32 * Math.ceil((bytes.length - 768) / (block + 32));
   const origin = new URL(page.url()).origin;
-  const {username,password} = setupCard(images+"/admin");
-  const auth = username + ":" + password;
   const ca = await readFile(images+"/admin/server.crt");
   const records = await region(image,4096,1536);
   const base = 97*1048576;
@@ -219,7 +217,7 @@ async function interruptUpdate(page, en, router, image, upload, mark) {
     return response.status;
   }, serviceBefore);
   const start = () => request(origin+"/api/v1/update", {
-    method:"POST", auth, ca, agent:false,
+    method:"POST", ca, agent:false,
     headers:{Origin:origin,"Content-Type":"application/octet-stream","Content-Length":bytes.length},
   });
   async function reject() {
@@ -326,10 +324,9 @@ async function interruptLegacyUpdate(page, mark, repair) {
     return response.status;
   }, before);
   const origin = new URL(page.url()).origin;
-  const {username, password} = setupCard(images + "/admin");
   const ca = await readFile(images + "/admin/server.crt");
   const upload = request(origin + "/api/v1/update", {
-    method:"POST", auth:username + ":" + password, ca, agent:false,
+    method:"POST", ca, agent:false,
     headers:{Origin:origin, "Content-Type":"application/octet-stream", "Content-Length":bytes.length},
   });
   upload.on("error", () => {});

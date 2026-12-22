@@ -30,7 +30,6 @@ const disk = base + "/blank.ext4", kernel = buildPath("kernel/out/arch/arm64/boo
 const wired = name => read(buildPath("wired", name));
 const identity = {
   ca: wired("server.crt"),
-  auth: "admin:" + wired("password").toString().trim()
 };
 const root = read(out + "/root.cpio"), overlay = read(out + "/observer.cpio");
 

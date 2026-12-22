@@ -12,7 +12,6 @@ import {checkInstalledCommands} from "./command-archive.mjs";
 import {boot, connectLab, direct, firmware, firmwareName, images, slotHandoff} from "./router-lab.mjs";
 import {ACK, REQUEST, client as dhcpClient, openDhcp, shareLan} from "./dhcp-client.mjs";
 import {leaseLookups} from "./dns-wire.mjs";
-import {setupCard} from "./setup-card.mjs";
 
 assert(firmware, "Select OPENLEPUS_EFI and optionally OPENLEPUS_DIRECT_EFI");
 const profile = process.env.OPENLEPUS_INSTALLED_DEVELOPMENT === "1" ? "development" : "maintenance";
@@ -58,10 +57,9 @@ test(firmwareName + ` installed ${profile} excludes restarts during a firmware u
   const block = 131072;
   const prefix = 768 + 32 * Math.ceil((bytes.length - 768) / (block + 32));
   const origin = new URL(page.url()).origin;
-  const {username, password} = setupCard(images + "/admin");
   const ca = await readFile(images + "/admin/server.crt");
   const upload = request(origin + "/api/v1/update", {
-    method:"POST", auth:username + ":" + password, ca, agent:false,
+    method:"POST", ca, agent:false,
     headers:{Origin:origin, "Content-Type":"application/octet-stream", "Content-Length":bytes.length},
   });
   upload.on("error", () => {});

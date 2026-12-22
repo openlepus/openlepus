@@ -19,7 +19,7 @@ The installed virtual device uses the native wired controller and service roles.
 
 The firmware regression suite also builds an explicitly named `direct-lab-reference` fixture to retain the simulated-radio and configuration-reset checks. It contains BusyBox and reference providers, is isolated from device images and is never shipped. Build it only for tests with `moon run tools/image.mbtx -- factory --direct --lab-reference` and `moon run tools/image.mbtx -- update test-2 --direct --lab-reference`. The normal factory and update commands always select the native device image.
 
-The [image builder](../tools/image.mbtx) provisions identity, calibration data and an update public key outside the system slots. Every factory build creates a separate identity and [private setup card](testing.md#private-setup-card). Give the matching card to the owner offline and retain it for sign-in after reset. Keep signing keys, credentials, provisioned applications and disk images in the private [build directory](development.md#build-directory); do not attach them to reports.
+The [image builder](../tools/image.mbtx) provisions identity, calibration data and an update public key outside the system slots. Every factory build creates a separate identity and [private setup card](testing.md#private-setup-card). Give the matching card to the owner offline and retain it to verify the certificate after reset. Keep signing keys, credentials, provisioned applications and disk images in the private [build directory](development.md#build-directory); do not attach them to reports.
 
 The [build tool](../tools/firmware.mbtx) links ARM64 COFF objects with the freestanding [runtime adapter](../platform/efi/rescue/runtime.c). The generated MoonBit `main` initializes managed values before the optional boot policy and `openlepus_main`. Firmware services use standard UEFI protocols. No U-Boot source, object, assembly transform, library or custom firmware extension enters these applications. The [license inventory](firmware-licenses.md) records dependencies and notices.
 
@@ -58,7 +58,7 @@ Use the [forwarding test](testing.md#first-forwarded-round-trip) for whole-boot 
 
 Open **Network diagnostics** below the WAN readings. Each row shows observation age; expired or untimed evidence remains unverified. A gateway reply proves the next hop only. If local DNS works but upstream queries fail, check the WAN address and resolver, then retry from a client. Without a recent query, the result can remain unknown. Storage observations do not write to disk.
 
-The authenticated Linux device dashboard also offers read-only snapshots. Select a view again when you need a new reading. These views remain separate from the live service-health observations above.
+The Linux HTTPS dashboard also offers read-only snapshots. Select a view again when you need a new reading. These views remain separate from the live service-health observations above.
 
 | View | What to inspect |
 | --- | --- |
@@ -78,7 +78,7 @@ On an installed system, open **Show update and restart options**. Finish pending
 
 If access does not return, check the wired connection and last confirmed LAN address. A failed trial may have rolled back. Direct EFI enters **Web Rescue** if it cannot boot a valid system. A manager outage alone does not start Rescue.
 
-1. Use the isolated recovery link. On `virt`, configure the directly attached client as `10.0.2.20/24` and open `http://10.0.2.15/`. Tests expose only a loopback port. Never enter the dashboard password on this HTTP link.
+1. Use the isolated recovery link. On `virt`, configure the directly attached client as `10.0.2.20/24` and open `http://10.0.2.15/`. Tests expose only a loopback port.
 2. Read the diagnosis. Default Rescue is read-only. A [provisioned application](#offline-installation-and-browser-repair) uses a separate approval code and a signed package for installation or repair. Repair retains identity and settings.
 3. After Linux returns, reconnect at the saved HTTPS address, inspect the active system and confirm any trial before its deadline.
 

@@ -452,19 +452,18 @@ export async function admin(t, port, {
   const certificate = new X509Certificate(ca);
   if (card) {
     assert(certificate.subject === "CN=" + card.device && certificate.fingerprint256 === card.fingerprint,
-      "the setup card must match the TLS identity before sign-in");
+      "the setup card must match the TLS identity before access");
   }
-  const password = card ? card.password : (await readFile(buildPath(identity, "password"), "utf8")).trim();
-  const username = card ? card.username : "admin";
   const origin = "https://127.0.0.1:" + port;
-  function check(path, method, auth, first) {
+  function check(path, method, first) {
     return new Promise((resolve, reject) => {
       const started = performance.now();
       let stage = "connecting";
-      const req = request(origin + path, { method, ca, auth, agent: false, timeout: 8000 }, response => {
+      const req = request(origin + path, { method, ca, agent: false, timeout: 8000 }, response => {
         response.on("error", reject);
         response.once("end", () => {
-          if (response.complete) resolve(response.statusCode);
+          if (response.headers["www-authenticate"]) reject(new Error("unexpected authentication challenge"));
+          else if (response.complete) resolve(response.statusCode);
           else reject(new Error("incomplete response"));
         });
         response.resume();
@@ -490,7 +489,7 @@ export async function admin(t, port, {
     "Wired HTTPS first GET 200, complete response, proxy=" + (!trace.proxyExpected ? "off" : trace.proxy ? "seen" : "missing"),
     () => trace.report(reason)));
   try {
-    assert.equal(await check("/", "GET", username + ":" + password, trace), 200);
+    assert.equal(await check("/", "GET", trace), 200);
     router?.mark("wired-https");
     outcome = reason = "ok";
     if (firstOnly) await trace?.drain();
@@ -508,12 +507,11 @@ export async function admin(t, port, {
   const pin = createHash("sha256").update(key).digest("base64");
   const browser = await chromium.launch({channel:"chrome",args:["--ignore-certificate-errors-spki-list="+pin]});
   t.after(() => browser.close());
-  const page = await browser.newPage({locale, viewport, httpCredentials:{username,password,origin}});
+  const page = await browser.newPage({locale, viewport});
   await observeDashboard(page);
   observePage?.(page);
   page.on("observation", feed => feed.on("frame", ({payload}) => {
     assert(!String(payload).includes('"password"'), "private field in subscription");
-    if (card) assert(!String(payload).includes(password), "private login in subscription");
   }));
   async function openDashboard() {
     await page.goto(origin);
@@ -521,26 +519,24 @@ export async function admin(t, port, {
     router?.mark("dashboard");
   }
   await Promise.all([!firmware && initialHealth(page, services), openDashboard()]);
-  // Check denied requests once per boot path, outside the startup measurement.
+  // Check direct reads and missing-origin refusals once per boot path, outside the startup measurement.
   if (router) {
-    assert.equal(await check("/api/v1/update", "POST"), 401);
-    assert.equal(await check("/api/v1/system", "GET"), 401);
-    if (card) assert.equal(await check("/api/v1/listeners", "GET"), 401);
-    if (card) assert.equal(await check("/api/v1/processes", "GET"), 401);
-    if (card) assert.equal(await check("/api/v1/diagnostics/probe", "POST"), 401);
-    if (card) assert.equal(await check("/api/v1/filesystems", "GET"), 401);
-    assert.equal(await check("/api/v1/wireless", "POST"), 401);
-    assert.equal(await check("/api/v1/config", "POST"), 401);
-    assert.equal(await check("/", "GET", "admin:invalid"), 401);
+    assert.equal(await check("/api/v1/update", "POST"), firmware ? 403 : 405);
+    assert.equal(await check("/api/v1/system", "GET"), 200);
+    if (card) assert.equal(await check("/api/v1/listeners", "GET"), 200);
+    if (card) assert.equal(await check("/api/v1/processes", "GET"), 200);
+    if (card) assert.equal(await check("/api/v1/diagnostics/probe", "POST"), 403);
+    if (card) assert.equal(await check("/api/v1/filesystems", "GET"), 200);
+    assert.equal(await check("/api/v1/wireless", "POST"), 403);
+    assert.equal(await check("/api/v1/config", "POST"), 403);
   }
   return page;
 }
 
-export async function secondAdmin(page, identity = adminIdentity) {
+export async function secondAdmin(page) {
   const origin = new URL(page.url()).origin;
-  const password = (await readFile(buildPath(identity, "password"),"utf8")).trim();
   const other = await page.context().browser().newPage({
-    locale: "en-GB", httpCredentials: { username:"admin", password, origin },
+    locale: "en-GB",
     viewport: { width:390, height:844 },
   });
   await observeDashboard(other);

@@ -5,7 +5,6 @@ fn post(path : String, length : Int32) -> Array[@header.Header] {
     @header.Header::of(":scheme", "https"),
     @header.Header::of(":authority", "device"),
     @header.Header::of(":path", path),
-    @header.Header::of("authorization", "fixture"),
     @header.Header::of("content-length", length.to_string()),
   ]
 }
@@ -36,7 +35,7 @@ async test "only a clean end releases the last upload byte to the Manager" {
       let mut body = b""
       @async.with_task_group(group => {
         group.spawn_bg(() => {
-          multiplex(io, live, "lan", auth => auth == "fixture", () => {
+          multiplex(io, live, "lan", () => {
             calls += 1
             {
               read: n => {
@@ -92,7 +91,6 @@ fn blocked_link(live : Ref[Int32], opened : () -> Unit) -> Link {
     conn: @http2.Conn::new(Server),
     live,
     address: "lan",
-    verify: _ => true,
     connect: () => {
       opened()
       waiting.get()

@@ -106,11 +106,10 @@ pub struct Forward {
 pub fn Exchange::authorize(
   self : Exchange,
   address : String,
-  verify : (String) -> Bool,
 ) -> Result[Forward, Bytes] {
   guard self.phase is Checking(request) else { return Err(refused(400)) }
   self.phase = Finished
-  let outgoing = match admit(request, address, verify) {
+  let outgoing = match admit(request, address) {
     Ok(outgoing) => outgoing
     Err(status) => return Err(refused(status, target=request.target))
   }

@@ -6,7 +6,7 @@ import {
 }
 
 // Values
-pub async fn serve(@transport.Stream, String, String) -> Unit
+pub async fn serve(@transport.Stream, String) -> Unit
 
 // Errors
 
