@@ -62,7 +62,7 @@ The [standalone wired and BPI-R3 images](docs/service-management.md#current-imag
 
 Packaging common code once reduces duplication in the image. Linux can also share the executable's read-only code pages across these processes, reducing duplicated memory use. Each role retains its own heap, stack and runtime state in a separate process.
 
-- **Control plane** — PID 1 supervises the Web manager and network controller separately. The controller applies network settings and starts the HTTPS worker on the wired LAN. After authentication, the worker sends a typed request to the manager over a Unix domain socket.
+- **Control plane** — PID 1 supervises the Web manager and network controller separately. The controller applies network settings and starts the HTTPS worker on the wired LAN. The worker validates the request and sends a typed request to the manager over a Unix domain socket.
 - **Live dashboard** — Each page requests [server-sent events](docs/reactivity.md#read-only-event-subscription). HTTP/2 lets tabs share a connection. With HTTP/1.1 the dashboard requests short batches so other requests can use the connection between batches.
 - **Network services** — The DHCPv4 server restores saved leases after a restart. The DNS forwarder resolves names from those leases even when the upstream is unavailable. The network controller runs the OpenLepus WAN DHCP client in-process.
 
@@ -70,9 +70,9 @@ These device images start the OpenLepus DHCPv4 server and DNS forwarder on first
 
 ### Maintenance toolbox
 
-The [maintenance toolbox](https://github.com/openlepus/openlepus/issues/238) aims to give Web, command-line tools, the optional Shell and automation the same typed operations. For example, the [media probe](libs/model/rescue/media_probe.mbt) decides which blocks to read. On installed virtual systems, Linux exposes read-only media diagnosis through the local commands and authenticated Web dashboard; UEFI Rescue reads blocks through firmware. Recognizing a layout does not verify its contents or authorize writes. The current U-Boot adapter has no block access.
+The [maintenance toolbox](https://github.com/openlepus/openlepus/issues/238) aims to give Web, command-line tools, the optional Shell and automation the same typed operations. For example, the [media probe](libs/model/rescue/media_probe.mbt) decides which blocks to read. On installed virtual systems, Linux exposes read-only media diagnosis through the local commands and HTTPS dashboard; UEFI Rescue reads blocks through firmware. Recognizing a layout does not verify its contents or authorize writes. The current U-Boot adapter has no block access.
 
-The default installed image omits Shell. The experimental [maintenance and development profiles](docs/firmware.md#installed-maintenance-profile) can include an authenticated `/bin/lsh` process. Removing its hard link hides that entry. Excluding the code requires a build without Shell. Production operation and recovery must work through Web alone. The standalone, BPI-R3 and installed production images omit BusyBox. [Legacy serial recovery](https://github.com/openlepus/openlepus/issues/17) and isolated reference fixtures still use it.
+The default installed image omits Shell. The experimental [maintenance and development profiles](docs/firmware.md#installed-maintenance-profile) can include `/bin/lsh`. On 0.0.1 demo media, anyone with UART access can press Enter to use the shell without a password. Keep the console physically isolated. Removing its hard link hides that entry. Excluding the code requires a build without Shell. Production operation and recovery must work through Web alone. The standalone, BPI-R3 and installed production images omit BusyBox. [Legacy serial recovery](https://github.com/openlepus/openlepus/issues/17) and isolated reference fixtures still use it.
 
 ### Web Rescue
 

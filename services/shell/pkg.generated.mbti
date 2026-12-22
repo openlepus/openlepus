@@ -6,8 +6,6 @@ pub async fn command(Array[String]) -> Int32
 
 pub fn configure_catalog(() -> Array[String], async (String, Array[String]) -> Int32?) -> Bool
 
-pub async fn native_login() -> Unit
-
 // Errors
 
 // Types and methods

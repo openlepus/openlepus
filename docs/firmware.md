@@ -119,7 +119,7 @@ The application connects firmware controllers, takes exclusive SNP ownership and
 
 ### Installed maintenance profile
 
-The experimental installed shell-enabled factory image uses a separate `direct-maintenance` or `efi-maintenance` output and signing key. Production may explicitly select this authenticated maintenance capability at build time; boot, networking, services, Web management and recovery must also work when it is omitted. Its private device provisioning contains a unique UART credential, while the signed system chooses whether `/bin/lsh` is included. Keep the generated `admin/serial-password`, provisioning files and signing key private. A shell-free update leaves the per-device credential in place; a later shell-enabled update uses the same credential. Removing a hard link alone cannot remove shell code from the multi-call ELF: excluding it requires a shell-free build. An installation without a provisioned credential fails closed if it receives a shell-enabled system.
+The experimental installed shell-enabled factory image uses a separate `direct-maintenance` or `efi-maintenance` output and signing key. The signed system selects whether to include `/bin/lsh`. On 0.0.1 demo images that include it, press Enter on the UART to start a session without a username or password. Restrict physical access. No serial credential is provisioned. A shell-free update disables console input. Restoring a shell-enabled system restores direct access. Removing a hard link alone leaves the shell code in the multi-call ELF. Boot, networking, services, Web management and recovery must also work with Shell omitted.
 
 For the isolated direct EFI guest, build the device programs and then run:
 

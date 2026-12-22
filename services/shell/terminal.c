@@ -59,28 +59,6 @@ int openlepus_shell_console(void) {
   return 0;
 }
 
-// A missing, replaced, oversized or non-private record never authenticates.
-// The fixed path is installed only in the opt-in maintenance image.
-int openlepus_shell_credential(unsigned char *out) {
-  int fd = open("/etc/lepus-serial-credential", O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
-  if (fd < 0) return -errno;
-  struct stat st;
-  if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_uid != 0 ||
-      (st.st_mode & 07777) != 0600 || st.st_size != 61) {
-    close(fd);
-    return -EPERM;
-  }
-  size_t used = 0;
-  while (used < 61) {
-    ssize_t n = read(fd, out + used, 61 - used);
-    if (n < 0 && errno == EINTR) continue;
-    if (n <= 0) { close(fd); return -EIO; }
-    used += n;
-  }
-  close(fd);
-  return out[60] == '\n' ? 60 : -EINVAL;
-}
-
 // One terminal session per process. No descriptors or privileges are acquired.
 int openlepus_shell_enter(void) {
   if (active) return EBUSY;

@@ -20,7 +20,6 @@ test(firmwareName + ` installed ${profile} excludes restarts during a firmware u
   {timeout:150000}, async t => {
   const dir = await mkdtemp("/tmp/openlepus-installed-write-gate-");
   t.after(() => rm(dir, {recursive:true, force:true}));
-  const serialPassword = (await readFile(images + "/admin/serial-password", "utf8")).trim();
   let serial = "", cursor = 0;
   const router = boot(t, dir, "router", [["wan", "01:01"], ["lan", "02:01"]], undefined, {
     onSerialData: chunk => { serial += chunk.toString(); },
@@ -32,15 +31,11 @@ test(firmwareName + ` installed ${profile} excludes restarts during a firmware u
       if (index >= 0) { cursor = index + text.length; return; }
       await delay(25);
     }
-    t.diagnostic(serial.slice(-4000).replaceAll(serialPassword, "<credential>"));
+    t.diagnostic(serial.slice(-4000));
     throw Error("serial output not observed: " + text);
   }
-  await prompt("Press Enter to log in", 30000);
+  await prompt("Press Enter to open the demo shell", 30000);
   router.send("");
-  await prompt("login: ");
-  router.send("root");
-  await prompt("Password: ");
-  router.send(serialPassword);
   await prompt("lepus> ");
   const {page} = await connectLab(t, dir, router);
   await page.locator('#status[data-state="fresh"]').waitFor({timeout:60000});
@@ -116,10 +111,9 @@ test(firmwareName + ` installed ${profile} excludes restarts during a firmware u
     if (after === 409) await delay(100);
   }
   assert.equal(after, 202);
-  assert(!serial.includes(serialPassword), "serial password must not be echoed");
 });
 
-test(firmwareName + ` installed ${profile} provisions a private login and enters lsh`, {timeout:120000}, async t => {
+test(firmwareName + ` installed ${profile} enters lsh without a password`, {timeout:120000}, async t => {
   const device = await region(images + "/factory.img", 65536, 65536);
   const {archive:system} = await checkInstalledCommands(images + "/factory", profile, direct);
   const entries = data => execFileSync("cpio", ["-it", "--quiet"], {input:data, encoding:"utf8"}).trim().split("\n");
@@ -127,7 +121,7 @@ test(firmwareName + ` installed ${profile} provisions a private login and enters
   for (const path of ["usr/bin/openssl", "usr/lib/libcrypto.so.3", "usr/lib/libssl.so.3"]) {
     assert.equal(signed.includes(path), !direct, path);
   }
-  assert(seed.includes("etc/lepus-serial-credential"));
+  assert(!seed.includes("etc/lepus-serial-credential"));
   for (const name of ["bin/lsh", "etc/securetty", "etc/lepus-native-shell"]) {
     assert(signed.includes(name), name);
     assert(!seed.includes(name), name);
@@ -145,7 +139,6 @@ test(firmwareName + ` installed ${profile} provisions a private login and enters
     assert.equal(entry.dev, shared.dev, link);
   }
   assert.deepEqual(await readFile(inspect + "/sbin/lepus"), await readFile(buildPath(`aarch64/lepus-${profile}`)));
-  const password = (await readFile(images + "/admin/serial-password", "utf8")).trim();
   const dir = await mkdtemp("/tmp/openlepus-installed-maintenance-");
   t.after(() => rm(dir, {recursive:true, force:true}));
   let serial = "", cursor = 0;
@@ -159,15 +152,11 @@ test(firmwareName + ` installed ${profile} provisions a private login and enters
       if (index >= 0) { cursor = index + text.length; return; }
       await delay(25);
     }
-    t.diagnostic(serial.slice(-8000).replaceAll(password, "<credential>"));
+    t.diagnostic(serial.slice(-8000));
     throw Error("serial prompt not observed: " + text);
   }
-  await expect("Press Enter to log in", 20000);
+  await expect("Press Enter to open the demo shell", 20000);
   router.send("");
-  await expect("login: ");
-  router.send("root");
-  await expect("Password: ");
-  router.send(password);
   await expect("lepus> ");
   router.send("version");
   await expect("OpenLepus factory");
@@ -215,37 +204,13 @@ test(firmwareName + ` installed ${profile} provisions a private login and enters
   }
   assert.equal(new Set(Object.values(processes).map(p => p.pid)).size, 6);
   router.send("exit");
-  await expect("Press Enter to log in");
+  await expect("Press Enter to open the demo shell");
   router.send("");
-  await expect("login: ");
-  assert(!serial.includes(password), "serial password must not be echoed");
+  await expect("lepus> ");
+  assert(!/login: |Password: /.test(serial));
 });
 
-test(firmwareName + ` installed ${profile} fails closed without its device credential`, {timeout:120000}, async t => {
-  const dir = await mkdtemp("/tmp/openlepus-installed-no-credential-");
-  t.after(() => rm(dir, {recursive:true, force:true}));
-  await copyFile(images + "/factory.img", dir + "/state.img");
-  const seed = await region(dir + "/state.img", 65536, 65536);
-  const name = Buffer.from("etc/lepus-serial-credential\0");
-  const index = seed.indexOf(name);
-  assert(index >= 0 && seed.indexOf(name, index + 1) < 0);
-  // Keep the newc record size and all unrelated per-device data intact.
-  seed[index + name.length - 2] = "x".charCodeAt(0);
-  const disk = await open(dir + "/state.img", "r+");
-  try { await disk.write(seed, 0, seed.length, 65536); }
-  finally { await disk.close(); }
-  let serial = "";
-  const router = boot(t, dir, "router", [["wan", "01:01"], ["lan", "02:01"]], undefined, {
-    onSerialData: chunk => { serial += chunk.toString(); },
-  });
-  await router.expect(/maintenance credential unavailable/);
-  const {page} = await connectLab(t, dir, router);
-  await page.locator('#status[data-state="fresh"]').waitFor({timeout:60000});
-  await delay(2000);
-  assert(!/Press Enter to log in|login: |Password: |lepus> /.test(serial));
-});
-
-test(firmwareName + " production remains log-only with a retained serial credential", {timeout:120000}, async t => {
+test(firmwareName + " production remains log-only after switching from a shell image", {timeout:120000}, async t => {
   const {slot:update, archive:system} = await checkInstalledCommands(images + "/test-2", "production", direct);
   const entries = execFileSync("cpio", ["-it", "--quiet"], {input:system, encoding:"utf8"}).trim().split("\n");
   for (const name of ["bin/lsh", "bin/busybox", "etc/securetty", "etc/lepus-native-shell", "etc/lepus-serial-credential"]) {
@@ -265,7 +230,7 @@ test(firmwareName + " production remains log-only with a retained serial credent
   const before = serial.length;
   router.send("OPENLEPUS_UART_INPUT_SENTINEL");
   await delay(2000);
-  assert(!/OPENLEPUS_UART_INPUT_SENTINEL|Press Enter to log in|login: |Password: |lepus> /.test(serial.slice(before)));
+  assert(!/OPENLEPUS_UART_INPUT_SENTINEL|Press Enter to open the demo shell|login: |Password: |lepus> /.test(serial.slice(before)));
 });
 
 // A progress event or a new boot slot cannot stand in for a delivered receipt.
@@ -387,7 +352,7 @@ test(firmwareName + ` signed updates disable and restore the ${profile} console`
   const before = serial.length;
   router.send("OPENLEPUS_UART_INPUT_SENTINEL");
   await delay(2000);
-  assert(!/OPENLEPUS_UART_INPUT_SENTINEL|Press Enter to log in|login: |Password: |lepus> /.test(serial.slice(before)));
+  assert(!/OPENLEPUS_UART_INPUT_SENTINEL|Press Enter to open the demo shell|login: |Password: |lepus> /.test(serial.slice(before)));
   await client.waitForRelay();
   await restartInstalledDhcp(t, dir, router, page, peer);
   disconnect();
@@ -416,13 +381,7 @@ test(firmwareName + ` signed updates disable and restore the ${profile} console`
     }
     throw Error("serial prompt not observed: " + text);
   }
-  await prompt("Press Enter to log in");
+  await prompt("Press Enter to open the demo shell");
   router.send("");
-  await prompt("login: ");
-  router.send("root");
-  await prompt("Password: ");
-  const password = (await readFile(images + "/admin/serial-password", "utf8")).trim();
-  router.send(password);
   await prompt("lepus> ");
-  assert(!serial.includes(password), "serial password must not be echoed");
 }));

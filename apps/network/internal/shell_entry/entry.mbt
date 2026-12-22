@@ -1,6 +1,6 @@
 ///|
 /// Only shell-enabled images link this entry. Each image supplies both its
-/// direct catalog and the subset available inside its authenticated shell.
+/// direct catalog and the subset available inside its interactive shell.
 pub async fn run(
   select~ : (Array[String], (String) -> String?) -> (String, Array[String])?,
   dispatch~ : async (String, Array[String], (String, Array[String]) -> Bool) -> Int32?,

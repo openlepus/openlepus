@@ -55,22 +55,22 @@ Relative to the [build directory](development.md#build-directory), the outputs a
 
 The hardware variant sets all eight Ethernet addresses and creates a unique TLS key and a 365-day self-signed certificate. Rebuilding `device --hardware` replaces the provisioning identity; rebuild the dependent disk and hand out the matching setup card together. The emulator's `device/` and `bpi-r3/disk/` outputs remain independent. These commands create regular files and do not write block devices or the board's factory area. The image contains the OpenLepus DHCPv4 server and DNS forwarder.
 
-## Optional serial rescue login
+## Optional serial rescue console
 
-Build a separate hardware TF card with a UART login for maintenance when Linux has started and the Web interface is unavailable.
+Build a separate hardware TF card with a UART shell for maintenance when Linux has started and the Web interface is unavailable.
 
 ```sh
 moon run tools/image.mbtx -- device --hardware --serial-rescue
 moon run tools/image.mbtx -- bpi-r3 --hardware .local/hardware/bpi-r3.macs --serial-rescue
 ```
 
-Pair `bpi-r3/hardware-rescue-disk/sd.img` with `device-hardware-rescue/setup.html` and `device-hardware-rescue/serial-password` in the build directory. Keep these files private. Each build generates an independent serial password. The UART login grants root access to the running Linux system. The regular hardware TF image has a log-only UART.
+Pair `bpi-r3/hardware-rescue-disk/sd.img` with `device-hardware-rescue/setup.html`. This isolated demo image grants anyone connected to the UART a root shell without a password. Restrict physical access. The regular hardware TF image keeps UART log-only.
 
-Connect as [described above](#preserve-the-original-board), press Enter after Linux starts and sign in as `root` with the serial password. Start the terminal capture at power-on for boot and live service output. From the shell, run `dmesg` for the kernel log, `ip link`, `ip addr` and `ip route` for current network state, and `ps -o pid,ppid,args` to identify processes.
+Connect as [described above](#preserve-the-original-board), then press Enter after Linux starts to open the root shell. Start the terminal capture at power-on for boot and live service output. From the shell, run `dmesg` for the kernel log, `ip link`, `ip addr` and `ip route` for current network state, and `ps -o pid,ppid,args` to identify processes.
 
-For a service restart, identify its current PID and send `kill -TERM PID`. The executable path identifies the role, for example `/sbin/dhcpd` or `/sbin/network`. PID 1 replaces `manager` and `network`. The network controller replaces `httpd`, `dhcpd`, `dnsd` and `ntpd`. Target only the selected PID; the six names are hard links to the same ELF. Check the process list for a replacement. Where possible, also verify recovery from a wired client. Run `exit` when finished and press Enter for a fresh login.
+For a service restart, identify its current PID and send `kill -TERM PID`. The executable path identifies the role, for example `/sbin/dhcpd` or `/sbin/network`. PID 1 replaces `manager` and `network`. The network controller replaces `httpd`, `dhcpd`, `dnsd` and `ntpd`. Target only the selected PID; the six names are hard links to the same ELF. Check the process list for a replacement. Where possible, also verify recovery from a wired client. Run `exit` when finished and press Enter for a fresh session.
 
-The login starts under Linux PID 1. If boot stops before PID 1, capture the last serial milestone and follow the board boot procedure below. The standard TF image remains available at `bpi-r3/hardware-disk/sd.img` after building the rescue variant.
+The console starts under Linux PID 1. If boot stops before PID 1, capture the last serial milestone and follow the board boot procedure below. The standard TF image remains available at `bpi-r3/hardware-disk/sd.img` after building the rescue variant.
 
 ## Verify before writing a card
 
@@ -86,7 +86,7 @@ OPENLEPUS_BPI_R3_TARGET=hardware node --test --test-concurrency=1 tests/e2e/{bpi
 
 The tests exercise automatic SD boot, the matching setup card, offline HTTPS access, DHCP leases, DNS forwarding, NAT, upstream loss and persisted settings across a restart. The CI job reuses the same cached emulator, kernel and firmware for both variants. Emulator results do not establish physical boot, electrical behavior, wireless support or eMMC installation.
 
-After building the serial rescue variant, run `node --test tests/e2e/bpi-r3-serial.test.mjs` to check password separation, shell diagnostics, Web manager replacement and logout on the virtual UART.
+After building the serial rescue variant, run `node --test tests/e2e/bpi-r3-serial.test.mjs` to check direct entry, shell diagnostics, Web manager replacement and exit on the virtual UART.
 
 For diagnosis, create a private directory and set `OPENLEPUS_BPI_R3_LOG_DIR` to its absolute path when running the tests. The driver retains the last 128 KiB of each guest's serial output in a separate mode-600 file. Keep these logs private; they can contain device identity and network data.
 
@@ -169,7 +169,7 @@ The card sets U-Boot's GMAC environment from the same private address file as
 the device tree. Check all eight addresses after a cold boot on the board.
 Emulator results alone cannot establish the physical U-Boot handoff.
 
-The opt-in native maintenance image enters `/bin/lsh` after authentication and
+The opt-in native maintenance image enters `/bin/lsh` when you press Enter and
 provides the installed OpenLepus commands as hard links. It does not include
 BusyBox. The regular image has a log-only UART and also omits BusyBox. The
 frozen legacy serial-rescue image retains BusyBox, its applet links and `ldd`

@@ -62,7 +62,7 @@ OpenLepus 内置 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两个�
 
 这种组织方式减少了各个程序中重复打包的公共代码，并允许多个进程共享同一文件的只读代码页，降低存储和内存的重复占用。各角色仍有独立的进程、堆、栈和运行状态。
 
-- **控制面**　PID 1 分别监督 Web 管理服务和网络控制器。网络控制器应用网络配置，并在有线局域网上启动 HTTPS 进程。HTTPS 进程验证身份后，通过 Unix 域套接字向管理服务发送类型化请求。
+- **控制面**　PID 1 分别监督 Web 管理服务和网络控制器。网络控制器应用网络配置，并在有线局域网上启动 HTTPS 进程。HTTPS 进程校验请求后，通过 Unix 域套接字向管理服务发送类型化请求。
 - **实时看板**　每个页面通过[服务器发送事件（SSE）](docs/reactivity.md#read-only-event-subscription)接收状态更新。使用 HTTP/2 时，多个标签页可以共用一条连接。回退到 HTTP/1.1 时，看板分批读取事件，在两批之间让出连接供其他请求使用。
 - **网络服务层**　DHCPv4 服务器在重启后恢复已保存的租约。即使上游不可用，DNS 转发器也能根据租约解析本地域名。网络控制器在进程内运行 OpenLepus 的 WAN DHCP 客户端。
 
@@ -70,9 +70,9 @@ OpenLepus 内置 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两个�
 
 ### 维护工具箱
 
-[维护工具箱](https://github.com/openlepus/openlepus/issues/238)的目标是让 Web、命令行、可选 Shell 和自动化程序调用同一套类型化接口。例如，[介质探测逻辑](libs/model/rescue/media_probe.mbt)决定需要读取哪些块。在安装式虚拟系统中，Linux 已通过本地命令和经过认证的 Web 管理页提供只读介质诊断；UEFI 救援应用通过固件读取块。识别出介质布局不代表已验证内容，也不授予写入权限。当前 U-Boot 适配器没有块读取能力。
+[维护工具箱](https://github.com/openlepus/openlepus/issues/238)的目标是让 Web、命令行、可选 Shell 和自动化程序调用同一套类型化接口。例如，[介质探测逻辑](libs/model/rescue/media_probe.mbt)决定需要读取哪些块。在安装式虚拟系统中，Linux 已通过本地命令和HTTPS 管理页提供只读介质诊断；UEFI 救援应用通过固件读取块。识别出介质布局不代表已验证内容，也不授予写入权限。当前 U-Boot 适配器没有块读取能力。
 
-默认安装镜像不含 Shell。实验性的[维护和开发镜像](docs/firmware.md#installed-maintenance-profile)可包含独立运行、需要认证的 `/bin/lsh`。删除硬链接只能移除入口，要排除 Shell 代码需在构建时关闭该选项。生产系统必须支持仅通过 Web 完成管理和恢复。独立有线设备、BPI-R3 和安装式生产镜像均不含 BusyBox。[旧版串口救援](https://github.com/openlepus/openlepus/issues/17)和隔离的对照实验仍在使用它。
+默认安装镜像不含 Shell。实验性的[维护和开发镜像](docs/firmware.md#installed-maintenance-profile)可包含独立运行的 `/bin/lsh`。0.0.1 仅供功能演示，连接串口后按回车即可进入 Shell，无需密码。请限制设备和串口的物理访问。删除硬链接只能移除入口，要排除 Shell 代码需在构建时关闭该选项。生产系统必须支持仅通过 Web 完成管理和恢复。独立有线设备、BPI-R3 和安装式生产镜像均不含 BusyBox。[旧版串口救援](https://github.com/openlepus/openlepus/issues/17)和隔离的对照实验仍在使用它。
 
 ### Web Rescue
 

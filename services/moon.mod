@@ -13,5 +13,4 @@ import {
   "openlepus/model@0.1.0",
   "gmlewis/sha256@0.18.3",
   "moonbit-community/proton_rsa@0.11.5",
-  "moonbitstack/mooncrypt@0.5.4",
 }

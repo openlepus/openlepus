@@ -59,7 +59,7 @@ static void fault(void) {
 #else
           if (eq(buf, "-lsh") || eq(buf, "/bin/lsh") || eq(buf, "lsh")) {
 #endif
-            // Give the test time to enter an authenticated shell session.
+            // Give the test time to enter a demo shell session.
             delay(20);
 #ifdef TARGET_MANAGER
             if (sc(129, pid, 19, 0, 0, 0, 0) == 0) {

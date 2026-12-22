@@ -206,7 +206,7 @@ The launcher assigns `OPENLEPUS_WAN=eth1` and `OPENLEPUS_LAN=eth0` on this virtu
 | --- | --- |
 | Both comparison routers | Init, manager and [HTTPS worker](service-management.md#https-worker), BusyBox for basic Linux operations, nft and [dnsmasq](../platform/linux/reference.list) |
 | [Wired](../platform/linux/wired-fixture.list) | `/network` and the [shared services](../platform/linux/admin.list). The base archive `wired/router.cpio` has no credentials. Only the private test boot combines it with `wired/identity.cpio`. |
-| [Lab](../platform/linux/lab.list) | `/lab` supports peer roles and adds [radio tools](../platform/linux/radio.list) including ip, iw, hostapd, wpa_supplicant and their control clients. The lab has its own management and Wi-Fi credentials. |
+| [Lab](../platform/linux/lab.list) | `/lab` supports peer roles and adds [radio tools](../platform/linux/radio.list) including ip, iw, hostapd, wpa_supplicant and their control clients. The lab has its own TLS identity and Wi-Fi credentials. |
 
 Run the following check to compare the unpacked file lists and report uncompressed archive sizes for your build.
 
@@ -426,9 +426,9 @@ Check the [Linux launch contract](service-management.md) with the [role matrix a
 The current service layouts still use `lepus <role>`; the following checks are acceptance criteria for their migration, not claims about already shipped images.
 
 - Inspect each production, development and maintenance image after packaging and at runtime. Confirm every OpenLepus service role, including manager and network controller, and each included maintenance command has its intended hard-link name. Compare both device and inode, verify one backing ELF and count its storage once. Check ownership, permissions, link collisions and filesystems that cannot create hard links.
-- Invoke each included diagnostic by its hard-link name with valid, invalid and extra arguments. Compare results, exit status and permissions with the corresponding typed operation. Verify `argv[0]` cannot bypass authentication, service admission or rejection of retired WAN callback markers.
+- Invoke each included diagnostic by its hard-link name with valid, invalid and extra arguments. Compare results, exit status and permissions with the corresponding typed operation. Verify `argv[0]` cannot bypass console checks, service admission or rejection of retired WAN callback markers.
 - Start every service through its intended supervisor, verify executable identity and the complete parent and argument chain independently, then test restart, lock ownership, controller takeover and manager replacement. Reject forged names, unexpected parents and unauthorized direct starts. Confirm a shared inode does not merge the roles into one process.
-- On maintenance media, authenticate into the interactive hard-link shell, run multiple commands without a prefix, and check failed authentication, echo, logout, termination and reauthentication. Verify Web management and recovery with the optional shell omitted. Run the same tests in isolated ARM64 guests and separately record physical-board evidence.
+- On maintenance media, press Enter to open the interactive hard-link shell, run multiple commands without a prefix, and check command echo, exit, termination and fresh sessions without a password. Verify Web management and recovery with the optional shell omitted. Run the same tests in isolated ARM64 guests and separately record physical-board evidence.
 
 ## Automated checks
 

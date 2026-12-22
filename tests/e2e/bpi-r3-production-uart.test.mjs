@@ -24,7 +24,7 @@ test("production UART stays log-only while HTTPS API remains available", {timeou
   router.send("OPENLEPUS_UART_INPUT_SENTINEL");
   router.send("root");
   router.send("\x03");
-  const forbidden = /OPENLEPUS_UART_INPUT_SENTINEL|login: |Password: |lepus> |(?:^|\n)(?:\/|~) # /;
+  const forbidden = /OPENLEPUS_UART_INPUT_SENTINEL|Press Enter to open the demo shell|login: |Password: |lepus> |(?:^|\n)(?:\/|~) # /;
   await router.rejectOutput(forbidden, 3000).catch(error => {
     t.diagnostic("Unexpected UART marker: " + (router.pendingOutput().match(forbidden)?.[0] ?? "unknown"));
     throw error;
