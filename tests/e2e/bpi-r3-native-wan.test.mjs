@@ -26,6 +26,16 @@ test("native maintenance keeps WAN renewal, gateway probing and Web available", 
   assert(router.upstream.gatewayEchoes > 0, "controller gateway probe must reach the independent upstream");
   await expectWeb(port, identity);
   await enterDemoShell(router);
+  // Cancel only once the independent peer has seen an in-flight probe.
+  const requests = router.upstream.echoRequests;
+  router.upstream.echoEnabled = false;
+  router.send("ping 192.0.2.2");
+  for (let i = 0; i < 200 && router.upstream.echoRequests === requests; i++) await delay(10);
+  assert.equal(router.upstream.echoRequests, requests + 1);
+  router.send("\x03");
+  const [cancelled] = await router.expect(/^[\s\S]*?\^C\r?\n\r\x1b\[Klepus> /, 5000);
+  assert.doesNotMatch(cancelled, /No reply from|Diagnostic unavailable/);
+  router.upstream.echoEnabled = true;
   const before = router.upstream.echoes;
   router.send("ping 192.0.2.2");
   await router.expect(/Reply from 192\.0\.2\.2: \d+ ms/, 10000);
