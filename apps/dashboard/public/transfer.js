@@ -84,7 +84,16 @@ export const transfer = {
 };
 
 export async function startRecovery() {
-  const { instance } = await WebAssembly.instantiateStreaming(fetch("/recovery.wasm"),
-    { transfer }, { builtins: ["js-string"], importedStringConstants: "_" });
-  instance.exports._start();
+  // Bound the body as well as the headers. A stalled stream must release
+  // the pending load so a later firmware observation can retry it.
+  const request = new AbortController();
+  const timer = setTimeout(() => request.abort(), 10000);
+  try {
+    const response = fetch("/recovery.wasm", {signal:request.signal});
+    const { instance } = await WebAssembly.instantiateStreaming(response,
+      { transfer }, { builtins: ["js-string"], importedStringConstants: "_" });
+    instance.exports._start();
+  } finally {
+    clearTimeout(timer);
+  }
 }

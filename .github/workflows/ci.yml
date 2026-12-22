@@ -114,7 +114,7 @@ jobs:
         run: |
           moon build apps/manager apps/manager/fixture apps/init/{lab,device} apps/network/{lab,device,dhcpd,dnsd,dnsfixture} apps/manager/guest apps/dashboard --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
           moon build apps/init/roles apps/network/{providers,providers_production,providers_serial,providers_development} --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
-          moon build apps/dashboard/diagnostics --target wasm-gc --release --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
+          moon build apps/dashboard/diagnostics apps/dashboard/recovery --target wasm-gc --release --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
           moon run tools/e2e.mbtx -- entry
           moon run apps/manager/build_pages --target-dir "$OPENLEPUS_BUILD_DIR"
       - name: Verify DNS forwarding between isolated loopback peers
