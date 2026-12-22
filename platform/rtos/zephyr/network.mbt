@@ -494,7 +494,7 @@ pub fn client_poll(now : Int64) -> Int32 {
     net16(body.length() + 28) +
     b"\x00\x00\x00\x00\x40\x11"
   let pair = src + target
-  let check = 65535 - internet_sum(head[:], internet_sum(pair[:], 0))
+  let check = 65535 - @packet.sum_words(head[:], @packet.sum_words(pair[:], 0))
   let frame = dst +
     server_mac +
     b"\x08\x00" +

@@ -5,19 +5,7 @@ pub const MAX_PAYLOAD : Int32 = 64
 
 ///|
 fn checksum(data : BytesView) -> UInt32 {
-  let mut sum = 0U
-  let mut i = 0
-  while i + 1 < data.length() {
-    sum += (data[i].to_uint() << 8) | data[i + 1].to_uint()
-    i += 2
-  }
-  if i < data.length() {
-    sum += data[i].to_uint() << 8
-  }
-  while sum >> 16 != 0 {
-    sum = (sum & 0xffffU) + (sum >> 16)
-  }
-  sum ^ 0xffffU
+  @packet.sum_words(data, 0).reinterpret_as_uint() ^ 0xffffU
 }
 
 ///|

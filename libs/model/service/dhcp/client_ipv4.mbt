@@ -9,24 +9,13 @@ pub fn parse_client_ipv4(
   guard data.length() is (268..<=1500) else { return None }
   let header = (data[0].to_int() & 15) * 4
   let size = pair(data, 2)
-  guard data[0] >> 4 == 4 &&
-    header >= 20 &&
-    header + 8 + 240 <= size &&
+  guard header + 8 + 240 <= size &&
     size <= data.length() &&
-    (pair(data, 6) & 0xbfff) == 0 &&
-    data[8] != 0 &&
-    data[9] == 17 &&
-    sum_words(data[:header], 0) == 0xffff else {
+    @packet.valid_udp4(data[:size]) else {
     return None
   }
   let udp = data[header:size]
-  guard pair(udp, 0) == 67 && pair(udp, 2) == 68 && pair(udp, 4) == udp.length() else {
-    return None
-  }
-  if pair(udp, 6) != 0 {
-    let pseudo = sum_words(data[12:20], 17 + udp.length())
-    guard sum_words(udp, pseudo) == 0xffff else { return None }
-  }
+  guard pair(udp, 0) == 67 && pair(udp, 2) == 68 else { return None }
   guard parse_client_reply(udp[8:]) is Some(reply) else { return None }
   let destination = word(data[16], data[17], data[18], data[19])
   guard destination == 0xffffffffU ||
