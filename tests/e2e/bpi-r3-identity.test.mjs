@@ -8,7 +8,8 @@ import { checkServerIdentity } from "node:tls";
 import { gunzipSync } from "node:zlib";
 import { buildPath } from "./artifacts.mjs";
 import { bootR3, cardFor, guestCertificate } from "./bpi-r3.mjs";
-import { checkDevicePrograms } from "./device-archive.mjs";
+import { checkCommandArchive } from "./command-archive.mjs";
+import { checkDevicePrograms, checkTfContents } from "./device-archive.mjs";
 import { loopbackPort } from "./loopback.mjs";
 
 async function cold(t, dir) {
@@ -67,6 +68,26 @@ function checkFreshState(dir, disk) {
   assert.equal(entries("/lost+found").length, 0);
   assert(inspect("cat /identity").equals(Buffer.from("OpenLepus TF fresh v1\n")), "expected fresh marker");
 }
+
+test("unbooted TF inventory rejects undeclared data and substituted resources", async () => {
+  const archive = await readFile(buildPath("device-tf-local/boot.cpio"));
+  const {entries, accounted} = await checkCommandArchive(archive, "production", "board-init");
+  async function reject(name, change, error) {
+    const altered = new Map(entries);
+    altered.set(name, {...entries.get(name), ...change});
+    await assert.rejects(checkTfContents({entries:altered, accounted}), error);
+  }
+  await reject("/state/settings.bak", {...entries.get("/etc/group"), data:Buffer.from("backup")},
+    /unexpected TF archive entries/);
+  await reject("/etc/admin.key", {data:Buffer.from("/state/server.key\0")}, /wrong TF payload/);
+  await reject("/etc/tf-local", {mode:0o040755}, /wrong TF mode/);
+  await reject("/dev/console", {rdevMinor:2}, /wrong TF console/);
+  await reject("/sbin/lepus", {uid:1000}, /unexpected TF archive owner/);
+  await reject("/www/tf-en.html", {data:entries.get("/www/tf-zh-CN.html").data}, /wrong TF payload/);
+  const data = Buffer.from(entries.get("/www/web.wasm").data);
+  data.write("-----BEGIN PRIVATE KEY-----", 128);
+  await reject("/www/web.wasm", {data}, /unexpected PEM/);
+});
 
 test("unbooted TF template contains production programs and fresh state", async t => {
   const dir = await mkdtemp("/tmp/openlepus-tf-audit-");

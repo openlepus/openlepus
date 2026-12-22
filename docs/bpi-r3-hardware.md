@@ -75,6 +75,13 @@ OPENLEPUS_BPI_R3_TARGET=tf-local moon run tools/e2e.mbtx -- bpi-r3-identity
 OPENLEPUS_BPI_R3_TARGET=tf-local moon run tools/e2e.mbtx -- bpi-r3-operations
 ```
 
+The identity suite checks the unbooted disk against the production
+archive. It accounts for every archive path, compares Web resources
+with the build inputs and outputs, checks runtime credential links
+and rejects unexpected files such as configuration backups. It also
+checks the fresh state directory. These checks assume trusted build
+inputs and do not inspect unused disk sectors.
+
 The template under `bpi-r3/tf-local-disk/` contains an explicit fresh
 marker on p8. Only that marker permits initialization. The network owner
 checks the board, SD partition and mount, obtains OS randomness and stages

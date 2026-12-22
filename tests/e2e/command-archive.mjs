@@ -45,7 +45,8 @@ export async function checkCommandArchive(archive, profile, program, legacy = fa
     readFile(buildPath("aarch64", name))));
   const entries = readNewc(archive);
   checkCommandEntries(entries, commands, lepus, init, legacy);
-  checkSystemFiles(entries, await systemFiles(legacy), commands);
+  const accounted = checkSystemFiles(entries, await systemFiles(legacy), commands);
+  return {entries, accounted};
 }
 
 // Direct EFI sends the signed system through a separate streaming bundle.

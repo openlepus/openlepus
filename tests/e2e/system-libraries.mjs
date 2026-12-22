@@ -65,4 +65,5 @@ export function checkSystemFiles(entries, expected, commands) {
     const executable = regular && ((file.mode & 0o111) || elf);
     assert(!executable && !/^\/(usr\/)?lib\//.test(path), "unexpected system file " + path);
   }
+  return accounted;
 }
