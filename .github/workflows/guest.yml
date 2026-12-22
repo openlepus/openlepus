@@ -306,6 +306,8 @@ jobs:
       - name: Exercise same-card BPI-R3 EFI Rescue fallback
         run: |
           moon run tools/firmware.mbtx -- rescue --efi-only
+          moon run tools/image.mbtx -- bpi-r3 --tf-local --rescue
+          OPENLEPUS_BPI_R3_TARGET=tf-local-rescue moon run tools/e2e.mbtx -- bpi-r3-rescue
           moon run tools/image.mbtx -- bpi-r3 --rescue
           export OPENLEPUS_BPI_R3_TARGET=rescue
           moon run tools/e2e.mbtx -- bpi-r3

@@ -3,7 +3,7 @@
 [REL-TF #329](https://github.com/openlepus/openlepus/issues/329) tracks the
 [local TF profile](bpi-r3-hardware.md#first-boot-with-local-addresses).
 The restart and reset paths use the direct Linux boot session. Physical
-qualification and independent recovery remain open.
+qualification of the normal and independent recovery paths remains open.
 
 ## Current boundary
 
@@ -74,6 +74,21 @@ fingerprint as well.
 
 The receipt must distinguish acceptance, failure and uncertainty; no client
 retries a write merely because contact was lost.
+
+## Independent read-only recovery
+
+The [same-card emulator test](testing.md#verify-rescue-on-the-same-virtual-tf-card)
+adds an opt-in EFI image and separate device tree in p5. The two p2
+environment copies allow manual selection and fallback when loading Linux
+returns an error to U-Boot. A running kernel that hangs cannot trigger
+this fallback. The regular local TF build leaves p5 empty.
+
+Rescue reports the direct TF layout as unsupported for installation.
+It serves diagnostics and refuses write requests. The test hashes the
+whole virtual card immediately before and after each Rescue session.
+Normal Linux boots may initialize p8 and run outside that comparison.
+This experiment grants no physical write authority and does not qualify
+a TF installer or power-loss recovery.
 
 ## Signed TF update checkpoint
 

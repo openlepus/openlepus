@@ -1328,7 +1328,9 @@ fn r3_disk_names(
   local_tf~ : Bool = false,
   uboot~ : Bool = false,
 ) -> (String, String) {
-  if local_tf {
+  if local_tf && rescue {
+    ("tf-local-rescue-disk", ".openlepus-bpi-r3-tf-local-rescue")
+  } else if local_tf {
     ("tf-local-disk", ".openlepus-bpi-r3-tf-local")
   } else if watchdog {
     ("watchdog-disk", ".openlepus-bpi-r3-watchdog")
@@ -1546,9 +1548,10 @@ fn r3_pipeline(
   let tree = board + "/kernel/out/arch/arm64/boot"
   let kernel = tree + "/Image"
   let dtb = tree + "/dts/mediatek/mt7986a-bananapi-bpi-r3-sd.dtb"
-  guard !local_tf ||
-    (hardware is None && !rescue && !uboot && !serial_rescue && !watchdog) else {
-    fail("TF local identity cannot use a provisioned or recovery profile")
+  guard !local_tf || (hardware is None && !uboot && !serial_rescue && !watchdog) else {
+    fail(
+      "TF local identity requires stock firmware without serial or watchdog fixtures",
+    )
   }
   let physical = local_tf || hardware is Some(_)
   guard !watchdog || (!physical && !rescue && !uboot && !serial_rescue) else {
@@ -1813,7 +1816,7 @@ fn r3_hardware_macs(lines : Array[String]) -> Array[String] raise {
 ///|
 let usage : String =
   #|Usage: moon run tools/image.mbtx -- [--preview|--mermaid|--dot] [--jobs N] COMMAND
-  #|  lab | device [--tf-local [--version VERSION]|--hardware [--serial-rescue|--native-shell]|--watchdog] | bpi-r3 [--tf-local|--hardware MAC_FILE [--serial-rescue|--native-shell]|--rescue|--uboot-rescue|--watchdog]
+  #|  lab | device [--tf-local [--version VERSION]|--hardware [--serial-rescue|--native-shell]|--watchdog] | bpi-r3 [--tf-local [--rescue]|--hardware MAC_FILE [--serial-rescue|--native-shell]|--rescue|--uboot-rescue|--watchdog]
   #|  factory --direct|--efi [--native-shell|--development-shell|--lab-reference]
   #|  update VERSION --direct|--efi [--pad-test|--maintenance-installation [--native-shell]|--development-installation [--development-shell]|--lab-reference [--pad-test]]
   #|  identity PATH "Direct EFI"|EFI|Lab|Wired | provision SOURCE OUTPUT
@@ -1944,6 +1947,7 @@ async fn main {
     | ["bpi-r3", "--rescue"]
     | ["bpi-r3", "--uboot-rescue"]
     | ["bpi-r3", "--tf-local"]
+    | ["bpi-r3", "--tf-local", "--rescue"]
     | ["bpi-r3", "--watchdog"]
     | ["bpi-r3", "--hardware", _]
     | ["bpi-r3", "--hardware", _, "--serial-rescue" | "--native-shell"] => {
@@ -1959,9 +1963,10 @@ async fn main {
         _ => None
       }
       let watchdog = args is ["bpi-r3", "--watchdog"]
-      let rescue = args is ["bpi-r3", "--rescue"]
+      let rescue = args
+        is (["bpi-r3", "--rescue"] | ["bpi-r3", "--tf-local", "--rescue"])
       let uboot = args is ["bpi-r3", "--uboot-rescue"]
-      let local_tf = args is ["bpi-r3", "--tf-local"]
+      let local_tf = args is ["bpi-r3", "--tf-local", ..]
       let uboot_release = if !local_tf && hardware is None {
         @fs.read_lines("platform/boards/bpi-r3/openlepus-uboot.sha256")
       } else {
@@ -2629,6 +2634,22 @@ async test "local TF identity starts with a seed marker and no provisioned crede
     "digest  openwrt-25.12.6-mediatek-filogic-bananapi_bpi-r3-sdcard.img.gz",
   ]
   let (plan, disks) = r3_pipeline("build", "stage", lines, local_tf=true)
+  let (recovery, outputs) = r3_pipeline(
+    "build",
+    "stage",
+    lines,
+    local_tf=true,
+    rescue=true,
+  )
+  assert_eq(outputs, ["tf-local-rescue-disk"])
+  let graph = recovery.inspect()
+  let fallback = graph.find("Assemble BPI-R3 Rescue SD")[0]
+  assert_true(fallback.requires(graph.find("Normalize TF marker ownership")[0]))
+  assert_true(fallback.requires(graph.find("Stage SD Rescue EFI")[0]))
+  assert_true(graph.find("Stage OpenLepus SD FIP").is_empty())
+  assert_true(graph.find("Set lab MAC").is_empty())
+  assert_true(graph.find("Set provisioned Ethernet MAC").is_empty())
+  assert_true(plan.inspect().find("Stage SD Rescue EFI").is_empty())
   assert_eq(disks, ["tf-local-disk"])
   let view = plan.inspect()
   assert_true(view.find("Set lab MAC").is_empty())
@@ -2645,7 +2666,7 @@ async test "local TF identity starts with a seed marker and no provisioned crede
   )
   ignore(
     @test.expect_error(() => {
-      r3_pipeline("build", "stage", lines, local_tf=true, rescue=true)
+      r3_pipeline("build", "stage", lines, local_tf=true, uboot=true)
     }),
   )
 }

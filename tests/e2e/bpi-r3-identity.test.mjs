@@ -2,39 +2,12 @@ import assert from "node:assert/strict";
 import { statSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { lstat, mkdtemp, open, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { get } from "node:https";
 import test from "node:test";
-import { checkServerIdentity } from "node:tls";
 import { gunzipSync } from "node:zlib";
 import { buildPath } from "./artifacts.mjs";
-import { bootR3, cardFor, guestCertificate } from "./bpi-r3.mjs";
+import { cardFor, coldTf } from "./bpi-r3.mjs";
 import { checkCommandArchive } from "./command-archive.mjs";
 import { checkDevicePrograms, checkTfContents } from "./device-archive.mjs";
-import { loopbackPort } from "./loopback.mjs";
-
-async function cold(t, dir) {
-  const port = await loopbackPort();
-  const router = await bootR3(t, dir, {port});
-  try {
-    const [, id, pin] = router.identity;
-    const cert = await guestCertificate(port, router.identity);
-    const response = await new Promise((resolve, reject) => {
-      const req = get({host:"127.0.0.1", port, agent:false, ca:cert.toString(),
-        checkServerIdentity:(_, leaf) => checkServerIdentity("10.42.0.1", leaf),
-        signal:AbortSignal.timeout(15000)}, resolve);
-      req.on("error", reject);
-    });
-    assert(response.socket.getPeerX509Certificate().raw.equals(cert.raw), "HTTPS leaf changed");
-    assert.equal(response.statusCode, 200);
-    assert.equal(response.headers["www-authenticate"], undefined);
-    let body = "";
-    for await (const chunk of response) body += chunk;
-    assert.match(body, /OpenLepus/);
-    return {id, pin, pem:cert.toString(), publicKey:cert.publicKey.export({format:"der", type:"spki"})};
-  } finally {
-    await router.stop();
-  }
-}
 
 // Extract p8 without mounting the image or logging its contents.
 function extractState(dir, disk) {
@@ -168,10 +141,10 @@ test("fresh TF cards initialize independently and retain their offline HTTPS ide
   t.after(() => rm(a, {recursive:true, force:true}));
   const b = await mkdtemp("/tmp/openlepus-id-");
   t.after(() => rm(b, {recursive:true, force:true}));
-  const first = await cold(t, a);
-  const second = await cold(t, a);
+  const first = await coldTf(t, a);
+  const second = await coldTf(t, a);
   assert(first.pem === second.pem, "identity changed after restart");
-  const other = await cold(t, b);
+  const other = await coldTf(t, b);
   assert(first.id !== other.id && first.pin !== other.pin, "shared fresh identity");
   assert(!first.publicKey.equals(other.publicKey));
   await checkOfflinePair(a, first, second, other);
@@ -207,7 +180,7 @@ test("TF reset requires committed intent and resumes partial cleanup", {timeout:
   seed("dhcp-radio.v1.initialized");
   seed("dhcp-radio.v1.keep");
   install();
-  const identity = await cold(t, dir);
+  const identity = await coldTf(t, dir);
   recoverJournal();
   assert(!has("identity.tmp"), "stale identity staging record survived initialization");
   assert(has("dhcp-radio.v1.initialized"), "staged intent erased a lease marker");
@@ -219,7 +192,7 @@ test("TF reset requires committed intent and resumes partial cleanup", {timeout:
   seed("dhcp-radio.v1.tmp");
   seed("dhcp-radio.v1");
   install();
-  assert((await cold(t, dir)).pem === identity.pem, "identity changed after reset");
+  assert((await coldTf(t, dir)).pem === identity.pem, "identity changed after reset");
   recoverJournal();
   for (const name of ["reset", "dhcp-radio.v1", "dhcp-radio.v1.tmp", "dhcp-radio.v1.initialized"]) {
     assert(!has(name), "reset left " + name);
