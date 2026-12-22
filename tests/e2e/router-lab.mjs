@@ -513,7 +513,7 @@ export async function admin(t, port, {
   const page = await browser.newPage({
     locale, viewport,
   });
-  browserLogins.set(page, {origin, username, password});
+  manageLogin(page, {origin, username, password});
   await observeDashboard(page);
   observePage?.(page);
   page.on("observation", feed => feed.on("frame", ({payload}) => {
@@ -542,23 +542,37 @@ export async function admin(t, port, {
 
 const browserLogins = new WeakMap();
 
-// Only the virtual test fixture uses these provisioned credentials. Each
-// user-facing restart requires the browser to authenticate again.
+// A wired trial, rollback or reboot replaces the HTTPS worker. Simulate
+// the operator signing back in without navigating away from the live view.
+function manageLogin(page, login) {
+  browserLogins.set(page, login);
+  page.on("response", response => {
+    if (response.status() !== 401 || response.url() !== login.origin + "/api/v1/events" || login.pending) return;
+    login.pending = signInAgain(page, login).catch(error => {
+      if (!page.isClosed()) throw error;
+    }).finally(() => { login.pending = undefined; });
+  });
+}
+
+async function signInAgain(page, login) {
+  const again = page.locator("#sign-in-again:visible");
+  await again.waitFor();
+  assert.equal(new URL(page.url()).origin, login.origin);
+  const [tab] = await Promise.all([page.context().waitForEvent("page"), again.click()]);
+  try {
+    await tab.waitForURL(login.origin + "/login");
+    await submitSignIn(tab, login.username, login.password);
+  } finally { await tab.close(); }
+  await again.waitFor({state:"hidden"});
+}
+
 export async function resumeManagement(page, ready = page.locator('#status[data-state="fresh"]')) {
   const login = browserLogins.get(page);
   assert(login, "page does not belong to a provisioned Linux guest");
   const form = page.locator('form[method="post"][action="/login"]');
-  const again = page.locator("#sign-in-again:visible");
-  await ready.or(form).or(again).first().waitFor({timeout:60000});
+  await ready.or(form).first().waitFor({timeout:60000});
   if (await form.isVisible()) {
     await submitSignIn(page, login.username, login.password);
-  } else if (await again.isVisible()) {
-    const [tab] = await Promise.all([page.context().waitForEvent("page"), again.click()]);
-    try {
-      const prompt = tab.locator('input[name="username"]');
-      await prompt.or(tab.locator('#status[data-state="fresh"]')).first().waitFor();
-      if (await prompt.isVisible()) await submitSignIn(tab, login.username, login.password);
-    } finally { await tab.close(); }
   }
   await ready.waitFor({timeout:60000});
 }
@@ -577,7 +591,7 @@ export async function secondAdmin(page, identity = adminIdentity) {
     locale: "en-GB",
     viewport: { width:390, height:844 },
   });
-  browserLogins.set(other, {origin, username, password});
+  manageLogin(other, {origin, username, password});
   await observeDashboard(other);
   await reauthenticate(other);
   return other;
@@ -600,7 +614,11 @@ export async function subscriptionOnReload(page, {navigate = () => page.reload()
     return {feed, data:JSON.parse(payload).data};
   });
   try {
-    const [subscription] = await Promise.all([next, navigate()]);
+    async function reopen() {
+      await navigate();
+      if (new URL(page.url()).pathname === "/login") await resumeManagement(page);
+    }
+    const [subscription] = await Promise.all([next, reopen()]);
     await page.locator("#status[data-state=fresh]").waitFor();
     return subscription;
   } catch (error) {

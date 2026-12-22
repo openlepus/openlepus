@@ -37,7 +37,7 @@ for (const locale of ["en-US", "zh-CN"]) {
     async function connected(address) {
       const lease = await client.expect(/^lease=\S+ mask=\S+ gateway=(\S+) dns=\S+$/, 90000);
       assert.equal(lease[1], address);
-      await client.expect(/^relay ready$/);
+      await client.waitForRelay();
     }
     await connected(original);
 
