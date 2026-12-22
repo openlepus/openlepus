@@ -422,6 +422,31 @@ async fn wired_owner(
 }
 
 ///|
+/// An interruption may leave any subset of the named records. Keep the
+/// intent until all deletions have reached the volume. An arbitrary file
+/// named reset must not authorize erasure.
+async fn finish_reset(root : String) -> Bool {
+  let marker = root + "/reset"
+  guard @fs.readdir(root).contains("reset") else { return false }
+  guard @fs.kind(marker, follow_symlink=false) is Regular &&
+    @fs.file_size(marker) == 3L &&
+    @fs.read_text(marker) == "yes" else {
+    fail("invalid factory reset marker")
+  }
+  let wired = { ..wired_store, root, }
+  let wireless = { ..wireless_store, root, }
+  wired.reset()
+  wireless.reset()
+  for name in @dhcpd.reset_files() {
+    @fs.remove(root + "/" + name, allow_missing=true)
+  }
+  wired.sync()
+  @fs.remove(marker)
+  wired.sync()
+  true
+}
+
+///|
 /// Both owners must wait for reset recovery before reading their records.
 async fn load_wired(board : Board) -> Persistence[@model.Settings] {
   let media = board.media
@@ -430,12 +455,7 @@ async fn load_wired(board : Board) -> Persistence[@model.Settings] {
     @fs.read_text("/proc/self/mounts"),
   )
   // Complete interrupted resets before either controller reads a setting.
-  if media is (Efi | UBoot) && @fs.exists("/state/reset") {
-    wired_store.reset()
-    wireless_store.reset()
-    wired_store.sync()
-    @fs.remove("/state/reset")
-    wired_store.sync()
+  if media is (Efi | UBoot) && finish_reset("/state") {
     println("factory reset complete")
   }
   wired_owner(

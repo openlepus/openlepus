@@ -75,8 +75,27 @@ async fn state_volume(owner : Authority) -> (Volume, Int32) {
 }
 
 ///|
+fn archive_name(owner : Authority) -> String {
+  owner.archive + ".v1"
+}
+
+///|
+/// Only the boot-time reset owner removes these files, before any
+/// authoritative worker starts. Never use a prefix glob on persistent data.
+pub fn reset_files() -> Array[String] {
+  let files = []
+  for owner in [lan, radio] {
+    let archive = archive_name(owner)
+    files.push(archive + ".tmp")
+    files.push(archive)
+    files.push(archive + ".initialized")
+  }
+  files
+}
+
+///|
 fn Volume::archive(self : Volume) -> String {
-  self.owner.archive + ".v1"
+  archive_name(self.owner)
 }
 
 ///|

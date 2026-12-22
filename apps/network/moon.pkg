@@ -8,6 +8,7 @@ import {
   "openlepus/model/service",
   "openlepus/model/service/probe",
   "openlepus/model/service/dhcp",
+  "openlepus/daemons/dhcpd",
   "openlepus/services/control",
   "openlepus/services/journal",
   "openlepus/services/icmp",

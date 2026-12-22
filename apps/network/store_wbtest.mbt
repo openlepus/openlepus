@@ -503,3 +503,50 @@ async test "hardware DHCP defaults do not replace a confirmed static plan" {
   let restored = wired_owner(store, recovery=false, defaults~)
   assert_eq(restored.trial.status(), (saved, 0))
 }
+
+///|
+async test "a confirmed reset retires lease authority and preserves identity across interrupted cleanup" {
+  let root = @fs.tmpdir(prefix="openlepus-reset")
+  defer @fs.remove(root, recursive=true)
+  let marker = root + "/reset"
+  let files = [
+    "settings", "settings.setup", "wireless.prev", "dhcp-lan.v1", "dhcp-lan.v1.tmp",
+    "dhcp-lan.v1.initialized", "dhcp-radio.v1", "dhcp-radio.v1.tmp", "dhcp-radio.v1.initialized",
+  ]
+  let retained = [
+    "identity", "identity.tmp", "calibration", "dhcp-lan.v2", "dhcp-radio.v1.other",
+  ]
+  for name in retained {
+    @fs.write_text(root + "/" + name, "preserved")
+  }
+  for cut in 0..<=files.length() {
+    for name in files[cut:] {
+      @fs.write_text(root + "/" + name, "old")
+    }
+    @fs.write_text(marker, "yes")
+    assert_true(finish_reset(root))
+    assert_false(finish_reset(root))
+    assert_eq(@fs.readdir(root).length(), retained.length())
+    for name in retained {
+      assert_eq(@fs.read_text(root + "/" + name), "preserved")
+    }
+  }
+}
+
+///|
+async test "malformed or indirect reset intent cannot erase settings" {
+  let root = @fs.tmpdir(prefix="openlepus-reset")
+  defer @fs.remove(root, recursive=true)
+  let marker = root + "/reset"
+  @fs.write_text(root + "/settings", "retained")
+  @fs.write_text(root + "/reset.tmp", "yes")
+  assert_false(finish_reset(root))
+  for text in ["", "ye", "bad", "yes!"] {
+    @fs.write_text(marker, text)
+    assert_true((Some(finish_reset(root)) catch { _ => None }) is None)
+  }
+  @fs.remove(marker)
+  @fs.symlink(target=root + "/reset.tmp", marker)
+  assert_true((Some(finish_reset(root)) catch { _ => None }) is None)
+  assert_eq(@fs.read_text(root + "/settings"), "retained")
+}

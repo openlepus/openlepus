@@ -51,10 +51,21 @@ Missing or stale identity leaves a restart request unavailable. Do not
 invent a second writer for network configuration or a new browser-owned
 operation timer.
 
-Reuse the existing reset-marker recovery sequence: remove the declared
-network records, synchronize their directory, then remove and synchronize
-the marker. A reset repeats after interruption. Coordinate the persistent
-identity location and reset exclusion set with REL1 before implementation.
+The installed Linux reset path stages a synchronized `reset.tmp`, renames
+it to `reset` without replacing an existing intent and syncs the directory.
+A staged file alone never authorizes deletion. Before starting the network
+owners, recovery requires a regular marker containing exactly `yes`. It
+removes only these names on the mounted state volume.
+
+- `settings` and `wireless`, including their `.prev`, `.tmp` and `.setup` files
+- `dhcp-lan.v1` and `dhcp-radio.v1`, including their `.tmp` and
+  `.initialized` files
+
+Sync the directory before removing the marker, then sync it again. Recovery
+can repeat after interruption. Preserve `identity`, boot and recovery data,
+and every unrelated file. Do not scan for files to remove by prefix. TF
+admission still needs its own verified target and boot-session checks.
+
 The receipt must distinguish acceptance, failure and uncertainty; no client
 retries a write merely because contact was lost.
 
