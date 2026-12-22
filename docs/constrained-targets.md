@@ -148,9 +148,35 @@ transfer length to 512 with CMD16 and counted 512-byte sectors. CMD17
 then read `0x7ffffe00` and boot reached Linux. The damaged guest did
 not establish service readiness.
 
-This isolates a fallback address error in emulation. The physical CSD and
-the cause of the primary GPT failure remain unverified. Neither follow-up
-build ran on hardware. No physical 128 MB or 256 MB boot is qualified.
+### Physical retest with 512-byte transfers
+
+After the failed start, direct read-only comparison of all 251,658,240
+bytes matched the original image including both GPT copies. Only BL2
+was replaced (401 sectors starting at LBA 34). Full readback matched
+again. The FIT, boot environments, FIP, state and GPT stayed identical.
+
+Two consecutive physical cold starts on this card reached the wired
+dashboard without serial input or a network load. BL2 reported a
+1,024-byte maximum block and selected 512-byte transfers. Linux CSD
+decoding independently agreed on that maximum and the capacity. U-Boot
+reported `unable to read ssr` during initialization but both environment
+reads succeeded. It read 16,046 sectors at LBA 131,072 and verified the
+kernel, ramdisk and device tree. The [offline UART check](bpi-r3-hardware.md#replay-a-private-capture)
+passed both captures.
+
+On each start Linux matched both GPTs, p1–p7, the p8 extent and eight
+provisioned interface addresses. An independent peer verified the LAN0
+neighbor, certificate, system API, controller and storage. Chrome reloaded
+fresh snapshots over HTTP/2 and HTTP/1.1 in both languages. The peer
+still held an earlier lease during these checks. This evidence does not
+establish fresh DHCP or lease continuity.
+
+The replacement also changed the BL2 packaging. The original failure to
+load the primary GPT has not been isolated to a single cause. This was
+one maintenance build and one physical card. The 128 MiB, 256 MiB,
+2 GiB and 4 GiB guests reached routing, but there is no physical 128 MB
+result. Retain the existing production layout until a generic image,
+recovery, persistent state and load behavior are qualified.
 
 ## Resource decisions for future boards
 

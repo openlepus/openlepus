@@ -134,6 +134,11 @@ LAN0 neighbor entry. It also passed HTTPS, SSE, lease and local DNS checks.
 Repeat on the selected TF image without UART input or network boot before
 accepting the current identity handoff.
 
+A separate [compact maintenance experiment](constrained-targets.md#physical-retest-with-512-byte-transfers)
+completed two cold starts on one nominal 256 MB SDSC card. It used a
+modified BL2 and a single FIT. Do not apply the standard raw-read commands
+below to this layout.
+
 ### Replay a private capture
 
 From the repository root, check a single complete capture from power-on
