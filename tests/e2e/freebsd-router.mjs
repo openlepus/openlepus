@@ -9,7 +9,6 @@ const browser = await chromium.launch({
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ip = (n) => "10." + n + ".0.1",
   origin = (n) => "https://" + ip(n);
-const password = fs.readFileSync("password", "utf8").trim();
 let page, ctx;
 const id = (x) => page.locator("#" + x);
 function log(...a) {
@@ -35,7 +34,6 @@ async function visit(n, pending = false, locale = "zh-CN") {
   ctx = await browser.newContext({
     ignoreHTTPSErrors: true,
     locale,
-    httpCredentials: { username: "admin", password, origin: origin(n) },
   });
   page = await ctx.newPage();
   page.setDefaultTimeout(24000);
@@ -44,7 +42,10 @@ async function visit(n, pending = false, locale = "zh-CN") {
     if (r.url().includes("/api/") || r.status() >= 400)
       log(r.status(), r.url());
   });
-  await page.goto(origin(n), { waitUntil: "domcontentloaded" });
+  const response = await page.goto(origin(n), { waitUntil: "domcontentloaded" });
+  assert.equal(response.status(), 200);
+  assert.equal(await response.headerValue("www-authenticate"), null);
+  assert.equal(await page.evaluate(() => performance.getEntriesByType("navigation")[0].nextHopProtocol), "h2");
   await id("lan-ip")
     .filter({ hasText: ip(n) + "/24" })
     .waitFor();
@@ -90,8 +91,6 @@ async function stop(n) {
       "--noproxy",
       "*",
       "-sS",
-      "--netrc-file",
-      "auth",
       "--cacert",
       "root/etc/admin.crt",
       "-o",

@@ -46,7 +46,6 @@ async fn https() -> Unit {
     @fs.read_text("/etc/admin.crt"),
     @fs.read_text("/etc/admin.key"),
   )
-  let users = @fs.read_text("/etc/admin.users")
   let server = @socket.TcpServer(
     @socket.Addr::parse("0.0.0.0:443"),
     reuse_addr=true,
@@ -57,8 +56,6 @@ async fn https() -> Unit {
   server.run_forever(max_connections=32, allow_failure=true, socket => {
     let address = socket.local_addr().ip.to_string()
     guard address == ip(lan_read()) else { return }
-    tls.serve(socket, trace=false, stream => {
-      @proxy.serve(stream, address, users)
-    })
+    tls.serve(socket, trace=false, stream => @proxy.serve(stream, address))
   })
 }
