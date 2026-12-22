@@ -66,7 +66,10 @@ async function exerciseFirmware(t, dir, firmware, name, medium, exercise) {
   if (medium) {
     const image = medium.stateImage ?? dir + "/disk";
     if (!medium.stateImage) await disk(image, medium);
-    args.push("-drive", "if=none,id=bad,file=" + image + ",format=raw,readonly=on",
+    // Keep the 145 MiB scan in flight across a DHCP retransmission even
+    // when the host serves the entire sparse image from memory.
+    const limit = medium === "blank" ? ",throttling.bps-read=" + 32 * 1024 * 1024 : "";
+    args.push("-drive", "if=none,id=bad,file=" + image + ",format=raw,readonly=on" + limit,
       "-device", "virtio-blk-device,drive=bad");
   }
   const {vm, stop, finish} = ownGuest(t, args);
