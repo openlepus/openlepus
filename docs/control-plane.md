@@ -19,6 +19,34 @@ The [public model](../libs/model/) has no HTTP or rendering dependency. The [UI 
 
 The manager serializes operations that share the device. This gate is local to one manager process. Each controller reads its own private request file and publishes the result before removing the request. Only the network process writes confirmed network settings. The manager never reads the saved network passphrase to confirm a change.
 
+### Decisions and effects
+
+A runtime drives I/O, time and cancellation. A trial holds a candidate,
+its last durable value and its deadline. A controller reconciles that
+intent against observations. A supervisor owns process replacement and
+reaping. The feed publishes observations to bounded readers. A new reader
+or a reconnect never starts work in any of these owners.
+
+[RestartGate](../libs/model/service/restart.mbt) is a single in-memory
+slot per supervisor. The owner serializes admission and completion without
+yielding inside either transition. Only the adapter authenticates peers,
+selects the target, reads its epoch and decides availability.
+
+| State and event | Outcome and next state |
+| --- | --- |
+| Any request with invalid syntax or an old owner | Reject without changing the slot |
+| Empty or a different operation after completion | Admit a current, available target and enter Running before starting its effect |
+| Running | Return Pending for the same request, Conflict for different fields under its ID or Busy for another ID |
+| Matching completion, including cancellation reported as failure | Store Done once. Ignore unmatched and late completions |
+| Retry of the retained ID | Return the stored result for the exact request or Conflict for different fields |
+| Supervisor replacement | Create an empty slot with a fresh owner. Old requests cannot finish work here |
+
+The next admission evicts the previous result. Callers must not reuse an
+operation ID for different work. PID 1 and the network owner share this
+rule. Their process checks and effect lifetimes remain independent. Trial
+seconds, DNS milliseconds and supervisor epochs have different meanings.
+Keep timeout, capacity and retry policy with each protocol.
+
 ## Intent, trials and observations
 
 An operator can edit a draft without changing the device. A successful apply request queues a candidate. The network owner activates it, then sets a deadline in seconds since boot. The [trial model](../libs/model/service/trial.mbt) stores the candidate and the last confirmed value together. Observations of a failed service never replace either value.
