@@ -185,6 +185,28 @@ for functional acceptance. Keep existing installation and upgrade tests.
 A future profile split needs separate compatibility checks for the installed
 guests that use this same binary.
 
+### Direct device packaging decision
+
+On `0ce6752`, the [page generator](../apps/manager/build_pages/main.mbt)
+produces the same HTML for both languages. The direct device archive now
+selects Router and the common stylesheet through `device.list`. The installed
+image still consumes `board.list` and can select System. Guest and installed
+manifests compared byte for byte with the originals. Restore the device
+pipeline's `board.list` input if another profile becomes reachable there.
+
+| Independent change against the full image | Stripped lepus | CPIO | gzip -3 |
+| --- | ---: | ---: | ---: |
+| Select only Router HTML on direct devices | 0 | −68,096 | −10,181 |
+| Omit the Install executor in a disposable build | −114,192 | −114,176 | −53,318 |
+
+Adopt the page selection. Keep the single executable. The
+[request handler](../apps/manager/internal/dashboard/channel.mbt) refuses
+system actions without a slot before creating an operation. The same binary
+also serves installed guests. A second link profile would require another
+executable mapping and compatibility tests for a modest saving. The probe
+kept confirmation, restart and reset in source and was never booted.
+Independent preboot Rescue assets are outside these lists.
+
 ## Hosted runs
 
 Keep host coverage separate from guest and browser observations. Only combine

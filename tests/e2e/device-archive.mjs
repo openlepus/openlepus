@@ -20,6 +20,8 @@ export function checkHardwareLayout(archive) {
 // The emulator may inject faults into PID 1, never into the device services.
 export async function checkDevicePrograms(dir, archive, program) {
   const entries = checkHardwareLayout(archive);
+  assert.deepEqual(entries.filter(name => /^www\/.*\.html$/.test(name)).sort(),
+    ["www/router-en.html", "www/router-zh-CN.html"], "direct device serves only Router pages");
   await checkCommandArchive(archive, "production", program);
   assert.deepEqual(auditBusybox(archive), [], "device BusyBox inventory");
   assert(!entries.some(path => /(^|\/)(dnsmasq|lab|observer|hostapd|nginx|admin\.conf|https-trace)$/.test(path)));
