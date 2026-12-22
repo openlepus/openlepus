@@ -190,10 +190,19 @@ pub(all) enum TrialEffect {
 ///|
 /// Use the values captured at admission. A failed effect preserves the
 /// trial identity, deadline and recovery value for the owner's next pass.
-pub fn[T] Trial::complete(self : Trial[T], effect : TrialEffect) -> Trial[T] {
-  match (self, effect) {
-    (Pending(candidate, _, _, _), Saved) => Confirmed(candidate)
-    (Pending(_, saved, _, _), Restored) => Confirmed(saved)
-    (Confirmed(_), _) | (_, Incomplete) => self
+pub fn[T] Trial::complete(
+  self : Trial[T],
+  effect : TrialEffect,
+) -> Trial[T] where {
+  proof_ensure: next => trial_effect(self, effect, next),
+} {
+  match self {
+    Confirmed(_) => self
+    Pending(candidate, saved, _, _) =>
+      match effect {
+        Saved => Confirmed(candidate)
+        Restored => Confirmed(saved)
+        Incomplete => self
+      }
   }
 }

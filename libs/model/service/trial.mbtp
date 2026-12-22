@@ -108,3 +108,25 @@ lemma[T] expired_restores(prior : Trial[T], trial : Trial[T], saved : T, candida
     }
   }
 }
+
+///|
+predicate[T] trial_effect(prior : Trial[T], effect : TrialEffect, next : Trial[T]) {
+  match prior {
+    Confirmed(_) => same_payload(next, prior)
+    Pending(value, saved, _end, _id) => match effect {
+      Saved => same_payload(next, Confirmed(value))
+      Restored => same_payload(next, Confirmed(saved))
+      Incomplete => same_payload(next, prior)
+    }
+  }
+}
+
+///|
+/// A failed save leaves the deadline and old durable value intact.
+/// At equality the next decision restores that value, even on a retry.
+lemma[T] retry_at_deadline(value : T, saved : T, deadline : Int32, id : String, retry : Trial[T], confirmed : Bool, decision : Decision[T]) where {
+  proof_require: trial_effect(Pending(value, saved, deadline, id), Incomplete, retry),
+  proof_require: decided(retry, deadline, confirmed, decision),
+  proof_ensure: same_payload(decision, Restore(saved)),
+} {
+}

@@ -224,3 +224,39 @@ async test "a missing DNS directory recovers with two fresh reports and the orig
   replace(pidfile, "1")
   assert_true(state.read_dns(Lan) is None)
 }
+
+///|
+test "snapshot replay across lost authority, failed save and worker replacement" {
+  let old : Owner = { pid: 8, started: 2UL, }
+  let replacement = { ..old, started: 3UL, }
+  let forwarder = @dns.Forwarder::new(Some("192.0.2.53"), 1, 1, 10L).unwrap()
+  let report : DnsReport = { owner: old, stats: forwarder.stats(), at: 24UL, }
+  let check : DnsCheck = {
+    owner: old,
+    at: 23UL,
+    generation: 1UL,
+    readiness: Ready,
+  }
+  let trial = @service.Trial::settled(1).begin(2, deadline=25, trial_id="a")
+  let pending = trial.complete(Incomplete)
+  assert_eq(dns_scopes(true, Some(Current), pending.status().1, None).0, false)
+  assert_eq(pending.decide(25, confirmed=true), Restore(1))
+  let restored = pending.complete(Restored)
+  assert_eq(dns_scopes(true, Some(Stale), restored.status().1, None).0, false)
+  assert_true(dns_scopes(true, Some(Current), restored.status().1, None).0)
+  // Read eligibility does not give a late report authority over a reused PID.
+  assert_eq(
+    report.observation(check, Some(replacement), 25UL, local_only=false),
+    None,
+  )
+  let fresh = { ..report, owner: replacement, }
+  assert_eq(
+    fresh.observation(check, Some(replacement), 25UL, local_only=false),
+    None,
+  )
+  let ready = { ..check, owner: replacement, }
+  assert_true(
+    fresh.observation(ready, Some(replacement), 25UL, local_only=false)
+    is Some(_),
+  )
+}
