@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, open, readFile, rm, truncate } from "node:fs/promises";
+import { mkdtemp, readFile, rm, truncate } from "node:fs/promises";
 import test from "node:test";
 import { buildPath } from "./artifacts.mjs";
 import { checkDevicePrograms } from "./device-archive.mjs";
 import { bootR3, cardFor, r3Identity } from "./bpi-r3.mjs";
+import { checkGPT } from "./bpi-r3-disk.mjs";
 import { checkColdTrace } from "./bpi-r3-trace.mjs";
 import { loopbackPort } from "./loopback.mjs";
 import { admin, networkOnReload, wiredServices } from "./router-lab.mjs";
@@ -26,44 +27,6 @@ test("BPI-R3 boots from microSD and serves the wired dashboard with WAN unplugge
   assert.equal(network.controller, "Current");
   assert.deepEqual(network.leases, []);
 });
-
-async function checkGPT(path, size) {
-  const report = execFileSync("sgdisk", ["--verify", path], {encoding:"utf8", env:{...process.env, LC_ALL:"C"}});
-  assert.match(report, /No problems found/);
-  const file = await open(path, "r");
-  try {
-    assert.equal((await file.stat()).size, size);
-    const last = size / 512 - 1;
-    const read = async (sector, count) => {
-      const buffer = Buffer.alloc(count * 512);
-      assert.equal((await file.read(buffer, 0, buffer.length, sector * 512)).bytesRead, buffer.length);
-      return buffer;
-    };
-    for (const [here, other, table] of [[1, last, 2], [last, 1, last - 32]]) {
-      const header = await read(here, 1);
-      assert.equal(header.toString("ascii", 0, 8), "EFI PART");
-      assert.equal(header.readBigUInt64LE(24), BigInt(here));
-      assert.equal(header.readBigUInt64LE(32), BigInt(other));
-      assert.equal(header.readBigUInt64LE(72), BigInt(table));
-      assert.equal(header.readUInt32LE(80), 128);
-      assert.equal(header.readUInt32LE(84), 128);
-    }
-    const entries = await read(2, 32);
-    assert.deepEqual(entries, await read(last - 32, 32));
-    const extents = [
-      [34, 8191], [8192, 9215], [9216, 13311], [13312, 21503],
-      [24576, 90111], [90112, 131071], [131072, 1048575], [1048576, 1114111],
-    ];
-    for (const [i, [start, end]] of extents.entries()) {
-      assert.equal(entries.readBigUInt64LE(i * 128 + 32), BigInt(start));
-      assert.equal(entries.readBigUInt64LE(i * 128 + 40), BigInt(end));
-    }
-    assert(entries.subarray(extents.length * 128).every(byte => byte === 0));
-    return entries;
-  } finally {
-    await file.close();
-  }
-}
 
 test("BPI-R3 hardware GPT relocation preserves all eight partitions on a larger card", {
   skip:r3Identity !== "device-hardware",

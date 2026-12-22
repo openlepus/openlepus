@@ -3,7 +3,7 @@ import { statSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { lstat, mkdtemp, open, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import test from "node:test";
-import { gunzipSync } from "node:zlib";
+import { checkRawTf, checkFreeBlocks } from "./bpi-r3-disk.mjs";
 import { buildPath } from "./artifacts.mjs";
 import { cardFor, coldTf } from "./bpi-r3.mjs";
 import { checkCommandArchive } from "./command-archive.mjs";
@@ -34,7 +34,8 @@ function extractState(dir, disk) {
 }
 
 function checkFreshState(dir, disk) {
-  const {inspect, entries} = extractState(dir, disk);
+  const {inspect, entries, file} = extractState(dir, disk);
+  checkFreeBlocks(file);
   const root = entries("/");
   assert(root.length === 2 && root.some(row => row.name === "identity" && row.mode === "100600") &&
     root.some(row => row.name === "lost+found" && row.mode === "040700"), "unexpected TF state");
@@ -63,6 +64,34 @@ test("unbooted TF inventory rejects undeclared data and substituted resources", 
   await reject("/www/web.wasm", {data}, /unexpected PEM/);
 });
 
+test("unbooted TF rejects hidden data outside the application archive", async t => {
+  assert.equal(process.env.OPENLEPUS_BPI_R3_TARGET, "tf-local");
+  const dir = await mkdtemp("/tmp/openlepus-tf-residue-");
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const disk = await cardFor(dir);
+  const archive = await readFile(buildPath("device-tf-local/boot.cpio"));
+  const {file} = extractState(dir, disk);
+  const debug = command => execFileSync("debugfs", ["-R", command, file],
+    {encoding:"utf8", env:{...process.env, LC_ALL:"C"}, stdio:"pipe"});
+  const free = Number(debug("ffb").match(/Free blocks found:\s+(\d+)/)?.[1]);
+  const size = Number(debug("stats").match(/^Block size:\s+(\d+)$/m)?.[1]);
+  assert(free > 0 && size >= 1024 && (free+1)*size <= statSync(file).size);
+  async function mark(path, offset) {
+    const copy = await open(path, "r+");
+    try {
+      await copy.write(Buffer.from([0xa5]), 0, 1, offset);
+    } finally {
+      await copy.close();
+    }
+  }
+  await mark(file, free*size);
+  assert.throws(() => checkFreeBlocks(file), /unexpected data in free TF state blocks/);
+  await mark(disk, 12*1024**2);
+  await assert.rejects(checkRawTf(disk, archive), /unexpected TF data in gap/);
+  await mark(disk, 4*1024**2+0x40000+8192);
+  await assert.rejects(checkRawTf(disk, archive), /unexpected TF secondary environment/);
+});
+
 test("unbooted TF template contains production programs and fresh state", async t => {
   const dir = await mkdtemp("/tmp/openlepus-tf-audit-");
   t.after(() => rm(dir, {recursive:true, force:true}));
@@ -73,23 +102,7 @@ test("unbooted TF template contains production programs and fresh state", async 
   const disk = buildPath("bpi-r3/tf-local-disk/sd.img");
   assert((await lstat(disk)).isFile(), "expected a regular TF image");
   checkFreshState(dir, disk);
-  // Compare the raw card's actual U-Boot ramdisk with the audited archive.
-  const input = await open(disk, "r");
-  try {
-    const offset = 128 * 1024 * 1024;
-    const header = Buffer.alloc(64);
-    assert.equal((await input.read(header, 0, 64, offset)).bytesRead, 64);
-    assert.equal(header.readUInt32BE(), 0x27051956);
-    assert.equal(header.readUInt32BE(28), 0x05160301);
-    const size = header.readUInt32BE(12);
-    assert(size > 0 && size <= offset - header.length);
-    const payload = Buffer.alloc(size);
-    assert.equal((await input.read(payload, 0, size, offset + header.length)).bytesRead, size);
-    assert(gunzipSync(payload, {maxOutputLength:archive.length}).equals(archive),
-      "TF card and audited archive differ");
-  } finally {
-    await input.close();
-  }
+  await checkRawTf(disk, archive);
 });
 
 // Supply synthetic cold markers around real guest identities. QEMU cannot
