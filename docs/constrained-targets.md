@@ -364,6 +364,57 @@ A release would need independent root integrity checks and a recovery
 path that works when the root fails. The experiment did not exercise
 physical media loss or change the supported image builder.
 
+### What does checking the external root cost?
+
+A follow-up paired the same Linux 6.18.67 kernel and experimental PID 1
+with the local TF programs at `dc9a015`, the bilingual dashboard, fresh
+state with initialized inode tables and independent EFI Rescue. The
+manager read all 579,925 bytes under `/www` at startup. The 128 MiB
+virtual card held either a 7,796,984-byte FIT with initramfs or a
+3,748,984-byte FIT plus a separate zstd root.
+
+Before starting Linux, the existing U-Boot read the compressed root
+and compared its SHA-256 digest with a value in the boot environment.
+On separate cards, flipping one bit at the start, midpoint or final
+byte of the 3,538,944-byte root led to automatic EFI Rescue. Both
+languages worked in Chrome, write attempts returned HTTP 405 and disk
+hashes stayed unchanged. Manual Rescue on the intact image returned
+to Linux with the original identity and certificate. This detects
+corruption at boot. It cannot authenticate the environment or recover
+from losing access to the card while Linux runs.
+
+The following QEMU traces cover the external root slot up to the first
+HTTPS measurements, before opening Chrome. Total bytes include repeat
+reads. The control bypassed the root digest to isolate Linux reads.
+
+| SquashFS block | Root bytes | Unique bytes without check | Total without check | Total with check |
+| --- | ---: | ---: | ---: | ---: |
+| 128 KiB | 3,538,944 | 3,499,008 | 4,266,496 | 7,774,720 |
+| 16 KiB | 3,878,912 | 3,577,856 | 4,448,768 | 8,268,288 |
+
+Smaller blocks increased both image size and read traffic here.
+With 128 KiB blocks, the checked boot and Linux startup read
+11,525,632 bytes across FIT and root slots. The initramfs control read
+7,798,784 bytes. Linux can reclaim cached file pages even if startup
+touches most of the compressed root.
+
+Separate fresh boots repeated the concurrent DNS, NAT and five Chrome
+reloads above. Each row represents one run per root. The memory limit
+applies to Linux alone. The emulator and boot firmware had 2 GiB.
+
+| Linux RAM | Lowest observed MemAvailable with initramfs (KiB) | With checked SquashFS (KiB) |
+| --- | ---: | ---: |
+| 96 MiB | 25,644 | 32,736 |
+| 128 MiB | 58,576 | 63,600 |
+| 2 GiB | 1,960,204 | 1,962,840 |
+
+All six runs returned the expected 3,200 answers each. The lower
+shared-memory footprint helped at the tighter limits. Sampled minima
+can miss short peaks. Retain initramfs for the wired BPI-R3 baseline
+while runtime media loss and physical recovery remain unverified.
+The boot check uses scratch space above the two smaller limits, so these
+runs cannot establish a minimum board RAM size.
+
 ## Resource decisions for future boards
 
 - **Router.** Measure boot, idle, forwarding under load, DNS saturation,
