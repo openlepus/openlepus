@@ -124,6 +124,8 @@ async test "local HTTP serves the client and never substitutes a sample after a 
       }
       let (media, _) = @http.get(url + @rescue.LINUX_MEDIA_PATH)
       assert_eq(media.code, 404)
+      let (summary, _) = @http.get(url + @model.PROC_PREFIX + @model.KERNEL_KEY)
+      assert_eq(summary.code, 404)
       for source in @model.ProcSource::all() {
         let (proc, _) = @http.get(url + @model.PROC_PREFIX + source.key())
         assert_eq(proc.code, 404)

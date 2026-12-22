@@ -135,6 +135,23 @@ pub(all) enum Message {
   ProcessSnapshot
   ProcessColumns
   ProcessEmpty
+  KernelTitle
+  KernelWindow
+  KernelLevels
+  KernelEmergency
+  KernelAlert
+  KernelCritical
+  KernelError
+  KernelWarning
+  KernelNotice
+  KernelInfo
+  KernelDebug
+  KernelUnknown
+  KernelEvents
+  KernelLinkUp
+  KernelLinkDown
+  KernelOom
+  KernelIo
   ProcTitle
   ProcRead
   ProcTail
@@ -700,7 +717,37 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
       )
     ProcessEmpty =>
       ("process_empty", ("没有可读取的进程", "No readable processes"))
-    ProcTitle => ("proc_title", ("内核诊断文件", "Kernel diagnostics"))
+    KernelTitle =>
+      ("kernel_title", ("内核日志摘要", "Kernel log summary"))
+    KernelWindow =>
+      (
+        "kernel_window",
+        (
+          "最近最多 256 KiB，仅显示计数", "Latest 256 KiB at most, counts only",
+        ),
+      )
+    KernelLevels =>
+      ("kernel_levels", ("日志级别（行数）", "Lines by severity"))
+    KernelEmergency => ("kernel_emergency", ("紧急", "Emergency"))
+    KernelAlert => ("kernel_alert", ("警报", "Alert"))
+    KernelCritical => ("kernel_critical", ("严重", "Critical"))
+    KernelError => ("kernel_error", ("错误", "Error"))
+    KernelWarning => ("kernel_warning", ("警告", "Warning"))
+    KernelNotice => ("kernel_notice", ("通知", "Notice"))
+    KernelInfo => ("kernel_info", ("信息", "Info"))
+    KernelDebug => ("kernel_debug", ("调试", "Debug"))
+    KernelUnknown => ("kernel_unknown", ("未分类", "Unclassified"))
+    KernelEvents =>
+      (
+        "kernel_events",
+        ("事件关键词匹配行数", "Lines matching event patterns"),
+      )
+    KernelLinkUp => ("kernel_linkup", ("链路接通", "Link up"))
+    KernelLinkDown => ("kernel_linkdown", ("链路断开", "Link down"))
+    KernelOom =>
+      ("kernel_oom", ("内存不足终止进程", "Out-of-memory kills"))
+    KernelIo => ("kernel_io", ("设备读写错误", "Device I/O errors"))
+    ProcTitle => ("proc_title", ("内核诊断", "Kernel diagnostics"))
     ProcRead => ("proc_read", ("读取", "Read"))
     ProcTail => ("proc_tail", ("仅显示最后 20 行", "Show last 20 lines"))
     ProcSnapshot =>

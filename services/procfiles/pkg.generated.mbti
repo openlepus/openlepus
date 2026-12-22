@@ -6,6 +6,10 @@ import {
 }
 
 // Values
+pub fn kernel_summary() -> @model.KernelSummary
+
+pub fn local_kernel_text() -> String raise
+
 pub fn sample(@model.ProcSource) -> @model.ProcReading
 
 // Errors

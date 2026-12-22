@@ -5,6 +5,7 @@ import {
 
 import {
   "moonbitlang/core/async",
+  "moonbitlang/core/json",
   "moonbitlang/core/async/fs",
 } for "wbtest"
 

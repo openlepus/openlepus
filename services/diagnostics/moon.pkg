@@ -19,13 +19,8 @@ import {
   "moonbitlang/core/async/socket",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async",
-  "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
 }
-
-options(
-  "native-stub": [ "linux.c" ],
-)
 
 import {
   "moonbitlang/core/async/socket",

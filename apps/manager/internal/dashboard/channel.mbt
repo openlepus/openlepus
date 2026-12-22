@@ -71,6 +71,14 @@ async fn run_router(
               unavailable=message(lang, 503, DiskUnavailable),
               () => media_sample(lang, @media_probe.installed),
             )
+          Read if call.target == @model.PROC_PREFIX + @model.KERNEL_KEY =>
+            match
+              diagnostic_snapshot(diagnostic_busy, () => {
+                @json.to_json(@procfiles.kernel_summary()).stringify()
+              }) {
+              Some(body) => asset("application/json", @utf8.encode(body))
+              None => message(lang, 503, Unavailable)
+            }
           Read if @model.ProcSource::from_target(call.target) is Some(source) =>
             asset(
               "application/json",

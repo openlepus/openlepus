@@ -430,6 +430,23 @@ pub(all) enum Message {
   ProcessSnapshot
   ProcessColumns
   ProcessEmpty
+  KernelTitle
+  KernelWindow
+  KernelLevels
+  KernelEmergency
+  KernelAlert
+  KernelCritical
+  KernelError
+  KernelWarning
+  KernelNotice
+  KernelInfo
+  KernelDebug
+  KernelUnknown
+  KernelEvents
+  KernelLinkUp
+  KernelLinkDown
+  KernelOom
+  KernelIo
   ProcTitle
   ProcRead
   ProcTail

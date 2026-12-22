@@ -5,6 +5,7 @@
 #include <fcntl.h>
 #include <linux/openat2.h>
 #include <sys/syscall.h>
+#include <sys/klog.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -76,4 +77,11 @@ int openlepus_proc_list(const char *path, unsigned char *out, int cap) {
   }
   closedir(dir);
   return used;
+}
+
+// SYSLOG_ACTION_READ_ALL reads without consuming or clearing the ring.
+// The caller owns a fixed bounded buffer. Errors are negative errno.
+int openlepus_diagnostic_log(unsigned char *out, int capacity) {
+  int count = klogctl(3, (char *)out, capacity);
+  return count < 0 ? -errno : count;
 }
