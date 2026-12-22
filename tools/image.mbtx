@@ -1641,11 +1641,12 @@ fn r3_pipeline(
     }
   }
   let state = if local_tf {
+    let marker = "OpenLepus TF fresh v1\n"
     task("Seed TF identity marker", () => {
       @fs.mkdir(work + "/seed", permission=0o700)
       @fs.write_text(
         work + "/seed/identity",
-        "OpenLepus TF fresh v1\n",
+        marker,
         permission=0o600,
         create_mode=CreateNew,
       )
@@ -1653,6 +1654,28 @@ fn r3_pipeline(
     @sh.seq([
       scratch["Format fresh TF state"] <+
         "mkfs.ext4 -q -L state -d seed state 32M",
+      task("Normalize TF marker ownership", () => {
+        // mkfs.ext4 -d copies the build user's numeric IDs. Only edit the
+        // new staging file and verify the result even if debugfs exits zero.
+        let image = work + "/state"
+        for field in ["uid", "gid"] {
+          @process.run(
+            "debugfs",
+            ["-w", "-R", "set_inode_field /identity \{field} 0", image],
+            stderr=Collect,
+          )
+          |> ignore
+        }
+        let listing = @process.run(
+          "debugfs",
+          ["-R", "ls -p /", image],
+          stdout=Collect,
+          stderr=Collect,
+        ).stdout_text()
+        guard listing.contains("/100600/0/0/identity/\{marker.length()}/") else {
+          fail("Expected root-owned fresh TF marker")
+        }
+      }),
     ])
   } else {
     @sh.seq([
@@ -2573,6 +2596,9 @@ async test "local TF identity starts with a seed marker and no provisioned crede
   assert_true(view.find("Set lab MAC").is_empty())
   assert_true(view.find("Set provisioned Ethernet MAC").is_empty())
   let assemble = view.find("Assemble BPI-R3 hardware SD")[0]
+  let normalize = view.find("Normalize TF marker ownership")[0]
+  assert_true(normalize.requires(view.find("Format fresh TF state")[0]))
+  assert_true(assemble.requires(normalize))
   assert_true(assemble.requires(view.find("Seed TF identity marker")[0]))
   ignore(
     @test.expect_error(() => {

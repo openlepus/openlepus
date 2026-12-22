@@ -52,9 +52,9 @@ function extractState(dir, disk) {
   function entries(path) {
     return inspect("ls -p " + path).toString().trim().split("\n")
       .map(row => {
-        const [, inode, mode, , , name] = row.split("/");
+        const [, inode, mode, uid, gid, name] = row.split("/");
         assert(inode && mode && name !== undefined, "invalid debugfs listing");
-        return {inode, mode, name};
+        return {inode, mode, uid, gid, name};
       }).filter(({inode, name}) => inode !== "0" && name !== "." && name !== "..");
   }
   return {file, first, inspect, entries};
@@ -65,6 +65,7 @@ function checkFreshState(dir, disk) {
   const root = entries("/");
   assert(root.length === 2 && root.some(row => row.name === "identity" && row.mode === "100600") &&
     root.some(row => row.name === "lost+found" && row.mode === "040700"), "unexpected TF state");
+  assert(root.every(row => row.uid === "0" && row.gid === "0"), "expected root-owned TF state");
   assert.equal(entries("/lost+found").length, 0);
   assert(inspect("cat /identity").equals(Buffer.from("OpenLepus TF fresh v1\n")), "expected fresh marker");
 }
