@@ -3,7 +3,7 @@
 import { fileURLToPath } from "node:url";
 
 const limit = 512 * 1024;
-const environment = ["TF environment", /^Loading Environment from MMC\.\.\. Reading from (?:redundant )?MMC\(0\)\.\.\. OK$/];
+const environment = ["TF environment", /^Reading from (?:redundant )?MMC\(0\)\.\.\. OK$/];
 const hash = ["FIT hash", /^Verifying Hash Integrity \.\.\. sha256\+ OK$/];
 const payload = block => ["TF block " + block, new RegExp(
   "^MMC read: dev # 0, block # " + block + ", count ([1-9][0-9]*) \\.\\.\\. \\1 blocks read: OK$"
@@ -40,13 +40,25 @@ export function checkColdTrace(profile, data) {
   if (data.length > limit) throw new Error("capture too large");
   const steps = [...start, ...loads[profile], ...ready];
   let index = 0;
+  let reading = false;
   for (const line of data.toString("latin1").split(/[\r\n]+/)) {
-    const text = line.trim();
+    let text = line.trim();
+    if (steps[index] === environment) {
+      // Some SDSC cards emit SSR diagnostics between the load and result.
+      const prefix = "Loading Environment from MMC...";
+      if (!reading && text.startsWith(prefix)) {
+        reading = true;
+        text = text.slice(prefix.length).trim();
+      }
+      if (reading && text === "unable to read ssr") continue;
+      if (reading !== environment[1].test(text)) throw new Error("incomplete TF environment read");
+    }
     if (/^ERROR:\s+MSDC:/.test(text)) throw new Error("BL2 MMC command failed");
     if (steps[index]?.[1].test(text)) {
+      reading = false;
       index++;
     } else if (failure.test(text) || markers.some(([, pattern]) => pattern.test(text)) ||
-               /^(?:F0:|F5:|MMC read:|Loading Environment from MMC|Verifying Hash Integrity|NOTICE:\s+BL2: v)/.test(text)) {
+               /^(?:F0:|F5:|MMC read:|Loading Environment from MMC|Reading from (?:redundant )?MMC|Verifying Hash Integrity|NOTICE:\s+BL2: v)/.test(text)) {
       throw new Error("unexpected UART event at " + (steps[index]?.[0] ?? "end of boot"));
     }
   }

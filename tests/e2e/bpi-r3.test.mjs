@@ -100,6 +100,11 @@ test("one cold TF trace requires ordered boot, complete loads and service readin
   for (const [profile, loads] of [["raw", raw], ["fit", fit]]) {
     const lines = [...start, ...loads, ...end];
     checkColdTrace(profile, capture(lines));
+    const split = ["Loading Environment from MMC... unable to read ssr",
+      "unable to read ssr", "Reading from redundant MMC(0)... OK"];
+    checkColdTrace(profile, capture(lines.toSpliced(start.indexOf(env), 1, ...split)));
+    assert.throws(() => checkColdTrace(profile, capture(lines.toSpliced(start.indexOf(env), 1, ...split.slice(1)))));
+    assert.throws(() => checkColdTrace(profile, capture(lines.toSpliced(start.indexOf(env), 1, split[0], "MMC read failed", split[2]))));
     for (let i = 0; i < lines.length; i++) {
       assert.throws(() => checkColdTrace(profile, capture(lines.toSpliced(i, 1))));
     }
