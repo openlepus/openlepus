@@ -124,8 +124,18 @@ through 2040-01-01 UTC independently of the router clock. Verify it again
 after a restart. The [TF operations test](../tests/e2e/bpi-r3-operations.test.mjs)
 checks a confirmed address pool, restart and factory reset in both Web
 languages. Both operations preserve the ID and certificate. The reset
-restores the original pool. Independent fingerprint delivery without
-UART, physical qualification and reuse from Web Rescue remain open.
+restores the original pool.
+
+A separate case alternates a browser and independent DHCP clients across
+four cold boots of the same virtual card. It rejects a reservation that
+conflicts with a saved lease, switches languages while editing and
+confirming a reservation, and checks the resulting address on the wire.
+After release, the old DNS answer disappears and the address remains
+reserved. The owner reclaims it and the dashboard shows the saved lease
+after the next cold boot.
+
+Independent fingerprint delivery without UART, physical qualification
+and reuse from Web Rescue remain open.
 Physical UEFI support is outside this profile.
 
 ## Optional serial rescue console
