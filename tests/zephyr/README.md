@@ -297,6 +297,13 @@ Use the same build, Chrome and Node dependencies as P9. Run the
 node ../e2e/switch-web.mjs "$out/zephyr/zephyr.elf" --vlans-only
 ```
 
+The [packet helpers](../../libs/model/packet/) check IPv4 length, fragmentation,
+TTL, protocol and checksums on borrowed views. DHCP accepts IPv4 options
+and transmits with the UDP checksum omitted. DNS requires a 20-byte IP
+header and sends a UDP checksum, encoding a computed zero as 0xffff.
+Both receivers check nonzero UDP checksums. VLAN selection, destination
+admission and link padding stay outside the shared validator.
+
 **Management and services** provides four profiles. VLAN 1 starts with
 the previous lab settings. The three other slots start disabled with
 suggested VLAN IDs 10, 20 and 30 and Web management denied. Select a

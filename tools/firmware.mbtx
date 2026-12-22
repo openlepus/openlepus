@@ -621,7 +621,11 @@ fn Payload::server(
       if flag != "DNS" {
         self.cc.push("-DOPENLEPUS_RESCUE_" + flag)
       }
-      if flag != "DHCP" {
+      if flag == "DHCP" {
+        steps.push(
+          sh["Stage packet helpers"] <+ "cp -r libs/model/packet \{out}/shared/",
+        )
+      } else {
         adapters.push(name)
       }
       steps.push(
@@ -1041,7 +1045,10 @@ async test "The DNS profile stages the same portable UDP service" {
   assert_eq(options.image(), "direct-dhcp-dns-metrics")
   let graph = pipeline(EfiOnly(options), "<build>", "<stage>").inspect()
   let link = graph.find("Link EFI application")[0]
-  for stage in ["Stage dhcp", "Compile dns", "Compile udp", "Compile metrics"] {
+  for
+    stage in [
+      "Stage dhcp", "Stage packet helpers", "Compile dns", "Compile udp", "Compile metrics",
+    ] {
     assert_true(link.requires(graph.find(stage)[0]))
   }
   assert_true(graph.find("Compile probe").is_empty())
