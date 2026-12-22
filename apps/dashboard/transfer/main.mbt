@@ -71,7 +71,7 @@ fn show(state : @rescue.Transfer) -> Unit {
 fn selected(name : String, size : Int32) -> Unit {
   (present.val)(Filename, lang => {
     if name.is_empty() {
-      lang.text(ChooseFile)
+      lang.choose_file()
     } else {
       name
     }

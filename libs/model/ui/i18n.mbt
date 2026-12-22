@@ -1251,7 +1251,8 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
           "Choose a signed update for ARM64 virt. The system will restart after verification.",
         ),
       )
-    ChooseFile => ("choose_file", ("选择更新包", "Choose update"))
+    ChooseFile =>
+      ("choose_file", (Locale::ZhCN.choose_file(), Locale::En.choose_file()))
     Bundle => ("bundle", ("系统更新包", "System update file"))
     Install => ("install", ("安装并重启", "Install and restart"))
     Accept => ("accept", ("确认使用此版本", "Keep this version"))
