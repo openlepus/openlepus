@@ -48,6 +48,10 @@ OpenLepus 内置 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两个�
 
 ![界面接收设备状态并提交请求。Linux 和启动前的 Web Rescue 各自校验请求，复用 MoonBit 决策逻辑。Linux、UEFI、U-Boot 与 Zephyr 适配器分别提供网络和存储能力；RTOS 交换机目前仅在 QEMU 中运行过。](docs/diagrams/architecture-zh-CN.svg)
 
+### FreeBSD ARM64
+
+[FreeBSD 实验目标](platform/freebsd/)在隔离的 ARM64 虚拟机中提供带认证的 Router 管理界面。可以试用回环接口上的 IPv4 地址，确认保存或等待 30 秒自动恢复。配置保存在内存中。当前目标不包含 BPI-R3 实体网口和数据包转发。
+
 ### Zephyr RTOS 交换机
 
 [RTOS 平台](platform/rtos/)提供五端口软件交换机、VLAN、DHCPv4、本地 DNS 和 Web 管理。**目前仅在 QEMU 模拟器中运行验证过**，尚未在物理硬件上验证。其 HTTP 管理接口没有身份认证，仅适用于隔离的实验网络。详见[构建与验证指南](tests/zephyr/README.md)。

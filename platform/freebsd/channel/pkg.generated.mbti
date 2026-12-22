@@ -1,0 +1,19 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/daemons/httpd/channel"
+
+import {
+  "moonbitlang/core/async/socket",
+}
+
+// Values
+pub async fn connect() -> @socket.Tcp
+
+pub async fn serve(async (@socket.Tcp) -> Unit) -> Unit
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

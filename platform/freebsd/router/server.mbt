@@ -1,0 +1,89 @@
+///|
+priv struct Assets {
+  html : Bytes
+  html_en : Bytes
+  transfer : Bytes
+  loader : Bytes
+  css : Bytes
+  gateway : Bytes
+  mark : Bytes
+  icons : Bytes
+  wasm : Bytes
+}
+
+///|
+async fn load_assets(html~ : Bytes, html_en~ : Bytes, css~ : Bytes) -> Assets {
+  let root = "/www"
+  let wasm = "/www/web.wasm"
+  {
+    html,
+    html_en,
+    transfer: @fs.read_binary(root + @assets.TRANSFER_PATH),
+    loader: @fs.read_binary(root + "/bridge.js"),
+    css,
+    gateway: @fs.read_binary(root + "/gateway.webp"),
+    mark: @fs.read_binary(root + @assets.MARK_PATH),
+    icons: @fs.read_binary(root + "/icons.svg"),
+    wasm: @fs.read_binary(wasm),
+  }
+}
+
+///|
+async fn router_assets(profile : @pages.Profile) -> Assets {
+  load_assets(
+    html=@fs.read_binary("/www/" + profile.filename(ZhCN)),
+    html_en=@fs.read_binary("/www/" + profile.filename(En)),
+    css=@fs.read_binary("/www/style.css"),
+  )
+}
+
+///|
+priv struct ResultBody {
+  head : @protocol.Answer
+  body : Bytes
+}
+
+///|
+fn asset(mime : String, body : Bytes, lang~ : String = "") -> ResultBody {
+  { head: @protocol.Answer::new(200, body.length(), mime~, lang~), body, }
+}
+
+///|
+async fn page(
+  assets : Assets,
+  sample : async () -> @model.SystemStatus,
+  path : String,
+  lang : @ui.Locale,
+) -> ResultBody {
+  let script = @assets.JAVASCRIPT + "; charset=utf-8"
+  match @routes.dashboard(Get, path) {
+    Home =>
+      asset(
+        "text/html; charset=utf-8",
+        if lang == En {
+          assets.html_en
+        } else {
+          assets.html
+        },
+        lang=lang.tag(),
+      )
+    Transfer => asset(script, assets.transfer)
+    Mark => asset(@assets.WEBP, assets.mark)
+    _ =>
+      match path {
+        @model.SYSTEM_PATH => {
+          let body = sample().encode() catch {
+            err if @async.is_being_cancelled() => raise err
+            _ => return message(lang, 503, Unavailable)
+          }
+          asset("application/json", @utf8.encode(body))
+        }
+        "/bridge.js" => asset(script, assets.loader)
+        "/style.css" => asset("text/css; charset=utf-8", assets.css)
+        "/gateway.webp" => asset(@assets.WEBP, assets.gateway)
+        "/icons.svg" => asset("image/svg+xml", assets.icons)
+        "/web.wasm" => asset("application/wasm", assets.wasm)
+        _ => message(lang, 404, NotFound)
+      }
+  }
+}

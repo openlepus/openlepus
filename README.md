@@ -48,6 +48,10 @@ The [architecture](docs/architecture.md#architecture-boundaries) separates what 
 
 ![Views receive device state and submit requests. Linux and pre-boot Web Rescue enforce operations using portable MoonBit rules. Linux, UEFI, U-Boot and Zephyr adapters supply different network and storage capabilities; the RTOS switch has only been run in QEMU.](docs/diagrams/architecture-en.svg)
 
+### FreeBSD ARM64
+
+The [FreeBSD target](platform/freebsd/) runs the authenticated Router dashboard in an isolated ARM64 guest. Try a loopback IPv4 address, confirm it or let it revert after 30 seconds. This experimental build uses volatile settings. Physical BPI-R3 networking and packet forwarding are outside the target.
+
 ### Zephyr RTOS switch
 
 The [RTOS target](platform/rtos/) provides a five-port software switch with VLAN, DHCPv4, local DNS and Web management. **It has only been run in QEMU**, not on physical hardware. Its unauthenticated HTTP interface is intended for isolated lab networks. See the [build and verification guide](tests/zephyr/README.md).
