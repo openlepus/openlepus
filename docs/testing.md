@@ -148,6 +148,16 @@ Give the owner the single bilingual `setup.html` card in private, printed or on 
 
 Connect to the LAN with automatic addressing and use the address on the card. For a virtual device, use its assigned loopback port. Compare the certificate name and full SHA-256 fingerprint with the card before entering the login. Stop if either differs. The self-signed lab certificate is short-lived. Keep the matching card while using this disposable instance. Generating a new lab or factory identity invalidates the pairing with an older card. Never publish the card or include it in logs or screenshots.
 
+## Linux management sign-in
+
+Use the username and password on the matching setup card. With a fresh browser profile, open the card's LAN URL and use the browser's certificate viewer to check the subject name and full SHA-256 fingerprint before accepting the self-signed certificate. The certificate warning comes from the browser during HTTPS setup, before the OpenLepus sign-in page. Certificate validation depends on the client's clock. The router does not need a WAN connection or synchronized time for the sign-in form and session expiry.
+
+Sign in again after 30 minutes, after the Linux HTTPS worker is replaced or after the device restarts. An open dashboard keeps its unsaved values and offers **Sign in again** in another tab. Return to the original tab after signing in; only observation reconnects, and no submitted operation is replayed. Use **Sign out** in the dashboard to revoke the current session. If the HTTPS listener moves to a new LAN address during setup, reconnect and sign in at the new address within the original trial window. The router retains the trial and its deadline.
+
+Fresh images use `openlepus` and a unique random password. OpenLepus has no released customer installations and does not migrate historical `admin` accounts. The optional serial root credential remains independent.
+
+API clients send the form fields `username` and `password` to `POST /login` with the management origin and `application/x-www-form-urlencoded`. Retain the session cookie from the 303 response and send it with subsequent HTTPS requests. Browser pages and APIs require the form session; HTTP Basic credentials are not accepted. State-changing requests still require the matching origin. Send a same-origin `POST /logout` to close the session.
+
 ## First setup
 
 1. Connect over the LAN and sign in with the [private setup card](#private-setup-card). The dashboard opens in English or Simplified Chinese according to the browser preference. Other preferences fall back to Simplified Chinese. The language switch keeps the active trial and its deadline.

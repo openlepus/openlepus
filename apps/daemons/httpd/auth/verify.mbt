@@ -1,9 +1,10 @@
 ///|
-/// Match the single admin entry made by tools/image.mbtx. The supported
+/// Match the OpenLepus owner created for a fresh device. The supported
 /// SHA-512-crypt format has the default round count, a salt of at most
 /// 16 bytes and a device password shorter than one SHA-512 digest.
-pub fn verify(users : String, authorization : String) -> Bool {
-  guard users.trim().split("$").to_array() is ["admin:", "6", salt, expected] &&
+fn verify(users : String, username : Bytes, password : Bytes) -> Bool {
+  guard users.trim().split("$").to_array()
+    is ["openlepus:", "6", salt, expected] &&
     !salt.is_empty() &&
     salt.length() <= 16 &&
     salt
@@ -12,20 +13,12 @@ pub fn verify(users : String, authorization : String) -> Bool {
       c.is_ascii_alphabetic() || c.is_ascii_digit() || c == '.' || c == '/'
     }) &&
     expected.length() == 86 &&
-    authorization.split_once(" ") is Some((scheme, token)) &&
-    scheme.to_lower() == "basic" &&
-    token.length() <= 96 else {
+    username == b"openlepus" &&
+    !password.is_empty() &&
+    password.length() <= 64 else {
     return false
   }
-  let credentials = @base64.decode(token, ignore_whitespace=false) catch {
-    _ => return false
-  }
-  guard credentials.has_prefix(b"admin:") &&
-    credentials.length() > 6 &&
-    credentials.length() <= 70 else {
-    return false
-  }
-  let actual = sha512_crypt(credentials[6:], @utf8.encode(salt))
+  let actual = sha512_crypt(password[:], @utf8.encode(salt))
   @spec.eq(actual[:], @utf8.encode(expected)[:])
 }
 

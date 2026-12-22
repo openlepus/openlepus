@@ -2,11 +2,12 @@
 package "openlepus/daemons/httpd/proxy"
 
 import {
+  "openlepus/daemons/httpd/auth",
   "openlepus/daemons/httpd/transport",
 }
 
 // Values
-pub async fn serve(@transport.Stream, String, String) -> Unit
+pub async fn serve(@transport.Stream, String, @auth.Sessions) -> Unit
 
 // Errors
 

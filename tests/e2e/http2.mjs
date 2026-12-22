@@ -3,37 +3,38 @@ import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { connect, constants } from "node:http2";
 import { connect as tls } from "node:tls";
+import { openSession, sessionCookie } from "./management-login.mjs";
+import { setupCard } from "./setup-card.mjs";
 import { buildPath } from "./artifacts.mjs";
 
-async function read(session, headers) {
+async function read(session, headers, data) {
   const stream = session.request(headers);
+  if (data !== undefined) stream.end(data);
   const [head] = await once(stream, "response");
   const chunks = [];
   for await (const chunk of stream) chunks.push(chunk);
   return {head, body: Buffer.concat(chunks)};
 }
 
-async function requests(session, authorization, origin) {
-  const [settings] = await once(session, "remoteSettings");
-  assert.equal(settings.maxConcurrentStreams, 16);
-  assert.equal(settings.maxHeaderListSize, 16384);
+async function requests(session, cookie, origin) {
   for (const [path, auth, status] of [
-    ["/", undefined, 401], ["/", authorization, 200],
-    ["/api/v1/system", authorization, 200], ["/", "Basic YmFk", 401],
-    ["/missing", authorization, 404],
+    ["/", undefined, 303], ["/", cookie, 200],
+    ["/api/v1/system", cookie, 200], ["/api/v1/system", undefined, 401],
+    ["/missing", cookie, 404],
   ]) {
-    const {head, body} = await read(session, {":path":path, ...auth ? {authorization: auth} : {}});
+    const {head, body} = await read(session, {":path":path, ...auth ? {cookie: auth} : {}});
     assert.equal(head[":status"], status, path);
     assert.equal(head["cache-control"], "no-store");
     assert.equal(head["x-frame-options"], "DENY");
-    if (status === 401) assert.match(head["www-authenticate"], /^Basic /);
+    assert.equal(head["www-authenticate"], undefined);
+    if (status === 303) assert.equal(head.location, "/login");
     if (status === 200) assert(body.length > 0);
   }
 
-  await observations(session, authorization, origin);
-  await stalledObservers(session, authorization, origin);
+  await observations(session, cookie, origin);
+  await stalledObservers(session, cookie, origin);
 
-  const post = {":method":"POST", ":path":"/api/v1/config", "content-length":"2", "content-type":"application/json", authorization, origin};
+  const post = {":method":"POST", ":path":"/api/v1/config", "content-length":"2", "content-type":"application/json", cookie, origin};
   const expect = session.request({...post, expect:"100-continue"}, {endStream:false});
   await once(expect, "continue");
   const response = once(expect, "response");
@@ -53,16 +54,16 @@ async function requests(session, authorization, origin) {
     stream.resume();
     await closed;
     assert.equal(stream.rstCode, constants.NGHTTP2_PROTOCOL_ERROR);
-    const result = await read(session, {authorization});
+    const result = await read(session, {cookie});
     assert.equal(result.head[":status"], 200);
   }
 
   for (let i = 0; i < 8; i++) {
-    const slow = session.request({":path":"/web.wasm", authorization});
+    const slow = session.request({":path":"/web.wasm", cookie});
     slow.on("error", () => {});
     const [head] = await once(slow, "response");
     assert.equal(head[":status"], 200);
-    const sibling = read(session, {":path":"/api/v1/system", authorization});
+    const sibling = read(session, {":path":"/api/v1/system", cookie});
     slow.close(constants.NGHTTP2_CANCEL);
     const {body} = await sibling;
     JSON.parse(body);
@@ -72,8 +73,8 @@ async function requests(session, authorization, origin) {
 export async function negotiate(port) {
   const origin = "https://127.0.0.1:" + port;
   const ca = await readFile(buildPath("wired", "server.crt"));
-  const password = (await readFile(buildPath("wired", "password"), "utf8")).trim();
-  const authorization = "Basic " + Buffer.from("admin:" + password).toString("base64");
+  const {username, password} = setupCard("wired");
+  const cookie = await openSession(origin, ca, username, password);
   for (const offer of [undefined, ["http/1.1"], ["http/1.1","h2"], ["h2","http/1.1"], ["h2"], ["unknown"]]) {
     const socket = tls({host:"127.0.0.1",port,ca,ALPNProtocols:offer});
     socket.setTimeout(12000, () => socket.destroy(new Error("ALPN timeout")));
@@ -88,14 +89,29 @@ export async function negotiate(port) {
       if (expected === "h2") {
         const session = connect(origin, {createConnection:() => socket});
         try {
-          if (offer.length === 1) await requests(session, authorization, origin);
-          else assert.equal((await read(session, {authorization})).head[":status"], 200);
+          if (offer.length === 1) {
+            const [settings] = await once(session, "remoteSettings");
+            assert.equal(settings.maxConcurrentStreams, 16);
+            assert.equal(settings.maxHeaderListSize, 16384);
+            const body = new URLSearchParams({username, password}).toString();
+            const {head} = await read(session, {
+              ":method":"POST", ":path":"/login", origin,
+              "content-type":"application/x-www-form-urlencoded", "content-length":Buffer.byteLength(body),
+            }, body);
+            assert.equal(head[":status"], 303);
+            const current = sessionCookie(head);
+            await requests(session, current, origin);
+            const logout = await read(session, {":method":"POST", ":path":"/logout", origin, cookie:current}, "");
+            assert.equal(logout.head[":status"], 303);
+            const denied = await read(session, {":path":"/api/v1/system", cookie:current});
+            assert.equal(denied.head[":status"], 401);
+          } else assert.equal((await read(session, {cookie})).head[":status"], 200);
         } finally {
           session.destroy();
         }
       } else {
         socket.write("GET / HTTP/1.1\r\nHost: 127.0.0.1:" + port +
-          "\r\nAuthorization: " + authorization + "\r\nConnection: close\r\n\r\n");
+          "\r\nCookie: " + cookie + "\r\nConnection: close\r\n\r\n");
         let body = "";
         for await (const chunk of socket) body += chunk;
         assert.match(body.slice(0, 30), /^HTTP\/1.1 200/);
@@ -106,11 +122,11 @@ export async function negotiate(port) {
   }
 }
 
-async function observations(session, authorization, origin) {
+async function observations(session, cookie, origin) {
   const start = (input, site = origin) => {
     const body = JSON.stringify(input);
     const stream = session.request({
-      ":method":"POST", ":path":"/api/v1/events", authorization, origin:site,
+      ":method":"POST", ":path":"/api/v1/events", cookie, origin:site,
       "content-type":"application/json", "content-length":Buffer.byteLength(body),
     });
     stream.end(body);
@@ -139,7 +155,7 @@ async function observations(session, authorization, origin) {
     const frames = records.map(record => JSON.parse(record.replace(/^data: */, "")));
     if (frames.some(f => f.type === "history" && f.watch === "9") &&
         frames.some(f => f.type === "snapshot" && f.revision === "1" && f.data["network.status"])) {
-      const result = await read(session, {":path":"/api/v1/system", authorization});
+      const result = await read(session, {":path":"/api/v1/system", cookie});
       assert.equal(result.head[":status"], 200);
       live.close(constants.NGHTTP2_CANCEL);
       return;
@@ -151,10 +167,10 @@ async function observations(session, authorization, origin) {
 
 // Prevent the first network snapshot from fitting in the receive window.
 // The browser can still read state and closed observations release slots.
-async function stalledObservers(session, authorization, origin) {
+async function stalledObservers(session, cookie, origin) {
   const body = JSON.stringify({topics:["network.status"]});
   const fields = {
-    ":method":"POST", ":path":"/api/v1/events", authorization, origin,
+    ":method":"POST", ":path":"/api/v1/events", cookie, origin,
     "content-type":"application/json", "content-length":body.length,
   };
   async function open(expected) {
@@ -173,7 +189,7 @@ async function stalledObservers(session, authorization, origin) {
     assert.equal(stream.state.localWindowSize, 0);
   }));
   (await open(503)).resume();
-  const sibling = await read(session, {":path":"/api/v1/system", authorization});
+  const sibling = await read(session, {":path":"/api/v1/system", cookie});
   assert.equal(sibling.head[":status"], 200);
   JSON.parse(sibling.body);
   for (const stream of pending) stream.close(constants.NGHTTP2_CANCEL);

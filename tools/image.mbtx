@@ -391,7 +391,7 @@ fn setup_card(
     #|<section>
     #|  <b>3 · Sign in / <span lang="zh-CN">登录</span></b>
     #|  <p>Username / <span lang="zh-CN">账户</span></p>
-    #|  <code id="username">admin</code>
+    #|  <code id="username">openlepus</code>
     #|  <p>Initial password / <span lang="zh-CN">初始密码</span></p>
     $|  <code id="password">\{password}</code>
     #|</section>
@@ -448,7 +448,7 @@ fn identity(
     }
     let password = @fs.read_text(dir + "/password").trim()
     let hash = @sh.capture(sh <+ "openssl passwd -6 -in \{dir}/password")
-    @fs.write_text(dir + "/users", "admin:" + hash, permission=0o600)
+    @fs.write_text(dir + "/users", "openlepus:" + hash, permission=0o600)
     @fs.write_text(
       dir + "/setup.html",
       setup_card(device, fingerprint, password),
@@ -2068,6 +2068,8 @@ async test "cards and credentials are private, distinct and never replaced in pl
       seen.push(value)
     }
     assert_true(password.length() == 48 && id.length() == 32)
+    assert_true(html.contains("id=\"username\">openlepus</code>"))
+    assert_true(@fs.read_text(dir + "/users").has_prefix("openlepus:$6$"))
     assert_false(@fs.read_text(dir + "/users").contains(password))
     assert_eq(@fs.exists(dir + "/wireless"), model != "Wired")
     assert_eq(@sh.capture(sh <+ "stat -c %a -- \{dir}"), "700\n")

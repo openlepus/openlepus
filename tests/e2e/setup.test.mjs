@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import test from "node:test";
 import { deviceData } from "./firmware-disk.mjs";
 import { loopbackPort } from "./loopback.mjs";
-import { admin, adminIdentity, boot, efiFirmware, networkOnReload } from "./router-lab.mjs";
+import { admin, adminIdentity, boot, efiFirmware, networkOnReload, resumeManagement } from "./router-lab.mjs";
 import { setupCard } from "./setup-card.mjs";
 
 assert(efiFirmware, "Use an installed EFI guest for first setup");
@@ -66,7 +66,7 @@ for (const locale of ["en-US", "zh-CN"]) {
       assert.equal((await reply).status(), 202);
       await router.expect(/settings pending/);
       await connected(next);
-      await page.locator("#setup[data-state=review]").waitFor();
+      await resumeManagement(page, page.locator("#setup[data-state=review]"));
       await page.locator("#setup-edit:enabled").click();
       for (const [field,address] of [["next",next],["fallback",original]]) {
         const url = page.locator("#setup-" + field);
@@ -124,18 +124,16 @@ for (const locale of ["en-US", "zh-CN"]) {
     await configured.locator("#open-system").click();
     await configured.locator("#show-restart:enabled").click();
     await configured.locator("#do-restart").click();
-    await configured.locator("#restart-result[data-state=observed]").waitFor({timeout:150000});
-    assert.match(await configured.locator("#restart-result").textContent(),
-      en ? /Device restarted/ : /设备已重新启动/);
-    await observer.locator("#restart-result[data-state=new-boot]").waitFor({timeout:150000});
-    assert.match(await observer.locator("#restart-result").textContent(),
-      en ? /检测到新的系统启动/ : /New boot detected/);
+    await router.expect(/routing ready/, 150000);
+    await connected(next);
+    await Promise.all([resumeManagement(configured), resumeManagement(observer)]);
+    assert.notEqual((await networkOnReload(configured)).boot_session, before.boot_session);
+    assert.notEqual((await networkOnReload(observer)).boot_session, before.boot_session);
     assert.deepEqual(requests, [{restart:before.boot_session}]);
     await observer.close();
-    assert(await configured.locator("#diagnostics[open]").isVisible());
     assert.equal(await configured.locator("#set-lan").inputValue(), next);
     assert.deepEqual(await tryRestart(configured, before.boot_session), [409,"check_trial"]);
-    t.diagnostic("both dashboards observed a new boot and the confirmed LAN, with one restart request");
+    t.diagnostic("both dashboards signed in again and observed a new boot and the confirmed LAN, with one restart request");
     await configured.locator("#show-reset").click();
     await configured.locator("#reset-text").fill("RESET");
     await configured.locator("#do-reset").click();

@@ -14,6 +14,7 @@ import {
 import {
   "moonbitstack/moonhttp/http1",
   "moonbitlang/core/async/socket",
+  "moonbitlang/core/encoding/utf8",
 } for "wbtest"
 
 supported_targets = "llvm"

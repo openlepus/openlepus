@@ -9,6 +9,8 @@ import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import { buildPath } from "../e2e/artifacts.mjs";
 import { loopbackPort } from "../e2e/loopback.mjs";
+import { openSession } from "../e2e/management-login.mjs";
+import { setupCard } from "../e2e/setup-card.mjs";
 import { overlays, profiles, roles, verify, workerName } from "./profiles.mjs";
 import { summary } from "./summary.mjs";
 
@@ -28,10 +30,8 @@ const results = out + "/" + label;
 const read = readFileSync;
 const disk = base + "/blank.ext4", kernel = buildPath("kernel/out/arch/arm64/boot/Image");
 const wired = name => read(buildPath("wired", name));
-const identity = {
-  ca: wired("server.crt"),
-  auth: "admin:" + wired("password").toString().trim()
-};
+const ca = wired("server.crt");
+const {username, password} = setupCard("wired");
 const root = read(out + "/root.cpio"), overlay = read(out + "/observer.cpio");
 
 const original = wired("router.cpio"), files = manifest(root), originalFiles = manifest(original);
@@ -118,6 +118,7 @@ const plan = {
 
 async function boot(profile, dir) {
   const port = await loopbackPort();
+  const origin = "https://127.0.0.1:" + port;
   const args = [
     "-machine", metadata.machine, "-cpu", metadata.cpu, "-smp", cpu, "-m", "256M",
     "-nodefaults", "-no-user-config", "-no-reboot", "-display", "none", "-monitor", "none",
@@ -207,11 +208,12 @@ async function boot(profile, dir) {
       clearTimeout(timer);
     }
   }
+  let cookie;
   async function post(path, body) {
     const data = JSON.stringify(body), t = performance.now();
     await new Promise((ok, bad) => {
       const req = request({
-        ...identity,
+        ca,
         hostname: "127.0.0.1",
         port,
         agent: false,
@@ -219,7 +221,8 @@ async function boot(profile, dir) {
         path: "/api/v1/" + path,
         signal: AbortSignal.timeout(8000),
         headers: {
-          Origin: "https://127.0.0.1:" + port,
+          cookie,
+          Origin: origin,
           "Content-Type": "application/json",
           "Content-Length": Buffer.byteLength(data)
         }
@@ -268,6 +271,7 @@ async function boot(profile, dir) {
       assert.equal(await page.locator("#status").getAttribute("data-state"), "fresh");
     }
     if (+count === 0) return {profile, loops, frames, samples, updates};
+    cookie = await openSession(origin, ca, username, password);
     let saved = plan;
     for (let i = 0; i <= +count; i++) {
       const next = {...plan, last: "10.42.0." + (i % 2 ? 150 : 160)};

@@ -6,6 +6,8 @@ import { on, once } from "node:events";
 import { appendFileSync, copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { appendFile, readFile } from "node:fs/promises";
 import { request } from "node:https";
+import { openSession, submitSignIn } from "./management-login.mjs";
+import { setupCard } from "./setup-card.mjs";
 import { connect } from "node:net";
 import { createInterface } from "node:readline";
 import { chromium } from "playwright-core";
@@ -121,8 +123,7 @@ export function boot(t, dir, role, links, port, {rescuePort, failWriteSector, ra
         " OPENLEPUS_WAN_ALTERNATE=verify" : "") +
       (quick && role === "router" ? " OPENLEPUS_TRIAL=quick" : "") +
       (radios === undefined ? "" : " mac80211_hwsim.radios=" + radios));
-  if (firmware && process.env.OPENLEPUS_LAB_REFERENCE !== "1" &&
-      process.env.OPENLEPUS_INSTALLED_UPGRADE !== "1" && role === "client") {
+  if (firmware && process.env.OPENLEPUS_LAB_REFERENCE !== "1" && role === "client") {
     args[args.indexOf("-append") + 1] += " OPENLEPUS_ORIGIN=verify";
   }
   // Only the router gets the opt-in profile. Leave the supported kernel
@@ -377,8 +378,7 @@ const allServices = [...radioServices, ...wiredServices].sort();
 
 export async function connectLab(t, dir, router, observePage) {
   await router.expect(/routing ready/);
-  const installedNative = firmware && process.env.OPENLEPUS_LAB_REFERENCE !== "1" &&
-    process.env.OPENLEPUS_INSTALLED_UPGRADE !== "1";
+  const installedNative = firmware && process.env.OPENLEPUS_LAB_REFERENCE !== "1";
   const windows = await router.expect(installedNative ? /^trial windows wired=(\d+)$/ : /^trial windows wired=(\d+) wireless=(\d+)$/);
   assert.deepEqual(windows.slice(1).map(Number), installedNative ? [30] : quick ? [15, 6] : [30, 30]);
   t.diagnostic(windows[0]);
@@ -404,9 +404,7 @@ export async function connectLab(t, dir, router, observePage) {
   const services = installedNative ? wiredServices : router.scope === "shared" ? allServices.filter(s => s !== "WirelessDhcpDns") : allServices;
   const page = await admin(t, port, {router, observePage, services});
   await upstream.expect(/upstream ready, WAN management denied/);
-  if (firmware && process.env.OPENLEPUS_INSTALLED_UPGRADE === "1") {
-    await router.expect([/station associated/, /station DHCP ready/]);
-  } else if (installedNative && direct) {
+  if (installedNative && direct) {
     await router.expect(/persistent data mounted/);
   } else if (installedNative) {
     // Installed native virt has no simulated radio.
@@ -454,18 +452,18 @@ export async function admin(t, port, {
     assert(certificate.subject === "CN=" + card.device && certificate.fingerprint256 === card.fingerprint,
       "the setup card must match the TLS identity before sign-in");
   }
-  const password = card ? card.password : (await readFile(buildPath(identity, "password"), "utf8")).trim();
-  const username = card ? card.username : "admin";
+  const {password, username} = card ?? setupCard(identity);
   const origin = "https://127.0.0.1:" + port;
-  function check(path, method, auth, first) {
+  function check(path, method, cookie, first) {
     return new Promise((resolve, reject) => {
       const started = performance.now();
       let stage = "connecting";
-      const req = request(origin + path, { method, ca, auth, agent: false, timeout: 8000 }, response => {
+      const req = request(origin + path, { method, ca, headers:cookie ? {cookie} : {}, agent: false, timeout: 8000 }, response => {
         response.on("error", reject);
         response.once("end", () => {
-          if (response.complete) resolve(response.statusCode);
-          else reject(new Error("incomplete response"));
+          if (!response.complete) reject(new Error("incomplete response"));
+          else if (response.headers["www-authenticate"]) reject(new Error("unexpected authentication challenge"));
+          else resolve(response.statusCode);
         });
         response.resume();
       });
@@ -487,10 +485,14 @@ export async function admin(t, port, {
   // Register before sending so cancellation still has a partial timeline.
   let outcome = "cancelled", reason = "cancelled";
   if (trace) t.after(() => testLog(t, level, outcome,
-    "Wired HTTPS first GET 200, complete response, proxy=" + (!trace.proxyExpected ? "off" : trace.proxy ? "seen" : "missing"),
+    "Wired HTTPS first GET and authenticated follow-up complete, proxy=" + (!trace.proxyExpected ? "off" : trace.proxy ? "seen" : "missing"),
     () => trace.report(reason)));
   try {
-    assert.equal(await check("/", "GET", username + ":" + password, trace), 200);
+    assert.equal(await check("/login", "GET", undefined, trace), 200);
+    if (firstOnly) {
+      const cookie = await openSession(origin, ca, username, password);
+      assert.equal(await check("/", "GET", cookie), 200);
+    }
     router?.mark("wired-https");
     outcome = reason = "ok";
     if (firstOnly) await trace?.drain();
@@ -508,7 +510,10 @@ export async function admin(t, port, {
   const pin = createHash("sha256").update(key).digest("base64");
   const browser = await chromium.launch({channel:"chrome",args:["--ignore-certificate-errors-spki-list="+pin]});
   t.after(() => browser.close());
-  const page = await browser.newPage({locale, viewport, httpCredentials:{username,password,origin}});
+  const page = await browser.newPage({
+    locale, viewport,
+  });
+  browserLogins.set(page, {origin, username, password});
   await observeDashboard(page);
   observePage?.(page);
   page.on("observation", feed => feed.on("frame", ({payload}) => {
@@ -516,8 +521,7 @@ export async function admin(t, port, {
     if (card) assert(!String(payload).includes(password), "private login in subscription");
   }));
   async function openDashboard() {
-    await page.goto(origin);
-    await page.locator('#status[data-state="fresh"]').waitFor();
+    await reauthenticate(page);
     router?.mark("dashboard");
   }
   await Promise.all([!firmware && initialHealth(page, services), openDashboard()]);
@@ -531,21 +535,51 @@ export async function admin(t, port, {
     if (card) assert.equal(await check("/api/v1/filesystems", "GET"), 401);
     assert.equal(await check("/api/v1/wireless", "POST"), 401);
     assert.equal(await check("/api/v1/config", "POST"), 401);
-    assert.equal(await check("/", "GET", "admin:invalid"), 401);
+    assert.equal(await check("/", "GET"), 303);
   }
   return page;
 }
 
+const browserLogins = new WeakMap();
+
+// Only the virtual test fixture uses these provisioned credentials. Each
+// user-facing restart requires the browser to authenticate again.
+export async function resumeManagement(page, ready = page.locator('#status[data-state="fresh"]')) {
+  const login = browserLogins.get(page);
+  assert(login, "page does not belong to a provisioned Linux guest");
+  const form = page.locator('form[method="post"][action="/login"]');
+  const again = page.locator("#sign-in-again:visible");
+  await ready.or(form).or(again).first().waitFor({timeout:60000});
+  if (await form.isVisible()) {
+    await submitSignIn(page, login.username, login.password);
+  } else if (await again.isVisible()) {
+    const [tab] = await Promise.all([page.context().waitForEvent("page"), again.click()]);
+    try {
+      const prompt = tab.locator('input[name="username"]');
+      await prompt.or(tab.locator('#status[data-state="fresh"]')).first().waitFor();
+      if (await prompt.isVisible()) await submitSignIn(tab, login.username, login.password);
+    } finally { await tab.close(); }
+  }
+  await ready.waitFor({timeout:60000});
+}
+
+export async function reauthenticate(page) {
+  const login = browserLogins.get(page);
+  assert(login, "page does not belong to a provisioned Linux guest");
+  await page.goto(login.origin);
+  await resumeManagement(page);
+}
+
 export async function secondAdmin(page, identity = adminIdentity) {
   const origin = new URL(page.url()).origin;
-  const password = (await readFile(buildPath(identity, "password"),"utf8")).trim();
+  const {username, password} = setupCard(identity);
   const other = await page.context().browser().newPage({
-    locale: "en-GB", httpCredentials: { username:"admin", password, origin },
+    locale: "en-GB",
     viewport: { width:390, height:844 },
   });
+  browserLogins.set(other, {origin, username, password});
   await observeDashboard(other);
-  await other.goto(origin);
-  await other.locator('html[lang=en] #status[data-state=fresh]').waitFor();
+  await reauthenticate(other);
   return other;
 }
 

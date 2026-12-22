@@ -16,6 +16,10 @@ pub const HEAD_MS : Int32 = 10000
 
 pub const INSTALL_REPLY_MS : Int32 = 150000
 
+pub const LOGIN : String = "/login"
+
+pub const LOGOUT : String = "/logout"
+
 pub const MAX_EVENT : Int32 = 131072
 
 pub const MAX_SELECTION : Int32 = 4096
@@ -28,7 +32,7 @@ pub const STREAM_IDLE_MS : Int32 = 60000
 
 pub const UPLOAD_MS : Int32 = 130000
 
-pub fn admit_http2(Array[@header.Header], String, (String) -> Bool) -> Result[(Call, Bool), Int32]
+pub fn admit_http2(Array[@header.Header], String, (String) -> Bool) -> Result[(Call, Bool, String), Int32]
 
 pub fn event_data(Bytes) -> Bytes raise
 
@@ -91,6 +95,8 @@ pub(all) enum Failure {
 
 pub struct Forward {
   head : Bytes
+  call : Call
+  cookie : String
   interim : Bytes?
   body_ms : Int32?
   reply_ms : Int32
@@ -108,6 +114,16 @@ pub(all) enum Kind {
   Observe
   Poll
 }
+
+pub struct LocalReply {
+  status : Int32
+  fields : Array[@header.Header]
+  body : Bytes
+}
+pub fn LocalReply::http1(Self) -> Bytes
+pub fn LocalReply::http2(Self) -> Array[@header.Header]
+pub fn LocalReply::redirect(String, cookie? : String) -> Self
+pub fn LocalReply::sign_in(Bool, Int32) -> Self
 
 pub struct ReplyHead {
   wire : Bytes

@@ -125,7 +125,7 @@ jobs:
           npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
           node --test tests/e2e/{subscription,dashboard}.test.mjs
           node --test tests/e2e/rescue-subscription.test.mjs
-          node --test --test-concurrency=1 tests/e2e/{interface,activity-ui,reservation-ui}.test.mjs
+          node --test --test-concurrency=1 tests/e2e/{interface,management-session,activity-ui,reservation-ui}.test.mjs
       - name: Publish line coverage to Coveralls
         id: coveralls
         if: >-

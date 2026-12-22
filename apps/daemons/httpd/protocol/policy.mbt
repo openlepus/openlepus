@@ -5,7 +5,7 @@ fn admit(
   request : @http1.Request,
   address : String,
   verify : (String) -> Bool,
-) -> Result[Call, Int32] {
+) -> Result[(Call, String), Int32] {
   guard request.version == "HTTP/1.1" && request.target =~ re"^/[!-~]*$" else {
     return Err(400)
   }
@@ -33,8 +33,19 @@ fn admit(
     host =~ re"^[a-zA-Z0-9.\u{2d}]+(:[0-9]{1,5})?$" else {
     return Err(400)
   }
-  guard headers.get("authorization") is Some(auth) && verify(auth) else {
-    return Err(401)
+  let cookie = headers.get("cookie").unwrap_or("")
+  let sign_in = request.target == LOGIN
+  let sign_out = request.target == LOGOUT
+  if !sign_in && !sign_out {
+    guard !cookie.is_empty() && verify(cookie) else {
+      return Err(
+        if request.verb == "GET" && request.target == "/" {
+          303
+        } else {
+          401
+        },
+      )
+    }
   }
   guard request.verb == "GET" || request.verb == "POST" else { return Err(405) }
   let length = match request.body {
@@ -46,6 +57,23 @@ fn admit(
   // within the route limit before any bytes go to the management socket.
   if headers.get("content-length") is Some(value) && value != length.to_string() {
     return Err(400)
+  }
+  if sign_out || (sign_in && request.verb == "POST") {
+    guard request.verb == "POST" else { return Err(405) }
+    guard headers.get("origin") == Some("https://" + host) else {
+      return Err(403)
+    }
+    guard !headers.contains("expect") else { return Err(417) }
+    if sign_in {
+      guard headers.get("content-type") ==
+        Some("application/x-www-form-urlencoded") &&
+        length > 0 else {
+        return Err(400)
+      }
+      guard length <= 512 else { return Err(413) }
+    } else {
+      guard length == 0 else { return Err(400) }
+    }
   }
   let update = request.target == @model.AdminAction::System(Install).path()
   if @http.body_error(length, install=update, get=request.verb == "GET")
@@ -72,24 +100,29 @@ fn admit(
   }
   let lang = @ui.negotiate(
     headers.get("accept-language").unwrap_or(""),
-    cookie=headers.get("cookie").unwrap_or(""),
+    cookie~,
   )
-  Ok({
-    kind: if poll {
-      Poll
-    } else if request.verb == "GET" {
-      Read
-    } else {
-      Change
-    },
-    target: request.target,
-    address,
-    host,
-    length,
-    origin: headers.get("origin").unwrap_or(""),
-    mime: headers.get("content-type").unwrap_or(""),
-    english: lang == En,
-  })
+  Ok(
+    (
+      {
+        kind: if poll {
+          Poll
+        } else if request.verb == "GET" {
+          Read
+        } else {
+          Change
+        },
+        target: request.target,
+        address,
+        host,
+        length,
+        origin: headers.get("origin").unwrap_or(""),
+        mime: headers.get("content-type").unwrap_or(""),
+        english: lang == En,
+      },
+      cookie,
+    ),
+  )
 }
 
 ///|
@@ -103,12 +136,13 @@ fn secure_fields() -> Array[@header.Header] {
 ///|
 fn refusal_fields(status : Int32, target : String) -> Array[@header.Header] {
   let fields = secure_fields()
-  if status == 401 {
-    fields.push(
-      @header.Header::of("www-authenticate", "Basic realm=\"OpenLepus OS\""),
-    )
+  if status == 303 {
+    fields.push(@header.Header::of("location", LOGIN))
   } else if status == 405 {
-    let verb = if target == @model.EVENTS_PATH ||
+    let verb = if target == LOGIN {
+      "GET, POST"
+    } else if target == LOGOUT ||
+      target == @model.EVENTS_PATH ||
       @model.AdminAction::parse(target) is Some(_) {
       "POST"
     } else {

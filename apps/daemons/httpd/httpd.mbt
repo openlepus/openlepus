@@ -15,7 +15,7 @@ pub async fn run() -> Unit {
     @fs.read_text("/etc/admin.crt"),
     @fs.read_text("/etc/admin.key"),
   )
-  let users = @fs.read_text("/etc/admin.users")
+  let sessions = @auth.Sessions::new(@fs.read_text("/etc/admin.users"))
   let mut trace_first = @fs.exists("/run/https-trace")
   let server = @socket.TcpServer(bind, reuse_addr=true)
   defer server.close()
@@ -41,7 +41,7 @@ pub async fn run() -> Unit {
           _ => ()
         }
       }
-      @proxy.serve(stream, address, users)
+      @proxy.serve(stream, address, sessions)
     })
   })
 }

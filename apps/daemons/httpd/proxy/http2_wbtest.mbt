@@ -1,11 +1,15 @@
 ///|
-fn post(path : String, length : Int32) -> Array[@header.Header] {
+fn post(
+  path : String,
+  length : Int32,
+  cookie : String,
+) -> Array[@header.Header] {
   [
     @header.Header::of(":method", "POST"),
     @header.Header::of(":scheme", "https"),
     @header.Header::of(":authority", "device"),
     @header.Header::of(":path", path),
-    @header.Header::of("authorization", "fixture"),
+    @header.Header::of("cookie", cookie),
     @header.Header::of("content-length", length.to_string()),
   ]
 }
@@ -14,6 +18,7 @@ fn post(path : String, length : Int32) -> Array[@header.Header] {
 async test "only a clean end releases the last upload byte to the Manager" {
   @async.with_timeout(3000, () => {
     let live : Ref[Int32] = { val: 0, }
+    let (sessions, cookie) = test_sessions()
     for ending in ["end", "reset", "trailers", "goaway"] {
       let c = @http2.Conn::new(Client)
       let to_server = @async.Queue(kind=Blocking(2))
@@ -36,7 +41,7 @@ async test "only a clean end releases the last upload byte to the Manager" {
       let mut body = b""
       @async.with_task_group(group => {
         group.spawn_bg(() => {
-          multiplex(io, live, "lan", auth => auth == "fixture", () => {
+          multiplex(io, live, "lan", sessions, () => {
             calls += 1
             {
               read: n => {
@@ -63,7 +68,7 @@ async test "only a clean end releases the last upload byte to the Manager" {
             }
           })
         })
-        c.headers(1, post("/api/v1/update", 6))
+        c.headers(1, post("/api/v1/update", 6, cookie))
         c.data(1, b"abcdef")
         let opening = c.take()
         match ending {
@@ -86,13 +91,17 @@ async test "only a clean end releases the last upload byte to the Manager" {
 
 ///|
 /// Keep admitted streams suspended at the Manager connection boundary.
-fn blocked_link(live : Ref[Int32], opened : () -> Unit) -> Link {
+fn blocked_link(
+  live : Ref[Int32],
+  sessions : @auth.Sessions,
+  opened : () -> Unit,
+) -> Link {
   let waiting = @async.Queue(kind=Blocking(1))
   {
     conn: @http2.Conn::new(Server),
     live,
     address: "lan",
-    verify: _ => true,
+    sessions,
     connect: () => {
       opened()
       waiting.get()
@@ -107,16 +116,17 @@ fn blocked_link(live : Ref[Int32], opened : () -> Unit) -> Link {
 async test "saturation across connections isolates a malformed head and returns every slot" {
   @async.with_timeout(3000, () => {
     let live : Ref[Int32] = { val: 0, }
+    let (sessions, cookie) = test_sessions()
     let mut count = 0
     let opened = () => count += 1
-    let extra = blocked_link(live, opened)
+    let extra = blocked_link(live, sessions, opened)
     let third = @http2.Conn::new(Client)
     @async.with_task_group(group => {
       for _ in 0..<2 {
-        let server = blocked_link(live, opened)
+        let server = blocked_link(live, sessions, opened)
         let c = @http2.Conn::new(Client)
         for j in 0..<16 {
-          c.headers(2 * j + 1, post("/api/v1/config", 2))
+          c.headers(2 * j + 1, post("/api/v1/config", 2, cookie))
         }
         server.conn.receive(c.take())
         assert_true(server.dispatch(group))
@@ -125,8 +135,8 @@ async test "saturation across connections isolates a malformed head and returns 
       assert_eq(live.val, 32)
       // The codec has already closed 1 for a length mismatch. Its
       // Request event must not cause a second reset to escape dispatch.
-      third.headers(1, post("/api/v1/config", 2), end=true)
-      third.headers(3, post("/api/v1/config", 2))
+      third.headers(1, post("/api/v1/config", 2, cookie), end=true)
+      third.headers(3, post("/api/v1/config", 2, cookie))
       third.ping(b"12345678")
       extra.conn.receive(third.take())
       assert_true(extra.dispatch(group))
@@ -150,7 +160,7 @@ async test "saturation across connections isolates a malformed head and returns 
     assert_eq(live.val, 0)
     assert_true(count <= 32)
     @async.with_task_group(group => {
-      third.headers(5, post("/api/v1/config", 2))
+      third.headers(5, post("/api/v1/config", 2, cookie))
       extra.conn.receive(third.take())
       assert_true(extra.dispatch(group))
       assert_eq(extra.slots.length(), 1)
@@ -163,16 +173,19 @@ async test "saturation across connections isolates a malformed head and returns 
 async test "observation pressure leaves call capacity and reset returns both reservations" {
   @async.with_timeout(3000, () => {
     let live : Ref[Int32] = { val: 0, }
+    let (sessions, cookie) = test_sessions()
     let opened = @async.Queue(kind=Blocking(32))
     let links = Array::makei(3, _ => {
-      blocked_link(live, () => ignore(opened.try_put(()) catch { _ => false }))
+      blocked_link(live, sessions, () => {
+        ignore(opened.try_put(()) catch { _ => false })
+      })
     })
     let clients = [
       @http2.Conn::new(Client),
       @http2.Conn::new(Client),
       @http2.Conn::new(Client),
     ]
-    let watch = post("/api/v1/events", 2)
+    let watch = post("/api/v1/events", 2, cookie)
     watch.push(@header.Header::of("origin", "https://device"))
     watch.push(@header.Header::of("content-type", "application/json"))
     let extra = links[2]
@@ -206,7 +219,7 @@ async test "observation pressure leaves call capacity and reset returns both res
       }
       assert_eq(status, "503")
       assert_eq(extra.observers, 0)
-      let get = post("/", 0)
+      let get = post("/", 0, cookie)
       get[0] = @header.Header::of(":method", "GET")
       third.headers(3, get, end=true)
       extra.conn.receive(third.take())

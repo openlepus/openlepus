@@ -12,16 +12,17 @@ import { auditBusybox } from "./image-busybox-audit.mjs";
 import {checkInstalledCommands} from "./command-archive.mjs";
 import { upstreamDhcp } from "./dhcp-upstream.mjs";
 import { loopbackPort } from "./loopback.mjs";
+import { openSession } from "./management-login.mjs";
 import { recover, retryInstall, watchWrites } from "./recovery.mjs";
 import {
-  admin, boot, browserInstall, connectLab, direct, efiFirmware, firmware, firmwareName, images, localizedError, networkOnReload, secondAdmin, rescueBanner, slotHandoff, wiredServices,
+  admin, boot, browserInstall, connectLab, direct, efiFirmware, firmware, firmwareName, images, localizedError, networkOnReload, resumeManagement, secondAdmin, rescueBanner, slotHandoff, wiredServices,
 } from "./router-lab.mjs";
 import { checkDeviceIdentity, setupCard } from "./setup-card.mjs";
 import { slotTrace, traceSteps } from "./trace-steps.mjs";
 
 assert(firmware, "Set OPENLEPUS_EFI to external ARM64 UEFI firmware");
 
-if (process.env.OPENLEPUS_LAB_REFERENCE !== "1" && !process.env.OPENLEPUS_INSTALLED_UPGRADE) {
+if (process.env.OPENLEPUS_LAB_REFERENCE !== "1") {
   test(firmwareName + " installed virtual board identifies ports with a third NIC", async t => {
     const dir = await mkdtemp("/tmp/openlepus-installed-ports-");
     t.after(() => rm(dir, {recursive:true, force:true}));
@@ -52,7 +53,8 @@ if (process.env.OPENLEPUS_LAB_REFERENCE !== "1" && !process.env.OPENLEPUS_INSTAL
     const stale = page.locator('#status[data-state="stale"]').waitFor();
     await page.locator("#do-restart").click();
     await stale;
-    await page.locator('#status[data-state="fresh"]').waitFor({timeout:60000});
+    await router.expect(/routing ready/);
+    await resumeManagement(page);
     await page.locator("#wan-ip").filter({hasText:"192.0.2.40/24"}).waitFor({timeout:45000});
   });
 
@@ -199,8 +201,8 @@ async function interruptUpdate(page, en, router, image, upload, mark) {
   const prefix = 768 + 32 * Math.ceil((bytes.length - 768) / (block + 32));
   const origin = new URL(page.url()).origin;
   const {username,password} = setupCard(images+"/admin");
-  const auth = username + ":" + password;
   const ca = await readFile(images+"/admin/server.crt");
+  const cookie = await openSession(origin, ca, username, password);
   const records = await region(image,4096,1536);
   const base = 97*1048576;
   const untouched = await region(image,base+block,block);
@@ -219,8 +221,8 @@ async function interruptUpdate(page, en, router, image, upload, mark) {
     return response.status;
   }, serviceBefore);
   const start = () => request(origin+"/api/v1/update", {
-    method:"POST", auth, ca, agent:false,
-    headers:{Origin:origin,"Content-Type":"application/octet-stream","Content-Length":bytes.length},
+    method:"POST", ca, agent:false,
+    headers:{cookie, Origin:origin,"Content-Type":"application/octet-stream","Content-Length":bytes.length},
   });
   async function reject() {
     const corrupted = start();
@@ -443,16 +445,14 @@ async function updateSystem(t, page, router, client, image, {mark, repair = fals
     small.write("virt-a64",12);
     assert.equal(await upload(),422);
   }
-  if (direct && process.env.OPENLEPUS_INSTALLED_UPGRADE !== "1") {
+  if (direct) {
     await interruptUpdate(page, en, router, image, upload, mark);
   }
-  if (!direct && process.env.OPENLEPUS_INSTALLED_UPGRADE !== "1" &&
-      process.env.OPENLEPUS_LAB_REFERENCE !== "1") {
+  if (!direct && process.env.OPENLEPUS_LAB_REFERENCE !== "1") {
     await interruptLegacyUpdate(page, mark, repair);
   }
   await en.close();
-  const checkWrites = process.env.OPENLEPUS_INSTALLED_UPGRADE === "1" ?
-    async () => {} : await watchWrites(page.locator("#maintenance"), mark);
+  const checkWrites = await watchWrites(page.locator("#maintenance"), mark);
   mark("install");
   assert.equal(await install(images+(direct ? "/test-2.olup" : "/test-2.olst")),202);
   await checkWrites();
@@ -465,15 +465,10 @@ async function updateSystem(t, page, router, client, image, {mark, repair = fals
   }
   await expectUpdatedSlot(router, 1);
   mark("trial-routing");
+  await client.waitForRelay();
+  await resumeManagement(page);
   await version("test-2 · B · 试用中");
   mark("trial-ui");
-  if (process.env.OPENLEPUS_INSTALLED_UPGRADE === "1") {
-    // The older reference UI cannot render the new no-radio trial controls.
-    // Load the new image's client before confirming the trial.
-    await page.reload();
-    await page.locator('#status[data-state="fresh"]').waitFor({timeout:60000});
-    await version("test-2 · B · 试用中");
-  }
   // Finish any LAN lease handoff before issuing one-shot commands.
   await client.waitForRelay();
   mark("trial-relay");
@@ -523,10 +518,10 @@ async function updateSystem(t, page, router, client, image, {mark, repair = fals
   mark("restart-stale");
   await expectUpdatedSlot(router, 0);
   mark("confirmed-routing");
-  await page.locator('#status[data-state="fresh"]').waitFor({timeout:60000});
+  await client.waitForRelay();
+  await resumeManagement(page);
   router.mark("dashboard");
   mark("restart-fresh");
-  await page.locator("#restart-result[data-state=observed]").waitFor();
   await version("test-2 · B · 已确认");
   await client.waitForRelay();
   await page.locator('#status[data-state="fresh"]').waitFor();
@@ -638,7 +633,7 @@ if (!browserInstall && process.env.OPENLEPUS_RECOVERY) for (const action of reco
       await router.expect(/routing ready/);
       if (stale) {
         await stale;
-        await page.locator('#status[data-state="fresh"]').waitFor({timeout:60000});
+        await resumeManagement(page);
         await page.waitForFunction(() => document.getElementById("set-last").value === "10.42.0.150");
       }
       if (process.env.OPENLEPUS_LAB_REFERENCE === "1") {

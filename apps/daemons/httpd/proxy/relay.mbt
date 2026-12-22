@@ -145,14 +145,14 @@ async fn relay(
 async fn exchange(
   client : Peer,
   address : String,
-  verify : (String) -> Bool,
+  sessions : @auth.Sessions,
   trace~ : Bool,
   connect : async () -> (Peer, () -> Unit),
 ) -> Unit {
   let mut pending = b""
   while true {
     let session = @protocol.Exchange::new()
-    run_exchange(client, session, pending, address, verify, trace~, connect)
+    run_exchange(client, session, pending, address, sessions, trace~, connect)
     guard session.following() is Some(rest) else { return }
     pending = rest
     // An idle reused connection may close silently. Once the first byte
@@ -173,7 +173,7 @@ async fn run_exchange(
   session : @protocol.Exchange,
   pending : Bytes,
   address : String,
-  verify : (String) -> Bool,
+  sessions : @auth.Sessions,
   trace~ : Bool,
   connect : async () -> (Peer, () -> Unit),
 ) -> Unit {
@@ -198,9 +198,32 @@ async fn run_exchange(
   if trace {
     marker("request")
   }
-  let plan = match session.authorize(address, verify) {
+  let plan = match
+    session.authorize(address, cookie => sessions.remaining(cookie) > 0) {
     Ok(plan) => plan
     Err(reply) => return (client.write)(reply)
+  }
+  if plan.call.target == @protocol.LOGIN || plan.call.target == @protocol.LOGOUT {
+    let body = if plan.call.length == 0 {
+      Some(Some(b""))
+    } else {
+      @async.with_timeout_opt(@protocol.HEAD_MS, () => {
+        read_form(client, session)
+      })
+    }
+    guard body is Some(Some(form)) && form.length() == plan.call.length else {
+      return client.report(session, RequestTimeout)
+    }
+    let response = login_reply(sessions, plan.call, plan.cookie, form)
+    return @async.with_timeout(@protocol.HEAD_MS, () => {
+      if trace {
+        marker("response status=\{response.status}")
+      }
+      (client.write)(response.http1())
+      if trace {
+        marker("complete status=\{response.status}")
+      }
+    })
   }
   let (upstream, close) = @async.with_timeout(@protocol.CONNECT_MS, connect) catch {
     err if @async.is_being_cancelled() => raise err
@@ -210,5 +233,32 @@ async fn run_exchange(
   if plan.interim is Some(reply) {
     (client.write)(reply)
   }
-  relay(client, upstream, session, plan, trace~)
+  let authorized : Peer = {
+    read: client.read,
+    write: bytes => {
+      guard sessions.remaining(plan.cookie) > 0 else { fail("session ended") }
+      (client.write)(bytes)
+    },
+  }
+  relay(authorized, upstream, session, plan, trace~)
+}
+
+///|
+async fn read_form(client : Peer, session : @protocol.Exchange) -> Bytes? {
+  let body = Buffer(capacity=512)
+  let mut input = None
+  for ;; {
+    match session.upload(input) {
+      Read => {
+        guard (client.read)() is Some(bytes) else { return None }
+        input = Some(bytes)
+      }
+      Write(bytes) => {
+        guard body.length() + bytes.length() <= 512 else { return None }
+        body.write_bytesview(bytes)
+        input = None
+      }
+      End(_) => return Some(body.to_bytes())
+    }
+  }
 }

@@ -1,12 +1,12 @@
 ///|
-let home = b"GET / HTTP/1.1\r\nHost: r\r\nAuthorization: Basic fixture\r\n\r\n"
+let home = b"GET / HTTP/1.1\r\nHost: r\r\nCookie: session=fixture\r\n\r\n"
 
 ///|
 fn admitted(request : Bytes) -> (@protocol.Exchange, @protocol.Forward) raise {
   let session = @protocol.Exchange::new()
   guard session.request(request) is Received(..) else { fail("missing head") }
   let plan = session
-    .authorize("10.42.0.1", auth => auth == "Basic fixture")
+    .authorize("10.42.0.1", auth => auth == "session=fixture")
     .unwrap()
   (session, plan)
 }
@@ -16,7 +16,7 @@ test "admission consumes one fragmented request and never forwards credentials" 
   let session = @protocol.Exchange::new()
   assert_true(session.request(b"GET / HTTP/1.1\r\nHo") is Incomplete)
   assert_true(
-    session.request(b"st: r\r\nAuthorization: Basic fixture\r\n\r\n" + home)
+    session.request(b"st: r\r\nCookie: session=fixture\r\n\r\n" + home)
     is Received(home=true),
   )
   let plan = session.authorize("10.42.0.1", _ => true).unwrap()
@@ -49,14 +49,14 @@ test "a partial header, EOF or refusal never produces a manager request" {
     fail("accepted invalid credentials")
   }
   let (response, _) = @http1.response(wire)
-  assert_eq(response.status, 401)
+  assert_eq(response.status, 303)
   assert_eq(session.failed(RequestTimeout), None)
 }
 
 ///|
 test "upload only until a manager response, even with late client bytes" {
   let (session, plan) = admitted(
-    b"POST /api/v1/update HTTP/1.1\r\nHost: r\r\nAuthorization: Basic fixture\r\n" +
+    b"POST /api/v1/update HTTP/1.1\r\nHost: r\r\nCookie: session=fixture\r\n" +
     b"Expect: 100-continue\r\nContent-Length: 50331648\r\n\r\nabc",
   )
   assert_eq(plan.interim, Some(@http1.continue_))
@@ -82,7 +82,7 @@ test "upload only until a manager response, even with late client bytes" {
 ///|
 test "a completed request stops before pipelined bytes and replies are length bounded" {
   let (session, plan) = admitted(
-    b"POST /api/v1/config HTTP/1.1\r\nHost: r\r\nAuthorization: Basic fixture\r\n" +
+    b"POST /api/v1/config HTTP/1.1\r\nHost: r\r\nCookie: session=fixture\r\n" +
     b"Content-Length: 3\r\n\r\n",
   )
   assert_eq(plan.body_ms, Some(10000))

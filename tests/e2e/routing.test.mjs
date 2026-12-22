@@ -7,7 +7,7 @@ import { loopbackPort } from "./loopback.mjs";
 import { readOnlyWired } from "./wired-settings.mjs";
 import {
   admin, boot, connectLab, firmware, localizedError, networkOnReload, radioServices,
-  secondAdmin, subscriptionOnReload, wiredServices,
+  resumeManagement, secondAdmin, subscriptionOnReload, wiredServices,
 } from "./router-lab.mjs";
 import { interruptedTrials, serviceReadiness } from "./controller.mjs";
 import { wanLease } from "./uplink.mjs";
@@ -711,17 +711,20 @@ async function settings(t, page, router, client, en) {
     await router.expect(/settings pending/);
     const lease = await client.expect(/^lease=172\.22\.8\.24\d mask=255\.255\.254\.0 gateway=172\.22\.9\.1 dns=172\.22\.9\.1$/);
     t.diagnostic(lease[0]);
+    await client.waitForRelay();
+    await Promise.all([page, en].map(view =>
+      resumeManagement(view, view.locator("#lan-ip").filter({hasText:second}))));
     await observed(second);
     assert.equal(await page.locator("#wan-ip").textContent(),"192.0.2.3/26");
   }
   await page.locator("#set-http").uncheck();
+  await change();
   // Keep one observer on an old sample while the other reloads the live trial.
   const plot = page.locator("#traffic-plot");
   await page.locator("#traffic-pause:enabled").waitFor();
   await plot.press("Home");
   const held = await plot.getAttribute("aria-valuetext");
   assert.match(held, /下载.*上传/);
-  await change();
   await client.expect(/192\.0\.2\.1.*Connection refused/);
   await router.expect(/^station source=192\.0\.2\.3$/);
   const trial = await networkOnReload(en);
@@ -739,7 +742,10 @@ async function settings(t, page, router, client, en) {
   await page.locator("#wired-review").waitFor();
   await rejectedChange(page, "confirm", trial.deadline, "zh-CN");
   const writes = [];
-  const record = request => { if (request.method() === "POST" && !request.url().endsWith("/api/v1/events")) writes.push(request.url()); };
+  const record = request => {
+    if (request.method() === "POST" && request.url().includes("/api/v1/") &&
+        !request.url().endsWith("/api/v1/events")) writes.push(request.url());
+  };
   for (const view of [page, en]) view.on("request", record);
   const lost = page.locator("#status[data-state=stale]").waitFor();
   router.send("restart");
@@ -768,8 +774,11 @@ async function settings(t, page, router, client, en) {
   assert(await en.locator("#confirm").isDisabled());
   router.send("resume-owner");
   await router.expect(/settings restored/);
-  await observed(first);
   await client.expect(/^lease=10\.42\.0\.1(?:[0-4]\d|50) mask=255\.255\.255\.0 gateway=10\.42\.0\.1 dns=10\.42\.0\.1$/);
+  await client.waitForRelay();
+  await Promise.all([page, en].map(view =>
+    resumeManagement(view, view.locator("#lan-ip").filter({hasText:first}))));
+  await observed(first);
   for (const view of [page, en]) view.off("request", record);
   assert.deepEqual(writes, []);
   assert.deepEqual((await networkOnReload(en)).settings, before);
@@ -777,6 +786,7 @@ async function settings(t, page, router, client, en) {
   await page.locator("#traffic-when").filter({hasText:"现在"}).waitFor();
   assert.notEqual(await plot.getAttribute("aria-valuetext"), held);
   await client.live(/^probe source=192\.0\.2\.2$/);
+  if (!(await page.locator("#set-lan").isVisible())) await page.locator("#wired-toggle").click();
   // Keep navigation out of the live confirmation window. Verify the HTTP
   // acknowledgement, controller commit and rebooted configuration separately.
   await change();
@@ -795,7 +805,8 @@ async function settings(t, page, router, client, en) {
   // QEMU 8.2 can spend over a minute unpacking the router initramfs on warm reset.
   await router.expect(/init: ready pid=1/, 240000);
   await router.expect(/routing ready/);
-  await page.locator('#status[data-state="fresh"]').waitFor({timeout:60000});
+  await client.waitForRelay();
+  await resumeManagement(page);
   router.mark("dashboard");
   await router.expect(/station DHCP ready/);
   await client.live(/^probe source=192\.0\.2\.3$/);

@@ -15,9 +15,18 @@ priv struct Slot {
   mut task : @async.Task[Unit]?
   mut input : @http.Input
   mut started : Bool
+  mut session : String?
   pending : @buffer.Buffer
   mut received : Int32
   mut consumed : Int32
+}
+
+///|
+fn Slot::authorized(self : Slot) -> Bool {
+  match self.session {
+    Some(cookie) => self.link.sessions.remaining(cookie) > 0
+    None => true
+  }
 }
 
 ///|
@@ -37,6 +46,7 @@ fn Slot::cancel(self : Slot) -> Unit {
 async fn Slot::output(self : Slot, data : Bytes) -> Unit {
   let conn = self.link.conn
   for start = 0; start < data.length(); {
+    guard self.authorized() else { fail("session ended") }
     let n = conn.window(self.id).min(16384).min(data.length() - start)
     if n <= 0 {
       self.signal.get()
@@ -145,14 +155,19 @@ async fn Slot::forward(
 }
 
 ///|
-async fn Slot::events(self : Slot, peer : Manager) -> Unit {
+async fn Slot::events(self : Slot, peer : Manager, cookie : String) -> Unit {
   while true {
-    let payload = @async.with_timeout(@protocol.STREAM_IDLE_MS, () => {
+    let remaining = self.link.sessions.remaining(cookie)
+    guard remaining > 0 else { break }
+    let payload = @async.with_timeout(remaining.min(@protocol.STREAM_IDLE_MS), () => {
       let n = @protocol.event_size((peer.read)(4))
       (peer.read)(n)
     })
+    guard self.link.sessions.remaining(cookie) > 0 else { break }
     @async.with_timeout(5000, () => self.output(@protocol.event_data(payload)))
   }
+  self.link.conn.end(self.id)
+  self.finish()
 }
 
 ///|
@@ -164,11 +179,37 @@ async fn Slot::run(self : Slot, fields : Array[@header.Header]) -> Unit {
   if self.input is Refused {
     return
   }
-  let (call, expects) = match
-    @protocol.admit_http2(fields, link.address, link.verify) {
+  let (call, expects, cookie) = match
+    @protocol.admit_http2(fields, link.address, cookie => {
+      link.sessions.remaining(cookie) > 0
+    }) {
     Err(n) => return self.reject(n, fields)
     Ok(plan) => plan
   }
+  if call.target == @protocol.LOGIN || call.target == @protocol.LOGOUT {
+    @async.with_timeout(@protocol.HEAD_MS, error=RequestTimeout, () => {
+      while self.input is Receiving && self.received <= call.length {
+        self.signal.get()
+      }
+    })
+    guard self.input is Ended && self.received == call.length else {
+      return self.reject(400, fields)
+    }
+    let response = login_reply(
+      link.sessions,
+      call,
+      cookie,
+      self.pending.to_bytes(),
+    )
+    link.conn.headers(self.id, response.http2(), end=response.body.is_empty())
+    self.started = true
+    if !response.body.is_empty() {
+      @async.with_timeout(5000, () => self.output(response.body))
+      link.conn.end(self.id)
+    }
+    return self.finish()
+  }
+  self.session = Some(cookie)
   let observe = call.kind is Observe
   if observe {
     guard @http.StreamPool::Observers.permits(link.observers, observers.val) else {
@@ -205,7 +246,11 @@ async fn Slot::run(self : Slot, fields : Array[@header.Header]) -> Unit {
   if self.transfer(call) is Abort {
     return self.reject(400, fields)
   }
+  guard link.sessions.remaining(cookie) > 0 else {
+    return self.reject(401, fields)
+  }
   let head = self.forward(call, peer)
+  guard self.authorized() else { return self.reject(401, fields) }
   if observe && head.status == 200 {
     guard head.length == 0 && head.mime == @protocol.EVENT_STREAM else {
       fail("expected event stream")
@@ -213,7 +258,7 @@ async fn Slot::run(self : Slot, fields : Array[@header.Header]) -> Unit {
     link.conn.headers(self.id, head.http2_headers())
     self.started = true
     link.flush()
-    return self.events(peer)
+    return self.events(peer, cookie)
   }
   @async.with_timeout(@protocol.RESPONSE_MS, () => {
     link.conn.headers(self.id, head.http2_headers())

@@ -2,11 +2,16 @@
 package "openlepus/daemons/httpd/auth"
 
 // Values
-pub fn verify(String, String) -> Bool
+pub const CLEAR_COOKIE : String = "__Host-openlepus-session=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0"
 
 // Errors
 
 // Types and methods
+type Sessions
+pub fn Sessions::new(String) -> Self
+pub fn Sessions::remaining(Self, String) -> Int32
+pub fn Sessions::sign_in(Self, Bytes, String) -> Result[String, Int32]
+pub fn Sessions::sign_out(Self, String) -> Unit
 
 // Type aliases
 

@@ -429,6 +429,9 @@ jobs:
           OPENLEPUS_HTTPS_BOOTS: ${{ inputs.https_boots || 2 }}
           OPENLEPUS_HTTPS_CAPTURE: both
         run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" node --test tests/e2e/wired-https.test.mjs
+      - name: Verify OpenLepus form and API sessions
+        if: matrix.suite == 'smoke' || matrix.suite == 'native' || matrix.suite == 'all'
+        run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" node --test tests/e2e/management-auth.test.mjs
       - name: Verify typed netlink mutations in an isolated ARM64 guest
         if: matrix.suite == 'network' || matrix.suite == 'all'
         run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" node --test tests/e2e/netlink-mutation.test.mjs

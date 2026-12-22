@@ -4,16 +4,16 @@ test "subscription admission is read-only on both transports" {
   headers[1] = @header.Header::of(":path", @model.EVENTS_PATH)
   headers.push(@header.Header::of("content-type", "application/json"))
   headers.push(@header.Header::of("content-length", "20"))
-  let auth = (token : String) => token == "Basic fixture"
+  let auth = (token : String) => token == "session=fixture"
   assert_true(admit_http2(headers, "lan", auth) is Err(403))
   let fields = [..headers, @header.Header::of("origin", "https://router:443")]
   assert_true(admit_http2(fields, "lan", _ => false) is Err(401))
-  let (live, _) = admit_http2(fields, "lan", auth).unwrap()
+  let (live, _, _) = admit_http2(fields, "lan", auth).unwrap()
   assert_eq(live.kind, Observe)
   assert_eq(live.encode()[3], b'\x05')
   assert_eq(Call::decode(live.encode()), live)
   let poll = policy(
-    b"POST /api/v1/events HTTP/1.1\r\nHost: r\r\nOrigin: https://r\r\nAuthorization: Basic fixture\r\nContent-Length: 20\r\nContent-Type: application/json\r\n\r\n",
+    b"POST /api/v1/events HTTP/1.1\r\nHost: r\r\nOrigin: https://r\r\nCookie: session=fixture\r\nContent-Length: 20\r\nContent-Type: application/json\r\n\r\n",
   ).unwrap()
   assert_eq(poll.kind, Poll)
   assert_eq(poll.encode()[3], b'\x06')
@@ -61,7 +61,7 @@ test "only an observation can start a sequence of bounded local events" {
 
 ///|
 test "only a completed batch can yield the connection to a separately authenticated request" {
-  let poll = b"POST /api/v1/events HTTP/1.1\r\nHost: r\r\nOrigin: https://r\r\nAuthorization: Basic fixture\r\nContent-Length: 2\r\nContent-Type: application/json\r\n"
+  let poll = b"POST /api/v1/events HTTP/1.1\r\nHost: r\r\nOrigin: https://r\r\nCookie: session=fixture\r\nContent-Length: 2\r\nContent-Type: application/json\r\n"
   let next = b"GET / HTTP/1.1\r\nHost: r\r\n\r\n"
   for
     (connection, status, reuse) in [
@@ -89,7 +89,7 @@ test "only a completed batch can yield the connection to a separately authentica
       guard fresh.authorize("lan", _ => true) is Err(wire) else {
         fail("inherited login")
       }
-      assert_eq(@http1.response(wire).0.status, 401)
+      assert_eq(@http1.response(wire).0.status, 303)
     } else {
       assert_eq(session.following(), None)
     }

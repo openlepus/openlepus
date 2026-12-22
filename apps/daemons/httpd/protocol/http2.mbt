@@ -5,7 +5,7 @@ pub fn admit_http2(
   fields : Array[@header.Header],
   address : String,
   verify : (String) -> Bool,
-) -> Result[(Call, Bool), Int32] {
+) -> Result[(Call, Bool, String), Int32] {
   let mut authority = None
   let mut host = None
   let mut target = ""
@@ -63,7 +63,7 @@ pub fn admit_http2(
     keep_alive: true,
   }
   match admit(request, address, verify) {
-    Ok(call) if call.encode().length() <= PREFIX + MAX_METADATA =>
+    Ok((call, cookie)) if call.encode().length() <= PREFIX + MAX_METADATA =>
       Ok(
         (
           if call.kind is Poll {
@@ -72,6 +72,7 @@ pub fn admit_http2(
             call
           },
           expects,
+          cookie,
         ),
       )
     Ok(_) => Err(400)

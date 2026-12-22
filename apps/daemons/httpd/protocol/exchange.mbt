@@ -81,7 +81,10 @@ pub fn Exchange::request(self : Exchange, data : Bytes) -> RequestHead {
     NeedData => Incomplete
     Request(request) => {
       self.phase = Checking(request)
-      Received(home=request.verb == "GET" && request.target == "/")
+      Received(
+        home=request.verb == "GET" &&
+          (request.target == "/" || request.target == LOGIN),
+      )
     }
     _ => {
       self.phase = Finished
@@ -95,6 +98,8 @@ pub fn Exchange::request(self : Exchange, data : Bytes) -> RequestHead {
 /// An absent body budget means the request has already ended.
 pub struct Forward {
   head : Bytes
+  call : Call
+  cookie : String
   interim : Bytes?
   body_ms : Int32?
   reply_ms : Int32
@@ -110,8 +115,8 @@ pub fn Exchange::authorize(
 ) -> Result[Forward, Bytes] {
   guard self.phase is Checking(request) else { return Err(refused(400)) }
   self.phase = Finished
-  let outgoing = match admit(request, address, verify) {
-    Ok(outgoing) => outgoing
+  let (outgoing, cookie) = match admit(request, address, verify) {
+    Ok(admitted) => admitted
     Err(status) => return Err(refused(status, target=request.target))
   }
   self.poll = outgoing.kind is Poll && request.keep_alive
@@ -128,6 +133,8 @@ pub fn Exchange::authorize(
   self.phase = Waiting
   Ok({
     head,
+    call: outgoing,
+    cookie,
     interim: if request.expects {
       Some(@http1.continue_)
     } else {

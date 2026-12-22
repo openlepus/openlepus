@@ -5,16 +5,16 @@ fn request_fields() -> Array[@header.Header] {
     @header.Header::of(":path", "/api/v1/update"),
     @header.Header::of(":scheme", "https"),
     @header.Header::of(":authority", "router:443"),
-    @header.Header::of("authorization", "Basic fixture"),
+    @header.Header::of("cookie", "session=fixture"),
   ]
 }
 
 ///|
 test "authenticate every stream and normalize split cookies before negotiating" {
-  let verify = (auth : String) => auth == "Basic fixture"
+  let verify = (auth : String) => auth.has_prefix("session=fixture")
   let fields = request_fields()
   let header = (k : String, v : String) => @header.Header::of(k, v)
-  let (call, expects) = admit_http2(
+  let (call, expects, cookie) = admit_http2(
     [
       ..fields,
       header("host", "router:443"),
@@ -28,6 +28,7 @@ test "authenticate every stream and normalize split cookies before negotiating" 
     "lan",
     verify,
   ).unwrap()
+  assert_eq(cookie, "session=fixture; other=1; openlepus_lang=en")
   assert_true(call.english && expects && call.upload())
   assert_eq(call.address, "lan")
   assert_eq(call.host, "router:443")
@@ -36,7 +37,6 @@ test "authenticate every stream and normalize split cookies before negotiating" 
   for
     (name, value, status) in [
       ("host", "other", 400),
-      ("authorization", "Basic fixture", 400),
       ("content-length", "0001", 400),
       ("expect", "other", 417),
       ("content-length", "50331649", 413),
@@ -65,11 +65,7 @@ test "preserve refusal and operation fields without HTTP/1.1 framing" {
   assert_true(
     http2_rejection(405, []).contains(@header.Header::of("allow", "GET")),
   )
-  assert_true(
-    http2_rejection(401, []).contains(
-      @header.Header::of("www-authenticate", "Basic realm=\"OpenLepus OS\""),
-    ),
-  )
+  assert_false(http2_rejection(401, []).any(h => h.name == b"www-authenticate"))
   let answer = Answer::new(202, 2, lang="en", operation="17", code="saving")
   let headers = answer.http2_headers()
   for

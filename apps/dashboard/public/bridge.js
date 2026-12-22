@@ -6,6 +6,58 @@ element("language").onclick = () => {
   document.cookie = "openlepus_lang=" + next + "; Path=/; Max-Age=31536000; SameSite=Strict";
   location.reload();
 };
+// The Linux dashboard uses the HTTPS session. The loopback demo does not.
+const expiredSessionText = () => language() === "en"
+  ? "Sign-in ended. Sign in in another tab, then return here to keep your unsaved changes."
+  : "登录已失效。请在新标签页登录后返回此页，以保留尚未提交的更改。";
+function signInAgain(response) {
+  if (location.protocol === "https:" && response.status === 401) {
+    const notice = element("session-notice");
+    if (notice) notice.hidden = false;
+    return true;
+  }
+  if (response.ok && element("session-notice")) element("session-notice").hidden = true;
+  return false;
+}
+async function managementFetch(path, options) {
+  const response = await fetch(path, options);
+  signInAgain(response);
+  return response;
+}
+if (location.protocol === "https:") {
+  const notice = document.createElement("section");
+  notice.id = "session-notice";
+  notice.setAttribute("role", "status");
+  notice.hidden = true;
+  const message = document.createElement("p");
+  message.textContent = expiredSessionText();
+  const reconnect = document.createElement("form");
+  reconnect.method = "get";
+  reconnect.action = "/login";
+  reconnect.target = "_blank";
+  reconnect.setAttribute("rel", "noopener");
+  reconnect.onsubmit = event => {
+    event.preventDefault();
+    window.open("/login", "_blank", "noopener");
+  };
+  const again = document.createElement("button");
+  again.id = "sign-in-again";
+  again.type = "submit";
+  again.textContent = language() === "en" ? "Sign in again" : "重新登录";
+  reconnect.append(again);
+  notice.append(message, reconnect);
+  element("status").prepend(notice);
+  const form = document.createElement("form");
+  form.className = "actions";
+  form.method = "post";
+  form.action = "/logout";
+  const button = document.createElement("button");
+  button.type = "submit";
+  button.id = "sign-out";
+  button.textContent = language() === "en" ? "Sign out" : "退出登录";
+  form.append(button);
+  element("status").append(form);
+}
 const timeFormat = new Intl.DateTimeFormat(language(), {
   hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
 });
@@ -15,10 +67,14 @@ async function post(path, type, body, done, ticket, linked, timeout = 0) {
   let accepted = false;
   let code = "";
   try {
-    const response = await fetch(path, {
+    const response = await managementFetch(path, {
       method: "POST", headers: { "Accept-Language": language(), "Content-Type": type }, body,
       ...(timeout ? { signal: AbortSignal.timeout(timeout) } : {}),
     });
+    if (response.status === 401 && location.protocol === "https:") {
+      if (linked(ticket, "")) done(false, expiredSessionText(), "");
+      return;
+    }
     // A proxy error page has no localized management message.
     if (response.headers.has("X-OpenLepus-Code")) {
       code = response.headers.get("X-OpenLepus-Code");
@@ -45,7 +101,7 @@ const browser = {
   async readDiskSample(path, done) {
     let status = 0, body = "";
     try {
-      const response = await fetch(path, {cache:"no-store", signal:AbortSignal.timeout(4000)});
+      const response = await managementFetch(path, {cache:"no-store", signal:AbortSignal.timeout(4000)});
       status = response.status;
       if (status === 200 && response.body) {
         // The router can stream a short result without Content-Length.
@@ -106,7 +162,7 @@ const browser = {
   },
   networkProbe(body, done) {
     (async () => {
-      const response = await fetch("/api/v1/diagnostics/probe", {
+      const response = await managementFetch("/api/v1/diagnostics/probe", {
         method:"POST", body, cache:"no-store", redirect:"error",
         headers:{"Content-Type":"application/json"}, signal:AbortSignal.timeout(6000),
       });
@@ -127,7 +183,7 @@ const browser = {
   },
   diagnosticRead(path, done) {
     (async () => {
-      const response = await fetch(path, {cache:"no-store", signal:AbortSignal.timeout(5000)});
+      const response = await managementFetch(path, {cache:"no-store", signal:AbortSignal.timeout(5000)});
       if (!response.ok || !response.body) return "";
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
@@ -162,7 +218,7 @@ const browser = {
       while (performance.now() < deadline && linked(ticket, "")) {
         await new Promise(resolve => setTimeout(resolve, 400));
         try {
-          const response = await fetch(resultPath, {
+          const response = await managementFetch(resultPath, {
             method:"POST", headers:{"Accept-Language":language(),"Content-Type":"application/json"},
             body, signal:AbortSignal.timeout(1500), cache:"no-store",
           });
@@ -180,7 +236,7 @@ const browser = {
   async serviceSnapshot(ticket, managerPath, networkPath, done) {
     async function read(path) {
       try {
-        const response = await fetch(path, {cache:"no-store", signal:AbortSignal.timeout(5000)});
+        const response = await managementFetch(path, {cache:"no-store", signal:AbortSignal.timeout(5000)});
         const text = response.ok ? await response.text() : "";
         return text.length <= 512 ? text : "";
       } catch { return ""; }
@@ -295,10 +351,11 @@ const browser = {
     observation = controller;
     let invalid = false;
     try {
-      const response = await fetch(path, {
+      const response = await managementFetch(path, {
         method: "POST", body, signal: controller.signal, redirect: "error", cache: "no-store",
         headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
       });
+      if (response.status === 401 && location.protocol === "https:") return;
       invalid = response.status === 400 && response.headers.get("X-OpenLepus-Code") === "invalid_selection";
       if (response.status !== 200 || response.headers.get("Content-Type") !== "text/event-stream") return;
       const reader = response.body.pipeThrough(new TextDecoderStream("utf-8", {fatal:true})).getReader();
@@ -330,14 +387,26 @@ const browser = {
   }
 };
 
-try {
-  const { instance } = await WebAssembly.instantiateStreaming(
-    fetch("/web.wasm"), { browser, transfer },
-    { builtins: ["js-string"], importedStringConstants: "_" }
-  );
-  instance.exports._start();
-} catch (error) {
-  browser.attr("status", "data-state", "unavailable");
-  browser.text("feedback", document.querySelector('meta[name="load-error"]').content);
-  console.error(error);
+let dashboardStarted = false, dashboardStarting = false;
+async function startDashboard() {
+  if (dashboardStarted || dashboardStarting) return;
+  dashboardStarting = true;
+  try {
+    const response = await managementFetch("/web.wasm");
+    if (response.status === 401 && location.protocol === "https:") return;
+    const { instance } = await WebAssembly.instantiateStreaming(
+      response, { browser, transfer },
+      { builtins: ["js-string"], importedStringConstants: "_" }
+    );
+    instance.exports._start();
+    dashboardStarted = true;
+  } catch (error) {
+    browser.attr("status", "data-state", "unavailable");
+    browser.text("feedback", document.querySelector('meta[name="load-error"]').content);
+    console.error(error);
+  } finally {
+    dashboardStarting = false;
+  }
 }
+window.addEventListener("focus", () => { if (!dashboardStarted) void startDashboard(); });
+await startDashboard();
