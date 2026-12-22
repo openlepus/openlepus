@@ -32,6 +32,7 @@ pub fn Dump::status(Self) -> @tracker.DumpStatus
 pub(all) enum Mutation {
   LinkUp(Int32)
   LinkDown(Int32)
+  SetLocalMac(Int32, Bytes)
   AddAddress(Int32, Bytes, Int32)
   DeleteAddress(Int32, Bytes, Int32)
   ReplaceDefaultRoute(Int32, Bytes)

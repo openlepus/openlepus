@@ -9,10 +9,11 @@ import { initialWired } from "./wired-settings.mjs";
 import { upstreamDhcp } from "./dhcp-upstream.mjs";
 
 const target = process.env.OPENLEPUS_BPI_R3_TARGET;
-assert(target === undefined || ["hardware", "rescue", "uboot-rescue"].includes(target));
+assert(target === undefined || ["tf-local", "hardware", "rescue", "uboot-rescue"].includes(target));
 export const r3Identity = target === "hardware" ? "device-hardware" : "device";
 
-const source = target === "uboot-rescue" ? "bpi-r3/uboot-rescue-disk/sd.img" :
+const source = target === "tf-local" ? "bpi-r3/tf-local-disk/sd.img" :
+  target === "uboot-rescue" ? "bpi-r3/uboot-rescue-disk/sd.img" :
   target === "rescue" ? "bpi-r3/rescue-disk/sd.img" :
   target === "hardware" ? "bpi-r3/hardware-disk/sd.img" : "bpi-r3/disk/sd.img";
 
@@ -220,6 +221,8 @@ export async function bootR3(t, dir, {
   await expect([/Starting kernel/, /Machine model: Bananapi BPI-R3/, /GICv3: 256 SPIs/,
     /Brought up 1 node, 4 CPUs/, /init: ready pid=1/]);
   mark("Linux and PID 1");
+  const identity = target === "tf-local" ?
+    await expect(/Wired device ([a-f0-9]{32}) certificate SHA256 ([a-f0-9]{64})/) : undefined;
   const ready = [/BPI-R3 microSD state and switch ports ready/, /routing ready wan=wan lan=lan0/];
   if (faultReady) ready.push(/FAULT-INJECT ARMED/);
   await expect(ready);
@@ -240,7 +243,7 @@ export async function bootR3(t, dir, {
     const send = line => vm.stdin.write(line + "\r");
     return {stop, expect, mark, send, manager, expectExit, rejectOutput, pendingOutput, upstream};
   }
-  return {stop, expect, mark};
+  return {stop, expect, mark, identity};
 }
 
 // PID 1 can announce a replacement before it has attached the terminal.
