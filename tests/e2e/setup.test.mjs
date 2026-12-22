@@ -83,6 +83,7 @@ for (const locale of ["en-US", "zh-CN"]) {
     assert(await interrupted.locator("#show-restart").isDisabled());
     assert.deepEqual(await tryRestart(interrupted, before.boot_session), [409,"check_trial"]);
     await interrupted.locator("#language").click();
+    await interrupted.locator("#language-apply").click();
     await interrupted.locator(en ? "html[lang=zh-CN]" : "html[lang=en]").waitFor();
     const after = await networkOnReload(interrupted);
     assert.equal(after.trial_id, before.trial_id);

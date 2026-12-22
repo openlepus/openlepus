@@ -82,6 +82,8 @@ fn header(lang : @ui.Locale, scope : String) -> Html {
           Button,
           attrs=[
             Id(Language),
+            Commandfor(LanguageDialog),
+            Command("show-modal"),
             Class("icon-btn"),
             Type("button"),
             AriaLabel(lang.text(Language) + " · " + lang.text(SwitchLanguage)),
@@ -219,6 +221,24 @@ fn Dashboard::period_selector(self : Dashboard) -> Html {
 }
 
 ///|
+fn language_dialog(lang : @ui.Locale) -> Html {
+  el(Dialog, attrs=[Id(LanguageDialog), AriaLabel(lang.text(SwitchLanguage))], [
+    el(H2, [Text(lang.text(SwitchLanguage))]),
+    el(P, [Text(lang.text(LanguageWarning))]),
+    div("row", [
+      el(
+        Button,
+        attrs=[Type("button"), Commandfor(LanguageDialog), Command("close")],
+        [Text(lang.text(Cancel))],
+      ),
+      el(Button, attrs=[Id(LanguageApply), Type("button")], [
+        Text(lang.text(ReloadPage)),
+      ]),
+    ]),
+  ])
+}
+
+///|
 fn Dashboard::help_dialog(self : Dashboard) -> Html {
   let lang = self.lang
   el(
@@ -275,6 +295,7 @@ fn Dashboard::view(self : Dashboard) -> Html {
     el(Body, [
       header(lang, self.scope),
       el(Main, attrs=[Class("wrap")], [self.status_bar(), self.content()]),
+      language_dialog(lang),
       self.help_dialog(),
     ]),
   ])

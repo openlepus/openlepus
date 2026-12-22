@@ -332,10 +332,33 @@ test("language selection survives reload and reconnection without affecting anot
     assert(await en.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert(await en.locator("#language").isVisible());
   }
-  await en.locator("#language").click();
-  await fresh(en, "zh-CN");
-  await zh.locator("#language").click();
-  await fresh(zh, "en");
+  for (const [page, lang, warning] of [
+    [en, "en", /unsaved edits and chart history.*countdown continues/],
+    [zh, "zh-CN", /未保存的输入.*图表历史.*倒计时会继续/],
+  ]) {
+    const button = page.locator("#language");
+    const dialog = page.locator("#language-dialog");
+    for (const colorScheme of ["light", "dark"]) {
+      await page.emulateMedia({colorScheme});
+      await page.locator(`html[data-theme="${colorScheme}"]`).waitFor();
+      for (const width of [320, 390, 800, 1280]) {
+        await page.setViewportSize({width, height:844});
+        await button.press("Enter");
+        await dialog.waitFor();
+        assert.match(await dialog.textContent(), warning);
+        assert(await dialog.evaluate(d => d.scrollWidth <= d.clientWidth));
+        assert(await dialog.getByRole("button").first().evaluate(b => b === document.activeElement));
+        await page.keyboard.press(width === 320 ? "Escape" : "Enter");
+        await dialog.waitFor({state:"hidden"});
+        assert(await button.evaluate(b => b === document.activeElement));
+      }
+    }
+    assert(!(await page.context().cookies()).some(c => c.name === "openlepus_lang"));
+    await fresh(page, lang);
+    await button.click();
+    await page.locator("#language-apply").click();
+    await fresh(page, lang === "en" ? "zh-CN" : "en");
+  }
   await Promise.all([en.reload(), zh.reload()]);
   await fresh(en, "zh-CN");
   await fresh(zh, "en");

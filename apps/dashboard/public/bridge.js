@@ -1,7 +1,7 @@
 import { transfer } from "./transfer.js";
 const element = id => document.getElementById(id);
 const language = () => document.documentElement.lang;
-element("language").onclick = () => {
+element("language-apply").onclick = () => {
   const next = language() === "en" ? "zh-CN" : "en";
   document.cookie = "openlepus_lang=" + next + "; Path=/; Max-Age=31536000; SameSite=Strict";
   location.reload();
