@@ -9,7 +9,7 @@ pub async fn update(
       Install(_, ..) => Update
       Confirm => SystemConfirm
       Restart(_) => Restart
-      Reset => Reset
+      Reset | TfReset(_) => Reset
     },
   )
   log.attempt(UpdateFailed, () => {

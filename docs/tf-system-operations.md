@@ -1,8 +1,9 @@
 # BPI-R3 TF system-operation contract
 
-Design checkpoint for [REL-TF #329](https://github.com/openlepus/openlepus/issues/329).
-This records the integration boundary for the 0.0.1 cleanup. It does not
-enable a route, change the card layout or qualify a physical update.
+[REL-TF #329](https://github.com/openlepus/openlepus/issues/329) tracks the
+[local TF profile](bpi-r3-hardware.md#first-boot-with-local-addresses).
+The restart and reset paths use the direct Linux boot session. Physical
+qualification and independent recovery remain open.
 
 ## Current boundary
 
@@ -21,13 +22,13 @@ region. This is not the [virtual installed A/B layout](firmware.md#boot-and-upda
 | p7 production | Fixed Linux payload locations | No second application slot or transactional activation is established. |
 | p8 state | Confirmed settings and persistent DHCP data | Require the expected mounted volume before accessing records; never fall back to the uncovered directory. |
 
-The current [Web channel](../apps/manager/internal/dashboard/channel.mbt)
-admits system operations only with an installed boot slot. The
-[firmware executor](../services/firmware/update.mbt) repeats that requirement;
-its update and confirmation paths open `/dev/vda`. The
-[restart token](../services/router/boot.mbt) is also conditional on a slot.
-Changing only a disabled button or supplying a fictitious slot would leave
-the underlying storage and boot assumptions wrong.
+On the local TF image PID 1 requires its packaged operations marker and
+the BPI-R3 compatible string before granting a direct boot session.
+The [Web channel](../apps/manager/internal/dashboard/channel.mbt) and
+[executor](../services/firmware/update.mbt) admit only restart and reset
+on that path. Neither operation opens a virtual update disk. The TF
+dashboard omits upload and activation controls. Other direct images
+retain their existing capabilities.
 
 ## Restart and reset decision
 
@@ -51,7 +52,7 @@ Missing or stale identity leaves a restart request unavailable. Do not
 invent a second writer for network configuration or a new browser-owned
 operation timer.
 
-The installed Linux reset path stages a synchronized `reset.tmp`, renames
+The Linux reset path stages a synchronized `reset.tmp`, renames
 it to `reset` without replacing an existing intent and syncs the directory.
 A staged file alone never authorizes deletion. Before starting the network
 owners, recovery requires a regular marker containing exactly `yes`. It
@@ -63,8 +64,13 @@ removes only these names on the mounted state volume.
 
 Sync the directory before removing the marker, then sync it again. Recovery
 can repeat after interruption. Preserve `identity`, boot and recovery data,
-and every unrelated file. Do not scan for files to remove by prefix. TF
-admission still needs its own verified target and boot-session checks.
+and every unrelated file. Do not scan for files to remove by prefix. On TF,
+the manager pins the mounted state directory and checks its mount ID,
+filesystem, source, device number, writable flags and SD partition
+metadata before staging intent. A stale boot token or an unconfirmed
+trial prevents both restart and reset. Verify the boot ID changed after
+reconnect. After reset, verify the original LAN settings and certificate
+fingerprint as well.
 
 The receipt must distinguish acceptance, failure and uncertainty; no client
 retries a write merely because contact was lost.

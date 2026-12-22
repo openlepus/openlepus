@@ -39,6 +39,8 @@ pub fn decode(String) -> SystemStatus raise StatusError
 
 pub fn decode_frame(String) -> Frame raise StatusError
 
+pub fn decode_tf_reset(String) -> RestartRequest raise
+
 pub fn ipv4_bytes(String) -> Bytes?
 
 pub fn journal_id_valid(String) -> Bool
@@ -50,6 +52,8 @@ pub fn mac_address(StringView) -> String?
 pub fn management_url(String) -> String?
 
 pub fn reset_body() -> String
+
+pub fn tf_reset_body(String) -> String
 
 // Errors
 #derive(@debug.Debug)
@@ -380,6 +384,7 @@ pub(all) struct NetworkSample {
   health : Array[ServiceStatus]?
   wireless_subnet : IPv4Interface?
   wireless : WirelessStatus?
+  tf_operations : Bool?
   boot_session : String?
   release : String?
   slot : BootSlot?

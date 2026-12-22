@@ -157,7 +157,7 @@ function consoleDriver(t, vm, rescue, serialRescue) {
 
 export async function bootR3(t, dir, {
   wan = false, port, rescue = false, serialRescue = false, nativeShell = false,
-  serialInput = false, faultReady = false,
+  allowReboot = false, serialInput = false, faultReady = false,
   prepareDisk, staticWan = false, wanDhcp = false, echoPeer = false,
 } = {}) {
   assert(!rescue || (!serialRescue && ["rescue", "uboot-rescue"].includes(target) &&
@@ -176,7 +176,7 @@ export async function bootR3(t, dir, {
   const spare = wan ? ["lan1", "lan2", "lan3"] : [];
   const machine = "mt7986-router,flash-type=sd,ddr=ddr4,gmac0=mt7531,gmac1=none,switch-irq-gpio=66,ports=" +
     (wan ? ["wan", "lan", ...spare].join(":") : wanDhcp ? "wan:lan:-:-:-" : "-:lan:-:-:-");
-  const args = ["-machine", machine, "-m", "2048", "-smp", "4", "-no-reboot", "-nodefaults",
+  const args = ["-machine", machine, "-m", "2048", "-smp", "4", ...(allowReboot ? [] : ["-no-reboot"]), "-nodefaults",
     "-no-user-config", "-display", "none", "-serial", "stdio", "-monitor", "none", "-nic", "none",
     "-drive", "if=sd,format=raw,file=" + disk];
   if (wan) {

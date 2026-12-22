@@ -17,6 +17,7 @@ pub(all) enum Command {
   Confirm
   Restart(@model.RestartRequest)
   Reset
+  TfReset(@model.RestartRequest)
 }
 
 pub(all) enum Outcome {

@@ -250,6 +250,11 @@ fn supervise(
   let trial = @env.get_env_var("OPENLEPUS_TRY") == Some("1")
   let mut trial_pending = trial
   let onboard = @env.get_env_var("OPENLEPUS_SLOT") is Some(_)
+  let tf = !onboard &&
+    boot.program is Router(_) &&
+    proc_text(b"/etc/tf-operations\x00") == "board\n" &&
+    r3_compatible(proc_text(b"/sys/firmware/devicetree/base/compatible\x00"))
+  @env.set_env_var("OPENLEPUS_TF_OPERATIONS", if tf { "1" } else { "0" })
   let restart : RestartWindow = { due: None, }
   if onboard || boot.program is Router(_) {
     // One public tag for this boot. Every replacement manager inherits it.
@@ -389,7 +394,7 @@ fn supervise(
       }
       delay = timer.wait(delay, monotonic_ms(), stamp)
     }
-    let active = onboard && shutdown is None
+    let active = (onboard || tf) && shutdown is None
     if active {
       delay = restart.wait(delay, monotonic_ms(), trial=trial_pending)
     }

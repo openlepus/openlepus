@@ -23,6 +23,15 @@ async fn update(
       }
       Restart(token)
     }
+    Reset if @router.direct_tf() => {
+      guard read_body(conn, limit=96) is Some(body) else {
+        return message(lang, 422, ResetToken)
+      }
+      let request = @model.decode_tf_reset(@utf8.decode(body)) catch {
+        _ => return message(lang, 422, ResetToken)
+      }
+      TfReset(request)
+    }
     Reset => {
       let token = @utf8.encode(@model.reset_body())
       guard read_body(conn, limit=token.length()) == Some(token) else {

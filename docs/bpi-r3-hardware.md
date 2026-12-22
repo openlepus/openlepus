@@ -72,6 +72,7 @@ moon run tools/build.mbtx -- arm64 device
 moon run tools/image.mbtx -- device --tf-local
 moon run tools/image.mbtx -- bpi-r3 --tf-local
 OPENLEPUS_BPI_R3_TARGET=tf-local moon run tools/e2e.mbtx -- bpi-r3-identity
+OPENLEPUS_BPI_R3_TARGET=tf-local moon run tools/e2e.mbtx -- bpi-r3-operations
 ```
 
 The template under `bpi-r3/tf-local-disk/` contains an explicit fresh
@@ -94,8 +95,11 @@ On an isolated bench, compare the full SHA-256 fingerprint on the trusted
 serial console with the self-signed certificate at the initial wired
 address before using the dashboard. The certificate covers 2020-01-01
 through 2040-01-01 UTC independently of the router clock. Verify it again
-after a restart. Independent fingerprint delivery without UART, hardware
-qualification, settings reset and reuse from Web Rescue remain open.
+after a restart. The [TF operations test](../tests/e2e/bpi-r3-operations.test.mjs)
+checks a confirmed address pool, restart and factory reset in both Web
+languages. Both operations preserve the ID and certificate. The reset
+restores the original pool. Independent fingerprint delivery without
+UART, physical qualification and reuse from Web Rescue remain open.
 Physical UEFI support is outside this profile.
 
 ## Optional serial rescue console

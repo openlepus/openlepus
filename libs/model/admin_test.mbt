@@ -87,3 +87,21 @@ test "restart requires a single explicit boot session" {
     )
   }
 }
+
+///|
+test "TF reset needs a distinct confirmation and boot review" {
+  let session = "36d86158-a9a1-427a-b8b5-165c44722200"
+  let body = @model.tf_reset_body(session)
+  assert_eq(@model.decode_tf_reset(body).restart, session)
+  for
+    text in [
+      @model.reset_body(),
+      @model.tf_reset_body(""),
+      body.replace(old="RESET", new="reset"),
+      body.replace(old="{", new="{\"reset\":\"RESET\","),
+    ] {
+    assert_true(
+      (Some(@model.decode_tf_reset(text)) catch { _ => None }) is None,
+    )
+  }
+}

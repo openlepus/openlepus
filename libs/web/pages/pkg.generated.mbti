@@ -18,6 +18,7 @@ pub(all) enum Profile {
   Host
   Guest
   Router
+  Tf
   System
 }
 pub fn Profile::filename(Self, @ui.Locale) -> String

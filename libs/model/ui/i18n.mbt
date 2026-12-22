@@ -160,6 +160,7 @@ pub(all) enum Message {
   CheckService
   CheckStorage
   RescueGuide
+  TfActions
   SystemActions
   RestartAction
   RestartInfo
@@ -785,6 +786,11 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
           "If Linux cannot start and the firmware enters Web Rescue, connect a computer directly to the isolated recovery port. Set 10.0.2.20/24 and open http://10.0.2.15/ to check the disk.",
         ),
       )
+    TfActions =>
+      (
+        "tf_actions",
+        ("重启与恢复出厂设置", "Restart and factory reset"),
+      )
     SystemActions =>
       (
         "system_actions",
@@ -1202,8 +1208,8 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
       (
         "reset_info",
         (
-          "清除有线和无线配置并重启。保留系统版本、设备身份和用户文件。重启后请访问出厂管理地址 \{@model.Settings::initial().lan}，核对原证书指纹后打开管理页面。如有设置卡，可查阅卡上的信息。输入 RESET 确认。",
-          "Erase wired and wireless settings and restart. The system version, device identity and user files will remain. Reconnect at the factory LAN address \{@model.Settings::initial().lan}. Check the original certificate fingerprint before opening the dashboard. Use your setup card if available. Enter RESET to confirm.",
+          "清除有线和无线配置及 DHCP 租约并重启。保留系统版本、设备身份和用户文件。重启后请访问出厂管理地址 \{@model.Settings::initial().lan}，核对原证书指纹后打开管理页面。如有设置卡，可查阅卡上的信息。输入 RESET 确认。",
+          "Erase wired and wireless settings and DHCP leases, then restart. The system version, device identity and user files will remain. Reconnect at the factory LAN address \{@model.Settings::initial().lan}. Check the original certificate fingerprint before opening the dashboard. Use your setup card if available. Enter RESET to confirm.",
         ),
       )
     Erase => ("erase", ("确认清除并重启", "Erase and restart"))

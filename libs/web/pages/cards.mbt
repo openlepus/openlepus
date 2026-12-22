@@ -9,8 +9,8 @@ fn Profile::supports(self : Profile, card : @ui.Card) -> Bool {
     | Dns
     | Clients
     | Radio
-    | Settings(Wired | Wireless) => self is (Router | System)
-    Settings(System) => self is System
+    | Settings(Wired | Wireless) => self is (Router | Tf | System)
+    Settings(System) => self is (Tf | System)
     Device | Memory | Trend => true
   }
 }
@@ -36,13 +36,17 @@ fn Dashboard::render_card(self : Dashboard, card : @ui.Card) -> Html {
     Throughput => traffic_section(lang)
     Interface(port) => interface_card(lang, port, inline_probe=!self.router)
     Diagnostics =>
-      diagnostics_card(lang, system=self.cards.contains(Settings(System)))
+      diagnostics_card(
+        lang,
+        tf=self.tf,
+        system=self.cards.contains(Settings(System)),
+      )
     Dns => dns_card(lang)
     Clients => clients_card(lang)
     Radio => wireless_card(lang, summary=true, editor=self.router)
     Settings(Wireless) => wireless_card(lang, summary=false, editor=true)
     Settings(Wired) => settings_card(lang)
-    Settings(System) => update_card(lang)
+    Settings(System) => update_card(lang, tf=self.tf)
     Device => device_card(lang)
     Memory => memory_card(lang)
     Trend => trend_card(lang, self.period_selector())
@@ -99,6 +103,9 @@ fn Dashboard::status_bar(self : Dashboard) -> Html {
   let reviews = []
   for card in self.cards {
     if card is Settings(editor) {
+      if self.tf && editor is System {
+        continue
+      }
       let target : @ui.Element = match editor {
         Wired => Confirm
         Wireless => WifiConfirm

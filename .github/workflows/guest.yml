@@ -277,6 +277,7 @@ jobs:
           moon run tools/image.mbtx -- device --tf-local
           moon run tools/image.mbtx -- bpi-r3 --tf-local
           OPENLEPUS_BPI_R3_TARGET=tf-local moon run tools/e2e.mbtx -- bpi-r3-identity
+          OPENLEPUS_BPI_R3_TARGET=tf-local moon run tools/e2e.mbtx -- bpi-r3-operations
       - name: Verify the hardware card with independent provisioning
         run: |
           umask 077

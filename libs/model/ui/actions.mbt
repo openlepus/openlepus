@@ -83,8 +83,15 @@ pub fn actions(values : @model.Values?, uploading~ : Bool = false) -> Actions {
     net.wireless.bind(w => w.trial_id),
   )
   guard scope is Current else { return { ..waiting, wired, wireless, } }
-  let system = net.slot is Some(_) && net.release is Some(_)
-  let ready = system &&
+  let system = net.slot is Some(_) &&
+    net.release is Some(_) &&
+    net.tf_operations != Some(true)
+  let tf = net.tf_operations == Some(true) &&
+    net.slot is None &&
+    net.release is None &&
+    net.boot_session is Some(session) &&
+    session.length() == 36
+  let ready = (system || tf) &&
     net.deadline == 0 &&
     !net.trial &&
     net.wired_request is None &&
@@ -99,13 +106,13 @@ pub fn actions(values : @model.Values?, uploading~ : Bool = false) -> Actions {
   {
     wired,
     wireless,
-    install: ready && wireless_idle,
+    install: system && ready && wireless_idle,
     restart: if ready && net.storage is Some(_) && wireless_idle {
       net.boot_session
     } else {
       None
     },
-    reset: ready,
+    reset: ready && (!tf || (wireless_idle && net.storage is Some(_))),
     accept: system && net.trial && now < @model.SYSTEM_TRIAL_SECONDS.to_uint64(),
   }
 }

@@ -138,7 +138,10 @@ async fn submit(
         _ => message(lang, 503, ServiceRestartUnknown)
       }
     System(operation) => {
-      guard @router.slot() is Some(_) else { return message(lang, 405, Method) }
+      guard @router.slot() is Some(_) ||
+        (@router.direct_tf() && operation is (Restart | Reset)) else {
+        return message(lang, 405, Method)
+      }
       update(call, lang, body, operation, stage => {
         hub.publish_maintenance(stage)
       }) catch {

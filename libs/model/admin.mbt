@@ -66,6 +66,27 @@ pub fn reset_body() -> String {
 }
 
 ///|
+/// A direct TF reset must carry both the typed confirmation and the
+/// session that was active when the operator opened the review.
+pub fn tf_reset_body(session : String) -> String {
+  let body : Json = { "reset": RESET_CONFIRMATION, "boot": session }
+  body.stringify()
+}
+
+///|
+pub fn decode_tf_reset(text : String) -> RestartRequest raise {
+  let data = @json.parse(text, reject_duplicate_keys=true)
+  guard data is Object(fields) &&
+    fields.length() == 2 &&
+    fields.get("reset") == Some(Json::string(RESET_CONFIRMATION)) &&
+    fields.get("boot") is Some(String(session)) &&
+    session.length() == 36 else {
+    fail("invalid TF reset request")
+  }
+  { restart: session, }
+}
+
+///|
 /// Bind a restart request to the boot the operator reviewed.
 #derive(Eq, Debug, ToJson, FromJson)
 pub(all) struct RestartRequest {
