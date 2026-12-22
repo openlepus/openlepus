@@ -110,12 +110,13 @@ test("build plans preserve paths and stop at a corrupt EFI cache entry", t => {
     ["image", "factory", "--direct"], ["image", "factory", "--direct", "--lab-reference"],
     ["image", "factory", "--efi", "--lab-reference"],
     ["image", "update", "test-2", "--direct", "--lab-reference", "--pad-test"],
-    ["firmware", "rescue", "--direct"],
+    ["firmware", "loader"], ["firmware", "rescue"], ["firmware", "rescue", "--direct"],
     ["build", "board-check"], ["run", "coverage", "--ci"],
   ]) {
     const preview = run(name, "--preview", ...target);
     assert.equal(preview.status, 0, preview.stderr);
     assert(!preview.stdout.includes("openlepus build"));
+    if (name === "firmware") assert.match(preview.stdout, /lld-link .*\/timestamp:0 /);
     if (checked.has(name)) continue;
     checked.add(name);
     const help = run(name, "--help");

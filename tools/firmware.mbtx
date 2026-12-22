@@ -186,7 +186,7 @@ fn flags(efi : String) -> Array[String] {
 ///|
 fn link(output : String, objects : Array[String]) -> Plan raise {
   sh["Link EFI application"] <+
-    "lld-link /nodefaultlib /entry:efi_main /subsystem:efi_application /opt:ref /out:\{output} \{objects}"
+    "lld-link /timestamp:0 /nodefaultlib /entry:efi_main /subsystem:efi_application /opt:ref /out:\{output} \{objects}"
 }
 
 ///|
