@@ -8,7 +8,7 @@ pub const CLEAR_COOKIE : String = "__Host-openlepus-session=; Path=/; Secure; Ht
 
 // Types and methods
 type Sessions
-pub fn Sessions::new(String) -> Self
+pub fn Sessions::new(String, clock~ : () -> Int64, random~ : () -> Bytes?) -> Self
 pub fn Sessions::remaining(Self, String) -> Int32
 pub fn Sessions::sign_in(Self, Bytes, String) -> Result[String, Int32]
 pub fn Sessions::sign_out(Self, String) -> Unit

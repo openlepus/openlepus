@@ -1,4 +1,19 @@
 ///|
+#borrow(dst)
+extern "C" fn getrandom(
+  dst : FixedArray[Byte],
+  size : UInt64,
+  flags : UInt32,
+) -> Int64 = "getrandom"
+
+///|
+fn session_random() -> Bytes? {
+  let bytes = FixedArray::make(32, b'\x00')
+  guard getrandom(bytes, 32UL, 1U) == 32L else { return None }
+  Some(Bytes::from_array(bytes[:]))
+}
+
+///|
 /// The controller supplies one canonical LAN address. In particular, a
 /// missing address must never turn into a wildcard listener.
 fn listener(address : String) -> @socket.Addr raise {
@@ -15,7 +30,11 @@ pub async fn run() -> Unit {
     @fs.read_text("/etc/admin.crt"),
     @fs.read_text("/etc/admin.key"),
   )
-  let sessions = @auth.Sessions::new(@fs.read_text("/etc/admin.users"))
+  let sessions = @auth.Sessions::new(
+    @fs.read_text("/etc/admin.users"),
+    clock=() => @linux.BootTime.milliseconds() catch { _ => -1L },
+    random=session_random,
+  )
   let mut trace_first = @fs.exists("/run/https-trace")
   let server = @socket.TcpServer(bind, reuse_addr=true)
   defer server.close()

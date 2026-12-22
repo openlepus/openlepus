@@ -1,6 +1,8 @@
 ///|
 fn test_sessions() -> (@auth.Sessions, String) raise {
   let sessions = @auth.Sessions::new(
+    clock=() => 0L,
+    random=() => Some(Bytes::make(32, b'x')),
     "openlepus:$6$salt$ghQ6Rhatj/sug12c6v8Ao/bXUoyJ1O1SqdumufgGEO3b3NYPvm/dSWDKWfNm1VxFoFiy/cw9eRaY0xu4GDQSU/",
   )
   let header = sessions

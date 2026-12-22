@@ -1,8 +1,17 @@
 ///|
+fn fixture(clock : () -> Int64, users : String) -> Sessions {
+  let mut n = 0
+  Sessions::new(users, clock~, random=() => {
+    n += 1
+    Some(Bytes::make(32, n.to_byte()))
+  })
+}
+
+///|
 test "a browser session rotates and expires on monotonic time or listener replacement" {
   let users = "openlepus:$6$salt$ghQ6Rhatj/sug12c6v8Ao/bXUoyJ1O1SqdumufgGEO3b3NYPvm/dSWDKWfNm1VxFoFiy/cw9eRaY0xu4GDQSU/"
   let mut now = 100L
-  let sessions = { ..Sessions::new(users), clock: () => now, }
+  let sessions = fixture(() => now, users)
   assert_true(
     sessions.sign_in(b"username=openlepus&password=bad", "") is Err(401),
   )
@@ -24,7 +33,7 @@ test "a browser session rotates and expires on monotonic time or listener replac
   assert_eq(sessions.remaining(old.to_owned()), 0)
   assert_eq(sessions.remaining(cookie + "; " + cookie), 0)
   assert_eq(sessions.remaining("openlepus_lang=en; " + cookie), 1800000)
-  assert_eq(Sessions::new(users).remaining(cookie), 0)
+  assert_eq(fixture(() => now, users).remaining(cookie), 0)
   now += LIFETIME_MS - 1L
   assert_eq(sessions.remaining(cookie), 1)
   now += 1L
@@ -42,7 +51,7 @@ test "a browser session rotates and expires on monotonic time or listener replac
 test "login attempts and active sessions have independent bounds" {
   let users = "openlepus:$6$salt$ghQ6Rhatj/sug12c6v8Ao/bXUoyJ1O1SqdumufgGEO3b3NYPvm/dSWDKWfNm1VxFoFiy/cw9eRaY0xu4GDQSU/"
   let mut now = 0L
-  let sessions = { ..Sessions::new(users), clock: () => now, }
+  let sessions = fixture(() => now, users)
   let form = b"username=openlepus&password=hello"
   let header = sessions.sign_in(form, "").unwrap()
   let cookie = header.split_once(";").unwrap().0.to_owned()
@@ -68,7 +77,7 @@ test "login attempts and active sessions have independent bounds" {
   assert_true(sessions.sign_in(form, "") is Err(503))
 
   now = 20000L
-  let full = { ..Sessions::new(users), clock: () => now, }
+  let full = fixture(() => now, users)
   for i in 0..<MAX_SESSIONS {
     now = 20000L + i.to_int64() * 10000L
     assert_true(full.sign_in(form, "") is Ok(_))

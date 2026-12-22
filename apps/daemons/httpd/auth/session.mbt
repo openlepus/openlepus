@@ -11,30 +11,24 @@ const LIFETIME_MS : Int64 = 1800000L
 const MAX_SESSIONS = 64
 
 ///|
-#borrow(dst)
-extern "C" fn getrandom(
-  dst : FixedArray[Byte],
-  size : UInt64,
-  flags : UInt32,
-) -> Int64 = "getrandom"
-
-///|
 /// Private to this HTTPS process. A new listener requires a fresh login,
 /// even when the device retains the same certificate and password.
 struct Sessions {
   users : String
   active : Map[String, Int64]
   clock : () -> Int64
+  random : () -> Bytes?
   mut window : Int64
   mut attempts : Int32
 }
 
 ///|
-pub fn Sessions::new(users : String) -> Sessions {
+pub fn Sessions::new(users : String, clock~ : () -> Int64, random~ : () -> Bytes?) -> Sessions {
   {
     users,
     active: Map([]),
-    clock: () => @linux.BootTime.milliseconds() catch { _ => -1L },
+    clock,
+    random,
     window: 0L,
     attempts: 0,
   }
@@ -108,10 +102,8 @@ pub fn Sessions::sign_in(
     (old is Some(key) && self.active.contains(key)) else {
     return Err(503)
   }
-  let bytes = FixedArray::make(32, b'\x00')
-  // Fail closed if the kernel has not initialized its random source.
-  guard getrandom(bytes, 32UL, 1U) == 32L else { return Err(503) }
-  let key = @base64.encode(Bytes::from_array(bytes[:])[:])
+  guard (self.random)() is Some(bytes) && bytes.length() == 32 else { return Err(503) }
+  let key = @base64.encode(bytes[:])
   guard !self.active.contains(key) else { return Err(503) }
   self.sign_out(cookie)
   self.active[key] = now + LIFETIME_MS
