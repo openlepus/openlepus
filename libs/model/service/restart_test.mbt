@@ -223,3 +223,32 @@ test "supervisor intent accepts only its own named roles and canonical epochs" {
   }
   assert_true(rejected)
 }
+
+///|
+test "owner replacement isolates cancellation and late completion" {
+  let old = @service.RestartGate::new("first").unwrap()
+  let fresh = @service.RestartGate::new("replacement").unwrap()
+  let request : @service.RestartRequest = {
+    owner: "first",
+    operation: "same",
+    target: Manager,
+    epoch: 7UL,
+  }
+  let next = { ..request, owner: "replacement", }
+  assert_eq(old.admit(request, epoch=7UL, available=true), Accepted)
+  assert_eq(fresh.admit(request, epoch=7UL, available=true), Stale)
+  assert_eq(fresh.admit(next, epoch=7UL, available=true), Accepted)
+  assert_false(fresh.finish(request, RestartSucceeded))
+  assert_true(old.finish(request, RestartFailed))
+  assert_false(old.finish(request, RestartSucceeded))
+  assert_eq(
+    old.admit(request, epoch=8UL, available=false),
+    Finished(RestartFailed),
+  )
+  assert_eq(fresh.admit(next, epoch=8UL, available=false), Pending)
+  assert_true(fresh.finish(next, RestartSucceeded))
+  assert_eq(
+    fresh.admit(next, epoch=8UL, available=false),
+    Finished(RestartSucceeded),
+  )
+}

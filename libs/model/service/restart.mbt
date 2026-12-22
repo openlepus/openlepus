@@ -467,25 +467,54 @@ pub fn RestartGate::admit(
   epoch~ : UInt64,
   available~ : Bool,
 ) -> RestartAdmission {
-  guard restart_id_valid(request.operation) && request.epoch > 0UL else {
-    return Invalid
-  }
-  guard request.owner == self.owner else { return Stale }
-  match self.state {
+  let (state, decision) = self.state.admission(
+    request,
+    valid=restart_id_valid(request.operation),
+    owner=self.owner,
+    epoch~,
+    available~,
+  )
+  self.state = state
+  decision
+}
+
+///|
+/// The adapter supplies validated syntax and an atomic target snapshot.
+/// Only Accepted starts work. Retries consult the slot before the live epoch.
+fn RestartState::admission(
+  self : RestartState,
+  request : RestartRequest,
+  valid~ : Bool,
+  owner~ : String,
+  epoch~ : UInt64,
+  available~ : Bool,
+) -> (RestartState, RestartAdmission) {
+  guard valid && request.epoch > 0UL else { return (self, Invalid) }
+  guard request.owner == owner else { return (self, Stale) }
+  match self {
     Running(active) => {
-      if request.operation == active.operation {
-        return if request == active { Pending } else { Conflict }
-      }
-      return Busy
+      guard request.operation == active.operation else { return (self, Busy) }
+      (self, if request == active { Pending } else { Conflict })
     }
     Done(previous, result) if request.operation == previous.operation =>
-      return if request == previous { Finished(result) } else { Conflict }
-    _ => ()
+      (self, if request == previous { Finished(result) } else { Conflict })
+    Empty | Done(_, _) => {
+      guard request.epoch == epoch else { return (self, Stale) }
+      guard available else { return (self, Unavailable) }
+      (Running(request), Accepted)
+    }
   }
-  guard request.epoch == epoch else { return Stale }
-  guard available else { return Unavailable }
-  self.state = Running(request)
-  Accepted
+}
+
+///|
+/// Cancellation completes the matching request with RestartFailed.
+fn RestartState::completion(
+  self : RestartState,
+  request : RestartRequest,
+  result : RestartResult,
+) -> RestartState? {
+  guard self is Running(active) && active == request else { return None }
+  Some(Done(request, result))
 }
 
 ///|
@@ -496,7 +525,9 @@ pub fn RestartGate::finish(
   request : RestartRequest,
   result : RestartResult,
 ) -> Bool {
-  guard self.state is Running(active) && active == request else { return false }
-  self.state = Done(request, result)
+  guard self.state.completion(request, result) is Some(next) else {
+    return false
+  }
+  self.state = next
   true
 }
