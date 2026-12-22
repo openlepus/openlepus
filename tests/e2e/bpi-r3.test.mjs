@@ -5,6 +5,7 @@ import test from "node:test";
 import { buildPath } from "./artifacts.mjs";
 import { checkDevicePrograms } from "./device-archive.mjs";
 import { bootR3, cardFor, r3Identity } from "./bpi-r3.mjs";
+import { checkColdTrace } from "./bpi-r3-trace.mjs";
 import { loopbackPort } from "./loopback.mjs";
 import { admin, networkOnReload, wiredServices } from "./router-lab.mjs";
 import { checkDeviceIdentity } from "./setup-card.mjs";
@@ -77,4 +78,45 @@ test("BPI-R3 hardware GPT relocation preserves all eight partitions on a larger 
   // Compare from BL2 through the end of state, including the gaps.
   execFileSync("cmp", ["-i", String(34 * 512), "-n", String((1114112 - 34) * 512),
     buildPath("bpi-r3/hardware-disk/sd.img"), disk]);
+});
+
+test("one cold TF trace requires ordered boot, complete loads and service readiness", () => {
+  const env = "Loading Environment from MMC... Reading from MMC(0)... OK";
+  const start = [
+    "F0: 102B 0000", "F5: 0000 0000", "NOTICE:  BL2: v2.13.0 (mt7986-sdmmc-ddr4)",
+    "NOTICE:  WDT: Cold boot", "U-Boot 2025.10", env, env,
+  ];
+  const end = [
+    "Starting kernel ...", "init: ready pid=1", "BPI-R3 microSD state and switch ports ready",
+    "https ready", "routing ready wan=wan lan=lan0",
+  ];
+  const read = block => "MMC read: dev # 0, block # " + block + ", count 46 ... 46 blocks read: OK";
+  const raw = [131072, 262144, 524288].map(read);
+  const fit = [read(131072), ...["kernel", "ramdisk", "fdt"].flatMap(name => [
+    "## Loading " + name + " (any) from FIT Image at 58000000 ...",
+    "   Verifying Hash Integrity ... sha256+ OK",
+  ])];
+  const capture = lines => Buffer.from(lines.join("\r\n"));
+  for (const [profile, loads] of [["raw", raw], ["fit", fit]]) {
+    const lines = [...start, ...loads, ...end];
+    checkColdTrace(profile, capture(lines));
+    const split = ["Loading Environment from MMC... unable to read ssr",
+      "unable to read ssr", "Reading from redundant MMC(0)... OK"];
+    checkColdTrace(profile, capture(lines.toSpliced(start.indexOf(env), 1, ...split)));
+    assert.throws(() => checkColdTrace(profile, capture(lines.toSpliced(start.indexOf(env), 1, ...split.slice(1)))));
+    assert.throws(() => checkColdTrace(profile, capture(lines.toSpliced(start.indexOf(env), 1, split[0], "MMC read failed", split[2]))));
+    for (let i = 0; i < lines.length; i++) {
+      assert.throws(() => checkColdTrace(profile, capture(lines.toSpliced(i, 1))));
+    }
+    assert.throws(() => checkColdTrace(profile, capture([...lines, ...lines])));
+    assert.throws(() => checkColdTrace(profile, capture([...start, ...loads.toReversed(), ...end])));
+    assert.throws(() => checkColdTrace(profile, capture([...start, read(131072).replace("46 blocks", "4 blocks"), ...loads.slice(1), ...end])));
+    for (const reason of ["MT7986>", "TFTP from server", "ERROR: MSDC: timeout", "System halt!", "Bad Data Hash"]) {
+      assert.throws(() => checkColdTrace(profile, capture([...start, reason + " private", ...loads, ...end])),
+        error => !error.message.includes("private") && /UART event|MMC command/.test(error.message));
+    }
+  }
+  assert.throws(() => checkColdTrace("raw", capture([...start, ...fit, ...end])));
+  assert.throws(() => checkColdTrace("fit", capture([...start, ...raw, ...end])));
+  assert.throws(() => checkColdTrace("raw", Buffer.alloc(512 * 1024 + 1)), /too large/);
 });

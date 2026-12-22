@@ -134,7 +134,31 @@ LAN0 neighbor entry. It also passed HTTPS, SSE, lease and local DNS checks.
 Repeat on the selected TF image without UART input or network boot before
 accepting the current identity handoff.
 
-The message comes from U-Boot's multi-block read path when its following
+A separate [compact maintenance experiment](constrained-targets.md#physical-retest-with-512-byte-transfers)
+completed two cold starts on one nominal 256 MB SDSC card. It used a
+modified BL2 and a single FIT. Do not apply the standard raw-read commands
+below to this layout.
+
+### Replay a private capture
+
+From the repository root, check a single complete capture from power-on
+through routing readiness. Use `raw` for the three standard payload reads
+or `fit` for the experimental single read with three component hashes.
+
+```sh
+node tests/e2e/bpi-r3-trace.mjs raw < "$UART_LOG"
+```
+
+The [offline check](../tests/e2e/bpi-r3-trace.mjs) accepts up to 512 KiB
+on stdin and reports only the stage. It rejects missing or reordered
+markers, repeated startup, recorded bootloader prompts, network boot
+and failed reads. Keep captures local. Record physical power cycling,
+card placement, candidate digest and the independent wired checks
+separately. UART output alone cannot establish these facts.
+
+### Diagnose an MMC stop failure
+
+The stop error comes from U-Boot's multi-block read path when its following
 CMD12 stop command fails. Capture the preceding MMC errors before changing
 the partition table or application. A valid GPT cannot establish that the
 controller reliably reads it. A software reset and a RAM-loaded kernel
