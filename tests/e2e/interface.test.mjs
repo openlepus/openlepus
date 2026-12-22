@@ -957,6 +957,18 @@ test("kernel network tables use one bounded snapshot and clear stale rows", asyn
     assert.equal(await rows.locator("tbody tr").count(), 32);
     assert.equal(await rows.locator("b").count(), 0);
     assert.equal(await rows.locator("tbody tr").first().locator("td").nth(1).textContent(), "<b>lo</b>");
+    const offset = await rows.evaluate(region => {
+      window.firstRow = region.querySelector("tbody tr");
+      region.scrollTop = 60;
+      return region.scrollTop;
+    });
+    assert(offset > 0);
+    await page.locator("#language").click();
+    assert.equal(await rows.locator("table").getAttribute("aria-label"), en ? "网络接口" : "Interfaces");
+    assert(await rows.evaluate(region => window.firstRow === region.querySelector("tbody tr")));
+    assert.equal(await rows.evaluate(region => region.scrollTop), offset);
+    await page.locator("#language").click();
+    assert.equal(requests, 1);
     await next.click();
     await rows.filter({hasText:"eth32"}).waitFor();
     assert.equal(await rows.locator("tbody tr").count(),1);
@@ -1784,4 +1796,101 @@ test("kernel diagnostics show a bounded snapshot in both languages", async t => 
       assert(await tail.isDisabled());
     }
   });
+});
+
+test("switching matches a fresh dashboard in either language", async t => {
+  const browser = await chromium.launch({channel:"chrome"});
+  t.after(() => browser.close());
+  const read = page => page.evaluate(() => {
+    const fields = {};
+    for (const [i, node] of [...document.querySelectorAll("*")].entries()) {
+      const key = (node.id || node.tagName) + "." + i;
+      for (const name of ["title", "aria-label", "aria-valuetext", "placeholder", "content"]) {
+        if (node.hasAttribute(name)) fields[key + name] = node.getAttribute(name);
+      }
+      node.childNodes.forEach((child, j) => {
+        if (child.nodeType === Node.TEXT_NODE) fields[key + "." + j] = child.data;
+      });
+    }
+    return fields;
+  });
+  const options = {fixedTime:1761768000000};
+  const {page, interrupt} = await dashboard(t, browser, "en", options);
+  const {page:zh} = await dashboard(t, browser, "zh-CN", options);
+  const initial = await read(page);
+  await page.locator("#language").click();
+  assert.deepEqual(await read(page), await read(zh));
+  await page.locator("#language").click();
+  assert.deepEqual(await read(page), initial);
+  const file = page.locator("#bundle");
+  await file.setInputFiles({name:"<draft>.olst", mimeType:"application/octet-stream", buffer:Buffer.from("test")});
+  await page.locator("#language").click();
+  assert.equal(await page.locator("#filename").textContent(), "<draft>.olst");
+  assert.equal(await file.evaluate(node => node.files[0].name), "<draft>.olst");
+  await file.setInputFiles([]);
+  assert.equal(await page.locator("#filename").textContent(), "选择更新包");
+  await page.locator("#language").click();
+  assert.equal(await page.locator("#filename").textContent(), "Choose update");
+  await interrupt();
+  await page.locator("#status[data-state=stale]").waitFor();
+  const stale = await page.locator("#feedback").textContent();
+  await page.context().setOffline(true);
+  await page.locator("#language").click();
+  assert.notEqual(await page.locator("#feedback").textContent(), stale);
+  assert.equal(await page.locator("#status").getAttribute("data-state"), "stale");
+  await page.locator("#language").click();
+  assert.equal(await page.locator("#feedback").textContent(), stale);
+});
+
+test("language changes retain the editor, paused chart and running trial", async t => {
+  const browser = await chromium.launch({channel:"chrome"});
+  t.after(() => browser.close());
+  for (const lang of ["en", "zh-CN"]) {
+    const {page, network, push, tick} = await dashboard(t, browser, lang);
+    await page.locator("#resources summary").click();
+    await page.locator("#total[data-bytes]").waitFor();
+    tick(101);
+    await page.locator("#traffic-plot[data-points='1']").waitFor();
+    tick(102);
+    await page.locator("#traffic-plot[data-points='2']").waitFor();
+    await page.locator("#wired-toggle").click();
+    await page.locator("#traffic-plot").press("Home");
+    const input = page.locator("#set-last");
+    await input.fill("10.42.0.138");
+    await input.evaluate(node => {
+      node.setSelectionRange(2, 6);
+      window.original = node;
+      window.previous = window.emitEvent;
+    });
+    const snapshot = () => page.evaluate(() => [
+      performance.timeOrigin, window.original === document.activeElement,
+      window.original.value, window.original.selectionStart, window.original.selectionEnd,
+      window.emitEvent === window.previous, document.querySelector("#traffic-plot").dataset.points,
+      document.querySelector("#chart").dataset.points,
+    ]);
+    const before = await snapshot();
+    assert.equal(before[1], true);
+    const requests = [];
+    page.on("request", r => requests.push(r.method() + " " + new URL(r.url()).pathname));
+    const change = () => page.locator("#language").click();
+    await change();
+    assert.deepEqual(await snapshot(), before);
+    assert.equal(await page.locator("#traffic-pause").getAttribute("data-state"), "held");
+    assert.equal(await page.locator("html").getAttribute("lang"), lang === "en" ? "zh-CN" : "en");
+    assert.deepEqual(requests.filter(r => r !== "GET /icons.svg"), []);
+    network.deadline = 130;
+    network.trial_id = "trial";
+    await push();
+    const remaining = page.locator("#wired-remaining");
+    await remaining.filter({hasText:"28"}).waitFor();
+    const old = await remaining.textContent();
+    await change();
+    const updated = await remaining.textContent();
+    assert.notEqual(old, updated);
+    assert.match(updated, /28/);
+    tick(103);
+    await remaining.filter({hasText:"27"}).waitFor();
+    tick(130);
+    await page.locator("#confirm:disabled").waitFor();
+  }
 });

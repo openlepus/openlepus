@@ -122,15 +122,14 @@ fn TrafficChart::render(self : TrafficChart) -> Unit {
   let (amount, unit) = bitrate(scale)
   text(TrafficScale, "\{amount} \{unit}")
   let seconds = (points[count - 1].rate.at_ms - points[0].rate.at_ms) / 1000UL
-  text(
-    TrafficSpan,
+  localized(TrafficSpan, () => {
     if seconds > 0UL {
       tr(RateSpan(seconds=seconds.to_string()))
     } else {
       ""
-    },
-  )
-  text(TrafficEmpty, if count == 1 { tr(NoRate) } else { "" })
+    }
+  })
+  localized(TrafficEmpty, () => if count == 1 { tr(NoRate) } else { "" })
   attr(TrafficPlot, "aria-valuemax", (count - 1).to_string())
   self.readout(points, count - 1)
 }

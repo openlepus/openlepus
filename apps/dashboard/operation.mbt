@@ -109,7 +109,7 @@ fn render_operations() -> Unit {
         editor == System &&
         readings.sample.get() is Some({ maintenance: Some(stage), .. }) &&
         stage != Idle {
-        tr(DeviceActivity) + " · " + locale.val.maintenance_text(stage)
+        tr(DeviceActivity) + " · " + locale.get().maintenance_text(stage)
       } else if pending {
         tr(SendingAction)
       } else {

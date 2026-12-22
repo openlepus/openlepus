@@ -268,8 +268,6 @@ pub(all) enum Element {
   HelpTitle
   Hostname
   Language
-  LanguageDialog
-  LanguageApply
   Latest
   Leases
   Line
@@ -345,6 +343,7 @@ pub(all) enum Locale {
   ZhCN
   En
 }
+pub fn Locale::choose_file(Self) -> String
 pub fn Locale::maintenance_text(Self, @model.Maintenance) -> String
 pub fn Locale::media_note(Self, @rescue.Media, writable~ : Bool) -> String
 pub fn Locale::media_text(Self, @rescue.Media) -> String
@@ -663,8 +662,6 @@ pub(all) enum Message {
   LostUpdate
   Lost
   SwitchLanguage
-  LanguageWarning
-  ReloadPage
   Language
   WifiUnavailable
   TrialExpired

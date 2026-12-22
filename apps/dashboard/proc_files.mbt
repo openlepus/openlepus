@@ -50,15 +50,14 @@ let kernel_reply : FuncRef[(String) -> Unit] = body => {
   let reading = @model.KernelSummary::decode(body) catch { _ => Unavailable }
   let status : @ui.Message = match reading {
     Snapshot(counts) => {
-      proc_contents.val = kernel_lines(counts)
+      localized(ProcOutput, () => kernel_lines(counts))
       KernelWindow
     }
     Empty => ProcEmpty
     Denied => ProcDenied
     Unavailable => ProcUnavailable
   }
-  text(ProcStatus, tr(KernelTitle) + " · " + tr(status))
-  show_proc_contents()
+  localized(ProcStatus, () => tr(KernelTitle) + " · " + tr(status))
 }
 
 ///|
@@ -69,7 +68,7 @@ let proc_reply : FuncRef[(String) -> Unit] = body => {
   disabled(ProcRead, false)
   disabled(ProcSource, false)
   guard source is Some(source) else {
-    text(ProcStatus, tr(ProcUnavailable))
+    set_label(ProcStatus, ProcUnavailable)
     return
   }
   let reading = @model.ProcReading::decode(body) catch { _ => Unavailable }
@@ -89,7 +88,7 @@ let proc_reply : FuncRef[(String) -> Unit] = body => {
     Missing => ProcMissing
     Oversized => ProcOversized
   }
-  text(ProcStatus, source.path() + " · " + tr(status))
+  localized(ProcStatus, () => source.path() + " · " + tr(status))
   show_proc_contents()
 }
 
@@ -119,7 +118,7 @@ fn bind_proc_files() -> Unit {
     }
     proc_contents.val = ""
     text(ProcOutput, "")
-    text(ProcStatus, tr(Loading))
+    set_label(ProcStatus, Loading)
     diagnostic_read(target, if kernel { kernel_reply } else { proc_reply })
   })
 }

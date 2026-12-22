@@ -197,7 +197,7 @@ fn event_state(kind : @model.EventKind) -> String {
 }
 
 ///|
-fn render_history(reveal : Bool) -> Unit {
+fn render_history(reveal : Bool, translate~ : Bool = false) -> Unit {
   let list = @ui.Element::ActivityRows.id()
   let filter = activity.filter
   let rows = timeline(activity.current).filter(row => filter.includes(row))
@@ -220,6 +220,9 @@ fn render_history(reveal : Bool) -> Unit {
   }
   text(ActivityStatus, notes.join(" · "))
   if scrolled(list, reveal || activity.shown is None) {
+    if translate {
+      draw_history(timeline(activity.shown).filter(row => filter.includes(row)))
+    }
     let previous = windows(activity.shown)
     let mut changed = 0
     for w in windows(activity.current) {
@@ -242,6 +245,12 @@ fn render_history(reveal : Bool) -> Unit {
   }
   text(ActivityMore, "")
   activity.shown = activity.current
+  draw_history(rows)
+}
+
+///|
+fn draw_history(rows : Array[@model.JournalEntry]) -> Unit {
+  let list = @ui.Element::ActivityRows.id()
   for i in 0..<rows.length() {
     let row = rows[rows.length() - 1 - i]
     let time = if row.first == row.last {

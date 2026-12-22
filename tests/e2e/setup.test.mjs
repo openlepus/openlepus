@@ -82,8 +82,10 @@ for (const locale of ["en-US", "zh-CN"]) {
     assert(before.deadline > 0 && before.trial_id);
     assert(await interrupted.locator("#show-restart").isDisabled());
     assert.deepEqual(await tryRestart(interrupted, before.boot_session), [409,"check_trial"]);
+    const documentStart = await interrupted.evaluate(() => performance.timeOrigin);
     await interrupted.locator("#language").click();
-    await interrupted.locator("#language-apply").click();
+    assert.equal(await interrupted.evaluate(() => performance.timeOrigin), documentStart);
+    assert.equal(await interrupted.locator("#confirm").textContent(), en ? "确认保存" : "Confirm and save");
     await interrupted.locator(en ? "html[lang=zh-CN]" : "html[lang=en]").waitFor();
     const after = await networkOnReload(interrupted);
     assert.equal(after.trial_id, before.trial_id);

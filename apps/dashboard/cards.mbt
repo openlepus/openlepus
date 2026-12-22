@@ -114,7 +114,7 @@ fn mount(card : @ui.Card) -> Unit {
 fn display_device(hostname : String, uptime : UInt64) -> Unit {
   text(Hostname, hostname)
   disabled(Copy, false)
-  text(Uptime, duration(uptime))
+  localized(Uptime, () => duration(uptime))
   attr(Uptime, "data-seconds", uptime.to_string())
 }
 
@@ -149,13 +149,21 @@ fn bind_clients() -> Unit {
   on_click(LeaseToggle, () => {
     all_leases.val = !all_leases.val
     attr(LeaseToggle, "aria-expanded", all_leases.val.to_string())
-    text(LeaseToggle, if all_leases.val { tr(Collapse) } else { tr(ShowAll) })
+    localized(LeaseToggle, () => {
+      if all_leases.val {
+        tr(Collapse)
+      } else {
+        tr(ShowAll)
+      }
+    })
   })
   ignore(
     readings.timed(
       (net, uptime) => {
         if net.controller == Some(Current) {
-          locale.val.service_notices(
+          locale
+          .get()
+          .service_notices(
             net.health,
             sampled_at=net.evidence.map(e => e.sampled_at).unwrap_or(uptime),
             uptime~,
@@ -176,9 +184,9 @@ let all_leases : Ref[Bool] = Ref(false)
 ///|
 fn display_port(name : @ui.Port, port : @model.PortStatus) -> Unit {
   text(Ip(name), port.address)
-  text(
+  set_label(
     Flow(name),
-    tr(Traffic(rx=memory(count(port.rx)), tx=memory(count(port.tx)))),
+    Traffic(rx=memory(count(port.rx)), tx=memory(count(port.tx))),
   )
 }
 
@@ -187,17 +195,26 @@ fn display_leases(view : LeaseView) -> Unit {
   let leases = view.leases
   let missing = view.epoch is None && leases.is_empty()
   text(LeaseCount, if missing { "—" } else { leases.length().to_string() })
-  text(
-    LeaseEmpty,
+  localized(LeaseEmpty, () => {
     if missing {
       tr(LeasesUnavailable)
     } else if leases.is_empty() {
       tr(NoLeases)
     } else {
       ""
-    },
-  )
+    }
+  })
   display_age(LeaseWhen, view.age)
+  last_leases.val = Some(view)
+  draw_leases(view)
+}
+
+///|
+let last_leases : Ref[LeaseView?] = Ref(None)
+
+///|
+fn draw_leases(view : LeaseView) -> Unit {
+  let leases = view.leases
   let list = @ui.Element::Leases.id()
   trim_rows(list, leases.length())
   for i, lease in leases {

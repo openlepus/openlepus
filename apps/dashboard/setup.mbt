@@ -52,7 +52,13 @@ fn show_setup(lan : String, setup_lan : String?, pending : Bool) -> Unit {
   if has(Setup) {
     attr(Setup, "data-state", state)
     text(SetupAddress, @model.management_url(lan).unwrap_or("—"))
-    text(SetupEdit, if pending { tr(Review(Wired)) } else { tr(SetupEdit) })
+    localized(SetupEdit, () => {
+      if pending {
+        tr(Review(Wired))
+      } else {
+        tr(SetupEdit)
+      }
+    })
   }
   attr(SetupGuide, "data-state", state)
   if pending || !switching.val {
@@ -78,15 +84,14 @@ fn show_reconnect(lan : String, setup_lan : String?, pending~ : Bool) -> Unit {
       attr(id, "href", url)
     }
   }
-  text(
-    SetupRoute,
+  localized(SetupRoute, () => {
     if pending {
       ""
     } else if forwarded {
       tr(SetupRelay)
     } else {
       tr(SetupReconnect)
-    },
-  )
+    }
+  })
   attr(SetupReconnect, "data-state", "active")
 }

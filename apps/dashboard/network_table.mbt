@@ -1,10 +1,8 @@
 ///|
-fn write_table(
-  id : String,
-  label : String,
-  columns : String,
-  rows : String,
-) -> Unit = "browser" "writeTable"
+fn write_table(id : String, rows : String) -> Unit = "browser" "writeTable"
+
+///|
+fn label_table(id : String, label : String, columns : String) -> Unit = "browser" "labelTable"
 
 ///|
 fn family_label(family : Int32) -> String {
@@ -66,35 +64,41 @@ const TABLE_PAGE = 32
 fn show_network_table(start : Int32) -> Unit {
   guard table_sample.val is Some(sample) else { return }
   let total = sample.rows.length()
-  let label = tr(TableButton(sample.table))
+  let table = sample.table
   guard total > 0 else {
-    text(TableStatus, label + " · " + tr(TableEmpty))
+    localized(TableStatus, () => {
+      tr(TableButton(table)) + " · " + tr(TableEmpty)
+    })
     return
   }
   guard start >= 0 && start < total else { return }
   table_offset.val = start
   let end = (start + TABLE_PAGE).min(total)
   let cells = sample.rows[start:end].to_owned().map(network_cells)
-  write_table(
-    @ui.Element::TableRows.id(),
-    label,
-    tr(TableColumns(sample.table)),
-    @json.to_json(cells).stringify(),
-  )
-  text(
-    TableStatus,
-    label +
-    " · " +
-    tr(TableSnapshot) +
-    " · " +
-    (start + 1).to_string() +
+  write_table(@ui.Element::TableRows.id(), @json.to_json(cells).stringify())
+  translate_table()
+  let range = (start + 1).to_string() +
     "–" +
     end.to_string() +
     " / " +
-    total.to_string(),
-  )
+    total.to_string()
+  localized(TableStatus, () => {
+    tr(TableButton(table)) + " · " + tr(TableSnapshot) + " · " + range
+  })
   disabled(TablePrevious, start == 0)
   disabled(TableNext, end == total)
+}
+
+///|
+fn translate_table() -> Unit {
+  guard table_sample.val is Some(sample) && !sample.rows.is_empty() else {
+    return
+  }
+  label_table(
+    @ui.Element::TableRows.id(),
+    tr(TableButton(sample.table)),
+    tr(TableColumns(sample.table)),
+  )
 }
 
 ///|
@@ -106,7 +110,9 @@ fn read_network_table(table : @model.NetworkTable) -> Unit {
   for kind in @model.NetworkTable::all() {
     disabled(TableButton(kind), true)
   }
-  text(TableStatus, tr(TableButton(table)) + " · " + tr(TableLoading))
+  localized(TableStatus, () => {
+    tr(TableButton(table)) + " · " + tr(TableLoading)
+  })
   match table {
     Links => diagnostic_read(table.path(), body => table_reply(Links, body))
     Addresses =>
@@ -124,7 +130,9 @@ fn table_reply(table : @model.NetworkTable, body : String) -> Unit {
   }
   table_sample.val = Some(@model.NetworkTableSnapshot::decode(table, body)) catch {
     _ => {
-      text(TableStatus, tr(TableButton(table)) + " · " + tr(TableUnavailable))
+      localized(TableStatus, () => {
+        tr(TableButton(table)) + " · " + tr(TableUnavailable)
+      })
       None
     }
   }

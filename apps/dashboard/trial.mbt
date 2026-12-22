@@ -48,16 +48,15 @@ fn display_trial(form : @ui.TrialEditor, view : @ui.TrialView) -> Unit {
   match view {
     Pending(..) | Unverified(..) => {
       set_editor(form.editor, true)
-      text(
-        form.result,
+      localized(form.result, () => {
         if view.allows(Confirm) {
           tr(Deadline)
         } else {
           tr(TrialUnverified)
-        },
-      )
+        }
+      })
     }
-    Queued(Confirm) => text(form.result, tr(Saving))
+    Queued(Confirm) => set_label(form.result, Saving)
     Queued(Apply) | Waiting | Editable => ()
   }
   disabled(Toggle(form.editor), view is (Pending(..) | Unverified(..)))
@@ -68,7 +67,7 @@ fn display_trial(form : @ui.TrialEditor, view : @ui.TrialView) -> Unit {
 ///|
 fn show_review(editor : @ui.Editor, seconds : UInt64?) -> Unit {
   if seconds is Some(remaining) {
-    text(Remaining(editor), tr(DeadlineShort(seconds=remaining.to_string())))
+    set_label(Remaining(editor), DeadlineShort(seconds=remaining.to_string()))
     attr(Review(editor), "data-state", "pending")
   } else {
     attr(Review(editor), "data-state", "idle")

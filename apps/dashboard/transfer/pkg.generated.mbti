@@ -1,8 +1,12 @@
 // Generated file, DON'T EDIT IT
 package "openlepus/dashboard/transfer"
 
+import {
+  "openlepus/model/ui",
+}
+
 // Values
-pub fn bind(String, on_busy? : (Bool) -> Unit, on_receipt? : (String) -> Unit) -> Unit
+pub fn bind(String, on_display? : (@ui.FirmwareElement, (@ui.Locale) -> String) -> Unit, on_busy? : (Bool) -> Unit, on_receipt? : (String) -> Unit) -> Unit
 
 // Errors
 

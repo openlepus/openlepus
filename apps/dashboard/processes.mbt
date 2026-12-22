@@ -7,10 +7,10 @@ let process_reply : FuncRef[(String) -> Unit] = body => {
   let snapshot = Some(@model.ProcessSnapshot::decode(body)) catch { _ => None }
   guard snapshot is Some(snapshot) else {
     text(ProcessRows, "")
-    text(ProcessStatus, tr(ProcessUnavailable))
+    set_label(ProcessStatus, ProcessUnavailable)
     return
   }
-  text(ProcessStatus, tr(ProcessSnapshot))
+  set_label(ProcessStatus, ProcessSnapshot)
   let lines = snapshot.processes.map(item => {
     let p = item.process
     [
@@ -22,14 +22,13 @@ let process_reply : FuncRef[(String) -> Unit] = body => {
       item.role.unwrap_or("—"),
     ].join("\t")
   })
-  text(
-    ProcessRows,
+  localized(ProcessRows, () => {
     if lines.is_empty() {
       tr(ProcessEmpty)
     } else {
       tr(ProcessColumns) + "\n" + lines.join("\n")
-    },
-  )
+    }
+  })
 }
 
 ///|
@@ -37,7 +36,7 @@ fn bind_processes() -> Unit {
   on_click(ProcessRefresh, () => {
     disabled(ProcessRefresh, true)
     text(ProcessRows, "")
-    text(ProcessStatus, tr(ProcessLoading))
+    set_label(ProcessStatus, ProcessLoading)
     diagnostic_read(@model.PROCESSES_PATH, process_reply)
   })
 }

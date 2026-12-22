@@ -68,7 +68,7 @@ fn service_operation() -> String = "browser" "serviceOperation"
 ///|
 fn open_service_review(review : ServiceReview, label : @ui.Message) -> Unit {
   service_review.val = Some(review)
-  text(ServiceRestartLabel, tr(label))
+  set_label(ServiceRestartLabel, label)
   attr(ServiceRestartReview, "data-state", "open")
   disabled(ServiceRestartConfirm, false)
   focus(@ui.Element::ServiceRestartCancel.id())
@@ -113,7 +113,7 @@ fn service_availability(sample : @model.Values?) -> Unit {
     close_service_review()
     disabled(ServiceRestartDns, true)
     disabled(ServiceRestartDhcp, true)
-    text(ServiceRestartFeedback, tr(ServiceRestartUnavailable))
+    set_label(ServiceRestartFeedback, ServiceRestartUnavailable)
   }
   disabled(
     ServiceRestartRefresh,
@@ -141,7 +141,7 @@ fn bind_service_restart() -> Unit {
     disabled(ServiceRestartRefresh, true)
     disabled(ServiceRestartDns, true)
     disabled(ServiceRestartDhcp, true)
-    text(ServiceRestartFeedback, tr(ServiceRestartLoading))
+    set_label(ServiceRestartFeedback, ServiceRestartLoading)
     service_snapshot_request(
       service_ticket.val,
       @model.AdminAction::ManagerRestart.path(),
@@ -182,19 +182,19 @@ fn bind_service_restart() -> Unit {
         disabled(ServiceRestartDhcp, !dhcp)
         disabled(ServiceRestartManager, manager_review.val is None)
         disabled(ServiceRestartNetwork, network_review.val is None)
-        text(
-          ServiceRestartFeedback,
-          if !dns &&
-            !dhcp &&
-            !https &&
-            !ntp &&
-            manager_review.val is None &&
-            network_review.val is None {
+        let unavailable = !dns &&
+          !dhcp &&
+          !https &&
+          !ntp &&
+          manager_review.val is None &&
+          network_review.val is None
+        localized(ServiceRestartFeedback, () => {
+          if unavailable {
             tr(ServiceRestartUnavailable)
           } else {
             ""
-          },
-        )
+          }
+        })
       },
     )
   })
@@ -254,7 +254,7 @@ fn bind_service_restart() -> Unit {
     disabled(ServiceRestartDns, true)
     disabled(ServiceRestartDhcp, true)
     disabled(ServiceRestartRefresh, true)
-    text(ServiceRestartFeedback, tr(ServiceRestartSubmitting))
+    set_label(ServiceRestartFeedback, ServiceRestartSubmitting)
     service_ticket.val += 1
     service_submitting.val = true
     service_submit(
@@ -264,14 +264,13 @@ fn bind_service_restart() -> Unit {
       (ok, message) => {
         service_submitting.val = false
         disabled(ServiceRestartRefresh, !service_ready.val)
-        text(
-          ServiceRestartFeedback,
+        localized(ServiceRestartFeedback, () => {
           if message.is_empty() {
             tr(ServiceRestartUnknown)
           } else {
             message
-          },
-        )
+          }
+        })
         let _ = ok
       },
       service_ticket.val,

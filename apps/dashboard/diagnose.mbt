@@ -213,7 +213,7 @@ fn bind_diagnostics() -> Unit {
         let advice : Array[@ui.Message] = []
         for i, row in rows {
           let check = checks[i]
-          text(DiagnosticResult(check), tr(row.result))
+          set_label(DiagnosticResult(check), row.result)
           display_age(DiagnosticAge(check), row.age)
           attr(
             DiagnosticResult(check),
@@ -228,7 +228,7 @@ fn bind_diagnostics() -> Unit {
             advice.push(message)
           }
         }
-        text(DiagnosticAdvice, advice.map(tr).join(" "))
+        localized(DiagnosticAdvice, () => advice.map(tr).join(" "))
       },
     ),
   )

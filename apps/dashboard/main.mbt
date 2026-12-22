@@ -41,9 +41,9 @@ let has_reading : Ref[Bool] = { val: false, }
 let readings : Readings = Readings()
 
 ///|
-fn status(state : String, message : String) -> Unit {
+fn status(state : String, message : () -> String) -> Unit {
   attr(Status, "data-state", state)
-  text(Feedback, message)
+  localized(Feedback, message)
 }
 
 ///|
@@ -101,14 +101,18 @@ fn publish(sample : @model.Values?, interrupted~ : Bool) -> Unit {
     service_availability(sample)
   }
   if sample is Some(values) {
-    text(Updated, tr(Updated(time=local_time(clock_ms()))))
+    let updated = clock_ms()
+    localized(Updated, () => tr(Updated(time=local_time(updated))))
     has_reading.val = true
     // A standalone editor should explain why changes are temporarily
     // disabled even if this composition has no system card.
-    let note = if values.maintenance is Some(stage) && !has(Maintenance) {
-      locale.val.maintenance_text(stage)
-    } else {
-      ""
+    let stage = values.maintenance
+    let note = () => {
+      if stage is Some(stage) && !has(Maintenance) {
+        locale.get().maintenance_text(stage)
+      } else {
+        ""
+      }
     }
     status("fresh", note)
   } else {
@@ -119,13 +123,13 @@ fn publish(sample : @model.Values?, interrupted~ : Bool) -> Unit {
     }
     if has_reading.val {
       if has(Link(Wan)) {
-        text(Link(Wan), tr(LastKnown))
+        set_label(Link(Wan), LastKnown)
         attr(Link(Wan), "data-state", "unknown")
       }
       if has(WifiState) {
-        text(WifiState, tr(LastKnown))
+        set_label(WifiState, LastKnown)
         attr(WifiState, "data-state", "unknown")
-        text(WifiClients, tr(StationsUnknown))
+        set_label(WifiClients, StationsUnknown)
       }
       if has(DhcpStatus) {
         unknown_dhcp()
@@ -133,15 +137,15 @@ fn publish(sample : @model.Values?, interrupted~ : Bool) -> Unit {
       for id in [@ui.Element::GatewayWhen, WifiWhen, LeaseWhen] {
         if has(id) {
           attr(id, "data-state", "unknown")
-          text(id, tr(LastKnown))
+          set_label(id, LastKnown)
         }
       }
       if has(TrafficWhen) && traffic.held is None {
-        text(TrafficWhen, tr(LastKnown))
+        set_label(TrafficWhen, LastKnown)
       }
-      status("stale", tr(Stale))
+      status("stale", () => tr(Stale))
     } else {
-      status("unavailable", tr(Retry))
+      status("unavailable", () => tr(Retry))
     }
   }
 }
@@ -150,16 +154,17 @@ fn publish(sample : @model.Values?, interrupted~ : Bool) -> Unit {
 fn language() -> String = "browser" "language"
 
 ///|
-let locale : Ref[@ui.Locale] = { val: ZhCN, }
+let locale : @signals.Signal[@ui.Locale] = @signals.signal(ZhCN)
 
 ///|
 fn tr(key : @ui.Message) -> String {
-  locale.val.text(key)
+  locale.get().text(key)
 }
 
 ///|
 fn main {
-  locale.val = @ui.negotiate(language())
+  bind_language(() => change_language())
+  locale.set(@ui.negotiate(language()))
   // Bind once for the lifetime of the page, independently of reconnections.
   let cards = @ui.card_library().filter(card => has(card.anchor()))
   for card in cards {
@@ -169,12 +174,12 @@ fn main {
     ignore(
       readings.network(net => net.controller, state => {
         let (kind, message) = match state {
-          Some(Current) => ("current", "")
-          Some(Stale) => ("stale", tr(ControllerStale))
-          None => ("unknown", tr(ControllerUnknown))
+          Some(Current) => ("current", () => "")
+          Some(Stale) => ("stale", () => tr(ControllerStale))
+          None => ("unknown", () => tr(ControllerUnknown))
         }
         attr(Controller, "data-state", kind)
-        text(Controller, message)
+        localized(Controller, message)
       }),
     )
   }
@@ -203,11 +208,13 @@ fn main {
               "ready"
             },
           )
-          let messages = [
-            tr(Storage(Wired, storage.wired)),
-            tr(Storage(Wireless, storage.wireless)),
-          ]
-          text(Storage, messages.filter(s => !s.is_empty()).join(" "))
+          localized(Storage, () => {
+            let messages = [
+              tr(Storage(Wired, storage.wired)),
+              tr(Storage(Wireless, storage.wireless)),
+            ]
+            messages.filter(s => !s.is_empty()).join(" ")
+          })
         },
       ),
     )
@@ -236,6 +243,6 @@ fn main {
     apply(Changed(None))
     client().subscribe(topics)
   })
-  status("loading", tr(Reading))
+  status("loading", () => tr(Reading))
   client().subscribe(topics)
 }

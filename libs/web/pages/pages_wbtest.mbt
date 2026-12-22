@@ -180,6 +180,7 @@ test "both languages bind unique elements and expose only the profile's capabili
       assert_false(files.contains(filename))
       files[filename] = true
       let page = profile.html(lang~)
+      assert_true(page.contains("data-l-0="))
       assert_true(page.contains("lang=\"\{lang.tag()}\""))
       let ids : Map[String, Bool] = Map([])
       for part in page.split(" id=\"").drop(1) {
@@ -266,6 +267,7 @@ test "Rescue subscribes in both profiles and only offers operations for known me
     for media in @rescue.Media::all() {
       for writable in [false, true] {
         let html = rescue_page(lang, media, writable~)
+        assert_false(html.contains("data-l-"))
         assert_true(html.contains("data-state=\"uefi\""))
         assert_true(html.contains("data-state=\"snp\""))
         let standalone = rescue_page(
@@ -304,4 +306,15 @@ test "Rescue subscribes in both profiles and only offers operations for known me
       }
     }
   }
+}
+
+///|
+test "alternate text stays inside its display attribute" {
+  let out = StringBuilder()
+  let page = el(Span, [Text("Hello")])
+  page.write(out, alternate=Some(el(Span, [Text("\"<&>")])))
+  assert_eq(
+    out.to_string(),
+    "<span data-l-0=\"&quot;&lt;&amp;&gt;\">Hello</span>",
+  )
 }

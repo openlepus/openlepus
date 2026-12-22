@@ -11,13 +11,12 @@ fn bind_update() -> Unit {
   if tf {
     ignore(
       readings.network(net => net.tf_build, build => {
-        text(
-          Release,
+        localized(Release, () => {
           match build {
             Some(label) => tr(TfBuild(label~))
             None => tr(BuildUnavailable)
-          },
-        )
+          }
+        })
       }),
     )
     ignore(
@@ -54,7 +53,7 @@ fn bind_update() -> Unit {
   })
   on_click(DoReset, () => {
     if value(ResetText) != @model.RESET_CONFIRMATION {
-      text(Firmware(UpdateResult), tr(ResetToken))
+      set_label(Firmware(UpdateResult), ResetToken)
       return
     }
     if !has(Firmware(Install)) {
@@ -64,20 +63,19 @@ fn bind_update() -> Unit {
       }
       reset_session.val = None
       readings.restarting.set(true)
-      restart_result("submitting", tr(RestartSubmitting))
+      restart_result("submitting", RestartSubmitting)
       schedule("restart", 0, 180000, _ => restart_timeout())
       submit(System(Reset), @model.tf_reset_body(session), restart_reply)
     } else {
       submit(System(Reset), @model.reset_body(), (ok, msg) => {
         if !ok {
-          text(
-            Firmware(UpdateResult),
+          localized(Firmware(UpdateResult), () => {
             if msg == "" {
               tr(LostUpdate)
             } else {
               msg
-            },
-          )
+            }
+          })
         }
       })
     }
@@ -90,6 +88,9 @@ fn bind_update() -> Unit {
   let upload = Ref(0)
   @transfer.bind(
     @model.AdminAction::System(Install).path(),
+    on_display=(id, format) => {
+      localized(Firmware(id), () => format(locale.get()))
+    },
     on_busy=busy => {
       if busy {
         upload.val = begin_operation(System)
@@ -101,14 +102,13 @@ fn bind_update() -> Unit {
   on_click(Accept, () => {
     submit(System(Confirm), "{}", (ok, msg) => {
       if !ok {
-        text(
-          Firmware(UpdateResult),
+        localized(Firmware(UpdateResult), () => {
           if msg == "" {
             tr(LostUpdate)
           } else {
             msg
-          },
-        )
+          }
+        })
       }
     })
   })
@@ -130,8 +130,7 @@ fn display_update(
     text(Firmware(UpdateResult), "")
   }
   last_boot.val = Some(boot)
-  text(
-    Release,
+  localized(Release, () => {
     version +
     " · " +
     slot.name() +
@@ -141,19 +140,19 @@ fn display_update(
       tr(Trial)
     } else {
       tr(Confirmed)
-    }),
-  )
+    })
+  })
   let remaining = @model.SYSTEM_TRIAL_SECONDS.to_uint64() -
     uptime.min(@model.SYSTEM_TRIAL_SECONDS.to_uint64())
   disabled(Toggle(System), pending)
   show_review(System, if pending { Some(remaining) } else { None })
   if pending {
     set_editor(System, true)
-    text(UpdateHint, tr(UpdateDeadline(seconds=remaining.to_string())))
+    set_label(UpdateHint, UpdateDeadline(seconds=remaining.to_string()))
   } else if slot == Recovery {
-    text(UpdateHint, tr(RecoveryHint))
+    set_label(UpdateHint, RecoveryHint)
   } else {
-    text(UpdateHint, tr(UpdateInfo))
+    set_label(UpdateHint, UpdateInfo)
   }
 }
 
@@ -165,7 +164,7 @@ fn display_maintenance(
   stage : @model.Maintenance,
   fallback~ : Bool = false,
 ) -> Unit {
-  text(Maintenance, locale.val.maintenance_text(stage))
+  localized(Maintenance, () => locale.get().maintenance_text(stage))
   write_progress(
     @ui.FirmwareElement::WriteProgress.id(),
     if stage is Writing(percent~) {

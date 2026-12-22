@@ -269,7 +269,33 @@ fn Attr::write(self : Attr, out : StringBuilder) -> Unit {
 }
 
 ///|
-fn Html::write(self : Html, out : StringBuilder) -> Unit {
+// Only presentation attributes can be localized. URLs, input values and
+// capability selection are never supplied by a language switch.
+fn Attr::localized(self : Attr) -> (String, String)? {
+  match self {
+    AriaLabel(v) => Some(("aria-label", v))
+    AriaValuetext(v) => Some(("aria-valuetext", v))
+    Title(v) => Some(("title", v))
+    Content(v) => Some(("content", v))
+    _ => None
+  }
+}
+
+///|
+fn alternate_text(out : StringBuilder, key : String, value : String) -> Unit {
+  out.write_string(" data-l-" + key + "=\"")
+  escape_html(out, value)
+  out.write_char('"')
+}
+
+///|
+/// Emit the other locale beside the node that owns it. Firmware pages
+/// omit the alternate tree and keep their existing byte budget.
+fn Html::write(
+  self : Html,
+  out : StringBuilder,
+  alternate~ : Html? = None,
+) -> Unit {
   let (name, attrs) = match self {
     Text(s) => return escape_html(out, s)
     Element(tag, attrs, _) => (tag.name(), attrs)
@@ -277,13 +303,57 @@ fn Html::write(self : Html, out : StringBuilder) -> Unit {
   }
   out.write_char('<')
   out.write_string(name)
+  // A layout mismatch is a page generation error. Never bind a
+  // translation to an unrelated node by position.
+  match (self, alternate) {
+    (_, None) => ()
+    (Element(a, x, children), Some(Element(b, y, siblings))) if a.name() ==
+      b.name() &&
+      x.length() == y.length() &&
+      children.length() == siblings.length() => ()
+    (Void(a, x), Some(Void(b, y))) if a.name() == b.name() &&
+      x.length() == y.length() => ()
+    _ => abort("dashboard locales have different layouts")
+  }
+  let other_children = match alternate {
+    Some(Element(_, other, _)) | Some(Void(_, other)) => {
+      for i, attr in attrs {
+        if attr.localized() is Some((key, value)) &&
+          other[i].localized() is Some((name, translation)) &&
+          key == name &&
+          translation != value {
+          alternate_text(out, key, translation)
+        }
+      }
+      match alternate {
+        Some(Element(_, _, items)) => items
+        _ => []
+      }
+    }
+    _ => []
+  }
+  if self is Element(_, _, children) && alternate is Some(_) {
+    for i, child in children {
+      if (child is Text(_)) != (other_children[i] is Text(_)) {
+        abort("dashboard locales have different text nodes")
+      }
+      if child is Text(value) &&
+        other_children[i] is Text(translation) &&
+        value != translation {
+        alternate_text(out, i.to_string(), translation)
+      }
+    }
+  }
   for attr in attrs {
     attr.write(out)
   }
   out.write_char('>')
   if self is Element(_, _, children) {
-    for child in children {
-      child.write(out)
+    for i, child in children {
+      child.write(
+        out,
+        alternate=if alternate is None { None } else { Some(other_children[i]) },
+      )
     }
     out.write_string("</")
     out.write_string(name)

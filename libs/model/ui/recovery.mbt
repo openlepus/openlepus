@@ -156,3 +156,14 @@ pub fn Locale::stage_text(self : Locale, stage : @rescue.Stage?) -> String {
     zh
   }
 }
+
+///|
+/// Keep the shared file picker independent of the dashboard catalogue.
+/// Rescue must serve the complete Wasm client within one response budget.
+pub fn Locale::choose_file(self : Locale) -> String {
+  if self == En {
+    "Choose update"
+  } else {
+    "选择更新包"
+  }
+}

@@ -12,15 +12,15 @@ fn close_restart() -> Unit {
 }
 
 ///|
-fn restart_result(state : String, message : String) -> Unit {
+fn restart_result(state : String, message : @ui.Message) -> Unit {
   attr(RestartResult, "data-state", state)
-  text(RestartResult, message)
+  set_label(RestartResult, message)
 }
 
 ///|
 fn restart_timeout() -> Unit {
   readings.restarting.set(false)
-  restart_result("unknown", tr(RestartUnknown))
+  restart_result("unknown", RestartUnknown)
 }
 
 ///|
@@ -30,13 +30,14 @@ fn restart_timeout() -> Unit {
 let restart_reply : FuncRef[(Bool, String) -> Unit] = (ok, message) => {
   guard readings.restarting.get() else { return }
   if ok {
-    restart_result("waiting", tr(RestartWaiting))
+    restart_result("waiting", RestartWaiting)
   } else if message.is_empty() {
-    restart_result("waiting", tr(RestartUnconfirmed))
+    restart_result("waiting", RestartUnconfirmed)
   } else {
     schedule("restart", 0, 0, _ => ())
     readings.restarting.set(false)
-    restart_result("rejected", message)
+    attr(RestartResult, "data-state", "rejected")
+    text(RestartResult, message)
   }
 }
 
@@ -53,7 +54,8 @@ fn bind_restart() -> Unit {
     reviewed_boot.val = Some(session)
     set_value(ResetText, "")
     attr(ResetForm, "data-state", "closed")
-    restart_result("idle", "")
+    attr(RestartResult, "data-state", "idle")
+    text(RestartResult, "")
     attr(RestartForm, "data-state", "open")
     disabled(DoRestart, false)
     focus(@ui.Element::CancelRestart.id())
@@ -69,7 +71,7 @@ fn bind_restart() -> Unit {
     }
     close_restart()
     readings.restarting.set(true)
-    restart_result("submitting", tr(RestartSubmitting))
+    restart_result("submitting", RestartSubmitting)
     schedule("restart", 0, 180000, _ => restart_timeout())
     let request : @model.RestartRequest = { restart, }
     submit(System(Restart), request.encode(), restart_reply)
@@ -91,9 +93,9 @@ fn bind_restart() -> Unit {
           if readings.restarting.get() {
             schedule("restart", 0, 0, _ => ())
             readings.restarting.set(false)
-            restart_result("observed", tr(RestartObserved))
+            restart_result("observed", RestartObserved)
           } else {
-            restart_result("new-boot", tr(NewBoot))
+            restart_result("new-boot", NewBoot)
           }
         }
         observed_boot.val = Some(current)

@@ -136,7 +136,7 @@ fn bind_settings() -> Unit {
       if !active {
         clear_switching()
       } else if !switching.val {
-        text(@ui.wired_trial.result, tr(WiredApplying))
+        set_label(@ui.wired_trial.result, WiredApplying)
       }
     },
     toggle=() => toggle_editor(Wired),
@@ -168,14 +168,20 @@ fn bind_settings() -> Unit {
       }
       if wired_problem(s, network) is Some(error) {
         attr(SetupReconnect, "data-state", "idle")
-        text(@ui.wired_trial.result, tr(error))
+        set_label(@ui.wired_trial.result, error)
         return
       }
       switching.val = true
       show_reconnect(s.lan, network.setup_lan, pending=false)
       submit(@ui.wired_trial.action(Apply), s.encode(), (ok, msg) => {
         if switching.val {
-          text(@ui.wired_trial.result, if msg == "" { tr(Lost) } else { msg })
+          localized(@ui.wired_trial.result, () => {
+            if msg == "" {
+              tr(Lost)
+            } else {
+              msg
+            }
+          })
           switching.val = ok
           if !ok && msg != "" {
             attr(SetupReconnect, "data-state", "idle")
@@ -187,7 +193,13 @@ fn bind_settings() -> Unit {
       guard trial.val is Pending(Some(confirmation), _, ..) else { return }
       submit(@ui.wired_trial.action(Confirm), confirmation.encode(), (ok, msg) => {
         if !ok {
-          text(@ui.wired_trial.result, if msg == "" { tr(Lost) } else { msg })
+          localized(@ui.wired_trial.result, () => {
+            if msg == "" {
+              tr(Lost)
+            } else {
+              msg
+            }
+          })
         }
       })
     },
@@ -226,7 +238,7 @@ fn update_settings(
           before == s => Restored
         _ => TrialEnded
       }
-      text(@ui.wired_trial.result, tr(outcome))
+      set_label(@ui.wired_trial.result, outcome)
     }
     trial.val = Confirmed(s)
   }
@@ -240,7 +252,7 @@ fn update_settings(
   // A reservation-only update should leave any other draft intact.
   if current.val.map(previous => { ..previous, reservations: s.reservations, }) !=
     Some(s) {
-    text(Pool, tr(Pool(first=s.first, last=s.last)))
+    set_label(Pool, Pool(first=s.first, last=s.last))
     for field in @ui.address_fields() {
       set_value(Address(field), field.value(s))
     }
@@ -268,7 +280,13 @@ fn set_editor(editor : @ui.Editor, open : Bool) -> Unit {
     expanded.remove(editor)
   }
   attr(Toggle(editor), "aria-expanded", open.to_string())
-  text(ToggleLabel(editor), if open { tr(Collapse) } else { tr(Settings) })
+  localized(ToggleLabel(editor), () => {
+    if open {
+      tr(Collapse)
+    } else {
+      tr(Settings)
+    }
+  })
   // A pending reply still needs to settle its controls, even when collapsed.
   if !open && operations.get(editor) is Some({ awaiting: false, .. }) {
     operations.remove(editor)
