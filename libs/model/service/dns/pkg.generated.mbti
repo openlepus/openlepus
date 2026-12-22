@@ -46,6 +46,7 @@ pub fn Forwarder::generation(Self) -> UInt64
 pub fn Forwarder::local_question(Self, hit~ : Bool) -> Unit
 pub fn Forwarder::new(String?, Int32, Int32, Int64, alternate? : String) -> Self?
 pub fn Forwarder::receive(Self, Attempt, BytesView, Int64) -> Step
+pub fn Forwarder::remaining_ms(Self, Attempt, Int64) -> Int64?
 pub fn Forwarder::replace(Self, String?, alternate? : String) -> Unit
 pub fn Forwarder::stats(Self) -> Stats
 pub fn Forwarder::timeout(Self, Attempt, Int64) -> Step

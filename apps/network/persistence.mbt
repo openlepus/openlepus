@@ -105,7 +105,7 @@ async fn[T] Persistence::restore(
     if self.disk is Idle {
       self.store.check(Restore)
       apply(good)
-      self.trial = @service.Trial::settled(good)
+      self.trial = self.trial.complete(Restored)
       if recovered {
         self.disk = Inspect
       }
@@ -193,12 +193,15 @@ async fn[T] Persistence::advance(
           (self.record)(SaveFailed, self.confirmation)
           self.confirmation = None
         }
-        guard self.state == Ready else { return Keep }
+        guard self.state == Ready else {
+          self.trial = self.trial.complete(Incomplete)
+          return Keep
+        }
         value
       }
     }
   }
-  self.trial = @service.Trial::settled(committed)
+  self.trial = self.trial.complete(Saved)
   self.setup = false
   self.delay = 500L
   self.retry_at = 0L

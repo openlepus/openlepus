@@ -308,3 +308,21 @@ test "a full upstream pool rejects only misses and preserves the last result" {
   f.cancel(active)
   assert_true(f.begin(miss, false, 0, 13L) is Send(_))
 }
+
+///|
+test "wait budgets belong to a single attempt and cannot grow on clock rollback" {
+  let f = forwarder()
+  let q = forward_query()
+  let a = sending(f.begin(q, false, 42, 10L))
+  let b = sending(f.begin(q, false, 42, 11L))
+  assert_eq(f.remaining_ms(a, 10L), Some(0L))
+  assert_eq(f.remaining_ms(a, 509L), Some(1L))
+  assert_eq(f.remaining_ms(a, 510L), Some(0L))
+  assert_eq(f.remaining_ms(b, 510L), Some(1L))
+  f.cancel(a)
+  assert_eq(f.remaining_ms(a, 510L), None)
+  assert_eq(f.remaining_ms(b, 510L), Some(1L))
+  f.replace(Some("192.0.2.53"))
+  assert_eq(f.remaining_ms(b, 510L), None)
+  assert_true(f.timeout(b, 511L) is Ignore)
+}

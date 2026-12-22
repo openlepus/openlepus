@@ -61,3 +61,21 @@ test "a readable primary cannot displace a surviving backup" {
     assert_eq(@service.recovery_record(previous=true, primary~), Previous)
   }
 }
+
+///|
+test "failed save, expired confirmation and restore retry keep the original anchor" {
+  let initial = @service.Trial::settled(10)
+  let active = initial.begin(20, deadline=30, trial_id="a")
+  assert_eq(active.decide(29, confirmed=true), Persist(20))
+  let retry = active.complete(Incomplete)
+  assert_eq(retry.status(), (20, 30))
+  assert_eq(retry.id(), Some("a"))
+  assert_eq(retry.decide(30, confirmed=true), Restore(10))
+  let failed = retry.complete(Incomplete)
+  assert_eq(failed.decide(31, confirmed=false), Restore(10))
+  let done = failed.complete(Restored)
+  assert_eq(done.status(), (10, 0))
+  assert_eq(done.id(), None)
+  assert_eq(done.complete(Saved).status(), (10, 0))
+  assert_eq(active.complete(Saved).status(), (20, 0))
+}

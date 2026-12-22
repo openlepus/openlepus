@@ -32,10 +32,12 @@ fn now() -> Int32 {
 
 ///|
 fn expire() -> Unit {
-  if trial.val.decide(now(), confirmed=false) is Restore(last) &&
-    lan_set(last) == 0 {
-    trial.val = Confirmed(last)
-    checkpoint(4)
+  if trial.val.decide(now(), confirmed=false) is Restore(last) {
+    let applied = lan_set(last) == 0
+    trial.val = trial.val.complete(if applied { Restored } else { Incomplete })
+    if applied {
+      checkpoint(4)
+    }
   }
 }
 
@@ -141,10 +143,9 @@ async fn submit(
         is Persist(n) else {
         return message(lang, 409, TrialExpired)
       }
-      guard lan_read() == n && commit(n) == 0 else {
-        return message(lang, 500, SettingsFailed)
-      }
-      trial.val = Confirmed(n)
+      let saved = lan_read() == n && commit(n) == 0
+      trial.val = trial.val.complete(if saved { Saved } else { Incomplete })
+      guard saved else { return message(lang, 500, SettingsFailed) }
       message(lang, 202, UpdateConfirmed)
     }
   }

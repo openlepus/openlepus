@@ -176,3 +176,24 @@ pub fn recovery_record(
     Missing
   }
 }
+
+///|
+/// Report only the effect performed by the serialized trial owner. A
+/// rename awaiting directory sync is still incomplete. A successful live
+/// restoration may leave separate disk repair work in the adapter.
+pub(all) enum TrialEffect {
+  Saved
+  Restored
+  Incomplete
+}
+
+///|
+/// Use the values captured at admission. A failed effect preserves the
+/// trial identity, deadline and recovery value for the owner's next pass.
+pub fn[T] Trial::complete(self : Trial[T], effect : TrialEffect) -> Trial[T] {
+  match (self, effect) {
+    (Pending(candidate, _, _, _), Saved) => Confirmed(candidate)
+    (Pending(_, saved, _, _), Restored) => Confirmed(saved)
+    (Confirmed(_), _) | (_, Incomplete) => self
+  }
+}

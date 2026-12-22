@@ -286,3 +286,18 @@ pub fn Forwarder::receive(
     }
   }
 }
+
+///|
+/// Inspect without advancing the clock. Only membership of this exact
+/// object authorizes a wait, even after a resolver generation wraps.
+pub fn Forwarder::remaining_ms(
+  self : Forwarder,
+  attempt : Attempt,
+  now : Int64,
+) -> Int64? {
+  @rules.wait_ms(
+    self.generation(), attempt.generation,
+    self.active.any(other => physical_equal(other, attempt)),
+    self.now, now, attempt.deadline_ms,
+  )
+}
