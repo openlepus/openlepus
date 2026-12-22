@@ -2,7 +2,7 @@
 /// Select the allocation authority from the controller's complete launch
 /// contract. A bridge serving the LAN keeps the same authority and files
 /// regardless of which port received a request.
-priv struct Authority {
+pub(all) struct Authority {
   scope : @dhcp.Scope
   service : String
   leases : String
@@ -12,7 +12,7 @@ priv struct Authority {
 }
 
 ///|
-let lan : Authority = {
+pub let lan : Authority = {
   scope: Lan,
   service: "dhcp",
   leases: "leases",
@@ -22,6 +22,6 @@ let lan : Authority = {
 }
 
 ///|
-fn Authority::store(self : Authority) -> @dhcp.Store {
+pub fn Authority::store(self : Authority) -> @dhcp.Store {
   @dhcp.Store::new(self.scope, self.capacity, guard_second=true).unwrap()
 }

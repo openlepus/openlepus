@@ -1,5 +1,5 @@
 ///|
-priv enum Delivery {
+pub(all) enum Delivery {
   Sent
   Suppressed
   SendFailed
@@ -10,9 +10,9 @@ priv enum Delivery {
 /// after constructing the entire datagram and link address. Allow one
 /// re-encode if the advertised lifetime changed. Neither attempt repeats
 /// the transition, writes storage or retries a failed transmission.
-fn reply_once(
+pub fn reply_once(
   pending : @dhcp.PendingReply,
-  link : UInt32,
+  peer_for : (Bytes) -> Bytes?,
   clock : () -> UInt64 raise,
   cancelled : () -> Bool,
   send : (Bytes, Bytes) -> Bool,
@@ -21,7 +21,7 @@ fn reply_once(
   let mut now = clock()
   for attempt in 0..<2 {
     guard pending.encode(now) is Some(packet) &&
-      ethernet_peer(link, packet.mac) is Some(peer) else {
+      peer_for(packet.mac) is Some(peer) else {
       return Suppressed
     }
     now = clock()

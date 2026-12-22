@@ -19,6 +19,7 @@ const WRITE_MS = 1000
 ///|
 struct Server {
   listen : @socket.Addr
+  clock : () -> Int64 raise
   records : Array[@dns.Record]
   names : LeaseNames?
   local_only : Bool
@@ -64,7 +65,7 @@ fn Server::for_write(
 ) -> Bytes? {
   guard self.forwarder.generation() == generation else { return None }
   let leases = if pending is Leased(_, _, _, ..) {
-    self.names.map(names => names.snapshot())
+    self.names.map(names => names.snapshot(self.clock))
   } else {
     None
   }
@@ -79,7 +80,7 @@ async fn Server::answer(
 ) -> @dns.PendingReply? {
   let request = @dns.parse(packet)
   let leases = if request is Ask(q) && q.is_lan() {
-    self.names.map(names => names.snapshot())
+    self.names.map(names => names.snapshot(self.clock))
   } else {
     None
   }
@@ -153,7 +154,8 @@ pub async fn serve(
   upstream : String?,
   ready : async (Server) -> Unit,
   local_only~ : Bool = false,
-  lease_names~ : Bool = false,
+  clock~ : () -> Int64 raise,
+  watch? : async (LeaseNames, @socket.Addr) -> Unit,
   alternate? : String,
 ) -> Unit {
   guard listen.ip is Ipv4(ip) &&
@@ -172,8 +174,9 @@ pub async fn serve(
   defer tcp.close()
   let server : Server = {
     listen: address,
+    clock,
     records: records.copy(),
-    names: if lease_names && !local_only {
+    names: if watch is Some(_) && !local_only {
       Some(LeaseNames::new())
     } else {
       None
@@ -184,8 +187,8 @@ pub async fn serve(
     pending: [],
   }
   @async.with_task_group(group => {
-    if server.names is Some(names) {
-      group.spawn_bg(no_wait=true, () => names.watch(address))
+    if server.names is Some(names) && watch is Some(subscribe) {
+      group.spawn_bg(no_wait=true, () => subscribe(names, address))
     }
     group.spawn_bg(no_wait=true, () => server.datagrams(udp))
     group.spawn_bg(no_wait=true, () => {

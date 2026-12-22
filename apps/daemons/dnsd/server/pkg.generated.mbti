@@ -1,0 +1,26 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/daemons/dnsd/server"
+
+import {
+  "moonbitlang/core/async/socket",
+  "openlepus/model",
+  "openlepus/model/service/dns",
+}
+
+// Values
+pub async fn serve(@socket.Addr, Array[@dns.Record], String?, async (Server) -> Unit, local_only? : Bool, clock~ : () -> Int64 raise, watch? : async (LeaseNames, @socket.Addr) -> Unit, alternate? : String) -> Unit
+
+// Errors
+
+// Types and methods
+type LeaseNames
+pub fn LeaseNames::clear(Self) -> Unit
+pub fn LeaseNames::replace(Self, @model.Settings, Array[@model.Lease], UInt64, UInt64, UInt64) -> Unit
+
+type Server
+pub async fn Server::replace(Self, String?, alternate? : String) -> Unit
+pub fn Server::stats(Self) -> @dns.Stats
+
+// Type aliases
+
+// Traits

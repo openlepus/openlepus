@@ -170,7 +170,7 @@ async fn Volume::load(
     )
     // Only first initialization can leave an empty archive without its
     // marker. No binding can be acknowledged until both are durable.
-    guard initialized || data.length() == EMPTY_ARCHIVE else {
+    guard initialized || data.length() == @dhcp_worker.EMPTY_ARCHIVE else {
       fail("missing DHCP marker")
     }
     self.owner.decode_archive(data, self.boot, now)

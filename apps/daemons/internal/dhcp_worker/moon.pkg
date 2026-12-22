@@ -1,0 +1,11 @@
+import {
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/async",
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/hash/crc32",
+  "openlepus/model/service/dhcp",
+  "openlepus/model/service/dhcp/rules",
+}
+
+supported_targets = "llvm"

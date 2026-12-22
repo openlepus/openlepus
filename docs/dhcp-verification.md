@@ -66,7 +66,7 @@ the binding's client. The engine supplies receipt comparisons and reservation lo
 | [Probe completion](../libs/model/service/dhcp/conflict.mbt) | Match generation, address, checking state and token. At two seconds the check expires. Silence can produce an offer, a failure withdraws, and an occupied address enters quarantine for 600 seconds. A retry is a separate edit of a free address. |
 | Grant or renew | Match the client's pending offer or existing binding. Replaying a lost ACK preserves expiry. A move changes the previous binding to a hold before assigning the new address. |
 | [Release, decline, time, stop or replace](../libs/model/service/dhcp/engine.mbt) | Release frees a binding. Decline quarantines. Advance time before dispatch. An expired binding may leave a still-live offer. Retirement discards checks, offers and receipts. Replacement claims a fresh generation. |
-| Checkpoint and restart | The [Linux worker](../apps/daemons/dhcpd/worker.mbt) checkpoints before sending. Recheck generation, revision and clocks after a wait. Restore a validated [archive](../apps/daemons/dhcpd/archive.mbt) once on the same boot. Rescue starts empty. |
+| Checkpoint and restart | The [Linux worker](../apps/daemons/internal/dhcp_worker/worker.mbt) checkpoints before sending. Recheck generation, revision and clocks after a wait. Restore a validated [archive](../apps/daemons/internal/dhcp_worker/archive.mbt) once on the same boot. Rescue starts empty. |
 
 The [trace test](../libs/model/service/dhcp/ownership_wbtest.mbt) checks actual
 rows before and after each event, including two-client completion orders,
@@ -170,7 +170,7 @@ and [guest recovery](../tests/e2e/lease-recovery.test.mjs) for these boundaries.
 
 ## Publication and recovery
 
-The Linux [worker](../apps/daemons/dhcpd/worker.mbt) serializes input, edits,
+The Linux [worker](../apps/daemons/internal/dhcp_worker/worker.mbt) serializes input, edits,
 checkpoint and dispatch. The previous durable projection comes from a
 successful [recovery](../apps/daemons/dhcpd/volume.mbt) or the last completed
 checkpoint. A new iteration cannot read another input while awaiting storage.
@@ -191,7 +191,7 @@ the condition that reaching `Ready` implies ownership and every required
 effect. The send lemma combines this condition with the [last packet
 decision](../libs/model/service/dhcp/rules/checkpoint.mbt). It relies on
 [checkpoint](../apps/daemons/dhcpd/state.mbt) returning true only from
-`Ready` and [delivery](../apps/daemons/dhcpd/delivery.mbt) running after it.
+`Ready` and [delivery](../apps/daemons/internal/dhcp_worker/delivery.mbt) running after it.
 
 The worker obtains completions by awaiting its own operations. Exceptions
 and cancellation return failure or unwind the worker. The model represents
@@ -208,7 +208,7 @@ layout does not simulate power loss during a sync.
 
 The [archive rules](../libs/model/service/dhcp/rules/archive.mbt) assume
 exact comparisons of the scope tags and kernel boot IDs. LAN and radio
-have different tags and limits. The [archive decoder](../apps/daemons/dhcpd/archive.mbt)
+have different tags and limits. The [archive decoder](../apps/daemons/internal/dhcp_worker/archive.mbt)
 checks the bytes, checksum, identities, count, ranges and row lengths.
 [Scope tests](../apps/daemons/dhcpd/authority_wbtest.mbt) copy a valid
 archive between owners and check independent recovery.

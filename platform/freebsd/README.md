@@ -18,8 +18,14 @@ Verify the guest certificate before use. Keep the WAN block on TCP 443.
 
 [Staging](stage.sh) selects shared MoonBit sources without rewriting them.
 These include the Linux Unix socket channel, HTTP admission and proxy,
-Dashboard assets and event handling, trial model, DHCP worker and lease archive,
-and DNS transactions and server. The [IPC adapter](ipc.c) signals kqueue
+Dashboard assets and event handling, and the trial model. Both platforms
+import the [DHCP worker](../../apps/daemons/internal/dhcp_worker/) and
+[DNS server](../../apps/daemons/dnsd/server/) as complete packages. The
+[DHCP adapter](dhcpd/adapter.mbt) owns BPF frames, conflict observations
+and checkpoint writes. The [DNS adapter](dnsd/adapter.mbt) supplies the
+clock and local records. It omits the Linux lease subscription.
+
+The [IPC adapter](ipc.c) signals kqueue
 listener readiness through a socket pair. RawFdStream handles connected
 Unix streams. Both ends compare LOCAL_PEERCRED UID, GID and PID with
 the expected role and its live record lock. This checks identity at
@@ -68,7 +74,7 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
 
 ## Verify with an independent LAN client
 
-Use a private Linux scratch directory with a fresh extracted FreeBSD 14.4
+Use a mode 0700 Linux scratch directory with a fresh extracted FreeBSD 14.4
 ARM64 guest tree in `root/` and a matching EFI boot disk at `../esp.img`.
 Use a minimal tree that fits a 192 MiB UFS image. Include the kernel,
 pf.ko, rescue utilities, ifconfig, pfctl, /bin/sh and required libraries.

@@ -1,0 +1,59 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/daemons/internal/dhcp_worker"
+
+import {
+  "openlepus/model/service/dhcp",
+}
+
+// Values
+pub const EMPTY_ARCHIVE : Int32 = 38
+
+pub let lan : Authority
+
+pub fn observation() -> Observation
+
+pub fn reply_once(@dhcp.PendingReply, (Bytes) -> Bytes?, () -> UInt64 raise, () -> Bool, (Bytes, Bytes) -> Bool) -> Delivery raise
+
+pub async fn report(String?) -> Unit
+
+pub async fn serve(@dhcp.Engine, receive~ : async () -> Input, counts? : Observation, clock~ : () -> UInt64 raise, probe~ : async (@dhcp.AddressCheck) -> @dhcp.Evidence, checkpoint~ : async (@dhcp.Snapshot, @dhcp.Snapshot, UInt64) -> Bool, send~ : (@dhcp.PendingReply) -> Unit raise) -> Unit
+
+pub fn table_changed(@dhcp.Snapshot, @dhcp.Snapshot) -> Bool
+
+pub fn valid_boot(BytesView) -> Bool
+
+// Errors
+
+// Types and methods
+pub(all) struct Authority {
+  scope : @dhcp.Scope
+  service : String
+  leases : String
+  archive : String
+  magic : Bytes
+  capacity : Int32
+}
+pub fn Authority::decode_archive(Self, Bytes, Bytes, UInt64) -> (@dhcp.Store, Bool) raise
+pub fn Authority::encode_archive(Self, @dhcp.Snapshot, Bytes, UInt64) -> Bytes raise
+pub fn Authority::max_archive(Self) -> Int32
+pub fn Authority::store(Self) -> @dhcp.Store
+
+pub(all) enum Delivery {
+  Sent
+  Suppressed
+  SendFailed
+}
+
+pub(all) enum Input {
+  Idle
+  Datagram(@dhcp.Request?)
+  Observed(@dhcp.AddressCheck, @dhcp.Evidence)
+}
+
+type Observation
+pub fn Observation::record(Self, Delivery) -> Unit
+pub fn Observation::sample(Self, recv_error? : Int32, unavailable? : Int32) -> String?
+
+// Type aliases
+
+// Traits

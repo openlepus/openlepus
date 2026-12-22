@@ -6,12 +6,12 @@
 /// identifier and hostname. An IEEE CRC-32 covers the entire payload
 /// for storage error detection. It does not authenticate the medium.
 /// 34-byte header and 4-byte checksum, independent of the record count.
-const EMPTY_ARCHIVE = 38
+pub const EMPTY_ARCHIVE = 38
 
 ///|
 /// At most 16 + 1472 + 255 bytes per row.
 /// Two simultaneous generations of both scopes fit within 14 MiB.
-fn Authority::max_archive(self : Authority) -> Int32 {
+pub fn Authority::max_archive(self : Authority) -> Int32 {
   EMPTY_ARCHIVE + self.capacity * 1743
 }
 
@@ -50,7 +50,7 @@ fn max_seconds(tag : Byte) -> UInt64 raise {
 }
 
 ///|
-fn Authority::encode_archive(
+pub fn Authority::encode_archive(
   self : Authority,
   snapshot : @dhcp.Snapshot,
   boot : Bytes,
@@ -117,7 +117,7 @@ fn optional_bytes(data : BytesView) -> Bytes? {
 /// Validate all rows at their original reference instant, even those
 /// which have since expired. The engine then advances to the current time
 /// and checks the current pool independently of the saved configuration.
-fn Authority::decode_archive(
+pub fn Authority::decode_archive(
   self : Authority,
   bytes : Bytes,
   boot : Bytes,
@@ -196,12 +196,12 @@ fn Authority::decode_archive(
 }
 
 ///|
-fn valid_boot(bytes : BytesView) -> Bool {
+pub fn valid_boot(bytes : BytesView) -> Bool {
   bytes.length() == 16 && (bytes[6] & 0xf0) == 0x40 && (bytes[8] & 0xc0) == 0x80
 }
 
 ///|
-fn table_changed(previous : @dhcp.Snapshot, next : @dhcp.Snapshot) -> Bool {
+pub fn table_changed(previous : @dhcp.Snapshot, next : @dhcp.Snapshot) -> Bool {
   previous.leases != next.leases ||
   previous.conflicts != next.conflicts ||
   previous.holds != next.holds

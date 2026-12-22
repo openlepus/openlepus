@@ -1,4 +1,17 @@
 ///|
+using @dhcp_worker {
+  type Authority,
+  type Input,
+  lan,
+  table_changed,
+  valid_boot,
+  serve,
+  observation,
+  report,
+  reply_once,
+}
+
+///|
 /// One monotonic clock domain across workers, independent of wall time.
 fn seconds() -> UInt64 raise {
   (@linux.BootTime.milliseconds() / 1000L).reinterpret_as_uint64()
@@ -169,7 +182,7 @@ pub async fn run(args : Array[String]) -> Unit {
     send=pending => {
       let result = reply_once(
         pending,
-        link,
+        mac => ethernet_peer(link, mac),
         seconds,
         @async.is_being_cancelled,
         (peer, data) => deliver(fd, peer, data),
