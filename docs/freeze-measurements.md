@@ -31,6 +31,35 @@ stat -c '%n %s' _build/aarch64/{board-init,lepus} _build/device-hardware/boot.cp
 | Regular file payload, counting linked data once | 8,837,019 |
 | Uncompressed boot.cpio including metadata and padding | 8,844,800 |
 
+### Reproduce a comparison
+
+After the production build above, run [the size report](../tools/size.mbtx)
+from the same checkout. Keep each output private. Build the candidate in
+its own checkout with the same SDK and options and compare with a copy of
+the first report. The second command also works as a repeatability check
+before changing code.
+
+```sh
+mkdir -p .local
+moon run tools/size.mbtx -- > .local/reference
+moon run tools/size.mbtx -- --compare .local/reference
+```
+
+The report records the current checkout and SDK. It cannot establish which
+revision produced a pre-existing build directory. Rebuild first. Use GNU
+nm, readelf and dd, LLVM size and objcopy, Node and gzip. The archive audit
+checks the production identity, linked commands and pinned system files.
+Each metric is in bytes except file, inode and symbol alias counts. Deltas
+subtract the reference. Added and removed keys are listed separately.
+Sections include memory-only entries such as .bss. Only sum the package
+rows to reproduce .text. The async driver measurement overlaps those rows.
+
+Kernel bytes and logical card capacity are optional observations outside the
+archive totals. A hardware card requires matching kernel and compressed
+ramdisk bytes at the BPI-R3 boot offsets. An absent image is reported as
+unavailable. A mismatched image or incomplete reference fails the command.
+Neither command writes media.
+
 Use [readNewc](../tests/e2e/image-busybox-audit.mjs) on the complete archive.
 Filter by regular file mode and sum data lengths. The writer places each hard
 link group's bytes on one member. The sample had 37 regular names and 30

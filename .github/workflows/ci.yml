@@ -106,7 +106,7 @@ jobs:
           moon test apps/manager/internal/artifacts --release --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
           moon -C tests/service-observer test --deny-warn
           clang -Wall -Wextra -Werror -fsyntax-only tests/service-observer/{,proc/,x3/}linux.c
-          for tool in tools/{build,command-registry,firmware,image,run}.mbtx; do
+          for tool in tools/{build,command-registry,firmware,image,run,size}.mbtx; do
             moon test "$tool" --deny-warn
           done
           moon run tools/run.mbtx -- coverage --ci

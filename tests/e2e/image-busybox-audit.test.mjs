@@ -187,3 +187,14 @@ test("device dependencies retain their payload, mode, links and license", () => 
     newcEntry("etc/hidden", 0o100644, Buffer.from("\x7fELF"), 4),
   ]) assert.throws(() => check({extra:[extra]}), /unexpected system file/);
 });
+
+test("size accounting counts linked bytes once and rejects a repeated payload", async () => {
+  const {payloadSizes} = await import("./device-archive.mjs");
+  const entries = first => readNewc(Buffer.concat([
+    newcEntry("init", 0o100755, Buffer.from(first), 1, 2),
+    newcEntry("sbin/init", 0o100755, Buffer.from("init"), 1, 2),
+    newcEntry("TRAILER!!!", 0, Buffer.alloc(0), 0),
+  ]));
+  assert.deepEqual(payloadSizes(entries("")), {files:2, inodes:1, payload:4, web:0, nft:0});
+  assert.throws(() => payloadSizes(entries("init")), /duplicate hard link payload/);
+});

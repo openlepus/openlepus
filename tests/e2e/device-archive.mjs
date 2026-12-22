@@ -42,3 +42,46 @@ export async function checkDevicePrograms(dir, archive, program) {
   assert.deepEqual(await readFile(dir + "/init"), await readFile(buildPath("aarch64", program)), program);
   assert.equal(archive.includes("watchdog lab:"), program === "watchdog-init", "serial fault controls");
 }
+
+// Count each newc payload once, even if the writer emits data on the last link.
+// Never print archive entries or their contents in the size report.
+export function payloadSizes(entries) {
+  const groups = new Map();
+  let files = 0;
+  for (const entry of entries.values()) {
+    if ((entry.mode & 0o170000) !== 0o100000) continue;
+    files++;
+    const group = groups.get(entry.inode) ?? {names:[], bytes:0, links:entry.nlink};
+    assert.equal(group.links, entry.nlink, "inconsistent hard link count");
+    if (entry.data.length) {
+      assert(!group.bytes, "duplicate hard link payload");
+      group.bytes = entry.data.length;
+    }
+    group.names.push(entry.name);
+    groups.set(entry.inode, group);
+  }
+  const result = {files, inodes:groups.size, payload:0, web:0, nft:0};
+  for (const {names, bytes, links} of groups.values()) {
+    assert.equal(names.length, links, "incomplete hard link group");
+    result.payload += bytes;
+    if (names.some(name => name.startsWith("/www/"))) result.web += bytes;
+    // checkCommandArchive verifies every packaged executable and library.
+    for (const name of names) {
+      if (name === "/sbin/nft" || /^\/(usr\/)?lib\//.test(name)) {
+        result.nft += bytes;
+        result["firewall." + name.split("/").at(-1)] = bytes;
+        break;
+      }
+    }
+  }
+  return result;
+}
+
+export async function productionSizes() {
+  const archive = await readFile(buildPath("device-hardware", "boot.cpio"));
+  checkHardwareLayout(archive);
+  await checkCommandArchive(archive, "production", "board-init");
+  const {checkDeviceIdentity} = await import("./setup-card.mjs");
+  checkDeviceIdentity("device-hardware", archive);
+  return payloadSizes(readNewc(archive));
+}
