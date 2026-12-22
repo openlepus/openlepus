@@ -178,7 +178,10 @@ test("the standalone wired device serves DHCP, local names and HTTPS", {timeout:
   assert(upstream.gatewayEchoes > 0);
   const samples = await page.evaluate(async () => {
     const reports = {};
-    for (const key of ["directory","uptime","statistics","memory","filesystems","interfaces","routes","cmdline"]) {
+    for (const key of [
+      "directory","uptime","statistics","memory","filesystems","interfaces","routes",
+      "cmdline","kernel-summary","kmsg","kernel-summary?raw=1",
+    ]) {
       const result = await fetch("/api/v1/diagnostics/proc/" + key);
       reports[key] = {
         status:result.status, cache:result.headers.get("cache-control"),
@@ -187,8 +190,21 @@ test("the standalone wired device serves DHCP, local names and HTTPS", {timeout:
     }
     return reports;
   });
-  assert.equal(samples.cmdline.status, 404);
-  delete samples.cmdline;
+  for (const key of ["cmdline","kmsg","kernel-summary?raw=1"]) {
+    assert.equal(samples[key].status, 404);
+    delete samples[key];
+  }
+  const kernel = samples["kernel-summary"];
+  delete samples["kernel-summary"];
+  assert.equal(kernel.status, 200);
+  assert.equal(kernel.cache, "no-store");
+  assert.equal(kernel.value[0], "Snapshot");
+  const counts = kernel.value[1];
+  assert.deepEqual(Object.keys(counts).sort(), ["io_errors","levels","link_down","link_up","oom","unknown"]);
+  assert.equal(counts.levels.length, 8);
+  const numbers = Object.values(counts).flat();
+  assert(numbers.every(n => Number.isInteger(n) && n >= 0 && n <= 262144));
+  assert(counts.levels.some(n => n > 0));
   for (const [key, sample] of Object.entries(samples)) {
     assert.equal(sample.status, 200, key);
     assert.equal(sample.cache, "no-store", key);
@@ -257,12 +273,17 @@ test("the standalone wired device serves DHCP, local names and HTTPS", {timeout:
     kind === "Route" && row.output === index && row.prefix === 0 && row.gateway === "192.0.2.2"));
   assert((await table("neighbors")).some(([kind,row]) =>
     kind === "Neighbor" && row.index === index && row.address === "192.0.2.2" && row.mac === "52:54:00:22:11:01"));
+  for (const suffix of ["?path=/tmp", "/tmp"]) {
+    assert.equal(await page.evaluate(async suffix =>
+      (await fetch("/api/v1/filesystems" + suffix)).status, suffix), 404);
+  }
   const volumes = await page.evaluate(async () => {
     const res = await fetch("/api/v1/filesystems");
     return {status:res.status, cache:res.headers.get("cache-control"), body:await res.json()};
   });
   assert.equal(volumes.status, 200);
   assert.equal(volumes.cache, "no-store");
+  assert.deepEqual(Object.keys(volumes.body).sort(), ["root", "state"]);
   assert(volumes.body.root);
   assert(BigInt(volumes.body.state.total_bytes) > 0n);
   assert(BigInt(volumes.body.state.free_bytes) >= BigInt(volumes.body.state.available_bytes));

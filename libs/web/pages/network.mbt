@@ -194,11 +194,16 @@ fn diagnostics_card(lang : @ui.Locale, tf~ : Bool, system~ : Bool) -> Html {
         el(
           Select,
           attrs=[Id(ProcSource), AriaLabel(lang.text(ProcTitle))],
-          @model.ProcSource::all().map(source => {
-            el(Option, attrs=[Value(source.key())], [
-              Text(lang.text(ProcLabel(source)) + " · " + source.path()),
-            ])
-          }),
+          [
+            ..@model.ProcSource::all().map(source => {
+              el(Option, attrs=[Value(source.key())], [
+                Text(lang.text(ProcLabel(source)) + " · " + source.path()),
+              ])
+            }),
+            el(Option, attrs=[Value(@model.KERNEL_KEY)], [
+              Text(lang.text(KernelTitle)),
+            ]),
+          ],
         ),
         div("proc-actions", [
           el(Button, attrs=[Type("button"), Id(ProcRead)], [

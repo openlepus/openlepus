@@ -1720,7 +1720,7 @@ test("kernel diagnostics show a bounded snapshot in both languages", async t => 
     });
     await page.setViewportSize({width:320,height:844});
     await page.locator("#diagnostics summary").click();
-    assert.equal(await source.locator("option").count(), 7);
+    assert.equal(await source.locator("option").count(), 8);
     await source.selectOption("memory");
     await read.click();
     await status.filter({hasText:"/proc/meminfo"}).waitFor({timeout:3000});
@@ -1756,6 +1756,32 @@ test("kernel diagnostics show a bounded snapshot in both languages", async t => 
       await read.click();
       await status.filter({hasText:expected}).waitFor({timeout:3000});
       assert.equal(await output.textContent(), "");
+    }
+    await source.selectOption("kernel-summary");
+    const summary = {levels:[0,0,0,3,1,0,37,0],unknown:1,link_up:5,link_down:2,oom:1,io_errors:0};
+    result = {json:["Snapshot", summary]};
+    await read.click();
+    await status.filter({hasText:"256 KiB"}).waitFor();
+    assert.equal(requests.at(-1), "kernel-summary");
+    assert(await tail.isDisabled());
+    assert((await output.textContent()).includes(en ? "Link up  5" : "链路接通  5"));
+    assert((await output.textContent()).includes(en ? "Info  37" : "信息  37"));
+    for (const width of [320,390,800,1280]) for (const colorScheme of ["dark","light"]) {
+      await page.setViewportSize({width,height:844});
+      await page.emulateMedia({colorScheme});
+      assert(await output.evaluate(el => document.documentElement.scrollWidth <= innerWidth));
+    }
+    for (const [json, expected] of [
+      ["Denied",en ? "Read access denied" : "设备拒绝读取"],
+      ["Empty",en ? "No entries" : "内容为空"],
+      [["Content","private kernel text"],en ? "Reading unavailable" : "暂时无法读取"],
+      [["Snapshot",{...summary,levels:[3]}],en ? "Reading unavailable" : "暂时无法读取"],
+    ]) {
+      result = {json};
+      await read.click();
+      await status.filter({hasText:expected}).waitFor();
+      assert.equal(await output.textContent(), "");
+      assert(await tail.isDisabled());
     }
   });
 });

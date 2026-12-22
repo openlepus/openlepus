@@ -15,6 +15,53 @@ fn show_proc_contents() -> Unit {
 }
 
 ///|
+fn kernel_lines(counts : @model.KernelCounts) -> String {
+  let labels : Array[@ui.Message] = [
+    KernelEmergency,
+    KernelAlert,
+    KernelCritical,
+    KernelError,
+    KernelWarning,
+    KernelNotice,
+    KernelInfo,
+    KernelDebug,
+  ]
+  let lines = [tr(KernelLevels)]
+  fn add(label : @ui.Message, n : Int32) -> Unit {
+    lines.push(tr(label) + "  " + local_count(n.to_string()))
+  }
+  for i, label in labels {
+    add(label, counts.levels[i])
+  }
+  add(KernelUnknown, counts.unknown)
+  lines.push("")
+  lines.push(tr(KernelEvents))
+  add(KernelLinkUp, counts.link_up)
+  add(KernelLinkDown, counts.link_down)
+  add(KernelOom, counts.oom)
+  add(KernelIo, counts.io_errors)
+  lines.join("\n")
+}
+
+///|
+let kernel_reply : FuncRef[(String) -> Unit] = body => {
+  disabled(ProcRead, false)
+  disabled(ProcSource, false)
+  let reading = @model.KernelSummary::decode(body) catch { _ => Unavailable }
+  let status : @ui.Message = match reading {
+    Snapshot(counts) => {
+      proc_contents.val = kernel_lines(counts)
+      KernelWindow
+    }
+    Empty => ProcEmpty
+    Denied => ProcDenied
+    Unavailable => ProcUnavailable
+  }
+  text(ProcStatus, tr(KernelTitle) + " · " + tr(status))
+  show_proc_contents()
+}
+
+///|
 let proc_reply : FuncRef[(String) -> Unit] = body => {
   let source = @model.ProcSource::from_target(
     @model.PROC_PREFIX + value(ProcSource),
@@ -61,16 +108,18 @@ fn bind_proc_files() -> Unit {
   on_click(ProcTail, () => show_proc_contents())
   on_click(ProcRead, () => {
     let target = @model.PROC_PREFIX + value(ProcSource)
-    guard @model.ProcSource::from_target(target) is Some(source) else { return }
+    let kernel = value(ProcSource) == @model.KERNEL_KEY
+    let source = @model.ProcSource::from_target(target)
+    guard kernel || source is Some(_) else { return }
     disabled(ProcRead, true)
     disabled(ProcSource, true)
     disabled(ProcTail, true)
-    if source == Directory {
+    if kernel || source == Some(Directory) {
       set_checked(ProcTail, false)
     }
     proc_contents.val = ""
     text(ProcOutput, "")
     text(ProcStatus, tr(Loading))
-    diagnostic_read(target, proc_reply)
+    diagnostic_read(target, if kernel { kernel_reply } else { proc_reply })
   })
 }
