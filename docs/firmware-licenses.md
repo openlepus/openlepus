@@ -35,9 +35,44 @@ The opt-in QEMU build links the shared read-only Rescue server, its freestanding
 | Component | Actual use and source record | Distribution boundary |
 | --- | --- | --- |
 | ARM64 UEFI firmware | Caller-selected EDK II file for `virt`; Ubuntu CI installs `qemu-efi-aarch64` and uses `AAVMF_CODE.fd` | Separate firmware artifact. Record the exact distributor package/version and retain that distributor's component notices when supplying it. OpenLepus does not rebuild or relicense it. |
-| BPI-R3 boot stages | The [OpenWrt 25.12.6 SD image](../platform/boards/bpi-r3/firmware.sha256) supplies BL2 and the physical-board FIP. QEMU images use the [OpenLepus U-Boot release FIP](../platform/boards/bpi-r3/openlepus-uboot.sha256). | External firmware retains its upstream licensing, including GPL-covered U-Boot. Use the matching OpenWrt and OpenLepus U-Boot source/build records when redistributing these stages. |
+| BPI-R3 boot stages | The [OpenWrt 25.12.6 SD image](../platform/boards/bpi-r3/firmware.sha256) supplies BL2 and the FIP for both `--hardware` and `--tf-local`, including tests of those cards under QEMU. The dedicated emulator profiles use the [OpenLepus U-Boot release FIP](../platform/boards/bpi-r3/openlepus-uboot.sha256). | External firmware retains its upstream licensing, including GPL-covered U-Boot. Use the matching OpenWrt and OpenLepus U-Boot source/build records when redistributing these stages. |
 | Linux and guest system programs | Kernel and package pins remain in the build tools and platform manifests | Separate system artifacts retain their own licenses and distribution obligations. Their presence does not change the license grant of OpenLepus source. Filesystem licensing is outside this remediation. |
 
 Retain the generated `<image>.licenses` directory with the matching EFI application, including when embedding it in a BPI-R3 Rescue card. These application notices do not replace the external firmware or Linux notices and corresponding-source obligations. No public firmware release is performed by this change.
 
 The QEMU firmware-configuration loading used by `virt` tests is independent of block storage. It is not evidence that physical hardware can recover after loss of its entire boot medium. Hardware boot firmware and recovery placement require separate qualification.
+
+### Wired TF system files
+
+Select the firmware record by [image recipe](../tools/image.mbtx), even
+when booting a card in an emulator. In a raw [local-address TF build](bpi-r3-hardware.md#first-boot-with-local-addresses)
+with [974c136](https://github.com/openlepus/openlepus/tree/974c136)
+application sources, 205,204 bytes of BL2 at byte 17,408 and 1,177,284
+bytes of FIP at byte 6,815,744 matched the pinned OpenWrt SD image.
+Linux was 6.18.67. Record the kernel configuration, device tree, firmware
+sources and changes separately for any other layout or boot-stage build.
+
+The [archive check](../tests/e2e/system-libraries.mjs) matched nine regular
+files to eight [pinned Alpine 3.23 ARM64 packages](../platform/linux/lab.sha256).
+The table transcribes `.PKGINFO` for those packages. The build cache also
+contains tools for other targets. Its directory listing overstates the
+contents of this card.
+
+| Package | Version | Package license field | Installed file names |
+| --- | --- | --- | --- |
+| musl | 1.2.5-r24 | MIT | `ld-musl-aarch64.so.1` |
+| nftables | 1.1.5-r2 | GPL-2.0-or-later | `nft`, `libnftables.so.1` |
+| gmp | 6.3.0-r4 | LGPL-3.0-or-later OR GPL-2.0-or-later | `libgmp.so.10` |
+| jansson | 2.14.1-r0 | MIT | `libjansson.so.4` |
+| libmnl | 1.0.5-r2 | LGPL-2.1-or-later | `libmnl.so.0` |
+| libncursesw | 6.5_p20251123-r0 | X11 | `libncursesw.so.6` |
+| libnftnl | 1.3.0-r0 | GPL-2.0-or-later | `libnftnl.so.11` |
+| readline | 8.3.1-r0 | GPL-3.0-or-later | `libreadline.so.8` |
+
+The archive also contains a libc symlink and the
+[MoonNetlink notice](../third_party/moonnetlink/LICENSE). The package
+fields alone do not establish a complete distribution record. Repeat the
+inventory against the accepted image. Retain matching notices and source
+records for boot stages, Linux, packaged files, linked runtime and
+libraries, and browser assets. Keep the EFI and standalone Rescue records
+separate from the direct TF build.
