@@ -129,17 +129,28 @@ took 22.92 s and direct readback took 14.77 s. The 256 MiB emulated twin
 passed with identical partition contents. The emulator requires a
 power-of-two disk size.
 
-Two cold starts, including one after reseating, ended at BootROM
-`F5: 480A 0031` and `System halt!` before the first BL2 notice.
-This precedes both FIT and the emulated R2 failure. It is also earlier
-than the [physical U-Boot environment failure](bpi-r3-hardware.md#tf-cold-start-qualification).
-The failure code alone does not establish a minimum card capacity.
+Exclude two early BootROM halts from qualification because the operator
+reported possible SIM/TF slot confusion. On a confirmed TF cold start
+the original experimental BL2 ran and DRAM passed. Primary GPT loading
+did not succeed. The fallback CMD17 timed out at byte `0x077ffe00`,
+512 bytes before **half** the physical capacity. The actual final
+sector starts at `0x0efffe00`. FIP initialization failed before U-Boot
+or FIT. This is earlier than the
+[physical U-Boot environment failure](bpi-r3-hardware.md#tf-cold-start-qualification).
 
-The first experimental BL2 used the TF-A image builder. A file-only
-rebuild with the OpenWrt mkimage settings matched the working reference
-card's first 2,560 bytes of BL2, including the MediaTek header layout.
-It booted in emulation. It has not been written to the card or tested
-on the board. Neither physical 128 MB nor 256 MB boot is qualified.
+A file-only rebuild used OpenWrt's mkimage settings and matched the
+reference BL2 header. On a disposable 2 GiB SDSC guest, invalidate only
+the primary GPT signature to exercise fallback. With a CSD maximum block
+length of 1,024 bytes, the driver counted half as many blocks as the
+512-byte GPT reader expected. The trace showed CMD17 at `0x3ffffe00`.
+A second file-only build retained the capacity calculation, set the
+transfer length to 512 with CMD16 and counted 512-byte sectors. CMD17
+then read `0x7ffffe00` and boot reached Linux. The damaged guest did
+not establish service readiness.
+
+This isolates a fallback address error in emulation. The physical CSD and
+the cause of the primary GPT failure remain unverified. Neither follow-up
+build ran on hardware. No physical 128 MB or 256 MB boot is qualified.
 
 ## Resource decisions for future boards
 
