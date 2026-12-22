@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import test from "node:test";
-import { bootR3, r3Identity, r3Macs } from "./bpi-r3.mjs";
+import { bootR3, checkUpdateRefusal, r3Identity, r3Macs } from "./bpi-r3.mjs";
 import { ACK, REQUEST, client, openDhcp } from "./dhcp-client.mjs";
 import { A, answer, leaseLookups, query, rr } from "./dns-wire.mjs";
 import { loopbackPort } from "./loopback.mjs";
@@ -106,18 +106,7 @@ test("BPI-R3 serves the LAN through WAN loss, reconnection and a cold boot", {ti
     const router = await bootR3(t, dir, {port});
     const page = await admin(t, port, {identity:r3Identity, card, services:wiredServices, router, locale});
     assert.equal(await page.locator("#bundle, #update-review").count(), 0);
-    // Same-origin POSTs must stop at the missing-slot guard before any operation starts.
-    for (const [path, type, body] of [
-      ["/api/v1/update", "application/octet-stream", "invalid"],
-      ["/api/v1/update/confirm", "application/json", "{}"],
-    ]) {
-      const [status, operation] = await page.evaluate(async ([path, type, body]) => {
-        const reply = await fetch(path, {method:"POST", headers:{"Content-Type":type}, body});
-        return [reply.status, reply.headers.get("x-openlepus-operation")];
-      }, [path, type, body]);
-      assert.equal(status, 405, path);
-      assert.equal(operation, null, path);
-    }
+    await checkUpdateRefusal(page);
     const {feed, data} = await subscriptionOnReload(page);
     const network = data["network.status"];
     assert.equal(network.controller, "Current");

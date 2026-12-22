@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
+import { statSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { lstat, mkdtemp, open, readFile, readdir, rm } from "node:fs/promises";
+import { lstat, mkdtemp, open, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { get } from "node:https";
 import test from "node:test";
 import { connect, checkServerIdentity } from "node:tls";
 import { gunzipSync } from "node:zlib";
 import { buildPath } from "./artifacts.mjs";
-import { bootR3 } from "./bpi-r3.mjs";
+import { bootR3, cardFor } from "./bpi-r3.mjs";
 import { checkDevicePrograms } from "./device-archive.mjs";
 import { readNewc } from "./image-busybox-audit.mjs";
 import { loopbackPort } from "./loopback.mjs";
@@ -49,9 +50,8 @@ async function cold(t, dir) {
   }
 }
 
-// Inspect the template before either guest can initialize its private copy.
-// Keep the card read-only and never print potentially provisioned contents.
-function checkFreshState(dir, disk) {
+// Extract p8 without mounting the image or logging its contents.
+function extractState(dir, disk) {
   const info = execFileSync("sgdisk", ["-i", "8", disk],
     {encoding:"utf8", env:{...process.env, LC_ALL:"C"}});
   assert.match(info, /^Partition name: 'state'$/m);
@@ -61,6 +61,7 @@ function checkFreshState(dir, disk) {
   const file = dir + "/state.ext4";
   execFileSync("dd", ["if=" + disk, "of=" + file, "bs=512", "skip=" + first,
     "count=65536", "status=none"]);
+  assert.equal(statSync(file).size, 32 * 1024 * 1024);
   const inspect = request => execFileSync("debugfs", ["-R", request, file], {stdio:"pipe"});
   function entries(path) {
     return inspect("ls -p " + path).toString().trim().split("\n")
@@ -70,6 +71,11 @@ function checkFreshState(dir, disk) {
         return {inode, mode, name};
       }).filter(({inode, name}) => inode !== "0" && name !== "." && name !== "..");
   }
+  return {file, first, inspect, entries};
+}
+
+function checkFreshState(dir, disk) {
+  const {inspect, entries} = extractState(dir, disk);
   const root = entries("/");
   assert(root.length === 2 && root.some(row => row.name === "identity" && row.mode === "100600") &&
     root.some(row => row.name === "lost+found" && row.mode === "040700"), "unexpected TF state");
@@ -128,4 +134,52 @@ test("fresh TF cards initialize independently and retain their offline HTTPS ide
   assert.notEqual(first.id, other.id);
   assert.notEqual(first.pin, other.pin);
   assert(!first.publicKey.equals(other.publicKey));
+});
+
+// Inject durable directory states on an offline private copy. This models
+// interrupted cleanup, without assuming where a physical power cut lands.
+test("TF reset requires committed intent and resumes partial cleanup", {timeout:240000}, async t => {
+  assert.equal(process.env.OPENLEPUS_BPI_R3_TARGET, "tf-local");
+  const dir = await mkdtemp("/tmp/openlepus-reset-");
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const disk = await cardFor(dir);
+  const {file, first, inspect, entries} = extractState(dir, disk);
+  const debug = request => execFileSync("debugfs", ["-w", "-R", request, file],
+    {cwd:dir, stdio:"pipe"});
+  const has = name => entries("/").some(row => row.name === name);
+  function seed(name) {
+    assert(!has(name), "unexpected existing " + name);
+    debug("write sample /" + name);
+    assert(inspect("cat /" + name).equals(Buffer.from("yes")), "failed to seed " + name);
+  }
+  function install() {
+    execFileSync("dd", ["if=" + file, "of=" + disk, "bs=512", "seek=" + first,
+      "count=65536", "conv=notrunc", "status=none"]);
+  }
+  function recoverJournal() {
+    extractState(dir, disk);
+    execFileSync("e2fsck", ["-E", "journal_only", "-y", file], {stdio:"pipe"});
+  }
+  await writeFile(dir + "/sample", "yes");
+  seed("reset.tmp");
+  seed("dhcp-radio.v1.initialized");
+  seed("dhcp-radio.v1.keep");
+  install();
+  const identity = await cold(t, dir);
+  recoverJournal();
+  assert(has("dhcp-radio.v1.initialized"), "staged intent erased a lease marker");
+  if (has("reset.tmp")) debug("rm /reset.tmp");
+  assert(!has("reset.tmp"));
+  seed("reset");
+  // Wired settings are already gone. Radio lease records remain.
+  assert(!has("settings"));
+  seed("dhcp-radio.v1.tmp");
+  seed("dhcp-radio.v1");
+  install();
+  assert.deepEqual(await cold(t, dir), identity);
+  recoverJournal();
+  for (const name of ["reset", "dhcp-radio.v1", "dhcp-radio.v1.tmp", "dhcp-radio.v1.initialized"]) {
+    assert(!has(name), "reset left " + name);
+  }
+  assert(inspect("cat /dhcp-radio.v1.keep").equals(Buffer.from("yes")), "unrelated file changed");
 });
