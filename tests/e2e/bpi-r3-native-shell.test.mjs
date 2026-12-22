@@ -171,7 +171,7 @@ test("native UART opens a fresh session after the shell is killed", {timeout:180
   const dir = await mkdtemp("/tmp/openlepus-native-fault-");
   t.after(() => rm(dir, {recursive:true, force:true}));
   const archive = await readFile(buildPath("device-hardware-native-shell/boot.cpio"));
-  const vm = await bootR3(t, dir, {serialRescue:true, nativeShell:true,
+  const vm = await bootR3(t, dir, {serialRescue:true, nativeShell:true, faultReady:true,
     prepareDisk: disk => injectShellFault(disk, dir, archive)});
   await enterDemoShell(vm);
   await vm.expect(/FAULT-INJECT SIGKILL delivered/, 30000);
@@ -187,7 +187,7 @@ test("native diagnostics survive a manager crash and Web recovers", {timeout:180
   const identity = "device-hardware-native-shell";
   const archive = await readFile(buildPath(identity, "boot.cpio"));
   const port = await loopbackPort();
-  const vm = await bootR3(t, dir, {port, serialRescue:true, nativeShell:true,
+  const vm = await bootR3(t, dir, {port, serialRescue:true, nativeShell:true, faultReady:true,
     prepareDisk: disk => injectShellFault(disk, dir, archive, "native-manager-fault.c")});
   const previous = vm.manager();
   assert(previous, "manager PID was observed during boot");

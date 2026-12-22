@@ -156,7 +156,7 @@ function consoleDriver(t, vm, rescue, serialRescue) {
 
 export async function bootR3(t, dir, {
   wan = false, port, rescue = false, serialRescue = false, nativeShell = false,
-  serialInput = false,
+  serialInput = false, faultReady = false,
   prepareDisk, staticWan = false, wanDhcp = false, echoPeer = false,
 } = {}) {
   assert(!rescue || (!serialRescue && ["rescue", "uboot-rescue"].includes(target) &&
@@ -220,7 +220,9 @@ export async function bootR3(t, dir, {
   await expect([/Starting kernel/, /Machine model: Bananapi BPI-R3/, /GICv3: 256 SPIs/,
     /Brought up 1 node, 4 CPUs/, /init: ready pid=1/]);
   mark("Linux and PID 1");
-  await expect([/BPI-R3 microSD state and switch ports ready/, /routing ready wan=wan lan=lan0/]);
+  const ready = [/BPI-R3 microSD state and switch ports ready/, /routing ready wan=wan lan=lan0/];
+  if (faultReady) ready.push(/FAULT-INJECT ARMED/);
+  await expect(ready);
   mark("wired network");
   const upstream = wanDhcp ? await upstreamDhcp(t, dir + "/wan", {echo:echoPeer}) : undefined;
   // WAN and LAN0 exchange packets in the lab. Check the other three
