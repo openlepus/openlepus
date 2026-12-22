@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFile, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { buildPath } from "./artifacts.mjs";
 import { auditBusybox, readNewc } from "./image-busybox-audit.mjs";
 import {checkCommandArchive} from "./command-archive.mjs";
@@ -17,11 +17,25 @@ export function checkHardwareLayout(archive) {
   return paths;
 }
 
+function checkLocalIdentity(archive) {
+  const files = readNewc(archive);
+  for (const [name, entry] of files) {
+    assert(!/setup\.html|admin\.users|serial-rescue/.test(name));
+    assert(!entry.data.toString("ascii", 0, 80).includes("-----BEGIN "));
+  }
+  for (const suffix of ["crt", "key"]) {
+    const entry = files.get("/etc/admin." + suffix);
+    assert.equal(entry.mode & 0o170000, 0o120000);
+    assert.equal(entry.data.toString().replace(/\0$/, ""), "/run/device/server." + suffix);
+  }
+}
+
 // The emulator may inject faults into PID 1, never into the device services.
 export async function checkDevicePrograms(dir, archive, program, {tf = false} = {}) {
   const entries = checkHardwareLayout(archive);
   assert.equal(entries.includes("etc/tf-operations"), tf, "TF operations marker");
   assert.equal(entries.includes("etc/tf-local"), tf, "local TF identity profile");
+  if (tf) checkLocalIdentity(archive);
   const page = tf ? "tf" : "router";
   assert.deepEqual(entries.filter(name => /^www\/.*\.html$/.test(name)).sort(),
     ["www/" + page + "-en.html", "www/" + page + "-zh-CN.html"], "direct device pages");
@@ -82,11 +96,18 @@ export function payloadSizes(entries) {
   return result;
 }
 
-export async function productionSizes() {
-  const archive = await readFile(buildPath("device-hardware", "boot.cpio"));
-  checkHardwareLayout(archive);
-  await checkCommandArchive(archive, "production", "board-init");
-  const {checkDeviceIdentity} = await import("./setup-card.mjs");
-  checkDeviceIdentity("device-hardware", archive);
+export async function productionSizes(profile = "hardware") {
+  assert(["hardware", "tf-local"].includes(profile));
+  const archive = await readFile(buildPath("device-" + profile, "boot.cpio"));
+  const dir = await mkdtemp("/tmp/openlepus-size-");
+  try {
+    await checkDevicePrograms(dir, archive, "board-init", {tf:profile === "tf-local"});
+  } finally {
+    await rm(dir, {recursive:true, force:true});
+  }
+  if (profile === "hardware") {
+    const {checkDeviceIdentity} = await import("./setup-card.mjs");
+    checkDeviceIdentity("device-hardware", archive);
+  }
   return payloadSizes(readNewc(archive));
 }
