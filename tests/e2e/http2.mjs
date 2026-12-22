@@ -103,6 +103,14 @@ export async function negotiate(port) {
   }
 }
 
+// Queue the next SETTINGS frame only after Node has closed the streams.
+// Otherwise the SETTINGS acknowledgement can precede the client resets.
+function cancel(stream) {
+  const closed = once(stream, "close");
+  stream.close(constants.NGHTTP2_CANCEL);
+  return closed;
+}
+
 async function observations(session, origin) {
   const start = (input, site = origin) => {
     const body = JSON.stringify(input);
@@ -138,7 +146,7 @@ async function observations(session, origin) {
         frames.some(f => f.type === "snapshot" && f.revision === "1" && f.data["network.status"])) {
       const result = await read(session, {":path":"/api/v1/system"});
       assert.equal(result.head[":status"], 200);
-      live.close(constants.NGHTTP2_CANCEL);
+      await cancel(live);
       return;
     }
     assert(messages.length < 512 * 1024, "missing history or initial snapshot");
@@ -173,7 +181,7 @@ async function stalledObservers(session, origin) {
   const sibling = await read(session, {":path":"/api/v1/system"});
   assert.equal(sibling.head[":status"], 200);
   JSON.parse(sibling.body);
-  for (const stream of pending) stream.close(constants.NGHTTP2_CANCEL);
+  await Promise.all(pending.map(cancel));
   await settings(65535);
   (await open(200)).close(constants.NGHTTP2_CANCEL);
 }
