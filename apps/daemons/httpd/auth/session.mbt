@@ -23,15 +23,12 @@ struct Sessions {
 }
 
 ///|
-pub fn Sessions::new(users : String, clock~ : () -> Int64, random~ : () -> Bytes?) -> Sessions {
-  {
-    users,
-    active: Map([]),
-    clock,
-    random,
-    window: 0L,
-    attempts: 0,
-  }
+pub fn Sessions::new(
+  users : String,
+  clock~ : () -> Int64,
+  random~ : () -> Bytes?,
+) -> Sessions {
+  { users, active: Map([]), clock, random, window: 0L, attempts: 0, }
 }
 
 ///|
@@ -102,7 +99,9 @@ pub fn Sessions::sign_in(
     (old is Some(key) && self.active.contains(key)) else {
     return Err(503)
   }
-  guard (self.random)() is Some(bytes) && bytes.length() == 32 else { return Err(503) }
+  guard (self.random)() is Some(bytes) && bytes.length() == 32 else {
+    return Err(503)
+  }
   let key = @base64.encode(bytes[:])
   guard !self.active.contains(key) else { return Err(503) }
   self.sign_out(cookie)
