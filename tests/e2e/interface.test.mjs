@@ -79,7 +79,7 @@ test("local setup uses the device address and the existing wired trial", async t
       await page.locator("#setup-edit:disabled").waitFor();
       const route = await page.locator("#setup-route").innerText();
       assert.match(route, forwarded ? (en ? /forwarding/ : /本机转发/) : (en ? /fingerprint/ : /证书指纹/));
-      if (!forwarded) assert.match(route, en ? /same username and password/ : /原账号和密码/);
+      if (!forwarded) assert.match(route, en ? /original certificate fingerprint/ : /原证书指纹/);
       interrupt();
       await page.locator("#status[data-state=stale]").waitFor();
       for (const [id,ip] of [["next",next],["fallback",original]]) {

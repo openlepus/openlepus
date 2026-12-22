@@ -28,7 +28,7 @@ pub const STREAM_IDLE_MS : Int32 = 60000
 
 pub const UPLOAD_MS : Int32 = 130000
 
-pub fn admit_http2(Array[@header.Header], String, (String) -> Bool) -> Result[(Call, Bool), Int32]
+pub fn admit_http2(Array[@header.Header], String) -> Result[(Call, Bool), Int32]
 
 pub fn event_data(Bytes) -> Bytes raise
 
@@ -74,7 +74,7 @@ pub fn Call::encode(Self) -> Bytes
 pub fn Call::upload(Self) -> Bool
 
 type Exchange
-pub fn Exchange::authorize(Self, String, (String) -> Bool) -> Result[Forward, Bytes]
+pub fn Exchange::authorize(Self, String) -> Result[Forward, Bytes]
 pub fn Exchange::download(Self, Bytes?) -> Transfer raise
 pub fn Exchange::failed(Self, Failure) -> Bytes?
 pub fn Exchange::following(Self) -> Bytes?

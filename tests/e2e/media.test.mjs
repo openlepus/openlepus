@@ -128,11 +128,12 @@ test("portable bundles exclude the per-device archive", () => {
   for (const bundle of [factory,trialBundle]) {
     const start = 768 + Math.ceil(bundle.readUInt32LE(260)/512)*512;
     const archive = gunzipSync(bundle.subarray(start));
-    for (const file of ["etc/admin.key","etc/admin.crt","etc/admin.users","etc/device-id",
+    for (const file of ["etc/admin.key","etc/admin.crt","etc/device-id",
       "etc/calibration","etc/update.pub","run/wifi/initial"]) {
       assert(seed.includes(file+"\0"),file);
       assert(!archive.includes(file+"\0"),file);
     }
+    assert(!seed.includes("etc/admin.users\0"));
     assert(!archive.includes("-----BEGIN PRIVATE KEY-----"));
   }
 });

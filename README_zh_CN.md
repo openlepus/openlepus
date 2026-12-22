@@ -25,7 +25,7 @@ OpenLepus 内置 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两个�
 在 x86-64 Linux 主机上[准备构建环境](docs/development.md#toolchain)。访问管理页和救援页需启用 JavaScript，浏览器还需支持 WebAssembly 垃圾回收（Wasm GC）和 `js-string` 内置函数。
 
 - [BPI-R3 模拟器](docs/testing.md#install-the-bpi-r3-emulator)通过 MT7986 启动固件从虚拟 microSD（TF）卡启动系统，经 MT7531 交换机验证有线管理、DHCP 和 DNS。
-- [独立有线镜像](docs/testing.md#standalone-wired-image)在 QEMU `virt` 上验证内置的 DHCPv4 和 DNS 服务。[有线交互实验](docs/testing.md#wired-device)使用单独的对照镜像，可通过 HTTPS 登录管理页并试用新配置。
+- [独立有线镜像](docs/testing.md#standalone-wired-image)在 QEMU `virt` 上验证内置的 DHCPv4 和 DNS 服务。[有线交互实验](docs/testing.md#wired-device)使用单独的对照镜像，可通过 HTTPS 访问管理页并试用新配置。
 - [三虚拟机实验环境](docs/testing.md#open-a-session)提供受控上游、DHCP 客户端和模拟 Wi-Fi，可查看流量并验证超时回退。
 - [固件与救援测试](docs/firmware.md#reproduce-the-tests)验证 Web Rescue、签名更新和启动回退。救援页使用 HTTP，仅限在隔离的虚拟网络中访问。
 
@@ -62,7 +62,7 @@ OpenLepus 内置 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两个�
 
 这种组织方式减少了各个程序中重复打包的公共代码，并允许多个进程共享同一文件的只读代码页，降低存储和内存的重复占用。各角色仍有独立的进程、堆、栈和运行状态。
 
-- **控制面**　PID 1 分别监督 Web 管理服务和网络控制器。网络控制器应用网络配置，并在有线局域网上启动 HTTPS 进程。HTTPS 进程验证身份后，通过 Unix 域套接字向管理服务发送类型化请求。
+- **控制面**　PID 1 分别监督 Web 管理服务和网络控制器。网络控制器应用网络配置，并在有线局域网上启动 HTTPS 进程。HTTPS 进程校验请求后，通过 Unix 域套接字向管理服务发送类型化请求。
 - **实时看板**　每个页面通过[服务器发送事件（SSE）](docs/reactivity.md#read-only-event-subscription)接收状态更新。使用 HTTP/2 时，多个标签页可以共用一条连接。回退到 HTTP/1.1 时，看板分批读取事件，在两批之间让出连接供其他请求使用。
 - **网络服务层**　DHCPv4 服务器在重启后恢复已保存的租约。即使上游不可用，DNS 转发器也能根据租约解析本地域名。网络控制器在进程内运行 OpenLepus 的 WAN DHCP 客户端。
 
@@ -70,9 +70,9 @@ OpenLepus 内置 **DHCPv4 服务器和 DNS 转发器**。在 Linux 下，两个�
 
 ### 维护工具箱
 
-[维护工具箱](https://github.com/openlepus/openlepus/issues/238)的目标是让 Web、命令行、可选 Shell 和自动化程序调用同一套类型化接口。例如，[介质探测逻辑](libs/model/rescue/media_probe.mbt)决定需要读取哪些块。在安装式虚拟系统中，Linux 已通过本地命令和经过认证的 Web 管理页提供只读介质诊断；UEFI 救援应用通过固件读取块。识别出介质布局不代表已验证内容，也不授予写入权限。当前 U-Boot 适配器没有块读取能力。
+[维护工具箱](https://github.com/openlepus/openlepus/issues/238)的目标是让 Web、命令行、可选 Shell 和自动化程序调用同一套类型化接口。例如，[介质探测逻辑](libs/model/rescue/media_probe.mbt)决定需要读取哪些块。在安装式虚拟系统中，Linux 已通过本地命令和HTTPS 管理页提供只读介质诊断；UEFI 救援应用通过固件读取块。识别出介质布局不代表已验证内容，也不授予写入权限。当前 U-Boot 适配器没有块读取能力。
 
-默认安装镜像不含 Shell。实验性的[维护和开发镜像](docs/firmware.md#installed-maintenance-profile)可包含独立运行、需要认证的 `/bin/lsh`。删除硬链接只能移除入口，要排除 Shell 代码需在构建时关闭该选项。生产系统必须支持仅通过 Web 完成管理和恢复。独立有线设备、BPI-R3 和安装式生产镜像均不含 BusyBox。[旧版串口救援](https://github.com/openlepus/openlepus/issues/17)和隔离的对照实验仍在使用它。
+默认安装镜像不含 Shell。实验性的[维护和开发镜像](docs/firmware.md#installed-maintenance-profile)可包含独立运行的 `/bin/lsh`。0.0.1 仅供功能演示，连接串口后按回车即可进入 Shell，无需密码。请限制设备和串口的物理访问。删除硬链接只能移除入口，要排除 Shell 代码需在构建时关闭该选项。生产系统必须支持仅通过 Web 完成管理和恢复。独立有线设备、BPI-R3 和安装式生产镜像均不含 BusyBox。[旧版串口救援](https://github.com/openlepus/openlepus/issues/17)和隔离的对照实验仍在使用它。
 
 ### Web Rescue
 
@@ -119,7 +119,7 @@ OpenLepus 使用 [MoonBit 形式化验证](https://docs.moonbitlang.com/zh-cn/la
 
 - **[网络概览](https://github.com/openlepus/openlepus/issues/5)（虚拟路由器）** 在手机和桌面端查看 WAN 速率、网关响应和客户端观测记录。管理页会标记过期数据，查看历史流量时仍可看到配置试用倒计时。
 - **[IPv4 设置](docs/control-plane.md#wired-ipv4-changes)（虚拟路由器）** 配置 LAN 子网和地址池。WAN 可使用静态配置，或[通过 DHCP 获取地址、网关和 DNS 服务器](docs/control-plane.md#wan-leases)。WAN 租约到期后仍能通过有线局域网管理设备。
-- **[首次设置](docs/testing.md#first-setup)（虚拟路由器）** 使用随设备提供的设置卡在本地登录，无需连接互联网。试用新的 LAN 地址后，重新连接并确认保存。超时未确认，设备会自动恢复原地址。
+- **[首次设置](docs/testing.md#first-setup)（虚拟路由器）** 使用设置卡核对设备证书后可离线访问 HTTPS 管理页。仅限可信局域网，能访问管理页的人无需登录即可修改设置。试用新的 LAN 地址后，重新连接并确认保存。超时未确认，设备会自动恢复原地址。
 - **[故障诊断](docs/firmware.md#diagnose-a-router-and-regain-access)（虚拟路由器）** 查看上行链路、DNS、服务和存储的检查结果与采样时间。在已安装系统的设备上确认重启，等待管理页验证设备重新上线。
 - **实机验证（规划中）** 在 Banana Pi BPI-R3 上先验证[有线管理](https://github.com/openlepus/openlepus/issues/13)和[系统恢复](https://github.com/openlepus/openlepus/issues/14)，再启用更新。单独验证 [Wi-Fi](https://github.com/openlepus/openlepus/issues/15)，公布[性能和恢复时间](https://github.com/openlepus/openlepus/issues/19)。
 - **可视化网络配置（规划中）** 支持在网络拓扑图中编辑 LAN 地址和 DHCP 地址池。变更预演将标示受影响的接口和服务，并评估管理连接中断的风险。

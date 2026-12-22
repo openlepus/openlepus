@@ -6,7 +6,7 @@ import { loopbackPort } from "./loopback.mjs";
 import { admin, boot } from "./router-lab.mjs";
 import { readOnlyWired } from "./wired-settings.mjs";
 
-// Each sample starts with a new disk and a single authenticated request.
+// Each sample starts with a new disk and a single HTTPS request.
 // Keep the first failure. Never retry a connection to an existing guest.
 const boots = Number(process.env.OPENLEPUS_HTTPS_BOOTS || 1);
 assert(Number.isInteger(boots) && boots >= 1 && boots <= 50);

@@ -8,6 +8,7 @@ send() {
 expect() {
   for ((i=0; i<120; ++i)); do
     if grep -aFq "$1" boot.log; then return; fi
+    if [[ -n ${2:-} ]]; then send "$2"; fi
     sleep 1
   done
   tail -30 boot.log
@@ -18,8 +19,7 @@ send ''
 sleep 1
 send '/bin/sh /start'
 sleep 6
-send '/bin/sh /status'
-expect 'DROP pid='
+expect 'DROP pid=' '/bin/sh /status'
 send $'/probe 1 2\r/probe 0 2\r/probe 0 3\r/probe 1 3\rROLE=2 /router\r/bin/sh /status'
 expect 'role lock: Resource temporarily unavailable'
 expect 'PEER controller <- manager DENY'

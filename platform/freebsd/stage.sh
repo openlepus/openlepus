@@ -8,7 +8,7 @@ daemons=$stage/apps/daemons
 mkdir -p "$daemons/httpd/channel"
 cp -R libs services "$stage/"
 cp apps/daemons/moon.mod "$daemons/"
-cp -R apps/daemons/httpd/{proxy,protocol,auth,transport} "$daemons/httpd/"
+cp -R apps/daemons/httpd/{proxy,protocol,transport} "$daemons/httpd/"
 cp apps/daemons/httpd/channel/{moon.pkg,unix.mbt} "$daemons/httpd/channel/"
 cp "$src/ipc.c" "$daemons/httpd/channel/unix.c"
 cp -R "$src"/{dhcpd,dnsd} "$daemons/"

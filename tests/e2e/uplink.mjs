@@ -39,7 +39,7 @@ export async function wanLease(t, {layout, cpus, observeOwner, onLine} = {}) {
   await client.expect(lanLease);
   await client.expect(/^relay ready$/);
   const page = await admin(t, port, {services:wiredServices, identity});
-  const en = await secondAdmin(page, identity);
+  const en = await secondAdmin(page);
   const original = (await networkOnReload(en)).settings;
   assert.equal(original.wan_mode, "Static");
   const leased = {...original, wan_mode:"Dhcp"};

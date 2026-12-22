@@ -35,7 +35,7 @@ The client acquires a lease, checks identifier handling for the selected provide
 
 The [recovery check](providers.test.mjs) keeps one client and its lease on the same isolated link. In these profiles the observer accepts snapshots and can interrupt only the selected MoonBit workers. It verifies the process identity before signaling and waits for the old process to be reaped. The client immediately queries DNS after a DHCP exit or renews its lease after a DNS exit. Once the replacement appears, the client must renew the same address and receive the wired DNS TXT answer. Only the interrupted role changes PID. Its executable inode, the other roles and any dnsmasq PID must stay unchanged. Keep these results separate from the six fixture controls.
 
-The `native` profile also checks authenticated HTTPS before and after an `httpd` restart on an isolated loopback forward. Both LAN workers, the manager and the network controller must keep their PIDs and start times.
+The `native` profile also checks direct HTTPS access before and after an `httpd` restart on an isolated loopback forward. Both LAN workers, the manager and the network controller must keep their PIDs and start times.
 
 ## Reproduce
 

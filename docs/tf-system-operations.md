@@ -39,7 +39,7 @@ a device path or assert that a target is writable.
 
 | Operation | Required owner and admission | Result after reconnect |
 | --- | --- | --- |
-| Restart | Current authenticated request, matching device boot session, current controller, no conflicting trial/write/shutdown; PID 1 owns reboot. | A new boot session, current network observation and retained confirmed settings/eligible leases. A receipt alone is not reboot completion. |
+| Restart | Current same-origin Web request, matching device boot session, current controller, no conflicting trial/write/shutdown; PID 1 owns reboot. | A new boot session, current network observation and retained confirmed settings/eligible leases. A receipt alone is not reboot completion. |
 | Reset | Same owner/change gate, explicit reset confirmation, verified writable state volume and documented deletion set. | Fresh setup with reset network records and lease initialization state; established identity and system/recovery contents remain. |
 | Service restart | The selected role's real supervisor owns retirement and replacement under [#225](https://github.com/openlepus/openlepus/issues/225). | Fresh instance identity and independent service evidence; unrelated roles remain unchanged. |
 | Install/update/confirm | An explicitly supported board layout, package contract, independent recovery and durable activation protocol. | Unsupported until the update checkpoint below is accepted. |

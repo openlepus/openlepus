@@ -3,18 +3,16 @@ fn policy(raw : Bytes) -> Result[Call, Int32] {
   let (request, _) = @http1.request(raw) catch {
     err => return Err(err.status())
   }
-  admit(request, "10.42.0.1", value => value == "Basic fixture")
+  admit(request, "10.42.0.1")
 }
 
 ///|
-test "only authenticated dashboard headers and trusted address metadata reach the manager" {
-  // Same synthetic SHA-512-crypt record as the setup-card verifier.
-  let users = "admin:$6$salt$ghQ6Rhatj/sug12c6v8Ao/bXUoyJ1O1SqdumufgGEO3b3NYPvm/dSWDKWfNm1VxFoFiy/cw9eRaY0xu4GDQSU/"
+test "only allowed dashboard headers and trusted address metadata reach the manager" {
   let wire = b"GET / HTTP/1.1\r\nHost: localhost:9443\r\nAuthorization: Basic YWRtaW46aGVsbG8=\r\n" +
     b"X-Admin-Host: other\r\nX-Admin-Address: other\r\nProxy-Authorization: other\r\n" +
     b"Accept-Language: en\r\nCookie: lang=en\r\nConnection: keep-alive\r\n\r\n"
   let (parsed, _) = @http1.request(wire)
-  let request = admit(parsed, "10.42.0.1", value => @auth.verify(users, value)).unwrap()
+  let request = admit(parsed, "10.42.0.1").unwrap()
   assert_eq(request, {
     kind: Read,
     target: "/",
@@ -29,20 +27,10 @@ test "only authenticated dashboard headers and trusted address metadata reach th
 }
 
 ///|
-test "unauthenticated requests are challenged before the manager gets any connection" {
-  assert_true(policy(b"GET / HTTP/1.1\r\nHost: r\r\n\r\n") is Err(401))
-  assert_true(
-    policy(b"POST / HTTP/1.1\r\nHost: r\r\nAuthorization: invalid\r\n\r\n")
-    is Err(401),
-  )
-  let (challenge, _) = @http1.response(refused(401))
-  assert_eq(
-    challenge.field("www-authenticate"),
-    Some(b"Basic realm=\"OpenLepus OS\""),
-  )
-  assert_eq(challenge.field("cache-control"), Some(b"no-store"))
-  assert_eq(challenge.field("x-frame-options"), Some(b"DENY"))
-  assert_false(challenge.keep_alive)
+test "direct access needs no credentials and never challenges" {
+  assert_true(policy(b"GET / HTTP/1.1\r\nHost: r\r\n\r\n") is Ok(_))
+  let (response, _) = @http1.response(refused(403))
+  assert_eq(response.field("www-authenticate"), None)
 }
 
 ///|

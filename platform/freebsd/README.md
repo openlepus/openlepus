@@ -5,15 +5,19 @@ changes interfaces, forwarding and PF. The [activation script](lab/activate)
 replaces the PF ruleset and flushes states, so existing flows can break.
 Do not install these scripts on an existing router.
 
+For the 0.0.1 demo, open `https://10.42.0.1/` on the isolated LAN. Anyone
+who can reach the dashboard can read and change settings without signing in.
+Verify the guest certificate before use. Keep the WAN block on TCP 443.
+
 | Process | Responsibility |
 | --- | --- |
-| `ROLE=1 /router` | httpd binds HTTPS, registers its PID, drops to UID/GID 65534 and authenticates the browser on the current LAN address. |
+| `ROLE=1 /router` | httpd binds HTTPS, registers its PID, drops to UID/GID 65534 and serves HTTP/2 and HTTP/1.1 on the current LAN address. |
 | `ROLE=2 /router` | Manager serves pages and events and sends wired changes to the controller. |
 | `ROLE=3 /router` | Network Controller owns the [30-second trial](router/lan.mbt), address, PF rules and worker replacement. |
 | `/dhcpd` and `/dnsd` | Serve the current LAN with a .100–.150 pool and local router and WAN names over UDP/TCP DNS. |
 
 [Staging](stage.sh) selects shared MoonBit sources without rewriting them.
-These include the Linux Unix socket channel, HTTP authentication and proxy,
+These include the Linux Unix socket channel, HTTP admission and proxy,
 Dashboard assets and event handling, trial model, DHCP worker and lease archive,
 and DNS transactions and server. The [IPC adapter](ipc.c) signals kqueue
 listener readiness through a socket pair. RawFdStream handles connected
@@ -51,17 +55,15 @@ The [runtime patch](runtime.patch) adapts a temporary SDK copy for kqueue,
 sockets and file metadata. CI checks staged formatting and types.
 Cross-linking and the guest lab require separate local inputs.
 
-Generate fresh test credentials after each build. Keep all files private.
+Generate a fresh TLS certificate and key after each build. Keep all files private.
 
 ```bash
 umask 077
 etc=_build/freebsd/root/etc
 mkdir -p "$etc"
-openssl rand -hex 16 >_build/freebsd/password
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
   -days 2 -subj /CN=router -addext subjectAltName=IP:10.42.0.1,IP:10.43.0.1,IP:10.44.0.1 \
   -keyout "$etc/admin.key" -out "$etc/admin.crt"
-printf 'admin:%s\n' "$(openssl passwd -6 -stdin <_build/freebsd/password)" >"$etc/admin.users"
 ```
 
 ## Verify with an independent LAN client

@@ -46,10 +46,7 @@ async test "forward fragments before upload completion and stop at the declared 
           step += 1
           match step {
             1 => Some(b"POST /api/v1/update HTTP/1.1\r\nHost: ")
-            2 =>
-              Some(
-                b"r\r\nAuthorization: Basic fixture\r\nContent-Length: 6\r\n\r\nabc",
-              )
+            2 => Some(b"r\r\nContent-Length: 6\r\n\r\nabc")
             3 => {
               prefix.wait() |> ignore
               Some(b"defGET / HTTP/1.1\r\nHost: other\r\n\r\n")
@@ -59,13 +56,7 @@ async test "forward fragments before upload completion and stop at the declared 
         },
         write: data => answer.write_bytesview(data),
       }
-      exchange(
-        client,
-        "10.42.0.1",
-        value => value == "Basic fixture",
-        trace=false,
-        () => fixture(listener),
-      )
+      exchange(client, "10.42.0.1", trace=false, () => fixture(listener))
       let result = answer.to_bytes()
       let (reply, _) = @http1.response(result)
       assert_eq(reply.status, 202)
@@ -112,7 +103,7 @@ async test "a busy manager can reject a partial firmware upload before the brows
           match step {
             1 =>
               Some(
-                b"POST /api/v1/update HTTP/1.1\r\nHost: r\r\nAuthorization: Basic fixture\r\n" +
+                b"POST /api/v1/update HTTP/1.1\r\nHost: r\r\n" +
                 b"Expect: 100-continue\r\nOrigin: https://r\r\nContent-Length: 50331648\r\n" +
                 b"Content-Type: application/octet-stream\r\n\r\n",
               )
@@ -128,13 +119,7 @@ async test "a busy manager can reject a partial firmware upload before the brows
         },
         write: data => answer.write_bytesview(data),
       }
-      exchange(
-        client,
-        "10.42.0.1",
-        value => value == "Basic fixture",
-        trace=false,
-        () => fixture(listener),
-      )
+      exchange(client, "10.42.0.1", trace=false, () => fixture(listener))
       let result = answer.to_bytes()
       let (reply, _) = @http1.response(result[@http1.continue_.length():])
       assert_eq(reply.status, 409)
@@ -155,13 +140,13 @@ async test "interrupting a partial upload cancels the manager read without writi
   @async.with_timeout(3000, () => {
     let session = @protocol.Exchange::new()
     guard session.request(
-        b"POST /api/v1/update HTTP/1.1\r\nHost: r\r\nAuthorization: Basic fixture\r\n" +
+        b"POST /api/v1/update HTTP/1.1\r\nHost: r\r\n" +
         b"Content-Length: 6\r\n\r\nabc",
       )
       is Received(..) else {
       fail("missing request")
     }
-    let plan = session.authorize("10.42.0.1", _ => true).unwrap()
+    let plan = session.authorize("10.42.0.1").unwrap()
     let sent = Buffer()
     let client : Peer = {
       read: () => raise UploadAborted,
@@ -185,12 +170,12 @@ async test "interrupting a partial upload cancels the manager read without writi
 
 ///|
 async test "manager EOF before a response becomes one uncacheable gateway error" {
-  let request = b"GET / HTTP/1.1\r\nHost: r\r\nAuthorization: Basic fixture\r\n\r\n"
+  let request = b"GET / HTTP/1.1\r\nHost: r\r\n\r\n"
   let session = @protocol.Exchange::new()
   guard session.request(request) is Received(..) else {
     fail("missing request")
   }
-  let plan = session.authorize("10.42.0.1", _ => true).unwrap()
+  let plan = session.authorize("10.42.0.1").unwrap()
   let answer = Buffer()
   let client : Peer = {
     read: () => fail("unexpected client read"),
@@ -205,7 +190,7 @@ async test "manager EOF before a response becomes one uncacheable gateway error"
 }
 
 ///|
-async test "a second fragmented header after Poll requires new credentials" {
+async test "a second fragmented header after Poll checks the method independently" {
   @async.with_timeout(3000, () => {
     let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
     defer listener.close()
@@ -222,8 +207,8 @@ async test "a second fragmented header after Poll requires new credentials" {
         assert_eq(manager.read(), None)
       })
       let pieces = [
-        b"POST /api/v1/events HTTP/1.1\r\nHost: r\r\nOrigin: https://r\r\nAuthorization: Basic fixture\r\nContent-Length: 2\r\nContent-Type: application/json\r\n\r\n{}",
-        b"G", b"ET / HTTP/1.1\r\nHost: ", b"r\r\n\r\n",
+        b"POST /api/v1/events HTTP/1.1\r\nHost: r\r\nOrigin: https://r\r\nContent-Length: 2\r\nContent-Type: application/json\r\n\r\n{}",
+        b"P", b"UT / HTTP/1.1\r\nHost: ", b"r\r\n\r\n",
       ]
       let pending = pieces.iter()
       let output = Buffer()
@@ -231,9 +216,7 @@ async test "a second fragmented header after Poll requires new credentials" {
         read: () => pending.next(),
         write: data => output.write_bytesview(data),
       }
-      exchange(client, "lan", token => token == "Basic fixture", trace=false, () => {
-        fixture(listener)
-      })
+      exchange(client, "lan", trace=false, () => fixture(listener))
       assert_eq(pending.next(), None)
       let wire = output.to_bytes()
       let (first, used) = @http1.response(wire)
@@ -241,7 +224,7 @@ async test "a second fragmented header after Poll requires new credentials" {
       let body = b"1\r\nx\r\n0\r\n\r\n"
       assert_true(wire[used:].has_prefix(body))
       let (second, _) = @http1.response(wire[used + body.length():])
-      assert_eq(second.status, 401)
+      assert_eq(second.status, 405)
     })
   })
 }

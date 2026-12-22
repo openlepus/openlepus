@@ -11,7 +11,6 @@ import {
   "moonbitlang/core/hash/crc32",
   "moonbitlang/core/string",
   "moonbitlang/core/test",
-  "moonbitstack/mooncrypt@0.5.4/kdf/bcrypt",
   "openlepus/moonsh@0.4.0" @sh,
 }
 ----
@@ -348,11 +347,7 @@ fn publish(
 }
 
 ///|
-fn setup_card(
-  device : String,
-  fingerprint : StringView,
-  password : StringView,
-) -> String {
+fn setup_card(device : String, fingerprint : StringView) -> String {
   let html =
     #|<!doctype html>
     #|<html lang="en">
@@ -383,22 +378,20 @@ fn setup_card(
     #|</section>
     #|<section>
     #|  <b>2 · Check the certificate / <span lang="zh-CN">核对证书</span></b>
-    #|  <p>Before signing in, view the self-signed certificate. Stop if you cannot verify the name and full SHA-256 fingerprint.</p>
-    #|  <p lang="zh-CN">登录前查看自签名证书。若无法确认设备名称和完整的 SHA-256 指纹均与下方一致，请勿继续。</p>
+    #|  <p>Before opening the dashboard, view the self-signed certificate. Stop if you cannot verify the name and full SHA-256 fingerprint.</p>
+    #|  <p lang="zh-CN">打开管理页面前查看自签名证书。若无法确认设备名称和完整的 SHA-256 指纹均与下方一致，请勿继续。</p>
     $|  <code id="device">\{device}</code>
     $|  <code id="fingerprint">\{fingerprint}</code>
     #|</section>
     #|<section>
-    #|  <b>3 · Sign in / <span lang="zh-CN">登录</span></b>
-    #|  <p>Username / <span lang="zh-CN">账户</span></p>
-    #|  <code id="username">admin</code>
-    #|  <p>Initial password / <span lang="zh-CN">初始密码</span></p>
-    $|  <code id="password">\{password}</code>
+    #|  <b>3 · Trusted LAN only / <span lang="zh-CN">仅限可信局域网</span></b>
+    #|  <p>Anyone who can reach this address can change settings without signing in.</p>
+    #|  <p lang="zh-CN">能访问此地址的人无需登录即可修改设置。</p>
     #|</section>
     #|<section>
     #|  <b>Reconnect / <span lang="zh-CN">重新连接</span></b>
-    #|  <p>After a LAN change, reconnect at the new address and verify the certificate again. If the trial rolls back, use the previous address. Updates keep this login. After a factory reset, reuse this card at the original address.</p>
-    #|  <p lang="zh-CN">更改 LAN 地址后，请重新连接，打开新地址并再次核对证书。若试用回滚，请用更改前的地址。系统更新保留登录信息。恢复出厂设置后，请用本卡和出厂地址重新登录。</p>
+    #|  <p>After a LAN change, reconnect at the new address and verify the certificate again. If the trial rolls back, use the previous address. After a factory reset, reuse this card at the original address.</p>
+    #|  <p lang="zh-CN">更改 LAN 地址后，请重新连接，打开新地址并再次核对证书。若试用回滚，请用更改前的地址。恢复出厂设置后，请使用出厂地址重新连接。</p>
     #|</section>
     #|</html>
   html + "\n"
@@ -416,7 +409,7 @@ fn identity(
       @fs.mkdir(dir, permission=0o700, allow_existing=false)
     })
     errdefer @fs.remove(dir, recursive=true)
-    for (name, bytes) in [("device-id", 16), ("password", 24), ("wireless", 16)] {
+    for (name, bytes) in [("device-id", 16), ("wireless", 16)] {
       if name == "wireless" && model == "Wired" {
         continue
       }
@@ -446,12 +439,9 @@ fn identity(
     guard info.trim().split_once("=") is Some((_, fingerprint)) else {
       fail("Missing certificate fingerprint")
     }
-    let password = @fs.read_text(dir + "/password").trim()
-    let hash = @sh.capture(sh <+ "openssl passwd -6 -in \{dir}/password")
-    @fs.write_text(dir + "/users", "admin:" + hash, permission=0o600)
     @fs.write_text(
       dir + "/setup.html",
-      setup_card(device, fingerprint, password),
+      setup_card(device, fingerprint),
       permission=0o600,
     )
   }
@@ -727,30 +717,11 @@ fn device_name(
 }
 
 ///|
-async fn serial_identity(
+async fn serial_files(
   work : String,
-  identity_dir : String,
-  native_shell~ : Bool = false,
+  native_shell~ : Bool,
   passwd_path~ : String = "platform/linux/lab.passwd",
 ) -> Unit {
-  let password = identity_dir + "/serial-password"
-  let secret = random_hex(24)
-  @fs.write_text(password, secret + "\n", permission=0o600)
-  if native_shell {
-    guard @env.rand(16) is Some(salt) else {
-      fail("Cannot create maintenance credential")
-    }
-    let record = @bcrypt.encode(@utf8.encode(secret)[:], salt[:], cost=10)
-    @fs.write_text(work + "/serial-credential", record + "\n", permission=0o600)
-  }
-  if !native_shell {
-    let hash = @sh.capture(sh <+ "openssl passwd -6 -in \{password}")
-    @fs.write_text(
-      work + "/serial-shadow",
-      "root:" + hash.trim().to_owned() + ":::::::\nnobody:!:::::::\n",
-      permission=0o600,
-    )
-  }
   let passwd = @fs.read_text(passwd_path)
   @fs.write_text(
     work + "/serial-passwd",
@@ -806,9 +777,7 @@ fn device_pipeline(
       manifests.push("busybox-reference")
     }
     manifests.push(if native_shell { "serial-native" } else { "serial-rescue" })
-    task("Create serial rescue identity", () => {
-      serial_identity(work, wired, native_shell~)
-    })
+    task("Prepare the demo console", () => serial_files(work, native_shell~))
   } else {
     @sh.seq([])
   }
@@ -1151,17 +1120,7 @@ fn factory_pipeline(
       #|file /etc/device-id ${WORK_DIR}/admin/device-id 0444 0 0
       #|file /etc/calibration ${WORK_DIR}/calibration 0444 0 0
       #|file /etc/update.pub ${WORK_DIR}/update.pub 0444 0 0
-    let maintenance = if native_shell || development {
-      "file /etc/lepus-serial-credential ${WORK_DIR}/serial-credential 0600 0 0\n"
-    } else {
-      ""
-    }
-    listing(
-      list,
-      "platform/linux/device.list",
-      [],
-      extra=extra + "\n" + maintenance,
-    )
+    listing(list, "platform/linux/device.list", [], extra=extra + "\n")
   })
   let check = task("Check provisioning size", () => {
     guard @fs.file_size(device) <= 65536 else {
@@ -1172,15 +1131,7 @@ fn factory_pipeline(
       resize.run() |> ignore
     }
   })
-  let identity = if native_shell || development {
-    admin +
-    task("Create maintenance credential", () => {
-      serial_identity(work, work + "/admin", native_shell=true)
-    })
-  } else {
-    admin
-  }
-  let seed = @sh.par([identity, files, signing + public_key]) +
+  let seed = @sh.par([admin, files, signing + public_key]) +
     archive(build, work, list, device) +
     check
   let system = update_pipeline(
@@ -2041,7 +1992,6 @@ async test "cards and credentials are private, distinct and never replaced in pl
     let dir = root + "/" + model
     identity(dir, model, days~)()
     let html = @fs.read_text(dir + "/setup.html")
-    let password = @fs.read_text(dir + "/password").trim().to_owned()
     let id = @fs.read_text(dir + "/device-id").trim().to_owned()
     let cert = dir + "/server.crt"
     // Check a boundary on each side of the selected certificate lifetime.
@@ -2063,12 +2013,12 @@ async test "cards and credentials are private, distinct and never replaced in pl
     guard info.trim().split_once("=") is Some((_, fingerprint)) else {
       fail("Missing certificate fingerprint")
     }
-    for value in [id, password, fingerprint.to_owned()] {
+    for value in [id, fingerprint.to_owned()] {
       assert_true(html.contains(value) && !seen.contains(value))
       seen.push(value)
     }
-    assert_true(password.length() == 48 && id.length() == 32)
-    assert_false(@fs.read_text(dir + "/users").contains(password))
+    assert_true(id.length() == 32)
+    assert_false(@fs.exists(dir + "/users") || @fs.exists(dir + "/password"))
     assert_eq(@fs.exists(dir + "/wireless"), model != "Wired")
     assert_eq(@sh.capture(sh <+ "stat -c %a -- \{dir}"), "700\n")
     for name in @fs.readdir(dir) {
@@ -2080,41 +2030,19 @@ async test "cards and credentials are private, distinct and never replaced in pl
 }
 
 ///|
-async test "native serial credentials are private and independent per build" {
-  let root = @fs.tmpdir(prefix="openlepus serial credentials ")
-  defer @fs.remove(root, recursive=true)
-  let passwd_path = root + "/passwd"
-  @fs.write_text(passwd_path, "root:x:0:0:root:/:/bin/false\n")
-  let mut previous_secret = ""
-  let mut previous_record = ""
-  for name in ["first", "second"] {
-    let work = root + "/" + name + "-work"
-    let identity_dir = root + "/" + name + "-identity"
-    @fs.mkdir(work)
-    @fs.mkdir(identity_dir)
-    serial_identity(work, identity_dir, native_shell=true, passwd_path~)
-    let secret = @fs.read_text(identity_dir + "/serial-password")
-      .trim()
-      .to_owned()
-    let record = @fs.read_text(work + "/serial-credential").trim().to_owned()
-    assert_true(secret.length() == 48 && secret != previous_secret)
-    assert_true(record.has_prefix("$2b$10$") && record != previous_record)
-    assert_true(@bcrypt.verify(@utf8.encode(secret)[:], record))
-    if previous_secret != "" {
-      assert_false(@bcrypt.verify(@utf8.encode(previous_secret)[:], record))
+async test "demo consoles select a shell without provisioning a password" {
+  for native in [true, false] {
+    let work = @fs.tmpdir(prefix="openlepus console ")
+    defer @fs.remove(work, recursive=true)
+    let passwd_path = work + "/passwd"
+    @fs.write_text(passwd_path, "root:x:0:0:root:/:/bin/false\n")
+    serial_files(work, native_shell=native, passwd_path~)
+    let shell = if native { "/bin/lsh" } else { "/bin/sh" }
+    assert_true(@fs.read_text(work + "/serial-passwd").contains(shell))
+    assert_eq(@fs.read_text(work + "/securetty"), "ttyS0\n")
+    for file in ["serial-password", "serial-credential", "serial-shadow"] {
+      assert_false(@fs.exists(work + "/" + file))
     }
-    assert_false(record.contains(secret))
-    assert_false(@fs.exists(work + "/serial-shadow"))
-    assert_eq(
-      @sh.capture(sh <+ "stat -c %a -- \{work}/serial-credential"),
-      "600\n",
-    )
-    assert_eq(
-      @sh.capture(sh <+ "stat -c %a -- \{identity_dir}/serial-password"),
-      "600\n",
-    )
-    previous_secret = secret
-    previous_record = record
   }
 }
 
@@ -2232,7 +2160,7 @@ async test "factory assembly joins private provisioning and the shared signed up
 }
 
 ///|
-async test "installed maintenance credential is generated before provisioning" {
+async test "installed profiles omit serial credentials" {
   let root = @fs.tmpdir(prefix="openlepus installed profile ")
   defer @fs.remove(root, recursive=true)
   for
@@ -2251,21 +2179,7 @@ async test "installed maintenance credential is generated before provisioning" {
       development~,
     )
     let view = factory.inspect()
-    assert_eq(
-      view.find("Create maintenance credential").length(),
-      if native_shell || development {
-        1
-      } else {
-        0
-      },
-    )
-    if native_shell || development {
-      assert_true(
-        view.find("Pack device")[0].requires(
-          view.find("Create maintenance credential")[0],
-        ),
-      )
-    }
+    assert_eq(view.find("Create maintenance credential").length(), 0)
   }
 }
 

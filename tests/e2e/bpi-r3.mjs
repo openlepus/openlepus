@@ -240,3 +240,15 @@ export async function bootR3(t, dir, {
   }
   return {stop, expect, mark};
 }
+
+// PID 1 can announce a replacement before it has attached the terminal.
+export async function enterDemoShell(vm) {
+  const wake = setInterval(() => vm.send(""), 500);
+  try {
+    vm.send("");
+    const [output] = await vm.expect(/^[\s\S]*?lepus> /, 15000);
+    assert.doesNotMatch(output, /login: |Password: /);
+  } finally {
+    clearInterval(wake);
+  }
+}

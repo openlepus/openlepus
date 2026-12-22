@@ -7,8 +7,6 @@ out=$repo/_build/freebsd
 test -d root/rescue && test -d root/boot/kernel && test ! -L root || exit 1
 test -f ../esp.img
 cp -a "$out/root/." root/
-cp "$out/password" .
-printf 'default login admin password %s\n' "$(cat password)" >auth
 cp "$repo"/tests/freebsd/{status,haltmgr} root/
 cp "$repo"/tests/freebsd/{netlab,client,lease} .
 mkdir -p wan

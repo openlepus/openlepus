@@ -145,14 +145,13 @@ async fn relay(
 async fn exchange(
   client : Peer,
   address : String,
-  verify : (String) -> Bool,
   trace~ : Bool,
   connect : async () -> (Peer, () -> Unit),
 ) -> Unit {
   let mut pending = b""
   while true {
     let session = @protocol.Exchange::new()
-    run_exchange(client, session, pending, address, verify, trace~, connect)
+    run_exchange(client, session, pending, address, trace~, connect)
     guard session.following() is Some(rest) else { return }
     pending = rest
     // An idle reused connection may close silently. Once the first byte
@@ -173,7 +172,6 @@ async fn run_exchange(
   session : @protocol.Exchange,
   pending : Bytes,
   address : String,
-  verify : (String) -> Bool,
   trace~ : Bool,
   connect : async () -> (Peer, () -> Unit),
 ) -> Unit {
@@ -198,7 +196,7 @@ async fn run_exchange(
   if trace {
     marker("request")
   }
-  let plan = match session.authorize(address, verify) {
+  let plan = match session.authorize(address) {
     Ok(plan) => plan
     Err(reply) => return (client.write)(reply)
   }

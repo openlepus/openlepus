@@ -15,11 +15,11 @@ async function verifyRestartTrials(page, router, address) {
   const browser = page.context().browser();
   const anonymous = await browser.newContext({ignoreHTTPSErrors:true});
   try {
-    const denied = await anonymous.request.get(new URL("/api/v1/service/restart", page.url()).href);
-    assert.equal(denied.status(), 401);
+    const direct = await anonymous.request.get(new URL("/api/v1/service/restart", page.url()).href);
+    assert.equal(direct.status(), 200);
     for (const name of ["links","addresses","routes","neighbors"]) {
       const result = await anonymous.request.get(new URL("/api/v1/network/" + name, page.url()).href);
-      assert.equal(result.status(), 401);
+      assert.equal(result.status(), 200);
     }
   } finally { await anonymous.close(); }
   async function snapshot(view) {
@@ -59,7 +59,7 @@ async function verifyRestartTrials(page, router, address) {
   }, before);
   assert.equal(replay, 409);
   assert.deepEqual(await snapshot(page), dns);
-  const english = await secondAdmin(page, "device");
+  const english = await secondAdmin(page);
   await english.locator("#diagnostics").evaluate(element => { element.open = true; });
   await english.locator("#service-restart-refresh").click();
   await english.locator("#service-restart-dhcp:enabled").click();
@@ -194,7 +194,7 @@ test("the standalone wired device serves DHCP, local names and HTTPS", {timeout:
     assert.equal(sample.cache, "no-store", key);
     assert.equal(sample.value[0], "Content", key);
     assert(sample.value[1].length > 0 && Buffer.byteLength(sample.value[1]) <= 65536, key);
-    assert(!sample.value[1].includes(card.password), key);
+    assert(!sample.value[1].includes(card.fingerprint), key);
   }
   assert.match(samples.memory.value[1], /^MemTotal:/m);
   assert.match(samples.interfaces.value[1], /eth0:/);
@@ -280,7 +280,7 @@ test("the standalone wired device serves DHCP, local names and HTTPS", {timeout:
     assert.deepEqual(Object.keys(row).sort(), ["name", "parent", "pid", "role", "rss_kib", "state"]);
     assert.match(row.pid, /^\d+$/);
     assert.match(row.parent, /^\d+$/);
-    assert(!row.name.includes(card.password));
+    assert(!row.name.includes(card.fingerprint));
   }
   const find = role => rows.find(row => row.role === role);
   const manager = find("manager"), controller = find("network");
@@ -296,7 +296,7 @@ test("the standalone wired device serves DHCP, local names and HTTPS", {timeout:
   await page.locator("#process-refresh").click();
   await page.getByText("进程快照，点击可刷新").waitFor();
   assert.match(await page.locator("#process-rows").innerText(), /manager/);
-  const english = await secondAdmin(page, "device");
+  const english = await secondAdmin(page);
   await english.locator("#diagnostics summary").click();
   await english.locator("#table-routes").click();
   await english.locator("#table-rows td").filter({hasText:"192.0.2.2"}).first().waitFor();

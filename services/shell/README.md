@@ -6,15 +6,15 @@ The terminal adapter saves and restores the inherited terminal settings. The edi
 
 Commands call generated adapters to shared diagnostic capabilities. Their command metadata also supplies completion, so adding a shell-enabled diagnostic does not require a separate completion list. No external programs, shell expansion, operators or quoting are accepted. Ctrl+C clears input or cancels a running asynchronous diagnostic. Ctrl+D on an empty line and exit end the session.
 
-Host tests cover editing and authentication state. The optional native UART image has automated login and process-restart tests. Inspect their current ARM64 results before qualification. Physical-board acceptance remains separate.
+Host tests cover editing and session state. The optional native UART image has automated entry and process-restart tests. Inspect their current ARM64 results before qualification. Physical-board acceptance remains separate.
 
 ## Maintenance UART image
 
-Build the device archive with `moon run tools/image.mbtx -- device --hardware --native-shell`, then package the matching BPI-R3 card with `moon run tools/image.mbtx -- bpi-r3 --hardware MAC_FILE --native-shell`. The private archive and credentials are written to `device-hardware-native-shell`, and the card image to `bpi-r3/hardware-native-shell-disk`. These are separate from the legacy serial-rescue outputs.
+Build the device archive with `moon run tools/image.mbtx -- device --hardware --native-shell`, then package the matching BPI-R3 card with `moon run tools/image.mbtx -- bpi-r3 --hardware MAC_FILE --native-shell`. The private archive is written to `device-hardware-native-shell`, and the card image to `bpi-r3/hardware-native-shell-disk`. These are separate from the legacy serial-rescue outputs.
 
-On the opt-in native profile, PID 1 starts `/bin/lsh` directly as a separate process. The process takes control of the UART and disables echo. Press Enter to display the login prompt; it validates the build-specific maintenance credential before opening a shell session. The image contains a root-only credential record; the private password is emitted separately with the image artifacts. Failed authentication is delayed, input is bounded, and an idle session ends after 15 minutes. Missing or invalid credential files fail closed. Public images retain log-only UART. Other device components can still depend on BusyBox until P2 is complete.
+On the opt-in native profile, PID 1 starts `/bin/lsh` directly on a supported console. Press Enter to open a fresh session. The 0.0.1 demo requires no username or password. Anyone with access to the UART can run the commands in the selected catalog. Keep the console physically isolated. An idle session ends after 15 minutes. The default production profile keeps UART log-only.
 
-PID 1 publishes a root-readable file containing only the router role, service profile, LAN and WAN names and the boot-session identifier. The native shell imports that bounded context after authentication. This file contains no authentication material and does not grant privileges. Diagnostic commands remain read-only. Exit ends the session and PID 1 restarts the maintenance process, requiring authentication again.
+PID 1 publishes a root-readable file containing only the router role, service profile, LAN and WAN names and the boot-session identifier. The native shell imports that bounded context when a session starts. This file contains no authentication material and does not grant privileges. Diagnostic commands remain read-only. Exit ends the session and PID 1 restarts the maintenance process, waiting for Enter again.
 
 ## Qualify the full idle window
 
@@ -24,4 +24,4 @@ After preparing the private native-shell card and the pinned BPI-R3 emulator, ru
 node --test tests/e2e/bpi-r3-native-idle.test.mjs
 ```
 
-The test keeps the actual 15-minute image deadline and leaves the UART untouched while checking authenticated Web access once per minute. It records device uptime and host elapsed time separately, rejects premature expiry or login-process replacement, waits for the idle message, then checks failed and successful authentication in the new session. Whole-second device readings allow one second of rounding. Neither clock nor the guest deadline is changed. Allow up to 18 minutes including startup and failure margins. This is disposable QEMU media evidence; physical UART acceptance remains separate.
+The test keeps the actual 15-minute image deadline and leaves the UART untouched while checking HTTPS access once per minute. It records device uptime and host elapsed time separately, rejects premature expiry or shell process replacement, waits for the idle message, then opens a fresh session without a login prompt. Whole-second device readings allow one second of rounding. Neither clock nor the guest deadline is changed. Allow up to 18 minutes including startup and failure margins. This is disposable QEMU media evidence; physical UART acceptance remains separate.

@@ -1,7 +1,5 @@
 file /etc/securetty ${WORK_DIR}/securetty 0644 0 0
-file /etc/shadow ${WORK_DIR}/serial-shadow 0600 0 0
 file /sbin/serial-rescue platform/linux/serial-rescue 0755 0 0
-slink /bin/login busybox 0755 0 0
 slink /bin/sh busybox 0755 0 0
 slink /bin/ip busybox 0755 0 0
 slink /bin/dmesg busybox 0755 0 0

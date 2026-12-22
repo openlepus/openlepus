@@ -1094,8 +1094,8 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
       (
         "setup_reconnect",
         (
-          "重新连接 LAN 口，自动获取地址后打开新网址。核对原证书指纹，再用原账号和密码登录并确认保存。如有设置卡，可用卡上的信息核对。",
-          "Reconnect the LAN cable and open the new address. Check the original certificate fingerprint, then sign in with the same username and password to confirm. Use your setup card if available.",
+          "重新连接 LAN 口，自动获取地址后打开新网址。核对原证书指纹，再确认保存。如有设置卡，可用卡上的信息核对。",
+          "Reconnect the LAN cable and open the new address. Check the original certificate fingerprint, then confirm the change. Use your setup card if available.",
         ),
       )
     SetupRelay =>
@@ -1202,8 +1202,8 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
       (
         "reset_info",
         (
-          "清除有线和无线配置并重启。保留系统版本、设备身份和用户文件。重启后请访问出厂管理地址 \{@model.Settings::initial().lan}，核对原证书指纹后用原账号和密码登录。如有设置卡，可查阅卡上的信息。输入 RESET 确认。",
-          "Erase wired and wireless settings and restart. The system version, device identity and user files will remain. Reconnect at the factory LAN address \{@model.Settings::initial().lan}. Check the original certificate fingerprint and sign in with the same username and password. Use your setup card if available. Enter RESET to confirm.",
+          "清除有线和无线配置并重启。保留系统版本、设备身份和用户文件。重启后请访问出厂管理地址 \{@model.Settings::initial().lan}，核对原证书指纹后打开管理页面。如有设置卡，可查阅卡上的信息。输入 RESET 确认。",
+          "Erase wired and wireless settings and restart. The system version, device identity and user files will remain. Reconnect at the factory LAN address \{@model.Settings::initial().lan}. Check the original certificate fingerprint before opening the dashboard. Use your setup card if available. Enter RESET to confirm.",
         ),
       )
     Erase => ("erase", ("确认清除并重启", "Erase and restart"))

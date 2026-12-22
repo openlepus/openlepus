@@ -12,31 +12,29 @@ export function setupCard(identity) {
     assert(match, "missing setup field " + id);
     return match[1];
   }
+  assert(!/id="(username|password)"/.test(html));
   return {
     device: field("device"),
-    username: field("username"),
-    password: field("password"),
     fingerprint: field("fingerprint"),
     lan: field("lan"),
     loopback: field("loopback"),
   };
 }
 
-// The TLS certificate and password verifier belong on this device alone.
-// Plaintext login information belongs only on the operator side.
+// Keep the TLS identity unique to this device.
 export function checkDeviceIdentity(identity, device, ...shared) {
   const card = setupCard(identity);
   const load = name => readFileSync(buildPath(identity, name));
   const certificate = new X509Certificate(load("server.crt"));
   assert(certificate.subject === "CN=" + card.device && certificate.fingerprint256 === card.fingerprint);
-  assert(card.password === load("password").toString().trim());
-  for (const file of ["server.crt", "users"]) {
+  assert(!device.includes("etc/admin.users\0"));
+  for (const file of ["server.crt", "server.key"]) {
     const bytes = load(file);
     assert(device.includes(bytes), "missing device " + file);
     assert(shared.every(image => !image.includes(bytes)), "unexpected shared " + file);
   }
   for (const image of [device, ...shared]) {
-    assert(!image.includes(card.password) && !image.includes(card.fingerprint), "setup card in image");
+    assert(!image.includes(card.fingerprint), "setup card in image");
   }
   return card;
 }

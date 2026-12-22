@@ -271,7 +271,7 @@ if (nativeDhcp) test("wired guest reservations across two dashboard languages an
     const router = boot(t, dir, "router", [["wan","11:01"],["lan","12:01"]], port, {wired});
     await router.expect([/^routing ready wan=eth1 lan=eth0$/, /^OpenLepus OS  manager ready$/]);
     const zh = await admin(t, port, {services:wiredServices, router, identity:"wired"});
-    const en = await secondAdmin(zh, "wired");
+    const en = await secondAdmin(zh);
     const before = await networkOnReload(en);
     assert.equal(before.dhcp.storage, "Ready");
     assert.equal(before.dhcp.pool.available, 51);

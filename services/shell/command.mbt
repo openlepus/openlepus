@@ -1,9 +1,8 @@
 ///|
-/// A command result belongs to the caller; selecting this entry does not
-/// authenticate a maintenance session or grant privileges.
+/// The caller selects the command. PID 1 and terminal checks guard console entry.
 #custom.command(name="lsh", dir="bin", kind="command", summary="Open the maintenance shell", profiles=["development", "maintenance"], login=true)
 pub async fn command(args : Array[String]) -> Int32 {
   guard args.is_empty() else { return 2 }
-  native_login()
+  open_console()
   0
 }
