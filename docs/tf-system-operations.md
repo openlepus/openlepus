@@ -60,12 +60,15 @@ retries a write merely because contact was lost.
 
 ## Signed TF update checkpoint
 
+Deferred beyond the [first wired release](first-release.md). The following
+requirements apply to future updates and repair of existing installations.
+
 The current single-payload card cannot meet inactive-slot update and
 rollback merely by replacing `/dev/vda` with an MMC path. Reuse the existing
 package verifier, bounded streaming rules and independent Rescue, but keep
 the board storage and boot-selection adapter explicit.
 
-Before enabling a TF write, the implementation must supply all of these:
+Before enabling a TF upgrade write, the implementation must supply all of these:
 
 1. A reviewed versioned card layout with bounded system destinations, an
    independent recovery location and protected boot/identity/state ranges.
@@ -90,23 +93,23 @@ Before enabling a TF write, the implementation must supply all of these:
 
 This is a remaining board layout/boot integration decision, not a completed
 storage adapter. The design does not select new sector assignments or
-authorize in-place conversion of the working card. If the required physical
-contract needs a new firmware port or storage-layout project, the 0.0.1 plan
-requires an explicit blocker/scope review. Virtual A/B test results cannot
-waive that decision or establish physical durability.
+authorize in-place conversion of the working card. Review any new firmware port
+or storage-layout project separately when scheduling upgrades. Virtual A/B
+test results cannot waive that decision or establish physical durability.
 
 ## Evidence and implementation sequence
 
 | Phase | Check | Gate to the next phase |
 | --- | --- | --- |
-| Admission model | Direct restart/reset, installed update and recovery capabilities; unknown/stale boot identity, conflicting trial and shutdown. | A target cannot acquire an operation by supplying a slot name or CLI input. |
+| Admission model | Direct restart/reset, upgrade refusal and recovery capabilities, unknown/stale boot identity, conflicting trial and shutdown. | A target cannot acquire an operation by supplying a slot name or CLI input. |
 | Host and isolated guest | Existing write gate, reset interruption, reply loss, manager replacement, Shell-free Web and exact process ownership. | Owner and state behavior agree with independent observations. |
 | TF baseline | [SD1 #328](https://github.com/openlepus/openlepus/issues/328), H1, stable identity handoff and repeated unattended cold boot. | Hardware integration uses a recoverable supported card. |
 | Read-only recovery | H2 with normal Linux unavailable, accurate capability/media results and unchanged protected contents. | Only then consider the reviewed write contract. |
-| Physical system operations | Restart/reset, then the accepted update/repair protocol, both Web locales and independent client recovery. | Record revision, artifacts and limits in the release candidate. |
+| Physical system operations | Restart/reset, interrupted first installation and retry on designated media, both Web locales and independent client recovery. | Record revision, artifacts and limits in the release candidate. |
 
-The dependencies are phase-specific: shared board contract → read-only
-recovery → writable update/repair. Restart/reset can be implemented separately
-after the physical baseline without waiting for an A/B layout decision.
+Review the board contract and demonstrate independent read-only recovery
+before testing the initial write and retry on disposable media.
+Restart/reset can proceed after the physical baseline without waiting for
+an A/B layout decision.
 No phase reopens physical Wi-Fi, eMMC installation or modification of
 onboard boot firmware.
