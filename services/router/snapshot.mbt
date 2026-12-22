@@ -86,20 +86,14 @@ pub async fn snapshot() -> @metrics.NetworkReading? {
   let status = record.bind(r => r.status)
   // Sample time after reading both writers. A tick while reading must
   // not make a newly published report appear to come from the future.
-  let observe_dns = live.native_dns() && controller == Some(Current)
-  let wired_dns = if observe_dns && deadline == 0 {
-    live.read_dns(Lan)
-  } else {
-    None
-  }
-  let wireless_dns = if observe_dns &&
-    status is Some(wifi) &&
-    wifi.enabled &&
-    wifi.deadline == 0 {
-    live.read_dns(Radio)
-  } else {
-    None
-  }
+  let (read_lan, read_radio) = dns_scopes(
+    live.native_dns(),
+    controller,
+    deadline,
+    status,
+  )
+  let wired_dns = if read_lan { live.read_dns(Lan) } else { None }
+  let wireless_dns = if read_radio { live.read_dns(Radio) } else { None }
   let sampled_at = @metrics.uptime_seconds()
   // Pair the two clocks before any further asynchronous reads. A wall
   // clock sampled later can move expiry by a second during a slow read.
@@ -194,4 +188,17 @@ fn radio_snapshot(
   }
   let radio = evidence.radio.map(r => { ..r, stations_known: false, })
   ({ ..evidence, radio, }, status.map(s => { ..s, stations: [], }))
+}
+
+///|
+/// Choose both readers from the same controller observation before either
+/// read can yield. Each trial suppresses only its own DNS evidence.
+fn dns_scopes(
+  native : Bool,
+  controller : @model.ControllerState?,
+  deadline : Int32,
+  status : @model.WirelessStatus?,
+) -> (Bool, Bool) {
+  guard native && controller is Some(Current) else { return (false, false) }
+  (deadline == 0, status is Some({ enabled: true, deadline: 0, .. }))
 }
