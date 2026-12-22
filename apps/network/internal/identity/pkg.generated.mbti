@@ -1,0 +1,21 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/network/internal/identity"
+
+// Values
+pub async fn load_local(String) -> Identity
+
+// Errors
+
+// Types and methods
+pub struct Identity {
+  id : String
+  addresses : Array[Bytes]
+  certificate : String
+  fingerprint : String
+  // private fields
+}
+pub async fn Identity::publish(Self, String) -> Unit
+
+// Type aliases
+
+// Traits

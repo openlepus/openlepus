@@ -1,0 +1,13 @@
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/encoding/hex",
+  "moonbitstack/mooncred/x509",
+  "moonbitstack/mooncrypt/hash/sha2",
+  "moonbitstack/mooncrypt/sign/ecdsa",
+  "moonbitstack/moonseed",
+  "moonbitstack/moonseed/system",
+}
+
+import {
+  "moonbitlang/core/async",
+} for "wbtest"

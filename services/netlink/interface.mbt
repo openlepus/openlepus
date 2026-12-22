@@ -84,3 +84,36 @@ pub async fn configure_ipv4(
     fail("interface address could not be verified")
   }
 }
+
+///|
+fn has_address(
+  events : Array[@route.Event],
+  index : Int32,
+  address : Bytes,
+) -> Bool {
+  events.any(event => {
+    event is @route.LinkChanged(link, deleted=false) &&
+    link.index == index &&
+    link.attributes.any(attr => attr.kind() == 1 && attr.payload == address)
+  })
+}
+
+///|
+/// Assign before enabling any port. On controller restart an already
+/// matching address needs no write or carrier transition.
+pub async fn ensure_local_mac(name : String, address : Bytes) -> Unit {
+  let before = dump(@route.Links, 30U)
+  let index = find_interface(before, name)
+  if has_address(before, index, address) {
+    return
+  }
+  guard !link_is_up(before, name, index) else {
+    fail("active interface identity mismatch")
+  }
+  apply(@core_netlink.SetLocalMac(index, address), 31U)
+  let after = dump(@route.Links, 32U)
+  guard find_interface(after, name) == index &&
+    has_address(after, index, address) else {
+    fail("interface identity could not be verified")
+  }
+}

@@ -744,10 +744,14 @@ fn device_pipeline(
   manifest : Array[String],
   gen~ : String = build + "/kernel/out/usr/gen_init_cpio",
   watchdog~ : Bool = false,
+  local_tf~ : Bool = false,
   hardware~ : Bool = false,
   serial_rescue~ : Bool = false,
   native_shell~ : Bool = false,
 ) -> (Plan, Array[String]) raise {
+  guard !local_tf || (hardware && !serial_rescue) else {
+    fail("local identity requires a dedicated TF image")
+  }
   guard !watchdog || (!hardware && !serial_rescue) else {
     fail("watchdog fixture must be isolated")
   }
@@ -757,7 +761,9 @@ fn device_pipeline(
   let wired = work + "/wired"
   let list = work + "/device.list"
   let image = wired + "/boot.cpio"
-  let name = if watchdog {
+  let name = if local_tf {
+    "device-tf-local"
+  } else if watchdog {
     "device-watchdog"
   } else {
     device_name(hardware, serial_rescue, native_shell~)
@@ -771,7 +777,16 @@ fn device_pipeline(
   } else {
     "device-init"
   }
-  let manifests = ["network", "admin", "board", "wired-identity"]
+  let manifests = [
+    "network",
+    "admin",
+    "board",
+    if local_tf {
+      "tf-local"
+    } else {
+      "wired-identity"
+    },
+  ]
   let rescue = if serial_rescue {
     if legacy_serial {
       manifests.push("busybox-reference")
@@ -781,10 +796,17 @@ fn device_pipeline(
   } else {
     @sh.seq([])
   }
-  let files = task(
+  let credentials = if local_tf {
+    task("Create empty TF staging directory", () => {
+      @fs.mkdir(wired, permission=0o700)
+    })
+  } else {
+    task(
       "Create wired identity",
       identity(wired, "Wired", days=if hardware { 365 } else { 2 }),
-    ) +
+    )
+  }
+  let files = credentials +
     rescue +
     task("List device files", () => {
       listing(
@@ -1273,9 +1295,12 @@ fn r3_disk_names(
   rescue : Bool,
   watchdog~ : Bool = false,
   native_shell~ : Bool = false,
+  local_tf~ : Bool = false,
   uboot~ : Bool = false,
 ) -> (String, String) {
-  if watchdog {
+  if local_tf {
+    ("tf-local-disk", ".openlepus-bpi-r3-tf-local")
+  } else if watchdog {
     ("watchdog-disk", ".openlepus-bpi-r3-watchdog")
   } else if uboot {
     ("uboot-rescue-disk", ".openlepus-bpi-r3-uboot-rescue")
@@ -1301,6 +1326,7 @@ fn r3_disk(
   rescue~ : Bool = false,
   serial_rescue~ : Bool = false,
   native_shell~ : Bool = false,
+  local_tf~ : Bool = false,
   uboot~ : Bool = false,
   macs~ : Array[String]? = None,
 ) -> async () -> Unit {
@@ -1311,6 +1337,7 @@ fn r3_disk(
       rescue,
       watchdog~,
       native_shell~,
+      local_tf~,
       uboot~,
     )
     let dest = work + "/" + name
@@ -1435,6 +1462,7 @@ async fn check_r3_disk(
   rescue~ : Bool = false,
   serial_rescue~ : Bool = false,
   native_shell~ : Bool = false,
+  local_tf~ : Bool = false,
   uboot~ : Bool = false,
 ) -> Unit {
   let (name, marker) = r3_disk_names(
@@ -1443,6 +1471,7 @@ async fn check_r3_disk(
     rescue,
     watchdog~,
     native_shell~,
+    local_tf~,
     uboot~,
   )
   if !@fs.readdir(board).contains(name) {
@@ -1475,6 +1504,7 @@ fn r3_pipeline(
   serial_rescue~ : Bool = false,
   watchdog~ : Bool = false,
   native_shell~ : Bool = false,
+  local_tf~ : Bool = false,
   uboot~ : Bool = false,
   uboot_release~ : Array[String] = [],
 ) -> (Plan, Array[String]) raise {
@@ -1485,7 +1515,11 @@ fn r3_pipeline(
   let tree = board + "/kernel/out/arch/arm64/boot"
   let kernel = tree + "/Image"
   let dtb = tree + "/dts/mediatek/mt7986a-bananapi-bpi-r3-sd.dtb"
-  let physical = hardware is Some(_)
+  guard !local_tf ||
+    (hardware is None && !rescue && !uboot && !serial_rescue && !watchdog) else {
+    fail("TF local identity cannot use a provisioned or recovery profile")
+  }
+  let physical = local_tf || hardware is Some(_)
   guard !watchdog || (!physical && !rescue && !uboot && !serial_rescue) else {
     fail("watchdog fixture must be isolated")
   }
@@ -1494,7 +1528,9 @@ fn r3_pipeline(
   }
   let archive = build +
     "/" +
-    (if watchdog {
+    (if local_tf {
+      "device-tf-local"
+    } else if watchdog {
       "device-watchdog"
     } else {
       device_name(physical, serial_rescue, native_shell~)
@@ -1577,7 +1613,7 @@ fn r3_pipeline(
           "fdtput -t bx sd.dtb \{targets[i]} mac-address \{octets}",
       )
     }
-  } else {
+  } else if !local_tf {
     for
       (node, suffix) in [
         (eth + "/mac@0", ["01", "10"]),
@@ -1591,8 +1627,25 @@ fn r3_pipeline(
       )
     }
   }
-  let Step(state) = scratch["Format BPI-R3 state"] <+
-    "mkfs.ext4 -q -L state state 32M"
+  let state = if local_tf {
+    task("Seed TF identity marker", () => {
+      @fs.mkdir(work + "/seed", permission=0o700)
+      @fs.write_text(
+        work + "/seed/identity",
+        "OpenLepus TF fresh v1\n",
+        permission=0o600,
+        create_mode=CreateNew,
+      )
+    }) +
+    @sh.seq([
+      scratch["Format fresh TF state"] <+
+        "mkfs.ext4 -q -L state -d seed state 32M",
+    ])
+  } else {
+    @sh.seq([
+      scratch["Format BPI-R3 state"] <+ "mkfs.ext4 -q -L state state 32M",
+    ])
+  }
   // sgdisk prints device reread advice even on regular files.
   let partition : @process.Cmd = scratch <+ "sgdisk \{r3_partitions()} sd.img"
   let layout = @sh.seq([
@@ -1616,6 +1669,7 @@ fn r3_pipeline(
       rescue~,
       serial_rescue~,
       native_shell~,
+      local_tf~,
       uboot~,
       macs=hardware.map(r3_hardware_macs),
     ),
@@ -1659,6 +1713,7 @@ fn r3_pipeline(
       serial_rescue~,
       watchdog~,
       native_shell~,
+      local_tf~,
       uboot~,
     )
   })
@@ -1668,6 +1723,7 @@ fn r3_pipeline(
     rescue,
     watchdog~,
     native_shell~,
+    local_tf~,
     uboot~,
   )
   (inputs + prepare + assemble + check, [disk])
@@ -1703,7 +1759,7 @@ fn r3_hardware_macs(lines : Array[String]) -> Array[String] raise {
 ///|
 let usage : String =
   #|Usage: moon run tools/image.mbtx -- [--preview|--mermaid|--dot] [--jobs N] COMMAND
-  #|  lab | device [--hardware [--serial-rescue|--native-shell]|--watchdog] | bpi-r3 [--hardware MAC_FILE [--serial-rescue|--native-shell]|--rescue|--uboot-rescue|--watchdog]
+  #|  lab | device [--tf-local|--hardware [--serial-rescue|--native-shell]|--watchdog] | bpi-r3 [--tf-local|--hardware MAC_FILE [--serial-rescue|--native-shell]|--rescue|--uboot-rescue|--watchdog]
   #|  factory --direct|--efi [--native-shell|--development-shell|--lab-reference]
   #|  update VERSION --direct|--efi [--pad-test|--maintenance-installation [--native-shell]|--development-installation [--development-shell]|--lab-reference [--pad-test]]
   #|  identity PATH "Direct EFI"|EFI|Lab|Wired | provision SOURCE OUTPUT
@@ -1833,6 +1889,7 @@ async fn main {
     ["bpi-r3"]
     | ["bpi-r3", "--rescue"]
     | ["bpi-r3", "--uboot-rescue"]
+    | ["bpi-r3", "--tf-local"]
     | ["bpi-r3", "--watchdog"]
     | ["bpi-r3", "--hardware", _]
     | ["bpi-r3", "--hardware", _, "--serial-rescue" | "--native-shell"] => {
@@ -1850,7 +1907,8 @@ async fn main {
       let watchdog = args is ["bpi-r3", "--watchdog"]
       let rescue = args is ["bpi-r3", "--rescue"]
       let uboot = args is ["bpi-r3", "--uboot-rescue"]
-      let uboot_release = if hardware is None {
+      let local_tf = args is ["bpi-r3", "--tf-local"]
+      let uboot_release = if !local_tf && hardware is None {
         @fs.read_lines("platform/boards/bpi-r3/openlepus-uboot.sha256")
       } else {
         []
@@ -1863,6 +1921,7 @@ async fn main {
           build,
           work,
           lines,
+          local_tf~,
           hardware~,
           rescue~,
           serial_rescue~,
@@ -1878,12 +1937,13 @@ async fn main {
         (
           target == "device" &&
           options
-          is (["--hardware"]
+          is (["--tf-local"]
+          | ["--hardware"]
           | ["--hardware", "--serial-rescue" | "--native-shell"]
           | ["--watchdog"])
         ) else {
         fail(
-          "Expected lab or device [--hardware [--serial-rescue|--native-shell]|--watchdog]",
+          "Expected lab or device [--tf-local|--hardware [--serial-rescue|--native-shell]|--watchdog]",
         )
       }
       let watchdog = options is ["--watchdog"]
@@ -1903,6 +1963,7 @@ async fn main {
             work,
             lines,
             gen~,
+            local_tf=options is ["--tf-local"],
             hardware~,
             serial_rescue~,
             watchdog~,
@@ -2470,4 +2531,37 @@ async test "native shell and legacy serial images use isolated artifacts" {
     dir + "/hardware-native-shell-disk/.openlepus-bpi-r3-hardware-native-shell",
   )
   check_r3_disk(dir, hardware=true, serial_rescue=true, native_shell=true)
+}
+
+///|
+async test "local TF identity starts with a seed marker and no provisioned credentials" {
+  let (device, outputs) = device_pipeline(
+    "build",
+    "stage",
+    ["digest  a.apk", "digest  busybox-1.apk"],
+    hardware=true,
+    local_tf=true,
+  )
+  assert_eq(outputs, ["device-tf-local"])
+  assert_true(device.inspect().find("Create wired identity").is_empty())
+  let lines = [
+    "digest  openwrt-25.12.6-mediatek-filogic-bananapi_bpi-r3-sdcard.img.gz",
+  ]
+  let (plan, disks) = r3_pipeline("build", "stage", lines, local_tf=true)
+  assert_eq(disks, ["tf-local-disk"])
+  let view = plan.inspect()
+  assert_true(view.find("Set lab MAC").is_empty())
+  assert_true(view.find("Set provisioned Ethernet MAC").is_empty())
+  let assemble = view.find("Assemble BPI-R3 hardware SD")[0]
+  assert_true(assemble.requires(view.find("Seed TF identity marker")[0]))
+  ignore(
+    @test.expect_error(() => {
+      r3_pipeline("build", "stage", lines, local_tf=true, hardware=Some([]))
+    }),
+  )
+  ignore(
+    @test.expect_error(() => {
+      r3_pipeline("build", "stage", lines, local_tf=true, rescue=true)
+    }),
+  )
 }

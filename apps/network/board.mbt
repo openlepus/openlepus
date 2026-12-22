@@ -108,6 +108,26 @@ async fn prepare_bpi_r3() -> Unit {
     state_partition(@fs.read_text(event)) else {
     fail("BPI-R3 state partition required")
   }
+  if @fs.exists("/etc/tf-local") {
+    @linux.FileSystem::Ext4(state, restricted=false).ensure(
+      "/state",
+      @fs.read_text("/proc/self/mounts"),
+    )
+    let identity = @identity.load_local("/state")
+    for
+      i, name in ["eth0", "eth1", "wan", "lan0", "lan1", "lan2", "lan3", "lan4"] {
+      // The optional SFP port may fail PHY registration. Keep its slot
+      // reserved even when Linux exposes only the copper ports.
+      if name == "lan4" && !@fs.readdir("/sys/class/net").contains(name) {
+        continue
+      }
+      @netlink.ensure_local_mac(name, identity.addresses[i])
+    }
+    identity.publish("/run")
+    println(
+      "Wired device \{identity.id} certificate SHA256 \{identity.fingerprint}",
+    )
+  }
   println("BPI-R3 microSD state and switch ports ready")
 }
 

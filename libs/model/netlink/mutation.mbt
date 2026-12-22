@@ -5,6 +5,7 @@
 pub(all) enum Mutation {
   LinkUp(Int32)
   LinkDown(Int32)
+  SetLocalMac(Int32, Bytes)
   AddAddress(Int32, Bytes, Int32)
   DeleteAddress(Int32, Bytes, Int32)
   ReplaceDefaultRoute(Int32, Bytes)
@@ -22,6 +23,7 @@ pub fn Mutation::request(
   let index = match self {
     LinkUp(index)
     | LinkDown(index)
+    | SetLocalMac(index, _)
     | AddAddress(index, _, _)
     | DeleteAddress(index, _, _)
     | ReplaceDefaultRoute(index, _)
@@ -35,6 +37,15 @@ pub fn Mutation::request(
       @wire.write_u32(body, 8, if self is LinkUp(_) { 1U } else { 0U })
       @wire.write_u32(body, 12, 1U) // change only IFF_UP
       (16, 5, Bytes::from_array(body))
+    }
+    SetLocalMac(_, address) => {
+      guard address.length() == 6 && (address[0] & b'\x03') == b'\x02' else {
+        fail("local unicast Ethernet address required")
+      }
+      let body : FixedArray[Byte] = FixedArray::make(16, 0)
+      @wire.write_u32(body, 4, index.reinterpret_as_uint())
+      let attrs = @wire.encode_attributes([{ raw_kind: 1, payload: address, }]) // IFLA_ADDRESS
+      (16, 5, Bytes::from_array(body) + attrs)
     }
     AddAddress(_, address, prefix) | DeleteAddress(_, address, prefix) => {
       guard address.length() == 4 && prefix >= 1 && prefix <= 32 else {

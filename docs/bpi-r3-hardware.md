@@ -55,6 +55,49 @@ Relative to the [build directory](development.md#build-directory), the outputs a
 
 The hardware variant sets all eight Ethernet addresses and creates a unique TLS key and a 365-day self-signed certificate. Rebuilding `device --hardware` replaces the provisioning identity; rebuild the dependent disk and hand out the matching setup card together. The emulator's `device/` and `bpi-r3/disk/` outputs remain independent. These commands create regular files and do not write block devices or the board's factory area. The image contains the OpenLepus DHCPv4 server and DNS forwarder.
 
+## First boot with local addresses
+
+The experimental `--tf-local` profile is for an isolated BPI-R3 with
+**no verified factory Ethernet addresses**. Keep the provisioned profile
+for boards with known addresses. This profile does not discover factory
+partitions or change the original firmware or calibration. It uses the
+standard 4 GiB SD layout. The compact FIT experiment is separate.
+
+After preparing the [emulator tools and board kernel](testing.md#boot-from-a-virtual-microsd-card),
+run these commands in a private build directory configured for the project.
+They produce regular files and exercise two disposable guest copies.
+
+```sh
+moon run tools/build.mbtx -- arm64 device
+moon run tools/image.mbtx -- device --tf-local
+moon run tools/image.mbtx -- bpi-r3 --tf-local
+OPENLEPUS_BPI_R3_TARGET=tf-local moon run tools/e2e.mbtx -- bpi-r3-identity
+```
+
+The template under `bpi-r3/tf-local-disk/` contains an explicit fresh
+marker on p8. Only that marker permits initialization. The network owner
+checks the board, SD partition and mount, obtains OS randomness and stages
+a device ID, P-256 key and eight local unicast addresses. A synchronized
+file replaces the marker by rename. The owner syncs the directory and
+checks the record before publishing anything. A missing, truncated or
+invalid identity prevents startup. The digest checks accidental damage.
+Keep initialized media private and never clone it for another device.
+
+The Linux order is eth0, eth1, wan and lan0 through lan4. A missing
+optional SFP interface leaves its address reserved. U-Boot may use a
+temporary address before Linux starts. The runtime directory under
+`/run/device` supplies the certificate and key to HTTPS through symlinks.
+A controller restart checks the existing files and active interfaces.
+No setup card, password or Web account is generated.
+
+On an isolated bench, compare the full SHA-256 fingerprint on the trusted
+serial console with the self-signed certificate at the initial wired
+address before using the dashboard. The certificate covers 2020-01-01
+through 2040-01-01 UTC independently of the router clock. Verify it again
+after a restart. Independent fingerprint delivery without UART, hardware
+qualification, settings reset and reuse from Web Rescue remain open.
+Physical UEFI support is outside this profile.
+
 ## Optional serial rescue console
 
 Build a separate hardware TF card with a UART shell for maintenance when Linux has started and the Web interface is unavailable.

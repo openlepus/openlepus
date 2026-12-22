@@ -21,6 +21,13 @@ test "mutation requests encode only the intended link, address and route" {
   assert_eq(@wire.u32(link.payload, 4), 7U)
   assert_eq(@wire.u32(link.payload, 8), 1U)
   assert_eq(@wire.u32(link.payload, 12), 1U)
+  let mac = SetLocalMac(7, b"\x02\x01\x02\x03\x04\x05").request(49U)
+  assert_eq((mac.header.kind, mac.header.flags), (16, 5))
+  assert_eq(@wire.u32(mac.payload, 4), 7U)
+  assert_eq(
+    mac.payload[8:].to_owned(),
+    b"\x00\x00\x00\x00\x00\x00\x00\x00\x0a\x00\x01\x00\x02\x01\x02\x03\x04\x05\x00\x00",
+  )
   let down = LinkDown(7).request(46U)
   assert_eq(@wire.u32(down.payload, 8), 0U)
   assert_eq(@wire.u32(down.payload, 12), 1U)
@@ -56,6 +63,9 @@ test "mutations reject invalid interface addresses before encoding" {
   for
     change in [
       LinkUp(0),
+      SetLocalMac(1, b"short"),
+      SetLocalMac(1, b"\x00abcde"),
+      SetLocalMac(1, b"\x03abcde"),
       AddAddress(1, b"bad", 24),
       AddAddress(1, b"1234", 0),
       DeleteAddress(1, b"1234", 33),
