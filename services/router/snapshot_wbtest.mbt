@@ -219,3 +219,31 @@ test "extra separators preserve the boot deadline of each native grant" {
     assert_false(conflicts(plan, [pool, line], 601UL, 0UL))
   }
 }
+
+///|
+test "DNS scopes require a current owner and independent settled settings" {
+  let wifi : @model.WirelessStatus = {
+    enabled: true,
+    ssid: "lab",
+    stations: [],
+    deadline: 0,
+    trial_id: None,
+    notice: Quiet,
+  }
+  let current = Some(@model.Current)
+  assert_eq(dns_scopes(false, current, 0, Some(wifi)), (false, false))
+  for owner in [None, Some(@model.ControllerState::Stale)] {
+    assert_eq(dns_scopes(true, owner, 0, Some(wifi)), (false, false))
+  }
+  assert_eq(dns_scopes(true, current, 0, Some(wifi)), (true, true))
+  assert_eq(dns_scopes(true, current, 1, Some(wifi)), (false, true))
+  assert_eq(dns_scopes(true, current, 0, None), (true, false))
+  assert_eq(
+    dns_scopes(true, current, 0, Some({ ..wifi, enabled: false, })),
+    (true, false),
+  )
+  assert_eq(
+    dns_scopes(true, current, 0, Some({ ..wifi, deadline: 1, })),
+    (true, false),
+  )
+}
