@@ -18,10 +18,13 @@ export function checkHardwareLayout(archive) {
 }
 
 // The emulator may inject faults into PID 1, never into the device services.
-export async function checkDevicePrograms(dir, archive, program) {
+export async function checkDevicePrograms(dir, archive, program, {tf = false} = {}) {
   const entries = checkHardwareLayout(archive);
+  assert.equal(entries.includes("etc/tf-operations"), tf, "TF operations marker");
+  assert.equal(entries.includes("etc/tf-local"), tf, "local TF identity profile");
+  const page = tf ? "tf" : "router";
   assert.deepEqual(entries.filter(name => /^www\/.*\.html$/.test(name)).sort(),
-    ["www/router-en.html", "www/router-zh-CN.html"], "direct device serves only Router pages");
+    ["www/" + page + "-en.html", "www/" + page + "-zh-CN.html"], "direct device pages");
   await checkCommandArchive(archive, "production", program);
   assert.deepEqual(auditBusybox(archive), [], "device BusyBox inventory");
   assert(!entries.some(path => /(^|\/)(dnsmasq|lab|observer|hostapd|nginx|admin\.conf|https-trace)$/.test(path)));
