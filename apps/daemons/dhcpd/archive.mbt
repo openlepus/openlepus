@@ -194,3 +194,15 @@ fn Authority::decode_archive(
   }
   (store, refresh)
 }
+
+///|
+fn valid_boot(bytes : BytesView) -> Bool {
+  bytes.length() == 16 && (bytes[6] & 0xf0) == 0x40 && (bytes[8] & 0xc0) == 0x80
+}
+
+///|
+fn table_changed(previous : @dhcp.Snapshot, next : @dhcp.Snapshot) -> Bool {
+  previous.leases != next.leases ||
+  previous.conflicts != next.conflicts ||
+  previous.holds != next.holds
+}

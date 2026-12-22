@@ -14,11 +14,6 @@ priv struct Volume {
 }
 
 ///|
-fn valid_boot(bytes : BytesView) -> Bool {
-  bytes.length() == 16 && (bytes[6] & 0xf0) == 0x40 && (bytes[8] & 0xc0) == 0x80
-}
-
-///|
 fn boot_id(text : String) -> Bytes raise {
   let value = text.trim().to_owned()
   guard value.split("-").to_array() is [a, b, c, d, e] &&

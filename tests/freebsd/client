@@ -1,0 +1,15 @@
+set -eu
+test "$(readlink /proc/self/ns/net)" = "$(cat lab.net)"
+export NO_PROXY='*'
+"${BUSYBOX:-../usr/bin/busybox}" udhcpc -i lan -q -n -f -t 4 -T 1 -s "$PWD/lease"
+read ip gw dns <assigned
+test "$gw" = "10.$1.0.1"
+test "$ip" = "10.$1.0.100"
+test "$dns" = "$gw"
+ip route get 198.51.100.2
+test "$(dig +time=2 +tries=1 +short @$dns router.openlepus.test A)" = "$gw"
+wan=$(dig +time=2 +tries=1 +short @$dns wan.openlepus.test A)
+test "$wan" = 198.51.100.2
+test "$(dig +tcp +time=2 +tries=1 +short @$dns wan.openlepus.test A)" = "198.51.100.2"
+curl -fsS --resolve "wan.openlepus.test:80:$wan" --max-time 5 "http://wan.openlepus.test/?phase=$2"
+curl -sS --max-time 6 --cacert root/etc/admin.crt -w 'HTTPS %{http_code}\n' -o /dev/null "https://$gw/"

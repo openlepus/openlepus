@@ -1,0 +1,54 @@
+--- socket.c
++++ socket.c
+@@ -169,3 +169,3 @@
+     }
+-# elif defined(__MACH__)
++# elif defined(__MACH__) || defined(__FreeBSD__)
+     if (setsockopt(sock, SOL_SOCKET, SO_REUSEPORT, &enable, sizeof(int)) < 0) {
+@@ -203,3 +203,3 @@
+   mreq.ipv6mr_interface = if_index;
+-  return setsockopt(sock, IPPROTO_IPV6, IPV6_ADD_MEMBERSHIP, &mreq, sizeof(struct ipv6_mreq));
++  return setsockopt(sock, IPPROTO_IPV6, IPV6_JOIN_GROUP, &mreq, sizeof(struct ipv6_mreq));
+ }
+--- thread_pool.c
++++ thread_pool.c
+@@ -115,3 +115,3 @@
+   return 0;
+-#elif defined(__MACH__)
++#elif defined(__MACH__) || defined(__FreeBSD__)
+   return 1;
+--- fs.c
++++ fs.c
+@@ -1410,2 +1410,32 @@
+
++#elif defined(__FreeBSD__)
++  // The guest reads regular files through open handles.
++  if (file->kind != BY_HANDLE) {
++    errno = ENOSYS;
++    return -1;
++  }
++  struct stat s;
++  if (fstat(file->fd, &s) < 0)
++    return -1;
++
++  int offset = 0;
++  output->returned_mask = request;
++  if (request & STAT_FILE_KIND)
++    output->properties[offset++] = S_ISREG(s.st_mode) ? Regular :
++      S_ISDIR(s.st_mode) ? Directory : UnknownFileKind;
++  if (request & STAT_FILE_SIZE)
++    output->properties[offset++] = s.st_size;
++  if (request & STAT_DEVICE_ID)
++    output->properties[offset++] = s.st_dev;
++  if (request & STAT_FILE_ID)
++    output->properties[offset++] = s.st_ino;
++
++  struct timespec times[] = {s.st_atim, s.st_mtim, s.st_ctim, s.st_birthtim};
++  for (int i = 0; i < 4; i++) {
++    if (request & (STAT_ACCESS_TIME << i)) {
++      output->properties[offset++] = times[i].tv_sec;
++      output->properties[offset++] = times[i].tv_nsec;
++    }
++  }
++  return 0;
+ #else

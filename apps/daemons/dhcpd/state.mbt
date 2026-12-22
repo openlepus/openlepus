@@ -62,13 +62,6 @@ fn table(snapshot : @dhcp.Snapshot, now : UInt64, epoch : UInt64) -> String {
 }
 
 ///|
-fn table_changed(previous : @dhcp.Snapshot, next : @dhcp.Snapshot) -> Bool {
-  previous.leases != next.leases ||
-  previous.conflicts != next.conflicts ||
-  previous.holds != next.holds
-}
-
-///|
 fn Authority::report_table(
   self : Authority,
   snapshot : @dhcp.Snapshot,

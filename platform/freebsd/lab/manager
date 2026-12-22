@@ -1,0 +1,2 @@
+ROLE=2 /router >>/run/mgr 2>&1 &
+echo $! >/run/mpid

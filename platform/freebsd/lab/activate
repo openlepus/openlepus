@@ -1,0 +1,28 @@
+[ "$(/rescue/sysctl -n kern.ostype)" = FreeBSD ] || exit 1
+set -e
+export PATH=/rescue:/sbin:/bin
+case "$1" in 42|43|44) ;; *) exit 2 ;; esac
+export SUBNET=$1
+echo "SWITCH $1"
+if [ -f /run/workers ]; then
+ read dh dn </run/workers
+ kill "$dh" "$dn" || :
+ sleep 0.1
+fi
+ifconfig vtnet0 inet 10.$1.0.1/24 up
+pfctl -f - <<EOF
+nat on vtnet1 inet from 10.$1.0.0/24 to any -> 198.51.100.1
+block in quick on vtnet1 inet proto tcp to any port { 53 443 }
+block in quick on vtnet1 inet proto udp to any port { 53 67 }
+pass all
+EOF
+pfctl -F states
+pfctl -sn
+/dhcpd </dev/null >>/run/dhcp 2>&1 &
+dh=$!
+/dnsd </dev/null >>/run/dns 2>&1 &
+dn=$!
+echo "$dh $dn" >/run/workers
+sleep 0.3
+kill -0 "$dh" "$dn"
+ifconfig vtnet0

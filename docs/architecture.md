@@ -132,6 +132,8 @@ Linux and UEFI Web Rescue share [DHCPv4 lease decisions](../libs/model/service/d
 
 Web Rescue shares the [MoonBit server](../apps/rescue/server/) and lwIP transport across UEFI and U-Boot. UEFI loads `rescue.efi` and supplies SNP and block I/O. U-Boot starts `rescue.bin` with `go` and supplies raw Ethernet, time and console callbacks through the [standalone ABI](../platform/uboot/standalone_abi.h). [BPI-R3 QEMU](testing.md#verify-standalone-u-boot-rescue-in-qemu) verifies Linux and both firmware paths. The separate [legacy EFI loader](firmware.md#efi-recovery) starts Linux from recovery slot R.
 
+The experimental [FreeBSD ARM64 target](../platform/freebsd/) runs httpd, Manager and Network Controller as separate processes. Both Unix socket connections reuse the MoonBit RawFdStream channel. The FreeBSD adapter checks local peer credentials against the PID holding the expected role lock and signals listener readiness through kqueue. Manager relays wired changes and reads trial status. The controller owns the deadline, replaces the virtual LAN address, updates PF NAT and restarts the OpenLepus DHCP and DNS workers. Manager can reconnect to the pending trial. The lab stores confirmations and per-subnet leases in tmpfs and has no automatic process supervisor.
+
 The [Zephyr RTOS switch](../platform/rtos/) is a separate target: MoonBit owns switching, VLANs and service decisions, while Zephyr provides packet I/O, timers and emulated flash. Its HTTP management is unauthenticated and intended for isolated labs. It has only been verified in QEMU; no physical RTOS board has been qualified.
 
 | Service | Linux | UEFI Web Rescue | U-Boot Web Rescue |

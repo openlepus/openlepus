@@ -1,0 +1,26 @@
+import {
+  "openlepus/model/service",
+  "moonbitlang/core/async/raw_fd",
+  "openlepus/daemons/httpd/proxy",
+  "openlepus/daemons/httpd/transport",
+  "openlepus/services/metrics",
+  "openlepus/daemons/httpd/channel",
+  "openlepus/daemons/httpd/protocol",
+  "moonbitlang/core/async/io",
+  "openlepus/web/assets",
+  "openlepus/web/pages",
+  "openlepus/web/routes",
+  "openlepus/model",
+  "openlepus/model/ui",
+  "openlepus/services/feed",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/socket",
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+}
+
+supported_targets = "llvm"
+
+pkgtype(kind: "executable")
