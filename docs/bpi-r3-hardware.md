@@ -86,6 +86,12 @@ OPENLEPUS_BPI_R3_TARGET=hardware node --test --test-concurrency=1 tests/e2e/{bpi
 
 The tests exercise automatic SD boot, the matching setup card, offline HTTPS access, DHCP leases, DNS forwarding, NAT, upstream loss and persisted settings across a restart. The CI job reuses the same cached emulator, kernel and firmware for both variants. Emulator results do not establish physical boot, electrical behavior, wireless support or eMMC installation.
 
+The [hardware test](../tests/e2e/bpi-r3.test.mjs) checks both GPT copies
+on the 4 GiB image and on a disposable file extended to 8 GiB. It moves the
+backup GPT to the end of that file, verifies the eight partition extents
+and compares every byte from BL2 through the state partition with the
+source. Check the actual card separately after any approved write.
+
 After building the serial rescue variant, run `node --test tests/e2e/bpi-r3-serial.test.mjs` to check direct entry, shell diagnostics, Web manager replacement and exit on the virtual UART.
 
 For diagnosis, create a private directory and set `OPENLEPUS_BPI_R3_LOG_DIR` to its absolute path when running the tests. The driver retains the last 128 KiB of each guest's serial output in a separate mode-600 file. Keep these logs private; they can contain device identity and network data.
@@ -110,6 +116,23 @@ GPT was relocated to the larger card's end. Manual TF reads and boot, and
 later UART/TFTP RAM boots, restored access. These results do not qualify
 unattended cold startup or establish whether the card, timing or controller
 initialization caused the failure.
+
+On the same board, a 7.40 GiB spare with the archived
+[0630f07](https://github.com/openlepus/openlepus/tree/0630f07) maintenance
+image completed two consecutive unattended cold starts. Each serial trace
+showed an SD cold reset, both environment reads, three successful payload
+reads, Linux, state readiness and HTTPS. The wired peer verified the
+certificate and system API both times. After the second start the legacy
+WebSocket snapshot, client lease and UDP/TCP local DNS agreed. The original
+card remains unqualified.
+
+That older boot path left GMAC0 at the random U-Boot address. The other
+seven Linux addresses matched. A separate RAM boot of
+[84df46e](https://github.com/openlepus/openlepus/tree/84df46e) verified both
+volatile U-Boot GMAC values, all eight Linux addresses and the peer's
+LAN0 neighbor entry. It also passed HTTPS, SSE, lease and local DNS checks.
+Repeat on the selected TF image without UART input or network boot before
+accepting the current identity handoff.
 
 The message comes from U-Boot's multi-block read path when its following
 CMD12 stop command fails. Capture the preceding MMC errors before changing
