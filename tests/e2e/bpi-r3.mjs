@@ -159,7 +159,9 @@ export async function bootR3(t, dir, {
   wan = false, port, rescue = false, serialRescue = false, nativeShell = false,
   serialInput = false, faultReady = false,
   prepareDisk, staticWan = false, wanDhcp = false, echoPeer = false,
+  manualRescue = false,
 } = {}) {
+  assert(!manualRescue || (rescue && serialInput));
   assert(!rescue || (!serialRescue && ["rescue", "uboot-rescue"].includes(target) &&
     !wan && (port !== undefined || target === "uboot-rescue")));
   const disk = await cardFor(dir, serialRescue, nativeShell);
@@ -204,11 +206,20 @@ export async function bootR3(t, dir, {
   }
   t.after(stop);
   await expect([/BROM: SD boot/, /BL2: .*mt7986-sdmmc-ddr4/, /Detected DRAM size: 2048MB/,
-    /BL31: v/, /Model: BananaPi BPi-R3/, /mmc0 is current device/]);
+    /BL31: v/, /Model: BananaPi BPi-R3/]);
+  if (manualRescue) {
+    await expect(/Web Rescue \(read only\)/, 30000);
+    vm.stdin.write("\x1b[B\r");
+    await expect(/OpenLepus: manual SD Rescue/, 10000);
+  }
+  await expect(/mmc0 is current device/);
   mark("SD and U-Boot");
   if (rescue) {
-    await expect([/Bad Linux ARM64/, /OpenLepus: automatic SD Rescue/]);
-    mark("automatic Rescue fallback");
+    if (manualRescue) mark("manual Rescue selection");
+    else {
+      await expect([/Bad Linux ARM64/, /OpenLepus: automatic SD Rescue/]);
+      mark("automatic Rescue fallback");
+    }
     if (target === "uboot-rescue") {
       await expect(/## Starting application at 0x60000000/);
       await expect(/OpenLepus Rescue: U-Boot \+ lwIP listening 10\.0\.2\.15:80/);

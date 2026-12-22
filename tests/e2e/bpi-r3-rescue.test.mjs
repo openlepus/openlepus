@@ -55,15 +55,7 @@ async function verifyEthernet(path) {
 
 async function preserved(file) {
   const sum = createHash("sha256"), mib = 1024 * 1024;
-  if (standalone) {
-    for await (const bytes of createReadStream(file, {highWaterMark:mib})) sum.update(bytes);
-    return sum.digest("hex");
-  }
-  // Includes BL2, both environments, Factory, FIP, Rescue and its own DTB,
-  // plus the state partition holding settings and saved leases.
-  for (const [start, length] of [[0, 64 * mib], [512 * mib, 32 * mib]]) {
-    for await (const bytes of createReadStream(file, {start, end:start + length - 1})) sum.update(bytes);
-  }
+  for await (const bytes of createReadStream(file, {highWaterMark:mib})) sum.update(bytes);
   return sum.digest("hex");
 }
 
@@ -97,6 +89,24 @@ test("BPI-R3 automatically serves Web Rescue from the same TF card after a damag
     await router.stop();
   }
   router = await bootR3(t, dir, {rescue:true, port, serialInput:standalone});
+  await checkReadOnly(router, port);
+});
+
+test("BPI-R3 manual Web Rescue leaves a bootable card intact", {timeout:180000}, async t => {
+  const dir = await mkdtemp("/tmp/openlepus-r3-menu-");
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const file = await cardFor(dir);
+  const before = await preserved(file);
+  const port = await loopbackPort();
+  const router = await bootR3(t, dir, {rescue:true, manualRescue:true, serialInput:true, port});
+  await checkReadOnly(router, port);
+  await router.stop();
+  assert.equal(await preserved(file), before, "manual Rescue changed the card");
+  const linux = await bootR3(t, dir, {port:await loopbackPort()});
+  await linux.stop();
+});
+
+async function checkReadOnly(router, port) {
   const origin = "http://127.0.0.1:" + port;
   const media = standalone ? "unavailable" : "unsupported";
   const facts = standalone ? ["uboot", "ethernet"] : ["uefi", "snp"];
@@ -138,4 +148,4 @@ test("BPI-R3 automatically serves Web Rescue from the same TF card after a damag
     await router.expect(/## Application terminated/);
     await router.stop();
   }
-});
+}
