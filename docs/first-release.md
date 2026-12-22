@@ -54,7 +54,7 @@ remaining limits on the final candidate. Missing evidence stays open.
 | F25 | Check English and Simplified Chinese, theme and formatting offline. | Dashboard and Rescue on offered profiles |
 | F26 | Check narrow and desktop layouts, touch and keyboard. Preserve drafts, focus and visible trials during updates. | [Interface review](https://github.com/openlepus/openlepus/issues/332) |
 | F27 | Inspect actual hard links, role ownership and dependencies. Exclude lab hooks, BusyBox and dnsmasq from production. | [Dispatch](https://github.com/openlepus/openlepus/issues/209) and [fresh installed profiles](https://github.com/openlepus/openlepus/issues/228) |
-| F28 | Verify generic image identity, checksums, notices and bilingual first-use and recovery instructions. | [REL2](https://github.com/openlepus/openlepus/issues/379) follows candidate acceptance. Publication is separate. |
+| F28 | Verify generic image identity, checksums, [component notices](firmware-licenses.md#wired-tf-system-files) and bilingual first-use and recovery instructions. | [REL2](https://github.com/openlepus/openlepus/issues/379) follows candidate acceptance. Publication is separate. |
 
 ## Release blockers
 
