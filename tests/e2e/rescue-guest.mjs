@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { once } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { ownGuest, withGuestDirectory } from "./guest-process.mjs";
+import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { buildPath } from "./artifacts.mjs";
@@ -54,8 +53,10 @@ export async function sizes(t, name) {
 export async function runFirmware(t, name, medium, exercise) {
   const firmware = process.env.OPENLEPUS_RESCUE_FIRMWARE || process.env.OPENLEPUS_EFI;
   assert(firmware, "Set OPENLEPUS_RESCUE_FIRMWARE to external ARM64 UEFI firmware");
-  const dir = await mkdtemp("/tmp/openlepus-probe-");
-  t.after(() => rm(dir, {recursive:true, force:true}));
+  return withGuestDirectory("probe", dir => exerciseFirmware(t, dir, firmware, name, medium, exercise));
+}
+
+async function exerciseFirmware(t, dir, firmware, name, medium, exercise) {
   const args = ["-machine", "virt,acpi=off", "-cpu", "cortex-a57", "-accel", "tcg", "-m", "512",
     "-nodefaults", "-no-user-config", "-display", "none", "-serial", "stdio", "-monitor", "none",
     "-no-reboot", "-bios", firmware, "-kernel", buildPath(name + ".efi"), "-device", "virtio-rng-device",
@@ -68,17 +69,24 @@ export async function runFirmware(t, name, medium, exercise) {
     args.push("-drive", "if=none,id=bad,file=" + image + ",format=raw,readonly=on",
       "-device", "virtio-blk-device,drive=bad");
   }
-  const vm = spawn("qemu-system-aarch64", args, {stdio:["ignore","pipe","inherit"]});
-  const closed = once(vm, "close");
+  const {vm, stop, finish} = ownGuest(t, args);
   const samples = [];
   let log = "";
-  createInterface({input:vm.stdout}).on("line", line => {
-    log += line + "\n";
+  const serial = createInterface({input:vm.stdout});
+  serial.on("line", line => {
+    log = (log + line + "\n").slice(-65536);
     if (line.includes("RESCUE_METRICS ")) samples.push(counters(line));
   });
   const listening = "SNP + lwIP listening 10.0.2.15:80";
   try {
-    for (let i = 0; i < 300 && vm.exitCode === null && !log.includes(listening); i++) await delay(100);
+    for (let i = 0; i < 300 && !log.includes(listening); i++) {
+      if (serial.closed || !vm.pid || vm.exitCode !== null || vm.signalCode) {
+        await stop();
+        await finish();
+        assert.fail("firmware serial closed during startup");
+      }
+      await delay(100);
+    }
     assert.match(log, /SNP initialized/);
     assert(log.includes(listening), log);
     const media = () => verifyMedia(dir + "/qmp", medium ? 1 : 0);
@@ -88,8 +96,10 @@ export async function runFirmware(t, name, medium, exercise) {
     const total = await media();
     if (medium === "blank") assert(total >= 145 * 1024 * 1024, "full scan");
     return result;
+  } catch (error) {
+    t.diagnostic(log);
+    throw error;
   } finally {
-    vm.kill("SIGKILL");
-    await closed;
+    await stop();
   }
 }

@@ -104,3 +104,38 @@ test("merge groups select suites across all queued changes", () => {
   assert.deepEqual(plan(paths, queue), {suites:["smoke"], board:true, storage:true});
   assert.throws(() => plan(undefined, queue));
 });
+
+test("guest startup failures, lost serial and cancellation release the machine and media", {timeout:10000}, async t => {
+  const {ownGuest, withGuestDirectory} = await import("./guest-process.mjs");
+  const {once} = await import("node:events");
+  const {existsSync} = await import("node:fs");
+  let directory;
+  await assert.rejects(withGuestDirectory("partial", async dir => {
+    directory = dir;
+    writeFileSync(join(dir, "disk"), "temporary");
+    await ownGuest(t, [], {program:join(dir, "missing")}).finish();
+  }), {code:"ENOENT"});
+  assert(!existsSync(directory));
+
+  const script = 'process.stdout.end("boot diagnostic"); setInterval(() => {}, 1000)';
+  const controller = new AbortController();
+  let stops = 0;
+  const guest = ownGuest(t, ["-e", script], {
+    program:process.execPath, signal:controller.signal, beforeStop:() => stops++,
+  });
+  let tail = "";
+  guest.vm.stdout.on("data", chunk => { tail += chunk; });
+  await once(guest.vm.stdout, "end");
+  assert.equal(tail, "boot diagnostic");
+  controller.abort();
+  await assert.rejects(guest.finish(), {name:"AbortError"});
+  await guest.stop();
+  assert.equal(stops, 1);
+  assert.equal(guest.vm.signalCode, "SIGKILL");
+
+  const silent = ownGuest(t, ["-e", "setInterval(() => {}, 1000)"], {
+    program:process.execPath, timeout:250,
+  });
+  await assert.rejects(silent.finish(), /guest deadline exceeded/);
+  assert.equal(silent.vm.signalCode, "SIGKILL");
+});

@@ -1,8 +1,9 @@
 import { observeDashboard } from "./observations.mjs";
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { createHash, X509Certificate } from "node:crypto";
-import { on, once } from "node:events";
+import { ownGuest } from "./guest-process.mjs";
+import { on } from "node:events";
 import { appendFileSync, copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { appendFile, readFile } from "node:fs/promises";
 import { request } from "node:https";
@@ -241,16 +242,15 @@ export function boot(t, dir, role, links, port, {rescuePort, failWriteSector, ra
   let started = performance.now();
   const trace = proxyExpected || packets ? httpsTrace({proxyExpected}) : undefined;
   if (role === "router") forwarding?.begin("cold", started);
-  const vm = spawn("qemu-system-aarch64", args, { stdio: ["pipe", "pipe", "inherit"] });
-  if (onSerialData) vm.stdout.on("data", onSerialData);
-  const closed = once(vm, "close");
   const stopping = new AbortController();
+  // Close attached switch streams before signalling the machine.
+  const guest = ownGuest(t, args, {stdin:"pipe", beforeStop:() => stopping.abort()});
+  const {vm} = guest;
+  if (onSerialData) vm.stdout.on("data", onSerialData);
   async function stop() {
-    // A switch attached after boot must close its streams before SIGKILL.
-    stopping.abort();
-    vm.kill("SIGKILL");
+    await guest.stop();
     await packets?.(false);
-    await closed;
+    await guest.finish();
   }
   t.after(stop);
   const serial = createInterface({input: vm.stdout});
