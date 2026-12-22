@@ -1,0 +1,295 @@
+----
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+}
+----
+
+///|
+async fn output(program : String, args : ArrayView[String]) -> Bytes {
+  @process.Cmd(program, args, accepted_exit_code=c => c == 0)
+  .run(stdout=Collect)
+  .stdout_binary()
+}
+
+///|
+async fn lines(program : String, args : ArrayView[String]) -> String {
+  @process.Cmd(program, args, accepted_exit_code=c => c == 0)
+  .run(stdout=Collect)
+  .stdout_text()
+}
+
+///|
+fn group(name : StringView) -> String {
+  if name == "__moonbit_main" {
+    return "main"
+  }
+  if !name.has_prefix("_M0") {
+    return "native"
+  }
+  guard name.length() > 6 && name[3] is ('F' | 'M' | 'I') && name[4] == 'P' else {
+    return "other"
+  }
+  let path = name[5:]
+  if path.has_prefix("C") &&
+    path[1] is ('1'..<='9') &&
+    path[2:].has_prefix("5async") {
+    return "core.async"
+  }
+  if path.has_prefix("C") || path.has_prefix("B") {
+    return "core.other"
+  }
+  guard path[0] is ('1'..<='9') else { return "other" }
+  let rest = match path[1:].strip_prefix("9openlepus") {
+    Some(rest) => rest
+    None =>
+      match path[1:].strip_prefix("12moonbitstack") {
+        Some(rest) => rest
+        None => return "other"
+      }
+  }
+  let mut start = 0
+  while start < rest.length() && rest[start] is ('0'..<='9') {
+    start += 1
+  }
+  let mut end = start
+  while end < rest.length() && rest[end] is ('a'..<='z') {
+    end += 1
+  }
+  if end == start {
+    "other"
+  } else {
+    rest[start:end].to_owned()
+  }
+}
+
+///|
+fn attribute(
+  symbols : String,
+  size : Int32,
+  report : Map[String, Int32],
+) -> Unit raise {
+  let mut previous = -1
+  let mut end = 0
+  let mut aliases = 0
+  let mut total = 0
+  let mut drivers = 0
+  for line in symbols.split("\n") {
+    guard line.split(" ").to_array() is [address, length, "t" | "T", name] &&
+      !name.has_prefix("$") else {
+      continue
+    }
+    let start = @string.parse_int(address, radix=10)
+    let n = @string.parse_int(length, radix=10)
+    if start == previous {
+      guard end == start + n else { fail("Inconsistent text aliases") }
+      aliases += 1
+      continue
+    }
+    guard start >= end else { fail("Overlapping text symbols") }
+    previous = start
+    end = start + n
+    total += n
+    let key = "package." + group(name)
+    report[key] = report.get_or_default(key, 0) + n
+    if name.contains("async__driver") {
+      drivers += n
+    }
+  }
+  guard total > 0 && total <= size else {
+    fail("Missing or mismatched text symbols")
+  }
+  report["package.unattributed"] = size - total
+  report["aliases"] = aliases
+  report["overlap.async_driver"] = drivers
+}
+
+///|
+let signature = "OpenLepus production ARM64 LLVM --release -O2 llvm-strip gzip -n -3 v1"
+
+///|
+fn parse_report(data : String) -> Map[String, Int32] raise {
+  guard data.has_prefix(signature + "\n") && data.has_suffix("\nend\n") else {
+    fail("Incompatible size report")
+  }
+  let metrics : Map[String, Int32] = Map([])
+  for line in data.split("\n") {
+    if line.has_prefix("metric ") {
+      guard line.split(" ").to_array() is [_, key, value] &&
+        !metrics.contains(key.to_owned()) else {
+        fail("Invalid metric")
+      }
+      metrics[key.to_owned()] = @string.parse_int(value, radix=10)
+    }
+  }
+  for key in ["lepus", "section.text", "payload", "nft", "cpio", "gzip"] {
+    guard metrics.get_or_default(key, 0) > 0 else {
+      fail("Incomplete report: " + key)
+    }
+  }
+  metrics
+}
+
+///|
+async fn main {
+  let baseline = match @env.args()[1:] {
+    [] => None
+    ["--compare", path] => Some(parse_report(@fs.read_text(path)))
+    _ => fail("Usage: moon run tools/size.mbtx -- [--compare REPORT]")
+  }
+  let root = @env.get_env_var("OPENLEPUS_BUILD_DIR")
+    .filter(p => !p.is_empty())
+    .unwrap_or("_build")
+  let bin = root + "/aarch64/"
+  let lepus = bin + "lepus"
+  let debug = bin +
+    "clang/llvm/release/build/openlepus/network/providers_production/providers_production.exe"
+  let archive = root + "/device-hardware/boot.cpio"
+  let metrics : Map[String, Int32] = Map([])
+  let adapter =
+    #|import {productionSizes} from "./tests/e2e/device-archive.mjs";
+    #|try {
+    #|  for (const [key,value] of Object.entries(await productionSizes())) console.log(key,value);
+    #|} catch { console.error("Production archive, dependencies or private identity mismatch"); process.exitCode=1; }
+  for
+    line in lines("node", ["--input-type=module", "-e", adapter])
+    .trim()
+    .split("\n") {
+    guard line.split(" ").to_array() is [key, value] else {
+      fail("Invalid archive metric")
+    }
+    metrics[key.to_owned()] = @string.parse_int(value, radix=10)
+  }
+  let flags = ["-O", "binary", "--only-section=.text"]
+  let code = output("llvm-objcopy", [..flags, lepus, "-"])
+  guard code.length() > 0 &&
+    code == output("llvm-objcopy", [..flags, debug, "-"]) else {
+    fail("Production .text mismatch")
+  }
+  let sections = lines("llvm-size", ["-A", "-d", lepus])
+  for line in sections.split("\n") {
+    guard line.split(" ").filter(x => !x.is_empty()).to_array()
+      is [name, size, _] &&
+      name.has_prefix(".") else {
+      continue
+    }
+    if name.has_prefix(".debug") {
+      fail("Expected a stripped executable")
+    }
+    metrics["section" + name.to_owned()] = @string.parse_int(size, radix=10)
+  }
+  guard metrics.get("section.text") == Some(code.length()) &&
+    !lines("readelf", ["-SW", lepus]).contains(".symtab") else {
+    fail("Expected stripped production text")
+  }
+  attribute(
+    lines("nm", ["-n", "-S", "--radix=d", debug]),
+    code.length(),
+    metrics,
+  )
+  for
+    (key, path) in [
+      ("lepus", lepus),
+      ("intermediate", debug),
+      ("cpio", archive),
+      ("init", bin + "board-init"),
+    ] {
+    metrics[key] = @fs.file_size(path).to_int()
+  }
+  let compressed = output("gzip", ["-n", "-3", "-c", "--", archive])
+  metrics["gzip"] = compressed.length()
+  let kernel = root + "/bpi-r3/kernel/out/arch/arm64/boot/Image"
+  let card = root + "/bpi-r3/hardware-disk/sd.img"
+  if @fs.exists(card) {
+    // The hardware recipe writes the kernel at 64 MiB and a legacy uImage
+    // header followed by gzip data at 128 MiB. Reject stale paired media.
+    guard @fs.exists(kernel) && @fs.file_size(card) == 4294967296L else {
+      fail("Expected a 4 GiB hardware card and matching kernel")
+    }
+    let bytes = @fs.file_size(kernel)
+    guard bytes > 0L && bytes <= 67108864L else { fail("Invalid kernel size") }
+    for
+      (offset, expected) in [
+        (67108864, @fs.read_binary(kernel)),
+        (134217728 + 64, compressed),
+      ] {
+      let actual = output("dd", [
+        "if=\{card}",
+        "bs=1M",
+        "iflag=skip_bytes,count_bytes",
+        "skip=\{offset}",
+        "count=\{expected.length()}",
+        "status=none",
+      ])
+      guard actual == expected else {
+        fail("Card differs from measured kernel or ramdisk")
+      }
+    }
+  }
+  let revision = lines("git", ["rev-parse", "HEAD"]).trim().to_owned()
+  let dirty = !lines("git", ["status", "--porcelain"]).is_empty()
+  let sdk = lines("moon", ["version", "--all"])
+  println(signature)
+  println("checkout \{revision} dirty=\{dirty}")
+  for line in sdk.split("\n") {
+    if line.split(" ").to_array() is ["moon" | "moonc" as tool, version, ..] {
+      println("\{tool} \{version}")
+    }
+  }
+  for (key, path) in [("kernel", kernel), ("card.logical", card)] {
+    if @fs.exists(path) {
+      println("\{key} \{@fs.file_size(path)}")
+    } else {
+      println("\{key} unavailable")
+    }
+  }
+  if baseline is Some(old) {
+    for key in old.keys() {
+      if !metrics.contains(key) {
+        println("removed \{key}")
+      }
+    }
+  }
+  let keys = metrics.keys().to_array()
+  keys.sort()
+  for key in keys {
+    let value = metrics[key]
+    println("metric \{key} \{value}")
+    if baseline is Some(old) {
+      match old.get(key) {
+        Some(before) => println("delta \{key} \{value-before}")
+        None => println("added \{key}")
+      }
+    }
+  }
+  println("end")
+}
+
+///|
+test "text aliases and async driver bytes never inflate package totals" {
+  let metrics : Map[String, Int32] = Map([])
+  attribute(
+    "10 7 t _M0FPC25async__driver\n10 7 T alias\n20 5 T _M0FP29openlepus8services",
+    16, metrics,
+  )
+  assert_eq(metrics["package.core.async"], 7)
+  assert_eq(metrics["package.services"], 5)
+  assert_eq(metrics["package.unattributed"], 4)
+  assert_eq(metrics["overlap.async_driver"], 7)
+  assert_eq(metrics["aliases"], 1)
+}
+
+///|
+test "missing, truncated and wrong profile reports are invalid" {
+  for
+    report in [
+      "",
+      "maintenance\nmetric lepus 20",
+      signature + "\nmetric lepus 20",
+    ] {
+    let parsed = Some(parse_report(report)) catch { _ => None }
+    assert_true(parsed is None)
+  }
+}
