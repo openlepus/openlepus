@@ -1,11 +1,48 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { PassThrough } from "node:stream";
 import { setTimeout as sleep } from "node:timers/promises";
 import { checkDhcp, checkOccupied } from "./dhcp-cases.mjs";
 import { ACK, DISCOVER, OFFER, REQUEST, client, openDhcp } from "./dhcp-client.mjs";
 import { nativeDhcp } from "./router-lab.mjs";
 import { serviceLan } from "./service-client.mjs";
-import { checkIndependentLifecycle } from "./dhcp-lifecycle.mjs";
+import { checkIndependentLifecycle, frames, grantSeconds } from "./dhcp-lifecycle.mjs";
+
+test("ACK timers use the whole seconds left at delivery", () => {
+  const word = value => {
+    const bytes = Buffer.alloc(4);
+    bytes.writeUInt32BE(value);
+    return bytes;
+  };
+  for (const [lease, t1, t2] of [[40, 20, 35], [39, 19, 34]]) {
+    const options = new Map([[51, word(lease)]]);
+    assert.equal(grantSeconds(options), lease);
+    options.set(58, word(t1));
+    options.set(59, word(t2));
+    assert.equal(grantSeconds(options), lease);
+    for (const code of [58, 59]) {
+      assert.throws(() => grantSeconds(new Map(options).set(code, word(lease))));
+    }
+  }
+  for (const lease of [0, 38, 41]) {
+    assert.throws(() => grantSeconds(new Map([[51, word(lease)]])), /unexpected ACK lease/);
+  }
+  assert.throws(() => grantSeconds(new Map()), /unexpected ACK lease/);
+});
+
+test("a frame assertion rejects the lifecycle wait and closes its stream", async () => {
+  const socket = new PassThrough();
+  const failure = Promise.withResolvers();
+  const rejected = assert.rejects(failure.promise, /unexpected ACK lease/);
+  frames(socket, failure, () => grantSeconds(new Map()));
+  const packet = Buffer.alloc(18);
+  packet.writeUInt32BE(14);
+  socket.write(packet.subarray(0, 3));
+  assert(!socket.destroyed);
+  socket.write(packet.subarray(3));
+  await rejected;
+  assert(socket.destroyed);
+});
 
 test("an independent LAN client renews, rebinds, expires and recovers", {
   skip:!nativeDhcp, timeout:120000,
