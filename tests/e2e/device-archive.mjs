@@ -35,7 +35,7 @@ export function checkHardwareLayout(archive) {
 // Account for everything left after checking the command catalog and pinned
 // system files. Keep this inventory independent of the image recipe. A new
 // file, including a non-executable backup, needs an explicit review.
-export async function checkTfContents({entries, accounted}) {
+export async function checkTfContents({entries, accounted}, {maintenance = false} = {}) {
   const remaining = new Set(entries.keys());
   for (const name of accounted) remaining.delete(name);
   for (const entry of entries.values()) {
@@ -67,9 +67,15 @@ export async function checkTfContents({entries, accounted}) {
   for (const name of ["lepus-layout", "tf-operations"]) {
     check("/etc/" + name, 0o100444, Buffer.from("board\n"));
   }
-  for (const name of ["passwd", "group"]) {
-    check("/etc/" + name, 0o100644, await readFile("platform/linux/lab." + name));
+  check("/etc/group", 0o100644, await readFile("platform/linux/lab.group"));
+  let passwd = await readFile("platform/linux/lab.passwd", "utf8");
+  if (maintenance) {
+    check("/etc/securetty", 0o100644, Buffer.from("ttyS0\n"));
+    check("/etc/lepus-native-shell", 0o100444, Buffer.from("1\n"));
+    assert.match(passwd, /^root:x:0:0:root:\/:\/bin\/false$/m);
+    passwd = passwd.replace("root:x:0:0:root:/:/bin/false", "root:x:0:0:root:/:/bin/lsh");
   }
+  check("/etc/passwd", 0o100644, Buffer.from(passwd));
   for (const name of ["bridge.js", "transfer.js", "gateway.webp", "mark.webp", "icons.svg"]) {
     check("/www/" + name, 0o100644, await readFile("apps/dashboard/public/" + name));
   }

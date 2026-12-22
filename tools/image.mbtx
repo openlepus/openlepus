@@ -708,9 +708,16 @@ fn device_packages(
 fn device_name(
   hardware : Bool,
   serial_rescue : Bool,
+  local_tf~ : Bool = false,
   native_shell~ : Bool = false,
 ) -> String {
-  if native_shell {
+  if local_tf {
+    if native_shell {
+      "device-tf-local-native-shell"
+    } else {
+      "device-tf-local"
+    }
+  } else if native_shell {
     "device-hardware-native-shell"
   } else if serial_rescue {
     "device-hardware-rescue"
@@ -755,7 +762,7 @@ fn device_pipeline(
   serial_rescue~ : Bool = false,
   native_shell~ : Bool = false,
 ) -> (Plan, Array[String]) raise {
-  guard !local_tf || (hardware && !serial_rescue) else {
+  guard !local_tf || (hardware && serial_rescue == native_shell) else {
     fail("local identity requires a dedicated TF image")
   }
   guard valid_label(tf_version) &&
@@ -772,12 +779,10 @@ fn device_pipeline(
   let wired = work + "/wired"
   let list = work + "/device.list"
   let image = wired + "/boot.cpio"
-  let name = if local_tf {
-    "device-tf-local"
-  } else if watchdog {
+  let name = if watchdog {
     "device-watchdog"
   } else {
-    device_name(hardware, serial_rescue, native_shell~)
+    device_name(hardware, serial_rescue, native_shell~, local_tf~)
   }
   let legacy_serial = serial_rescue && !native_shell
   let unpack = packages(build, work, device_packages(manifest, legacy_serial~))
@@ -811,7 +816,12 @@ fn device_pipeline(
     task("Identify TF application", () => {
       @fs.mkdir(wired, permission=0o700)
       // Identify the actual stripped executable, even for cached builds.
-      let binary = build + "/aarch64/lepus"
+      let binary = build +
+        (if native_shell {
+          "/aarch64/lepus-maintenance"
+        } else {
+          "/aarch64/lepus"
+        })
       let @sh.Cmd(hash) = sh <+ "openssl dgst -sha256 -binary -- \{binary}"
       let digest = hash.run(stdout=Collect).stdout_binary()
       guard digest.length() == 32 else { fail("Expected SHA-256 digest") }
@@ -1328,7 +1338,9 @@ fn r3_disk_names(
   local_tf~ : Bool = false,
   uboot~ : Bool = false,
 ) -> (String, String) {
-  if local_tf && rescue {
+  if local_tf && native_shell {
+    ("tf-local-native-shell-disk", ".openlepus-bpi-r3-tf-local-native-shell")
+  } else if local_tf && rescue {
     ("tf-local-rescue-disk", ".openlepus-bpi-r3-tf-local-rescue")
   } else if local_tf {
     ("tf-local-disk", ".openlepus-bpi-r3-tf-local")
@@ -1548,10 +1560,15 @@ fn r3_pipeline(
   let tree = board + "/kernel/out/arch/arm64/boot"
   let kernel = tree + "/Image"
   let dtb = tree + "/dts/mediatek/mt7986a-bananapi-bpi-r3-sd.dtb"
-  guard !local_tf || (hardware is None && !uboot && !serial_rescue && !watchdog) else {
-    fail(
-      "TF local identity requires stock firmware without serial or watchdog fixtures",
-    )
+  guard !local_tf ||
+    (
+      hardware is None &&
+      !uboot &&
+      serial_rescue == native_shell &&
+      !(native_shell && rescue) &&
+      !watchdog
+    ) else {
+    fail("Invalid local TF firmware or console combination")
   }
   let physical = local_tf || hardware is Some(_)
   guard !watchdog || (!physical && !rescue && !uboot && !serial_rescue) else {
@@ -1562,12 +1579,10 @@ fn r3_pipeline(
   }
   let archive = build +
     "/" +
-    (if local_tf {
-      "device-tf-local"
-    } else if watchdog {
+    (if watchdog {
       "device-watchdog"
     } else {
-      device_name(physical, serial_rescue, native_shell~)
+      device_name(physical, serial_rescue, native_shell~, local_tf~)
     }) +
     "/boot.cpio"
   let cache = board + "/firmware"
@@ -1818,7 +1833,7 @@ fn r3_hardware_macs(lines : Array[String]) -> Array[String] raise {
 ///|
 let usage : String =
   #|Usage: moon run tools/image.mbtx -- [--preview|--mermaid|--dot] [--jobs N] COMMAND
-  #|  lab | device [--tf-local [--version VERSION]|--hardware [--serial-rescue|--native-shell]|--watchdog] | bpi-r3 [--tf-local [--rescue]|--hardware MAC_FILE [--serial-rescue|--native-shell]|--rescue|--uboot-rescue|--watchdog]
+  #|  lab | device [--tf-local [--native-shell] [--version VERSION]|--hardware [--serial-rescue|--native-shell]|--watchdog] | bpi-r3 [--tf-local [--rescue|--native-shell]|--hardware MAC_FILE [--serial-rescue|--native-shell]|--rescue|--uboot-rescue|--watchdog]
   #|  factory --direct|--efi [--native-shell|--development-shell|--lab-reference]
   #|  update VERSION --direct|--efi [--pad-test|--maintenance-installation [--native-shell]|--development-installation [--development-shell]|--lab-reference [--pad-test]]
   #|  identity PATH "Direct EFI"|EFI|Lab|Wired | provision SOURCE OUTPUT
@@ -1949,7 +1964,7 @@ async fn main {
     | ["bpi-r3", "--rescue"]
     | ["bpi-r3", "--uboot-rescue"]
     | ["bpi-r3", "--tf-local"]
-    | ["bpi-r3", "--tf-local", "--rescue"]
+    | ["bpi-r3", "--tf-local", "--rescue" | "--native-shell"]
     | ["bpi-r3", "--watchdog"]
     | ["bpi-r3", "--hardware", _]
     | ["bpi-r3", "--hardware", _, "--serial-rescue" | "--native-shell"] => {
@@ -1974,9 +1989,11 @@ async fn main {
       } else {
         []
       }
-      let serial_rescue = args
-        is ["bpi-r3", "--hardware", _, "--serial-rescue" | "--native-shell"]
-      let native_shell = args is ["bpi-r3", "--hardware", _, "--native-shell"]
+      let native_shell = args
+        is (["bpi-r3", "--hardware", _, "--native-shell"]
+        | ["bpi-r3", "--tf-local", "--native-shell"])
+      let serial_rescue = native_shell ||
+        args is ["bpi-r3", "--hardware", _, "--serial-rescue"]
       staged(mode, board, work => {
         r3_pipeline(
           build,
@@ -2000,19 +2017,22 @@ async fn main {
           options
           is (["--tf-local"]
           | ["--tf-local", "--version", _]
+          | ["--tf-local", "--native-shell"]
+          | ["--tf-local", "--native-shell", "--version", _]
           | ["--hardware"]
           | ["--hardware", "--serial-rescue" | "--native-shell"]
           | ["--watchdog"])
         ) else {
         fail(
-          "Expected lab or device [--tf-local [--version VERSION]|--hardware [--serial-rescue|--native-shell]|--watchdog]",
+          "Expected lab or device [--tf-local [--native-shell] [--version VERSION]|--hardware [--serial-rescue|--native-shell]|--watchdog]",
         )
       }
       let watchdog = options is ["--watchdog"]
       let hardware = !options.is_empty() && !watchdog
-      let serial_rescue = options
-        is ["--hardware", "--serial-rescue" | "--native-shell"]
-      let native_shell = options is ["--hardware", "--native-shell"]
+      let native_shell = options
+        is ["--hardware" | "--tf-local", "--native-shell", ..]
+      let serial_rescue = native_shell ||
+        options is ["--hardware", "--serial-rescue"]
       let lines = @fs.read_lines("platform/linux/lab.sha256")
       let build = root(Some(""))
       if target == "device" {
@@ -2027,7 +2047,9 @@ async fn main {
             gen~,
             local_tf=options is ["--tf-local", ..],
             tf_version=match options {
-              ["--tf-local", "--version", version] => version
+              ["--tf-local", "--version", version]
+              | ["--tf-local", "--native-shell", "--version", version] =>
+                version
               _ => "dev"
             },
             hardware~,
@@ -2669,6 +2691,64 @@ async test "local TF identity starts with a seed marker and no provisioned crede
   ignore(
     @test.expect_error(() => {
       r3_pipeline("build", "stage", lines, local_tf=true, uboot=true)
+    }),
+  )
+}
+
+///|
+async test "TF native maintenance is separate from production, legacy serial and EFI Rescue" {
+  let (plan, archives) = device_pipeline(
+    "build",
+    "stage",
+    ["digest  a.apk"],
+    hardware=true,
+    local_tf=true,
+    serial_rescue=true,
+    native_shell=true,
+  )
+  assert_eq(archives, ["device-tf-local-native-shell"])
+  assert_true(plan.inspect().find("Create wired identity").is_empty())
+  assert_eq(plan.inspect().find("Prepare the demo console").length(), 1)
+  let lines = [
+    "digest  openwrt-25.12.6-mediatek-filogic-bananapi_bpi-r3-sdcard.img.gz",
+  ]
+  let (_, disks) = r3_pipeline(
+    "build",
+    "stage",
+    lines,
+    local_tf=true,
+    serial_rescue=true,
+    native_shell=true,
+  )
+  assert_eq(disks, ["tf-local-native-shell-disk"])
+  ignore(
+    @test.expect_error(() => {
+      device_pipeline(
+        "build",
+        "stage",
+        ["digest  a.apk"],
+        hardware=true,
+        local_tf=true,
+        serial_rescue=true,
+      )
+    }),
+  )
+  ignore(
+    @test.expect_error(() => {
+      r3_pipeline("build", "stage", lines, local_tf=true, serial_rescue=true)
+    }),
+  )
+  ignore(
+    @test.expect_error(() => {
+      r3_pipeline(
+        "build",
+        "stage",
+        lines,
+        local_tf=true,
+        serial_rescue=true,
+        native_shell=true,
+        rescue=true,
+      )
     }),
   )
 }
