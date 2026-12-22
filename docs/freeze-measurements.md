@@ -1,0 +1,240 @@
+# Wired baseline for architecture reviews
+
+Compare with [fc39480](https://github.com/openlepus/openlepus/tree/fc39480417d711baa14a603016ad4722704b77b8)
+before moving an owner or replacing a test. Scope follows the
+[first wired release review](first-release.md). This is one observation per
+listed workload. Timing samples are neither percentiles nor release budgets.
+
+## Build and installed files
+
+Use the [pinned development environment](development.md#toolchain) on Linux
+x86-64. The local build and hosted CI used Moon 0.1.20261215 and moonc
+1.0.0-rc2+5c9cb3262-nightly. Native code targets LLVM and the dashboard
+targets Wasm-GC. Use the matching core, locked APK inputs and kernel
+gen_init_cpio tool from the [guest build](testing.md#build-the-guests).
+
+For the local measurement use a clean checkout with the default build
+directory and a private output directory. The hardware profile builds
+a **private, provisioned** archive. Do not upload or distribute it.
+
+```sh
+umask 077
+moon run tools/build.mbtx -- arm64 device
+moon run tools/image.mbtx -- device --hardware
+stat -c '%n %s' _build/aarch64/{board-init,lepus} _build/device-hardware/boot.cpio
+```
+
+| Local ARM64 production profile | Bytes |
+| --- | ---: |
+| Board PID 1 | 241,608 |
+| Multi-call service executable | 4,777,824 |
+| Regular file payload, counting linked data once | 8,837,019 |
+| Uncompressed boot.cpio including metadata and padding | 8,844,800 |
+
+Use [readNewc](../tests/e2e/image-busybox-audit.mjs) on the complete archive.
+Filter by regular file mode and sum data lengths. The writer places each hard
+link group's bytes on one member. The sample had 37 regular names and 30
+distinct inodes. The [production program check](../tests/e2e/device-archive.mjs)
+and [private identity check](../tests/e2e/setup-card.mjs) passed. Repeat both
+on a fresh build. Certificate lengths may vary. Measure the kernel, partition
+capacity and actual media usage separately. This archive excludes the kernel
+and does not measure memory consumption.
+
+### What takes space in the private image?
+
+The [BPI-R3 image recipe](../tools/image.mbtx) compresses the archive before
+adding the 64-byte U-Boot header. The following produced 3,988,576 bytes
+(3.80 MiB) for this sample, before the header. The 8.44 MiB archive, the
+compressed ramdisk and the full card image are different measurements.
+
+```sh
+gzip -n -3 -c -- _build/device-hardware/boot.cpio | wc -c
+```
+
+| Contents | Uncompressed bytes | Share of archive |
+| --- | ---: | ---: |
+| lepus, one inode for seven service names | 4,777,824 | 54.02% |
+| nft and its complete dynamic dependency chain | 3,207,464 | 36.26% |
+| Web assets including 405,748 bytes of Wasm | 608,051 | 6.87% |
+| PID 1, shared by /init and /sbin/init | 241,608 | 2.73% |
+| Configuration, private provisioning and license | 2,072 | 0.02% |
+| Other entries, symlink data, headers and padding | 7,781 | 0.09% |
+
+The [build](../tools/build.mbtx) compiles providers_production with
+`--release`, then runs llvm-strip. The intermediate ELF has symbols and
+debug information (6,085,872 bytes). The archived ARM64 executable matches
+the stripped output byte for byte. Both executables are statically linked.
+Their .text sections match at 3,733,040 bytes. The stripped file has no
+.debug_info or .symtab. The production [archive check](../tests/e2e/device-archive.mjs)
+verifies the hard links for network, manager, httpd, dhcpd, dnsd and ntpd.
+
+The [firewall adapter](../apps/network/forwarding.mbt) lists tables and
+applies rules using /sbin/nft. Inspect ELF dependencies with readelf on the
+[packaged programs and libraries](../tests/e2e/system-libraries.mjs).
+
+| Firewall dependency | Bytes |
+| --- | ---: |
+| nft | 67,544 |
+| libnftables | 804,096 |
+| musl loader and libc, one payload | 723,480 |
+| GMP | 460,616 |
+| readline and ncursesw | 747,104 |
+| libnftnl, Jansson and libmnl | 404,624 |
+
+The current nft executable directly needs readline, which needs ncursesw.
+Test a noninteractive build before considering removal. Check rule application,
+table queries, NAT, failure reporting and license obligations. Deleting either
+library from this image would break the dependency chain.
+
+The [Manager](../apps/manager/internal/dashboard/server.mbt) selects Router
+on direct TF. Guest and System HTML in both locales account for 67,644 bytes
+in the same archive. Verify all consumers before narrowing page packaging.
+Keep the installed-image regression profile separate. No files were removed
+from this measurement.
+
+### Inside lepus
+
+The [production catalog](../apps/network/command_catalog/production/moon.pkg)
+links six roles into one executable. The [ARM64 driver](../tools/driver.mbtx)
+uses static linking and LLVM optimization level 2. Runtime decisions such as
+the installed-slot check can reject an operation while leaving its code in
+the executable.
+
+| ELF section group | File bytes | Share of stripped file |
+| --- | ---: | ---: |
+| .text | 3,733,040 | 78.1% |
+| .rodata, including 132,780 bytes of MoonBit layout data | 622,684 | 13.0% |
+| .eh_frame and .eh_frame_hdr | 249,636 | 5.2% |
+| Other data, tables, headers and alignment | 172,464 | 3.6% |
+
+Use `readelf -SW` on the stripped file and its intermediate. For the breakdown
+below, read `nm -S --radix=d` from the unstripped providers_production.exe.
+Keep t/T symbols, omit mapping symbols beginning with a dollar sign, count
+aliases once by start address and check for overlapping ranges. Group by the
+leading package in the mangled name. The remaining 5,804 bytes of .text
+without a counted symbol are included in the last row.
+
+| Text symbol group | Bytes | Share of .text |
+| --- | ---: | ---: |
+| OpenLepus services | 613,340 | 16.4% |
+| moontls, mooncrypt and mooncred | 605,172 | 16.2% |
+| OpenLepus daemons | 463,128 | 12.4% |
+| OpenLepus network | 459,980 | 12.3% |
+| Core async | 447,972 | 12.0% |
+| OpenLepus manager, model and web | 287,604 | 7.7% |
+| Other core and builtin prefixes | 271,676 | 7.3% |
+| moonzip and moonhttp | 158,484 | 4.2% |
+| `__moonbit_main` | 111,080 | 3.0% |
+| Other dependencies, native code and unattributed bytes | 314,604 | 8.4% |
+
+The services group includes router (264,072 bytes), firmware (90,224)
+and netlink (62,000). Daemons include httpd (198,624), dhcpd (137,700),
+dnsd (84,160) and ntpd (35,824). TLS also imports compression codecs for
+certificate messages. The browser Wasm is a separate file.
+
+A second view cuts across those rows. Symbols containing `async__driver`
+cover 1,591,968 bytes, or 42.6% of .text. Examples include the router loop
+(57,968 bytes), DHCP run (29,164) and router snapshot (28,384). These
+functions include application logic, continuations and error paths. Their
+sizes overlap the package totals and do not measure pure scheduling overhead.
+Inlining and shared specializations also prevent reading a package total
+as the saving from removing a feature.
+
+### Size-only experiment
+
+In an isolated copy of the same revision, replace only the Install arm in
+[the executor](../services/firmware/update.mbt) with
+`Install(_, ..) => Unavailable` and repeat the ARM64 device build.
+Leave restart, reset and confirmation compiled in. The stripped lepus went
+from 4,777,824 to 4,663,632 bytes, a reduction of 114,192 bytes (2.39%).
+Compressing each executable alone with gzip -n -3 saved 52,576 bytes.
+Board PID 1 was byte-identical. The firmware symbol group fell from 90,224
+to 20,668 bytes. Other reachable code and data also changed.
+
+This probe measured link reachability only. It was never deployed or used
+for functional acceptance. Keep existing installation and upgrade tests.
+A future profile split needs separate compatibility checks for the installed
+guests that use this same binary.
+
+## Hosted runs
+
+Keep host coverage separate from guest and browser observations. Only combine
+matching revisions with known overlap, and flag missing traces explicitly.
+Both workflows ran on the same main push. Use elapsed time from workflow
+start to final update. Durations overlap. For [CI](https://github.com/openlepus/openlepus/actions/runs/50969246552)
+the elapsed time was 10 min 49 s. The [ARM64 system run](https://github.com/openlepus/openlepus/actions/runs/50969246432)
+took 21 min 55 s including planning. The native guest job took 17 min 09 s.
+A documentation-only PR skips system tests and cannot supply a comparison.
+
+Use the pinned [workflow](../.github/workflows/guest.yml), including its
+machine, RAM, vCPU, build profile and fixture selection. Use isolated links,
+loopback forwarding and disposable media. Read the following named diagnostics
+from the matching jobs. Keep repeated boots, firmware fallbacks and deliberate
+fault injections separate.
+
+| Job and workload | Observed result | Measurement boundary |
+| --- | --- | --- |
+| bpi-r3, [WAN unplugged](../tests/e2e/bpi-r3.test.mjs), hardware profile in QEMU | PID 1 at 9,232 ms, wired network 9,779 ms, HTTPS 10,344 ms, fresh dashboard 11,153 ms | From [console driver start](../tests/e2e/bpi-r3.mjs) in the hardware-profile invocation. [First GET and Chrome](../tests/e2e/router-lab.mjs) check HTTP 200 and fresh state separately. |
+| network, [forwarding](../tests/e2e/forwarding.test.mjs), direct Linux, 1 vCPU | First translated round trip at 926 ms cold and 1,117 ms warm | Use the forwarded row, sampled every 50 ms from QEMU launch or software restart request. The later routing marker includes other services. |
+| services, [lease recovery](../tests/e2e/lease-recovery.test.mjs) | INIT-REBOOT to ARP 19.0 ms. Full 4,096-slot archive to ACK 699.7 ms | Distinct recovery scenarios and end events. DNS remained available during the full-archive case. |
+| native, [LAN suites](../.github/ci/lan.sh) | Passed DHCP name reconciliation, TCP DNS on both leased interfaces, WAN lease expiry and upstream recovery | Independent guest clients. No sustained DNS throughput or saturation limit inferred. |
+| native, [provider accounting](../tests/e2e/controller.mjs) | DNS 672 KiB, DHCP 446 KiB, combined 1,118 KiB | Proportional set size at first verified lease and DNS readiness, guest uptime 11 s |
+| services, [two readers](../tests/e2e/activity.test.mjs) | Guest idle 49,108 KiB and sampled peak 51,328 KiB. No history frames during 5.5 s idle. Largest history frame 5,707 bytes. Trial visible after 1,283 ms. | Guest total minus available memory from the observed feed. Peak over delivered samples only. Idle history silence says nothing about CPU usage. |
+
+No matching physical TF boot, idle CPU, memory peak or packet timings were
+collected for fc39480. A spare TF card booted unattended once with the earlier
+0630f07 serial rescue image. A separate d27d665 RAM boot passed pinned HTTPS,
+SSE, DHCP and local DNS checks. The earlier card had intermittent MMC read
+failures. [SD1](https://github.com/openlepus/openlepus/issues/328) still needs
+repeated cold starts. Keep both cards intact. At H1,
+record board revision, media geometry, image identity, port, clock source,
+client and repetitions. Use power-on to first wired success on hardware and
+report it separately from QEMU. For CPU comparisons sample process CPU deltas
+over equal idle intervals with identical subscriptions and network load.
+
+## Ownership and rollback
+
+Imports should lead from entry points through services to portable rules.
+The adapter supplies real time, I/O and completion identity. Each row gives a
+boundary at which an individual change can be reverted without migrating state.
+
+| Change under review | Shared decision and owner | Keep outside the rule | Evidence before retiring the old path |
+| --- | --- | --- | --- |
+| E2E entry points in [run.mbtx](../tools/run.mbtx) and Actions | One runner selects cases and owns guest cleanup. Independent peers judge replies. | Chrome, serial, packet fixtures and disposable storage | Compare case IDs, skips, failures, cancellations and traces. Keep direct Node entry points until parity. |
+| [FreeBSD staging](../platform/freebsd/stage.sh) and Linux daemons | DHCP worker owns lease publication per scope. DNS worker owns query and upstream lifetime. | Link access, peer credentials, checkpoints, platform clocks and durability | Compare installed roles, restart, stale replies and DNS under lease churn. Restore staging per worker if imports change behavior. |
+| HTTP and dashboard on Linux and FreeBSD | HTTP owns admission and request bounds. Manager owns projection. Controller alone mutates network intent. | IPC credentials, socket readiness, process isolation and preboot transport | Keep existing bindings until LAN refusal, cancellation, both HTTP versions and reconnect pass. |
+| [DHCP datagrams](../libs/model/service/dhcp/datagram.mbt), [ICMP](../libs/model/icmp/echo.mbt) and [Zephyr DNS](../platform/rtos/zephyr/dns.mbt) | Share byte arithmetic only. Each protocol owns acceptance and checksum policy. | VLAN membership, link delivery and optional UDP checksum policy | Retain independent odd-length and malformed vectors. Revert the caller separately if bytes or resource bounds change. |
+| [Trial](../libs/model/service/trial.mbt) and [DNS attempts](../libs/model/service/dns/forward.mbt) | The controller owns trial ID and deadline. The forwarder owns attempt membership and generation. | Actual save result, elapsed time units, PF or netlink, active socket identity | Replay equal deadlines, failed saves, manager loss, cancellation and late replies. Restore the previous transition before changing persistence. |
+| [RestartGate](../libs/model/service/restart.mbt) shared by init and the network owner | Each supervisor serializes admission and completion for its own targets. | Peer authentication, PID and start time, signal delivery and reaping | Reject stale owners and conflicting retries. Retain existing handlers until production proofs and guest replacements agree. |
+
+## Review criteria
+
+- Stop and revert the affected change on an unsafe write, unauthorized action,
+  lost lease, broken forwarding or rollback, stale completion, false success or
+  missing independent coverage. Reproduce the failure before proceeding.
+- Preserve the [verification inventory](development.md#verification-inventory).
+  The baseline has 111 tracked generated interfaces, 58 E2E test files and
+  12 modules directly importing playwright-core 1.66.0 in that directory.
+  Inspect the [service interfaces](../libs/model/service/pkg.generated.mbti),
+  including Trial and RestartGate, and the [DNS](../libs/model/service/dns/pkg.generated.mbti)
+  and [DHCP](../libs/model/service/dhcp/pkg.generated.mbti) contracts.
+  CI reported 788 LLVM and 391 Wasm-GC tests passing. Both Z3 and cvc5 proved
+  all nine packages (143 and 325 solver goals respectively). Goal splitting
+  varies. Diff exported signatures, assertions and assumptions, not just counts.
+  FreeBSD staging checks LLVM compilation. Require separate guest evidence
+  for runtime changes and separate Zephyr runs for affected packet paths.
+- For a proposed timing or size change, repeat both revisions with identical
+  workloads and cache conditions. Use at least three paired runs and report
+  medians, range, failures and runner cost. A reproducible tenfold slowdown
+  triggers escalation even without functional loss. For CI sharding use the
+  [existing comparison](https://github.com/openlepus/openlepus/issues/178)
+  of three repetitions per profile and at most 10% extra runner minutes.
+- Aim for at most 4 MiB stripped lepus, 7.5 MiB boot.cpio and 3.5 MiB
+  gzip -3 ramdisk before the header. These are soft targets. Retain a larger
+  image when needed for correctness, recovery or maintainability.
+- Investigate any median regression
+  above 10% in boot, first forwarding, sampled memory or CI elapsed time and
+  any unexplained production payload growth. Repeat noisy comparisons before
+  attributing a change. Document the cause and accept the tradeoff explicitly
+  or restore the previous implementation. These are review triggers. Set device
+  performance guarantees from separate hardware measurements.

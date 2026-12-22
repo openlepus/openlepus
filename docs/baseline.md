@@ -9,6 +9,9 @@ This inventory describes [main at 3e78bce](https://github.com/openlepus/openlepu
 - [Which historical paths still have consumers?](#historical-implementations)
 - [What has actually been exercised?](#verification-record)
 
+See the [first wired release review](first-release.md) for current scope and
+[measurements](freeze-measurements.md) for the later comparison revision.
+
 ## Device tasks and evidence
 
 Start with the device outcome. Check the corresponding view separately. These are comparison cases for future changes. The [verification record](#verification-record) identifies the runs actually completed.
