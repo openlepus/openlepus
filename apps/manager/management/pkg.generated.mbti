@@ -1,0 +1,63 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/manager/management"
+
+import {
+  "moonbitlang/core/async/io",
+  "moonbitlang/core/async/raw_fd",
+  "openlepus/daemons/httpd/protocol",
+  "openlepus/model",
+  "openlepus/model/ui",
+  "openlepus/services/feed",
+  "openlepus/web/pages",
+}
+
+// Values
+pub async fn accept(@raw_fd.RawFdStream) -> @protocol.Call
+
+pub fn asset(String, Bytes, lang? : String) -> ResultBody
+
+pub async fn batch(@feed.Hub, @model.Selection, @ui.Locale) -> ResultBody
+
+pub async fn events(@raw_fd.RawFdStream, @protocol.Call, @feed.Hub, @ui.Locale) -> Unit
+
+pub async fn guest_assets(@pages.Profile) -> Assets
+
+pub fn invalid_selection() -> ResultBody
+
+pub async fn load_assets(root~ : String, wasm~ : String, html~ : Bytes, html_en~ : Bytes, css~ : Bytes) -> Assets
+
+pub fn message(@ui.Locale, Int32, @ui.Message, operation? : String?) -> ResultBody
+
+pub async fn page(Assets, async () -> @model.SystemStatus, String, @ui.Locale) -> ResultBody
+
+pub async fn read_body(&@io.BinaryReader, limit~ : Int32) -> Bytes?
+
+pub fn request_body(@raw_fd.RawFdStream, @protocol.Call) -> &@io.BinaryReader
+
+pub async fn respond(@raw_fd.RawFdStream, ResultBody) -> Unit
+
+pub async fn selection(&@io.BinaryReader) -> @model.Selection?
+
+// Errors
+
+// Types and methods
+pub(all) struct Assets {
+  html : Bytes
+  html_en : Bytes
+  transfer : Bytes
+  loader : Bytes
+  css : Bytes
+  gateway : Bytes
+  mark : Bytes
+  icons : Bytes
+  wasm : Bytes
+}
+
+pub(all) struct ResultBody {
+  head : @protocol.Answer
+  body : Bytes
+}
+
+// Type aliases
+
+// Traits

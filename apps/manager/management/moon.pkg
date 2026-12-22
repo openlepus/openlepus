@@ -1,0 +1,19 @@
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/raw_fd",
+  "moonbitlang/core/async/io",
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+  "openlepus/daemons/httpd/channel",
+  "openlepus/daemons/httpd/protocol",
+  "openlepus/model",
+  "openlepus/model/ui",
+  "openlepus/services/feed",
+  "openlepus/web/assets",
+  "openlepus/web/pages",
+  "openlepus/web/routes",
+}
+
+supported_targets = "llvm"

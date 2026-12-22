@@ -1,5 +1,5 @@
 ///|
-fn message(
+pub fn message(
   lang : @ui.Locale,
   status : Int32,
   key : @ui.Message,
@@ -22,7 +22,7 @@ fn message(
 const REQUEST_TIMEOUT_MS = 4000
 
 ///|
-async fn read_body(conn : &@io.BinaryReader, limit~ : Int32) -> Bytes? {
+pub async fn read_body(conn : &@io.BinaryReader, limit~ : Int32) -> Bytes? {
   @async.with_timeout(REQUEST_TIMEOUT_MS, () => {
     let buf = @buffer.Buffer()
     while conn.read() is Some(chunk) {

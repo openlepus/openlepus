@@ -1,4 +1,19 @@
 ///|
+using @management {
+  type ResultBody,
+  type Assets,
+  message,
+  read_body,
+  page,
+  guest_assets,
+  asset,
+  load_assets,
+  selection,
+  invalid_selection,
+  batch,
+}
+
+///|
 async fn run_router(
   assets : Assets,
   sample : async () -> @model.SystemStatus,
@@ -14,13 +29,7 @@ async fn run_router(
     group.spawn_bg(no_wait=true, () => forward_network_events(hub))
     @channel.serve(
       stream => {
-        let call = @async.with_timeout(@protocol.HEAD_MS, () => {
-          let prefix = stream.read_exactly(@protocol.PREFIX)
-          @protocol.Call::decode(
-            prefix + stream.read_exactly(@protocol.packet_size(prefix)),
-          )
-        })
-        @channel.check(stream, call.address)
+        let call = @management.accept(stream)
         let lang : @ui.Locale = if call.english { En } else { ZhCN }
         let result = match call.kind {
           Read if @model.NetworkTable::from_target(call.target) is Some(table) =>
@@ -68,29 +77,9 @@ async fn run_router(
               @utf8.encode(@json.to_json(@procfiles.sample(source)).stringify()),
             )
           Read => page(assets, sample, call.target, lang)
-          Observe | Poll =>
-            if call.origin != "https://" + call.host ||
-              call.mime != "application/json" {
-              message(lang, 403, LocalOnly)
-            } else {
-              let body : Body = {
-                stream,
-                left: call.length,
-                controller: @io.BinaryReaderController(),
-              }
-              match selection(body) {
-                None => invalid_selection()
-                Some(choice) if call.kind is Observe =>
-                  return observe(stream, hub, choice)
-                Some(choice) => batch(hub, choice, lang)
-              }
-            }
+          Observe | Poll => return @management.events(stream, call, hub, lang)
           Change => {
-            let body : Body = {
-              stream,
-              left: call.length,
-              controller: @io.BinaryReaderController(),
-            }
+            let body = @management.request_body(stream, call)
             if call.target == @probe.PATH {
               network_probe(call, lang, body, diagnostic_busy)
             } else {
@@ -98,10 +87,7 @@ async fn run_router(
             }
           }
         }
-        @async.with_timeout(@protocol.RESPONSE_MS, () => {
-          stream.write(result.head.encode())
-          stream.write(result.body)
-        })
+        @management.respond(stream, result)
       },
       ready=() => {
         // The Unix listener is now bound. A delayed peer must not prevent
@@ -123,7 +109,7 @@ async fn run_router(
 async fn submit(
   call : @protocol.Call,
   lang : @ui.Locale,
-  body : Body,
+  body : &@io.BinaryReader,
   hub : @feed.Hub,
 ) -> ResultBody {
   guard @routes.dashboard(Post, call.target) is Submit &&
