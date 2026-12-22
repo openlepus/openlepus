@@ -6,9 +6,18 @@ import {boot} from "./router-lab.mjs";
 
 // Observe the independent client's real packets. Forward complete Ethernet
 // frames unchanged, except deliberately withholding DHCP replies after renewal.
-function frames(socket, consume) {
+export function frames(socket, failure, consume) {
   let tail = Buffer.alloc(0);
+  socket.on("error", failure.reject);
   socket.on("data", chunk => {
+    try {
+      receive(chunk);
+    } catch (error) {
+      failure.reject(error);
+      socket.destroy();
+    }
+  });
+  function receive(chunk) {
     tail = Buffer.concat([tail, chunk]);
     while (tail.length >= 4) {
       const length = tail.readUInt32BE();
@@ -17,7 +26,7 @@ function frames(socket, consume) {
       consume(tail.subarray(0, length + 4));
       tail = tail.subarray(length + 4);
     }
-  });
+  }
 }
 
 function checksum(bytes) {
@@ -56,6 +65,17 @@ function dhcp(frame) {
     broadcast:ethernet.subarray(0,6).equals(Buffer.alloc(6,255))};
 }
 
+// The fixture asks for 40 s. The server commits a deadline before saving
+// the lease and encodes its remaining whole seconds at delivery.
+export function grantSeconds(options) {
+  const seconds = options.get(51)?.readUInt32BE();
+  assert(seconds === 40 || seconds === 39, `unexpected ACK lease: ${seconds}`);
+  // udhcpc may omit the optional timers from its parameter request list.
+  if (options.has(58)) assert.equal(options.get(58).readUInt32BE(), Math.floor(seconds / 2));
+  if (options.has(59)) assert.equal(options.get(59).readUInt32BE(), Math.floor(seconds * 7 / 8));
+  return seconds;
+}
+
 export async function checkIndependentLifecycle(t) {
   const trace = [];
   const observe = (direction, packet) => {
@@ -74,12 +94,16 @@ export async function checkIndependentLifecycle(t) {
   });
   await device.expect(/^routing ready wan=eth1 lan=eth0$/);
   const path = dir + "/lan";
+  // Socket callbacks run outside the test promise. Propagate a bad frame
+  // to the active wait so that normal guest and socket teardown runs.
+  const failure = Promise.withResolvers();
+  const wait = operation => Promise.race([failure.promise, operation]);
   const router = createConnection(path);
   const peers = new Set();
   const listener = createServer(peer => {
     peers.add(peer);
     peer.once("close", () => peers.delete(peer));
-    frames(peer, frame => {
+    frames(peer, failure, frame => {
       const packet = dhcp(frame);
       observe("client", packet);
       if (packet?.from === 68) {
@@ -94,6 +118,7 @@ export async function checkIndependentLifecycle(t) {
       router.write(frame);
     });
   });
+  listener.on("error", failure.reject);
   t.after(() => {
     listener.close();
     for (const peer of peers) peer.destroy();
@@ -103,7 +128,7 @@ export async function checkIndependentLifecycle(t) {
   let acknowledgements = 0, discoveries = 0, renewals = 0, rebindings = 0;
   let silent = false, withheld = 0, address;
   const grants = [];
-  frames(router, frame => {
+  frames(router, failure, frame => {
     const packet = dhcp(frame);
     observe(silent ? "withheld" : "server", packet);
     if (packet?.from === 67 && silent) {
@@ -111,14 +136,10 @@ export async function checkIndependentLifecycle(t) {
       return;
     }
     if (packet?.from === 67 && packet.type === 5) {
-      assert.equal(packet.options.get(51)?.readUInt32BE(), 40);
-      // udhcpc's default parameter list need not request optional timers.
-      // Observe its actual transitions when it uses the default schedule.
-      if (packet.options.has(58)) assert.equal(packet.options.get(58).readUInt32BE(), 20);
-      if (packet.options.has(59)) assert.equal(packet.options.get(59).readUInt32BE(), 35);
+      const seconds = grantSeconds(packet.options);
       address ??= Buffer.from(packet.address);
       assert.deepEqual(packet.address, address);
-      grants.push({xid:packet.xid, address:address.join("."),
+      grants.push({seconds, xid:packet.xid, address:address.join("."),
         renewal:packet.options.get(58)?.readUInt32BE() ?? null,
         rebinding:packet.options.get(59)?.readUInt32BE() ?? null});
       if (++acknowledgements === 2) {
@@ -128,27 +149,28 @@ export async function checkIndependentLifecycle(t) {
     }
     for (const peer of peers) peer.write(frame);
   });
-  await once(router, "connect");
+  await wait(once(router, "connect"));
   listener.listen(dir + "/peer");
-  await once(listener, "listening");
+  await wait(once(listener, "listening"));
   const client = boot(t, dir, "lease", [["peer","03:02"]], undefined, {
     radios:0, leaseLifecycle:true,
   });
-  await client.expect(/^lifecycle bound addressed=true at_ms=\d+$/);
-  const renewed = await client.expect(/^lifecycle renew addressed=true at_ms=(\d+)$/, 30000);
+  await wait(client.expect(/^lifecycle bound addressed=true at_ms=\d+$/));
+  const renewed = await wait(client.expect(/^lifecycle renew addressed=true at_ms=(\d+)$/, 30000));
   assert.equal(acknowledgements, 2);
-  const expired = await client.expect(/^lifecycle deconfig addressed=false at_ms=(\d+)$/, 50000);
+  const expired = await wait(client.expect(/^lifecycle deconfig addressed=false at_ms=(\d+)$/, 50000));
   // udhcpc uses integer monotonic seconds; callbacks can straddle a second.
   const lifetimeMs = Number(expired[1]) - Number(renewed[1]);
-  assert(lifetimeMs >= 39000 && lifetimeMs < 45000, "the address remained bound through the lease, not just an early retry cutoff");
+  const promisedMs = grants[1].seconds * 1000;
+  assert(lifetimeMs >= promisedMs - 1000 && lifetimeMs < promisedMs + 5000, "the address remained bound through the lease, not just an early retry cutoff");
   assert(renewals >= 2, "the real client renewed automatically before and during silence");
   assert(rebindings > 0, "the real client broadcast a rebinding request");
   assert(withheld > 0, "the server continued responding while the link withheld DHCP replies");
   silent = false;
-  await client.expect(/^lifecycle bound addressed=true at_ms=\d+$/, 15000);
+  await wait(client.expect(/^lifecycle bound addressed=true at_ms=\d+$/, 15000));
   assert(discoveries >= 2, "expiry caused a new discovery");
   assert.equal(acknowledgements, 3);
   assert.notEqual(grants[0].xid, grants[2].xid, "recovery is a new acquisition");
-  t.diagnostic(JSON.stringify({client:"BusyBox udhcpc", lease:40, lifetimeMs, grants,
+  t.diagnostic(JSON.stringify({client:"BusyBox udhcpc", requested:40, lifetimeMs, grants,
     discoveries, renewals, rebindings, withheld, expiredAddressRemoved:true}));
 }
