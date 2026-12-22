@@ -24,7 +24,7 @@ The HTTP parser's staged warning configuration is adjusted by the build tool; it
 
 The former native SHA benchmark linked GPL-only U-Boot objects into an Apache-licensed test and has been retired. The independent applications do not use those objects.
 
-The current tree no longer contains the custom U-Boot build, media command, embedded-application patch, A/B environment or firmware hash transform. Normal boot and Web Rescue use the standalone EFI implementation. Historical commits retain their original licenses; this change does not relicense their contents. The Linux argument `OPENLEPUS_BOOT=uboot` remains a direct-layout compatibility marker rather than evidence of linked firmware code. Installed Linux runtime migration remains in [#228](https://github.com/openlepus/openlepus/issues/228).
+The current tree no longer contains the custom U-Boot build, media command, embedded-application patch, A/B environment or firmware hash transform. Normal boot and Web Rescue use the standalone EFI implementation. Historical commits retain their original licenses; this change does not relicense their contents. The Linux argument `OPENLEPUS_BOOT=uboot` currently identifies the direct layout and is not evidence of linked firmware code or an obligation to support historical installations. Installed Linux runtime qualification remains in [#228](https://github.com/openlepus/openlepus/issues/228).
 
 ## Standalone U-Boot Rescue for BPI-R3 QEMU
 
