@@ -182,8 +182,11 @@ fault injections separate.
 | services, [two readers](../tests/e2e/activity.test.mjs) | Guest idle 49,108 KiB and sampled peak 51,328 KiB. No history frames during 5.5 s idle. Largest history frame 5,707 bytes. Trial visible after 1,283 ms. | Guest total minus available memory from the observed feed. Peak over delivered samples only. Idle history silence says nothing about CPU usage. |
 
 No matching physical TF boot, idle CPU, memory peak or packet timings were
-collected. [SD1](https://github.com/openlepus/openlepus/issues/328) needs a
-spare card for cold-power comparison. Keep the working medium intact. At H1,
+collected for fc39480. A spare TF card booted unattended once with the earlier
+0630f07 serial rescue image. A separate d27d665 RAM boot passed pinned HTTPS,
+SSE, DHCP and local DNS checks. The earlier card had intermittent MMC read
+failures. [SD1](https://github.com/openlepus/openlepus/issues/328) still needs
+repeated cold starts. Keep both cards intact. At H1,
 record board revision, media geometry, image identity, port, clock source,
 client and repetitions. Use power-on to first wired success on hardware and
 report it separately from QEMU. For CPU comparisons sample process CPU deltas
@@ -226,7 +229,10 @@ boundary at which an individual change can be reverted without migrating state.
   triggers escalation even without functional loss. For CI sharding use the
   [existing comparison](https://github.com/openlepus/openlepus/issues/178)
   of three repetitions per profile and at most 10% extra runner minutes.
-- Proposed for review before implementation: investigate any median regression
+- Aim for at most 4 MiB stripped lepus, 7.5 MiB boot.cpio and 3.5 MiB
+  gzip -3 ramdisk before the header. These are soft targets. Retain a larger
+  image when needed for correctness, recovery or maintainability.
+- Investigate any median regression
   above 10% in boot, first forwarding, sampled memory or CI elapsed time and
   any unexplained production payload growth. Repeat noisy comparisons before
   attributing a change. Document the cause and accept the tradeoff explicitly
