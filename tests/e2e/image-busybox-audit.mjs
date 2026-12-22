@@ -19,7 +19,7 @@ export function readNewc(archive) {
       throw Error("invalid newc header");
     }
     const fields = Array.from({length:13}, (_, i) => number(pos + 6 + 8 * i, 8));
-    const [ino, mode, , , nlink, , size, devMajor, devMinor, , , namesize] = fields;
+    const [ino, mode, uid, gid, nlink, , size, devMajor, devMinor, rdevMajor, rdevMinor, namesize] = fields;
     if (namesize < 1 || namesize > 4096 || pos + 110 + namesize > archive.length) throw Error("invalid newc name");
     const nameBytes = archive.subarray(pos + 110, pos + 110 + namesize);
     if (nameBytes.at(-1) !== 0 || nameBytes.subarray(0, -1).includes(0)) throw Error("invalid newc name terminator");
@@ -39,7 +39,8 @@ export function readNewc(archive) {
     const name = "/" + parts.join("/");
     if (entries.has(name)) throw Error("duplicate newc path");
     if (entries.size >= 65536) throw Error("too many archive entries");
-    entries.set(name, {name, mode, nlink, inode:`${devMajor}:${devMinor}:${ino}`, data:archive.subarray(dataStart, end)});
+    entries.set(name, {name, mode, uid, gid, nlink, rdevMajor, rdevMinor,
+      inode:`${devMajor}:${devMinor}:${ino}`, data:archive.subarray(dataStart, end)});
   }
   if (!ended) throw Error("missing newc trailer");
   if (archive.subarray(pos).some(byte => byte !== 0)) throw Error("unexpected trailing archive data");

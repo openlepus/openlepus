@@ -17,17 +17,52 @@ export function checkHardwareLayout(archive) {
   return paths;
 }
 
-function checkLocalIdentity(archive) {
-  const files = readNewc(archive);
-  for (const [name, entry] of files) {
-    assert(!/setup\.html|admin\.users|serial-rescue/.test(name));
-    assert(!entry.data.toString("ascii", 0, 80).includes("-----BEGIN "));
+// Account for everything left after checking the command catalog and pinned
+// system files. Keep this inventory independent of the image recipe. A new
+// file, including a non-executable backup, needs an explicit review.
+export async function checkTfContents({entries, accounted}) {
+  const remaining = new Set(entries.keys());
+  for (const name of accounted) remaining.delete(name);
+  for (const entry of entries.values()) {
+    assert(entry.uid === 0 && entry.gid === 0, "unexpected TF archive owner");
+    assert(!entry.data.includes("-----BEGIN "), "unexpected PEM in TF archive");
   }
+  function check(name, mode, data = Buffer.alloc(0)) {
+    assert(remaining.delete(name), "missing TF entry " + name);
+    const entry = entries.get(name);
+    assert.equal(entry.mode, mode, "wrong TF mode " + name);
+    assert.equal(entry.nlink, (mode & 0o170000) === 0o040000 ? 2 : 1, name);
+    assert(entry.data.equals(data), "wrong TF payload " + name);
+  }
+  for (const dir of ["bin", "dev", "etc", "lib", "run", "sbin", "usr", "usr/bin",
+    "usr/lib", "usr/sbin", "usr/share", "usr/share/licenses",
+    "usr/share/licenses/moonnetlink", "var", "www"]) check("/" + dir, 0o040755);
+  for (const dir of ["/sys", "/proc"]) check(dir, 0o040555);
+  for (const dir of ["/state", "/run/wifi"]) check(dir, 0o040700);
+  check("/tmp", 0o041777);
+  check("/etc/tf-local", 0o040500);
+  check("/dev/console", 0o020600);
+  const console = entries.get("/dev/console");
+  assert(console.rdevMajor === 5 && console.rdevMinor === 1, "wrong TF console device");
+  check("/var/run", 0o120777, Buffer.from("/run\0"));
   for (const suffix of ["crt", "key"]) {
-    const entry = files.get("/etc/admin." + suffix);
-    assert.equal(entry.mode & 0o170000, 0o120000);
-    assert.equal(entry.data.toString().replace(/\0$/, ""), "/run/device/server." + suffix);
+    check("/etc/admin." + suffix, 0o120777, Buffer.from("/run/device/server." + suffix + "\0"));
   }
+  for (const name of ["lepus-layout", "tf-operations"]) {
+    check("/etc/" + name, 0o100444, Buffer.from("board\n"));
+  }
+  for (const name of ["passwd", "group"]) {
+    check("/etc/" + name, 0o100644, await readFile("platform/linux/lab." + name));
+  }
+  for (const name of ["bridge.js", "transfer.js", "gateway.webp", "mark.webp", "icons.svg"]) {
+    check("/www/" + name, 0o100644, await readFile("apps/dashboard/public/" + name));
+  }
+  for (const name of ["style.css", "tf-en.html", "tf-zh-CN.html"]) {
+    check("/www/" + name, 0o100644, await readFile(buildPath("pages", name)));
+  }
+  check("/www/web.wasm", 0o100644,
+    await readFile(buildPath("wasm-gc/release/build/openlepus/dashboard/dashboard.wasm")));
+  assert.equal(remaining.size, 0, "unexpected TF archive entries");
 }
 
 // The emulator may inject faults into PID 1, never into the device services.
@@ -35,11 +70,11 @@ export async function checkDevicePrograms(dir, archive, program, {tf = false} = 
   const entries = checkHardwareLayout(archive);
   assert.equal(entries.includes("etc/tf-operations"), tf, "TF operations marker");
   assert.equal(entries.includes("etc/tf-local"), tf, "local TF identity profile");
-  if (tf) checkLocalIdentity(archive);
   const page = tf ? "tf" : "router";
   assert.deepEqual(entries.filter(name => /^www\/.*\.html$/.test(name)).sort(),
     ["www/" + page + "-en.html", "www/" + page + "-zh-CN.html"], "direct device pages");
-  await checkCommandArchive(archive, "production", program);
+  const inventory = await checkCommandArchive(archive, "production", program);
+  if (tf) await checkTfContents(inventory);
   assert.deepEqual(auditBusybox(archive), [], "device BusyBox inventory");
   assert(!entries.some(path => /(^|\/)(dnsmasq|lab|observer|hostapd|nginx|admin\.conf|https-trace)$/.test(path)));
   assert(!entries.includes("bin/lsh"), "production image must not install lsh");
