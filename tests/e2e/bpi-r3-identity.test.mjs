@@ -3,7 +3,7 @@ import { statSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { lstat, mkdtemp, open, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import test from "node:test";
-import { checkRawTf, checkFreeBlocks } from "./bpi-r3-disk.mjs";
+import { checkRawTf, checkFreshExt4 } from "./bpi-r3-disk.mjs";
 import { buildPath } from "./artifacts.mjs";
 import { cardFor, coldTf } from "./bpi-r3.mjs";
 import { checkCommandArchive } from "./command-archive.mjs";
@@ -35,7 +35,7 @@ function extractState(dir, disk) {
 
 function checkFreshState(dir, disk) {
   const {inspect, entries, file} = extractState(dir, disk);
-  checkFreeBlocks(file);
+  checkFreshExt4(file);
   const root = entries("/");
   assert(root.length === 2 && root.some(row => row.name === "identity" && row.mode === "100600") &&
     root.some(row => row.name === "lost+found" && row.mode === "040700"), "unexpected TF state");
@@ -64,6 +64,16 @@ test("unbooted TF inventory rejects undeclared data and substituted resources", 
   await reject("/www/web.wasm", {data}, /unexpected PEM/);
 });
 
+test("unbooted TF rejects deferred inode table initialization", async t => {
+  const dir = await mkdtemp("/tmp/openlepus-tf-itable-");
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const file = dir + "/lazy.ext4";
+  // A discard that returns zeroes can mark the tables initialized even in lazy mode.
+  execFileSync("mkfs.ext4", ["-q", "-E", "nodiscard,lazy_itable_init=1", file, "32M"],
+    {stdio:"pipe"});
+  assert.throws(() => checkFreshExt4(file), /expected initialized TF inode tables/);
+});
+
 test("unbooted TF rejects hidden data outside the application archive", async t => {
   assert.equal(process.env.OPENLEPUS_BPI_R3_TARGET, "tf-local");
   const dir = await mkdtemp("/tmp/openlepus-tf-residue-");
@@ -85,7 +95,7 @@ test("unbooted TF rejects hidden data outside the application archive", async t 
     }
   }
   await mark(file, free*size);
-  assert.throws(() => checkFreeBlocks(file), /unexpected data in free TF state blocks/);
+  assert.throws(() => checkFreshExt4(file), /unexpected data in free TF state blocks/);
   await mark(disk, 12*1024**2);
   await assert.rejects(checkRawTf(disk, archive), /unexpected TF data in gap/);
   await mark(disk, 4*1024**2+0x40000+8192);

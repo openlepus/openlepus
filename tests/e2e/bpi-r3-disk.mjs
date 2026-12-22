@@ -58,9 +58,12 @@ export async function checkGPT(path, size) {
 
 // Inspect an extracted, unmounted fresh filesystem only. Require every free
 // block to be accounted for even if the host's ext4 defaults change.
-export function checkFreeBlocks(path) {
+export function checkFreshExt4(path) {
   execFileSync("e2fsck", ["-fn", path], {env, stdio:"pipe"});
   const info = execFileSync("dumpe2fs", [path], {env, encoding:"utf8", stdio:"pipe"});
+  const groups = info.match(/^Group [0-9]+: .*$/gm);
+  assert(groups?.length && groups.every(group => /\bITABLE_ZEROED\b/.test(group)),
+    "expected initialized TF inode tables in every block group");
   const size = Number(info.match(/^Block size:\s+(\d+)$/m)?.[1]);
   const expected = Number(info.match(/^Free blocks:\s+(\d+)$/m)?.[1]);
   assert(size >= 1024 && expected > 0);

@@ -80,7 +80,10 @@ archive. It accounts for every archive path, compares Web resources
 with the build inputs and outputs, checks runtime credential links
 and rejects unexpected files such as configuration backups. It also
 checks the fresh state directory, verifies the unmounted filesystem and
-requires zeros in free state blocks. The [raw disk audit](../tests/e2e/bpi-r3-disk.mjs)
+requires zeros in free state blocks. The builder initializes every ext4
+inode table in the staging file to avoid background initialization on
+the card. The audit checks the initialization flag in each block group.
+The [raw disk audit](../tests/e2e/bpi-r3-disk.mjs)
 checks the protective MBR, both GPTs, pinned firmware, both boot environments,
 kernel, packaged ramdisk and DTB. Unused space between these regions and
 the state partition, including the reserved recovery area, must be zero.

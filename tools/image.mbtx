@@ -1673,8 +1673,10 @@ fn r3_pipeline(
       )
     }) +
     @sh.seq([
+      // Initialize inode tables in the staging file so the router does not
+      // zero them in the background on the first writable mounts.
       scratch["Format fresh TF state"] <+
-        "mkfs.ext4 -q -L state -d seed state 32M",
+        "mkfs.ext4 -q -E lazy_itable_init=0 -L state -d seed state 32M",
       task("Normalize TF marker ownership", () => {
         // mkfs.ext4 -d copies the build user's numeric IDs. Only edit the
         // new staging file and verify the result even if debugfs exits zero.
