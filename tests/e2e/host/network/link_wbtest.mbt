@@ -42,3 +42,12 @@ test "DNS lookup preserves the request ID and authoritative negative response" {
   let r = answer(q, None)
   assert_true(r[:4] == b"\x12\x34\x85\x83"[:] && r[4:] == q[4:])
 }
+
+///|
+test "a known IPv4 name has an empty AAAA answer, distinct from NXDOMAIN" {
+  let q = question(0x1234, "desk.lan.test", kind=28)
+  assert_true(q[q.length() - 5:] == b"\x00\x00\x1c\x00\x01"[:])
+  let r = answer(q, None, nodata=true)
+  assert_true(r[:4] == b"\x12\x34\x85\x80"[:] && r[4:] == q[4:])
+  assert_not_eq(r, answer(q, None))
+}

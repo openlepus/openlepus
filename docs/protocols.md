@@ -64,7 +64,7 @@ The [failure cache](../libs/model/service/dns/cache.mbt) matches folded name, cl
 
 The experiment uses the reserved [test domain](https://www.rfc-editor.org/rfc/rfc6761.html#section-6.2). It makes no claim to serve `home.arpa`. A home network policy would also need the delegation and DNSSEC handling in [RFC 8375 §§3–4](https://www.rfc-editor.org/rfc/rfc8375.html#section-3), including the parent-side DS exception.
 
-In the [two-client lease test](../tests/e2e/dns-leases.test.mjs), the native DHCP worker retains both claims to the same name. DNS hides the name until the ambiguity ends. The pinned dnsmasq instead publishes only the latest claim. When that client gives it up, the first client must renew its claim. dnsmasq also reduces a qualified name such as `desk.elsewhere.test` to `desk` before publication. Only `desk.lan.test` can resolve in that case. The native DHCP worker preserves the input, so the naming policy can reject the foreign suffix.
+In the [two-client lease test](../tests/e2e/host/lan/dns_leases_test.mbt), the native DHCP worker retains both claims to the same name. DNS hides the name until the ambiguity ends. The pinned dnsmasq instead publishes only the latest claim. When that client gives it up, the first client must renew its claim. dnsmasq also reduces a qualified name such as `desk.elsewhere.test` to `desk` before publication. Only `desk.lan.test` can resolve in that case. The native DHCP worker preserves the input, so the naming policy can reject the foreign suffix.
 
 | Fixture | Expected observation and reference |
 | --- | --- |

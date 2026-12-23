@@ -10,6 +10,7 @@ pub struct Link {
   mut gateway : Bytes
   mut seq : Int32
   ethernet_id : Bool
+  reference : Bool
   last : Byte
   timeout : Int32
 }
@@ -146,6 +147,7 @@ pub async fn Link::request(
   selected~ : Bool = false,
   unicast~ : Bool = false,
   nak~ : Bool = false,
+  seconds? : Int32,
 ) -> Bytes {
   let mac = client(n)
   let id = @lab.join_bytes([
@@ -198,7 +200,17 @@ pub async fn Link::request(
     } else {
       b""
     },
-    b"\x37\x06\x01\x03\x06\x3a\x3b\x3d\xff",
+    if kind == 7 {
+      b""
+    } else {
+      b"\x37\x06\x01\x03\x06\x3a\x3b\x3d"
+    },
+    if seconds is Some(sec) {
+      @lab.join_bytes([b"\x33\x04\x00\x00", @lab.word(sec)])
+    } else {
+      b""
+    },
+    b"\xff",
   ])
   let dest = if unicast { router_ip } else { b"\xff\xff\xff\xff" }
   let start = @async.now()
@@ -241,7 +253,7 @@ pub async fn Link::request(
       b"\x05"
     },
   )
-  assert_eq(opts[61], id)
+  assert_eq(opts.get(61), if l.reference { None } else { Some(id) })
   if nak || kind == 8 {
     assert_eq(r[16:20].to_owned(), Bytes::make(4, 0))
     assert_eq(opts[54], router_ip)
@@ -260,12 +272,24 @@ pub async fn Link::request(
     return Bytes::make(4, 0)
   }
   let lease = timer(opts[51])
-  assert_true(
-    lease <= 3600 &&
-    lease >= 3600 - ((@async.now() - start + 999L) / 1000L).to_int(),
-  )
-  assert_eq(timer(opts[58]), lease / 2)
-  assert_eq(timer(opts[59]), lease * 7 / 8)
+  let expected = seconds.unwrap_or(3600)
+  if l.reference {
+    assert_eq(lease, if expected < 120 { 120 } else { expected })
+  } else if kind == 1 {
+    assert_eq(lease, expected)
+  } else {
+    assert_true(
+      lease <= expected &&
+      lease >= expected - ((@async.now() - start + 999L) / 1000L).to_int(),
+    )
+  }
+  let t1 = timer(opts[58])
+  let t2 = timer(opts[59])
+  assert_true(0 < t1 && t1 < t2 && t2 < lease)
+  if !l.reference || !unicast {
+    assert_eq(t1, lease / 2)
+    assert_eq(t2, lease * 7 / 8)
+  }
   let result = r[16:20].to_owned()
   assert_true(
     result[:3] == router_ip[:3] && result[3] >= 100 && result[3] <= l.last,
@@ -282,26 +306,32 @@ pub async fn Link::bind(
   n : Int32,
   name : String,
   requested? : Bytes,
+  seconds? : Int32,
 ) -> Bytes {
-  let ip = l.request(n, name, 1, requested)
-  ignore(l.request(n, name, 3, Some(ip), selected=true))
+  let ip = l.request(n, name, 1, requested, seconds?)
+  ignore(l.request(n, name, 3, Some(ip), selected=true, seconds?))
   l.resolve(n, ip)
   ip
 }
 
 ///|
-pub fn question(seq : Int32, name : String) -> Bytes {
+pub fn question(seq : Int32, name : String, kind~ : Int32 = 1) -> Bytes {
   let parts = [@lab.word(seq), b"\x01\x00\x00\x01", Bytes::make(6, 0)]
   for label in name.split(".") {
     parts.push(Bytes::from_array([label.length().to_byte()]))
     parts.push(@utf8.encode(label.to_owned()))
   }
-  parts.push(b"\x00\x00\x01\x00\x01")
+  parts.append([b"\x00", @lab.word(kind), b"\x00\x01"])
   @lab.join_bytes(parts)
 }
 
 ///|
-pub fn answer(q : Bytes, value : Bytes?, auth~ : Bool = true) -> Bytes {
+pub fn answer(
+  q : Bytes,
+  value : Bytes?,
+  auth~ : Bool = true,
+  nodata~ : Bool = false,
+) -> Bytes {
   @lab.join_bytes([
     q[:2].to_owned(),
     if auth {
@@ -311,6 +341,8 @@ pub fn answer(q : Bytes, value : Bytes?, auth~ : Bool = true) -> Bytes {
     },
     if value is Some(_) {
       b"\x80\x00\x01\x00\x01"
+    } else if nodata {
+      b"\x80\x00\x01\x00\x00"
     } else if auth {
       b"\x83\x00\x01\x00\x00"
     } else {
@@ -334,17 +366,31 @@ pub async fn Link::lookup(
   name : String,
   value : Bytes?,
   previous? : Bytes,
+  timeout~ : Int32 = 5000,
+  aaaa~ : Bool = false,
 ) -> Unit {
-  @async.with_timeout(5000, () => {
+  @async.with_timeout(timeout, () => {
     for ;; {
       l.seq += 1
-      let q = question(l.seq, name + ".lan.test")
+      let q = question(
+        l.seq,
+        if name.contains(".") {
+          name
+        } else {
+          name + ".lan.test"
+        },
+        kind=if aaaa { 28 } else { 1 },
+      )
       udp(l.socket, client(n), l.gateway, addr, router_ip, 49156, 53, q)
       let result = l.receive(n, addr, 53)
-      if result == answer(q, value) {
+      if result == answer(q, value, nodata=aaaa) {
         break
       }
-      assert_true(value is Some(_) || previous is Some(_))
+      guard value is Some(_) || previous is Some(_) else {
+        fail(
+          "unexpected DNS response for " + name + ": " + Show::to_string(result),
+        )
+      }
       assert_eq(result, answer(q, previous))
       @async.sleep(60)
     }
@@ -374,10 +420,11 @@ pub fn Link::new(
   gateway : Bytes,
   seq~ : Int32 = 0,
   ethernet_id~ : Bool = false,
+  reference~ : Bool = false,
   last~ : Byte = 150,
   timeout~ : Int32 = 12000,
 ) -> Link {
-  { socket, gateway, seq, ethernet_id, last, timeout, }
+  { socket, gateway, seq, ethernet_id, reference, last, timeout, }
 }
 
 ///|

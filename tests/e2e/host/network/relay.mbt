@@ -5,6 +5,7 @@ pub async fn relay(
   switch_port : String,
   port : String,
   clients : Array[Bytes],
+  check_lease~ : Bool = false,
   run : async (@socket.Tcp) -> Unit,
 ) -> Unit {
   let up = @socket.Tcp::connect(@socket.Addr::parse("127.0.0.1:" + switch_port))
@@ -38,6 +39,9 @@ pub async fn relay(
   defer peer.close()
   @async.with_task_group(sw => {
     switch_lan(sw, up, down, peer, clients)
+    if check_lease {
+      ignore(relay.lease())
+    }
     ignore(relay.until("^relay ready$"))
     run(client)
   })

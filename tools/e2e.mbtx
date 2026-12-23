@@ -92,36 +92,27 @@ fn plan(
   let argv = []
   let moon = []
   for file in files {
-    if dir == "e2e" &&
-      file is ("dhcpclient" | "dns-transport" | "dhcp-delivery" | "lan-reboot") {
-      moon.push(
-        [
-          "-C",
-          "tests/e2e/host",
-          "test",
-          "lan/" + file.replace_all(old="-", new="_") + "_test.mbt",
-          "--target",
-          "native",
-          "--deny-warn",
-          ..test_flags(options),
-        ],
-      )
-      continue
-    }
-    if dir == "e2e" &&
-      file
-      is ("production-entry"
+    let package_name = match file {
+      "dhcpclient"
+      | "dns-transport"
+      | "dhcp-delivery"
+      | "lan-reboot"
+      | "dns-leases" => Some("lan")
+      "production-entry"
       | "maintenance-entry"
       | "model-imports"
       | "netlink-mutation"
       | "service-probe"
-      | "service-restart") {
+      | "service-restart" => Some("services")
+      _ => None
+    }
+    if dir == "e2e" && package_name is Some(folder) {
       moon.push(
         [
           "-C",
           "tests/e2e/host",
           "test",
-          "services/" + file.replace_all(old="-", new="_") + "_test.mbt",
+          folder + "/" + file.replace_all(old="-", new="_") + "_test.mbt",
           "--target",
           "native",
           "--deny-warn",
@@ -646,12 +637,12 @@ test "board and rescue UART aliases only dispatch moon test" {
 }
 
 ///|
-test "service, entry and system checks use native moon test" {
+test "LAN, service, entry and system checks use native moon test" {
   for
     suite in [
       "production-entry", "maintenance-entry", "service-probe", "service-restart",
       "model-imports", "netlink-mutation", "entry", "dhcpclient", "dns-transport",
-      "dhcp-delivery", "lan-reboot",
+      "dhcp-delivery", "lan-reboot", "dns-leases",
     ] {
     let plan = select(suite, ["--filter", "*"])
     assert_true(plan.argv.is_empty())
@@ -672,7 +663,11 @@ test "service, entry and system checks use native moon test" {
         ] &&
         file.has_prefix(
           if suite
-            is ("dhcpclient" | "dns-transport" | "dhcp-delivery" | "lan-reboot") {
+            is ("dhcpclient"
+            | "dns-transport"
+            | "dhcp-delivery"
+            | "lan-reboot"
+            | "dns-leases") {
             "lan/"
           } else {
             "services/"

@@ -79,6 +79,7 @@ async fn main {
       "interrupted" => interrupted(lab)
       "services" => services(lab)
       "lan-reboot" => lan_reboot(lab)
+      "dns-pool" => dns_pool(lab)
       "restart" => restart_services(lab)
       "wan" => wan(lab)
       "absent" | "unknown" => inventory(lab, scenario == "absent")

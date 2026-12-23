@@ -66,3 +66,19 @@ async fn lan_reboot(lab : Lab) -> Unit {
   )
   act("verify")
 }
+
+///|
+async fn dns_pool(lab : Lab) -> Unit {
+  let page = lab.admin()
+  let settings = lab.reload(page)["settings"]
+  act("reader")
+  wired_trial(page, changed(settings, { "last": "10.42.0.155" }))
+  wired_commit(page)
+  act("bind")
+  wired_trial(page, settings)
+  act("removed")
+  act("restored")
+  wired_trial(page, settings)
+  wired_commit(page)
+  act("removed")
+}
