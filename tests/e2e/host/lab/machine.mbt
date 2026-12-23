@@ -1,16 +1,16 @@
 ///|
-let root : String = @path.Path(@env.current_dir().unwrap() + "/../../..")
+pub let root : String = @path.Path(@env.current_dir().unwrap() + "/../../..")
   .normalize()
   .to_string()
 
 ///|
-struct Machine {
+pub struct Machine {
   child : @process.Process
   mut stopped : Bool
 }
 
 ///|
-async fn launch(
+pub async fn launch(
   group : @async.TaskGroup,
   program : String,
   args : Array[String],
@@ -29,7 +29,7 @@ async fn launch(
 }
 
 ///|
-async fn Machine::stop(self : Machine) -> Unit {
+pub async fn Machine::stop(self : Machine) -> Unit {
   if self.stopped {
     return
   }
@@ -41,7 +41,7 @@ async fn Machine::stop(self : Machine) -> Unit {
 }
 
 ///|
-async fn Machine::finish(self : Machine, timeout~ : Int32 = 30000) -> Int32 {
+pub async fn Machine::finish(self : Machine, timeout~ : Int32 = 30000) -> Int32 {
   errdefer @async.protect_from_cancel(() => self.stop())
   guard @async.with_timeout_opt(timeout, () => self.child.wait()) is Some(code) else {
     fail("guest deadline exceeded")

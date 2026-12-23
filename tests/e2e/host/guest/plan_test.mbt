@@ -29,7 +29,7 @@ async fn plan(
   let result = @process.run(
     "bash",
     [".github/ci/guest-plan.sh"],
-    cwd=root,
+    cwd=@lab.root,
     inherit_env=false,
     extra_env={
       "PATH": @env.get_env_var("PATH").unwrap(),
@@ -159,7 +159,7 @@ async fn commands(suite : String) -> Array[String] {
   let result = @process.run(
     "bash",
     ["-c", script],
-    cwd=root,
+    cwd=@lab.root,
     inherit_env=false,
     extra_env={ "OPENLEPUS_BUILD_DIR": ".", "MODE": "full", "SUITE": suite },
     stdout=Collect,
@@ -215,7 +215,7 @@ async test "guest startup failures, lost serial and cancellation release the mac
       async fn partial() -> Unit {
         defer @fs.remove(dir, recursive=true)
         @fs.write_text(dir + "/disk", "temporary")
-        ignore(launch(group, dir + "/missing", []).finish())
+        ignore(@lab.launch(group, dir + "/missing", []).finish())
       }
       let failed = try {
         partial()
@@ -225,14 +225,14 @@ async test "guest startup failures, lost serial and cancellation release the mac
       }
       assert_true(failed)
       assert_false(@fs.exists(dir))
-      let vm = launch(group, "sh", [
+      let vm = @lab.launch(group, "sh", [
         "-c", "printf 'boot diagnostic'; exec sleep 30 >&-",
       ])
       assert_eq(vm.child.stdout.text.read_all(), "boot diagnostic")
       assert_true(@async.with_timeout_opt(100, () => vm.finish()) is None)
       vm.stop()
       assert_eq(vm.child.try_wait(), Some(-9))
-      let silent = launch(group, "sleep", ["30"])
+      let silent = @lab.launch(group, "sleep", ["30"])
       let error = try {
         ignore(silent.finish(timeout=250))
         ""

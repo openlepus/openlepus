@@ -59,7 +59,7 @@ jobs:
       OPENLEPUS_BUILD_DIR: .local/ci-build
     runs-on: ubuntu-24.04
     # Main also runs the independent cvc5 pass after coverage upload.
-    timeout-minutes: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 15 || 10 }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/setup-moonbit

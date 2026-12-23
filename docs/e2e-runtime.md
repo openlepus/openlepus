@@ -45,6 +45,24 @@ for each memory profile. Only the browser part of this test uses Node.js.
 The [planning tests](../tests/e2e/host/guest/plan_test.mbt) run alongside
 Host Tools in CI with Node.js and npm excluded from PATH.
 
+## Routing
+
+Run [Routing](../tests/e2e/host/routing/) with `moon -C tests/e2e/host test routing`.
+The archive case uses the shared newc parser and OpenSSL. The missing-disk,
+reversed-port and two DHCP identifier cases use the same [Native process
+owner](../tests/e2e/host/lab/machine.mbt) as Guest. QEMU stream links use
+temporary Unix sockets between guests and a loopback TCP stream to the
+independent [Ethernet peer](../tests/e2e/host/routing/peer_test.mbt).
+The peer checks OFFER and ACK options, ARP and DNS without a host interface.
+
+The nine browser cases use [MoonBit JS](../tests/e2e/browser/routing/)
+for Playwright and a page probe for delayed acknowledgements. The shared
+[router lab](../tests/e2e/router-lab.mjs) still starts the VMs for those
+cases and supplies HTTPS, browser setup and event subscriptions. The WAN
+and controller cases call [uplink](../tests/e2e/uplink.mjs) and
+[controller](../tests/e2e/controller.mjs) scenarios shared with other suites.
+These paths still require Node.js. Native owns case selection and deadlines.
+
 ## Replacement candidates
 
 The table covers the 19 distinct Node built-ins imported by the remaining

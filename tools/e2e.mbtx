@@ -31,7 +31,7 @@ fn cases(suite : String) -> (String, Array[String], Array[String]) raise {
     "lease-pair" => (["lease-recovery", "reservation-lease"], serial)
     "rescue-services" =>
       (["rescue-dns", "rescue-name", "rescue-lease-recovery"], serial)
-    "guest-quick" => (["guest", "routing"], ["--test-concurrency=2"])
+    "guest-quick" => (["guest", "routing"], [])
     "providers" => return ("service-layouts", ["providers"], [])
     "entry" => (["production-entry", "maintenance-entry"], [])
     "dashboard-feed" => (["subscription", "dashboard"], [])
@@ -45,16 +45,10 @@ fn cases(suite : String) -> (String, Array[String], Array[String]) raise {
     "installed" => (["firmware", "fallback"], ["--test-concurrency=2"])
     "dedicated-rescue" => (["rescue"], serial)
     "media-probe" => (["media-probe"], serial)
-    "storage" => (["routing"], ["--test-name-pattern=settings storage faults"])
+    "storage" => (["storage"], [])
     "reservations" =>
       (["reservation-ui"], ["--test-name-pattern=wired guest reservations"])
-    "native-routing" =>
-      (
-        ["routing"],
-        [
-          "--test-name-pattern=WAN DHCP|service readiness|wired device (answers DHCP|leases to)|interrupted network",
-        ],
-      )
+    "native-routing" => (["native-routing"], [])
     "lab-reference" =>
       (
         ["firmware"],
@@ -105,7 +99,35 @@ fn plan(
   let argv = []
   let moon = []
   for file in files {
-    if dir == "e2e" && file is ("guest" | "guest-plan") {
+    if dir == "e2e" && file is ("routing" | "storage" | "native-routing") {
+      let targets = if file == "native-routing" {
+        [
+          "routing/native_profile_test.mbt", "routing/peer_test.mbt", "routing/lease_test.mbt",
+        ]
+      } else {
+        ["routing"]
+      }
+      let filters = match (file, options) {
+        ("storage", []) => [["--filter", "settings storage faults*"]]
+        ("storage", _) => fail("Use routing --filter to select other cases")
+        ("routing", [arg]) if arg.strip_prefix("--test-name-pattern=")
+          is Some(pattern) &&
+          pattern.contains("|") =>
+          pattern
+          .split("|")
+          .map(part => ["--filter", "*" + part.to_owned() + "*"])
+          .to_array()
+        _ => [test_flags(options)]
+      }
+      for filter in filters {
+        moon.push(
+          [
+            "-C", "tests/e2e/host", "test", ..targets, "--target", "native", "--deny-warn",
+            ..filter,
+          ],
+        )
+      }
+    } else if dir == "e2e" && file is ("guest" | "guest-plan") {
       let target = if file == "guest" {
         "guest/dashboard_test.mbt"
       } else {
@@ -337,27 +359,24 @@ async fn main {
     )
   }
   let plan = @sh.task(suite, () => {
-    async fn run_moon() -> Unit {
-      for args in moon {
-        // The compiler, native supervisor and test driver have different PIDs.
-        // Cancel their private Linux process group on an outer deadline.
-        @async.with_task_group(group => {
-          let child = @process.spawn(group, "setsid", ["moon", ..args])
-          let status = {
-            errdefer @async.protect_from_cancel(() => {
-              ignore(@process.run("kill", ["-TERM", "--", "-\{child.pid}"]))
-            })
-            child.wait()
-          }
-          if suite == "audit-image" && status is (1 | 2) {
-            @env.exit(status)
-          }
-          guard status == 0 else { fail("MoonBit test command failed") }
-        })
-      }
+    async fn run_moon(args : Array[String]) -> Unit {
+      // The compiler, native supervisor and test driver have different PIDs.
+      // Cancel their private Linux process group on an outer deadline.
+      @async.with_task_group(group => {
+        let child = @process.spawn(group, "setsid", ["moon", ..args])
+        let status = {
+          errdefer @async.protect_from_cancel(() => {
+            ignore(@process.run("kill", ["-TERM", "--", "-\{child.pid}"]))
+          })
+          child.wait()
+        }
+        if suite == "audit-image" && status is (1 | 2) {
+          @env.exit(status)
+        }
+        guard status == 0 else { fail("MoonBit test command failed") }
+      })
     }
-    // Build before the mixed run so the two targets never contend for
-    // the host module's build lock while the guest is running.
+    // Legacy programs use the JS build of the shared library.
     if !argv.is_empty() && suite != "freebsd-router" && suite != "switch-web" {
       ignore(
         @process.run(
@@ -373,11 +392,15 @@ async fn main {
     }
     if suite == "guest-quick" {
       @async.with_task_group(group => {
-        group.spawn_bg(run_moon)
-        runtime(argv)
+        group.spawn_bg(() => run_moon(moon[0]))
+        for args in moon[1:] {
+          run_moon(args)
+        }
       })
     } else {
-      run_moon()
+      for args in moon {
+        run_moon(args)
+      }
       if !argv.is_empty() {
         runtime(argv)
       }
@@ -414,8 +437,17 @@ test "native guest and planning suites preserve quick routing and selectors" {
     ],
   ])
   let quick = select("guest-quick", [])
-  assert_eq(quick.moon, select("guest", []).moon)
-  assert_eq(quick.argv, [
-    "--test", "--test-concurrency=2", "tests/e2e/routing.test.mjs",
-  ])
+  assert_eq(
+    quick.moon,
+    [..select("guest", []).moon, ..select("routing", []).moon],
+  )
+  assert_true(quick.argv.is_empty())
+  assert_eq(
+    select("storage", []).moon,
+    select("routing", ["--filter", "settings storage faults*"]).moon,
+  )
+  assert_eq(
+    select("routing", ["--test-name-pattern=WAN DHCP|wired device"]).moon.length(),
+    2,
+  )
 }

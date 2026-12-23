@@ -1,0 +1,26 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/host-tools/lab"
+
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/process",
+}
+
+// Values
+pub async fn launch(@async.TaskGroup, String, Array[String]) -> Machine
+
+pub let root : String
+
+// Errors
+
+// Types and methods
+pub struct Machine {
+  child : @process.Process
+  mut stopped : Bool
+}
+pub async fn Machine::finish(Self, timeout? : Int32) -> Int32
+pub async fn Machine::stop(Self) -> Unit
+
+// Type aliases
+
+// Traits

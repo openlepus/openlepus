@@ -45,7 +45,24 @@ moon -C tests/e2e/host test guest/dashboard_test.mbt
 Run `moon -C tests/e2e/host test guest` for both or add `--filter 'ARM64*'`
 to select the dashboard case. The root workspace excludes this independent
 module. The unified runner maps `guest-plan` and `guest` to these tests.
-`guest-quick` also runs the legacy routing suite concurrently.
+`guest-quick` runs the Guest dashboard and Routing packages concurrently.
+
+The [Routing package](../tests/e2e/host/routing/) registers 14 Native tests.
+After [building the guests](#build-the-guests), put the selected QEMU on
+PATH. Use the same build directory for packaging and tests.
+
+```sh
+moon -C tests/e2e/host test routing
+moon -C tests/e2e/host test routing --filter '*answers DHCP*'
+moon -C tests/e2e/host test routing/{archive,wired,lease,peer}_test.mbt
+```
+
+The last command selects five cases without a browser or Node.js. Nine
+cases also run [browser scenarios](../tests/e2e/browser/routing/) and need
+Chrome, Node.js and the locked Playwright runtime. The Native driver builds
+their dependencies. Use `routing`, `native-routing` or `storage` with the
+unified runner to repeat CI groups. The `native-routing` name refers to
+the service provider profile and includes browser checks.
 
 The launcher also runs standalone programs such as `prepare-layouts`,
 `audit-image`, `bpi-r3-trace` and `bench-run`. It passes their arguments after
@@ -290,7 +307,7 @@ moon run tools/run.mbtx -- wired --device 9443
 
 Visit [the local dashboard](https://127.0.0.1:9443/) and verify the certificate against the [wired setup card](#private-setup-card). The WAN has no peer. Try changing the DHCP pool and confirm within 30 seconds. QEMU forwards loopback traffic directly to the initial LAN address. A LAN address change leaves that fixed mapping unreachable until rollback. Use the [three-guest lab](#open-a-session) to follow address changes. Press Ctrl+C to end the disposable session.
 
-The launcher assigns `OPENLEPUS_WAN=eth1` and `OPENLEPUS_LAN=eth0` on this virtual board, disables simulated radios and supplies an ext4 disk at `/dev/vda`. The device has no station, serial command interpreter or upstream DNS provider. It starts with the static lab subnets. The [routing tests](../tests/e2e/routing.test.mjs) confirm DHCP mode offline and then attach an isolated WAN server. They also reverse the two port roles and verify a DHCP lease with a single isolated peer on a socket-only LAN.
+The launcher assigns `OPENLEPUS_WAN=eth1` and `OPENLEPUS_LAN=eth0` on this virtual board, disables simulated radios and supplies an ext4 disk at `/dev/vda`. The device has no station, serial command interpreter or upstream DNS provider. It starts with the static lab subnets. The [routing tests](../tests/e2e/host/routing/) confirm DHCP mode offline and then attach an isolated WAN server. They also reverse the two port roles and verify a DHCP lease with a single isolated peer on a socket-only LAN.
 
 | Direct Linux profile | Programs and provisioning |
 | --- | --- |
@@ -354,7 +371,7 @@ Use the three-guest lab for this exercise. Open the wired settings and start wit
 2. Apply the change and leave it unconfirmed. The independent client should report mask `255.255.254.0` and `172.22.9.1` for both gateway and DNS. After the 30-second window the original network should return.
 3. Repeat and confirm through the new management address. The client relay follows the new gateway. After reboot, check that both prefixes and the DHCP range persist. The controlled HTTP origin should see source `192.0.2.3`.
 
-The [routing test](../tests/e2e/routing.test.mjs) also changes the resolver setting, verifies the restored values and checks the DHCP options against [RFC 2132 §3.3](https://www.rfc-editor.org/rfc/rfc2132.html#section-3.3), [§3.5](https://www.rfc-editor.org/rfc/rfc2132.html#section-3.5) and [§3.8](https://www.rfc-editor.org/rfc/rfc2132.html#section-3.8). The lab provides `origin.test` locally. Reaching that name alone cannot demonstrate upstream DNS resolution.
+The [routing test](../tests/e2e/host/routing/) also changes the resolver setting, verifies the restored values and checks the DHCP options against [RFC 2132 §3.3](https://www.rfc-editor.org/rfc/rfc2132.html#section-3.3), [§3.5](https://www.rfc-editor.org/rfc/rfc2132.html#section-3.5) and [§3.8](https://www.rfc-editor.org/rfc/rfc2132.html#section-3.8). The lab provides `origin.test` locally. Reaching that name alone cannot demonstrate upstream DNS resolution.
 
 ### Observe LAN leases
 
@@ -527,7 +544,7 @@ moon run tools/run.mbtx -- test --quick
 moon run tools/run.mbtx -- test
 ```
 
-The quick run executes the [guest checks](../tests/e2e/host/guest/dashboard_test.mbt) and [routing checks](../tests/e2e/routing.test.mjs) concurrently. Only the verification guest uses shorter confirmation windows of 15 seconds for wired settings and 6 seconds for Wi-Fi. The full run executes both suites in sequence with the usual 30-second windows. Each checks image hashes before and after the tests and uses temporary disks.
+The quick run executes the [guest checks](../tests/e2e/host/guest/dashboard_test.mbt) and [routing checks](../tests/e2e/host/routing/) concurrently. Only the verification guest uses shorter confirmation windows of 15 seconds for wired settings and 6 seconds for Wi-Fi. The full run executes both suites in sequence with the usual 30-second windows. Each checks image hashes before and after the tests and uses temporary disks.
 
 [GitHub Actions](development.md#local-feedback-and-github-actions) runs the quick suite on ordinary code pull requests and the full suite on code pushes to `main`. The guest step names the selected mode. A pull request that changes the pinned QEMU package uses comparison mode instead.
 

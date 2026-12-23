@@ -320,3 +320,9 @@ pub fn put_entry(
     offset: 0,
   }
 }
+
+///|
+/// List checked paths without converting archive payloads to JSON.
+pub fn Archive::paths(self : Archive) -> Array[String] raise {
+  self.checked().keys().map(name => name[1:].to_owned()).to_array()
+}

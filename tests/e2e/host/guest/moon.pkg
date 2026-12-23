@@ -12,7 +12,7 @@ import {
   "moonbitlang/core/env",
   "moonbitlang/core/string",
   "moonbitlang/core/json",
-  "moonbitlang/core/path",
+  "openlepus/host-tools/lab",
 } for "test"
 
 supported_targets = "native"

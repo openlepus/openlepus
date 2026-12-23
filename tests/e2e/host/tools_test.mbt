@@ -403,10 +403,15 @@ async test "E2E plans preserve Node filters, shard boundaries and file order" {
     "--test", "--test-concurrency=2", "--test-shard=1/2", "tests/e2e/firmware.test.mjs",
     "tests/e2e/fallback.test.mjs",
   ])
-  assert_eq(preview(["native-routing"]), [
-    "--test", "--test-name-pattern=WAN DHCP|service readiness|wired device (answers DHCP|leases to)|interrupted network",
-    "tests/e2e/routing.test.mjs",
-  ])
+  assert_eq(preview(["native-routing"]), {
+    "legacy": [],
+    "moon": [
+      [
+        "-C", "tests/e2e/host", "test", "routing/native_profile_test.mbt", "routing/peer_test.mbt",
+        "routing/lease_test.mbt", "--target", "native", "--deny-warn",
+      ],
+    ],
+  })
   assert_true(tool("e2e", ["--preview", "../outside"]).code != 0)
 }
 

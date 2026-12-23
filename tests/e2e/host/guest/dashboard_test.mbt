@@ -1,6 +1,6 @@
 ///|
 struct Console {
-  vm : Machine
+  vm : @lab.Machine
   lines : @aqueue.Queue[String]
   tail : @deque.Deque[String]
   port : Int32
@@ -190,11 +190,11 @@ async fn Console::observe(self : Console, group : @async.TaskGroup) -> Unit {
       [
         "-C", "tests/e2e/browser", "test", "guest", "--target", "js", "--deny-warn",
       ],
-      cwd=root,
+      cwd=@lab.root,
       extra_env={
         "OPENLEPUS_CONTROL": "http://127.0.0.1:\{server.local_addr().port}/",
         "OPENLEPUS_TOKEN": token,
-        "OPENLEPUS_ROOT": root,
+        "OPENLEPUS_ROOT": @lab.root,
         "OPENLEPUS_GUEST_RAM": self.ram.to_string(),
       },
       accepted_exit_code=c => c == 0,
@@ -207,7 +207,7 @@ async fn Console::observe(self : Console, group : @async.TaskGroup) -> Unit {
 async fn exercise(ram : Int32, reservation : @socket.TcpServer) -> Unit {
   let port = reservation.local_addr().port.to_int()
   let dir = @shared.build_path(
-    root,
+    @lab.root,
     @env.get_env_var("OPENLEPUS_BUILD_DIR").unwrap_or(""),
     "kernel/serial",
   )
@@ -222,7 +222,7 @@ async fn exercise(ram : Int32, reservation : @socket.TcpServer) -> Unit {
       port.to_string(),
       ram.to_string(),
     ],
-    cwd=root,
+    cwd=@lab.root,
     stdout=Collect,
     accepted_exit_code=c => c == 0,
   )
@@ -236,7 +236,7 @@ async fn exercise(ram : Int32, reservation : @socket.TcpServer) -> Unit {
   }
   reservation.close()
   @async.with_task_group(group => {
-    let vm = launch(group, "qemu-system-aarch64", options)
+    let vm = @lab.launch(group, "qemu-system-aarch64", options)
     let console : Console = {
       vm,
       lines: @aqueue.Queue(kind=Blocking(512)),
@@ -272,7 +272,7 @@ async test "ARM64 guest dashboard reflects guest RAM and survives service and gu
       @process.run(
         "moon",
         ["-C", "tests/e2e/browser", "build", "dashboard/probe", "--deny-warn"],
-        cwd=root,
+        cwd=@lab.root,
         accepted_exit_code=c => c == 0,
       ),
     )

@@ -1,0 +1,43 @@
+///|
+/// Hold the acknowledgement body until both observers have seen commit.
+/// Leave the actual HTTP transfer and all unrelated requests untouched.
+fn main {
+  let window = @js.global_this()
+  let doc = window["document"]
+  let delay : @js.PromiseResolvers[Unit] = @js.Promise::withResolvers()
+  ignore(
+    doc._call("addEventListener", [
+      @js.any("release-ack"),
+      @js.from_fn0(() => (delay.resolve)(())),
+    ]),
+  )
+  ignore(
+    doc._call("addEventListener", [
+      @js.any("hold-ack"),
+      @js.from_fn0(() => {
+        let fetch = window["fetch"]._call("bind", [window])
+        window["fetch"] = @js.from_fn2(fn(path : @js.Any, options : @js.Any) {
+          let result : @js.Promise[@js.Any] = fetch
+            ._invoke([path, options])
+            .cast()
+          @js.from_async(async fn() {
+            let response = result.wait()
+            if response["url"].to_string().has_suffix("/wireless/confirm") {
+              window["fetch"] = fetch
+              let text : @js.Promise[String] = response._call("text", []).cast()
+              let body = text.wait()
+              response["text"] = @js.from_fn0(() => {
+                @js.from_async(async fn() {
+                  delay.promise.wait()
+                  window["ackRead"] = @js.any(true)
+                  body
+                })
+              })
+            }
+            response
+          })
+        })
+      }),
+    ]),
+  )
+}

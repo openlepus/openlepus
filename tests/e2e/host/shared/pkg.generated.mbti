@@ -108,6 +108,7 @@ pub fn tf_label(Archive) -> String raise
 
 // Types and methods
 type Archive
+pub fn Archive::paths(Self) -> Array[String] raise
 
 type Capture
 
