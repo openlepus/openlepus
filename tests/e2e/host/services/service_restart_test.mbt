@@ -143,41 +143,7 @@ async fn restart_session(group : @async.TaskGroup, dir : String) -> Unit {
   defer @async.protect_from_cancel(() => router.machine.stop())
   ignore(router.until("^routing ready wan=eth1 lan=eth0$"))
   wait_for(() => !state.workers.is_empty())
-  let up = @socket.Tcp::connect(@socket.Addr::parse("127.0.0.1:" + switch_port))
-  defer up.close()
-  let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
-  defer listener.close()
-  let relay = @lab.console(
-    group,
-    [
-      ..linux(
-        @lab.artifact("lab.cpio"),
-        "OPENLEPUS_STATION=verify OPENLEPUS_ROLE=client",
-      ),
-      ..nic(
-        "lan",
-        listener.local_addr().port.to_string(),
-        "02:02",
-        listen=false,
-      ),
-      "-netdev",
-      "user,id=host,restrict=on,hostfwd=tcp:127.0.0.1:" +
-      port +
-      "-10.0.2.15:443",
-      "-device",
-      "virtio-net-device,netdev=host,mac=52:54:00:00:03:01",
-    ],
-  )
-  defer @async.protect_from_cancel(() => relay.machine.stop())
-  let down = listener.accept()
-  defer down.close()
-  let client = @socket.Tcp::connect(listener.local_addr())
-  defer client.close()
-  let peer = listener.accept()
-  defer peer.close()
-  @async.with_task_group(sw => {
-    @network.switch_lan(sw, up, down, peer, [@network.client(10)])
-    ignore(relay.until("^relay ready$"))
+  @network.relay(group, switch_port, port, [@network.client(10)], client => {
     let link = @network.Link::new(
       client,
       b"\x52\x54\x00\x00\x12\x01",

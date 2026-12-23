@@ -19,6 +19,8 @@ pub async fn packet(@socket.Tcp) -> Bytes
 
 pub fn question(Int32, String) -> Bytes
 
+pub async fn relay(@async.TaskGroup, String, String, Array[Bytes], async (@socket.Tcp) -> Unit) -> Unit
+
 pub let router_ip : Bytes
 
 pub fn switch_lan(@async.TaskGroup, @socket.Tcp, @socket.Tcp, @socket.Tcp, Array[Bytes]) -> Unit
@@ -33,14 +35,16 @@ pub struct Link {
   mut gateway : Bytes
   mut seq : Int32
   ethernet_id : Bool
+  last : Byte
+  timeout : Int32
 }
 pub async fn Link::bind(Self, Int32, String, requested? : Bytes) -> Bytes
 pub async fn Link::lookup(Self, Int32, Bytes, String, Bytes?, previous? : Bytes) -> Unit
-pub fn Link::new(@socket.Tcp, Bytes, seq? : Int32, ethernet_id? : Bool) -> Self
+pub fn Link::new(@socket.Tcp, Bytes, seq? : Int32, ethernet_id? : Bool, last? : Byte, timeout? : Int32) -> Self
 pub fn Link::next_id(Self) -> Int32
 pub async fn Link::quiet(Self) -> Unit
 pub async fn Link::receive(Self, Int32, Bytes, Int32, src? : Bytes) -> Bytes
-pub async fn Link::request(Self, Int32, String, Int32, Bytes?, selected? : Bool, unicast? : Bool) -> Bytes
+pub async fn Link::request(Self, Int32, String, Int32, Bytes?, selected? : Bool, unicast? : Bool, nak? : Bool) -> Bytes
 pub async fn Link::resolve(Self, Int32, Bytes) -> Unit
 
 // Type aliases

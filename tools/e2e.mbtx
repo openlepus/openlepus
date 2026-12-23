@@ -92,7 +92,8 @@ fn plan(
   let argv = []
   let moon = []
   for file in files {
-    if dir == "e2e" && file is ("dhcpclient" | "dns-transport") {
+    if dir == "e2e" &&
+      file is ("dhcpclient" | "dns-transport" | "dhcp-delivery" | "lan-reboot") {
       moon.push(
         [
           "-C",
@@ -650,6 +651,7 @@ test "service, entry and system checks use native moon test" {
     suite in [
       "production-entry", "maintenance-entry", "service-probe", "service-restart",
       "model-imports", "netlink-mutation", "entry", "dhcpclient", "dns-transport",
+      "dhcp-delivery", "lan-reboot",
     ] {
     let plan = select(suite, ["--filter", "*"])
     assert_true(plan.argv.is_empty())
@@ -669,7 +671,8 @@ test "service, entry and system checks use native moon test" {
           "*",
         ] &&
         file.has_prefix(
-          if suite is ("dhcpclient" | "dns-transport") {
+          if suite
+            is ("dhcpclient" | "dns-transport" | "dhcp-delivery" | "lan-reboot") {
             "lan/"
           } else {
             "services/"

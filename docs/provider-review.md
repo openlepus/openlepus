@@ -231,7 +231,7 @@ The wired lease reader used fewer voluntary switches in both topologies. The ind
 
 ## Wired recovery across cold boots
 
-The [LAN reboot test](../tests/e2e/lan-reboot.test.mjs) starts with a fresh disk and the OpenLepus DHCP and DNS services. It confirms a reservation, obtains a separate lease, takes that client offline and interrupts an unconfirmed pool change. After reboot it checks the confirmed settings, restored lease, service owners, the reserved client's address and both DNS names.
+The [LAN reboot test](../tests/e2e/host/lan/lan_reboot_test.mbt) starts with a fresh disk and the OpenLepus DHCP and DNS services. It confirms a reservation, obtains a separate lease, takes that client offline and interrupts an unconfirmed pool change. After reboot it checks the confirmed settings, restored lease, service owners, the reserved client's address and both DNS names.
 
 An [earlier comparison](https://github.com/openlepus/openlepus/blob/549fb110283307c819f6f62aea98e9bc02fceaa3/tests/e2e/provider-fallback.test.mjs) changed implementations on an isolated LAN. It released dynamic leases before replacing DHCP. Neither implementation imported the other's bindings. This experiment did not establish live handover. A missing lease table cannot establish that an address is free.
 

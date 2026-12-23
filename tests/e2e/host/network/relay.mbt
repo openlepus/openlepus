@@ -1,0 +1,44 @@
+///|
+/// Keep the browser relay and independent packet client on one isolated LAN.
+pub async fn relay(
+  group : @async.TaskGroup,
+  switch_port : String,
+  port : String,
+  clients : Array[Bytes],
+  run : async (@socket.Tcp) -> Unit,
+) -> Unit {
+  let up = @socket.Tcp::connect(@socket.Addr::parse("127.0.0.1:" + switch_port))
+  defer up.close()
+  let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
+  defer listener.close()
+  let args = @lab.qemu(
+    @lab.artifact("lab.cpio"),
+    "OPENLEPUS_STATION=verify OPENLEPUS_ROLE=client",
+  )
+  @lab.link(
+    args,
+    "lan",
+    "02:02",
+    "server=off,addr.type=inet,addr.host=127.0.0.1,addr.port=" +
+    listener.local_addr().port.to_string(),
+  )
+  args.append([
+    "-netdev",
+    "user,id=host,restrict=on,hostfwd=tcp:127.0.0.1:" + port + "-10.0.2.15:443",
+    "-device",
+    "virtio-net-device,netdev=host,mac=52:54:00:00:03:01",
+  ])
+  let relay = @lab.console(group, args)
+  defer @async.protect_from_cancel(() => relay.machine.stop())
+  let down = listener.accept()
+  defer down.close()
+  let client = @socket.Tcp::connect(listener.local_addr())
+  defer client.close()
+  let peer = listener.accept()
+  defer peer.close()
+  @async.with_task_group(sw => {
+    switch_lan(sw, up, down, peer, clients)
+    ignore(relay.until("^relay ready$"))
+    run(client)
+  })
+}

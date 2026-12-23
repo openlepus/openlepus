@@ -1,5 +1,9 @@
 ///|
-async fn command(self : @lab.Console, name : String) -> String {
+pub async fn Console::command(
+  self : Console,
+  name : String,
+  radio~ : Bool = true,
+) -> String {
   let cmd = if name == "sample" { "dhcp-status" } else { name }
   self.send(cmd)
   ignore(self.until("^init: " + cmd + "$"))
@@ -7,9 +11,21 @@ async fn command(self : @lab.Console, name : String) -> String {
     "owner-status" => {
       assert_eq(
         self.until("^owner: lan-dns="),
-        "owner: lan-dns=1 radio-dns=1 proxy=1 ap=1 station=1",
+        if radio {
+          "owner: lan-dns=1 radio-dns=1 proxy=1 ap=1 station=1"
+        } else {
+          "owner: lan-dns=1 radio-dns=0 proxy=1 ap=0 station=0"
+        },
       )
-      ignore(self.until("^owner: lan-dhcp=1 radio-dhcp=1$"))
+      ignore(
+        self.until(
+          if radio {
+            "^owner: lan-dhcp=1 radio-dhcp=1$"
+          } else {
+            "^owner: lan-dhcp=1 radio-dhcp=0$"
+          },
+        ),
+      )
       ""
     }
     "dns-status" | "dhcp-status" | "sample" => {
@@ -49,7 +65,7 @@ async fn command(self : @lab.Console, name : String) -> String {
           assert_true(
             d != "unknown" &&
             h != "unknown" &&
-            (h == "shared") == (@lab.profile() == "combined"),
+            (h == "shared") == (profile() == "combined"),
           )
           println(sample)
         }

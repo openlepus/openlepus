@@ -88,6 +88,7 @@ pub async fn state_disk(
   args : Array[String],
   dir : String,
   ro~ : Bool = false,
+  reuse~ : Bool = false,
 ) -> Unit {
   let disk = dir + "/state.img"
   let mk = ["-q", "-F"]
@@ -103,7 +104,9 @@ pub async fn state_disk(
     mk.append(["-d", seed])
   }
   mk.append([disk, "24M"])
-  ignore(@process.run("mkfs.ext4", mk, accepted_exit_code=c => c == 0))
+  if !reuse {
+    ignore(@process.run("mkfs.ext4", mk, accepted_exit_code=c => c == 0))
+  }
   args.append([
     "-drive",
     "file=" +

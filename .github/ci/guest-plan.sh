@@ -52,7 +52,7 @@ elif [[ "$GITHUB_EVENT_NAME" == pull_request || "$GITHUB_EVENT_NAME" == merge_gr
       apps/network/*.mbt|apps/daemons/*|apps/dashboard/*|apps/manager/*|libs/model/*) ;;
       services/router/*|services/control/*|services/feed/*|services/metrics/*|services/journal/*) ;;
       services/dnslookup/*|services/icmp/*|services/netlink/*) ;;
-      tests/e2e/embedded-lan.test.mjs|tests/e2e/lan-reboot.test.mjs) ;;
+      tests/e2e/embedded-lan.test.mjs|tests/e2e/host/lan/lan_reboot_test.mbt) ;;
       *)
         # Shared tooling, workflow changes and unclassified paths.
         selected=("${full[@]}")

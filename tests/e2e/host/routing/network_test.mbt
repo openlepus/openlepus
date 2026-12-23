@@ -253,7 +253,7 @@ async fn Network::dispatch(self : Network, body : String) -> String {
           assert_true(vm.until("^relay ") is ("relay ready" | "relay retained"))
           lease
         }
-        ("command", [name]) => command(vm, name)
+        ("command", [name]) => vm.command(name)
         ("send", [command]) => {
           vm.send(command)
           ""

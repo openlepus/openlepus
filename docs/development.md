@@ -128,7 +128,7 @@ The preparation job restores or builds the kernel, shared programs and pages onc
 
 | Suite | Responsibility |
 | --- | --- |
-| `smoke` | Check the [standalone image](../tests/e2e/embedded-lan.test.mjs), hard links, DHCP, DNS, HTTPS and WAN retry. Verify [lease and settings recovery](../tests/e2e/lan-reboot.test.mjs) through a reboot during a trial. The full matrix covers these in `native`. |
+| `smoke` | Check the [standalone image](../tests/e2e/embedded-lan.test.mjs), hard links, DHCP, DNS, HTTPS and WAN retry. Verify [lease and settings recovery](../tests/e2e/host/lan/lan_reboot_test.mbt) through a reboot during a trial. The full matrix covers these in `native`. |
 | `network` | Guest restarts, wired and radio management, network trials and [startup measurements](testing.md#router-startup) |
 | `bpi-r3` | Boot a microSD image and verify offline management, wired services and [watchdog recovery](testing.md#bpi-r3-watchdog-recovery) in the [MT7986 system emulator](testing.md#install-the-bpi-r3-emulator) |
 | `native` | Boot the standalone image without dnsmasq. Exercise LAN scopes, DHCP delivery, DNS transport and local names, WAN renewal and interrupted trials. |

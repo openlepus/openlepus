@@ -10,6 +10,8 @@ pub struct Link {
   mut gateway : Bytes
   mut seq : Int32
   ethernet_id : Bool
+  last : Byte
+  timeout : Int32
 }
 
 ///|
@@ -73,7 +75,7 @@ pub async fn Link::receive(
   port : Int32,
   src~ : Bytes = router_ip,
 ) -> Bytes {
-  @async.with_timeout(12000, () => {
+  @async.with_timeout(l.timeout, () => {
     for ;; {
       let f = packet(l.socket)
       if f.length() < 42 {
@@ -143,6 +145,7 @@ pub async fn Link::request(
   addr : Bytes?,
   selected~ : Bool = false,
   unicast~ : Bool = false,
+  nak~ : Bool = false,
 ) -> Bytes {
   let mac = client(n)
   let id = @lab.join_bytes([
@@ -228,12 +231,34 @@ pub async fn Link::request(
     r[236:240] == b"\x63\x82\x53\x63"[:],
   )
   let opts = @lab.dhcp_options(r)
-  assert_eq(opts[53], if kind == 1 { b"\x02" } else { b"\x05" })
+  assert_eq(
+    opts[53],
+    if nak {
+      b"\x06"
+    } else if kind == 1 {
+      b"\x02"
+    } else {
+      b"\x05"
+    },
+  )
   assert_eq(opts[61], id)
+  if nak || kind == 8 {
+    assert_eq(r[16:20].to_owned(), Bytes::make(4, 0))
+    assert_eq(opts[54], router_ip)
+    for key in [51, 58, 59] {
+      assert_false(opts.contains(key))
+    }
+    if nak {
+      return Bytes::make(4, 0)
+    }
+  }
   for key in [54, 3, 6] {
     assert_eq(opts[key], router_ip)
   }
   assert_eq(opts[1], b"\xff\xff\xff\x00")
+  if kind == 8 {
+    return Bytes::make(4, 0)
+  }
   let lease = timer(opts[51])
   assert_true(
     lease <= 3600 &&
@@ -243,7 +268,7 @@ pub async fn Link::request(
   assert_eq(timer(opts[59]), lease * 7 / 8)
   let result = r[16:20].to_owned()
   assert_true(
-    result[:3] == router_ip[:3] && result[3] >= 100 && result[3] <= 150,
+    result[:3] == router_ip[:3] && result[3] >= 100 && result[3] <= l.last,
   )
   if kind == 3 {
     assert_eq(result, addr.unwrap())
@@ -349,8 +374,10 @@ pub fn Link::new(
   gateway : Bytes,
   seq~ : Int32 = 0,
   ethernet_id~ : Bool = false,
+  last~ : Byte = 150,
+  timeout~ : Int32 = 12000,
 ) -> Link {
-  { socket, gateway, seq, ethernet_id, }
+  { socket, gateway, seq, ethernet_id, last, timeout, }
 }
 
 ///|

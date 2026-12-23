@@ -1,34 +1,4 @@
 ///|
-async fn isolated(run : async (@async.TaskGroup, String) -> Unit) -> Unit {
-  let dir = @fs.tmpdir(prefix="openlepus-lan-")
-  defer @async.protect_from_cancel(() => @fs.remove(dir, recursive=true))
-  @async.with_timeout(75000, () => {
-    @async.with_task_group(group => run(group, dir))
-  })
-}
-
-///|
-async fn router_args(dir : String, extra : String) -> Array[String] {
-  let cpus = @env.get_env_var("OPENLEPUS_ROUTER_CPUS").unwrap_or("1")
-  guard cpus is ("1" | "2" | "3" | "4") else {
-    fail("invalid router CPU count")
-  }
-  let profile = @lab.profile()
-  let services = if profile == "combined" {
-    ""
-  } else {
-    " OPENLEPUS_SERVICES=" + profile
-  }
-  let args = @lab.qemu(
-    @lab.wired_image(dir, image="admin/router.cpio"),
-    "OPENLEPUS_ROLE=router OPENLEPUS_STATION=verify " + extra + services,
-  )
-  args.append(["-smp", cpus])
-  @lab.state_disk(args, dir)
-  args
-}
-
-///|
 async fn tcp_ready(vm : @lab.Console, role : String) -> Unit {
   let prefix = "dns tcp " + role + " "
   assert_eq(vm.until("^" + prefix, timeout=60000), prefix + "ready")
