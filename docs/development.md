@@ -348,6 +348,8 @@ Chrome and ARM64 system tests run separately. For example, a forwarding path can
 
 Install Node.js, npm and the stable Chrome channel, then run the commands below after building the manager and dashboard. The browser dependency is pinned in the [lockfile](../tests/e2e/package-lock.json). The tests start and stop their own services on loopback.
 
+The Rescue subscription suite runs [MoonBit browser scenarios](../tests/e2e/browser/rescue.mbt) with `openlepus/playwright` on the JS backend. Its Node runner builds the isolated module, serves the dashboard assets and simulates stalled HTTP responses. Run `moon update` once to refresh the registry. Both the Node command below and `moon run tools/e2e.mbtx -- rescue-subscription` accept Node test filters. For example, append `--test-name-pattern="snapshot zh-CN"` to the Moonsh command.
+
 ```sh
 npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
 build_dir=$(moon run tools/build.mbtx -- root)

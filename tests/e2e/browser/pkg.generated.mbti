@@ -1,0 +1,19 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/browser"
+
+import {
+  "moonbitlang/async/js_async",
+}
+
+// Values
+pub fn rescue_subscription(RescueFixture, String, String, Bool, @js_async.AbortSignal) -> @js_async.Promise[Unit]
+
+// Errors
+
+// Types and methods
+#external
+pub type RescueFixture
+
+// Type aliases
+
+// Traits

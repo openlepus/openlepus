@@ -80,7 +80,7 @@ jobs:
         run: |
           moon fmt --check
           moon fmt --check tools/*.mbtx
-          for module in tests/{service-observer,ntp}; do
+          for module in tests/{service-observer,ntp,e2e/browser}; do
             moon -C "$module" fmt --check
             moon -C "$module" check --deny-warn
           done
