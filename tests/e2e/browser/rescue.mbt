@@ -1,22 +1,9 @@
 ///|
-/// Only the loopback server owns sockets and HTTP responses.
-priv struct StreamFixture {
-  posts : () -> Int32
-  requests : () -> Int32
-  disconnect : () -> Unit
-  retired : () -> Bool
-  diagnostic : (String) -> Unit
-}
-
-///|
-async fn StreamFixture::expect_requests(
-  self : StreamFixture,
-  count : Int32,
-) -> Unit {
-  for i = 0; i < 100 && (self.requests)() < count; i = i + 1 {
+async fn Fixture::expect_requests(self : Fixture, count : Int32) -> Unit {
+  for i = 0; i < 100 && self.count("requests") < count; i = i + 1 {
     @async.sleep(10)
   }
-  assert_eq((self.requests)(), count, msg="expected a fresh event request")
+  assert_eq(self.count("requests"), count, msg="expected a fresh event request")
 }
 
 ///|
@@ -84,11 +71,10 @@ async fn freeze(page : @playwright.Page) -> Unit {
 ///|
 async fn reconnect(
   page : @playwright.Page,
-  fixture : StreamFixture,
+  fixture : Fixture,
   url : String,
   lang : String,
 ) -> Unit {
-  let { posts, disconnect, retired, diagnostic: report, .. } = fixture
   let message = match lang {
     "en" => "Reconnecting to the device…"
     "zh-CN" => "正在重新连接设备…"
@@ -103,7 +89,9 @@ async fn reconnect(
   let trace = []
   let network = session.on_event(event => record(trace, event))
   defer network.dispose()
-  defer report(diagnostic(trace, posts(), errors))
+  defer @async.protect_from_cancel(() => {
+    (fixture.report)(diagnostic(trace, fixture.count("posts"), errors))
+  })
   freeze(page)
   ignore(page.goto(url))
   let check = page.locator("#check")
@@ -111,7 +99,7 @@ async fn reconnect(
   let stale = page.locator("#activity[data-state=stale]")
   idle.wait_for(state=Attached)
   assert_true(check.is_enabled())
-  disconnect()
+  fixture.act("disconnect")
   stale.wait_for(state=Attached)
   assert_eq(stale.text_content(), Some(message))
   assert_true(check.is_disabled())
@@ -124,7 +112,11 @@ async fn reconnect(
   )
   page.clock().run_for(1000L)
   fixture.expect_requests(3)
-  assert_true(retired(), msg="retire the stalled connection before retrying")
+  assert_eq(
+    fixture.ask("retired"),
+    "true",
+    msg="retire the stalled connection before retrying",
+  )
   idle.wait_for(state=Attached)
   assert_true(check.is_enabled())
   // After a snapshot the three-heartbeat deadline is exactly 15 seconds.
@@ -146,8 +138,7 @@ async fn reconnect(
 /// A live event stream can outlast a stalled Wasm body.
 async fn transfer(
   page : @playwright.Page,
-  loads : () -> Int32,
-  send : (String) -> Unit,
+  fixture : Fixture,
   url : String,
 ) -> Unit {
   freeze(page)
@@ -169,10 +160,10 @@ async fn transfer(
     }
   })
   page.clock().resume_clock()
-  assert_eq(loads(), 1)
+  assert_eq(fixture.count("loads"), 1)
   let install = page.locator("#install")
   assert_true(install.is_disabled())
-  send("checking")
+  fixture.act("checking")
   let ready = page.wait_for_function_full(
     String("!!document.querySelector('#install').onclick"),
     polling=Float(50.0),
@@ -184,7 +175,7 @@ async fn transfer(
     Some("checking"),
   )
   assert_true(install.is_disabled())
-  send("idle")
+  fixture.act("idle")
   page.locator("#install:enabled").wait_for(timeout=3000)
-  assert_eq(loads(), 2)
+  assert_eq(fixture.count("loads"), 2)
 }

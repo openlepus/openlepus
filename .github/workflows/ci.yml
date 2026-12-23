@@ -80,7 +80,7 @@ jobs:
         run: |
           moon fmt --check
           moon fmt --check tools/*.mbtx
-          for module in tests/{service-observer,ntp,e2e/browser}; do
+          for module in tests/{service-observer,ntp,e2e/browser,e2e/rescue-fixture}; do
             moon -C "$module" fmt --check
             moon -C "$module" check --deny-warn
           done
@@ -105,6 +105,7 @@ jobs:
         run: |
           moon test apps/manager/internal/artifacts --release --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
           moon -C tests/service-observer test --deny-warn
+          moon -C tests/e2e/rescue-fixture test --deny-warn
           clang -Wall -Wextra -Werror -fsyntax-only tests/service-observer/{,proc/,x3/}linux.c
           for tool in tools/{build,command-registry,firmware,image,run,size}.mbtx; do
             moon test "$tool" --deny-warn
