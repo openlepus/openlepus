@@ -98,6 +98,7 @@ async fn main {
       "activity" => activity(lab)
       "scope-shared" | "scope-separate" =>
         lan_scope(lab, scenario == "scope-shared")
+      "reservation-ui" => reservation_ui(lab)
       "reservation-lease" => reservation_lease(lab)
       "restart" => restart_services(lab)
       "wan" => wan(lab)

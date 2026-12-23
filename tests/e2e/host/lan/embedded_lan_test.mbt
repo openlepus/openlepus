@@ -61,20 +61,7 @@ async test "standalone wired device serves DHCP, local names and HTTPS" {
     let port = @lab.free_port()
     let wan = @lab.free_port()
     let args = base(true)
-    @lab.link(
-      args,
-      "wan",
-      "11:01",
-      "server=on,addr.type=inet,addr.host=127.0.0.1,addr.port=" + wan,
-    )
-    args.append([
-      "-netdev",
-      "user,id=lan,restrict=on,net=10.42.0.0/24,hostfwd=tcp:127.0.0.1:" +
-      port +
-      "-10.42.0.1:443",
-      "-device",
-      "virtio-net-device,netdev=lan,mac=52:54:00:00:12:01",
-    ])
+    management_port(args, wan, port)
     let roles = @shared.new_roles(true)
     let vm = @lab.console(group, args, on_line=line => {
       @shared.role_line(roles, line)

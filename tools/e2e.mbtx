@@ -46,8 +46,7 @@ fn cases(suite : String) -> (String, Array[String], Array[String]) raise {
     "dedicated-rescue" => (["rescue"], serial)
     "media-probe" => (["media-probe"], serial)
     "storage" => (["storage"], [])
-    "reservations" =>
-      (["reservation-ui"], ["--test-name-pattern=wired guest reservations"])
+    "reservations" => (["reservation-guest"], [])
     "native-routing" => (["native-routing"], [])
     name => {
       guard !name.is_empty() &&
@@ -92,7 +91,29 @@ fn plan(
   let argv = []
   let moon = []
   for file in files {
+    if dir == "e2e" && file is ("interface" | "activity-ui" | "reservation-ui") {
+      if moon.is_empty() {
+        moon.push([
+          "-C", "tests/e2e/browser", "build", "ui/probe", "--target", "js", "--deny-warn",
+        ])
+      }
+      moon.push(
+        [
+          "-C",
+          "tests/e2e/browser",
+          "test",
+          "ui/" + file.replace_all(old="-", new="_") + "_test.mbt",
+          "--target",
+          "js",
+          "--deny-warn",
+          ..test_flags(options),
+        ],
+      )
+      continue
+    }
+    let file = if file == "reservation-guest" { "reservation-ui" } else { file }
     let package_name = match file {
+      "reservation-ui" => Some("lan")
       "dhcpclient"
       | "dns-transport"
       | "dhcp-delivery"
@@ -308,7 +329,13 @@ test "dashboard subscriptions use the Playwright test package" {
   assert_eq(moon.length(), 3)
   assert_true(argv.is_empty())
   assert_eq(moon[0][3], "routing/subscription_wbtest.mbt")
-  assert_true(plan(cases("browser"), []).moon.is_empty())
+  let ui = plan(cases("browser"), [])
+  assert_eq(ui.moon.length(), 4)
+  assert_true(ui.argv.is_empty())
+  assert_eq(
+    select("reservations", []).moon[0][3],
+    "lan/reservation_ui_test.mbt",
+  )
 }
 
 ///|
@@ -410,7 +437,20 @@ fn select(suite : String, options : ArrayView[String]) -> Plan raise {
         argv: [],
       }
     }
-    "archive-sizes" => "tests/e2e/device-archive.mjs"
+    "archive-sizes" => {
+      guard options is [profile] && profile is ("tf-local" | "hardware") else {
+        fail(usage)
+      }
+      return {
+        moon: [
+          [
+            "-C", "tests/e2e/host", "run", "sizes", "--target", "native", "--deny-warn",
+            "--", profile,
+          ],
+        ],
+        argv: [],
+      }
+    }
     "bpi-r3-trace" | "bpi-r3-wired" => {
       guard options.length() == (if suite == "bpi-r3-trace" { 1 } else { 5 }) else {
         fail(usage)

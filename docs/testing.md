@@ -438,7 +438,7 @@ Run the same test with the `combined`, `split` and `dhcp` service profiles. Set 
 
 ### Demonstrate a WAN outage
 
-Use the [English recording](../assets/demo/dashboard-en.gif) or [Simplified Chinese recording](../assets/demo/dashboard-zh-CN.gif) for a short walkthrough. Both use the generated system page and real Wasm-GC client in Chrome. The [interface fixture](../tests/e2e/interface-fixture.mjs) supplies synthetic observations at selected times. No router receives these events.
+Use the [English recording](../assets/demo/dashboard-en.gif) or [Simplified Chinese recording](../assets/demo/dashboard-zh-CN.gif) for a short walkthrough. Both use the generated system page and real Wasm-GC client in Chrome. The [interface fixture](../tests/e2e/browser/ui/fixture_test.mbt) supplies synthetic observations at selected times. No router receives these events.
 
 | What to watch | Before the outage | While the WAN is unavailable | After a new lease |
 | --- | --- | --- | --- |
@@ -575,7 +575,7 @@ Omit `OPENLEPUS_TEST_MODE` for normal deadlines. The direct wired router always 
 
 The [cold boot comparison](../tests/e2e/host/lan/lease_recovery_test.mbt) keeps the state disk, changes the vCPU count and requests the previous address. Measure the interval through ARP. When dnsmasq has no binding, the test waits 600 ms for silence before starting a fresh discovery. Report that wait separately. A second fixture fills 4,096 slots with one returning client and 4,095 long records. Verify local DNS during recovery and check the lifetime delivered to the returning client.
 
-The [wired trial](../tests/e2e/host/lan/reservation_lease_test.mbt) hands the LAN from an ARM64 management client to independent DHCP peers during a pending removal. A client leases the address before rollback. Its original deadline limits renewal. After release, only the reserved MAC can obtain it. The [dashboard test](../tests/e2e/reservation-ui.test.mjs) uses two locales on the same router to confirm, roll back and remove a reservation.
+The [wired trial](../tests/e2e/host/lan/reservation_lease_test.mbt) hands the LAN from an ARM64 management client to independent DHCP peers during a pending removal. A client leases the address before rollback. Its original deadline limits renewal. After release, only the reserved MAC can obtain it. The [dashboard test](../tests/e2e/browser/ui/reservation_ui_test.mbt) uses two locales on the same router to confirm, roll back and remove a reservation.
 
 The [Linux and firmware transition](../tests/e2e/host/lan/rescue_lease_recovery_test.mbt) in the Rescue probe stops each owner before starting its successor. Linux leaves a dynamic binding and an unused reservation. Firmware sees the state disk read-only and serves a different subnet. Compare the disk digest before and after Rescue, then boot Linux from that disk alone. Check the old address against a competing client before the original client's INIT-REBOOT request. Verify the reservation independently.
 
@@ -611,7 +611,7 @@ The routing suite injects write, rename, directory sync and restoration failures
 
 The [service checks](../tests/e2e/browser/routing/services.mbt) compare fresh local DNS observations after upstream loss, a paused process, a missing PID file and a stopped instance on each subnet. The verification guest reports process IDs over its serial console so the test can check which service restarted. The public feed exposes the check time, condition and verified repair count. It excludes process IDs and settings credentials.
 
-The [Chrome interface tests](../tests/e2e/interface.test.mjs) supply timed snapshots to the real Wasm client. They advance the device clock across a lease expiry, remove a station while retaining its address record and compare a successful empty query with an unavailable one. They also cover missing observations, reconnects and the six-second [observation limit](reactivity.md#network-observations).
+The [Chrome interface tests](../tests/e2e/browser/ui/interface_test.mbt) supply timed snapshots to the real Wasm client. They advance the device clock across a lease expiry, remove a station while retaining its address record and compare a successful empty query with an unavailable one. They also cover missing observations, reconnects and the six-second [observation limit](reactivity.md#network-observations).
 
 The routing suite checks the public frames against both dashboard languages. Two direct Linux boots use zero and one simulated radios. Empty inventory reports absence. An incomplete pair leaves readiness unknown. Both keep wired DHCP and local management available. With the normal pair, the suite observes unchanged settings while idle and delays the station's arrival by 11 seconds during radio activation. Both periods cross the ten-second [controller limit](control-plane.md#what-the-dashboard-can-verify) with a live controller. The extra owner and origin commands below are confined to their respective direct Linux verification guests.
 
@@ -636,7 +636,7 @@ A successful run reports zero failures and unchanged image hashes. Guest serial 
 
 The [system workflow](../.github/workflows/guest.yml) also offers `full_trials`, `clean_kernel` and `compare_qemu`. Comparison uses a second emulator on PATH and the same images in both runs. A clean build bypasses the kernel cache.
 
-The [activity interface cases](../tests/e2e/activity-ui.test.mjs) exercise delayed replies, a second operator, unavailable writers and local filtering on narrow screens. The [ARM64 history test](../tests/e2e/host/lan/activity_test.mbt) compares live steps with storage faults, rollback and an independent process replacement observation. It also opens Diagnostics after a repair with no browser connected. [Web Rescue](../tests/e2e/browser/routing/rescue.mbt) exercises its separate pre-boot event stream during upload and reconnect.
+The [activity interface cases](../tests/e2e/browser/ui/activity_ui_test.mbt) exercise delayed replies, a second operator, unavailable writers and local filtering on narrow screens. The [ARM64 history test](../tests/e2e/host/lan/activity_test.mbt) compares live steps with storage faults, rollback and an independent process replacement observation. It also opens Diagnostics after a repair with no browser connected. [Web Rescue](../tests/e2e/browser/routing/rescue.mbt) exercises its separate pre-boot event stream during upload and reconnect.
 
 ## Router startup
 

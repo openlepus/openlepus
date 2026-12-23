@@ -193,3 +193,22 @@ async fn build_probe() -> Unit {
     ),
   )
 }
+
+///|
+/// Keep the DHCP pool untouched when only a management connection is needed.
+fn management_port(args : Array[String], wan : String, port : String) -> Unit {
+  @lab.link(
+    args,
+    "wan",
+    "11:01",
+    "server=on,addr.type=inet,addr.host=127.0.0.1,addr.port=" + wan,
+  )
+  args.append([
+    "-netdev",
+    "user,id=lan,restrict=on,net=10.42.0.0/24,hostfwd=tcp:127.0.0.1:" +
+    port +
+    "-10.42.0.1:443",
+    "-device",
+    "virtio-net-device,netdev=lan,mac=52:54:00:00:12:01",
+  ])
+}
