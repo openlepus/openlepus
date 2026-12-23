@@ -19,6 +19,8 @@ pub fn checksum(Bytes) -> Bytes
 
 pub async fn console(@async.TaskGroup, Array[String], on_line? : (String) -> Unit) -> Console
 
+pub fn dhcp_options(Bytes) -> Map[Int32, Bytes] raise
+
 pub async fn free_port() -> String
 
 pub async fn identity(String, Bytes, Array[Bytes]) -> String
@@ -32,6 +34,8 @@ pub async fn load(String) -> Bytes
 pub let root : String
 
 pub async fn run_browser(@async.TaskGroup, Array[String], Map[String, String], async (String, String) -> String) -> Unit
+
+pub async fn spki(String, String) -> String
 
 pub fn u16(Bytes, Int32) -> Int32
 
@@ -64,6 +68,7 @@ pub struct Peer {
   mut enabled : Bool
   mut acks : Int32
   mut echoes : Int32
+  mut queries : Int32
 }
 pub fn Peer::set_enabled(Self, Bool) -> Unit
 

@@ -7,6 +7,7 @@ pub struct Peer {
   mut enabled : Bool
   mut acks : Int32
   mut echoes : Int32
+  mut queries : Int32
 }
 
 ///|
@@ -81,6 +82,42 @@ fn Peer::answer(self : Peer, f : Bytes) -> Bytes? raise {
         f[26:30].to_owned(),
         1,
         join_bytes([b"\x00\x00", checksum(body), body]),
+      ),
+    )
+  }
+  // Independent lab.test resolver.
+  if f[23] == 17 && u16(f, start + 2) == 53 && f[30:34] == server[:] {
+    let q = f[start + 8:end]
+    let name = b"\x03lab\x04test\x00"
+    guard q.length() >= 26 && q[12:22] == name[:] else { return None }
+    let addr = match u16(f, start + 30) {
+      1 => b"\xc0\x00\x02\x4d"
+      28 => b"\x20\x01\x0d\xb8\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x77"
+      _ => return None
+    }
+    self.queries += 1
+    let data = join_bytes([
+      q[:2].to_owned(),
+      b"\x81\x80\x00\x01\x00\x01\x00\x00\x00\x00",
+      q[12:26].to_owned(),
+      b"\xc0\x0c",
+      q[22:26].to_owned(),
+      Bytes::make(4, 0),
+      word(addr.length()),
+      addr,
+    ])
+    return Some(
+      reply(
+        dst,
+        f[26:30].to_owned(),
+        17,
+        join_bytes([
+          b"\x00\x35",
+          f[start:start + 2].to_owned(),
+          word(data.length() + 8),
+          b"\x00\x00",
+          data,
+        ]),
       ),
     )
   }
@@ -172,6 +209,7 @@ pub async fn upstream(group : @async.TaskGroup, port : String) -> Peer {
   let peer : Peer = {
     acks: 0,
     echoes: 0,
+    queries: 0,
     requests: 0,
     replies: 0,
     enabled: true,

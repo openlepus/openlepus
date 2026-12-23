@@ -131,7 +131,7 @@ On an isolated bench, compare the full SHA-256 fingerprint on the trusted
 serial console with the self-signed certificate at the initial wired
 address before using the dashboard. The certificate covers 2020-01-01
 through 2040-01-01 UTC independently of the router clock. Verify it again
-after a restart. The [TF operations test](../tests/e2e/bpi-r3-operations.test.mjs)
+after a restart. The [TF operations test](../tests/e2e/host/bpi_r3/operations_test.mbt)
 checks a confirmed address pool, restart and factory reset in both Web
 languages. Both operations preserve the ID and certificate. The reset
 restores the original pool.
@@ -252,7 +252,7 @@ source. Check the actual card separately after any approved write.
 
 After building the serial rescue variant, run `moon run tools/e2e.mbtx -- bpi-r3-serial` to check direct entry, shell diagnostics, Web manager replacement and exit on the virtual UART.
 
-For diagnosis, create a private directory and set `OPENLEPUS_BPI_R3_LOG_DIR` to its absolute path when running the tests. The driver retains the last 128 KiB of each guest's serial output in a separate mode-600 file. Keep these logs private; they can contain device identity and network data.
+For diagnosis, create a private directory and set `OPENLEPUS_BPI_R3_LOG_DIR` to its absolute path when running the tests. The driver retains up to 131072 characters each of UART and emulator output in separate mode-600 files with a common random suffix. Keep these logs private; they can contain device identity and network data.
 
 Check the image GPT and record its SHA-256 digest before hand-off. Keep the image, setup card and a short build-provenance note together in private storage. If compressed for transfer, record hashes of both the raw image and compressed file. Writing a card is a later step: identify the removable block device and its capacity independently before selecting a writer. Never select the host system disk or an onboard device.
 

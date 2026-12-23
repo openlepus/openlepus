@@ -23,7 +23,7 @@ elif [[ "$GITHUB_EVENT_NAME" == pull_request || "$GITHUB_EVENT_NAME" == merge_gr
         selected=("${full[@]}")
         board=true
         break ;;
-      apps/network/board.mbt|platform/boards/bpi-r3/*|tests/e2e/bpi-r3*.mjs|services/shell/*|services/diagnostics/*)
+      apps/network/board.mbt|platform/boards/bpi-r3/*|tests/e2e/host/bpi_r3/*|tests/e2e/browser/routing/board.mbt|services/shell/*|services/diagnostics/*)
         board=true ;;
       apps/rescue/*|platform/uboot/*|platform/efi/rescue/*|services/firmware/*|libs/model/rescue/*)
         board=true

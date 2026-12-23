@@ -299,7 +299,10 @@ pub fn check_template(
       fail("unexpected TF entry or contents")
     }
     if name == "/dev/console" {
-      assert_true(entry.fields[9] == 5 && entry.fields[10] == 1,msg="wrong TF console")
+      assert_true(
+        entry.fields[9] == 5 && entry.fields[10] == 1,
+        msg="wrong TF console",
+      )
     }
   }
   for name, _ in extra.files {

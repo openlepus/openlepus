@@ -92,6 +92,21 @@ fn plan(
   let argv = []
   let moon = []
   for file in files {
+    if dir == "e2e" && file == "bpi-r3-lan" {
+      moon.push(
+        [
+          "-C",
+          "tests/e2e/host",
+          "test",
+          "bpi_r3/lan_test.mbt",
+          "--target",
+          "native",
+          "--deny-warn",
+          ..test_flags(options),
+        ],
+      )
+      continue
+    }
     if dir == "e2e" && file == "bpi-r3" {
       moon.push(
         [
@@ -240,6 +255,9 @@ fn select(suite : String, options : ArrayView[String]) -> Plan raise {
   }
   let path = match suite {
     "bpi-r3-native-shell"
+    | "bpi-r3-watchdog"
+    | "bpi-r3-operations"
+    | "bpi-r3-serial"
     | "bpi-r3-identity"
     | "bpi-r3-native-wan"
     | "bpi-r3-native-idle"
@@ -250,7 +268,9 @@ fn select(suite : String, options : ArrayView[String]) -> Plan raise {
       let name = suite["bpi-r3-".length():]
         .to_owned()
         .replace_all(old="-", new="_")
-      let files = if name == "native_shell" {
+      let files = if name == "serial" {
+        ["bpi_r3/interactive_test.mbt"]
+      } else if name == "native_shell" {
         [
           "bpi_r3/native_shell_test.mbt", "bpi_r3/card_test.mbt", "bpi_r3/serial_test.mbt",
         ]
@@ -564,7 +584,7 @@ test "BPI-R3 native suites do not build legacy adapters" {
   for
     suite in [
       "native-shell", "native-wan", "native-idle", "tf-maintenance", "production-uart",
-      "compact", "rescue",
+      "compact", "rescue", "watchdog", "operations", "lan",
     ] {
     let plan = select("bpi-r3-" + suite, [])
     assert_true(plan.argv.is_empty())
@@ -572,5 +592,17 @@ test "BPI-R3 native suites do not build legacy adapters" {
       plan.moon[0][3],
       "bpi_r3/" + suite.replace_all(old="-", new="_") + "_test.mbt",
     )
+  }
+}
+
+///|
+test "board and rescue UART aliases only dispatch moon test" {
+  for suite in ["board", "bpi-r3", "bpi-r3-serial"] {
+    let plan = select(suite, [])
+    assert_true(plan.argv.is_empty())
+    assert_eq(plan.moon.length(), if suite == "board" { 2 } else { 1 })
+    for args in plan.moon {
+      assert_eq(args[2], "test")
+    }
   }
 }

@@ -56,6 +56,9 @@ async fn boot(
   rescue~ : Bool = false,
   manual~ : Bool = false,
   standalone~ : Bool = false,
+  reboot~ : Bool = false,
+  spare~ : Bool = false,
+  qmp~ : String = "",
 ) -> Unit {
   let port = @lab.free_port()
   let lan = if !web {
@@ -75,12 +78,16 @@ async fn boot(
       "-machine",
       "mt7986-router,flash-type=sd,ddr=ddr4,gmac0=mt7531,gmac1=none,switch-irq-gpio=66,ports=" +
       (if upstream { "wan" } else { "-" }) +
-      ":lan:-:-:-",
+      (if spare { ":lan:lan1:lan2:lan3" } else { ":lan:-:-:-" }),
       "-m",
       "2048",
       "-smp",
       "4",
-      "-no-reboot",
+      ..if reboot || qmp != "" {
+        []
+      } else {
+        ["-no-reboot"]
+      },
       "-nodefaults",
       "-no-user-config",
       "-display",
@@ -96,6 +103,14 @@ async fn boot(
       "-netdev",
       lan,
     ]
+    if qmp != "" {
+      args.append([
+        "-d",
+        "guest_errors",
+        "-qmp",
+        "tcp:127.0.0.1:" + qmp + ",server=on,wait=off",
+      ])
+    }
     let wan = @lab.free_port()
     if upstream {
       args.append([
@@ -103,6 +118,18 @@ async fn boot(
         "stream,id=wan,server=on,addr.type=inet,addr.host=127.0.0.1,addr.port=" +
         wan,
       ])
+    }
+    let ports : Array[String] = []
+    if spare {
+      for i in 1..<4 {
+        let p = @lab.free_port()
+        ports.push(p)
+        args.append([
+          "-netdev",
+          "stream,id=lan\{i},server=on,addr.type=inet,addr.host=127.0.0.1,addr.port=" +
+          p,
+        ])
+      }
     }
     let machine = @lab.launch(
       group,
@@ -116,6 +143,7 @@ async fn boot(
     defer @async.protect_from_cancel(() => {
       machine.stop()
       machine.child.stderr.close()
+      log.save()
     })
     for
       (stream, err) in [
@@ -158,7 +186,9 @@ async fn boot(
         )
       }
     } else {
-      ignore(b.expect(linux))
+      ignore(
+        b.expect(if qmp == "" { linux } else { [..linux, watchdog_ready] }),
+      )
       let ready = [
         "BPI-R3 microSD state and switch ports ready", "routing ready wan=wan lan=lan0",
       ]
@@ -166,6 +196,9 @@ async fn boot(
         ready.push("FAULT-INJECT ARMED")
       }
       ignore(b.expect(ready))
+    }
+    for p in ports {
+      @socket.Tcp::connect(@socket.Addr::parse("127.0.0.1:" + p)).close()
     }
     action(b)
     b.healthy()

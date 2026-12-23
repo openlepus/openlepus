@@ -35,7 +35,13 @@ async fn Board::check_wired(self : Board, identity : String) -> Unit {
       accepted_exit_code=c => c == 0,
     ).stdout_binary()
   })
-  @fs.write_binary(cert, leaf)
+  let pem = @utf8.decode(leaf)
+  guard pem.find("-----BEGIN CERTIFICATE-----") is Some(i) &&
+    pem.find("-----END CERTIFICATE-----") is Some(j) &&
+    j > i else {
+    fail("missing TLS leaf")
+  }
+  @fs.write_text(cert, pem[i:j + 25].to_owned() + "\n")
   let fields = @utf8.decode(
     run("openssl", [
       "x509", "-in", cert, "-noout", "-nameopt", "RFC2253", "-subject", "-issuer",

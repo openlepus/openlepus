@@ -3,6 +3,12 @@
 /// The boot ROM uses stderr. Linux and shell prompts use stdout.
 struct Capture {
   mut uart : String
+  mut resets : Int32
+  mut boots : Int32
+  mut allowed : Int32
+  mut serial_history : String
+  mut error_history : String
+  folder : String?
   mut emulator : String
   mut partial : String
   mut received : Int32
@@ -23,6 +29,12 @@ struct Capture {
 fn capture() -> Capture {
   {
     uart: "",
+    resets: 0,
+    boots: 0,
+    allowed: 0,
+    serial_history: "",
+    error_history: "",
+    folder: @env.get_env_var("OPENLEPUS_BPI_R3_LOG_DIR"),
     fallback: false,
     emulator: "",
     partial: "",
@@ -90,6 +102,35 @@ async fn Capture::feed(
   let previous = if err { self.emulator } else { self.uart }
   let data = previous + chunk
   let recent = data[maximum(0, previous.length() - 80):]
+  if self.folder is Some(_) {
+    let history = (if err { self.error_history } else { self.serial_history }) +
+      chunk
+    let tail = history[maximum(0, history.length() - 131072):].to_owned()
+    if err {
+      self.error_history = tail
+    } else {
+      self.serial_history = tail
+    }
+  }
+  if err {
+    for marker in ["mtk-toprgu: watchdog timeout", "BROM: SD boot"] {
+      let begin = maximum(0, previous.length() - marker.length() + 1)
+      for _ in 1..<data[begin:].split(marker).count() {
+        if marker == "BROM: SD boot" {
+          self.boots += 1
+          self.supervised.clear()
+          if self.boots > self.allowed + 1 {
+            self.failure = Some("unexpected SD boot")
+          }
+        } else {
+          self.resets += 1
+          if self.resets > self.allowed {
+            self.failure = Some("unexpected watchdog reset")
+          }
+        }
+      }
+    }
+  }
   for
     fatal in [
       "Kernel panic", "init: fatal", "Failed to execute /init", "Unknown command",
@@ -128,7 +169,7 @@ fn Capture::report(
   let text = if err { self.emulator } else { self.uart }
   let seen = markers.filter(s => text.contains(s)).join(",")
   let missing = markers.filter(s => !text.contains(s)).join(",")
-  let elapsed = (@async.now() - self.started) / 1000L
+  let elapsed = @async.now() - self.started
   "BPI-R3 " +
   stage +
   " after \{elapsed} ms: seen=\{seen} missing=\{missing} uart=\{self.received} stderr=\{self.diagnostics} dropped=\{self.dropped} closed=\{self.closed}/2"
@@ -225,8 +266,8 @@ async test "missing model evidence excludes interactive output" {
   c.feed("private-input\n" + linux.filter(s => s != linux[1]).join("\n"))
   let report = c.report("timeout", linux)
   assert_true(
-    report.contains("missing=") &&
-    report.contains(linux[1]) &&
+    report.contains("missing=" + linux[1] + " uart=") &&
+    report.contains("seen=" + linux[0]) &&
     report.contains("init: ready pid=1"),
   )
   assert_false(report.contains("private-input"))
@@ -266,4 +307,40 @@ async test "only the explicitly expected manager can exit" {
   assert_true(c.failure is None && c.expected == "" && c.manager == "73")
   c.feed("init: reaped pid=82 status=1\n")
   assert_true(c.failure is Some(_))
+}
+
+///|
+async fn Capture::save(self : Capture) -> Unit {
+  guard self.folder is Some(dir) else { return }
+  guard dir.has_prefix("/") && @env.rand(8) is Some(id) else {
+    fail("private serial log directory must be absolute")
+  }
+  for
+    (prefix, text) in [
+      ("serial", self.serial_history),
+      ("emulator", self.error_history),
+    ] {
+    @fs.write_text(
+      dir + "/" + prefix + "-" + @hex.encode(id) + ".log",
+      text,
+      permission=0o600,
+      create_mode=CreateNew,
+    )
+  }
+}
+
+///|
+async test "split reset markers count once and unsolicited boots stay latched" {
+  let c = capture()
+  c.feed("BROM: SD boot\n", err=true)
+  c.allowed = 1
+  c.feed("mtk-toprgu: watchdog time", err=true)
+  c.feed("out, resetting system\nBROM: SD", err=true)
+  c.feed(" boot\n", err=true)
+  assert_eq(c.boots, 2)
+  assert_eq(c.resets, 1)
+  assert_true(c.failure is None)
+  c.feed("BROM: SD boot\nBROM: SD boot\n", err=true)
+  assert_eq(c.boots, 4)
+  assert_eq(c.failure, Some("unexpected SD boot"))
 }

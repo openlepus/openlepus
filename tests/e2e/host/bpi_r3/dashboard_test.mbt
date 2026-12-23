@@ -64,7 +64,12 @@ async fn production(
 }
 
 ///|
-async fn Board::dashboard(self : Board, identity : String) -> Unit {
+async fn Board::dashboard(
+  self : Board,
+  identity : String,
+  scenario~ : String = "bpi-r3",
+  extra~ : Map[String, String] = Map([]),
+) -> Unit {
   let cert = @lab.artifact(identity + "/server.crt")
   let pin = @lab.check_https(self.dir, self.port, cert, true)
   ignore(
@@ -72,6 +77,7 @@ async fn Board::dashboard(self : Board, identity : String) -> Unit {
       "-C", "tests/e2e/browser", "build", "routing/probe", "--deny-warn",
     ]),
   )
+  extra["OPENLEPUS_PIN"] = pin
   @lab.run_browser(
     self.group,
     [
@@ -81,11 +87,11 @@ async fn Board::dashboard(self : Board, identity : String) -> Unit {
       "js",
       "--deny-warn",
       "--",
-      "bpi-r3",
+      scenario,
       self.port,
       "120000",
     ],
-    { "OPENLEPUS_PIN": pin },
+    extra,
     (path, body) => {
       guard path == "/routing" && body == "https" else {
         fail("unexpected browser command")

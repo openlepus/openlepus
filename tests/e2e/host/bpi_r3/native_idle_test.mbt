@@ -40,8 +40,9 @@ async test "native UART expires an unattended session while Web remains reachabl
         println("idle sample \{minute}, guest elapsed \{elapsed}s")
       }
       ignore(b.expect(["Session timed out"], timeout=120000))
-      let elapsed = (@async.now() - started) / 1000L
+      let elapsed = @async.now() - started
       let guest = uptime() - initial
+      println("idle timeout after \{elapsed} ms, guest \{guest}s")
       ignore(b.child_pid("init: serial rescue pid="))
       b.web()
       b.enter()

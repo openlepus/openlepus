@@ -123,6 +123,11 @@ pub async fn check_https(
   if !first {
     return ""
   }
+  spki(dir, ca)
+}
+
+///|
+pub async fn spki(dir : String, ca : String) -> String {
   let file = dir + "/key"
   for
     args in [
