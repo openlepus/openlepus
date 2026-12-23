@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
-import { buildPath } from "../e2e/artifacts.mjs";
+import { buildPath } from "./lab/artifacts.mjs";
 
 const packaging = ["separate", "family", "single"];
 export const layouts = [...packaging, ...packaging.map(name => name + "-init")];

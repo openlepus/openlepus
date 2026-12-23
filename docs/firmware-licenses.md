@@ -62,7 +62,7 @@ upstream clarifies their terms. Account for U-Boot under GPL-2.0 and
 retain its corresponding source, configuration, patches and build recipes
 separately. The standalone emulator FIP has a different ABI.
 
-The [archive check](../tests/e2e/system-libraries.mjs) matched nine regular
+The [archive check](../tests/e2e/host/lab/catalog.mbt) matched nine regular
 files to eight [pinned Alpine 3.23 ARM64 packages](../platform/linux/lab.sha256).
 The table transcribes `.PKGINFO` for those packages. The build cache also
 contains tools for other targets. Its directory listing overstates the

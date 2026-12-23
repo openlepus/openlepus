@@ -128,7 +128,7 @@ build directory as above, run the browser test.
 moon run ../../tools/e2e.mbtx -- switch-web "$out/zephyr/zephyr.elf"
 ```
 
-The [test](../e2e/switch-web.mjs) runs English desktop and Simplified Chinese
+The [test](../e2e/host/zephyr/switch_test.mbt) runs English desktop and Simplified Chinese
 mobile workflows. It checks the UI against five independent Ethernet peers.
 The offline and stale-edit checks deliberately produce a disconnected request
 and HTTP 409 in each locale. To explore manually, start a fresh guest and
@@ -191,7 +191,7 @@ and endurance still need hardware validation.
 
 ## P7 DHCPv4 on the data ports
 
-The browser test above first runs an [independent DHCP client](../e2e/switch-dhcp.mjs)
+The browser test above first runs an [independent DHCP client](../e2e/host/zephyr/dhcp_test.mbt)
 over the five Ethernet socket pairs. It boots a fresh guest before the UI
 checks. No host network configuration or external DHCP provider is needed.
 
@@ -236,7 +236,7 @@ has no upstream, recursion, TCP DNS or lease-derived names. The HTTP
 management service also accepts requests on this LAN address. The
 sixth interface remains available for recovery.
 
-The [wire client](../e2e/switch-dns.mjs) uses the DNS address from the
+The [wire client](../e2e/host/zephyr/dns_test.mbt) uses the DNS address from the
 DHCP ACK and the MAC from ARP. It verifies mixed-case lookup, answer
 bytes, TTL, negative answers, malformed questions, transport checksums,
 source and destination filtering, disabled ports and VLAN isolation.
@@ -247,7 +247,7 @@ uses a test random source suitable only for this isolated experiment.
 
 ## P9 LAN management and service configuration
 
-Run the [network test](../e2e/switch-network.mjs) with the P5 Chrome
+Run the [network test](../e2e/host/zephyr/network_test.mbt) with the P5 Chrome
 dependencies and the same ELF. This test uses its own temporary flash.
 
 ```sh
@@ -291,7 +291,7 @@ in the stack. Admission always checks the currently selected LAN address.
 ## P10 Independent VLAN services
 
 Use the same build, Chrome and Node dependencies as P9. Run the
-[multi-VLAN test](../e2e/switch-vlans.mjs) from this directory.
+[multi-VLAN test](../e2e/host/zephyr/vlans_test.mbt) from this directory.
 
 ```sh
 moon run ../../tools/e2e.mbtx -- switch-web "$out/zephyr/zephyr.elf" --vlans-only

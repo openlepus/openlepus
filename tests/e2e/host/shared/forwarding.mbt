@@ -40,7 +40,6 @@ pub fn stages(path : String) -> Array[Array[String]] {
 }
 
 ///|
-#export_name("stage_list")
 pub fn stage_list(path : String) -> String {
   Json::array(stages(path).map(row => Json::array(row.map(str)))).stringify()
 }
@@ -100,13 +99,11 @@ struct Forwarding {
 }
 
 ///|
-#export_name("new_forwarding")
 pub fn new_forwarding() -> Forwarding {
   { seq: 0L, down: false, start: 0.0, marks: {}, }
 }
 
 ///|
-#export_name("begin_boot")
 pub fn begin_boot(t : Forwarding, phase : String, start : Double) -> Unit {
   t.start = start
   t.marks = {}
@@ -116,14 +113,12 @@ pub fn begin_boot(t : Forwarding, phase : String, start : Double) -> Unit {
 }
 
 ///|
-#export_name("connected")
 pub fn connected(t : Forwarding) -> Bool {
   t.marks.contains("forwarded") && !t.down
 }
 
 ///|
 /// Sequence numbers span boots. A client loss must precede a fresh reply.
-#export_name("observe")
 pub fn observe(
   t : Forwarding,
   role : String,
@@ -237,14 +232,6 @@ pub fn forwarding_summary(
     lines.push("| " + cells.join(" | ") + " |")
   }
   lines.join("\n") + "\n\n"
-}
-
-///|
-#export_name("summary_json")
-pub fn summary_json(path : String, rows : String, profile : String) -> String {
-  summary(path, @json.parse(rows), profile) catch {
-    _ => abort("invalid forwarding measurements")
-  }
 }
 
 ///|

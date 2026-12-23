@@ -1,14 +1,14 @@
 // Drive the real HTTPS manager. Optionally keep one wired dashboard subscribed.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { artifact, manifest, sha } from "../e2e/public-archive.mjs";
+import { artifact, manifest, sha } from "../service-layouts/lab/public-archive.mjs";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:https";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
-import { buildPath } from "../e2e/artifacts.mjs";
-import { loopbackPort } from "../e2e/loopback.mjs";
+import { buildPath } from "../service-layouts/lab/artifacts.mjs";
+import { loopbackPort } from "../service-layouts/lab/loopback.mjs";
 import { overlays, profiles, roles, verify, workerName } from "./profiles.mjs";
 import { summary } from "./summary.mjs";
 
@@ -20,7 +20,7 @@ assert(/^[ABCDE]{1,20}$/.test(order) && ["1", "2"].includes(cpu), "use A–E and
 assert(Number.isInteger(+count) && +count >= 0 && +count <= 100);
 assert(workload === "idle" || (workload === "managed" && +count === 0),
        "use zero trials with a managed idle window");
-const dashboard = workload === "managed" ? await import("../e2e/router-lab.mjs") : null;
+const dashboard = workload === "managed" ? await import("../service-layouts/lab/router-lab.mjs") : null;
 assert(Number.isInteger(+windowSec) && +windowSec >= 1 && +windowSec <= 300);
 const base = "tests/service-bench/_build";
 const out = base + "/" + mode;

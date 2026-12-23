@@ -27,7 +27,6 @@ fn lan(client : String, host : String, port : Int32) -> Bool {
 
 ///|
 /// Keep only validated fields of the first connection. Never echo packet text.
-#export_name("tcp_summary")
 pub fn tcp_summary(input : String, port : Int32) -> String {
   if port < 1 || port > 65535 {
     return "no-syn"
@@ -121,7 +120,6 @@ struct Capture {
 }
 
 ///|
-#export_name("capture")
 pub fn capture(dir : String, port : Int32, mode : String) -> Capture {
   let filter = if mode == "" {
     ""
@@ -136,13 +134,11 @@ pub fn capture(dir : String, port : Int32, mode : String) -> Capture {
 }
 
 ///|
-#export_name("capture_filter")
 pub fn capture_filter(c : Capture) -> String {
   c.filter
 }
 
 ///|
-#export_name("finish_capture")
 pub fn finish_capture(c : Capture) -> Bool {
   let active = c.active
   c.active = false

@@ -106,7 +106,7 @@ In another terminal in that directory run
 `bash "$REPO/tests/freebsd/verify.sh"` with the same environment.
 The [lab](../../tests/freebsd/netlab) isolates the LAN client and WAN
 server in network namespaces. The [checks](../../tests/freebsd/verify.sh)
-exercise wrong peers and duplicate ownership. The [browser](../../tests/e2e/freebsd-router.mjs)
+exercise wrong peers and duplicate ownership. The [browser](../../tests/e2e/host/freebsd/router_test.mbt)
 changes to 10.43, confirms after a Manager restart, tries 10.44 and leaves
 Manager down across expiry. It reacquires DHCP, checks DNS and reaches WAN
 at each step. The WAN server must observe the translated source. Finally

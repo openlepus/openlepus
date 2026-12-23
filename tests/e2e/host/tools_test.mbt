@@ -395,12 +395,11 @@ async test "downloads publish only verified bytes and recheck cache hits without
 }
 
 ///|
-async test "E2E plans preserve Node filters, shard boundaries and file order" {
+async test "E2E plans preserve MoonBit filters, shard boundaries and file order" {
   async fn preview(args : Array[String]) -> Json {
     @json.parse(tool("e2e", ["--preview", ..args]).ok())
   }
   assert_eq(preview(["installed", "--test-shard=1/2"]), {
-    "legacy": [],
     "moon": [
       [
         "-C", "tests/e2e/host", "test", "firmware/board_test.mbt", "firmware/image_test.mbt",
@@ -410,7 +409,6 @@ async test "E2E plans preserve Node filters, shard boundaries and file order" {
     ],
   })
   assert_eq(preview(["installed", "--test-shard=2/2"]), {
-    "legacy": [],
     "moon": [
       [
         "-C", "tests/e2e/host", "test", "firmware/fallback_test.mbt", "--target",
@@ -419,7 +417,6 @@ async test "E2E plans preserve Node filters, shard boundaries and file order" {
     ],
   })
   assert_eq(preview(["native-routing"]), {
-    "legacy": [],
     "moon": [
       [
         "-C", "tests/e2e/host", "test", "routing/native_profile_test.mbt", "routing/peer_test.mbt",

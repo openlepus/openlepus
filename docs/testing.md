@@ -14,10 +14,8 @@ moon run tools/e2e.mbtx -- --preview installed --test-shard=1/2
 moon run tools/e2e.mbtx -- --timeout-ms 30000 guest-plan
 ```
 
-Use a suite name, a file stem from `tests/e2e` or a group from the table.
-Preview skips all builds. For browser suites it lists the Moon commands and
-any remaining legacy arguments. The optional deadline covers both stages.
-Legacy suites keep their Node test flags. For a Native or Playwright suite
+Choose a registered suite or group. Preview lists the Moon commands without
+building. The optional deadline covers the whole group. For case selection
 use a quoted MoonBit glob, for example
 `moon run tools/e2e.mbtx -- rescue-subscription --filter "*snapshot zh-CN"`.
 The old `--test-name-pattern=TEXT` spelling supports substring selection for
@@ -73,21 +71,21 @@ the Direct EFI executable for that profile. Leave it unset for ordinary EFI.
 Use disposable images and install debugfs from e2fsprogs.
 
 ```sh
-OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 moon -C tests/e2e/host test firmware
+OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 moon -C tests/e2e/host test firmware/board_test.mbt firmware/image_test.mbt firmware/rescue_test.mbt firmware/transfer_test.mbt
 moon -C tests/e2e/host test firmware --filter '*third NIC*'
 moon -C tests/e2e/host test firmware/image_test.mbt
 ```
 
 The last command checks images without running Chrome or Node.js. The
 `firmware` runner entry uses the same Native package. The `installed` group
-runs Firmware (shard 1/2) alongside the separate legacy Fallback suite
+runs Firmware (shard 1/2) alongside the Native Fallback suite
 (shard 2/2). See the [profile selection rules](e2e-runtime.md#firmware)
 before interpreting the test count.
 
 The launcher also runs standalone programs such as `prepare-layouts`,
 `audit-image`, `bpi-r3-trace` and `bench-run`. It passes their arguments after
 the script name and preserves standard input. See the
-[Node dependency assessment](e2e-runtime.md) for the current runtime boundary.
+[runtime guide](e2e-runtime.md) for the current runtime boundary.
 
 To migrate another browser suite, add a package of named `async test` cases
 under [tests/e2e/browser](../tests/e2e/browser/). Follow the
@@ -121,7 +119,7 @@ scripts select profiles and order the builds. The existing
 
 [Routing](../tests/e2e/host/routing/) and [BPI-R3](../tests/e2e/host/bpi_r3/) share the [network test library](../tests/e2e/host/network/). Its packet tests use only loopback. The [service checks](../tests/e2e/host/services/) read the selected `OPENLEPUS_BUILD_DIR` or the default `_build` directory. Run the entry checks after building the four LLVM provider binaries. The model checks need both package graphs from `moon check --target llvm,wasm-gc` in the same build directory.
 
-Run the [LAN tests](../tests/e2e/host/lan/) with `OPENLEPUS_SERVICES=native moon -C tests/e2e/host test lan` after building the DHCP client fixture, wired and admin routers, service overlays and lab client. The loopback DNS tests use the LLVM build of `apps/network/dnsfixture` or the executable selected by `OPENLEPUS_DNS_FIXTURE`. Use a virt kernel with `CONFIG_BRIDGE=y` for the shared LAN case. Browser cases also need the Playwright setup. To run the packet and disk cases on a PATH without Node.js, use the following selection.
+Run the [LAN tests](../tests/e2e/host/lan/) with `OPENLEPUS_SERVICES=native moon -C tests/e2e/host test lan/lan_scope_test.mbt` after building the DHCP client fixture, wired and admin routers, service overlays and lab client. The loopback DNS tests use the LLVM build of `apps/network/dnsfixture` or the executable selected by `OPENLEPUS_DNS_FIXTURE`. Use a virt kernel with `CONFIG_BRIDGE=y` for the shared LAN case. Browser cases also need the Playwright setup. To run the packet and disk cases on a PATH without Node.js, use the following selection.
 
 ```sh
 OPENLEPUS_SERVICES=native moon -C tests/e2e/host test \
@@ -340,7 +338,7 @@ The standalone, BPI-R3 and [installed virtual device](firmware.md#choose-a-boot-
 
 ### Inventory BusyBox dependencies
 
-Use the [archive audit](../tests/e2e/image-busybox-audit.mjs) on each device profile's private, uncompressed `newc` boot archive. For example, after building the standalone image above:
+Use the [archive audit](../tests/e2e/host/shared/archive.mbt) on each device profile's private, uncompressed `newc` boot archive. For example, after building the standalone image above:
 
 ```sh
 moon run tools/e2e.mbtx -- audit-image _build/device/boot.cpio
@@ -452,7 +450,7 @@ Two separate demonstrations cover different failures. [Try a different IPv4 netw
 
 ### Verify WAN lease recovery
 
-The automated [WAN test](../tests/e2e/uplink.mjs) boots a separate [upstream peer](../apps/network/uplink_fixture.mbt) on an isolated link. Only this peer resolves `transfer.example.com`. The answer has a 300-second TTL and changes between networks. Both the resolver and the HTTP destination require a default route.
+The automated [WAN test](../tests/e2e/host/routing/browser_test.mbt) boots a separate [upstream peer](../apps/network/uplink_fixture.mbt) on an isolated link. Only this peer resolves `transfer.example.com`. The answer has a 300-second TTL and changes between networks. Both the resolver and the HTTP destination require a default route.
 
 | WAN lease | Default gateway | DNS server | HTTP destination |
 | --- | --- | --- | --- |
@@ -472,7 +470,7 @@ Check the [capabilities of each runtime](architecture.md#service-targets) indepe
 | Target | Workload and evidence | Limit of the check |
 | --- | --- | --- |
 | Host LLVM and Wasm-GC | [Shared service tests](../libs/model/service/) exercise role mapping, stale observations, a single pending request, cancellation and timer wraparound. | No real transport. |
-| ARM64 Linux | The [dedicated wired client](../tests/e2e/service-client.mjs) obtains a lease, checks the options and queries local DNS from that address. [Controller tests](../tests/e2e/browser/routing/services.mbt) compare worker identities and observe recovery on two subnets. | A local TXT reply verifies one DNS listener. Only the separate DHCP transaction demonstrates assignment. |
+| ARM64 Linux | The [dedicated wired client](../tests/e2e/host/network/link.mbt) obtains a lease, checks the options and queries local DNS from that address. [Controller tests](../tests/e2e/browser/routing/services.mbt) compare worker identities and observe recovery on two subnets. | A local TXT reply verifies one DNS listener. Only the separate DHCP transaction demonstrates assignment. |
 | ARM64 UEFI | Run the [Web Rescue tests](firmware.md) with Linux unavailable. Exercise read-only diagnostics and provisioned installation separately. Verify operation state and event delivery. Check [localized output](i18n.md#acceptance-criteria) when presentation changes. | The standard fixed address proves HTTP reachability. Check a UDP service only with its own directly attached client and no competing responder. |
 
 The [portable probe](../libs/model/service/probe/) accepts four bytes, `WR` followed by a two-byte nonce. Verify an immediate `AC` and one `TM` carrying the same nonce after 200 ms. Ignore further requests while the timer is pending. Stop before expiry and require no late reply on restart. Repeat idle and concurrent HTTP runs and check that a vanished peer cannot stall service. Live Linux and EFI verification of this fixture requires dedicated test builds. Production images expose no probe port.
@@ -515,7 +513,7 @@ The standalone `moon run tools/run.mbtx -- probe rescue` run also builds two opt
 
 The [firmware test](../tests/e2e/host/lan/rescue_dhcp_test.mbt) boots the actual EFI application. The server at `10.0.2.15/24` can give out `10.0.2.32` through `10.0.2.35` for up to 60 seconds. The DHCP-only profile advertises neither a default route nor a DNS server. Check the following paths separately.
 
-- Replay the [Linux DHCP cases](../tests/e2e/dhcp-cases.mjs) on the recovery link. Exercise three simultaneous renewals and check the two-second exchange budget. Cold boot with no disk and again with damaged read-only media. Verify that neither test starts Linux on the server.
+- Replay the [Linux DHCP cases](../tests/e2e/host/network/allocation.mbt) on the recovery link. Exercise three simultaneous renewals and check the two-second exchange budget. Cold boot with no disk and again with damaged read-only media. Verify that neither test starts Linux on the server.
 - An [ARM64 client](../apps/network/rescue_client.mbt) runs udhcpc, checks the options and opens HTTP from its leased address. A [loopback bridge](../tests/e2e/host/lan/rescue_peer_test.mbt) carries requests for known diagnostic routes over the client console. Chrome checks both languages, a fresh event and the next heartbeat on the same stream. Keep page and first-event times under three seconds and heartbeat intervals under ten seconds.
 - Scan a separate 145 MiB read-only image. QEMU limits reads on this fixture to 32 MiB/s so the scan spans a DHCP retransmission even on a fast host. Begin renewal after Chrome observes the busy state. After the ACK, verify by QMP that disk reads have started and the scan is still incomplete. Verify the result and the next heartbeat.
 - With DHCP disabled or all four addresses still occupied after disconnect, require a failed lease attempt before explicitly setting `10.0.2.20/24`. Repeat the browser checks. Do not switch to a static address in a lease test.
@@ -544,7 +542,7 @@ Compare uninstrumented files with the DHCP-only build. Allow an additional 48 Ki
 
 After [building the guests](#build-the-guests), use the `native` [profile](service-providers.md) on direct Linux boots to test the OpenLepus DHCPv4 server and DNS forwarder selected for the new board. For a reference, run the standard routing suite with `combined`, the current development default that runs one dnsmasq process per subnet. Compare the profiles with independent clients.
 
-The [four-address fixture](../tests/e2e/dhcp-cases.mjs) uses a private QEMU link, a fresh disk and a single DHCP server. Measure from DISCOVER through ACK and successful ARP. The [controller cases](../tests/e2e/host/routing/workers_test.mbt) sample the LAN providers' proportional set size (PSS) at the first verified lease and local DNS readiness. Count a shared process only once.
+The [four-address fixture](../tests/e2e/host/network/allocation.mbt) uses a private QEMU link, a fresh disk and a single DHCP server. Measure from DISCOVER through ACK and successful ARP. The [controller cases](../tests/e2e/host/lab/workers.mbt) sample the LAN providers' proportional set size (PSS) at the first verified lease and local DNS readiness. Count a shared process only once.
 
 ```sh
 for profile in combined split dhcp dns native; do
@@ -563,7 +561,7 @@ for profile in split dhcp dns native; do
 done
 ```
 
-The [WAN scenario](../tests/e2e/uplink.mjs) exchanges leases with an independent upstream, checks renewal, expiry, NAK and recovery, and confirms the controller starts no BusyBox WAN client. On the ordinary lab layout, QMP also disconnects and reconnects the virtual WAN NIC: the guest reports carrier independently. Check that the leased address, default route and DNS disappear while LAN Web remains available. Verify reacquisition and peer forwarding before measuring renewal on the new lease. This is virtual-link evidence; physical cable and board behavior need separate qualification.
+The [WAN scenario](../tests/e2e/host/routing/browser_test.mbt) exchanges leases with an independent upstream, checks renewal, expiry, NAK and recovery, and confirms the controller starts no BusyBox WAN client. On the ordinary lab layout, QMP also disconnects and reconnects the virtual WAN NIC: the guest reports carrier independently. Check that the leased address, default route and DNS disappear while LAN Web remains available. Verify reacquisition and peer forwarding before measuring renewal on the new lease. This is virtual-link evidence; physical cable and board behavior need separate qualification.
 
 The [scope tests](../tests/e2e/host/lan/lan_scope_test.mbt) attach an ARM64 client and a `mac80211_hwsim` station to a shared bridge, then repeat with a separate radio subnet. The bridge exists only in the verification guest. Check the pool and DNS policy, move a DHCP identity across links, change the identifier, exhaust the six-address LAN and restart the access point. The separate radio has its own DHCP process. The wired dashboard stays reachable in both cases. These tests cover simulated Wi-Fi. The independent [Web Rescue link](#service-targets) uses its own pool.
 
@@ -640,7 +638,7 @@ The [activity interface cases](../tests/e2e/browser/ui/activity_ui_test.mbt) exe
 
 ## Router startup
 
-The [shared lab](../tests/e2e/router-lab.mjs) measures cold starts from router QEMU launch. The firmware trial test measures a warm start from the browser's restart request. Other lab tests start the warm timer at the serial reboot command. All elapsed times use one monotonic host clock in milliseconds. QEMU launch approximates power-on in emulation. It includes emulator setup. Warm starts include shutdown and reset.
+The [shared lab](../tests/e2e/host/lab/console.mbt) measures cold starts from router QEMU launch. The firmware trial test measures a warm start from the browser's restart request. Other lab tests start the warm timer at the serial reboot command. All elapsed times use one monotonic host clock in milliseconds. QEMU launch approximates power-on in emulation. It includes emulator setup. Warm starts include shutdown and reset.
 
 ### First forwarded round trip
 
@@ -715,9 +713,9 @@ To isolate the [first HTTPS GET](../tests/e2e/host/lan/wired_https_test.mbt), se
 OPENLEPUS_TEST_LOG=debug OPENLEPUS_HTTPS_CAPTURE=guest OPENLEPUS_HTTPS_BOOTS=2 moon run tools/e2e.mbtx -- wired-https
 ```
 
-The [packet diagnostic](../tests/e2e/https-packets.mjs) reads a private, truncated QEMU LAN capture. Set `OPENLEPUS_HTTPS_CAPTURE=both` to also observe the forwarded test port on IPv4 loopback if permitted. Local runs never elevate privileges. Hosted wired reservation, routing and standalone image checks request both views. Debug logs show successful requests too. With `off`, neither capture runs. Never publish the raw capture.
+The [packet diagnostic](../tests/e2e/host/shared/tcp.mbt) reads a private, truncated QEMU LAN capture. Set `OPENLEPUS_HTTPS_CAPTURE=both` to also observe the forwarded test port on IPv4 loopback if permitted. Local runs never elevate privileges. Hosted wired reservation, routing and standalone image checks request both views. Debug logs show successful requests too. With `off`, neither capture runs. Never publish the raw capture.
 
-Each [summary](../tests/e2e/tcp-summary.mjs) starts its own clock at the first SYN. Read events as elapsed milliseconds, direction, TCP flags and payload length. `c>s` points toward the listener on that leg. `first-close` records the first observed FIN or RST. An absent SYN, unavailable capture or missing close event is inconclusive.
+Each [summary](../tests/e2e/host/shared/tcp.mbt) starts its own clock at the first SYN. Read events as elapsed milliseconds, direction, TCP flags and payload length. `c>s` points toward the listener on that leg. `first-close` records the first observed FIN or RST. An absent SYN, unavailable capture or missing close event is inconclusive.
 
 Only 24 events are printed. The directional totals count observed TCP payload bytes across up to 96 packets, including TLS overhead and any retransmissions. The two TCP streams have separate sequence spaces. Correlate their directions and activity with TLS, the proxy and the client's response events. A client hangup by itself does not establish a reset on the wire.
 

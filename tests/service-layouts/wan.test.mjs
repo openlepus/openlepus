@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { wanLease } from "../e2e/uplink.mjs";
+import { wanLease } from "./lab/uplink.mjs";
 import { manifest, sameRoles, snapshot } from "./roles.mjs";
 
 const layout = process.env.OPENLEPUS_LAYOUT;

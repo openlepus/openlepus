@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { dnsCommand } from "../e2e/controller.mjs";
-import { servicesProfile } from "../e2e/router-lab.mjs";
-import { query, TXT } from "../e2e/dns-wire.mjs";
-import { ACK, client, DISCOVER, OFFER, REQUEST } from "../e2e/dhcp-client.mjs";
+import { dnsCommand } from "../service-layouts/lab/controller.mjs";
+import { servicesProfile } from "../service-layouts/lab/router-lab.mjs";
+import { query, TXT } from "../service-layouts/lab/dns-wire.mjs";
+import { ACK, client, DISCOVER, OFFER, REQUEST } from "../service-layouts/lab/dhcp-client.mjs";
 import { clientLab, checkAnswer, lanPss, questions } from "./client-lab.mjs";
 import { repairMetrics, sustainedBatches } from "./client-metrics.mjs";
 

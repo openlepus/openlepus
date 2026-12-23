@@ -18,13 +18,11 @@ struct Roles {
 }
 
 ///|
-#export_name("new_roles")
 pub fn new_roles(embedded : Bool) -> Roles {
   { embedded, managers: [], workers: [], ready: 0, }
 }
 
 ///|
-#export_name("role_line")
 pub fn role_line(t : Roles, line : String) -> Unit {
   let worker = if t.embedded {
     "/sbin/httpd httpd pid="
@@ -43,7 +41,6 @@ pub fn role_line(t : Roles, line : String) -> Unit {
 }
 
 ///|
-#export_name("role_report")
 pub fn role_report(t : Roles) -> String {
   guard t.managers is [manager] &&
     t.workers is [worker] &&
@@ -69,7 +66,6 @@ struct Https {
 }
 
 ///|
-#export_name("new_https")
 pub fn new_https(expected : Bool) -> Https {
   {
     expected,
@@ -84,7 +80,6 @@ pub fn new_https(expected : Bool) -> Https {
 }
 
 ///|
-#export_name("proxy")
 pub fn proxy(t : Https) -> Bool {
   t.stage == 5
 }
@@ -161,7 +156,6 @@ pub fn serial(t : Https, line : String, ms : Int32) -> Unit {
 
 ///|
 #cfg(target="js")
-#export_name("serial")
 pub fn serial_js(t : Https, line : String, clock : () -> Int32) -> Unit {
   serial_clock(t, line, clock)
 }
@@ -193,7 +187,6 @@ fn serial_clock(t : Https, line : String, clock : () -> Int32) -> Unit {
 }
 
 ///|
-#export_name("attach")
 pub fn attach(t : Https, ms : Int32) -> Bool {
   if t.attached {
     return false
@@ -294,7 +287,6 @@ pub fn client(
 }
 
 ///|
-#export_name("client_event")
 pub fn client_event(
   t : Https,
   ms : Int32,
@@ -333,17 +325,6 @@ pub fn https_report(
   let state = if t.expected { proxy(t).to_string() } else { "off" }
   "HTTPS \{reason(outcome)} node=\{version(node)} openssl=\{version(ssl)} proxy=\{state} bytesRead=\{t.read} bytesWritten=\{t.written} ms " +
   t.events.join(" ")
-}
-
-///|
-#export_name("report_json")
-pub fn report_json(
-  t : Https,
-  outcome : String,
-  node : String,
-  ssl : String,
-) -> String {
-  https_report(t, @json.parse(outcome) catch { _ => Json::null() }, node, ssl)
 }
 
 ///|

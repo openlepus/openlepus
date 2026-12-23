@@ -1,10 +1,10 @@
 # E2E runtime dependencies
 
-Use [the MoonBit launcher](../tools/e2e.mbtx) for suites, mixed groups and
-legacy command-line programs. The launcher owns the single explicit Node
-process invocation. Preview and [suite selection](testing.md#run-a-ci-test-group-locally)
-work without launching Node. Running the browser tests still needs Node.js
-22 or newer, npm, Chrome and the locked [Playwright runtime](../tests/e2e/package-lock.json).
+Run individual packages and files with `moon test`. Use the
+[MoonBit launcher](../tools/e2e.mbtx) to select CI groups, prepare browser
+probes or apply a deadline. Only Playwright tests and their page probes
+target JS. Install Node.js 22 or newer, npm, Chrome and the locked
+[Playwright runtime](../tests/e2e/package-lock.json) for browser cases.
 
 The [Native supervisor](../tools/browser.mbtx) owns process lifetimes, pipes
 and same-port restarts. It exposes a small set of commands over a loopback
@@ -13,8 +13,6 @@ uses an isolated request context and serializes cases sharing that supervisor.
 MoonBit discovers and reports named async tests. In the browser suites, Playwright scenarios and
 the [in-page probe](../tests/e2e/browser/dashboard/probe/main.mbt) target JS.
 The [Rescue server](../tests/e2e/rescue-fixture/main.mbt) runs as a native executable.
-The remaining explicit Node invocation handles legacy programs, including
-the [archive verifier](../tests/e2e/device-archive.mjs), and legacy tests.
 
 ## Host tools
 
@@ -29,11 +27,6 @@ Host tests link it directly. The [audit command](../tests/e2e/host/audit/main.mb
 also runs natively. It exits with 0 for a clean image, 1 for findings and 2
 for unreadable or malformed input. Run `bash .github/ci/host-tools.sh` on
 Linux to repeat CI's check with Node.js and npm excluded from PATH.
-
-For legacy guest callers the launcher builds the same library as CommonJS.
-The remaining JavaScript adapters connect runtime events and file I/O to
-that build. Use the launcher from a fresh checkout so it builds the module
-before loading the adapters. Generated code stays in the build directory.
 
 ## ARM64 guest
 
@@ -58,7 +51,7 @@ The peer checks OFFER and ACK options, ARP and DNS without a host interface.
 The [Native lab](../tests/e2e/host/routing/network_test.mbt) owns QEMU,
 temporary disks, serial queues and WAN carrier changes for all nine browser
 cases. It checks HTTPS with curl using the generated certificate and computes
-the Chrome public key pin with OpenSSL. The [worker checks](../tests/e2e/host/routing/workers_test.mbt)
+the Chrome public key pin with OpenSSL. The [worker checks](../tests/e2e/host/lab/workers.mbt)
 read PID, memory and route observations from the verification guest.
 
 Only the [Playwright driver](../tests/e2e/browser/routing/) needs Node.js.
@@ -68,8 +61,7 @@ use a per-case token on loopback. The launcher serializes requests so that
 two operations cannot consume the same guest output.
 A [MoonBit page probe](../tests/e2e/browser/routing/probe/feed.mbt) observes
 the dashboard's own response stream. Reloads, service repairs and delayed
-acknowledgements are checked against that live subscription. Routing no
-longer imports the JavaScript fixtures used by other suites.
+acknowledgements are checked against that live subscription.
 
 ## Firmware
 
@@ -95,41 +87,29 @@ active profile reports why its body was skipped. Use the
 - Use `OPENLEPUS_LAB_REFERENCE=1` and the separate reference images with
   the `lab-reference` group for isolation, routing and reset.
 
-## Replacement candidates
+## Selecting a runtime
 
-The table covers the 19 distinct Node built-ins imported by the remaining
-test sources at the Dashboard migration. The candidates describe host-side
-work on the pinned toolchain. Some require moving ownership from JS to Native.
+| Scope | Runtime and prerequisites |
+| --- | --- |
+| [Network](../tests/e2e/host/network/) | Native on loopback. No guest images required. |
+| [Service and system checks](../tests/e2e/host/services/) | Native with matching binaries, package graphs or isolated guests. Service recovery also drives Chrome. |
+| [LAN and Rescue](../tests/e2e/host/lan/) | Native packet clients, QEMU and profile-specific artifacts. Web assertions use Playwright. |
+| [UI](../tests/e2e/browser/ui/) | MoonBit JS with Playwright and a compiled page probe. |
+| [Zephyr](../tests/zephyr/README.md) and [FreeBSD](../platform/freebsd/README.md) | Native lab drivers with Playwright for Web checks. Follow the lab guides for the ELF or isolated namespace. |
 
-| Node built-ins | MoonBit candidate | Behavior to verify |
-| --- | --- | --- |
-| `assert/strict`, `test` | Built-in assertions and `moon test` | Deep equality, per-case diagnostics, filtering, skips, sharding and exit status |
-| `timers/promises`, `events` | Async timers, task groups, queues and condition variables | Deadlines, cancellation and event ordering across reconnects |
-| `fs`, `fs/promises`, `path`, `os` | `core/async/fs`, `core/path`, `core/env` and platform adapters | Permissions, temporary files, links, atomic publication and platform details |
-| `child_process`, `stream`, `readline` | Native `core/async/process`, `core/async/io` and `core/async/stdio` | Partial lines, backpressure, EOF, signal handling and child reaping |
-| `net`, `dgram` | Native `core/async/socket` | TCP half-close, UDP peer identity and isolated guest networks |
-| `url` | `moonbitstack/moonurl` and `core/path` | File URLs, escaping and origin comparisons |
-| `zlib` | `core/async/gzip` and `moonbitstack/moonzip` | CRC32, gzip headers and archive limits |
-| `https`, `tls`, `http2` | Native async HTTP/TLS and `moonbitstack/moonhttp/http2` | Independent peer checks, ALPN, stream lifetimes and connection reuse |
-| `crypto` | Established core digest and signature libraries, OS randomness and a certificate verifier | Preserve independent X.509, identity and signing checks before moving any fixture |
-
-## Migration order
-
-1. Move remaining guest callers to the shared MoonBit library directly and
-   remove their JavaScript adapters as each suite migrates.
-2. Migrate network, archive and identity fixtures individually. Retain an
-   independent client when the device uses the same protocol implementation.
-3. Evaluate the browser driver separately. `openlepus/playwright` loads
-   `playwright-core` in the JS runtime. A replacement must cover the browser clock,
-   CDP events, browser contexts and page scripts used by the real suites.
-
-To repeat the inventory from the checkout root, run the following command.
-It counts direct imports in tracked test files and excludes compiled bundles
-and dependencies.
+Run these from the repository root. Build the dashboard and Manager and
+install browser dependencies before the UI commands.
 
 ```sh
-git grep -h -oE 'node:[a-z_0-9/]+' -- 'tests/*.mjs' | sort | uniq -c
+moon -C tests/e2e/host test network --deny-warn
+moon -C tests/e2e/browser build ui/probe --target js
+moon -C tests/e2e/browser test ui --target js --deny-warn
 ```
+
+The [layout experiments](../tests/service-layouts/) and
+[benchmarks](../tests/service-bench/) still use Node.js through a
+[separate launcher](../tools/service-experiments.mbtx). The E2E launcher
+forwards their named aliases for compatibility.
 
 ## BPI-R3 serial capture
 

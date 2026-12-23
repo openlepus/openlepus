@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createConnection } from "node:net";
-import { dnsCommand } from "../e2e/controller.mjs";
-import { client, openDhcp, shareLan } from "../e2e/dhcp-client.mjs";
-import { loopbackPort } from "../e2e/loopback.mjs";
-import { admin, boot, firmware, nativeDhcp, servicesProfile, wiredServices } from "../e2e/router-lab.mjs";
+import { dnsCommand } from "../service-layouts/lab/controller.mjs";
+import { client, openDhcp, shareLan } from "../service-layouts/lab/dhcp-client.mjs";
+import { loopbackPort } from "../service-layouts/lab/loopback.mjs";
+import { admin, boot, firmware, nativeDhcp, servicesProfile, wiredServices } from "../service-layouts/lab/router-lab.mjs";
 
 // The overload pass needs fresh misses well beyond either cache limit.
 export const questions = Array.from({length:1024}, (_, i) => {

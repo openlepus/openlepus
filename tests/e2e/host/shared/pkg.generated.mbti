@@ -12,8 +12,6 @@ pub fn attach(Https, Int32) -> Bool
 
 pub fn audit(Archive) -> @json.Json raise
 
-pub fn audit_json(Archive) -> String
-
 pub fn begin_boot(Forwarding, String, Double) -> Unit
 
 pub fn build_path(String, String, String) -> String
@@ -50,13 +48,9 @@ pub fn https_report(Https, @json.Json, String, String) -> String
 
 pub fn inode(Archive, String) -> String raise
 
-pub fn label_json(Archive) -> String
-
 pub fn log_level(String) -> String
 
 pub fn mark(Steps, Int32, String, Array[@json.Json]) -> Unit
-
-pub fn mark_json(Steps, Int32, String, String) -> Unit
 
 pub fn native_report(Https, Bool) -> String
 
@@ -82,8 +76,6 @@ pub fn proxy(Https) -> Bool
 
 pub fn put_entry(Archive, String, Int32, Int32, String, Bytes) -> Unit
 
-pub fn report_json(Https, String, String, String) -> String
-
 pub fn role_line(Roles, String) -> Unit
 
 pub fn role_report(Roles) -> String
@@ -91,8 +83,6 @@ pub fn role_report(Roles) -> String
 pub fn serial(Https, String, Int32) -> Unit
 
 pub fn sizes(Archive) -> @json.Json raise
-
-pub fn sizes_json(Archive) -> String
 
 pub fn slot_frame(Progress, String) -> String
 
@@ -105,8 +95,6 @@ pub fn stage_list(String) -> String
 pub fn stages(String) -> Array[Array[String]]
 
 pub fn summary(String, @json.Json, String) -> String raise
-
-pub fn summary_json(String, String, String) -> String
 
 pub fn system_error(Archive, SystemFiles, String) -> String
 

@@ -35,7 +35,7 @@ elif [[ "$GITHUB_EVENT_NAME" == pull_request || "$GITHUB_EVENT_NAME" == merge_gr
         selected+=(efi rescue install boot) ;;
       libs/web/*|libs/model/ui/*|apps/manager/rescue_pages/*|assets/*)
         selected+=(efi rescue install) ;;
-      tests/e2e/rescue*.mjs|apps/network/rescue*.mbt)
+      tests/e2e/host/lan/rescue*_test.mbt|tests/e2e/browser/routing/rescue*.mbt|apps/network/rescue*.mbt)
         selected+=(rescue boot media install) ;;
       apps/manager/internal/dashboard/update.mbt|apps/manager/internal/operations/*|apps/dashboard/update.mbt|platform/efi/loader/*)
         selected+=(efi boot install) ;;
@@ -45,14 +45,14 @@ elif [[ "$GITHUB_EVENT_NAME" == pull_request || "$GITHUB_EVENT_NAME" == merge_gr
         storage=true ;;
       apps/network/dhcpclient_fixture/*|tests/e2e/host/lan/dhcpclient_test.mbt)
         selected+=(network) ;;
-      apps/network/dnsfixture/*|tests/e2e/host/lan/dns_forwarder_test.mbt|tests/e2e/dhcp-upstream.mjs) ;;
+      apps/network/dnsfixture/*|tests/e2e/host/lan/dns_forwarder_test.mbt) ;;
       apps/network/*/*)
         board=true
         selected+=(services) ;;
       apps/network/*.mbt|apps/daemons/*|apps/dashboard/*|apps/manager/*|libs/model/*) ;;
       services/router/*|services/control/*|services/feed/*|services/metrics/*|services/journal/*) ;;
       services/dnslookup/*|services/icmp/*|services/netlink/*) ;;
-      tests/e2e/embedded-lan.test.mjs|tests/e2e/host/lan/lan_reboot_test.mbt) ;;
+      tests/e2e/host/lan/embedded_lan_test.mbt|tests/e2e/host/lan/lan_reboot_test.mbt) ;;
       *)
         # Shared tooling, workflow changes and unclassified paths.
         selected=("${full[@]}")

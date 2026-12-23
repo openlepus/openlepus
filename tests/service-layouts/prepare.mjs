@@ -3,8 +3,8 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync as read, writeFileSync as write } from "node:fs";
-import { buildPath } from "../e2e/artifacts.mjs";
-import { sha as hash } from "../e2e/public-archive.mjs";
+import { buildPath } from "./lab/artifacts.mjs";
+import { sha as hash } from "./lab/public-archive.mjs";
 import { daemons, layouts, providers } from "./roles.mjs";
 
 process.umask(0o077);

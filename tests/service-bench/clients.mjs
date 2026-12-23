@@ -3,8 +3,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { buildPath } from "../e2e/artifacts.mjs";
-import { artifact, manifest, sha } from "../e2e/public-archive.mjs";
+import { buildPath } from "../service-layouts/lab/artifacts.mjs";
+import { artifact, manifest, sha } from "../service-layouts/lab/public-archive.mjs";
 import { overlays, profiles, workerName } from "./profiles.mjs";
 import { clientChecks } from "./client-metrics.mjs";
 

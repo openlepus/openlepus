@@ -1,5 +1,4 @@
 ///|
-#export_name("log_level")
 pub fn log_level(value : String) -> String {
   match value {
     "off" | "info" | "error" | "debug" => value
@@ -17,7 +16,6 @@ struct Steps {
 }
 
 ///|
-#export_name("new_steps")
 pub fn new_steps(level : String, area : String) -> Steps {
   {
     level,
@@ -56,21 +54,6 @@ pub fn mark(
 }
 
 ///|
-#export_name("mark_json")
-pub fn mark_json(
-  t : Steps,
-  ms : Int32,
-  label : String,
-  values : String,
-) -> Unit {
-  let args = @json.parse(values) catch { _ => return }
-  if args is Array(items) {
-    mark(t, ms, label, items)
-  }
-}
-
-///|
-#export_name("finish_steps")
 pub fn finish_steps(t : Steps, ms : Int32, outcome : String) -> String {
   if t.finished {
     return ""
@@ -87,7 +70,6 @@ pub fn finish_steps(t : Steps, ms : Int32, outcome : String) -> String {
 }
 
 ///|
-#export_name("slot_line")
 pub fn slot_line(line : String) -> String {
   for prefix in ["OpenLepus EFI: selected slot ", "OpenLepus EFI: start slot "] {
     if line.has_prefix(prefix) && line.length() > prefix.length() {
@@ -114,7 +96,6 @@ pub fn slot_line(line : String) -> String {
 }
 
 ///|
-#export_name("slot_http")
 pub fn slot_http(kind : String, url : String) -> String {
   if url.has_suffix("/api/v1/update") {
     return match kind {
@@ -137,14 +118,12 @@ struct Progress {
 }
 
 ///|
-#export_name("new_progress")
 pub fn new_progress() -> Progress {
   { previous: "", }
 }
 
 ///|
 /// Coalesced frames may skip the exact twenty-percent milestone.
-#export_name("slot_frame")
 pub fn slot_frame(t : Progress, payload : String) -> String {
   let frame = @json.parse(payload) catch { _ => return "" }
   let stage = match frame {

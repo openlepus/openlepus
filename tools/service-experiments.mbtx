@@ -1,0 +1,58 @@
+----
+import {
+  "moonbitlang/core/env",
+  "moonbitlang/core/async/process",
+}
+----
+
+///|
+/// The provider experiments have their own Node test harness. Do not
+/// load their dependencies when building or running the E2E module.
+fn select(name : String) -> Array[String] raise {
+  match name {
+    "bench" =>
+      [
+        "--test", "tests/service-bench/profiles.test.mjs", "tests/service-bench/client-stream.test.mjs",
+      ]
+    "bench-client" => ["--test", "tests/service-bench/client.test.mjs"]
+    "bench-dns" => ["--test", "tests/service-bench/dns.test.mjs"]
+    "bench-offer" => ["--test", "tests/service-bench/rescue-offer.test.mjs"]
+    "layout-archives" => ["--test", "tests/service-layouts/archives.test.mjs"]
+    "layout-lifecycle" =>
+      [
+        "--test", "--test-concurrency=2", "tests/service-layouts/lifecycle.test.mjs",
+        "tests/service-layouts/wan.test.mjs",
+      ]
+    "providers" => ["--test", "tests/service-layouts/providers.test.mjs"]
+    "prepare-layouts" => ["tests/service-layouts/prepare.mjs"]
+    "bench-run" => ["tests/service-bench/run.mjs"]
+    "bench-clients" => ["tests/service-bench/clients.mjs"]
+    "bench-summary" => ["tests/service-bench/summary.mjs"]
+    _ => fail("unknown service experiment " + name)
+  }
+}
+
+///|
+async fn main {
+  guard @env.args() is [_, name, .. args] else {
+    fail("supply a service experiment name")
+  }
+  async fn run(argv : Array[String]) -> Unit {
+    ignore(@process.run("node", argv, accepted_exit_code=c => c == 0))
+  }
+  if name == "check-sources" {
+    for path in args {
+      guard path.has_prefix("tests/service-") && path.has_suffix(".mjs") else {
+        fail("unexpected test source")
+      }
+      run(["--check", path])
+    }
+    return
+  }
+  let files = select(name)
+  if files[0] == "--test" {
+    run(["--test", ..args, ..files[1:]])
+  } else {
+    run([..files, ..args])
+  }
+}

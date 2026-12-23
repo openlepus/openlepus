@@ -99,7 +99,6 @@ fn parse_newc(raw : Bytes) -> Map[String, Entry] raise {
 }
 
 ///|
-#export_name("open_archive")
 pub fn open_archive(raw : Bytes) -> Archive {
   let items = parse_newc(raw) catch {
     err => return { items: {}, error: err.to_string(), }
@@ -121,7 +120,6 @@ pub fn inode(a : Archive, name : String) -> String raise {
 }
 
 ///|
-#export_name("archive_index")
 pub fn archive_index(a : Archive) -> String {
   if a.error != "" {
     return Json::string(a.error).stringify()
@@ -285,23 +283,13 @@ pub fn audit(a : Archive) -> Json raise {
 }
 
 ///|
-#export_name("audit_json")
-pub fn audit_json(a : Archive) -> String {
-  audit(a).stringify() catch {
-    err => str(err.to_string()).stringify()
-  }
-}
-
-///|
 /// Guest callers may deliberately edit a decoded inventory before verification.
 /// Pass the current entries, retaining the original payload views.
-#export_name("new_inventory")
 pub fn new_inventory() -> Archive {
   { items: Map([]), error: "", }
 }
 
 ///|
-#export_name("put_entry")
 pub fn put_entry(
   a : Archive,
   name : String,
