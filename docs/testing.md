@@ -644,7 +644,7 @@ The [shared lab](../tests/e2e/router-lab.mjs) measures cold starts from router Q
 
 ### First forwarded round trip
 
-The [forwarding test](../tests/e2e/forwarding.test.mjs) starts two [fixed-address peers](../apps/network/forwarding_probe.mbt) on isolated Unix links before starting the router. The client knows its virtual gateway's MAC address and sends a numbered UDP request every 50 ms. The upstream replies only when it sees the expected translated WAN address. The client accepts only the current sequence from the expected endpoint within that interval. A warm start requires a new loss followed by recovery after the new PID 1 appears.
+The [forwarding test](../tests/e2e/host/lan/forwarding_test.mbt) starts two [fixed-address peers](../apps/network/forwarding_probe.mbt) on isolated Unix links before starting the router. The client knows its virtual gateway's MAC address and sends a numbered UDP request every 50 ms. The upstream replies only when it sees the expected translated WAN address. The client accepts only the current sequence from the expected endpoint within that interval. A warm start requires a new loss followed by recovery after the new PID 1 appears.
 
 **Use `forwarded` for the first successful round trip.** This measures one existing client's IPv4 path to a controlled origin, including return traffic. It excludes client boot, address acquisition, DNS and browser startup. It cannot establish public Internet access or continuous availability. The sampling interval, guest scheduling and serial delivery affect the result. A late response can push the observation into a later interval.
 
@@ -668,7 +668,7 @@ Each run uses a new disk and performs one cold start and one reboot. Set `OPENLE
 | `wan`, `route`, `lan`, `policy`, `forwarding-enabled` | WAN setup, static route selection, LAN setup, packet policy and kernel forwarding follow the [wired dependencies](architecture.md#router-startup). In DHCP mode the route step leaves the port unnumbered until the first accepted lease. |
 | `forwarded`, `dhcp-dns`, `https`, `routing` | The independent client sees a reply. The router reports completion of each listener startup and its wired checkpoint. A successful reply can precede that checkpoint. |
 
-Each [summary](../tests/e2e/forwarding-summary.mjs) shows cumulative times and the interval since the latest listed prerequisite. Parallel intervals overlap. Use the raw per-boot diagnostics to compare other pairs. Repeated runs report nearest-rank p50 and p95 **after** computing each interval within its own boot. Below 20 samples p95 is the maximum. A dash marks missing evidence or reversed receipt order across serial streams. Missing required milestones fail the test. Compare repeated runs on the same path, emulator and host under similar load.
+Each [summary](../tests/e2e/host/shared/forwarding.mbt) shows cumulative times and the interval since the latest listed prerequisite. Parallel intervals overlap. Use the raw per-boot diagnostics to compare other pairs. Repeated runs report nearest-rank p50 and p95 **after** computing each interval within its own boot. Below 20 samples p95 is the maximum. A dash marks missing evidence or reversed receipt order across serial streams. Missing required milestones fail the test. Compare repeated runs on the same path, emulator and host under similar load.
 
 ### Client and management startup
 

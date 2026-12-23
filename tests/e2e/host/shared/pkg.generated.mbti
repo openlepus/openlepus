@@ -42,6 +42,10 @@ pub fn finish_capture(Capture) -> Bool
 
 pub fn finish_steps(Steps, Int32, String) -> String
 
+pub fn forwarding_summary(String, Array[(String, Map[String, Int32])], String) -> String
+
+pub fn forwarding_times(Forwarding) -> Map[String, Int32]
+
 pub fn https_report(Https, @json.Json, String, String) -> String
 
 pub fn inode(Archive, String) -> String raise
@@ -97,6 +101,8 @@ pub fn slot_http(String, String) -> String
 pub fn slot_line(String) -> String
 
 pub fn stage_list(String) -> String
+
+pub fn stages(String) -> Array[Array[String]]
 
 pub fn summary(String, @json.Json, String) -> String raise
 

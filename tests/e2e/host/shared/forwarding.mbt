@@ -1,5 +1,5 @@
 ///|
-fn stages(path : String) -> Array[Array[String]] {
+pub fn stages(path : String) -> Array[Array[String]] {
   let firmware = match path {
     "Direct EFI" =>
       [
@@ -178,6 +178,15 @@ fn cell(values : Array[Int32], total : Int32) -> String {
 ///|
 pub fn summary(path : String, rows : Json, profile : String) -> String raise {
   let data : Array[(String, Map[String, Int32])] = @json.from_json(rows)
+  forwarding_summary(path, data, profile)
+}
+
+///|
+pub fn forwarding_summary(
+  path : String,
+  data : Array[(String, Map[String, Int32])],
+  profile : String,
+) -> String {
   let groups = ["cold", "warm"].map(phase => {
     data.filter(row => row.0 == phase).map(row => row.1)
   })
@@ -236,4 +245,9 @@ pub fn summary_json(path : String, rows : String, profile : String) -> String {
   summary(path, @json.parse(rows), profile) catch {
     _ => abort("invalid forwarding measurements")
   }
+}
+
+///|
+pub fn forwarding_times(t : Forwarding) -> Map[String, Int32] {
+  t.marks.copy()
 }
