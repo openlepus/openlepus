@@ -109,7 +109,11 @@ fn plan(
       | "forwarding"
       | "embedded-lan"
       | "rescue-dns"
-      | "rescue-lease-recovery" => Some("lan")
+      | "rescue-lease-recovery"
+      | "rescue-name"
+      | "rescue-dhcp"
+      | "rescue"
+      | "media-probe" => Some("lan")
       "production-entry"
       | "maintenance-entry"
       | "model-imports"
@@ -446,9 +450,9 @@ test "program arguments stay after the script and serial groups keep their limit
   assert_eq(select("prepare-layouts", ["--native"]).argv, [
     "tests/service-layouts/prepare.mjs", "--native",
   ])
-  assert_eq(select("rescue-services", []).argv, [
-    "--test", "--test-concurrency=1", "tests/e2e/rescue-name.test.mjs",
-  ])
+  let rescue = select("rescue-services", [])
+  assert_true(rescue.argv.is_empty())
+  assert_eq(rescue.moon.length(), 3)
 }
 
 ///|
@@ -655,7 +659,8 @@ test "LAN, service, entry and system checks use native moon test" {
       "model-imports", "netlink-mutation", "entry", "dhcpclient", "dns-transport",
       "dhcp-delivery", "lan-reboot", "dns-leases", "lease-events", "reservation-lease",
       "lease-recovery", "activity", "lan-scope", "dhcp", "dns-forwarder", "wired-https",
-      "forwarding", "embedded-lan", "rescue-dns", "rescue-lease-recovery",
+      "forwarding", "embedded-lan", "rescue-dns", "rescue-lease-recovery", "rescue-name",
+      "rescue-dhcp", "rescue", "media-probe",
     ] {
     let plan = select(suite, ["--filter", "*"])
     assert_true(plan.argv.is_empty())
@@ -692,7 +697,11 @@ test "LAN, service, entry and system checks use native moon test" {
             | "forwarding"
             | "embedded-lan"
             | "rescue-dns"
-            | "rescue-lease-recovery") {
+            | "rescue-lease-recovery"
+            | "rescue-name"
+            | "rescue-dhcp"
+            | "rescue"
+            | "media-probe") {
             "lan/"
           } else {
             "services/"

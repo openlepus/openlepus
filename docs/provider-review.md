@@ -246,7 +246,7 @@ The [pre-boot checks](../tools/run.mbtx) ran U-Boot and the EFI application on i
 | Image and media | Verified behavior |
 | --- | --- |
 | Fixed address and DHCP-only controls | Direct access remained available. DHCP alone supplied a 60 s lease without a gateway or resolver. Filling all four slots left static access usable. Renewal completed during a read-only scan. |
-| DHCP and DNS, absent and damaged disk | [Chrome](../tests/e2e/rescue-name.test.mjs) used the client's resolver for `rescue.test` to reach the page and a fresh event in English and Simplified Chinese. No upstream was available. DNS requires DHCP in this profile. |
+| DHCP and DNS, absent and damaged disk | [Chrome](../tests/e2e/host/lan/rescue_name_test.mbt) used the client's resolver for `rescue.test` to reach the page and a fresh event in English and Simplified Chinese. No upstream was available. DNS requires DHCP in this profile. |
 | Local DNS under load | A stalled TCP pair exhausted both slots. UDP still answered, timed-out slots were reusable and a later TCP query worked. The local record has TTL zero. |
 | [Linux → firmware → Linux](../tests/e2e/host/lan/rescue_lease_recovery_test.mbt) | The content of the Linux disk was unchanged. The firmware used its own volatile pool. Linux rejected the recovery address, excluded a competing client from the saved lease, acknowledged the returning client and restored its reservation. |
 
@@ -278,7 +278,7 @@ Every static peer answered the reference's ICMP request or the candidate's ARP r
 
 In a separate [mixed workload](../tests/e2e/host/lan/dhcp_test.mbt) the first serial implementation lost an eight-second renewal behind 45 new clients. With up to four independent checks, the T1 renewal succeeded in both C and E. The [shared four-slot test](../tests/e2e/dhcp-cases.mjs) also verified exhaustion, a valid renewal and continued static access. These are functional checks, not percentile samples.
 
-**Web Rescue** ran separately on the isolated firmware link. The [DHCP and DNS observer](../tests/service-bench/rescue-offer.test.mjs) saw an ARP request and a different offer after 109 ms. The [DHCP suite](../tests/e2e/rescue-dhcp.test.mjs) took 112 ms through ACK and gateway ARP on the uninstrumented image. A static peer kept its address, a lease renewed after exhaustion and both languages remained reachable over the fixed-address path. The optional DHCP build added 25 KiB each to the EFI file and U-Boot image and 28 KiB to the loaded image relative to fixed-address Rescue. These are individual observations. The firmware still uses a separate, volatile pool.
+**Web Rescue** ran separately on the isolated firmware link. The [DHCP and DNS observer](../tests/service-bench/rescue-offer.test.mjs) saw an ARP request and a different offer after 109 ms. The [DHCP suite](../tests/e2e/host/lan/rescue_dhcp_test.mbt) took 112 ms through ACK and gateway ARP on the uninstrumented image. A static peer kept its address, a lease renewed after exhaustion and both languages remained reachable over the fixed-address path. The optional DHCP build added 25 KiB each to the EFI file and U-Boot image and 28 KiB to the loaded image relative to fixed-address Rescue. These are individual observations. The firmware still uses a separate, volatile pool.
 
 ## Protocol evidence
 
@@ -300,7 +300,7 @@ The independent [wire client](../tests/e2e/dhcp-client.mjs) verifies the transac
 
 ### DNS
 
-The [host fixture](../tests/e2e/host/lan/dns_forwarder_test.mbt) controls upstream packets. The [firmware client](../tests/e2e/host/lan/rescue_dns_test.mbt) and [browser](../tests/e2e/rescue-name.test.mjs) use a separate virtual link. Forwarding, failure caching and failover have no UEFI counterpart.
+The [host fixture](../tests/e2e/host/lan/dns_forwarder_test.mbt) controls upstream packets. The [firmware client](../tests/e2e/host/lan/rescue_dns_test.mbt) and [browser](../tests/e2e/host/lan/rescue_name_test.mbt) use a separate virtual link. Forwarding, failure caching and failover have no UEFI counterpart.
 
 | Case and expectation | Linux | UEFI Web Rescue | Reference and boundary |
 | --- | --- | --- | --- |

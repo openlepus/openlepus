@@ -1,5 +1,10 @@
 ///|
-pub async fn media_read(port : String, attached : Bool) -> Int64 {
+pub async fn media_read(
+  port : String,
+  attached : Bool,
+  count? : Int32,
+  pause? : Bool,
+) -> Int64 {
   @async.with_timeout(5000, () => {
     let socket = @socket.Tcp::connect(@socket.Addr::parse("127.0.0.1:" + port))
     defer socket.close()
@@ -22,10 +27,13 @@ pub async fn media_read(port : String, attached : Bool) -> Int64 {
     }
     assert_true(read() is { "QMP": _, .. })
     ignore(query("qmp_capabilities"))
+    if pause is Some(stop) {
+      ignore(query(if stop { "stop" } else { "cont" }))
+    }
     guard query("query-block") is Array(devices) else {
       fail("missing block inventory")
     }
-    assert_eq(devices.length(), if attached { 1 } else { 0 })
+    assert_eq(devices.length(), count.unwrap_or(if attached { 1 } else { 0 }))
     for dev in devices {
       assert_true(dev is { "inserted": { "ro": true, .. }, .. })
     }

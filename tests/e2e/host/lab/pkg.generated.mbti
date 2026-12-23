@@ -40,7 +40,7 @@ pub fn link(Array[String], String, String, String, control? : Bool) -> Unit
 
 pub async fn load(String) -> Bytes
 
-pub async fn media_read(String, Bool) -> Int64
+pub async fn media_read(String, Bool, count? : Int32, pause? : Bool) -> Int64
 
 pub async fn production(String, String, String, tf? : Bool) -> Unit
 

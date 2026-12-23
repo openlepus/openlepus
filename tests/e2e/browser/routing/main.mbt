@@ -50,6 +50,11 @@ async fn main {
   let client = @pw.driver().request().new_context(timeout=250000)
   channel.val = Some(client)
   defer @async.protect_from_cancel(() => client.dispose())
+  if scenario == "rescue-peer" {
+    return @async.with_timeout(@string.parse_int(timeout), () => {
+      rescue_peer(port)
+    })
+  }
   let pin = @env.get_env_var("OPENLEPUS_PIN").unwrap_or("")
   let args : FixedArray[String] = if pin == "" {
     []
@@ -61,6 +66,7 @@ async fn main {
   let lab : Lab = { browser, origin: "https://127.0.0.1:" + port, readers: [], }
   @async.with_timeout(@string.parse_int(timeout), () => {
     match scenario {
+      "standalone" => standalone(browser, "http://127.0.0.1:" + port)
       "embedded" => embedded(lab)
       "forwarding" => {
         let page = lab.admin()

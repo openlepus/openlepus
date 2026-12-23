@@ -1,6 +1,7 @@
 ///|
 priv struct RescueGuest {
   port : String
+  qmp : String
   samples : Array[Map[String, Int64]]
   dns : Bool
   group : @async.TaskGroup
@@ -149,6 +150,7 @@ async fn rescue_guest(
   let guest : RescueGuest = {
     group,
     port,
+    qmp,
     dns: name.contains("-dns"),
     samples: [],
   }
@@ -160,11 +162,14 @@ async fn rescue_guest(
   defer @async.protect_from_cancel(() => server.machine.stop())
   ignore(server.until("SNP initialized", timeout=30000))
   ignore(server.until("SNP + lwIP listening 10.0.2.15:80", timeout=30000))
-  let n = @lab.media_read(qmp, medium != "")
+  let n = @lab.media_read(guest.qmp, medium != "")
   assert_true(n < 1048576L && (n > 0L) == (medium != ""))
   run(guest)
-  let total = @lab.media_read(qmp, medium != "")
+  let total = @lab.media_read(guest.qmp, medium != "")
   if medium == "blank" {
     assert_true(total >= 152043520L)
   }
 }
+
+///|
+let rescue_lock : @async.Mutex = @async.Mutex()
