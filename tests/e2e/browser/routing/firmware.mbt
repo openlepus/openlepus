@@ -151,8 +151,7 @@ async fn upload(
       response.headers().get("x-openlepus-code"),
       Some("update_invalid"),
     )
-    page.wait_for_function("!!window.uploadResult")
-    assert_eq(page.evaluate("window.uploadResult[1]"), Json::string(message))
+    finish_upload(page, 422, message)
     page.locator("#update-result", has_text=message).wait_for()
   }
   response.status()

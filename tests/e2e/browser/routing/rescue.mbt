@@ -28,22 +28,27 @@ async fn approve(page : @pw.Page, code : String) -> Unit {
 async fn submit_image(page : @pw.Page, message : String) -> Unit {
   ignore(page.evaluate("window.watchUpload()"))
   page.locator("#install").click()
-  finish_upload(page, message)
+  finish_upload(page, 200, message)
 }
 
 ///|
 /// A background tab can stop delivering animation frames during the upload.
-async fn finish_upload(page : @pw.Page, message : String) -> Unit {
+async fn finish_upload(
+  page : @pw.Page,
+  status : Int32,
+  message : String,
+) -> Unit {
   let response = @async.with_timeout(120000, () => {
     page.evaluate("window.finishUpload()")
   })
-  assert_eq(response, [200, Json::string(message)])
+  assert_eq(response, [Json::number(status.to_double()), Json::string(message)])
 }
 
 ///|
 async fn upload_probe(browser : @pw.Browser) -> Unit {
   let page = rescue_page(browser)
   let message = "received\nverified\ninstalled\n"
+  let invalid = "Invalid device model, signature or image."
   let mut errors = 0
   ignore(
     page.route(
@@ -51,7 +56,11 @@ async fn upload_probe(browser : @pw.Browser) -> Unit {
       route => {
         if route.request().http_method() == "POST" {
           @async.sleep(100)
-          route.fulfill(status=200, body=message)
+          if route.request().url().has_suffix("/api/v1/update") {
+            route.fulfill(status=422, body=invalid)
+          } else {
+            route.fulfill(status=200, body=message)
+          }
         } else {
           route.fulfill(content_type="text/html", body="<title>Rescue</title>")
         }
@@ -64,17 +73,23 @@ async fn upload_probe(browser : @pw.Browser) -> Unit {
     page.evaluate("window.requestAnimationFrame=()=>0; window.watchUpload()"),
   )
   assert_eq(page.evaluate("window.finishUpload()"), Json::null())
-  ignore(
-    page.evaluate(
-      (
-        #|window.watchUpload();
-        #|const request = new XMLHttpRequest();
-        #|request.open("POST", "/install");
-        #|request.send("fixture");
+  for
+    (path, status, expected) in [
+      ("/install", 200, message),
+      ("/api/v1/update", 422, invalid),
+    ] {
+    ignore(
+      page.evaluate(
+        (
+          $|window.watchUpload();
+          $|const request = new XMLHttpRequest();
+          $|request.open("POST", "\{path}");
+          $|request.send("fixture");
+        ),
       ),
-    ),
-  )
-  finish_upload(page, message)
+    )
+    finish_upload(page, status, expected)
+  }
   assert_eq(errors, 0)
 }
 
