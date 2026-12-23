@@ -69,7 +69,9 @@ pub async fn Transport::open(
   }
   let name = @utf8.encode(wan + "\u0000")
   let index = if_nametoindex(name)
-  guard @ethernet.ipv4_bind(index) is Some(peer) else { fail("missing WAN interface") }
+  guard @ethernet.ipv4_bind(index) is Some(peer) else {
+    fail("missing WAN interface")
+  }
   // Protocol zero prevents receiving packets before the interface bind.
   let packet = packet_socket(17, 2 | 0x800 | 0x80000, 0)
   guard packet >= 0 else { fail("cannot open WAN packet socket") }
@@ -81,7 +83,9 @@ pub async fn Transport::open(
   errdefer udp.close()
   option(udp.fd(), 25, name) // SO_BINDTODEVICE
   option(udp.fd(), 6, b"\x01\x00\x00\x00") // SO_BROADCAST
-  guard @ethernet.peer(index, b"\xff\xff\xff\xff\xff\xff") is Some(broadcast) else { fail("missing WAN broadcast peer") }
+  guard @ethernet.peer(index, b"\xff\xff\xff\xff\xff\xff") is Some(broadcast) else {
+    fail("missing WAN broadcast peer")
+  }
   { udp, packet, mac, broadcast, }
 }
 
@@ -102,13 +106,13 @@ pub async fn Transport::send(
   let target = match (phase, server) {
     (ClientRenew(_), Some(address)) if address != 0U => address
     (ClientDiscover | ClientSelecting(_, _), None) => {
-      guard @dhcp.initial_client_ipv4(self.mac, xid, phase) is Some(packet) && @ethernet.deliver(self.packet, self.broadcast, packet) else {
+      guard @dhcp.initial_client_ipv4(self.mac, xid, phase) is Some(packet) &&
+        @ethernet.deliver(self.packet, self.broadcast, packet) else {
         fail("cannot broadcast WAN DHCP request")
       }
       return
     }
-    (ClientRebind(_), None) =>
-      0xffffffffU
+    (ClientRebind(_), None) => 0xffffffffU
     _ => fail("invalid WAN DHCP destination")
   }
   guard @dhcp.encode_client(self.mac, xid, phase) is Some(payload) else {
