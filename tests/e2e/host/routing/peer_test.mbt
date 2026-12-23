@@ -127,7 +127,7 @@ async fn exchange(
     fail("unexpected BOOTP reply")
   }
   let opts = @lab.dhcp_options(msg)
-  let native = profile() is ("native" | "dhcp")
+  let native = @lab.profile() is ("native" | "dhcp")
   assert_eq(
     opts.get(53),
     Some(if requested is None { b"\x02" } else { b"\x05" }),
@@ -223,7 +223,7 @@ async fn service_client(kind : Int32) -> Unit {
         assert_eq(code, 0)
         assert_eq(@lab.u16(reply, 6), 1)
         assert_true(reply[:].has_suffix(b"\x05wired"))
-      } else if profile() is ("dns" | "native") {
+      } else if @lab.profile() is ("dns" | "native") {
         assert_eq(code, 1)
       } else {
         assert_true(code is (1 | 5))

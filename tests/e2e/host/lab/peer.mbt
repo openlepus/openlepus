@@ -8,10 +8,22 @@ pub struct Peer {
   mut acks : Int32
   mut echoes : Int32
   mut queries : Int32
+  unicast : Bool
+  rebind : Bool
+  mut renewal : Bytes?
+  mut renewals : Int32
+  mut rebindings : Int32
+  mut replacements : Int32
 }
 
 ///|
 let server = b"\xc0\x00\x02\x02"
+
+///|
+let replacement = b"\xc0\x00\x02\x09"
+
+///|
+let lease = b"\xc0\x00\x02\x28"
 
 ///|
 let mac = b"\x52\x54\x00\x22\x11\x01"
@@ -20,7 +32,13 @@ let mac = b"\x52\x54\x00\x22\x11\x01"
 let broadcast = b"\xff\xff\xff\xff"
 
 ///|
-fn reply(dst : Bytes, ip : Bytes, protocol : Byte, data : Bytes) -> Bytes {
+fn reply(
+  dst : Bytes,
+  ip : Bytes,
+  protocol : Byte,
+  data : Bytes,
+  source~ : Bytes = server,
+) -> Bytes {
   let head = join_bytes([
     b"\x45\x00",
     word(data.length() + 20),
@@ -32,8 +50,8 @@ fn reply(dst : Bytes, ip : Bytes, protocol : Byte, data : Bytes) -> Bytes {
     mac,
     b"\x08\x00",
     head,
-    checksum(join_bytes([head, server, ip])),
-    server,
+    checksum(join_bytes([head, source, ip])),
+    source,
     ip,
     data,
   ])
@@ -43,14 +61,16 @@ fn reply(dst : Bytes, ip : Bytes, protocol : Byte, data : Bytes) -> Bytes {
 fn Peer::answer(self : Peer, f : Bytes) -> Bytes? raise {
   guard f.length() >= 42 else { return None }
   let dst = f[6:12].to_owned()
-  if u16(f, 12) == 0x806 && u16(f, 20) == 1 && f[38:42] == server[:] {
+  if u16(f, 12) == 0x806 &&
+    u16(f, 20) == 1 &&
+    (f[38:42] == server[:] || (self.rebind && f[38:42] == replacement[:])) {
     return Some(
       join_bytes([
         dst,
         mac,
         b"\x08\x06\x00\x01\x08\x00\x06\x04\x00\x02",
         mac,
-        server,
+        f[38:42].to_owned(),
         f[22:32].to_owned(),
       ]),
     )
@@ -164,6 +184,35 @@ fn Peer::answer(self : Peer, f : Bytes) -> Bytes? raise {
       f[30:34] == broadcast[:],
     )
   }
+  // A T2 ACK can identify a different renewal server.
+  let mut source = server
+  let mut identifier = server
+  if self.rebind && kind == 3 && msg[12:16] != Bytes::make(4, 0)[:] {
+    let opts = dhcp_options(msg.to_owned())
+    assert_true(msg[12:16] == lease[:] && f[26:30] == lease[:])
+    assert_eq(opts[61], join_bytes([b"\x01", dst]))
+    assert_false(opts.contains(50) || opts.contains(54))
+    let xid = msg[4:8].to_owned()
+    if f[30:34] == broadcast[:] {
+      assert_true(self.renewals > 0 && self.rebindings == 0)
+      assert_eq(self.renewal, Some(xid))
+      identifier = replacement
+      self.rebindings += 1
+    } else if self.rebindings > 0 {
+      assert_true(f[30:34] == replacement[:])
+      assert_not_eq(self.renewal, Some(xid))
+      self.replacements += 1
+      source = replacement
+      identifier = replacement
+    } else {
+      assert_true(f[30:34] == server[:])
+      if self.renewal is None {
+        self.renewal = Some(xid)
+      }
+      self.renewals += 1
+      return None
+    }
+  }
   if kind == 3 {
     self.acks += 1
   }
@@ -171,8 +220,8 @@ fn Peer::answer(self : Peer, f : Bytes) -> Bytes? raise {
     b"\x02",
     msg[1:12].to_owned(),
     Bytes::make(4, 0),
-    b"\xc0\x00\x02\x28",
-    server,
+    lease,
+    source,
     Bytes::make(4, 0),
     msg[28:236].to_owned(),
     b"\x63\x82\x53\x63\x35\x01",
@@ -182,18 +231,31 @@ fn Peer::answer(self : Peer, f : Bytes) -> Bytes? raise {
       b"\x05"
     },
     b"\x36\x04",
-    server,
+    identifier,
     b"\x01\x04\xff\xff\xff\x00\x03\x04",
     server,
-    b"\x06\x04\xc0\x00\x02\x03\x33\x04\x00\x00\x00\x3c\x3a\x04\x00\x00\x00\x14\x3b\x04\x00\x00\x00\x32",
+    if self.rebind {
+      b"\x06\x04\xc0\x00\x02\x03\x33\x04\x00\x00\x00\x0c\x3a\x04\x00\x00\x00\x01\x3b\x04\x00\x00\x00\x03"
+    } else {
+      b"\x06\x04\xc0\x00\x02\x03\x33\x04\x00\x00\x00\x3c\x3a\x04\x00\x00\x00\x14\x3b\x04\x00\x00\x00\x32"
+    },
     id,
     b"\xff",
   ])
   Some(
     reply(
-      Bytes::make(6, 255),
-      broadcast,
+      if self.unicast {
+        dst
+      } else {
+        Bytes::make(6, 255)
+      },
+      if self.unicast {
+        lease
+      } else {
+        broadcast
+      },
       17,
+      source~,
       join_bytes([
         b"\x00\x43\x00\x44",
         word(payload.length() + 8),
@@ -206,15 +268,33 @@ fn Peer::answer(self : Peer, f : Bytes) -> Bytes? raise {
 
 ///|
 pub async fn upstream(group : @async.TaskGroup, port : String) -> Peer {
+  upstream_connection(
+    group,
+    @socket.Tcp::connect(@socket.Addr::parse("127.0.0.1:" + port)),
+  )
+}
+
+///|
+pub fn upstream_connection(
+  group : @async.TaskGroup,
+  socket : @socket.Tcp,
+  unicast~ : Bool = false,
+  rebind~ : Bool = false,
+) -> Peer {
   let peer : Peer = {
     acks: 0,
     echoes: 0,
     queries: 0,
+    unicast,
+    rebind,
+    renewal: None,
+    renewals: 0,
+    rebindings: 0,
+    replacements: 0,
     requests: 0,
     replies: 0,
     enabled: true,
   }
-  let socket = @socket.Tcp::connect(@socket.Addr::parse("127.0.0.1:" + port))
   group.spawn_bg(no_wait=true, () => {
     defer socket.close()
     while socket.peek() is Some(_) {

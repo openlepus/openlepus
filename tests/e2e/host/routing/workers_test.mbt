@@ -49,7 +49,7 @@ async fn command(self : @lab.Console, name : String) -> String {
           assert_true(
             d != "unknown" &&
             h != "unknown" &&
-            (h == "shared") == (profile() == "combined"),
+            (h == "shared") == (@lab.profile() == "combined"),
           )
           println(sample)
         }

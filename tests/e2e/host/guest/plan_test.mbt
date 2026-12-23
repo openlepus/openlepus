@@ -72,7 +72,7 @@ async test "ordinary PRs boot the device and combine storage, board and firmware
     assert_eq(plan([path]), expected(["smoke"], board=true))
   }
   assert_eq(
-    plan(["apps/network/router.mbt", "tests/e2e/dhcpclient.test.mjs"]),
+    plan(["apps/network/router.mbt", "tests/e2e/host/lan/dhcpclient_test.mbt"]),
     expected(["network", "smoke"]),
   )
   assert_eq(

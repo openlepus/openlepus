@@ -121,6 +121,8 @@ scripts select profiles and order the builds. The existing
 
 [Routing](../tests/e2e/host/routing/) and [BPI-R3](../tests/e2e/host/bpi_r3/) share the [network test library](../tests/e2e/host/network/). Its packet tests use only loopback. The [service checks](../tests/e2e/host/services/) read the selected `OPENLEPUS_BUILD_DIR` or the default `_build` directory. Run the entry checks after building the four LLVM provider binaries. The model checks need both package graphs from `moon check --target llvm,wasm-gc` in the same build directory.
 
+Run the [LAN tests](../tests/e2e/host/lan/) with `OPENLEPUS_SERVICES=native moon -C tests/e2e/host test lan` after building the DHCP client fixture, router, service overlays and lab client.
+
 ```sh
 moon -C tests/e2e/host test network --deny-warn
 moon -C tests/e2e/host test services/production_entry_test.mbt services/maintenance_entry_test.mbt
