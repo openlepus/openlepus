@@ -90,7 +90,7 @@ async fn reconnect(
   let network = session.on_event(event => record(trace, event))
   defer network.dispose()
   defer @async.protect_from_cancel(() => {
-    fixture.diagnostic(diagnostic(trace, fixture.count("posts"), errors))
+    println(diagnostic(trace, fixture.count("posts"), errors))
   })
   freeze(page)
   ignore(page.goto(url))
@@ -181,32 +181,55 @@ async fn transfer(
 }
 
 ///|
-fn main {
-  let assets = @runner.build_path("wasm-gc/release/build/openlepus/dashboard")
-  for lang in ["en", "zh-CN"] {
-    for stall in ["headers", "snapshot", "module"] {
-      let name = if stall == "module" {
-        "Rescue retires a stalled transfer module \{lang}"
+async fn scenario(lang : String, stall : String) -> Unit {
+  @runner.browser(
+    (fixture, browser) => {
+      if stall == "module" {
+        transfer(browser.new_page(), fixture, fixture.url())
       } else {
-        "Rescue bounds the first snapshot after reconnect: \{stall} \{lang}"
-      }
-      @runner.browser_test(name, (context, browser) => {
-        let fixture = context.start_fixture("rescue-fixture", [
-          assets, lang, stall,
-        ])
-        defer fixture.close()
-        let url = fixture.line()
-        if stall == "module" {
-          transfer(browser.new_page(), fixture, url)
-        } else {
-          reconnect(browser.new_page(service_workers=Block), fixture, url, lang)
-        }
-        assert_eq(
-          fixture.count("posts"),
-          0,
-          msg="recovery never submits a disk check or write",
+        reconnect(
+          browser.new_page(service_workers=Block),
+          fixture,
+          fixture.url(),
+          lang,
         )
-      })
-    }
-  }
+      }
+      assert_eq(
+        fixture.count("posts"),
+        0,
+        msg="recovery never submits a disk check or write",
+      )
+    },
+    command="start/\{lang}/\{stall}",
+  )
+}
+
+///|
+async test "Rescue bounds the first snapshot after reconnect: headers en" {
+  scenario("en", "headers")
+}
+
+///|
+async test "Rescue bounds the first snapshot after reconnect: snapshot en" {
+  scenario("en", "snapshot")
+}
+
+///|
+async test "Rescue retires a stalled transfer module en" {
+  scenario("en", "module")
+}
+
+///|
+async test "Rescue bounds the first snapshot after reconnect: headers zh-CN" {
+  scenario("zh-CN", "headers")
+}
+
+///|
+async test "Rescue bounds the first snapshot after reconnect: snapshot zh-CN" {
+  scenario("zh-CN", "snapshot")
+}
+
+///|
+async test "Rescue retires a stalled transfer module zh-CN" {
+  scenario("zh-CN", "module")
 }

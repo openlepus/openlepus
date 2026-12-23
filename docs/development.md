@@ -348,9 +348,9 @@ Chrome and ARM64 system tests run separately. For example, a forwarding path can
 
 Install Node.js 22 or newer, npm and the stable Chrome channel, then run the commands below after building the manager and dashboard. The browser dependency is pinned in the [lockfile](../tests/e2e/package-lock.json). The tests start and stop their own services on loopback.
 
-The [E2E launcher](../tools/e2e.mbtx) builds the selected [MoonBit browser suite](../tests/e2e/browser/rescue-subscription/main.mbt) and its native fixtures. The [MoonBit JS runner](../tests/e2e/browser/runner.mbt) registers cases with Node through `mizchi/js_node` and launches Chrome through `openlepus/playwright`. Each Rescue case starts a [MoonBit Native HTTP server](../tests/e2e/rescue-fixture/main.mbt) on a fresh loopback port. It serves the dashboard assets and stalls the response before the headers, before the first event or after eight Wasm bytes. Test commands travel over a pipe so they stay out of the browser trace.
+The [E2E launcher](../tools/e2e.mbtx) runs the [Native supervisor](../tools/browser.mbtx) in a private Linux process group using `setsid`. The supervisor starts the Manager or [Rescue HTTP fixture](../tests/e2e/rescue-fixture/main.mbt) on loopback. The [Playwright tests](../tests/e2e/browser/rescue-subscription/rescue_test.mbt) use `moon test --target js`. A dedicated Playwright request context sends control messages outside the page and its trace. Rescue stalls before the headers, before the first event or after eight Wasm bytes.
 
-Run `moon update` once to refresh the registry. To check the server independently, run `moon -C tests/e2e/rescue-fixture test --deny-warn`. To select one Chrome case, run `moon run tools/e2e.mbtx -- rescue-subscription --test-name-pattern="snapshot zh-CN"`.
+Run `moon update` once to refresh the registry. To check the server independently, run `moon -C tests/e2e/rescue-fixture test --deny-warn`. To select one Chrome case, run `moon run tools/e2e.mbtx -- rescue-subscription --filter "*snapshot zh-CN"`.
 
 ```sh
 npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund

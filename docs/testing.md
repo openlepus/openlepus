@@ -5,7 +5,7 @@ Set up the [pinned MoonBit nightly](development.md#moonbit-nightly) on x86-64 Li
 ## Run a CI test group locally
 
 Use [the E2E runner](../tools/e2e.mbtx) from the checkout root. Preview prints
-the exact Node arguments without starting a test. For example, run the host
+the planned arguments without starting a test. For example, run the host
 selection tests or inspect the two installed firmware files on one shard.
 
 ```sh
@@ -15,32 +15,31 @@ moon run tools/e2e.mbtx -- --timeout-ms 30000 guest-plan
 ```
 
 Use a suite name, a file stem from `tests/e2e` or a group from the table.
-The launcher builds selected MoonBit suites and their native fixtures before
-running Node. Preview skips the builds. Node handles test IDs, skips, filters
-and reporting for both compiled suites and existing `.test.mjs` files. The
-optional deadline covers builds and execution. Per-case timeouts still apply.
+Preview skips all builds. For browser suites it lists the Moon commands and
+any remaining legacy arguments. The optional deadline covers both stages.
+Legacy suites keep their Node test flags. For an individual Playwright suite
+use a quoted MoonBit glob, for example
+`moon run tools/e2e.mbtx -- rescue-subscription --filter "*snapshot zh-CN"`.
+The old `--test-name-pattern=TEXT` spelling supports substring selection for
+migrated cases. Use MoonBit globs for wildcard matching.
 
 The launcher also runs standalone programs such as `prepare-layouts`,
 `audit-image`, `bpi-r3-trace` and `bench-run`. It passes their arguments after
 the script name and preserves standard input. See the
 [Node dependency assessment](e2e-runtime.md) for the current runtime boundary.
 
-To migrate a browser suite, add a JS executable package under
-[`tests/e2e/browser`](../tests/e2e/browser/) using the suite name. Follow the
-[Rescue example](../tests/e2e/browser/rescue-subscription/main.mbt) and its
-[package settings](../tests/e2e/browser/rescue-subscription/moon.pkg).
-Register cases with `@runner.browser_test` and pair each `context.start_fixture`
-with `defer fixture.close()`. Add the suite to `browser_suites` in
-[`tools/e2e.mbtx`](../tools/e2e.mbtx) with two arrays listing the native fixture
-modules and the extra JS packages to compile. The launcher resolves each file
-in a group independently.
+To migrate another browser suite, add a package of named `async test` cases
+under [tests/e2e/browser](../tests/e2e/browser/). Follow the
+[Rescue example](../tests/e2e/browser/rescue-subscription/rescue_test.mbt)
+and its [test imports](../tests/e2e/browser/rescue-subscription/moon.pkg).
+Use [the shared Playwright helper](../tests/e2e/browser/runner.mbt) for
+per-case timeouts and cleanup. Register the build steps in the launcher and
+the permitted fixture operations in the [Native supervisor](../tools/browser.mbtx).
 
-For the real Linux service, use `context.start_manager()` and register
-`defer manager.stop()`. The [Manager handle](../tests/e2e/browser/manager.mbt)
-waits for the loopback URL and reuses the announced port on `manager.restart()`.
-The [Dashboard suite](../tests/e2e/browser/dashboard/main.mbt) also builds a
-[MoonBit probe](../tests/e2e/browser/dashboard/probe/main.mbt) that runs in
-Chrome. Run `moon run tools/e2e.mbtx -- dashboard-feed` to include the
+The supervisor waits for a loopback URL and retains the Manager port across
+`stop()` and `restart()`. The [Dashboard suite](../tests/e2e/browser/dashboard/dashboard_test.mbt)
+also builds a [MoonBit probe](../tests/e2e/browser/dashboard/probe/main.mbt)
+for Chrome. Run `moon run tools/e2e.mbtx -- dashboard-feed` to include the
 independent subscription tests.
 
 | Workload | Groups |

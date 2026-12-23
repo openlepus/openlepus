@@ -1,32 +1,5 @@
 ///|
-fn main {
-  @runner.browser_test(
-    "Linux dashboard subscribes, survives outages and reloads offline",
-    timeout=60000,
-    recovery,
-  )
-  @runner.browser_test(
-    "observation batches isolate readers and reject invalid selections", readers,
-  )
-  @runner.browser_test(
-    "language selection survives reload and reconnection without affecting another browser",
-    timeout=60000,
-    languages,
-  )
-  @runner.browser_test(
-    "HTTP/1.1 observation batches yield connections and recover across eight same-origin tabs",
-    timeout=60000,
-    tabs,
-  )
-  @runner.service_test(
-    "HTTP replies keep stable codes and localize only the text", localized_errors,
-  )
-}
-
-///|
-async fn localized_errors(context : @runner.Case) -> Unit {
-  let manager = context.start_manager()
-  defer manager.stop()
+async fn localized_errors(manager : @runner.Fixture) -> Unit {
   let client = @pw.driver().request().new_context(timeout=3000)
   defer @async.protect_from_cancel(() => client.dispose())
   for
@@ -53,15 +26,14 @@ async fn localized_errors(context : @runner.Case) -> Unit {
 ///|
 async fn install(page : @pw.Page) -> Unit {
   let script = @pw.PageAddInitScriptArgScriptRecord::new(
-    path="tests/e2e/browser/_build/js/debug/build/dashboard/probe/probe.js",
+    path=@env.get_env_var("OPENLEPUS_ROOT").unwrap() +
+      "/tests/e2e/browser/_build/js/debug/build/dashboard/probe/probe.js",
   )
   ignore(page.add_init_script_full(Record(script)))
 }
 
 ///|
-async fn readers(context : @runner.Case, browser : @pw.Browser) -> Unit {
-  let manager = context.start_manager()
-  defer manager.stop()
+async fn readers(manager : @runner.Fixture, browser : @pw.Browser) -> Unit {
   let page = browser.new_page()
   install(page)
   ignore(page.goto(manager.url() + "style.css#readers"))
@@ -118,9 +90,7 @@ async fn fresh(page : @pw.Page, lang : String) -> Unit {
 }
 
 ///|
-async fn languages(context : @runner.Case, browser : @pw.Browser) -> Unit {
-  let manager = context.start_manager()
-  defer manager.stop()
+async fn languages(manager : @runner.Fixture, browser : @pw.Browser) -> Unit {
   let url = manager.url()
   let client = @pw.driver().request().new_context(timeout=5000)
   defer @async.protect_from_cancel(() => client.dispose())
@@ -209,9 +179,7 @@ async fn languages(context : @runner.Case, browser : @pw.Browser) -> Unit {
 }
 
 ///|
-async fn tabs(context : @runner.Case, browser : @pw.Browser) -> Unit {
-  let manager = context.start_manager()
-  defer manager.stop()
+async fn tabs(manager : @runner.Fixture, browser : @pw.Browser) -> Unit {
   let url = manager.url()
   let shared = browser.new_context(locale="en")
   let counts = Array::make(8, 0)

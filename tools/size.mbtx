@@ -160,11 +160,9 @@ async fn main {
     "clang/llvm/release/build/openlepus/network/providers_production/providers_production.exe"
   let archive = root + "/device-" + profile + "/boot.cpio"
   let metrics : Map[String, Int32] = Map([])
-  let cwd = @env.current_dir().unwrap()
   for
     line in lines("moon", [
-      "-C", "tests/e2e/browser", "run", "host", "--deny-warn", "--", "archive-sizes",
-      cwd, profile,
+      "run", "tools/e2e.mbtx", "--", "archive-sizes", profile,
     ])
     .trim()
     .split("\n") {

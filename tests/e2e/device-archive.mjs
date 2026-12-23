@@ -1,3 +1,4 @@
+import {pathToFileURL} from "node:url";
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -167,4 +168,14 @@ export async function productionSizes(profile = "hardware") {
     checkDeviceIdentity("device-hardware", archive);
   }
   return payloadSizes(readNewc(archive));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    const sizes = await productionSizes(process.argv[2]);
+    for (const [key, value] of Object.entries(sizes)) console.log(key, value);
+  } catch {
+    console.error("Production archive, dependencies or identity profile mismatch");
+    process.exitCode = 1;
+  }
 }

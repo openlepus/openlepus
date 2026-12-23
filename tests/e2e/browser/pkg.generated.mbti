@@ -6,31 +6,20 @@ import {
 }
 
 // Values
-pub fn browser_test(String, timeout? : Int32, async (Case, @playwright.Browser) -> Unit) -> Unit
+pub async fn browser(async (Fixture, @playwright.Browser) -> Unit, command? : String, timeout? : Int32) -> Unit
 
-pub fn build_path(String) -> String
-
-pub fn service_test(String, async (Case) -> Unit) -> Unit
+pub async fn service(async (Fixture) -> Unit, command? : String, timeout? : Int32) -> Unit
 
 // Errors
 
 // Types and methods
-type Case
-pub fn Case::start_fixture(Self, String, Array[String]) -> Fixture
-pub async fn Case::start_manager(Self) -> Manager
-
 type Fixture
 pub async fn Fixture::act(Self, String) -> Unit
 pub async fn Fixture::ask(Self, String) -> String
-pub async fn Fixture::close(Self) -> Unit nocancel
 pub async fn Fixture::count(Self, String) -> Int32
-pub fn Fixture::diagnostic(Self, String) -> Unit
-pub async fn Fixture::line(Self) -> String
-
-type Manager
-pub async fn Manager::restart(Self) -> Unit
-pub async fn Manager::stop(Self) -> Unit nocancel
-pub fn Manager::url(Self) -> String
+pub async fn Fixture::restart(Self) -> Unit
+pub async fn Fixture::stop(Self) -> Unit
+pub fn Fixture::url(Self) -> String
 
 // Type aliases
 

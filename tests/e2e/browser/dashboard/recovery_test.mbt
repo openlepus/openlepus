@@ -138,9 +138,7 @@ async fn history_and_layout(page : @pw.Page) -> Unit {
 }
 
 ///|
-async fn recovery(context : @runner.Case, browser : @pw.Browser) -> Unit {
-  let manager = context.start_manager()
-  defer manager.stop()
+async fn recovery(manager : @runner.Fixture, browser : @pw.Browser) -> Unit {
   let url = manager.url()
   let page = browser.new_page(locale="zh-CN", service_workers=Block)
   page.set_default_timeout(8500)

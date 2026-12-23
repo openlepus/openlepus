@@ -10,7 +10,7 @@ import {
 
 ///|
 let usage =
-  #|Usage: moon run tools/e2e.mbtx -- [--preview] [--timeout-ms N] SUITE [NODE_TEST_OPTIONS...]
+  #|Usage: moon run tools/e2e.mbtx -- [--preview] [--timeout-ms N] SUITE [TEST_OPTIONS...]
   #|       moon run tools/e2e.mbtx -- [--preview] PROGRAM [ARGS...]
   #|Use an E2E file stem or a named CI group. Build and select the target profile first.
 
@@ -79,71 +79,93 @@ fn cases(suite : String) -> (String, Array[String], Array[String]) raise {
 }
 
 ///|
-/// Each migrated suite is a JS executable package under tests/e2e/browser.
-/// Each entry lists its native fixtures and extra browser-side packages.
-let browser_suites : Map[String, (Array[String], Array[String])] = {
-  "rescue-subscription": (["rescue-fixture"], []),
-  "dashboard": ([], ["dashboard/probe"]),
+/// Moon commands build fixtures and execute the Native supervisor. Only
+/// unmigrated test files share the legacy argument vector.
+struct Plan {
+  moon : Array[Array[String]]
+  argv : Array[String]
 }
 
 ///|
-struct Plan {
-  builds : Array[Array[String]]
-  argv : Array[String]
+fn browser_flags(options : ArrayView[String]) -> Array[String] raise {
+  match options {
+    [] => []
+    ["--filter" | "-f", glob] => ["--filter", glob]
+    [arg] if arg.has_prefix("--test-name-pattern=") => {
+      let part = arg["--test-name-pattern=".length():]
+      ["--filter", "*\{part}*"]
+    }
+    _ => fail("Use --filter GLOB for Playwright cases")
+  }
 }
 
 ///|
 fn plan(
   selection : (String, Array[String], Array[String]),
   options : ArrayView[String],
-) -> Plan {
+) -> Plan raise {
   let (dir, files, flags) = selection
-  let argv = ["--test", ..flags, ..options]
-  let builds = []
-  let fixtures = Set([])
+  let argv = []
+  let moon = []
   for file in files {
-    if dir == "e2e" && browser_suites.get(file) is Some((modules, probes)) {
-      for fixture in modules {
-        if fixtures.insert_and_check(fixture) {
-          builds.push(["-C", "tests/e2e/\{fixture}", "build", "--deny-warn"])
-        }
+    if dir == "e2e" && file is ("dashboard" | "rescue-subscription") {
+      if file == "dashboard" {
+        moon.push([
+          "-C", "tests/e2e/browser", "build", "dashboard/probe", "--deny-warn",
+        ])
+      } else {
+        moon.push(["-C", "tests/e2e/rescue-fixture", "build", "--deny-warn"])
       }
-      builds.push(
-        ["-C", "tests/e2e/browser", "build", file, ..probes, "--deny-warn"],
+      moon.push(
+        [
+          "run",
+          "tools/browser.mbtx",
+          "--target",
+          "native",
+          "--deny-warn",
+          "--",
+          file,
+          ..browser_flags(options),
+        ],
       )
-      argv.push("tests/e2e/browser/_build/js/debug/build/\{file}/\{file}.js")
     } else {
+      if argv.is_empty() {
+        guard !(options is ["--filter" | "-f", _]) else {
+          fail("Use --filter on an individual MoonBit suite")
+        }
+        argv.append(["--test", ..flags, ..options])
+      }
       argv.push("tests/\{dir}/\{file}.test.mjs")
     }
   }
-  { builds, argv, }
+  { moon, argv, }
 }
 
 ///|
-test "a migrated suite builds the fixture and JS package and preserves filters" {
-  let flags = ["--test-name-pattern=snapshot zh-CN"]
-  let { builds, argv, } = plan(cases("rescue-subscription"), flags[:])
-  assert_eq(builds, [
+test "Playwright only uses Moon commands and preserves substring selection" {
+  let { moon, argv, } = plan(cases("rescue-subscription"), [
+    "--test-name-pattern=snapshot zh-CN",
+  ])
+  assert_eq(moon, [
     ["-C", "tests/e2e/rescue-fixture", "build", "--deny-warn"],
-    ["-C", "tests/e2e/browser", "build", "rescue-subscription", "--deny-warn"],
-  ])
-  assert_eq(argv, [
-    "--test", "--test-name-pattern=snapshot zh-CN", "tests/e2e/browser/_build/js/debug/build/rescue-subscription/rescue-subscription.js",
-  ])
-}
-
-///|
-test "mixed groups preserve file order and leave unmigrated suites alone" {
-  let { builds, argv, } = plan(cases("dashboard-feed"), [])
-  assert_eq(builds, [
     [
-      "-C", "tests/e2e/browser", "build", "dashboard", "dashboard/probe", "--deny-warn",
+      "run", "tools/browser.mbtx", "--target", "native", "--deny-warn", "--", "rescue-subscription",
+      "--filter", "*snapshot zh-CN*",
     ],
   ])
-  assert_eq(argv, [
-    "--test", "tests/e2e/subscription.test.mjs", "tests/e2e/browser/_build/js/debug/build/dashboard/dashboard.js",
+  assert_true(argv.is_empty())
+  assert_eq(browser_flags(["--filter", "*offline"]), ["--filter", "*offline"])
+}
+
+///|
+test "mixed groups keep legacy test flags away from the MoonBit suite" {
+  let { moon, argv, } = plan(cases("dashboard-feed"), [])
+  assert_eq(moon[0], [
+    "-C", "tests/e2e/browser", "build", "dashboard/probe", "--deny-warn",
   ])
-  assert_true(plan(cases("browser"), []).builds.is_empty())
+  assert_eq(moon.length(), 2)
+  assert_eq(argv, ["--test", "tests/e2e/subscription.test.mjs"])
+  assert_true(plan(cases("browser"), []).moon.is_empty())
 }
 
 ///|
@@ -155,20 +177,21 @@ fn select(suite : String, options : ArrayView[String]) -> Plan raise {
     "bench-clients" => "tests/service-bench/clients.mjs"
     "bench-summary" => "tests/service-bench/summary.mjs"
     "audit-image" => "tests/e2e/image-busybox-audit.mjs"
+    "archive-sizes" => "tests/e2e/device-archive.mjs"
     "bpi-r3-trace" | "bpi-r3-wired" => "tests/e2e/\{suite}.mjs"
     "switch-web" => "../e2e/switch-web.mjs"
     "freebsd-router" => {
       guard options is [root] else { fail(usage) }
-      return { builds: [], argv: [root + "/tests/e2e/freebsd-router.mjs"], }
+      return { moon: [], argv: [root + "/tests/e2e/freebsd-router.mjs"], }
     }
     "bpi-r3-compact" =>
       return {
-        builds: [],
+        moon: [],
         argv: ["--test", ..options, "tests/e2e/bpi-r3-compact.mjs"],
       }
     _ => return plan(cases(suite), options)
   }
-  { builds: [], argv: [path, ..options], }
+  { moon: [], argv: [path, ..options], }
 }
 
 ///|
@@ -183,7 +206,7 @@ test "program arguments stay after the script and serial groups keep their limit
 }
 
 ///|
-/// Single process boundary for the Node test runner and legacy programs.
+/// Only legacy programs and unmigrated suites enter this process boundary.
 async fn runtime(argv : Array[String]) -> Unit {
   @process.Cmd("node", argv, accepted_exit_code=c => c == 0).run() |> ignore
 }
@@ -216,16 +239,39 @@ async fn main {
     }
     return
   }
-  let { builds, argv, } = select(suite, options)
+  let { moon, argv, } = select(suite, options)
   if preview {
-    return println(Json::array(argv.map(s => Json::string(s))).stringify())
+    if moon.is_empty() {
+      return println(Json::array(argv.map(Json::string)).stringify())
+    }
+    return println(
+      (
+        {
+          "legacy": Json::array(argv.map(Json::string)),
+          "moon": Json::array(
+            moon.map(args => Json::array(args.map(Json::string))),
+          ),
+        } : Json).stringify(),
+    )
   }
   let plan = @sh.task(suite, () => {
-    for build in builds {
-      @process.Cmd("moon", build, accepted_exit_code=c => c == 0).run()
-      |> ignore
+    for args in moon {
+      // The compiler, native supervisor and test driver have different PIDs.
+      // Cancel their private Linux process group on an outer deadline.
+      @async.with_task_group(group => {
+        let child = @process.spawn(group, "setsid", ["moon", ..args])
+        let status = {
+          errdefer @async.protect_from_cancel(() => {
+            ignore(@process.run("kill", ["-TERM", "--", "-\{child.pid}"]))
+          })
+          child.wait()
+        }
+        guard status == 0 else { fail("MoonBit browser command failed") }
+      })
     }
-    runtime(argv)
+    if !argv.is_empty() {
+      runtime(argv)
+    }
   })
   async fn execute() -> Unit {
     plan.run() catch {

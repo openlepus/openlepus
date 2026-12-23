@@ -395,7 +395,7 @@ jobs:
           clang --version
           ld.lld --version
           google-chrome --version
-          moon -C tests/e2e/browser run host --deny-warn -- runtime-info
+          npm version --json | grep -E '"(node|openssl)"'
           dpkg-query -W libslirp0 || echo "libslirp package unknown"
           dpkg-query -W clang-18 lld-18 llvm-18 libc6 | tee "$RUNNER_TEMP/kernel-tools"
           echo "digest=$(sha256sum "$RUNNER_TEMP/kernel-tools" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
