@@ -83,7 +83,7 @@ checks the fresh state directory, verifies the unmounted filesystem and
 requires zeros in free state blocks. The builder initializes every ext4
 inode table in the staging file to avoid background initialization on
 the card. The audit checks the initialization flag in each block group.
-The [raw disk audit](../tests/e2e/bpi-r3-disk.mjs)
+The [raw disk audit](../tests/e2e/host/bpi_r3/disk_test.mbt)
 checks the protective MBR, both GPTs, pinned firmware, both boot environments,
 kernel, packaged ramdisk and DTB. Unused space between these regions and
 the state partition, including the reserved recovery area, must be zero.
@@ -206,7 +206,7 @@ uses the stripped `lepus-maintenance` digest. The separate disk at
 `bpi-r3/tf-local-native-shell-disk/sd.img` starts with the same fresh
 identity marker as the regular profile. Keep each initialized card private.
 
-The [maintenance test](../tests/e2e/bpi-r3-tf-maintenance.test.mjs)
+The [maintenance test](../tests/e2e/host/bpi_r3/tf_maintenance_test.mbt)
 checks the command inventory, first boot, console exit and re-entry,
 then HTTPS identity after reboot. Run `status` or `service status` to
 inspect the device and `exit` to leave the console. This profile omits
@@ -244,7 +244,7 @@ OPENLEPUS_BPI_R3_TARGET=hardware moon run tools/e2e.mbtx -- board
 
 The tests exercise automatic SD boot, the matching setup card, offline HTTPS access, DHCP leases, DNS forwarding, NAT, upstream loss and persisted settings across a restart. The CI job reuses the same cached emulator, kernel and firmware for both variants. Emulator results do not establish physical boot, electrical behavior, wireless support or eMMC installation.
 
-The [hardware test](../tests/e2e/bpi-r3.test.mjs) checks both GPT copies
+The [hardware test](../tests/e2e/host/bpi_r3/dashboard_test.mbt) checks both GPT copies
 on the 4 GiB image and on a disposable file extended to 8 GiB. It moves the
 backup GPT to the end of that file, verifies the eight partition extents
 and compares every byte from BL2 through the state partition with the
@@ -330,7 +330,7 @@ or `fit` for the experimental single read with three component hashes.
 moon run tools/e2e.mbtx -- bpi-r3-trace raw < "$UART_LOG"
 ```
 
-The [offline check](../tests/e2e/bpi-r3-trace.mjs) accepts up to 512 KiB
+The [offline check](../tests/e2e/host/bpi_r3/trace/main.mbt) accepts up to 512 KiB
 on stdin and reports only the stage. It rejects missing or reordered
 markers, repeated startup, recorded bootloader prompts, network boot
 and failed reads. Keep captures local. Record physical power cycling,

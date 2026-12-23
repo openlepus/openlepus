@@ -61,6 +61,15 @@ async fn main {
   let lab : Lab = { browser, origin: "https://127.0.0.1:" + port, readers: [], }
   @async.with_timeout(@string.parse_int(timeout), () => {
     match scenario {
+      "bpi-r3" => {
+        let page = lab.admin()
+        let network = lab.reload(page)
+        if option("BPI_R3_TARGET") == "hardware" {
+          assert_eq(json(network["settings"]["wan_mode"]), "Dhcp")
+        }
+        assert_eq(json(network["controller"]), "Current")
+        assert_eq(json(network["leases"]), [])
+      }
       "efi-probe" => upload_probe(browser)
       name if name.has_prefix("efi-") =>
         firmware(lab, name[4:].to_owned(), port)

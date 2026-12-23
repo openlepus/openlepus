@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { get } from "node:https";
 import { loopbackPort } from "./loopback.mjs";
-import { checkServerIdentity, connect } from "node:tls";
+import { connect } from "node:tls";
 import { once, EventEmitter } from "node:events";
 import { writeFileSync } from "node:fs";
 import { lstat, mkdtemp, open, rm, writeFile } from "node:fs/promises";
@@ -24,34 +23,6 @@ export async function guestCertificate(port, identity) {
     return cert;
   } finally {
     socket.destroy();
-  }
-}
-
-export async function checkTfWeb(port, identity) {
-  const [, id, pin] = identity;
-  const cert = await guestCertificate(port, identity);
-  const response = await new Promise((resolve, reject) => {
-    const req = get({host:"127.0.0.1", port, agent:false, ca:cert.toString(),
-      checkServerIdentity:(_, leaf) => checkServerIdentity("10.42.0.1", leaf),
-      signal:AbortSignal.timeout(15000)}, resolve);
-    req.on("error", reject);
-  });
-  assert(response.socket.getPeerX509Certificate().raw.equals(cert.raw), "HTTPS leaf changed");
-  assert.equal(response.statusCode, 200);
-  assert.equal(response.headers["www-authenticate"], undefined);
-  let body = "";
-  for await (const chunk of response) body += chunk;
-  assert.match(body, /OpenLepus/);
-  return {id, pin, pem:cert.toString(), publicKey:cert.publicKey.export({format:"der", type:"spki"})};
-}
-
-export async function coldTf(t, dir) {
-  const port = await loopbackPort();
-  const router = await bootR3(t, dir, {port});
-  try {
-    return await checkTfWeb(port, router.identity);
-  } finally {
-    await router.stop();
   }
 }
 
@@ -319,16 +290,4 @@ export async function bootR3(t, dir, {
     return {stop, expect, mark, identity, send, manager, expectExit, rejectOutput, pendingOutput, upstream};
   }
   return {stop, expect, mark, identity};
-}
-
-// PID 1 can announce a replacement before it has attached the terminal.
-export async function enterDemoShell(vm) {
-  const wake = setInterval(() => vm.send(""), 500);
-  try {
-    vm.send("");
-    const [output] = await vm.expect(/^[\s\S]*?lepus> /, 15000);
-    assert.doesNotMatch(output, /login: |Password: /);
-  } finally {
-    clearInterval(wake);
-  }
 }

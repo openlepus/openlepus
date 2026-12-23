@@ -5,10 +5,13 @@ import {
   "moonbitlang/core/async",
   "moonbitlang/core/async/aqueue",
   "moonbitlang/core/async/process",
+  "openlepus/host-tools/shared",
 }
 
 // Values
 pub fn artifact(String) -> String
+
+pub async fn check_catalog(@shared.Archive, String, String, Bool, template? : @shared.SystemFiles) -> Unit
 
 pub async fn check_https(String, String, String, Bool, firmware? : Bool, recovery? : Bool) -> String
 
@@ -22,7 +25,7 @@ pub async fn identity(String, Bytes, Array[Bytes]) -> String
 
 pub fn join_bytes(Array[Bytes]) -> Bytes
 
-pub async fn launch(@async.TaskGroup, String, Array[String]) -> Machine
+pub async fn launch(@async.TaskGroup, String, Array[String], stderr? : @process.ProcessOutput) -> Machine
 
 pub async fn load(String) -> Bytes
 
@@ -31,6 +34,8 @@ pub let root : String
 pub async fn run_browser(@async.TaskGroup, Array[String], Map[String, String], async (String, String) -> String) -> Unit
 
 pub fn u16(Bytes, Int32) -> Int32
+
+pub async fn upstream(@async.TaskGroup, String) -> Peer
 
 pub fn word(Int32) -> Bytes
 
@@ -52,6 +57,15 @@ pub struct Machine {
 }
 pub async fn Machine::finish(Self, timeout? : Int32) -> Int32
 pub async fn Machine::stop(Self) -> Unit
+
+pub struct Peer {
+  mut requests : Int32
+  mut replies : Int32
+  mut enabled : Bool
+  mut acks : Int32
+  mut echoes : Int32
+}
+pub fn Peer::set_enabled(Self, Bool) -> Unit
 
 // Type aliases
 

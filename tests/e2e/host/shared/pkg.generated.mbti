@@ -26,6 +26,8 @@ pub fn check_commands(Archive, Array[String], Bytes, Bytes, Bool) -> Unit raise
 
 pub fn check_system(Archive, SystemFiles, Array[String]) -> Unit raise
 
+pub fn check_template(Archive, SystemFiles, Array[String], SystemFiles) -> Unit raise
+
 pub fn client(Https, Int32, String, @json.Json, @json.Json, @json.Json) -> Unit
 
 pub fn client_event(Https, Int32, String, String) -> Unit

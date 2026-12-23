@@ -14,6 +14,7 @@ pub async fn launch(
   group : @async.TaskGroup,
   program : String,
   args : Array[String],
+  stderr~ : @process.ProcessOutput = Inherit,
 ) -> Machine {
   let child = @process.spawn(
     group,
@@ -22,6 +23,7 @@ pub async fn launch(
     cwd=root,
     stdin=FeedFromParent,
     stdout=Collect,
+    stderr~,
     no_wait=true,
     cancel_handler=@process.hard_cancel(),
   )

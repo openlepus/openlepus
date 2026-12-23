@@ -194,15 +194,24 @@ The [test driver](../tests/e2e/bpi-r3.mjs) boots a private copy of `bpi-r3/disk/
 
 The SD device tree maps switch ports 0–4 to WAN and LAN0–LAN3. The LAN test attaches all five ports, rejects unconnected QEMU backends and checks that LAN1–LAN3 accept separate connections. It verifies Linux services and routing only through WAN and LAN0. Forwarding through LAN1–LAN3 and between LAN ports under Linux remains unverified.
 
-The [offline test](../tests/e2e/bpi-r3.test.mjs) opens the HTTPS dashboard with WAN disconnected. The [LAN test](../tests/e2e/bpi-r3-lan.test.mjs) exercises a separate DHCP client, local lease names, DNS forwarding, NAT, loss of the upstream and cold restart. It compares the observed lease to the dashboard, confirms a DHCP pool change over the live feed and checks that the setting survives another restart. Repeat both image commands together for a fresh identity and empty state. Keep the device directory, virtual disk and setup card private.
+The [offline test](../tests/e2e/host/bpi_r3/dashboard_test.mbt) opens the HTTPS dashboard with WAN disconnected. The [LAN test](../tests/e2e/bpi-r3-lan.test.mjs) exercises a separate DHCP client, local lease names, DNS forwarding, NAT, loss of the upstream and cold restart. It compares the observed lease to the dashboard, confirms a DHCP pool change over the live feed and checks that the setting survives another restart. Repeat both image commands together for a fresh identity and empty state. Keep the device directory, virtual disk and setup card private.
 
 This test establishes automatic boot on the emulator. It does not establish boot on a physical board, the physical port order, wireless operation, Web Rescue or eMMC installation. Use the generated image only with the emulator.
 
 For a physical board, prepare the separate [hardware TF image and setup card](bpi-r3-hardware.md). Its independent provisioning can be exercised with the same emulator tests before writing removable media.
 
+### Run Native BPI-R3 tests
+
+Run the serial capture tests without a guest image. For boot tests, install the emulator above and build the kernel and disk for the selected profile under the same `OPENLEPUS_BUILD_DIR`. The second command uses the hardware native maintenance image. Select individual files to avoid running the long idle qualification or tests requiring other images.
+
+```sh
+moon -C tests/e2e/host test bpi_r3/serial_test.mbt
+moon -C tests/e2e/host test bpi_r3/native_shell_test.mbt --filter "*manager crash*"
+```
+
 ### Verify Rescue on the same virtual TF card
 
-The [same-card fallback case](../tests/e2e/bpi-r3-rescue.test.mjs), tracked in [#180](https://github.com/openlepus/openlepus/issues/180), verifies the combined Linux and read-only Rescue image in the BPI-R3 emulator. It does not qualify physical hardware recovery.
+The [same-card fallback case](../tests/e2e/host/bpi_r3/rescue_test.mbt), tracked in [#180](https://github.com/openlepus/openlepus/issues/180), verifies the combined Linux and read-only Rescue image in the BPI-R3 emulator. It does not qualify physical hardware recovery.
 
 After building the BPI-R3 Linux image and installing the emulator above, run:
 

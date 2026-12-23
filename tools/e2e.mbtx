@@ -92,6 +92,22 @@ fn plan(
   let argv = []
   let moon = []
   for file in files {
+    if dir == "e2e" && file == "bpi-r3" {
+      moon.push(
+        [
+          "-C",
+          "tests/e2e/host",
+          "test",
+          "bpi_r3/dashboard_test.mbt",
+          "bpi_r3/trace",
+          "--target",
+          "native",
+          "--deny-warn",
+          ..test_flags(options),
+        ],
+      )
+      continue
+    }
     if dir == "e2e" &&
       file
       is ("routing"
@@ -223,6 +239,40 @@ fn select(suite : String, options : ArrayView[String]) -> Plan raise {
     _ => ()
   }
   let path = match suite {
+    "bpi-r3-native-shell"
+    | "bpi-r3-identity"
+    | "bpi-r3-native-wan"
+    | "bpi-r3-native-idle"
+    | "bpi-r3-tf-maintenance"
+    | "bpi-r3-production-uart"
+    | "bpi-r3-compact"
+    | "bpi-r3-rescue" => {
+      let name = suite["bpi-r3-".length():]
+        .to_owned()
+        .replace_all(old="-", new="_")
+      let files = if name == "native_shell" {
+        [
+          "bpi_r3/native_shell_test.mbt", "bpi_r3/card_test.mbt", "bpi_r3/serial_test.mbt",
+        ]
+      } else {
+        ["bpi_r3/" + name + "_test.mbt"]
+      }
+      return {
+        moon: [
+          [
+            "-C",
+            "tests/e2e/host",
+            "test",
+            ..files,
+            "--target",
+            "native",
+            "--deny-warn",
+            ..test_flags(options),
+          ],
+        ],
+        argv: [],
+      }
+    }
     "host-tools"
     | "tools"
     | "image-tools"
@@ -275,17 +325,35 @@ fn select(suite : String, options : ArrayView[String]) -> Plan raise {
       }
     }
     "archive-sizes" => "tests/e2e/device-archive.mjs"
-    "bpi-r3-trace" | "bpi-r3-wired" => "tests/e2e/\{suite}.mjs"
+    "bpi-r3-trace" | "bpi-r3-wired" => {
+      guard options.length() == (if suite == "bpi-r3-trace" { 1 } else { 5 }) else {
+        fail(usage)
+      }
+      let args = [options[0]]
+      for path in options[1:] {
+        args.push(
+          if path.has_prefix("/") {
+            path
+          } else {
+            @env.current_dir().unwrap() + "/" + path
+          },
+        )
+      }
+      return {
+        moon: [
+          [
+            "-C", "tests/e2e/host", "run", "bpi_r3/trace", "--target", "native",
+            "--deny-warn", "--", ..args,
+          ],
+        ],
+        argv: [],
+      }
+    }
     "switch-web" => "../e2e/switch-web.mjs"
     "freebsd-router" => {
       guard options is [root] else { fail(usage) }
       return { moon: [], argv: [root + "/tests/e2e/freebsd-router.mjs"], }
     }
-    "bpi-r3-compact" =>
-      return {
-        moon: [],
-        argv: ["--test", ..options, "tests/e2e/bpi-r3-compact.mjs"],
-      }
     _ => return plan(cases(suite), options)
   }
   { moon: [], argv: [path, ..options], }
@@ -489,4 +557,20 @@ test "Firmware runs natively and only fallback needs a legacy process" {
     reference.moon[2],
     select("firmware", ["--filter", "*factory reset*"]).moon[0],
   )
+}
+
+///|
+test "BPI-R3 native suites do not build legacy adapters" {
+  for
+    suite in [
+      "native-shell", "native-wan", "native-idle", "tf-maintenance", "production-uart",
+      "compact", "rescue",
+    ] {
+    let plan = select("bpi-r3-" + suite, [])
+    assert_true(plan.argv.is_empty())
+    assert_eq(
+      plan.moon[0][3],
+      "bpi_r3/" + suite.replace_all(old="-", new="_") + "_test.mbt",
+    )
+  }
 }

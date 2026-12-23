@@ -130,3 +130,7 @@ and dependencies.
 ```sh
 git grep -h -oE 'node:[a-z_0-9/]+' -- 'tests/*.mjs' | sort | uniq -c
 ```
+
+## BPI-R3 serial capture
+
+The Native [board fixture](../tests/e2e/host/bpi_r3/board_test.mbt) boots disposable card copies with the shared Lab. It drains UART and emulator diagnostics independently. Each stream retains a bounded window of 128 Ki characters. Readiness checks distinguish boot ROM messages on stderr from guest output on stdout. Failure reports summarize progress and missing markers without dumping the console or card credentials. See [direct test commands](testing.md#run-native-bpi-r3-tests).
