@@ -6,6 +6,15 @@ fn main {
   watch(window)
   install_transfer(window)
   install_lease_watch(window)
+  window["activityScroll"] = @js.from_fn1(fn(reset : Bool) {
+    let list = window["document"]._call("getElementById", [
+      @js.any("activity-rows"),
+    ])
+    if reset {
+      list["scrollTop"] = @js.any(64)
+    }
+    list["scrollTop"]
+  })
   install_post(window)
   let doc = window["document"]
   let delay : @js.PromiseResolvers[Unit] = @js.Promise::withResolvers()

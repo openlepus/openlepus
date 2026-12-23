@@ -48,6 +48,7 @@ async fn wired_session(
   last~ : Byte = 151,
   check_lease~ : Bool = false,
   radio~ : Bool = false,
+  upstream~ : Bool = true,
   browser_timeout~ : Int32 = 170000,
   run : async (@lab.Console, @network.Link, String) -> String,
 ) -> Unit {
@@ -93,17 +94,19 @@ async fn wired_session(
         "trial windows wired=30 wireless=30"
       },
     )
-    let upstream = @lab.qemu(
-      @lab.artifact("lab.cpio"),
-      "OPENLEPUS_ROLE=upstream OPENLEPUS_STATION=verify",
-    )
-    @lab.link(
-      upstream,
-      "wan",
-      "01:02",
-      "server=off,addr.type=unix,addr.path=" + dir + "/wan",
-    )
-    guests["upstream"] = @lab.console(group, upstream)
+    if upstream {
+      let upstream = @lab.qemu(
+        @lab.artifact("lab.cpio"),
+        "OPENLEPUS_ROLE=upstream OPENLEPUS_STATION=verify",
+      )
+      @lab.link(
+        upstream,
+        "wan",
+        "01:02",
+        "server=off,addr.type=unix,addr.path=" + dir + "/wan",
+      )
+      guests["upstream"] = @lab.console(group, upstream)
+    }
   }
   @network.relay(
     group,

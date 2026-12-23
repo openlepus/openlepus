@@ -6,6 +6,8 @@ package "openlepus/browser/routing"
 // Errors
 
 // Types and methods
+type Activity
+
 type Feed
 
 type Lab

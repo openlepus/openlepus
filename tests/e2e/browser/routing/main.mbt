@@ -81,6 +81,7 @@ async fn main {
       "lan-reboot" => lan_reboot(lab)
       "dns-pool" => dns_pool(lab)
       "lease-events" => lease_events(lab)
+      "activity" => activity(lab)
       "reservation-lease" => reservation_lease(lab)
       "restart" => restart_services(lab)
       "wan" => wan(lab)

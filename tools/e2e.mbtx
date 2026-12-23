@@ -100,7 +100,8 @@ fn plan(
       | "dns-leases"
       | "lease-events"
       | "reservation-lease"
-      | "lease-recovery" => Some("lan")
+      | "lease-recovery"
+      | "activity" => Some("lan")
       "production-entry"
       | "maintenance-entry"
       | "model-imports"
@@ -646,7 +647,7 @@ test "LAN, service, entry and system checks use native moon test" {
       "production-entry", "maintenance-entry", "service-probe", "service-restart",
       "model-imports", "netlink-mutation", "entry", "dhcpclient", "dns-transport",
       "dhcp-delivery", "lan-reboot", "dns-leases", "lease-events", "reservation-lease",
-      "lease-recovery",
+      "lease-recovery", "activity",
     ] {
     let plan = select(suite, ["--filter", "*"])
     assert_true(plan.argv.is_empty())
@@ -674,12 +675,37 @@ test "LAN, service, entry and system checks use native moon test" {
             | "dns-leases"
             | "lease-events"
             | "reservation-lease"
-            | "lease-recovery") {
+            | "lease-recovery"
+            | "activity") {
             "lan/"
           } else {
             "services/"
           },
         ),
+      )
+    }
+  }
+}
+
+///|
+test "all lease group members use Native tests" {
+  for suite in ["leases", "lease-pair"] {
+    let plan = select(suite, [])
+    assert_true(plan.argv.is_empty())
+    assert_eq(plan.moon.length(), if suite == "leases" { 4 } else { 2 })
+    for cmd in plan.moon {
+      assert_true(
+        cmd
+        is [
+          "-C",
+          "tests/e2e/host",
+          "test",
+          path,
+          "--target",
+          "native",
+          "--deny-warn",
+        ] &&
+        path.has_prefix("lan/"),
       )
     }
   }

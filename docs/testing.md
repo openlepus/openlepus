@@ -121,7 +121,13 @@ scripts select profiles and order the builds. The existing
 
 [Routing](../tests/e2e/host/routing/) and [BPI-R3](../tests/e2e/host/bpi_r3/) share the [network test library](../tests/e2e/host/network/). Its packet tests use only loopback. The [service checks](../tests/e2e/host/services/) read the selected `OPENLEPUS_BUILD_DIR` or the default `_build` directory. Run the entry checks after building the four LLVM provider binaries. The model checks need both package graphs from `moon check --target llvm,wasm-gc` in the same build directory.
 
-Run the [LAN tests](../tests/e2e/host/lan/) with `OPENLEPUS_SERVICES=native moon -C tests/e2e/host test lan` after building the DHCP client fixture, router, service overlays and lab client.
+Run the [LAN tests](../tests/e2e/host/lan/) with `OPENLEPUS_SERVICES=native moon -C tests/e2e/host test lan` after building the DHCP client fixture, wired and admin routers, service overlays and lab client. Browser cases also need the Playwright setup. To run the packet and disk cases on a PATH without Node.js, use the following selection.
+
+```sh
+OPENLEPUS_SERVICES=native moon -C tests/e2e/host test \
+  lan/lease_recovery_test.mbt lan/dhcp_delivery_test.mbt \
+  lan/dhcpclient_test.mbt lan/dns_transport_test.mbt --deny-warn
+```
 
 ```sh
 moon -C tests/e2e/host test network --deny-warn
@@ -630,7 +636,7 @@ A successful run reports zero failures and unchanged image hashes. Guest serial 
 
 The [system workflow](../.github/workflows/guest.yml) also offers `full_trials`, `clean_kernel` and `compare_qemu`. Comparison uses a second emulator on PATH and the same images in both runs. A clean build bypasses the kernel cache.
 
-The [activity interface cases](../tests/e2e/activity-ui.test.mjs) exercise delayed replies, a second operator, unavailable writers and local filtering on narrow screens. The [ARM64 history test](../tests/e2e/activity.test.mjs) compares live steps with storage faults, rollback and an independent process replacement observation. It also opens Diagnostics after a repair with no browser connected. [Web Rescue](../tests/e2e/browser/routing/rescue.mbt) exercises its separate pre-boot event stream during upload and reconnect.
+The [activity interface cases](../tests/e2e/activity-ui.test.mjs) exercise delayed replies, a second operator, unavailable writers and local filtering on narrow screens. The [ARM64 history test](../tests/e2e/host/lan/activity_test.mbt) compares live steps with storage faults, rollback and an independent process replacement observation. It also opens Diagnostics after a repair with no browser connected. [Web Rescue](../tests/e2e/browser/routing/rescue.mbt) exercises its separate pre-boot event stream during upload and reconnect.
 
 ## Router startup
 

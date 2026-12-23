@@ -322,7 +322,7 @@ fault injections separate.
 | services, [lease recovery](../tests/e2e/host/lan/lease_recovery_test.mbt) | INIT-REBOOT to ARP 19.0 ms. Full 4,096-slot archive to ACK 699.7 ms | Distinct recovery scenarios and end events. DNS remained available during the full-archive case. |
 | native, [LAN suites](../.github/ci/lan.sh) | Passed DHCP name reconciliation, TCP DNS on both leased interfaces, WAN lease expiry and upstream recovery | Independent guest clients. No sustained DNS throughput or saturation limit inferred. |
 | native, [provider accounting](../tests/e2e/host/routing/workers_test.mbt) | DNS 672 KiB, DHCP 446 KiB, combined 1,118 KiB | Proportional set size at first verified lease and DNS readiness, guest uptime 11 s |
-| services, [two readers](../tests/e2e/activity.test.mjs) | Guest idle 49,108 KiB and sampled peak 51,328 KiB. No history frames during 5.5 s idle. Largest history frame 5,707 bytes. Trial visible after 1,283 ms. | Guest total minus available memory from the observed feed. Peak over delivered samples only. Idle history silence says nothing about CPU usage. |
+| services, [two readers](../tests/e2e/host/lan/activity_test.mbt) | Guest idle 49,108 KiB and sampled peak 51,328 KiB. No history frames during 5.5 s idle. Largest history frame 5,707 bytes. Trial visible after 1,283 ms. | Guest total minus available memory from the observed feed. Peak over delivered samples only. Idle history silence says nothing about CPU usage. |
 
 No matching physical TF boot, idle CPU, memory peak or packet timings were
 collected for fc39480. A spare TF card booted unattended once with the earlier

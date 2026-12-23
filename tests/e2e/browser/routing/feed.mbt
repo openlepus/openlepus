@@ -63,6 +63,7 @@ async fn Lab::open(
   self : Lab,
   english~ : Bool = false,
   mobile~ : Bool = false,
+  activity? : Activity,
 ) -> @pw.Page {
   let page = if english || mobile {
     self.browser.new_page(
@@ -81,6 +82,30 @@ async fn Lab::open(
     )
   } else {
     self.browser.new_page(locale="zh-CN")
+  }
+  if activity is Some(trace) {
+    ignore(
+      page.on_request(req => {
+        if req.http_method() == "POST" {
+          if req.url().has_suffix("/api/v1/events") {
+            if req.post_data() is Some(body) &&
+              (Some(@json.parse(body)) catch { _ => None })
+              is Some({ "watch": String(id), .. }) &&
+              !id.is_empty() {
+              trace.watches += 1
+            }
+          } else {
+            trace.posts.push(
+              req
+              .url()
+              .strip_prefix(self.origin)
+              .unwrap_or(req.url()[:])
+              .to_owned(),
+            )
+          }
+        }
+      }),
+    )
   }
   let reader : Reader = { current: None, private_field: false, }
   self.readers.push((page, reader))
@@ -111,7 +136,13 @@ async fn Lab::open(
             if feed.frames.length() >= 128 {
               ignore(feed.frames.remove(0))
             }
-            feed.frames.push(@js.json_parse(text))
+            let frame = @js.json_parse(text)
+            if activity is Some(trace) {
+              trace.record(frame, text) catch {
+                err => trace.error = Some(err)
+              }
+            }
+            feed.frames.push(frame)
           }
         }
         @js.undefined().cast()
@@ -152,8 +183,9 @@ async fn Lab::admin(
   radio~ : Bool = false,
   english~ : Bool = false,
   check~ : Bool = true,
+  activity? : Activity,
 ) -> @pw.Page {
-  let page = self.open(english~)
+  let page = self.open(english~, mobile=activity is Some(_), activity?)
   let feed = self.readers.last().unwrap().1.next()
   let names = ["Forwarding", "LanDhcpDns", "ManagementProxy"]
   if radio {
