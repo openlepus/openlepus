@@ -435,6 +435,9 @@ async fn negotiate(
   if offer != "" {
     args.append(["-alpn", offer])
   }
+  if offer == "unknown" {
+    args.push("-state")
+  }
   let handshake = @process.run(
     "openssl",
     args,
@@ -445,15 +448,19 @@ async fn negotiate(
   )
   if offer == "unknown" {
     let err = handshake.stderr_text().to_lower()
+    // Require a transmitted ClientHello and a handshake failure before any
+    // session is established. OpenSSL error strings vary across runners.
+    let sent = err.contains("write client hello")
+    let established = err.contains("negotiation finished successfully")
     assert_true(
+      sent &&
+      !established &&
       handshake.exit_code != 0 &&
-      (
-        err.contains("application protocol") ||
-        err.contains("reset") ||
-        err.contains("unexpected eof") ||
-        err.contains("handshake failure") ||
-        err.contains("errno=104")
-      ),
+      !err.contains("certificate verify failed"),
+      msg="unknown ALPN: exit=" +
+        handshake.exit_code.to_string() +
+        " " +
+        err[:err.length().min(512)].to_owned(),
     )
     return
   }
