@@ -8,10 +8,10 @@ import {buildPath} from "./artifacts.mjs";
 execFileSync("moon", [
   "-C", "tests/e2e/browser", "build", "--target", "js", "--deny-warn",
 ], {stdio:"inherit"});
-const {rescueSubscription} = await import("./browser/_build/js/debug/build/browser.js");
+const {rescueReconnect, rescueTransfer} = await import("./browser/_build/js/debug/build/browser.js");
 
 // Node owns the independent loopback server and the test runner deadline.
-async function run(t, server, fixture, lang, moduleStall) {
+async function listen(t, server) {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(async () => {
@@ -20,8 +20,7 @@ async function run(t, server, fixture, lang, moduleStall) {
     server.closeAllConnections();
     await closed;
   });
-  fixture.diagnostic = message => t.diagnostic(message);
-  await rescueSubscription(fixture, "http://127.0.0.1:" + server.address().port, lang, moduleStall, t.signal);
+  return "http://127.0.0.1:" + server.address().port;
 }
 
 for (const lang of ["en", "zh-CN"]) for (const stall of ["headers", "snapshot"]) {
@@ -56,7 +55,14 @@ for (const lang of ["en", "zh-CN"]) for (const stall of ["headers", "snapshot"])
           <script type=module src=/diagnostics.js></script></body></html>`);
       }
     });
-    await run(t, server, {streams, get posts() { return posts; }}, lang, false);
+    const url = await listen(t, server);
+    await rescueReconnect(url, t.signal, lang,
+      () => posts,
+      () => streams.length,
+      () => streams[0].res.destroy(),
+      () => streams[1].closed,
+      message => t.diagnostic(message),
+    );
   });
 }
 
@@ -92,10 +98,11 @@ for (const lang of ["en", "zh-CN"]) {
           <script type=module src=/diagnostics.js></script></body></html>`);
       }
     });
-    await run(t, server, {
-      get loads() { return loads; },
-      get posts() { return posts; },
-      get events() { return events; },
-    }, lang, true);
+    const url = await listen(t, server);
+    await rescueTransfer(url, t.signal,
+      () => posts,
+      () => loads,
+      state => events.write("data: blank " + state + "\n\n"),
+    );
   });
 }

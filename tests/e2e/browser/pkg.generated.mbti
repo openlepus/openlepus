@@ -6,13 +6,13 @@ import {
 }
 
 // Values
-pub fn rescue_subscription(RescueFixture, String, String, Bool, @js_async.AbortSignal) -> @js_async.Promise[Unit]
+pub fn rescue_reconnect(String, @js_async.AbortSignal, String, () -> Int32, () -> Int32, () -> Unit, () -> Bool, (String) -> Unit) -> @js_async.Promise[Unit]
+
+pub fn rescue_transfer(String, @js_async.AbortSignal, () -> Int32, () -> Int32, (String) -> Unit) -> @js_async.Promise[Unit]
 
 // Errors
 
 // Types and methods
-#external
-pub type RescueFixture
 
 // Type aliases
 

@@ -1,44 +1,22 @@
 ///|
-#external
-pub type RescueFixture
+/// Only the loopback server owns sockets and HTTP responses.
+priv struct StreamFixture {
+  posts : () -> Int32
+  requests : () -> Int32
+  disconnect : () -> Unit
+  retired : () -> Bool
+  diagnostic : (String) -> Unit
+}
 
 ///|
-extern "js" fn RescueFixture::posts(self : RescueFixture) -> Int32 = "(f) => f.posts"
-
-///|
-extern "js" fn RescueFixture::loads(self : RescueFixture) -> Int32 = "(f) => f.loads"
-
-///|
-extern "js" fn RescueFixture::requests(self : RescueFixture) -> Int32 = "(f) => f.streams.length"
-
-///|
-extern "js" fn RescueFixture::disconnect(self : RescueFixture) -> Unit = "(f) => f.streams[0].res.destroy()"
-
-///|
-extern "js" fn RescueFixture::retired(self : RescueFixture) -> Bool = "(f) => f.streams[1].closed"
-
-///|
-extern "js" fn RescueFixture::send(
-  self : RescueFixture,
-  state : String,
-) -> Unit =
-  #| (f, state) => f.events.write("data: blank " + state + "\n\n")
-
-///|
-extern "js" fn RescueFixture::diagnostic(
-  self : RescueFixture,
-  message : String,
-) -> Unit = "(f, s) => f.diagnostic(s)"
-
-///|
-async fn RescueFixture::expect_requests(
-  self : RescueFixture,
+async fn StreamFixture::expect_requests(
+  self : StreamFixture,
   count : Int32,
 ) -> Unit {
-  for i = 0; i < 100 && self.requests() < count; i = i + 1 {
+  for i = 0; i < 100 && (self.requests)() < count; i = i + 1 {
     @async.sleep(10)
   }
-  assert_eq(self.requests(), count, msg="expected a fresh event request")
+  assert_eq((self.requests)(), count, msg="expected a fresh event request")
 }
 
 ///|
@@ -106,10 +84,11 @@ async fn freeze(page : @playwright.Page) -> Unit {
 ///|
 async fn reconnect(
   page : @playwright.Page,
-  fixture : RescueFixture,
+  fixture : StreamFixture,
   url : String,
   lang : String,
 ) -> Unit {
+  let { posts, disconnect, retired, diagnostic: report, .. } = fixture
   let message = match lang {
     "en" => "Reconnecting to the device…"
     "zh-CN" => "正在重新连接设备…"
@@ -124,7 +103,7 @@ async fn reconnect(
   let trace = []
   let network = session.on_event(event => record(trace, event))
   defer network.dispose()
-  defer fixture.diagnostic(diagnostic(trace, fixture.posts(), errors))
+  defer report(diagnostic(trace, posts(), errors))
   freeze(page)
   ignore(page.goto(url))
   let check = page.locator("#check")
@@ -132,7 +111,7 @@ async fn reconnect(
   let stale = page.locator("#activity[data-state=stale]")
   idle.wait_for(state=Attached)
   assert_true(check.is_enabled())
-  fixture.disconnect()
+  disconnect()
   stale.wait_for(state=Attached)
   assert_eq(stale.text_content(), Some(message))
   assert_true(check.is_disabled())
@@ -145,10 +124,7 @@ async fn reconnect(
   )
   page.clock().run_for(1000L)
   fixture.expect_requests(3)
-  assert_true(
-    fixture.retired(),
-    msg="retire the stalled connection before retrying",
-  )
+  assert_true(retired(), msg="retire the stalled connection before retrying")
   idle.wait_for(state=Attached)
   assert_true(check.is_enabled())
   // After a snapshot the three-heartbeat deadline is exactly 15 seconds.
@@ -170,7 +146,8 @@ async fn reconnect(
 /// A live event stream can outlast a stalled Wasm body.
 async fn transfer(
   page : @playwright.Page,
-  fixture : RescueFixture,
+  loads : () -> Int32,
+  send : (String) -> Unit,
   url : String,
 ) -> Unit {
   freeze(page)
@@ -192,10 +169,10 @@ async fn transfer(
     }
   })
   page.clock().resume_clock()
-  assert_eq(fixture.loads(), 1)
+  assert_eq(loads(), 1)
   let install = page.locator("#install")
   assert_true(install.is_disabled())
-  fixture.send("checking")
+  send("checking")
   let ready = page.wait_for_function_full(
     String("!!document.querySelector('#install').onclick"),
     polling=Float(50.0),
@@ -207,38 +184,7 @@ async fn transfer(
     Some("checking"),
   )
   assert_true(install.is_disabled())
-  fixture.send("idle")
+  send("idle")
   page.locator("#install:enabled").wait_for(timeout=3000)
-  assert_eq(fixture.loads(), 2)
-}
-
-///|
-/// Keep Node test selection and cancellation at the runner boundary.
-#export_name("rescueSubscription")
-pub fn rescue_subscription(
-  fixture : RescueFixture,
-  url : String,
-  lang : String,
-  module_stall : Bool,
-  signal : @js_async.AbortSignal,
-) -> @js_async.Promise[Unit] {
-  @js_async.Promise::from_async(
-    () => {
-      let browser = @playwright.Engine::Chromium
-        .driver()
-        .launch(channel="chrome")
-      defer @async.protect_from_cancel(() => browser.close())
-      if module_stall {
-        transfer(browser.new_page(), fixture, url)
-      } else {
-        reconnect(browser.new_page(service_workers=Block), fixture, url, lang)
-      }
-      assert_eq(
-        fixture.posts(),
-        0,
-        msg="recovery never submits a disk check or write",
-      )
-    },
-    abort_signal=signal,
-  )
+  assert_eq(loads(), 2)
 }
