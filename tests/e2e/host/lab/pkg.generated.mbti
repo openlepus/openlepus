@@ -46,7 +46,7 @@ pub async fn run_browser(@async.TaskGroup, Array[String], Map[String, String], a
 
 pub async fn spki(String, String) -> String
 
-pub async fn state_disk(Array[String], String, ro? : Bool, reuse? : Bool) -> Unit
+pub async fn state_disk(Array[String], String, ro? : Bool, reuse? : Bool, seeded? : Bool) -> Unit
 
 pub fn u16(Bytes, Int32) -> Int32
 

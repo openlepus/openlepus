@@ -150,6 +150,7 @@ pub async fn Link::request(
   seconds? : Int32,
   original? : (Int32, Int64),
   silent~ : Bool = false,
+  omit_id~ : Bool = false,
 ) -> Bytes {
   let mac = client(n)
   let id = @lab.join_bytes([
@@ -182,8 +183,12 @@ pub async fn Link::request(
     mac,
     Bytes::make(202, 0),
     b"\x63\x82\x53\x63\x35\x01",
-    Bytes::from_array([kind.to_byte(), 61, id.length().to_byte()]),
-    id,
+    Bytes::from_array([kind.to_byte()]),
+    if omit_id {
+      b""
+    } else {
+      @lab.join_bytes([Bytes::from_array([61, id.length().to_byte()]), id])
+    },
     if name == "" {
       b""
     } else {
@@ -202,7 +207,7 @@ pub async fn Link::request(
     } else {
       b""
     },
-    if kind == 7 {
+    if kind is (4 | 7) {
       b""
     } else {
       b"\x37\x06\x01\x03\x06\x3a\x3b\x3d"
@@ -237,7 +242,7 @@ pub async fn Link::request(
     l.quiet()
     return ip
   }
-  if kind == 7 {
+  if kind is (4 | 7) {
     return ip
   }
   let r = l.receive(n, if unicast { ip } else { dest }, 67)
@@ -259,7 +264,7 @@ pub async fn Link::request(
       b"\x05"
     },
   )
-  assert_eq(opts.get(61), if l.reference { None } else { Some(id) })
+  assert_eq(opts.get(61), if l.reference || omit_id { None } else { Some(id) })
   if nak || kind == 8 {
     assert_eq(r[16:20].to_owned(), Bytes::make(4, 0))
     assert_eq(opts[54], router_ip)
@@ -316,10 +321,11 @@ pub async fn Link::bind(
   n : Int32,
   name : String,
   requested? : Bytes,
+  omit_id~ : Bool = false,
   seconds? : Int32,
 ) -> Bytes {
-  let ip = l.request(n, name, 1, requested, seconds?)
-  ignore(l.request(n, name, 3, Some(ip), selected=true, seconds?))
+  let ip = l.request(n, name, 1, requested, seconds?, omit_id~)
+  ignore(l.request(n, name, 3, Some(ip), selected=true, seconds?, omit_id~))
   l.resolve(n, ip)
   ip
 }

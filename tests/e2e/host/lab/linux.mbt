@@ -82,17 +82,20 @@ pub fn link(
 }
 
 ///|
-/// Seed only read-only media. A non-default pool proves that the guest
+/// For a read-only disk without a custom seed, a non-default pool proves the guest
 /// read the mounted settings rather than falling back to its defaults.
 pub async fn state_disk(
   args : Array[String],
   dir : String,
   ro~ : Bool = false,
   reuse~ : Bool = false,
+  seeded~ : Bool = false,
 ) -> Unit {
   let disk = dir + "/state.img"
   let mk = ["-q", "-F"]
-  if ro {
+  if seeded {
+    mk.append(["-d", dir + "/seed"])
+  } else if ro {
     let seed = dir + "/seed"
     @fs.mkdir(seed)
     @fs.write_text(

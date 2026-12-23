@@ -166,7 +166,7 @@ adapter work. [Generation exhaustion](../libs/model/service/dhcp/internal/state/
 rejects activation.
 A 64-bit revision must not repeat while an old ticket can still be presented.
 Keep [packet tests](../libs/model/service/dhcp/wire_test.mbt), [delivery tests](../libs/model/service/dhcp/delivery_test.mbt)
-and [guest recovery](../tests/e2e/lease-recovery.test.mjs) for these boundaries.
+and [guest recovery](../tests/e2e/host/lan/lease_recovery_test.mbt) for these boundaries.
 
 ## Publication and recovery
 

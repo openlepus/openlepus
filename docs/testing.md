@@ -567,7 +567,7 @@ OPENLEPUS_SERVICES=native OPENLEPUS_TEST_MODE=quick moon run tools/e2e.mbtx -- l
 
 Omit `OPENLEPUS_TEST_MODE` for normal deadlines. The direct wired router always uses 30 seconds. The setting affects only the lab router and the direct wired test command line. It does not change the independent clients or installed firmware.
 
-The [cold boot comparison](../tests/e2e/lease-recovery.test.mjs) keeps the state disk, changes the vCPU count and requests the previous address. Measure the interval through ARP. When dnsmasq has no binding, the test waits 600 ms for silence before starting a fresh discovery. Report that wait separately. A second fixture fills 4,096 slots with one returning client and 4,095 long records. Verify local DNS during recovery and check the lifetime delivered to the returning client.
+The [cold boot comparison](../tests/e2e/host/lan/lease_recovery_test.mbt) keeps the state disk, changes the vCPU count and requests the previous address. Measure the interval through ARP. When dnsmasq has no binding, the test waits 600 ms for silence before starting a fresh discovery. Report that wait separately. A second fixture fills 4,096 slots with one returning client and 4,095 long records. Verify local DNS during recovery and check the lifetime delivered to the returning client.
 
 The [wired trial](../tests/e2e/host/lan/reservation_lease_test.mbt) hands the LAN from an ARM64 management client to independent DHCP peers during a pending removal. A client leases the address before rollback. Its original deadline limits renewal. After release, only the reserved MAC can obtain it. The [dashboard test](../tests/e2e/reservation-ui.test.mjs) uses two locales on the same router to confirm, roll back and remove a reservation.
 

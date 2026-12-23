@@ -40,13 +40,13 @@ pub struct Link {
   last : Byte
   timeout : Int32
 }
-pub async fn Link::bind(Self, Int32, String, requested? : Bytes, seconds? : Int32) -> Bytes
+pub async fn Link::bind(Self, Int32, String, requested? : Bytes, omit_id? : Bool, seconds? : Int32) -> Bytes
 pub async fn Link::lookup(Self, Int32, Bytes, String, Bytes?, previous? : Bytes, timeout? : Int32, aaaa? : Bool) -> Unit
 pub fn Link::new(@socket.Tcp, Bytes, seq? : Int32, ethernet_id? : Bool, reference? : Bool, last? : Byte, timeout? : Int32) -> Self
 pub fn Link::next_id(Self) -> Int32
 pub async fn Link::quiet(Self) -> Unit
 pub async fn Link::receive(Self, Int32, Bytes, Int32, src? : Bytes) -> Bytes
-pub async fn Link::request(Self, Int32, String, Int32, Bytes?, selected? : Bool, unicast? : Bool, nak? : Bool, seconds? : Int32, original? : (Int32, Int64), silent? : Bool) -> Bytes
+pub async fn Link::request(Self, Int32, String, Int32, Bytes?, selected? : Bool, unicast? : Bool, nak? : Bool, seconds? : Int32, original? : (Int32, Int64), silent? : Bool, omit_id? : Bool) -> Bytes
 pub async fn Link::resolve(Self, Int32, Bytes) -> Unit
 
 // Type aliases
