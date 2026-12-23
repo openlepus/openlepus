@@ -13,6 +13,9 @@ let usage =
   #|Usage: moon run tools/e2e.mbtx -- [--preview] [--timeout-ms N] SUITE [TEST_OPTIONS...]
   #|       moon run tools/e2e.mbtx -- [--preview] PROGRAM [ARGS...]
   #|Use an E2E file stem or a named CI group. Build and select the target profile first.
+  #|Use host-tools for the Native group or a single suite such as image-tools.
+  #|Select MoonBit cases with --filter GLOB, for example image-tools --filter "sign *".
+  #|Legacy suites accept Node test flags.
 
 ///|
 fn cases(suite : String) -> (String, Array[String], Array[String]) raise {
@@ -83,6 +86,8 @@ fn test_flags(options : ArrayView[String]) -> Array[String] raise {
   match options {
     [] => []
     ["--filter" | "-f", glob] => ["--filter", glob]
+    [arg] if arg.has_prefix("--filter=") =>
+      ["--filter", arg["--filter=".length():].to_owned()]
     [arg] if arg.has_prefix("--test-name-pattern=") => {
       let part = arg["--test-name-pattern=".length():]
       ["--filter", "*\{part}*"]
@@ -225,6 +230,7 @@ test "host groups and individual files use the native test harness" {
     ["-C", "tests/e2e/host", "test", "--target", "native", "--deny-warn"],
   ])
   let one = select("image-tools", ["--filter", "sign *"])
+  assert_eq(select("image-tools", ["--filter=sign *"]).moon, one.moon)
   assert_true(one.argv.is_empty())
   assert_eq(one.moon, [
     [
