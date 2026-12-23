@@ -1,0 +1,47 @@
+/dts-v1/;
+
+/ {
+    description = "BPI-R3 lab";
+    #address-cells = <1>;
+
+    images {
+        kernel {
+            description = "kernel";
+            data = /incbin/("kernel.gz");
+            type = "kernel";
+            arch = "arm64";
+            compression = "gzip";
+            load = <0x44000000>;
+            os = "linux";
+            entry = <0x44000000>;
+            hash-1 { algo = "sha256"; };
+        };
+        ramdisk {
+            description = "ramdisk";
+            data = /incbin/("ramdisk");
+            type = "ramdisk";
+            arch = "arm64";
+            compression = "none";
+            load = <0x50000000>;
+            os = "linux";
+            hash-1 { algo = "sha256"; };
+        };
+        dtb {
+            description = "dtb";
+            data = /incbin/("sd.dtb");
+            type = "flat_dt";
+            arch = "arm64";
+            compression = "none";
+            load = <0x4c000000>;
+            hash-1 { algo = "sha256"; };
+        };
+    };
+    configurations {
+        default = "router";
+        router {
+            kernel = "kernel";
+            ramdisk = "ramdisk";
+            fdt = "dtb";
+        };
+    };
+};

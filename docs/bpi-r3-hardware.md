@@ -148,6 +148,38 @@ Independent fingerprint delivery without UART, physical qualification
 and reuse from Web Rescue remain open.
 Physical UEFI support is outside this profile.
 
+### Compact SD
+
+Use the same local-address kernel and userspace prerequisites above.
+Build the [pinned firmware](https://github.com/openlepus/openlepus-firmware/tree/f1c39444f6e0e026765fed5db2fd65436752f282)
+with `make compact` and `make verify-compact` in that checkout. Install
+`bsdtar` (Ubuntu package `libarchive-tools`). From the OpenLepus root,
+point `stages` at the trusted build containing the host `mkimage` tool.
+The image builder independently checks both [stage digests](../platform/boards/bpi-r3/compact.sha256).
+
+```sh
+stages=../openlepus-firmware/build/compact
+export PATH="$PWD/$stages:$PATH"
+moon run tools/image.mbtx -- device --tf-local
+moon run tools/firmware.mbtx -- rescue --efi-only
+moon run tools/image.mbtx -- bpi-r3 --tf-local --rescue --compact "$stages"
+moon run tools/image.mbtx -- device --tf-local --native-shell
+moon run tools/image.mbtx -- bpi-r3 --tf-local --native-shell --compact "$stages"
+node --test tests/e2e/bpi-r3-compact.mjs
+```
+
+Under the build directory, `bpi-r3/compact-rescue-disk/sd.img` has a
+separate read-only EFI Rescue and no maintenance shell.
+`bpi-r3/compact-native-shell-disk/sd.img` enables local maintenance and
+omits EFI Rescue. Both use a [FIT](../platform/boards/bpi-r3/compact.its)
+at 64 MiB and a fresh 32 MiB state partition at 80 MiB. FIT hashes check
+integrity without authenticating the publisher.
+
+These commands create regular files for exactly 491,520 sectors of
+512 bytes (240 MiB). The backup GPT uses the last sector. Do not truncate
+the image or assume that every nominal 256 MB card matches. The disk tests
+check the unbooted files. The 4 GiB guest tests exercise the raw layout.
+
 ### Optional native maintenance with local addresses
 
 Use a separate card in a physically restricted lab. Anyone with UART
@@ -354,7 +386,7 @@ state that caused the failure. Never use `mmc write`, `saveenv` or installation
 menu entries for this read-only comparison.
 
 For command-level errors, the
-[U-Boot diagnostic build](https://github.com/openlepus/openlepus-uboot/pull/1)
+[U-Boot diagnostic build](https://github.com/openlepus/openlepus-firmware/pull/1)
 enables MMC error logging and explicit mode selection on a separate build.
 Verify the selected mode with `mmc info`. The numeric argument to
 `mmc rescan` does not establish a mode change when the firmware omits
