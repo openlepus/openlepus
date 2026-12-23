@@ -1,0 +1,10 @@
+import {
+  "openlepus/host-tools/lab",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+} for "test"
+
+supported_targets = "native"

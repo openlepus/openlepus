@@ -244,7 +244,7 @@ Use strings and arrays for interpolated arguments and keep secrets out of stage 
 
 The [workspace](../moon.work) includes the shared model and Web libraries. The [device baseline](baseline.md) records the separate firmware builds, supported profiles, historical consumers and comparison results. LLVM and Wasm-GC share the model. A target-specific build skips modules that do not support that target. The firmware builds its own workspaces as described in [Firmware](firmware.md).
 
-The [model import check](../tests/e2e/model-imports.test.mjs) reads both package graphs from the pinned SDK immediately after checking the workspace. It inspects production imports, including Core, and excludes test dependencies. Decisions can use other model packages and the listed Core data types and codecs. Keep the UI downstream. Only [Netlink](../libs/model/netlink/moon.pkg) uses the external wire, route and tracker packages. Check their imports too. Review new dependencies for side effects before extending these lists.
+The [model import check](../tests/e2e/host/services/model_imports_test.mbt) reads both package graphs from the pinned SDK immediately after checking the workspace. It inspects production imports, including Core, and excludes test dependencies. Decisions can use other model packages and the listed Core data types and codecs. Keep the UI downstream. Only [Netlink](../libs/model/netlink/moon.pkg) uses the external wire, route and tracker packages. Check their imports too. Review new dependencies for side effects before extending these lists.
 
 ```sh
 moon fmt --check

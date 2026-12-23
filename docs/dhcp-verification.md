@@ -71,7 +71,7 @@ the binding's client. The engine supplies receipt comparisons and reservation lo
 The [trace test](../libs/model/service/dhcp/ownership_wbtest.mbt) checks actual
 rows before and after each event, including two-client completion orders,
 duplicate callbacks, both clock policies, pool migration and restore.
-The checker never chooses an address or sends a reply. The [import test](../tests/e2e/model-imports.test.mjs)
+The checker never chooses an address or sends a reply. The [import test](../tests/e2e/host/services/model_imports_test.mbt)
 keeps the checker and its proof library out of production. No extra table,
 per-lease field or runtime scan is needed.
 

@@ -92,6 +92,26 @@ fn plan(
   let argv = []
   let moon = []
   for file in files {
+    if dir == "e2e" &&
+      file
+      is ("production-entry"
+      | "maintenance-entry"
+      | "model-imports"
+      | "netlink-mutation") {
+      moon.push(
+        [
+          "-C",
+          "tests/e2e/host",
+          "test",
+          "services/" + file.replace_all(old="-", new="_") + "_test.mbt",
+          "--target",
+          "native",
+          "--deny-warn",
+          ..test_flags(options),
+        ],
+      )
+      continue
+    }
     if dir == "e2e" && file == "bpi-r3-lan" {
       moon.push(
         [
