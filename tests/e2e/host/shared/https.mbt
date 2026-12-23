@@ -345,3 +345,8 @@ pub fn report_json(
 ) -> String {
   https_report(t, @json.parse(outcome) catch { _ => Json::null() }, node, ssl)
 }
+
+///|
+pub fn native_report(t : Https, passed : Bool) -> String {
+  "HTTPS curl passed=\{passed} proxy=\{proxy(t)} ms " + t.events.join(" ")
+}

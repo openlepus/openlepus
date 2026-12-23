@@ -1,4 +1,9 @@
 import {
+  "moonbitstack/moonhttp/header",
+  "moonbitstack/moonhttp/http2",
+  "moonbitstack/moonhttp/hpack",
+  "moonbitlang/core/json",
+  "openlepus/host-tools/shared",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/encoding/hex",
   "moonbitlang/core/hash/crc32",

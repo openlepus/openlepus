@@ -15,9 +15,10 @@ pub fn profile() -> String raise {
 pub async fn wired_image(
   dir : String,
   image~ : String = "wired/boot.cpio",
+  services? : String,
 ) -> String {
   let base = artifact(image)
-  let workers = match profile() {
+  let workers = match (if services is Some(s) { s } else { profile() }) {
     "dhcp" => ["dhcp"]
     "dns" => ["dns"]
     "native" => ["dhcp", "dns"]

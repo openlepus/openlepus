@@ -54,6 +54,8 @@ pub fn mark(Steps, Int32, String, Array[@json.Json]) -> Unit
 
 pub fn mark_json(Steps, Int32, String, String) -> Unit
 
+pub fn native_report(Https, Bool) -> String
+
 pub fn new_forwarding() -> Forwarding
 
 pub fn new_https(Bool) -> Https

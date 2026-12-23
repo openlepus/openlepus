@@ -54,7 +54,7 @@ pub async fn upstream(@async.TaskGroup, String) -> Peer
 
 pub fn upstream_connection(@async.TaskGroup, @socket.Tcp, unicast? : Bool, rebind? : Bool) -> Peer
 
-pub async fn wired_image(String, image? : String) -> String
+pub async fn wired_image(String, image? : String, services? : String) -> String
 
 pub fn word(Int32) -> Bytes
 
