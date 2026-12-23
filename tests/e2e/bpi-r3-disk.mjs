@@ -44,7 +44,7 @@ export function checkFreshState(dir, disk) {
   assert(inspect("cat /identity").equals(Buffer.from("OpenLepus TF fresh v1\n")), "expected fresh marker");
 }
 
-export async function checkGPT(path, size) {
+export async function checkGPT(path, size, {compact = false} = {}) {
   const report = execFileSync("sgdisk", ["--verify", path], {encoding:"utf8", env});
   assert.match(report, /No problems found/);
   const file = await open(path, "r");
@@ -78,7 +78,8 @@ export async function checkGPT(path, size) {
     assert(entries.equals(await read(last - 32, 32)), "GPT tables disagree");
     const extents = [
       [34, 8191], [8192, 9215], [9216, 13311], [13312, 21503],
-      [24576, 90111], [90112, 131071], [131072, 1048575], [1048576, 1114111],
+      [24576, 90111], [90112, 131071],
+      ...(compact ? [[131072, 163839], [163840, 229375]] : [[131072, 1048575], [1048576, 1114111]]),
     ];
     for (const [i, [start, end]] of extents.entries()) {
       assert.equal(entries.readBigUInt64LE(i * 128 + 32), BigInt(start));

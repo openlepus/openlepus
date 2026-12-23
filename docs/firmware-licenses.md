@@ -28,7 +28,7 @@ The current tree no longer contains the custom U-Boot build, media command, embe
 
 ## Standalone U-Boot Rescue for BPI-R3 QEMU
 
-The opt-in QEMU build links the shared read-only Rescue server, its freestanding MoonBit runtime, HTTP parser and lwIP into an independent ARM64 ELF and flattens it to `rescue.bin`. It emits the dependency notices in `rescue-uboot.licenses`. The local [callback ABI](../platform/uboot/standalone_abi.h) uses BSD-2-Clause. [OpenLepus U-Boot](https://github.com/openlepus/openlepus-uboot) maintains the firmware adapter and FIP recipe separately. The application invokes that firmware through the versioned callback table at runtime. Its build uses no U-Boot objects or GNU EFI headers.
+The opt-in QEMU build links the shared read-only Rescue server, its freestanding MoonBit runtime, HTTP parser and lwIP into an independent ARM64 ELF and flattens it to `rescue.bin`. It emits the dependency notices in `rescue-uboot.licenses`. The local [callback ABI](../platform/uboot/standalone_abi.h) uses BSD-2-Clause. [OpenLepus U-Boot](https://github.com/openlepus/openlepus-firmware) maintains the firmware adapter and FIP recipe separately. The application invokes that firmware through the versioned callback table at runtime. Its build uses no U-Boot objects or GNU EFI headers.
 
 ## Separately supplied system components
 
@@ -51,6 +51,16 @@ application sources, 205,204 bytes of BL2 at byte 17,408 and 1,177,284
 bytes of FIP at byte 6,815,744 matched the pinned OpenWrt SD image.
 Linux was 6.18.67. Record the kernel configuration, device tree, firmware
 sources and changes separately for any other layout or boot-stage build.
+
+For [Compact SD](bpi-r3-hardware.md#compact-sd), match both
+[stage digests](../platform/boards/bpi-r3/compact.sha256) and retain the
+[firmware notices and object inventory](https://github.com/openlepus/openlepus-firmware/blob/f1c39444f6e0e026765fed5db2fd65436752f282/boards/bpi-r3/NOTICE.md).
+Follow OpenWrt's BSD-3-Clause package declaration for the pinned MediaTek
+TF-A tree, including the four identified precompiled inputs. No separate
+object-specific statement was located. Revisit this determination if
+upstream clarifies their terms. Account for U-Boot under GPL-2.0 and
+retain its corresponding source, configuration, patches and build recipes
+separately. The standalone emulator FIP has a different ABI.
 
 The [archive check](../tests/e2e/system-libraries.mjs) matched nine regular
 files to eight [pinned Alpine 3.23 ARM64 packages](../platform/linux/lab.sha256).
