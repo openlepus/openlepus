@@ -1,0 +1,8 @@
+import {
+  "openlepus/host-tools/lab",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/socket",
+  "moonbitlang/core/encoding/utf8",
+}
+
+supported_targets = "native"

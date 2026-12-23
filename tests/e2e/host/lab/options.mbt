@@ -1,5 +1,6 @@
 ///|
 pub fn dhcp_options(raw : Bytes) -> Map[Int32, Bytes] raise {
+  guard raw.length() >= 240 else { fail("short DHCP header") }
   let fields : Map[Int32, Bytes] = Map([])
   fn parse(data : BytesView) -> Unit raise {
     let mut i = 0

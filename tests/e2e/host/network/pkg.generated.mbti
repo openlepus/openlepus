@@ -1,0 +1,44 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/host-tools/network"
+
+import {
+  "moonbitlang/core/async/socket",
+}
+
+// Values
+pub let all : Bytes
+
+pub fn answer(Bytes, Bytes?, auth? : Bool) -> Bytes
+
+pub fn client(Int32) -> Bytes
+
+pub async fn frame(@socket.Tcp, Bytes) -> Unit
+
+pub async fn packet(@socket.Tcp) -> Bytes
+
+pub fn question(Int32, String) -> Bytes
+
+pub let router_ip : Bytes
+
+pub async fn udp(@socket.Tcp, Bytes, Bytes, Bytes, Bytes, Int32, Int32, Bytes) -> Unit
+
+// Errors
+
+// Types and methods
+pub struct Link {
+  socket : @socket.Tcp
+  mut gateway : Bytes
+  mut seq : Int32
+}
+pub async fn Link::bind(Self, Int32, String, requested? : Bytes) -> Bytes
+pub async fn Link::lookup(Self, Int32, Bytes, String, Bytes?, previous? : Bytes) -> Unit
+pub fn Link::new(@socket.Tcp, Bytes, seq? : Int32) -> Self
+pub fn Link::next_id(Self) -> Int32
+pub async fn Link::quiet(Self) -> Unit
+pub async fn Link::receive(Self, Int32, Bytes, Int32, src? : Bytes) -> Bytes
+pub async fn Link::request(Self, Int32, String, Int32, Bytes?, selected? : Bool, unicast? : Bool) -> Bytes
+pub async fn Link::resolve(Self, Int32, Bytes) -> Unit
+
+// Type aliases
+
+// Traits
