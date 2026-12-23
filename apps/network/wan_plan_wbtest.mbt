@@ -36,6 +36,7 @@ test "the installed plan outlives a session and expires on the client's exact de
   }
   let plan = WanPlan::from_grant(settings, grant, 1000UL, None).unwrap()
   let client : WanClient = {
+    carrier: WanCarrier::new(),
     ports: wired_ports(Some("eth1"), Some("eth0")),
     session: None,
     plan,

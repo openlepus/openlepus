@@ -53,7 +53,39 @@ fn Discovery::backoff(self : Discovery, now : UInt64) -> Unit {
 }
 
 ///|
+/// Linux counts both edges, including a complete unplug/replug between polls.
+/// Keep this per interface, independent of a DHCP session or lease renewal.
+priv struct WanCarrier {
+  mut next_read : UInt64
+  mut changes : String?
+  mut down : Bool
+}
+
+///|
+fn WanCarrier::new() -> WanCarrier {
+  { next_read: 0UL, changes: None, down: false, }
+}
+
+///|
+async fn WanCarrier::changed(
+  self : WanCarrier,
+  root : String,
+  now : UInt64,
+) -> Bool {
+  guard now >= self.next_read else { return false }
+  self.next_read = now + 1000UL
+  let changes = @fs.read_text(root + "/carrier_changes")
+  guard self.changes != Some(changes) else { return false }
+  let down = @fs.read_text(root + "/carrier").trim() == "0"
+  let changed = down || self.changes is Some(_)
+  self.changes = Some(changes)
+  self.down = down
+  changed
+}
+
+///|
 priv struct WanClient {
+  carrier : WanCarrier
   ports : Wired
   mut session : WanSession?
   mut plan : WanPlan
@@ -124,6 +156,7 @@ async fn WanClient::activate(
 ) -> Unit {
   self.stop()
   self.ports.activate(settings, mode)
+  self.carrier.next_read = 0UL
   self.plan = WanPlan::initial(settings.initial_uplink())
   self.dirty = false
   self.discovery = Discovery::ready()
@@ -206,6 +239,22 @@ async fn WanClient::step(self : WanClient, settings : @model.Settings) -> Unit {
     self.withdraw()
     return
   }
+  let changed = self.carrier.changed(
+    "/sys/class/net/" + self.ports.wan,
+    wan_now(),
+  ) catch {
+    err if @async.is_being_cancelled() => raise err
+    // Preserve the last observation across transient sysfs failures.
+    _ => false
+  }
+  if changed {
+    self.stop()
+    self.discovery = Discovery::ready()
+    if self.plan.link.state == Bound {
+      self.install(self.plan.lost())
+    }
+  }
+  guard !self.carrier.down else { return }
   if self.session is None && wan_now() >= self.discovery.retry_at {
     self.start()
   }

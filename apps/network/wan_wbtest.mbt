@@ -117,3 +117,27 @@ test "one ACK replaces both DNS choices even with identical public link and dead
     assert_eq(filtered.alternate, None)
   }
 }
+
+///|
+async test "carrier sampling remembers a rapid cable replacement and waits while down" {
+  let root = @fs.tmpdir(prefix="openlepus-carrier")
+  defer @fs.remove(root, recursive=true)
+  let carrier = WanCarrier::new()
+  @fs.write_text(root + "/carrier_changes", "0\n")
+  @fs.write_text(root + "/carrier", "0\n")
+  assert_true(carrier.changed(root, 0UL))
+  assert_true(carrier.down)
+  @fs.write_text(root + "/carrier_changes", "1\n")
+  @fs.write_text(root + "/carrier", "1\n")
+  assert_false(carrier.changed(root, 999UL))
+  assert_true(carrier.changed(root, 1000UL))
+  assert_false(carrier.down)
+  @fs.write_text(root + "/carrier_changes", "3\n")
+  assert_true(carrier.changed(root, 2000UL))
+  assert_false(carrier.down)
+  assert_false(carrier.changed(root, 3000UL))
+  @fs.write_text(root + "/carrier_changes", "4\n")
+  @fs.write_text(root + "/carrier", "0\n")
+  assert_true(carrier.changed(root, 4000UL))
+  assert_true(carrier.down)
+}
