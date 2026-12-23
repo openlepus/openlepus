@@ -9,6 +9,7 @@ pub struct Link {
   socket : @socket.Tcp
   mut gateway : Bytes
   mut seq : Int32
+  ethernet_id : Bool
 }
 
 ///|
@@ -145,7 +146,7 @@ pub async fn Link::request(
 ) -> Bytes {
   let mac = client(n)
   let id = @lab.join_bytes([
-    if n is (10 | 1) {
+    if !l.ethernet_id && n is (10 | 1) {
       @lab.join_bytes([
         b"\xff\x00\x00\x00",
         Bytes::from_array([n.to_byte()]),
@@ -347,8 +348,9 @@ pub fn Link::new(
   socket : @socket.Tcp,
   gateway : Bytes,
   seq~ : Int32 = 0,
+  ethernet_id~ : Bool = false,
 ) -> Link {
-  { socket, gateway, seq, }
+  { socket, gateway, seq, ethernet_id, }
 }
 
 ///|

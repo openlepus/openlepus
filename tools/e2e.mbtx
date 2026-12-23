@@ -97,7 +97,9 @@ fn plan(
       is ("production-entry"
       | "maintenance-entry"
       | "model-imports"
-      | "netlink-mutation") {
+      | "netlink-mutation"
+      | "service-probe"
+      | "service-restart") {
       moon.push(
         [
           "-C",
@@ -623,6 +625,36 @@ test "board and rescue UART aliases only dispatch moon test" {
     assert_eq(plan.moon.length(), if suite == "board" { 2 } else { 1 })
     for args in plan.moon {
       assert_eq(args[2], "test")
+    }
+  }
+}
+
+///|
+test "service, entry and system checks use native moon test" {
+  for
+    suite in [
+      "production-entry", "maintenance-entry", "service-probe", "service-restart",
+      "model-imports", "netlink-mutation", "entry",
+    ] {
+    let plan = select(suite, ["--filter", "*"])
+    assert_true(plan.argv.is_empty())
+    assert_eq(plan.moon.length(), if suite == "entry" { 2 } else { 1 })
+    for cmd in plan.moon {
+      assert_true(
+        cmd
+        is [
+          "-C",
+          "tests/e2e/host",
+          "test",
+          file,
+          "--target",
+          "native",
+          "--deny-warn",
+          "--filter",
+          "*",
+        ] &&
+        file.has_prefix("services/"),
+      )
     }
   }
 }

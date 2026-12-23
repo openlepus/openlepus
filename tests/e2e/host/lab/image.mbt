@@ -78,6 +78,7 @@ pub async fn check_https(
   first : Bool,
   firmware~ : Bool = false,
   recovery~ : Bool = false,
+  card~ : Bool = false,
 ) -> String {
   let origin = "https://127.0.0.1:" + port
   let checks = if first {
@@ -89,6 +90,14 @@ pub async fn check_https(
       ("POST", "/api/v1/wireless", if recovery { 409 } else { 403 }),
       ("POST", "/api/v1/config", if recovery { 409 } else { 403 }),
     ]
+  }
+  if card && !first {
+    checks.append([
+      ("GET", "/api/v1/listeners", 200),
+      ("GET", "/api/v1/processes", 200),
+      ("POST", "/api/v1/diagnostics/probe", 403),
+      ("GET", "/api/v1/filesystems", 200),
+    ])
   }
   for (meth, path, code) in checks {
     let result = @process.run(

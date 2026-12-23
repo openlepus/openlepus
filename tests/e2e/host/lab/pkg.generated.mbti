@@ -13,7 +13,7 @@ pub fn artifact(String) -> String
 
 pub async fn check_catalog(@shared.Archive, String, String, Bool, template? : @shared.SystemFiles) -> Unit
 
-pub async fn check_https(String, String, String, Bool, firmware? : Bool, recovery? : Bool) -> String
+pub async fn check_https(String, String, String, Bool, firmware? : Bool, recovery? : Bool, card? : Bool) -> String
 
 pub fn checksum(Bytes) -> Bytes
 

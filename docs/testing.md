@@ -117,6 +117,24 @@ the corresponding [host](../.github/workflows/ci.yml) or
 scripts select profiles and order the builds. The existing
 [guest and probe plans](../tools/run.mbtx) coordinate their own fixtures.
 
+## Native network and service checks
+
+[Routing](../tests/e2e/host/routing/) and [BPI-R3](../tests/e2e/host/bpi_r3/) share the [network test library](../tests/e2e/host/network/). Its packet tests use only loopback. The [service checks](../tests/e2e/host/services/) read the selected `OPENLEPUS_BUILD_DIR` or the default `_build` directory. Run the entry checks after building the four LLVM provider binaries. The model checks need both package graphs from `moon check --target llvm,wasm-gc` in the same build directory.
+
+```sh
+moon -C tests/e2e/host test network --deny-warn
+moon -C tests/e2e/host test services/production_entry_test.mbt services/maintenance_entry_test.mbt
+moon -C tests/e2e/host test services/model_imports_test.mbt
+```
+
+The netlink fixture needs the ARM64 kernel, its initramfs builder and the netlink fixture binary. The service probe defaults to Linux with the lab archive. For firmware profiles, use the probe builds below and set `OPENLEPUS_PROBE_TARGET` and `OPENLEPUS_RESCUE_FIRMWARE`. The restart test also needs the device image and certificate, maintenance executable, Clang with LLD and the Chrome test dependencies. It runs the independent census on a private copy of the guest image.
+
+```sh
+moon -C tests/e2e/host test services/netlink_mutation_test.mbt
+moon -C tests/e2e/host test services/service_probe_test.mbt
+moon -C tests/e2e/host test services/service_restart_test.mbt
+```
+
 ## Refactoring tests
 
 Review tests when an owner or boundary changes. Start from the failure a user would notice. Identify the inputs, the independent observation and the layer that can detect the defect.
@@ -465,7 +483,7 @@ moon run tools/run.mbtx -- probe direct
 moon run tools/run.mbtx -- probe recovery
 ```
 
-The [ARM64 test](../tests/e2e/service-probe.test.mjs) connects exactly two QEMU NICs over a private Unix stream. The [Linux client](../apps/network/probe_client.mbt) at `10.0.2.20/24` contacts `10.0.2.15:19244` without DHCP, DNS or a QEMU user network. The Linux case starts a [lab worker](../apps/network/probe.mbt), repeats the exchange after both processes restart and has no HTTP server. Only the verification guests without a system slot accept these two roles.
+The [ARM64 test](../tests/e2e/host/services/service_probe_test.mbt) connects exactly two QEMU NICs over an isolated loopback stream. The [Linux client](../apps/network/probe_client.mbt) at `10.0.2.20/24` contacts `10.0.2.15:19244` without DHCP, DNS or a QEMU user network. The Linux case starts a [lab worker](../apps/network/probe.mbt), repeats the exchange after both processes restart and has no HTTP server. Only the verification guests without a system slot accept these two roles.
 
 Each firmware run loads the standalone EFI application through external UEFI firmware, without Linux or a bootable system disk on the server. Set `OPENLEPUS_RESCUE_FIRMWARE` to the host's ARM64 EDK II file. Check SNP initialization, inspect the ARM64 PE and require an empty import directory. The [raw UDP adapter](../tests/rescue/probe.c) copies the accepted source and four bytes before returning the receive buffer. The SNP pump polls timers independently of traffic and needs no Linux socket, filesystem, worker or Async runtime. Keep the fixed [Web Rescue address](firmware.md#diagnose-a-router-and-regain-access) available throughout.
 

@@ -78,6 +78,7 @@ async fn main {
         firmware(lab, name[4:].to_owned(), port)
       "interrupted" => interrupted(lab)
       "services" => services(lab)
+      "restart" => restart_services(lab)
       "wan" => wan(lab)
       "absent" | "unknown" => inventory(lab, scenario == "absent")
       "read-only" | "offline" => wired(lab, scenario == "read-only")

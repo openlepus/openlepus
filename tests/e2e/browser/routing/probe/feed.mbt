@@ -68,6 +68,7 @@ fn watch(window : @js.Any) -> Unit {
 /// Send from the dashboard origin so that the manager's Origin checks,
 /// localization and response headers are exercised by the real browser.
 fn install_post(window : @js.Any) -> Unit {
+  window["serviceReview"]=@js.from_fn1(fn(name : String){@js.from_async(async fn(){let response : @js.Promise[@js.Any]=window._call("fetch",[@js.any("/api/v1/service/"+name),@js.from_entries([("cache",@js.any("no-store"))])]).cast();let r=response.wait();let body : @js.Promise[@js.Any]=r._call("json",[]).cast();body.wait()})})
   window["routingPost"] = @js.from_fn1(fn(args : @js.Any) {
     @js.from_async(async fn() {
       let headers = @js.from_entries([
