@@ -148,6 +148,8 @@ pub async fn Link::request(
   unicast~ : Bool = false,
   nak~ : Bool = false,
   seconds? : Int32,
+  original? : (Int32, Int64),
+  silent~ : Bool = false,
 ) -> Bytes {
   let mac = client(n)
   let id = @lab.join_bytes([
@@ -213,7 +215,7 @@ pub async fn Link::request(
     b"\xff",
   ])
   let dest = if unicast { router_ip } else { b"\xff\xff\xff\xff" }
-  let start = @async.now()
+  let start = if original is Some((_, time)) { time } else { @async.now() }
   udp(
     l.socket,
     mac,
@@ -231,6 +233,10 @@ pub async fn Link::request(
       Bytes::make(if msg.length() < 300 { 300 - msg.length() } else { 0 }, 0),
     ]),
   )
+  if silent {
+    l.quiet()
+    return ip
+  }
   if kind == 7 {
     return ip
   }
@@ -272,7 +278,11 @@ pub async fn Link::request(
     return Bytes::make(4, 0)
   }
   let lease = timer(opts[51])
-  let expected = seconds.unwrap_or(3600)
+  let expected = if original is Some((grant, _)) {
+    grant
+  } else {
+    seconds.unwrap_or(3600)
+  }
   if l.reference {
     assert_eq(lease, if expected < 120 { 120 } else { expected })
   } else if kind == 1 {

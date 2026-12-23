@@ -7,6 +7,7 @@ pub fn switch_lan(
   relay : @socket.Tcp,
   peer : @socket.Tcp,
   clients : Array[Bytes],
+  relay_active~ : () -> Bool = () => true,
 ) -> Unit {
   let lock = @async.Mutex()
   for stream in [peer, relay] {
@@ -24,7 +25,8 @@ pub fn switch_lan(
       let data = packet(router)
       guard data.length() >= 14 else { fail("truncated Ethernet frame") }
       let multicast = (data[0] & 1) != 0
-      if multicast || data[:6] == b"\x52\x54\x00\x00\x02\x02"[:] {
+      if relay_active() &&
+        (multicast || data[:6] == b"\x52\x54\x00\x00\x02\x02"[:]) {
         frame(relay, data)
       }
       if multicast || clients.any(mac => data[:6] == mac[:]) {

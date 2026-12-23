@@ -38,7 +38,9 @@ pub async fn relay(
   let peer = listener.accept()
   defer peer.close()
   @async.with_task_group(sw => {
-    switch_lan(sw, up, down, peer, clients)
+    switch_lan(sw, up, down, peer, clients, relay_active=() => {
+      !relay.machine.stopped
+    })
     if check_lease {
       ignore(relay.lease())
     }

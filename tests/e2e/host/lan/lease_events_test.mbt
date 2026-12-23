@@ -18,7 +18,6 @@ async test "LAN lease events update live dashboards and survive a manager restar
       check_lease=true,
       (_, link, cmd) => {
         match cmd {
-          "profile" => @lab.profile()
           "request" => {
             group.spawn_bg(() => {
               sent = @async.now()

@@ -48,6 +48,7 @@ async fn wired_session(
   last~ : Byte = 151,
   check_lease~ : Bool = false,
   radio~ : Bool = false,
+  browser_timeout~ : Int32 = 170000,
   run : async (@lab.Console, @network.Link, String) -> String,
 ) -> Unit {
   let port = @lab.free_port()
@@ -132,8 +133,15 @@ async fn wired_session(
       @lab.run_browser(
         group,
         [
-          "run", "routing", "--target", "js", "--deny-warn", "--", scenario, port,
-          "170000",
+          "run",
+          "routing",
+          "--target",
+          "js",
+          "--deny-warn",
+          "--",
+          scenario,
+          port,
+          browser_timeout.to_string(),
         ],
         { "OPENLEPUS_PIN": pin },
         (path, cmd) => {
@@ -144,6 +152,11 @@ async fn wired_session(
             return vm.dispatch(op, rest)
           }
           match cmd {
+            "stop-relay" => {
+              relay.machine.stop()
+              ""
+            }
+            "profile" => @lab.profile()
             "https" => @lab.check_https(dir, port, ca, false)
             "pending" => router.until("^settings pending$")
             "committed" => router.until("^settings committed$")
