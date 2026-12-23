@@ -121,3 +121,12 @@ pub async fn state_disk(
     "virtio-blk-device,drive=state",
   ])
 }
+
+///|
+pub fn router_cpus() -> String raise {
+  let cpus = @env.get_env_var("OPENLEPUS_ROUTER_CPUS").unwrap_or("1")
+  guard cpus is ("1" | "2" | "3" | "4") else {
+    fail("OPENLEPUS_ROUTER_CPUS must be 1–4")
+  }
+  cpus
+}

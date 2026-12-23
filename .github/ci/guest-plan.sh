@@ -35,7 +35,7 @@ elif [[ "$GITHUB_EVENT_NAME" == pull_request || "$GITHUB_EVENT_NAME" == merge_gr
         selected+=(efi rescue install boot) ;;
       libs/web/*|libs/model/ui/*|apps/manager/rescue_pages/*|assets/*)
         selected+=(efi rescue install) ;;
-      tests/e2e/host/lan/rescue*_test.mbt|tests/e2e/browser/routing/rescue*.mbt|apps/network/rescue*.mbt)
+      tests/e2e/host/rescue/*|tests/e2e/browser/routing/rescue*.mbt|apps/network/rescue*.mbt)
         selected+=(rescue boot media install) ;;
       apps/manager/internal/dashboard/update.mbt|apps/manager/internal/operations/*|apps/dashboard/update.mbt|platform/efi/loader/*)
         selected+=(efi boot install) ;;

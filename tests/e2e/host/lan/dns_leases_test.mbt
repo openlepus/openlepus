@@ -174,7 +174,7 @@ async fn names(vm : @lab.Console, link : @network.Link) -> Unit {
 ///|
 async test "reconciles wired DHCP names in the local DNS zone" {
   if @lab.profile() is ("dns" | "native") {
-    isolated(timeout=120000, (group, dir) => {
+    @lab.isolated(timeout=120000, (group, dir) => {
       let args = router_args(dir, "mac80211_hwsim.radios=0")
       let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
       defer listener.close()
@@ -213,7 +213,7 @@ async test "reconciles wired DHCP names in the local DNS zone" {
 ///|
 async test "restricts local names to the active DHCP pool across rollback" {
   if @lab.profile() is ("dns" | "native") {
-    isolated(timeout=150000, (group, dir) => {
+    @lab.isolated(timeout=150000, (group, dir) => {
       let mut reader = None
       let address = b"\x0a\x2a\x00\x9b"
       wired_session(

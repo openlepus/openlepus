@@ -4,102 +4,10 @@ Set up the [pinned MoonBit nightly](development.md#moonbit-nightly) on x86-64 Li
 
 ## Run a CI test group locally
 
-Use [the E2E runner](../tools/e2e.mbtx) from the checkout root. Preview prints
-the planned arguments without starting a test. For example, run the host
-selection tests or inspect the first shard of the installed group.
-
-```sh
-moon run tools/e2e.mbtx -- guest-plan
-moon run tools/e2e.mbtx -- --preview installed --test-shard=1/2
-moon run tools/e2e.mbtx -- --timeout-ms 30000 guest-plan
-```
-
-Choose a registered suite or group. Preview lists the Moon commands without
-building. The optional deadline covers the whole group. For case selection
-use a quoted MoonBit glob, for example
-`moon run tools/e2e.mbtx -- rescue-subscription --filter "*snapshot zh-CN"`.
-The old `--test-name-pattern=TEXT` spelling supports substring selection for
-migrated cases. Use MoonBit globs for wildcard matching.
-
-Run all 47 [host tool tests](../tests/e2e/host/) with
-`moon run tools/e2e.mbtx -- host-tools`. To run a single case, use
-`moon run tools/e2e.mbtx -- image-tools --filter "sign *"`.
-The suite uses MoonBit Native on Linux. It needs GNU cpio, OpenSSL and the
-project toolchain. It runs without Node.js, npm, Chrome, Playwright or a
-guest image. Run `bash .github/ci/host-tools.sh` to check the full suite
-with a restricted PATH as in CI.
-
-The [Guest tests](../tests/e2e/host/guest/) also run directly with MoonBit.
-The first command checks CI selection and process cleanup using Bash and jq.
-The second boots both memory profiles and needs the guest kernel, initramfs,
-QEMU on PATH and the [browser dependencies](development.md#browser-checks).
-Use the same build directory as the image build.
-
-```sh
-moon -C tests/e2e/host test guest/plan_test.mbt
-moon -C tests/e2e/host test guest/dashboard_test.mbt
-```
-
-Run `moon -C tests/e2e/host test guest` for both or add `--filter 'ARM64*'`
-to select the dashboard case. The root workspace excludes this independent
-module. The unified runner maps `guest-plan` and `guest` to these tests.
-`guest-quick` runs the Guest dashboard and Routing packages concurrently.
-
-The [Routing package](../tests/e2e/host/routing/) registers 14 Native tests.
-After [building the guests](#build-the-guests), put the selected QEMU on
-PATH. Use the same build directory for packaging and tests.
-
-```sh
-moon -C tests/e2e/host test routing
-moon -C tests/e2e/host test routing --filter '*answers DHCP*'
-moon -C tests/e2e/host test routing/{archive,wired,lease,peer}_test.mbt
-```
-
-The last command selects five cases without a browser or Node.js. Nine
-cases also run [browser scenarios](../tests/e2e/browser/routing/) and need
-Chrome, Node.js and the locked Playwright runtime. Install curl, OpenSSL and
-mkfs.ext4 for the Native lab. The Native driver builds
-their dependencies. Use `routing`, `native-routing` or `storage` with the
-unified runner to repeat CI groups. The `native-routing` name refers to
-the service provider profile and includes browser checks.
-
-[Firmware](../tests/e2e/host/firmware/) registers 20 Native tests across
-several image profiles. Build the matching factory and test-2 images, set
-`OPENLEPUS_EFI` to the QEMU firmware and put QEMU on PATH as in the
-[installed job](../.github/ci/installed.sh). Set `OPENLEPUS_DIRECT_EFI` to
-the Direct EFI executable for that profile. Leave it unset for ordinary EFI.
-Use disposable images and install debugfs from e2fsprogs.
-
-```sh
-OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 moon -C tests/e2e/host test firmware/board_test.mbt firmware/image_test.mbt firmware/rescue_test.mbt firmware/transfer_test.mbt
-moon -C tests/e2e/host test firmware --filter '*third NIC*'
-moon -C tests/e2e/host test firmware/image_test.mbt
-```
-
-The last command checks images without running Chrome or Node.js. The
-`firmware` runner entry uses the same Native package. The `installed` group
-runs Firmware (shard 1/2) alongside the Native Fallback suite
-(shard 2/2). See the [profile selection rules](e2e-runtime.md#firmware)
-before interpreting the test count.
-
-The launcher also runs standalone programs such as `prepare-layouts`,
-`audit-image`, `bpi-r3-trace` and `bench-run`. It passes their arguments after
-the script name and preserves standard input. See the
-[runtime guide](e2e-runtime.md) for the current runtime boundary.
-
-To migrate another browser suite, add a package of named `async test` cases
-under [tests/e2e/browser](../tests/e2e/browser/). Follow the
-[Rescue example](../tests/e2e/browser/rescue-subscription/rescue_test.mbt)
-and its [test imports](../tests/e2e/browser/rescue-subscription/moon.pkg).
-Use [the shared Playwright helper](../tests/e2e/browser/runner.mbt) for
-per-case timeouts and cleanup. Register the build steps in the launcher and
-the permitted fixture operations in the [Native supervisor](../tools/browser.mbtx).
-
-The supervisor waits for a loopback URL and retains the Manager port across
-`stop()` and `restart()`. The [Dashboard suite](../tests/e2e/browser/dashboard/dashboard_test.mbt)
-also builds a [MoonBit probe](../tests/e2e/browser/dashboard/probe/main.mbt)
-for Chrome. Run `moon run tools/e2e.mbtx -- dashboard-feed` to include the
-independent subscription tests.
+Select a package or test file in the [host module](../tests/e2e/host/). Use
+`moon -C` from the checkout root as shown below. The [E2E runner](../tools/e2e.mbtx)
+selects CI groups, builds browser probes and applies an optional deadline
+to the whole group. Use `--preview` to inspect the commands.
 
 | Workload | Groups |
 | --- | --- |
@@ -108,18 +16,76 @@ independent subscription tests.
 | LAN and storage | `leases`, `reservations`, `native-routing`, `storage`, `providers` |
 | Firmware and board | `firmware`, `installed`, `lab-reference`, `dedicated-rescue`, `media-probe`, `board` |
 
-Keep the same build directory, firmware, QEMU path and profile variables as
-the corresponding [host](../.github/workflows/ci.yml) or
-[guest](../.github/workflows/guest.yml) step. The
-[LAN](../.github/ci/lan.sh) and [installed](../.github/ci/installed.sh)
-scripts select profiles and order the builds. The existing
-[guest and probe plans](../tools/run.mbtx) coordinate their own fixtures.
+```sh
+moon run tools/e2e.mbtx -- --preview installed --test-shard=1/2
+moon run tools/e2e.mbtx -- --timeout-ms 30000 guest-plan
+moon run tools/e2e.mbtx -- image-tools --filter "sign *"
+```
 
-## Native network and service checks
+Use the same build directory, firmware, QEMU path and profile variables as
+the corresponding [host](../.github/workflows/ci.yml) or
+[guest](../.github/workflows/guest.yml) job. The [fixture guide](e2e-runtime.md)
+describes package responsibilities and device isolation.
+
+### Host tools and guest selection
+
+Install GNU cpio and OpenSSL alongside the project toolchain.
+The guest selection tests also use Bash and jq.
+
+```sh
+moon run tools/e2e.mbtx -- host-tools
+moon -C tests/e2e/host test guest/plan_test.mbt
+moon -C tests/e2e/host test network --deny-warn
+```
+
+### Guest and routing
+
+[Build the guests](#build-the-guests), put QEMU on PATH and install curl,
+OpenSSL and mkfs.ext4. Follow the [browser setup](development.md#browser-checks)
+for dashboard and end-to-end routing scenarios.
+
+```sh
+moon -C tests/e2e/host test guest/dashboard_test.mbt
+moon -C tests/e2e/host test routing
+moon -C tests/e2e/host test routing --filter '*answers DHCP*'
+```
+
+Use `guest-quick` to run the dashboard and routing packages concurrently.
+The `native-routing` group selects checks for the OpenLepus service provider.
+Use `storage` to exercise settings disk failures.
+
+### Installed firmware
+
+Build the matching factory and test-2 images, set
+`OPENLEPUS_EFI` to the QEMU firmware and put QEMU on PATH as in the
+[installed job](../.github/ci/installed.sh). Set `OPENLEPUS_DIRECT_EFI` to
+the Direct EFI executable for that profile. Leave it unset for ordinary EFI.
+Use disposable images and install debugfs from e2fsprogs.
+
+```sh
+OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 moon run tools/e2e.mbtx -- firmware
+moon -C tests/e2e/host test firmware --filter '*third NIC*'
+moon -C tests/e2e/host test firmware/image_test.mbt
+```
+
+The [installed job](../.github/ci/installed.sh) runs firmware and fallback
+as separate shards. Check the [profile rules](e2e-runtime.md#firmware)
+when selecting cases for a specific image.
+
+### Browser suites
+
+Follow the [browser setup](development.md#browser-checks). Run
+`moon run tools/e2e.mbtx -- browser` for the interface, activity and
+reservation scenarios with a simulated feed. Use `OPENLEPUS_SERVICES=native moon run tools/e2e.mbtx -- reservations`
+for the wired guest. The `dashboard-feed` group exercises subscriptions and the
+Manager. To select one Rescue case, run
+`moon run tools/e2e.mbtx -- rescue-subscription --filter "*snapshot zh-CN"`.
+
+## Network and service checks
 
 [Routing](../tests/e2e/host/routing/) and [BPI-R3](../tests/e2e/host/bpi_r3/) share the [network test library](../tests/e2e/host/network/). Its packet tests use only loopback. The [service checks](../tests/e2e/host/services/) read the selected `OPENLEPUS_BUILD_DIR` or the default `_build` directory. Run the entry checks after building the four LLVM provider binaries. The model checks need both package graphs from `moon check --target llvm,wasm-gc` in the same build directory.
 
-Run the [LAN tests](../tests/e2e/host/lan/) with `OPENLEPUS_SERVICES=native moon -C tests/e2e/host test lan/lan_scope_test.mbt` after building the DHCP client fixture, wired and admin routers, service overlays and lab client. The loopback DNS tests use the LLVM build of `apps/network/dnsfixture` or the executable selected by `OPENLEPUS_DNS_FIXTURE`. Use a virt kernel with `CONFIG_BRIDGE=y` for the shared LAN case. Browser cases also need the Playwright setup. To run the packet and disk cases on a PATH without Node.js, use the following selection.
+Run the [LAN tests](../tests/e2e/host/lan/) with `OPENLEPUS_SERVICES=native moon -C tests/e2e/host test lan/lan_scope_test.mbt` after building the DHCP client fixture, wired and admin routers, service overlays and lab client. The loopback DNS tests use the LLVM build of `apps/network/dnsfixture` or the executable selected by `OPENLEPUS_DNS_FIXTURE`. Use a virt kernel with `CONFIG_BRIDGE=y` for the shared LAN case. Browser cases also need the Playwright setup. For lease recovery and packet delivery, run the following selection.
 
 ```sh
 OPENLEPUS_SERVICES=native moon -C tests/e2e/host test \
@@ -128,7 +94,6 @@ OPENLEPUS_SERVICES=native moon -C tests/e2e/host test \
 ```
 
 ```sh
-moon -C tests/e2e/host test network --deny-warn
 moon -C tests/e2e/host test services/production_entry_test.mbt services/maintenance_entry_test.mbt
 moon -C tests/e2e/host test services/model_imports_test.mbt
 ```
@@ -224,7 +189,7 @@ This test establishes automatic boot on the emulator. It does not establish boot
 
 For a physical board, prepare the separate [hardware TF image and setup card](bpi-r3-hardware.md). Its independent provisioning can be exercised with the same emulator tests before writing removable media.
 
-### Run Native BPI-R3 tests
+### Run BPI-R3 tests
 
 Run the serial capture tests without a guest image. For boot tests, install the emulator above and build the kernel and disk for the selected profile under the same `OPENLEPUS_BUILD_DIR`. The second command uses the hardware native maintenance image. Select individual files to avoid running the long idle qualification or tests requiring other images.
 
@@ -373,7 +338,7 @@ The launcher assigns `OPENLEPUS_WAN=eth1` and `OPENLEPUS_LAN=eth0` on this virtu
 Run the following check to compare the unpacked file lists and report uncompressed archive sizes for your build.
 
 ```sh
-moon run tools/e2e.mbtx -- routing --test-name-pattern='wired device'
+moon run tools/e2e.mbtx -- routing --filter '*wired device*'
 ```
 
 The same selection boots one guest without a settings disk and another with a read-only ext4 disk. With no disk, PID 1 must reap the failed network owner and retry before any settings become active. With a read-only disk, the dashboard stays reachable. Both locales report the failed save and the router restores the prior address pool at the original deadline.
@@ -511,10 +476,10 @@ Allow at most 4 KiB additional space in each EFI file, one 4 KiB PE image page, 
 
 The standalone `moon run tools/run.mbtx -- probe rescue` run also builds two opt-in variants with `OPENLEPUS_RESCUE_DHCP=1`. The normal diagnostic image still uses only its fixed address. Keep the UDP probe off for DHCP. Use one dedicated virt NIC with MAC `52:54:00:00:03:01` on an isolated Unix stream. Never connect this experiment to an existing LAN or a QEMU user network.
 
-The [firmware test](../tests/e2e/host/lan/rescue_dhcp_test.mbt) boots the actual EFI application. The server at `10.0.2.15/24` can give out `10.0.2.32` through `10.0.2.35` for up to 60 seconds. The DHCP-only profile advertises neither a default route nor a DNS server. Check the following paths separately.
+The [firmware test](../tests/e2e/host/rescue/rescue_dhcp_test.mbt) boots the actual EFI application. The server at `10.0.2.15/24` can give out `10.0.2.32` through `10.0.2.35` for up to 60 seconds. The DHCP-only profile advertises neither a default route nor a DNS server. Check the following paths separately.
 
 - Replay the [Linux DHCP cases](../tests/e2e/host/network/allocation.mbt) on the recovery link. Exercise three simultaneous renewals and check the two-second exchange budget. Cold boot with no disk and again with damaged read-only media. Verify that neither test starts Linux on the server.
-- An [ARM64 client](../apps/network/rescue_client.mbt) runs udhcpc, checks the options and opens HTTP from its leased address. A [loopback bridge](../tests/e2e/host/lan/rescue_peer_test.mbt) carries requests for known diagnostic routes over the client console. Chrome checks both languages, a fresh event and the next heartbeat on the same stream. Keep page and first-event times under three seconds and heartbeat intervals under ten seconds.
+- An [ARM64 client](../apps/network/rescue_client.mbt) runs udhcpc, checks the options and opens HTTP from its leased address. A [loopback bridge](../tests/e2e/host/rescue/rescue_peer_test.mbt) carries requests for known diagnostic routes over the client console. Chrome checks both languages, a fresh event and the next heartbeat on the same stream. Keep page and first-event times under three seconds and heartbeat intervals under ten seconds.
 - Scan a separate 145 MiB read-only image. QEMU limits reads on this fixture to 32 MiB/s so the scan spans a DHCP retransmission even on a fast host. Begin renewal after Chrome observes the busy state. After the ACK, verify by QMP that disk reads have started and the scan is still incomplete. Verify the result and the next heartbeat.
 - With DHCP disabled or all four addresses still occupied after disconnect, require a failed lease attempt before explicitly setting `10.0.2.20/24`. Repeat the browser checks. Do not switch to a static address in a lease test.
 
@@ -530,9 +495,9 @@ The firmware offers its address in DHCP option 6 only if the client requests it 
 
 After [building the guests](#build-the-guests), run `moon run tools/run.mbtx -- probe rescue`. It includes the following checks.
 
-- [UDP and TCP](../tests/e2e/host/lan/rescue_dns_test.mbt) use a private loopback stream. Check the reply source, mixed case, EDNS, the 1,232-byte limit, split and consecutive TCP frames, a third connection and recovery of both occupied slots. Check direct HTTP and UDP while both slots are occupied.
-- [Chrome](../tests/e2e/host/lan/rescue_name_test.mbt) opens both languages through a loopback proxy restricted to the recovery origin. The [ARM64 client](../apps/network/rescue_http.mbt) resolves the name using only its leased resolver before connecting. It checks the result and sends the name in the HTTP Host header. The host never supplies an address. Verify renewal, a fresh lookup and continued event delivery during a disk scan.
-- [Linux takeover](../tests/e2e/host/lan/rescue_lease_recovery_test.mbt) checks the Linux readiness name and recovery name before and after a firmware boot with the state disk attached read-only. Verify that each name belongs to its expected system and that Linux restores its own settings and leases.
+- [UDP and TCP](../tests/e2e/host/rescue/rescue_dns_test.mbt) use a private loopback stream. Check the reply source, mixed case, EDNS, the 1,232-byte limit, split and consecutive TCP frames, a third connection and recovery of both occupied slots. Check direct HTTP and UDP while both slots are occupied.
+- [Chrome](../tests/e2e/host/rescue/rescue_name_test.mbt) opens both languages through a loopback proxy restricted to the recovery origin. The [ARM64 client](../apps/network/rescue_http.mbt) resolves the name using only its leased resolver before connecting. It checks the result and sends the name in the HTTP Host header. The host never supplies an address. Verify renewal, a fresh lookup and continued event delivery during a disk scan.
+- [Linux takeover](../tests/e2e/host/rescue/rescue_lease_recovery_test.mbt) checks the Linux readiness name and recovery name before and after a firmware boot with the state disk attached read-only. Verify that each name belongs to its expected system and that Linux restores its own settings and leases.
 
 The [transport adapter](../platform/efi/rescue/dns.c) reserves one UDP control block, one TCP listener and two TCP client slots. A partial frame has two seconds from its first byte. Idle and unacknowledged responses expire after three seconds. A peer can have one outstanding reply. Each pump pass submits at most one TCP answer and handles at most one incoming frame. Replies fit in 512 bytes. The larger synthetic TXT record set in the [codec test](../libs/model/service/dns/firmware_test.mbt) exercises truncation separately.
 
@@ -549,15 +514,15 @@ for profile in combined split dhcp dns native; do
   OPENLEPUS_SERVICES=$profile moon run tools/e2e.mbtx -- dhcp
   OPENLEPUS_SERVICES=$profile moon run tools/e2e.mbtx -- lease-pair
 done
-for profile in dhcp native; do
-  OPENLEPUS_SERVICES=$profile moon run tools/e2e.mbtx -- reservation-ui --test-name-pattern='wired guest reservations'
-done
+OPENLEPUS_SERVICES=native moon run tools/e2e.mbtx -- reservations
 for profile in split dns native; do
   OPENLEPUS_SERVICES=$profile moon run tools/e2e.mbtx -- dns-transport
 done
 for profile in split dhcp dns native; do
-  OPENLEPUS_SERVICES=$profile OPENLEPUS_TEST_MODE=quick \
-    moon run tools/e2e.mbtx -- routing --test-name-pattern='WAN DHCP|interrupted network|service readiness|wired device'
+  for pattern in 'WAN DHCP' 'interrupted network' 'service readiness' 'wired device'; do
+    OPENLEPUS_SERVICES=$profile OPENLEPUS_TEST_MODE=quick \
+      moon -C tests/e2e/host test routing --filter "*$pattern*"
+  done
 done
 ```
 
@@ -575,7 +540,7 @@ The [cold boot comparison](../tests/e2e/host/lan/lease_recovery_test.mbt) keeps 
 
 The [wired trial](../tests/e2e/host/lan/reservation_lease_test.mbt) hands the LAN from an ARM64 management client to independent DHCP peers during a pending removal. A client leases the address before rollback. Its original deadline limits renewal. After release, only the reserved MAC can obtain it. The [dashboard test](../tests/e2e/browser/ui/reservation_ui_test.mbt) uses two locales on the same router to confirm, roll back and remove a reservation.
 
-The [Linux and firmware transition](../tests/e2e/host/lan/rescue_lease_recovery_test.mbt) in the Rescue probe stops each owner before starting its successor. Linux leaves a dynamic binding and an unused reservation. Firmware sees the state disk read-only and serves a different subnet. Compare the disk digest before and after Rescue, then boot Linux from that disk alone. Check the old address against a competing client before the original client's INIT-REBOOT request. Verify the reservation independently.
+The [Linux and firmware transition](../tests/e2e/host/rescue/rescue_lease_recovery_test.mbt) in the Rescue probe stops each owner before starting its successor. Linux leaves a dynamic binding and an unused reservation. Firmware sees the state disk read-only and serves a different subnet. Compare the disk digest before and after Rescue, then boot Linux from that disk alone. Check the old address against a competing client before the original client's INIT-REBOOT request. Verify the reservation independently.
 
 Require exactly one owner per active role and subnet. Verify DHCP with DNS paused, a DNS restart with DHCP still running, lease service replacement with DNS still running, both dashboard languages, confirmation, expiry, interrupted trials, observer reconnect and WAN loss and return. Record [protocol differences](protocols.md#observed-differences) separately from availability. Omit `OPENLEPUS_SERVICES` on a fresh boot for the reference run.
 

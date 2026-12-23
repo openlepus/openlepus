@@ -6,7 +6,7 @@ async fn tcp_ready(vm : @lab.Console, role : String) -> Unit {
 
 ///|
 async test "serves DNS over TCP from both leased client interfaces" {
-  isolated((group, dir) => {
+  @lab.isolated((group, dir) => {
     let probe = "OPENLEPUS_DNS_PROBE=verify"
     let args = router_args(dir, probe)
     let unix = ",addr.type=unix,addr.path=" + dir + "/"

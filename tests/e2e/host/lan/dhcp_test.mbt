@@ -20,9 +20,9 @@ async test "a frame assertion rejects the lifecycle wait and closes its stream" 
 
 ///|
 async test "isolated DHCPv4 lifecycle, delivery and allocation" {
-  isolated(timeout=90000, (group, dir) => {
+  @lab.isolated(timeout=90000, (group, dir) => {
     four_slots(dir)
-    wired_router(group, dir, first=true, small=true, link => {
+    @network.wired_router(group, dir, first=true, small=true, link => {
       @network.check_dhcp(link)
     })
   })
@@ -31,9 +31,9 @@ async test "isolated DHCPv4 lifecycle, delivery and allocation" {
 ///|
 async test "avoid an occupied address on the LAN and renew after exhaustion" {
   if @lab.profile() is ("native" | "dhcp") {
-    isolated(timeout=60000, (group, dir) => {
+    @lab.isolated(timeout=60000, (group, dir) => {
       four_slots(dir)
-      wired_router(group, dir, first=true, small=true, link => {
+      @network.wired_router(group, dir, first=true, small=true, link => {
         @network.check_occupied(link)
       })
     })
@@ -43,8 +43,8 @@ async test "avoid an occupied address on the LAN and renew after exhaustion" {
 ///|
 async test "a short lease can renew while new clients wait for checks" {
   if @lab.profile() is ("native" | "dhcp") {
-    isolated(timeout=60000, (group, dir) => {
-      wired_router(group, dir, first=true, seeded=false, link => {
+    @lab.isolated(timeout=60000, (group, dir) => {
+      @network.wired_router(group, dir, first=true, seeded=false, link => {
         let ip = link.bind(1, "", seconds=8)
         @async.sleep(4000)
         let pending : Map[Bytes, @network.Exchange] = Map([])
@@ -234,7 +234,7 @@ async fn lifecycle_link(
 ///|
 async test "an independent LAN client renews, rebinds, expires and recovers" {
   if @lab.profile() is ("native" | "dhcp") {
-    isolated(timeout=120000, (group, dir) => {
+    @lab.isolated(timeout=120000, (group, dir) => {
       let args = router_args(
         dir, "mac80211_hwsim.radios=0 OPENLEPUS_DHCP_COUNTS=verify",
       )

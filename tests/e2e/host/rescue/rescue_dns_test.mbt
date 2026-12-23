@@ -30,12 +30,12 @@ async test "isolated firmware DNS answers only for the recovery link" {
   let base = @lab.sizes("rescue-dhcp")
   let active = @lab.sizes("rescue-dhcp-dns")
   assert_true(active.0 - base.0 <= 49152 && active.1 - base.1 <= 65536)
-  isolated(timeout=60000, (group, dir) => {
+  @lab.isolated(timeout=60000, (group, dir) => {
     rescue_guest(group, dir, "rescue-dhcp-dns", "", guest => {
       let l = guest.connect()
       defer l.socket.close()
       let ip = l.bind(1, "")
-      let record = rr(1, l.scope.server, ttl=0)
+      let record = @network.dns_record(1, l.scope.server, ttl=0)
       for
         (name, kind, code) in [
           ("ReScUe.TeSt", 1, 0),
@@ -51,7 +51,7 @@ async test "isolated firmware DNS answers only for the recovery link" {
           l,
           ip,
           q,
-          answer_dns(
+          @network.dns_answer(
             q,
             record=if name == "ReScUe.TeSt" { record } else { b"" },
             code~,
@@ -68,12 +68,12 @@ async test "isolated firmware DNS answers only for the recovery link" {
           q[12:].to_owned(),
         ])
         if size == 0 {
-          return @lab.join_bytes([prefix, opt(1232, version=1)])
+          return @lab.join_bytes([prefix, @network.dns_opt(1232, version=1)])
         }
         let n = size - q.length() - 15
         @lab.join_bytes([
           prefix,
-          opt(1232)[:9].to_owned(),
+          @network.dns_opt(1232)[:9].to_owned(),
           @lab.word(n + 4),
           @lab.word(12),
           @lab.word(n),
@@ -85,7 +85,7 @@ async test "isolated firmware DNS answers only for the recovery link" {
         l,
         ip,
         bad,
-        answer_dns(bad, ra=false, extra=opt(1232, code=1)),
+        @network.dns_answer(bad, ra=false, extra=@network.dns_opt(1232, code=1)),
       )
       let full = extended(1232)
       assert_eq(full.length(), 1232)
@@ -93,7 +93,13 @@ async test "isolated firmware DNS answers only for the recovery link" {
         l,
         ip,
         full,
-        answer_dns(full, record~, aa=true, ra=false, extra=opt(1232)),
+        @network.dns_answer(
+          full,
+          record~,
+          aa=true,
+          ra=false,
+          extra=@network.dns_opt(1232),
+        ),
       )
       let a = @network.question(l.next_id(), "rescue.test")
       let two = @lab.join_bytes([
@@ -108,12 +114,17 @@ async test "isolated firmware DNS answers only for the recovery link" {
         two,
         @lab.join_bytes([a[:2].to_owned(), b"\x81\x01", Bytes::make(8, 0)]),
       )
-      for q in [extended(1233), Bytes::make(11, 0), answer_dns(a)] {
+      for q in [extended(1233), Bytes::make(11, 0), @network.dns_answer(a)] {
         send_query(l, ip, q)
       }
       l.quiet()
       let last = @network.question(l.next_id(), "rescue.test")
-      dns_exchange(l, ip, last, answer_dns(last, record~, aa=true, ra=false))
+      dns_exchange(
+        l,
+        ip,
+        last,
+        @network.dns_answer(last, record~, aa=true, ra=false),
+      )
       assert_true(guest.samples.is_empty())
     })
   })
@@ -122,7 +133,7 @@ async test "isolated firmware DNS answers only for the recovery link" {
 ///|
 async test "two TCP clients release their slots after a partial frame and idle connection" {
   ignore(@lab.sizes("rescue-dhcp-dns-metrics"))
-  isolated(timeout=60000, (group, dir) => {
+  @lab.isolated(timeout=60000, (group, dir) => {
     rescue_guest(group, dir, "rescue-dhcp-dns-metrics", "damaged", guest => {
       let peer = guest.peer("dns", probe=true)
       defer @async.protect_from_cancel(() => peer.machine.stop())

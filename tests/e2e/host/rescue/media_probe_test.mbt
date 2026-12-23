@@ -5,7 +5,7 @@ async fn media_probe(
   full : Bool,
   expected : String,
 ) -> Unit {
-  isolated(timeout=180000, (_, dir) => {
+  @lab.isolated(timeout=180000, (_, dir) => {
     let disk = dir + "/disk.img"
     media_disk(disk, kind)
     let list = dir + "/list"

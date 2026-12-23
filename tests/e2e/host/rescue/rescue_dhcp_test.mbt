@@ -6,7 +6,7 @@ async test "isolated pre-boot DHCP image and lease behavior across cold boots" {
   for medium in ["", "damaged"] {
     let name = if medium == "" { "rescue-dhcp" } else { "rescue-dhcp-metrics" }
     ignore(@lab.sizes(name))
-    isolated(timeout=60000, (group, dir) => {
+    @lab.isolated(timeout=60000, (group, dir) => {
       rescue_guest(group, dir, name, medium, guest => {
         let link = guest.connect()
         defer link.socket.close()
@@ -29,7 +29,7 @@ async test "browser access over a lease and explicit fixed-address fallback" {
       ("rescue-dhcp", "dhcp", ""),
       ("rescue-dhcp-metrics", "dhcp", "damaged"),
     ] {
-    isolated(timeout=60000, (group, dir) => {
+    @lab.isolated(timeout=60000, (group, dir) => {
       rescue_guest(group, dir, name, disk, guest => {
         rescue_page(guest, mode, if disk == "" { "missing" } else { "damaged" })
         if name.has_suffix("metrics") {
@@ -42,7 +42,7 @@ async test "browser access over a lease and explicit fixed-address fallback" {
 
 ///|
 async fn exhaust(occupied : Bool) -> Unit {
-  isolated(timeout=90000, (group, dir) => {
+  @lab.isolated(timeout=90000, (group, dir) => {
     rescue_guest(group, dir, "rescue-dhcp-metrics", "", guest => {
       {
         let link = guest.connect()
@@ -76,7 +76,7 @@ async test "avoid an occupied address and keep Web Rescue reachable after exhaus
 
 ///|
 async test "a renewal completes while Web Rescue scans a read-only disk" {
-  isolated(timeout=60000, (group, dir) => {
+  @lab.isolated(timeout=60000, (group, dir) => {
     rescue_guest(group, dir, "rescue-dhcp-metrics", "blank", guest => {
       rescue_page(guest, "dhcp", "unverified")
       ignore(guest.runtime())

@@ -36,87 +36,6 @@ fn archive(n : Int32, count : Int32, seconds : Int32) -> Bytes {
 }
 
 ///|
-async fn wired_router(
-  group : @async.TaskGroup,
-  dir : String,
-  seeded~ : Bool = true,
-  reuse~ : Bool = false,
-  ro~ : Bool = false,
-  small~ : Bool = false,
-  handoff~ : Bool = false,
-  timeout~ : Int32 = 10000,
-  first~ : Bool = false,
-  run : async (@network.Link) -> Unit,
-) -> Unit {
-  let profile = @lab.profile()
-  let cpus = @env.get_env_var("OPENLEPUS_ROUTER_CPUS").unwrap_or("1")
-  let args = @lab.qemu(
-    @lab.wired_image(dir),
-    "OPENLEPUS_ROLE=router mac80211_hwsim.radios=0 OPENLEPUS_WAN=eth1 OPENLEPUS_LAN=eth0" +
-    (if profile == "combined" { "" } else { " OPENLEPUS_SERVICES=" + profile }),
-  )
-  args.append([
-    "-smp",
-    if first {
-      cpus
-    } else if cpus == "1" {
-      "2"
-    } else {
-      "1"
-    },
-  ])
-  @lab.state_disk(args, dir, seeded~, reuse~, ro~)
-  let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
-  defer listener.close()
-  @lab.link(
-    args,
-    "wan",
-    "11:01",
-    "server=on,addr.type=unix,addr.path=" +
-    dir +
-    (if reuse { "/wan2" } else { "/wan" }),
-  )
-  @lab.link(
-    args,
-    "lan",
-    if handoff {
-      "03:01"
-    } else {
-      "12:01"
-    },
-    "server=off,addr.type=inet,addr.host=127.0.0.1,addr.port=" +
-    listener.local_addr().port.to_string(),
-  )
-  let mut owners = 0
-  let vm = @lab.console(group, args, on_line=line => {
-    if line == "startup owner" {
-      owners += 1
-    }
-  })
-  defer @async.protect_from_cancel(() => vm.machine.stop())
-  ignore(vm.until("^routing ready wan=eth1 lan=eth0$"))
-  if !first {
-    assert_eq(owners, 1)
-  }
-  let socket = listener.accept()
-  defer socket.close()
-  run(
-    @network.Link::new(
-      socket,
-      if handoff {
-        b"\x52\x54\x00\x00\x03\x01"
-      } else {
-        b"\x52\x54\x00\x00\x12\x01"
-      },
-      reference=!(profile is ("dhcp" | "native")),
-      ethernet_id=!small,
-      last=if small { 103 } else { 150 },
-      timeout~,
-    ),
-  )
-}
-
-///|
 async fn ready_dns(link : @network.Link, n : Int32, address : Bytes) -> Unit {
   let q = b"\x71\x01\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x05ready\x09openlepus\x04test\x00\x00\x10\x00\x01"
   @network.udp(
@@ -146,7 +65,7 @@ async fn seed_dir(dir : String) -> String {
 ///|
 async fn unavailable(condition : String) -> Unit {
   if @lab.profile() is ("native" | "dhcp") {
-    isolated(timeout=60000, (group, dir) => {
+    @lab.isolated(timeout=60000, (group, dir) => {
       let path = seed_dir(dir)
       let ro = condition == "read-only"
       if ro {
@@ -154,7 +73,7 @@ async fn unavailable(condition : String) -> Unit {
       } else if condition == "damaged" {
         @fs.write_text(path, "OL-DHCP1")
       }
-      wired_router(group, dir, ro~, link => {
+      @network.wired_router(group, dir, ro~, link => {
         let address = b"\x0a\x2a\x00\x09"
         link.resolve(1, address)
         for i in 0..<(if ro { 2 } else { 1 }) {
@@ -187,11 +106,11 @@ async test "read-only disk stops grants but preserves local DNS" {
 ///|
 async test "full 4096-slot archive allows DNS during recovery and a durable renewal" {
   if @lab.profile() is ("native" | "dhcp") {
-    isolated(timeout=105000, (group, dir) => {
+    @lab.isolated(timeout=105000, (group, dir) => {
       let path = seed_dir(dir)
       @fs.write_binary(path, archive(1, 4096, 3600))
       @fs.write_text(path + ".tmp", "interrupted")
-      wired_router(group, dir, timeout=45000, link => {
+      @network.wired_router(group, dir, timeout=45000, link => {
         let admin = b"\x0a\x2a\x00\x09"
         link.resolve(2, admin)
         ready_dns(link, 2, admin)
@@ -211,10 +130,10 @@ async test "full 4096-slot archive allows DNS during recovery and a durable rene
 
 ///|
 async test "returning client on a cold boot with the original state disk" {
-  isolated(timeout=120000, (group, dir) => {
+  @lab.isolated(timeout=120000, (group, dir) => {
     four_slots(dir)
     let mut leases = None
-    wired_router(group, dir, first=true, small=true, link => {
+    @network.wired_router(group, dir, first=true, small=true, link => {
       let owner = link.bind(1, "")
       let disputed = link.bind(2, "")
       let released = link.bind(3, "", omit_id=true)
@@ -236,7 +155,7 @@ async test "returning client on a cold boot with the original state disk" {
       leases = Some((owner, disputed, released, absent))
     })
     let (owner, disputed, released, absent) = leases.unwrap()
-    wired_router(group, dir, small=true, reuse=true, seeded=false, link => {
+    @network.wired_router(group, dir, small=true, reuse=true, seeded=false, link => {
       let start = @async.now()
       if link.reference {
         ignore(link.request(1, "", 3, Some(owner), silent=true))

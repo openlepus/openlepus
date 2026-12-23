@@ -1,6 +1,6 @@
 ///|
 async test "activity follows real settings, rollback and LAN repair across manager restarts" {
-  isolated(timeout=180000, (group, dir) => {
+  @lab.isolated(timeout=180000, (group, dir) => {
     wired_session(
       group,
       dir,

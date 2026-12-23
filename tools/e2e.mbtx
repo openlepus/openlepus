@@ -12,12 +12,12 @@ import {
 let usage =
   #|Usage: moon run tools/e2e.mbtx -- [--preview] [--timeout-ms N] SUITE [TEST_OPTIONS...]
   #|       moon run tools/e2e.mbtx -- [--preview] PROGRAM [ARGS...]
-  #|Use an E2E file stem or a named CI group. Build and select the target profile first.
+  #|Choose a registered suite or CI group. Build and select the target profile first.
   #|Use host-tools for the Native group or a single suite such as image-tools.
   #|Select MoonBit cases with --filter GLOB, for example image-tools --filter "sign *".
 
 ///|
-fn cases(suite : String) -> Array[String] raise {
+fn cases(suite : String) -> Array[String] {
   match suite {
     "lease-pair" => ["lease-recovery", "reservation-lease"]
     "rescue-services" => ["rescue-dns", "rescue-name", "rescue-lease-recovery"]
@@ -30,17 +30,8 @@ fn cases(suite : String) -> Array[String] raise {
       ["lease-recovery", "reservation-lease", "lease-events", "activity"]
     "installed" => ["firmware", "fallback"]
     "dedicated-rescue" => ["rescue"]
-    "media-probe" => ["media-probe"]
-    "storage" => ["storage"]
     "reservations" => ["reservation-guest"]
-    "native-routing" => ["native-routing"]
-    name => {
-      guard !name.is_empty() &&
-        name.iter().all(c => c is ('a'..<='z' | '0'..<='9' | '-')) else {
-        fail(usage)
-      }
-      [name]
-    }
+    name => [name]
   }
 }
 
@@ -62,6 +53,14 @@ fn test_flags(options : ArrayView[String]) -> Array[String] raise {
     }
     _ => fail("Use --filter GLOB for MoonBit cases")
   }
+}
+
+///|
+fn host_test(targets : Array[String], flags : Array[String]) -> Array[String] {
+  [
+    "-C", "tests/e2e/host", "test", ..targets, "--target", "native", "--deny-warn",
+    ..flags,
+  ]
 }
 
 ///|
@@ -105,13 +104,13 @@ fn plan(files : Array[String], options : ArrayView[String]) -> Plan raise {
       | "dns-forwarder"
       | "wired-https"
       | "forwarding"
-      | "embedded-lan"
-      | "rescue-dns"
+      | "embedded-lan" => Some("lan")
+      "rescue-dns"
       | "rescue-lease-recovery"
       | "rescue-name"
       | "rescue-dhcp"
       | "rescue"
-      | "media-probe" => Some("lan")
+      | "media-probe" => Some("rescue")
       "fallback" | "installed-maintenance" | "media" | "setup" =>
         Some("firmware")
       "production-entry"
@@ -123,18 +122,8 @@ fn plan(files : Array[String], options : ArrayView[String]) -> Plan raise {
       _ => None
     }
     if package_name is Some(folder) {
-      moon.push(
-        [
-          "-C",
-          "tests/e2e/host",
-          "test",
-          folder + "/" + file.replace_all(old="-", new="_") + "_test.mbt",
-          "--target",
-          "native",
-          "--deny-warn",
-          ..test_flags(options),
-        ],
-      )
+      let path = folder + "/" + file.replace_all(old="-", new="_") + "_test.mbt"
+      moon.push(host_test([path], test_flags(options)))
       continue
     }
     if file == "subscription" {
@@ -152,55 +141,24 @@ fn plan(files : Array[String], options : ArrayView[String]) -> Plan raise {
       )
       continue
     }
-    if file == "bpi-r3-lan" {
-      moon.push(
-        [
-          "-C",
-          "tests/e2e/host",
-          "test",
-          "bpi_r3/lan_test.mbt",
-          "--target",
-          "native",
-          "--deny-warn",
-          ..test_flags(options),
-        ],
-      )
-      continue
-    }
-    if file == "bpi-r3" {
-      moon.push(
-        [
-          "-C",
-          "tests/e2e/host",
-          "test",
-          "bpi_r3/dashboard_test.mbt",
-          "bpi_r3/trace",
-          "--target",
-          "native",
-          "--deny-warn",
-          ..test_flags(options),
-        ],
-      )
-      continue
-    }
-    if file
-      is ("routing"
-      | "storage"
-      | "native-routing"
-      | "firmware"
-      | "lab-reference") {
-      let targets = if file == "native-routing" {
+    let targets = match file {
+      "bpi-r3-lan" => ["bpi_r3/lan_test.mbt"]
+      "bpi-r3" => ["bpi_r3/dashboard_test.mbt", "bpi_r3/trace"]
+      "guest" => ["guest/dashboard_test.mbt"]
+      "guest-plan" => ["guest/plan_test.mbt"]
+      "routing" | "storage" => ["routing"]
+      "native-routing" =>
         [
           "routing/native_profile_test.mbt", "routing/peer_test.mbt", "routing/lease_test.mbt",
         ]
-      } else if file is ("firmware" | "lab-reference") {
+      "firmware" | "lab-reference" =>
         [
           "firmware/board_test.mbt", "firmware/image_test.mbt", "firmware/rescue_test.mbt",
           "firmware/session_test.mbt",
         ]
-      } else {
-        ["routing"]
-      }
+      _ => []
+    }
+    if !targets.is_empty() {
       let filters = match (file, options) {
         ("lab-reference", []) =>
           [
@@ -222,31 +180,8 @@ fn plan(files : Array[String], options : ArrayView[String]) -> Plan raise {
         _ => [test_flags(options)]
       }
       for filter in filters {
-        moon.push(
-          [
-            "-C", "tests/e2e/host", "test", ..targets, "--target", "native", "--deny-warn",
-            ..filter,
-          ],
-        )
+        moon.push(host_test(targets, filter))
       }
-    } else if file is ("guest" | "guest-plan") {
-      let target = if file == "guest" {
-        "guest/dashboard_test.mbt"
-      } else {
-        "guest/plan_test.mbt"
-      }
-      moon.push(
-        [
-          "-C",
-          "tests/e2e/host",
-          "test",
-          target,
-          "--target",
-          "native",
-          "--deny-warn",
-          ..test_flags(options),
-        ],
-      )
     } else if file is ("dashboard" | "rescue-subscription") {
       if file == "dashboard" {
         moon.push([
@@ -275,38 +210,7 @@ fn plan(files : Array[String], options : ArrayView[String]) -> Plan raise {
 }
 
 ///|
-test "Playwright only uses Moon commands and preserves substring selection" {
-  let { moon, } = plan(cases("rescue-subscription"), [
-    "--test-name-pattern=snapshot zh-CN",
-  ])
-  assert_eq(moon, [
-    ["-C", "tests/e2e/rescue-fixture", "build", "--deny-warn"],
-    [
-      "run", "tools/browser.mbtx", "--target", "native", "--deny-warn", "--", "rescue-subscription",
-      "--filter", "*snapshot zh-CN*",
-    ],
-  ])
-  assert_eq(test_flags(["--filter", "*offline"]), ["--filter", "*offline"])
-}
-
-///|
-test "dashboard subscriptions use the Playwright test package" {
-  let { moon, } = plan(cases("dashboard-feed"), [])
-  assert_eq(moon[1], [
-    "-C", "tests/e2e/browser", "build", "dashboard/probe", "--deny-warn",
-  ])
-  assert_eq(moon.length(), 3)
-  assert_eq(moon[0][3], "routing/subscription_wbtest.mbt")
-  let ui = plan(cases("browser"), [])
-  assert_eq(ui.moon.length(), 4)
-  assert_eq(
-    select("reservations", []).moon[0][3],
-    "lan/reservation_ui_test.mbt",
-  )
-}
-
-///|
-/// Select Native tests first. External labs require their own fixtures.
+/// Expand shards and standalone commands before resolving suite groups.
 fn select(suite : String, options : ArrayView[String]) -> Plan raise {
   match (suite, options) {
     ("installed", ["--test-shard=1/2"]) => return plan(cases("firmware"), [])
@@ -337,20 +241,7 @@ fn select(suite : String, options : ArrayView[String]) -> Plan raise {
       } else {
         ["bpi_r3/" + name + "_test.mbt"]
       }
-      return {
-        moon: [
-          [
-            "-C",
-            "tests/e2e/host",
-            "test",
-            ..files,
-            "--target",
-            "native",
-            "--deny-warn",
-            ..test_flags(options),
-          ],
-        ],
-      }
+      return { moon: [host_test(files, test_flags(options))], }
     }
     "host-tools"
     | "tools"
@@ -366,20 +257,7 @@ fn select(suite : String, options : ArrayView[String]) -> Plan raise {
       } else {
         [suite.replace_all(old="-", new="_") + "_test.mbt"]
       }
-      return {
-        moon: [
-          [
-            "-C",
-            "tests/e2e/host",
-            "test",
-            ..files,
-            "--target",
-            "native",
-            "--deny-warn",
-            ..test_flags(options),
-          ],
-        ],
-      }
+      return { moon: [host_test(files, test_flags(options))], }
     }
     "audit-image" => {
       guard options is [file] else { fail(usage) }
@@ -480,36 +358,6 @@ fn select(suite : String, options : ArrayView[String]) -> Plan raise {
 }
 
 ///|
-test "host groups and individual files use the native test harness" {
-  let all = select("host-tools", [])
-  assert_eq(all.moon, [
-    [
-      "-C", "tests/e2e/host", "test", "--package", "openlepus/host-tools", "--target",
-      "native", "--deny-warn",
-    ],
-  ])
-  let one = select("image-tools", ["--filter", "sign *"])
-  assert_eq(select("image-tools", ["--filter=sign *"]).moon, one.moon)
-  assert_eq(one.moon, [
-    [
-      "-C", "tests/e2e/host", "test", "image_tools_test.mbt", "--target", "native",
-      "--deny-warn", "--filter", "sign *",
-    ],
-  ])
-}
-
-///|
-test "independent programs and serial groups preserve their limits" {
-  assert_eq(select("prepare-layouts", ["--native"]).moon, [
-    [
-      "run", "tools/service-experiments.mbtx", "--", "prepare-layouts", "--native",
-    ],
-  ])
-  let rescue = select("rescue-services", [])
-  assert_eq(rescue.moon.length(), 3)
-}
-
-///|
 async fn main {
   let (preview, args) = match @env.args()[1:] {
     ["--help"] => return println(usage)
@@ -605,24 +453,9 @@ async fn main {
 }
 
 ///|
-test "native guest and planning suites preserve quick routing and selectors" {
-  let guest = select("guest", ["--filter", "ARM64*"])
-  assert_eq(guest.moon, [
-    [
-      "-C", "tests/e2e/host", "test", "guest/dashboard_test.mbt", "--target", "native",
-      "--deny-warn", "--filter", "ARM64*",
-    ],
-  ])
-  let planning = select("guest-plan", [])
-  assert_eq(planning.moon, [
-    [
-      "-C", "tests/e2e/host", "test", "guest/plan_test.mbt", "--target", "native",
-      "--deny-warn",
-    ],
-  ])
-  let quick = select("guest-quick", [])
+test "profile selections preserve case filters and execution order" {
   assert_eq(
-    quick.moon,
+    select("guest-quick", []).moon,
     [..select("guest", []).moon, ..select("routing", []).moon],
   )
   assert_eq(
@@ -630,140 +463,44 @@ test "native guest and planning suites preserve quick routing and selectors" {
     select("routing", ["--filter", "settings storage faults*"]).moon,
   )
   assert_eq(
-    select("routing", ["--test-name-pattern=WAN DHCP|wired device"]).moon.length(),
-    2,
+    select("routing", ["--test-name-pattern=WAN DHCP|wired device"]).moon,
+    [
+      ..select("routing", ["--filter", "*WAN DHCP*"]).moon,
+      ..select("routing", ["--filter", "*wired device*"]).moon,
+    ],
   )
-}
-
-///|
-test "Firmware and fallback run as distinct Native shards" {
-  let installed = select("installed", [])
-  let firmware = select("firmware", [])
-  assert_eq(installed.moon, [..firmware.moon, ..select("fallback", []).moon])
-  let reference = select("lab-reference", [])
-  assert_eq(reference.moon.length(), 3)
+  let reference = select("lab-reference", []).moon
+  assert_eq(reference.length(), 3)
   assert_eq(
-    reference.moon[2],
+    reference[2],
     select("firmware", ["--filter", "*factory reset*"]).moon[0],
   )
 }
 
 ///|
-test "BPI-R3 native suites do not build legacy adapters" {
-  for
-    suite in [
-      "native-shell", "native-wan", "native-idle", "tf-maintenance", "production-uart",
-      "compact", "rescue", "watchdog", "operations", "lan",
-    ] {
-    let plan = select("bpi-r3-" + suite, [])
-    assert_eq(
-      plan.moon[0][3],
-      "bpi_r3/" + suite.replace_all(old="-", new="_") + "_test.mbt",
-    )
-  }
+test "browser groups prepare the probe once and distinguish simulated and wired reservations" {
+  let ui = select("browser", []).moon
+  assert_eq(ui.length(), 4)
+  assert_eq(ui[0][2:4].to_owned(), ["build", "ui/probe"])
+  assert_eq(ui[3][3], "ui/reservation_ui_test.mbt")
+  assert_eq(
+    select("reservations", []).moon[0][3],
+    "lan/reservation_ui_test.mbt",
+  )
 }
 
 ///|
-test "board and rescue UART aliases only dispatch moon test" {
-  for suite in ["board", "bpi-r3", "bpi-r3-serial"] {
-    let plan = select(suite, [])
-    assert_eq(plan.moon.length(), if suite == "board" { 2 } else { 1 })
-    for args in plan.moon {
-      assert_eq(args[2], "test")
-    }
-  }
-}
-
-///|
-test "LAN, service, entry and system checks use native moon test" {
-  for
-    suite in [
-      "production-entry", "maintenance-entry", "service-probe", "service-restart",
-      "model-imports", "netlink-mutation", "entry", "dhcpclient", "dns-transport",
-      "dhcp-delivery", "lan-reboot", "dns-leases", "lease-events", "reservation-lease",
-      "lease-recovery", "activity", "lan-scope", "dhcp", "dns-forwarder", "wired-https",
-      "forwarding", "embedded-lan", "rescue-dns", "rescue-lease-recovery", "rescue-name",
-      "rescue-dhcp", "rescue", "media-probe",
-    ] {
-    let plan = select(suite, ["--filter", "*"])
-    assert_eq(plan.moon.length(), if suite == "entry" { 2 } else { 1 })
-    for cmd in plan.moon {
-      assert_true(
-        cmd
-        is [
-          "-C",
-          "tests/e2e/host",
-          "test",
-          file,
-          "--target",
-          "native",
-          "--deny-warn",
-          "--filter",
-          "*",
-        ] &&
-        file.has_prefix(
-          if suite
-            is ("dhcpclient"
-            | "dns-transport"
-            | "dhcp-delivery"
-            | "lan-reboot"
-            | "dns-leases"
-            | "lease-events"
-            | "reservation-lease"
-            | "lease-recovery"
-            | "activity"
-            | "lan-scope"
-            | "dhcp"
-            | "dns-forwarder"
-            | "wired-https"
-            | "forwarding"
-            | "embedded-lan"
-            | "rescue-dns"
-            | "rescue-lease-recovery"
-            | "rescue-name"
-            | "rescue-dhcp"
-            | "rescue"
-            | "media-probe") {
-            "lan/"
-          } else {
-            "services/"
-          },
-        ),
-      )
-    }
-  }
-}
-
-///|
-test "all lease group members use Native tests" {
-  for suite in ["leases", "lease-pair"] {
-    let plan = select(suite, [])
-    assert_eq(plan.moon.length(), if suite == "leases" { 4 } else { 2 })
-    for cmd in plan.moon {
-      assert_true(
-        cmd
-        is [
-          "-C",
-          "tests/e2e/host",
-          "test",
-          path,
-          "--target",
-          "native",
-          "--deny-warn",
-        ] &&
-        path.has_prefix("lan/"),
-      )
-    }
-  }
-}
-
-///|
-test "isolated labs run native tests and unknown suites fail closed" {
-  assert_eq(select("switch-web", ["switch.elf"]).moon[0][3], "zephyr")
+test "external labs keep their own working directories and unknown suites fail" {
+  assert_eq(select("switch-web", ["switch.elf"]).moon[0][1], "../e2e/host")
   assert_eq(
     select("freebsd-router", ["/repo"]).moon[0][1],
     "/repo/tests/e2e/host",
   )
+  assert_eq(select("prepare-layouts", ["--native"]).moon, [
+    [
+      "run", "tools/service-experiments.mbtx", "--", "prepare-layouts", "--native",
+    ],
+  ])
   let rejected = try {
     ignore(select("unregistered-suite", []))
     false

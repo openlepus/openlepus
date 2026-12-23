@@ -103,7 +103,11 @@ async test "the manager adapter and operation results retain the same update cov
 }
 
 ///|
-async test "each embedded Rescue asset selects its firmware consumer independently" {
+async test "Rescue changes select the affected guest profiles" {
+  assert_eq(
+    plan(["tests/e2e/host/rescue/rescue_dns_test.mbt"]),
+    expected(["boot", "install", "media", "rescue", "smoke"]),
+  )
   for
     path in [
       "public/diagnostics.js", "public/mark.webp", "diagnostics/main.mbt",

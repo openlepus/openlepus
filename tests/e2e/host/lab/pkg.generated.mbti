@@ -32,6 +32,8 @@ pub fn hardware_layout(Bytes) -> Array[String] raise
 
 pub async fn identity(String, Bytes, Array[Bytes]) -> String
 
+pub async fn isolated(timeout? : Int32, async (@async.TaskGroup, String) -> Unit) -> Unit
+
 pub fn join_bytes(Array[Bytes]) -> Bytes
 
 pub async fn launch(@async.TaskGroup, String, Array[String], stderr? : @process.ProcessOutput) -> Machine
@@ -49,6 +51,8 @@ pub fn profile() -> String raise
 pub fn qemu(String, String) -> Array[String]
 
 pub let root : String
+
+pub fn router_cpus() -> String raise
 
 pub async fn run_browser(@async.TaskGroup, Array[String], Map[String, String], async (String, String) -> String) -> Unit
 

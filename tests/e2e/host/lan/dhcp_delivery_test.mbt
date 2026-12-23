@@ -3,7 +3,7 @@
 /// checking the client replies on each boot of the same settings disk.
 async test "observe first DISCOVER and cold INIT-REBOOT delivery independently" {
   if @lab.profile() is ("native" | "dhcp") {
-    isolated(timeout=120000, (group, dir) => {
+    @lab.isolated(timeout=120000, (group, dir) => {
       let mut address = None
       for returning in [false, true] {
         let args = router_args(

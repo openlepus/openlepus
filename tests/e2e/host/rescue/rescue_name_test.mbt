@@ -1,6 +1,6 @@
 ///|
 async test "Rescue DNS and HTTP after the client's automatic lease renewal" {
-  isolated((group, dir) => {
+  @lab.isolated((group, dir) => {
     rescue_guest(group, dir, "rescue-dhcp-dns-metrics", "", guest => {
       with_peer(guest, "dns-auto", (peer, _) => {
         async fn read(route : Int32, expected : String) -> Unit {
@@ -32,7 +32,7 @@ async test "Rescue DNS and HTTP after the client's automatic lease renewal" {
 ///|
 async test "Chrome reaches rescue.test over the ARM64 client's DHCP resolver" {
   for medium in ["", "damaged"] {
-    isolated(timeout=60000, (group, dir) => {
+    @lab.isolated(timeout=60000, (group, dir) => {
       rescue_guest(
         group,
         dir,
@@ -65,7 +65,7 @@ async test "Chrome reaches rescue.test over the ARM64 client's DHCP resolver" {
 
 ///|
 async test "the recovery name resolves again before a read-only scan completes" {
-  isolated(timeout=60000, (group, dir) => {
+  @lab.isolated(timeout=60000, (group, dir) => {
     rescue_guest(group, dir, "rescue-dhcp-dns-metrics", "blank", guest => {
       rescue_page(guest, "dns", "unverified")
       ignore(guest.runtime())

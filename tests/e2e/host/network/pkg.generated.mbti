@@ -18,7 +18,11 @@ pub async fn check_occupied(Link) -> Unit
 
 pub fn client(Int32) -> Bytes
 
-pub fn duid(Int32) -> Bytes
+pub fn dns_answer(Bytes, record? : Bytes, authority? : Bytes, extra? : Bytes, code? : Int32, tc? : Bool, aa? : Bool, ra? : Bool) -> Bytes
+
+pub fn dns_opt(Int32, version? : Byte, code? : Byte) -> Bytes
+
+pub fn dns_record(Int32, Bytes, ttl? : Int32) -> Bytes
 
 pub async fn frame(@socket.Tcp, Bytes) -> Unit
 
@@ -30,9 +34,9 @@ pub async fn relay(@async.TaskGroup, String, String, Array[Bytes], check_lease? 
 
 pub let router_ip : Bytes
 
-pub fn switch_lan(@async.TaskGroup, @socket.Tcp, @socket.Tcp, @socket.Tcp, Array[Bytes], relay_active? : () -> Bool) -> Unit
-
 pub async fn udp(@socket.Tcp, Bytes, Bytes, Bytes, Bytes, Int32, Int32, Bytes) -> Unit
+
+pub async fn wired_router(@async.TaskGroup, String, seeded? : Bool, reuse? : Bool, ro? : Bool, small? : Bool, handoff? : Bool, timeout? : Int32, first? : Bool, async (Link) -> Unit) -> Unit
 
 // Errors
 

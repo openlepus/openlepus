@@ -107,25 +107,13 @@ fn long(n : Int32) -> Bytes {
 }
 
 ///|
-fn rr(kind : Int32, data : Bytes, ttl~ : Int32 = 60) -> Bytes {
-  @lab.join_bytes([
-    b"\xc0\x0c",
-    @lab.word(kind),
-    b"\x00\x01",
-    long(ttl),
-    @lab.word(data.length()),
-    data,
-  ])
-}
-
-///|
 fn ipv4(n : Int32, ttl~ : Int32 = 60) -> Bytes {
-  rr(1, Bytes::from_array([192, 0, 2, n.to_byte()]), ttl~)
+  @network.dns_record(1, Bytes::from_array([192, 0, 2, n.to_byte()]), ttl~)
 }
 
 ///|
 fn soa(ttl : Int32) -> Bytes {
-  rr(
+  @network.dns_record(
     6,
     @lab.join_bytes([
       b"\x02ns\x07example\x00\x0ahostmaster\x07example\x00",
@@ -140,54 +128,6 @@ fn soa(ttl : Int32) -> Bytes {
 }
 
 ///|
-fn opt(size : Int32, version~ : Byte = 0, code~ : Byte = 0) -> Bytes {
-  @lab.join_bytes([
-    b"\x00\x00\x29",
-    @lab.word(size),
-    Bytes::from_array([code, version]),
-    Bytes::make(4, 0),
-  ])
-}
-
-///|
-fn answer_dns(
-  q : Bytes,
-  record~ : Bytes = b"",
-  authority~ : Bytes = b"",
-  extra~ : Bytes = b"",
-  code~ : Int32 = 0,
-  tc~ : Bool = false,
-  aa~ : Bool = false,
-  ra~ : Bool = true,
-) -> Bytes {
-  let mut end = 12
-  while q[end] != 0 {
-    end += 1 + q[end].to_int()
-  }
-  fn count(data : Bytes) {
-    @lab.word(if data.is_empty() { 0 } else { 1 })
-  }
-  @lab.join_bytes([
-    q[:2].to_owned(),
-    @lab.word(
-      0x8100 +
-      (if aa { 1024 } else { 0 }) +
-      (if ra { 128 } else { 0 }) +
-      code +
-      (if tc { 512 } else { 0 }),
-    ),
-    b"\x00\x01",
-    count(record),
-    count(authority),
-    count(extra),
-    q[12:end + 5].to_owned(),
-    record,
-    authority,
-    extra,
-  ])
-}
-
-///|
 async fn Upstream::answer(
   self : Upstream,
   record~ : Bytes = b"",
@@ -196,7 +136,9 @@ async fn Upstream::answer(
   code~ : Int32 = 0,
   tc~ : Bool = false,
 ) -> Unit {
-  (self.send)(answer_dns(self.query, record~, authority~, extra~, code~, tc~))
+  (self.send)(
+    @network.dns_answer(self.query, record~, authority~, extra~, code~, tc~),
+  )
 }
 
 ///|
@@ -264,7 +206,7 @@ async fn DnsLab::expect(
       self.udp.recv()
     }
   })
-  let expected = answer_dns(q, record~, authority~, extra~, code~, tc~)
+  let expected = @network.dns_answer(q, record~, authority~, extra~, code~, tc~)
   assert_eq(@lab.u16(actual, 2) & 0xfb7f, @lab.u16(expected, 2) & 0xfb7f)
   assert_eq(@lab.u16(actual, 0), @lab.u16(q, 0))
   assert_eq(actual[4:].to_owned(), expected[4:].to_owned())
@@ -342,7 +284,7 @@ async test "Linux DNS forwarding between isolated loopback peers" {
     async fn ready() {
       d.expect(
         d.query("ready.openlepus.test", kind=16),
-        record=rr(16, b"\x05wired", ttl=0),
+        record=@network.dns_record(16, b"\x05wired", ttl=0),
         cached=true,
       )
     }
@@ -364,8 +306,8 @@ async test "Linux DNS forwarding between isolated loopback peers" {
     assert_eq(@lab.u16(error, 0), @lab.u16(q, 0))
     assert_eq(@lab.u16(error, 2) & 0x800f, 0x8001)
     d.expect(
-      d.query("version.example", extra=opt(1232, version=1)),
-      extra=opt(1232, code=1),
+      d.query("version.example", extra=@network.dns_opt(1232, version=1)),
+      extra=@network.dns_opt(1232, code=1),
       cached=true,
     )
     // Hold A until AAAA completes to detect a serialized resolver.
@@ -409,12 +351,12 @@ async test "Linux DNS forwarding between isolated loopback peers" {
       ] {
       let alias_query = d.query("alias.example", kind~)
       d.send(alias_query)
-      let record = rr(kind, data)
+      let record = @network.dns_record(kind, data)
       upstream.take(alias_query).answer(record~)
       d.expect(alias_query, record~)
       d.expect(d.query("alias.example", kind~), record~, cached=true)
     }
-    let large = rr(
+    let large = @network.dns_record(
       16,
       @lab.join_bytes([
         b"\xfa",
@@ -425,11 +367,11 @@ async test "Linux DNS forwarding between isolated loopback peers" {
     )
     for size in [128, 4096] {
       let name = "size" + size.to_string() + ".example"
-      let query = d.query(name, kind=16, extra=opt(size))
+      let query = d.query(name, kind=16, extra=@network.dns_opt(size))
       let clamped = d.query(
         name,
         kind=16,
-        extra=opt(if size == 128 { 512 } else { 1232 }),
+        extra=@network.dns_opt(if size == 128 { 512 } else { 1232 }),
       )
       d.send(query)
       let mut pending = upstream.take(clamped)
@@ -437,17 +379,17 @@ async test "Linux DNS forwarding between isolated loopback peers" {
         pending.answer(tc=true)
         pending = upstream.take(clamped, tcp=true)
       }
-      pending.answer(record=large, extra=opt(4096))
+      pending.answer(record=large, extra=@network.dns_opt(4096))
       d.expect(
         query,
         tc=size == 128,
         record=if size == 128 { b"" } else { large },
-        extra=opt(1232),
+        extra=@network.dns_opt(1232),
       )
       d.expect(
-        d.query(name, kind=16, extra=opt(size)),
+        d.query(name, kind=16, extra=@network.dns_opt(size)),
         record=large,
-        extra=opt(1232),
+        extra=@network.dns_opt(1232),
         tcp=true,
         cached=true,
       )
@@ -488,17 +430,21 @@ async test "Linux DNS forwarding between isolated loopback peers" {
     d.expect(d.query("silent.example", kind=private_type), code=2, cached=true)
     let txt = d.query("silent.example", kind=16)
     d.send(txt)
-    upstream.take(txt).answer(record=rr(16, b"\x02ok"))
-    d.expect(txt, record=rr(16, b"\x02ok"))
+    upstream.take(txt).answer(record=@network.dns_record(16, b"\x02ok"))
+    d.expect(txt, record=@network.dns_record(16, b"\x02ok"))
     @async.sleep(2100)
-    let v6 = rr(
+    let v6 = @network.dns_record(
       28,
       @lab.join_bytes([b"\x20\x01\x0d\xb8", Bytes::make(11, 0), b"\x01"]),
     )
     for
       (name, kind, record) in [
         ("silent.example", 1, ipv4(21)),
-        ("silent.example", private_type, rr(private_type, b"\x2a")),
+        (
+          "silent.example",
+          private_type,
+          @network.dns_record(private_type, b"\x2a"),
+        ),
         ("missing.example", 1, ipv4(21)),
         ("v4.example", 28, v6),
         ("refused.example", 28, v6),
@@ -522,7 +468,7 @@ async test "Linux DNS forwarding between isolated loopback peers" {
     let mut late = None
     for (name, packet) in batch {
       if @lab.u16(packet, 0) == @lab.u16(busy, 0) {
-        assert_eq(busy, answer_dns(packet, code=2))
+        assert_eq(busy, @network.dns_answer(packet, code=2))
         rejected += 1
       } else {
         let request = upstream.take(packet)
@@ -549,7 +495,7 @@ async test "Linux DNS forwarding between isolated loopback peers" {
     let aged = d.udp.recv()
     let ttl = @lab.u16(aged, hit.length() + 8)
     assert_true(ttl > 0 && ttl < 60)
-    assert_eq(aged, answer_dns(hit, record=ipv4(31, ttl~)))
+    assert_eq(aged, @network.dns_answer(hit, record=ipv4(31, ttl~)))
     d.replace(upstream)
     let restored = d.query(pending)
     d.send(restored)

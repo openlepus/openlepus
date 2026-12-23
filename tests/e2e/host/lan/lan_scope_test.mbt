@@ -7,7 +7,7 @@ async fn scope_test(shared : Bool) -> Unit {
   if @lab.profile() != "native" {
     return
   }
-  isolated(timeout=210000, (group, dir) => {
+  @lab.isolated(timeout=210000, (group, dir) => {
     @fs.mkdir(dir + "/seed")
     @fs.write_text(dir + "/seed/settings", scoped_settings)
     let stations = []

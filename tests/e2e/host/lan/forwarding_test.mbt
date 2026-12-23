@@ -81,8 +81,7 @@ async test "first wired NAT round trip on cold boot and reboot" {
     @env.get_env_var("OPENLEPUS_BOOT_RUNS").unwrap_or("1"),
   )
   assert_true(count >= 1 && count <= 100)
-  let cpus = @env.get_env_var("OPENLEPUS_ROUTER_CPUS").unwrap_or("1")
-  assert_true(cpus is ("1" | "2" | "3" | "4"))
+  let cpus = @lab.router_cpus()
   let efi = flag("EFI") != ""
   let direct = flag("DIRECT_EFI") != ""
   assert_true(!direct || efi)
@@ -113,7 +112,7 @@ async test "first wired NAT round trip on cold boot and reboot" {
     }
   })
   for _ in 0..<count {
-    isolated(timeout=200000, (group, dir) => {
+    @lab.isolated(timeout=200000, (group, dir) => {
       let trace = @shared.new_forwarding()
       let port = if managed { @lab.free_port() } else { "" }
       let now = () => @async.now().to_double()

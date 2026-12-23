@@ -6,7 +6,7 @@ async fn wired_https(
   run : async (@async.TaskGroup, String, String) -> Unit,
 ) -> Unit {
   let cold = profile != "native"
-  isolated(timeout=if cold { 30000 } else { 60000 }, (group, dir) => {
+  @lab.isolated(timeout=if cold { 30000 } else { 60000 }, (group, dir) => {
     let port = @lab.free_port()
     let debug = @env.get_env_var("OPENLEPUS_TEST_LOG")
     let enabled = cold && debug != Some("off")
@@ -20,8 +20,7 @@ async fn wired_https(
       "OPENLEPUS_ROLE=router mac80211_hwsim.radios=0 OPENLEPUS_WAN=eth1 OPENLEPUS_LAN=eth0 OPENLEPUS_SERVICES=" +
       profile,
     )
-    let cpus = @env.get_env_var("OPENLEPUS_ROUTER_CPUS").unwrap_or("1")
-    guard cpus is ("1" | "2" | "3" | "4") else { fail("invalid CPU count") }
+    let cpus = @lab.router_cpus()
     args.append(["-smp", cpus])
     @lab.link(
       args,

@@ -1,6 +1,6 @@
 ///|
 async test "LAN lease events update live dashboards and survive a manager restart" {
-  isolated(timeout=120000, (group, dir) => {
+  @lab.isolated(timeout=120000, (group, dir) => {
     let mut previous = None
     let mut offered = None
     let mut name = ""

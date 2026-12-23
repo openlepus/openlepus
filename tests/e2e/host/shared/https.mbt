@@ -151,17 +151,6 @@ fn serial_event(t : Https, line : String) -> String {
 ///|
 /// Unknown serial lines never enter the log. Proxy stages have their own budget.
 pub fn serial(t : Https, line : String, ms : Int32) -> Unit {
-  serial_clock(t, line, () => ms)
-}
-
-///|
-#cfg(target="js")
-pub fn serial_js(t : Https, line : String, clock : () -> Int32) -> Unit {
-  serial_clock(t, line, clock)
-}
-
-///|
-fn serial_clock(t : Https, line : String, clock : () -> Int32) -> Unit {
   if line.length() > 180 {
     return
   }
@@ -169,7 +158,7 @@ fn serial_clock(t : Https, line : String, clock : () -> Int32) -> Unit {
   if t.expected && index >= 0 {
     if index > t.stage {
       t.stage = index
-      t.events.push("\{clock()}:\{line}")
+      t.events.push("\{ms}:\{line}")
     }
     return
   }
@@ -178,10 +167,10 @@ fn serial_clock(t : Https, line : String, clock : () -> Int32) -> Unit {
   }
   let event = serial_event(t, line)
   if event != "" {
-    t.events.push("\{clock()}:\{event}")
+    t.events.push("\{ms}:\{event}")
     t.serial_count += 1
     if t.serial_count == 16 {
-      t.events.push("\{clock()}:serial-limit")
+      t.events.push("\{ms}:serial-limit")
     }
   }
 }
@@ -284,19 +273,6 @@ pub fn client(
   t.read = count(read)
   t.written = count(written)
   t.events.push("\{ms}:\{label}")
-}
-
-///|
-pub fn client_event(
-  t : Https,
-  ms : Int32,
-  event : String,
-  args : String,
-) -> Unit {
-  let data = @json.parse(args) catch { _ => return }
-  if data is [value, read, written] {
-    client(t, ms, event, value, read, written)
-  }
 }
 
 ///|

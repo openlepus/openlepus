@@ -1,6 +1,6 @@
 ///|
 async test "wired reservations respect active leases during rollback and reboot" {
-  isolated(timeout=420000, (group, dir) => {
+  @lab.isolated(timeout=420000, (group, dir) => {
     wired_session(
       group,
       dir,

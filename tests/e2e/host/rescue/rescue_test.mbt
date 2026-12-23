@@ -29,7 +29,9 @@ async fn media_disk(path : String, kind : String) -> Unit {
 
 ///|
 fn rescue_args(fallback : String) -> Array[String] raise {
-  let efi = @env.get_env_var("OPENLEPUS_RESCUE_FIRMWARE").unwrap_or(flag("EFI"))
+  let efi = @env.get_env_var("OPENLEPUS_RESCUE_FIRMWARE").unwrap_or(
+    @env.get_env_var("OPENLEPUS_EFI").unwrap_or(""),
+  )
   guard efi != "" else { fail("Set OPENLEPUS_RESCUE_FIRMWARE") }
   let app = @env.get_env_var("OPENLEPUS_DIRECT_EFI").unwrap_or(
     @lab.artifact(fallback + ".efi"),
@@ -43,7 +45,7 @@ fn rescue_args(fallback : String) -> Array[String] raise {
 
 ///|
 async test "writable EFI Rescue rejects two distinct dedicated adapters" {
-  if flag("RESCUE_DEDICATED") != "1" {
+  if @env.get_env_var("OPENLEPUS_RESCUE_DEDICATED").unwrap_or("") != "1" {
     return
   }
   let args = rescue_args("recovery")
@@ -73,13 +75,14 @@ async test "writable EFI Rescue rejects two distinct dedicated adapters" {
 
 ///|
 async fn standalone(kind : String, state : String) -> Unit {
-  let dedicated = flag("RESCUE_DEDICATED") == "1"
+  let dedicated = @env.get_env_var("OPENLEPUS_RESCUE_DEDICATED").unwrap_or("") ==
+    "1"
   if !dedicated && kind == "incomplete" {
     return
   }
   rescue_lock.acquire()
   defer rescue_lock.release()
-  isolated(timeout=75000, (g, dir) => {
+  @lab.isolated(timeout=75000, (g, dir) => {
     let port = @lab.free_port()
     let qmp = @lab.free_port()
     let args = rescue_args("rescue")

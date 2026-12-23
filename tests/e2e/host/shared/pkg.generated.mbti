@@ -6,8 +6,6 @@ import {
 }
 
 // Values
-pub fn archive_index(Archive) -> String
-
 pub fn attach(Https, Int32) -> Bool
 
 pub fn audit(Archive) -> @json.Json raise
@@ -27,10 +25,6 @@ pub fn check_system(Archive, SystemFiles, Array[String]) -> Unit raise
 pub fn check_template(Archive, SystemFiles, Array[String], SystemFiles) -> Unit raise
 
 pub fn client(Https, Int32, String, @json.Json, @json.Json, @json.Json) -> Unit
-
-pub fn client_event(Https, Int32, String, String) -> Unit
-
-pub fn command_error(Archive, String, Bytes, Bytes, Bool) -> String
 
 pub fn connected(Forwarding) -> Bool
 
@@ -58,8 +52,6 @@ pub fn new_forwarding() -> Forwarding
 
 pub fn new_https(Bool) -> Https
 
-pub fn new_inventory() -> Archive
-
 pub fn new_progress() -> Progress
 
 pub fn new_roles(Bool) -> Roles
@@ -68,13 +60,11 @@ pub fn new_steps(String, String) -> Steps
 
 pub fn new_system() -> SystemFiles
 
-pub fn observe(Forwarding, String, String, Double) -> String
+pub fn observe(Forwarding, String, String, Double) -> (String, Int32)?
 
 pub fn open_archive(Bytes) -> Archive
 
 pub fn proxy(Https) -> Bool
-
-pub fn put_entry(Archive, String, Int32, Int32, String, Bytes) -> Unit
 
 pub fn role_line(Roles, String) -> Unit
 
@@ -90,13 +80,7 @@ pub fn slot_http(String, String) -> String
 
 pub fn slot_line(String) -> String
 
-pub fn stage_list(String) -> String
-
 pub fn stages(String) -> Array[Array[String]]
-
-pub fn summary(String, @json.Json, String) -> String raise
-
-pub fn system_error(Archive, SystemFiles, String) -> String
 
 pub fn tcp_summary(String, Int32) -> String
 

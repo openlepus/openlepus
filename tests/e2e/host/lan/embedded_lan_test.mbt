@@ -4,7 +4,7 @@
 async test "standalone wired device serves DHCP, local names and HTTPS" {
   assert_eq(@lab.profile(), "combined")
   assert_true(@env.get_env_var("OPENLEPUS_SERVICES") is None)
-  isolated(timeout=240000, (group, dir) => {
+  @lab.isolated(timeout=240000, (group, dir) => {
     let image = @lab.artifact("device/boot.cpio")
     assert_eq(
       @process.run("stat", ["-c", "%a", image], stdout=Collect)
@@ -14,8 +14,7 @@ async test "standalone wired device serves DHCP, local names and HTTPS" {
     )
     @lab.production(dir, "device", "device-init")
     let fingerprint = @lab.identity("device", @fs.read_binary(image), [])
-    let cpus = @env.get_env_var("OPENLEPUS_ROUTER_CPUS").unwrap_or("1")
-    assert_true(cpus is ("1" | "2" | "3" | "4"))
+    let cpus = @lab.router_cpus()
     async fn base(reuse : Bool) -> Array[String] {
       let args = @lab.qemu(
         image, "OPENLEPUS_ROLE=router mac80211_hwsim.radios=0 OPENLEPUS_WAN=eth1 OPENLEPUS_LAN=eth0",

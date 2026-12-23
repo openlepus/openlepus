@@ -40,11 +40,6 @@ pub fn stages(path : String) -> Array[Array[String]] {
 }
 
 ///|
-pub fn stage_list(path : String) -> String {
-  Json::array(stages(path).map(row => Json::array(row.map(str)))).stringify()
-}
-
-///|
 fn banner(line : String) -> String {
   match line.split(" ").to_array() {
     ["startup", name] if name
@@ -124,7 +119,7 @@ pub fn observe(
   role : String,
   line : String,
   now : Double,
-) -> String {
+) -> (String, Int32)? {
   let name = match role {
     "router" => banner(line)
     "client" => {
@@ -132,28 +127,28 @@ pub fn observe(
         state is ("up" | "down") &&
         decimal(n, 19) &&
         !n.has_prefix("0") else {
-        return ""
+        return None
       }
-      let seq = @string.parse_int64(n, radix=10) catch { _ => return "" }
+      let seq = @string.parse_int64(n, radix=10) catch { _ => return None }
       if seq <= t.seq {
-        return ""
+        return None
       }
       t.seq = seq
       let recovered = t.down && state == "up"
       t.down = state == "down"
       if !recovered || !t.marks.contains("pid1") {
-        return ""
+        return None
       }
       "forwarded"
     }
-    _ => return ""
+    _ => return None
   }
   if name == "" || t.marks.contains(name) {
-    return ""
+    return None
   }
   let ms = @math.floor(now - t.start + 0.5).to_int()
   t.marks[name] = ms
-  Json::array([str(name), number(ms)]).stringify()
+  Some((name, ms))
 }
 
 ///|
@@ -168,12 +163,6 @@ fn cell(values : Array[Int32], total : Int32) -> String {
   let n = values.length()
   let count = if n == total { "" } else { " (\{n}/\{total})" }
   "\{values[(n-1)/2]} / \{values[(95*n-1)/100]}\{count}"
-}
-
-///|
-pub fn summary(path : String, rows : Json, profile : String) -> String raise {
-  let data : Array[(String, Map[String, Int32])] = @json.from_json(rows)
-  forwarding_summary(path, data, profile)
 }
 
 ///|

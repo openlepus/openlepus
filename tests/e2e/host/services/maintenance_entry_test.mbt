@@ -2,7 +2,7 @@
 async fn direct(profile : String) -> Unit {
   let text = entry("/bin/uptime", [], 0, profile~)
   guard text.trim().split(" ").to_array() is ["Uptime:", seconds, "s"] else {
-    fail("invalid uptime")
+    fail(profile + ": invalid uptime")
   }
   assert_true(@string.parse_int64(seconds) >= 0L)
   for
@@ -33,28 +33,25 @@ async fn reject_markers(profile : String) -> Unit {
           ("lepus", ["shell"]),
         ] {
         let out = entry(name, args, 64, profile~, vars=[marker + "=" + value])
-        assert_false(out.contains("Uptime:"))
+        assert_false(
+          out.contains("Uptime:"),
+          msg=profile + " " + marker + " " + name,
+        )
       }
     }
   }
 }
 
 ///|
-async test "maintenance dispatches direct commands and preserves invalid arguments" {
-  direct("providers")
+async test "diagnostic profiles dispatch commands and preserve invalid arguments" {
+  for profile in ["providers", "providers_development"] {
+    direct(profile)
+  }
 }
 
 ///|
-async test "development dispatches direct commands and preserves invalid arguments" {
-  direct("providers_development")
-}
-
-///|
-async test "maintenance rejects each retired WAN marker before diagnostics or login" {
-  reject_markers("providers")
-}
-
-///|
-async test "development rejects each retired WAN marker before diagnostics or login" {
-  reject_markers("providers_development")
+async test "diagnostic profiles reject retired WAN markers before diagnostics or login" {
+  for profile in ["providers", "providers_development"] {
+    reject_markers(profile)
+  }
 }

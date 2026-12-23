@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Exercise the public launcher with only the Linux and MoonBit tools on PATH.
-# The hosted runner also has Node installed for the legacy suites.
+# Limit the host checks to the declared build tools and system utilities.
 set -euo pipefail
 bin=$(mktemp -d)
 trap 'rm -rf -- "$bin"' EXIT

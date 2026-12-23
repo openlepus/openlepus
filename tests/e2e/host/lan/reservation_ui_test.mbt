@@ -1,7 +1,7 @@
 ///|
 async test "wired guest reservations across two dashboard languages and a rollback" {
   assert_eq(@lab.profile(), "native")
-  isolated(timeout=180000, (group, dir) => {
+  @lab.isolated(timeout=180000, (group, dir) => {
     let port = @lab.free_port()
     let args = @lab.qemu(
       @lab.wired_image(dir, services="native"),

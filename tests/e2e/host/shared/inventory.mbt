@@ -65,20 +65,6 @@ pub fn check_commands(
 }
 
 ///|
-pub fn command_error(
-  a : Archive,
-  paths : String,
-  lepus : Bytes,
-  init : Bytes,
-  legacy : Bool,
-) -> String {
-  check_commands(a, @json.from_json(@json.parse(paths)), lepus, init, legacy) catch {
-    err => return err.to_string()
-  }
-  ""
-}
-
-///|
 struct SystemFiles {
   files : Map[String, (Int32, Bytes)]
 }
@@ -140,18 +126,6 @@ pub fn check_system(
       fail("unexpected system file " + path)
     }
   }
-}
-
-///|
-pub fn system_error(
-  a : Archive,
-  system : SystemFiles,
-  commands : String,
-) -> String {
-  check_system(a, system, @json.from_json(@json.parse(commands))) catch {
-    err => return err.to_string()
-  }
-  ""
 }
 
 ///|

@@ -22,7 +22,7 @@ fn field(code : Byte, part : Bytes) -> Bytes {
 }
 
 ///|
-pub fn duid(n : Int32) -> Bytes {
+fn duid(n : Int32) -> Bytes {
   @lab.join_bytes([
     b"\xff\x00\x00\x00",
     Bytes::from_array([n.to_byte()]),

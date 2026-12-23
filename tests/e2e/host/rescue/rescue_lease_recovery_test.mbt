@@ -17,9 +17,9 @@ async test "Web Rescue keeps volatile leases separate from the returning Linux o
     for (name, kind) in [("rescue.test", 1), ("ready.openlepus.test", 16)] {
       let q = @network.question(link.next_id(), name, kind~)
       let record = if router && kind == 16 {
-        rr(16, b"\x05wired", ttl=0)
+        @network.dns_record(16, b"\x05wired", ttl=0)
       } else if !router && kind == 1 {
-        rr(1, link.scope.server, ttl=0)
+        @network.dns_record(1, link.scope.server, ttl=0)
       } else {
         b""
       }
@@ -27,7 +27,7 @@ async test "Web Rescue keeps volatile leases separate from the returning Linux o
         link,
         link.scope.first,
         q,
-        answer_dns(
+        @network.dns_answer(
           q,
           aa=true,
           ra=router,
@@ -37,7 +37,7 @@ async test "Web Rescue keeps volatile leases separate from the returning Linux o
       )
     }
   }
-  isolated(timeout=120000, (group, dir) => {
+  @lab.isolated(timeout=120000, (group, dir) => {
     @fs.mkdir(dir + "/seed")
     @fs.write_text(
       dir + "/seed/settings",
@@ -45,7 +45,7 @@ async test "Web Rescue keeps volatile leases separate from the returning Linux o
         #|{"wan_mode":"Static","wan":"192.0.2.2","wan_prefix":24,"gateway":"192.0.2.1","resolver":"192.0.2.1","lan":"10.42.0.1","lan_prefix":24,"first":"10.42.0.100","last":"10.42.0.103","allow_http":true,"reservations":[{"mac":"52:54:00:00:13:03","address":"10.42.0.103"}]}
       ),
     )
-    wired_router(group, dir, small=true, handoff=true, first=true, l => {
+    @network.wired_router(group, dir, small=true, handoff=true, first=true, l => {
       assert_eq(l.bind(1, "", requested=reserved), linux)
       owner(l)
     })
@@ -74,7 +74,7 @@ async test "Web Rescue keeps volatile leases separate from the returning Linux o
       @fs.read_binary(disk) == before,
       msg="Rescue changed the Linux state disk",
     )
-    wired_router(
+    @network.wired_router(
       group,
       dir,
       small=true,

@@ -1,7 +1,7 @@
 ///|
 async test "native LAN restores confirmed reservations and lease DNS after reboot during a trial" {
   assert_eq(@lab.profile(), "native")
-  isolated(timeout=180000, (group, dir) => {
+  @lab.isolated(timeout=180000, (group, dir) => {
     let mut offline = None
     let fixed = b"\x0a\x2a\x00\x97"
     wired_session(group, dir, "lan-reboot", (router, link, cmd) => {

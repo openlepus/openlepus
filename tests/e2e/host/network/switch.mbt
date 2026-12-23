@@ -1,7 +1,7 @@
 ///|
 /// Multiplex the relay and a packet client onto the same isolated LAN.
 /// Only multicast frames and each client's own replies reach that port.
-pub fn switch_lan(
+fn switch_lan(
   group : @async.TaskGroup,
   router : @socket.Tcp,
   relay : @socket.Tcp,

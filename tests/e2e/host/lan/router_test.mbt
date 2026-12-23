@@ -1,26 +1,11 @@
 ///|
-async fn isolated(
-  timeout~ : Int32 = 75000,
-  run : async (@async.TaskGroup, String) -> Unit,
-) -> Unit {
-  let dir = @fs.tmpdir(prefix="openlepus-lan-")
-  defer @async.protect_from_cancel(() => @fs.remove(dir, recursive=true))
-  @async.with_timeout(timeout, () => {
-    @async.with_task_group(group => run(group, dir))
-  })
-}
-
-///|
 async fn router_args(
   dir : String,
   extra : String,
   reuse~ : Bool = false,
   seeded~ : Bool = false,
 ) -> Array[String] {
-  let cpus = @env.get_env_var("OPENLEPUS_ROUTER_CPUS").unwrap_or("1")
-  guard cpus is ("1" | "2" | "3" | "4") else {
-    fail("invalid router CPU count")
-  }
+  let cpus = @lab.router_cpus()
   let profile = @lab.profile()
   let quick = @env.get_env_var("OPENLEPUS_TEST_MODE") == Some("quick")
   let services = if profile == "combined" {
