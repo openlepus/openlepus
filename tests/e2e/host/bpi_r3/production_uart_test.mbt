@@ -1,21 +1,4 @@
 ///|
-fn hardware_layout(data : Bytes) -> Array[String] raise {
-  let list = @shared.open_archive(data).paths()
-  for name in ["init", "etc/lepus-layout", "sbin/lepus", "sbin", "sbin/nft"] {
-    assert_true(list.contains(name))
-  }
-  assert_true(list.search("sbin").unwrap() < list.search("sbin/nft").unwrap())
-  for
-    name in [
-      "usr/sbin/nft", "router", "network", "lab", "observer", "usr/sbin/dnsmasq",
-    ] {
-    assert_false(list.contains(name))
-  }
-  assert_false(list.any(name => name.has_prefix("usr/sbin/lepus-")))
-  list
-}
-
-///|
 async fn Board::check_wired(self : Board, identity : String) -> Unit {
   guard identity.trim().split(" ").to_array()
     is ["Wired", "device", id, "certificate", "SHA256", pin] &&
@@ -103,7 +86,7 @@ async test "production UART stays log-only while HTTPS remains available" {
   }
   let identity = "device-" + target
   let data = @lab.load(identity + "/boot.cpio")
-  let entries = hardware_layout(data)
+  let entries = @lab.hardware_layout(data)
   for
     name in [
       "bin/lsh", "bin/login", "etc/lepus-serial-credential", "etc/lepus-native-shell",

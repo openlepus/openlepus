@@ -61,6 +61,7 @@ async fn main {
   let lab : Lab = { browser, origin: "https://127.0.0.1:" + port, readers: [], }
   @async.with_timeout(@string.parse_int(timeout), () => {
     match scenario {
+      "embedded" => embedded(lab)
       "forwarding" => {
         let page = lab.admin()
         page.locator("#update-toggle").click()

@@ -248,7 +248,7 @@ The [pre-boot checks](../tools/run.mbtx) ran U-Boot and the EFI application on i
 | Fixed address and DHCP-only controls | Direct access remained available. DHCP alone supplied a 60 s lease without a gateway or resolver. Filling all four slots left static access usable. Renewal completed during a read-only scan. |
 | DHCP and DNS, absent and damaged disk | [Chrome](../tests/e2e/rescue-name.test.mjs) used the client's resolver for `rescue.test` to reach the page and a fresh event in English and Simplified Chinese. No upstream was available. DNS requires DHCP in this profile. |
 | Local DNS under load | A stalled TCP pair exhausted both slots. UDP still answered, timed-out slots were reusable and a later TCP query worked. The local record has TTL zero. |
-| [Linux → firmware → Linux](../tests/e2e/rescue-lease-recovery.test.mjs) | The hash of the Linux disk was unchanged. The firmware used its own volatile pool. Linux rejected the recovery address, excluded a competing client from the saved lease, acknowledged the returning client and restored its reservation. |
+| [Linux → firmware → Linux](../tests/e2e/host/lan/rescue_lease_recovery_test.mbt) | The content of the Linux disk was unchanged. The firmware used its own volatile pool. Linux rejected the recovery address, excluded a competing client from the saved lease, acknowledged the returning client and restored its reservation. |
 
 The client received an address and resolver in 82 ms without media and 88 ms with damaged media. It made 21 lookups on each boot. The slowest took 28 and 41 ms respectively. A separate read-only scan permitted another seven lookups. Diagnostic maxima across the instrumented DNS runs were 11,618 tracked heap bytes, 15,696 lwIP heap bytes and 19 of 24 TCP control blocks.
 
@@ -300,7 +300,7 @@ The independent [wire client](../tests/e2e/dhcp-client.mjs) verifies the transac
 
 ### DNS
 
-The [host fixture](../tests/e2e/host/lan/dns_forwarder_test.mbt) controls upstream packets. The [firmware client](../tests/e2e/rescue-dns.test.mjs) and [browser](../tests/e2e/rescue-name.test.mjs) use a separate virtual link. Forwarding, failure caching and failover have no UEFI counterpart.
+The [host fixture](../tests/e2e/host/lan/dns_forwarder_test.mbt) controls upstream packets. The [firmware client](../tests/e2e/host/lan/rescue_dns_test.mbt) and [browser](../tests/e2e/rescue-name.test.mjs) use a separate virtual link. Forwarding, failure caching and failover have no UEFI counterpart.
 
 | Case and expectation | Linux | UEFI Web Rescue | Reference and boundary |
 | --- | --- | --- | --- |

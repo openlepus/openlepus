@@ -43,6 +43,7 @@ async fn wired_router(
   reuse~ : Bool = false,
   ro~ : Bool = false,
   small~ : Bool = false,
+  handoff~ : Bool = false,
   timeout~ : Int32 = 10000,
   first~ : Bool = false,
   run : async (@network.Link) -> Unit,
@@ -78,7 +79,11 @@ async fn wired_router(
   @lab.link(
     args,
     "lan",
-    "12:01",
+    if handoff {
+      "03:01"
+    } else {
+      "12:01"
+    },
     "server=off,addr.type=inet,addr.host=127.0.0.1,addr.port=" +
     listener.local_addr().port.to_string(),
   )
@@ -98,7 +103,11 @@ async fn wired_router(
   run(
     @network.Link::new(
       socket,
-      b"\x52\x54\x00\x00\x12\x01",
+      if handoff {
+        b"\x52\x54\x00\x00\x03\x01"
+      } else {
+        b"\x52\x54\x00\x00\x12\x01"
+      },
       reference=!(profile is ("dhcp" | "native")),
       ethernet_id=!small,
       last=if small { 103 } else { 150 },

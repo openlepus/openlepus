@@ -10,6 +10,10 @@ pub struct Peer {
   mut queries : Int32
   unicast : Bool
   rebind : Bool
+  silent_first : Bool
+  mut first : Bytes?
+  mut next : Bytes?
+  mut unanswered : Int32
   mut renewal : Bytes?
   mut renewals : Int32
   mut rebindings : Int32
@@ -187,6 +191,26 @@ fn Peer::answer(self : Peer, f : Bytes) -> Bytes? raise {
   // A T2 ACK can identify a different renewal server.
   let mut source = server
   let mut identifier = server
+  if self.silent_first {
+    let xid = msg[4:8].to_owned()
+    if kind == 1 && self.first is None {
+      self.first = Some(xid)
+    }
+    if self.first == Some(xid) {
+      if kind == 3 {
+        assert_eq(dhcp_options(msg.to_owned())[54], replacement)
+        self.unanswered += 1
+        return None
+      }
+      source = replacement
+      identifier = replacement
+    } else if kind == 1 {
+      self.next = Some(xid)
+    } else if selecting {
+      assert_eq(self.next, Some(xid))
+      assert_eq(dhcp_options(msg.to_owned())[54], server)
+    }
+  }
   if self.rebind && kind == 3 && msg[12:16] != Bytes::make(4, 0)[:] {
     let opts = dhcp_options(msg.to_owned())
     assert_true(msg[12:16] == lease[:] && f[26:30] == lease[:])
@@ -280,6 +304,7 @@ pub fn upstream_connection(
   socket : @socket.Tcp,
   unicast~ : Bool = false,
   rebind~ : Bool = false,
+  silent_first~ : Bool = false,
 ) -> Peer {
   let peer : Peer = {
     acks: 0,
@@ -287,6 +312,10 @@ pub fn upstream_connection(
     queries: 0,
     unicast,
     rebind,
+    silent_first,
+    first: None,
+    next: None,
+    unanswered: 0,
     renewal: None,
     renewals: 0,
     rebindings: 0,

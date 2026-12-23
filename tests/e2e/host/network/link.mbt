@@ -5,7 +5,24 @@ pub let router_ip = b"\x0a\x2a\x00\x01"
 pub let all = b"\xff\xff\xff\xff\xff\xff"
 
 ///|
+pub(all) enum Scope {
+  Router
+  Rescue(dns~ : Bool)
+}
+
+///|
+pub struct LinkScope {
+  server : Bytes
+  first : Bytes
+  spare : Bytes
+  duration : Int32
+  router : Bool
+  dns : Bool
+}
+
+///|
 pub struct Link {
+  scope : LinkScope
   socket : @socket.Tcp
   mut gateway : Bytes
   mut seq : Int32
@@ -74,7 +91,7 @@ pub async fn Link::receive(
   n : Int32,
   addr : Bytes,
   port : Int32,
-  src~ : Bytes = router_ip,
+  src? : Bytes,
 ) -> Bytes {
   @async.with_timeout(l.timeout, () => {
     for ;; {
@@ -95,10 +112,10 @@ pub async fn Link::receive(
               client(n),
               addr,
               l.gateway,
-              router_ip,
+              l.scope.server,
             ]),
           )
-        } else if port == 0 && f[28:32] == router_ip[:] {
+        } else if port == 0 && f[28:32] == l.scope.server[:] {
           break f[22:28].to_owned()
         }
       }
@@ -109,7 +126,9 @@ pub async fn Link::receive(
         assert_eq(f[6] & 3, 2)
         l.gateway = f[6:12].to_owned()
       }
-      assert_true(f[6:12] == l.gateway[:] && f[26:30] == src[:])
+      assert_true(
+        f[6:12] == l.gateway[:] && f[26:30] == src.unwrap_or(l.scope.server)[:],
+      )
       let dst = if addr == b"\xff\xff\xff\xff" { all } else { client(n) }
       assert_true(f[:6] == dst[:] && f[30:34] == addr[:])
       assert_eq(@lab.u16(f, 36), if port == 67 { 68 } else { 49156 })
@@ -131,7 +150,7 @@ pub async fn Link::resolve(l : Link, n : Int32, addr : Bytes) -> Unit {
       client(n),
       addr,
       Bytes::make(6, 0),
-      router_ip,
+      l.scope.server,
     ]),
   )
   assert_eq(l.receive(n, addr, 0), l.gateway)
@@ -170,7 +189,7 @@ pub async fn Link::request(
   } else {
     None
   }
-  let server = if selected { Some(router_ip) } else { None }
+  let server = if selected { Some(l.scope.server) } else { None }
   let ci = if unicast { addr } else { None }
   let wanted = if unicast { None } else { addr }
   let req = l.send_dhcp(
@@ -250,7 +269,7 @@ fn Link::verify_dhcp(
   assert_eq(opts.get(61), if l.reference || omit_id { None } else { Some(id) })
   if nak || kind == 8 {
     assert_eq(r[16:20].to_owned(), Bytes::make(4, 0))
-    assert_eq(opts[54], router_ip)
+    assert_eq(opts[54], l.scope.server)
     for key in [51, 58, 59] {
       assert_false(opts.contains(key))
     }
@@ -259,11 +278,11 @@ fn Link::verify_dhcp(
     }
   }
   for key in [54, 3, 6] {
-    if key == 3 && !router {
-      assert_false(opts.contains(3))
+    if (key == 3 && (!router || !l.scope.router)) || (key == 6 && !l.scope.dns) {
+      assert_false(opts.contains(key))
       continue
     }
-    assert_eq(opts[key], router_ip)
+    assert_eq(opts[key], l.scope.server)
   }
   assert_eq(opts[1], b"\xff\xff\xff\x00")
   if kind == 8 {
@@ -273,7 +292,7 @@ fn Link::verify_dhcp(
   let expected = if original is Some((grant, _)) {
     grant
   } else {
-    seconds.unwrap_or(3600)
+    seconds.unwrap_or(l.scope.duration)
   }
   if l.reference {
     assert_eq(lease, if expected < 120 { 120 } else { expected })
@@ -294,7 +313,9 @@ fn Link::verify_dhcp(
   }
   let result = r[16:20].to_owned()
   assert_true(
-    result[:3] == router_ip[:3] && result[3] >= 100 && result[3] <= l.last,
+    result[:3] == l.scope.server[:3] &&
+    result[3] >= l.scope.first[3] &&
+    result[3] <= l.last,
   )
   if kind == 3 {
     assert_eq(result, addr.unwrap())
@@ -396,7 +417,7 @@ pub async fn Link::lookup(
         },
         kind=if aaaa { 28 } else { 1 },
       )
-      udp(l.socket, client(n), l.gateway, addr, router_ip, 49156, 53, q)
+      udp(l.socket, client(n), l.gateway, addr, l.scope.server, 49156, 53, q)
       let result = l.receive(n, addr, 53)
       if result == answer(q, value, nodata=aaaa) {
         break
@@ -434,12 +455,46 @@ pub fn Link::new(
   socket : @socket.Tcp,
   gateway : Bytes,
   seq~ : Int32 = 0,
+  scope~ : Scope = Router,
   ethernet_id~ : Bool = false,
   reference~ : Bool = false,
   last~ : Byte = 150,
   timeout~ : Int32 = 12000,
 ) -> Link {
-  { socket, gateway, seq, ethernet_id, reference, last, timeout, }
+  let config : LinkScope = match scope {
+    Router =>
+      {
+        server: router_ip,
+        first: b"\x0a\x2a\x00\x64",
+        spare: b"\x0a\x2a\x00\x09",
+        duration: 3600,
+        router: true,
+        dns: true,
+      }
+    Rescue(dns~) =>
+      {
+        server: b"\x0a\x00\x02\x0f",
+        first: b"\x0a\x00\x02\x20",
+        spare: b"\x0a\x00\x02\x24",
+        duration: 60,
+        router: false,
+        dns,
+      }
+  }
+  {
+    socket,
+    gateway,
+    seq,
+    ethernet_id,
+    reference,
+    last: if config.router {
+      last
+    } else {
+      35
+    },
+    timeout,
+    scope: config,
+  }
 }
 
 ///|

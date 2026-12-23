@@ -20,11 +20,15 @@ pub fn checksum(Bytes) -> Bytes
 
 pub async fn console(@async.TaskGroup, Array[String], on_line? : (String) -> Unit) -> Console
 
+pub async fn damaged_disk(String) -> Unit
+
 pub fn dhcp_options(Bytes) -> Map[Int32, Bytes] raise
 
 pub async fn fixture(String, String, Array[String], async (@async.TaskGroup, Console) -> Unit) -> Unit
 
 pub async fn free_port() -> String
+
+pub fn hardware_layout(Bytes) -> Array[String] raise
 
 pub async fn identity(String, Bytes, Array[Bytes]) -> String
 
@@ -36,6 +40,10 @@ pub fn link(Array[String], String, String, String, control? : Bool) -> Unit
 
 pub async fn load(String) -> Bytes
 
+pub async fn media_read(String, Bool) -> Int64
+
+pub async fn production(String, String, String, tf? : Bool) -> Unit
+
 pub fn profile() -> String raise
 
 pub fn qemu(String, String) -> Array[String]
@@ -43,6 +51,8 @@ pub fn qemu(String, String) -> Array[String]
 pub let root : String
 
 pub async fn run_browser(@async.TaskGroup, Array[String], Map[String, String], async (String, String) -> String) -> Unit
+
+pub async fn sizes(String) -> (Int32, Int32)
 
 pub async fn spki(String, String) -> String
 
@@ -52,7 +62,7 @@ pub fn u16(Bytes, Int32) -> Int32
 
 pub async fn upstream(@async.TaskGroup, String) -> Peer
 
-pub fn upstream_connection(@async.TaskGroup, @socket.Tcp, unicast? : Bool, rebind? : Bool) -> Peer
+pub fn upstream_connection(@async.TaskGroup, @socket.Tcp, unicast? : Bool, rebind? : Bool, silent_first? : Bool) -> Peer
 
 pub async fn wired_image(String, image? : String, services? : String) -> String
 
@@ -88,6 +98,10 @@ pub struct Peer {
   mut queries : Int32
   unicast : Bool
   rebind : Bool
+  silent_first : Bool
+  mut first : Bytes?
+  mut next : Bytes?
+  mut unanswered : Int32
   mut renewal : Bytes?
   mut renewals : Int32
   mut rebindings : Int32

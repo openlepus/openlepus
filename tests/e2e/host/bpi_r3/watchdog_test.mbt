@@ -54,7 +54,7 @@ async test "hardware watchdog restores DNS and DHCP after stalled supervision an
   card(
     "watchdog",
     dir => {
-      production(dir, "device-watchdog", "watchdog-init")
+      @lab.production(dir, "device-watchdog", "watchdog-init")
       assert_true(
         @lab.load("device-watchdog/boot.cpio").find(
           @lab.load("aarch64/device-init"),

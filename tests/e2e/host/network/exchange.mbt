@@ -43,7 +43,7 @@ pub async fn Link::transmit(l : Link, req : Exchange) -> Unit {
     },
     req.ci.unwrap_or(Bytes::make(4, 0)),
     if req.unicast {
-      router_ip
+      l.scope.server
     } else {
       b"\xff\xff\xff\xff"
     },
@@ -234,10 +234,10 @@ pub fn Link::verify(
   assert_true(
     f[:6] == dst[:] &&
     f[6:12] == l.gateway[:] &&
-    f[26:30] == router_ip[:] &&
+    f[26:30] == l.scope.server[:] &&
     f[30:34] == target[:],
   )
-  let original = grant.map(g => (g.seconds.unwrap_or(3600), g.sent))
+  let original = grant.map(g => (g.seconds.unwrap_or(l.scope.duration), g.sent))
   l.verify_dhcp(
     r,
     client(req.n),

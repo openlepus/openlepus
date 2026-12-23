@@ -157,6 +157,8 @@ fn answer_dns(
   extra~ : Bytes = b"",
   code~ : Int32 = 0,
   tc~ : Bool = false,
+  aa~ : Bool = false,
+  ra~ : Bool = true,
 ) -> Bytes {
   let mut end = 12
   while q[end] != 0 {
@@ -167,7 +169,13 @@ fn answer_dns(
   }
   @lab.join_bytes([
     q[:2].to_owned(),
-    @lab.word(0x8180 + code + (if tc { 512 } else { 0 })),
+    @lab.word(
+      0x8100 +
+      (if aa { 1024 } else { 0 }) +
+      (if ra { 128 } else { 0 }) +
+      code +
+      (if tc { 512 } else { 0 }),
+    ),
     b"\x00\x01",
     count(record),
     count(authority),

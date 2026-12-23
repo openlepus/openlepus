@@ -2,7 +2,7 @@
 async test "native maintenance keeps WAN renewal, gateway probing and Web available" {
   let data = @lab.load(profile + "/boot.cpio")
   ignore(@lab.identity(profile, data, []))
-  ignore(hardware_layout(data))
+  ignore(@lab.hardware_layout(data))
   let archive = @shared.open_archive(data)
   assert_eq(@shared.audit(archive), [])
   board(

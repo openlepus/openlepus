@@ -53,6 +53,7 @@ pub struct Exchange {
 }
 
 pub struct Link {
+  scope : LinkScope
   socket : @socket.Tcp
   mut gateway : Bytes
   mut seq : Int32
@@ -63,7 +64,7 @@ pub struct Link {
 }
 pub async fn Link::bind(Self, Int32, String, requested? : Bytes, omit_id? : Bool, identifier? : Bytes, seconds? : Int32) -> Bytes
 pub async fn Link::lookup(Self, Int32, Bytes, String, Bytes?, previous? : Bytes, timeout? : Int32, aaaa? : Bool) -> Unit
-pub fn Link::new(@socket.Tcp, Bytes, seq? : Int32, ethernet_id? : Bool, reference? : Bool, last? : Byte, timeout? : Int32) -> Self
+pub fn Link::new(@socket.Tcp, Bytes, seq? : Int32, scope? : Scope, ethernet_id? : Bool, reference? : Bool, last? : Byte, timeout? : Int32) -> Self
 pub fn Link::next_id(Self) -> Int32
 pub async fn Link::next_response(Self, Map[Bytes, Int32], Array[Bytes], timeout? : Int32) -> Bytes
 pub async fn Link::quiet(Self) -> Unit
@@ -73,6 +74,20 @@ pub async fn Link::resolve(Self, Int32, Bytes) -> Unit
 pub async fn Link::send_dhcp(Self, Int32, Int32, id? : Bytes, name? : String, ci? : Bytes, wanted? : Bytes, server? : Bytes, xid? : Bytes, flood? : Bool, unicast? : Bool, split? : Bool, invalid? : Bool, large? : Bool, router? : Bool, seconds? : Int32) -> Exchange
 pub async fn Link::transmit(Self, Exchange) -> Unit
 pub fn Link::verify(Self, Exchange, Bytes, nak? : Bool, grant? : Exchange) -> Bytes raise
+
+pub struct LinkScope {
+  server : Bytes
+  first : Bytes
+  spare : Bytes
+  duration : Int32
+  router : Bool
+  dns : Bool
+}
+
+pub(all) enum Scope {
+  Router
+  Rescue(dns~ : Bool)
+}
 
 // Type aliases
 

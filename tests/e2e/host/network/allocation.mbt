@@ -64,7 +64,7 @@ async fn Clients::select(
     split~,
     large~,
     xid=discover.xid,
-    server=router_ip,
+    server=self.link.scope.server,
     wanted=ip,
   )
   assert_eq(self.reply(select), ip)
@@ -75,7 +75,7 @@ async fn Clients::select(
 ///|
 pub async fn check_occupied(link : Link) -> Unit {
   let c : Clients = { link, owners: Map([]), probes: [], }
-  let first = b"\x0a\x2a\x00\x64"
+  let first = link.scope.first
   c.resolve(240, first)
   let discover = link.send_dhcp(241, 1, id=duid(241), wanted=first)
   let alternative = c.reply(discover)
@@ -89,7 +89,7 @@ pub async fn check_occupied(link : Link) -> Unit {
         id=duid(241),
         xid=discover.xid,
         wanted=alternative,
-        server=router_ip,
+        server=link.scope.server,
       ),
     ),
   )
@@ -102,7 +102,13 @@ pub async fn check_occupied(link : Link) -> Unit {
     used.push(address)
     ignore(
       c.reply(
-        link.send_dhcp(n, 3, xid=req.xid, wanted=address, server=router_ip),
+        link.send_dhcp(
+          n,
+          3,
+          xid=req.xid,
+          wanted=address,
+          server=link.scope.server,
+        ),
       ),
     )
   }
@@ -118,8 +124,8 @@ pub async fn check_occupied(link : Link) -> Unit {
 ///|
 pub async fn check_dhcp(link : Link) -> Unit {
   let c : Clients = { link, owners: Map([]), probes: [], }
-  let first = b"\x0a\x2a\x00\x64"
-  let spare = b"\x0a\x2a\x00\x09"
+  let first = link.scope.first
+  let spare = link.scope.spare
   let wrong = b"\x0b\x2a\x00\x64"
   let reference = link.reference
   ignore(link.send_dhcp(1, 3, wanted=first))
@@ -163,7 +169,7 @@ pub async fn check_dhcp(link : Link) -> Unit {
         id=r.id,
         xid=r.xid,
         flood=r.flood,
-        server=router_ip,
+        server=link.scope.server,
         wanted=offers[i],
       ),
     )
@@ -206,13 +212,29 @@ pub async fn check_dhcp(link : Link) -> Unit {
   ignore(link.send_dhcp(4, 1, wanted=ip_b))
   link.quiet()
   renew()
-  ignore(link.send_dhcp(3, 7, id=b"", ci=ip_c, server=router_ip, unicast=true))
+  ignore(
+    link.send_dhcp(
+      3,
+      7,
+      id=b"",
+      ci=ip_c,
+      server=link.scope.server,
+      unicast=true,
+    ),
+  )
   c.owners.remove(ip_c)
   let large = @lab.join_bytes([b"\x00", Bytes::make(258, 97)])
   if !reference {
     assert_eq(c.select(7, id=large, large=true).0, ip_c)
     ignore(
-      link.send_dhcp(7, 7, id=large, ci=ip_c, server=router_ip, unicast=true),
+      link.send_dhcp(
+        7,
+        7,
+        id=large,
+        ci=ip_c,
+        server=link.scope.server,
+        unicast=true,
+      ),
     )
     c.owners.remove(ip_c)
   }
@@ -223,7 +245,7 @@ pub async fn check_dhcp(link : Link) -> Unit {
     3,
     xid=discover.xid,
     wanted=ip_c,
-    server=router_ip,
+    server=link.scope.server,
     seconds=8,
   )
   let rival = link.send_dhcp(
@@ -231,7 +253,7 @@ pub async fn check_dhcp(link : Link) -> Unit {
     3,
     id=b"",
     wanted=ip_c,
-    server=router_ip,
+    server=link.scope.server,
     flood=false,
   )
   link.transmit(selecting)
@@ -244,7 +266,9 @@ pub async fn check_dhcp(link : Link) -> Unit {
   if reference {
     ignore(link.send_dhcp(5, 1, id=b""))
     link.quiet()
-    ignore(link.send_dhcp(4, 7, ci=ip_c, server=router_ip, unicast=true))
+    ignore(
+      link.send_dhcp(4, 7, ci=ip_c, server=link.scope.server, unicast=true),
+    )
   }
   let holder = if reference { 5 } else { 7 }
   let key = if reference { b"" } else { large }
@@ -255,7 +279,7 @@ pub async fn check_dhcp(link : Link) -> Unit {
       4,
       id=key,
       wanted=ip_c,
-      server=router_ip,
+      server=link.scope.server,
       flood=false,
     ),
   )

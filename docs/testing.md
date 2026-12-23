@@ -332,7 +332,7 @@ moon run tools/image.mbtx -- device
 moon run tools/e2e.mbtx -- embedded-lan
 ```
 
-The [ARM64 test](../tests/e2e/embedded-lan.test.mjs) boots `device/boot.cpio` directly on QEMU `virt` with an empty ext4 disk at `/dev/vda`. The controller starts one DHCPv4 server and one DNS forwarder. Both workers ship in the archive alongside the manager and controller. A missing worker fails startup. There is no dnsmasq fallback.
+The [ARM64 test](../tests/e2e/host/lan/embedded_lan_test.mbt) boots `device/boot.cpio` directly on QEMU `virt` with an empty ext4 disk at `/dev/vda`. The controller starts one DHCPv4 server and one DNS forwarder. Both workers ship in the archive alongside the manager and controller. A missing worker fails startup. There is no dnsmasq fallback.
 
 An isolated Ethernet client obtains a lease and resolves its local name. A second boot reuses the disk and exposes only local HTTPS over loopback. The browser verifies the matching certificate and checks the saved lease. This test covers direct Linux boot in emulation. Physical port mapping and board storage need separate verification.
 
@@ -532,9 +532,9 @@ The firmware offers its address in DHCP option 6 only if the client requests it 
 
 After [building the guests](#build-the-guests), run `moon run tools/run.mbtx -- probe rescue`. It includes the following checks.
 
-- [UDP and TCP](../tests/e2e/rescue-dns.test.mjs) use a private Unix stream. Check the reply source, mixed case, EDNS, the 1,232-byte limit, split and consecutive TCP frames, a third connection and recovery of both occupied slots. Check direct HTTP and UDP while both slots are occupied.
+- [UDP and TCP](../tests/e2e/host/lan/rescue_dns_test.mbt) use a private loopback stream. Check the reply source, mixed case, EDNS, the 1,232-byte limit, split and consecutive TCP frames, a third connection and recovery of both occupied slots. Check direct HTTP and UDP while both slots are occupied.
 - [Chrome](../tests/e2e/rescue-name.test.mjs) opens both languages through a loopback proxy restricted to the recovery origin. The [ARM64 client](../apps/network/rescue_http.mbt) resolves the name using only its leased resolver before connecting. It checks the result and sends the name in the HTTP Host header. The host never supplies an address. Verify renewal, a fresh lookup and continued event delivery during a disk scan.
-- [Linux takeover](../tests/e2e/rescue-lease-recovery.test.mjs) checks the Linux readiness name and recovery name before and after a firmware boot with the state disk attached read-only. Verify that each name belongs to its expected system and that Linux restores its own settings and leases.
+- [Linux takeover](../tests/e2e/host/lan/rescue_lease_recovery_test.mbt) checks the Linux readiness name and recovery name before and after a firmware boot with the state disk attached read-only. Verify that each name belongs to its expected system and that Linux restores its own settings and leases.
 
 The [transport adapter](../platform/efi/rescue/dns.c) reserves one UDP control block, one TCP listener and two TCP client slots. A partial frame has two seconds from its first byte. Idle and unacknowledged responses expire after three seconds. A peer can have one outstanding reply. Each pump pass submits at most one TCP answer and handles at most one incoming frame. Replies fit in 512 bytes. The larger synthetic TXT record set in the [codec test](../libs/model/service/dns/firmware_test.mbt) exercises truncation separately.
 
@@ -577,7 +577,7 @@ The [cold boot comparison](../tests/e2e/host/lan/lease_recovery_test.mbt) keeps 
 
 The [wired trial](../tests/e2e/host/lan/reservation_lease_test.mbt) hands the LAN from an ARM64 management client to independent DHCP peers during a pending removal. A client leases the address before rollback. Its original deadline limits renewal. After release, only the reserved MAC can obtain it. The [dashboard test](../tests/e2e/reservation-ui.test.mjs) uses two locales on the same router to confirm, roll back and remove a reservation.
 
-The [Linux and firmware transition](../tests/e2e/rescue-lease-recovery.test.mjs) in the Rescue probe stops each owner before starting its successor. Linux leaves a dynamic binding and an unused reservation. Firmware sees the state disk read-only and serves a different subnet. Compare the disk digest before and after Rescue, then boot Linux from that disk alone. Check the old address against a competing client before the original client's INIT-REBOOT request. Verify the reservation independently.
+The [Linux and firmware transition](../tests/e2e/host/lan/rescue_lease_recovery_test.mbt) in the Rescue probe stops each owner before starting its successor. Linux leaves a dynamic binding and an unused reservation. Firmware sees the state disk read-only and serves a different subnet. Compare the disk digest before and after Rescue, then boot Linux from that disk alone. Check the old address against a competing client before the original client's INIT-REBOOT request. Verify the reservation independently.
 
 Require exactly one owner per active role and subnet. Verify DHCP with DNS paused, a DNS restart with DHCP still running, lease service replacement with DNS still running, both dashboard languages, confirmation, expiry, interrupted trials, observer reconnect and WAN loss and return. Record [protocol differences](protocols.md#observed-differences) separately from availability. Omit `OPENLEPUS_SERVICES` on a fresh boot for the reference run.
 
