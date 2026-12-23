@@ -1,0 +1,134 @@
+///|
+/// This package runs inside Chrome before the dashboard loads. Playwright
+/// reads named properties and sends mode changes as DOM events.
+let window : @js.Any = @js.global_this()
+
+///|
+let doc : @js.Any = window["document"]
+
+///|
+fn element(selector : String) -> @js.Any {
+  doc._call("querySelector", [@js.any(selector)])
+}
+
+///|
+fn expose(name : String, get : () -> @js.Any) -> Unit {
+  ignore(@object.Object::defineProperty(window, name, get~))
+}
+
+///|
+fn now() -> Double {
+  window["performance"]._call("now", []).cast()
+}
+
+///|
+fn main {
+  expose("pageOrigin", () => window["performance"]["timeOrigin"])
+  expose("fitsWidth", () => {
+    let width : Int32 = doc["documentElement"]["scrollWidth"].cast()
+    @js.any(width <= window["innerWidth"].cast())
+  })
+  expose("dashboardLayout", layout)
+  expose("dashboardReadings", () => {
+    @js.from_entries([
+      ("name", element("#hostname")["textContent"]),
+      ("total", element("#total")["dataset"]["bytes"]),
+      ("available", element("#available")["dataset"]["bytes"]),
+      ("uptime", element("#uptime")["dataset"]["seconds"]),
+    ])
+  })
+  expose("dashboardScheme", () => {
+    window._call("getComputedStyle", [doc["documentElement"]])["colorScheme"]
+  })
+  expose("systemStatus", () => {
+    @js.any(
+      @js.from_async(async fn() {
+        let options = @js.from_entries([
+          ("signal", window["AbortSignal"]._call("timeout", [@js.any(4000)])),
+        ])
+        let pending : @js.Promise[@js.Any] = window
+          ._call("fetch", [@js.any("/api/v1/system"), options])
+          .cast()
+        pending.wait()["status"]
+      }),
+    )
+  })
+  match window["location"]["hash"].to_string() {
+    "#faults" => faults()
+    "#readers" => readers()
+    "#guest" => watch_batches(guest=true)
+    "#batches" => watch_batches()
+    _ => ()
+  }
+}
+
+///|
+fn layout() -> @js.Any {
+  let grid = window._call("getComputedStyle", [element(".dashboard")])
+  let columns = grid["gridTemplateColumns"].to_string().split(" ").count()
+  let left = element(".device h2")._call("getBoundingClientRect", [])["left"]
+  let images = @js.array_from(doc["images"]).every(img => {
+    let width : Int32 = img["naturalWidth"].cast()
+    width > 0
+  })
+  let icons = @js.array_from(doc._call("querySelectorAll", [@js.any(".icon")])).every(icon => {
+      let visible : Bool = icon._call("checkVisibility", []).cast()
+      !visible || !@js.equal(icon._call("getBBox", [])["width"], @js.any(0))
+    },
+  )
+  @js.from_entries([
+    ("columns", @js.any(columns)),
+    ("left", left),
+    ("images", @js.any(images)),
+    ("icons", @js.any(icons)),
+  ])
+}
+
+///|
+/// Exercise a real fetch from the CSS document's origin. Return only metadata.
+async fn request(topics : FixedArray[String]) -> @js.Any {
+  let body = @js.json_stringify(@js.from_entries([("topics", @js.any(topics))]))
+  let options = @js.from_entries([
+    ("method", @js.any("POST")),
+    ("body", @js.any(body)),
+    (
+      "headers",
+      @js.from_entries([("Content-Type", @js.any("application/json"))]),
+    ),
+    ("signal", window["AbortSignal"]._call("timeout", [@js.any(5000)])),
+  ])
+  let pending : @js.Promise[@js.Any] = window
+    ._call("fetch", [@js.any("/api/v1/events"), options])
+    .cast()
+  let response = pending.wait()
+  let headers = response["headers"]
+  if !response["ok"].cast() {
+    return @js.from_entries([
+      ("status", response["status"]),
+      ("code", headers._call("get", [@js.any("X-OpenLepus-Code")])),
+    ])
+  }
+  let reading : @js.Promise[String] = response._call("text", []).cast()
+  let text = reading.wait()
+  let snapshot = @js.json_parse(text.split("\n\n").to_array()[0][5:].to_owned())
+  @js.from_entries([
+    ("mime", headers._call("get", [@js.any("Content-Type")])),
+    ("type", snapshot["type"]),
+    ("revision", snapshot["revision"]),
+    ("keys", window["Object"]._call("keys", [snapshot["data"]])),
+    ("ended", @js.any(text.has_suffix("event: batch-end\ndata: next\n\n"))),
+  ])
+}
+
+///|
+fn readers() -> Unit {
+  expose("hostBatch", () => {
+    @js.any(@js.from_async(() => request(["system.hostname"])))
+  })
+  expose("uptimeBatch", () => {
+    @js.any(@js.from_async(() => request(["system.uptime"])))
+  })
+  expose("invalidBatch", () => {
+    @js.any(@js.from_async(() => request(["system.hostname", "unknown"])))
+  })
+}

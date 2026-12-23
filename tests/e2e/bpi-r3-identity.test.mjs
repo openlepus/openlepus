@@ -101,7 +101,7 @@ async function checkOfflinePair(dir, first, second, other) {
   await record("second", second);
   await record("other", other);
   const run = (name, cert = name) => {
-    const result = spawnSync(process.execPath, ["tests/e2e/bpi-r3-wired.mjs", "raw",
+    const result = spawnSync("moon", ["run", "tools/e2e.mbtx", "--", "bpi-r3-wired", "raw",
       dir + "/first", dir + "/first.pem", dir + "/" + name, dir + "/" + cert + ".pem"],
       {encoding:"utf8", timeout:10000});
     assert.equal(result.error, undefined);

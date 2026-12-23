@@ -1,0 +1,19 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/browser/routing"
+
+// Values
+
+// Errors
+
+// Types and methods
+type Feed
+
+type Lab
+
+type Reader
+
+type Subscription
+
+// Type aliases
+
+// Traits

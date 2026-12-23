@@ -1,23 +1,16 @@
-import { createHash } from "node:crypto";
+import {pathToFileURL} from "node:url";
+import core from "./host/_build/js/debug/build/shared/shared.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { buildPath } from "./artifacts.mjs";
-import { auditBusybox, readNewc } from "./image-busybox-audit.mjs";
+import { auditBusybox, readNewc, checked, inventory } from "./image-busybox-audit.mjs";
 import {checkCommandArchive} from "./command-archive.mjs";
 
 // A build token identifies the packaged application. It grants no slot or
 // update authority. Check against the actual linked bytes, not a checkout.
 export function tfBuild(entries) {
-  const file = entries.get("/etc/release");
-  assert(file && file.mode === 0o100444 && file.nlink === 1, "missing or writable TF build label");
-  const label = file.data.toString("utf8");
-  assert(/^[A-Za-z0-9_.-]{1,23}-[0-9a-f]{16}\n$/.test(label), "invalid TF build label");
-  const inode = entries.get("/sbin/lepus").inode;
-  const binary = [...entries.values()].find(entry => entry.inode === inode && entry.data.length);
-  const prefix = createHash("sha256").update(binary.data).digest("hex").slice(0,16);
-  assert(label.endsWith("-" + prefix + "\n"), "TF application does not match build label");
-  return label.trimEnd();
+  return checked(core.label_json(inventory(entries)))[0];
 }
 
 // Device images must omit standalone services and lab programs.
@@ -122,35 +115,7 @@ export async function checkDevicePrograms(dir, archive, program, {tf = false} = 
 // Count each newc payload once, even if the writer emits data on the last link.
 // Never print archive entries or their contents in the size report.
 export function payloadSizes(entries) {
-  const groups = new Map();
-  let files = 0;
-  for (const entry of entries.values()) {
-    if ((entry.mode & 0o170000) !== 0o100000) continue;
-    files++;
-    const group = groups.get(entry.inode) ?? {names:[], bytes:0, links:entry.nlink};
-    assert.equal(group.links, entry.nlink, "inconsistent hard link count");
-    if (entry.data.length) {
-      assert(!group.bytes, "duplicate hard link payload");
-      group.bytes = entry.data.length;
-    }
-    group.names.push(entry.name);
-    groups.set(entry.inode, group);
-  }
-  const result = {files, inodes:groups.size, payload:0, web:0, nft:0};
-  for (const {names, bytes, links} of groups.values()) {
-    assert.equal(names.length, links, "incomplete hard link group");
-    result.payload += bytes;
-    if (names.some(name => name.startsWith("/www/"))) result.web += bytes;
-    // checkCommandArchive verifies every packaged executable and library.
-    for (const name of names) {
-      if (name === "/sbin/nft" || /^\/(usr\/)?lib\//.test(name)) {
-        result.nft += bytes;
-        result["firewall." + name.split("/").at(-1)] = bytes;
-        break;
-      }
-    }
-  }
-  return result;
+  return checked(core.sizes_json(inventory(entries)));
 }
 
 export async function productionSizes(profile = "hardware") {
@@ -167,4 +132,14 @@ export async function productionSizes(profile = "hardware") {
     checkDeviceIdentity("device-hardware", archive);
   }
   return payloadSizes(readNewc(archive));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    const sizes = await productionSizes(process.argv[2]);
+    for (const [key, value] of Object.entries(sizes)) console.log(key, value);
+  } catch {
+    console.error("Production archive, dependencies or identity profile mismatch");
+    process.exitCode = 1;
+  }
 }

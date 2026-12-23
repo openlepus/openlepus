@@ -1,35 +1,15 @@
+import core from "./host/_build/js/debug/build/shared/shared.js";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {buildPath} from "./artifacts.mjs";
 import {checkSystemFiles, systemFiles} from "./system-libraries.mjs";
 import {gunzipSync} from "node:zlib";
-import {auditBusybox, readNewc} from "./image-busybox-audit.mjs";
-
-// Check the complete archive before selective cpio extraction can hide aliases.
-// gen_init_cpio puts the payload on one member of each hard-link group.
-function checkGroup(entries, paths, binary) {
-  const first = entries.get(paths[0]);
-  assert(first, paths[0]);
-  const group = Array.from(entries.values()).filter(e => e.inode === first.inode);
-  assert.deepEqual(group.map(e => e.name).sort(), [...paths].sort(), paths[0]);
-  for (const entry of group) {
-    assert.equal(entry.mode, 0o100755, entry.name);
-    assert.equal(entry.nlink, paths.length, entry.name);
-  }
-  const payloads = group.filter(e => e.data.length);
-  assert.equal(payloads.length, 1, paths[0]);
-  assert(payloads[0].data.equals(binary), "wrong executable for " + paths[0]);
-}
+import {auditBusybox, readNewc, inventory} from "./image-busybox-audit.mjs";
 
 export function checkCommandEntries(entries, commands, lepus, init, legacy) {
-  const allowed = [...commands, "/sbin/init", "/sbin/nft"];
-  if (legacy) allowed.push("/usr/bin/openssl");
-  const installed = [...entries.keys()].filter(name => /^\/(usr\/)?s?bin\//.test(name));
-  assert.deepEqual(installed.sort(), allowed.sort(), "command paths");
-  checkGroup(entries, commands, lepus);
-  checkGroup(entries, ["/init", "/sbin/init"], init);
+  const error = core.command_error(inventory(entries), JSON.stringify(commands), lepus, init, legacy);
+  if (error) throw Error(error);
 }
-
 export async function checkCommandArchive(archive, profile, program, legacy = false) {
   assert(["production", "maintenance", "development"].includes(profile));
   // Derive locations independently of the hardlinks.list used to build the image.

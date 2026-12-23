@@ -1,0 +1,15 @@
+import {
+  "moonbitlang/core/math",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/encoding/hex",
+  "moonbitlang/core/crypto/sha256",
+  "moonbitlang/core/path",
+}
+
+pkgtype(kind: "foreign_library")
+
+options(
+  link: { "js": { "format": "cjs" } },
+)

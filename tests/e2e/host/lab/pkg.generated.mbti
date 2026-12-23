@@ -1,0 +1,58 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/host-tools/lab"
+
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/aqueue",
+  "moonbitlang/core/async/process",
+}
+
+// Values
+pub fn artifact(String) -> String
+
+pub async fn check_https(String, String, String, Bool, firmware? : Bool, recovery? : Bool) -> String
+
+pub fn checksum(Bytes) -> Bytes
+
+pub async fn console(@async.TaskGroup, Array[String], on_line? : (String) -> Unit) -> Console
+
+pub async fn free_port() -> String
+
+pub async fn identity(String, Bytes, Array[Bytes]) -> String
+
+pub fn join_bytes(Array[Bytes]) -> Bytes
+
+pub async fn launch(@async.TaskGroup, String, Array[String]) -> Machine
+
+pub async fn load(String) -> Bytes
+
+pub let root : String
+
+pub async fn run_browser(@async.TaskGroup, Array[String], Map[String, String], async (String, String) -> String) -> Unit
+
+pub fn u16(Bytes, Int32) -> Int32
+
+pub fn word(Int32) -> Bytes
+
+// Errors
+
+// Types and methods
+pub struct Console {
+  machine : Machine
+  lines : @aqueue.Queue[String]
+}
+pub async fn Console::lease(Self) -> String
+pub async fn Console::milestones(Self, Array[String]) -> Unit
+pub async fn Console::send(Self, String) -> Unit
+pub async fn Console::until(Self, String, timeout? : Int32) -> String
+
+pub struct Machine {
+  child : @process.Process
+  mut stopped : Bool
+}
+pub async fn Machine::finish(Self, timeout? : Int32) -> Int32
+pub async fn Machine::stop(Self) -> Unit
+
+// Type aliases
+
+// Traits

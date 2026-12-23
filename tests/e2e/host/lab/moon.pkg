@@ -1,0 +1,17 @@
+import {
+  "moonbitlang/core/buffer",
+  "openlepus/host-tools/shared",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/string",
+  "moonbitlang/core/async/aqueue",
+  "moonbitlang/core/async/http",
+  "moonbitlang/core/async/socket",
+  "moonbitlang/core/encoding/hex",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/env",
+  "moonbitlang/core/path",
+}
+
+supported_targets = "native"

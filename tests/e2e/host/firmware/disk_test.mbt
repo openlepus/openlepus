@@ -1,0 +1,107 @@
+///|
+async fn Board::history(self : Board, seed : Bool) -> Unit {
+  let file = self.dir + "/data.ext4"
+  @fs.write_binary(file, region(self.disk, mib, 16 * mib))
+  if seed {
+    @fs.write_text(self.dir + "/sample", @hex.encode(@env.rand(32).unwrap()))
+    ignore(
+      run(
+        "debugfs",
+        ["-w", "-R", "write sample /history", "data.ext4"],
+        cwd=self.dir,
+      ),
+    )
+    let data = @fs.read_binary(file)
+    assert_eq(data.length(), 16 * mib)
+    patch(self.disk, mib, data)
+  }
+  assert_true(
+    run("debugfs", ["-R", "cat /history", file]) ==
+    @fs.read_binary(self.dir + "/sample"),
+  )
+}
+
+///|
+async fn Board::seed(self : Board, reset : Bool) -> Unit {
+  let seed = self.dir + "/seed"
+  @fs.mkdir(seed)
+  if reset {
+    let secret = @hex.encode(@env.rand(16).unwrap())
+    let wireless : Json = {
+      "enabled": true,
+      "ssid": "Before-Reset",
+      "password": Json::string(secret),
+    }
+    @fs.write_text(seed + "/wireless", wireless.stringify())
+  }
+  let subnet = if reset { "10.42.0." } else { "10.42.7." }
+  let settings : Json = {
+    "wan_mode": "Static",
+    "wan": "192.0.2.2",
+    "wan_prefix": 24,
+    "gateway": "192.0.2.1",
+    "resolver": "192.0.2.1",
+    "lan": Json::string(subnet + "1"),
+    "lan_prefix": 24,
+    "first": Json::string(subnet + "100"),
+    "last": Json::string(subnet + (if reset { "149" } else { "150" })),
+    "allow_http": true,
+  }
+  @fs.write_text(seed + "/settings", settings.stringify())
+  let file = self.dir + "/settings"
+  ignore(run("mkfs.ext4", ["-q", "-F", "-d", seed, file, "32M"]))
+  patch(self.disk, 17 * mib, @fs.read_binary(file))
+}
+
+///|
+async fn Board::identity(self : Board) -> Bytes {
+  let id = region(self.disk, 65536, 65536)
+  assert_true(
+    id.find(b"etc/device-id") is Some(_) && id.find(b"sim-radio-v1") is Some(_),
+  )
+  if direct {
+    id
+  } else {
+    @lab.join_bytes([id, @sha256.sum256(region(self.disk, 145 * mib, 48 * mib))])
+  }
+}
+
+///|
+async fn Board::slots(self : Board) -> Array[Bytes] {
+  [
+    @sha256.sum256(region(self.disk, slot_a, 48 * mib)),
+    @sha256.sum256(region(self.disk, slot_b, 48 * mib)),
+  ]
+}
+
+///|
+fn flip(data : Bytes, offset : Int32) -> Bytes raise {
+  guard offset >= 0 && offset < data.length() else {
+    fail("bad mutation offset")
+  }
+  @lab.join_bytes([
+    data[:offset].to_owned(),
+    Bytes::from_array([data[offset] ^ 1]),
+    data[offset + 1:].to_owned(),
+  ])
+}
+
+///|
+async fn Board::bad_uploads(self : Board) -> Unit {
+  let head = b"OLST\x00\x02\x00\x00\x00\x02\x00\x00"
+  let tail = @lab.join_bytes([Bytes::make(492, 0), b"MZ", Bytes::make(1022, 0)])
+  let bad = @lab.join_bytes([head, b"other-hw", tail])
+  @fs.write_binary(self.dir + "/interrupted.olst", bad)
+  let sig = run("openssl", [
+    "dgst",
+    "-sha256",
+    "-sign",
+    image("signing.pem"),
+    self.dir + "/interrupted.olst",
+  ])
+  @fs.write_binary(self.dir + "/bad.olst", @lab.join_bytes([sig, bad]))
+  @fs.write_binary(
+    self.dir + "/invalid.olst",
+    @lab.join_bytes([sig, head, b"virt-a64", tail]),
+  )
+}

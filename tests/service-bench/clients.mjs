@@ -55,7 +55,7 @@ save("metadata", {
 const captures = [], failures = [];
 for (const [index, profile] of selected.entries()) {
   const id = String(index + 1).padStart(2,"0") + "-" + profile;
-  const result = spawnSync(process.execPath, ["--test", "tests/service-bench/client.test.mjs"], {
+  const result = spawnSync("moon", ["run", "tools/e2e.mbtx", "--", "bench-client"], {
     env:{
       ...process.env,
       OPENLEPUS_SERVICES:profile, OPENLEPUS_CLIENT_COUNT:String(count),

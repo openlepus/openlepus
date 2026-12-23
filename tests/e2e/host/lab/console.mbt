@@ -1,0 +1,107 @@
+///|
+pub struct Console {
+  machine : Machine
+  lines : @aqueue.Queue[String]
+}
+
+///|
+pub async fn free_port() -> String {
+  let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
+  defer listener.close()
+  listener.local_addr().port.to_string()
+}
+
+///|
+pub async fn Console::send(self : Console, command : String) -> Unit {
+  guard !command.contains("\n") else { fail("invalid console command") }
+  self.machine.child.stdin.write(@utf8.encode(command + "\n"))
+}
+
+///|
+/// Anchors match literal serial lines, prefixes or suffixes. Never interpret
+/// the guest output or the caller's text as a regular expression.
+pub async fn Console::until(
+  self : Console,
+  pattern : String,
+  timeout~ : Int32 = 50000,
+) -> String {
+  let prefix = pattern.has_prefix("^")
+  let suffix = pattern.has_suffix("$")
+  let start = if prefix { 1 } else { 0 }
+  let end = pattern.length() - (if suffix { 1 } else { 0 })
+  guard end > start else { fail("empty serial pattern") }
+  let text = pattern[start:end].to_owned()
+  guard @async.with_timeout_opt(timeout, () => {
+      for ;; {
+        let line = self.lines.get()
+        let matched = if prefix && suffix {
+          line == text
+        } else if prefix {
+          line.has_prefix(text)
+        } else if suffix {
+          line.has_suffix(text)
+        } else {
+          line.contains(text)
+        }
+        if matched {
+          break line
+        }
+      }
+    })
+    is Some(line) else {
+    fail("missing serial output: " + pattern)
+  }
+  line
+}
+
+///|
+pub async fn Console::milestones(self : Console, names : Array[String]) -> Unit {
+  @async.with_timeout(50000, () => {
+    let pending : Map[String, Bool] = Map([])
+    for name in names {
+      pending[name] = true
+    }
+    while !pending.is_empty() {
+      let line = self.lines.get()
+      pending.remove(
+        if line.has_prefix("init: started pid=") {
+          "init: started"
+        } else {
+          line
+        },
+      )
+    }
+  })
+}
+
+///|
+pub async fn Console::lease(client : Console) -> String {
+  let lease = client.until("^lease=10.42.0.")
+  guard lease.strip_prefix("lease=10.42.0.") is Some(rest) &&
+    rest.strip_suffix(" mask=255.255.255.0 gateway=10.42.0.1 dns=10.42.0.1")
+    is Some(ip) else {
+    fail("bad lease")
+  }
+  let host = @string.parse_int(ip)
+  assert_true(host >= 100 && host <= 150)
+  lease
+}
+
+///|
+pub async fn console(
+  group : @async.TaskGroup,
+  args : Array[String],
+  on_line~ : (String) -> Unit = _ => (),
+) -> Console {
+  let machine = launch(group, "qemu-system-aarch64", args)
+  let lines : @aqueue.Queue[String] = @aqueue.Queue(kind=DiscardOldest(4096))
+  group.spawn_bg(no_wait=true, () => {
+    defer lines.close()
+    while machine.child.stdout.text.read_line() is Some(raw) {
+      let line = raw.trim_end().to_owned()
+      on_line(line)
+      lines.put(line)
+    }
+  })
+  { machine, lines, }
+}

@@ -160,13 +160,10 @@ async fn main {
     "clang/llvm/release/build/openlepus/network/providers_production/providers_production.exe"
   let archive = root + "/device-" + profile + "/boot.cpio"
   let metrics : Map[String, Int32] = Map([])
-  let adapter =
-    #|import {productionSizes} from "./tests/e2e/device-archive.mjs";
-    #|try {
-    #|  for (const [key,value] of Object.entries(await productionSizes(process.argv[1]))) console.log(key,value);
-    #|} catch { console.error("Production archive, dependencies or identity profile mismatch"); process.exitCode=1; }
   for
-    line in lines("node", ["--input-type=module", "-e", adapter, profile])
+    line in lines("moon", [
+      "run", "tools/e2e.mbtx", "--", "archive-sizes", profile,
+    ])
     .trim()
     .split("\n") {
     guard line.split(" ").to_array() is [key, value] else {

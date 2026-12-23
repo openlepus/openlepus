@@ -59,7 +59,7 @@ jobs:
       OPENLEPUS_BUILD_DIR: .local/ci-build
     runs-on: ubuntu-24.04
     # Main also runs the independent cvc5 pass after coverage upload.
-    timeout-minutes: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 15 || 10 }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/setup-moonbit
@@ -69,18 +69,15 @@ jobs:
             bash .github/ci/ubuntu-apt.sh update -qq
             bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends cpio
           fi
-          for test in tests/{e2e,service-layouts,service-bench}/*.mjs; do
-            node --check "$test"
-          done
+          moon run tools/e2e.mbtx -- check-sources tests/{e2e,service-layouts,service-bench}/*.mjs
           clang --target=aarch64-linux-musl -Wall -Wextra -Werror -fsyntax-only tests/e2e/diagnostic-entry-guest.c
-          moon run tools/e2e.mbtx -- host-tools
+          bash .github/ci/host-tools.sh
           moon run tools/e2e.mbtx -- bench
-          moon run tools/e2e.mbtx -- guest-plan
       - name: Check formatting and package interfaces
         run: |
           moon fmt --check
           moon fmt --check tools/*.mbtx
-          for module in tests/{service-observer,ntp,e2e/browser,e2e/rescue-fixture}; do
+          for module in tests/{service-observer,ntp,e2e/browser,e2e/host,e2e/rescue-fixture}; do
             moon -C "$module" fmt --check
             moon -C "$module" check --deny-warn
           done
@@ -106,6 +103,7 @@ jobs:
           moon test apps/manager/internal/artifacts --release --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
           moon -C tests/service-observer test --deny-warn
           moon -C tests/e2e/rescue-fixture test --deny-warn
+          moon test tools/browser.mbtx --target native --deny-warn
           clang -Wall -Wextra -Werror -fsyntax-only tests/service-observer/{,proc/,x3/}linux.c
           for tool in tools/{build,command-registry,e2e,firmware,image,run,size}.mbtx; do
             moon test "$tool" --deny-warn

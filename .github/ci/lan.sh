@@ -17,7 +17,7 @@ if [[ "$SUITE" == services || "$SUITE" == all ]]; then
   moon run tools/e2e.mbtx -- leases
   OPENLEPUS_HTTPS_CAPTURE=both moon run tools/e2e.mbtx -- reservations
   moon run tools/build.mbtx -- arm64 observer
-  node tests/service-layouts/prepare.mjs --native
+  moon run tools/e2e.mbtx -- prepare-layouts --native
   moon run tools/e2e.mbtx -- providers
 fi
 

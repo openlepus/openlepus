@@ -1,69 +1,38 @@
 ///|
-struct Case(@node.TestContext)
+/// Each test holds the suite's control channel until teardown finishes.
+let slot : @async.Mutex = @async.Mutex()
 
 ///|
 struct Fixture {
-  child : @child.ChildProcess
-  input : @stream.Writable
-  output : @js_async.ReadableStream
-  closed : @js_async.Promise[Int32]
-  context : @node.TestContext
+  client : @playwright.APIRequestContext
+  address : String
 }
 
 ///|
-/// Start a native module built by tools/e2e.mbtx. Register defer fixture.close()
-/// immediately. The fixture writes one line at startup and one per command.
-pub fn Case::start_fixture(
-  self : Case,
-  executable : String,
-  args : Array[String],
-) -> Fixture {
-  let Case(context) = self
-  let path = "tests/e2e/\{executable}/_build/native/debug/build/\{executable}.exe"
-  let child = @child.spawn(path, args~)
-  let closed : @js.PromiseResolvers[Int32] = @js.Promise::withResolvers()
-  child.on_close((code, _) => closed.resolve(code.unwrap_or(-1)))
-  child.on_error(err => context.diagnostic(err.message))
-  child.on_stderr_data(data => context.diagnostic(data.to_string()))
-  // Node child pipes are Node streams. Convert stdout to a Web stream for
-  // MoonBit's cancellable reader, which preserves partial and buffered lines.
-  let input : @stream.Writable = @js.any(child.stdin()).cast()
-  input.on("error", err => context.diagnostic(err.to_string()))
-  let stdout : @stream.Readable = @js.any(child.stdout()).cast()
-  let output = @js_async.ReadableStream::from_js(@js.any(stdout.toWeb()).cast())
-  { child, input, output, closed: @js.any(closed.promise).cast(), context, }
-}
-
-///|
-pub async fn Fixture::close(self : Fixture) -> Unit nocancel {
-  @async.protect_from_cancel(() => {
-    defer self.output.close()
-    ignore(self.input.end())
-    match @async.with_timeout_opt(2000, () => self.closed.wait()) {
-      Some(0) => ()
-      Some(code) => fail("fixture exited with status \{code}")
-      None => {
-        ignore(self.child.kill(signal="SIGKILL"))
-        ignore(self.closed.wait())
-        fail("fixture did not stop on EOF")
-      }
-    }
-  })
-}
-
-///|
-pub async fn Fixture::line(self : Fixture) -> String {
-  guard self.output.read_until("\n") is Some(line) else {
-    fail("fixture closed before replying")
+pub async fn request(
+  client : @playwright.APIRequestContext,
+  command : String,
+  data? : String,
+) -> String {
+  guard @env.get_env_var("OPENLEPUS_CONTROL") is Some(url) &&
+    @env.get_env_var("OPENLEPUS_TOKEN") is Some(token) else {
+    fail("Run browser tests through tools/e2e.mbtx")
   }
-  line
+  let response = client.fetch(
+    url + command,
+    http_method="POST",
+    data?,
+    headers={ "X-Runner": token },
+    max_redirects=0,
+  )
+  defer @async.protect_from_cancel(() => response.dispose())
+  assert_eq(response.status(), 200, msg="native fixture command " + command)
+  response.text()
 }
 
 ///|
 pub async fn Fixture::ask(self : Fixture, command : String) -> String {
-  ignore(self.input.write(@js.any(command + "\n")))
-  // A stalled control pipe must not block diagnostics during cancellation.
-  @async.with_timeout(2000, () => self.line())
+  request(self.client, command)
 }
 
 ///|
@@ -77,33 +46,68 @@ pub async fn Fixture::act(self : Fixture, command : String) -> Unit {
 }
 
 ///|
-/// Register one independently selectable Node test with a fresh Chrome process.
-pub fn browser_test(
-  name : String,
+pub fn Fixture::url(self : Fixture) -> String {
+  self.address
+}
+
+///|
+pub async fn Fixture::stop(self : Fixture) -> Unit {
+  self.act("stop")
+}
+
+///|
+pub async fn Fixture::restart(self : Fixture) -> Unit {
+  assert_eq(self.ask("restart"), self.address)
+}
+
+///|
+pub async fn service(
+  run : async (Fixture) -> Unit,
+  command~ : String = "start",
   timeout~ : Int32 = 20000,
-  run : async (Case, @playwright.Browser) -> Unit,
+  control_timeout~ : Int32 = 9000,
 ) -> Unit {
-  @node.test_(name, context => {
-    @async.with_timeout(timeout, () => {
-      let browser = @playwright.Engine::Chromium
-        .driver()
-        .launch(channel="chrome")
-      defer @async.protect_from_cancel(() => browser.close())
-      run(Case(context), browser)
-    })
+  slot.acquire()
+  defer slot.release()
+  let client = @playwright.driver()
+    .request()
+    .new_context(timeout=control_timeout)
+  defer @async.protect_from_cancel(() => client.dispose())
+  defer @async.protect_from_cancel(() => {
+    assert_eq(request(client, "stop"), "ok")
+  })
+  @async.with_timeout(timeout, () => {
+    let address = request(client, command)
+    run({ client, address, })
   })
 }
 
 ///|
-pub fn Fixture::diagnostic(self : Fixture, message : String) -> Unit {
-  self.context.diagnostic(message)
+pub async fn browser(
+  run : async (Fixture, @playwright.Browser) -> Unit,
+  command~ : String = "start",
+  timeout~ : Int32 = 20000,
+  control_timeout~ : Int32 = 9000,
+) -> Unit {
+  service(
+    fixture => {
+      let browser = @playwright.Engine::Chromium
+        .driver()
+        .launch(channel="chrome")
+      defer @async.protect_from_cancel(() => browser.close())
+      run(fixture, browser)
+    },
+    command~,
+    timeout~,
+    control_timeout~,
+  )
 }
 
 ///|
-pub fn build_path(relative : String) -> String {
-  let root = match @env.get_env_var("OPENLEPUS_BUILD_DIR") {
-    None | Some("") => "_build"
-    Some(dir) => dir
-  }
-  "\{root}/\{relative}"
+pub async fn install_dashboard_probe(page : @playwright.Page) -> Unit {
+  let script = @playwright.PageAddInitScriptArgScriptRecord::new(
+    path=@env.get_env_var("OPENLEPUS_ROOT").unwrap() +
+      "/tests/e2e/browser/_build/js/debug/build/dashboard/probe/probe.js",
+  )
+  ignore(page.add_init_script_full(Record(script)))
 }

@@ -1,0 +1,79 @@
+///|
+/// Each Native test starts one Playwright process and one control client.
+let channel : Ref[@pw.APIRequestContext?] = Ref(None)
+
+///|
+async fn control(body : String) -> String {
+  guard channel.val is Some(client) else { fail("missing native lab") }
+  @runner.request(client, "routing", data=body)
+}
+
+///|
+async fn send(role : String, command : String) -> Unit {
+  ignore(control(role + "\nsend\n" + command))
+}
+
+///|
+async fn read(
+  role : String,
+  text : String,
+  timeout~ : Int32 = 50000,
+  live~ : Bool = false,
+) -> String {
+  control(
+    role +
+    (if live { "\nlive\n" } else { "\nexpect\n" }) +
+    text +
+    "\n" +
+    timeout.to_string(),
+  )
+}
+
+///|
+async fn expect(role : String, text : String, timeout~ : Int32 = 50000) -> Unit {
+  ignore(read(role, text, timeout~))
+}
+
+///|
+async fn live(text : String) -> Unit {
+  ignore(read("client", text, live=true, timeout=30000))
+}
+
+///|
+let translated = "^probe source=192.0.2.2$"
+
+///|
+async fn main {
+  guard @env.args() is [.., scenario, port, timeout] else {
+    fail("Use moon test routing")
+  }
+  let client = @pw.driver().request().new_context(timeout=250000)
+  channel.val = Some(client)
+  defer @async.protect_from_cancel(() => client.dispose())
+  let pin = @env.get_env_var("OPENLEPUS_PIN").unwrap_or("")
+  let args : FixedArray[String] = if pin == "" {
+    []
+  } else {
+    ["--ignore-certificate-errors-spki-list=" + pin]
+  }
+  let browser = @pw.driver().chromium().launch(channel="chrome", args~)
+  defer @async.protect_from_cancel(() => browser.close())
+  let lab : Lab = { browser, origin: "https://127.0.0.1:" + port, readers: [], }
+  @async.with_timeout(@string.parse_int(timeout), () => {
+    match scenario {
+      "efi-probe" => upload_probe(browser)
+      name if name.has_prefix("efi-") =>
+        firmware(lab, name[4:].to_owned(), port)
+      "interrupted" => interrupted(lab)
+      "services" => services(lab)
+      "wan" => wan(lab)
+      "absent" | "unknown" => inventory(lab, scenario == "absent")
+      "read-only" | "offline" => wired(lab, scenario == "read-only")
+      "storage" | "isolated" => connected(lab, scenario == "storage")
+      _ => fail("unknown scenario " + scenario)
+    }
+    for (_, reader) in lab.readers {
+      assert_false(reader.private_field)
+    }
+  })
+}

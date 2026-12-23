@@ -328,7 +328,7 @@ jobs:
           bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends libarchive-tools u-boot-tools
           moon run tools/image.mbtx -- bpi-r3 --tf-local --rescue --compact
           moon run tools/image.mbtx -- bpi-r3 --tf-local --native-shell --compact
-          node --test tests/e2e/bpi-r3-compact.mjs
+          moon run tools/e2e.mbtx -- bpi-r3-compact
       - name: Exercise same-card BPI-R3 standalone U-Boot Rescue fallback
         run: |
           moon run tools/firmware.mbtx -- rescue --uboot
@@ -395,8 +395,7 @@ jobs:
           clang --version
           ld.lld --version
           google-chrome --version
-          node --version
-          node -p '"Node OpenSSL " + process.versions.openssl'
+          npm version --json | grep -E '"(node|openssl)"'
           dpkg-query -W libslirp0 || echo "libslirp package unknown"
           dpkg-query -W clang-18 lld-18 llvm-18 libc6 | tee "$RUNNER_TEMP/kernel-tools"
           echo "digest=$(sha256sum "$RUNNER_TEMP/kernel-tools" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
