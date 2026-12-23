@@ -85,6 +85,18 @@ fn state_partition(uevent : String) -> Bool {
 }
 
 ///|
+/// PHY link messages can interrupt the UART in the middle of the TLS
+/// fingerprint. Keep notices and higher priorities on the console, leave
+/// quieter settings alone and retain the full kernel log for diagnostics.
+async fn limit_tf_console(path : String) -> Unit {
+  let fields = @fs.read_text(path).trim().split("\t")
+  guard fields.next() is Some(first) else { return }
+  if @string.parse_int(first, radix=10) > 6 {
+    @fs.write_text(path, "6\n")
+  }
+}
+
+///|
 /// MMC and DSA can both finish probing after /init. Wait for enumeration,
 /// never for carrier. A disconnected WAN must allow local management.
 async fn prepare_bpi_r3() -> Unit {
@@ -109,6 +121,7 @@ async fn prepare_bpi_r3() -> Unit {
     fail("BPI-R3 state partition required")
   }
   if @fs.exists("/etc/tf-local") {
+    limit_tf_console("/proc/sys/kernel/printk")
     @linux.FileSystem::Ext4(state, restricted=false).ensure(
       "/state",
       @fs.read_text("/proc/self/mounts"),

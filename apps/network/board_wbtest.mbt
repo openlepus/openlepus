@@ -275,3 +275,16 @@ test "ordinary images never admit LAN time requests" {
   let closed = direct.rules(s)
   assert_false(closed.contains("udp dport 123"))
 }
+
+///|
+async test "TF console filters link chatter without raising a quieter log level" {
+  let root = @fs.tmpdir(prefix="openlepus-console")
+  defer @fs.remove(root, recursive=true)
+  let path = root + "/printk"
+  for level in [4, 6, 7, 10] {
+    let current = "\{level}\t4\t1\t7\n"
+    @fs.write_text(path, current)
+    limit_tf_console(path)
+    assert_eq(@fs.read_text(path), if level > 6 { "6\n" } else { current })
+  }
+}

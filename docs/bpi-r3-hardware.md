@@ -120,6 +120,13 @@ temporary address before Linux starts. The runtime directory under
 A controller restart checks the existing files and active interfaces.
 No setup card, password or Web account is generated.
 
+The local TF profile limits kernel console output to notices and more
+severe messages before mounting state. This keeps routine link messages
+from splitting the certificate fingerprint on UART. Earlier boot messages
+and the kernel ring buffer remain available. If the fingerprint line is
+incomplete or interrupted, stop and capture another boot. Never accept a
+reconstructed fingerprint as first-access evidence.
+
 On an isolated bench, compare the full SHA-256 fingerprint on the trusted
 serial console with the self-signed certificate at the initial wired
 address before using the dashboard. The certificate covers 2020-01-01
