@@ -72,6 +72,9 @@ test("one cold TF trace requires ordered boot, complete loads and service readin
     assert.throws(() => local(lines.toSpliced(at, 0, wired, wired)));
     assert.throws(() => local(lines.toSpliced(at, 0, wired.slice(0, -1))));
     assert.throws(() => local([...lines.toSpliced(at, 0, wired), "Kernel panic - not syncing"]));
+    // A PHY message interrupted the fingerprint on a real cold start.
+    const interrupted = [wired.slice(0, -17) + "[    9.603877] eth0: Link is Up", wired.slice(-17)];
+    assert.throws(() => local(lines.toSpliced(at, 0, ...interrupted)), /wired identity/);
     const split = ["Loading Environment from MMC... unable to read ssr",
       "unable to read ssr", "Reading from redundant MMC(0)... OK"];
     checkColdTrace(profile, capture(lines.toSpliced(start.indexOf(env), 1, ...split)));
