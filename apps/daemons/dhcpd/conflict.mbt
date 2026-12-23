@@ -45,7 +45,7 @@ fn device_mac(name : FixedArray[Byte], size : UInt32, peer : Bytes) -> Bytes? {
 /// Enable only ARP on the worker's LAN index. Consume at most 32 frames,
 /// even on a busy link. A full budget cannot establish silence.
 async fn observe(link : UInt32, check : @dhcp.AddressCheck) -> @dhcp.Evidence {
-  guard ethernet_peer(link, b"\xff\xff\xff\xff\xff\xff", protocol=ETH_P_ARP)
+  guard @ethernet.peer(link, b"\xff\xff\xff\xff\xff\xff", protocol=ETH_P_ARP)
     is Some(peer) else {
     return Inconclusive
   }
@@ -58,7 +58,7 @@ async fn observe(link : UInt32, check : @dhcp.AddressCheck) -> @dhcp.Evidence {
     packet_name(fd, name, size) == 0 &&
     device_mac(name, size[0], peer) is Some(mac) &&
     check.arp_request(mac) is Some(query) &&
-    deliver(fd, peer, query) else {
+    @ethernet.deliver(fd, peer, query) else {
     return Inconclusive
   }
   let probe = check.sent(

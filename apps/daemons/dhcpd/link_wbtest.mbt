@@ -1,18 +1,6 @@
 ///|
-test "Linux packet delivery mixes native interface order and network EtherType" {
-  // Compared with the 20-byte Linux sockaddr_ll on x86-64 and arm64 musl.
-  let mac = b"\x01\x02\x03\x04\x05\x06"
-  let peer = ethernet_peer(0x01020304U, mac).unwrap()
-  assert_eq(@hex.encode(peer[:]), "1100080004030201000000060102030405060000")
-  assert_eq(ethernet_peer(0U, mac), None)
-  assert_eq(ethernet_peer(0x80000000U, mac), None)
-  assert_eq(ethernet_peer(1U, b"short"), None)
-  assert_eq(ethernet_peer(1U, mac + b"x"), None)
-}
-
-///|
 test "the ARP socket must report the selected Ethernet protocol and LAN index" {
-  let peer = ethernet_peer(
+  let peer = @ethernet.peer(
     0x01020304U,
     b"\xff\xff\xff\xff\xff\xff",
     protocol=ETH_P_ARP,

@@ -32,6 +32,34 @@ pub fn Datagram::ipv4_reply(self : Datagram, server : UInt32) -> Bytes? {
   guard @rules.reply_size(self.port, self.mac.length(), size) is Some(total) else {
     return None
   }
+  Some(ipv4_datagram(self.payload, total, server, self.address, 67, self.port))
+}
+
+///|
+/// Before the first lease, Linux may select the LAN address for a UDP
+/// broadcast even on a device-bound socket. Supply the complete IPv4 packet.
+pub fn initial_client_ipv4(
+  mac : Bytes,
+  xid : UInt32,
+  phase : ClientWirePhase,
+) -> Bytes? {
+  guard phase is ClientDiscover || phase is ClientSelecting(_, _) else {
+    return None
+  }
+  guard encode_client(mac, xid, phase) is Some(payload) else { return None }
+  Some(ipv4_datagram(payload, payload.length() + 28, 0U, 0xffffffffU, 68, 67))
+}
+
+///|
+fn ipv4_datagram(
+  payload : Bytes,
+  total : Int32,
+  source : UInt32,
+  destination : UInt32,
+  sport : Int32,
+  dport : Int32,
+) -> Bytes {
+  let size = payload.length()
   // IPv4, five words, no fragments, TTL 64, UDP. The checksum word
   // starts at zero and covers only the IPv4 header.
   let header : FixedArray[UInt16] = [
@@ -41,10 +69,10 @@ pub fn Datagram::ipv4_reply(self : Datagram, server : UInt32) -> Bytes? {
     0x4000,
     0x4011,
     0,
-    (server >> 16).to_uint16(),
-    server.to_uint16(),
-    (self.address >> 16).to_uint16(),
-    self.address.to_uint16(),
+    (source >> 16).to_uint16(),
+    source.to_uint16(),
+    (destination >> 16).to_uint16(),
+    destination.to_uint16(),
   ]
   let mut sum = 0U
   for word in header {
@@ -58,10 +86,10 @@ pub fn Datagram::ipv4_reply(self : Datagram, server : UInt32) -> Bytes? {
   for word in header {
     data.write_uint16_be(word)
   }
-  data.write_uint16_be(67)
-  data.write_uint16_be(self.port.to_uint16())
+  data.write_uint16_be(sport.to_uint16())
+  data.write_uint16_be(dport.to_uint16())
   data.write_uint16_be((8 + size).to_uint16())
   data.write_uint16_be(0) // No optional UDP checksum on IPv4.
-  data.write_bytesview(self.payload)
-  Some(data.to_bytes())
+  data.write_bytesview(payload)
+  data.to_bytes()
 }

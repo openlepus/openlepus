@@ -6,7 +6,6 @@ import {
   "moonbitlang/core/async/socket",
   "moonbitlang/core/async/stdio",
   "moonbitlang/core/async/types",
-  "moonbitlang/core/buffer",
   "moonbitlang/core/encoding/hex",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
@@ -17,6 +16,7 @@ import {
   "openlepus/model/service/dhcp",
   "openlepus/model/service/dhcp/rules",
   "openlepus/services/linux",
+  "openlepus/services/linux/ethernet",
   "openlepus/services/linux/ports",
   "openlepus/services/linux/roles",
 }
@@ -24,5 +24,6 @@ import {
 supported_targets = "llvm"
 
 import {
+  "moonbitlang/core/buffer",
   "moonbitlang/core/hash/crc32",
 } for "wbtest"

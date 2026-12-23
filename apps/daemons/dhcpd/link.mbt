@@ -28,17 +28,6 @@ extern "C" fn recv(
 extern "C" fn socket(domain : Int32, kind : Int32, protocol : Int32) -> Int32 = "socket"
 
 ///|
-#borrow(data, peer)
-extern "C" fn sendto(
-  fd : Int32,
-  data : Bytes,
-  length : UInt64,
-  flags : Int32,
-  peer : Bytes,
-  address_len : UInt32,
-) -> Int64 = "sendto"
-
-///|
 const SOL_SOCKET = 1
 
 ///|
@@ -105,42 +94,4 @@ const SOCK_CLOEXEC = 0x80000
 /// Protocol zero keeps this packet socket send-only. Linux supplies L2.
 fn output() -> Int32 {
   socket(AF_PACKET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0)
-}
-
-///|
-/// Linux sockaddr_ll from <netpacket/packet.h>. Only the EtherType is in
-/// network byte order. The last field has space for eight address bytes.
-fn ethernet_peer(
-  link : UInt32,
-  mac : Bytes,
-  protocol~ : UInt16 = 0x0800,
-) -> Bytes? {
-  guard link > 0U && link <= 0x7fffffffU && mac.length() == 6 else {
-    return None
-  }
-  let peer = @buffer.Buffer(capacity=20)
-  peer.write_uint16_le(AF_PACKET.to_uint16())
-  peer.write_uint16_be(protocol)
-  peer.write_uint_le(link)
-  peer.write_uint16_le(0) // hardware type
-  peer.write_byte(0) // packet type
-  peer.write_byte(6)
-  peer.write_bytesview(mac)
-  peer.write_uint16_le(0)
-  Some(peer.to_bytes())
-}
-
-///|
-/// RFC 2131 §4.1 allows unicast to chaddr before the client can answer ARP.
-fn deliver(fd : Int32, peer : Bytes, data : Bytes) -> Bool {
-  let len = peer.length().reinterpret_as_uint()
-  let sent = sendto(
-    fd,
-    data,
-    data.length().to_uint64(),
-    MSG_DONTWAIT,
-    peer,
-    len,
-  )
-  sent == data.length().to_int64()
 }

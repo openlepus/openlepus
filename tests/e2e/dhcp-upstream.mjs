@@ -94,6 +94,12 @@ export async function upstreamDhcp(t, path, {echo = false, unicast = false, rebi
       }
       const type=opts.get(53)?.[0];
       if(type!==1&&type!==3)continue;
+      // An unnumbered WAN must never borrow an address from another port.
+      if (type === 1 || opts.has(54)) {
+        assert.equal(b.readUInt32BE(12), 0, "initial ciaddr");
+        assert.equal(f.readUInt32BE(26), 0, "initial DHCP source must be 0.0.0.0");
+        assert.equal(f.readUInt32BE(30), 0xffffffff, "initial DHCP destination");
+      }
       let source = server;
       if (silentFirst) {
         const xid = b.readUInt32BE(4);

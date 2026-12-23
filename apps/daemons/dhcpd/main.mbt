@@ -182,10 +182,10 @@ pub async fn run(args : Array[String]) -> Unit {
     send=pending => {
       let result = reply_once(
         pending,
-        mac => ethernet_peer(link, mac),
+        mac => @ethernet.peer(link, mac),
         seconds,
         @async.is_being_cancelled,
-        (peer, data) => deliver(fd, peer, data),
+        (peer, data) => @ethernet.deliver(fd, peer, data),
       )
       if counts is Some(trace) {
         trace.record(result)

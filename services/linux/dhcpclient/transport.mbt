@@ -35,22 +35,6 @@ extern "C" fn socket_option(
 ) -> Int32 = "setsockopt"
 
 ///|
-/// Linux sockaddr_ll with ETH_P_IP in network order and the interface index
-/// in native little-endian order, on both supported Linux architectures.
-fn link_address(index : UInt32) -> Bytes? {
-  guard index > 0U && index <= 0x7fffffffU else { return None }
-  let data = @buffer.Buffer(capacity=20)
-  data.write_uint16_le(17)
-  data.write_uint16_be(0x0800)
-  data.write_uint_le(index)
-  data.write_uint16_le(0)
-  data.write_byte(0)
-  data.write_byte(0)
-  data.write_bytesview(b"\x00\x00\x00\x00\x00\x00\x00\x00")
-  Some(data.to_bytes())
-}
-
-///|
 fn option(fd : @types.Fd, key : Int32, value : Bytes) -> Unit raise {
   guard socket_option(fd, 1, key, value, value.length().reinterpret_as_uint()) ==
     0 else {
@@ -60,10 +44,12 @@ fn option(fd : @types.Fd, key : Int32, value : Bytes) -> Unit raise {
 }
 
 ///|
-/// A UDP socket transmits from port 68. A link-bound packet socket receives
+/// UDP handles renewal and rebinding. The packet socket sends the first
+/// broadcasts without borrowing another interface’s address and receives
 /// both broadcast and unconfigured unicast replies. Close both on replacement.
 pub struct Transport {
   udp : @socket.UdpServer
+  broadcast : Bytes
   packet : Int32
   mac : Bytes
 }
@@ -83,7 +69,9 @@ pub async fn Transport::open(
   }
   let name = @utf8.encode(wan + "\u0000")
   let index = if_nametoindex(name)
-  guard link_address(index) is Some(peer) else { fail("missing WAN interface") }
+  guard @ethernet.ipv4_bind(index) is Some(peer) else {
+    fail("missing WAN interface")
+  }
   // Protocol zero prevents receiving packets before the interface bind.
   let packet = packet_socket(17, 2 | 0x800 | 0x80000, 0)
   guard packet >= 0 else { fail("cannot open WAN packet socket") }
@@ -95,7 +83,10 @@ pub async fn Transport::open(
   errdefer udp.close()
   option(udp.fd(), 25, name) // SO_BINDTODEVICE
   option(udp.fd(), 6, b"\x01\x00\x00\x00") // SO_BROADCAST
-  { udp, packet, mac, }
+  guard @ethernet.peer(index, b"\xff\xff\xff\xff\xff\xff") is Some(broadcast) else {
+    fail("missing WAN broadcast peer")
+  }
+  { udp, packet, mac, broadcast, }
 }
 
 ///|
@@ -114,8 +105,14 @@ pub async fn Transport::send(
 ) -> Unit {
   let target = match (phase, server) {
     (ClientRenew(_), Some(address)) if address != 0U => address
-    (ClientDiscover | ClientSelecting(_, _) | ClientRebind(_), None) =>
-      0xffffffffU
+    (ClientDiscover | ClientSelecting(_, _), None) => {
+      guard @dhcp.initial_client_ipv4(self.mac, xid, phase) is Some(packet) &&
+        @ethernet.deliver(self.packet, self.broadcast, packet) else {
+        fail("cannot broadcast WAN DHCP request")
+      }
+      return
+    }
+    (ClientRebind(_), None) => 0xffffffffU
     _ => fail("invalid WAN DHCP destination")
   }
   guard @dhcp.encode_client(self.mac, xid, phase) is Some(payload) else {
