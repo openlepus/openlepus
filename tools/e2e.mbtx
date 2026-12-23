@@ -114,6 +114,8 @@ fn plan(
       | "rescue-dhcp"
       | "rescue"
       | "media-probe" => Some("lan")
+      "fallback" | "installed-maintenance" | "media" | "setup" =>
+        Some("firmware")
       "production-entry"
       | "maintenance-entry"
       | "model-imports"
@@ -131,6 +133,21 @@ fn plan(
           folder + "/" + file.replace_all(old="-", new="_") + "_test.mbt",
           "--target",
           "native",
+          "--deny-warn",
+          ..test_flags(options),
+        ],
+      )
+      continue
+    }
+    if dir == "e2e" && file == "subscription" {
+      moon.push(
+        [
+          "-C",
+          "tests/e2e/browser",
+          "test",
+          "routing/subscription_wbtest.mbt",
+          "--target",
+          "js",
           "--deny-warn",
           ..test_flags(options),
         ],
@@ -180,7 +197,10 @@ fn plan(
           "routing/native_profile_test.mbt", "routing/peer_test.mbt", "routing/lease_test.mbt",
         ]
       } else if file is ("firmware" | "lab-reference") {
-        ["firmware"]
+        [
+          "firmware/board_test.mbt", "firmware/image_test.mbt", "firmware/rescue_test.mbt",
+          "firmware/session_test.mbt",
+        ]
       } else {
         ["routing"]
       }
@@ -280,13 +300,14 @@ test "Playwright only uses Moon commands and preserves substring selection" {
 }
 
 ///|
-test "mixed groups keep legacy test flags away from the MoonBit suite" {
+test "dashboard subscriptions use the Playwright test package" {
   let { moon, argv, } = plan(cases("dashboard-feed"), [])
-  assert_eq(moon[0], [
+  assert_eq(moon[1], [
     "-C", "tests/e2e/browser", "build", "dashboard/probe", "--deny-warn",
   ])
-  assert_eq(moon.length(), 2)
-  assert_eq(argv, ["--test", "tests/e2e/subscription.test.mjs"])
+  assert_eq(moon.length(), 3)
+  assert_true(argv.is_empty())
+  assert_eq(moon[0][3], "routing/subscription_wbtest.mbt")
   assert_true(plan(cases("browser"), []).moon.is_empty())
 }
 
@@ -606,14 +627,12 @@ test "native guest and planning suites preserve quick routing and selectors" {
 }
 
 ///|
-test "Firmware runs natively and only fallback needs a legacy process" {
+test "Firmware and fallback run as distinct Native shards" {
   let installed = select("installed", [])
   let firmware = select("firmware", [])
   assert_true(firmware.argv.is_empty())
-  assert_eq(installed.moon, firmware.moon)
-  assert_eq(installed.argv, [
-    "--test", "--test-concurrency=2", "tests/e2e/fallback.test.mjs",
-  ])
+  assert_eq(installed.moon, [..firmware.moon, ..select("fallback", []).moon])
+  assert_true(installed.argv.is_empty())
   let reference = select("lab-reference", [])
   assert_true(reference.argv.is_empty())
   assert_eq(reference.moon.length(), 3)

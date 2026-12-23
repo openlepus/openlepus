@@ -26,7 +26,7 @@ pub async fn packet(@socket.Tcp) -> Bytes
 
 pub fn question(Int32, String, kind? : Int32) -> Bytes
 
-pub async fn relay(@async.TaskGroup, String, String, Array[Bytes], check_lease? : Bool, async (@socket.Tcp, @lab.Console) -> Unit) -> Unit
+pub async fn relay(@async.TaskGroup, String, String, Array[Bytes], check_lease? : Bool, installed? : Bool, on_line? : (String) -> Unit, async (@socket.Tcp, @lab.Console) -> Unit) -> Unit
 
 pub let router_ip : Bytes
 

@@ -403,13 +403,21 @@ async test "E2E plans preserve Node filters, shard boundaries and file order" {
     "legacy": [],
     "moon": [
       [
-        "-C", "tests/e2e/host", "test", "firmware", "--target", "native", "--deny-warn",
+        "-C", "tests/e2e/host", "test", "firmware/board_test.mbt", "firmware/image_test.mbt",
+        "firmware/rescue_test.mbt", "firmware/session_test.mbt", "--target", "native",
+        "--deny-warn",
       ],
     ],
   })
-  assert_eq(preview(["installed", "--test-shard=2/2"]), [
-    "--test", "tests/e2e/fallback.test.mjs",
-  ])
+  assert_eq(preview(["installed", "--test-shard=2/2"]), {
+    "legacy": [],
+    "moon": [
+      [
+        "-C", "tests/e2e/host", "test", "firmware/fallback_test.mbt", "--target",
+        "native", "--deny-warn",
+      ],
+    ],
+  })
   assert_eq(preview(["native-routing"]), {
     "legacy": [],
     "moon": [

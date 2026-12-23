@@ -34,9 +34,10 @@ async fn Board::update(
   self : Board,
   command : String,
   pending : Ref[Upload?],
+  release~ : String = "test-2",
 ) -> Unit {
   let bundle = @fs.read_binary(
-    image(if direct { "test-2.olup" } else { "test-2.olst" }),
+    image(release + (if direct { ".olup" } else { ".olst" })),
   )
   let start = if direct { prefix(bundle) } else { 0 }
   let origin = "https://127.0.0.1:" + self.port

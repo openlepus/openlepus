@@ -63,11 +63,14 @@ async fn Lab::open(
   self : Lab,
   english~ : Bool = false,
   mobile~ : Bool = false,
+  locale? : String,
   activity? : Activity,
 ) -> @pw.Page {
   let page = if english || mobile {
     self.browser.new_page(
-      locale=if mobile {
+      locale=if locale is Some(value) {
+        value
+      } else if mobile {
         if english {
           "en-US"
         } else {
@@ -243,20 +246,17 @@ async fn Lab::subscription(
 ) -> Subscription {
   for (view, reader) in self.readers {
     if physical_equal(view, page) {
-      // A reconnect in the old document cannot satisfy the new navigation.
-      let listener = page.on_frame_navigated(frame => {
-        if physical_equal(frame, page.main_frame()) {
-          reader.current = None
-        }
-      })
-      defer listener.dispose()
-      ignore(page.reload())
-      let feed = reader.next(history~)
-      let snapshot = observe(feed, 30000, f => {
-        f["type"].to_string() == "snapshot"
-      })
-      page.locator("#status[data-state=fresh]").wait_for()
-      return { feed, data: snapshot["data"], }
+      return reader.navigate(
+        history,
+        notify => {
+          let listener = page.on_frame_navigated(frame => {
+            notify(physical_equal(frame, page.main_frame()))
+          })
+          () => listener.dispose()
+        },
+        () => ignore(page.reload()),
+        () => page.locator("#status[data-state=fresh]").wait_for(),
+      )
     }
   }
   fail("unobserved page")
@@ -265,4 +265,29 @@ async fn Lab::subscription(
 ///|
 async fn Lab::reload(self : Lab, page : @pw.Page) -> @js.Any {
   self.subscription(page).data["network.status"]
+}
+
+///|
+/// A reconnect in the old document cannot satisfy the new navigation.
+async fn Reader::navigate(
+  self : Reader,
+  history : Bool,
+  listen : ((Bool) -> Unit) -> () -> Unit,
+  reload : async () -> Unit,
+  fresh : async () -> Unit,
+) -> Subscription {
+  let mut committed = false
+  let dispose = listen(main => {
+    if main {
+      self.current = None
+      committed = true
+    }
+  })
+  defer dispose()
+  reload()
+  guard committed else { fail("main document did not navigate") }
+  let feed = self.next(history~)
+  let snapshot = observe(feed, 30000, f => f["type"].to_string() == "snapshot")
+  fresh()
+  { feed, data: snapshot["data"], }
 }

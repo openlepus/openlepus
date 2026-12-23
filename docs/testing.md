@@ -321,7 +321,7 @@ Connect to the LAN with automatic addressing and use the address on the card. Fo
 
 On installed systems, a factory reset clears wired and wireless settings and restarts setup at the factory address. The certificate, user files and system slots survive. Verify the certificate again with the original setup card. Direct Linux boot without an installed system has no Web reset action.
 
-The [installed browser check](../tests/e2e/setup.test.mjs) starts each language with a fresh disposable EFI disk and a clean browser. A client on the isolated LAN renews its lease without any upstream guest. The check rejects a restart during a trial, interrupts that trial, then confirms the next. Two browsers verify a [device restart](firmware.md#diagnose-a-router-and-regain-access) and the saved LAN after one request. The check then resets the router and completes setup again.
+The [installed browser check](../tests/e2e/host/firmware/setup_test.mbt) starts each language with a fresh disposable EFI disk and a clean browser. A client on the isolated LAN renews its lease without any upstream guest. The check rejects a restart during a trial, interrupts that trial, then confirms the next. Two browsers verify a [device restart](firmware.md#diagnose-a-router-and-regain-access) and the saved LAN after one request. The check then resets the router and completes setup again.
 
 ## Standalone wired image
 

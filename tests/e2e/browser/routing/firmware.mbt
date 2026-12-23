@@ -20,6 +20,12 @@ async fn act(name : String) -> Unit {
 
 ///|
 async fn firmware(lab : Lab, scenario : String, port : String) -> Unit {
+  if scenario is ("transition" | "write-gate") {
+    return installed_console(lab, scenario == "transition")
+  }
+  if scenario.has_prefix("setup-") {
+    return first_setup(lab, scenario == "setup-en-US")
+  }
   if scenario is ("install" | "recover" | "payload" | "receipt") {
     return rescue(lab.browser, scenario, "http://127.0.0.1:" + port)
   }

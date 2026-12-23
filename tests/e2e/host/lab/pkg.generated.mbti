@@ -18,7 +18,7 @@ pub async fn check_https(String, String, String, Bool, firmware? : Bool, recover
 
 pub fn checksum(Bytes) -> Bytes
 
-pub async fn console(@async.TaskGroup, Array[String], on_line? : (String) -> Unit) -> Console
+pub async fn console(@async.TaskGroup, Array[String], on_line? : (String) -> Unit, on_chunk? : (String) -> Unit) -> Console
 
 pub async fn damaged_disk(String) -> Unit
 

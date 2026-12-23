@@ -50,7 +50,7 @@ The direct image verifies OLUP updates in the linked firmware service and does n
 
 ### Time spent verifying a slot
 
-Before `LoadImage` and Linux handoff, the [direct adapter](../platform/efi/rescue/boot.c) verifies the full kernel and padded initramfs using unmodified upstream Mbed TLS SHA-256 under its Apache-2.0 option. A mismatch rejects the slot. The [fallback tests](../tests/e2e/fallback.test.mjs) independently hash damaged media and compare reported digests, including a change to the final archive byte.
+Before `LoadImage` and Linux handoff, the [direct adapter](../platform/efi/rescue/boot.c) verifies the full kernel and padded initramfs using unmodified upstream Mbed TLS SHA-256 under its Apache-2.0 option. A mismatch rejects the slot. The [fallback tests](../tests/e2e/host/firmware/fallback_test.mbt) independently hash damaged media and compare reported digests, including a change to the final archive byte.
 
 Use the [forwarding test](testing.md#first-forwarded-round-trip) for whole-boot observations. Sum the two read-to-verified intervals within each boot before computing percentiles. The former U-Boot hash transform and native microbenchmark are retired. Their timings do not describe this path. Measure physical boards separately.
 
@@ -150,7 +150,7 @@ OPENLEPUS_EFI="$firmware" OPENLEPUS_DIRECT_EFI="$build_dir/recovery.efi" \
 
 `media-test.efi` is an offline fixture with no listener. `recovery.efi` combines normal A/B boot and the browser installer. Installation requires a blank supported target or an identical interrupted installation. Repair writes the inactive slot and preserves settings, identity and the confirmed slot.
 
-The [offline suite](../tests/e2e/media.test.mjs) checks authentication, malformed and ambiguous media, interrupted retries and activation order. Browser tests use `blkdebug` to fail a receipt or first payload write. Two pages and reconnecting observers must agree on the resulting diagnosis, preserved metadata and successful retry without rebooting. Installation and repair then boot Linux and exercise signed trials and confirmation.
+The [offline suite](../tests/e2e/host/firmware/media_test.mbt) checks authentication, malformed and ambiguous media, interrupted retries and activation order. Browser tests use `blkdebug` to fail a receipt or first payload write. Two pages and reconnecting observers must agree on the resulting diagnosis, preserved metadata and successful retry without rebooting. Installation and repair then boot Linux and exercise signed trials and confirmation.
 
 ### Streaming memory checks
 

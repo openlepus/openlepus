@@ -6,6 +6,8 @@ pub async fn relay(
   port : String,
   clients : Array[Bytes],
   check_lease~ : Bool = false,
+  installed~ : Bool = false,
+  on_line~ : (String) -> Unit = _ => (),
   run : async (@socket.Tcp, @lab.Console) -> Unit,
 ) -> Unit {
   let up = @socket.Tcp::connect(@socket.Addr::parse("127.0.0.1:" + switch_port))
@@ -14,7 +16,8 @@ pub async fn relay(
   defer listener.close()
   let args = @lab.qemu(
     @lab.artifact("lab.cpio"),
-    "OPENLEPUS_STATION=verify OPENLEPUS_ROLE=client",
+    "OPENLEPUS_STATION=verify OPENLEPUS_ROLE=client" +
+    (if installed { " OPENLEPUS_ORIGIN=verify" } else { "" }),
   )
   @lab.link(
     args,
@@ -29,7 +32,7 @@ pub async fn relay(
     "-device",
     "virtio-net-device,netdev=host,mac=52:54:00:00:03:01",
   ])
-  let relay = @lab.console(group, args)
+  let relay = @lab.console(group, args, on_line~)
   defer @async.protect_from_cancel(() => relay.machine.stop())
   let down = listener.accept()
   defer down.close()

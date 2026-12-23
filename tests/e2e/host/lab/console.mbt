@@ -92,11 +92,28 @@ pub async fn console(
   group : @async.TaskGroup,
   args : Array[String],
   on_line~ : (String) -> Unit = _ => (),
+  on_chunk? : (String) -> Unit,
 ) -> Console {
   let machine = launch(group, "qemu-system-aarch64", args)
   let lines : @aqueue.Queue[String] = @aqueue.Queue(kind=DiscardOldest(4096))
   group.spawn_bg(no_wait=true, () => {
     defer lines.close()
+    if on_chunk is Some(observe) {
+      let mut pending = ""
+      while machine.child.stdout.read() is Some(bytes) {
+        let raw = @utf8.decode_lossy(bytes)
+        observe(raw)
+        let parts = (pending + raw).split("\n").to_array()
+        pending = parts.last().unwrap().to_owned()
+        guard pending.length() <= 65536 else { fail("serial line too long") }
+        for i in 0..<(parts.length() - 1) {
+          let line = parts[i].trim_end().to_owned()
+          on_line(line)
+          lines.put(line)
+        }
+      }
+      return
+    }
     while machine.child.stdout.text.read_line() is Some(raw) {
       let line = raw.trim_end().to_owned()
       on_line(line)
