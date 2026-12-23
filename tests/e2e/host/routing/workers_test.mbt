@@ -1,5 +1,5 @@
 ///|
-async fn Console::command(self : Console, name : String) -> String {
+async fn command(self : @lab.Console, name : String) -> String {
   let cmd = if name == "sample" { "dhcp-status" } else { name }
   self.send(cmd)
   ignore(self.until("^init: " + cmd + "$"))

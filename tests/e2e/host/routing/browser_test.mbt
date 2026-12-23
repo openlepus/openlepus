@@ -14,7 +14,7 @@ async fn browser(scenario : String, timeout~ : Int32 = 480000) -> Unit {
         group,
         dir,
         scenario,
-        port: free_port(),
+        port: @lab.free_port(),
         monitor: None,
         guests: {},
       }
@@ -49,7 +49,7 @@ async fn browser(scenario : String, timeout~ : Int32 = 480000) -> Unit {
           network.port,
           timeout.to_string(),
         ],
-        { "OPENLEPUS_BUILD_DIR": artifact(""), "OPENLEPUS_PIN": pin },
+        { "OPENLEPUS_BUILD_DIR": @lab.artifact(""), "OPENLEPUS_PIN": pin },
         (path, body) => {
           guard path == "/routing" else { fail("unknown routing control path") }
           network.dispatch(body)

@@ -1,4 +1,9 @@
 import {
+  "moonbitlang/core/buffer",
+  "openlepus/host-tools/shared",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/string",
+  "moonbitlang/core/async/aqueue",
   "moonbitlang/core/async/http",
   "moonbitlang/core/async/socket",
   "moonbitlang/core/encoding/hex",

@@ -64,9 +64,3 @@ export async function deviceData(image) {
   if (efiFirmware && !direct) hash.update(await region(image,145*1048576,48*1048576));
   return hash.digest("hex");
 }
-
-export async function systemSlots(image) {
-  const hash = createHash("sha256");
-  for (const offset of [49,97]) hash.update(await region(image,offset*1048576,48*1048576));
-  return hash.digest("hex");
-}

@@ -11,6 +11,7 @@ pub async fn run_browser(
   let token = @hex.encode(bytes)
   let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
   defer server.close()
+  let failure : Ref[Error?] = Ref(None)
   let lock = @async.Mutex()
   group.spawn_bg(no_wait=true, () => {
     server.run_forever(
@@ -22,7 +23,14 @@ pub async fn run_browser(
         let body = @utf8.decode(conn.read_all())
         lock.acquire()
         defer lock.release()
-        let result = dispatch(req.path, body)
+        let result = dispatch(req.path, body) catch {
+          err => {
+            failure.val = Some(err)
+            println(err)
+            conn.send_response(500, "Native fixture failed")
+            return
+          }
+        }
         conn.send_response(200, "OK")
         conn.write(@utf8.encode(result))
       },
@@ -42,4 +50,7 @@ pub async fn run_browser(
       accepted_exit_code=c => c == 0,
     ),
   )
+  if failure.val is Some(err) {
+    raise err
+  }
 }

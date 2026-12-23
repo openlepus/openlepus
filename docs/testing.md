@@ -6,7 +6,7 @@ Set up the [pinned MoonBit nightly](development.md#moonbit-nightly) on x86-64 Li
 
 Use [the E2E runner](../tools/e2e.mbtx) from the checkout root. Preview prints
 the planned arguments without starting a test. For example, run the host
-selection tests or inspect the two installed firmware files on one shard.
+selection tests or inspect the first shard of the installed group.
 
 ```sh
 moon run tools/e2e.mbtx -- guest-plan
@@ -65,6 +65,25 @@ their dependencies. Use `routing`, `native-routing` or `storage` with the
 unified runner to repeat CI groups. The `native-routing` name refers to
 the service provider profile and includes browser checks.
 
+[Firmware](../tests/e2e/host/firmware/) registers 20 Native tests across
+several image profiles. Build the matching factory and test-2 images, set
+`OPENLEPUS_EFI` to the QEMU firmware and put QEMU on PATH as in the
+[installed job](../.github/ci/installed.sh). Set `OPENLEPUS_DIRECT_EFI` to
+the Direct EFI executable for that profile. Leave it unset for ordinary EFI.
+Use disposable images and install debugfs from e2fsprogs.
+
+```sh
+OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 moon -C tests/e2e/host test firmware
+moon -C tests/e2e/host test firmware --filter '*third NIC*'
+moon -C tests/e2e/host test firmware/image_test.mbt
+```
+
+The last command checks images without running Chrome or Node.js. The
+`firmware` runner entry uses the same Native package. The `installed` group
+runs Firmware (shard 1/2) alongside the separate legacy Fallback suite
+(shard 2/2). See the [profile selection rules](e2e-runtime.md#firmware)
+before interpreting the test count.
+
 The launcher also runs standalone programs such as `prepare-layouts`,
 `audit-image`, `bpi-r3-trace` and `bench-run`. It passes their arguments after
 the script name and preserves standard input. See the
@@ -89,7 +108,7 @@ independent subscription tests.
 | Host and build contracts | `host-tools`, `guest-plan`, `bench`, `model-imports`, `entry` |
 | Chrome and subscriptions | `dashboard-feed`, `rescue-subscription`, `browser` |
 | LAN and storage | `leases`, `reservations`, `native-routing`, `storage`, `providers` |
-| Firmware and board | `installed`, `lab-reference`, `dedicated-rescue`, `media-probe`, `board` |
+| Firmware and board | `firmware`, `installed`, `lab-reference`, `dedicated-rescue`, `media-probe`, `board` |
 
 Keep the same build directory, firmware, QEMU path and profile variables as
 the corresponding [host](../.github/workflows/ci.yml) or
@@ -574,13 +593,13 @@ The [interruption tests](../tests/e2e/browser/routing/interrupted.mbt) stop the 
 
 The [firmware checks](firmware.md) exercise the same [subscription rules](reactivity.md) across a reboot. In the Linux A/B test the open dashboard first loses its connection, then obtains a fresh snapshot of the confirmed version before a full reload. Forwarding can resume before the management service is available.
 
-In pre-boot Rescue, two browsers watch the same disk check in different languages. A waiting page receives the latest result once a stream becomes free, without another disk read. The [installation and repair test](../tests/e2e/recovery.mjs) also interrupts a transfer, reloads an observer during a write and drops the first request for the upload module. Browser assertions distinguish device write progress from the initiating browser's upload bar.
+In pre-boot Rescue, two browsers watch the same disk check in different languages. A waiting page receives the latest result once a stream becomes free, without another disk read. The [installation and repair test](../tests/e2e/browser/routing/rescue.mbt) also interrupts a transfer, reloads an observer during a write and drops the first request for the upload module. Browser assertions distinguish device write progress from the initiating browser's upload bar.
 
 A successful run reports zero failures and unchanged image hashes. Guest serial logs are saved in `_build/kernel/serial/`.
 
 The [system workflow](../.github/workflows/guest.yml) also offers `full_trials`, `clean_kernel` and `compare_qemu`. Comparison uses a second emulator on PATH and the same images in both runs. A clean build bypasses the kernel cache.
 
-The [activity interface cases](../tests/e2e/activity-ui.test.mjs) exercise delayed replies, a second operator, unavailable writers and local filtering on narrow screens. The [ARM64 history test](../tests/e2e/activity.test.mjs) compares live steps with storage faults, rollback and an independent process replacement observation. It also opens Diagnostics after a repair with no browser connected. [Web Rescue](../tests/e2e/recovery.mjs) exercises its separate pre-boot event stream during upload and reconnect.
+The [activity interface cases](../tests/e2e/activity-ui.test.mjs) exercise delayed replies, a second operator, unavailable writers and local filtering on narrow screens. The [ARM64 history test](../tests/e2e/activity.test.mjs) compares live steps with storage faults, rollback and an independent process replacement observation. It also opens Diagnostics after a repair with no browser connected. [Web Rescue](../tests/e2e/browser/routing/rescue.mbt) exercises its separate pre-boot event stream during upload and reconnect.
 
 ## Router startup
 

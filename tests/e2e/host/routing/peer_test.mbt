@@ -13,25 +13,6 @@ let server : Bytes = b"\x0a\x2a\x00\x01"
 let broadcast : Bytes = b"\xff\xff\xff\xff\xff\xff"
 
 ///|
-fn join_bytes(parts : Array[Bytes]) -> Bytes {
-  let buf = @buffer.Buffer()
-  for bytes in parts {
-    buf.write_bytesview(bytes)
-  }
-  buf.to_bytes()
-}
-
-///|
-fn u16(raw : Bytes, offset : Int32) -> Int32 {
-  raw[offset].to_int() * 256 + raw[offset + 1].to_int()
-}
-
-///|
-fn word(value : Int32) -> Bytes {
-  Bytes::from_array([(value >> 8).to_byte(), value.to_byte()])
-}
-
-///|
 fn datagram(payload : Bytes, address? : Bytes) -> Bytes {
   let (dst, src, ip, ports) = match address {
     Some(addr) => (gateway, addr, server, b"\xc0\x04\x00\x35")
@@ -39,28 +20,23 @@ fn datagram(payload : Bytes, address? : Bytes) -> Bytes {
       (broadcast, b"\x00\x00\x00\x00", b"\xff\xff\xff\xff", b"\x00\x44\x00\x43")
   }
   let len = payload.length() + 28
-  let header = join_bytes([b"\x45\x00", word(len), b"\x00\x00\x00\x00\x40\x11"])
-  let mut sum = 0
-  for part in [header, src, ip] {
-    for i in 0..<(part.length() / 2) {
-      sum += u16(part, i * 2)
-    }
-  }
-  while sum > 65535 {
-    sum = (sum & 65535) + (sum >> 16)
-  }
-  join_bytes([
+  let header = @lab.join_bytes([
+    b"\x45\x00",
+    @lab.word(len),
+    b"\x00\x00\x00\x00\x40\x11",
+  ])
+  @lab.join_bytes([
     b"\x00\x00",
-    word(len + 14),
+    @lab.word(len + 14),
     dst,
     mac,
     b"\x08\x00",
     header,
-    word(65535 - sum),
+    @lab.checksum(@lab.join_bytes([header, src, ip])),
     src,
     ip,
     ports,
-    word(len - 20),
+    @lab.word(len - 20),
     b"\x00\x00",
     payload,
   ])
@@ -70,9 +46,9 @@ fn datagram(payload : Bytes, address? : Bytes) -> Bytes {
 fn dhcp(id : Bytes, requested : Bytes?) -> Bytes {
   let options = match requested {
     None => b""
-    Some(ip) => join_bytes([b"\x32\x04", ip, b"\x36\x04", server])
+    Some(ip) => @lab.join_bytes([b"\x32\x04", ip, b"\x36\x04", server])
   }
-  let msg = join_bytes([
+  let msg = @lab.join_bytes([
     b"\x01\x01\x06\x00OLP\x01\x00\x00\x80\x00",
     Bytes::make(16, 0),
     mac,
@@ -89,7 +65,7 @@ fn dhcp(id : Bytes, requested : Bytes?) -> Bytes {
     options,
     b"\x37\x06\x01\x03\x06\x3a\x3b\x3d\xff",
   ])
-  datagram(join_bytes([msg, Bytes::make(300 - msg.length(), 0)]))
+  datagram(@lab.join_bytes([msg, Bytes::make(300 - msg.length(), 0)]))
 }
 
 ///|
@@ -110,7 +86,7 @@ fn dhcp_options(raw : Bytes) -> Map[Int32, Bytes] raise {
       let n = data[i].to_int()
       i += 1
       guard i + n <= data.length() else { fail("invalid option length") }
-      fields[code] = join_bytes([
+      fields[code] = @lab.join_bytes([
         fields.get(code).unwrap_or(b""),
         data[i:i + n].to_owned(),
       ])
@@ -135,18 +111,18 @@ async fn receive(socket : @socket.Tcp, port : Int32, address? : Bytes) -> Bytes 
   @async.with_timeout(10000, () => {
     for ;; {
       let prefix = socket.read_exactly(4)
-      assert_eq(u16(prefix, 0), 0)
-      let frame = socket.read_exactly(u16(prefix, 2))
+      assert_eq(@lab.u16(prefix, 0), 0)
+      let frame = socket.read_exactly(@lab.u16(prefix, 2))
       if frame.length() < 42 {
         continue
       }
-      if u16(frame, 12) == 0x806 &&
+      if @lab.u16(frame, 12) == 0x806 &&
         address is Some(ip) &&
         frame[6:12] == gateway[:] &&
         frame[38:42] == ip[:] {
-        if u16(frame, 20) == 1 {
+        if @lab.u16(frame, 20) == 1 {
           socket.write(
-            join_bytes([
+            @lab.join_bytes([
               b"\x00\x00\x00\x2a",
               gateway,
               mac,
@@ -157,25 +133,32 @@ async fn receive(socket : @socket.Tcp, port : Int32, address? : Bytes) -> Bytes 
               frame[28:32].to_owned(),
             ]),
           )
-        } else if u16(frame, 20) == 2 && frame[28:32] == server[:] {
+        } else if @lab.u16(frame, 20) == 2 && frame[28:32] == server[:] {
           assert_eq(port, 0)
           break frame[22:28].to_owned()
         }
       }
-      if u16(frame, 12) != 0x800 || frame[23] != 17 {
+      if @lab.u16(frame, 12) != 0x800 || frame[23] != 17 {
         continue
       }
       let offset = 14 + (frame[14].to_int() & 15) * 4
-      if offset + 8 > frame.length() || !(u16(frame, offset) is (67 | 53)) {
+      if offset + 8 > frame.length() || !(@lab.u16(frame, offset) is (67 | 53)) {
         continue
       }
-      assert_eq(u16(frame, offset), port)
-      assert_eq(u16(frame, offset + 2), if port == 67 { 68 } else { 49156 })
+      assert_eq(@lab.u16(frame, offset), port)
+      assert_eq(
+        @lab.u16(frame, offset + 2),
+        if port == 67 {
+          68
+        } else {
+          49156
+        },
+      )
       assert_true(frame[6:12] == gateway[:] && frame[26:30] == server[:])
       let dest = if port == 67 { broadcast } else { mac }
       let target = address.unwrap_or(b"\xff\xff\xff\xff")
       assert_true(frame[:6] == dest[:] && frame[30:34] == target[:])
-      let n = u16(frame, offset + 4)
+      let n = @lab.u16(frame, offset + 4)
       guard n >= 8 && offset + n <= frame.length() else {
         fail("invalid UDP length")
       }
@@ -216,10 +199,10 @@ async fn exchange(
   fn seconds(code : Int32) -> Int32 raise {
     guard opts.get(code) is Some(value) &&
       value.length() == 4 &&
-      u16(value, 0) == 0 else {
+      @lab.u16(value, 0) == 0 else {
       fail("invalid lease timer")
     }
-    u16(value, 2)
+    @lab.u16(value, 2)
   }
   let lease = seconds(51)
   let slack = if native && requested is Some(_) {
@@ -249,7 +232,7 @@ async fn service_client(kind : Int32) -> Unit {
     ready(router, "routing ready wan=eth1 lan=eth0")
     let socket = listener.accept()
     defer socket.close()
-    let id = join_bytes([
+    let id = @lab.join_bytes([
       if kind == 1 {
         b"\x01"
       } else {
@@ -260,7 +243,7 @@ async fn service_client(kind : Int32) -> Unit {
     let offer = exchange(socket, id, None)
     let address = exchange(socket, id, Some(offer))
     socket.write(
-      join_bytes([
+      @lab.join_bytes([
         b"\x00\x00\x00\x2a",
         broadcast,
         mac,
@@ -274,28 +257,28 @@ async fn service_client(kind : Int32) -> Unit {
     assert_eq(receive(socket, 0, address~), gateway)
     let name = b"\x05ready\x09openlepus\x04test\x00"
     for n in [1, 2] {
-      let query = join_bytes([
-        word(0x7100 + n),
-        word(0),
-        word(n),
+      let query = @lab.join_bytes([
+        @lab.word(0x7100 + n),
+        @lab.word(0),
+        @lab.word(n),
         Bytes::make(6, 0),
         name,
-        word(16),
-        word(1),
+        @lab.word(16),
+        @lab.word(1),
         if n == 1 {
           b""
         } else {
-          join_bytes([name, word(1), word(1)])
+          @lab.join_bytes([name, @lab.word(1), @lab.word(1)])
         },
       ])
       socket.write(datagram(query, address~))
       let reply = receive(socket, 53, address~)
       guard reply.length() >= 12 else { fail("short DNS response") }
-      assert_eq(u16(reply, 0), 0x7100 + n)
+      assert_eq(@lab.u16(reply, 0), 0x7100 + n)
       let code = reply[3].to_int() & 15
       if n == 1 {
         assert_eq(code, 0)
-        assert_eq(u16(reply, 6), 1)
+        assert_eq(@lab.u16(reply, 6), 1)
         assert_true(reply[:].has_suffix(b"\x05wired"))
       } else if profile() is ("dns" | "native") {
         assert_eq(code, 1)

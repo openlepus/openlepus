@@ -1,71 +1,15 @@
 ///|
-struct Console {
-  machine : @lab.Machine
-  lines : @aqueue.Queue[String]
-}
-
-///|
-async fn free_port() -> String {
-  let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
-  defer listener.close()
-  listener.local_addr().port.to_string()
-}
-
-///|
-async fn Console::send(self : Console, command : String) -> Unit {
-  guard !command.contains("\n") else { fail("invalid console command") }
-  self.machine.child.stdin.write(@utf8.encode(command + "\n"))
-}
-
-///|
-/// Anchors match literal serial lines, prefixes or suffixes. Never interpret
-/// the guest output or the caller's text as a regular expression.
-async fn Console::until(
-  self : Console,
-  pattern : String,
-  timeout~ : Int32 = 50000,
-) -> String {
-  let prefix = pattern.has_prefix("^")
-  let suffix = pattern.has_suffix("$")
-  let start = if prefix { 1 } else { 0 }
-  let end = pattern.length() - (if suffix { 1 } else { 0 })
-  guard end > start else { fail("empty serial pattern") }
-  let text = pattern[start:end].to_owned()
-  guard @async.with_timeout_opt(timeout, () => {
-      for ;; {
-        let line = self.lines.get()
-        let matched = if prefix && suffix {
-          line == text
-        } else if prefix {
-          line.has_prefix(text)
-        } else if suffix {
-          line.has_suffix(text)
-        } else {
-          line.contains(text)
-        }
-        if matched {
-          break line
-        }
-      }
-    })
-    is Some(line) else {
-    fail("missing serial output: " + pattern)
-  }
-  line
-}
-
-///|
 struct Network {
   group : @async.TaskGroup
   dir : String
   scenario : String
   port : String
   mut monitor : @socket.Tcp?
-  guests : Map[String, Console]
+  guests : Map[String, @lab.Console]
 }
 
 ///|
-async fn Network::start(self : Network, role : String) -> Console {
+async fn Network::start(self : Network, role : String) -> @lab.Console {
   let router = role == "router"
   let wired = self.scenario is ("offline" | "read-only")
   let wan = self.scenario == "wan"
@@ -99,7 +43,7 @@ async fn Network::start(self : Network, role : String) -> Console {
     cmd += " OPENLEPUS_SERVICES=" + profile()
   }
   let image = if !router {
-    artifact("lab.cpio")
+    @lab.artifact("lab.cpio")
   } else if wired {
     wired_image(self.dir)
   } else {
@@ -168,16 +112,8 @@ async fn Network::start(self : Network, role : String) -> Console {
       "virtio-net-device,netdev=" + name + ",mac=52:54:00:00:" + mac,
     ])
   }
-  let machine = @lab.launch(self.group, "qemu-system-aarch64", args)
-  let lines : @aqueue.Queue[String] = @aqueue.Queue(kind=DiscardOldest(4096))
-  let console = { machine, lines, }
+  let console = @lab.console(self.group, args)
   self.guests[role] = console
-  self.group.spawn_bg(no_wait=true, () => {
-    defer lines.close()
-    while machine.child.stdout.text.read_line() is Some(line) {
-      lines.put(line.trim_end().to_owned())
-    }
-  })
   if listener is Some(server) {
     @async.with_timeout(10000, () => {
       let socket = server.accept()
@@ -229,26 +165,6 @@ async fn qmp(socket : @socket.Tcp, req : Json) -> Unit {
 }
 
 ///|
-async fn Console::milestones(self : Console, names : Array[String]) -> Unit {
-  @async.with_timeout(50000, () => {
-    let pending : Map[String, Bool] = Map([])
-    for name in names {
-      pending[name] = true
-    }
-    while !pending.is_empty() {
-      let line = self.lines.get()
-      pending.remove(
-        if line.has_prefix("init: started pid=") {
-          "init: started"
-        } else {
-          line
-        },
-      )
-    }
-  })
-}
-
-///|
 async fn Network::prepare(self : Network) -> Unit {
   let router = self.start("router")
   if self.scenario is ("offline" | "read-only") {
@@ -287,81 +203,16 @@ async fn Network::prepare(self : Network) -> Unit {
 }
 
 ///|
-async fn Console::lease(client : Console) -> String {
-  let lease = client.until("^lease=10.42.0.")
-  guard lease.strip_prefix("lease=10.42.0.") is Some(rest) &&
-    rest.strip_suffix(" mask=255.255.255.0 gateway=10.42.0.1 dns=10.42.0.1")
-    is Some(ip) else {
-    fail("bad lease")
-  }
-  let host = @string.parse_int(ip)
-  assert_true(host >= 100 && host <= 150)
-  lease
-}
-
-///|
 async fn Network::check_https(self : Network, first : Bool) -> String {
   let wired = self.scenario is ("offline" | "read-only")
-  let ca = artifact(if wired { "wired/server.crt" } else { "admin/server.crt" })
-  let origin = "https://127.0.0.1:" + self.port
-  let checks = if first {
-    [("GET", "/", 200)]
-  } else {
-    [
-      ("POST", "/api/v1/update", 405),
-      ("GET", "/api/v1/system", 200),
-      ("POST", "/api/v1/wireless", 403),
-      ("POST", "/api/v1/config", 403),
-    ]
-  }
-  for (meth, path, code) in checks {
-    let result = @process.run(
-      "curl",
-      [
-        "-q",
-        "--noproxy",
-        "*",
-        "--http1.1",
-        "--cacert",
-        ca,
-        "-sS",
-        "--max-time",
-        "8",
-        "-X",
-        meth,
-        "-D",
-        "-",
-        "-o",
-        "/dev/null",
-        "-w",
-        "%{http_code}",
-        origin + path,
-      ],
-      stdout=Collect,
-      accepted_exit_code=c => c == 0,
-    )
-    let headers = result.stdout_text()
-    assert_true(headers.has_suffix(code.to_string()), msg=path)
-    assert_false(headers.to_lower().contains("www-authenticate:"))
-  }
-  if !first {
-    return ""
-  }
-  let file = self.dir + "/key"
-  for
-    args in [
-      ["x509", "-in", ca, "-pubkey", "-noout", "-out", file],
-      ["pkey", "-pubin", "-in", file, "-outform", "DER", "-out", file + ".der"],
-      ["dgst", "-sha256", "-binary", "-out", file + ".hash", file + ".der"],
-    ] {
-    ignore(@process.run("openssl", args, accepted_exit_code=c => c == 0))
-  }
-  @process.run(
-    "openssl",
-    ["base64", "-A", "-in", file + ".hash"],
-    stdout=Collect,
-    accepted_exit_code=c => c == 0,
-  ).stdout_text()
+  let ca = @lab.artifact(
+    if wired {
+      "wired/server.crt"
+    } else {
+      "admin/server.crt"
+    },
+  )
+  @lab.check_https(self.dir, self.port, ca, first)
 }
 
 ///|
@@ -393,7 +244,7 @@ async fn Network::dispatch(self : Network, body : String) -> String {
           assert_true(vm.until("^relay ") is ("relay ready" | "relay retained"))
           lease
         }
-        ("command", [name]) => vm.command(name)
+        ("command", [name]) => command(vm, name)
         ("send", [command]) => {
           vm.send(command)
           ""

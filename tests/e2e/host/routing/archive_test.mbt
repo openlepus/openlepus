@@ -1,81 +1,9 @@
 ///|
-fn artifact(name : String) -> String {
-  @shared.build_path(
-    @lab.root,
-    @env.get_env_var("OPENLEPUS_BUILD_DIR").unwrap_or(""),
-    name,
-  )
-}
-
-///|
-async fn load(path : String) -> Bytes {
-  @fs.read_binary(artifact(path))
-}
-
-///|
 async fn archive(name : String) -> (Bytes, Array[String]) {
-  let input = load(name + ".cpio")
+  let input = @lab.load(name + ".cpio")
   let files = @shared.open_archive(input).paths()
   println("\{name} \{input.length()} bytes, \{files.length()} paths")
   (input, files)
-}
-
-///|
-async fn identity(
-  name : String,
-  device : Bytes,
-  others : Array[Bytes],
-) -> String {
-  let html = @fs.read_text(artifact(name + "/setup.html"))
-  fn field(id : String) -> String raise {
-    guard html.split("id=\"" + id + "\"").to_array() is [_, rest] &&
-      rest.find(">") is Some(i) &&
-      rest[i + 1:].find("<") is Some(n) &&
-      n > 0 else {
-      fail("missing setup field " + id)
-    }
-    rest[i + 1:i + 1 + n].to_owned()
-  }
-  for key in ["username", "password"] {
-    assert_false(html.contains("id=\"" + key + "\""))
-  }
-  ignore(field("lan"))
-  ignore(field("loopback"))
-  let cert = @process.run(
-    "openssl",
-    [
-      "x509",
-      "-in",
-      artifact(name + "/server.crt"),
-      "-noout",
-      "-subject",
-      "-nameopt",
-      "RFC2253",
-      "-fingerprint",
-      "-sha256",
-    ],
-    stdout=Collect,
-    accepted_exit_code=c => c == 0,
-  )
-  let fingerprint = field("fingerprint")
-  guard cert.stdout_text().trim().split("\n").to_array() is [subject, hash] &&
-    subject.to_owned() == "subject=CN=" + field("device") &&
-    hash.has_suffix("=" + fingerprint) else {
-    fail("certificate does not match setup card")
-  }
-  assert_true(device.find(b"etc/admin.users\x00") is None)
-  for file in ["server.crt", "server.key"] {
-    let contents = load(name + "/" + file)
-    assert_true(device.find(contents) is Some(_), msg="missing device " + file)
-    assert_true(
-      others.every(other => other.find(contents) is None),
-      msg="shared " + file,
-    )
-  }
-  for image in [device, ..others] {
-    assert_true(image.find(@utf8.encode(fingerprint)) is None)
-  }
-  fingerprint
 }
 
 ///|
@@ -93,15 +21,15 @@ async test "wired device archive excludes peer programs, radio tools and test id
   let (candidate, workers) = archive("dhcp")
   assert_eq(workers, ["usr/sbin/lepus-dhcpd"])
   assert_false(files.contains(workers[0]) || fixture.contains(workers[0]))
-  assert_true(candidate.find(load("aarch64/lepus-dhcpd")) is Some(_))
+  assert_true(candidate.find(@lab.load("aarch64/lepus-dhcpd")) is Some(_))
   let (keys, names) = archive("wired/identity")
   names.sort()
   assert_eq(names, ["etc/admin.crt", "etc/admin.key"])
-  let peer = load("lab.cpio")
-  let a = identity("admin", lab, [peer, wired, keys])
-  let b = identity("wired", keys, [peer, wired, lab])
+  let peer = @lab.load("lab.cpio")
+  let a = @lab.identity("admin", lab, [peer, wired, keys])
+  let b = @lab.identity("wired", keys, [peer, wired, lab])
   assert_true(a != b)
-  let boot = load("wired/boot.cpio")
+  let boot = @lab.load("wired/boot.cpio")
   assert_eq(boot.length(), wired.length() + keys.length())
   assert_true(
     boot[:wired.length()] == wired[:] && boot[wired.length():] == keys[:],
@@ -142,8 +70,8 @@ async test "wired device archive excludes peer programs, radio tools and test id
         ],
       ),
     ] {
-    let device = load("aarch64/" + dev)
-    let development = load("aarch64/" + sample)
+    let device = @lab.load("aarch64/" + dev)
+    let development = @lab.load("aarch64/" + sample)
     assert_true(
       wired.find(device) is Some(_) && lab.find(development) is Some(_),
     )

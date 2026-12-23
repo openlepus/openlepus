@@ -399,9 +399,16 @@ async test "E2E plans preserve Node filters, shard boundaries and file order" {
   async fn preview(args : Array[String]) -> Json {
     @json.parse(tool("e2e", ["--preview", ..args]).ok())
   }
-  assert_eq(preview(["installed", "--test-shard=1/2"]), [
-    "--test", "--test-concurrency=2", "--test-shard=1/2", "tests/e2e/firmware.test.mjs",
-    "tests/e2e/fallback.test.mjs",
+  assert_eq(preview(["installed", "--test-shard=1/2"]), {
+    "legacy": [],
+    "moon": [
+      [
+        "-C", "tests/e2e/host", "test", "firmware", "--target", "native", "--deny-warn",
+      ],
+    ],
+  })
+  assert_eq(preview(["installed", "--test-shard=2/2"]), [
+    "--test", "tests/e2e/fallback.test.mjs",
   ])
   assert_eq(preview(["native-routing"]), {
     "legacy": [],

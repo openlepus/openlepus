@@ -49,13 +49,6 @@ fn cases(suite : String) -> (String, Array[String], Array[String]) raise {
     "reservations" =>
       (["reservation-ui"], ["--test-name-pattern=wired guest reservations"])
     "native-routing" => (["native-routing"], [])
-    "lab-reference" =>
-      (
-        ["firmware"],
-        [
-          "--test-name-pattern=lab reference remains isolated|isolated IPv4 routing|factory reset",
-        ],
-      )
     name => {
       guard !name.is_empty() &&
         name.iter().all(c => c is ('a'..<='z' | '0'..<='9' | '-')) else {
@@ -99,18 +92,34 @@ fn plan(
   let argv = []
   let moon = []
   for file in files {
-    if dir == "e2e" && file is ("routing" | "storage" | "native-routing") {
+    if dir == "e2e" &&
+      file
+      is ("routing"
+      | "storage"
+      | "native-routing"
+      | "firmware"
+      | "lab-reference") {
       let targets = if file == "native-routing" {
         [
           "routing/native_profile_test.mbt", "routing/peer_test.mbt", "routing/lease_test.mbt",
         ]
+      } else if file is ("firmware" | "lab-reference") {
+        ["firmware"]
       } else {
         ["routing"]
       }
       let filters = match (file, options) {
+        ("lab-reference", []) =>
+          [
+            "lab reference remains isolated", "isolated IPv4 routing", "factory reset",
+          ].map(part => ["--filter", "*" + part + "*"])
+        ("lab-reference", _) =>
+          fail("Use firmware --filter to select other cases")
         ("storage", []) => [["--filter", "settings storage faults*"]]
         ("storage", _) => fail("Use routing --filter to select other cases")
-        ("routing", [arg]) if arg.strip_prefix("--test-name-pattern=")
+        ("routing" | "firmware", [arg]) if arg.strip_prefix(
+            "--test-name-pattern=",
+          )
           is Some(pattern) &&
           pattern.contains("|") =>
           pattern
@@ -208,6 +217,11 @@ test "mixed groups keep legacy test flags away from the MoonBit suite" {
 ///|
 /// Select Native tests first. Legacy programs take their own arguments.
 fn select(suite : String, options : ArrayView[String]) -> Plan raise {
+  match (suite, options) {
+    ("installed", ["--test-shard=1/2"]) => return plan(cases("firmware"), [])
+    ("installed", ["--test-shard=2/2"]) => return plan(cases("fallback"), [])
+    _ => ()
+  }
   let path = match suite {
     "host-tools"
     | "tools"
@@ -390,7 +404,14 @@ async fn main {
         ),
       )
     }
-    if suite == "guest-quick" {
+    if suite == "installed" && !argv.is_empty() && !moon.is_empty() {
+      @async.with_task_group(group => {
+        group.spawn_bg(() => runtime(argv))
+        for args in moon {
+          run_moon(args)
+        }
+      })
+    } else if suite == "guest-quick" {
       @async.with_task_group(group => {
         group.spawn_bg(() => run_moon(moon[0]))
         for args in moon[1:] {
@@ -449,5 +470,23 @@ test "native guest and planning suites preserve quick routing and selectors" {
   assert_eq(
     select("routing", ["--test-name-pattern=WAN DHCP|wired device"]).moon.length(),
     2,
+  )
+}
+
+///|
+test "Firmware runs natively and only fallback needs a legacy process" {
+  let installed = select("installed", [])
+  let firmware = select("firmware", [])
+  assert_true(firmware.argv.is_empty())
+  assert_eq(installed.moon, firmware.moon)
+  assert_eq(installed.argv, [
+    "--test", "--test-concurrency=2", "tests/e2e/fallback.test.mjs",
+  ])
+  let reference = select("lab-reference", [])
+  assert_true(reference.argv.is_empty())
+  assert_eq(reference.moon.length(), 3)
+  assert_eq(
+    reference.moon[2],
+    select("firmware", ["--filter", "*factory reset*"]).moon[0],
   )
 }

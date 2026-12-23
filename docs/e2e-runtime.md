@@ -71,6 +71,30 @@ the dashboard's own response stream. Reloads, service repairs and delayed
 acknowledgements are checked against that live subscription. Routing no
 longer imports the JavaScript fixtures used by other suites.
 
+## Firmware
+
+The [Native tests](../tests/e2e/host/firmware/) share the
+[QEMU console](../tests/e2e/host/lab/console.mbt),
+[image and HTTPS checks](../tests/e2e/host/lab/image.mbt) and
+[packet helpers](../tests/e2e/host/lab/packet.mbt) with Routing.
+Native owns the disposable disk, WAN peer, interrupted HTTP and TLS
+uploads, reboot checks and memory limits. Only the
+[Playwright driver](../tests/e2e/browser/routing/firmware.mbt),
+[Web Rescue scenarios](../tests/e2e/browser/routing/rescue.mbt) and
+[page probe](../tests/e2e/browser/routing/probe/transfer.mbt) target JS.
+
+MoonBit includes profile-guarded cases in its total. A case outside the
+active profile reports why its body was skipped. Use the
+[installed job](../.github/ci/installed.sh) and
+[guest workflow](../.github/workflows/guest.yml) for the full matrix.
+
+- Set `OPENLEPUS_UPDATE=1` for signed updates and `OPENLEPUS_RECOVERY=1`
+  for reset, one-shot Rescue and loader-specific recovery.
+- For browser installation use `OPENLEPUS_BROWSER_INSTALL=1` with the
+  media-test Direct EFI executable and the matching padded payload.
+- Use `OPENLEPUS_LAB_REFERENCE=1` and the separate reference images with
+  the `lab-reference` group for isolation, routing and reset.
+
 ## Replacement candidates
 
 The table covers the 19 distinct Node built-ins imported by the remaining

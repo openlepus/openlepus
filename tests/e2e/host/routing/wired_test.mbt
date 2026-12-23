@@ -19,7 +19,7 @@ async fn wired_image(
   dir : String,
   image~ : String = "wired/boot.cpio",
 ) -> String {
-  let base = artifact(image)
+  let base = @lab.artifact(image)
   let workers = match profile() {
     "dhcp" => ["dhcp"]
     "dns" => ["dns"]
@@ -29,7 +29,7 @@ async fn wired_image(
   let buf = @buffer.Buffer()
   buf.write_bytesview(@fs.read_binary(base))
   for worker in workers {
-    buf.write_bytesview(load(worker + ".cpio"))
+    buf.write_bytesview(@lab.load(worker + ".cpio"))
   }
   let path = dir + "/services.cpio"
   @fs.write_binary(path, buf.to_bytes())
@@ -56,7 +56,7 @@ fn qemu(image : String, cmd : String) -> Array[String] {
     "-device",
     "virtio-rng-device",
     "-kernel",
-    artifact("kernel/out/arch/arm64/boot/Image"),
+    @lab.artifact("kernel/out/arch/arm64/boot/Image"),
     "-initrd",
     image,
     "-append",
