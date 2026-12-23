@@ -1618,11 +1618,17 @@ async fn check_r3_disk(
 }
 
 ///|
+enum CompactSource {
+  Release
+  Local(String)
+}
+
+///|
 fn r3_pipeline(
   build : String,
   work : String,
   lines : Array[String],
-  compact_dir~ : String? = None,
+  compact_source~ : CompactSource? = None,
   hardware~ : Array[String]? = None,
   rescue~ : Bool = false,
   serial_rescue~ : Bool = false,
@@ -1634,6 +1640,11 @@ fn r3_pipeline(
 ) -> (Plan, Array[String]) raise {
   guard !(rescue || uboot) || hardware is None else {
     fail("Rescue SD is an isolated emulator experiment")
+  }
+  let compact_dir = match compact_source {
+    Some(Release) => Some(work + "/bpi-r3-sd")
+    Some(Local(path)) => Some(path)
+    None => None
   }
   let compact = compact_dir is Some(_)
   guard !compact || (local_tf && (rescue || native_shell)) else {
@@ -1863,7 +1874,27 @@ fn r3_pipeline(
     @sh.par([firmware, ramdisk, @sh.seq(dt)])
   }
   let prepare = @sh.par([boot, state, layout])
-  let prepare = if !physical {
+  let prepare = if compact_source is Some(Release) {
+    let releases = "https://github.com/openlepus/openlepus-firmware/releases/download/firmware-v"
+    guard lines is [line] &&
+      line.split_once("  ") is Some((digest, url)) &&
+      url.strip_prefix(releases) is Some(asset) &&
+      asset.split_once("/") is Some((version, "bpi-r3-sd.tar.gz")) &&
+      !version.is_empty() &&
+      version.iter().all(c => c is ('0'..<='9' | 'a'..<='z' | '.' | '-')) else {
+      fail("Unexpected Compact SD release manifest")
+    }
+    let archive = cache + "/compact-" + digest.to_owned() + ".tar.gz"
+    let args = [archive, digest.to_owned(), url.to_owned()]
+    let Step(download) = sh["Verify Compact SD release"] <+
+      "moon run tools/build.mbtx -- fetch \{args}"
+    prepare &
+    (
+      download +
+      (scratch["Extract Compact SD stages"] <+
+        "tar -xzf \{archive} -- bpi-r3-sd/bl2.img bpi-r3-sd/u-boot.fip")
+    )
+  } else if !physical {
     guard uboot_release is [line] &&
       line.split_once("  ") is Some((digest, url)) &&
       url.has_prefix(
@@ -1949,7 +1980,7 @@ fn r3_hardware_macs(lines : Array[String]) -> Array[String] raise {
 ///|
 let usage : String =
   #|Usage: moon run tools/image.mbtx -- [--preview|--mermaid|--dot] [--jobs N] COMMAND
-  #|  lab | device [--tf-local [--native-shell] [--version VERSION]|--hardware [--serial-rescue|--native-shell]|--watchdog] | bpi-r3 [--tf-local [(--rescue|--native-shell) [--compact DIR]]|--hardware MAC_FILE [--serial-rescue|--native-shell]|--rescue|--uboot-rescue|--watchdog]
+  #|  lab | device [--tf-local [--native-shell] [--version VERSION]|--hardware [--serial-rescue|--native-shell]|--watchdog] | bpi-r3 [--tf-local [(--rescue|--native-shell) [--compact [DIR]]]|--hardware MAC_FILE [--serial-rescue|--native-shell]|--rescue|--uboot-rescue|--watchdog]
   #|  factory --direct|--efi [--native-shell|--development-shell|--lab-reference]
   #|  update VERSION --direct|--efi [--pad-test|--maintenance-installation [--native-shell]|--development-installation [--development-shell]|--lab-reference [--pad-test]]
   #|  identity PATH "Direct EFI"|EFI|Lab|Wired | provision SOURCE OUTPUT
@@ -2081,14 +2112,19 @@ async fn main {
     | ["bpi-r3", "--uboot-rescue"]
     | ["bpi-r3", "--tf-local"]
     | ["bpi-r3", "--tf-local", "--rescue" | "--native-shell"]
+    | ["bpi-r3", "--tf-local", "--rescue" | "--native-shell", "--compact"]
     | ["bpi-r3", "--tf-local", "--rescue" | "--native-shell", "--compact", _]
     | ["bpi-r3", "--watchdog"]
     | ["bpi-r3", "--hardware", _]
     | ["bpi-r3", "--hardware", _, "--serial-rescue" | "--native-shell"] => {
-      let lines = if args is ["bpi-r3", "--tf-local", _, "--compact", _] {
-        []
-      } else {
-        @fs.read_lines("platform/boards/bpi-r3/firmware.sha256")
+      let (compact_source, lines) = match args {
+        ["bpi-r3", "--tf-local", _, "--compact"] =>
+          (
+            Some(Release),
+            @fs.read_lines("platform/boards/bpi-r3/compact-release.sha256"),
+          )
+        ["bpi-r3", "--tf-local", _, "--compact", dir] => (Some(Local(dir)), [])
+        _ => (None, @fs.read_lines("platform/boards/bpi-r3/firmware.sha256"))
       }
       let build = root(Some("/bpi-r3"))
       let board = build + "/bpi-r3"
@@ -2098,10 +2134,6 @@ async fn main {
       let hardware = match args {
         ["bpi-r3", "--hardware", path, ..] =>
           Some(r3_hardware_macs(@fs.read_lines(path)))
-        _ => None
-      }
-      let compact_dir = match args {
-        ["bpi-r3", "--tf-local", _, "--compact", dir] => Some(dir)
         _ => None
       }
       let watchdog = args is ["bpi-r3", "--watchdog"]
@@ -2124,7 +2156,7 @@ async fn main {
           build,
           work,
           lines,
-          compact_dir~,
+          compact_source~,
           local_tf~,
           hardware~,
           rescue~,
@@ -2887,7 +2919,7 @@ async test "compact SD builds a local FIT without the reference disk" {
       "stage",
       [],
       local_tf=true,
-      compact_dir=Some("fw"),
+      compact_source=Some(Local("fw")),
       rescue=!shell,
       native_shell=shell,
       serial_rescue=shell,
@@ -2913,7 +2945,47 @@ async test "compact SD builds a local FIT without the reference disk" {
   }
   ignore(
     @test.expect_error(() => {
-      r3_pipeline("build", "stage", [], local_tf=true, compact_dir=Some("fw"))
+      r3_pipeline(
+        "build",
+        "stage",
+        [],
+        local_tf=true,
+        compact_source=Some(Local("fw")),
+      )
     }),
   )
+}
+
+///|
+async test "compact release checks the archive before extracting either stage" {
+  let release = [
+    "digest  https://github.com/openlepus/openlepus-firmware/releases/download/firmware-v1.2.3-rc.1/bpi-r3-sd.tar.gz",
+  ]
+  let (plan, _) = r3_pipeline(
+    "build",
+    "stage",
+    release,
+    local_tf=true,
+    rescue=true,
+    compact_source=Some(Release),
+  )
+  let graph = plan.inspect()
+  let extract = graph.find("Extract Compact SD stages")[0]
+  assert_true(extract.requires(graph.find("Verify Compact SD release")[0]))
+  assert_true(graph.find("Assemble BPI-R3 Rescue SD")[0].requires(extract))
+  assert_true(graph.find("Verify BPI-R3 firmware").is_empty())
+  for input in [[], [release[0], release[0]], r3_test_release] {
+    ignore(
+      @test.expect_error(() => {
+        r3_pipeline(
+          "build",
+          "stage",
+          input,
+          local_tf=true,
+          rescue=true,
+          compact_source=Some(Release),
+        )
+      }),
+    )
+  }
 }
