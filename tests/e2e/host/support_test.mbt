@@ -67,24 +67,6 @@ fn num(value : Int32) -> Json {
 }
 
 ///|
-fn text(value : Json) -> String raise {
-  guard value is String(line) else { fail("expected a string") }
-  line
-}
-
-///|
-/// Exercise the actual helpers still used by guest suites. Only inputs and
-/// observations cross the process boundary. Assertions stay in Native.
-async fn subject(
-  name : String,
-  args : Json,
-  env~ : Map[String, String] = {},
-) -> Json {
-  let result = tool("e2e", ["host-subject", name, args.stringify()], env~)
-  @json.parse(result.ok())
-}
-
-///|
 fn contains_all(out : String, expected : Array[String]) -> Unit raise {
   for part in expected {
     assert_true(out.contains(part), msg="missing " + part)

@@ -152,7 +152,45 @@ async fn inspect_image(
 ) -> Json {
   let path = dir + "/image.cpio"
   @fs.write_binary(path, image)
-  subject("archive", Json::array([s(op), s(path), ..args]))
+  let a = @shared.open_archive(image)
+  try {
+    match (op, args) {
+      ("audit", _) => @shared.audit(a)
+      ("parse", _) =>
+        match @json.parse(@shared.archive_index(a)) {
+          String(reason) => fail(reason)
+          v => v
+        }
+      ("inodes", _) =>
+        Json::array(args.map(v => s(@shared.inode(a, @json.from_json(v)))))
+      ("commands", [paths, String(binary), String(init)]) => {
+        @shared.check_commands(
+          a,
+          @json.from_json(paths),
+          @utf8.encode(binary),
+          @utf8.encode(init),
+          false,
+        )
+        Json::null()
+      }
+      ("system", _) => {
+        let files = @shared.new_system()
+        for spec in args {
+          let (name, mode, data) : (String, Int32, String) = @json.from_json(
+            spec,
+          )
+          @shared.expect_file(files, name, mode, @utf8.encode(data))
+        }
+        @shared.check_system(a, files, [])
+        Json::empty_object()
+      }
+      ("sizes", _) => @shared.sizes(a)
+      ("label", _) => s(@shared.tf_label(a))
+      _ => fail("unexpected archive operation")
+    }
+  } catch {
+    err => ({ "error": s(err.to_string()) } : Json)
+  }
 }
 
 ///|
@@ -194,6 +232,7 @@ async test "a clean image permits unrelated ELF strings and native shell links" 
     ),
     [],
   )
+  assert_eq(@json.parse(tool("e2e", ["audit-image", d + "/image.cpio"]).ok()), [])
 }
 
 ///|
@@ -307,6 +346,7 @@ async test "reject malformed, truncated and appended archives" {
     bytes in [b"not an archive", image[:112].to_owned(), concat([image, image])] {
     rejects(inspect_image(d, bytes, op="parse"), "")
   }
+  assert_eq(tool("e2e", ["audit-image", d + "/image.cpio"]).code, 2)
 }
 
 ///|

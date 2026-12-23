@@ -2,22 +2,20 @@
 async test "packet diagnostics stay optional and bound to the disposable LAN" {
   let dir = workspace()
   defer @fs.remove(dir, recursive=true)
-  assert_eq(subject("capture", [s(dir), 1234]), [[], "undefined", null, null])
-  assert_true(
-    subject("capture", [s(dir), 0, "both"]) is { "error": String(_), .. },
+  assert_eq(@shared.capture_filter(@shared.capture(dir, 1234, "")), "")
+  for (port, kind) in [(0, "both"), (443, "arbitrary")] {
+    assert_eq(
+      @shared.capture_filter(@shared.capture(dir, port, kind)),
+      "invalid",
+    )
+  }
+  let c = @shared.capture(dir, 1234, "guest")
+  assert_eq(
+    @shared.capture_filter(c),
+    "filter-dump,id=first,netdev=lan,maxlen=96,file=" + dir + "/first.pcap",
   )
-  assert_true(
-    subject("capture", [s(dir), 443, "arbitrary"]) is { "error": String(_), .. },
-  )
-  assert_eq(subject("capture", [s(dir), 1234, "guest"]), [
-    [
-      "-object",
-      s("filter-dump,id=first,netdev=lan,maxlen=96,file=" + dir + "/first.pcap"),
-    ],
-    "function",
-    null,
-    null,
-  ])
+  assert_true(@shared.finish_capture(c))
+  assert_false(@shared.finish_capture(c))
 }
 
 ///|
@@ -44,8 +42,8 @@ fn frame(
 }
 
 ///|
-async fn tcp(input : String, port~ : Int32 = 443) -> String {
-  text(subject("tcp", [s(input), num(port)]))
+fn tcp(input : String, port~ : Int32 = 443) -> String {
+  @shared.tcp_summary(input, port)
 }
 
 ///|

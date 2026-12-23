@@ -1,4 +1,5 @@
 // Only disposable wired guests. No packet bytes or tool output leave the lab.
+import core from "./host/_build/js/debug/build/shared/shared.js";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { unlinkSync } from "node:fs";
@@ -41,15 +42,15 @@ function loopback(port) {
 // the browser can start. QEMU closes its open descriptor at guest teardown.
 export function captureHttps(args, dir, port, mode) {
   if (!mode) return;
-  assert(mode === "guest" || mode === "both");
-  assert(Number.isInteger(port) && port > 0 && port <= 65535);
+  assert(Number.isInteger(port));
+  const capture = core.capture(dir, port, mode);
+  const filter = core.capture_filter(capture);
+  assert.notEqual(filter, "invalid");
   const file = dir + "/first.pcap";
-  args.push("-object", "filter-dump,id=first,netdev=lan,maxlen=96,file=" + file.replaceAll(",", ",,"));
+  args.push("-object", filter);
   const host = mode === "both" ? loopback(port) : undefined;
-  let finished = false;
   return async report => {
-    if (finished) return;
-    finished = true;
+    if (!core.finish_capture(capture)) return;
     const local = await host?.(report);
     try {
       if (!report) return;

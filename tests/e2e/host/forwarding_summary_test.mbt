@@ -1,6 +1,6 @@
 ///|
-async fn report(path : String, rows : Json) -> String {
-  text(subject("summary", [s(path), rows]))
+fn report(path : String, rows : Json) -> String raise {
+  @shared.summary(path, rows, path)
 }
 
 ///|

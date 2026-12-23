@@ -40,11 +40,9 @@ async test "the launcher and tests use only the selected build directory" {
     }
     let result = run(
       "env",
-      [
-        ..args, "moon", "run", "tools/e2e.mbtx", "--", "host-subject", "path", "[\"pages\"]",
-      ],
+      [..args, "moon", "run", "tools/build.mbtx", "--", "root"],
     )
-    assert_eq(@json.parse(result.ok()), s(root + "/_build/pages"))
+    assert_eq(result.ok().trim().to_owned(), root + "/_build")
   }
   let d = workspace()
   defer @fs.remove(d, recursive=true)
@@ -72,7 +70,7 @@ async test "the launcher and tests use only the selected build directory" {
     env["OPENLEPUS_BUILD_DIR"] = path
     let flags = lines(launch().ok())
     for (flag, file) in [("-kernel", kernel), ("-initrd", archive)] {
-      assert_eq(subject("path", [s(file)], env~), s(d + "/" + file))
+      assert_eq(@shared.build_path(root, path, file), d + "/" + file)
       guard flags.search(flag) is Some(i) else { fail("missing " + flag) }
       let arg = @path.Path(flags[i + 1])
       let actual = if arg.is_absolute() {
@@ -104,14 +102,16 @@ async test "system trials use the same emulator for version checks and guest lau
   }
   @fs.mkdir(d + "/qemu/bin", recursive=true)
   executable(d + "/qemu/bin/qemu-system-aarch64", "echo emulator-pinned")
-  executable(d + "/node", "exec qemu-system-aarch64 --version")
+  let moon = run("which", ["moon"]).ok().trim().to_owned()
+  executable(d + "/moon", "exec qemu-system-aarch64 --version")
   let env = path_env(d)
   env["OPENLEPUS_BUILD_DIR"] = d
   env["GITHUB_STEP_SUMMARY"] = ""
   async fn versions(option : String) -> Array[String] {
-    lines(tool("run", ["test", option], env~).ok()).filter(line => {
-      line.has_prefix("emulator-")
-    })
+    lines(run(moon, ["run", "tools/run.mbtx", "--", "test", option], env~).ok()).filter(line => {
+        line.has_prefix("emulator-")
+      },
+    )
   }
   assert_eq(versions("--quick"), Array::make(3, "emulator-pinned"))
   executable(d + "/qemu-system-aarch64", "echo emulator-baseline")
@@ -120,7 +120,11 @@ async test "system trials use the same emulator for version checks and guest lau
     [..Array::make(4, "emulator-baseline"), ..Array::make(4, "emulator-pinned")],
   )
   executable(d + "/qemu-system-aarch64", "echo emulator-pinned")
-  let same = tool("run", ["test", "--compare"], env~)
+  let same = run(
+    moon,
+    ["run", "tools/run.mbtx", "--", "test", "--compare"],
+    env~,
+  )
   assert_true(
     same.code != 0 && same.err.contains("Select a different baseline"),
   )
@@ -407,20 +411,29 @@ async test "E2E plans preserve Node filters, shard boundaries and file order" {
 }
 
 ///|
-/// Replace the legacy executable in PATH. Record its actual PID before
+/// Replace the nested Moon test command in PATH. Record its actual PID before
 /// exec so the check observes cancellation independently of the launcher.
 async test "E2E failure keeps diagnostics and a deadline cancels the test child" {
   let d = workspace()
   defer @fs.remove(d, recursive=true)
   let env = path_env(d)
-  executable(d + "/node", "echo 'deliberate fixture failure' >&2\nexit 1")
-  let failure = tool("e2e", ["fixture"], cwd=d, env~)
+  let moon = run("which", ["moon"]).ok().trim().to_owned()
+  async fn nested(flags : Array[String]) -> Run {
+    run(
+      moon,
+      ["run", root + "/tools/e2e.mbtx", "--", ..flags, "tools"],
+      cwd=d,
+      env~,
+    )
+  }
+  executable(d + "/moon", "echo 'deliberate fixture failure' >&2\nexit 1")
+  let failure = nested([])
   assert_eq(failure.code, 1)
   assert_true(
     (failure.out + failure.err).contains("deliberate fixture failure"),
   )
-  executable(d + "/node", "echo $$ >child\nexec sleep 10")
-  let timeout = tool("e2e", ["--timeout-ms", "1500", "fixture"], cwd=d, env~)
+  executable(d + "/moon", "echo $$ >child\nexec sleep 10")
+  let timeout = nested(["--timeout-ms", "1500"])
   assert_eq(timeout.code, 1)
   assert_true(timeout.err.contains("TimeoutError"))
   let pid = @fs.read_text(d + "/child").trim().to_owned()

@@ -10,7 +10,7 @@ The [Native supervisor](../tools/browser.mbtx) owns process lifetimes, pipes
 and same-port restarts. It exposes a small set of commands over a loopback
 connection with a fresh token per suite. The [Playwright helper](../tests/e2e/browser/runner.mbt)
 uses an isolated request context and serializes cases sharing that supervisor.
-MoonBit discovers and reports named async tests. Only Playwright scenarios and
+MoonBit discovers and reports named async tests. In the browser suites, Playwright scenarios and
 the [in-page probe](../tests/e2e/browser/dashboard/probe/main.mbt) target JS.
 The [Rescue server](../tests/e2e/rescue-fixture/main.mbt) runs as a native executable.
 The remaining explicit Node invocation handles legacy programs, including
@@ -23,12 +23,17 @@ MoonBit core libraries. Its 47 async tests own the inputs, temporary files,
 deadlines and assertions. The image tests use MoonBit SHA-256 and call
 OpenSSL to verify signatures against independently constructed payloads.
 
-Several guest suites still import JavaScript parsers and event observers.
-The [subject adapter](../tests/e2e/host/subjects.mjs) runs these same functions
-in a separate Node process and returns JSON observations to the Native tests.
-It uses the real Node event emitter for listener and error propagation checks.
-Remove each operation as the corresponding shared implementation and its
-callers move to MoonBit. Running the entire host suite still requires Node.
+The [shared MoonBit library](../tests/e2e/host/shared/) implements forwarding
+and TCP summaries, HTTPS and step traces, newc parsing and image checks.
+Host tests link it directly. The [audit command](../tests/e2e/host/audit/main.mbt)
+also runs natively. It exits with 0 for a clean image, 1 for findings and 2
+for unreadable or malformed input. Run `bash .github/ci/host-tools.sh` on
+Linux to repeat CI's check with Node.js and npm excluded from PATH.
+
+For legacy guest callers the launcher builds the same library as CommonJS.
+The remaining JavaScript adapters connect runtime events and file I/O to
+that build. Use the launcher from a fresh checkout so it builds the module
+before loading the adapters. Generated code stays in the build directory.
 
 ## Replacement candidates
 
@@ -50,8 +55,8 @@ work on the pinned toolchain. Some require moving ownership from JS to Native.
 
 ## Migration order
 
-1. Move pure parsers, assertions and file operations to native tests. Compare
-   success and failure outputs with the existing cases.
+1. Move remaining guest callers to the shared MoonBit library directly and
+   remove their JavaScript adapters as each suite migrates.
 2. Migrate network, archive and identity fixtures individually. Retain an
    independent client when the device uses the same protocol implementation.
 3. Evaluate the browser driver separately. `openlepus/playwright` loads

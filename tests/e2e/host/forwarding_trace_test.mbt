@@ -1,6 +1,6 @@
 ///|
 async test "only a fresh client recovery proves forwarding, independently of service startup" {
-  let seen = subject("forwarding", [
+  let seen = forwarding([
     ["client", "forwarding down 1", 50],
     ["begin", "cold", 100],
     ["client", "init: ready pid=1", 105],
@@ -42,7 +42,7 @@ async test "only a fresh client recovery proves forwarding, independently of ser
 
 ///|
 async test "reboot needs a new loss and a newer reply after the new init" {
-  let seen = subject("forwarding", [
+  let seen = forwarding([
     ["client", "forwarding down 1", 0],
     ["begin", "cold", 5],
     ["router", "init: ready pid=1", 10],
@@ -93,16 +93,47 @@ async test "the three paths require only the firmware milestones they can observ
       "Booting Linux on physical CPU 0",
       num(lines.length()),
     ])
-    guard subject("forwarding", Json::array(events)) is [_, [Array(times)]] else {
+    guard forwarding(Json::array(events)) is [_, [Array(times)]] else {
       fail("missing boot")
     }
-    guard subject("stages", s(path)) is Array(names) else {
-      fail("missing stages")
-    }
+    let stages : Array[Array[String]] = @json.from_json(
+      @json.parse(@shared.stage_list(path)),
+    )
+    let names = stages.map(stage => s(stage[0]))
     assert_eq(times.length(), lines.length() + 1)
     for i, mark in times {
       assert_eq(mark, [names[i], num(i)])
     }
     assert_eq(names[lines.length()], "linux")
   }
+}
+
+///|
+fn forwarding(data : Json) -> Json raise {
+  let t = @shared.new_forwarding()
+  let snapshots = []
+  let boots = []
+  let mut times : Array[Json] = []
+  guard data is Array(events) else { fail("bad trace") }
+  for event in events {
+    match event {
+      ["begin", String(phase), Number(at, ..)] => {
+        @shared.begin_boot(t, phase, at)
+        times = []
+        boots.push(Json::array(times))
+      }
+      ["snapshot"] =>
+        snapshots.push(
+          Json::array([Json::boolean(@shared.connected(t)), ..times]),
+        )
+      [String(role), String(line), Number(at, ..)] => {
+        let mark = @shared.observe(t, role, line, at)
+        if mark != "" {
+          times.push(@json.parse(mark))
+        }
+      }
+      _ => fail("bad event")
+    }
+  }
+  [Json::array(snapshots), Json::array(boots)]
 }

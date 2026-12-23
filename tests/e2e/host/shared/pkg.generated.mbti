@@ -1,0 +1,128 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/host-tools/shared"
+
+import {
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn archive_index(Archive) -> String
+
+pub fn attach(Https, Int32) -> Bool
+
+pub fn audit(Archive) -> @json.Json raise
+
+pub fn audit_json(Archive) -> String
+
+pub fn begin_boot(Forwarding, String, Double) -> Unit
+
+pub fn build_path(String, String, String) -> String
+
+pub fn capture(String, Int32, String) -> Capture
+
+pub fn capture_filter(Capture) -> String
+
+pub fn check_commands(Archive, Array[String], Bytes, Bytes, Bool) -> Unit raise
+
+pub fn check_system(Archive, SystemFiles, Array[String]) -> Unit raise
+
+pub fn client(Https, Int32, String, @json.Json, @json.Json, @json.Json) -> Unit
+
+pub fn client_event(Https, Int32, String, String) -> Unit
+
+pub fn command_error(Archive, String, Bytes, Bytes, Bool) -> String
+
+pub fn connected(Forwarding) -> Bool
+
+pub fn expect_file(SystemFiles, String, Int32, Bytes) -> Unit
+
+pub fn finish_capture(Capture) -> Bool
+
+pub fn finish_steps(Steps, Int32, String) -> String
+
+pub fn https_report(Https, @json.Json, String, String) -> String
+
+pub fn inode(Archive, String) -> String raise
+
+pub fn label_json(Archive) -> String
+
+pub fn log_level(String) -> String
+
+pub fn mark(Steps, Int32, String, Array[@json.Json]) -> Unit
+
+pub fn mark_json(Steps, Int32, String, String) -> Unit
+
+pub fn new_forwarding() -> Forwarding
+
+pub fn new_https(Bool) -> Https
+
+pub fn new_inventory() -> Archive
+
+pub fn new_progress() -> Progress
+
+pub fn new_roles(Bool) -> Roles
+
+pub fn new_steps(String, String) -> Steps
+
+pub fn new_system() -> SystemFiles
+
+pub fn observe(Forwarding, String, String, Double) -> String
+
+pub fn open_archive(Bytes) -> Archive
+
+pub fn proxy(Https) -> Bool
+
+pub fn put_entry(Archive, String, Int32, Int32, String, Bytes) -> Unit
+
+pub fn report_json(Https, String, String, String) -> String
+
+pub fn role_line(Roles, String) -> Unit
+
+pub fn role_report(Roles) -> String
+
+pub fn serial(Https, String, Int32) -> Unit
+
+pub fn sizes(Archive) -> @json.Json raise
+
+pub fn sizes_json(Archive) -> String
+
+pub fn slot_frame(Progress, String) -> String
+
+pub fn slot_http(String, String) -> String
+
+pub fn slot_line(String) -> String
+
+pub fn stage_list(String) -> String
+
+pub fn summary(String, @json.Json, String) -> String raise
+
+pub fn summary_json(String, String, String) -> String
+
+pub fn system_error(Archive, SystemFiles, String) -> String
+
+pub fn tcp_summary(String, Int32) -> String
+
+pub fn tf_label(Archive) -> String raise
+
+// Errors
+
+// Types and methods
+type Archive
+
+type Capture
+
+type Forwarding
+
+type Https
+
+type Progress
+
+type Roles
+
+type Steps
+
+type SystemFiles
+
+// Type aliases
+
+// Traits

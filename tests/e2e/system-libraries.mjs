@@ -1,3 +1,5 @@
+import core from "./host/_build/js/debug/build/shared/shared.js";
+import {inventory} from "./image-busybox-audit.mjs";
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 import {readFile} from "node:fs/promises";
@@ -46,24 +48,9 @@ export async function systemFiles(legacy) {
 }
 
 export function checkSystemFiles(entries, expected, commands) {
-  const accounted = new Set([...commands, "/init", "/sbin/init", ...expected.keys()]);
-  const inodes = new Set();
-  for (const [path, {mode, data}] of expected) {
-    const file = entries.get(path);
-    assert(file, "missing " + path);
-    assert.equal(file.mode, mode, path);
-    assert.equal(file.nlink, 1, path);
-    assert(!inodes.has(file.inode), "shared system inode " + path);
-    inodes.add(file.inode);
-    assert(file.data.equals(data), "wrong payload for " + path);
-  }
-  for (const [path, file] of entries) {
-    if (accounted.has(path)) continue;
-    assert(!inodes.has(file.inode), "shared system inode " + path);
-    const regular = (file.mode & 0o170000) === 0o100000;
-    const elf = file.data.length >= 4 && file.data.readUInt32BE(0) === 0x7f454c46;
-    const executable = regular && ((file.mode & 0o111) || elf);
-    assert(!executable && !/^\/(usr\/)?lib\//.test(path), "unexpected system file " + path);
-  }
-  return accounted;
+  const files = core.new_system();
+  for (const [name, {mode, data}] of expected) core.expect_file(files, name, mode, data);
+  const error = core.system_error(inventory(entries), files, JSON.stringify(commands));
+  if (error) throw Error(error);
+  return new Set([...commands, "/init", "/sbin/init", ...expected.keys()]);
 }

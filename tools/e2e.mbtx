@@ -199,12 +199,27 @@ fn select(suite : String, options : ArrayView[String]) -> Plan raise {
         argv: [],
       }
     }
-    "host-subject" => "tests/e2e/host/subjects.mjs"
     "prepare-layouts" => "tests/service-layouts/prepare.mjs"
     "bench-run" => "tests/service-bench/run.mjs"
     "bench-clients" => "tests/service-bench/clients.mjs"
     "bench-summary" => "tests/service-bench/summary.mjs"
-    "audit-image" => "tests/e2e/image-busybox-audit.mjs"
+    "audit-image" => {
+      guard options is [file] else { fail(usage) }
+      let input = if file.has_prefix("/") {
+        file
+      } else {
+        @env.current_dir().unwrap() + "/" + file
+      }
+      return {
+        moon: [
+          [
+            "-C", "tests/e2e/host", "run", "audit", "--target", "native", "--target-dir",
+            "_build/audit", "--deny-warn", "--", input,
+          ],
+        ],
+        argv: [],
+      }
+    }
     "archive-sizes" => "tests/e2e/device-archive.mjs"
     "bpi-r3-trace" | "bpi-r3-wired" => "tests/e2e/\{suite}.mjs"
     "switch-web" => "../e2e/switch-web.mjs"
@@ -312,10 +327,27 @@ async fn main {
           })
           child.wait()
         }
+        if suite == "audit-image" && status is (1 | 2) {
+          @env.exit(status)
+        }
         guard status == 0 else { fail("MoonBit test command failed") }
       })
     }
     if !argv.is_empty() {
+      // Only legacy Node programs import the JS build of the portable helpers.
+      if suite != "freebsd-router" && suite != "switch-web" {
+        ignore(
+          @process.run(
+            "moon",
+            [
+              "-C", "tests/e2e/host", "build", "shared", "--target", "js", "--deny-warn",
+              "--quiet",
+            ],
+            stdout=Collect,
+            accepted_exit_code=c => c == 0,
+          ),
+        )
+      }
       runtime(argv)
     }
   })

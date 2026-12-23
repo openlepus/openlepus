@@ -1,0 +1,10 @@
+import {
+  "openlepus/host-tools/shared",
+  "moonbitlang/core/env",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/async/fs",
+}
+
+pkgtype(kind: "executable")
+
+supported_targets = "native"

@@ -27,8 +27,9 @@ Run all 47 [host tool tests](../tests/e2e/host/) with
 `moon run tools/e2e.mbtx -- host-tools`. To run a single case, use
 `moon run tools/e2e.mbtx -- image-tools --filter "sign *"`.
 The suite uses MoonBit Native on Linux. It needs GNU cpio, OpenSSL and the
-project toolchain. Tests that exercise shared JavaScript helpers also need
-Node.js. The host group runs without Chrome, Playwright or a guest image.
+project toolchain. It runs without Node.js, npm, Chrome, Playwright or a
+guest image. Run `bash .github/ci/host-tools.sh` to check the full suite
+with a restricted PATH as in CI.
 
 The launcher also runs standalone programs such as `prepare-layouts`,
 `audit-image`, `bpi-r3-trace` and `bench-run`. It passes their arguments after

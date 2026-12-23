@@ -1,6 +1,8 @@
 import {
+  "openlepus/host-tools/shared",
   "moonbitlang/core/buffer",
   "moonbitlang/core/async",
+  "moonbitlang/core/async/cond_var",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/process",
   "moonbitlang/core/crypto/sha256",
@@ -10,3 +12,5 @@ import {
   "moonbitlang/core/json",
   "moonbitlang/core/path",
 } for "test"
+
+supported_targets = "native"
