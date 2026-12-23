@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/core/async/aqueue",
   "moonbitlang/core/async/process",
   "moonbitlang/core/string",
   "moonbitlang/core/async/fs",

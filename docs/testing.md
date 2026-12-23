@@ -426,7 +426,7 @@ The [routing test](../tests/e2e/host/routing/) also changes the resolver setting
 
 ### Observe LAN leases
 
-The [lease event test](../tests/e2e/lease-events.test.mjs) adds an independent client to the isolated wired LAN. It measures from the client's REQUEST or RELEASE to a matching lease list change in Chrome, including the automation round trip. Each REQUEST also requires a valid ACK. A second page stays subscribed during the two-reader run. The test separately checks manager restart, a disconnected client, a retained draft and continued forwarding.
+The [lease event test](../tests/e2e/host/lan/lease_events_test.mbt) adds an independent client to the isolated wired LAN. It measures from the client's REQUEST or RELEASE to a matching lease list change in Chrome, including the automation round trip. Each REQUEST also requires a valid ACK. A second page stays subscribed during the two-reader run. The test separately checks manager restart, a disconnected client, a retained draft and continued forwarding.
 
 Run the same test with the `combined`, `split` and `dhcp` service profiles. Set `OPENLEPUS_LEASE_SAMPLES=20` for repeated measurements. Keep the images, guest CPU count and browser fixed when comparing runs. These measurements cover lease observations. Applying a pool change and confirming it on disk have separate completion points.
 

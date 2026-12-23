@@ -241,37 +241,7 @@ async fn Network::dispatch(self : Network, body : String) -> String {
     }
     [role, op, .. rest] => {
       guard self.guests.get(role) is Some(vm) else { fail("unknown guest") }
-      match (op, rest) {
-        ("lease", []) => vm.lease()
-        ("renew", [dns]) => {
-          vm.send("renew-lan")
-          ignore(vm.until("^init: renew-lan$"))
-          let lease = vm.lease()
-          if dns == "true" {
-            assert_eq(vm.until("^dns tcp wired "), "dns tcp wired ready")
-          }
-          assert_true(vm.until("^relay ") is ("relay ready" | "relay retained"))
-          lease
-        }
-        ("command", [name]) => vm.command(name)
-        ("send", [command]) => {
-          vm.send(command)
-          ""
-        }
-        ("starts", []) => {
-          vm.milestones(["init: started", "OpenLepus OS  manager ready"])
-          ""
-        }
-        ("expect" | "live", [text, ms]) => {
-          if op == "live" {
-            while vm.lines.try_get() is Some(_) {
-              ()
-            }
-          }
-          vm.until(text, timeout=@string.parse_int(ms))
-        }
-        _ => fail("invalid console request")
-      }
+      vm.dispatch(op, rest)
     }
     _ => fail("invalid lab request")
   }

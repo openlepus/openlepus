@@ -6,7 +6,7 @@ pub async fn relay(
   port : String,
   clients : Array[Bytes],
   check_lease~ : Bool = false,
-  run : async (@socket.Tcp) -> Unit,
+  run : async (@socket.Tcp, @lab.Console) -> Unit,
 ) -> Unit {
   let up = @socket.Tcp::connect(@socket.Addr::parse("127.0.0.1:" + switch_port))
   defer up.close()
@@ -43,6 +43,6 @@ pub async fn relay(
       ignore(relay.lease())
     }
     ignore(relay.until("^relay ready$"))
-    run(client)
+    run(client, relay)
   })
 }

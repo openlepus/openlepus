@@ -80,6 +80,7 @@ async fn main {
       "services" => services(lab)
       "lan-reboot" => lan_reboot(lab)
       "dns-pool" => dns_pool(lab)
+      "lease-events" => lease_events(lab)
       "restart" => restart_services(lab)
       "wan" => wan(lab)
       "absent" | "unknown" => inventory(lab, scenario == "absent")

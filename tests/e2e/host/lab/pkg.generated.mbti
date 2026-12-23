@@ -66,6 +66,7 @@ pub struct Console {
   lines : @aqueue.Queue[String]
 }
 pub async fn Console::command(Self, String, radio? : Bool) -> String
+pub async fn Console::dispatch(Self, String, ArrayView[String]) -> String
 pub async fn Console::lease(Self) -> String
 pub async fn Console::milestones(Self, Array[String]) -> Unit
 pub async fn Console::send(Self, String) -> Unit

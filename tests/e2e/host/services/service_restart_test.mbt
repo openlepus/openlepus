@@ -143,7 +143,7 @@ async fn restart_session(group : @async.TaskGroup, dir : String) -> Unit {
   defer @async.protect_from_cancel(() => router.machine.stop())
   ignore(router.until("^routing ready wan=eth1 lan=eth0$"))
   wait_for(() => !state.workers.is_empty())
-  @network.relay(group, switch_port, port, [@network.client(10)], client => {
+  @network.relay(group, switch_port, port, [@network.client(10)], (client, _) => {
     let link = @network.Link::new(
       client,
       b"\x52\x54\x00\x00\x12\x01",
