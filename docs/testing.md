@@ -26,8 +26,17 @@ To migrate a browser suite, add a JS executable package under
 [package settings](../tests/e2e/browser/rescue-subscription/moon.pkg).
 Register cases with `@runner.browser_test` and pair each `context.start_fixture`
 with `defer fixture.close()`. Add the suite to `browser_suites` in
-[`tools/e2e.mbtx`](../tools/e2e.mbtx) with its native module names, or an empty
-array if it has none. The launcher resolves each file in a group independently.
+[`tools/e2e.mbtx`](../tools/e2e.mbtx) with two arrays listing the native fixture
+modules and the extra JS packages to compile. The launcher resolves each file
+in a group independently.
+
+For the real Linux service, use `context.start_manager()` and register
+`defer manager.stop()`. The [Manager handle](../tests/e2e/browser/manager.mbt)
+waits for the loopback URL and reuses the announced port on `manager.restart()`.
+The [Dashboard suite](../tests/e2e/browser/dashboard/main.mbt) also builds a
+[MoonBit probe](../tests/e2e/browser/dashboard/probe/main.mbt) that runs in
+Chrome. Run `moon run tools/e2e.mbtx -- dashboard-feed` to include the
+independent subscription tests.
 
 | Workload | Groups |
 | --- | --- |

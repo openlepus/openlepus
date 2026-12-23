@@ -359,7 +359,7 @@ moon run apps/manager/build_pages --target-dir "$build_dir"
 moon build apps/dashboard/diagnostics apps/dashboard/recovery --target wasm-gc --release --target-dir "$build_dir"
 moon run tools/e2e.mbtx -- rescue-subscription
 node --test tests/e2e/tools.test.mjs
-node --test tests/e2e/dashboard.test.mjs
+moon run tools/e2e.mbtx -- dashboard
 node --test tests/e2e/interface.test.mjs
 ```
 

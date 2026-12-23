@@ -1,0 +1,12 @@
+import {
+  "mizchi/js_core" @js,
+  "mizchi/js_builtin/object",
+}
+
+supported_targets = "js"
+
+pkgtype(kind: "executable")
+
+options(
+  link: { "js": { "format": "iife" } },
+)

@@ -69,9 +69,10 @@ fn cases(suite : String) -> (String, Array[String], Array[String]) raise {
 
 ///|
 /// Each migrated suite is a JS executable package under tests/e2e/browser.
-/// List the native fixture modules it needs. Other suites keep their Node files.
-let browser_suites : Map[String, Array[String]] = {
-  "rescue-subscription": ["rescue-fixture"],
+/// Each entry lists its native fixtures and extra browser-side packages.
+let browser_suites : Map[String, (Array[String], Array[String])] = {
+  "rescue-subscription": (["rescue-fixture"], []),
+  "dashboard": ([], ["dashboard/probe"]),
 }
 
 ///|
@@ -90,13 +91,15 @@ fn plan(
   let builds = []
   let fixtures = Set([])
   for file in files {
-    if dir == "e2e" && browser_suites.get(file) is Some(modules) {
+    if dir == "e2e" && browser_suites.get(file) is Some((modules, probes)) {
       for fixture in modules {
         if fixtures.insert_and_check(fixture) {
           builds.push(["-C", "tests/e2e/\{fixture}", "build", "--deny-warn"])
         }
       }
-      builds.push(["-C", "tests/e2e/browser", "build", file, "--deny-warn"])
+      builds.push(
+        ["-C", "tests/e2e/browser", "build", file, ..probes, "--deny-warn"],
+      )
       argv.push("tests/e2e/browser/_build/js/debug/build/\{file}/\{file}.js")
     } else {
       argv.push("tests/\{dir}/\{file}.test.mjs")
@@ -120,14 +123,14 @@ test "a migrated suite builds the fixture and JS package and preserves filters" 
 
 ///|
 test "mixed groups preserve file order and leave unmigrated suites alone" {
-  let { builds, argv, } = plan(
-    ("e2e", ["dashboard", "rescue-subscription", "interface"], []),
-    [],
-  )
-  assert_eq(builds.length(), 2)
+  let { builds, argv, } = plan(cases("dashboard-feed"), [])
+  assert_eq(builds, [
+    [
+      "-C", "tests/e2e/browser", "build", "dashboard", "dashboard/probe", "--deny-warn",
+    ],
+  ])
   assert_eq(argv, [
-    "--test", "tests/e2e/dashboard.test.mjs", "tests/e2e/browser/_build/js/debug/build/rescue-subscription/rescue-subscription.js",
-    "tests/e2e/interface.test.mjs",
+    "--test", "tests/e2e/subscription.test.mjs", "tests/e2e/browser/_build/js/debug/build/dashboard/dashboard.js",
   ])
   assert_true(plan(cases("browser"), []).builds.is_empty())
 }

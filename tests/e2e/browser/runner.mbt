@@ -18,9 +18,19 @@ pub fn Case::start_fixture(
   executable : String,
   args : Array[String],
 ) -> Fixture {
-  let Case(context) = self
   let path = "tests/e2e/\{executable}/_build/native/debug/build/\{executable}.exe"
-  let child = @child.spawn(path, args~)
+  self.spawn(path, args)
+}
+
+///|
+fn Case::spawn(
+  self : Case,
+  path : String,
+  args : Array[String],
+  env? : @js.Any,
+) -> Fixture {
+  let Case(context) = self
+  let child = @child.spawn(path, args~, env?)
   let closed : @js.PromiseResolvers[Int32] = @js.Promise::withResolvers()
   child.on_close((code, _) => closed.resolve(code.unwrap_or(-1)))
   child.on_error(err => context.diagnostic(err.message))
@@ -106,4 +116,11 @@ pub fn build_path(relative : String) -> String {
     Some(dir) => dir
   }
   "\{root}/\{relative}"
+}
+
+///|
+pub fn service_test(name : String, run : async (Case) -> Unit) -> Unit {
+  @node.test_(name, context => {
+    @async.with_timeout(20000, () => run(Case(context)))
+  })
 }
