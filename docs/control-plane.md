@@ -89,6 +89,8 @@ The manager assigns each observed owner a local generation for [dashboard delive
 
 Select **Obtain WAN settings via DHCP** to try automatic configuration. You can confirm over the LAN while the router is still waiting for a lease. The router saves the mode and retains the last static settings for switching back. It acquires a fresh lease on boot.
 
+The [Linux transport](../services/linux/dhcpclient/transport.mbt) broadcasts DHCPDISCOVER and the initial DHCPREQUEST from `0.0.0.0:68` to `255.255.255.255:67`. It supplies the IPv4 header so Linux cannot select the LAN address on an unnumbered WAN. Renewal and rebinding use the existing WAN lease through UDP.
+
 The [client](../libs/model/service/dhcp/client_state.mbt) gives discovery and selection a shared 60-second budget. The first retry waits two seconds. Each subsequent send doubles the wait. Accepting an offer sends a request immediately without extending the budget. At the deadline the client ignores late replies and starts discovery with a new transaction ID, so a silent server cannot keep another server from taking over.
 
 Acquisition, retries and lease timers use milliseconds since boot, including suspend. Resetting the transport preserves the installed lease's exact deadline. The public snapshot rounds a fractional expiry up to the next whole boot second. Changing the wall clock cannot extend or shorten the lease. An invalid WAN hardware address leaves the LAN running while the controller retries with a delay capped at one minute.

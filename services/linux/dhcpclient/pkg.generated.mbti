@@ -13,6 +13,7 @@ import {
 // Types and methods
 pub struct Transport {
   udp : @socket.UdpServer
+  broadcast : Bytes
   packet : Int32
   mac : Bytes
 }

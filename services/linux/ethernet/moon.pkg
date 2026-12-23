@@ -1,0 +1,9 @@
+import {
+  "moonbitlang/core/buffer",
+}
+
+supported_targets = "llvm"
+
+import {
+  "moonbitlang/core/encoding/hex",
+} for "wbtest"

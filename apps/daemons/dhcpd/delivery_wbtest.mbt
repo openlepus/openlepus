@@ -41,7 +41,7 @@ fn check_delivery(
   let mut reads = 0
   let result = reply_once(
     pending,
-    mac => ethernet_peer(1U, mac),
+    mac => @ethernet.peer(1U, mac),
     () => {
       reads += 1
       on_sample(reads)
