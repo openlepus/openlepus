@@ -11,6 +11,7 @@ import {
 ///|
 let usage =
   #|Usage: moon run tools/e2e.mbtx -- [--preview] [--timeout-ms N] SUITE [NODE_TEST_OPTIONS...]
+  #|       moon run tools/e2e.mbtx -- [--preview] PROGRAM [ARGS...]
   #|Use an E2E file stem or a named CI group. Build and select the target profile first.
 
 ///|
@@ -26,6 +27,16 @@ fn cases(suite : String) -> (String, Array[String], Array[String]) raise {
         [],
       )
     "bench" => return ("service-bench", ["profiles", "client-stream"], [])
+    "bench-client" => return ("service-bench", ["client"], [])
+    "bench-dns" => return ("service-bench", ["dns"], [])
+    "bench-offer" => return ("service-bench", ["rescue-offer"], [])
+    "layout-archives" => return ("service-layouts", ["archives"], [])
+    "layout-lifecycle" =>
+      return ("service-layouts", ["lifecycle", "wan"], ["--test-concurrency=2"])
+    "lease-pair" => (["lease-recovery", "reservation-lease"], serial)
+    "rescue-services" =>
+      (["rescue-dns", "rescue-name", "rescue-lease-recovery"], serial)
+    "guest-quick" => (["guest", "routing"], ["--test-concurrency=2"])
     "providers" => return ("service-layouts", ["providers"], [])
     "entry" => (["production-entry", "maintenance-entry"], [])
     "dashboard-feed" => (["subscription", "dashboard"], [])
@@ -136,6 +147,48 @@ test "mixed groups preserve file order and leave unmigrated suites alone" {
 }
 
 ///|
+/// Legacy command-line programs take their own arguments, not test flags.
+fn select(suite : String, options : ArrayView[String]) -> Plan raise {
+  let path = match suite {
+    "prepare-layouts" => "tests/service-layouts/prepare.mjs"
+    "bench-run" => "tests/service-bench/run.mjs"
+    "bench-clients" => "tests/service-bench/clients.mjs"
+    "bench-summary" => "tests/service-bench/summary.mjs"
+    "audit-image" => "tests/e2e/image-busybox-audit.mjs"
+    "bpi-r3-trace" | "bpi-r3-wired" => "tests/e2e/\{suite}.mjs"
+    "switch-web" => "../e2e/switch-web.mjs"
+    "freebsd-router" => {
+      guard options is [root] else { fail(usage) }
+      return { builds: [], argv: [root + "/tests/e2e/freebsd-router.mjs"], }
+    }
+    "bpi-r3-compact" =>
+      return {
+        builds: [],
+        argv: ["--test", ..options, "tests/e2e/bpi-r3-compact.mjs"],
+      }
+    _ => return plan(cases(suite), options)
+  }
+  { builds: [], argv: [path, ..options], }
+}
+
+///|
+test "program arguments stay after the script and serial groups keep their limits" {
+  assert_eq(select("prepare-layouts", ["--native"]).argv, [
+    "tests/service-layouts/prepare.mjs", "--native",
+  ])
+  assert_eq(select("rescue-services", []).argv, [
+    "--test", "--test-concurrency=1", "tests/e2e/rescue-dns.test.mjs", "tests/e2e/rescue-name.test.mjs",
+    "tests/e2e/rescue-lease-recovery.test.mjs",
+  ])
+}
+
+///|
+/// Single process boundary for the Node test runner and legacy programs.
+async fn runtime(argv : Array[String]) -> Unit {
+  @process.Cmd("node", argv, accepted_exit_code=c => c == 0).run() |> ignore
+}
+
+///|
 async fn main {
   let (preview, args) = match @env.args()[1:] {
     ["--help"] => return println(usage)
@@ -151,7 +204,19 @@ async fn main {
     args => (None, args)
   }
   guard args is [suite, .. options] else { fail(usage) }
-  let { builds, argv, } = plan(cases(suite), options)
+  if suite == "check-sources" {
+    guard !preview && timeout is None && !options.is_empty() else {
+      fail(usage)
+    }
+    for file in options {
+      guard file.has_prefix("tests/") && file.has_suffix(".mjs") else {
+        fail(usage)
+      }
+      runtime(["--check", file])
+    }
+    return
+  }
+  let { builds, argv, } = select(suite, options)
   if preview {
     return println(Json::array(argv.map(s => Json::string(s))).stringify())
   }
@@ -160,7 +225,7 @@ async fn main {
       @process.Cmd("moon", build, accepted_exit_code=c => c == 0).run()
       |> ignore
     }
-    @process.Cmd("node", argv, accepted_exit_code=c => c == 0).run() |> ignore
+    runtime(argv)
   })
   async fn execute() -> Unit {
     plan.run() catch {

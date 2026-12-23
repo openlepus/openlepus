@@ -125,7 +125,7 @@ build directory as above, run the browser test.
 
 ```sh
 (cd ../e2e && npm ci --ignore-scripts --no-audit)
-node ../e2e/switch-web.mjs "$out/zephyr/zephyr.elf"
+moon run ../../tools/e2e.mbtx -- switch-web "$out/zephyr/zephyr.elf"
 ```
 
 The [test](../e2e/switch-web.mjs) runs English desktop and Simplified Chinese
@@ -135,7 +135,7 @@ and HTTP 409 in each locale. To explore manually, start a fresh guest and
 open the printed loopback URL. Stop it with Ctrl+C.
 
 ```sh
-node ../e2e/switch-web.mjs "$out/zephyr/zephyr.elf" --serve
+moon run ../../tools/e2e.mbtx -- switch-web "$out/zephyr/zephyr.elf" --serve
 ```
 
 Choose a port, edit its mode and membership, then start a trial. A trunk accepts
@@ -216,7 +216,7 @@ To run only the DHCP and DNS checks with the same build and Node dependencies,
 use the following command from this directory. It skips Chrome.
 
 ```sh
-node ../e2e/switch-web.mjs "$out/zephyr/zephyr.elf" --dhcp-only
+moon run ../../tools/e2e.mbtx -- switch-web "$out/zephyr/zephyr.elf" --dhcp-only
 ```
 
 ## P8 Offline DNS on the data ports
@@ -251,7 +251,7 @@ Run the [network test](../e2e/switch-network.mjs) with the P5 Chrome
 dependencies and the same ELF. This test uses its own temporary flash.
 
 ```sh
-node ../e2e/switch-web.mjs "$out/zephyr/zephyr.elf" --network-only
+moon run ../../tools/e2e.mbtx -- switch-web "$out/zephyr/zephyr.elf" --network-only
 ```
 
 The wire client uses a socket pair on P1 to fetch the HTML, Wasm and
@@ -294,7 +294,7 @@ Use the same build, Chrome and Node dependencies as P9. Run the
 [multi-VLAN test](../e2e/switch-vlans.mjs) from this directory.
 
 ```sh
-node ../e2e/switch-web.mjs "$out/zephyr/zephyr.elf" --vlans-only
+moon run ../../tools/e2e.mbtx -- switch-web "$out/zephyr/zephyr.elf" --vlans-only
 ```
 
 The [packet helpers](../../libs/model/packet/) check IPv4 length, fragmentation,

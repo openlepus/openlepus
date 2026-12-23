@@ -254,7 +254,7 @@ for tool in tools/*.mbtx; do
 done
 build_dir=$(moon run tools/build.mbtx -- root)
 moon check --target llvm,wasm-gc --deny-warn --target-dir "$build_dir"
-OPENLEPUS_BUILD_DIR="$build_dir" node --test tests/e2e/model-imports.test.mjs
+OPENLEPUS_BUILD_DIR="$build_dir" moon run tools/e2e.mbtx -- model-imports
 moon test apps/manager/internal/artifacts --release --deny-warn --target-dir "$build_dir"
 for tool in tools/{build,command-registry,firmware,image,run}.mbtx; do
   moon test "$tool" --deny-warn
@@ -358,9 +358,9 @@ build_dir=$(moon run tools/build.mbtx -- root)
 moon run apps/manager/build_pages --target-dir "$build_dir"
 moon build apps/dashboard/diagnostics apps/dashboard/recovery --target wasm-gc --release --target-dir "$build_dir"
 moon run tools/e2e.mbtx -- rescue-subscription
-node --test tests/e2e/tools.test.mjs
+moon run tools/e2e.mbtx -- tools
 moon run tools/e2e.mbtx -- dashboard
-node --test tests/e2e/interface.test.mjs
+moon run tools/e2e.mbtx -- interface
 ```
 
 The [fixture](../apps/manager/fixture/main.mbt) uses a synthetic host with a fixed uptime and memory sample. It exercises the same manager as the demo. Use it when working on layout or protocol changes without exposing your host's readings.

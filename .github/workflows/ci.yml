@@ -69,9 +69,7 @@ jobs:
             bash .github/ci/ubuntu-apt.sh update -qq
             bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends cpio
           fi
-          for test in tests/{e2e,service-layouts,service-bench}/*.mjs; do
-            node --check "$test"
-          done
+          moon run tools/e2e.mbtx -- check-sources tests/{e2e,service-layouts,service-bench}/*.mjs
           clang --target=aarch64-linux-musl -Wall -Wextra -Werror -fsyntax-only tests/e2e/diagnostic-entry-guest.c
           moon run tools/e2e.mbtx -- host-tools
           moon run tools/e2e.mbtx -- bench

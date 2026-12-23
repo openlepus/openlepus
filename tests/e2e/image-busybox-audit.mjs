@@ -127,7 +127,7 @@ export function auditBusybox(archive) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   if (process.argv.length !== 3) {
-    console.error("usage: node tests/e2e/image-busybox-audit.mjs IMAGE.cpio");
+    console.error("usage: moon run tools/e2e.mbtx -- audit-image IMAGE.cpio");
     process.exitCode = 2;
   } else {
     try {

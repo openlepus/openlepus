@@ -164,7 +164,7 @@ moon run tools/firmware.mbtx -- rescue --efi-only
 moon run tools/image.mbtx -- bpi-r3 --tf-local --rescue --compact
 moon run tools/image.mbtx -- device --tf-local --native-shell
 moon run tools/image.mbtx -- bpi-r3 --tf-local --native-shell --compact
-node --test tests/e2e/bpi-r3-compact.mjs
+moon run tools/e2e.mbtx -- bpi-r3-compact
 ```
 
 For a [source rebuild](https://github.com/openlepus/openlepus-firmware/tree/364e78e56e21529f0419f1cc9dee845656a9cc9f),
@@ -239,7 +239,7 @@ Install the pinned emulator and run the existing offline and LAN tests against p
 ```sh
 moon run tools/build.mbtx -- qemu bpi-r3
 npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
-OPENLEPUS_BPI_R3_TARGET=hardware node --test --test-concurrency=1 tests/e2e/{bpi-r3,bpi-r3-lan}.test.mjs
+OPENLEPUS_BPI_R3_TARGET=hardware moon run tools/e2e.mbtx -- board
 ```
 
 The tests exercise automatic SD boot, the matching setup card, offline HTTPS access, DHCP leases, DNS forwarding, NAT, upstream loss and persisted settings across a restart. The CI job reuses the same cached emulator, kernel and firmware for both variants. Emulator results do not establish physical boot, electrical behavior, wireless support or eMMC installation.
@@ -250,7 +250,7 @@ backup GPT to the end of that file, verifies the eight partition extents
 and compares every byte from BL2 through the state partition with the
 source. Check the actual card separately after any approved write.
 
-After building the serial rescue variant, run `node --test tests/e2e/bpi-r3-serial.test.mjs` to check direct entry, shell diagnostics, Web manager replacement and exit on the virtual UART.
+After building the serial rescue variant, run `moon run tools/e2e.mbtx -- bpi-r3-serial` to check direct entry, shell diagnostics, Web manager replacement and exit on the virtual UART.
 
 For diagnosis, create a private directory and set `OPENLEPUS_BPI_R3_LOG_DIR` to its absolute path when running the tests. The driver retains the last 128 KiB of each guest's serial output in a separate mode-600 file. Keep these logs private; they can contain device identity and network data.
 
@@ -327,7 +327,7 @@ through routing readiness. Use `raw` for the three standard payload reads
 or `fit` for the experimental single read with three component hashes.
 
 ```sh
-node tests/e2e/bpi-r3-trace.mjs raw < "$UART_LOG"
+moon run tools/e2e.mbtx -- bpi-r3-trace raw < "$UART_LOG"
 ```
 
 The [offline check](../tests/e2e/bpi-r3-trace.mjs) accepts up to 512 KiB
@@ -347,7 +347,7 @@ single PEM certificate. Keep these files private and never copy a key.
 With both sets of regular files available locally, run the offline check.
 
 ```sh
-node tests/e2e/bpi-r3-wired.mjs raw "$UART_A" "$LEAF_A" "$UART_B" "$LEAF_B"
+moon run tools/e2e.mbtx -- bpi-r3-wired raw "$UART_A" "$LEAF_A" "$UART_B" "$LEAF_B"
 ```
 
 Use `fit` only for experimental TF builds with the three FIT components

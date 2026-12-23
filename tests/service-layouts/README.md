@@ -27,7 +27,7 @@ The `providers`, `providers-dns` and `providers-native` boot archives select `si
 
 ```sh
 for profile in dhcp dns native; do
-  OPENLEPUS_SERVICES=$profile node --test tests/service-layouts/providers.test.mjs
+  OPENLEPUS_SERVICES=$profile moon run tools/e2e.mbtx -- providers
 done
 ```
 
@@ -44,13 +44,13 @@ Use the [guest build](../../docs/testing.md#build-the-guests) including the lab 
 ```sh
 moon -C tests/service-observer test --deny-warn
 moon run tools/build.mbtx -- arm64 layouts
-node tests/service-layouts/prepare.mjs
-node --test tests/service-layouts/archives.test.mjs
+moon run tools/e2e.mbtx -- prepare-layouts
+moon run tools/e2e.mbtx -- layout-archives
 bash tests/service-layouts/sizes.sh
 for layout in separate family single separate-init family-init single-init; do
-  OPENLEPUS_LAYOUT=$layout node --test --test-concurrency=2 tests/service-layouts/{lifecycle,wan}.test.mjs
+  OPENLEPUS_LAYOUT=$layout moon run tools/e2e.mbtx -- layout-lifecycle
   for cpus in 1 2; do
-    OPENLEPUS_LAYOUT=$layout OPENLEPUS_ROUTER_CPUS=$cpus OPENLEPUS_BOOT_RUNS=3 node --test tests/e2e/forwarding.test.mjs
+    OPENLEPUS_LAYOUT=$layout OPENLEPUS_ROUTER_CPUS=$cpus OPENLEPUS_BOOT_RUNS=3 moon run tools/e2e.mbtx -- forwarding
   done
 done
 ```

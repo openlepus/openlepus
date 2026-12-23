@@ -67,7 +67,7 @@ test("detect BusyBox, hard and symbolic links and dependent scripts", async t =>
   assert(has("/sbin/other", "script interpreter absent"));
   const imagePath = path.join(dir, "image.cpio");
   await writeFile(imagePath, image);
-  const command = spawnSync(process.execPath, ["tests/e2e/image-busybox-audit.mjs", imagePath], {encoding:"utf8"});
+  const command = spawnSync("moon", ["run", "tools/e2e.mbtx", "--", "audit-image", imagePath], {encoding:"utf8"});
   assert.equal(command.status, 1, command.stderr);
   assert.deepEqual(JSON.parse(command.stdout), result);
 });

@@ -280,21 +280,19 @@ fn suite(target : String) -> Plan raise {
     steps.push(profiles(sh, args, Web))
   }
   steps.push(
-    tests["Portable service"] <+ "node --test tests/e2e/service-probe.test.mjs",
+    tests["Portable service"] <+ "moon run tools/e2e.mbtx -- service-probe",
   )
   if target == "rescue" {
     steps.push(profiles(sh, args, Dhcp))
-    steps.push(tests["DHCP"] <+ "node --test tests/e2e/rescue-dhcp.test.mjs")
+    steps.push(tests["DHCP"] <+ "moon run tools/e2e.mbtx -- rescue-dhcp")
     let dhcp = tests.env({ "OPENLEPUS_SERVICES": "dhcp" })
     steps.push(
-      dhcp["DHCP leases"] <+
-        "node --test tests/e2e/rescue-lease-recovery.test.mjs",
+      dhcp["DHCP leases"] <+ "moon run tools/e2e.mbtx -- rescue-lease-recovery",
     )
     steps.push(profiles(sh, args, Dns))
     let native = tests.env({ "OPENLEPUS_SERVICES": "native" })
     steps.push(
-      native["DNS and leases"] <+
-        "node --test --test-concurrency=1 tests/e2e/rescue-dns.test.mjs tests/e2e/rescue-name.test.mjs tests/e2e/rescue-lease-recovery.test.mjs",
+      native["DNS and leases"] <+ "moon run tools/e2e.mbtx -- rescue-services",
     )
   }
   @sh.seq(steps)
@@ -319,8 +317,8 @@ async test "only standalone Web Rescue builds the DHCP and DNS profiles" {
       .length(),
       count,
     )
-    assert_eq(plan.split("service-probe.test.mjs").count(), 2)
-    assert_eq(plan.contains("rescue-dns.test.mjs"), target == "rescue")
+    assert_eq(plan.split("e2e.mbtx -- service-probe").count(), 2)
+    assert_eq(plan.contains("e2e.mbtx -- rescue-services"), target == "rescue")
     assert_false(plan.contains("DHCP probe=1"))
     assert_false(plan.contains("DNS probe=1"))
   }
@@ -375,16 +373,16 @@ fn system_checks(
   let verify : Plan = sh["Check guest inputs"] <+ "sha256sum -c \{manifest}"
   let tests : Plan = if quick {
     sh["Quick guest and routing trials"] <+
-      "node --test --test-concurrency=2 tests/e2e/guest.test.mjs tests/e2e/routing.test.mjs"
+      "moon run tools/e2e.mbtx -- guest-quick"
   } else {
     @sh.seq([
-      sh["Guest trials"] <+ "node --test tests/e2e/guest.test.mjs",
-      sh["Routing trials"] <+ "node --test tests/e2e/routing.test.mjs",
+      sh["Guest trials"] <+ "moon run tools/e2e.mbtx -- guest",
+      sh["Routing trials"] <+ "moon run tools/e2e.mbtx -- routing",
     ])
   }
   @sh.seq([
     verify,
-    sh["Forwarding"] <+ "node --test tests/e2e/forwarding.test.mjs",
+    sh["Forwarding"] <+ "moon run tools/e2e.mbtx -- forwarding",
     tests,
     // Check for mutations after the trial, even within the same run.
     verify.refresh(),

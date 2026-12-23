@@ -84,7 +84,6 @@ test("a cold build runs the same native LAN checks as the two parallel jobs", ()
   function commands(suite) {
     // Record the expanded arguments without booting a guest on the host runner.
     return execFileSync("bash", ["-c", `
-      node() { echo "$OPENLEPUS_SERVICES node $*"; }
       moon() { echo "$OPENLEPUS_SERVICES moon $*"; }
       source .github/ci/lan.sh
     `], {encoding:"utf8", env:{OPENLEPUS_BUILD_DIR:".", MODE:"full", SUITE:suite}})
@@ -94,7 +93,7 @@ test("a cold build runs the same native LAN checks as the two parallel jobs", ()
   assert.deepEqual(all, [...commands("native"), ...commands("services")].sort());
   assert.equal(new Set(all).size, all.length);
   assert(all.every(command => command.startsWith("native ")));
-  assert(all.includes("native node tests/service-layouts/prepare.mjs --native"));
+  assert(all.includes("native moon run tools/e2e.mbtx -- prepare-layouts --native"));
   assert(all.includes("native moon run tools/e2e.mbtx -- providers"));
 });
 
@@ -117,11 +116,10 @@ test("guest startup failures, lost serial and cancellation release the machine a
   }), {code:"ENOENT"});
   assert(!existsSync(directory));
 
-  const script = 'process.stdout.end("boot diagnostic"); setInterval(() => {}, 1000)';
   const controller = new AbortController();
   let stops = 0;
-  const guest = ownGuest(t, ["-e", script], {
-    program:process.execPath, signal:controller.signal, beforeStop:() => stops++,
+  const guest = ownGuest(t, ["-c", "printf 'boot diagnostic'; exec sleep 30 >&-"], {
+    program:"sh", signal:controller.signal, beforeStop:() => stops++,
   });
   let tail = "";
   guest.vm.stdout.on("data", chunk => { tail += chunk; });
@@ -133,8 +131,8 @@ test("guest startup failures, lost serial and cancellation release the machine a
   assert.equal(stops, 1);
   assert.equal(guest.vm.signalCode, "SIGKILL");
 
-  const silent = ownGuest(t, ["-e", "setInterval(() => {}, 1000)"], {
-    program:process.execPath, timeout:250,
+  const silent = ownGuest(t, ["30"], {
+    program:"sleep", timeout:250,
   });
   await assert.rejects(silent.finish(), /guest deadline exceeded/);
   assert.equal(silent.vm.signalCode, "SIGKILL");

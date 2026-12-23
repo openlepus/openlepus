@@ -27,7 +27,7 @@ expect 'connect: Permission denied'
 grep -aEq 'PEER manager <- httpd DENY .*uid=65534 ' boot.log
 grep -aEq 'PEER manager <- httpd DENY .*uid=0 ' boot.log
 nsenter -t "$(cat ns.pid)" -U -n -m --preserve-credentials -w"$PWD" \
-  node "$here/../e2e/freebsd-router.mjs"
+  moon run "$here/../../tools/e2e.mbtx" -- freebsd-router "$(realpath "$here/../..")"
 for phase in baseline trial43 mgrdown43 trial44 mgrdown44 rollbackWithoutManager; do
   grep -F '198.51.100.1 - -' wan.log | grep -F "GET /?phase=$phase HTTP/1.1\" 200"
 done

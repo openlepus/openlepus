@@ -20,6 +20,11 @@ running Node. Preview skips the builds. Node handles test IDs, skips, filters
 and reporting for both compiled suites and existing `.test.mjs` files. The
 optional deadline covers builds and execution. Per-case timeouts still apply.
 
+The launcher also runs standalone programs such as `prepare-layouts`,
+`audit-image`, `bpi-r3-trace` and `bench-run`. It passes their arguments after
+the script name and preserves standard input. See the
+[Node dependency assessment](e2e-runtime.md) for the current runtime boundary.
+
 To migrate a browser suite, add a JS executable package under
 [`tests/e2e/browser`](../tests/e2e/browser/) using the suite name. Follow the
 [Rescue example](../tests/e2e/browser/rescue-subscription/main.mbt) and its
@@ -120,7 +125,7 @@ moon run tools/build.mbtx -- --jobs 5 arm64 device
 moon run tools/image.mbtx -- device
 moon run tools/image.mbtx -- bpi-r3
 npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
-node --test --test-concurrency=1 tests/e2e/{bpi-r3,bpi-r3-lan}.test.mjs
+moon run tools/e2e.mbtx -- board
 ```
 
 The kernel build applies the Linux 6.18.67 BPI-R3 SD overlay to its base tree. The image tool supplies fixed lab MAC addresses for the two GMACs, WAN and LAN0. It verifies the [OpenWrt 25.12.6 SD download](../platform/boards/bpi-r3/firmware.sha256) for BL2 and the [OpenLepus U-Boot release](../platform/boards/bpi-r3/openlepus-uboot.sha256) for the FIP. All BPI-R3 QEMU cards share this FIP. The physical SD image uses the OpenWrt FIP. The 4 GiB sparse card retains the first seven partition descriptors. Its production partition holds the OpenLepus kernel, compressed initramfs and DTB, with an additional 32 MiB ext4 state partition at `mmcblk0p8`. The recovery and installer partitions are empty.
@@ -144,8 +149,8 @@ After building the BPI-R3 Linux image and installing the emulator above, run:
 ```sh
 moon run tools/firmware.mbtx -- rescue --efi-only
 moon run tools/image.mbtx -- bpi-r3 --rescue
-OPENLEPUS_BPI_R3_TARGET=rescue node --test tests/e2e/bpi-r3.test.mjs
-OPENLEPUS_BPI_R3_TARGET=rescue node --test tests/e2e/bpi-r3-rescue.test.mjs
+OPENLEPUS_BPI_R3_TARGET=rescue moon run tools/e2e.mbtx -- bpi-r3
+OPENLEPUS_BPI_R3_TARGET=rescue moon run tools/e2e.mbtx -- bpi-r3-rescue
 ```
 
 The EFI-only build uses the existing read-only Rescue payload without compiling another U-Boot. The isolated `bpi-r3/rescue-disk/sd.img` keeps the same GPT and adds the EFI executable at 12 MiB and a separate Rescue DTB at 20 MiB within recovery partition 5. The normal Linux payload and state partition retain their positions. The default emulator and hardware images are unchanged. Do not write this experiment to physical media.
@@ -175,8 +180,8 @@ Prepare the ordinary BPI-R3 emulator build above and use a private build directo
 ```sh
 moon run tools/firmware.mbtx -- rescue --uboot
 moon run tools/image.mbtx -- bpi-r3 --uboot-rescue
-OPENLEPUS_BPI_R3_TARGET=uboot-rescue node --test tests/e2e/bpi-r3.test.mjs
-OPENLEPUS_BPI_R3_TARGET=uboot-rescue node --test tests/e2e/bpi-r3-rescue.test.mjs
+OPENLEPUS_BPI_R3_TARGET=uboot-rescue moon run tools/e2e.mbtx -- bpi-r3
+OPENLEPUS_BPI_R3_TARGET=uboot-rescue moon run tools/e2e.mbtx -- bpi-r3-rescue
 ```
 
 The separate `bpi-r3/uboot-rescue-disk/sd.img` combines the original SD BL2, the custom FIP, Linux and `rescue.bin`. The fault case corrupts the kernel magic in a test copy. From that card, U-Boot loads the raw application at `0x60000000` and calls it through `go`. The test checks ARP in both directions, both HTTP locales, the diagnostics assets, rejected writes and console exit. It also compares a hash of the whole test card before and after Rescue. Use the image only in QEMU.
@@ -188,7 +193,7 @@ After preparing the emulator, kernel and ARM64 device programs above, run the [w
 ```sh
 moon run tools/image.mbtx -- device --watchdog
 moon run tools/image.mbtx -- bpi-r3 --watchdog
-node --test tests/e2e/bpi-r3-watchdog.test.mjs
+moon run tools/e2e.mbtx -- bpi-r3-watchdog
 ```
 
 The private `device-watchdog/boot.cpio` and `bpi-r3/watchdog-disk/sd.img` contain a [fault fixture](../apps/init/watchdog/). Never write this card to physical media. Only the test PID 1 accepts fault commands. The test checks the init hard link, the board manifest and all six service links against the production multi-call executable before boot. The normal, hardware and watchdog images use the same [PID 1 watchdog policy](service-management.md#bpi-r3-watchdog).
@@ -227,7 +232,7 @@ Use the [guest build](#build-the-guests) with `device` in place of `lab` for a s
 
 ```sh
 moon run tools/image.mbtx -- device
-node --test tests/e2e/embedded-lan.test.mjs
+moon run tools/e2e.mbtx -- embedded-lan
 ```
 
 The [ARM64 test](../tests/e2e/embedded-lan.test.mjs) boots `device/boot.cpio` directly on QEMU `virt` with an empty ext4 disk at `/dev/vda`. The controller starts one DHCPv4 server and one DNS forwarder. Both workers ship in the archive alongside the manager and controller. A missing worker fails startup. There is no dnsmasq fallback.
@@ -241,7 +246,7 @@ The standalone, BPI-R3 and [installed virtual device](firmware.md#choose-a-boot-
 Use the [archive audit](../tests/e2e/image-busybox-audit.mjs) on each device profile's private, uncompressed `newc` boot archive. For example, after building the standalone image above:
 
 ```sh
-node tests/e2e/image-busybox-audit.mjs _build/device/boot.cpio
+moon run tools/e2e.mbtx -- audit-image _build/device/boot.cpio
 ```
 
 The command lists BusyBox-named entries and known ELF signatures, their hard and symbolic links, and executable scripts that call BusyBox, require a conventional shell or have a missing interpreter. It exits with status 1 for findings and 2 for an unsupported or malformed archive. Findings are expected in the retained legacy serial-rescue profile. Keep the archive private: it contains the device identity.
@@ -273,7 +278,7 @@ The launcher assigns `OPENLEPUS_WAN=eth1` and `OPENLEPUS_LAN=eth0` on this virtu
 Run the following check to compare the unpacked file lists and report uncompressed archive sizes for your build.
 
 ```sh
-node --test --test-name-pattern='wired device' tests/e2e/routing.test.mjs
+moon run tools/e2e.mbtx -- routing --test-name-pattern='wired device'
 ```
 
 The same selection boots one guest without a settings disk and another with a read-only ext4 disk. With no disk, PID 1 must reap the failed network owner and retry before any settings become active. With a read-only disk, the dashboard stays reachable. Both locales report the failed save and the router restores the prior address pool at the original deadline.
@@ -446,18 +451,18 @@ The [four-address fixture](../tests/e2e/dhcp-cases.mjs) uses a private QEMU link
 
 ```sh
 for profile in combined split dhcp dns native; do
-  OPENLEPUS_SERVICES=$profile node --test tests/e2e/dhcp.test.mjs
-  OPENLEPUS_SERVICES=$profile node --test --test-concurrency=1 tests/e2e/{lease-recovery,reservation-lease}.test.mjs
+  OPENLEPUS_SERVICES=$profile moon run tools/e2e.mbtx -- dhcp
+  OPENLEPUS_SERVICES=$profile moon run tools/e2e.mbtx -- lease-pair
 done
 for profile in dhcp native; do
-  OPENLEPUS_SERVICES=$profile node --test --test-name-pattern='wired guest reservations' tests/e2e/reservation-ui.test.mjs
+  OPENLEPUS_SERVICES=$profile moon run tools/e2e.mbtx -- reservation-ui --test-name-pattern='wired guest reservations'
 done
 for profile in split dns native; do
-  OPENLEPUS_SERVICES=$profile node --test tests/e2e/dns-transport.test.mjs
+  OPENLEPUS_SERVICES=$profile moon run tools/e2e.mbtx -- dns-transport
 done
 for profile in split dhcp dns native; do
   OPENLEPUS_SERVICES=$profile OPENLEPUS_TEST_MODE=quick \
-    node --test --test-name-pattern='WAN DHCP|interrupted network|service readiness|wired device' tests/e2e/routing.test.mjs
+    moon run tools/e2e.mbtx -- routing --test-name-pattern='WAN DHCP|interrupted network|service readiness|wired device'
 done
 ```
 
@@ -466,7 +471,7 @@ The [WAN scenario](../tests/e2e/uplink.mjs) exchanges leases with an independent
 The [scope tests](../tests/e2e/lan-scope.test.mjs) attach an ARM64 client and a `mac80211_hwsim` station to a shared bridge, then repeat with a separate radio subnet. The bridge exists only in the verification guest. Check the pool and DNS policy, move a DHCP identity across links, change the identifier, exhaust the six-address LAN and restart the access point. The separate radio has its own DHCP process. The wired dashboard stays reachable in both cases. These tests cover simulated Wi-Fi. The independent [Web Rescue link](#service-targets) uses its own pool.
 
 ```sh
-OPENLEPUS_SERVICES=native OPENLEPUS_TEST_MODE=quick node --test tests/e2e/lan-scope.test.mjs
+OPENLEPUS_SERVICES=native OPENLEPUS_TEST_MODE=quick moon run tools/e2e.mbtx -- lan-scope
 ```
 
 Omit `OPENLEPUS_TEST_MODE` for normal deadlines. The direct wired router always uses 30 seconds. The setting affects only the lab router and the direct wired test command line. It does not change the independent clients or installed firmware.
@@ -551,9 +556,9 @@ After [building the guests](#build-the-guests), run the direct Linux check alone
 ```sh
 build_dir=$(moon run tools/build.mbtx -- root)
 export PATH="$build_dir/qemu/bin:$PATH"
-node --test tests/e2e/forwarding.test.mjs
+moon run tools/e2e.mbtx -- forwarding
 OPENLEPUS_EFI="$firmware" OPENLEPUS_DIRECT_EFI="$build_dir/direct.efi" OPENLEPUS_BOOT_RUNS=20 \
-  node --test tests/e2e/forwarding.test.mjs
+  moon run tools/e2e.mbtx -- forwarding
 ```
 
 Each run uses a new disk and performs one cold start and one reboot. Set `OPENLEPUS_BOOT_RUNS` to 1–100 (default 1) and `OPENLEPUS_ROUTER_CPUS` to 1–4 (default 1). Select external firmware with `OPENLEPUS_EFI` and the [matching disk](firmware.md#reproduce-the-tests); set `OPENLEPUS_DIRECT_EFI` for the direct-layout application. Actions measures direct Linux, legacy EFI and Direct EFI, including one and two vCPUs on Direct EFI.
@@ -610,7 +615,7 @@ For a direct wired lab boot, the runner can add `/run/https-trace` to a disposab
 To isolate the [first HTTPS GET](../tests/e2e/wired-https.test.mjs), select **ARM64 system** and set `https_boots` to 1–50 and diagnostics to `debug`. Odd boots use the reservation test's `dhcp` profile. Even boots use the `split` profile and the read-only settings fixture. Each boot gets a fresh guest, disk and connection. The test checks that the first request reaches a guest with one `/router` manager and one `/router httpd` process with a distinct PID. The first failure stops the series. For a local run with the [lab images](#build-the-guests), pinned QEMU and tcpdump on `PATH`, use
 
 ```sh
-OPENLEPUS_TEST_LOG=debug OPENLEPUS_HTTPS_CAPTURE=guest OPENLEPUS_HTTPS_BOOTS=2 node --test tests/e2e/wired-https.test.mjs
+OPENLEPUS_TEST_LOG=debug OPENLEPUS_HTTPS_CAPTURE=guest OPENLEPUS_HTTPS_BOOTS=2 moon run tools/e2e.mbtx -- wired-https
 ```
 
 The [packet diagnostic](../tests/e2e/https-packets.mjs) reads a private, truncated QEMU LAN capture. Set `OPENLEPUS_HTTPS_CAPTURE=both` to also observe the forwarded test port on IPv4 loopback if permitted. Local runs never elevate privileges. Hosted wired reservation, routing and standalone image checks request both views. Debug logs show successful requests too. With `off`, neither capture runs. Never publish the raw capture.

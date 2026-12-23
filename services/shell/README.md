@@ -21,7 +21,7 @@ PID 1 publishes a root-readable file containing only the router role, service pr
 After preparing the private native-shell card and the pinned BPI-R3 emulator, run the long idle check separately from the ordinary UART suite:
 
 ```sh
-node --test tests/e2e/bpi-r3-native-idle.test.mjs
+moon run tools/e2e.mbtx -- bpi-r3-native-idle
 ```
 
 The test keeps the actual 15-minute image deadline and leaves the UART untouched while checking HTTPS access once per minute. It records device uptime and host elapsed time separately, rejects premature expiry or shell process replacement, waits for the idle message, then opens a fresh session without a login prompt. Whole-second device readings allow one second of rounding. Neither clock nor the guest deadline is changed. Allow up to 18 minutes including startup and failure margins. This is disposable QEMU media evidence; physical UART acceptance remains separate.

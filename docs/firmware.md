@@ -103,14 +103,14 @@ export OPENLEPUS_RESCUE_FIRMWARE="$firmware"
 
 ```sh
 moon run tools/firmware.mbtx -- rescue
-node --test tests/e2e/rescue.test.mjs
+moon run tools/e2e.mbtx -- rescue
 moon run tools/firmware.mbtx -- rescue --direct
 moon run tools/image.mbtx -- factory --direct
 moon run tools/image.mbtx -- update test-2 --direct
-OPENLEPUS_DIRECT_EFI="$build_dir/direct.efi" node --test tests/e2e/rescue.test.mjs
+OPENLEPUS_DIRECT_EFI="$build_dir/direct.efi" moon run tools/e2e.mbtx -- rescue
 OPENLEPUS_EFI="$firmware" OPENLEPUS_DIRECT_EFI="$build_dir/direct.efi" \
   OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 \
-  node --test --test-concurrency=2 tests/e2e/firmware.test.mjs tests/e2e/fallback.test.mjs
+  moon run tools/e2e.mbtx -- installed
 ```
 
 The virtual firmware loads the application through QEMU firmware configuration, independently of block storage. The missing-disk case mounts no block devices, including no ESP or recovery disk. Tests fetch both languages and assets in Chrome, check missing/damaged/ambiguous media and exercise scans and live stream deadlines without Linux. An initial probe reads only metadata; only a requested full scan can establish that the supported disk is entirely zero.
@@ -128,7 +128,7 @@ moon run tools/image.mbtx -- factory --direct --native-shell
 moon run tools/image.mbtx -- update test-2 --direct --maintenance-installation
 moon run tools/image.mbtx -- update test-3 --direct --maintenance-installation --native-shell
 OPENLEPUS_EFI="$firmware" OPENLEPUS_DIRECT_EFI="$build_dir/direct.efi" \
-  OPENLEPUS_INSTALLED_MAINTENANCE=1 node --test tests/e2e/installed-maintenance.test.mjs
+  OPENLEPUS_INSTALLED_MAINTENANCE=1 moon run tools/e2e.mbtx -- installed-maintenance
 ```
 
 The corresponding EFI commands use `--efi` and an ARM64 EFI firmware selected through `OPENLEPUS_EFI`. These outputs and tests use virtual disks; installed profiles and physical boards still need their separate qualification.
@@ -141,11 +141,11 @@ Keep the factory image, provisioning and packages created above:
 
 ```sh
 moon run tools/firmware.mbtx -- rescue --media-test
-node --test tests/e2e/media.test.mjs
+moon run tools/e2e.mbtx -- media
 moon run tools/image.mbtx -- update test-2 --direct --pad-test
 moon run tools/firmware.mbtx -- rescue --recovery
 OPENLEPUS_EFI="$firmware" OPENLEPUS_DIRECT_EFI="$build_dir/recovery.efi" \
-  OPENLEPUS_BROWSER_INSTALL=1 OPENLEPUS_UPDATE=1 node --test tests/e2e/firmware.test.mjs
+  OPENLEPUS_BROWSER_INSTALL=1 OPENLEPUS_UPDATE=1 moon run tools/e2e.mbtx -- firmware
 ```
 
 `media-test.efi` is an offline fixture with no listener. `recovery.efi` combines normal A/B boot and the browser installer. Installation requires a blank supported target or an identical interrupted installation. Repair writes the inactive slot and preserves settings, identity and the confirmed slot.
@@ -168,7 +168,7 @@ moon run tools/firmware.mbtx -- dns "$firmware"
 moon run tools/image.mbtx -- factory --efi
 moon run tools/image.mbtx -- update test-2 --efi
 OPENLEPUS_EFI="$firmware" OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 \
-  node --test --test-concurrency=2 tests/e2e/firmware.test.mjs tests/e2e/fallback.test.mjs
+  moon run tools/e2e.mbtx -- installed
 ```
 
 The heap-free [legacy loader](../platform/efi/loader/boot.mbt) uses `llvm-extract` and `llc`. The suite checks normal and one-shot boots, trial expiry, reset and repair through R. The [HTTP probe](../tests/http-probe/main.mbt) covers parser/runtime startup. The [DNS probe](../tests/dns-probe/main.mbt) runs the shared wire cases without a NIC. It does not prove network delivery; use the [Web Rescue DNS profile](testing.md#dns-in-web-rescue) for UDP, TCP, DHCP and browser coverage. Rescue does not forward DNS queries.
