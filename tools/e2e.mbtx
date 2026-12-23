@@ -105,7 +105,25 @@ fn plan(
   let argv = []
   let moon = []
   for file in files {
-    if dir == "e2e" && file is ("dashboard" | "rescue-subscription") {
+    if dir == "e2e" && file is ("guest" | "guest-plan") {
+      let target = if file == "guest" {
+        "guest/dashboard_test.mbt"
+      } else {
+        "guest/plan_test.mbt"
+      }
+      moon.push(
+        [
+          "-C",
+          "tests/e2e/host",
+          "test",
+          target,
+          "--target",
+          "native",
+          "--deny-warn",
+          ..test_flags(options),
+        ],
+      )
+    } else if dir == "e2e" && file is ("dashboard" | "rescue-subscription") {
       if file == "dashboard" {
         moon.push([
           "-C", "tests/e2e/browser", "build", "dashboard/probe", "--deny-warn",
@@ -179,7 +197,7 @@ fn select(suite : String, options : ArrayView[String]) -> Plan raise {
     | "tcp-summary"
     | "trace-steps" => {
       let files = if suite == "host-tools" {
-        []
+        ["--package", "openlepus/host-tools"]
       } else {
         [suite.replace_all(old="-", new="_") + "_test.mbt"]
       }
@@ -242,7 +260,10 @@ test "host groups and individual files use the native test harness" {
   let all = select("host-tools", [])
   assert_true(all.argv.is_empty())
   assert_eq(all.moon, [
-    ["-C", "tests/e2e/host", "test", "--target", "native", "--deny-warn"],
+    [
+      "-C", "tests/e2e/host", "test", "--package", "openlepus/host-tools", "--target",
+      "native", "--deny-warn",
+    ],
   ])
   let one = select("image-tools", ["--filter", "sign *"])
   assert_eq(select("image-tools", ["--filter=sign *"]).moon, one.moon)
@@ -316,39 +337,50 @@ async fn main {
     )
   }
   let plan = @sh.task(suite, () => {
-    for args in moon {
-      // The compiler, native supervisor and test driver have different PIDs.
-      // Cancel their private Linux process group on an outer deadline.
-      @async.with_task_group(group => {
-        let child = @process.spawn(group, "setsid", ["moon", ..args])
-        let status = {
-          errdefer @async.protect_from_cancel(() => {
-            ignore(@process.run("kill", ["-TERM", "--", "-\{child.pid}"]))
-          })
-          child.wait()
-        }
-        if suite == "audit-image" && status is (1 | 2) {
-          @env.exit(status)
-        }
-        guard status == 0 else { fail("MoonBit test command failed") }
-      })
-    }
-    if !argv.is_empty() {
-      // Only legacy Node programs import the JS build of the portable helpers.
-      if suite != "freebsd-router" && suite != "switch-web" {
-        ignore(
-          @process.run(
-            "moon",
-            [
-              "-C", "tests/e2e/host", "build", "shared", "--target", "js", "--deny-warn",
-              "--quiet",
-            ],
-            stdout=Collect,
-            accepted_exit_code=c => c == 0,
-          ),
-        )
+    async fn run_moon() -> Unit {
+      for args in moon {
+        // The compiler, native supervisor and test driver have different PIDs.
+        // Cancel their private Linux process group on an outer deadline.
+        @async.with_task_group(group => {
+          let child = @process.spawn(group, "setsid", ["moon", ..args])
+          let status = {
+            errdefer @async.protect_from_cancel(() => {
+              ignore(@process.run("kill", ["-TERM", "--", "-\{child.pid}"]))
+            })
+            child.wait()
+          }
+          if suite == "audit-image" && status is (1 | 2) {
+            @env.exit(status)
+          }
+          guard status == 0 else { fail("MoonBit test command failed") }
+        })
       }
-      runtime(argv)
+    }
+    // Build before the mixed run so the two targets never contend for
+    // the host module's build lock while the guest is running.
+    if !argv.is_empty() && suite != "freebsd-router" && suite != "switch-web" {
+      ignore(
+        @process.run(
+          "moon",
+          [
+            "-C", "tests/e2e/host", "build", "shared", "--target", "js", "--deny-warn",
+            "--quiet",
+          ],
+          stdout=Collect,
+          accepted_exit_code=c => c == 0,
+        ),
+      )
+    }
+    if suite == "guest-quick" {
+      @async.with_task_group(group => {
+        group.spawn_bg(run_moon)
+        runtime(argv)
+      })
+    } else {
+      run_moon()
+      if !argv.is_empty() {
+        runtime(argv)
+      }
     }
   })
   async fn execute() -> Unit {
@@ -361,4 +393,29 @@ async fn main {
     Some(ms) => @async.with_timeout(ms, execute)
     None => execute()
   }
+}
+
+///|
+test "native guest and planning suites preserve quick routing and selectors" {
+  let guest = select("guest", ["--filter", "ARM64*"])
+  assert_true(guest.argv.is_empty())
+  assert_eq(guest.moon, [
+    [
+      "-C", "tests/e2e/host", "test", "guest/dashboard_test.mbt", "--target", "native",
+      "--deny-warn", "--filter", "ARM64*",
+    ],
+  ])
+  let planning = select("guest-plan", [])
+  assert_true(planning.argv.is_empty())
+  assert_eq(planning.moon, [
+    [
+      "-C", "tests/e2e/host", "test", "guest/plan_test.mbt", "--target", "native",
+      "--deny-warn",
+    ],
+  ])
+  let quick = select("guest-quick", [])
+  assert_eq(quick.moon, select("guest", []).moon)
+  assert_eq(quick.argv, [
+    "--test", "--test-concurrency=2", "tests/e2e/routing.test.mjs",
+  ])
 }

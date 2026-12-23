@@ -73,7 +73,6 @@ jobs:
           clang --target=aarch64-linux-musl -Wall -Wextra -Werror -fsyntax-only tests/e2e/diagnostic-entry-guest.c
           bash .github/ci/host-tools.sh
           moon run tools/e2e.mbtx -- bench
-          moon run tools/e2e.mbtx -- guest-plan
       - name: Check formatting and package interfaces
         run: |
           moon fmt --check

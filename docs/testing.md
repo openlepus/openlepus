@@ -31,6 +31,22 @@ project toolchain. It runs without Node.js, npm, Chrome, Playwright or a
 guest image. Run `bash .github/ci/host-tools.sh` to check the full suite
 with a restricted PATH as in CI.
 
+The [Guest tests](../tests/e2e/host/guest/) also run directly with MoonBit.
+The first command checks CI selection and process cleanup using Bash and jq.
+The second boots both memory profiles and needs the guest kernel, initramfs,
+QEMU on PATH and the [browser dependencies](development.md#browser-checks).
+Use the same build directory as the image build.
+
+```sh
+moon -C tests/e2e/host test guest/plan_test.mbt
+moon -C tests/e2e/host test guest/dashboard_test.mbt
+```
+
+Run `moon -C tests/e2e/host test guest` for both or add `--filter 'ARM64*'`
+to select the dashboard case. The root workspace excludes this independent
+module. The unified runner maps `guest-plan` and `guest` to these tests.
+`guest-quick` also runs the legacy routing suite concurrently.
+
 The launcher also runs standalone programs such as `prepare-layouts`,
 `audit-image`, `bpi-r3-trace` and `bench-run`. It passes their arguments after
 the script name and preserves standard input. See the
@@ -511,7 +527,7 @@ moon run tools/run.mbtx -- test --quick
 moon run tools/run.mbtx -- test
 ```
 
-The quick run executes the [guest checks](../tests/e2e/guest.test.mjs) and [routing checks](../tests/e2e/routing.test.mjs) concurrently. Only the verification guest uses shorter confirmation windows of 15 seconds for wired settings and 6 seconds for Wi-Fi. The full run executes both suites in sequence with the usual 30-second windows. Each checks image hashes before and after the tests and uses temporary disks.
+The quick run executes the [guest checks](../tests/e2e/host/guest/dashboard_test.mbt) and [routing checks](../tests/e2e/routing.test.mjs) concurrently. Only the verification guest uses shorter confirmation windows of 15 seconds for wired settings and 6 seconds for Wi-Fi. The full run executes both suites in sequence with the usual 30-second windows. Each checks image hashes before and after the tests and uses temporary disks.
 
 [GitHub Actions](development.md#local-feedback-and-github-actions) runs the quick suite on ordinary code pull requests and the full suite on code pushes to `main`. The guest step names the selected mode. A pull request that changes the pinned QEMU package uses comparison mode instead.
 

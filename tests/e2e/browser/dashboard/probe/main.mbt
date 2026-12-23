@@ -56,6 +56,7 @@ fn main {
   match window["location"]["hash"].to_string() {
     "#faults" => faults()
     "#readers" => readers()
+    "#guest" => watch_batches(guest=true)
     "#batches" => watch_batches()
     _ => ()
   }

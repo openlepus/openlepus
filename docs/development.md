@@ -110,7 +110,7 @@ The [rules for main](https://github.com/openlepus/openlepus/rules/29601417) requ
 
 Resolve review conversations before merging. A newer revision of the same pull request replaces its previous run. Merge groups, other pull requests, pushes and manual runs keep their own results. Report any gaps and distinguish hosted emulation from physical hardware tests.
 
-The [guest plan](../.github/ci/guest-plan.sh) combines both sides of moves and all changed paths. Ordinary application changes run `smoke`. Storage changes add a wired and radio fault replay. Board, boot, shared Web, Rescue and supervision inputs select their respective suites. CI changes, shared builds and unclassified paths select the complete matrix. Check the plan summary for the selected jobs. Update the [selection tests](../tests/e2e/guest-plan.test.mjs) when changing the mapping.
+The [guest plan](../.github/ci/guest-plan.sh) combines both sides of moves and all changed paths. Ordinary application changes run `smoke`. Storage changes add a wired and radio fault replay. Board, boot, shared Web, Rescue and supervision inputs select their respective suites. CI changes, shared builds and unclassified paths select the complete matrix. Check the plan summary for the selected jobs. Update the [selection tests](../tests/e2e/host/guest/plan_test.mbt) when changing the mapping.
 
 ### Following checks
 

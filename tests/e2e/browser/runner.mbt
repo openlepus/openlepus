@@ -63,10 +63,13 @@ pub async fn service(
   run : async (Fixture) -> Unit,
   command~ : String = "start",
   timeout~ : Int32 = 20000,
+  control_timeout~ : Int32 = 9000,
 ) -> Unit {
   slot.acquire()
   defer slot.release()
-  let client = @playwright.driver().request().new_context(timeout=9000)
+  let client = @playwright.driver()
+    .request()
+    .new_context(timeout=control_timeout)
   defer @async.protect_from_cancel(() => client.dispose())
   defer @async.protect_from_cancel(() => {
     assert_eq(request(client, "stop"), "ok")
@@ -82,6 +85,7 @@ pub async fn browser(
   run : async (Fixture, @playwright.Browser) -> Unit,
   command~ : String = "start",
   timeout~ : Int32 = 20000,
+  control_timeout~ : Int32 = 9000,
 ) -> Unit {
   service(
     fixture => {
@@ -93,5 +97,15 @@ pub async fn browser(
     },
     command~,
     timeout~,
+    control_timeout~,
   )
+}
+
+///|
+pub async fn install_dashboard_probe(page : @playwright.Page) -> Unit {
+  let script = @playwright.PageAddInitScriptArgScriptRecord::new(
+    path=@env.get_env_var("OPENLEPUS_ROOT").unwrap() +
+      "/tests/e2e/browser/_build/js/debug/build/dashboard/probe/probe.js",
+  )
+  ignore(page.add_init_script_full(Record(script)))
 }

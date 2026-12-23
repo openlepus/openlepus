@@ -1,5 +1,4 @@
 import {
-  "moonbitlang/core/env",
   "moonbitlang/core/string",
   "openlepus/browser" @runner,
   "openlepus/playwright" @pw,

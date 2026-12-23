@@ -24,18 +24,9 @@ async fn localized_errors(manager : @runner.Fixture) -> Unit {
 }
 
 ///|
-async fn install(page : @pw.Page) -> Unit {
-  let script = @pw.PageAddInitScriptArgScriptRecord::new(
-    path=@env.get_env_var("OPENLEPUS_ROOT").unwrap() +
-      "/tests/e2e/browser/_build/js/debug/build/dashboard/probe/probe.js",
-  )
-  ignore(page.add_init_script_full(Record(script)))
-}
-
-///|
 async fn readers(manager : @runner.Fixture, browser : @pw.Browser) -> Unit {
   let page = browser.new_page()
-  install(page)
+  @runner.install_dashboard_probe(page)
   ignore(page.goto(manager.url() + "style.css#readers"))
   async fn check(name : String, topic : String) -> Unit {
     let batch = page.evaluate(name)
@@ -117,7 +108,7 @@ async fn languages(manager : @runner.Fixture, browser : @pw.Browser) -> Unit {
   let mut writes = 0
   for page in [en, zh] {
     page.set_default_timeout(10000)
-    install(page)
+    @runner.install_dashboard_probe(page)
     ignore(
       page.on_request(req => {
         if !req.url().has_prefix(url) ||
@@ -186,7 +177,7 @@ async fn tabs(manager : @runner.Fixture, browser : @pw.Browser) -> Unit {
   let mut wrong_mime = false
   async fn open(i : Int32) -> @pw.Page {
     let page = shared.new_page()
-    install(page)
+    @runner.install_dashboard_probe(page)
     ignore(
       page.on_response(response => {
         if response.url() == url + "api/v1/events" && response.ok() {

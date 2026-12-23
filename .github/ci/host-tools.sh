@@ -8,7 +8,7 @@ for cmd in moon moonc moonrun moonfmt mooninfo cc gcc clang llvm-ar ar ld ld.lld
   as nm strip objcopy readelf ranlib env which bash sh setsid kill ln chmod mkdir \
   cp rm stat truncate cpio openssl curl sha256sum cut cat grep sed awk sort uniq \
   tar gzip xz uname dirname basename realpath readlink find head tail sleep printf \
-  mktemp tr wc diff dd tee touch mv pwd date test id getconf file du cmp install; do
+  mktemp tr wc diff dd tee touch mv pwd date test id getconf file du cmp install jq; do
   path=$(type -P "$cmd") || continue
   ln -s "$path" "$bin/$cmd"
 done
@@ -18,3 +18,4 @@ if command -v node || command -v npm; then
   exit 1
 fi
 moon run tools/e2e.mbtx -- host-tools
+moon run tools/e2e.mbtx -- guest-plan

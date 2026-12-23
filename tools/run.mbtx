@@ -335,7 +335,7 @@ fn decimal(value : String, low : Int32, high : Int32) -> Int32? {
 }
 
 ///|
-async fn guest(args : ArrayView[String]) -> Plan {
+async fn guest(args : ArrayView[String], print_args~ : Bool = false) -> Plan {
   guard args.length() <= 2 &&
     decimal(args.get(0).unwrap_or("8787"), 1024, 65535) is Some(port) &&
     decimal(args.get(1).unwrap_or("512"), 128, 4096) is Some(ram) else {
@@ -358,9 +358,43 @@ async fn guest(args : ArrayView[String]) -> Plan {
   })
   let forward = "tcp:127.0.0.1:\{port}-10.0.2.15:\{port}"
   let cmdline = "console=ttyAMA0 rdinit=/init ip=10.0.2.15:::255.255.255.0::eth0:off OPENLEPUS_PORT=\{port}"
-  let sh = @sh.context()
-  let boot : Plan = sh["Launch isolated guest"] <+
-    "qemu-system-aarch64 -machine virt,accel=tcg -cpu cortex-a57 -m \{ram}M -nodefaults -no-user-config -display none -monitor none -serial stdio -netdev user,id=lan,restrict=on,hostfwd=\{forward} -device virtio-net-device,netdev=lan -device virtio-rng-device -kernel \{kernel} -initrd \{archive} -append \{cmdline}"
+  let argv = [
+    "-machine",
+    "virt,accel=tcg",
+    "-cpu",
+    "cortex-a57",
+    "-m",
+    "\{ram}M",
+    "-nodefaults",
+    "-no-user-config",
+    "-display",
+    "none",
+    "-monitor",
+    "none",
+    "-serial",
+    "stdio",
+    "-netdev",
+    "user,id=lan,restrict=on,hostfwd=\{forward}",
+    "-device",
+    "virtio-net-device,netdev=lan",
+    "-device",
+    "virtio-rng-device",
+    "-kernel",
+    kernel,
+    "-initrd",
+    archive,
+    "-append",
+    cmdline,
+  ]
+  if print_args {
+    return task("Guest arguments", () => {
+      println(Json::array(argv.map(Json::string)).stringify())
+    })
+  }
+  let boot = @sh.step(
+    "Launch isolated guest",
+    @sh.context().command("qemu-system-aarch64", argv),
+  )
   ready + boot
 }
 
@@ -762,6 +796,7 @@ async fn pipeline(args : ArrayView[String], dir : String) -> Plan {
       ])
     }
     ["guest", .. options] => guest(options)
+    ["guest-argv", .. options] => guest(options, print_args=true)
     ["wired", ..] => task("Run isolated wired lab", wired(args))
     ["test"] => system_tests(dir, false, false)
     ["test", "--quick"] => system_tests(dir, true, false)

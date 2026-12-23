@@ -1,0 +1,246 @@
+///|
+fn expected(
+  suites : Array[String],
+  board~ : Bool = false,
+  storage~ : Bool = false,
+) -> Json {
+  {
+    "board": Json::boolean(board),
+    "storage": Json::boolean(storage),
+    "suites": Json::array(suites.map(Json::string)),
+  }
+}
+
+///|
+async fn plan(
+  paths : Array[String],
+  event~ : String = "pull_request",
+  toolchain~ : String = "pinned",
+  boots~ : String = "0",
+  board~ : Bool = false,
+  invalid~ : Bool = false,
+) -> Json {
+  let dir = @fs.tmpdir(prefix="guest-plan-")
+  defer @fs.remove(dir, recursive=true)
+  if !paths.is_empty() {
+    @fs.write_text(dir + "/guest-paths", paths.join("\u0000") + "\u0000")
+  }
+  let output = dir + "/out"
+  let result = @process.run(
+    "bash",
+    [".github/ci/guest-plan.sh"],
+    cwd=root,
+    inherit_env=false,
+    extra_env={
+      "PATH": @env.get_env_var("PATH").unwrap(),
+      "RUNNER_TEMP": dir,
+      "GITHUB_OUTPUT": output,
+      "GITHUB_STEP_SUMMARY": dir + "/summary",
+      "GITHUB_EVENT_NAME": event,
+      "TOOLCHAIN": toolchain,
+      "BOARD_ONLY": board.to_string(),
+      "HTTPS_BOOTS": boots,
+    },
+  )
+  if invalid {
+    assert_true(result.exit_code != 0)
+    return Json::null()
+  }
+  assert_eq(result.exit_code, 0)
+  let fields : Map[String, Json] = Map([])
+  for row in @fs.read_text(output).trim().split("\n") {
+    guard row.split("=").to_array() is [key, value] else {
+      fail("invalid plan")
+    }
+    fields[key.to_owned()] = @json.parse(value.to_owned())
+  }
+  Json::object(fields)
+}
+
+///|
+async test "ordinary PRs boot the device and combine storage, board and firmware risks" {
+  assert_eq(plan(["apps/dashboard/main.mbt"]), expected(["smoke"]))
+  assert_eq(
+    plan(["docs/testing.md", "apps/network/store.mbt"]),
+    expected(["smoke"], storage=true),
+  )
+  assert_eq(plan(["apps/network/board.mbt"]), expected(["smoke"], board=true))
+  assert_eq(
+    plan(["apps/network/router.mbt", "tests/e2e/dhcpclient.test.mjs"]),
+    expected(["network", "smoke"]),
+  )
+  assert_eq(
+    plan(["apps/network/internal/supervisor/controller.mbt"]),
+    expected(["services", "smoke"]),
+  )
+  assert_eq(
+    plan(["apps/rescue/server/server.mbt", "apps/network/persistence.mbt"]),
+    expected(
+      ["boot", "efi", "install", "media", "rescue", "smoke"],
+      board=true,
+      storage=true,
+    ),
+  )
+}
+
+///|
+async test "the manager adapter and operation results retain the same update coverage" {
+  for
+    path in [
+      "dashboard/update.mbt", "operations/activity.mbt", "operations/update.mbt",
+    ] {
+    assert_eq(
+      plan(["apps/manager/internal/" + path]),
+      expected(["boot", "efi", "install", "smoke"]),
+    )
+  }
+}
+
+///|
+async test "each embedded Rescue asset selects its firmware consumer independently" {
+  for
+    path in [
+      "public/diagnostics.js", "public/mark.webp", "diagnostics/main.mbt",
+    ] {
+    assert_eq(
+      plan(["apps/dashboard/" + path]),
+      expected(["efi", "rescue", "smoke"]),
+    )
+  }
+  for path in ["public/transfer.js", "recovery/main.mbt", "transfer/main.mbt"] {
+    assert_eq(
+      plan(["apps/dashboard/" + path]),
+      expected(["boot", "efi", "install", "rescue", "smoke"]),
+    )
+  }
+  for
+    path in [
+      "libs/web/pages/update.mbt", "apps/manager/rescue_pages/main.mbt", "libs/model/ui/i18n.mbt",
+    ] {
+    assert_eq(plan([path]), expected(["efi", "install", "rescue", "smoke"]))
+  }
+}
+
+///|
+async test "shared inputs, unknown paths, main and normal dispatch retain all suites" {
+  let all = expected(
+    [
+      "boot", "efi", "install", "media", "native", "network", "rescue", "services",
+    ],
+    board=true,
+  )
+  for
+    path in [
+      ".github/workflows/guest.yml", "tools/firmware.mbtx", "moon.work", "new\npath",
+      "apps/manager/moon.pkg",
+    ] {
+    assert_eq(plan(["apps/network/store.mbt", path]), all)
+  }
+  for event in ["push", "workflow_dispatch"] {
+    assert_eq(plan([], event~), all)
+  }
+  ignore(plan([], invalid=true))
+}
+
+///|
+async test "clean build and first-request dispatch keep their narrower runner plans" {
+  assert_eq(plan([], toolchain=""), expected(["all", "rescue"], board=true))
+  let event = "workflow_dispatch"
+  assert_eq(plan([], event~, boots="2"), expected(["first-https"]))
+  ignore(plan([], event~, boots="51", invalid=true))
+  ignore(plan([], event~, boots="2", board=true, invalid=true))
+}
+
+///|
+async fn commands(suite : String) -> Array[String] {
+  let script =
+    #|moon() { echo "$OPENLEPUS_SERVICES moon $*"; }
+    #|source .github/ci/lan.sh
+  let result = @process.run(
+    "bash",
+    ["-c", script],
+    cwd=root,
+    inherit_env=false,
+    extra_env={ "OPENLEPUS_BUILD_DIR": ".", "MODE": "full", "SUITE": suite },
+    stdout=Collect,
+    accepted_exit_code=c => c == 0,
+  )
+  let rows = result
+    .stdout_text()
+    .trim()
+    .split("\n")
+    .map(s => s.to_owned())
+    .to_array()
+  rows.sort()
+  rows
+}
+
+///|
+async test "a cold build runs the same native LAN checks as the two parallel jobs" {
+  let all = commands("all")
+  let parts = commands("native")
+  parts.append(commands("services"))
+  parts.sort()
+  assert_eq(all, parts)
+  for i, row in all {
+    assert_true(row.has_prefix("native "))
+    if i > 0 {
+      assert_true(all[i - 1] != row)
+    }
+  }
+  assert_true(
+    all.contains("native moon run tools/e2e.mbtx -- prepare-layouts --native"),
+  )
+  assert_true(all.contains("native moon run tools/e2e.mbtx -- providers"))
+}
+
+///|
+async test "merge groups select suites across all queued changes" {
+  let event = "merge_group"
+  assert_eq(
+    plan(
+      ["apps/network/store.mbt", "apps/network/board.mbt", "docs/testing.md"],
+      event~,
+    ),
+    expected(["smoke"], board=true, storage=true),
+  )
+  ignore(plan([], event~, invalid=true))
+}
+
+///|
+async test "guest startup failures, lost serial and cancellation release the machine and media" {
+  @async.with_timeout(10000, () => {
+    @async.with_task_group(group => {
+      let dir = @fs.tmpdir(prefix="guest-partial-")
+      async fn partial() -> Unit {
+        defer @fs.remove(dir, recursive=true)
+        @fs.write_text(dir + "/disk", "temporary")
+        ignore(launch(group, dir + "/missing", []).finish())
+      }
+      let failed = try {
+        partial()
+        false
+      } catch {
+        _ => true
+      }
+      assert_true(failed)
+      assert_false(@fs.exists(dir))
+      let vm = launch(group, "sh", [
+        "-c", "printf 'boot diagnostic'; exec sleep 30 >&-",
+      ])
+      assert_eq(vm.child.stdout.text.read_all(), "boot diagnostic")
+      assert_true(@async.with_timeout_opt(100, () => vm.finish()) is None)
+      vm.stop()
+      assert_eq(vm.child.try_wait(), Some(-9))
+      let silent = launch(group, "sleep", ["30"])
+      let error = try {
+        ignore(silent.finish(timeout=250))
+        ""
+      } catch {
+        err => err.to_string()
+      }
+      assert_true(error.contains("guest deadline exceeded"))
+      assert_eq(silent.child.try_wait(), Some(-9))
+    })
+  })
+}

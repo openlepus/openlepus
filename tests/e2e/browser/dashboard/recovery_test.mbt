@@ -174,7 +174,7 @@ async fn recovery(manager : @runner.Fixture, browser : @pw.Browser) -> Unit {
       on_error=_ => errors += 1,
     ),
   )
-  install(page)
+  @runner.install_dashboard_probe(page)
   ignore(page.goto(url + "#faults"))
   wait_state(page, "unavailable")
   let feedback = page.locator("#feedback")

@@ -35,6 +35,16 @@ The remaining JavaScript adapters connect runtime events and file I/O to
 that build. Use the launcher from a fresh checkout so it builds the module
 before loading the adapters. Generated code stays in the build directory.
 
+## ARM64 guest
+
+The [Native guest test](../tests/e2e/host/guest/dashboard_test.mbt) runs
+QEMU directly with the same arguments as [the guest launcher](../tools/run.mbtx).
+It checks the serial console, process IDs, HTTP readings and loopback listeners.
+It builds the page probe and invokes the [Playwright checks](../tests/e2e/browser/guest/guest_test.mbt)
+for each memory profile. Only the browser part of this test uses Node.js.
+The [planning tests](../tests/e2e/host/guest/plan_test.mbt) run alongside
+Host Tools in CI with Node.js and npm excluded from PATH.
+
 ## Replacement candidates
 
 The table covers the 19 distinct Node built-ins imported by the remaining
