@@ -17,11 +17,18 @@ moon run tools/e2e.mbtx -- --timeout-ms 30000 guest-plan
 Use a suite name, a file stem from `tests/e2e` or a group from the table.
 Preview skips all builds. For browser suites it lists the Moon commands and
 any remaining legacy arguments. The optional deadline covers both stages.
-Legacy suites keep their Node test flags. For an individual Playwright suite
+Legacy suites keep their Node test flags. For a Native or Playwright suite
 use a quoted MoonBit glob, for example
 `moon run tools/e2e.mbtx -- rescue-subscription --filter "*snapshot zh-CN"`.
 The old `--test-name-pattern=TEXT` spelling supports substring selection for
 migrated cases. Use MoonBit globs for wildcard matching.
+
+Run all 47 [host tool tests](../tests/e2e/host/) with
+`moon run tools/e2e.mbtx -- host-tools`. To run a single case, use
+`moon run tools/e2e.mbtx -- image-tools --filter "sign *"`.
+The suite uses MoonBit Native on Linux. It needs GNU cpio, OpenSSL and the
+project toolchain. Tests that exercise shared JavaScript helpers also need
+Node.js. The host group runs without Chrome, Playwright or a guest image.
 
 The launcher also runs standalone programs such as `prepare-layouts`,
 `audit-image`, `bpi-r3-trace` and `bench-run`. It passes their arguments after

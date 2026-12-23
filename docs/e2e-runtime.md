@@ -16,6 +16,20 @@ The [Rescue server](../tests/e2e/rescue-fixture/main.mbt) runs as a native execu
 The remaining explicit Node invocation handles legacy programs, including
 the [archive verifier](../tests/e2e/device-archive.mjs), and legacy tests.
 
+## Host tools
+
+The [host module](../tests/e2e/host/moon.mod) uses the Native target and
+MoonBit core libraries. Its 47 async tests own the inputs, temporary files,
+deadlines and assertions. The image tests use MoonBit SHA-256 and call
+OpenSSL to verify signatures against independently constructed payloads.
+
+Several guest suites still import JavaScript parsers and event observers.
+The [subject adapter](../tests/e2e/host/subjects.mjs) runs these same functions
+in a separate Node process and returns JSON observations to the Native tests.
+It uses the real Node event emitter for listener and error propagation checks.
+Remove each operation as the corresponding shared implementation and its
+callers move to MoonBit. Running the entire host suite still requires Node.
+
 ## Replacement candidates
 
 The table covers the 19 distinct Node built-ins imported by the remaining

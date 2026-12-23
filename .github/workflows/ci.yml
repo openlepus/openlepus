@@ -69,7 +69,7 @@ jobs:
             bash .github/ci/ubuntu-apt.sh update -qq
             bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends cpio
           fi
-          moon run tools/e2e.mbtx -- check-sources tests/{e2e,service-layouts,service-bench}/*.mjs
+          moon run tools/e2e.mbtx -- check-sources tests/{e2e,e2e/host,service-layouts,service-bench}/*.mjs
           clang --target=aarch64-linux-musl -Wall -Wextra -Werror -fsyntax-only tests/e2e/diagnostic-entry-guest.c
           moon run tools/e2e.mbtx -- host-tools
           moon run tools/e2e.mbtx -- bench
@@ -78,7 +78,7 @@ jobs:
         run: |
           moon fmt --check
           moon fmt --check tools/*.mbtx
-          for module in tests/{service-observer,ntp,e2e/browser,e2e/rescue-fixture}; do
+          for module in tests/{service-observer,ntp,e2e/browser,e2e/host,e2e/rescue-fixture}; do
             moon -C "$module" fmt --check
             moon -C "$module" check --deny-warn
           done
