@@ -295,7 +295,6 @@ test("E2E plans preserve Node filters, shard boundaries and file order", () => {
     "--test", "--test-name-pattern=WAN DHCP|service readiness|wired device (answers DHCP|leases to)|interrupted network",
     "tests/e2e/routing.test.mjs",
   ]);
-  assert.deepEqual(preview("rescue-subscription"), ["--test", "tests/e2e/rescue-subscription.test.mjs"]);
   assert.notEqual(tool("e2e", ["--preview", "../outside"]).status, 0);
 });
 

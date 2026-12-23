@@ -2,15 +2,27 @@
 package "openlepus/browser"
 
 import {
-  "moonbitlang/async/js_async",
+  "openlepus/playwright",
 }
 
 // Values
-pub fn rescue_subscription(String, String, String, (String) -> @js_async.Promise[String], (String) -> Unit, @js_async.AbortSignal) -> @js_async.Promise[Unit]
+pub fn browser_test(String, timeout? : Int32, async (Case, @playwright.Browser) -> Unit) -> Unit
+
+pub fn build_path(String) -> String
 
 // Errors
 
 // Types and methods
+type Case
+pub fn Case::start_fixture(Self, String, Array[String]) -> Fixture
+
+type Fixture
+pub async fn Fixture::act(Self, String) -> Unit
+pub async fn Fixture::ask(Self, String) -> String
+pub async fn Fixture::close(Self) -> Unit nocancel
+pub async fn Fixture::count(Self, String) -> Int32
+pub fn Fixture::diagnostic(Self, String) -> Unit
+pub async fn Fixture::line(Self) -> String
 
 // Type aliases
 

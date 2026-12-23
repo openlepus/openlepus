@@ -14,10 +14,20 @@ moon run tools/e2e.mbtx -- --preview installed --test-shard=1/2
 moon run tools/e2e.mbtx -- --timeout-ms 30000 guest-plan
 ```
 
-Use a file stem from `tests/e2e` or a group from the table. Node still owns
-test IDs, skips, filtering and reporting. To reproduce a direct invocation,
-pass the preview array as arguments to `node`. The optional deadline covers
-the entire Node invocation. Existing per-test timeouts still apply.
+Use a suite name, a file stem from `tests/e2e` or a group from the table.
+The launcher builds selected MoonBit suites and their native fixtures before
+running Node. Preview skips the builds. Node handles test IDs, skips, filters
+and reporting for both compiled suites and existing `.test.mjs` files. The
+optional deadline covers builds and execution. Per-case timeouts still apply.
+
+To migrate a browser suite, add a JS executable package under
+[`tests/e2e/browser`](../tests/e2e/browser/) using the suite name. Follow the
+[Rescue example](../tests/e2e/browser/rescue-subscription/main.mbt) and its
+[package settings](../tests/e2e/browser/rescue-subscription/moon.pkg).
+Register cases with `@runner.browser_test` and pair each `context.start_fixture`
+with `defer fixture.close()`. Add the suite to `browser_suites` in
+[`tools/e2e.mbtx`](../tools/e2e.mbtx) with its native module names, or an empty
+array if it has none. The launcher resolves each file in a group independently.
 
 | Workload | Groups |
 | --- | --- |

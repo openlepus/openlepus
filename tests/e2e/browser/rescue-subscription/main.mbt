@@ -1,5 +1,5 @@
 ///|
-async fn Fixture::expect_requests(self : Fixture, count : Int32) -> Unit {
+async fn expect_requests(self : @runner.Fixture, count : Int32) -> Unit {
   for i = 0; i < 100 && self.count("requests") < count; i = i + 1 {
     @async.sleep(10)
   }
@@ -71,7 +71,7 @@ async fn freeze(page : @playwright.Page) -> Unit {
 ///|
 async fn reconnect(
   page : @playwright.Page,
-  fixture : Fixture,
+  fixture : @runner.Fixture,
   url : String,
   lang : String,
 ) -> Unit {
@@ -90,7 +90,7 @@ async fn reconnect(
   let network = session.on_event(event => record(trace, event))
   defer network.dispose()
   defer @async.protect_from_cancel(() => {
-    (fixture.report)(diagnostic(trace, fixture.count("posts"), errors))
+    fixture.diagnostic(diagnostic(trace, fixture.count("posts"), errors))
   })
   freeze(page)
   ignore(page.goto(url))
@@ -104,14 +104,14 @@ async fn reconnect(
   assert_eq(stale.text_content(), Some(message))
   assert_true(check.is_disabled())
   page.clock().run_for(1000L)
-  fixture.expect_requests(2)
+  expect_requests(fixture, 2)
   page.clock().run_for(3000L)
   assert_true(
     check.is_disabled(),
     msg="a silent connection cannot restore authority",
   )
   page.clock().run_for(1000L)
-  fixture.expect_requests(3)
+  expect_requests(fixture, 3)
   assert_eq(
     fixture.ask("retired"),
     "true",
@@ -138,7 +138,7 @@ async fn reconnect(
 /// A live event stream can outlast a stalled Wasm body.
 async fn transfer(
   page : @playwright.Page,
-  fixture : Fixture,
+  fixture : @runner.Fixture,
   url : String,
 ) -> Unit {
   freeze(page)
@@ -178,4 +178,35 @@ async fn transfer(
   fixture.act("idle")
   page.locator("#install:enabled").wait_for(timeout=3000)
   assert_eq(fixture.count("loads"), 2)
+}
+
+///|
+fn main {
+  let assets = @runner.build_path("wasm-gc/release/build/openlepus/dashboard")
+  for lang in ["en", "zh-CN"] {
+    for stall in ["headers", "snapshot", "module"] {
+      let name = if stall == "module" {
+        "Rescue retires a stalled transfer module \{lang}"
+      } else {
+        "Rescue bounds the first snapshot after reconnect: \{stall} \{lang}"
+      }
+      @runner.browser_test(name, (context, browser) => {
+        let fixture = context.start_fixture("rescue-fixture", [
+          assets, lang, stall,
+        ])
+        defer fixture.close()
+        let url = fixture.line()
+        if stall == "module" {
+          transfer(browser.new_page(), fixture, url)
+        } else {
+          reconnect(browser.new_page(service_workers=Block), fixture, url, lang)
+        }
+        assert_eq(
+          fixture.count("posts"),
+          0,
+          msg="recovery never submits a disk check or write",
+        )
+      })
+    }
+  }
 }
