@@ -43,6 +43,7 @@ async fn router(
     defer (if restart_control is Some(service) { service.close() })
     let initial = owner.trial.status().0
     let client : WanClient = {
+      carrier: WanCarrier::new(),
       ports,
       session: None,
       plan: WanPlan::initial(initial.initial_uplink()),

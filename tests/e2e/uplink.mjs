@@ -132,11 +132,11 @@ export async function wanLease(t, {layout, cpus, observeOwner, onLine} = {}) {
   await client.live(/^probe source=192\.0\.2\.2 destination=203\.0\.113\.80$/);
   await selectMode(true);
   await active("DHCP · 已获取", "DHCP · Bound", "192.0.2.40/24", "192.0.2.1", "203.0.113.53");
-  const {feed, data} = await subscriptionOnReload(en);
+  let {feed, data} = await subscriptionOnReload(en);
   const bound = data["network.status"];
   assert.deepEqual(bound.settings, leased);
   assert.equal(bound.wan.address, "192.0.2.40/24");
-  const initial = bound.uplink.expires_at;
+  let initial = bound.uplink.expires_at;
   assert.match(initial, /^\d+$/);
   const services = await dnsCommand(router, "dns-status");
   assert.notEqual(services.lan, "0");
@@ -152,7 +152,12 @@ export async function wanLease(t, {layout, cpus, observeOwner, onLine} = {}) {
     await router.expect(/^init: wan-carrier$/);
     await router.expect(/^owner: wan carrier=0$/);
     await client.live(/^probe failed$/);
+    await active("DHCP · 已失效", "DHCP · Expired", "—", "—", "—", 10000);
+    await linuxWan();
     const disconnected = await networkOnReload(page);
+    assert.deepEqual(disconnected.uplink, {state:"Expired"});
+    assert.equal(disconnected.wan.address, "");
+    assert.equal(disconnected.evidence.gateway_ping, undefined);
     assert.equal(disconnected.controller, "Current", "LAN management remains live without carrier");
     assert.deepEqual(disconnected.settings, leased);
     assert(await page.locator("#apply").isEnabled(), "LAN management remains available without carrier");
@@ -160,7 +165,13 @@ export async function wanLease(t, {layout, cpus, observeOwner, onLine} = {}) {
     router.send("wan-carrier");
     await router.expect(/^init: wan-carrier$/);
     await router.expect(/^owner: wan carrier=1$/);
+    await active("DHCP · 已获取", "DHCP · Bound", "192.0.2.40/24", "192.0.2.1", "203.0.113.53");
+    await linuxWan("192.0.2.40/24", "192.0.2.1", "203.0.113.53");
     await client.live(first);
+    // Reacquisition alone must never satisfy the renewal assertion.
+    ({feed, data} = await subscriptionOnReload(en));
+    initial = data["network.status"].uplink.expires_at;
+    assert.match(initial, /^\d+$/);
     t.diagnostic("WAN carrier down/up observed; LAN management and forwarding recovered");
   }
 
