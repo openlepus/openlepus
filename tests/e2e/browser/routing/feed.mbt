@@ -1,0 +1,219 @@
+///|
+struct Lab {
+  browser : @pw.Browser
+  origin : String
+  readers : Array[(@pw.Page, Reader)]
+}
+
+///|
+struct Reader {
+  mut current : Feed?
+  mut private_field : Bool
+}
+
+///|
+struct Feed {
+  id : String
+  history : Bool
+  mut closed : Bool
+  frames : Array[@js.Any]
+}
+
+///|
+struct Subscription {
+  feed : Feed
+  data : @js.Any
+}
+
+///|
+async fn observe(
+  feed : Feed,
+  timeout : Int32,
+  predicate : (@js.Any) -> Bool raise,
+) -> @js.Any {
+  @async.with_timeout(timeout, () => {
+    for ;; {
+      if !feed.frames.is_empty() {
+        let frame = feed.frames.remove(0)
+        if predicate(frame) {
+          break frame
+        }
+      } else {
+        guard !feed.closed else { fail("dashboard observation ended") }
+        @async.sleep(15)
+      }
+    }
+  })
+}
+
+///|
+async fn Reader::next(self : Reader, history~ : Bool = false) -> Feed {
+  @async.with_timeout(30000, () => {
+    for ;; {
+      if self.current is Some(feed) && (!history || feed.history) {
+        break feed
+      }
+      @async.sleep(20)
+    }
+  })
+}
+
+///|
+async fn Lab::open(self : Lab, english~ : Bool = false) -> @pw.Page {
+  let page = if english {
+    self.browser.new_page(
+      locale="en-GB",
+      viewport=Record(
+        @pw.BrowserNewPageOptionViewportRecord::new(width=390, height=844),
+      ),
+    )
+  } else {
+    self.browser.new_page(locale="zh-CN")
+  }
+  let reader : Reader = { current: None, private_field: false, }
+  self.readers.push((page, reader))
+  ignore(
+    page.expose_function(
+      "dashboardObservation",
+      @pw.JsFunction::from_callback(args => {
+        let id = @js.any(args[0]).to_string()
+        let payload = @js.any(args[1])
+        if @js.is_null(payload) {
+          if reader.current is Some(old) {
+            old.closed = true
+          }
+          reader.current = Some({
+            id,
+            history: @js.any(args[2]).to_string() == "true",
+            closed: false,
+            frames: [],
+          })
+        } else if reader.current is Some(feed) && feed.id == id {
+          let text = payload.to_string()
+          if text == "" {
+            feed.closed = true
+          } else {
+            if text.contains("\"password\"") {
+              reader.private_field = true
+            }
+            if feed.frames.length() >= 128 {
+              ignore(feed.frames.remove(0))
+            }
+            feed.frames.push(@js.json_parse(text))
+          }
+        }
+        @js.undefined().cast()
+      }),
+    ),
+  )
+  ignore(
+    page.add_init_script_full(
+      Record(
+        @pw.PageAddInitScriptArgScriptRecord::new(
+          path=@env.get_env_var("OPENLEPUS_ROOT").unwrap() +
+            "/tests/e2e/browser/_build/js/debug/build/routing/probe/probe.js",
+        ),
+      ),
+    ),
+  )
+  ignore(page.goto(self.origin))
+  page
+  .locator(
+    if english {
+      "html[lang=en] #status[data-state=fresh]"
+    } else {
+      "#status[data-state=fresh]"
+    },
+  )
+  .wait_for()
+  page
+}
+
+///|
+async fn Lab::second(self : Lab, _page : @pw.Page) -> @pw.Page {
+  self.open(english=true)
+}
+
+///|
+async fn Lab::admin(
+  self : Lab,
+  radio~ : Bool = false,
+  check~ : Bool = true,
+) -> @pw.Page {
+  let page = self.open()
+  let feed = self.readers.last().unwrap().1.next()
+  let names = ["Forwarding", "LanDhcpDns", "ManagementProxy"]
+  if radio {
+    names.append(["AccessPoint", "WirelessDhcpDns"])
+  }
+  ignore(
+    observe(feed, 15000, frame => {
+      let net = frame_network(frame)
+      if @js.is_undefined(net) || @js.is_undefined(net["health"]) {
+        return false
+      }
+      let health : FixedArray[@js.Any] = net["health"].cast()
+      if health.length() != names.length() {
+        return false
+      }
+      let found = []
+      for item in health {
+        if item["condition"].to_string() != "Ready" {
+          return false
+        }
+        ignore(number(item["repairs"]))
+        found.push(item["service"].to_string())
+      }
+      for name in names {
+        assert_true(found.contains(name))
+      }
+      assert_eq(json(net["controller"]), "Current")
+      true
+    }),
+  )
+  if check {
+    ignore(control("https"))
+  }
+  page
+}
+
+///|
+fn frame_network(frame : @js.Any) -> @js.Any {
+  if @js.is_undefined(frame["data"]) {
+    @js.undefined()
+  } else {
+    frame["data"]["network.status"]
+  }
+}
+
+///|
+async fn Lab::subscription(
+  self : Lab,
+  page : @pw.Page,
+  history~ : Bool = false,
+) -> Subscription {
+  for (view, reader) in self.readers {
+    if physical_equal(view, page) {
+      // A reconnect in the old document cannot satisfy the new navigation.
+      let listener = page.on_frame_navigated(frame => {
+        if physical_equal(frame, page.main_frame()) {
+          reader.current = None
+        }
+      })
+      defer listener.dispose()
+      ignore(page.reload())
+      let feed = reader.next(history~)
+      let snapshot = observe(feed, 30000, f => {
+        f["type"].to_string() == "snapshot"
+      })
+      page.locator("#status[data-state=fresh]").wait_for()
+      return { feed, data: snapshot["data"], }
+    }
+  }
+  fail("unobserved page")
+}
+
+///|
+async fn Lab::reload(self : Lab, page : @pw.Page) -> @js.Any {
+  self.subscription(page).data["network.status"]
+}

@@ -6,7 +6,13 @@ package "openlepus/browser/routing"
 // Errors
 
 // Types and methods
+type Feed
+
 type Lab
+
+type Reader
+
+type Subscription
 
 // Type aliases
 

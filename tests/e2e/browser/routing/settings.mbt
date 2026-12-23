@@ -2,8 +2,8 @@
 async fn Lab::settings(
   self : Lab,
   page : @pw.Page,
-  router : @js.Any,
-  client : @js.Any,
+  router : String,
+  client : String,
   en : @pw.Page,
 ) -> Unit {
   let before = self.reload(en)["settings"]
@@ -43,8 +43,13 @@ async fn Lab::settings(
       { "address": "172.22.9.1", "seconds": "30" },
     )
     expect(router, "settings pending")
-    expect(
-      client, "^lease=172[.]22[.]8[.]24[0-9] mask=255[.]255[.]254[.]0 gateway=172[.]22[.]9[.]1 dns=172[.]22[.]9[.]1$",
+    let lease = read(client, "^lease=172.22.8.24")
+    assert_true(
+      lease.has_suffix(" mask=255.255.254.0 gateway=172.22.9.1 dns=172.22.9.1"),
+    )
+    assert_true(
+      @string.parse_int(lease.split(" ").to_array()[0].split(".").to_array()[3]) <=
+      249,
     )
     observed(second)
     assert_eq(page.locator("#wan-ip").text_content(), Some("192.0.2.3/26"))
@@ -62,8 +67,8 @@ async fn Lab::settings(
     suffix.contains("上传"),
   )
   change()
-  expect(client, "192[.]0[.]2[.]1.*Connection refused")
-  expect(router, "^station source=192[.]0[.]2[.]3$")
+  assert_true(read(client, "Connection refused").contains("192.0.2.1"))
+  expect(router, "^station source=192.0.2.3$")
   let trial = self.reload(en)
   assert_eq(
     json(trial["settings"]),
@@ -98,11 +103,7 @@ async fn Lab::settings(
   })
   send(router, "restart")
   page.locator("#status[data-state=stale]").wait_for()
-  let starts : FixedArray[@js.Any] = [
-    pattern("init: started pid="),
-    pattern("^OpenLepus OS  manager ready$"),
-  ]
-  ignore(wait(router._call("expect", [@js.any(starts)])))
+  ignore(control("router\nstarts"))
   let again = self.reload(en)
   assert_eq(json(again["controller"]), "Stale")
   for key in ["deadline", "trial_id"] {
@@ -133,9 +134,7 @@ async fn Lab::settings(
   send(router, "resume-owner")
   expect(router, "settings restored")
   observed(first)
-  expect(
-    client, "^lease=10[.]42[.]0[.]1(?:[0-4][0-9]|50) mask=255[.]255[.]255[.]0 gateway=10[.]42[.]0[.]1 dns=10[.]42[.]0[.]1$",
-  )
+  ignore(control("client\nlease"))
   for listener in listeners {
     listener.dispose()
   }
@@ -144,11 +143,9 @@ async fn Lab::settings(
   plot.press("Escape")
   page.locator("#traffic-when", has_text="现在").wait_for()
   assert_true(plot.get_attribute("aria-valuetext") != held)
-  ignore(
-    wait(client._call("live", [pattern("^probe source=192[.]0[.]2[.]2$")])),
-  )
+  live("^probe source=192.0.2.2$")
   change()
-  expect(client, "^probe source=192[.]0[.]2[.]3$")
+  expect(client, "^probe source=192.0.2.3$")
   let result = post(page, page.locator("#confirm"), "/api/v1/confirm")
   assert_eq(result.headers().get("x-openlepus-code"), Some("saving"))
   expect(router, "settings committed")
@@ -158,11 +155,8 @@ async fn Lab::settings(
   expect(router, "init: ready pid=1", timeout=240000)
   expect(router, "routing ready")
   page.locator("#status[data-state=fresh]").wait_for(timeout=60000)
-  ignore(router._call("mark", [@js.any("dashboard")]))
   expect(router, "station DHCP ready")
-  ignore(
-    wait(client._call("live", [pattern("^probe source=192[.]0[.]2[.]3$")])),
-  )
+  live("^probe source=192.0.2.3$")
   let saved = self.reload(page)
   assert_eq(json(saved["settings"]), json(candidate))
   assert_eq(json(saved["deadline"]), 0)

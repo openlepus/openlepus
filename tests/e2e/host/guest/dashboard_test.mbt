@@ -163,42 +163,11 @@ async fn Console::action(self : Console, path : String) -> String {
 
 ///|
 async fn Console::observe(self : Console, group : @async.TaskGroup) -> Unit {
-  guard @env.rand(24) is Some(bytes) else { fail("missing entropy") }
-  let token = @hex.encode(bytes)
-  let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
-  defer server.close()
-  let lock = @async.Mutex()
-  group.spawn_bg(no_wait=true, () => {
-    server.run_forever(
-      (req, conn) => {
-        guard req.meth is Post && req.headers.get("X-Runner") == Some(token) else {
-          conn.send_response(403, "Forbidden")
-          return
-        }
-        lock.acquire()
-        defer lock.release()
-        let result = self.action(req.path)
-        conn.send_response(200, "OK")
-        conn.write(@utf8.encode(result))
-      },
-      max_connections=4,
-    )
-  })
-  ignore(
-    @process.run(
-      "moon",
-      [
-        "-C", "tests/e2e/browser", "test", "guest", "--target", "js", "--deny-warn",
-      ],
-      cwd=@lab.root,
-      extra_env={
-        "OPENLEPUS_CONTROL": "http://127.0.0.1:\{server.local_addr().port}/",
-        "OPENLEPUS_TOKEN": token,
-        "OPENLEPUS_ROOT": @lab.root,
-        "OPENLEPUS_GUEST_RAM": self.ram.to_string(),
-      },
-      accepted_exit_code=c => c == 0,
-    ),
+  @lab.run_browser(
+    group,
+    ["test", "guest", "--target", "js", "--deny-warn"],
+    { "OPENLEPUS_GUEST_RAM": self.ram.to_string() },
+    (path, _) => self.action(path),
   )
   assert_true(self.complete)
 }

@@ -1,11 +1,11 @@
 import {
+  "openlepus/browser" @runner,
   "moonbitlang/core/env",
   "moonbitlang/core/json",
   "openlepus/playwright" @pw,
   "moonbitlang/core/string",
   "moonbitlang/async",
   "mizchi/js_core" @js,
-  "mizchi/js_builtin/global",
 }
 
 supported_targets = "js"

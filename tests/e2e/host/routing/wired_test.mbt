@@ -15,8 +15,11 @@ fn profile() -> String raise {
 }
 
 ///|
-async fn wired_image(dir : String) -> String {
-  let base = artifact("wired/boot.cpio")
+async fn wired_image(
+  dir : String,
+  image~ : String = "wired/boot.cpio",
+) -> String {
+  let base = artifact(image)
   let workers = match profile() {
     "dhcp" => ["dhcp"]
     "dns" => ["dns"]
@@ -67,12 +70,17 @@ fn link(
   name : String,
   mac : String,
   endpoint : String,
+  control~ : Bool = false,
 ) -> Unit {
   args.append([
     "-netdev",
     "stream,id=" + name + "," + endpoint,
     "-device",
-    "virtio-net-device,netdev=" + name + ",mac=52:54:00:00:" + mac,
+    "virtio-net-device,netdev=" +
+    name +
+    ",mac=52:54:00:00:" +
+    mac +
+    (if control { ",id=port-" + name } else { "" }),
   ])
 }
 
@@ -117,18 +125,7 @@ async fn boot_wired(
     link(args, "lan", "12:01", endpoint)
   }
   if !missing {
-    let disk = dir + "/state.img"
-    ignore(
-      @process.run("mkfs.ext4", ["-q", "-F", disk, "24M"], accepted_exit_code=c => {
-        c == 0
-      }),
-    )
-    args.append([
-      "-drive",
-      "file=" + disk + ",format=raw,if=none,id=state",
-      "-device",
-      "virtio-blk-device,drive=state",
-    ])
+    state_disk(args, dir)
   }
   @lab.launch(group, "qemu-system-aarch64", args)
 }
@@ -192,4 +189,38 @@ async test "wired device retries a missing settings disk without using the root 
       }
     }
   })
+}
+
+///|
+/// Seed only read-only media. A non-default pool proves that the guest
+/// read the mounted settings rather than falling back to its defaults.
+async fn state_disk(
+  args : Array[String],
+  dir : String,
+  ro~ : Bool = false,
+) -> Unit {
+  let disk = dir + "/state.img"
+  let mk = ["-q", "-F"]
+  if ro {
+    let seed = dir + "/seed"
+    @fs.mkdir(seed)
+    @fs.write_text(
+      seed + "/settings",
+      (
+        #|{"wan_mode":"Static","wan":"192.0.2.2","wan_prefix":24,"gateway":"192.0.2.1","resolver":"192.0.2.1","lan":"10.42.0.1","lan_prefix":24,"first":"10.42.0.100","last":"10.42.0.141","allow_http":true}
+      ),
+    )
+    mk.append(["-d", seed])
+  }
+  mk.append([disk, "24M"])
+  ignore(@process.run("mkfs.ext4", mk, accepted_exit_code=c => c == 0))
+  args.append([
+    "-drive",
+    "file=" +
+    disk +
+    ",format=raw,if=none,id=state" +
+    (if ro { ",readonly=on" } else { "" }),
+    "-device",
+    "virtio-blk-device,drive=state",
+  ])
 }

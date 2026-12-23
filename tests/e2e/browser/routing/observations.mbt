@@ -4,46 +4,6 @@ fn number(value : @js.Any) -> Int64 raise {
 }
 
 ///|
-async fn observe(
-  feed : @js.Any,
-  timeout : Int32,
-  predicate : (@js.Any) -> Bool raise,
-) -> @js.Any {
-  let mut error = None
-  let accept = @js.from_fn1(fn(event : @js.Any) {
-    predicate(@js.json_parse(event["payload"].to_string())) catch {
-      e => {
-        error = Some(e)
-        true
-      }
-    }
-  })
-  let result = wait(
-    feed._call("waitForFrame", [
-      @js.from_entries([("timeout", @js.any(timeout)), ("predicate", accept)]),
-    ]),
-  )
-  if error is Some(err) {
-    raise err
-  }
-  @js.json_parse(result["payload"].to_string())
-}
-
-///|
-async fn Lab::subscription(
-  self : Lab,
-  page : @pw.Page,
-  history~ : Bool = false,
-) -> @js.Any {
-  wait(
-    self.api._call("subscriptionOnReload", [
-      @js.any(page),
-      @js.from_entries([("history", @js.any(history))]),
-    ]),
-  )
-}
-
-///|
 /// Observe a single subscription for longer than the stale threshold, on
 /// the device clock. A replacement stream cannot satisfy this assertion.
 async fn Lab::sustained(
@@ -53,17 +13,17 @@ async fn Lab::sustained(
   history~ : Bool = false,
 ) -> @js.Any {
   let stream = self.subscription(page, history~)
-  let before = stream["data"]["network.status"]
+  let before = stream.data["network.status"]
   assert_eq(json(before["controller"]), "Current")
   let syncing = !@js.is_undefined(before["storage"]) &&
     before["storage"]["wired"].to_string() == "sync_pending"
   let mut start = None
-  let mut now = number(stream["data"]["system.uptime"])
+  let mut now = number(stream.data["system.uptime"])
   let mut network = before
   @async.with_task_group(group => {
     group.spawn_bg(() => {
       ignore(
-        observe(stream["feed"], 25000, frame => {
+        observe(stream.feed, 25000, frame => {
           assert_false(frame["type"].to_string() == "unavailable")
           let data = frame["data"]
           if !@js.is_undefined(data) {
@@ -111,15 +71,15 @@ async fn Lab::origin_outage(
   self : Lab,
   page : @pw.Page,
   en : @pw.Page,
-  upstream : @js.Any,
-  client : @js.Any,
+  upstream : String,
+  client : String,
 ) -> Unit {
   send(upstream, "pause-origin")
   expect(upstream, "^init: pause-origin pid=")
   expect(client, "^probe failed$")
   let stream = self.subscription(en)
-  let start = number(stream["data"]["network.status"]["evidence"]["sampled_at"])
-  let frame = observe(stream["feed"], 15000, frame => {
+  let start = number(stream.data["network.status"]["evidence"]["sampled_at"])
+  let frame = observe(stream.feed, 15000, frame => {
     let data = frame["data"]
     if @js.is_undefined(data) || @js.is_undefined(data["network.status"]) {
       return false
@@ -181,7 +141,7 @@ async fn Lab::origin_outage(
   expect(client, "^probe failed$")
   send(upstream, "resume-origin")
   expect(upstream, "^init: resume-origin pid=")
-  expect(client, "^probe source=192[.]0[.]2[.]2$")
+  expect(client, "^probe source=192.0.2.2$")
 }
 
 ///|
@@ -242,8 +202,8 @@ async fn Lab::stalled(
   self : Lab,
   page : @pw.Page,
   en : @pw.Page,
-  router : @js.Any,
-  client : @js.Any,
+  router : String,
+  client : String,
 ) -> Unit {
   let draft = page.locator("#set-first").input_value()
   let before = self.sustained(en)
@@ -267,7 +227,7 @@ async fn Lab::stalled(
   }
   read_only(page, "zh-CN")
   read_only(en, "en")
-  expect(client, "^probe source=192[.]0[.]2[.]2$")
+  expect(client, "^probe source=192.0.2.2$")
   let updated = page.locator("#updated").text_content()
   @async.with_timeout(30000, () => {
     while page.locator("#updated").text_content() == updated {

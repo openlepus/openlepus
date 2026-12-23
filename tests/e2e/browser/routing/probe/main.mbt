@@ -3,6 +3,8 @@
 /// Leave the actual HTTP transfer and all unrelated requests untouched.
 fn main {
   let window = @js.global_this()
+  watch(window)
+  install_post(window)
   let doc = window["document"]
   let delay : @js.PromiseResolvers[Unit] = @js.Promise::withResolvers()
   ignore(

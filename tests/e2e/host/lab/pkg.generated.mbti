@@ -11,6 +11,8 @@ pub async fn launch(@async.TaskGroup, String, Array[String]) -> Machine
 
 pub let root : String
 
+pub async fn run_browser(@async.TaskGroup, Array[String], Map[String, String], async (String, String) -> String) -> Unit
+
 // Errors
 
 // Types and methods

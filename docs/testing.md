@@ -59,7 +59,8 @@ moon -C tests/e2e/host test routing/{archive,wired,lease,peer}_test.mbt
 
 The last command selects five cases without a browser or Node.js. Nine
 cases also run [browser scenarios](../tests/e2e/browser/routing/) and need
-Chrome, Node.js and the locked Playwright runtime. The Native driver builds
+Chrome, Node.js and the locked Playwright runtime. Install curl, OpenSSL and
+mkfs.ext4 for the Native lab. The Native driver builds
 their dependencies. Use `routing`, `native-routing` or `storage` with the
 unified runner to repeat CI groups. The `native-routing` name refers to
 the service provider profile and includes browser checks.
@@ -415,7 +416,7 @@ Check the [capabilities of each runtime](architecture.md#service-targets) indepe
 | Target | Workload and evidence | Limit of the check |
 | --- | --- | --- |
 | Host LLVM and Wasm-GC | [Shared service tests](../libs/model/service/) exercise role mapping, stale observations, a single pending request, cancellation and timer wraparound. | No real transport. |
-| ARM64 Linux | The [dedicated wired client](../tests/e2e/service-client.mjs) obtains a lease, checks the options and queries local DNS from that address. [Controller tests](../tests/e2e/controller.mjs) compare worker identities and observe recovery on two subnets. | A local TXT reply verifies one DNS listener. Only the separate DHCP transaction demonstrates assignment. |
+| ARM64 Linux | The [dedicated wired client](../tests/e2e/service-client.mjs) obtains a lease, checks the options and queries local DNS from that address. [Controller tests](../tests/e2e/browser/routing/services.mbt) compare worker identities and observe recovery on two subnets. | A local TXT reply verifies one DNS listener. Only the separate DHCP transaction demonstrates assignment. |
 | ARM64 UEFI | Run the [Web Rescue tests](firmware.md) with Linux unavailable. Exercise read-only diagnostics and provisioned installation separately. Verify operation state and event delivery. Check [localized output](i18n.md#acceptance-criteria) when presentation changes. | The standard fixed address proves HTTP reachability. Check a UDP service only with its own directly attached client and no competing responder. |
 
 The [portable probe](../libs/model/service/probe/) accepts four bytes, `WR` followed by a two-byte nonce. Verify an immediate `AC` and one `TM` carrying the same nonce after 200 ms. Ignore further requests while the timer is pending. Stop before expiry and require no late reply on restart. Repeat idle and concurrent HTTP runs and check that a vanished peer cannot stall service. Live Linux and EFI verification of this fixture requires dedicated test builds. Production images expose no probe port.
@@ -487,7 +488,7 @@ Compare uninstrumented files with the DHCP-only build. Allow an additional 48 Ki
 
 After [building the guests](#build-the-guests), use the `native` [profile](service-providers.md) on direct Linux boots to test the OpenLepus DHCPv4 server and DNS forwarder selected for the new board. For a reference, run the standard routing suite with `combined`, the current development default that runs one dnsmasq process per subnet. Compare the profiles with independent clients.
 
-The [four-address fixture](../tests/e2e/dhcp-cases.mjs) uses a private QEMU link, a fresh disk and a single DHCP server. Measure from DISCOVER through ACK and successful ARP. The [controller cases](../tests/e2e/controller.mjs) sample the LAN providers' proportional set size (PSS) at the first verified lease and local DNS readiness. Count a shared process only once.
+The [four-address fixture](../tests/e2e/dhcp-cases.mjs) uses a private QEMU link, a fresh disk and a single DHCP server. Measure from DISCOVER through ACK and successful ARP. The [controller cases](../tests/e2e/host/routing/workers_test.mbt) sample the LAN providers' proportional set size (PSS) at the first verified lease and local DNS readiness. Count a shared process only once.
 
 ```sh
 for profile in combined split dhcp dns native; do
@@ -552,7 +553,7 @@ The suites cover 256 and 512 MiB guests, live subscriptions, service and guest r
 
 The routing suite injects write, rename, directory sync and restoration failures on a disposable settings disk. It checks both dashboard languages, observes the controller through a persistent fault, rejects competing changes and reboots with an unresolved replacement. It compares the [recovered records](control-plane.md#interrupted-saves) with the confirmed wired and wireless settings. These faults exercise the software recovery protocol. Physical power loss requires separate board tests.
 
-The [service checks](../tests/e2e/controller.mjs) compare fresh local DNS observations after upstream loss, a paused process, a missing PID file and a stopped instance on each subnet. The verification guest reports process IDs over its serial console so the test can check which service restarted. The public feed exposes the check time, condition and verified repair count. It excludes process IDs and settings credentials.
+The [service checks](../tests/e2e/browser/routing/services.mbt) compare fresh local DNS observations after upstream loss, a paused process, a missing PID file and a stopped instance on each subnet. The verification guest reports process IDs over its serial console so the test can check which service restarted. The public feed exposes the check time, condition and verified repair count. It excludes process IDs and settings credentials.
 
 The [Chrome interface tests](../tests/e2e/interface.test.mjs) supply timed snapshots to the real Wasm client. They advance the device clock across a lease expiry, remove a station while retaining its address record and compare a successful empty query with an unavailable one. They also cover missing observations, reconnects and the six-second [observation limit](reactivity.md#network-observations).
 
@@ -569,7 +570,7 @@ The routing suite checks the public frames against both dashboard languages. Two
 | `kill-owner` interrupts a trial | Init waits for the previous process to exit. Its replacement restores the confirmed configuration and rejects old confirmations. |
 | `hold-radio` repeatedly interrupts the radio task | The dashboard reports unknown radio state while wired forwarding and management continue. `clear-radio` allows recovery. |
 
-The [interruption tests](../tests/e2e/controller.mjs) stop the owner between activation and publication, after admission of a confirmation, during an unresolved save and at rollback. After each restart, the tests time a new forwarded response from the independent client and count the matching daemons. They also reuse an old trial identifier with a matching deadline after owner replacement and after a whole-device reboot.
+The [interruption tests](../tests/e2e/browser/routing/interrupted.mbt) stop the owner between activation and publication, after admission of a confirmation, during an unresolved save and at rollback. After each restart, the tests time a new forwarded response from the independent client and count the matching daemons. They also reuse an old trial identifier with a matching deadline after owner replacement and after a whole-device reboot.
 
 The [firmware checks](firmware.md) exercise the same [subscription rules](reactivity.md) across a reboot. In the Linux A/B test the open dashboard first loses its connection, then obtains a fresh snapshot of the confirmed version before a full reload. Forwarding can resume before the management service is available.
 

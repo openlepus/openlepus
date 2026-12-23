@@ -10,6 +10,8 @@ pub async fn browser(async (Fixture, @playwright.Browser) -> Unit, command? : St
 
 pub async fn install_dashboard_probe(@playwright.Page) -> Unit
 
+pub async fn request(@playwright.APIRequestContext, String, data? : String) -> String
+
 pub async fn service(async (Fixture) -> Unit, command? : String, timeout? : Int32, control_timeout? : Int32) -> Unit
 
 // Errors

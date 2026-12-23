@@ -1,19 +1,48 @@
 ///|
-async fn connected(context : @js.Any, dir : String, storage : Bool) -> Unit {
-  let lab : Lab = { api: fixture("router-lab"), context, dir, }
-  let router = lab.boot(
-    "router",
-    [["wan", "01:01"], ["lan", "02:01"]],
-    @js.from_entries([("startup", @js.any(!storage))]),
-  )
-  let clients = wait(
-    lab.api._call("connectLab", [context, @js.any(dir), router]),
-  )
-  if storage {
-    faults(lab, router, clients)
-  } else {
-    resilience(lab, router, clients)
+async fn Lab::connect(self : Lab) -> @pw.Page {
+  let page = self.admin(radio=true)
+  expect("upstream", "upstream ready, WAN management denied")
+  for
+    text in [
+      "simulated radios ready", "station mismatch rejected", "station associated",
+      "station DHCP ready", "station management denied", "station source=192.0.2.2",
+    ] {
+    expect("router", text)
   }
+  expect("client", translated)
+  page.locator("#wan-link[data-state=up]").wait_for()
+  assert_eq(page.locator("#wan-ip").text_content(), Some("192.0.2.2/24"))
+  assert_eq(page.locator("#lan-ip").text_content(), Some("10.42.0.1/24"))
+  page.locator("#leases", has_text="openlepus-client").wait_for()
+  assert_true(page.locator("#leases").inner_text().contains("10.42.0."))
+  page
+}
+
+///|
+async fn connected(lab : Lab, storage : Bool) -> Unit {
+  let page = lab.connect()
+  if storage {
+    faults(lab, "router", page)
+  } else {
+    resilience(lab, "router", page)
+  }
+}
+
+///|
+async fn request(
+  page : @pw.Page,
+  path : String,
+  body : @js.Any,
+  lang~ : String = "en",
+) -> Json {
+  let args = @js.json_stringify(
+    @js.from_entries([
+      ("path", @js.any(path)),
+      ("body", body),
+      ("lang", @js.any(lang)),
+    ]),
+  )
+  page.evaluate("window.routingPost(" + args + ")")
 }
 
 ///|
@@ -27,24 +56,19 @@ async fn Lab::localized(
   lang : String,
   message : String,
 ) -> Unit {
-  ignore(
-    wait(
-      self.api._call("localizedError", [
-        @js.any(page),
-        @js.any(path),
-        body,
-        @js.any(status),
-        @js.any(code),
-        @js.any(lang),
-        @js.any(message),
-      ]),
-    ),
-  )
+  ignore(self)
+  let expected : Json = [
+    Json::number(status.to_double()),
+    Json::string(code),
+    Json::string(lang),
+    Json::empty_object(),
+    Json::string(message),
+  ]
+  assert_eq(request(page, path, body, lang~), expected)
 }
 
 ///|
-async fn faults(lab : Lab, router : @js.Any, clients : @js.Any) -> Unit {
-  let page : @pw.Page = clients["page"].cast()
+async fn faults(lab : Lab, router : String, page : @pw.Page) -> Unit {
   let en = lab.second(page)
   async fn inject(fault : String) -> Unit {
     send(router, "store-" + fault)
@@ -124,7 +148,7 @@ async fn faults(lab : Lab, router : @js.Any, clients : @js.Any) -> Unit {
   let syncing = lab.sustained(en, history=true)
   assert_eq(json(syncing["deadline"]), json(pending["deadline"]))
   assert_eq(json(syncing["storage"]["wired"]), "sync_pending")
-  ignore(wait(clients["client"]._call("expect", [clients["translated"]])))
+  expect("client", translated)
   inject("clear")
   expect(router, "^settings committed$")
   page.locator("#apply:enabled").wait_for()
@@ -165,14 +189,13 @@ async fn faults(lab : Lab, router : @js.Any, clients : @js.Any) -> Unit {
   assert_eq(json(recovered["settings"]), json(durable["settings"]))
   assert_eq(json(recovered["wireless"]["ssid"]), "Storage-Lab")
   assert_eq(json(recovered["wireless"]["deadline"]), 0)
-  ignore(wait(clients["client"]._call("expect", [clients["translated"]])))
+  expect("client", translated)
 }
 
 ///|
-async fn resilience(lab : Lab, router : @js.Any, clients : @js.Any) -> Unit {
-  let page : @pw.Page = clients["page"].cast()
-  let upstream = clients["upstream"]
-  let client = clients["client"]
+async fn resilience(lab : Lab, router : String, page : @pw.Page) -> Unit {
+  let upstream = "upstream"
+  let client = "client"
   let initial = page.locator("#lan-flow").text_content()
   let draft = "10.42.0.117"
   // Change the DOM without firing input events so a renderer overwrite remains observable.
@@ -189,19 +212,14 @@ async fn resilience(lab : Lab, router : @js.Any, clients : @js.Any) -> Unit {
   for id in ["apply", "confirm", "wifi-apply", "wifi-confirm"] {
     assert_true(page.locator("#" + id).is_disabled())
   }
-  ignore(wait(client._call("expect", [clients["translated"]])))
+  expect("client", translated)
   expect(router, "init: started pid=")
   page.locator("#status[data-state=fresh]").wait_for()
   assert_true(page.locator("#apply").is_enabled())
   assert_eq(page.locator("#set-first").input_value(), draft)
-  ignore(wait(client._call("expect", [clients["translated"]])))
+  expect("client", translated)
   mobile(page)
   let en = lab.second(page)
-  let script = @pw.PageAddInitScriptArgScriptRecord::new(
-    path=@env.get_env_var("OPENLEPUS_ROOT").unwrap() +
-      "/tests/e2e/browser/_build/js/debug/build/routing/probe/probe.js",
-  )
-  ignore(en.add_init_script_full(Record(script)))
   lab.origin_outage(page, en, upstream, client)
   lab.stalled(page, en, router, client)
   lab.forms(page, en)
@@ -263,10 +281,9 @@ async fn resilience(lab : Lab, router : @js.Any, clients : @js.Any) -> Unit {
   assert_eq(json(down["evidence"]["internet"]), "Unverified")
   assert_eq(json(down["online"]), false)
   send(router, "stop-owner")
-  let owner = wait(
-    router._call("expect", [pattern("^init: stop-owner pid=([0-9]+)$")]),
-  )
-  expect(router, "^init: reaped pid=" + owner["1"].to_string() + " status=143$")
+  let owner = read(router, "^init: stop-owner pid=").split("=").to_array()[1].to_owned()
+  ignore(@string.parse_int(owner))
+  expect(router, "^init: reaped pid=" + owner + " status=143$")
   expect(router, "^routing ready ")
   expect(router, "^station DHCP ready$")
   page.locator("#wifi-clients", has_text="已关联").wait_for()

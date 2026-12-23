@@ -9,9 +9,10 @@ struct Fixture {
 }
 
 ///|
-async fn request(
+pub async fn request(
   client : @playwright.APIRequestContext,
   command : String,
+  data? : String,
 ) -> String {
   guard @env.get_env_var("OPENLEPUS_CONTROL") is Some(url) &&
     @env.get_env_var("OPENLEPUS_TOKEN") is Some(token) else {
@@ -20,6 +21,7 @@ async fn request(
   let response = client.fetch(
     url + command,
     http_method="POST",
+    data?,
     headers={ "X-Runner": token },
     max_redirects=0,
   )

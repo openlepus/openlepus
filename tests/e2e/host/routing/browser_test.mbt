@@ -9,19 +9,25 @@ async fn browser(scenario : String, timeout~ : Int32 = 480000) -> Unit {
   let dir = @fs.tmpdir(prefix="openlepus-routing-")
   defer @async.protect_from_cancel(() => @fs.remove(dir, recursive=true))
   @async.with_timeout(timeout + 60000, () => {
-    ignore(
-      @process.run(
-        "moon",
-        [
-          "-C", "tests/e2e/host", "build", "shared", "--target", "js", "--deny-warn",
-          "--quiet",
-        ],
-        cwd=@lab.root,
-        stdout=Collect,
-        accepted_exit_code=c => c == 0,
-      ),
-    )
-    if scenario == "isolated" {
+    @async.with_task_group(group => {
+      let network : Network = {
+        group,
+        dir,
+        scenario,
+        port: free_port(),
+        monitor: None,
+        guests: {},
+      }
+      defer @async.protect_from_cancel(() => {
+        if network.monitor is Some(socket) {
+          socket.close()
+        }
+        for _, guest in network.guests {
+          guest.machine.stop()
+        }
+      })
+      network.prepare()
+      let pin = network.check_https(true)
       ignore(
         @process.run(
           "moon",
@@ -30,13 +36,9 @@ async fn browser(scenario : String, timeout~ : Int32 = 480000) -> Unit {
           accepted_exit_code=c => c == 0,
         ),
       )
-    }
-    ignore(
-      @process.run(
-        "moon",
+      @lab.run_browser(
+        group,
         [
-          "-C",
-          "tests/e2e/browser",
           "run",
           "routing",
           "--target",
@@ -44,17 +46,16 @@ async fn browser(scenario : String, timeout~ : Int32 = 480000) -> Unit {
           "--deny-warn",
           "--",
           scenario,
-          dir,
+          network.port,
           timeout.to_string(),
         ],
-        cwd=@lab.root,
-        extra_env={
-          "OPENLEPUS_BUILD_DIR": artifact(""),
-          "OPENLEPUS_ROOT": @lab.root,
+        { "OPENLEPUS_BUILD_DIR": artifact(""), "OPENLEPUS_PIN": pin },
+        (path, body) => {
+          guard path == "/routing" else { fail("unknown routing control path") }
+          network.dispatch(body)
         },
-        accepted_exit_code=c => c == 0,
-      ),
-    )
+      )
+    })
   })
 }
 

@@ -55,13 +55,21 @@ temporary Unix sockets between guests and a loopback TCP stream to the
 independent [Ethernet peer](../tests/e2e/host/routing/peer_test.mbt).
 The peer checks OFFER and ACK options, ARP and DNS without a host interface.
 
-The nine browser cases use [MoonBit JS](../tests/e2e/browser/routing/)
-for Playwright and a page probe for delayed acknowledgements. The shared
-[router lab](../tests/e2e/router-lab.mjs) still starts the VMs for those
-cases and supplies HTTPS, browser setup and event subscriptions. The WAN
-and controller cases call [uplink](../tests/e2e/uplink.mjs) and
-[controller](../tests/e2e/controller.mjs) scenarios shared with other suites.
-These paths still require Node.js. Native owns case selection and deadlines.
+The [Native lab](../tests/e2e/host/routing/network_test.mbt) owns QEMU,
+temporary disks, serial queues and WAN carrier changes for all nine browser
+cases. It checks HTTPS with curl using the generated certificate and computes
+the Chrome public key pin with OpenSSL. The [worker checks](../tests/e2e/host/routing/workers_test.mbt)
+read PID, memory and route observations from the verification guest.
+
+Only the [Playwright driver](../tests/e2e/browser/routing/) needs Node.js.
+Guest and Routing share the [Native launcher](../tests/e2e/host/lab/browser.mbt)
+and [Playwright request helper](../tests/e2e/browser/runner.mbt). Commands
+use a per-case token on loopback. The launcher serializes requests so that
+two operations cannot consume the same guest output.
+A [MoonBit page probe](../tests/e2e/browser/routing/probe/feed.mbt) observes
+the dashboard's own response stream. Reloads, service repairs and delayed
+acknowledgements are checked against that live subscription. Routing no
+longer imports the JavaScript fixtures used by other suites.
 
 ## Replacement candidates
 

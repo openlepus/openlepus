@@ -1,70 +1,4 @@
 ///|
-/// Adapter for the existing router lab. Only browser cases import it.
-struct Lab {
-  api : @js.Any
-  context : @js.Any
-  dir : String
-}
-
-///|
-async fn port() -> @js.Any {
-  wait(fixture("loopback")._call("loopbackPort", []))
-}
-
-///|
-fn Lab::boot(
-  self : Lab,
-  role : String,
-  links : Json,
-  options : @js.Any,
-  port~ : @js.Any = @js.undefined(),
-) -> @js.Any {
-  self.api._call("boot", [
-    self.context,
-    @js.any(self.dir),
-    @js.any(role),
-    @js.json_parse(links.stringify()),
-    port,
-    options,
-  ])
-}
-
-///|
-fn pattern(s : String) -> @js.Any {
-  @js.new(@js.global_this()["RegExp"], [@js.any(s)])
-}
-
-///|
-async fn expect(vm : @js.Any, s : String, timeout~ : Int32 = 50000) -> Unit {
-  ignore(wait(vm._call("expect", [pattern(s), @js.any(timeout)])))
-}
-
-///|
-fn send(vm : @js.Any, command : String) -> Unit {
-  ignore(vm._call("send", [@js.any(command)]))
-}
-
-///|
-async fn Lab::admin(self : Lab, port : @js.Any, router? : @js.Any) -> @pw.Page {
-  let options = @js.from_entries([("services", self.api["wiredServices"])])
-  if router is Some(vm) {
-    options["router"] = vm
-    options["identity"] = @js.any("wired")
-  }
-  wait(self.api._call("admin", [self.context, port, options])).cast()
-}
-
-///|
-async fn Lab::second(self : Lab, page : @pw.Page) -> @pw.Page {
-  wait(self.api._call("secondAdmin", [@js.any(page)])).cast()
-}
-
-///|
-async fn Lab::reload(self : Lab, page : @pw.Page) -> @js.Any {
-  wait(self.api._call("networkOnReload", [@js.any(page)]))
-}
-
-///|
 fn json(value : @js.Any) -> Json raise {
   @json.parse(@js.json_stringify(value))
 }
@@ -77,29 +11,8 @@ fn fresh(evidence : @js.Any) -> Unit raise {
 }
 
 ///|
-async fn inventory(context : @js.Any, dir : String, absent : Bool) -> Unit {
-  let lab : Lab = { api: fixture("router-lab"), context, dir, }
-  let options = if absent {
-    "{\"radios\":0,\"cpus\":1}"
-  } else {
-    "{\"radios\":1,\"cpus\":2}"
-  }
-  let router = lab.boot(
-    "router",
-    [["wan", "01:01"], ["lan", "02:01"]],
-    @js.json_parse(options),
-  )
-  expect(router, "routing ready")
-  let address = port()
-  let client = lab.boot(
-    "client",
-    [["lan", "02:02"]],
-    @js.undefined(),
-    port=address,
-  )
-  expect(client, "lease=10[.]42[.]0[.].*gateway=10[.]42[.]0[.]1")
-  expect(client, "^relay ready$")
-  let page = lab.admin(address)
+async fn inventory(lab : Lab, absent : Bool) -> Unit {
+  let page = lab.admin(check=false)
   let en = lab.second(page)
   let network = lab.reload(en)
   let radio = network["evidence"]["radio"]
@@ -122,35 +35,9 @@ async fn inventory(context : @js.Any, dir : String, absent : Bool) -> Unit {
 }
 
 ///|
-async fn wired(context : @js.Any, dir : String, read_only : Bool) -> Unit {
-  let lab : Lab = { api: fixture("router-lab"), context, dir, }
-  let config = if read_only {
-    wait(fixture("wired-settings")._call("readOnlyWired", [@js.any(dir)]))
-  } else {
-    @js.from_entries([("wan", @js.any("eth1")), ("lan", @js.any("eth0"))])
-  }
-  let address = port()
-  let router = lab.boot(
-    "router",
-    [["wan", "11:01"], ["lan", "12:01"]],
-    @js.from_entries([("wired", config), ("startup", @js.any(true))]),
-    port=address,
-  )
-  let milestones = [
-    pattern("^routing ready wan=eth1 lan=eth0$"),
-    pattern("^OpenLepus OS  manager ready$"),
-  ]
-  if !read_only {
-    milestones.push(pattern("^trial windows wired=30$"))
-  }
-  ignore(
-    wait(
-      router._call("expect", [
-        @js.any(FixedArray::makei(milestones.length(), i => milestones[i])),
-      ]),
-    ),
-  )
-  let page = lab.admin(address, router~)
+async fn wired(lab : Lab, read_only : Bool) -> Unit {
+  let router = "router"
+  let page = lab.admin()
   let en = lab.second(page)
   if !read_only {
     return offline(lab, router, page, en)
@@ -176,7 +63,7 @@ async fn wired(context : @js.Any, dir : String, read_only : Bool) -> Unit {
 }
 
 ///|
-async fn confirm(page : @pw.Page, router : @js.Any) -> Unit {
+async fn confirm(page : @pw.Page, router : String) -> Unit {
   page.locator("#apply:enabled").click()
   expect(router, "^settings pending$")
   page.locator("#confirm:enabled").click()
@@ -186,7 +73,7 @@ async fn confirm(page : @pw.Page, router : @js.Any) -> Unit {
 ///|
 async fn offline(
   lab : Lab,
-  router : @js.Any,
+  router : String,
   page : @pw.Page,
   en : @pw.Page,
 ) -> Unit {
@@ -216,8 +103,8 @@ async fn offline(
   }
   confirm(page, router)
   en.locator("#apply:enabled").wait_for(state=Attached)
-  let observation = wait(lab.api._call("subscriptionOnReload", [@js.any(en)]))
-  let saved = observation["data"]["network.status"]
+  let observation = lab.subscription(en)
+  let saved = observation.data["network.status"]
   assert_true(@js.is_undefined(saved["setup_lan"]))
   assert_true(en.locator("#setup").is_hidden())
   let settings = network["settings"]
@@ -232,22 +119,13 @@ async fn offline(
   assert_eq(json(saved["deadline"]), 0)
   assert_eq(json(saved["evidence"]["radio"]["state"]), "Absent")
   let start = @string.parse_int64(saved["evidence"]["radio"]["at"].to_string())
-  let predicate = @js.from_fn1(fn(frame : @js.Any) {
-    let payload = @js.json_parse(frame["payload"].to_string())
-    let data = payload["data"]
-    if @js.is_undefined(data) || @js.is_undefined(data["network.status"]) {
-      return false
-    }
-    let radio = data["network.status"]["evidence"]["radio"]
-    radio["state"].to_string() == "Absent" &&
-    (@string.parse_int64(radio["at"].to_string()) catch { _ => 0L }) > start
-  })
   ignore(
-    wait(
-      observation["feed"]._call("waitForFrame", [
-        @js.from_entries([("timeout", @js.any(10000)), ("predicate", predicate)]),
-      ]),
-    ),
+    observe(observation.feed, 10000, frame => {
+      let net = frame_network(frame)
+      !@js.is_undefined(net) &&
+      net["evidence"]["radio"]["state"].to_string() == "Absent" &&
+      number(net["evidence"]["radio"]["at"]) > start
+    }),
   )
   if !page.locator("#set-dhcp").is_visible() {
     page.locator("#wired-toggle").click()
@@ -258,20 +136,14 @@ async fn offline(
   settings["wan_mode"] = @js.any("Dhcp")
   assert_eq(json(waiting["settings"]), json(settings))
   assert_eq(json(waiting["uplink"]), { "state": "Waiting" })
-  let upstream = lab.boot(
-    "upstream",
-    [["wan", "11:02"]],
-    @js.from_entries([("uplink", @js.any(true))]),
-  )
+  ignore(control("upstream"))
+  let upstream = "upstream"
   en.locator("#wan-ip", has_text="192.0.2.40/24").wait_for()
   page.locator("#wan-resolver", has_text="203.0.113.53").wait_for()
   send(upstream, "uplink-next")
-  expect(upstream, "^uplink ready 198[.]51[.]100[.]1$")
-  expect(
-    upstream,
-    "DHCPNAK[(]eth0[)] 192[.]0[.]2[.]40 .*wrong network$",
-    timeout=150000,
-  )
+  expect(upstream, "^uplink ready 198.51.100.1$")
+  let nak = read(upstream, "DHCPNAK(eth0) 192.0.2.40 ", timeout=150000)
+  assert_true(nak.has_suffix("wrong network"))
   en.locator("#wan-ip", has_text="198.51.100.60/25").wait_for(timeout=45000)
   page.locator("#wan-resolver", has_text="203.0.113.54").wait_for()
   let rebound = lab.reload(en)

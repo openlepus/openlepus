@@ -1,73 +1,75 @@
 ///|
-async fn wait(value : @js.Any) -> @js.Any {
-  let promise : @js.Promise[@js.Any] = value.cast()
-  promise.wait()
+/// Each Native test starts one Playwright process and one control client.
+let channel : Ref[@pw.APIRequestContext?] = Ref(None)
+
+///|
+async fn control(body : String) -> String {
+  guard channel.val is Some(client) else { fail("missing native lab") }
+  @runner.request(client, "routing", data=body)
 }
 
 ///|
-async fn fixture(name : String) -> @js.Any {
-  wait(
-    @global.dynamic_import(
-      @env.get_env_var("OPENLEPUS_ROOT").unwrap() +
-      "/tests/e2e/" +
-      name +
-      ".mjs",
-    ),
+async fn send(role : String, command : String) -> Unit {
+  ignore(control(role + "\nsend\n" + command))
+}
+
+///|
+async fn read(
+  role : String,
+  text : String,
+  timeout~ : Int32 = 50000,
+  live~ : Bool = false,
+) -> String {
+  control(
+    role +
+    (if live { "\nlive\n" } else { "\nexpect\n" }) +
+    text +
+    "\n" +
+    timeout.to_string(),
   )
 }
 
 ///|
-async fn run(scenario : String, dir : String, context : @js.Any) -> Unit {
-  match scenario {
-    "wan" => ignore(wait(fixture("uplink")._call("wanLease", [context])))
-    "interrupted" =>
-      ignore(wait(fixture("controller")._call("interruptedTrials", [context])))
-    "services" =>
-      ignore(wait(fixture("controller")._call("serviceReadiness", [context])))
-    "absent" | "unknown" => inventory(context, dir, scenario == "absent")
-    "read-only" | "offline" => wired(context, dir, scenario == "read-only")
-    "storage" | "isolated" => connected(context, dir, scenario == "storage")
-    _ => fail("Unknown routing scenario " + scenario + " in " + dir)
-  }
+async fn expect(role : String, text : String, timeout~ : Int32 = 50000) -> Unit {
+  ignore(read(role, text, timeout~))
 }
 
 ///|
+async fn live(text : String) -> Unit {
+  ignore(read("client", text, live=true, timeout=30000))
+}
+
+///|
+let translated = "^probe source=192.0.2.2$"
+
+///|
 async fn main {
-  guard @env.args() is [.., scenario, dir, timeout] else {
+  guard @env.args() is [.., scenario, port, timeout] else {
     fail("Use moon test routing")
   }
-  let hooks : Array[@js.Any] = []
-  let abort = @js.new(@js.global_this()["AbortController"], [])
-  let context = @js.from_entries([
-    ("after", @js.from_fn1(fn(callback : @js.Any) { hooks.push(callback) })),
-    ("signal", abort["signal"]),
-    (
-      "diagnostic",
-      @js.from_fn1(fn(value : @js.Any) { println(value.to_string()) }),
-    ),
-  ])
-  let mut failure : Error? = None
+  let client = @pw.driver().request().new_context(timeout=250000)
+  channel.val = Some(client)
+  defer @async.protect_from_cancel(() => client.dispose())
+  let browser = @pw.driver()
+    .chromium()
+    .launch(channel="chrome", args=[
+      "--ignore-certificate-errors-spki-list=" +
+      @env.get_env_var("OPENLEPUS_PIN").unwrap(),
+    ])
+  defer @async.protect_from_cancel(() => browser.close())
+  let lab : Lab = { browser, origin: "https://127.0.0.1:" + port, readers: [], }
   @async.with_timeout(@string.parse_int(timeout), () => {
-    run(scenario, dir, context)
-  }) catch {
-    err => {
-      failure = Some(err)
-      ignore(abort._call("abort", []))
+    match scenario {
+      "interrupted" => interrupted(lab)
+      "services" => services(lab)
+      "wan" => wan(lab)
+      "absent" | "unknown" => inventory(lab, scenario == "absent")
+      "read-only" | "offline" => wired(lab, scenario == "read-only")
+      "storage" | "isolated" => connected(lab, scenario == "storage")
+      _ => fail("unknown scenario " + scenario)
     }
-  }
-  for callback in hooks.rev() {
-    try {
-      let result = @js.try_sync(() => callback._invoke([]))
-      if !@js.is_undefined(result) &&
-        !@js.is_null(result) &&
-        !@js.is_undefined(result["then"]) {
-        ignore(wait(result))
-      }
-    } catch {
-      err => if failure is None { failure = Some(err) }
+    for (_, reader) in lab.readers {
+      assert_false(reader.private_field)
     }
-  }
-  if failure is Some(err) {
-    raise err
-  }
+  })
 }
