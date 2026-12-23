@@ -145,6 +145,7 @@ async test "LAN leases survive WAN loss, NAT reconnection and confirmed pool cha
           ignore(l.request(10, "Desk", 3, Some(ip), unicast=true))
           l.lookup(10, ip, "desk", Some(ip))
           online(b, l, ip, "reconnected")
+          l.quiet()
         },
         upstream=true,
         spare=true,
@@ -155,6 +156,7 @@ async test "LAN leases survive WAN loss, NAT reconnection and confirmed pool cha
         l.resolve(10, ip)
         l.lookup(10, ip, "desk", Some(ip))
         ignore(l.request(10, "", 3, Some(ip)))
+        l.quiet()
       })
       for which in ["trial", "saved"] {
         boot(

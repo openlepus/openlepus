@@ -24,8 +24,10 @@ async fn Board::shell(
   self.send("echo BEGIN; " + cmd + "; echo; echo DONE")
   ignore(self.expect(["\nBEGIN\r\n"], timeout~))
   let text = self.expect(["\nDONE\r\n"], timeout~).replace_all(old="\r", new="")
-  for marker in expected {
-    guard text.contains(marker) else { fail("missing shell result " + marker) }
+  for i, marker in expected {
+    guard text.contains(marker) else {
+      fail(self.log.report("missing shell result " + i.to_string(), []))
+    }
   }
   text
 }
@@ -82,14 +84,16 @@ async fn Board::services(self : Board) -> Map[String, String] {
     )
   }
   let mut total = 0L
+  let mut kernel = 0L
   for l in native.split("\n") {
     match fields(l) {
       ["Memory", "total:", n, "bytes"] => total = @string.parse_int64(n)
-      ["MemTotal:", n, "kB"] => assert_eq(total, @string.parse_int64(n) * 1024L)
+      ["MemTotal:", n, "kB"] => kernel = @string.parse_int64(n) * 1024L
       _ => ()
     }
   }
   assert_true(total > 0L)
+  assert_eq(total, kernel)
   roles
 }
 

@@ -339,3 +339,20 @@ async fn Link::lookup(
     }
   })
 }
+
+///|
+/// Check for late or duplicate service replies before closing the stream.
+async fn Link::quiet(self : Link) -> Unit {
+  let reply = @async.with_timeout_opt(600, () => {
+    for ;; {
+      let f = packet(self.socket)
+      if f.length() >= 42 &&
+        @lab.u16(f, 12) == 0x800 &&
+        f[23] == 17 &&
+        @lab.u16(f, 34) is (53 | 67) {
+        break true
+      }
+    }
+  })
+  guard reply is None else { fail("unexpected LAN service reply") }
+}

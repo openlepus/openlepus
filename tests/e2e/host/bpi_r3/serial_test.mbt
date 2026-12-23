@@ -167,12 +167,13 @@ fn Capture::report(
   markers : Array[String],
 ) -> String {
   let text = if err { self.emulator } else { self.uart }
+  let source = if err { "stderr" } else { "uart" }
   let seen = markers.filter(s => text.contains(s)).join(",")
   let missing = markers.filter(s => !text.contains(s)).join(",")
   let elapsed = @async.now() - self.started
   "BPI-R3 " +
   stage +
-  " after \{elapsed} ms: seen=\{seen} missing=\{missing} uart=\{self.received} stderr=\{self.diagnostics} dropped=\{self.dropped} closed=\{self.closed}/2"
+  " after \{elapsed} ms: source=\{source} seen=\{seen} missing=\{missing} uart=\{self.received} stderr=\{self.diagnostics} dropped=\{self.dropped} boots=\{self.boots} resets=\{self.resets} closed=\{self.closed}/2"
 }
 
 ///|
@@ -186,15 +187,25 @@ struct Board {
 }
 
 ///|
-fn Board::healthy(self : Board) -> Unit raise {
+fn Board::healthy(
+  self : Board,
+  markers~ : Array[String] = [],
+  err~ : Bool = false,
+) -> Unit raise {
   if self.log.failure is Some(reason) {
-    fail(self.log.report(reason, []))
+    fail(self.log.report(reason, markers, err~))
   }
   if self.machine.child.try_wait() is Some(code) {
-    fail(self.log.report("guest exited with status " + code.to_string(), []))
+    fail(
+      self.log.report(
+        "guest exited with status " + code.to_string(),
+        markers,
+        err~,
+      ),
+    )
   }
   if self.log.closed == 2 {
-    fail(self.log.report("guest exited", []))
+    fail(self.log.report("guest exited", markers, err~))
   }
 }
 
@@ -208,7 +219,7 @@ async fn Board::expect(
   let c = self.log
   guard @async.with_timeout_opt(timeout, () => {
       for ;; {
-        self.healthy()
+        self.healthy(markers~, err~)
         let text = if err { c.emulator } else { c.uart }
         let mut end = 0
         for marker in markers {
