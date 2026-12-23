@@ -121,7 +121,7 @@ scripts select profiles and order the builds. The existing
 
 [Routing](../tests/e2e/host/routing/) and [BPI-R3](../tests/e2e/host/bpi_r3/) share the [network test library](../tests/e2e/host/network/). Its packet tests use only loopback. The [service checks](../tests/e2e/host/services/) read the selected `OPENLEPUS_BUILD_DIR` or the default `_build` directory. Run the entry checks after building the four LLVM provider binaries. The model checks need both package graphs from `moon check --target llvm,wasm-gc` in the same build directory.
 
-Run the [LAN tests](../tests/e2e/host/lan/) with `OPENLEPUS_SERVICES=native moon -C tests/e2e/host test lan` after building the DHCP client fixture, wired and admin routers, service overlays and lab client. Browser cases also need the Playwright setup. To run the packet and disk cases on a PATH without Node.js, use the following selection.
+Run the [LAN tests](../tests/e2e/host/lan/) with `OPENLEPUS_SERVICES=native moon -C tests/e2e/host test lan` after building the DHCP client fixture, wired and admin routers, service overlays and lab client. The loopback DNS tests use the LLVM build of `apps/network/dnsfixture` or the executable selected by `OPENLEPUS_DNS_FIXTURE`. Use a virt kernel with `CONFIG_BRIDGE=y` for the shared LAN case. Browser cases also need the Playwright setup. To run the packet and disk cases on a PATH without Node.js, use the following selection.
 
 ```sh
 OPENLEPUS_SERVICES=native moon -C tests/e2e/host test \
@@ -565,7 +565,7 @@ done
 
 The [WAN scenario](../tests/e2e/uplink.mjs) exchanges leases with an independent upstream, checks renewal, expiry, NAK and recovery, and confirms the controller starts no BusyBox WAN client. On the ordinary lab layout, QMP also disconnects and reconnects the virtual WAN NIC: the guest reports carrier independently. Check that the leased address, default route and DNS disappear while LAN Web remains available. Verify reacquisition and peer forwarding before measuring renewal on the new lease. This is virtual-link evidence; physical cable and board behavior need separate qualification.
 
-The [scope tests](../tests/e2e/lan-scope.test.mjs) attach an ARM64 client and a `mac80211_hwsim` station to a shared bridge, then repeat with a separate radio subnet. The bridge exists only in the verification guest. Check the pool and DNS policy, move a DHCP identity across links, change the identifier, exhaust the six-address LAN and restart the access point. The separate radio has its own DHCP process. The wired dashboard stays reachable in both cases. These tests cover simulated Wi-Fi. The independent [Web Rescue link](#service-targets) uses its own pool.
+The [scope tests](../tests/e2e/host/lan/lan_scope_test.mbt) attach an ARM64 client and a `mac80211_hwsim` station to a shared bridge, then repeat with a separate radio subnet. The bridge exists only in the verification guest. Check the pool and DNS policy, move a DHCP identity across links, change the identifier, exhaust the six-address LAN and restart the access point. The separate radio has its own DHCP process. The wired dashboard stays reachable in both cases. These tests cover simulated Wi-Fi. The independent [Web Rescue link](#service-targets) uses its own pool.
 
 ```sh
 OPENLEPUS_SERVICES=native OPENLEPUS_TEST_MODE=quick moon run tools/e2e.mbtx -- lan-scope

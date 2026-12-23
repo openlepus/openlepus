@@ -181,6 +181,7 @@ async fn Lab::second(self : Lab, _page : @pw.Page) -> @pw.Page {
 async fn Lab::admin(
   self : Lab,
   radio~ : Bool = false,
+  shared~ : Bool = false,
   english~ : Bool = false,
   check~ : Bool = true,
   activity? : Activity,
@@ -189,7 +190,10 @@ async fn Lab::admin(
   let feed = self.readers.last().unwrap().1.next()
   let names = ["Forwarding", "LanDhcpDns", "ManagementProxy"]
   if radio {
-    names.append(["AccessPoint", "WirelessDhcpDns"])
+    names.push("AccessPoint")
+    if !shared {
+      names.push("WirelessDhcpDns")
+    }
   }
   ignore(
     observe(feed, 15000, frame => {

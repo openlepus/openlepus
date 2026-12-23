@@ -1,4 +1,6 @@
 import {
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/encoding/hex",
   "moonbitlang/core/hash/crc32",
   "moonbitlang/core/buffer",
   "moonbitlang/core/async/aqueue",

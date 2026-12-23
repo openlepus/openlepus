@@ -203,13 +203,7 @@ async test "full 4096-slot archive allows DNS during recovery and a durable rene
 ///|
 async test "returning client on a cold boot with the original state disk" {
   isolated(timeout=120000, (group, dir) => {
-    @fs.mkdir(dir + "/seed")
-    @fs.write_text(
-      dir + "/seed/settings",
-      (
-        #|{"wan_mode":"Static","wan":"192.0.2.2","wan_prefix":24,"gateway":"192.0.2.1","resolver":"192.0.2.1","lan":"10.42.0.1","lan_prefix":24,"first":"10.42.0.100","last":"10.42.0.103","allow_http":true}
-      ),
-    )
+    four_slots(dir)
     let mut leases = None
     wired_router(group, dir, first=true, small=true, link => {
       let owner = link.bind(1, "")

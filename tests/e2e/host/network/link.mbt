@@ -151,93 +151,43 @@ pub async fn Link::request(
   original? : (Int32, Int64),
   silent~ : Bool = false,
   omit_id~ : Bool = false,
+  identifier? : Bytes,
 ) -> Bytes {
   let mac = client(n)
-  let id = @lab.join_bytes([
-    if !l.ethernet_id && n is (10 | 1) {
-      @lab.join_bytes([
-        b"\xff\x00\x00\x00",
-        Bytes::from_array([n.to_byte()]),
-        b"\x00\x03\x00\x01",
-      ])
-    } else {
-      b"\x01"
-    },
-    mac,
-  ])
-  if !(kind == 3 && selected) {
-    l.seq += 1
+  let id = if omit_id {
+    b""
+  } else {
+    identifier.unwrap_or(
+      if !l.ethernet_id && n is (10 | 1) {
+        duid(n)
+      } else {
+        @lab.join_bytes([b"\x01", mac])
+      },
+    )
   }
-  let xid = @lab.join_bytes([b"OL", @lab.word(l.seq)])
-  let ip = if unicast { addr.unwrap() } else { Bytes::make(4, 0) }
-  let msg = @lab.join_bytes([
-    b"\x01\x01\x06\x00",
-    xid,
-    if unicast {
-      Bytes::make(4, 0)
-    } else {
-      b"\x00\x00\x80\x00"
-    },
-    ip,
-    Bytes::make(12, 0),
-    mac,
-    Bytes::make(202, 0),
-    b"\x63\x82\x53\x63\x35\x01",
-    Bytes::from_array([kind.to_byte()]),
-    if omit_id {
-      b""
-    } else {
-      @lab.join_bytes([Bytes::from_array([61, id.length().to_byte()]), id])
-    },
-    if name == "" {
-      b""
-    } else {
-      @lab.join_bytes([
-        Bytes::from_array([12, name.length().to_byte()]),
-        @utf8.encode(name),
-      ])
-    },
-    if selected {
-      @lab.join_bytes([b"\x36\x04", router_ip])
-    } else {
-      b""
-    },
-    if addr is Some(a) && !unicast {
-      @lab.join_bytes([b"\x32\x04", a])
-    } else {
-      b""
-    },
-    if kind is (4 | 7) {
-      b""
-    } else {
-      b"\x37\x06\x01\x03\x06\x3a\x3b\x3d"
-    },
-    if seconds is Some(sec) {
-      @lab.join_bytes([b"\x33\x04\x00\x00", @lab.word(sec)])
-    } else {
-      b""
-    },
-    b"\xff",
-  ])
-  let dest = if unicast { router_ip } else { b"\xff\xff\xff\xff" }
-  let start = if original is Some((_, time)) { time } else { @async.now() }
-  udp(
-    l.socket,
-    mac,
-    if unicast {
-      l.gateway
-    } else {
-      all
-    },
-    ip,
-    dest,
-    68,
-    67,
-    @lab.join_bytes([
-      msg,
-      Bytes::make(if msg.length() < 300 { 300 - msg.length() } else { 0 }, 0),
-    ]),
+  let xid = if selected && kind == 3 {
+    Some(@lab.join_bytes([b"OL", @lab.word(l.seq)]))
+  } else {
+    None
+  }
+  let server = if selected { Some(router_ip) } else { None }
+  let ci = if unicast { addr } else { None }
+  let wanted = if unicast { None } else { addr }
+  let req = l.send_dhcp(
+    n,
+    kind,
+    name~,
+    id~,
+    xid?,
+    server?,
+    ci?,
+    wanted?,
+    unicast~,
+    seconds?,
   )
+  let ip = ci.unwrap_or(Bytes::make(4, 0))
+  let dest = b"\xff\xff\xff\xff"
+  let start = if original is Some((_, time)) { time } else { req.sent }
   if silent {
     l.quiet()
     return ip
@@ -246,6 +196,39 @@ pub async fn Link::request(
     return ip
   }
   let r = l.receive(n, if unicast { ip } else { dest }, 67)
+  l.verify_dhcp(
+    r,
+    mac,
+    req.xid,
+    kind,
+    addr,
+    id,
+    omit_id,
+    unicast,
+    nak,
+    original,
+    seconds,
+    start,
+  )
+}
+
+///|
+fn Link::verify_dhcp(
+  l : Link,
+  r : Bytes,
+  mac : Bytes,
+  xid : Bytes,
+  kind : Int32,
+  addr : Bytes?,
+  id : Bytes,
+  omit_id : Bool,
+  unicast : Bool,
+  nak : Bool,
+  original : (Int32, Int64)?,
+  seconds : Int32?,
+  start : Int64,
+  router~ : Bool = true,
+) -> Bytes raise {
   assert_true(
     r.length() >= 240 &&
     r[:3] == b"\x02\x01\x06"[:] &&
@@ -276,6 +259,10 @@ pub async fn Link::request(
     }
   }
   for key in [54, 3, 6] {
+    if key == 3 && !router {
+      assert_false(opts.contains(3))
+      continue
+    }
     assert_eq(opts[key], router_ip)
   }
   assert_eq(opts[1], b"\xff\xff\xff\x00")
@@ -322,10 +309,22 @@ pub async fn Link::bind(
   name : String,
   requested? : Bytes,
   omit_id~ : Bool = false,
+  identifier? : Bytes,
   seconds? : Int32,
 ) -> Bytes {
-  let ip = l.request(n, name, 1, requested, seconds?, omit_id~)
-  ignore(l.request(n, name, 3, Some(ip), selected=true, seconds?, omit_id~))
+  let ip = l.request(n, name, 1, requested, seconds?, omit_id~, identifier?)
+  ignore(
+    l.request(
+      n,
+      name,
+      3,
+      Some(ip),
+      selected=true,
+      seconds?,
+      omit_id~,
+      identifier?,
+    ),
+  )
   l.resolve(n, ip)
   ip
 }

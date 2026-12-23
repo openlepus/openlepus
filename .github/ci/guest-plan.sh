@@ -45,7 +45,7 @@ elif [[ "$GITHUB_EVENT_NAME" == pull_request || "$GITHUB_EVENT_NAME" == merge_gr
         storage=true ;;
       apps/network/dhcpclient_fixture/*|tests/e2e/host/lan/dhcpclient_test.mbt)
         selected+=(network) ;;
-      apps/network/dnsfixture/*|tests/e2e/dns-forwarder.test.mjs|tests/e2e/dhcp-upstream.mjs) ;;
+      apps/network/dnsfixture/*|tests/e2e/host/lan/dns_forwarder_test.mbt|tests/e2e/dhcp-upstream.mjs) ;;
       apps/network/*/*)
         board=true
         selected+=(services) ;;

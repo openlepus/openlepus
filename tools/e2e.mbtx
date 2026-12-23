@@ -101,7 +101,10 @@ fn plan(
       | "lease-events"
       | "reservation-lease"
       | "lease-recovery"
-      | "activity" => Some("lan")
+      | "activity"
+      | "lan-scope"
+      | "dhcp"
+      | "dns-forwarder" => Some("lan")
       "production-entry"
       | "maintenance-entry"
       | "model-imports"
@@ -647,7 +650,7 @@ test "LAN, service, entry and system checks use native moon test" {
       "production-entry", "maintenance-entry", "service-probe", "service-restart",
       "model-imports", "netlink-mutation", "entry", "dhcpclient", "dns-transport",
       "dhcp-delivery", "lan-reboot", "dns-leases", "lease-events", "reservation-lease",
-      "lease-recovery", "activity",
+      "lease-recovery", "activity", "lan-scope", "dhcp", "dns-forwarder",
     ] {
     let plan = select(suite, ["--filter", "*"])
     assert_true(plan.argv.is_empty())
@@ -676,7 +679,10 @@ test "LAN, service, entry and system checks use native moon test" {
             | "lease-events"
             | "reservation-lease"
             | "lease-recovery"
-            | "activity") {
+            | "activity"
+            | "lan-scope"
+            | "dhcp"
+            | "dns-forwarder") {
             "lan/"
           } else {
             "services/"

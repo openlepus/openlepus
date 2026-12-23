@@ -15,6 +15,7 @@ async fn router_args(
   dir : String,
   extra : String,
   reuse~ : Bool = false,
+  seeded~ : Bool = false,
 ) -> Array[String] {
   let cpus = @env.get_env_var("OPENLEPUS_ROUTER_CPUS").unwrap_or("1")
   guard cpus is ("1" | "2" | "3" | "4") else {
@@ -35,7 +36,7 @@ async fn router_args(
     (if quick { " OPENLEPUS_TRIAL=quick" } else { "" }),
   )
   args.append(["-smp", cpus])
-  @lab.state_disk(args, dir, reuse~)
+  @lab.state_disk(args, dir, reuse~, seeded~)
   args
 }
 
@@ -49,6 +50,9 @@ async fn wired_session(
   check_lease~ : Bool = false,
   radio~ : Bool = false,
   upstream~ : Bool = true,
+  seeded~ : Bool = false,
+  bridge~ : Bool = false,
+  on_line~ : (String) -> Unit = _ => (),
   browser_timeout~ : Int32 = 170000,
   run : async (@lab.Console, @network.Link, String) -> String,
 ) -> Unit {
@@ -56,11 +60,14 @@ async fn wired_session(
   let switch_port = @lab.free_port()
   let args = router_args(
     dir,
-    if radio {
+    if bridge {
+      "OPENLEPUS_LAN_BRIDGE=1"
+    } else if radio {
       ""
     } else {
       "mac80211_hwsim.radios=0"
     },
+    seeded~,
   )
   @lab.link(
     args,
@@ -74,7 +81,7 @@ async fn wired_session(
     "02:01",
     "server=on,addr.type=inet,addr.host=127.0.0.1,addr.port=" + switch_port,
   )
-  let router = @lab.console(group, args)
+  let router = @lab.console(group, args, on_line~)
   defer @async.protect_from_cancel(() => router.machine.stop())
   ignore(router.until("^init: ready pid=1$"))
   ignore(router.until("^routing ready wan=eth1 lan=eth0$"))
@@ -168,5 +175,16 @@ async fn wired_session(
         },
       )
     },
+  )
+}
+
+///|
+async fn four_slots(dir : String) -> Unit {
+  @fs.mkdir(dir + "/seed")
+  @fs.write_text(
+    dir + "/seed/settings",
+    (
+      #|{"wan_mode":"Static","wan":"192.0.2.2","wan_prefix":24,"gateway":"192.0.2.1","resolver":"192.0.2.1","lan":"10.42.0.1","lan_prefix":24,"first":"10.42.0.100","last":"10.42.0.103","allow_http":true}
+    ),
   )
 }
