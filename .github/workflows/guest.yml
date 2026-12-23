@@ -318,22 +318,16 @@ jobs:
           export OPENLEPUS_BPI_R3_TARGET=rescue
           moon run tools/e2e.mbtx -- bpi-r3
           moon run tools/e2e.mbtx -- bpi-r3-rescue
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Cache the pinned Compact SD release
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          repository: openlepus/openlepus-firmware
-          ref: f1c39444f6e0e026765fed5db2fd65436752f282
-          path: .local/firmware
-          persist-credentials: false
+          key: bpi-r3-compact-v1-${{ hashFiles('platform/boards/bpi-r3/compact-release.sha256') }}
+          path: ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/firmware/compact-*.tar.gz
       - name: Verify Compact SD firmware, FIT and fresh state on both images
         run: |
-          bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends \
-            bison flex bc libarchive-tools libssl-dev libgnutls28-dev pkg-config zstd
-          make -C .local/firmware -j"$(nproc)" compact
-          make -C .local/firmware verify-compact
-          stages=.local/firmware/build/compact
-          export PATH="$PWD/$stages:$PATH"
-          moon run tools/image.mbtx -- bpi-r3 --tf-local --rescue --compact "$stages"
-          moon run tools/image.mbtx -- bpi-r3 --tf-local --native-shell --compact "$stages"
+          bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends libarchive-tools u-boot-tools
+          moon run tools/image.mbtx -- bpi-r3 --tf-local --rescue --compact
+          moon run tools/image.mbtx -- bpi-r3 --tf-local --native-shell --compact
           node --test tests/e2e/bpi-r3-compact.mjs
       - name: Exercise same-card BPI-R3 standalone U-Boot Rescue fallback
         run: |

@@ -151,22 +151,26 @@ Physical UEFI support is outside this profile.
 ### Compact SD
 
 Use the same local-address kernel and userspace prerequisites above.
-Build the [pinned firmware](https://github.com/openlepus/openlepus-firmware/tree/f1c39444f6e0e026765fed5db2fd65436752f282)
-with `make compact` and `make verify-compact` in that checkout. Install
-`bsdtar` (Ubuntu package `libarchive-tools`). From the OpenLepus root,
-point `stages` at the trusted build containing the host `mkimage` tool.
-The image builder independently checks both [stage digests](../platform/boards/bpi-r3/compact.sha256).
+Install `bsdtar` and `mkimage` (Ubuntu packages `libarchive-tools` and
+`u-boot-tools`). The builder downloads the [pinned SD archive](../platform/boards/bpi-r3/compact-release.sha256)
+from the [firmware prerelease](https://github.com/openlepus/openlepus-firmware/releases/tag/firmware-v0.0.1-rc.1)
+on first use. It checks the archive digest even on cache hits, extracts
+only the two boot stages and checks both [component digests](../platform/boards/bpi-r3/compact.sha256).
+A mismatch stops the build.
 
 ```sh
-stages=../openlepus-firmware/build/compact
-export PATH="$PWD/$stages:$PATH"
 moon run tools/image.mbtx -- device --tf-local
 moon run tools/firmware.mbtx -- rescue --efi-only
-moon run tools/image.mbtx -- bpi-r3 --tf-local --rescue --compact "$stages"
+moon run tools/image.mbtx -- bpi-r3 --tf-local --rescue --compact
 moon run tools/image.mbtx -- device --tf-local --native-shell
-moon run tools/image.mbtx -- bpi-r3 --tf-local --native-shell --compact "$stages"
+moon run tools/image.mbtx -- bpi-r3 --tf-local --native-shell --compact
 node --test tests/e2e/bpi-r3-compact.mjs
 ```
+
+For a [source rebuild](https://github.com/openlepus/openlepus-firmware/tree/364e78e56e21529f0419f1cc9dee845656a9cc9f),
+run `make compact` and `make verify-compact` there, then pass its
+`build/compact` directory after `--compact` in each board command. This
+bypasses the download and retains the same component checks.
 
 Under the build directory, `bpi-r3/compact-rescue-disk/sd.img` has a
 separate read-only EFI Rescue and no maintenance shell.
