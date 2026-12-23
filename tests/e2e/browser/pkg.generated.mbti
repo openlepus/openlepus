@@ -1,0 +1,29 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/browser"
+
+import {
+  "openlepus/playwright",
+}
+
+// Values
+pub fn browser_test(String, timeout? : Int32, async (Case, @playwright.Browser) -> Unit) -> Unit
+
+pub fn build_path(String) -> String
+
+// Errors
+
+// Types and methods
+type Case
+pub fn Case::start_fixture(Self, String, Array[String]) -> Fixture
+
+type Fixture
+pub async fn Fixture::act(Self, String) -> Unit
+pub async fn Fixture::ask(Self, String) -> String
+pub async fn Fixture::close(Self) -> Unit nocancel
+pub async fn Fixture::count(Self, String) -> Int32
+pub fn Fixture::diagnostic(Self, String) -> Unit
+pub async fn Fixture::line(Self) -> String
+
+// Type aliases
+
+// Traits

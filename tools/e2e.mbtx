@@ -68,16 +68,68 @@ fn cases(suite : String) -> (String, Array[String], Array[String]) raise {
 }
 
 ///|
-fn arguments(
-  suite : String,
+/// Each migrated suite is a JS executable package under tests/e2e/browser.
+/// List the native fixture modules it needs. Other suites keep their Node files.
+let browser_suites : Map[String, Array[String]] = {
+  "rescue-subscription": ["rescue-fixture"],
+}
+
+///|
+struct Plan {
+  builds : Array[Array[String]]
+  argv : Array[String]
+}
+
+///|
+fn plan(
+  selection : (String, Array[String], Array[String]),
   options : ArrayView[String],
-) -> Array[String] raise {
-  let (dir, files, flags) = cases(suite)
-  let args = ["--test", ..flags, ..options]
+) -> Plan {
+  let (dir, files, flags) = selection
+  let argv = ["--test", ..flags, ..options]
+  let builds = []
+  let fixtures = Set([])
   for file in files {
-    args.push("tests/\{dir}/\{file}.test.mjs")
+    if dir == "e2e" && browser_suites.get(file) is Some(modules) {
+      for fixture in modules {
+        if fixtures.insert_and_check(fixture) {
+          builds.push(["-C", "tests/e2e/\{fixture}", "build", "--deny-warn"])
+        }
+      }
+      builds.push(["-C", "tests/e2e/browser", "build", file, "--deny-warn"])
+      argv.push("tests/e2e/browser/_build/js/debug/build/\{file}/\{file}.js")
+    } else {
+      argv.push("tests/\{dir}/\{file}.test.mjs")
+    }
   }
-  args
+  { builds, argv, }
+}
+
+///|
+test "a migrated suite builds the fixture and JS package and preserves filters" {
+  let flags = ["--test-name-pattern=snapshot zh-CN"]
+  let { builds, argv, } = plan(cases("rescue-subscription"), flags[:])
+  assert_eq(builds, [
+    ["-C", "tests/e2e/rescue-fixture", "build", "--deny-warn"],
+    ["-C", "tests/e2e/browser", "build", "rescue-subscription", "--deny-warn"],
+  ])
+  assert_eq(argv, [
+    "--test", "--test-name-pattern=snapshot zh-CN", "tests/e2e/browser/_build/js/debug/build/rescue-subscription/rescue-subscription.js",
+  ])
+}
+
+///|
+test "mixed groups preserve file order and leave unmigrated suites alone" {
+  let { builds, argv, } = plan(
+    ("e2e", ["dashboard", "rescue-subscription", "interface"], []),
+    [],
+  )
+  assert_eq(builds.length(), 2)
+  assert_eq(argv, [
+    "--test", "tests/e2e/dashboard.test.mjs", "tests/e2e/browser/_build/js/debug/build/rescue-subscription/rescue-subscription.js",
+    "tests/e2e/interface.test.mjs",
+  ])
+  assert_true(plan(cases("browser"), []).builds.is_empty())
 }
 
 ///|
@@ -96,11 +148,15 @@ async fn main {
     args => (None, args)
   }
   guard args is [suite, .. options] else { fail(usage) }
-  let argv = arguments(suite, options)
+  let { builds, argv, } = plan(cases(suite), options)
   if preview {
     return println(Json::array(argv.map(s => Json::string(s))).stringify())
   }
   let plan = @sh.task(suite, () => {
+    for build in builds {
+      @process.Cmd("moon", build, accepted_exit_code=c => c == 0).run()
+      |> ignore
+    }
     @process.Cmd("node", argv, accepted_exit_code=c => c == 0).run() |> ignore
   })
   async fn execute() -> Unit {
