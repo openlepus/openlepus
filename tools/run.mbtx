@@ -437,7 +437,7 @@ fn system_tests(dir : String, quick : Bool, compare : Bool) -> Plan raise {
   let manifest = dir + "/inputs"
   let record = task("Record guest inputs", () => {
     guard @fs.can_execute(pinned_qemu) else {
-      fail("Install the pinned emulator with moon run tools/build.mbtx -- qemu")
+      fail("Select an emulator with moon run tools/build.mbtx -- qemu")
     }
     if compare && @sh.capture(baseline) == @sh.capture(pinned) {
       fail("Select a different baseline qemu-system-aarch64 on PATH")

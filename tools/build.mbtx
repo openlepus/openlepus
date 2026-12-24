@@ -859,7 +859,7 @@ let usage : String =
   #|Usage: moon run tools/build.mbtx -- [--preview|--mermaid|--dot] [--jobs N] COMMAND
   #|  root                          Print the absolute build directory
   #|  fetch PATH SHA256 URL ...     Verify and cache downloads
-  #|  qemu                          Install the pinned emulator
+  #|  qemu                          Select the host or explicit candidate emulator
   #|  qemu bpi-r3                   Install the pinned BPI-R3 emulator release
   #|  kernel                         Build the ARM64 virt Image
   #|  kernel bpi-r3                 Build the BPI-R3 Image and SD device tree
