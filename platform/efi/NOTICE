@@ -11,7 +11,7 @@ including the notices for permissively licensed adaptations in Core.
 Only runtime.c and the required Core packages enter the EFI application;
 the hosted runtime, libmoonbitrun and host system libraries are not linked.
 
-GNU EFI 3.0.18 headers
+GNU EFI headers
 See GNU-EFI.copyright for the upstream copyrights and license texts.
 The AArch64 binding's permissive Linaro license alternative is selected;
 its alternative GPL license is not selected. The other included headers
