@@ -37,6 +37,9 @@ fn main {
             let response = result.wait()
             if response["url"].to_string().has_suffix("/wireless/confirm") {
               window["fetch"] = fetch
+              let copy = response._call("clone", [])
+              let body : @js.Promise[String] = copy._call("text", []).cast()
+              window["ackBody"] = @js.any(body.wait())
               let stream = response["body"]
               let get_reader = stream["getReader"]._call("bind", [stream])
               stream["getReader"] = @js.from_fn0(() => {
