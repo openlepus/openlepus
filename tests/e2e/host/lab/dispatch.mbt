@@ -6,10 +6,16 @@ pub async fn Console::dispatch(
 ) -> String {
   match (op, rest) {
     ("lease", []) => vm.lease()
-    ("renew", [dns]) => {
+    ("renew", [dns, .. limit]) if limit.length() <= 1 => {
+      let last = if limit is [endpoint] {
+        @string.parse_int(endpoint)
+      } else {
+        150
+      }
+      guard last is (100..<=254) else { fail("invalid client pool endpoint") }
       vm.send("renew-lan")
       ignore(vm.until("^init: renew-lan$"))
-      let lease = vm.lease()
+      let lease = vm.lease(last~)
       if dns == "true" {
         assert_eq(vm.until("^dns tcp wired "), "dns tcp wired ready")
       }

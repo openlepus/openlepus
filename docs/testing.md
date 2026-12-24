@@ -658,6 +658,10 @@ The upstream and wired client start together when routing is ready. The first da
 
 On a normal cold boot and after a requested reboot, the dashboard must become live on the first manager start. Counting launches catches a failed manager startup even when a fast retry hides it from the browser. Deliberate service restarts and [missing-manager rollback](firmware.md#embedded-diagnostics-and-ab-trials) have separate checks.
 
+The storage-recovery scenario also checkpoints the independent wired client's lease and TLS relay before reloading the recovered dashboard. Router and wireless-station readiness do not establish that the client has finished changing its own address. A changed lease retires the old relay connections; an unchanged renewal retains them. Verify the existing pages recover, then load a new document across the settled client link.
+
+Standalone Rescue browser checks let QEMU bind an ephemeral loopback forwarding port and read its actual value through the reserved QMP connection. QEMU owns that listening socket from allocation through guest exit, preventing another connection from taking the selected port before launch.
+
 ### Guest test diagnostics
 
 Set `OPENLEPUS_TEST_LOG` in the host test runner or select **Guest test diagnostics** when starting the guest workflow manually. This controls the first wired HTTPS request, service readiness and replacement, firmware trials, fallback and Web Rescue transfer timelines.

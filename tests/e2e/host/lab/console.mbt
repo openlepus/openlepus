@@ -75,7 +75,8 @@ pub async fn Console::milestones(self : Console, names : Array[String]) -> Unit 
 }
 
 ///|
-pub async fn Console::lease(client : Console) -> String {
+pub async fn Console::lease(client : Console, last~ : Int32 = 150) -> String {
+  guard last is (100..<=254) else { fail("invalid client pool endpoint") }
   let lease = client.until("^lease=10.42.0.")
   guard lease.strip_prefix("lease=10.42.0.") is Some(rest) &&
     rest.strip_suffix(" mask=255.255.255.0 gateway=10.42.0.1 dns=10.42.0.1")
@@ -83,7 +84,7 @@ pub async fn Console::lease(client : Console) -> String {
     fail("bad lease")
   }
   let host = @string.parse_int(ip)
-  assert_true(host >= 100 && host <= 150)
+  assert_true(host >= 100 && host <= last)
   lease
 }
 

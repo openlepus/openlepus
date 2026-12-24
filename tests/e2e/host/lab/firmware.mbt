@@ -17,8 +17,16 @@ async fn MediaMonitor::read_message(self : MediaMonitor) -> Json {
 }
 
 ///|
-async fn MediaMonitor::query(self : MediaMonitor, cmd : String) -> Json {
-  let req : Json = { "execute": Json::string(cmd) }
+async fn MediaMonitor::query(
+  self : MediaMonitor,
+  cmd : String,
+  arguments? : Json,
+) -> Json {
+  let req : Json = if arguments is Some(value) {
+    { "execute": Json::string(cmd), "arguments": value }
+  } else {
+    { "execute": Json::string(cmd) }
+  }
   self.socket.write(@utf8.encode(req.stringify() + "\n"))
   for ;; {
     match self.read_message() {
@@ -27,6 +35,58 @@ async fn MediaMonitor::query(self : MediaMonitor, cmd : String) -> Json {
       msg => fail("QEMU monitor rejected \{cmd}: \{msg.stringify()}")
     }
   }
+}
+
+///|
+/// QEMU owns the ephemeral forwarding socket from allocation through exit.
+/// Never release a host reservation and hope QEMU can bind it later.
+pub async fn MediaMonitor::forwarded_port(
+  self : MediaMonitor,
+  guest : Int32,
+  backend~ : String = "lan",
+) -> String {
+  @async.with_timeout(5000, () => {
+    guard self.query("human-monitor-command", arguments={
+        "command-line": "info usernet",
+      })
+      is String(table) else {
+      fail("missing QEMU forwarding inventory")
+    }
+    forwarded_port(table, backend, guest)
+  })
+}
+
+///|
+fn forwarded_port(
+  table : String,
+  backend : String,
+  guest : Int32,
+) -> String raise {
+  let mut selected = false
+  let mut found : String? = None
+  for raw in table.split("\n") {
+    let line = raw.trim()
+    if line.has_prefix("Hub ") {
+      selected = line.has_suffix("(" + backend + "):")
+    } else if selected {
+      let fields = line
+        .to_owned()
+        .replace_all(old="\t", new=" ")
+        .split(" ")
+        .filter(s => !s.is_empty())
+        .to_array()
+      if fields is ["TCP[HOST_FORWARD]", _, "127.0.0.1", port, _, target, ..] &&
+        target == guest.to_string() {
+        let number = @string.parse_int(port)
+        guard number is (1..<=65535) && found is None else {
+          fail("invalid or ambiguous QEMU forwarded port")
+        }
+        found = Some(number.to_string())
+      }
+    }
+  }
+  guard found is Some(port) else { fail("missing loopback QEMU forward") }
+  port
 }
 
 ///|

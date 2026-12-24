@@ -74,6 +74,54 @@ async test "writable EFI Rescue rejects two distinct dedicated adapters" {
 }
 
 ///|
+async test "QEMU owns distinct ephemeral forwards while other loopback listeners stay reserved" {
+  rescue_lock.acquire()
+  defer rescue_lock.release()
+  @lab.isolated(timeout=10000, (group, _) => {
+    let occupied = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
+    defer occupied.close()
+    let monitor = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
+    defer monitor.close()
+    let vm = @lab.console(group, [
+      "-machine",
+      "virt",
+      "-cpu",
+      "cortex-a57",
+      "-accel",
+      "tcg",
+      "-m",
+      "64",
+      "-nodefaults",
+      "-display",
+      "none",
+      "-serial",
+      "stdio",
+      "-monitor",
+      "none",
+      "-S",
+      "-qmp",
+      "tcp:127.0.0.1:" + monitor.local_addr().port.to_string(),
+      "-netdev",
+      "user,id=lan,restrict=on,hostfwd=tcp:127.0.0.1:0-10.0.2.15:80,hostfwd=tcp:127.0.0.1:0-10.0.2.15:443",
+      "-device",
+      "virtio-net-device,netdev=lan",
+    ])
+    defer @async.protect_from_cancel(() => vm.machine.stop())
+    let qmp = @lab.MediaMonitor::accept(monitor)
+    defer qmp.close()
+    let http = qmp.forwarded_port(80)
+    let https = qmp.forwarded_port(443)
+    assert_false(http == https)
+    for port in [http, https] {
+      assert_false(port == occupied.local_addr().port.to_string())
+      assert_false(port == monitor.local_addr().port.to_string())
+    }
+    assert_eq(qmp.forwarded_port(80), http)
+    assert_eq(qmp.forwarded_port(443), https)
+  })
+}
+
+///|
 async fn standalone(kind : String, state : String) -> Unit {
   let dedicated = @env.get_env_var("OPENLEPUS_RESCUE_DEDICATED").unwrap_or("") ==
     "1"
@@ -83,7 +131,6 @@ async fn standalone(kind : String, state : String) -> Unit {
   rescue_lock.acquire()
   defer rescue_lock.release()
   @lab.isolated(timeout=75000, (g, dir) => {
-    let port = @lab.free_port()
     let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
     defer listener.close()
     let args = rescue_args("rescue")
@@ -91,7 +138,7 @@ async fn standalone(kind : String, state : String) -> Unit {
       "-qmp",
       "tcp:127.0.0.1:" + listener.local_addr().port.to_string(),
       "-netdev",
-      "user,id=lan,restrict=on,hostfwd=tcp:127.0.0.1:" + port + "-10.0.2.15:80",
+      "user,id=lan,restrict=on,hostfwd=tcp:127.0.0.1:0-10.0.2.15:80",
       "-device",
       "virtio-net-device,netdev=lan" +
       (if dedicated { ",mac=52:54:00:00:03:01" } else { "" }),
@@ -130,6 +177,7 @@ async fn standalone(kind : String, state : String) -> Unit {
     defer @async.protect_from_cancel(() => vm.machine.stop())
     let qmp = @lab.MediaMonitor::accept(listener)
     defer qmp.close()
+    let port = qmp.forwarded_port(80)
     ignore(vm.until("lwIP listening", timeout=30000))
     let initial = qmp.read(!kinds.is_empty(), count=kinds.length())
     assert_true(initial < 1048576L)

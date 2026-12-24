@@ -171,7 +171,7 @@ async fn wait_for_peer_change(
   let mut renew = uptime() + 1800
   for ;; {
     @async.sleep(1500)
-    let requested = uplink_fixture() && @fs.exists("/run/peer-action")
+    let requested = verification() && @fs.exists("/run/peer-action")
     if requested {
       @fs.remove("/run/peer-action")
     }
@@ -182,7 +182,7 @@ async fn wait_for_peer_change(
       }
       // Lease installation precedes the relay handoff. Let the test peer
       // distinguish a retained listener from one still being replaced.
-      if uplink_fixture() {
+      if verification() {
         println("relay retained")
       }
       renew = uptime() + 1800

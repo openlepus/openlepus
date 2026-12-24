@@ -122,6 +122,7 @@ async fn Network::start(self : Network, role : String) -> @lab.Console {
       "virtio-net-device,netdev=" + name + ",mac=52:54:00:00:" + mac,
     ])
   }
+  let debug = @env.get_env_var("OPENLEPUS_TEST_LOG") == Some("debug")
   let console = @lab.console(self.group, args, on_line=line => {
     if (
         router &&
@@ -146,7 +147,11 @@ async fn Network::start(self : Network, role : String) -> @lab.Console {
       if self.trace.length() == 64 {
         ignore(self.trace.remove(0))
       }
-      self.trace.push(role + " " + @env.now().to_string() + " " + line)
+      let event = role + " " + @env.now().to_string() + " " + line
+      self.trace.push(event)
+      if debug {
+        println("routing timeline " + event)
+      }
     }
   })
   self.guests[role] = console
