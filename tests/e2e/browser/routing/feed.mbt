@@ -9,6 +9,32 @@ struct Lab {
 struct Reader {
   mut current : Feed?
   mut private_field : Bool
+  trace : Array[String]
+}
+
+///|
+/// Keep only recent subscription metadata. Never record response bodies,
+/// request headers, query strings or the page's configuration.
+fn Reader::record(self : Reader, event : String) -> Unit {
+  if self.trace.length() == 32 {
+    ignore(self.trace.remove(0))
+  }
+  self.trace.push(event)
+}
+
+///|
+fn Reader::report(self : Reader, phase : String, history : Bool) -> Unit {
+  let current = match self.current {
+    Some(feed) =>
+      "\{feed.id} history=\{feed.history} closed=\{feed.closed} queued=\{feed.frames.length()}"
+    None => "none"
+  }
+  println(
+    "dashboard observation failed phase=\{phase} history=\{history} current=\{current}",
+  )
+  for event in self.trace {
+    println("dashboard observation \{event}")
+  }
 }
 
 ///|
@@ -110,8 +136,23 @@ async fn Lab::open(
       }),
     )
   }
-  let reader : Reader = { current: None, private_field: false, }
+  let reader : Reader = { current: None, private_field: false, trace: [], }
   self.readers.push((page, reader))
+  ignore(
+    page.on_response(response => {
+      if response.url().has_suffix("/api/v1/events") {
+        reader.record("HTTP events response " + response.status().to_string())
+      }
+    }),
+  )
+  ignore(
+    page.on_request_failed(request => {
+      if request.url().has_suffix("/api/v1/events") {
+        reader.record("HTTP events request failed")
+      }
+    }),
+  )
+  ignore(page.on_page_error(_ => reader.record("page JavaScript error")))
   ignore(
     page.expose_function(
       "dashboardObservation",
@@ -119,6 +160,7 @@ async fn Lab::open(
         let id = @js.any(args[0]).to_string()
         let payload = @js.any(args[1])
         if @js.is_null(payload) {
+          reader.record("stream opened " + id)
           if reader.current is Some(old) {
             old.closed = true
           }
@@ -132,6 +174,7 @@ async fn Lab::open(
           let text = payload.to_string()
           if text == "" {
             feed.closed = true
+            reader.record("stream closed " + id)
           } else {
             if text.contains("\"password\"") {
               reader.private_field = true
@@ -140,6 +183,11 @@ async fn Lab::open(
               ignore(feed.frames.remove(0))
             }
             let frame = @js.json_parse(text)
+            match frame["type"].to_string() {
+              "snapshot" => reader.record("snapshot " + id)
+              "unavailable" => reader.record("unavailable " + id)
+              _ => ()
+            }
             if activity is Some(trace) {
               trace.record(frame, text) catch {
                 err => trace.error = Some(err)
@@ -277,8 +325,15 @@ async fn Reader::navigate(
   fresh : async () -> Unit,
 ) -> Subscription {
   let mut committed = false
+  let mut phase = "reload"
+  self.record("reload requested")
+  errdefer self.report(phase, history)
   let dispose = listen(main => {
     if main {
+      self.record(
+        "main frame navigated, previous stream " +
+        self.current.map(feed => feed.id).unwrap_or("none"),
+      )
       self.current = None
       committed = true
     }
@@ -286,8 +341,11 @@ async fn Reader::navigate(
   defer dispose()
   reload()
   guard committed else { fail("main document did not navigate") }
+  phase = "wait for stream"
   let feed = self.next(history~)
+  phase = "wait for snapshot from " + feed.id
   let snapshot = observe(feed, 30000, f => f["type"].to_string() == "snapshot")
+  phase = "wait for fresh dashboard"
   fresh()
   { feed, data: snapshot["data"], }
 }
