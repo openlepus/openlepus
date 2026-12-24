@@ -141,7 +141,7 @@ async fn Board::dashboard(self : Board, action : String) -> Unit {
   }
   let pending : Ref[Upload?] = Ref(None)
   defer (if pending.val is Some(upload) { upload.close() })
-  let peer : Ref[Peer?] = Ref(None)
+  let peer : Ref[@lab.Peer?] = Ref(None)
   self.browser(action, command => {
     println("firmware step " + command)
     match command {
@@ -172,7 +172,7 @@ async fn Board::dashboard(self : Board, action : String) -> Unit {
       "pending" => ignore(router.until("^settings pending$"))
       "commit" => {
         ignore(router.until("^settings committed$"))
-        peer.val = Some(self.upstream())
+        peer.val = Some(@lab.upstream(self.group, self.wan))
       }
       "renewed" =>
         @async.with_timeout(45000, () => {

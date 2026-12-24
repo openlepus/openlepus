@@ -59,10 +59,22 @@ async fn Reader::next(self : Reader, history~ : Bool = false) -> Feed {
 }
 
 ///|
-async fn Lab::open(self : Lab, english~ : Bool = false) -> @pw.Page {
-  let page = if english {
+async fn Lab::open(
+  self : Lab,
+  english~ : Bool = false,
+  mobile~ : Bool = false,
+) -> @pw.Page {
+  let page = if english || mobile {
     self.browser.new_page(
-      locale="en-GB",
+      locale=if mobile {
+        if english {
+          "en-US"
+        } else {
+          "zh-CN"
+        }
+      } else {
+        "en-GB"
+      },
       viewport=Record(
         @pw.BrowserNewPageOptionViewportRecord::new(width=390, height=844),
       ),
@@ -138,9 +150,10 @@ async fn Lab::second(self : Lab, _page : @pw.Page) -> @pw.Page {
 async fn Lab::admin(
   self : Lab,
   radio~ : Bool = false,
+  english~ : Bool = false,
   check~ : Bool = true,
 ) -> @pw.Page {
-  let page = self.open()
+  let page = self.open(english~)
   let feed = self.readers.last().unwrap().1.next()
   let names = ["Forwarding", "LanDhcpDns", "ManagementProxy"]
   if radio {

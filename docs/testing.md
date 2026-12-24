@@ -190,19 +190,30 @@ moon run tools/e2e.mbtx -- board
 
 The kernel build applies the Linux 6.18.67 BPI-R3 SD overlay to its base tree. The image tool supplies fixed lab MAC addresses for the two GMACs, WAN and LAN0. It verifies the [OpenWrt 25.12.6 SD download](../platform/boards/bpi-r3/firmware.sha256) for BL2 and the [OpenLepus U-Boot release](../platform/boards/bpi-r3/openlepus-uboot.sha256) for the FIP. All BPI-R3 QEMU cards share this FIP. The physical SD image uses the OpenWrt FIP. The 4 GiB sparse card retains the first seven partition descriptors. Its production partition holds the OpenLepus kernel, compressed initramfs and DTB, with an additional 32 MiB ext4 state partition at `mmcblk0p8`. The recovery and installer partitions are empty.
 
-The [test driver](../tests/e2e/bpi-r3.mjs) boots a private copy of `bpi-r3/disk/sd.img` with four CPUs and 2 GiB RAM. The card carries two CRC-protected copies of the U-Boot environment in partition 2. Its default menu entry reads the three payloads from SD and runs `booti` automatically. Ordinary card tests only observe serial output. Expected milestones include single-stage watchdog activation, `init: ready pid=1` and `routing ready wan=wan lan=lan0`. The tests use private Unix sockets and loopback HTTPS.
+The [test driver](../tests/e2e/host/bpi_r3/board_test.mbt) boots a private copy of `bpi-r3/disk/sd.img` with four CPUs and 2 GiB RAM. The card carries two CRC-protected copies of the U-Boot environment in partition 2. Its default menu entry reads the three payloads from SD and runs `booti` automatically. Ordinary card tests only observe serial output. Expected milestones include single-stage watchdog activation, `init: ready pid=1` and `routing ready wan=wan lan=lan0`. The tests use loopback streams and loopback HTTPS.
 
 The SD device tree maps switch ports 0–4 to WAN and LAN0–LAN3. The LAN test attaches all five ports, rejects unconnected QEMU backends and checks that LAN1–LAN3 accept separate connections. It verifies Linux services and routing only through WAN and LAN0. Forwarding through LAN1–LAN3 and between LAN ports under Linux remains unverified.
 
-The [offline test](../tests/e2e/bpi-r3.test.mjs) opens the HTTPS dashboard with WAN disconnected. The [LAN test](../tests/e2e/bpi-r3-lan.test.mjs) exercises a separate DHCP client, local lease names, DNS forwarding, NAT, loss of the upstream and cold restart. It compares the observed lease to the dashboard, confirms a DHCP pool change over the live feed and checks that the setting survives another restart. Repeat both image commands together for a fresh identity and empty state. Keep the device directory, virtual disk and setup card private.
+The [offline test](../tests/e2e/host/bpi_r3/dashboard_test.mbt) opens the HTTPS dashboard with WAN disconnected. The [LAN test](../tests/e2e/host/bpi_r3/lan_test.mbt) exercises a separate DHCP client, local lease names, DNS forwarding, NAT, loss of the upstream and cold restart. It compares the observed lease to the dashboard, confirms a DHCP pool change over the live feed and checks that the setting survives another restart. Repeat both image commands together for a fresh identity and empty state. Keep the device directory, virtual disk and setup card private.
 
 This test establishes automatic boot on the emulator. It does not establish boot on a physical board, the physical port order, wireless operation, Web Rescue or eMMC installation. Use the generated image only with the emulator.
 
 For a physical board, prepare the separate [hardware TF image and setup card](bpi-r3-hardware.md). Its independent provisioning can be exercised with the same emulator tests before writing removable media.
 
+### Run Native BPI-R3 tests
+
+Run the serial capture tests without a guest image. For boot tests, install the emulator above and build the kernel and disk for the selected profile under the same `OPENLEPUS_BUILD_DIR`. The second command uses the hardware native maintenance image. Select individual files to avoid running the long idle qualification or tests requiring other images.
+
+```sh
+moon -C tests/e2e/host test bpi_r3/serial_test.mbt
+moon -C tests/e2e/host test bpi_r3/native_shell_test.mbt --filter "*manager crash*"
+```
+
+For a complete run, build all profiles from the [guest workflow](../.github/workflows/guest.yml) and run `moon -C tests/e2e/host test bpi_r3` with `OPENLEPUS_BPI_R3_TARGET` unset. The default package run includes a real 15-minute idle interval. To select the hardware dashboard and LAN tests, set `OPENLEPUS_BPI_R3_TARGET=hardware` and select `bpi_r3/dashboard_test.mbt` and `bpi_r3/lan_test.mbt`. The [TF operations](../tests/e2e/host/bpi_r3/operations_test.mbt) need the TF-local disk. Only scenarios that drive Chrome require the Playwright dependencies.
+
 ### Verify Rescue on the same virtual TF card
 
-The [same-card fallback case](../tests/e2e/bpi-r3-rescue.test.mjs), tracked in [#180](https://github.com/openlepus/openlepus/issues/180), verifies the combined Linux and read-only Rescue image in the BPI-R3 emulator. It does not qualify physical hardware recovery.
+The [same-card fallback case](../tests/e2e/host/bpi_r3/rescue_test.mbt), tracked in [#180](https://github.com/openlepus/openlepus/issues/180), verifies the combined Linux and read-only Rescue image in the BPI-R3 emulator. It does not qualify physical hardware recovery.
 
 After building the BPI-R3 Linux image and installing the emulator above, run:
 
@@ -248,7 +259,7 @@ The separate `bpi-r3/uboot-rescue-disk/sd.img` combines the original SD BL2, the
 
 ### BPI-R3 watchdog recovery
 
-After preparing the emulator, kernel and ARM64 device programs above, run the [watchdog test](../tests/e2e/bpi-r3-watchdog.test.mjs) with `OPENLEPUS_BPI_R3_TARGET` unset.
+After preparing the emulator, kernel and ARM64 device programs above, run the [watchdog test](../tests/e2e/host/bpi_r3/watchdog_test.mbt) with `OPENLEPUS_BPI_R3_TARGET` unset.
 
 ```sh
 moon run tools/image.mbtx -- device --watchdog
@@ -258,7 +269,7 @@ moon run tools/e2e.mbtx -- bpi-r3-watchdog
 
 The private `device-watchdog/boot.cpio` and `bpi-r3/watchdog-disk/sd.img` contain a [fault fixture](../apps/init/watchdog/). Never write this card to physical media. Only the test PID 1 accepts fault commands. The test checks the init hard link, the board manifest and all six service links against the production multi-call executable before boot. The normal, hardware and watchdog images use the same [PID 1 watchdog policy](service-management.md#bpi-r3-watchdog).
 
-The fixture supplies progress from a separate process that reports its monotonic timestamp every 500 ms. The test stops that process with `SIGSTOP`, then blocks PID 1 itself on the next boot. Only this test enables automatic reboot and sends fault commands. It checks the MT7986 TOPRGU mode, timeout and hardware reset status (bit 31) through read-only QMP queries. A software reset, pretimeout event or unsolicited boot fails the test.
+The fixture supplies progress from a separate process that reports its monotonic timestamp every 500 ms. The test stops that process with `SIGSTOP`, then blocks PID 1 itself on the next boot. Only this test sends fault commands. It checks the MT7986 TOPRGU mode, timeout and hardware reset status (bit 31) through read-only QMP queries. A software reset, pretimeout event or unsolicited boot fails the test.
 
 One emulator process must boot the same private SD three times. After each fault the LAN client looks up its saved name before requesting its address again and checks the DHCP ACK. Idle periods longer than the hardware timeout before injection and after recovery check for false resets with the WAN disconnected.
 

@@ -267,3 +267,45 @@ pub fn sizes_json(a : Archive) -> String {
     err => str(err.to_string()).stringify()
   }
 }
+
+///|
+/// Account for every entry on an unprovisioned TF image, including directories
+/// and non-executable resources outside the pinned command and library sets.
+pub fn check_template(
+  a : Archive,
+  system : SystemFiles,
+  commands : Array[String],
+  extra : SystemFiles,
+) -> Unit raise {
+  let items = a.checked()
+  let known = Set::from_array([..commands, "/init", "/sbin/init"])
+  for name, _ in system.files {
+    known.insert(name)
+  }
+  for name, entry in items {
+    guard entry.fields.length() == 13 &&
+      entry.fields[2] == 0 &&
+      entry.fields[3] == 0 &&
+      entry.data.find(b"-----BEGIN ") is None else {
+      fail("invalid TF ownership or private material")
+    }
+    if known.contains(name) {
+      continue
+    }
+    guard extra.files.get(name) is Some((mode, data)) &&
+      entry.mode == mode &&
+      entry.links == (if (mode & 0o170000) == 0o040000 { 2 } else { 1 }) &&
+      entry.data == data[:] else {
+      fail("unexpected TF entry or contents")
+    }
+    if name == "/dev/console" {
+      assert_true(
+        entry.fields[9] == 5 && entry.fields[10] == 1,
+        msg="wrong TF console",
+      )
+    }
+  }
+  for name, _ in extra.files {
+    assert_true(items.contains(name) && !known.contains(name))
+  }
+}

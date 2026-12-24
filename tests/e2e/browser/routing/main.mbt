@@ -61,6 +61,18 @@ async fn main {
   let lab : Lab = { browser, origin: "https://127.0.0.1:" + port, readers: [], }
   @async.with_timeout(@string.parse_int(timeout), () => {
     match scenario {
+      "r3-en-US" | "r3-zh-CN" => board_operations(lab, scenario == "r3-en-US")
+      "r3-reserve" | "r3-restore" => reservations(lab, scenario == "r3-restore")
+      "r3-trial" | "r3-saved" => board_lan(lab, scenario == "r3-saved")
+      "bpi-r3" => {
+        let page = lab.admin()
+        let network = lab.reload(page)
+        if option("BPI_R3_TARGET") == "hardware" {
+          assert_eq(json(network["settings"]["wan_mode"]), "Dhcp")
+        }
+        assert_eq(json(network["controller"]), "Current")
+        assert_eq(json(network["leases"]), [])
+      }
       "efi-probe" => upload_probe(browser)
       name if name.has_prefix("efi-") =>
         firmware(lab, name[4:].to_owned(), port)

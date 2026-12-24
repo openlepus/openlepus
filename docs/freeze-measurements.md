@@ -86,7 +86,7 @@ The TF report checks the local identity markers, certificate links,
 production programs and linked data. A report from the provisioned
 profile cannot serve as its comparison input. The optional card check
 compares the raw kernel and ramdisk at their boot offsets. Run the
-[template test](../tests/e2e/bpi-r3-identity.test.mjs) separately to
+[template test](../tests/e2e/host/bpi_r3/identity_test.mbt) separately to
 inspect fresh state and verify independent initialization.
 
 One local pair compared the application sources of
@@ -317,7 +317,7 @@ fault injections separate.
 
 | Job and workload | Observed result | Measurement boundary |
 | --- | --- | --- |
-| bpi-r3, [WAN unplugged](../tests/e2e/bpi-r3.test.mjs), hardware profile in QEMU | PID 1 at 9,232 ms, wired network 9,779 ms, HTTPS 10,344 ms, fresh dashboard 11,153 ms | From [console driver start](../tests/e2e/bpi-r3.mjs) in the hardware-profile invocation. [First GET and Chrome](../tests/e2e/router-lab.mjs) check HTTP 200 and fresh state separately. |
+| bpi-r3, [WAN unplugged](../tests/e2e/host/bpi_r3/dashboard_test.mbt), hardware profile in QEMU | PID 1 at 9,232 ms, wired network 9,779 ms, HTTPS 10,344 ms, fresh dashboard 11,153 ms | From [console driver start](../tests/e2e/host/bpi_r3/board_test.mbt) in the hardware-profile invocation. [First GET and Chrome](../tests/e2e/host/bpi_r3/dashboard_test.mbt) check HTTP 200 and fresh state separately. |
 | network, [forwarding](../tests/e2e/forwarding.test.mjs), direct Linux, 1 vCPU | First translated round trip at 926 ms cold and 1,117 ms warm | Use the forwarded row, sampled every 50 ms from QEMU launch or software restart request. The later routing marker includes other services. |
 | services, [lease recovery](../tests/e2e/lease-recovery.test.mjs) | INIT-REBOOT to ARP 19.0 ms. Full 4,096-slot archive to ACK 699.7 ms | Distinct recovery scenarios and end events. DNS remained available during the full-archive case. |
 | native, [LAN suites](../.github/ci/lan.sh) | Passed DHCP name reconciliation, TCP DNS on both leased interfaces, WAN lease expiry and upstream recovery | Independent guest clients. No sustained DNS throughput or saturation limit inferred. |

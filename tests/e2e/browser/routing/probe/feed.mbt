@@ -71,7 +71,14 @@ fn install_post(window : @js.Any) -> Unit {
   window["routingPost"] = @js.from_fn1(fn(args : @js.Any) {
     @js.from_async(async fn() {
       let headers = @js.from_entries([
-        ("Content-Type", @js.any("application/json")),
+        (
+          "Content-Type",
+          if args["path"].to_string() == "update" {
+            @js.any("application/octet-stream")
+          } else {
+            @js.any("application/json")
+          },
+        ),
         ("Accept-Language", args["lang"]),
       ])
       let options = @js.from_entries([
@@ -89,6 +96,13 @@ fn install_post(window : @js.Any) -> Unit {
       let response = promise.wait()
       fn header(key : String) -> @js.Any {
         response["headers"]._call("get", [@js.any(key)])
+      }
+      if args["path"].to_string() is ("update" | "update/confirm") {
+        let result : FixedArray[@js.Any] = [
+          response["status"],
+          header("X-OpenLepus-Operation"),
+        ]
+        return @js.any(result)
       }
       let params = header("X-OpenLepus-Params")
       let text : @js.Promise[String] = response._call("text", []).cast()

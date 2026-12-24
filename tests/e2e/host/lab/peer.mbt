@@ -1,9 +1,13 @@
 ///|
 /// The upstream runs only on the emulated WAN stream. No host interface
 /// participates in DHCP, address resolution or the gateway probe.
-struct Peer {
+pub struct Peer {
+  mut requests : Int32
+  mut replies : Int32
+  mut enabled : Bool
   mut acks : Int32
   mut echoes : Int32
+  mut queries : Int32
 }
 
 ///|
@@ -17,18 +21,18 @@ let broadcast = b"\xff\xff\xff\xff"
 
 ///|
 fn reply(dst : Bytes, ip : Bytes, protocol : Byte, data : Bytes) -> Bytes {
-  let head = @lab.join_bytes([
+  let head = join_bytes([
     b"\x45\x00",
-    @lab.word(data.length() + 20),
+    word(data.length() + 20),
     Bytes::make(4, 0),
     Bytes::from_array([64, protocol]),
   ])
-  @lab.join_bytes([
+  join_bytes([
     dst,
     mac,
     b"\x08\x00",
     head,
-    @lab.checksum(@lab.join_bytes([head, server, ip])),
+    checksum(join_bytes([head, server, ip])),
     server,
     ip,
     data,
@@ -39,9 +43,9 @@ fn reply(dst : Bytes, ip : Bytes, protocol : Byte, data : Bytes) -> Bytes {
 fn Peer::answer(self : Peer, f : Bytes) -> Bytes? raise {
   guard f.length() >= 42 else { return None }
   let dst = f[6:12].to_owned()
-  if @lab.u16(f, 12) == 0x806 && @lab.u16(f, 20) == 1 && f[38:42] == server[:] {
+  if u16(f, 12) == 0x806 && u16(f, 20) == 1 && f[38:42] == server[:] {
     return Some(
-      @lab.join_bytes([
+      join_bytes([
         dst,
         mac,
         b"\x08\x06\x00\x01\x08\x00\x06\x04\x00\x02",
@@ -51,16 +55,24 @@ fn Peer::answer(self : Peer, f : Bytes) -> Bytes? raise {
       ]),
     )
   }
-  guard @lab.u16(f, 12) == 0x800 && (@lab.u16(f, 20) & 0x3fff) == 0 else {
-    return None
-  }
+  guard u16(f, 12) == 0x800 && (u16(f, 20) & 0x3fff) == 0 else { return None }
   let start = 14 + (f[14].to_int() & 15) * 4
-  let end = 14 + @lab.u16(f, 16)
+  let end = 14 + u16(f, 16)
   guard start >= 34 && end <= f.length() && start + 8 <= end else {
     return None
   }
   if f[23] == 1 && f[start] == 8 && f[30:34] == server[:] {
+    if f[start + 8:end] == b"OpenLepus"[:] {
+      self.requests += 1
+      if !self.enabled {
+        return None
+      }
+      self.replies += 1
+    }
     if f[start + 8:end] == b"OpenLepus-Gateway"[:] {
+      if !self.enabled {
+        return None
+      }
       self.echoes += 1
     }
     let body = f[start + 4:end].to_owned()
@@ -69,13 +81,49 @@ fn Peer::answer(self : Peer, f : Bytes) -> Bytes? raise {
         dst,
         f[26:30].to_owned(),
         1,
-        @lab.join_bytes([b"\x00\x00", @lab.checksum(body), body]),
+        join_bytes([b"\x00\x00", checksum(body), body]),
+      ),
+    )
+  }
+  // Independent lab.test resolver.
+  if f[23] == 17 && u16(f, start + 2) == 53 && f[30:34] == server[:] {
+    let q = f[start + 8:end]
+    let name = b"\x03lab\x04test\x00"
+    guard q.length() >= 26 && q[12:22] == name[:] else { return None }
+    let addr = match u16(f, start + 30) {
+      1 => b"\xc0\x00\x02\x4d"
+      28 => b"\x20\x01\x0d\xb8\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x77"
+      _ => return None
+    }
+    self.queries += 1
+    let data = join_bytes([
+      q[:2].to_owned(),
+      b"\x81\x80\x00\x01\x00\x01\x00\x00\x00\x00",
+      q[12:26].to_owned(),
+      b"\xc0\x0c",
+      q[22:26].to_owned(),
+      Bytes::make(4, 0),
+      word(addr.length()),
+      addr,
+    ])
+    return Some(
+      reply(
+        dst,
+        f[26:30].to_owned(),
+        17,
+        join_bytes([
+          b"\x00\x35",
+          f[start:start + 2].to_owned(),
+          word(data.length() + 8),
+          b"\x00\x00",
+          data,
+        ]),
       ),
     )
   }
   guard f[23] == 17 &&
-    @lab.u16(f, start) == 68 &&
-    @lab.u16(f, start + 2) == 67 &&
+    u16(f, start) == 68 &&
+    u16(f, start + 2) == 67 &&
     start + 248 <= end else {
     return None
   }
@@ -119,7 +167,7 @@ fn Peer::answer(self : Peer, f : Bytes) -> Bytes? raise {
   if kind == 3 {
     self.acks += 1
   }
-  let payload = @lab.join_bytes([
+  let payload = join_bytes([
     b"\x02",
     msg[1:12].to_owned(),
     Bytes::make(4, 0),
@@ -146,9 +194,9 @@ fn Peer::answer(self : Peer, f : Bytes) -> Bytes? raise {
       Bytes::make(6, 255),
       broadcast,
       17,
-      @lab.join_bytes([
+      join_bytes([
         b"\x00\x43\x00\x44",
-        @lab.word(payload.length() + 8),
+        word(payload.length() + 8),
         b"\x00\x00",
         payload,
       ]),
@@ -157,22 +205,30 @@ fn Peer::answer(self : Peer, f : Bytes) -> Bytes? raise {
 }
 
 ///|
-async fn Board::upstream(self : Board) -> Peer {
-  let peer : Peer = { acks: 0, echoes: 0, }
-  let socket = @socket.Tcp::connect(
-    @socket.Addr::parse("127.0.0.1:" + self.wan),
-  )
-  self.group.spawn_bg(no_wait=true, () => {
+pub async fn upstream(group : @async.TaskGroup, port : String) -> Peer {
+  let peer : Peer = {
+    acks: 0,
+    echoes: 0,
+    queries: 0,
+    requests: 0,
+    replies: 0,
+    enabled: true,
+  }
+  let socket = @socket.Tcp::connect(@socket.Addr::parse("127.0.0.1:" + port))
+  group.spawn_bg(no_wait=true, () => {
     defer socket.close()
     while socket.peek() is Some(_) {
       let size = socket.read_exactly(4)
-      assert_eq(@lab.u16(size, 0), 0)
-      if peer.answer(socket.read_exactly(@lab.u16(size, 2))) is Some(frame) {
-        socket.write(
-          @lab.join_bytes([b"\x00\x00", @lab.word(frame.length()), frame]),
-        )
+      assert_eq(u16(size, 0), 0)
+      if peer.answer(socket.read_exactly(u16(size, 2))) is Some(frame) {
+        socket.write(join_bytes([b"\x00\x00", word(frame.length()), frame]))
       }
     }
   })
   peer
+}
+
+///|
+pub fn Peer::set_enabled(self : Peer, value : Bool) -> Unit {
+  self.enabled = value
 }

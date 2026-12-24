@@ -130,3 +130,11 @@ and dependencies.
 ```sh
 git grep -h -oE 'node:[a-z_0-9/]+' -- 'tests/*.mjs' | sort | uniq -c
 ```
+
+## BPI-R3 serial capture
+
+The Native [board fixture](../tests/e2e/host/bpi_r3/board_test.mbt) boots disposable card copies with the shared Lab. It drains UART and emulator diagnostics independently. Each stream retains up to 131072 characters. Readiness checks distinguish boot ROM messages on stderr from guest output on stdout. Failure reports summarize progress and missing markers without dumping the console or card credentials. See [direct test commands](testing.md#run-native-bpi-r3-tests).
+
+Set `OPENLEPUS_BPI_R3_LOG_DIR` to an existing, private absolute directory for per-boot logs. The runner keeps the last 131072 characters from each stream, including consumed prompts, and writes each file with mode 0600. The two files share a random suffix. Keep them out of CI artifacts and version control.
+
+The [LAN peer](../tests/e2e/host/bpi_r3/link_test.mbt) exercises DHCP, ARP and DNS over QEMU streams. The [Playwright scenarios](../tests/e2e/browser/routing/board.mbt) use the existing authenticated lab channel to coordinate reboots. The Native test owns the disk, QEMU, certificate checks and watchdog observations throughout.
