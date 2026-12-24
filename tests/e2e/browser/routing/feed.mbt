@@ -326,6 +326,9 @@ async fn Reader::navigate(
 ) -> Subscription {
   let mut committed = false
   let mut phase = "reload"
+  let previous_document = self.current.map(feed => {
+    feed.id.split("/").to_array()[0].to_owned()
+  })
   self.record("reload requested")
   errdefer self.report(phase, history)
   let dispose = listen(main => {
@@ -334,7 +337,11 @@ async fn Reader::navigate(
         "main frame navigated, previous stream " +
         self.current.map(feed => feed.id).unwrap_or("none"),
       )
-      self.current = None
+      match (previous_document, self.current) {
+        (Some(previous), Some(feed)) if feed.id.contains("/") &&
+          feed.id.split("/").to_array()[0] != previous => ()
+        _ => self.current = None
+      }
       committed = true
     }
   })
