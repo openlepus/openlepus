@@ -114,6 +114,8 @@ Resolve review conversations before merging. A newer revision of the same pull r
 
 The [guest plan](../.github/ci/guest-plan.sh) combines both sides of moves and all changed paths. Ordinary application changes run `smoke`. Storage changes add a wired and radio fault replay. Board, boot, shared Web, Rescue and supervision inputs select their respective suites. CI changes, shared builds and unclassified paths select the complete matrix. Check the plan summary for the selected jobs. Update the [selection tests](../tests/e2e/host/guest/plan_test.mbt) when changing the mapping.
 
+Changes to browser POST transport, wired/wireless confirmation controls or the wireless browser scenario also select `network` with the production 30-second trial windows on pull requests and merge groups. Ordinary presentation changes retain the usual selection. Keep the full-window override even when another changed path already selected the complete matrix; an early exit must not hide timing-sensitive inputs later in the path list.
+
 ### Following checks
 
 Use [GitHub Actions notifications](https://docs.github.com/en/subscriptions-and-notifications/how-tos/managing-github-actions-notifications) for runs you trigger. You can opt in to failure alerts only. For other contributors' runs, use the pull request's Checks tab. At a handoff, record the pull request, reviewed head, run link and who will investigate failures. Check those links when resuming work.

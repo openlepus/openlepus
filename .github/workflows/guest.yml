@@ -45,7 +45,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     outputs:
-      mode: ${{ steps.plan.outputs.mode }}
+      mode: ${{ steps.plan.outputs.full_trials == 'true' && 'full' || steps.plan.outputs.mode }}
       suites: ${{ steps.plan.outputs.suites }}
       board: ${{ steps.plan.outputs.board }}
       storage: ${{ steps.plan.outputs.storage }}
