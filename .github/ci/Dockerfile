@@ -17,12 +17,7 @@ RUN bash /tmp/moonbit/install-moonbit.sh "$MOON_HOME" \
     && bash /tmp/moonbit/prepare-llvm.sh "$MOON_TOOLCHAIN_ROOT" \
     && rm -rf /tmp/moonbit
 
-FROM node:22-bookworm-slim AS node-runtime
-
 FROM compile AS browser
-COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
-COPY --from=node-runtime /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
-RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm
 
 # Chrome stable's upstream apt repository supports the amd64 runner.
 RUN curl -fsSL --retry 3 https://dl.google.com/linux/linux_signing_key.pub \
@@ -31,13 +26,13 @@ RUN curl -fsSL --retry 3 https://dl.google.com/linux/linux_signing_key.pub \
        'deb [arch=amd64 signed-by=/usr/share/keyrings/google-chrome.asc] https://dl.google.com/linux/chrome/deb/ stable main' \
        > /etc/apt/sources.list.d/google-chrome.list \
     && apt-get update -qq \
-    && apt-get install -y --no-install-recommends google-chrome-stable \
+    && apt-get install -y --no-install-recommends google-chrome-stable nodejs npm \
     && rm -rf /var/lib/apt/lists/*
 
-FROM debian:13-slim AS arm64-sysroot
-COPY tools/debian-packages.sh /tmp/debian-packages.sh
-RUN OPENLEPUS_APT_IN_CONTAINER=1 bash /tmp/debian-packages.sh sysroot /opt/openlepus-sysroot
-RUN OPENLEPUS_APT_IN_CONTAINER=1 bash /tmp/debian-packages.sh efi /opt/openlepus-efi-headers
+FROM ubuntu:26.04 AS arm64-sysroot
+COPY tools/ubuntu-packages.sh /tmp/ubuntu-packages.sh
+RUN OPENLEPUS_APT_IN_CONTAINER=1 bash /tmp/ubuntu-packages.sh sysroot /opt/openlepus-sysroot
+RUN OPENLEPUS_APT_IN_CONTAINER=1 bash /tmp/ubuntu-packages.sh efi /opt/openlepus-efi-headers
 
 FROM alpine:3.23 AS arm64-packages
 RUN apk add --no-cache bash

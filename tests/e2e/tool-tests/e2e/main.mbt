@@ -113,7 +113,12 @@ fn plan(files : Array[String], options : ArrayView[String]) -> Plan raise {
     }
     if package_name is Some(folder) {
       let path = folder + "/" + file.replace_all(old="-", new="_") + "_test.mbt"
-      moon.push(host_test([path], test_flags(options)))
+      let targets = if file == "rescue" {
+        ["lab/forwarding_wbtest.mbt", path]
+      } else {
+        [path]
+      }
+      moon.push(host_test(targets, test_flags(options)))
       continue
     }
     if file == "subscription" {
@@ -123,6 +128,7 @@ fn plan(files : Array[String], options : ArrayView[String]) -> Plan raise {
           "tests/e2e/browser",
           "test",
           "routing/subscription_wbtest.mbt",
+          "routing/response_wbtest.mbt",
           "--target",
           "js",
           "--deny-warn",

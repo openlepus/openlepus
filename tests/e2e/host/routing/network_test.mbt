@@ -6,6 +6,7 @@ struct Network {
   port : String
   mut monitor : @socket.Tcp?
   guests : Map[String, @lab.Console]
+  trace : Array[String]
 }
 
 ///|
@@ -121,7 +122,38 @@ async fn Network::start(self : Network, role : String) -> @lab.Console {
       "virtio-net-device,netdev=" + name + ",mac=52:54:00:00:" + mac,
     ])
   }
-  let console = @lab.console(self.group, args)
+  let debug = @env.get_env_var("OPENLEPUS_TEST_LOG") == Some("debug")
+  let console = @lab.console(self.group, args, on_line=line => {
+    if (
+        router &&
+        (
+          line.has_prefix("init: started pid=") ||
+          line.has_prefix("init: reaped pid=") ||
+          line.has_prefix("init: ready pid=") ||
+          line.has_prefix("routing ready ") ||
+          line == "station DHCP ready" ||
+          line == "OpenLepus OS  manager ready"
+        )
+      ) ||
+      (
+        role == "client" &&
+        (
+          line.has_prefix("lease=") ||
+          line == "lease discovery" ||
+          line == "relay ready" ||
+          line == "relay retained"
+        )
+      ) {
+      if self.trace.length() == 64 {
+        ignore(self.trace.remove(0))
+      }
+      let event = role + " " + @env.now().to_string() + " " + line
+      self.trace.push(event)
+      if debug {
+        println("routing timeline " + event)
+      }
+    }
+  })
   self.guests[role] = console
   if listener is Some(server) {
     @async.with_timeout(10000, () => {

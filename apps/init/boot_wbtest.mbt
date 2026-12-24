@@ -136,3 +136,21 @@ test "only lab init can start a simulated peer or accept serial commands" {
     assert_true(boot.serial is Some(_))
   }
 }
+
+///|
+test "only an isolated client can request a relay lease checkpoint" {
+  for uplink in [false, true] {
+    assert_true(peer_command("renew-lan", true, Some("client"), uplink))
+    assert_false(peer_command("renew-lan", false, Some("client"), uplink))
+    for role in [None, Some("router"), Some("upstream"), Some("lease")] {
+      assert_false(peer_command("renew-lan", true, role, uplink))
+    }
+    for
+      command in ["uplink-off", "uplink-next", "uplink-first", "uplink-reject"] {
+      assert_eq(peer_command(command, true, Some("upstream"), uplink), uplink)
+      assert_false(peer_command(command, false, Some("upstream"), uplink))
+      assert_false(peer_command(command, true, Some("client"), uplink))
+    }
+  }
+  assert_false(peer_command("other", true, Some("client"), true))
+}

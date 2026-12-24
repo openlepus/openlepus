@@ -159,7 +159,9 @@ async fn rescue_peer(port : String) -> Unit {
       act("renew")
       assert_false(stream.events.any(event => event.1 == "blank idle"))
       page.locator("h1[data-state=blank]").wait_for()
-      assert_eq(status, 204)
+      // SSE and the POST response use independent connections. Seeing the
+      // completed scan does not establish that Playwright delivered on_response.
+      assert_eq(response_status(() => status), 204)
       assert_eq(page.locator("#check").count(), 0)
       assert_eq(stream.events.last().unwrap().1, "blank idle")
     } else {

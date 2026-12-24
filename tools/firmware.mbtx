@@ -91,7 +91,7 @@ fn headers(efi : String) -> Plan raise {
     return sh["Copy packaged EFI headers"] <+ "cp -a -- \{root} \{efi}"
   }
   sh["Prepare EFI headers with apt"] <+
-    "bash tools/debian-efi-headers.sh \{efi}"
+    "bash tools/ubuntu-efi-headers.sh \{efi}"
 }
 
 ///|
@@ -755,7 +755,15 @@ fn payload(
   }
   if boot {
     p.cc.push("-DOPENLEPUS_DIRECT_BOOT")
-    p.adapter("boot", extra=sha_flags(out))
+    // This adapter also includes GNU-EFI declarations. Keep the target's
+    // compiler identity for their alignment macros; only the Mbed TLS C
+    // implementation needs the hosted-platform macro exclusions.
+    p.adapter(
+      "boot",
+      extra=sha_flags(out).filter(flag => {
+        flag != "-U_MSC_VER" && flag != "-U_WIN32"
+      }),
+    )
   }
   if !media {
     steps.push(p.server(build, profile, boot~))

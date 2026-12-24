@@ -79,7 +79,7 @@ pub struct Console {
 }
 pub async fn Console::command(Self, String, radio? : Bool) -> String
 pub async fn Console::dispatch(Self, String, ArrayView[String]) -> String
-pub async fn Console::lease(Self) -> String
+pub async fn Console::lease(Self, last? : Int32) -> String
 pub async fn Console::milestones(Self, Array[String]) -> Unit
 pub async fn Console::send(Self, String) -> Unit
 pub async fn Console::until(Self, String, timeout? : Int32) -> String
@@ -96,6 +96,7 @@ pub struct MediaMonitor {
 }
 pub async fn MediaMonitor::accept(@socket.TcpServer) -> Self
 pub fn MediaMonitor::close(Self) -> Unit
+pub async fn MediaMonitor::forwarded_port(Self, Int32, backend? : String) -> String
 pub async fn MediaMonitor::read(Self, Bool, count? : Int32, pause? : Bool) -> Int64
 
 pub struct Peer {

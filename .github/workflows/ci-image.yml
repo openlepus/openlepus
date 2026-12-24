@@ -9,7 +9,8 @@ on:
       - '.github/ci/system-image-check.sh'
       - 'platform/linux/lab.packages'
       - 'tools/alpine-packages.sh'
-      - 'tools/debian-packages.sh'
+      - 'tools/ubuntu-packages.sh'
+      - 'tools/build.mbtx'
       - '.github/workflows/ci-image.yml'
       - 'tools/install-moonbit.sh'
       - 'tools/prepare-llvm.sh'
@@ -30,7 +31,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/ci-image/tools" "$RUNNER_TEMP/ci-image/platform/linux"
           cp .github/ci/Dockerfile "$RUNNER_TEMP/ci-image/"
-          cp tools/{install-moonbit,prepare-llvm,debian-packages,alpine-packages}.sh "$RUNNER_TEMP/ci-image/tools/"
+          cp tools/{install-moonbit,prepare-llvm,ubuntu-packages,alpine-packages}.sh "$RUNNER_TEMP/ci-image/tools/"
           cp platform/linux/lab.packages "$RUNNER_TEMP/ci-image/platform/linux/"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0

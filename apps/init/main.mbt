@@ -50,16 +50,39 @@ fn lab_switch(path : Bytes, name : StringView) -> Bool {
 }
 
 ///|
+fn peer_command(
+  line : StringView,
+  verified : Bool,
+  role : String?,
+  uplink : Bool,
+) -> Bool {
+  guard verified else { return false }
+  match (line, role) {
+    ("renew-lan", Some("client")) => true
+    (
+      "uplink-off"
+      | "uplink-next"
+      | "uplink-first"
+      | "uplink-reject",
+      Some("upstream"),
+    ) => uplink
+    _ => false
+  }
+}
+
+///|
 fn command(line : StringView, pid : Int32, test_owner : Int32) -> ExitAction? {
   match line {
     "uplink-off"
     | "uplink-next"
     | "uplink-first"
     | "uplink-reject"
-    | "renew-lan" if verification_guest() &&
-      @env.get_env_var("OPENLEPUS_UPLINK") == Some("verify") &&
-      @env.get_env_var("OPENLEPUS_ROLE") ==
-      Some(if line == "renew-lan" { "client" } else { "upstream" }) => {
+    | "renew-lan" if peer_command(
+        line,
+        verification_guest(),
+        @env.get_env_var("OPENLEPUS_ROLE"),
+        @env.get_env_var("OPENLEPUS_UPLINK") == Some("verify"),
+      ) => {
       if lab_switch(b"/run/peer-action\x00", line) {
         println("init: \{line}")
       }

@@ -39,11 +39,23 @@ bash tools/prepare-llvm.sh "$MOON_TOOLCHAIN_ROOT"
 
 #### CI container
 
-The [CI image](../.github/ci/Dockerfile) installs the same pinned SDK and private LLVM core as the runner setup action. The compile target uses Ubuntu 26.04 LTS packages. The browser target adds Node.js 22 from the official Node image and Chrome from its apt repository. The [image workflow](../.github/workflows/ci-image.yml) verifies the compile and browser environment before building the system target. It reuses Docker build layers across runs.
+The [CI image](../.github/ci/Dockerfile) installs the same pinned SDK and private LLVM core as the runner setup action. The compile target uses Ubuntu 26.04 LTS packages. The browser target adds Ubuntu's Node.js and npm packages and Chrome from its apt repository. The [image workflow](../.github/workflows/ci-image.yml) verifies the compile and browser environment before building the system target. It reuses Docker build layers across runs.
 
 Run `docker build --file .github/ci/Dockerfile --target browser --tag openlepus-ci:browser .` from the checkout. Use a disposable copy of the sources when running `.github/ci/image-check.sh` inside the container, because test builds write into the checkout.
 
-The system target preloads the Debian ARM64 sysroot, GNU-EFI headers and Alpine guest packages. On a Linux host, the same packagers can run apt and apk in their native distribution containers. The build scripts select the exact files to copy into each OpenLepus image. The system image check runs a production archive audit, an ARM64 LAN case, an EFI recovery case and the BPI-R3 board suite.
+The system target preloads the Ubuntu ARM64 sysroot, GNU-EFI headers and Alpine guest packages. The Ubuntu packager uses separate signed amd64 archive and ARM64 ports sources. On a Linux host, the same packagers can run apt and apk in their native distribution containers. The build scripts select the exact files to copy into each OpenLepus image. The system image check runs a production archive audit, an ARM64 LAN case, an EFI recovery case and the BPI-R3 board suite.
+
+### Emulator baseline and distribution boundaries
+
+The Actions runners, compile/browser/system runtime, Node.js, QEMU, ARM64 musl/compiler builtins and GNU-EFI headers use **Ubuntu 26.04 LTS** packages. The Alpine stage only obtains ARM64 guest tools and their musl libraries; it does not supply host executables or libraries. Changing these guest inputs to Ubuntu would also change their loader, library paths and libc ABI, so qualify that separately from the CI host.
+
+Use Ubuntu's maintained `qemu-system-arm` package for `virt` guests. QEMU is not independently version-pinned: [the selector](../tools/build.mbtx) validates `/usr/bin/qemu-system-aarch64` and publishes a symlink under the build directory. The executable uses its distribution's own libraries, with no private Debian library overlay. Guest jobs record its version, package revision, digest and resolved library paths so emulator changes can be distinguished from dependency changes.
+
+The system container uses the same selection path as Actions. To compare an independently installed candidate locally, set `OPENLEPUS_QEMU` to its absolute executable path when running `moon run tools/build.mbtx -- qemu`, then use `moon run tools/run.mbtx -- test --compare` with the distribution emulator on PATH. The candidate must bring a compatible runtime; do not export another distribution's library path into the host environment.
+
+[Issue #492](https://github.com/openlepus/openlepus/issues/492) tracks qualification and CI stability. The last passing main run before the package-manager migration and the subsequent failures all reported the same 10.0.13 package. The full wireless test also exposed a separate timing mismatch: it held a confirmation through a 30-second trial after browser POST requests acquired a 15-second deadline. Test expired confirmation identities with fresh requests after rollback; a cancelled request cannot deliver a late result. A Rescue state event and its POST acknowledgement likewise have independent delivery order.
+
+Review [upstream releases](https://www.qemu.org/download/) and relevant stable changes when evaluating a different emulator. New CPU features, KVM support or migration features alone do not establish a benefit for the one-vCPU ARM64 TCG lab. Compare identical images, full trials, cold and warm restarts, networking, EFI, installation and recovery on each candidate. Record the previous package as a comparison baseline. BPI-R3 uses its separate [patched release manifest](../platform/boards/bpi-r3/qemu.sha256); stock `virt` qualification does not qualify MT7986.
 
 #### Verify the compiler
 
@@ -101,6 +113,8 @@ The [rules for main](https://github.com/openlepus/openlepus/rules/29601417) requ
 Resolve review conversations before merging. A newer revision of the same pull request replaces its previous run. Merge groups, other pull requests, pushes and manual runs keep their own results. Report any gaps and distinguish hosted emulation from physical hardware tests.
 
 The [guest plan](../.github/ci/guest-plan.sh) combines both sides of moves and all changed paths. Ordinary application changes run `smoke`. Storage changes add a wired and radio fault replay. Board, boot, shared Web, Rescue and supervision inputs select their respective suites. CI changes, shared builds and unclassified paths select the complete matrix. Check the plan summary for the selected jobs. Update the [selection tests](../tests/e2e/host/guest/plan_test.mbt) when changing the mapping.
+
+Changes to browser POST transport, wired/wireless confirmation controls or the wireless browser scenario also select `network` with the production 30-second trial windows on pull requests and merge groups. Ordinary presentation changes retain the usual selection. Keep the full-window override even when another changed path already selected the complete matrix; an early exit must not hide timing-sensitive inputs later in the path list.
 
 ### Following checks
 

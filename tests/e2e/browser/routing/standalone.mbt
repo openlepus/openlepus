@@ -117,7 +117,8 @@ async fn media_scan(
     defer listener.dispose()
     ignore(third.goto(origin))
     third.locator("#activity[data-state=stale]").wait_for()
-    assert_eq(status, 503)
+    // Stale is also the initial page state, before any events response.
+    assert_eq(response_status(() => status), 503)
     assert_true(third.locator("#check").is_disabled())
     Some(third)
   }
@@ -142,7 +143,8 @@ async fn media_scan(
     headings[i].dispose()
     assert_eq(view.locator("#check").count(), 0)
   }
-  assert_eq(status, 204)
+  // Scan events can reach both pages before the POST response callback.
+  assert_eq(response_status(() => status), 204)
   let seen = observer.locator("h1").text_content().unwrap()
   let scanned = page.locator("h1").text_content().unwrap()
   assert_true(!seen.trim().is_empty() && !scanned.trim().is_empty())

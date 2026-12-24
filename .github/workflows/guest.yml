@@ -24,10 +24,6 @@ on:
         description: Run sequential checks with both 30-second confirmation windows
         type: boolean
         default: false
-      compare_qemu:
-        description: Compare the distribution and pinned emulators on the same images
-        type: boolean
-        default: false
       clean_kernel:
         description: Rebuild Linux without reading or writing the kernel cache
         type: boolean
@@ -49,7 +45,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     outputs:
-      mode: ${{ steps.plan.outputs.mode }}
+      mode: ${{ steps.plan.outputs.full_trials == 'true' && 'full' || steps.plan.outputs.mode }}
       suites: ${{ steps.plan.outputs.suites }}
       board: ${{ steps.plan.outputs.board }}
       storage: ${{ steps.plan.outputs.storage }}
@@ -97,7 +93,6 @@ jobs:
         id: plan
         env:
           GROUP_BASE: ${{ github.event.merge_group.base_sha }}
-          COMPARE: ${{ inputs.compare_qemu || false }}
           FULL: ${{ inputs.full_trials || inputs.clean_kernel || false }}
           TOOLCHAIN: ${{ steps.tools.outputs.digest }}
           HTTPS_BOOTS: ${{ inputs.https_boots || 0 }}
@@ -109,9 +104,7 @@ jobs:
             merge_group) base=${GROUP_BASE:?} ;;
           esac
           mode=quick
-          if [[ "$COMPARE" == true ]]; then
-            mode=compare
-          elif [[ "$GITHUB_EVENT_NAME" == push || "$FULL" == true ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == push || "$FULL" == true ]]; then
             mode=full
           fi
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
@@ -128,7 +121,7 @@ jobs:
         shell: bash
         run: |
           source_hash=$(git ls-tree -r HEAD -- apps assets libs services platform/linux/initramfs.list moon.work \
-            tools/driver.mbtx tools/prepare-llvm.sh tools/install-moonbit.sh tools/debian-packages.sh .github/actions/setup-moonbit \
+            tools/driver.mbtx tools/prepare-llvm.sh tools/install-moonbit.sh tools/ubuntu-packages.sh .github/actions/setup-moonbit \
             | sha256sum | cut -d' ' -f1)
           echo "key=userspace-v3-ubuntu26-$RUNNER_ARCH-${{ steps.tools.outputs.digest }}-${{ steps.recipes.outputs.arm64 }}-$source_hash" >> "$GITHUB_OUTPUT"
       - name: Reuse ARM64 programs and pre-rendered pages
@@ -361,7 +354,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Prepare build tools for this suite
         run: |
-          packages=()
+          packages=(qemu-system-arm)
           case "$SUITE" in
             smoke|network|native|services|first-https|all) packages+=(cpio tcpdump) ;;
           esac
@@ -374,9 +367,6 @@ jobs:
             boot|media|install|all|rescue)
               packages+=(bison flex libssl-dev device-tree-compiler unzip) ;;
           esac
-          if [[ "$MODE" == compare && ( "$SUITE" == network || "$SUITE" == all ) ]]; then
-            packages+=(qemu-system-arm)
-          fi
           for tool in clang clang++ ld.lld llvm-{ar,nm,objcopy,objdump,readelf,strip,extract} llc; do
             if [[ ! -x "/usr/lib/llvm-18/bin/$tool" ]]; then
               packages+=(clang-18 lld-18 llvm-18)
@@ -389,8 +379,15 @@ jobs:
           fi
           echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
       - uses: ./.github/actions/setup-moonbit
-      - name: Install pinned QEMU
+      - name: Select the Ubuntu QEMU installation
         run: moon run tools/build.mbtx -- qemu
+      - name: Record emulator and runtime libraries
+        run: |
+          "$OPENLEPUS_BUILD_DIR/qemu/bin/qemu-system-aarch64" --version | tee -a "$GITHUB_STEP_SUMMARY"
+          executable=$(readlink -f "$OPENLEPUS_BUILD_DIR/qemu/bin/qemu-system-aarch64")
+          dpkg-query -W qemu-system-arm libslirp0 | tee -a "$GITHUB_STEP_SUMMARY"
+          sha256sum "$executable" | tee -a "$GITHUB_STEP_SUMMARY"
+          ldd "$executable" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Identify build environment
         id: tools
         if: matrix.suite != 'rescue'
@@ -455,7 +452,7 @@ jobs:
       - name: Trace the first wired GET across independent cold boots
         if: matrix.suite == 'first-https' || matrix.suite == 'native' || matrix.suite == 'all'
         env:
-          OPENLEPUS_HTTPS_BOOTS: ${{ inputs.https_boots || 2 }}
+          OPENLEPUS_HTTPS_BOOTS: ${{ inputs.https_boots > 0 && inputs.https_boots || 2 }}
           OPENLEPUS_HTTPS_CAPTURE: both
         run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" moon run tools/e2e.mbtx -- wired-https
       - name: Verify typed netlink mutations in an isolated ARM64 guest

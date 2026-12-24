@@ -142,36 +142,41 @@ fn check_host(sh : @sh.Shell) -> async () -> Unit {
 }
 
 ///|
-/// Keep private libraries out of the host environment. Resolve them relative
-/// to the launcher so moving the whole installation still works.
-fn launcher(sh : @sh.Shell, root : String) -> async () -> Unit {
+/// Use the distribution emulator with its own libraries. An explicit candidate
+/// supports comparisons without mixing another distribution's shared objects.
+fn launcher(
+  sh : @sh.Shell,
+  root : String,
+  executable : String,
+) -> async () -> Unit {
   () => {
     let path = root + "/bin/qemu-system-aarch64"
-    // Test the wrapper in a sibling of bin, at the same depth as its final path.
+    guard executable.has_prefix("/") else {
+      fail("OPENLEPUS_QEMU must be an absolute executable path")
+    }
+    let Line(source) = sh <+ "realpath -- \{executable}"
+    guard source != path else {
+      fail("The emulator cannot select its own launcher")
+    }
+    let version = @sh.capture(sh.command(source, ["--version"]))
+    guard version.has_prefix("QEMU emulator version ") else {
+      fail("Expected a QEMU system emulator; install qemu-system-arm")
+    }
     let stage = staging(root + "/bin")
     defer @fs.remove(stage, recursive=true)
-    let script =
-      #|#!/bin/sh
-      #|root=$(dirname -- "$0")/../usr
-      #|export LD_LIBRARY_PATH="$root/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-      #|exec "$root/bin/qemu-system-aarch64" "$@"
-      #|
-    @fs.write_text(stage + "/qemu", script, permission=0o755)
-    let version = @sh.capture(sh.command(stage + "/qemu", ["--version"]))
+    let @sh.Run = sh <+ "ln -s -- \{source} \{stage}/qemu"
     println(version.trim_end(chars="\n"))
     @fs.rename(stage + "/qemu", path, replace=true)
   }
 }
 
 ///|
-fn qemu(sh : @sh.Shell, root : String, names : Array[String]) -> Plan raise {
+fn qemu(sh : @sh.Shell, root : String, executable : String) -> Plan raise {
   let host = task("Check Linux x86_64", check_host(sh))
   let Step(prepare) = sh.stage("Create private QEMU directories") <+
     "mkdir -p -- \{root}/bin"
-  let Step(install) = sh.stage("Extract emulator packages with apt") <+
-    "bash tools/debian-packages.sh qemu \{root} \{names}"
-  let launch = task("Install QEMU launcher", launcher(sh, root))
-  @sh.seq([host, prepare, install, launch])
+  let launch = task("Select distribution QEMU", launcher(sh, root, executable))
+  @sh.seq([host, prepare, launch])
 }
 
 ///|
@@ -428,7 +433,7 @@ fn sysroot(root : String) -> Plan raise {
     return mkdir + copy
   }
   let Step(prepare) = sh.stage("Prepare ARM64 sysroot with apt") <+
-    "bash tools/debian-packages.sh sysroot \{root}"
+    "bash tools/ubuntu-packages.sh sysroot \{root}"
   prepare
 }
 
@@ -854,7 +859,7 @@ let usage : String =
   #|Usage: moon run tools/build.mbtx -- [--preview|--mermaid|--dot] [--jobs N] COMMAND
   #|  root                          Print the absolute build directory
   #|  fetch PATH SHA256 URL ...     Verify and cache downloads
-  #|  qemu                          Install the pinned emulator
+  #|  qemu                          Select the host or explicit candidate emulator
   #|  qemu bpi-r3                   Install the pinned BPI-R3 emulator release
   #|  kernel                         Build the ARM64 virt Image
   #|  kernel bpi-r3                 Build the BPI-R3 Image and SD device tree
@@ -889,7 +894,13 @@ async fn pipeline(
       )
     ["qemu"] =>
       submit(
-        qemu(sh, build_dir + "/qemu", @fs.read_lines("tools/qemu.packages")),
+        qemu(
+          sh,
+          build_dir + "/qemu",
+          @env.get_env_var("OPENLEPUS_QEMU").unwrap_or(
+            "/usr/bin/qemu-system-aarch64",
+          ),
+        ),
       )
     ["kernel"] => submit(kernel(sh, build_dir, Router, limit))
     ["kernel", "bpi-r3"] => submit(kernel(sh, build_dir, BpiR3, limit))
@@ -958,6 +969,37 @@ async fn main {
 }
 
 // CI: tests
+
+///|
+async test "an invalid emulator cannot replace the selected distribution executable" {
+  let dir = @fs.tmpdir(prefix="openlepus-qemu-version-")
+  defer @fs.remove(dir, recursive=true)
+  @fs.mkdir(dir + "/usr/bin", recursive=true)
+  @fs.mkdir(dir + "/bin")
+  let binary = dir + "/usr/bin/qemu-system-aarch64"
+  let wrapper = dir + "/bin/qemu-system-aarch64"
+  @fs.write_text(wrapper, "previous launcher")
+  @sh.script(sh => {
+    @fs.write_text(
+      binary,
+      "#!/bin/sh\nprintf '%s\\n' 'not an emulator'\n",
+      permission=0o755,
+    )
+    ignore(@test.expect_error_async(launcher(sh, dir, "relative-qemu")))
+    ignore(@test.expect_error_async(launcher(sh, dir, binary)))
+    assert_eq(@fs.read_text(wrapper), "previous launcher")
+    @fs.write_text(
+      binary,
+      "#!/bin/sh\nprintf '%s\\n' 'QEMU emulator version 10.2.1'\n",
+      permission=0o755,
+    )
+    let install = launcher(sh, dir, binary)
+    install()
+    assert_true(@fs.can_execute(wrapper))
+    let result = @sh.capture(sh.command(wrapper, ["--version"]))
+    assert_true(result.has_prefix("QEMU emulator version 10.2.1"))
+  })
+}
 
 ///|
 test "build directory resolution also works before the directory exists" {
@@ -1077,12 +1119,12 @@ async test "BPI-R3 accepts only a pinned stable Linux runtime" {
 }
 
 ///|
-async test "QEMU extraction precedes launcher installation" {
+async test "emulator selection follows host and output checks" {
   @sh.script(sh => {
-    let q = qemu(sh, "private-build", ["qemu-system-arm", "libaio1t64"]).inspect()
+    let q = qemu(sh, "private-build", "/usr/bin/qemu-system-aarch64").inspect()
     assert_true(
-      q.find("Install QEMU launcher")[0].requires(
-        q.find("Extract emulator packages with apt")[0],
+      q.find("Select distribution QEMU")[0].requires(
+        q.find("Create private QEMU directories")[0],
       ),
     )
     assert_false(q.to_mermaid().contains("private-build"))

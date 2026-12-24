@@ -3,10 +3,12 @@ fn expected(
   suites : Array[String],
   board~ : Bool = false,
   storage~ : Bool = false,
+  full_trials~ : Bool = false,
 ) -> Json {
   {
     "board": Json::boolean(board),
     "storage": Json::boolean(storage),
+    "full_trials": Json::boolean(full_trials),
     "suites": Json::array(suites.map(Json::string)),
   }
 }
@@ -117,7 +119,7 @@ async test "Rescue changes select the affected guest profiles" {
       expected(["efi", "rescue", "smoke"]),
     )
   }
-  for path in ["public/transfer.js", "recovery/main.mbt", "transfer/main.mbt"] {
+  for path in ["recovery/main.mbt", "transfer/main.mbt"] {
     assert_eq(
       plan(["apps/dashboard/" + path]),
       expected(["boot", "efi", "install", "rescue", "smoke"]),
@@ -128,6 +130,43 @@ async test "Rescue changes select the affected guest profiles" {
       "libs/web/pages/update.mbt", "apps/manager/rescue_pages/main.mbt", "libs/model/ui/i18n.mbt",
     ] {
     assert_eq(plan([path]), expected(["efi", "install", "rescue", "smoke"]))
+  }
+}
+
+///|
+async test "request deadlines and confirmation changes run production trial windows before merge" {
+  for event in ["pull_request", "merge_group"] {
+    for
+      path in [
+        "apps/dashboard/settings.mbt", "apps/dashboard/wireless.mbt", "apps/dashboard/trial.mbt",
+        "tests/e2e/browser/routing/wireless.mbt",
+      ] {
+      assert_eq(
+        plan([path], event~),
+        expected(["network", "smoke"], full_trials=true),
+      )
+    }
+    let transfer = "apps/dashboard/public/transfer.js"
+    assert_eq(
+      plan([transfer], event~),
+      expected(
+        ["boot", "efi", "install", "network", "rescue", "smoke"],
+        full_trials=true,
+      ),
+    )
+    // A broad selection must not stop scanning before a timing-sensitive path.
+    for paths in [["moon.work", transfer], [transfer, "moon.work"]] {
+      assert_eq(
+        plan(paths, event~),
+        expected(
+          [
+            "boot", "efi", "install", "media", "native", "network", "rescue", "services",
+          ],
+          board=true,
+          full_trials=true,
+        ),
+      )
+    }
   }
 }
 

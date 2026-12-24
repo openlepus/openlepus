@@ -4,6 +4,7 @@ set -euo pipefail
 full=(network native services efi boot media install rescue)
 board=true
 storage=false
+full_trials=false
 selected=("${full[@]}")
 if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$HTTPS_BOOTS" != 0 ]]; then
   [[ "$HTTPS_BOOTS" =~ ^([1-9]|[1-4][0-9]|50)$ && "$BOARD_ONLY" != true ]]
@@ -18,11 +19,15 @@ elif [[ "$GITHUB_EVENT_NAME" == pull_request || "$GITHUB_EVENT_NAME" == merge_gr
   selected=(smoke)
   while IFS= read -r -d '' path; do
     case "$path" in
+      apps/dashboard/public/transfer.js|apps/dashboard/settings.mbt|apps/dashboard/wireless.mbt|apps/dashboard/trial.mbt|tests/e2e/browser/routing/wireless.mbt)
+        full_trials=true
+        selected+=(network) ;;
+    esac
+    case "$path" in
       docs/*|*.md) ;;
       */moon.mod|*/moon.pkg|apps/network/command.mbt|apps/network/command_catalog/*|apps/manager/system/*)
         selected=("${full[@]}")
-        board=true
-        break ;;
+        board=true ;;
       apps/network/board.mbt|platform/boards/bpi-r3/*|tests/e2e/host/bpi_r3/*|tests/e2e/browser/routing/board.mbt|services/shell/*|services/diagnostics/*)
         board=true ;;
       apps/rescue/*|platform/uboot/*|platform/efi/rescue/*|services/firmware/*|libs/model/rescue/*)
@@ -53,11 +58,11 @@ elif [[ "$GITHUB_EVENT_NAME" == pull_request || "$GITHUB_EVENT_NAME" == merge_gr
       services/router/*|services/control/*|services/feed/*|services/metrics/*|services/journal/*) ;;
       services/dnslookup/*|services/icmp/*|services/netlink/*) ;;
       tests/e2e/host/lan/embedded_lan_test.mbt|tests/e2e/host/lan/lan_reboot_test.mbt) ;;
+      tests/e2e/browser/routing/wireless.mbt) ;;
       *)
         # Shared tooling, workflow changes and unclassified paths.
         selected=("${full[@]}")
-        board=true
-        break ;;
+        board=true ;;
     esac
   done < "$RUNNER_TEMP/guest-paths"
 fi
@@ -65,5 +70,6 @@ if [[ " ${selected[*]} " == *" network "* ]]; then storage=false; fi
 suites=$(jq -cn --args '$ARGS.positional | unique' "${selected[@]}")
 echo "board=$board" >> "$GITHUB_OUTPUT"
 echo "storage=$storage" >> "$GITHUB_OUTPUT"
+echo "full_trials=$full_trials" >> "$GITHUB_OUTPUT"
 echo "suites=$suites" >> "$GITHUB_OUTPUT"
-echo "ARM64 suites $suites, BPI-R3 $board, extra storage replay $storage" >> "$GITHUB_STEP_SUMMARY"
+echo "ARM64 suites $suites, BPI-R3 $board, extra storage replay $storage, full trial override $full_trials" >> "$GITHUB_STEP_SUMMARY"

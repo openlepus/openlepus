@@ -190,6 +190,18 @@ async fn faults(lab : Lab, router : String, page : @pw.Page) -> Unit {
   expect(router, "init: ready pid=1", timeout=240000)
   expect(router, "routing ready")
   expect(router, "station DHCP ready")
+  // The independent client can still be installing a different lease and
+  // replacing its TLS relay after the router and station are ready. Finish
+  // that handoff before asking a new document to load its bootstrap assets.
+  let last = durable["settings"]["last"]
+    .to_string()
+    .split(".")
+    .to_array()
+    .last()
+    .unwrap()
+    .to_owned()
+  println("storage: checkpoint wired client lease and relay")
+  ignore(control("client\nrenew\nfalse\n" + last))
   page.locator("#wifi-clients", has_text="已关联").wait_for()
   visible("wired", "restored", "已恢复", "restored to the last confirmed")
   println("storage: reload recovered settings")

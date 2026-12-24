@@ -135,7 +135,7 @@ moon run tools/image.mbtx -- lab
 npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
 ```
 
-- [QEMU setup](../tools/build.mbtx) downloads the [Debian packages](../tools/qemu.packages) with apt and installs the emulator under `_build/qemu/`. It leaves the system emulator in place.
+- Install `qemu-system-arm` with your host's package manager. [QEMU setup](../tools/build.mbtx) selects `/usr/bin/qemu-system-aarch64` through a symlink under `_build/qemu/`; `OPENLEPUS_QEMU` can select an absolute candidate path for a local comparison. It does not replace system packages or overlay another distribution's libraries.
 - The [kernel build](../tools/build.mbtx) checks the Linux archives and builds 6.18.67 with the [virtual board configuration](../platform/boards/virt/linux.config). Reduce `JOBS` on a small host.
 - The [cross build](../tools/build.mbtx) produces static ARM64 executables, a release Wasm-GC dashboard, [pre-rendered guest pages](../apps/manager/build_pages/) and `_build/kernel/initramfs.cpio`. The guest build includes the device programs and the comparison fixtures. Use `arm64 device` for the device programs alone and `arm64 ntp` for the standalone clock test. A temporary copy of the SDK core enables `raw_fd` for the LLVM target. The installed SDK stays unchanged.
 - The [packager](../tools/image.mbtx) uses apk to obtain the [target packages](../platform/linux/lab.packages) and builds both router profiles and the peer archive. Each build replaces the two independent test identities and two-day certificates. Stop guests first, then rebuild any dependent [firmware images](firmware.md). Keep the entire build directory private.
@@ -567,7 +567,7 @@ moon run tools/run.mbtx -- test
 
 The quick run executes the [guest checks](../tests/e2e/host/guest/dashboard_test.mbt) and [routing checks](../tests/e2e/host/routing/) concurrently. Only the verification guest uses shorter confirmation windows of 15 seconds for wired settings and 6 seconds for Wi-Fi. The full run executes both suites in sequence with the usual 30-second windows. Each checks image hashes before and after the tests and uses temporary disks.
 
-[GitHub Actions](development.md#local-feedback-and-github-actions) runs the quick suite on ordinary code pull requests and the full suite on code pushes to `main`. The guest step names the selected mode. A pull request that changes the pinned QEMU package uses comparison mode instead.
+[GitHub Actions](development.md#local-feedback-and-github-actions) runs the quick suite on ordinary code pull requests and the full suite on code pushes to `main`. The guest step names the selected mode. Emulator comparisons are explicit local runs with identical guest inputs.
 
 The suites cover 256 and 512 MiB guests, live subscriptions, service and guest restarts, DHCP, DNS, forwarding, management isolation, configuration trials, persistence and operation during an upstream outage. Chrome checks all five [service observations](control-plane.md#what-a-controller-can-repair) in SSE messages. During a wired trial, the two radio observations remain available while wired checks pause.
 
@@ -598,7 +598,7 @@ In pre-boot Rescue, two browsers watch the same disk check in different language
 
 A successful run reports zero failures and unchanged image hashes. Guest serial logs are saved in `_build/kernel/serial/`.
 
-The [system workflow](../.github/workflows/guest.yml) also offers `full_trials`, `clean_kernel` and `compare_qemu`. Comparison uses a second emulator on PATH and the same images in both runs. A clean build bypasses the kernel cache.
+The [system workflow](../.github/workflows/guest.yml) also offers `full_trials` and `clean_kernel`. For a local comparison, select an independently installed candidate with `OPENLEPUS_QEMU` when running `tools/build.mbtx -- qemu`, then run `tools/run.mbtx -- test --compare` with the distribution emulator on PATH. Both runs use the same images. A clean build bypasses the kernel cache.
 
 The [activity interface cases](../tests/e2e/browser/ui/activity_ui_test.mbt) exercise delayed replies, a second operator, unavailable writers and local filtering on narrow screens. The [ARM64 history test](../tests/e2e/host/lan/activity_test.mbt) compares live steps with storage faults, rollback and an independent process replacement observation. It also opens Diagnostics after a repair with no browser connected. [Web Rescue](../tests/e2e/browser/routing/rescue.mbt) exercises its separate pre-boot event stream during upload and reconnect.
 
@@ -658,6 +658,10 @@ The upstream and wired client start together when routing is ready. The first da
 
 On a normal cold boot and after a requested reboot, the dashboard must become live on the first manager start. Counting launches catches a failed manager startup even when a fast retry hides it from the browser. Deliberate service restarts and [missing-manager rollback](firmware.md#embedded-diagnostics-and-ab-trials) have separate checks.
 
+The storage-recovery scenario also checkpoints the independent wired client's lease and TLS relay before reloading the recovered dashboard. Router and wireless-station readiness do not establish that the client has finished changing its own address. A changed lease retires the old relay connections; an unchanged renewal retains them. Verify the existing pages recover, then load a new document across the settled client link.
+
+Standalone Rescue browser checks let QEMU bind an ephemeral loopback forwarding port and read its actual value through the reserved QMP connection. QEMU owns that listening socket from allocation through guest exit, preventing another connection from taking the selected port before launch.
+
 ### Guest test diagnostics
 
 Set `OPENLEPUS_TEST_LOG` in the host test runner or select **Guest test diagnostics** when starting the guest workflow manually. This controls the first wired HTTPS request, service readiness and replacement, firmware trials, fallback and Web Rescue transfer timelines.
@@ -673,7 +677,7 @@ The test runner still reports assertions, test results and benchmark measurement
 
 For a direct wired lab boot, the runner can add `/run/https-trace` to a disposable archive. It skips this with `off`, on embedded images and in layout comparisons. Compare the worker's accept, TLS, request, upstream write, response and completion markers with the client's timeline. Times are host observations. A missing marker does not identify which endpoint closed a connection. On failure the runner allows up to 250 ms for a marker already in transit, without retrying the request.
 
-To isolate the [first HTTPS GET](../tests/e2e/host/lan/wired_https_test.mbt), select **ARM64 system** and set `https_boots` to 1–50 and diagnostics to `debug`. Odd boots use the reservation test's `dhcp` profile. Even boots use the `split` profile and the read-only settings fixture. Each boot gets a fresh guest, disk and connection. The test checks that the first request reaches a guest with one `/router` manager and one `/router httpd` process with a distinct PID. The first failure stops the series. The Native test uses curl for the first GET and OpenSSL for ALPN and HTTP/2. For a local run with the [lab images](#build-the-guests), pinned QEMU and tcpdump on `PATH`, use
+To isolate the [first HTTPS GET](../tests/e2e/host/lan/wired_https_test.mbt), select **ARM64 system** and set `https_boots` to 1–50 and diagnostics to `debug`. Odd boots use the reservation test's `dhcp` profile. Even boots use the `split` profile and the read-only settings fixture. Each boot gets a fresh guest, disk and connection. The test checks that the first request reaches a guest with one `/router` manager and one `/router httpd` process with a distinct PID. The first failure stops the series. The Native test uses curl for the first GET and OpenSSL for ALPN and HTTP/2. For a local run with the [lab images](#build-the-guests), the selected QEMU and tcpdump on `PATH`, use
 
 ```sh
 OPENLEPUS_TEST_LOG=debug OPENLEPUS_HTTPS_CAPTURE=guest OPENLEPUS_HTTPS_BOOTS=2 moon run tools/e2e.mbtx -- wired-https

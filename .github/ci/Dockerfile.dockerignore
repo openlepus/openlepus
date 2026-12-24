@@ -2,7 +2,7 @@
 !tools/
 !tools/install-moonbit.sh
 !tools/prepare-llvm.sh
-!tools/debian-packages.sh
+!tools/ubuntu-packages.sh
 !tools/alpine-packages.sh
 !platform/
 !platform/linux/

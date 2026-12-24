@@ -5,6 +5,8 @@ export OPENLEPUS_RESCUE_FIRMWARE=/usr/share/AAVMF/AAVMF_CODE.fd
 export OPENLEPUS_TEST_MODE=quick
 export JOBS=$(nproc)
 test -s "$OPENLEPUS_RESCUE_FIRMWARE"
+moon run tools/build.mbtx -- qemu
+export PATH="$PWD/$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
 qemu-system-aarch64 --version
 npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
 

@@ -85,10 +85,26 @@ async fn Lab::wireless(self : Lab, page : @pw.Page, en : @pw.Page) -> Unit {
   en
   .locator("#wifi-result", has_text="Previous wireless settings restored.")
   .wait_for()
-  held[0].continue_()
-  page.locator("#wifi-result", has_text="本次试用已失效").wait_for()
-  held[1].continue_()
-  en.locator("#wifi-result", has_text="This trial has expired.").wait_for()
+  // The production POST deadline is 15 seconds, shorter than a full trial.
+  // Preserve the captured identities, then check device rejection with fresh
+  // requests. A cancelled browser request cannot deliver a late UI message.
+  for
+    (view, route, lang, message) in [
+      (page, held[0], "zh-CN", "本次试用已失效"),
+      (en, held[1], "en", "This trial has expired."),
+    ] {
+    let body = route.request().post_data().unwrap()
+    route.abort()
+    self.localized(
+      view,
+      "wireless/confirm",
+      @js.json_parse(body),
+      409,
+      "trial_expired",
+      lang,
+      message,
+    )
+  }
   page.locator("#wifi-clients", has_text="已关联").wait_for()
   assert_true(enabled.is_checked())
   enabled.uncheck()
