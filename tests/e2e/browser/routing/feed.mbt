@@ -143,12 +143,24 @@ async fn Lab::open(
       if response.url().has_suffix("/api/v1/events") {
         reader.record("HTTP events response " + response.status().to_string())
       }
+      for asset in ["/bridge.js", "/transfer.js", "/web.wasm"] {
+        if response.url().has_suffix(asset) {
+          reader.record(
+            "asset " + asset + " response " + response.status().to_string(),
+          )
+        }
+      }
     }),
   )
   ignore(
     page.on_request_failed(request => {
       if request.url().has_suffix("/api/v1/events") {
         reader.record("HTTP events request failed")
+      }
+      for asset in ["/bridge.js", "/transfer.js", "/web.wasm"] {
+        if request.url().has_suffix(asset) {
+          reader.record("asset " + asset + " request failed")
+        }
       }
     }),
   )
