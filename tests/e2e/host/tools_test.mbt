@@ -202,16 +202,18 @@ async test "build plans preserve paths and stop at a corrupt EFI cache entry" {
   }
   assert_true(tool("firmware", ["http", d + "/absent.fd"], env~).code != 0)
   assert_eq(@fs.readdir(d), [])
-  @fs.mkdir(d + "/efi")
-  let path = d + "/efi/headers.deb"
+  @fs.mkdir(d + "/rescue-cache")
+  let path = d + "/rescue-cache/parser.zip"
   @fs.write_text(path, "corrupt")
-  let build = tool("firmware", ["loader"], env~)
+  let firmware = d + "/firmware.fd"
+  @fs.write_text(firmware, "unused test firmware")
+  let build = tool("firmware", ["http", firmware], env~)
   assert_true(build.code != 0)
   contains_all(build.err, [
     "Checksum failed for " + path,
     "Verify EFI sources exited with status 1",
   ])
-  assert_eq(@fs.readdir(d + "/efi"), ["headers.deb"])
+  assert_eq(@fs.readdir(d + "/efi"), [])
 }
 
 ///|

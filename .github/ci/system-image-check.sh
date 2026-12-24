@@ -13,7 +13,7 @@ moon run tools/build.mbtx -- arm64 guest
 moon run tools/image.mbtx -- lab
 moon run tools/image.mbtx -- device
 moon run tools/e2e.mbtx -- audit-image "$OPENLEPUS_BUILD_DIR/device/boot.cpio"
-OPENLEPUS_SERVICES=native moon -C tests/e2e/host test lan/embedded_lan_test.mbt --deny-warn
+moon -C tests/e2e/host test lan/embedded_lan_test.mbt --deny-warn
 
 moon run tools/firmware.mbtx -- rescue --efi-only
 moon -C tests/e2e/host test rescue/rescue_test.mbt --filter 'standalone EFI Rescue with blank' --deny-warn
