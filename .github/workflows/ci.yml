@@ -79,6 +79,8 @@ jobs:
           moon run tools/e2e.mbtx -- bench
       - name: Check formatting and package interfaces
         run: |
+          moon -C tests/e2e/tool-tests fmt --check
+          moon -C tests/e2e/tool-tests test --deny-warn
           moon fmt --check
           moon -C tests/compatibility fmt --check clients
           moon -C tests/compatibility check clients --deny-warn

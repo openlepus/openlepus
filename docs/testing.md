@@ -4,6 +4,11 @@ Set up the [pinned MoonBit nightly](development.md#moonbit-nightly) on x86-64 Li
 
 ## Run a CI test group locally
 
+Run E2E runner selection and browser supervisor checks directly with
+`moon -C tests/e2e/tool-tests test --deny-warn`. The ordinary MoonBit tests
+exercise the executable packages used by the compatibility launchers in
+`tools/e2e.mbtx` and `tools/browser.mbtx`.
+
 Select a package or test file in the [host module](../tests/e2e/host/). Use
 `moon -C` from the checkout root as shown below. The [E2E runner](../tools/e2e.mbtx)
 selects CI groups, builds browser probes and applies an optional deadline
