@@ -245,7 +245,7 @@ async fn rescue_page(
           @async.sleep(10)
         }
         if scan {
-          let bytes = @lab.media_read(guest.qmp, true)
+          let bytes = guest.qmp.read(true)
           assert_true(bytes >= 1048576L && bytes < 152043520L)
         }
         ""

@@ -1,7 +1,7 @@
 ///|
 priv struct RescueGuest {
   port : String
-  qmp : String
+  qmp : @lab.MediaMonitor
   samples : Array[Map[String, Int64]]
   dns : Bool
   group : @async.TaskGroup
@@ -87,7 +87,8 @@ async fn rescue_guest(
     @env.get_env_var("OPENLEPUS_EFI").unwrap_or(""),
   )
   guard efi != "" else { fail("set OPENLEPUS_RESCUE_FIRMWARE") }
-  let qmp = @lab.free_port()
+  let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
+  defer listener.close()
   let port = @lab.free_port()
   let args = [
     "-machine",
@@ -114,7 +115,7 @@ async fn rescue_guest(
     "-device",
     "virtio-rng-device",
     "-qmp",
-    "tcp:127.0.0.1:" + qmp + ",server=on,wait=off",
+    "tcp:127.0.0.1:" + listener.local_addr().port.to_string(),
   ]
   @lab.link(
     args,
@@ -147,25 +148,28 @@ async fn rescue_guest(
       "virtio-blk-device,drive=bad",
     ])
   }
+  let samples = []
+  let server = @lab.console(group, args, on_line=line => {
+    if line.contains("RESCUE_METRICS ") {
+      samples.push(counters(line))
+    }
+  })
+  defer @async.protect_from_cancel(() => server.machine.stop())
+  let qmp = @lab.MediaMonitor::accept(listener)
+  defer qmp.close()
   let guest : RescueGuest = {
     group,
     port,
     qmp,
     dns: name.contains("-dns"),
-    samples: [],
+    samples,
   }
-  let server = @lab.console(group, args, on_line=line => {
-    if line.contains("RESCUE_METRICS ") {
-      guest.samples.push(counters(line))
-    }
-  })
-  defer @async.protect_from_cancel(() => server.machine.stop())
   ignore(server.until("SNP initialized", timeout=30000))
   ignore(server.until("SNP + lwIP listening 10.0.2.15:80", timeout=30000))
-  let n = @lab.media_read(guest.qmp, medium != "")
+  let n = guest.qmp.read(medium != "")
   assert_true(n < 1048576L && (n > 0L) == (medium != ""))
   run(guest)
-  let total = @lab.media_read(guest.qmp, medium != "")
+  let total = guest.qmp.read(medium != "")
   if medium == "blank" {
     assert_true(total >= 152043520L)
   }

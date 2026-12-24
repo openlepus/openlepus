@@ -1,36 +1,62 @@
 ///|
-pub async fn media_read(
-  port : String,
+pub struct MediaMonitor {
+  socket : @socket.Tcp
+}
+
+///|
+pub fn MediaMonitor::close(self : MediaMonitor) -> Unit {
+  self.socket.close()
+}
+
+///|
+async fn MediaMonitor::read_message(self : MediaMonitor) -> Json {
+  guard self.socket.read_until(b"\n") is Some(line) else {
+    fail("QEMU monitor closed")
+  }
+  @json.parse(@utf8.decode(line))
+}
+
+///|
+async fn MediaMonitor::query(self : MediaMonitor, cmd : String) -> Json {
+  let req : Json = { "execute": Json::string(cmd) }
+  self.socket.write(@utf8.encode(req.stringify() + "\n"))
+  for ;; {
+    match self.read_message() {
+      { "return": value, .. } => break value
+      { "event": _, .. } => continue
+      msg => fail("QEMU monitor rejected \{cmd}: \{msg.stringify()}")
+    }
+  }
+}
+
+///|
+/// Accept QEMU on the listener reserved before launch. Keep this session
+/// until the guest exits so repeated measurements share one QMP handshake.
+pub async fn MediaMonitor::accept(listener : @socket.TcpServer) -> MediaMonitor {
+  @async.with_timeout(5000, () => {
+    let monitor = { socket: listener.accept(), }
+    errdefer monitor.close()
+    let hello = monitor.read_message()
+    guard hello is { "QMP": _, .. } else {
+      fail("Unexpected QMP greeting: " + hello.stringify())
+    }
+    ignore(monitor.query("qmp_capabilities"))
+    monitor
+  })
+}
+
+///|
+pub async fn MediaMonitor::read(
+  self : MediaMonitor,
   attached : Bool,
   count? : Int32,
   pause? : Bool,
 ) -> Int64 {
   @async.with_timeout(5000, () => {
-    let socket = @socket.Tcp::connect(@socket.Addr::parse("127.0.0.1:" + port))
-    defer socket.close()
-    async fn read() -> Json {
-      guard socket.read_until(b"\n") is Some(line) else {
-        fail("monitor closed")
-      }
-      @json.parse(@utf8.decode(line))
-    }
-    async fn query(cmd : String) -> Json {
-      let req : Json = { "execute": Json::string(cmd) }
-      socket.write(@utf8.encode(req.stringify() + "\n"))
-      for ;; {
-        match read() {
-          { "return": value, .. } => break value
-          { "event": _, .. } => continue
-          _ => fail("monitor rejected " + cmd)
-        }
-      }
-    }
-    assert_true(read() is { "QMP": _, .. })
-    ignore(query("qmp_capabilities"))
     if pause is Some(stop) {
-      ignore(query(if stop { "stop" } else { "cont" }))
+      ignore(self.query(if stop { "stop" } else { "cont" }))
     }
-    guard query("query-block") is Array(devices) else {
+    guard self.query("query-block") is Array(devices) else {
       fail("missing block inventory")
     }
     assert_eq(devices.length(), count.unwrap_or(if attached { 1 } else { 0 }))
@@ -38,9 +64,9 @@ pub async fn media_read(
       assert_true(dev is { "inserted": { "ro": true, .. }, .. })
     }
     if !attached {
-      assert_eq(query("query-named-block-nodes"), [])
+      assert_eq(self.query("query-named-block-nodes"), [])
     }
-    guard query("query-blockstats") is Array(stats) else {
+    guard self.query("query-blockstats") is Array(stats) else {
       fail("missing media stats")
     }
     let mut total = 0L

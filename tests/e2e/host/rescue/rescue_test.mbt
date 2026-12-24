@@ -84,11 +84,12 @@ async fn standalone(kind : String, state : String) -> Unit {
   defer rescue_lock.release()
   @lab.isolated(timeout=75000, (g, dir) => {
     let port = @lab.free_port()
-    let qmp = @lab.free_port()
+    let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
+    defer listener.close()
     let args = rescue_args("rescue")
     args.append([
       "-qmp",
-      "tcp:127.0.0.1:" + qmp + ",server=on,wait=off",
+      "tcp:127.0.0.1:" + listener.local_addr().port.to_string(),
       "-netdev",
       "user,id=lan,restrict=on,hostfwd=tcp:127.0.0.1:" + port + "-10.0.2.15:80",
       "-device",
@@ -127,8 +128,10 @@ async fn standalone(kind : String, state : String) -> Unit {
       }
     })
     defer @async.protect_from_cancel(() => vm.machine.stop())
+    let qmp = @lab.MediaMonitor::accept(listener)
+    defer qmp.close()
     ignore(vm.until("lwIP listening", timeout=30000))
-    let initial = @lab.media_read(qmp, !kinds.is_empty(), count=kinds.length())
+    let initial = qmp.read(!kinds.is_empty(), count=kinds.length())
     assert_true(initial < 1048576L)
     let extra = {
       "OPENLEPUS_MEDIA": state,
@@ -158,13 +161,12 @@ async fn standalone(kind : String, state : String) -> Unit {
       (path, cmd) => {
         assert_eq(path, "/routing")
         match cmd {
-          "pause" | "resume" =>
-            ignore(@lab.media_read(qmp, true, pause=cmd == "pause"))
-          "unchanged" => assert_eq(@lab.media_read(qmp, true), initial)
-          "read" => return @lab.media_read(qmp, true).to_string()
+          "pause" | "resume" => ignore(qmp.read(true, pause=cmd == "pause"))
+          "unchanged" => assert_eq(qmp.read(true), initial)
+          "read" => return qmp.read(true).to_string()
           "scanned" =>
             assert_true(
-              @lab.media_read(qmp, true) - initial >=
+              qmp.read(true) - initial >=
               (if kind == "blank" { 145L } else { 72L }) * 1048576L,
             )
           _ => fail("unknown media command")
