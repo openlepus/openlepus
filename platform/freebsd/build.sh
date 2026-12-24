@@ -3,7 +3,7 @@
 set -euo pipefail
 : "${MOON_HOME:?select the pinned nightly}"
 : "${FREEBSD_SYSROOT:?point at the ARM64 sysroot containing usr/lib}"
-grep -Fqx 'version = "1.0.0-rc2+5c9cb3262-nightly"' "$MOON_HOME/lib/core/moon.mod" || {
+grep -Fqx 'version = "1.0.0-rc3+db98f2bb1-nightly"' "$MOON_HOME/lib/core/moon.mod" || {
   echo "FreeBSD requires the pinned MoonBit nightly. See docs/development.md." >&2
   exit 1
 }

@@ -1,6 +1,5 @@
 import {
   "moonbitlang/core/json",
-  "moonbitlang/core/crypto/sha256",
   "moonbitlang/core/buffer",
   "openlepus/host-tools/shared",
   "moonbitlang/core/async/fs",

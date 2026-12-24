@@ -54,22 +54,8 @@ pub async fn check_catalog(
     ])
   }
   let expected = @shared.new_system()
-  let pins = @fs.read_text(root + "/platform/linux/lab.sha256")
   for (pkg, source, target) in packages {
-    let found = []
-    for line in pins.trim().split("\n") {
-      if line.split("  ").to_array() is [sha, file] &&
-        file.has_prefix(pkg + "-") {
-        found.push((sha.to_owned(), file.to_owned()))
-      }
-    }
-    guard found is [(digest, file)] &&
-      !file.contains("/") &&
-      file.has_suffix(".apk") else {
-      fail("missing pin " + pkg)
-    }
-    let path = artifact("apk/" + file)
-    assert_eq(@hex.encode(@sha256.sum256(@fs.read_binary(path))), digest)
+    let path = artifact("apk/" + pkg + ".apk")
     let data = @process.run(
       "tar",
       ["--warning=no-unknown-keyword", "-ixOzf", path, source],

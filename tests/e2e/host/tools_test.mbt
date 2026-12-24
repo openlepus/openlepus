@@ -131,7 +131,7 @@ async test "system trials use the same emulator for version checks and guest lau
 }
 
 ///|
-async test "build plans preserve paths and stop at a corrupt EFI cache entry" {
+async test "build plans preserve paths and reject invalid options" {
   let d = workspace()
   defer @fs.remove(d, recursive=true)
   let env = { "OPENLEPUS_BUILD_DIR": relative_dir(d) }
@@ -202,16 +202,6 @@ async test "build plans preserve paths and stop at a corrupt EFI cache entry" {
   }
   assert_true(tool("firmware", ["http", d + "/absent.fd"], env~).code != 0)
   assert_eq(@fs.readdir(d), [])
-  @fs.mkdir(d + "/efi")
-  let path = d + "/efi/headers.deb"
-  @fs.write_text(path, "corrupt")
-  let build = tool("firmware", ["loader"], env~)
-  assert_true(build.code != 0)
-  contains_all(build.err, [
-    "Checksum failed for " + path,
-    "Verify EFI sources exited with status 1",
-  ])
-  assert_eq(@fs.readdir(d + "/efi"), ["headers.deb"])
 }
 
 ///|

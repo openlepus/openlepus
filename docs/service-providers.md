@@ -124,7 +124,7 @@ The in-memory [cache](../libs/model/service/dns/cache.mbt) holds up to 128 respo
 
 ## Linux provider interfaces
 
-The [pinned Alpine packages](../platform/linux/lab.sha256) supply AArch64 musl programs. The [network](../platform/linux/network.list) and [radio](../platform/linux/radio.list) manifests select which of their files reach a guest. The controller is statically linked. Loading a shared library requires a different build or a separate worker. License identifiers below come from package metadata.
+The [Alpine packages](../platform/linux/lab.packages) supply AArch64 musl programs. The [network](../platform/linux/network.list) and [radio](../platform/linux/radio.list) manifests select which of their files reach a guest. The controller is statically linked. Loading a shared library requires a different build or a separate worker. License identifiers below come from package metadata.
 
 | Operation | Available interface | Boundary and cleanup |
 | --- | --- | --- |
