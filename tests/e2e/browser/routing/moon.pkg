@@ -10,6 +10,10 @@ import {
   "mizchi/js_core" @js,
 }
 
+import {
+  "moonbitlang/core/test",
+} for "wbtest"
+
 supported_targets = "js"
 
 pkgtype(kind: "executable")

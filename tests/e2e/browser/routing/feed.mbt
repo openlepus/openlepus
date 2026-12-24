@@ -335,6 +335,7 @@ async fn Reader::navigate(
   listen : ((Bool) -> Unit) -> () -> Unit,
   reload : async () -> Unit,
   fresh : async () -> Unit,
+  timeout~ : Int32 = 30000,
 ) -> Subscription {
   let mut committed = false
   let mut phase = "reload"
@@ -360,11 +361,36 @@ async fn Reader::navigate(
   defer dispose()
   reload()
   guard committed else { fail("main document did not navigate") }
-  phase = "wait for stream"
-  let feed = self.next(history~)
-  phase = "wait for snapshot from " + feed.id
-  let snapshot = observe(feed, 30000, f => f["type"].to_string() == "snapshot")
-  phase = "wait for fresh dashboard"
-  fresh()
-  { feed, data: snapshot["data"], }
+  // Reboot recovery can retire the first connection before any snapshot.
+  // Follow that document's normal reconnects within one deadline. This does
+  // not relax observe(), which still checks continuity for an established feed.
+  let mut document : String? = None
+  phase = "wait for ready snapshot"
+  @async.with_timeout(timeout, () => {
+    for ;; {
+      if self.current is Some(feed) {
+        let origin = feed.id.split("/").to_array()[0].to_owned()
+        if previous_document != Some(origin) && document is None {
+          document = Some(origin)
+        }
+        if document == Some(origin) && (!history || feed.history) {
+          phase = "wait for snapshot from " + feed.id
+          while !feed.frames.is_empty() {
+            let frame = feed.frames.remove(0)
+            if frame["type"].to_string() == "snapshot" {
+              phase = "wait for fresh dashboard"
+              fresh()
+              // A completed HTTP/1.1 batch can already hold a valid snapshot.
+              // The page must be fresh and this must still be its current feed.
+              if self.current is Some(current) && physical_equal(current, feed) {
+                return { feed, data: frame["data"], }
+              }
+              break
+            }
+          }
+        }
+      }
+      @async.sleep(15)
+    }
+  })
 }
