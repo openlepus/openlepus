@@ -211,7 +211,8 @@ async fn rejected(action : async () -> Unit, reason : String) -> Unit {
 async test "unbooted TF template contains production programs and fresh state" {
   let dir = @fs.tmpdir(prefix="tf-template-")
   defer @async.protect_from_cancel(() => @fs.remove(dir, recursive=true))
-  production(dir, "device-tf-local", "board-init", tf=true)
+  template(false)
+  @lab.production(dir, "device-tf-local", "board-init", tf=true)
   let disk = @lab.artifact("bpi-r3/tf-local-disk/sd.img")
   assert_true(@fs.kind(disk, follow_symlink=false) is Regular)
   fresh_state(dir, disk)

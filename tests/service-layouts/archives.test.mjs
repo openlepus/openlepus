@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync as read } from "node:fs";
 import test from "node:test";
-import { buildPath } from "../e2e/artifacts.mjs";
-import { manifest as archive, sha } from "../e2e/public-archive.mjs";
+import { buildPath } from "./lab/artifacts.mjs";
+import { manifest as archive, sha } from "./lab/public-archive.mjs";
 import { layouts, manifest } from "./roles.mjs";
 
 test("the controls replace only the wired launch layout", () => {

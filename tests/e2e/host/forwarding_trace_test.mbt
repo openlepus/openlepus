@@ -96,9 +96,7 @@ async test "the three paths require only the firmware milestones they can observ
     guard forwarding(Json::array(events)) is [_, [Array(times)]] else {
       fail("missing boot")
     }
-    let stages : Array[Array[String]] = @json.from_json(
-      @json.parse(@shared.stage_list(path)),
-    )
+    let stages = @shared.stages(path)
     let names = stages.map(stage => s(stage[0]))
     assert_eq(times.length(), lines.length() + 1)
     for i, mark in times {
@@ -126,12 +124,10 @@ fn forwarding(data : Json) -> Json raise {
         snapshots.push(
           Json::array([Json::boolean(@shared.connected(t)), ..times]),
         )
-      [String(role), String(line), Number(at, ..)] => {
-        let mark = @shared.observe(t, role, line, at)
-        if mark != "" {
-          times.push(@json.parse(mark))
+      [String(role), String(line), Number(at, ..)] =>
+        if @shared.observe(t, role, line, at) is Some((name, ms)) {
+          times.push([s(name), num(ms)])
         }
-      }
       _ => fail("bad event")
     }
   }

@@ -55,6 +55,8 @@ async fn Board::boot(
   role : String,
   third~ : Bool = false,
   fault? : Int32,
+  on_chunk? : (String) -> Unit,
+  switch_port? : String,
 ) -> @lab.Console {
   let router = role == "router"
   let args = [
@@ -116,7 +118,9 @@ async fn Board::boot(
         (name == "lan" && role == "upstream") {
         continue
       }
-      let path = if name == "wan" && third {
+      let path = if name == "lan" && switch_port is Some(port) {
+        "inet,addr.host=127.0.0.1,addr.port=" + port
+      } else if name == "wan" && third {
         "inet,addr.host=127.0.0.1,addr.port=" + self.wan
       } else {
         "unix,addr.path=" + self.dir + "/" + name
@@ -167,7 +171,7 @@ async fn Board::boot(
       "virtio-blk-device,drive=state",
     ])
   }
-  let vm = @lab.console(self.group, args, on_line=line => {
+  let vm = @lab.console(self.group, args, on_chunk?, on_line=line => {
     if line.contains("Rescue upload") ||
       line.contains("Rescue peak") ||
       line.contains("update: verified") {

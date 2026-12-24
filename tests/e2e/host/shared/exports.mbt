@@ -16,7 +16,6 @@ fn decimal(value : StringView, limit : Int32) -> Bool {
 }
 
 ///|
-#export_name("build_path")
 pub fn build_path(root : String, dir : String, file : String) -> String {
   let base = @path.Path(if dir == "" { "_build" } else { dir })
   let resolved = if base.is_absolute() {

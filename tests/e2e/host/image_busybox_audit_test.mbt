@@ -1,6 +1,5 @@
 ///|
-async fn commands(
-  d : String,
+fn commands(
   name~ : String = "bin/ps",
   ino~ : Int32 = 1,
   count~ : Int32 = 2,
@@ -9,7 +8,7 @@ async fn commands(
   boot~ : Int32 = 2,
   first~ : String = "",
   mode~ : Int32 = 0o100755,
-) -> Json {
+) -> Unit raise {
   let image = newc(
     [
       entry("sbin/lepus", 0o100755, first, 1, links=count),
@@ -20,24 +19,25 @@ async fn commands(
       ..extra,
     ],
   )
-  inspect_image(d, image, op="commands", args=[
+  @shared.check_commands(
+    @shared.open_archive(image),
     ["/sbin/lepus", "/bin/ps"],
-    "commands",
-    "init",
-  ])
+    b"commands",
+    b"init",
+    false,
+  )
 }
 
 ///|
-async fn system_files(
-  d : String,
-  expected : Array[Json],
+fn system_files(
+  expected : @shared.SystemFiles,
   program~ : String = "nft",
   mode~ : Int32 = 0o100755,
   links~ : Int32 = 1,
   link~ : String = "ld-musl-aarch64.so.1\u0000",
   notice~ : String? = Some("notice"),
   extra~ : Array[Bytes] = [],
-) -> Json {
+) -> Unit raise {
   let files = [
     entry("sbin/nft", mode, program, 1, links~),
     entry("lib/libc.musl-aarch64.so.1", 0o120777, link, 2),
@@ -47,24 +47,27 @@ async fn system_files(
       entry("usr/share/licenses/moonnetlink/LICENSE", 0o100644, body, 3),
     )
   }
-  inspect_image(d, newc([..files, ..extra]), op="system", args=expected)
+  @shared.check_system(
+    @shared.open_archive(newc([..files, ..extra])),
+    expected,
+    [],
+  )
 }
 
 ///|
-async fn label_check(
-  d : String,
+fn label_check(
   label : String,
   body~ : String = "abc",
   mode~ : Int32 = 0o100444,
-) -> Json {
-  inspect_image(
-    d,
-    newc([
-      entry("sbin/lepus", 0o100755, "", 1, links=2),
-      entry("sbin/network", 0o100755, body, 1, links=2),
-      entry("etc/release", mode, label, 2),
-    ]),
-    op="label",
+) -> String raise {
+  @shared.tf_label(
+    @shared.open_archive(
+      newc([
+        entry("sbin/lepus", 0o100755, "", 1, links=2),
+        entry("sbin/network", 0o100755, body, 1, links=2),
+        entry("etc/release", mode, label, 2),
+      ]),
+    ),
   )
 }
 
@@ -144,60 +147,10 @@ async fn archive(dir : String, names : Array[String]) -> Bytes {
 }
 
 ///|
-async fn inspect_image(
-  dir : String,
-  image : Bytes,
-  op~ : String = "audit",
-  args~ : Array[Json] = [],
-) -> Json {
-  let path = dir + "/image.cpio"
-  @fs.write_binary(path, image)
-  let a = @shared.open_archive(image)
-  try {
-    match (op, args) {
-      ("audit", _) => @shared.audit(a)
-      ("parse", _) =>
-        match @json.parse(@shared.archive_index(a)) {
-          String(reason) => fail(reason)
-          v => v
-        }
-      ("inodes", _) =>
-        Json::array(args.map(v => s(@shared.inode(a, @json.from_json(v)))))
-      ("commands", [paths, String(binary), String(init)]) => {
-        @shared.check_commands(
-          a,
-          @json.from_json(paths),
-          @utf8.encode(binary),
-          @utf8.encode(init),
-          false,
-        )
-        Json::null()
-      }
-      ("system", _) => {
-        let files = @shared.new_system()
-        for spec in args {
-          let (name, mode, data) : (String, Int32, String) = @json.from_json(
-            spec,
-          )
-          @shared.expect_file(files, name, mode, @utf8.encode(data))
-        }
-        @shared.check_system(a, files, [])
-        Json::empty_object()
-      }
-      ("sizes", _) => @shared.sizes(a)
-      ("label", _) => s(@shared.tf_label(a))
-      _ => fail("unexpected archive operation")
-    }
-  } catch {
-    err => ({ "error": s(err.to_string()) } : Json)
-  }
-}
-
-///|
-fn rejects(result : Json, reason : String) -> Unit raise {
-  guard result is { "error": String(msg), .. } else {
-    fail("expected rejection " + reason)
-  }
+fn[T] rejects(check : () -> T raise, reason : String) -> Unit raise {
+  let result = Ok(check()) catch { err => Err(err) }
+  guard result is Err(err) else { fail("expected rejection " + reason) }
+  let msg = err.to_string()
   assert_true(msg.contains(reason), msg~)
 }
 
@@ -210,7 +163,7 @@ fn finding(result : Json, reason : String, name~ : String = "") -> Unit raise {
       why == reason &&
       (name == "" || path == name)
     }),
-    msg=reason,
+    msg=name + " " + reason,
   )
 }
 
@@ -225,13 +178,8 @@ async test "a clean image permits unrelated ELF strings and native shell links" 
   )
   ignore(run("ln", ["bin/lepus", "bin/lsh"], cwd=d).ok())
   @fs.write_text(d + "/sbin/helper", "#!/bin/lsh\nstatus\n", permission=0o755)
-  assert_eq(
-    inspect_image(
-      d,
-      archive(d, ["bin", "sbin", "bin/lepus", "bin/lsh", "sbin/helper"]),
-    ),
-    [],
-  )
+  let image = archive(d, ["bin", "sbin", "bin/lepus", "bin/lsh", "sbin/helper"])
+  @fs.write_binary(d + "/image.cpio", image)
   assert_eq(@json.parse(tool("e2e", ["audit-image", d + "/image.cpio"]).ok()), [])
 }
 
@@ -257,14 +205,10 @@ async test "detect BusyBox, hard and symbolic links and dependent scripts" {
     "bin", "sbin", "bin/busybox", "bin/uptime", "bin/sh", "bin/login", "sbin/helper",
     "sbin/other",
   ])
-  guard inspect_image(d, image, op="inodes", args=[
-      "/bin/busybox", "/bin/uptime",
-    ])
-    is [String(a), String(b)] else {
-    fail("missing inode")
-  }
-  assert_eq(a, b)
-  let out = inspect_image(d, image)
+  let a = @shared.open_archive(image)
+  assert_eq(@shared.inode(a, "/bin/busybox"), @shared.inode(a, "/bin/uptime"))
+  let out = @shared.audit(a)
+  @fs.write_binary(d + "/image.cpio", image)
   finding(out, "busybox-named entry", name="/bin/busybox")
   finding(out, "busybox ELF signature")
   finding(out, "hard link to busybox", name="/bin/uptime")
@@ -281,27 +225,26 @@ async test "detect BusyBox, hard and symbolic links and dependent scripts" {
 }
 
 ///|
-async fn absent_shell(interpreter : String) -> Unit {
+async test "audit reports missing shell interpreters selected directly or through env" {
   let d = fixture()
   defer @fs.remove(d, recursive=true)
-  @fs.write_text(
-    d + "/sbin/helper",
-    "#!" + interpreter + "\nstatus\n",
-    permission=0o755,
-  )
-  let out = inspect_image(d, archive(d, ["sbin", "sbin/helper"]))
-  finding(out, "script interpreter absent")
-  finding(out, "script requires a shell")
-}
-
-///|
-async test "report a missing conventional shell even without a BusyBox file" {
-  absent_shell("/bin/sh")
-}
-
-///|
-async test "detect shells selected by env options" {
-  absent_shell("/usr/bin/env -S sh -e")
+  for
+    (name, interpreter) in [
+      ("direct", "/bin/sh"),
+      ("wrapped", "/usr/bin/env -S sh -e"),
+    ] {
+    @fs.write_text(
+      d + "/sbin/" + name,
+      "#!" + interpreter + "\nstatus\n",
+      permission=0o755,
+    )
+  }
+  let image = archive(d, ["sbin", "sbin/direct", "sbin/wrapped"])
+  let out = @shared.audit(@shared.open_archive(image))
+  for name in ["/sbin/direct", "/sbin/wrapped"] {
+    finding(out, "script interpreter absent", name~)
+    finding(out, "script requires a shell", name~)
+  }
 }
 
 ///|
@@ -313,25 +256,24 @@ async test "identify a renamed standalone BusyBox without inventing a hard link"
     b"\x7fELFBusyBox v1.37.0",
     permission=0o755,
   )
-  assert_eq(inspect_image(d, archive(d, ["bin", "bin/utility"])), [
-    { "name": "/bin/utility", "reason": "busybox ELF signature" },
-  ])
+  assert_eq(
+    @shared.audit(@shared.open_archive(archive(d, ["bin", "bin/utility"]))),
+    [{ "name": "/bin/utility", "reason": "busybox ELF signature" }],
+  )
 }
 
 ///|
-async test "detect gen_init_cpio NUL-terminated symlink targets" {
-  let d = workspace()
-  defer @fs.remove(d, recursive=true)
+test "detect gen_init_cpio NUL-terminated symlink targets" {
   fn link(data : String) -> Bytes {
     newc([entry("bin/login", 0o120777, data, 1)])
   }
   finding(
-    inspect_image(d, link("busybox\u0000")),
+    @shared.audit(@shared.open_archive(link("busybox\u0000"))),
     "link to busybox",
     name="/bin/login",
   )
   rejects(
-    inspect_image(d, link("busy\u0000box\u0000")),
+    () => @shared.audit(@shared.open_archive(link("busy\u0000box\u0000"))),
     "invalid symlink target",
   )
 }
@@ -344,8 +286,9 @@ async test "reject malformed, truncated and appended archives" {
   let image = archive(d, ["bin", "bin/lepus"])
   for
     bytes in [b"not an archive", image[:112].to_owned(), concat([image, image])] {
-    rejects(inspect_image(d, bytes, op="parse"), "")
+    rejects(() => @shared.open_archive(bytes).paths(), "")
   }
+  @fs.write_binary(d + "/image.cpio", concat([image, image]))
   assert_eq(tool("e2e", ["audit-image", d + "/image.cpio"]).code, 2)
 }
 
@@ -355,56 +298,57 @@ async test "reject symlink cycles instead of reporting a clean image" {
   defer @fs.remove(d, recursive=true)
   @fs.symlink(target="two", d + "/bin/one")
   @fs.symlink(target="one", d + "/bin/two")
+  let image = archive(d, ["bin", "bin/one", "bin/two"])
   rejects(
-    inspect_image(d, archive(d, ["bin", "bin/one", "bin/two"])),
+    () => @shared.audit(@shared.open_archive(image)),
     "invalid symlink chain",
   )
 }
 
 ///|
-async test "command archives require exact paths, independent PID 1 and a single payload per group" {
-  let d = workspace()
-  defer @fs.remove(d, recursive=true)
-  assert_eq(commands(d), Json::null())
-  rejects(commands(d, name="sbin/ps"), "command paths")
-  rejects(commands(d, ino=5), "sbin/lepus")
-  rejects(commands(d, boot=1), "sbin/lepus")
-  rejects(commands(d, count=3), "sbin/lepus")
-  rejects(commands(d, mode=0o120777), "bin/ps")
-  rejects(commands(d, payload="init"), "wrong executable")
-  rejects(commands(d, first="commands"), "sbin/lepus")
+test "command archives require exact paths, independent PID 1 and a single payload per group" {
+  commands()
+  rejects(() => commands(name="sbin/ps"), "command paths")
+  rejects(() => commands(ino=5), "sbin/lepus")
+  rejects(() => commands(boot=1), "sbin/lepus")
+  rejects(() => commands(count=3), "sbin/lepus")
+  rejects(() => commands(mode=0o120777), "bin/ps")
+  rejects(() => commands(payload="init"), "wrong executable")
+  rejects(() => commands(first="commands"), "sbin/lepus")
   rejects(
-    commands(d, extra=[entry("usr/bin/lab", 0o100755, "commands", 5)]),
+    () => commands(extra=[entry("usr/bin/lab", 0o100755, "commands", 5)]),
     "command paths",
   )
   rejects(
-    commands(d, extra=[entry("other", 0o100755, "", 1, links=2)]),
+    () => commands(extra=[entry("other", 0o100755, "", 1, links=2)]),
     "sbin/lepus",
   )
 }
 
 ///|
-async test "device dependencies retain their payload, mode, links and license" {
-  let d = workspace()
-  defer @fs.remove(d, recursive=true)
+test "device dependencies retain their payload, mode, links and license" {
   let loader = "ld-musl-aarch64.so.1\u0000"
   let license = "usr/share/licenses/moonnetlink/LICENSE"
-  let expected : Array[Json] = [
-    ["/sbin/nft", num(0o100755), "nft"],
-    ["/lib/libc.musl-aarch64.so.1", num(0o120777), s(loader)],
-    [s("/" + license), num(0o100644), "notice"],
-  ]
-  assert_eq(system_files(d, expected), Json::empty_object())
-  rejects(system_files(d, expected, program="fixture"), "wrong payload")
-  rejects(system_files(d, expected, mode=0o120777), "sbin/nft")
-  rejects(system_files(d, expected, links=2), "sbin/nft")
-  rejects(system_files(d, expected, link="other"), "wrong payload")
-  let missing = system_files(d, expected, notice=None)
+  let expected = @shared.new_system()
+  @shared.expect_file(expected, "/sbin/nft", 0o100755, b"nft")
+  @shared.expect_file(
+    expected,
+    "/lib/libc.musl-aarch64.so.1",
+    0o120777,
+    @utf8.encode(loader),
+  )
+  @shared.expect_file(expected, "/" + license, 0o100644, b"notice")
+  system_files(expected)
+  rejects(() => system_files(expected, program="fixture"), "wrong payload")
+  rejects(() => system_files(expected, mode=0o120777), "sbin/nft")
+  rejects(() => system_files(expected, links=2), "sbin/nft")
+  rejects(() => system_files(expected, link="other"), "wrong payload")
+  let missing = () => system_files(expected, notice=None)
   rejects(missing, "missing")
   rejects(missing, "LICENSE")
-  rejects(system_files(d, expected, notice=Some("")), "wrong payload")
+  rejects(() => system_files(expected, notice=Some("")), "wrong payload")
   rejects(
-    system_files(d, expected, extra=[entry("other", 0o100644, "", 1)]),
+    () => system_files(expected, extra=[entry("other", 0o100644, "", 1)]),
     "shared system inode",
   )
   for
@@ -413,22 +357,23 @@ async test "device dependencies retain their payload, mode, links and license" {
       entry("opt/tool", 0o100755, "fixture", 4),
       entry("etc/hidden", 0o100644, "\u007fELF", 4),
     ] {
-    rejects(system_files(d, expected, extra=[extra]), "unexpected system file")
+    rejects(
+      () => system_files(expected, extra=[extra]),
+      "unexpected system file",
+    )
   }
 }
 
 ///|
-async test "size accounting counts linked bytes once and rejects a repeated payload" {
-  let d = workspace()
-  defer @fs.remove(d, recursive=true)
-  async fn sizes(first : String) -> Json {
-    inspect_image(
-      d,
-      newc([
-        entry("init", 0o100755, first, 1, links=2),
-        entry("sbin/init", 0o100755, "init", 1, links=2),
-      ]),
-      op="sizes",
+test "size accounting counts linked bytes once and rejects a repeated payload" {
+  fn sizes(first : String) -> Json raise {
+    @shared.sizes(
+      @shared.open_archive(
+        newc([
+          entry("init", 0o100755, first, 1, links=2),
+          entry("sbin/init", 0o100755, "init", 1, links=2),
+        ]),
+      ),
     )
   }
   assert_eq(sizes(""), {
@@ -438,17 +383,15 @@ async test "size accounting counts linked bytes once and rejects a repeated payl
     "web": 0,
     "nft": 0,
   })
-  rejects(sizes("init"), "duplicate hard link payload")
+  rejects(() => sizes("init"), "duplicate hard link payload")
 }
 
 ///|
-async test "TF label follows the stripped application across hard links" {
-  let d = workspace()
-  defer @fs.remove(d, recursive=true)
+test "TF label follows the stripped application across hard links" {
   let label = "dev-ba7816bf8f01cfea\n"
-  assert_eq(label_check(d, label), s(label.trim().to_owned()))
-  rejects(label_check(d, label, body="abcd"), "does not match")
-  rejects(label_check(d, label, mode=0o100644), "writable")
+  assert_eq(label_check(label), label.trim().to_owned())
+  rejects(() => label_check(label, body="abcd"), "does not match")
+  rejects(() => label_check(label, mode=0o100644), "writable")
   for
     bad in [
       "",
@@ -457,6 +400,6 @@ async test "TF label follows the stripped application across hard links" {
       "bad/" + label,
       "x".repeat(21) + label,
     ] {
-    rejects(label_check(d, bad), "invalid TF build")
+    rejects(() => label_check(bad), "invalid TF build")
   }
 }

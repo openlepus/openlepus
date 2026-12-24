@@ -1,0 +1,98 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/host-tools/network"
+
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/socket",
+  "openlepus/host-tools/lab",
+}
+
+// Values
+pub let all : Bytes
+
+pub fn answer(Bytes, Bytes?, auth? : Bool, nodata? : Bool) -> Bytes
+
+pub async fn check_dhcp(Link) -> Unit
+
+pub async fn check_occupied(Link) -> Unit
+
+pub fn client(Int32) -> Bytes
+
+pub fn dns_answer(Bytes, record? : Bytes, authority? : Bytes, extra? : Bytes, code? : Int32, tc? : Bool, aa? : Bool, ra? : Bool) -> Bytes
+
+pub fn dns_opt(Int32, version? : Byte, code? : Byte) -> Bytes
+
+pub fn dns_record(Int32, Bytes, ttl? : Int32) -> Bytes
+
+pub async fn frame(@socket.Tcp, Bytes) -> Unit
+
+pub async fn packet(@socket.Tcp) -> Bytes
+
+pub fn question(Int32, String, kind? : Int32) -> Bytes
+
+pub async fn relay(@async.TaskGroup, String, String, Array[Bytes], check_lease? : Bool, installed? : Bool, on_line? : (String) -> Unit, async (@socket.Tcp, @lab.Console) -> Unit) -> Unit
+
+pub let router_ip : Bytes
+
+pub async fn udp(@socket.Tcp, Bytes, Bytes, Bytes, Bytes, Int32, Int32, Bytes) -> Unit
+
+pub async fn wired_router(@async.TaskGroup, String, seeded? : Bool, reuse? : Bool, ro? : Bool, small? : Bool, handoff? : Bool, timeout? : Int32, first? : Bool, async (Link) -> Unit) -> Unit
+
+// Errors
+
+// Types and methods
+pub struct Exchange {
+  n : Int32
+  xid : Bytes
+  kind : Int32
+  id : Bytes
+  ci : Bytes?
+  wanted : Bytes?
+  flood : Bool
+  unicast : Bool
+  router : Bool
+  seconds : Int32?
+  payload : Bytes
+  sent : Int64
+}
+
+pub struct Link {
+  scope : LinkScope
+  socket : @socket.Tcp
+  mut gateway : Bytes
+  mut seq : Int32
+  ethernet_id : Bool
+  reference : Bool
+  last : Byte
+  timeout : Int32
+}
+pub async fn Link::bind(Self, Int32, String, requested? : Bytes, omit_id? : Bool, identifier? : Bytes, seconds? : Int32) -> Bytes
+pub async fn Link::lookup(Self, Int32, Bytes, String, Bytes?, previous? : Bytes, timeout? : Int32, aaaa? : Bool) -> Unit
+pub fn Link::new(@socket.Tcp, Bytes, seq? : Int32, scope? : Scope, ethernet_id? : Bool, reference? : Bool, last? : Byte, timeout? : Int32) -> Self
+pub fn Link::next_id(Self) -> Int32
+pub async fn Link::next_response(Self, Map[Bytes, Int32], Array[Bytes], timeout? : Int32) -> Bytes
+pub async fn Link::quiet(Self) -> Unit
+pub async fn Link::receive(Self, Int32, Bytes, Int32, src? : Bytes) -> Bytes
+pub async fn Link::request(Self, Int32, String, Int32, Bytes?, selected? : Bool, unicast? : Bool, nak? : Bool, seconds? : Int32, original? : (Int32, Int64), silent? : Bool, omit_id? : Bool, identifier? : Bytes) -> Bytes
+pub async fn Link::resolve(Self, Int32, Bytes) -> Unit
+pub async fn Link::send_dhcp(Self, Int32, Int32, id? : Bytes, name? : String, ci? : Bytes, wanted? : Bytes, server? : Bytes, xid? : Bytes, flood? : Bool, unicast? : Bool, split? : Bool, invalid? : Bool, large? : Bool, router? : Bool, seconds? : Int32) -> Exchange
+pub async fn Link::transmit(Self, Exchange) -> Unit
+pub fn Link::verify(Self, Exchange, Bytes, nak? : Bool, grant? : Exchange) -> Bytes raise
+
+pub struct LinkScope {
+  server : Bytes
+  first : Bytes
+  spare : Bytes
+  duration : Int32
+  router : Bool
+  dns : Bool
+}
+
+pub(all) enum Scope {
+  Router
+  Rescue(dns~ : Bool)
+}
+
+// Type aliases
+
+// Traits

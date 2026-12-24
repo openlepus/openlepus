@@ -1,10 +1,8 @@
 ///|
 priv struct Entry {
-  name : String
   mode : Int32
   links : Int32
   inode : String
-  offset : Int32
   data : BytesView
   fields : Array[UInt32]
 }
@@ -86,11 +84,9 @@ fn parse_newc(raw : Bytes) -> Map[String, Entry] raise {
       fail("too many archive entries")
     }
     items[name] = {
-      name,
       mode: fields[1].reinterpret_as_int(),
       links: fields[4].reinterpret_as_int(),
       inode: "\{fields[7]}:\{fields[8]}:\{fields[0]}",
-      offset,
       data: raw[offset:offset + size],
       fields,
     }
@@ -99,7 +95,6 @@ fn parse_newc(raw : Bytes) -> Map[String, Entry] raise {
 }
 
 ///|
-#export_name("open_archive")
 pub fn open_archive(raw : Bytes) -> Archive {
   let items = parse_newc(raw) catch {
     err => return { items: {}, error: err.to_string(), }
@@ -118,32 +113,6 @@ fn Archive::checked(self : Archive) -> Map[String, Entry] raise {
 ///|
 pub fn inode(a : Archive, name : String) -> String raise {
   a.checked()[name].inode
-}
-
-///|
-#export_name("archive_index")
-pub fn archive_index(a : Archive) -> String {
-  if a.error != "" {
-    return Json::string(a.error).stringify()
-  }
-  let rows = []
-  for _, e in a.items {
-    let f = e.fields
-    let row : Json = {
-      "name": str(e.name),
-      "mode": number(e.mode),
-      "nlink": number(e.links),
-      "inode": str(e.inode),
-      "uid": Json::number(f[2].to_double()),
-      "gid": Json::number(f[3].to_double()),
-      "rdevMajor": Json::number(f[9].to_double()),
-      "rdevMinor": Json::number(f[10].to_double()),
-      "offset": number(e.offset),
-      "length": number(e.data.length()),
-    }
-    rows.push(row)
-  }
-  Json::array(rows).stringify()
 }
 
 ///|
@@ -282,43 +251,6 @@ pub fn audit(a : Archive) -> Json raise {
   Json::array(
     found.map(row => ({ "name": str(row.0), "reason": str(row.1) } : Json)),
   )
-}
-
-///|
-#export_name("audit_json")
-pub fn audit_json(a : Archive) -> String {
-  audit(a).stringify() catch {
-    err => str(err.to_string()).stringify()
-  }
-}
-
-///|
-/// Guest callers may deliberately edit a decoded inventory before verification.
-/// Pass the current entries, retaining the original payload views.
-#export_name("new_inventory")
-pub fn new_inventory() -> Archive {
-  { items: Map([]), error: "", }
-}
-
-///|
-#export_name("put_entry")
-pub fn put_entry(
-  a : Archive,
-  name : String,
-  mode : Int32,
-  links : Int32,
-  inode : String,
-  data : Bytes,
-) -> Unit {
-  a.items[name] = {
-    name,
-    mode,
-    links,
-    inode,
-    data: data[:],
-    fields: Array::make(13, 0U),
-    offset: 0,
-  }
 }
 
 ///|

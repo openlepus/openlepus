@@ -62,11 +62,11 @@ ramdisk bytes at the BPI-R3 boot offsets. An absent image is reported as
 unavailable. A mismatched image or incomplete reference fails the command.
 Neither command writes media.
 
-Use [readNewc](../tests/e2e/image-busybox-audit.mjs) on the complete archive.
+Use [readNewc](../tests/e2e/host/shared/archive.mbt) on the complete archive.
 Filter by regular file mode and sum data lengths. The writer places each hard
 link group's bytes on one member. The sample had 37 regular names and 30
-distinct inodes. The [production program check](../tests/e2e/device-archive.mjs)
-and [private identity check](../tests/e2e/setup-card.mjs) passed. Repeat both
+distinct inodes. The [production program check](../tests/e2e/host/lab/device.mbt)
+and [private identity check](../tests/e2e/host/lab/image.mbt) passed. Repeat both
 on a fresh build. Certificate lengths may vary. Measure the kernel, partition
 capacity and actual media usage separately. This archive excludes the kernel
 and does not measure memory consumption.
@@ -137,12 +137,12 @@ The [build](../tools/build.mbtx) compiles providers_production with
 debug information (6,085,872 bytes). The archived ARM64 executable matches
 the stripped output byte for byte. Both executables are statically linked.
 Their .text sections match at 3,733,040 bytes. The stripped file has no
-.debug_info or .symtab. The production [archive check](../tests/e2e/device-archive.mjs)
+.debug_info or .symtab. The production [archive check](../tests/e2e/host/lab/device.mbt)
 verifies the hard links for network, manager, httpd, dhcpd, dnsd and ntpd.
 
 The [firewall adapter](../apps/network/forwarding.mbt) lists tables and
 applies rules using /sbin/nft. Inspect ELF dependencies with readelf on the
-[packaged programs and libraries](../tests/e2e/system-libraries.mjs).
+[packaged programs and libraries](../tests/e2e/host/lab/catalog.mbt).
 
 | Firewall dependency | Bytes |
 | --- | ---: |
@@ -318,11 +318,11 @@ fault injections separate.
 | Job and workload | Observed result | Measurement boundary |
 | --- | --- | --- |
 | bpi-r3, [WAN unplugged](../tests/e2e/host/bpi_r3/dashboard_test.mbt), hardware profile in QEMU | PID 1 at 9,232 ms, wired network 9,779 ms, HTTPS 10,344 ms, fresh dashboard 11,153 ms | From [console driver start](../tests/e2e/host/bpi_r3/board_test.mbt) in the hardware-profile invocation. [First GET and Chrome](../tests/e2e/host/bpi_r3/dashboard_test.mbt) check HTTP 200 and fresh state separately. |
-| network, [forwarding](../tests/e2e/forwarding.test.mjs), direct Linux, 1 vCPU | First translated round trip at 926 ms cold and 1,117 ms warm | Use the forwarded row, sampled every 50 ms from QEMU launch or software restart request. The later routing marker includes other services. |
-| services, [lease recovery](../tests/e2e/lease-recovery.test.mjs) | INIT-REBOOT to ARP 19.0 ms. Full 4,096-slot archive to ACK 699.7 ms | Distinct recovery scenarios and end events. DNS remained available during the full-archive case. |
+| network, [forwarding](../tests/e2e/host/lan/forwarding_test.mbt), direct Linux, 1 vCPU | First translated round trip at 926 ms cold and 1,117 ms warm | Use the forwarded row, sampled every 50 ms from QEMU launch or software restart request. The later routing marker includes other services. |
+| services, [lease recovery](../tests/e2e/host/lan/lease_recovery_test.mbt) | INIT-REBOOT to ARP 19.0 ms. Full 4,096-slot archive to ACK 699.7 ms | Distinct recovery scenarios and end events. DNS remained available during the full-archive case. |
 | native, [LAN suites](../.github/ci/lan.sh) | Passed DHCP name reconciliation, TCP DNS on both leased interfaces, WAN lease expiry and upstream recovery | Independent guest clients. No sustained DNS throughput or saturation limit inferred. |
-| native, [provider accounting](../tests/e2e/host/routing/workers_test.mbt) | DNS 672 KiB, DHCP 446 KiB, combined 1,118 KiB | Proportional set size at first verified lease and DNS readiness, guest uptime 11 s |
-| services, [two readers](../tests/e2e/activity.test.mjs) | Guest idle 49,108 KiB and sampled peak 51,328 KiB. No history frames during 5.5 s idle. Largest history frame 5,707 bytes. Trial visible after 1,283 ms. | Guest total minus available memory from the observed feed. Peak over delivered samples only. Idle history silence says nothing about CPU usage. |
+| native, [provider accounting](../tests/e2e/host/lab/workers.mbt) | DNS 672 KiB, DHCP 446 KiB, combined 1,118 KiB | Proportional set size at first verified lease and DNS readiness, guest uptime 11 s |
+| services, [two readers](../tests/e2e/host/lan/activity_test.mbt) | Guest idle 49,108 KiB and sampled peak 51,328 KiB. No history frames during 5.5 s idle. Largest history frame 5,707 bytes. Trial visible after 1,283 ms. | Guest total minus available memory from the observed feed. Peak over delivered samples only. Idle history silence says nothing about CPU usage. |
 
 No matching physical TF boot, idle CPU, memory peak or packet timings were
 collected for fc39480. A spare TF card booted unattended once with the earlier

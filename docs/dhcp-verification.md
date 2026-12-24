@@ -71,7 +71,7 @@ the binding's client. The engine supplies receipt comparisons and reservation lo
 The [trace test](../libs/model/service/dhcp/ownership_wbtest.mbt) checks actual
 rows before and after each event, including two-client completion orders,
 duplicate callbacks, both clock policies, pool migration and restore.
-The checker never chooses an address or sends a reply. The [import test](../tests/e2e/model-imports.test.mjs)
+The checker never chooses an address or sends a reply. The [import test](../tests/e2e/host/services/model_imports_test.mbt)
 keeps the checker and its proof library out of production. No extra table,
 per-lease field or runtime scan is needed.
 
@@ -166,7 +166,7 @@ adapter work. [Generation exhaustion](../libs/model/service/dhcp/internal/state/
 rejects activation.
 A 64-bit revision must not repeat while an old ticket can still be presented.
 Keep [packet tests](../libs/model/service/dhcp/wire_test.mbt), [delivery tests](../libs/model/service/dhcp/delivery_test.mbt)
-and [guest recovery](../tests/e2e/lease-recovery.test.mjs) for these boundaries.
+and [guest recovery](../tests/e2e/host/lan/lease_recovery_test.mbt) for these boundaries.
 
 ## Publication and recovery
 

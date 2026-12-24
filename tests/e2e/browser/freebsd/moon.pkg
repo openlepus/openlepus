@@ -1,0 +1,10 @@
+import {
+  "moonbitlang/core/env",
+  "openlepus/browser" @runner,
+  "openlepus/playwright" @pw,
+  "moonbitlang/async",
+}
+
+supported_targets = "js"
+
+pkgtype(kind: "executable")

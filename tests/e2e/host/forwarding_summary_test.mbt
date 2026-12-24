@@ -1,6 +1,6 @@
 ///|
 fn report(path : String, rows : Json) -> String raise {
-  @shared.summary(path, rows, path)
+  @shared.forwarding_summary(path, @json.from_json(rows), path)
 }
 
 ///|

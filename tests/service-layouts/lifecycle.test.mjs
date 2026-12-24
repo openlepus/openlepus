@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { loopbackPort } from "../e2e/loopback.mjs";
-import { renewLan } from "../e2e/uplink.mjs";
+import { loopbackPort } from "./lab/loopback.mjs";
+import { renewLan } from "./lab/uplink.mjs";
 import {
   admin, boot, networkOnReload, secondAdmin, wiredServices,
-} from "../e2e/router-lab.mjs";
+} from "./lab/router-lab.mjs";
 import { interrupt, manifest, sameRoles, snapshot } from "./roles.mjs";
 
 const layout = process.env.OPENLEPUS_LAYOUT;

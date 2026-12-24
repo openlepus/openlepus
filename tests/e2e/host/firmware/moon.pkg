@@ -3,6 +3,7 @@ import {
   "moonbitlang/core/encoding/hex",
   "moonbitlang/core/crypto/sha256",
   "openlepus/host-tools/lab",
+  "openlepus/host-tools/network",
   "openlepus/host-tools/shared",
   "moonbitlang/core/async",
   "moonbitlang/core/async/process",

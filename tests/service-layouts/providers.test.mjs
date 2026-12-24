@@ -3,13 +3,13 @@ import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { dirname } from "node:path";
 import test from "node:test";
-import { buildPath } from "../e2e/artifacts.mjs";
-import { ACK, client, openDhcp, REQUEST } from "../e2e/dhcp-client.mjs";
-import { query, TXT } from "../e2e/dns-wire.mjs";
-import { loopbackPort } from "../e2e/loopback.mjs";
-import { manifest, sha } from "../e2e/public-archive.mjs";
-import { admin, boot, servicesProfile } from "../e2e/router-lab.mjs";
-import { serviceClient, serviceLan } from "../e2e/service-client.mjs";
+import { buildPath } from "./lab/artifacts.mjs";
+import { ACK, client, openDhcp, REQUEST } from "./lab/dhcp-client.mjs";
+import { query, TXT } from "./lab/dns-wire.mjs";
+import { loopbackPort } from "./lab/loopback.mjs";
+import { manifest, sha } from "./lab/public-archive.mjs";
+import { admin, boot, servicesProfile } from "./lab/router-lab.mjs";
+import { serviceClient, serviceLan } from "./lab/service-client.mjs";
 import { providers, sameRoles, snapshot } from "./roles.mjs";
 
 function providerPlan() {

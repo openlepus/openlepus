@@ -3,8 +3,8 @@ import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import test from "node:test";
-import { query } from "../e2e/dns-wire.mjs";
-import { client, DISCOVER, openDhcp, REQUEST, shareLan } from "../e2e/dhcp-client.mjs";
+import { query } from "../service-layouts/lab/dns-wire.mjs";
+import { client, DISCOVER, openDhcp, REQUEST, shareLan } from "../service-layouts/lab/dhcp-client.mjs";
 import { clientChecks, repairMetrics } from "./client-metrics.mjs";
 
 test("repair times follow replies, including a reordered success across exit", () => {

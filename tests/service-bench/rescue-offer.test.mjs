@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { client, DISCOVER, OFFER, openDhcp } from "../e2e/dhcp-client.mjs";
-import { query } from "../e2e/dns-wire.mjs";
-import { runFirmware } from "../e2e/rescue-guest.mjs";
+import { client, DISCOVER, OFFER, openDhcp } from "../service-layouts/lab/dhcp-client.mjs";
+import { query } from "../service-layouts/lab/dns-wire.mjs";
+import { runFirmware } from "./offer-guest.mjs";
 import { probe } from "./client-lab.mjs";
 
 const ip = last => Buffer.from([10,0,2,last]);
@@ -10,7 +10,7 @@ const ip = last => Buffer.from([10,0,2,last]);
 // An observer reports the policy without installing the offered address.
 // A conflicting offer blocks qualification even though the wire test ran.
 test("observe an occupied recovery address before requesting a lease", {timeout:30000}, async t => {
-  await runFirmware(t, "rescue-dhcp-dns", null, async dir => {
+  await runFirmware(t, "rescue-dhcp-dns", async dir => {
     const occupant = {client:client(240), address:ip(32), arps:0, echoes:0};
     const scope = {
       mac:Buffer.from("525400000301", "hex"), server:ip(15), dns:ip(15),

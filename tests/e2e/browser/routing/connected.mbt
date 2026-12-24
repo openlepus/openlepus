@@ -1,6 +1,6 @@
 ///|
-async fn Lab::connect(self : Lab) -> @pw.Page {
-  let page = self.admin(radio=true)
+async fn Lab::connect(self : Lab, shared~ : Bool = false) -> @pw.Page {
+  let page = self.admin(radio=true, shared~)
   expect("upstream", "upstream ready, WAN management denied")
   for
     text in [

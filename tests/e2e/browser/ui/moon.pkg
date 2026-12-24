@@ -1,0 +1,10 @@
+import {
+  "mizchi/js_core" @js,
+  "moonbitlang/core/env",
+  "openlepus/playwright" @pw,
+  "moonbitlang/async",
+  "moonbitlang/core/async/aqueue",
+  "moonbitlang/core/json",
+} for "test"
+
+supported_targets = "js"

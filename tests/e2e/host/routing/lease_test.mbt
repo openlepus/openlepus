@@ -4,11 +4,11 @@ async test "wired device leases to a single LAN peer with the port roles reverse
     let router = boot_wired(group, dir, reversed=true)
     defer @async.protect_from_cancel(() => router.stop())
     ready(router, "routing ready wan=eth0 lan=eth1")
-    let args = qemu(
+    let args = @lab.qemu(
       @lab.artifact("lab.cpio"),
       "OPENLEPUS_STATION=verify OPENLEPUS_ROLE=lease",
     )
-    link(
+    @lab.link(
       args,
       "lan",
       "21:02",

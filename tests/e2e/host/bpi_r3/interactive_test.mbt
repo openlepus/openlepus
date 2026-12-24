@@ -155,7 +155,7 @@ async fn mac_at(dir : String, node : String) -> String {
 async test "rescue UART inspects live services and recovers individual workers" {
   let data = @lab.load(rescue_profile + "/boot.cpio")
   ignore(@lab.identity(rescue_profile, data, []))
-  let names = hardware_layout(data)
+  let names = @lab.hardware_layout(data)
   for name in ["bin/lsh", "bin/login", "etc/shadow"] {
     assert_false(names.contains(name))
   }

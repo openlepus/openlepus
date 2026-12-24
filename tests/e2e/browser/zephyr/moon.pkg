@@ -1,0 +1,13 @@
+import {
+  "moonbitlang/core/string",
+  "moonbitlang/core/encoding/hex",
+  "openlepus/browser" @runner,
+  "moonbitlang/core/env",
+  "openlepus/playwright" @pw,
+  "moonbitlang/async",
+  "mizchi/js_core" @js,
+}
+
+supported_targets = "js"
+
+pkgtype(kind: "executable")

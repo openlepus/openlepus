@@ -72,7 +72,7 @@ async test "ordinary PRs boot the device and combine storage, board and firmware
     assert_eq(plan([path]), expected(["smoke"], board=true))
   }
   assert_eq(
-    plan(["apps/network/router.mbt", "tests/e2e/dhcpclient.test.mjs"]),
+    plan(["apps/network/router.mbt", "tests/e2e/host/lan/dhcpclient_test.mbt"]),
     expected(["network", "smoke"]),
   )
   assert_eq(
@@ -103,7 +103,11 @@ async test "the manager adapter and operation results retain the same update cov
 }
 
 ///|
-async test "each embedded Rescue asset selects its firmware consumer independently" {
+async test "Rescue changes select the affected guest profiles" {
+  assert_eq(
+    plan(["tests/e2e/host/rescue/rescue_dns_test.mbt"]),
+    expected(["boot", "install", "media", "rescue", "smoke"]),
+  )
   for
     path in [
       "public/diagnostics.js", "public/mark.webp", "diagnostics/main.mbt",

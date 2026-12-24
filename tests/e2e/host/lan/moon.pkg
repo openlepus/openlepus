@@ -1,0 +1,22 @@
+import {
+  "moonbitstack/moonhttp/header",
+  "moonbitstack/moonhttp/http2",
+  "moonbitstack/moonhttp/hpack",
+  "moonbitlang/core/json",
+  "openlepus/host-tools/shared",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/encoding/hex",
+  "moonbitlang/core/hash/crc32",
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/async/aqueue",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/string",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/env",
+  "moonbitlang/core/async",
+  "openlepus/host-tools/lab",
+  "openlepus/host-tools/network",
+  "moonbitlang/core/async/socket",
+} for "test"
+
+supported_targets = "native"

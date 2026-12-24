@@ -8,8 +8,4 @@ import {
   "moonbitlang/core/path",
 }
 
-pkgtype(kind: "foreign_library")
-
-options(
-  link: { "js": { "format": "cjs" } },
-)
+supported_targets = "native"

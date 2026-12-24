@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Exercise the public launcher with only the Linux and MoonBit tools on PATH.
-# The hosted runner also has Node installed for the legacy suites.
+# Limit the host checks to the declared build tools and system utilities.
 set -euo pipefail
 bin=$(mktemp -d)
 trap 'rm -rf -- "$bin"' EXIT
@@ -19,4 +18,4 @@ if command -v node || command -v npm; then
 fi
 moon run tools/e2e.mbtx -- host-tools
 moon run tools/e2e.mbtx -- guest-plan
-moon -C tests/e2e/host test bpi_r3/serial_test.mbt bpi_r3/trace --deny-warn
+moon -C tests/e2e/host test network bpi_r3/serial_test.mbt bpi_r3/trace --deny-warn

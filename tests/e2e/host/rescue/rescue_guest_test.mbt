@@ -1,0 +1,175 @@
+///|
+priv struct RescueGuest {
+  port : String
+  qmp : String
+  samples : Array[Map[String, Int64]]
+  dns : Bool
+  group : @async.TaskGroup
+}
+
+///|
+async fn RescueGuest::connect(self : RescueGuest) -> @network.Link {
+  @network.Link::new(
+    @socket.Tcp::connect(@socket.Addr::parse("127.0.0.1:" + self.port)),
+    b"\x52\x54\x00\x00\x03\x01",
+    timeout=2000,
+    scope=Rescue(dns=self.dns),
+  )
+}
+
+///|
+async fn RescueGuest::peer(
+  self : RescueGuest,
+  mode : String,
+  probe~ : Bool = false,
+) -> @lab.Console {
+  let args = @lab.qemu(
+    @lab.artifact("lab.cpio"),
+    "OPENLEPUS_STATION=verify OPENLEPUS_ROLE=rescue-client mac80211_hwsim.radios=0 OPENLEPUS_RESCUE_CLIENT=" +
+    mode +
+    (if probe { " OPENLEPUS_DNS_PROBE=verify" } else { "" }),
+  )
+  @lab.link(
+    args,
+    "lan",
+    "03:02",
+    "server=off,addr.type=inet,addr.host=127.0.0.1,addr.port=" + self.port,
+  )
+  @lab.console(self.group, args)
+}
+
+///|
+async fn RescueGuest::runtime(self : RescueGuest) -> Map[String, Int64] {
+  let count = self.samples.length()
+  assert_true(count > 0)
+  @async.with_timeout(5000, () => {
+    while self.samples.length() == count ||
+          (self.dns && self.samples.last().unwrap()["dns_active"] != 0L) {
+      @async.sleep(100)
+    }
+  })
+  let end = self.samples.last().unwrap()
+  assert_true(end["ms"] > self.samples[count - 1]["ms"])
+  assert_eq(end["errors"] + end["alloc_errors"], 0L)
+  for name in ["heap_peak", "lwip_peak"] {
+    assert_true(end[name] > 0L && end[name] <= 65536L)
+  }
+  assert_true(end["tcp_peak"] <= 24L)
+  assert_eq(end["udp_peak"], if self.dns { 1L } else { 0L })
+  if self.dns {
+    assert_eq(end["udp_used"], 1L)
+    assert_true(end["dns_udp"] > 0L && end["tcp_peak"] > 0L)
+  }
+  end
+}
+
+///|
+fn counters(line : String) -> Map[String, Int64] {
+  let row : Map[String, Int64] = Map([])
+  for item in line.split(" ") {
+    if item.split_once("=") is Some((k, v)) &&
+      (Some(@string.parse_int64(v)) catch { _ => None }) is Some(n) {
+      row[k.to_owned()] = n
+    }
+  }
+  row
+}
+
+///|
+async fn rescue_guest(
+  group : @async.TaskGroup,
+  dir : String,
+  name : String,
+  medium : String,
+  run : async (RescueGuest) -> Unit,
+) -> Unit {
+  let efi = @env.get_env_var("OPENLEPUS_RESCUE_FIRMWARE").unwrap_or(
+    @env.get_env_var("OPENLEPUS_EFI").unwrap_or(""),
+  )
+  guard efi != "" else { fail("set OPENLEPUS_RESCUE_FIRMWARE") }
+  let qmp = @lab.free_port()
+  let port = @lab.free_port()
+  let args = [
+    "-machine",
+    "virt,acpi=off",
+    "-cpu",
+    "cortex-a57",
+    "-accel",
+    "tcg",
+    "-m",
+    "512",
+    "-nodefaults",
+    "-no-user-config",
+    "-display",
+    "none",
+    "-serial",
+    "stdio",
+    "-monitor",
+    "none",
+    "-no-reboot",
+    "-bios",
+    efi,
+    "-kernel",
+    @lab.artifact(name + ".efi"),
+    "-device",
+    "virtio-rng-device",
+    "-qmp",
+    "tcp:127.0.0.1:" + qmp + ",server=on,wait=off",
+  ]
+  @lab.link(
+    args,
+    "lan",
+    "03:01",
+    "server=on,addr.type=inet,addr.host=127.0.0.1,addr.port=" + port,
+  )
+  if medium != "" {
+    let disk = dir + (if medium == "state" { "/state.img" } else { "/disk" })
+    let throttle = match medium {
+      "damaged" => {
+        @lab.damaged_disk(disk)
+        ""
+      }
+      "state" => ""
+      "blank" => {
+        ignore(
+          @process.run("truncate", ["-s", "145M", disk], accepted_exit_code=c => {
+            c == 0
+          }),
+        )
+        ",throttling.bps-read=33554432"
+      }
+      _ => fail("unknown media")
+    }
+    args.append([
+      "-drive",
+      "if=none,id=bad,file=" + disk + ",format=raw,readonly=on" + throttle,
+      "-device",
+      "virtio-blk-device,drive=bad",
+    ])
+  }
+  let guest : RescueGuest = {
+    group,
+    port,
+    qmp,
+    dns: name.contains("-dns"),
+    samples: [],
+  }
+  let server = @lab.console(group, args, on_line=line => {
+    if line.contains("RESCUE_METRICS ") {
+      guest.samples.push(counters(line))
+    }
+  })
+  defer @async.protect_from_cancel(() => server.machine.stop())
+  ignore(server.until("SNP initialized", timeout=30000))
+  ignore(server.until("SNP + lwIP listening 10.0.2.15:80", timeout=30000))
+  let n = @lab.media_read(guest.qmp, medium != "")
+  assert_true(n < 1048576L && (n > 0L) == (medium != ""))
+  run(guest)
+  let total = @lab.media_read(guest.qmp, medium != "")
+  if medium == "blank" {
+    assert_true(total >= 152043520L)
+  }
+}
+
+///|
+let rescue_lock : @async.Mutex = @async.Mutex()

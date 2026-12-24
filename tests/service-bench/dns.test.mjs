@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { client } from "../e2e/dhcp-client.mjs";
-import { firmware, servicesProfile } from "../e2e/router-lab.mjs";
+import { client } from "../service-layouts/lab/dhcp-client.mjs";
+import { firmware, servicesProfile } from "../service-layouts/lab/router-lab.mjs";
 import { clientLab, questions as bank, checkAnswer, lanPss } from "./client-lab.mjs";
 
 // Preserve the original 32 names and cross-client cache order.

@@ -13,7 +13,7 @@ async fn Network::start(self : Network, role : String) -> @lab.Console {
   let router = role == "router"
   let wired = self.scenario is ("offline" | "read-only")
   let wan = self.scenario == "wan"
-  let dual = profile() is ("native" | "dns")
+  let dual = @lab.profile() is ("native" | "dns")
   let mut cmd = "OPENLEPUS_ROLE=" + role
   if router && wired {
     cmd += " mac80211_hwsim.radios=0 OPENLEPUS_WAN=eth1 OPENLEPUS_LAN=eth0"
@@ -39,19 +39,19 @@ async fn Network::start(self : Network, role : String) -> @lab.Console {
       }
     }
   }
-  if router && profile() != "combined" {
-    cmd += " OPENLEPUS_SERVICES=" + profile()
+  if router && @lab.profile() != "combined" {
+    cmd += " OPENLEPUS_SERVICES=" + @lab.profile()
   }
   let image = if !router {
     @lab.artifact("lab.cpio")
   } else if wired {
-    wired_image(self.dir)
+    @lab.wired_image(self.dir)
   } else {
-    wired_image(self.dir, image="admin/router.cpio")
+    @lab.wired_image(self.dir, image="admin/router.cpio")
   }
-  let args = qemu(image, cmd)
+  let args = @lab.qemu(image, cmd)
   let control = router &&
-    (wan || (self.scenario == "interrupted" && profile() == "native"))
+    (wan || (self.scenario == "interrupted" && @lab.profile() == "native"))
   // Have QEMU connect to the test. No guest monitor listens on the host.
   let listener = if control {
     Some(@socket.TcpServer(@socket.Addr::parse("127.0.0.1:0")))
@@ -73,14 +73,14 @@ async fn Network::start(self : Network, role : String) -> @lab.Console {
         "tcp:127.0.0.1:" + server.local_addr().port.to_string(),
       ])
     }
-    state_disk(args, self.dir, ro=self.scenario == "read-only")
+    @lab.state_disk(args, self.dir, ro=self.scenario == "read-only")
   }
   let endpoint = (if router { "server=on" } else { "server=off" }) +
     ",addr.type=unix,addr.path=" +
     self.dir +
     "/"
   if role != "client" {
-    link(
+    @lab.link(
       args,
       "wan",
       (if wired { "11" } else { "01" }) + (if router { ":01" } else { ":02" }),
@@ -89,7 +89,16 @@ async fn Network::start(self : Network, role : String) -> @lab.Console {
     )
   }
   if !wired && role != "upstream" {
-    link(args, "lan", if router { "02:01" } else { "02:02" }, endpoint + "lan")
+    @lab.link(
+      args,
+      "lan",
+      if router {
+        "02:01"
+      } else {
+        "02:02"
+      },
+      endpoint + "lan",
+    )
   }
   if role == "client" || (router && wired) {
     let (name, net, target, mac) = if wired {
@@ -232,37 +241,7 @@ async fn Network::dispatch(self : Network, body : String) -> String {
     }
     [role, op, .. rest] => {
       guard self.guests.get(role) is Some(vm) else { fail("unknown guest") }
-      match (op, rest) {
-        ("lease", []) => vm.lease()
-        ("renew", [dns]) => {
-          vm.send("renew-lan")
-          ignore(vm.until("^init: renew-lan$"))
-          let lease = vm.lease()
-          if dns == "true" {
-            assert_eq(vm.until("^dns tcp wired "), "dns tcp wired ready")
-          }
-          assert_true(vm.until("^relay ") is ("relay ready" | "relay retained"))
-          lease
-        }
-        ("command", [name]) => command(vm, name)
-        ("send", [command]) => {
-          vm.send(command)
-          ""
-        }
-        ("starts", []) => {
-          vm.milestones(["init: started", "OpenLepus OS  manager ready"])
-          ""
-        }
-        ("expect" | "live", [text, ms]) => {
-          if op == "live" {
-            while vm.lines.try_get() is Some(_) {
-              ()
-            }
-          }
-          vm.until(text, timeout=@string.parse_int(ms))
-        }
-        _ => fail("invalid console request")
-      }
+      vm.dispatch(op, rest)
     }
     _ => fail("invalid lab request")
   }

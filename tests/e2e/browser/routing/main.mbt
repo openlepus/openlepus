@@ -50,6 +50,11 @@ async fn main {
   let client = @pw.driver().request().new_context(timeout=250000)
   channel.val = Some(client)
   defer @async.protect_from_cancel(() => client.dispose())
+  if scenario == "rescue-peer" {
+    return @async.with_timeout(@string.parse_int(timeout), () => {
+      rescue_peer(port)
+    })
+  }
   let pin = @env.get_env_var("OPENLEPUS_PIN").unwrap_or("")
   let args : FixedArray[String] = if pin == "" {
     []
@@ -61,6 +66,15 @@ async fn main {
   let lab : Lab = { browser, origin: "https://127.0.0.1:" + port, readers: [], }
   @async.with_timeout(@string.parse_int(timeout), () => {
     match scenario {
+      "standalone" => standalone(browser, "http://127.0.0.1:" + port)
+      "embedded" => embedded(lab)
+      "forwarding" => {
+        let page = lab.admin()
+        page.locator("#update-toggle").click()
+        page.locator("#show-restart:enabled").click()
+        act("warm")
+        page.locator("#do-restart").click()
+      }
       "r3-en-US" | "r3-zh-CN" => board_operations(lab, scenario == "r3-en-US")
       "r3-reserve" | "r3-restore" => reservations(lab, scenario == "r3-restore")
       "r3-trial" | "r3-saved" => board_lan(lab, scenario == "r3-saved")
@@ -78,6 +92,15 @@ async fn main {
         firmware(lab, name[4:].to_owned(), port)
       "interrupted" => interrupted(lab)
       "services" => services(lab)
+      "lan-reboot" => lan_reboot(lab)
+      "dns-pool" => dns_pool(lab)
+      "lease-events" => lease_events(lab)
+      "activity" => activity(lab)
+      "scope-shared" | "scope-separate" =>
+        lan_scope(lab, scenario == "scope-shared")
+      "reservation-ui" => reservation_ui(lab)
+      "reservation-lease" => reservation_lease(lab)
+      "restart" => restart_services(lab)
       "wan" => wan(lab)
       "absent" | "unknown" => inventory(lab, scenario == "absent")
       "read-only" | "offline" => wired(lab, scenario == "read-only")

@@ -65,33 +65,16 @@ pub fn check_commands(
 }
 
 ///|
-#export_name("command_error")
-pub fn command_error(
-  a : Archive,
-  paths : String,
-  lepus : Bytes,
-  init : Bytes,
-  legacy : Bool,
-) -> String {
-  check_commands(a, @json.from_json(@json.parse(paths)), lepus, init, legacy) catch {
-    err => return err.to_string()
-  }
-  ""
-}
-
-///|
 struct SystemFiles {
   files : Map[String, (Int32, Bytes)]
 }
 
 ///|
-#export_name("new_system")
 pub fn new_system() -> SystemFiles {
   { files: {}, }
 }
 
 ///|
-#export_name("expect_file")
 pub fn expect_file(
   system : SystemFiles,
   path : String,
@@ -143,19 +126,6 @@ pub fn check_system(
       fail("unexpected system file " + path)
     }
   }
-}
-
-///|
-#export_name("system_error")
-pub fn system_error(
-  a : Archive,
-  system : SystemFiles,
-  commands : String,
-) -> String {
-  check_system(a, system, @json.from_json(@json.parse(commands))) catch {
-    err => return err.to_string()
-  }
-  ""
 }
 
 ///|
@@ -249,23 +219,6 @@ pub fn sizes(a : Archive) -> Json raise {
   result["web"] = number(web)
   result["nft"] = number(nft)
   Json::object(result)
-}
-
-///|
-#export_name("label_json")
-pub fn label_json(a : Archive) -> String {
-  let label = tf_label(a) catch {
-    err => return str(err.to_string()).stringify()
-  }
-  Json::array([str(label)]).stringify()
-}
-
-///|
-#export_name("sizes_json")
-pub fn sizes_json(a : Archive) -> String {
-  sizes(a).stringify() catch {
-    err => str(err.to_string()).stringify()
-  }
 }
 
 ///|

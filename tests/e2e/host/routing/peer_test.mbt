@@ -1,46 +1,18 @@
 ///|
 /// Independent Ethernet peer for QEMU's length-prefixed stream. The only
 /// host listener is an ephemeral loopback socket. No host DHCP is involved.
-let mac : Bytes = b"\x52\x54\x00\x00\x13\x0a"
+let mac : Bytes = @network.client(10)
 
 ///|
 let gateway : Bytes = b"\x52\x54\x00\x00\x12\x01"
 
 ///|
-let server : Bytes = b"\x0a\x2a\x00\x01"
+let server : Bytes = @network.router_ip
 
 ///|
-let broadcast : Bytes = b"\xff\xff\xff\xff\xff\xff"
+let broadcast : Bytes = @network.all
 
 ///|
-fn datagram(payload : Bytes, address? : Bytes) -> Bytes {
-  let (dst, src, ip, ports) = match address {
-    Some(addr) => (gateway, addr, server, b"\xc0\x04\x00\x35")
-    None =>
-      (broadcast, b"\x00\x00\x00\x00", b"\xff\xff\xff\xff", b"\x00\x44\x00\x43")
-  }
-  let len = payload.length() + 28
-  let header = @lab.join_bytes([
-    b"\x45\x00",
-    @lab.word(len),
-    b"\x00\x00\x00\x00\x40\x11",
-  ])
-  @lab.join_bytes([
-    b"\x00\x00",
-    @lab.word(len + 14),
-    dst,
-    mac,
-    b"\x08\x00",
-    header,
-    @lab.checksum(@lab.join_bytes([header, src, ip])),
-    src,
-    ip,
-    ports,
-    @lab.word(len - 20),
-    b"\x00\x00",
-    payload,
-  ])
-}
 
 ///|
 fn dhcp(id : Bytes, requested : Bytes?) -> Bytes {
@@ -65,7 +37,7 @@ fn dhcp(id : Bytes, requested : Bytes?) -> Bytes {
     options,
     b"\x37\x06\x01\x03\x06\x3a\x3b\x3d\xff",
   ])
-  datagram(@lab.join_bytes([msg, Bytes::make(300 - msg.length(), 0)]))
+  @lab.join_bytes([msg, Bytes::make(300 - msg.length(), 0)])
 }
 
 ///|
@@ -74,9 +46,7 @@ fn dhcp(id : Bytes, requested : Bytes?) -> Bytes {
 async fn receive(socket : @socket.Tcp, port : Int32, address? : Bytes) -> Bytes {
   @async.with_timeout(10000, () => {
     for ;; {
-      let prefix = socket.read_exactly(4)
-      assert_eq(@lab.u16(prefix, 0), 0)
-      let frame = socket.read_exactly(@lab.u16(prefix, 2))
+      let frame = @network.packet(socket)
       if frame.length() < 42 {
         continue
       }
@@ -138,7 +108,16 @@ async fn exchange(
   requested : Bytes?,
 ) -> Bytes {
   let start = @async.now()
-  socket.write(dhcp(id, requested))
+  @network.udp(
+    socket,
+    mac,
+    broadcast,
+    Bytes::make(4, 0),
+    Bytes::make(4, 255),
+    68,
+    67,
+    dhcp(id, requested),
+  )
   let msg = receive(socket, 67)
   guard msg.length() >= 240 &&
     msg[:3] == b"\x02\x01\x06"[:] &&
@@ -148,7 +127,7 @@ async fn exchange(
     fail("unexpected BOOTP reply")
   }
   let opts = @lab.dhcp_options(msg)
-  let native = profile() is ("native" | "dhcp")
+  let native = @lab.profile() is ("native" | "dhcp")
   assert_eq(
     opts.get(53),
     Some(if requested is None { b"\x02" } else { b"\x05" }),
@@ -235,7 +214,7 @@ async fn service_client(kind : Int32) -> Unit {
           @lab.join_bytes([name, @lab.word(1), @lab.word(1)])
         },
       ])
-      socket.write(datagram(query, address~))
+      @network.udp(socket, mac, gateway, address, server, 49156, 53, query)
       let reply = receive(socket, 53, address~)
       guard reply.length() >= 12 else { fail("short DNS response") }
       assert_eq(@lab.u16(reply, 0), 0x7100 + n)
@@ -244,7 +223,7 @@ async fn service_client(kind : Int32) -> Unit {
         assert_eq(code, 0)
         assert_eq(@lab.u16(reply, 6), 1)
         assert_true(reply[:].has_suffix(b"\x05wired"))
-      } else if profile() is ("dns" | "native") {
+      } else if @lab.profile() is ("dns" | "native") {
         assert_eq(code, 1)
       } else {
         assert_true(code is (1 | 5))

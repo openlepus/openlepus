@@ -1,0 +1,16 @@
+import {
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/encoding/hex",
+  "moonbitlang/core/string",
+  "moonbitlang/core/hash/crc32",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/socket",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/env",
+  "moonbitlang/core/path",
+  "moonbitlang/core/encoding/utf8",
+  "openlepus/host-tools/lab",
+  "openlepus/host-tools/network",
+} for "test"
+
+supported_targets = "native"

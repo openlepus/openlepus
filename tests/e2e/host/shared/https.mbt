@@ -18,13 +18,11 @@ struct Roles {
 }
 
 ///|
-#export_name("new_roles")
 pub fn new_roles(embedded : Bool) -> Roles {
   { embedded, managers: [], workers: [], ready: 0, }
 }
 
 ///|
-#export_name("role_line")
 pub fn role_line(t : Roles, line : String) -> Unit {
   let worker = if t.embedded {
     "/sbin/httpd httpd pid="
@@ -43,7 +41,6 @@ pub fn role_line(t : Roles, line : String) -> Unit {
 }
 
 ///|
-#export_name("role_report")
 pub fn role_report(t : Roles) -> String {
   guard t.managers is [manager] &&
     t.workers is [worker] &&
@@ -69,7 +66,6 @@ struct Https {
 }
 
 ///|
-#export_name("new_https")
 pub fn new_https(expected : Bool) -> Https {
   {
     expected,
@@ -84,7 +80,6 @@ pub fn new_https(expected : Bool) -> Https {
 }
 
 ///|
-#export_name("proxy")
 pub fn proxy(t : Https) -> Bool {
   t.stage == 5
 }
@@ -156,18 +151,6 @@ fn serial_event(t : Https, line : String) -> String {
 ///|
 /// Unknown serial lines never enter the log. Proxy stages have their own budget.
 pub fn serial(t : Https, line : String, ms : Int32) -> Unit {
-  serial_clock(t, line, () => ms)
-}
-
-///|
-#cfg(target="js")
-#export_name("serial")
-pub fn serial_js(t : Https, line : String, clock : () -> Int32) -> Unit {
-  serial_clock(t, line, clock)
-}
-
-///|
-fn serial_clock(t : Https, line : String, clock : () -> Int32) -> Unit {
   if line.length() > 180 {
     return
   }
@@ -175,7 +158,7 @@ fn serial_clock(t : Https, line : String, clock : () -> Int32) -> Unit {
   if t.expected && index >= 0 {
     if index > t.stage {
       t.stage = index
-      t.events.push("\{clock()}:\{line}")
+      t.events.push("\{ms}:\{line}")
     }
     return
   }
@@ -184,16 +167,15 @@ fn serial_clock(t : Https, line : String, clock : () -> Int32) -> Unit {
   }
   let event = serial_event(t, line)
   if event != "" {
-    t.events.push("\{clock()}:\{event}")
+    t.events.push("\{ms}:\{event}")
     t.serial_count += 1
     if t.serial_count == 16 {
-      t.events.push("\{clock()}:serial-limit")
+      t.events.push("\{ms}:serial-limit")
     }
   }
 }
 
 ///|
-#export_name("attach")
 pub fn attach(t : Https, ms : Int32) -> Bool {
   if t.attached {
     return false
@@ -294,20 +276,6 @@ pub fn client(
 }
 
 ///|
-#export_name("client_event")
-pub fn client_event(
-  t : Https,
-  ms : Int32,
-  event : String,
-  args : String,
-) -> Unit {
-  let data = @json.parse(args) catch { _ => return }
-  if data is [value, read, written] {
-    client(t, ms, event, value, read, written)
-  }
-}
-
-///|
 fn version(raw : String) -> String {
   let parts = raw.split(".").to_array()
   guard parts is [a, b, c, ..] && decimal(a, 3) && decimal(b, 3) else {
@@ -336,12 +304,6 @@ pub fn https_report(
 }
 
 ///|
-#export_name("report_json")
-pub fn report_json(
-  t : Https,
-  outcome : String,
-  node : String,
-  ssl : String,
-) -> String {
-  https_report(t, @json.parse(outcome) catch { _ => Json::null() }, node, ssl)
+pub fn native_report(t : Https, passed : Bool) -> String {
+  "HTTPS curl passed=\{passed} proxy=\{proxy(t)} ms " + t.events.join(" ")
 }

@@ -3,7 +3,12 @@ let initial_settings =
   #|{"wan_mode":"Static","wan":"192.0.2.2","wan_prefix":24,"gateway":"192.0.2.1","resolver":"192.0.2.1","lan":"10.42.0.1","lan_prefix":24,"first":"10.42.0.100","last":"10.42.0.150","allow_http":true}
 
 ///|
-async fn online(b : Board, l : Link, ip : Bytes, phase : String) -> Unit {
+async fn online(
+  b : Board,
+  l : @network.Link,
+  ip : Bytes,
+  phase : String,
+) -> Unit {
   let mac = @hex.decode(
     mac_at(b.dir, "mdio-bus/switch@31/ports/port@0").replace_all(
       old=":",
@@ -15,11 +20,11 @@ async fn online(b : Board, l : Link, ip : Bytes, phase : String) -> Unit {
   let resolver = b"\xc0\x00\x02\x01"
   let source = b"\xc0\x00\x02\x02"
   let value = Some(b"\xcb\x00\x71\x07")
-  let peer = client(21)
-  frame(
+  let peer = @network.client(21)
+  @network.frame(
     wan,
     @lab.join_bytes([
-      all,
+      @network.all,
       peer,
       b"\x08\x06\x00\x01\x08\x00\x06\x04\x00\x01",
       peer,
@@ -31,13 +36,13 @@ async fn online(b : Board, l : Link, ip : Bytes, phase : String) -> Unit {
   async fn receive(arp : Bool) -> Bytes {
     @async.with_timeout(10000, () => {
       for ;; {
-        let f = packet(wan)
+        let f = @network.packet(wan)
         if f.length() < 42 {
           continue
         }
         if @lab.u16(f, 12) == 0x806 && f[38:42] == resolver[:] {
           if @lab.u16(f, 20) == 1 {
-            frame(
+            @network.frame(
               wan,
               @lab.join_bytes([
                 mac, peer, b"\x08\x06\x00\x01\x08\x00\x06\x04\x00\x02", peer, resolver,
@@ -62,13 +67,22 @@ async fn online(b : Board, l : Link, ip : Bytes, phase : String) -> Unit {
   }
   assert_eq(receive(true), mac)
   for direct in [false, true] {
-    l.seq += 1
-    let q = question(
-      l.seq,
+    let seq = l.next_id()
+    let q = @network.question(
+      seq,
       (if direct { "route." } else { "resolver." }) + phase + ".example",
     )
-    let target = if direct { resolver } else { router_ip }
-    udp(l.socket, client(10), l.gateway, ip, target, 49156, 53, q)
+    let target = if direct { resolver } else { @network.router_ip }
+    @network.udp(
+      l.socket,
+      @network.client(10),
+      l.gateway,
+      ip,
+      target,
+      49156,
+      53,
+      q,
+    )
     let f = receive(false)
     let data = f[42:34 + @lab.u16(f, 38)].to_owned()
     if direct {
@@ -77,7 +91,7 @@ async fn online(b : Board, l : Link, ip : Bytes, phase : String) -> Unit {
     } else {
       assert_true(data[2:] == q[2:])
     }
-    udp(
+    @network.udp(
       wan,
       peer,
       mac,
@@ -85,9 +99,12 @@ async fn online(b : Board, l : Link, ip : Bytes, phase : String) -> Unit {
       source,
       53,
       @lab.u16(f, 34),
-      answer(data, value, auth=false),
+      @network.answer(data, value, auth=false),
     )
-    assert_eq(l.receive(10, ip, 53, src=target), answer(q, value, auth=false))
+    assert_eq(
+      l.receive(10, ip, 53, src=target),
+      @network.answer(q, value, auth=false),
+    )
   }
 }
 
@@ -139,9 +156,18 @@ async test "LAN leases survive WAN loss, NAT reconnection and confirmed pool cha
           ip = l.bind(10, "Desk")
           l.lookup(10, ip, "desk", Some(ip))
           online(b, l, ip, "first")
-          let q = question(500, "offline.example")
-          udp(l.socket, client(10), l.gateway, ip, router_ip, 49156, 53, q)
-          assert_eq(l.receive(10, ip, 53), answer(q, None, auth=false))
+          let q = @network.question(500, "offline.example")
+          @network.udp(
+            l.socket,
+            @network.client(10),
+            l.gateway,
+            ip,
+            @network.router_ip,
+            49156,
+            53,
+            q,
+          )
+          assert_eq(l.receive(10, ip, 53), @network.answer(q, None, auth=false))
           ignore(l.request(10, "Desk", 3, Some(ip), unicast=true))
           l.lookup(10, ip, "desk", Some(ip))
           online(b, l, ip, "reconnected")

@@ -37,8 +37,23 @@ let production : Bool = !reference && !upgrade
 let recovery : Bool = !install && env("RECOVERY") != ""
 
 ///|
+let shell_profile : String = if env("INSTALLED_DEVELOPMENT") == "1" {
+  "development"
+} else if env("INSTALLED_MAINTENANCE") == "1" {
+  "maintenance"
+} else {
+  ""
+}
+
+///|
 let images : String = (if direct { "direct" } else { "efi" }) +
-  (if reference { "-lab-reference" } else { "" })
+  (if reference {
+    "-lab-reference"
+  } else if shell_profile != "" {
+    "-" + shell_profile
+  } else {
+    ""
+  })
 
 ///|
 fn image(name : String) -> String {

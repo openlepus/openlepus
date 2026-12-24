@@ -1,5 +1,5 @@
 ///|
-fn stages(path : String) -> Array[Array[String]] {
+pub fn stages(path : String) -> Array[Array[String]] {
   let firmware = match path {
     "Direct EFI" =>
       [
@@ -37,12 +37,6 @@ fn stages(path : String) -> Array[Array[String]] {
     ["https", "lan", "policy"],
     ["routing", "forwarding-enabled", "dhcp-dns", "https"],
   ]
-}
-
-///|
-#export_name("stage_list")
-pub fn stage_list(path : String) -> String {
-  Json::array(stages(path).map(row => Json::array(row.map(str)))).stringify()
 }
 
 ///|
@@ -100,13 +94,11 @@ struct Forwarding {
 }
 
 ///|
-#export_name("new_forwarding")
 pub fn new_forwarding() -> Forwarding {
   { seq: 0L, down: false, start: 0.0, marks: {}, }
 }
 
 ///|
-#export_name("begin_boot")
 pub fn begin_boot(t : Forwarding, phase : String, start : Double) -> Unit {
   t.start = start
   t.marks = {}
@@ -116,20 +108,18 @@ pub fn begin_boot(t : Forwarding, phase : String, start : Double) -> Unit {
 }
 
 ///|
-#export_name("connected")
 pub fn connected(t : Forwarding) -> Bool {
   t.marks.contains("forwarded") && !t.down
 }
 
 ///|
 /// Sequence numbers span boots. A client loss must precede a fresh reply.
-#export_name("observe")
 pub fn observe(
   t : Forwarding,
   role : String,
   line : String,
   now : Double,
-) -> String {
+) -> (String, Int32)? {
   let name = match role {
     "router" => banner(line)
     "client" => {
@@ -137,28 +127,28 @@ pub fn observe(
         state is ("up" | "down") &&
         decimal(n, 19) &&
         !n.has_prefix("0") else {
-        return ""
+        return None
       }
-      let seq = @string.parse_int64(n, radix=10) catch { _ => return "" }
+      let seq = @string.parse_int64(n, radix=10) catch { _ => return None }
       if seq <= t.seq {
-        return ""
+        return None
       }
       t.seq = seq
       let recovered = t.down && state == "up"
       t.down = state == "down"
       if !recovered || !t.marks.contains("pid1") {
-        return ""
+        return None
       }
       "forwarded"
     }
-    _ => return ""
+    _ => return None
   }
   if name == "" || t.marks.contains(name) {
-    return ""
+    return None
   }
   let ms = @math.floor(now - t.start + 0.5).to_int()
   t.marks[name] = ms
-  Json::array([str(name), number(ms)]).stringify()
+  Some((name, ms))
 }
 
 ///|
@@ -176,8 +166,11 @@ fn cell(values : Array[Int32], total : Int32) -> String {
 }
 
 ///|
-pub fn summary(path : String, rows : Json, profile : String) -> String raise {
-  let data : Array[(String, Map[String, Int32])] = @json.from_json(rows)
+pub fn forwarding_summary(
+  path : String,
+  data : Array[(String, Map[String, Int32])],
+  profile : String,
+) -> String {
   let groups = ["cold", "warm"].map(phase => {
     data.filter(row => row.0 == phase).map(row => row.1)
   })
@@ -231,9 +224,6 @@ pub fn summary(path : String, rows : Json, profile : String) -> String raise {
 }
 
 ///|
-#export_name("summary_json")
-pub fn summary_json(path : String, rows : String, profile : String) -> String {
-  summary(path, @json.parse(rows), profile) catch {
-    _ => abort("invalid forwarding measurements")
-  }
+pub fn forwarding_times(t : Forwarding) -> Map[String, Int32] {
+  t.marks.copy()
 }
