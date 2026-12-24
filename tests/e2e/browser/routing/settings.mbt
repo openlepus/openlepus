@@ -67,7 +67,7 @@ async fn Lab::settings(
     suffix.contains("上传"),
   )
   change()
-  assert_true(read(client, "Connection refused").contains("192.0.2.1"))
+  expect(client, "^probe refused destination=192.0.2.1$")
   expect(router, "^station source=192.0.2.3$")
   let trial = self.reload(en)
   assert_eq(

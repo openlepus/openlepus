@@ -124,6 +124,8 @@ async fn lifecycle_event(event : String) -> Unit {
 
 ///|
 async fn client() -> Unit {
+  // The relay runs in its own guest, outside the router’s ping group policy.
+  @fs.write_text("/proc/sys/net/ipv4/ping_group_range", "0 0\n")
   let first = @fs.read_text("/sys/class/net/eth0/address").trim()
   let (lan, host) = if first == "52:54:00:00:02:02" {
     ("eth0", "eth1")
@@ -195,9 +197,16 @@ async fn lease(lan : String) -> Unit {
 }
 
 ///|
-async fn peer_get(url : String, timeout : Int32) -> String {
+async fn peer_get(host : String, timeout : Int32) -> String {
   @async.with_timeout(timeout, () => {
-    let (reply, body) = @http.get(url)
+    let target = @socket.Addr::resolve(host[:], port=80, protocol=OnlyV4)
+    let (reply, body) = @http.get("http://\{target.ip}/") catch {
+      @os_error.OsError(_, raw_code=111, ..) as err => {
+        println("probe refused destination=\{target.ip}")
+        raise err
+      }
+      err => raise err
+    }
     guard reply.code == 200 else {
       fail("origin HTTP status " + reply.code.to_string())
     }
@@ -229,16 +238,16 @@ async fn relay(gateway : String) -> Unit {
 
 ///|
 async fn probes() -> Unit {
-  let url = if verification() &&
+  let host = if verification() &&
     @env.get_env_var("OPENLEPUS_ORIGIN") == Some("verify") {
-    "http://origin.example.com/"
+    "origin.example.com"
   } else if uplink_fixture() {
-    "http://transfer.example.com/"
+    "transfer.example.com"
   } else {
-    "http://origin.test/"
+    "origin.test"
   }
   for ;; {
-    let result = peer_get(url, 2000) catch {
+    let result = peer_get(host, 2000) catch {
       e if @async.is_being_cancelled() => raise e
       _ => {
         @async.sleep(1000)

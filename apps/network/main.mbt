@@ -118,7 +118,7 @@ pub async fn run_lab() -> Unit {
   }
   match @env.args().get(1) {
     Some("station-lease") => lease("wlan1")
-    Some("station-origin") => println(peer_get("http://origin.test/", 4000))
+    Some("station-origin") => println(peer_get("origin.test", 4000))
     Some("station-denied") => station_denied()
     Some(_) => fail("unknown peer command")
     None => {
