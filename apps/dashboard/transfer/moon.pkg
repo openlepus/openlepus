@@ -1,5 +1,5 @@
 import {
-  "openlepus/dashboard/browser",
+  "openlepus/browser_api" @browser,
   "openlepus/model/rescue",
   "openlepus/model/ui",
 }

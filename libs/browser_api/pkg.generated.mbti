@@ -1,5 +1,5 @@
 // Generated file, DON'T EDIT IT
-package "openlepus/dashboard/browser"
+package "openlepus/browser_api"
 
 // Values
 pub fn action(String) -> String
