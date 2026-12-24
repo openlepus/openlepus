@@ -5,8 +5,8 @@ root=$1
 mkdir -p "$root"
 (
   flock 9
-  if [[ ! -e "$root/.gnu-efi-from-apt" ]]; then
+  if [[ ! -e "$root/.gnu-efi-from-ubuntu-26.04-apt" ]]; then
     bash tools/ubuntu-packages.sh efi "$root"
-    touch "$root/.gnu-efi-from-apt"
+    touch "$root/.gnu-efi-from-ubuntu-26.04-apt"
   fi
 ) 9>"$root/.gnu-efi-lock"
