@@ -55,7 +55,11 @@ async fn peer_dns_tcp(
 }
 
 ///|
-async fn bound(dev : String, ack : @dhcp.ClientReply) -> Unit {
+async fn bound(
+  dev : String,
+  ack : @dhcp.ClientReply,
+  previous? : String,
+) -> Unit {
   guard ack.mask is Some(mask32) &&
     ack.routers is Some([gateway, ..]) &&
     ack.resolvers is Some([server, ..]) else {
@@ -68,12 +72,16 @@ async fn bound(dev : String, ack : @dhcp.ClientReply) -> Unit {
   guard @model.IPv4Interface::from_mask(ip, mask) is Some(net) else {
     fail("invalid LAN mask")
   }
-  peer_ip(["addr", "flush", "dev", dev])
-  address(dev, ip + "/" + net.prefix.to_string())
-  peer_ip(["route", "replace", "default", "via", gw, "dev", dev])
+  let assignment = "\{gw}\n\{ip}\n\{mask}"
+  // An unchanged lease keeps active browser and subscription sockets usable.
+  if previous != Some(assignment) {
+    peer_ip(["addr", "flush", "dev", dev])
+    address(dev, ip + "/" + net.prefix.to_string())
+    peer_ip(["route", "replace", "default", "via", gw, "dev", dev])
+  }
   @fs.write_text("/etc/resolv.conf", "nameserver \{dns}\n")
   if dev != "wlan1" {
-    @fs.write_text("/run/peer-lease", "\{gw}\n\{ip}\n\{mask}")
+    @fs.write_text("/run/peer-lease", assignment)
   }
   println("lease=\{ip} mask=\{mask} gateway=\{gw} dns=\{dns}")
   if verification() && @env.get_env_var("OPENLEPUS_DNS_PROBE") == Some("verify") {
@@ -168,7 +176,7 @@ async fn wait_for_peer_change(
       @fs.remove("/run/peer-action")
     }
     if requested || uptime() >= renew || ping(gateway) != Reply {
-      lease(lan)
+      lease(lan, previous=current)
       if @fs.read_text("/run/peer-lease") != current {
         return
       }
@@ -183,7 +191,7 @@ async fn wait_for_peer_change(
 }
 
 ///|
-async fn lease(lan : String) -> Unit {
+async fn lease(lan : String, previous? : String) -> Unit {
   let t = station_socket(lan)
   defer t.close()
   let host = if lan == "wlan1" {
@@ -193,7 +201,7 @@ async fn lease(lan : String) -> Unit {
   }
   println("lease discovery")
   let ack = acquire_lease(t, hostname=host)
-  bound(lan, ack)
+  bound(lan, ack, previous?)
 }
 
 ///|

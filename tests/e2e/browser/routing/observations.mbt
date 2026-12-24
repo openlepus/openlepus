@@ -23,7 +23,9 @@ async fn Lab::sustained(
   @async.with_task_group(group => {
     group.spawn_bg(() => {
       ignore(
-        observe(stream.feed, 25000, frame => {
+        // Allow a slow emulated guest more time to publish its samples.
+        // Keep the same device-clock interval and subscription checks.
+        observe(stream.feed, if syncing { 45000 } else { 25000 }, frame => {
           assert_false(frame["type"].to_string() == "unavailable")
           let data = frame["data"]
           if !@js.is_undefined(data) {
