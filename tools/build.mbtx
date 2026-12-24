@@ -159,37 +159,19 @@ fn launcher(sh : @sh.Shell, root : String) -> async () -> Unit {
     @fs.write_text(stage + "/qemu", script, permission=0o755)
     let version = @sh.capture(sh.command(stage + "/qemu", ["--version"]))
     println(version.trim_end(chars="\n"))
-    guard version.has_prefix("QEMU emulator version 10.0.13 ") else {
-      fail("Unexpected QEMU version")
-    }
     @fs.rename(stage + "/qemu", path, replace=true)
   }
 }
 
 ///|
-fn qemu(sh : @sh.Shell, root : String, manifest : Array[String]) -> Plan raise {
-  let mirror = @env.get_env_var("DEBIAN_MIRROR")
-    .filter(v => !v.is_empty())
-    .unwrap_or("https://deb.debian.org/debian")
-  let sources : Array[Source] = []
-  let unpack : Array[Plan] = []
-  for index, line in manifest {
-    guard line.split_once("  ") is Some((digest, file)) &&
-      file.rev_split_once("/") is Some((_, name)) &&
-      !name.is_empty() else {
-      fail("Invalid QEMU source on line \{index+1}")
-    }
-    let path = "\{root}/debs/\{name}"
-    sources.push({ path, digest: digest.to_owned(), url: "\{mirror}/\{file}", })
-    let Step(extract) = sh.stage("Unpack package \{index+1}") <+
-      "llvm-ar p \{path} data.tar.xz | tar -xJf - -C \{root} ./usr"
-    unpack.push(extract)
-  }
+fn qemu(sh : @sh.Shell, root : String, names : Array[String]) -> Plan raise {
   let host = task("Check Linux x86_64", check_host(sh))
   let Step(prepare) = sh.stage("Create private QEMU directories") <+
-    "mkdir -p -- \{root}/debs \{root}/bin"
-  let install = task("Install and verify QEMU launcher", launcher(sh, root))
-  @sh.seq([host, prepare, fetch(sources), ..unpack, install])
+    "mkdir -p -- \{root}/bin"
+  let Step(install) = sh.stage("Extract emulator packages with apt") <+
+    "bash tools/debian-packages.sh qemu \{root} \{names}"
+  let launch = task("Install QEMU launcher", launcher(sh, root))
+  @sh.seq([host, prepare, install, launch])
 }
 
 ///|
@@ -402,7 +384,7 @@ fn prepare_core(tc : Toolchain) -> async () -> Unit {
     let src = tc.sdk + "/lib/core"
     let dst = tc.temp + "/lib/core"
     let version = @fs.read_text(src + "/moon.mod")
-    guard version.contains("version = \"1.0.0-rc2+5c9cb3262-nightly\"") else {
+    guard version.contains("version = \"1.0.0-rc3+db98f2bb1-nightly\"") else {
       fail("Review the raw_fd LLVM overlay for this SDK before building")
     }
     @fs.mkdir(dst, recursive=true)
@@ -435,54 +417,19 @@ fn prepare_core(tc : Toolchain) -> async () -> Unit {
 }
 
 ///|
-/// Downloads have distinct cache paths. Extract in order into one shared tree.
 fn sysroot(root : String) -> Plan raise {
   let sh = @sh.context()
-  let downloads : Array[Source] = []
-  let extracts : Array[Plan] = []
-  for
-    (label, folder, name, digest, selection) in [
-      (
-        "musl",
-        "m/musl",
-        "musl-dev_1.2.5-3.1~deb13u1_arm64.deb",
-        "384ea029e3694baac696d3993d93246f9a4b3741c493697e1ceb7256d8820748",
-        [],
-      ),
-      (
-        "Linux headers",
-        "c/cross-toolchain-base",
-        "linux-libc-dev-arm64-cross_6.1.4-1cross1_all.deb",
-        "66457f015d16b7d372db6591cff38db0da928362ff2ea1fa75491e28f6904d81",
-        [],
-      ),
-      // musl needs builtins for long double formatting. Extract just the target
-      // archive at the sysroot root, independent of the host Clang installation.
-      (
-        "compiler-rt",
-        "l/llvm-toolchain-18",
-        "libclang-rt-18-dev_18.1.8-18+b1_arm64.deb",
-        "5f0b78b473e5b4efe886bc8f1a6327d1ce95e01743969d60d5056a87008c853b",
-        [
-          "--transform=s,.*/,,", "./usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.builtins-aarch64.a",
-        ],
-      ),
-    ] {
-    let path = "\{build_dir}/\{name}"
-    let url = "https://deb.debian.org/debian/pool/main/\{folder}/\{name}"
-    downloads.push({ path, digest, url, })
-    extracts.push(
-      sh["Unpack " + label] <+
-        "llvm-ar p \{path} data.tar.xz | tar -xJf - -C \{root} \{selection}",
-    )
+  if @env.get_env_var("OPENLEPUS_ARM64_SYSROOT") is Some(source) &&
+    !source.is_empty() {
+    let Step(mkdir) = sh.stage("Create sysroot") <+ "mkdir -p -- \{root}"
+    let entry = source + "/."
+    let Step(copy) = sh.stage("Copy packaged ARM64 sysroot") <+
+      "cp -a -- \{entry} \{root}"
+    return mkdir + copy
   }
-  @sh.seq(
-    [
-      fetch(downloads),
-      sh["Create sysroot"] <+ "mkdir -p -- \{root}",
-      ..extracts,
-    ],
-  )
+  let Step(prepare) = sh.stage("Prepare ARM64 sysroot with apt") <+
+    "bash tools/debian-packages.sh sysroot \{root}"
+  prepare
 }
 
 ///|
@@ -941,7 +888,9 @@ async fn pipeline(
         ),
       )
     ["qemu"] =>
-      submit(qemu(sh, build_dir + "/qemu", @fs.read_lines("tools/qemu.sha256")))
+      submit(
+        qemu(sh, build_dir + "/qemu", @fs.read_lines("tools/qemu.packages")),
+      )
     ["kernel"] => submit(kernel(sh, build_dir, Router, limit))
     ["kernel", "bpi-r3"] => submit(kernel(sh, build_dir, BpiR3, limit))
     ["arm64", .. target] => {
@@ -1128,19 +1077,13 @@ async test "BPI-R3 accepts only a pinned stable Linux runtime" {
 }
 
 ///|
-async test "independent downloads precede ordered extraction and configuration" {
-  let digest = "f16d05ec6b29248d2c61adb1e9263f78e4f7bace1b955014a2d17872cfe4064d"
+async test "QEMU extraction precedes launcher installation" {
   @sh.script(sh => {
-    let q = qemu(sh, "private-build", [
-      digest + "  dir/a.deb",
-      digest + "  dir/b.deb",
-    ]).inspect()
-    let first = q.find("Unpack package 1")[0]
-    let second = q.find("Unpack package 2")[0]
-    assert_true(second.requires(first))
-    assert_true(first.requires(q.find("Verify source 2")[0]))
-    assert_false(
-      q.find("Verify source 2")[0].requires(q.find("Verify source 1")[0]),
+    let q = qemu(sh, "private-build", ["qemu-system-arm", "libaio1t64"]).inspect()
+    assert_true(
+      q.find("Install QEMU launcher")[0].requires(
+        q.find("Extract emulator packages with apt")[0],
+      ),
     )
     assert_false(q.to_mermaid().contains("private-build"))
     let view = kernel(sh, "private-build", Router, 2).inspect()
@@ -1257,11 +1200,7 @@ async test "preview preserves sysroot order and target-specific build steps" {
       }
       assert_true(view.find("Strip lepus-ntpd").is_empty())
     }
-    for
-      label in [
-        "parallel", "Verify source 3", "Unpack musl", "Unpack Linux headers", "Unpack compiler-rt",
-        ..steps,
-      ] {
+    for label in ["parallel", "Prepare ARM64 sysroot with apt", ..steps] {
       assert_true(plan.contains(label))
     }
   }
@@ -1272,28 +1211,16 @@ async test "the layout observer and compiler share setup and have separate prere
   let view = arm64(Layouts).inspect()
   let observer = view.find("Compile observer")[0]
   let compiler = view.find("Cross compile")[0]
-  for
-    label in [
-      "Verify source 1", "Verify source 2", "Verify source 3", "Unpack compiler-rt",
-      "Install native drivers",
-    ] {
+  for label in ["Prepare ARM64 sysroot with apt", "Install native drivers"] {
     let steps = view.find(label)
     assert_eq(steps.length(), 1)
     assert_true(observer.requires(steps[0]))
     assert_true(compiler.requires(steps[0]))
   }
-  let verify = view.find("Verify source 3")[0]
-  assert_true(view.find("Unpack musl")[0].requires(verify))
-  assert_false(verify.requires(view.find("Verify source 1")[0]))
   assert_false(observer.requires(view.find("Bundle Core")[0]))
   assert_true(view.find("Strip observer")[0].requires(observer))
   assert_true(compiler.requires(view.find("Bundle Core")[0]))
   assert_false(compiler.requires(observer))
-  assert_true(
-    view.find("Unpack compiler-rt")[0].requires(
-      view.find("Unpack Linux headers")[0],
-    ),
-  )
 }
 
 ///|

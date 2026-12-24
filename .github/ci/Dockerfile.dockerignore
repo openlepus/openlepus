@@ -1,0 +1,5 @@
+**
+!tools/
+!tools/install-moonbit.sh
+!tools/prepare-llvm.sh
+!tools/debian-packages.sh

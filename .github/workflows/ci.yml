@@ -19,7 +19,7 @@ concurrency:
 jobs:
   changes:
     if: (github.event_name == 'pull_request' || github.event_name == 'merge_group')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:
       system: ${{ steps.select.outputs.system }}
@@ -57,7 +57,7 @@ jobs:
     # Exercise a relocated host build in the existing tests.
     env:
       OPENLEPUS_BUILD_DIR: .local/ci-build
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     # Main also runs the independent cvc5 pass after coverage upload.
     timeout-minutes: 15
     steps:
@@ -156,7 +156,7 @@ jobs:
     name: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'PR' || github.event_name }} checks
     needs: [changes, dashboard, system]
     if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - name: Verify every selected suite passed

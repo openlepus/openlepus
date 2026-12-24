@@ -8,17 +8,17 @@ Use x86-64 Linux with a C compiler, OpenSSL, Git, curl and Bash. All commands st
 
 **OpenLepus requires a pinned MoonBit nightly for native builds.** The host manager, ARM64 Linux services and EFI firmware use the experimental [LLVM backend](https://www.moonbitlang.com/blog/llvm-backend). The dashboard stays on Wasm-GC. The standard RC2 compiler `ca74ebe6d` passes `moon check apps/manager --target llvm` but fails during code generation with `LLVM backend is disabled`.
 
-Match the [CI toolchain](../.github/actions/setup-moonbit/action.yml) when setting up a checkout or switching from the C backend. Use MoonBit CLI `0.1.20261215` with **both** `moonc` and `moonbitlang/core` at `1.0.0-rc2+5c9cb3262-nightly`. The [ARM64 build](../tools/build.mbtx) checks the exact core version before applying its static linking changes to a temporary copy.
+Match the [CI toolchain](../.github/actions/setup-moonbit/action.yml) when setting up a checkout or switching from the C backend. Use MoonBit CLI `0.1.20261223` with **both** `moonc` and `moonbitlang/core` at `1.0.0-rc3+db98f2bb1-nightly`. The [ARM64 build](../tools/build.mbtx) checks the exact core version before applying its static linking changes to a temporary copy.
 
 #### Select the SDK in each shell
 
 Start a fresh Bash shell at the repository root. These settings keep the SDK and [build output](#build-directory) separate from other projects and earlier builds. Close the shell to return to your usual environment.
 
 ```sh
-export MOON_HOME="$PWD/.local/moonbit-20261215-nightly"
+export MOON_HOME="$PWD/.local/moonbit-20261223-nightly"
 export PATH="$MOON_HOME/bin:$PATH"
-export OPENLEPUS_BUILD_DIR="$PWD/.local/build-20261215-nightly"
-export MOON_TOOLCHAIN_ROOT="$PWD/.local/llvm-20261215-nightly"
+export OPENLEPUS_BUILD_DIR="$PWD/.local/build-20261223-nightly"
+export MOON_TOOLCHAIN_ROOT="$PWD/.local/llvm-20261223-nightly"
 ```
 
 #### Install once on x86-64 Linux
@@ -26,25 +26,7 @@ export MOON_TOOLCHAIN_ROOT="$PWD/.local/llvm-20261215-nightly"
 Skip this step if the pinned SDK and core are already installed in `$MOON_HOME`. The commands stop if the directory exists or either archive fails its SHA-256 check.
 
 ```sh
-(
-  set -e
-  mkdir -p .local
-  mkdir "$MOON_HOME"
-  cd "$MOON_HOME"
-  version=1.0.0-rc2%2B5c9cb3262-nightly
-  curl --retry 3 -fsSL "https://cli.moonbitlang.com/binaries/$version/moonbit-linux-x86_64.tar.gz" -o sdk.tar.gz
-  curl --retry 3 -fsSL "https://cli.moonbitlang.com/cores/core-$version.tar.gz" -o core.tar.gz
-  sha256sum -c <<'SUMS'
-473c22233911871f1aaa6291ed337327ec01fff71beeeca8bac91018b60227b6  sdk.tar.gz
-3c8422089b062adfa479b57109862b83db4dc9b91c67033815e355109df4bbde  core.tar.gz
-SUMS
-  tar -xzf sdk.tar.gz
-  tar -xzf core.tar.gz -C lib
-  chmod +x bin/*
-  rm sdk.tar.gz core.tar.gz
-  MOON_TOOLCHAIN_ROOT="$MOON_HOME" moon update
-  MOON_TOOLCHAIN_ROOT="$MOON_HOME" moon -C "$MOON_HOME/lib/core" bundle --target llvm,wasm-gc,wasm
-)
+bash tools/install-moonbit.sh "$MOON_HOME"
 ```
 
 #### Prepare the project core once
@@ -54,6 +36,14 @@ Run this step even if you already installed the pinned SDK. The pinned core expo
 ```sh
 bash tools/prepare-llvm.sh "$MOON_TOOLCHAIN_ROOT"
 ```
+
+#### CI container
+
+The [CI image](../.github/ci/Dockerfile) installs the same pinned SDK and private LLVM core as the runner setup action. The compile target uses Ubuntu 26.04 LTS packages. The browser target adds Node.js 22 from the official Node image and Chrome from its apt repository. The [image workflow](../.github/workflows/ci-image.yml) validates both targets and reuses Docker build layers across runs.
+
+Run `docker build --file .github/ci/Dockerfile --target browser --tag openlepus-ci:browser .` from the checkout. Use a disposable copy of the sources when running `.github/ci/image-check.sh` inside the container, because test builds write into the checkout.
+
+The guest packagers can use Docker on a Linux host to run apt and apk in their native distributions. Those containers install or extract files into a separate system root. The build scripts still select the exact files to copy into each OpenLepus image.
 
 #### Verify the compiler
 

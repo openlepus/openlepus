@@ -46,7 +46,7 @@ env:
 
 jobs:
   plan:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
@@ -85,7 +85,7 @@ jobs:
         id: kernel
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          key: &kernel-key linux-virt-v2-ubuntu24-${{ runner.arch }}-${{ steps.tools.outputs.digest }}-${{ steps.recipes.outputs.kernel }}-${{ hashFiles('platform/boards/virt/linux.config') }}
+          key: &kernel-key linux-virt-v2-ubuntu26-${{ runner.arch }}-${{ steps.tools.outputs.digest }}-${{ steps.recipes.outputs.kernel }}-${{ hashFiles('platform/boards/virt/linux.config') }}
           path: &kernel-path |
             ${{ env.OPENLEPUS_BUILD_DIR }}/kernel/out/arch/arm64/boot/Image
             ${{ env.OPENLEPUS_BUILD_DIR }}/kernel/out/usr/gen_init_cpio
@@ -106,7 +106,7 @@ jobs:
             merge_group) base=${GROUP_BASE:?} ;;
           esac
           mode=quick
-          if [[ "$COMPARE" == true ]] || { [[ -n "$base" ]] && ! git diff --quiet -G 'qemu-system-arm_' "$base" HEAD -- tools/qemu.sha256; }; then
+          if [[ "$COMPARE" == true ]]; then
             mode=compare
           elif [[ "$GITHUB_EVENT_NAME" == push || "$FULL" == true ]]; then
             mode=full
@@ -125,9 +125,9 @@ jobs:
         shell: bash
         run: |
           source_hash=$(git ls-tree -r HEAD -- apps assets libs services platform/linux/initramfs.list moon.work \
-            tools/driver.mbtx tools/prepare-llvm.sh .github/actions/setup-moonbit \
+            tools/driver.mbtx tools/prepare-llvm.sh tools/install-moonbit.sh tools/debian-packages.sh .github/actions/setup-moonbit \
             | sha256sum | cut -d' ' -f1)
-          echo "key=userspace-v3-ubuntu24-$RUNNER_ARCH-${{ steps.tools.outputs.digest }}-${{ steps.recipes.outputs.arm64 }}-$source_hash" >> "$GITHUB_OUTPUT"
+          echo "key=userspace-v3-ubuntu26-$RUNNER_ARCH-${{ steps.tools.outputs.digest }}-${{ steps.recipes.outputs.arm64 }}-$source_hash" >> "$GITHUB_OUTPUT"
       - name: Reuse ARM64 programs and pre-rendered pages
         id: userspace
         if: steps.sources.outputs.key != ''
@@ -188,7 +188,7 @@ jobs:
   bpi-r3:
     needs: plan
     if: needs.plan.outputs.board == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -216,7 +216,7 @@ jobs:
         id: kernel
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          key: linux-bpi-r3-v1-ubuntu24-${{ runner.arch }}-${{ steps.host.outputs.kernel }}-${{ steps.recipes.outputs.filogic-kernel }}-${{ hashFiles('platform/boards/bpi-r3/linux.config') }}
+          key: linux-bpi-r3-v1-ubuntu26-${{ runner.arch }}-${{ steps.host.outputs.kernel }}-${{ steps.recipes.outputs.filogic-kernel }}-${{ hashFiles('platform/boards/bpi-r3/linux.config') }}
           path: |
             ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/kernel/out/arch/arm64/boot/Image
             ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/kernel/out/arch/arm64/boot/dts/mediatek/mt7986a-bananapi-bpi-r3-sd.dtb
@@ -348,7 +348,7 @@ jobs:
       SUITE: ${{ matrix.suite }}
       MODE: ${{ needs.plan.outputs.mode }}
       OPENLEPUS_RESCUE_FIRMWARE: /usr/share/AAVMF/AAVMF_CODE.fd
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     # A clean build runs every Linux suite in sequence without the kernel cache.
     timeout-minutes: ${{ matrix.suite == 'all' && 180 || 45 }}
     defaults:

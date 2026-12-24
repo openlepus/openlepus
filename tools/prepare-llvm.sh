@@ -4,7 +4,7 @@ set -euo pipefail
 sdk=$(realpath "${MOON_HOME:?select the pinned SDK}")
 out=${1:?supply a new absolute directory for MOON_TOOLCHAIN_ROOT}
 [[ $out == /* && ! -e $out ]]
-grep -Fxq 'version = "1.0.0-rc2+5c9cb3262-nightly"' "$sdk/lib/core/moon.mod"
+grep -Fxq 'version = "1.0.0-rc3+db98f2bb1-nightly"' "$sdk/lib/core/moon.mod"
 raw=async/raw_fd/moon.pkg
 grep -Fxq 'supported_targets = "-all+native"' "$sdk/lib/core/$raw"
 mkdir "$out"

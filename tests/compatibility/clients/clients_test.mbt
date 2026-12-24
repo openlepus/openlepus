@@ -6,32 +6,11 @@ async fn run(program : String, args : Array[String]) -> Unit {
 }
 
 ///|
-/// Verify the reference client before extracting just its executable.
-/// Never add the package to the shared ARM64 userspace or lab archives.
+/// Install the reference package into disposable staging and include just
+/// the executable in the test image.
 async fn client(dir : String) -> String {
-  guard @fs.read_text("../client.sha256")
-    .trim()
-    .to_owned()
-    .split(" ")
-    .filter(x => !x.is_empty())
-    .to_array()
-    is [digest, name] else {
-    fail("invalid client pin")
-  }
-  let apk = dir + "/client.apk"
-  run("moon", [
-    "run",
-    "tools/build.mbtx",
-    "--",
-    "fetch",
-    apk,
-    digest.to_owned(),
-    "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/" +
-    name.to_owned(),
-  ])
-  run("tar", [
-    "--warning=no-unknown-keyword", "-ixzf", apk, "-C", dir, "--no-same-owner", "bin/busybox",
-  ])
+  @fs.mkdir(dir + "/packages")
+  run("bash", ["tools/alpine-packages.sh", dir, dir + "/packages", "busybox"])
   "file /bin/busybox " +
   dir +
   "/bin/busybox 0755 0 0\nslink /bin/sh busybox 0777 0 0\n"

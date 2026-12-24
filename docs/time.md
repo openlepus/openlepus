@@ -18,7 +18,7 @@ No running-router clock correction, time accuracy, RTC retention or physical-boa
 
 ## Timer prerequisite
 
-The [pinned SDK](../.github/actions/setup-moonbit/action.yml) uses Core `1.0.0-rc2+5c9cb3262-nightly`. In that source, native `async/internal/event_loop/event_loop.mbt` implements `now()` through `@env.now()`, which returns milliseconds since the Unix epoch. `async/internal/event_loop/timer.mbt` builds expiry from that value, and the event loop compares it with the current value before waking timers. The ARM64 [build adaptation](../tools/build.mbtx) does not replace this clock.
+The [pinned SDK](../.github/actions/setup-moonbit/action.yml) uses Core `1.0.0-rc3+db98f2bb1-nightly`. In that source, native `async/internal/event_loop/event_loop.mbt` implements `now()` through `@env.now()`, which returns milliseconds since the Unix epoch. `async/internal/event_loop/timer.mbt` builds expiry from that value, and the event loop compares it with the current value before waking timers. The ARM64 [build adaptation](../tools/build.mbtx) does not replace this clock.
 
 Thus a protocol's boot-time expiry can be correct while its scheduled timeout or cancellation is affected by a wall-clock step. Treat this as a prerequisite for enabling automatic adjustment. Review and qualify the timer strategy on the pinned runtime, including an already blocked wait. Select a runtime correction or a platform timer adapter during L2 implementation. Do not assume another boot-time check alone wakes a delayed task.
 

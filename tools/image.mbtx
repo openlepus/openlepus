@@ -638,41 +638,28 @@ test "native image rejects an invalid generated executable record" {
 }
 
 ///|
-/// Verify the batch in parallel. Extract in manifest order because APKs
-/// share directory entries and package metadata.
-fn packages(build : String, work : String, lines : Array[String]) -> Plan raise {
-  let base = "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64"
-  let args = []
-  let extract = []
-  for line in lines {
-    guard line.split_once(" ") is Some((digest, file)) else {
-      fail("Invalid lab package manifest")
-    }
-    let name = file.trim().to_owned()
-    guard name.length() > 4 &&
-      name.has_suffix(".apk") &&
+/// Alpine resolves package names and authenticates the archives. The
+/// initramfs manifests select the files allowed into each guest.
+fn packages(build : String, work : String, names : Array[String]) -> Plan raise {
+  guard !names.is_empty() &&
+    names.all(name => {
+      name.length() > 0 &&
+      name[0] != '-' &&
       name
       .iter()
       .all(c => {
         c is ('0'..<='9' | 'a'..<='z' | 'A'..<='Z' | '.' | '_' | '+' | '-')
-      }) else {
-      fail("Invalid lab package manifest")
-    }
-    let path = build + "/apk/" + name
-    args.append([path, digest.to_owned(), base + "/" + name])
-    extract.push(
-      sh["Unpack " + name] <+
-        "tar --warning=no-unknown-keyword -ixzf \{path} -C \{work}/lab --no-same-owner",
-    )
+      })
+    }) else {
+    fail("Invalid lab package list")
   }
-  guard !args.is_empty() else { fail("Empty lab package manifest") }
-  let Step(fetch) = sh["Fetch lab packages"] <+
-    "moon run tools/build.mbtx -- fetch \{args}"
   let setup = task("Prepare lab directories", () => {
     @fs.mkdir(build + "/apk", permission=0o700, allow_existing=true)
     @fs.mkdir(work + "/lab", permission=0o700)
   })
-  setup + fetch + @sh.seq(extract)
+  let install = sh["Extract Alpine packages"] <+
+    "bash tools/alpine-packages.sh \{work}/lab \{build}/apk \{names}"
+  setup + install
 }
 
 ///|
@@ -756,11 +743,7 @@ fn device_pipeline(
   } else {
     device_name(hardware, native_shell~, local_tf~)
   }
-  let unpack = packages(
-    build,
-    work,
-    manifest.filter(line => !line.contains(" dnsmasq-")),
-  )
+  let unpack = packages(build, work, manifest.filter(name => name != "dnsmasq"))
   let init = if watchdog {
     "watchdog-init"
   } else if hardware {
@@ -2140,7 +2123,7 @@ async fn main {
       let hardware = !options.is_empty() && !watchdog
       let native_shell = options
         is ["--hardware" | "--tf-local", "--native-shell", ..]
-      let lines = @fs.read_lines("platform/linux/lab.sha256")
+      let lines = @fs.read_lines("platform/linux/lab.packages")
       let build = root(Some(""))
       if target == "device" {
         let tool = "/kernel/out/usr/gen_init_cpio"
@@ -2338,39 +2321,30 @@ async test "failed publication restores the old card, disk and provisioning link
 }
 
 ///|
-async test "one verified batch precedes ordered lab extraction" {
-  let lines = ["digest  a.apk", "digest  b.apk"]
+async test "package extraction precedes archive assembly" {
+  let lines = ["a", "b"]
   let (plan, _) = lab_pipeline("build | dir", "stage", lines)
   let view = plan.inspect()
-  let fetch = view.find("Fetch lab packages")
-  assert_eq(fetch.length(), 1)
-  let first = view.find("Unpack a.apk")[0]
-  assert_true(first.requires(fetch[0]))
-  assert_true(view.find("Unpack b.apk")[0].requires(first))
   let wired = view.find("Create wired identity")[0]
   let lab = view.find("Create lab identity")[0]
   let peer = view.find("Pack lab.cpio")[0]
-  assert_true(peer.requires(view.find("Unpack b.apk")[0]))
+  assert_true(peer.requires(view.find("Extract Alpine packages")[0]))
   assert_false(peer.requires(wired) || peer.requires(lab))
   assert_true(view.find("Pack admin/router.cpio")[0].requires(lab))
   assert_true(view.find("Join disposable wired image")[0].requires(wired))
   assert_false(view.to_mermaid().contains("build | dir"))
-  ignore(
-    @test.expect_error(() => packages("build", "stage", ["digest  ../x.apk"])),
-  )
+  ignore(@test.expect_error(() => packages("build", "stage", ["../x"])))
 }
 
 ///|
 async test "device builds one private archive without the reference daemon" {
-  let (plan, outputs) = device_pipeline("build", "stage", [
-    "digest  a.apk", "digest  dnsmasq-1.apk",
-  ])
+  let (plan, outputs) = device_pipeline("build", "stage", ["a", "dnsmasq"])
   assert_eq(outputs, ["device"])
   let view = plan.inspect()
   let image = view.find("Pack wired/boot.cpio")[0]
   assert_true(image.requires(view.find("Create wired identity")[0]))
-  assert_true(image.requires(view.find("Unpack a.apk")[0]))
-  assert_true(view.find("Unpack dnsmasq-1.apk").is_empty())
+  assert_true(image.requires(view.find("Extract Alpine packages")[0]))
+  assert_false(plan.preview().contains("dnsmasq"))
 }
 
 ///|
@@ -2636,12 +2610,7 @@ async test "watchdog staging cannot replace another SD variant" {
     uboot_release=r3_test_release,
   )
   assert_eq(outputs, ["watchdog-disk"])
-  let (_, archives) = device_pipeline(
-    "build",
-    "stage",
-    ["digest  a.apk"],
-    watchdog=true,
-  )
+  let (_, archives) = device_pipeline("build", "stage", ["a"], watchdog=true)
   assert_eq(archives, ["device-watchdog"])
   ignore(
     @test.expect_error(() => {
@@ -2709,7 +2678,7 @@ async test "local TF identity starts with a seed marker and no provisioned crede
   let (device, outputs) = device_pipeline(
     "build",
     "stage",
-    ["digest  a.apk"],
+    ["a"],
     hardware=true,
     local_tf=true,
   )
@@ -2776,7 +2745,7 @@ async test "TF native maintenance is separate from production and EFI Rescue" {
   let (plan, archives) = device_pipeline(
     "build",
     "stage",
-    ["digest  a.apk"],
+    ["a"],
     hardware=true,
     local_tf=true,
     native_shell=true,

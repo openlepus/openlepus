@@ -171,7 +171,7 @@ The [firewall owner](../apps/network/forwarding.mbt) uses the CLI for both
 table inspection and rule loading. Only the executable links readline
 directly. A private build of upstream `src/main.c` with the interactive
 backend disabled linked just libnftables.so.1 and musl. All other shared
-objects matched the [package pins](../platform/linux/lab.sha256).
+objects matched the [package list](../platform/linux/lab.packages).
 
 | ARM64 device at `0ce6752` | Packaged | Probe | Saving |
 | --- | ---: | ---: | ---: |

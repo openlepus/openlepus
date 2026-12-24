@@ -40,9 +40,7 @@ const owner = entries => entries.find(e => e.path === "network").sha256;
 assert.equal(owner(files) === owner(originalFiles), mode === "plain");
 assert.equal(
     files.find(e => e.path === "usr/sbin/dnsmasq").sha256, sha(read(buildPath("lab/usr/sbin/dnsmasq"))));
-const [, digest, provider] =
-    read("platform/linux/lab.sha256", "utf8").match(/^([a-f0-9]{64})  (dnsmasq-.*\.apk)$/m);
-assert.equal(sha(read(buildPath("apk", provider))), digest);
+const provider = artifact(read(buildPath("apk", "dnsmasq.apk")));
 const workers = {}, archives = {};
 for (const role of new Set([...order].flatMap(letter => overlays(profiles[letter])))) {
   const name = workerName(role);
