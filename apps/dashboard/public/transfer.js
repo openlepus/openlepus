@@ -110,7 +110,7 @@ export const host = {
         const response = await fetch(path, {
           method, ...(method === "POST" ? {body} : {}), signal: controller.signal,
           cache: "no-store", redirect: "error",
-          headers: {"Accept-Language": document.documentElement.lang, "Content-Type": "application/json"},
+          headers: {"Accept": "application/json", "Accept-Language": document.documentElement.lang, "Content-Type": "application/json"},
         });
         const reader = response.body?.getReader();
         const decoder = new TextDecoder("utf-8", {fatal: true});
@@ -140,7 +140,7 @@ export const host = {
     const xhr = new XMLHttpRequest();
     const r = resource([sent, received], () => {
       xhr.upload.onprogress = xhr.onprogress = xhr.onloadend = null;
-      xhr.abort();
+      if (xhr.readyState !== XMLHttpRequest.DONE) xhr.abort();
     });
     xhr.upload.onprogress = event => r.callbacks[0]?.(event.loaded, event.total, event.lengthComputable);
     const result = complete => {
