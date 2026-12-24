@@ -103,7 +103,8 @@ export const host = {
   bufferSize: buffer => buffer.length,
   request(method, path, body, timeout, limit, done) {
     const controller = new AbortController();
-    const r = resource([done], () => { clearTimeout(timer); controller.abort(); });
+    let completed = false;
+    const r = resource([done], () => { clearTimeout(timer); if (!completed) controller.abort(); });
     const timer = timeout > 0 ? setTimeout(() => controller.abort(), timeout) : undefined;
     (async () => {
       try {
@@ -130,6 +131,7 @@ export const host = {
           response.headers.get("X-OpenLepus-Operation") ?? ""];
       } catch { return [0, "", "", ""]; }
     })().then(result => {
+      completed = true;
       const callback = r.callbacks[0];
       r.release();
       callback?.(...result);
