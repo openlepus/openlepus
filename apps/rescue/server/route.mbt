@@ -81,7 +81,7 @@ fn Session::admit(self : Session, req : @http_parser.Request) -> Route {
       path,
       mark=MARK_PATH[:],
       transfer=TRANSFER_PATH[:],
-      serve_transfer=interactive(),
+      serve_transfer=true,
     ) {
     Home => return Page(english=false, check=false)
     Mark => return Logo

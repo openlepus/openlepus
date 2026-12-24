@@ -2,7 +2,13 @@
 fn read_disk_sample(
   path : String,
   reply : FuncRef[(Int32, String) -> Unit],
-) -> Unit = "browser" "readDiskSample"
+) -> Unit {
+  requests.keep(
+    @browser.request("GET", path, "", 4000, 32, (status, body, _, _) => {
+      reply(status, if status == 200 { body } else { "" })
+    }),
+  )
+}
 
 ///|
 fn sample_message(status : Int32, body : String) -> String {

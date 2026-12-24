@@ -94,7 +94,7 @@ async fn Supervisor::command(self : Supervisor, path : String) -> String {
     ("dashboard", ["", "restart"]) if self.port > 0 => self.manager(self.port)
     ("rescue-subscription", ["", "start", lang, stall]) if lang
       is ("en" | "zh-CN") &&
-      stall is ("headers" | "snapshot" | "module") => {
+      stall is ("headers" | "snapshot" | "module" | "upload" | "recovery") => {
       self.stop()
       let child = @process.spawn(
         self.group,
@@ -119,6 +119,8 @@ async fn Supervisor::command(self : Supervisor, path : String) -> String {
       | "retired"
       | "disconnect"
       | "checking"
+      | "uploaded"
+      | "valid-upload"
       | "idle") => {
       guard self.child is Some(child) else { fail("fixture is not running") }
       @async.with_timeout(2000, () => {

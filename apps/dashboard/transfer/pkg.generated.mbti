@@ -6,7 +6,11 @@ import {
 }
 
 // Values
-pub fn bind(String, on_display? : (@ui.FirmwareElement, (@ui.Locale) -> String) -> Unit, on_busy? : (Bool) -> Unit, on_receipt? : (String) -> Unit) -> Unit
+pub fn bind(String, recovery? : Bool, on_display? : (@ui.FirmwareElement, (@ui.Locale) -> String) -> Unit, on_busy? : (Bool) -> Unit, on_receipt? : (String) -> Unit) -> Unit
+
+pub fn restore() -> Unit
+
+pub fn suspend() -> Unit
 
 // Errors
 

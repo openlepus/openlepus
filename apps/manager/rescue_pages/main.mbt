@@ -42,17 +42,19 @@ async fn main {
   }
   println("let diagnostics : Bytes = \{diagnostics}")
   println("let observer : Bytes = \{observer}")
+  // Diagnostics and recovery share the host FFI, including read-only pages.
+  let bridge = @fs.read_binary(root + @assets.TRANSFER_PATH)
+  guard bridge.length() <= MAX_BODY_BYTES else {
+    fail("browser FFI asset too large")
+  }
+  println("let bridge : Bytes = \{bridge}")
   if writable {
-    let bridge = @fs.read_binary(root + @assets.TRANSFER_PATH)
     let wasm = @fs.read_binary(
       @artifacts.path(
         "wasm-gc/release/build/openlepus/dashboard/recovery/recovery.wasm",
       ),
     )
-    guard wasm.length() <= MAX_BODY_BYTES && bridge.length() <= MAX_BODY_BYTES else {
-      fail("asset too large")
-    }
-    println("let bridge : Bytes = \{bridge}")
+    guard wasm.length() <= MAX_BODY_BYTES else { fail("asset too large") }
     println("let wasm : Bytes = \{wasm}")
   }
   let logo = @fs.read_binary(root + @assets.MARK_PATH)

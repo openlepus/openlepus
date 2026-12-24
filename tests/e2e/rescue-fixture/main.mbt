@@ -3,6 +3,8 @@ priv enum Stall {
   Headers
   Snapshot
   Module
+  Upload
+  Recovery
 }
 
 ///|
@@ -14,11 +16,22 @@ priv struct Fixture {
   mut retired : Bool
   mut loads : Int32
   mut posts : Int32
+  mut uploaded : Int32
+  mut valid_upload : Bool
 }
 
 ///|
 async fn prepare(root : String, lang : String, stall : Stall) -> Fixture {
-  let form = if stall is Module {
+  let form = if stall is (Upload | Recovery) {
+    (
+      #|<span id=activity></span><p id=media-note></p><progress id=write-progress hidden></progress>
+      #|<form><input id=name required><input type=checkbox id=checkbox><button id=submit>Submit</button></form>
+      #|<button id=arm>Arm callbacks</button><button id=release>Release callbacks</button><button id=rebind>Rebind</button><output id=result></output>
+      #|<input type=file id=bundle required><button id=install>Upload</button><progress id=upload-progress></progress>
+      #|<p id=filename></p><p id=image-info></p><p id=update-result></p><p id=busy></p>
+      #|<input id=approval><input type=checkbox id=approve>
+    )
+  } else if stall is Module {
     (
       #|<span id=activity></span><p id=media-note></p><progress id=write-progress></progress>
       #|<input id=bundle disabled><input id=approval disabled><input id=approve disabled>
@@ -31,9 +44,17 @@ async fn prepare(root : String, lang : String, stall : Stall) -> Fixture {
       #|<form action=/check method=post><button id=check disabled>Check entire disk</button></form>
     )
   }
+  let form = if stall is Recovery {
+    form
+    .replace(old="id=install", new="id=install disabled")
+    .replace(old="id=bundle", new="id=bundle disabled")
+  } else {
+    form
+  }
+  let script = if stall is Upload { "bridge" } else { "diagnostics" }
   let html =
     $|<!doctype html><html lang="\{lang}"><head><link rel=icon href="data:,"></head>
-    $|<body><h1></h1>\{form}<script type=module src=/diagnostics.js></script></body></html>
+    $|<body><h1></h1>\{form}<script type=module src=/\{script}.js></script></body></html>
   let assets = { "/": ("text/html", @utf8.encode(html)) }
   async fn load(script : String, wasm : String) -> Unit {
     let js = @fs.read_file("apps/dashboard/public/\{script}.js")
@@ -41,8 +62,19 @@ async fn prepare(root : String, lang : String, stall : Stall) -> Fixture {
     assets["/\{script}.js"] = ("text/javascript", js.binary())
     assets["/\{wasm}.wasm"] = ("application/wasm", bytes.binary())
   }
-  load("diagnostics", "diagnostics")
-  if stall is Module {
+  if stall is Upload {
+    let wasm = @fs.read_file(
+      "tests/e2e/ffi-client/_build/wasm-gc/release/build/openlepus/ffi-client/ffi-client.wasm",
+    )
+    assets["/web.wasm"] = ("application/wasm", wasm.binary())
+    let bridge = @fs.read_file("apps/dashboard/public/bridge.js")
+    assets["/bridge.js"] = ("text/javascript", bridge.binary())
+  } else {
+    load("diagnostics", "diagnostics")
+  }
+  let transfer = @fs.read_file("apps/dashboard/public/transfer.js")
+  assets["/transfer.js"] = ("text/javascript", transfer.binary())
+  if stall is (Module | Recovery) {
     load("transfer", "recovery")
   }
   {
@@ -53,6 +85,8 @@ async fn prepare(root : String, lang : String, stall : Stall) -> Fixture {
     retired: false,
     loads: 0,
     posts: 0,
+    uploaded: 0,
+    valid_upload: true,
   }
 }
 
@@ -60,7 +94,39 @@ async fn prepare(root : String, lang : String, stall : Stall) -> Fixture {
 /// Use the HTTP parser for requests. Write directly to the socket so the
 /// response can stop before headers, after headers, or inside a Wasm body.
 async fn Fixture::serve(self : Fixture, tcp : @socket.Tcp) -> Unit {
-  let request = @http.ServerConnection::new(tcp).read_request()
+  let connection = @http.ServerConnection::new(tcp)
+  let request = connection.read_request()
+  if self.stall is (Upload | Recovery) &&
+    request.path is ("/upload" | "/install") {
+    self.posts += 1
+    // Read incrementally to make Chromium report intermediate upload progress.
+    while connection.read_some(max_len=65536) is Some(bytes) {
+      for byte in bytes {
+        self.valid_upload = self.valid_upload && byte == b'\x5a'
+      }
+      self.uploaded += bytes.length()
+      @async.sleep(4)
+    }
+    if self.stall is Recovery {
+      self.valid_upload = self.valid_upload &&
+        request.headers.get("X-OpenLepus-Confirm") == Some("0123456789abcdef")
+      tcp.write(
+        "HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\ninstalled\n",
+      )
+    } else {
+      tcp.write(
+        "HTTP/1.1 200 OK\r\nX-OpenLepus-Code: update_invalid\r\nContent-Length: 8\r\nConnection: close\r\n\r\nreceived",
+      )
+    }
+    return
+  }
+  if self.stall is Upload && request.path == "/pending" {
+    @async.sleep(400)
+    tcp.write(
+      "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nlate",
+    )
+    return
+  }
   guard request.meth is Get else {
     self.posts += 1
     tcp.write("HTTP/1.1 405 Method Not Allowed\r\nConnection: close\r\n\r\n")
@@ -76,7 +142,11 @@ async fn Fixture::serve(self : Fixture, tcp : @socket.Tcp) -> Unit {
       )
     }
     if !second {
-      let state = if self.stall is Module { "blank" } else { "unverified" }
+      let state = if self.stall is (Module | Recovery) {
+        "blank"
+      } else {
+        "unverified"
+      }
       tcp.write("data: \{state} idle\n\n")
     }
     // Only the browser can retire the second stream.
@@ -93,7 +163,7 @@ async fn Fixture::serve(self : Fixture, tcp : @socket.Tcp) -> Unit {
   )
   if request.path == "/recovery.wasm" {
     self.loads += 1
-    if self.loads == 1 {
+    if self.loads == 1 && self.stall is Module {
       tcp.write(data[:8].to_owned())
       ignore(tcp.read_some())
       return
@@ -107,6 +177,8 @@ async fn Fixture::serve(self : Fixture, tcp : @socket.Tcp) -> Unit {
 async fn Fixture::command(self : Fixture, line : String) -> String {
   match line {
     "posts" => self.posts.to_string()
+    "uploaded" => self.uploaded.to_string()
+    "valid-upload" => self.valid_upload.to_string()
     "requests" => self.requests.to_string()
     "loads" => self.loads.to_string()
     "retired" => self.retired.to_string()
@@ -118,7 +190,7 @@ async fn Fixture::command(self : Fixture, line : String) -> String {
       "ok"
     }
     "checking" | "idle" => {
-      guard self.events is Some(stream) && self.stall is Module else {
+      guard self.events is Some(stream) && self.stall is (Module | Recovery) else {
         fail("missing transfer stream")
       }
       stream.write("data: blank \{line}\n\n")
@@ -137,13 +209,19 @@ async fn main {
     "headers" => Headers
     "snapshot" => Snapshot
     "module" => Module
+    "upload" => Upload
+    "recovery" => Recovery
     _ => fail("unknown stall")
   }
   let fixture = prepare(root, lang, stall)
   let server = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
   @async.with_task_group(group => {
     group.spawn_bg(no_wait=true, () => {
-      server.run_forever((tcp, _) => fixture.serve(tcp), max_connections=16)
+      server.run_forever(
+        (tcp, _) => fixture.serve(tcp),
+        max_connections=16,
+        allow_failure=true,
+      )
     })
     @stdio.stdout.write("http://127.0.0.1:\{server.addr.port()}\n")
     while @stdio.stdin.read_until("\n") is Some(line) {

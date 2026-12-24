@@ -7,7 +7,7 @@ fn observe(
   id : Int32,
   body : String,
   chunk : FuncRef[(Int32, String) -> Unit],
-  done : FuncRef[(Int32, Bool) -> Unit],
+  done : FuncRef[(Int32, Int32, String) -> Unit],
 ) -> Unit = "browser" "observe"
 
 ///|
@@ -73,7 +73,9 @@ fn render_effect(effect : @subscription.Effect) -> Unit {
         id,
         body,
         (id, text) => client().chunk(id, text),
-        (id, invalid) => client().ended(id, invalid),
+        (id, status, code) => {
+          client().ended(id, status == 400 && code == "invalid_selection")
+        },
       )
     NextBatch(id) => schedule("batch", id, 700, id => client().next_batch(id))
     Close => {
@@ -239,10 +241,22 @@ fn main {
   if has(ServiceRestartRefresh) {
     bind_service_restart()
   }
-  bind(() => client().unsubscribe(topics), () => {
-    apply(Changed(None))
-    client().subscribe(topics)
-  })
+  bind(
+    () => {
+      client().unsubscribe(topics)
+      requests.clear()
+      service_work.clear()
+      service_ticket.val += 1
+      service_loading.val = false
+      service_submitting.val = false
+      @transfer.suspend()
+    },
+    () => {
+      @transfer.restore()
+      apply(Changed(None))
+      client().subscribe(topics)
+    },
+  )
   status("loading", () => tr(Reading))
   client().subscribe(topics)
 }

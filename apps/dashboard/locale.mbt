@@ -2,6 +2,9 @@
 fn bind_language(changed : FuncRef[() -> Unit]) -> Unit = "browser" "bindLanguage"
 
 ///|
+fn swap_language(next : String) -> Bool = "browser" "swapLanguage"
+
+///|
 /// One presentation per field. A plain text write forgets the prior label.
 /// Retain only formatting inputs, never a device command or an input setter.
 let translations : Map[String, () -> String] = Map([])
@@ -20,6 +23,9 @@ fn set_label(id : @ui.Element, key : @ui.Message) -> Unit {
 
 ///|
 fn change_language() -> Unit {
+  guard swap_language(if language() == "en" { "zh-CN" } else { "en" }) else {
+    return
+  }
   locale.set(@ui.negotiate(language()))
   for id, render in translations {
     dom_text(id, render())

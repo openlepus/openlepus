@@ -1,0 +1,5 @@
+members = [
+  ".",
+  "../../../apps/dashboard",
+  "../../../libs/model",
+]
