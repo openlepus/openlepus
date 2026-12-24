@@ -391,6 +391,12 @@ jobs:
       - uses: ./.github/actions/setup-moonbit
       - name: Install pinned QEMU
         run: moon run tools/build.mbtx -- qemu
+      - name: Record emulator and runtime libraries
+        run: |
+          "$OPENLEPUS_BUILD_DIR/qemu/bin/qemu-system-aarch64" --version | tee -a "$GITHUB_STEP_SUMMARY"
+          sha256sum "$OPENLEPUS_BUILD_DIR/qemu/usr/bin/qemu-system-aarch64" | tee -a "$GITHUB_STEP_SUMMARY"
+          LD_LIBRARY_PATH="$OPENLEPUS_BUILD_DIR/qemu/usr/lib/x86_64-linux-gnu" \
+            ldd "$OPENLEPUS_BUILD_DIR/qemu/usr/bin/qemu-system-aarch64" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Identify build environment
         id: tools
         if: matrix.suite != 'rescue'

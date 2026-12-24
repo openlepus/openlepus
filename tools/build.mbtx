@@ -158,6 +158,11 @@ fn launcher(sh : @sh.Shell, root : String) -> async () -> Unit {
       #|
     @fs.write_text(stage + "/qemu", script, permission=0o755)
     let version = @sh.capture(sh.command(stage + "/qemu", ["--version"]))
+    guard version.has_prefix(
+      "QEMU emulator version 10.0.13 (Debian 1:10.0.13+ds-0+deb13u1)\n",
+    ) else {
+      fail("Expected the qualified Debian QEMU 10.0.13 package")
+    }
     println(version.trim_end(chars="\n"))
     @fs.rename(stage + "/qemu", path, replace=true)
   }

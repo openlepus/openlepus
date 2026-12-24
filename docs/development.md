@@ -45,6 +45,16 @@ Run `docker build --file .github/ci/Dockerfile --target browser --tag openlepus-
 
 The system target preloads the Debian ARM64 sysroot, GNU-EFI headers and Alpine guest packages. On a Linux host, the same packagers can run apt and apk in their native distribution containers. The build scripts select the exact files to copy into each OpenLepus image. The system image check runs a production archive audit, an ARM64 LAN case, an EFI recovery case and the BPI-R3 board suite.
 
+### Emulator baseline and distribution boundaries
+
+The Actions runners and the compile, browser and system container runtime use **Ubuntu 26.04 LTS**. Debian is a separate package acquisition stage for ARM64 musl/compiler builtins, GNU-EFI headers and the private emulator. Alpine packages are ARM64 guest inputs. Changing the host distribution does not replace those target ABIs. Keep them separate from host apt sources and do not install Debian packages into the Ubuntu package database.
+
+The qualified `virt` baseline is **QEMU 10.0.13**, Debian package `1:10.0.13+ds-0+deb13u1`. [The package list](../tools/qemu.packages) requests that exact version through apt; [the installer](../tools/build.mbtx) refuses a different version before publishing its launcher. Package unavailability must fail setup rather than silently upgrade. The launcher selects private libraries only for its child. Guest jobs record the executable digest and resolved library paths so an unchanged QEMU version can be distinguished from a runtime dependency change. This pins the emulator package, not the entire Ubuntu runner or dependency closure.
+
+[Issue #492](https://github.com/openlepus/openlepus/issues/492) tracks qualification and CI stability. The last passing main run before the package-manager migration and the subsequent failures all reported the same 10.0.13 package. The full wireless test also exposed a separate timing mismatch: it held a confirmation through a 30-second trial after browser POST requests acquired a 15-second deadline. Test expired confirmation identities with fresh requests after rollback; a cancelled request cannot deliver a late result. A Rescue state event and its POST acknowledgement likewise have independent delivery order.
+
+Review [upstream releases](https://www.qemu.org/download/) and the relevant stable changes before changing the pin. New CPU features, KVM support or migration features alone do not establish a benefit for the one-vCPU ARM64 TCG lab. Compare identical images, full trials, cold and warm restarts, networking, EFI, installation and recovery on each candidate. Keep the previous pin as a fallback. BPI-R3 uses its separate [patched release manifest](../platform/boards/bpi-r3/qemu.sha256); stock `virt` qualification does not qualify MT7986.
+
 #### Verify the compiler
 
 ```sh

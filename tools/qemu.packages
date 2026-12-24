@@ -9,7 +9,7 @@ liburing2
 libdaxctl1
 libndctl6
 libpmem1
-qemu-system-arm
+qemu-system-arm=1:10.0.13+ds-0+deb13u1
 libibverbs1
 librdmacm1t64
 libvdeplug2t64
