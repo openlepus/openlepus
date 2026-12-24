@@ -44,6 +44,8 @@ fn Route::needs_input(self : Route, received : Int32) -> Bool {
 fn rescue_get(path : BytesView) -> Route {
   if path == b"/en"[:] {
     Page(english=true, check=false)
+  } else if path == TRANSFER_PATH[:] {
+    Asset(Bridge)
   } else if path == @rescue.EVENTS_PATH[:] {
     Events
   } else if path == b"/diagnostics.js"[:] {

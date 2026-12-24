@@ -13,7 +13,7 @@ async fn rescue_assets(
     let expected = @hex.decode(option(name))
     for suffix in ["", "?v=1", "/missing"] {
       let reply = client.get(url + suffix, timeout=10000)
-      if (dedicated || name == "mark.webp") && suffix != "/missing" {
+      if suffix != "/missing" {
         assert_eq(reply.status(), 200)
         assert_eq(reply.headers()["content-type"], mime)
         assert_eq(reply.headers().get("cache-control"), cache)
