@@ -1,5 +1,14 @@
 ///|
-fn probe_submit(body : String, done : FuncRef[(String) -> Unit]) -> Unit = "browser" "networkProbe"
+fn probe_submit(body : String, done : FuncRef[(String) -> Unit]) -> Unit {
+  requests.keep(
+    @browser.request("POST", "/api/v1/diagnostics/probe", body, 6000, 131072, (
+      status,
+      body,
+      _,
+      _,
+    ) => done(if status >= 200 && status < 300 { body } else { "" })),
+  )
+}
 
 ///|
 fn probe_enabled(enabled : Bool) -> Unit {

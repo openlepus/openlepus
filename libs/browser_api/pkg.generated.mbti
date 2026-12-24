@@ -1,0 +1,73 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/browser_api"
+
+// Values
+pub fn action(String) -> String
+
+pub fn availability((Bool) -> Unit) -> Resource
+
+pub fn checked(String) -> Bool
+
+pub fn copy(String, (Bool) -> Unit) -> Resource
+
+pub fn disabled(String, Bool) -> Unit
+
+pub fn events(String, (String) -> Unit, () -> Unit) -> Resource
+
+pub fn file(String) -> File
+
+pub fn has(String) -> Bool
+
+pub fn is_disabled(String) -> Bool
+
+pub fn load_recovery(Int32, (Bool) -> Unit) -> Resource
+
+pub fn monotonic() -> Double
+
+pub fn on(String, String, Bool, () -> Unit) -> Resource
+
+pub fn on_form(String, () -> Unit) -> Resource
+
+pub fn page((Bool) -> Unit, () -> Unit) -> Resource
+
+pub fn request(String, String, String, Int32, Int32, (Int32, String, String, String) -> Unit) -> Resource
+
+pub fn set_availability(Bool) -> Unit
+
+pub fn set_checked(String, Bool) -> Unit
+
+pub fn timer(Int32, () -> Unit) -> Resource
+
+pub fn upload(File, String, String, Int32, (Double, Double, Bool) -> Unit, (Int32, String, String, String, Bool) -> Unit) -> Resource
+
+pub fn valid(String) -> Bool
+
+pub fn value(String) -> String
+
+// Errors
+
+// Types and methods
+#external
+pub type Buffer
+pub fn Buffer::byte(Self, Int32) -> Int32
+pub fn Buffer::size(Self) -> Int32
+
+#external
+pub type File
+pub fn File::name(Self) -> String
+pub fn File::read(Self, Int32, Int32, (Buffer) -> Unit) -> Resource
+pub fn File::size(Self) -> Int32
+
+#external
+pub type Resource
+pub fn Resource::release(Self) -> Unit
+
+#external
+pub type Scope
+pub fn Scope::clear(Self) -> Unit
+pub fn Scope::keep(Self, Resource) -> Unit
+pub fn Scope::new() -> Self
+
+// Type aliases
+
+// Traits

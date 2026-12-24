@@ -421,14 +421,18 @@ async test "E2E plans preserve MoonBit filters, shard boundaries and file order"
 /// Replace the nested Moon test command in PATH. Record its actual PID before
 /// exec so the check observes cancellation independently of the launcher.
 async test "E2E failure keeps diagnostics and a deadline cancels the test child" {
+  ignore(
+    run("moon", [
+      "-C", "tests/e2e/tool-tests", "build", "e2e", "--target", "native", "--deny-warn",
+    ]).ok(),
+  )
   let d = workspace()
   defer @fs.remove(d, recursive=true)
   let env = path_env(d)
-  let moon = run("which", ["moon"]).ok().trim().to_owned()
   async fn nested(flags : Array[String]) -> Run {
     run(
-      moon,
-      ["run", root + "/tools/e2e.mbtx", "--", ..flags, "tools"],
+      root + "/tests/e2e/tool-tests/_build/native/debug/build/e2e/e2e.exe",
+      [..flags, "tools"],
       cwd=d,
       env~,
     )

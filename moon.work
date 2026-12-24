@@ -5,6 +5,7 @@ members = [
   "./apps/manager",
   "./apps/network",
   "./libs/model",
+  "./libs/browser_api",
   "./libs/web",
   "./services",
 ]

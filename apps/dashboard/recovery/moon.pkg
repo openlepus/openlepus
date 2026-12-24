@@ -1,4 +1,5 @@
 import {
+  "openlepus/browser_api" @browser,
   "openlepus/dashboard/transfer",
   "openlepus/model/rescue",
   "openlepus/model/ui",

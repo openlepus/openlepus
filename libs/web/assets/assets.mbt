@@ -1,6 +1,6 @@
 ///|
 /// Both files live under the public root on Linux and are embedded by
-/// the Rescue generator. Only writable firmware includes the transfer client.
+/// the Rescue generator. The script provides host FFI for both Rescue modes.
 pub const MARK_PATH : String = "/mark.webp"
 
 ///|

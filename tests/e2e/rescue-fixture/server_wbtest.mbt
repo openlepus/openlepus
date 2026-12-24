@@ -8,6 +8,8 @@ fn sample(stall : Stall) -> Fixture {
     retired: false,
     loads: 0,
     posts: 0,
+    uploaded: 0,
+    valid_upload: true,
   }
 }
 

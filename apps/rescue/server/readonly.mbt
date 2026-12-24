@@ -23,8 +23,11 @@ fn apply() -> Unit {
 }
 
 ///|
-fn resource(_kind : Asset) -> Bytes {
-  b""
+fn resource(kind : Asset) -> Bytes {
+  match kind {
+    Bridge => bridge
+    Wasm => b""
+  }
 }
 
 ///|

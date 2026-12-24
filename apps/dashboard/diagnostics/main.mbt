@@ -1,23 +1,13 @@
 ///|
 /// Both read-only and writable firmware use this small subscriber. The
 /// installation client is loaded separately, only when the device permits it.
-fn bind(
-  check : String,
-  template : String,
-  install : String,
-  activity : String,
-  note : String,
-  progress : String,
-) -> Unit = "diagnostics" "bind"
-
-///|
-fn subscribe(path : String, receive : FuncRef[(String) -> Unit]) -> Unit = "diagnostics" "subscribe"
-
-///|
 fn english() -> Bool = "diagnostics" "english"
 
 ///|
-fn writable() -> Bool = "diagnostics" "writable"
+fn writable() -> Bool {
+  @browser.has(@ui.FirmwareElement::InstallTemplate.id()) ||
+  @browser.has(@ui.FirmwareElement::Install.id())
+}
 
 ///|
 fn media(
@@ -29,13 +19,62 @@ fn media(
 ) -> Unit = "diagnostics" "media"
 
 ///|
+fn dom_stage(code : String, text : String, percent : Int32) -> Unit = "diagnostics" "stage"
+
+///|
+let bindings : @browser.Scope = @browser.Scope::new()
+
+///|
+let observation : @browser.Scope = @browser.Scope::new()
+
+///|
+let watchdog : @browser.Scope = @browser.Scope::new()
+
+///|
+let loader : @browser.Scope = @browser.Scope::new()
+
+///|
+let requests : @browser.Scope = @browser.Scope::new()
+
+///|
+let locked : Ref[Bool] = Ref(true)
+
+///|
+let checking : Ref[Bool] = Ref(false)
+
+///|
+let loaded : Ref[Bool] = Ref(false)
+
+///|
+let loading : Ref[Bool] = Ref(false)
+
+///|
+fn controls() -> Unit {
+  @browser.disabled(@ui.FirmwareElement::Check.id(), locked.val || checking.val)
+  @browser.set_availability(!locked.val)
+}
+
+///|
+fn stop() -> Unit {
+  observation.clear()
+  watchdog.clear()
+}
+
+///|
 fn stage(
   code : String,
   text : String,
   busy : Bool,
   terminal : Bool,
   percent : Int32,
-) -> Unit = "diagnostics" "stage"
+) -> Unit {
+  dom_stage(code, text, percent)
+  locked.val = busy
+  controls()
+  if terminal {
+    stop()
+  }
+}
 
 ///|
 let previous : Ref[@rescue.Observation?] = Ref(None)
@@ -52,6 +91,9 @@ fn render(data : String) -> Unit {
   }
   if last.map(s => s.media) != Some(state.media) {
     let disk = state.media
+    if disk != Unverified {
+      bindings.clear()
+    }
     media(
       disk.code(),
       lang.media_text(disk),
@@ -76,14 +118,93 @@ fn render(data : String) -> Unit {
 }
 
 ///|
-fn main {
-  bind(
-    @ui.FirmwareElement::Check.id(),
-    @ui.FirmwareElement::InstallTemplate.id(),
-    @ui.FirmwareElement::Install.id(),
-    @ui.FirmwareElement::Activity.id(),
-    @ui.FirmwareElement::MediaNote.id(),
-    @ui.FirmwareElement::WriteProgress.id(),
+fn reconnect() -> Unit {
+  stop()
+  render("")
+  watchdog.keep(@browser.timer(1000, connect))
+}
+
+///|
+fn arm(ms : Int32) -> Unit {
+  watchdog.clear()
+  watchdog.keep(@browser.timer(ms, reconnect))
+}
+
+///|
+fn connect() -> Unit {
+  stop()
+  arm(3000)
+  observation.keep(
+    @browser.events(
+      @ascii.decode_lossy(@rescue.EVENTS_PATH),
+      data => {
+        arm(15000)
+        render(data)
+        if @browser.has(@ui.FirmwareElement::Install.id()) &&
+          !loaded.val &&
+          !loading.val {
+          loading.val = true
+          loader.keep(
+            @browser.load_recovery(10000, ok => {
+              loading.val = false
+              loaded.val = ok
+              controls()
+            }),
+          )
+        }
+      },
+      reconnect,
+    ),
   )
-  subscribe(@ascii.decode_lossy(@rescue.EVENTS_PATH), data => render(data))
+}
+
+///|
+fn mount() -> Unit {
+  bindings.clear()
+  previous.val = None
+  render("")
+  if @browser.has(@ui.FirmwareElement::Check.id()) {
+    bindings.keep(
+      @browser.on_form(@ui.FirmwareElement::Check.id(), () => {
+        guard !locked.val && !checking.val else { return }
+        checking.val = true
+        controls()
+        requests.keep(
+          @browser.request(
+            "POST",
+            @browser.action(@ui.FirmwareElement::Check.id()),
+            "",
+            5000,
+            4096,
+            (status, _, _, _) => {
+              checking.val = false
+              if status < 200 || status >= 300 {
+                reconnect()
+              }
+              controls()
+            },
+          ),
+        )
+      }),
+    )
+  }
+  connect()
+}
+
+///|
+fn main {
+  mount()
+  ignore(
+    @browser.page(
+      _ => {
+        stop()
+        bindings.clear()
+        loader.clear()
+        requests.clear()
+        loading.val = false
+        checking.val = false
+      },
+      mount,
+    ),
+  )
 }

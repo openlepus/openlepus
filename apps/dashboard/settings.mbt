@@ -5,7 +5,27 @@ fn post(
   done : FuncRef[(Bool, String) -> Unit],
   ticket : Int32,
   linked : FuncRef[(Int32, String) -> Bool],
-) -> Unit = "browser" "submit"
+) -> Unit {
+  requests.keep(
+    @browser.request("POST", path, body, 15000, 1048576, (
+      status,
+      message,
+      code,
+      operation,
+    ) => {
+      if linked(ticket, operation) {
+        done(
+          status >= 200 && status < 300 && !code.is_empty(),
+          if code.is_empty() {
+            ""
+          } else {
+            message
+          },
+        )
+      }
+    }),
+  )
+}
 
 ///|
 fn submit(

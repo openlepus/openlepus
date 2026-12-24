@@ -32,7 +32,9 @@ fn on_click(id : @ui.Element, action : FuncRef[() -> Unit]) -> Unit {
 }
 
 ///|
-fn dom_copy(id : String, result : FuncRef[(Bool) -> Unit]) -> Unit = "browser" "copy"
+fn dom_copy(id : String, result : FuncRef[(Bool) -> Unit]) -> Unit {
+  requests.keep(@browser.copy(id, ok => result(ok)))
+}
 
 ///|
 fn copy_text(id : @ui.Element, result : FuncRef[(Bool) -> Unit]) -> Unit {

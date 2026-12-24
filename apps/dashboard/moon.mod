@@ -12,4 +12,5 @@ import {
   "moonbitstack/moonhttp@0.16.4",
   "mizchi/signals@0.6.6",
   "openlepus/model@0.1.0",
+  "openlepus/browser_api@0.1.0",
 }

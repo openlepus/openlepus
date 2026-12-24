@@ -1,6 +1,21 @@
-import { transfer } from "./transfer.js";
+import { transfer, host, closureImports, listen, resource } from "./transfer.js";
 const element = id => document.getElementById(id);
 const language = () => document.documentElement.lang;
+const bindings = new Map();
+function bindEvent(target, type, callback, prevent = false) {
+  let events = bindings.get(target);
+  if (!events) bindings.set(target, events = new Map());
+  events.get(type)?.release();
+  events.set(type, listen(target, type, callback, prevent));
+}
+function releaseBindings(root) {
+  for (const [target, events] of bindings) {
+    if (!root || root === target || (target instanceof Node && root.contains(target))) {
+      for (const binding of events.values()) binding.release();
+      bindings.delete(target);
+    }
+  }
+}
 // Alternate text ships with its owning element. Only swap text nodes and
 // display attributes, including the templates used for future rows.
 function languageBindings(root, bindings) {
@@ -30,51 +45,32 @@ let format = formats();
 
 function bindLanguage(changed) {
   const button = element("language");
-  button.onmousedown = event => event.preventDefault();
-  button.onclick = () => {
-    const bindings = languageBindings(document, []);
-    if (!bindings?.length) return;
-    const next = language() === "en" ? "zh-CN" : "en";
-    const active = document.activeElement;
-    const top = active.getBoundingClientRect().top;
-    for (const [target, alternate] of bindings) {
-      const original = target.nodeValue;
-      target.nodeValue = alternate.value;
-      alternate.value = original;
-    }
-    document.documentElement.lang = next;
-    format = formats();
-    changed();
-    if (active !== document.body) scrollBy(0, active.getBoundingClientRect().top - top);
-    document.cookie = "openlepus_lang=" + next + "; Path=/; Max-Age=31536000; SameSite=Strict";
-  };
+  bindEvent(button, "mousedown", () => {}, true);
+  bindEvent(button, "click", changed);
 }
 
-async function post(path, type, body, done, ticket, linked, timeout = 0) {
-  let operation = "";
-  let message = "";
-  let accepted = false;
-  let code = "";
-  try {
-    const response = await fetch(path, {
-      method: "POST", headers: { "Accept-Language": language(), "Content-Type": type }, body,
-      ...(timeout ? { signal: AbortSignal.timeout(timeout) } : {}),
-    });
-    // A proxy error page has no localized management message.
-    if (response.headers.has("X-OpenLepus-Code")) {
-      code = response.headers.get("X-OpenLepus-Code");
-      message = await response.text();
-      accepted = response.ok;
-      operation = response.headers.get("X-OpenLepus-Operation") ?? "";
-    }
-  } catch { /* The network or the management address may have changed. */ }
-  if (linked(ticket, operation)) done(accepted, message, code);
+function swapLanguage(next) {
+  const bindings = languageBindings(document, []);
+  if (!bindings?.length) return false;
+  const active = document.activeElement;
+  const top = active.getBoundingClientRect().top;
+  for (const [target, alternate] of bindings) {
+    const original = target.nodeValue;
+    target.nodeValue = alternate.value;
+    alternate.value = original;
+  }
+  document.documentElement.lang = next;
+  format = formats();
+  if (active !== document.body) scrollBy(0, active.getBoundingClientRect().top - top);
+  document.cookie = "openlepus_lang=" + next + "; Path=/; Max-Age=31536000; SameSite=Strict";
+  return true;
 }
 
 let observation;
 const timers = new Map();
 const browser = {
-  language, bindLanguage,
+  language, bindLanguage, swapLanguage,
+  serviceOperation() { return crypto.randomUUID(); },
   loopback() { return ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname); },
   value(id) { return element(id).value; },
   setValue(id, value) { element(id).value = value; },
@@ -83,39 +79,6 @@ const browser = {
   disabled(id, value) { element(id).disabled = value; },
   readOnly(id, value) { element(id).readOnly = value; },
   focus(id) { element(id).focus(); },
-  async readDiskSample(path, done) {
-    let status = 0, body = "";
-    try {
-      const response = await fetch(path, {cache:"no-store", signal:AbortSignal.timeout(4000)});
-      status = response.status;
-      if (status === 200 && response.body) {
-        // The router can stream a short result without Content-Length.
-        const reader = response.body.getReader();
-        const bytes = new Uint8Array(32);
-        let used = 0;
-        try {
-          for (;;) {
-            const {done, value} = await reader.read();
-            if (done) {
-              body = new TextDecoder("utf-8", {fatal:true}).decode(bytes.subarray(0, used));
-              break;
-            }
-            if (value.byteLength > bytes.length - used) {
-              await reader.cancel();
-              break;
-            }
-            bytes.set(value, used);
-            used += value.byteLength;
-          }
-        } finally {
-          reader.releaseLock();
-        }
-      } else {
-        await response.body?.cancel();
-      }
-    } catch { status = 0; }
-    done(status, body);
-  },
   writeProgress(id, percent) {
     const bar = element(id);
     bar.hidden = percent < 0;
@@ -149,90 +112,6 @@ const browser = {
     if (reset) list.scrollTop = 0;
     return list.scrollTop > 0;
   },
-  networkProbe(body, done) {
-    (async () => {
-      const response = await fetch("/api/v1/diagnostics/probe", {
-        method:"POST", body, cache:"no-store", redirect:"error",
-        headers:{"Content-Type":"application/json"}, signal:AbortSignal.timeout(6000),
-      });
-      if (!response.ok || !response.body) return "";
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder("utf-8", {fatal:true});
-      let size = 0, text = "";
-      try {
-        for (;;) {
-          const {done, value} = await reader.read();
-          if (done) return text + decoder.decode();
-          size += value.byteLength;
-          if (size > 131072) { await reader.cancel(); return ""; }
-          text += decoder.decode(value, {stream:true});
-        }
-      } finally { reader.releaseLock(); }
-    })().then(done, () => done(""));
-  },
-  diagnosticRead(path, done) {
-    (async () => {
-      const response = await fetch(path, {cache:"no-store", signal:AbortSignal.timeout(5000)});
-      if (!response.ok || !response.body) return "";
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let size = 0, text = "";
-      try {
-        while (true) {
-          const {done, value} = await reader.read();
-          if (done) return text + decoder.decode();
-          size += value.byteLength;
-          if (size > 1048576) {
-            await reader.cancel();
-            return "";
-          }
-          text += decoder.decode(value, {stream:true});
-        }
-      } finally {
-        reader.releaseLock();
-      }
-    })().then(done, () => done(""));
-  },
-  submit(path, body, done, ticket, linked) {
-    post(path, "application/json", body, done, ticket, linked);
-  },
-  serviceOperation() { return crypto.randomUUID(); },
-  serviceSubmit(path, resultPath, body, done, ticket, linked) {
-    if (!resultPath) return post(path, "application/json", body, done, ticket, linked, 15000);
-    // The manager or HTTPS listener can disappear before writing its response.
-    // Only the read-only endpoint may be contacted again.
-    post(path, "application/json", body, async (ok, message, code) => {
-      if (ok || (message && code !== "service_restart_unknown")) return done(ok, message);
-      const deadline = performance.now() + 13000;
-      while (performance.now() < deadline && linked(ticket, "")) {
-        await new Promise(resolve => setTimeout(resolve, 400));
-        try {
-          const response = await fetch(resultPath, {
-            method:"POST", headers:{"Accept-Language":language(),"Content-Type":"application/json"},
-            body, signal:AbortSignal.timeout(1500), cache:"no-store",
-          });
-          const code = response.headers.get("X-OpenLepus-Code");
-          if (code && code !== "service_restart_unknown") {
-            const result = await response.text();
-            if (linked(ticket, "")) done(response.ok, result);
-            return;
-          }
-        } catch { /* The management socket can still be reopening. */ }
-      }
-      if (linked(ticket, "")) done(false, "");
-    }, ticket, linked, 3000);
-  },
-  async serviceSnapshot(ticket, managerPath, networkPath, done) {
-    async function read(path) {
-      try {
-        const response = await fetch(path, {cache:"no-store", signal:AbortSignal.timeout(5000)});
-        const text = response.ok ? await response.text() : "";
-        return text.length <= 512 ? text : "";
-      } catch { return ""; }
-    }
-    const [lan, manager, network] = await Promise.all([read("/api/v1/service/restart"),read(managerPath),read(networkPath)]);
-    done(ticket, lan, manager, network);
-  },
   has(id) { return element(id) !== null; },
   text(id, value) {
     const node = element(id);
@@ -247,8 +126,8 @@ const browser = {
   },
   percentStyle(id, property, value) { element(id).style.setProperty(property, value + "%"); },
   enable(id) { element(id).disabled = false; },
-  onChange(id, action) { element(id).onchange = action; },
-  onClick(id, action) { element(id).onclick = action; },
+  onChange(id, action) { bindEvent(element(id), "change", action); },
+  onClick(id, action) { bindEvent(element(id), "click", action); },
   revealEditor(id) {
     const toggle = element(id);
     const panel = element(toggle.getAttribute("aria-controls"));
@@ -257,13 +136,16 @@ const browser = {
   },
   onToggle(id, changed) {
     const node = element(id);
-    node.ontoggle = () => changed(node.open);
+    bindEvent(node, "toggle", () => changed(node.open));
     // Browser history may restore an open disclosure before Wasm starts.
     if (node.open) changed(true);
   },
   trimRows(id, count) {
     const list = element(id);
-    while (list.childElementCount > count) list.lastElementChild.remove();
+    while (list.childElementCount > count) {
+      releaseBindings(list.lastElementChild);
+      list.lastElementChild.remove();
+    }
   },
   appendReservation(list, template, mac, ip, remove, onRemove) {
     const rows = element(list);
@@ -274,7 +156,7 @@ const browser = {
     device.id = mac;
     address.id = ip;
     button.id = remove;
-    button.onclick = () => onRemove(index);
+    bindEvent(button, "click", () => onRemove(index));
     rows.appendChild(row);
   },
   rowState(id, index, state) {
@@ -295,12 +177,7 @@ const browser = {
   systemTheme(changed) {
     const scheme = matchMedia("(prefers-color-scheme: dark)");
     changed(scheme.matches);
-    scheme.addEventListener("change", event => changed(event.matches));
-  },
-  async copy(id, result) {
-    try { await navigator.clipboard.writeText(element(id).textContent); }
-    catch { result(false); return; }
-    result(true);
+    bindEvent(scheme, "change", event => changed(event.matches));
   },
   clockMs: Date.now,
   localTime: ms => format.time.format(ms),
@@ -308,82 +185,96 @@ const browser = {
   bindInspector(id, select, key) {
     const plot = element(id);
     // A tap selects. Starting a vertical scroll must not pause the chart.
-    plot.onclick = event => {
+    bindEvent(plot, "click", event => {
       const { left, width } = plot.getBoundingClientRect();
       select(Math.max(0, Math.min(1, (event.clientX - left) / width)));
-    };
-    plot.onkeydown = event => {
+    });
+    bindEvent(plot, "keydown", event => {
       if (key(event.key)) event.preventDefault();
-    };
+    });
   },
   bindPlot(id, select, inspect, key) {
     document.querySelectorAll("[data-range]").forEach(button => {
-      button.onclick = () => select(Number(button.dataset.range));
+      bindEvent(button, "click", () => select(Number(button.dataset.range)));
     });
     const plot = element(id);
     function at(event) {
       const { left, width } = plot.getBoundingClientRect();
       inspect(Math.max(0, Math.min(1, (event.clientX - left) / width)));
     }
-    plot.onpointermove = at;
-    plot.onpointerdown = at;
-    plot.onpointerleave = event => { if (event.pointerType !== "touch") inspect(-1); };
-    plot.onblur = () => inspect(-1);
-    plot.onkeydown = event => {
+    bindEvent(plot, "pointermove", at);
+    bindEvent(plot, "pointerdown", at);
+    bindEvent(plot, "pointerleave", event => { if (event.pointerType !== "touch") inspect(-1); });
+    bindEvent(plot, "blur", () => inspect(-1));
+    bindEvent(plot, "keydown", event => {
       if (key(event.key)) event.preventDefault();
-    };
+    });
   },
   bind(hide, restore) {
-    window.addEventListener("pagehide", hide);
-    window.addEventListener("pageshow", event => { if (event.persisted) restore(); });
+    host.page(persisted => {
+      hide();
+      for (const timer of timers.values()) timer.release();
+      timers.clear();
+      if (!persisted) releaseBindings();
+    }, restore);
   },
   schedule(name, token, ms, callback) {
-    clearTimeout(timers.get(name));
-    if (ms > 0) timers.set(name, setTimeout(callback, ms, token));
+    timers.get(name)?.release();
+    timers.delete(name);
+    if (ms > 0) timers.set(name, host.timer(ms, () => {
+      timers.delete(name);
+      callback(token);
+    }));
   },
   async observe(path, id, body, chunk, ended) {
+    observation?.release();
     const controller = new AbortController();
-    observation = controller;
-    let invalid = false;
+    const r = resource([chunk, ended], () => controller.abort());
+    chunk = ended = null;
+    observation = r;
+    let status = 0, code = "";
     try {
       const response = await fetch(path, {
         method: "POST", body, signal: controller.signal, redirect: "error", cache: "no-store",
         headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
       });
-      invalid = response.status === 400 && response.headers.get("X-OpenLepus-Code") === "invalid_selection";
+      status = response.status;
+      code = response.headers.get("X-OpenLepus-Code") ?? "";
       if (response.status !== 200 || response.headers.get("Content-Type") !== "text/event-stream") return;
       const reader = response.body.pipeThrough(new TextDecoderStream("utf-8", {fatal:true})).getReader();
-      while (observation === controller) {
+      while (r.active) {
         const {value, done} = await reader.read();
         if (done) break;
-        for (let i = 0; i < value.length && observation === controller;) {
+        for (let i = 0; i < value.length && r.active;) {
           let end = Math.min(i + 65536, value.length);
           const last = value.charCodeAt(end - 1);
           if (end < value.length && last >= 0xd800 && last <= 0xdbff) end--;
-          chunk(id, value.slice(i, end));
+          r.callbacks[0](id, value.slice(i, end));
           i = end;
         }
       }
     } catch {
       // The subscription owns retry timing and rejects old generations.
     } finally {
-      controller.abort();
-      if (observation === controller) {
+      const done = r.callbacks[1];
+      r.release();
+      if (observation === r) {
         observation = undefined;
-        ended(id, invalid);
+        done?.(id, status, code);
       }
     }
   },
   close() {
-    clearTimeout(timers.get("batch"));
-    observation?.abort();
+    timers.get("batch")?.release();
+    timers.delete("batch");
+    observation?.release();
     observation = undefined;
   }
 };
 
 try {
   const { instance } = await WebAssembly.instantiateStreaming(
-    fetch("/web.wasm"), { browser, transfer },
+    fetch("/web.wasm"), { browser, transfer, host, "moonbit:ffi": closureImports },
     { builtins: ["js-string"], importedStringConstants: "_" }
   );
   instance.exports._start();

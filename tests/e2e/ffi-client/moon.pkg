@@ -1,0 +1,15 @@
+import {
+  "openlepus/browser_api" @browser,
+  "openlepus/dashboard/transfer",
+}
+
+pkgtype(kind: "executable")
+
+options(
+  link: {
+    "wasm-gc": {
+      "use-js-builtin-string": true,
+      "imported-string-constants": "_",
+    },
+  },
+)

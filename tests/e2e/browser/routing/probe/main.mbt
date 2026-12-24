@@ -37,14 +37,23 @@ fn main {
             let response = result.wait()
             if response["url"].to_string().has_suffix("/wireless/confirm") {
               window["fetch"] = fetch
-              let text : @js.Promise[String] = response._call("text", []).cast()
-              let body = text.wait()
-              response["text"] = @js.from_fn0(() => {
-                @js.from_async(async fn() {
-                  delay.promise.wait()
-                  window["ackRead"] = @js.any(true)
-                  body
+              let copy = response._call("clone", [])
+              let body : @js.Promise[String] = copy._call("text", []).cast()
+              window["ackBody"] = @js.any(body.wait())
+              let stream = response["body"]
+              let get_reader = stream["getReader"]._call("bind", [stream])
+              stream["getReader"] = @js.from_fn0(() => {
+                let reader = get_reader._invoke([])
+                let read = reader["read"]._call("bind", [reader])
+                reader["read"] = @js.from_fn0(() => {
+                  @js.from_async(async fn() {
+                    delay.promise.wait()
+                    window["ackRead"] = @js.any(true)
+                    let next : @js.Promise[@js.Any] = read._invoke([]).cast()
+                    next.wait()
+                  })
                 })
+                reader
               })
             }
             response

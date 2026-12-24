@@ -4,7 +4,26 @@ fn service_snapshot_request(
   manager_path : String,
   network_path : String,
   done : FuncRef[(Int32, String, String, String) -> Unit],
-) -> Unit = "browser" "serviceSnapshot"
+) -> Unit {
+  let bodies = ["", "", ""]
+  let remaining = Ref(3)
+  for
+    index, path in [
+      @model.AdminAction::ServiceRestart.path(),
+      manager_path,
+      network_path,
+    ] {
+    requests.keep(
+      @browser.request("GET", path, "", 5000, 512, (status, body, _, _) => {
+        bodies[index] = if status >= 200 && status < 300 { body } else { "" }
+        remaining.val -= 1
+        if remaining.val == 0 {
+          done(ticket, bodies[0], bodies[1], bodies[2])
+        }
+      }),
+    )
+  }
+}
 
 ///|
 fn service_submit(
@@ -14,7 +33,81 @@ fn service_submit(
   done : FuncRef[(Bool, String) -> Unit],
   ticket : Int32,
   linked : FuncRef[(Int32, String) -> Bool],
-) -> Unit = "browser" "serviceSubmit"
+) -> Unit {
+  service_work.clear()
+  service_work.keep(
+    @browser.request(
+      "POST",
+      path,
+      body,
+      if result_path.is_empty() {
+        15000
+      } else {
+        3000
+      },
+      1048576,
+      (status, message, code, operation) => {
+        guard linked(ticket, operation) else { return }
+        let ok = status >= 200 && status < 300 && !code.is_empty()
+        let message = if code.is_empty() { "" } else { message }
+        if result_path.is_empty() ||
+          ok ||
+          (!message.is_empty() && code != "service_restart_unknown") {
+          done(ok, message)
+        } else {
+          service_poll(
+            result_path,
+            body,
+            ticket,
+            @browser.monotonic() + 13000.0,
+            done,
+            linked,
+          )
+        }
+      },
+    ),
+  )
+}
+
+///|
+let service_work : @browser.Scope = @browser.Scope::new()
+
+///|
+/// Only query the receipt after a lost reply. Never repeat the command.
+fn service_poll(
+  path : String,
+  body : String,
+  ticket : Int32,
+  deadline : Double,
+  done : FuncRef[(Bool, String) -> Unit],
+  linked : FuncRef[(Int32, String) -> Bool],
+) -> Unit {
+  guard linked(ticket, "") else { return }
+  if @browser.monotonic() >= deadline {
+    done(false, "")
+    return
+  }
+  service_work.keep(
+    @browser.timer(400, () => {
+      guard linked(ticket, "") else { return }
+      service_work.keep(
+        @browser.request("POST", path, body, 1500, 1048576, (
+          status,
+          message,
+          code,
+          _,
+        ) => {
+          guard linked(ticket, "") else { return }
+          if !code.is_empty() && code != "service_restart_unknown" {
+            done(status >= 200 && status < 300, message)
+          } else {
+            service_poll(path, body, ticket, deadline, done, linked)
+          }
+        }),
+      )
+    }),
+  )
+}
 
 ///|
 let service_snapshot : Ref[@service.RestartSnapshot?] = Ref(None)

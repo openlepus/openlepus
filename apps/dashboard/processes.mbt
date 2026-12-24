@@ -1,5 +1,11 @@
 ///|
-fn diagnostic_read(path : String, done : FuncRef[(String) -> Unit]) -> Unit = "browser" "diagnosticRead"
+fn diagnostic_read(path : String, done : FuncRef[(String) -> Unit]) -> Unit {
+  requests.keep(
+    @browser.request("GET", path, "", 5000, 1048576, (status, body, _, _) => {
+      done(if status >= 200 && status < 300 { body } else { "" })
+    }),
+  )
+}
 
 ///|
 let process_reply : FuncRef[(String) -> Unit] = body => {
