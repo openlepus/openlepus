@@ -452,7 +452,7 @@ jobs:
       - name: Trace the first wired GET across independent cold boots
         if: matrix.suite == 'first-https' || matrix.suite == 'native' || matrix.suite == 'all'
         env:
-          OPENLEPUS_HTTPS_BOOTS: ${{ inputs.https_boots || 2 }}
+          OPENLEPUS_HTTPS_BOOTS: ${{ inputs.https_boots > 0 && inputs.https_boots || 2 }}
           OPENLEPUS_HTTPS_CAPTURE: both
         run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" moon run tools/e2e.mbtx -- wired-https
       - name: Verify typed netlink mutations in an isolated ARM64 guest
