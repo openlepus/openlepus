@@ -8,7 +8,7 @@ mkdir -p "$destination"
 read -r -d '' program <<'DEBIAN' || true
   profile=$1
   shift
-  if [ "$profile" = sysroot ]; then
+  if [ "$profile" != qemu ]; then
     dpkg --add-architecture arm64
   fi
   apt-get -o Acquire::Retries=3 update -qq >&2
@@ -21,6 +21,11 @@ read -r -d '' program <<'DEBIAN' || true
       apt-get -o Acquire::Retries=3 download "$@" >&2
       for package in ./*.deb; do dpkg-deb --extract "$package" root; done
       tar -C root -cf - usr
+      ;;
+    efi)
+      apt-get -o Acquire::Retries=3 download gnu-efi:arm64 >&2
+      dpkg-deb --extract ./gnu-efi_*.deb root
+      tar -C root -cf - usr/include usr/share/doc/gnu-efi/copyright
       ;;
     sysroot)
       apt-get -o Acquire::Retries=3 download musl-dev:arm64 linux-libc-dev-arm64-cross libclang-rt-18-dev:arm64 >&2

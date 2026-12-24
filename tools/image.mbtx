@@ -657,6 +657,16 @@ fn packages(build : String, work : String, names : Array[String]) -> Plan raise 
     @fs.mkdir(build + "/apk", permission=0o700, allow_existing=true)
     @fs.mkdir(work + "/lab", permission=0o700)
   })
+  if @env.get_env_var("OPENLEPUS_ALPINE_STORE") is Some(store) &&
+    !store.is_empty() {
+    let files = names.map(name => store + "/apk/" + name + ".apk")
+    let root = store + "/root/."
+    let Step(copy) = sh.stage("Copy packaged Alpine files") <+
+      "cp -a -- \{root} \{work}/lab"
+    let Step(archives) = sh.stage("Copy Alpine package archives") <+
+      "cp -- \{files} \{build}/apk/"
+    return setup + (copy & archives)
+  }
   let install = sh["Extract Alpine packages"] <+
     "bash tools/alpine-packages.sh \{work}/lab \{build}/apk \{names}"
   setup + install

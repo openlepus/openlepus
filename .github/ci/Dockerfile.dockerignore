@@ -3,3 +3,7 @@
 !tools/install-moonbit.sh
 !tools/prepare-llvm.sh
 !tools/debian-packages.sh
+!tools/alpine-packages.sh
+!platform/
+!platform/linux/
+!platform/linux/lab.packages

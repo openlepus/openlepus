@@ -37,13 +37,26 @@ RUN curl -fsSL --retry 3 https://dl.google.com/linux/linux_signing_key.pub \
 FROM debian:13-slim AS arm64-sysroot
 COPY tools/debian-packages.sh /tmp/debian-packages.sh
 RUN OPENLEPUS_APT_IN_CONTAINER=1 bash /tmp/debian-packages.sh sysroot /opt/openlepus-sysroot
+RUN OPENLEPUS_APT_IN_CONTAINER=1 bash /tmp/debian-packages.sh efi /opt/openlepus-efi-headers
+
+FROM alpine:3.23 AS arm64-packages
+RUN apk add --no-cache bash
+COPY tools/alpine-packages.sh /tmp/alpine-packages.sh
+COPY platform/linux/lab.packages /tmp/lab.packages
+RUN mkdir -p /opt/openlepus-alpine/root /opt/openlepus-alpine/apk \
+    && OPENLEPUS_APK_IN_CONTAINER=1 bash /tmp/alpine-packages.sh \
+       /opt/openlepus-alpine/root /opt/openlepus-alpine/apk $(cat /tmp/lab.packages)
 
 FROM browser AS system
 COPY --from=arm64-sysroot /opt/openlepus-sysroot /opt/openlepus-sysroot
-ENV OPENLEPUS_ARM64_SYSROOT=/opt/openlepus-sysroot
+COPY --from=arm64-sysroot /opt/openlepus-efi-headers /opt/openlepus-efi-headers
+COPY --from=arm64-packages /opt/openlepus-alpine /opt/openlepus-alpine
+ENV OPENLEPUS_ARM64_SYSROOT=/opt/openlepus-sysroot \
+    OPENLEPUS_EFI_HEADERS=/opt/openlepus-efi-headers \
+    OPENLEPUS_ALPINE_STORE=/opt/openlepus-alpine
 RUN apt-get update -qq \
     && apt-get install -y --no-install-recommends \
        bc bison device-tree-compiler e2fsprogs fdisk flex gdisk libarchive-tools \
-       libelf-dev libssl-dev mtools qemu-efi-aarch64 qemu-system-arm tcpdump \
+       libatomic1 libelf-dev libfdt1 libglib2.0-0t64 libslirp0 libssl-dev mtools qemu-efi-aarch64 qemu-system-arm tcpdump \
        u-boot-tools unzip \
     && rm -rf /var/lib/apt/lists/*

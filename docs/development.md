@@ -39,11 +39,11 @@ bash tools/prepare-llvm.sh "$MOON_TOOLCHAIN_ROOT"
 
 #### CI container
 
-The [CI image](../.github/ci/Dockerfile) installs the same pinned SDK and private LLVM core as the runner setup action. The compile target uses Ubuntu 26.04 LTS packages. The browser target adds Node.js 22 from the official Node image and Chrome from its apt repository. The [image workflow](../.github/workflows/ci-image.yml) validates both targets and reuses Docker build layers across runs.
+The [CI image](../.github/ci/Dockerfile) installs the same pinned SDK and private LLVM core as the runner setup action. The compile target uses Ubuntu 26.04 LTS packages. The browser target adds Node.js 22 from the official Node image and Chrome from its apt repository. The [image workflow](../.github/workflows/ci-image.yml) verifies the compile and browser environment before building the system target. It reuses Docker build layers across runs.
 
 Run `docker build --file .github/ci/Dockerfile --target browser --tag openlepus-ci:browser .` from the checkout. Use a disposable copy of the sources when running `.github/ci/image-check.sh` inside the container, because test builds write into the checkout.
 
-The guest packagers can use Docker on a Linux host to run apt and apk in their native distributions. Those containers install or extract files into a separate system root. The build scripts still select the exact files to copy into each OpenLepus image.
+The system target preloads the Debian ARM64 sysroot, GNU-EFI headers and Alpine guest packages. On a Linux host, the same packagers can run apt and apk in their native distribution containers. The build scripts select the exact files to copy into each OpenLepus image. The system image check runs a production archive audit, an ARM64 LAN case, an EFI recovery case and the BPI-R3 board suite.
 
 #### Verify the compiler
 

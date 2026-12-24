@@ -6,6 +6,10 @@ on:
       - '.github/ci/Dockerfile'
       - '.github/ci/Dockerfile.dockerignore'
       - '.github/ci/image-check.sh'
+      - '.github/ci/system-image-check.sh'
+      - 'platform/linux/lab.packages'
+      - 'tools/alpine-packages.sh'
+      - 'tools/debian-packages.sh'
       - '.github/workflows/ci-image.yml'
       - 'tools/install-moonbit.sh'
       - 'tools/prepare-llvm.sh'
@@ -17,16 +21,17 @@ permissions:
 jobs:
   compile-browser:
     runs-on: ubuntu-26.04
-    timeout-minutes: 25
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - name: Stage public build inputs
         run: |
-          mkdir -p "$RUNNER_TEMP/ci-image/tools"
+          mkdir -p "$RUNNER_TEMP/ci-image/tools" "$RUNNER_TEMP/ci-image/platform/linux"
           cp .github/ci/Dockerfile "$RUNNER_TEMP/ci-image/"
-          cp tools/{install-moonbit,prepare-llvm,debian-packages}.sh "$RUNNER_TEMP/ci-image/tools/"
+          cp tools/{install-moonbit,prepare-llvm,debian-packages,alpine-packages}.sh "$RUNNER_TEMP/ci-image/tools/"
+          cp platform/linux/lab.packages "$RUNNER_TEMP/ci-image/platform/linux/"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -41,3 +46,20 @@ jobs:
           docker run --rm --init --shm-size 1g \
             --volume "$GITHUB_WORKSPACE:/workspace" --workdir /workspace \
             openlepus-ci:browser bash .github/ci/image-check.sh
+
+      - name: Build the ARM64 system test image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ runner.temp }}/ci-image
+          target: system
+          tags: openlepus-ci:system
+          load: true
+          cache-from: |
+            type=gha,scope=openlepus-ci-system
+            type=gha,scope=openlepus-ci-browser
+          cache-to: type=gha,scope=openlepus-ci-system,mode=max
+      - name: Verify ARM64 QEMU, EFI and BPI-R3
+        run: |
+          docker run --rm --init --shm-size 1g \
+            --volume "$GITHUB_WORKSPACE:/workspace" --workdir /workspace \
+            openlepus-ci:system bash .github/ci/system-image-check.sh
