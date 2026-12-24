@@ -71,11 +71,27 @@ async fn Board::read_only(self : Board, standalone : Bool) -> Unit {
     let asset = @fs.read_binary(@lab.root + "/apps/dashboard/public" + path)
     assert_true(asset.length() > 0 && asset.length() <= 16000)
     for suffix in ["", "?v=1", "/missing"] {
-      let available = path == "/mark.webp" && suffix != "/missing"
+      let available = suffix != "/missing"
       let (head, data) = get(path + suffix, if available { 200 } else { 404 })
       if available {
-        assert_eq(head.headers.get("content-type"), Some("image/webp"))
-        assert_true(head.headers.get("cache-control") is None)
+        assert_eq(
+          head.headers.get("content-type"),
+          Some(
+            if path == "/mark.webp" {
+              "image/webp"
+            } else {
+              "text/javascript"
+            },
+          ),
+        )
+        assert_eq(
+          head.headers.get("cache-control"),
+          if path == "/mark.webp" {
+            None
+          } else {
+            Some("no-store")
+          },
+        )
         assert_true(asset == data)
       } else {
         assert_true(data.is_empty())
