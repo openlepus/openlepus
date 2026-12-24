@@ -2,7 +2,7 @@
 async fn rescue_assets(
   client : @pw.APIRequestContext,
   origin : String,
-  dedicated : Bool,
+  _dedicated : Bool,
 ) -> Unit {
   for
     (name, mime, cache) in [
