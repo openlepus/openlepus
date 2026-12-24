@@ -25,6 +25,12 @@ test "profile selections preserve case filters and execution order" {
 
 ///|
 test "browser groups prepare the probe once and distinguish simulated and wired reservations" {
+  assert_eq(select("dashboard-feed", []).moon[0][3:5].to_owned(), [
+    "routing/subscription_wbtest.mbt", "routing/response_wbtest.mbt",
+  ])
+  assert_eq(select("dedicated-rescue", []).moon[0][3:5].to_owned(), [
+    "lab/forwarding_wbtest.mbt", "rescue/rescue_test.mbt",
+  ])
   let ui = select("browser", []).moon
   assert_eq(ui.length(), 4)
   assert_eq(ui[0][2:4].to_owned(), ["build", "ui/probe"])
