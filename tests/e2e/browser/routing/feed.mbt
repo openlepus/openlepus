@@ -143,12 +143,24 @@ async fn Lab::open(
       if response.url().has_suffix("/api/v1/events") {
         reader.record("HTTP events response " + response.status().to_string())
       }
+      for asset in ["/bridge.js", "/transfer.js", "/web.wasm"] {
+        if response.url().has_suffix(asset) {
+          reader.record(
+            "asset " + asset + " response " + response.status().to_string(),
+          )
+        }
+      }
     }),
   )
   ignore(
     page.on_request_failed(request => {
       if request.url().has_suffix("/api/v1/events") {
         reader.record("HTTP events request failed")
+      }
+      for asset in ["/bridge.js", "/transfer.js", "/web.wasm"] {
+        if request.url().has_suffix(asset) {
+          reader.record("asset " + asset + " request failed")
+        }
       }
     }),
   )
@@ -326,6 +338,9 @@ async fn Reader::navigate(
 ) -> Subscription {
   let mut committed = false
   let mut phase = "reload"
+  let previous_document = self.current.map(feed => {
+    feed.id.split("/").to_array()[0].to_owned()
+  })
   self.record("reload requested")
   errdefer self.report(phase, history)
   let dispose = listen(main => {
@@ -334,7 +349,11 @@ async fn Reader::navigate(
         "main frame navigated, previous stream " +
         self.current.map(feed => feed.id).unwrap_or("none"),
       )
-      self.current = None
+      match (previous_document, self.current) {
+        (Some(previous), Some(feed)) if feed.id.contains("/") &&
+          feed.id.split("/").to_array()[0] != previous => ()
+        _ => self.current = None
+      }
       committed = true
     }
   })
