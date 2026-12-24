@@ -13,14 +13,14 @@ async fn main {
       [
         "-C", "tests/e2e/tool-tests", "build", "browser", "--target", "native", "--deny-warn",
       ],
+      stdout=Stderr,
       accepted_exit_code=c => c == 0,
     ),
   )
-  ignore(
-    @process.run(
-      "tests/e2e/tool-tests/_build/native/debug/build/browser/browser.exe",
-      @env.args()[1:].to_owned(),
-      accepted_exit_code=c => c == 0,
-    ),
+  let result = @process.run(
+    "tests/e2e/tool-tests/_build/native/debug/build/browser/browser.exe",
+    @env.args()[1:].to_owned(),
+    accepted_exit_code=_ => true,
   )
+  @env.exit(result.exit_code)
 }
