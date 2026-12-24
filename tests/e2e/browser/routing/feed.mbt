@@ -19,7 +19,7 @@ fn Reader::record(self : Reader, event : String) -> Unit {
   if self.trace.length() == 32 {
     ignore(self.trace.remove(0))
   }
-  self.trace.push(event)
+  self.trace.push(@env.now().to_string() + " " + event)
 }
 
 ///|
@@ -154,12 +154,16 @@ async fn Lab::open(
   )
   ignore(
     page.on_request_failed(request => {
+      let reason = request
+        .failure()
+        .map(failure => failure.error_text())
+        .unwrap_or("unknown")
       if request.url().has_suffix("/api/v1/events") {
-        reader.record("HTTP events request failed")
+        reader.record("HTTP events request failed " + reason)
       }
       for asset in ["/bridge.js", "/transfer.js", "/web.wasm"] {
         if request.url().has_suffix(asset) {
-          reader.record("asset " + asset + " request failed")
+          reader.record("asset " + asset + " request failed " + reason)
         }
       }
     }),

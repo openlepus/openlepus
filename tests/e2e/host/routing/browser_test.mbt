@@ -17,7 +17,11 @@ async fn browser(scenario : String, timeout~ : Int32 = 480000) -> Unit {
         port: @lab.free_port(),
         monitor: None,
         guests: {},
+        trace: [],
       }
+      errdefer (for event in network.trace {
+        println("routing timeline " + event)
+      })
       defer @async.protect_from_cancel(() => {
         if network.monitor is Some(socket) {
           socket.close()
