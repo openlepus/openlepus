@@ -61,8 +61,24 @@ pub async fn Transport::open(
   mac : Bytes,
   virt~ : Bool = false,
 ) -> Transport {
-  guard @ports.wired(wan, lan, virt~) &&
-    mac.length() == 6 &&
+  guard @ports.wired(wan, lan, virt~) else {
+    fail("invalid WAN DHCP interface")
+  }
+  open_link(wan, mac)
+}
+
+///|
+/// A guest acting as a single LAN station has no paired WAN interface.
+pub async fn Transport::station(dev : String, mac : Bytes) -> Transport {
+  guard dev is ("eth0" | "eth1" | "wlan1") else {
+    fail("invalid station interface")
+  }
+  open_link(dev, mac)
+}
+
+///|
+async fn open_link(wan : String, mac : Bytes) -> Transport {
+  guard mac.length() == 6 &&
     (mac[0] & 1) == 0 &&
     mac != b"\x00\x00\x00\x00\x00\x00" else {
     fail("invalid WAN DHCP interface")
@@ -102,11 +118,20 @@ pub async fn Transport::send(
   xid : UInt32,
   phase : @dhcp.ClientWirePhase,
   server : UInt32?,
+  hostname~ : Bytes = b"",
+  lease_seconds? : UInt32,
 ) -> Unit {
   let target = match (phase, server) {
     (ClientRenew(_), Some(address)) if address != 0U => address
     (ClientDiscover | ClientSelecting(_, _), None) => {
-      guard @dhcp.initial_client_ipv4(self.mac, xid, phase) is Some(packet) &&
+      guard @dhcp.initial_client_ipv4(
+          self.mac,
+          xid,
+          phase,
+          hostname~,
+          lease_seconds?,
+        )
+        is Some(packet) &&
         @ethernet.deliver(self.packet, self.broadcast, packet) else {
         fail("cannot broadcast WAN DHCP request")
       }
@@ -115,7 +140,8 @@ pub async fn Transport::send(
     (ClientRebind(_), None) => 0xffffffffU
     _ => fail("invalid WAN DHCP destination")
   }
-  guard @dhcp.encode_client(self.mac, xid, phase) is Some(payload) else {
+  guard @dhcp.encode_client(self.mac, xid, phase, hostname~, lease_seconds?)
+    is Some(payload) else {
     fail("invalid WAN DHCP packet")
   }
   self.udp.send(payload[:], @socket.Addr(@socket.IpAddr::v4(target), 67))

@@ -121,32 +121,13 @@ async fn converge(reference : Reference, label : String) -> Unit {
 }
 
 ///|
-async fn independent_client(group : @async.TaskGroup) -> Unit {
-  // BusyBox's independently implemented NTP client validates the reply.
-  // Watch mode keeps this process from becoming a second clock writer.
-  let client = @process.spawn(
-    group,
-    "/bin/busybox",
-    ["ntpd", "-w", "-p", "10.42.0.1"],
-    stdout=Collect,
-    stderr=DuplicateStdout,
-    no_wait=true,
-    cancel_handler=@process.hard_cancel(),
-  )
-  defer client.stdout.close()
-  @async.with_timeout(15000, () => {
-    for ;; {
-      guard client.stdout.text.read_line() is Some(line) else {
-        fail("BusyBox client exited before a valid reply")
-      }
-      println("NTPTEST busybox \{line}")
-      if line.contains("reply from 10.42.0.1:") && line.contains("strat:3") {
-        break
-      }
-    }
-  })
-  client.cancel()
-  ignore(client.wait())
+/// A separate test image may supply a read-only observer.
+async fn probe_client() -> Unit {
+  if @fs.exists("/probe") {
+    @async.with_timeout(18000, () => {
+      ignore(@process.run("/probe", [], accepted_exit_code=c => c == 0))
+    })
+  }
 }
 
 ///|
@@ -155,11 +136,11 @@ async fn run() -> Unit {
   assert_true(@fs.read_text("/proc/cmdline").contains("OPENLEPUS_NTP_TEST=1"))
   for
     args in [
-      ["ip", "link", "set", "lo", "up"],
-      ["ip", "addr", "add", "10.42.0.1/32", "dev", "lo"],
-      ["ip", "addr", "add", "192.0.2.123/32", "dev", "lo"],
+      ["link", "set", "lo", "up"],
+      ["addr", "add", "10.42.0.1/32", "dev", "lo"],
+      ["addr", "add", "192.0.2.123/32", "dev", "lo"],
     ] {
-    ignore(@process.run("/bin/busybox", args, accepted_exit_code=c => c == 0))
+    ignore(@process.run("/sbin/ip", args, accepted_exit_code=c => c == 0))
   }
   let (boot, utc) = sample()
   let reference : Reference = {
@@ -213,11 +194,11 @@ async fn run() -> Unit {
     println("NTPTEST unsynchronized client receives no reply")
     publish(1, true)
     converge(reference, "positive-slew")
-    independent_client(group)
+    probe_client()
     reference.shift_ns -= 12000000L
     publish(2, true)
     converge(reference, "negative-slew")
-    independent_client(group)
+    probe_client()
     publish(3, false)
     assert_eq(query(), None)
     println("NTPTEST revoked source stops LAN replies")

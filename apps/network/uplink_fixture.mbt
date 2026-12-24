@@ -77,7 +77,7 @@ async fn uplink_peer() -> Unit {
     let serving = if dual { backup } else { primary }
     let servers = if dual { primary + "," + backup } else { primary }
     for ip in [serving, origin] {
-      busy(["ip", "addr", "add", "\{ip}/32", "dev", "eth0"])
+      peer_ip(["addr", "add", "\{ip}/32", "dev", "eth0"])
     }
     let args = [
       "-C",
@@ -112,6 +112,6 @@ async fn uplink_peer() -> Unit {
       action = peer_action()
     })
     Daemon::LanDns.stop()
-    busy(["ip", "addr", "flush", "dev", "eth0"])
+    peer_ip(["addr", "flush", "dev", "eth0"])
   }
 }

@@ -80,6 +80,8 @@ jobs:
       - name: Check formatting and package interfaces
         run: |
           moon fmt --check
+          moon -C tests/compatibility fmt --check clients
+          moon -C tests/compatibility check clients --deny-warn
           moon fmt --check tools/*.mbtx
           for module in tests/{service-observer,ntp,e2e/browser,e2e/host,e2e/rescue-fixture}; do
             moon -C "$module" fmt --check
@@ -116,7 +118,7 @@ jobs:
       - name: Build services and browser client with their module defaults
         run: |
           moon build apps/manager apps/manager/fixture apps/init/{lab,device} apps/network/{lab,device,dhcpd,dnsd,dnsfixture} apps/manager/guest apps/dashboard --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
-          moon build apps/init/roles apps/network/{providers,providers_production,providers_serial,providers_development} --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
+          moon build apps/init/roles apps/network/{providers,providers_production,providers_development} --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
           moon build apps/dashboard/diagnostics apps/dashboard/recovery --target wasm-gc --release --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
           moon run tools/e2e.mbtx -- entry
           moon run apps/manager/build_pages --target-dir "$OPENLEPUS_BUILD_DIR"

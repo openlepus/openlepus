@@ -209,26 +209,8 @@ identity marker as the regular profile. Keep each initialized card private.
 The [maintenance test](../tests/e2e/host/bpi_r3/tf_maintenance_test.mbt)
 checks the command inventory, first boot, console exit and re-entry,
 then HTTPS identity after reboot. Run `status` or `service status` to
-inspect the device and `exit` to leave the console. This profile omits
-BusyBox and the legacy shell. The independent EFI Rescue experiment
+inspect the device and `exit` to leave the console. The independent EFI Rescue experiment
 uses its own disk. Physical maintenance recovery remains unverified.
-
-## Optional serial rescue console
-
-Build a separate hardware TF card with a UART shell for maintenance when Linux has started and the Web interface is unavailable.
-
-```sh
-moon run tools/image.mbtx -- device --hardware --serial-rescue
-moon run tools/image.mbtx -- bpi-r3 --hardware .local/hardware/bpi-r3.macs --serial-rescue
-```
-
-Pair `bpi-r3/hardware-rescue-disk/sd.img` with `device-hardware-rescue/setup.html`. This isolated demo image grants anyone connected to the UART a root shell without a password. Restrict physical access. The regular hardware TF image keeps UART log-only.
-
-Connect as [described above](#preserve-the-original-board), then press Enter after Linux starts to open the root shell. Start the terminal capture at power-on for boot and live service output. From the shell, run `dmesg` for the kernel log, `ip link`, `ip addr` and `ip route` for current network state, and `ps -o pid,ppid,args` to identify processes.
-
-For a service restart, identify its current PID and send `kill -TERM PID`. The executable path identifies the role, for example `/sbin/dhcpd` or `/sbin/network`. PID 1 replaces `manager` and `network`. The network controller replaces `httpd`, `dhcpd`, `dnsd` and `ntpd`. Target only the selected PID; the six names are hard links to the same ELF. Check the process list for a replacement. Where possible, also verify recovery from a wired client. Run `exit` when finished and press Enter for a fresh session.
-
-The console starts under Linux PID 1. If boot stops before PID 1, capture the last serial milestone and follow the board boot procedure below. The standard TF image remains available at `bpi-r3/hardware-disk/sd.img` after building the rescue variant.
 
 ## Verify before writing a card
 
@@ -249,8 +231,6 @@ on the 4 GiB image and on a disposable file extended to 8 GiB. It moves the
 backup GPT to the end of that file, verifies the eight partition extents
 and compares every byte from BL2 through the state partition with the
 source. Check the actual card separately after any approved write.
-
-After building the serial rescue variant, run `moon run tools/e2e.mbtx -- bpi-r3-serial` to check direct entry, shell diagnostics, Web manager replacement and exit on the virtual UART.
 
 For diagnosis, create a private directory and set `OPENLEPUS_BPI_R3_LOG_DIR` to its absolute path when running the tests. The driver retains up to 131072 characters each of UART and emulator output in separate mode-600 files with a common random suffix. Keep these logs private; they can contain device identity and network data.
 
@@ -420,11 +400,7 @@ the device tree. Check all eight addresses after a cold boot on the board.
 Emulator results alone cannot establish the physical U-Boot handoff.
 
 The opt-in native maintenance image enters `/bin/lsh` when you press Enter and
-provides the installed OpenLepus commands as hard links. It does not include
-BusyBox. The regular image has a log-only UART and also omits BusyBox. The
-frozen legacy serial-rescue image retains BusyBox, its applet links and `ldd`
-until the replacement's independent recovery criteria are met. The installed
-firmware reference path is a separate migration and still includes BusyBox.
+provides the installed OpenLepus commands as hard links. The regular image has a log-only UART.
 
 ## Executable paths
 

@@ -18,7 +18,7 @@ export async function renewLan(client, {checkDns = false} = {}) {
     const [, result] = await client.expect(/^dns tcp wired (ready|failed)$/);
     assert.equal(result, "ready");
   }
-  // A lease is printed by udhcpc before its parent can retire the old relay.
+  // A lease is printed before its parent can retire the old relay.
   // Keep the same tabs, but wait for a listener on the current address.
   const [listener] = await client.expect(/^relay (?:ready|retained)$/);
   return lease + " / " + listener;
@@ -57,7 +57,7 @@ export async function wanLease(t, {layout, cpus, observeOwner, onLine} = {}) {
     for (;;) {
       const [, line] = await router.expect(/^owner: wan (.*)$/);
       if (line.startsWith("clients=")) {
-        assert.equal(line, "clients=0", "the native WAN client has no BusyBox child");
+        assert.equal(line, "clients=0", "the native WAN client has no external DHCP child");
         break;
       }
       if (line.startsWith("server=")) {

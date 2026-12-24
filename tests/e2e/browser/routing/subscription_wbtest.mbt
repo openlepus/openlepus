@@ -2,7 +2,7 @@
 async test "a reconnect during reload cannot supply the next document's snapshot" {
   @async.with_timeout(2000, () => {
     for history in [false, true] {
-      let reader : Reader = { current: None, private_field: false, }
+      let reader : Reader = { current: None, private_field: false, trace: [], }
       let mut fresh = false
       let mut notify : ((Bool) -> Unit)? = None
       fn frame(id : String, include_history : Bool) -> Feed {

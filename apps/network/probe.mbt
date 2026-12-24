@@ -5,7 +5,7 @@ async fn run_probe(server~ : Bool) -> Unit {
   try {
     let target = @socket.Addr::parse("10.0.2.15:19244")
     // PID 1 may have restarted the peer on the same disposable interface.
-    busy(["ip", "addr", "flush", "dev", "eth0"])
+    peer_ip(["addr", "flush", "dev", "eth0"])
     if server {
       address("eth0", "10.0.2.15/24")
       let socket = @socket.UdpServer(target)

@@ -20,7 +20,8 @@ pub struct Transport {
 pub fn Transport::close(Self) -> Unit
 pub async fn Transport::open(String, String, Bytes, virt? : Bool) -> Self
 pub fn Transport::receive(Self, current? : UInt32?) -> @dhcp.ClientReply? raise
-pub async fn Transport::send(Self, UInt32, @dhcp.ClientWirePhase, UInt32?) -> Unit
+pub async fn Transport::send(Self, UInt32, @dhcp.ClientWirePhase, UInt32?, hostname? : Bytes, lease_seconds? : UInt32) -> Unit
+pub async fn Transport::station(String, Bytes) -> Self
 
 // Type aliases
 

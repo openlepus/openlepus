@@ -69,6 +69,7 @@ async fn Lab::localized(
 
 ///|
 async fn faults(lab : Lab, router : String, page : @pw.Page) -> Unit {
+  println("storage: open second dashboard")
   let en = lab.second(page)
   async fn inject(fault : String) -> Unit {
     send(router, "store-" + fault)
@@ -105,6 +106,7 @@ async fn faults(lab : Lab, router : String, page : @pw.Page) -> Unit {
     page.locator("#confirm:enabled").wait_for()
   }
   page.locator("#wired-toggle").click()
+  println("storage: reject wired settings write")
   inject("write")
   trial("10.42.0.160")
   let pending = lab.reload(en)
@@ -129,6 +131,7 @@ async fn faults(lab : Lab, router : String, page : @pw.Page) -> Unit {
     "en",
     "Settings storage unavailable. Try again later.",
   )
+  println("storage: hold wired settings sync")
   inject("sync")
   page.locator("#confirm").click()
   visible(
@@ -145,6 +148,7 @@ async fn faults(lab : Lab, router : String, page : @pw.Page) -> Unit {
     "zh-CN",
     "设置存储暂不可用，请稍后重试。",
   )
+  println("storage: observe one subscription during pending sync")
   let syncing = lab.sustained(en, history=true)
   assert_eq(json(syncing["deadline"]), json(pending["deadline"]))
   assert_eq(json(syncing["storage"]["wired"]), "sync_pending")
@@ -152,6 +156,7 @@ async fn faults(lab : Lab, router : String, page : @pw.Page) -> Unit {
   inject("clear")
   expect(router, "^settings committed$")
   page.locator("#apply:enabled").wait_for()
+  println("storage: reload confirmed settings")
   let durable = lab.reload(en)
   assert_eq(json(durable["settings"]["last"]), "10.42.0.160")
   assert_eq(json(durable["deadline"]), 0)
@@ -161,11 +166,13 @@ async fn faults(lab : Lab, router : String, page : @pw.Page) -> Unit {
   page.locator("#wifi-apply").click()
   page.locator("#wifi-confirm:enabled").click()
   page.locator("#wifi-result", has_text="无线设置已保存").wait_for()
+  println("storage: reject wireless settings write")
   inject("rename")
   page.locator("#wifi-enabled").uncheck()
   page.locator("#wifi-apply").click()
   page.locator("#wifi-confirm:enabled").click()
   visible("wireless", "write_failed", "保存失败", "could not be saved")
+  println("storage: reject wireless settings restore")
   inject("restore")
   visible("wireless", "restore_failed", "恢复失败", "could not be restored")
   assert_true(page.locator("#apply").is_disabled())
@@ -178,12 +185,14 @@ async fn faults(lab : Lab, router : String, page : @pw.Page) -> Unit {
   visible(
     "wired", "sync_pending", "尚未完成写入", "have not finished saving",
   )
+  println("storage: reboot with a pending sync")
   send(router, "reboot")
   expect(router, "init: ready pid=1", timeout=240000)
   expect(router, "routing ready")
   expect(router, "station DHCP ready")
   page.locator("#wifi-clients", has_text="已关联").wait_for()
   visible("wired", "restored", "已恢复", "restored to the last confirmed")
+  println("storage: reload recovered settings")
   let recovered = lab.reload(en)
   assert_eq(json(recovered["deadline"]), 0)
   assert_eq(json(recovered["settings"]), json(durable["settings"]))

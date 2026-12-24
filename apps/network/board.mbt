@@ -324,7 +324,7 @@ async fn simulated_radios() -> RadioInventory {
       guard ap != peer else { fail("ambiguous radio") }
     } else {
       guard @fs.exists("/run/netns/station") else { return Unknown }
-      station(["/bin/busybox", "ip", "link", "show", "dev", "wlan1"]) |> ignore
+      station(["/sbin/ip", "link", "show", "dev", "wlan1"]) |> ignore
     }
     println("simulated radios ready")
     SimulatedPair

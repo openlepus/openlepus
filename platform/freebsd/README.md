@@ -92,9 +92,9 @@ console="comconsole"
 ```
 
 Install QEMU virt with EDK2, makefs, util-linux, iproute2, socat, dig,
-curl, BusyBox with udhcpc, Node, Chrome and the tests/e2e dependencies.
+curl, ISC dhclient, Node, Chrome and the tests/e2e dependencies.
 Enable unprivileged user namespaces and TUN/TAP. Set REPO to the absolute
-checkout path, MAKEFS and BUSYBOX to executable paths, and CHROME to Chrome.
+checkout path, MAKEFS to its executable path, and CHROME to Chrome.
 Export these variables. In the scratch directory run
 
 ```bash

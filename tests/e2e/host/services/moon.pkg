@@ -5,6 +5,7 @@ import {
   "moonbitlang/core/env",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/process",
+  "moonbitlang/core/async/socket",
   "moonbitlang/core/json",
   "moonbitlang/core/string",
 } for "test"

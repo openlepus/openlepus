@@ -5,7 +5,7 @@ async fn stop_radio() -> Unit {
   // A dead hostapd can leave its control socket behind.
   @fs.remove("/run/wifi/ap/wlan0", allow_missing=true)
   @fs.remove("/run/wifi/sta/wlan1", allow_missing=true)
-  station(["/bin/busybox", "ip", "addr", "flush", "dev", "wlan1"]) |> ignore
+  station(["/sbin/ip", "addr", "flush", "dev", "wlan1"]) |> ignore
 }
 
 ///|
@@ -49,7 +49,7 @@ async fn apply_radio(
     }
     connect_station(settings.ssid, settings.password, verify)
   } else {
-    busy(["ip", "link", "set", "wlan0", "down"])
+    peer_ip(["link", "set", "wlan0", "down"])
   }
 }
 

@@ -66,25 +66,29 @@ fn RescueLease::diagnostic(self : RescueLease, action : String) -> String {
 }
 
 ///|
-/// Only this instance's udhcpc subprocess receives these notifications.
-/// The callback never changes an interface, route or resolver.
-fn rescue_callback(action : String) -> Unit {
-  match action {
-    "bound" | "renew" => {
-      let named = @env.get_env_var("OPENLEPUS_RESCUE_CLIENT")
-        is Some("dns" | "dns-auto")
-      let checked = rescue_lease(@env.get_env_var, named~)
-      println(checked.diagnostic(action))
-      let lease = match checked.value {
-        Some((ip, Some(server))) => "\{ip} \{server}"
-        Some((ip, None)) => ip
-        None => "invalid"
+fn check_rescue_ack(
+  ack : @dhcp.ClientReply,
+  named~ : Bool,
+  action : String,
+) -> RescueLease raise {
+  let checked = rescue_lease(
+    key => {
+      match key {
+        "ip" => Some(dhcp_ipv4(ack.address))
+        "serverid" => Some(dhcp_ipv4(ack.server_id))
+        "lease" => ack.lease_seconds.map(n => n.to_string())
+        "interface" => Some("eth0")
+        "subnet" => ack.mask.map(dhcp_ipv4)
+        "router" => ack.routers.map(v => v.map(dhcp_ipv4).join(" "))
+        "dns" => ack.resolvers.map(v => v.map(dhcp_ipv4).join(" "))
+        _ => None
       }
-      println("lease-event \{action} \{lease}")
-    }
-    "deconfig" | "nak" => println("lease-event \{action}")
-    _ => ()
-  }
+    },
+    named~,
+  )
+  println(checked.diagnostic(action))
+  guard checked.value is Some(_) else { fail("invalid recovery lease") }
+  checked
 }
 
 ///|
@@ -94,118 +98,74 @@ async fn rescue_network() -> Unit {
     !@fs.exists("/sys/class/net/eth1") else {
     fail("expected isolated LAN")
   }
-  busy(["ip", "addr", "flush", "dev", "eth0"])
-  busy(["ip", "link", "set", "eth0", "up"])
-  let args = [
-    "udhcpc", "-i", "eth0", "-s", "/lab", "-n", "-f", "-t", "2", "-T", "1", "-o",
-    "-O", "1", "-O", "3", "-O", "6", "-O", "51", "-O", "54",
-  ]
-  match @env.get_env_var("OPENLEPUS_RESCUE_CLIENT") {
-    Some("static") => {
-      // A finite negative control. Never use the static address to hide a
-      // failed timed lease or a bad ACK in the DHCP case.
-      args.push("-q")
-      let result = @async.with_timeout(5000, () => {
-        @process.run(
-          "/bin/busybox",
-          args,
-          stdout=Collect,
-          stderr=DuplicateStdout,
-        )
-      })
-      let log = result.stdout_text()
-      guard result.exit_code == 1 &&
-        log.contains("broadcasting discover") &&
-        log.contains("no lease") &&
-        !log.contains("lease-event bound") else {
-        fail("expected an unanswered DHCP discovery")
+  peer_ip(["addr", "flush", "dev", "eth0"])
+  peer_ip(["link", "set", "dev", "eth0", "up"])
+  let t = station_socket("eth0")
+  defer t.close()
+  let mode = @env.get_env_var("OPENLEPUS_RESCUE_CLIENT")
+  if mode == Some("static") {
+    for _ in 0..<2 {
+      guard exchange(t, wan_xid(), ClientDiscover) is None else {
+        fail("unexpected recovery offer")
       }
-      address("eth0", "10.0.2.20/24")
-      println("wr static 10.0.2.20")
-      rescue_console("10.0.2.20", () => fail("no lease"))
     }
-    Some("dhcp" | "dns" | "dns-auto") => rescue_dhcp(args)
-    _ => fail("unknown Rescue client mode")
+    address("eth0", "10.0.2.20/24")
+    println("wr static 10.0.2.20")
+    return rescue_console("10.0.2.20", () => fail("no lease"))
   }
-}
-
-///|
-/// Keep the same foreground client alive across HTTP sessions. An unsolicited
-/// event, a second discovery or an ACK for another address cannot satisfy a
-/// pending manual renewal.
-async fn rescue_dhcp(args : Array[String]) -> Unit {
+  guard mode is Some("dhcp" | "dns" | "dns-auto") else {
+    fail("unknown Rescue client mode")
+  }
+  let named = mode != Some("dhcp")
+  let automatic = mode == Some("dns-auto")
+  let start = @async.now()
+  let ack = @async.with_timeout(2000, () => acquire_lease(t))
+  let checked = check_rescue_ack(ack, named~, "bound")
+  let (ip, resolver) = checked.value.unwrap()
+  let bound = @async.now() - start
+  guard bound < 2000L else { fail("slow DHCP discovery") }
+  address("eth0", ip + "/24")
+  if resolver is Some(server) {
+    guard !@fs.exists("/etc/hosts") else { fail("unexpected hosts file") }
+    @fs.write_text("/etc/resolv.conf", "nameserver \{server}\n")
+  }
+  println("wr bound \{ip} \{bound}")
+  async fn renew() -> RescueLease {
+    guard exchange(
+        t,
+        wan_xid(),
+        ClientRenew(ack.address),
+        server=Some(ack.server_id),
+        wait=1900,
+      )
+      is Some(next) else {
+      fail("missing renewal")
+    }
+    let lease = check_rescue_ack(next, named~, "renew")
+    guard lease.value == checked.value else { fail("changed recovery lease") }
+    lease
+  }
+  if resolver is Some(_) &&
+    @env.get_env_var("OPENLEPUS_DNS_PROBE") == Some("verify") {
+    rescue_transport(ip)
+  }
   @async.with_task_group(group => {
-    let start = @async.now()
-    let child = @process.spawn(
-      group,
-      "/bin/busybox",
-      args,
-      stdout=Collect,
-      stderr=DuplicateStdout,
-      cancel_handler=@process.hard_cancel(),
-    )
-    defer child.stdout.close()
-    guard @linux.Process::open(child.pid) is Some(client) else {
-      fail("DHCP client exited")
-    }
-    defer client.close()
-    let ready = @async.Semaphore(1, initial_value=0)
-    let mut lease = ""
-    let mut pending = false
-    let automatic = @env.get_env_var("OPENLEPUS_RESCUE_CLIENT") ==
-      Some("dns-auto")
-    group.spawn_bg(() => {
-      while child.stdout.text.read_line() is Some(line) {
-        if line.has_prefix("lease-check ") {
-          println(line)
-          continue
+    if automatic {
+      group.spawn_bg(no_wait=true, () => {
+        let mut current = checked
+        for ;; {
+          @async.sleep(current.seconds.unwrap().reinterpret_as_int() * 500)
+          current = renew()
+          println(
+            "wr automatic \{ip} \{resolver.unwrap()} \{@async.now()-start}",
+          )
         }
-        guard line.strip_prefix("lease-event ") is Some(event) else { continue }
-        if event == "deconfig" && lease == "" {
-          continue
-        }
-        if lease == "" &&
-          event.strip_prefix("bound ") is Some(value) &&
-          value != "invalid" {
-          lease = value.to_owned()
-        } else if pending && event == "renew \{lease}" {
-          pending = false
-        } else if automatic && event == "renew \{lease}" {
-          println("wr automatic \{lease} \{@async.now() - start}")
-          continue
-        } else {
-          fail("unexpected DHCP callback \{event}")
-        }
-        ready.release()
-      }
-      fail("DHCP client stopped")
-    })
-    @async.with_timeout(2000, () => ready.acquire())
-    let bound = @async.now() - start
-    guard bound < 2000L else { fail("slow DHCP discovery") }
-    let (ip, resolver) = match lease.split_once(" ") {
-      Some((ip, server)) => (ip.to_owned(), Some(server.to_owned()))
-      None => (lease, None)
-    }
-    let named = @env.get_env_var("OPENLEPUS_RESCUE_CLIENT")
-      is Some("dns" | "dns-auto")
-    guard named == (resolver is Some(_)) else { fail("unexpected DNS lease") }
-    address("eth0", ip + "/24")
-    if resolver is Some(server) {
-      guard !@fs.exists("/etc/hosts") else { fail("unexpected hosts file") }
-      @fs.write_text("/etc/resolv.conf", "nameserver \{server}\n")
-    }
-    println("wr bound \{ip} \{bound}")
-    if resolver is Some(_) &&
-      @env.get_env_var("OPENLEPUS_DNS_PROBE") == Some("verify") {
-      rescue_transport(ip)
+      })
     }
     rescue_console(ip, resolver~, () => {
       guard !automatic else { fail("manual renewal in automatic fixture") }
       let sent = @async.now()
-      pending = true
-      guard client.send(User1) else { fail("lost DHCP client") }
-      @async.with_timeout(2000, () => ready.acquire())
+      ignore(renew())
       @async.now() - sent
     })
   })
@@ -213,14 +173,10 @@ async fn rescue_dhcp(args : Array[String]) -> Unit {
 
 ///|
 async fn run_rescue_client() -> Unit {
-  try {
-    busy(["stty", "-F", "/dev/console", "-echo"])
-    @async.with_timeout(60000, rescue_network)
-  } catch {
-    err if @async.is_being_cancelled() => raise err
-    err => println("wr failed \{err}")
+  @async.with_timeout(60000, rescue_network) catch {
+    e if @async.is_being_cancelled() => raise e
+    e => println("wr failed \{e}")
   }
-  // PID 1 must never retry a failed observation.
   for ;; {
     @async.sleep(60000)
   }

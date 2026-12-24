@@ -139,7 +139,7 @@ async fn dns_action(action : String) -> Unit {
 ///|
 /// Inspect Linux independently of the owner's published lease.
 fn previous_client(cmdline : String) -> Bool {
-  cmdline.split("\u0000").to_array() is [_, "udhcpc", "-f", "-p", pidfile, ..] &&
+  cmdline.split("\u0000").to_array() is [_, _, "-f", "-p", pidfile, ..] &&
   pidfile.to_owned() == "/run/wan.pid"
 }
 
@@ -148,8 +148,8 @@ async fn report_wan() -> Unit {
   let wan = discover_ports().wan
   for kind in ["addr", "route"] {
     let result = @process.run(
-      "/bin/busybox",
-      ["ip", "-4", kind, "show", "dev", wan],
+      "/sbin/ip",
+      ["-4", kind, "show", "dev", wan],
       stdout=Collect,
       accepted_exit_code=c => c == 0,
     )

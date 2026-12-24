@@ -41,18 +41,14 @@ async fn ramdisk(path : String) -> Int32 {
 }
 
 ///|
-async test "serial variants retain their own archive and disk" {
+async test "maintenance disk contains the audited native shell archive" {
   let dir = @fs.tmpdir(prefix="r3-archive-")
   defer @async.protect_from_cancel(() => @fs.remove(dir, recursive=true))
-  for variant in ["rescue", "native-shell"] {
-    let path = @lab.artifact("bpi-r3/hardware-" + variant + "-disk/sd.img")
-    let a = @lab.load("device-hardware-" + variant + "/boot.cpio")
-    if variant == "native-shell" {
-      assert_eq(@shared.audit(@shared.open_archive(a)), [])
-    }
-    @fs.write_binary(dir + "/disk.gz", region(path, volume + 64, ramdisk(path)))
-    assert_true(run("gzip", ["-dc", dir + "/disk.gz"]) == a)
-  }
+  let path = @lab.artifact("bpi-r3/hardware-native-shell-disk/sd.img")
+  let a = @lab.load("device-hardware-native-shell/boot.cpio")
+  assert_eq(@shared.audit(@shared.open_archive(a)), [])
+  @fs.write_binary(dir + "/disk.gz", region(path, volume + 64, ramdisk(path)))
+  assert_true(run("gzip", ["-dc", dir + "/disk.gz"]) == a)
 }
 
 ///|
@@ -155,4 +151,36 @@ fn ramdisk_header(gz : Bytes) -> Bytes {
   out.write_uint_be(@crc32.checksum(h))
   out.write_bytesview(h[8:])
   out.to_bytes()
+}
+
+///|
+fn fields(line : StringView) -> Array[String] {
+  line
+  .trim()
+  .to_owned()
+  .replace_all(old="\t", new=" ")
+  .split(" ")
+  .filter(s => !s.is_empty())
+  .map(s => s.to_owned())
+  .to_array()
+}
+
+///|
+async fn mac_at(dir : String, node : String) -> String {
+  let file = dir + "/card.dtb"
+  @fs.write_binary(file, region(dir + "/sd.img", 256 * 1048576, 2 * 1048576))
+  let octets = fields(
+    @utf8.decode(
+      run("fdtget", [
+        "-t",
+        "bx",
+        file,
+        "/soc/ethernet@15100000/" + node,
+        "mac-address",
+      ]),
+    )[:],
+  )
+  assert_eq(octets.length(), 6)
+  assert_eq(@string.parse_int(octets[0], radix=16) & 1, 0)
+  octets.map(s => if s.length() == 1 { "0" + s } else { s }).join(":")
 }

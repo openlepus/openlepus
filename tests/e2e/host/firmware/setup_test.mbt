@@ -17,16 +17,30 @@ async fn first_setup(locale : String) -> Unit {
       }
       let original = host.split(":").to_array()[0].to_owned()
       let client = b.boot("client")
+      let mut previous = ""
       async fn connected(expected : String) -> Unit {
-        let lease = client.until("^lease=", timeout=90000)
-        guard lease.split(" ").to_array() is [ip, mask, gateway, dns] &&
-          ip.has_prefix("lease=") &&
-          mask.has_prefix("mask=") &&
-          gateway.to_owned() == "gateway=" + expected &&
-          dns.has_prefix("dns=") else {
-          fail("unexpected setup lease")
-        }
-        ignore(client.until("^relay ready$"))
+        // A reboot may renew the last committed lease before a factory
+        // reset. Only the expected subnet transition can complete this step.
+        @async.with_timeout(90000, () => {
+          for ;; {
+            let lease = client.until("^lease=", timeout=90000)
+            guard lease.split(" ").to_array() is [ip, mask, gateway, dns] &&
+              ip.has_prefix("lease=") &&
+              mask == "mask=255.255.255.0" &&
+              gateway.strip_prefix("gateway=") is Some(address) &&
+              dns.to_owned() == "dns=" + address.to_owned() else {
+              fail("invalid setup lease " + lease)
+            }
+            if address.to_owned() == expected {
+              ignore(client.until("^relay ready$"))
+              previous = expected
+              break
+            }
+            guard previous != "" && address.to_owned() == previous else {
+              fail("expected gateway " + expected + ", received " + lease)
+            }
+          }
+        })
       }
       connected(original)
       b.browser("setup-" + locale, cmd => {

@@ -1,1 +1,0 @@
-file /bin/busybox ${LAB_ROOT}/lab/bin/busybox 0755 0 0

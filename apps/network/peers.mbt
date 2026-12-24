@@ -55,25 +55,37 @@ async fn peer_dns_tcp(
 }
 
 ///|
-/// udhcpc calls this executable with the options received from the server.
-async fn bound() -> Unit {
-  let ip = @env.get_env_var("ip").unwrap()
-  let gw = @env.get_env_var("router").unwrap()
-  let dns = @env.get_env_var("dns").unwrap()
-  let mask = @env.get_env_var("subnet").unwrap()
-  busy(["ifconfig", @env.get_env_var("interface").unwrap(), ip, "netmask", mask])
-  busy(["ip", "route", "replace", "default", "via", gw])
+async fn bound(
+  dev : String,
+  ack : @dhcp.ClientReply,
+  previous? : String,
+) -> Unit {
+  guard ack.mask is Some(mask32) &&
+    ack.routers is Some([gateway, ..]) &&
+    ack.resolvers is Some([server, ..]) else {
+    fail("incomplete LAN lease")
+  }
+  let ip = dhcp_ipv4(ack.address)
+  let mask = dhcp_ipv4(mask32)
+  let gw = dhcp_ipv4(gateway)
+  let dns = dhcp_ipv4(server)
+  guard @model.IPv4Interface::from_mask(ip, mask) is Some(net) else {
+    fail("invalid LAN mask")
+  }
+  let assignment = "\{gw}\n\{ip}\n\{mask}"
+  // An unchanged lease keeps active browser and subscription sockets usable.
+  if previous != Some(assignment) {
+    peer_ip(["addr", "flush", "dev", dev])
+    address(dev, ip + "/" + net.prefix.to_string())
+    peer_ip(["route", "replace", "default", "via", gw, "dev", dev])
+  }
   @fs.write_text("/etc/resolv.conf", "nameserver \{dns}\n")
-  if @env.get_env_var("interface") != Some("wlan1") {
-    @fs.write_text("/run/peer-lease", "\{gw}\n\{ip}\n\{mask}")
+  if dev != "wlan1" {
+    @fs.write_text("/run/peer-lease", assignment)
   }
   println("lease=\{ip} mask=\{mask} gateway=\{gw} dns=\{dns}")
   if verification() && @env.get_env_var("OPENLEPUS_DNS_PROBE") == Some("verify") {
-    let marker = if @env.get_env_var("interface") == Some("wlan1") {
-      "wireless"
-    } else {
-      "wired"
-    }
+    let marker = if dev == "wlan1" { "wireless" } else { "wired" }
     let ok = gw == dns &&
       (peer_dns_tcp(ip, @socket.Addr(@socket.IpAddr(dns[:]), 53), marker) catch {
         err if @async.is_being_cancelled() => raise err
@@ -90,16 +102,10 @@ async fn bound() -> Unit {
 ///|
 /// A single isolated LAN peer. No host link, relay or upstream probe.
 async fn lease_client() -> Unit {
-  busy(["ip", "link", "set", "eth0", "up"])
+  peer_ip(["link", "set", "eth0", "up"])
   if verification() &&
     @env.get_env_var("OPENLEPUS_LEASE_LIFECYCLE") == Some("verify") {
-    // Keep the independent client alive through its own T1, T2 and expiry.
-    // The ordinary relay and first-access clients still use one-shot leases.
-    // BusyBox clamps leases below 30 seconds. Five-second retries span
-    // the remaining 20 seconds after T1 instead of abandoning it early.
-    busy([
-      "udhcpc", "-i", "eth0", "-s", "/lab", "-f", "-T", "5", "-x", "lease:40",
-    ])
+    lifecycle()
     return
   }
   lease("eth0")
@@ -110,18 +116,10 @@ async fn lease_client() -> Unit {
 }
 
 ///|
-async fn lease_callback(event : String) -> Unit {
-  match event {
-    "bound" | "renew" => bound()
-    "deconfig" => {
-      busy(["ip", "addr", "flush", "dev", "eth0"])
-      busy(["ip", "route", "flush", "dev", "eth0"])
-    }
-    _ => return
-  }
+async fn lifecycle_event(event : String) -> Unit {
   let addresses = @process.run(
-    "/bin/busybox",
-    ["ip", "-4", "-o", "addr", "show", "dev", "eth0"],
+    "/sbin/ip",
+    ["-4", "-o", "addr", "show", "dev", "eth0"],
     stdout=Collect,
     stderr=Collect,
     accepted_exit_code=c => c == 0,
@@ -134,6 +132,8 @@ async fn lease_callback(event : String) -> Unit {
 
 ///|
 async fn client() -> Unit {
+  // The relay runs in its own guest, outside the router’s ping group policy.
+  @fs.write_text("/proc/sys/net/ipv4/ping_group_range", "0 0\n")
   let first = @fs.read_text("/sys/class/net/eth0/address").trim()
   let (lan, host) = if first == "52:54:00:00:02:02" {
     ("eth0", "eth1")
@@ -141,7 +141,7 @@ async fn client() -> Unit {
     ("eth1", "eth0")
   }
   address(host, "10.0.2.15/24")
-  busy(["ip", "link", "set", lan, "up"])
+  peer_ip(["link", "set", lan, "up"])
   lease(lan)
   @async.with_task_group(group => {
     group.spawn_bg(() => probes())
@@ -175,12 +175,12 @@ async fn wait_for_peer_change(
     if requested {
       @fs.remove("/run/peer-action")
     }
-    if requested || uptime() >= renew || lab_ping(gateway) != Reply {
-      lease(lan)
+    if requested || uptime() >= renew || ping(gateway) != Reply {
+      lease(lan, previous=current)
       if @fs.read_text("/run/peer-lease") != current {
         return
       }
-      // The lease callback precedes the relay handoff. Let the test peer
+      // Lease installation precedes the relay handoff. Let the test peer
       // distinguish a retained listener from one still being replaced.
       if uplink_fixture() {
         println("relay retained")
@@ -191,29 +191,35 @@ async fn wait_for_peer_change(
 }
 
 ///|
-/// The disposable client remains an independent reference implementation.
-async fn lab_ping(ip : String) -> @model.Reachability {
-  let result = @process.run(
-    "/bin/busybox",
-    ["ping", "-q", "-c1", "-W1", ip],
-    stdout=Collect,
-    stderr=Collect,
-  )
-  if result.exit_code == 0 {
-    Reply
-  } else if result.exit_code == 1 &&
-    result.stdout_text().contains("1 packets transmitted, 0 packets received") {
-    NoReply
+async fn lease(lan : String, previous? : String) -> Unit {
+  let t = station_socket(lan)
+  defer t.close()
+  let host = if lan == "wlan1" {
+    b"openlepus-station"
   } else {
-    Unverified
+    b"openlepus-client"
   }
+  println("lease discovery")
+  let ack = acquire_lease(t, hostname=host)
+  bound(lan, ack, previous?)
 }
 
 ///|
-async fn lease(lan : String) -> Unit {
-  busy([
-    "udhcpc", "-i", lan, "-s", "/lab", "-f", "-q", "-T", "1", "-x", "hostname:openlepus-client",
-  ])
+async fn peer_get(host : String, timeout : Int32) -> String {
+  @async.with_timeout(timeout, () => {
+    let target = @socket.Addr::resolve(host[:], port=80, protocol=OnlyV4)
+    let (reply, body) = @http.get("http://\{target.ip}/") catch {
+      @os_error.OsError(_, raw_code=111, ..) as err => {
+        println("probe refused destination=\{target.ip}")
+        raise err
+      }
+      err => raise err
+    }
+    guard reply.code == 200 else {
+      fail("origin HTTP status " + reply.code.to_string())
+    }
+    @utf8.decode(body.binary())
+  })
 }
 
 ///|
@@ -240,25 +246,24 @@ async fn relay(gateway : String) -> Unit {
 
 ///|
 async fn probes() -> Unit {
-  let url = if verification() &&
+  let host = if verification() &&
     @env.get_env_var("OPENLEPUS_ORIGIN") == Some("verify") {
-    "http://origin.example.com/"
+    "origin.example.com"
   } else if uplink_fixture() {
-    "http://transfer.example.com/"
+    "transfer.example.com"
   } else {
-    "http://origin.test/"
+    "origin.test"
   }
   for ;; {
-    let result = @process.run(
-      "/bin/busybox",
-      ["wget", "-T", "2", "-qO-", url],
-      stdout=Collect,
-    )
-    if result.exit_code == 0 {
-      println("probe \{result.stdout_text().trim()}")
-    } else {
-      println("probe failed")
+    let result = peer_get(host, 2000) catch {
+      e if @async.is_being_cancelled() => raise e
+      _ => {
+        @async.sleep(1000)
+        println("probe failed")
+        continue
+      }
     }
+    println("probe \{result.trim()}")
     @async.sleep(1000)
   }
 }

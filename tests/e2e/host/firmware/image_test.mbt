@@ -158,7 +158,11 @@ async test "lab reference remains isolated from device images" {
     assert_true(
       @fs.read_text(image("admin/setup.html")).contains("LAB-REFERENCE"),
     )
-    assert_true(@shared.audit(@shared.open_archive(archive("factory"))) != [])
+    let a = @shared.open_archive(archive("factory"))
+    assert_eq(@shared.audit(a), [])
+    for path in ["lab", "usr/sbin/dnsmasq", "usr/sbin/hostapd"] {
+      assert_true(a.paths().contains(path), msg=path)
+    }
   }
 }
 

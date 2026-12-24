@@ -1,7 +1,19 @@
 set -eu
 test "$(readlink /proc/self/ns/net)" = "$(cat lab.net)"
 export NO_PROXY='*'
-"${BUSYBOX:-../usr/bin/busybox}" udhcpc -i lan -q -n -f -t 4 -T 1 -s "$PWD/lease"
+test "$(readlink /proc/self/ns/mnt)" = "$(cat lab.mnt)"
+# Keep this foreground client and its hooks inside the disposable lab.
+: >assigned
+: >client.leases
+dhclient -4 -1 -d -cf /dev/null -pf "$PWD/client.pid" -lf "$PWD/client.leases" \
+  -e "LAB_DIR=$PWD" -sf "$PWD/lease" lan &
+client=$!
+trap 'kill "$client" 2>/dev/null || true; wait "$client" || true' EXIT
+for attempt in {1..150}; do
+  test ! -s assigned || break
+  kill -0 "$client"
+  sleep 0.1
+done
 read ip gw dns <assigned
 test "$gw" = "10.$1.0.1"
 test "$ip" = "10.$1.0.100"

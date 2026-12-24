@@ -25,7 +25,8 @@ async fn exercise(name : String, active : Bool, metrics : Bool) -> Int32 {
   guard efi != "" else { fail("set OPENLEPUS_RESCUE_FIRMWARE") }
   let dir = @fs.tmpdir(prefix="service-")
   defer @async.protect_from_cancel(() => @fs.remove(dir, recursive=true))
-  let qmp = @lab.free_port()
+  let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
+  defer listener.close()
   let port = @lab.free_port()
   let args = [
     "-machine",
@@ -52,7 +53,7 @@ async fn exercise(name : String, active : Bool, metrics : Bool) -> Int32 {
     "-device",
     "virtio-rng-device",
     "-qmp",
-    "tcp:127.0.0.1:" + qmp + ",server=on,wait=off",
+    "tcp:127.0.0.1:" + listener.local_addr().port.to_string(),
     ..nic("lan", port, "03:01"),
   ]
   if metrics {
@@ -73,9 +74,11 @@ async fn exercise(name : String, active : Bool, metrics : Bool) -> Int32 {
       }
     })
     defer @async.protect_from_cancel(() => server.machine.stop())
+    let qmp = @lab.MediaMonitor::accept(listener)
+    defer qmp.close()
     ignore(server.until("SNP initialized", timeout=30000))
     ignore(server.until("SNP + lwIP listening 10.0.2.15:80", timeout=30000))
-    let read = @lab.media_read(qmp, metrics)
+    let read = qmp.read(metrics)
     assert_true(read < 1048576L && (read > 0L) == metrics)
     probe_client(
       group,
@@ -87,7 +90,7 @@ async fn exercise(name : String, active : Bool, metrics : Bool) -> Int32 {
       },
       media=if metrics { "damaged" } else { "missing" },
     )
-    ignore(@lab.media_read(qmp, metrics))
+    ignore(qmp.read(metrics))
     if !metrics {
       assert_true(samples.is_empty())
       return

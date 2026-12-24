@@ -72,7 +72,7 @@ These device images start the OpenLepus DHCPv4 server and DNS forwarder on first
 
 The [maintenance toolbox](https://github.com/openlepus/openlepus/issues/238) aims to give Web, command-line tools, the optional Shell and automation the same typed operations. For example, the [media probe](libs/model/rescue/media_probe.mbt) decides which blocks to read. On installed virtual systems, Linux exposes read-only media diagnosis through the local commands and HTTPS dashboard; UEFI Rescue reads blocks through firmware. Recognizing a layout does not verify its contents or authorize writes. The current U-Boot adapter has no block access.
 
-The default installed image omits Shell. The experimental [maintenance and development profiles](docs/firmware.md#installed-maintenance-profile) can include `/bin/lsh`. On 0.0.1 demo media, anyone with UART access can press Enter to use the shell without a password. Keep the console physically isolated. Removing its hard link hides that entry. Excluding the code requires a build without Shell. Production operation and recovery must work through Web alone. The standalone, BPI-R3 and installed production images omit BusyBox. [Legacy serial recovery](https://github.com/openlepus/openlepus/issues/17) and isolated reference fixtures still use it.
+The default installed image omits Shell. The experimental [maintenance and development profiles](docs/firmware.md#installed-maintenance-profile) can include `/bin/lsh`. On 0.0.1 demo media, anyone with UART access can press Enter to use the shell without a password. Keep the console physically isolated. Removing its hard link hides that entry. Excluding the code requires a build without Shell. Production operation and recovery must work through Web alone.
 
 ### Web Rescue
 

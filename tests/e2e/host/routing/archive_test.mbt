@@ -26,6 +26,7 @@ async test "wired device archive excludes peer programs, radio tools and test id
   names.sort()
   assert_eq(names, ["etc/admin.crt", "etc/admin.key"])
   let peer = @lab.load("lab.cpio")
+  assert_false(@shared.open_archive(peer).paths().contains("bin/busybox"))
   let a = @lab.identity("admin", lab, [peer, wired, keys])
   let b = @lab.identity("wired", keys, [peer, wired, lab])
   assert_true(a != b)
@@ -34,16 +35,19 @@ async test "wired device archive excludes peer programs, radio tools and test id
   assert_true(
     boot[:wired.length()] == wired[:] && boot[wired.length():] == keys[:],
   )
-  for name in ["init", "router", "bin/busybox", "usr/sbin/dnsmasq", "sbin/nft"] {
+  for name in ["init", "router", "sbin/ip", "usr/sbin/dnsmasq", "sbin/nft"] {
     assert_true(files.contains(name) && fixture.contains(name), msg=name)
   }
-  for name in ["usr/sbin/nginx", "etc/admin.conf", "run/https-trace"] {
+  for
+    name in [
+      "bin/busybox", "usr/sbin/nginx", "etc/admin.conf", "run/https-trace",
+    ] {
     assert_false(files.contains(name) || fixture.contains(name), msg=name)
   }
   assert_true(files.contains("network") && !fixture.contains("network"))
   for
     name in [
-      "lab", "run/wifi/initial", "sbin/ip", "usr/sbin/iw", "usr/sbin/hostapd", "usr/bin/hostapd_cli",
+      "lab", "run/wifi/initial", "usr/sbin/iw", "usr/sbin/hostapd", "usr/bin/hostapd_cli",
       "sbin/wpa_supplicant", "sbin/wpa_cli", ..names,
     ] {
     assert_true(fixture.contains(name) && !files.contains(name), msg=name)

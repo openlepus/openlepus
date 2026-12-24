@@ -172,7 +172,7 @@ For a host task with several steps, use a standalone `.mbtx` script and [Moonsh 
 | Generate command metadata | [command-registry.mbtx](../tools/command-registry.mbtx) | `generate`, `check`, `links`, `archive`, `imports`, `dispatch`, `help` |
 | Build and test firmware | [firmware.mbtx](../tools/firmware.mbtx) | `loader`, `rescue`, `http`, `dns` |
 | Prepare disposable guests and updates | [image.mbtx](../tools/image.mbtx) | `device`, `bpi-r3`, `lab`, `factory`, `update`, `identity`, `provision`, `sign` |
-| Run guests and tests | [run.mbtx](../tools/run.mbtx) | `demo`, `guest`, `wired`, `test`, `probe`, [`ntp`](testing.md#ntp-correction-and-independent-client), [`coverage`](#moonbit-coverage) |
+| Run guests and tests | [run.mbtx](../tools/run.mbtx) | `demo`, `guest`, `wired`, `test`, `probe`, [`ntp`](testing.md#ntp-correction), [`coverage`](#moonbit-coverage) |
 
 The command registry reads `#custom.command` attributes from public functions.
 It checks names, package ownership and image profiles, then emits deterministic

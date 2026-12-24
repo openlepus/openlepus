@@ -1,0 +1,1 @@
+members = ["clients", "../e2e/host"]

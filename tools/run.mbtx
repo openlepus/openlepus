@@ -691,8 +691,8 @@ fn coverage(output : Coverage) -> Plan raise {
 }
 
 ///|
-fn ntp_fixture() -> Plan {
-  task("Verify NTP clock correction and independent client in ARM64 guest", () => {
+fn ntp_fixture(probe~ : String = "") -> Plan {
+  task("Verify NTP clock correction in ARM64 guest", () => {
     let dir = @fs.tmpdir(prefix="openlepus-ntp")
     defer @fs.remove(dir, recursive=true)
     let list = dir + "/files"
@@ -710,11 +710,18 @@ fn ntp_fixture() -> Plan {
         #|file /init ${NTP_BUILD}/aarch64/ntp/ntp-test 0755 0 0
         #|file /usr/sbin/lepus-ntpd ${NTP_BUILD}/aarch64/lepus-ntpd 0755 0 0
         #|file /usr/sbin/ntp-fixture ${NTP_BUILD}/aarch64/ntp-fixture 0755 0 0
-        #|file /bin/busybox ${NTP_BUILD}/lab/bin/busybox 0755 0 0
+        #|dir /sbin 0755 0 0
+        #|dir /usr/lib 0755 0 0
+        #|file /usr/lib/libmnl.so.0 ${NTP_BUILD}/lab/usr/lib/libmnl.so.0 0755 0 0
         #|file /lib/ld-musl-aarch64.so.1 ${NTP_BUILD}/lab/lib/ld-musl-aarch64.so.1 0755 0 0
         #|slink /lib/libc.musl-aarch64.so.1 ld-musl-aarch64.so.1 0777 0 0
         #|
-      ),
+      ) +
+      @fs.read_text("platform/linux/peer-ip.list").replace_all(
+        old="${LAB_ROOT}",
+        new="${NTP_BUILD}",
+      ) +
+      (if probe == "" { "" } else { @fs.read_text(probe) }),
     )
     let image = dir + "/boot.cpio"
     ignore(
@@ -725,7 +732,11 @@ fn ntp_fixture() -> Plan {
         accepted_exit_code=c => c == 0,
       ),
     )
-    let log = build_dir + "/ntp-test.log"
+    let log = if probe == "" {
+      build_dir + "/ntp-test.log"
+    } else {
+      probe + ".log"
+    }
     @fs.write_text(log, "", permission=0o600)
     ignore(
       @async.with_timeout(240000, () => {
@@ -770,7 +781,7 @@ fn ntp_fixture() -> Plan {
       }
     }
     guard output.contains("NTPTEST PASS") && !output.contains("NTPTEST FAIL") else {
-      fail("NTP guest failed; inspect \{build_dir}/ntp-test.log")
+      fail("NTP guest failed; inspect \{log}")
     }
   })
 }
@@ -803,6 +814,7 @@ async fn pipeline(args : ArrayView[String], dir : String) -> Plan {
     ["test", "--compare"] => system_tests(dir, false, true)
     ["probe", target] => suite(target)
     ["ntp"] => ntp_fixture()
+    ["ntp", "--probe-list", path] => ntp_fixture(probe=path)
     ["coverage"] => coverage(Html(build_dir + "/coverage"))
     ["coverage", "--ci"] => coverage(Summary)
     ["coverage", "--upload"] => coverage(Upload)
