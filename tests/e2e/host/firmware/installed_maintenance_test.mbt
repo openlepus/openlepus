@@ -227,7 +227,7 @@ async fn shell_web(transition : Bool) -> Unit {
         if line == "probe source=192.0.2.2" {
           probes += 1
         }
-        if line.contains("udhcpc: broadcasting discover") {
+        if line.contains("lease discovery") {
           changing = true
         }
         if line.has_prefix("lease=") {

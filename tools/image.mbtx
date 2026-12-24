@@ -482,9 +482,7 @@ fn board_manifest(
   generated : String,
   native~ : Bool,
   development~ : Bool = false,
-  legacy_serial~ : Bool = false,
 ) -> String raise {
-  guard !(legacy_serial && native) else { fail("Ambiguous serial profile") }
   guard !development || native else {
     fail("Development commands require a shell profile")
   }
@@ -499,9 +497,7 @@ fn board_manifest(
     ) else {
     fail("Invalid generated command manifest")
   }
-  let record = if legacy_serial {
-    generated.replace(old="/aarch64/lepus ", new="/aarch64/lepus-serial ")
-  } else if native {
+  let record = if native {
     generated.replace(
       old="${OPENLEPUS_BUILD_DIR}/aarch64/lepus ",
       new=if development {
@@ -522,7 +518,6 @@ async fn listing(
   first : String,
   files : Array[String],
   extra~ : String = "",
-  serial_rescue~ : Bool = false,
   native_shell~ : Bool = false,
   development~ : Bool = false,
 ) -> Unit {
@@ -534,7 +529,7 @@ async fn listing(
   for name in files {
     let manifest = @fs.read_text("platform/linux/" + name + ".list")
     list.write_string(
-      if serial_rescue && name == "network" {
+      if files.contains("serial-native") && name == "network" {
         manifest.replace(
           old="platform/linux/lab.passwd",
           new="${WORK_DIR}/serial-passwd",
@@ -567,7 +562,6 @@ async fn listing(
           generated,
           native=native_shell || development,
           development~,
-          legacy_serial=serial_rescue && !native_shell,
         )
       } else {
         manifest
@@ -584,10 +578,6 @@ test "native image rejects an invalid generated executable record" {
   let linked = "file /sbin/lepus ${OPENLEPUS_BUILD_DIR}/aarch64/lepus 0755 0 0 /bin/lsh\n"
   let production = "file /sbin/lepus ${OPENLEPUS_BUILD_DIR}/aarch64/lepus 0755 0 0 /sbin/network\n"
   assert_eq(board_manifest(original, production, native=false), production)
-  assert_eq(
-    board_manifest(original, production, native=false, legacy_serial=true),
-    production.replace(old="/aarch64/lepus ", new="/aarch64/lepus-serial "),
-  )
   assert_eq(
     board_manifest(original, linked, native=true),
     linked.replace(old="/aarch64/lepus ", new="/aarch64/lepus-maintenance "),
@@ -691,23 +681,10 @@ fn worker_file(role : String) -> String {
 }
 
 ///|
-/// The retained legacy serial environment is the only device profile that
-/// still needs the BusyBox package. Lab and firmware reference images use
-/// their own complete package plan.
-fn device_packages(
-  lines : Array[String],
-  legacy_serial~ : Bool,
-) -> Array[String] {
-  lines.filter(line => {
-    !line.contains(" dnsmasq-") &&
-    (legacy_serial || !line.contains(" busybox-"))
-  })
-}
 
 ///|
 fn device_name(
   hardware : Bool,
-  serial_rescue : Bool,
   local_tf~ : Bool = false,
   native_shell~ : Bool = false,
 ) -> String {
@@ -719,8 +696,6 @@ fn device_name(
     }
   } else if native_shell {
     "device-hardware-native-shell"
-  } else if serial_rescue {
-    "device-hardware-rescue"
   } else if hardware {
     "device-hardware"
   } else {
@@ -731,7 +706,6 @@ fn device_name(
 ///|
 async fn serial_files(
   work : String,
-  native_shell~ : Bool,
   passwd_path~ : String = "platform/linux/lab.passwd",
 ) -> Unit {
   let passwd = @fs.read_text(passwd_path)
@@ -739,8 +713,7 @@ async fn serial_files(
     work + "/serial-passwd",
     passwd.replace(
       old="root:x:0:0:root:/:/bin/false",
-      new="root:x:0:0:root:/:" +
-        (if native_shell { "/bin/lsh" } else { "/bin/sh" }),
+      new="root:x:0:0:root:/:/bin/lsh",
     ),
     permission=0o600,
   )
@@ -759,10 +732,9 @@ fn device_pipeline(
   local_tf~ : Bool = false,
   tf_version~ : String = "dev",
   hardware~ : Bool = false,
-  serial_rescue~ : Bool = false,
   native_shell~ : Bool = false,
 ) -> (Plan, Array[String]) raise {
-  guard !local_tf || (hardware && serial_rescue == native_shell) else {
+  guard !local_tf || hardware else {
     fail("local identity requires a dedicated TF image")
   }
   guard valid_label(tf_version) &&
@@ -770,10 +742,10 @@ fn device_pipeline(
     (local_tf || tf_version == "dev") else {
     fail("Invalid TF version")
   }
-  guard !watchdog || (!hardware && !serial_rescue) else {
+  guard !watchdog || (!hardware && !native_shell) else {
     fail("watchdog fixture must be isolated")
   }
-  guard !native_shell || (hardware && serial_rescue) else {
+  guard !native_shell || hardware else {
     fail("native shell requires hardware serial rescue")
   }
   let wired = work + "/wired"
@@ -782,10 +754,13 @@ fn device_pipeline(
   let name = if watchdog {
     "device-watchdog"
   } else {
-    device_name(hardware, serial_rescue, native_shell~, local_tf~)
+    device_name(hardware, native_shell~, local_tf~)
   }
-  let legacy_serial = serial_rescue && !native_shell
-  let unpack = packages(build, work, device_packages(manifest, legacy_serial~))
+  let unpack = packages(
+    build,
+    work,
+    manifest.filter(line => !line.contains(" dnsmasq-")),
+  )
   let init = if watchdog {
     "watchdog-init"
   } else if hardware {
@@ -803,12 +778,9 @@ fn device_pipeline(
       "wired-identity"
     },
   ]
-  let rescue = if serial_rescue {
-    if legacy_serial {
-      manifests.push("busybox-reference")
-    }
-    manifests.push(if native_shell { "serial-native" } else { "serial-rescue" })
-    task("Prepare the demo console", () => serial_files(work, native_shell~))
+  let rescue = if native_shell {
+    manifests.push("serial-native")
+    task("Prepare the demo console", () => serial_files(work))
   } else {
     @sh.seq([])
   }
@@ -842,7 +814,6 @@ fn device_pipeline(
         build + (if local_tf { "/pages/tf.list" } else { "/pages/device.list" }),
         manifests,
         extra="file /sbin/init ${OPENLEPUS_BUILD_DIR}/aarch64/\{init} 0755 0 0 /init\n",
-        serial_rescue~,
         native_shell~,
       )
     })
@@ -879,7 +850,7 @@ fn lab_pipeline(
   let peers = work + "/lab.list"
   let list_peers = task("List peer files", () => {
     listing(peers, pages + "/initramfs.list", [
-      "network", "busybox-reference", "reference", "lab",
+      "network", "peer-ip", "reference", "lab",
     ])
   })
   let peer_image = (list_peers & unpack) +
@@ -895,7 +866,7 @@ fn lab_pipeline(
   let wired_files = wired_card +
     task("List wired files", () => {
       listing(wired + "/list", pages + "/shared.list", [
-        "network", "busybox-reference", "reference", "admin", "wired-fixture",
+        "network", "peer-ip", "reference", "admin", "wired-fixture",
       ])
     })
   let wired_router = (unpack & wired_files) +
@@ -970,7 +941,7 @@ fn update_files(
       listing(
         work + "/list",
         build + "/pages/initramfs.list",
-        ["network", "busybox-reference", "reference", "lab", "admin", "radio"],
+        ["network", "peer-ip", "reference", "lab", "admin", "radio"],
         extra=release +
           "file /usr/bin/openssl ${LAB_ROOT}/lab/usr/bin/openssl 0755 0 0\n",
       )
@@ -1346,7 +1317,6 @@ fn r3_environment(
 /// Nothing from its recovery, install or production payloads enters our disk.
 fn r3_disk_names(
   hardware : Bool,
-  serial_rescue : Bool,
   rescue : Bool,
   compact~ : Bool = false,
   watchdog~ : Bool = false,
@@ -1372,8 +1342,6 @@ fn r3_disk_names(
     ("rescue-disk", ".openlepus-bpi-r3-rescue")
   } else if native_shell {
     ("hardware-native-shell-disk", ".openlepus-bpi-r3-hardware-native-shell")
-  } else if serial_rescue {
-    ("hardware-rescue-disk", ".openlepus-bpi-r3-hardware-rescue")
   } else if hardware {
     ("hardware-disk", ".openlepus-bpi-r3-hardware")
   } else {
@@ -1411,7 +1379,6 @@ fn r3_disk(
   hardware~ : Bool = false,
   watchdog~ : Bool = false,
   rescue~ : Bool = false,
-  serial_rescue~ : Bool = false,
   native_shell~ : Bool = false,
   local_tf~ : Bool = false,
   uboot~ : Bool = false,
@@ -1421,7 +1388,6 @@ fn r3_disk(
     let compact = compact_dir is Some(_)
     let (name, marker) = r3_disk_names(
       hardware,
-      serial_rescue,
       rescue,
       compact~,
       watchdog~,
@@ -1582,14 +1548,12 @@ async fn check_r3_disk(
   hardware~ : Bool = false,
   watchdog~ : Bool = false,
   rescue~ : Bool = false,
-  serial_rescue~ : Bool = false,
   native_shell~ : Bool = false,
   local_tf~ : Bool = false,
   uboot~ : Bool = false,
 ) -> Unit {
   let (name, marker) = r3_disk_names(
     hardware,
-    serial_rescue,
     rescue,
     compact~,
     watchdog~,
@@ -1631,7 +1595,6 @@ fn r3_pipeline(
   compact_source~ : CompactSource? = None,
   hardware~ : Array[String]? = None,
   rescue~ : Bool = false,
-  serial_rescue~ : Bool = false,
   watchdog~ : Bool = false,
   native_shell~ : Bool = false,
   local_tf~ : Bool = false,
@@ -1655,20 +1618,14 @@ fn r3_pipeline(
   let kernel = tree + "/Image"
   let dtb = tree + "/dts/mediatek/mt7986a-bananapi-bpi-r3-sd.dtb"
   guard !local_tf ||
-    (
-      hardware is None &&
-      !uboot &&
-      serial_rescue == native_shell &&
-      !(native_shell && rescue) &&
-      !watchdog
-    ) else {
+    (hardware is None && !uboot && !(native_shell && rescue) && !watchdog) else {
     fail("Invalid local TF firmware or console combination")
   }
   let physical = local_tf || hardware is Some(_)
-  guard !watchdog || (!physical && !rescue && !uboot && !serial_rescue) else {
+  guard !watchdog || (!physical && !rescue && !uboot && !native_shell) else {
     fail("watchdog fixture must be isolated")
   }
-  guard !native_shell || (physical && serial_rescue) else {
+  guard !native_shell || physical else {
     fail("native shell requires hardware serial rescue")
   }
   let archive = build +
@@ -1676,7 +1633,7 @@ fn r3_pipeline(
     (if watchdog {
       "device-watchdog"
     } else {
-      device_name(physical, serial_rescue, native_shell~, local_tf~)
+      device_name(physical, native_shell~, local_tf~)
     }) +
     "/boot.cpio"
   let cache = board + "/firmware"
@@ -1822,7 +1779,6 @@ fn r3_pipeline(
       hardware=physical,
       watchdog~,
       rescue~,
-      serial_rescue~,
       native_shell~,
       local_tf~,
       uboot~,
@@ -1930,7 +1886,6 @@ fn r3_pipeline(
       compact~,
       hardware=physical,
       rescue~,
-      serial_rescue~,
       watchdog~,
       native_shell~,
       local_tf~,
@@ -1939,7 +1894,6 @@ fn r3_pipeline(
   })
   let (disk, _) = r3_disk_names(
     physical,
-    serial_rescue,
     rescue,
     compact~,
     watchdog~,
@@ -1980,7 +1934,7 @@ fn r3_hardware_macs(lines : Array[String]) -> Array[String] raise {
 ///|
 let usage : String =
   #|Usage: moon run tools/image.mbtx -- [--preview|--mermaid|--dot] [--jobs N] COMMAND
-  #|  lab | device [--tf-local [--native-shell] [--version VERSION]|--hardware [--serial-rescue|--native-shell]|--watchdog] | bpi-r3 [--tf-local [(--rescue|--native-shell) [--compact [DIR]]]|--hardware MAC_FILE [--serial-rescue|--native-shell]|--rescue|--uboot-rescue|--watchdog]
+  #|  lab | device [--tf-local [--native-shell] [--version VERSION]|--hardware [--native-shell]|--watchdog] | bpi-r3 [--tf-local [(--rescue|--native-shell) [--compact [DIR]]]|--hardware MAC_FILE [--native-shell]|--rescue|--uboot-rescue|--watchdog]
   #|  factory --direct|--efi [--native-shell|--development-shell|--lab-reference]
   #|  update VERSION --direct|--efi [--pad-test|--maintenance-installation [--native-shell]|--development-installation [--development-shell]|--lab-reference [--pad-test]]
   #|  identity PATH "Direct EFI"|EFI|Lab|Wired | provision SOURCE OUTPUT
@@ -2116,7 +2070,7 @@ async fn main {
     | ["bpi-r3", "--tf-local", "--rescue" | "--native-shell", "--compact", _]
     | ["bpi-r3", "--watchdog"]
     | ["bpi-r3", "--hardware", _]
-    | ["bpi-r3", "--hardware", _, "--serial-rescue" | "--native-shell"] => {
+    | ["bpi-r3", "--hardware", _, "--native-shell"] => {
       let (compact_source, lines) = match args {
         ["bpi-r3", "--tf-local", _, "--compact"] =>
           (
@@ -2149,8 +2103,6 @@ async fn main {
       let native_shell = args
         is (["bpi-r3", "--hardware", _, "--native-shell"]
         | ["bpi-r3", "--tf-local", "--native-shell", ..])
-      let serial_rescue = native_shell ||
-        args is ["bpi-r3", "--hardware", _, "--serial-rescue"]
       staged(mode, board, work => {
         r3_pipeline(
           build,
@@ -2160,7 +2112,6 @@ async fn main {
           local_tf~,
           hardware~,
           rescue~,
-          serial_rescue~,
           watchdog~,
           native_shell~,
           uboot~,
@@ -2178,19 +2129,17 @@ async fn main {
           | ["--tf-local", "--native-shell"]
           | ["--tf-local", "--native-shell", "--version", _]
           | ["--hardware"]
-          | ["--hardware", "--serial-rescue" | "--native-shell"]
+          | ["--hardware", "--native-shell"]
           | ["--watchdog"])
         ) else {
         fail(
-          "Expected lab or device [--tf-local [--native-shell] [--version VERSION]|--hardware [--serial-rescue|--native-shell]|--watchdog]",
+          "Expected lab or device [--tf-local [--native-shell] [--version VERSION]|--hardware [--native-shell]|--watchdog]",
         )
       }
       let watchdog = options is ["--watchdog"]
       let hardware = !options.is_empty() && !watchdog
       let native_shell = options
         is ["--hardware" | "--tf-local", "--native-shell", ..]
-      let serial_rescue = native_shell ||
-        options is ["--hardware", "--serial-rescue"]
       let lines = @fs.read_lines("platform/linux/lab.sha256")
       let build = root(Some(""))
       if target == "device" {
@@ -2211,7 +2160,6 @@ async fn main {
               _ => "dev"
             },
             hardware~,
-            serial_rescue~,
             watchdog~,
             native_shell~,
           )
@@ -2338,18 +2286,16 @@ async test "cards and credentials are private, distinct and never replaced in pl
 
 ///|
 async test "demo consoles select a shell without provisioning a password" {
-  for native in [true, false] {
-    let work = @fs.tmpdir(prefix="openlepus console ")
-    defer @fs.remove(work, recursive=true)
-    let passwd_path = work + "/passwd"
-    @fs.write_text(passwd_path, "root:x:0:0:root:/:/bin/false\n")
-    serial_files(work, native_shell=native, passwd_path~)
-    let shell = if native { "/bin/lsh" } else { "/bin/sh" }
-    assert_true(@fs.read_text(work + "/serial-passwd").contains(shell))
-    assert_eq(@fs.read_text(work + "/securetty"), "ttyS0\n")
-    for file in ["serial-password", "serial-credential", "serial-shadow"] {
-      assert_false(@fs.exists(work + "/" + file))
-    }
+  let work = @fs.tmpdir(prefix="openlepus console ")
+  defer @fs.remove(work, recursive=true)
+  let passwd_path = work + "/passwd"
+  @fs.write_text(passwd_path, "root:x:0:0:root:/:/bin/false\n")
+  serial_files(work, passwd_path~)
+  let shell = "/bin/lsh"
+  assert_true(@fs.read_text(work + "/serial-passwd").contains(shell))
+  assert_eq(@fs.read_text(work + "/securetty"), "ttyS0\n")
+  for file in ["serial-password", "serial-credential", "serial-shadow"] {
+    assert_false(@fs.exists(work + "/" + file))
   }
 }
 
@@ -2417,7 +2363,7 @@ async test "one verified batch precedes ordered lab extraction" {
 ///|
 async test "device builds one private archive without the reference daemon" {
   let (plan, outputs) = device_pipeline("build", "stage", [
-    "digest  a.apk", "digest  dnsmasq-1.apk", "digest  busybox-1.apk",
+    "digest  a.apk", "digest  dnsmasq-1.apk",
   ])
   assert_eq(outputs, ["device"])
   let view = plan.inspect()
@@ -2425,24 +2371,6 @@ async test "device builds one private archive without the reference daemon" {
   assert_true(image.requires(view.find("Create wired identity")[0]))
   assert_true(image.requires(view.find("Unpack a.apk")[0]))
   assert_true(view.find("Unpack dnsmasq-1.apk").is_empty())
-  assert_true(view.find("Unpack busybox-1.apk").is_empty())
-  let (legacy, _) = device_pipeline(
-    "build",
-    "stage",
-    ["digest  a.apk", "digest  busybox-1.apk"],
-    hardware=true,
-    serial_rescue=true,
-  )
-  assert_eq(legacy.inspect().find("Unpack busybox-1.apk").length(), 1)
-  let (native, _) = device_pipeline(
-    "build",
-    "stage",
-    ["digest  a.apk", "digest  busybox-1.apk"],
-    hardware=true,
-    serial_rescue=true,
-    native_shell=true,
-  )
-  assert_true(native.inspect().find("Unpack busybox-1.apk").is_empty())
 }
 
 ///|
@@ -2734,31 +2662,21 @@ async test "watchdog staging cannot replace another SD variant" {
 }
 
 ///|
-async test "native shell and legacy serial images use isolated artifacts" {
+async test "native shell requires a hardware image and a matching disk marker" {
   let macs = Array::makei(8, i => "02:70:30:00:00:0" + i.to_string())
   let lines = [
     "digest  openwrt-25.12.6-mediatek-filogic-bananapi_bpi-r3-sdcard.img.gz",
   ]
-  let (_, legacy) = r3_pipeline(
-    "build",
-    "stage",
-    lines,
-    hardware=Some(macs),
-    serial_rescue=true,
-  )
   let (_, native) = r3_pipeline(
     "build",
     "stage",
     lines,
     hardware=Some(macs),
-    serial_rescue=true,
     native_shell=true,
   )
-  assert_eq(legacy, ["hardware-rescue-disk"])
   assert_eq(native, ["hardware-native-shell-disk"])
-  assert_eq(device_name(true, true), "device-hardware-rescue")
   assert_eq(
-    device_name(true, true, native_shell=true),
+    device_name(true, native_shell=true),
     "device-hardware-native-shell",
   )
   ignore(
@@ -2771,19 +2689,19 @@ async test "native shell and legacy serial images use isolated artifacts" {
   @fs.mkdir(dir + "/hardware-native-shell-disk")
   @fs.write_text(dir + "/hardware-native-shell-disk/sd.img", "test")
   @fs.write_text(
-    dir + "/hardware-native-shell-disk/.openlepus-bpi-r3-hardware-rescue",
+    dir + "/hardware-native-shell-disk/.openlepus-bpi-r3-hardware",
     "1\n",
   )
   ignore(
     @test.expect_error_async(() => {
-      check_r3_disk(dir, hardware=true, serial_rescue=true, native_shell=true)
+      check_r3_disk(dir, hardware=true, native_shell=true)
     }),
   )
   @fs.rename(
-    dir + "/hardware-native-shell-disk/.openlepus-bpi-r3-hardware-rescue",
+    dir + "/hardware-native-shell-disk/.openlepus-bpi-r3-hardware",
     dir + "/hardware-native-shell-disk/.openlepus-bpi-r3-hardware-native-shell",
   )
-  check_r3_disk(dir, hardware=true, serial_rescue=true, native_shell=true)
+  check_r3_disk(dir, hardware=true, native_shell=true)
 }
 
 ///|
@@ -2791,7 +2709,7 @@ async test "local TF identity starts with a seed marker and no provisioned crede
   let (device, outputs) = device_pipeline(
     "build",
     "stage",
-    ["digest  a.apk", "digest  busybox-1.apk"],
+    ["digest  a.apk"],
     hardware=true,
     local_tf=true,
   )
@@ -2854,14 +2772,13 @@ async test "local TF identity starts with a seed marker and no provisioned crede
 }
 
 ///|
-async test "TF native maintenance is separate from production, legacy serial and EFI Rescue" {
+async test "TF native maintenance is separate from production and EFI Rescue" {
   let (plan, archives) = device_pipeline(
     "build",
     "stage",
     ["digest  a.apk"],
     hardware=true,
     local_tf=true,
-    serial_rescue=true,
     native_shell=true,
   )
   assert_eq(archives, ["device-tf-local-native-shell"])
@@ -2875,27 +2792,9 @@ async test "TF native maintenance is separate from production, legacy serial and
     "stage",
     lines,
     local_tf=true,
-    serial_rescue=true,
     native_shell=true,
   )
   assert_eq(disks, ["tf-local-native-shell-disk"])
-  ignore(
-    @test.expect_error(() => {
-      device_pipeline(
-        "build",
-        "stage",
-        ["digest  a.apk"],
-        hardware=true,
-        local_tf=true,
-        serial_rescue=true,
-      )
-    }),
-  )
-  ignore(
-    @test.expect_error(() => {
-      r3_pipeline("build", "stage", lines, local_tf=true, serial_rescue=true)
-    }),
-  )
   ignore(
     @test.expect_error(() => {
       r3_pipeline(
@@ -2903,7 +2802,6 @@ async test "TF native maintenance is separate from production, legacy serial and
         "stage",
         lines,
         local_tf=true,
-        serial_rescue=true,
         native_shell=true,
         rescue=true,
       )
@@ -2922,7 +2820,6 @@ async test "compact SD builds a local FIT without the reference disk" {
       compact_source=Some(Local("fw")),
       rescue=!shell,
       native_shell=shell,
-      serial_rescue=shell,
     )
     assert_eq(disks, [
       if shell {

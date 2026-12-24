@@ -59,29 +59,15 @@ async test "production rejects undeclared links and prefixed diagnostics" {
 
 ///|
 async test "only explicit diagnostic profiles accept legacy prefixes" {
-  for profile in ["providers_serial", "providers", "providers_development"] {
+  for profile in ["providers", "providers_development"] {
     for name in ["uptime", "help", "version"] {
       ignore(entry("/sbin/lepus", [name], 0, profile~))
-      ignore(
-        entry(
-          "/bin/" + name,
-          [],
-          if profile == "providers_serial" {
-            64
-          } else {
-            0
-          },
-          profile~,
-        ),
-      )
+      ignore(entry("/bin/" + name, [], 0, profile~))
       ignore(entry("unknown", [name], 64, profile~))
       ignore(entry("lepus", [name, "extra"], 64, profile~))
       for marker in retired {
         ignore(entry("lepus", [name], 64, profile~, vars=[marker + "=partial"]))
       }
-    }
-    if profile == "providers_serial" {
-      ignore(entry("/bin/lsh", [], 64, profile~))
     }
   }
 }
@@ -123,7 +109,6 @@ async test "each entry links only its own service and shell catalogs" {
   for
     (profile, catalog, shell) in [
       ("providers_production", "production", ""),
-      ("providers_serial", "production", ""),
       ("providers", "maintenance", "commands"),
       ("providers_development", "development", "commands_development"),
     ] {

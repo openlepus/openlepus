@@ -178,7 +178,7 @@ async fn Board::boot(
       println(line)
     }
     if role == "client" {
-      if line.has_prefix("udhcpc: broadcasting discover") {
+      if line.has_prefix("lease discovery") {
         self.changing = true
       }
       if line.has_prefix("lease=") {

@@ -232,7 +232,7 @@ async fn lifecycle_link(
 }
 
 ///|
-async test "an independent LAN client renews, rebinds, expires and recovers" {
+async test "a LAN guest renews, rebinds, expires and recovers" {
   if @lab.profile() is ("native" | "dhcp") {
     @lab.isolated(timeout=120000, (group, dir) => {
       let args = router_args(

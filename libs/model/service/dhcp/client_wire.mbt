@@ -16,6 +16,8 @@ pub fn encode_client(
   mac : Bytes,
   xid : UInt32,
   phase : ClientWirePhase,
+  hostname~ : Bytes = b"",
+  lease_seconds? : UInt32,
 ) -> Bytes? {
   guard valid_client(mac, None, None) else { return None }
   let (kind, ciaddr, broadcast) = match phase {
@@ -49,6 +51,16 @@ pub fn encode_client(
       put_parameter(data, 54, server)
     }
     _ => ()
+  }
+  if !hostname.is_empty() {
+    guard hostname.length() <= 63 else { return None }
+    data.append([12, hostname.length().to_byte()])
+    for byte in hostname {
+      data.push(byte)
+    }
+  }
+  if lease_seconds is Some(n) {
+    put_parameter(data, 51, n)
   }
   // Subnet, routers, DNS, NTP, and lease renewal/rebinding timers.
   data.append([55, 6, 1, 3, 6, 42, 58, 59, 255])

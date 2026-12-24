@@ -221,7 +221,6 @@ fn select(suite : String, options : ArrayView[String]) -> Plan raise {
     "bpi-r3-native-shell"
     | "bpi-r3-watchdog"
     | "bpi-r3-operations"
-    | "bpi-r3-serial"
     | "bpi-r3-identity"
     | "bpi-r3-native-wan"
     | "bpi-r3-native-idle"
@@ -232,9 +231,7 @@ fn select(suite : String, options : ArrayView[String]) -> Plan raise {
       let name = suite["bpi-r3-".length():]
         .to_owned()
         .replace_all(old="-", new="_")
-      let files = if name == "serial" {
-        ["bpi_r3/interactive_test.mbt"]
-      } else if name == "native_shell" {
+      let files = if name == "native_shell" {
         [
           "bpi_r3/native_shell_test.mbt", "bpi_r3/card_test.mbt", "bpi_r3/serial_test.mbt",
         ]

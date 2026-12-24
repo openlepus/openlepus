@@ -7,6 +7,10 @@ on:
   workflow_call:
   workflow_dispatch:
     inputs:
+      compatibility:
+        description: Include isolated third-party client checks in native or all
+        type: boolean
+        default: false
       https_boots:
         description: Run only the first wired HTTPS request on 1–50 fresh guests (0 runs the usual suites)
         type: number
@@ -138,7 +142,6 @@ jobs:
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/watchdog-init
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/board-init
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/lepus
-            ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/lepus-serial
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/lepus-maintenance
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/lepus-development
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/guest
@@ -297,9 +300,6 @@ jobs:
           moon run tools/image.mbtx -- bpi-r3 --hardware "$macs"
           OPENLEPUS_BPI_R3_TARGET=hardware moon run tools/e2e.mbtx -- board
           OPENLEPUS_BPI_R3_TARGET=hardware moon run tools/e2e.mbtx -- bpi-r3-production-uart
-          moon run tools/image.mbtx -- device --hardware --serial-rescue
-          moon run tools/image.mbtx -- bpi-r3 --hardware "$macs" --serial-rescue
-          moon run tools/e2e.mbtx -- bpi-r3-serial
           moon run tools/image.mbtx -- device --hardware --native-shell
           moon run tools/image.mbtx -- bpi-r3 --hardware "$macs" --native-shell
           moon run tools/e2e.mbtx -- bpi-r3-native-shell
@@ -472,11 +472,14 @@ jobs:
       - name: Verify DHCP client link transport in an isolated ARM64 guest
         if: matrix.suite == 'network' || matrix.suite == 'all'
         run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" moon run tools/e2e.mbtx -- dhcpclient
-      - name: Verify NTP correction and independent BusyBox client in isolated ARM64 guest
+      - name: Verify NTP correction in isolated ARM64 guest
         if: matrix.suite == 'native' || matrix.suite == 'all'
         run: |
           moon run tools/build.mbtx -- arm64 ntp
           moon run tools/run.mbtx -- ntp
+      - name: Verify third-party clients in disposable guests
+        if: inputs.compatibility && (matrix.suite == 'native' || matrix.suite == 'all')
+        run: PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" moon -C tests/compatibility test clients --deny-warn
       - name: Verify LAN services and recovery (${{ matrix.suite }})
         if: contains(fromJSON('["smoke","native","services","all"]'), matrix.suite)
         env:

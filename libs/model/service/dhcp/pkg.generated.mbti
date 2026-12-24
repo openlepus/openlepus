@@ -16,9 +16,9 @@ pub fn client_reply_matches(ClientReply, UInt32, Bytes, UInt32?) -> Bool
 
 pub fn encode(Network, Request, Reply) -> Datagram
 
-pub fn encode_client(Bytes, UInt32, ClientWirePhase) -> Bytes?
+pub fn encode_client(Bytes, UInt32, ClientWirePhase, hostname? : Bytes, lease_seconds? : UInt32) -> Bytes?
 
-pub fn initial_client_ipv4(Bytes, UInt32, ClientWirePhase) -> Bytes?
+pub fn initial_client_ipv4(Bytes, UInt32, ClientWirePhase, hostname? : Bytes, lease_seconds? : UInt32) -> Bytes?
 
 pub fn parse(BytesView) -> Request?
 

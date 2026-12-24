@@ -1,12 +1,12 @@
 ///|
-async fn busy(args : Array[String]) -> Unit {
-  @process.run("/bin/busybox", args, accepted_exit_code=c => c == 0) |> ignore
+async fn peer_ip(args : Array[String]) -> Unit {
+  @process.run("/sbin/ip", args, accepted_exit_code=c => c == 0) |> ignore
 }
 
 ///|
 async fn address(dev : String, ip : String) -> Unit {
-  busy(["ip", "addr", "add", ip, "dev", dev])
-  busy(["ip", "link", "set", dev, "up"])
+  peer_ip(["addr", "add", ip, "dev", dev])
+  peer_ip(["link", "set", dev, "up"])
 }
 
 ///|
@@ -107,7 +107,7 @@ pub async fn run_device() -> Unit {
 }
 
 ///|
-/// Run the lab router, isolated peers or their DHCP lease callback.
+/// Only PID 1's lab environment can enter these station helpers.
 pub async fn run_lab() -> Unit {
   guard @fs.realpath("/proc/1/exe") == "/init" &&
     @fs.realpath("/proc/self/exe") == "/lab" else {
@@ -117,15 +117,10 @@ pub async fn run_lab() -> Unit {
     fail("retired WAN callback")
   }
   match @env.args().get(1) {
-    Some(event) if verification() &&
-      @env.get_env_var("OPENLEPUS_ROLE") == Some("rescue-client") =>
-      rescue_callback(event)
-    Some(event) if verification() &&
-      @env.get_env_var("OPENLEPUS_ROLE") == Some("lease") &&
-      @env.get_env_var("OPENLEPUS_LEASE_LIFECYCLE") == Some("verify") =>
-      lease_callback(event)
-    Some("bound" | "renew") => bound()
-    Some(_) => ()
+    Some("station-lease") => lease("wlan1")
+    Some("station-origin") => println(peer_get("http://origin.test/", 4000))
+    Some("station-denied") => station_denied()
+    Some(_) => fail("unknown peer command")
     None => {
       let measure = @env.get_env_var("OPENLEPUS_FORWARDING") == Some("1") &&
         @env.get_env_var("OPENLEPUS_STATION") == Some("verify") &&

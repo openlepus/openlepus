@@ -135,7 +135,7 @@ npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
 - The [cross build](../tools/build.mbtx) produces static ARM64 executables, a release Wasm-GC dashboard, [pre-rendered guest pages](../apps/manager/build_pages/) and `_build/kernel/initramfs.cpio`. The guest build includes the device programs and the comparison fixtures. Use `arm64 device` for the device programs alone and `arm64 ntp` for the standalone clock test. A temporary copy of the SDK core enables `raw_fd` for the LLVM target. The installed SDK stays unchanged.
 - The [packager](../tools/image.mbtx) verifies the [target packages](../platform/linux/lab.sha256) and builds both router profiles and the peer archive. Each build replaces the two independent test identities and two-day certificates. Stop guests first, then rebuild any dependent [firmware images](firmware.md). Keep the entire build directory private.
 
-## NTP correction and independent client
+## NTP correction
 
 After [building the guests](#build-the-guests), run the isolated clock test with the same pinned SDK and build directory:
 
@@ -146,9 +146,9 @@ moon run tools/run.mbtx -- ntp
 
 The [fixture](../tests/ntp/) boots the standalone observer `lepus-ntpd` and a separate `ntp-fixture` in a disposable ARM64 `virt` guest with no network adapter. The observer must probe the reference while its clock offset stays stable and UDP 123 remains available on the LAN address. The test then replaces it with the fixture, which links the slew adapter and runs the same daemon with LAN replies enabled. Distinct guest-local UDP addresses represent the upstream and LAN listener. A reference server with its own wire codec anchors time to `CLOCK_MONOTONIC_RAW`, which is unaffected by the system clock's slew. It injects a positive offset and then a negative offset. The test measures the actual realtime clock against that reference and requires convergence within 2 ms, while the daemon's own 1 ms eligibility policy remains unchanged. It waits for actual convergence rather than treating the first eligible reply as proof. Every received reply must advertise a root-distance uncertainty that covers the measured clock error, including the fixture's sampling uncertainty.
 
-A separate BusyBox 1.37.0 NTP client from the [pinned lab package](../platform/linux/lab.sha256) queries the listener in watch mode (`ntpd -w -p 10.42.0.1`). It must report a valid stratum-3 reply after each convergence. Watch mode avoids introducing a second clock writer. The fixture also independently checks origin, timestamps, reference identity, stratum and dispersion. It requires silence before synchronization and after source revocation, and confirms that a 500 ms offset neither authorizes LAN service nor steps the clock.
+The fixture checks origin, timestamps, reference identity, stratum and dispersion. It requires silence before synchronization and after source revocation, and confirms that a 500 ms offset neither authorizes LAN service nor steps the clock.
 
-The serial evidence is saved to `ntp-test.log` in the build directory. Require both slew results, the BusyBox responses and `NTPTEST PASS`. The `native` and `all` GitHub Actions suites run this case and retain the log. This verifies clock correction and UDP interoperability inside the guest. It does not establish cross-guest delivery, interface filtering, DHCP option 42 discovery, absolute UTC accuracy, invalid-date bootstrap or physical oscillator drift. Those remain separate acceptance criteria. The host clock is never adjusted.
+The serial evidence is saved to `ntp-test.log` in the build directory. Require both slew results and `NTPTEST PASS`. The `native` and `all` GitHub Actions suites run this case and retain the log. This verifies clock correction and UDP interoperability inside the guest. It does not establish cross-guest delivery, interface filtering, DHCP option 42 discovery, absolute UTC accuracy, invalid-date bootstrap or physical oscillator drift. Those remain separate acceptance criteria. The host clock is never adjusted.
 
 ## Install the BPI-R3 emulator
 
@@ -299,9 +299,7 @@ The [ARM64 test](../tests/e2e/host/lan/embedded_lan_test.mbt) boots `device/boot
 
 An isolated Ethernet client obtains a lease and resolves its local name. A second boot reuses the disk and exposes only local HTTPS over loopback. The browser verifies the matching certificate and checks the saved lease. This test covers direct Linux boot in emulation. Physical port mapping and board storage need separate verification.
 
-The standalone, BPI-R3 and [installed virtual device](firmware.md#choose-a-boot-path) production archives and the opt-in native maintenance archive omit BusyBox. The legacy serial-rescue profile remains frozen with its BusyBox applets until its replacement meets the recovery criteria. Independent lab peers and the explicit `direct-lab-reference` fixture still include BusyBox and are qualified separately.
-
-### Inventory BusyBox dependencies
+### Inspect archive dependencies
 
 Use the [archive audit](../tests/e2e/host/shared/archive.mbt) on each device profile's private, uncompressed `newc` boot archive. For example, after building the standalone image above:
 
@@ -309,9 +307,7 @@ Use the [archive audit](../tests/e2e/host/shared/archive.mbt) on each device pro
 moon run tools/e2e.mbtx -- audit-image _build/device/boot.cpio
 ```
 
-The command lists BusyBox-named entries and known ELF signatures, their hard and symbolic links, and executable scripts that call BusyBox, require a conventional shell or have a missing interpreter. It exits with status 1 for findings and 2 for an unsupported or malformed archive. Findings are expected in the retained legacy serial-rescue profile. Keep the archive private: it contains the device identity.
-
-A clean inventory is necessary but does not prove that device code never calls a missing executable, identify every possible renamed BusyBox build, or verify boot and recovery. Review the runtime call sites and exercise each supported image without BusyBox separately. Compressed or concatenated archives must be unpacked or audited separately; they are not silently accepted.
+The audit checks executable signatures, links and script interpreters. It exits with status 1 for findings and 2 for unsupported or malformed input. Keep the archive private because it contains the device identity. Also verify boot and recovery on each supported image.
 
 ## Wired device
 
@@ -331,7 +327,7 @@ The launcher assigns `OPENLEPUS_WAN=eth1` and `OPENLEPUS_LAN=eth0` on this virtu
 
 | Direct Linux profile | Programs and provisioning |
 | --- | --- |
-| Both comparison routers | Init, manager and [HTTPS worker](service-management.md#https-worker), BusyBox for basic Linux operations, nft and [dnsmasq](../platform/linux/reference.list) |
+| Both comparison routers | Init, manager and [HTTPS worker](service-management.md#https-worker), iproute2, nft and [dnsmasq](../platform/linux/reference.list) |
 | [Wired](../platform/linux/wired-fixture.list) | `/network` and the [shared services](../platform/linux/admin.list). The base archive `wired/router.cpio` has no credentials. Only the private test boot combines it with `wired/identity.cpio`. |
 | [Lab](../platform/linux/lab.list) | `/lab` supports peer roles and adds [radio tools](../platform/linux/radio.list) including ip, iw, hostapd, wpa_supplicant and their control clients. The lab has its own TLS identity and Wi-Fi credentials. |
 
@@ -479,7 +475,7 @@ The standalone `moon run tools/run.mbtx -- probe rescue` run also builds two opt
 The [firmware test](../tests/e2e/host/rescue/rescue_dhcp_test.mbt) boots the actual EFI application. The server at `10.0.2.15/24` can give out `10.0.2.32` through `10.0.2.35` for up to 60 seconds. The DHCP-only profile advertises neither a default route nor a DNS server. Check the following paths separately.
 
 - Replay the [Linux DHCP cases](../tests/e2e/host/network/allocation.mbt) on the recovery link. Exercise three simultaneous renewals and check the two-second exchange budget. Cold boot with no disk and again with damaged read-only media. Verify that neither test starts Linux on the server.
-- An [ARM64 client](../apps/network/rescue_client.mbt) runs udhcpc, checks the options and opens HTTP from its leased address. A [loopback bridge](../tests/e2e/host/rescue/rescue_peer_test.mbt) carries requests for known diagnostic routes over the client console. Chrome checks both languages, a fresh event and the next heartbeat on the same stream. Keep page and first-event times under three seconds and heartbeat intervals under ten seconds.
+- An [ARM64 client](../apps/network/rescue_client.mbt) requests a DHCP lease, checks the options and opens HTTP from its leased address. A [loopback bridge](../tests/e2e/host/rescue/rescue_peer_test.mbt) carries requests for known diagnostic routes over the client console. Chrome checks both languages, a fresh event and the next heartbeat on the same stream. Keep page and first-event times under three seconds and heartbeat intervals under ten seconds.
 - Scan a separate 145 MiB read-only image. QEMU limits reads on this fixture to 32 MiB/s so the scan spans a DHCP retransmission even on a fast host. Begin renewal after Chrome observes the busy state. After the ACK, verify by QMP that disk reads have started and the scan is still incomplete. Verify the result and the next heartbeat.
 - With DHCP disabled or all four addresses still occupied after disconnect, require a failed lease attempt before explicitly setting `10.0.2.20/24`. Repeat the browser checks. Do not switch to a static address in a lease test.
 
@@ -526,7 +522,7 @@ for profile in split dhcp dns native; do
 done
 ```
 
-The [WAN scenario](../tests/e2e/host/routing/browser_test.mbt) exchanges leases with an independent upstream, checks renewal, expiry, NAK and recovery, and confirms the controller starts no BusyBox WAN client. On the ordinary lab layout, QMP also disconnects and reconnects the virtual WAN NIC: the guest reports carrier independently. Check that the leased address, default route and DNS disappear while LAN Web remains available. Verify reacquisition and peer forwarding before measuring renewal on the new lease. This is virtual-link evidence; physical cable and board behavior need separate qualification.
+The [WAN scenario](../tests/e2e/host/routing/browser_test.mbt) exchanges leases with an independent upstream, checks renewal, expiry, NAK and recovery, and confirms the controller starts no external WAN client. On the ordinary lab layout, QMP also disconnects and reconnects the virtual WAN NIC: the guest reports carrier independently. Check that the leased address, default route and DNS disappear while LAN Web remains available. Verify reacquisition and peer forwarding before measuring renewal on the new lease. This is virtual-link evidence; physical cable and board behavior need separate qualification.
 
 The [scope tests](../tests/e2e/host/lan/lan_scope_test.mbt) attach an ARM64 client and a `mac80211_hwsim` station to a shared bridge, then repeat with a separate radio subnet. The bridge exists only in the verification guest. Check the pool and DNS policy, move a DHCP identity across links, change the identifier, exhaust the six-address LAN and restart the access point. The separate radio has its own DHCP process. The wired dashboard stays reachable in both cases. These tests cover simulated Wi-Fi. The independent [Web Rescue link](#service-targets) uses its own pool.
 
@@ -691,3 +687,7 @@ These diagnostics use selected milestones and numeric fields. They do not dump r
 ## Physical board descriptions
 
 With a local kernel source tree and device tree tools installed, `moon run tools/build.mbtx -- board-check` compiles and inspects device trees for OpenWrt One, Banana Pi BPI-R3 and BPI-R4. It reports missing or unresolved serial aliases. This checks descriptions only. It does not boot a board, access a physical device or produce a flashable image.
+
+## Client interoperability
+
+Run the [compatibility module](../tests/compatibility/) separately to check DHCP and NTP with external clients.

@@ -42,11 +42,16 @@ pub fn initial_client_ipv4(
   mac : Bytes,
   xid : UInt32,
   phase : ClientWirePhase,
+  hostname~ : Bytes = b"",
+  lease_seconds? : UInt32,
 ) -> Bytes? {
   guard phase is ClientDiscover || phase is ClientSelecting(_, _) else {
     return None
   }
-  guard encode_client(mac, xid, phase) is Some(payload) else { return None }
+  guard encode_client(mac, xid, phase, hostname~, lease_seconds?)
+    is Some(payload) else {
+    return None
+  }
   Some(ipv4_datagram(payload, payload.length() + 28, 0U, 0xffffffffU, 68, 67))
 }
 

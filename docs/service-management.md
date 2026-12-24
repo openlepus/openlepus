@@ -16,7 +16,7 @@ The retained third-party nftables utility is installed as `/sbin/nft`; its dynam
 
 The optional maintenance terminal opens an interactive session on Enter without a password for the 0.0.1 demo. Its own entry is a hard link to the shared executable, and its commands do not require a `lepus` prefix. A hard link selects an applet but does not itself read or dispatch an interactive command line. An explicit legacy `lepus <role>` entry can remain only during migration; the target does not depend on it.
 
-Migration is incomplete until every supported production, development and maintenance device image uses the shared executable, no separate OpenLepus daemon binary is published, and BusyBox and its runtime dependencies are removed. Verify each image and role independently rather than inferring completion from the hardware profile alone.
+Migration is incomplete until every supported production, development and maintenance device image uses the shared executable and no separate OpenLepus daemon binary is published. Verify each image and role independently rather than inferring completion from the hardware profile alone.
 
 ## Current images
 

@@ -1,0 +1,5 @@
+file /sbin/ip ${LAB_ROOT}/lab/sbin/ip 0755 0 0
+file /usr/lib/libz.so.1 ${LAB_ROOT}/lab/usr/lib/libz.so.1 0755 0 0
+file /usr/lib/libcap.so.2 ${LAB_ROOT}/lab/usr/lib/libcap.so.2 0755 0 0
+file /usr/lib/libelf.so.1 ${LAB_ROOT}/lab/usr/lib/libelf.so.1 0755 0 0
+file /usr/lib/libzstd.so.1 ${LAB_ROOT}/lab/usr/lib/libzstd.so.1 0755 0 0

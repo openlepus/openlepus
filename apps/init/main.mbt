@@ -281,7 +281,7 @@ fn supervise(
     None
   }
   let mut shutdown : ExitAction? = None
-  let mut rescue : Child = if serial_rescue {
+  let mut rescue : Child = if native_shell {
     Child::initial(0L)
   } else {
     Shutdown(Retire)
@@ -345,11 +345,7 @@ fn supervise(
     rescue = rescue.escalate(now)
     if service is (Running(_, _, _) | Waiting(_, _)) && rescue is Waiting(_, _) {
       rescue = rescue.start_due(
-        if native_shell {
-          Launch::single("/bin/lsh")
-        } else {
-          Launch::single("/sbin/serial-rescue")
-        },
+        Launch::single("/bin/lsh"),
         now,
         owner=false,
         worker="serial rescue",
@@ -485,7 +481,8 @@ fn start(
   } catch {
     err => halt(err.to_string())
   }
-  let err = console(device && !serial_rescue)
+  let quiet = if boot is Some(b) { b.serial is None } else { true }
+  let err = console(if device { !serial_rescue } else { quiet })
   if err != 0 {
     halt("console errno=\{err}")
   }

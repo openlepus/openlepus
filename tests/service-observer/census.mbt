@@ -230,8 +230,7 @@ fn Layout::census(self : Layout, disabled : Bool) -> Sample raise {
       @proc.args(raw) is Some(args) else {
       raise Retry
     }
-    if exe == "/bin/busybox" &&
-      args is [_, "udhcpc", "-f", "-p", "/run/wan.pid", ..] {
+    if args is [_, _, "-f", "-p", "/run/wan.pid", ..] {
       clients += 1
     }
     guard self.identify(exe, args) is Some(r) else {

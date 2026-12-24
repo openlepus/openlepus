@@ -68,10 +68,13 @@ async fn forwarding_client() -> Unit {
 ///|
 async fn forwarding_measure(lan : String) -> Unit {
   address(lan, "10.42.0.2/24")
-  busy(["ip", "route", "replace", "default", "via", "10.42.0.1"])
+  peer_ip(["route", "replace", "default", "via", "10.42.0.1"])
   // These peers start before the router. Avoid measuring a retry of the
   // client's address resolution for the fixed virtual gateway.
-  busy(["arp", "-i", lan, "-s", "10.42.0.1", "52:54:00:00:02:01"])
+  peer_ip([
+    "neigh", "replace", "10.42.0.1", "lladdr", "52:54:00:00:02:01", "nud", "permanent",
+    "dev", lan,
+  ])
   let socket = @socket.UdpClient(forwarding_target())
   defer socket.close()
   println("forwarding client ready")

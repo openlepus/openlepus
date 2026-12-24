@@ -33,7 +33,7 @@ async fn prepare_radios(services : Listeners?) -> Unit {
     |> ignore
   }
   // ip netns exec bind-mounts this resolver file for station processes only.
-  busy(["mkdir", "-p", "/etc/netns/station"])
+  @fs.mkdir("/etc/netns/station", recursive=true, allow_existing=true)
   @fs.write_text("/etc/netns/station/resolv.conf", "")
   if !@fs.exists("/etc/resolv.conf") {
     @fs.write_text("/etc/resolv.conf", "")
@@ -57,7 +57,7 @@ async fn prepare_radios(services : Listeners?) -> Unit {
     return
   }
   services.stop()
-  busy(["ip", "addr", "flush", "dev", "wlan0"])
+  peer_ip(["addr", "flush", "dev", "wlan0"])
   address("wlan0", lab_wireless.cidr())
   services.launch(role => services.radio_args(role))
 }
@@ -182,10 +182,7 @@ async fn connect_station(
   })
   println("station associated")
   let resolver = @fs.read_text("/etc/resolv.conf")
-  let dhcp = station([
-    "/bin/busybox", "udhcpc", "-i", "wlan1", "-s", "/lab", "-f", "-n", "-q", "-t",
-    "10", "-T", "1", "-x", "hostname:openlepus-station",
-  ])
+  let dhcp = station(["/lab", "station-lease"])
   let gateway = if shared_lan() {
     @router.active_settings().1.lan
   } else {
@@ -218,34 +215,34 @@ async fn connect_station(
   // The guest's LAN listener is available to the wired peer only.
   let (_, settings) = @router.active_settings()
   let admin = settings.lan
-  let denied = @process.run(
-    "/sbin/ip",
-    [
-      "netns",
-      "exec",
-      "station",
-      "/bin/busybox",
-      "wget",
-      "-qO-",
-      "-T",
-      "3",
-      "http://" + admin + ":443/",
-    ],
-    stdout=Collect,
-    stderr=Collect,
+  let outcome = station(["/lab", "station-denied", admin]).trim()
+  assert_eq(
+    outcome.to_owned(),
+    if shared_lan() {
+      "timeout"
+    } else {
+      "refused"
+    },
   )
-  let refusal = if shared_lan() { "timed out" } else { "Connection refused" }
-  guard denied.exit_code != 0 && denied.stderr_text().contains(refusal) else {
-    fail("expected wireless management rejection")
-  }
   println("station management denied")
   probe_station()
 }
 
 ///|
+async fn station_denied() -> Unit {
+  guard @env.args() is [_, _, ip] else { fail("missing station target") }
+  let addr = @socket.Addr(@socket.IpAddr(ip[:]), 443)
+  let connection = @async.with_timeout(3000, () => @socket.Tcp::connect(addr)) catch {
+    @async.TimeoutError => return println("timeout")
+    @os_error.OsError(_, raw_code=111, ..) => return println("refused")
+    err => raise err
+  }
+  connection.close()
+  fail("unexpected management access")
+}
+
+///|
 async fn probe_station() -> Unit {
-  let origin = station([
-    "/bin/busybox", "wget", "-T", "4", "-qO-", "http://origin.test/",
-  ])
+  let origin = station(["/lab", "station-origin"])
   println("station \{origin.trim()}")
 }

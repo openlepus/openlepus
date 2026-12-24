@@ -25,7 +25,7 @@ rows. This checklist does not certify a build.
 | 7 · Network changes | Reject conflicting settings. Reconnect and confirm a valid LAN change. Let a second trial expire with the page closed and verify automatic return to the confirmed network. | F05, F06, F12 · H1 |
 | 8 · Restart and reset | Web restart retains confirmed settings and eligible leases. Factory reset clears both and restores offline setup. Both preserve identity and protected media. Refuse unsupported upload and confirmation even with a valid origin. | F09, F18, F19 · [REL-TF](https://github.com/openlepus/openlepus/issues/329) |
 | 9 · Spare-card recovery | Demonstrate the computer-assisted recovery below on the physical board and regain verified offline management. | [H1](https://github.com/openlepus/openlepus/issues/13) |
-| 10 · Delivery | Inspect the actual archive, hard links, role ownership and dependencies. Exclude credentials, lab hooks, BusyBox, dnsmasq and interactive Shell. Verify checksums, source, [component notices](firmware-licenses.md#wired-tf-system-files) and tested English and Simplified Chinese first-use and recovery instructions. | F25, F27, F28 · [REL2](https://github.com/openlepus/openlepus/issues/379) |
+| 10 · Delivery | Inspect the actual archive, hard links, role ownership and dependencies. Exclude credentials, lab hooks, dnsmasq and interactive Shell. Verify checksums, source, [component notices](firmware-licenses.md#wired-tf-system-files) and tested English and Simplified Chinese first-use and recovery instructions. | F25, F27, F28 · [REL2](https://github.com/openlepus/openlepus/issues/379) |
 
 ## One physical session
 
