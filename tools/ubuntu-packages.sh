@@ -1,27 +1,29 @@
 #!/usr/bin/env bash
-# Acquire distribution packages through apt in an isolated Debian user space.
+# Acquire ARM64 build inputs through apt in an isolated Ubuntu user space.
 set -euo pipefail
 profile=$1
 destination=$(realpath -m "$2")
 shift 2
 mkdir -p "$destination"
-read -r -d '' program <<'DEBIAN' || true
+read -r -d '' program <<'UBUNTU' || true
   profile=$1
   shift
-  if [ "$profile" != qemu ]; then
-    dpkg --add-architecture arm64
-  fi
+  dpkg --add-architecture arm64
+  sed -i '/^Architectures:/d; /^Types:/a Architectures: amd64' /etc/apt/sources.list.d/ubuntu.sources
+  cat > /etc/apt/sources.list.d/arm64.sources <<'SOURCES'
+Types: deb
+URIs: http://ports.ubuntu.com/ubuntu-ports
+Suites: resolute resolute-updates resolute-security
+Components: main universe
+Architectures: arm64
+Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+SOURCES
   apt-get -o Acquire::Retries=3 update -qq >&2
   stage=$(mktemp -d)
   chown _apt "$stage"
   cd "$stage"
   mkdir root
   case "$profile" in
-    qemu)
-      apt-get -o Acquire::Retries=3 download "$@" >&2
-      for package in ./*.deb; do dpkg-deb --extract "$package" root; done
-      tar -C root -cf - usr
-      ;;
     efi)
       apt-get -o Acquire::Retries=3 download gnu-efi:arm64 >&2
       dpkg-deb --extract ./gnu-efi_*.deb root
@@ -37,9 +39,9 @@ read -r -d '' program <<'DEBIAN' || true
       ;;
     *) exit 2 ;;
   esac
-DEBIAN
+UBUNTU
 if [[ "${OPENLEPUS_APT_IN_CONTAINER:-}" == 1 ]]; then
-  sh -eu -c "$program" debian-packages "$profile" "$@"
+  sh -eu -c "$program" ubuntu-packages "$profile" "$@"
 else
-  docker run --rm debian:13-slim sh -eu -c "$program" debian-packages "$profile" "$@"
+  docker run --rm ubuntu:26.04 sh -eu -c "$program" ubuntu-packages "$profile" "$@"
 fi | tar --no-same-owner -xf - -C "$destination"

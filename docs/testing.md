@@ -135,7 +135,7 @@ moon run tools/image.mbtx -- lab
 npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
 ```
 
-- [QEMU setup](../tools/build.mbtx) downloads the [Debian packages](../tools/qemu.packages) with apt and installs the emulator under `_build/qemu/`. It leaves the system emulator in place.
+- Install `qemu-system-arm` with your host's package manager. [QEMU setup](../tools/build.mbtx) selects `/usr/bin/qemu-system-aarch64` through a symlink under `_build/qemu/`; `OPENLEPUS_QEMU` can select an absolute candidate path for a local comparison. It does not replace system packages or overlay another distribution's libraries.
 - The [kernel build](../tools/build.mbtx) checks the Linux archives and builds 6.18.67 with the [virtual board configuration](../platform/boards/virt/linux.config). Reduce `JOBS` on a small host.
 - The [cross build](../tools/build.mbtx) produces static ARM64 executables, a release Wasm-GC dashboard, [pre-rendered guest pages](../apps/manager/build_pages/) and `_build/kernel/initramfs.cpio`. The guest build includes the device programs and the comparison fixtures. Use `arm64 device` for the device programs alone and `arm64 ntp` for the standalone clock test. A temporary copy of the SDK core enables `raw_fd` for the LLVM target. The installed SDK stays unchanged.
 - The [packager](../tools/image.mbtx) uses apk to obtain the [target packages](../platform/linux/lab.packages) and builds both router profiles and the peer archive. Each build replaces the two independent test identities and two-day certificates. Stop guests first, then rebuild any dependent [firmware images](firmware.md). Keep the entire build directory private.
@@ -598,7 +598,7 @@ In pre-boot Rescue, two browsers watch the same disk check in different language
 
 A successful run reports zero failures and unchanged image hashes. Guest serial logs are saved in `_build/kernel/serial/`.
 
-The [system workflow](../.github/workflows/guest.yml) also offers `full_trials`, `clean_kernel` and `compare_qemu`. Comparison uses a second emulator on PATH and the same images in both runs. A clean build bypasses the kernel cache.
+The [system workflow](../.github/workflows/guest.yml) also offers `full_trials` and `clean_kernel`. For a local comparison, select an independently installed candidate with `OPENLEPUS_QEMU` when running `tools/build.mbtx -- qemu`, then run `tools/run.mbtx -- test --compare` with the distribution emulator on PATH. Both runs use the same images. A clean build bypasses the kernel cache.
 
 The [activity interface cases](../tests/e2e/browser/ui/activity_ui_test.mbt) exercise delayed replies, a second operator, unavailable writers and local filtering on narrow screens. The [ARM64 history test](../tests/e2e/host/lan/activity_test.mbt) compares live steps with storage faults, rollback and an independent process replacement observation. It also opens Diagnostics after a repair with no browser connected. [Web Rescue](../tests/e2e/browser/routing/rescue.mbt) exercises its separate pre-boot event stream during upload and reconnect.
 

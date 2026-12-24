@@ -91,7 +91,7 @@ fn headers(efi : String) -> Plan raise {
     return sh["Copy packaged EFI headers"] <+ "cp -a -- \{root} \{efi}"
   }
   sh["Prepare EFI headers with apt"] <+
-    "bash tools/debian-efi-headers.sh \{efi}"
+    "bash tools/ubuntu-efi-headers.sh \{efi}"
 }
 
 ///|
