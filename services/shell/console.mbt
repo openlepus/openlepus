@@ -1,5 +1,34 @@
 ///|
-extern "C" fn native_console() -> Int32 = "openlepus_shell_console"
+#borrow(names)
+extern "C" fn console_names(names : FixedArray[Byte]) -> Int32 = "openlepus_console_names"
+
+///|
+extern "C" fn attach_console(kind : Int32) -> Int32 = "openlepus_shell_console"
+
+///|
+fn console_kind(names : BytesView) -> Int32 {
+  let mut end = names.length()
+  while end > 0 && names[end - 1] is (10 | 32) {
+    end -= 1
+  }
+  let mut start = end
+  while start > 0 && names[start - 1] != 32 {
+    start -= 1
+  }
+  match names[start:end] {
+    b"ttyS0" => 1
+    b"ttyAMA0" => 2
+    _ => 0
+  }
+}
+
+///|
+fn native_console() -> Int32 {
+  let names = FixedArray::make(127, b'\x00')
+  let n = console_names(names)
+  guard n > 0 && n < names.length() else { return -1 }
+  attach_console(console_kind(Bytes::from_array(names[:n])))
+}
 
 ///|
 extern "C" fn flush_input() -> Int32 = "openlepus_shell_flush_input"

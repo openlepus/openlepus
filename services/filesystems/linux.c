@@ -2,6 +2,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
+#include <moonbit.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <unistd.h>
@@ -20,19 +21,17 @@ static int volume_space(const char *path, struct statvfs *space) {
   return error;
 }
 
-// Both buffers are borrowed for this call. Output holds exactly three counters.
+// Both buffers are borrowed for this call. Output holds three block counters and the fragment size.
 int openlepus_diagnostic_space(const char *path, int volume, uint64_t *out) {
+  if (Moonbit_array_length(out) < 4) return EINVAL;
   struct statvfs s;
   if (volume) {
     int error = volume_space(path, &s);
     if (error) return error;
   } else if (statvfs(path, &s)) return errno;
-  uint64_t unit = s.f_frsize;
-  if (unit && (s.f_blocks > UINT64_MAX / unit ||
-               s.f_bavail > UINT64_MAX / unit ||
-               s.f_bfree > UINT64_MAX / unit)) return EOVERFLOW;
-  out[0] = s.f_blocks * unit;
-  out[1] = s.f_bfree * unit;
-  out[2] = s.f_bavail * unit;
+  out[0] = s.f_blocks;
+  out[1] = s.f_bfree;
+  out[2] = s.f_bavail;
+  out[3] = s.f_frsize;
   return 0;
 }

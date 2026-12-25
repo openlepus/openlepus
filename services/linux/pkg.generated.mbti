@@ -4,6 +4,8 @@ package "openlepus/services/linux"
 // Values
 pub fn close_fd(Int32) -> Int32
 
+pub fn console_keys() -> Array[String]
+
 pub fn process_id() -> Int32
 
 pub fn state_writable(String, String, device? : (String, String)) -> Bool raise

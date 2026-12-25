@@ -174,19 +174,7 @@ int openlepus_watchdog_open(int seconds, int *owner) {
 }
 
 // Only explicitly selected public device context crosses the login reset.
-int openlepus_console_context(void) {
-  const char *names[] = {"OPENLEPUS_ROLE", "OPENLEPUS_SERVICES",
-    "OPENLEPUS_LAN", "OPENLEPUS_WAN", "OPENLEPUS_BOOT_SESSION"};
-  char body[2048];
-  size_t used = 0;
-  for (unsigned i = 0; i < sizeof(names)/sizeof(names[0]); i++) {
-    const char *value = getenv(names[i]);
-    if (!value) continue;
-    if (strlen(value) > 256 || strpbrk(value, "\n\r")) return EINVAL;
-    int n = snprintf(body + used, sizeof(body) - used, "%s=%s\n", names[i], value);
-    if (n < 0 || (size_t)n >= sizeof(body) - used) return EOVERFLOW;
-    used += n;
-  }
+int openlepus_console_context(const unsigned char *body, size_t used) {
   const char *tmp = "/run/lepus-console-context.tmp";
   unlink(tmp);
   int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0400);

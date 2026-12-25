@@ -106,4 +106,26 @@ extern "C" fn power(reboot : Bool) -> Int32 = "openlepus_power"
 extern "C" fn pause() -> Int32 = "pause"
 
 ///|
-extern "C" fn console_context() -> Int32 = "openlepus_console_context"
+#borrow(body)
+extern "C" fn publish_context(body : Bytes, size : UInt64) -> Int32 = "openlepus_console_context"
+
+///|
+fn context_bytes(get : (String) -> String?) -> Bytes? {
+  let body = StringBuilder()
+  for name in @linux.console_keys() {
+    if get(name) is Some(value) {
+      guard @utf8.encode(value).length() <= 256 &&
+        !value.contains_any(chars="\n\r\u0000") else {
+        return None
+      }
+      body.write_string("\{name}=\{value}\n")
+    }
+  }
+  Some(@utf8.encode(body.to_string()))
+}
+
+///|
+fn console_context() -> Int32 {
+  guard context_bytes(@env.get_env_var) is Some(body) else { return 22 }
+  publish_context(body, body.length().to_uint64())
+}
