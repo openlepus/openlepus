@@ -15,7 +15,11 @@ extern "C" fn blank() -> Int32 = "media_is_blank"
 extern "C" fn listen(port : Int32) -> Int32 = "listen_port"
 
 ///|
-extern "C" fn accept() -> Int32 = "take_peer"
+#borrow(out)
+extern "C" fn poll_peers(out : FixedArray[UInt32], capacity : Int32) -> Int32 = "poll_peers"
+
+///|
+extern "C" fn select_peer(index : Int32, expired : Bool) -> Int32 = "select_peer"
 
 ///|
 /// The transport discards expired input and keeps waiting peers in place.
@@ -28,9 +32,31 @@ fn poll_code(action : @rescue.Poll) -> Int32 {
 }
 
 ///|
-#export_name("poll_request")
-pub fn poll_request(age : UInt32, idle : UInt32, upload : Int32, ready : Int32) -> Int32 {
-  poll_code(@rescue.request_poll(age, idle, upload=upload != 0, ready=ready != 0))
+// Each slot reports age, idle time and flags (present, upload, input or EOF).
+// Consume at most one chunk per pump and resume after the selected slot.
+fn accept(peers : FixedArray[UInt32], next : Int32) -> Int32 {
+  let count = peers.length() / 3
+  while poll_peers(peers, peers.length()) == 0 {
+    for n in 0..<count {
+      let i = (next + n) % count
+      let flags = peers[i * 3 + 2]
+      if flags == 0 {
+        continue
+      }
+      match
+        @rescue.request_poll(
+          peers[i * 3],
+          peers[i * 3 + 1],
+          upload=(flags & 2U) != 0,
+          ready=(flags & 4U) != 0,
+        ) {
+        Wait => continue
+        Ready => return select_peer(i, false)
+        Expired => return select_peer(i, true)
+      }
+    }
+  }
+  -1
 }
 
 ///|
@@ -72,11 +98,14 @@ fn inspect_media(full~ : Bool = false) -> @rescue.Media {
         }
         probe.sector(lba, data)
       }
-      ScanBlank => probe.blank(match blank() {
-        1 => Some(true)
-        0 => Some(false)
-        _ => None
-      })
+      ScanBlank =>
+        probe.blank(
+          match blank() {
+            1 => Some(true)
+            0 => Some(false)
+            _ => None
+          },
+        )
       Done(result) => return result
     }
   }
@@ -122,7 +151,11 @@ fn Session::consume(self : Session, data : BytesView) -> Bool {
         return Stop
       }
       self.route = self.admit(req)
-      if self.owns_upload { Continue } else { Stop }
+      if self.owns_upload {
+        Continue
+      } else {
+        Stop
+      }
     },
     on_body=fn(body, _) {
       guard self.route is Upload(length) &&
@@ -208,9 +241,12 @@ pub fn run() -> Int32 {
   guard listen(80) == 0 else { abort("listen") }
   let sessions : FixedArray[Session?] = FixedArray::make(peer_capacity(), None)
   let buf = FixedArray::make(receive_capacity(), b'\x00')
+  let peers = FixedArray::make(3 * sessions.length(), 0U)
+  let mut next = 0
   for ;; {
-    let peer = accept()
+    let peer = accept(peers, next)
     guard peer >= 0 && peer < sessions.length() else { break 1 }
+    next = (peer + 1) % sessions.length()
     let n = receive(buf, buf.length())
     if n > 0 {
       if sessions[peer] is None {

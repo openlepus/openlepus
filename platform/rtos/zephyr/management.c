@@ -6,12 +6,9 @@
 #include <zephyr/net/socket.h>
 
 extern struct k_mutex switch_lock;
-extern void lan_sync(void);
+extern int manage(int64_t now, int allowed, int post, int length);
 extern bool lan_host(int fd, const char *host);
 extern uint8_t *management_buffer(int write);
-extern void snapshot(int64_t now);
-extern int apply_port(int64_t now, int length);
-extern void expire(int64_t now);
 static uint8_t *state, *edit;
 static uint8_t symbol[] = {
 #include "symbol.inc"
@@ -70,19 +67,9 @@ static int api(struct http_client_ctx *client, enum http_data_status status,
   }
   if (status != HTTP_SERVER_DATA_FINAL)
     return 0;
-  int result = 200;
   k_mutex_lock(&switch_lock, K_FOREVER);
-  int64_t now = k_uptime_get();
-  expire(now);
-  lan_sync();
-  if (!host || !lab)
-    result = 403;
-  else if (client->method == HTTP_POST)
-    result = apply_port(now, (int)used);
-  if (result == 200 && client->method == HTTP_POST)
-    lan_sync();
-  if (result == 200)
-    snapshot(now);
+  int result = manage(k_uptime_get(), host && lab, client->method == HTTP_POST,
+                      (int)used);
   k_mutex_unlock(&switch_lock);
   used = 0;
   host = lab = false;

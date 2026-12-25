@@ -11,8 +11,6 @@ extern int lan_vlan(int slot);
 extern int lan_allowed(int slot, int port, int tagged);
 extern uint8_t *management_buffer(int write);
 extern int accepts_host(uint32_t local, int length, int numeric);
-extern int client_poll(int64_t now);
-extern void client_sent(int64_t now);
 extern int __real_net_recv_data(struct net_if *, struct net_pkt *);
 extern struct k_mutex switch_lock;
 static struct net_if *lan;
@@ -95,40 +93,37 @@ NET_DEVICE_INIT(lan_device, "switch_lan", NULL, NULL, NULL, NULL,
                 CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &api, DUMMY_L2,
                 NET_L2_GET_CTX_TYPE(DUMMY_L2), 1500);
 
-extern int awaiting_client(int slot);
-int lan_ready(int i) {
-  return !awaiting_client(i) &&
-         ntohl(addresses[i].s_addr) == (uint32_t)lan_address(i) &&
-         vlans[i] == lan_vlan(i);
+int lan_matches(int i, int ip, int vlan) {
+  return i >= 0 && i < 4 && ntohl(addresses[i].s_addr) == (uint32_t)ip &&
+         vlans[i] == vlan;
 }
 
-void lan_sync(void);
-void lan_poll(const struct device *uplink, uint8_t *out) {
-  int len = client_poll(k_uptime_get());
-  if (len && !transmit(uplink, out, len))
-    client_sent(k_uptime_get());
-  lan_sync();
+int64_t lan_send(const uint8_t *data, int len) {
+  const struct device *uplink = DEVICE_DT_GET(DT_NODELABEL(port_a));
+  if (len <= 0 || len > 1518 || transmit(uplink, data, len))
+    return -1;
+  return k_uptime_get();
 }
 
-// Refresh under switch_lock before exposing the new scope to TCP.
-void lan_sync(void) {
-  for (int i = 0; i < 4; i++) {
-    uint32_t ip = htonl((uint32_t)lan_address(i));
-    struct in_addr *addr = &addresses[i];
-    if (vlans[i] == lan_vlan(i) && addr->s_addr == ip)
-      continue;
-    memset(peers[i], 0, sizeof(peers[i]));
-    vlans[i] = lan_vlan(i);
-    if (addr->s_addr == ip)
-      continue;
-    if (addr->s_addr)
-      net_if_ipv4_addr_rm(lan, addr);
-    addr->s_addr = ip;
-    if (ip && (!net_if_ipv4_addr_add(lan, addr, NET_ADDR_MANUAL, 0) ||
-               !net_if_ipv4_set_netmask_by_addr(lan, addr, &mask))) {
-      printk("FAIL LAN address\n");
-      addr->s_addr = 0;
-    }
+// The switch lock covers the entire refresh, including peer invalidation.
+void lan_update(int i, uint32_t address, int vlan) {
+  if (i < 0 || i >= 4)
+    return;
+  uint32_t ip = htonl(address);
+  struct in_addr *addr = &addresses[i];
+  if (vlans[i] == vlan && addr->s_addr == ip)
+    return;
+  memset(peers[i], 0, sizeof(peers[i]));
+  vlans[i] = vlan;
+  if (addr->s_addr == ip)
+    return;
+  if (addr->s_addr)
+    net_if_ipv4_addr_rm(lan, addr);
+  addr->s_addr = ip;
+  if (ip && (!net_if_ipv4_addr_add(lan, addr, NET_ADDR_MANUAL, 0) ||
+             !net_if_ipv4_set_netmask_by_addr(lan, addr, &mask))) {
+    printk("FAIL LAN address\n");
+    addr->s_addr = 0;
   }
 }
 
