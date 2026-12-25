@@ -36,7 +36,7 @@ struct connection {
 static struct connection peers[PEERS];
 static struct connection *active;
 extern int poll_request(uint32_t age, uint32_t idle, int upload, int ready);
-extern int poll_event(uint32_t elapsed, int pending);
+extern int poll_event(uint32_t elapsed, int pending, int ended, int writable);
 static void flush_observers(int changed);
 #ifdef OPENLEPUS_UBOOT
 void port_assert(void) {
@@ -447,11 +447,12 @@ static void flush_observers(int changed) {
     if (!o->pcb)
       continue;
     o->pending |= changed;
-    int state = o->ended ? -1 : poll_event(now - o->sent, o->pending);
+    int state = poll_event(now - o->sent, o->pending, o->ended,
+                           tcp_sndbuf(o->pcb) == TCP_SND_BUF);
     if (state < 0) {
       close_peer(o->pcb);
       o->pcb = NULL;
-    } else if (state > 0 && tcp_sndbuf(o->pcb) == TCP_SND_BUF &&
+    } else if (state > 0 &&
                tcp_write(o->pcb, latest, latest_len, TCP_WRITE_FLAG_COPY) == ERR_OK) {
       o->pending = 0;
       o->sent = now;

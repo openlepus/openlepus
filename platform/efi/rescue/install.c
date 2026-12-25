@@ -112,23 +112,24 @@ int media_prepare(int action) {
 }
 
 #ifdef OPENLEPUS_RECOVERY
-static unsigned slot, remaining, written;
+// Independently bound every physical write to the prepared slot.
+static unsigned slot, payload_bytes, written;
 int stream_prepare(int action, unsigned target, unsigned prefix, unsigned payload) {
   if (!payload || payload % 512 || payload > (B - A) * 512 ||
       prefix > length || prefix != 768 + ((payload + 131071) / 131072) * 32 ||
       (target != A && !(action == 2 && target == B)))
     return -1;
   slot = target;
-  remaining = payload;
+  payload_bytes = payload;
   written = 0;
   return prepare_target(action, prefix, payload);
 }
 
-int stream_store(unsigned offset, unsigned size) {
-  if (!mode || !size || size % 512 || size > length || offset != written ||
-      size > remaining || media_write(slot + offset / 512, size / 512, bundle))
+int stream_store(unsigned sector, unsigned size) {
+  if (!mode || !size || size % 512 || size > length ||
+      sector != slot + written / 512 || written > payload_bytes ||
+      size > payload_bytes - written || media_write(sector, size / 512, bundle))
     return -1;
-  remaining -= size;
   written += size;
   return 0;
 }
@@ -136,7 +137,7 @@ int stream_store(unsigned offset, unsigned size) {
 // Re-read the two boot components before publishing any boot record.
 // Only the existing EFI block buffer and a SHA context are needed.
 int stream_check(unsigned sector, unsigned bytes, const unsigned char *expected_hash) {
-  if (!mode || remaining || !bytes || sector > written / 512 ||
+  if (!mode || written != payload_bytes || !bytes || sector > written / 512 ||
       bytes > written - sector * 512) return -1;
   mbedtls_sha256_context ctx;
   unsigned char digest[32];
@@ -169,7 +170,7 @@ int media_store(int part, int lba, int size) {
   if (fixture_interrupt() == part) return -1;
 #endif
 #ifdef OPENLEPUS_RECOVERY
-  if (part == 4 || (part >= 5 && remaining)) return -1;
+  if (part == 4 || (part >= 5 && written != payload_bytes)) return -1;
   if (mode == 2 && part != (slot == A ? 7 : 8)) return -1;
 #else
   if (part == 4 && (lba == A || (mode == 2 && lba == B)) &&

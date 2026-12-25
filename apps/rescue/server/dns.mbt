@@ -28,10 +28,16 @@ pub fn dns_stop() -> Int32 {
 /// The adapter lends two prefix bytes. Reject oversized frames before
 /// waiting for a body. The parser silently consumes short nonempty ones.
 #export_name("dns_tcp_length")
-pub fn dns_tcp_length(high : Int32, low : Int32) -> Int32 {
-  @dns.tcp_length(high.to_byte(), low.to_byte(), min=1, max=@dns.MAX_UDP).unwrap_or(
-    0,
-  )
+pub fn dns_tcp_length(high : Int32, low : Int32, available : Int32) -> Int32 {
+  guard @dns.tcp_length(high.to_byte(), low.to_byte(), min=1, max=@dns.MAX_UDP)
+    is Some(size) else {
+    return -1
+  }
+  if size + 2 <= available {
+    size
+  } else {
+    0
+  }
 }
 
 ///|
@@ -44,16 +50,19 @@ pub fn dns_tcp_poll(
   pending : Int32,
   ended : Int32,
 ) -> Int32 {
-  poll_code(
-    @rescue.dns_poll(
-      partial_ms,
-      idle_ms,
-      partial=received != complete,
-      complete=complete != 0,
-      pending=pending != 0,
-      ended=ended != 0,
-    ),
+  let action = @rescue.dns_poll(
+    partial_ms,
+    idle_ms,
+    partial=received != complete,
+    complete=complete != 0,
+    pending=pending != 0,
+    ended=ended != 0,
   )
+  // Distinguish a drained FIN from a complete query awaiting its turn.
+  match action {
+    Ready if complete == 0 => 2
+    _ => poll_code(action)
+  }
 }
 
 ///|
