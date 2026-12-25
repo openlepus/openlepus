@@ -113,9 +113,14 @@ fn inspect_media(full~ : Bool = false) -> @rescue.Media {
 }
 
 ///|
+fn emit_part(data : Bytes) -> Unit {
+  emit(data, data.length())
+}
+
+///|
 fn reply(header : Bytes, body : Bytes) -> Unit {
-  emit(header, header.length())
-  emit(body, body.length())
+  emit_part(header)
+  emit_part(body)
   ignore(send())
 }
 
@@ -203,11 +208,13 @@ fn Session::respond(self : Session) -> Unit {
           Wasm => observer
         },
       )
-    Page(english~, ..) =>
-      reply(
+    Page(english~, ..) => {
+      emit_part(
         b"HTTP/1.0 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nX-Frame-Options: DENY\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
-        page(observed.val.media, english),
       )
+      emit_page(observed.val.media, english)
+      ignore(send())
+    }
     Logo => reply(MARK_HEADER, logo)
     Asset(kind) => reply(kind.header(), resource(kind))
     Forbidden =>

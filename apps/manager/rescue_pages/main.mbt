@@ -60,27 +60,53 @@ async fn main {
   let logo = @fs.read_binary(root + @assets.MARK_PATH)
   guard logo.length() <= MAX_BODY_BYTES else { fail("logo too large") }
   println("let logo : Bytes = \{logo}")
-  fn render(state : @rescue.Media) -> String raise {
-    let zh = @utf8.encode(@pages.rescue_page(ZhCN, state, writable~, platform~))
-    let en = @utf8.encode(@pages.rescue_page(En, state, writable~, platform~))
-    guard zh.length() <= MAX_BODY_BYTES && en.length() <= MAX_BODY_BYTES else {
-      fail("page too large")
-    }
-    "if english { \{en} } else { \{zh} }"
+  let states = if platform.block_io() {
+    @rescue.Media::all()
+  } else {
+    [@rescue.Media::Unavailable]
+  }
+  let zh = states.map(state => {
+    @utf8.encode(@pages.rescue_page(ZhCN, state, writable~, platform~))
+  })
+  let en = states.map(state => {
+    @utf8.encode(@pages.rescue_page(En, state, writable~, platform~))
+  })
+  for body in zh + en {
+    guard body.length() <= MAX_BODY_BYTES else { fail("page too large") }
   }
   if !platform.block_io() {
     println(
-      "fn page(_status : @rescue.Media, english : Bool) -> Bytes { \{render(Unavailable)} }",
+      "fn emit_page(_status : @rescue.Media, english : Bool) -> Unit { emit_part(if english { \{en[0]} } else { \{zh[0]} }) }",
     )
     return
   }
-  println(
-    "fn page(status : @rescue.Media, english : Bool) -> Bytes { match status {",
-  )
-  // These nullary constructors appear only in generated MoonBit source.
-  // The firmware build type-checks the match and rejects missing cases.
-  for state in @rescue.Media::all() {
-    println("  \{@debug.to_string(state)} => \{render(state)}")
+  // Store the shared markup once per locale. Both slices go straight into
+  // the same transmit buffer, without a firmware heap allocation.
+  let zh_prefix = common_prefix(zh)
+  let en_prefix = common_prefix(en)
+  println("fn emit_page(status : @rescue.Media, english : Bool) -> Unit {")
+  println("  emit_part(if english { \{en_prefix} } else { \{zh_prefix} })")
+  println("  emit_part(match status {")
+  for i, state in states {
+    let en_tail = en[i][en_prefix.length():].to_owned()
+    let zh_tail = zh[i][zh_prefix.length():].to_owned()
+    println(
+      "    \{@debug.to_string(state)} => if english { \{en_tail} } else { \{zh_tail} }",
+    )
   }
-  println("} }")
+  println("  }) }")
+}
+
+///|
+fn common_prefix(pages : Array[Bytes]) -> Bytes {
+  guard pages.get(0) is Some(first) else { return b"" }
+  let mut n = first.length()
+  for page in pages {
+    let mut i = 0
+    while i < n && i < page.length() && page[i] == first[i] {
+      i += 1
+    }
+    n = i
+  }
+  first[:n].to_owned()
 }

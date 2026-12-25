@@ -5,7 +5,12 @@ async fn probe_firmware(profile : String) -> Unit {
   }
   let base = @lab.sizes(profile)
   let probe = @lab.sizes(profile + "-probe")
-  assert_true(probe.0 - base.0 <= 4096 && probe.1 - base.1 <= 4096)
+  let file_growth = probe.0 - base.0
+  let image_growth = probe.1 - base.1
+  assert_true(
+    file_growth <= 4096 && image_growth <= 4096,
+    msg="\{profile} probe grew the file by \{file_growth} bytes and the loaded image by \{image_growth} bytes (limit 4096 each)",
+  )
   ignore(@lab.sizes(profile + "-metrics"))
   ignore(@lab.sizes(profile + "-probe-metrics"))
   @async.with_timeout(240000, () => {
