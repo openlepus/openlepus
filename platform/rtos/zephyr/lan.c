@@ -9,7 +9,8 @@
 extern int lan_address(int slot);
 extern int lan_vlan(int slot);
 extern int lan_allowed(int slot, int port, int tagged);
-extern int lan_name(int slot, int index);
+extern uint8_t *management_buffer(int write);
+extern int accepts_host(uint32_t local, int length, int numeric);
 extern int client_poll(int64_t now);
 extern void client_sent(int64_t now);
 extern int __real_net_recv_data(struct net_if *, struct net_pkt *);
@@ -161,19 +162,15 @@ bool lan_host(int fd, const char *host) {
     return false;
   if (local.sin_addr.s_addr == htonl(0x0a00020f))
     return !strncmp(host, "127.0.0.1:", 10);
-  bool ok = false;
+  size_t len = strlen(host);
+  if (len > 15)
+    return false;
+  char ip[16];
+  if (!net_addr_ntop(AF_INET, &local.sin_addr, ip, sizeof(ip)))
+    return false;
   k_mutex_lock(&switch_lock, K_FOREVER);
-  for (int i = 0; i < 4; i++) {
-    if (!lan_address(i) || addresses[i].s_addr != local.sin_addr.s_addr ||
-        !lan_ready(i))
-      continue;
-    char ip[16], name[16] = {0};
-    net_addr_ntop(AF_INET, &addresses[i], ip, sizeof(ip));
-    for (int j = 0; j < 10; j++)
-      name[j] = lan_name(i, j);
-    strcat(name, ".test");
-    ok = !strcmp(ip, host) || !strncasecmp(name, host, sizeof(name));
-  }
+  memcpy(management_buffer(3), host, len);
+  bool ok = accepts_host(ntohl(local.sin_addr.s_addr), (int)len, !strcmp(ip, host));
   k_mutex_unlock(&switch_lock);
   return ok;
 }

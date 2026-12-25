@@ -215,6 +215,9 @@ fn put(offset : Int32, value : Int32) -> Unit {
 
 ///|
 pub fn management_buffer(write : Int32) -> FixedArray[Byte] {
+  if write == 3 {
+    return host_name
+  }
   if write == 2 {
     return io_buffer
   }
@@ -383,7 +386,11 @@ fn persist(candidate : FixedArray[Byte]) -> Int32 {
 }
 
 ///|
-pub fn apply_port(now : Int64) -> Int32 {
+pub fn apply_port(now : Int64, length : Int32) -> Int32 {
+  guard (length == 24 && edit[4] <= 5) ||
+    (length == 28 && edit[4] >= 6 && edit[4] <= 9) else {
+    return 400
+  }
   guard load32(edit, 0) == version.revision else { return 409 }
   let port = edit[4].to_int()
   if port == 0 {

@@ -10,7 +10,7 @@ extern void lan_sync(void);
 extern bool lan_host(int fd, const char *host);
 extern uint8_t *management_buffer(int write);
 extern void snapshot(int64_t now);
-extern int apply_port(int64_t now);
+extern int apply_port(int64_t now, int length);
 extern void expire(int64_t now);
 static uint8_t *state, *edit;
 static uint8_t symbol[] = {
@@ -78,10 +78,7 @@ static int api(struct http_client_ctx *client, enum http_data_status status,
   if (!host || !lab)
     result = 403;
   else if (client->method == HTTP_POST)
-    result = ((used == 28 && edit[4] >= 6 && edit[4] <= 9) ||
-              (used == 24 && edit[4] <= 5))
-                 ? apply_port(now)
-                 : 400;
+    result = apply_port(now, (int)used);
   if (result == 200 && client->method == HTTP_POST)
     lan_sync();
   if (result == 200)

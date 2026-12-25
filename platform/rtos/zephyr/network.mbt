@@ -395,13 +395,38 @@ pub fn lan_allowed(slot : Int32, port : Int32, tagged : Int32) -> Bool {
 }
 
 ///|
-pub fn lan_name(slot : Int32, i : Int32) -> Int32 {
-  let name = profiles[slot].config.name
-  if i >= 0 && i < name.length() {
-    name[i].to_int()
-  } else {
-    0
+// The HTTP adapter copies one bounded Host while holding switch_lock.
+let host_name : FixedArray[Byte] = FixedArray::make(15, 0)
+
+///|
+pub fn accepts_host(
+  receiving_ip : UInt32,
+  length : Int32,
+  numeric : Int32,
+) -> Int32 {
+  for slot in 0..<4 {
+    if receiving_ip == 0 ||
+      lan_address(slot).reinterpret_as_uint() != receiving_ip ||
+      lan_ready(slot) == 0 {
+      continue
+    }
+    if numeric != 0 {
+      return 1
+    }
+    let expected = profiles[slot].config.name + ".test"
+    guard length == expected.length() && length <= host_name.length() else {
+      return 0
+    }
+    for i in 0..<length {
+      let c = host_name[i].to_int()
+      let lower = if c >= 65 && c <= 90 { c + 32 } else { c }
+      if lower != expected[i].to_int() {
+        return 0
+      }
+    }
+    return 1
   }
+  0
 }
 
 ///|
