@@ -3,12 +3,7 @@ import {
   "openlepus/services/processes",
   "moonbitlang/core/async/os_error",
   "moonbitlang/core/string",
-  "moonbitlang/core/encoding/utf8",
 }
-
-options(
-  "native-stub": [ "linux.c" ],
-)
 
 import {
   "moonbitlang/core/async",

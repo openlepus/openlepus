@@ -72,7 +72,7 @@ fn SocketSnapshot::validate(self : SocketSnapshot) -> Unit raise {
         }
       }
       "tcp6" | "udp6" => {
-        // Native addresses come from inet_ntop, including mapped IPv4.
+        // Listener addresses use inet_ntop-compatible text, including mapped IPv4.
         guard self.ipv6_available && listener_ipv6(row.address) else {
           fail("invalid IPv6 endpoint")
         }
