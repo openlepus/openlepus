@@ -2,14 +2,6 @@
 using @model {type ListeningSocket, type SocketSnapshot}
 
 ///|
-#borrow(input, output)
-extern "C" fn socket_address(
-  input : Bytes,
-  ipv6 : Bool,
-  output : Bytes,
-) -> Int32 = "openlepus_socket_address"
-
-///|
 fn parse_socket_line(
   line : String,
   protocol : String,
@@ -27,16 +19,9 @@ fn parse_socket_line(
   }
   let number = @string.parse_int(port, radix=16)
   guard number > 0 && number <= 65535 else { fail("invalid socket port") }
-  let output = Bytes::make(64, 0)
-  let size = socket_address(
-    @utf8.encode(address.to_owned() + "\u0000"),
-    ipv6,
-    output,
-  )
-  guard size > 0 && size < 64 else { fail("invalid socket address") }
   Some({
     protocol: protocol + (if ipv6 { "6" } else { "" }),
-    address: @utf8.decode(output[:size]),
+    address: socket_address(address, ipv6),
     port: number,
   })
 }

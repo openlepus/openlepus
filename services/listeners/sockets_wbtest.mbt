@@ -63,6 +63,27 @@ async test "read a bounded live socket snapshot" {
 }
 
 ///|
+async test "read live IPv6 loopback TCP and UDP bindings" {
+  let listener = @socket.TcpServer(@socket.Addr::parse("[::1]:0"))
+  defer listener.close()
+  let udp = @socket.UdpServer(@socket.Addr::parse("[::1]:0"))
+  defer udp.close()
+  let snapshot = listening_sockets()
+  assert_true(snapshot.ipv6_available)
+  for
+    (protocol, port) in [
+      ("tcp6", listener.local_addr().port.to_int()),
+      ("udp6", udp.local_addr().port.to_int()),
+    ] {
+    assert_true(
+      snapshot.sockets
+      .iter()
+      .any(s => s.protocol == protocol && s.address == "::1" && s.port == port),
+    )
+  }
+}
+
+///|
 async test "socket snapshots handle tables larger than a process status" {
   let listeners : Array[@socket.TcpServer] = []
   defer (for listener in listeners {
