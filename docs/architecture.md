@@ -205,7 +205,7 @@ In Rescue, one [installer result](../libs/model/rescue/transfer.mbt) determines 
 
 MoonBit owns the application loop and calls C. C must never call MoonBit except to initialize the runtime and enter the application at startup. This applies to direct calls, function pointers and callbacks on other threads. Keep driver and library callbacks entirely in C. Copy transient input into bounded storage, define overflow and timeout behavior, and let MoonBit retrieve events and submit results.
 
-The [Zephyr loop](../platform/rtos/zephyr/loop.mbt) drives forwarding and management from one thread. The [CI check](../tools/native-boundary.mbtx) tracks startup symbols separately from outstanding Rescue violations. Remove those violations as their owners migrate. Preserve network progress during long media operations by returning control to the MoonBit loop between bounded steps.
+The [Zephyr loop](../platform/rtos/zephyr/loop.mbt) drives forwarding and management from one thread. The [Rescue pump](../apps/rescue/server/pump.mbt) handles timers, event streams and at most one incoming frame per turn. Only the outer loop selects HTTP requests. Media scans yield every MiB and component readback yields every 128 KiB in the DNS recovery profile, so the installer retains exclusive ownership while networking progresses. The [CI check](../tools/native-boundary.mbtx) allows only bootstrap symbols.
 
 Prefer the MoonBit standard library, then an existing package that meets the [target's constraints](#service-targets). Keep [mount policy](../services/linux/mount.mbt), [request and event deadlines](../libs/model/rescue/timing.mbt), [slot selection](../platform/efi/loader/boot.mbt), [installation order](../apps/rescue/installer/install.mbt) and update validation in MoonBit.
 

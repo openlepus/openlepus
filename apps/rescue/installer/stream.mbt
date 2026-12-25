@@ -1,5 +1,5 @@
 ///|
-extern "C" fn prepare_stream(
+extern "C" fn begin_scan(
   action : Int32,
   slot : Int32,
   prefix : Int32,
@@ -10,12 +10,45 @@ extern "C" fn prepare_stream(
 extern "C" fn write_block(sector : Int32, size : Int32) -> Int32 = "stream_store"
 
 ///|
+extern "C" fn scan_batch() -> Int32 = "stream_scan"
+
+///|
+extern "C" fn begin_check(sector : Int32, size : Int32) -> Int32 = "stream_check"
+
+///|
 #borrow(expected)
-extern "C" fn check_component(
+extern "C" fn readback(expected : Bytes) -> Int32 = "stream_readback"
+
+///|
+fn Stream::prepare_stream(
+  self : Stream,
+  action : Int32,
+  slot : Int32,
+  prefix : Int32,
+  size : Int32,
+) -> Int32 {
+  let mut status = begin_scan(action, slot, prefix, size)
+  while status == 1 {
+    (self.pump)()
+    status = scan_batch()
+  }
+  status
+}
+
+///|
+fn Stream::check_component(
+  self : Stream,
   sector : Int32,
   size : Int32,
   expected : Bytes,
-) -> Int32 = "stream_check"
+) -> Int32 {
+  let mut status = begin_check(sector, size)
+  while status == 1 {
+    (self.pump)()
+    status = readback(expected)
+  }
+  status
+}
 
 ///|
 #borrow(data)
@@ -27,6 +60,7 @@ pub struct Stream {
   action : @rescue.Operation
   mut receipt_attempted : Bool
   mut progress : Int32?
+  priv pump : () -> Unit
   priv length : Int32
   priv mut used : Int32
   priv mut needed : Int32
@@ -37,9 +71,14 @@ pub struct Stream {
 }
 
 ///|
-pub fn Stream::new(action : @rescue.Operation, length : Int32) -> Stream {
+pub fn Stream::new(
+  action : @rescue.Operation,
+  length : Int32,
+  pump : () -> Unit,
+) -> Stream {
   {
     action,
+    pump,
     receipt_attempted: false,
     progress: None,
     length,
@@ -97,7 +136,7 @@ fn Stream::authenticate(self : Stream) -> Int32 {
       self.slot == @rescue.SLOT_A_SECTOR ||
       (self.action == Repair && self.slot == @rescue.SLOT_B_SECTOR)
     ) &&
-    prepare_stream(
+    self.prepare_stream(
       operation_id(self.action),
       self.slot,
       self.used,
@@ -178,7 +217,11 @@ pub fn Stream::finish(self : Stream, verified : () -> Bool) -> Int32 {
     return 2
   }
   guard cursor.verify_components((offset, length, expected) => {
-    check_component(offset / @rescue.SECTOR_BYTES, length, expected.to_owned()) ==
+    self.check_component(
+      offset / @rescue.SECTOR_BYTES,
+      length,
+      expected.to_owned(),
+    ) ==
     0
   }) else {
     return 5

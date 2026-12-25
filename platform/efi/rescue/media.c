@@ -1,9 +1,6 @@
 // Access to whole, present VirtIO media on the QEMU lab board.
 #include <efi.h>
 extern EFI_BOOT_SERVICES *boot_services(void);
-#ifdef OPENLEPUS_RESCUE_DHCP
-extern void pump_network(void);
-#endif
 static EFI_BLOCK_IO_PROTOCOL *disk;
 static EFI_PHYSICAL_ADDRESS buffer;
 enum { PAGES = 32, BLOCKS = PAGES * 4096 / 512, SECTORS = 145 * 2048 };
@@ -61,20 +58,28 @@ int media_sector(int lba, unsigned char *dst) {
   return 0;
 }
 
-int media_is_blank(void) {
-  for (UINTN pos = 0; pos < SECTORS; pos += BLOCKS) {
+int media_is_blank(int first) {
+  static UINTN cursor;
+  if (first)
+    cursor = 0;
 #ifdef OPENLEPUS_RESCUE_DHCP
-    // Service a frame and the event stream every MiB. The HTTP parser
-    // keeps ownership of this scan until the entire read is complete.
-    if (pos % (8 * BLOCKS) == 0)
-      pump_network();
+  if (first)
+    return 2;
 #endif
+  for (; cursor < SECTORS; cursor += BLOCKS) {
+    UINTN pos = cursor;
     if (disk->ReadBlocks(disk, disk->Media->MediaId, pos, BLOCKS * 512,
                          (void *)buffer))
       return -1;
     for (UINTN i = 0; i < BLOCKS * 512 / sizeof(UINT64); i++)
       if (((UINT64 *)buffer)[i])
         return 0;
+#ifdef OPENLEPUS_RESCUE_DHCP
+    if ((pos + BLOCKS) % (8 * BLOCKS) == 0 && pos + BLOCKS < SECTORS) {
+      cursor += BLOCKS;
+      return 2;
+    }
+#endif
   }
   return 1;
 }

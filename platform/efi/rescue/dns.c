@@ -7,13 +7,6 @@
 #include <lwip/udp.h>
 #include <string.h>
 
-extern int dns_start(void);
-extern int dns_stop(void);
-extern int dns_tcp_length(int high, int low, int available);
-extern int dns_tcp_poll(UINT32 partial_ms, UINT32 idle_ms, int received,
-                        int complete, int pending, int ended);
-extern int dns_answer(void *input, int size, int tcp, void *output, int capacity);
-
 enum { LIMIT = 1232, REPLY = 512, PEERS = 2 };
 static struct udp_pcb *udp;
 static struct tcp_pcb *listener;
@@ -28,21 +21,38 @@ struct client {
   UINT8 rx[2 + LIMIT + TCP_MSS];
 };
 static struct client peers[PEERS];
-_Static_assert(sizeof(datagram) + sizeof(answer) + sizeof(peers) <= 8192,
+static ip_addr_t peer;
+static u16_t peer_port;
+static int received = -1;
+_Static_assert(sizeof(datagram) + sizeof(answer) + sizeof(peers) +
+               sizeof(peer) + sizeof(peer_port) + sizeof(received) <= 8192,
                "DNS transport storage exceeds 8 KiB");
 
 static void receive_udp(void *arg, struct udp_pcb *pcb, struct pbuf *p,
                         const ip_addr_t *address, u16_t port) {
   // lwIP can deliver broadcasts even with a specific local bind. The source
   // address may point into the pbuf and must survive its release.
-  ip_addr_t peer = *address;
+  peer = *address;
   UINT16 n = p->tot_len;
   int accept = port && ip_addr_eq(ip_current_dest_addr(), &pcb->local_ip) &&
                n <= sizeof(datagram) && pbuf_copy_partial(p, datagram, n, 0) == n;
   pbuf_free(p);
   if (!accept)
     return;
-  int size = dns_answer(datagram, n, 0, answer, REPLY);
+  peer_port = port;
+  received = n;
+}
+
+int take_datagram(void) {
+  int size = received;
+  received = -1;
+  return size;
+}
+void *dns_input(int index) { return index < 0 ? datagram : peers[index].rx + 2; }
+void *dns_output(void) { return answer; }
+
+void reply_datagram(int size) {
+  struct pbuf *p;
   if (!size)
     return;
   if (size < 0 || size > REPLY) {
@@ -51,7 +61,7 @@ static void receive_udp(void *arg, struct udp_pcb *pcb, struct pbuf *p,
   }
   p = pbuf_alloc(PBUF_TRANSPORT, size, PBUF_RAM);
   if (p && pbuf_take(p, answer, size) == ERR_OK &&
-      udp_sendto(pcb, p, &peer, port) == ERR_OK)
+      udp_sendto(udp, p, &peer, peer_port) == ERR_OK)
     COUNT_PROBE(dns_udp);
   else
     COUNT_PROBE(errors);
@@ -91,20 +101,6 @@ static err_t receive_tcp(void *arg, struct tcp_pcb *pcb, struct pbuf *p,
     slot->partial = now;
   slot->received += pbuf_copy_partial(p, slot->rx + slot->received, p->tot_len, 0);
   pbuf_free(p);
-  // Frame only the new bytes. The first byte of a partial prefix or body
-  // starts an absolute deadline, including a tail behind complete queries.
-  while (slot->complete + 2 <= slot->received) {
-    const UINT8 *prefix = slot->rx + slot->complete;
-    int size = dns_tcp_length(prefix[0], prefix[1], slot->received - slot->complete);
-    if (size < 0 || size > LIMIT) {
-      finish(slot, 1);
-      return ERR_ABRT;
-    }
-    if (!size)
-      break;
-    slot->complete += 2 + size;
-    slot->partial = now;
-  }
   return ERR_OK;
 }
 static err_t accept_tcp(void *arg, struct tcp_pcb *pcb, err_t error) {
@@ -131,14 +127,43 @@ static err_t accept_tcp(void *arg, struct tcp_pcb *pcb, err_t error) {
   return ERR_ABRT;
 }
 
-static void reply_tcp(struct client *slot, UINT32 now) {
-  int size = dns_tcp_length(slot->rx[0], slot->rx[1], slot->complete);
+// No lwIP input runs between a snapshot and its consumption.
+int dns_snapshot(int index, UINT32 now, UINT32 *state) {
+  struct client *slot = &peers[index];
+  if (!slot->pcb)
+    return 0;
+  state[0] = now - slot->partial;
+  state[1] = now - slot->activity;
+  state[2] = slot->received;
+  state[3] = slot->complete;
+  state[4] = tcp_sndbuf(slot->pcb) != TCP_SND_BUF;
+  state[5] = slot->ended;
+  return 1;
+}
+
+int dns_prefix(int index, int offset) {
+  struct client *slot = &peers[index];
+  if (offset < 0 || offset + 2 > slot->received)
+    return 0;
+  return slot->rx[offset] * 256 + slot->rx[offset + 1];
+}
+void dns_complete(int index, int length, UINT32 now) {
+  peers[index].complete = length;
+  peers[index].partial = now;
+}
+void dns_close(int index, int reason) {
+  if (reason == -1)
+    COUNT_PROBE(dns_expired);
+  finish(&peers[index], reason != 0);
+}
+
+void reply_tcp(int index, UINT32 now, int size, int n) {
+  struct client *slot = &peers[index];
   if (size <= 0 || 2 + size > slot->complete) {
     COUNT_PROBE(errors);
     finish(slot, 1);
     return;
   }
-  int n = dns_answer(slot->rx + 2, size, 1, answer, sizeof(answer));
   slot->activity = now;
   slot->received -= 2 + size;
   slot->complete -= 2 + size;
@@ -157,36 +182,6 @@ static void reply_tcp(struct client *slot, UINT32 now) {
   finish(slot, 1);
 }
 
-// Service both deadlines, but submit at most one reply per pass. Slow
-// readers may each hold only one unacknowledged answer in lwIP.
-void poll_dns(void) {
-  static unsigned next;
-  UINT32 now = sys_now();
-  unsigned ready = PEERS;
-  for (unsigned i = 0; i < PEERS; ++i) {
-    unsigned index = (next + i) % PEERS;
-    struct client *slot = &peers[index];
-    if (!slot->pcb)
-      continue;
-    int waiting = tcp_sndbuf(slot->pcb) != TCP_SND_BUF;
-    int action = dns_tcp_poll(now - slot->partial, now - slot->activity,
-                              slot->received, slot->complete, waiting, slot->ended);
-    if (action < 0) {
-      COUNT_PROBE(dns_expired);
-      finish(slot, 1);
-    } else if (action == 1) {
-      if (ready == PEERS)
-        ready = index;
-    } else if (action == 2) {
-      finish(slot, 0);
-    }
-  }
-  if (ready != PEERS) {
-    next = (ready + 1) % PEERS;
-    reply_tcp(&peers[ready], now);
-  }
-}
-
 void stop_dns(void) {
   if (udp) {
     udp_remove(udp);
@@ -199,12 +194,11 @@ void stop_dns(void) {
   for (unsigned i = 0; i < PEERS; ++i)
     if (peers[i].pcb)
       finish(&peers[i], 1);
-  dns_stop();
+  received = -1;
 }
 
-int start_dns(const ip_addr_t *address) {
-  if (dns_start())
-    goto failed;
+int start_dns(void) {
+  const ip_addr_t *address = service_address();
   udp = udp_new();
   if (!udp || udp_bind(udp, address, 53) != ERR_OK)
     goto failed;

@@ -17,6 +17,9 @@ extern "C" fn read_frame(
 extern "C" fn send_frame(data : Bytes, size : Int32) -> Int32 = "dhcp_send"
 
 ///|
+extern "C" fn seconds() -> UInt64 = "dhcp_seconds"
+
+///|
 extern "C" fn milliseconds() -> UInt64 = "dhcp_millis"
 
 ///|
@@ -41,8 +44,7 @@ let device = b"\x52\x54\x00\x00\x03\x01"
 let checks : Array[@dhcp.Probe] = []
 
 ///|
-#export_name("dhcp_start")
-pub fn dhcp_start(now : UInt64, dns_ready : Int32) -> Int32 {
+fn dhcp_start(now : UInt64, dns_ready : Int32) -> Int32 {
   guard address_service.val is None &&
     @dhcp.Store::new(Rescue, 4, guard_second=true) is Some(store) else {
     return -1
@@ -68,8 +70,7 @@ pub fn dhcp_start(now : UInt64, dns_ready : Int32) -> Int32 {
 }
 
 ///|
-#export_name("dhcp_tick")
-pub fn dhcp_tick(now : UInt64) -> Unit {
+fn dhcp_tick(now : UInt64) -> Unit {
   if address_service.val is Some(engine) {
     ignore(engine.tick(now))
   }
@@ -101,8 +102,7 @@ fn transmit(now : UInt64, action : @dhcp.Action) -> Unit {
 ///|
 /// Observe the ARP header before lwIP processes the original frame.
 /// Respond to one positive observation immediately, even on a busy link.
-#export_name("dhcp_arp")
-pub fn dhcp_arp(now : UInt64, input : Frame) -> Unit {
+fn dhcp_arp(now : UInt64, input : Frame) -> Unit {
   guard !checks.is_empty() else { return }
   let frame = frame_bytes(input, 42)
   for i, probe in checks {
@@ -117,8 +117,7 @@ pub fn dhcp_arp(now : UInt64, input : Frame) -> Unit {
 ///|
 /// Only an empty receive queue can complete a silent observation. On
 /// errors or persistent load abandon checks without authorizing offers.
-#export_name("dhcp_poll")
-pub fn dhcp_poll(now : UInt64, status : Int32) -> Unit {
+fn dhcp_poll(now : UInt64, status : Int32) -> Unit {
   guard !checks.is_empty() else { return }
   let event : @dhcp.ProbeEvent = if status < 0 {
     Failed
@@ -138,8 +137,7 @@ pub fn dhcp_poll(now : UInt64, status : Int32) -> Unit {
 }
 
 ///|
-#export_name("dhcp_receive")
-pub fn dhcp_receive(now : UInt64, input : Frame, size : Int32) -> Unit {
+fn dhcp_receive(now : UInt64, input : Frame, size : Int32) -> Unit {
   guard size is (282..<=1514) && address_service.val is Some(engine) else {
     return
   }
@@ -148,11 +146,67 @@ pub fn dhcp_receive(now : UInt64, input : Frame, size : Int32) -> Unit {
 }
 
 ///|
-#export_name("dhcp_stop")
-pub fn dhcp_stop() -> Unit {
+fn dhcp_stop() -> Unit {
   checks.clear()
   if address_service.val is Some(engine) {
     engine.stop()
     address_service.val = None
+  }
+}
+
+///|
+extern "C" fn packet_data() -> Frame = "packet_data"
+
+///|
+extern "C" fn packet_kind(size : Int32) -> Int32 = "packet_kind"
+
+///|
+extern "C" fn report_unavailable(service : Int32) -> Unit = "unavailable"
+
+///|
+let start_resolver : Ref[() -> Int32] = Ref(() => 0)
+
+///|
+let stop_resolver : Ref[() -> Unit] = Ref(() => ())
+
+///|
+let poll_resolver : Ref[() -> Unit] = Ref(() => ())
+
+///|
+fn init {
+  let previous = Ref(0UL)
+  let now = Ref(0UL)
+  start_services.val = () => {
+    let ready = (start_resolver.val)()
+    if dhcp_start(seconds(), ready) != 0 {
+      report_unavailable(2)
+    }
+  }
+  stop_services.val = () => {
+    dhcp_stop()
+    (stop_resolver.val)()
+  }
+  before_receive.val = () => {
+    now.val = seconds()
+    if now.val != previous.val {
+      previous.val = now.val
+      dhcp_tick(now.val)
+    }
+    (poll_resolver.val)()
+  }
+  consume_packet.val = size => {
+    guard size > 0 else {
+      dhcp_poll(now.val, size)
+      return false
+    }
+    let kind = packet_kind(size)
+    if kind == 1 {
+      dhcp_arp(now.val, packet_data())
+    }
+    dhcp_poll(now.val, 1)
+    if kind == 2 {
+      dhcp_receive(now.val, packet_data(), size)
+    }
+    kind == 2
   }
 }

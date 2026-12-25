@@ -16,7 +16,7 @@ Read the [overview](README.md), [architecture](docs/architecture.md) and [contri
 
 ## Design defaults
 
-**One-way native calls.** MoonBit calls C. C must never call MoonBit except for necessary startup entry points and runtime initialization. This includes indirect calls through function pointers. Keep native callbacks in C and let MoonBit pull bounded events. Remove migrated Rescue symbols from the [CI inventory](tools/native-boundary.mbtx) in the same change.
+**One-way native calls.** MoonBit calls C. C must never call MoonBit except for necessary startup entry points and runtime initialization. This includes indirect calls through function pointers. Keep native callbacks in C and let MoonBit pull bounded events. Keep the [CI inventory](tools/native-boundary.mbtx) limited to bootstrap symbols.
 
 Prioritize networking. Keep addressing, forwarding, reconciliation and rollback independent of any open page. Support management and recovery entirely through the local Web UI. Isolate lab fixtures.
 

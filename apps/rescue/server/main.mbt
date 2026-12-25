@@ -9,7 +9,7 @@ extern "C" fn media_close() -> Unit = "media_close"
 extern "C" fn sector(lba : Int32, buf : FixedArray[Byte]) -> Int32 = "media_sector"
 
 ///|
-extern "C" fn blank() -> Int32 = "media_is_blank"
+extern "C" fn blank_step(first : Bool) -> Int32 = "media_is_blank"
 
 ///|
 extern "C" fn listen(port : Int32) -> Int32 = "listen_port"
@@ -36,7 +36,7 @@ fn poll_code(action : @rescue.Poll) -> Int32 {
 // Consume at most one chunk per pump and resume after the selected slot.
 fn accept(peers : FixedArray[UInt32], next : Int32) -> Int32 {
   let count = peers.length() / 3
-  while poll_peers(peers, peers.length()) == 0 {
+  while poll_network(peers) {
     for n in 0..<count {
       let i = (next + n) % count
       let flags = peers[i * 3 + 2]
@@ -100,7 +100,7 @@ fn inspect_media(full~ : Bool = false) -> @rescue.Media {
       }
       ScanBlank =>
         probe.blank(
-          match blank() {
+          match scan_blank() {
             1 => Some(true)
             0 => Some(false)
             _ => None
@@ -239,6 +239,9 @@ fn Session::respond(self : Session) -> Unit {
 pub fn run() -> Int32 {
   publish(Idle, media=inspect_media())
   guard listen(80) == 0 else { abort("listen") }
+  (start_services.val)()
+  defer (stop_services.val)()
+  announce_listener()
   let sessions : FixedArray[Session?] = FixedArray::make(peer_capacity(), None)
   let buf = FixedArray::make(receive_capacity(), b'\x00')
   let peers = FixedArray::make(3 * sessions.length(), 0U)
@@ -263,4 +266,14 @@ pub fn run() -> Int32 {
     sessions[peer] = None
     close()
   }
+}
+
+///|
+fn scan_blank() -> Int32 {
+  let mut status = blank_step(true)
+  while status == 2 {
+    pump_network()
+    status = blank_step(false)
+  }
+  status
 }
