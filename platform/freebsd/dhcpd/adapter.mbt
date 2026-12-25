@@ -30,12 +30,12 @@ extern "C" fn inject(fd : Int32, frame : Bytes) -> Int32 = "inject"
 extern "C" fn drain(fd : Int32, dst : FixedArray[Byte]) -> Int32 = "drain"
 
 ///|
-#borrow(data)
-extern "C" fn save(data : Bytes) -> Int32 = "save"
+#borrow(path, data)
+extern "C" fn save(path : Bytes, data : Bytes) -> Int32 = "save"
 
 ///|
-#borrow(dst)
-extern "C" fn load(dst : FixedArray[Byte]) -> Int32 = "load_archive"
+#borrow(path, dst)
+extern "C" fn load(path : Bytes, dst : FixedArray[Byte]) -> Int32 = "load_archive"
 
 ///|
 let mac = b"\x52\x54\x00\x12\x34\x56"
@@ -73,11 +73,14 @@ async fn observe(check : @dhcp.AddressCheck) -> @dhcp.Evidence {
 }
 
 ///|
-extern "C" fn subnet() -> Int32 = "subnet"
+#borrow(dst)
+extern "C" fn random_id(dst : FixedArray[Byte], size : UInt64) -> Unit = "arc4random_buf"
 
 ///|
 async fn main {
-  let ip = 0x0a000001U + (subnet().reinterpret_as_uint() << 16)
+  let network = subnet()
+  let path = @utf8.encode("/run/leases-\{network}\u0000")
+  let ip = 0x0a000001U + (network.reinterpret_as_uint() << 16)
   let pool : @dhcp.Pool = {
     network: { server_id: ip, mask: 0xffffff00U, router: ip, dns: ip, },
     first: ip + 99U,
@@ -85,10 +88,13 @@ async fn main {
     lease_seconds: 120U,
   }
   let id = FixedArray::make(16, b'\x00')
+  random_id(id, 16UL)
+  id[6] = (id[6] & 15) | 64
+  id[8] = (id[8] & 63) | 128
   guard boot_id(id) == 0 else { fail("boot id") }
   let boot = Bytes::from_array(id[:])
   let data = FixedArray::make(65536, b'\x00')
-  let n = load(data)
+  let n = load(path, data)
   guard n >= 0 else { fail("load") }
   let store = if n == 0 {
     lan.store()
@@ -117,7 +123,7 @@ async fn main {
     },
     checkpoint=(prev, next, now) => {
       if table_changed(prev, next) {
-        let ok = save(lan.encode_archive(next, boot, now)) == 0
+        let ok = save(path, lan.encode_archive(next, boot, now)) == 0
         println("checkpoint=\{ok} leases=\{next.leases.length()}")
         ok
       } else {

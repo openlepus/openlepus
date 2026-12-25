@@ -63,7 +63,7 @@ int bsd_name(char *buf) {
 uint64_t bsd_value(int i) {
   struct timespec t = {0};
   uint64_t bytes = 0;
-  uint32_t freepages = 0, inactive = 0;
+  uint32_t pages = 0;
   size_t size = 8;
   if (i == 0) {
     clock_gettime(CLOCK_UPTIME, &t);
@@ -74,9 +74,17 @@ uint64_t bsd_value(int i) {
     return bytes;
   }
   size = 4;
-  sysctlbyname("vm.stats.vm.v_free_count", &freepages, &size, 0, 0);
-  sysctlbyname("vm.stats.vm.v_inactive_count", &inactive, &size, 0, 0);
-  return (uint64_t)(freepages + inactive) * getpagesize();
+  if (i == 4) return getpagesize();
+  sysctlbyname(i == 2 ? "vm.stats.vm.v_free_count" : "vm.stats.vm.v_inactive_count",
+               &pages, &size, 0, 0);
+  return pages;
+}
+uint32_t lan_addresses[3];
+static int classify_lan(uint32_t address, uint32_t mask) {
+  if (mask == 0xffffff00)
+    for (int i = 0; i < 3; i++)
+      if (address == lan_addresses[i]) return i + 1;
+  return -1;
 }
 int lan_read(void) {
   struct ifaddrs *h;
@@ -87,14 +95,9 @@ int lan_read(void) {
     if (p->ifa_addr && p->ifa_addr->sa_family == AF_INET &&
         !strcmp(p->ifa_name, "vtnet0")) {
       unsigned x = ntohl(((struct sockaddr_in *)p->ifa_addr)->sin_addr.s_addr);
-      if ((x & 0xff00ffff) == 0x0a000001 && x >= 0x0a2a0001 &&
-          x <= 0x0a2c0001 && p->ifa_netmask &&
-          ntohl(((struct sockaddr_in *)p->ifa_netmask)->sin_addr.s_addr) ==
-              0xffffff00 &&
-          !n)
-        n = ((x >> 16) & 255) - 41;
-      else
-        n = -1;
+      n = !n && p->ifa_netmask
+              ? classify_lan(x, ntohl(((struct sockaddr_in *)p->ifa_netmask)->sin_addr.s_addr))
+              : -1;
     }
   freeifaddrs(h);
   return n;
@@ -103,7 +106,7 @@ int lan_set(int n) {
   if (n < 1 || n > 3)
     return -1;
   char cmd[96];
-  snprintf(cmd, sizeof cmd, "/bin/sh /activate %d >>/run/changes 2>&1", 41 + n);
+  snprintf(cmd, sizeof cmd, "/bin/sh /activate %u >>/run/changes 2>&1", (lan_addresses[n - 1] >> 16) & 255);
   int r = system(cmd);
   fprintf(stderr, "switch %d rc=%d actual=%d\n", n, r, lan_read());
   return r || lan_read() != n;

@@ -1,5 +1,9 @@
 ///|
-extern "C" fn identity() -> Int32 = "role_id"
+extern "C" fn identity(
+  first : UInt32,
+  second : UInt32,
+  third : UInt32,
+) -> Int32 = "role_id"
 
 ///|
 extern "C" fn drop() -> Int32 = "drop_priv"

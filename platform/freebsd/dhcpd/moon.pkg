@@ -1,4 +1,6 @@
 import {
+  "moonbitlang/core/env",
+  "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/async",
   "moonbitlang/core/async/socket",
   "openlepus/daemons/internal/dhcp_worker",

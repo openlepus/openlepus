@@ -57,20 +57,7 @@ int drain(int fd, unsigned char *out) {
   memcpy(out, buf + h->bh_hdrlen, 42);
   return 1;
 }
-int subnet(void) {
-  const char *v = getenv("SUBNET");
-  if (!v || (strcmp(v, "42") && strcmp(v, "43") && strcmp(v, "44")))
-    exit(2);
-  return atoi(v);
-}
-
-static const char *archive_path(void) {
-  static char path[32];
-  snprintf(path, sizeof path, "/run/leases-%d", subnet());
-  return path;
-}
-
-int save(unsigned char *data) {
+int save(const char *path, unsigned char *data) {
   int fd = open("/run/next", O_CREAT | O_TRUNC | O_WRONLY, 0600),
       n = Moonbit_array_length(data);
   if (fd < 0) {
@@ -78,10 +65,10 @@ int save(unsigned char *data) {
     return -1;
   }
   int ok = write(fd, data, n) == n && fsync(fd) == 0;
-  return close(fd) == 0 && ok ? rename("/run/next", archive_path()) : -1;
+  return close(fd) == 0 && ok ? rename("/run/next", path) : -1;
 }
-int load_archive(unsigned char *data) {
-  int fd = open(archive_path(), O_RDONLY);
+int load_archive(const char *path, unsigned char *data) {
+  int fd = open(path, O_RDONLY);
   if (fd < 0)
     return errno == ENOENT ? 0 : -1;
   int capacity = Moonbit_array_length(data);
@@ -93,9 +80,6 @@ int load_archive(unsigned char *data) {
 int boot_id(unsigned char *dst) {
   int fd = open("/run/boot", O_WRONLY | O_CREAT | O_EXCL, 0600);
   if (fd >= 0) {
-    arc4random_buf(dst, 16);
-    dst[6] = (dst[6] & 15) | 64;
-    dst[8] = (dst[8] & 63) | 128;
     int n = write(fd, dst, 16);
     return close(fd) || n != 16 ? -1 : 0;
   }
