@@ -85,6 +85,7 @@ jobs:
           moon -C tests/compatibility fmt --check clients
           moon -C tests/compatibility check clients --deny-warn
           moon fmt --check tools/*.mbtx
+          moon run tools/native-boundary.mbtx --target native --deny-warn
           for module in tests/{service-observer,ntp,e2e/browser,e2e/host,e2e/rescue-fixture}; do
             moon -C "$module" fmt --check
             moon -C "$module" check --deny-warn
