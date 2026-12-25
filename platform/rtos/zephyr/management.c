@@ -6,10 +6,55 @@
 #include <zephyr/net/socket.h>
 
 extern struct k_mutex switch_lock;
-extern int manage(int64_t now, int allowed, int post, int length);
-extern bool lan_host(int fd, const char *host);
-extern uint8_t *management_buffer(int write);
-static uint8_t *state, *edit;
+int management_start(void);
+static uint8_t state[5860], edit[28];
+static char hostname_buf[16];
+static uint32_t address;
+static int host_length, numeric, method, length, result;
+static bool queued;
+K_SEM_DEFINE(completed, 0, 1);
+
+// One dynamic resource, one outstanding request. The main loop holds
+// switch_lock from take through finish, so cancellation cannot cross turns.
+int http_take(uint8_t *body, uint8_t *name, uint32_t *info) {
+  if (!queued)
+    return 0;
+  memcpy(body, edit, sizeof(edit));
+  memcpy(name, hostname_buf, sizeof(hostname_buf) - 1);
+  info[0] = address;
+  info[1] = host_length;
+  info[2] = numeric;
+  info[3] = method;
+  info[4] = length;
+  return 1;
+}
+
+void http_finish(int status, const uint8_t *snapshot) {
+  if (status == 200)
+    memcpy(state, snapshot, sizeof(state));
+  result = status;
+  queued = false;
+  k_sem_give(&completed);
+}
+
+static bool capture_host(int fd, const char *value) {
+  struct sockaddr_in local;
+  socklen_t n = sizeof(local);
+  if (zsock_getsockname(fd, (struct sockaddr *)&local, &n))
+    return false;
+  address = ntohl(local.sin_addr.s_addr);
+  if (address == 0x0a00020f)
+    return !strncmp(value, "127.0.0.1:", 10);
+  char ip[16];
+  size_t size = strlen(value);
+  if (size >= sizeof(hostname_buf) ||
+      !net_addr_ntop(AF_INET, &local.sin_addr, ip, sizeof(ip)))
+    return false;
+  host_length = size;
+  memcpy(hostname_buf, value, size);
+  numeric = !strcmp(ip, value);
+  return true;
+}
 static uint8_t symbol[] = {
 #include "symbol.inc"
 };
@@ -57,7 +102,7 @@ static int api(struct http_client_ctx *client, enum http_data_status status,
     if (!strncasecmp(h->name, "X-OpenLepus", 12))
       lab = !strcmp(h->value, "switch");
     if (!strncasecmp(h->name, "Host", 5))
-      host = lan_host(client->fd, h->value);
+      host = capture_host(client->fd, h->value);
   }
   if (used > 28 || request->data_len > 28 - used) {
     used = 29;
@@ -68,9 +113,21 @@ static int api(struct http_client_ctx *client, enum http_data_status status,
   if (status != HTTP_SERVER_DATA_FINAL)
     return 0;
   k_mutex_lock(&switch_lock, K_FOREVER);
-  int result = manage(k_uptime_get(), host && lab, client->method == HTTP_POST,
-                      (int)used);
+  k_sem_reset(&completed);
+  method = client->method == HTTP_POST;
+  length = used;
+  if (!host || !lab)
+    address = 0;
+  queued = true;
   k_mutex_unlock(&switch_lock);
+  if (k_sem_take(&completed, K_SECONDS(2))) {
+    k_mutex_lock(&switch_lock, K_FOREVER);
+    if (queued) {
+      queued = false;
+      result = 503;
+    }
+    k_mutex_unlock(&switch_lock);
+  }
   used = 0;
   host = lab = false;
   response->status = result;
@@ -101,7 +158,5 @@ int management_start(void) {
   if (!net_if_ipv4_addr_add(iface, &ip, NET_ADDR_MANUAL, 0) ||
       !net_if_ipv4_set_netmask_by_addr(iface, &ip, &mask))
     return -1;
-  state = management_buffer(0);
-  edit = management_buffer(1);
   return http_server_start();
 }

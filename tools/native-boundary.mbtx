@@ -1,0 +1,106 @@
+----
+import {
+  "moonbitlang/core/async/process",
+}
+----
+
+///|
+// Count declarations and uses, including multiple references on one line.
+async fn main {
+  let expected : Map[String, Int32] = {
+    // Startup and runtime initialization.
+    "apps/rescue/server/main.mbt:#export_name(\"openlepus_main\")": 1,
+    "platform/efi/loader/platform.c:boot(": 2,
+    "platform/efi/rescue/boot.mbt:#export_name(\"openlepus_boot\")": 1,
+    "platform/efi/rescue/runtime.c:openlepus_boot": 2,
+    "platform/efi/rescue/runtime.c:openlepus_main": 2,
+    "platform/rtos/zephyr/CMakeLists.txt:-exported_functions switch_run": 1,
+    "platform/rtos/zephyr/main.c:probe_init": 2,
+    "platform/rtos/zephyr/main.c:switch_run": 2,
+    "platform/uboot/runtime.c:openlepus_main": 2,
+    "tests/dns-probe/main.mbt:#export_name(\"openlepus_main\")": 1,
+    "tests/http-probe/main.mbt:#export_name(\"openlepus_main\")": 1,
+    "tests/media-test/main.mbt:#export_name(\"openlepus_main\")": 1,
+    "tools/firmware.mbtx:-exported_functions boot": 1,
+    // Existing Rescue debt. Delete entries as the event loop migrates.
+    "apps/rescue/server/dhcp.mbt:#export_name(\"dhcp_arp\")": 1,
+    "apps/rescue/server/dhcp.mbt:#export_name(\"dhcp_poll\")": 1,
+    "apps/rescue/server/dhcp.mbt:#export_name(\"dhcp_receive\")": 1,
+    "apps/rescue/server/dhcp.mbt:#export_name(\"dhcp_start\")": 1,
+    "apps/rescue/server/dhcp.mbt:#export_name(\"dhcp_stop\")": 1,
+    "apps/rescue/server/dhcp.mbt:#export_name(\"dhcp_tick\")": 1,
+    "apps/rescue/server/dns.mbt:#export_name(\"dns_answer\")": 1,
+    "apps/rescue/server/dns.mbt:#export_name(\"dns_start\")": 1,
+    "apps/rescue/server/dns.mbt:#export_name(\"dns_stop\")": 1,
+    "apps/rescue/server/dns.mbt:#export_name(\"dns_tcp_length\")": 1,
+    "apps/rescue/server/dns.mbt:#export_name(\"dns_tcp_poll\")": 1,
+    "apps/rescue/server/events.mbt:#export_name(\"poll_event\")": 1,
+    "apps/rescue/server/probe.mbt:#export_name(\"probe_receive\")": 1,
+    "apps/rescue/server/probe.mbt:#export_name(\"probe_reset\")": 1,
+    "apps/rescue/server/probe.mbt:#export_name(\"probe_stop\")": 1,
+    "apps/rescue/server/probe.mbt:#export_name(\"probe_tick\")": 1,
+    "platform/efi/rescue/dns.c:dns_answer": 3,
+    "platform/efi/rescue/dns.c:dns_start": 2,
+    "platform/efi/rescue/dns.c:dns_stop": 2,
+    "platform/efi/rescue/dns.c:dns_tcp_length": 3,
+    "platform/efi/rescue/dns.c:dns_tcp_poll": 2,
+    "platform/efi/rescue/network.c:dhcp_arp": 1,
+    "platform/efi/rescue/network.c:dhcp_poll": 2,
+    "platform/efi/rescue/network.c:dhcp_receive": 1,
+    "platform/efi/rescue/network.c:dhcp_start": 1,
+    "platform/efi/rescue/network.c:dhcp_stop": 1,
+    "platform/efi/rescue/network.c:dhcp_tick": 1,
+    "platform/efi/rescue/network.c:poll_event": 2,
+    "platform/efi/rescue/service.h:dhcp_arp": 1,
+    "platform/efi/rescue/service.h:dhcp_poll": 1,
+    "platform/efi/rescue/service.h:dhcp_receive": 1,
+    "platform/efi/rescue/service.h:dhcp_start": 1,
+    "platform/efi/rescue/service.h:dhcp_stop": 1,
+    "platform/efi/rescue/service.h:dhcp_tick": 1,
+    "tests/rescue/probe.c:probe_receive": 2,
+    "tests/rescue/probe.c:probe_reset": 3,
+    "tests/rescue/probe.c:probe_selfcheck": 2,
+    "tests/rescue/probe.c:probe_stop": 2,
+    "tests/rescue/probe.c:probe_tick": 2,
+    "tests/rescue/selfcheck.mbt:#export_name(\"probe_selfcheck\")": 1,
+  }
+  let exports = @process.run(
+    "git",
+    [
+      "grep", "-oE", "#export_name[[:space:]]*(\\(\"[^\"]*\"\\))?|exports[[:space:]]*[:=]|-exported_functions[[:space:]]*[^-\"]*",
+      "--", "*.mbt", "*.mbtx", "*CMakeLists.txt", "*.cmake", "*Makefile", "*.yml",
+      "*moon.pkg*", ":!tools/native-boundary.mbtx",
+    ],
+    stdout=Collect,
+  ).stdout_text()
+  let refs = @process.run(
+    "git",
+    [
+      "grep", "-oE", "\\b(openlepus_main|openlepus_boot|switch_run|probe_init|poll_event|dns_start|dns_stop|dns_tcp_length|dns_tcp_poll|dns_answer|dhcp_start|dhcp_tick|dhcp_arp|dhcp_poll|dhcp_receive|dhcp_stop|probe_receive|probe_tick|probe_stop|probe_reset|probe_selfcheck)\\b|\\bboot[[:space:]]*\\(",
+      "--", "*.c", "*.h",
+    ],
+    stdout=Collect,
+  ).stdout_text()
+  // Browser imports use Wasm function references.
+  let pointers = @process.run(
+    "git",
+    ["grep", "-ow", "FuncRef", "--", "*.mbt", ":!apps/dashboard/**"],
+    stdout=Collect,
+    accepted_exit_code=c => c == 0 || c == 1,
+  ).stdout_text()
+  for line in (exports + refs + pointers).split("\n") {
+    let key = line.trim().to_owned()
+    if key.is_empty() {
+      continue
+    }
+    guard expected.get(key) is Some(n) && n > 0 else {
+      fail("Unexpected native boundary reference: \{key}")
+    }
+    expected[key] = n - 1
+  }
+  for key, n in expected {
+    if n != 0 {
+      fail("Remove obsolete native boundary allowance: \{key}")
+    }
+  }
+}

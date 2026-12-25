@@ -367,7 +367,7 @@ fn restore_image(data : FixedArray[Byte], now : Int64) -> Bool {
 }
 
 ///|
-pub fn lan_address(slot : Int32) -> Int32 {
+fn lan_address(slot : Int32) -> Int32 {
   let s = profiles[slot]
   if s.active == 0 || (s.config.flags & 8) != 0 {
     0
@@ -377,12 +377,12 @@ pub fn lan_address(slot : Int32) -> Int32 {
 }
 
 ///|
-pub fn lan_vlan(slot : Int32) -> Int32 {
+fn lan_vlan(slot : Int32) -> Int32 {
   profiles[slot].config.vlan
 }
 
 ///|
-pub fn lan_allowed(slot : Int32, port : Int32, tagged : Int32) -> Bool {
+fn lan_allowed(slot : Int32, port : Int32, tagged : Int32) -> Bool {
   guard port >= 1 && port <= 5 else { return false }
   let p = bridge.ports[port - 1]
   let id = lan_vlan(slot)
@@ -399,7 +399,7 @@ pub fn lan_allowed(slot : Int32, port : Int32, tagged : Int32) -> Bool {
 let host_name : FixedArray[Byte] = FixedArray::make(15, 0)
 
 ///|
-pub fn accepts_host(
+fn accepts_host(
   receiving_ip : UInt32,
   length : Int32,
   numeric : Int32,
@@ -550,12 +550,28 @@ fn awaiting_client(slot : Int32) -> Bool {
 }
 
 ///|
-extern "C" fn lan_update(slot : Int32, address : Int32, vlan : Int32) -> Unit = "lan_update"
+extern "C" fn lan_update(
+  slot : Int32,
+  address : Int32,
+  vlan : Int32,
+  access : Int32,
+  tagged : Int32,
+) -> Unit = "lan_update"
 
 ///|
 fn lan_sync() -> Unit {
   for i in 0..<4 {
-    lan_update(i, lan_address(i), lan_vlan(i))
+    let mut access = 0
+    let mut tagged = 0
+    for port in 1..<=5 {
+      if lan_allowed(i, port, 0) {
+        access = access | (1 << port)
+      }
+      if lan_allowed(i, port, 1) {
+        tagged = tagged | (1 << port)
+      }
+    }
+    lan_update(i, lan_address(i), lan_vlan(i), access, tagged)
   }
 }
 
@@ -564,7 +580,7 @@ fn lan_sync() -> Unit {
 extern "C" fn lan_send(data : FixedArray[Byte], length : Int32) -> Int64 = "lan_send"
 
 ///|
-pub fn switch_tick(now : Int64) -> Unit {
+fn switch_tick(now : Int64) -> Unit {
   expire(now)
   let length = client_poll(now)
   if length > 0 {

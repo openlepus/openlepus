@@ -1,5 +1,5 @@
 ///|
-pub fn probe(seed : Int32) -> Int32 {
+fn probe(seed : Int32) -> Int32 {
   let size = 1 + (seed & 255)
   let words = FixedArray::make(size, seed)
   words[size - 1] = seed + size
@@ -27,17 +27,7 @@ priv struct Pending {
 let current : Pending = { plan: blocked, reply_port: 0, reply: b"", }
 
 ///|
-/// The adapter retains both buffers for the lifetime of the guest.
-pub fn frame_buffer(output : Int32) -> FixedArray[Byte] {
-  if output == 0 {
-    incoming
-  } else {
-    outgoing
-  }
-}
-
-///|
-pub fn egress(port : Int32, length : Int32, now : Int64) -> Int32 {
+fn egress(port : Int32, length : Int32, now : Int64) -> Int32 {
   current.reply_port = 0
   let index = port - 1
   let tagged = length >= 18 && word(incoming, 12) == 0x8100
@@ -146,7 +136,7 @@ pub fn egress(port : Int32, length : Int32, now : Int64) -> Int32 {
 }
 
 ///|
-pub fn emit_frame(port : Int32) -> Int32 {
+fn emit_frame(port : Int32) -> Int32 {
   if port == current.reply_port {
     for i in 0..<current.reply.length() {
       outgoing[i] = current.reply[i]
@@ -158,7 +148,7 @@ pub fn emit_frame(port : Int32) -> Int32 {
 
 ///|
 /// UART fixture profiles, applied between frames.
-pub fn profile(command : Int32) -> Bool {
+fn profile(command : Int32) -> Bool {
   if pending() {
     return false
   }
@@ -179,7 +169,7 @@ pub fn profile(command : Int32) -> Bool {
 }
 
 ///|
-pub fn count(port : Int32, field : Int32) -> Int64 {
+fn count(port : Int32, field : Int32) -> Int64 {
   let (rx, tx) = bridge.counts(port)
   let (received, sent, drops) = bridge.traffic(port)
   match field {
@@ -214,26 +204,9 @@ fn put(offset : Int32, value : Int32) -> Unit {
 }
 
 ///|
-pub fn management_buffer(write : Int32) -> FixedArray[Byte] {
-  if write == 3 {
-    return host_name
-  }
-  if write == 1 {
-    edit
-  } else {
-    state
-  }
-}
-
-///|
 // A single entry per locked HTTP request. Reconcile before checking the
 // request, then publish a snapshot only after a successful edit or read.
-pub fn manage(
-  now : Int64,
-  allowed : Int32,
-  post : Int32,
-  length : Int32,
-) -> Int32 {
+fn manage(now : Int64, allowed : Int32, post : Int32, length : Int32) -> Int32 {
   expire(now)
   lan_sync()
   guard allowed != 0 else { return 403 }
@@ -362,7 +335,7 @@ fn seconds(now : Int64) -> Int32 {
 }
 
 ///|
-pub fn recover() -> Unit {
+fn recover() -> Unit {
   let nonce = flash_start()
   version.revision = nonce
   let best = image(1)

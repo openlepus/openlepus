@@ -21,18 +21,18 @@ file(GLOB_RECURSE dhcp_sources CONFIGURE_DEPENDS "${root}/libs/model/service/dhc
 set(obj "${CMAKE_CURRENT_BINARY_DIR}/probe.o")
 add_custom_command(OUTPUT ${obj}
   COMMAND ${CMAKE_COMMAND} -E chdir ${root} moon build libs/model/service/dhcp libs/model/service/dns --release --target llvm --deny-warn
-  COMMAND moonc build-package ${CMAKE_CURRENT_SOURCE_DIR}/probe.mbt ${CMAKE_CURRENT_SOURCE_DIR}/dns.mbt ${CMAKE_CURRENT_SOURCE_DIR}/network.mbt ${switch_core} -pkg probe
+  COMMAND moonc build-package ${CMAKE_CURRENT_SOURCE_DIR}/probe.mbt ${CMAKE_CURRENT_SOURCE_DIR}/loop.mbt ${CMAKE_CURRENT_SOURCE_DIR}/dns.mbt ${CMAKE_CURRENT_SOURCE_DIR}/network.mbt ${switch_core} -pkg probe
     -target llvm -i ${core}/builtin/builtin.mi:moonbitlang/core/builtin
     -i ${packet}/packet.mi:packet -i ${dns}/dns.mi:dns -i ${dhcp}/dhcp.mi:dhcp -i ${core}/prelude/prelude.mi:prelude -o probe.core
   COMMAND moonc link-core ${core_packages}
     ${packet}/packet.core ${dhcp}/internal/state/state.core ${dhcp}/internal/table/table.core
     ${dhcp}/rules/rules.core ${dhcp}/dhcp.core
     ${dns}/rules/rules.core ${dns}/dns.core probe.core -main probe
-    -exported_functions probe,egress,count,profile,frame_buffer,emit_frame,management_buffer,manage,recover,switch_tick,lan_address,lan_vlan,accepts_host,lan_allowed -target llvm -llvm-target aarch64-none-elf
+    -exported_functions switch_run -target llvm -llvm-target aarch64-none-elf
     -llvm-opt z -emit-llvm-ir -o probe.bc
   COMMAND llc -mattr=-neon,-fp-armv8 -filetype=obj probe.bc -o ${obj}
   COMMAND llvm-objcopy --redefine-sym main=probe_init ${obj}
-  DEPENDS probe.mbt dns.mbt network.mbt ${packet_sources} ${dns_sources} ${dhcp_sources} ${switch_core} ${core_packages} VERBATIM)
+  DEPENDS probe.mbt loop.mbt dns.mbt network.mbt ${packet_sources} ${dns_sources} ${dhcp_sources} ${switch_core} ${core_packages} VERBATIM)
 set(runtime "${sdk}/lib/runtime/runtime.c")
 set_source_files_properties(${runtime} PROPERTIES COMPILE_DEFINITIONS
   "MOONBIT_NATIVE_NO_SYS_HEADER;malloc=probe_alloc;free=probe_free")

@@ -6,11 +6,7 @@
 #include <zephyr/net/dummy.h>
 #include <zephyr/net/ethernet.h>
 
-extern int lan_address(int slot);
-extern int lan_vlan(int slot);
-extern int lan_allowed(int slot, int port, int tagged);
-extern uint8_t *management_buffer(int write);
-extern int accepts_host(uint32_t local, int length, int numeric);
+static unsigned allowed[4][2];
 extern int __real_net_recv_data(struct net_if *, struct net_pkt *);
 extern struct k_mutex switch_lock;
 static struct net_if *lan;
@@ -62,9 +58,7 @@ static int output(const struct device *dev, struct net_pkt *pkt) {
       int port = peers[i][host].port;
       if (!peers[i][host].dev || frame[23] != 6 ||
           memcmp(frame + 26, address, 4) || memcmp(frame + 30, address, 3) ||
-          vlans[i] != lan_vlan(i) ||
-          ntohl(address->s_addr) != (uint32_t)lan_address(i) ||
-          !lan_allowed(i, port, tag))
+          port < 1 || port > 5 || !(allowed[i][!!tag] & (1u << port)))
         continue;
       memcpy(frame, peers[i][host].mac, 6);
       memcpy(frame + 6, mac, 6);
@@ -106,9 +100,11 @@ int64_t lan_send(const uint8_t *data, int len) {
 }
 
 // The switch lock covers the entire refresh, including peer invalidation.
-void lan_update(int i, uint32_t address, int vlan) {
+void lan_update(int i, uint32_t address, int vlan, unsigned access, unsigned tagged) {
   if (i < 0 || i >= 4)
     return;
+  allowed[i][0] = access;
+  allowed[i][1] = tagged;
   uint32_t ip = htonl(address);
   struct in_addr *addr = &addresses[i];
   if (vlans[i] == vlan && addr->s_addr == ip)
@@ -147,25 +143,4 @@ void lan_ingress(int slot, const struct device *dev, int port,
   net_pkt_cursor_init(pkt);
   if (__real_net_recv_data(lan, pkt) < 0)
     net_pkt_unref(pkt);
-}
-
-// Check the HTTP Host against the receiving address, never another VLAN.
-bool lan_host(int fd, const char *host) {
-  struct sockaddr_in local;
-  socklen_t n = sizeof(local);
-  if (zsock_getsockname(fd, (struct sockaddr *)&local, &n))
-    return false;
-  if (local.sin_addr.s_addr == htonl(0x0a00020f))
-    return !strncmp(host, "127.0.0.1:", 10);
-  size_t len = strlen(host);
-  if (len > 15)
-    return false;
-  char ip[16];
-  if (!net_addr_ntop(AF_INET, &local.sin_addr, ip, sizeof(ip)))
-    return false;
-  k_mutex_lock(&switch_lock, K_FOREVER);
-  memcpy(management_buffer(3), host, len);
-  bool ok = accepts_host(ntohl(local.sin_addr.s_addr), (int)len, !strcmp(ip, host));
-  k_mutex_unlock(&switch_lock);
-  return ok;
 }

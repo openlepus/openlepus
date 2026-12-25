@@ -40,9 +40,9 @@ QEMU with SIGTERM. A timeout or missing marker fails the run.
 - P0 reaches the application on the serial console.
 - P1 checks 10,000 array results and balanced allocations using the
   SDK runtime on the 384 KiB Zephyr system heap. The switch, network services and buffers
-  retain 17,245 requested bytes across this probe. Peak requested bytes
-  were 18,277. These figures exclude allocator overhead, network buffers
-  and stacks. The linker reported 1228 KiB of RAM for the image.
+  retain 17,405 requested bytes across this probe. Peak requested bytes
+  were 18,437. These figures exclude allocator overhead, network buffers
+  and stacks. The linker reported 1232 KiB of RAM for the image.
 - P3 exercises the [MoonBit core](../../libs/model/switching/switch.mbt)
   with five independent virtio-net devices. Each has its own Unix
   socket pair. The host sends 34 baseline frames, compares every expected

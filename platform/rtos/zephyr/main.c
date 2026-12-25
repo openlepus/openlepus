@@ -6,12 +6,7 @@
 #include <zephyr/random/random.h>
 
 extern int probe_init(int argc, char **argv);
-extern int probe(int seed);
-extern int egress(int port, int length, int64_t now);
-extern int profile(int command);
-extern uint8_t *frame_buffer(int output);
-extern int emit_frame(int port);
-extern int64_t count(int port, int tx);
+extern int switch_run(void);
 extern void moonbit_allocator_init(void);
 static unsigned allocations, releases, live, peak;
 
@@ -59,8 +54,6 @@ void probe_free(void *ptr) {
 // only when the queue accepts the packet. Never transmit in interrupt context.
 K_MUTEX_DEFINE(switch_lock);
 extern int management_start(void);
-extern void recover(void);
-extern void switch_tick(int64_t now);
 extern void lan_ingress(int, const struct device *, int, const uint8_t *,
                         size_t);
 extern void interrupt_flash_once(void);
@@ -76,112 +69,98 @@ int __wrap_net_recv_data(struct net_if *iface, struct net_pkt *pkt) {
 int main(void) {
   printk("P0 Zephyr boot\n");
   probe_init(0, NULL);
-  unsigned start = live;
-  unsigned initial_alloc = allocations, initial_free = releases;
-  for (int i = 0; i < 10000; i++) {
-    int n = 1 + (i & 255);
-    int result = probe(i);
-    if (result != 2 * i + n + (n == 1) || live != start) {
-      printk("FAIL probe %d live=%u\n", i, live);
-      return 1;
-    }
-  }
-  if (allocations - initial_alloc != 10000 ||
-      releases - initial_free != 10000) {
-    printk("FAIL allocation count\n");
-    return 1;
-  }
-  printk("P1 alloc=%u free=%u live=%u peak=%u\n", allocations - initial_alloc,
-         releases - initial_free, live, peak);
-  const struct device *ports[] = {
+  return switch_run();
+}
+
+int64_t switch_now(void) { return k_uptime_get(); }
+void switch_enter(void) { k_mutex_lock(&switch_lock, K_FOREVER); }
+void switch_leave(void) { k_mutex_unlock(&switch_lock); }
+
+static unsigned initial_alloc, initial_free;
+int heap_live(void) { return live; }
+void heap_begin(void) {
+  initial_alloc = allocations;
+  initial_free = releases;
+}
+
+static const struct device *ports[] = {
       DEVICE_DT_GET(DT_NODELABEL(port_a)), DEVICE_DT_GET(DT_NODELABEL(port_b)),
       DEVICE_DT_GET(DT_NODELABEL(port_c)), DEVICE_DT_GET(DT_NODELABEL(port_d)),
       DEVICE_DT_GET(DT_NODELABEL(port_e))};
+int devices_ready(void) {
+  if (allocations - initial_alloc != 10000 || releases - initial_free != 10000)
+    return 0;
+  printk("P1 alloc=%u free=%u live=%u peak=%u\n", allocations - initial_alloc,
+         releases - initial_free, live, peak);
   for (int i = 0; i < 5; ++i)
     if (!device_is_ready(ports[i]))
-      return 1;
+      return 0;
+  return 1;
+}
 
-  uint8_t *input = frame_buffer(0), *output = frame_buffer(1);
-  const struct device *uart = DEVICE_DT_GET(DT_CHOSEN(zephyr_console));
-  recover();
-  if (management_start()) {
-    printk("FAIL management\n");
-    return 1;
-  }
+int start_http(void) {
+  if (management_start())
+    return 0;
   printk("P3 ready\n");
-  while (true) {
-    k_mutex_lock(&switch_lock, K_FOREVER);
-    switch_tick(k_uptime_get());
-    k_mutex_unlock(&switch_lock);
-    unsigned char command;
-    if (!uart_poll_in(uart, &command)) {
-      k_mutex_lock(&switch_lock, K_FOREVER);
-      if (command == 'F') {
-        interrupt_flash_once();
-        k_mutex_unlock(&switch_lock);
-        printk("P6 interrupt armed\n");
-        continue;
-      }
-      if (!profile(command)) {
-        k_mutex_unlock(&switch_lock);
-        printk("FAIL profile\n");
-        return 1;
-      }
-      k_mutex_unlock(&switch_lock);
-      printk("P4 profile=%c\n", command);
-    }
-    struct net_pkt *pkt;
-    if (k_msgq_get(&frames, &pkt, K_MSEC(10)))
-      continue;
-    const struct device *in = net_if_get_device(net_pkt_iface(pkt));
-    int port = 0;
-    for (int i = 0; i < 5; ++i)
-      if (ports[i] == in)
-        port = i + 1;
-    size_t len = net_pkt_get_len(pkt);
-    net_pkt_cursor_init(pkt);
-    if (!port || len > 1518 || net_pkt_read(pkt, input, len)) {
-      net_pkt_unref(pkt);
-      printk("FAIL receive\n");
-      return 1;
-    }
-    net_pkt_unref(pkt);
-    k_mutex_lock(&switch_lock, K_FOREVER);
-    int mask = egress(port, len, k_uptime_get());
-    if (mask >= 32) {
-      lan_ingress(mask - 32, in, port, input, len);
-      k_mutex_unlock(&switch_lock);
-      continue;
-    }
-    for (int i = 0; i < 5; i++) {
-      if (!(mask & (1 << i)))
-        continue;
-      int size = emit_frame(i + 1);
-      const struct ethernet_api *api = ports[i]->api;
-      struct net_if *iface = net_if_lookup_by_dev(ports[i]);
-      struct net_pkt *copy =
-          net_pkt_alloc_with_buffer(iface, size, AF_UNSPEC, 0, K_NO_WAIT);
-      if (!copy || !size || net_pkt_write(copy, output, size)) {
-        if (copy)
-          net_pkt_unref(copy);
-        k_mutex_unlock(&switch_lock);
-        printk("FAIL buffer\n");
-        return 1;
-      }
-      net_pkt_cursor_init(copy);
-      int result = api->send(ports[i], copy);
-      net_pkt_unref(copy);
-      if (result) {
-        k_mutex_unlock(&switch_lock);
-        printk("FAIL transmit\n");
-        return 1;
-      }
-    }
-    printk("P4 in=%d mask=%d", port, mask);
-    for (int p = 1; p <= 5; p++)
-      for (int f = 0; f < 5; f++)
-        printk(" %u", (unsigned)count(p, f));
-    printk("\n");
-    k_mutex_unlock(&switch_lock);
+  return 1;
+}
+
+int read_command(void) {
+  unsigned char command;
+  const struct device *uart = DEVICE_DT_GET(DT_CHOSEN(zephyr_console));
+  if (uart_poll_in(uart, &command))
+    return -1;
+  if (command == 'F') {
+    interrupt_flash_once();
+    printk("P6 interrupt armed\n");
+    return -1;
   }
+  return command;
+}
+
+void profile_done(int command) { printk("P4 profile=%c\n", command); }
+
+// One packet per turn. Return zero on timeout, otherwise port and byte count.
+int read_frame(uint8_t *input, int cap) {
+  struct net_pkt *pkt;
+  if (k_msgq_get(&frames, &pkt, K_MSEC(10)))
+    return 0;
+  const struct device *in = net_if_get_device(net_pkt_iface(pkt));
+  int port = 0;
+  for (int i = 0; i < 5; ++i)
+    if (ports[i] == in)
+      port = i + 1;
+  size_t len = net_pkt_get_len(pkt);
+  net_pkt_cursor_init(pkt);
+  int ok = port && len <= cap && !net_pkt_read(pkt, input, len);
+  net_pkt_unref(pkt);
+  return ok ? (port << 16) | (int)len : -1;
+}
+
+void deliver_local(int slot, int port, const uint8_t *frame, int len) {
+  lan_ingress(slot, ports[port - 1], port, frame, len);
+}
+
+int write_frame(int port, const uint8_t *output, int size) {
+  const struct device *dev = ports[port - 1];
+  const struct ethernet_api *api = dev->api;
+  struct net_if *iface = net_if_lookup_by_dev(dev);
+  struct net_pkt *copy =
+      net_pkt_alloc_with_buffer(iface, size, AF_UNSPEC, 0, K_NO_WAIT);
+  if (!copy)
+    return -1;
+  int result = net_pkt_write(copy, output, size);
+  if (!result) {
+    net_pkt_cursor_init(copy);
+    result = api->send(dev, copy);
+  }
+  net_pkt_unref(copy);
+  return result;
+}
+
+void report_frame(int port, int mask, const uint32_t *counts) {
+  printk("P4 in=%d mask=%d", port, mask);
+  for (int i = 0; i < 25; ++i)
+    printk(" %u", counts[i]);
+  printk("\n");
 }
