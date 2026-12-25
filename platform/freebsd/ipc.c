@@ -1,4 +1,5 @@
 #include <sys/types.h>
+#include <arpa/inet.h>
 #include <sys/socket.h>
 #include <sys/event.h>
 #include <sys/un.h>
@@ -30,7 +31,11 @@ static long uptime(void) {
   clock_gettime(CLOCK_UPTIME, &t);
   return t.tv_sec;
 }
-int role_id(void) {
+extern uint32_t lan_addresses[3];
+int role_id(uint32_t first, uint32_t second, uint32_t third) {
+  lan_addresses[0] = first;
+  lan_addresses[1] = second;
+  lan_addresses[2] = third;
   const char *r = getenv("ROLE");
   role = r ? atoi(r) : 0;
   if (role < 1 || role > 3)
@@ -115,8 +120,9 @@ static int peer(int fd, int want) {
 int web_current(int fd, const char *addr) {
   char ip[32];
   int n = lan_read();
-  snprintf(ip, sizeof ip, "10.%d.0.1", 41 + n);
-  return n > 0 && n <= 3 && !strcmp(ip, addr) && peer(fd, 1);
+  if (n < 1 || n > 3) return 0;
+  struct in_addr address = {.s_addr = htonl(lan_addresses[n - 1])};
+  return inet_ntop(AF_INET, &address, ip, sizeof ip) && !strcmp(ip, addr) && peer(fd, 1);
 }
 int web_connect(void) {
   if (!trusted_dir() || role < 1 || role > 2)

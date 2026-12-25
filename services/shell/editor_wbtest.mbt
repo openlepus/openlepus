@@ -96,3 +96,12 @@ test "login context accepts only public observation variables" {
 test "terminal admission rejects a process not started by PID 1" {
   assert_true(native_console() != 0)
 }
+
+///|
+test "only the final active console can select a supported tty" {
+  assert_eq(console_kind(b"tty0 ttyS0 \n"), 1)
+  assert_eq(console_kind(b"ttyS0 ttyAMA0\n"), 2)
+  assert_eq(console_kind(b"ttyS0 tty0"), 0)
+  assert_eq(console_kind(b"/dev/ttyS0"), 0)
+  assert_eq(console_kind(b"\n"), 0)
+}

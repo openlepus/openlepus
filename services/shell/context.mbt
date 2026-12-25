@@ -39,13 +39,7 @@ fn parse_context(text : String) -> Array[(String, String)] raise {
       fail("invalid maintenance context")
     }
     let name = name.to_owned()
-    guard !seen.contains(name) &&
-      name
-      is ("OPENLEPUS_ROLE"
-      | "OPENLEPUS_SERVICES"
-      | "OPENLEPUS_LAN"
-      | "OPENLEPUS_WAN"
-      | "OPENLEPUS_BOOT_SESSION") else {
+    guard !seen.contains(name) && @linux.console_keys().contains(name) else {
       fail("invalid maintenance context key")
     }
     seen[name] = true

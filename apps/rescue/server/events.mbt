@@ -13,8 +13,17 @@ extern "C" fn observe(header : Bytes, size : Int32) -> Int32 = "observe_events"
 
 ///|
 #export_name("poll_event")
-pub fn poll_event(elapsed : UInt32, pending : Int32) -> Int32 {
-  poll_code(@rescue.event_poll(elapsed, pending=pending != 0))
+pub fn poll_event(
+  elapsed : UInt32,
+  pending : Int32,
+  ended : Int32,
+  writable : Int32,
+) -> Int32 {
+  guard ended == 0 else { return -1 }
+  match @rescue.event_poll(elapsed, pending=pending != 0) {
+    Ready if writable == 0 => 0
+    action => poll_code(action)
+  }
 }
 
 ///|

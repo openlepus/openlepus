@@ -1,4 +1,9 @@
 ///|
+fn lan_address(n : Int32) -> UInt32 {
+  0x0a000001U | ((41 + n).reinterpret_as_uint() << 16)
+}
+
+///|
 extern "C" fn nonce() -> UInt64 = "bsd_nonce"
 
 ///|

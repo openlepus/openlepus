@@ -215,8 +215,8 @@ fn put(offset : Int32, value : Int32) -> Unit {
 
 ///|
 pub fn management_buffer(write : Int32) -> FixedArray[Byte] {
-  if write == 2 {
-    return io_buffer
+  if write == 3 {
+    return host_name
   }
   if write == 1 {
     edit
@@ -226,7 +226,28 @@ pub fn management_buffer(write : Int32) -> FixedArray[Byte] {
 }
 
 ///|
-pub fn snapshot(now : Int64) -> Unit {
+// A single entry per locked HTTP request. Reconcile before checking the
+// request, then publish a snapshot only after a successful edit or read.
+pub fn manage(
+  now : Int64,
+  allowed : Int32,
+  post : Int32,
+  length : Int32,
+) -> Int32 {
+  expire(now)
+  lan_sync()
+  guard allowed != 0 else { return 403 }
+  if post != 0 {
+    let result = apply_port(now, length)
+    guard result == 200 else { return result }
+    lan_sync()
+  }
+  snapshot(now)
+  200
+}
+
+///|
+fn snapshot(now : Int64) -> Unit {
   network_snapshot(now)
   put(0, version.revision >> 16)
   put(2, version.revision)
@@ -284,10 +305,30 @@ pub fn snapshot(now : Int64) -> Unit {
 }
 
 ///|
-extern "C" fn lan_ready(slot : Int32) -> Int32 = "lan_ready"
+extern "C" fn lan_matches(slot : Int32, ip : Int32, vlan : Int32) -> Int32 = "lan_matches"
 
 ///|
-extern "C" fn flash_io(write : Int32, slot : Int32) -> Int32 = "flash_io"
+fn lan_ready(slot : Int32) -> Bool {
+  !awaiting_client(slot) &&
+  lan_matches(slot, lan_address(slot), lan_vlan(slot)) != 0
+}
+
+///|
+extern "C" fn flash_start() -> Int32 = "flash_start"
+
+///|
+#borrow(buffer)
+extern "C" fn flash_transfer(
+  write : Int32,
+  slot : Int32,
+  buffer : FixedArray[Byte],
+  capacity : Int32,
+) -> Int32 = "flash_io"
+
+///|
+fn flash_io(write : Int32, slot : Int32) -> Int32 {
+  flash_transfer(write, slot, io_buffer, io_buffer.length())
+}
 
 ///|
 let io_buffer : FixedArray[Byte] = FixedArray::make(212, b'\x00')
@@ -321,7 +362,8 @@ fn seconds(now : Int64) -> Int32 {
 }
 
 ///|
-pub fn recover(nonce : Int32) -> Unit {
+pub fn recover() -> Unit {
+  let nonce = flash_start()
   version.revision = nonce
   let best = image(1)
   for slot in 0..<2 {
@@ -353,7 +395,7 @@ fn rollback(saved : FixedArray[Byte], now : Int64) -> Unit {
 }
 
 ///|
-pub fn expire(now : Int64) -> Unit {
+fn expire(now : Int64) -> Unit {
   if pending() {
     if journal.trial.decide(seconds(now), confirmed=false) is Restore(saved) {
       rollback(saved, now)
@@ -383,7 +425,11 @@ fn persist(candidate : FixedArray[Byte]) -> Int32 {
 }
 
 ///|
-pub fn apply_port(now : Int64) -> Int32 {
+fn apply_port(now : Int64, length : Int32) -> Int32 {
+  guard (length == 24 && edit[4] <= 5) ||
+    (length == 28 && edit[4] >= 6 && edit[4] <= 9) else {
+    return 400
+  }
   guard load32(edit, 0) == version.revision else { return 409 }
   let port = edit[4].to_int()
   if port == 0 {
@@ -397,7 +443,7 @@ pub fn apply_port(now : Int64) -> Int32 {
       1 =>
         match journal.trial.decide(seconds(now), confirmed=true) {
           Persist(candidate) => {
-            guard journal.port < 6 || lan_ready(journal.port - 6) != 0 else {
+            guard journal.port < 6 || lan_ready(journal.port - 6) else {
               return 409
             }
             return persist(candidate)

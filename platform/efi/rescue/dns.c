@@ -9,7 +9,7 @@
 
 extern int dns_start(void);
 extern int dns_stop(void);
-extern int dns_tcp_length(int high, int low);
+extern int dns_tcp_length(int high, int low, int available);
 extern int dns_tcp_poll(UINT32 partial_ms, UINT32 idle_ms, int received,
                         int complete, int pending, int ended);
 extern int dns_answer(void *input, int size, int tcp, void *output, int capacity);
@@ -95,12 +95,12 @@ static err_t receive_tcp(void *arg, struct tcp_pcb *pcb, struct pbuf *p,
   // starts an absolute deadline, including a tail behind complete queries.
   while (slot->complete + 2 <= slot->received) {
     const UINT8 *prefix = slot->rx + slot->complete;
-    int size = dns_tcp_length(prefix[0], prefix[1]);
-    if (size <= 0 || size > LIMIT) {
+    int size = dns_tcp_length(prefix[0], prefix[1], slot->received - slot->complete);
+    if (size < 0 || size > LIMIT) {
       finish(slot, 1);
       return ERR_ABRT;
     }
-    if (slot->complete + 2 + size > slot->received)
+    if (!size)
       break;
     slot->complete += 2 + size;
     slot->partial = now;
@@ -132,7 +132,7 @@ static err_t accept_tcp(void *arg, struct tcp_pcb *pcb, err_t error) {
 }
 
 static void reply_tcp(struct client *slot, UINT32 now) {
-  int size = dns_tcp_length(slot->rx[0], slot->rx[1]);
+  int size = dns_tcp_length(slot->rx[0], slot->rx[1], slot->complete);
   if (size <= 0 || 2 + size > slot->complete) {
     COUNT_PROBE(errors);
     finish(slot, 1);
@@ -174,10 +174,10 @@ void poll_dns(void) {
     if (action < 0) {
       COUNT_PROBE(dns_expired);
       finish(slot, 1);
-    } else if (action > 0 && slot->complete) {
+    } else if (action == 1) {
       if (ready == PEERS)
         ready = index;
-    } else if (action > 0) {
+    } else if (action == 2) {
       finish(slot, 0);
     }
   }

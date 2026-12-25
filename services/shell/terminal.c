@@ -1,4 +1,5 @@
 #include <errno.h>
+#include <moonbit.h>
 #include <fcntl.h>
 #include <string.h>
 #include <sys/ioctl.h>
@@ -11,27 +12,20 @@ static int active;
 
 // Select only a supported kernel console. The last active console is the
 // one used by /dev/console; never interpret a kernel string as a pathname.
-static const char *console_device(void) {
+int openlepus_console_names(unsigned char *names) {
+  if (geteuid() != 0 || getppid() != 1) return -1;
   int fd = open("/sys/class/tty/console/active", O_RDONLY | O_CLOEXEC);
-  if (fd < 0) return NULL;
-  char names[128];
-  ssize_t n = read(fd, names, sizeof(names) - 1);
+  if (fd < 0) return -1;
+  ssize_t n = read(fd, names, Moonbit_array_length(names));
   close(fd);
-  if (n <= 0 || n == (ssize_t)sizeof(names) - 1) return NULL;
-  names[n] = '\0';
-  while (n > 0 && (names[n - 1] == '\n' || names[n - 1] == ' ')) names[--n] = '\0';
-  char *last = strrchr(names, ' ');
-  last = last ? last + 1 : names;
-  if (strcmp(last, "ttyS0") == 0) return "/dev/ttyS0";
-  if (strcmp(last, "ttyAMA0") == 0) return "/dev/ttyAMA0";
-  return NULL;
+  return n;
 }
 
 // Only PID 1 may start the maintenance console. Open a fresh controlling TTY
 // for this process; the console is optional and failures do not stop PID 1.
-int openlepus_shell_console(void) {
+int openlepus_shell_console(int kind) {
   if (geteuid() != 0 || getppid() != 1) return EPERM;
-  const char *device = console_device();
+  const char *device = kind == 1 ? "/dev/ttyS0" : kind == 2 ? "/dev/ttyAMA0" : NULL;
   if (!device) return ENOTTY;
   if (setsid() < 0) return errno;
   int fd = open(device, O_RDWR | O_NOCTTY | O_CLOEXEC | O_NOFOLLOW);

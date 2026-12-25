@@ -19,13 +19,13 @@ fn sample() -> @model.SystemStatus raise {
     hostname: @utf8.decode(Bytes::from_array(b[:n])),
     uptime_seconds: value(0),
     memory_total_bytes: value(1),
-    memory_available_bytes: value(2),
+    memory_available_bytes: (value(2) + value(3)) * value(4),
   }
 }
 
 ///|
 async fn main {
-  let role = identity()
+  let role = identity(lan_address(1), lan_address(2), lan_address(3))
   if role == 1 {
     return https()
   }

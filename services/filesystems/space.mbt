@@ -16,7 +16,7 @@ pub fn valid_disk_path(path : String) -> Bool {
 ///|
 fn read_space(path : String, volume~ : Bool) -> @model.FilesystemSpace raise {
   guard valid_disk_path(path) else { fail("invalid filesystem path") }
-  let out : FixedArray[UInt64] = [0UL, 0UL, 0UL]
+  let out : FixedArray[UInt64] = [0UL, 0UL, 0UL, 0UL]
   let error = space(
     @utf8.encode(path + "\u0000"),
     if volume {
@@ -29,7 +29,27 @@ fn read_space(path : String, volume~ : Bool) -> @model.FilesystemSpace raise {
   guard error == 0 else {
     fail("filesystem reading unavailable (errno \{error})")
   }
-  { total_bytes: out[0], free_bytes: out[1], available_bytes: out[2], }
+  block_space(out[0], out[1], out[2], out[3])
+}
+
+///|
+fn block_space(
+  total : UInt64,
+  free : UInt64,
+  available : UInt64,
+  unit : UInt64,
+) -> @model.FilesystemSpace raise {
+  if unit != 0UL {
+    let limit = 0xffffffffffffffffUL / unit
+    guard total <= limit && free <= limit && available <= limit else {
+      fail("filesystem reading unavailable (errno 75)")
+    }
+  }
+  {
+    total_bytes: total * unit,
+    free_bytes: free * unit,
+    available_bytes: available * unit,
+  }
 }
 
 ///|

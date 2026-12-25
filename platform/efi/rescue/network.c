@@ -35,8 +35,7 @@ struct connection {
 };
 static struct connection peers[PEERS];
 static struct connection *active;
-extern int poll_request(uint32_t age, uint32_t idle, int upload, int ready);
-extern int poll_event(uint32_t elapsed, int pending);
+extern int poll_event(uint32_t elapsed, int pending, int ended, int writable);
 static void flush_observers(int changed);
 #ifdef OPENLEPUS_UBOOT
 void port_assert(void) {
@@ -349,36 +348,38 @@ int listen_port(int port) {
 int peer_capacity(void) { return PEERS; }
 int receive_capacity(void) { return TCP_WND; }
 
-// Deliver a single ready chunk, then give other peers a turn. A slow upload
-// must not stop a new observer from fetching the page or joining its stream.
-int take_peer(void) {
-  static unsigned next;
+// Snapshot each slot once per pump. No lwIP work runs between this return
+// and selection. The caller owns the array and never receives a PCB.
+int poll_peers(uint32_t *out, int capacity) {
+  if (capacity != 3 * PEERS)
+    return -1;
   active = NULL;
-  for (;;) {
 #ifdef OPENLEPUS_UBOOT
-    if (rescue_poll())
-      return -1;
+  if (rescue_poll())
+    return -1;
 #endif
-    pump_network();
-    uint32_t now = sys_now();
-    for (unsigned n = 0; n < PEERS; ++n) {
-      unsigned i = (next + n) % PEERS;
-      struct connection *slot = &peers[i];
-      if (!slot->pcb && !slot->ended)
-        continue;
-      int state = poll_request(now - slot->accepted, now - slot->consumed,
-                               slot->upload, slot->ended || slot->received);
-      if (!state)
-        continue;
-      if (state < 0)
-        slot->received = 0;
-      next = (i + 1) % PEERS;
-      active = slot;
-      used = 0;
-      return i;
-    }
+  pump_network();
+  uint32_t now = sys_now();
+  for (unsigned i = 0; i < PEERS; ++i) {
+    const struct connection *slot = &peers[i];
+    out[3 * i] = now - slot->accepted;
+    out[3 * i + 1] = now - slot->consumed;
+    out[3 * i + 2] = !slot->pcb && !slot->ended ? 0 :
+        1u | (slot->upload ? 2u : 0u) | (slot->ended || slot->received ? 4u : 0u);
   }
+  return 0;
 }
+
+int select_peer(int index, int expired) {
+  if (index < 0 || index >= PEERS || active)
+    return -1;
+  active = &peers[index];
+  if (expired)
+    active->received = 0;
+  used = 0;
+  return index;
+}
+
 int receive_chunk(unsigned char *dest, int capacity) {
   if (!active->pcb || !active->received || capacity < 0 ||
       active->received > (unsigned)capacity)
@@ -447,11 +448,12 @@ static void flush_observers(int changed) {
     if (!o->pcb)
       continue;
     o->pending |= changed;
-    int state = o->ended ? -1 : poll_event(now - o->sent, o->pending);
+    int state = poll_event(now - o->sent, o->pending, o->ended,
+                           tcp_sndbuf(o->pcb) == TCP_SND_BUF);
     if (state < 0) {
       close_peer(o->pcb);
       o->pcb = NULL;
-    } else if (state > 0 && tcp_sndbuf(o->pcb) == TCP_SND_BUF &&
+    } else if (state > 0 &&
                tcp_write(o->pcb, latest, latest_len, TCP_WRITE_FLAG_COPY) == ERR_OK) {
       o->pending = 0;
       o->sent = now;

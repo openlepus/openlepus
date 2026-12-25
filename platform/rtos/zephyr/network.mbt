@@ -395,13 +395,38 @@ pub fn lan_allowed(slot : Int32, port : Int32, tagged : Int32) -> Bool {
 }
 
 ///|
-pub fn lan_name(slot : Int32, i : Int32) -> Int32 {
-  let name = profiles[slot].config.name
-  if i >= 0 && i < name.length() {
-    name[i].to_int()
-  } else {
-    0
+// The HTTP adapter copies one bounded Host while holding switch_lock.
+let host_name : FixedArray[Byte] = FixedArray::make(15, 0)
+
+///|
+pub fn accepts_host(
+  receiving_ip : UInt32,
+  length : Int32,
+  numeric : Int32,
+) -> Int32 {
+  for slot in 0..<4 {
+    if receiving_ip == 0 ||
+      lan_address(slot).reinterpret_as_uint() != receiving_ip ||
+      !lan_ready(slot) {
+      continue
+    }
+    if numeric != 0 {
+      return 1
+    }
+    let expected = profiles[slot].config.name + ".test"
+    guard length == expected.length() && length <= host_name.length() else {
+      return 0
+    }
+    for i in 0..<length {
+      let c = host_name[i].to_int()
+      let lower = if c >= 65 && c <= 90 { c + 32 } else { c }
+      if lower != expected[i].to_int() {
+        return 0
+      }
+    }
+    return 1
   }
+  0
 }
 
 ///|
@@ -467,7 +492,7 @@ fn receive_client(
 ///|
 /// The first physical port is the lab uplink. Never send a client packet
 /// through another VLAN or the independent recovery adapter.
-pub fn client_poll(now : Int64) -> Int32 {
+fn client_poll(now : Int64) -> Int32 {
   guard profiles[0].client is Some(machine) else { return 0 }
   let time = now.reinterpret_as_uint64()
   handle_action(
@@ -512,7 +537,7 @@ pub fn client_poll(now : Int64) -> Int32 {
 }
 
 ///|
-pub fn client_sent(now : Int64) -> Unit {
+fn client_sent(now : Int64) -> Unit {
   if profiles[0].client is Some(machine) &&
     machine.sent(now.reinterpret_as_uint64()) {
     profiles[0].action = ClientIdle
@@ -520,6 +545,33 @@ pub fn client_sent(now : Int64) -> Unit {
 }
 
 ///|
-pub fn awaiting_client(slot : Int32) -> Bool {
+fn awaiting_client(slot : Int32) -> Bool {
   profiles[slot].client is Some(_) && profiles[slot].active == 0
+}
+
+///|
+extern "C" fn lan_update(slot : Int32, address : Int32, vlan : Int32) -> Unit = "lan_update"
+
+///|
+fn lan_sync() -> Unit {
+  for i in 0..<4 {
+    lan_update(i, lan_address(i), lan_vlan(i))
+  }
+}
+
+///|
+#borrow(data)
+extern "C" fn lan_send(data : FixedArray[Byte], length : Int32) -> Int64 = "lan_send"
+
+///|
+pub fn switch_tick(now : Int64) -> Unit {
+  expire(now)
+  let length = client_poll(now)
+  if length > 0 {
+    let sent = lan_send(outgoing, length)
+    if sent >= 0L {
+      client_sent(sent)
+    }
+  }
+  lan_sync()
 }

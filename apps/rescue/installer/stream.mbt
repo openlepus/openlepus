@@ -7,7 +7,7 @@ extern "C" fn prepare_stream(
 ) -> Int32 = "stream_prepare"
 
 ///|
-extern "C" fn write_block(offset : Int32, size : Int32) -> Int32 = "stream_store"
+extern "C" fn write_block(sector : Int32, size : Int32) -> Int32 = "stream_store"
 
 ///|
 #borrow(expected)
@@ -93,7 +93,10 @@ fn Stream::authenticate(self : Stream) -> Int32 {
   } else {
     repair_target()
   }
-  guard self.slot != 0 &&
+  guard (
+      self.slot == @rescue.SLOT_A_SECTOR ||
+      (self.action == Repair && self.slot == @rescue.SLOT_B_SECTOR)
+    ) &&
     prepare_stream(
       operation_id(self.action),
       self.slot,
@@ -135,7 +138,8 @@ fn Stream::advance(self : Stream) -> Int32 {
     self.receipt_attempted = true
     guard store(Receipt, self.slot, 0) else { return 5 }
   }
-  guard write_block(offset, self.used) == 0 else { return 5 }
+  let sector = self.slot + offset / @rescue.SECTOR_BYTES
+  guard write_block(sector, self.used) == 0 else { return 5 }
   self.progress = Some(
     @rescue.write_percent(offset + self.used, cursor.plan.payload),
   )
