@@ -121,7 +121,7 @@ int printf(const char *format, ...) { moonbit_panic(); }
 int media_open(void) { return -1; } // No block I/O in the standalone ABI.
 void media_close(void) {}
 int media_sector(int lba, unsigned char *dst) { return -1; }
-int media_is_blank(void) { return -1; }
+int media_is_blank(int first) { return -1; }
 
 static uintptr_t hex_address(const char *s) {
   uintptr_t value = 0;

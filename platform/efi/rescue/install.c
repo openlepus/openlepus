@@ -5,20 +5,17 @@
 extern unsigned char *media_read(unsigned, unsigned);
 extern int media_writable(void);
 extern int media_write(unsigned, unsigned, const unsigned char *);
-#ifdef OPENLEPUS_RESCUE_DNS
-extern void pump_network(void);
-#endif
 #include <mbedtls/sha256.h>
 
 enum { A = 100352, B = 198656, END = 296960, CHUNK = 256 };
 static const unsigned char *bundle;
-static int length, mode;
+static int length, mode, scanning;
 static unsigned char receipt[512] = "OLRC-install";
 static const unsigned char marker[512] = "OLRCvirt-a64";
 static const unsigned char a[512] = "AOK!", b[512] = "BOK!";
 
 int stage_bind(const unsigned char *data, int size) {
-  mode = 0;
+  mode = scanning = 0;
   bundle = data;
   length = data && size >= 1792 && size <= 48 * 1024 * 1024 ? size : 0;
   return length;
@@ -61,8 +58,40 @@ static int check_block(const unsigned char *p, unsigned n, const unsigned char *
   return mbedtls_sha256(p, n, got, 0) || memcmp(got, hash, 32);
 }
 
+// One authorized installer owns this cursor. Writes stay disabled until
+// every sector has been checked, even across network turns.
+static unsigned scan_pos, scan_next, scan_prefix, scan_payload;
+static int scan_resume;
+static int scan_batch(void) {
+  unsigned prefix = scan_prefix, payload = scan_payload;
+  int resume = scan_resume;
+  unsigned end = scan_pos + 8 * CHUNK;
+  for (; scan_pos < end && scan_pos < END; scan_pos += CHUNK) {
+    unsigned pos = scan_pos;
+    const unsigned char *p = media_read(pos, CHUNK);
+    if (!p) return -1;
+    unsigned j = 0;
+    if (resume && prefix && pos >= A && pos < A + payload / 512) {
+      j = A + payload / 512 - pos;
+      if (j > CHUNK) j = CHUNK;
+      if (check_block(p, j * 512, bundle + 768 + (pos - A) / CHUNK * 32))
+        return -1;
+      p += j * 512;
+    }
+    for (; j < CHUNK; ++j, p += 512) {
+      unsigned i = 0;
+      while (i < 64 && !((const uint64_t *)p)[i]) ++i;
+      if (i == 64) continue;
+      if (prefix && pos + j >= A) return -1;
+      const unsigned char *data = resume ? expected(pos + j, &scan_next) : NULL;
+      if (!data || memcmp(p, data, 512)) return -1;
+    }
+  }
+  return scan_pos < END;
+}
+
 static int prepare_target(int action, unsigned prefix, unsigned payload) {
-  mode = 0;
+  mode = scanning = 0;
   if (!media_writable() || !length || (!prefix && (length - 256) % 512))
     return -1;
   if (action == 2) {
@@ -75,33 +104,18 @@ static int prepare_target(int action, unsigned prefix, unsigned payload) {
       return -1;
     const unsigned char *journal = media_read(11, 1);
     if (!journal) return -1;
-    int resume = !memcmp(journal, receipt, 512);
-    unsigned next = 0;
-    for (unsigned pos = 0; pos < END; pos += CHUNK) {
+    scan_resume = !memcmp(journal, receipt, 512);
+    scan_pos = scan_next = 0;
+    scan_prefix = prefix;
+    scan_payload = payload;
 #ifdef OPENLEPUS_RESCUE_DNS
-      // Service the link between reads without dispatching another HTTP request.
-      if (pos % (8 * CHUNK) == 0)
-        pump_network();
-#endif
-      const unsigned char *p = media_read(pos, CHUNK);
-      if (!p) return -1;
-      unsigned j = 0;
-      if (resume && prefix && pos >= A && pos < A + payload / 512) {
-        j = A + payload / 512 - pos;
-        if (j > CHUNK) j = CHUNK;
-        if (check_block(p, j * 512, bundle + 768 + (pos - A) / CHUNK * 32))
-          return -1;
-        p += j * 512;
-      }
-      for (; j < CHUNK; ++j, p += 512) {
-        unsigned i = 0;
-        while (i < 64 && !((const uint64_t *)p)[i]) ++i;
-        if (i == 64) continue;
-        if (prefix && pos + j >= A) return -1;
-        const unsigned char *data = resume ? expected(pos + j, &next) : NULL;
-        if (!data || memcmp(p, data, 512)) return -1;
-      }
+    if (prefix) {
+      scanning = 1;
+      return 1;
     }
+#endif
+    while (scan_pos < END)
+      if (scan_batch() < 0) return -1;
   } else return -1;
   mode = action;
   return 0;
@@ -125,6 +139,15 @@ int stream_prepare(int action, unsigned target, unsigned prefix, unsigned payloa
   return prepare_target(action, prefix, payload);
 }
 
+int stream_scan(void) {
+  if (!scanning) return -1;
+  int status = scan_batch();
+  scanning = status > 0;
+  if (!status)
+    mode = 1;
+  return status;
+}
+
 int stream_store(unsigned sector, unsigned size) {
   if (!mode || !size || size % 512 || size > length ||
       sector != slot + written / 512 || written > payload_bytes ||
@@ -136,28 +159,37 @@ int stream_store(unsigned sector, unsigned size) {
 
 // Re-read the two boot components before publishing any boot record.
 // Only the existing EFI block buffer and a SHA context are needed.
-int stream_check(unsigned sector, unsigned bytes, const unsigned char *expected_hash) {
+static mbedtls_sha256_context ctx;
+static unsigned check_sector, remaining;
+int stream_check(unsigned sector, unsigned bytes) {
   if (!mode || written != payload_bytes || !bytes || sector > written / 512 ||
       bytes > written - sector * 512) return -1;
-  mbedtls_sha256_context ctx;
-  unsigned char digest[32];
   mbedtls_sha256_init(&ctx);
-  int result = -1;
-  if (mbedtls_sha256_starts(&ctx, 0)) goto out;
-  while (bytes) {
-#ifdef OPENLEPUS_RESCUE_DNS
-    pump_network();
-#endif
-    unsigned n = bytes < CHUNK * 512 ? bytes : CHUNK * 512;
-    unsigned count = (n + 511) / 512;
-    const unsigned char *data = media_read(slot + sector, count);
-    if (!data || mbedtls_sha256_update(&ctx, data, n)) goto out;
-    sector += count;
-    bytes -= n;
+  if (mbedtls_sha256_starts(&ctx, 0)) {
+    mbedtls_sha256_free(&ctx);
+    return -1;
   }
+  check_sector = sector;
+  remaining = bytes;
+  return 1;
+}
+
+int stream_readback(const unsigned char *expected_hash) {
+  if (!remaining) return -1;
+  unsigned char digest[32];
+  int result = -1;
+  unsigned n = remaining < CHUNK * 512 ? remaining : CHUNK * 512;
+  unsigned count = (n + 511) / 512;
+  const unsigned char *data = media_read(slot + check_sector, count);
+  if (!data || mbedtls_sha256_update(&ctx, data, n)) goto out;
+  check_sector += count;
+  remaining -= n;
+  if (remaining)
+    return 1;
   if (!mbedtls_sha256_finish(&ctx, digest) && !memcmp(digest, expected_hash, 32))
     result = 0;
 out:
+  remaining = 0;
   mbedtls_sha256_free(&ctx);
   return result;
 }

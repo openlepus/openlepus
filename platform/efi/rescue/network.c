@@ -35,8 +35,6 @@ struct connection {
 };
 static struct connection peers[PEERS];
 static struct connection *active;
-extern int poll_event(uint32_t elapsed, int pending, int ended, int writable);
-static void flush_observers(int changed);
 #ifdef OPENLEPUS_UBOOT
 void port_assert(void) {
   extern void moonbit_panic(void);
@@ -107,6 +105,7 @@ static err_t net_init(struct netif *n) {
   return ERR_OK;
 }
 #ifdef OPENLEPUS_RESCUE_DHCP
+UINT64 dhcp_seconds(void) { return counter(1); }
 UINT64 dhcp_millis(void) { return counter(1000); }
 static int link_absent(void) {
   return snp->Mode->MediaPresentSupported && !snp->Mode->MediaPresent;
@@ -131,55 +130,48 @@ static int dhcp_frame(UINTN size) {
 #endif
 }
 #endif
-void pump_network(void) {
+void run_timeouts(void) {
 #ifdef OPENLEPUS_RESCUE_METRICS
   sample_rescue(out);
 #endif
   sys_check_timeouts();
-#ifdef OPENLEPUS_RESCUE_PROBE
-  poll_probe();
-#endif
-  flush_observers(0);
-#ifdef OPENLEPUS_RESCUE_DHCP
-  // Use full counter seconds, independent of the wrapping lwIP clock.
-  static UINT64 previous;
-  UINT64 now = counter(1);
-  if (now != previous) {
-    previous = now;
-    dhcp_tick(now);
-  }
-#endif
-#ifdef OPENLEPUS_RESCUE_DNS
-  poll_dns();
-#endif
+}
+
+// The packet remains valid until the next receive. The caller may inspect
+// it for DHCP before handing a copy to lwIP.
+int receive_packet(void) {
 #ifdef OPENLEPUS_UBOOT
   int count = rescue_net_rx(packet, sizeof(packet));
-  if (count <= 0)
-    return;
-  size_t size = count;
+  return count > 0 && (unsigned)count <= sizeof(packet) ? count : 0;
 #else
   UINTN size = sizeof(packet);
   EFI_STATUS rx = snp->Receive(snp, NULL, &size, packet, NULL, NULL, NULL);
   if (rx) {
 #ifdef OPENLEPUS_RESCUE_DHCP
-    dhcp_poll(now, rx == EFI_NOT_READY && !link_absent() ? 0 : -1);
+    return rx == EFI_NOT_READY && !link_absent() ? 0 : -1;
+#else
+    return 0;
 #endif
-    bs->Stall(500);
-    return;
   }
+  return size <= sizeof(packet) ? (int)size : -2;
 #endif
-  if (size > sizeof(packet))
-    return;
+}
+void wait_packet(void) {
+#ifndef OPENLEPUS_UBOOT
+  bs->Stall(500);
+#endif
+}
 #ifdef OPENLEPUS_RESCUE_DHCP
-  // Inspect the reply first, then leave every ARP frame with lwIP.
+void *packet_data(void) { return packet; }
+int packet_kind(int size) {
   if (size >= 42 && packet[12] == 8 && packet[13] == 6)
-    dhcp_arp(now, packet);
-  dhcp_poll(now, 1);
-  if (dhcp_frame(size)) {
-    dhcp_receive(now, packet, (int)size);
-    return;
-  }
+    return 1;
+  return dhcp_frame(size) ? 2 : 0;
+}
 #endif
+void deliver_packet(int size) {
+  if (size <= 0 || (unsigned)size > sizeof(packet))
+    return;
   struct pbuf *p = pbuf_alloc(PBUF_RAW, size, PBUF_RAM);
   if (p &&
       (pbuf_take(p, packet, size) != ERR_OK || lan.input(p, &lan) != ERR_OK))
@@ -324,41 +316,39 @@ int listen_port(int port) {
   if (!s)
     return -1;
   tcp_accept(s, accept_conn);
-#ifdef OPENLEPUS_RESCUE_DHCP
-  int dns_ready = 0;
-#ifdef OPENLEPUS_RESCUE_DNS
-  dns_ready = start_dns(&addr) == 0;
-  if (!dns_ready)
-    logline(L"DNS unavailable\r\n");
+  return 0;
+}
+#ifndef OPENLEPUS_UBOOT
+const ip_addr_t *service_address(void) { return netif_ip4_addr(&lan); }
+void unavailable(int service) {
+  if (service == 1) logline(L"DNS unavailable\r\n");
+  if (service == 2) logline(L"DHCP unavailable\r\n");
+  if (service == 3) logline(L"UDP probe unavailable\r\n");
+}
 #endif
-  if (dhcp_start(counter(1), dns_ready))
-    logline(L"DHCP unavailable\r\n");
-#endif
-#ifdef OPENLEPUS_RESCUE_PROBE
-  if (start_probe(&addr))
-    logline(L"UDP probe unavailable\r\n");
-#endif
+void announce_listener(void) {
 #ifdef OPENLEPUS_UBOOT
   rescue_log("OpenLepus Rescue: U-Boot + lwIP listening 10.0.2.15:80\n");
 #else
   logline(L"OpenLepus Rescue: SNP + lwIP listening 10.0.2.15:80\r\n");
 #endif
-  return 0;
 }
 int peer_capacity(void) { return PEERS; }
 int receive_capacity(void) { return TCP_WND; }
 
-// Snapshot each slot once per pump. No lwIP work runs between this return
-// and selection. The caller owns the array and never receives a PCB.
-int poll_peers(uint32_t *out, int capacity) {
-  if (capacity != 3 * PEERS)
-    return -1;
+int begin_poll(void) {
   active = NULL;
 #ifdef OPENLEPUS_UBOOT
   if (rescue_poll())
     return -1;
 #endif
-  pump_network();
+  return 0;
+}
+// Snapshot each slot once per pump. No lwIP work runs between this return
+// and selection. The caller owns the array and never receives a PCB.
+int poll_peers(uint32_t *out, int capacity) {
+  if (capacity != 3 * PEERS)
+    return -1;
   uint32_t now = sys_now();
   for (unsigned i = 0; i < PEERS; ++i) {
     const struct connection *slot = &peers[i];
@@ -441,24 +431,28 @@ static err_t observer_recv(void *arg, struct tcp_pcb *c, struct pbuf *p,
   ((struct observer *)arg)->ended = 1;
   return ERR_OK;
 }
-static void flush_observers(int changed) {
-  uint32_t now = sys_now();
-  for (unsigned i = 0; i < OBSERVERS; ++i) {
-    struct observer *o = &observers[i];
-    if (!o->pcb)
-      continue;
-    o->pending |= changed;
-    int state = poll_event(now - o->sent, o->pending, o->ended,
-                           tcp_sndbuf(o->pcb) == TCP_SND_BUF);
-    if (state < 0) {
-      close_peer(o->pcb);
-      o->pcb = NULL;
-    } else if (state > 0 &&
-               tcp_write(o->pcb, latest, latest_len, TCP_WRITE_FLAG_COPY) == ERR_OK) {
-      o->pending = 0;
-      o->sent = now;
-      tcp_output(o->pcb);
-    }
+int observer_state(int i, uint32_t *state) {
+  if ((unsigned)i >= OBSERVERS)
+    return -1;
+  struct observer *o = &observers[i];
+  if (!o->pcb)
+    return 0;
+  state[0] = o->sent;
+  state[1] = o->pending;
+  state[2] = o->ended;
+  state[3] = tcp_sndbuf(o->pcb) == TCP_SND_BUF;
+  return 1;
+}
+void observer_apply(int i, uint32_t now, int action) {
+  struct observer *o = &observers[i];
+  if (action < 0) {
+    close_peer(o->pcb);
+    o->pcb = NULL;
+  } else if (action > 0 &&
+             tcp_write(o->pcb, latest, latest_len, TCP_WRITE_FLAG_COPY) == ERR_OK) {
+    o->pending = 0;
+    o->sent = now;
+    tcp_output(o->pcb);
   }
 }
 void publish_event(const unsigned char *data, int count) {
@@ -466,7 +460,9 @@ void publish_event(const unsigned char *data, int count) {
     return;
   memcpy(latest, data, count);
   latest_len = count;
-  flush_observers(1);
+  for (unsigned i = 0; i < OBSERVERS; ++i)
+    if (observers[i].pcb)
+      observers[i].pending = 1;
 }
 int observe_events(uint8_t *header, int count) {
   for (unsigned i = 0; i < OBSERVERS; ++i) {
@@ -516,18 +512,4 @@ int atoi(const char *s) {
 
 #ifdef OPENLEPUS_RECOVERY
 void allow_upload(void) { active->upload = 1; }
-void drain_network(void) {
-#ifdef OPENLEPUS_RESCUE_DHCP
-  dhcp_stop();
-#endif
-#ifdef OPENLEPUS_RESCUE_DNS
-  stop_dns();
-#endif
-#ifdef OPENLEPUS_RESCUE_PROBE
-  stop_probe();
-#endif
-  UINT32 start = sys_now();
-  while (sys_now() - start < 750)
-    pump_network();
-}
 #endif

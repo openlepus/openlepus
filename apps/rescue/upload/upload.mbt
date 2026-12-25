@@ -40,7 +40,7 @@ fn begin_upload(
 ) -> Int32 {
   let result = reserve(code, length)
   if result == 0 {
-    current.val = Some(@installer.Stream::new(action, length))
+    current.val = Some(@installer.Stream::new(action, length, install_turn))
     publish(Receiving)
   }
   result
@@ -81,6 +81,11 @@ fn apply() -> Unit {
   ignore(signal(completion.line()))
   if stage == Restarting {
     close()
+    (stop_services.val)()
+    let start = now_ms()
+    while now_ms() - start < 750U {
+      pump_network()
+    }
     restart()
   }
 }

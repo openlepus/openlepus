@@ -2,28 +2,7 @@
 #include <efi.h>
 #include <lwip/ip_addr.h>
 
-#ifdef OPENLEPUS_RESCUE_DHCP
-int dhcp_start(UINT64 now, int dns_ready);
-int dhcp_tick(UINT64 now);
-int dhcp_receive(UINT64 now, void *input, int size);
-int dhcp_arp(UINT64 now, void *input);
-int dhcp_poll(UINT64 now, int status);
-int dhcp_send(const void *data, int size);
-UINT64 dhcp_millis(void);
-int dhcp_stop(void);
-#endif
-
-#ifdef OPENLEPUS_RESCUE_DNS
-int start_dns(const ip_addr_t *address);
-void poll_dns(void);
-void stop_dns(void);
-#endif
-
-#ifdef OPENLEPUS_RESCUE_PROBE
-int start_probe(const ip_addr_t *address);
-void poll_probe(void);
-void stop_probe(void);
-#endif
+const ip_addr_t *service_address(void);
 
 #ifdef OPENLEPUS_RESCUE_METRICS
 struct probe_counts {

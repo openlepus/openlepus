@@ -154,8 +154,6 @@ void fixture_report(int code) {
 
 #ifdef OPENLEPUS_RECOVERY
 void restart_board(void) {
-  extern void drain_network(void);
-  drain_network();
   extern UINTN upload_peak(void);
   st->ConOut->OutputString(st->ConOut, L"Rescue upload pages bytes ");
   show(upload_peak());
