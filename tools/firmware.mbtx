@@ -740,6 +740,9 @@ fn payload(
   }
   let target = profile.target
   let boot = target is ("direct" | "recovery")
+  if boot {
+    p.cc.push("-fdata-sections")
+  }
   let media = target == "media-test"
   let steps : Array[Plan] = [
     sh["Create service directory"] <+ "mkdir -p -- \{out}/shared/service",
