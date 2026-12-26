@@ -69,7 +69,7 @@ async test "BPI-R3 hardware GPT relocation preserves all nine partitions on a la
   }
   card("hardware", dir => {
     let path = dir + "/sd.img"
-    let entries = gpt(path, 256L * 1048576L)
+    let entries = gpt(path, 240L * 1048576L)
     ignore(run("truncate", ["-s", "8G", path]))
     ignore(run("sgdisk", ["--move-second-header", path]))
     assert_true(gpt(path, 8589934592L) == entries)

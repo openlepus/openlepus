@@ -19,6 +19,8 @@ async fn main {
   defer @async.protect_from_cancel(() => @fs.remove(tmp, recursive=true))
   let dir = tmp + "/root"
   @fs.mkdir(dir, permission=0o755)
+  // A private build umask must not block unprivileged services in the guest.
+  @fs.chmod(dir, 0o755)
   for archive in [input, ..layers] {
     ignore(
       @process.run(
