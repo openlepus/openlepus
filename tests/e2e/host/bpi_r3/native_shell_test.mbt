@@ -29,17 +29,6 @@ async test "native diagnostics survive a manager crash and Web recovers" {
 }
 
 ///|
-async test "Ctrl+D requires a fresh session" {
-  board(b => {
-    b.enter()
-    b.send("\u0004")
-    ignore(b.child_pid("init: serial rescue pid="))
-    b.enter()
-    b.send("exit")
-  })
-}
-
-///|
 async test "native UART opens a fresh session after the shell is killed" {
   board(
     b => {
@@ -86,7 +75,7 @@ async test "native console fails closed when its shell link is broken" {
 }
 
 ///|
-async test "native UART enters the shared ELF directly and clears history on exit" {
+async test "native UART enters the shared ELF directly and clears history on exit and requires a fresh session after Ctrl+D" {
   let archive = @shared.open_archive(@lab.load(profile + "/boot.cpio"))
   @lab.check_catalog(archive, "maintenance", "board-init", false)
   let list = archive.paths()
@@ -152,6 +141,11 @@ async test "native UART enters the shared ELF directly and clears history on exi
     b.enter()
     b.send("\u001b[A")
     ignore(b.expect(["\n\r\u001b[Klepus> "], timeout=5000))
+    ignore(b.command("uptime", "Uptime: "))
+    // Exercise EOF in the replacement shell on the same unmodified card.
+    b.send("\u0004")
+    ignore(b.child_pid("init: serial rescue pid="))
+    b.enter()
     ignore(b.command("uptime", "Uptime: "))
     b.send("exit")
   })
