@@ -110,16 +110,19 @@ async fn Board::boot(
     } else {
       ""
     }
-    args.append([
-      "-kernel",
-      @lab.artifact("kernel/out/arch/arm64/boot/Image"),
-      "-initrd",
-      @lab.artifact("lab.cpio"),
-      "-append",
-      "console=ttyAMA0 earlycon=pl011,0x09000000 rdinit=/init OPENLEPUS_STATION=verify OPENLEPUS_ROLE=" +
-      role +
-      verify,
-    ])
+    args.append(
+      [
+        "-kernel",
+        @lab.artifact("kernel/out/arch/arm64/boot/Image"),
+        ..@lab.root_disk(@lab.artifact("lab.sqfs")),
+        "-append",
+        "console=ttyAMA0 earlycon=pl011,0x09000000 " +
+        @lab.root_args +
+        " OPENLEPUS_STATION=verify OPENLEPUS_ROLE=" +
+        role +
+        verify,
+      ],
+    )
   }
   if fault is None {
     for (name, mac) in [("wan", "01"), ("lan", "02"), ("spare", "03")] {

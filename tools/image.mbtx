@@ -855,14 +855,18 @@ fn lab_pipeline(
     ])
   })
   let peer_image = (list_peers & unpack) +
-    archive(build, work, peers, work + "/lab.cpio")
+    archive(build, work, peers, work + "/lab.cpio") +
+    (sh["Pack peer SquashFS"] <+
+      "moon run tools/rootfs.mbtx -- \{work}/lab.sqfs \{work}/lab.cpio")
   let lab_card = task("Create lab identity", identity(admin, "Lab"))
   let lab_files = (lab_card & list_peers) +
     task("List router files", () => {
       listing(admin + "/list", peers, ["admin", "radio", "device"])
     })
   let router = (unpack & lab_files) +
-    archive(build, work, admin + "/list", admin + "/router.cpio")
+    archive(build, work, admin + "/list", admin + "/router.cpio") +
+    (sh["Pack router SquashFS"] <+
+      "moon run tools/rootfs.mbtx -- \{admin}/root.sqfs \{admin}/router.cpio")
   let wired_card = task("Create wired identity", identity(wired, "Wired"))
   let wired_files = wired_card +
     task("List wired files", () => {
@@ -879,20 +883,15 @@ fn lab_pipeline(
       "platform/linux/wired-identity.list",
       wired + "/identity.cpio",
     )
-  let boot : @process.Cmd = sh <+
-    "cat -- \{wired}/router.cpio \{wired}/identity.cpio"
   let joined = (wired_router & credentials) +
-    @sh.step(
-      "Join disposable wired image",
-      boot.with_context(stdout=ToFile(wired + "/boot.cpio")),
-    )
+    (sh["Pack wired SquashFS"] <+
+      "moon run tools/rootfs.mbtx -- \{wired}/root.sqfs \{wired}/router.cpio \{wired}/identity.cpio")
   let private_archives = task("Restrict private archives", () => {
     for
       path in [
         admin + "/router.cpio",
         wired + "/router.cpio",
         wired + "/identity.cpio",
-        wired + "/boot.cpio",
       ] {
       @fs.chmod(path, 0o600)
     }
@@ -902,7 +901,9 @@ fn lab_pipeline(
   )
   (
     pipeline,
-    ["lab", "lab.list", "lab.cpio", "admin", "wired", "dhcp.cpio", "dns.cpio"],
+    [
+      "lab", "lab.list", "lab.cpio", "lab.sqfs", "admin", "wired", "dhcp.cpio", "dns.cpio",
+    ],
   )
 }
 
@@ -2311,7 +2312,7 @@ async test "package extraction precedes archive assembly" {
   assert_true(peer.requires(view.find("Extract Alpine packages")[0]))
   assert_false(peer.requires(wired) || peer.requires(lab))
   assert_true(view.find("Pack admin/router.cpio")[0].requires(lab))
-  assert_true(view.find("Join disposable wired image")[0].requires(wired))
+  assert_true(view.find("Pack wired SquashFS")[0].requires(wired))
   assert_false(view.to_mermaid().contains("build | dir"))
   ignore(@test.expect_error(() => packages("build", "stage", ["../x"])))
 }

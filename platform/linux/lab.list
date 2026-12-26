@@ -1,1 +1,2 @@
 file /lab ${OPENLEPUS_BUILD_DIR}/aarch64/lab 0755 0 0
+slink /etc/resolv.conf /run/resolv.conf 0777 0 0

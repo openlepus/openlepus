@@ -52,10 +52,9 @@ pub async fn fixture(
           "-no-reboot",
           "-kernel",
           artifact("kernel/out/arch/arm64/boot/Image"),
-          "-initrd",
-          archive,
+          ..root_disk(pack_root(dir + "/root.sqfs", [archive])),
           "-append",
-          "console=ttyAMA0 rdinit=/init " + cmd,
+          "console=ttyAMA0 " + root_args + " " + cmd,
           ..net,
         ],
       )

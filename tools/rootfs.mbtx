@@ -27,6 +27,7 @@ async fn main {
         "bsdtar",
         [
           "-xpf", archive, "-C", dir, "--no-same-owner", "--exclude", "dev/console",
+          "--exclude", "dev/null",
         ],
         accepted_exit_code=c => c == 0,
       ),
@@ -46,7 +47,7 @@ async fn main {
       [
         dir, image, "-noappend", "-no-progress", "-all-root", "-no-xattrs", "-mkfs-time",
         "0", "-all-time", "0", "-comp", "zstd", "-Xcompression-level", "15", "-b",
-        "128K", "-processors", "2", "-p", "dev/console c 600 0 0 5 1",
+        "128K", "-processors", "2", "-p", "dev/console c 600 0 0 5 1", "-p", "dev/null c 666 0 0 1 3",
       ],
       stdout=Collect,
       accepted_exit_code=c => c == 0,

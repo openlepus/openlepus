@@ -10,3 +10,6 @@ file /usr/lib/libnl-3.so.200 ${LAB_ROOT}/lab/usr/lib/libnl-3.so.200 0755 0 0
 file /usr/lib/libnl-genl-3.so.200 ${LAB_ROOT}/lab/usr/lib/libnl-genl-3.so.200 0755 0 0
 file /usr/lib/libpcsclite.so.1 ${LAB_ROOT}/lab/usr/lib/libpcsclite.so.1 0755 0 0
 file /usr/lib/libpcsclite_real.so.1 ${LAB_ROOT}/lab/usr/lib/libpcsclite_real.so.1 0755 0 0
+dir /etc/netns 0755 0 0
+dir /etc/netns/station 0755 0 0
+slink /etc/netns/station/resolv.conf /run/station.resolv.conf 0777 0 0

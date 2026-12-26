@@ -42,7 +42,7 @@ The [fault-injection regression](testing.md#bpi-r3-watchdog-recovery) verifies t
 
 ## Shared service executable with real LAN DHCP
 
-The wired [provider check](../tests/service-layouts/providers.test.mjs) boots an opt-in initramfs. The independent init starts `/sbin/lepus network` and `/sbin/lepus manager`. The controller starts `/sbin/lepus httpd LAN_IP`, the experimental `ntpd` role and the selected `dhcpd` and `dnsd` roles from the same executable. Each worker gets a fixed PID file. The independent observer checks the NTP observer's executable, parent, PID and permissions and can interrupt it while the client continues DHCP and DNS. A marked WAN callback cannot enter a worker role. No simulated service worker is linked into this executable.
+The wired [provider check](../tests/service-layouts/providers.test.mjs) boots an opt-in SquashFS image. The independent init starts `/sbin/lepus network` and `/sbin/lepus manager`. The controller starts `/sbin/lepus httpd LAN_IP`, the experimental `ntpd` role and the selected `dhcpd` and `dnsd` roles from the same executable. Each worker gets a fixed PID file. The independent observer checks the NTP observer's executable, parent, PID and permissions and can interrupt it while the client continues DHCP and DNS. A marked WAN callback cannot enter a worker role. No simulated service worker is linked into this executable.
 
 | Role | Parent | Identity and limits |
 | --- | --- | --- |

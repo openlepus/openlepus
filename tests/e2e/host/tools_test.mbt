@@ -98,8 +98,8 @@ async test "system trials use the same emulator for version checks and guest lau
   defer @fs.remove(d, recursive=true)
   for
     input in [
-      "kernel/out/arch/arm64/boot/Image", "kernel/root.sqfs", "lab.cpio", "admin/router.cpio",
-      "wired/router.cpio", "wired/identity.cpio", "wired/boot.cpio",
+      "kernel/out/arch/arm64/boot/Image", "kernel/root.sqfs", "lab.sqfs", "admin/root.sqfs",
+      "wired/router.cpio", "wired/identity.cpio", "wired/root.sqfs",
     ] {
     let path = d + "/" + input
     @fs.mkdir(

@@ -29,6 +29,19 @@ fn with_qemu(sh : @sh.Context) -> @sh.Context {
 }
 
 ///|
+fn root_disk(archive : String) -> Array[String] {
+  [
+    "-device",
+    "virtio-scsi-device,id=sysbus",
+    "-drive",
+    "if=none,format=raw,readonly=on,id=sysroot,file=" +
+    archive.replace_all(old=",", new=",,"),
+    "-device",
+    "scsi-hd,drive=sysroot,bus=sysbus.0",
+  ]
+}
+
+///|
 enum Role {
   Device
   Router
@@ -72,24 +85,25 @@ fn machine(
   if efi_firmware is Some(path) {
     args.append(["-bios", path])
   } else {
-    let initrd = match role {
-      Device => "wired/boot.cpio"
-      Router => "admin/router.cpio"
-      Upstream | Client => "lab.cpio"
+    let root = match role {
+      Device => "wired/root.sqfs"
+      Router => "admin/root.sqfs"
+      Upstream | Client => "lab.sqfs"
     }
     let network = if role is Device {
       " OPENLEPUS_WAN=eth1 OPENLEPUS_LAN=eth0 mac80211_hwsim.radios=0"
     } else {
       ""
     }
-    args.append([
-      "-kernel",
-      "\{build_dir}/kernel/out/arch/arm64/boot/Image",
-      "-initrd",
-      "\{build_dir}/\{initrd}",
-      "-append",
-      "quiet console=ttyAMA0 rdinit=/init OPENLEPUS_ROLE=\{name}\{network}",
-    ])
+    args.append(
+      [
+        "-kernel",
+        "\{build_dir}/kernel/out/arch/arm64/boot/Image",
+        ..root_disk(build_dir + "/" + root),
+        "-append",
+        "quiet console=ttyAMA0 root=/dev/sda rootfstype=squashfs rootwait ro init=/init OPENLEPUS_ROLE=\{name}\{network}",
+      ],
+    )
   }
   let server = if router { "on" } else { "off" }
   for (name, mac) in links {
@@ -158,7 +172,7 @@ fn wired(args : ArrayView[String]) -> (async () -> Unit) raise {
         @env.get_env_var("OPENLEPUS_DIRECT_EFI") is None else {
         fail("The wired device requires direct Linux boot")
       }
-      guard @fs.exists("\{build_dir}/wired/boot.cpio") else {
+      guard @fs.exists("\{build_dir}/wired/root.sqfs") else {
         fail(
           "Build the wired image with moon run tools/image.mbtx -- lab first",
         )
@@ -173,8 +187,8 @@ fn wired(args : ArrayView[String]) -> (async () -> Unit) raise {
       machine(Device, dir, port, cpus~).run() |> ignore
       return
     }
-    guard @fs.exists("\{build_dir}/admin/router.cpio") &&
-      @fs.exists("\{build_dir}/lab.cpio") else {
+    guard @fs.exists("\{build_dir}/admin/root.sqfs") &&
+      @fs.exists("\{build_dir}/lab.sqfs") else {
       fail("Build both lab archives first")
     }
     if @env.get_env_var("OPENLEPUS_EFI") is Some(path) {
@@ -381,13 +395,7 @@ async fn guest(args : ArrayView[String], print_args~ : Bool = false) -> Plan {
     "virtio-rng-device",
     "-kernel",
     kernel,
-    "-device",
-    "virtio-scsi-device,id=sysbus",
-    "-drive",
-    "if=none,format=raw,readonly=on,id=sysroot,file=" +
-    archive.replace_all(old=",", new=",,"),
-    "-device",
-    "scsi-hd,drive=sysroot,bus=sysbus.0",
+    ..root_disk(archive),
     "-append",
     cmdline,
   ]
@@ -448,8 +456,8 @@ fn system_tests(dir : String, quick : Bool, compare : Bool) -> Plan raise {
       fail("Select a different baseline qemu-system-aarch64 on PATH")
     }
     let inputs = [
-      "kernel/out/arch/arm64/boot/Image", "kernel/root.sqfs", "lab.cpio", "admin/router.cpio",
-      "wired/router.cpio", "wired/identity.cpio", "wired/boot.cpio",
+      "kernel/out/arch/arm64/boot/Image", "kernel/root.sqfs", "lab.sqfs", "admin/root.sqfs",
+      "wired/router.cpio", "wired/identity.cpio", "wired/root.sqfs",
     ].map(file => build_dir + "/" + file)
     let hashes = @sh.capture(sh <+ "sha256sum -- \{inputs}")
     @fs.write_text(manifest, hashes)
@@ -737,6 +745,12 @@ fn ntp_fixture(probe~ : String = "") -> Plan {
         accepted_exit_code=c => c == 0,
       ),
     )
+    let root = dir + "/root.sqfs"
+    ignore(
+      @process.run("moon", ["run", "tools/rootfs.mbtx", "--", root, image], accepted_exit_code=c => {
+        c == 0
+      }),
+    )
     let log = if probe == "" {
       build_dir + "/ntp-test.log"
     } else {
@@ -769,10 +783,9 @@ fn ntp_fixture(probe~ : String = "") -> Plan {
             "-no-reboot",
             "-kernel",
             build_dir + "/kernel/out/arch/arm64/boot/Image",
-            "-initrd",
-            image,
+            ..root_disk(root),
             "-append",
-            "quiet console=ttyAMA0 rdinit=/init OPENLEPUS_ROLE=router OPENLEPUS_LAN=eth0 OPENLEPUS_WAN=eth1 OPENLEPUS_NTP_TEST=1",
+            "quiet console=ttyAMA0 root=/dev/sda rootfstype=squashfs rootwait ro init=/init OPENLEPUS_ROLE=router OPENLEPUS_LAN=eth0 OPENLEPUS_WAN=eth1 OPENLEPUS_NTP_TEST=1",
           ],
           stdout=ToFile(log),
           accepted_exit_code=c => c == 0,

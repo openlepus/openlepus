@@ -213,7 +213,7 @@ async test "portable bundles exclude the per-device archive" {
       for
         name in [
           "etc/admin.key", "etc/admin.crt", "etc/device-id", "etc/calibration", "etc/update.pub",
-          "run/wifi/initial",
+          "etc/wifi-initial",
         ] {
         let key = @utf8.encode(name + "\u0000")
         assert_true(seed.find(key) is Some(_) && data.find(key) is None)

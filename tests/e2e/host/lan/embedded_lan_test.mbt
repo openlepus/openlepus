@@ -17,7 +17,8 @@ async test "standalone wired device serves DHCP, local names and HTTPS" {
     let cpus = @lab.router_cpus()
     async fn base(reuse : Bool) -> Array[String] {
       let args = @lab.qemu(
-        image, "OPENLEPUS_ROLE=router mac80211_hwsim.radios=0 OPENLEPUS_WAN=eth1 OPENLEPUS_LAN=eth0",
+        @lab.artifact("device/root.sqfs"),
+        "OPENLEPUS_ROLE=router mac80211_hwsim.radios=0 OPENLEPUS_WAN=eth1 OPENLEPUS_LAN=eth0",
       )
       args.append(["-smp", cpus])
       @lab.state_disk(args, dir, reuse~)

@@ -3,15 +3,6 @@ async fn observed_init(dir : String) -> String {
   let path = @lab.artifact("device/boot.cpio")
   let image = @fs.read_binary(path)
   ignore(@lab.identity("device", image, []))
-  let original = @process.run(
-    "cpio",
-    ["-i", "--quiet", "--to-stdout", "init"],
-    stdin=FromFile(path),
-    stdout=Collect,
-    accepted_exit_code=c => c == 0,
-  ).stdout_binary()
-  assert_true(original.length() > 0)
-  @fs.write_binary(dir + "/init.real", original, permission=0o755)
   ignore(
     @process.run(
       "clang",
@@ -26,7 +17,7 @@ async fn observed_init(dir : String) -> String {
         "-Wl,-e,_start",
         "tests/e2e/restart-census.c",
         "-o",
-        dir + "/init",
+        dir + "/observer",
       ],
       cwd=@lab.root,
       accepted_exit_code=c => c == 0,
@@ -45,7 +36,7 @@ async fn observed_init(dir : String) -> String {
       accepted_exit_code=c => c == 0,
     ),
   )
-  @fs.write_text(dir + "/files", "init.real\ninit\nsbin/service\n")
+  @fs.write_text(dir + "/files", "observer\nsbin/service\n")
   let overlay = @process.run(
     "cpio",
     ["-o", "-H", "newc", "--owner=0:0", "--quiet"],
@@ -54,13 +45,13 @@ async fn observed_init(dir : String) -> String {
     stdout=Collect,
     accepted_exit_code=c => c == 0,
   ).stdout_binary()
-  @fs.write_binary(dir + "/observed.cpio", @lab.join_bytes([image, overlay]))
+  @fs.write_binary(dir + "/observed.cpio", overlay)
   ignore(
     @process.run("mkfs.ext4", ["-q", "-F", dir + "/state.img", "24M"], accepted_exit_code=c => {
       c == 0
     }),
   )
-  dir + "/observed.cpio"
+  @lab.pack_root(dir + "/observed.sqfs", [path, dir + "/observed.cpio"])
 }
 
 ///|
@@ -127,7 +118,7 @@ async fn restart_session(group : @async.TaskGroup, dir : String) -> Unit {
     group,
     [
       ..linux(
-        image, "OPENLEPUS_ROLE=router OPENLEPUS_WAN=eth1 OPENLEPUS_LAN=eth0",
+        image, "init=/observer OPENLEPUS_ROLE=router OPENLEPUS_WAN=eth1 OPENLEPUS_LAN=eth0",
       ),
       "-smp",
       @env.get_env_var("OPENLEPUS_ROUTER_CPUS").unwrap_or("1"),

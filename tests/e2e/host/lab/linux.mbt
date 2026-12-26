@@ -12,27 +12,63 @@ pub fn profile() -> String raise {
 }
 
 ///|
+pub async fn pack_root(output : String, layers : Array[String]) -> String {
+  ignore(
+    @process.run(
+      "moon",
+      ["run", "tools/rootfs.mbtx", "--", output, ..layers],
+      cwd=root,
+      accepted_exit_code=c => c == 0,
+    ),
+  )
+  output
+}
+
+///|
 pub async fn wired_image(
   dir : String,
-  image~ : String = "wired/boot.cpio",
+  admin~ : Bool = false,
   services? : String,
+  extra? : String,
 ) -> String {
-  let base = artifact(image)
-  let workers = match (if services is Some(s) { s } else { profile() }) {
+  let folder = if admin { "admin" } else { "wired" }
+  let workers = match (if services is Some(name) { name } else { profile() }) {
     "dhcp" => ["dhcp"]
     "dns" => ["dns"]
     "native" => ["dhcp", "dns"]
-    _ => return base
+    _ => []
   }
-  let buf = @buffer.Buffer()
-  buf.write_bytesview(@fs.read_binary(base))
+  if workers.is_empty() && extra is None {
+    return artifact(folder + "/root.sqfs")
+  }
+  let layers = [artifact(folder + "/router.cpio")]
+  if !admin {
+    layers.push(artifact("wired/identity.cpio"))
+  }
   for worker in workers {
-    buf.write_bytesview(load(worker + ".cpio"))
+    layers.push(artifact(worker + ".cpio"))
   }
-  let path = dir + "/services.cpio"
-  @fs.write_binary(path, buf.to_bytes())
-  path
+  if extra is Some(file) {
+    layers.push(file)
+  }
+  pack_root(dir + "/services.sqfs", layers)
 }
+
+///|
+pub fn root_disk(image : String) -> Array[String] {
+  [
+    "-device",
+    "virtio-scsi-device,id=sysbus",
+    "-drive",
+    "if=none,format=raw,readonly=on,id=sysroot,file=" +
+    image.replace_all(old=",", new=",,"),
+    "-device",
+    "scsi-hd,drive=sysroot,bus=sysbus.0",
+  ]
+}
+
+///|
+pub let root_args : String = "root=/dev/sda rootfstype=squashfs rootwait ro init=/init"
 
 ///|
 pub fn qemu(image : String, cmd : String) -> Array[String] {
@@ -55,10 +91,9 @@ pub fn qemu(image : String, cmd : String) -> Array[String] {
     "virtio-rng-device",
     "-kernel",
     artifact("kernel/out/arch/arm64/boot/Image"),
-    "-initrd",
-    image,
+    ..root_disk(image),
     "-append",
-    "console=ttyAMA0 earlycon=pl011,0x09000000 rdinit=/init " + cmd,
+    "console=ttyAMA0 earlycon=pl011,0x09000000 " + root_args + " " + cmd,
   ]
 }
 

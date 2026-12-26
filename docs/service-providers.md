@@ -1,6 +1,6 @@
 # Linux network service providers
 
-The [standalone wired device](testing.md#standalone-wired-image) and [emulated BPI-R3](testing.md#boot-from-a-virtual-microsd-card) use the OpenLepus DHCPv4 server and DNS forwarder from first boot. Their initramfs contains no dnsmasq and accepts no profile override.
+The [standalone wired device](testing.md#standalone-wired-image) and [emulated BPI-R3](testing.md#boot-from-a-virtual-microsd-card) use the OpenLepus DHCPv4 server and DNS forwarder from first boot. Their SquashFS root contains no dnsmasq and accepts no profile override.
 
 The profiles below apply only to [isolated Linux comparisons](testing.md#compare-lan-roles). The comparison lab defaults to one dnsmasq instance per active LAN subnet. In every profile, [WAN DHCP](control-plane.md#wan-leases) runs inside the native network controller.
 
