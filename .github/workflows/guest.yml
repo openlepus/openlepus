@@ -122,6 +122,10 @@ jobs:
           fi
           echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
       - uses: ./.github/actions/setup-moonbit
+      - &efi-inputs
+        uses: ./.github/actions/ubuntu-inputs
+        with:
+          profile: efi
       - &qemu
         name: Select the Ubuntu QEMU installation
         run: moon run tools/build.mbtx -- qemu
@@ -265,6 +269,10 @@ jobs:
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/tf.list
       - uses: ./.github/actions/setup-moonbit
         if: steps.tools.outputs.digest != '' && (steps.userspace.outputs.cache-hit != 'true' || steps.web.outputs.cache-hit != 'true')
+      - uses: ./.github/actions/ubuntu-inputs
+        if: steps.sources.outputs.native != '' && steps.userspace.outputs.cache-hit != 'true'
+        with:
+          profile: sysroot
       - name: Cross-compile the shared userspace once
         if: steps.sources.outputs.native != '' && steps.userspace.outputs.cache-hit != 'true'
         run: PATH="/usr/lib/llvm-18/bin:$PATH" moon run tools/build.mbtx -- arm64 guest-files
@@ -312,6 +320,7 @@ jobs:
             ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/kernel/out/usr/gen_init_cpio
             ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/kernel/out/.config
       - uses: ./.github/actions/setup-moonbit
+      - *efi-inputs
       - name: Verify and install the pinned BPI-R3 emulator
         env:
           RESULT: ${{ steps.emulator.outputs.cache-hit == 'true' && 'hit' || 'miss' }}
@@ -494,6 +503,14 @@ jobs:
         with:
           key: ${{ needs.userspace.outputs.web }}
           path: *web-path
+      - uses: ./.github/actions/ubuntu-inputs
+        if: contains(fromJSON('["native","services","media","all"]'), matrix.suite) || steps.userspace.outputs.cache-hit != 'true' || steps.web.outputs.cache-hit != 'true'
+        with:
+          profile: sysroot
+      - uses: ./.github/actions/ubuntu-inputs
+        if: contains(fromJSON('["efi","boot","install","media","media-checks","all"]'), matrix.suite)
+        with:
+          profile: efi
       - name: Package the guest initramfs
         run: |
           if [[ "${{ steps.userspace.outputs.cache-hit }}" == true && "${{ steps.web.outputs.cache-hit }}" == true ]]; then
