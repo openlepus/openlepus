@@ -4,7 +4,50 @@
 extern "C" fn consume_boot_request() -> Int32 = "direct_boot_consume"
 
 ///|
-extern "C" fn start_boot_slot(slot : Int32, trial : Int32) -> Int32 = "direct_boot_start"
+extern "C" fn checking(slot : Int32, trial : Int32) -> Unit = "direct_boot_check"
+
+///|
+extern "C" fn failed(slot : Int32) -> Unit = "direct_boot_failed"
+
+///|
+#borrow(header)
+extern "C" fn handoff(
+  slot : Int32,
+  trial : Int32,
+  start : Int32,
+  archive_sector : Int32,
+  kernel : Int32,
+  archive : Int32,
+  header : Bytes,
+) -> Int32 = "direct_boot_start"
+
+///|
+fn start_boot_slot(slot : Int32, trial : Int32) -> Unit {
+  checking(slot, trial)
+  defer failed(slot)
+  let start = if slot == 0 {
+    @rescue.SLOT_A_SECTOR
+  } else {
+    @rescue.SLOT_B_SECTOR
+  }
+  guard boot_sector(start) is Some(header) &&
+    @rescue.Bundle::slot(header) is Some(layout) else {
+    return
+  }
+  let offset = (layout.archive_offset - @rescue.SIGNATURE_BYTES) /
+    @rescue.SECTOR_BYTES
+  ignore(
+    handoff(
+      slot,
+      trial,
+      start,
+      start + offset,
+      layout.kernel,
+      layout.archive,
+      header,
+    ),
+  )
+}
 
 ///|
 fn boot_sector(lba : Int32) -> Bytes? {
@@ -62,9 +105,9 @@ pub fn boot() -> Int32 {
       return 0
     }
     if boot_slot(pending) is Some(other) && other != good {
-      ignore(start_boot_slot(other.index(), 1))
+      start_boot_slot(other.index(), 1)
     }
   }
-  ignore(start_boot_slot(good.index(), 0))
+  start_boot_slot(good.index(), 0)
   0
 }

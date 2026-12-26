@@ -25,7 +25,40 @@ extern "C" fn hash(
 ) -> Int32 = "stage_hash"
 
 ///|
-extern "C" fn prepare(mode : Int32) -> Int32 = "media_prepare"
+extern "C" fn begin_prepare(mode : Int32) -> Int32 = "media_prepare"
+
+///|
+extern "C" fn scan_block(sector : Int32, authenticated : Int32) -> Int32 = "media_scan_block"
+
+///|
+/// Only a matching receipt permits resuming authenticated payload blocks.
+/// Yield before each MiB, including the first, for streamed installs.
+fn finish_scan(status : Int32, payload : Int32, pump : () -> Unit) -> Int32 {
+  if status <= 0 {
+    return status
+  }
+  let sectors = @rescue.BLOCK_BYTES / @rescue.SECTOR_BYTES
+  for pos = 0; pos < @rescue.DIRECT_SECTORS; pos = pos + sectors {
+    if pos % (8 * sectors) == 0 {
+      pump()
+    }
+    let offset = (pos - @rescue.SLOT_A_SECTOR) * @rescue.SECTOR_BYTES
+    let count = if status == 2 && offset >= 0 && offset < payload {
+      @rescue.block_size(payload, offset) / @rescue.SECTOR_BYTES
+    } else {
+      0
+    }
+    if scan_block(pos, count) != 0 {
+      return -1
+    }
+  }
+  0
+}
+
+///|
+fn prepare(mode : Int32) -> Int32 {
+  finish_scan(begin_prepare(mode), 0, () => ())
+}
 
 ///|
 /// Operation identifiers in platform/efi/rescue/install.c and the media fixture.

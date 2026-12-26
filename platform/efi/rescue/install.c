@@ -62,32 +62,31 @@ static int check_block(const unsigned char *p, unsigned n, const unsigned char *
 // every sector has been checked, even across network turns.
 static unsigned scan_pos, scan_next, scan_prefix, scan_payload;
 static int scan_resume;
-static int scan_batch(void) {
-  unsigned prefix = scan_prefix, payload = scan_payload;
-  int resume = scan_resume;
-  unsigned end = scan_pos + 8 * CHUNK;
-  for (; scan_pos < end && scan_pos < END; scan_pos += CHUNK) {
-    unsigned pos = scan_pos;
-    const unsigned char *p = media_read(pos, CHUNK);
-    if (!p) return -1;
-    unsigned j = 0;
-    if (resume && prefix && pos >= A && pos < A + payload / 512) {
-      j = A + payload / 512 - pos;
-      if (j > CHUNK) j = CHUNK;
-      if (check_block(p, j * 512, bundle + 768 + (pos - A) / CHUNK * 32))
-        return -1;
-      p += j * 512;
-    }
-    for (; j < CHUNK; ++j, p += 512) {
-      unsigned i = 0;
-      while (i < 64 && !((const uint64_t *)p)[i]) ++i;
-      if (i == 64) continue;
-      if (prefix && pos + j >= A) return -1;
-      const unsigned char *data = resume ? expected(pos + j, &scan_next) : NULL;
-      if (!data || memcmp(p, data, 512)) return -1;
-    }
+int media_scan_block(unsigned pos, unsigned count) {
+  if (!scanning || pos != scan_pos || pos >= END || count > CHUNK)
+    return -1;
+  scanning = 0;
+  const unsigned char *p = media_read(pos, CHUNK);
+  if (!p) return -1;
+  if (count) {
+    if (!scan_resume || !scan_prefix || pos < A ||
+        pos + count > A + scan_payload / 512 ||
+        check_block(p, count * 512, bundle + 768 + (pos - A) / CHUNK * 32))
+      return -1;
+    p += count * 512;
   }
-  return scan_pos < END;
+  for (unsigned j = count; j < CHUNK; ++j, p += 512) {
+    unsigned i = 0;
+    while (i < 64 && !((const uint64_t *)p)[i]) ++i;
+    if (i == 64) continue;
+    if (scan_prefix && pos + j >= A) return -1;
+    const unsigned char *data = scan_resume ? expected(pos + j, &scan_next) : NULL;
+    if (!data || memcmp(p, data, 512)) return -1;
+  }
+  scan_pos += CHUNK;
+  scanning = scan_pos < END;
+  if (!scanning) mode = 1;
+  return 0;
 }
 
 static int prepare_target(int action, unsigned prefix, unsigned payload) {
@@ -108,14 +107,8 @@ static int prepare_target(int action, unsigned prefix, unsigned payload) {
     scan_pos = scan_next = 0;
     scan_prefix = prefix;
     scan_payload = payload;
-#ifdef OPENLEPUS_RESCUE_DNS
-    if (prefix) {
-      scanning = 1;
-      return 1;
-    }
-#endif
-    while (scan_pos < END)
-      if (scan_batch() < 0) return -1;
+    scanning = 1;
+    return scan_resume ? 2 : 1;
   } else return -1;
   mode = action;
   return 0;
@@ -139,14 +132,6 @@ int stream_prepare(int action, unsigned target, unsigned prefix, unsigned payloa
   return prepare_target(action, prefix, payload);
 }
 
-int stream_scan(void) {
-  if (!scanning) return -1;
-  int status = scan_batch();
-  scanning = status > 0;
-  if (!status)
-    mode = 1;
-  return status;
-}
 
 int stream_store(unsigned sector, unsigned size) {
   if (!mode || !size || size % 512 || size > length ||
