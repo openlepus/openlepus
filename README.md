@@ -64,26 +64,32 @@ In an [early ARM64 QEMU experiment](https://github.com/openlepus/openlepus/pull/
 
 Each service uses only part of the executable. Linux maps code pages on demand, but scattered functions can make a short startup path touch many pages. Read-ahead may fetch nearby code before it runs or bring in pages the service never uses.
 
-The [optional ARM64 build](https://github.com/openlepus/openlepus/pull/521) uses LLVM function sections and the LLD linker to group functions by service. An optional profile keeps each service’s startup functions together. This preserves the previous grouping without rewriting assembly. The standard device build keeps its existing layout.
+Local ARM64 device and guest builds use LLVM function sections and LLD to group functions by service. [Release builds](https://github.com/openlepus/openlepus/pull/527) also sample startup in QEMU and relink the same object to keep each service’s startup code together. Replaying the saved `startup.profile` with identical inputs reproduces the layout. A fresh sample can vary with scheduling.
 
-We linked the same object file in two orders and ran eight cold boots per layout in ARM64 QEMU. The complete SquashFS root used 128 KiB blocks and the emulated SD card’s default 128 KiB read-ahead. The table shows medians.
+On [Compact SD](docs/bpi-r3-hardware.md#compact-sd), Linux reads the read-only SquashFS root on demand. U-Boot has already read the compressed image once to verify it. With initramfs, the whole executable is already in RAM.
 
-| Metric | Default link order | Grouped by service and startup |
+### Why sample each release?
+
+A small change can renumber compiler-generated symbols. After we renamed a function and added an asynchronous startup diagnostic, 548 of 1,416 names on the old list no longer matched. In an independent boot, the old list covered 61.0% of observed startup functions. Resampling covered 99.9%.
+
+We [compared layouts](https://github.com/openlepus/openlepus/pull/511) on that modified build in ARM64 QEMU. The complete SquashFS root used 128 KiB Zstd blocks. Linux kept its default 128 KiB read-ahead on the emulated SD card. Medians cover six cold boots per layout and exclude firmware verification.
+
+| Metric | Old list | Fresh sample |
 | --- | ---: | ---: |
-| Combined PSS of six services at startup | 8,394 KiB | 6,658 KiB |
-| SD reads at startup | 3,510 KiB | 2,786 KiB |
-| Root mount start to service readiness | 2,266 ms | 1,907 ms |
-| First Web navigation to live status | 756 ms | 832 ms |
-| Cumulative SD reads after first visit | 3,510 KiB | 3,487 KiB |
-| Compressed root image | 3,452 KiB | 3,496 KiB |
+| Six services’ combined startup PSS | 8,009 KiB | 6,631 KiB |
+| SD reads at startup | 3,430 KiB | 2,786 KiB |
+| Root mount start to service readiness | 2,092 ms | 1,955 ms |
+| First Web navigation to live status | 723 ms | 845 ms |
+| Cumulative SD reads after first visit | 3,548 KiB | 3,487 KiB |
+| Compressed root image | 3,492 KiB | 3,496 KiB |
 
-Startup PSS and SD reads both fell by about 21%, but some reads shifted to the first Web visit. By then cumulative reads were almost equal. PSS savings need not translate into the same amount of free RAM. With initramfs the whole executable already resides in memory.
+Startup PSS fell 17%, while the kernel’s estimate of system memory in use fell by only 76 KiB. Some reads shifted to the first Web visit, which took 122 ms longer.
 
 ### Why choose MoonBit’s LLVM backend?
 
 OpenLepus uses the same LLVM tools for Linux and firmware. MoonBit emits LLVM intermediate representation (IR) directly, so we can inspect and select code before generating machine instructions. For example, the [UEFI build](tools/firmware.mbtx) extracts just the boot entry point and the functions it calls. On Linux, MoonBit’s C backend with Clang and LLD can apply the same service grouping and startup order.
 
-In a [separate comparison](https://github.com/openlepus/openlepus/pull/511), both backends used that ordering policy and a full SquashFS root. Median peak PSS for the build process tree was 1,007 MiB with LLVM and 1,415 MiB with C. Across six paired ARM64 QEMU runs, the six services had similar median startup PSS (6,671 KiB with LLVM and 6,694 KiB with C). The C build showed live Web status sooner (682 ms with C vs. 808 ms with LLVM) and sustained higher HTTPS and DNS throughput. Performance on BPI-R3 hardware still needs verification.
+In a [separate comparison](https://github.com/openlepus/openlepus/pull/511), both backends grouped functions by service and startup phase and used a full SquashFS root. Median peak PSS for the build process tree was 1,007 MiB with LLVM and 1,415 MiB with C. Across six paired ARM64 QEMU runs, the six services had similar median startup PSS (6,671 KiB with LLVM and 6,694 KiB with C). The C build showed live Web status sooner (682 ms with C vs. 808 ms with LLVM) and sustained higher HTTPS and DNS throughput. Performance on BPI-R3 hardware still needs verification.
 
 ## Development
 
