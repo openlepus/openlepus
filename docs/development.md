@@ -128,6 +128,8 @@ When a change needs the normal windows before merge, dispatch [ARM64 system](../
 
 ### ARM64 suites
 
+The userspace cache key has two independent parts. The [input lists](../.github/ci/userspace-inputs.sh) separate native programs from the dashboard, pages and file lists. Both parts include module manifests, shared libraries, SDK setup, compiler driver, cross-build recipe and toolchain. Dashboard-only edits reuse matching ARM64 programs. A native miss runs the full guest build. A consumer missing either part rebuilds locally. Extend the [invalidation checks](../.github/ci/test-userspace-inputs.sh) when introducing a build input.
+
 The preparation job restores or builds the kernel, shared programs and pages once, even on a cold cache. Independent runners package their own archives and generate their own credentials. An explicit clean kernel run or an unidentified toolchain selects `all`, which builds Linux once and runs the dependent suites in sequence. Standalone Rescue has its own job.
 
 | Suite | Responsibility |

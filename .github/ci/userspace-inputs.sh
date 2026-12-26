@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Run immediately after checkout. Fingerprint tracked modes, paths and blobs.
+# Include the whole workspace graph on both sides, including newly added modules.
+set -euo pipefail
+common=(moon.work ':(glob)**/moon.mod' ':(glob)**/moon.mod.json'
+        tools/driver.mbtx tools/prepare-llvm.sh tools/install-moonbit.sh
+        tools/ubuntu-packages.sh .github/actions/setup-moonbit .github/ci/userspace-inputs.sh)
+digest() {
+  {
+    git ls-files --stage -z -- "${common[@]}"
+    git ls-files --stage -z -- "$@"
+  } | sha256sum | cut -d' ' -f1
+}
+
+# Dashboard is Wasm-only. Rescue firmware is outside the Linux workspace.
+# A manifest edit still invalidates both keys.
+native=$(digest apps libs services \
+  ':!apps/dashboard' ':!apps/rescue' ':!apps/manager/build_pages' ':!apps/manager/rescue_pages')
+web=$(digest apps/dashboard apps/manager/build_pages apps/manager/internal/artifacts \
+  libs assets platform/linux/initramfs.list)
+echo "native=arm64-$native"
+echo "web=web-$web"
