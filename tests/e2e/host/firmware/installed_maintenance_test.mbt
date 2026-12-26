@@ -2,16 +2,24 @@
 priv struct Uart {
   mut text : String
   mut cursor : Int32
+  changed : @aqueue.Queue[Bool]
+}
+
+///|
+fn Uart::new() -> Uart {
+  { text: "", cursor: 0, changed: @aqueue.Queue(kind=DiscardOldest(1)), }
 }
 
 ///|
 fn Uart::append(self : Uart, chunk : String) -> Unit {
+  // Only the reader waits. Coalesce notifications, never the buffered text.
   self.text += chunk
   if self.text.length() > 262144 {
     let drop = self.text.length() - 131072
     self.text = self.text[drop:].to_owned()
     self.cursor = (self.cursor - drop).max(0)
   }
+  ignore(try! self.changed.try_put(true))
 }
 
 ///|
@@ -23,7 +31,7 @@ async fn Uart::expect(self : Uart, marker : String) -> String {
           self.cursor += i + marker.length()
           break self.text[start:self.cursor].to_owned()
         }
-        @async.sleep(25)
+        ignore(self.changed.get())
       }
     })
     is Some(text) else {
@@ -80,9 +88,7 @@ async fn installed_shell(
     ) {
     return
   }
-  board(b => {
-    @async.with_timeout(timeout, () => action(b, { text: "", cursor: 0, }))
-  })
+  board(b => @async.with_timeout(timeout, () => action(b, Uart::new())))
 }
 
 ///|
@@ -342,8 +348,23 @@ async fn shell_web(transition : Bool) -> Unit {
 }
 
 ///|
+async test "installed UART wakes on split markers and keeps trailing data" {
+  let uart = Uart::new()
+  @async.with_timeout(1000, () => {
+    @async.with_task_group(group => {
+      group.spawn_bg(() => {
+        uart.append("le")
+        uart.append("pus> ready")
+      })
+      assert_eq(uart.expect("lepus> "), "lepus> ")
+      assert_eq(uart.expect("ready"), "ready")
+    })
+  })
+}
+
+///|
 async test "installed UART retains an early prompt across routing readiness" {
-  let uart : Uart = { text: "", cursor: 0, }
+  let uart : Uart = Uart::new()
   uart.append("Press Enter to open the demo ")
   uart.append("shell\r\nrouting ready\r\n")
   assert_eq(
