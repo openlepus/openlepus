@@ -392,7 +392,9 @@ jobs:
           npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
           moon run tools/image.mbtx -- device
           moon run tools/image.mbtx -- bpi-r3
-          moon run tools/e2e.mbtx -- board
+          # host-tools runs the fixed trace parser vectors once for all profiles.
+          moon run tools/e2e.mbtx -- bpi-r3-dashboard
+          moon run tools/e2e.mbtx -- bpi-r3-lan
       - name: Verify offline first boot on two fresh virtual cards
         run: |
           moon run tools/image.mbtx -- device --tf-local
@@ -433,7 +435,7 @@ jobs:
           OPENLEPUS_BPI_R3_TARGET=tf-local-rescue moon run tools/e2e.mbtx -- bpi-r3-rescue
           moon run tools/image.mbtx -- bpi-r3 --rescue
           export OPENLEPUS_BPI_R3_TARGET=rescue
-          moon run tools/e2e.mbtx -- bpi-r3
+          moon run tools/e2e.mbtx -- bpi-r3-dashboard
           moon run tools/e2e.mbtx -- bpi-r3-rescue
       - name: Cache the pinned Compact SD release
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -451,7 +453,7 @@ jobs:
           moon run tools/firmware.mbtx -- rescue --uboot
           moon run tools/image.mbtx -- bpi-r3 --uboot-rescue
           export OPENLEPUS_BPI_R3_TARGET=uboot-rescue
-          moon run tools/e2e.mbtx -- bpi-r3
+          moon run tools/e2e.mbtx -- bpi-r3-dashboard
           moon run tools/e2e.mbtx -- bpi-r3-rescue
 
   guest:

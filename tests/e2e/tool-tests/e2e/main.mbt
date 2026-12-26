@@ -143,6 +143,7 @@ fn plan(files : Array[String], options : ArrayView[String]) -> Plan raise {
     }
     let targets = match file {
       "bpi-r3-lan" => ["bpi_r3/lan_test.mbt"]
+      "bpi-r3-dashboard" => ["bpi_r3/dashboard_test.mbt"]
       "bpi-r3" => ["bpi_r3/dashboard_test.mbt", "bpi_r3/trace"]
       "guest" => ["guest/dashboard_test.mbt"]
       "guest-plan" => ["guest/plan_test.mbt"]
