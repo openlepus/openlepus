@@ -102,6 +102,8 @@ Project tools and tests use the same setting. Direct `moon build` and `moon run`
 
 Start with formatting, checks and tests for the affected packages. Inspect generated interfaces and exercise the changed behavior. Push a reviewable revision and use the hosted runs for integration and regression results. Continue reviewing the diff while they run. Reproduce failures locally or add a focused check when the hosted suites miss an acceptance criterion.
 
+For a failed ARM64 case, inspect the first attempt before retrying. The [E2E timeline](../tests/e2e/host/lab/evidence.mbt) records recent guest and browser milestones on one clock per observed case. Download the job’s `e2e-*` artifact within three days or set `OPENLEPUS_E2E_EVIDENCE` to an absolute directory locally. The JSON includes host CPU, memory and I/O pressure over the last ten seconds when available. A terminated runner may leave no report.
+
 | Run | Coverage |
 | --- | --- |
 | [CI](../.github/workflows/ci.yml) on pull requests, merge groups and `main` | Formatting, generated interfaces, LLVM and Wasm-GC tests and builds, [MoonBit coverage](#moonbit-coverage), tools, Chrome dashboard recovery and interface regressions |

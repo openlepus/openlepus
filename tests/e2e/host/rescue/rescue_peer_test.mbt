@@ -84,7 +84,7 @@ async fn with_peer(
   let vm = guest.peer(mode)
   defer @async.protect_from_cancel(() => vm.machine.stop())
   @async.with_timeout(45000, () => {
-    @async.with_task_group(group => {
+    @lab.observed(group => {
       let address = match vm.until("^wr ").split(" ").to_array() {
         ["wr", "static", "10.0.2.20"] if mode == "static" => "10.0.2.20"
         ["wr", "bound", ip, ms] if mode != "static" => {

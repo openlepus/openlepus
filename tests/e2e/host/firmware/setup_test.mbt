@@ -1,10 +1,11 @@
 ///|
-async fn first_setup(locale : String) -> Unit {
+#callsite(autofill(loc))
+async fn first_setup(locale : String, loc~ : SourceLoc) -> Unit {
   if !enabled(!install, "installed EFI guest") {
     return
   }
   let lane = if locale == "zh-CN" { timeout_gate } else { gate }
-  board(lane~, b => {
+  board(lane~, loc~, b => {
     @async.with_timeout(300000, () => {
       let router = b.boot("router")
       ignore(router.until("routing ready"))
