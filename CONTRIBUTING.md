@@ -32,7 +32,7 @@ If a check fails, investigate the failed attempt before retrying. Confirm the me
 
 ## Sharing a change
 
-Use English for issues, pull requests, technical documentation and commits. Keep both [English](README.md) and [Simplified Chinese](README_zh_CN.md) introductions aligned.
+Use English for issues, pull requests, technical documentation and commits. Maintain the first-use guide and architecture diagram in English and Simplified Chinese. Follow the [documentation guidelines](AGENTS.md#documentation). Keep both [English](README.md) and [Simplified Chinese](README_zh_CN.md) introductions aligned.
 
 In Chinese text and diagrams, prefer established Chinese terms. When a technical term has no widely accepted translation, keep the English term, such as *multi-call binary*, and explain its meaning in plain Chinese on first use where helpful.
 

@@ -12,7 +12,7 @@ Host tests cover editing and session state. The optional native UART image has a
 
 Build the device archive with `moon run tools/image.mbtx -- device --hardware --native-shell`, then package the matching BPI-R3 card with `moon run tools/image.mbtx -- bpi-r3 --hardware MAC_FILE --native-shell`. The private archive is written to `device-hardware-native-shell`, and the card image to `bpi-r3/hardware-native-shell-disk`.
 
-On the opt-in native profile, PID 1 starts `/bin/lsh` directly on a supported console. Press Enter to open a fresh session. The 0.0.1 demo requires no username or password. Anyone with access to the UART can run the commands in the selected catalog. Keep the console physically isolated. An idle session ends after 15 minutes. The default production profile keeps UART log-only.
+On the opt-in native profile, PID 1 starts `/bin/lsh` directly on a supported console. Press Enter to open a fresh session. The maintenance console requires no login. Anyone with access to the UART can run the commands in the selected catalog. Keep the console physically isolated. An idle session ends after 15 minutes. The default production profile keeps UART log-only.
 
 PID 1 publishes a root-readable file containing only the router role, service profile, LAN and WAN names and the boot-session identifier. The native shell imports that bounded context when a session starts. This file contains no authentication material and does not grant privileges. Diagnostic commands remain read-only. Exit ends the session and PID 1 restarts the maintenance process, waiting for Enter again.
 
