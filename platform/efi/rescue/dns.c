@@ -141,11 +141,13 @@ int dns_snapshot(int index, UINT32 now, UINT32 *state) {
   return 1;
 }
 
-int dns_prefix(int index, int offset) {
+void dns_prefix(int index, int offset, unsigned char *dst) {
   struct client *slot = &peers[index];
-  if (offset < 0 || offset + 2 > slot->received)
-    return 0;
-  return slot->rx[offset] * 256 + slot->rx[offset + 1];
+  if (offset < 0 || offset + 2 > slot->received) {
+    dst[0] = dst[1] = 0;
+    return;
+  }
+  memcpy(dst, slot->rx + offset, 2);
 }
 void dns_complete(int index, int length, UINT32 now) {
   peers[index].complete = length;

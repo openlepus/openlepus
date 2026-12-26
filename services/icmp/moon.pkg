@@ -2,7 +2,7 @@ import {
   "openlepus/model/icmp" @echo,
   "openlepus/services/linux",
   "moonbitlang/core/async",
-  "moonbitlang/core/encoding/utf8",
+  "openlepus/model",
 }
 
 options(

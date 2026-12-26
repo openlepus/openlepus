@@ -55,7 +55,7 @@ void probe_free(void *ptr) {
 K_MUTEX_DEFINE(switch_lock);
 extern int management_start(void);
 extern void lan_ingress(int, const struct device *, int, const uint8_t *,
-                        size_t);
+                        size_t, int, int);
 extern void interrupt_flash_once(void);
 extern int __real_net_recv_data(struct net_if *, struct net_pkt *);
 K_MSGQ_DEFINE(frames, sizeof(struct net_pkt *), 4, 8);
@@ -137,8 +137,9 @@ int read_frame(uint8_t *input, int cap) {
   return ok ? (port << 16) | (int)len : -1;
 }
 
-void deliver_local(int slot, int port, const uint8_t *frame, int len) {
-  lan_ingress(slot, ports[port - 1], port, frame, len);
+void deliver_local(int slot, int port, const uint8_t *frame, int len,
+                   int header, int host) {
+  lan_ingress(slot, ports[port - 1], port, frame, len, header, host);
 }
 
 int write_frame(int port, const uint8_t *output, int size) {

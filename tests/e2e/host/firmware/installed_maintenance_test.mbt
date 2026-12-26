@@ -27,7 +27,11 @@ async fn Uart::expect(self : Uart, marker : String) -> String {
       }
     })
     is Some(text) else {
-    fail("missing installed UART marker " + marker)
+    let pending = self.text.length() - self.cursor
+    let routed = self.text.contains("routing ready")
+    fail(
+      "missing installed UART marker \{marker} (pending chars=\{pending}, routing ready=\{routed})",
+    )
   }
   text
 }
@@ -207,10 +211,12 @@ async fn shell_web(transition : Bool) -> Unit {
   installed_shell(if transition { 240000 } else { 150000 }, (b, uart) => {
     let switch_port = @lab.free_port()
     let router = b.boot("router", on_chunk=s => uart.append(s), switch_port~)
+    // Charge cold boot to the router readiness deadline. The UART observer
+    // retains an earlier prompt independently of the console line queue.
+    ignore(router.until("routing ready"))
     if !transition {
       uart.enter(router)
     }
-    ignore(router.until("routing ready"))
     ignore(router.until("^trial windows wired=30$"))
     let upstream = b.boot("upstream")
     let mut probes = 0
@@ -333,6 +339,19 @@ async fn shell_web(transition : Bool) -> Unit {
       },
     )
   })
+}
+
+///|
+async test "installed UART retains an early prompt across routing readiness" {
+  let uart : Uart = { text: "", cursor: 0, }
+  uart.append("Press Enter to open the demo ")
+  uart.append("shell\r\nrouting ready\r\n")
+  assert_eq(
+    uart.expect("Press Enter to open the demo shell"),
+    "Press Enter to open the demo shell",
+  )
+  uart.append("lepus> ")
+  assert_eq(uart.expect("lepus> "), "\r\nrouting ready\r\nlepus> ")
 }
 
 ///|

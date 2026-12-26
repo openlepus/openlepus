@@ -88,7 +88,9 @@ async fn probe_using(
     fail("invalid IPv4 address")
   }
   let identifier : FixedArray[Int32] = [0]
-  let address = @utf8.encode(target + "\u0000")
+  guard @model.ipv4_bytes(target) is Some(address) else {
+    fail("echo socket failed (errno 22)")
+  }
   let fd = open(address, identifier)
   guard fd >= 0 else { fail("echo socket failed (errno \{-fd})") }
   defer ignore(@linux.close_fd(fd))

@@ -44,6 +44,8 @@ extern "C" fn deliver_local(
   port : Int32,
   data : FixedArray[Byte],
   length : Int32,
+  header : Int32,
+  host : Int32,
 ) -> Unit = "deliver_local"
 
 ///|
@@ -55,10 +57,14 @@ extern "C" fn report_frame(
 ) -> Unit = "report_frame"
 
 ///|
-#borrow(body, name, info)
+let lab_header : FixedArray[Byte] = FixedArray::make(7, 0)
+
+///|
+#borrow(body, name, lab, info)
 extern "C" fn http_take(
   body : FixedArray[Byte],
   name : FixedArray[Byte],
+  lab : FixedArray[Byte],
   info : FixedArray[UInt32],
 ) -> Int32 = "http_take"
 
@@ -78,15 +84,18 @@ fn service_turn() -> Bool {
   defer leave()
   switch_tick(now_ms())
   let info = request_info
-  if http_take(edit, host_name, info) != 0 {
-    let allowed = if info[0] == 0x0a00020fU {
-      1
+  if http_take(edit, host_name, lab_header, info) != 0 {
+    let allowed = if info[2] != 6U ||
+      Bytes::from_array(lab_header[:6]) != b"switch" {
+      0
+    } else if info[0] == 0x0a00020fU {
+      if info[1] >= 10U && Bytes::from_array(host_name[:10]) == b"127.0.0.1:" {
+        1
+      } else {
+        0
+      }
     } else {
-      accepts_host(
-        info[0],
-        info[1].reinterpret_as_int(),
-        info[2].reinterpret_as_int(),
-      )
+      accepts_host(info[0], info[1].reinterpret_as_int())
     }
     http_finish(
       manage(
@@ -113,7 +122,21 @@ fn forward_frame(port : Int32, length : Int32) -> Bool {
   defer leave()
   let mask = egress(port, length, now_ms())
   if mask >= 32 {
-    deliver_local(mask - 32, port, incoming, length)
+    let header = if incoming[12] == 0x81 &&
+      (incoming[14] != 0 || incoming[15] != 0) {
+      18
+    } else {
+      14
+    }
+    guard length >= header + 16 else { return false }
+    deliver_local(
+      mask - 32,
+      port,
+      incoming,
+      length,
+      header,
+      incoming[header + 15].to_int(),
+    )
     return true
   }
   for p in 1..<=5 {

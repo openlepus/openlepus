@@ -158,7 +158,40 @@ fn dhcp_stop() -> Unit {
 extern "C" fn packet_data() -> Frame = "packet_data"
 
 ///|
-extern "C" fn packet_kind(size : Int32) -> Int32 = "packet_kind"
+let dns_profile : Ref[Bool] = Ref(false)
+
+///|
+/// Ethernet plus the longest IPv4 and UDP headers. The DHCP engine checks
+/// the complete datagram after this routing decision.
+let packet_header : FixedArray[Byte] = FixedArray::make(82, 0)
+
+///|
+fn packet_kind(size : Int32) -> Int32 {
+  guard size >= 34 else { return 0 }
+  let h = packet_header
+  ignore(
+    read_frame(
+      h,
+      packet_data(),
+      (if size < 82 { size } else { 82 }).to_uint64(),
+    ),
+  )
+  guard h[12] == 8 else { return 0 }
+  if size >= 42 && h[13] == 6 {
+    return 1
+  }
+  guard h[13] == 0 && h[23] == 17 else { return 0 }
+  // DNS-enabled firmware shares UDP with lwIP even if DNS failed to bind.
+  if !dns_profile.val {
+    return 2
+  }
+  let udp = 14 + (h[14].to_int() & 15) * 4
+  if udp >= 34 && udp + 8 <= size && h[udp + 2] == 0 && h[udp + 3] == 67 {
+    2
+  } else {
+    0
+  }
+}
 
 ///|
 extern "C" fn report_unavailable(service : Int32) -> Unit = "unavailable"
