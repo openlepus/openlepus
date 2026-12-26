@@ -18,4 +18,4 @@ if command -v node || command -v npm; then
 fi
 moon run tools/e2e.mbtx -- host-tools
 moon run tools/e2e.mbtx -- guest-plan
-moon -C tests/e2e/host test firmware/uart_test.mbt lab/forwarding_wbtest.mbt network bpi_r3/serial_test.mbt bpi_r3/trace --deny-warn
+moon -C tests/e2e/host test firmware/uart_test.mbt lab network bpi_r3/serial_test.mbt bpi_r3/trace --deny-warn

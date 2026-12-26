@@ -89,12 +89,16 @@ pub async fn Console::lease(client : Console, last~ : Int32 = 150) -> String {
 }
 
 ///|
+#callsite(autofill(loc))
 pub async fn console(
+  role~ : String = "guest",
+  loc~ : SourceLoc,
   group : @async.TaskGroup,
   args : Array[String],
   on_line~ : (String) -> Unit = _ => (),
   on_chunk? : (String) -> Unit,
 ) -> Console {
+  let observe_line = observer(group, role~, loc~)
   let machine = launch(group, "qemu-system-aarch64", args)
   let lines : @aqueue.Queue[String] = @aqueue.Queue(kind=DiscardOldest(4096))
   group.spawn_bg(no_wait=true, () => {
@@ -109,6 +113,7 @@ pub async fn console(
         guard pending.length() <= 65536 else { fail("serial line too long") }
         for i in 0..<(parts.length() - 1) {
           let line = parts[i].trim_end().to_owned()
+          observe_line(line)
           on_line(line)
           lines.put(line)
         }
@@ -117,6 +122,7 @@ pub async fn console(
     }
     while machine.child.stdout.text.read_line() is Some(raw) {
       let line = raw.trim_end().to_owned()
+      observe_line(line)
       on_line(line)
       lines.put(line)
     }

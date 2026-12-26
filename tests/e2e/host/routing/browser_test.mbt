@@ -6,7 +6,12 @@ let wan_slot : @async.Mutex = @async.Mutex()
 /// Native owns test selection, temporary storage and the outer deadline.
 /// Browser scenarios use the Playwright backend, with a separate process
 /// per case to keep guest identities and browser state isolated.
-async fn browser(scenario : String, timeout~ : Int32 = 480000) -> Unit {
+#callsite(autofill(loc))
+async fn browser(
+  scenario : String,
+  timeout~ : Int32 = 480000,
+  loc~ : SourceLoc,
+) -> Unit {
   let lane = if scenario == "wan" { wan_slot } else { slot }
   lane.acquire()
   defer lane.release()
@@ -16,7 +21,7 @@ async fn browser(scenario : String, timeout~ : Int32 = 480000) -> Unit {
   let dir = @fs.tmpdir(prefix="openlepus-routing-")
   defer @async.protect_from_cancel(() => @fs.remove(dir, recursive=true))
   @async.with_timeout(timeout + 60000, () => {
-    @async.with_task_group(group => {
+    @lab.observed(loc~, group => {
       let network : Network = {
         group,
         dir,

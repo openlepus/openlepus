@@ -27,7 +27,9 @@ pub async fn build_probe() -> Unit {
 ///|
 /// Run the Playwright client while the Native test owns the guest. Commands
 /// are serialized because two consumers cannot share one serial cursor.
+#callsite(autofill(loc))
 pub async fn run_browser(
+  loc~ : SourceLoc,
   group : @async.TaskGroup,
   args : Array[String],
   extra_env : Map[String, String],
@@ -35,6 +37,8 @@ pub async fn run_browser(
 ) -> Unit {
   guard @env.rand(24) is Some(bytes) else { fail("missing entropy") }
   let token = @hex.encode(bytes)
+  let note = observer(group, role="browser", loc~)
+  note("browser started")
   let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
   defer server.close()
   let failure : Ref[Error?] = Ref(None)
@@ -49,14 +53,17 @@ pub async fn run_browser(
         let body = @utf8.decode(conn.read_all())
         lock.acquire()
         defer lock.release()
+        note("control request")
         let result = dispatch(req.path, body) catch {
           err => {
+            note("control failed")
             failure.val = Some(err)
             println(err)
             conn.send_response(500, "Native fixture failed")
             return
           }
         }
+        note("control completed")
         conn.send_response(200, "OK")
         conn.write(@utf8.encode(result))
       },
@@ -76,6 +83,7 @@ pub async fn run_browser(
       accepted_exit_code=c => c == 0,
     ),
   )
+  note("browser finished")
   if failure.val is Some(err) {
     raise err
   }

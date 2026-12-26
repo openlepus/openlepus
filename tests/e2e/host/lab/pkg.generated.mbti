@@ -20,7 +20,8 @@ pub async fn check_https(String, String, String, Bool, firmware? : Bool, recover
 
 pub fn checksum(Bytes) -> Bytes
 
-pub async fn console(@async.TaskGroup, Array[String], on_line? : (String) -> Unit, on_chunk? : (String) -> Unit) -> Console
+#callsite(autofill(loc))
+pub async fn console(role? : String, loc~ : SourceLoc, @async.TaskGroup, Array[String], on_line? : (String) -> Unit, on_chunk? : (String) -> Unit) -> Console
 
 pub async fn damaged_disk(String) -> Unit
 
@@ -45,6 +46,12 @@ pub fn link(Array[String], String, String, String, control? : Bool) -> Unit
 
 pub async fn load(String) -> Bytes
 
+#callsite(autofill(loc))
+pub async fn observed(loc~ : SourceLoc, async (@async.TaskGroup) -> Unit) -> Unit
+
+#callsite(autofill(loc))
+pub fn observer(@async.TaskGroup, role? : String, loc~ : SourceLoc) -> (String) -> Unit
+
 pub async fn pack_root(String, Array[String]) -> String
 
 pub async fn production(String, String, String, tf? : Bool) -> Unit
@@ -61,7 +68,8 @@ pub fn root_disk(String) -> Array[String]
 
 pub fn router_cpus() -> String raise
 
-pub async fn run_browser(@async.TaskGroup, Array[String], Map[String, String], async (String, String) -> String) -> Unit
+#callsite(autofill(loc))
+pub async fn run_browser(loc~ : SourceLoc, @async.TaskGroup, Array[String], Map[String, String], async (String, String) -> String) -> Unit
 
 pub async fn sizes(String) -> (Int32, Int32)
 
