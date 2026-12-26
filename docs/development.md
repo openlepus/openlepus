@@ -154,7 +154,7 @@ The [MoonBit setup action](../.github/actions/setup-moonbit/action.yml) rechecks
 
 The [ARM64 input cache](../.github/actions/arm64-inputs/action.yml) uses the system image recipes for the Ubuntu sysroot, EFI headers and Alpine guest packages. The userspace job prepares the public Alpine store before guests start. Jobs check file digests on restore and rebuild missing or damaged entries through apt or apk. Per-image file lists, identities and private disks remain local. Entries rotate daily in UTC and on recipe changes. Host QEMU and LLVM still follow the runner package checks.
 
-Standalone Rescue waits only for suite selection. The virtual kernel and ARM64 programs build independently. The shared userspace job renders pages without packing an archive. Each Linux guest packs its own initramfs with the matching kernel tools. BPI-R3 uses its own kernel and can start as soon as selection and userspace are ready.
+Standalone Rescue waits only for suite selection. The virtual kernel and ARM64 programs build independently. The shared userspace job renders pages without packing an archive. The development guest and release sampler boot a read-only SquashFS disk built from the matching kernel tools’ staging archive. BPI-R3 uses its own kernel and can start as soon as selection and userspace are ready.
 
 The kernel cache contains only the ARM64 image, archiver and configuration. Its key includes the toolchain packages, Linux recipe and virtual board configuration. The userspace key covers the application and library sources, assets, initramfs list, SDK setup, compiler driver, cross-build recipe and toolchain. Each runner checks its toolchain after installing dependencies and can rebuild from source on a cache miss.
 

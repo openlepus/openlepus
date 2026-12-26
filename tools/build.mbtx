@@ -499,7 +499,8 @@ fn archive() -> Plan raise {
   let args = ["-t", "0", "-o", archive, build_dir + "/pages/initramfs.list"]
   @sh.seq([
     @sh.step("Pack initramfs with gen_init_cpio", pack.command(gen, args)),
-    task("Report guest archive", () => println("Guest archive: \{archive}")),
+    sh["Pack guest SquashFS"] <+
+      "moon run tools/rootfs.mbtx -- \{build_dir}/kernel/root.sqfs \{archive}",
   ])
 }
 

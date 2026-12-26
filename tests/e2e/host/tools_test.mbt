@@ -53,7 +53,7 @@ async test "the launcher and tests use only the selected build directory" {
     tool("run", ["guest"], env~)
   }
   let kernel = "kernel/out/arch/arm64/boot/Image"
-  let archive = "kernel/initramfs.cpio"
+  let archive = "kernel/root.sqfs"
   for directory in [false, true] {
     if directory {
       @fs.mkdir(d + "/kernel/out/arch/arm64/boot", recursive=true)
@@ -69,10 +69,19 @@ async test "the launcher and tests use only the selected build directory" {
   for path in [relative_dir(d), d] {
     env["OPENLEPUS_BUILD_DIR"] = path
     let flags = lines(launch().ok())
-    for (flag, file) in [("-kernel", kernel), ("-initrd", archive)] {
+    for (flag, file) in [("-kernel", kernel), ("-drive", archive)] {
       assert_eq(@shared.build_path(root, path, file), d + "/" + file)
       guard flags.search(flag) is Some(i) else { fail("missing " + flag) }
-      let arg = @path.Path(flags[i + 1])
+      let arg = @path.Path(
+        if flag == "-drive" {
+          flags[i + 1]
+          .strip_prefix("if=none,format=raw,readonly=on,id=sysroot,file=")
+          .unwrap()
+          .to_owned()
+        } else {
+          flags[i + 1]
+        },
+      )
       let actual = if arg.is_absolute() {
         arg
       } else {
@@ -89,7 +98,7 @@ async test "system trials use the same emulator for version checks and guest lau
   defer @fs.remove(d, recursive=true)
   for
     input in [
-      "kernel/out/arch/arm64/boot/Image", "kernel/initramfs.cpio", "lab.cpio", "admin/router.cpio",
+      "kernel/out/arch/arm64/boot/Image", "kernel/root.sqfs", "lab.cpio", "admin/router.cpio",
       "wired/router.cpio", "wired/identity.cpio", "wired/boot.cpio",
     ] {
     let path = d + "/" + input
