@@ -12,16 +12,21 @@ struct Board {
 }
 
 ///|
+/// One extra private disk may wait for a real timeout alongside the main cases.
+let timeout_gate : @async.Mutex = @async.Mutex()
+
+///|
 #callsite(autofill(loc))
 async fn board(
   loc~ : SourceLoc,
   action : async (Board) -> Unit,
   blank~ : Bool = false,
+  lane~ : @async.Mutex = gate,
 ) -> Unit {
+  lane.acquire()
+  defer lane.release()
   let finish = @lab.timer("installed", loc~)
   defer finish()
-  gate.acquire()
-  defer gate.release()
   guard env("EFI") != "" && env("SERVICES") is ("" | "combined") else {
     fail("Set OPENLEPUS_EFI and use the installed service profile")
   }

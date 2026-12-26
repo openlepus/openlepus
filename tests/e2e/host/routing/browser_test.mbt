@@ -1,10 +1,15 @@
 ///|
+/// The WAN case spends most of its time waiting for real lease transitions.
+let wan_slot : @async.Mutex = @async.Mutex()
+
+///|
 /// Native owns test selection, temporary storage and the outer deadline.
 /// Browser scenarios use the Playwright backend, with a separate process
 /// per case to keep guest identities and browser state isolated.
 async fn browser(scenario : String, timeout~ : Int32 = 480000) -> Unit {
-  slot.acquire()
-  defer slot.release()
+  let lane = if scenario == "wan" { wan_slot } else { slot }
+  lane.acquire()
+  defer lane.release()
   let finish = @lab.timer("routing/" + scenario)
   defer finish()
   ignore(@lab.profile())
