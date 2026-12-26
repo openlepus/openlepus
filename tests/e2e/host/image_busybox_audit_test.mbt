@@ -88,6 +88,8 @@ fn entry(
   data : String,
   ino : Int32,
   links~ : Int32 = 1,
+  uid~ : Int32 = 0,
+  device~ : (Int32, Int32) = (0, 0),
 ) -> Bytes {
   let filename = @utf8.encode(name + "\u0000")
   let body = @utf8.encode(data)
@@ -97,15 +99,15 @@ fn entry(
     value in [
       ino,
       mode,
-      0,
+      uid,
       0,
       links,
       0,
       body.length(),
       0,
       0,
-      0,
-      0,
+      device.0,
+      device.1,
       filename.length(),
       0,
     ] {
@@ -152,6 +154,55 @@ fn[T] rejects(check : () -> T raise, reason : String) -> Unit raise {
   guard result is Err(err) else { fail("expected rejection " + reason) }
   let msg = err.to_string()
   assert_true(msg.contains(reason), msg~)
+}
+
+///|
+fn tf_inventory(
+  key~ : String = "/run/device/server.key\u0000",
+  mode~ : Int32 = 0o040500,
+  console~ : (Int32, Int32) = (5, 1),
+  page~ : String = "en",
+  uid~ : Int32 = 0,
+  program~ : String = "program",
+  extra~ : Array[Bytes] = [],
+) -> Unit raise {
+  let files = @shared.new_system()
+  @shared.expect_file(
+    files, "/etc/admin.key", 0o120777, b"/run/device/server.key\x00",
+  )
+  @shared.expect_file(files, "/etc/tf-local", 0o040500, b"")
+  @shared.expect_file(files, "/dev/console", 0o020600, b"")
+  @shared.expect_file(files, "/www/index.html", 0o100444, b"en")
+  let items = [
+    entry("etc/admin.key", 0o120777, key, 1),
+    entry("etc/tf-local", mode, "", 2, links=2),
+    entry("dev/console", 0o020600, "", 3, device=console),
+    entry("www/index.html", 0o100444, page, 4),
+    entry("sbin/lepus", 0o100755, program, 5, uid~),
+    ..extra,
+  ]
+  @shared.check_template(
+    @shared.open_archive(newc(items)),
+    @shared.new_system(),
+    ["/sbin/lepus"],
+    files,
+  )
+}
+
+///|
+test "TF inventory rejects undeclared files, substituted resources and private material" {
+  tf_inventory()
+  let bad = "unexpected TF entry"
+  rejects(() => tf_inventory(extra=[entry("etc/other", 0o100644, "", 6)]), bad)
+  rejects(() => tf_inventory(key="/state/server.key\u0000"), bad)
+  rejects(() => tf_inventory(mode=0o040755), bad)
+  rejects(() => tf_inventory(console=(5, 2)), "wrong TF console")
+  rejects(() => tf_inventory(page="zh"), bad)
+  rejects(() => tf_inventory(uid=1000), "ownership")
+  rejects(
+    () => tf_inventory(program="-----BEGIN PRIVATE KEY-----"),
+    "private material",
+  )
 }
 
 ///|
