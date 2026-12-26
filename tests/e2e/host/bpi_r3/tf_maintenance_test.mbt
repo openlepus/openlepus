@@ -1,5 +1,5 @@
 ///|
-async fn template(maintenance : Bool, input? : Bytes) -> Unit {
+async fn template(maintenance : Bool) -> Unit {
   let name = if maintenance {
     "device-tf-local-native-shell"
   } else {
@@ -8,12 +8,7 @@ async fn template(maintenance : Bool, input? : Bytes) -> Unit {
   let names = @fs.readdir(@lab.artifact(name))
   names.sort()
   assert_eq(names, ["boot.cpio", "root.sqfs"])
-  let a = @shared.open_archive(
-    match input {
-      Some(data) => data
-      None => @lab.load(name + "/boot.cpio")
-    },
-  )
+  let a = @shared.open_archive(@lab.load(name + "/boot.cpio"))
   assert_eq(@shared.audit(a), [])
   let files = @shared.new_system()
   fn add(path : String, mode : Int32, data : Bytes) -> Unit {
