@@ -5,6 +5,10 @@ on:
     branches: [main]
     paths-ignore: ['docs/**', '**.md']
   workflow_call:
+    inputs:
+      selection:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       compatibility:
@@ -54,8 +58,6 @@ jobs:
       toolchain: ${{ steps.tools.outputs.digest }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          fetch-depth: ${{ github.event_name == 'merge_group' && '0' || '2' }}
       - name: Prepare the shared Linux toolchain
         id: tools
         if: ${{ !inputs.clean_kernel }}
@@ -93,27 +95,22 @@ jobs:
       - name: Select trials and independent suites
         id: plan
         env:
-          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          SELECTION: ${{ inputs.selection }}
           FULL: ${{ inputs.full_trials || inputs.clean_kernel || false }}
           TOOLCHAIN: ${{ steps.tools.outputs.digest }}
           HTTPS_BOOTS: ${{ inputs.https_boots || 0 }}
           BOARD_ONLY: ${{ inputs.bpi_r3_rescue || false }}
         run: |
-          base=
-          case "$GITHUB_EVENT_NAME" in
-            pull_request) base=HEAD^1 ;;
-            merge_group) base=${GROUP_BASE:?} ;;
-          esac
           mode=quick
           if [[ "$GITHUB_EVENT_NAME" == push || "$FULL" == true ]]; then
             mode=full
           fi
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
-          if [[ -n "$base" ]]; then
-            # Include both sides of moves. Fail if the merge parent is missing.
-            git diff --no-renames --name-only -z "$base" HEAD > "$RUNNER_TEMP/guest-paths"
+          if [[ -z "$SELECTION" ]]; then
+            bash .github/ci/guest-plan.sh
+            SELECTION=$(cat "$RUNNER_TEMP/selection.json")
           fi
-          bash .github/ci/guest-plan.sh
+          jq -r 'to_entries[] | "\(.key)=\(.value|tojson)"' <<< "$SELECTION" >> "$GITHUB_OUTPUT"
       # Stop before image.mbtx lab. Only public programs and pre-rendered
       # pages can be shared, never an archive, a key or a provisioned disk.
       - name: Identify ARM64 userspace inputs

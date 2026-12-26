@@ -27,7 +27,6 @@ async fn plan(
   if !paths.is_empty() {
     @fs.write_text(dir + "/guest-paths", paths.join("\u0000") + "\u0000")
   }
-  let output = dir + "/out"
   let result = @process.run(
     "bash",
     [".github/ci/guest-plan.sh"],
@@ -36,7 +35,6 @@ async fn plan(
     extra_env={
       "PATH": @env.get_env_var("PATH").unwrap(),
       "RUNNER_TEMP": dir,
-      "GITHUB_OUTPUT": output,
       "GITHUB_STEP_SUMMARY": dir + "/summary",
       "GITHUB_EVENT_NAME": event,
       "TOOLCHAIN": toolchain,
@@ -49,18 +47,12 @@ async fn plan(
     return Json::null()
   }
   assert_eq(result.exit_code, 0)
-  let fields : Map[String, Json] = Map([])
-  for row in @fs.read_text(output).trim().split("\n") {
-    guard row.split("=").to_array() is [key, value] else {
-      fail("invalid plan")
-    }
-    fields[key.to_owned()] = @json.parse(value.to_owned())
-  }
-  Json::object(fields)
+  @json.parse(@fs.read_text(dir + "/selection.json"))
 }
 
 ///|
 async test "ordinary PRs boot the device and combine storage, board and firmware risks" {
+  assert_eq(plan(["README.md", "docs/sample.txt"]), expected([]))
   assert_eq(plan(["apps/dashboard/main.mbt"]), expected(["smoke"]))
   assert_eq(
     plan(["docs/testing.md", "apps/network/store.mbt"]),
