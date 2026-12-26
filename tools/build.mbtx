@@ -367,6 +367,7 @@ enum Mode {
   Fixture
   Guest
   Device
+  Unordered
   Ordered(String)
   Layouts
   Observer
@@ -508,19 +509,35 @@ fn arm64(
   sdk~ : String = "<sdk>",
   temp~ : String = "<tmp>",
 ) -> Plan raise {
+  // Entry symbols sampled on an ARM64 QEMU cold boot of device-unordered.
+  // Refresh by matching the translated blocks in the ELF text range to
+  // function entries in the unstripped providers_production executable.
+  let profile = match mode {
+    Guest | Device =>
+      Some(@env.current_dir().unwrap() + "/platform/linux/arm64-startup.txt")
+    Ordered(path) => Some(path)
+    _ => None
+  }
   // Moon selects the archiver from the compiler's basename.
   let tc : Toolchain = {
     sdk,
     temp,
     cc: temp + "/aarch64-linux-musl-clang",
     compiler: temp +
-    (if mode is Ordered(_) { "/arm64-ordered-moonc" } else { "/arm64-moonc" }),
+    (if profile is Some(_) { "/arm64-ordered-moonc" } else { "/arm64-moonc" }),
   }
   let sh = @sh.context()
   let root = tc.temp + "/sysroot"
   let cc = sh.env({ "OPENLEPUS_SYSROOT": root })
-  let cc = if mode is Ordered(profile) {
-    cc.env({ "OPENLEPUS_STARTUP_SYMBOLS": profile })
+  let cc = if profile is Some(path) {
+    cc.env({
+      "OPENLEPUS_STARTUP_SYMBOLS": path,
+      "OPENLEPUS_DEFAULT_PROFILE": if mode is (Device | Guest) {
+        "1"
+      } else {
+        "0"
+      },
+    })
   } else {
     cc
   }
@@ -540,7 +557,7 @@ fn arm64(
         ("network/ntpd", "ntpd", "lepus-ntpd"),
         ("network/ntp_fixture", "ntp_fixture", "ntp-fixture"),
       ]
-    Guest | Device | Ordered(_) => {
+    Guest | Device | Unordered | Ordered(_) => {
       let wired = [
         ("init/device", "device", "device-init"),
         ("init/installed", "installed", "installed-init"),
@@ -599,7 +616,7 @@ fn arm64(
   } else if mode is Ntp {
     (out, setup + test_program(cc, tc, "ntp", "ntp-test", out + "/ntp"))
   } else {
-    let (label, flags) = if mode is (Guest | Device | Ordered(_)) {
+    let (label, flags) = if mode is (Guest | Device | Unordered | Ordered(_)) {
       ("Build release dashboard", ["--release"])
     } else {
       ("Build debug dashboard", [])
@@ -619,14 +636,14 @@ fn arm64(
   let core = prepare + bundle
   // The observer and the cross build share one sysroot and one driver install.
   // Only the services need the adapted Core. Page rendering waits for both outputs.
-  let setup = if mode is Ordered(_) {
+  let setup = if profile is Some(_) {
     setup & (sh["Prepare ordered output"] <+ "mkdir -p -- \{out}")
   } else {
     setup
   }
   let build = extra &
-    ((setup & core) + cross(tc, cc, out, programs, ordered=mode is Ordered(_)))
-  if mode is (Guest | Device | Ordered(_)) {
+    ((setup & core) + cross(tc, cc, out, programs, ordered=profile is Some(_)))
+  if mode is (Guest | Device | Unordered | Ordered(_)) {
     let Step(render) = sh.stage("Render guest pages") <+
       "moon run apps/manager/build_pages --target-dir \{build_dir}"
     if mode is Guest && pack {
@@ -881,6 +898,7 @@ let usage : String =
   #|  kernel                         Build the ARM64 virt Image
   #|  kernel bpi-r3                 Build the BPI-R3 Image and SD device tree
   #|  arm64 [guest|guest-files|device|observer|layouts|probe|media-probe|ntp]
+  #|  arm64 device-unordered        Build the device without function ordering
   #|  arm64 device-ordered [FILE]   Group service code, optionally using startup symbols
   #|  board-check                   Inspect device trees from the kernel sources
 
@@ -927,6 +945,7 @@ async fn pipeline(
         [] => Fixture
         ["guest"] | ["guest-files"] => Guest
         ["device"] => Device
+        ["device-unordered"] => Unordered
         ["device-ordered"] => Ordered("")
         ["device-ordered", path] if !path.is_empty() => Ordered(path)
         ["layouts"] => Layouts
@@ -1327,11 +1346,11 @@ async test "guest packaging waits for the dashboard and every program" {
 }
 
 ///|
-async test "device layout experiments use fresh objects and preserve the standard output" {
-  let normal = arm64(Device).preview()
+async test "device and guest use the startup profile unless explicitly disabled" {
+  let normal = arm64(Unordered).preview()
   assert_false(normal.contains("Prepare ordered output"))
-  for profile in ["", "startup.txt"] {
-    let ordered = arm64(Ordered(profile)).preview()
+  for mode in [Device, Guest, Ordered(""), Ordered("startup.txt")] {
+    let ordered = arm64(mode).preview()
     assert_true(ordered.contains("Prepare ordered output"))
     assert_true(ordered.contains("Strip lepus"))
     assert_true(ordered.contains("Render guest pages"))

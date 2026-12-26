@@ -158,11 +158,16 @@ fn service_output(args : Array[String]) -> String? raise {
 ///|
 // llc emits one .text.<symbol> per function in definition order. Read
 // section headers rather than the symbol table, which lists locals first.
-fn service_order(headers : String, startup : Array[String]) -> String raise {
+fn service_order(
+  headers : String,
+  startup : Array[String],
+  sampled~ : Bool = false,
+) -> String raise {
   let hot : Map[String, Bool] = Map([])
   for name in startup {
     hot[name] = true
   }
+  let requested = hot.length()
   let seen : Map[String, Bool] = Map([])
   let groups : Map[String, Array[String]] = Map([])
   for line in headers.split("\n") {
@@ -191,7 +196,14 @@ fn service_order(headers : String, startup : Array[String]) -> String raise {
       fail("Missing service section: \{group}")
     }
   }
-  guard hot.is_empty() else { fail("Startup profile contains unknown symbols") }
+  // The bundled sample spans revisions. Drop retired symbols, but reject a
+  // completely unrelated sample. Explicit profiles must match exactly.
+  if !hot.is_empty() {
+    guard sampled && hot.length() < requested else {
+      fail("Startup profile contains unknown symbols")
+    }
+    println("Skipping \{hot.length()} retired startup symbols")
+  }
   // LLD puts ordered sections first. Keep musl's entry points ahead of
   // MoonBit, then preserve both first-seen group order and order within groups.
   let order = ["_start", "_start_c"]
@@ -221,7 +233,8 @@ async fn compile_services(args : Array[String], output : String) -> Unit {
     ]),
   )
   let headers = @process.run("llvm-readelf", ["-SW", output], stdout=Collect).stdout_text()
-  @fs.write_text(output + ".order", service_order(headers, startup))
+  let sampled = @env.get_env_var("OPENLEPUS_DEFAULT_PROFILE") == Some("1")
+  @fs.write_text(output + ".order", service_order(headers, startup, sampled~))
 }
 
 ///|
@@ -292,5 +305,12 @@ test "service order preserves first appearance and splits only profiled groups" 
     "\n",
   )
   ignore(@test.expect_error(() => service_order(headers, ["stale"])))
+  assert_eq(
+    service_order(headers, [network, "retired"], sampled=true),
+    service_order(headers, [network]),
+  )
+  ignore(
+    @test.expect_error(() => service_order(headers, ["retired"], sampled=true)),
+  )
   ignore(@test.expect_error(() => service_order("", [])))
 }

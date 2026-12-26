@@ -29,6 +29,7 @@ check apps/dashboard/main.mbt web
 check apps/dashboard/public/bridge.js web
 check apps/manager/build_pages/main.mbt web
 check platform/linux/initramfs.list web
+check platform/linux/arm64-startup.txt native
 check services/linux/roles/roles.c native
 check apps/network/main.mbt native
 check apps/manager/internal/artifacts/paths.mbt both
