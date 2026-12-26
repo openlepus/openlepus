@@ -683,3 +683,15 @@ test "boot context must match the trusted layout" {
   )
   assert_eq(boot_context(installed, Some("A"), None, None), None)
 }
+
+///|
+test "executable identity requires the exact root-owned path and protected mode" {
+  let path = b"/init\x00"
+  assert_true(trusted_image(path, b"/init", 0U, 0o100755U))
+  assert_false(trusted_image(path, b"/init (deleted)", 0U, 0o755U))
+  assert_false(trusted_image(path, b"/ini", 0U, 0o755U))
+  assert_false(trusted_image(path, b"/init", 1U, 0o755U))
+  for mode in [0o775U, 0o757U] {
+    assert_false(trusted_image(path, b"/init", 0U, mode))
+  }
+}

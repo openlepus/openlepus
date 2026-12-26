@@ -39,9 +39,9 @@ int lan_saved(void) {
     return -1;
   FILE *f = fopen(STATE "/confirmed", "r");
   if (!f)
-    return errno == ENOENT ? 1 : -1;
+    return errno == ENOENT ? -2 : -1;
   int n = fgetc(f);
-  int valid = n >= 1 && n <= 3 && fgetc(f) == EOF && !ferror(f);
+  int valid = n != EOF && fgetc(f) == EOF && !ferror(f);
   fclose(f);
   return valid ? n : -1;
 }
@@ -79,14 +79,7 @@ uint64_t bsd_value(int i) {
                &pages, &size, 0, 0);
   return pages;
 }
-uint32_t lan_addresses[3];
-static int classify_lan(uint32_t address, uint32_t mask) {
-  if (mask == 0xffffff00)
-    for (int i = 0; i < 3; i++)
-      if (address == lan_addresses[i]) return i + 1;
-  return -1;
-}
-int lan_read(void) {
+int lan_snapshot(uint32_t *pair) {
   struct ifaddrs *h;
   if (getifaddrs(&h))
     return -1;
@@ -94,20 +87,24 @@ int lan_read(void) {
   for (struct ifaddrs *p = h; p; p = p->ifa_next)
     if (p->ifa_addr && p->ifa_addr->sa_family == AF_INET &&
         !strcmp(p->ifa_name, "vtnet0")) {
-      unsigned x = ntohl(((struct sockaddr_in *)p->ifa_addr)->sin_addr.s_addr);
-      n = !n && p->ifa_netmask
-              ? classify_lan(x, ntohl(((struct sockaddr_in *)p->ifa_netmask)->sin_addr.s_addr))
-              : -1;
+      if (!p->ifa_netmask || n) {
+        n = -1;
+        break;
+      }
+      pair[0] = ntohl(((struct sockaddr_in *)p->ifa_addr)->sin_addr.s_addr);
+      pair[1] = ntohl(((struct sockaddr_in *)p->ifa_netmask)->sin_addr.s_addr);
+      n = 1;
     }
   freeifaddrs(h);
   return n;
 }
-int lan_set(int n) {
-  if (n < 1 || n > 3)
+int lan_activate(unsigned subnet) {
+  if (subnet < 42 || subnet > 44)
     return -1;
   char cmd[96];
-  snprintf(cmd, sizeof cmd, "/bin/sh /activate %u >>/run/changes 2>&1", (lan_addresses[n - 1] >> 16) & 255);
-  int r = system(cmd);
-  fprintf(stderr, "switch %d rc=%d actual=%d\n", n, r, lan_read());
-  return r || lan_read() != n;
+  snprintf(cmd, sizeof cmd, "/bin/sh /activate %u >>/run/changes 2>&1", subnet);
+  return system(cmd);
+}
+void lan_report(int n, int result, int actual) {
+  fprintf(stderr, "switch %d rc=%d actual=%d\n", n, result, actual);
 }

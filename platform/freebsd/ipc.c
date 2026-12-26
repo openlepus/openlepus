@@ -25,17 +25,12 @@ static const struct sockaddr_un endpoints[] = {
     {},
     {.sun_family = AF_UNIX, .sun_path = "/run/lepus-web.sock"},
     {.sun_family = AF_UNIX, .sun_path = "/run/lepus-network.sock"}};
-int lan_read(void);
 static long uptime(void) {
   struct timespec t;
   clock_gettime(CLOCK_UPTIME, &t);
   return t.tv_sec;
 }
-extern uint32_t lan_addresses[3];
-int role_id(uint32_t first, uint32_t second, uint32_t third) {
-  lan_addresses[0] = first;
-  lan_addresses[1] = second;
-  lan_addresses[2] = third;
+int role_id(void) {
   const char *r = getenv("ROLE");
   role = r ? atoi(r) : 0;
   if (role < 1 || role > 3)
@@ -45,8 +40,8 @@ int role_id(uint32_t first, uint32_t second, uint32_t third) {
           getuid(), uptime());
   return role;
 }
-void report_stage(int i) {
-  fprintf(stderr, "STAGE %d t=%ld n=%d pid=%d\n", i, uptime(), lan_read(),
+void report_stage(int i, int n) {
+  fprintf(stderr, "STAGE %d t=%ld n=%d pid=%d\n", i, uptime(), n,
           getpid());
 }
 int drop_priv(void) {
@@ -117,13 +112,7 @@ static int peer(int fd, int want) {
     last[want] = u.cr_pid;
   return ok;
 }
-int web_current(int fd, const char *addr) {
-  char ip[32];
-  int n = lan_read();
-  if (n < 1 || n > 3) return 0;
-  struct in_addr address = {.s_addr = htonl(lan_addresses[n - 1])};
-  return inet_ntop(AF_INET, &address, ip, sizeof ip) && !strcmp(ip, addr) && peer(fd, 1);
-}
+int web_worker_peer(int fd) { return peer(fd, 1); }
 int web_connect(void) {
   if (!trusted_dir() || role < 1 || role > 2)
     return -1;

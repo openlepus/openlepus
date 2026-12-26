@@ -1,22 +1,43 @@
 ///|
-fn lan_address(n : Int32) -> UInt32 {
-  0x0a000001U | ((41 + n).reinterpret_as_uint() << 16)
+fn lan_read() -> Int32 {
+  @channel.lan_read()
 }
 
 ///|
 extern "C" fn nonce() -> UInt64 = "bsd_nonce"
 
 ///|
-extern "C" fn lan_set(n : Int32) -> Int32 = "lan_set"
+extern "C" fn activate(subnet : Int32) -> Int32 = "lan_activate"
 
 ///|
-extern "C" fn lan_read() -> Int32 = "lan_read"
+extern "C" fn report_switch(n : Int32, result : Int32, actual : Int32) -> Unit = "lan_report"
+
+///|
+fn lan_set(n : Int32) -> Int32 {
+  guard n is (1..<=3) else { return -1 }
+  let result = activate(41 + n)
+  report_switch(n, result, lan_read())
+  if result == 0 && lan_read() == n {
+    0
+  } else {
+    1
+  }
+}
 
 ///|
 extern "C" fn commit(n : Int32) -> Int32 = "lan_commit"
 
 ///|
-extern "C" fn saved() -> Int32 = "lan_saved"
+extern "C" fn read_saved() -> Int32 = "lan_saved"
+
+///|
+fn saved() -> Int32 {
+  match read_saved() {
+    -2 => 1
+    n if n is (1..<=3) => n
+    _ => -1
+  }
+}
 
 ///|
 // Only the controller owns a trial. The delay lets the HTTPS reply leave before the address changes.
@@ -27,7 +48,7 @@ let queued : Ref[Int32?] = Ref(None)
 
 ///|
 fn ip(n : Int32) -> String {
-  "10." + (41 + n).to_string() + ".0.1"
+  @channel.lan_ip(n)
 }
 
 ///|
