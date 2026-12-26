@@ -500,6 +500,7 @@ fn archive() -> Plan raise {
 ///|
 fn arm64(
   mode : Mode,
+  pack~ : Bool = true,
   sdk~ : String = "<sdk>",
   temp~ : String = "<tmp>",
 ) -> Plan raise {
@@ -612,7 +613,7 @@ fn arm64(
   if mode is (Guest | Device) {
     let Step(render) = sh.stage("Render guest pages") <+
       "moon run apps/manager/build_pages --target-dir \{build_dir}"
-    if mode is Guest {
+    if mode is Guest && pack {
       build + render + archive()
     } else {
       build + render
@@ -863,7 +864,7 @@ let usage : String =
   #|  qemu bpi-r3                   Install the pinned BPI-R3 emulator release
   #|  kernel                         Build the ARM64 virt Image
   #|  kernel bpi-r3                 Build the BPI-R3 Image and SD device tree
-  #|  arm64 [guest|device|observer|layouts|probe|media-probe|ntp]
+  #|  arm64 [guest|guest-files|device|observer|layouts|probe|media-probe|ntp]
   #|  board-check                   Inspect device trees from the kernel sources
 
 ///|
@@ -907,7 +908,7 @@ async fn pipeline(
     ["arm64", .. target] => {
       let mode : Mode = match target {
         [] => Fixture
-        ["guest"] => Guest
+        ["guest"] | ["guest-files"] => Guest
         ["device"] => Device
         ["layouts"] => Layouts
         ["observer"] => Observer
@@ -916,8 +917,9 @@ async fn pipeline(
         ["ntp"] => Ntp
         _ => fail(usage)
       }
+      let pack = !(target is ["guest-files"])
       if format is Some(_) {
-        return submit(arm64(mode))
+        return submit(arm64(mode, pack~))
       }
       guard @env.get_env_var("MOON_HOME") is Some(home) &&
         !home.is_empty() &&
@@ -927,7 +929,7 @@ async fn pipeline(
       @fs.mkdir(build_dir, recursive=true, allow_existing=true)
       let temp = @fs.tmpdir(prefix="openlepus-core")
       defer @fs.remove(temp, recursive=true)
-      submit(arm64(mode, sdk=sdk.to_owned(), temp~))
+      submit(arm64(mode, pack~, sdk=sdk.to_owned(), temp~))
     }
     ["board-check"] => {
       let src = build_dir + "/kernel/" + linux
@@ -1290,6 +1292,11 @@ async test "NTP guest builds the isolated worker and an independent fixture with
 
 ///|
 async test "guest packaging waits for the dashboard and every program" {
+  let files = arm64(Guest, pack=false).inspect()
+  assert_true(files.find("Pack initramfs with gen_init_cpio").is_empty())
+  assert_true(
+    files.find("Render guest pages")[0].requires(files.find("Strip lepus")[0]),
+  )
   let view = arm64(Guest).inspect()
   let page = view.find("Render guest pages")[0]
   let dashboard = view.find("Build release dashboard")[0]

@@ -47,18 +47,107 @@ env:
 jobs:
   plan:
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    timeout-minutes: 5
     outputs:
       mode: ${{ steps.plan.outputs.full_trials == 'true' && 'full' || steps.plan.outputs.mode }}
       suites: ${{ steps.plan.outputs.suites }}
       board: ${{ steps.plan.outputs.board }}
       storage: ${{ steps.plan.outputs.storage }}
-      userspace: ${{ steps.sources.outputs.native }}
-      web: ${{ steps.sources.outputs.web }}
-      toolchain: ${{ steps.tools.outputs.digest }}
+      rescue: ${{ steps.plan.outputs.rescue }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - name: Prepare the shared Linux toolchain
+      - name: Select trials and independent suites
+        id: plan
+        env:
+          SELECTION: ${{ inputs.selection }}
+          FULL: ${{ inputs.full_trials || inputs.clean_kernel || false }}
+          TOOLCHAIN: ${{ !inputs.clean_kernel && 'available' || '' }}
+          HTTPS_BOOTS: ${{ inputs.https_boots || 0 }}
+          BOARD_ONLY: ${{ inputs.bpi_r3_rescue || false }}
+        run: |
+          mode=quick
+          if [[ "$GITHUB_EVENT_NAME" == push || "$FULL" == true ]]; then
+            mode=full
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          if [[ -z "$SELECTION" ]]; then
+            bash .github/ci/guest-plan.sh
+            SELECTION=$(cat "$RUNNER_TEMP/selection.json")
+          fi
+          jq -r '
+            .rescue = (.suites | index("rescue") != null)
+            | .suites -= ["rescue"]
+            | to_entries[] | "\(.key)=\(.value|tojson)"
+          ' <<< "$SELECTION" >> "$GITHUB_OUTPUT"
+
+  rescue:
+    needs: plan
+    if: needs.plan.outputs.rescue == 'true' && !inputs.bpi_r3_rescue
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    env:
+      SUITE: rescue
+      MODE: ${{ needs.plan.outputs.mode }}
+      OPENLEPUS_RESCUE_FIRMWARE: /usr/share/AAVMF/AAVMF_CODE.fd
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - &guest-tools
+        name: Prepare build tools for this suite
+        run: |
+          packages=(qemu-system-arm)
+          case "$SUITE" in
+            smoke|network|native|services|first-https|all) packages+=(cpio tcpdump) ;;
+          esac
+          case "$SUITE" in
+            efi|all) packages+=(mtools fdisk qemu-efi-aarch64 unzip) ;;
+            rescue) packages+=(qemu-efi-aarch64) ;;
+            boot|media|media-*|install) packages+=(fdisk qemu-efi-aarch64) ;;
+          esac
+          case "$SUITE" in
+            boot|media|media-*|install|all|rescue)
+              packages+=(bison flex libssl-dev device-tree-compiler unzip) ;;
+          esac
+          for tool in clang clang++ ld.lld llvm-{ar,nm,objcopy,objdump,readelf,strip,extract} llc; do
+            if [[ ! -x "/usr/lib/llvm-18/bin/$tool" ]]; then
+              packages+=(clang-18 lld-18 llvm-18)
+              break
+            fi
+          done
+          if (( ${#packages[@]} )); then
+            bash .github/ci/ubuntu-apt.sh update -qq
+            bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends "${packages[@]}"
+          fi
+          echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
+      - uses: ./.github/actions/setup-moonbit
+      - &qemu
+        name: Select the Ubuntu QEMU installation
+        run: moon run tools/build.mbtx -- qemu
+      - &libraries
+        name: Record emulator and runtime libraries
+        run: |
+          "$OPENLEPUS_BUILD_DIR/qemu/bin/qemu-system-aarch64" --version | tee -a "$GITHUB_STEP_SUMMARY"
+          executable=$(readlink -f "$OPENLEPUS_BUILD_DIR/qemu/bin/qemu-system-aarch64")
+          dpkg-query -W qemu-system-arm libslirp0 | tee -a "$GITHUB_STEP_SUMMARY"
+          sha256sum "$executable" | tee -a "$GITHUB_STEP_SUMMARY"
+          ldd "$executable" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Install browser test dependencies
+        run: npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
+      - name: Verify standalone Rescue diagnostics and streaming in Chrome
+        run: |
+          moon run tools/firmware.mbtx -- rescue
+          PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" moon run tools/e2e.mbtx -- rescue
+
+  kernel:
+    if: ${{ !inputs.bpi_r3_rescue }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - &toolchain
+        name: Prepare the shared Linux toolchain
         id: tools
         if: ${{ !inputs.clean_kernel }}
         run: |
@@ -92,25 +181,40 @@ jobs:
             ${{ env.OPENLEPUS_BUILD_DIR }}/kernel/out/arch/arm64/boot/Image
             ${{ env.OPENLEPUS_BUILD_DIR }}/kernel/out/usr/gen_init_cpio
             ${{ env.OPENLEPUS_BUILD_DIR }}/kernel/out/.config
-      - name: Select trials and independent suites
-        id: plan
-        env:
-          SELECTION: ${{ inputs.selection }}
-          FULL: ${{ inputs.full_trials || inputs.clean_kernel || false }}
-          TOOLCHAIN: ${{ steps.tools.outputs.digest }}
-          HTTPS_BOOTS: ${{ inputs.https_boots || 0 }}
-          BOARD_ONLY: ${{ inputs.bpi_r3_rescue || false }}
-        run: |
-          mode=quick
-          if [[ "$GITHUB_EVENT_NAME" == push || "$FULL" == true ]]; then
-            mode=full
-          fi
-          echo "mode=$mode" >> "$GITHUB_OUTPUT"
-          if [[ -z "$SELECTION" ]]; then
-            bash .github/ci/guest-plan.sh
-            SELECTION=$(cat "$RUNNER_TEMP/selection.json")
-          fi
-          jq -r 'to_entries[] | "\(.key)=\(.value|tojson)"' <<< "$SELECTION" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/setup-moonbit
+        if: steps.tools.outputs.digest != '' && steps.kernel.outputs.cache-hit != 'true'
+      - name: Build Linux once before starting independent suites
+        if: steps.tools.outputs.digest != '' && steps.kernel.outputs.cache-hit != 'true'
+        run: &build-kernel |
+          bash .github/ci/ubuntu-apt.sh update -qq
+          bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends bc bison flex libelf-dev libssl-dev
+          dpkg-query -W clang-18 lld-18 llvm-18 libc6 | cmp - "$RUNNER_TEMP/kernel-tools"
+          PATH="/usr/lib/llvm-18/bin:$PATH" JOBS=$(nproc) moon run tools/build.mbtx -- kernel
+          echo "Linux build including source preparation took ${SECONDS}s." >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify kernel outputs before sharing them
+        if: steps.tools.outputs.digest != ''
+        env: &kernel-status
+          CACHE_RESULT: ${{ inputs.clean_kernel && 'bypass' || steps.kernel.outputs.cache-hit == 'true' && 'hit' || 'miss' }}
+        run: &verify-kernel |
+          cd "$OPENLEPUS_BUILD_DIR/kernel/out"
+          test -s arch/arm64/boot/Image
+          test -x usr/gen_init_cpio
+          test -s .config
+          echo "Kernel cache $CACHE_RESULT" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo >> "$GITHUB_STEP_SUMMARY"
+          sha256sum arch/arm64/boot/Image usr/gen_init_cpio .config | sed 's/^/    /' | tee -a "$GITHUB_STEP_SUMMARY"
+
+  userspace:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    outputs:
+      userspace: ${{ steps.sources.outputs.native }}
+      web: ${{ steps.sources.outputs.web }}
+      toolchain: ${{ steps.tools.outputs.digest }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - *toolchain
+      - *recipes
       # Stop before image.mbtx lab. Only public programs and pre-rendered
       # pages can be shared, never an archive, a key or a provisioned disk.
       - name: Identify ARM64 userspace inputs
@@ -160,30 +264,10 @@ jobs:
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/device.list
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/tf.list
       - uses: ./.github/actions/setup-moonbit
-        if: steps.tools.outputs.digest != '' && (steps.kernel.outputs.cache-hit != 'true' || steps.userspace.outputs.cache-hit != 'true' || steps.web.outputs.cache-hit != 'true')
-      - name: Build Linux once before starting independent suites
-        if: steps.tools.outputs.digest != '' && steps.kernel.outputs.cache-hit != 'true'
-        run: &build-kernel |
-          bash .github/ci/ubuntu-apt.sh update -qq
-          bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends bc bison flex libelf-dev libssl-dev
-          dpkg-query -W clang-18 lld-18 llvm-18 libc6 | cmp - "$RUNNER_TEMP/kernel-tools"
-          PATH="/usr/lib/llvm-18/bin:$PATH" JOBS=$(nproc) moon run tools/build.mbtx -- kernel
-          echo "Linux build including source preparation took ${SECONDS}s." >> "$GITHUB_STEP_SUMMARY"
-      - name: Verify kernel outputs before sharing them
-        if: steps.tools.outputs.digest != ''
-        env: &kernel-status
-          CACHE_RESULT: ${{ inputs.clean_kernel && 'bypass' || steps.kernel.outputs.cache-hit == 'true' && 'hit' || 'miss' }}
-        run: &verify-kernel |
-          cd "$OPENLEPUS_BUILD_DIR/kernel/out"
-          test -s arch/arm64/boot/Image
-          test -x usr/gen_init_cpio
-          test -s .config
-          echo "Kernel cache $CACHE_RESULT" | tee -a "$GITHUB_STEP_SUMMARY"
-          echo >> "$GITHUB_STEP_SUMMARY"
-          sha256sum arch/arm64/boot/Image usr/gen_init_cpio .config | sed 's/^/    /' | tee -a "$GITHUB_STEP_SUMMARY"
+        if: steps.tools.outputs.digest != '' && (steps.userspace.outputs.cache-hit != 'true' || steps.web.outputs.cache-hit != 'true')
       - name: Cross-compile the shared userspace once
         if: steps.sources.outputs.native != '' && steps.userspace.outputs.cache-hit != 'true'
-        run: PATH="/usr/lib/llvm-18/bin:$PATH" moon run tools/build.mbtx -- arm64 guest
+        run: PATH="/usr/lib/llvm-18/bin:$PATH" moon run tools/build.mbtx -- arm64 guest-files
       - name: Refresh Web assets for cached ARM64 programs
         if: steps.userspace.outputs.cache-hit == 'true' && steps.web.outputs.cache-hit != 'true'
         run: |
@@ -191,7 +275,7 @@ jobs:
           moon run apps/manager/build_pages --target-dir "$OPENLEPUS_BUILD_DIR"
 
   bpi-r3:
-    needs: plan
+    needs: [plan, userspace]
     if: needs.plan.outputs.board == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 45
@@ -262,17 +346,17 @@ jobs:
           sha256sum arch/arm64/boot/Image "$dtb" usr/gen_init_cpio .config | sed 's/^/    /' | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Reuse the same ARM64 programs as the virt guests
         id: userspace
-        if: needs.plan.outputs.userspace != '' && steps.host.outputs.toolchain == needs.plan.outputs.toolchain
+        if: needs.userspace.outputs.userspace != '' && steps.host.outputs.toolchain == needs.userspace.outputs.toolchain
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          key: ${{ needs.plan.outputs.userspace }}
+          key: ${{ needs.userspace.outputs.userspace }}
           path: *userspace-path
       - name: Restore the matching dashboard and pages
         id: web
         if: steps.userspace.outputs.cache-hit == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          key: ${{ needs.plan.outputs.web }}
+          key: ${{ needs.userspace.outputs.web }}
           path: *web-path
       - name: Build the wired programs when the shared cache is unavailable
         if: steps.userspace.outputs.cache-hit != 'true' || steps.web.outputs.cache-hit != 'true'
@@ -350,7 +434,7 @@ jobs:
           moon run tools/e2e.mbtx -- bpi-r3-rescue
 
   guest:
-    needs: plan
+    needs: [plan, userspace, kernel]
     if: ${{ !inputs.bpi_r3_rescue }}
     strategy:
       fail-fast: false
@@ -368,45 +452,12 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - name: Prepare build tools for this suite
-        run: |
-          packages=(qemu-system-arm)
-          case "$SUITE" in
-            smoke|network|native|services|first-https|all) packages+=(cpio tcpdump) ;;
-          esac
-          case "$SUITE" in
-            efi|all) packages+=(mtools fdisk qemu-efi-aarch64 unzip) ;;
-            rescue) packages+=(qemu-efi-aarch64) ;;
-            boot|media|media-*|install) packages+=(fdisk qemu-efi-aarch64) ;;
-          esac
-          case "$SUITE" in
-            boot|media|media-*|install|all|rescue)
-              packages+=(bison flex libssl-dev device-tree-compiler unzip) ;;
-          esac
-          for tool in clang clang++ ld.lld llvm-{ar,nm,objcopy,objdump,readelf,strip,extract} llc; do
-            if [[ ! -x "/usr/lib/llvm-18/bin/$tool" ]]; then
-              packages+=(clang-18 lld-18 llvm-18)
-              break
-            fi
-          done
-          if (( ${#packages[@]} )); then
-            bash .github/ci/ubuntu-apt.sh update -qq
-            bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends "${packages[@]}"
-          fi
-          echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
+      - *guest-tools
       - uses: ./.github/actions/setup-moonbit
-      - name: Select the Ubuntu QEMU installation
-        run: moon run tools/build.mbtx -- qemu
-      - name: Record emulator and runtime libraries
-        run: |
-          "$OPENLEPUS_BUILD_DIR/qemu/bin/qemu-system-aarch64" --version | tee -a "$GITHUB_STEP_SUMMARY"
-          executable=$(readlink -f "$OPENLEPUS_BUILD_DIR/qemu/bin/qemu-system-aarch64")
-          dpkg-query -W qemu-system-arm libslirp0 | tee -a "$GITHUB_STEP_SUMMARY"
-          sha256sum "$executable" | tee -a "$GITHUB_STEP_SUMMARY"
-          ldd "$executable" | tee -a "$GITHUB_STEP_SUMMARY"
+      - *qemu
+      - *libraries
       - name: Identify build environment
         id: tools
-        if: matrix.suite != 'rescue'
         run: |
           clang --version
           ld.lld --version
@@ -418,34 +469,32 @@ jobs:
       - *recipes
       - name: Restore exact kernel outputs
         id: kernel
-        if: ${{ matrix.suite != 'rescue' && !inputs.clean_kernel }}
+        if: ${{ !inputs.clean_kernel }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: *kernel-key
           path: *kernel-path
       - name: Build Linux from verified sources
-        if: matrix.suite != 'rescue' && steps.kernel.outputs.cache-hit != 'true'
+        if: steps.kernel.outputs.cache-hit != 'true'
         run: *build-kernel
       - name: Verify kernel outputs
-        if: matrix.suite != 'rescue'
         env: *kernel-status
         run: *verify-kernel
       - name: Restore the shared userspace
         id: userspace
-        if: matrix.suite != 'rescue' && needs.plan.outputs.userspace != '' && steps.tools.outputs.digest == needs.plan.outputs.toolchain
+        if: needs.userspace.outputs.userspace != '' && steps.tools.outputs.digest == needs.userspace.outputs.toolchain
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          key: ${{ needs.plan.outputs.userspace }}
+          key: ${{ needs.userspace.outputs.userspace }}
           path: *userspace-path
       - name: Restore the matching dashboard and pages
         id: web
         if: steps.userspace.outputs.cache-hit == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          key: ${{ needs.plan.outputs.web }}
+          key: ${{ needs.userspace.outputs.web }}
           path: *web-path
       - name: Package the guest initramfs
-        if: matrix.suite != 'rescue'
         run: |
           if [[ "${{ steps.userspace.outputs.cache-hit }}" == true && "${{ steps.web.outputs.cache-hit }}" == true ]]; then
             "$OPENLEPUS_BUILD_DIR/kernel/out/usr/gen_init_cpio" -t 0 \
@@ -468,7 +517,6 @@ jobs:
           moon run tools/image.mbtx -- device
           OPENLEPUS_HTTPS_CAPTURE=both PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" moon run tools/e2e.mbtx -- embedded-lan
       - name: Package isolated network lab
-        if: matrix.suite != 'rescue'
         run: moon run tools/image.mbtx -- lab
       - name: Verify scoped restarts with an independent client relay
         if: matrix.suite == 'smoke' || matrix.suite == 'native' || matrix.suite == 'all'
@@ -559,11 +607,6 @@ jobs:
           export OPENLEPUS_EFI=/usr/share/AAVMF/AAVMF_CODE.fd OPENLEPUS_DIRECT_EFI="$OPENLEPUS_BUILD_DIR/recovery.efi" PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
           OPENLEPUS_RESCUE_DEDICATED=1 moon run tools/e2e.mbtx -- dedicated-rescue
           OPENLEPUS_BROWSER_INSTALL=1 OPENLEPUS_UPDATE=1 moon run tools/e2e.mbtx -- firmware
-      - name: Verify standalone Rescue diagnostics and streaming in Chrome
-        if: matrix.suite == 'rescue'
-        run: |
-          moon run tools/firmware.mbtx -- rescue
-          PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" moon run tools/e2e.mbtx -- rescue
       - name: Retain guest serial output on failure
         if: failure() && (matrix.suite == 'network' || matrix.suite == 'all')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
