@@ -85,3 +85,17 @@ test "offline media groups partition the serial suite and preserve filters" {
     assert_eq(serial[i][6:].to_owned(), ["--deny-warn", "--filter", "*repair*"])
   }
 }
+
+///|
+test "CI checks dashboard boots separately from the host trace parser" {
+  assert_eq(select("bpi-r3-dashboard", []).moon, [
+    host_test(["bpi_r3/dashboard_test.mbt"], []),
+  ])
+  assert_eq(
+    select("board", []).moon,
+    [
+      host_test(["bpi_r3/dashboard_test.mbt", "bpi_r3/trace"], []),
+      ..select("bpi-r3-lan", []).moon,
+    ],
+  )
+}
