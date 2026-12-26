@@ -3,6 +3,7 @@ pub(all) enum FileSystem {
   Devtmpfs
   Proc
   Sysfs
+  SquashFS(String)
   Ext4(String, restricted~ : Bool)
 }
 
@@ -42,6 +43,7 @@ const EROFS = 30
 fn FileSystem::mount(self : FileSystem, attempt : (UInt64) -> Int32) -> Int32 {
   let flags = match self {
     Devtmpfs | Proc | Sysfs => MS_NOSUID
+    SquashFS(_) => MS_RDONLY | MS_NOSUID | MS_NODEV | MS_NOEXEC
     Ext4(_, restricted=false) => 0UL
     Ext4(_, restricted=true) => MS_NOSUID | MS_NODEV | MS_NOEXEC | MS_NOATIME
   }
@@ -59,6 +61,7 @@ fn FileSystem::names(self : FileSystem) -> (String, String) {
     Devtmpfs => ("devtmpfs", "devtmpfs")
     Proc => ("proc", "proc")
     Sysfs => ("sysfs", "sysfs")
+    SquashFS(source) => (source, "squashfs")
     Ext4(source, ..) => (source, "ext4")
   }
 }
@@ -78,6 +81,11 @@ fn FileSystem::mounted(
     }
     let flags = opts.split(",").to_array()
     let allowed = match self {
+      SquashFS(_) =>
+        flags.contains("ro") &&
+        flags.contains("nosuid") &&
+        flags.contains("nodev") &&
+        flags.contains("noexec")
       Ext4(_, restricted=false) => true
       Ext4(_, restricted=true) =>
         flags.contains("nosuid") &&

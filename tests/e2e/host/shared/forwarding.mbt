@@ -20,11 +20,8 @@ pub fn stages(path : String) -> Array[Array[String]] {
     } else {
       ["linux", "handoff"]
     },
-    ..if firmware.is_empty() {
-      [["root", "linux"], ["init", "root"]]
-    } else {
-      [["unpack", "linux"], ["initrd", "unpack"], ["init", "initrd"]]
-    },
+    ["root", "linux"],
+    ["init", "root"],
     ["pid1", "init"],
     ["owner", "pid1"],
     ["ports", "owner"],
@@ -76,8 +73,6 @@ fn banner(line : String) -> String {
       ("OpenLepus EFI: Linux EFI stub", "handoff"),
       ("Booting Linux on physical CPU", "linux"),
       ("VFS: Mounted root (squashfs filesystem) readonly", "root"),
-      ("Unpacking initramfs", "unpack"),
-      ("Freeing initrd memory", "initrd"),
       ("Run /init as init process", "init"),
       ("Run /observer as init process", "init"),
     ] {

@@ -931,7 +931,14 @@ fn update_files(
       fail("Rebuild Linux with CONFIG_EFI=y")
     }
     @fs.write_text(work + "/version", version + "\n")
-    let release = "file /etc/release ${WORK_DIR}/version 0444 0 0\n"
+    let release = (if direct { "dir /data 0700 0 0\n" } else { "" }) +
+      "dir /identity 0755 0 0\n" +
+      [
+        "admin.crt", "admin.key", "device-id", "calibration", "update.pub", "wifi-initial",
+      ]
+      .map(name => "slink /etc/\{name} /identity/etc/\{name} 0777 0 0\n")
+      .join("") +
+      "file /etc/release ${WORK_DIR}/version 0444 0 0\n"
     // The EFI OLST updater still verifies using OpenSSL. Direct OLUP updates
     // use the linked verifier and must not carry this unused executable.
     let efi_verifier =
@@ -985,7 +992,7 @@ fn update_pipeline(
 ) -> Plan raise {
   let kernel = build + "/kernel/out/arch/arm64/boot/Image"
   let cpio = work + "/router.cpio"
-  let gz = cpio + ".gz"
+  let root = work + "/root.sqfs"
   let steps = [
     task(
       "Prepare system update",
@@ -1001,12 +1008,11 @@ fn update_pipeline(
       ),
     ),
     archive(build, work, work + "/list", cpio, lab=build),
-    sh["Compress router archive"] <+ "gzip -n -1 -- \{cpio}",
-    sh["Align archive to sectors"] <+ "truncate -s %512 -- \{gz}",
+    sh["Pack slot SquashFS"] <+ "moon run tools/rootfs.mbtx -- \{root} \{cpio}",
   ]
   if pad {
     steps.push(
-      sh["Pad test archive before signing"] <+ "truncate -s +12M -- \{gz}",
+      sh["Pad test archive before signing"] <+ "truncate -s +12M -- \{root}",
     )
   }
   let packed = @sh.seq(steps)
@@ -1014,7 +1020,7 @@ fn update_pipeline(
   ready +
   task(
     "Sign system update",
-    sign_update(kernel, gz, version, key, work, direct),
+    sign_update(kernel, root, version, key, work, direct),
   )
 }
 
@@ -1046,6 +1052,13 @@ fn assemble(work : String, direct : Bool) -> async () -> Unit {
     let image = @fs.open(work + "/factory.img", mode=ReadWrite)
     defer image.close()
     let first = if direct { "data" } else { "esp" }
+    // sfdisk reserves the first MiB for boot metadata. Expose the existing
+    // 64 KiB identity extent at LBA 128 as the fourth MBR partition.
+    let identity = @buffer.Buffer()
+    identity.write_bytesview(b"\x00\x00\x00\x00\x83\x00\x00\x00")
+    identity.write_int_le(128)
+    identity.write_int_le(128)
+    image.at(494L).write(identity.to_bytes())
     for
       (name, offset) in [
         (first, 1048576),
@@ -1155,7 +1168,9 @@ fn factory_pipeline(
     }
   })
   let seed = @sh.par([admin, files, signing + public_key]) +
-    archive(build, work, list, device) +
+    archive(build, work, list, device + ".cpio") +
+    (sh["Pack identity SquashFS"] <+
+      "moon run tools/rootfs.mbtx -- --identity \{device} \{device}.cpio") +
     check
   let system = update_pipeline(
     build,
@@ -2337,7 +2352,7 @@ async test "factory assembly joins private provisioning and the shared signed up
     let view = plan.inspect()
     let keys = view.find("Prepare signing key")
     assert_eq(keys.length(), 1)
-    let device = view.find("Pack device")[0]
+    let device = view.find("Pack identity SquashFS")[0]
     let signed = view.find("Sign system update")[0]
     let image = view.find("Assemble factory image")[0]
     assert_true(device.requires(keys[0]) && signed.requires(keys[0]))

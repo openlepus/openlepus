@@ -72,7 +72,15 @@ pub async fn check_catalog(
     @fs.read_binary(root + "/third_party/moonnetlink/LICENSE"),
   )
   @shared.expect_file(
-    expected, "/lib/libc.musl-aarch64.so.1", 0o120777, b"ld-musl-aarch64.so.1\x00",
+    // GNU cpio emits the link target without gen_init_cpio’s trailing NUL.
+    expected,
+    "/lib/libc.musl-aarch64.so.1",
+    0o120777,
+    if program == "installed-init" {
+      b"ld-musl-aarch64.so.1"
+    } else {
+      b"ld-musl-aarch64.so.1\x00"
+    },
   )
   @shared.check_system(a, expected, commands)
   if template is Some(files) {

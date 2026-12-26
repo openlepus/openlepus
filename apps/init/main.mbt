@@ -504,6 +504,9 @@ fn start(
     let table = mount_table(initial=false)
     @linux.FileSystem::Devtmpfs.ensure("/dev", table)
     @linux.FileSystem::Sysfs.ensure("/sys", table)
+    if @env.get_env_var("OPENLEPUS_SLOT") is Some(_) {
+      @linux.FileSystem::SquashFS("/dev/vda4").ensure("/identity", table)
+    }
   } catch {
     err => halt(err.to_string())
   }

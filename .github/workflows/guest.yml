@@ -97,9 +97,9 @@ jobs:
       - &guest-tools
         name: Prepare build tools for this suite
         run: |
-          packages=(qemu-system-arm libarchive-tools squashfs-tools)
+          packages=(qemu-system-arm cpio libarchive-tools squashfs-tools)
           case "$SUITE" in
-            smoke|network|native|services|first-https|all) packages+=(cpio tcpdump) ;;
+            smoke|network|native|services|first-https|all) packages+=(tcpdump) ;;
           esac
           case "$SUITE" in
             efi|all) packages+=(mtools fdisk qemu-efi-aarch64 unzip) ;;

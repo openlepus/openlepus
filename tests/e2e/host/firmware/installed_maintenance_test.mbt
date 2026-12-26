@@ -109,7 +109,7 @@ async test "installed shell enters lsh without a password" {
     let a = @shared.open_archive(data)
     @lab.check_catalog(a, shell_profile, "installed-init", !direct)
     let signed = a.paths()
-    let seed = @shared.open_archive(region(b.disk, 65536, 65536)).paths()
+    let seed = @shared.open_archive(inventory(region(b.disk, 65536, 65536))).paths()
     for
       name in [
         "usr/bin/openssl", "usr/lib/libcrypto.so.3", "usr/lib/libssl.so.3",

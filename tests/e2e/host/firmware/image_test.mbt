@@ -107,10 +107,33 @@ async fn archive(name : String) -> Bytes {
   }
   let start = 768 + (u32(raw, 260) + 511) / 512 * 512
   guard start < raw.length() else { fail("invalid archive offset") }
+  inventory(raw[start:])
+}
+
+///|
+/// Inspect the signed bytes, including hard links, without creating host
+/// device nodes. Use the shared newc inventory checks on the extracted tree.
+async fn inventory(root : BytesView) -> Bytes {
+  assert_true(root[:4] == b"hsqs"[:])
   let dir = @fs.tmpdir(prefix="openlepus-archive-")
   defer @async.protect_from_cancel(() => @fs.remove(dir, recursive=true))
-  @fs.write_binary(dir + "/system.gz", raw[start:].to_owned())
-  run("gzip", ["-dc", dir + "/system.gz"])
+  @fs.write_binary(dir + "/root.sqfs", root)
+  ignore(
+    run(
+      "unsquashfs",
+      [
+        "-no-progress", "-d", "tree", "-excludes", "root.sqfs", "dev/console", "dev/null",
+      ],
+      cwd=dir,
+    ),
+  )
+  run(
+    "bash",
+    [
+      "-eo", "pipefail", "-c", "find . -mindepth 1 -printf '%P\\0' | cpio --null --quiet --owner=0:0 -o -H newc",
+    ],
+    cwd=dir + "/tree",
+  )
 }
 
 ///|
@@ -173,9 +196,10 @@ async test "the factory disk has its own TLS identity outside the portable syste
   for file in [b"usr/sbin/nginx\x00", b"etc/admin.conf\x00"] {
     assert_true(data.find(file) is None)
   }
-  let pin = @lab.identity(images + "/admin", device, [data])
+  let seed = inventory(device)
+  let pin = @lab.identity(images + "/admin", seed, [data])
   let id = @fs.read_binary(image("admin/device-id"))
-  assert_true(device.find(id) is Some(_))
+  assert_true(seed.find(id) is Some(_))
   assert_true(
     @fs.read_text(image("admin/setup.html")).contains(
       @utf8.decode(id).trim().to_owned() + "<",

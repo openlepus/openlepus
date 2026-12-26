@@ -204,19 +204,19 @@ async test "OLUP authenticates the header and ordered hashes of the exact boot s
 ///|
 async test "portable bundles exclude the per-device archive" {
   with_media(m => {
-    let seed = @fs.read_binary(media_file("provision/device"))
+    let seed = inventory(@fs.read_binary(media_file("provision/device")))
     for bundle in [m.factory, m.trial] {
       let start = 768 + (u32(bundle, 260) + 511) / 512 * 512
-      let file = m.dir + "/system.gz"
-      @fs.write_binary(file, bundle[start:])
-      let data = run("gzip", ["-dc", file])
+      let data = inventory(bundle[start:])
       for
         name in [
           "etc/admin.key", "etc/admin.crt", "etc/device-id", "etc/calibration", "etc/update.pub",
           "etc/wifi-initial",
         ] {
         let key = @utf8.encode(name + "\u0000")
-        assert_true(seed.find(key) is Some(_) && data.find(key) is None)
+        assert_true(seed.find(key) is Some(_))
+        let target = @utf8.encode("/identity/" + name)
+        assert_true(data.find(target) is Some(_))
       }
       assert_true(
         seed.find(b"etc/admin.users\x00") is None &&
