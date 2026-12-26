@@ -1,0 +1,54 @@
+name: Ubuntu ARM64 inputs
+description: Reuse the public files installed by the system image package recipes
+inputs:
+  profile:
+    description: sysroot or efi
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: files
+      shell: bash
+      env:
+        PROFILE: ${{ inputs.profile }}
+        RECIPE: ${{ hashFiles('tools/ubuntu-packages.sh', '.github/actions/ubuntu-inputs/action.yml') }}
+      run: |
+        case "$PROFILE" in
+          sysroot|efi) ;;
+          *) exit 1 ;;
+        esac
+        test -n "$RECIPE"
+        echo "key=ubuntu26-arm64-$PROFILE-$RECIPE-$(date -u +%F)" >> "$GITHUB_OUTPUT"
+        echo "path=$RUNNER_TEMP/ubuntu-$PROFILE" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      id: cache
+      with:
+        path: ${{ steps.files.outputs.path }}
+        key: ${{ steps.files.outputs.key }}
+    - shell: bash
+      env:
+        PROFILE: ${{ inputs.profile }}
+        STORE: ${{ steps.files.outputs.path }}
+        HIT: ${{ steps.cache.outputs.cache-hit }}
+      run: |
+        if [[ "$HIT" != true ]] || ! (cd "$STORE" && sha256sum --check --status SHA256SUMS); then
+          if [[ -e "$STORE" ]]; then mv "$STORE" "$(mktemp -d)/incomplete"; fi
+          bash tools/ubuntu-packages.sh "$PROFILE" "$STORE/files"
+          (cd "$STORE" && find files -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          HIT=false
+        fi
+        case "$PROFILE" in
+          sysroot)
+            test -s "$STORE/files/libclang_rt.builtins-aarch64.a"
+            test -s "$STORE/files/usr/lib/aarch64-linux-musl/libc.a"
+            echo "OPENLEPUS_ARM64_SYSROOT=$STORE/files" >> "$GITHUB_ENV" ;;
+          efi)
+            test -s "$STORE/files/usr/include/efi/efi.h"
+            echo "OPENLEPUS_EFI_HEADERS=$STORE/files" >> "$GITHUB_ENV" ;;
+        esac
+        echo "Ubuntu ARM64 $PROFILE cache hit: $HIT" >> "$GITHUB_STEP_SUMMARY"
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: steps.cache.outputs.cache-hit != 'true'
+      with:
+        path: ${{ steps.files.outputs.path }}
+        key: ${{ steps.files.outputs.key }}
