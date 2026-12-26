@@ -13,11 +13,7 @@ async fn Board::operations(
   let label = @shared.tf_label(
     @shared.open_archive(@lab.load("device-tf-local/boot.cpio")),
   )
-  ignore(
-    run("moon", [
-      "-C", "tests/e2e/browser", "build", "routing/probe", "--deny-warn",
-    ]),
-  )
+  @lab.build_probe()
   let mut state = ""
   @lab.run_browser(
     b.group,

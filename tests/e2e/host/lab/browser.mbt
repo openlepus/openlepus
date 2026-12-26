@@ -1,4 +1,30 @@
 ///|
+let probe_lock : @async.Mutex = @async.Mutex()
+
+///|
+let probe_ready : Ref[Bool] = Ref(false)
+
+///|
+/// Share only the compiled probe within this host test executable.
+/// Failed or cancelled builds leave the next caller free to try again.
+pub async fn build_probe() -> Unit {
+  probe_lock.acquire()
+  defer probe_lock.release()
+  if probe_ready.val {
+    return
+  }
+  ignore(
+    @process.run(
+      "moon",
+      ["-C", "tests/e2e/browser", "build", "routing/probe", "--deny-warn"],
+      cwd=root,
+      accepted_exit_code=c => c == 0,
+    ),
+  )
+  probe_ready.val = true
+}
+
+///|
 /// Run the Playwright client while the Native test owns the guest. Commands
 /// are serialized because two consumers cannot share one serial cursor.
 pub async fn run_browser(

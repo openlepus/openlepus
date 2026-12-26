@@ -35,36 +35,6 @@ async fn Media::blank(
 }
 
 ///|
-async fn digest(
-  path : String,
-  start~ : Int32 = 0,
-  end~ : Int32 = 145 * mib,
-) -> Bytes {
-  let file = @fs.open(path, mode=ReadOnly)
-  defer file.close()
-  // Keep exact reads, including unaligned boundaries and short-read failures.
-  // Stream each region through one independent host SHA-256 implementation.
-  let mut result = b""
-  @async.with_task_group(group => {
-    let hash = @process.spawn(
-      group,
-      "openssl",
-      ["dgst", "-sha256", "-binary"],
-      stdin=FeedFromParent,
-      stdout=Collect,
-    )
-    for i = start; i < end; i = i + mib {
-      hash.stdin.write(file.at(i.to_int64()).read_exactly(mib.min(end - i)))
-    }
-    hash.stdin.close()
-    result = hash.stdout.read_all()
-    assert_eq(hash.wait(), 0)
-  })
-  assert_eq(result.length(), 32)
-  result
-}
-
-///|
 fn little(n : Int32) -> Bytes {
   Bytes::from_array([
     n.to_byte(),

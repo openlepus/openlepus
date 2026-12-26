@@ -119,7 +119,7 @@ async fn wired_session(
       )
       let ca = @lab.artifact("admin/server.crt")
       let pin = @lab.check_https(dir, port, ca, true)
-      build_probe()
+      @lab.build_probe()
       @lab.run_browser(
         group,
         [
@@ -165,18 +165,6 @@ async fn four_slots(dir : String) -> Unit {
     dir + "/seed/settings",
     (
       #|{"wan_mode":"Static","wan":"192.0.2.2","wan_prefix":24,"gateway":"192.0.2.1","resolver":"192.0.2.1","lan":"10.42.0.1","lan_prefix":24,"first":"10.42.0.100","last":"10.42.0.103","allow_http":true}
-    ),
-  )
-}
-
-///|
-async fn build_probe() -> Unit {
-  ignore(
-    @process.run(
-      "moon",
-      ["-C", "tests/e2e/browser", "build", "routing/probe", "--deny-warn"],
-      cwd=@lab.root,
-      accepted_exit_code=c => c == 0,
     ),
   )
 }

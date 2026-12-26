@@ -122,7 +122,7 @@ jobs:
           fi
           echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
       - uses: ./.github/actions/setup-moonbit
-      - uses: ./.github/actions/ubuntu-inputs
+      - uses: ./.github/actions/arm64-inputs
         with:
           profile: efi
       - &qemu
@@ -218,8 +218,12 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - *toolchain
       - *recipes
-      # Stop before image.mbtx lab. Only public programs and pre-rendered
-      # pages can be shared, never an archive, a key or a provisioned disk.
+      # Share public package inputs, programs and pages before provisioning.
+      # Never cache a generated image, credentials or a provisioned disk.
+      - &alpine-packages
+        uses: ./.github/actions/arm64-inputs
+        with:
+          profile: alpine
       - name: Identify ARM64 userspace inputs
         id: sources
         if: steps.tools.outputs.digest != ''
@@ -268,7 +272,7 @@ jobs:
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/tf.list
       - uses: ./.github/actions/setup-moonbit
         if: steps.tools.outputs.digest != '' && (steps.userspace.outputs.cache-hit != 'true' || steps.web.outputs.cache-hit != 'true')
-      - uses: ./.github/actions/ubuntu-inputs
+      - uses: ./.github/actions/arm64-inputs
         if: steps.sources.outputs.native != '' && steps.userspace.outputs.cache-hit != 'true'
         with:
           profile: sysroot
@@ -372,7 +376,7 @@ jobs:
           path: ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/qemu/openlepus-emulator-v*-linux-x86_64.tar.gz
       - *board-cache
       - uses: ./.github/actions/setup-moonbit
-      - uses: ./.github/actions/ubuntu-inputs
+      - uses: ./.github/actions/arm64-inputs
         if: matrix.profile != 'hardware'
         with:
           profile: efi
@@ -385,6 +389,7 @@ jobs:
           echo "BPI-R3 emulator archive cache $RESULT" >> "$GITHUB_STEP_SUMMARY"
       - *board-build
       - *board-verify
+      - *alpine-packages
       - &restore-native
         name: Restore matching ARM64 programs
         id: userspace
@@ -402,7 +407,7 @@ jobs:
           key: ${{ needs.userspace.outputs.web }}
           path: *web-path
       - &consumer-sysroot
-        uses: ./.github/actions/ubuntu-inputs
+        uses: ./.github/actions/arm64-inputs
         if: steps.userspace.outputs.cache-hit != 'true' || contains(fromJSON('["native","services","media","all"]'), env.SUITE)
         with:
           profile: sysroot
@@ -544,12 +549,13 @@ jobs:
       - name: Verify kernel outputs
         env: *kernel-status
         run: *verify-kernel
+      - *alpine-packages
       - *restore-native
       - *restore-web
       - *consumer-sysroot
       - *local-build
       - *refresh-web
-      - uses: ./.github/actions/ubuntu-inputs
+      - uses: ./.github/actions/arm64-inputs
         if: contains(fromJSON('["efi","boot","install","media","media-checks","all"]'), matrix.suite)
         with:
           profile: efi

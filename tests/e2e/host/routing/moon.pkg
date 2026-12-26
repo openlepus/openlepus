@@ -4,7 +4,6 @@ import {
   "openlepus/host-tools/network",
   "openlepus/host-tools/shared",
   "moonbitlang/core/async",
-  "moonbitlang/core/async/process",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/socket",
   "moonbitlang/core/encoding/utf8",

@@ -39,14 +39,7 @@ async fn browser(scenario : String, timeout~ : Int32 = 480000) -> Unit {
       })
       network.prepare()
       let pin = network.check_https(true)
-      ignore(
-        @process.run(
-          "moon",
-          ["-C", "tests/e2e/browser", "build", "routing/probe", "--deny-warn"],
-          cwd=@lab.root,
-          accepted_exit_code=c => c == 0,
-        ),
-      )
+      @lab.build_probe()
       @lab.run_browser(
         group,
         [

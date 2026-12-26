@@ -7,11 +7,7 @@ async fn Board::dashboard(
 ) -> Unit {
   let cert = @lab.artifact(identity + "/server.crt")
   let pin = @lab.check_https(self.dir, self.port, cert, true)
-  ignore(
-    run("moon", [
-      "-C", "tests/e2e/browser", "build", "routing/probe", "--deny-warn",
-    ]),
-  )
+  @lab.build_probe()
   extra["OPENLEPUS_PIN"] = pin
   @lab.run_browser(
     self.group,
