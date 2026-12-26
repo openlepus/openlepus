@@ -54,6 +54,41 @@ async fn Board::seed(self : Board, reset : Bool) -> Unit {
 }
 
 ///|
+async fn digest(
+  path : String,
+  start~ : Int32 = 0,
+  end~ : Int32 = 145 * mib,
+) -> Bytes {
+  let file = @fs.open(path, mode=ReadOnly)
+  defer file.close()
+  // Keep exact reads, including unaligned boundaries and short-read failures.
+  // Stream each region through one independent host SHA-256 implementation.
+  let mut result = b""
+  @async.with_task_group(group => {
+    let hash = @process.spawn(
+      group,
+      "openssl",
+      ["dgst", "-sha256", "-binary"],
+      stdin=FeedFromParent,
+      stdout=Collect,
+    )
+    for i = start; i < end; i = i + mib {
+      hash.stdin.write(file.at(i.to_int64()).read_exactly(mib.min(end - i)))
+    }
+    hash.stdin.close()
+    result = hash.stdout.read_all()
+    assert_eq(hash.wait(), 0)
+  })
+  assert_eq(result.length(), 32)
+  result
+}
+
+///|
+async fn Board::slot_digest(self : Board, offset : Int32) -> Bytes {
+  digest(self.disk, start=offset, end=offset + 48 * mib)
+}
+
+///|
 async fn Board::identity(self : Board) -> Bytes {
   let id = region(self.disk, 65536, 65536)
   assert_true(
@@ -62,16 +97,13 @@ async fn Board::identity(self : Board) -> Bytes {
   if direct {
     id
   } else {
-    @lab.join_bytes([id, @sha256.sum256(region(self.disk, 145 * mib, 48 * mib))])
+    @lab.join_bytes([id, self.slot_digest(145 * mib)])
   }
 }
 
 ///|
 async fn Board::slots(self : Board) -> Array[Bytes] {
-  [
-    @sha256.sum256(region(self.disk, slot_a, 48 * mib)),
-    @sha256.sum256(region(self.disk, slot_b, 48 * mib)),
-  ]
+  [self.slot_digest(slot_a), self.slot_digest(slot_b)]
 }
 
 ///|
