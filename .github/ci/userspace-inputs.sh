@@ -14,7 +14,7 @@ digest() {
 
 # Dashboard is Wasm-only. Rescue firmware is outside the Linux workspace.
 # A manifest edit still invalidates both keys.
-native=$(digest apps libs services platform/linux/arm64-startup.txt \
+native=$(digest apps libs services \
   ':!apps/dashboard' ':!apps/rescue' ':!apps/manager/build_pages' ':!apps/manager/rescue_pages')
 web=$(digest apps/dashboard apps/manager/build_pages apps/manager/internal/artifacts \
   libs assets platform/linux/initramfs.list)

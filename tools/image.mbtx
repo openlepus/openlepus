@@ -729,6 +729,7 @@ fn device_pipeline(
   local_tf~ : Bool = false,
   tf_version~ : String = "dev",
   hardware~ : Bool = false,
+  extracted~ : String? = None,
   native_shell~ : Bool = false,
 ) -> (Plan, Array[String]) raise {
   guard !local_tf || hardware else {
@@ -753,7 +754,11 @@ fn device_pipeline(
   } else {
     device_name(hardware, native_shell~, local_tf~)
   }
-  let unpack = packages(build, work, manifest.filter(name => name != "dnsmasq"))
+  let unpack = match extracted {
+    Some(path) =>
+      task("Reuse training packages", () => @fs.rename(path, work + "/lab"))
+    None => packages(build, work, manifest.filter(name => name != "dnsmasq"))
+  }
   let init = if watchdog {
     "watchdog-init"
   } else if hardware {
@@ -1925,8 +1930,72 @@ fn r3_hardware_macs(lines : Array[String]) -> Array[String] raise {
 }
 
 ///|
+// Compile in private staging so a failed training boot cannot overwrite a
+// developer ELF, a previous release, or the caller's provisioning identity.
+fn release_pipeline(
+  build : String,
+  work : String,
+  manifest : Array[String],
+  options : ArrayView[String],
+) -> (Plan, Array[String]) raise {
+  let (profile, options) = match options {
+    ["--profile", path, .. rest] if !path.is_empty() => (path, rest)
+    _ => ("", options)
+  }
+  let (hardware, local_tf, tf_version) = match options {
+    [] => (false, false, "dev")
+    ["--hardware"] => (true, false, "dev")
+    ["--tf-local"] => (true, true, "dev")
+    ["--tf-local", "--version", version] => (true, true, version)
+    _ =>
+      fail(
+        "Expected release [--profile FILE] [--tf-local [--version VERSION]|--hardware]",
+      )
+  }
+  let dir = work + "/inputs"
+  let gen = build + "/kernel/out/usr/gen_init_cpio"
+  let compiler = sh.env({ "OPENLEPUS_BUILD_DIR": dir })
+  let compile = compiler["Build grouped release inputs"] <+
+    "moon run tools/build.mbtx -- arm64 release-inputs"
+  let train = if profile.is_empty() {
+    let (guest, _) = device_pipeline(dir, dir, manifest, gen~)
+    guest
+  } else {
+    @sh.seq([])
+  }
+  let link = @sh.step(
+    if profile.is_empty() {
+      "Sample startup and relink"
+    } else {
+      "Replay startup profile and relink"
+    },
+    sh.command(dir + "/link/arm64-ordered-moonc", [
+      "relink", dir, build, profile,
+    ]),
+  )
+  let (pack, names) = device_pipeline(
+    dir,
+    work,
+    manifest,
+    gen~,
+    local_tf~,
+    hardware~,
+    tf_version~,
+    extracted=if profile.is_empty() { Some(dir + "/lab") } else { None },
+  )
+  let save = task("Save release profile", () => {
+    @fs.rename(
+      dir + "/startup.profile",
+      work + "/" + names[0] + "/startup.profile",
+    )
+  })
+  (compile + train + link + pack + save, names)
+}
+
+///|
 let usage : String =
   #|Usage: moon run tools/image.mbtx -- [--preview|--mermaid|--dot] [--jobs N] COMMAND
+  #|  release [--profile FILE] [--tf-local [--version VERSION]|--hardware]
   #|  lab | device [--tf-local [--native-shell] [--version VERSION]|--hardware [--native-shell]|--watchdog] | bpi-r3 [--tf-local [(--rescue|--native-shell) [--compact [DIR]]]|--hardware MAC_FILE [--native-shell]|--rescue|--uboot-rescue|--watchdog]
   #|  factory --direct|--efi [--native-shell|--development-shell|--lab-reference]
   #|  update VERSION --direct|--efi [--pad-test|--maintenance-installation [--native-shell]|--development-installation [--development-shell]|--lab-reference [--pad-test]]
@@ -2110,6 +2179,13 @@ async fn main {
           uboot~,
           uboot_release~,
         )
+      })
+    }
+    ["release", .. options] => {
+      let build = root(Some(""))
+      let manifest = @fs.read_lines("platform/linux/lab.packages")
+      staged(mode, build, work => {
+        release_pipeline(build, work, manifest, options)
       })
     }
     ["lab" | "device" as target, .. options] => {
@@ -2864,4 +2940,37 @@ async test "compact release checks the archive before extracting either stage" {
       }),
     )
   }
+}
+
+///|
+async test "release stages training before the final image and replay skips sampling" {
+  let options = ["--tf-local", "--version", "test-1"]
+  let (plan, names) = release_pipeline("out", "stage", ["nftables"], options[:])
+  assert_eq(names, ["device-tf-local"])
+  let view = plan.inspect()
+  let sample = view.find("Sample startup and relink")[0]
+  assert_true(sample.requires(view.find("Build grouped release inputs")[0]))
+  assert_true(sample.requires(view.find("Create wired identity")[0]))
+  assert_true(view.find("Identify TF application")[0].requires(sample))
+  let replay = ["--profile", "release.profile", "--hardware"]
+  let (locked, outputs) = release_pipeline(
+    "out",
+    "stage",
+    ["nftables"],
+    replay[:],
+  )
+  assert_eq(outputs, ["device-hardware"])
+  let check = locked.inspect()
+  assert_true(check.find("Sample startup and relink").is_empty())
+  assert_true(
+    check.find("Create wired identity")[0].requires(
+      check.find("Replay startup profile and relink")[0],
+    ),
+  )
+  let invalid = ["--tf-local", "--native-shell"]
+  ignore(
+    @test.expect_error(() => {
+      release_pipeline("out", "stage", ["nftables"], invalid[:])
+    }),
+  )
 }

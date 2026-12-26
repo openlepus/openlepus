@@ -1,5 +1,11 @@
 ----
 import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/io",
+  "moonbitlang/core/encoding/hex",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/crypto/sha256",
+  "moonbitlang/core/string",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/process",
   "moonbitlang/core/env",
@@ -19,6 +25,10 @@ async fn main {
     .rev_split_once("/")
     .map(pair => pair.1.to_owned())
     .unwrap_or(path)
+  if name == "arm64-ordered-moonc" && args is ["relink", dir, guest, profile] {
+    relink(dir, guest, profile)
+    return
+  }
   let (program, flags) = match name {
     "arm64-moonc" | "arm64-ordered-moonc" => {
       let expanded = match args {
@@ -47,6 +57,16 @@ async fn main {
         fail("Expected the ARM64 build sysroot")
       }
       let compiler = @env.get_env_var("MOONC_OVERRIDE").unwrap_or("")
+      if compiler.has_suffix("/arm64-ordered-moonc") {
+        for arg in args {
+          if arg.has_suffix("/providers_production.o") && !args.contains("-c") {
+            guard args.all(a => !a.contains("\n")) else {
+              fail("Invalid link argument")
+            }
+            @fs.write_text(arg + ".link", args.join("\n") + "\n")
+          }
+        }
+      }
       (
         "clang",
         musl(root, args, ordered=compiler.has_suffix("/arm64-ordered-moonc")),
@@ -158,16 +178,11 @@ fn service_output(args : Array[String]) -> String? raise {
 ///|
 // llc emits one .text.<symbol> per function in definition order. Read
 // section headers rather than the symbol table, which lists locals first.
-fn service_order(
-  headers : String,
-  startup : Array[String],
-  sampled~ : Bool = false,
-) -> String raise {
+fn service_order(headers : String, startup : Array[String]) -> String raise {
   let hot : Map[String, Bool] = Map([])
   for name in startup {
     hot[name] = true
   }
-  let requested = hot.length()
   let seen : Map[String, Bool] = Map([])
   let groups : Map[String, Array[String]] = Map([])
   for line in headers.split("\n") {
@@ -196,14 +211,7 @@ fn service_order(
       fail("Missing service section: \{group}")
     }
   }
-  // The bundled sample spans revisions. Drop retired symbols, but reject a
-  // completely unrelated sample. Explicit profiles must match exactly.
-  if !hot.is_empty() {
-    guard sampled && hot.length() < requested else {
-      fail("Startup profile contains unknown symbols")
-    }
-    println("Skipping \{hot.length()} retired startup symbols")
-  }
+  guard hot.is_empty() else { fail("Startup profile contains unknown symbols") }
   // LLD puts ordered sections first. Keep musl's entry points ahead of
   // MoonBit, then preserve both first-seen group order and order within groups.
   let order = ["_start", "_start_c"]
@@ -233,8 +241,7 @@ async fn compile_services(args : Array[String], output : String) -> Unit {
     ]),
   )
   let headers = @process.run("llvm-readelf", ["-SW", output], stdout=Collect).stdout_text()
-  let sampled = @env.get_env_var("OPENLEPUS_DEFAULT_PROFILE") == Some("1")
-  @fs.write_text(output + ".order", service_order(headers, startup, sampled~))
+  @fs.write_text(output + ".order", service_order(headers, startup))
 }
 
 ///|
@@ -305,12 +312,241 @@ test "service order preserves first appearance and splits only profiled groups" 
     "\n",
   )
   ignore(@test.expect_error(() => service_order(headers, ["stale"])))
-  assert_eq(
-    service_order(headers, [network, "retired"], sampled=true),
-    service_order(headers, [network]),
-  )
-  ignore(
-    @test.expect_error(() => service_order(headers, ["retired"], sampled=true)),
-  )
   ignore(@test.expect_error(() => service_order("", [])))
+}
+
+///|
+// Profile the matching unstripped, statically linked ELF. Section order,
+// never trace arrival order or map iteration, determines placement.
+fn entries(nm : String, order : Array[String]) -> Map[Int64, String] raise {
+  let allowed : Map[String, Bool] = Map([])
+  for name in order {
+    if name != "_start" && name != "_start_c" {
+      allowed[name] = true
+    }
+  }
+  let result : Map[Int64, String] = Map([])
+  for line in nm.split("\n") {
+    if line.split(" ").to_array() is [addr, "t" | "T", symbol] &&
+      allowed.contains(symbol.to_owned()) {
+      result[@string.parse_int64(addr, radix=16)] = symbol.to_owned()
+    }
+  }
+  guard !result.is_empty() && result.length() == allowed.length() else {
+    fail("Cannot map service sections to unique ELF entry addresses")
+  }
+  result
+}
+
+///|
+fn observed(
+  trace : String,
+  addresses : Map[Int64, String],
+  order : Array[String],
+) -> Array[String] raise {
+  let seen : Map[String, Bool] = Map([])
+  for line in trace.split("\n") {
+    if line.strip_prefix("0x") is Some(rest) &&
+      rest.split_once(":") is Some((addr, _)) &&
+      addresses.get(@string.parse_int64(addr, radix=16)) is Some(name) {
+      seen[name] = true
+    }
+  }
+  let selected = order.filter(n => seen.contains(n))
+  guard !selected.is_empty() && selected.length() < addresses.length() else {
+    fail("Invalid startup trace")
+  }
+  selected
+}
+
+///|
+async fn digest(path : String) -> String {
+  let f = @fs.open(path, mode=ReadOnly)
+  defer f.close()
+  @hex.encode(@sha256.sum256(f.read_exactly(f.size().to_int())))
+}
+
+///|
+fn lock_profile(key : String, names : Array[String]) -> String {
+  let body = names.join("\n") + "\n"
+  let hash = @hex.encode(@sha256.sum256(@utf8.encode(body)))
+  key + " " + hash + "\n" + body
+}
+
+///|
+fn replay(key : String, content : String) -> Array[String] raise {
+  guard content.split_once("\n") is Some((_, body)) &&
+    body.strip_suffix("\n") is Some(lines) &&
+    !lines.is_empty() else {
+    fail("Empty release profile")
+  }
+  let names = lines.split("\n").map(s => s.to_owned()).collect()
+  guard lock_profile(key, names) == content else {
+    fail("Release profile is corrupt or belongs to a different build")
+  }
+  names
+}
+
+///|
+async fn sample(
+  dir : String,
+  guest : String,
+  exe : String,
+  order : Array[String],
+) -> Array[String] {
+  let nm = @process.run(
+    "llvm-nm",
+    ["-n", "--defined-only", exe],
+    stdout=Collect,
+  ).stdout_text()
+  let addresses = entries(nm, order)
+  let keys = addresses.keys().collect()
+  keys.sort()
+  let range = "0x" +
+    keys[0].to_string(radix=16) +
+    "..0x" +
+    keys.last().unwrap().to_string(radix=16)
+  let state = dir + "/state.img"
+  ignore(@process.run("truncate", ["-s", "32M", state]))
+  ignore(
+    @process.run("mkfs.ext4", [
+      "-q", "-F", "-U", "00000000-0000-4000-8000-000000000001", state,
+    ]),
+  )
+  let trace = dir + "/startup.trace"
+  let args = [
+    "-machine",
+    "virt,accel=tcg",
+    "-cpu",
+    "cortex-a57",
+    "-smp",
+    "1",
+    "-m",
+    "256M",
+    "-nodefaults",
+    "-no-user-config",
+    "-no-reboot",
+    "-display",
+    "none",
+    "-monitor",
+    "none",
+    "-serial",
+    "stdio",
+    "-icount",
+    "shift=1,sleep=off",
+    "-seed",
+    "42",
+    "-rtc",
+    "base=2025-01-01T00:00:00,clock=vm",
+    "-netdev",
+    "hubport,id=lan,hubid=1",
+    "-device",
+    "virtio-net-device,netdev=lan,mac=52:54:00:00:11:01",
+    "-netdev",
+    "hubport,id=wan,hubid=2",
+    "-device",
+    "virtio-net-device,netdev=wan,mac=52:54:00:00:12:01",
+    "-blockdev",
+    "driver=file,node-name=state,filename=" +
+    state.replace_all(old=",", new=",,"),
+    "-device",
+    "virtio-blk-device,drive=state",
+    "-kernel",
+    guest + "/kernel/out/arch/arm64/boot/Image",
+    "-initrd",
+    dir + "/device/boot.cpio",
+    "-append",
+    "console=ttyAMA0 rdinit=/init quiet nokaslr panic=1 mac80211_hwsim.radios=0 OPENLEPUS_ROLE=router OPENLEPUS_LAN=eth0 OPENLEPUS_WAN=eth1",
+    "-d",
+    "in_asm",
+    "-dfilter",
+    range,
+    "-D",
+    trace,
+  ]
+  @async.with_timeout(60000, () => {
+    @async.with_task_group(group => {
+      let q = @process.spawn(
+        group,
+        guest + "/qemu/bin/qemu-system-aarch64",
+        args,
+        stdout=Collect,
+        cancel_handler=@process.hard_cancel(),
+      )
+      let input = @io.Utf8Reader(q.stdout)
+      let mut manager = false
+      let mut https = false
+      let mut routing = false
+      while input.read_line() is Some(line) {
+        if line.contains("manager ready") {
+          manager = true
+        }
+        if line.contains("https ready") {
+          https = true
+        }
+        if line.contains("routing ready wan=eth1 lan=eth0") {
+          routing = true
+        }
+        if line.contains("init: reaped") || line.contains("Failure:") {
+          fail(line)
+        }
+        if manager && https && routing {
+          // Include background workers scheduled just after routing readiness.
+          @async.sleep(1000)
+          group.return_immediately()
+        }
+      }
+      fail("Training guest exited before service readiness")
+    })
+  })
+  observed(@fs.read_text(trace), addresses, order)
+}
+
+///|
+async fn relink(dir : String, guest : String, profile : String) -> Unit {
+  let root = dir + "/link"
+  let stem = root +
+    "/ordered/llvm/release/build/openlepus/network/providers_production/providers_production"
+  let obj = stem + ".o"
+  let exe = stem + ".exe"
+  // Debug paths in the unstripped ELF vary with the private staging directory.
+  let binary = dir + "/aarch64/lepus"
+  let key = "openlepus-v1 " + digest(obj) + " " + digest(binary)
+  let names = if profile.is_empty() {
+    sample(dir, guest, exe, @fs.read_lines(obj + ".order"))
+  } else {
+    replay(key, @fs.read_text(profile))
+  }
+  let headers = @process.run("llvm-readelf", ["-SW", obj], stdout=Collect).stdout_text()
+  @fs.write_text(obj + ".order", service_order(headers, names))
+  let args = @fs.read_lines(obj + ".link")
+  guard args.contains(obj) && args.contains(exe) else {
+    fail("Invalid production link inputs")
+  }
+  ignore(@process.run("clang", musl(root + "/sysroot", args, ordered=true)))
+  ignore(@process.run("llvm-strip", ["-o", binary, exe]))
+  @fs.write_text(dir + "/startup.profile", lock_profile(key, names))
+  println("Release layout: \{names.length()} startup symbols")
+}
+
+///|
+test "sample matches exact ELF entries and preserves input order" {
+  let order = ["_start", "second", "first", "cold"]
+  let addresses = entries(
+    "00000100 t first\n00000200 T second\n00000300 t cold\n00000400 t libc\n", order,
+  )
+  let trace = "IN:\n0x00000100: nop\n0x00000304: ret\n0x00000200: nop\n0x100: nop\n0x400: ret\n"
+  assert_eq(observed(trace, addresses, order), ["second", "first"])
+  ignore(@test.expect_error(() => observed("0x104: ret", addresses, order)))
+  ignore(@test.expect_error(() => entries("00000100 t first", order)))
+}
+
+///|
+test "replay rejects changed build inputs and damaged profiles" {
+  let names = ["a", "b"]
+  let profile = lock_profile("build", names)
+  assert_eq(replay("build", profile), names)
+  ignore(@test.expect_error(() => replay("other", profile)))
+  ignore(@test.expect_error(() => replay("build", profile + "c\n")))
+  ignore(@test.expect_error(() => replay("build", "")))
 }

@@ -367,6 +367,7 @@ enum Mode {
   Fixture
   Guest
   Device
+  ReleaseInputs
   Unordered
   Ordered(String)
   Layouts
@@ -509,12 +510,8 @@ fn arm64(
   sdk~ : String = "<sdk>",
   temp~ : String = "<tmp>",
 ) -> Plan raise {
-  // Entry symbols sampled on an ARM64 QEMU cold boot of device-unordered.
-  // Refresh by matching the translated blocks in the ELF text range to
-  // function entries in the unstripped providers_production executable.
   let profile = match mode {
-    Guest | Device =>
-      Some(@env.current_dir().unwrap() + "/platform/linux/arm64-startup.txt")
+    Guest | Device | ReleaseInputs => Some("")
     Ordered(path) => Some(path)
     _ => None
   }
@@ -530,14 +527,7 @@ fn arm64(
   let root = tc.temp + "/sysroot"
   let cc = sh.env({ "OPENLEPUS_SYSROOT": root })
   let cc = if profile is Some(path) {
-    cc.env({
-      "OPENLEPUS_STARTUP_SYMBOLS": path,
-      "OPENLEPUS_DEFAULT_PROFILE": if mode is (Device | Guest) {
-        "1"
-      } else {
-        "0"
-      },
-    })
+    cc.env({ "OPENLEPUS_STARTUP_SYMBOLS": path })
   } else {
     cc
   }
@@ -557,7 +547,7 @@ fn arm64(
         ("network/ntpd", "ntpd", "lepus-ntpd"),
         ("network/ntp_fixture", "ntp_fixture", "ntp-fixture"),
       ]
-    Guest | Device | Unordered | Ordered(_) => {
+    Guest | Device | ReleaseInputs | Unordered | Ordered(_) => {
       let wired = [
         ("init/device", "device", "device-init"),
         ("init/installed", "installed", "installed-init"),
@@ -584,6 +574,10 @@ fn arm64(
           ("network/dnsd", "dnsd", "lepus-dnsd"),
           ..wired,
         ]
+      } else if mode is ReleaseInputs {
+        wired.filter(program => {
+          program.2 is ("lepus" | "device-init" | "board-init")
+        })
       } else {
         wired
       }
@@ -616,7 +610,8 @@ fn arm64(
   } else if mode is Ntp {
     (out, setup + test_program(cc, tc, "ntp", "ntp-test", out + "/ntp"))
   } else {
-    let (label, flags) = if mode is (Guest | Device | Unordered | Ordered(_)) {
+    let (label, flags) = if mode
+      is (Guest | Device | ReleaseInputs | Unordered | Ordered(_)) {
       ("Build release dashboard", ["--release"])
     } else {
       ("Build debug dashboard", [])
@@ -643,7 +638,7 @@ fn arm64(
   }
   let build = extra &
     ((setup & core) + cross(tc, cc, out, programs, ordered=profile is Some(_)))
-  if mode is (Guest | Device | Unordered | Ordered(_)) {
+  if mode is (Guest | Device | ReleaseInputs | Unordered | Ordered(_)) {
     let Step(render) = sh.stage("Render guest pages") <+
       "moon run apps/manager/build_pages --target-dir \{build_dir}"
     if mode is Guest && pack {
@@ -945,6 +940,7 @@ async fn pipeline(
         [] => Fixture
         ["guest"] | ["guest-files"] => Guest
         ["device"] => Device
+        ["release-inputs"] => ReleaseInputs
         ["device-unordered"] => Unordered
         ["device-ordered"] => Ordered("")
         ["device-ordered", path] if !path.is_empty() => Ordered(path)
@@ -965,6 +961,12 @@ async fn pipeline(
         fail("Select the pinned SDK with MOON_HOME and PATH")
       }
       @fs.mkdir(build_dir, recursive=true, allow_existing=true)
+      if mode is ReleaseInputs {
+        // The image stage owns this private SDK until the second link.
+        let temp = build_dir + "/link"
+        @fs.mkdir(temp, permission=0o700)
+        return submit(arm64(mode, pack~, sdk=sdk.to_owned(), temp~))
+      }
       let temp = @fs.tmpdir(prefix="openlepus-core")
       defer @fs.remove(temp, recursive=true)
       submit(arm64(mode, pack~, sdk=sdk.to_owned(), temp~))
@@ -1346,7 +1348,7 @@ async test "guest packaging waits for the dashboard and every program" {
 }
 
 ///|
-async test "device and guest use the startup profile unless explicitly disabled" {
+async test "device and guest group services without a startup profile" {
   let normal = arm64(Unordered).preview()
   assert_false(normal.contains("Prepare ordered output"))
   for mode in [Device, Guest, Ordered(""), Ordered("startup.txt")] {
