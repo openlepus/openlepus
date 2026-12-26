@@ -79,9 +79,11 @@ OpenLepus 使用[多入口可执行文件（multi-call binary）](docs/service-m
 
 启动时的 PSS 和 SD 卡读取量都下降了约 21%，但部分读取推迟到了首次访问 Web 时。此时两种布局的累计读取量已很接近。PSS 降低并不意味着整机能释放同样多的内存。在 initramfs 上，整个可执行文件原本就驻留在内存中。
 
-### 函数重排一定要用 MoonBit 的 LLVM 后端吗？
+### 为什么选择 MoonBit 的 LLVM 后端？
 
-不一定。实验中，我们也用 Clang 编译 MoonBit 生成的 C 代码，再用 LLD 实现了相同的分组策略。OpenLepus 使用 MoonBit 的 LLVM 后端，可以直接生成 LLVM IR，省去生成和编译中间 C 源码的步骤。[UEFI 构建](tools/firmware.mbtx)也会从 LLVM IR 中提取启动入口及其依赖。
+OpenLepus 用同一套 LLVM 工具构建 Linux 程序和固件。MoonBit 可以直接生成 LLVM 中间表示（IR），方便我们在生成机器码前分析和裁剪代码。例如，[UEFI 构建](tools/firmware.mbtx)只提取启动入口及其调用的函数。在 Linux 上，MoonBit 的 C 后端配合 Clang 和 LLD 也能按服务分组，并按启动顺序排列函数。
+
+在[另一组对照实验](https://github.com/openlepus/openlepus/pull/511)中，两个后端采用相同的排序策略和完整的 SquashFS 根文件系统。构建进程树的峰值 PSS 中位数为 LLVM 1,007 MiB、C 1,415 MiB。在 ARM64 QEMU 的 6 轮配对测试中，启动时六个服务的合计 PSS 中位数接近（LLVM 6,671 KiB，C 6,694 KiB）。C 版本首次打开 Web 时更早显示实时状态（C 682 ms，LLVM 808 ms），HTTPS 和 DNS 吞吐量也更高。这些结果仅反映模拟环境中的表现，仍需在 BPI-R3 真机上验证。
 
 ## 参与开发
 

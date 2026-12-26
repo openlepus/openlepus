@@ -79,9 +79,11 @@ We linked the same object file in two orders and ran eight cold boots per layout
 
 Startup PSS and SD reads both fell by about 21%, but some reads shifted to the first Web visit. By then cumulative reads were almost equal. PSS savings need not translate into the same amount of free RAM. With initramfs the whole executable already resides in memory.
 
-### Does function ordering require MoonBit’s LLVM backend?
+### Why choose MoonBit’s LLVM backend?
 
-No. We also grouped functions by compiling MoonBit-generated C with Clang and linking with LLD. OpenLepus uses MoonBit’s LLVM backend to emit LLVM IR directly, skipping the intermediate C source. The [UEFI build](tools/firmware.mbtx) also uses this IR to extract the boot entry point and its dependencies.
+OpenLepus uses the same LLVM tools for Linux and firmware. MoonBit emits LLVM intermediate representation (IR) directly, so we can inspect and select code before generating machine instructions. For example, the [UEFI build](tools/firmware.mbtx) extracts just the boot entry point and the functions it calls. On Linux, MoonBit’s C backend with Clang and LLD can apply the same service grouping and startup order.
+
+In a [separate comparison](https://github.com/openlepus/openlepus/pull/511), both backends used that ordering policy and a full SquashFS root. Median peak PSS for the build process tree was 1,007 MiB with LLVM and 1,415 MiB with C. Across six paired ARM64 QEMU runs, the six services had similar median startup PSS (6,671 KiB with LLVM and 6,694 KiB with C). The C build showed live Web status sooner (682 ms with C vs. 808 ms with LLVM) and sustained higher HTTPS and DNS throughput. Performance on BPI-R3 hardware still needs verification.
 
 ## Development
 
