@@ -122,8 +122,7 @@ jobs:
           fi
           echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
       - uses: ./.github/actions/setup-moonbit
-      - &efi-inputs
-        uses: ./.github/actions/ubuntu-inputs
+      - uses: ./.github/actions/ubuntu-inputs
         with:
           profile: efi
       - &qemu
@@ -283,17 +282,19 @@ jobs:
           moon build apps/dashboard --target-dir "$OPENLEPUS_BUILD_DIR" --release
           moon run apps/manager/build_pages --target-dir "$OPENLEPUS_BUILD_DIR"
 
-  bpi-r3:
-    needs: [plan, userspace]
-    if: needs.plan.outputs.board == 'true'
+  # Seed the shared public kernel once. Clean builds stay in one consumer.
+  bpi-kernel:
     env:
-      ARM64_TARGET: device
+      PREPARE_ONLY: 'true'
+    needs: plan
+    if: needs.plan.outputs.board == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - *recipes
-      - name: Install emulator libraries and identify the kernel toolchain
+      - &board-tools
+        name: Install emulator libraries and identify the kernel toolchain
         id: tools
         run: |
           bash .github/ci/ubuntu-apt.sh update -qq
@@ -305,13 +306,8 @@ jobs:
           echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
           dpkg-query -W clang-18 lld-18 llvm-18 libc6 device-tree-compiler > "$RUNNER_TEMP/bpi-r3-tools"
           echo "kernel=$(sha256sum "$RUNNER_TEMP/bpi-r3-tools" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-      - name: Cache the BPI-R3 release archive
-        id: emulator
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: bpi-r3-emulator-v1-${{ runner.arch }}-${{ hashFiles('platform/boards/bpi-r3/qemu.sha256') }}
-          path: ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/qemu/openlepus-emulator-v*-linux-x86_64.tar.gz
-      - name: Restore only the BPI-R3 kernel and SD boot artifacts
+      - &board-cache
+        name: Restore only the BPI-R3 kernel and SD boot artifacts
         if: ${{ !inputs.clean_kernel }}
         id: kernel
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -323,21 +319,17 @@ jobs:
             ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/kernel/out/usr/gen_init_cpio
             ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/kernel/out/.config
       - uses: ./.github/actions/setup-moonbit
-      - *efi-inputs
-      - name: Verify and install the pinned BPI-R3 emulator
-        env:
-          RESULT: ${{ steps.emulator.outputs.cache-hit == 'true' && 'hit' || 'miss' }}
-        run: |
-          moon run tools/build.mbtx -- qemu bpi-r3
-          "$OPENLEPUS_BUILD_DIR/bpi-r3/qemu/qemu-system-aarch64" --version
-          echo "BPI-R3 emulator archive cache $RESULT" >> "$GITHUB_STEP_SUMMARY"
-      - name: Compile the BPI-R3 kernel on a cache miss or a clean run
-        if: steps.kernel.outputs.cache-hit != 'true'
+        if: steps.kernel.outputs.cache-hit != 'true' && !inputs.clean_kernel
+      - &board-build
+        name: Compile the BPI-R3 kernel on a cache miss or a clean run
+        if: steps.kernel.outputs.cache-hit != 'true' && (!inputs.clean_kernel || env.PREPARE_ONLY != 'true')
         run: |
           bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends bc bison flex libelf-dev libssl-dev
           dpkg-query -W clang-18 lld-18 llvm-18 libc6 device-tree-compiler | cmp - "$RUNNER_TEMP/bpi-r3-tools"
           PATH="/usr/lib/llvm-18/bin:$PATH" JOBS=$(nproc) moon run tools/build.mbtx -- kernel bpi-r3
-      - name: Verify the ARM64 Image and BPI-R3 SD tree
+      - &board-verify
+        name: Verify the ARM64 Image and BPI-R3 SD tree
+        if: ${{ !inputs.clean_kernel || env.PREPARE_ONLY != 'true' }}
         env: *kernel-status
         run: |
           cd "$OPENLEPUS_BUILD_DIR/bpi-r3/kernel/out"
@@ -356,6 +348,43 @@ jobs:
           echo "BPI-R3 kernel cache $CACHE_RESULT" | tee -a "$GITHUB_STEP_SUMMARY"
           echo >> "$GITHUB_STEP_SUMMARY"
           sha256sum arch/arm64/boot/Image "$dtb" usr/gen_init_cpio .config | sed 's/^/    /' | tee -a "$GITHUB_STEP_SUMMARY"
+
+  bpi-r3:
+    needs: [plan, userspace, bpi-kernel]
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: ${{ fromJSON(inputs.clean_kernel && '["all"]' || '["sd","hardware"]') }}
+    if: needs.plan.outputs.board == 'true'
+    env:
+      ARM64_TARGET: device
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - *recipes
+      - *board-tools
+      - name: Cache the BPI-R3 release archive
+        id: emulator
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: bpi-r3-emulator-v1-${{ runner.arch }}-${{ hashFiles('platform/boards/bpi-r3/qemu.sha256') }}
+          path: ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/qemu/openlepus-emulator-v*-linux-x86_64.tar.gz
+      - *board-cache
+      - uses: ./.github/actions/setup-moonbit
+      - uses: ./.github/actions/ubuntu-inputs
+        if: matrix.profile != 'hardware'
+        with:
+          profile: efi
+      - name: Verify and install the pinned BPI-R3 emulator
+        env:
+          RESULT: ${{ steps.emulator.outputs.cache-hit == 'true' && 'hit' || 'miss' }}
+        run: |
+          moon run tools/build.mbtx -- qemu bpi-r3
+          "$OPENLEPUS_BUILD_DIR/bpi-r3/qemu/qemu-system-aarch64" --version
+          echo "BPI-R3 emulator archive cache $RESULT" >> "$GITHUB_STEP_SUMMARY"
+      - *board-build
+      - *board-verify
       - &restore-native
         name: Restore matching ARM64 programs
         id: userspace
@@ -387,27 +416,32 @@ jobs:
         with:
           key: bpi-r3-firmware-v1-${{ hashFiles('platform/boards/bpi-r3/firmware.sha256') }}
           path: ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/firmware/*-sdcard.img.gz
+      - name: Install board browser dependencies
+        run: npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
       - name: Build a private image and check isolated SD boots
+        if: matrix.profile != 'hardware'
         run: |
-          npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
           moon run tools/image.mbtx -- device
           moon run tools/image.mbtx -- bpi-r3
           # host-tools runs the fixed trace parser vectors once for all profiles.
           moon run tools/e2e.mbtx -- bpi-r3-dashboard
           moon run tools/e2e.mbtx -- bpi-r3-lan
       - name: Verify offline first boot on two fresh virtual cards
+        if: matrix.profile != 'hardware'
         run: |
           moon run tools/image.mbtx -- device --tf-local
           moon run tools/image.mbtx -- bpi-r3 --tf-local
           OPENLEPUS_BPI_R3_TARGET=tf-local moon run tools/e2e.mbtx -- bpi-r3-identity
           OPENLEPUS_BPI_R3_TARGET=tf-local moon run tools/e2e.mbtx -- bpi-r3-operations
       - name: Verify optional native maintenance on fresh TF
+        if: matrix.profile != 'hardware'
         run: |
           moon run tools/image.mbtx -- device --tf-local --native-shell
           moon run tools/image.mbtx -- bpi-r3 --tf-local --native-shell
           OPENLEPUS_BPI_R3_TARGET=tf-local moon run tools/e2e.mbtx -- bpi-r3-production-uart
           OPENLEPUS_BPI_R3_TARGET=tf-local-native-shell moon run tools/e2e.mbtx -- bpi-r3-tf-maintenance
       - name: Verify the hardware card with independent provisioning
+        if: matrix.profile != 'sd'
         run: |
           umask 077
           macs="$RUNNER_TEMP/bpi-r3.macs"
@@ -417,18 +451,21 @@ jobs:
           done > "$macs"
           moon run tools/image.mbtx -- device --hardware
           moon run tools/image.mbtx -- bpi-r3 --hardware "$macs"
-          OPENLEPUS_BPI_R3_TARGET=hardware moon run tools/e2e.mbtx -- board
+          OPENLEPUS_BPI_R3_TARGET=hardware moon run tools/e2e.mbtx -- bpi-r3-dashboard
+          OPENLEPUS_BPI_R3_TARGET=hardware moon run tools/e2e.mbtx -- bpi-r3-lan
           OPENLEPUS_BPI_R3_TARGET=hardware moon run tools/e2e.mbtx -- bpi-r3-production-uart
           moon run tools/image.mbtx -- device --hardware --native-shell
           moon run tools/image.mbtx -- bpi-r3 --hardware "$macs" --native-shell
           moon run tools/e2e.mbtx -- bpi-r3-native-shell
           moon run tools/e2e.mbtx -- bpi-r3-native-wan
       - name: Verify hardware watchdog faults on disposable media
+        if: matrix.profile != 'sd'
         run: |
           moon run tools/image.mbtx -- device --watchdog
           moon run tools/image.mbtx -- bpi-r3 --watchdog
           moon run tools/e2e.mbtx -- bpi-r3-watchdog
       - name: Exercise same-card BPI-R3 EFI Rescue fallback
+        if: matrix.profile != 'hardware'
         run: |
           moon run tools/firmware.mbtx -- rescue --efi-only
           moon run tools/image.mbtx -- bpi-r3 --tf-local --rescue
@@ -438,17 +475,20 @@ jobs:
           moon run tools/e2e.mbtx -- bpi-r3-dashboard
           moon run tools/e2e.mbtx -- bpi-r3-rescue
       - name: Cache the pinned Compact SD release
+        if: matrix.profile != 'hardware'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: bpi-r3-compact-v1-${{ hashFiles('platform/boards/bpi-r3/compact-release.sha256') }}
           path: ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/firmware/compact-*.tar.gz
       - name: Verify Compact SD firmware, FIT and fresh state on both images
+        if: matrix.profile != 'hardware'
         run: |
           bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends libarchive-tools u-boot-tools
           moon run tools/image.mbtx -- bpi-r3 --tf-local --rescue --compact
           moon run tools/image.mbtx -- bpi-r3 --tf-local --native-shell --compact
           moon run tools/e2e.mbtx -- bpi-r3-compact
       - name: Exercise same-card BPI-R3 standalone U-Boot Rescue fallback
+        if: matrix.profile != 'hardware'
         run: |
           moon run tools/firmware.mbtx -- rescue --uboot
           moon run tools/image.mbtx -- bpi-r3 --uboot-rescue
