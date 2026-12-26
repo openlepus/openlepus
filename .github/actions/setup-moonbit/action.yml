@@ -3,11 +3,22 @@ description: Install the pinned Linux SDK and bundle the application and script 
 runs:
   using: composite
   steps:
+    - name: Restore pinned archives and Core bundles
+      id: sdk
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: moon-sdk-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/install-moonbit.sh', 'tools/prepare-llvm.sh') }}
+        path: ${{ runner.temp }}/moon-setup
     - name: Install MoonBit 0.1.20261223 with LLVM
       shell: bash
       env:
+        SDK_HIT: ${{ steps.sdk.outputs.cache-hit }}
+        MOONBIT_SETUP_CACHE: ${{ runner.temp }}/moon-setup
         MOON_HOME: ${{ runner.temp }}/moon
       run: |
+        if [[ "$SDK_HIT" == true ]]; then
+          (cd "$MOONBIT_SETUP_CACHE" && sha256sum --quiet -c bundles.sha256)
+        fi
         bash tools/install-moonbit.sh "$MOON_HOME"
         export PATH="$MOON_HOME/bin:$PATH"
         echo "$MOON_HOME/bin" >> "$GITHUB_PATH"
@@ -15,3 +26,25 @@ runs:
         export MOON_TOOLCHAIN_ROOT="$RUNNER_TEMP/openlepus-llvm"
         bash tools/prepare-llvm.sh "$MOON_TOOLCHAIN_ROOT"
         echo "MOON_TOOLCHAIN_ROOT=$MOON_TOOLCHAIN_ROOT" >> "$GITHUB_ENV"
+        if [[ "$SDK_HIT" != true ]]; then
+          cp -a "$MOON_HOME/registry/"{index,symbols} "$MOONBIT_SETUP_CACHE/registry/"
+          cp -a "$MOON_HOME/lib/core/_build" "$MOONBIT_SETUP_CACHE/core"
+          cp -a "$MOON_TOOLCHAIN_ROOT/lib/core/_build" "$MOONBIT_SETUP_CACHE/llvm"
+          (cd "$MOONBIT_SETUP_CACHE" && find core llvm -type f -print0 | sort -z | xargs -0 sha256sum > bundles.sha256)
+        fi
+        echo "MoonBit SDK cache hit: ${SDK_HIT:-false}, setup: ${SECONDS}s" >> "$GITHUB_STEP_SUMMARY"
+    - name: Share downloaded MoonBit packages
+      id: packages
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: moon-packages-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/install-moonbit.sh') }}-${{ hashFiles('**/moon.mod', '**/moon.mod.json', 'moon.work', 'tools/*.mbtx') }}
+        restore-keys: |
+          moon-packages-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/install-moonbit.sh') }}-
+        path: |
+          ${{ runner.temp }}/moon/registry/cache
+          ${{ runner.temp }}/moon/cache/deps
+    - name: Report MoonBit package cache
+      shell: bash
+      env:
+        HIT: ${{ steps.packages.outputs.cache-hit }}
+      run: echo "MoonBit package cache hit = ${HIT:-false}" >> "$GITHUB_STEP_SUMMARY"

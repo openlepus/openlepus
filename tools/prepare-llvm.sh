@@ -18,4 +18,8 @@ for path in "$sdk"/lib/core/*; do
   [[ $path == "$sdk/lib/core/_build" ]] || cp -RL "$path" "$out/lib/core/"
 done
 sed -i 's/^supported_targets = "-all+native"$/supported_targets = "-all+native+llvm"/' "$out/lib/core/$raw"
-MOON_TOOLCHAIN_ROOT="$out" moon -C "$out/lib/core" bundle --target llvm,wasm-gc,wasm
+if [[ -n ${MOONBIT_SETUP_CACHE:-} && -d "$MOONBIT_SETUP_CACHE/llvm" ]]; then
+  cp -a "$MOONBIT_SETUP_CACHE/llvm" "$out/lib/core/_build"
+else
+  MOON_TOOLCHAIN_ROOT="$out" moon -C "$out/lib/core" bundle --target llvm,wasm-gc,wasm
+fi
