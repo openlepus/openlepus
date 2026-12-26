@@ -49,7 +49,8 @@ jobs:
       suites: ${{ steps.plan.outputs.suites }}
       board: ${{ steps.plan.outputs.board }}
       storage: ${{ steps.plan.outputs.storage }}
-      userspace: ${{ steps.sources.outputs.key }}
+      userspace: ${{ steps.sources.outputs.native }}
+      web: ${{ steps.sources.outputs.web }}
       toolchain: ${{ steps.tools.outputs.digest }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -120,16 +121,15 @@ jobs:
         if: steps.tools.outputs.digest != ''
         shell: bash
         run: |
-          source_hash=$(git ls-tree -r HEAD -- apps assets libs services platform/linux/initramfs.list moon.work \
-            tools/driver.mbtx tools/prepare-llvm.sh tools/install-moonbit.sh tools/ubuntu-packages.sh .github/actions/setup-moonbit \
-            | sha256sum | cut -d' ' -f1)
-          echo "key=userspace-v3-ubuntu26-$RUNNER_ARCH-${{ steps.tools.outputs.digest }}-${{ steps.recipes.outputs.arm64 }}-$source_hash" >> "$GITHUB_OUTPUT"
-      - name: Reuse ARM64 programs and pre-rendered pages
+          bash .github/ci/test-userspace-inputs.sh
+          prefix="userspace-v4-ubuntu26-$RUNNER_ARCH-${{ steps.tools.outputs.digest }}-${{ steps.recipes.outputs.arm64 }}"
+          bash .github/ci/userspace-inputs.sh | sed "s/=/=$prefix-/" >> "$GITHUB_OUTPUT"
+      - name: Reuse ARM64 programs
         id: userspace
-        if: steps.sources.outputs.key != ''
+        if: steps.sources.outputs.native != ''
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          key: ${{ steps.sources.outputs.key }}
+          key: ${{ steps.sources.outputs.native }}
           path: &userspace-path |
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/init
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/device-init
@@ -147,6 +147,13 @@ jobs:
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/network
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/lepus-dhcpd
             ${{ env.OPENLEPUS_BUILD_DIR }}/aarch64/lepus-dnsd
+      - name: Reuse dashboard and pre-rendered pages
+        id: web
+        if: steps.sources.outputs.web != ''
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.sources.outputs.web }}
+          path: &web-path |
             ${{ env.OPENLEPUS_BUILD_DIR }}/wasm-gc/release/build/openlepus/dashboard/dashboard.wasm
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/*.html
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/style.css
@@ -156,7 +163,7 @@ jobs:
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/device.list
             ${{ env.OPENLEPUS_BUILD_DIR }}/pages/tf.list
       - uses: ./.github/actions/setup-moonbit
-        if: steps.tools.outputs.digest != '' && (steps.kernel.outputs.cache-hit != 'true' || steps.userspace.outputs.cache-hit != 'true')
+        if: steps.tools.outputs.digest != '' && (steps.kernel.outputs.cache-hit != 'true' || steps.userspace.outputs.cache-hit != 'true' || steps.web.outputs.cache-hit != 'true')
       - name: Build Linux once before starting independent suites
         if: steps.tools.outputs.digest != '' && steps.kernel.outputs.cache-hit != 'true'
         run: &build-kernel |
@@ -178,8 +185,13 @@ jobs:
           echo >> "$GITHUB_STEP_SUMMARY"
           sha256sum arch/arm64/boot/Image usr/gen_init_cpio .config | sed 's/^/    /' | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Cross-compile the shared userspace once
-        if: steps.sources.outputs.key != '' && steps.userspace.outputs.cache-hit != 'true'
+        if: steps.sources.outputs.native != '' && steps.userspace.outputs.cache-hit != 'true'
         run: PATH="/usr/lib/llvm-18/bin:$PATH" moon run tools/build.mbtx -- arm64 guest
+      - name: Refresh Web assets for cached ARM64 programs
+        if: steps.userspace.outputs.cache-hit == 'true' && steps.web.outputs.cache-hit != 'true'
+        run: |
+          moon build apps/dashboard --target-dir "$OPENLEPUS_BUILD_DIR" --release
+          moon run apps/manager/build_pages --target-dir "$OPENLEPUS_BUILD_DIR"
 
   bpi-r3:
     needs: plan
@@ -258,8 +270,15 @@ jobs:
         with:
           key: ${{ needs.plan.outputs.userspace }}
           path: *userspace-path
+      - name: Restore the matching dashboard and pages
+        id: web
+        if: steps.userspace.outputs.cache-hit == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ needs.plan.outputs.web }}
+          path: *web-path
       - name: Build the wired programs when the shared cache is unavailable
-        if: steps.userspace.outputs.cache-hit != 'true'
+        if: steps.userspace.outputs.cache-hit != 'true' || steps.web.outputs.cache-hit != 'true'
         run: moon run tools/build.mbtx -- arm64 device
       - name: Reuse the public SD firmware download
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -421,10 +440,17 @@ jobs:
         with:
           key: ${{ needs.plan.outputs.userspace }}
           path: *userspace-path
+      - name: Restore the matching dashboard and pages
+        id: web
+        if: steps.userspace.outputs.cache-hit == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ needs.plan.outputs.web }}
+          path: *web-path
       - name: Package the guest initramfs
         if: matrix.suite != 'rescue'
         run: |
-          if [[ "${{ steps.userspace.outputs.cache-hit }}" == true ]]; then
+          if [[ "${{ steps.userspace.outputs.cache-hit }}" == true && "${{ steps.web.outputs.cache-hit }}" == true ]]; then
             "$OPENLEPUS_BUILD_DIR/kernel/out/usr/gen_init_cpio" -t 0 \
               -o "$OPENLEPUS_BUILD_DIR/kernel/initramfs.cpio" "$OPENLEPUS_BUILD_DIR/pages/initramfs.list"
             echo "Reused ARM64 programs and pages." >> "$GITHUB_STEP_SUMMARY"
