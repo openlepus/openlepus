@@ -43,6 +43,8 @@ async fn wired_session(
 ) -> Unit {
   let port = @lab.free_port()
   let switch_port = @lab.free_port()
+  let finish = @lab.timer("lan/" + scenario)
+  defer finish()
   let args = router_args(
     dir,
     if bridge {

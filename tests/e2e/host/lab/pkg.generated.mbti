@@ -32,7 +32,8 @@ pub fn hardware_layout(Bytes) -> Array[String] raise
 
 pub async fn identity(String, Bytes, Array[Bytes]) -> String
 
-pub async fn isolated(timeout? : Int32, async (@async.TaskGroup, String) -> Unit) -> Unit
+#callsite(autofill(loc))
+pub async fn isolated(loc~ : SourceLoc, timeout? : Int32, async (@async.TaskGroup, String) -> Unit) -> Unit
 
 pub fn join_bytes(Array[Bytes]) -> Bytes
 
@@ -59,6 +60,9 @@ pub async fn sizes(String) -> (Int32, Int32)
 pub async fn spki(String, String) -> String
 
 pub async fn state_disk(Array[String], String, ro? : Bool, reuse? : Bool, seeded? : Bool) -> Unit
+
+#callsite(autofill(loc))
+pub fn timer(String, loc~ : SourceLoc) -> () -> Unit
 
 pub fn u16(Bytes, Int32) -> Int32
 

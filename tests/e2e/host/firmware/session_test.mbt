@@ -30,6 +30,8 @@ async fn Board::browser(
   dispatch : async (String) -> String,
   rescue~ : Bool = false,
 ) -> Unit {
+  let finish = @lab.timer("browser/" + scenario)
+  defer finish()
   let pin = if rescue {
     ""
   } else {

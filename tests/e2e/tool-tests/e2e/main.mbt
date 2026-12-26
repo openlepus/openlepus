@@ -408,6 +408,11 @@ async fn main {
   }
   let plan = @sh.task(suite, () => {
     async fn run_moon(args : Array[String]) -> Unit {
+      let start = @async.now()
+      defer (if @env.get_env_var("GITHUB_ACTIONS") == Some("true") &&
+        args[:] is ["-C", "tests/e2e/host", "test", ..] {
+        println("e2e-ms \{@async.now() - start} suite/\{suite}")
+      })
       // The compiler, native supervisor and test driver have different PIDs.
       // Cancel their private Linux process group on an outer deadline.
       @async.with_task_group(group => {

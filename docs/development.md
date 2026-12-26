@@ -128,6 +128,8 @@ When a change needs the normal windows before merge, dispatch [ARM64 system](../
 
 ### ARM64 suites
 
+Search CI logs for `e2e-ms` to compare monotonic elapsed milliseconds. Suite lines include the MoonBit test command and its build work. Nested timings identify guest fixtures by call site, routing startup by role and browser scenarios by name. These intervals overlap. Use job start and end times for runner totals.
+
 The userspace cache key has two independent parts. The [input lists](../.github/ci/userspace-inputs.sh) separate native programs from the dashboard, pages and file lists. Both parts include module manifests, shared libraries, SDK setup, compiler driver, cross-build recipe and toolchain. Dashboard-only edits reuse matching ARM64 programs. The producer and both consumers render just the Web outputs on a Web-only miss. A missing native entry or a toolchain mismatch triggers a local build for the target. Only the producer publishes shared userspace entries. Extend the [invalidation checks](../.github/ci/test-userspace-inputs.sh) when introducing a build input.
 
 Independent jobs restore or build the virtual kernel and the shared userspace. Independent runners package their own archives and generate their own credentials. An explicit clean kernel run selects `all`, which builds Linux once and runs the dependent suites in sequence. Standalone Rescue has its own job.

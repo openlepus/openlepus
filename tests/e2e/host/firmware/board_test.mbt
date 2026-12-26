@@ -12,7 +12,14 @@ struct Board {
 }
 
 ///|
-async fn board(action : async (Board) -> Unit, blank~ : Bool = false) -> Unit {
+#callsite(autofill(loc))
+async fn board(
+  loc~ : SourceLoc,
+  action : async (Board) -> Unit,
+  blank~ : Bool = false,
+) -> Unit {
+  let finish = @lab.timer("installed", loc~)
+  defer finish()
   gate.acquire()
   defer gate.release()
   guard env("EFI") != "" && env("SERVICES") is ("" | "combined") else {
