@@ -23,7 +23,7 @@ The [WAN client](../../apps/network/wan_client.mbt) runs inside the controller. 
 
 ## Real provider check
 
-The `providers`, `providers-dns` and `providers-native` boot archives select `single` and a dedicated [multi-call entry](../../apps/network/providers/). Each uses the same init and one service ELF for network, management, HTTPS and the selected real LAN workers. In `native` the controller launches `/sbin/lepus httpd`, `/sbin/lepus dhcpd` and `/sbin/lepus dnsd` as separate processes. The [observer](../service-observer/census.mbt) checks each command independently and reports the protocol keys `https`, `dhcp` and `dns` in snapshots. The [role contract](../../docs/service-management.md#shared-service-executable-with-real-lan-dhcp) describes privileges and ownership. After preparing the archives below, run all three profiles.
+The `providers`, `providers-dns` and `providers-native` boot archives select `single` and a dedicated [multi-call entry](../../apps/network/providers/). Each uses the same init and one service ELF for network, management, HTTPS and the selected real LAN workers. In `native` the controller launches `/sbin/lepus httpd`, `/sbin/lepus dhcpd` and `/sbin/lepus dnsd` as separate processes. The [observer](../service-observer/census.mbt) checks each command independently and reports the protocol keys `https`, `dhcp` and `dns` in snapshots. The [device supervision guide](../../docs/service-management.md#current-images) describes ownership in shipped profiles. After preparing the archives below, run all three profiles.
 
 ```sh
 for profile in dhcp dns native; do

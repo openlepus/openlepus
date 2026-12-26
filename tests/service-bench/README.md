@@ -1,6 +1,6 @@
 # Wired service comparison
 
-See the [measured results and limits](../../docs/provider-review.md) for Linux and Web Rescue.
+See the [historical measurements and limits](https://github.com/openlepus/openlepus/blob/f3fc16d5bbd56cc69d91f7cd0deee527459f22ff/docs/provider-review.md) for Linux and Web Rescue.
 
 Profile E runs the OpenLepus DHCPv4 server and DNS forwarder together. A measures the current development baseline. B isolates the cost of splitting dnsmasq. Compare C and D with B to isolate one worker at a time. A through D are lab controls. Each letter in a run order starts a fresh ARM64 Linux guest.
 
@@ -16,7 +16,7 @@ Profile E runs the OpenLepus DHCPv4 server and DNS forwarder together. A measure
 
 [Build the guests](../../docs/testing.md#build-the-guests) from the checkout under test. The [lab packager](../../tools/image.mbtx) creates the wired and admin roots, separate test identities and standalone worker archives. Keep the same SDK, QEMU on `PATH`, `OPENLEPUS_BUILD_DIR` and current test identities throughout. Run from the repository root and give each run a fresh result name. Keep local captures private.
 
-Use one Cortex-A57 vCPU under TCG and 256 MiB per Linux guest for the [provider review](../../docs/service-providers.md#provider-review-criteria). Run boots serially without simulated radios or a public upstream. Keep browsers and feed subscribers out of the baseline. Measure an [open dashboard](#idle-dns-comparison) separately. Record host load and boot order. Check role accounting and the private Ethernet stream before starting guests.
+Use one Cortex-A57 vCPU under TCG and 256 MiB per Linux guest for the [provider review](https://github.com/openlepus/openlepus/blob/f3fc16d5bbd56cc69d91f7cd0deee527459f22ff/docs/service-providers.md#provider-review-criteria). Run boots serially without simulated radios or a public upstream. Keep browsers and feed subscribers out of the baseline. Measure an [open dashboard](#idle-dns-comparison) separately. Record host load and boot order. Check role accounting and the private Ethernet stream before starting guests.
 
 ```sh
 moon run tools/e2e.mbtx -- bench
