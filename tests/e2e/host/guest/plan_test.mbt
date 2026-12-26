@@ -84,7 +84,7 @@ async test "ordinary PRs boot the device and combine storage, board and firmware
   assert_eq(
     plan(["apps/rescue/server/server.mbt", "apps/network/persistence.mbt"]),
     expected(
-      ["boot", "efi", "install", "media", "rescue", "smoke"],
+      ["boot", "efi", "install", "media", "media-checks", "rescue", "smoke"],
       board=true,
       storage=true,
     ),
@@ -108,7 +108,7 @@ async test "the manager adapter and operation results retain the same update cov
 async test "Rescue changes select the affected guest profiles" {
   assert_eq(
     plan(["tests/e2e/host/rescue/rescue_dns_test.mbt"]),
-    expected(["boot", "install", "media", "rescue", "smoke"]),
+    expected(["boot", "install", "media", "media-checks", "rescue", "smoke"]),
   )
   for
     path in [
@@ -160,7 +160,8 @@ async test "request deadlines and confirmation changes run production trial wind
         plan(paths, event~),
         expected(
           [
-            "boot", "efi", "install", "media", "native", "network", "rescue", "services",
+            "boot", "efi", "install", "media", "media-checks", "native", "network",
+            "rescue", "services",
           ],
           board=true,
           full_trials=true,
@@ -174,7 +175,8 @@ async test "request deadlines and confirmation changes run production trial wind
 async test "shared inputs, unknown paths, main and normal dispatch retain all suites" {
   let all = expected(
     [
-      "boot", "efi", "install", "media", "native", "network", "rescue", "services",
+      "boot", "efi", "install", "media", "media-checks", "native", "network", "rescue",
+      "services",
     ],
     board=true,
   )

@@ -28,8 +28,8 @@ test "browser groups prepare the probe once and distinguish simulated and wired 
   assert_eq(select("dashboard-feed", []).moon[0][3:5].to_owned(), [
     "routing/subscription_wbtest.mbt", "routing/response_wbtest.mbt",
   ])
-  assert_eq(select("dedicated-rescue", []).moon[0][3:5].to_owned(), [
-    "lab/forwarding_wbtest.mbt", "rescue/rescue_test.mbt",
+  assert_eq(select("dedicated-rescue", []).moon[0][3:4].to_owned(), [
+    "rescue/rescue_test.mbt",
   ])
   let ui = select("browser", []).moon
   assert_eq(ui.length(), 4)
@@ -60,4 +60,28 @@ test "external labs keep their own working directories and unknown suites fail" 
     _ => true
   }
   assert_true(rejected)
+}
+
+///|
+test "offline media groups partition the serial suite and preserve filters" {
+  let options = ["--filter", "*repair*"]
+  let files = ["media", "media_refusal", "media_retry", "media_repair"]
+  let groups = [
+    "media-validation", "media-refusal", "media-retry", "media-repair",
+  ]
+  let serial = select("media", options[:]).moon
+  assert_eq(serial.length(), files.length())
+  assert_eq(
+    serial,
+    [
+      ..select("media-checks", options[:]).moon,
+      ..select("media-writes", options[:]).moon,
+    ],
+  )
+  for i, name in groups {
+    let shard = select(name, options[:]).moon
+    assert_eq(shard, [serial[i]])
+    assert_eq(serial[i][3], "firmware/" + files[i] + "_test.mbt")
+    assert_eq(serial[i][6:].to_owned(), ["--deny-warn", "--filter", "*repair*"])
+  }
 }

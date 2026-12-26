@@ -150,7 +150,7 @@ OPENLEPUS_EFI="$firmware" OPENLEPUS_DIRECT_EFI="$build_dir/recovery.efi" \
 
 `media-test.efi` is an offline fixture with no listener. `recovery.efi` combines normal A/B boot and the browser installer. Installation requires a blank supported target or an identical interrupted installation. Repair writes the inactive slot and preserves settings, identity and the confirmed slot.
 
-The [offline suite](../tests/e2e/host/firmware/media_test.mbt) checks authentication, malformed and ambiguous media, interrupted retries and activation order. Browser tests use `blkdebug` to fail a receipt or first payload write. Two pages and reconnecting observers must agree on the resulting diagnosis, preserved metadata and successful retry without rebooting. Installation and repair then boot Linux and exercise signed trials and confirmation.
+The offline `media` suite runs the same files as both CI groups combined. The first group checks [authentication and ambiguous media](../tests/e2e/host/firmware/media_test.mbt) and [malformed input](../tests/e2e/host/firmware/media_refusal_test.mbt). The second keeps each [interrupted retry](../tests/e2e/host/firmware/media_retry_test.mbt) and [slot repair](../tests/e2e/host/firmware/media_repair_test.mbt) sequence on one disposable disk. Browser tests use `blkdebug` to fail a receipt or first payload write. Two pages and reconnecting observers must agree on the resulting diagnosis, preserved metadata and successful retry without rebooting. Installation and repair then boot Linux and exercise signed trials and confirmation.
 
 ### Streaming memory checks
 

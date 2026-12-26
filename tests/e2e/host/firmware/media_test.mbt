@@ -42,11 +42,26 @@ async fn digest(
 ) -> Bytes {
   let file = @fs.open(path, mode=ReadOnly)
   defer file.close()
-  let hash = @sha256.Sha256()
-  for i = start; i < end; i = i + mib {
-    hash.update(file.at(i.to_int64()).read_exactly(mib.min(end - i)))
-  }
-  hash.finish()
+  // Keep exact reads, including unaligned boundaries and short-read failures.
+  // Stream each region through one independent host SHA-256 implementation.
+  let mut result = b""
+  @async.with_task_group(group => {
+    let hash = @process.spawn(
+      group,
+      "openssl",
+      ["dgst", "-sha256", "-binary"],
+      stdin=FeedFromParent,
+      stdout=Collect,
+    )
+    for i = start; i < end; i = i + mib {
+      hash.stdin.write(file.at(i.to_int64()).read_exactly(mib.min(end - i)))
+    }
+    hash.stdin.close()
+    result = hash.stdout.read_all()
+    assert_eq(hash.wait(), 0)
+  })
+  assert_eq(result.length(), 32)
+  result
 }
 
 ///|
@@ -278,156 +293,21 @@ async test "target must be unique, supported and blank or a matching provisioned
 }
 
 ///|
-async test "firmware rejects unauthorised or malformed media before writing" {
-  with_media(m => {
-    let path = m.blank("reject")
-    let before = digest(path)
-    m.apply([path], m.factory, 0, 1)
-    assert_eq(digest(path), before)
-    let other = m.dir + "/other.pem"
-    ignore(
-      @process.run(
-        "openssl",
-        ["genrsa", "-out", other, "2048"],
-        stderr=Collect,
-        accepted_exit_code=c => c == 0,
-      ),
-    )
-    let body = m.factory[256:].to_owned()
-    let file = m.dir + "/body"
-    for
-      (offset, data) in [
-        (-1, b""),
-        (12, b"virt-x64"),
-        (20, b"OLI0"),
-        (4, little(-1)),
-        (8, little(32506368)),
-        (512, Bytes::from_array([body[512] ^ 1])),
-        (body.length() - 1, Bytes::from_array([body[body.length() - 1] ^ 1])),
-      ] {
-      @fs.write_binary(file, body)
-      if offset >= 0 {
-        patch(file, offset, data)
-      }
-      let sig = run("openssl", [
-        "dgst",
-        "-sha256",
-        "-sign",
-        if offset < 0 {
-          other
-        } else {
-          media_file("signing.pem")
-        },
-        file,
-      ])
-      m.apply([path], @lab.join_bytes([sig, @fs.read_binary(file)]), 1, 2)
-      assert_eq(digest(path), before)
-    }
-    for
-      b in [
-        m.factory[:100].to_owned(),
-        m.factory[:m.factory.length() - 512].to_owned(),
-        @lab.join_bytes([m.factory, Bytes::make(512, 0)]),
-      ] {
-      m.apply([path], b, 1, 2)
-      assert_eq(digest(path), before)
-    }
-  })
-}
-
-///|
-async test "interrupted install retries only identical media and activates last" {
-  with_media(m => {
-    let path = m.blank("install")
-    let factory = media_file("factory.img")
-    m.apply([path], m.factory, 1, 5, interrupt=40)
-    assert_true(region(path, 4096, 1024) == Bytes::make(1024, 0))
-    let partial = digest(path)
-    m.apply([path], m.trial, 1, 4)
-    assert_eq(digest(path), partial)
-    patch(path, 144 * mib, b"*")
-    let changed = digest(path)
-    m.apply([path], m.factory, 1, 4)
-    assert_eq(digest(path), changed)
-    patch(path, 144 * mib, b"\x00")
-    for part in [5, 6, 7] {
-      m.apply([path], m.factory, 1, 5, interrupt=part)
-      assert_true(
-        region(path, slot_a, m.factory.length() - 256)[:] == m.factory[256:],
-      )
-      for (offset, stage) in [(5120, 5), (0, 6)] {
-        assert_eq(
-          region(path, offset, 512),
-          if part > stage {
-            region(factory, offset, 512)
-          } else {
-            Bytes::make(512, 0)
-          },
-        )
-      }
-      assert_true(region(path, 4096, 1024) == Bytes::make(1024, 0))
-    }
-    m.apply([path], m.factory, 1, 0)
-    for (a, b) in [(0, 5632), (6144, 145 * mib)] {
-      assert_eq(digest(path, start=a, end=b), digest(factory, start=a, end=b))
-    }
-    let installed = digest(path)
-    m.apply([path], m.factory, 1, 4)
-    assert_eq(digest(path), installed)
-  })
-}
-
-///|
-async fn repair_media(active : String) -> Unit {
-  with_media(m => {
-    let path = m.dir + "/repair"
-    let factory = media_file("factory.img")
-    ignore(run("cp", ["--sparse=always", factory, path]))
-    let (next, start, part) = if active == "A" {
-      ("B", slot_b, 8)
-    } else {
-      ("A", slot_a, 7)
-    }
-    patch(path, 4096, @utf8.encode(active + "OK!"))
-    if active == "B" {
-      patch(path, slot_b, m.factory[256:])
-    }
-    patch(path, 48 * mib, b"retained")
-    async fn protected_data() -> Array[Bytes] {
-      [
-        digest(path, end=4608),
-        digest(path, start=5120, end=start),
-        digest(path, start=start + m.trial.length() - 256),
-      ]
-    }
-    let before = protected_data()
-    for stop in [40, part, 0] {
-      m.apply([path], m.trial, 2, if stop == 0 { 0 } else { 5 }, interrupt=stop)
-      assert_eq(protected_data(), before)
-      if stop != 40 {
-        assert_true(
-          region(path, start, m.trial.length() - 256)[:] == m.trial[256:],
-        )
-      }
-      let expected = if stop == 0 {
-        @lab.join_bytes([@utf8.encode(next + "OK!"), Bytes::make(508, 0)])
-      } else {
-        region(factory, 4608, 512)
-      }
-      assert_eq(region(path, 4608, 512), expected)
-    }
-    let pending = digest(path)
-    m.apply([path], m.factory, 2, 4)
-    assert_eq(digest(path), pending)
-  })
-}
-
-///|
-async test "repair protects identity, settings and confirmed A" {
-  repair_media("A")
-}
-
-///|
-async test "repair protects identity, settings and confirmed B" {
-  repair_media("B")
+async test "media digests include exactly the requested bytes across chunk boundaries" {
+  let dir = @fs.tmpdir(prefix="digest-")
+  defer @fs.remove(dir, recursive=true)
+  let path = dir + "/data"
+  let bytes = b"start" + Bytes::make(mib, 65) + b"end"
+  @fs.write_binary(path, bytes)
+  assert_eq(
+    digest(path, start=2, end=mib + 6),
+    @sha256.sum256(bytes[2:mib + 6]),
+  )
+  let rejected = try {
+    ignore(digest(path, end=bytes.length() + 1))
+    false
+  } catch {
+    _ => true
+  }
+  assert_true(rejected)
 }
