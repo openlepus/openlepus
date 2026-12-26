@@ -99,7 +99,10 @@ async fn interrupted(lab : Lab) -> Unit {
       ignore(control("first"))
       page = lab.admin(radio=true)
     }
-    page.locator("#apply:enabled").wait_for(state=Attached)
+    {
+      errdefer lab.readers.last().unwrap().1.report("owner recovery", false)
+      page.locator("#apply:enabled").wait_for(state=Attached)
+    }
     ignore(check())
   }
   let previous = pending(saved)
