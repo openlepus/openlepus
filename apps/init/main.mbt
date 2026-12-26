@@ -484,6 +484,9 @@ fn supervise(
 }
 
 ///|
+extern "C" fn runtime_dirs() -> Int32 = "openlepus_runtime_dirs"
+
+///|
 fn start(
   boot : Boot?,
   workers? : Workers,
@@ -508,6 +511,10 @@ fn start(
   let err = console(if device { !serial_rescue } else { quiet })
   if err != 0 {
     halt("console errno=\{err}")
+  }
+  let runtime_error = runtime_dirs()
+  if runtime_error != 0 {
+    halt("runtime directories errno=\{runtime_error}")
   }
   guard boot is Some(boot) else {
     halt("invalid boot profile")

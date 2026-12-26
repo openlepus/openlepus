@@ -47,7 +47,7 @@ function idle({mode, windowSec, packages}, {profile, frames, loops}) {
   const instances = new Set(frames.flatMap(providers).map(p => p.pid + "/" + p.born));
   const pss = frame => providers(frame).reduce((n, p) => n + p.pss_kib, 0);
   const configs =
-      ["/rules", "/run/wan.servers"].map(k => b.files[k]).filter(n => n >= 0);
+      ["/run/rules", "/run/wan.servers"].map(k => b.files[k]).filter(n => n >= 0);
   const ms = ticks => ticks * 1000 / b.sys.hz;
   const image = packages[profile];
   const byRole = {};

@@ -16,16 +16,6 @@
             entry = <0x44000000>;
             hash-1 { algo = "sha256"; };
         };
-        ramdisk {
-            description = "ramdisk";
-            data = /incbin/("ramdisk");
-            type = "ramdisk";
-            arch = "arm64";
-            compression = "none";
-            load = <0x50000000>;
-            os = "linux";
-            hash-1 { algo = "sha256"; };
-        };
         dtb {
             description = "dtb";
             data = /incbin/("sd.dtb");
@@ -40,7 +30,6 @@
         default = "router";
         router {
             kernel = "kernel";
-            ramdisk = "ramdisk";
             fdt = "dtb";
         };
     };

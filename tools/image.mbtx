@@ -1266,6 +1266,19 @@ fn r3_partitions(compact~ : Bool = false) -> Array[String] {
       args.append(["-A", "\{n}:set:0"])
     }
   }
+  // Leave the state partition at p8 and the existing FIT and Rescue offsets intact.
+  if compact {
+    args.append([
+      "-n",
+      "9:229376:262143",
+      "-c",
+      "9:rootfs",
+      "-t",
+      "9:8300",
+      "-u",
+      "9:" + guid + "9",
+    ])
+  }
   args.append(["-A", "1:set:2"])
   args
 }
@@ -1463,6 +1476,22 @@ fn r3_disk(
       }
       commands.push(r3_read("0x58000000", 64, fit.size(), 8))
       disk.at(64L * 1048576L).write_reader(fit.at(0L))
+      let root = @fs.open(work + "/root.sqfs", mode=ReadOnly)
+      defer root.close()
+      guard root.size() <= 16L * 1048576L && root.read_exactly(4) == b"hsqs" else {
+        fail("Expected a SquashFS root of at most 16 MiB")
+      }
+      // The root is outside the FIT. Reject damaged media before handing
+      // control to Linux, while the independent Rescue path is available.
+      let data = root.at(0L).read_exactly(root.size().to_int())
+      let size = data.length().to_string(radix=16)
+      let digest = @hex.encode(@sha256.sum256(data))
+      commands.append([
+        r3_read("0x50000000", 112, root.size(), 16),
+        "hash sha256 0x50000000 0x" + size + " rootdigest",
+        "test \"${rootdigest}\" = " + digest,
+      ])
+      disk.at(112L * 1048576L).write(data)
     } else {
       for
         (path, mib, address, limit) in [
@@ -1479,8 +1508,15 @@ fn r3_disk(
         disk.at((mib * MIB).to_int64()).write_reader(source)
       }
     }
+    let root = if compact {
+      "root=/dev/mmcblk0p9 rootwait rootfstype=squashfs ro init=/init"
+    } else {
+      "rdinit=/init"
+    }
     commands.push(
-      "setenv bootargs console=ttyS0,115200 rdinit=/init OPENLEPUS_ROLE=router OPENLEPUS_WAN=wan OPENLEPUS_LAN=lan0",
+      "setenv bootargs console=ttyS0,115200 " +
+      root +
+      " OPENLEPUS_ROLE=router OPENLEPUS_WAN=wan OPENLEPUS_LAN=lan0",
     )
     commands.push(
       if compact {
@@ -1663,9 +1699,7 @@ fn r3_pipeline(
     let gz = gzip.run(stdout=Collect).stdout_binary()
     let out = @fs.create(work + "/ramdisk", permission=0o600)
     defer out.close()
-    if !compact {
-      out.write(ramdisk_header(gz))
-    }
+    out.write(ramdisk_header(gz))
     out.write(gz)
   })
   let scratch = sh.at(work)
@@ -1803,7 +1837,17 @@ fn r3_pipeline(
       "bsdtar -czf \{work}/kernel.gz --format=raw --options gzip:compression-level=6 -- \{kernel}"
     let template = sh["Stage compact FIT description"] <+
       "cp -- platform/boards/bpi-r3/compact.its \{work}/router.its"
-    @sh.par([ramdisk, @sh.seq(dt), compress + pack, template]) +
+    // newc stores the contents on the last hard link. Materialize links
+    // before compressing and synthesize the console without host privileges.
+    let console = "dev/console c 600 0 0 5 1"
+    let root = @sh.seq([
+      scratch["Create root directory"] <+ "mkdir root",
+      scratch["Restore device hard links"] <+
+        "bsdtar -xpf \{archive} -C root --no-same-owner --exclude dev/console",
+      scratch["Pack read-only root"] <+
+        "mksquashfs root root.sqfs -noappend -no-progress -all-root -no-xattrs -mkfs-time 0 -all-time 0 -comp zstd -Xcompression-level 15 -b 128K -p \{console}",
+    ])
+    @sh.par([root, @sh.seq(dt), compress + pack, template]) +
     (scratch["Assemble compact FIT"] <+
       "env SOURCE_DATE_EPOCH=1700000000 mkimage -f router.its router.itb")
   } else {
@@ -2889,7 +2933,7 @@ async test "compact SD builds a local FIT without the reference disk" {
     for
       name in [
         "Stage compact FIT description", "Normalize FIT gzip header", "Copy SD device tree",
-        "Wrap device initramfs",
+        "Pack read-only root",
       ] {
       assert_true(fit.requires(graph.find(name)[0]))
     }

@@ -73,7 +73,7 @@ async fn gpt(path : String, size : Int64, compact~ : Bool = false) -> Bytes {
   ]
   extents.append(
     if compact {
-      [(131072, 163839), (163840, 229375)]
+      [(131072, 163839), (163840, 229375), (229376, 262143)]
     } else {
       [(131072, 1048575), (1048576, 1114111)]
     },
@@ -82,7 +82,8 @@ async fn gpt(path : String, size : Int64, compact~ : Bool = false) -> Bytes {
     assert_eq(le(entries, i * 128 + 32, n=8), pair.0.to_int64())
     assert_eq(le(entries, i * 128 + 40, n=8), pair.1.to_int64())
   }
-  assert_true(entries[1024:] == Bytes::make(entries.length() - 1024, 0)[:])
+  let used = extents.length() * 128
+  assert_true(entries[used:] == Bytes::make(entries.length() - used, 0)[:])
   entries
 }
 

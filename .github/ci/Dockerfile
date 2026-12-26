@@ -53,5 +53,5 @@ RUN apt-get update -qq \
     && apt-get install -y --no-install-recommends \
        bc bison device-tree-compiler e2fsprogs fdisk flex gdisk libarchive-tools \
        libatomic1 libelf-dev libfdt1 libglib2.0-0t64 libslirp0 libssl-dev mtools qemu-efi-aarch64 qemu-system-arm tcpdump \
-       u-boot-tools unzip \
+       squashfs-tools u-boot-tools unzip \
     && rm -rf /var/lib/apt/lists/*

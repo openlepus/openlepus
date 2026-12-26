@@ -102,8 +102,8 @@ fn Wired::rules(self : Wired, s : @model.Settings) -> String raise {
 
 ///|
 async fn Wired::install_policy(self : Wired, s : @model.Settings) -> Unit {
-  @fs.write_text("/rules", self.rules(s))
-  @process.run("/sbin/nft", ["-f", "/rules"], accepted_exit_code=c => c == 0)
+  @fs.write_text("/run/rules", self.rules(s))
+  @process.run("/sbin/nft", ["-f", "/run/rules"], accepted_exit_code=c => c == 0)
   |> ignore
 }
 

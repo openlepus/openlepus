@@ -132,7 +132,8 @@ fn snapshot(seq : Int32) -> Unit {
     https == @proc.pidfile("/run/https.pid") else {
     die("worker changed")
   }
-  for file in ["/rules", "/run/wan.servers", "/run/leases", "/state/settings"] {
+  for
+    file in ["/run/rules", "/run/wan.servers", "/run/leases", "/state/settings"] {
     println("X3 file \{seq} \{file} \{@proc.file_size(file)}")
   }
 }

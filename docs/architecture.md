@@ -290,7 +290,7 @@ The controller keeps confirmed settings on a separate filesystem. The manager pa
 
 ### Mounts and writes
 
-The Linux router boots from a writable initramfs. The following mounts and files belong to the router images.
+The [Compact SD image](bpi-r3-hardware.md#compact-sd) boots from read-only SquashFS with tmpfs mounts for `/run` and `/tmp`. The lab images retain a writable initramfs.
 
 | Owner | Location | Lifetime and recovery |
 | --- | --- | --- |
@@ -298,7 +298,7 @@ The Linux router boots from a writable initramfs. The following mounts and files
 | [Network controller](../apps/network/board.mbt) | `/state` | Mount ext4 from `/dev/vda` on direct `virt` boots, `/dev/mmcblk0p8` on the [BPI-R3 microSD image](../apps/network/board.mbt) or `/dev/vda2` on installed images. Require the expected mount before reading network settings. Preserve confirmed records across reboots. |
 | [OpenLepus LAN DHCP worker](service-providers.md#lease-recovery-and-reservations) on Linux | `/state/dhcp-lan.v1` and its initialization marker | Hold a descriptor to the mounted volume. Commit bindings, old-address holds and quarantines across restarts. Keep the controller's confirmed reservations in `/state/settings`. |
 | Network controller on the direct layout | `/data` | Mount user data from `/dev/vda1` with `nodev,nosuid,noexec,noatime` after wired startup. The legacy EFI layout uses this partition for boot files instead. |
-| Controller, manager and services | `/run`, `/tmp` | Keep requests, observations, lease reports, PID files, generated configuration and temporary files in volatile storage. The [WAN resolver list](../apps/network/dns.mbt) lives in `/run/wan.servers`. The [policy adapter](../apps/network/forwarding.mbt) also stages `/rules`, which needs a writable destination on a read-only system. |
+| Controller, manager and services | `/run`, `/tmp` | Keep requests, observations, lease reports, PID files, generated configuration and temporary files in volatile storage. The [WAN resolver list](../apps/network/dns.mbt) lives in `/run/wan.servers`. The [policy adapter](../apps/network/forwarding.mbt) stages firewall rules in `/run/rules`. |
 | Image builder and lab fixtures | `/etc` | Provision the [wired identity](../platform/linux/wired-identity.list) separately from the system tree. Preserve file modes and owners. Resolver writes by the simulated station and peers need their own volatile files. |
 
 If the settings disk is missing, the owner exits and PID 1 retries. Never save settings in the uncovered mount directory. A readable, read-only volume can supply the last confirmed configuration. A failed save leaves the [trial deadline](control-plane.md#interrupted-saves) in force.

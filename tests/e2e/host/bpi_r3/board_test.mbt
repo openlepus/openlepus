@@ -176,7 +176,10 @@ async fn boot(
     ignore(b.expect(["mmc0 is current device"]))
     if rescue {
       if !manual {
-        ignore(b.expect(["Bad Linux ARM64", "OpenLepus: automatic SD Rescue"]))
+        if fixture != "damaged-root" {
+          ignore(b.expect(["Bad Linux ARM64"]))
+        }
+        ignore(b.expect(["OpenLepus: automatic SD Rescue"]))
       }
       if standalone {
         ignore(

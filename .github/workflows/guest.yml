@@ -483,7 +483,7 @@ jobs:
       - name: Verify Compact SD firmware, FIT and fresh state on both images
         if: matrix.profile != 'hardware'
         run: |
-          bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends libarchive-tools u-boot-tools
+          bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends libarchive-tools squashfs-tools u-boot-tools
           moon run tools/image.mbtx -- bpi-r3 --tf-local --rescue --compact
           moon run tools/image.mbtx -- bpi-r3 --tf-local --native-shell --compact
           moon run tools/e2e.mbtx -- bpi-r3-compact
