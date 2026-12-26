@@ -2,6 +2,7 @@
 /// Only static milestone names and counters leave the interactive console.
 /// The boot ROM uses stderr. Linux and shell prompts use stdout.
 struct Capture {
+  note : (String) -> Unit
   mut uart : String
   mut resets : Int32
   mut boots : Int32
@@ -25,8 +26,9 @@ struct Capture {
 }
 
 ///|
-fn capture() -> Capture {
+fn capture(note~ : (String) -> Unit = _ => ()) -> Capture {
   {
+    note,
     uart: "",
     resets: 0,
     boots: 0,
@@ -67,6 +69,7 @@ fn pid(line : String, prefix : String) -> String? {
 
 ///|
 fn Capture::observe(self : Capture, line : String) -> Unit {
+  (self.note)(line)
   if line.has_prefix("Wired device ") {
     self.identity = line
   }
@@ -114,6 +117,7 @@ async fn Capture::feed(
     for marker in ["mtk-toprgu: watchdog timeout", "BROM: SD boot"] {
       let begin = maximum(0, previous.length() - marker.length() + 1)
       for _ in 1..<data[begin:].split(marker).count() {
+        (self.note)(marker)
         if marker == "BROM: SD boot" {
           self.boots += 1
           self.supervised.clear()

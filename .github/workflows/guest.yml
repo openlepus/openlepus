@@ -42,6 +42,7 @@ permissions:
 
 env:
   OPENLEPUS_BUILD_DIR: ${{ github.workspace }}/_build
+  OPENLEPUS_E2E_EVIDENCE: ${{ github.workspace }}/_build/e2e-evidence
   OPENLEPUS_TEST_LOG: ${{ inputs.test_log || 'info' }}
 
 jobs:
@@ -142,6 +143,15 @@ jobs:
         run: |
           moon run tools/firmware.mbtx -- rescue
           PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" moon run tools/e2e.mbtx -- rescue
+      - &e2e-evidence
+        name: Preserve failed E2E timelines
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-${{ env.SUITE || env.E2E_PROFILE }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.OPENLEPUS_E2E_EVIDENCE }}/failure-*.json
+          if-no-files-found: ignore
+          retention-days: 3
 
   kernel:
     if: ${{ !inputs.bpi_r3_rescue }}
@@ -362,6 +372,7 @@ jobs:
     if: needs.plan.outputs.board == 'true'
     env:
       ARM64_TARGET: device
+      E2E_PROFILE: bpi-r3-${{ matrix.profile }}
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     steps:
@@ -491,6 +502,7 @@ jobs:
           export OPENLEPUS_BPI_R3_TARGET=uboot-rescue
           moon run tools/e2e.mbtx -- bpi-r3-dashboard
           moon run tools/e2e.mbtx -- bpi-r3-rescue
+      - *e2e-evidence
 
   guest:
     needs: [plan, userspace, kernel]
@@ -656,6 +668,7 @@ jobs:
           export OPENLEPUS_EFI=/usr/share/AAVMF/AAVMF_CODE.fd OPENLEPUS_DIRECT_EFI="$OPENLEPUS_BUILD_DIR/recovery.efi" PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
           OPENLEPUS_RESCUE_DEDICATED=1 moon run tools/e2e.mbtx -- dedicated-rescue
           OPENLEPUS_BROWSER_INSTALL=1 OPENLEPUS_UPDATE=1 moon run tools/e2e.mbtx -- firmware
+      - *e2e-evidence
       - name: Retain guest serial output on failure
         if: failure() && (matrix.suite == 'network' || matrix.suite == 'all')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

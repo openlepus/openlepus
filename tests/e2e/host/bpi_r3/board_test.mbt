@@ -51,7 +51,9 @@ async fn board(
 }
 
 ///|
+#callsite(autofill(loc))
 async fn boot(
+  loc~ : SourceLoc,
   dir : String,
   action : async (Board) -> Unit,
   fixture~ : String = "",
@@ -78,7 +80,7 @@ async fn boot(
     port +
     "-10.42.0.1:443"
   }
-  @async.with_task_group(group => {
+  @lab.observed(loc~, group => {
     let args = [
       "-machine",
       "mt7986-router,flash-type=sd,ddr=ddr4,gmac0=mt7531,gmac1=none,switch-irq-gpio=66,ports=" +
@@ -142,7 +144,7 @@ async fn boot(
       args,
       stderr=Collect,
     )
-    let log = capture()
+    let log = capture(note=@lab.observer(group, role="board"))
     let b : Board = { machine, log, port, group, wan, dir, }
     defer @async.protect_from_cancel(() => {
       machine.stop()
