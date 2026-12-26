@@ -67,6 +67,7 @@ pub(all) struct Bundle {
   archive_offset : Int32
 }
 pub fn Bundle::parse(Bytes, Int32) -> Self?
+pub fn Bundle::slot(Bytes) -> Self?
 pub fn Bundle::update(Bytes, Int32) -> Self?
 
 #derive(Eq, @debug.Debug)

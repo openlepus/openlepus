@@ -8,6 +8,17 @@ pub(all) struct Bundle {
 }
 
 ///|
+fn archive_sector(
+  kernel : Int32,
+) -> Int32 where {
+  proof_require: kernel > 0 && kernel <= 16777216,
+  proof_ensure: n => n >= 2 && n <= 32769,
+  proof_ensure: n => (n - 2) * 512 < kernel && kernel <= (n - 1) * 512,
+} {
+  1 + (kernel + SECTOR_BYTES - 1) / SECTOR_BYTES
+}
+
+///|
 /// OLST and OLUP share the board, dimensions and sector padding. Offsets here
 /// include the 256-byte signature of the original OLST package.
 fn Bundle::layout(header : BytesView, magic : Bytes) -> Bundle? {
@@ -22,17 +33,25 @@ fn Bundle::layout(header : BytesView, magic : Bytes) -> Bundle? {
     archive % SECTOR_BYTES == 0 else {
     return None
   }
-  let padded_kernel = (kernel + SECTOR_BYTES - 1) / SECTOR_BYTES * SECTOR_BYTES
-  let archive_offset = SIGNED_HEADER_BYTES + padded_kernel
+  let archive_offset = SIGNATURE_BYTES + archive_sector(kernel) * SECTOR_BYTES
   Some({ kernel, archive, archive_offset, })
 }
 
 ///|
-pub fn Bundle::parse(header : Bytes, length : Int32) -> Bundle? {
+pub fn Bundle::slot(header : Bytes) -> Bundle? {
   guard header.length() == SECTOR_BYTES && header[20:24] == b"OLIM"[:] else {
     return None
   }
-  Bundle::update(header, length)
+  Bundle::layout(header[:], b"OLST")
+}
+
+///|
+pub fn Bundle::parse(header : Bytes, length : Int32) -> Bundle? {
+  guard Bundle::slot(header) is Some(layout) &&
+    length == layout.archive_offset + layout.archive else {
+    return None
+  }
+  Some(layout)
 }
 
 ///|

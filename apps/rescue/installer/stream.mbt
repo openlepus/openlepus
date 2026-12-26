@@ -10,9 +10,6 @@ extern "C" fn begin_scan(
 extern "C" fn write_block(sector : Int32, size : Int32) -> Int32 = "stream_store"
 
 ///|
-extern "C" fn scan_batch() -> Int32 = "stream_scan"
-
-///|
 extern "C" fn begin_check(sector : Int32, size : Int32) -> Int32 = "stream_check"
 
 ///|
@@ -27,12 +24,7 @@ fn Stream::prepare_stream(
   prefix : Int32,
   size : Int32,
 ) -> Int32 {
-  let mut status = begin_scan(action, slot, prefix, size)
-  while status == 1 {
-    (self.pump)()
-    status = scan_batch()
-  }
-  status
+  finish_scan(begin_scan(action, slot, prefix, size), size, self.pump)
 }
 
 ///|

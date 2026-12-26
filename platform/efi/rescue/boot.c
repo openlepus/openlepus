@@ -101,25 +101,16 @@ static EFI_STATUS EFIAPI initrd(EFI_LOAD_FILE_PROTOCOL *self,
 }
 static EFI_LOAD_FILE_PROTOCOL initrd_file = {initrd};
 
-static int start_slot(int slot, int trial) {
-  if ((unsigned)slot > 1 || (unsigned)trial > 1)
-    return -1;
+void direct_boot_check(int slot, int trial) {
   CHAR16 checking[] = L"OpenLepus EFI: checking slot A trial=0\r\n";
   checking[TEXT_LEN(L"OpenLepus EFI: checking slot ")] += slot;
   checking[TEXT_LEN(L"OpenLepus EFI: checking slot A trial=")] += trial;
   logline(checking);
-  unsigned start = 100352 + slot * 98304;
-  UINT32 header[128];
-  const UINT8 *raw = media_read(start, 1);
-  if (!raw)
-    return -1;
-  boot_services()->CopyMem(header, (void *)raw, sizeof(header));
-  UINTN kernel = header[1], archive = header[2];
-  if (header[0] != 0x54534c4f || header[3] != 0x74726976 ||
-      header[4] != 0x3436612d || header[5] != 0x4d494c4f || !kernel ||
-      kernel > 16 * 1024 * 1024 || !archive || archive > 31 * 1024 * 1024 ||
-      archive % 512)
-    return -1;
+}
+
+// The validated sector stays borrowed until StartImage returns.
+int direct_boot_start(int slot, int trial, unsigned start, unsigned archive_sector,
+                      unsigned kernel, unsigned archive, const UINT8 *header) {
   EFI_BOOT_SERVICES *bs = boot_services();
   EFI_PHYSICAL_ADDRESS kernel_address = 0;
   UINTN kernel_pages = (kernel + 4095) / 4096;
@@ -138,7 +129,7 @@ static int start_slot(int slot, int trial) {
                      (UINT8 *)header + 32))
     goto done;
   logline(L"OpenLepus EFI: kernel verified\r\n");
-  if (read_payload(start + 1 + (kernel + 511) / 512, archive,
+  if (read_payload(archive_sector, archive,
                    (UINT8 *)archive_address))
     goto done;
   logline(L"OpenLepus EFI: archive read\r\n");
@@ -188,12 +179,10 @@ done:
   return -1;
 }
 
-int direct_boot_start(int slot, int trial) {
-  int result = start_slot(slot, trial);
+void direct_boot_failed(int slot) {
   CHAR16 failed[] = L"OpenLepus EFI: failed slot A\r\n";
   if ((unsigned)slot < 2) {
     failed[TEXT_LEN(L"OpenLepus EFI: failed slot ")] += slot;
     logline(failed);
   }
-  return result;
 }
