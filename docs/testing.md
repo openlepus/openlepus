@@ -125,7 +125,7 @@ For example, test lease expiry at an exact timestamp in the core. Use an indepen
 
 The paths below use the [default build directory](development.md#build-directory) `_build/`. If you followed the nightly setup, read `_build/` as `$OPENLEPUS_BUILD_DIR/` and keep that variable set for both builds and tests.
 
-Install Clang, LLD, the LLVM tools including `llvm-ar` and `llvm-strip`, GNU Make, binutils, GNU cpio, GNU tar, xz, patch, bc, bison, flex, OpenSSL, libelf and OpenSSL development headers, e2fsprogs and a browser test environment. The [system workflow](../.github/workflows/guest.yml) uses LLVM 18 and lists the Ubuntu packages for the lab and firmware builds. First builds download source archives and target packages.
+Install Clang, LLD, the LLVM tools including `llvm-ar` and `llvm-strip`, GNU Make, binutils, GNU cpio, libarchive-tools, squashfs-tools, GNU tar, xz, patch, bc, bison, flex, OpenSSL, libelf and OpenSSL development headers, e2fsprogs and a browser test environment. The [system workflow](../.github/workflows/guest.yml) uses LLVM 18 and lists the Ubuntu packages for the lab and firmware builds. First builds download source archives and target packages.
 
 ```sh
 moon run tools/build.mbtx -- qemu
@@ -137,7 +137,7 @@ npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
 
 - Install `qemu-system-arm` with your host's package manager. [QEMU setup](../tools/build.mbtx) selects `/usr/bin/qemu-system-aarch64` through a symlink under `_build/qemu/`; `OPENLEPUS_QEMU` can select an absolute candidate path for a local comparison. It does not replace system packages or overlay another distribution's libraries.
 - The [kernel build](../tools/build.mbtx) checks the Linux archives and builds 6.18.67 with the [virtual board configuration](../platform/boards/virt/linux.config). Reduce `JOBS` on a small host.
-- The [cross build](../tools/build.mbtx) produces static ARM64 executables, a release Wasm-GC dashboard, [pre-rendered guest pages](../apps/manager/build_pages/) and `_build/kernel/initramfs.cpio`. The guest build includes the device programs and the comparison fixtures. Use `arm64 device` for the device programs alone and `arm64 ntp` for the standalone clock test. A temporary copy of the SDK core enables `raw_fd` for the LLVM target. The installed SDK stays unchanged.
+- The [cross build](../tools/build.mbtx) produces static ARM64 executables, a release Wasm-GC dashboard, [pre-rendered guest pages](../apps/manager/build_pages/) and `_build/kernel/root.sqfs`. The guest build includes the device programs and the comparison fixtures. Use `arm64 device` for the device programs alone and `arm64 ntp` for the standalone clock test. A temporary copy of the SDK core enables `raw_fd` for the LLVM target. The installed SDK stays unchanged.
 - The [packager](../tools/image.mbtx) uses apk to obtain the [target packages](../platform/linux/lab.packages) and builds both router profiles and the peer archive. Each build replaces the two independent test identities and two-day certificates. Stop guests first, then rebuild any dependent [firmware images](firmware.md). Keep the entire build directory private.
 
 ## NTP correction

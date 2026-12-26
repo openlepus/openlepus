@@ -32,6 +32,13 @@ async fn main {
       ),
     )
   }
+  for name in ["tmp", "run"] {
+    let path = dir + "/" + name
+    if !@fs.exists(path) {
+      @fs.mkdir(path)
+      @fs.chmod(path, if name == "run" { 0o755 } else { 0o1777 })
+    }
+  }
   let image = dir + ".sqfs"
   ignore(
     @process.run(

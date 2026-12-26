@@ -345,19 +345,19 @@ async fn guest(args : ArrayView[String], print_args~ : Bool = false) -> Plan {
     @env.exit(2)
   }
   let kernel = build_dir + "/kernel/out/arch/arm64/boot/Image"
-  let archive = build_dir + "/kernel/initramfs.cpio"
-  let ready = task("Check kernel and initramfs", () => {
+  let archive = build_dir + "/kernel/root.sqfs"
+  let ready = task("Check kernel and SquashFS", () => {
     guard @fs.exists(kernel) &&
       @fs.kind(@fs.realpath(kernel)) is Regular &&
       @fs.exists(archive) &&
       @fs.kind(@fs.realpath(archive)) is Regular else {
-      fail("Build the kernel and guest archive first (see docs/testing.md)")
+      fail("Build the kernel and guest root first (see docs/testing.md)")
     }
     println("Host dashboard  http://127.0.0.1:\{port}/")
     println("Serial console  status  restart  reboot  poweroff")
   })
   let forward = "tcp:127.0.0.1:\{port}-10.0.2.15:\{port}"
-  let cmdline = "console=ttyAMA0 rdinit=/init ip=10.0.2.15:::255.255.255.0::eth0:off OPENLEPUS_PORT=\{port}"
+  let cmdline = "console=ttyAMA0 root=/dev/sda rootfstype=squashfs rootwait ro init=/init ip=10.0.2.15:::255.255.255.0::eth0:off OPENLEPUS_PORT=\{port}"
   let argv = [
     "-machine",
     "virt,accel=tcg",
@@ -381,8 +381,13 @@ async fn guest(args : ArrayView[String], print_args~ : Bool = false) -> Plan {
     "virtio-rng-device",
     "-kernel",
     kernel,
-    "-initrd",
-    archive,
+    "-device",
+    "virtio-scsi-device,id=sysbus",
+    "-drive",
+    "if=none,format=raw,readonly=on,id=sysroot,file=" +
+    archive.replace_all(old=",", new=",,"),
+    "-device",
+    "scsi-hd,drive=sysroot,bus=sysbus.0",
     "-append",
     cmdline,
   ]
@@ -443,7 +448,7 @@ fn system_tests(dir : String, quick : Bool, compare : Bool) -> Plan raise {
       fail("Select a different baseline qemu-system-aarch64 on PATH")
     }
     let inputs = [
-      "kernel/out/arch/arm64/boot/Image", "kernel/initramfs.cpio", "lab.cpio", "admin/router.cpio",
+      "kernel/out/arch/arm64/boot/Image", "kernel/root.sqfs", "lab.cpio", "admin/router.cpio",
       "wired/router.cpio", "wired/identity.cpio", "wired/boot.cpio",
     ].map(file => build_dir + "/" + file)
     let hashes = @sh.capture(sh <+ "sha256sum -- \{inputs}")
