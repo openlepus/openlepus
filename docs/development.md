@@ -128,9 +128,9 @@ When a change needs the normal windows before merge, dispatch [ARM64 system](../
 
 ### ARM64 suites
 
-The userspace cache key has two independent parts. The [input lists](../.github/ci/userspace-inputs.sh) separate native programs from the dashboard, pages and file lists. Both parts include module manifests, shared libraries, SDK setup, compiler driver, cross-build recipe and toolchain. Dashboard-only edits reuse matching ARM64 programs. A native miss runs the full guest build. A consumer missing either part rebuilds locally. Extend the [invalidation checks](../.github/ci/test-userspace-inputs.sh) when introducing a build input.
+The userspace cache key has two independent parts. The [input lists](../.github/ci/userspace-inputs.sh) separate native programs from the dashboard, pages and file lists. Both parts include module manifests, shared libraries, SDK setup, compiler driver, cross-build recipe and toolchain. Dashboard-only edits reuse matching ARM64 programs. The producer and both consumers render just the Web outputs on a Web-only miss. A missing native entry or a toolchain mismatch triggers a local build for the target. Only the producer publishes shared userspace entries. Extend the [invalidation checks](../.github/ci/test-userspace-inputs.sh) when introducing a build input.
 
-The preparation job restores or builds the kernel, shared programs and pages once, even on a cold cache. Independent runners package their own archives and generate their own credentials. An explicit clean kernel run or an unidentified toolchain selects `all`, which builds Linux once and runs the dependent suites in sequence. Standalone Rescue has its own job.
+Independent jobs restore or build the virtual kernel and the shared userspace. Independent runners package their own archives and generate their own credentials. An explicit clean kernel run selects `all`, which builds Linux once and runs the dependent suites in sequence. Standalone Rescue has its own job.
 
 | Suite | Responsibility |
 | --- | --- |
@@ -160,7 +160,7 @@ Keep code used by both builds above the first `// CI:` marker in [build.mbtx](..
 
 The BPI-R3 job caches the published Linux x86-64 archive by runner architecture and [release manifest](../platform/boards/bpi-r3/qemu.sha256). Each run verifies the archive digest, extracts and checks the executable, and probes the MT7986 machine before booting the guest. The job summary records the archive cache result. See the [installation and rollback instructions](testing.md#install-the-bpi-r3-emulator) when changing the pin.
 
-The board job reuses the shared ARM64 programs and pages. On a miss it builds just the device programs. Its own Linux cache contains the Image, SD device tree, configuration and archiver. The key includes both `kernel` and `filogic-kernel`. The public firmware download is cached separately and checked against the manifest on each build. The job generates a fresh identity and virtual card for every run.
+The board job reuses the shared ARM64 programs and pages. On a native miss it builds just the device profile. Its own Linux cache contains the Image, SD device tree, configuration and archiver. The key includes both `kernel` and `filogic-kernel`. The public firmware download is cached separately and checked against the manifest on each build. The job generates a fresh identity and virtual card for every run.
 
 The standalone [EFI applications](firmware.md) use verified public dependencies and separately supplied UEFI firmware. Provisioned payloads, final images, credentials and keys stay out of shared caches.
 

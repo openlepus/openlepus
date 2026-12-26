@@ -276,7 +276,8 @@ jobs:
       - name: Cross-compile the shared userspace once
         if: steps.sources.outputs.native != '' && steps.userspace.outputs.cache-hit != 'true'
         run: PATH="/usr/lib/llvm-18/bin:$PATH" moon run tools/build.mbtx -- arm64 guest-files
-      - name: Refresh Web assets for cached ARM64 programs
+      - &refresh-web
+        name: Refresh Web assets for cached ARM64 programs
         if: steps.userspace.outputs.cache-hit == 'true' && steps.web.outputs.cache-hit != 'true'
         run: |
           moon build apps/dashboard --target-dir "$OPENLEPUS_BUILD_DIR" --release
@@ -285,13 +286,15 @@ jobs:
   bpi-r3:
     needs: [plan, userspace]
     if: needs.plan.outputs.board == 'true'
+    env:
+      ARM64_TARGET: device
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - *recipes
       - name: Install emulator libraries and identify the kernel toolchain
-        id: host
+        id: tools
         run: |
           bash .github/ci/ubuntu-apt.sh update -qq
           bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends \
@@ -299,7 +302,7 @@ jobs:
             clang-18 lld-18 llvm-18 device-tree-compiler gdisk e2fsprogs gzip cpio
           echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
           digest=$(dpkg-query -W clang-18 lld-18 llvm-18 libc6 | sha256sum)
-          echo "toolchain=${digest%% *}" >> "$GITHUB_OUTPUT"
+          echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
           dpkg-query -W clang-18 lld-18 llvm-18 libc6 device-tree-compiler > "$RUNNER_TEMP/bpi-r3-tools"
           echo "kernel=$(sha256sum "$RUNNER_TEMP/bpi-r3-tools" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Cache the BPI-R3 release archive
@@ -313,7 +316,7 @@ jobs:
         id: kernel
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          key: linux-bpi-r3-v1-ubuntu26-${{ runner.arch }}-${{ steps.host.outputs.kernel }}-${{ steps.recipes.outputs.filogic-kernel }}-${{ hashFiles('platform/boards/bpi-r3/linux.config') }}
+          key: linux-bpi-r3-v1-ubuntu26-${{ runner.arch }}-${{ steps.tools.outputs.kernel }}-${{ steps.recipes.outputs.filogic-kernel }}-${{ hashFiles('platform/boards/bpi-r3/linux.config') }}
           path: |
             ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/kernel/out/arch/arm64/boot/Image
             ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/kernel/out/arch/arm64/boot/dts/mediatek/mt7986a-bananapi-bpi-r3-sd.dtb
@@ -353,23 +356,32 @@ jobs:
           echo "BPI-R3 kernel cache $CACHE_RESULT" | tee -a "$GITHUB_STEP_SUMMARY"
           echo >> "$GITHUB_STEP_SUMMARY"
           sha256sum arch/arm64/boot/Image "$dtb" usr/gen_init_cpio .config | sed 's/^/    /' | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Reuse the same ARM64 programs as the virt guests
+      - &restore-native
+        name: Restore matching ARM64 programs
         id: userspace
-        if: needs.userspace.outputs.userspace != '' && steps.host.outputs.toolchain == needs.userspace.outputs.toolchain
+        if: needs.userspace.outputs.userspace != '' && steps.tools.outputs.digest == needs.userspace.outputs.toolchain
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: ${{ needs.userspace.outputs.userspace }}
           path: *userspace-path
-      - name: Restore the matching dashboard and pages
+      - &restore-web
+        name: Restore the matching dashboard and pages
         id: web
         if: steps.userspace.outputs.cache-hit == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: ${{ needs.userspace.outputs.web }}
           path: *web-path
-      - name: Build the wired programs when the shared cache is unavailable
-        if: steps.userspace.outputs.cache-hit != 'true' || steps.web.outputs.cache-hit != 'true'
-        run: moon run tools/build.mbtx -- arm64 device
+      - &consumer-sysroot
+        uses: ./.github/actions/ubuntu-inputs
+        if: steps.userspace.outputs.cache-hit != 'true' || contains(fromJSON('["native","services","media","all"]'), env.SUITE)
+        with:
+          profile: sysroot
+      - &local-build
+        name: Build programs and pages on a native miss
+        if: steps.userspace.outputs.cache-hit != 'true'
+        run: moon run tools/build.mbtx -- arm64 "$ARM64_TARGET"
+      - *refresh-web
       - name: Reuse the public SD firmware download
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -450,6 +462,7 @@ jobs:
       matrix:
         suite: ${{ fromJSON(needs.plan.outputs.suites) }}
     env:
+      ARM64_TARGET: guest-files
       SUITE: ${{ matrix.suite }}
       MODE: ${{ needs.plan.outputs.mode }}
       OPENLEPUS_RESCUE_FIRMWARE: /usr/share/AAVMF/AAVMF_CODE.fd
@@ -489,40 +502,19 @@ jobs:
       - name: Verify kernel outputs
         env: *kernel-status
         run: *verify-kernel
-      - name: Restore the shared userspace
-        id: userspace
-        if: needs.userspace.outputs.userspace != '' && steps.tools.outputs.digest == needs.userspace.outputs.toolchain
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: ${{ needs.userspace.outputs.userspace }}
-          path: *userspace-path
-      - name: Restore the matching dashboard and pages
-        id: web
-        if: steps.userspace.outputs.cache-hit == 'true'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: ${{ needs.userspace.outputs.web }}
-          path: *web-path
-      - uses: ./.github/actions/ubuntu-inputs
-        if: contains(fromJSON('["native","services","media","all"]'), matrix.suite) || steps.userspace.outputs.cache-hit != 'true' || steps.web.outputs.cache-hit != 'true'
-        with:
-          profile: sysroot
+      - *restore-native
+      - *restore-web
+      - *consumer-sysroot
+      - *local-build
+      - *refresh-web
       - uses: ./.github/actions/ubuntu-inputs
         if: contains(fromJSON('["efi","boot","install","media","media-checks","all"]'), matrix.suite)
         with:
           profile: efi
       - name: Package the guest initramfs
         run: |
-          if [[ "${{ steps.userspace.outputs.cache-hit }}" == true && "${{ steps.web.outputs.cache-hit }}" == true ]]; then
-            "$OPENLEPUS_BUILD_DIR/kernel/out/usr/gen_init_cpio" -t 0 \
-              -o "$OPENLEPUS_BUILD_DIR/kernel/initramfs.cpio" "$OPENLEPUS_BUILD_DIR/pages/initramfs.list"
-            echo "Reused ARM64 programs and pages." >> "$GITHUB_STEP_SUMMARY"
-          else
-            # Cold Linux, toolchain mismatch or a cache evicted after planning.
-            moon run tools/build.mbtx -- arm64 guest
-            echo "Local userspace build took ${SECONDS}s." >> "$GITHUB_STEP_SUMMARY"
-          fi
-          echo >> "$GITHUB_STEP_SUMMARY"
+          "$OPENLEPUS_BUILD_DIR/kernel/out/usr/gen_init_cpio" -t 0 \
+            -o "$OPENLEPUS_BUILD_DIR/kernel/initramfs.cpio" "$OPENLEPUS_BUILD_DIR/pages/initramfs.list"
           stat -c '    %n %s bytes' "$OPENLEPUS_BUILD_DIR"/{kernel/out/arch/arm64/boot/Image,aarch64/init,aarch64/guest,kernel/initramfs.cpio} \
             | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Install browser test dependencies
