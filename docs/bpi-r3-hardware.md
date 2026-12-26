@@ -151,8 +151,8 @@ Physical UEFI support is outside this profile.
 ### Compact SD
 
 Use the same local-address kernel and userspace prerequisites above.
-Install `bsdtar` and `mkimage` (Ubuntu packages `libarchive-tools` and
-`u-boot-tools`). The builder downloads the [pinned SD archive](../platform/boards/bpi-r3/compact-release.sha256)
+Install the Ubuntu packages `libarchive-tools`, `squashfs-tools` and
+`u-boot-tools`. The builder downloads the [pinned SD archive](../platform/boards/bpi-r3/compact-release.sha256)
 from the [firmware prerelease](https://github.com/openlepus/openlepus-firmware/releases/tag/firmware-v0.0.1-rc.1)
 on first use. It checks the archive digest even on cache hits, extracts
 only the two boot stages and checks both [component digests](../platform/boards/bpi-r3/compact.sha256).
@@ -176,13 +176,19 @@ Under the build directory, `bpi-r3/compact-rescue-disk/sd.img` has a
 separate read-only EFI Rescue and no maintenance shell.
 `bpi-r3/compact-native-shell-disk/sd.img` enables local maintenance and
 omits EFI Rescue. Both use a [FIT](../platform/boards/bpi-r3/compact.its)
-at 64 MiB and a fresh 32 MiB state partition at 80 MiB. FIT hashes check
-integrity without authenticating the publisher.
+at 64 MiB and a fresh 32 MiB state partition at 80 MiB. Linux mounts
+partition 9 at 112 MiB as a read-only SquashFS root (Zstd, 128 KiB blocks).
+Only `/state` persists across boots. FIT hashes cover the kernel and device
+tree. U-Boot reads the compressed root once to check its SHA-256 digest
+against the boot environment before starting Linux. On failure the Rescue
+variant opens Web Rescue. This detects corruption without authenticating
+the publisher. Verify the complete image before writing a fresh card.
 
 These commands create regular files for exactly 491,520 sectors of
 512 bytes (240 MiB). The backup GPT uses the last sector. Do not truncate
-the image or assume that every nominal 256 MB card matches. The disk tests
-check the unbooted files. The 4 GiB guest tests exercise the raw layout.
+the image or assume that every nominal 256 MB card matches. The tests
+inspect both images and boot a disposable copy of the Rescue variant
+in the BPI-R3 emulator. The 4 GiB lab images still boot an initramfs.
 
 ### Optional native maintenance with local addresses
 

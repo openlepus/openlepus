@@ -3,6 +3,10 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/watchdog.h>
+#include <linux/magic.h>
+#include <sys/mount.h>
+#include <sys/stat.h>
+#include <sys/vfs.h>
 #include <net/if.h>
 #include <poll.h>
 #include <signal.h>
@@ -42,6 +46,19 @@ static volatile sig_atomic_t power_signal;
 
 static void on_signal(int sig) {
   if (sig != SIGCHLD) power_signal = sig;
+}
+
+// PID 1 runs this before any worker can create files under /run.
+int openlepus_runtime_dirs(void) {
+  struct statfs root;
+  if (statfs("/", &root)) return errno;
+  if (root.f_type != SQUASHFS_MAGIC) return 0;
+  unsigned long flags = MS_NOSUID | MS_NODEV | MS_NOEXEC;
+  if (mount("tmpfs", "/run", "tmpfs", flags, "mode=0755") ||
+      mkdir("/run/wifi", 0700) ||
+      mount("tmpfs", "/tmp", "tmpfs", flags, "mode=1777"))
+    return errno;
+  return 0;
 }
 
 int openlepus_console(int log_only) {

@@ -23,6 +23,12 @@ async fn compact(kind : String) -> Unit {
     let env = region(path, offset, 0x40000)
     assert_eq(le(env, 0), @crc32.checksum(env[5:]).to_int64())
     assert_true(env.find(b"bootm 0x58000000") is Some(_))
+    assert_true(
+      env.find(
+        b"root=/dev/mmcblk0p9 rootwait rootfstype=squashfs ro init=/init",
+      )
+      is Some(_),
+    )
     assert_eq(env.find(b"bootefi ") is Some(_), rescue)
   }
   let boot = "bpi-r3/kernel/out/arch/arm64/boot/"
@@ -69,13 +75,33 @@ async fn compact(kind : String) -> Unit {
     image.length() <= 64 * mib &&
     run("gzip", ["-dc", dir + "/kernel.gz"]) == image,
   )
-  let archive = if rescue {
-    "device-tf-local"
-  } else {
-    "device-tf-local-native-shell"
-  }
-  let gz = run("gzip", ["-n", "-3", "-c", @lab.artifact(archive + "/boot.cpio")])
-  assert_true(payload("ramdisk", gz) == gz && payload("dtb", dtb) == dtb)
+  assert_true(payload("dtb", dtb) == dtb)
+  assert_false(inspect("fdtget", ["-l", itb, "/images"]).contains("ramdisk"))
+  let root = dir + "/root.sqfs"
+  let header = region(path, 112 * mib, 96)
+  assert_true(header[:4] == b"hsqs"[:])
+  assert_eq(le(header, 12), 131072L)
+  assert_eq(le(header, 20, n=2), 6L) // Zstandard
+  let used = le(header, 40, n=8)
+  assert_true(used > 96L && used <= 16L * 1048576L)
+  @fs.write_binary(root, region(path, 112 * mib, used.to_int()))
+  let program = if rescue { "lepus" } else { "lepus-maintenance" }
+  let bin = @lab.load("aarch64/" + program)
+  assert_true(
+    run("unsquashfs", ["-cat", root, "init"]) == @lab.load("aarch64/board-init"),
+  )
+  let dest = dir + "/files"
+  ignore(
+    run("unsquashfs", [
+      "-no-progress", "-d", dest, root, "sbin/lepus", "sbin/dnsd",
+    ]),
+  )
+  let program_path = dest + "/sbin/lepus"
+  assert_true(@fs.read_binary(program_path) == bin)
+  assert_eq(
+    inspect("stat", ["-c", "%i", program_path]),
+    inspect("stat", ["-c", "%i", dest + "/sbin/dnsd"]),
+  )
 }
 
 ///|
@@ -86,4 +112,34 @@ async test "Compact SD rescue" {
 ///|
 async test "Compact SD native-shell" {
   compact("native-shell")
+}
+
+///|
+async test "Compact SD keeps its wired identity across cold boots and read-only Rescue" {
+  card(
+    "compact-rescue",
+    dir => {
+      // The emulated SD controller needs a power-of-two capacity. Only
+      // enlarge the disposable copy. The disk tests check the original GPT.
+      let path = dir + "/sd.img"
+      ignore(run("truncate", ["-s", "256M", path]))
+      ignore(run("sgdisk", ["-e", path]))
+      let first = cold(dir)
+      let before = run("sha256sum", [path])
+      boot(dir, b => b.read_only(false), rescue=true, manual=true, web=true)
+      assert_true(before == run("sha256sum", [path]))
+      assert_true(first == cold(dir))
+      patch(path, 112 * mib, b"BAD!")
+      let damaged = run("sha256sum", [path])
+      boot(
+        dir,
+        b => b.read_only(false),
+        fixture="damaged-root",
+        rescue=true,
+        web=true,
+      )
+      assert_true(damaged == run("sha256sum", [path]))
+    },
+    deadline=240000,
+  )
 }
