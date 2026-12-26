@@ -367,6 +367,8 @@ enum Mode {
   Fixture
   Guest
   Device
+  ReleaseInputs
+  Unordered
   Ordered(String)
   Layouts
   Observer
@@ -508,19 +510,24 @@ fn arm64(
   sdk~ : String = "<sdk>",
   temp~ : String = "<tmp>",
 ) -> Plan raise {
+  let profile = match mode {
+    Guest | Device | ReleaseInputs => Some("")
+    Ordered(path) => Some(path)
+    _ => None
+  }
   // Moon selects the archiver from the compiler's basename.
   let tc : Toolchain = {
     sdk,
     temp,
     cc: temp + "/aarch64-linux-musl-clang",
     compiler: temp +
-    (if mode is Ordered(_) { "/arm64-ordered-moonc" } else { "/arm64-moonc" }),
+    (if profile is Some(_) { "/arm64-ordered-moonc" } else { "/arm64-moonc" }),
   }
   let sh = @sh.context()
   let root = tc.temp + "/sysroot"
   let cc = sh.env({ "OPENLEPUS_SYSROOT": root })
-  let cc = if mode is Ordered(profile) {
-    cc.env({ "OPENLEPUS_STARTUP_SYMBOLS": profile })
+  let cc = if profile is Some(path) {
+    cc.env({ "OPENLEPUS_STARTUP_SYMBOLS": path })
   } else {
     cc
   }
@@ -540,7 +547,7 @@ fn arm64(
         ("network/ntpd", "ntpd", "lepus-ntpd"),
         ("network/ntp_fixture", "ntp_fixture", "ntp-fixture"),
       ]
-    Guest | Device | Ordered(_) => {
+    Guest | Device | ReleaseInputs | Unordered | Ordered(_) => {
       let wired = [
         ("init/device", "device", "device-init"),
         ("init/installed", "installed", "installed-init"),
@@ -567,6 +574,10 @@ fn arm64(
           ("network/dnsd", "dnsd", "lepus-dnsd"),
           ..wired,
         ]
+      } else if mode is ReleaseInputs {
+        wired.filter(program => {
+          program.2 is ("lepus" | "device-init" | "board-init")
+        })
       } else {
         wired
       }
@@ -599,7 +610,8 @@ fn arm64(
   } else if mode is Ntp {
     (out, setup + test_program(cc, tc, "ntp", "ntp-test", out + "/ntp"))
   } else {
-    let (label, flags) = if mode is (Guest | Device | Ordered(_)) {
+    let (label, flags) = if mode
+      is (Guest | Device | ReleaseInputs | Unordered | Ordered(_)) {
       ("Build release dashboard", ["--release"])
     } else {
       ("Build debug dashboard", [])
@@ -619,14 +631,14 @@ fn arm64(
   let core = prepare + bundle
   // The observer and the cross build share one sysroot and one driver install.
   // Only the services need the adapted Core. Page rendering waits for both outputs.
-  let setup = if mode is Ordered(_) {
+  let setup = if profile is Some(_) {
     setup & (sh["Prepare ordered output"] <+ "mkdir -p -- \{out}")
   } else {
     setup
   }
   let build = extra &
-    ((setup & core) + cross(tc, cc, out, programs, ordered=mode is Ordered(_)))
-  if mode is (Guest | Device | Ordered(_)) {
+    ((setup & core) + cross(tc, cc, out, programs, ordered=profile is Some(_)))
+  if mode is (Guest | Device | ReleaseInputs | Unordered | Ordered(_)) {
     let Step(render) = sh.stage("Render guest pages") <+
       "moon run apps/manager/build_pages --target-dir \{build_dir}"
     if mode is Guest && pack {
@@ -881,6 +893,7 @@ let usage : String =
   #|  kernel                         Build the ARM64 virt Image
   #|  kernel bpi-r3                 Build the BPI-R3 Image and SD device tree
   #|  arm64 [guest|guest-files|device|observer|layouts|probe|media-probe|ntp]
+  #|  arm64 device-unordered        Build the device without function ordering
   #|  arm64 device-ordered [FILE]   Group service code, optionally using startup symbols
   #|  board-check                   Inspect device trees from the kernel sources
 
@@ -927,6 +940,8 @@ async fn pipeline(
         [] => Fixture
         ["guest"] | ["guest-files"] => Guest
         ["device"] => Device
+        ["release-inputs"] => ReleaseInputs
+        ["device-unordered"] => Unordered
         ["device-ordered"] => Ordered("")
         ["device-ordered", path] if !path.is_empty() => Ordered(path)
         ["layouts"] => Layouts
@@ -946,6 +961,12 @@ async fn pipeline(
         fail("Select the pinned SDK with MOON_HOME and PATH")
       }
       @fs.mkdir(build_dir, recursive=true, allow_existing=true)
+      if mode is ReleaseInputs {
+        // The image stage owns this private SDK until the second link.
+        let temp = build_dir + "/link"
+        @fs.mkdir(temp, permission=0o700)
+        return submit(arm64(mode, pack~, sdk=sdk.to_owned(), temp~))
+      }
       let temp = @fs.tmpdir(prefix="openlepus-core")
       defer @fs.remove(temp, recursive=true)
       submit(arm64(mode, pack~, sdk=sdk.to_owned(), temp~))
@@ -1327,11 +1348,11 @@ async test "guest packaging waits for the dashboard and every program" {
 }
 
 ///|
-async test "device layout experiments use fresh objects and preserve the standard output" {
-  let normal = arm64(Device).preview()
+async test "device and guest group services without a startup profile" {
+  let normal = arm64(Unordered).preview()
   assert_false(normal.contains("Prepare ordered output"))
-  for profile in ["", "startup.txt"] {
-    let ordered = arm64(Ordered(profile)).preview()
+  for mode in [Device, Guest, Ordered(""), Ordered("startup.txt")] {
+    let ordered = arm64(mode).preview()
     assert_true(ordered.contains("Prepare ordered output"))
     assert_true(ordered.contains("Strip lepus"))
     assert_true(ordered.contains("Render guest pages"))

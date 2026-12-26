@@ -73,12 +73,20 @@ async fn firmware(lab : Lab, scenario : String, port : String) -> Unit {
       if reference {
         page.locator("#do-reset").click()
       } else {
-        reboot(page, "#do-reset")
+        begin_reboot(page, "#do-reset")
       }
       act("reset")
       if reference {
         page.locator("#wifi-name", has_text="OpenLepus-Lab").wait_for()
       } else {
+        // The reset checkpoint observes slot selection, reset completion
+        // and routing readiness. Allow the client to renew its lease before
+        // timing the original page's automatic reconnection.
+        act("relay")
+        errdefer lab.readers.last().unwrap().1.report(
+          "factory reset reconnect", false,
+        )
+        page.locator("#status[data-state=fresh]").wait_for(timeout=60000)
         page.wait_for_function(
           "document.getElementById('set-last').value === '10.42.0.150'",
         )
@@ -103,11 +111,16 @@ async fn firmware(lab : Lab, scenario : String, port : String) -> Unit {
 }
 
 ///|
-async fn reboot(page : @pw.Page, selector : String) -> Unit {
+async fn begin_reboot(page : @pw.Page, selector : String) -> Unit {
   @async.with_task_group(group => {
     group.spawn_bg(() => page.locator("#status[data-state=stale]").wait_for())
     page.locator(selector).click()
   })
+}
+
+///|
+async fn reboot(page : @pw.Page, selector : String) -> Unit {
+  begin_reboot(page, selector)
   page.locator("#status[data-state=fresh]").wait_for(timeout=60000)
 }
 

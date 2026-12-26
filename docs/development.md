@@ -186,8 +186,18 @@ For a host task with several steps, use a standalone `.mbtx` script and [Moonsh 
 | Prepare dependencies and build ARM64 programs | [build.mbtx](../tools/build.mbtx) | `root`, `fetch`, `qemu`, `qemu bpi-r3`, `kernel`, `kernel bpi-r3`, `arm64`, `arm64 device`, `arm64 layouts`, `arm64 probe`, `arm64 ntp`, `board-check` |
 | Generate command metadata | [command-registry.mbtx](../tools/command-registry.mbtx) | `generate`, `check`, `links`, `archive`, `imports`, `dispatch`, `help` |
 | Build and test firmware | [firmware.mbtx](../tools/firmware.mbtx) | `loader`, `rescue`, `http`, `dns` |
-| Prepare disposable guests and updates | [image.mbtx](../tools/image.mbtx) | `device`, `bpi-r3`, `lab`, `factory`, `update`, `identity`, `provision`, `sign` |
+| Package releases, guests and updates | [image.mbtx](../tools/image.mbtx) | `release`, `device`, `bpi-r3`, `lab`, `factory`, `update`, `identity`, `provision`, `sign` |
 | Run guests and tests | [run.mbtx](../tools/run.mbtx) | `demo`, `guest`, `wired`, `test`, `probe`, [`ntp`](testing.md#ntp-correction), [`coverage`](#moonbit-coverage) |
+
+Local ARM64 device and guest builds group the production ELF by service.
+For a release, prepare the virt kernel and QEMU with the build tool. Run
+`moon run tools/image.mbtx -- release --tf-local --version test-1` to
+compile, sample an isolated wired boot and relink before packaging. Use
+`--hardware` instead of the TF options for a provisioned board. Keep
+`startup.profile` beside the release records. To repeat the layout, pass
+`--profile FILE` immediately after `release` with the same build inputs.
+A fresh sample can vary with scheduling. Replay checks the object and
+initial stripped ELF and skips QEMU. Provisioning still creates fresh keys.
 
 The command registry reads `#custom.command` attributes from public functions.
 It checks names, package ownership and image profiles, then emits deterministic
