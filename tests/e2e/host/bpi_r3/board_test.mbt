@@ -141,7 +141,7 @@ async fn boot(
     let machine = @lab.launch(
       group,
       @lab.artifact("bpi-r3/qemu/qemu-system-aarch64"),
-      args,
+      @lab.capture_network(group, args),
       stderr=Collect,
     )
     let log = capture(note=@lab.observer(group, role="board"))

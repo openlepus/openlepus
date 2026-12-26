@@ -99,7 +99,11 @@ pub async fn console(
   on_chunk? : (String) -> Unit,
 ) -> Console {
   let observe_line = observer(group, role~, loc~)
-  let machine = launch(group, "qemu-system-aarch64", args)
+  let machine = launch(
+    group,
+    "qemu-system-aarch64",
+    capture_network(group, args),
+  )
   let lines : @aqueue.Queue[String] = @aqueue.Queue(kind=DiscardOldest(4096))
   group.spawn_bg(no_wait=true, () => {
     defer lines.close()

@@ -43,6 +43,7 @@ fn BootTrace::observe(self : BootTrace, line : String, now : Int64) -> Unit {
 // Task groups overlap when two tests run concurrently. Match by identity,
 // never by whichever case most recently launched a guest.
 priv struct CaseTrace {
+  network : Array[NetworkTrace]
   start : Int64
   streams : Array[(String, BootTrace)]
 }
@@ -98,6 +99,9 @@ async fn pressure(resource : String) -> Json {
 ///|
 async fn CaseTrace::save(self : CaseTrace, loc : SourceLoc) -> Unit {
   let elapsed = @async.now() - self.start
+  for net in self.network {
+    println("e2e network " + @json.to_json(net).stringify())
+  }
   let streams = self.streams.map(pair => {
     let (source, t) = pair
     let stages = t.events.join(" -> ")
@@ -121,6 +125,7 @@ async fn CaseTrace::save(self : CaseTrace, loc : SourceLoc) -> Unit {
     "case": loc.to_string(),
     "elapsed_ms": elapsed.to_double(),
     "streams": streams,
+    "network": self.network,
     "host_psi_some_avg10_pct": {
       "cpu": pressure("cpu"),
       "memory": pressure("memory"),
@@ -144,7 +149,15 @@ pub async fn observed(
   loc~ : SourceLoc,
   run : async (@async.TaskGroup) -> Unit,
 ) -> Unit {
-  let trace : CaseTrace = { start: @async.now(), streams: [], }
+  let trace : CaseTrace = { start: @async.now(), streams: [], network: [], }
+  defer (if @env.get_env_var("GITHUB_ACTIONS") == Some("true") ||
+    @env.get_env_var("OPENLEPUS_TEST_LOG") == Some("debug") {
+    for net in trace.network {
+      println(
+        "e2e capture vm=\{net.guest} \{net.link} \{net.status} frames=\{net.frames} events=\{net.events.length()}",
+      )
+    }
+  })
   errdefer @async.protect_from_cancel(() => {
     trace.save(loc) catch {
       _ => println("e2e evidence unavailable")
