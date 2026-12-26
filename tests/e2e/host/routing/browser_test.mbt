@@ -5,6 +5,8 @@
 async fn browser(scenario : String, timeout~ : Int32 = 480000) -> Unit {
   slot.acquire()
   defer slot.release()
+  let finish = @lab.timer("routing/" + scenario)
+  defer finish()
   ignore(@lab.profile())
   let dir = @fs.tmpdir(prefix="openlepus-routing-")
   defer @async.protect_from_cancel(() => @fs.remove(dir, recursive=true))

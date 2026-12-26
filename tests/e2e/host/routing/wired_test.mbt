@@ -63,7 +63,13 @@ async fn ready(vm : @lab.Machine, expected : String) -> Unit {
 }
 
 ///|
-async fn isolated(run : async (@async.TaskGroup, String) -> Unit) -> Unit {
+#callsite(autofill(loc))
+async fn isolated(
+  loc~ : SourceLoc,
+  run : async (@async.TaskGroup, String) -> Unit,
+) -> Unit {
+  let finish = @lab.timer("wired", loc~)
+  defer finish()
   slot.acquire()
   defer slot.release()
   let dir = @fs.tmpdir(prefix="openlepus-routing-")

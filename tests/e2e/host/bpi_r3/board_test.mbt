@@ -2,11 +2,15 @@
 let gate : @async.Mutex = @async.Mutex()
 
 ///|
+#callsite(autofill(loc))
 async fn card(
+  loc~ : SourceLoc,
   target : String,
   action : async (String) -> Unit,
   deadline~ : Int32 = 180000,
 ) -> Unit {
+  let finish = @lab.timer("card", loc~)
+  defer finish()
   gate.acquire()
   defer gate.release()
   let dir = @fs.tmpdir(prefix="openlepus-r3-")

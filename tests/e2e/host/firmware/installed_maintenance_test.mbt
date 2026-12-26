@@ -78,7 +78,9 @@ async fn Uart::log_only(self : Uart, router : @lab.Console) -> Unit {
 }
 
 ///|
+#callsite(autofill(loc))
 async fn installed_shell(
+  loc~ : SourceLoc,
   timeout : Int32,
   action : async (Board, Uart) -> Unit,
 ) -> Unit {
@@ -88,6 +90,8 @@ async fn installed_shell(
     ) {
     return
   }
+  let finish = @lab.timer("maintenance", loc~)
+  defer finish()
   board(b => @async.with_timeout(timeout, () => action(b, Uart::new())))
 }
 

@@ -11,6 +11,8 @@ struct Network {
 
 ///|
 async fn Network::start(self : Network, role : String) -> @lab.Console {
+  let finish = @lab.timer("start/" + role)
+  defer finish()
   let router = role == "router"
   let wired = self.scenario is ("offline" | "read-only")
   let wan = self.scenario == "wan"
