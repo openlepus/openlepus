@@ -49,7 +49,7 @@ moon run tools/size.mbtx -- --compare .local/reference
 
 The report records the current checkout and SDK. It cannot establish which
 revision produced a pre-existing build directory. Rebuild first. Use GNU
-nm, readelf and dd, LLVM size and objcopy, Node and gzip. The archive audit
+nm and readelf, LLVM size and objcopy, Node, dumpimage and gzip. The archive audit
 checks the production identity, linked commands and pinned system files.
 Each metric is in bytes except file, inode and symbol alias counts. Deltas
 subtract the reference. Added and removed keys are listed separately.
@@ -57,8 +57,8 @@ Sections include memory-only entries such as .bss. Only sum the package
 rows to reproduce .text. The async driver measurement overlaps those rows.
 
 Kernel bytes and logical card capacity are optional observations outside the
-archive totals. A hardware card requires matching kernel and compressed
-ramdisk bytes at the BPI-R3 boot offsets. An absent image is reported as
+archive totals. A hardware card requires matching FIT kernel and SquashFS
+root bytes at the BPI-R3 boot offsets. An absent image is reported as
 unavailable. A mismatched image or incomplete reference fails the command.
 Neither command writes media.
 
@@ -85,7 +85,7 @@ moon run tools/size.mbtx -- --tf-local --compare .local/tf-reference
 The TF report checks the local identity markers, certificate links,
 production programs and linked data. A report from the provisioned
 profile cannot serve as its comparison input. The optional card check
-compares the raw kernel and ramdisk at their boot offsets. Run the
+compares the FIT kernel and SquashFS root at their boot offsets. Run the
 [template test](../tests/e2e/host/bpi_r3/identity_test.mbt) separately to
 inspect fresh state and verify independent initialization.
 

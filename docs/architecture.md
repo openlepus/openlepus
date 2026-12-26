@@ -2,7 +2,7 @@
 
 OpenLepus OS runs a local management service alongside a separate network controller. The [device control plane](control-plane.md) owns trials, observations and targeted repairs. Closing a browser or restarting the manager leaves forwarding active. Pre-boot recovery runs independently of Linux.
 
-The [standalone wired image](testing.md#standalone-wired-image) and [BPI-R3 emulator](testing.md#boot-from-a-virtual-microsd-card) start the OpenLepus DHCPv4 server and DNS forwarder on first boot. Both use the same device initramfs. It contains both workers and [rejects provider overrides](../services/router/state.mbt). OpenLepus Linux has run on physical BPI-R3 hardware. Full [wired first-boot acceptance](https://github.com/openlepus/openlepus/issues/13) and [physical Web Rescue acceptance](https://github.com/openlepus/openlepus/issues/14) are tracked separately.
+The [standalone wired image](testing.md#standalone-wired-image) and [BPI-R3 emulator](testing.md#boot-from-a-virtual-microsd-card) start the OpenLepus DHCPv4 server and DNS forwarder on first boot. The board uses the read-only SquashFS root built from the same device manifest. The manifest includes both workers and [rejects provider overrides](../services/router/state.mbt). OpenLepus Linux has run on physical BPI-R3 hardware. Full [wired first-boot acceptance](https://github.com/openlepus/openlepus/issues/13) and [physical Web Rescue acceptance](https://github.com/openlepus/openlepus/issues/14) are tracked separately.
 
 ## Architecture boundaries
 

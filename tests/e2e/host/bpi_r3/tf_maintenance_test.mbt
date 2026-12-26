@@ -5,7 +5,9 @@ async fn template(maintenance : Bool, input? : Bytes) -> Unit {
   } else {
     "device-tf-local"
   }
-  assert_eq(@fs.readdir(@lab.artifact(name)), ["boot.cpio"])
+  let names = @fs.readdir(@lab.artifact(name))
+  names.sort()
+  assert_eq(names, ["boot.cpio", "root.sqfs"])
   let a = @shared.open_archive(
     match input {
       Some(data) => data
@@ -93,18 +95,17 @@ async fn template(maintenance : Bool, input? : Bytes) -> Unit {
 
 ///|
 async fn raw_tf(path : String, name : String) -> Unit {
-  let size = 4294967296L
+  let size = 240L * 1048576L
   ignore(gpt(path, size))
   let boot = "bpi-r3/kernel/out/arch/arm64/boot/"
   let dtb = @lab.load(boot + "dts/mediatek/mt7986a-bananapi-bpi-r3-sd.dtb")
   assert_true(dtb.find(b"mac-address\x00") is None)
-  let gz = run("gzip", ["-n", "-3", "-c", @lab.artifact(name + "/boot.cpio")])
-  let header = ramdisk_header(gz)
-  let loads = [
-    (64 * mib, @lab.load(boot + "Image"), "0x44000000"),
-    (128 * mib, @lab.join_bytes([header, gz]), "0x50000000"),
-    (256 * mib, dtb, "0x4c000000"),
-  ]
+  let root = @lab.load(name + "/root.sqfs")
+  let length = be(region(path, 64 * mib, 8), 4)
+  guard length > 0 && length <= 8 * mib else { fail("invalid FIT size") }
+  let fit = region(path, 64 * mib, length)
+  assert_true(fit.find(dtb) is Some(_))
+  let loads = [(64 * mib, fit, "0x58000000"), (112 * mib, root, "0x50000000")]
   let file = @fs.open(path, mode=ReadOnly)
   defer file.close()
   let zero = Bytes::make(mib, 0)
@@ -135,7 +136,7 @@ async fn raw_tf(path : String, name : String) -> Unit {
   let bl2 = region(path, 17408, 0x32194)
   assert_eq(
     digest(bl2),
-    "bd2eb94919ddc47e448107a034106a7a1be60f471a9f4f3f230ecf48473cdf8f",
+    "7895512474b3e5fbfea02534ea8072c91f74d982609214eafb5ad7ab22ee87ff",
   )
   cursor += bl2.length().to_int64()
   let cmds = ["mmc dev 0 0"]
@@ -150,8 +151,12 @@ async fn raw_tf(path : String, name : String) -> Unit {
     )
   }
   cmds.append([
-    "setenv bootargs console=ttyS0,115200 rdinit=/init OPENLEPUS_ROLE=router OPENLEPUS_WAN=wan OPENLEPUS_LAN=lan0",
-    "booti 0x44000000 0x50000000 0x4c000000",
+    "hash sha256 0x50000000 0x" +
+    root.length().to_string(radix=16) +
+    " rootdigest",
+    "test \"${rootdigest}\" = " + digest(root),
+    "setenv bootargs console=ttyS0,115200 root=/dev/mmcblk0p9 rootwait rootfstype=squashfs ro init=/init OPENLEPUS_ROLE=router OPENLEPUS_WAN=wan OPENLEPUS_LAN=lan0",
+    "bootm 0x58000000",
   ])
   let text = @utf8.encode(
     [
@@ -179,11 +184,10 @@ async fn raw_tf(path : String, name : String) -> Unit {
     "2e029203fa5e7a593758879fe97a759e8cd6e9caa6e58743a603682d63d19692",
   )
   verify(0x680000, fip)
-  for (pos, data, _) in loads {
-    verify(pos, data)
-  }
-  gap(512L * 1048576L)
-  cursor = 544L * 1048576L
+  verify(64 * mib, fit)
+  gap(80L * 1048576L)
+  cursor = 112L * 1048576L
+  verify(112 * mib, root)
   gap(size - 33L * 512L)
 }
 

@@ -1,5 +1,6 @@
 ----
 import {
+  "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/process",
   "moonbitlang/core/env",
@@ -109,7 +110,9 @@ fn attribute(
 ///|
 fn signature(tf_local : Bool) -> String {
   let profile = if tf_local { "production tf-local" } else { "production" }
-  "OpenLepus " + profile + " ARM64 LLVM --release -O2 llvm-strip gzip -n -3 v1"
+  "OpenLepus " +
+  profile +
+  " ARM64 LLVM --release -O2 llvm-strip SquashFS zstd v2"
 }
 
 ///|
@@ -128,7 +131,7 @@ fn parse_report(data : String, tf_local : Bool) -> Map[String, Int32] raise {
       metrics[key.to_owned()] = @string.parse_int(value, radix=10)
     }
   }
-  for key in ["lepus", "section.text", "payload", "nft", "cpio", "gzip"] {
+  for key in ["lepus", "section.text", "payload", "nft", "cpio", "squashfs"] {
     guard metrics.get_or_default(key, 0) > 0 else {
       fail("Incomplete report: " + key)
     }
@@ -207,34 +210,25 @@ async fn main {
     ] {
     metrics[key] = @fs.file_size(path).to_int()
   }
-  let compressed = output("gzip", ["-n", "-3", "-c", "--", archive])
-  metrics["gzip"] = compressed.length()
+  let squashfs = @fs.read_binary(root + "/device-" + profile + "/root.sqfs")
+  metrics["squashfs"] = squashfs.length()
   let kernel = root + "/bpi-r3/kernel/out/arch/arm64/boot/Image"
   let card = root + "/bpi-r3/" + profile + "-disk/sd.img"
   if @fs.exists(card) {
-    // The hardware recipe writes the kernel at 64 MiB and a legacy uImage
-    // header followed by gzip data at 128 MiB. Reject stale paired media.
-    guard @fs.exists(kernel) && @fs.file_size(card) == 4294967296L else {
-      fail("Expected a 4 GiB hardware card and matching kernel")
+    guard @fs.exists(kernel) && @fs.file_size(card) == 240L * 1048576L else {
+      fail("Expected a 240 MiB card and matching kernel")
     }
-    let bytes = @fs.file_size(kernel)
-    guard bytes > 0L && bytes <= 67108864L else { fail("Invalid kernel size") }
-    for
-      (offset, expected) in [
-        (67108864, @fs.read_binary(kernel)),
-        (134217728 + 64, compressed),
-      ] {
-      let actual = output("dd", [
-        "if=\{card}",
-        "bs=1M",
-        "iflag=skip_bytes,count_bytes",
-        "skip=\{offset}",
-        "count=\{expected.length()}",
-        "status=none",
-      ])
-      guard actual == expected else {
-        fail("Card differs from measured kernel or ramdisk")
-      }
+    let tmp = @fs.tmpdir(prefix="lepus-fit-")
+    defer @async.protect_from_cancel(() => @fs.remove(tmp, recursive=true))
+    let fit = tmp + "/router.itb"
+    let gz = tmp + "/kernel.gz"
+    let disk = @fs.open(card, mode=ReadOnly)
+    defer disk.close()
+    @fs.write_binary(fit, disk.at(64L * 1048576L).read_exactly(8 * 1048576))
+    ignore(output("dumpimage", ["-T", "flat_dt", "-p", "0", "-o", gz, fit]))
+    guard output("gzip", ["-dc", gz]) == @fs.read_binary(kernel) &&
+      disk.at(112L * 1048576L).read_exactly(squashfs.length()) == squashfs else {
+      fail("Card differs from measured kernel or SquashFS root")
     }
   }
   let revision = lines("git", ["rev-parse", "HEAD"]).trim().to_owned()
@@ -307,7 +301,7 @@ test "missing, truncated and wrong profile reports are invalid" {
 test "only compare reports for the selected identity profile" {
   for tf_local in [false, true] {
     let report = signature(tf_local) +
-      "\nmetric lepus 1\nmetric section.text 1\nmetric payload 1\nmetric nft 1\nmetric cpio 1\nmetric gzip 1\nend\n"
+      "\nmetric lepus 1\nmetric section.text 1\nmetric payload 1\nmetric nft 1\nmetric cpio 1\nmetric squashfs 1\nend\n"
     assert_eq(parse_report(report, tf_local)["lepus"], 1)
     let mixed = Some(parse_report(report, !tf_local)) catch { _ => None }
     assert_true(mixed is None)

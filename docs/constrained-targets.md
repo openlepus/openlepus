@@ -1,20 +1,14 @@
 # Storage and RAM on constrained targets
 
-For the wired BPI-R3, keep the tested SD boot layout while reducing transfer
-and write traffic. A 128 MB TF card has room for the programs. Boot firmware
-and the partition map are separate constraints. None of the small cards
-below are qualified for deployment.
+All BPI-R3 profiles use the [240 MiB Compact SD layout](bpi-r3-hardware.md#compact-sd).
+The following measurements compare earlier layouts. They do not establish
+a minimum physical card size.
 
 ## What consumes space?
 
-The [builder](../tools/image.mbtx) checks the first seven GPT entries against
-the reference card. BL2 and FIP remain at their firmware offsets. The
-production partition spans 64–512 MiB. Linux, the compressed initramfs and
-the device tree start at 64, 128 and 256 MiB. The 32 MiB state volume
-starts at 512 MiB and holds confirmed settings and DHCP data. This keeps
-fixed boot addresses and separates state from the programs. The tradeoff
-is a minimum extent of 544 MiB plus the secondary GPT, even if the
-executable shrinks. The builder also selects a 4 GiB logical disk.
+The historical 4 GiB image placed Linux, the compressed initramfs and the
+device tree at 64, 128 and 256 MiB. The 32 MiB state volume started at
+512 MiB, requiring at least 544 MiB plus the secondary GPT.
 
 This measurement uses the private production profile with disposable
 identities on a local integration of [64b8ee7](https://github.com/openlepus/openlepus/tree/64b8ee7),
@@ -410,8 +404,8 @@ applies to Linux alone. The emulator and boot firmware had 2 GiB.
 
 All six runs returned the expected 3,200 answers each. The lower
 shared-memory footprint helped at the tighter limits. Sampled minima
-can miss short peaks. Retain initramfs for the wired BPI-R3 baseline
-while runtime media loss and physical recovery remain unverified.
+can miss short peaks. Runtime media loss and physical recovery remain
+unverified.
 The boot check uses scratch space above the two smaller limits, so these
 runs cannot establish a minimum board RAM size.
 
