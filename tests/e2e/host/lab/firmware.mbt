@@ -177,7 +177,13 @@ pub async fn damaged_disk(path : String) -> Unit {
       (n >> 24).to_byte(),
     ])
   }
-  for i, (start, size) in [(2048, 32768), (34816, 65536), (100352, 196608)] {
+  for
+    i, (start, size) in [
+      (2048, 32768),
+      (34816, 65536),
+      (100352, 196608),
+      (128, 128),
+    ] {
     f
     .at((450 + 16 * i).to_int64())
     .write(join_bytes([b"\x83\x00\x00\x00", le(start), le(size)]))

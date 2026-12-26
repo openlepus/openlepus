@@ -8,8 +8,7 @@ async fn first_setup(locale : String) -> Unit {
     @async.with_timeout(300000, () => {
       let router = b.boot("router")
       ignore(router.until("routing ready"))
-      let identity = b.identity()
-      ignore(@lab.identity(images + "/admin", identity, []))
+      let identity = b.identity(verify_tls=true)
       let html = @fs.read_text(image("admin/setup.html"))
       guard html.split_once("id=\"lan\"") is Some((_, field)) &&
         field.split_once(">https://") is Some((_, url)) &&

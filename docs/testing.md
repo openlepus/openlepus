@@ -627,7 +627,7 @@ Each run uses a new disk and performs one cold start and one reboot. Set `OPENLE
 | Milestones | What the host observes |
 | --- | --- |
 | `slot`, `kernel-read`, `kernel-verified`, `archive-read`, `archive-verified`, `handoff` | Direct EFI checks the selected slot, reads and verifies both payloads, then starts the Linux stub. The legacy loader reports selection, kernel read and stub handoff. Direct Linux skips these markers. |
-| `linux`, `root`, `unpack`, `initrd`, `init`, `pid1` | First Linux banner, SquashFS mount on direct boots or initramfs unpack and release on EFI boots, kernel invocation of init and PID 1 ready after early mounts and console setup. Other kernel work can overlap unpacking. |
+| `linux`, `root`, `init`, `pid1` | First Linux banner, read-only SquashFS mount, kernel invocation of init and PID 1 ready after early mounts and console setup. |
 | `owner`, `ports`, `settings` | The network controller starts. Port discovery and loading confirmed settings or defaults run concurrently. |
 | `wan`, `route`, `lan`, `policy`, `forwarding-enabled` | WAN setup, static route selection, LAN setup, packet policy and kernel forwarding follow the [wired dependencies](architecture.md#router-startup). In DHCP mode the route step leaves the port unnumbered until the first accepted lease. |
 | `forwarded`, `dhcp-dns`, `https`, `routing` | The independent client sees a reply. The router reports completion of each listener startup and its wired checkpoint. A successful reply can precede that checkpoint. |

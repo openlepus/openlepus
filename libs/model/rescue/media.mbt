@@ -44,9 +44,14 @@ pub fn supported(mbr : Bytes, marker : Bytes) -> Bool {
     return false
   }
   // UEFI legacy MBR, section 5.2.1. Four 16-byte records start at byte 446.
-  // The direct layout has data, state and a combined A/B system partition.
+  // The direct layout has data, state, a combined A/B partition and identity.
   for
-    i, (start, size) in [(2048, 32768), (34816, 65536), (SLOT_A_SECTOR, 196608)] {
+    i, (start, size) in [
+      (2048, 32768),
+      (34816, 65536),
+      (SLOT_A_SECTOR, 196608),
+      (128, 128),
+    ] {
     let off = 446 + i * 16
     guard mbr[off + 4] == 0x83 &&
       mbr[off + 8:off + 16] is [i32le(lba), i32le(count)] &&
@@ -55,7 +60,7 @@ pub fn supported(mbr : Bytes, marker : Bytes) -> Bool {
       return false
     }
   }
-  mbr[494:510] == Bytes::make(16, 0)[:]
+  true
 }
 
 ///|

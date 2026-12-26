@@ -11,9 +11,11 @@ signed-update gates below must not be assumed to apply to that board image.
 
 | Path | System disk | Recovery |
 | --- | --- | --- |
-| Direct Linux boot | Temporary settings disk | The [network lab](testing.md) loads the kernel and initramfs directly. |
+| Direct Linux boot | Temporary settings disk | The [network lab](testing.md) boots the kernel with a read-only SquashFS disk. |
 | [Direct EFI](../platform/efi/rescue/boot.mbt) | 145 MiB | A standalone application verifies and boots A/B slots, or serves Web Rescue without Linux. The application must be loaded independently of a failed system disk. |
 | [Legacy EFI loader](../platform/efi/loader/boot.mbt) | 193 MiB | Linux slot R supplies recovery. Loss of that disk also loses R. |
+
+Reinstall earlier development images on fresh media with the matching loader. Both EFI paths boot a read-only SquashFS root from the selected slot on `/dev/vda3`. A separate 64 KiB SquashFS partition at sector 128 (`/dev/vda4`) supplies the device identity and update public key. Signed updates leave this partition intact.
 
 The installed virtual device uses the native wired controller and service roles. Its `/sbin` role names are hard links to one OpenLepus multi-call executable; PID 1 is separate. The default production image includes no interactive shell. Production services and recovery do not depend on a shell. This virtual-board profile identifies its WAN and LAN by their test MAC addresses and does not provide a simulated radio. It is not a physical-board image.
 
@@ -41,7 +43,7 @@ The [media parser](../libs/model/rescue/media.mbt) checks the MBR records descri
 
 The update builder produces two formats:
 
-- `.olst` signs a complete `OLST` slot image containing the header, kernel and padded initramfs. The [legacy EFI updater](../services/firmware/legacy.mbt) stages and verifies the complete file. Direct slot headers additionally carry an `OLIM` marker, component hashes and release label.
+- `.olst` signs a complete `OLST` slot image containing the header, kernel and padded SquashFS root. The [legacy EFI updater](../services/firmware/legacy.mbt) stages and verifies the complete file. Direct slot headers additionally carry an `OLIM` marker, component hashes and release label.
 - `.olup` signs an `OLUP` manifest and ordered SHA-256 hashes for the exact direct-layout slot bytes. The [shared streaming reader](../libs/model/rescue/stream.mbt) checks each 128 KiB block. A final partial block uses its actual length. The [updater](../services/firmware/update.mbt) requests a trial only after verification and writing.
 
 Installation and update paths authenticate packages. The boot adapter verifies component digests; it does not add a separate Secure Boot trust chain or protection against older signed releases. The `OPENLEPUS_BOOT=uboot` Linux argument currently identifies the direct layout, including when EDK II supplies firmware. Its historical spelling does not imply a customer upgrade requirement: this project has no released customer installations.
@@ -50,7 +52,7 @@ The direct image verifies OLUP updates in the linked firmware service and does n
 
 ### Time spent verifying a slot
 
-Before `LoadImage` and Linux handoff, the [direct adapter](../platform/efi/rescue/boot.c) verifies the full kernel and padded initramfs using unmodified upstream Mbed TLS SHA-256 under its Apache-2.0 option. A mismatch rejects the slot. The [fallback tests](../tests/e2e/host/firmware/fallback_test.mbt) independently hash damaged media and compare reported digests, including a change to the final archive byte.
+Before `LoadImage` and Linux handoff, the [direct adapter](../platform/efi/rescue/boot.c) verifies the full kernel and padded SquashFS root using unmodified upstream Mbed TLS SHA-256 under its Apache-2.0 option. A mismatch rejects the slot. The [fallback tests](../tests/e2e/host/firmware/fallback_test.mbt) independently hash damaged media and compare reported digests, including a change to the final archive byte.
 
 Use the [forwarding test](testing.md#first-forwarded-round-trip) for whole-boot observations. Sum the two read-to-verified intervals within each boot before computing percentiles. The former U-Boot hash transform and native microbenchmark are retired. Their timings do not describe this path. Measure physical boards separately.
 
@@ -156,7 +158,7 @@ The offline `media` suite runs the same files as both CI groups combined. The fi
 
 In one local independent-EFI run with ARM64 QEMU 10.0.13 and Chrome, installing a 19,809,280-byte factory package used 18,760 bytes of runtime heap. Repairing with a 32,395,264-byte padded package used 20,355 bytes. Both retained the 128 KiB upload buffer. The corresponding Linux update runs reported manager `VmHWM` values of 4,248 and 4,224 KiB. These observations are not a controlled package-size comparison.
 
-Runtime heap stays below the 64 KiB limit and is counted separately from upload, disk and network buffers. Normal boot additionally retains a kernel of up to 16 MiB and an initramfs of up to 31 MiB plus provisioning in firmware-allocated pages so both can be checked before handoff. Firmware, `LoadImage` and Linux can allocate additional memory. The virtual tests do not establish total hardware RAM requirements. Restore the standard update with `moon run tools/image.mbtx -- update test-2 --direct` when the padded test is finished.
+Runtime heap stays below the 64 KiB limit and is counted separately from upload, disk and network buffers. Direct EFI verifies up to 16 MiB of kernel and 31 MiB of SquashFS in firmware-allocated pages. It releases the temporary filesystem copy before starting Linux. Firmware, `LoadImage` and Linux can allocate additional memory. The virtual tests do not establish total hardware RAM requirements. Restore the standard update with `moon run tools/image.mbtx -- update test-2 --direct` when the padded test is finished.
 
 ### EFI recovery
 

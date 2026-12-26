@@ -4,11 +4,49 @@ struct Board {
   dir : String
   disk : String
   guests : Map[String, @lab.Console]
+  trace : BootTrace
   port : String
   rescue : String
   wan : String
   mut changing : Bool
   mut lease : String
+}
+
+///|
+// Record fixed markers only. The serial stream also carries device identity
+// and setup credentials. Keep observing after a reset on the same console.
+let boot_markers : ReadOnlyArray[String] = [
+  "UEFI firmware", "BdsDxe:", "OpenLepus EFI: selecting boot slot", "selected slot A",
+  "selected slot B", "selected slot R", "checking slot A", "checking slot B", "kernel read",
+  "kernel verified", "archive verified", "start slot A", "start slot B", "Linux EFI stub",
+  "OpenLepus EFI: failure", "OpenLepus EFI: failed slot", "OpenLepus EFI: Web Rescue",
+  "EFI stub: Booting Linux", "Linux version", "Waiting for root device", "VFS: Cannot open root device",
+  "VFS: Mounted root", "SQUASHFS error", "Kernel panic", "Run /init", "init: fatal",
+  "init: ready pid=1", "init: spawn failed", "startup owner", "startup settings",
+  "startup ports", "routing ready", "init: reboot", "reboot: Restarting system",
+]
+
+///|
+struct BootTrace {
+  start : Int64
+  mut lines : Int32
+  mut last_ms : Int64
+  events : Array[String]
+}
+
+///|
+fn BootTrace::observe(self : BootTrace, line : String, now : Int64) -> Unit {
+  self.lines += 1
+  self.last_ms = now - self.start
+  for marker in boot_markers {
+    if line.contains(marker) {
+      if self.events.length() == 24 {
+        ignore(self.events.remove(0))
+      }
+      self.events.push("\{self.last_ms}ms \{marker}")
+      break
+    }
+  }
 }
 
 ///|
@@ -45,6 +83,7 @@ async fn board(
         dir,
         disk,
         guests: {},
+        trace: { start: @async.now(), lines: 0, last_ms: 0, events: [], },
         port: @lab.free_port(),
         rescue: @lab.free_port(),
         wan: @lab.free_port(),
@@ -56,6 +95,13 @@ async fn board(
           vm.machine.stop()
         }
       })
+      errdefer {
+        let t = b.trace
+        let stages = t.events.join(" -> ")
+        println(
+          "EFI router \{loc} elapsed=\{@async.now() - t.start}ms lines=\{t.lines} last=\{t.last_ms}ms stages=[\{stages}]",
+        )
+      }
       action(b)
     })
   })
@@ -187,6 +233,9 @@ async fn Board::boot(
     ])
   }
   let vm = @lab.console(self.group, args, on_chunk?, on_line=line => {
+    if router {
+      self.trace.observe(line, @async.now())
+    }
     if line.contains("Rescue upload") ||
       line.contains("Rescue peak") ||
       line.contains("update: verified") {
