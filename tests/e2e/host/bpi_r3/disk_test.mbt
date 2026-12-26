@@ -28,7 +28,7 @@ async fn inspect(cmd : String, args : Array[String]) -> String {
 }
 
 ///|
-async fn gpt(path : String, size : Int64, compact~ : Bool = false) -> Bytes {
+async fn gpt(path : String, size : Int64) -> Bytes {
   assert_true(
     inspect("sgdisk", ["--verify", path]).contains("No problems found"),
   )
@@ -71,13 +71,7 @@ async fn gpt(path : String, size : Int64, compact~ : Bool = false) -> Bytes {
     (24576, 90111),
     (90112, 131071),
   ]
-  extents.append(
-    if compact {
-      [(131072, 163839), (163840, 229375), (229376, 262143)]
-    } else {
-      [(131072, 1048575), (1048576, 1114111)]
-    },
-  )
+  extents.append([(131072, 163839), (163840, 229375), (229376, 262143)])
   for i, pair in extents {
     assert_eq(le(entries, i * 128 + 32, n=8), pair.0.to_int64())
     assert_eq(le(entries, i * 128 + 40, n=8), pair.1.to_int64())

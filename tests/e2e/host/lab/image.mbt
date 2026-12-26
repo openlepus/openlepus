@@ -126,7 +126,11 @@ pub async fn check_https(
       accepted_exit_code=c => c == 0,
     )
     let headers = result.stdout_text()
-    assert_true(headers.has_suffix(code.to_string()), msg=path)
+    assert_true(
+      headers.has_suffix(code.to_string()),
+      msg="\{meth} \{path} expected \{code}, got " +
+        headers[headers.length() - 3:].to_owned(),
+    )
     assert_false(headers.to_lower().contains("www-authenticate:"))
   }
   if !first {

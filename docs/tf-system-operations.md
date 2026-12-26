@@ -7,12 +7,7 @@ qualification of the normal and independent recovery paths remains open.
 
 ## Current boundary
 
-The physical image uses the direct board boot path. Its
-[builder](../tools/image.mbtx) retains the seven reference SD partition
-descriptors and adds the OpenLepus state partition as p8. The
-[Compact SD profile](bpi-r3-hardware.md#compact-sd) boots a kernel and
-device tree from the FIT in p7 and mounts the read-only root from p9.
-The 4 GiB lab profile keeps the initramfs in p7. Both use one system slot.
+All BPI-R3 profiles use the [Compact SD layout](bpi-r3-hardware.md#compact-sd) with one system slot. U-Boot checks the read-only root in p9 and boots the kernel and device tree in p7.
 
 | Region | Current purpose | Operation boundary |
 | --- | --- | --- |
@@ -22,7 +17,7 @@ The 4 GiB lab profile keeps the initramfs in p7. Both use one system slot.
 | p5 recovery, p6 install | Retained descriptors | A descriptor alone does not establish a populated, independently bootable recovery image. |
 | p7 production | Fixed Linux payload locations | No second application slot or transactional activation is established. |
 | p8 state | Confirmed settings and persistent DHCP data | Require the expected mounted volume before accessing records; never fall back to the uncovered directory. |
-| p9 rootfs (Compact only) | SquashFS system files | Restart and reset leave this partition unchanged. |
+| p9 rootfs | SquashFS system files | Restart and reset leave this partition unchanged. |
 
 On the local TF image PID 1 requires its packaged operations marker and
 the BPI-R3 compatible string before granting a direct boot session.

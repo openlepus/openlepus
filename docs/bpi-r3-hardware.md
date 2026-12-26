@@ -49,7 +49,7 @@ Relative to the [build directory](development.md#build-directory), the outputs a
 
 | Output | Purpose |
 | --- | --- |
-| `bpi-r3/hardware-disk/sd.img` | Private 4 GiB sparse raw card image |
+| `bpi-r3/hardware-disk/sd.img` | Private 240 MiB card image |
 | `device-hardware/setup.html` | Private bilingual setup card with the management URL and certificate fingerprint |
 | `device-hardware/` | Provisioning files, including the private key; retain securely on the provisioning host |
 
@@ -61,7 +61,7 @@ The experimental `--tf-local` profile is for an isolated BPI-R3 with
 **no verified factory Ethernet addresses**. Keep the provisioned profile
 for boards with known addresses. This profile does not discover factory
 partitions or change the original firmware or calibration. It uses the
-standard 4 GiB SD layout. The compact FIT experiment is separate.
+[Compact SD layout](#compact-sd) shared by all BPI-R3 profiles.
 
 After preparing the [emulator tools and board kernel](testing.md#boot-from-a-virtual-microsd-card),
 run these commands in a private build directory configured for the project.
@@ -85,7 +85,7 @@ inode table in the staging file to avoid background initialization on
 the card. The audit checks the initialization flag in each block group.
 The [raw disk audit](../tests/e2e/host/bpi_r3/disk_test.mbt)
 checks the protective MBR, both GPTs, pinned firmware, both boot environments,
-kernel, packaged ramdisk and DTB. Unused space between these regions and
+kernel, checked SquashFS root and DTB. Unused space between these regions and
 the state partition, including the reserved recovery area, must be zero.
 The checks assume trusted build inputs. They cannot rule out hidden data in
 allocated filesystem metadata or erase stale bytes on a reused card.
@@ -161,9 +161,9 @@ A mismatch stops the build.
 ```sh
 moon run tools/image.mbtx -- device --tf-local
 moon run tools/firmware.mbtx -- rescue --efi-only
-moon run tools/image.mbtx -- bpi-r3 --tf-local --rescue --compact
+moon run tools/image.mbtx -- bpi-r3 --tf-local --rescue
 moon run tools/image.mbtx -- device --tf-local --native-shell
-moon run tools/image.mbtx -- bpi-r3 --tf-local --native-shell --compact
+moon run tools/image.mbtx -- bpi-r3 --tf-local --native-shell
 moon run tools/e2e.mbtx -- bpi-r3-compact
 ```
 
@@ -172,9 +172,9 @@ run `make compact` and `make verify-compact` there, then pass its
 `build/compact` directory after `--compact` in each board command. This
 bypasses the download and retains the same component checks.
 
-Under the build directory, `bpi-r3/compact-rescue-disk/sd.img` has a
+Under the build directory, `bpi-r3/tf-local-rescue-disk/sd.img` has a
 separate read-only EFI Rescue and no maintenance shell.
-`bpi-r3/compact-native-shell-disk/sd.img` enables local maintenance and
+`bpi-r3/tf-local-native-shell-disk/sd.img` enables local maintenance and
 omits EFI Rescue. Both use a [FIT](../platform/boards/bpi-r3/compact.its)
 at 64 MiB and a fresh 32 MiB state partition at 80 MiB. Linux mounts
 partition 9 at 112 MiB as a read-only SquashFS root (Zstd, 128 KiB blocks).
@@ -188,7 +188,7 @@ These commands create regular files for exactly 491,520 sectors of
 512 bytes (240 MiB). The backup GPT uses the last sector. Do not truncate
 the image or assume that every nominal 256 MB card matches. The tests
 inspect both images and boot a disposable copy of the Rescue variant
-in the BPI-R3 emulator. The 4 GiB lab images still boot an initramfs.
+in the BPI-R3 emulator. Only disposable emulator copies are expanded to 256 MiB.
 
 ### Optional native maintenance with local addresses
 
@@ -233,9 +233,9 @@ OPENLEPUS_BPI_R3_TARGET=hardware moon run tools/e2e.mbtx -- board
 The tests exercise automatic SD boot, the matching setup card, offline HTTPS access, DHCP leases, DNS forwarding, NAT, upstream loss and persisted settings across a restart. The CI job reuses the same cached emulator, kernel and firmware for both variants. Emulator results do not establish physical boot, electrical behavior, wireless support or eMMC installation.
 
 The [hardware test](../tests/e2e/host/bpi_r3/dashboard_test.mbt) checks both GPT copies
-on the 4 GiB image and on a disposable file extended to 8 GiB. It moves the
-backup GPT to the end of that file, verifies the eight partition extents
-and compares every byte from BL2 through the state partition with the
+on a 256 MiB emulator copy and on a disposable file extended to 8 GiB. It moves the
+backup GPT to the end of that file, verifies the nine partition extents
+and compares every byte from BL2 through the root partition with the
 source. Check the actual card separately after any approved write.
 
 For diagnosis, create a private directory and set `OPENLEPUS_BPI_R3_LOG_DIR` to its absolute path when running the tests. The driver retains up to 131072 characters each of UART and emulator output in separate mode-600 files with a common random suffix. Keep these logs private; they can contain device identity and network data.
@@ -280,8 +280,8 @@ accepting the current identity handoff.
 
 A separate [compact maintenance experiment](constrained-targets.md#physical-retest-with-512-byte-transfers)
 completed three consecutive unattended cold starts on one nominal 256 MB
-SDSC card. It used a modified BL2 and a single FIT. Do not apply the
-standard raw-read commands below to this layout.
+SDSC card. It used a modified BL2 and a single FIT. The current layout
+also reads the separate SquashFS partition before boot.
 
 Before moving to SD, the board booted from 128 MiB SPI-NAND. The
 corrected dump, five named partitions and separate raw capture with OOB
@@ -309,11 +309,10 @@ sequence.
 ### Replay a private capture
 
 From the repository root, check a single complete capture from power-on
-through routing readiness. Use `raw` for the three standard payload reads
-or `fit` for the experimental single read with three component hashes.
+through routing readiness. The FIT contains the kernel and device tree. The second read loads the SquashFS root for verification.
 
 ```sh
-moon run tools/e2e.mbtx -- bpi-r3-trace raw < "$UART_LOG"
+moon run tools/e2e.mbtx -- bpi-r3-trace fit < "$UART_LOG"
 ```
 
 The [offline check](../tests/e2e/host/bpi_r3/trace/main.mbt) accepts up to 512 KiB
@@ -333,11 +332,10 @@ single PEM certificate. Keep these files private and never copy a key.
 With both sets of regular files available locally, run the offline check.
 
 ```sh
-moon run tools/e2e.mbtx -- bpi-r3-wired raw "$UART_A" "$LEAF_A" "$UART_B" "$LEAF_B"
+moon run tools/e2e.mbtx -- bpi-r3-wired fit "$UART_A" "$LEAF_A" "$UART_B" "$LEAF_B"
 ```
 
-Use `fit` only for experimental TF builds with the three FIT components
-above. Each log must contain exactly one wired identity between PID 1
+Each log must contain exactly one wired identity between PID 1
 and switch readiness. Each PEM file must fit in 16 KiB. The check matches
 the full SHA-256 fingerprint, device name, initial IP address, fixed
 validity dates and self-signature. It rejects a changed certificate and
@@ -410,7 +408,7 @@ provides the installed OpenLepus commands as hard links. The regular image has a
 
 ## Executable paths
 
-The hardware initramfs has one kernel entry at `/init` and one canonical
+The hardware root has one kernel entry at `/init` and one canonical
 service ELF at `/sbin/lepus`. The latter contains the early networking and
 recovery roles. This follows the [FHS system-binary convention](https://refspecs.linuxfoundation.org/FHS_3.0/fhs/ch03s16.html).
 Each role keeps its own process and the existing controller supervision.

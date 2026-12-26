@@ -718,7 +718,7 @@ async fn serial_files(
 }
 
 ///|
-/// Package a private, self-contained wired initramfs. Only the boot image
+/// Package a private wired root. Only the device image
 /// and its identity directory leave staging, never the extraction tree.
 fn device_pipeline(
   build : String,
@@ -815,7 +815,10 @@ fn device_pipeline(
         native_shell~,
       )
     })
-  let pack = (unpack & files) + archive(build, work, list, image, gen~)
+  let pack = (unpack & files) +
+    archive(build, work, list, image, gen~) +
+    (sh["Pack read-only root"] <+
+      "moon run tools/rootfs.mbtx -- \{wired}/root.sqfs \{image}")
   let finish = task("Restrict device image", () => {
     @fs.chmod(image, 0o600)
     @fs.rename(wired, work + "/" + name)
@@ -1182,26 +1185,6 @@ fn factory_pipeline(
 }
 
 ///|
-/// The BPI-R3 firmware accepts a legacy ramdisk image, but rejects raw CPIO.
-/// Both CRCs cover the stored bytes. The header CRC field starts at zero.
-fn ramdisk_header(gz : Bytes) -> Bytes {
-  let header = @buffer.Buffer()
-  header.write_uint_be(0x27051956)
-  header.write_bytesview(Bytes::make(8, 0)) // Header CRC and timestamp
-  header.write_int_be(gz.length())
-  header.write_bytesview(Bytes::make(8, 0)) // Load address and entry point
-  header.write_uint_be(@crc32.checksum(gz))
-  header.write_bytesview(b"\x05\x16\x03\x01") // Linux, ARM64, ramdisk, gzip
-  header.write_bytesview(Bytes::make(32, 0))
-  let bytes = header.to_bytes()
-  let out = @buffer.Buffer()
-  out.write_bytesview(bytes[:4])
-  out.write_uint_be(@crc32.checksum(bytes))
-  out.write_bytesview(bytes[8:])
-  out.to_bytes()
-}
-
-///|
 const MIB = 1048576
 
 ///|
@@ -1221,7 +1204,7 @@ fn r3_read(
 
 ///|
 /// Compact SD keeps the first six descriptors and shortens production.
-fn r3_partitions(compact~ : Bool = false) -> Array[String] {
+fn r3_partitions() -> Array[String] {
   let guid = "5452574F-2211-4433-5566-778899AABB0"
   let args = ["--clear", "--set-alignment=1", "--disk-guid=\{guid}0"]
   for
@@ -1232,24 +1215,9 @@ fn r3_partitions(compact~ : Bool = false) -> Array[String] {
       ("13312:21503", "fip", "ef00"),
       ("24576:90111", "recovery", "ef00"),
       ("90112:131071", "install", "ef00"),
-      (
-        if compact {
-          "131072:163839"
-        } else {
-          "131072:1048575"
-        },
-        "production",
-        "CAE9BE83-B15F-49CC-863F-081B744A2D93",
-      ),
-      (
-        if compact {
-          "163840:229375"
-        } else {
-          "1048576:1114111"
-        },
-        "state",
-        "8300",
-      ),
+      ("131072:163839", "production", "CAE9BE83-B15F-49CC-863F-081B744A2D93"),
+      ("163840:229375", "state", "8300"),
+      ("229376:262143", "rootfs", "8300"),
     ] {
     let n = i + 1
     args.append([
@@ -1265,19 +1233,6 @@ fn r3_partitions(compact~ : Bool = false) -> Array[String] {
     if n <= 6 {
       args.append(["-A", "\{n}:set:0"])
     }
-  }
-  // Leave the state partition at p8 and the existing FIT and Rescue offsets intact.
-  if compact {
-    args.append([
-      "-n",
-      "9:229376:262143",
-      "-c",
-      "9:rootfs",
-      "-t",
-      "9:8300",
-      "-u",
-      "9:" + guid + "9",
-    ])
   }
   args.append(["-A", "1:set:2"])
   args
@@ -1324,22 +1279,15 @@ fn r3_environment(
 }
 
 ///|
-/// OpenWrt ships the SD boot stages only inside its complete SD image.
-/// Nothing from its recovery, install or production payloads enters our disk.
 fn r3_disk_names(
   hardware : Bool,
   rescue : Bool,
-  compact~ : Bool = false,
   watchdog~ : Bool = false,
   native_shell~ : Bool = false,
   local_tf~ : Bool = false,
   uboot~ : Bool = false,
 ) -> (String, String) {
-  if compact && native_shell {
-    ("compact-native-shell-disk", ".openlepus-bpi-r3-compact-native-shell")
-  } else if compact {
-    ("compact-rescue-disk", ".openlepus-bpi-r3-compact-rescue")
-  } else if local_tf && native_shell {
+  if local_tf && native_shell {
     ("tf-local-native-shell-disk", ".openlepus-bpi-r3-tf-local-native-shell")
   } else if local_tf && rescue {
     ("tf-local-rescue-disk", ".openlepus-bpi-r3-tf-local-rescue")
@@ -1385,8 +1333,8 @@ async fn compact_stages(dir : String, lines : Array[String]) -> (Bytes, Bytes) {
 ///|
 fn r3_disk(
   work : String,
-  kernel : String,
-  compact_dir~ : String? = None,
+  root_path : String,
+  compact_dir~ : String,
   hardware~ : Bool = false,
   watchdog~ : Bool = false,
   rescue~ : Bool = false,
@@ -1396,11 +1344,9 @@ fn r3_disk(
   macs~ : Array[String]? = None,
 ) -> async () -> Unit {
   () => {
-    let compact = compact_dir is Some(_)
     let (name, marker) = r3_disk_names(
       hardware,
       rescue,
-      compact~,
       watchdog~,
       native_shell~,
       local_tf~,
@@ -1413,118 +1359,65 @@ fn r3_disk(
     @fs.chmod(image, 0o600)
     let disk = @fs.open(image, mode=ReadWrite)
     defer disk.close()
-    if compact_dir is Some(dir) {
-      guard disk.size() == 240L * 1048576L else {
-        fail("Unexpected compact geometry")
-      }
-      let (bl2, fip) = compact_stages(
-        dir,
-        @fs.read_lines("platform/boards/bpi-r3/compact.sha256"),
-      )
-      disk.at(0x4400L).write(bl2)
+    guard disk.size() == 240L * 1048576L else {
+      fail("Unexpected compact geometry")
+    }
+    let (bl2, fip) = compact_stages(
+      compact_dir,
+      @fs.read_lines("platform/boards/bpi-r3/compact.sha256"),
+    )
+    disk.at(0x4400L).write(bl2)
+    if !uboot {
       disk.at(0x680000L).write(fip)
     } else {
-      let reference = @fs.open(work + "/reference.img", mode=ReadOnly)
-      defer reference.close()
-      guard disk.size() == 4294967296L &&
-        disk.at(1024).read_exactly(7 * 128) ==
-        reference.at(1024).read_exactly(7 * 128) else {
-        fail("Unexpected BPI-R3 SD layout")
+      let fip = @fs.open(work + "/bpi-r3-sd.fip", mode=ReadOnly)
+      defer fip.close()
+      guard fip.size() <= 4194304L && fip.read_exactly(4) == b"\x01\x00\x64\xaa" else {
+        fail("Expected the BPI-R3 SD FIP from openlepus/openlepus-firmware")
       }
-      for
-        (offset, length, digest) in [
-          (
-            0x4400L, 0x32194, "bd2eb94919ddc47e448107a034106a7a1be60f471a9f4f3f230ecf48473cdf8f",
-          ),
-          (
-            0x680000L, 0x11f6c4, "2e029203fa5e7a593758879fe97a759e8cd6e9caa6e58743a603682d63d19692",
-          ),
-        ] {
-        let stage = reference.at(offset).read_exactly(length)
-        guard @hex.encode(@sha256.sum256(stage)) == digest else {
-          fail("Unexpected SD firmware at \{offset}")
-        }
-        if hardware || offset != 0x680000L {
-          disk.at(offset).write(stage)
-        }
-      }
-      if !hardware {
-        let fip = @fs.open(work + "/bpi-r3-sd.fip", mode=ReadOnly)
-        defer fip.close()
-        guard fip.size() <= 4194304L &&
-          fip.read_exactly(4) == b"\x01\x00\x64\xaa" else {
-          fail("Expected the BPI-R3 SD FIP from openlepus/openlepus-firmware")
-        }
-        disk.at(0x680000L).write_reader(fip.at(0L))
-      }
+      disk.at(0x680000L).write_reader(fip.at(0L))
     }
     let state = @fs.open(work + "/state", mode=ReadOnly)
     defer state.close()
     guard state.size() == 32L * 1048576L else { fail("Unexpected state size") }
-    let state_mib = if compact { 80L } else { 512L }
+    let state_mib = 80L
     disk.at(state_mib * 1048576L).write_reader(state)
     let commands = ["mmc dev 0 0"]
     if macs is Some(values) {
       commands.push("setenv ethaddr " + values[0])
       commands.push("setenv eth1addr " + values[1])
     }
-    if compact {
-      let fit = @fs.open(work + "/router.itb", mode=ReadOnly)
-      defer fit.close()
-      guard fit.at(0).read_exactly(4) == b"\xd0\x0d\xfe\xed" else {
-        fail("Invalid FIT")
-      }
-      commands.push(r3_read("0x58000000", 64, fit.size(), 8))
-      disk.at(64L * 1048576L).write_reader(fit.at(0L))
-      let root = @fs.open(work + "/root.sqfs", mode=ReadOnly)
-      defer root.close()
-      guard root.size() <= 16L * 1048576L && root.read_exactly(4) == b"hsqs" else {
-        fail("Expected a SquashFS root of at most 16 MiB")
-      }
-      // The root is outside the FIT. Reject damaged media before handing
-      // control to Linux, while the independent Rescue path is available.
-      let data = root.at(0L).read_exactly(root.size().to_int())
-      let size = data.length().to_string(radix=16)
-      let digest = @hex.encode(@sha256.sum256(data))
-      commands.append([
-        r3_read("0x50000000", 112, root.size(), 16),
-        "hash sha256 0x50000000 0x" + size + " rootdigest",
-        "test \"${rootdigest}\" = " + digest,
-      ])
-      disk.at(112L * 1048576L).write(data)
-    } else {
-      for
-        (path, mib, address, limit) in [
-          (kernel, 64, "0x44000000", 64),
-          (work + "/ramdisk", 128, "0x50000000", 128),
-          (work + "/sd.dtb", 256, "0x4c000000", 2),
-        ] {
-        let source = @fs.open(path, mode=ReadOnly)
-        defer source.close()
-        if path == kernel && source.at(56).read_exactly(4) != b"ARM\x64" {
-          fail("Expected an arm64 Image")
-        }
-        commands.push(r3_read(address, mib, source.size(), limit))
-        disk.at((mib * MIB).to_int64()).write_reader(source)
-      }
+    let fit = @fs.open(work + "/router.itb", mode=ReadOnly)
+    defer fit.close()
+    guard fit.at(0).read_exactly(4) == b"\xd0\x0d\xfe\xed" else {
+      fail("Invalid FIT")
     }
-    let root = if compact {
-      "root=/dev/mmcblk0p9 rootwait rootfstype=squashfs ro init=/init"
-    } else {
-      "rdinit=/init"
+    commands.push(r3_read("0x58000000", 64, fit.size(), 8))
+    disk.at(64L * 1048576L).write_reader(fit.at(0L))
+    let root_mib = 112
+    let root = @fs.open(root_path, mode=ReadOnly)
+    defer root.close()
+    guard root.size() <= 16L * 1048576L && root.read_exactly(4) == b"hsqs" else {
+      fail("Expected a SquashFS root of at most 16 MiB")
     }
+    // The root is outside the FIT. Reject damaged media before handing
+    // control to Linux, while the independent Rescue path is available.
+    let data = root.at(0L).read_exactly(root.size().to_int())
+    let size = data.length().to_string(radix=16)
+    let digest = @hex.encode(@sha256.sum256(data))
+    commands.append([
+      r3_read("0x50000000", root_mib, root.size(), 16),
+      "hash sha256 0x50000000 0x" + size + " rootdigest",
+      "test \"${rootdigest}\" = " + digest,
+    ])
+    disk.at(root_mib.to_int64() * 1048576L).write(data)
+    let root = "root=/dev/mmcblk0p9 rootwait rootfstype=squashfs ro init=/init"
     commands.push(
       "setenv bootargs console=ttyS0,115200 " +
       root +
       " OPENLEPUS_ROLE=router OPENLEPUS_WAN=wan OPENLEPUS_LAN=lan0",
     )
-    commands.push(
-      if compact {
-        "bootm 0x58000000"
-      } else {
-        "booti 0x44000000 0x50000000 0x4c000000"
-      },
-    )
+    commands.push("bootm 0x58000000")
     let fallback = if rescue || uboot {
       let recovery = []
       let executable = work +
@@ -1578,7 +1471,6 @@ fn r3_disk(
 /// allowing staged publication to retire a previous disposable disk.
 async fn check_r3_disk(
   board : String,
-  compact~ : Bool = false,
   hardware~ : Bool = false,
   watchdog~ : Bool = false,
   rescue~ : Bool = false,
@@ -1589,7 +1481,6 @@ async fn check_r3_disk(
   let (name, marker) = r3_disk_names(
     hardware,
     rescue,
-    compact~,
     watchdog~,
     native_shell~,
     local_tf~,
@@ -1639,12 +1530,10 @@ fn r3_pipeline(
     fail("Rescue SD is an isolated emulator experiment")
   }
   let compact_dir = match compact_source {
-    Some(Release) => Some(work + "/bpi-r3-sd")
-    Some(Local(path)) => Some(path)
-    None => None
+    Some(Local(path)) => path
+    _ => work + "/bpi-r3-sd"
   }
-  let compact = compact_dir is Some(_)
-  guard !compact || (local_tf && (rescue || native_shell)) else {
+  guard compact_source is None || (local_tf && (rescue || native_shell)) else {
     fail("Compact SD requires local TF Rescue or native maintenance")
   }
   let board = build + "/bpi-r3"
@@ -1662,16 +1551,16 @@ fn r3_pipeline(
   guard !native_shell || physical else {
     fail("native shell requires hardware serial rescue")
   }
-  let archive = build +
+  let root_path = build +
     "/" +
     (if watchdog {
       "device-watchdog"
     } else {
       device_name(physical, native_shell~, local_tf~)
     }) +
-    "/boot.cpio"
+    "/root.sqfs"
   let cache = board + "/firmware"
-  let paths = [kernel, dtb, archive]
+  let paths = [kernel, dtb, root_path]
   if rescue {
     paths.push(build + "/rescue.efi")
   }
@@ -1688,19 +1577,6 @@ fn r3_pipeline(
     guard @fs.kind(cache, follow_symlink=false) is Directory else {
       fail("Unexpected firmware cache")
     }
-  })
-  let ramdisk = task("Wrap device initramfs", () => {
-    let input = @fs.open(archive, mode=ReadOnly)
-    defer input.close()
-    guard input.size() <= 128L * 1048576L && input.read_exactly(6) == b"070701" else {
-      fail("Expected a device newc archive of at most 128 MiB")
-    }
-    let @sh.Cmd(gzip) = sh <+ "gzip -n -3 -c -- \{archive}"
-    let gz = gzip.run(stdout=Collect).stdout_binary()
-    let out = @fs.create(work + "/ramdisk", permission=0o600)
-    defer out.close()
-    out.write(ramdisk_header(gz))
-    out.write(gz)
   })
   let scratch = sh.at(work)
   let mmc = "/soc/mmc@11230000"
@@ -1788,9 +1664,8 @@ fn r3_pipeline(
     ])
   }
   // sgdisk prints device reread advice even on regular files.
-  let partition : @process.Cmd = scratch <+
-    "sgdisk \{r3_partitions(compact~)} sd.img"
-  let capacity = if compact { "240M" } else { "4G" }
+  let partition : @process.Cmd = scratch <+ "sgdisk \{r3_partitions()} sd.img"
+  let capacity = "240M"
   let layout = @sh.seq([
     scratch["Allocate virtual SD"] <+ "truncate -s \{capacity} sd.img",
     @sh.step("Partition virtual SD", partition.with_context(stdout=Discard)),
@@ -1806,7 +1681,7 @@ fn r3_pipeline(
     },
     r3_disk(
       work,
-      kernel,
+      root_path,
       compact_dir~,
       hardware=physical,
       watchdog~,
@@ -1817,7 +1692,7 @@ fn r3_pipeline(
       macs=hardware.map(r3_hardware_macs),
     ),
   )
-  let boot = if compact {
+  let boot = {
     let pack = task("Normalize FIT gzip header", () => {
       let image = @fs.open(kernel, mode=ReadOnly)
       defer image.close()
@@ -1837,42 +1712,12 @@ fn r3_pipeline(
       "bsdtar -czf \{work}/kernel.gz --format=raw --options gzip:compression-level=6 -- \{kernel}"
     let template = sh["Stage compact FIT description"] <+
       "cp -- platform/boards/bpi-r3/compact.its \{work}/router.its"
-    // newc stores the contents on the last hard link. Materialize links
-    // before compressing and synthesize the console without host privileges.
-    let console = "dev/console c 600 0 0 5 1"
-    let root = @sh.seq([
-      scratch["Create root directory"] <+ "mkdir root",
-      scratch["Restore device hard links"] <+
-        "bsdtar -xpf \{archive} -C root --no-same-owner --exclude dev/console",
-      scratch["Pack read-only root"] <+
-        "mksquashfs root root.sqfs -noappend -no-progress -all-root -no-xattrs -mkfs-time 0 -all-time 0 -comp zstd -Xcompression-level 15 -b 128K -p \{console}",
-    ])
-    @sh.par([root, @sh.seq(dt), compress + pack, template]) +
+    @sh.par([@sh.seq(dt), compress + pack, template]) +
     (scratch["Assemble compact FIT"] <+
       "env SOURCE_DATE_EPOCH=1700000000 mkimage -f router.its router.itb")
-  } else {
-    let release = "25.12.6"
-    let url = "https://downloads.openwrt.org/releases/\{release}/targets/mediatek/filogic/"
-    let name = "openwrt-\{release}-mediatek-filogic-bananapi_bpi-r3-sdcard.img.gz"
-    guard lines is [line] &&
-      line.split_once("  ") is Some((digest, file)) &&
-      file == name[:] else {
-      fail("Unexpected BPI-R3 SD firmware manifest")
-    }
-    let sd = cache + "/" + name
-    let args = [sd, digest.to_owned(), url + name]
-    let Step(fetch) = sh["Verify BPI-R3 firmware"] <+
-      "moon run tools/build.mbtx -- fetch \{args}"
-    let unpack : @process.Cmd = sh <+ "gzip -d -c -- \{sd}"
-    let firmware = fetch +
-      @sh.step(
-        "Unpack SD firmware source",
-        unpack.with_context(stdout=ToFile(work + "/reference.img")),
-      )
-    @sh.par([firmware, ramdisk, @sh.seq(dt)])
   }
   let prepare = @sh.par([boot, state, layout])
-  let prepare = if compact_source is Some(Release) {
+  let prepare = if !(compact_source is Some(Local(_))) {
     let releases = "https://github.com/openlepus/openlepus-firmware/releases/download/firmware-v"
     guard lines is [line] &&
       line.split_once("  ") is Some((digest, url)) &&
@@ -1892,7 +1737,10 @@ fn r3_pipeline(
       (scratch["Extract Compact SD stages"] <+
         "tar -xzf \{archive} -- bpi-r3-sd/bl2.img bpi-r3-sd/u-boot.fip")
     )
-  } else if !physical {
+  } else {
+    prepare
+  }
+  let prepare = if uboot {
     guard uboot_release is [line] &&
       line.split_once("  ") is Some((digest, url)) &&
       url.has_prefix(
@@ -1925,7 +1773,6 @@ fn r3_pipeline(
   let check = task("Check previous BPI-R3 disk", () => {
     check_r3_disk(
       board,
-      compact~,
       hardware=physical,
       rescue~,
       watchdog~,
@@ -1937,7 +1784,6 @@ fn r3_pipeline(
   let (disk, _) = r3_disk_names(
     physical,
     rescue,
-    compact~,
     watchdog~,
     native_shell~,
     local_tf~,
@@ -2184,7 +2030,11 @@ async fn main {
             @fs.read_lines("platform/boards/bpi-r3/compact-release.sha256"),
           )
         ["bpi-r3", "--tf-local", _, "--compact", dir] => (Some(Local(dir)), [])
-        _ => (None, @fs.read_lines("platform/boards/bpi-r3/firmware.sha256"))
+        _ =>
+          (
+            None,
+            @fs.read_lines("platform/boards/bpi-r3/compact-release.sha256"),
+          )
       }
       let build = root(Some("/bpi-r3"))
       let board = build + "/bpi-r3"
@@ -2201,7 +2051,7 @@ async fn main {
         is (["bpi-r3", "--rescue"] | ["bpi-r3", "--tf-local", "--rescue", ..])
       let uboot = args is ["bpi-r3", "--uboot-rescue"]
       let local_tf = args is ["bpi-r3", "--tf-local", ..]
-      let uboot_release = if !local_tf && hardware is None {
+      let uboot_release = if uboot {
         @fs.read_lines("platform/boards/bpi-r3/openlepus-uboot.sha256")
       } else {
         []
@@ -2548,21 +2398,7 @@ test "SD boot menu selects the device without any serial input" {
 }
 
 ///|
-test "BPI-R3 U-Boot ramdisk header and sector boundaries" {
-  let header = ramdisk_header(b"123456789")
-  assert_eq(header.length(), 64)
-  assert_eq(header[:4], b"\x27\x05\x19\x56"[:])
-  assert_eq(
-    @hex.encode(header[8:32]),
-    "00000000000000090000000000000000cbf4392605160301",
-  )
-  let crc = @crc32.Crc32()
-  crc.update(header[:4])
-  crc.update(Bytes::make(4, 0))
-  crc.update(header[8:])
-  let expected = @buffer.Buffer()
-  expected.write_uint_be(crc.finish())
-  assert_eq(header[4:8], expected.to_bytes()[:])
+test "BPI-R3 U-Boot sector boundaries" {
   assert_eq(
     r3_read("0x44000000", 64, 512, 64),
     "mmc read 0x44000000 0x20000 0x1",
@@ -2603,7 +2439,7 @@ let r3_test_release : Array[String] = [
 ///|
 async test "BPI-R3 assembly waits for both firmware and private system inputs" {
   let names = [
-    "digest  openwrt-25.12.6-mediatek-filogic-bananapi_bpi-r3-sdcard.img.gz",
+    "digest  https://github.com/openlepus/openlepus-firmware/releases/download/firmware-v1.2.3-rc.1/bpi-r3-sd.tar.gz",
   ]
   let (plan, _) = r3_pipeline(
     "build | dir",
@@ -2615,8 +2451,8 @@ async test "BPI-R3 assembly waits for both firmware and private system inputs" {
   let assemble = view.find("Assemble BPI-R3 virtual SD")[0]
   for
     step in [
-      "Verify BPI-R3 firmware", "Wrap device initramfs", "Check SD medium", "Verify SD GPT",
-      "Format BPI-R3 state", "Verify OpenLepus U-Boot release",
+      "Verify Compact SD release", "Check BPI-R3 inputs", "Check SD medium", "Verify SD GPT",
+      "Format BPI-R3 state",
     ] {
     assert_true(assemble.requires(view.find(step)[0]))
   }
@@ -2642,7 +2478,7 @@ test "padding is restricted to the direct installation fixture" {
 ///|
 async test "Rescue SD waits for its EFI payload and cannot replace another image variant" {
   let lines = [
-    "digest  openwrt-25.12.6-mediatek-filogic-bananapi_bpi-r3-sdcard.img.gz",
+    "digest  https://github.com/openlepus/openlepus-firmware/releases/download/firmware-v1.2.3-rc.1/bpi-r3-sd.tar.gz",
   ]
   let (plan, outputs) = r3_pipeline(
     "build",
@@ -2699,7 +2535,9 @@ async test "hardware SD assembly is separate and waits for every provisioned add
   let (plan, outputs) = r3_pipeline(
     "build",
     "stage",
-    ["digest  openwrt-25.12.6-mediatek-filogic-bananapi_bpi-r3-sdcard.img.gz"],
+    [
+      "digest  https://github.com/openlepus/openlepus-firmware/releases/download/firmware-v1.2.3-rc.1/bpi-r3-sd.tar.gz",
+    ],
     hardware=Some(macs),
   )
   assert_eq(outputs, ["hardware-disk"])
@@ -2730,7 +2568,7 @@ async test "hardware SD assembly is separate and waits for every provisioned add
 ///|
 async test "watchdog staging cannot replace another SD variant" {
   let lines = [
-    "digest  openwrt-25.12.6-mediatek-filogic-bananapi_bpi-r3-sdcard.img.gz",
+    "digest  https://github.com/openlepus/openlepus-firmware/releases/download/firmware-v1.2.3-rc.1/bpi-r3-sd.tar.gz",
   ]
   let (_, outputs) = r3_pipeline(
     "build",
@@ -2764,7 +2602,7 @@ async test "watchdog staging cannot replace another SD variant" {
 async test "native shell requires a hardware image and a matching disk marker" {
   let macs = Array::makei(8, i => "02:70:30:00:00:0" + i.to_string())
   let lines = [
-    "digest  openwrt-25.12.6-mediatek-filogic-bananapi_bpi-r3-sdcard.img.gz",
+    "digest  https://github.com/openlepus/openlepus-firmware/releases/download/firmware-v1.2.3-rc.1/bpi-r3-sd.tar.gz",
   ]
   let (_, native) = r3_pipeline(
     "build",
@@ -2830,7 +2668,7 @@ async test "local TF identity starts with a seed marker and no provisioned crede
     )
   }
   let lines = [
-    "digest  openwrt-25.12.6-mediatek-filogic-bananapi_bpi-r3-sdcard.img.gz",
+    "digest  https://github.com/openlepus/openlepus-firmware/releases/download/firmware-v1.2.3-rc.1/bpi-r3-sd.tar.gz",
   ]
   let (plan, disks) = r3_pipeline("build", "stage", lines, local_tf=true)
   let (recovery, outputs) = r3_pipeline(
@@ -2884,7 +2722,7 @@ async test "TF native maintenance is separate from production and EFI Rescue" {
   assert_true(plan.inspect().find("Create wired identity").is_empty())
   assert_eq(plan.inspect().find("Prepare the demo console").length(), 1)
   let lines = [
-    "digest  openwrt-25.12.6-mediatek-filogic-bananapi_bpi-r3-sdcard.img.gz",
+    "digest  https://github.com/openlepus/openlepus-firmware/releases/download/firmware-v1.2.3-rc.1/bpi-r3-sd.tar.gz",
   ]
   let (_, disks) = r3_pipeline(
     "build",
@@ -2922,9 +2760,9 @@ async test "compact SD builds a local FIT without the reference disk" {
     )
     assert_eq(disks, [
       if shell {
-        "compact-native-shell-disk"
+        "tf-local-native-shell-disk"
       } else {
-        "compact-rescue-disk"
+        "tf-local-rescue-disk"
       },
     ])
     let graph = plan.inspect()
@@ -2933,7 +2771,6 @@ async test "compact SD builds a local FIT without the reference disk" {
     for
       name in [
         "Stage compact FIT description", "Normalize FIT gzip header", "Copy SD device tree",
-        "Pack read-only root",
       ] {
       assert_true(fit.requires(graph.find(name)[0]))
     }

@@ -62,14 +62,14 @@ async test "BPI-R3 boots from microSD and serves the wired dashboard with WAN un
 }
 
 ///|
-async test "BPI-R3 hardware GPT relocation preserves all eight partitions on a larger card" {
+async test "BPI-R3 hardware GPT relocation preserves all nine partitions on a larger card" {
   if @env.get_env_var("OPENLEPUS_BPI_R3_TARGET") != Some("hardware") {
     println("GPT relocation requires hardware profile")
     return
   }
   card("hardware", dir => {
     let path = dir + "/sd.img"
-    let entries = gpt(path, 4294967296L)
+    let entries = gpt(path, 240L * 1048576L)
     ignore(run("truncate", ["-s", "8G", path]))
     ignore(run("sgdisk", ["--move-second-header", path]))
     assert_true(gpt(path, 8589934592L) == entries)
@@ -78,7 +78,7 @@ async test "BPI-R3 hardware GPT relocation preserves all eight partitions on a l
         "-i",
         "17408",
         "-n",
-        ((1114112 - 34) * 512).to_string(),
+        ((262144 - 34) * 512).to_string(),
         @lab.artifact("bpi-r3/hardware-disk/sd.img"),
         path,
       ]),

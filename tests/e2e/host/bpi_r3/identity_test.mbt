@@ -50,10 +50,16 @@ async test "fresh TF cards initialize independently and retain their offline HTT
           "F0: 102B 0000", "F5: 0000 0000", "NOTICE: BL2: v2.13.0 (mt7986-sdmmc-ddr4)",
           "NOTICE: WDT: Cold boot", "U-Boot 2025.10", env, env,
         ]
-        for block in [131072, 262144, 524288] {
+        for block in [131072, 229376] {
           lines.push(
             "MMC read: dev # 0, block # \{block}, count 46 ... 46 blocks read: OK",
           )
+        }
+        for part in ["kernel", "fdt"] {
+          lines.push(
+            "## Loading " + part + " (any) from FIT Image at 58000000 ...",
+          )
+          lines.push("Verifying Hash Integrity ... sha256+ OK")
         }
         lines.append([
           "Starting kernel ...",
@@ -84,7 +90,7 @@ async test "fresh TF cards initialize independently and retain their offline HTT
               "tools/e2e.mbtx",
               "--",
               "bpi-r3-wired",
-              "raw",
+              "fit",
               dir + "/first",
               dir + "/first.pem",
               dir + "/" + name,
@@ -133,7 +139,7 @@ async test "TF reset requires committed intent and resumes partial cleanup" {
       let disk = dir + "/sd.img"
       let file = dir + "/state.ext4"
       async fn extract() {
-        @fs.write_binary(file, region(disk, 512 * mib, 32 * mib))
+        @fs.write_binary(file, region(disk, 80 * mib, 32 * mib))
       }
       async fn debug(cmd : String) -> String {
         @process.run(
@@ -165,7 +171,7 @@ async test "TF reset requires committed intent and resumes partial cleanup" {
         ] {
         seed(name)
       }
-      patch(disk, 512 * mib, @fs.read_binary(file))
+      patch(disk, 80 * mib, @fs.read_binary(file))
       let first = cold(dir)
       recover()
       assert_false(has("identity.tmp"))
@@ -178,7 +184,7 @@ async test "TF reset requires committed intent and resumes partial cleanup" {
       assert_false(has("settings"))
       seed("dhcp-radio.v1.tmp")
       seed("dhcp-radio.v1")
-      patch(disk, 512 * mib, @fs.read_binary(file))
+      patch(disk, 80 * mib, @fs.read_binary(file))
       assert_true(cold(dir) == first)
       recover()
       for
@@ -237,7 +243,7 @@ async test "unbooted TF rejects hidden data outside the application archive" {
   card("tf-local", dir => {
     let disk = dir + "/sd.img"
     let file = dir + "/state.ext4"
-    @fs.write_binary(file, region(disk, 512 * mib, 32 * mib))
+    @fs.write_binary(file, region(disk, 80 * mib, 32 * mib))
     async fn number(command : String, prefix : String) -> Int32 {
       for line in inspect("debugfs", ["-R", command, file]).split("\n") {
         if line.strip_prefix(prefix) is Some(rest) {

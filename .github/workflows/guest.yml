@@ -97,7 +97,7 @@ jobs:
       - &guest-tools
         name: Prepare build tools for this suite
         run: |
-          packages=(qemu-system-arm)
+          packages=(qemu-system-arm libarchive-tools squashfs-tools)
           case "$SUITE" in
             smoke|network|native|services|first-https|all) packages+=(cpio tcpdump) ;;
           esac
@@ -304,7 +304,7 @@ jobs:
           bash .github/ci/ubuntu-apt.sh update -qq
           bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends \
             libatomic1 libfdt1 libglib2.0-0t64 libslirp0 zlib1g \
-            clang-18 lld-18 llvm-18 device-tree-compiler gdisk e2fsprogs gzip cpio
+            clang-18 lld-18 llvm-18 device-tree-compiler gdisk e2fsprogs gzip cpio libarchive-tools squashfs-tools u-boot-tools
           echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
           digest=$(dpkg-query -W clang-18 lld-18 llvm-18 libc6 | sha256sum)
           echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
@@ -419,8 +419,8 @@ jobs:
       - name: Reuse the public SD firmware download
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          key: bpi-r3-firmware-v1-${{ hashFiles('platform/boards/bpi-r3/firmware.sha256') }}
-          path: ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/firmware/*-sdcard.img.gz
+          key: bpi-r3-compact-v1-${{ hashFiles('platform/boards/bpi-r3/compact-release.sha256') }}
+          path: ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/firmware/compact-*.tar.gz
       - name: Install board browser dependencies
         run: npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
       - name: Build a private image and check isolated SD boots
@@ -479,18 +479,9 @@ jobs:
           export OPENLEPUS_BPI_R3_TARGET=rescue
           moon run tools/e2e.mbtx -- bpi-r3-dashboard
           moon run tools/e2e.mbtx -- bpi-r3-rescue
-      - name: Cache the pinned Compact SD release
-        if: matrix.profile != 'hardware'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: bpi-r3-compact-v1-${{ hashFiles('platform/boards/bpi-r3/compact-release.sha256') }}
-          path: ${{ env.OPENLEPUS_BUILD_DIR }}/bpi-r3/firmware/compact-*.tar.gz
       - name: Verify Compact SD firmware, FIT and fresh state on both images
         if: matrix.profile != 'hardware'
         run: |
-          bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends libarchive-tools squashfs-tools u-boot-tools
-          moon run tools/image.mbtx -- bpi-r3 --tf-local --rescue --compact
-          moon run tools/image.mbtx -- bpi-r3 --tf-local --native-shell --compact
           moon run tools/e2e.mbtx -- bpi-r3-compact
       - name: Exercise same-card BPI-R3 standalone U-Boot Rescue fallback
         if: matrix.profile != 'hardware'

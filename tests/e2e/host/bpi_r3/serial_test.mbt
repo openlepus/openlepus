@@ -15,7 +15,6 @@ struct Capture {
   mut diagnostics : Int32
   mut dropped : Int32
   mut failure : String?
-  mut fallback : Bool
   mut manager : String
   mut identity : String
   mut expected : String
@@ -35,7 +34,6 @@ fn capture() -> Capture {
     serial_history: "",
     error_history: "",
     folder: @env.get_env_var("OPENLEPUS_BPI_R3_LOG_DIR"),
-    fallback: false,
     emulator: "",
     partial: "",
     received: 0,
@@ -134,10 +132,10 @@ async fn Capture::feed(
   for
     fatal in [
       "Kernel panic", "init: fatal", "Failed to execute /init", "Unknown command",
-      "Wrong Ramdisk", "BROM: missing", "BROM: invalid", "Bad Linux ARM64", "has no peer",
+      "Wrong Ramdisk", "BROM: missing", "BROM: invalid", "Wrong Image Format", "has no peer",
       "OpenLepus Rescue: fatal error",
     ] {
-    if recent.contains(fatal) && !(self.fallback && fatal == "Bad Linux ARM64") {
+    if recent.contains(fatal) {
       self.failure = Some(fatal)
     }
   }

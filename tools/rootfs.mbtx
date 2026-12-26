@@ -1,0 +1,53 @@
+----
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/env",
+}
+----
+
+///|
+/// Stage trusted build manifests in a private directory. newc carries
+/// file contents on the last hard link. Extract before compressing so
+/// every service still resolves to one inode. No host device is needed.
+async fn main {
+  guard @env.args() is [_, output, input, .. layers] else {
+    fail("Expected OUTPUT.sqfs BASE.cpio [LAYER.cpio ...]")
+  }
+  let tmp = @fs.tmpdir(prefix="lepus-root-")
+  defer @async.protect_from_cancel(() => @fs.remove(tmp, recursive=true))
+  let dir = tmp + "/root"
+  @fs.mkdir(dir, permission=0o755)
+  // A private build umask must not block unprivileged services in the guest.
+  @fs.chmod(dir, 0o755)
+  for archive in [input, ..layers] {
+    ignore(
+      @process.run(
+        "bsdtar",
+        [
+          "-xpf", archive, "-C", dir, "--no-same-owner", "--exclude", "dev/console",
+        ],
+        accepted_exit_code=c => c == 0,
+      ),
+    )
+  }
+  let image = dir + ".sqfs"
+  ignore(
+    @process.run(
+      "mksquashfs",
+      [
+        dir, image, "-noappend", "-no-progress", "-all-root", "-no-xattrs", "-mkfs-time",
+        "0", "-all-time", "0", "-comp", "zstd", "-Xcompression-level", "15", "-b",
+        "128K", "-processors", "2", "-p", "dev/console c 600 0 0 5 1",
+      ],
+      stdout=Collect,
+      accepted_exit_code=c => c == 0,
+    ),
+  )
+  ignore(
+    @process.run("install", ["-m", "600", image, output], accepted_exit_code=c => {
+      c == 0
+    }),
+  )
+}
