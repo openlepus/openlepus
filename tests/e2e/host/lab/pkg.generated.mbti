@@ -45,6 +45,8 @@ pub fn link(Array[String], String, String, String, control? : Bool) -> Unit
 
 pub async fn load(String) -> Bytes
 
+pub async fn pack_root(String, Array[String]) -> String
+
 pub async fn production(String, String, String, tf? : Bool) -> Unit
 
 pub fn profile() -> String raise
@@ -52,6 +54,10 @@ pub fn profile() -> String raise
 pub fn qemu(String, String) -> Array[String]
 
 pub let root : String
+
+pub let root_args : String
+
+pub fn root_disk(String) -> Array[String]
 
 pub fn router_cpus() -> String raise
 
@@ -72,7 +78,7 @@ pub async fn upstream(@async.TaskGroup, String) -> Peer
 
 pub fn upstream_connection(@async.TaskGroup, @socket.Tcp, unicast? : Bool, rebind? : Bool, silent_first? : Bool) -> Peer
 
-pub async fn wired_image(String, image? : String, services? : String) -> String
+pub async fn wired_image(String, admin? : Bool, services? : String, extra? : String) -> String
 
 pub fn word(Int32) -> Bytes
 

@@ -1,5 +1,5 @@
-// Test-only PID 1 wrapper. Restore the real init and report live /proc entries
-// from a separate child; the released archive never contains this fixture.
+// Test-only PID 1 wrapper. Exec the original init and report live /proc entries
+// from a separate child. The released archive never contains this fixture.
 typedef unsigned long U;
 static long sc(long n, long a, long b, long c, long d, long e, long f) {
   register long x0 __asm__("x0") = a, x1 __asm__("x1") = b,
@@ -160,8 +160,8 @@ void start(long *stack) {
   char **argv = (char **)(stack + 1), **env = argv + argc + 1;
   long child = sc(220, 17, 0, 0, 0, 0, 0);
   if (!child) { observe(); sc(93, 0, 0, 0, 0, 0, 0); }
-  if (child < 0 || sc(38, -100, (long)"/init", -100, (long)"/init.wrapper", 0, 0) ||
-      sc(38, -100, (long)"/init.real", -100, (long)"/init", 0, 0))
+  argv[0] = "/init";
+  if (child < 0)
     sc(93, 127, 0, 0, 0, 0, 0);
   sc(221, (long)"/init", (long)argv, (long)env, 0, 0, 0);
   sc(93, 127, 0, 0, 0, 0, 0);

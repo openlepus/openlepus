@@ -46,11 +46,11 @@ async fn Network::start(self : Network, role : String) -> @lab.Console {
     cmd += " OPENLEPUS_SERVICES=" + @lab.profile()
   }
   let image = if !router {
-    @lab.artifact("lab.cpio")
+    @lab.artifact("lab.sqfs")
   } else if wired {
     @lab.wired_image(self.dir)
   } else {
-    @lab.wired_image(self.dir, image="admin/router.cpio")
+    @lab.wired_image(self.dir, admin=true)
   }
   let args = @lab.qemu(image, cmd)
   let control = router &&

@@ -1,5 +1,6 @@
 // Build opt-in direct-boot controls from the same wired inputs. Only the
 // final local boot image gets the disposable identity and serial observer.
+import { packRoot } from "./lab/root.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync as read, writeFileSync as write } from "node:fs";
@@ -78,8 +79,7 @@ for (const {layout, archive:profile, services, workers} of builds) {
   }
   const root = archive(out, "root", entries);
   const observer = archive(out, "observer", ["file /observer ${ROLE_ELFS}/observer 0755 0 0"]);
-  const identity = read(buildPath("wired/identity.cpio"));
-  write(out + "/boot.cpio", Buffer.concat([root, identity, observer]));
+  packRoot(out + "/root.sqfs", out + "/root.cpio", buildPath("wired/identity.cpio"), out + "/observer.cpio");
   const inputs = {
     layout, services, roles:manifest, root:hash(root), observer:hash(observer),
     kernel:hash(read(buildPath("kernel/out/arch/arm64/boot/Image"))),

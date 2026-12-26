@@ -145,7 +145,7 @@ async fn wireless(
     {
       enabled: true,
       ssid: "OpenLepus-Lab",
-      password: @fs.read_text("/run/wifi/initial").trim().to_owned(),
+      password: @fs.read_text("/etc/wifi-initial").trim().to_owned(),
     }
   }
   let owner = Persistence::new(

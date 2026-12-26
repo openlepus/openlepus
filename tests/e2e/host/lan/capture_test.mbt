@@ -54,11 +54,11 @@ async fn loopback_trace(
 }
 
 ///|
-async fn trace_image(dir : String, image : String) -> String {
+async fn trace_layer(dir : String) -> String {
   @fs.write_text(dir + "/https-trace", "")
   @fs.write_text(
     dir + "/list",
-    "file /run/https-trace " + dir + "/https-trace 0444 0 0\n",
+    "file /etc/https-trace " + dir + "/https-trace 0444 0 0\n",
   )
   let overlay = @process.run(
     @lab.artifact("kernel/out/usr/gen_init_cpio"),
@@ -68,9 +68,6 @@ async fn trace_image(dir : String, image : String) -> String {
     accepted_exit_code=c => c == 0,
   )
   let path = dir + "/trace.cpio"
-  @fs.write_binary(
-    path,
-    @lab.join_bytes([@fs.read_binary(image), overlay.stdout_binary()]),
-  )
+  @fs.write_binary(path, overlay.stdout_binary())
   path
 }

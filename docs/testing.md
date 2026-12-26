@@ -293,14 +293,14 @@ The [installed browser check](../tests/e2e/host/firmware/setup_test.mbt) starts 
 
 ## Standalone wired image
 
-Use the [guest build](#build-the-guests) with `device` in place of `lab` for a single private initramfs. Each build generates a new test identity. Keep `_build/device/` private, including the setup card and the boot archive with its TLS key. Leave `OPENLEPUS_SERVICES`, `OPENLEPUS_EFI` and `OPENLEPUS_DIRECT_EFI` unset.
+Use the [guest build](#build-the-guests) with `device` in place of `lab` for a private SquashFS root. Each build generates a new test identity. Keep `_build/device/` private, including the setup card and the boot archive with its TLS key. Leave `OPENLEPUS_SERVICES`, `OPENLEPUS_EFI` and `OPENLEPUS_DIRECT_EFI` unset.
 
 ```sh
 moon run tools/image.mbtx -- device
 moon run tools/e2e.mbtx -- embedded-lan
 ```
 
-The [ARM64 test](../tests/e2e/host/lan/embedded_lan_test.mbt) boots `device/boot.cpio` directly on QEMU `virt` with an empty ext4 disk at `/dev/vda`. The controller starts one DHCPv4 server and one DNS forwarder. Both workers ship in the archive alongside the manager and controller. A missing worker fails startup. There is no dnsmasq fallback.
+The [ARM64 test](../tests/e2e/host/lan/embedded_lan_test.mbt) boots `device/root.sqfs` directly on QEMU `virt` with an empty ext4 disk at `/dev/vda`. The controller starts one DHCPv4 server and one DNS forwarder. Both workers ship in the archive alongside the manager and controller. A missing worker fails startup. There is no dnsmasq fallback.
 
 An isolated Ethernet client obtains a lease and resolves its local name. A second boot reuses the disk and exposes only local HTTPS over loopback. The browser verifies the matching certificate and checks the saved lease. This test covers direct Linux boot in emulation. Physical port mapping and board storage need separate verification.
 
@@ -316,7 +316,7 @@ The audit checks executable signatures, links and script interpreters. It exits 
 
 ## Wired device
 
-The interactive `wired --device` command boots the [wired lab archive](../tools/run.mbtx) at `wired/boot.cpio` with dnsmasq. To exercise the OpenLepus DHCPv4 server and DNS forwarder together, use the [standalone wired image](#standalone-wired-image) at `device/boot.cpio` or the [BPI-R3 emulator](#install-the-bpi-r3-emulator).
+The interactive `wired --device` command boots the [wired lab image](../tools/run.mbtx) at `wired/root.sqfs` with dnsmasq. To exercise the OpenLepus DHCPv4 server and DNS forwarder together, use the [standalone wired image](#standalone-wired-image) at `device/boot.cpio` or the [BPI-R3 emulator](#install-the-bpi-r3-emulator).
 
 After [building the guests](#build-the-guests), start one ARM64 guest with a disposable settings disk. Leave `OPENLEPUS_EFI` and `OPENLEPUS_DIRECT_EFI` unset.
 
@@ -627,7 +627,7 @@ Each run uses a new disk and performs one cold start and one reboot. Set `OPENLE
 | Milestones | What the host observes |
 | --- | --- |
 | `slot`, `kernel-read`, `kernel-verified`, `archive-read`, `archive-verified`, `handoff` | Direct EFI checks the selected slot, reads and verifies both payloads, then starts the Linux stub. The legacy loader reports selection, kernel read and stub handoff. Direct Linux skips these markers. |
-| `linux`, `unpack`, `initrd`, `init`, `pid1` | First Linux banner, initramfs unpack start, initrd release, kernel invocation of init and PID 1 ready after early mounts and console setup. Other kernel work can overlap unpacking. |
+| `linux`, `root`, `unpack`, `initrd`, `init`, `pid1` | First Linux banner, SquashFS mount on direct boots or initramfs unpack and release on EFI boots, kernel invocation of init and PID 1 ready after early mounts and console setup. Other kernel work can overlap unpacking. |
 | `owner`, `ports`, `settings` | The network controller starts. Port discovery and loading confirmed settings or defaults run concurrently. |
 | `wan`, `route`, `lan`, `policy`, `forwarding-enabled` | WAN setup, static route selection, LAN setup, packet policy and kernel forwarding follow the [wired dependencies](architecture.md#router-startup). In DHCP mode the route step leaves the port unnumbered until the first accepted lease. |
 | `forwarded`, `dhcp-dns`, `https`, `routing` | The independent client sees a reply. The router reports completion of each listener startup and its wired checkpoint. A successful reply can precede that checkpoint. |
@@ -675,7 +675,7 @@ Set `OPENLEPUS_TEST_LOG` in the host test runner or select **Guest test diagnost
 
 The test runner still reports assertions, test results and benchmark measurements. Service, firmware and Rescue traces retain the last 24 steps, their elapsed milliseconds and a count of earlier steps dropped. Compare the last device write frame with the last percentage rendered by the browser. Receiving HTTP 202 alone does not establish that the browser showed the write or that the next boot succeeded.
 
-For a direct wired lab boot, the runner can add `/run/https-trace` to a disposable archive. It skips this with `off`, on embedded images and in layout comparisons. Compare the worker's accept, TLS, request, upstream write, response and completion markers with the client's timeline. Times are host observations. A missing marker does not identify which endpoint closed a connection. On failure the runner allows up to 250 ms for a marker already in transit, without retrying the request.
+For a direct wired lab boot, the runner can add `/etc/https-trace` to a disposable image. It skips this with `off`, on embedded images and in layout comparisons. Compare the worker's accept, TLS, request, upstream write, response and completion markers with the client's timeline. Times are host observations. A missing marker does not identify which endpoint closed a connection. On failure the runner allows up to 250 ms for a marker already in transit, without retrying the request.
 
 To isolate the [first HTTPS GET](../tests/e2e/host/lan/wired_https_test.mbt), select **ARM64 system** and set `https_boots` to 1–50 and diagnostics to `debug`. Odd boots use the reservation test's `dhcp` profile. Even boots use the `split` profile and the read-only settings fixture. Each boot gets a fresh guest, disk and connection. The test checks that the first request reaches a guest with one `/router` manager and one `/router httpd` process with a distinct PID. The first failure stops the series. The Native test uses curl for the first GET and OpenSSL for ALPN and HTTP/2. For a local run with the [lab images](#build-the-guests), the selected QEMU and tcpdump on `PATH`, use
 

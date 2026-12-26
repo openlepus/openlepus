@@ -46,10 +46,11 @@ async fn media_probe(
       "-no-reboot",
       "-kernel",
       @lab.artifact("kernel/out/arch/arm64/boot/Image"),
-      "-initrd",
-      init,
+      ..@lab.root_disk(@lab.pack_root(dir + "/root.sqfs", [init])),
       "-append",
-      "quiet console=ttyAMA0 rdinit=/init OPENLEPUS_MEDIA_INTERACTIVE=" +
+      "quiet console=ttyAMA0 " +
+      @lab.root_args +
+      " OPENLEPUS_MEDIA_INTERACTIVE=" +
       (if interactive { "1" } else { "0" }) +
       " OPENLEPUS_MEDIA_FULL=" +
       (if full { "1" } else { "0" }),

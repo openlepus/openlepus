@@ -1,4 +1,5 @@
 // Drive the real HTTPS manager. Optionally keep one wired dashboard subscribed.
+import { packRoot, rootDisk } from "../service-layouts/lab/root.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { artifact, manifest, sha } from "../service-layouts/lab/public-archive.mjs";
@@ -119,9 +120,9 @@ async function boot(profile, dir) {
     "-machine", metadata.machine, "-cpu", metadata.cpu, "-smp", cpu, "-m", "256M",
     "-nodefaults", "-no-user-config", "-no-reboot", "-display", "none", "-monitor", "none",
     "-serial", "stdio", "-device", "virtio-rng-device",
-    "-kernel", kernel, "-initrd", dir + "/guest.cpio",
+    "-kernel", kernel, ...rootDisk(dir + "/root.sqfs"),
     "-append",
-    "console=ttyAMA0 rdinit=/x3 quiet OPENLEPUS_ROLE=router OPENLEPUS_WAN=eth1 OPENLEPUS_LAN=eth0" +
+    "console=ttyAMA0 root=/dev/sda rootfstype=squashfs rootwait ro init=/x3 quiet OPENLEPUS_ROLE=router OPENLEPUS_WAN=eth1 OPENLEPUS_LAN=eth0" +
         " mac80211_hwsim.radios=0 X3_WINDOW=" + windowSec + " OPENLEPUS_SERVICES=" + profile,
     "-netdev", "stream,id=wan,server=on,addr.type=unix,addr.path=" + dir + "/wan",
     "-device", "virtio-net-device,netdev=wan,mac=52:54:00:00:11:01",
@@ -300,16 +301,17 @@ const dir = mkdtempSync(base + "/boot-");
 const save = (name, data) =>
     writeFileSync(results + "/" + name + ".json", JSON.stringify(data, null, 2) + "\n", {flag: "wx"});
 try {
-  const provisioned = wired("identity.cpio");
   save("metadata", metadata);
   const runs = [];
   for (const letter of order) {
     const profile = profiles[letter];
-    const archive = Buffer.concat([root, ...overlays(profile).map(role => archives[role]), provisioned, overlay]);
-    writeFileSync(dir + "/guest.cpio", archive);
+    const image = packRoot(dir + "/root.sqfs", out + "/root.cpio",
+      ...overlays(profile).map(role => out + "/" + role + ".cpio"),
+      buildPath("wired/identity.cpio"), out + "/observer.cpio");
+    const before = sha(read(image));
     console.log(mode, profile, "boot", runs.length + 1, "of", order.length);
     const run = await boot(profile, dir);
-    assert(archive.equals(read(dir + "/guest.cpio")));
+    assert.equal(sha(read(image)), before);
     assert.deepEqual(artifact(read(kernel)), metadata.image.kernel);
     assert.deepEqual(artifact(read(disk)), metadata.image.disk);
     summary(metadata, [run]);  // Reject bad clocks before saving a capture.

@@ -16,7 +16,7 @@ async test "serves DNS over TCP from both leased client interfaces" {
     defer @async.protect_from_cancel(() => router.machine.stop())
     ignore(router.until("routing ready"))
     let client = @lab.qemu(
-      @lab.artifact("lab.cpio"),
+      @lab.artifact("lab.sqfs"),
       "OPENLEPUS_ROLE=lease OPENLEPUS_STATION=verify " + probe,
     )
     @lab.link(client, "lan", "02:02", "server=off" + unix + "lan")

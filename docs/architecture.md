@@ -290,7 +290,7 @@ The controller keeps confirmed settings on a separate filesystem. The manager pa
 
 ### Mounts and writes
 
-The [Compact SD image](bpi-r3-hardware.md#compact-sd) boots from read-only SquashFS with tmpfs mounts for `/run` and `/tmp`. The lab images retain a writable initramfs.
+The [Compact SD image](bpi-r3-hardware.md#compact-sd) boots from read-only SquashFS with tmpfs mounts for `/run` and `/tmp`. Direct Linux lab guests mount the same filesystem type from a read-only SCSI disk. Their writable state stays on virtio-blk.
 
 | Owner | Location | Lifetime and recovery |
 | --- | --- | --- |
