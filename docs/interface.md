@@ -33,17 +33,17 @@ The [page renderer](../libs/web/pages/cards.mbt) composes tasks. A `Card` names 
 
 ## Live interaction
 
-Use [one subscription per page](reactivity.md). Keep the observed device state, local draft and chart inspection independent.
+Use one subscription per page. Keep the observed device state, local draft and chart inspection independent.
 
 | Event | What the operator sees |
 | --- | --- |
 | First observation | Show a placeholder until a measurement exists. A zero rate means a measured idle interval. |
-| [Expired observation](reactivity.md#network-observations) | Label the last reading and its age. Clear current station identities. Keep the live feed, counters and eligible controls available. Distinguish a failed station query from a successful empty list. |
+| Expired observation | Label the last reading and its age. Clear current station identities. Keep the live feed, counters and eligible controls available. Distinguish a failed station query from a successful empty list. |
 | Routine update | Patch only changed fields. Keep focus, selection, scroll position and unrelated drafts stable. Keep ticking values out of live announcements. |
 | Inspect traffic | A tap or arrow key holds a bounded window. Home and End move to its endpoints. Escape or Resume live returns to the newest data. Vertical gestures still scroll. Other components and device timers keep running. |
 | Trial | Show a persistent link with the remaining time for each pending change. It leads to the confirmation control. Only the operator submits, and only the device confirms or restores settings. |
 | Lost connection | Mark the last observation stale, keep the last update time visible, mute positive indicators and disable writes. Reconnect from a snapshot. Leave gaps in history and never replay an action. |
-| [Controller unavailable](control-plane.md#what-the-dashboard-can-verify) | Keep the connection status and live counters visible. Label the last controller readings, disable changes and keep the original trial countdown. Wait for a complete snapshot before restoring controls. |
+| Controller unavailable | Keep the connection status and live counters visible. Label the last controller readings, disable changes and keep the original trial countdown. Wait for a complete snapshot before restoring controls. |
 | Firmware write | Surface the actual device stage and progress to all observers, even with the editor closed. Keep incompatible actions unavailable. |
 
 ## Review a change
