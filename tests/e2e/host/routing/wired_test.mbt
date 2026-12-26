@@ -68,10 +68,10 @@ async fn isolated(
   loc~ : SourceLoc,
   run : async (@async.TaskGroup, String) -> Unit,
 ) -> Unit {
-  let finish = @lab.timer("wired", loc~)
-  defer finish()
   slot.acquire()
   defer slot.release()
+  let finish = @lab.timer("wired", loc~)
+  defer finish()
   let dir = @fs.tmpdir(prefix="openlepus-routing-")
   defer @async.protect_from_cancel(() => @fs.remove(dir, recursive=true))
   @async.with_timeout(45000, () => {

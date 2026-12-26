@@ -56,7 +56,8 @@ async fn fallback(kind : String) -> Unit {
     ) {
     return
   }
-  board(b => {
+  let lane = if kind == "unavailable" { timeout_gate } else { gate }
+  board(lane~, b => {
     b.seed(false)
     let raw = @fs.read_binary(image("test-2.olst"))
     let original = raw[256:].to_owned()

@@ -135,6 +135,8 @@ jobs:
       - name: Check dashboard recovery, subscriptions and responsive interactions
         run: |
           npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
+          # The upload probe uses intercepted Chrome responses and no firmware.
+          moon -C tests/e2e/host test firmware/upload_probe_test.mbt --deny-warn
           moon run tools/e2e.mbtx -- dashboard-feed
           moon run tools/e2e.mbtx -- rescue-subscription
           moon run tools/e2e.mbtx -- browser
