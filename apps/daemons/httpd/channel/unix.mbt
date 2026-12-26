@@ -21,8 +21,11 @@ extern "C" fn register(address : Bytes) -> Int32 = "web_register"
 pub extern "C" fn unregister(fd : Int32) -> Unit = "web_unregister"
 
 ///|
-#borrow(address)
-extern "C" fn current(fd : Int32, address : Bytes) -> Bool = "web_current"
+/// Linux publishes a bounded lock record. FreeBSD observes the interface.
+/// Compare the exact bytes without accepting a prefix of an oversized record.
+fn same_binding(expected : Bytes, observed : Bytes) -> Bool {
+  observed.length() <= 15 && expected == observed
+}
 
 ///|
 pub fn publish(address : String) -> Int32 raise {
@@ -33,7 +36,7 @@ pub fn publish(address : String) -> Int32 raise {
 
 ///|
 pub fn check(stream : @raw_fd.RawFdStream, address : String) -> Unit raise {
-  guard current(number(stream.fd()), @utf8.encode(address) + b"\x00") else {
+  guard current(number(stream.fd()), @utf8.encode(address)) else {
     fail("inactive HTTPS worker")
   }
 }

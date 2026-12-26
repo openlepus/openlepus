@@ -25,7 +25,7 @@ fn sample() -> @model.SystemStatus raise {
 
 ///|
 async fn main {
-  let role = identity(lan_address(1), lan_address(2), lan_address(3))
+  let role = identity()
   if role == 1 {
     return https()
   }

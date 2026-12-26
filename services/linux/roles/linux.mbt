@@ -19,8 +19,37 @@ extern "C" fn read_command(
 ) -> Int32 = "lepus_role_command"
 
 ///|
-#borrow(expected)
-extern "C" fn matches_image(pid : Int32, expected : Bytes) -> Bool = "lepus_role_image"
+#borrow(expected, image, info)
+extern "C" fn read_image(
+  pid : Int32,
+  expected : Bytes,
+  image : FixedArray[Byte],
+  info : FixedArray[UInt32],
+) -> Int32 = "lepus_role_image"
+
+///|
+fn trusted_image(
+  expected : Bytes,
+  image : Bytes,
+  uid : UInt32,
+  mode : UInt32,
+) -> Bool {
+  uid == 0U &&
+  (mode & 0o022U) == 0U &&
+  image.length() > 0 &&
+  image.length() < 128 &&
+  image + b"\x00" == expected
+}
+
+///|
+fn matches_image(pid : Int32, expected : Bytes) -> Bool {
+  let image : FixedArray[Byte] = FixedArray::make(128, 0)
+  let info : FixedArray[UInt32] = [0, 0]
+  let n = read_image(pid, expected, image, info)
+  n > 0 &&
+  n < image.length() &&
+  trusted_image(expected, Bytes::from_array(image[:n]), info[0], info[1])
+}
 
 ///|
 #borrow(path)

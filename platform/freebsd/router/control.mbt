@@ -1,15 +1,16 @@
 ///|
-extern "C" fn identity(
-  first : UInt32,
-  second : UInt32,
-  third : UInt32,
-) -> Int32 = "role_id"
+extern "C" fn identity() -> Int32 = "role_id"
 
 ///|
 extern "C" fn drop() -> Int32 = "drop_priv"
 
 ///|
-extern "C" fn checkpoint(stage : Int32) -> Unit = "report_stage"
+extern "C" fn report_stage(stage : Int32, n : Int32) -> Unit = "report_stage"
+
+///|
+fn checkpoint(stage : Int32) -> Unit {
+  report_stage(stage, lan_read())
+}
 
 ///|
 async fn trial_status() -> @model.Confirmation? {

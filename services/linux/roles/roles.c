@@ -53,17 +53,20 @@ int lepus_role_command(int pid, char *buf, int size) {
   return n;
 }
 
-int lepus_role_image(int pid, const char *expected) {
-  char path[64], image[128];
+// Keep both inode observations together. MoonBit checks the borrowed path
+// and metadata only after both observations succeeded.
+int lepus_role_image(int pid, const char *expected, char *image, unsigned *info) {
+  char path[64];
   snprintf(path, sizeof path, "/proc/%d/exe", pid);
-  ssize_t n = readlink(path, image, sizeof image);
-  if (n < 1 || (size_t)n >= sizeof image || (size_t)n != strlen(expected) ||
-      memcmp(image, expected, n))
-    return 0;
+  ssize_t n = readlink(path, image, 128);
   struct stat file, running;
-  return !lstat(expected, &file) && S_ISREG(file.st_mode) && !file.st_uid &&
-         !(file.st_mode & 0022) && !stat(path, &running) &&
-         file.st_dev == running.st_dev && file.st_ino == running.st_ino;
+  if (n < 1 || n >= 128 || lstat(expected, &file) || !S_ISREG(file.st_mode) ||
+      stat(path, &running) || file.st_dev != running.st_dev ||
+      file.st_ino != running.st_ino)
+    return -1;
+  info[0] = file.st_uid;
+  info[1] = file.st_mode;
+  return n;
 }
 
 // Keep the inode in place across restarts. Removing a lock file while an

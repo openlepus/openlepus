@@ -73,7 +73,7 @@ int web_register(const char *address) {
 
 void web_unregister(int fd) { close(fd); }
 
-static int peer(int fd, int manager, const char *address) {
+static int peer(int fd, int manager, char *address) {
   struct ucred id;
   socklen_t size = sizeof id;
   unsigned expected = manager ? 0 : WORKER;
@@ -88,21 +88,19 @@ static int peer(int fd, int manager, const char *address) {
   int file = record(manager ? MANAGER_LOCK : WORKER_LOCK, 0);
   struct flock lock = {.l_type = F_RDLCK, .l_whence = SEEK_SET};
   struct pollfd watch = {.fd = live, .events = POLLIN};
-  char lan[16];
+  ssize_t n = 0;
   int ok =
       size == sizeof live && file >= 0 && !fcntl(file, F_GETLK, &lock) &&
       lock.l_type == F_WRLCK && lock.l_pid == id.pid &&
-      (!address || (strlen(address) <= 15 &&
-                    read(file, lan, sizeof lan) == (ssize_t)strlen(address) &&
-                    !memcmp(lan, address, strlen(address)))) &&
+      (!address || (n = read(file, address, 16)) >= 0) &&
       !poll(&watch, 1, 0);
   if (file >= 0)
     close(file);
   close(live);
-  return ok;
+  return ok ? (address ? (int)n : 1) : (address ? -1 : 0);
 }
 
-int web_current(int fd, const char *address) { return peer(fd, 0, address); }
+int web_current(int fd, char *address) { return peer(fd, 0, address); }
 
 int web_connect(void) {
   if (!trusted_dir())
