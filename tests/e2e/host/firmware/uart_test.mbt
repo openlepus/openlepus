@@ -66,11 +66,14 @@ async test "installed UART wakes on split markers and keeps trailing data" {
 async test "installed UART retains an early prompt across routing readiness" {
   let uart : Uart = Uart::new()
   uart.append("Press Enter to open the demo ")
-  uart.append("shell\r\nrouting ready\r\n")
+  uart.append("shell\r\nrouting ready\r\ntrial windows wired=30\r\n")
   assert_eq(
     uart.expect("Press Enter to open the demo shell"),
     "Press Enter to open the demo shell",
   )
   uart.append("lepus> ")
-  assert_eq(uart.expect("lepus> "), "\r\nrouting ready\r\nlepus> ")
+  assert_eq(
+    uart.expect("lepus> "),
+    "\r\nrouting ready\r\ntrial windows wired=30\r\nlepus> ",
+  )
 }

@@ -196,10 +196,11 @@ async fn shell_web(transition : Bool) -> Unit {
     // Charge cold boot to the router readiness deadline. The UART observer
     // retains an earlier prompt independently of the console line queue.
     ignore(router.until("routing ready"))
+    // Read both routing lines before Enter can interleave a shell prompt.
+    ignore(router.until("^trial windows wired=30$"))
     if !transition {
       uart.enter(router)
     }
-    ignore(router.until("^trial windows wired=30$"))
     let upstream = b.boot("upstream")
     let mut probes = 0
     let mut changing = false
