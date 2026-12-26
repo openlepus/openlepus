@@ -116,19 +116,6 @@ int dhcp_send(const void *data, int size) {
   memcpy(frame, data, size);
   return send_frame(size) == ERR_OK ? 0 : -1;
 }
-// Demultiplex only. The DHCP engine still validates the entire datagram,
-// including packets from unconfigured clients using 0.0.0.0.
-static int dhcp_frame(UINTN size) {
-  if (size < 34 || packet[12] != 8 || packet[13] != 0 || packet[23] != 17)
-    return 0;
-#ifdef OPENLEPUS_RESCUE_DNS
-  UINTN udp = 14 + (packet[14] & 15) * 4;
-  return udp >= 34 && udp + 8 <= size &&
-         packet[udp + 2] == 0 && packet[udp + 3] == 67;
-#else
-  return 1;
-#endif
-}
 #endif
 void run_timeouts(void) {
 #ifdef OPENLEPUS_RESCUE_METRICS
@@ -163,11 +150,6 @@ void wait_packet(void) {
 }
 #ifdef OPENLEPUS_RESCUE_DHCP
 void *packet_data(void) { return packet; }
-int packet_kind(int size) {
-  if (size >= 42 && packet[12] == 8 && packet[13] == 6)
-    return 1;
-  return dhcp_frame(size) ? 2 : 0;
-}
 #endif
 void deliver_packet(int size) {
   if (size <= 0 || (unsigned)size > sizeof(packet))

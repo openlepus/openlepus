@@ -8,22 +8,23 @@
 extern struct k_mutex switch_lock;
 int management_start(void);
 static uint8_t state[5860], edit[28];
-static char hostname_buf[16];
+static char hostname_buf[15], lab_value[7];
 static uint32_t address;
-static int host_length, numeric, method, length, result;
+static int host_length, lab_length, method, length, result;
 static bool queued;
 K_SEM_DEFINE(completed, 0, 1);
 
 // One dynamic resource, one outstanding request. The main loop holds
 // switch_lock from take through finish, so cancellation cannot cross turns.
-int http_take(uint8_t *body, uint8_t *name, uint32_t *info) {
+int http_take(uint8_t *body, uint8_t *name, uint8_t *lab, uint32_t *info) {
   if (!queued)
     return 0;
   memcpy(body, edit, sizeof(edit));
-  memcpy(name, hostname_buf, sizeof(hostname_buf) - 1);
+  memcpy(name, hostname_buf, sizeof(hostname_buf));
+  memcpy(lab, lab_value, sizeof(lab_value));
   info[0] = address;
   info[1] = host_length;
-  info[2] = numeric;
+  info[2] = lab_length;
   info[3] = method;
   info[4] = length;
   return 1;
@@ -43,16 +44,8 @@ static bool capture_host(int fd, const char *value) {
   if (zsock_getsockname(fd, (struct sockaddr *)&local, &n))
     return false;
   address = ntohl(local.sin_addr.s_addr);
-  if (address == 0x0a00020f)
-    return !strncmp(value, "127.0.0.1:", 10);
-  char ip[16];
-  size_t size = strlen(value);
-  if (size >= sizeof(hostname_buf) ||
-      !net_addr_ntop(AF_INET, &local.sin_addr, ip, sizeof(ip)))
-    return false;
-  host_length = size;
-  memcpy(hostname_buf, value, size);
-  numeric = !strcmp(ip, value);
+  host_length = strnlen(value, sizeof(hostname_buf) + 1);
+  memcpy(hostname_buf, value, MIN(host_length, sizeof(hostname_buf)));
   return true;
 }
 static uint8_t symbol[] = {
@@ -99,8 +92,11 @@ static int api(struct http_client_ctx *client, enum http_data_status status,
   }
   for (size_t i = 0; i < request->header_count; i++) {
     const struct http_header *h = &request->headers[i];
-    if (!strncasecmp(h->name, "X-OpenLepus", 12))
-      lab = !strcmp(h->value, "switch");
+    if (!strncasecmp(h->name, "X-OpenLepus", 12)) {
+      lab_length = strnlen(h->value, sizeof(lab_value));
+      memcpy(lab_value, h->value, lab_length);
+      lab = true;
+    }
     if (!strncasecmp(h->name, "Host", 5))
       host = capture_host(client->fd, h->value);
   }

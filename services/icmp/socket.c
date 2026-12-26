@@ -3,12 +3,13 @@
 #include <netinet/ip_icmp.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <string.h>
 
 // Datagram ICMP sockets avoid raw-socket privilege when ping_group_range allows it.
 // A connected socket also limits replies and asynchronous errors to this peer.
-int openlepus_echo_open(const char *target, int *identifier) {
+int openlepus_echo_open(const unsigned char *target, int *identifier) {
   struct sockaddr_in peer = {.sin_family = AF_INET};
-  if (inet_pton(AF_INET, target, &peer.sin_addr) != 1) return -EINVAL;
+  memcpy(&peer.sin_addr, target, 4);
   int fd = socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, IPPROTO_ICMP);
   if (fd < 0) return -errno;
   if (connect(fd, (struct sockaddr *)&peer, sizeof(peer)) < 0) {
@@ -32,10 +33,10 @@ int openlepus_echo_send(int fd, const unsigned char *data, int length) {
 
 // Confirm the source independently of the connected-socket filter.
 int openlepus_echo_receive(int fd, unsigned char *data, int capacity, int *truncated,
-                           const char *target) {
+                           const unsigned char *target) {
   struct sockaddr_in sender = {0};
   struct in_addr peer;
-  if (inet_pton(AF_INET, target, &peer) != 1) return -EINVAL;
+  memcpy(&peer, target, 4);
   struct iovec iov = {.iov_base = data, .iov_len = (size_t)capacity};
   struct msghdr msg = {.msg_name = &sender, .msg_namelen = sizeof(sender),
                        .msg_iov = &iov, .msg_iovlen = 1};

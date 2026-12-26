@@ -14,7 +14,7 @@ test "background polling preserves the final interactive deadline window" {
 ///|
 async test "IPv4 loopback responds when the kernel permits ping sockets" {
   let identifier : FixedArray[Int32] = [0]
-  let fd = open_socket(b"127.0.0.1\x00", identifier)
+  let fd = open_socket(b"\x7f\x00\x00\x01", identifier)
   if fd == -13 || fd == -1 {
     let denied = try {
       probe("127.0.0.1") |> ignore
@@ -143,7 +143,7 @@ async test "receive failures and truncated replies are errors" {
 ///|
 async test "kernel reply from an unexpected source is rejected" {
   let identifier : FixedArray[Int32] = [0]
-  let available = open_socket(b"127.0.0.1\x00", identifier)
+  let available = open_socket(b"\x7f\x00\x00\x01", identifier)
   if available == -13 || available == -1 {
     return
   }
@@ -153,7 +153,7 @@ async test "kernel reply from an unexpected source is rejected" {
   let failed = try {
     probe_with("127.0.0.1", (socket, data, capacity, truncated, _) => {
       fd = socket
-      receive_packet(socket, data, capacity, truncated, b"127.0.0.2\x00")
+      receive_packet(socket, data, capacity, truncated, b"\x7f\x00\x00\x02")
     })
     |> ignore
     false
@@ -180,4 +180,17 @@ async test "unrelated replies cannot exceed the response budget" {
   }
   assert_true(failed)
   assert_eq(reads, 65)
+}
+
+///|
+async test "reject noncanonical dotted addresses before opening a socket" {
+  for target in ["127.00.0.1", "1.2.3", "256.2.3.4", "1..2.3"] {
+    let message = try {
+      ignore(probe(target))
+      "unexpected success"
+    } catch {
+      err => err.to_string()
+    }
+    assert_true(message.contains("echo socket failed (errno 22)"))
+  }
 }

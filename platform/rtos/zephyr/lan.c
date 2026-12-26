@@ -16,7 +16,9 @@ static struct in_addr mask = {.s4_addr = {255, 255, 255, 0}};
 static int vlans[4];
 static struct {
   const struct device *dev;
-  int port, tag;
+  int port;
+  bool tagged;
+  uint8_t vlan[4];
   uint8_t mac[6];
 } peers[4][256];
 
@@ -54,7 +56,7 @@ static int output(const struct device *dev, struct net_pkt *pkt) {
     unsigned host = frame[33];
     for (int i = 0; i < 4; i++) {
       const struct in_addr *address = &addresses[i];
-      int tag = peers[i][host].tag;
+      bool tag = peers[i][host].tagged;
       int port = peers[i][host].port;
       if (!peers[i][host].dev || frame[23] != 6 ||
           memcmp(frame + 26, address, 4) || memcmp(frame + 30, address, 3) ||
@@ -69,10 +71,7 @@ static int output(const struct device *dev, struct net_pkt *pkt) {
       len = MAX(60, 14 + len);
       if (tag) {
         memmove(frame + 16, frame + 12, len - 12);
-        frame[12] = 0x81;
-        frame[13] = 0;
-        frame[14] = tag >> 8;
-        frame[15] = tag;
+        memcpy(frame + 12, peers[i][host].vlan, 4);
         len += 4;
       }
       rc = transmit(peers[i][host].dev, frame, len);
@@ -124,17 +123,18 @@ void lan_update(int i, uint32_t address, int vlan, unsigned access, unsigned tag
 }
 
 void lan_ingress(int slot, const struct device *dev, int port,
-                 const uint8_t *frame, size_t len) {
-  int tag = frame[12] == 0x81 ? (frame[14] << 8) | frame[15] : 0;
-  int hdr = tag ? 18 : 14;
-  unsigned host = frame[hdr + 15];
+                 const uint8_t *frame, size_t len, int hdr, int host) {
+  if ((hdr != 14 && hdr != 18) || len < (size_t)hdr || (unsigned)host >= 256)
+    return;
   struct net_pkt *pkt =
       net_pkt_rx_alloc_with_buffer(lan, len - hdr, AF_UNSPEC, 0, K_NO_WAIT);
   if (!pkt)
     return;
   peers[slot][host].dev = dev;
   peers[slot][host].port = port;
-  peers[slot][host].tag = tag;
+  peers[slot][host].tagged = hdr == 18;
+  if (hdr == 18)
+    memcpy(peers[slot][host].vlan, frame + 12, 4);
   memcpy(peers[slot][host].mac, frame + 6, 6);
   if (net_pkt_write(pkt, frame + hdr, len - hdr)) {
     net_pkt_unref(pkt);

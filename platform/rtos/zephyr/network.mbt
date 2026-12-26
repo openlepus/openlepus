@@ -399,24 +399,24 @@ fn lan_allowed(slot : Int32, port : Int32, tagged : Int32) -> Bool {
 let host_name : FixedArray[Byte] = FixedArray::make(15, 0)
 
 ///|
-fn accepts_host(
-  receiving_ip : UInt32,
-  length : Int32,
-  numeric : Int32,
-) -> Int32 {
+fn accepts_host(receiving_ip : UInt32, length : Int32) -> Int32 {
   for slot in 0..<4 {
     if receiving_ip == 0 ||
       lan_address(slot).reinterpret_as_uint() != receiving_ip ||
       !lan_ready(slot) {
       continue
     }
-    if numeric != 0 {
+    guard length <= host_name.length() else { return 0 }
+    let ip = "\{receiving_ip >> 24}.\{(receiving_ip >> 16) & 255U}.\{(receiving_ip >> 8) & 255U}.\{receiving_ip & 255U}"
+    let mut numeric = length == ip.length()
+    for i in 0..<length {
+      numeric = numeric && host_name[i].to_int() == ip[i].to_int()
+    }
+    if numeric {
       return 1
     }
     let expected = profiles[slot].config.name + ".test"
-    guard length == expected.length() && length <= host_name.length() else {
-      return 0
-    }
+    guard length == expected.length() else { return 0 }
     for i in 0..<length {
       let c = host_name[i].to_int()
       let lower = if c >= 65 && c <= 90 { c + 32 } else { c }

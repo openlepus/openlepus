@@ -119,7 +119,15 @@ extern "C" fn dns_snapshot(
 ) -> Bool = "dns_snapshot"
 
 ///|
-extern "C" fn dns_prefix(index : Int32, offset : Int32) -> Int32 = "dns_prefix"
+#borrow(dst)
+extern "C" fn dns_prefix(
+  index : Int32,
+  offset : Int32,
+  dst : FixedArray[Byte],
+) -> Unit = "dns_prefix"
+
+///|
+let prefix_bytes : FixedArray[Byte] = [0, 0]
 
 ///|
 extern "C" fn dns_complete(index : Int32, length : Int32, now : UInt32) -> Unit = "dns_complete"
@@ -140,8 +148,8 @@ let dns_state : FixedArray[UInt32] = FixedArray::make(6, 0U)
 
 ///|
 fn query_length(index : Int32, offset : Int32, available : Int32) -> Int32 {
-  let prefix = dns_prefix(index, offset)
-  dns_tcp_length(prefix >> 8, prefix & 255, available)
+  dns_prefix(index, offset, prefix_bytes)
+  dns_tcp_length(prefix_bytes[0].to_int(), prefix_bytes[1].to_int(), available)
 }
 
 ///|
@@ -217,6 +225,7 @@ fn poll_dns() -> Unit {
 
 ///|
 fn init {
+  dns_profile.val = true
   install_pump.val = pump_network
   start_resolver.val = () => {
     if dns_start() == 0 && bind_dns() == 0 {
