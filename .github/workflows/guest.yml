@@ -43,6 +43,7 @@ permissions:
 env:
   OPENLEPUS_BUILD_DIR: ${{ github.workspace }}/_build
   OPENLEPUS_E2E_EVIDENCE: ${{ github.workspace }}/_build/e2e-evidence
+  OPENLEPUS_E2E_CAPTURE: ${{ vars.OPENLEPUS_E2E_CAPTURE || '1' }}
   OPENLEPUS_TEST_LOG: ${{ inputs.test_log || 'info' }}
 
 jobs:
