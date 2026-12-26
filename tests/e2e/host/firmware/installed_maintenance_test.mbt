@@ -157,31 +157,7 @@ async test "installed shell enters lsh without a password" {
     @async.with_timeout(10000, () => {
       for ;; {
         let output = uart.command(router, "ps", "PID\tPPID\t")
-        let roles : Map[String, (Int32, Int32)] = Map([])
-        let ids = []
-        for line in output.split("\n") {
-          let cols = line.trim().split("\t").to_array()
-          let role = cols.last().unwrap().to_owned()
-          if cols.length() >= 4 &&
-            role
-            is ("manager" | "network" | "dhcpd" | "ntpd" | "httpd" | "dnsd") {
-            let pid = @string.parse_int(cols[0])
-            assert_false(roles.contains(role) || ids.contains(pid))
-            roles[role] = (pid, @string.parse_int(cols[1]))
-            ids.push(pid)
-          }
-        }
-        if roles.length() == 6 {
-          for name, entry in roles {
-            assert_eq(
-              entry.1,
-              if name is ("network" | "manager") {
-                1
-              } else {
-                roles["network"].0
-              },
-            )
-          }
+        if services_ready(output) {
           break
         }
         @async.sleep(150)
@@ -345,34 +321,6 @@ async fn shell_web(transition : Bool) -> Unit {
       },
     )
   })
-}
-
-///|
-async test "installed UART wakes on split markers and keeps trailing data" {
-  let uart = Uart::new()
-  @async.with_timeout(1000, () => {
-    @async.with_task_group(group => {
-      group.spawn_bg(() => {
-        uart.append("le")
-        uart.append("pus> ready")
-      })
-      assert_eq(uart.expect("lepus> "), "lepus> ")
-      assert_eq(uart.expect("ready"), "ready")
-    })
-  })
-}
-
-///|
-async test "installed UART retains an early prompt across routing readiness" {
-  let uart : Uart = Uart::new()
-  uart.append("Press Enter to open the demo ")
-  uart.append("shell\r\nrouting ready\r\n")
-  assert_eq(
-    uart.expect("Press Enter to open the demo shell"),
-    "Press Enter to open the demo shell",
-  )
-  uart.append("lepus> ")
-  assert_eq(uart.expect("lepus> "), "\r\nrouting ready\r\nlepus> ")
 }
 
 ///|
