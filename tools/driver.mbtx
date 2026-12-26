@@ -46,7 +46,11 @@ async fn main {
         !root.is_empty() else {
         fail("Expected the ARM64 build sysroot")
       }
-      ("clang", musl(root, args))
+      let compiler = @env.get_env_var("MOONC_OVERRIDE").unwrap_or("")
+      (
+        "clang",
+        musl(root, args, ordered=compiler.has_suffix("/arm64-ordered-moonc")),
+      )
     }
     _ => {
       guard args is ["install", first, .. rest] && !path.has_suffix(".mbtx") else {
@@ -70,7 +74,7 @@ async fn main {
 }
 
 ///|
-fn musl(root : String, args : Array[String]) -> Array[String] {
+fn musl(root : String, args : Array[String], ordered~ : Bool) -> Array[String] {
   let flags = [
     "--target=aarch64-linux-musl",
     "--sysroot=" + root,
@@ -82,6 +86,15 @@ fn musl(root : String, args : Array[String]) -> Array[String] {
   ]
   if args.any(arg => arg is ("-c" | "-E" | "-S" | "-dumpmachine")) {
     return [..flags, ..args]
+  }
+  // Only the ordered production link has a companion order file.
+  if ordered {
+    for arg in args {
+      if arg.has_suffix("/providers_production.o") {
+        flags.append(["-Xlinker", "--symbol-ordering-file=" + arg + ".order"])
+        break
+      }
+    }
   }
   let lib = root + "/usr/lib/aarch64-linux-musl"
   [
@@ -143,38 +156,34 @@ fn service_output(args : Array[String]) -> String? raise {
 }
 
 ///|
-// The pinned LLVM backend emits one .text section. Switch sections at
-// function boundaries and let the assembler resolve labels and jump tables.
-// Section names are fixed here. Profiles only select existing symbols.
-fn group_services(assembly : String, startup : Array[String]) -> String raise {
+// llc emits one .text.<symbol> per function in definition order. Read
+// section headers rather than the symbol table, which lists locals first.
+fn service_order(headers : String, startup : Array[String]) -> String raise {
   let hot : Map[String, Bool] = Map([])
   for name in startup {
     hot[name] = true
   }
   let seen : Map[String, Bool] = Map([])
-  let result = StringBuilder()
-  let chunks = assembly.split("\n\t.type\t")
-  guard chunks.next() is Some(first) else { fail("Missing assembly") }
-  result.write_view(first)
-  for chunk in chunks {
-    if chunk.before("\n") is Some(line) &&
-      line.strip_suffix(",@function") is Some(symbol) {
-      let group = service_section(symbol)
-      seen[group] = true
-      let phase = if startup.is_empty() {
-        ""
-      } else if hot.contains(symbol.to_owned()) {
-        hot.remove(symbol.to_owned())
-        ".start"
-      } else {
-        ".other"
-      }
-      result.write_string(
-        "\n\t.section\t.text.openlepus.\{group}\{phase},\"ax\",@progbits",
-      )
+  let groups : Map[String, Array[String]] = Map([])
+  for line in headers.split("\n") {
+    guard line.split_once("] ") is Some((_, fields)) &&
+      fields.trim().split_once(" ") is Some((section, _)) &&
+      section.strip_prefix(".text.") is Some(symbol) else {
+      continue
     }
-    result.write_string("\n\t.type\t")
-    result.write_view(chunk)
+    let group = service_section(symbol)
+    seen[group] = true
+    let name = symbol.to_owned()
+    let key = if hot.contains(name) {
+      hot.remove(name)
+      group + ".start"
+    } else {
+      group
+    }
+    match groups.get(key) {
+      Some(names) => names.push(name)
+      None => groups[key] = [name]
+    }
   }
   for
     group in ["dhcpd", "dnsd", "ntpd", "httpd", "manager", "network", "shared"] {
@@ -183,7 +192,13 @@ fn group_services(assembly : String, startup : Array[String]) -> String raise {
     }
   }
   guard hot.is_empty() else { fail("Startup profile contains unknown symbols") }
-  result.to_string()
+  // LLD puts ordered sections first. Keep musl's entry points ahead of
+  // MoonBit, then preserve both first-seen group order and order within groups.
+  let order = ["_start", "_start_c"]
+  for _, names in groups {
+    order.append(names)
+  }
+  order.join("\n") + "\n"
 }
 
 ///|
@@ -196,24 +211,30 @@ async fn compile_services(args : Array[String], output : String) -> Unit {
     guard !names.is_empty() else { fail("Empty startup profile") }
     names
   }
-  let dir = @fs.tmpdir(prefix="openlepus-layout")
-  defer @fs.remove(dir, recursive=true)
-  let source = dir + "/services.s"
-  ignore(@process.run("moonc", [..args, "-S"]))
-  let grouped = group_services(@fs.read_text(output), startup)
-  @fs.remove(output)
-  @fs.write_text(source, grouped)
+  ignore(@process.run("moonc", [..args, "-emit-llvm-ir", "-S"]))
+  let ir = output + ".ll"
+  @fs.rename(output, ir)
+  defer @fs.remove(ir)
   ignore(
-    @process.run("clang", [
-      "--target=aarch64-linux-musl", "-c", source, "-o", output,
+    @process.run("llc", [
+      "-O2", "--function-sections", "-filetype=obj", ir, "-o", output,
     ]),
   )
+  let headers = @process.run("llvm-readelf", ["-SW", output], stdout=Collect).stdout_text()
+  @fs.write_text(output + ".order", service_order(headers, startup))
 }
 
 ///|
 test "only the production multi-call entry opts into service layout" {
   let main = "openlepus/network/providers_production"
   let path = "/tmp/with spaces/providers_production.o"
+  let flag = "--symbol-ordering-file=" + path + ".order"
+  assert_true(musl("/sdk", [path], ordered=true).contains(flag))
+  assert_false(musl("/sdk", [path], ordered=false).contains(flag))
+  assert_false(musl("/sdk", ["-c", "-o", path], ordered=true).contains(flag))
+  assert_false(
+    musl("/sdk", ["/tmp/providers.o"], ordered=true).contains("-Xlinker"),
+  )
   assert_eq(
     service_output(["link-core", "-main", main, "-o", path]),
     Some(path),
@@ -228,22 +249,48 @@ test "only the production multi-call entry opts into service layout" {
 }
 
 ///|
-test "startup sections separate hot and cold functions and preserve data" {
+test "service order preserves first appearance and splits only profiled groups" {
+  let network = "openlepus7network"
   let symbols = [
-    "openlepus7daemons5dhcpd", "openlepus7daemons4dnsd", "openlepus7daemons4ntpd",
-    "openlepus7daemons5httpd", "openlepus7manager", "openlepus7network", "other",
-    "openlepus7networkCold",
+    network,
+    "other",
+    network + "Cold",
+    "openlepus7daemons5dhcpd",
+    "openlepus7daemons4dnsd",
+    "openlepus7daemons4ntpd",
+    "openlepus7daemons5httpd",
+    "openlepus7manager",
+    network + "Hot",
   ]
-  let data = "\n\t.type\tthing,@object\nthing:\n\t.word\t1\n"
-  let input = "\t.text" +
-    symbols.map(s => "\n\t.type\t\{s},@function\n\{s}:\n\tret").join("") +
-    data
-  let grouped = group_services(input, ["openlepus7network"])
-  assert_true(grouped.contains(".text.openlepus.network.start,"))
-  assert_true(grouped.contains(".text.openlepus.network.other,"))
-  assert_true(grouped.has_suffix(data))
-  assert_eq(grouped.split(".text.openlepus.").count(), symbols.length() + 1)
-  assert_true(group_services(input, []).contains(".text.openlepus.network,"))
-  ignore(@test.expect_error(() => group_services(input, ["stale"])))
-  ignore(@test.expect_error(() => group_services(data, [])))
+  let headers = "  [ 1] .text PROGBITS\n  [ 2] .rela.text.other RELA\n  [ 3] .rodata PROGBITS\n" +
+    symbols.map(s => "  [10] .text.\{s} PROGBITS\n").join("")
+  let rest = symbols[3:8].to_owned()
+  assert_eq(
+    service_order(headers, [network + "Hot", network]),
+    [
+      "_start",
+      "_start_c",
+      network,
+      network + "Hot",
+      "other",
+      network + "Cold",
+      ..rest,
+    ].join("\n") +
+    "\n",
+  )
+  assert_eq(
+    service_order(headers, []),
+    [
+      "_start",
+      "_start_c",
+      network,
+      network + "Cold",
+      network + "Hot",
+      "other",
+      ..rest,
+    ].join("\n") +
+    "\n",
+  )
+  ignore(@test.expect_error(() => service_order(headers, ["stale"])))
+  ignore(@test.expect_error(() => service_order("", [])))
 }
