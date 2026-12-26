@@ -72,7 +72,7 @@ async test "standalone wired device serves DHCP, local names and HTTPS" {
     let ca = @lab.artifact("device/server.crt")
     let pin = @lab.check_https(dir, port, ca, true)
     assert_true(@shared.role_report(roles) != "")
-    build_probe()
+    @lab.build_probe()
     let mut peer = None
     @lab.run_browser(
       group,

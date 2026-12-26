@@ -20,7 +20,7 @@ async test "wired guest reservations across two dashboard languages and a rollba
       @lab.artifact("wired/server.crt"),
       true,
     )
-    build_probe()
+    @lab.build_probe()
     @lab.run_browser(
       group,
       [

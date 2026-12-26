@@ -212,7 +212,7 @@ async test "first wired NAT round trip on cold boot and reboot" {
       sample("cold")
       admin = false
       if managed {
-        build_probe()
+        @lab.build_probe()
         let ca = @lab.artifact(installation + "/admin/server.crt")
         let pin = @lab.check_https(dir, port, ca, true)
         @lab.run_browser(

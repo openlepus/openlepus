@@ -1,8 +1,8 @@
-name: Ubuntu ARM64 inputs
+name: Public ARM64 inputs
 description: Reuse the public files installed by the system image package recipes
 inputs:
   profile:
-    description: sysroot or efi
+    description: sysroot, efi or alpine
     required: true
 runs:
   using: composite
@@ -11,15 +11,18 @@ runs:
       shell: bash
       env:
         PROFILE: ${{ inputs.profile }}
-        RECIPE: ${{ hashFiles('tools/ubuntu-packages.sh', '.github/actions/ubuntu-inputs/action.yml') }}
+        ACTION: ${{ hashFiles('.github/actions/arm64-inputs/action.yml') }}
+        RECIPE: ${{ inputs.profile == 'alpine' && hashFiles('tools/alpine-packages.sh', 'platform/linux/lab.packages') || hashFiles('tools/ubuntu-packages.sh') }}
       run: |
         case "$PROFILE" in
-          sysroot|efi) ;;
+          sysroot|efi) distro=ubuntu26 ;;
+          alpine) distro=alpine323 ;;
           *) exit 1 ;;
         esac
         test -n "$RECIPE"
-        echo "key=ubuntu26-arm64-$PROFILE-$RECIPE-$(date -u +%F)" >> "$GITHUB_OUTPUT"
-        echo "path=$RUNNER_TEMP/ubuntu-$PROFILE" >> "$GITHUB_OUTPUT"
+        test -n "$ACTION"
+        echo "key=${distro}-arm64-$PROFILE-$ACTION-$RECIPE-$(date -u +%F)" >> "$GITHUB_OUTPUT"
+        echo "path=$RUNNER_TEMP/arm64-$PROFILE" >> "$GITHUB_OUTPUT"
     - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       id: cache
       with:
@@ -33,11 +36,28 @@ runs:
       run: |
         if [[ "$HIT" != true ]] || ! (cd "$STORE" && sha256sum --check --status SHA256SUMS); then
           if [[ -e "$STORE" ]]; then mv "$STORE" "$(mktemp -d)/incomplete"; fi
-          bash tools/ubuntu-packages.sh "$PROFILE" "$STORE/files"
+          if [[ "$PROFILE" == alpine ]]; then
+            mkdir -p "$STORE/files/"{root,apk}
+            mapfile -t packages < platform/linux/lab.packages
+            # Avoid pulling the image for every target. Retry transport failures
+            # before invoking the unchanged, signature-checking package recipe.
+            if ! docker image inspect alpine:3.23 >/dev/null 2>&1; then
+              docker pull alpine:3.23 || docker pull alpine:3.23
+            fi
+            bash tools/alpine-packages.sh "$STORE/files/root" "$STORE/files/apk" "${packages[@]}"
+          else
+            bash tools/ubuntu-packages.sh "$PROFILE" "$STORE/files"
+          fi
           (cd "$STORE" && find files -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
           HIT=false
         fi
         case "$PROFILE" in
+          alpine)
+            while read -r package; do
+              test -s "$STORE/files/apk/$package.apk"
+            done < platform/linux/lab.packages
+            test -d "$STORE/files/root/usr"
+            echo "OPENLEPUS_ALPINE_STORE=$STORE/files" >> "$GITHUB_ENV" ;;
           sysroot)
             test -s "$STORE/files/libclang_rt.builtins-aarch64.a"
             test -s "$STORE/files/usr/lib/aarch64-linux-musl/libc.a"
@@ -46,7 +66,7 @@ runs:
             test -s "$STORE/files/usr/include/efi/efi.h"
             echo "OPENLEPUS_EFI_HEADERS=$STORE/files" >> "$GITHUB_ENV" ;;
         esac
-        echo "Ubuntu ARM64 $PROFILE cache hit: $HIT" >> "$GITHUB_STEP_SUMMARY"
+        echo "ARM64 $PROFILE cache hit: $HIT" >> "$GITHUB_STEP_SUMMARY"
     - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       if: steps.cache.outputs.cache-hit != 'true'
       with:

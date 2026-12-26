@@ -1,13 +1,4 @@
 ///|
-async fn build_probe() -> Unit {
-  ignore(
-    run("moon", [
-      "-C", "tests/e2e/browser", "build", "routing/probe", "--deny-warn",
-    ]),
-  )
-}
-
-///|
 async fn Board::browser(
   self : Board,
   scenario : String,
@@ -27,7 +18,7 @@ async fn Board::browser(
       firmware=true,
     )
   }
-  build_probe()
+  @lab.build_probe()
   @lab.run_browser(
     self.group,
     [

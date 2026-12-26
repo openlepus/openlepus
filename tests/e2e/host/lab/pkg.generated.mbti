@@ -12,6 +12,8 @@ import {
 // Values
 pub fn artifact(String) -> String
 
+pub async fn build_probe() -> Unit
+
 pub async fn check_catalog(@shared.Archive, String, String, Bool, template? : @shared.SystemFiles) -> Unit
 
 pub async fn check_https(String, String, String, Bool, firmware? : Bool, recovery? : Bool, card? : Bool) -> String

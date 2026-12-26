@@ -153,14 +153,7 @@ async fn restart_session(group : @async.TaskGroup, dir : String) -> Unit {
     link.lookup(10, ip, "desk", Some(ip))
     let ca = @lab.artifact("device/server.crt")
     let pin = @lab.check_https(dir, port, ca, true)
-    ignore(
-      @process.run(
-        "moon",
-        ["-C", "tests/e2e/browser", "build", "routing/probe", "--deny-warn"],
-        cwd=@lab.root,
-        accepted_exit_code=c => c == 0,
-      ),
-    )
+    @lab.build_probe()
     @lab.run_browser(
       group,
       [
