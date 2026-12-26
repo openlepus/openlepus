@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/core/async/process",
   "moonbitlang/core/json",
   "openlepus/host-tools/lab",
   "openlepus/host-tools/network",

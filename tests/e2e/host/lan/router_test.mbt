@@ -14,7 +14,7 @@ async fn router_args(
     " OPENLEPUS_SERVICES=" + profile
   }
   let args = @lab.qemu(
-    @lab.wired_image(dir, image="admin/router.cpio"),
+    @lab.wired_image(dir, admin=true),
     "OPENLEPUS_ROLE=router OPENLEPUS_STATION=verify " +
     extra +
     services +
@@ -90,7 +90,7 @@ async fn wired_session(
     )
     if upstream {
       let upstream = @lab.qemu(
-        @lab.artifact("lab.cpio"),
+        @lab.artifact("lab.sqfs"),
         "OPENLEPUS_ROLE=upstream OPENLEPUS_STATION=verify",
       )
       @lab.link(

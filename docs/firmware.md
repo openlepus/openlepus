@@ -8,11 +8,13 @@ The [wired TF release target](getting-started.md) boots a fixed payload. Its rec
 
 | Path | System disk | Recovery |
 | --- | --- | --- |
-| Direct Linux boot | Temporary settings disk | The [network lab](testing.md) loads the kernel and initramfs directly. |
+| Direct Linux boot | Temporary settings disk | The [network lab](testing.md) boots the kernel with a read-only SquashFS disk. |
 | [Direct EFI](../platform/efi/rescue/boot.mbt) | 145 MiB | A standalone application verifies and boots A/B slots, or serves Web Rescue without Linux. The application must be loaded independently of a failed system disk. |
 | [Legacy EFI loader](../platform/efi/loader/boot.mbt) | 193 MiB | Linux slot R supplies recovery. Loss of that disk also loses R. |
 
 ## Boot and update rules
+
+Both EFI loaders boot the selected slot’s read-only SquashFS root on `/dev/vda3`. A separate 64 KiB SquashFS partition (`/dev/vda4`) holds the device identity and update public key. Updates verify the kernel and root filesystem before switching slots and preserve the identity partition. For earlier development images, reinstall on fresh media with the matching loader.
 
 The [layout](../libs/model/rescue/layout.mbt) stores the confirmed slot in sector 8 and a one-shot request in sector 9. Direct EFI flushes and reads back the cleared request before attempting an unconfirmed slot. A trial must be confirmed within 90 seconds or Linux reboots into the previous confirmed slot. This deadline is independent of the 30-second network settings trial.
 

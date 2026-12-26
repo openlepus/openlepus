@@ -247,7 +247,7 @@ async test "a LAN guest renews, rebinds, expires and recovers" {
       lifecycle_link(group, args, "lan", "02:01", (vm, router) => {
         ignore(vm.until("^routing ready wan=eth1 lan=eth0$"))
         let peer = @lab.qemu(
-          @lab.artifact("lab.cpio"),
+          @lab.artifact("lab.sqfs"),
           "OPENLEPUS_ROLE=lease OPENLEPUS_STATION=verify mac80211_hwsim.radios=0 OPENLEPUS_LEASE_LIFECYCLE=verify",
         )
         lifecycle_link(group, peer, "peer", "03:02", (client, down) => {

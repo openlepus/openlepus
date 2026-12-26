@@ -89,10 +89,15 @@ async fn Board::slot_digest(self : Board, offset : Int32) -> Bytes {
 }
 
 ///|
-async fn Board::identity(self : Board) -> Bytes {
+async fn Board::identity(self : Board, verify_tls~ : Bool = false) -> Bytes {
   let id = region(self.disk, 65536, 65536)
+  let contents = inventory(id)
+  if verify_tls {
+    ignore(@lab.identity(images + "/admin", contents, []))
+  }
   assert_true(
-    id.find(b"etc/device-id") is Some(_) && id.find(b"sim-radio-v1") is Some(_),
+    contents.find(b"etc/device-id") is Some(_) &&
+    contents.find(b"sim-radio-v1") is Some(_),
   )
   if direct {
     id

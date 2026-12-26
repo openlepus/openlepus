@@ -1,10 +1,11 @@
 import { observeDashboard } from "./observations.mjs";
+import { packRoot, rootDisk } from "./root.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, X509Certificate } from "node:crypto";
 import { ownGuest } from "./guest-process.mjs";
 import { on } from "node:events";
-import { appendFileSync, copyFileSync, existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { request } from "node:https";
 import { connect } from "node:net";
@@ -44,7 +45,6 @@ export function boot(t, dir, role, links, port, {radios, cpus = routerCpus, onLi
     assert(!wired.layout && profile === "combined" && process.env.OPENLEPUS_SERVICES === undefined,
       "the embedded device must boot with its own service layout");
   }
-  if (wired?.testInitrd) assert(wired.embedded && !wired.layout && !firmware);
   if (wired?.layout?.startsWith("providers")) {
     assert.equal(wired.layout, providers[profile]?.archive);
   } else if (wired?.layout) {
@@ -59,18 +59,29 @@ export function boot(t, dir, role, links, port, {radios, cpus = routerCpus, onLi
     args.push("-qmp", `unix:${dir}/link-qmp,server=on,wait=off`);
   }
   if (role === "router") args.push("-smp", String(cpus));
+  let system;
+  if (!onboard) {
+    const folder = wired ? (wired.embedded ? "device" : "wired") : "admin";
+    if (role !== "router") system = buildPath("lab.sqfs");
+    else if (wired?.layout) system = buildPath("layouts", wired.layout, "root.sqfs");
+    else if (profile === "combined" || profile === "split") system = buildPath(folder, "root.sqfs");
+    else {
+      const layers = folder === "device" ? [buildPath("device/boot.cpio")] : [buildPath(folder, "router.cpio")];
+      if (folder === "wired") layers.push(buildPath("wired/identity.cpio"));
+      system = packRoot(dir + "/services.sqfs", ...layers, ...providers[profile].workers.map(w => buildPath(w + ".cpio")));
+    }
+  }
   if (onboard) {
     args.push("-bios", firmware);
     if (directEfi) args.push("-kernel", directEfi);
   }
   else if (wired) args.push("-kernel", buildPath("kernel/out/arch/arm64/boot/Image"),
-    "-initrd", wired.testInitrd || (wired.layout ? buildPath("layouts", wired.layout, "boot.cpio") :
-      buildPath(wired.embedded ? "device" : "wired", "boot.cpio")),
-    "-append", "console=ttyAMA0 earlycon=pl011,0x09000000 rdinit=" + (wired.layout ? "/observer" : "/init") +
+    ...rootDisk(system),
+    "-append", "console=ttyAMA0 earlycon=pl011,0x09000000 root=/dev/sda rootfstype=squashfs rootwait ro init=" + (wired.layout ? "/observer" : "/init") +
       " OPENLEPUS_ROLE=router mac80211_hwsim.radios=0" +
       " OPENLEPUS_WAN=" + wired.wan + " OPENLEPUS_LAN=" + wired.lan);
-  else args.push("-kernel", buildPath("kernel/out/arch/arm64/boot/Image"), "-initrd", role === "router" ? buildPath("admin/router.cpio") : buildPath("lab.cpio"),
-    "-append", "console=ttyAMA0 earlycon=pl011,0x09000000 rdinit=/init OPENLEPUS_STATION=verify OPENLEPUS_ROLE=" + role +
+  else args.push("-kernel", buildPath("kernel/out/arch/arm64/boot/Image"), ...rootDisk(system),
+    "-append", "console=ttyAMA0 earlycon=pl011,0x09000000 root=/dev/sda rootfstype=squashfs rootwait ro init=/init OPENLEPUS_STATION=verify OPENLEPUS_ROLE=" + role +
       (uplink && role !== "router" ? " OPENLEPUS_UPLINK=verify" : "") +
       (uplink && role === "upstream" && ["dns", "native"].includes(profile) ?
         " OPENLEPUS_WAN_ALTERNATE=verify" : "") +
@@ -80,15 +91,6 @@ export function boot(t, dir, role, links, port, {radios, cpus = routerCpus, onLi
   // command line unchanged for peers and for the default provider.
   if (!onboard && role === "router" && profile !== "combined") {
     args[args.indexOf("-append") + 1] += " OPENLEPUS_SERVICES=" + profile;
-    if (profile !== "split" && !wired?.layout) {
-      const index = args.indexOf("-initrd") + 1;
-      const image = dir + "/services.cpio";
-      copyFileSync(args[index], image);
-      for (const worker of providers[profile].workers) {
-        appendFileSync(image, readFileSync(buildPath(worker + ".cpio")));
-      }
-      args[index] = image;
-    }
   }
   if (dnsProbe) {
     assert(!firmware && !wired);

@@ -65,11 +65,11 @@ async fn forwarding_args(
   )
   assert_eq(@lab.profile(), "combined")
   let args = @lab.qemu(
-    @lab.artifact("layouts/" + layout + "/boot.cpio"),
+    @lab.artifact("layouts/" + layout + "/root.sqfs"),
     "OPENLEPUS_ROLE=router mac80211_hwsim.radios=0 OPENLEPUS_WAN=eth1 OPENLEPUS_LAN=eth0",
   )
   let i = args.search("-append").unwrap() + 1
-  args[i] = args[i].replace_all(old="rdinit=/init", new="rdinit=/observer")
+  args[i] = args[i].replace_all(old="init=/init", new="init=/observer")
   args.append(["-smp", cpus])
   @lab.state_disk(args, dir)
   args
@@ -123,7 +123,7 @@ async test "first wired NAT round trip on cold boot and reboot" {
       ) -> @lab.Console {
         let relay = managed && role == "client"
         let args = @lab.qemu(
-          @lab.artifact("lab.cpio"),
+          @lab.artifact("lab.sqfs"),
           "OPENLEPUS_STATION=verify OPENLEPUS_ROLE=" +
           role +
           " OPENLEPUS_FORWARDING=1" +

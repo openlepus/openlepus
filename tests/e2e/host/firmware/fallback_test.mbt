@@ -2,31 +2,22 @@
 /// Keep PID 1 and the kernel bootable, but make the management entry
 /// unavailable. Recompute the archive digest to reach the trial watchdog.
 async fn without_manager(dir : String, payload : Bytes, start : Int32) -> Bytes {
-  let raw = archive("test-2")
-  let name = if reference { "router" } else { "sbin/manager" }
-  let replacement = if reference { b"absent" } else { b"sbin/missing" }
-  let mut pos = 0
-  for ;; {
-    guard pos + 110 <= raw.length() && raw[pos:pos + 6] == b"070701"[:] else {
-      fail("invalid newc header")
-    }
-    fn field(i : Int32) -> Int32 raise {
-      @string.parse_int(@utf8.decode(raw[pos + i:pos + i + 8]), radix=16)
-    }
-    let length = field(94)
-    let entry = @utf8.decode(raw[pos + 110:pos + 109 + length])
-    if entry == name {
-      break
-    }
-    assert_not_eq(entry, "TRAILER!!!")
-    pos = (pos + 110 + length + 3) / 4 * 4 + (field(54) + 3) / 4 * 4
-  }
   let path = dir + "/missing"
-  @fs.write_binary(path, raw)
-  patch(path, pos + 110, replacement)
-  let gzip = run("gzip", ["-1nc", path])
-  let n = (gzip.length() + 511) / 512 * 512
-  let data = @lab.join_bytes([gzip, Bytes::make(n - gzip.length(), 0)])
+  @fs.write_binary(path, archive("test-2"))
+  let name = if reference { "router" } else { "sbin/manager" }
+  let tree = dir + "/missing-root"
+  @fs.mkdir(tree)
+  ignore(run("cpio", ["-id", "--quiet", "-F", path], cwd=tree))
+  @fs.remove(tree + "/" + name)
+  let root = dir + "/missing.sqfs"
+  ignore(
+    run("mksquashfs", [
+      tree, root, "-noappend", "-no-progress", "-all-root", "-comp", "zstd", "-b",
+      "128K", "-p", "dev/console c 600 0 0 5 1",
+    ]),
+  )
+  let data = @fs.read_binary(root)
+  let n = data.length()
   let size = Bytes::from_array([
     n.to_byte(),
     (n >> 8).to_byte(),

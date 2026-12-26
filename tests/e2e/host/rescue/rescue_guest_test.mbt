@@ -24,7 +24,7 @@ async fn RescueGuest::peer(
   probe~ : Bool = false,
 ) -> @lab.Console {
   let args = @lab.qemu(
-    @lab.artifact("lab.cpio"),
+    @lab.artifact("lab.sqfs"),
     "OPENLEPUS_STATION=verify OPENLEPUS_ROLE=rescue-client mac80211_hwsim.radios=0 OPENLEPUS_RESCUE_CLIENT=" +
     mode +
     (if probe { " OPENLEPUS_DNS_PROBE=verify" } else { "" }),

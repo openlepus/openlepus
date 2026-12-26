@@ -15,7 +15,7 @@ pub async fn run() -> Unit {
     @fs.read_text("/etc/admin.crt"),
     @fs.read_text("/etc/admin.key"),
   )
-  let mut trace_first = @fs.exists("/run/https-trace")
+  let mut trace_first = @fs.exists("/etc/https-trace")
   let server = @socket.TcpServer(bind, reuse_addr=true)
   defer server.close()
   // The role lock covers publication. An interrupted launch must not leave

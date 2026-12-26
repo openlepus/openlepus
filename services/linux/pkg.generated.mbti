@@ -25,6 +25,7 @@ pub(all) enum FileSystem {
   Devtmpfs
   Proc
   Sysfs
+  SquashFS(String)
   Ext4(String, restricted~ : Bool)
 }
 pub fn FileSystem::ensure(Self, String, String) -> Unit raise

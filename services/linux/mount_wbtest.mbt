@@ -9,6 +9,13 @@ test "only ext4 write denial retries once and preserves data restrictions" {
       (settings, EROFS, 0, [0UL, MS_RDONLY], 0),
       (data, EACCES, EROFS, [restricted, restricted | MS_RDONLY], EROFS),
       (data, 5, 0, [restricted], 5),
+      (
+        SquashFS("/dev/vda4"),
+        EACCES,
+        0,
+        [MS_RDONLY | MS_NOSUID | MS_NODEV | MS_NOEXEC],
+        EACCES,
+      ),
       (Devtmpfs, EACCES, 0, [MS_NOSUID], EACCES),
       (Proc, EROFS, 0, [MS_NOSUID], EROFS),
       (Sysfs, 0, 0, [MS_NOSUID], 0),

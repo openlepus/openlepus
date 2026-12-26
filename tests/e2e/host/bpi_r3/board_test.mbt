@@ -51,7 +51,9 @@ async fn board(
 }
 
 ///|
+#callsite(autofill(loc))
 async fn boot(
+  loc~ : SourceLoc,
   dir : String,
   action : async (Board) -> Unit,
   fixture~ : String = "",
@@ -64,6 +66,7 @@ async fn boot(
   spare~ : Bool = false,
   qmp~ : String = "",
 ) -> Unit {
+  expand_card(dir)
   let port = @lab.free_port()
   let lan = if !web {
     "stream,id=lan,server=on,addr.type=inet,addr.host=127.0.0.1,addr.port=" +
@@ -77,7 +80,7 @@ async fn boot(
     port +
     "-10.42.0.1:443"
   }
-  @async.with_task_group(group => {
+  @lab.observed(loc~, group => {
     let args = [
       "-machine",
       "mt7986-router,flash-type=sd,ddr=ddr4,gmac0=mt7531,gmac1=none,switch-irq-gpio=66,ports=" +
@@ -138,11 +141,10 @@ async fn boot(
     let machine = @lab.launch(
       group,
       @lab.artifact("bpi-r3/qemu/qemu-system-aarch64"),
-      args,
+      @lab.capture_network(group, args),
       stderr=Collect,
     )
-    let log = capture()
-    log.fallback = rescue
+    let log = capture(note=@lab.observer(group, role="board"))
     let b : Board = { machine, log, port, group, wan, dir, }
     defer @async.protect_from_cancel(() => {
       machine.stop()
@@ -176,9 +178,6 @@ async fn boot(
     ignore(b.expect(["mmc0 is current device"]))
     if rescue {
       if !manual {
-        if fixture != "damaged-root" {
-          ignore(b.expect(["Bad Linux ARM64"]))
-        }
         ignore(b.expect(["OpenLepus: automatic SD Rescue"]))
       }
       if standalone {
@@ -274,4 +273,18 @@ async fn Board::child_pid(self : Board, marker : String) -> String {
   let line = self.expect(["\n"], timeout=15000)
   guard pid(line, "") is Some(id) else { fail("missing child PID") }
   id
+}
+
+///|
+async fn expand_card(dir : String) -> Unit {
+  let path = dir + "/sd.img"
+  // QEMU SD requires a power of two. Only expand private guest copies.
+  let file = @fs.open(path, mode=ReadOnly)
+  defer file.close()
+  if file.size() == 256L * 1048576L {
+    return
+  }
+  assert_eq(file.size(), 240L * 1048576L)
+  ignore(run("truncate", ["-s", "256M", path]))
+  ignore(run("sgdisk", ["-e", path]))
 }

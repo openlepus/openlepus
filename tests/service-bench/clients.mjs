@@ -34,9 +34,9 @@ const base = "admin/router.cpio";
 const kernel = "kernel/out/arch/arm64/boot/Image";
 const selected = [...order].map(letter => profiles[letter]);
 const workers = [...new Set(selected.flatMap(overlays))];
-const inputDigests = new Map([base, kernel, ...workers.map(w => w + ".cpio")]
+const inputDigests = new Map([base, "admin/root.sqfs", kernel, ...workers.map(w => w + ".cpio")]
   .map(path => [path, sha(read(path))]));
-if (mode) inputDigests.set("lab.cpio",sha(read("lab.cpio")));
+if (mode) inputDigests.set("lab.sqfs",sha(read("lab.sqfs")));
 const archives = {};
 for (const worker of workers) {
   const cpio = read(worker + ".cpio");

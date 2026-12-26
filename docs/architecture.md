@@ -50,7 +50,7 @@ A new target supplies the capabilities its selected services require and builds 
 
 ## Device state and recovery
 
-The [Compact SD image](bpi-r3-hardware.md#compact-sd) mounts a read-only SquashFS root. Temporary files in `/run` and `/tmp` disappear on reboot. Confirmed settings and persistent lease data live on the separate `/state` partition.
+Linux mounts a read-only SquashFS root from [Compact SD](bpi-r3-hardware.md#compact-sd) on BPI-R3, a separate disk in the [direct boot lab](testing.md#build-the-guests) or the selected slot on [installed EFI systems](firmware.md#boot-and-update-rules). Temporary files in `/run` and `/tmp` disappear on reboot. Confirmed settings and persistent lease data live on the separate `/state` partition.
 
 On the wired router the network controller owns the active network and confirmed settings. The manager can restart while forwarding continues. DNS uses DHCP lease information to answer local questions even when the WAN is down.
 

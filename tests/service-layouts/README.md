@@ -19,7 +19,7 @@ The [launcher](../../apps/init/roles/) and [dispatch checks](../../services/linu
 
 ## Real provider check
 
-The `providers`, `providers-dns` and `providers-native` boot archives select `single` and a dedicated [multi-call entry](../../apps/network/providers/). Each uses the same init and one service ELF for network, management, HTTPS and the selected real LAN workers. In `native` the controller launches `/sbin/lepus httpd`, `/sbin/lepus dhcpd` and `/sbin/lepus dnsd` as separate processes. The [observer](../service-observer/census.mbt) checks each command independently and reports the protocol keys `https`, `dhcp` and `dns` in snapshots. After preparing the archives below, run all three profiles.
+The `providers`, `providers-dns` and `providers-native` test images select `single` and a dedicated [multi-call entry](../../apps/network/providers/). Each uses the same init and one service ELF for network, management, HTTPS and the selected real LAN workers. In `native` the controller launches `/sbin/lepus httpd`, `/sbin/lepus dhcpd` and `/sbin/lepus dnsd` as separate processes. The [observer](../service-observer/census.mbt) checks each command independently and reports the protocol keys `https`, `dhcp` and `dns` in snapshots. After preparing the archives below, run all three profiles.
 
 ```sh
 for profile in dhcp dns native; do
@@ -51,9 +51,9 @@ for layout in separate family single separate-init family-init single-init; do
 done
 ```
 
-Compare each layout manifest with the [archive checks](archives.test.mjs). Keep boot archives private. They include a disposable identity and a [serial observer](../service-observer/main.mbt) that checks the process tree, credentials, executable and start time before interrupting a worker.
+Compare each layout manifest with the [archive checks](archives.test.mjs). Keep the bootable `root.sqfs` images private. They include a disposable identity and a [serial observer](../service-observer/main.mbt) that checks the process tree, credentials, executable and start time before interrupting a worker.
 
-[Package sizes](sizes.sh) include the kernel, padded gzip root and signatures. Use only the public root, the direct update envelope and a disposable key. Check the signed slot and stream separately. The harness removes the signed copies after measuring them.
+The [size comparison](sizes.sh) measures the kernel, a padded gzip copy of the public CPIO archive and signatures. This historical benchmark does not measure the installed SquashFS images. Use only the public root, the direct update envelope and a disposable key. Check the signed slot and stream separately. The harness removes the signed copies after measuring them.
 
 The [forwarding check](../e2e/host/lan/forwarding_test.mbt) starts isolated peers first. Measure the first translated round trip and the network controller's routing checkpoint from each cold start or reboot command. The checkpoint can precede the fixtures. The first complete census after routing, forwarding and the manager listener provides an upper bound on role availability in guest boot milliseconds. Keep it separate from host timings. Record proportional set size (PSS) for the six roles in KiB. Count each process once, including both processes sharing the manager executable. Report dnsmasq and the observer separately. Compare sample counts, medians and ranges for each CPU count and phase.
 
@@ -61,4 +61,4 @@ The [lifecycle check](lifecycle.test.mjs) runs on one and two emulated CPUs. Ins
 
 The [WAN check](wan.test.mjs) defaults to one CPU. Set `OPENLEPUS_ROUTER_CPUS=2` to repeat it with two. It exercises lease acquisition, renewal, loss, controller replacement, reboot and a return to the confirmed static configuration. Check that the manager survives controller replacement and the new controller gets its own HTTPS worker. For the NAK case, move the address pool on the same server. Require the client's receipt, revocation in the dashboard feed before the original deadline, the new Linux lease and a forwarded reply from the new address. Allow several minutes for the lease timers.
 
-To return to separate executables, boot the `separate` control. To leave the experiment, boot the ordinary `wired/boot.cpio` with `rdinit=/init` and no layout selector. The lab and installed boot paths keep their ordinary providers and executables.
+To return to separate executables, boot the `separate` control. To leave the experiment, boot the ordinary `wired/root.sqfs` with `init=/init` and no layout selector. The lab and installed boot paths keep their ordinary providers and executables.

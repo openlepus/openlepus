@@ -74,9 +74,7 @@ async fn isolated(
   defer finish()
   let dir = @fs.tmpdir(prefix="openlepus-routing-")
   defer @async.protect_from_cancel(() => @fs.remove(dir, recursive=true))
-  @async.with_timeout(45000, () => {
-    @async.with_task_group(group => run(group, dir))
-  })
+  @async.with_timeout(45000, () => @lab.observed(loc~, group => run(group, dir)))
 }
 
 ///|

@@ -39,7 +39,7 @@ async fn board(
     ignore(run("cp", ["--sparse=always", image("factory.img"), disk]))
   }
   @async.with_timeout(660000, () => {
-    @async.with_task_group(group => {
+    @lab.observed(loc~, group => {
       let b : Board = {
         group,
         dir,
@@ -110,16 +110,19 @@ async fn Board::boot(
     } else {
       ""
     }
-    args.append([
-      "-kernel",
-      @lab.artifact("kernel/out/arch/arm64/boot/Image"),
-      "-initrd",
-      @lab.artifact("lab.cpio"),
-      "-append",
-      "console=ttyAMA0 earlycon=pl011,0x09000000 rdinit=/init OPENLEPUS_STATION=verify OPENLEPUS_ROLE=" +
-      role +
-      verify,
-    ])
+    args.append(
+      [
+        "-kernel",
+        @lab.artifact("kernel/out/arch/arm64/boot/Image"),
+        ..@lab.root_disk(@lab.artifact("lab.sqfs")),
+        "-append",
+        "console=ttyAMA0 earlycon=pl011,0x09000000 " +
+        @lab.root_args +
+        " OPENLEPUS_STATION=verify OPENLEPUS_ROLE=" +
+        role +
+        verify,
+      ],
+    )
   }
   if fault is None {
     for (name, mac) in [("wan", "01"), ("lan", "02"), ("spare", "03")] {
@@ -183,7 +186,7 @@ async fn Board::boot(
       "virtio-blk-device,drive=state",
     ])
   }
-  let vm = @lab.console(self.group, args, on_chunk?, on_line=line => {
+  let vm = @lab.console(self.group, args, role~, on_chunk?, on_line=line => {
     if line.contains("Rescue upload") ||
       line.contains("Rescue peak") ||
       line.contains("update: verified") {

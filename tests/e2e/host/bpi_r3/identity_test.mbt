@@ -50,10 +50,16 @@ async test "fresh TF cards initialize independently and retain their offline HTT
           "F0: 102B 0000", "F5: 0000 0000", "NOTICE: BL2: v2.13.0 (mt7986-sdmmc-ddr4)",
           "NOTICE: WDT: Cold boot", "U-Boot 2025.10", env, env,
         ]
-        for block in [131072, 262144, 524288] {
+        for block in [131072, 229376] {
           lines.push(
             "MMC read: dev # 0, block # \{block}, count 46 ... 46 blocks read: OK",
           )
+        }
+        for part in ["kernel", "fdt"] {
+          lines.push(
+            "## Loading " + part + " (any) from FIT Image at 58000000 ...",
+          )
+          lines.push("Verifying Hash Integrity ... sha256+ OK")
         }
         lines.append([
           "Starting kernel ...",
@@ -84,7 +90,7 @@ async test "fresh TF cards initialize independently and retain their offline HTT
               "tools/e2e.mbtx",
               "--",
               "bpi-r3-wired",
-              "raw",
+              "fit",
               dir + "/first",
               dir + "/first.pem",
               dir + "/" + name,
@@ -133,7 +139,7 @@ async test "TF reset requires committed intent and resumes partial cleanup" {
       let disk = dir + "/sd.img"
       let file = dir + "/state.ext4"
       async fn extract() {
-        @fs.write_binary(file, region(disk, 512 * mib, 32 * mib))
+        @fs.write_binary(file, region(disk, 80 * mib, 32 * mib))
       }
       async fn debug(cmd : String) -> String {
         @process.run(
@@ -165,7 +171,7 @@ async test "TF reset requires committed intent and resumes partial cleanup" {
         ] {
         seed(name)
       }
-      patch(disk, 512 * mib, @fs.read_binary(file))
+      patch(disk, 80 * mib, @fs.read_binary(file))
       let first = cold(dir)
       recover()
       assert_false(has("identity.tmp"))
@@ -178,7 +184,7 @@ async test "TF reset requires committed intent and resumes partial cleanup" {
       assert_false(has("settings"))
       seed("dhcp-radio.v1.tmp")
       seed("dhcp-radio.v1")
-      patch(disk, 512 * mib, @fs.read_binary(file))
+      patch(disk, 80 * mib, @fs.read_binary(file))
       assert_true(cold(dir) == first)
       recover()
       for
@@ -237,7 +243,7 @@ async test "unbooted TF rejects hidden data outside the application archive" {
   card("tf-local", dir => {
     let disk = dir + "/sd.img"
     let file = dir + "/state.ext4"
-    @fs.write_binary(file, region(disk, 512 * mib, 32 * mib))
+    @fs.write_binary(file, region(disk, 80 * mib, 32 * mib))
     async fn number(command : String, prefix : String) -> Int32 {
       for line in inspect("debugfs", ["-R", command, file]).split("\n") {
         if line.strip_prefix(prefix) is Some(rest) {
@@ -260,50 +266,4 @@ async test "unbooted TF rejects hidden data outside the application archive" {
       "unexpected payload at " + pos.to_string(),
     )
   })
-}
-
-///|
-async test "unbooted TF inventory rejects undeclared data and substituted resources" {
-  let raw = @lab.load("device-tf-local/boot.cpio")
-  template(false, input=raw)
-  fn offset(name : String) -> (Int32, Int32) raise {
-    let mut i = 0
-    while i + 110 < raw.length() {
-      fn field(k : Int32) -> Int32 raise {
-        let start = i + 6 + k * 8
-        @string.parse_int(@utf8.decode(raw[start:start + 8]), radix=16)
-      }
-      let n = field(11)
-      let data = (i + 110 + n + 3) & -4
-      if @utf8.decode(raw[i + 110:i + 110 + n - 1]) == name {
-        return (i, data)
-      }
-      i = (data + field(6) + 3) & -4
-    }
-    fail("missing fixture entry " + name)
-  }
-  async fn alter(at : Int32, value : Bytes, reason : String) {
-    let changed = @lab.join_bytes([
-      raw[:at].to_owned(),
-      value,
-      raw[at + value.length():].to_owned(),
-    ])
-    rejected(() => template(false, input=changed), reason)
-  }
-  let bad = "unexpected TF entry"
-  alter(offset("etc/group").0 + 110, b"etc/other", bad)
-  alter(offset("etc/admin.key").1, b"/state/data/server.key\x00", bad)
-  alter(offset("etc/tf-local").0 + 14, b"000041ed", bad)
-  alter(offset("dev/console").0 + 86, b"00000002", "wrong TF console")
-  alter(offset("sbin/lepus").0 + 22, b"000003e8", "ownership")
-  alter(
-    offset("www/tf-en.html").1,
-    @lab.load("pages/tf-zh-CN.html")[:128].to_owned(),
-    bad,
-  )
-  alter(
-    offset("www/web.wasm").1 + 128,
-    b"-----BEGIN PRIVATE KEY-----",
-    "private material",
-  )
 }

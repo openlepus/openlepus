@@ -11,6 +11,12 @@ Use the [pinned SDK](development.md#moonbit-nightly). Keep networking isolated, 
 
 The [ARM64 workflow](../.github/workflows/guest.yml) and [suite selection](../.github/ci/guest-plan.sh) define the current regression groups. Run the affected cases locally for diagnosis. Check [FreeBSD](../platform/freebsd/) and [Zephyr](../tests/zephyr/) independently.
 
+## Guest failure reports
+
+Download the first failed job’s `e2e-*` artifact within three days. For local runs, set `OPENLEPUS_E2E_EVIDENCE` to an absolute directory. The [report](../tests/e2e/host/lab/evidence.mbt) aligns guest, browser and network events on one clock per observed case and includes host CPU, memory and I/O pressure when available. A terminated runner may leave no report.
+
+Actions [mirrors isolated QEMU links](../tests/e2e/host/lab/capture.mbt) by default. Reports retain the last 24 protocol events per link for up to 16 links per case, without raw packets. A quiet link alone cannot establish packet loss. Set the repository variable `OPENLEPUS_E2E_CAPTURE=0` to disable the mirror or export `OPENLEPUS_E2E_CAPTURE=1` to enable it locally. Diagnostics level `off` disables it.
+
 ## Run a CI test group locally
 
 Use the same build directory and profile as the corresponding CI job. The [runner](../tools/e2e.mbtx) can preview a guest suite or run host checks directly.
@@ -24,7 +30,7 @@ moon run tools/e2e.mbtx -- --timeout-ms 30000 guest-plan
 
 The paths below use the [default build directory](development.md#build-directory) `_build/`. If you followed the nightly setup, read `_build/` as `$OPENLEPUS_BUILD_DIR/` and keep that variable set for both builds and tests.
 
-Install `qemu-system-arm`, Clang, LLD, the LLVM tools including `llvm-ar` and `llvm-strip`, GNU Make, binutils, GNU cpio, GNU tar, xz, patch, bc, bison, flex, OpenSSL, libelf and OpenSSL development headers, e2fsprogs and a browser test environment. The [system workflow](../.github/workflows/guest.yml) lists the Ubuntu packages for the lab and firmware builds. First builds download source archives and target packages.
+Install `qemu-system-arm`, Clang, LLD, the LLVM tools including `llvm-ar` and `llvm-strip`, GNU Make, binutils, GNU cpio, `libarchive-tools`, `squashfs-tools`, GNU tar, xz, patch, bc, bison, flex, OpenSSL, libelf and OpenSSL development headers, e2fsprogs and a browser test environment. The [system workflow](../.github/workflows/guest.yml) lists the Ubuntu packages for the lab and firmware builds. First builds download source archives and target packages.
 
 ```sh
 moon run tools/build.mbtx -- qemu
@@ -40,14 +46,14 @@ Run `moon run tools/run.mbtx -- test` for the dashboard and routing suites with 
 
 ## Standalone wired image
 
-Use the [guest build](#build-the-guests) with `device` in place of `lab` for a single private initramfs. Each build generates a new test identity. Keep `_build/device/` private, including the setup card and the boot archive with its TLS key. Leave `OPENLEPUS_SERVICES`, `OPENLEPUS_EFI` and `OPENLEPUS_DIRECT_EFI` unset.
+Use the [guest build](#build-the-guests) with `device` in place of `lab` for a private SquashFS root. Each build generates a new test identity. Keep `_build/device/` private, including the setup card and the root filesystem with its TLS key. Leave `OPENLEPUS_SERVICES`, `OPENLEPUS_EFI` and `OPENLEPUS_DIRECT_EFI` unset.
 
 ```sh
 moon run tools/image.mbtx -- device
 moon run tools/e2e.mbtx -- embedded-lan
 ```
 
-The [ARM64 test](../tests/e2e/host/lan/embedded_lan_test.mbt) boots `device/boot.cpio` directly on QEMU `virt` with an empty ext4 disk at `/dev/vda`. The controller starts one DHCPv4 server and one DNS forwarder. Both workers ship in the archive alongside the manager and controller. A missing worker fails startup. There is no dnsmasq fallback.
+The [ARM64 test](../tests/e2e/host/lan/embedded_lan_test.mbt) boots `device/root.sqfs` directly on QEMU `virt` with an empty ext4 disk at `/dev/vda`. The controller starts one DHCPv4 server and one DNS forwarder. A missing worker fails startup. There is no dnsmasq fallback.
 
 An isolated Ethernet client obtains a lease and resolves its local name. A second boot reuses the disk and exposes only local HTTPS over loopback. The browser verifies the matching certificate and checks the saved lease. This test covers direct Linux boot in emulation. Physical port mapping and board storage need separate verification.
 
@@ -63,7 +69,7 @@ build_dir=$(moon run tools/build.mbtx -- root)
 
 ### Boot from a virtual microSD card
 
-Install the Linux and browser prerequisites above, `gdisk`, `gzip` and the device tree compiler with `fdtoverlay`, `fdtget` and `fdtput`. Use a private build directory. Keep `OPENLEPUS_SERVICES`, `OPENLEPUS_EFI` and `OPENLEPUS_DIRECT_EFI` unset.
+Install the Linux and browser prerequisites above, `gdisk`, `gzip`, `u-boot-tools` and the device tree compiler with `fdtoverlay`, `fdtget` and `fdtput`. Use a private build directory. Keep `OPENLEPUS_SERVICES`, `OPENLEPUS_EFI` and `OPENLEPUS_DIRECT_EFI` unset.
 
 ```sh
 moon run tools/build.mbtx -- --jobs 6 kernel bpi-r3

@@ -5,10 +5,10 @@ fn digest(data : Bytes) -> String {
 
 ///|
 async fn compact(kind : String) -> Unit {
-  let path = @lab.artifact("bpi-r3/compact-" + kind + "-disk/sd.img")
+  let path = @lab.artifact("bpi-r3/tf-local-" + kind + "-disk/sd.img")
   let dir = @fs.tmpdir(prefix="compact-r3-")
   defer @async.protect_from_cancel(() => @fs.remove(dir, recursive=true))
-  ignore(gpt(path, 240L * 1048576L, compact=true))
+  ignore(gpt(path, 240L * 1048576L))
   fresh_state(dir, path)
   let pins = @fs.read_text(@lab.root + "/platform/boards/bpi-r3/compact.sha256")
   assert_eq(
@@ -85,6 +85,14 @@ async fn compact(kind : String) -> Unit {
   let used = le(header, 40, n=8)
   assert_true(used > 96L && used <= 16L * 1048576L)
   @fs.write_binary(root, region(path, 112 * mib, used.to_int()))
+  let source = @lab.load(
+    if rescue {
+      "device-tf-local/root.sqfs"
+    } else {
+      "device-tf-local-native-shell/root.sqfs"
+    },
+  )
+  assert_true(region(path, 112 * mib, source.length()) == source)
   let program = if rescue { "lepus" } else { "lepus-maintenance" }
   let bin = @lab.load("aarch64/" + program)
   assert_true(
@@ -115,29 +123,16 @@ async test "Compact SD native-shell" {
 }
 
 ///|
-async test "Compact SD keeps its wired identity across cold boots and read-only Rescue" {
+async test "Compact SD automatically enters read-only Rescue after SquashFS damage" {
   card(
-    "compact-rescue",
+    "tf-local-rescue",
     dir => {
-      // The emulated SD controller needs a power-of-two capacity. Only
-      // enlarge the disposable copy. The disk tests check the original GPT.
       let path = dir + "/sd.img"
-      ignore(run("truncate", ["-s", "256M", path]))
-      ignore(run("sgdisk", ["-e", path]))
-      let first = cold(dir)
-      let before = run("sha256sum", [path])
-      boot(dir, b => b.read_only(false), rescue=true, manual=true, web=true)
-      assert_true(before == run("sha256sum", [path]))
-      assert_true(first == cold(dir))
+      expand_card(dir)
+      assert_true(region(path, 112 * mib, 4) == b"hsqs")
       patch(path, 112 * mib, b"BAD!")
       let damaged = run("sha256sum", [path])
-      boot(
-        dir,
-        b => b.read_only(false),
-        fixture="damaged-root",
-        rescue=true,
-        web=true,
-      )
+      boot(dir, b => b.read_only(false), rescue=true, web=true)
       assert_true(damaged == run("sha256sum", [path]))
     },
     deadline=240000,

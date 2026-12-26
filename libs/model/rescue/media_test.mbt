@@ -1,5 +1,5 @@
 ///|
-test "recognize only the three exact little-endian partition extents" {
+test "recognize only the four exact little-endian partition extents" {
   let entry = b"\x00\x00\x00\x00\x83\x00\x00\x00"
   let mbr = Bytes::make(446, 0) +
     entry +
@@ -8,11 +8,12 @@ test "recognize only the three exact little-endian partition extents" {
     b"\x00\x88\x00\x00\x00\x00\x01\x00" +
     entry +
     b"\x00\x88\x01\x00\x00\x00\x03\x00" +
-    Bytes::make(16, 0) +
+    entry +
+    b"\x80\x00\x00\x00\x80\x00\x00\x00" +
     b"\x55\xaa"
   let marker = b"OLRCvirt-a64" + Bytes::make(500, 0)
   assert_true(@rescue.supported(mbr, marker))
-  for i in [450, 454, 458, 466, 470, 474, 482, 486, 490, 494, 510] {
+  for i in [450, 454, 458, 466, 470, 474, 482, 486, 490, 498, 502, 506, 510] {
     let changed = mbr.to_fixedarray()
     changed[i] = 0xff
     assert_false(@rescue.supported(Bytes::from_array(changed[:]), marker))

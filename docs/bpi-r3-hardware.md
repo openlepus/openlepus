@@ -18,7 +18,7 @@ Use the LAN jack in the four-port block nearest the standalone WAN jack. On the 
 
 Use the generic `--tf-local` profile only on a board without verified factory addresses. A fresh state partition permits offline generation of local Ethernet addresses, device identity and a TLS key. Missing or corrupt established identity blocks startup. A provisioned image with known addresses contains private credentials and must stay private.
 
-After [preparing the board emulator and kernel](testing.md#boot-from-a-virtual-microsd-card), build the 4 GiB initramfs lab layout in a private build directory and test only disposable copies.
+After [preparing the board emulator and kernel](testing.md#boot-from-a-virtual-microsd-card), build the shared [Compact SD layout](#compact-sd) in a private build directory and test only disposable copies.
 
 ```sh
 moon run tools/build.mbtx -- arm64 device
@@ -37,7 +37,7 @@ See the [operations test](../tests/e2e/host/bpi_r3/operations_test.mbt) for rest
 
 ### Compact SD
 
-Use the same local-address kernel and userspace prerequisites above.
+All BPI-R3 SD images use this layout. The commands below build the two optional local-address variants.
 Install the Ubuntu packages `libarchive-tools`, `squashfs-tools` and
 `u-boot-tools`. The builder downloads the [pinned SD archive](../platform/boards/bpi-r3/compact-release.sha256)
 from the [firmware prerelease](https://github.com/openlepus/openlepus-firmware/releases/tag/firmware-v0.0.1-rc.1)
@@ -48,9 +48,9 @@ A mismatch stops the build.
 ```sh
 moon run tools/image.mbtx -- device --tf-local
 moon run tools/firmware.mbtx -- rescue --efi-only
-moon run tools/image.mbtx -- bpi-r3 --tf-local --rescue --compact
+moon run tools/image.mbtx -- bpi-r3 --tf-local --rescue
 moon run tools/image.mbtx -- device --tf-local --native-shell
-moon run tools/image.mbtx -- bpi-r3 --tf-local --native-shell --compact
+moon run tools/image.mbtx -- bpi-r3 --tf-local --native-shell
 moon run tools/e2e.mbtx -- bpi-r3-compact
 ```
 
@@ -59,9 +59,9 @@ run `make compact` and `make verify-compact` there, then pass its
 `build/compact` directory after `--compact` in each board command. This
 bypasses the download and retains the same component checks.
 
-Under the build directory, `bpi-r3/compact-rescue-disk/sd.img` has a
+Under the build directory, `bpi-r3/tf-local-rescue-disk/sd.img` has a
 separate read-only EFI Rescue and no maintenance shell.
-`bpi-r3/compact-native-shell-disk/sd.img` enables local maintenance and
+`bpi-r3/tf-local-native-shell-disk/sd.img` enables local maintenance and
 omits EFI Rescue. Both use a [FIT](../platform/boards/bpi-r3/compact.its)
 at 64 MiB (p7) and a fresh 32 MiB state partition at 80 MiB (p8). Linux mounts
 partition 9 at 112 MiB as a read-only SquashFS root (Zstd, 128 KiB blocks).
@@ -75,7 +75,7 @@ These commands create regular files for exactly 491,520 sectors of
 512 bytes (240 MiB). The backup GPT uses the last sector. Do not truncate
 the image or assume that every nominal 256 MB card matches. The tests
 inspect both images and boot a disposable copy of the Rescue variant
-in the BPI-R3 emulator. The 4 GiB lab images still boot an initramfs.
+in the BPI-R3 emulator. Only disposable emulator copies are expanded to 256 MiB.
 
 The native Shell build is for isolated maintenance only. Anyone with console access can use it without a password. Keep it out of release media.
 

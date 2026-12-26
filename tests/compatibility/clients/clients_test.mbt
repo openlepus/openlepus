@@ -72,7 +72,10 @@ async test "BusyBox udhcpc accepts the address, route and DNS offered by OpenLep
     let server = @lab.console(group, router)
     defer @async.protect_from_cancel(() => server.machine.stop())
     ignore(server.until("routing ready wan=eth1 lan=eth0"))
-    let args = @lab.qemu(image, "mac80211_hwsim.radios=0")
+    let args = @lab.qemu(
+      @lab.pack_root(dir + "/client.sqfs", [image]),
+      "mac80211_hwsim.radios=0",
+    )
     @lab.link(args, "lan", "03:02", "server=off," + link)
     let peer = @lab.console(group, args)
     defer @async.protect_from_cancel(() => peer.machine.stop())

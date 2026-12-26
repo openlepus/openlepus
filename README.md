@@ -66,7 +66,7 @@ Each service uses only part of the executable. Linux maps code pages on demand, 
 
 Local ARM64 device and guest builds group functions by service using LLVM and LLD. [Release builds](https://github.com/openlepus/openlepus/pull/527) also sample startup in QEMU and relink the same object to keep each service’s startup code together. Replaying the saved `startup.profile` with identical inputs reproduces the layout. A fresh sample can vary with scheduling.
 
-On [Compact SD](docs/bpi-r3-hardware.md#compact-sd), Linux reads the read-only SquashFS root on demand. U-Boot has already read the compressed image once to verify it. With initramfs, the whole executable is already in RAM.
+Development, test and release images use read-only SquashFS roots. Linux loads executable pages on demand. On [BPI-R3](docs/bpi-r3-hardware.md#compact-sd), U-Boot first reads the compressed root in full to verify it. Code placement can reduce Linux reads during startup, but the firmware still verifies the same number of bytes for a given image.
 
 ### Why refresh the startup profile?
 

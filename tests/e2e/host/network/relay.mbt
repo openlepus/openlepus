@@ -15,7 +15,7 @@ pub async fn relay(
   let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
   defer listener.close()
   let args = @lab.qemu(
-    @lab.artifact("lab.cpio"),
+    @lab.artifact("lab.sqfs"),
     "OPENLEPUS_STATION=verify OPENLEPUS_ROLE=client" +
     (if installed { " OPENLEPUS_ORIGIN=verify" } else { "" }),
   )

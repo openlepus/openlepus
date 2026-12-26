@@ -10,13 +10,12 @@ async fn wired_https(
     let port = @lab.free_port()
     let debug = @env.get_env_var("OPENLEPUS_TEST_LOG")
     let enabled = cold && debug != Some("off")
-    let image = @lab.wired_image(dir, services=profile)
     let args = @lab.qemu(
-      if enabled {
-        trace_image(dir, image)
-      } else {
-        image
-      },
+      @lab.wired_image(
+        dir,
+        services=profile,
+        extra?=if enabled { Some(trace_layer(dir)) } else { None },
+      ),
       "OPENLEPUS_ROLE=router mac80211_hwsim.radios=0 OPENLEPUS_WAN=eth1 OPENLEPUS_LAN=eth0 OPENLEPUS_SERVICES=" +
       profile,
     )

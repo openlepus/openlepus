@@ -78,7 +78,7 @@ fn classify(text : String) -> String? raise {
     guard block.strip_suffix(",") is Some(number) else { fail("bad block") }
     return Some(number.to_owned())
   }
-  for name in ["kernel", "ramdisk", "fdt"] {
+  for name in ["kernel", "fdt"] {
     if text.has_prefix("## Loading " + name + " (any) from FIT Image ") {
       return Some(name)
     }
@@ -116,12 +116,13 @@ fn trace(
     "F0: 102B 0000", "F5: 0000 0000", "BL2", "cold", "U-Boot", "env", "env", "131072",
   ]
   match profile {
-    "raw" => steps.append(["262144", "524288"])
-    "fit" =>
-      for name in ["kernel", "ramdisk", "fdt"] {
+    "fit" => {
+      steps.push("229376")
+      for name in ["kernel", "fdt"] {
         steps.append([name, "Verifying Hash Integrity ... sha256+ OK"])
       }
-    _ => fail("choose raw or fit")
+    }
+    _ => fail("expected fit")
   }
   steps.append(["Starting kernel ...", "init: ready pid=1"])
   if paired {

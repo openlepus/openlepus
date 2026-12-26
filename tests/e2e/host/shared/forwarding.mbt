@@ -20,9 +20,8 @@ pub fn stages(path : String) -> Array[Array[String]] {
     } else {
       ["linux", "handoff"]
     },
-    ["unpack", "linux"],
-    ["initrd", "unpack"],
-    ["init", "initrd"],
+    ["root", "linux"],
+    ["init", "root"],
     ["pid1", "init"],
     ["owner", "pid1"],
     ["ports", "owner"],
@@ -73,8 +72,7 @@ fn banner(line : String) -> String {
       ("OpenLepus EFI: start slot A trial=0", "handoff"),
       ("OpenLepus EFI: Linux EFI stub", "handoff"),
       ("Booting Linux on physical CPU", "linux"),
-      ("Unpacking initramfs", "unpack"),
-      ("Freeing initrd memory", "initrd"),
+      ("VFS: Mounted root (squashfs filesystem) readonly", "root"),
       ("Run /init as init process", "init"),
       ("Run /observer as init process", "init"),
     ] {

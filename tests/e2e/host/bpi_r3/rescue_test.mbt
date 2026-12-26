@@ -142,20 +142,15 @@ async fn rescue(manual : Bool) -> Unit {
     target,
     dir => {
       let disk = dir + "/sd.img"
-      let mut id = ""
-      if manual && target == "tf-local-rescue" {
-        boot(
-          dir,
-          b => {
-            id = b.log.identity
-            b.check_wired(id)
-          },
-          web=true,
-        )
+      expand_card(dir)
+      let first = if manual && target == "tf-local-rescue" {
+        Some(cold(dir))
+      } else {
+        None
       }
       if !manual {
-        let offset = 64 * 1048576 + 56
-        assert_true(region(disk, offset, 4) == b"ARMd")
+        let offset = 64 * 1048576
+        assert_true(region(disk, offset, 4) == b"\xd0\x0d\xfe\xed")
         patch(disk, offset, Bytes::make(4, 0))
       }
       let before = run("sha256sum", [disk])
@@ -171,17 +166,10 @@ async fn rescue(manual : Bool) -> Unit {
         web=true,
       )
       assert_true(before == run("sha256sum", [disk]))
-      if manual {
-        boot(
-          dir,
-          b => {
-            if id != "" {
-              assert_true(id == b.log.identity)
-              b.check_wired(id)
-            }
-          },
-          web=true,
-        )
+      if first is Some(identity) {
+        assert_true(cold(dir) == identity)
+      } else if manual {
+        boot(dir, _ => (), web=true)
       }
     },
     deadline=if manual { 180000 } else { 120000 },

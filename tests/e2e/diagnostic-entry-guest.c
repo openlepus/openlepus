@@ -62,8 +62,7 @@ void start(long *stack) {
   char **argv = (char **)(stack + 1), **env = argv + argc + 1;
   long child = sc(220, 17, 0, 0, 0, 0, 0);
   if (!child) { check(); sc(93, 0, 0, 0, 0, 0, 0); }
-  sc(38, -100, (long)"/init", -100, (long)"/init.wrapper", 0, 0);
-  sc(38, -100, (long)"/init.real", -100, (long)"/init", 0, 0);
+  argv[0] = "/init";
   sc(221, (long)"/init", (long)argv, (long)env, 0, 0, 0);
   sc(93, 127, 0, 0, 0, 0, 0);
   __builtin_unreachable();

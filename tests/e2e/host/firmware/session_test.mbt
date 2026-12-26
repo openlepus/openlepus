@@ -221,8 +221,8 @@ async test "isolated IPv4 routing and HTTPS subscriptions" {
       ignore(router.until(selected("A", 0)))
       if !direct {
         assert_true(router.until("efi: EFI v").contains("."))
-        assert_true(router.until("INITRD=0x").contains("efi:"))
       }
+      ignore(router.until("VFS: Mounted root (squashfs filesystem) readonly"))
       ignore(router.until("init: ready pid=1"))
       b.dashboard("links")
       if direct && !install {

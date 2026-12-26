@@ -122,8 +122,7 @@ void start(long *stack) {
     fault();
     sc(93, 0, 0, 0, 0, 0, 0);
   }
-  sc(38, -100, (long)"/init", -100, (long)"/init.wrapper", 0, 0);
-  sc(38, -100, (long)"/init.real", -100, (long)"/init", 0, 0);
+  argv[0] = "/init";
   sc(221, (long)"/init", (long)argv, (long)env, 0, 0, 0);
   sc(93, 127, 0, 0, 0, 0, 0);
   __builtin_unreachable();

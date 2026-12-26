@@ -175,4 +175,4 @@ The [userspace cache](../.github/ci/userspace-inputs.sh) separates programs from
 
 Review [Actions](https://github.com/openlepus/openlepus/actions) for the latest revision. Search for `e2e-ms` to compare fixture, routing and browser timings. Routing tests reuse the probe with separate browser sessions. Some tests overlap, so use job start and end times for runner totals.
 
-Investigate failures before retrying. See [testing](testing.md) for local reproduction. After merge, match the workflows to the merged revision.
+Investigate failures before retrying. Check the [failure report](testing.md#guest-failure-reports) from the first attempt before reproducing the case locally. After merge, match the workflows to the merged revision.

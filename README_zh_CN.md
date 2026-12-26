@@ -66,7 +66,7 @@ OpenLepus 使用[多入口可执行文件（multi-call binary）](docs/architect
 
 本地构建 ARM64 设备和虚拟机镜像时，使用 LLVM 和 LLD 按服务排列函数。[正式镜像构建](https://github.com/openlepus/openlepus/pull/527)还会在 QEMU 中采样启动过程，再用同一个目标文件重新链接，将各服务的启动代码集中排列。调度差异可能影响每次采样的结果。使用相同的构建输入和保存的 `startup.profile` 可以复现布局。
 
-在 [Compact SD](docs/bpi-r3-hardware.md#compact-sd) 上，Linux 按需读取只读的 SquashFS 根文件系统。在此之前，U-Boot 已为校验读取过一次完整的压缩镜像。使用 initramfs 时，整个可执行文件已经驻留在内存中。
+开发、测试和发布用的 Linux 镜像都使用只读 SquashFS 根文件系统。Linux 按需加载可执行文件的代码页。在 [BPI-R3](docs/bpi-r3-hardware.md#compact-sd) 上，U-Boot 会先完整读取压缩后的根文件系统进行校验。代码布局可以减少 Linux 启动时的读取量，但固件仍需校验整份镜像中的根文件系统。
 
 ### 为什么要更新启动采样数据？
 

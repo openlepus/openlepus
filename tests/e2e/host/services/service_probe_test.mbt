@@ -33,10 +33,11 @@ fn linux(image : String, args : String) -> Array[String] {
     "-no-reboot",
     "-kernel",
     @lab.artifact("kernel/out/arch/arm64/boot/Image"),
-    "-initrd",
-    image,
+    ..@lab.root_disk(image),
     "-append",
-    "console=ttyAMA0 earlycon=pl011,0x09000000 rdinit=/init mac80211_hwsim.radios=0 " +
+    "console=ttyAMA0 earlycon=pl011,0x09000000 " +
+    @lab.root_args +
+    " mac80211_hwsim.radios=0 " +
     args,
   ]
 }
@@ -103,7 +104,7 @@ async fn probe_client(
     group,
     [
       ..linux(
-        @lab.artifact("lab.cpio"),
+        @lab.artifact("lab.sqfs"),
         "OPENLEPUS_STATION=verify OPENLEPUS_ROLE=probe-client OPENLEPUS_PROBE_PEER=" +
         peer,
       ),
@@ -130,7 +131,7 @@ async fn probe_linux() -> Unit {
         group,
         [
           ..linux(
-            @lab.artifact("lab.cpio"),
+            @lab.artifact("lab.sqfs"),
             "OPENLEPUS_STATION=verify OPENLEPUS_ROLE=probe-server",
           ),
           ..nic("lan", port, "03:01"),
