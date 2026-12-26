@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The caller already excludes documentation-only changes.
+# An empty suite list skips ARM64 for documentation-only changes.
 set -euo pipefail
 full=(network native services efi boot media install rescue)
 board=true
@@ -16,15 +16,16 @@ elif [[ -z "$TOOLCHAIN" ]]; then
 elif [[ "$GITHUB_EVENT_NAME" == pull_request || "$GITHUB_EVENT_NAME" == merge_group ]]; then
   test -s "$RUNNER_TEMP/guest-paths"
   board=false
-  selected=(smoke)
+  selected=()
   while IFS= read -r -d '' path; do
+    case "$path" in docs/*|*.md) continue ;; esac
+    if (( ! ${#selected[@]} )); then selected=(smoke); fi
     case "$path" in
       apps/dashboard/public/transfer.js|apps/dashboard/settings.mbt|apps/dashboard/wireless.mbt|apps/dashboard/trial.mbt|tests/e2e/browser/routing/wireless.mbt)
         full_trials=true
         selected+=(network) ;;
     esac
     case "$path" in
-      docs/*|*.md) ;;
       */moon.mod|*/moon.pkg|apps/network/command.mbt|apps/network/command_catalog/*|apps/manager/system/*)
         selected=("${full[@]}")
         board=true ;;
@@ -72,8 +73,7 @@ if [[ " ${selected[*]} " == *" media "* ]]; then
   selected+=(media-checks)
 fi
 suites=$(jq -cn --args '$ARGS.positional | unique' "${selected[@]}")
-echo "board=$board" >> "$GITHUB_OUTPUT"
-echo "storage=$storage" >> "$GITHUB_OUTPUT"
-echo "full_trials=$full_trials" >> "$GITHUB_OUTPUT"
-echo "suites=$suites" >> "$GITHUB_OUTPUT"
+jq -cn --argjson board "$board" --argjson storage "$storage" \
+  --argjson full_trials "$full_trials" --argjson suites "$suites" \
+  '{$board, $storage, $full_trials, $suites}' > "$RUNNER_TEMP/selection.json"
 echo "ARM64 suites $suites, BPI-R3 $board, extra storage replay $storage, full trial override $full_trials" >> "$GITHUB_STEP_SUMMARY"
