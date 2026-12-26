@@ -52,11 +52,23 @@ Sans-I/O protocols process packets, events and time. Platform adapters supply th
 
 Many existing daemons expect a running OS with sockets, files and processes. Web Rescue needs to answer HTTP requests before Linux starts. UEFI can also give a directly connected computer an address and resolve `rescue.test`. OpenLepus can reuse protocol decisions with firmware I/O, and builds the same Rescue server for UEFI and U-Boot. It still uses libraries such as lwIP for transport.
 
-### Why use LLVM for native builds?
+### Why do Linux services share a multi-call binary?
 
-MoonBit emits native object files directly. The [ARM64 toolchain](tools/driver.mbtx) uses LLD to link the Linux services into one executable called a *multi-call binary*. Each service runs in its own process and can share read-only code pages with the others. The linker also gives us a place to group functions used by the same service so its working set can span fewer pages.
+Several services use the same MoonBit runtime, libraries and dependencies. Linking each service statically into a separate file duplicates common code. Linux normally caches those copies separately, even when the bytes match.
 
-An early ARM64 QEMU comparison kept PID 1 separate and combined four service executables, including two test workers. Across ten boots per layout on one vCPU, median proportional memory use (PSS) for all five processes fell from 3,804 to 2,588 KiB (32%). This measured executable sharing. The [current build](tools/build.mbtx) does not specify a per-service symbol order.
+A [multi-call binary](docs/service-management.md) lets several command names point to the same executable. Each service runs in its own process. Linux can map the same read-only code pages into all of them. Each process still needs its own stack, heap and page tables.
+
+In an [early ARM64 QEMU experiment](https://github.com/openlepus/openlepus/pull/511), four services shared one executable while PID 1 stayed separate. Two services were test workers. Over ten boots per layout, median total proportional set size (PSS) for all five processes fell from **3,804 to 2,588 KiB (32%)**. PSS divides the cost of shared resident pages among the processes mapping them.
+
+### Why use LLVM to group functions in that binary?
+
+The combined executable is larger than a typical individual service. When a process touches a code page without a present page-table entry, a page fault lets Linux map it on demand. If a service uses functions scattered throughout the file, it can touch many pages. Placing related functions together lets each page cover more useful work. On disk, read-ahead can bring nearby code into memory before the next access. It can also fetch unused pages.
+
+MoonBit’s LLVM backend can emit assembly with function symbols. An [experimental ARM64 build](https://github.com/openlepus/openlepus/pull/514) groups functions by service before linking and can place functions used during startup together. Stripping the symbol table preserves this layout.
+
+Over 12 QEMU boots per layout with initramfs, median total PSS for six services was **8,298 KiB** by default, **8,237 KiB** with service grouping and **6,573 KiB** with startup grouping added. Median minor faults fell from 1,748 to 1,667. The whole file remained in RAM. System-wide available memory barely changed.
+
+On SquashFS, the device matters. With the virtual SD card’s default 128 KiB read-ahead, grouping service and startup code reduced median reads from **1,857 to 1,202 KiB**. With 8 MiB read-ahead on a virtio disk, both layouts filled the file cache with the entire executable and reads did not decrease.
 
 ## Development
 
