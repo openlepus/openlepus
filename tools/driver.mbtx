@@ -3,6 +3,7 @@ import {
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/process",
   "moonbitlang/core/env",
+  "moonbitlang/core/test",
   "openlepus/moonsh@0.4.0" @sh,
 }
 ----
@@ -19,15 +20,24 @@ async fn main {
     .map(pair => pair.1.to_owned())
     .unwrap_or(path)
   let (program, flags) = match name {
-    "arm64-moonc" => {
-      let subcommand = match args {
-        ["-rsp-file", file, ..] => @fs.read_lines(file).get(0)
-        _ => args.get(0)
+    "arm64-moonc" | "arm64-ordered-moonc" => {
+      let expanded = match args {
+        ["-rsp-file", file, ..] => @fs.read_lines(file)
+        _ => args
       }
-      if subcommand == Some("link-core") {
+      if expanded.get(0) == Some("link-core") {
+        let output = if name == "arm64-ordered-moonc" {
+          service_output(expanded)
+        } else {
+          None
+        }
         args.append([
           "-llvm-target", "aarch64-unknown-linux-musl", "-llvm-opt", "2",
         ])
+        if output is Some(file) {
+          compile_services(args, file)
+          return
+        }
       }
       ("moonc", args)
     }
@@ -87,4 +97,153 @@ fn musl(root : String, args : Array[String]) -> Array[String] {
     root + "/libclang_rt.builtins-aarch64.a",
     lib + "/crtn.o",
   ]
+}
+
+///|
+// Only a placement hint. Generic functions can refer to several packages.
+fn service_section(symbol : StringView) -> String {
+  if symbol.contains("openlepus7daemons5dhcpd") ||
+    symbol.contains("openlepus7daemons8internal12dhcp__worker") ||
+    symbol.contains("openlepus5model7service4dhcp") {
+    "dhcpd"
+  } else if symbol.contains("openlepus7daemons4dnsd") ||
+    symbol.contains("openlepus5model7service3dns") {
+    "dnsd"
+  } else if symbol.contains("openlepus7daemons4ntpd") ||
+    symbol.contains("openlepus5model7service3ntp") {
+    "ntpd"
+  } else if symbol.contains("openlepus7daemons5httpd") ||
+    symbol.contains("moonbitstack7moontls") {
+    "httpd"
+  } else if symbol.contains("openlepus7network") ||
+    symbol.contains("openlepus8services7netlink") {
+    "network"
+  } else if symbol.contains("openlepus7manager") ||
+    symbol.contains("openlepus8services4feed") ||
+    symbol.contains("openlepus8services8firmware") {
+    "manager"
+  } else {
+    "shared"
+  }
+}
+
+///|
+fn service_output(args : Array[String]) -> String? raise {
+  guard args.contains("openlepus/network/providers_production") else {
+    return None
+  }
+  for i, arg in args {
+    if arg == "-o" &&
+      args.get(i + 1) is Some(path) &&
+      path.has_suffix("/providers_production.o") {
+      return Some(path)
+    }
+  }
+  fail("Missing production service object path")
+}
+
+///|
+// The pinned LLVM backend emits one .text section. Switch sections at
+// function boundaries and let the assembler resolve labels and jump tables.
+// Section names are fixed here. Profiles only select existing symbols.
+fn group_services(assembly : String, startup : Array[String]) -> String raise {
+  let hot : Map[String, Bool] = Map([])
+  for name in startup {
+    hot[name] = true
+  }
+  let seen : Map[String, Bool] = Map([])
+  let result = StringBuilder()
+  let chunks = assembly.split("\n\t.type\t")
+  guard chunks.next() is Some(first) else { fail("Missing assembly") }
+  result.write_view(first)
+  for chunk in chunks {
+    if chunk.before("\n") is Some(line) &&
+      line.strip_suffix(",@function") is Some(symbol) {
+      let group = service_section(symbol)
+      seen[group] = true
+      let phase = if startup.is_empty() {
+        ""
+      } else if hot.contains(symbol.to_owned()) {
+        hot.remove(symbol.to_owned())
+        ".start"
+      } else {
+        ".other"
+      }
+      result.write_string(
+        "\n\t.section\t.text.openlepus.\{group}\{phase},\"ax\",@progbits",
+      )
+    }
+    result.write_string("\n\t.type\t")
+    result.write_view(chunk)
+  }
+  for
+    group in ["dhcpd", "dnsd", "ntpd", "httpd", "manager", "network", "shared"] {
+    guard seen.contains(group) else {
+      fail("Missing service section: \{group}")
+    }
+  }
+  guard hot.is_empty() else { fail("Startup profile contains unknown symbols") }
+  result.to_string()
+}
+
+///|
+async fn compile_services(args : Array[String], output : String) -> Unit {
+  let profile = @env.get_env_var("OPENLEPUS_STARTUP_SYMBOLS").unwrap_or("")
+  let startup = if profile.is_empty() {
+    []
+  } else {
+    let names = @fs.read_lines(profile)
+    guard !names.is_empty() else { fail("Empty startup profile") }
+    names
+  }
+  let dir = @fs.tmpdir(prefix="openlepus-layout")
+  defer @fs.remove(dir, recursive=true)
+  let source = dir + "/services.s"
+  ignore(@process.run("moonc", [..args, "-S"]))
+  let grouped = group_services(@fs.read_text(output), startup)
+  @fs.remove(output)
+  @fs.write_text(source, grouped)
+  ignore(
+    @process.run("clang", [
+      "--target=aarch64-linux-musl", "-c", source, "-o", output,
+    ]),
+  )
+}
+
+///|
+test "only the production multi-call entry opts into service layout" {
+  let main = "openlepus/network/providers_production"
+  let path = "/tmp/with spaces/providers_production.o"
+  assert_eq(
+    service_output(["link-core", "-main", main, "-o", path]),
+    Some(path),
+  )
+  assert_eq(
+    service_output([
+      "link-core", "-main", "openlepus/network/providers", "-o", path,
+    ]),
+    None,
+  )
+  ignore(@test.expect_error(() => service_output(["link-core", "-main", main])))
+}
+
+///|
+test "startup sections separate hot and cold functions and preserve data" {
+  let symbols = [
+    "openlepus7daemons5dhcpd", "openlepus7daemons4dnsd", "openlepus7daemons4ntpd",
+    "openlepus7daemons5httpd", "openlepus7manager", "openlepus7network", "other",
+    "openlepus7networkCold",
+  ]
+  let data = "\n\t.type\tthing,@object\nthing:\n\t.word\t1\n"
+  let input = "\t.text" +
+    symbols.map(s => "\n\t.type\t\{s},@function\n\{s}:\n\tret").join("") +
+    data
+  let grouped = group_services(input, ["openlepus7network"])
+  assert_true(grouped.contains(".text.openlepus.network.start,"))
+  assert_true(grouped.contains(".text.openlepus.network.other,"))
+  assert_true(grouped.has_suffix(data))
+  assert_eq(grouped.split(".text.openlepus.").count(), symbols.length() + 1)
+  assert_true(group_services(input, []).contains(".text.openlepus.network,"))
+  ignore(@test.expect_error(() => group_services(input, ["stale"])))
+  ignore(@test.expect_error(() => group_services(data, [])))
 }
