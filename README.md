@@ -38,11 +38,11 @@ OpenLepus is an open-source home router OS written in MoonBit. Connect over Ethe
 
 ## Architecture
 
-The dashboard and device share typed models and validation. Linux and FreeBSD reuse application code for DHCP, DNS, HTTP and management. Web Rescue runs only in UEFI or U-Boot recovery mode. Normal startup and dashboard access are independent of it.
+Linux and FreeBSD share DHCP, DNS, HTTP and management code. Each build selects the services it supports. Web Rescue runs only in UEFI or U-Boot recovery mode. Normal boot skips it.
 
 ![Shared services and platform-independent protocols above I/O adapters. FreeBSD and Zephyr RTOS are experimental.](docs/diagrams/architecture-en.svg)
 
-Sans-I/O protocols process packets, events and time. Platform adapters supply the I/O. Each build selects the services its target can run. FreeBSD and Zephyr RTOS are experiments in portability.
+Sans-I/O protocols process packets, events and time. Platform adapters handle I/O. FreeBSD and Zephyr RTOS are experimental ports that test this separation.
 
 [Explore the architecture](docs/architecture.md) · [Compare platform capabilities](docs/platforms.md)
 
@@ -56,7 +56,7 @@ Many existing daemons expect a running OS with sockets, files and processes. Web
 
 Several services use the same MoonBit runtime, libraries and dependencies. Linking each service statically into a separate file duplicates common code. Linux normally caches those copies separately, even when the bytes match.
 
-A [multi-call binary](docs/service-management.md) lets several command names point to the same executable. Each service runs in its own process. Linux can map the same read-only code pages into all of them. Each process still needs its own stack, heap and page tables.
+A [multi-call binary](docs/architecture.md#linux-processes) lets several command names point to the same executable. Each service runs in its own process. Linux can map the same read-only code pages into all of them. Each process still needs its own stack, heap and page tables.
 
 In an [early ARM64 QEMU experiment](https://github.com/openlepus/openlepus/pull/511), four services shared one executable while PID 1 stayed separate. Two services were test workers. Over ten boots per layout, median total proportional set size (PSS) for all five processes fell from **3,804 to 2,588 KiB (32%)**. PSS divides the cost of shared resident pages among the processes mapping them.
 
@@ -64,11 +64,11 @@ In an [early ARM64 QEMU experiment](https://github.com/openlepus/openlepus/pull/
 
 Each service uses only part of the executable. Linux maps code pages on demand, but scattered functions can make a short startup path touch many pages. Read-ahead may fetch nearby code before it runs or bring in pages the service never uses.
 
-Local ARM64 device and guest builds use LLVM function sections and LLD to group functions by service. [Release builds](https://github.com/openlepus/openlepus/pull/527) also sample startup in QEMU and relink the same object to keep each service’s startup code together. Replaying the saved `startup.profile` with identical inputs reproduces the layout. A fresh sample can vary with scheduling.
+Local ARM64 device and guest builds group functions by service using LLVM and LLD. [Release builds](https://github.com/openlepus/openlepus/pull/527) also sample startup in QEMU and relink the same object to keep each service’s startup code together. Replaying the saved `startup.profile` with identical inputs reproduces the layout. A fresh sample can vary with scheduling.
 
 On [Compact SD](docs/bpi-r3-hardware.md#compact-sd), Linux reads the read-only SquashFS root on demand. U-Boot has already read the compressed image once to verify it. With initramfs, the whole executable is already in RAM.
 
-### Why sample each release?
+### Why refresh the startup profile?
 
 A small change can renumber compiler-generated symbols. After we renamed a function and added an asynchronous startup diagnostic, 548 of 1,416 names on the old list no longer matched. In an independent boot, the old list covered 61.0% of observed startup functions. Resampling covered 99.9%.
 

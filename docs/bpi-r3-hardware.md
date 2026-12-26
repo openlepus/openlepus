@@ -18,7 +18,7 @@ Use the LAN jack in the four-port block nearest the standalone WAN jack. On the 
 
 Use the generic `--tf-local` profile only on a board without verified factory addresses. A fresh state partition permits offline generation of local Ethernet addresses, device identity and a TLS key. Missing or corrupt established identity blocks startup. A provisioned image with known addresses contains private credentials and must stay private.
 
-After [preparing the board emulator and kernel](testing.md#boot-from-a-virtual-microsd-card), build the standard 4 GiB layout in a private build directory and test only disposable copies.
+After [preparing the board emulator and kernel](testing.md#boot-from-a-virtual-microsd-card), build the 4 GiB initramfs lab layout in a private build directory and test only disposable copies.
 
 ```sh
 moon run tools/build.mbtx -- arm64 device

@@ -2,7 +2,7 @@
 
 See the [historical measurements and limits](https://github.com/openlepus/openlepus/blob/f3fc16d5bbd56cc69d91f7cd0deee527459f22ff/docs/provider-review.md) for Linux and Web Rescue.
 
-Profile E runs the OpenLepus DHCPv4 server and DNS forwarder together. A measures the current development baseline. B isolates the cost of splitting dnsmasq. Compare C and D with B to isolate one worker at a time. A through D are lab controls. Each letter in a run order starts a fresh ARM64 Linux guest.
+Profile E runs the OpenLepus DHCPv4 server and DNS forwarder together. A is the combined dnsmasq reference. B isolates the cost of splitting dnsmasq. Compare C and D with B to isolate one worker at a time. A through D are lab controls. Each letter in a run order starts a fresh ARM64 Linux guest.
 
 | Profile | `OPENLEPUS_SERVICES` | Wired DHCPv4 | Wired DNS |
 | --- | --- | --- | --- |
@@ -33,15 +33,7 @@ moon run tools/e2e.mbtx -- bench-run plain control AB 60 20 1
 
 The arguments after the result name are boot order, idle seconds, confirmed trials per boot and vCPUs. Defaults are `ABBAAB 60 20 1`. Two vCPUs are available for exploratory controls only. The matrix rotates the starting profile over three rounds. The plain run checks the effect of the loop counter on A and B.
 
-[Preparation](prepare.sh) copies the current workspace inputs, including local edits, to a temporary directory. The [cross build](../../tools/build.mbtx) compiles the probe and the shared [process sampler](../service-observer/proc/fields.mbt) against the pinned musl sysroot with `arm64 probe`. The benchmark has no serial command handler. Both modes append that observer. Only `counted` replaces `/network` to count completed waits in the existing controller loop. The original init runs as PID 1 in both modes.
-
-The [driver](run.mjs) uses the same wired root within each mode and adds only the selected worker archives. Each boot gets a fresh snapshot of the same 24 MiB disk, an isolated WAN and a loopback-only HTTPS client. At every sample the [observer](../service-observer/x3/census.mbt) and [role checks](profiles.mjs) verify the PID files, executables, parents, effective roles, pool and process memory. A missing or duplicate worker, failed HTTPS request, incorrect active settings or missing rollback stops the run.
-
-Find `metadata.json`, one JSON capture per successful boot and `summary.md` in `tests/service-bench/_build/<mode>/<name>/`. The recorded revision identifies checkout HEAD. Use a clean build to associate hashes with a commit. The manifest excludes the identity archive and the driver discards raw serial output.
-
-Use the same observer hash for both sides of a service comparison. The [event loop](../service-observer/x3/main.mbt) timestamps each inotify batch before parsing it. The [UDP adapter](../service-observer/x3/linux.c) records reception time before the independent TXT check. Both use guest boot time in microseconds. Report observer CPU and PSS separately, including when comparing two versions of the probe.
-
-To print a fresh table from a complete set of controller captures, pass its results directory to the summary tool from the same revision. It reads the JSON files without starting a guest or overwriting the saved summary. The current format records the HTTPS PID and reports the worker separately from the manager.
+Use a clean checkout and the same observer hash for each comparison. Only `counted` instruments the controller. The [driver](run.mjs) checks process ownership, HTTPS, active settings and rollback on each isolated boot. Keep identities and traces private. Find metadata, per-boot JSON and the summary under `tests/service-bench/_build/<mode>/<name>/`. To regenerate the table from complete captures, run
 
 ```sh
 moon run tools/e2e.mbtx -- bench-summary tests/service-bench/_build/counted/matrix
@@ -49,7 +41,7 @@ moon run tools/e2e.mbtx -- bench-summary tests/service-bench/_build/counted/matr
 
 - **Package size.** Measure the public, unmodified wired root plus the selected worker archives, raw and compressed with `gzip -n -1`. Exclude the counter, observer and test identity. The common root still contains dnsmasq in E. The distinct provider executable total counts each active path once, including the one ELF shared by both B processes.
 - **Idle activity.** The CPU interval starts after the first wired health record, a four-second wait, a local TXT check and the initial census. The controller counter starts three seconds after loop creation and runs for the same duration on the Async scheduler clock. Report main-thread voluntary context switches separately. Linux task creation includes threads. A PID and birth time identify each observed provider instance.
-- **Memory.** Guest usage is MemTotal minus MemAvailable. Service proportional set size (PSS) covers PID 1, controller, manager, HTTPS worker and active providers. The manager runs `/router` under PID 1. The controller runs `/router httpd 10.42.0.1` as a separate process identified by `/run/https.pid`. Count each PID once and report observer PSS separately. Samples at idle endpoints and transitions can miss brief peaks. Generated configuration sizes include firewall rules and any dynamic resolver file.
+- **Memory.** Report MemTotal minus MemAvailable for the guest. Sum PSS once per PID across init, controller, manager, HTTPS and providers. Report the observer separately. Samples can miss brief peaks.
 - **Trial timing.** Each trial changes the DHCP pool via HTTPS. Linux inotify delivery approximates inbox publication, first controller open and active-record publication on the guest boot clock. Same-batch opens are unresolved. Trial open to publication includes the 400 ms response drain. Readback checks active values, the running pool and local TXT. HTTPS duration uses a separate host clock.
 - **Rollback.** One additional unconfirmed trial checks recovery of the prior durable settings from the original 30-second deadline. Ordinary trial and confirmation samples exclude this final change.
 
@@ -114,7 +106,7 @@ For the independent [Web Rescue offer check](rescue-offer.test.mjs), first build
 moon run tools/e2e.mbtx -- bench-offer
 ```
 
-## Handoff to MC2
+## Compare executable sharing
 
 These profiles use standalone worker executables. To measure the cost of [sharing a service executable](../service-layouts/README.md#real-provider-check), pair C, D and E with `providers`, `providers-dns` and `providers-native`, respectively. Keep the one-vCPU baseline, workload, sampling windows and controller ownership fixed. Verify distinct role PIDs and the shared executable inode. Count the ELF once.
 

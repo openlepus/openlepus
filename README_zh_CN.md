@@ -38,11 +38,11 @@ OpenLepus 是用 MoonBit 编写的开源家用路由器操作系统。通过网�
 
 ## 分层架构
 
-管理界面和设备共享类型定义与校验规则。Linux 和 FreeBSD 复用 DHCP、DNS、HTTP 和管理服务代码。Web Rescue 仅在 UEFI 或 U-Boot 救援模式下运行。正常启动和日常 Web 管理都无需 Web Rescue。
+Linux 和 FreeBSD 复用 DHCP、DNS、HTTP 和管理服务代码。构建时按目标平台选择启用的服务。Web Rescue 仅在 UEFI 或 U-Boot 救援模式下运行，正常启动无需 Web Rescue。
 
 ![应用服务和平台无关的协议核心位于 I/O 适配层之上。FreeBSD 和 Zephyr RTOS 为实验性平台。](docs/diagrams/architecture-zh-CN.svg)
 
-Sans-I/O 协议处理报文、事件和时间，平台适配器负责 I/O。构建时按目标平台选择启用的服务。FreeBSD 和 Zephyr RTOS 用于验证跨平台复用能力。
+Sans-I/O 协议处理报文、事件和时间，平台适配器负责 I/O。FreeBSD 和 Zephyr RTOS 是用于验证这种分层设计的实验性平台。
 
 [了解架构](docs/architecture.md) · [比较平台能力](docs/platforms.md)
 
@@ -56,7 +56,7 @@ Sans-I/O 协议处理报文、事件和时间，平台适配器负责 I/O。构�
 
 多个服务使用相同的 MoonBit 运行时、标准库和第三方依赖。若分别静态链接，每个可执行文件都会包含一份公共代码。即使内容相同，Linux 通常也会为不同文件分别缓存这些代码页。
 
-OpenLepus 使用[多入口可执行文件（multi-call binary）](docs/service-management.md)，让多个命令名指向同一份文件。各服务仍在独立进程中运行，Linux 可以把同一组只读代码页映射到多个进程。每个进程仍需自己的栈、堆和页表。
+OpenLepus 使用[多入口可执行文件（multi-call binary）](docs/architecture.md#linux-processes)，让多个命令名指向同一份文件。各服务仍在独立进程中运行，Linux 可以把同一组只读代码页映射到多个进程。每个进程仍需自己的栈、堆和页表。
 
 [早期 ARM64 QEMU 实验](https://github.com/openlepus/openlepus/pull/511)保留独立的 PID 1，让四个服务共用一个可执行文件，其中两个是测试程序。每种布局冷启动十次，五个进程的合计 PSS 中位数从 **3,804 KiB 降至 2,588 KiB，约降 32%**。PSS 按映射同一物理页的进程数分摊该页的驻留内存。
 
@@ -64,11 +64,11 @@ OpenLepus 使用[多入口可执行文件（multi-call binary）](docs/service-m
 
 每个服务只使用可执行文件中的一部分代码。Linux 按需映射代码页，但如果函数分布零散，即使启动路径很短，也可能触及大量页面。内核预读可以提前载入附近即将执行的代码，也可能读入用不到的页面。
 
-本地构建 ARM64 设备和虚拟机镜像时，LLVM 为每个函数生成独立的代码段，LLD 按服务分组排列。[正式镜像构建](https://github.com/openlepus/openlepus/pull/527)还会在 QEMU 中采样启动过程，再用同一个目标文件重新链接，将各服务的启动代码集中排列。调度差异可能影响每次采样的结果。使用相同的构建输入和保存的 `startup.profile` 可以复现布局。
+本地构建 ARM64 设备和虚拟机镜像时，使用 LLVM 和 LLD 按服务排列函数。[正式镜像构建](https://github.com/openlepus/openlepus/pull/527)还会在 QEMU 中采样启动过程，再用同一个目标文件重新链接，将各服务的启动代码集中排列。调度差异可能影响每次采样的结果。使用相同的构建输入和保存的 `startup.profile` 可以复现布局。
 
 在 [Compact SD](docs/bpi-r3-hardware.md#compact-sd) 上，Linux 按需读取只读的 SquashFS 根文件系统。在此之前，U-Boot 已为校验读取过一次完整的压缩镜像。使用 initramfs 时，整个可执行文件已经驻留在内存中。
 
-### 为什么每次发布都要重新采样？
+### 为什么要更新启动采样数据？
 
 小幅改动也可能改变编译器生成的符号编号。我们重命名了一个函数，又加了一项异步启动诊断，旧清单的 1,416 个符号中就有 548 个无法匹配。在一次独立启动中，旧清单覆盖了实际观测到的启动函数的 61.0%，重新采样后覆盖率达到 99.9%。
 

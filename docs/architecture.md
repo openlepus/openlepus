@@ -22,6 +22,12 @@ Views subscribe to snapshots and changes. Reconnecting refreshes the view withou
 
 Linux and [FreeBSD](../platform/freebsd/) use the same DHCP worker, DNS server, HTTP components and management logic. Each target supplies its own runtime and enables the operations it supports.
 
+### Linux processes
+
+The wired router and installed virtual device use hard links to one multi-call executable. Each service runs in its own process. [PID 1](../apps/init/) runs separately and supervises `manager` and `network`. The network controller supervises `httpd`, `dhcpd`, `dnsd` and the `ntpd` observer. The router uses OpenLepus DHCP and DNS without a fallback.
+
+[Dispatch](../services/linux/roles/) selects a role by executable name and checks the image, executable identity, parent, privileges and ownership. The [layout lab](../tests/service-layouts/) tests other supervisors with synthetic workers. The [comparison lab](../tests/service-bench/) uses dnsmasq as a reference.
+
 ### Web Rescue
 
 [Web Rescue](../apps/rescue/server/) runs only in UEFI or U-Boot recovery mode. Normal startup and the router dashboard work independently of it. Both firmware targets build the same recovery application with its own HTTP server. The optional UEFI DNS service reuses the portable DNS logic for local answers without upstream forwarding.
