@@ -67,6 +67,10 @@ elif [[ "$GITHUB_EVENT_NAME" == pull_request || "$GITHUB_EVENT_NAME" == merge_gr
   done < "$RUNNER_TEMP/guest-paths"
 fi
 if [[ " ${selected[*]} " == *" network "* ]]; then storage=false; fi
+# Each media case owns its temporary disks. Keep the clean all-in-one runner serial.
+if [[ " ${selected[*]} " == *" media "* ]]; then
+  selected+=(media-checks)
+fi
 suites=$(jq -cn --args '$ARGS.positional | unique' "${selected[@]}")
 echo "board=$board" >> "$GITHUB_OUTPUT"
 echo "storage=$storage" >> "$GITHUB_OUTPUT"

@@ -19,6 +19,9 @@ fn cases(suite : String) -> Array[String] {
     "leases" =>
       ["lease-recovery", "reservation-lease", "lease-events", "activity"]
     "installed" => ["firmware", "fallback"]
+    "media" => [..cases("media-checks"), ..cases("media-writes")]
+    "media-checks" => ["media-validation", "media-refusal"]
+    "media-writes" => ["media-retry", "media-repair"]
     "dedicated-rescue" => ["rescue"]
     "reservations" => ["reservation-guest"]
     name => [name]
@@ -101,8 +104,13 @@ fn plan(files : Array[String], options : ArrayView[String]) -> Plan raise {
       | "rescue-dhcp"
       | "rescue"
       | "media-probe" => Some("rescue")
-      "fallback" | "installed-maintenance" | "media" | "setup" =>
-        Some("firmware")
+      "fallback"
+      | "installed-maintenance"
+      | "media-validation"
+      | "media-refusal"
+      | "media-retry"
+      | "media-repair"
+      | "setup" => Some("firmware")
       "production-entry"
       | "maintenance-entry"
       | "model-imports"
@@ -112,13 +120,9 @@ fn plan(files : Array[String], options : ArrayView[String]) -> Plan raise {
       _ => None
     }
     if package_name is Some(folder) {
+      let file = if file == "media-validation" { "media" } else { file }
       let path = folder + "/" + file.replace_all(old="-", new="_") + "_test.mbt"
-      let targets = if file == "rescue" {
-        ["lab/forwarding_wbtest.mbt", path]
-      } else {
-        [path]
-      }
-      moon.push(host_test(targets, test_flags(options)))
+      moon.push(host_test([path], test_flags(options)))
       continue
     }
     if file == "subscription" {

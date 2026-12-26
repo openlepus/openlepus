@@ -361,10 +361,10 @@ jobs:
           case "$SUITE" in
             efi|all) packages+=(mtools fdisk qemu-efi-aarch64 unzip) ;;
             rescue) packages+=(qemu-efi-aarch64) ;;
-            boot|media|install) packages+=(fdisk qemu-efi-aarch64) ;;
+            boot|media|media-*|install) packages+=(fdisk qemu-efi-aarch64) ;;
           esac
           case "$SUITE" in
-            boot|media|install|all|rescue)
+            boot|media|media-*|install|all|rescue)
               packages+=(bison flex libssl-dev device-tree-compiler unzip) ;;
           esac
           for tool in clang clang++ ld.lld llvm-{ar,nm,objcopy,objdump,readelf,strip,extract} llc; do
@@ -437,6 +437,7 @@ jobs:
           stat -c '    %n %s bytes' "$OPENLEPUS_BUILD_DIR"/{kernel/out/arch/arm64/boot/Image,aarch64/init,aarch64/guest,kernel/initramfs.cpio} \
             | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Install browser test dependencies
+        if: matrix.suite != 'media-checks'
         run: npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
       - name: Verify the standalone wired image before preparing reference guests
         if: matrix.suite == 'smoke' || matrix.suite == 'native' || matrix.suite == 'all'
@@ -492,7 +493,7 @@ jobs:
         if: matrix.suite == 'efi' || matrix.suite == 'all'
         run: bash .github/ci/installed.sh --efi
       - name: Prepare private factory media
-        if: matrix.suite == 'boot' || matrix.suite == 'media' || matrix.suite == 'install' || matrix.suite == 'all'
+        if: matrix.suite == 'boot' || startsWith(matrix.suite, 'media') || matrix.suite == 'install' || matrix.suite == 'all'
         run: |
           moon run tools/image.mbtx -- factory --direct
           if [[ "$SUITE" != install ]]; then moon run tools/image.mbtx -- update test-2 --direct; fi
@@ -507,10 +508,16 @@ jobs:
           export OPENLEPUS_EFI=/usr/share/AAVMF/AAVMF_CODE.fd OPENLEPUS_DIRECT_EFI="$OPENLEPUS_BUILD_DIR/direct.efi" PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
           OPENLEPUS_LAB_REFERENCE=1 OPENLEPUS_UPDATE=1 OPENLEPUS_RECOVERY=1 moon run tools/e2e.mbtx -- lab-reference
       - name: Check offline EFI installation and repair on disposable media
-        if: matrix.suite == 'media' || matrix.suite == 'all'
+        if: startsWith(matrix.suite, 'media') || matrix.suite == 'all'
         run: |
           moon run tools/firmware.mbtx -- rescue --media-test
-          PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" moon run tools/e2e.mbtx -- media
+          case "$SUITE" in
+            all) group=media ;;
+            media) group=media-writes ;;
+            media-checks) group=media-checks ;;
+            *) exit 1 ;;
+          esac
+          PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" moon run tools/e2e.mbtx -- "$group"
       - name: Compare portable media diagnosis on ARM64 Linux
         if: matrix.suite == 'media' || matrix.suite == 'all'
         run: |
