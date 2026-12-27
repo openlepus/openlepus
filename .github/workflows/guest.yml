@@ -315,7 +315,7 @@ jobs:
         run: |
           moon build apps/dashboard --target-dir "$OPENLEPUS_BUILD_DIR" --release
           moon run tools/optimize.mbtx --target native -- "$OPENLEPUS_BUILD_DIR/wasm-gc/release/build/openlepus/dashboard/dashboard.wasm" "$OPENLEPUS_BUILD_DIR/pages/web.wasm"
-          moon run apps/manager/build_pages --target-dir "$OPENLEPUS_BUILD_DIR"
+          moon run apps/manager/build_pages --target-dir "$OPENLEPUS_BUILD_DIR" -- --deployed
 
   # Seed the shared public kernel once. Clean builds stay in one consumer.
   bpi-kernel:

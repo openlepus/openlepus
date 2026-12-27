@@ -15,7 +15,7 @@ fn volume_text(path : String, reading : @model.FilesystemSpace?) -> String {
 }
 
 ///|
-let space_reply : FuncRef[(String) -> Unit] = body => {
+let space_reply : (String) -> Unit = body => {
   disabled(SpaceRefresh, false)
   let result = Some(@model.Filesystems::decode(body)) catch { _ => None }
   guard result is Some(sample) else {

@@ -27,7 +27,7 @@ fn restart_timeout() -> Unit {
 /// A delayed HTTP response cannot replace evidence from the new boot.
 /// Losing the acknowledgement leaves the outcome unknown until a fresh
 /// controller snapshot arrives. Reconnection never sends another request.
-let restart_reply : FuncRef[(Bool, String) -> Unit] = (ok, message) => {
+let restart_reply : (Bool, String) -> Unit = (ok, message) => {
   guard readings.restarting.get() else { return }
   if ok {
     restart_result("waiting", RestartWaiting)

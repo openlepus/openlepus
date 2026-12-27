@@ -4,9 +4,9 @@
 fn bind_trial(
   form : @ui.TrialEditor,
   queued~ : (Bool) -> Unit,
-  toggle~ : FuncRef[() -> Unit],
-  apply~ : FuncRef[() -> Unit],
-  confirm~ : FuncRef[() -> Unit],
+  toggle~ : () -> Unit,
+  apply~ : () -> Unit,
+  confirm~ : () -> Unit,
 ) -> Unit {
   // A failed apply can leave exactly the same public configuration. The
   // queue still ended, so its transient text must not stay on screen.
@@ -75,7 +75,13 @@ fn show_review(editor : @ui.Editor, seconds : UInt64?) -> Unit {
 }
 
 ///|
-fn reveal_editor(toggle : String) -> Unit = "browser" "revealEditor"
+fn reveal_editor(toggle : String) -> Unit {
+  let node = @browser.by_id(toggle)
+  let panel = @browser.by_id(node.attr("aria-controls"))
+  if panel.top() + panel.height() > @browser.viewport_height() {
+    node.scroll_start()
+  }
+}
 
 ///|
 fn toggle_editor(editor : @ui.Editor) -> Unit {

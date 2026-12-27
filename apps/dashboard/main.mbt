@@ -1,32 +1,73 @@
 ///|
-fn bind(hide : FuncRef[() -> Unit], restore : FuncRef[() -> Unit]) -> Unit = "browser" "bind"
+fn bind(hide : () -> Unit, restore : () -> Unit) -> Unit {
+  ignore(
+    @browser.page(
+      persisted => {
+        hide()
+        for _, r in timers {
+          r.release()
+        }
+        timers.clear()
+        if !persisted {
+          listeners.clear()
+        }
+      },
+      restore,
+    ),
+  )
+}
 
 ///|
 fn observe(
   path : String,
   id : Int32,
   body : String,
-  chunk : FuncRef[(Int32, String) -> Unit],
-  done : FuncRef[(Int32, Int32, String) -> Unit],
-) -> Unit = "browser" "observe"
+  chunk : (Int32, String) -> Unit,
+  done : (Int32, Int32, String) -> Unit,
+) -> Unit {
+  feed_scope.clear()
+  let req = @browser.request("POST", path)
+  req.header("Accept", "text/event-stream")
+  req.header("Content-Type", "application/json")
+  feed_scope.keep(
+    req.stream(
+      body,
+      0,
+      res => {
+        res.status() == 200 && res.header("Content-Type") == "text/event-stream"
+      },
+      s => chunk(id, s),
+      (res, _) => done(id, res.status(), res.header("X-OpenLepus-Code")),
+    ),
+  )
+}
 
 ///|
-fn close_observation() -> Unit = "browser" "close"
+fn close_observation() -> Unit {
+  cancel_timer("batch")
+  feed_scope.clear()
+}
 
 ///|
 fn schedule(
   name : String,
   token : Int32,
   ms : Int32,
-  cb : FuncRef[(Int32) -> Unit],
-) -> Unit = "browser" "schedule"
+  cb : (Int32) -> Unit,
+) -> Unit {
+  cancel_timer(name)
+  if ms > 0 {
+    timers[name] = @browser.timer(ms, () => {
+      timers.remove(name)
+      cb(token)
+    })
+  }
+}
 
 ///|
 let topics : Array[@model.Topic] = []
 
 ///|
-// Wasm FuncRef callbacks cannot capture locals. Initialize this page's
-// client before registering any browser events.
 let active : Ref[@subscription.Client?] = { val: None, }
 
 ///|
@@ -150,7 +191,9 @@ fn publish(sample : @model.Values?, interrupted~ : Bool) -> Unit {
 }
 
 ///|
-fn language() -> String = "browser" "language"
+fn language() -> String {
+  @browser.language()
+}
 
 ///|
 let locale : @signals.Signal[@ui.Locale] = @signals.signal(ZhCN)

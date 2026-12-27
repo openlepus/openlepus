@@ -102,10 +102,7 @@ async test "Rescue changes select the affected guest profiles" {
     plan(["tests/e2e/host/rescue/rescue_dns_test.mbt"]),
     expected(["boot", "install", "media", "media-checks", "rescue", "smoke"]),
   )
-  for
-    path in [
-      "public/diagnostics.js", "public/mark.webp", "diagnostics/main.mbt",
-    ] {
+  for path in ["public/mark.webp", "diagnostics/main.mbt"] {
     assert_eq(
       plan(["apps/dashboard/" + path]),
       expected(["efi", "rescue", "smoke"]),
@@ -138,7 +135,7 @@ async test "request deadlines and confirmation changes run production trial wind
         expected(["network", "smoke"], full_trials=true),
       )
     }
-    let transfer = "apps/dashboard/public/transfer.js"
+    let transfer = "apps/manager/internal/scripts/compile.mbt"
     assert_eq(
       plan([transfer], event~),
       expected(

@@ -1,8 +1,15 @@
 ///|
-fn write_table(id : String, rows : String) -> Unit = "browser" "writeTable"
+fn write_table(id : String, rows : Array[Array[String]]) -> Unit {
+  @browser.by_id(id).table(rows)
+}
 
 ///|
-fn label_table(id : String, label : String, columns : String) -> Unit = "browser" "labelTable"
+fn label_table(id : String, label : String, columns : String) -> Unit {
+  @browser.by_id(id).table_labels(
+    label,
+    columns.split("\t").map(x => x.to_owned()).to_array(),
+  )
+}
 
 ///|
 fn family_label(family : Int32) -> String {
@@ -75,7 +82,7 @@ fn show_network_table(start : Int32) -> Unit {
   table_offset.val = start
   let end = (start + TABLE_PAGE).min(total)
   let cells = sample.rows[start:end].to_owned().map(network_cells)
-  write_table(@ui.Element::TableRows.id(), @json.to_json(cells).stringify())
+  write_table(@ui.Element::TableRows.id(), cells)
   translate_table()
   let range = (start + 1).to_string() +
     "–" +

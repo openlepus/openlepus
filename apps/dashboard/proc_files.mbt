@@ -44,7 +44,7 @@ fn kernel_lines(counts : @model.KernelCounts) -> String {
 }
 
 ///|
-let kernel_reply : FuncRef[(String) -> Unit] = body => {
+let kernel_reply : (String) -> Unit = body => {
   disabled(ProcRead, false)
   disabled(ProcSource, false)
   let reading = @model.KernelSummary::decode(body) catch { _ => Unavailable }
@@ -61,7 +61,7 @@ let kernel_reply : FuncRef[(String) -> Unit] = body => {
 }
 
 ///|
-let proc_reply : FuncRef[(String) -> Unit] = body => {
+let proc_reply : (String) -> Unit = body => {
   let source = @model.ProcSource::from_target(
     @model.PROC_PREFIX + value(ProcSource),
   )
@@ -93,7 +93,9 @@ let proc_reply : FuncRef[(String) -> Unit] = body => {
 }
 
 ///|
-fn on_change(id : String, action : FuncRef[() -> Unit]) -> Unit = "browser" "onChange"
+fn on_change(id : String, action : () -> Unit) -> Unit {
+  listeners.keep(@browser.by_id(id).listen("change", _ => action()))
+}
 
 ///|
 fn bind_proc_files() -> Unit {

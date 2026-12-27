@@ -1,11 +1,19 @@
 ///|
-fn load_setting(key : String) -> String = "browser" "load"
+fn load_setting(key : String) -> String {
+  @browser.load_local(key, "")
+}
 
 ///|
-fn save_setting(key : String, value : String) -> Unit = "browser" "save"
+fn save_setting(key : String, value : String) -> Unit {
+  ignore(@browser.save_local(key, value))
+}
 
 ///|
-fn system_theme(changed : FuncRef[(Bool) -> Unit]) -> Unit = "browser" "systemTheme"
+fn system_theme(changed : (Bool) -> Unit) -> Unit {
+  let query = "(prefers-color-scheme: dark)"
+  changed(@browser.matches_media(query))
+  listeners.keep(@browser.on_media(query, changed))
+}
 
 ///|
 let follow_system : Ref[Bool] = Ref(true)

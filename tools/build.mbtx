@@ -643,7 +643,7 @@ fn arm64(
     let Step(optimize) = sh.stage("Optimize dashboard Wasm") <+
       "moon run tools/optimize.mbtx --target native -- \{build_dir}/wasm-gc/release/build/openlepus/dashboard/dashboard.wasm \{build_dir}/pages/web.wasm"
     let Step(render) = sh.stage("Render guest pages") <+
-      "moon run apps/manager/build_pages --target-dir \{build_dir}"
+      "moon run apps/manager/build_pages --target-dir \{build_dir} -- --deployed"
     if mode is Guest && pack {
       build + optimize + render + archive()
     } else {

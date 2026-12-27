@@ -1,16 +1,26 @@
 ///|
-fn clock_ms() -> Double = "browser" "clockMs"
+fn clock_ms() -> Double {
+  @browser.now()
+}
 
 ///|
-fn local_time(ms : Double) -> String = "browser" "localTime"
+fn local_time(ms : Double) -> String {
+  @browser.format_time(ms)
+}
 
 ///|
 fn bind_plot(
   id : String,
-  range : FuncRef[(Int32) -> Unit],
-  inspect_at : FuncRef[(Double) -> Unit],
-  key : FuncRef[(String) -> Bool],
-) -> Unit = "browser" "bindPlot"
+  range : (Int32) -> Unit,
+  inspect_at : (Double) -> Unit,
+  key : (String) -> Bool,
+) -> Unit {
+  @browser.each("[data-range]", node => {
+    let n = @string.parse_int(node.attr("data-range")) catch { _ => -1 }
+    listeners.keep(node.listen("click", _ => range(n)))
+  })
+  plot_events(id, inspect_at, key, true)
+}
 
 ///|
 priv struct Chart {

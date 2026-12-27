@@ -58,17 +58,31 @@ pub fn rescue_page(
   }
   let style = rescue_styles(offer is Some(_))
   let page = el(Html, attrs=[Lang(lang.tag())], [
-    el(Head, [
-      Void(Meta, [Charset("utf-8")]),
-      Void(Meta, [
-        Name("viewport"),
-        Content("width=device-width, initial-scale=1"),
-      ]),
-      Void(Link, [Rel("icon"), Href("data:,")]),
-      el(Title, [Text("OpenLepus OS · " + title)]),
-      Sheet(style),
-      el(Script, attrs=[Type("module"), Src("/diagnostics.js")], []),
-    ]),
+    el(
+      Head,
+      [
+        Void(Meta, [Charset("utf-8")]),
+        Void(Meta, [
+          Name("viewport"),
+          Content("width=device-width, initial-scale=1"),
+        ]),
+        Void(Link, [Rel("icon"), Href("data:,")]),
+        el(Title, [Text("OpenLepus OS · " + title)]),
+        Sheet(style),
+        Void(Meta, [Name("ui-wasm-main"), Content("/diagnostics.wasm")]),
+        ..if writable {
+          [
+            @html.Node::Void(Meta, [
+              Name("ui-wasm-recovery"),
+              Content("/recovery.wasm"),
+            ]),
+          ]
+        } else {
+          []
+        },
+        el(Script, attrs=[Type("module"), Src("/diagnostics.js")], []),
+      ],
+    ),
     el(Body, [
       el(Header, [
         brand(),

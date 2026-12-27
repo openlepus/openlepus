@@ -2,9 +2,9 @@
 fn post(
   path : String,
   body : String,
-  done : FuncRef[(Bool, String) -> Unit],
+  done : (Bool, String) -> Unit,
   ticket : Int32,
-  linked : FuncRef[(Int32, String) -> Bool],
+  linked : (Int32, String) -> Bool,
 ) -> Unit {
   requests.keep(
     @transport.request("POST", path, body, 15000, 1048576, (
@@ -31,7 +31,7 @@ fn post(
 fn submit(
   action : @model.AdminAction,
   body : String,
-  done : FuncRef[(Bool, String) -> Unit],
+  done : (Bool, String) -> Unit,
 ) -> Unit {
   let editor : @ui.Editor = match action {
     Configure(Wired, _) => Wired

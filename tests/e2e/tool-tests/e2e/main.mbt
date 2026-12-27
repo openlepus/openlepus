@@ -70,7 +70,7 @@ fn plan(files : Array[String], options : ArrayView[String]) -> Plan raise {
         moon.push([
           "run",
           "--deny-warn",
-          "apps/dashboard/switch/page.mbtx",
+          "apps/manager/switch_page",
           "--",
           dir + "/switch.html",
         ])

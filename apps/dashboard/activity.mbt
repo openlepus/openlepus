@@ -172,7 +172,13 @@ fn bind_activity() -> Unit {
 }
 
 ///|
-fn scrolled(id : String, reset : Bool) -> Bool = "browser" "historyScrolled"
+fn scrolled(id : String, reset : Bool) -> Bool {
+  let node = @browser.by_id(id)
+  if reset {
+    node.scroll_to(0)
+  }
+  node.scroll_top() > 0
+}
 
 ///|
 fn step_text(row : @model.JournalEntry) -> String {
@@ -185,7 +191,9 @@ fn step_text(row : @model.JournalEntry) -> String {
 }
 
 ///|
-fn row_state(list : String, index : Int32, state : String) -> Unit = "browser" "rowState"
+fn row_state(list : String, index : Int32, state : String) -> Unit {
+  @browser.by_id(list).child(index).set_attr("data-state", state)
+}
 
 ///|
 fn event_state(kind : @model.EventKind) -> String {

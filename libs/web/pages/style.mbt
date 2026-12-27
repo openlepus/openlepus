@@ -1,6 +1,6 @@
 ///|
 fn dashboard_stylesheet(self : Styles) -> String {
-  let sheet = self.compile(
+  self.compile(
     colors=@design.colors,
     data_theme=true,
     [
@@ -370,11 +370,14 @@ fn dashboard_stylesheet(self : Styles) -> String {
       ..transfer_rules,
       ..system_rules(),
       ..responsive_rules(),
+      Group([@css.id("cursor"), @css.id("traffic-cursor")], [
+        Left(Calc(AttrNumber("data-x", 0.0) * Percent(1))),
+      ]),
+      Group([@css.id("latest"), @css.id("cursor").before()], [
+        Top(Calc(AttrNumber("data-y", 0.0) * Percent(1))),
+      ]),
     ],
   ) catch {
     err => abort(err.to_string())
   }
-  // Numeric attributes carry chart coordinates. No style mutation on ticks.
-  sheet +
-  "#cursor,#traffic-cursor{left:calc(attr(data-x type(<number>),0)*1%)}#latest,#cursor::before{top:calc(attr(data-y type(<number>),0)*1%)}"
 }

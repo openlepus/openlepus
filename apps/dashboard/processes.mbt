@@ -1,5 +1,5 @@
 ///|
-fn diagnostic_read(path : String, done : FuncRef[(String) -> Unit]) -> Unit {
+fn diagnostic_read(path : String, done : (String) -> Unit) -> Unit {
   requests.keep(
     @transport.request("GET", path, "", 5000, 1048576, (status, body, _, _) => {
       done(if status >= 200 && status < 300 { body } else { "" })
@@ -8,7 +8,7 @@ fn diagnostic_read(path : String, done : FuncRef[(String) -> Unit]) -> Unit {
 }
 
 ///|
-let process_reply : FuncRef[(String) -> Unit] = body => {
+let process_reply : (String) -> Unit = body => {
   disabled(ProcessRefresh, false)
   let snapshot = Some(@model.ProcessSnapshot::decode(body)) catch { _ => None }
   guard snapshot is Some(snapshot) else {

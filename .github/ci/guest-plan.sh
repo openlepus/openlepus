@@ -21,7 +21,7 @@ elif [[ "$GITHUB_EVENT_NAME" == pull_request || "$GITHUB_EVENT_NAME" == merge_gr
     case "$path" in docs/*|*.md) continue ;; esac
     if (( ! ${#selected[@]} )); then selected=(smoke); fi
     case "$path" in
-      apps/dashboard/public/transfer.js|apps/dashboard/settings.mbt|apps/dashboard/wireless.mbt|apps/dashboard/trial.mbt|tests/e2e/browser/routing/wireless.mbt)
+      apps/manager/internal/scripts/*|apps/dashboard/settings.mbt|apps/dashboard/wireless.mbt|apps/dashboard/trial.mbt|tests/e2e/browser/routing/wireless.mbt)
         full_trials=true
         selected+=(network) ;;
     esac
@@ -35,9 +35,9 @@ elif [[ "$GITHUB_EVENT_NAME" == pull_request || "$GITHUB_EVENT_NAME" == merge_gr
         board=true
         selected+=(rescue boot media install efi) ;;
       # Rescue embeds these assets and two Wasm modules with a 16,000-byte limit.
-      apps/dashboard/public/mark.webp|apps/dashboard/public/diagnostics.js|apps/dashboard/diagnostics/*)
+      apps/dashboard/public/mark.webp|apps/dashboard/diagnostics/*)
         selected+=(efi rescue) ;;
-      apps/dashboard/public/transfer.js|apps/dashboard/recovery/*|apps/dashboard/transfer/*|apps/dashboard/transport/*|apps/manager/internal/scripts/*)
+      apps/dashboard/recovery/*|apps/dashboard/transfer/*|apps/dashboard/transport/*|apps/manager/internal/scripts/*)
         selected+=(efi rescue install boot) ;;
       libs/web/*|libs/model/ui/*|apps/manager/rescue_pages/*|assets/*)
         selected+=(efi rescue install) ;;

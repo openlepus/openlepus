@@ -52,7 +52,7 @@ fn bind_wireless() -> Unit {
 }
 
 ///|
-let wireless_reply : FuncRef[(Bool, String) -> Unit] = (ok, msg) => {
+let wireless_reply : (Bool, String) -> Unit = (ok, msg) => {
   if !ok {
     localized(@ui.wireless_trial.result, () => {
       if msg == "" {

@@ -1,9 +1,11 @@
 ///|
 fn bind_inspector(
   id : String,
-  select : FuncRef[(Double) -> Unit],
-  key : FuncRef[(String) -> Bool],
-) -> Unit = "browser" "bindInspector"
+  select : (Double) -> Unit,
+  key : (String) -> Bool,
+) -> Unit {
+  plot_events(id, select, key, false)
+}
 
 ///|
 priv struct TrafficChart {

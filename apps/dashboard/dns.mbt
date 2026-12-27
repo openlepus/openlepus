@@ -1,6 +1,8 @@
 ///|
 /// Pass decimal strings to Intl without rounding counters through a Double.
-fn local_count(value : String) -> String = "browser" "localCount"
+fn local_count(value : String) -> String {
+  @browser.format_count(value)
+}
 
 ///|
 #derive(Eq)

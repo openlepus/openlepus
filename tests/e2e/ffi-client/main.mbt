@@ -1,5 +1,7 @@
 ///|
-fn text(id : String, value : String) -> Unit = "transfer" "text"
+fn text(id : String, value : String) -> Unit {
+  @browser.by_id(id).set_text(value)
+}
 
 ///|
 fn mount_transfer() -> Unit {
@@ -10,22 +12,25 @@ fn mount_transfer() -> Unit {
 fn main {
   let scope = @browser.Scope::new()
   scope.keep(
-    @browser.on("name", "input", false, () => {
-      text("result", @browser.value("name"))
+    @browser.by_id("name").listen("input", _ => {
+      text("result", @browser.by_id("name").value())
     }),
   )
   scope.keep(
-    @browser.on("checkbox", "change", false, () => {
-      text("result", @browser.checked("checkbox").to_string())
+    @browser.by_id("checkbox").listen("change", _ => {
+      text("result", @browser.by_id("checkbox").checked().to_string())
     }),
   )
   scope.keep(
-    @browser.on_form("name", () => {
-      text("result", "submitted " + @browser.value("name"))
+    @browser.by_id("name")
+    .parent()
+    .listen("submit", event => {
+      event.prevent()
+      text("result", "submitted " + @browser.by_id("name").value())
     }),
   )
   ignore(
-    @browser.on("arm", "click", false, () => {
+    @browser.by_id("arm").listen("click", _ => {
       scope.keep(@browser.timer(200, () => text("result", "late timer")))
       scope.keep(
         @transport.request("GET", "/pending", "", 5000, 1024, (_, _, _, _) => {
@@ -35,14 +40,14 @@ fn main {
     }),
   )
   ignore(
-    @browser.on("release", "click", false, () => {
+    @browser.by_id("release").listen("click", _ => {
       scope.clear()
       scope.clear()
       @transfer.suspend()
       text("result", "released")
     }),
   )
-  ignore(@browser.on("rebind", "click", false, mount_transfer))
+  ignore(@browser.by_id("rebind").listen("click", _ => mount_transfer()))
   mount_transfer()
   text("result", "ready")
 }

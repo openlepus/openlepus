@@ -1,5 +1,5 @@
 ///|
-fn probe_submit(body : String, done : FuncRef[(String) -> Unit]) -> Unit {
+fn probe_submit(body : String, done : (String) -> Unit) -> Unit {
   requests.keep(
     @transport.request(
       "POST",
@@ -56,7 +56,7 @@ fn probe_result(response : @probe.Response) -> String {
 }
 
 ///|
-let probe_reply : FuncRef[(String) -> Unit] = body => {
+let probe_reply : (String) -> Unit = body => {
   probe_enabled(true)
   let response = Some(@probe.Response::decode(body)) catch { _ => None }
   match response {

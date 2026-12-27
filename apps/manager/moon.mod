@@ -9,7 +9,7 @@ preferred_target = "llvm"
 supported_targets = "llvm"
 
 import {
-  "moonbit-community/evol-minifier@0.3.5",
+  "openlepus/ui@0.1.0",
   "moonbitstack/moonhttp@0.16.4",
   "openlepus/daemons@0.1.0",
   "openlepus/services@0.1.0",

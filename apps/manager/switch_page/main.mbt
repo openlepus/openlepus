@@ -1,14 +1,3 @@
-----
-import {
-  "moonbitlang/core/env",
-  "moonbitlang/core/async/fs",
-  "openlepus/ui@0.0.2/html",
-  "openlepus/ui@0.0.2/css",
-  "openlepus/ui@0.0.2/design",
-  "moonbit-community/evol-minifier@0.3.5" @evol,
-}
-----
-
 ///|
 type Node = @html.Node[String]
 
@@ -260,12 +249,17 @@ fn page(chinese : Bool) -> Node {
 
 ///|
 async fn main {
-  guard @env.args() is [_, target] else { fail("Expected output path") }
+  guard @env.args() is [_, target, ..] else { fail("Expected output path") }
   fn row(id : String, cells : Array[Node]) -> Node {
     Element(Template, [Id(id + "-row")], [Element(Tr, [], cells)])
   }
-  let view = @fs.read_text(".mooncakes/openlepus/ui/browser/view.js")
-  let entry = @fs.read_text("apps/dashboard/switch/startup.js")
+  let path = if @env.args().length() == 3 {
+    @env.args()[2]
+  } else {
+    @artifacts.path(
+      "wasm-gc/release/build/openlepus/dashboard/switch/switch.wasm",
+    )
+  }
   let title = "OpenLepus · SW–05"
   let output = @html.document(
     head=[
@@ -273,6 +267,7 @@ async fn main {
         Name("viewport"),
         Content("width=device-width,initial-scale=1"),
       ]),
+      Void(Meta, [Name("ui-wasm-main"), Content("/switch.wasm")]),
       Void(Meta, [Name("color-scheme"), Content("light dark")]),
       Void(Link, [Rel("icon"), Href("/symbol.svg")]),
       Element(Title, [], [Text(title)]),
@@ -296,7 +291,7 @@ async fn main {
       row("short", Array::make(3, Element(Td, [], []))),
     ],
     css=stylesheet(),
-    script=@evol.minify(view + "\n" + entry),
+    script=@scripts.adapter(@fs.read_binary(path), shared=""),
   )
   @fs.write_text(target, output)
 }

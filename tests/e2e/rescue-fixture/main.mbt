@@ -57,31 +57,35 @@ async fn prepare(
     form
   }
   let script = if stall is Upload { "bridge" } else { "diagnostics" }
+  let entry = if stall is Upload { "web" } else { "diagnostics" }
   let html =
-    $|<!doctype html><html lang="\{lang}"><head><link rel=icon href="data:,"></head>
+    $|<!doctype html><html lang="\{lang}"><head><link rel=icon href="data:,"><meta name=ui-wasm-main content="/\{entry}.wasm"><meta name=ui-wasm-recovery content="/recovery.wasm"></head>
     $|<body><h1></h1>\{form}<script type=module src=/\{script}.js></script></body></html>
   let assets = { "/": ("text/html", @utf8.encode(html)) }
-  async fn load(script : String, wasm : String) -> Unit {
-    let js = @fs.read_file(pages + "/\{script}.js")
-    let bytes = @fs.read_file("\{root}/\{wasm}/\{wasm}.wasm")
-    assets["/\{script}.js"] = ("text/javascript", js.binary())
-    assets["/\{wasm}.wasm"] = ("application/wasm", bytes.binary())
+  async fn load(name : String) -> Bytes {
+    let path = if name == "web" {
+      "tests/e2e/ffi-client/_build/wasm-gc/release/build/openlepus/ffi-client/ffi-client.wasm"
+    } else {
+      root + "/" + name + "/" + name + ".wasm"
+    }
+    let bytes = @fs.read_file(path).binary()
+    assets["/" + name + ".wasm"] = ("application/wasm", bytes)
+    bytes
   }
-  if stall is Upload {
-    let wasm = @fs.read_file(
-      "tests/e2e/ffi-client/_build/wasm-gc/release/build/openlepus/ffi-client/ffi-client.wasm",
-    )
-    assets["/web.wasm"] = ("application/wasm", wasm.binary())
-    let bridge = @fs.read_file(pages + "/bridge.js")
-    assets["/bridge.js"] = ("text/javascript", bridge.binary())
+  let children = if stall is (Module | Recovery) {
+    [load("recovery")]
   } else {
-    load("diagnostics", "diagnostics")
+    []
   }
+  let js = @build.adapter(
+    load(entry),
+    children~,
+    root="tests/e2e/rescue-fixture/.mooncakes/openlepus/ui",
+    shared="/transfer.js",
+  )
+  assets["/" + script + ".js"] = ("text/javascript", @utf8.encode(js))
   let transfer = @fs.read_file(pages + "/transfer.js")
   assets["/transfer.js"] = ("text/javascript", transfer.binary())
-  if stall is (Module | Recovery) {
-    load("transfer", "recovery")
-  }
   {
     stall,
     assets,

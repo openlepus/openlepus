@@ -1,5 +1,5 @@
 ///|
-let listeners_reply : FuncRef[(String) -> Unit] = body => {
+let listeners_reply : (String) -> Unit = body => {
   disabled(ListenerRefresh, false)
   let result = Some(@model.SocketSnapshot::decode(body)) catch { _ => None }
   guard result is Some(snapshot) else {

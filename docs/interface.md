@@ -4,7 +4,7 @@ The local browser is the operator's console, including before Linux starts. On a
 
 ## Static UI compilation
 
-The [page builder](../apps/manager/build_pages/main.mbt) lowers the English and Simplified Chinese trees for every profile together. Keep the [HTML nodes](../libs/web/pages/html.mbt) and [typed styles](../libs/web/pages/style.mbt) intact until this pass. The renderer emits the HTML, a single stylesheet and the existing packaging lists. Host pages stay outside device manifests. Rescue embeds the selected stylesheet in its fixed response. The [switch builder](../apps/dashboard/switch/page.mbtx) embeds localized templates and CSS in one file for Zephyr.
+The [page builder](../apps/manager/build_pages/main.mbt) lowers the English and Simplified Chinese trees for every profile together. Keep the [HTML nodes](../libs/web/pages/html.mbt) and [typed styles](../libs/web/pages/style.mbt) intact until this pass. The renderer emits the HTML, a single stylesheet and the existing packaging lists. Host pages stay outside device manifests. Rescue embeds the selected stylesheet in its fixed response. The [switch builder](../apps/manager/switch_page) embeds localized templates and CSS in one file for Zephyr.
 
 Compose the [tokens and primitives](../libs/web/pages/tokens.mbt) in a style such as `[..touch_square, Color(Var(c_sub))]`. Attach it with `Inline(icon_control)`. Reuse the same style object when other nodes or responsive selectors refer to it. The [lowering pass](../libs/web/pages/inline.mbt) assigns a shared private class. Keep IDs, accessible relationships and public hooks stable. The CSS compiler can combine adjacent matching declaration blocks without reordering the cascade.
 

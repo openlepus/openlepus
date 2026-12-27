@@ -26,7 +26,7 @@ check() {
 }
 
 check apps/dashboard/main.mbt web
-check apps/dashboard/public/startup.js web
+check apps/dashboard/locale.mbt web
 check tools/optimize.mbtx web
 check apps/manager/internal/scripts/compile.mbt both
 check apps/manager/build_pages/main.mbt web
