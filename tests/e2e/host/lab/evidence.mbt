@@ -2,18 +2,19 @@
 // Record fixed markers only. The serial stream also carries device identity
 // and setup credentials. Keep observing after a reset on the same console.
 let boot_markers : ReadOnlyArray[String] = [
-  "UEFI firmware", "BdsDxe:", "OpenLepus EFI: selecting boot slot", "selected slot A",
-  "selected slot B", "selected slot R", "checking slot A", "checking slot B", "kernel read",
-  "kernel verified", "archive verified", "start slot A", "start slot B", "Linux EFI stub",
-  "OpenLepus EFI: failure", "OpenLepus EFI: failed slot", "OpenLepus EFI: Web Rescue",
-  "EFI stub: Booting Linux", "Linux version", "Waiting for root device", "VFS: Cannot open root device",
-  "VFS: Mounted root", "SQUASHFS error", "Kernel panic", "Run /init", "init: fatal",
-  "init: ready pid=1", "init: spawn failed", "startup owner", "startup settings",
-  "startup ports", "routing ready", "init: reboot", "reboot: Restarting system",
-  "BROM: SD boot", "watchdog timeout", "Web Rescue", "lwIP listening", "lease discovery",
-  "lease=", "relay ready", "wr bound", "wr resolved", "wr failed", "settings committed",
-  "settings restored", "factory reset complete", "browser started", "control request",
-  "control completed", "control failed", "browser finished",
+  "UEFI firmware", "BdsDxe: loading", "BdsDxe: starting", "BdsDxe: failed", "BdsDxe:",
+  "Start PXE over", "Start HTTP Boot over", "UEFI Interactive Shell", "Synchronous Exception",
+  "ASSERT [", "OpenLepus EFI: selecting boot slot", "selected slot A", "selected slot B",
+  "selected slot R", "checking slot A", "checking slot B", "kernel read", "kernel verified",
+  "archive verified", "start slot A", "start slot B", "Linux EFI stub", "OpenLepus EFI: failure",
+  "OpenLepus EFI: failed slot", "OpenLepus EFI: Web Rescue", "EFI stub: Booting Linux",
+  "Linux version", "Waiting for root device", "VFS: Cannot open root device", "VFS: Mounted root",
+  "SQUASHFS error", "Kernel panic", "Run /init", "init: fatal", "init: ready pid=1",
+  "init: spawn failed", "startup owner", "startup settings", "startup ports", "routing ready",
+  "init: reboot", "reboot: Restarting system", "BROM: SD boot", "watchdog timeout",
+  "Web Rescue", "lwIP listening", "lease discovery", "lease=", "relay ready", "wr bound",
+  "wr resolved", "wr failed", "settings committed", "settings restored", "factory reset complete",
+  "browser started", "control request", "control completed", "control failed", "browser finished",
 ]
 
 ///|

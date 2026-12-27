@@ -13,10 +13,9 @@ case "${1:-}" in
       10.42.0.1[0-4][0-9]|10.42.0.150)
         test "$router" = 10.42.0.1
         test "$dns" = "$router"
-        test "$lease" = 3600
         "$b" ip addr add "$ip/24" dev eth0
         "$b" nslookup -type=TXT ready.openlepus.test "$dns" | "$b" grep -q wired
-        echo "Router DHCP /24 lease=3600 gateway and DNS verified" ;;
+        echo "Router DHCP /24 gateway and DNS verified lease=$lease" ;;
     esac
     exit 0 ;;
   deconfig) exit 0 ;;

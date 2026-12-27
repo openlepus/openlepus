@@ -103,6 +103,9 @@ async fn Board::boot(
     args.append(["-smp", cpus, "-bios", env("EFI")])
     if direct {
       args.append(["-kernel", env("DIRECT_EFI")])
+    } else {
+      // Restrict installed firmware to the indexed disk across resets.
+      args.append(["-boot", "strict=on"])
     }
   } else {
     let verify = if production && role == "client" {
@@ -183,7 +186,11 @@ async fn Board::boot(
       "-drive",
       file + ",format=raw,if=none,id=state",
       "-device",
-      "virtio-blk-device,drive=state",
+      if direct {
+        "virtio-blk-device,drive=state"
+      } else {
+        "virtio-blk-device,drive=state,bootindex=1"
+      },
     ])
   }
   let vm = @lab.console(self.group, args, role~, on_chunk?, on_line=line => {

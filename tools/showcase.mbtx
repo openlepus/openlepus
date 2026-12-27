@@ -486,11 +486,9 @@ async fn peer(build : String) -> Unit {
   )
   run(kernel + "/usr/gen_init_cpio", ["-t", "0", "-o", image, list])
   for
-    (source, expected) in [
-      ("/qemu-only.img", "Rescue DHCP /24 lease=60 without route or DNS"),
-      (
-        "/compact-install/confirmed.img", "Router DHCP /24 lease=3600 gateway and DNS verified",
-      ),
+    (source, rescue) in [
+      ("/qemu-only.img", true),
+      ("/compact-install/confirmed.img", false),
     ] {
     let card = dir + "/peer.img"
     run("cp", ["--sparse=always", build + source, card])
@@ -529,7 +527,7 @@ async fn peer(build : String) -> Unit {
           "-device",
           "virtio-net-device,netdev=peer,mac=52:54:00:00:07:11",
         ])
-        guard log.contains(expected) else { fail(log) }
+        guard peer_result(log, rescue~) is Some(expected) else { fail(log) }
         println(expected)
       })
     })
@@ -560,4 +558,44 @@ fn board_args(drive : String, link : String) -> Array[String] {
     "-netdev",
     link,
   ]
+}
+
+///|
+// The committed ACK carries remaining seconds. Its final send can cross
+// a clock tick after the server recorded the one-hour grant.
+fn peer_result(log : String, rescue~ : Bool) -> String? {
+  for raw in log.split("\n") {
+    let line = raw.trim_end()
+    if rescue {
+      if line == "Rescue DHCP /24 lease=60 without route or DNS" {
+        return Some(line.to_owned())
+      }
+    } else if line.strip_prefix(
+        "Router DHCP /24 gateway and DNS verified lease=",
+      )
+      is Some("3599" | "3600") {
+      return Some(line.to_owned())
+    }
+  }
+  None
+}
+
+///|
+test "wired peer requires the correct profile, DNS evidence and remaining lease" {
+  let router = "Router DHCP /24 gateway and DNS verified lease="
+  for seconds in ["3599", "3600"] {
+    let line = router + seconds
+    assert_eq(
+      peer_result("udhcpc\r\n" + line + "\r\n", rescue=false),
+      Some(line),
+    )
+    assert_eq(peer_result(line, rescue=true), None)
+  }
+  for seconds in ["3598", "3601", "36000", "60", ""] {
+    assert_eq(peer_result(router + seconds, rescue=false), None)
+  }
+  assert_eq(peer_result("udhcpc: lease time 3599", rescue=false), None)
+  let rescue = "Rescue DHCP /24 lease=60 without route or DNS"
+  assert_eq(peer_result(rescue, rescue=true), Some(rescue))
+  assert_eq(peer_result(rescue, rescue=false), None)
 }

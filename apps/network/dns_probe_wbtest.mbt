@@ -42,23 +42,21 @@ test "only the exact single local TXT answer is evidence" {
 ///|
 async test "a local UDP transaction distinguishes a reply, silence and a refused port" {
   @async.with_timeout(3000, () => {
-    let addr = {
-      let peer = @socket.UdpServer(@socket.Addr::parse("127.0.0.1:0"))
-      defer peer.close()
-      let addr = peer.local_addr()
-      @async.with_task_group(group => {
-        let task = group.spawn(() => query_dns(addr, "wired"))
-        let (query, source) = peer.recv()
-        assert_eq(query[2:], dns_request(0)[2:])
-        peer.send(wired_answer(query[:2]), source)
-        assert_eq(task.wait(), Ready)
-      })
-      assert_eq(
-        @async.with_timeout_opt(50, () => query_dns(addr, "wired")),
-        None,
-      )
-      addr
-    }
-    assert_eq(query_dns(addr, "wired"), Drifted)
+    let peer = @socket.UdpServer(@socket.Addr::parse("127.0.0.1:0"))
+    defer peer.close()
+    let addr = peer.local_addr()
+    @async.with_task_group(group => {
+      let task = group.spawn(() => query_dns(addr, "wired"))
+      let (query, source) = peer.recv()
+      assert_eq(query[2:], dns_request(0)[2:])
+      peer.send(wired_answer(query[:2]), source)
+      assert_eq(task.wait(), Ready)
+    })
+    assert_eq(@async.with_timeout_opt(50, () => query_dns(addr, "wired")), None)
+    // Keep the destination reserved by a socket connected to a different
+    // peer. Linux rejects our probe without a close-and-rebind race.
+    let reserved = @socket.UdpClient(addr)
+    defer reserved.close()
+    assert_eq(query_dns(reserved.local_addr(), "wired"), Drifted)
   })
 }
