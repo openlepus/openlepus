@@ -4,10 +4,7 @@ async fn lease_events(lab : Lab) -> Unit {
   let profile = control("profile")
   let native = profile is ("native" | "dhcp")
   let draft = "10.42.0.116"
-  assert_eq(
-    page.evaluate("window.leaseDraft(" + Json::string(draft).stringify() + ")"),
-    true,
-  )
+  assert_eq(page.call_probe("leaseDraft", args=[Json::string(draft)]), true)
   let rounds = @string.parse_int(
     @env.get_env_var("OPENLEPUS_LEASE_SAMPLES").unwrap_or("1"),
   )
@@ -22,9 +19,12 @@ async fn lease_events(lab : Lab) -> Unit {
     for n in 0..<rounds {
       let hostname = "peer-\{readers}-\{n}"
       act("offer " + hostname)
-      assert_eq(view.evaluate("window.watchLease('" + mac + "',true)"), true)
+      assert_eq(
+        view.call_probe("watchLease", args=[Json::string(mac), true]),
+        true,
+      )
       act("request")
-      let row = view.evaluate("window.nextLease")
+      let row = view.read_global("nextLease")
       let address = control("observed")
       assert_eq(row, [Json::string(hostname), Json::string(address)])
       if readers == 2 && n == rounds - 1 {
@@ -52,9 +52,12 @@ async fn lease_events(lab : Lab) -> Unit {
         assert_eq(page.locator("#set-first").input_value(), draft)
         live(translated)
       }
-      assert_eq(view.evaluate("window.watchLease('" + mac + "',false)"), true)
+      assert_eq(
+        view.call_probe("watchLease", args=[Json::string(mac), false]),
+        true,
+      )
       act("release")
-      assert_eq(view.evaluate("window.nextLease"), true)
+      assert_eq(view.read_global("nextLease"), true)
       act("released")
       for p in pages {
         p.locator("#lease-count:text-is('1')").wait_for()

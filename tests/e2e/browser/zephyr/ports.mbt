@@ -31,7 +31,8 @@ async fn Switch::ports(self : Switch, zh : Bool) -> Unit {
       "Switch"
     },
   )
-  assert_eq(page.evaluate("document.body.scrollWidth <= innerWidth"), true)
+  let size = page.viewport_metrics()
+  assert_true(size.body_width.unwrap() <= size.inner_width)
   let frames = page.locator("#traffic tr:first-child td:first-of-type")
   let start = @string.parse_int(frames.inner_text())
   async fn apply() -> Unit {

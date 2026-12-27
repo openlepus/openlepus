@@ -7,6 +7,6 @@ supported_targets = "js"
 import {
   "mizchi/js_builtin@0.13.1",
   "mizchi/js_core@0.13.1",
-  "openlepus/playwright@0.1.0",
+  "openlepus/playwright@0.2.0",
   "moonbitlang/async@0.22.11",
 }

@@ -228,6 +228,7 @@ async fn rescue_page(
         })
       }
     })
+    @lab.build_probe()
     @lab.run_browser(
       group,
       [

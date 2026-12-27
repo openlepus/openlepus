@@ -1,6 +1,6 @@
 ///|
 async fn selections(page : @pw.Page) -> Int32 {
-  guard page.evaluate("observationTrace")
+  guard page.read_global("observationTrace")
     is { "peak": 1, "requests": Array(requests), .. } &&
     !requests.is_empty() else {
     fail("missing or overlapping observations")
@@ -30,7 +30,7 @@ fn uptime(sample : Json) -> UInt64 raise {
 ///|
 /// Keep machine-specific values out of test failure output.
 async fn check_sample(page : @pw.Page, sample : Json) -> Unit {
-  let first = page.evaluate("dashboardReadings")
+  let first = page.read_global("dashboardReadings")
   guard sample
     is { "hostname": String(host), "memory_total_bytes": String(bytes), .. } &&
     first
@@ -65,7 +65,7 @@ async fn check_sample(page : @pw.Page, sample : Json) -> Unit {
   )
   let count = selections(page)
   @async.with_timeout(8500, () => {
-    while uptime(page.evaluate("dashboardReadings")) <= uptime(first) {
+    while uptime(page.read_global("dashboardReadings")) <= uptime(first) {
       @async.sleep(50)
     }
   })
@@ -103,22 +103,12 @@ async fn history_and_layout(page : @pw.Page) -> Unit {
   }
   page.locator("#plot").press("ArrowLeft")
   assert_true(page.locator("#sample-time").is_visible())
-  let geometry =
-    #|(() => {
-    #|  const cursor = document.querySelector("#cursor");
-    #|  const plot = document.querySelector("#plot");
-    #|  const x = Number(cursor.dataset.x);
-    #|  const y = Number(cursor.dataset.y);
-    #|  return !plot.querySelector("[style]") && cursor.dataset.side === (x > 50 ? "left" : "right") &&
-    #|    Math.abs(cursor.offsetLeft - plot.clientWidth * x / 100) <= 1 &&
-    #|    Math.abs(parseFloat(getComputedStyle(cursor, "::before").top) - cursor.clientHeight * y / 100) <= 1;
-    #|})()
-  assert_eq(page.evaluate(geometry), true)
+  assert_eq(page.read_global("cursorAligned"), true)
   page.locator("#plot").press("Escape")
   assert_false(page.locator("#sample-time").is_visible())
-  assert_eq(page.evaluate("dashboardScheme"), "light")
+  assert_eq(page.read_global("dashboardScheme"), "light")
   page.get_by_label("切换深色模式").click()
-  assert_eq(page.evaluate("dashboardScheme"), "dark")
+  assert_eq(page.read_global("dashboardScheme"), "dark")
   assert_eq(
     page.locator("#theme-icon").get_attribute("href"),
     Some("/icons.svg#sun"),
@@ -129,7 +119,7 @@ async fn history_and_layout(page : @pw.Page) -> Unit {
   page.keyboard().press("Escape")
   for width in [320, 390, 820, 1280] {
     page.set_viewport_size(width~, height=800)
-    guard page.evaluate("dashboardLayout")
+    guard page.read_global("dashboardLayout")
       is {
         "columns": Number(cols, ..),
         "left": Number(left, ..),
@@ -143,7 +133,7 @@ async fn history_and_layout(page : @pw.Page) -> Unit {
       assert_true(left <= 16)
     }
     assert_eq(cols, if width <= 800 { 1.0 } else { 2.0 })
-    assert_eq(page.evaluate("fitsWidth"), true)
+    @runner.check_width(page)
   }
   ignore(selections(page))
 }
@@ -185,7 +175,7 @@ async fn recovery(manager : @runner.Fixture, browser : @pw.Browser) -> Unit {
       on_error=_ => errors += 1,
     ),
   )
-  @runner.install_dashboard_probe(page)
+  @runner.install_probe(page, "dashboard")
   ignore(page.goto(url + "#faults"))
   wait_state(page, "unavailable")
   let feedback = page.locator("#feedback")
@@ -204,31 +194,31 @@ async fn recovery(manager : @runner.Fixture, browser : @pw.Browser) -> Unit {
   check_sample(page, sample)
   history_and_layout(page)
   page.dispatch_event("html", "probe-invalid")
-  let valid = page.evaluate("dashboardReadings")
+  let valid = page.read_global("dashboardReadings")
   wait_state(page, "stale", timeout=2500)
   assert_true(feedback.inner_text().contains("过期"))
-  assert_true(page.evaluate("dashboardReadings") == valid)
+  assert_true(page.read_global("dashboardReadings") == valid)
   page.dispatch_event("html", "probe-live")
   wait_state(page, "fresh")
   page.dispatch_event("html", "probe-silent")
-  let last = page.evaluate("dashboardReadings")
+  let last = page.read_global("dashboardReadings")
   wait_state(page, "stale")
-  assert_eq(page.evaluate("silenceExpired"), true)
-  assert_true(page.evaluate("dashboardReadings") == last)
+  assert_eq(page.read_global("silenceExpired"), true)
+  assert_true(page.read_global("dashboardReadings") == last)
   let attempts = selections(page)
   page.dispatch_event("html", "probe-live")
   wait_state(page, "fresh")
   assert_true(selections(page) > attempts)
   let prior = selections(page)
-  let before = page.evaluate("dashboardReadings")
+  let before = page.read_global("dashboardReadings")
   manager.stop()
   wait_state(page, "stale", timeout=2500)
-  assert_true(page.evaluate("dashboardReadings") == before)
+  assert_true(page.read_global("dashboardReadings") == before)
   @async.sleep(1100)
   manager.restart()
   wait_state(page, "fresh")
   assert_true(selections(page) > prior)
-  assert_true(uptime(page.evaluate("dashboardReadings")) > uptime(before))
+  assert_true(uptime(page.read_global("dashboardReadings")) > uptime(before))
   assert_eq(navigations, 1)
   ignore(page.reload())
   wait_state(page, "fresh")

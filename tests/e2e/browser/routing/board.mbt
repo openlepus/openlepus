@@ -157,10 +157,7 @@ async fn board_operations(lab : Lab, english : Bool) -> Unit {
     let net = lab.reload(page)
     page.locator("#diagnostics summary").first().click()
     release.wait_for()
-    assert_eq(
-      page.evaluate("document.documentElement.scrollWidth<=innerWidth"),
-      true,
-    )
+    @runner.check_width(page)
     page.locator("#open-system").click()
     page.locator("#show-" + action + ":enabled").click()
     if action == "reset" {

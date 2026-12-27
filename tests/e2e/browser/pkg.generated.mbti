@@ -8,7 +8,9 @@ import {
 // Values
 pub async fn browser(async (Fixture, @playwright.Browser) -> Unit, command? : String, timeout? : Int32, control_timeout? : Int32) -> Unit
 
-pub async fn install_dashboard_probe(@playwright.Page) -> Unit
+pub async fn check_width(@playwright.Page, image? : Bool) -> Unit
+
+pub async fn install_probe(@playwright.Page, String) -> Unit
 
 pub async fn request(@playwright.APIRequestContext, String, data? : String) -> String
 

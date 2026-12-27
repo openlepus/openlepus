@@ -39,10 +39,7 @@ async fn restart_trials(lab : Lab, page : @pw.Page) -> Unit {
   assert_eq(json(dhcp["lan-dnsd"]), json(dns["lan-dnsd"]))
   assert_not_eq(json(dhcp["lan-dhcpd"]), json(dns["lan-dhcpd"]))
   device_lease(lab.reload(en))
-  assert_eq(
-    en.evaluate("document.documentElement.scrollWidth<=innerWidth"),
-    true,
-  )
+  @runner.check_width(en)
   page.locator("#wired-toggle").click()
   for confirm in [true, false] {
     page.locator("#apply:enabled").wait_for()
@@ -319,9 +316,6 @@ async fn device_reports(
   en.locator("#process-refresh").click()
   en.get_by_text("Process snapshot. Select again to refresh").wait_for()
   assert_true(en.locator("#process-rows").inner_text().contains("dnsd"))
-  assert_eq(
-    en.evaluate("document.documentElement.scrollWidth<=innerWidth"),
-    true,
-  )
+  @runner.check_width(en)
   en.close()
 }

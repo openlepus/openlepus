@@ -138,8 +138,8 @@ async test "a live operation follows its receipt and preserves a reader's place"
       same(field.input_value(), "10.42.0.3")
       assert_true(
         @js.any(
-          field.evaluate_full(
-            Function(element_probe),
+          field.call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("focused"),
           ),
         ).cast(),
@@ -166,8 +166,8 @@ async test "a live operation follows its receipt and preserves a reader's place"
       excludes(steps.inner_text(), "awaiting confirmation|等待确认")
       assert_true(
         @js.any(
-          field.evaluate_full(
-            Function(element_probe),
+          field.call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("focused"),
           ),
         ).cast(),
@@ -180,8 +180,8 @@ async test "a live operation follows its receipt and preserves a reader's place"
       send()
       list.locator("li").nth(34).wait_for(state=Attached)
       let position : Int32 = @js.any(
-        list.evaluate_full(
-          Function(element_probe),
+        list.call_probe(
+          "inspectElement",
           arg=@pw.JsValue::from_string("scrollActivity"),
         ),
       ).cast()
@@ -198,8 +198,8 @@ async test "a live operation follows its receipt and preserves a reader's place"
       more.filter(has_text="(1)").wait_for()
       same(
         @js.any(
-          list.evaluate_full(
-            Function(element_probe),
+          list.call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("scrollTop"),
           ),
         ),
@@ -209,8 +209,8 @@ async test "a live operation follows its receipt and preserves a reader's place"
       more.click()
       same(
         @js.any(
-          list.evaluate_full(
-            Function(element_probe),
+          list.call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("scrollTop"),
           ),
         ),
@@ -226,8 +226,8 @@ async test "a live operation follows its receipt and preserves a reader's place"
       )
       ignore(
         @js.any(
-          list.evaluate_full(
-            Function(element_probe),
+          list.call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("scrollHistory"),
           ),
         ),
@@ -249,8 +249,8 @@ async test "a live operation follows its receipt and preserves a reader's place"
       same(list.locator("li").count(), 3)
       same(
         @js.any(
-          list.evaluate_full(
-            Function(element_probe),
+          list.call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("scrollTop"),
           ),
         ),
@@ -428,8 +428,8 @@ async test "a live operation follows its receipt and preserves a reader's place"
         assert_true(bar.is_visible())
         same(
           @js.any(
-            bar.evaluate_full(
-              Function(element_probe),
+            bar.call_probe(
+              "inspectElement",
               arg=@pw.JsValue::from_string("value"),
             ),
           ),

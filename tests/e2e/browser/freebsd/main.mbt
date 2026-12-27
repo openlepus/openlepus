@@ -57,12 +57,7 @@ async fn main {
       .unwrap()
     assert_eq(response.status(), 200)
     assert_true(response.header_value("www-authenticate") is None)
-    assert_eq(
-      page.evaluate(
-        "performance.getEntriesByType('navigation')[0].nextHopProtocol",
-      ),
-      "h2",
-    )
+    assert_eq(page.navigation_timing().next_hop_protocol, Some("h2"))
     page.locator("#lan-ip").filter(has_text=ip(n) + "/24").wait_for()
     let toggle = page.locator("#wired-toggle")
     if toggle.get_attribute("aria-expanded") != Some("true") {

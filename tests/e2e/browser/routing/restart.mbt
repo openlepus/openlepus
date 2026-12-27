@@ -1,8 +1,6 @@
 ///|
 async fn review(page : @pw.Page, name : String) -> @js.Any {
-  let data = page.evaluate(
-    "window.serviceReview(" + Json::string(name).stringify() + ")",
-  )
+  let data = page.call_probe("serviceReview", args=[Json::string(name)])
   @js.json_parse(data.stringify())
 }
 

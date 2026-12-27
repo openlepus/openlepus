@@ -216,16 +216,7 @@ async fn Lab::open(
       }),
     ),
   )
-  ignore(
-    page.add_init_script_full(
-      Record(
-        @pw.PageAddInitScriptArgScriptRecord::new(
-          path=@env.get_env_var("OPENLEPUS_ROOT").unwrap() +
-            "/tests/e2e/browser/_build/js/debug/build/routing/probe/probe.js",
-        ),
-      ),
-    ),
-  )
+  @runner.install_probe(page, "routing")
   ignore(page.goto(self.origin))
   page
   .locator(

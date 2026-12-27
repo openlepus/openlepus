@@ -2,19 +2,15 @@
 async fn install_release(page : @pw.Page, release : String) -> Unit {
   let ext = if option("DIRECT_EFI") != "" { ".olup" } else { ".olst" }
   page.locator("#bundle:enabled").set_input_files(file(release + ext))
-  let start = page.evaluate("performance.now()").stringify()
+  let start = page.navigation_timing().now
   let response = @async.with_timeout(120000, () => {
     post(page, page.locator("#install:enabled"), "/api/v1/update")
   })
   assert_eq(response.headers()["x-openlepus-code"], "restarting")
   assert_true(response.finished() is None)
-  let expression = "performance.getEntriesByName(" +
-    Json::string(response.url()).stringify() +
-    ",'resource').find(e=>e.initiatorType==='xmlhttprequest'&&e.startTime>=" +
-    start +
-    ")?.decodedBodySize"
-  page.wait_for_function("()=>" + expression, timeout=5000)
-  guard page.evaluate(expression) is Number(n, ..) && n > 0.0 else {
+  let args = [Json::string(response.url()), Json::number(start)]
+  page.wait_for_probe("receiptSize", args~, timeout=5000)
+  guard page.call_probe("receiptSize", args~) is Number(n, ..) && n > 0.0 else {
     fail("missing update receipt")
   }
   if response.headers().get("content-length") is Some(length) {

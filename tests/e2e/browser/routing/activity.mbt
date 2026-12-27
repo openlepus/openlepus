@@ -231,7 +231,7 @@ async fn activity(lab : Lab) -> Unit {
   assert_true(en.posts.is_empty())
   assert_eq(zh.posts, ["/api/v1/config", "/api/v1/confirm", "/api/v1/confirm"])
 
-  let offset = view.evaluate("window.activityScroll(true)")
+  let offset = view.call_probe("activityScroll", args=[true])
   guard offset is Number(value, ..) && value > 0.0 else {
     fail("activity list did not scroll")
   }
@@ -244,10 +244,10 @@ async fn activity(lab : Lab) -> Unit {
   view.locator("#activity-status", has_text="expired or are missing").wait_for()
   page.locator("#activity-status", has_text="移出或缺失").wait_for()
   assert_true(number(en.history["manager"]["evicted"]) > 0L)
-  assert_eq(view.evaluate("window.activityScroll(false)"), offset)
+  assert_eq(view.call_probe("activityScroll", args=[false]), offset)
   view.locator("#activity-more").click()
   shown(view, "Request rejected")
-  assert_eq(view.evaluate("window.activityScroll(false)"), 0)
+  assert_eq(view.call_probe("activityScroll", args=[false]), 0)
   let largest = Int32::max(zh.largest, en.largest)
   assert_true(largest > 0 && largest <= 24832)
   println(
@@ -306,10 +306,7 @@ async fn activity(lab : Lab) -> Unit {
   assert_eq(json(trace.network["deadline"]), 0)
   assert_eq(json(trace.network["settings"]["last"]), "10.42.0.160")
   assert_eq(repairs(trace), initial + 1L)
-  assert_eq(
-    reader.evaluate("document.documentElement.scrollWidth <= innerWidth"),
-    true,
-  )
+  @runner.check_width(reader)
   send("router", "pause-owner")
   reader.locator("#controller[data-state=stale]").wait_for()
   send("router", "restart")

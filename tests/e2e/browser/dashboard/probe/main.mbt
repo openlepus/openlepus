@@ -23,11 +23,7 @@ fn now() -> Double {
 
 ///|
 fn main {
-  expose("pageOrigin", () => window["performance"]["timeOrigin"])
-  expose("fitsWidth", () => {
-    let width : Int32 = doc["documentElement"]["scrollWidth"].cast()
-    @js.any(width <= window["innerWidth"].cast())
-  })
+  expose("cursorAligned", cursor_aligned)
   expose("dashboardLayout", layout)
   expose("dashboardReadings", () => {
     @js.from_entries([
@@ -131,4 +127,25 @@ fn readers() -> Unit {
   expose("invalidBatch", () => {
     @js.any(@js.from_async(() => request(["system.hostname", "unknown"])))
   })
+}
+
+///|
+fn cursor_aligned() -> @js.Any {
+  fn number(v : @js.Any) -> Double {
+    window["Number"]._invoke([v]).cast()
+  }
+  let cursor = element("#cursor")
+  let plot = element("#plot")
+  let x = number(cursor["dataset"]["x"])
+  let y = number(cursor["dataset"]["y"])
+  let style = window._call("getComputedStyle", [cursor, @js.any("::before")])
+  let top : Double = window["parseFloat"]._invoke([style["top"]]).cast()
+  @js.any(
+    @js.is_null(plot._call("querySelector", [@js.any("[style]")])) &&
+    cursor["dataset"]["side"].to_string() ==
+    (if x > 50.0 { "left" } else { "right" }) &&
+    (number(cursor["offsetLeft"]) - number(plot["clientWidth"]) * x / 100.0).abs() <=
+    1.0 &&
+    (top - number(cursor["clientHeight"]) * y / 100.0).abs() <= 1.0,
+  )
 }

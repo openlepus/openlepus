@@ -81,9 +81,9 @@ async fn first_setup(lab : Lab, en : Bool) -> Unit {
   )
   assert_true(interrupted.locator("#show-restart").is_disabled())
   reject(interrupted, before["boot_session"])
-  let document = interrupted.evaluate("performance.timeOrigin")
+  let document = interrupted.navigation_timing().time_origin
   interrupted.locator("#language").click()
-  assert_eq(interrupted.evaluate("performance.timeOrigin"), document)
+  assert_eq(interrupted.navigation_timing().time_origin, document)
   assert_eq(
     interrupted.locator("#confirm").text_content(),
     Some(if en { "确认保存" } else { "Confirm and save" }),

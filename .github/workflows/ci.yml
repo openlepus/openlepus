@@ -132,6 +132,15 @@ jobs:
         run: |
           export OPENLEPUS_DNS_FIXTURE="$OPENLEPUS_BUILD_DIR/llvm/debug/build/openlepus/network/dnsfixture/dnsfixture.exe"
           moon run tools/e2e.mbtx -- dns-forwarder
+      - name: Keep browser scenarios free of inline JavaScript
+        run: |
+          pattern='[.](evaluate|wait_for_function|add_init_script)[[:alnum:]_]*[[:space:]]*[(]|\["(Function|eval)"\]|extern "js"'
+          if git grep -nE "$pattern" -- ':(glob)tests/e2e/browser/**/*.mbt'; then
+            echo "Use Playwright APIs or a compiled MoonBit probe."
+            exit 1
+          else
+            test "$?" = 1
+          fi
       - name: Check dashboard recovery, subscriptions and responsive interactions
         run: |
           npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund

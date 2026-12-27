@@ -1,4 +1,5 @@
 import {
+  "openlepus/browser" @runner,
   "mizchi/js_core" @js,
   "moonbitlang/core/env",
   "openlepus/playwright" @pw,
