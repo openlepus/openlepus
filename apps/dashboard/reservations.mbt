@@ -98,7 +98,8 @@ fn remove_reservation(i : Int32) -> Unit {
   let target : @ui.Element = if i < editor_rows.length() {
     @panels.mac_input(i)
   } else if access == Editable {
-    @panels.editor.add.1
+    @browser.focus_add(@panels.editor, identify=id => id.id())
+    return
   } else if i > 0 {
     @panels.mac_input(i - 1)
   } else {
@@ -109,14 +110,18 @@ fn remove_reservation(i : Int32) -> Unit {
 
 ///|
 fn bind_reservations() -> Unit {
-  listeners.on_remove(@panels.editor.list.id(), remove_reservation)
-  on_click(@panels.editor.add.1, () => {
-    let access = readings.reservation_access()
-    guard access == Editable && editor_rows.add(new_reservation) is Some(i) else {
-      return
-    }
-    focus(@panels.mac_input(i))
-  })
+  listeners.mount_editor(
+    @panels.editor,
+    identify=id => id.id(),
+    on_remove=remove_reservation,
+    on_add=() => {
+      let access = readings.reservation_access()
+      guard access == Editable && editor_rows.add(new_reservation) is Some(i) else {
+        return
+      }
+      focus(@panels.mac_input(i))
+    },
+  )
   listeners.on_clear(
     readings.network(n => n.dhcp is Some(_), present => {
       attr(
@@ -130,11 +135,13 @@ fn bind_reservations() -> Unit {
       )
     }),
   )
-  listeners.observe(
-    @panels.dhcp.fields,
+  listeners.mount_readings(
+    @panels.dhcp,
+    identify=id => id.id(),
+    labels~,
     () => readings.sample.get().map(v => v.network.bind(current_dhcp)),
     fallback=None,
-    write_reading,
+    text=tr,
   )
   listeners.on_clear(
     @signals.watch_immediate(

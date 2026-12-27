@@ -11,14 +11,14 @@ async test "DHCP reservations use the wired trial, preserve drafts and distingui
       let page = d.page
       let network = d.network
       let en = lang == "en"
-      let add = page.locator("#add-reservation")
+      let add = page.locator("#reservations > button")
       let mac = page.locator("#reservation-mac-0")
       let ip = page.locator("#reservation-ip-0")
       let apply = page.locator("#apply")
       let result = page.locator("#result")
       let list = page.locator("#reservation-list")
-      let storage = page.locator("#lease-storage")
-      let summary = page.locator("#dhcp-pool")
+      let storage = page.locator("#dhcp-status > span:nth-child(2)")
+      let summary = page.locator("#dhcp-status > span:first-child")
       async fn validation(zh : String, english : String) -> Unit {
         apply.click()
         same(result.text_content().unwrap_or(""), if en { english } else { zh })
@@ -79,7 +79,7 @@ async test "DHCP reservations use the wired trial, preserve drafts and distingui
         },
       )
       page
-      .locator("#pool-conflict")
+      .locator("#dhcp-status > span:nth-child(3)")
       .filter(has_text=if en { "temporarily blocked" } else { "地址冲突" })
       .wait_for()
       add.click()
@@ -173,10 +173,10 @@ async test "DHCP reservations use the wired trial, preserve drafts and distingui
       ])
       d.push()
       page
-      .locator("#pool-empty")
+      .locator("#dhcp-status > span:nth-child(4)")
       .filter(has_text=if en { "No free" } else { "已无可用" })
       .wait_for()
-      assert_true(page.locator("#pool-conflict").is_hidden())
+      assert_true(page.locator("#dhcp-status > span:nth-child(3)").is_hidden())
       same(
         @js.any(
           mac.call_probe(
@@ -189,7 +189,7 @@ async test "DHCP reservations use the wired trial, preserve drafts and distingui
       same(ip.input_value(), peer["address"].to_string())
       network["controller"] = @js.any("Stale")
       d.push()
-      page.locator("#add-reservation:disabled").wait_for()
+      page.locator("#reservations > button:disabled").wait_for()
       assert_true(page.locator("#remove-reservation-0").is_disabled())
       assert_true(apply.is_disabled())
       assert_true(!mac.is_editable())
@@ -209,13 +209,13 @@ async test "DHCP reservations use the wired trial, preserve drafts and distingui
           "地址池用量未知"
         },
       )
-      assert_true(page.locator("#pool-empty").is_hidden())
+      assert_true(page.locator("#dhcp-status > span:nth-child(4)").is_hidden())
       network["controller"] = @js.any("Current")
       d.push()
       until(() => d.refresh)
       assert_true(add.is_disabled())
       d.reconnect()
-      page.locator("#add-reservation:enabled").wait_for()
+      page.locator("#reservations > button:enabled").wait_for()
       same(
         @js.any(
           mac.call_probe(
@@ -233,14 +233,14 @@ async test "DHCP reservations use the wired trial, preserve drafts and distingui
       )
       network["dhcp"]["storage"] = @js.any("ReadOnly")
       d.push()
-      page.locator("#add-reservation:disabled").wait_for()
+      page.locator("#reservations > button:disabled").wait_for()
       assert_true(!mac.is_editable())
       validation(
         "当前无法更改 DHCP 地址预留。", "DHCP reservations cannot be changed right now.",
       )
       network["dhcp"]["storage"] = @js.any("Ready")
       d.push()
-      page.locator("#add-reservation:enabled").wait_for()
+      page.locator("#reservations > button:enabled").wait_for()
       ip.focus()
       ignore(
         @js.any(
@@ -251,7 +251,7 @@ async test "DHCP reservations use the wired trial, preserve drafts and distingui
         ),
       )
       d.interrupt()
-      page.locator("#add-reservation:disabled").wait_for()
+      page.locator("#reservations > button:disabled").wait_for()
       same(storage.get_attribute("data-state").unwrap_or(""), "unknown")
       same(
         @js.any(
@@ -263,7 +263,7 @@ async test "DHCP reservations use the wired trial, preserve drafts and distingui
         items([@js.any(true), @js.any(2), @js.any(5)]),
       )
       d.reconnect()
-      page.locator("#add-reservation:enabled").wait_for()
+      page.locator("#reservations > button:enabled").wait_for()
       same(storage.get_attribute("data-state").unwrap_or(""), "ready")
       same(
         @js.any(
@@ -458,7 +458,7 @@ async test "saved reservations survive reconnect while DHCP status is unavailabl
       )
       .wait_for()
       assert_true(page.locator("#dhcp-status").is_hidden())
-      assert_true(page.locator("#add-reservation").is_hidden())
+      assert_true(page.locator("#reservations > button").is_hidden())
       same(rows.count(), 2)
       for input in panel.locator("input").all() {
         assert_true(!input.is_editable())

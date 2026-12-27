@@ -238,7 +238,7 @@ async fn reservations(lab : Lab, restore : Bool) -> Unit {
   assert_eq(json(unchanged["settings"]), json(before["settings"]))
   editor.click()
   ignore(lab.readers.last().unwrap().1.next(history=true))
-  page.locator("#add-reservation").click()
+  page.locator("#reservations > button").click()
   device.fill(mac)
   address.fill(fixed)
   page.locator("#language").click()

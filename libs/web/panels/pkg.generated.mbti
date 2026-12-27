@@ -12,7 +12,7 @@ import {
 // Values
 pub let accept : @components.ButtonProps[@ui.Element, @ui.Message]
 
-pub let dhcp : @components.ReadingsProps[@ui.Element, @model.DhcpStatus?, Reading]
+pub let dhcp : @components.ReadingsProps[@ui.Element, @model.DhcpStatus?, @components.Reading[@ui.Message]]
 
 pub let editor : @components.Editor[@ui.Element, @ui.Message]
 
@@ -30,7 +30,7 @@ pub fn port_rules() -> Array[@css.SheetRule]
 
 pub fn port_selector() -> @css.Selector
 
-pub fn probe(@ui.ProbeAction) -> @components.ButtonProps[@ui.Element, @ui.Message]
+pub fn probe(@ui.ProbeAction) -> @components.Action[@ui.Message, @ui.ProbeAction]
 
 pub let reservation_section : @components.EditorProps[@ui.Element, @ui.Message]
 
@@ -42,7 +42,7 @@ pub let reset_text : @ui.Element
 
 pub let restart : @components.ConfirmationProps[@ui.Element, @ui.Message]
 
-pub let sample_disk : @components.ButtonProps[@ui.Element, @ui.Message]
+pub let sample_disk : @components.Action[@ui.Message, String]
 
 pub let service_label : @ui.Element
 

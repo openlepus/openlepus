@@ -19,7 +19,8 @@ pub let accept : @components.ButtonProps[@ui.Element, @ui.Message] = {
 }
 
 ///|
-pub let sample_disk : @components.ButtonProps[@ui.Element, @ui.Message] = {
-  id: DiskSample,
-  label: DiskSample,
-}
+pub let sample_disk : @components.Action[@ui.Message, String] = @components.action(
+  DiskSample,
+  on_click=@rescue.LINUX_MEDIA_PATH,
+  key=@ui.Message::code,
+)

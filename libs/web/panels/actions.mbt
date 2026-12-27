@@ -1,8 +1,8 @@
 ///|
 pub fn probe(
   action : @ui.ProbeAction,
-) -> @components.ButtonProps[@ui.Element, @ui.Message] {
-  { id: Probe(action), label: Probe(action), }
+) -> @components.Action[@ui.Message, @ui.ProbeAction] {
+  @components.action(Probe(action), on_click=action, key=@ui.Message::code)
 }
 
 ///|

@@ -25,11 +25,11 @@ fn sample_message(status : Int32, body : String) -> String {
 
 ///|
 fn bind_disk_sample() -> Unit {
-  on_click(@panels.sample_disk.id, () => {
-    disabled(@panels.sample_disk.id, true)
+  listeners.mount_action(@panels.sample_disk, path => {
+    @browser.disable_action(@panels.sample_disk, true)
     set_label(DiskResult, DiskSampling)
-    read_disk_sample(@rescue.LINUX_MEDIA_PATH, (status, body) => {
-      disabled(@panels.sample_disk.id, false)
+    read_disk_sample(path, (status, body) => {
+      @browser.disable_action(@panels.sample_disk, false)
       localized(DiskResult, () => sample_message(status, body))
     })
   })

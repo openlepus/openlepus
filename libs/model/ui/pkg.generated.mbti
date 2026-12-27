@@ -186,7 +186,6 @@ pub(all) enum Element {
   DiagnosticAdvice
   ProbeTarget
   ProbeResolver
-  Probe(ProbeAction)
   ProbeStatus
   ProbeOutput
   ListenerRefresh
@@ -228,10 +227,6 @@ pub(all) enum Element {
   LeaseToggle
   Pool
   DhcpStatus
-  LeaseStorage
-  DhcpPool
-  PoolConflict
-  PoolEmpty
   Reservations
   ReservationHint
   ReservationList
@@ -239,7 +234,6 @@ pub(all) enum Element {
   ReservationMac(Int32)
   ReservationIp(Int32)
   RemoveReservation(Int32)
-  AddReservation
   Review(Editor)
   Remaining(Editor)
   Live
@@ -299,7 +293,6 @@ pub(all) enum Element {
   Theme
   ThemeIcon
   Total
-  DiskSample
   DiskResult
   UpdateHint
   Updated

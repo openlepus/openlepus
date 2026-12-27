@@ -3185,7 +3185,7 @@ async test "explicit network probes preserve drafts and distinguish outcomes wit
       let output = page.locator("#probe-output")
       let status = page.locator("#probe-status")
       let target = page.locator("#probe-target")
-      let echo = page.locator("#probe-echo")
+      let echo = page.locator("[data-bind=probe_echo]")
       let mut count = 0
       let mut request = @js.null()
       let mut held = false
@@ -3297,7 +3297,7 @@ async test "explicit network probes preserve drafts and distinguish outcomes wit
       held = true
       outcome = items([@js.any("Unavailable")])
       echo.click()
-      page.locator("#probe-a:disabled").wait_for()
+      page.locator("[data-bind=probe_a]:disabled").wait_for()
       target.fill("next.example")
       target.focus()
       held = false
@@ -3332,7 +3332,7 @@ async test "explicit network probes preserve drafts and distinguish outcomes wit
         ]),
       ])
       page.locator("#probe-resolver").fill("192.0.2.53")
-      page.locator("#probe-a").click()
+      page.locator("[data-bind=probe_a]").click()
       output
       .filter(
         has_text=if en { "DNS response code 3" } else { "DNS 响应码 3" },
@@ -3368,7 +3368,7 @@ async test "explicit network probes preserve drafts and distinguish outcomes wit
           ),
         ] {
         outcome = result
-        page.locator("#probe-a").click()
+        page.locator("[data-bind=probe_a]").click()
         output.filter(has_text=expected).wait_for()
       }
       outcome = items([
@@ -3388,7 +3388,7 @@ async test "explicit network probes preserve drafts and distinguish outcomes wit
           ),
         ]),
       ])
-      page.locator("#probe-aaaa").click()
+      page.locator("[data-bind=probe_aaaa]").click()
       output.filter(has_text="<host> AAAA 2001:db8::1").wait_for()
       same(output.locator("host").count(), 0)
       same(request._get_by_index(1)["ipv6"], true)
@@ -3405,7 +3405,7 @@ async test "explicit network probes preserve drafts and distinguish outcomes wit
           on_error=e => d.errors.push(e),
         ),
       )
-      page.locator("#probe-a").click()
+      page.locator("[data-bind=probe_a]").click()
       status
       .filter(has_text=if en { "Probe failed" } else { "探测执行失败" })
       .wait_for()
@@ -3732,7 +3732,7 @@ async test "an explicit system disk sample never claims a blank disk or authoriz
       )
       page.locator("#update-toggle").click()
       same(vector(requests), items([]))
-      let button = page.locator("#disk-sample")
+      let button = page.locator("[data-bind=disk_sample]")
       let result = page.locator("#disk-result")
       for
         (status, body, text) in [
@@ -3805,7 +3805,7 @@ async test "an explicit system disk sample never claims a blank disk or authoriz
         ])
         let count = requests.length()
         button.click()
-        page.locator("#disk-sample:enabled").wait_for()
+        page.locator("[data-bind=disk_sample]:enabled").wait_for()
         matches(result.inner_text(), text)
         same(vector(requests[count:].to_owned()), items([@js.any("GET")]))
         assert_true(inspect_page(page, "fits").cast())

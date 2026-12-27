@@ -76,7 +76,7 @@ async fn installed_console(lab : Lab, transition : Bool) -> Unit {
     return write_gate(page)
   }
   page.locator("#update-toggle").click()
-  page.locator("#disk-sample").click()
+  page.locator("[data-bind=disk_sample]").click()
   page
   .locator(
     "#disk-result",

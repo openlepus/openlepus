@@ -17,7 +17,7 @@ fn probe_submit(body : String, done : (String) -> Unit) -> Unit {
 ///|
 fn probe_enabled(enabled : Bool) -> Unit {
   for action in @ui.probe_actions {
-    disabled(@panels.probe(action).id, !enabled)
+    @browser.disable_action(@panels.probe(action), !enabled)
   }
 }
 
@@ -102,6 +102,6 @@ fn bind_network_probe() -> Unit {
   attr(ProbeTarget, "maxlength", "254")
   attr(ProbeResolver, "maxlength", "15")
   for action in @ui.probe_actions {
-    on_click(@panels.probe(action).id, () => start_probe(action))
+    listeners.mount_action(@panels.probe(action), start_probe)
   }
 }

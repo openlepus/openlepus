@@ -17,7 +17,7 @@ pub let editor : @components.Editor[@ui.Element, @ui.Message] = @components.edit
   ReservationRow,
   [(ReservationMac, mac_input), (ReservationIp, ip_input)],
   remove=(RemoveReservation, i => RemoveReservation(i)),
-  add=(AddReservation, AddReservation),
+  add=AddReservation,
 )
 
 ///|
@@ -33,14 +33,14 @@ pub fn reservations(lang : @ui.Locale) -> View {
 ///|
 fn reservation_rules() -> @css.Stylesheet {
   let list = selector(editor.list)
-  let add = selector(editor.add.1)
+  let add = selector(reservation_section.id).child(@css.tag(Button))
   [
     Global(selector(reservation_section.id), @design.separated_section),
     ..@design.editable_rows(list, add~),
     Global(
       selector(reservation_section.id)
       .attr_eq("data-state", "saved")
-      .descendant(add),
+      .child(@css.tag(Button)),
       [Display(None)],
     ),
   ]

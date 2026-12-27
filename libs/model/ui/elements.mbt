@@ -66,7 +66,6 @@ pub(all) enum Element {
   DiagnosticAdvice
   ProbeTarget
   ProbeResolver
-  Probe(ProbeAction)
   ProbeStatus
   ProbeOutput
   ListenerRefresh
@@ -108,10 +107,6 @@ pub(all) enum Element {
   LeaseToggle
   Pool
   DhcpStatus
-  LeaseStorage
-  DhcpPool
-  PoolConflict
-  PoolEmpty
   Reservations
   ReservationHint
   ReservationList
@@ -119,7 +114,6 @@ pub(all) enum Element {
   ReservationMac(Int32)
   ReservationIp(Int32)
   RemoveReservation(Int32)
-  AddReservation
   Review(Editor)
   Remaining(Editor)
   Live
@@ -179,7 +173,6 @@ pub(all) enum Element {
   Theme
   ThemeIcon
   Total
-  DiskSample
   DiskResult
   UpdateHint
   Updated
@@ -242,9 +235,6 @@ pub fn Element::id(self : Element) -> String {
     DiagnosticAdvice => "diagnostic-advice"
     ProbeTarget => "probe-target"
     ProbeResolver => "probe-resolver"
-    Probe(Echo) => "probe-echo"
-    Probe(A) => "probe-a"
-    Probe(AAAA) => "probe-aaaa"
     ProbeStatus => "probe-status"
     ProbeOutput => "probe-output"
     ListenerRefresh => "listener-refresh"
@@ -281,10 +271,6 @@ pub fn Element::id(self : Element) -> String {
     LeaseToggle => "lease-toggle"
     Pool => "pool"
     DhcpStatus => "dhcp-status"
-    LeaseStorage => "lease-storage"
-    DhcpPool => "dhcp-pool"
-    PoolConflict => "pool-conflict"
-    PoolEmpty => "pool-empty"
     Reservations => "reservations"
     ReservationHint => "reservation-hint"
     ReservationList => "reservation-list"
@@ -292,7 +278,6 @@ pub fn Element::id(self : Element) -> String {
     ReservationMac(i) => "reservation-mac-\{i}"
     ReservationIp(i) => "reservation-ip-\{i}"
     RemoveReservation(i) => "remove-reservation-\{i}"
-    AddReservation => "add-reservation"
     Live => "live"
     Accept => "accept"
     Apply => "apply"
@@ -346,7 +331,6 @@ pub fn Element::id(self : Element) -> String {
     Theme => "theme"
     ThemeIcon => "theme-icon"
     Total => "total"
-    DiskSample => "disk-sample"
     DiskResult => "disk-result"
     UpdateHint => "update-hint"
     Updated => "updated"

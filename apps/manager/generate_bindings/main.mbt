@@ -5,7 +5,6 @@ async fn main {
   let path = "libs/model/ui/elements.mbt"
   let source = @fs.read_text(path)
   let ports = cases(@fs.read_text("libs/model/ui/dashboard.mbt"), "Port")
-  let probes = cases(source, "ProbeAction")
   let lines = []
   let arms : Array[String] = []
   let mut reading = false
@@ -46,13 +45,6 @@ async fn main {
             arm(
               symbol + "(" + port + ")",
               @compiler.binding_name(port) + "-" + id,
-            )
-          }
-        "Probe(ProbeAction)" =>
-          for action in probes {
-            arm(
-              "Probe(" + action + ")",
-              id + "-" + @compiler.binding_name(action),
             )
           }
         "ReservationMac(Int32)"

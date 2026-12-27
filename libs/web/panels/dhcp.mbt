@@ -2,17 +2,17 @@
 pub let dhcp : @components.ReadingsProps[
   @ui.Element,
   @model.DhcpStatus?,
-  Reading,
+  @components.Reading[@ui.Message],
 ] = {
   id: DhcpStatus,
   fields: [
-    field(DhcpPool, status => {
+    status => {
       match status {
         Some({ pool: Some(pool), .. }) => Label(PoolUsage(pool))
         _ => Label(PoolUnknown)
       }
-    }),
-    field(LeaseStorage, status => {
+    },
+    status => {
       match status {
         None => Status("unknown", LeaseStorageUnknown)
         Some({ storage, .. }) =>
@@ -25,33 +25,34 @@ pub let dhcp : @components.ReadingsProps[
             LeaseStorage(storage),
           )
       }
-    }),
-    field(PoolConflict, status => {
+    },
+    status => {
       if status is Some({ pool: Some({ declined, .. }), .. }) && declined > 0 {
-        Label(AddressConflicts)
+        Status("warning", AddressConflicts)
       } else {
         Blank
       }
-    }),
-    field(PoolEmpty, status => {
+    },
+    status => {
       if status is Some({ pool: Some({ available: 0, .. }), .. }) {
-        Label(PoolEmpty)
+        Status("warning", PoolEmpty)
       } else {
         Blank
       }
-    }),
+    },
   ],
 }
 
 ///|
 fn dhcp_rules() -> @css.Stylesheet {
+  let summary = selector(dhcp.id)
   [
-    Group(
-      [
-        selector(LeaseStorage).not([@css.attr_eq("data-state", "ready")]),
-        selector(PoolConflict),
-        selector(PoolEmpty),
-      ],
+    Global(
+      summary.child(
+        @css.tag(Span)
+        .attr("data-state")
+        .not([@css.attr_eq("data-state", "ready")]),
+      ),
       [Color(Var(@design.c_warn))],
     ),
   ]
