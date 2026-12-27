@@ -262,3 +262,29 @@ pub fn check_template(
     assert_true(items.contains(name) && !known.contains(name))
   }
 }
+
+///|
+/// The provider fixture has one service executable and a separate PID 1.
+/// Verify both payloads before layering credentials or the observer.
+pub fn check_provider_image(
+  a : Archive,
+  init : Bytes,
+  service : Bytes,
+) -> Unit raise {
+  let items = a.checked()
+  group(items, ["/init"], init)
+  group(items, ["/sbin/lepus"], service)
+  guard init != service &&
+    items.get("/etc/lepus-layout") is Some(layout) &&
+    layout.mode == 0o100444 &&
+    layout.data == b"single\n"[:] else {
+    fail("unexpected provider layout")
+  }
+  for name, _ in items {
+    if name is ("/router" | "/network" | "/sbin/init") ||
+      name.has_prefix("/sbin/lepus-") ||
+      name.has_prefix("/usr/sbin/lepus-") {
+      fail("unexpected provider entry " + name)
+    }
+  }
+}

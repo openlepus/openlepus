@@ -509,3 +509,66 @@ async test "Linux DNS forwarding between isolated loopback peers" {
     )
   })
 }
+
+///|
+/// Keep the upstream silent until both controls complete. Match by ID
+/// because UDP replies may arrive in a different order from the queries.
+async test "local and cached DNS survive repeated saturation and release" {
+  dns_fixture(15000, d => {
+    for round, count in [1, 32, 40, 40] {
+      // Prime over TCP, then hit the same cache from a different UDP client.
+      let name = "warm-\{round}.example"
+      let warm = d.query(name)
+      d.send(warm, tcp=true)
+      d.first.take(warm, tcp=true).answer(record=ipv4(9))
+      d.expect(warm, tcp=true, record=ipv4(9))
+      let requests : Map[Int32, Bytes] = Map([])
+      for i in 0..<count {
+        let q = d.query("load-\{round}-\{i}.example")
+        requests[@lab.u16(q, 0)] = q
+        d.send(q)
+      }
+      let admitted = count.min(32)
+      for _ in 0..<(count - admitted) {
+        let reply = d.udp.recv()
+        let id = @lab.u16(reply, 0)
+        guard requests.get(id) is Some(q) else {
+          fail("unknown or duplicate rejection")
+        }
+        assert_eq(reply, @network.dns_answer(q, code=2))
+        requests.remove(id)
+      }
+      let held = []
+      for _, q in requests {
+        held.push(d.first.take(q))
+      }
+      assert_eq(held.length(), admitted)
+      @async.with_timeout(500, () => {
+        d.expect(
+          d.query("ready.openlepus.test", kind=16),
+          record=@network.dns_record(16, b"\x05wired", ttl=0),
+          cached=true,
+        )
+        d.expect(d.query(name), record=ipv4(9), cached=true)
+      })
+      for request in held {
+        request.answer(record=ipv4(10, ttl=0))
+      }
+      @async.with_timeout(2000, () => {
+        while !requests.is_empty() {
+          let reply = d.udp.recv()
+          let id = @lab.u16(reply, 0)
+          guard requests.get(id) is Some(q) else {
+            fail("unknown or duplicate success")
+          }
+          assert_eq(reply, @network.dns_answer(q, record=ipv4(10, ttl=0)))
+          requests.remove(id)
+        }
+      })
+      let post = d.query("post-\{round}.example")
+      d.send(post)
+      d.first.take(post).answer(record=ipv4(11))
+      d.expect(post, record=ipv4(11))
+    }
+  })
+}

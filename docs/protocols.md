@@ -9,6 +9,6 @@ Use independent clients to check the [portable protocols](architecture.md#sans-i
 | Local answers, forwarding, cache expiry and TCP framing | [DNS cases](../libs/model/service/dns/) and [forwarder tests](../tests/e2e/host/lan/dns_forwarder_test.mbt) |
 | WAN renewal and withdrawal | [DHCP client tests](../tests/e2e/host/lan/dhcpclient_test.mbt) |
 | Volatile recovery leases and local answers | [Firmware clients](../tests/e2e/host/rescue/) |
-| Worker isolation and client throughput | [Layout tests](../tests/service-layouts/) and [benchmarks](../tests/service-bench/) |
+| Worker isolation and DNS saturation | [Provider recovery](testing.md#service-isolation) and [forwarder checks](../tests/e2e/host/lan/dns_forwarder_test.mbt) |
 
 Keep checks for malformed input, exhausted capacity, late replies and deadlines alongside each owner. Verify actual replies, refusals and recovery on the wire.

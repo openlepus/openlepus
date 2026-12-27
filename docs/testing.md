@@ -6,10 +6,23 @@ Use the [pinned SDK](development.md#moonbit-nightly). Keep networking isolated, 
 | --- | --- |
 | Does a shared decision work? | [LLVM and Wasm-GC checks](development.md#workspace-checks), [proofs](development.md#protocol-proofs) and [protocol cases](protocols.md) |
 | Does the page recover? | [Chrome checks](development.md#browser-checks) for the dashboard and Rescue |
-| Does a client get service with the page closed? | [Wired guest](#standalone-wired-image), [client interoperability](../tests/compatibility/) and [service isolation](../tests/service-layouts/) |
+| Does a client get service with the page closed? | [Wired guest](#standalone-wired-image), [client interoperability](../tests/compatibility/) and [service isolation](#service-isolation) |
 | Does a target boot and recover? | [Board emulator](#install-the-bpi-r3-emulator), [firmware](firmware.md) and [physical acceptance](first-release.md) |
 
 The [ARM64 workflow](../.github/workflows/guest.yml) and [suite selection](../.github/ci/guest-plan.sh) define the current regression groups. Run the affected cases locally for diagnosis. Check [FreeBSD](../platform/freebsd/) and [Zephyr](../tests/zephyr/) independently.
+
+## Service isolation
+
+After building the wired guest, run the observer and provider checks on isolated QEMU links.
+
+```sh
+moon run tools/build.mbtx -- arm64 observer
+OPENLEPUS_SERVICES=native moon run tools/e2e.mbtx -- providers
+```
+
+The [provider tests](../tests/e2e/host/lan/providers_test.mbt) assemble a private single-executable image, inspect each process and interrupt one worker at a time. Check the surviving service before waiting for a replacement. Renew the same lease, resolve the local TXT record and check HTTPS again after its worker restarts. An independent ARM64 client checks DNS over TCP. The optional `dhcp` and `dns` profiles keep dnsmasq on the other protocol.
+
+The [six synthetic layouts](https://github.com/openlepus/openlepus/tree/817f1eac/tests/service-layouts) compared packaging and supervision with counter-only workers. The [A–E measurements](https://github.com/openlepus/openlepus/tree/817f1eac/tests/service-bench) ranked historical builds. Use that revision for their image recipes, timing reports and browser sampling. Current regressions cover [WAN and interrupted trials](../tests/e2e/host/routing/native_profile_test.mbt), [occupied Rescue addresses](../tests/e2e/host/rescue/rescue_dhcp_test.mbt) and [DNS saturation](../tests/e2e/host/lan/dns_forwarder_test.mbt). The DNS fixture holds 1, 32 and 40 requests on loopback and checks rejections, local and cached replies and recovery. It does not measure guest throughput or memory under sustained load.
 
 ## Guest failure reports
 

@@ -69,10 +69,12 @@ async test "ordinary PRs boot the device and combine storage, board and firmware
     plan(["apps/network/router.mbt", "tests/e2e/host/lan/dhcpclient_test.mbt"]),
     expected(["network", "smoke"]),
   )
-  assert_eq(
-    plan(["apps/network/internal/supervisor/controller.mbt"]),
-    expected(["services", "smoke"]),
-  )
+  for
+    path in [
+      "apps/network/internal/supervisor/controller.mbt", "tests/e2e/host/lan/providers_test.mbt",
+    ] {
+    assert_eq(plan([path]), expected(["services", "smoke"]))
+  }
   assert_eq(
     plan(["apps/rescue/server/server.mbt", "apps/network/persistence.mbt"]),
     expected(
@@ -228,9 +230,6 @@ async test "a cold build runs the same native LAN checks as the two parallel job
       assert_true(all[i - 1] != row)
     }
   }
-  assert_true(
-    all.contains("native moon run tools/e2e.mbtx -- prepare-layouts --native"),
-  )
   assert_true(all.contains("native moon run tools/e2e.mbtx -- providers"))
 }
 

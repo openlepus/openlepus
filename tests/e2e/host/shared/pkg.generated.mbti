@@ -20,6 +20,8 @@ pub fn capture_filter(Capture) -> String
 
 pub fn check_commands(Archive, Array[String], Bytes, Bytes, Bool) -> Unit raise
 
+pub fn check_provider_image(Archive, Bytes, Bytes) -> Unit raise
+
 pub fn check_system(Archive, SystemFiles, Array[String]) -> Unit raise
 
 pub fn check_template(Archive, SystemFiles, Array[String], SystemFiles) -> Unit raise

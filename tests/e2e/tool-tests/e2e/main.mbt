@@ -98,6 +98,7 @@ fn plan(files : Array[String], options : ArrayView[String]) -> Plan raise {
     let package_name = match file {
       "reservation-ui" => Some("lan")
       "dhcpclient"
+      | "providers"
       | "dns-transport"
       | "dhcp-delivery"
       | "lan-reboot"
@@ -353,22 +354,6 @@ fn select(suite : String, options : ArrayView[String]) -> Plan raise {
         ],
       }
     }
-    "prepare-layouts"
-    | "providers"
-    | "layout-archives"
-    | "layout-lifecycle"
-    | "bench"
-    | "bench-client"
-    | "bench-dns"
-    | "bench-offer"
-    | "bench-run"
-    | "bench-clients"
-    | "bench-summary" =>
-      return {
-        moon: [
-          ["run", "tools/service-experiments.mbtx", "--", suite, ..options],
-        ],
-      }
     _ => return plan(cases(suite), options)
   }
 }

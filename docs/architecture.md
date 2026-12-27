@@ -26,7 +26,7 @@ Linux and [FreeBSD](../platform/freebsd/) use the same DHCP worker, DNS server, 
 
 The wired router and installed virtual device use hard links to one multi-call executable. Each service runs in its own process. [PID 1](../apps/init/) runs separately and supervises `manager` and `network`. The network controller supervises `httpd`, `dhcpd`, `dnsd` and the `ntpd` observer. The router uses OpenLepus DHCP and DNS without a fallback.
 
-[Dispatch](../services/linux/roles/) selects a role by executable name and checks the image, executable identity, parent, privileges and ownership. The [layout lab](../tests/service-layouts/) tests other supervisors with synthetic workers. The [comparison lab](../tests/service-bench/) uses dnsmasq as a reference.
+[Dispatch](../services/linux/roles/) selects a role by executable name and checks the image, executable identity, parent, privileges and ownership. The [service isolation tests](testing.md#service-isolation) run real workers on a shared executable and use dnsmasq only in comparison profiles.
 
 ### Web Rescue
 
