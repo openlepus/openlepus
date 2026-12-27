@@ -1,13 +1,12 @@
 ///|
-let editor_style : @css.Style = [
-  Display(Grid),
-  Gap([Px(12)]),
-  Padding([Px(10), Px(0)]),
-  MinWidth(Px(0)),
-]
-
-///|
 fn settings_rules() -> @css.Stylesheet {
+  let manual : Array[@css.Selector] = @ui.address_fields().filter_map(field => {
+    match field {
+      Wan | WanPrefix | Gateway | Resolver =>
+        Some(@css.child(@css.attr_eq("id", @ui.Element::Address(field).id())))
+      Lan | LanPrefix | First | Last => None
+    }
+  })
   [
     Include(@design.settings_panel),
     ..@panels.wired_rules(),
@@ -44,7 +43,7 @@ fn settings_rules() -> @css.Stylesheet {
         @css.class_name("editor-toggle").disabled(),
         @css.selector(@design.settings_panel)
         .has([@css.attr_eq("aria-expanded", "false")])
-        .child(@css.selector(editor_style)),
+        .child(@css.selector(@design.editor_panel)),
         @css.id("reset-form").not([@css.attr_eq("data-state", "open")]),
         @css.id("restart-form").not([@css.attr_eq("data-state", "open")]),
         @css.id("service-restart-review").not([
@@ -53,8 +52,8 @@ fn settings_rules() -> @css.Stylesheet {
       ],
       [Display(None)],
     ),
-    Include(editor_style),
-    Global(@css.selector(editor_style).child(@css.tag(Span)), [
+    Include(@design.editor_panel),
+    Global(@css.selector(@design.editor_panel).child(@css.tag(Span)), [
       Color(Var(@design.c_sub)),
       @design.caption,
       OverflowWrap(Anywhere),
@@ -70,13 +69,13 @@ fn settings_rules() -> @css.Stylesheet {
       MinWidth(Px(0)),
     ]),
     Global(
-      @css.selector(editor_style)
+      @css.selector(@design.editor_panel)
       .has([@css.id("set-dhcp").checked()])
-      .descendant(@css.class_name("wan-static")),
+      .descendant(@css.has(manual)),
       [Display(None)],
     ),
     Global(
-      @css.selector(editor_style).child(
+      @css.selector(@design.editor_panel).child(
         @css.tag(Label).has([@css.attr_eq("type", "checkbox")]),
       ),
       [
@@ -112,11 +111,11 @@ fn settings_rules() -> @css.Stylesheet {
     ),
     Global(
       @css.selector(@design.settings_panel).descendant(
-        @css.selector(action_style),
+        @css.selector(@design.actions),
       ),
       [Gap([Px(10)]), FlexWrap(Wrap)],
     ),
-    Global(@css.selector(editor_style).descendant(@css.tag(Button)), [
+    Global(@css.selector(@design.editor_panel).descendant(@css.tag(Button)), [
       Color(Var(@design.c_page)),
       Background([Var(@design.c_accent)]),
       Flex(Number(1)),
@@ -125,11 +124,15 @@ fn settings_rules() -> @css.Stylesheet {
       MinWidth(Min([Percent(100), Px(116)])),
     ]),
     Global(
-      @css.selector(editor_style).descendant(@css.tag(Button).enabled().hover()),
+      @css.selector(@design.editor_panel).descendant(
+        @css.tag(Button).enabled().hover(),
+      ),
       [Color(Var(@design.c_page)), Background([Var(@design.c_text)])],
     ),
     Global(
-      @css.selector(editor_style).descendant(@css.tag(Button).disabled()),
+      @css.selector(@design.editor_panel).descendant(
+        @css.tag(Button).disabled(),
+      ),
       [
         Color(Var(@design.c_muted)),
         Background([Var(@design.c_soft)]),
@@ -164,14 +167,14 @@ fn settings_rules() -> @css.Stylesheet {
     ]),
     Global(
       @css.selector(@design.settings_panel)
-      .descendant(@css.selector(action_style))
+      .descendant(@css.selector(@design.actions))
       .descendant(@css.tag(Span)),
       [Width(Percent(100)), OverflowWrap(Anywhere), Color(Var(@design.c_sub))],
     ),
     Group(
       [
         @css.selector(@design.settings_panel)
-        .descendant(@css.selector(action_style))
+        .descendant(@css.selector(@design.actions))
         .descendant(@css.tag(Span).empty()),
         @css.class_name("maintenance").has([@css.id("maintenance").empty()]),
         @css.id("status")
@@ -189,7 +192,7 @@ fn settings_rules() -> @css.Stylesheet {
     Global(
       @css.selector(@design.settings_panel)
       .has([@css.class_name("editor-toggle").disabled()])
-      .descendant(@css.selector(action_style))
+      .descendant(@css.selector(@design.actions))
       .descendant(@css.attr_eq("role", "status")),
       [Color(Var(@design.c_warn)), FontWeight(600)],
     ),

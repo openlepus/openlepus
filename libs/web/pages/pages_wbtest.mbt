@@ -323,7 +323,7 @@ fn Profile::html(
   lang~ : @ui.Locale = ZhCN,
   cards? : Array[@ui.Card],
 ) -> String {
-  let styles : Styles = { entries: [], optimize: true, }
+  let styles : StyleRegistry = { entries: [], optimize: true, }
   let other : @ui.Locale = if lang == En { ZhCN } else { En }
   self
   .view(lang~, cards?)
@@ -356,7 +356,7 @@ test "inline styles share one generated class across locales and keep semantic h
     assert_false(item.2.contains(" style="))
     assert_false(item.2.contains("<style"))
   }
-  let styles : Styles = { entries: [], optimize: true, }
+  let styles : StyleRegistry = { entries: [], optimize: true, }
   let node = el(
     Span,
     attrs=[Class("hint"), Inline([..@design.centered_row, @design.field_gap])],

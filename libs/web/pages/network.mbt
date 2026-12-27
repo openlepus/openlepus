@@ -7,13 +7,13 @@ fn interface_card(
   @panels.port_card(
     lang,
     port,
-    heading=(title, symbol) => network_heading(title, symbol),
+    heading=(title, symbol) => @view.from_node(network_heading(title, symbol)),
     details=if port == Wan && inline_probe {
-      [gateway_details(lang)]
+      [@view.from_node(gateway_details(lang))]
     } else {
       []
     },
-  )
+  ).to_node()
 }
 
 ///|
@@ -66,50 +66,34 @@ fn diagnostics_card(lang : @ui.Locale, tf~ : Bool, system~ : Bool) -> Html {
       el(Dl, rows),
       div("network-probe", [
         el(H3, [Text(lang.text(ProbeTitle))]),
-        el(Div, attrs=[Inline(@design.form_grid)], [
-          el(Label, [
-            Text(lang.text(ProbeTarget)),
-            Void(Input, [Type("text"), Id(ProbeTarget), Dir("ltr")]),
+        node(
+          @view.form_grid([
+            @view.text_input(ProbeTarget, lang.text(ProbeTarget), ltr=true),
+            @view.text_input(ProbeResolver, lang.text(ProbeResolver), ltr=true),
           ]),
-          el(Label, [
-            Text(lang.text(ProbeResolver)),
-            Void(Input, [Type("text"), Id(ProbeResolver), Dir("ltr")]),
+        ),
+        node(
+          @view.actions([
+            @view.button(ProbeEcho, lang.text(ProbeEcho)),
+            @view.button(ProbeA, lang.text(ProbeA)),
+            @view.button(ProbeAAAA, lang.text(ProbeAAAA)),
           ]),
-        ]),
-        actions([
-          el(Button, attrs=[Type("button"), Id(ProbeEcho)], [
-            Text(lang.text(ProbeEcho)),
-          ]),
-          el(Button, attrs=[Type("button"), Id(ProbeA)], [
-            Text(lang.text(ProbeA)),
-          ]),
-          el(Button, attrs=[Type("button"), Id(ProbeAAAA)], [
-            Text(lang.text(ProbeAAAA)),
-          ]),
-        ]),
+        ),
         el(P, attrs=[Id(ProbeStatus), AriaLive("polite")], []),
         el(Pre, attrs=[Id(ProbeOutput), Dir("ltr"), Tabindex(0)], []),
       ]),
-      el(Button, attrs=[Type("button"), Id(ListenerRefresh)], [
-        Text(lang.text(ListenerRefresh)),
-      ]),
+      node(@view.button(ListenerRefresh, lang.text(ListenerRefresh))),
       el(P, attrs=[Id(ListenerStatus), AriaLive("polite")], []),
       el(Pre, attrs=[Id(ListenerRows), Tabindex(0)], []),
-      el(Button, attrs=[Type("button"), Id(ProcessRefresh)], [
-        Text(lang.text(ProcessRefresh)),
-      ]),
+      node(@view.button(ProcessRefresh, lang.text(ProcessRefresh))),
       el(P, attrs=[Id(ProcessStatus), AriaLive("polite")], []),
       el(Pre, attrs=[Id(ProcessRows), Tabindex(0)], []),
-      el(Button, attrs=[Type("button"), Id(SpaceRefresh)], [
-        Text(lang.text(SpaceRefresh)),
-      ]),
+      node(@view.button(SpaceRefresh, lang.text(SpaceRefresh))),
       el(P, attrs=[Id(SpaceRows), AriaLive("polite")], []),
       div(
         "network-tables",
         @model.NetworkTable::all().map(table => {
-          el(Button, attrs=[Type("button"), Id(TableButton(table))], [
-            Text(lang.text(TableButton(table))),
-          ])
+          node(@view.button(TableButton(table), lang.text(TableButton(table))))
         }),
       ),
       el(P, attrs=[Id(TableStatus), AriaLive("polite")], []),
@@ -130,14 +114,12 @@ fn diagnostics_card(lang : @ui.Locale, tf~ : Bool, system~ : Bool) -> Html {
         ]),
       ]),
       div("table-pages", [
-        el(Button, attrs=[Type("button"), Id(TablePrevious), Disabled], [
-          Text(lang.text(TablePrevious)),
-        ]),
-        el(Button, attrs=[Type("button"), Id(TableNext), Disabled], [
-          Text(lang.text(TableNext)),
-        ]),
+        node(
+          @view.button(TablePrevious, lang.text(TablePrevious), disabled=true),
+        ),
+        node(@view.button(TableNext, lang.text(TableNext), disabled=true)),
       ]),
-      restart_panel(lang),
+      restart_panel(lang).to_node(),
       el(Div, attrs=[Class("proc-files")], [
         el(Strong, [Text(lang.text(ProcTitle))]),
         el(
@@ -155,9 +137,7 @@ fn diagnostics_card(lang : @ui.Locale, tf~ : Bool, system~ : Bool) -> Html {
           ],
         ),
         el(Div, attrs=[Inline(proc_actions)], [
-          el(Button, attrs=[Type("button"), Id(ProcRead)], [
-            Text(lang.text(ProcRead)),
-          ]),
+          node(@view.button(ProcRead, lang.text(ProcRead))),
           el(Label, [
             Void(Input, [Type("checkbox"), Id(ProcTail), Disabled]),
             Text(lang.text(ProcTail)),
@@ -194,7 +174,7 @@ fn dns_card(lang : @ui.Locale) -> Html {
     let rows = []
     for metric in @ui.dns_metrics() {
       let attrs = if metric.uses_upstream() {
-        [Attr::Class("upstream")]
+        [Attribute::Class("upstream")]
       } else {
         []
       }
@@ -260,21 +240,16 @@ fn clients_card(lang : @ui.Locale) -> Html {
 fn trial_panel(
   lang : @ui.Locale,
   form : @ui.TrialEditor,
-  fields : Array[Html],
-) -> Html {
-  el(
-    Div,
-    attrs=[Id(Panel(form.editor)), Inline(editor_style)],
+  fields : Array[View],
+) -> View {
+  @view.editor_panel(
+    Panel(form.editor),
     [
       ..fields,
-      actions([
-        el(Button, attrs=[Id(form.apply), Type("button"), Disabled], [
-          Text(lang.text(form.apply_label)),
-        ]),
-        el(Button, attrs=[Id(form.confirm), Type("button"), Disabled], [
-          Text(lang.text(Confirm)),
-        ]),
-        el(Span, attrs=[Role("status"), Id(form.result)], []),
+      @view.actions([
+        @view.button(form.apply, lang.text(form.apply_label), disabled=true),
+        @view.button(form.confirm, lang.text(Confirm), disabled=true),
+        @view.feedback(form.result, inline=true),
       ]),
       operation_steps(form.editor),
     ],
@@ -311,7 +286,7 @@ fn network_heading(
   symbol : String,
   editor? : @ui.Editor,
 ) -> Html {
-  let attrs : Array[Attr] = match editor {
+  let attrs : Array[Attribute] = match editor {
     Some(editor) => [Id(EditorTitle(editor))]
     None => []
   }
@@ -319,33 +294,42 @@ fn network_heading(
 }
 
 ///|
-fn restart_panel(lang : @ui.Locale) -> Html {
-  fn pending(id : @ui.Element, label : @ui.Message) -> Html {
-    el(Button, attrs=[Id(id), Type("button"), Disabled], [
-      Text(lang.text(label)),
-    ])
+fn restart_panel(lang : @ui.Locale) -> View {
+  fn pending(id : @ui.Element, label : @ui.Message) -> View {
+    @view.button(id, lang.text(label), disabled=true)
   }
-  el(Div, [
+  @view.group([
     pending(ServiceRestartRefresh, ServiceRestartRefresh),
-    actions([
+    @view.actions([
       pending(ServiceRestartDns, ServiceRestartDns),
       pending(ServiceRestartDhcp, ServiceRestartDhcp),
     ]),
-    actions([
+    @view.actions([
       pending(ServiceRestartHttps, ServiceRestartHttps),
       pending(ServiceRestartNtp, ServiceRestartNtp),
     ]),
     pending(ServiceRestartManager, ServiceRestartManager),
     pending(ServiceRestartNetwork, ServiceRestartNetwork),
-    el(Div, attrs=[Id(ServiceRestartReview), Inline(editor_style)], [
-      el(P, attrs=[Id(ServiceRestartLabel)], []),
-      actions([
-        pending(ServiceRestartConfirm, ConfirmRestart),
-        el(Button, attrs=[Id(ServiceRestartCancel), Type("button")], [
-          Text(lang.text(Cancel)),
-        ]),
-      ]),
-    ]),
-    el(P, attrs=[Id(ServiceRestartFeedback), Role("status")], []),
+    @view.confirmation(
+      ServiceRestartReview,
+      Live(ServiceRestartLabel),
+      confirm=(ServiceRestartConfirm, lang.text(ConfirmRestart)),
+      cancel=(ServiceRestartCancel, lang.text(Cancel)),
+    ),
+    @view.feedback(ServiceRestartFeedback),
+  ])
+}
+
+///|
+fn settings_heading(
+  lang : @ui.Locale,
+  editor : @ui.Editor,
+  title : String,
+  symbol : String,
+  toggle~ : String,
+) -> View {
+  @view.split_row([
+    @view.from_node(network_heading(title, symbol, editor~)),
+    @view.from_node(editor_toggle(lang, editor, toggle)),
   ])
 }

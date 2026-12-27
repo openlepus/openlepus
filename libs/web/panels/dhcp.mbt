@@ -39,12 +39,8 @@ pub let dhcp : Array[
 ]
 
 ///|
-pub fn dhcp_status() -> Html {
-  Element(
-    Div,
-    [Id(DhcpStatus), DataState("absent")],
-    dhcp.map(field => field.node()),
-  )
+pub fn dhcp_status() -> View {
+  @components.readings(DhcpStatus, dhcp, state="absent")
 }
 
 ///|

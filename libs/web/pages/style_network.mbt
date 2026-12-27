@@ -58,7 +58,7 @@ fn network_rules() -> @css.Stylesheet {
         @css.id("wifi-toggle").attr_eq("data-state", "absent"),
         @css.class_name("wireless")
         .has([@css.id("wifi-toggle").attr_eq("data-state", "absent")])
-        .child(@css.selector(editor_style)),
+        .child(@css.selector(@design.editor_panel)),
       ],
       [Display(None)],
     ),
@@ -170,7 +170,9 @@ fn network_rules() -> @css.Stylesheet {
       [GridTemplateColumns([MinMax(Zero, Fr(1))])],
     ),
     Global(
-      @css.class_name("network-probe").descendant(@css.selector(action_style)),
+      @css.class_name("network-probe").descendant(
+        @css.selector(@design.actions),
+      ),
       [FlexWrap(Wrap), @design.field_gap],
     ),
     Global(@css.class_name("network-probe").descendant(@css.tag(Button)), [

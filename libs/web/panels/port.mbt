@@ -17,23 +17,22 @@ let port_style : @css.Style = @design.stack(6)
 pub fn port_card(
   lang : @ui.Locale,
   name : @ui.Port,
-  heading~ : (String, String) -> Html,
-  details~ : Array[Html],
-) -> Html {
+  heading~ : (String, String) -> View,
+  details~ : Array[View],
+) -> View {
   let (title, initial, symbol) : (@ui.Message, @ui.Message, String) = match
     name {
     Wan => (Wan, Checking, "globe")
     Lan => (Lan, Local, "ethernet-port")
   }
-  Element(
-    Div,
-    [Inline(@design.card), Inline(port_style)],
+  @components.card(
+    style=port_style,
     [
-      Element(Div, [Inline(@design.split_row)], [
+      @components.split_row([
         heading(lang.text(title), symbol),
-        Element(Span, [Id(Link(name))], [Text(lang.text(initial))]),
+        @components.reading(Link(name), placeholder=lang.text(initial)),
       ]),
-      ..port(name).map(field => field.node(placeholder="—")),
+      ..port(name).map(field => field.view(placeholder="—")),
       ..details,
     ],
   )

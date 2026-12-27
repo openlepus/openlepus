@@ -14,7 +14,7 @@ priv struct Dashboard {
 
 ///|
 fn icon(name : String, theme~ : Bool = false) -> Html {
-  let attrs : Array[Attr] = [Href("/icons.svg#" + name)]
+  let attrs : Array[Attribute] = [Href("/icons.svg#" + name)]
   if theme {
     attrs.push(Id(ThemeIcon))
   }
@@ -25,7 +25,7 @@ fn icon(name : String, theme~ : Bool = false) -> Html {
 fn icon_button(
   symbol : String,
   label : String,
-  attrs : Array[Attr],
+  attrs : Array[Attribute],
   theme~ : Bool = false,
 ) -> Html {
   el(
@@ -128,7 +128,7 @@ fn device_card(lang : @ui.Locale) -> Html {
 
 ///|
 fn gauge(lang : @ui.Locale) -> Html {
-  let circle : Array[Attr] = [Cx(60), Cy(60), R(54)]
+  let circle : Array[Attribute] = [Cx(60), Cy(60), R(54)]
   div("gauge", [
     el(Svg, attrs=[ViewBox("0 0 120 120"), AriaHidden(true)], [
       el(Circle, attrs=circle, []),
@@ -292,7 +292,7 @@ fn Profile::view(
 pub fn dashboard_assets(
   optimize~ : Bool = true,
 ) -> (Array[(Profile, @ui.Locale, String)], String) {
-  let styles : Styles = { entries: [], optimize, }
+  let styles : StyleRegistry = { entries: [], optimize, }
   let trees = [Profile::Host, Guest, Router, System, Tf].map(profile => {
     let zh = profile.view(lang=ZhCN).lower(styles)
     let en = profile.view(lang=En).lower(styles)

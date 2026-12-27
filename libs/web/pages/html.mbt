@@ -2,16 +2,20 @@
 type Html = @html.Node[@ui.Element]
 
 ///|
-type Attr = @html.Attr[@ui.Element]
+type Attribute = @html.Attribute[@ui.Element]
 
 ///|
 type Tag = @html.Tag
 
 ///|
-type Styles = @html.Styles
+type StyleRegistry = @html.StyleRegistry
 
 ///|
-fn el(tag : Tag, attrs~ : Array[Attr] = [], children : Array[Html]) -> Html {
+fn el(
+  tag : Tag,
+  attrs~ : Array[Attribute] = [],
+  children : Array[Html],
+) -> Html {
   Element(tag, attrs, children)
 }
 
@@ -21,9 +25,14 @@ fn div(class_name : String, children : Array[Html]) -> Html {
 }
 
 ///|
-let action_style : @css.Style = [..@design.centered_row]
+type View = @view.View[@ui.Element]
 
 ///|
 fn actions(children : Array[Html]) -> Html {
-  el(Div, attrs=[Inline(action_style)], children)
+  @view.actions(children.map(node => @view.from_node(node))).to_node()
+}
+
+///|
+fn node(view : View) -> Html {
+  view.to_node()
 }

@@ -1,78 +1,36 @@
 ///|
-fn update_card(lang : @ui.Locale, tf~ : Bool) -> Html {
+fn update_card(lang : @ui.Locale, tf~ : Bool) -> View {
   let heading = lang.text(if tf { TfActions } else { Update })
-  el(Div, attrs=[Inline(@design.card), Inline(@design.settings_panel)], [
-    el(Div, attrs=[Inline(@design.split_row)], [
-      network_heading(heading, "upload", editor=System),
-      editor_toggle(lang, System, heading),
-    ]),
-    el(Span, attrs=[Id(Release)], [Text(lang.text(VersionLoading))]),
-    el(Span, attrs=[Id(RestartResult), Role("status")], []),
-    el(
-      Div,
-      attrs=[
-        Id(Panel(System)),
-        Inline(editor_style),
-        Tabindex(-1),
-        AriaLabelledby([EditorTitle(System)]),
-      ],
+  @view.settings_panel([
+    settings_heading(lang, System, heading, "upload", toggle=heading),
+    @view.reading(Release, placeholder=lang.text(VersionLoading)),
+    @view.feedback(RestartResult, inline=true),
+    @view.editor_panel(
+      Panel(System),
+      labelled_by=EditorTitle(System),
       [
         ..if tf {
           []
         } else {
-          [
-            el(Span, attrs=[Id(UpdateHint)], [Text(lang.text(UpdateInfo))]),
-            el(Button, attrs=[Id(DiskSample), Type("button")], [
-              Text(lang.text(DiskSample)),
-            ]),
-            el(P, attrs=[Id(DiskResult), Role("status")], []),
-            image_picker(lang),
-            actions([
-              el(
-                Button,
-                attrs=[Id(Firmware(Install)), Type("button"), Disabled],
-                [Text(lang.text(Install))],
-              ),
-              el(Button, attrs=[Id(Accept), Type("button"), Disabled], [
-                Text(lang.text(Accept)),
-              ]),
-            ]),
-          ]
+          install_controls(lang)
         },
-        actions([
-          el(Button, attrs=[Id(ShowRestart), Type("button"), Disabled], [
-            Text(lang.text(RestartAction)),
-          ]),
-          el(Button, attrs=[Id(ShowReset), Type("button"), Disabled], [
-            Text(lang.text(Reset)),
-          ]),
-          el(Span, attrs=[Id(Firmware(UpdateResult)), Role("status")], []),
+        @view.actions([
+          @view.button(ShowRestart, lang.text(RestartAction), disabled=true),
+          @view.button(ShowReset, lang.text(Reset), disabled=true),
+          @view.feedback(Firmware(UpdateResult), inline=true),
         ]),
-        el(Div, attrs=[Id(RestartForm), Inline(editor_style)], [
-          el(P, [Text(lang.text(RestartInfo))]),
-          actions([
-            el(Button, attrs=[Id(DoRestart), Type("button"), Disabled], [
-              Text(lang.text(ConfirmRestart)),
-            ]),
-            el(Button, attrs=[Id(CancelRestart), Type("button")], [
-              Text(lang.text(Cancel)),
-            ]),
-          ]),
-        ]),
-        el(Div, attrs=[Id(ResetForm), Inline(editor_style)], [
-          el(Label, [
-            Text(lang.text(ResetInfo)),
-            Void(Input, [Id(ResetText), Type("text")]),
-          ]),
-          actions([
-            el(Button, attrs=[Id(DoReset), Type("button"), Disabled], [
-              Text(lang.text(Erase)),
-            ]),
-            el(Button, attrs=[Id(CancelReset), Type("button")], [
-              Text(lang.text(Cancel)),
-            ]),
-          ]),
-        ]),
+        @view.confirmation(
+          RestartForm,
+          Message(lang.text(RestartInfo)),
+          confirm=(DoRestart, lang.text(ConfirmRestart)),
+          cancel=(CancelRestart, lang.text(Cancel)),
+        ),
+        @view.confirmation(
+          ResetForm,
+          TextEntry(ResetText, lang.text(ResetInfo)),
+          confirm=(DoReset, lang.text(Erase)),
+          cancel=(CancelReset, lang.text(Cancel)),
+        ),
         operation_steps(System),
       ],
     ),
@@ -93,23 +51,25 @@ fn image_picker(lang : @ui.Locale) -> Html {
       ]),
     ]),
     el(Span, attrs=[Id(Firmware(ImageInfo))], []),
-    el(
-      Progress,
-      attrs=[
-        Id(Firmware(UploadProgress)),
-        Hidden,
-        AriaLabel(lang.text(UploadBar)),
-      ],
-      [],
-    ),
+    node(@view.progress(Firmware(UploadProgress), lang.text(UploadBar))),
   ])
 }
 
 ///|
 fn write_progress(lang : @ui.Locale) -> Html {
-  el(
-    Progress,
-    attrs=[Id(Firmware(WriteProgress)), Hidden, AriaLabel(lang.text(WriteBar))],
-    [],
-  )
+  node(@view.progress(Firmware(WriteProgress), lang.text(WriteBar)))
+}
+
+///|
+fn install_controls(lang : @ui.Locale) -> Array[View] {
+  [
+    @view.reading(UpdateHint, placeholder=lang.text(UpdateInfo)),
+    @view.button(DiskSample, lang.text(DiskSample)),
+    @view.feedback(DiskResult),
+    @view.from_node(image_picker(lang)),
+    @view.actions([
+      @view.button(Firmware(Install), lang.text(Install), disabled=true),
+      @view.button(Accept, lang.text(Accept), disabled=true),
+    ]),
+  ]
 }

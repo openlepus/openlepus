@@ -114,7 +114,7 @@ fn traffic_section(lang : @ui.Locale) -> Html {
                   StrokeLinecap("round"),
                   VectorEffect("non-scaling-stroke"),
                   ..if direction == Upload {
-                    [Attr::StrokeDasharray("5 4")]
+                    [Attribute::StrokeDasharray("5 4")]
                   } else {
                     []
                   },

@@ -9,7 +9,7 @@ pub(all) enum Reading {
 }
 
 ///|
-type Html = @html.Node[@ui.Element]
+type View = @components.View[@ui.Element]
 
 ///|
 fn selector(id : @ui.Element) -> @css.Selector {

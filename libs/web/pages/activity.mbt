@@ -1,6 +1,8 @@
 ///|
-fn operation_steps(editor : @ui.Editor) -> Html {
-  el(Div, attrs=[Class("steps"), Id(Operation(editor)), Role("status")], [])
+fn operation_steps(editor : @ui.Editor) -> View {
+  @view.from_node(
+    el(Div, attrs=[Class("steps"), Id(Operation(editor)), Role("status")], []),
+  )
 }
 
 ///|

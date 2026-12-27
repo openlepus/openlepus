@@ -29,22 +29,13 @@ fn wireless_card(lang : @ui.Locale, summary~ : Bool, editor~ : Bool) -> Html {
   if editor {
     content.push(
       trial_panel(lang, form, [
-        el(Div, attrs=[Inline(@design.form_grid)], [
-          el(Label, [
-            Text(lang.text(Ssid)),
-            Void(Input, [Type("text"), Id(WifiSsid)]),
-          ]),
-          el(Label, [
-            Text(lang.text(Password)),
-            Void(Input, [Type("password"), Id(WifiPassword)]),
-          ]),
+        @view.form_grid([
+          @view.text_input(WifiSsid, lang.text(Ssid)),
+          @view.text_input(WifiPassword, lang.text(Password), password=true),
         ]),
-        el(Label, [
-          Void(Input, [Type("checkbox"), Id(WifiEnabled)]),
-          Text(lang.text(EnableWifi)),
-        ]),
-        el(Span, [Text(lang.text(WifiInfo))]),
-      ]),
+        @view.checkbox(WifiEnabled, lang.text(EnableWifi)),
+        @view.hint(lang.text(WifiInfo)),
+      ]).to_node(),
     )
   }
   el(

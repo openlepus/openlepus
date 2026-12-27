@@ -11,17 +11,14 @@ pub let editor : @components.Editor[@ui.Element, @ui.Message] = @components.edit
 )
 
 ///|
-pub fn reservations(lang : @ui.Locale) -> Html {
-  Element(
-    Div,
-    [Id(Reservations), DataState("absent")],
-    [
-      Element(Strong, [], [Text(lang.text(Reservations))]),
-      Element(Span, [Id(ReservationHint)], [Text(lang.text(ReservationHelp))]),
-      ..editor.nodes(key => lang.text(key), group=[Inline(@design.form_grid)], input=[
-        Dir("ltr"),
-      ]),
-    ],
+pub fn reservations(lang : @ui.Locale) -> View {
+  editor.section(
+    key => lang.text(key),
+    id=Reservations,
+    title=Reservations,
+    hint=(ReservationHint, ReservationHelp),
+    state="absent",
+    ltr=true,
   )
 }
 

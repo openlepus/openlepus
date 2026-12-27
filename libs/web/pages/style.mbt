@@ -1,5 +1,5 @@
 ///|
-fn dashboard_stylesheet(self : Styles) -> String {
+fn dashboard_stylesheet(self : StyleRegistry) -> String {
   self.compile(
     colors=@design.colors,
     data_theme=true,
@@ -80,7 +80,7 @@ fn dashboard_stylesheet(self : Styles) -> String {
         ],
         [..@design.centered_row],
       ),
-      Include(action_style),
+      Include(@design.actions),
       Include(@design.split_row),
       Global(@css.class_name("legend"), [
         JustifyContent(SpaceBetween),

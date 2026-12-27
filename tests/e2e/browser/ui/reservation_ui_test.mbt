@@ -24,6 +24,15 @@ async test "DHCP reservations use the wired trial, preserve drafts and distingui
         same(result.text_content().unwrap_or(""), if en { english } else { zh })
       }
       page.locator("#wired-toggle").click()
+      let automatic = page.locator("#set-dhcp")
+      for _ in 0..<2 {
+        automatic.click()
+        let hide_manual = automatic.is_checked()
+        for id in ["set-wan", "set-wan-prefix", "set-gateway", "set-resolver"] {
+          assert_true(page.locator("#" + id).is_visible() != hide_manual)
+        }
+        assert_true(page.locator("#set-lan").is_visible())
+      }
       assert_true(page.locator("#dhcp-status").is_hidden())
       assert_true(add.is_hidden())
       for
