@@ -47,6 +47,8 @@ async fn main {
   guard bridge.length() <= MAX_BODY_BYTES else {
     fail("browser FFI asset too large")
   }
+  // Host probes compare the exact bytes embedded in this firmware build.
+  @fs.write_binary(@artifacts.path("rescue-transfer.js"), bridge)
   println("let bridge : Bytes = \{bridge}")
   if writable {
     let wasm = @fs.read_binary(

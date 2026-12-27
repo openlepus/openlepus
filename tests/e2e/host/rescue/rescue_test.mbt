@@ -193,7 +193,7 @@ async fn standalone(kind : String, state : String) -> Unit {
     if kind == "missing" {
       for path in ["mark.webp", "transfer.js"] {
         let bytes = if path == "transfer.js" {
-          @lab.load("pages/transfer.js")
+          @lab.load("rescue-transfer.js")
         } else {
           @fs.read_binary(@lab.root + "/apps/dashboard/public/" + path)
         }

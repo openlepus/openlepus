@@ -69,7 +69,7 @@ async fn Board::read_only(self : Board, standalone : Bool) -> Unit {
   }
   for path in ["/mark.webp", "/transfer.js"] {
     let asset = if path == "/transfer.js" {
-      @lab.load("pages/transfer.js")
+      @lab.load("rescue-transfer.js")
     } else {
       @fs.read_binary(@lab.root + "/apps/dashboard/public" + path)
     }
