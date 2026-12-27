@@ -165,7 +165,13 @@ async fn rescue_guest(
     samples,
   }
   ignore(server.until("SNP initialized", timeout=30000))
-  ignore(server.until("SNP + lwIP listening 10.0.2.15:80", timeout=30000))
+  let service_port = if name.contains("-tls") { "443" } else { "80" }
+  ignore(
+    server.until(
+      "SNP + lwIP listening 10.0.2.15:" + service_port,
+      timeout=30000,
+    ),
+  )
   let n = guest.qmp.read(medium != "")
   assert_true(n < 1048576L && (n > 0L) == (medium != ""))
   run(guest)
