@@ -99,9 +99,9 @@ pub fn Locale::media_note(
     }
   } else if action is Some(Install) {
     if en {
-      "Install a signed .olup file on the 145 MiB virtual disk. To resume, use the original signed image."
+      "Check the target and version before installing a signed .olup file. To resume, use the original signed image."
     } else {
-      "选择签名的 .olup 文件安装到 145 MiB 虚拟盘。若上次安装中断，请使用原签名镜像。"
+      "选择签名的 .olup 文件，核对目标设备和版本后再安装。若上次安装中断，请使用原签名镜像。"
     }
   } else if media == Unverified {
     if en {
