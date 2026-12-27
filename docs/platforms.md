@@ -9,7 +9,7 @@ The v0.0.1 release target is the **wired Banana Pi BPI-R3 booting Linux from fre
 | [UEFI](../platform/efi/) | Pre-boot Web Rescue, media diagnostics and optional DHCPv4. The Compact installation profile uses mDNS and HTTPS | QEMU coverage. Compact writes require a personalized [SD card](bpi-r3-hardware.md#compact-sd) and matching signed package. Legacy installers use separate [virtual firmware profiles](firmware.md). |
 | [U-Boot](../platform/uboot/) | The same Rescue application with direct IP access | QEMU coverage. Standalone diagnostics have no block access. |
 | [FreeBSD ARM64](../platform/freebsd/) | Two virtual NICs, HTTPS dashboard without login, DHCP, DNS, forwarding, PF NAT and network trials | **Experimental**. Use an isolated LAN. State lasts one boot. Physical BPI-R3 ports remain unverified. |
-| [Zephyr RTOS](../platform/rtos/) | Five-port switch, VLANs, DHCPv4, local DNS and Web management | **Experimental**, QEMU only. Use unauthenticated HTTP on an isolated network. |
+| [Zephyr RTOS](../platform/rtos/) | Five-port switch, VLANs, DHCPv4, local DNS and a binary HTTP management API | **Experimental**, QEMU only. Use unauthenticated HTTP on an isolated network. |
 
 Web Rescue runs only in UEFI or U-Boot recovery mode. Normal boot and LAN management work without it.
 

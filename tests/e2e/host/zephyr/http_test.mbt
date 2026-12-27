@@ -18,7 +18,6 @@ async fn Switch::in_band(
   self : Switch,
   server : Bytes,
   name : String,
-  path~ : String = "/switch",
   allowed~ : Bool = true,
   slot~ : Int32 = 0,
   ingress~ : Int32 = 0,
@@ -62,9 +61,7 @@ async fn Switch::in_band(
   ack = read32(answer, 38) + 1
   seq += 1
   ignore(send(16, 30, ""))
-  let request = "GET " +
-    path +
-    " HTTP/1.1\r\nHost: " +
+  let request = "GET /switch HTTP/1.1\r\nHost: " +
     name +
     "\r\nX-OpenLepus: switch\r\nConnection: close\r\n\r\n"
   let mut replies = send(24, 120, request)
@@ -98,10 +95,8 @@ async fn Switch::in_band(
   ignore(send(17, 50, ""))
   let result = @lab.join_bytes(parts)
   let body = payload(result, 200)
-  if path == "/switch" {
-    assert_eq(body.length(), 5860)
-    assert_eq(body[983 + 1224 * slot], server[3])
-  }
+  assert_eq(body.length(), 5860)
+  assert_eq(body[983 + 1224 * slot], server[3])
   body
 }
 
@@ -232,32 +227,6 @@ async fn Switch::save(
   let trial = self.post(self.state(), port, flags, vid~, tags~)
   assert_true(@lab.u16(trial, 24) > 0)
   self.post(trial, 0, 1)
-}
-
-///|
-async fn Switch::ui(
-  self : Switch,
-  scenario : String,
-  run : async (String) -> String,
-) -> Unit {
-  @lab.run_browser(
-    self.group,
-    [
-      "run",
-      "zephyr",
-      "--target",
-      "js",
-      "--deny-warn",
-      "--",
-      scenario,
-      "http://127.0.0.1:" + self.port,
-    ],
-    Map([]),
-    (path, cmd) => {
-      assert_eq(path, "/switch")
-      run(cmd)
-    },
-  )
 }
 
 ///|

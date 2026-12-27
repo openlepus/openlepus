@@ -38,10 +38,9 @@ The [Ethernet clients](clients.c) check learning, forwarding, VLAN membership an
 
 Keep the [experimental image](../../platform/rtos/) isolated. HTTP is plaintext with no login. Anyone with management access can edit all profiles. The guest uses test randomness and emulated flash. It has no upstream DNS or inter-VLAN routing.
 
-Use Node.js and Chrome. From this directory, keep the same shell and build directory. Run the [host suite](../e2e/host/zephyr/) directly with the absolute path to the ELF.
+From this directory, keep the same shell and build directory. Run the [host suite](../e2e/host/zephyr/) directly with the absolute path to the ELF.
 
 ```sh
-(cd ../e2e && npm ci --ignore-scripts --no-audit)
 export OPENLEPUS_SWITCH_ELF="$out/zephyr/zephyr.elf"
 OPENLEPUS_SWITCH_MODE="" moon -C ../e2e/host test zephyr --target native --deny-warn
 ```
@@ -50,14 +49,14 @@ Set `OPENLEPUS_SWITCH_MODE` in the last command to select a focused check.
 
 | Mode | What to expect |
 | --- | --- |
-| Empty | DHCP and local DNS, desktop and mobile port edits, rollback with the browser closed and recovery from damaged or incomplete saves |
-| `--dhcp-only` | [DHCP](../e2e/host/zephyr/dhcp_test.mbt) and [DNS](../e2e/host/zephyr/dns_test.mbt) without Chrome |
+| Empty | DHCP and local DNS, binary HTTP port edits, timeout rollback and recovery from damaged or incomplete saves |
+| `--dhcp-only` | [DHCP](../e2e/host/zephyr/dhcp_test.mbt) and [DNS](../e2e/host/zephyr/dns_test.mbt) |
 | `--network-only` | [LAN configuration](../e2e/host/zephyr/network_test.mbt), automatic addressing and management access from a data port |
-| `--vlans-only` | [Four VLAN profiles](../e2e/host/zephyr/vlans_test.mbt) with independent leases, DNS and Web access policy. Filling 100 leases per VLAN checks capacity only. |
-| `--serve` | Open the printed loopback URL. Stop with Ctrl+C. This mode reuses private `switch-pflash.raw` beside the ELF. Automated runs use disposable media. |
+| `--vlans-only` | [Four VLAN profiles](../e2e/host/zephyr/vlans_test.mbt) with independent leases, DNS and management access policy. Filling 100 leases per VLAN checks capacity only. |
+| `--serve` | Use the binary /switch endpoint on the printed loopback address. Stop with Ctrl+C. This mode reuses private `switch-pflash.raw` beside the ELF. Automated runs use disposable media. |
 
 Port membership and service profiles are configured separately. Each enabled profile needs a unique VLAN ID and a distinct private /24 or 192.0.2.0/24. Reserve 10.0.2.0/24 for the independent recovery link. Only the first profile supports automatic addressing on 192.0.2.0/24. It requires an enabled P1 with the matching PVID and disables that profile’s DHCP server.
 
-Try one change at a time. Confirm before the displayed deadline or let the guest restore the previous settings. Confirmed settings survive reboot. Leases and learned MAC addresses do not. Reload the bundled dashboard after changing the image.
+Try one change at a time. Confirm before the trial deadline or let the guest restore the previous settings. Confirmed settings survive reboot. Leases and learned MAC addresses do not.
 
 These tests cover serialized software forwarding in QEMU. Physical switches, loops, throughput, hardware offload and flash endurance remain unverified.

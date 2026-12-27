@@ -1,7 +1,7 @@
 # Zephyr RTOS switch target
 
 The Zephyr target builds a five-port software switch with VLAN and port
-management, a Web dashboard, configuration trials and rollback, and per-VLAN
+management, configuration trials and rollback, and per-VLAN
 IPv4, DHCPv4 and local DNS services. Portable MoonBit owns forwarding and
 service decisions; the Zephyr adapter supplies packet I/O, time and emulated
 flash. The independent [lab and client tests](../../tests/zephyr/README.md)

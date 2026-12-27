@@ -48,30 +48,10 @@ static bool capture_host(int fd, const char *value) {
   memcpy(hostname_buf, value, MIN(host_length, sizeof(hostname_buf)));
   return true;
 }
-static uint8_t symbol[] = {
-#include "symbol.inc"
-};
-static uint8_t page[] = {
-#include "page.inc"
-};
-static uint8_t wasm[] = {
-#include "switch.inc"
-};
 static uint16_t port = 80;
 #define ADDRESS "10.0.2.15"
 HTTP_SERVICE_DEFINE(management, "0.0.0.0", &port,
                     CONFIG_HTTP_SERVER_MAX_CLIENTS, 6, NULL, NULL, NULL);
-#define ASSET(name, path, mime)                                                \
-  static struct http_resource_detail_static name##_detail = {                  \
-      .common = {.type = HTTP_RESOURCE_TYPE_STATIC,                            \
-                 .bitmask_of_supported_http_methods = BIT(HTTP_GET),           \
-                 .content_type = mime},                                        \
-      .static_data = name,                                                     \
-      .static_data_len = sizeof(name)};                                        \
-  HTTP_RESOURCE_DEFINE(name##_resource, management, path, &name##_detail)
-ASSET(symbol, "/symbol.svg", "image/svg+xml");
-ASSET(page, "/", "text/html");
-ASSET(wasm, "/switch.wasm", "application/wasm");
 
 HTTP_SERVER_REGISTER_HEADER_CAPTURE(lab_header, "X-OpenLepus");
 HTTP_SERVER_REGISTER_HEADER_CAPTURE(host_header, "Host");
