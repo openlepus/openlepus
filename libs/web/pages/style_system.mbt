@@ -9,9 +9,9 @@ fn system_rules() -> @css.Stylesheet {
         RadialGradient(
           Ellipse(Percent(65), Percent(115)),
           [Percent(95), Percent(70)],
-          [Color(Var(c_glow)), Stop(Transparent, Percent(100))],
+          [Color(Var(@design.c_glow)), Stop(Transparent, Percent(100))],
         ),
-        Var(c_page),
+        Var(@design.c_page),
       ]),
     ]),
     Global(@css.class_name("device").before(), [
@@ -22,7 +22,7 @@ fn system_rules() -> @css.Stylesheet {
       Background([
         Layer(
           RadialGradient(Circle, [], [
-            Stop(Var(c_dots), Px(9) / Number(10)),
+            Stop(Var(@design.c_dots), Px(9) / Number(10)),
             Stop(Transparent, Px(11) / Number(10)),
           ]),
           [Zero, Zero],
@@ -62,7 +62,7 @@ fn system_rules() -> @css.Stylesheet {
       MarginTop(Px(27)),
       Width(Percent(55)),
     ]),
-    Group([@css.tag(Dt), @css.class_name("gauge")], [Color(Var(c_sub))]),
+    Group([@css.tag(Dt), @css.class_name("gauge")], [Color(Var(@design.c_sub))]),
     Global(@css.class_name("name"), [
       Gap([Px(5)]),
       Margin([Px(3), Px(0), Px(21)]),
@@ -75,7 +75,11 @@ fn system_rules() -> @css.Stylesheet {
       OverflowWrap(Anywhere),
     ]),
     Global(@css.id("uptime"), [MarginTop(Px(4)), FontSize(Px(22))]),
-    Global(@css.id("copy"), [Width(Px(44)), Height(Px(44)), Color(Var(c_muted))]),
+    Global(@css.id("copy"), [
+      Width(Px(44)),
+      Height(Px(44)),
+      Color(Var(@design.c_muted)),
+    ]),
     Group(
       [
         @css.id("copy").descendant(@css.class_name("icon")),
@@ -87,10 +91,10 @@ fn system_rules() -> @css.Stylesheet {
       Position(Absolute),
       Top(Px(57)),
       Left(Px(26)),
-      control_radius,
+      @design.control_radius,
       Padding([Px(4), Px(9)]),
-      Background([Var(c_text)]),
-      Color(Var(c_surface)),
+      Background([Var(@design.c_text)]),
+      Color(Var(@design.c_surface)),
       FontSize(Px(12)),
     ]),
     Global(@css.class_name("tip"), [
@@ -108,7 +112,7 @@ fn system_rules() -> @css.Stylesheet {
       Margin([Px(6), Px(0)]),
       Padding([Px(12), Px(16)]),
       Width(Min([Px(285), Vw(86)])),
-      caption,
+      @design.caption,
       BorderRadius([Px(10)]),
       BoxShadow([Shadow(Zero, Px(6), Px(20), Zero, Hex8(0x14153018))]),
     ]),
@@ -127,7 +131,7 @@ fn system_rules() -> @css.Stylesheet {
       AlignItems(Center),
       JustifyContent(Center),
       FlexDirection(Column),
-      caption,
+      @design.caption,
       LineHeight(Number(1.35)),
     ]),
     Global(@css.class_name("gauge").descendant(@css.tag(Svg)), [
@@ -138,14 +142,14 @@ fn system_rules() -> @css.Stylesheet {
     ]),
     Global(@css.class_name("gauge").descendant(@css.tag(SvgCircle)), [
       Fill(None),
-      Stroke(Paint(Var(c_track))),
+      Stroke(Paint(Var(@design.c_track))),
       StrokeWidth([Number(11)]),
     ]),
     Global(@css.class_name("gauge").descendant(@css.id("bar")), [
-      Stroke(Paint(Var(c_accent))),
+      Stroke(Paint(Var(@design.c_accent))),
     ]),
     Global(@css.id("percent"), [
-      Color(Var(c_text)),
+      Color(Var(@design.c_text)),
       FontSize(Px(30)),
       LetterSpacing(Px(-1)),
       MarginBottom(Px(1)),
@@ -160,7 +164,7 @@ fn system_rules() -> @css.Stylesheet {
         AlignItems(Center),
         JustifyContent(SpaceBetween),
         Padding([Px(10), Px(0)]),
-        field_gap,
+        @design.field_gap,
       ],
     ),
     Global(
@@ -168,7 +172,7 @@ fn system_rules() -> @css.Stylesheet {
       .descendant(@css.tag(Dl))
       .descendant(@css.tag(Div).first_child()),
       [
-        BorderBottom([Px(1), Solid, Var(c_border)]),
+        BorderBottom([Px(1), Solid, Var(@design.c_border)]),
         MarginBottom(Px(5)),
         PaddingTop(Px(0)),
         PaddingBottom(Px(15)),
@@ -205,7 +209,7 @@ fn system_rules() -> @css.Stylesheet {
         Content(Text("")),
         Width(Px(9)),
         Height(Px(9)),
-        Background([Var(c_accent)]),
+        Background([Var(@design.c_accent)]),
         BorderRadius([Px(3)]),
       ],
     ),
@@ -214,39 +218,41 @@ fn system_rules() -> @css.Stylesheet {
       .descendant(@css.tag(Dl))
       .descendant(@css.tag(Div).last_child())
       .descendant(@css.tag(Dt).before()),
-      [Background([Var(c_track)])],
+      [Background([Var(@design.c_track)])],
     ),
     Global(@css.class_name("trend"), [GridColumn(Full), PaddingBottom(Px(26))]),
     Global(@css.class_name("segments"), [
       Display(Flex),
       Padding([Px(3)]),
-      Background([Var(c_soft)]),
+      Background([Var(@design.c_soft)]),
       BorderRadius([Px(9)]),
     ]),
     Global(@css.class_name("segments").descendant(@css.tag(Button)), [
       MinWidth(Px(71)),
-      control_height,
-      caption,
-      Color(Var(c_sub)),
-      control_radius,
+      @design.control_height,
+      @design.caption,
+      Color(Var(@design.c_sub)),
+      @design.control_radius,
     ]),
     Global(
       @css.class_name("segments").descendant(
         @css.tag(Button).attr_eq("aria-pressed", "true"),
       ),
       [
-        Background([Var(c_surface)]),
-        Color(Var(c_accent)),
+        Background([Var(@design.c_surface)]),
+        Color(Var(@design.c_accent)),
         BoxShadow([Shadow(Zero, Px(1), Px(4), Zero, Hex8(0x14153020))]),
       ],
     ),
     Global(@css.class_name("legend"), [
       Margin([Px(16), Px(0), Px(24)]),
-      Color(Var(c_sub)),
-      caption,
+      Color(Var(@design.c_sub)),
+      @design.caption,
     ]),
-    Global(@css.class_name("legend").descendant(@css.tag(Span)), [field_gap]),
-    Global(@css.id("span"), [Color(Var(c_muted)), FontSize(Px(12))]),
+    Global(@css.class_name("legend").descendant(@css.tag(Span)), [
+      @design.field_gap,
+    ]),
+    Global(@css.id("span"), [Color(Var(@design.c_muted)), FontSize(Px(12))]),
     Global(@css.class_name("chart"), [
       Position(Relative),
       Display(Grid),
@@ -254,7 +260,7 @@ fn system_rules() -> @css.Stylesheet {
       Height(Clamp(Px(170), Vh(24), Px(260))),
       Margin([Px(0), Px(7), Px(30), Px(0)]),
       Gap([Px(15)]),
-      Color(Var(c_muted)),
+      Color(Var(@design.c_muted)),
       FontSize(Px(12)),
     ]),
     Group([@css.class_name("ticks"), @css.class_name("grid")], [
@@ -281,7 +287,7 @@ fn system_rules() -> @css.Stylesheet {
       ],
     ),
     Global(@css.class_name("grid").descendant(@css.tag(I)), [
-      BorderTop([Px(1), Dashed, Var(c_grid)]),
+      BorderTop([Px(1), Dashed, Var(@design.c_grid)]),
     ]),
     Global(@css.class_name("grid").descendant(@css.tag(I).last_child()), [
       BorderTopStyle(Solid),
@@ -289,11 +295,11 @@ fn system_rules() -> @css.Stylesheet {
     Global(@css.class_name("plot"), [
       Position(Relative),
       Cursor(Crosshair),
-      Color(Var(c_accent)),
+      Color(Var(@design.c_accent)),
       TouchAction(PanY),
       OutlineOffset(Px(5)),
     ]),
-    Global(@css.class_name("axis"), [Color(Var(c_muted))]),
+    Global(@css.class_name("axis"), [Color(Var(@design.c_muted))]),
     Global(@css.class_name("axis").descendant(@css.tag(Span)), [
       Position(Absolute),
       Top(Calc(Percent(100) + Px(11))),
@@ -322,7 +328,7 @@ fn system_rules() -> @css.Stylesheet {
       Background([CurrentColor]),
       Width(Px(10)),
       Height(Px(10)),
-      Border([Px(2), Solid, Var(c_surface)]),
+      Border([Px(2), Solid, Var(@design.c_surface)]),
       BorderRadius([Percent(50)]),
       Transform([Translate(Percent(-50), Percent(-50))]),
       Left(Percent(100)),
@@ -340,7 +346,7 @@ fn system_rules() -> @css.Stylesheet {
       Display(None),
       Position(Absolute),
       InsetBlock([Px(0)]),
-      BorderLeft([Px(1), Dashed, Var(c_accent)]),
+      BorderLeft([Px(1), Dashed, Var(@design.c_accent)]),
       PointerEvents(None),
     ]),
     Global(@css.id("cursor").attr_eq("data-show", "true"), [Display(Block)]),
@@ -351,8 +357,8 @@ fn system_rules() -> @css.Stylesheet {
       Left(Px(13)),
       MinWidth(Px(115)),
       Padding([Px(9), Px(12)]),
-      Background([Var(c_text)]),
-      Color(Var(c_surface)),
+      Background([Var(@design.c_text)]),
+      Color(Var(@design.c_surface)),
       BorderRadius([Px(8)]),
     ]),
     Global(@css.class_name("bubble").descendant(@css.tag(Strong)), [
@@ -372,9 +378,9 @@ fn system_rules() -> @css.Stylesheet {
       Margin([Auto]),
       Width(FitContent),
       Height(FitContent),
-      Background([Var(c_surface)]),
+      Background([Var(@design.c_surface)]),
       Padding([Px(5), Px(12)]),
-      caption,
+      @design.caption,
     ]),
     Group(
       [
@@ -407,7 +413,7 @@ fn system_rules() -> @css.Stylesheet {
       FontSize(Px(14)),
     ]),
     Global(@css.tag(Dialog).descendant(@css.tag(P)), [
-      Color(Var(c_sub)),
+      Color(Var(@design.c_sub)),
       LineHeight(Number(1.7)),
     ]),
   ]

@@ -6,7 +6,7 @@ let transfer_rules : @css.Stylesheet = [
     MinWidth(Px(0)),
     OverflowWrap(Anywhere),
   ]),
-  Global(@css.id("image-info"), [caption, Color(Var(c_sub))]),
+  Global(@css.id("image-info"), [@design.caption, Color(Var(@design.c_sub))]),
   Group([@css.id("upload-progress"), @css.id("bundle")], [
     Width(Percent(100)),
     MinWidth(Px(0)),
@@ -14,9 +14,9 @@ let transfer_rules : @css.Stylesheet = [
   Global(@css.class_name("file-picker"), [
     Position(Relative),
     Padding([Px(10)]),
-    control_height,
-    Border([Px(1), Solid, Var(c_control)]),
-    control_radius,
+    @design.control_height,
+    Border([Px(1), Solid, Var(@design.c_control)]),
+    @design.control_radius,
     MinWidth(Px(0)),
   ]),
   Global(@css.id("bundle"), [

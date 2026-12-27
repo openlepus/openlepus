@@ -2,216 +2,323 @@
 import {
   "moonbitlang/core/env",
   "moonbitlang/core/async/fs",
-  "openlepus/ui@0.0.1/html",
-  "openlepus/ui@0.0.1/css",
+  "openlepus/ui@0.0.2/html",
+  "openlepus/ui@0.0.2/css",
+  "openlepus/ui@0.0.2/design",
+  "moonbit-community/evol-minifier@0.3.5" @evol,
 }
 ----
 
 ///|
-/// Only build-time labels enter the templates. Device data never enters markup.
-fn page(chinese : Bool) -> String {
+type Node = @html.Node[String]
+
+///|
+fn group(class_name : String, items : Array[Node]) -> Node {
+  Element(Div, [Class(class_name)], items)
+}
+
+///|
+fn table(id : String, headings : Array[String]) -> Node {
+  Element(Table, if id == "matrix" { [Class("vlans")] } else { [] }, [
+    Element(Thead, [], [
+      Element(Tr, [], headings.map(name => Element(Th, [], [Text(name)]))),
+    ]),
+    Element(Tbody, [Id(id)], []),
+  ])
+}
+
+///|
+fn page(chinese : Bool) -> Node {
   fn t(en : String, zh : String) -> String {
-    @html.escape(if chinese { zh } else { en })
+    if chinese {
+      zh
+    } else {
+      en
+    }
   }
-  fn field(id : String, label : String) -> String {
-    "<label>\{label}<input required id=\{id}></label>"
+  fn field(id : String, label : String) -> Node {
+    Element(Label, [], [Text(label), Void(Input, [Required, Id(id)])])
   }
-  fn check(id : String, label : String) -> String {
-    "<label class=check><input type=checkbox id=\{id}>\{label}</label>"
+  fn check(id : String, label : String) -> Node {
+    Element(Label, [Class("check")], [
+      Void(Input, [Type("checkbox"), Id(id)]),
+      Text(label),
+    ])
   }
-  let editor = "<h2>" +
-    t("Port ", "端口 ") +
-    "<span id=port-number></span>" +
-    "</h2>" +
-    "<label>" +
-    t("Mode", "端口模式") +
-    "<select id=mode><option value=a>Access</option><option value=t>Trunk</option></select></label>" +
-    "<label>PVID<input id=pvid inputmode=numeric maxlength=4></label>" +
-    "<label id=tagfield>" +
-    t("Tagged VLANs", "带标签 VLAN") +
-    "<input id=tags maxlength=64 placeholder='10, 20'></label>" +
-    "<p id=hint>" +
-    t(
-      "Use PVID 0 for tagged only. List up to 8 VLANs separated by commas.", "仅接收带标签帧时，PVID 设为 0。最多填写 8 个 VLAN，用英文逗号分隔。",
-    ) +
-    "</p>" +
-    "<label class=check><input type=checkbox id=enabled>" +
-    t("Enable port", "启用端口") +
-    "</label>" +
-    "<label class=check><input type=checkbox id=isolated>" +
-    t("Isolate from other isolated ports", "与其他隔离端口互相隔离") +
-    "</label>" +
-    "<button id=save type=submit>" +
-    t("Try changes", "试用更改") +
-    "</button><button id=reset type=button>" +
-    t("Reload", "重新载入") +
-    "</button>" +
-    "<p id=note role=status></p>"
-  let network = check(
-      "enabledScope",
-      t("Enable VLAN services", "启用 VLAN 服务"),
-    ) +
-    check("manage", t("Allow Web management", "允许 Web 管理")) +
-    "<div class=fields>" +
-    field("lanip", t("Static IPv4 /24", "静态 IPv4 /24")) +
-    field("lanvid", "VLAN ID") +
-    "</div>" +
+  fn action(id : String, label : String) -> Node {
+    Element(
+      Button,
+      [
+        Id(id),
+        Type(
+          if id == "reset" || id == "netreset" {
+            "button"
+          } else {
+            "submit"
+          },
+        ),
+      ],
+      [Text(label)],
+    )
+  }
+  fn status(id : String) -> Node {
+    Element(P, [Id(id), Role("status")], [])
+  }
+  let editor : Node = Element(Form, [Id("editor"), Inert], [
+    Element(H2, [], [
+      Text(t("Port ", "端口 ")),
+      Element(Span, [Id("port-number")], []),
+    ]),
+    Element(Label, [], [
+      Text(t("Mode", "端口模式")),
+      Element(Select, [Id("mode")], [
+        Element(Option, [Value("a")], [Text("Access")]),
+        Element(Option, [Value("t")], [Text("Trunk")]),
+      ]),
+    ]),
+    Element(Label, [], [
+      Text("PVID"),
+      Void(Input, [Id("pvid"), Inputmode("numeric"), Maxlength("4")]),
+    ]),
+    Element(Label, [Id("tagfield")], [
+      Text(t("Tagged VLANs", "带标签 VLAN")),
+      Void(Input, [Id("tags"), Maxlength("64"), Placeholder("10, 20")]),
+    ]),
+    Element(P, [Id("hint")], [
+      Text(
+        t(
+          "Use PVID 0 for tagged only. List up to 8 VLANs separated by commas.",
+          "仅接收带标签帧时，PVID 设为 0。最多填写 8 个 VLAN，用英文逗号分隔。",
+        ),
+      ),
+    ]),
+    check("enabled", t("Enable port", "启用端口")),
+    check(
+      "isolated",
+      t(
+        "Isolate from other isolated ports", "与其他隔离端口互相隔离",
+      ),
+    ),
+    action("save", t("Try changes", "试用更改")),
+    action("reset", t("Reload", "重新载入")),
+    status("note"),
+  ])
+  let network : Node = Element(Form, [Id("netform"), Inert], [
+    check("enabledScope", t("Enable VLAN services", "启用 VLAN 服务")),
+    check("manage", t("Allow Web management", "允许 Web 管理")),
+    group("fields", [
+      field("lanip", t("Static IPv4 /24", "静态 IPv4 /24")),
+      field("lanvid", "VLAN ID"),
+    ]),
     check(
       "autoip",
       t("Obtain IPv4 via DHCP on P1", "通过 P1 自动获取 IPv4"),
-    ) +
-    check("dhcp", t("DHCP server", "DHCP 服务")) +
-    "<div class=fields>" +
-    field("first", t("Pool start", "起始地址")) +
-    field("last", t("Pool end", "结束地址")) +
-    field("ttl", t("Lease (seconds)", "租期（秒）")) +
-    field("hostname", t("Host under .test", "主机名（.test）")) +
-    "</div>" +
-    check("dns", t("Local DNS", "本地 DNS")) +
-    "<p>" +
-    t(
-      "Use a distinct private /24 or 192.0.2.0/24, up to 100 leases and a lowercase label of 1–10 characters. Set port membership separately.",
-      "使用独立的私有 /24 网段或 192.0.2.0/24，地址池最多 100 个地址，主机名用 1–10 个小写字母、数字或连字符。请另行设置端口成员。",
-    ) +
-    "</p><button id=netapply>" +
-    t("Try network settings", "试用网络配置") +
-    "</button><button id=netreset type=button>" +
-    t("Reload", "重新载入") +
-    "</button>"
-  let mut ports = ""
-  let mut heads = ""
-  for i in 1..<6 {
-    let p = i.to_string()
-    ports += "<button type=button disabled data-port='" +
-      p +
-      "' id=socket" +
-      p +
-      "><span class=jack><i></i></span><b>P" +
-      p +
-      "</b><small></small></button>"
-    heads += "<th>P" + p + "</th>"
-  }
-  let title = t("Switch", "交换机")
+    ),
+    check("dhcp", t("DHCP server", "DHCP 服务")),
+    group("fields", [
+      field("first", t("Pool start", "起始地址")),
+      field("last", t("Pool end", "结束地址")),
+      field("ttl", t("Lease (seconds)", "租期（秒）")),
+      field("hostname", t("Host under .test", "主机名（.test）")),
+    ]),
+    check("dns", t("Local DNS", "本地 DNS")),
+    Element(P, [], [
+      Text(
+        t(
+          "Use a distinct private /24 or 192.0.2.0/24, up to 100 leases and a lowercase label of 1–10 characters. Set port membership separately.",
+          "使用独立的私有 /24 网段或 192.0.2.0/24，地址池最多 100 个地址，主机名用 1–10 个小写字母、数字或连字符。请另行设置端口成员。",
+        ),
+      ),
+    ]),
+    action("netapply", t("Try network settings", "试用网络配置")),
+    action("netreset", t("Reload", "重新载入")),
+  ])
+  let ids = Array::makei(5, i => (i + 1).to_string())
+  let ports : Array[Node] = ids.map(p => {
+    Element(Button, [Type("button"), Disabled, DataPort(p), Id("socket" + p)], [
+      Element(Span, [Class("jack")], [Element(I, [], [])]),
+      Element(B, [], [Text("P" + p)]),
+      Element(Small, [], []),
+    ])
+  })
   let port = t("Port", "端口")
-  "<header><div><img src='/symbol.svg' alt=''>OpenLepus</div><nav><span id=health role=status>" +
-  t("Connecting…", "连接中…") +
-  "</span><a href='?lang=" +
-  t("zh", "en") +
-  "'>" +
-  t("简体中文", "English") +
-  "</a></nav></header>" +
-  "<main><div class=title><h1>" +
-  title +
-  "</h1><span id=active></span></div>" +
-  "<div class=grid><section><div class=panel><div class=face><b>SW–05</b><span>QEMU &nbsp; / &nbsp; ARM64</span></div><div class=ports>" +
-  ports +
-  "</div></div>" +
-  "<article><h2>" +
-  t("Port counters", "端口统计") +
-  "</h2><div class=scroll><table><thead><tr><th>" +
-  port +
-  "</th><th>" +
-  t("RX frames", "接收帧") +
-  "</th><th>" +
-  t("TX frames", "发送帧") +
-  "</th><th>" +
-  t("RX bytes", "接收字节") +
-  "</th><th>" +
-  t("TX bytes", "发送字节") +
-  "</th><th>" +
-  t("Drops", "丢弃") +
-  "</th></tr></thead><tbody id=traffic></tbody></table></div><p>" +
-  t(
-    "TX counts requested copies. Drops include filtered frames.", "发送统计按请求转发的副本计算，丢弃包含被过滤的帧。",
-  ) +
-  "</p></article>" +
-  "<article><h2>" +
-  t("VLAN membership", "VLAN 成员") +
-  "</h2><table class=vlans><thead><tr><th>VLAN</th>" +
-  heads +
-  "</tr></thead><tbody id=matrix></tbody></table><p>" +
-  t(
-    "U · Untagged (PVID)　 T · Tagged", "U · 无标签（PVID）　 T · 带标签",
-  ) +
-  "</p></article>" +
-  "<article><h2>" +
-  t("Learned addresses", "MAC 地址表") +
-  "</h2><table><thead><tr><th>MAC</th><th>VLAN</th><th>" +
-  port +
-  "</th></tr></thead><tbody id=fdb></tbody></table></article><article id=network><h2>" +
-  t("Management and services", "管理与服务") +
-  "</h2><label>" +
-  t("VLAN profile", "VLAN 配置") +
-  "<select id=scope disabled><option id=scope-0 value=0></option><option id=scope-1 value=1></option><option id=scope-2 value=2></option><option id=scope-3 value=3></option></select></label><p id=address></p><form id=netform inert>\{network}</form><p id=netnote role=status></p></article><article><h2>" +
-  t("DHCP leases", "DHCP 租约") +
-  "</h2><div class=scroll><table><thead><tr><th>IPv4</th><th>MAC</th><th>" +
-  t("Remaining", "剩余时间") +
-  "</th></tr></thead><tbody id=leases></tbody></table></div></article></section>" +
-  "<aside><div id=trial><strong id=remaining></strong><p id=warning></p><button id=confirm>" +
-  t("Confirm and save", "确认并保存") +
-  "</button><button id=cancel>" +
-  t("Revert", "立即回滚") +
-  "</button></div><p id=storage role=status></p><form id=editor inert>\{editor}</form><p>" +
-  t(
-    "Only confirmed settings survive a restart. Lights show administrative state.",
-    "重启后只保留已确认的配置。端口灯表示管理启用状态。",
-  ) +
-  "</p></aside></div></main>"
+  fn heading(en : String, zh : String) -> Node {
+    Element(H2, [], [Text(t(en, zh))])
+  }
+  let panels : Node = Element(Section, [], [
+    group("panel", [
+      group("face", [
+        Element(B, [], [Text("SW–05")]),
+        Element(Span, [], [Text("QEMU   /   ARM64")]),
+      ]),
+      group("ports", ports),
+    ]),
+    Element(Article, [], [
+      heading("Port counters", "端口统计"),
+      group("scroll", [
+        table("traffic", [
+          port,
+          t("RX frames", "接收帧"),
+          t("TX frames", "发送帧"),
+          t("RX bytes", "接收字节"),
+          t("TX bytes", "发送字节"),
+          t("Drops", "丢弃"),
+        ]),
+      ]),
+      Element(P, [], [
+        Text(
+          t(
+            "TX counts requested copies. Drops include filtered frames.", "发送统计按请求转发的副本计算，丢弃包含被过滤的帧。",
+          ),
+        ),
+      ]),
+    ]),
+    Element(Article, [], [
+      heading("VLAN membership", "VLAN 成员"),
+      table("matrix", ["VLAN", ..ids.map(p => "P" + p)]),
+      Element(P, [], [
+        Text(
+          t(
+            "U · Untagged (PVID)　 T · Tagged", "U · 无标签（PVID）　 T · 带标签",
+          ),
+        ),
+      ]),
+    ]),
+    Element(Article, [], [
+      heading("Learned addresses", "MAC 地址表"),
+      table("fdb", ["MAC", "VLAN", port]),
+    ]),
+    Element(Article, [Id("network")], [
+      heading("Management and services", "管理与服务"),
+      Element(Label, [], [
+        Text(t("VLAN profile", "VLAN 配置")),
+        Element(
+          Select,
+          [Id("scope"), Disabled],
+          Array::makei(4, i => {
+            Element(
+              Option,
+              [Id("scope-" + i.to_string()), Value(i.to_string())],
+              [],
+            )
+          }),
+        ),
+      ]),
+      Element(P, [Id("address")], []),
+      network,
+      status("netnote"),
+    ]),
+    Element(Article, [], [
+      heading("DHCP leases", "DHCP 租约"),
+      group("scroll", [
+        table("leases", ["IPv4", "MAC", t("Remaining", "剩余时间")]),
+      ]),
+    ]),
+  ])
+  let aside : Node = Element(Aside, [], [
+    Element(Div, [Id("trial")], [
+      Element(Strong, [Id("remaining")], []),
+      Element(P, [Id("warning")], []),
+      action("confirm", t("Confirm and save", "确认并保存")),
+      action("cancel", t("Revert", "立即回滚")),
+    ]),
+    status("storage"),
+    editor,
+    Element(P, [], [
+      Text(
+        t(
+          "Only confirmed settings survive a restart. Lights show administrative state.",
+          "重启后只保留已确认的配置。端口灯表示管理启用状态。",
+        ),
+      ),
+    ]),
+  ])
+  Element(Template, [Id(t("en", "zh"))], [
+    Element(Header, [], [
+      Element(Div, [], [
+        Void(Img, [Src("/symbol.svg"), Alt("")]),
+        Text("OpenLepus"),
+      ]),
+      Element(Nav, [], [
+        Element(Span, [Id("health"), Role("status")], [
+          Text(t("Connecting…", "连接中…")),
+        ]),
+        Element(A, [Href("?lang=" + t("zh", "en"))], [
+          Text(t("简体中文", "English")),
+        ]),
+      ]),
+    ]),
+    Element(Main, [], [
+      group("title", [
+        Element(H1, [], [Text(t("Switch", "交换机"))]),
+        Element(Span, [Id("active")], []),
+      ]),
+      group("grid", [panels, aside]),
+    ]),
+  ])
 }
 
 ///|
 async fn main {
   guard @env.args() is [_, target] else { fail("Expected output path") }
-  let source = @fs.read_text("apps/dashboard/switch/index.html")
-  let templates = "<template id=en>\{page(false)}</template><template id=zh>\{page(true)}</template>"
-  let output = source
-    .replace_all(old="<!--pages-->", new=templates)
-    .replace_all(old="/*sheet*/", new=stylesheet())
+  fn row(id : String, cells : Array[Node]) -> Node {
+    Element(Template, [Id(id + "-row")], [Element(Tr, [], cells)])
+  }
+  let view = @fs.read_text(".mooncakes/openlepus/ui/browser/view.js")
+  let entry = @fs.read_text("apps/dashboard/switch/startup.js")
+  let title = "OpenLepus · SW–05"
+  let output = @html.document(
+    head=[
+      Void(Meta, [
+        Name("viewport"),
+        Content("width=device-width,initial-scale=1"),
+      ]),
+      Void(Meta, [Name("color-scheme"), Content("light dark")]),
+      Void(Link, [Rel("icon"), Href("/symbol.svg")]),
+      Element(Title, [], [Text(title)]),
+    ],
+    body=[
+      Element(Div, [Id("app")], [Text(title)]),
+      page(false),
+      page(true),
+      row("empty", [Element(Td, [Colspan("3")], [])]),
+      row(
+        "wide",
+        [Element(Th, [], []), ..Array::make(5, Node::Element(Td, [], []))],
+      ),
+      row(
+        "matrix",
+        [
+          Element(Th, [], []),
+          ..Array::make(5, Node::Element(Td, [], [Element(Span, [], [])])),
+        ],
+      ),
+      row("short", Array::make(3, Element(Td, [], []))),
+    ],
+    css=stylesheet(),
+    script=@evol.minify(view + "\n" + entry),
+  )
   @fs.write_text(target, output)
 }
 
 ///|
-let c_page : @css.ColorVar = @css.color_var(Hex(0xf4f6fb), dark=Hex(0x0b101a))
-
-///|
-let c_paper : @css.ColorVar = @css.color_var(Hex(0xffffff), dark=Hex(0x101925))
-
-///|
-let c_ink : @css.ColorVar = @css.color_var(Hex(0x111b31), dark=Hex(0xedf3ff))
-
-///|
-let c_sub : @css.ColorVar = @css.color_var(Hex(0x52617a), dark=Hex(0xb9c7de))
-
-///|
-let c_line : @css.ColorVar = @css.color_var(Hex(0xdce3ee), dark=Hex(0x29364a))
-
-///|
-let c_blue : @css.ColorVar = @css.color_var(Hex(0x3432e8), dark=Hex(0xa6afff))
-
-///|
-let c_teal : @css.ColorVar = @css.color_var(Hex(0x007764), dark=Hex(0x60e4c7))
-
-///|
-let c_soft : @css.ColorVar = @css.color_var(Hex(0xeff1ff), dark=Hex(0x202951))
-
-///|
 fn stylesheet() -> String raise {
   let colors = [
-    ("page", c_page),
-    ("paper", c_paper),
-    ("ink", c_ink),
-    ("sub", c_sub),
-    ("line", c_line),
-    ("blue", c_blue),
-    ("teal", c_teal),
-    ("soft", c_soft),
+    ("page", @design.c_page),
+    ("paper", @design.c_surface),
+    ("ink", @design.c_text),
+    ("sub", @design.c_sub),
+    ("line", @design.c_border),
+    ("blue", @design.c_accent),
+    ("teal", @design.c_positive),
+    ("soft", @design.c_soft),
   ]
   @css.compile([], optimize=true, colors~, data_theme=false, sheet=[
     Global(@css.universal(), [BoxSizing(BorderBox)]),
     Global(@css.tag(Body), [
       Margin([Px(0)]),
-      Color(Var(c_ink)),
-      Background([Var(c_page)]),
+      Color(Var(@design.c_text)),
+      Background([Var(@design.c_page)]),
       Font([Px(15), LineHeight(Number(1.45)), Family([SystemUi, SansSerif])]),
       FontVariantNumeric(TabularNums),
     ]),
@@ -237,8 +344,8 @@ fn stylesheet() -> String raise {
     ),
     Global(@css.tag(Header), [
       Height(Px(68)),
-      Background([Var(c_paper)]),
-      BorderBottom([Px(1), Solid, Var(c_line)]),
+      Background([Var(@design.c_surface)]),
+      BorderBottom([Px(1), Solid, Var(@design.c_border)]),
     ]),
     Global(@css.tag(Header).descendant(@css.tag(Div)), [
       FontSize(Px(21)),
@@ -248,11 +355,11 @@ fn stylesheet() -> String raise {
     Global(@css.tag(Img), [Width(Px(32))]),
     Global(@css.tag(Nav), [Gap([Px(22)]), FontSize(Px(14))]),
     Global(@css.tag(A), [
-      Color(Var(c_blue)),
+      Color(Var(@design.c_accent)),
       TextDecoration(None),
       Padding([Px(12), Px(0)]),
     ]),
-    Global(@css.id("health"), [Gap([Px(7)]), Color(Var(c_sub))]),
+    Global(@css.id("health"), [Gap([Px(7)]), Color(Var(@design.c_sub))]),
     Global(@css.id("health").attr("data-live").before(), [Content(Text(""))]),
     Group(
       [
@@ -269,7 +376,7 @@ fn stylesheet() -> String raise {
     Global(@css.class_name("title"), [Margin([Px(28), Px(0), Px(20)])]),
     Global(@css.class_name("title").descendant(@css.tag(Span)), [
       Font([Px(14), Family([UiMonospace, Monospace])]),
-      Color(Var(c_sub)),
+      Color(Var(@design.c_sub)),
     ]),
     Group([@css.tag(H1), @css.tag(H2)], [
       Margin([Px(0)]),
@@ -286,9 +393,9 @@ fn stylesheet() -> String raise {
     ]),
     Group([@css.tag(Section), @css.tag(Aside)], [MinWidth(Px(0))]),
     Group([@css.tag(Article), @css.tag(Aside), @css.class_name("panel")], [
-      Border([Px(1), Solid, Var(c_line)]),
+      Border([Px(1), Solid, Var(@design.c_border)]),
       BorderRadius([Px(16)]),
-      Background([Var(c_paper)]),
+      Background([Var(@design.c_surface)]),
       Padding([Px(22)]),
     ]),
     Global(@css.tag(Article), [MarginTop(Px(18))]),
@@ -320,16 +427,16 @@ fn stylesheet() -> String raise {
     Group([@css.tag(Button), @css.tag(Input), @css.tag(Select)], [
       Font([Inherit]),
       Inherit(Color),
-      Border([Px(1), Solid, Var(c_line)]),
+      Border([Px(1), Solid, Var(@design.c_border)]),
       BorderRadius([Px(9)]),
-      Background([Var(c_paper)]),
+      Background([Var(@design.c_surface)]),
       MinHeight(Px(44)),
       Padding([Px(9), Px(12)]),
     ]),
     Group([@css.tag(Button), @css.tag(Select), @css.class_name("check")], [
       Cursor(Pointer),
     ]),
-    Global(@css.tag(Button).hover(), [BorderColor([Var(c_blue)])]),
+    Global(@css.tag(Button).hover(), [BorderColor([Var(@design.c_accent)])]),
     Global(@css.tag(Button).disabled(), [Opacity(Number(0.6)), Cursor(Default)]),
     Global(@css.class_name("ports").descendant(@css.tag(Button)), [
       MinWidth(Px(0)),
@@ -409,9 +516,9 @@ fn stylesheet() -> String raise {
     Group([@css.tag(Th), @css.tag(Td)], [
       Padding([Px(10), Px(7)]),
       WhiteSpace(Nowrap),
-      BorderBottom([Px(1), Solid, Var(c_line)]),
+      BorderBottom([Px(1), Solid, Var(@design.c_border)]),
     ]),
-    Global(@css.tag(Thead), [FontSize(Px(13)), Color(Var(c_sub))]),
+    Global(@css.tag(Thead), [FontSize(Px(13)), Color(Var(@design.c_sub))]),
     Global(@css.tag(Th), [FontWeight(570)]),
     Group([@css.tag(Td).first_child(), @css.tag(Th).first_child()], [
       TextAlign(Left),
@@ -437,16 +544,16 @@ fn stylesheet() -> String raise {
         TextAlign(Center),
         Width(Px(27)),
         BorderRadius([Px(5)]),
-        Background([Var(c_soft)]),
-        Color(Var(c_blue)),
+        Background([Var(@design.c_soft)]),
+        Color(Var(@design.c_accent)),
       ],
     ),
     Global(
       @css.class_name("vlans").descendant(@css.attr_eq("data-mode", "T")),
-      [Background([Hex8(0x28c59520)]), Color(Var(c_teal))],
+      [Background([Hex8(0x28c59520)]), Color(Var(@design.c_positive))],
     ),
     Global(@css.tag(P), [
-      Color(Var(c_sub)),
+      Color(Var(@design.c_sub)),
       FontSize(Px(13)),
       Margin([Px(12), Px(0), Px(0)]),
     ]),
@@ -484,7 +591,7 @@ fn stylesheet() -> String raise {
       FontWeight(600),
       Margin([Px(10), Px(8), Px(0), Px(0)]),
     ]),
-    Global(@css.id("note"), [Color(Var(c_blue)), FontSize(Px(14))]),
+    Global(@css.id("note"), [Color(Var(@design.c_accent)), FontSize(Px(14))]),
     Global(@css.id("note").empty(), [Display(None)]),
     Global(
       @css.id("editor")
@@ -529,7 +636,7 @@ fn stylesheet() -> String raise {
       Global(@css.tag(Table), [FontSize(Px(13))]),
     ]),
     Global(@css.id("trial"), [
-      Background([Var(c_soft)]),
+      Background([Var(@design.c_soft)]),
       BorderRadius([Px(10)]),
       Padding([Px(14)]),
       MarginBottom(Px(14)),
@@ -543,7 +650,7 @@ fn stylesheet() -> String raise {
     ),
     Global(@css.id("storage"), [
       Margin([Px(0), Px(0), Px(12)]),
-      Color(Var(c_teal)),
+      Color(Var(@design.c_positive)),
     ]),
     Global(@css.id("confirm"), [
       Background([Hex(0x3432e8)]),
@@ -559,7 +666,7 @@ fn stylesheet() -> String raise {
       ]),
       ColumnGap(Px(14)),
     ]),
-    Global(@css.id("netnote"), [Color(Var(c_blue))]),
+    Global(@css.id("netnote"), [Color(Var(@design.c_accent))]),
     Global(@css.id("netform").descendant(@css.attr("hidden")), [Display(None)]),
     Global(@css.id("netform").descendant(@css.tag(Input).disabled()), [
       Opacity(Number(0.55)),

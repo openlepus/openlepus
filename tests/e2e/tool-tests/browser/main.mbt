@@ -88,6 +88,7 @@ async fn Supervisor::command(self : Supervisor, path : String) -> String {
         "tests/e2e/rescue-fixture/_build/native/debug/build/rescue-fixture.exe",
         [
           self.root + "/wasm-gc/release/build/openlepus/dashboard",
+          self.root + "/pages",
           lang.to_owned(),
           stall.to_owned(),
         ],

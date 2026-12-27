@@ -135,7 +135,7 @@ test "data, accessibility attributes and text escape markup exactly once" {
   let input = "<雪&\"'>"
   let node = el(Span, attrs=[AriaLabel(input), DataState(input)], [Text(input)])
   let out = StringBuilder()
-  node.write(out)
+  node.write(out, identify=@ui.Element::id, colors=@design.colors)
   let escaped = "&lt;雪&amp;&quot;&#39;&gt;"
   assert_eq(
     out.to_string(),
@@ -305,7 +305,11 @@ test "Rescue subscribes in both profiles and only offers operations for known me
 test "alternate text stays inside its display attribute" {
   let out = StringBuilder()
   let page = el(Span, [Text("Hello")])
-  page.write(out, alternate=Some(el(Span, [Text("\"<&>")])))
+  page.write(
+    out,
+    identify=@ui.Element::id,
+    alternate=Some(el(Span, [Text("\"<&>")])),
+  )
   assert_eq(
     out.to_string(),
     "<span data-l-0=\"&quot;&lt;&amp;&gt;\">Hello</span>",
@@ -323,7 +327,10 @@ fn Profile::html(
   self
   .view(lang~, cards?)
   .lower(styles)
-  .to_html(self.view(lang=other, cards?).lower(styles))
+  .to_html(
+    self.view(lang=other, cards?).lower(styles),
+    identify=@ui.Element::id,
+  )
 }
 
 ///|
@@ -344,11 +351,13 @@ test "inline styles share one generated class across locales and keep semantic h
   let styles : Styles = { entries: [], optimize: true, }
   let node = el(
     Span,
-    attrs=[Class("hint"), Inline([..centered_row, field_gap])],
+    attrs=[Class("hint"), Inline([..@design.centered_row, @design.field_gap])],
     [],
   )
   let tree = node.lower(styles)
-  assert_true(tree.to_html(tree).contains("class=\"hint u0\""))
+  assert_true(
+    tree.to_html(tree, identify=@ui.Element::id).contains("class=\"hint u0\""),
+  )
   assert_true(
     @css.compile(styles.entries).contains(
       ".u0{display:flex;align-items:center;gap:8px",

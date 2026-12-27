@@ -182,6 +182,6 @@ pub fn rescue_page(
   ])
   let out = StringBuilder()
   out.write_string("<!doctype html>")
-  page.write(out)
+  page.write(out, identify=@ui.Element::id, colors=@design.colors)
   out.to_string()
 }

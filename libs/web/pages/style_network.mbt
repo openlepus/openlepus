@@ -13,7 +13,7 @@ fn network_rules() -> @css.Stylesheet {
     Global(
       @css.class_name("interface").adjacent(@css.class_name("interface")),
       [
-        BorderInlineStart([Px(1), Solid, Var(c_border)]),
+        BorderInlineStart([Px(1), Solid, Var(@design.c_border)]),
         PaddingInlineStart(Clamp(Px(16), Vw(2), Px(32))),
       ],
     ),
@@ -46,14 +46,14 @@ fn network_rules() -> @css.Stylesheet {
         @css.id("lease-empty"),
         @css.id("service-health"),
       ],
-      [caption, Color(Var(c_sub)), OverflowWrap(Anywhere)],
+      [@design.caption, Color(Var(@design.c_sub)), OverflowWrap(Anywhere)],
     ),
     Global(@css.class_name("interface").descendant(@css.tag(Span)), [
       WhiteSpace(PreLine),
     ]),
     Global(@css.class_name("evidence"), [
-      Color(Var(c_muted)),
-      caption,
+      Color(Var(@design.c_muted)),
+      @design.caption,
       OverflowWrap(Anywhere),
       FlexWrap(Wrap),
       Gap([Px(2), Px(12)]),
@@ -91,7 +91,7 @@ fn network_rules() -> @css.Stylesheet {
         @css.id("wan-link").attr_eq("data-state", "up"),
         @css.id("wifi-state").attr_eq("data-state", "up"),
       ],
-      [Color(Var(c_positive))],
+      [Color(Var(@design.c_positive))],
     ),
     Group(
       [
@@ -100,9 +100,12 @@ fn network_rules() -> @css.Stylesheet {
         @css.id("service-health"),
         @css.attr_eq("data-state", "expired"),
       ],
-      [Color(Var(c_warn))],
+      [Color(Var(@design.c_warn))],
     ),
-    Global(@css.id("lease-toggle"), [Color(Var(c_accent)), FontSize(Px(14))]),
+    Global(@css.id("lease-toggle"), [
+      Color(Var(@design.c_accent)),
+      FontSize(Px(14)),
+    ]),
     Group(
       [
         @css.id("leases")
@@ -114,11 +117,11 @@ fn network_rules() -> @css.Stylesheet {
       ],
       [Display(None)],
     ),
-    Global(@css.class_name("leases"), [Display(Grid), field_gap]),
+    Global(@css.class_name("leases"), [Display(Grid), @design.field_gap]),
     Global(@css.id("lease-count"), [
       FontSize(Px(16)),
       FontWeight(640),
-      Color(Var(c_sub)),
+      Color(Var(@design.c_sub)),
     ]),
     Global(@css.id("leases"), [Padding([Px(0)]), ListStyle(None)]),
     Global(@css.id("leases").descendant(@css.tag(Li)), [
@@ -130,7 +133,7 @@ fn network_rules() -> @css.Stylesheet {
       AlignItems(Baseline),
     ]),
     Global(@css.id("leases").descendant(@css.tag(Li)).adjacent(@css.tag(Li)), [
-      BorderTop([Px(1), Solid, Var(c_border)]),
+      BorderTop([Px(1), Solid, Var(@design.c_border)]),
     ]),
     Global(
       @css.id("leases")
@@ -142,7 +145,7 @@ fn network_rules() -> @css.Stylesheet {
       @css.id("leases")
       .descendant(@css.tag(Li))
       .child(@css.universal().nth_child(1, 3)),
-      [Color(Var(c_muted)), caption],
+      [Color(Var(@design.c_muted)), @design.caption],
     ),
     Group(
       [
@@ -164,7 +167,7 @@ fn network_rules() -> @css.Stylesheet {
     ),
     Global(@css.id("diagnostics"), [
       GridColumn(Full),
-      BorderTop([Px(1), Solid, Var(c_border)]),
+      BorderTop([Px(1), Solid, Var(@design.c_border)]),
       FontSize(Px(14)),
       OverflowWrap(Anywhere),
     ]),
@@ -173,11 +176,11 @@ fn network_rules() -> @css.Stylesheet {
         @css.id("diagnostics").descendant(@css.tag(Summary)),
         @css.id("open-system"),
       ],
-      [control_height, FontSize(Px(15))],
+      [@design.control_height, FontSize(Px(15))],
     ),
-    Global(@css.id("open-system"), [Color(Var(c_accent))]),
+    Global(@css.id("open-system"), [Color(Var(@design.c_accent))]),
     Global(@css.class_name("network-probe"), [
-      BorderTop([Px(1), Solid, Var(c_border)]),
+      BorderTop([Px(1), Solid, Var(@design.c_border)]),
       Padding([Px(12), Px(0)]),
     ]),
     Global(
@@ -186,13 +189,13 @@ fn network_rules() -> @css.Stylesheet {
     ),
     Global(
       @css.class_name("network-probe").descendant(@css.class_name("actions")),
-      [FlexWrap(Wrap), field_gap],
+      [FlexWrap(Wrap), @design.field_gap],
     ),
     Global(@css.class_name("network-probe").descendant(@css.tag(Button)), [
-      control_height,
+      @design.control_height,
       Padding([Px(8), Px(12)]),
-      Color(Var(c_accent)),
-      Background([Var(c_soft)]),
+      Color(Var(@design.c_accent)),
+      Background([Var(@design.c_soft)]),
     ]),
     Global(@css.id("probe-output"), [
       Overflow([Auto]),
@@ -210,7 +213,7 @@ fn network_rules() -> @css.Stylesheet {
         @css.class_name("network-tables").descendant(@css.tag(Button)),
         @css.class_name("table-pages").descendant(@css.tag(Button)),
       ],
-      [control_height, Color(Var(c_accent))],
+      [@design.control_height, Color(Var(@design.c_accent))],
     ),
     Group(
       [
@@ -234,13 +237,16 @@ fn network_rules() -> @css.Stylesheet {
         WhiteSpace(Nowrap),
         TextAlign(Start),
         Padding([Px(6), Px(8)]),
-        BorderTop([Px(1), Solid, Var(c_border)]),
+        BorderTop([Px(1), Solid, Var(@design.c_border)]),
       ],
     ),
-    Global(@css.id("diagnostic-alert"), [caption, Color(Var(c_warn))]),
+    Global(@css.id("diagnostic-alert"), [
+      @design.caption,
+      Color(Var(@design.c_warn)),
+    ]),
     Global(@css.id("diagnostics").descendant(@css.tag(P)), [
       Padding([Px(5), Px(0), Px(10)]),
-      Color(Var(c_sub)),
+      Color(Var(@design.c_sub)),
     ]),
     Group(
       [
@@ -260,10 +266,10 @@ fn network_rules() -> @css.Stylesheet {
         @css.id("process-refresh"),
         @css.id("space-refresh"),
       ],
-      [control_height, Color(Var(c_accent))],
+      [@design.control_height, Color(Var(@design.c_accent))],
     ),
     Global(@css.class_name("proc-files"), [
-      BorderTop([Px(1), Solid, Var(c_border)]),
+      BorderTop([Px(1), Solid, Var(@design.c_border)]),
       Padding([Px(12), Px(0)]),
     ]),
     Global(@css.class_name("proc-actions"), [
@@ -273,19 +279,19 @@ fn network_rules() -> @css.Stylesheet {
     ]),
     Global(@css.id("proc-source"), [
       Width(Percent(100)),
-      control_height,
-      Color(Var(c_text)),
-      Background([Var(c_soft)]),
+      @design.control_height,
+      Color(Var(@design.c_text)),
+      Background([Var(@design.c_soft)]),
     ]),
     Global(@css.id("proc-read"), [
-      control_height,
-      Color(Var(c_accent)),
+      @design.control_height,
+      Color(Var(@design.c_accent)),
       Padding([Px(0), Px(12)]),
     ]),
     Global(@css.class_name("proc-files").descendant(@css.tag(Label)), [
       Display(Flex),
       AlignItems(Center),
-      control_height,
+      @design.control_height,
       Gap([Px(6)]),
     ]),
     Global(@css.id("proc-output").empty(), [Display(None)]),
@@ -306,7 +312,7 @@ fn network_rules() -> @css.Stylesheet {
       [
         Display(Grid),
         GridTemplateColumns([MinMax(Zero, Fr(1)), MinMax(Zero, Fr(1))]),
-        BorderTop([Px(1), Solid, Var(c_border)]),
+        BorderTop([Px(1), Solid, Var(@design.c_border)]),
         Gap([Px(2), Px(10)]),
         Padding([Px(8), Px(0)]),
       ],
@@ -314,8 +320,8 @@ fn network_rules() -> @css.Stylesheet {
     Global(@css.id("diagnostics").descendant(@css.tag(Dd)), [TextAlign(End)]),
     Global(@css.id("diagnostics").descendant(@css.tag(Dd).last_child()), [
       GridColumn(Integer(2)),
-      caption,
-      Color(Var(c_muted)),
+      @design.caption,
+      Color(Var(@design.c_muted)),
     ]),
     Group(
       [
@@ -327,7 +333,7 @@ fn network_rules() -> @css.Stylesheet {
         ),
         @css.id("restart-result"),
       ],
-      [Color(Var(c_warn))],
+      [Color(Var(@design.c_warn))],
     ),
     Global(
       @css.id("restart-result").is_any([
@@ -335,10 +341,10 @@ fn network_rules() -> @css.Stylesheet {
         @css.attr_eq("data-state", "waiting"),
         @css.attr_eq("data-state", "new-boot"),
       ]),
-      [Color(Var(c_sub))],
+      [Color(Var(@design.c_sub))],
     ),
     Global(@css.id("restart-result").attr_eq("data-state", "observed"), [
-      Color(Var(c_positive)),
+      Color(Var(@design.c_positive)),
     ]),
     Global(@css.id("dns"), [
       GridColumn(Full),
@@ -365,7 +371,7 @@ fn network_rules() -> @css.Stylesheet {
       [Display(None)],
     ),
     Global(@css.id("dns").descendant(@css.tag(Details)), [
-      BorderTop([Px(1), Solid, Var(c_border)]),
+      BorderTop([Px(1), Solid, Var(@design.c_border)]),
     ]),
     Global(@css.id("dns").descendant(@css.tag(Summary)), [
       MinHeight(Px(48)),
@@ -386,13 +392,13 @@ fn network_rules() -> @css.Stylesheet {
         .descendant(@css.tag(Span)),
         @css.id("dns").descendant(@css.tag(Details)).child(@css.tag(Span)),
       ],
-      [caption, FontWeight(450), Color(Var(c_sub))],
+      [@design.caption, FontWeight(450), Color(Var(@design.c_sub))],
     ),
     Global(
       @css.id("dns")
       .descendant(@css.tag(Summary))
       .descendant(@css.tag(Span).attr_eq("data-state", "down")),
-      [Color(Var(c_warn))],
+      [Color(Var(@design.c_warn))],
     ),
     Global(@css.id("dns").descendant(@css.tag(Dl)), [
       Display(Grid),
@@ -403,34 +409,36 @@ fn network_rules() -> @css.Stylesheet {
     Global(@css.id("dns").descendant(@css.tag(Dd)), [TextAlign(End)]),
     Global(@css.id("setup"), [
       GridColumn(Full),
-      BorderBottom([Px(1), Solid, Var(c_border)]),
+      BorderBottom([Px(1), Solid, Var(@design.c_border)]),
       Padding([Px(10), Px(0)]),
       FlexWrap(Wrap),
-      Color(Var(c_sub)),
+      Color(Var(@design.c_sub)),
     ]),
-    Global(@css.id("setup").descendant(@css.tag(H2)), [Color(Var(c_text))]),
+    Global(@css.id("setup").descendant(@css.tag(H2)), [
+      Color(Var(@design.c_text)),
+    ]),
     Global(@css.id("setup-edit"), [
-      Color(Var(c_page)),
-      Background([Var(c_accent)]),
+      Color(Var(@design.c_page)),
+      Background([Var(@design.c_accent)]),
       Padding([Px(6), Px(12)]),
     ]),
     Global(@css.id("setup-edit").enabled().hover(), [
-      Color(Var(c_page)),
-      Background([Var(c_text)]),
+      Color(Var(@design.c_page)),
+      Background([Var(@design.c_text)]),
     ]),
     Global(@css.id("setup-guide"), [
-      BorderTop([Px(1), Solid, Var(c_border)]),
+      BorderTop([Px(1), Solid, Var(@design.c_border)]),
       PaddingTop(Px(12)),
       OverflowWrap(Anywhere),
     ]),
     Global(@css.id("setup-reconnect").descendant(@css.tag(A)), [
       Display(Flex),
       AlignItems(Center),
-      control_height,
+      @design.control_height,
       FontWeight(600),
     ]),
     Global(@css.id("setup-reconnect").descendant(@css.tag(A).attr("href")), [
-      Color(Var(c_accent)),
+      Color(Var(@design.c_accent)),
     ]),
     Group(
       [

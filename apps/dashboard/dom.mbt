@@ -16,11 +16,8 @@ fn attr(id : @ui.Element, key : String, value : String) -> Unit {
 }
 
 ///|
-fn dom_has(id : String) -> Bool = "browser" "has"
-
-///|
 fn has(id : @ui.Element) -> Bool {
-  dom_has(id.id())
+  @browser.has(id.id())
 }
 
 ///|
@@ -42,11 +39,8 @@ fn copy_text(id : @ui.Element, result : FuncRef[(Bool) -> Unit]) -> Unit {
 }
 
 ///|
-fn dom_value(id : String) -> String = "browser" "value"
-
-///|
 fn value(id : @ui.Element) -> String {
-  dom_value(id.id())
+  @browser.value(id.id())
 }
 
 ///|
@@ -58,27 +52,18 @@ fn set_value(id : @ui.Element, value : String) -> Unit {
 }
 
 ///|
-fn dom_checked(id : String) -> Bool = "browser" "checked"
-
-///|
 fn checked(id : @ui.Element) -> Bool {
-  dom_checked(id.id())
+  @browser.checked(id.id())
 }
-
-///|
-fn dom_set_checked(id : String, value : Bool) -> Unit = "browser" "setChecked"
 
 ///|
 fn set_checked(id : @ui.Element, value : Bool) -> Unit {
-  dom_set_checked(id.id(), value)
+  @browser.set_checked(id.id(), value)
 }
 
 ///|
-fn dom_disabled(id : String, value : Bool) -> Unit = "browser" "disabled"
-
-///|
 fn disabled(id : @ui.Element, value : Bool) -> Unit {
-  dom_disabled(id.id(), value)
+  @browser.disabled(id.id(), value)
 }
 
 ///|

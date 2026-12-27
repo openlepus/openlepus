@@ -14,6 +14,7 @@ pub(all) struct Assets {
 ///|
 pub async fn load_assets(
   root~ : String,
+  scripts~ : String,
   wasm~ : String,
   html~ : Bytes,
   html_en~ : Bytes,
@@ -22,8 +23,8 @@ pub async fn load_assets(
   {
     html,
     html_en,
-    transfer: @fs.read_binary(root + @assets.TRANSFER_PATH),
-    loader: @fs.read_binary(root + "/bridge.js"),
+    transfer: @fs.read_binary(scripts + @assets.TRANSFER_PATH),
+    loader: @fs.read_binary(scripts + "/bridge.js"),
     css,
     gateway: @fs.read_binary(root + "/gateway.webp"),
     mark: @fs.read_binary(root + @assets.MARK_PATH),
@@ -36,6 +37,7 @@ pub async fn load_assets(
 pub async fn guest_assets(profile : @profiles.Profile) -> Assets {
   load_assets(
     root="/www",
+    scripts="/www",
     wasm="/www/web.wasm",
     html=@fs.read_binary("/www/" + profile.filename(ZhCN)),
     html_en=@fs.read_binary("/www/" + profile.filename(En)),

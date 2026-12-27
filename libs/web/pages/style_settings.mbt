@@ -14,7 +14,7 @@ fn settings_rules() -> @css.Stylesheet {
     ]),
     Group(
       [@css.id("dhcp-status"), @css.id("reservations").child(@css.tag(Span))],
-      [caption, Color(Var(c_sub))],
+      [@design.caption, Color(Var(@design.c_sub))],
     ),
     Group(
       [
@@ -30,12 +30,12 @@ fn settings_rules() -> @css.Stylesheet {
         @css.id("pool-conflict"),
         @css.id("pool-empty"),
       ],
-      [Color(Var(c_warn))],
+      [Color(Var(@design.c_warn))],
     ),
     Global(@css.id("reservations"), [
-      BorderTop([Px(1), Solid, Var(c_border)]),
+      BorderTop([Px(1), Solid, Var(@design.c_border)]),
       PaddingTop(Px(12)),
-      field_gap,
+      @design.field_gap,
     ]),
     Global(@css.id("reservation-list"), [ListStyle(None), Padding([Px(0)])]),
     Global(@css.id("reservation-list").empty(), [Display(None)]),
@@ -47,7 +47,7 @@ fn settings_rules() -> @css.Stylesheet {
     ),
     Global(@css.id("reservation-list").descendant(@css.tag(Li)), [
       Padding([Px(6), Px(0)]),
-      BorderBottom([Px(1), Solid, Var(c_border)]),
+      BorderBottom([Px(1), Solid, Var(@design.c_border)]),
     ]),
     Global(@css.id("reservation-list").descendant(@css.class_name("fields")), [
       GridTemplateColumns([
@@ -55,12 +55,12 @@ fn settings_rules() -> @css.Stylesheet {
       ]),
     ]),
     Global(@css.id("reservation-list").descendant(@css.tag(Button).enabled()), [
-      Color(Var(c_warn)),
-      Background([Var(c_page)]),
+      Color(Var(@design.c_warn)),
+      Background([Var(@design.c_page)]),
     ]),
     Global(@css.id("add-reservation").enabled(), [
-      Color(Var(c_accent)),
-      Background([Var(c_soft)]),
+      Color(Var(@design.c_accent)),
+      Background([Var(@design.c_soft)]),
     ]),
     Group(
       [
@@ -69,11 +69,14 @@ fn settings_rules() -> @css.Stylesheet {
       ],
       [FlexWrap(Wrap), Gap([Px(2), Px(12)])],
     ),
-    Global(@css.class_name("radio-meta"), [caption, Color(Var(c_sub))]),
+    Global(@css.class_name("radio-meta"), [
+      @design.caption,
+      Color(Var(@design.c_sub)),
+    ]),
     Global(
       @css.class_name("settings").descendant(@css.class_name("editor-toggle")),
       [
-        Color(Var(c_accent)),
+        Color(Var(@design.c_accent)),
         Gap([Px(4)]),
         FontSize(Px(14)),
         Padding([Px(0), Px(4)]),
@@ -104,8 +107,8 @@ fn settings_rules() -> @css.Stylesheet {
       MinWidth(Px(0)),
     ]),
     Global(@css.class_name("editor").child(@css.tag(Span)), [
-      Color(Var(c_sub)),
-      caption,
+      Color(Var(@design.c_sub)),
+      @design.caption,
       OverflowWrap(Anywhere),
     ]),
     Global(@css.class_name("fields"), [
@@ -118,8 +121,8 @@ fn settings_rules() -> @css.Stylesheet {
       FlexDirection(Column),
       JustifyContent(SpaceBetween),
       Gap([Px(6)]),
-      caption,
-      Color(Var(c_sub)),
+      @design.caption,
+      Color(Var(@design.c_sub)),
       MinWidth(Px(0)),
     ]),
     Global(
@@ -134,9 +137,9 @@ fn settings_rules() -> @css.Stylesheet {
       ),
       [
         Display(Flex),
-        field_gap,
+        @design.field_gap,
         AlignItems(Center),
-        control_height,
+        @design.control_height,
         Cursor(Pointer),
       ],
     ),
@@ -154,13 +157,13 @@ fn settings_rules() -> @css.Stylesheet {
       [
         MinWidth(Px(0)),
         Width(Percent(100)),
-        control_height,
-        Background([Var(c_page)]),
+        @design.control_height,
+        Background([Var(@design.c_page)]),
         FontSize(Px(16)),
-        Color(Var(c_text)),
+        Color(Var(@design.c_text)),
         Padding([Px(9)]),
-        Border([Px(1), Solid, Var(c_control)]),
-        control_radius,
+        Border([Px(1), Solid, Var(@design.c_control)]),
+        @design.control_radius,
       ],
     ),
     Global(@css.class_name("settings").descendant(@css.class_name("actions")), [
@@ -168,8 +171,8 @@ fn settings_rules() -> @css.Stylesheet {
       FlexWrap(Wrap),
     ]),
     Global(@css.class_name("editor").descendant(@css.tag(Button)), [
-      Color(Var(c_page)),
-      Background([Var(c_accent)]),
+      Color(Var(@design.c_page)),
+      Background([Var(@design.c_accent)]),
       Flex(Number(1)),
       Padding([Px(8), Px(12)]),
       FontSize(Px(14)),
@@ -177,11 +180,11 @@ fn settings_rules() -> @css.Stylesheet {
     ]),
     Global(
       @css.class_name("editor").descendant(@css.tag(Button).enabled().hover()),
-      [Color(Var(c_page)), Background([Var(c_text)])],
+      [Color(Var(@design.c_page)), Background([Var(@design.c_text)])],
     ),
     Global(@css.class_name("editor").descendant(@css.tag(Button).disabled()), [
-      Color(Var(c_muted)),
-      Background([Var(c_soft)]),
+      Color(Var(@design.c_muted)),
+      Background([Var(@design.c_soft)]),
       Opacity(Number(1)),
     ]),
     Group(
@@ -191,21 +194,21 @@ fn settings_rules() -> @css.Stylesheet {
         @css.id("show-restart").enabled(),
         @css.id("cancel-restart"),
       ],
-      [Background([Var(c_soft)]), Color(Var(c_warn))],
+      [Background([Var(@design.c_soft)]), Color(Var(@design.c_warn))],
     ),
     Group([@css.id("do-reset").enabled(), @css.id("do-restart").enabled()], [
-      Background([Var(c_warn)]),
+      Background([Var(@design.c_warn)]),
     ]),
     Global(@css.class_name("maintenance"), [
       Display(Grid),
-      Color(Var(c_warn)),
+      Color(Var(@design.c_warn)),
       FontWeight(600),
-      caption,
+      @design.caption,
       PaddingBottom(Px(6)),
     ]),
     Global(@css.id("write-progress"), [
       Width(Percent(100)),
-      AccentColor(Var(c_secondary)),
+      AccentColor(Var(@design.c_secondary)),
     ]),
     Group([@css.id("release"), @css.id("pool"), @css.id("wifi-when")], [
       PaddingBottom(Px(5)),
@@ -214,7 +217,7 @@ fn settings_rules() -> @css.Stylesheet {
       @css.class_name("settings")
       .descendant(@css.class_name("actions"))
       .descendant(@css.tag(Span)),
-      [Width(Percent(100)), OverflowWrap(Anywhere), Color(Var(c_sub))],
+      [Width(Percent(100)), OverflowWrap(Anywhere), Color(Var(@design.c_sub))],
     ),
     Group(
       [
@@ -239,7 +242,7 @@ fn settings_rules() -> @css.Stylesheet {
       .has([@css.class_name("editor-toggle").disabled()])
       .descendant(@css.class_name("actions"))
       .descendant(@css.attr_eq("role", "status")),
-      [Color(Var(c_warn)), FontWeight(600)],
+      [Color(Var(@design.c_warn)), FontWeight(600)],
     ),
   ]
 }

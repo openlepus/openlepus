@@ -1,0 +1,5 @@
+import {
+  "openlepus/ui/browser",
+}
+
+supported_targets = "+wasm-gc"

@@ -68,7 +68,11 @@ async fn Board::read_only(self : Board, standalone : Bool) -> Unit {
     }
   }
   for path in ["/mark.webp", "/transfer.js"] {
-    let asset = @fs.read_binary(@lab.root + "/apps/dashboard/public" + path)
+    let asset = if path == "/transfer.js" {
+      @lab.load("pages/transfer.js")
+    } else {
+      @fs.read_binary(@lab.root + "/apps/dashboard/public" + path)
+    }
     assert_true(asset.length() > 0 && asset.length() <= 16000)
     for suffix in ["", "?v=1", "/missing"] {
       let available = suffix != "/missing"

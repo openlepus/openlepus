@@ -24,7 +24,7 @@ pub async fn guest_assets(@profiles.Profile) -> Assets
 
 pub fn invalid_selection() -> ResultBody
 
-pub async fn load_assets(root~ : String, wasm~ : String, html~ : Bytes, html_en~ : Bytes, css~ : Bytes) -> Assets
+pub async fn load_assets(root~ : String, scripts~ : String, wasm~ : String, html~ : Bytes, html_en~ : Bytes, css~ : Bytes) -> Assets
 
 pub fn message(@ui.Locale, Int32, @ui.Message, operation? : String?) -> ResultBody
 

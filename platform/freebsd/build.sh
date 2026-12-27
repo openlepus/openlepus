@@ -32,6 +32,6 @@ for role in router dhcpd dnsd; do
 done
 moon build apps/dashboard --target wasm-gc --target-dir _build
 moon run apps/manager/build_pages --target llvm --target-dir _build
-cp _build/pages/{router-en.html,router-zh-CN.html,style.css} \
-  apps/dashboard/public/{bridge.js,transfer.js,gateway.webp,icons.svg,mark.webp} "$out/root/www/"
+cp _build/pages/{router-en.html,router-zh-CN.html,style.css,bridge.js,transfer.js} \
+  apps/dashboard/public/{gateway.webp,icons.svg,mark.webp} "$out/root/www/"
 cp _build/wasm-gc/debug/build/openlepus/dashboard/dashboard.wasm "$out/root/www/web.wasm"

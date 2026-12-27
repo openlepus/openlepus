@@ -31,7 +31,7 @@ fn icon_button(
   el(
     Button,
     attrs=[
-      Inline(icon_control),
+      Inline(@design.icon_control),
       Type("button"),
       AriaLabel(label),
       Title(label),
@@ -55,13 +55,16 @@ fn header(lang : @ui.Locale, scope : String) -> Html {
     div("wrap row", [
       brand(),
       div("actions", [
-        el(Span, attrs=[Inline(scope_hint)], [icon("shield-check"), Text(scope)]),
-        el(Span, attrs=[Inline(separator)], []),
+        el(Span, attrs=[Inline(@design.scope_hint)], [
+          icon("shield-check"),
+          Text(scope),
+        ]),
+        el(Span, attrs=[Inline(@design.separator)], []),
         el(
           Button,
           attrs=[
             Id(Language),
-            Inline(icon_control),
+            Inline(@design.icon_control),
             Type("button"),
             AriaLabel(lang.text(Language) + " · " + lang.text(SwitchLanguage)),
             Title(lang.text(SwitchLanguage)),
@@ -292,12 +295,12 @@ pub fn dashboard_assets(
     let en = profile.view(lang=En).lower(styles)
     (profile, zh, en)
   })
-  let sheet = styles.compile()
+  let sheet = dashboard_stylesheet(styles)
   let pages = []
   for tree in trees {
     let (profile, zh, en) = tree
-    pages.push((profile, @ui.ZhCN, zh.to_html(en)))
-    pages.push((profile, @ui.En, en.to_html(zh)))
+    pages.push((profile, @ui.ZhCN, zh.to_html(en, identify=@ui.Element::id)))
+    pages.push((profile, @ui.En, en.to_html(zh, identify=@ui.Element::id)))
   }
   (pages, sheet)
 }

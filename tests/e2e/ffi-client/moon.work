@@ -3,5 +3,4 @@ members = [
   "../../../apps/dashboard",
   "../../../libs/model",
   "../../../libs/web",
-  "../../../libs/browser_api",
 ]

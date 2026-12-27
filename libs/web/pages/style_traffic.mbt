@@ -2,11 +2,11 @@
 fn traffic_rules() -> @css.Stylesheet {
   [
     Global(@css.class_name("traffic"), [Padding([Px(11), Px(0), Px(18)])]),
-    Global(@css.class_name("download"), [Color(Var(c_accent))]),
-    Global(@css.class_name("upload"), [Color(Var(c_secondary))]),
+    Global(@css.class_name("download"), [Color(Var(@design.c_accent))]),
+    Global(@css.class_name("upload"), [Color(Var(@design.c_secondary))]),
     Global(@css.id("traffic-pause"), [
-      Color(Var(c_sub)),
-      caption,
+      Color(Var(@design.c_sub)),
+      @design.caption,
       Padding([Px(0), Px(8)]),
       Gap([Px(6)]),
     ]),
@@ -26,8 +26,8 @@ fn traffic_rules() -> @css.Stylesheet {
       [Display(None)],
     ),
     Global(@css.id("traffic-pause").attr_eq("data-state", "held"), [
-      Color(Var(c_accent)),
-      Background([Var(c_soft)]),
+      Color(Var(@design.c_accent)),
+      Background([Var(@design.c_soft)]),
     ]),
     Global(@css.class_name("rates"), [
       Display(Grid),
@@ -53,7 +53,7 @@ fn traffic_rules() -> @css.Stylesheet {
       FlexWrap(Wrap),
     ]),
     Global(@css.class_name("reading").descendant(@css.tag(Strong)), [
-      Color(Var(c_text)),
+      Color(Var(@design.c_text)),
       FontWeight(630),
       FontSize(Clamp(Px(32), Vw(3.4), Px(46))),
       LineHeight(Number(1.25)),
@@ -61,7 +61,7 @@ fn traffic_rules() -> @css.Stylesheet {
       OverflowWrap(Anywhere),
     ]),
     Global(@css.class_name("reading").descendant(@css.tag(Span)), [
-      Color(Var(c_sub)),
+      Color(Var(@design.c_sub)),
       FontSize(Px(15)),
       FontWeight(500),
     ]),
@@ -70,12 +70,12 @@ fn traffic_rules() -> @css.Stylesheet {
       Position(Relative),
       Cursor(Crosshair),
       TouchAction(PanY),
-      Color(Var(c_muted)),
+      Color(Var(@design.c_muted)),
       FontSize(Px(12)),
       Background([
         Layer(
           LinearGradient(ToRight, [
-            Stop(Var(c_grid), Px(1)),
+            Stop(Var(@design.c_grid), Px(1)),
             Stop(Transparent, Px(1)),
           ]),
           [Zero, Zero],
@@ -92,7 +92,7 @@ fn traffic_rules() -> @css.Stylesheet {
     ]),
     Group([@css.id("traffic-scale"), @css.id("traffic-empty")], [
       Position(Absolute),
-      Background([Var(c_page)]),
+      Background([Var(@design.c_page)]),
       Padding([Px(1), Px(4)]),
       PointerEvents(None),
     ]),
@@ -102,7 +102,7 @@ fn traffic_rules() -> @css.Stylesheet {
       Width(FitContent),
       Height(FitContent),
       Margin([Auto]),
-      caption,
+      @design.caption,
     ]),
     Group(
       [
@@ -120,20 +120,20 @@ fn traffic_rules() -> @css.Stylesheet {
         Display(Block),
         Position(Absolute),
         InsetBlock([Px(0)]),
-        BorderLeft([Px(1), Dashed, Var(c_text)]),
+        BorderLeft([Px(1), Dashed, Var(@design.c_text)]),
       ],
     ),
     Global(@css.class_name("traffic-axis"), [
       MarginTop(Px(8)),
       FontSize(Px(12)),
       MinHeight(Px(18)),
-      Color(Var(c_muted)),
+      Color(Var(@design.c_muted)),
     ]),
     Global(
       @css.class_name("traffic")
       .has([@css.attr_eq("data-state", "held")])
       .descendant(@css.id("traffic-when")),
-      [Color(Var(c_accent)), FontWeight(600)],
+      [Color(Var(@design.c_accent)), FontWeight(600)],
     ),
     Group(
       [
@@ -146,7 +146,7 @@ fn traffic_rules() -> @css.Stylesheet {
     ),
     Global(@css.class_name("steps"), [
       WhiteSpace(PreLine),
-      BorderInlineStart([Px(3), Solid, Var(c_accent)]),
+      BorderInlineStart([Px(3), Solid, Var(@design.c_accent)]),
       Padding([Px(4), Px(10)]),
       FontSize(Px(14)),
       LineHeight(Number(1.6)),
@@ -157,10 +157,10 @@ fn traffic_rules() -> @css.Stylesheet {
         @css.class_name("steps").attr_eq("data-state", "warning"),
         @css.class_name("steps").attr_eq("data-state", "error"),
       ],
-      [BorderInlineStart([Px(3), Solid, Var(c_warn)])],
+      [BorderInlineStart([Px(3), Solid, Var(@design.c_warn)])],
     ),
     Global(@css.class_name("steps").attr_eq("data-state", "error"), [
-      Background([Var(c_negative)]),
+      Background([Var(@design.c_negative)]),
     ]),
     Global(@css.id("device-activity"), [
       Margin([Px(12), Px(0)]),
@@ -183,9 +183,9 @@ fn traffic_rules() -> @css.Stylesheet {
         .descendant(@css.tag(Li).attr_eq("data-state", "error"))
         .child(@css.universal().last_child()),
       ],
-      [Color(Var(c_warn)), FontWeight(600)],
+      [Color(Var(@design.c_warn)), FontWeight(600)],
     ),
-    Global(@css.id("activity-status"), [Color(Var(c_sub))]),
+    Global(@css.id("activity-status"), [Color(Var(@design.c_sub))]),
     Global(@css.id("activity-rows"), [
       Height(Min([Rem(16), Vh(40)])),
       Overflow([Auto]),
@@ -198,14 +198,18 @@ fn traffic_rules() -> @css.Stylesheet {
       Display(Grid),
       GridTemplateColumns([MinMax(Zero, Fr(1)), FitContent(Percent(48))]),
       Gap([Px(4)]),
-      BorderBottom([Px(1), Solid, Var(c_border)]),
+      BorderBottom([Px(1), Solid, Var(@design.c_border)]),
       Padding([Px(10), Px(0)]),
     ]),
     Global(
       @css.id("activity-rows")
       .descendant(@css.tag(Li))
       .child(@css.universal().nth_child(2, 0)),
-      [Color(Var(c_sub)), FontVariantNumeric(TabularNums), caption],
+      [
+        Color(Var(@design.c_sub)),
+        FontVariantNumeric(TabularNums),
+        @design.caption,
+      ],
     ),
   ]
 }

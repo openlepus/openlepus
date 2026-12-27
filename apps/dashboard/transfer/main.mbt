@@ -211,7 +211,7 @@ fn start() -> Unit {
   sent(0)
   let ticket = generation.val
   uploading.keep(
-    @browser.upload(
+    @transport.upload(
       @browser.file(@ui.FirmwareElement::Bundle.id()),
       path.val,
       if recovery_mode.val {
@@ -271,7 +271,7 @@ fn mount() -> Unit {
   if recovery_mode.val {
     allowed.val = !@browser.is_disabled(@ui.FirmwareElement::Install.id())
     bindings.keep(
-      @browser.availability(enabled => {
+      @transport.availability(enabled => {
         allowed.val = enabled
         controls()
       }),

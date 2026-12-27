@@ -1,5 +1,8 @@
 import {
-  "openlepus/browser_api" @browser,
+  "openlepus/dashboard/transport",
+  "openlepus/ui/browser",
   "openlepus/model/rescue",
   "openlepus/model/ui",
 }
+
+supported_targets = "+wasm-gc"

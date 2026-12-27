@@ -192,9 +192,11 @@ async fn standalone(kind : String, state : String) -> Unit {
     }
     if kind == "missing" {
       for path in ["mark.webp", "transfer.js"] {
-        let bytes = @fs.read_binary(
-          @lab.root + "/apps/dashboard/public/" + path,
-        )
+        let bytes = if path == "transfer.js" {
+          @lab.load("pages/transfer.js")
+        } else {
+          @fs.read_binary(@lab.root + "/apps/dashboard/public/" + path)
+        }
         assert_true(bytes.length() > 0 && bytes.length() <= 16000)
         extra["OPENLEPUS_" + path] = @hex.encode(bytes)
       }

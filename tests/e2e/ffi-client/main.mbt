@@ -28,7 +28,7 @@ fn main {
     @browser.on("arm", "click", false, () => {
       scope.keep(@browser.timer(200, () => text("result", "late timer")))
       scope.keep(
-        @browser.request("GET", "/pending", "", 5000, 1024, (_, _, _, _) => {
+        @transport.request("GET", "/pending", "", 5000, 1024, (_, _, _, _) => {
           text("result", "late request")
         }),
       )

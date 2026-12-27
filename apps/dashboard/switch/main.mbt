@@ -20,7 +20,7 @@ fn text(id : String, value : String) -> Unit = "ui" "text"
 fn value(id : String, data : String) -> Unit = "ui" "value"
 
 ///|
-fn table(id : String, data : String, empty : String) -> Unit = "ui" "table"
+fn render_table(id : String, data : String, empty : String) -> Unit = "ui" "table"
 
 ///|
 fn socket(id : String, on : Bool, label : String) -> Unit = "ui" "socket"
@@ -196,7 +196,7 @@ fn matrix() -> Unit {
     }
     cells
   })
-  table("matrix", @json.to_json(rows).stringify(), "")
+  table("matrix", rows, "")
 }
 
 ///|
@@ -248,7 +248,7 @@ fn update(status : Int32) -> Unit {
     socket("socket" + id, on, label)
     rows.push(["P" + id, ..Array::makei(5, n => number(base + 24 + n * 8))])
   }
-  table("traffic", @json.to_json(rows).stringify(), "")
+  table("traffic", rows, "")
   matrix()
   let entries = []
   for i in 0..<64 {
@@ -264,7 +264,7 @@ fn update(status : Int32) -> Unit {
   }
   table(
     "fdb",
-    @json.to_json(entries).stringify(),
+    entries,
     t("No addresses learned yet", "暂无已学习的地址"),
   )
   let seconds = read(24)
@@ -426,11 +426,7 @@ fn live_network() -> Unit {
       ])
     }
   }
-  table(
-    "leases",
-    @json.to_json(rows).stringify(),
-    t("No active leases", "暂无有效租约"),
-  )
+  table("leases", rows, t("No active leases", "暂无有效租约"))
 }
 
 ///|
@@ -573,4 +569,11 @@ fn submit_network() -> Unit {
     addr * 256 + first,
     list(words),
   )
+}
+
+///|
+/// This compact table transport is limited to counters, addresses and fixed
+/// labels. Never pass free-form input or translated prose as a cell.
+fn table(id : String, rows : Array[Array[String]], empty : String) -> Unit {
+  render_table(id, rows.map(cells => cells.join("\t")).join("\n"), empty)
 }

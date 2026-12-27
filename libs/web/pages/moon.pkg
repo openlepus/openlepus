@@ -1,6 +1,7 @@
 import {
   "openlepus/ui/css",
   "openlepus/ui/html",
+  "openlepus/ui/design",
   "openlepus/web/panels",
   "openlepus/web/assets",
   "openlepus/web/profiles",

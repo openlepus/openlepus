@@ -1,4 +1,5 @@
 import {
+  "openlepus/manager/internal/scripts",
   "openlepus/manager/internal/artifacts",
   "openlepus/web/pages",
   "moonbitlang/core/async/fs",

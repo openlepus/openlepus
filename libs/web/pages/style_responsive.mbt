@@ -72,7 +72,7 @@ fn responsive_rules() -> @css.Stylesheet {
       Global(@css.class_name("controls"), [GridRow(Auto)]),
       Global(
         @css.class_name("controls").descendant(@css.class_name("device")),
-        [Order(Integer(0)), BorderTop([Px(1), Solid, Var(c_border)])],
+        [Order(Integer(0)), BorderTop([Px(1), Solid, Var(@design.c_border)])],
       ),
       Global(@css.class_name("traffic"), [Padding([Px(2), Px(0), Px(12)])]),
       Global(@css.class_name("rates"), [Margin([Px(1), Px(0), Px(17)])]),
@@ -85,7 +85,7 @@ fn responsive_rules() -> @css.Stylesheet {
           @css.class_name("reading").descendant(@css.tag(Span)),
           @css.class_name("rate-label"),
         ],
-        [caption],
+        [@design.caption],
       ),
       Global(@css.id("traffic-plot"), [Height(Clamp(Px(80), Vh(12), Px(132)))]),
       Global(@css.class_name("traffic-axis"), [MarginTop(Px(5))]),
@@ -124,7 +124,7 @@ fn responsive_rules() -> @css.Stylesheet {
       Global(@css.class_name("device").descendant(@css.tag(Dl)), [
         MarginTop(Px(12)),
       ]),
-      Global(@css.tag(Dt), [caption]),
+      Global(@css.tag(Dt), [@design.caption]),
       Global(@css.class_name("gauge"), [
         Width(Min([Percent(32), Px(118)])),
         FontSize(Px(12)),
@@ -143,13 +143,13 @@ fn responsive_rules() -> @css.Stylesheet {
       ),
       Global(
         @css.class_name("resources").descendant(@css.class_name("trend")),
-        [BorderTop([Px(1), Solid, Var(c_border)])],
+        [BorderTop([Px(1), Solid, Var(@design.c_border)])],
       ),
       Global(@css.class_name("trend").child(@css.class_name("row")), [
         FlexWrap(Wrap),
       ]),
       Global(@css.class_name("segments").descendant(@css.tag(Button)), [
-        MinWidth(Px(TOUCH)),
+        MinWidth(Px(@design.TOUCH)),
         Padding([Px(0), Px(9)]),
         FontSize(Px(12)),
       ]),
@@ -185,8 +185,8 @@ fn responsive_rules() -> @css.Stylesheet {
       ]),
       Group(
         [
-          @css.selector(scope_hint),
-          @css.selector(separator),
+          @css.selector(@design.scope_hint),
+          @css.selector(@design.separator),
           @css.class_name("axis").descendant(@css.tag(Span).nth_child(2, 0)),
         ],
         [Display(None)],

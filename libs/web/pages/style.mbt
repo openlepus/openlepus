@@ -1,16 +1,14 @@
 ///|
-fn Styles::compile(self : Styles) -> String {
-  let sheet = @css.compile(
-    self.entries,
-    optimize=self.optimize,
-    colors~,
+fn dashboard_stylesheet(self : Styles) -> String {
+  let sheet = self.compile(
+    colors=@design.colors,
     data_theme=true,
-    sheet=[
+    [
       Global(@css.universal(), [BoxSizing(BorderBox)]),
       Global(@css.tag(Body), [
         Margin([Px(0)]),
-        Background([Var(c_page)]),
-        Color(Var(c_text)),
+        Background([Var(@design.c_page)]),
+        Color(Var(@design.c_text)),
         Font([
           Px(14),
           LineHeight(Number(1.5)),
@@ -26,7 +24,7 @@ fn Styles::compile(self : Styles) -> String {
         ]),
         FontVariantNumeric(TabularNums),
         WebkitFontSmoothing(Antialiased),
-        AccentColor(Var(c_accent)),
+        AccentColor(Var(@design.c_accent)),
       ]),
       Group(
         [
@@ -56,7 +54,9 @@ fn Styles::compile(self : Styles) -> String {
       Global(@css.tag(Main), [
         PaddingBottom(Max([Px(32), Env(SafeAreaInsetBottom)])),
       ]),
-      Global(@css.tag(Header), [BorderBottom([Px(1), Solid, Var(c_border)])]),
+      Global(@css.tag(Header), [
+        BorderBottom([Px(1), Solid, Var(@design.c_border)]),
+      ]),
       Global(@css.tag(Header).descendant(@css.class_name("wrap")), [
         MinHeight(Px(62)),
       ]),
@@ -65,7 +65,7 @@ fn Styles::compile(self : Styles) -> String {
           @css.class_name("row"),
           @css.class_name("brand"),
           @css.class_name("actions"),
-          @css.selector(scope_hint),
+          @css.selector(@design.scope_hint),
           @css.class_name("name"),
           @css.class_name("feed"),
           @css.id("live"),
@@ -80,14 +80,14 @@ fn Styles::compile(self : Styles) -> String {
           @css.class_name("reviews"),
           @css.class_name("review"),
         ],
-        [..centered_row],
+        [..@design.centered_row],
       ),
       Group([@css.class_name("row"), @css.class_name("legend")], [
         JustifyContent(SpaceBetween),
-        field_gap,
+        @design.field_gap,
       ]),
       Global(@css.class_name("brand"), [
-        field_gap,
+        @design.field_gap,
         FontSize(Px(20)),
         FontWeight(720),
         LetterSpacing(Calc(Px(-65) / Number(100))),
@@ -118,7 +118,7 @@ fn Styles::compile(self : Styles) -> String {
           @css.tag(H2).descendant(@css.class_name("icon")),
           @css.tag(Summary).descendant(@css.class_name("icon")),
         ],
-        [Color(Var(c_accent))],
+        [Color(Var(@design.c_accent))],
       ),
       Global(@css.tag(Button), [
         Font([Inherit]),
@@ -128,10 +128,10 @@ fn Styles::compile(self : Styles) -> String {
         Padding([Px(0)]),
         Border([Zero]),
         Background([Transparent]),
-        control_radius,
+        @design.control_radius,
         Cursor(Pointer),
-        control_height,
-        MinWidth(Px(TOUCH)),
+        @design.control_height,
+        MinWidth(Px(@design.TOUCH)),
       ]),
       Group(
         [
@@ -149,21 +149,21 @@ fn Styles::compile(self : Styles) -> String {
           @css.universal().focus_visible(),
           @css.class_name("file-picker").focus_within(),
         ],
-        [Outline([Px(3), Solid, Var(c_accent)]), OutlineOffset(Px(2))],
+        [Outline([Px(3), Solid, Var(@design.c_accent)]), OutlineOffset(Px(2))],
       ),
       Global(@css.tag(Button).disabled(), [
         Cursor(Default),
         Opacity(Number(0.55)),
       ]),
       Group([@css.tag(Button).enabled().hover(), @css.tag(Summary).hover()], [
-        Background([Var(c_soft)]),
-        Color(Var(c_accent)),
+        Background([Var(@design.c_soft)]),
+        Color(Var(@design.c_accent)),
       ]),
       Group([@css.tag(Dialog), @css.attr("popover")], [
-        subtle_border,
+        @design.subtle_border,
         BorderRadius([Px(12)]),
-        Background([Var(c_surface)]),
-        Color(Var(c_text)),
+        Background([Var(@design.c_surface)]),
+        Color(Var(@design.c_text)),
       ]),
       Media(PrefersReducedMotion(NoPreference), [
         Global(@css.tag(Button), [
@@ -172,17 +172,18 @@ fn Styles::compile(self : Styles) -> String {
         Global(@css.id("bar"), [Transition([On(StrokeDasharray, Ms(350))])]),
         Global(@css.tag(Button).active(), [Transform([TranslateY(Px(1))])]),
       ]),
-      Global(@css.selector(scope_hint).descendant(@css.class_name("icon")), [
-        Width(Px(16)),
-      ]),
-      ..self.entries.map(entry => @css.SheetRule::Include(entry.2)),
-      Global(@css.id("language"), [caption, FontWeight(650)]),
+      Global(
+        @css.selector(@design.scope_hint).descendant(@css.class_name("icon")),
+        [Width(Px(16))],
+      ),
+      ..self.includes(),
+      Global(@css.id("language"), [@design.caption, FontWeight(650)]),
       Global(@css.class_name("heading"), [
         Position(Sticky),
         Top(Px(0)),
-        Background([Var(c_page)]),
+        Background([Var(@design.c_page)]),
         ZIndex(Integer(3)),
-        BorderBottom([Px(1), Solid, Var(c_border)]),
+        BorderBottom([Px(1), Solid, Var(@design.c_border)]),
       ]),
       Global(@css.class_name("heading").child(@css.class_name("row")), [
         MinHeight(Px(66)),
@@ -190,13 +191,13 @@ fn Styles::compile(self : Styles) -> String {
         Padding([Px(7), Px(0)]),
       ]),
       Global(@css.class_name("feed"), [
-        Color(Var(c_muted)),
+        Color(Var(@design.c_muted)),
         Gap([Px(9)]),
-        caption,
+        @design.caption,
         FlexWrap(Wrap),
       ]),
       Global(@css.id("live"), [
-        Color(Var(c_positive)),
+        Color(Var(@design.c_positive)),
         Gap([Px(7)]),
         FontWeight(600),
       ]),
@@ -224,7 +225,7 @@ fn Styles::compile(self : Styles) -> String {
         [Display(None)],
       ),
       Global(@css.id("feedback").not([@css.universal().empty()]), [
-        Color(Var(c_warn)),
+        Color(Var(@design.c_warn)),
         FontWeight(600),
       ]),
       Group(
@@ -238,14 +239,14 @@ fn Styles::compile(self : Styles) -> String {
         [Display(None)],
       ),
       Group([@css.id("controller"), @css.id("storage")], [
-        Background([Var(c_negative)]),
-        Color(Var(c_warn)),
+        Background([Var(@design.c_negative)]),
+        Color(Var(@design.c_warn)),
         FontWeight(600),
         Padding([Px(8), Px(10)]),
       ]),
       Global(@css.id("storage").attr_eq("data-state", "restored"), [
-        Background([Var(c_page)]),
-        Color(Var(c_positive)),
+        Background([Var(@design.c_page)]),
+        Color(Var(@design.c_positive)),
       ]),
       Global(
         @css.id("status")
@@ -264,18 +265,18 @@ fn Styles::compile(self : Styles) -> String {
         [Filter([Grayscale(1)])],
       ),
       Global(@css.class_name("reviews"), [
-        Background([Var(c_negative)]),
+        Background([Var(@design.c_negative)]),
         FlexWrap(Wrap),
         Gap([Px(10)]),
       ]),
       Global(@css.class_name("review").attr_eq("data-state", "pending"), [
         Display(Flex),
-        Color(Var(c_warn)),
+        Color(Var(@design.c_warn)),
         Gap([Px(7)]),
         FontWeight(600),
-        control_height,
+        @design.control_height,
         Padding([Px(0), Px(8)]),
-        caption,
+        @design.caption,
       ]),
       Global(@css.class_name("review").descendant(@css.class_name("icon")), [
         Width(Px(15)),
@@ -332,7 +333,7 @@ fn Styles::compile(self : Styles) -> String {
           @css.class_name("trend"),
           @css.id("resources"),
         ],
-        [BorderTop([Px(1), Solid, Var(c_border)])],
+        [BorderTop([Px(1), Solid, Var(@design.c_border)])],
       ),
       Global(@css.id("resources"), [MarginTop(Px(8))]),
       Global(@css.tag(Summary), [

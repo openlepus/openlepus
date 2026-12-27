@@ -153,13 +153,12 @@ async fn dashboard(
   let files : Map[String, String] = {
     "/": build + "/pages/system-" + lang + ".html",
     "/style.css": build + "/pages/style.css",
+    "/bridge.js": build + "/pages/bridge.js",
+    "/transfer.js": build + "/pages/transfer.js",
     "/web.wasm": build +
     "/wasm-gc/debug/build/openlepus/dashboard/dashboard.wasm",
   }
-  for
-    name in [
-      "bridge.js", "transfer.js", "mark.webp", "gateway.webp", "icons.svg",
-    ] {
+  for name in ["mark.webp", "gateway.webp", "icons.svg"] {
     files["/" + name] = root + "/apps/dashboard/public/" + name
   }
   ignore(
