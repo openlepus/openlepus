@@ -34,9 +34,9 @@ The existing upstream NOTICE records the source revision and modifications.
 OpenLepus adjusts only the staged parser package's compiler warning flags;
 the parser source is unchanged.
 
-Direct boot and writable profiles (direct, recovery and media-test):
+Direct boot, writable profiles and optional HTTPS Rescue:
 
-Mbed TLS 3.6.6, unmodified SHA-256 source and its required headers
+Mbed TLS 3.6.6, unmodified sources for hashing and the optional TLS server
 Copyright The Mbed TLS Contributors.
 Apache-2.0 is selected from Apache-2.0 OR GPL-2.0-or-later.
 See Mbed-TLS.LICENSE and Apache-2.0.txt. Retaining the upstream dual-license
