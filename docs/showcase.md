@@ -91,4 +91,4 @@ Every run starts fresh. If isolation fails, check the namespace and TUN prerequi
 
 ## Can discovery work without DHCP?
 
-In a separate QEMU experiment, UEFI had no DHCP server. A client with a static `10.0.2.47/24` address resolved `rescue.local` to `10.0.2.15` and reached HTTPS with certificate verification. Giving only the client a link-local address did not work on this link. mDNS supplies a name, not a usable address for the client. Automatic addressing on both ends remains [open](https://github.com/openlepus/openlepus/issues/558). Keep DHCP enabled for this walkthrough.
+Yes. In a [QEMU experiment](https://github.com/openlepus/openlepus/issues/558), a Linux client automatically chose an IPv4 link-local address and reached `https://rescue.local`. The firmware used a fixed link-local address. After installation, a script retried DHCP to reach `https://router.local`. We did not verify that desktop systems make this switch unaided. Keep DHCP enabled for this walkthrough.
