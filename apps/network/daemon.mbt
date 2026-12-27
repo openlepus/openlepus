@@ -167,7 +167,7 @@ fn Daemon::native_command(
         "10.43.0.80",
         "",
       ],
-    ) => uplink != Some("wan")
+    ) => !@ports.r3_uplink(uplink)
     (Dnsd(Lan), ["--pid-file=/run/dns.pid", dev, _, profile, _, wan, ""]) =>
       @ports.dns_worker(wan, dev, profile, uplink, virt=@roles.installed_virt())
     (
@@ -181,7 +181,7 @@ fn Daemon::native_command(
         "-",
         "",
       ],
-    ) => uplink != Some("wan")
+    ) => !@ports.r3_uplink(uplink)
     _ => false
   }
 }

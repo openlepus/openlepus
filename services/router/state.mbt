@@ -148,8 +148,8 @@ pub async fn prepare_lan_services() -> String? {
     dhcp=@fs.exists("/usr/sbin/lepus-dhcpd"),
     dns=@fs.exists("/usr/sbin/lepus-dnsd"),
     reference=@fs.exists("/usr/sbin/dnsmasq"),
-    board=@env.get_env_var("OPENLEPUS_WAN") == Some("wan") ||
-      @env.get_env_var("OPENLEPUS_LAN") == Some("lan0"),
+    board=@ports.r3_uplink(@env.get_env_var("OPENLEPUS_WAN")) ||
+      @ports.r3_lan(@env.get_env_var("OPENLEPUS_LAN")),
   )
   if profile != live.profile {
     live.profile = profile

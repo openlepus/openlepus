@@ -1,4 +1,5 @@
 import {
+  "openlepus/services/linux/ports",
   "openlepus/model",
   "openlepus/model/netlink" @core_netlink,
   "openlepus/services/linux",

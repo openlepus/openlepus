@@ -29,7 +29,7 @@ fn config(
   let owner = match (pid, dev) {
     ("--pid-file=/run/dhcp.pid", _) if @ports.accepts_lan(dev, uplink, virt~) =>
       lan
-    ("--pid-file=/run/wlan-dhcp.pid", "wlan0") if uplink != Some("wan") &&
+    ("--pid-file=/run/wlan-dhcp.pid", "wlan0") if !@ports.r3_uplink(uplink) &&
       address == "10.43.0.1" &&
       mask == "255.255.255.0" &&
       first == "10.43.0.20" &&

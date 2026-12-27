@@ -1,9 +1,4 @@
 ///|
-/// The R3 network controller owns these four switch ports. Keep the first
-/// jack's gateway identity even when another jack has a lower MAC.
-let copper : Array[String] = ["lan0", "lan1", "lan2", "lan3"]
-
-///|
 fn master(link : @route.Link) -> Int32? raise {
   guard @wire.find_attribute(link.attributes, 10) is Some(attr) else {
     return None
@@ -17,25 +12,33 @@ fn master(link : @route.Link) -> Int32? raise {
 /// with a foreign member. After creation we must resolve the new ifindex.
 fn bridge_plan(
   events : Array[@route.Event],
+  layout : @ports.Layout,
 ) -> Array[@core_netlink.Mutation] raise {
   let links : Map[String, @route.Link] = Map([])
+  let indices : Map[Int32, Bool] = Map([])
   for event in events {
     if event is @route.LinkChanged(link, deleted=false) {
-      guard link.name is Some(name) && link.index > 0 && !links.contains(name) else {
+      guard link.name is Some(name) &&
+        link.index > 0 &&
+        !links.contains(name) &&
+        !indices.contains(link.index) else {
         fail("ambiguous bridge inventory")
       }
       links[name] = link
+      indices[link.index] = true
     }
   }
-  guard copper.all(name => links.contains(name)) &&
-    @wire.find_attribute(links["lan0"].attributes, 1) is Some(mac) else {
+  guard links.get(layout.wan) is Some(uplink) &&
+    master(uplink) is None &&
+    layout.members.all(name => links.contains(name)) &&
+    @wire.find_attribute(links[layout.gateway].attributes, 1) is Some(mac) else {
     fail("missing copper port or gateway identity")
   }
-  guard links.get("br-lan") is Some(bridge) else {
-    for name in copper {
+  guard links.get(layout.bridge) is Some(bridge) else {
+    for name in layout.members {
       guard master(links[name]) is None else { fail("port already assigned") }
     }
-    return [CreateLanBridge(mac.payload)]
+    return [CreateBridge(layout.bridge, mac.payload)]
   }
   guard master(bridge) is None &&
     has_address(events, bridge.index, mac.payload) &&
@@ -44,12 +47,12 @@ fn bridge_plan(
     fail("unexpected LAN bridge")
   }
   for name, link in links {
-    if !copper.contains(name) && master(link) == Some(bridge.index) {
+    if !layout.members.contains(name) && master(link) == Some(bridge.index) {
       fail("unexpected LAN member")
     }
   }
   let changes : Array[@core_netlink.Mutation] = []
-  for name in copper {
+  for name in layout.members {
     let port = links[name]
     match master(port) {
       None => changes.push(JoinBridge(port.index, bridge.index))
@@ -66,9 +69,9 @@ fn bridge_plan(
 ///|
 /// Reobserve after each phase, including restart after a partial setup.
 /// The regular LAN activation owns the bridge's address and IFF_UP.
-pub async fn prepare_r3_bridge() -> Unit {
+pub async fn prepare_bridge(layout : @ports.Layout) -> Unit {
   for phase in 0..<3 {
-    let changes = bridge_plan(dump(@route.Links, 40U))
+    let changes = bridge_plan(dump(@route.Links, 40U), layout)
     if changes.is_empty() {
       return
     }
@@ -92,4 +95,11 @@ fn verified_bridge(payload : Bytes) -> Bool raise {
     return false
   }
   filter.payload == b"\x01"
+}
+
+///|
+/// Reject conflicts before setting any persistent MAC identities. Take a
+/// fresh dump after provisioning, since the gateway MAC may have changed.
+pub async fn check_bridge(layout : @ports.Layout) -> Unit {
+  ignore(bridge_plan(dump(@route.Links, 39U), layout))
 }

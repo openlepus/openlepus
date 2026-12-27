@@ -49,15 +49,16 @@ fn fixture_link(
 ///|
 test "R3 restart resumes only missing members and never cycles active links" {
   let ports = [
+    fixture_link("wan", 3),
     fixture_link("lan0", 4),
     fixture_link("lan1", 5),
     fixture_link("lan2", 6),
     fixture_link("lan3", 7),
   ]
-  assert_eq(bridge_plan(ports), [CreateLanBridge(b"\x02abcde")])
+  assert_eq(r3_plan(ports), [CreateBridge("br-lan", b"\x02abcde")])
   let bridge = fixture_link("br-lan", 11, kind="bridge")
-  let other = [fixture_link("wan", 3), fixture_link("lan4", 8)]
-  assert_eq(bridge_plan([bridge, ..ports, ..other]), [
+  let other = [fixture_link("lan4", 8)]
+  assert_eq(r3_plan([bridge, ..ports, ..other]), [
     JoinBridge(4, 11),
     LinkUp(4),
     JoinBridge(5, 11),
@@ -68,17 +69,19 @@ test "R3 restart resumes only missing members and never cycles active links" {
     LinkUp(7),
   ])
   let active = [
+    ports[0],
     bridge,
     ..other,
     fixture_link("lan0", 4, owner=11, up=true),
     fixture_link("lan1", 5, owner=11, up=true),
   ]
+  assert_eq(r3_plan([..active, fixture_link("lan2", 6, owner=11), ports[4]]), [
+    LinkUp(6),
+    JoinBridge(7, 11),
+    LinkUp(7),
+  ])
   assert_eq(
-    bridge_plan([..active, fixture_link("lan2", 6, owner=11), ports[3]]),
-    [LinkUp(6), JoinBridge(7, 11), LinkUp(7)],
-  )
-  assert_eq(
-    bridge_plan(
+    r3_plan(
       [
         ..active,
         fixture_link("lan2", 6, owner=11, up=true),
@@ -92,6 +95,7 @@ test "R3 restart resumes only missing members and never cycles active links" {
 ///|
 test "R3 refuses incomplete or conflicting switch ownership" {
   let ports = [
+    fixture_link("wan", 3),
     fixture_link("lan0", 4),
     fixture_link("lan1", 5),
     fixture_link("lan2", 6),
@@ -102,13 +106,16 @@ test "R3 refuses incomplete or conflicting switch ownership" {
     inventory in [
       ports,
       [..all, all[0]],
+      [..all, fixture_link("foreign", 3)],
+      [..all[1:]],
+      [fixture_link("wan", 3, owner=22), ..all[1:]],
       [..all, fixture_link("br-lan", 11, kind="dummy")],
       [..all, fixture_link("br-lan", 11, kind="bridge", mac=b"\x02other")],
-      [..all, bridge, fixture_link("wan", 3, owner=11)],
+      [fixture_link("wan", 3, owner=11), ..all[1:], bridge],
       [..all, bridge, fixture_link("lan4", 8, owner=11)],
       [..ports, bridge, fixture_link("lan3", 7, owner=22)],
     ] {
-    assert_true((Some(bridge_plan(inventory)) catch { _ => None }) is None)
+    assert_true((Some(r3_plan(inventory)) catch { _ => None }) is None)
   }
 }
 
@@ -127,4 +134,9 @@ test "a bridge without switch VLAN filtering cannot be adopted" {
       ]),
     ),
   )
+}
+
+///|
+fn r3_plan(events : Array[@route.Event]) -> Array[@core_netlink.Mutation] raise {
+  bridge_plan(events, @ports.r3_layout())
 }

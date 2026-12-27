@@ -10,7 +10,7 @@ priv enum BootMedia {
 fn BootMedia::settings(self : BootMedia) -> String {
   match self {
     Direct => "/dev/vda"
-    BpiR3Sd => "/dev/mmcblk0p8"
+    BpiR3Sd => @linux.R3_STATE
     Efi | UBoot => "/dev/vda2"
   }
 }
@@ -77,14 +77,6 @@ fn wired_ports(
 }
 
 ///|
-fn state_partition(uevent : String) -> Bool {
-  let lines = uevent.split("\n").to_array()
-  lines.contains("PARTNAME=state") &&
-  lines.contains("PARTN=8") &&
-  lines.contains("DEVNAME=mmcblk0p8")
-}
-
-///|
 /// PHY link messages can interrupt the UART in the middle of the TLS
 /// fingerprint. Keep notices and higher priorities on the console, leave
 /// quieter settings alone and retain the full kernel log for diagnostics.
@@ -105,25 +97,26 @@ async fn prepare_bpi_r3() -> Unit {
     @fs.exists(tree + "/soc/mmc@11230000/cap-sd-highspeed") else {
     fail("BPI-R3 microSD device tree required")
   }
+  let layout = @ports.r3_layout()
   let state = BootMedia::BpiR3Sd.settings()
-  let event = "/sys/class/block/mmcblk0p8/uevent"
-  @async.with_timeout(10000, () => {
-    while !@fs.exists(state) ||
-          !@fs.exists(event) ||
-          !@fs.exists("/sys/class/net/wan") ||
-          !@fs.exists("/sys/class/net/lan0") ||
-          !@fs.exists("/sys/class/net/lan1") ||
-          !@fs.exists("/sys/class/net/lan2") ||
-          !@fs.exists("/sys/class/net/lan3") {
+  let event = @linux.R3_STATE_SYS + "/uevent"
+  let inventory = @async.with_timeout(10000, () => {
+    for ;; {
+      if @fs.exists(state) &&
+        @fs.exists(event) &&
+        @ports.r3_inventory(@fs.readdir("/sys/class/net")) is Some(found) {
+        break found
+      }
       @async.sleep(50)
     }
   })
   guard @fs.kind(state, follow_symlink=false) is BlockDevice &&
-    @fs.read_text("/sys/class/block/mmcblk0/device/type").trim() == "SD" &&
-    state_partition(@fs.read_text(event)) else {
+    @fs.read_text(@linux.R3_MEDIA_TYPE).trim() == "SD" &&
+    @linux.r3_state_partition(@fs.read_text(event)) else {
     fail("BPI-R3 state partition required")
   }
   if @fs.exists("/etc/tf-local") {
+    @netlink.check_bridge(layout)
     limit_tf_console("/proc/sys/kernel/printk")
     @linux.FileSystem::Ext4(state, restricted=false).ensure(
       "/state",
@@ -133,13 +126,7 @@ async fn prepare_bpi_r3() -> Unit {
       "/state",
       mdns=@env.get_env_var("OPENLEPUS_MDNS") == Some("router"),
     )
-    for
-      i, name in ["eth0", "eth1", "wan", "lan0", "lan1", "lan2", "lan3", "lan4"] {
-      // The optional SFP port may fail PHY registration. Keep its slot
-      // reserved even when Linux exposes only the copper ports.
-      if name == "lan4" && !@fs.readdir("/sys/class/net").contains(name) {
-        continue
-      }
+    for (i, name) in inventory {
       @netlink.ensure_local_mac(name, identity.addresses[i])
     }
     identity.publish("/run")
@@ -147,8 +134,9 @@ async fn prepare_bpi_r3() -> Unit {
       "Wired device \{identity.id} certificate SHA256 \{identity.fingerprint}",
     )
   }
-  @netlink.prepare_r3_bridge()
-  @env.set_env_var("OPENLEPUS_LAN", "br-lan")
+  @netlink.prepare_bridge(layout)
+  @env.set_env_var("OPENLEPUS_WAN", layout.wan)
+  @env.set_env_var("OPENLEPUS_LAN", layout.bridge)
   println("BPI-R3 microSD state and switch ports ready")
 }
 
@@ -157,10 +145,19 @@ fn device_board(
   wan~ : String? = @env.get_env_var("OPENLEPUS_WAN"),
   lan~ : String? = @env.get_env_var("OPENLEPUS_LAN"),
 ) -> Board {
-  let r3 = (wan, lan) is (Some("wan"), Some("lan0" | "br-lan"))
-  let lan = if r3 { Some("br-lan") } else { lan }
+  let r3 = wan is Some(w) && lan is Some(l) && @ports.r3_pair(w, l)
   Board::wired(if r3 { BpiR3Sd } else { Direct }, () => {
-    let ports = wired_ports(wan, lan, profile=@router.prepare_lan_services())
+    let (uplink, downstream) = if r3 {
+      let layout = @ports.r3_layout()
+      (Some(layout.wan), Some(layout.bridge))
+    } else {
+      (wan, lan)
+    }
+    let ports = wired_ports(
+      uplink,
+      downstream,
+      profile=@router.prepare_lan_services(),
+    )
     let interfaces = @fs.readdir("/sys/class/net")
     guard interfaces.contains(ports.wan) && interfaces.contains(ports.lan) else {
       fail("missing Ethernet port")

@@ -12,7 +12,9 @@ Keep raw backups, configuration, setup cards and identity files outside Git. A m
 
 ## First physical boot
 
-Linux joins the four RJ45 LAN jacks (switch p1–p4, `lan0`–`lan3`) to `br-lan`. They share one subnet, DHCP pool, DNS service and management address. The bridge keeps the MAC of `lan0` and uses one untagged default VLAN. Boot the matching kernel with bridge VLAN filtering enabled. WAN (p0) and the optional SFP port stay outside the bridge. All four jacks allow administration, so disconnect untrusted clients before booting. Avoid loops between LAN jacks.
+The default Linux image joins the four RJ45 LAN jacks (switch p1–p4, `lan0`–`lan3`) to `br-lan`. They share one subnet, DHCP pool, DNS service and management address. The bridge keeps the MAC of `lan0` and uses one untagged default VLAN. Boot the matching kernel with bridge VLAN filtering enabled. WAN (p0) and the optional SFP port stay outside the bridge. All four jacks allow administration, so disconnect untrusted clients before booting. Avoid loops between LAN jacks.
+
+Image builders select one uplink, LAN members, gateway identity and bridge name in the [wired image policy](../services/linux/ports/image.mbt). Use panel labels from the [board mapping](../services/linux/ports/r3.mbt). Rebuild the device image after changing the policy. Each jack can have only one role and the gateway must belong to the LAN. Verify nonstandard cabling on an isolated switch before connecting an uplink. The original U-Boot pair still identifies the board. Changing network settings in the dashboard leaves port assignments intact.
 
 Use the jack nearest WAN for pre-boot recovery and compatibility with older images. Keep the peer isolated and its normal default route unchanged.
 

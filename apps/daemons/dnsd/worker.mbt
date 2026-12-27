@@ -39,7 +39,7 @@ fn config(
         uplink,
         virt~,
       ) => ("/run/dns.pid", b"wired")
-    ("--pid-file=/run/wlan.pid", "wlan0", "-") if uplink != Some("wan") &&
+    ("--pid-file=/run/wlan.pid", "wlan0", "-") if !@ports.r3_uplink(uplink) &&
       profile == "lab" &&
       source == "local" &&
       address == "10.43.0.1" => ("/run/wlan.pid", b"wireless")
@@ -137,7 +137,7 @@ pub async fn run(args : Array[String]) -> Unit {
     server => {
       @async.with_task_group(group => {
         @runtime.publish_pid(plan.pidfile)
-        if args[2] is ("lan0" | "br-lan") &&
+        if @ports.r3_pair(plan.wan, args[2]) &&
           @env.get_env_var("OPENLEPUS_MDNS") == Some("router") {
           group.spawn_bg(no_wait=true, allow_failure=true, () => {
             announce_router(plan.listen, args[2])

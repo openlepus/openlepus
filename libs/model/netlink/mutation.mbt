@@ -3,7 +3,7 @@
 /// deadlines and reconciliation when a request's outcome is uncertain.
 #derive(Eq, Debug)
 pub(all) enum Mutation {
-  CreateLanBridge(Bytes)
+  CreateBridge(String, Bytes)
   JoinBridge(Int32, Int32)
   LinkUp(Int32)
   LinkDown(Int32)
@@ -23,7 +23,7 @@ pub fn Mutation::request(
   sequence : UInt32,
 ) -> @wire.Message raise {
   let index = match self {
-    CreateLanBridge(_) => 0
+    CreateBridge(_, _) => 0
     JoinBridge(index, _) => index
     LinkUp(index)
     | LinkDown(index)
@@ -33,11 +33,15 @@ pub fn Mutation::request(
     | ReplaceDefaultRoute(index, _)
     | DeleteDefaultRoute(index, _) => index
   }
-  guard index > 0 || self is CreateLanBridge(_) else {
+  guard index > 0 || self is CreateBridge(_, _) else {
     fail("invalid interface index")
   }
   let (kind, flags, payload) = match self {
-    CreateLanBridge(mac) => {
+    CreateBridge(name, mac) => {
+      guard name.length() is (1..<=15) &&
+        name.iter().all(c => c is ('a'..<='z' | '0'..<='9' | '-' | '_')) else {
+        fail("invalid bridge name")
+      }
       guard mac.length() == 6 &&
         (mac[0] & b'\x01') == 0 &&
         mac != Bytes::make(6, 0) else {
@@ -52,7 +56,7 @@ pub fn Mutation::request(
         },
       ])
       let attrs = @wire.encode_attributes([
-        { raw_kind: 3, payload: @wire.string_payload("br-lan"), }, // IFLA_IFNAME
+        { raw_kind: 3, payload: @wire.string_payload(name), }, // IFLA_IFNAME
         { raw_kind: 1, payload: mac, }, // IFLA_ADDRESS
         { raw_kind: 0x8012, payload: info, }, // nested IFLA_LINKINFO
       ])

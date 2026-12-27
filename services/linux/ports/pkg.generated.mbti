@@ -8,11 +8,27 @@ pub fn accepts_wan(StringView, String?, virt? : Bool) -> Bool
 
 pub fn dns_worker(StringView, StringView, StringView, String?, virt? : Bool) -> Bool
 
+pub fn r3_inventory(Array[String]) -> Array[(Int32, String)]? raise
+
+pub fn r3_lan(String?) -> Bool
+
+pub fn r3_layout() -> Layout raise
+
+pub fn r3_pair(StringView, StringView) -> Bool
+
+pub fn r3_uplink(String?) -> Bool
+
 pub fn wired(StringView, StringView, virt? : Bool) -> Bool
 
 // Errors
 
 // Types and methods
+pub struct Layout {
+  wan : String
+  bridge : String
+  members : Array[String]
+  gateway : String
+}
 
 // Type aliases
 

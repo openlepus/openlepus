@@ -30,7 +30,7 @@ pub fn Dump::status(Self) -> @tracker.DumpStatus
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Mutation {
-  CreateLanBridge(Bytes)
+  CreateBridge(String, Bytes)
   JoinBridge(Int32, Int32)
   LinkUp(Int32)
   LinkDown(Int32)
