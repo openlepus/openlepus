@@ -544,10 +544,14 @@ jobs:
               echo "avahi:x:$1:$2:mDNS client:/run/avahi-daemon:/usr/sbin/nologin" >> /run/passwd
               sed "/^avahi:/d" /etc/group > /run/group
               echo "avahi:x:$2:" >> /run/group
+              # sudo can inherit the private build umask. Only the resolver
+              # configuration and account maps are public inside the lab.
+              chmod 0644 /run/passwd /run/group
               mount --bind /run/passwd /etc/passwd
               mount --bind /run/group /etc/group
               printf "[server]\nuse-ipv6=no\nenable-dbus=no\nallow-interfaces=lab0\n[publish]\ndisable-publishing=yes\n" >/run/avahi.conf
               sed "s/^hosts:.*/hosts: files mdns4/" /etc/nsswitch.conf > /run/nsswitch.conf
+              chmod 0644 /run/avahi.conf /run/nsswitch.conf
               mount --bind /run/nsswitch.conf /etc/nsswitch.conf
               libs="$8/usr/lib/x86_64-linux-gnu"
               setpriv --reuid="$1" --regid="$2" --clear-groups env LD_LIBRARY_PATH="$libs" \
