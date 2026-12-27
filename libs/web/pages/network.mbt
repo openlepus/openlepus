@@ -3,47 +3,39 @@ fn interface_card(
   lang : @ui.Locale,
   port : @ui.Port,
   inline_probe~ : Bool,
-) -> Html {
+) -> View {
   @panels.port_card(
     lang,
     port,
     heading=(title, symbol) => network_heading(title, symbol),
     details=if port == Wan && inline_probe {
-      [@view.from_node(gateway_details(lang))]
+      [gateway_details(lang)]
     } else {
       []
     },
-  ).to_node()
-}
-
-///|
-fn gateway_details(lang : @ui.Locale) -> Html {
-  el(
-    Div,
-    attrs=[
-      Inline(@design.split_row),
-      Class("gateway-details"),
-      Inline(evidence_style),
-    ],
-    [
-      el(Span, attrs=[Id(WanSource)], [Text("—")]),
-      el(Span, [
-        Text(lang.text(GatewayPing) + " "),
-        el(Span, attrs=[Id(GatewayTarget), Dir("ltr")], [Text("—")]),
-        Text(" · "),
-        el(Span, attrs=[Id(GatewayWhen)], [Text(lang.text(Reading))]),
-      ]),
-      el(Span, [
-        Text(lang.text(Resolver) + " "),
-        el(Span, attrs=[Id(WanResolver), Dir("ltr")], [Text("—")]),
-      ]),
-      el(Span, attrs=[Id(Internet)], [Text(lang.text(InternetUnverified))]),
-    ],
   )
 }
 
 ///|
-fn diagnostics_card(lang : @ui.Locale, tf~ : Bool, system~ : Bool) -> Html {
+fn gateway_details(lang : @ui.Locale) -> View {
+  split_row(style=evidence_style, [
+    reading(WanSource, placeholder="—"),
+    inline_text([
+      Text(lang.text(GatewayPing) + " "),
+      reading(GatewayTarget, placeholder="—", ltr=true),
+      Text(" · "),
+      reading(GatewayWhen, placeholder=lang.text(Reading)),
+    ]),
+    inline_text([
+      Text(lang.text(Resolver) + " "),
+      reading(WanResolver, placeholder="—", ltr=true),
+    ]),
+    reading(Internet, placeholder=lang.text(InternetUnverified)),
+  ])
+}
+
+///|
+fn diagnostics_card(lang : @ui.Locale, tf~ : Bool, system~ : Bool) -> View {
   let rows = @ui.diagnostics().map(check => {
     el(Div, [
       el(Dt, [Text(lang.text(check.label()))]),
@@ -66,48 +58,37 @@ fn diagnostics_card(lang : @ui.Locale, tf~ : Bool, system~ : Bool) -> Html {
       el(Dl, rows),
       div("network-probe", [
         el(H3, [Text(lang.text(ProbeTitle))]),
-        node(
-          @view.form_grid([
-            @view.text_input(ProbeTarget, lang.text(ProbeTarget), ltr=true),
-            @view.text_input(ProbeResolver, lang.text(ProbeResolver), ltr=true),
-          ]),
-        ),
-        node(
-          @view.actions([
-            @view.button(ProbeEcho, lang.text(ProbeEcho)),
-            @view.button(ProbeA, lang.text(ProbeA)),
-            @view.button(ProbeAAAA, lang.text(ProbeAAAA)),
-          ]),
-        ),
+        form_grid([
+          text_input(ProbeTarget, lang.text(ProbeTarget), ltr=true),
+          text_input(ProbeResolver, lang.text(ProbeResolver), ltr=true),
+        ]),
+        actions([
+          button(ProbeEcho, lang.text(ProbeEcho)),
+          button(ProbeA, lang.text(ProbeA)),
+          button(ProbeAAAA, lang.text(ProbeAAAA)),
+        ]),
         el(P, attrs=[Id(ProbeStatus), AriaLive("polite")], []),
         el(Pre, attrs=[Id(ProbeOutput), Dir("ltr"), Tabindex(0)], []),
       ]),
-      node(@view.button(ListenerRefresh, lang.text(ListenerRefresh))),
+      button(ListenerRefresh, lang.text(ListenerRefresh)),
       el(P, attrs=[Id(ListenerStatus), AriaLive("polite")], []),
       el(Pre, attrs=[Id(ListenerRows), Tabindex(0)], []),
-      node(@view.button(ProcessRefresh, lang.text(ProcessRefresh))),
+      button(ProcessRefresh, lang.text(ProcessRefresh)),
       el(P, attrs=[Id(ProcessStatus), AriaLive("polite")], []),
       el(Pre, attrs=[Id(ProcessRows), Tabindex(0)], []),
-      node(@view.button(SpaceRefresh, lang.text(SpaceRefresh))),
+      button(SpaceRefresh, lang.text(SpaceRefresh)),
       el(P, attrs=[Id(SpaceRows), AriaLive("polite")], []),
-      node(
-        @view.action_grid(
-          @model.NetworkTable::all().map(table => {
-            @view.button(
-              @ui.Element::TableButton(table),
-              lang.text(TableButton(table)),
-            )
-          }),
-        ),
+      action_grid(
+        @model.NetworkTable::all().map(table => {
+          button(@ui.Element::TableButton(table), lang.text(TableButton(table)))
+        }),
       ),
-      node(@view.data_table(TableRows, status=TableStatus, ltr=true)),
-      node(
-        @view.pagination(
-          previous=(TablePrevious, lang.text(TablePrevious)),
-          next=(TableNext, lang.text(TableNext)),
-        ),
+      data_table(TableRows, status=TableStatus, ltr=true),
+      pagination(
+        previous=(TablePrevious, lang.text(TablePrevious)),
+        next=(TableNext, lang.text(TableNext)),
       ),
-      restart_panel(lang).to_node(),
+      restart_panel(lang),
       el(Div, attrs=[Class("proc-files")], [
         el(Strong, [Text(lang.text(ProcTitle))]),
         el(
@@ -125,7 +106,7 @@ fn diagnostics_card(lang : @ui.Locale, tf~ : Bool, system~ : Bool) -> Html {
           ],
         ),
         el(Div, attrs=[Inline(proc_actions)], [
-          node(@view.button(ProcRead, lang.text(ProcRead))),
+          button(ProcRead, lang.text(ProcRead)),
           el(Label, [
             Void(Input, [Type("checkbox"), Id(ProcTail), Disabled]),
             Text(lang.text(ProcTail)),
@@ -156,7 +137,7 @@ fn diagnostics_card(lang : @ui.Locale, tf~ : Bool, system~ : Bool) -> Html {
 }
 
 ///|
-fn dns_card(lang : @ui.Locale) -> Html {
+fn dns_card(lang : @ui.Locale) -> View {
   let panels = []
   for kind in [@model.NetworkKind::Wired, Wireless] {
     let rows = []
@@ -188,7 +169,7 @@ fn dns_card(lang : @ui.Locale) -> Html {
 }
 
 ///|
-fn clients_card(lang : @ui.Locale) -> Html {
+fn clients_card(lang : @ui.Locale) -> View {
   card(
     "leases",
     lang.text(Leases),
@@ -230,14 +211,14 @@ fn trial_panel(
   form : @ui.TrialEditor,
   fields : Array[View],
 ) -> View {
-  @view.editor_panel(
+  editor_panel(
     Panel(form.editor),
     [
       ..fields,
-      @view.actions([
-        @view.button(form.apply, lang.text(form.apply_label), disabled=true),
-        @view.button(form.confirm, lang.text(Confirm), disabled=true),
-        @view.feedback(form.result, inline=true),
+      actions([
+        button(form.apply, lang.text(form.apply_label), disabled=true),
+        button(form.confirm, lang.text(Confirm), disabled=true),
+        feedback(form.result, inline=true),
       ]),
       operation_steps(form.editor),
     ],
@@ -250,7 +231,7 @@ fn editor_toggle(
   editor : @ui.Editor,
   label : String,
 ) -> View {
-  @view.disclosure(
+  disclosure(
     Toggle(editor),
     (ToggleLabel(editor), lang.text(Settings)),
     title=label,
@@ -267,33 +248,33 @@ fn network_heading(
   editor? : @ui.Editor,
 ) -> View {
   let id = editor.map(id => @ui.Element::EditorTitle(id))
-  @view.heading(title, icon=page_symbol(symbol), id?)
+  heading(title, icon=page_symbol(symbol), id?)
 }
 
 ///|
 fn restart_panel(lang : @ui.Locale) -> View {
   fn pending(id : @ui.Element, label : @ui.Message) -> View {
-    @view.button(id, lang.text(label), disabled=true)
+    button(id, lang.text(label), disabled=true)
   }
-  @view.group([
+  group([
     pending(ServiceRestartRefresh, ServiceRestartRefresh),
-    @view.actions([
+    actions([
       pending(ServiceRestartDns, ServiceRestartDns),
       pending(ServiceRestartDhcp, ServiceRestartDhcp),
     ]),
-    @view.actions([
+    actions([
       pending(ServiceRestartHttps, ServiceRestartHttps),
       pending(ServiceRestartNtp, ServiceRestartNtp),
     ]),
     pending(ServiceRestartManager, ServiceRestartManager),
     pending(ServiceRestartNetwork, ServiceRestartNetwork),
-    @view.confirmation(
+    confirmation(
       ServiceRestartReview,
       Live(ServiceRestartLabel),
       confirm=(ServiceRestartConfirm, lang.text(ConfirmRestart)),
       cancel=(ServiceRestartCancel, lang.text(Cancel)),
     ),
-    @view.feedback(ServiceRestartFeedback),
+    feedback(ServiceRestartFeedback),
   ])
 }
 
@@ -305,7 +286,7 @@ fn settings_heading(
   symbol : String,
   toggle~ : String,
 ) -> View {
-  @view.split_row([
+  split_row([
     network_heading(title, symbol, editor~),
     editor_toggle(lang, editor, toggle),
   ])

@@ -1,7 +1,7 @@
 ///|
 /// Setup is an entry point to the existing wired editor. It has no second
 /// draft, submit button, timer or subscription.
-fn setup_prompt(lang : @ui.Locale) -> Html {
+fn setup_prompt(lang : @ui.Locale) -> View {
   el(
     Section,
     attrs=[
@@ -33,7 +33,7 @@ fn setup_prompt(lang : @ui.Locale) -> Html {
 }
 
 ///|
-fn setup_instructions(lang : @ui.Locale) -> Html {
+fn setup_instructions(lang : @ui.Locale) -> View {
   el(Div, attrs=[Id(SetupGuide), DataState("idle")], [
     el(P, attrs=[Class("setup-ready")], [Text(lang.text(SetupGuide))]),
     el(P, attrs=[Class("setup-review")], [Text(lang.text(SetupReview))]),
@@ -50,9 +50,9 @@ fn setup_instructions(lang : @ui.Locale) -> Html {
 fn settings_card(lang : @ui.Locale) -> View {
   let form = @ui.wired_trial
   let fields : Array[View] = @ui.address_fields().map(field => {
-    @view.text_input(Address(field), lang.text(field.label()), ltr=true)
+    text_input(Address(field), lang.text(field.label()), ltr=true)
   })
-  @view.settings_panel([
+  settings_panel([
     settings_heading(
       lang,
       form.editor,
@@ -60,15 +60,15 @@ fn settings_card(lang : @ui.Locale) -> View {
       "sliders-horizontal",
       toggle=lang.text(form.toggle_label),
     ),
-    @view.reading(Pool, placeholder="—"),
+    reading(Pool, placeholder="—"),
     @panels.dhcp_status(),
     trial_panel(lang, form, [
-      @view.hint(lang.text(WiredInfo)),
-      @view.checkbox(SetDhcp, lang.text(WanDhcp)),
-      @view.form_grid(fields),
-      @view.checkbox(SetHttp, lang.text(AllowHttp)),
+      hint(lang.text(WiredInfo)),
+      checkbox(SetDhcp, lang.text(WanDhcp)),
+      form_grid(fields),
+      checkbox(SetHttp, lang.text(AllowHttp)),
       @panels.reservations(lang),
-      @view.from_node(setup_instructions(lang)),
+      setup_instructions(lang),
     ]),
   ])
 }

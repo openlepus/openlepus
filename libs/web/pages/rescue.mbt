@@ -27,7 +27,7 @@ pub fn rescue_page(
   } else {
     action
   }
-  let rows : Array[Html] = []
+  let rows : Array[View] = []
   let boot = match platform {
     Uefi => ("uefi", "UEFI · ARM64")
     StandaloneUBoot => ("uboot", "U-Boot · ARM64")
@@ -139,7 +139,7 @@ pub fn rescue_page(
               Id(Firmware(if repair { Repair } else { Provision })),
             ],
             [
-              image_picker(lang).to_node(),
+              image_picker(lang),
               el(Label, [
                 Void(Input, [Type("checkbox"), Id(Firmware(Approve)), Disabled]),
                 Text(

@@ -119,13 +119,11 @@ fn bind_reservations() -> Unit {
       attr(DhcpStatus, "data-state", if present { "present" } else { "absent" })
     }),
   )
-  listeners.on_clear(
-    @components.observe(
-      @panels.dhcp,
-      () => readings.sample.get().map(v => v.network.bind(current_dhcp)),
-      fallback=None,
-      write_reading,
-    ),
+  listeners.observe(
+    @panels.dhcp,
+    () => readings.sample.get().map(v => v.network.bind(current_dhcp)),
+    fallback=None,
+    write_reading,
   )
   listeners.on_clear(
     @signals.watch_immediate(

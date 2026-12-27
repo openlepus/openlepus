@@ -3,10 +3,8 @@ pub fn port(
   name : @ui.Port,
 ) -> Array[@components.Field[@ui.Element, @model.PortStatus, Reading]] {
   [
-    @components.field(Ip(name), p => Address(p.address), tag=Strong, attrs=[
-      Dir("ltr"),
-    ]),
-    @components.field(Flow(name), p => Counters(p.rx, p.tx)),
+    field(Ip(name), p => Address(p.address), strong=true, ltr=true),
+    field(Flow(name), p => Counters(p.rx, p.tx)),
   ]
 }
 
@@ -25,12 +23,12 @@ pub fn port_card(
     Wan => (Wan, Checking, "globe")
     Lan => (Lan, Local, "ethernet-port")
   }
-  @components.card(
+  card(
     style=port_style,
     [
-      @components.split_row([
+      split_row([
         heading(lang.text(title), symbol),
-        @components.reading(Link(name), placeholder=lang.text(initial)),
+        reading(Link(name), placeholder=lang.text(initial)),
       ]),
       ..port(name).map(field => field.view(placeholder="—")),
       ..details,

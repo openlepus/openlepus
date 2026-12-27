@@ -6,24 +6,25 @@ import {
   "openlepus/model/ui",
   "openlepus/ui/components",
   "openlepus/ui/css",
+  "openlepus/ui/html",
 }
 
 // Values
 pub let dhcp : Array[@components.Field[@ui.Element, @model.DhcpStatus?, Reading]]
 
-pub fn dhcp_status() -> @components.View[@ui.Element]
+pub fn dhcp_status() -> @html.Node[@ui.Element]
 
 pub let editor : @components.Editor[@ui.Element, @ui.Message]
 
 pub fn port(@ui.Port) -> Array[@components.Field[@ui.Element, @model.PortStatus, Reading]]
 
-pub fn port_card(@ui.Locale, @ui.Port, heading~ : (String, String) -> @components.View[@ui.Element], details~ : Array[@components.View[@ui.Element]]) -> @components.View[@ui.Element]
+pub fn port_card(@ui.Locale, @ui.Port, heading~ : (String, String) -> @html.Node[@ui.Element], details~ : Array[@html.Node[@ui.Element]]) -> @html.Node[@ui.Element]
 
 pub fn port_rules() -> Array[@css.SheetRule]
 
 pub fn port_selector() -> @css.Selector
 
-pub fn reservations(@ui.Locale) -> @components.View[@ui.Element]
+pub fn reservations(@ui.Locale) -> @html.Node[@ui.Element]
 
 pub fn wired_rules() -> Array[@css.SheetRule]
 

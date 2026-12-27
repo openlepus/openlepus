@@ -32,26 +32,10 @@ fn reservation_rules() -> @css.Stylesheet {
       PaddingTop(Px(12)),
       @design.field_gap,
     ]),
-    Global(list, [ListStyle(None), Padding([Px(0)])]),
-    Global(list.empty(), [Display(None)]),
+    ..@design.editable_rows(list, add~),
     Global(
       selector(Reservations).attr_eq("data-state", "saved").descendant(add),
       [Display(None)],
     ),
-    Global(list.descendant(@css.tag(Li)), [
-      Padding([Px(6), Px(0)]),
-      BorderBottom([Px(1), Solid, Var(@design.c_border)]),
-    ]),
-    Global(list.descendant(@css.selector(@design.form_grid)), [
-      @design.columns(180),
-    ]),
-    Global(list.descendant(@css.tag(Button).enabled()), [
-      Color(Var(@design.c_warn)),
-      Background([Var(@design.c_page)]),
-    ]),
-    Global(add.enabled(), [
-      Color(Var(@design.c_accent)),
-      Background([Var(@design.c_soft)]),
-    ]),
   ]
 }

@@ -8,12 +8,10 @@ fn mount(card : @ui.Card) -> Unit {
       if port == Wan {
         listeners.on_clear(readings.timed(gateway_view, display_gateway))
       }
-      listeners.on_clear(
-        @components.observe(
-          @panels.port(port),
-          () => readings.sample.get().bind(v => port_view(v, port)),
-          write_reading,
-        ),
+      listeners.observe(
+        @panels.port(port),
+        () => readings.sample.get().bind(v => port_view(v, port)),
+        write_reading,
       )
     }
     Dns => bind_dns()

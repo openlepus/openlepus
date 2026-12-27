@@ -40,10 +40,10 @@ fn network_rules() -> @css.Stylesheet {
       WhiteSpace(PreLine),
     ]),
     Include(evidence_style),
-    Global(
-      @css.class_name("network").child(@css.class_name("gateway-details")),
-      [GridColumn(Full), PaddingBottom(Px(6))],
-    ),
+    Global(@css.class_name("network").child(@css.selector(evidence_style)), [
+      GridColumn(Full),
+      PaddingBottom(Px(6)),
+    ]),
     Group(
       [
         @css.id("wifi-name").empty(),

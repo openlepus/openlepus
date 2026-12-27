@@ -30,7 +30,7 @@ fn Profile::compose(
 }
 
 ///|
-fn Dashboard::render_card(self : Dashboard, card : @ui.Card) -> Html {
+fn Dashboard::render_card(self : Dashboard, card : @ui.Card) -> View {
   let lang = self.lang
   match card {
     Throughput => traffic_section(lang)
@@ -45,8 +45,8 @@ fn Dashboard::render_card(self : Dashboard, card : @ui.Card) -> Html {
     Clients => clients_card(lang)
     Radio => wireless_card(lang, summary=true, editor=self.router)
     Settings(Wireless) => wireless_card(lang, summary=false, editor=true)
-    Settings(Wired) => settings_card(lang).to_node()
-    Settings(System) => update_card(lang, tf=self.tf).to_node()
+    Settings(Wired) => settings_card(lang)
+    Settings(System) => update_card(lang, tf=self.tf)
     Device => device_card(lang)
     Memory => memory_card(lang)
     Trend => trend_card(lang, self.period_selector())
@@ -56,7 +56,7 @@ fn Dashboard::render_card(self : Dashboard, card : @ui.Card) -> Html {
 ///|
 /// Only the default router page groups the catalogue by task. An explicit
 /// composition retains the caller's order and can mount a single component.
-fn Dashboard::content(self : Dashboard) -> Html {
+fn Dashboard::content(self : Dashboard) -> View {
   guard self.router else {
     return div("dashboard", self.cards.map(card => self.render_card(card)))
   }
@@ -98,7 +98,7 @@ fn Dashboard::content(self : Dashboard) -> Html {
 ///|
 /// Timers are outside the status live region. Updating a second must not
 /// announce a new message or steal focus from an editor.
-fn Dashboard::status_bar(self : Dashboard) -> Html {
+fn Dashboard::status_bar(self : Dashboard) -> View {
   let lang = self.lang
   let reviews = []
   for card in self.cards {

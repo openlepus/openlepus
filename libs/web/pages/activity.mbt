@@ -1,11 +1,11 @@
 ///|
 fn operation_steps(editor : @ui.Editor) -> View {
-  @view.operation_status(Operation(editor))
+  operation_status(Operation(editor))
 }
 
 ///|
-fn activity_history(lang : @ui.Locale) -> Html {
-  fn tab(id : @ui.Element, label : @ui.Message) -> Html {
+fn activity_history(lang : @ui.Locale) -> View {
+  fn tab(id : @ui.Element, label : @ui.Message) -> View {
     el(
       Button,
       attrs=[

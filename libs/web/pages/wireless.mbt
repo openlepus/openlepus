@@ -1,14 +1,12 @@
 ///|
-fn wireless_card(lang : @ui.Locale, summary~ : Bool, editor~ : Bool) -> Html {
+fn wireless_card(lang : @ui.Locale, summary~ : Bool, editor~ : Bool) -> View {
   let form = @ui.wireless_trial
   let tools = []
   if summary {
     tools.push(el(Span, attrs=[Id(WifiState)], [Text(lang.text(Reading))]))
   }
   if editor {
-    tools.push(
-      editor_toggle(lang, form.editor, lang.text(form.toggle_label)).to_node(),
-    )
+    tools.push(editor_toggle(lang, form.editor, lang.text(form.toggle_label)))
   }
   let heading = if editor {
     network_heading(lang.text(Wireless), "wifi", editor=form.editor)
@@ -17,7 +15,7 @@ fn wireless_card(lang : @ui.Locale, summary~ : Bool, editor~ : Bool) -> Html {
   }
   let content = [
     el(Div, attrs=[Inline(@design.split_row)], [
-      heading.to_node(),
+      heading,
       el(Div, attrs=[Inline(@design.split_row), Class("radio-meta")], tools),
     ]),
   ]
@@ -31,13 +29,13 @@ fn wireless_card(lang : @ui.Locale, summary~ : Bool, editor~ : Bool) -> Html {
   if editor {
     content.push(
       trial_panel(lang, form, [
-        @view.form_grid([
-          @view.text_input(WifiSsid, lang.text(Ssid)),
-          @view.text_input(WifiPassword, lang.text(Password), password=true),
+        form_grid([
+          text_input(WifiSsid, lang.text(Ssid)),
+          text_input(WifiPassword, lang.text(Password), password=true),
         ]),
-        @view.checkbox(WifiEnabled, lang.text(EnableWifi)),
-        @view.hint(lang.text(WifiInfo)),
-      ]).to_node(),
+        checkbox(WifiEnabled, lang.text(EnableWifi)),
+        hint(lang.text(WifiInfo)),
+      ]),
     )
   }
   el(

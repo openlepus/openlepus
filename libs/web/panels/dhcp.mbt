@@ -2,13 +2,13 @@
 pub let dhcp : Array[
   @components.Field[@ui.Element, @model.DhcpStatus?, Reading],
 ] = [
-  @components.field(DhcpPool, status => {
+  field(DhcpPool, status => {
     match status {
       Some({ pool: Some(pool), .. }) => Label(PoolUsage(pool))
       _ => Label(PoolUnknown)
     }
   }),
-  @components.field(LeaseStorage, status => {
+  field(LeaseStorage, status => {
     match status {
       None => Status("unknown", LeaseStorageUnknown)
       Some({ storage, .. }) =>
@@ -22,14 +22,14 @@ pub let dhcp : Array[
         )
     }
   }),
-  @components.field(PoolConflict, status => {
+  field(PoolConflict, status => {
     if status is Some({ pool: Some({ declined, .. }), .. }) && declined > 0 {
       Label(AddressConflicts)
     } else {
       Blank
     }
   }),
-  @components.field(PoolEmpty, status => {
+  field(PoolEmpty, status => {
     if status is Some({ pool: Some({ available: 0, .. }), .. }) {
       Label(PoolEmpty)
     } else {
@@ -40,7 +40,7 @@ pub let dhcp : Array[
 
 ///|
 pub fn dhcp_status() -> View {
-  @components.readings(DhcpStatus, dhcp, state="absent")
+  readings(DhcpStatus, dhcp, state="absent")
 }
 
 ///|

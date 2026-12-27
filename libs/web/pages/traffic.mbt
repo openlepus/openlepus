@@ -1,7 +1,7 @@
 ///|
 /// Static labels, scales, series and interaction targets are emitted once.
 /// Wasm updates only the sample-dependent text and path coordinates.
-fn traffic_section(lang : @ui.Locale) -> Html {
+fn traffic_section(lang : @ui.Locale) -> View {
   let pause = el(Button, attrs=[Id(TrafficPause), Type("button"), Disabled], [
     icon("pause"),
     el(Span, [Text(lang.text(PauseTraffic))]),

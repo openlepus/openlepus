@@ -1,5 +1,5 @@
 ///|
-fn chart_svg() -> Html {
+fn chart_svg() -> View {
   el(
     Svg,
     attrs=[
@@ -37,7 +37,7 @@ fn chart_svg() -> Html {
 }
 
 ///|
-fn trend_card(lang : @ui.Locale, selector : Html) -> Html {
+fn trend_card(lang : @ui.Locale, selector : View) -> View {
   let ticks = Array::makei(@ui.PLOT_TICKS, i => {
     el(Span, attrs=[Id(Tick(i))], [])
   })

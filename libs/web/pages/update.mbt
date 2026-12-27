@@ -1,11 +1,11 @@
 ///|
 fn update_card(lang : @ui.Locale, tf~ : Bool) -> View {
   let heading = lang.text(if tf { TfActions } else { Update })
-  @view.settings_panel([
+  settings_panel([
     settings_heading(lang, System, heading, "upload", toggle=heading),
-    @view.reading(Release, placeholder=lang.text(VersionLoading)),
-    @view.feedback(RestartResult, inline=true),
-    @view.editor_panel(
+    reading(Release, placeholder=lang.text(VersionLoading)),
+    feedback(RestartResult, inline=true),
+    editor_panel(
       Panel(System),
       labelled_by=EditorTitle(System),
       [
@@ -14,18 +14,18 @@ fn update_card(lang : @ui.Locale, tf~ : Bool) -> View {
         } else {
           install_controls(lang)
         },
-        @view.actions([
-          @view.button(ShowRestart, lang.text(RestartAction), disabled=true),
-          @view.button(ShowReset, lang.text(Reset), disabled=true),
-          @view.feedback(Firmware(UpdateResult), inline=true),
+        actions([
+          button(ShowRestart, lang.text(RestartAction), disabled=true),
+          button(ShowReset, lang.text(Reset), disabled=true),
+          feedback(Firmware(UpdateResult), inline=true),
         ]),
-        @view.confirmation(
+        confirmation(
           RestartForm,
           Message(lang.text(RestartInfo)),
           confirm=(DoRestart, lang.text(ConfirmRestart)),
           cancel=(CancelRestart, lang.text(Cancel)),
         ),
-        @view.confirmation(
+        confirmation(
           ResetForm,
           TextEntry(ResetText, lang.text(ResetInfo)),
           confirm=(DoReset, lang.text(Erase)),
@@ -39,7 +39,7 @@ fn update_card(lang : @ui.Locale, tf~ : Bool) -> View {
 
 ///|
 fn image_picker(lang : @ui.Locale) -> View {
-  @view.file_picker(
+  file_picker(
     Firmware(Bundle),
     lang.text(Bundle),
     hint=lang.text(DropUpdate),
@@ -52,20 +52,20 @@ fn image_picker(lang : @ui.Locale) -> View {
 }
 
 ///|
-fn write_progress(lang : @ui.Locale) -> Html {
-  node(@view.progress(Firmware(WriteProgress), lang.text(WriteBar)))
+fn write_progress(lang : @ui.Locale) -> View {
+  progress(Firmware(WriteProgress), lang.text(WriteBar))
 }
 
 ///|
 fn install_controls(lang : @ui.Locale) -> Array[View] {
   [
-    @view.reading(UpdateHint, placeholder=lang.text(UpdateInfo)),
-    @view.button(DiskSample, lang.text(DiskSample)),
-    @view.feedback(DiskResult),
+    reading(UpdateHint, placeholder=lang.text(UpdateInfo)),
+    button(DiskSample, lang.text(DiskSample)),
+    feedback(DiskResult),
     image_picker(lang),
-    @view.actions([
-      @view.button(Firmware(Install), lang.text(Install), disabled=true),
-      @view.button(Accept, lang.text(Accept), disabled=true),
+    actions([
+      button(Firmware(Install), lang.text(Install), disabled=true),
+      button(Accept, lang.text(Accept), disabled=true),
     ]),
   ]
 }

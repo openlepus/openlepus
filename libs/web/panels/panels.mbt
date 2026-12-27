@@ -1,4 +1,7 @@
 ///|
+using @components {card, field, reading, readings, split_row}
+
+///|
 #derive(Eq)
 pub(all) enum Reading {
   Address(String)

@@ -18,12 +18,12 @@ fn page_symbol(name : String, use_id? : @ui.Element) -> View {
 }
 
 ///|
-fn icon(name : String) -> Html {
-  page_symbol(name).to_node()
+fn icon(name : String) -> View {
+  page_symbol(name)
 }
 
 ///|
-fn brand() -> Html {
+fn brand() -> View {
   div("brand", [
     Void(Img, [Src(@assets.MARK_PATH), Alt(""), Width("36"), Height("36")]),
     Text("OpenLepus OS"),
@@ -31,7 +31,7 @@ fn brand() -> Html {
 }
 
 ///|
-fn header(lang : @ui.Locale, scope : String) -> Html {
+fn header(lang : @ui.Locale, scope : String) -> View {
   el(Header, [
     el(Div, attrs=[Inline(@design.split_row), Class("wrap")], [
       brand(),
@@ -52,19 +52,15 @@ fn header(lang : @ui.Locale, scope : String) -> Html {
           ],
           [Text(lang.text(Language))],
         ),
-        node(
-          @view.icon_button(
-            Toggle(Theme, false),
-            lang.text(Theme),
-            icon=page_symbol("contrast", use_id=ThemeIcon),
-          ),
+        icon_button(
+          Toggle(Theme, false),
+          lang.text(Theme),
+          icon=page_symbol("contrast", use_id=ThemeIcon),
         ),
-        node(
-          @view.icon_button(
-            ShowModal(Help),
-            lang.text(Help),
-            icon=page_symbol("circle-question-mark"),
-          ),
+        icon_button(
+          ShowModal(Help),
+          lang.text(Help),
+          icon=page_symbol("circle-question-mark"),
         ),
       ]),
     ]),
@@ -76,11 +72,11 @@ fn card(
   name : String,
   title : String,
   symbol : String,
-  tools~ : Array[Html] = [],
-  body : Array[Html],
-) -> Html {
+  tools~ : Array[View] = [],
+  body : Array[View],
+) -> View {
   let id = @ui.Element::Heading(name)
-  let heading = node(@view.heading(title, id~, icon=page_symbol(symbol)))
+  let heading = heading(title, id~, icon=page_symbol(symbol))
   let top = if tools.is_empty() {
     heading
   } else {
@@ -94,7 +90,7 @@ fn card(
 }
 
 ///|
-fn device_card(lang : @ui.Locale) -> Html {
+fn device_card(lang : @ui.Locale) -> View {
   card("device", lang.text(Device), "server", [
     el(Div, attrs=[Class("product"), AriaHidden(true)], [
       Void(Img, [Class("gateway"), Src("/gateway.webp"), Alt("")]),
@@ -104,13 +100,11 @@ fn device_card(lang : @ui.Locale) -> Html {
       el(Dt, [Text(lang.text(Hostname))]),
       el(Dd, attrs=[Class("name")], [
         el(Span, attrs=[Id(Hostname), Dir("auto")], [Text("—")]),
-        node(
-          @view.icon_button(
-            Invoke(Copy),
-            lang.text(Copy),
-            icon=page_symbol("copy"),
-            disabled=true,
-          ),
+        icon_button(
+          Invoke(Copy),
+          lang.text(Copy),
+          icon=page_symbol("copy"),
+          disabled=true,
         ),
       ]),
       el(Dt, [Text(lang.text(Uptime))]),
@@ -121,7 +115,7 @@ fn device_card(lang : @ui.Locale) -> Html {
 }
 
 ///|
-fn gauge(lang : @ui.Locale) -> Html {
+fn gauge(lang : @ui.Locale) -> View {
   let circle : Array[Attribute] = [Cx(60), Cy(60), R(54)]
   div("gauge", [
     el(Svg, attrs=[ViewBox("0 0 120 120"), AriaHidden(true)], [
@@ -138,7 +132,7 @@ fn gauge(lang : @ui.Locale) -> Html {
 }
 
 ///|
-fn memory_card(lang : @ui.Locale) -> Html {
+fn memory_card(lang : @ui.Locale) -> View {
   let metrics = [
     (@ui.Element::Total, lang.text(Total)),
     (Used, lang.text(Used)),
@@ -149,12 +143,10 @@ fn memory_card(lang : @ui.Locale) -> Html {
     lang.text(Memory),
     "memory-stick",
     tools=[
-      node(
-        @view.icon_button(
-          Popover(Calculation),
-          lang.text(MemoryHelp),
-          icon=page_symbol("info"),
-        ),
+      icon_button(
+        Popover(Calculation),
+        lang.text(MemoryHelp),
+        icon=page_symbol("info"),
       ),
       el(P, attrs=[Id(Calculation), Popover], [Text(lang.text(MemoryInfo))]),
     ],
@@ -176,7 +168,7 @@ fn memory_card(lang : @ui.Locale) -> Html {
 }
 
 ///|
-fn Dashboard::period_selector(self : Dashboard) -> Html {
+fn Dashboard::period_selector(self : Dashboard) -> View {
   let lang = self.lang
   el(
     Div,
@@ -196,7 +188,7 @@ fn Dashboard::period_selector(self : Dashboard) -> Html {
 }
 
 ///|
-fn Dashboard::help_dialog(self : Dashboard) -> Html {
+fn Dashboard::help_dialog(self : Dashboard) -> View {
   let lang = self.lang
   el(
     Dialog,
@@ -204,13 +196,7 @@ fn Dashboard::help_dialog(self : Dashboard) -> Html {
     [
       el(Div, attrs=[Inline(@design.split_row)], [
         el(H2, attrs=[Id(HelpTitle)], [Text(lang.text(Help))]),
-        node(
-          @view.icon_button(
-            Close(Help),
-            lang.text(Close),
-            icon=page_symbol("x"),
-          ),
-        ),
+        icon_button(Close(Help), lang.text(Close), icon=page_symbol("x")),
       ]),
       el(H3, [Text(self.scope)]),
       el(P, [Text(lang.text(if self.router { NetworkInfo } else { HostInfo }))]),
@@ -231,7 +217,7 @@ fn Dashboard::help_dialog(self : Dashboard) -> Html {
 }
 
 ///|
-fn Dashboard::view(self : Dashboard) -> Html {
+fn Dashboard::view(self : Dashboard) -> View {
   let lang = self.lang
   el(Html, attrs=[Id(Page), Lang(lang.tag())], [
     el(Head, [
@@ -271,7 +257,7 @@ fn Profile::view(
   self : Profile,
   lang~ : @ui.Locale = ZhCN,
   cards? : Array[@ui.Card],
-) -> Html {
+) -> View {
   let periods = @ui.trend_windows_seconds()
   let page : Dashboard = {
     lang,
