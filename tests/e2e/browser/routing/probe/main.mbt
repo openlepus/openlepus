@@ -5,6 +5,8 @@ fn main {
   let window = @js.global_this()
   watch(window)
   install_transfer(window)
+  install_requests(window)
+  install_observations(window)
   install_lease_watch(window)
   window["activityScroll"] = @js.from_fn1(fn(reset : Bool) {
     let list = window["document"]._call("getElementById", [

@@ -26,10 +26,10 @@ async fn localized_errors(manager : @runner.Fixture) -> Unit {
 ///|
 async fn readers(manager : @runner.Fixture, browser : @pw.Browser) -> Unit {
   let page = browser.new_page()
-  @runner.install_dashboard_probe(page)
+  @runner.install_probe(page, "dashboard")
   ignore(page.goto(manager.url() + "style.css#readers"))
   async fn check(name : String, topic : String) -> Unit {
-    let batch = page.evaluate(name)
+    let batch = page.read_global(name)
     assert_eq(batch, {
       "mime": "text/event-stream",
       "type": "snapshot",
@@ -42,7 +42,7 @@ async fn readers(manager : @runner.Fixture, browser : @pw.Browser) -> Unit {
     group.spawn_bg(() => check("hostBatch", "system.hostname"))
     check("uptimeBatch", "system.uptime")
   })
-  assert_eq(page.evaluate("invalidBatch"), {
+  assert_eq(page.read_global("invalidBatch"), {
     "status": 400,
     "code": "invalid_selection",
   })
@@ -108,7 +108,7 @@ async fn languages(manager : @runner.Fixture, browser : @pw.Browser) -> Unit {
   let mut writes = 0
   for page in [en, zh] {
     page.set_default_timeout(10000)
-    @runner.install_dashboard_probe(page)
+    @runner.install_probe(page, "dashboard")
     ignore(
       page.on_request(req => {
         if !req.url().has_prefix(url) ||
@@ -129,12 +129,12 @@ async fn languages(manager : @runner.Fixture, browser : @pw.Browser) -> Unit {
   en.get_by_role(Button, name="Close", exact=true).click()
   for width in [1280, 390, 320] {
     en.set_viewport_size(width~, height=844)
-    assert_eq(en.evaluate("fitsWidth"), true)
+    @runner.check_width(en)
     assert_true(en.locator("#language").is_visible())
   }
   for (page, lang, next) in [(en, "en", "zh-CN"), (zh, "zh-CN", "en")] {
     let button = page.locator("#language")
-    let start = page.evaluate("pageOrigin")
+    let start = page.navigation_timing().time_origin
     for scheme in ["light", "dark"] {
       page.emulate_media(
         color_scheme=if scheme == "light" { Light } else { Dark },
@@ -145,14 +145,14 @@ async fn languages(manager : @runner.Fixture, browser : @pw.Browser) -> Unit {
         button.press("Enter")
         fresh(page, next)
         assert_eq(page.locator("#language:focus").count(), 1)
-        assert_eq(page.evaluate("fitsWidth"), true)
+        @runner.check_width(page)
         button.press("Enter")
         fresh(page, lang)
       }
     }
     button.click()
     fresh(page, next)
-    assert_eq(page.evaluate("pageOrigin"), start)
+    assert_eq(page.navigation_timing().time_origin, start)
   }
   @async.with_task_group(group => {
     group.spawn_bg(() => ignore(en.reload()))
@@ -177,7 +177,7 @@ async fn tabs(manager : @runner.Fixture, browser : @pw.Browser) -> Unit {
   let mut wrong_mime = false
   async fn open(i : Int32) -> @pw.Page {
     let page = shared.new_page()
-    @runner.install_dashboard_probe(page)
+    @runner.install_probe(page, "dashboard")
     ignore(
       page.on_response(response => {
         if response.url() == url + "api/v1/events" && response.ok() {
@@ -195,18 +195,18 @@ async fn tabs(manager : @runner.Fixture, browser : @pw.Browser) -> Unit {
   let jobs : Array[async () -> @pw.Page] = Array::makei(8, i => () => open(i))
   let pages = @async.all(jobs[:])
   @async.with_timeout(5000, () => {
-    while pages[0].evaluate("nextBatchStarted") is False {
+    while pages[0].read_global("nextBatchStarted") is False {
       @async.sleep(30)
     }
   })
   @async.with_timeout(5000, () => {
-    while pages[0].evaluate("nextSnapshot") is Null {
+    while pages[0].read_global("nextSnapshot") is Null {
       @async.sleep(30)
     }
-    assert_eq(pages[0].evaluate("nextSnapshot"), "1")
+    assert_eq(pages[0].read_global("nextSnapshot"), "1")
   })
   let first = counts.copy()
-  assert_eq(pages[0].evaluate("systemStatus"), 200)
+  assert_eq(pages[0].read_global("systemStatus"), 200)
   @async.with_timeout(8000, () => {
     while counts.zip(first).any(pair => pair.1 == pair.0) {
       @async.sleep(100)

@@ -76,8 +76,8 @@ async test "DHCP reservations use the wired trial, preserve drafts and distingui
       add.click()
       assert_true(
         @js.any(
-          mac.evaluate_full(
-            Function(element_probe),
+          mac.call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("focused"),
           ),
         ).cast(),
@@ -138,8 +138,8 @@ async test "DHCP reservations use the wired trial, preserve drafts and distingui
       mac.focus()
       ignore(
         @js.any(
-          mac.evaluate_full(
-            Function(element_probe),
+          mac.call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("selectMac"),
           ),
         ),
@@ -170,8 +170,8 @@ async test "DHCP reservations use the wired trial, preserve drafts and distingui
       assert_true(page.locator("#pool-conflict").is_hidden())
       same(
         @js.any(
-          mac.evaluate_full(
-            Function(element_probe),
+          mac.call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("selection"),
           ),
         ),
@@ -209,8 +209,8 @@ async test "DHCP reservations use the wired trial, preserve drafts and distingui
       page.locator("#add-reservation:enabled").wait_for()
       same(
         @js.any(
-          mac.evaluate_full(
-            Function(element_probe),
+          mac.call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("selection"),
           ),
         ),
@@ -235,8 +235,8 @@ async test "DHCP reservations use the wired trial, preserve drafts and distingui
       ip.focus()
       ignore(
         @js.any(
-          ip.evaluate_full(
-            Function(element_probe),
+          ip.call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("selectIp"),
           ),
         ),
@@ -246,8 +246,8 @@ async test "DHCP reservations use the wired trial, preserve drafts and distingui
       same(storage.get_attribute("data-state").unwrap_or(""), "unknown")
       same(
         @js.any(
-          ip.evaluate_full(
-            Function(element_probe),
+          ip.call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("selection"),
           ),
         ),
@@ -258,8 +258,8 @@ async test "DHCP reservations use the wired trial, preserve drafts and distingui
       same(storage.get_attribute("data-state").unwrap_or(""), "ready")
       same(
         @js.any(
-          ip.evaluate_full(
-            Function(element_probe),
+          ip.call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("selection"),
           ),
         ),
@@ -365,8 +365,8 @@ async test "DHCP reservations use the wired trial, preserve drafts and distingui
       same(posts[3], items([@js.any("/api/v1/config"), @js.any(without)]))
       ignore(
         @js.any(
-          add.evaluate_full(
-            Function(element_probe),
+          add.call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("fillReservations"),
           ),
         ),
@@ -381,8 +381,8 @@ async test "DHCP reservations use the wired trial, preserve drafts and distingui
         assert_true(inspect_page(page, "fits").cast())
         same(
           @js.any(
-            mac.evaluate_full(
-              Function(element_probe),
+            mac.call_probe(
+              "inspectElement",
               arg=@pw.JsValue::from_string("direction"),
             ),
           ),
@@ -499,8 +499,8 @@ async test "saved reservations survive reconnect while DHCP status is unavailabl
       same(page.locator("#reservation-ip-0").input_value(), second["address"])
       assert_true(
         @js.any(
-          gateway.evaluate_full(
-            Function(element_probe),
+          gateway.call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("focused"),
           ),
         ).cast(),

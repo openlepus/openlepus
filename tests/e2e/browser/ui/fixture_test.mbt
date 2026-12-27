@@ -74,9 +74,7 @@ fn Dashboard::select(
 
 ///|
 async fn Dashboard::publish(self : Dashboard, frame : @js.Any) -> Unit {
-  ignore(
-    self.page.evaluate("window.emitEvent(" + @js.json_stringify(frame) + ")"),
-  )
+  ignore(self.page.call_probe("emitEvent", args=[json(frame)]))
 }
 
 ///|
@@ -221,23 +219,14 @@ async fn dashboard(
           @js.any(args[0]),
           @js.equal(@js.any(args[1]), @js.any(true)),
         )
-        @pw.JsValue::from_json(try! @json.parse(@js.json_stringify(result)))
+        @pw.JsValue::from_json(try! json(result))
       }),
     ),
   )
   if radio_only {
-    ignore(page.add_init_script("window.radioOnly=true"))
+    ignore(page.init_global("radioOnly", true))
   }
-  ignore(
-    page.add_init_script_full(
-      Record(
-        @pw.PageAddInitScriptArgScriptRecord::new(
-          path=root +
-            "/tests/e2e/browser/_build/js/debug/build/ui/probe/probe.js",
-        ),
-      ),
-    ),
-  )
+  @runner.install_probe(page, "ui")
   ignore(page.goto(origin))
   page.locator("#status[data-state=fresh]").wait_for()
   let keys = d.topics.copy()
@@ -288,23 +277,17 @@ fn theme_of(name : String) -> @pw.ColorScheme {
 }
 
 ///|
+fn json(value : @js.Any) -> Json raise {
+  @json.parse(@js.json_stringify(value))
+}
+
+///|
 fn as_value(obj : @js.Any) -> @pw.JsValue raise {
-  @pw.JsValue::from_json(@json.parse(@js.json_stringify(obj)))
+  @pw.JsValue::from_json(json(obj))
 }
 
 ///|
 let browser_slot : @async.Mutex = @async.Mutex()
-
-///|
-/// Playwright serializes the locator callback in the browser. Send only a
-/// fixed entry point and pass the operation separately as a string argument.
-let element_probe : @pw.JsFunction = @js.identity(
-  @js.new(@js.global_this()["Function"], [
-    @js.any("element"),
-    @js.any("name"),
-    @js.any("return window.inspectElement(element, name)"),
-  ]),
-)
 
 ///|
 async fn inspect_page(
@@ -312,8 +295,11 @@ async fn inspect_page(
   op : String,
   arg~ : @js.Any = @js.null(),
 ) -> @js.Any {
-  let args = @js.json_stringify(items([@js.any(op), arg]))
-  @js.any(page.evaluate_full(String("window.inspectDocument(..." + args + ")")))
+  let result = page.call_probe("inspectDocument", args=[
+    Json::string(op),
+    json(arg),
+  ])
+  @js.json_parse(result.stringify())
 }
 
 ///|
@@ -349,8 +335,8 @@ fn[A, B] same(
   msg~ : String = "",
   loc~ : SourceLoc,
 ) -> Unit raise {
-  let a = @json.parse(@js.json_stringify(@js.any(actual)))
-  let b = @json.parse(@js.json_stringify(@js.any(expected)))
+  let a = json(@js.any(actual))
+  let b = json(@js.any(expected))
   if msg.is_empty() {
     assert_eq(a, b, loc~)
   } else {
@@ -446,8 +432,7 @@ async fn wait_page(
   op : String,
   arg~ : @js.Any = @js.null(),
 ) -> Unit {
-  let args = @js.json_stringify(items([@js.any(op), arg]))
-  page.wait_for_function("window.inspectDocument(..." + args + ")")
+  page.wait_for_probe("inspectDocument", args=[Json::string(op), json(arg)])
 }
 
 ///|

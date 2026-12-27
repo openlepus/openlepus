@@ -11,7 +11,9 @@ fn watch(window : @js.Any) -> Unit {
     options : @js.Any,
   ) {
     let browser = imports["ui.http"]
-    if !@js.is_undefined(browser) &&
+    // Rescue shares the request probes but has no dashboard feed binding.
+    if !@js.is_undefined(window["dashboardObservation"]) &&
+      !@js.is_undefined(browser) &&
       !@js.is_undefined(browser["Request_stream"]) {
       let original = browser["Request_stream"]
       browser["Request_stream"] = @js.any(fn(

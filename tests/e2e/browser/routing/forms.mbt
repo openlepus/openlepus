@@ -140,19 +140,13 @@ async fn Lab::forms(self : Lab, page : @pw.Page, en : @pw.Page) -> Unit {
     view.locator("#wifi-apply").click()
     assert_eq(view.locator("#wifi-result").text_content(), Some(password))
     view.locator("#wifi-password").fill("")
-    assert_eq(
-      view.evaluate("document.documentElement.scrollWidth <= innerWidth"),
-      true,
-    )
+    @runner.check_width(view)
   }
   let out = @env.get_env_var("OPENLEPUS_BUILD_DIR").unwrap()
-  ignore(en.evaluate("scrollTo(0,0); true"))
+  en.scroll_to(0, 0)
   ignore(en.screenshot(path=out + "/wireless-en.png", full_page=true))
   en.set_viewport_size(width=1280, height=800)
-  assert_eq(
-    en.evaluate("document.documentElement.scrollWidth <= innerWidth"),
-    true,
-  )
+  @runner.check_width(en)
   ignore(en.screenshot(path=out + "/desktop-en.png", full_page=true))
   en.set_viewport_size(width=390, height=844)
 }
@@ -184,13 +178,10 @@ async fn mobile(page : @pw.Page) -> Unit {
   }
   for width in [320, 390, 640, 800] {
     page.set_viewport_size(width~, height=844)
-    ignore(page.evaluate("scrollTo(0,0); true"))
+    page.scroll_to(0, 0)
     let gutter = rect("leases").x()
     let toggle = rect("wifi-toggle")
-    assert_eq(
-      page.evaluate("document.documentElement.scrollWidth <= innerWidth"),
-      true,
-    )
+    @runner.check_width(page)
     assert_eq(rect("wan-ip").y(), rect("lan-ip").y())
     assert_true(
       gutter <= 16 &&
@@ -206,10 +197,7 @@ async fn mobile(page : @pw.Page) -> Unit {
       button.click()
       assert_eq(button.get_attribute("aria-expanded"), Some("true"))
       assert_true(editor.is_visible())
-      assert_eq(
-        page.evaluate("document.documentElement.scrollWidth <= innerWidth"),
-        true,
-      )
+      @runner.check_width(page)
       button.click()
       assert_eq(button.get_attribute("aria-expanded"), Some("false"))
     }

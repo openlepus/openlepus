@@ -87,9 +87,7 @@ async fn firmware(lab : Lab, scenario : String, port : String) -> Unit {
           "factory reset reconnect", false,
         )
         page.locator("#status[data-state=fresh]").wait_for(timeout=60000)
-        page.wait_for_function(
-          "document.getElementById('set-last').value === '10.42.0.150'",
-        )
+        page.wait_for_probe("fieldMatches", args=["set-last", "10.42.0.150"])
       }
       assert_eq(page.locator("#set-last").input_value(), "10.42.0.150")
       assert_eq(
@@ -144,7 +142,7 @@ async fn upload(
   if path.has_suffix(".olup") {
     page.locator("#image-info", has_text="virt-a64 · test-2").wait_for()
   }
-  ignore(page.evaluate("window.watchUpload()"))
+  ignore(page.call_probe("watchUpload"))
   let mut reply = None
   let sub = page.on_response(r => {
     if r.url().has_suffix("/api/v1/update") &&
@@ -178,15 +176,13 @@ async fn upload(
 
 ///|
 async fn watch_writes(page : @pw.Page, id : String) -> Unit {
-  ignore(page.evaluate("window.watchWrites('" + id + "')"))
+  ignore(page.call_probe("watchWrites", args=[Json::string(id)]))
 }
 
 ///|
 async fn check_writes(page : @pw.Page) -> Unit {
-  page.wait_for_function("window.deviceWrites.some(n=>n>=75)", timeout=5000)
-  let steps : Array[Int32] = @json.from_json(
-    page.evaluate("window.deviceWrites"),
-  )
+  page.wait_for_probe("wroteAtLeast", args=[75], timeout=5000)
+  let steps : Array[Int32] = @json.from_json(page.read_global("deviceWrites"))
   let mut prev = 0
   for n in steps {
     assert_true(n >= prev && n <= 100 && n % 5 == 0)
@@ -204,9 +200,9 @@ async fn Lab::interrupt(
   repair : Bool,
 ) -> Unit {
   let native_device = option("LAB_REFERENCE") != "1"
-  let snapshot = "fetch('/api/v1/service/restart',{cache:'no-store'}).then(r=>r.json())"
+
   let previous = if native_device {
-    page.evaluate(snapshot)
+    page.call_probe("serviceReview", args=["restart"])
   } else {
     Json::null()
   }
@@ -228,9 +224,9 @@ async fn Lab::interrupt(
   if direct {
     act("reject-header")
     page.locator("#bundle:enabled").wait_for(state=Attached)
-    ignore(page.evaluate("window.holdPreview()"))
+    ignore(page.call_probe("holdPreview"))
     page.locator("#bundle").set_input_files(file("test-2.olup"))
-    page.wait_for_function("!!window.finishPreview")
+    page.wait_for_probe("previewHeld")
     assert_eq(page.locator("#image-info").text_content(), Some(""))
   }
   act("partial")
@@ -238,7 +234,7 @@ async fn Lab::interrupt(
     page.locator("#maintenance", has_text="正在写入系统镜像").wait_for()
     en.locator("#maintenance", has_text="Writing system image").wait_for()
     assert_true(page.locator("#bundle").is_disabled())
-    ignore(page.evaluate("window.finishPreview()"))
+    ignore(page.call_probe("finishPreview"))
     page
     .locator("#image-info", has_text="virt-a64 · test-2")
     .wait_for(timeout=3000)
@@ -270,15 +266,10 @@ async fn Lab::interrupt(
   }
   if native_device {
     assert_eq(restart(), 409)
-    assert_eq(page.evaluate(snapshot), previous)
+    assert_eq(page.call_probe("serviceReview", args=["restart"]), previous)
   }
   if direct {
-    assert_eq(
-      page.evaluate(
-        "fetch('/api/v1/update',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:'bad'}).then(r=>r.status)",
-      ),
-      409,
-    )
+    assert_eq(page.call_probe("invalidUpdate"), 409)
   }
   act("cut")
   if direct {
@@ -293,7 +284,7 @@ async fn Lab::interrupt(
   if native_device {
     if repair {
       assert_eq(restart(), 409)
-      assert_eq(page.evaluate(snapshot), previous)
+      assert_eq(page.call_probe("serviceReview", args=["restart"]), previous)
     } else {
       @async.with_timeout(10000, () => {
         let mut code = restart()
@@ -318,8 +309,9 @@ async fn Lab::update(self : Lab, page : @pw.Page, repair : Bool) -> Unit {
   let upgrade = option("INSTALLED_UPGRADE") == "1"
   let forms = !repair && !install
   async fn version(label : String) -> Unit {
-    page.wait_for_function(
-      "document.getElementById('release').textContent==='" + label + "'",
+    page.wait_for_probe(
+      "releaseMatches",
+      args=[Json::string(label)],
       timeout=60000,
     )
   }
@@ -359,16 +351,10 @@ async fn Lab::update(self : Lab, page : @pw.Page, repair : Bool) -> Unit {
     )
     en.locator("#cancel-reset").click()
   }
-  assert_eq(
-    en.evaluate("document.documentElement.scrollWidth<=innerWidth"),
-    true,
-  )
+  @runner.check_width(en)
   page.set_viewport_size(width=390, height=844)
   page.locator("#update-toggle").click()
-  assert_eq(
-    page.evaluate("document.documentElement.scrollWidth<=innerWidth"),
-    true,
-  )
+  @runner.check_width(page)
   page.set_viewport_size(width=1280, height=800)
   if direct {
     page.locator("#bundle").set_input_files(file("test-2.olup"))
@@ -415,12 +401,7 @@ async fn Lab::update(self : Lab, page : @pw.Page, repair : Bool) -> Unit {
   for id in ["apply", "wifi-apply", "install", "show-reset", "show-restart"] {
     assert_true(page.locator("#" + id).is_disabled())
   }
-  assert_eq(
-    page.evaluate(
-      "fetch('/api/v1/config',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(r=>r.status)",
-    ),
-    409,
-  )
+  assert_eq(page.call_probe("blockedConfig"), 409)
   if forms {
     abort_once(page, "/api/v1/update/confirm")
     page.locator("#accept").click()

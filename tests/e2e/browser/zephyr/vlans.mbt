@@ -19,7 +19,8 @@ async fn Switch::vlans(self : Switch) -> Unit {
     }
     page.locator("#ttl").fill((300 * i).to_string())
     page.locator("#hostname").fill(names[i])
-    assert_eq(page.evaluate("document.body.scrollWidth <= innerWidth"), true)
+    let size = page.viewport_metrics()
+    assert_true(size.body_width.unwrap() <= size.inner_width)
     trial(page)
     finish(page, "#confirm")
     if i != 3 {

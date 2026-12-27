@@ -73,11 +73,7 @@ async fn rescue_peer(port : String) -> Unit {
     .chromium()
     .launch(channel="chrome", args=FixedArray::from_array(args), proxy?)
   defer @async.protect_from_cancel(() => browser.close())
-  let page = browser.new_page(
-    viewport=Record(
-      @pw.BrowserNewPageOptionViewportRecord::new(width=390, height=844),
-    ),
-  )
+  let page = rescue_page(browser)
   page.set_default_timeout(10000)
   let session = page.context().new_cdp_session(Page(page))
   ignore(session.send("Network.enable"))
@@ -124,12 +120,7 @@ async fn rescue_peer(port : String) -> Unit {
     )
     assert_eq(page.locator("h1").get_attribute("data-state"), Some(media))
     assert_eq(page.locator("h1").text_content(), Some(title))
-    assert_eq(
-      page.evaluate(
-        "document.documentElement.scrollWidth<=innerWidth && document.images[0].naturalWidth>0",
-      ),
-      true,
-    )
+    @runner.check_width(page, image=true)
     assert_eq(docs.length(), i + 1)
     assert_eq(docs[i].status, "200")
     assert_true(docs[i].elapsed >= 0.0 && docs[i].elapsed < 3.0)
@@ -170,12 +161,7 @@ async fn rescue_peer(port : String) -> Unit {
           if renew {
             g.spawn_bg(() => act("renew"))
           }
-          assert_eq(
-            page.evaluate(
-              "fetch(location.href,{cache:'no-store'}).then(r=>r.status===200 && r.text().then(s=>s.includes('</html>')))",
-            ),
-            true,
-          )
+          assert_eq(page.call_probe("reloadDocument"), true)
         })
         if renew {
           @async.sleep(1200)

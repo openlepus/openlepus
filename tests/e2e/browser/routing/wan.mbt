@@ -114,10 +114,7 @@ async fn check_dns(
     ] {
     view.locator("#dns-wired-local", has_text=label).wait_for()
     if online {
-      view.wait_for_function(
-        "Number(document.getElementById('dns-wired-alternate-successes')?.textContent)>=" +
-        n.to_string(),
-      )
+      view.wait_for_probe("alternateReached", args=[Json::number(n.to_double())])
     } else {
       view.locator("#dns-wired-upstream", has_text=offline).wait_for()
     }
@@ -164,18 +161,12 @@ async fn wan(lab : Lab) -> Unit {
       _ => ("DHCP · 已获取", "DHCP · Bound", "192.0.2.1", r)
     }
     for (view, label) in [(page, zh), (en, english)] {
-      let items : FixedArray[String] = [label, ip, gateway, resolver]
-      let values = @js.json_stringify(@js.any(items))
-      view.wait_for_function(
-        "!!document.querySelector('#status[data-state=fresh]') && ['wan-source','wan-ip','gateway-target','wan-resolver'].every((id,i)=>document.getElementById(id).textContent===" +
-        values +
-        "[i])",
+      view.wait_for_probe(
+        "wanMatches",
+        args=[Json::array([label, ip, gateway, resolver].map(Json::string))],
         timeout~,
       )
-      assert_eq(
-        view.evaluate("document.documentElement.scrollWidth <= innerWidth"),
-        true,
-      )
+      @runner.check_width(view)
     }
     println(english + " " + ip)
   }

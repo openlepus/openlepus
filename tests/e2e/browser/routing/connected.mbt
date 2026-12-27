@@ -35,14 +35,13 @@ async fn request(
   body : @js.Any,
   lang~ : String = "en",
 ) -> Json {
-  let args = @js.json_stringify(
-    @js.from_entries([
-      ("path", @js.any(path)),
-      ("body", body),
-      ("lang", @js.any(lang)),
-    ]),
-  )
-  page.evaluate("window.routingPost(" + args + ")")
+  page.call_probe("routingPost", args=[
+    {
+      "path": Json::string(path),
+      "body": json(body),
+      "lang": Json::string(lang),
+    },
+  ])
 }
 
 ///|
@@ -93,10 +92,7 @@ async fn faults(lab : Lab, router : String, page : @pw.Page) -> Unit {
         view.locator("#status").get_attribute("data-state"),
         Some("fresh"),
       )
-      assert_eq(
-        view.evaluate("document.documentElement.scrollWidth <= innerWidth"),
-        true,
-      )
+      @runner.check_width(view)
     }
   }
   async fn trial(last : String) -> Unit {
@@ -220,7 +216,7 @@ async fn resilience(lab : Lab, router : String, page : @pw.Page) -> Unit {
   let initial = page.locator("#lan-flow").text_content()
   let draft = "10.42.0.117"
   // Change the DOM without firing input events so a renderer overwrite remains observable.
-  ignore(page.evaluate("document.getElementById('set-first').value='\{draft}'"))
+  assert_eq(page.call_probe("leaseDraft", args=[Json::string(draft)]), true)
   @async.with_timeout(30000, () => {
     while page.locator("#lan-flow").text_content() == initial {
       @async.sleep(50)
@@ -266,10 +262,7 @@ async fn resilience(lab : Lab, router : String, page : @pw.Page) -> Unit {
     other.locator("#controller").get_attribute("data-state"),
     Some("current"),
   )
-  assert_eq(
-    other.evaluate("document.documentElement.scrollWidth <= innerWidth"),
-    true,
-  )
+  @runner.check_width(other)
   ignore(other.screenshot(path=out + "/network.png", full_page=true))
   page.locator("#wifi-toggle").click()
   page.locator("#wifi-enabled").uncheck()

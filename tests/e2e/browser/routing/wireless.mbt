@@ -114,11 +114,11 @@ async fn Lab::wireless(self : Lab, page : @pw.Page, en : @pw.Page) -> Unit {
   en.dispatch_event("html", "hold-ack")
   let saved = post(en, en.locator("#wifi-confirm"), "/wireless/confirm")
   assert_eq(saved.headers().get("x-openlepus-code"), Some("saving"))
-  assert_eq(en.evaluate("window.ackBody"), "Saving…")
+  assert_eq(en.read_global("ackBody"), "Saving…")
   page.locator("#wifi-result", has_text="无线设置已保存").wait_for()
   en.locator("#wifi-result", has_text="Wireless settings saved.").wait_for()
   en.dispatch_event("html", "release-ack")
-  en.wait_for_function("window.ackRead")
+  en.wait_for_probe("ackWasRead")
   assert_eq(
     en.locator("#wifi-result").text_content(),
     Some("Wireless settings saved."),

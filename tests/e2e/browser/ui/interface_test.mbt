@@ -56,8 +56,8 @@ async test "local setup uses the device address and the existing wired trial" {
             page.emulate_media(color_scheme=theme_of(color_scheme))
             assert_true(
               @js.any(
-                edit.evaluate_full(
-                  Function(element_probe),
+                edit.call_probe(
+                  "inspectElement",
                   arg=@pw.JsValue::from_string("buttonFits"),
                 ),
               ).cast(),
@@ -67,8 +67,8 @@ async test "local setup uses the device address and the existing wired trial" {
                 @js.any(
                   page
                   .locator("#wifi-toggle")
-                  .evaluate_full(
-                    Function(element_probe),
+                  .call_probe(
+                    "inspectElement",
                     arg=@pw.JsValue::from_string("bottomVisible"),
                   ),
                 ).cast(),
@@ -81,8 +81,8 @@ async test "local setup uses the device address and the existing wired trial" {
         edit.press("Enter")
         assert_true(
           @js.any(
-            address.evaluate_full(
-              Function(element_probe),
+            address.call_probe(
+              "inspectElement",
               arg=@pw.JsValue::from_string("focused"),
             ),
           ).cast(),
@@ -193,8 +193,8 @@ async test "local setup uses the device address and the existing wired trial" {
           @js.any(
             page
             .locator("#confirm")
-            .evaluate_full(
-              Function(element_probe),
+            .call_probe(
+              "inspectElement",
               arg=@pw.JsValue::from_string("focused"),
             ),
           ).cast(),
@@ -357,8 +357,8 @@ async test "local setup uses the device address and the existing wired trial" {
         @js.any(
           page
           .locator("#setup-address")
-          .evaluate_full(
-            Function(element_probe),
+          .call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("direction"),
           ),
         ),
@@ -411,8 +411,8 @@ async test "wired IPv4 drafts validate locally and survive live lease changes" {
           assert_true(input.is_visible())
           assert_true(
             @js.any(
-              input.evaluate_full(
-                Function(element_probe),
+              input.call_probe(
+                "inspectElement",
                 arg=@pw.JsValue::from_string("hasLabel"),
               ),
             ).cast(),
@@ -459,8 +459,8 @@ async test "wired IPv4 drafts validate locally and survive live lease changes" {
       page.locator("#leases").filter(has_text="10.42.0.90").wait_for()
       assert_true(
         @js.any(
-          field("lan").evaluate_full(
-            Function(element_probe),
+          field("lan").call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("focused"),
           ),
         ).cast(),
@@ -568,8 +568,8 @@ async test "WAN leases expire on device time without replacing a wired draft" {
       same(draft.input_value(), "10.42.0.123")
       assert_true(
         @js.any(
-          draft.evaluate_full(
-            Function(element_probe),
+          draft.call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("focused"),
           ),
         ).cast(),
@@ -1117,8 +1117,8 @@ async test "DNS distinguishes local checks, upstream results and missing counter
         @js.any(
           wired
           .locator("dt,strong")
-          .evaluate_all_full(
-            Function(element_probe),
+          .call_probe_all(
+            "inspectElement",
             arg=@pw.JsValue::from_string("expandLabels"),
           ),
         ),
@@ -1143,8 +1143,8 @@ async test "DNS distinguishes local checks, upstream results and missing counter
       check("wired-cache-hits", "1,024")
       assert_true(
         @js.any(
-          draft.evaluate_full(
-            Function(element_probe),
+          draft.call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("focused"),
           ),
         ).cast(),
@@ -1349,8 +1349,8 @@ async test "scoped service reviews expire on a gap and never replay a lost resul
           @js.any(
             page
             .locator("#service-restart-cancel")
-            .evaluate_full(
-              Function(element_probe),
+            .call_probe(
+              "inspectElement",
               arg=@pw.JsValue::from_string("focused"),
             ),
           ).cast(),
@@ -1817,8 +1817,8 @@ async test "diagnosis and restart require fresh evidence from the device" {
       same(draft.input_value(), "Unsubmitted")
       assert_true(
         @js.any(
-          draft.evaluate_full(
-            Function(element_probe),
+          draft.call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("focused"),
           ),
         ).cast(),
@@ -1857,10 +1857,7 @@ async test "diagnosis and restart require fresh evidence from the device" {
         @js.any(
           page
           .locator("#update-editor")
-          .evaluate_full(
-            Function(element_probe),
-            arg=@pw.JsValue::from_string("focused"),
-          ),
+          .call_probe("inspectElement", arg=@pw.JsValue::from_string("focused")),
         ).cast(),
       )
       same(@js.new(@js.global_this()["URL"], [@js.any(page.url())])["hash"], "")
@@ -1868,8 +1865,8 @@ async test "diagnosis and restart require fresh evidence from the device" {
       let cancel = page.locator("#cancel-restart")
       assert_true(
         @js.any(
-          cancel.evaluate_full(
-            Function(element_probe),
+          cancel.call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("focused"),
           ),
         ).cast(),
@@ -1884,8 +1881,8 @@ async test "diagnosis and restart require fresh evidence from the device" {
       cancel.click()
       assert_true(
         @js.any(
-          restart.evaluate_full(
-            Function(element_probe),
+          restart.call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("focused"),
           ),
         ).cast(),
@@ -2089,8 +2086,8 @@ async test "reset confirmation keeps a keyboard path back without submitting a d
           show.press("Enter")
           assert_true(
             @js.any(
-              input.evaluate_full(
-                Function(element_probe),
+              input.call_probe(
+                "inspectElement",
                 arg=@pw.JsValue::from_string("focused"),
               ),
             ).cast(),
@@ -2106,8 +2103,8 @@ async test "reset confirmation keeps a keyboard path back without submitting a d
           same(input.input_value(), "RES")
           assert_true(
             @js.any(
-              input.evaluate_full(
-                Function(element_probe),
+              input.call_probe(
+                "inspectElement",
                 arg=@pw.JsValue::from_string("focused"),
               ),
             ).cast(),
@@ -2116,8 +2113,8 @@ async test "reset confirmation keeps a keyboard path back without submitting a d
           assert_true(inspect_page(page, "fits").cast())
           assert_true(
             @js.any(
-              input.evaluate_full(
-                Function(element_probe),
+              input.call_probe(
+                "inspectElement",
                 arg=@pw.JsValue::from_string("tall"),
               ),
             ).cast(),
@@ -2126,8 +2123,8 @@ async test "reset confirmation keeps a keyboard path back without submitting a d
           page.locator("#reset-form").wait_for(state=Hidden)
           assert_true(
             @js.any(
-              show.evaluate_full(
-                Function(element_probe),
+              show.call_probe(
+                "inspectElement",
                 arg=@pw.JsValue::from_string("focused"),
               ),
             ).cast(),
@@ -2291,8 +2288,8 @@ async test "kernel network tables use one bounded snapshot and clear stale rows"
         "<b>lo</b>",
       )
       let offset = @js.any(
-        rows.evaluate_full(
-          Function(element_probe),
+        rows.call_probe(
+          "inspectElement",
           arg=@pw.JsValue::from_string("rememberRow"),
         ),
       )
@@ -2308,16 +2305,16 @@ async test "kernel network tables use one bounded snapshot and clear stale rows"
       )
       assert_true(
         @js.any(
-          rows.evaluate_full(
-            Function(element_probe),
+          rows.call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("sameRow"),
           ),
         ).cast(),
       )
       same(
         @js.any(
-          rows.evaluate_full(
-            Function(element_probe),
+          rows.call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("scrollTop"),
           ),
         ),
@@ -2340,8 +2337,8 @@ async test "kernel network tables use one bounded snapshot and clear stale rows"
       assert_true(inspect_page(page, "fits").cast())
       assert_true(
         @js.any(
-          rows.evaluate_full(
-            Function(element_probe),
+          rows.call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("scrollableTable"),
           ),
         ).cast(),
@@ -2571,10 +2568,7 @@ async test "a live connection can carry stale controller readings" {
       password.fill("temporary draft")
       draft.fill("Draft")
       let position = @js.any(
-        draft.evaluate_full(
-          Function(element_probe),
-          arg=@pw.JsValue::from_string("top"),
-        ),
+        draft.call_probe("inspectElement", arg=@pw.JsValue::from_string("top")),
       )
       network["controller"] = @js.any("Stale")
       network["wireless"]["ssid"] = @js.any("Unverified")
@@ -2623,8 +2617,8 @@ async test "a live connection can carry stale controller readings" {
       }
       assert_true(
         @js.any(
-          draft.evaluate_full(
-            Function(element_probe),
+          draft.call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("focused"),
           ),
         ).cast(),
@@ -2633,8 +2627,8 @@ async test "a live connection can carry stale controller readings" {
       same(password.input_value(), "temporary draft")
       same(
         @js.any(
-          draft.evaluate_full(
-            Function(element_probe),
+          draft.call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("top"),
           ),
         ),
@@ -2712,8 +2706,8 @@ async test "a live connection can carry stale controller readings" {
           page.set_viewport_size(width~, height=844)
           assert_true(
             @js.any(
-              warning.evaluate_full(
-                Function(element_probe),
+              warning.call_probe(
+                "inspectElement",
                 arg=@pw.JsValue::from_string("fitsEditor"),
               ),
             ).cast(),
@@ -2937,8 +2931,8 @@ async test "phone layout, live inspection, trials and independent drafts" {
       let draft = page.locator("#wifi-ssid")
       assert_true(
         @js.any(
-          draft.evaluate_full(
-            Function(element_probe),
+          draft.call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("bottomVisible"),
           ),
         ).cast(),
@@ -2957,16 +2951,16 @@ async test "phone layout, live inspection, trials and independent drafts" {
       same(draft.input_value(), "Unsubmitted")
       assert_true(
         @js.any(
-          draft.evaluate_full(
-            Function(element_probe),
+          draft.call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("focused"),
           ),
         ).cast(),
       )
       assert_true(
         @js.any(
-          cell.evaluate_full(
-            Function(element_probe),
+          cell.call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("isConnected"),
           ),
         ).cast(),
@@ -2987,8 +2981,8 @@ async test "phone layout, live inspection, trials and independent drafts" {
         @js.any(
           page
           .locator("#confirm")
-          .evaluate_full(
-            Function(element_probe),
+          .call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("focusedBelowStatus"),
           ),
         ).cast(),
@@ -3022,8 +3016,8 @@ async test "phone layout, live inspection, trials and independent drafts" {
         @js.any(
           page
           .locator("#write-progress")
-          .evaluate_full(
-            Function(element_probe),
+          .call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("visibleProgress"),
           ),
         ).cast(),
@@ -3067,8 +3061,8 @@ async test "phone layout, live inspection, trials and independent drafts" {
       same(draft.input_value(), "Unsubmitted")
       assert_true(
         @js.any(
-          draft.evaluate_full(
-            Function(element_probe),
+          draft.call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("focused"),
           ),
         ).cast(),
@@ -3229,8 +3223,8 @@ async test "explicit network probes preserve drafts and distinguish outcomes wit
           page.emulate_media(color_scheme=theme_of(color_scheme))
           assert_true(
             @js.any(
-              echo.evaluate_full(
-                Function(element_probe),
+              echo.call_probe(
+                "inspectElement",
                 arg=@pw.JsValue::from_string("touchTarget"),
               ),
             ).cast(),
@@ -3239,8 +3233,8 @@ async test "explicit network probes preserve drafts and distinguish outcomes wit
             @js.any(
               page
               .locator(".network-probe button")
-              .evaluate_all_full(
-                Function(element_probe),
+              .call_probe_all(
+                "inspectElement",
                 arg=@pw.JsValue::from_string("controls"),
               ),
             ),
@@ -3313,8 +3307,8 @@ async test "explicit network probes preserve drafts and distinguish outcomes wit
       same(target.input_value(), "next.example")
       assert_true(
         @js.any(
-          target.evaluate_full(
-            Function(element_probe),
+          target.call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("focused"),
           ),
         ).cast(),
@@ -3476,8 +3470,8 @@ async test "listening ports distinguish IPv4-only, empty and unavailable snapsho
       )
       assert_true(
         @js.any(
-          rows.evaluate_full(
-            Function(element_probe),
+          rows.call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("verticalScroll"),
           ),
         ).cast(),
@@ -3571,8 +3565,8 @@ async test "on-demand process snapshots distinguish missing, empty and failed re
       rows.filter(has_text="100\t1\t—\tS\t<worker>\t—").wait_for()
       assert_true(
         @js.any(
-          rows.evaluate_full(
-            Function(element_probe),
+          rows.call_probe(
+            "inspectElement",
             arg=@pw.JsValue::from_string("verticalScroll"),
           ),
         ).cast(),
@@ -3683,8 +3677,8 @@ async test "filesystem space keeps reserved blocks and absent mounts distinct" {
           page.emulate_media(color_scheme=theme_of(color_scheme))
           assert_true(
             @js.any(
-              refresh.evaluate_full(
-                Function(element_probe),
+              refresh.call_probe(
+                "inspectElement",
                 arg=@pw.JsValue::from_string("touchTarget"),
               ),
             ).cast(),
@@ -3877,16 +3871,16 @@ async test "kernel diagnostics show a bounded snapshot in both languages" {
           page.emulate_media(color_scheme=theme_of(color_scheme))
           assert_true(
             @js.any(
-              output.evaluate_full(
-                Function(element_probe),
+              output.call_probe(
+                "inspectElement",
                 arg=@pw.JsValue::from_string("verticalScroll"),
               ),
             ).cast(),
           )
           assert_true(
             @js.any(
-              source.evaluate_full(
-                Function(element_probe),
+              source.call_probe(
+                "inspectElement",
                 arg=@pw.JsValue::from_string("tall"),
               ),
             ).cast(),
@@ -3999,8 +3993,8 @@ async test "kernel diagnostics show a bounded snapshot in both languages" {
           page.emulate_media(color_scheme=theme_of(color_scheme))
           assert_true(
             @js.any(
-              output.evaluate_full(
-                Function(element_probe),
+              output.call_probe(
+                "inspectElement",
                 arg=@pw.JsValue::from_string("fits"),
               ),
             ).cast(),
@@ -4086,8 +4080,8 @@ async test "switching matches a fresh dashboard in either language" {
   same(page.locator("#filename").text_content().unwrap_or(""), "<draft>.olst")
   same(
     @js.any(
-      file.evaluate_full(
-        Function(element_probe),
+      file.call_probe(
+        "inspectElement",
         arg=@pw.JsValue::from_string("fileName"),
       ),
     ),
@@ -4137,8 +4131,8 @@ async test "language changes retain the editor, paused chart and running trial" 
     input.fill("10.42.0.138")
     ignore(
       @js.any(
-        input.evaluate_full(
-          Function(element_probe),
+        input.call_probe(
+          "inspectElement",
           arg=@pw.JsValue::from_string("rememberDraft"),
         ),
       ),

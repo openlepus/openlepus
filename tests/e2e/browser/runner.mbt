@@ -104,10 +104,28 @@ pub async fn browser(
 }
 
 ///|
-pub async fn install_dashboard_probe(page : @playwright.Page) -> Unit {
-  let script = @playwright.PageAddInitScriptArgScriptRecord::new(
-    path=@env.get_env_var("OPENLEPUS_ROOT").unwrap() +
-      "/tests/e2e/browser/_build/js/debug/build/dashboard/probe/probe.js",
+pub async fn install_probe(page : @playwright.Page, suite : String) -> Unit {
+  let root = @env.get_env_var("OPENLEPUS_ROOT").unwrap_or(
+    @env.current_dir().unwrap() + "/../../..",
   )
-  ignore(page.add_init_script_full(Record(script)))
+  ignore(
+    page.install_probe(
+      root +
+      "/tests/e2e/browser/_build/js/debug/build/" +
+      suite +
+      "/probe/probe.js",
+    ),
+  )
+}
+
+///|
+pub async fn check_width(
+  page : @playwright.Page,
+  image~ : Bool = false,
+) -> Unit {
+  let size = page.viewport_metrics()
+  assert_true(size.document_width <= size.inner_width)
+  if image {
+    assert_true(size.first_image_width.unwrap_or(0) > 0)
+  }
 }

@@ -274,6 +274,7 @@ async test "Wasm upload reports real byte progress and sends the selected file" 
     @runner.browser(
       (fixture, browser) => {
         let page = browser.new_page()
+        @runner.install_probe(page, "rescue-subscription")
         ignore(page.goto(fixture.url()))
         page.locator("#result").filter(has_text="ready").wait_for()
         page.locator("#rebind").click()
@@ -292,14 +293,11 @@ async test "Wasm upload reports real byte progress and sends the selected file" 
         page.locator("#filename").filter(has_text="fixture.bin").wait_for()
         page.locator("#install").click()
         page.locator("#busy").filter(has_text="true").wait_for()
-        let progress = page.wait_for_function_full(
-          String(
-            "document.querySelector('#upload-progress').value > 0 && document.querySelector('#upload-progress').value < 1",
-          ),
+        page.wait_for_probe(
+          "uploadInFlight",
           polling=Float(10.0),
           timeout=10000,
         )
-        progress.dispose()
         page
         .locator("#update-result")
         .filter(has_text="received")
@@ -311,14 +309,11 @@ async test "Wasm upload reports real byte progress and sends the selected file" 
         // A replacement binding must submit once. Suspension cancels an active
         // upload and drops both progress and completion callbacks.
         page.locator("#install").click()
-        let partial = page.wait_for_function_full(
-          String(
-            "document.querySelector('#upload-progress').value > 0 && document.querySelector('#upload-progress').value < 1",
-          ),
+        page.wait_for_probe(
+          "uploadInFlight",
           polling=Float(10.0),
           timeout=10000,
         )
-        partial.dispose()
         page.locator("#release").click()
         let cancelled = page.locator("#update-result").text_content()
         assert_eq(page.locator("#busy").text_content(), Some("false"))

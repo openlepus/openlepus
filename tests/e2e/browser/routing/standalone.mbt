@@ -211,12 +211,7 @@ async fn standalone(browser : @pw.Browser, origin : String) -> Unit {
   }
   async fn layout(width : Int32) -> Unit {
     page.set_viewport_size(width~, height=768)
-    assert_eq(
-      page.evaluate(
-        "document.documentElement.scrollWidth<=innerWidth && document.images[0].naturalWidth>0",
-      ),
-      true,
-    )
+    @runner.check_width(page, image=true)
   }
   projection()
   layout(390)

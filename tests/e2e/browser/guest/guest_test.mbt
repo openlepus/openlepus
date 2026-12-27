@@ -1,6 +1,6 @@
 ///|
 async fn count(page : @pw.Page, key : String) -> Int32 {
-  guard page.evaluate(key) is Number(n, ..) else {
+  guard page.read_global(key) is Number(n, ..) else {
     fail("invalid observation count")
   }
   n.to_int()
@@ -18,7 +18,7 @@ async fn check_readings(
       @async.sleep(50)
     }
   })
-  guard page.evaluate("guestSnapshot")
+  guard page.read_global("guestSnapshot")
     is {
       "system.hostname": "openlepus-virt",
       "system.memory": { "total_bytes": String(bytes), .. },
@@ -65,7 +65,7 @@ async test "Chrome keeps the same document across ARM64 service and guest restar
           }
         }),
       )
-      @runner.install_dashboard_probe(page)
+      @runner.install_probe(page, "dashboard")
       ignore(page.goto(fixture.url() + "#guest"))
       check_readings(fixture, page, 0)
       assert_eq(navigations, 1)

@@ -5,16 +5,7 @@ async fn rescue_page(browser : @pw.Browser) -> @pw.Page {
       @pw.BrowserNewPageOptionViewportRecord::new(width=390, height=844),
     ),
   )
-  ignore(
-    page.add_init_script_full(
-      Record(
-        @pw.PageAddInitScriptArgScriptRecord::new(
-          path=option("ROOT") +
-            "/tests/e2e/browser/_build/js/debug/build/routing/probe/probe.js",
-        ),
-      ),
-    ),
-  )
+  @runner.install_probe(page, "routing")
   page
 }
 
@@ -26,7 +17,7 @@ async fn approve(page : @pw.Page, code : String) -> Unit {
 
 ///|
 async fn submit_image(page : @pw.Page, message : String) -> Unit {
-  ignore(page.evaluate("window.watchUpload()"))
+  ignore(page.call_probe("watchUpload"))
   page.locator("#install").click()
   finish_upload(page, 200, message)
 }
@@ -39,7 +30,7 @@ async fn finish_upload(
   message : String,
 ) -> Unit {
   let response = @async.with_timeout(120000, () => {
-    page.evaluate("window.finishUpload()")
+    page.call_probe("finishUpload")
   })
   assert_eq(response, [Json::number(status.to_double()), Json::string(message)])
 }
@@ -69,25 +60,14 @@ async fn upload_probe(browser : @pw.Browser) -> Unit {
     ),
   )
   ignore(page.goto("http://127.0.0.1/"))
-  ignore(
-    page.evaluate("window.requestAnimationFrame=()=>0; window.watchUpload()"),
-  )
-  assert_eq(page.evaluate("window.finishUpload()"), Json::null())
+  ignore(page.call_probe("watchWithoutFrames"))
+  assert_eq(page.call_probe("finishUpload"), Json::null())
   for
     (path, status, expected) in [
       ("/install", 200, message),
       ("/api/v1/update", 422, invalid),
     ] {
-    ignore(
-      page.evaluate(
-        (
-          $|window.watchUpload();
-          $|const request = new XMLHttpRequest();
-          $|request.open("POST", "\{path}");
-          $|request.send("fixture");
-        ),
-      ),
-    )
+    ignore(page.call_probe("sendFixture", args=[Json::string(path)]))
     finish_upload(page, status, expected)
   }
   assert_eq(errors, 0)
@@ -180,12 +160,7 @@ async fn rescue(
     page.locator("#install:enabled").wait_for()
   }
   act("idle")
-  assert_eq(
-    page.evaluate(
-      "Promise.all(['/mark.webp','/transfer.js','/recovery.wasm'].map(async path=>{const r=await fetch(path);return r.ok&&(await r.arrayBuffer()).byteLength>0}))",
-    ),
-    [true, true, true],
-  )
+  assert_eq(page.call_probe("rescueAssets"), [true, true, true])
   act("close")
   if !repair {
     assert_eq(
@@ -202,16 +177,8 @@ async fn rescue(
     Some(if repair { "damaged" } else { "blank" }),
   )
   page.locator("#install:enabled").wait_for()
-  assert_eq(
-    page.evaluate(
-      "(()=>{const rect=s=>document.querySelector(s).getBoundingClientRect();return rect('h1').left<=16 && rect('#approval').left===rect('h1').left && rect('#install').height>=44 && rect('#approval').height>=44})()",
-    ),
-    true,
-  )
-  assert_eq(
-    page.evaluate("document.documentElement.scrollWidth<=innerWidth"),
-    true,
-  )
+  assert_eq(page.call_probe("rescueLayout"), true)
+  @runner.check_width(page)
   let screenshots = @env.get_env_var("RESCUE_SCREENSHOTS").unwrap_or("") != ""
   if screenshots {
     ignore(
@@ -290,14 +257,14 @@ async fn rescue(
       }),
     )
   }
-  let draft = "[document.activeElement.id,scrollY,document.querySelector('#approval').value==='draft']"
+
   act("header")
   act("close")
   act("intact")
   page.set_viewport_size(width=1024, height=440)
   page.locator("#approval").fill("draft")
   page.locator("#language").focus()
-  ignore(page.evaluate("scrollTo(0,24)"))
+  page.scroll_to(0, 24)
   act("write")
   observer.locator("#activity[data-state=writing]").wait_for(timeout=3000)
   ignore(observer.reload_full(timeout=3000))
@@ -317,7 +284,7 @@ async fn rescue(
     }
     ignore(@string.parse_int(value))
   }
-  assert_eq(page.evaluate(draft), ["language", 24, true])
+  assert_eq(page.call_probe("approvalDraft"), ["language", 24, true])
   assert_eq(status(operation), 503)
   assert_true(submit.is_disabled())
   act("close")
@@ -329,7 +296,7 @@ async fn rescue(
       view.locator("h1[data-state=incomplete]").wait_for()
     }
   }
-  assert_eq(page.evaluate(draft), ["language", 24, true])
+  assert_eq(page.call_probe("approvalDraft"), ["language", 24, true])
   assert_eq(uploads, 0)
   page.set_viewport_size(width=1024, height=768)
   act("first")
@@ -370,10 +337,7 @@ async fn rescue(
   )
   .wait_for()
   assert_eq(uploads, 2)
-  assert_eq(
-    page.evaluate("document.documentElement.scrollWidth<=innerWidth"),
-    true,
-  )
+  @runner.check_width(page)
   if screenshots {
     ignore(
       page.screenshot(
@@ -387,7 +351,7 @@ async fn rescue(
   @async.with_task_group(group => {
     if screenshots {
       group.spawn_bg(() => {
-        observer.wait_for_function("window.deviceWrites.some(n=>n>=25)")
+        observer.wait_for_probe("wroteAtLeast", args=[25])
         ignore(
           observer.screenshot(
             path=option("BUILD_DIR") +
@@ -413,10 +377,7 @@ async fn rescue(
   check_writes(observer)
   assert_eq(uploads, 3)
   assert_true(observer.locator("#install").is_disabled())
-  assert_eq(
-    page.evaluate("document.getElementById('upload-progress').value"),
-    1,
-  )
+  assert_eq(page.call_probe("uploadProgress"), 1)
   assert_true(observer.locator("#write-progress").is_hidden())
   assert_eq(external, 0)
   assert_eq(errors, 0)
