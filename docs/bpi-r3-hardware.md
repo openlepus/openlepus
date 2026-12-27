@@ -79,6 +79,43 @@ in the BPI-R3 emulator. Only disposable emulator copies are expanded to 256 MiB.
 
 The native Shell build is for isolated maintenance only. Anyone with console access can use it without a password. Keep it out of release media.
 
+### First installation on Compact media
+
+The [selection and range rules](../libs/model/rescue/compact.mbt) define
+the installer contract. Current Compact Rescue remains read-only. The
+[virtual installer](firmware.md) uses a different disk layout.
+
+Only accept a single matching BPI-R3 SD target. Verify the board, sector
+size, both GPTs, expected partition identities and extents, and the
+provisioned installer identity before opening it for writes. A larger
+card alone cannot identify a target. Refuse missing, ambiguous, damaged
+or unfamiliar layouts and keep diagnostics available.
+
+| Destination | Allowed 512-byte sectors (inclusive) | Writer |
+| --- | --- | --- |
+| Installation receipt in p6 | 90112 | Rescue records the authorized package before writing either payload. |
+| Boot selection in p6 | 90113 | The boot policy serializes installation, trial consumption and confirmation across boots. |
+| FIT in p7 | 131072–163839 | Rescue writes the signed package’s kernel and device tree. |
+| SquashFS in p9 | 229376–262143 | Rescue writes the matching read-only root. |
+
+Keep the GPTs, p1–p5, remaining p6, p8 and all other storage outside
+installer writes. Linux owns state in p8. Preserve identity, calibration
+and the independent Rescue image. Require local authorization, explicit
+confirmation and a signed manifest binding the target, lengths and
+digests. Verify each block before writing. Only a fresh installation or
+a retry matching the durable receipt is eligible. Flush and read back
+each record and verify both stored payloads before publishing Pending.
+
+On reset, an explicit recovery request from the boot menu takes priority.
+Missing, inconsistent or incomplete records and failed payload checks
+also enter Rescue. For Pending, the boot adapter must persist and read
+back Attempted before transferring control. On failure stay in Rescue.
+Only the matching Linux trial can publish Confirmed after the intended
+root mounts and the wired controller and management service are ready.
+A reset before confirmation returns to Rescue. A valid Confirmed system
+boots directly. Losing a browser connection never changes boot selection
+or authorizes a reinstall.
+
 ## Before physical use
 
 Verify the manifest, actual sector count, GPT copies and whole-card readback. Preserve a known-good boot path. Never use the watchdog fault-injection image on hardware. A successful [emulated boot](testing.md#boot-from-a-virtual-microsd-card) cannot establish physical port mapping or cold-start reliability. Track those checks in [H1](https://github.com/openlepus/openlepus/issues/13).
