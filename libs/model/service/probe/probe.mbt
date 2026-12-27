@@ -6,7 +6,7 @@ pub const DELAY_MS : UInt32 = 200U
 priv enum State {
   Stopped
   Idle
-  Pending(UInt32, Byte, Byte)
+  Pending(UInt32, UInt32)
 }
 
 ///|
@@ -30,11 +30,37 @@ pub fn Probe::receive(
   now_ms : UInt32,
   packet : BytesView,
 ) -> Bytes? {
-  guard self.state is Idle && packet is [b'W', b'R', hi, lo] else {
+  guard packet is [u32be(word)] else { return None }
+  reply_bytes(self.receive_word(now_ms, word))
+}
+
+///|
+/// The firmware transport exchanges exactly four bytes in network order.
+/// Zero is never a valid AC or TM reply and denotes silence.
+pub fn Probe::receive_word(
+  self : Probe,
+  now_ms : UInt32,
+  word : UInt32,
+) -> UInt32 {
+  guard self.state is Idle && word >> 16 == 0x5752U else { return 0U }
+  let nonce = word & 0xffffU
+  self.state = Pending(now_ms, nonce)
+  0x41430000U | nonce
+}
+
+///|
+fn reply_bytes(word : UInt32) -> Bytes? {
+  if word == 0U {
     return None
   }
-  self.state = Pending(now_ms, hi, lo)
-  Some(Bytes::from_array([b'A', b'C', hi, lo]))
+  Some(
+    Bytes::from_array([
+      (word >> 24).to_byte(),
+      (word >> 16).to_byte(),
+      (word >> 8).to_byte(),
+      word.to_byte(),
+    ]),
+  )
 }
 
 ///|
@@ -42,11 +68,17 @@ pub fn Probe::receive(
 /// wraparound. Poll within half the clock range so an old tick from a prior
 /// run cannot expire a newly accepted request.
 pub fn Probe::tick(self : Probe, now_ms : UInt32) -> Bytes? {
-  guard self.state is Pending(start, hi, lo) else { return None }
+  reply_bytes(self.tick_word(now_ms))
+}
+
+///|
+/// Same single slot and silence convention as receive_word.
+pub fn Probe::tick_word(self : Probe, now_ms : UInt32) -> UInt32 {
+  guard self.state is Pending(start, nonce) else { return 0U }
   let elapsed = now_ms - start
-  guard reply_due(elapsed) else { return None }
+  guard reply_due(elapsed) else { return 0U }
   self.state = Idle
-  Some(Bytes::from_array([b'T', b'M', hi, lo]))
+  0x544d0000U | nonce
 }
 
 ///|

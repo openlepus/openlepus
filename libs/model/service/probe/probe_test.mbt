@@ -58,3 +58,16 @@ test "stop and reset discard old replies and stale ticks" {
   assert_eq(p.tick(500U), None)
   assert_eq(p.tick(600U), Some(b"TM04"))
 }
+
+///|
+test "word and byte callers share the same binary nonce, slot and deadline" {
+  let p = @probe.Probe::new()
+  assert_eq(p.receive_word(0U, 0x57530000U), 0U)
+  assert_eq(p.receive_word(5U, 0x57520000U), 0x41430000U)
+  assert_eq(p.receive(6U, b"WRab"[:]), None)
+  assert_eq(p.tick_word(204U), 0U)
+  assert_eq(p.tick(205U), Some(b"TM\x00\x00"))
+  assert_eq(p.receive(210U, b"WR\xff\x80"[:]), Some(b"AC\xff\x80"))
+  assert_eq(p.tick_word(410U), 0x544dff80U)
+  assert_eq(p.tick_word(411U), 0U)
+}

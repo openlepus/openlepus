@@ -1,6 +1,8 @@
 // Test firmware only. The raw lwIP callbacks and timer share one pump.
+#include <string.h>
 #include "service.h"
 #include <lwip/sys.h>
+#include <lwip/netif.h>
 #include <lwip/udp.h>
 
 static struct udp_pcb *listener;
@@ -16,9 +18,10 @@ static err_t send_reply(u32_t word) {
   if (!p)
     return ERR_MEM;
   word = lwip_htonl(word);
-  err_t result = pbuf_take(p, &word, sizeof(word));
-  if (result == ERR_OK)
-    result = udp_sendto(listener, p, &pending.address, pending.port);
+  // PBUF_RAM owns a contiguous payload for this four-byte reply.
+  MEMCPY(p->payload, &word, sizeof(word));
+  err_t result = udp_sendto_if_src(listener, p, &pending.address, pending.port,
+                                   netif_default, service_address());
   pbuf_free(p);
   return result;
 }
