@@ -27,19 +27,20 @@ fn watch_batches(guest~ : Bool = false) -> Unit {
     imports : @js.Any,
     options : @js.Any,
   ) {
-    let browser = imports["browser"]
-    let observe = browser["observe"]
-    browser["observe"] = @js.any(fn(
-      path : @js.Any,
-      id : @js.Any,
+    let browser = imports["ui.http"]
+    let observe = browser["Request_stream"]
+    browser["Request_stream"] = @js.any(fn(
+      request : @js.Any,
       body : @js.Any,
+      timeout : @js.Any,
+      accept : @js.Any,
       chunk : @js.Any,
       end : @js.Any,
     ) {
       generation += 1
       let current = generation
       let mut pending = ""
-      let capture = @js.from_fn2(fn(seq : @js.Any, text : String) {
+      let capture = @js.from_fn1(fn(text : String) {
         if (guest && current == generation) ||
           (current == target && @js.is_null(revision)) {
           let frames = (pending + text).split("\n\n").to_array()
@@ -62,9 +63,9 @@ fn watch_batches(guest~ : Bool = false) -> Unit {
             }
           }
         }
-        chunk._invoke([seq, @js.any(text)])
+        chunk._invoke([@js.any(text)])
       })
-      observe._invoke([path, id, body, capture, end])
+      observe._invoke([request, body, timeout, accept, capture, end])
     })
     instantiate._invoke([source, imports, options])
   })

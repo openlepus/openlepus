@@ -2,6 +2,7 @@
 /// Tap the same decoded chunks as the dashboard, before its callback
 /// can replace the active selection. No second HTTP stream is opened.
 fn watch(window : @js.Any) -> Unit {
+  let mut generation = 0
   let wasm = window["WebAssembly"]
   let instantiate = wasm["instantiateStreaming"]._call("bind", [wasm])
   wasm["instantiateStreaming"] = @js.from_fn3(fn(
@@ -9,19 +10,22 @@ fn watch(window : @js.Any) -> Unit {
     imports : @js.Any,
     options : @js.Any,
   ) {
-    let browser = imports["browser"]
-    if !@js.is_undefined(browser) && !@js.is_undefined(browser["observe"]) {
-      let original = browser["observe"]
-      browser["observe"] = @js.any(fn(
-        path : @js.Any,
-        id : @js.Any,
+    let browser = imports["ui.http"]
+    if !@js.is_undefined(browser) &&
+      !@js.is_undefined(browser["Request_stream"]) {
+      let original = browser["Request_stream"]
+      browser["Request_stream"] = @js.any(fn(
+        request : @js.Any,
         body : @js.Any,
+        timeout : @js.Any,
+        accept : @js.Any,
         chunk : @js.Any,
         end : @js.Any,
       ) {
+        generation += 1
         let key = window["performance"]["timeOrigin"].to_string() +
           "/" +
-          id.to_string()
+          generation.to_string()
         let history = !@js.is_undefined(
           @js.json_parse(body.to_string())["watch"],
         )
@@ -38,7 +42,7 @@ fn watch(window : @js.Any) -> Unit {
         let leave = @js.from_fn0(() => publish(@js.any("")))
         ignore(window._call("addEventListener", [@js.any("pagehide"), leave]))
         let mut pending = ""
-        let capture = @js.from_fn2(fn(seq : @js.Any, text : String) {
+        let capture = @js.from_fn1(fn(text : String) {
           let parts = (pending + text).split("\n\n").to_array()
           pending = parts[parts.length() - 1].to_owned()
           for part in parts[:parts.length() - 1] {
@@ -46,18 +50,24 @@ fn watch(window : @js.Any) -> Unit {
               publish(@js.any(part[5:].trim().to_owned()))
             }
           }
-          chunk._invoke([seq, @js.any(text)])
+          chunk._invoke([@js.any(text)])
         })
-        original
-        ._invoke([path, id, body, capture, end])
-        ._call("finally", [
-          @js.from_fn0(() => {
+        let handle = original._invoke([
+          request, body, timeout, accept, capture, end,
+        ])
+        let release = handle["release"]._call("bind", [handle])
+        let mut released = false
+        handle["release"] = @js.from_fn0(() => {
+          if !released {
+            released = true
             ignore(
               window._call("removeEventListener", [@js.any("pagehide"), leave]),
             )
             publish(@js.any(""))
-          }),
-        ])
+          }
+          release._invoke([])
+        })
+        handle
       })
     }
     instantiate._invoke([source, imports, options])
