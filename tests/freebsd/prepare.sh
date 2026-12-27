@@ -13,7 +13,10 @@ chmod 0755 root
 cp "$repo"/tests/freebsd/{status,haltmgr} root/
 cp "$repo"/tests/freebsd/{netlab,client,lease} .
 mkdir -p wan
-echo 'OpenLepus WAN' >wan/index.html
+# BusyBox logs the path without query parameters. Give each phase its own URL.
+for phase in baseline trial43 mgrdown43 trial44 mgrdown44 rollbackWithoutManager; do
+  echo "OpenLepus WAN" >"wan/$phase"
+done
 clang --target=aarch64-unknown-freebsd14.4 --sysroot="${FREEBSD_SYSROOT:?}" \
   -I"$repo/platform/freebsd" -ffunction-sections -fdata-sections -O2 \
   -static -fuse-ld=lld -Wl,--gc-sections "$repo/tests/freebsd/probe.c" -o root/probe

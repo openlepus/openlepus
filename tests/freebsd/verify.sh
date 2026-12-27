@@ -29,7 +29,18 @@ grep -aEq 'PEER manager <- httpd DENY .*uid=0 ' boot.log
 nsenter -t "$(cat ns.pid)" -U -n -m --preserve-credentials -w"$PWD" \
   moon run "$here/../../tools/e2e.mbtx" -- freebsd-router "$(realpath "$here/../..")"
 for phase in baseline trial43 mgrdown43 trial44 mgrdown44 rollbackWithoutManager; do
-  grep -F '198.51.100.1 - -' wan.log | grep -F "GET /?phase=$phase HTTP/1.1\" 200"
+  # BusyBox versions log either "url:/path" or "GET /path".
+  awk -v path="/$phase" '
+    $1 !~ /^198\.51\.100\.1:[0-9]+:$/ { next }
+    $2 ~ /^url:/ || $2 == "GET" {
+      requested[$1] = ($2 == "url:" path || ($2 == "GET" && $3 == path))
+    }
+    $2 ~ /^response:/ {
+      if (requested[$1] && $2 == "response:200") ok = 1
+      delete requested[$1]
+    }
+    END { exit !ok }
+  ' wan.log
 done
 grep -am1 -F 'STAGE 4 ' boot.log
 for r in c h; do

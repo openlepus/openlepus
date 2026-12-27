@@ -24,15 +24,15 @@ and prepare the project's private LLVM core once with
 `bash tools/prepare-llvm.sh "$MOON_TOOLCHAIN_ROOT"` using a fresh absolute
 output path. Export MOON_TOOLCHAIN_ROOT and FREEBSD_SYSROOT. The latter
 must point to a FreeBSD 14.4 ARM64 base tree with usr/include, startup
-objects and static libraries. Install Python 3, GNU patch, Clang, LLD and
-OpenSSL. Run from the checkout root.
+objects and static libraries. Install Bash 4.4+, GNU findutils, GNU patch,
+Clang, LLD and OpenSSL. Run from the checkout root.
 
 ```bash
 bash platform/freebsd/build.sh
 file _build/freebsd/root/{router,dhcpd,dnsd}
 ```
 
-The [compiler driver](compile.py) replays the pinned LLVM build plan.
+The [compiler driver](build.sh) replays the pinned LLVM build plan.
 The [runtime patch](runtime.patch) adapts a temporary SDK copy for kqueue,
 sockets and file metadata. CI checks staged formatting and types.
 Cross-linking and the guest lab require separate local inputs.
@@ -64,7 +64,8 @@ console="comconsole"
 ```
 
 Install QEMU virt with EDK2, makefs, util-linux, iproute2, socat, dig,
-curl, ISC dhclient, Node, Chrome and the tests/e2e dependencies.
+curl, BusyBox with verbose httpd logging, ISC dhclient, Node, Chrome and
+the tests/e2e dependencies.
 Enable unprivileged user namespaces and TUN/TAP. Set REPO to the absolute
 checkout path, MAKEFS to its executable path, and CHROME to Chrome.
 Export these variables. In the fresh scratch directory, link the test runner where the verification script expects it, then prepare the guest and start the lab.
