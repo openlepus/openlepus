@@ -54,7 +54,7 @@ fn header(lang : @ui.Locale, scope : String) -> Html {
   el(Header, [
     el(Div, attrs=[Inline(@design.split_row), Class("wrap")], [
       brand(),
-      div("actions", [
+      actions([
         el(Span, attrs=[Inline(@design.scope_hint)], [
           icon("shield-check"),
           Text(scope),

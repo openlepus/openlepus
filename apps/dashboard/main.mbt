@@ -286,8 +286,10 @@ fn main {
       requests.clear()
       service_work.clear()
       service_ticket.val += 1
-      service_loading.val = false
-      service_submitting.val = false
+      if has(ServiceRestartRefresh) {
+        service_availability(None)
+        set_restart_phase(Idle)
+      }
       @transfer.suspend()
     },
     () => {

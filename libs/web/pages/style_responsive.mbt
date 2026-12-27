@@ -201,7 +201,7 @@ fn responsive_rules() -> @css.Stylesheet {
       Global(@panels.port_selector().descendant(@css.tag(Span)), [
         FontSize(Px(12)),
       ]),
-      Global(@css.class_name("evidence"), [FontSize(Px(12))]),
+      Global(@css.selector(evidence_style), [FontSize(Px(12))]),
       Global(
         @panels.port_selector().has([@css.adjacent(@panels.port_selector())]),
         [Padding([Px(12), Px(8), Px(12), Px(0)])],

@@ -1,4 +1,12 @@
 ///|
+let editor_style : @css.Style = [
+  Display(Grid),
+  Gap([Px(12)]),
+  Padding([Px(10), Px(0)]),
+  MinWidth(Px(0)),
+]
+
+///|
 fn settings_rules() -> @css.Stylesheet {
   [
     Include(@design.settings_panel),
@@ -36,7 +44,7 @@ fn settings_rules() -> @css.Stylesheet {
         @css.class_name("editor-toggle").disabled(),
         @css.selector(@design.settings_panel)
         .has([@css.attr_eq("aria-expanded", "false")])
-        .child(@css.class_name("editor")),
+        .child(@css.selector(editor_style)),
         @css.id("reset-form").not([@css.attr_eq("data-state", "open")]),
         @css.id("restart-form").not([@css.attr_eq("data-state", "open")]),
         @css.id("service-restart-review").not([
@@ -45,13 +53,8 @@ fn settings_rules() -> @css.Stylesheet {
       ],
       [Display(None)],
     ),
-    Global(@css.class_name("editor"), [
-      Display(Grid),
-      Gap([Px(12)]),
-      Padding([Px(10), Px(0)]),
-      MinWidth(Px(0)),
-    ]),
-    Global(@css.class_name("editor").child(@css.tag(Span)), [
+    Include(editor_style),
+    Global(@css.selector(editor_style).child(@css.tag(Span)), [
       Color(Var(@design.c_sub)),
       @design.caption,
       OverflowWrap(Anywhere),
@@ -67,13 +70,13 @@ fn settings_rules() -> @css.Stylesheet {
       MinWidth(Px(0)),
     ]),
     Global(
-      @css.class_name("editor")
+      @css.selector(editor_style)
       .has([@css.id("set-dhcp").checked()])
       .descendant(@css.class_name("wan-static")),
       [Display(None)],
     ),
     Global(
-      @css.class_name("editor").child(
+      @css.selector(editor_style).child(
         @css.tag(Label).has([@css.attr_eq("type", "checkbox")]),
       ),
       [
@@ -109,11 +112,11 @@ fn settings_rules() -> @css.Stylesheet {
     ),
     Global(
       @css.selector(@design.settings_panel).descendant(
-        @css.class_name("actions"),
+        @css.selector(action_style),
       ),
       [Gap([Px(10)]), FlexWrap(Wrap)],
     ),
-    Global(@css.class_name("editor").descendant(@css.tag(Button)), [
+    Global(@css.selector(editor_style).descendant(@css.tag(Button)), [
       Color(Var(@design.c_page)),
       Background([Var(@design.c_accent)]),
       Flex(Number(1)),
@@ -122,14 +125,17 @@ fn settings_rules() -> @css.Stylesheet {
       MinWidth(Min([Percent(100), Px(116)])),
     ]),
     Global(
-      @css.class_name("editor").descendant(@css.tag(Button).enabled().hover()),
+      @css.selector(editor_style).descendant(@css.tag(Button).enabled().hover()),
       [Color(Var(@design.c_page)), Background([Var(@design.c_text)])],
     ),
-    Global(@css.class_name("editor").descendant(@css.tag(Button).disabled()), [
-      Color(Var(@design.c_muted)),
-      Background([Var(@design.c_soft)]),
-      Opacity(Number(1)),
-    ]),
+    Global(
+      @css.selector(editor_style).descendant(@css.tag(Button).disabled()),
+      [
+        Color(Var(@design.c_muted)),
+        Background([Var(@design.c_soft)]),
+        Opacity(Number(1)),
+      ],
+    ),
     Group(
       [
         @css.id("show-reset").enabled(),
@@ -158,14 +164,14 @@ fn settings_rules() -> @css.Stylesheet {
     ]),
     Global(
       @css.selector(@design.settings_panel)
-      .descendant(@css.class_name("actions"))
+      .descendant(@css.selector(action_style))
       .descendant(@css.tag(Span)),
       [Width(Percent(100)), OverflowWrap(Anywhere), Color(Var(@design.c_sub))],
     ),
     Group(
       [
         @css.selector(@design.settings_panel)
-        .descendant(@css.class_name("actions"))
+        .descendant(@css.selector(action_style))
         .descendant(@css.tag(Span).empty()),
         @css.class_name("maintenance").has([@css.id("maintenance").empty()]),
         @css.id("status")
@@ -183,7 +189,7 @@ fn settings_rules() -> @css.Stylesheet {
     Global(
       @css.selector(@design.settings_panel)
       .has([@css.class_name("editor-toggle").disabled()])
-      .descendant(@css.class_name("actions"))
+      .descendant(@css.selector(action_style))
       .descendant(@css.attr_eq("role", "status")),
       [Color(Var(@design.c_warn)), FontWeight(600)],
     ),

@@ -20,7 +20,11 @@ fn interface_card(
 fn gateway_details(lang : @ui.Locale) -> Html {
   el(
     Div,
-    attrs=[Inline(@design.split_row), Class("gateway-details evidence")],
+    attrs=[
+      Inline(@design.split_row),
+      Class("gateway-details"),
+      Inline(evidence_style),
+    ],
     [
       el(Span, attrs=[Id(WanSource)], [Text("—")]),
       el(Span, [
@@ -72,7 +76,7 @@ fn diagnostics_card(lang : @ui.Locale, tf~ : Bool, system~ : Bool) -> Html {
             Void(Input, [Type("text"), Id(ProbeResolver), Dir("ltr")]),
           ]),
         ]),
-        div("actions", [
+        actions([
           el(Button, attrs=[Type("button"), Id(ProbeEcho)], [
             Text(lang.text(ProbeEcho)),
           ]),
@@ -133,55 +137,7 @@ fn diagnostics_card(lang : @ui.Locale, tf~ : Bool, system~ : Bool) -> Html {
           Text(lang.text(TableNext)),
         ]),
       ]),
-      div("service-restart", [
-        el(
-          Button,
-          attrs=[Id(ServiceRestartRefresh), Type("button"), Disabled],
-          [Text(lang.text(ServiceRestartRefresh))],
-        ),
-        div("actions", [
-          el(Button, attrs=[Id(ServiceRestartDns), Type("button"), Disabled], [
-            Text(lang.text(ServiceRestartDns)),
-          ]),
-          el(Button, attrs=[Id(ServiceRestartDhcp), Type("button"), Disabled], [
-            Text(lang.text(ServiceRestartDhcp)),
-          ]),
-        ]),
-        div("actions", [
-          el(
-            Button,
-            attrs=[Id(ServiceRestartHttps), Type("button"), Disabled],
-            [Text(lang.text(ServiceRestartHttps))],
-          ),
-          el(Button, attrs=[Id(ServiceRestartNtp), Type("button"), Disabled], [
-            Text(lang.text(ServiceRestartNtp)),
-          ]),
-        ]),
-        el(
-          Button,
-          attrs=[Id(ServiceRestartManager), Type("button"), Disabled],
-          [Text(lang.text(ServiceRestartManager))],
-        ),
-        el(
-          Button,
-          attrs=[Id(ServiceRestartNetwork), Type("button"), Disabled],
-          [Text(lang.text(ServiceRestartNetwork))],
-        ),
-        el(Div, attrs=[Id(ServiceRestartReview), Class("editor")], [
-          el(P, attrs=[Id(ServiceRestartLabel)], []),
-          div("actions", [
-            el(
-              Button,
-              attrs=[Id(ServiceRestartConfirm), Type("button"), Disabled],
-              [Text(lang.text(ConfirmRestart))],
-            ),
-            el(Button, attrs=[Id(ServiceRestartCancel), Type("button")], [
-              Text(lang.text(Cancel)),
-            ]),
-          ]),
-        ]),
-        el(P, attrs=[Id(ServiceRestartFeedback), Role("status")], []),
-      ]),
+      restart_panel(lang),
       el(Div, attrs=[Class("proc-files")], [
         el(Strong, [Text(lang.text(ProcTitle))]),
         el(
@@ -198,7 +154,7 @@ fn diagnostics_card(lang : @ui.Locale, tf~ : Bool, system~ : Bool) -> Html {
             ]),
           ],
         ),
-        div("proc-actions", [
+        el(Div, attrs=[Inline(proc_actions)], [
           el(Button, attrs=[Type("button"), Id(ProcRead)], [
             Text(lang.text(ProcRead)),
           ]),
@@ -272,7 +228,7 @@ fn clients_card(lang : @ui.Locale) -> Html {
     tools=[el(Span, attrs=[Id(LeaseCount)], [])],
     [
       el(Span, attrs=[Id(ServiceHealth), Role("status")], []),
-      el(Div, attrs=[Inline(@design.split_row), Class("evidence")], [
+      el(Div, attrs=[Inline(@design.split_row), Inline(evidence_style)], [
         el(Span, [Text(lang.text(LeaseInfo))]),
         el(Span, attrs=[Id(LeaseWhen)], []),
       ]),
@@ -308,10 +264,10 @@ fn trial_panel(
 ) -> Html {
   el(
     Div,
-    attrs=[Id(Panel(form.editor)), Class("editor")],
+    attrs=[Id(Panel(form.editor)), Inline(editor_style)],
     [
       ..fields,
-      div("actions", [
+      actions([
         el(Button, attrs=[Id(form.apply), Type("button"), Disabled], [
           Text(lang.text(form.apply_label)),
         ]),
@@ -360,4 +316,36 @@ fn network_heading(
     None => []
   }
   el(H2, attrs~, [icon(symbol), Text(title)])
+}
+
+///|
+fn restart_panel(lang : @ui.Locale) -> Html {
+  fn pending(id : @ui.Element, label : @ui.Message) -> Html {
+    el(Button, attrs=[Id(id), Type("button"), Disabled], [
+      Text(lang.text(label)),
+    ])
+  }
+  el(Div, [
+    pending(ServiceRestartRefresh, ServiceRestartRefresh),
+    actions([
+      pending(ServiceRestartDns, ServiceRestartDns),
+      pending(ServiceRestartDhcp, ServiceRestartDhcp),
+    ]),
+    actions([
+      pending(ServiceRestartHttps, ServiceRestartHttps),
+      pending(ServiceRestartNtp, ServiceRestartNtp),
+    ]),
+    pending(ServiceRestartManager, ServiceRestartManager),
+    pending(ServiceRestartNetwork, ServiceRestartNetwork),
+    el(Div, attrs=[Id(ServiceRestartReview), Inline(editor_style)], [
+      el(P, attrs=[Id(ServiceRestartLabel)], []),
+      actions([
+        pending(ServiceRestartConfirm, ConfirmRestart),
+        el(Button, attrs=[Id(ServiceRestartCancel), Type("button")], [
+          Text(lang.text(Cancel)),
+        ]),
+      ]),
+    ]),
+    el(P, attrs=[Id(ServiceRestartFeedback), Role("status")], []),
+  ])
 }

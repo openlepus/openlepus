@@ -19,3 +19,11 @@ fn el(tag : Tag, attrs~ : Array[Attr] = [], children : Array[Html]) -> Html {
 fn div(class_name : String, children : Array[Html]) -> Html {
   el(Div, attrs=[Class(class_name)], children)
 }
+
+///|
+let action_style : @css.Style = [..@design.centered_row]
+
+///|
+fn actions(children : Array[Html]) -> Html {
+  el(Div, attrs=[Inline(action_style)], children)
+}

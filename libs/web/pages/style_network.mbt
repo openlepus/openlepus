@@ -1,4 +1,20 @@
 ///|
+let proc_actions : @css.Style = [
+  Display(Flex),
+  AlignItems(Center),
+  JustifyContent(SpaceBetween),
+]
+
+///|
+let evidence_style : @css.Style = [
+  Color(Var(@design.c_muted)),
+  @design.caption,
+  OverflowWrap(Anywhere),
+  FlexWrap(Wrap),
+  Gap([Px(2), Px(12)]),
+]
+
+///|
 fn network_rules() -> @css.Stylesheet {
   [
     ..@panels.port_rules(),
@@ -23,13 +39,7 @@ fn network_rules() -> @css.Stylesheet {
     Global(@panels.port_selector().descendant(@css.tag(Span)), [
       WhiteSpace(PreLine),
     ]),
-    Global(@css.class_name("evidence"), [
-      Color(Var(@design.c_muted)),
-      @design.caption,
-      OverflowWrap(Anywhere),
-      FlexWrap(Wrap),
-      Gap([Px(2), Px(12)]),
-    ]),
+    Include(evidence_style),
     Global(
       @css.class_name("network").child(@css.class_name("gateway-details")),
       [GridColumn(Full), PaddingBottom(Px(6))],
@@ -48,7 +58,7 @@ fn network_rules() -> @css.Stylesheet {
         @css.id("wifi-toggle").attr_eq("data-state", "absent"),
         @css.class_name("wireless")
         .has([@css.id("wifi-toggle").attr_eq("data-state", "absent")])
-        .child(@css.class_name("editor")),
+        .child(@css.selector(editor_style)),
       ],
       [Display(None)],
     ),
@@ -160,7 +170,7 @@ fn network_rules() -> @css.Stylesheet {
       [GridTemplateColumns([MinMax(Zero, Fr(1))])],
     ),
     Global(
-      @css.class_name("network-probe").descendant(@css.class_name("actions")),
+      @css.class_name("network-probe").descendant(@css.selector(action_style)),
       [FlexWrap(Wrap), @design.field_gap],
     ),
     Global(@css.class_name("network-probe").descendant(@css.tag(Button)), [
@@ -244,11 +254,7 @@ fn network_rules() -> @css.Stylesheet {
       BorderTop([Px(1), Solid, Var(@design.c_border)]),
       Padding([Px(12), Px(0)]),
     ]),
-    Global(@css.class_name("proc-actions"), [
-      Display(Flex),
-      AlignItems(Center),
-      JustifyContent(SpaceBetween),
-    ]),
+    Include(proc_actions),
     Global(@css.id("proc-source"), [
       Width(Percent(100)),
       @design.control_height,

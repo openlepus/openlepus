@@ -63,7 +63,6 @@ fn dashboard_stylesheet(self : Styles) -> String {
       Group(
         [
           @css.class_name("brand"),
-          @css.class_name("actions"),
           @css.selector(@design.scope_hint),
           @css.class_name("name"),
           @css.class_name("feed"),
@@ -81,6 +80,7 @@ fn dashboard_stylesheet(self : Styles) -> String {
         ],
         [..@design.centered_row],
       ),
+      Include(action_style),
       Include(@design.split_row),
       Global(@css.class_name("legend"), [
         JustifyContent(SpaceBetween),

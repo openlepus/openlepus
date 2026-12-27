@@ -175,18 +175,21 @@ fn display_maintenance(
 
 ///|
 fn bind_system_readings() -> Unit {
-  ignore(
-    readings.controls(access => (access.install, access.reset, access.accept), flags => {
-      if has(Firmware(Install)) {
-        disabled(Firmware(Install), !flags.0)
-        disabled(Firmware(Bundle), !flags.0)
-        disabled(Accept, !flags.2)
-      }
-      disabled(ShowReset, !flags.1)
-      disabled(DoReset, !flags.1)
-    }),
-  )
-  ignore(
+  fn enable(ids : Array[@ui.Element], allowed : (@ui.Actions) -> Bool) -> Unit {
+    listeners.on_clear(
+      readings.controls(allowed, available => {
+        for id in ids {
+          disabled(id, !available)
+        }
+      }),
+    )
+  }
+  if has(Firmware(Install)) {
+    enable([Firmware(Install), Firmware(Bundle)], access => access.install)
+    enable([Accept], access => access.accept)
+  }
+  enable([ShowReset, DoReset], access => access.reset)
+  listeners.on_clear(
     readings.observe(values => values.maintenance, stage => {
       display_maintenance(stage)
       if operations.contains(System) {
@@ -194,7 +197,7 @@ fn bind_system_readings() -> Unit {
       }
     }),
   )
-  ignore(
+  listeners.on_clear(
     readings.timed(
       (net, uptime) => {
         (net.release, net.slot, net.trial, if net.trial { uptime } else { 0UL })

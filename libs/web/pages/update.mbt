@@ -12,7 +12,7 @@ fn update_card(lang : @ui.Locale, tf~ : Bool) -> Html {
       Div,
       attrs=[
         Id(Panel(System)),
-        Class("editor"),
+        Inline(editor_style),
         Tabindex(-1),
         AriaLabelledby([EditorTitle(System)]),
       ],
@@ -27,7 +27,7 @@ fn update_card(lang : @ui.Locale, tf~ : Bool) -> Html {
             ]),
             el(P, attrs=[Id(DiskResult), Role("status")], []),
             image_picker(lang),
-            div("actions", [
+            actions([
               el(
                 Button,
                 attrs=[Id(Firmware(Install)), Type("button"), Disabled],
@@ -39,7 +39,7 @@ fn update_card(lang : @ui.Locale, tf~ : Bool) -> Html {
             ]),
           ]
         },
-        div("actions", [
+        actions([
           el(Button, attrs=[Id(ShowRestart), Type("button"), Disabled], [
             Text(lang.text(RestartAction)),
           ]),
@@ -48,9 +48,9 @@ fn update_card(lang : @ui.Locale, tf~ : Bool) -> Html {
           ]),
           el(Span, attrs=[Id(Firmware(UpdateResult)), Role("status")], []),
         ]),
-        el(Div, attrs=[Id(RestartForm), Class("editor")], [
+        el(Div, attrs=[Id(RestartForm), Inline(editor_style)], [
           el(P, [Text(lang.text(RestartInfo))]),
-          div("actions", [
+          actions([
             el(Button, attrs=[Id(DoRestart), Type("button"), Disabled], [
               Text(lang.text(ConfirmRestart)),
             ]),
@@ -59,12 +59,12 @@ fn update_card(lang : @ui.Locale, tf~ : Bool) -> Html {
             ]),
           ]),
         ]),
-        el(Div, attrs=[Id(ResetForm), Class("editor")], [
+        el(Div, attrs=[Id(ResetForm), Inline(editor_style)], [
           el(Label, [
             Text(lang.text(ResetInfo)),
             Void(Input, [Id(ResetText), Type("text")]),
           ]),
-          div("actions", [
+          actions([
             el(Button, attrs=[Id(DoReset), Type("button"), Disabled], [
               Text(lang.text(Erase)),
             ]),

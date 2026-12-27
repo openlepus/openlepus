@@ -23,7 +23,7 @@ fn wireless_card(lang : @ui.Locale, summary~ : Bool, editor~ : Bool) -> Html {
     content.append([
       el(Strong, attrs=[Id(WifiName), Dir("auto")], []),
       el(Span, attrs=[Id(WifiClients)], []),
-      el(Span, attrs=[Id(WifiWhen), Class("evidence")], []),
+      el(Span, attrs=[Id(WifiWhen), Inline(evidence_style)], []),
     ])
   }
   if editor {
