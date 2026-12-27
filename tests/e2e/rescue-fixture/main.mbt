@@ -77,13 +77,10 @@ async fn prepare(
   } else {
     []
   }
-  let ui = @env.get_env_var("OPENLEPUS_UI_ROOT").unwrap_or(
-    "tests/e2e/rescue-fixture/.mooncakes/openlepus/ui",
-  )
   let js = @build.adapter(
     load(entry),
     children~,
-    root=ui,
+    root="tests/e2e/rescue-fixture/.mooncakes/openlepus/ui",
     shared="/transfer.js",
   )
   assets["/" + script + ".js"] = ("text/javascript", @utf8.encode(js))

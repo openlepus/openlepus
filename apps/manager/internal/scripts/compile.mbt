@@ -1,11 +1,6 @@
 ///|
-fn root() -> String {
-  @env.get_env_var("OPENLEPUS_UI_ROOT").unwrap_or(".mooncakes/openlepus/ui")
-}
-
-///|
 pub async fn runtime() -> String {
-  @build.runtime(root=root())
+  @build.runtime()
 }
 
 ///|
@@ -14,7 +9,7 @@ pub async fn adapter(
   children~ : Array[Bytes] = [],
   shared~ : String = "/transfer.js",
 ) -> String {
-  @build.adapter(wasm, children~, root=root(), shared~)
+  @build.adapter(wasm, children~, shared~)
 }
 
 ///|
