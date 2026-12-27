@@ -69,6 +69,8 @@ build_dir=$(moon run tools/build.mbtx -- root)
 
 ### Boot from a virtual microSD card
 
+For a browser installation from UEFI to the router dashboard using DHCPv4, mDNS and HTTPS, follow the [QEMU walkthrough](showcase.md).
+
 Install the Linux and browser prerequisites above, `gdisk`, `gzip`, `u-boot-tools` and the device tree compiler with `fdtoverlay`, `fdtget` and `fdtput`. Use a private build directory. Keep `OPENLEPUS_SERVICES`, `OPENLEPUS_EFI` and `OPENLEPUS_DIRECT_EFI` unset.
 
 ```sh
@@ -99,7 +101,7 @@ Only the [isolated fixture](../tests/ntp/) adjusts time. The device observes NTP
 
 ## DNS in Web Rescue
 
-After [building the guests](#build-the-guests), follow the [firmware setup](firmware.md#reproduce-the-tests) and run `moon run tools/run.mbtx -- probe rescue`. Keep the test NIC on a private stream. The DHCP and DNS variant lets a directly attached client resolve `rescue.test` without an upstream. Check both [UDP and TCP](../tests/e2e/host/rescue/rescue_dns_test.mbt).
+After [building the guests](#build-the-guests), follow the [firmware setup](firmware.md#reproduce-the-tests) and run `moon run tools/run.mbtx -- probe rescue`. Keep the test NIC on a private stream. The separate DHCP and unicast DNS test variant lets a directly attached client resolve `rescue.test` without an upstream. Check both [UDP and TCP](../tests/e2e/host/rescue/rescue_dns_test.mbt).
 
 ## Refactoring tests
 

@@ -145,6 +145,8 @@ without the QEMU_R3 flag to check missing and ambiguous media separately.
 
 ### Browser installation on a personalized Compact card
 
+For interactive Chrome and automated runs, see the [QEMU walkthrough](showcase.md).
+
 Build the TF-local device, read-only Rescue and TF-local Rescue disk as
 [above](#compact-sd). Use a new private absolute `OPENLEPUS_BUILD_DIR`
 and `umask 077`. On Linux with OpenSSL, e2fsprogs and the board tools,

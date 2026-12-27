@@ -4,6 +4,8 @@
 
 **v0.0.1 正在准备发布。** 本指南适用于未核实出厂以太网地址的开发板，使用通用有线 TF 镜像。请等到有匹配的[发布包](https://github.com/openlepus/openlepus/releases)和介质清单后再操作。验收要求见[发布检查表](first-release.md)。
 
+先在虚拟机里体验安装，请使用[QEMU 操作手册](showcase_zh_CN.md)。演示使用单独配对的镜像和证书，通过 mDNS 从 `rescue.local` 切换至 `router.local`。
+
 > [!WARNING]
 > 管理页面无需登录，任何能访问页面的人都能管理路由器。请使用隔离的可信局域网。初始化后的卡内含设备私钥，请妥善保管。
 

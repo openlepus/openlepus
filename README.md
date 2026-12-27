@@ -29,12 +29,15 @@ image boots from a fresh TF card. Firmware with built-in Rescue can offer
 the same entry point without a separate boot card. Physical acceptance
 of this image is pending.
 
-1. Connect one computer to the isolated LAN and trust the two device certificates from the private kit. Keep the WAN disconnected.
-2. Open [Web Rescue](https://rescue.local). Check the BPI-R3 SD target and version, select the signed package, enter the device code and confirm installation and restart.
+1. Start the isolated QEMU lab using the walkthrough below. It starts Chrome with both device certificates trusted and the WAN disconnected.
+2. Open [Web Rescue](https://rescue.local). Select the signed package, check the BPI-R3 SD target and version, enter the device code and confirm installation and restart.
 3. Follow the write and verification progress. Keep the cable connected while the computer renews its lease. The browser opens the [router dashboard](https://router.local) when it becomes reachable.
 
-Rescue provides DHCPv4, mDNS and HTTPS. Linux also serves ordinary DNS.
-See the [Compact SD layout and recovery procedure](docs/bpi-r3-hardware.md#compact-sd).
+Both `.local` names resolve via mDNS on the wired LAN. Rescue assigns the client an address over DHCPv4 and serves the installer over HTTPS. Linux advertises `router.local` and also provides ordinary DNS.
+
+[QEMU walkthrough for people and agents](docs/showcase.md) · [Compact SD layout and recovery](docs/bpi-r3-hardware.md#compact-sd)
+
+![QEMU recording with shorter waits showing package selection, approval, restart and the router dashboard](assets/demo/rescue-en.gif)
 
 ## What the router does
 
@@ -62,7 +65,7 @@ Sans-I/O protocols process packets, events and time. Platform adapters handle I/
 
 ## Design FAQ
 
-### Why build DHCP, DNS and HTTP services?
+### Why build DHCP, DNS, mDNS and HTTP services?
 
 Many existing daemons expect a running OS with sockets, files and processes. Web Rescue needs to answer HTTP requests before Linux starts. UEFI can also give a directly connected computer an address and advertise `rescue.local` over mDNS. OpenLepus can reuse protocol decisions with firmware I/O, and builds the same Rescue server for UEFI and U-Boot. It still uses libraries such as lwIP for transport.
 

@@ -26,11 +26,15 @@ OpenLepus 是用 MoonBit 编写的开源家用路由器操作系统。通过网�
 
 BPI-R3 QEMU 演示在 Linux 启动前进入 Web Rescue。验证镜像使用全新 TF 卡引导。如果固件已内置 Rescue，可以直接进入，无需单独的引导卡。该镜像仍待真机验收。
 
-1. 将一台电脑接入隔离的 LAN，提前信任私有验收包中的两份设备证书。保持 WAN 断开。
+1. 按下方手册启动隔离的 QEMU 环境。工具自动启动 Chrome，在临时环境中信任两张设备证书，保持 WAN 断开。
 2. 打开 [Web Rescue](https://rescue.local)，选择签名安装包，核对 BPI-R3 SD 目标和版本，输入设备授权码，确认安装并重启。
 3. 在浏览器中查看写入和校验进度。保持网线连接，等待电脑更新租约。正式系统就绪后，浏览器会自动打开[路由管理页面](https://router.local)。
 
-救援模式提供 DHCPv4、mDNS 和 HTTPS，正式系统还提供常规 DNS 服务。详见 [Compact SD 布局与恢复流程](docs/bpi-r3-hardware.md#compact-sd)。
+两个 `.local` 名称都通过有线局域网内的 mDNS 解析。Rescue 用 DHCPv4 为电脑分配地址，通过 HTTPS 提供安装页面。正式系统接管后发布 `router.local`，并提供常规 DNS 服务。
+
+[QEMU 操作手册（人工与 Agent）](docs/showcase_zh_CN.md) · [Compact SD 布局与恢复流程](docs/bpi-r3-hardware.md#compact-sd)
+
+![QEMU 实录（已缩短等待时间）：选择安装包、授权写入、重启并进入路由管理页面](assets/demo/rescue-zh-CN.gif)
 
 ## 路由器功能
 
@@ -58,7 +62,7 @@ Sans-I/O 协议处理报文、事件和时间，平台适配器负责 I/O。Free
 
 ## 设计问答
 
-### 已有成熟的 DHCP、DNS 和 HTTP 服务，为什么还要自己开发？
+### 已有成熟的 DHCP、DNS、mDNS 和 HTTP 服务，为什么还要自己开发？
 
 许多现成服务依赖操作系统提供的套接字、文件和进程。Linux 尚未启动时，Web Rescue 就需要响应 HTTP 请求。在 UEFI 下，它还可以给直连电脑分配地址并通过 mDNS 发布 `rescue.local`。OpenLepus 把协议决策与 I/O 分开，既能在固件中复用协议逻辑，也能把同一个救援服务编译到 UEFI 和 U-Boot。传输层仍然复用 lwIP 等现有库。
 

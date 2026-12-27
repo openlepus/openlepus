@@ -182,6 +182,7 @@ async fn main {
   }
   match @env.args()[1:] {
     ["exercise"] => exercise(build, Clean)
+    ["manual"] => exercise(build, Manual)
     ["fault"] => exercise(build, Fault)
     ["retry"] => exercise(build, Retry)
     ["fallback"] => exercise(build, Fallback)
@@ -191,7 +192,7 @@ async fn main {
     ["board"] => card(build, true)
     _ =>
       fail(
-        "expected prepare, qemu, peer, exercise, fault, retry, fallback or board",
+        "expected prepare, qemu, peer, manual, exercise, fault, retry, fallback or board",
       )
   }
 }
@@ -202,8 +203,12 @@ async fn output(cmd : String, args : Array[String]) -> String {
 }
 
 ///|
-async fn lease(client : String, prefix : String) -> String {
-  for _ in 0..<36 {
+async fn lease(
+  client : String,
+  prefix : String,
+  attempts~ : Int32 = 36,
+) -> String {
+  for _ in 0..<attempts {
     let result = @process.run(
       client,
       ["udhcpc", "-i", "lab0", "-s", "/bin/true", "-t", "2", "-n", "-q", "-f"],
@@ -225,6 +230,7 @@ async fn lease(client : String, prefix : String) -> String {
 #derive(Eq)
 priv enum Scenario {
   Clean
+  Manual
   Fault
   Retry
   Fallback
@@ -298,7 +304,8 @@ async fn exercise(build : String, scenario : Scenario) -> Unit {
       kit + "/" + name + ".pem",
     ])
   }
-  @async.with_timeout(330000, () => {
+  let manual = scenario == Manual
+  @async.with_timeout(if manual { 900000 } else { 330000 }, () => {
     @async.with_task_group(group => {
       let vm = @process.spawn(
         group,
@@ -333,7 +340,11 @@ async fn exercise(build : String, scenario : Scenario) -> Unit {
           return
         }
         @async.sleep(50000)
-        let lan = lease(client, "10.42.0.")
+        let lan = lease(
+          client,
+          "10.42.0.",
+          attempts=if manual { 450 } else { 36 },
+        )
         run("ip", ["addr", "del", rescue + "/24", "dev", "lab0"])
         run("ip", ["addr", "add", lan + "/24", "dev", "lab0"])
         resolve("router.local", "10.42.0.1")
@@ -343,22 +354,56 @@ async fn exercise(build : String, scenario : Scenario) -> Unit {
         guard dns.contains("wired") else { fail("missing local DNS answer") }
         println("Confirmed wired DNS after DHCP renewal")
       })
-      run(
-        "node",
-        ["tests/e2e/browser/_build/js/debug/build/compact/compact.js"],
-        extra_env={
-          "HOME": dir,
-          "OPENLEPUS_WRITE_FAULT": if scenario == Fault {
-            "1"
-          } else {
-            "0"
+      if manual {
+        let en = @env.get_env_var("OPENLEPUS_LOCALE") != Some("zh-CN")
+        println(
+          "Use " + kit + "/compact-1.olup and the adjacent approval file.",
+        )
+        println(
+          "Close the lab browser after checking the dashboard. The lab stops after 15 minutes.",
+        )
+        run(
+          "google-chrome-stable",
+          [
+            "--user-data-dir=" + dir + "/chrome",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-background-mode",
+            "--no-proxy-server",
+            if en {
+              "--lang=en-US"
+            } else {
+              "--lang=zh-CN"
+            },
+            if en {
+              "https://rescue.local/en"
+            } else {
+              "https://rescue.local/"
+            },
+          ],
+          extra_env={ "HOME": dir },
+        )
+        if renewal.try_wait() is None {
+          fail("Browser closed before router DNS verification")
+        }
+      } else {
+        run(
+          "node",
+          ["tests/e2e/browser/_build/js/debug/build/compact/compact.js"],
+          extra_env={
+            "HOME": dir,
+            "OPENLEPUS_WRITE_FAULT": if scenario == Fault {
+              "1"
+            } else {
+              "0"
+            },
+            "OPENLEPUS_PACKAGE": kit + "/compact-1.olup",
+            "OPENLEPUS_APPROVAL": @fs.read_text(kit + "/approval")
+            .trim()
+            .to_owned(),
           },
-          "OPENLEPUS_PACKAGE": kit + "/compact-1.olup",
-          "OPENLEPUS_APPROVAL": @fs.read_text(kit + "/approval")
-          .trim()
-          .to_owned(),
-        },
-      )
+        )
+      }
       renewal.wait()
       let disk = @fs.open(card, mode=ReadOnly)
       defer disk.close()
@@ -383,6 +428,7 @@ async fn exercise(build : String, scenario : Scenario) -> Unit {
         b"OLR3GOOD" + id + Bytes::make(472, 0) else {
         fail("missing trial confirmation")
       }
+      println("Verified installed payloads and confirmed boot")
       if scenario == Clean {
         run("cp", [
           "--sparse=always",
