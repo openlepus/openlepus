@@ -5,7 +5,9 @@ pub fn multicast_due(
   elapsed_ms : UInt64,
   probe : Bool,
 ) -> Bool where {
-  proof_ensure: due => due == (elapsed_ms >= 1000UL || (probe && elapsed_ms >= 250UL)),
+  proof_ensure: due => {
+    due == (elapsed_ms >= 1000UL || (probe && elapsed_ms >= 250UL))
+  },
 } {
   if probe {
     elapsed_ms >= 250UL
