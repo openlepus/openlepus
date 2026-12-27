@@ -110,10 +110,6 @@ pub(all) enum Element {
   Reservations
   ReservationHint
   ReservationList
-  ReservationRow
-  ReservationMac(Int32)
-  ReservationIp(Int32)
-  RemoveReservation(Int32)
   Review(Editor)
   Remaining(Editor)
   Live
@@ -274,10 +270,6 @@ pub fn Element::id(self : Element) -> String {
     Reservations => "reservations"
     ReservationHint => "reservation-hint"
     ReservationList => "reservation-list"
-    ReservationRow => "reservation-row"
-    ReservationMac(i) => "reservation-mac-\{i}"
-    ReservationIp(i) => "reservation-ip-\{i}"
-    RemoveReservation(i) => "remove-reservation-\{i}"
     Live => "live"
     Accept => "accept"
     Apply => "apply"

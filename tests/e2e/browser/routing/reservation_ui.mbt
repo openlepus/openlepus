@@ -23,8 +23,22 @@ async fn reservation_ui(lab : Lab) -> Unit {
       view.locator("#confirm:enabled").wait_for()
       assert_true(view.locator("#reservations > button").is_disabled())
       if address is Some(ip) {
-        assert_eq(view.locator("#reservation-mac-0").input_value(), mac)
-        assert_eq(view.locator("#reservation-ip-0").input_value(), ip)
+        assert_eq(
+          view
+          .locator(
+            "#reservation-list > li:nth-child(1) label:first-child input",
+          )
+          .input_value(),
+          mac,
+        )
+        assert_eq(
+          view
+          .locator(
+            "#reservation-list > li:nth-child(1) label:nth-child(2) input",
+          )
+          .input_value(),
+          ip,
+        )
       } else {
         assert_eq(view.locator("#reservation-list li").count(), 0)
       }
@@ -39,8 +53,12 @@ async fn reservation_ui(lab : Lab) -> Unit {
   }
   zh.locator("#wired-toggle").click()
   zh.locator("#reservations > button").click()
-  zh.locator("#reservation-mac-0").fill(mac)
-  zh.locator("#reservation-ip-0").fill(saved)
+  zh
+  .locator("#reservation-list > li:nth-child(1) label:first-child input")
+  .fill(mac)
+  zh
+  .locator("#reservation-list > li:nth-child(1) label:nth-child(2) input")
+  .fill(saved)
   pending(zh, Some(saved))
   confirm(en)
   en
@@ -51,14 +69,21 @@ async fn reservation_ui(lab : Lab) -> Unit {
   .locator("#dhcp-status > span:first-child")
   .filter(has_text="可用 50 / 51")
   .wait_for()
-  en.locator("#reservation-ip-0").fill("10.42.0.121")
+  en
+  .locator("#reservation-list > li:nth-child(1) label:nth-child(2) input")
+  .fill("10.42.0.121")
   pending(en, Some("10.42.0.121"))
   expect("router", "^settings restored$", timeout=65000)
   for view in [zh, en] {
     view.locator("#reservations > button:enabled").wait_for()
-    assert_eq(view.locator("#reservation-ip-0").input_value(), saved)
+    assert_eq(
+      view
+      .locator("#reservation-list > li:nth-child(1) label:nth-child(2) input")
+      .input_value(),
+      saved,
+    )
   }
-  en.locator("#remove-reservation-0").click()
+  en.locator("#reservation-list > li:nth-child(1) > button").click()
   pending(en, None)
   confirm(zh)
   zh

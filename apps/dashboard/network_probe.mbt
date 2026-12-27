@@ -15,11 +15,7 @@ fn probe_submit(body : String, done : (String) -> Unit) -> Unit {
 }
 
 ///|
-fn probe_enabled(enabled : Bool) -> Unit {
-  for action in @ui.probe_actions {
-    @browser.disable_action(@panels.probe(action), !enabled)
-  }
-}
+let probing : @signals.Signal[Bool] = @signals.signal(false)
 
 ///|
 fn probe_result(response : @probe.Response) -> String {
@@ -57,7 +53,7 @@ fn probe_result(response : @probe.Response) -> String {
 
 ///|
 let probe_reply : (String) -> Unit = body => {
-  probe_enabled(true)
+  probing.set(false)
   let response = Some(@probe.Response::decode(body)) catch { _ => None }
   match response {
     None => {
@@ -91,7 +87,7 @@ fn start_probe(action : @ui.ProbeAction) -> Unit {
       return
     }
   }
-  probe_enabled(false)
+  probing.set(true)
   set_label(ProbeStatus, ProbeLoading)
   text(ProbeOutput, "")
   probe_submit(body, probe_reply)
@@ -102,6 +98,8 @@ fn bind_network_probe() -> Unit {
   attr(ProbeTarget, "maxlength", "254")
   attr(ProbeResolver, "maxlength", "15")
   for action in @ui.probe_actions {
-    listeners.mount_action(@panels.probe(action), start_probe)
+    controls.action(@panels.probe(action), start_probe, disabled=() => {
+      probing.get()
+    })
   }
 }

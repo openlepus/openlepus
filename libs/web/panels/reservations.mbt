@@ -6,17 +6,10 @@ pub let reservation_section : @components.EditorProps[@ui.Element, @ui.Message] 
 }
 
 ///|
-pub let mac_input : (Int32) -> @ui.Element = i => ReservationMac(i)
-
-///|
-pub let ip_input : (Int32) -> @ui.Element = i => ReservationIp(i)
-
-///|
 pub let editor : @components.Editor[@ui.Element, @ui.Message] = @components.editor(
   ReservationList,
-  ReservationRow,
-  [(ReservationMac, mac_input), (ReservationIp, ip_input)],
-  remove=(RemoveReservation, i => RemoveReservation(i)),
+  [ReservationMac, ReservationIp],
+  remove=RemoveReservation,
   add=AddReservation,
 )
 

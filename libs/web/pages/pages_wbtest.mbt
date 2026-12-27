@@ -231,7 +231,6 @@ test "both languages bind unique elements and expose only the profile's capabili
           Reservations,
           ReservationHint,
           ReservationList,
-          ReservationRow,
           WanSource,
           WanResolver,
           Dns,

@@ -13,7 +13,13 @@ fn swap_language(next : String) -> Bool {
 }
 
 ///|
-let labels : @browser.Labels = listeners.labels()
+let controls : @browser.Mount[@ui.Element, @ui.Message] = listeners.mount(
+  identify=@ui.Element::id,
+  text=tr,
+)
+
+///|
+let labels : @browser.Labels = controls.labels
 
 ///|
 fn localized(id : @ui.Element, render : () -> String) -> Unit {
@@ -44,9 +50,6 @@ fn change_language() -> Unit {
         text(TrafficWhen, tr(LastKnown))
       }
     }
-  }
-  for i in 0..<editor_rows.length() {
-    reservation_labels(i)
   }
   if last_leases.val is Some(view) {
     draw_leases(view)

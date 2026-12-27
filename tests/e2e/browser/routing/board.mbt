@@ -192,8 +192,12 @@ async fn reservations(lab : Lab, restore : Bool) -> Unit {
   let mac = "52:54:00:00:13:01"
   let fixed = "10.42.0.150"
   let editor = page.locator("#wired-toggle")
-  let address = page.locator("#reservation-ip-0")
-  let device = page.locator("#reservation-mac-0")
+  let address = page.locator(
+    "#reservation-list > li:nth-child(1) label:nth-child(2) input",
+  )
+  let device = page.locator(
+    "#reservation-list > li:nth-child(1) label:first-child input",
+  )
   if restore {
     let saved = @js.json_parse(option("SAVED"))
     assert_not_eq(json(saved["boot"]), json(before["boot_session"]))

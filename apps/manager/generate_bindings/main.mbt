@@ -47,9 +47,6 @@ async fn main {
               @compiler.binding_name(port) + "-" + id,
             )
           }
-        "ReservationMac(Int32)"
-        | "ReservationIp(Int32)"
-        | "RemoveReservation(Int32)" => arm(symbol + "(i)", id + "-\\{i}")
         "Activity" if !firmware => arm(symbol, "device-activity")
         _ if !entry.contains("(") => arm(symbol, id)
         _ => ()

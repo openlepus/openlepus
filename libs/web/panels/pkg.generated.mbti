@@ -18,10 +18,6 @@ pub let editor : @components.Editor[@ui.Element, @ui.Message]
 
 pub let install : @components.ButtonProps[@ui.Element, @ui.Message]
 
-pub fn ip_input(Int32) -> @ui.Element
-
-pub fn mac_input(Int32) -> @ui.Element
-
 pub fn port(@ui.Port) -> Array[@components.Field[@ui.Element, @model.PortStatus, Reading]]
 
 pub fn port_card(@ui.Locale, @ui.Port, heading~ : (String, String) -> @html.Node[@ui.Element], details~ : Array[@html.Node[@ui.Element]]) -> @html.Node[@ui.Element]

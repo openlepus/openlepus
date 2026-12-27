@@ -230,10 +230,6 @@ pub(all) enum Element {
   Reservations
   ReservationHint
   ReservationList
-  ReservationRow
-  ReservationMac(Int32)
-  ReservationIp(Int32)
-  RemoveReservation(Int32)
   Review(Editor)
   Remaining(Editor)
   Live

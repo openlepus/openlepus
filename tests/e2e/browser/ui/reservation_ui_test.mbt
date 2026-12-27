@@ -12,8 +12,12 @@ async test "DHCP reservations use the wired trial, preserve drafts and distingui
       let network = d.network
       let en = lang == "en"
       let add = page.locator("#reservations > button")
-      let mac = page.locator("#reservation-mac-0")
-      let ip = page.locator("#reservation-ip-0")
+      let mac = page.locator(
+        "#reservation-list > li:nth-child(1) label:first-child input",
+      )
+      let ip = page.locator(
+        "#reservation-list > li:nth-child(1) label:nth-child(2) input",
+      )
       let apply = page.locator("#apply")
       let result = page.locator("#result")
       let list = page.locator("#reservation-list")
@@ -123,13 +127,21 @@ async test "DHCP reservations use the wired trial, preserve drafts and distingui
       )
       ip.fill(peer["address"].to_string())
       add.click()
-      page.locator("#reservation-mac-1").fill(peer["mac"].to_string())
-      page.locator("#reservation-ip-1").fill("10.42.0.121")
+      page
+      .locator("#reservation-list > li:nth-child(2) label:first-child input")
+      .fill(peer["mac"].to_string())
+      page
+      .locator("#reservation-list > li:nth-child(2) label:nth-child(2) input")
+      .fill("10.42.0.121")
       validation(
         "每条预留的 MAC 地址和 IP 地址都必须唯一。", "Use a different MAC address and IP address for each reservation.",
       )
-      page.locator("#reservation-mac-1").fill("02:00:00:00:00:ac")
-      page.locator("#reservation-ip-1").fill(peer["address"].to_string())
+      page
+      .locator("#reservation-list > li:nth-child(2) label:first-child input")
+      .fill("02:00:00:00:00:ac")
+      page
+      .locator("#reservation-list > li:nth-child(2) label:nth-child(2) input")
+      .fill(peer["address"].to_string())
       validation(
         "每条预留的 MAC 地址和 IP 地址都必须唯一。", "Use a different MAC address and IP address for each reservation.",
       )
@@ -190,7 +202,11 @@ async test "DHCP reservations use the wired trial, preserve drafts and distingui
       network["controller"] = @js.any("Stale")
       d.push()
       page.locator("#reservations > button:disabled").wait_for()
-      assert_true(page.locator("#remove-reservation-0").is_disabled())
+      assert_true(
+        page
+        .locator("#reservation-list > li:nth-child(1) > button")
+        .is_disabled(),
+      )
       assert_true(apply.is_disabled())
       assert_true(!mac.is_editable())
       same(
@@ -367,7 +383,7 @@ async test "DHCP reservations use the wired trial, preserve drafts and distingui
       )
       .wait_for()
       same(ip.input_value(), peer["address"].to_string())
-      page.locator("#remove-reservation-0").click()
+      page.locator("#reservation-list > li:nth-child(1) > button").click()
       submit(apply, "config")
       let without = @js.object_assign(@js.new_object(), plan)
       remove_key(without, "reservations")
@@ -382,7 +398,7 @@ async test "DHCP reservations use the wired trial, preserve drafts and distingui
       )
       same(list.locator("li").count(), 32)
       assert_true(add.is_disabled())
-      page.locator("#remove-reservation-0").click()
+      page.locator("#reservation-list > li:nth-child(1) > button").click()
       assert_true(add.is_enabled())
       ignore(inspect_page(page, "rtlReservations"))
       for width in [320, 1280] {
@@ -428,7 +444,7 @@ async test "saved reservations survive reconnect while DHCP status is unavailabl
       let en = lang == "en"
       let panel = page.locator("#reservations")
       let rows = panel.locator("li")
-      let remove = page.locator("#remove-reservation-0")
+      let remove = page.locator("#reservation-list > li:nth-child(1) > button")
       let gateway = page.locator("#set-gateway")
       page.locator("#wired-toggle").click()
       assert_true(panel.is_hidden())
@@ -501,11 +517,20 @@ async test "saved reservations survive reconnect while DHCP status is unavailabl
       network["leases"] = items([])
       d.push()
       d.interrupt()
-      page.locator("#remove-reservation-0:disabled").wait_for()
+      page
+      .locator("#reservation-list > li:nth-child(1) > button:disabled")
+      .wait_for()
       d.reconnect()
-      page.locator("#remove-reservation-0:enabled").wait_for()
+      page
+      .locator("#reservation-list > li:nth-child(1) > button:enabled")
+      .wait_for()
       same(rows.count(), 1)
-      same(page.locator("#reservation-ip-0").input_value(), second["address"])
+      same(
+        page
+        .locator("#reservation-list > li:nth-child(1) label:nth-child(2) input")
+        .input_value(),
+        second["address"],
+      )
       assert_true(
         @js.any(
           gateway.call_probe(

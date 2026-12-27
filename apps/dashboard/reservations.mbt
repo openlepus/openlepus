@@ -1,16 +1,22 @@
 ///|
+let reservations : @browser.EditorRef[@ui.Message] = controls.editor(
+  @panels.editor,
+  label=(key, i) => tr(ReservationField(label=tr(key), index=i + 1)),
+)
+
+///|
 /// The editor owns its input values until a different reservation plan is
 /// observed. Changing a pool count must never replace a focused input.
 let editor_rows : @components.Rows[@model.AddressReservation] = @components.rows(
   @model.MAX_RESERVATIONS,
-  trim=n => @browser.trim_rows(@panels.editor.list.id(), n),
+  trim=n => reservations.trim(n),
   read=i => {
-    mac: value(@panels.mac_input(i)),
-    address: value(@panels.ip_input(i)),
+    mac: reservations.input(i, ReservationMac).value(),
+    address: reservations.input(i, ReservationIp).value(),
   },
   write=(i, row) => {
-    set_value(@panels.mac_input(i), row.mac)
-    set_value(@panels.ip_input(i), row.address)
+    reservations.input(i, ReservationMac).set_value(row.mac)
+    reservations.input(i, ReservationIp).set_value(row.address)
   },
 )
 
@@ -34,7 +40,7 @@ fn show_reservation_plan(
       tr(SavedReservations)
     }
   })
-  editor_rows.load(rows, create=new_reservation)
+  editor_rows.load(rows, create=i => reservations.append(i))
 }
 
 ///|
@@ -69,79 +75,45 @@ fn Readings::reservation_access(self : Readings) -> ReservationAccess {
 
 ///|
 fn reservation_controls(access : ReservationAccess) -> Unit {
-  @browser.editor_access(
-    @panels.editor,
-    editor_rows,
-    identify=id => id.id(),
+  reservations.access(
+    full=editor_rows.full(),
     editable=access == Editable,
     removable=access != Locked,
   )
 }
 
 ///|
-fn new_reservation(i : Int32) -> Unit {
-  @browser.append_row(@panels.editor, i, identify=id => id.id())
-  reservation_labels(i)
-}
-
-///|
-fn reservation_labels(i : Int32) -> Unit {
-  @panels.editor.labels(i, (id, key) => {
-    attr(id, "aria-label", tr(ReservationField(label=tr(key), index=i + 1)))
-  })
-}
-
-///|
 fn remove_reservation(i : Int32) -> Unit {
   let access = readings.reservation_access()
   guard access != Locked && editor_rows.remove(i) else { return }
-  let target : @ui.Element = if i < editor_rows.length() {
-    @panels.mac_input(i)
+  if i < editor_rows.length() {
+    reservations.input(i, ReservationMac).focus()
   } else if access == Editable {
-    @browser.focus_add(@panels.editor, identify=id => id.id())
-    return
+    reservations.focus_add()
   } else if i > 0 {
-    @panels.mac_input(i - 1)
+    reservations.input(i - 1, ReservationMac).focus()
   } else {
-    @ui.wired_trial.apply
+    focus(@ui.wired_trial.apply)
   }
-  focus(target)
 }
 
 ///|
 fn bind_reservations() -> Unit {
-  listeners.mount_editor(
-    @panels.editor,
-    identify=id => id.id(),
-    on_remove=remove_reservation,
-    on_add=() => {
-      let access = readings.reservation_access()
-      guard access == Editable && editor_rows.add(new_reservation) is Some(i) else {
-        return
-      }
-      focus(@panels.mac_input(i))
-    },
-  )
-  listeners.on_clear(
-    readings.network(n => n.dhcp is Some(_), present => {
-      attr(
-        @panels.dhcp.id,
-        "data-state",
-        if present {
-          "present"
-        } else {
-          "absent"
-        },
-      )
-    }),
-  )
-  listeners.mount_readings(
+  reservations.bind(on_remove=remove_reservation, on_add=() => {
+    let access = readings.reservation_access()
+    guard access == Editable &&
+      editor_rows.add(i => reservations.append(i)) is Some(i) else {
+      return
+    }
+    reservations.input(i, ReservationMac).focus()
+  })
+  controls.readings(
     @panels.dhcp,
-    identify=id => id.id(),
-    labels~,
-    () => readings.sample.get().map(v => v.network.bind(current_dhcp)),
+    source=() => readings.sample.get().map(v => v.network.bind(current_dhcp)),
+    present=() => {
+      readings.sample.get().bind(v => v.network.map(n => n.dhcp is Some(_)))
+    },
     fallback=None,
-    text=tr,
   )
   listeners.on_clear(
     @signals.watch_immediate(
