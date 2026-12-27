@@ -92,7 +92,8 @@ async test "local HTTP serves the client and never substitutes a sample after a 
         let (res, body) = @http.get(url + path)
         assert_eq(res.code, 200)
         assert_eq(res.headers.get("Content-Type"), Some(mime))
-        assert_eq(res.headers.get("Cache-Control"), Some("no-cache"))
+        let policy = if path == "/" { "no-store" } else { "no-cache" }
+        assert_eq(res.headers.get("Cache-Control"), Some(policy))
         assert_eq(body.binary(), content)
       }
       // The Linux parser includes the query in the request path.
