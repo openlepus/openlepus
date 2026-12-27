@@ -1,55 +1,4 @@
 ///|
-fn mount(
-  update : FuncRef[(Int32) -> Unit],
-  select : FuncRef[(Int32) -> Unit],
-  submit : FuncRef[() -> Unit],
-  finish : FuncRef[(Int32) -> Unit],
-  network : FuncRef[(Int32) -> Unit],
-) -> Unit = "ui" "mount"
-
-///|
-fn language() -> Bool = "ui" "chinese"
-
-///|
-fn sync_mode() -> Unit = "ui" "syncMode"
-
-///|
-fn text(id : String, value : String) -> Unit = "ui" "text"
-
-///|
-fn value(id : String, data : String) -> Unit = "ui" "value"
-
-///|
-fn render_table(id : String, data : String, empty : String) -> Unit = "ui" "table"
-
-///|
-fn socket(id : String, on : Bool, label : String) -> Unit = "ui" "socket"
-
-///|
-fn read(offset : Int32) -> Int32 = "ui" "word"
-
-///|
-fn number(offset : Int32) -> String = "ui" "counter"
-
-///|
-fn mac(offset : Int32) -> String = "ui" "mac"
-
-///|
-fn input(id : String) -> String = "ui" "input"
-
-///|
-fn mark(index : Int32) -> Unit = "ui" "mark"
-
-///|
-fn send(
-  revision : Int32,
-  port : Int32,
-  flags : Int32,
-  pvid : Int32,
-  tags : String,
-) -> Unit = "ui" "send"
-
-///|
 priv struct Editor {
   mut port : Int32
   mut slot : Int32
@@ -165,7 +114,7 @@ fn submit() -> Unit {
     (if input("enabled") == "1" { 2 } else { 0 }) +
     (if input("isolated") == "1" { 4 } else { 0 })
   text("note", t("Starting trial…", "正在启动试用…"))
-  send(editor.revision, editor.port, flags, native, list(ids))
+  send(editor.revision, editor.port, flags, native, ids)
 }
 
 ///|
@@ -342,10 +291,9 @@ fn update(status : Int32) -> Unit {
 ///|
 fn main {
   mount(
-    status => update(status),
     p => select_port(p),
     () => submit(),
-    action => if editor.trial { send(revision(), 0, action, 0, "") },
+    action => if editor.trial { send(revision(), 0, action, 0, []) },
     action => {
       if action == 1 {
         submit_network()
@@ -567,13 +515,6 @@ fn submit_network() -> Unit {
     6 + editor.slot,
     flags,
     addr * 256 + first,
-    list(words),
+    words,
   )
-}
-
-///|
-/// This compact table transport is limited to counters, addresses and fixed
-/// labels. Never pass free-form input or translated prose as a cell.
-fn table(id : String, rows : Array[Array[String]], empty : String) -> Unit {
-  render_table(id, rows.map(cells => cells.join("\t")).join("\n"), empty)
 }

@@ -2,7 +2,13 @@
 package "openlepus/manager/internal/scripts"
 
 // Values
-pub async fn compile(String) -> String
+pub async fn adapter(Bytes, children? : Array[Bytes], shared? : String) -> String
+
+pub async fn dashboard() -> String
+
+pub fn optimize(Bytes) -> Bytes raise
+
+pub async fn runtime() -> String
 
 // Errors
 

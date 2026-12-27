@@ -1,8 +1,18 @@
 ///|
-fn bind_language(changed : FuncRef[() -> Unit]) -> Unit = "browser" "bindLanguage"
+fn bind_language(changed : () -> Unit) -> Unit {
+  let node = @browser.by_id("language")
+  listeners.keep(node.listen("mousedown", event => event.prevent()))
+  listeners.keep(node.listen("click", _ => changed()))
+}
 
 ///|
-fn swap_language(next : String) -> Bool = "browser" "swapLanguage"
+fn swap_language(next : String) -> Bool {
+  guard @browser.swap_language(next, "ltr") else { return false }
+  @browser.cookie(
+    "openlepus_lang=" + next + "; Path=/; Max-Age=31536000; SameSite=Strict",
+  )
+  true
+}
 
 ///|
 /// One presentation per field. A plain text write forgets the prior label.

@@ -3,7 +3,7 @@ fn service_snapshot_request(
   ticket : Int32,
   manager_path : String,
   network_path : String,
-  done : FuncRef[(Int32, String, String, String) -> Unit],
+  done : (Int32, String, String, String) -> Unit,
 ) -> Unit {
   let bodies = ["", "", ""]
   let remaining = Ref(3)
@@ -30,9 +30,9 @@ fn service_submit(
   path : String,
   result_path : String,
   body : String,
-  done : FuncRef[(Bool, String) -> Unit],
+  done : (Bool, String) -> Unit,
   ticket : Int32,
-  linked : FuncRef[(Int32, String) -> Bool],
+  linked : (Int32, String) -> Bool,
 ) -> Unit {
   service_work.clear()
   service_work.keep(
@@ -79,8 +79,8 @@ fn service_poll(
   body : String,
   ticket : Int32,
   deadline : Double,
-  done : FuncRef[(Bool, String) -> Unit],
-  linked : FuncRef[(Int32, String) -> Bool],
+  done : (Bool, String) -> Unit,
+  linked : (Int32, String) -> Bool,
 ) -> Unit {
   guard linked(ticket, "") else { return }
   if @browser.monotonic() >= deadline {
@@ -156,7 +156,9 @@ fn choose_service(target : @service.RestartTarget) -> Unit {
 }
 
 ///|
-fn service_operation() -> String = "browser" "serviceOperation"
+fn service_operation() -> String {
+  @browser.uuid()
+}
 
 ///|
 fn open_service_review(review : ServiceReview, label : @ui.Message) -> Unit {

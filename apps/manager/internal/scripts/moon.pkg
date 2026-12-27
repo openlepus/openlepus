@@ -1,4 +1,8 @@
 import {
   "moonbitlang/core/async/fs",
-  "moonbit-community/evol-minifier" @evol,
+  "openlepus/ui/compiler" @build,
+  "moonbitlang/core/env",
+  "openlepus/manager/internal/artifacts",
 }
+
+supported_targets = "+llvm"

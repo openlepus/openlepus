@@ -1,4 +1,5 @@
 import {
+  "openlepus/ui/browser",
   "moonbitlang/core/string",
 }
 
@@ -12,3 +13,5 @@ options(
     },
   },
 )
+
+supported_targets = "+wasm-gc"

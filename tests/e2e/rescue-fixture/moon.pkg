@@ -1,4 +1,5 @@
 import {
+  "openlepus/ui/compiler" @build,
   "moonbitlang/core/env",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/async",
@@ -9,3 +10,5 @@ import {
 }
 
 pkgtype(kind: "executable")
+
+supported_targets = "+native"

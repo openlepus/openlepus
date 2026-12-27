@@ -1,12 +1,14 @@
 ///|
 /// Both read-only and writable firmware use this small subscriber. The
 /// installation client is loaded separately, only when the device permits it.
-fn english() -> Bool = "diagnostics" "english"
+fn english() -> Bool {
+  @browser.language() == "en"
+}
 
 ///|
 fn writable() -> Bool {
-  @browser.has(@ui.FirmwareElement::InstallTemplate.id()) ||
-  @browser.has(@ui.FirmwareElement::Install.id())
+  @browser.by_id(@ui.FirmwareElement::InstallTemplate.id()).exists() ||
+  @browser.by_id(@ui.FirmwareElement::Install.id()).exists()
 }
 
 ///|
@@ -16,10 +18,35 @@ fn media(
   note : String,
   check : Bool,
   install : Bool,
-) -> Unit = "diagnostics" "media"
+) -> Unit {
+  let h = @browser.select("h1")
+  h.set_attr("data-state", code)
+  h.set_text(title)
+  @browser.by_id("media-note").set_text(note)
+  if !check {
+    let n = @browser.by_id("check")
+    if n.exists() {
+      n.closest("form").remove()
+    }
+  }
+  if install {
+    let t = @browser.by_id("install-template")
+    if t.exists() {
+      t.activate()
+    }
+  }
+}
 
 ///|
-fn dom_stage(code : String, text : String, percent : Int32) -> Unit = "diagnostics" "stage"
+fn dom_stage(code : String, text : String, percent : Int32) -> Unit {
+  let node = @browser.by_id("activity")
+  node.set_attr("data-state", code)
+  node.set_text(text)
+  @browser.by_id("write-progress").progress(percent)
+  if code == "restarting" && @browser.origin() == "https://rescue.local" {
+    open_router()
+  }
+}
 
 ///|
 let bindings : @browser.Scope = @browser.Scope::new()
@@ -50,7 +77,10 @@ let loading : Ref[Bool] = Ref(false)
 
 ///|
 fn controls() -> Unit {
-  @browser.disabled(@ui.FirmwareElement::Check.id(), locked.val || checking.val)
+  let check = @browser.by_id(@ui.FirmwareElement::Check.id())
+  if check.exists() {
+    check.toggle_attr("disabled", locked.val || checking.val)
+  }
   @transport.set_availability(!locked.val)
 }
 
@@ -140,7 +170,7 @@ fn connect() -> Unit {
       data => {
         arm(15000)
         render(data)
-        if @browser.has(@ui.FirmwareElement::Install.id()) &&
+        if @browser.by_id(@ui.FirmwareElement::Install.id()).exists() &&
           !loaded.val &&
           !loading.val {
           loading.val = true
@@ -163,16 +193,19 @@ fn mount() -> Unit {
   bindings.clear()
   previous.val = None
   render("")
-  if @browser.has(@ui.FirmwareElement::Check.id()) {
+  if @browser.by_id(@ui.FirmwareElement::Check.id()).exists() {
     bindings.keep(
-      @browser.on_form(@ui.FirmwareElement::Check.id(), () => {
+      @browser.by_id(@ui.FirmwareElement::Check.id())
+      .closest("form")
+      .listen("submit", event => {
+        event.prevent()
         guard !locked.val && !checking.val else { return }
         checking.val = true
         controls()
         requests.keep(
           @transport.request(
             "POST",
-            @browser.action(@ui.FirmwareElement::Check.id()),
+            @browser.by_id(@ui.FirmwareElement::Check.id()).action(),
             "",
             5000,
             4096,
@@ -207,4 +240,42 @@ fn main {
       mount,
     ),
   )
+}
+
+///|
+fn open_router() -> Unit {
+  let link = @browser.select("#activity + a")
+  link.remove_attr("hidden")
+  let target = link.href()
+  let activity = @browser.by_id("activity")
+  activity.set_text(
+    if english() {
+      "Restarting. Stay connected by cable. The dashboard will open when the router is ready."
+    } else {
+      "正在重启，请保持网线连接。路由器就绪后将自动打开管理页面。"
+    },
+  )
+  let deadline = @browser.monotonic() + 120000.0
+  fn check() {
+    if @browser.monotonic() >= deadline {
+      activity.set_text(
+        if english() {
+          "Router not reached. Reconnect the cable to renew your lease, then open the dashboard below. If Rescue returns, check the installation status. Check certificate warnings against the kit."
+        } else {
+          "暂时无法连接路由器。请重新插拔网线以更新租约，再打开下方管理页面。若回到救援模式，请查看安装状态。若出现证书警告，请核对验收包中的证书。"
+        },
+      )
+    } else {
+      requests.keep(
+        @browser.probe_image(@browser.resolve_url("/mark.webp", target), 5000, ok => {
+          if ok {
+            @browser.replace_location(target)
+          } else {
+            requests.keep(@browser.timer(2000, check))
+          }
+        }),
+      )
+    }
+  }
+  requests.keep(@browser.timer(5000, check))
 }

@@ -1,8 +1,14 @@
 ///|
-fn english() -> Bool = "transfer" "english"
+fn english() -> Bool {
+  @browser.language() == "en"
+}
 
 ///|
-fn dom_text(id : String, value : String) -> Unit = "transfer" "text"
+fn dom_text(id : String, value : String) -> Unit {
+  let node = @browser.by_id(id)
+  node.remove_attr("data-l-0")
+  node.set_text(value)
+}
 
 ///|
 fn display(id : @ui.FirmwareElement, format : (@ui.Locale) -> String) -> Unit {
@@ -20,7 +26,9 @@ fn text(id : @ui.FirmwareElement, value : String) -> Unit {
 }
 
 ///|
-fn dom_progress(id : String, percent : Int32) -> Unit = "transfer" "progress"
+fn dom_progress(id : String, percent : Int32) -> Unit {
+  @browser.by_id(id).progress(percent)
+}
 
 ///|
 fn progress(percent : Int32) -> Unit {
@@ -54,7 +62,12 @@ let generation : Ref[Int32] = Ref(0)
 ///|
 fn controls() -> Unit {
   for id in [@ui.FirmwareElement::Install, Bundle, Approval, Approve] {
-    @browser.disabled(id.id(), locked.val || pending.val || !allowed.val)
+    if @browser.by_id(id.id()).exists() {
+      @browser.by_id(id.id()).toggle_attr(
+        "disabled",
+        locked.val || pending.val || !allowed.val,
+      )
+    }
   }
 }
 
@@ -69,8 +82,8 @@ fn authorized() -> Bool {
   if !recovery_mode.val {
     return true
   }
-  let code = @browser.value(@ui.FirmwareElement::Approval.id())
-  guard @browser.checked(@ui.FirmwareElement::Approve.id()) &&
+  let code = @browser.by_id(@ui.FirmwareElement::Approval.id()).value()
+  guard @browser.by_id(@ui.FirmwareElement::Approve.id()).checked() &&
     code.length() == 16 else {
     return false
   }
@@ -194,7 +207,7 @@ fn received(code : String, message : String, complete : Bool) -> Unit {
 
 ///|
 fn start() -> Unit {
-  guard !pending.val && @browser.valid(@ui.FirmwareElement::Bundle.id()) else {
+  guard !pending.val && @browser.by_id(@ui.FirmwareElement::Bundle.id()).valid() else {
     return
   }
   if recovery_mode.val && !allowed.val {
@@ -212,10 +225,10 @@ fn start() -> Unit {
   let ticket = generation.val
   uploading.keep(
     @transport.upload(
-      @browser.file(@ui.FirmwareElement::Bundle.id()),
+      @browser.by_id(@ui.FirmwareElement::Bundle.id()).file(),
       path.val,
       if recovery_mode.val {
-        @browser.value(@ui.FirmwareElement::Approval.id())
+        @browser.by_id(@ui.FirmwareElement::Approval.id()).value()
       } else {
         ""
       },
@@ -245,15 +258,15 @@ fn start() -> Unit {
 fn mount() -> Unit {
   bindings.clear()
   bindings.keep(
-    @browser.on(@ui.FirmwareElement::Bundle.id(), "change", false, () => {
+    @browser.by_id(@ui.FirmwareElement::Bundle.id()).listen("change", _ => {
       guard !pending.val else { return }
       generation.val += 1
       let ticket = generation.val
       preview.clear()
       if recovery_mode.val {
-        @browser.set_checked(@ui.FirmwareElement::Approve.id(), false)
+        @browser.by_id(@ui.FirmwareElement::Approve.id()).set_checked(false)
       }
-      let file = @browser.file(@ui.FirmwareElement::Bundle.id())
+      let file = @browser.by_id(@ui.FirmwareElement::Bundle.id()).file()
       selected(file.name(), 0, None)
       guard file.size() > 0 else { return }
       preview.keep(
@@ -266,10 +279,14 @@ fn mount() -> Unit {
     }),
   )
   bindings.keep(
-    @browser.on(@ui.FirmwareElement::Install.id(), "click", false, start),
+    @browser.by_id(@ui.FirmwareElement::Install.id()).listen("click", _ => {
+      start()
+    }),
   )
   if recovery_mode.val {
-    allowed.val = !@browser.is_disabled(@ui.FirmwareElement::Install.id())
+    allowed.val = !@browser.by_id(@ui.FirmwareElement::Install.id()).has_attr(
+      "disabled",
+    )
     bindings.keep(
       @transport.availability(enabled => {
         allowed.val = enabled

@@ -1,8 +1,5 @@
 ///|
-fn read_disk_sample(
-  path : String,
-  reply : FuncRef[(Int32, String) -> Unit],
-) -> Unit {
+fn read_disk_sample(path : String, reply : (Int32, String) -> Unit) -> Unit {
   requests.keep(
     @transport.request("GET", path, "", 4000, 32, (status, body, _, _) => {
       reply(status, if status == 200 { body } else { "" })

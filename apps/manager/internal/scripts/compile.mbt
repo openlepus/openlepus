@@ -1,19 +1,33 @@
 ///|
-/// Run only on the build host. Keep the import URLs shared with firmware.
-pub async fn compile(name : String) -> String {
-  let ui = ".mooncakes/openlepus/ui/browser/"
-  let app = "apps/dashboard/public/"
-  let source = match name {
-    "bridge.js" =>
-      @fs.read_text(ui + "dom.js") +
-      "\n" +
-      @fs.read_text(ui + "bindings.js") +
-      "\n" +
-      @fs.read_text(app + "startup.js")
-    "transfer.js" =>
-      @fs.read_text(ui + "host.js") + "\n" + @fs.read_text(app + "transfer.js")
-    "diagnostics.js" => @fs.read_text(app + name)
-    _ => fail("Unknown browser entry " + name)
+fn root() -> String {
+  @env.get_env_var("OPENLEPUS_UI_ROOT").unwrap_or(".mooncakes/openlepus/ui")
+}
+
+///|
+pub async fn runtime() -> String {
+  @build.runtime(root=root())
+}
+
+///|
+pub async fn adapter(
+  wasm : Bytes,
+  children~ : Array[Bytes] = [],
+  shared~ : String = "/transfer.js",
+) -> String {
+  @build.adapter(wasm, children~, root=root(), shared~)
+}
+
+///|
+pub fn optimize(bytes : Bytes) -> Bytes raise {
+  @build.optimize_wasm(bytes)
+}
+
+///|
+pub async fn dashboard() -> String {
+  let path = if @env.args().contains("--deployed") {
+    @artifacts.path("pages/web.wasm")
+  } else {
+    @artifacts.dashboard_wasm()
   }
-  @evol.minify(source)
+  adapter(@fs.read_binary(path))
 }

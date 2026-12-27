@@ -1,0 +1,13 @@
+import {
+  "moonbitlang/core/env",
+  "moonbitlang/core/async/fs",
+  "openlepus/ui/html",
+  "openlepus/ui/css",
+  "openlepus/ui/design",
+  "openlepus/manager/internal/scripts",
+  "openlepus/manager/internal/artifacts",
+}
+
+pkgtype(kind: "executable")
+
+supported_targets = "+llvm"

@@ -233,7 +233,10 @@ fn Dashboard::view(self : Dashboard) -> Html {
   el(Html, attrs=[Id(Page), Lang(lang.tag())], [
     el(Head, [
       Void(Meta, [Charset("utf-8")]),
-      Void(Meta, [Name("load-error"), Content(lang.text(LoadFailed))]),
+      Void(Meta, [Name("ui-wasm-main"), Content("/web.wasm")]),
+      Void(Meta, [Name("ui-error-target"), Content("feedback")]),
+      Void(Meta, [Name("ui-error-status"), Content("status")]),
+      Void(Meta, [Name("ui-error-message"), Content(lang.text(LoadFailed))]),
       Void(Meta, [
         Name("viewport"),
         Content("width=device-width,initial-scale=1"),

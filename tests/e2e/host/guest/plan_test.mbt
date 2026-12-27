@@ -104,7 +104,7 @@ async test "Rescue changes select the affected guest profiles" {
   )
   for
     path in [
-      "public/diagnostics.js", "public/mark.webp", "diagnostics/main.mbt",
+      "public/mark.webp", "diagnostics/main.mbt",
     ] {
     assert_eq(
       plan(["apps/dashboard/" + path]),
@@ -138,7 +138,7 @@ async test "request deadlines and confirmation changes run production trial wind
         expected(["network", "smoke"], full_trials=true),
       )
     }
-    let transfer = "apps/dashboard/public/transfer.js"
+    let transfer = "apps/manager/internal/scripts/compile.mbt"
     assert_eq(
       plan([transfer], event~),
       expected(

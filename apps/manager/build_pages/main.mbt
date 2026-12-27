@@ -4,8 +4,15 @@
 async fn main {
   let root = @artifacts.path("pages/")
   @fs.mkdir(root, recursive=true, allow_existing=true)
-  for script in ["bridge.js", "transfer.js", "diagnostics.js"] {
-    @fs.write_text(root + script, @scripts.compile(script))
+  for script in ["bridge.js", "transfer.js"] {
+    @fs.write_text(
+      root + script,
+      if script == "bridge.js" {
+        @scripts.dashboard()
+      } else {
+        @scripts.runtime()
+      },
+    )
   }
   let manifest = StringBuilder()
   let device = StringBuilder()

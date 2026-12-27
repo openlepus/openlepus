@@ -157,7 +157,9 @@ fn display_update(
 }
 
 ///|
-fn write_progress(id : String, percent : Int32) -> Unit = "browser" "writeProgress"
+fn write_progress(id : String, percent : Int32) -> Unit {
+  @browser.by_id(id).progress(percent)
+}
 
 ///|
 fn display_maintenance(

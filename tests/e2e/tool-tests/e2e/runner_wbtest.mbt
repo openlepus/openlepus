@@ -36,7 +36,7 @@ test "browser groups prepare the probe once and distinguish simulated and wired 
   assert_eq(ui[0][2:4].to_owned(), ["build", "ui/probe"])
   assert_eq(ui[3][3], "ui/reservation_ui_test.mbt")
   assert_eq(ui[4][1], "apps/dashboard/switch")
-  assert_eq(ui[5][2], "apps/dashboard/switch/page.mbtx")
+  assert_eq(ui[5][2], "apps/manager/switch_page")
   assert_eq(ui[6][3], "ui/static_ui_test.mbt")
   assert_eq(
     select("reservations", []).moon[0][3],

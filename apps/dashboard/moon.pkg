@@ -5,7 +5,6 @@ import {
   "openlepus/web/panels",
   "openlepus/ui/browser",
   "openlepus/model/network_probe" @probe,
-  "moonbitlang/core/json",
   "mizchi/signals",
   "moonbitlang/core/set",
   "moonbitlang/core/string",
