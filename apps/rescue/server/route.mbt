@@ -68,6 +68,9 @@ fn upload_headers(req : @http_parser.Request, code : BytesView) -> Bool {
     req.get_header(b"host") is Some(host) else {
     return false
   }
+  if inspect_compact.val is Some(_) {
+    return origin == b"https://rescue.local"[:] && host == b"rescue.local"[:]
+  }
   origin is [b'h', b't', b't', b'p', b':', b'/', b'/', .. authority] &&
   authority == host
 }

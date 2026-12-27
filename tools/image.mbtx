@@ -98,7 +98,11 @@ async fn write_seed(source : String, path : String) -> Unit {
 }
 
 ///|
-async fn provision(source : String, output : String) -> Unit {
+async fn provision(
+  source : String,
+  output : String,
+  compact~ : Bool = false,
+) -> Unit {
   let key = @fs.read_text("\{source}/update.pub")
     .replace_all(old="\r\n", new="\n")
     .replace_all(old="\r", new="\n")
@@ -114,11 +118,29 @@ async fn provision(source : String, output : String) -> Unit {
   buf.write_bytesview(b"static const unsigned char approval[16] = {")
   octets(buf, @utf8.encode(approval))
   buf.write_bytesview(b"};\n")
-  write_seed(source, "\{output}/seed.h")
+  let pins = StringBuilder()
+  if compact {
+    for
+      (name, bytes) in [
+        ("expected_manifest", @fs.read_binary(source + "/manifest")),
+        ("zero_block", Bytes::make(Block, 0)),
+      ] {
+      pins.write_string("\n///|\nlet \{name} : Bytes = b\"")
+      for byte in @sha256.sum256(bytes) {
+        pins.write_string(
+          "\\x" + byte.to_int().to_string(radix=16).pad_start(2, '0'),
+        )
+      }
+      pins.write_string("\"\n")
+    }
+  } else {
+    write_seed(source, "\{output}/seed.h")
+  }
   @fs.write_binary("\{output}/approval.h", buf.to_bytes(), permission=0o600)
   @fs.write_text(
     "\{output}/installer/anchor.mbt",
-    "///|\nlet trust_anchor : String = \{key.escape(quote=true)}\n",
+    "///|\nlet trust_anchor : String = \{key.escape(quote=true)}\n" +
+    pins.to_string(),
     permission=0o600,
   )
 }
@@ -131,6 +153,7 @@ async fn slot_header(
   archive : String,
   version : String,
   direct : Bool,
+  compact~ : Bool = false,
 ) -> (Bytes, Int32) {
   let k = @fs.file_size(kernel)
   let a = @fs.file_size(archive)
@@ -145,7 +168,7 @@ async fn slot_header(
   buf.write_bytesview(b"OLST")
   buf.write_int_le(k.to_int())
   buf.write_int_le(a.to_int())
-  buf.write_bytesview(b"virt-a64")
+  buf.write_bytesview(if compact { b"bpi-r3sd" } else { b"virt-a64" })
   if direct {
     buf.write_bytesview(b"OLIM")
     buf.write_bytesview(Bytes::make(8, 0))
@@ -216,11 +239,12 @@ fn sign_update(
   key : String,
   work : String,
   direct : Bool,
+  compact~ : Bool = false,
 ) -> async () -> Unit {
   () => {
     let system = "\{work}/system"
     let sig = "\{work}/sig"
-    let (header, size) = slot_header(kernel, archive, version, direct)
+    let (header, size) = slot_header(kernel, archive, version, direct, compact~)
     @fs.write_binary(system, header, permission=0o600)
     let @sh.Cmd(copy_kernel) = sh <+ "cat -- \{kernel}"
     copy_kernel.run(stdout=AppendFile(system)) |> ignore
@@ -1262,6 +1286,7 @@ fn r3_environment(
   commands : Array[String],
   generation : Byte,
   fallback? : String,
+  scripts~ : Array[String] = [],
 ) -> Bytes raise {
   let data = @buffer.Buffer()
   // The startup menu reads bootdelay. A later bootmenu command uses bootmenu_delay.
@@ -1272,11 +1297,14 @@ fn r3_environment(
     "bootmenu_delay=" + delay,
     "bootmenu_0=OpenLepus=run bootcmd",
     "bootmenu_default=0",
+    ..scripts,
   ]
   if fallback is Some(script) {
     entries.append([
       "sd_rescue=" + script,
-      "bootmenu_1=Web Rescue (read only)=echo OpenLepus: manual SD Rescue && mmc dev 0 0 && run sd_rescue",
+      "bootmenu_1=Web Rescue" +
+      (if scripts.is_empty() { " (read only)" } else { "" }) +
+      "=echo OpenLepus: manual SD Rescue && mmc dev 0 0 && run sd_rescue",
     ])
   }
   for item in entries {
@@ -1920,7 +1948,8 @@ let usage : String =
   #|  factory --direct|--efi [--native-shell|--development-shell|--lab-reference]
   #|  update VERSION --direct|--efi [--pad-test|--maintenance-installation [--native-shell]|--development-installation [--development-shell]|--lab-reference [--pad-test]]
   #|  identity PATH "Direct EFI"|EFI|Lab|Wired | provision SOURCE OUTPUT
-  #|  sign KERNEL ARCHIVE VERSION OUTPUT WORK --direct|--efi
+  #|  sign KERNEL ARCHIVE VERSION OUTPUT WORK --direct|--efi|--compact
+  #|  provision-compact SOURCE OUTPUT | compact-card TEMPLATE EFI SOURCE DEST
 
 ///|
 fn installed_output(
@@ -2007,6 +2036,21 @@ async fn main {
       | "Lab"
       | "Wired" as model,
     ] => execute(mode, task("Create identity", identity(path, model)))
+    ["compact-card", template, efi, source, dest] =>
+      execute(
+        mode,
+        task("Prepare blank Compact installation card", () => {
+          compact_card(template, efi, source, dest)
+        }),
+      )
+    ["provision-compact", source, output] =>
+      staged(mode, output, work => {
+        let seed = task("Bind Compact installation to a signed manifest", () => {
+          @fs.mkdir(work + "/installer")
+          provision(source, work, compact=true)
+        })
+        (seed, ["approval.h", "installer/anchor.mbt"])
+      })
     ["provision", source, output] =>
       staged(mode, output, work => {
         let seed = task("Write installation seeds", () => {
@@ -2016,7 +2060,16 @@ async fn main {
         (seed, ["seed.h", "approval.h", "installer/anchor.mbt"])
       })
     ["sign", kernel, archive, version, out, parent, format] => {
-      let direct = validate(version, format, false)
+      let compact = format == "--compact"
+      let direct = validate(
+        version,
+        if compact {
+          "--direct"
+        } else {
+          format
+        },
+        false,
+      )
       staged(mode, out, parent~, work => {
         let sign = sign_update(
           kernel,
@@ -2025,6 +2078,7 @@ async fn main {
           out + "/signing.pem",
           work,
           direct,
+          compact~,
         )
         // The standalone signer leaves its verification inputs in WORK.
         // The layout comparison independently verifies the stream manifest.
@@ -2884,4 +2938,93 @@ async test "release stages training before the final image and replay skips samp
       release_pipeline("out", "stage", ["nftables"], invalid[:])
     }),
   )
+}
+
+///|
+/// Produce a new regular file only. The signed manifest fixes both boot
+/// components and the three possible selection records for this kit.
+async fn compact_card(
+  template : String,
+  efi : String,
+  source : String,
+  dest : String,
+) -> Unit {
+  guard @fs.kind(template, follow_symlink=false) is Regular &&
+    @fs.file_size(template) == 240L * 1048576L else {
+    fail("Compact template required")
+  }
+  let input = @fs.open(template, mode=ReadOnly)
+  defer input.close()
+  let app = @fs.read_binary(efi)
+  let table = @fs.read_binary(source + "/manifest")
+  guard table.length() >= 544 &&
+    table[:4] == b"OLUP"[:] &&
+    table[12:24] == b"bpi-r3sdOLIM"[:] &&
+    table[4:12] is [i32le(fit), i32le(root)] &&
+    app.length() >= 2 &&
+    app[:2] == b"MZ"[:] else {
+    fail("invalid Compact input")
+  }
+  let id = @sha256.sum256(table)
+  fn record(prefix : Bytes) -> String {
+    @hex.encode(@sha256.sum256(prefix + id + Bytes::make(472, 0)))
+  }
+  let receipt = record(b"OLR3SD01")
+  let pending = record(b"OLR3PEND")
+  let attempted = record(b"OLR3TRIE")
+  let confirmed = record(b"OLR3GOOD")
+  let scripts = [
+    "check_receipt=mmc read 0x50000000 0x16000 1 && hash sha256 0x50000000 0x200 d && test \"${d}\" = " +
+    receipt,
+    "check_selection=mmc read 0x51000000 0x16001 1 && hash sha256 0x51000000 0x200 s",
+    "check_fit=" +
+    r3_read("0x58000000", 64, fit.to_int64(), 16) +
+    " && hash sha256 0x58000000 0x" +
+    fit.to_string(radix=16) +
+    " d && test \"${d}\" = " +
+    @hex.encode(table[32:64]),
+    "check_root=" +
+    r3_read("0x50000000", 112, root.to_int64(), 16) +
+    " && hash sha256 0x50000000 0x" +
+    root.to_string(radix=16) +
+    " d && test \"${d}\" = " +
+    @hex.encode(table[64:96]),
+    "consume=mw.l 0x51000004 0x45495254 1 && mmc write 0x51000000 0x16001 1 && mw.l 0x51000004 0 1 && run check_selection && test \"${s}\" = " +
+    attempted +
+    " && setenv trial OPENLEPUS_COMPACT_TRIAL=" +
+    @hex.encode(id),
+    "choose=if test \"${s}\" = " +
+    pending +
+    "; then run consume; else test \"${s}\" = " +
+    confirmed +
+    "; fi",
+    "start_router=setenv bootargs console=ttyS0,115200 root=/dev/mmcblk0p9 rootwait rootfstype=squashfs ro init=/init OPENLEPUS_ROLE=router OPENLEPUS_WAN=wan OPENLEPUS_LAN=lan0 OPENLEPUS_MDNS=router ${trial} && bootm 0x58000000",
+  ]
+  let recovery = [
+    "setenv ethaddr 52:54:00:00:03:01",
+    r3_read("0x60000000", 12, app.length().to_int64(), 4),
+    "mmc read 0x4c000000 0xa000 0x1000",
+    "bootefi 0x60000000:0x" + app.length().to_string(radix=16) + " 0x4c000000",
+  ].join(" && ")
+  let boot = [
+    "if mmc dev 0 0 && run check_receipt && run check_selection && run check_fit && run check_root && run choose && run start_router; then true; else run sd_rescue; fi",
+  ]
+  let disk = @fs.open(
+    dest,
+    mode=WriteOnly,
+    create_mode=CreateNew,
+    permission=0o600,
+  )
+  defer disk.close()
+  for (start, length) in [(0, 12), (20, 2), (239, 1)] {
+    let base = start.to_int64() * 1048576L
+    disk.at(base).write(input.at(base).read_exactly(length * MIB))
+  }
+  let state = @fs.read_binary(source + "/state")
+  guard state.length() == 32 * MIB else { fail("invalid Compact state size") }
+  disk.at(80L * 1048576L).write(state)
+  disk.at(12L * 1048576L).write(app)
+  disk.at(0x400000L).write(r3_environment(boot, 1, fallback=recovery, scripts~))
+  disk.at(0x440000L).write(r3_environment(boot, 2, fallback=recovery, scripts~))
+  disk.sync()
 }

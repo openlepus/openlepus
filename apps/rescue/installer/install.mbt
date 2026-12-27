@@ -1,30 +1,4 @@
 ///|
-extern "C" fn media_open() -> Int32 = "media_open"
-
-///|
-extern "C" fn media_close() -> Unit = "media_close"
-
-///|
-#borrow(buf)
-extern "C" fn sector(lba : Int32, buf : FixedArray[Byte]) -> Int32 = "media_sector"
-
-///|
-#borrow(buf)
-extern "C" fn copy(
-  offset : Int32,
-  buf : FixedArray[Byte],
-  size : Int32,
-) -> Int32 = "stage_copy"
-
-///|
-#borrow(buf)
-extern "C" fn hash(
-  offset : Int32,
-  size : Int32,
-  buf : FixedArray[Byte],
-) -> Int32 = "stage_hash"
-
-///|
 extern "C" fn begin_prepare(mode : Int32) -> Int32 = "media_prepare"
 
 ///|
@@ -117,13 +91,6 @@ fn commit(
       }
     }
   }
-}
-
-///|
-fn digest(start : Int32, size : Int32) -> Bytes {
-  let tmp = FixedArray::make(32, b'\x00')
-  guard hash(start, size, tmp) == 0 else { return b"" }
-  Bytes::from_array(tmp[:])
 }
 
 ///|

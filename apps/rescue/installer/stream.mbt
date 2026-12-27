@@ -1,48 +1,4 @@
 ///|
-extern "C" fn begin_scan(
-  action : Int32,
-  slot : Int32,
-  prefix : Int32,
-  size : Int32,
-) -> Int32 = "stream_prepare"
-
-///|
-extern "C" fn write_block(sector : Int32, size : Int32) -> Int32 = "stream_store"
-
-///|
-extern "C" fn begin_check(sector : Int32, size : Int32) -> Int32 = "stream_check"
-
-///|
-#borrow(expected)
-extern "C" fn readback(expected : Bytes) -> Int32 = "stream_readback"
-
-///|
-fn Stream::prepare_stream(
-  self : Stream,
-  action : Int32,
-  slot : Int32,
-  prefix : Int32,
-  size : Int32,
-) -> Int32 {
-  finish_scan(begin_scan(action, slot, prefix, size), size, self.pump)
-}
-
-///|
-fn Stream::check_component(
-  self : Stream,
-  sector : Int32,
-  size : Int32,
-  expected : Bytes,
-) -> Int32 {
-  let mut status = begin_check(sector, size)
-  while status == 1 {
-    (self.pump)()
-    status = readback(expected)
-  }
-  status
-}
-
-///|
 #borrow(data)
 extern "C" fn push(data : Bytes, offset : Int32, size : Int32) -> Int32 = "append_upload"
 
@@ -113,30 +69,15 @@ fn Stream::authenticate(self : Stream) -> Int32 {
   guard @rescue.StreamCursor::new(
       staged(@rescue.SIGNATURE_BYTES, size),
       self.length,
+      compact=COMPACT,
     )
     is Some(cursor) else {
     return 2
   }
   guard media_open() == 1 else { return 3 }
   self.opened = true
-  self.slot = if self.action == Install {
-    @rescue.SLOT_A_SECTOR
-  } else {
-    repair_target()
-  }
-  guard (
-      self.slot == @rescue.SLOT_A_SECTOR ||
-      (self.action == Repair && self.slot == @rescue.SLOT_B_SECTOR)
-    ) &&
-    self.prepare_stream(
-      operation_id(self.action),
-      self.slot,
-      self.used,
-      cursor.plan.payload,
-    ) ==
-    0 else {
-    return 4
-  }
+  let result = self.prepare_target(cursor)
+  guard result == 0 else { return result }
   self.cursor = Some(cursor)
   self.used = 0
   self.needed = cursor.needed()
@@ -149,6 +90,7 @@ fn Stream::advance(self : Stream) -> Int32 {
     guard @rescue.StreamPlan::parse(
         staged(@rescue.SIGNATURE_BYTES, @rescue.SECTOR_BYTES),
         self.length,
+        compact=COMPACT,
       )
       is Some(plan) else {
       return 2
@@ -157,20 +99,14 @@ fn Stream::advance(self : Stream) -> Int32 {
     return 0
   }
   guard self.cursor is Some(cursor) else { return self.authenticate() }
-  let prefix = @rescue.SECTOR_BYTES + 2
+  let prefix = @rescue.SECTOR_BYTES + 4
   let start = if self.used >= prefix { staged(0, prefix) } else { b"" }
   guard cursor.consume(self.used, digest(0, self.used), start[:])
     is Some(offset) else {
     return 2
   }
-  // Delay even the receipt until the first authenticated block matches.
-  if offset == 0 && self.action == Install {
-    // A failed flush or readback can still leave a receipt on disk.
-    self.receipt_attempted = true
-    guard store(Receipt, self.slot, 0) else { return 5 }
-  }
-  let sector = self.slot + offset / @rescue.SECTOR_BYTES
-  guard write_block(sector, self.used) == 0 else { return 5 }
+  let status = self.store_chunk(offset)
+  guard status == 0 else { return status }
   self.progress = Some(
     @rescue.write_percent(offset + self.used, cursor.plan.payload),
   )
@@ -219,6 +155,6 @@ pub fn Stream::finish(self : Stream, verified : () -> Bool) -> Int32 {
     return 5
   }
   guard verified() else { return 5 }
-  guard commit(self.action, self.slot, None) else { return 5 }
+  guard self.activate() else { return 5 }
   0
 }

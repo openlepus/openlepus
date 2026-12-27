@@ -11,13 +11,21 @@ pub struct StreamPlan {
 ///|
 /// OLUP replaces only the magic of the duplicated slot header. Derive table
 /// size from validated dimensions, never from a sender-provided block count.
-pub fn StreamPlan::parse(header : Bytes, length : Int32) -> StreamPlan? {
-  StreamPlan::from_view(header[:], length)
+pub fn StreamPlan::parse(
+  header : Bytes,
+  length : Int32,
+  compact~ : Bool = false,
+) -> StreamPlan? {
+  StreamPlan::from_view(header[:], length, compact~)
 }
 
 ///|
-fn StreamPlan::from_view(header : BytesView, length : Int32) -> StreamPlan? {
-  guard Bundle::layout(header, b"OLUP") is Some(layout) &&
+fn StreamPlan::from_view(
+  header : BytesView,
+  length : Int32,
+  compact~ : Bool,
+) -> StreamPlan? {
+  guard Bundle::layout(header, b"OLUP", compact~) is Some(layout) &&
     header[20:24] == b"OLIM"[:] &&
     header[RELEASE_START] != 0 else {
     return None
@@ -51,9 +59,14 @@ pub struct StreamCursor {
 
 ///|
 /// Excludes the RSA signature. On disk, the payload begins with OLST.
-pub fn StreamCursor::new(manifest : Bytes, length : Int32) -> StreamCursor? {
+pub fn StreamCursor::new(
+  manifest : Bytes,
+  length : Int32,
+  compact~ : Bool = false,
+) -> StreamCursor? {
   guard manifest.length() >= SECTOR_BYTES &&
-    StreamPlan::from_view(manifest[:SECTOR_BYTES], length) is Some(plan) &&
+    StreamPlan::from_view(manifest[:SECTOR_BYTES], length, compact~)
+    is Some(plan) &&
     manifest.length() == plan.prefix - SIGNATURE_BYTES else {
     return None
   }
@@ -72,7 +85,12 @@ fn StreamCursor::matches_slot(self : StreamCursor, start : BytesView) -> Bool {
   start.length() >= SECTOR_BYTES + 2 &&
   start[:4] == b"OLST"[:] &&
   start[4:SECTOR_BYTES] == self.manifest[4:SECTOR_BYTES] &&
-  start[SECTOR_BYTES:SECTOR_BYTES + 2] == b"MZ"[:]
+  (if self.manifest[12:20] == b"bpi-r3sd"[:] {
+    start.length() >= SECTOR_BYTES + 4 &&
+    start[SECTOR_BYTES:SECTOR_BYTES + 4] == b"\xd0\x0d\xfe\xed"[:]
+  } else {
+    start[SECTOR_BYTES:SECTOR_BYTES + 2] == b"MZ"[:]
+  })
 }
 
 ///|
@@ -134,4 +152,9 @@ pub fn StreamCursor::verify_components(
     guard check(part.offset, part.length, part.digest) else { return false }
   }
   true
+}
+
+///|
+pub fn StreamPlan::root_offset(self : StreamPlan) -> Int32 {
+  self.layout.archive_offset - SIGNATURE_BYTES
 }

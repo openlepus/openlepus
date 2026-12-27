@@ -469,6 +469,7 @@ fn Payload::installer(
   self : Payload,
   build : String,
   media : Bool,
+  compact~ : Bool = false,
 ) -> Plan raise {
   let out = self.out
   for option in ["-DOPENLEPUS_INSTALL", "-I" + out, "-Iplatform/efi/port"] {
@@ -482,16 +483,32 @@ fn Payload::installer(
     self.adapter("upload")
   }
   self.source("platform/efi/rescue/install.c", "install", extra=sha_flags(out))
+  let provision = if compact {
+    @sh.seq([
+      sh["Select Compact writer"] <+
+        "rm \{out}/installer/install.mbt \{out}/installer/direct.mbt",
+      sh["Stage Compact writer"] <+
+        "cp platform/efi/rescue/compact.mbt platform/efi/rescue/compact_store.mbt \{out}/installer/",
+      sh["Provision Compact installer"] <+
+        "moon run tools/image.mbtx -- provision-compact \{build}/compact-install \{out}",
+    ])
+  } else {
+    sh["Provision installer"] <+
+      "moon run tools/image.mbtx -- provision \{build}/direct/provision \{out}"
+  }
   @sh.seq([
     @sh.par([
-      self.hash(),
+      if compact {
+        @sh.seq([])
+      } else {
+        self.hash()
+      },
       unpack(self.cache, out, "proton_rsa"),
       unpack(self.cache, out, "proton_pki"),
       sh["Stage installer"] <+
         "cp -r apps/rescue/installer tests/media-test \{out}/",
     ]),
-    sh["Provision installer"] <+
-      "moon run tools/image.mbtx -- provision \{build}/direct/provision \{out}",
+    provision,
     task(
       "Prepare installer workspace",
       workspace(out, [
@@ -593,8 +610,10 @@ fn profile(target : String, read : (String) -> String?) -> Profile raise {
     (flags.contains("TLS") && flags.contains("MDNS")) else {
     fail("Compact Rescue requires HTTPS and mDNS")
   }
-  guard !flags.contains("TLS") || target == "rescue" else {
-    fail("TLS requires the read-only Rescue profile")
+  guard !flags.contains("TLS") ||
+    target == "rescue" ||
+    (flags.contains("COMPACT") && target == "recovery") else {
+    fail("TLS requires Rescue or Compact recovery")
   }
   { target, flags, }
 }
@@ -692,10 +711,9 @@ fn Payload::server(
   }
   self.cc.push("-DOPENLEPUS_RESCUE")
   if profile.flags.contains("COMPACT") {
-    self.cc.push("-DOPENLEPUS_RESCUE_COMPACT")
     steps.push(
       sh["Stage Compact probe"] <+
-        "cp platform/efi/rescue/compact.mbt \{server}/compact.mbt",
+        "cp platform/efi/rescue/compact.mbt platform/efi/rescue/compact_init.mbt \{server}/",
     )
   }
   let adapters = ["network"]
@@ -838,7 +856,11 @@ fn payload(
     p.cc.push("-DOPENLEPUS_EARLY_EFI")
   }
   let target = profile.target
-  let boot = target is ("direct" | "recovery")
+  let compact = profile.flags.contains("COMPACT")
+  if compact {
+    p.cc.push("-DOPENLEPUS_RESCUE_COMPACT")
+  }
+  let boot = target is ("direct" | "recovery") && !compact
   if boot {
     p.cc.push("-fdata-sections")
   }
@@ -856,7 +878,7 @@ fn payload(
     steps.push(p.tls(build))
   }
   if media || target == "recovery" {
-    steps.push(p.installer(build, media))
+    steps.push(p.installer(build, media, compact~))
   } else if boot {
     p.cc.push("-DOPENLEPUS_INSTALL")
     steps.push(p.hash())
