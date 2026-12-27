@@ -23,6 +23,8 @@ pub async fn mutate(@openlepus/model/netlink.Mutation, UInt32) -> @openlepus/mod
 
 pub async fn observe_table(@model.NetworkTable) -> @model.NetworkTableSnapshot
 
+pub async fn prepare_r3_bridge() -> Unit
+
 pub async fn set_gateway(String, String) -> Unit
 
 // Errors

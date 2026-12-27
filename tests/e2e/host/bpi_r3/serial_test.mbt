@@ -180,6 +180,7 @@ fn Capture::report(
 
 ///|
 struct Board {
+  extra_lan : Array[String]
   machine : @lab.Machine
   log : Capture
   port : String

@@ -95,7 +95,7 @@ npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
 moon run tools/e2e.mbtx -- board
 ```
 
-The SD device tree maps switch ports 0–4 to WAN and LAN0–LAN3. The LAN test attaches all five ports, rejects unconnected QEMU backends and checks that LAN1–LAN3 accept separate connections. It verifies Linux services and routing only through WAN and LAN0. Forwarding through LAN1–LAN3 and between LAN ports under Linux remains unverified.
+The SD device tree maps switch ports 0–4 to WAN and LAN0–LAN3. The LAN test connects an independent DHCP client on each copper LAN port, checks for distinct leases and resolves client names across ports. It exchanges broadcast and unicast Ethernet frames between LAN0 and each other LAN port and tests upstream forwarding through LAN0. Hardware offload requires separate evidence.
 
 The [offline test](../tests/e2e/host/bpi_r3/dashboard_test.mbt) opens the HTTPS dashboard with WAN disconnected. The [LAN test](../tests/e2e/host/bpi_r3/lan_test.mbt) exercises a separate DHCP client, local lease names, DNS forwarding, NAT, loss of the upstream and cold restart. It compares the observed lease to the dashboard, confirms a DHCP pool change over the live feed and checks that the setting survives another restart. Repeat both image commands together for a fresh identity and empty state. Keep the device directory, virtual disk and setup card private.
 

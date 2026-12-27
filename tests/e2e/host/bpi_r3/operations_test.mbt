@@ -43,7 +43,7 @@ async fn Board::operations(
         }
         "reset" | "restart" => {
           ignore(b.expect(["BROM: SD boot"], err=true))
-          let markers = ["Wired device ", "routing ready wan=wan lan=lan0"]
+          let markers = ["Wired device ", "routing ready wan=wan lan=br-lan"]
           if cmd == "reset" {
             markers.push("factory reset complete")
           }

@@ -108,7 +108,7 @@ async test "hardware watchdog restores DNS and DHCP after stalled supervision an
                 [
                   "BL2: ", "mt7986-sdmmc-ddr4", "Detected DRAM size: 2048MB", "BL31: v",
                   "Model: BananaPi BPi-R3", "mmc0 is current device", ..linux, watchdog_ready,
-                  "BPI-R3 microSD state and switch ports ready", "routing ready wan=wan lan=lan0",
+                  "BPI-R3 microSD state and switch ports ready", "routing ready wan=wan lan=br-lan",
                 ],
               ),
             )

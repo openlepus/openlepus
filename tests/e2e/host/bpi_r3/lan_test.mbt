@@ -174,7 +174,6 @@ async test "LAN leases survive WAN loss, NAT reconnection and confirmed pool cha
           l.quiet()
         },
         upstream=true,
-        spare=true,
       )
       boot(dir, b => {
         let l = link(b, seq=100)
@@ -207,4 +206,55 @@ async test "LAN leases survive WAN loss, NAT reconnection and confirmed pool cha
     },
     deadline=480000,
   )
+}
+
+///|
+async test "all four copper LAN ports share one gateway, lease pool and DNS zone" {
+  card(@env.get_env_var("OPENLEPUS_BPI_R3_TARGET").unwrap_or(""), dir => {
+    boot(
+      dir,
+      b => {
+        let first = link(b)
+        defer first.socket.close()
+        let desk = first.bind(10, "Desk")
+        let addresses = [desk]
+        assert_eq(b.extra_lan.length(), 3)
+        for i, port in b.extra_lan {
+          let n = 11 + i
+          let peer = link({ ..b, port, }, seq=n * 100, gateway=first.gateway)
+          defer peer.socket.close()
+          let name = "peer" + n.to_string()
+          let address = peer.bind(n, name)
+          assert_false(addresses.contains(address))
+          addresses.push(address)
+          peer.lookup(n, address, "desk", Some(desk))
+          first.lookup(10, desk, name, Some(address))
+          // Exchange untagged experimental Ethernet frames without the router.
+          let broadcast = @network.all +
+            @network.client(n) +
+            b"\x88\xb5" +
+            Bytes::make(46, n.to_byte())
+          @network.frame(peer.socket, broadcast)
+          expect_frame(first.socket, broadcast)
+          let reply = @network.client(n) +
+            @network.client(10) +
+            b"\x88\xb5" +
+            Bytes::make(46, 10)
+          @network.frame(first.socket, reply)
+          expect_frame(peer.socket, reply)
+        }
+      },
+      spare=true,
+      upstream=true,
+    )
+  })
+}
+
+///|
+async fn expect_frame(socket : @socket.Tcp, expected : Bytes) -> Unit {
+  @async.with_timeout(3000, () => {
+    while @network.packet(socket) != expected {
+      continue
+    }
+  })
 }

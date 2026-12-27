@@ -12,7 +12,9 @@ Keep raw backups, configuration, setup cards and identity files outside Git. A m
 
 ## First physical boot
 
-Use the LAN jack in the four-port block nearest the standalone WAN jack. On the inspected stock BPI-R3 this is `lan1`, switch p1; the mainline SD device tree names it `lan0`. Confirm the mapping on each unit with carrier observations. Keep the peer isolated and its normal default route unchanged.
+Linux joins the four RJ45 LAN jacks (switch p1–p4, `lan0`–`lan3`) to `br-lan`. They share one subnet, DHCP pool, DNS service and management address. The bridge keeps the MAC of `lan0` and uses one untagged default VLAN. Boot the matching kernel with bridge VLAN filtering enabled. WAN (p0) and the optional SFP port stay outside the bridge. All four jacks allow administration, so disconnect untrusted clients before booting. Avoid loops between LAN jacks.
+
+Use the jack nearest WAN for pre-boot recovery and compatibility with older images. Keep the peer isolated and its normal default route unchanged.
 
 ## Connected RAM smoke test
 

@@ -1,6 +1,12 @@
 ///|
 test "worker admits board interfaces separately from the listen address" {
-  for (lan, wan) in [("eth0", "eth1"), ("eth1", "eth0"), ("lan0", "wan")] {
+  for
+    (lan, wan) in [
+      ("eth0", "eth1"),
+      ("eth1", "eth0"),
+      ("lan0", "wan"),
+      ("br-lan", "wan"),
+    ] {
     let plan = config(
       ["ntpd", "--pid-file=/run/ntp.pid", "10.42.0.1", "-"],
       Some(lan),

@@ -7,7 +7,7 @@ English · [简体中文](getting-started_zh_CN.md)
 To try the installation in a VM, follow the [QEMU walkthrough](showcase.md). It uses a separate personalized image and certificates. Both `rescue.local` and `router.local` resolve over mDNS.
 
 > [!WARNING]
-> Anyone who can reach the dashboard can administer the router without signing in. Use an isolated, trusted LAN. Keep initialized cards private. They contain the device key.
+> Anyone who can reach the dashboard can administer the router without signing in. All four RJ45 LAN ports share this access under Linux. Use an isolated, trusted LAN. Keep initialized cards private. They contain the device key.
 
 ## Prepare the card
 
