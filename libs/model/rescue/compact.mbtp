@@ -1,0 +1,3 @@
+///|
+#proof_import("BuiltIn")
+fn same_selection(a : CompactSelection, b : CompactSelection) -> Bool = "infix ="

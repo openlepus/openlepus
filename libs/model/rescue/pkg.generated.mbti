@@ -71,6 +71,31 @@ pub fn Bundle::slot(Bytes) -> Self?
 pub fn Bundle::update(Bytes, Int32) -> Self?
 
 #derive(Eq, @debug.Debug)
+pub(all) enum CompactBoot {
+  Rescue
+  ConsumeTrial
+  BootConfirmed
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CompactRegion {
+  Receipt
+  Selection
+  Fit
+  Root
+}
+pub fn CompactRegion::contains(Self, Int32, Int32) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CompactSelection {
+  Unavailable
+  Pending
+  Attempted
+  Confirmed
+}
+pub fn CompactSelection::boot(Self, Bool, Bool) -> CompactBoot
+
+#derive(Eq, @debug.Debug)
 pub(all) enum Completion {
   Installed
   Repaired
