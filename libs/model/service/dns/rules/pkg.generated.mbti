@@ -16,6 +16,8 @@ pub fn checked_length(Int32, Int32, Int32) -> Int32?
 
 pub fn evict(Int32, Int32) -> Bool
 
+pub fn multicast_due(UInt64, Bool) -> Bool
+
 pub fn reception(Bool, Int64, Int64) -> Reception
 
 pub fn reply_header(Int32, Int32, Int32, Int32) -> Bool
