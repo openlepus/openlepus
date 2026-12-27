@@ -4,451 +4,14 @@
 <meta name="color-scheme" content="light dark" />
 <link rel="icon" href="/symbol.svg" />
 <title>OpenLepus · SW–05</title>
-<style>
-  * {
-    box-sizing: border-box;
-  }
-  :root {
-    --page: #f4f6fb;
-    --paper: #fff;
-    --ink: #111b31;
-    --sub: #52617a;
-    --line: #dce3ee;
-    --blue: #3432e8;
-    --teal: #007764;
-    --soft: #eff1ff;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --page: #0b101a;
-      --paper: #101925;
-      --ink: #edf3ff;
-      --sub: #b9c7de;
-      --line: #29364a;
-      --blue: #a6afff;
-      --teal: #60e4c7;
-      --soft: #202951;
-    }
-  }
-  body {
-    margin: 0;
-    color: var(--ink);
-    background: var(--page);
-    font:
-      15px/1.45 system-ui,
-      sans-serif;
-    font-variant-numeric: tabular-nums;
-  }
-  main,
-  header {
-    padding-inline: max(24px, calc((100vw - 1120px) / 2));
-  }
-  main {
-    padding-bottom: 50px;
-  }
-  header,
-  header div,
-  nav,
-  .title,
-  .face,
-  .check,
-  #health {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-  header,
-  .title,
-  .face {
-    justify-content: space-between;
-  }
-  header {
-    height: 68px;
-    background: var(--paper);
-    border-bottom: 1px solid var(--line);
-  }
-  header div {
-    font-size: 21px;
-    font-weight: 730;
-    letter-spacing: -0.7px;
-  }
-  img {
-    width: 32px;
-  }
-  nav {
-    gap: 22px;
-    font-size: 14px;
-  }
-  a {
-    color: var(--blue);
-    text-decoration: none;
-    padding: 12px 0;
-  }
-  #health {
-    gap: 7px;
-    color: var(--sub);
-  }
-  #health i,
-  .jack i {
-    background: #2abe97;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-  }
-  .title {
-    margin: 28px 0 20px;
-  }
-  .title span {
-    font:
-      14px ui-monospace,
-      monospace;
-    color: var(--sub);
-  }
-  h1,
-  h2 {
-    margin: 0;
-    font-weight: 670;
-    letter-spacing: -0.04em;
-  }
-  h1 {
-    font-size: 32px;
-  }
-  h2 {
-    font-size: 19px;
-    margin-bottom: 15px;
-  }
-  .grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 330px;
-    gap: 22px;
-    align-items: start;
-  }
-  section,
-  aside {
-    min-width: 0;
-  }
-  article,
-  aside,
-  .panel {
-    border: 1px solid var(--line);
-    border-radius: 16px;
-    background: var(--paper);
-    padding: 22px;
-  }
-  article {
-    margin-top: 18px;
-  }
-  aside {
-    position: sticky;
-    top: 16px;
-  }
-  .panel {
-    background: linear-gradient(115deg, #243353, #121c31);
-    color: #fff;
-    border: 0;
-  }
-  .face {
-    font:
-      13px ui-monospace,
-      monospace;
-    letter-spacing: 1.5px;
-    margin-bottom: 14px;
-  }
-  .face span {
-    font-size: 12px;
-    color: #bac8df;
-  }
-  .ports {
-    display: grid;
-    grid-template-columns: repeat(5, 1fr);
-    gap: 8px;
-  }
-  button,
-  input,
-  select {
-    font: inherit;
-    color: inherit;
-    border: 1px solid var(--line);
-    border-radius: 9px;
-    background: var(--paper);
-    min-height: 44px;
-    padding: 9px 12px;
-  }
-  button,
-  select,
-  .check {
-    cursor: pointer;
-  }
-  button:hover {
-    border-color: var(--blue);
-  }
-  button:disabled {
-    opacity: 0.6;
-    cursor: default;
-  }
-  .ports button {
-    min-width: 0;
-    padding: 12px 0 9px;
-    background: #ffffff08;
-    border-color: #ffffff25;
-    display: grid;
-    justify-items: center;
-    gap: 3px;
-  }
-  .ports button:hover,
-  .ports [aria-pressed="true"] {
-    background: #5365ff38;
-    border-color: #a9b4ff;
-  }
-  .ports small {
-    color: #ced9ed;
-    font-size: 12px;
-  }
-  .jack {
-    display: block;
-    position: relative;
-    width: min(64px, 72%);
-    aspect-ratio: 1.48;
-    background: #080e1e;
-    border: 3px solid #8d9ab2;
-    border-radius: 4px;
-    margin: 5px 0 7px;
-    box-shadow: inset 0 0 0 2px #26334b;
-  }
-  .jack:before,
-  .jack:after {
-    position: absolute;
-    content: "";
-    left: 20%;
-    right: 20%;
-    height: 29%;
-    top: 8%;
-    background: repeating-linear-gradient(90deg, #d9ae68 0 6%, transparent 6% 13%);
-  }
-  .jack:after {
-    left: 30%;
-    right: 30%;
-    top: auto;
-    bottom: -2px;
-    background: #162238;
-    border-radius: 3px;
-  }
-  .jack i {
-    position: absolute;
-    bottom: 7%;
-    left: 5%;
-    background: #6b7489;
-    width: 12%;
-    height: 14%;
-    border-radius: 1px;
-  }
-  .up i {
-    background: #52efbe;
-    box-shadow: 0 0 6px #52efbe80;
-  }
-  .scroll {
-    overflow: auto;
-  }
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 14px;
-    text-align: right;
-  }
-  th,
-  td {
-    padding: 10px 7px;
-    white-space: nowrap;
-    border-bottom: 1px solid var(--line);
-  }
-  thead {
-    font-size: 13px;
-    color: var(--sub);
-  }
-  th {
-    font-weight: 570;
-  }
-  td:first-child,
-  th:first-child {
-    text-align: left;
-    padding-left: 0;
-  }
-  td:last-child,
-  th:last-child {
-    padding-right: 0;
-  }
-  tbody tr:last-child > * {
-    border: 0;
-  }
-  .vlans b,
-  .vlans strong {
-    display: inline-block;
-    text-align: center;
-    width: 27px;
-    border-radius: 5px;
-    background: var(--soft);
-    color: var(--blue);
-  }
-  .vlans strong {
-    background: #28c59520;
-    color: var(--teal);
-  }
-  p {
-    color: var(--sub);
-    font-size: 13px;
-    margin: 12px 0 0;
-  }
-  label {
-    display: block;
-    font-size: 14px;
-    margin-top: 13px;
-    font-weight: 550;
-  }
-  select,
-  input:not([type="checkbox"]) {
-    display: block;
-    width: 100%;
-    font-weight: 400;
-    font-size: 16px;
-    margin-top: 6px;
-  }
-  .check {
-    min-height: 44px;
-    margin: 3px 0;
-  }
-  input[type="checkbox"] {
-    accent-color: #3432e8;
-    min-height: 0;
-    width: 18px;
-    height: 18px;
-    margin: 0;
-  }
-  #save,
-  #netapply {
-    background: #3432e8;
-    color: white;
-    border: 0;
-    font-weight: 600;
-    margin: 10px 8px 0 0;
-  }
-  #note {
-    color: var(--blue);
-    font-size: 14px;
-  }
-  #note:empty {
-    display: none;
-  }
-  #editor:has(option[value="a"]:checked) :is(#tagfield, #hint) {
-    display: none;
-  }
-  @media (max-width: 800px) {
-    main,
-    header {
-      padding-inline: 12px;
-    }
-    header {
-      height: 56px;
-    }
-    header div {
-      font-size: 16px;
-      gap: 4px;
-    }
-    img {
-      width: 24px;
-    }
-    nav {
-      gap: 10px;
-      font-size: 12px;
-    }
-    .title {
-      margin: 16px 0;
-    }
-    .title span {
-      font-size: 12px;
-    }
-    h1 {
-      font-size: 24px;
-    }
-    .grid {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-    section {
-      display: contents;
-    }
-    article,
-    aside,
-    .panel {
-      width: 100%;
-      padding: 14px;
-      margin: 0;
-    }
-    aside {
-      order: 1;
-      position: static;
-    }
-    article {
-      order: 2;
-    }
-    .panel {
-      padding: 12px 8px;
-    }
-    .ports {
-      gap: 4px;
-    }
-    .ports small {
-      font-size: 12px;
-    }
-    .face {
-      padding-inline: 4px;
-    }
-    th,
-    td {
-      padding: 9px 4px;
-    }
-    table {
-      font-size: 13px;
-    }
-  }
-  #trial {
-    background: var(--soft);
-    border-radius: 10px;
-    padding: 14px;
-    margin-bottom: 14px;
-  }
-  #trial:not(.active),
-  #storage:empty {
-    display: none;
-  }
-  #storage {
-    margin: 0 0 12px;
-    color: var(--teal);
-  }
-  #confirm {
-    background: #3432e8;
-    color: white;
-    border: 0;
-    margin: 12px 6px 0 0;
-    font-weight: 600;
-  }
-  .fields {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
-    column-gap: 14px;
-  }
-  #netnote {
-    color: var(--blue);
-  }
-  #netform [hidden] {
-    display: none;
-  }
-  #netform input:disabled {
-    opacity: 0.55;
-  }
-</style>
+<style>/*sheet*/</style>
 <body>
   <div id="app">OpenLepus · SW–05</div>
+  <!--pages-->
+  <template id="empty-row"><tr><td colspan="3"></td></tr></template>
+  <template id="wide-row"><tr><th></th><td></td><td></td><td></td><td></td><td></td></tr></template>
+  <template id="matrix-row"><tr><th></th><td><span></span></td><td><span></span></td><td><span></span></td><td><span></span></td><td><span></span></td></tr></template>
+  <template id="short-row"><tr><td></td><td></td><td></td></tr></template>
   <script type="module">
     const $ = (id) => document.getElementById(id);
     const lang = new URLSearchParams(location.search).get("lang") || navigator.language;
@@ -489,6 +52,7 @@
         update(500);
       } finally {
         busy = false;
+        $("health").toggleAttribute("data-live", online);
         const pending = state && state.getUint16(24) > 0;
         $("trial").classList.toggle("active", Boolean(pending));
         if (body && online && pending && state.getUint16(152) >= 6)
@@ -519,6 +83,7 @@
     }
     const ui = {
       chinese: () => chinese,
+      syncMode,
       word: (i) => state.getUint16(i),
       counter: (i) => state.getBigUint64(i).toString(),
       mac: (i) =>
@@ -532,13 +97,39 @@
         const el = $(id);
         return el.type === "checkbox" ? String(+el.checked) : el.value;
       },
-      html(id, markup) {
-        if (id === "netform") {
-          $(id).innerHTML = markup;
-          syncMode();
-          return;
+      text(id, value) {
+        const node = $(id);
+        if (node.textContent !== value) node.textContent = value;
+      },
+      value(id, value) {
+        const node = $(id);
+        if (node.type === "checkbox") node.checked = value !== "0";
+        else node.value = value;
+      },
+      socket(id, on, label) {
+        const node = $(id);
+        node.firstElementChild.classList.toggle("up", !!on);
+        node.lastElementChild.textContent = label;
+      },
+      table(id, data, empty) {
+        const body = $(id);
+        const rows = JSON.parse(data);
+        const blank = !rows.length && !!empty;
+        if (body.hasAttribute("data-empty") !== blank) {
+          body.replaceChildren();
+          body.toggleAttribute("data-empty", blank);
         }
-        $(id).innerHTML = markup;
+        if (blank) rows.push([empty]);
+        const source = $(blank ? "empty-row" : id === "matrix" ? "matrix-row" : id === "traffic" ? "wide-row" : "short-row");
+        while (body.rows.length > rows.length) body.lastElementChild.remove();
+        rows.forEach((cells, i) => {
+          const row = body.rows[i] ?? body.appendChild(source.content.firstElementChild.cloneNode(true));
+          cells.forEach((value, j) => {
+            const cell = row.cells[j].firstElementChild ?? row.cells[j];
+            if (cell.textContent !== value) cell.textContent = value;
+            if (id === "matrix" && j) cell.dataset.mode = value;
+          });
+        });
       },
       mark(port) {
         document
@@ -554,8 +145,8 @@
         if (tags) tags.split(",").forEach((tag, i) => data.setUint16(8 + 2 * i, Number(tag)));
         if (!busy) request(data);
       },
-      mount(page, receive, select, submit, finish, network) {
-        $("app").innerHTML = page;
+      mount(receive, select, submit, finish, network) {
+        $("app").replaceChildren($(chinese ? "zh" : "en").content);
         update = receive;
         $("scope").onchange = () => network(2 + Number($("scope").value));
         $("netform").oninput = () => {

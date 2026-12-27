@@ -1,120 +1,162 @@
 ///|
-/// Pre-boot pages carry their own CSS under the firmware response budget.
-/// System theme selection needs no JavaScript or persistent preferences.
-fn rescue_rules(writable : Bool) -> Array[Rule] {
-  let rules : Array[Rule] = [
-    ..theme_rules(system=true),
-    Style("*", [BoxSizing("border-box")]),
-    Style("body", [
-      Margin(Auto),
-      Width(Computed("min(600px,calc(100% - \{PHONE_GUTTER * 2}px))")),
-      Background(Token(Page)),
-      Color(Token(Text)),
-      AccentColor(Token(Accent)),
-      Font("15px/1.55 system-ui,sans-serif"),
-      FontVariantNumeric("tabular-nums"),
-      PaddingBottom(Computed("max(24px,env(safe-area-inset-bottom))")),
+fn rescue_styles(writable : Bool) -> @css.Stylesheet {
+  [
+    Global(@css.root(), [ColorScheme(Light)]),
+    Media(PrefersColorScheme(Dark), [Global(@css.root(), [ColorScheme(Dark)])]),
+    Global(@css.universal(), [BoxSizing(BorderBox)]),
+    Global(@css.tag(Body), [
+      Margin([Auto]),
+      Width(Min([Px(600), Percent(100) - Px(24)])),
+      Background([Var(c_page)]),
+      Color(Var(c_text)),
+      AccentColor(Var(c_accent)),
+      Font([Px(15), LineHeight(Number(1.55)), Family([SystemUi, SansSerif])]),
+      FontVariantNumeric(TabularNums),
+      PaddingBottom(Max([Px(24), Env(SafeAreaInsetBottom)])),
     ]),
-    Style("header,.brand,.row", [
-      Display(Flex),
-      AlignItems("center"),
-      JustifyContent(SpaceBetween),
-      Gap(Px(8)),
+    Group(
+      [@css.tag(Header), @css.class_name("brand"), @css.class_name("row")],
+      [
+        Display(Flex),
+        AlignItems(Center),
+        JustifyContent(SpaceBetween),
+        field_gap,
+      ],
+    ),
+    Global(@css.tag(Header), [
+      MinHeight(Px(60)),
+      BorderBottom([Px(1), Solid, Var(c_border)]),
     ]),
-    Style("header", [MinHeight(Px(60)), BorderBottom(DIVIDER)]),
-    Style(".brand", [
+    Global(@css.class_name("brand"), [
       FontWeight(720),
       FontSize(Px(18)),
-      LetterSpacing(Computed("-.55px")),
+      LetterSpacing(Calc(Px(-55) / Number(100))),
     ]),
-    Style(".brand img", [Width(Px(30)), Height(Px(30))]),
-    DarkScheme([Style(".brand img", [Filter("brightness(0) invert(1)")])]),
-    Style("a", [
-      Color(Token(Accent)),
-      Padding(Spacing([10, 0])),
-      MinHeight(Px(TOUCH)),
+    Global(@css.class_name("brand").descendant(@css.tag(Img)), [
+      Width(Px(30)),
+      Height(Px(30)),
+    ]),
+    Media(PrefersColorScheme(Dark), [
+      Global(@css.class_name("brand").descendant(@css.tag(Img)), [
+        Filter([Brightness(0), Invert(1)]),
+      ]),
+    ]),
+    Global(@css.tag(A), [
+      Color(Var(c_accent)),
+      Padding([Px(10), Px(0)]),
+      control_height,
       FontSize(Px(14)),
     ]),
-    Style(":focus-visible,.file-picker:focus-within", [
-      Outline("3px solid var(--accent)"),
-      OutlineOffset(Px(2)),
+    Group(
+      [
+        @css.universal().focus_visible(),
+        @css.class_name("file-picker").focus_within(),
+      ],
+      [Outline([Px(3), Solid, Var(c_accent)]), OutlineOffset(Px(2))],
+    ),
+    Group([@css.tag(H1), @css.tag(Dl), @css.tag(P), @css.tag(Dd)], [
+      Margin([Px(0)]),
     ]),
-    Style("h1,dl,p,dd", [Margin(Px(0))]),
-    Style("section", [Padding(Spacing([20, 0]))]),
-    Style("h1", [
+    Global(@css.tag(Section), [Padding([Px(20), Px(0)])]),
+    Global(@css.tag(H1), [
       MarginTop(Px(5)),
-      FontSize(Computed("clamp(22px,5vw,27px)")),
-      LineHeight(1.3),
+      FontSize(Clamp(Px(22), Vw(5), Px(27))),
+      LineHeight(Number(1.3)),
     ]),
-    Style("strong", [Color(Token(Accent)), FontSize(Px(14))]),
-    Style(".row", [BorderTop(DIVIDER), Padding(Spacing([12, 0]))]),
-    Style("dt,p", [Color(Token(Sub))]),
-    Style("dd", [FontWeight(600), OverflowWrap("anywhere")]),
-    Style("p", [BorderTop(DIVIDER), Padding(Spacing([14, 0])), FontSize(Px(14))]),
-    Style("#activity:not(:empty)", [
+    Global(@css.tag(Strong), [Color(Var(c_accent)), FontSize(Px(14))]),
+    Global(@css.class_name("row"), [
+      BorderTop([Px(1), Solid, Var(c_border)]),
+      Padding([Px(12), Px(0)]),
+    ]),
+    Group([@css.tag(Dt), @css.tag(P)], [Color(Var(c_sub))]),
+    Global(@css.tag(Dd), [FontWeight(600), OverflowWrap(Anywhere)]),
+    Global(@css.tag(P), [
+      BorderTop([Px(1), Solid, Var(c_border)]),
+      Padding([Px(14), Px(0)]),
+      FontSize(Px(14)),
+    ]),
+    Global(@css.id("activity").not([@css.universal().empty()]), [
       Display(Block),
       MarginTop(Px(10)),
       FontWeight(600),
-      Color(Token(Accent)),
+      Color(Var(c_accent)),
     ]),
-    Style(
-      "#activity:is([data-state=stale],[data-state=interrupted],[data-state=wrong_disk],[data-state=update_failed],[data-state=update_invalid])",
-      [Color(Token(Warn))],
+    Global(
+      @css.id("activity").is_any([
+        @css.attr_eq("data-state", "stale"),
+        @css.attr_eq("data-state", "interrupted"),
+        @css.attr_eq("data-state", "wrong_disk"),
+        @css.attr_eq("data-state", "update_failed"),
+        @css.attr_eq("data-state", "update_invalid"),
+      ]),
+      [Color(Var(c_warn))],
     ),
-    Style("#write-progress", [
+    Global(@css.id("write-progress"), [
       Width(Percent(100)),
-      AccentColor(Token(Secondary)),
+      AccentColor(Var(c_secondary)),
     ]),
-    Style("button", [
+    Global(@css.tag(Button), [
       MarginTop(Px(12)),
-      MinHeight(Px(TOUCH)),
-      Font("inherit"),
+      control_height,
+      Font([Inherit]),
       FontWeight(600),
-      Color(Token(Page)),
-      Background(Token(Accent)),
-      Border("0"),
-      BorderRadius(Px(6)),
-      Padding(Spacing([9, 14])),
+      Color(Var(c_page)),
+      Background([Var(c_accent)]),
+      Border([Zero]),
+      control_radius,
+      Padding([Px(9), Px(14)]),
       Cursor(Pointer),
     ]),
-    Style("button:disabled", [
-      Background(Token(Soft)),
-      Color(Token(Muted)),
+    Global(@css.tag(Button).disabled(), [
+      Background([Var(c_soft)]),
+      Color(Var(c_muted)),
       Cursor(Default),
     ]),
-    MaxWidth(480, [Style("button", [Width(Percent(100))])]),
+    Media(MaxWidth(Px(480)), [Global(@css.tag(Button), [Width(Percent(100))])]),
+    ..if writable {
+      writable_styles()
+    } else {
+      []
+    },
   ]
-  if writable {
-    rules.append(transfer_rules())
-    rules.append([
-      Style(".operation", [Display(Grid), Gap(Px(12)), BorderTop(DIVIDER)]),
-      Style("#approval", [
-        MarginTop(Px(4)),
-        Width(Percent(100)),
-        MinHeight(Px(TOUCH)),
-        Padding(Px(9)),
-        Border("1px solid var(--control)"),
-        BorderRadius(Px(6)),
-        FontSize(Px(16)),
-        Color(Token(Text)),
-        Background(Token(Page)),
-      ]),
-      Style("label:has(#approve)", [
-        Display(Flex),
-        AlignItems("center"),
-        Gap(Px(9)),
-        MinHeight(Px(TOUCH)),
-        Cursor(Pointer),
-      ]),
-      Style("#approve", [
-        Margin(Px(0)),
-        Width(Px(18)),
-        Height(Px(18)),
-        FlexShrink(0),
-      ]),
-      Style(".operation button", [Margin(Px(0))]),
-      Style("#update-result:empty", [Display(None)]),
-    ])
-  }
-  rules
+}
+
+///|
+fn writable_styles() -> @css.Stylesheet {
+  [
+    ..transfer_rules,
+    Global(@css.class_name("operation"), [
+      Display(Grid),
+      Gap([Px(12)]),
+      BorderTop([Px(1), Solid, Var(c_border)]),
+    ]),
+    Global(@css.id("approval"), [
+      MarginTop(Px(4)),
+      Width(Percent(100)),
+      control_height,
+      Padding([Px(9)]),
+      Border([Px(1), Solid, Var(c_control)]),
+      control_radius,
+      FontSize(Px(16)),
+      Color(Var(c_text)),
+      Background([Var(c_page)]),
+    ]),
+    Global(@css.tag(Label).has([@css.id("approve")]), [
+      Display(Flex),
+      AlignItems(Center),
+      Gap([Px(9)]),
+      control_height,
+      Cursor(Pointer),
+    ]),
+    Global(@css.id("approve"), [
+      Margin([Px(0)]),
+      Width(Px(18)),
+      Height(Px(18)),
+      FlexShrink(Number(0)),
+    ]),
+    Global(@css.class_name("operation").descendant(@css.tag(Button)), [
+      Margin([Px(0)]),
+    ]),
+    Global(@css.id("update-result").empty(), [Display(None)]),
+  ]
 }

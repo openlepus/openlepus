@@ -86,12 +86,19 @@ const browser = {
   },
   writeTable(id, rows) {
     const region = element(id);
-    const table = document.createElement("table");
-    table.createTHead().insertRow();
-    const body = table.createTBody();
+    const table = region.nextElementSibling.content.firstElementChild.cloneNode(true);
+    const body = table.tBodies[0];
+    const prototype = body.rows[0];
+    const cell = prototype.cells[0];
+    body.replaceChildren();
     for (const cells of JSON.parse(rows)) {
-      const row = body.insertRow();
-      for (const value of cells) row.insertCell().textContent = value;
+      const row = prototype.cloneNode(false);
+      for (const value of cells) {
+        const td = cell.cloneNode(false);
+        td.textContent = value;
+        row.append(td);
+      }
+      body.append(row);
     }
     region.replaceChildren(table);
     region.scrollTop = region.scrollLeft = 0;
@@ -101,7 +108,7 @@ const browser = {
     table.setAttribute("aria-label", label);
     const header = table.tHead.rows[0];
     columns.split("\t").forEach((name, index) => {
-      const cell = header.cells[index] ?? document.createElement("th");
+      const cell = header.cells[index] ?? header.cells[0].cloneNode(false);
       cell.scope = "col";
       cell.textContent = name;
       if (!cell.parentNode) header.append(cell);
@@ -124,7 +131,6 @@ const browser = {
     if (key === "aria-valuetext") node.removeAttribute("data-l-" + key);
     node.setAttribute(key, value);
   },
-  percentStyle(id, property, value) { element(id).style.setProperty(property, value + "%"); },
   enable(id) { element(id).disabled = false; },
   onChange(id, action) { bindEvent(element(id), "change", action); },
   onClick(id, action) { bindEvent(element(id), "click", action); },

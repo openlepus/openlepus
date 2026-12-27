@@ -1,0 +1,31 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/web/panels"
+
+import {
+  "openlepus/model",
+  "openlepus/model/ui",
+  "openlepus/ui/components",
+}
+
+// Values
+pub let dhcp : Array[@components.Field[@ui.Element, @model.DhcpStatus?, Reading]]
+
+pub let inputs : Array[(@ui.Message, (Int32) -> @ui.Element)]
+
+pub fn port(@ui.Port) -> Array[@components.Field[@ui.Element, @model.PortStatus, Reading]]
+
+// Errors
+
+// Types and methods
+#derive(Eq)
+pub(all) enum Reading {
+  Address(String)
+  Counters(String, String)
+  Label(@ui.Message)
+  Storage(@model.LeaseStorage?)
+  Blank
+}
+
+// Type aliases
+
+// Traits

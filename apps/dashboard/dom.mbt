@@ -82,11 +82,8 @@ fn disabled(id : @ui.Element, value : Bool) -> Unit {
 }
 
 ///|
-fn dom_percent(id : String, property : String, value : Double) -> Unit = "browser" "percentStyle"
-
-///|
-fn percent_style(id : @ui.Element, property : String, value : Double) -> Unit {
-  dom_percent(id.id(), property, value)
+fn coordinate(id : @ui.Element, axis : String, value : Double) -> Unit {
+  attr(id, axis, value.to_string())
 }
 
 ///|

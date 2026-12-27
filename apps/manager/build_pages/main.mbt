@@ -20,10 +20,15 @@ async fn main {
       device.write_string(entry)
     }
   }
-  emit("style.css", @pages.dashboard_css(), true)
-  for profile in [@pages.Guest, @pages.Router, @pages.System, @pages.Tf] {
-    for lang in [@ui.ZhCN, @ui.En] {
-      emit(profile.filename(lang), profile.html(lang~), profile is Router)
+  let (pages, css) = @pages.dashboard_assets()
+  emit("style.css", css, true)
+  for item in pages {
+    let (profile, lang, html) = item
+    let name = profile.filename(lang)
+    if profile is Host {
+      @fs.write_text(root + name, html)
+    } else {
+      emit(name, html, profile is Router)
     }
   }
   let base = @fs.read_text("platform/linux/initramfs.list")

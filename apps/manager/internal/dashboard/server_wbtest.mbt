@@ -41,10 +41,19 @@ async test "local HTTP serves the client and never substitutes a sample after a 
     @async.with_task_group(group => {
       let server = listen(0)
       defer server.close()
+      let (pages, css) = @pages.dashboard_assets()
+      fn host(lang : @ui.Locale) -> Bytes {
+        for item in pages {
+          if item.0 is Host && item.1 == lang {
+            return @utf8.encode(item.2)
+          }
+        }
+        abort("missing host page")
+      }
       let assets : Assets = {
-        html: @utf8.encode(@pages.Host.html()),
-        html_en: @utf8.encode(@pages.Host.html(lang=En)),
-        css: @utf8.encode(@pages.dashboard_css()),
+        html: host(ZhCN),
+        html_en: host(En),
+        css: @utf8.encode(css),
         transfer: b"transfer",
         loader: b"loader",
         gateway: b"webp",

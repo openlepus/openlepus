@@ -12,7 +12,6 @@ import {
   "openlepus/model/ui",
   "openlepus/services/feed",
   "openlepus/web/assets",
-  "openlepus/web/pages",
   "openlepus/web/routes",
 }
 

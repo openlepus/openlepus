@@ -820,6 +820,8 @@ async fn pipeline(args : ArrayView[String], dir : String) -> Plan {
       @sh.seq([
         sh["Build dashboard"] <+
           "moon build apps/dashboard --target-dir \{build_dir}",
+        sh["Render dashboard pages"] <+
+          "moon run apps/manager/build_pages --target-dir \{build_dir}",
         sh["Run dashboard demo"] <+
           "moon run apps/manager --target-dir \{build_dir}",
       ])

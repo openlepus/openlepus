@@ -103,6 +103,17 @@ async fn history_and_layout(page : @pw.Page) -> Unit {
   }
   page.locator("#plot").press("ArrowLeft")
   assert_true(page.locator("#sample-time").is_visible())
+  let geometry =
+    #|(() => {
+    #|  const cursor = document.querySelector("#cursor");
+    #|  const plot = document.querySelector("#plot");
+    #|  const x = Number(cursor.dataset.x);
+    #|  const y = Number(cursor.dataset.y);
+    #|  return !plot.querySelector("[style]") && cursor.dataset.side === (x > 50 ? "left" : "right") &&
+    #|    Math.abs(cursor.offsetLeft - plot.clientWidth * x / 100) <= 1 &&
+    #|    Math.abs(parseFloat(getComputedStyle(cursor, "::before").top) - cursor.clientHeight * y / 100) <= 1;
+    #|})()
+  assert_eq(page.evaluate(geometry), true)
   page.locator("#plot").press("Escape")
   assert_false(page.locator("#sample-time").is_visible())
   assert_eq(page.evaluate("dashboardScheme"), "light")

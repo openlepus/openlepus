@@ -35,12 +35,9 @@ fn[T : Eq] Readings::observe(
   self : Readings,
   select : (@model.Values) -> T?,
   render : (T) -> Unit,
+  on_gap~ : () -> Unit = () => (),
 ) -> () -> Unit {
-  @signals.watch_immediate(() => self.sample.get().bind(select), (next, _) => {
-    if next is Some(value) {
-      render(value)
-    }
-  })
+  @reactive.observe(() => self.sample.get().bind(select), render, gap=on_gap)
 }
 
 ///|

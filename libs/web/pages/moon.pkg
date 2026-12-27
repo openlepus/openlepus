@@ -1,4 +1,7 @@
 import {
+  "openlepus/ui/css",
+  "openlepus/ui/html",
+  "openlepus/web/panels",
   "openlepus/web/assets",
   "openlepus/model",
   "openlepus/model/ui",

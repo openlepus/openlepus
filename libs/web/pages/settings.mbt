@@ -69,12 +69,11 @@ fn settings_card(lang : @ui.Locale) -> Html {
       editor_toggle(lang, form.editor, lang.text(form.toggle_label)),
     ]),
     el(Span, attrs=[Id(Pool)], [Text("—")]),
-    el(Div, attrs=[Id(DhcpStatus), DataState("absent")], [
-      el(Span, attrs=[Id(DhcpPool)], []),
-      el(Span, attrs=[Id(LeaseStorage)], []),
-      el(Span, attrs=[Id(PoolConflict)], []),
-      el(Span, attrs=[Id(PoolEmpty)], []),
-    ]),
+    el(
+      Div,
+      attrs=[Id(DhcpStatus), DataState("absent")],
+      [..@panels.dhcp.map(field => el(Span, attrs=[Id(field.id)], []))],
+    ),
     trial_panel(lang, form, [
       el(Span, [Text(lang.text(WiredInfo))]),
       el(Label, [
@@ -100,16 +99,15 @@ fn reservations(lang : @ui.Locale) -> Html {
     el(Ul, attrs=[Id(ReservationList)], []),
     el(Template, attrs=[Id(ReservationRow)], [
       el(Li, [
-        div("fields", [
-          el(Label, [
-            Text(lang.text(ReservationMac)),
-            Void(Input, [Type("text"), Dir("ltr")]),
-          ]),
-          el(Label, [
-            Text(lang.text(ReservationIp)),
-            Void(Input, [Type("text"), Dir("ltr")]),
-          ]),
-        ]),
+        div(
+          "fields",
+          @panels.inputs.map(column => {
+            el(Label, [
+              Text(lang.text(column.0)),
+              Void(Input, [Type("text"), Dir("ltr")]),
+            ])
+          }),
+        ),
         el(Button, attrs=[Type("button")], [Text(lang.text(RemoveReservation))]),
       ]),
     ]),

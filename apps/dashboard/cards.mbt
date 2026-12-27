@@ -4,22 +4,19 @@
 fn mount(card : @ui.Card) -> Unit {
   match card {
     Throughput => bind_traffic()
-    Interface(Wan) => {
-      ignore(readings.timed(gateway_view, display_gateway))
+    Interface(port) => {
+      let paint = @components.bindings(@panels.port(port), write_reading)
+      if port == Wan {
+        ignore(readings.timed(gateway_view, display_gateway))
+      }
       ignore(
-        readings.timed(
-          (net, now) => {
-            let address = uplink_view(net, now).address
-              .map(ip => ip.cidr())
-              .unwrap_or("—")
-            { ..net.wan, address, }
-          },
-          port => display_port(Wan, port),
+        readings.observe(
+          values => port_view(values, port),
+          p => paint(Some(p)),
+          on_gap=() => paint(None),
         ),
       )
     }
-    Interface(Lan) =>
-      ignore(readings.network(net => net.lan, port => display_port(Lan, port)))
     Dns => bind_dns()
     Diagnostics => bind_diagnostics()
     Clients => bind_clients()
@@ -182,12 +179,43 @@ fn bind_clients() -> Unit {
 let all_leases : Ref[Bool] = Ref(false)
 
 ///|
-fn display_port(name : @ui.Port, port : @model.PortStatus) -> Unit {
-  text(Ip(name), port.address)
-  set_label(
-    Flow(name),
-    Traffic(rx=memory(count(port.rx)), tx=memory(count(port.tx))),
-  )
+fn port_view(v : @model.Values, port : @ui.Port) -> @model.PortStatus? {
+  guard v.network is Some(n) else { return None }
+  if port == Lan {
+    return Some(n.lan)
+  }
+  guard v.uptime_seconds is Some(now) else { return None }
+  let address = uplink_view(n, now).address
+    .map(ip => ip.cidr())
+    .unwrap_or("—")
+  Some({ ..n.wan, address, })
+}
+
+///|
+fn write_reading(id : @ui.Element, reading : @panels.Reading) -> Unit {
+  match reading {
+    Address(ip) => text(id, ip)
+    Counters(rx, tx) =>
+      set_label(id, Traffic(rx=memory(count(rx)), tx=memory(count(tx))))
+    Label(key) => set_label(id, key)
+    Blank => text(id, "")
+    Storage(None) => {
+      attr(id, "data-state", "unknown")
+      set_label(id, LeaseStorageUnknown)
+    }
+    Storage(Some(state)) => {
+      attr(
+        id,
+        "data-state",
+        if state == Ready {
+          "ready"
+        } else {
+          "unavailable"
+        },
+      )
+      set_label(id, LeaseStorage(state))
+    }
+  }
 }
 
 ///|

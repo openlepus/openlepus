@@ -56,11 +56,7 @@ pub fn rescue_page(
       ]),
     )
   }
-  let style = StringBuilder()
-  let rules = rescue_rules(offer is Some(_))
-  for rule in rules {
-    rule.write(style)
-  }
+  let style = rescue_styles(offer is Some(_))
   let page = el(Html, attrs=[Lang(lang.tag())], [
     el(Head, [
       Void(Meta, [Charset("utf-8")]),
@@ -70,7 +66,7 @@ pub fn rescue_page(
       ]),
       Void(Link, [Rel("icon"), Href("data:,")]),
       el(Title, [Text("OpenLepus OS · " + title)]),
-      el(Style, [Text(style.to_string())]),
+      Sheet(style),
       el(Script, attrs=[Type("module"), Src("/diagnostics.js")], []),
     ]),
     el(Body, [
@@ -86,6 +82,11 @@ pub fn rescue_page(
             Span,
             attrs=[Id(Firmware(Activity)), Role("status"), DataState("loading")],
             [],
+          ),
+          el(
+            A,
+            attrs=[Href("https://router.local/"), Rel("noreferrer"), Hidden],
+            [Text("https://router.local")],
           ),
           write_progress(lang),
           if media == Unverified {

@@ -3,6 +3,7 @@
 /// attribute values carry data. There is no unescaped markup constructor.
 priv enum Html {
   Text(String)
+  Sheet(@css.Stylesheet)
   Element(Tag, Array[Attr], Array[Html])
   Void(VoidTag, Array[Attr])
 }
@@ -15,6 +16,12 @@ priv enum Tag {
   Progress
   Script
   Template
+  Table
+  Thead
+  Tbody
+  Tr
+  Th
+  Td
   Details
   Summary
   Ul
@@ -22,7 +29,6 @@ priv enum Tag {
   Form
   Select
   Option
-  Style
   A
   Body
   Header
@@ -64,11 +70,16 @@ fn Tag::name(self : Tag) -> String {
     Progress => "progress"
     Script => "script"
     Template => "template"
+    Table => "table"
+    Thead => "thead"
+    Tbody => "tbody"
+    Tr => "tr"
+    Th => "th"
+    Td => "td"
     Details => "details"
     Summary => "summary"
     Ul => "ul"
     Li => "li"
-    Style => "style"
     A => "a"
     Body => "body"
     Header => "header"
@@ -121,6 +132,7 @@ fn VoidTag::name(self : VoidTag) -> String {
 priv enum Attr {
   Id(@ui.Element)
   Class(String)
+  Inline(@css.Style)
   Lang(String)
   Dir(String)
   Charset(String)
@@ -184,16 +196,7 @@ priv enum Attr {
 
 ///|
 fn escape_html(out : StringBuilder, value : String) -> Unit {
-  for c in value {
-    match c {
-      '&' => out.write_string("&amp;")
-      '<' => out.write_string("&lt;")
-      '>' => out.write_string("&gt;")
-      '"' => out.write_string("&quot;")
-      '\'' => out.write_string("&#39;")
-      _ => out.write_char(c)
-    }
-  }
+  out.write_string(@html.escape(value).replace_all(old="'", new="&#39;"))
 }
 
 ///|
@@ -201,6 +204,7 @@ fn Attr::write(self : Attr, out : StringBuilder) -> Unit {
   let (name, value) = match self {
     Id(v) => ("id", v.id())
     Class(v) => ("class", v)
+    Inline(_) => abort("unresolved inline style")
     Lang(v) => ("lang", v)
     Dir(v) => ("dir", v)
     Charset(v) => ("charset", v)
@@ -297,6 +301,14 @@ fn Html::write(
   alternate~ : Html? = None,
 ) -> Unit {
   let (name, attrs) = match self {
+    Sheet(sheet) => {
+      let css = @css.compile([], sheet~, colors~, optimize=true) catch {
+        err => abort(err.to_string())
+      }
+      out.write_string("<style>")
+      out.write_string(css)
+      return out.write_string("</style>")
+    }
     Text(s) => return escape_html(out, s)
     Element(tag, attrs, _) => (tag.name(), attrs)
     Void(tag, attrs) => (tag.name(), attrs)

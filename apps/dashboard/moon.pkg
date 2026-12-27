@@ -1,4 +1,7 @@
 import {
+  "openlepus/ui/reactive",
+  "openlepus/ui/components",
+  "openlepus/web/panels",
   "openlepus/browser_api" @browser,
   "openlepus/model/network_probe" @probe,
   "moonbitlang/core/json",

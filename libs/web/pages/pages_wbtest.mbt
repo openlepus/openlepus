@@ -154,21 +154,14 @@ test "void tags, boolean attributes and SVG preserve their semantics" {
 }
 
 ///|
-test "typed media rules serialize lengths and theme references" {
-  let rule : Rule = MaxWidth(800, [
-    Style(".card", [
-      Display(Flex),
-      Width(Percent(50)),
-      Gap(Px(8)),
-      Color(Token(Accent)),
-    ]),
-  ])
-  let out = StringBuilder()
-  rule.write(out)
-  assert_eq(
-    out.to_string(),
-    "@media (max-width: 800px){.card{display:flex;width:50%;gap:8px;color:var(--accent);}}",
+test "static CSS retains breakpoints, lengths, and theme references" {
+  let css = dashboard_css()
+  assert_true(
+    css.replace_all(old=" ", new="").contains("@media(max-width:800px)"),
   )
+  assert_true(css.contains("color:var(--accent)"))
+  assert_true(css.contains("gap:8px"))
+  assert_true(css.contains("display:flex"))
 }
 
 ///|
@@ -316,5 +309,49 @@ test "alternate text stays inside its display attribute" {
   assert_eq(
     out.to_string(),
     "<span data-l-0=\"&quot;&lt;&amp;&gt;\">Hello</span>",
+  )
+}
+
+///|
+fn Profile::html(
+  self : Profile,
+  lang~ : @ui.Locale = ZhCN,
+  cards? : Array[@ui.Card],
+) -> String {
+  let styles : Styles = { entries: [], optimize: true, }
+  let other : @ui.Locale = if lang == En { ZhCN } else { En }
+  self
+  .view(lang~, cards?)
+  .lower(styles)
+  .to_html(self.view(lang=other, cards?).lower(styles))
+}
+
+///|
+fn dashboard_css() -> String {
+  dashboard_assets().1
+}
+
+///|
+test "inline styles share one generated class across locales and keep semantic hooks" {
+  let (pages, css) = dashboard_assets()
+  assert_eq(pages.length(), 10)
+  assert_eq(css.split(".u0{").count(), 2)
+  for item in pages {
+    assert_true(item.2.contains("class=\"u0\""))
+    assert_false(item.2.contains(" style="))
+    assert_false(item.2.contains("<style"))
+  }
+  let styles : Styles = { entries: [], optimize: true, }
+  let node = el(
+    Span,
+    attrs=[Class("hint"), Inline([..centered_row, field_gap])],
+    [],
+  )
+  let tree = node.lower(styles)
+  assert_true(tree.to_html(tree).contains("class=\"hint u0\""))
+  assert_true(
+    @css.compile(styles.entries).contains(
+      ".u0{display:flex;align-items:center;gap:8px",
+    ),
   )
 }

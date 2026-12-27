@@ -1,6 +1,10 @@
 // Generated file, DON'T EDIT IT
 package "openlepus/web/assets"
 
+import {
+  "openlepus/model/ui",
+}
+
 // Values
 pub const JAVASCRIPT : String = "text/javascript"
 
@@ -13,6 +17,14 @@ pub const WEBP : String = "image/webp"
 // Errors
 
 // Types and methods
+pub(all) enum Profile {
+  Host
+  Guest
+  Router
+  Tf
+  System
+}
+pub fn Profile::filename(Self, @ui.Locale) -> String
 
 // Type aliases
 

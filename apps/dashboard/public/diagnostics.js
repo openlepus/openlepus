@@ -27,11 +27,7 @@ const diagnostics = {
 // Follow a device-reported restart with read-only requests. The new origin
 // must pass normal browser certificate checks. Never replay the upload.
 function openRouter(activity) {
-  const link = document.createElement("a");
-  link.href = "https://router.local/";
-  link.referrerPolicy = "no-referrer";
-  link.textContent = "https://router.local";
-  activity.after(link);
+  activity.nextElementSibling.hidden = false;
   const english = diagnostics.english();
   activity.textContent = english
     ? "Restarting. Stay connected by cable. The dashboard will open when the router is ready."
