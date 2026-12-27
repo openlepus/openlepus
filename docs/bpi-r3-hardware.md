@@ -14,6 +14,34 @@ Keep raw backups, configuration, setup cards and identity files outside Git. A m
 
 Use the LAN jack in the four-port block nearest the standalone WAN jack. On the inspected stock BPI-R3 this is `lan1`, switch p1; the mainline SD device tree names it `lan0`. Confirm the mapping on each unit with carrier observations. Keep the peer isolated and its normal default route unchanged.
 
+## Connected RAM smoke test
+
+Use this check on a provisioned board with a known working TF boot path.
+Leave WAN connected only if you trust every peer that can reach U-Boot.
+Its TFTP receiver can be reachable before the Linux firewall starts.
+Keep the management LAN on a dedicated link and check the host route
+before transferring anything. No separate offline run is required.
+
+1. Match the running HTTPS certificate to a trusted UART record. Record
+   the build, boot session, confirmed settings and client lease. Wait for
+   any pending settings trial to finish.
+2. Stop at U-Boot over UART. Transfer a hardware FIT with its own
+   initramfs to RAM over the dedicated link. Keep automatic execution
+   off. Compare the byte count and SHA-256 reported over UART with the
+   local file before booting. On mismatch, reset to the known TF image.
+   Leave the saved boot environment and system partitions unchanged.
+3. Check routing readiness over UART before opening the dashboard. Verify
+   the certificate, candidate build, new boot session and unchanged
+   settings. Reconnect to the status feed and check service health,
+   the WAN lease and upstream DNS over UDP and TCP.
+4. Match the client address and MAC to a live lease. Check local DNS on
+   both transports. A unique lease name resolves to its address. After
+   a cable swap, distinct active addresses can share a name. Expect
+   authoritative NXDOMAIN for that ambiguous name until it is unique.
+
+The running system can update leases on the TF state partition. Report
+RAM boot separately from [fresh-media acceptance](first-release.md).
+
 ## First boot with local addresses
 
 Use the generic `--tf-local` profile only on a board without verified factory addresses. A fresh state partition permits offline generation of local Ethernet addresses, device identity and a TLS key. Missing or corrupt established identity blocks startup. A provisioned image with known addresses contains private credentials and must stay private.

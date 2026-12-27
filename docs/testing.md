@@ -1,6 +1,6 @@
 # Testing
 
-Use the [pinned SDK](development.md#moonbit-nightly). Keep networking isolated, forward only to loopback and use disposable virtual media. Leave host networking unchanged. Keep the build directory private.
+Use the [pinned SDK](development.md#moonbit-nightly). Isolate guest networks, forward only to loopback and use disposable virtual media. For a physical board, follow the [connected RAM smoke test](bpi-r3-hardware.md#connected-ram-smoke-test). Leave host networking unchanged. Keep the build directory private.
 
 | Question | Where to check |
 | --- | --- |
