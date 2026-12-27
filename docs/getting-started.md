@@ -4,6 +4,8 @@ English · [简体中文](getting-started_zh_CN.md)
 
 **v0.0.1 is in preparation.** These instructions cover the generic wired TF image for boards without verified factory Ethernet addresses. Wait for a matching [release package](https://github.com/openlepus/openlepus/releases) and its media manifest. The [release checklist](first-release.md) records acceptance requirements.
 
+To try the installation in a VM, follow the [QEMU walkthrough](showcase.md). It uses a separate personalized image and certificates. Both `rescue.local` and `router.local` resolve over mDNS.
+
 > [!WARNING]
 > Anyone who can reach the dashboard can administer the router without signing in. Use an isolated, trusted LAN. Keep initialized cards private. They contain the device key.
 

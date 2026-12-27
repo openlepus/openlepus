@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 864 764" width="864" height="764" role="img" aria-labelledby="title desc" lang="en">
   <title id="title">OpenLepus architecture</title>
-  <desc id="desc">Shared services use portable protocol and device rules. Platform adapters provide I/O. Web Rescue runs only in UEFI or U-Boot recovery mode. Normal startup is independent. FreeBSD and Zephyr RTOS are experimental.</desc>
+  <desc id="desc">Shared services use portable protocol and device rules. Platform adapters provide I/O. Web Rescue runs only in UEFI or U-Boot recovery mode. Normal startup is independent. FreeBSD and Zephyr RTOS are experimental. Rescue and router modes advertise local names via mDNS.</desc>
   <style>
     text { font: 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, "Source Han Sans CN", "Noto Sans CJK SC", sans-serif; fill: #354963 }
     .heading { font-size: 18px; font-weight: 700; fill: #14243b }
@@ -64,7 +64,7 @@
   <text class="center" x="459" y="56">Optional</text>
   <rect class="client" x="576" y="0" width="288" height="76" rx="13"/>
   <text class="center label" x="720" y="33">Recovery page</text>
-  <text class="center" x="720" y="56">HTTP · SSE</text>
+  <text class="center" x="720" y="56">HTTP(S) · SSE</text>
   <rect class="base" x="0" y="86" width="564" height="43" rx="8"/>
   <rect class="base" x="576" y="86" width="288" height="43" rx="8"/>
   <path class="link" d="M90 117V98m-6 6 6-6 6 6M372 98v19m-6-6 6 6 6-6M603 117V98m-6 6 6-6 6 6M738 98v19m-6-6 6 6 6-6"/>
@@ -87,7 +87,7 @@
   <text class="center" x="102" y="312">IPv4 leases</text>
   <rect class="card" x="197" y="262" width="170" height="67" rx="8"/>
   <text class="center label linux-ink" x="282" y="289">dnsd</text>
-  <text class="center" x="282" y="312">DNS resolution</text>
+  <text class="center" x="282" y="312">DNS and mDNS</text>
   <rect class="card" x="377" y="262" width="170" height="67" rx="8"/>
   <text class="center label linux-ink" x="462" y="289">httpd</text>
   <text class="center" x="462" y="312">Web requests</text>
@@ -96,7 +96,7 @@
   <text class="heading" x="620" y="169">Web Rescue</text>
   <rect class="card" x="593" y="185" width="254" height="67" rx="8"/>
   <text class="center label rescue-ink" x="720" y="212">Recovery mode only</text>
-  <text class="center" x="720" y="235">Pre-boot diagnostics</text>
+  <text class="center" x="720" y="235">Diagnostics · Install (UEFI)</text>
   <path class="link" d="M720 252v12m-66 10v-10h132v10"/>
   <rect class="card" x="593" y="274" width="122" height="32" rx="8"/>
   <text class="center label rescue-ink" x="654" y="296">UEFI</text>
@@ -111,7 +111,7 @@
   <text class="meta" x="847" y="402">Shared across platforms</text>
   <rect class="card" x="17" y="417" width="410" height="86" rx="8"/>
   <text class="center label wasm-ink" x="222" y="442">Sans-I/O protocols</text>
-  <text class="center" x="222" y="465">DHCPv4 · DNS · NTP</text>
+  <text class="center" x="222" y="465">DHCPv4 · DNS · mDNS · NTP</text>
   <text class="center" x="222" y="487">Bytes, events and time → actions and deadlines</text>
   <rect class="card" x="437" y="417" width="410" height="86" rx="8"/>
   <text class="center label wasm-ink" x="642" y="442">Models and rules</text>
