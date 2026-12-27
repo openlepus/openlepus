@@ -9,50 +9,29 @@ pub(all) enum Reading {
 }
 
 ///|
-pub fn port(
-  name : @ui.Port,
-) -> Array[@components.Field[@ui.Element, @model.PortStatus, Reading]] {
-  [
-    @components.field(Ip(name), p => Address(p.address)),
-    @components.field(Flow(name), p => Counters(p.rx, p.tx)),
-  ]
+type Html = @html.Node[@ui.Element]
+
+///|
+fn selector(id : @ui.Element) -> @css.Selector {
+  @css.id(id.id())
 }
 
 ///|
-pub let dhcp : Array[
-  @components.Field[@ui.Element, @model.DhcpStatus?, Reading],
-] = [
-  @components.field(DhcpPool, status => {
-    match status {
-      Some({ pool: Some(pool), .. }) => Label(PoolUsage(pool))
-      _ => Label(PoolUnknown)
-    }
-  }),
-  @components.field(LeaseStorage, status => Storage(status.map(s => s.storage))),
-  @components.field(PoolConflict, status => {
-    if status is Some({ pool: Some({ declined, .. }), .. }) && declined > 0 {
-      Label(AddressConflicts)
-    } else {
-      Blank
-    }
-  }),
-  @components.field(PoolEmpty, status => {
-    if status is Some({ pool: Some({ available: 0, .. }), .. }) {
-      Label(PoolEmpty)
-    } else {
-      Blank
-    }
-  }),
-]
-
-///|
-pub let editor : @components.Editor[@ui.Element, @ui.Message] = @components.editor(
-  ReservationList,
-  ReservationRow,
+pub fn wired_rules() -> @css.Stylesheet {
+  let status = selector(DhcpStatus)
+  let reservations = selector(Reservations)
   [
-    (ReservationMac, i => ReservationMac(i)),
-    (ReservationIp, i => ReservationIp(i)),
-  ],
-  remove=(RemoveReservation, i => RemoveReservation(i)),
-  add=(AddReservation, AddReservation),
-)
+    Group([status, reservations], [..@design.stack(5), OverflowWrap(Anywhere)]),
+    Group([status, reservations.child(@css.tag(Span))], @design.muted_caption),
+    Group(
+      [
+        status.attr_eq("data-state", "absent"),
+        status.descendant(@css.tag(Span).empty()),
+        reservations.attr_eq("data-state", "absent"),
+      ],
+      [Display(None)],
+    ),
+    ..dhcp_rules(),
+    ..reservation_rules(),
+  ]
+}

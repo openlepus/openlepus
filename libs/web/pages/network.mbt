@@ -4,36 +4,15 @@ fn interface_card(
   port : @ui.Port,
   inline_probe~ : Bool,
 ) -> Html {
-  let (title, initial) : (@ui.Message, @ui.Message) = match port {
-    Wan => (Wan, Checking)
-    Lan => (Lan, Local)
-  }
-  div(
-    "card ports interface",
-    [
-      div("row", [
-        network_heading(
-          lang.text(title),
-          if port == Wan {
-            "globe"
-          } else {
-            "ethernet-port"
-          },
-        ),
-        el(Span, attrs=[Id(Link(port))], [Text(lang.text(initial))]),
-      ]),
-      ..@panels.port(port).map(field => {
-        match field.id {
-          Ip(_) => el(Strong, attrs=[Id(field.id), Dir("ltr")], [Text("—")])
-          _ => el(Span, attrs=[Id(field.id)], [Text("—")])
-        }
-      }),
-      ..if port == Wan && inline_probe {
-        [gateway_details(lang)]
-      } else {
-        []
-      },
-    ],
+  @panels.port_card(
+    lang,
+    port,
+    heading=(title, symbol) => network_heading(title, symbol),
+    details=if port == Wan && inline_probe {
+      [gateway_details(lang)]
+    } else {
+      []
+    },
   )
 }
 

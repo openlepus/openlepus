@@ -254,7 +254,7 @@ fn dashboard_stylesheet(self : Styles) -> String {
         .adjacent(@css.class_name("dashboard"))
         .descendant(
           @css.is_any([
-            @css.class_name("interface"),
+            @panels.port_selector(),
             @css.class_name("wireless").child(@css.tag(Strong)),
             @css.id("wifi-state"),
             @css.class_name("traffic"),
@@ -328,7 +328,7 @@ fn dashboard_stylesheet(self : Styles) -> String {
       Group(
         [
           @css.class_name("controls").descendant(@css.class_name("settings")),
-          @css.class_name("interface"),
+          @panels.port_selector(),
           @css.class_name("leases"),
           @css.class_name("trend"),
           @css.id("resources"),

@@ -6,60 +6,7 @@ fn settings_rules() -> @css.Stylesheet {
       Gap([Px(4)]),
       Padding([Px(10), Px(0)]),
     ]),
-    Group(
-      [@css.id("dhcp-status"), @css.id("reservations")],
-      [..@design.stack(5), OverflowWrap(Anywhere)],
-    ),
-    Group(
-      [@css.id("dhcp-status"), @css.id("reservations").child(@css.tag(Span))],
-      @design.muted_caption,
-    ),
-    Group(
-      [
-        @css.id("dhcp-status").attr_eq("data-state", "absent"),
-        @css.id("dhcp-status").descendant(@css.tag(Span).empty()),
-        @css.id("reservations").attr_eq("data-state", "absent"),
-      ],
-      [Display(None)],
-    ),
-    Group(
-      [
-        @css.id("lease-storage").not([@css.attr_eq("data-state", "ready")]),
-        @css.id("pool-conflict"),
-        @css.id("pool-empty"),
-      ],
-      [Color(Var(@design.c_warn))],
-    ),
-    Global(@css.id("reservations"), [
-      BorderTop([Px(1), Solid, Var(@design.c_border)]),
-      PaddingTop(Px(12)),
-      @design.field_gap,
-    ]),
-    Global(@css.id("reservation-list"), [ListStyle(None), Padding([Px(0)])]),
-    Global(@css.id("reservation-list").empty(), [Display(None)]),
-    Global(
-      @css.id("reservations")
-      .attr_eq("data-state", "saved")
-      .descendant(@css.id("add-reservation")),
-      [Display(None)],
-    ),
-    Global(@css.id("reservation-list").descendant(@css.tag(Li)), [
-      Padding([Px(6), Px(0)]),
-      BorderBottom([Px(1), Solid, Var(@design.c_border)]),
-    ]),
-    Global(@css.id("reservation-list").descendant(@css.class_name("fields")), [
-      GridTemplateColumns([
-        AutoFit([MinMax(Min([Percent(100), Px(180)]), Fr(1))]),
-      ]),
-    ]),
-    Global(@css.id("reservation-list").descendant(@css.tag(Button).enabled()), [
-      Color(Var(@design.c_warn)),
-      Background([Var(@design.c_page)]),
-    ]),
-    Global(@css.id("add-reservation").enabled(), [
-      Color(Var(@design.c_accent)),
-      Background([Var(@design.c_soft)]),
-    ]),
+    ..@panels.wired_rules(),
     Group(
       [
         @css.class_name("settings").child(@css.class_name("row")),

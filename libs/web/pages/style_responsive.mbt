@@ -4,22 +4,19 @@ fn responsive_rules() -> @css.Stylesheet {
     Media(MaxWidth(Px(1040)), [
       Global(@css.class_name("wrap"), [Width(Calc(Percent(100) - Px(40)))]),
       Global(@css.class_name("console"), [ColumnGap(Px(24))]),
-      Global(@css.class_name("interface").child(@css.class_name("row")), [
+      Global(@panels.port_selector().child(@css.class_name("row")), [
         AlignItems(FlexStart),
         FlexDirection(Column),
         Gap([Px(3)]),
       ]),
       Global(
-        @css.class_name("interface").has([
-          @css.adjacent(@css.class_name("interface")),
-        ]),
+        @panels.port_selector().has([@css.adjacent(@panels.port_selector())]),
         [Padding([Px(16), Px(12), Px(16), Px(0)])],
       ),
-      Global(
-        @css.class_name("interface").adjacent(@css.class_name("interface")),
-        [Padding([Px(16), Px(0), Px(16), Px(12)])],
-      ),
-      Global(@css.class_name("interface").descendant(@css.tag(Strong)), [
+      Global(@panels.port_selector().adjacent(@panels.port_selector()), [
+        Padding([Px(16), Px(0), Px(16), Px(12)]),
+      ]),
+      Global(@panels.port_selector().descendant(@css.tag(Strong)), [
         FontSize(Px(18)),
       ]),
       Global(@css.class_name("memory").descendant(@css.tag(Dd)), [
@@ -58,14 +55,12 @@ fn responsive_rules() -> @css.Stylesheet {
         Gap([Px(0)]),
       ]),
       Global(
-        @css.class_name("dashboard").has([
-          @css.child(@css.class_name("interface")),
-        ]),
+        @css.class_name("dashboard").has([@css.child(@panels.port_selector())]),
         [GridTemplateColumns([Repeat(2, [MinMax(Zero, Fr(1))])])],
       ),
       Global(
         @css.class_name("dashboard").child(
-          @css.class_name("card").not([@css.class_name("interface")]),
+          @css.class_name("card").not([@panels.port_selector()]),
         ),
         [GridColumn(Full)],
       ),
@@ -170,19 +165,17 @@ fn responsive_rules() -> @css.Stylesheet {
       ]),
     ]),
     Media(MaxWidth(Px(550)), [
-      Global(@css.class_name("interface").descendant(@css.class_name("row")), [
+      Global(@panels.port_selector().descendant(@css.class_name("row")), [
         FlexDirection(Row),
         AlignItems(Center),
       ]),
       Global(
-        @css.class_name("interface")
+        @panels.port_selector()
         .descendant(@css.class_name("row"))
         .descendant(@css.class_name("icon")),
         [Width(Px(16))],
       ),
-      Global(@css.class_name("interface").descendant(@css.tag(H2)), [
-        Gap([Px(4)]),
-      ]),
+      Global(@panels.port_selector().descendant(@css.tag(H2)), [Gap([Px(4)])]),
       Group(
         [
           @css.selector(@design.scope_hint),
@@ -198,39 +191,36 @@ fn responsive_rules() -> @css.Stylesheet {
         Gap([Px(5)]),
       ]),
       Group([@css.id("hostname"), @css.id("uptime")], [FontSize(Px(17))]),
-      Global(@css.class_name("interface").descendant(@css.tag(H2)), [
+      Global(@panels.port_selector().descendant(@css.tag(H2)), [
         FontSize(Px(14)),
       ]),
-      Global(@css.class_name("interface").descendant(@css.tag(Strong)), [
+      Global(@panels.port_selector().descendant(@css.tag(Strong)), [
         FontSize(Clamp(Px(15), Vw(4.4), Px(20))),
       ]),
-      Global(@css.class_name("interface"), [Gap([Px(4)])]),
-      Global(@css.class_name("interface").descendant(@css.tag(Span)), [
+      Global(@panels.port_selector(), [Gap([Px(4)])]),
+      Global(@panels.port_selector().descendant(@css.tag(Span)), [
         FontSize(Px(12)),
       ]),
       Global(@css.class_name("evidence"), [FontSize(Px(12))]),
       Global(
-        @css.class_name("interface").has([
-          @css.adjacent(@css.class_name("interface")),
-        ]),
+        @panels.port_selector().has([@css.adjacent(@panels.port_selector())]),
         [Padding([Px(12), Px(8), Px(12), Px(0)])],
       ),
-      Global(
-        @css.class_name("interface").adjacent(@css.class_name("interface")),
-        [Padding([Px(12), Px(0), Px(12), Px(10)])],
-      ),
+      Global(@panels.port_selector().adjacent(@panels.port_selector()), [
+        Padding([Px(12), Px(0), Px(12), Px(10)]),
+      ]),
     ]),
     Media(MaxWidth(Px(420)), [
       Global(
         @css.universal()
         .lang(En)
-        .descendant(@css.class_name("interface"))
+        .descendant(@panels.port_selector())
         .descendant(@css.class_name("row")),
         [FlexDirection(Column), AlignItems(FlexStart)],
       ),
     ]),
     Media(MaxWidth(Px(374)), [
-      Global(@css.class_name("interface").descendant(@css.class_name("row")), [
+      Global(@panels.port_selector().descendant(@css.class_name("row")), [
         FlexDirection(Column),
         AlignItems(FlexStart),
       ]),

@@ -1,41 +1,17 @@
 ///|
 fn network_rules() -> @css.Stylesheet {
   [
-    Global(@css.class_name("interface"), @design.stack(6)),
-    Global(@css.class_name("network").child(@css.class_name("interface")), [
-      GridTemplateRows([Subgrid]),
-      GridRow(Span(3)),
-    ]),
-    Global(
-      @css.class_name("interface").adjacent(@css.class_name("interface")),
-      [
-        BorderInlineStart([Px(1), Solid, Var(@design.c_border)]),
-        PaddingInlineStart(Clamp(Px(16), Vw(2), Px(32))),
-      ],
-    ),
-    Global(@css.class_name("interface").child(@css.class_name("row")), [
-      FlexWrap(Wrap),
-      JustifyContent(SpaceBetween),
-      Gap([Px(6)]),
-    ]),
-    Global(@css.class_name("interface").descendant(@css.tag(H2)), [
-      FontSize(Px(15)),
-    ]),
+    ..@panels.port_rules(),
     Group(
       [
-        @css.class_name("interface").descendant(@css.tag(Strong)),
+        @panels.port_selector().descendant(@css.tag(Strong)),
         @css.id("wifi-name"),
       ],
-      [
-        FontSize(Px(22)),
-        FontWeight(630),
-        LetterSpacing(Em(-0.03)),
-        OverflowWrap(Anywhere),
-      ],
+      @design.metric,
     ),
     Group(
       [
-        @css.class_name("interface").descendant(@css.tag(Span)),
+        @panels.port_selector().descendant(@css.tag(Span)),
         @css.id("wifi-clients"),
         @css.id("pool"),
         @css.id("release"),
@@ -44,7 +20,7 @@ fn network_rules() -> @css.Stylesheet {
       ],
       [..@design.muted_caption, OverflowWrap(Anywhere)],
     ),
-    Global(@css.class_name("interface").descendant(@css.tag(Span)), [
+    Global(@panels.port_selector().descendant(@css.tag(Span)), [
       WhiteSpace(PreLine),
     ]),
     Global(@css.class_name("evidence"), [
@@ -77,9 +53,7 @@ fn network_rules() -> @css.Stylesheet {
       [Display(None)],
     ),
     Global(
-      @css.class_name("interface").has([
-        @css.adjacent(@css.class_name("interface")),
-      ]),
+      @panels.port_selector().has([@css.adjacent(@panels.port_selector())]),
       [Padding([Px(20), Px(22), Px(20), Px(0)])],
     ),
     Group(

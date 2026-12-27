@@ -69,11 +69,7 @@ fn settings_card(lang : @ui.Locale) -> Html {
       editor_toggle(lang, form.editor, lang.text(form.toggle_label)),
     ]),
     el(Span, attrs=[Id(Pool)], [Text("—")]),
-    el(
-      Div,
-      attrs=[Id(DhcpStatus), DataState("absent")],
-      [..@panels.dhcp.map(field => el(Span, attrs=[Id(field.id)], []))],
-    ),
+    @panels.dhcp_status(),
     trial_panel(lang, form, [
       el(Span, [Text(lang.text(WiredInfo))]),
       el(Label, [
@@ -85,23 +81,8 @@ fn settings_card(lang : @ui.Locale) -> Html {
         Void(Input, [Type("checkbox"), Id(SetHttp)]),
         Text(lang.text(AllowHttp)),
       ]),
-      reservations(lang),
+      @panels.reservations(lang),
       setup_instructions(lang),
     ]),
   ])
-}
-
-///|
-fn reservations(lang : @ui.Locale) -> Html {
-  el(
-    Div,
-    attrs=[Id(Reservations), DataState("absent")],
-    [
-      el(Strong, [Text(lang.text(Reservations))]),
-      el(Span, attrs=[Id(ReservationHint)], [Text(lang.text(ReservationHelp))]),
-      ..@panels.editor.nodes(key => lang.text(key), group=[Class("fields")], input=[
-        Dir("ltr"),
-      ]),
-    ],
-  )
 }
