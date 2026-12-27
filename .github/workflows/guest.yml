@@ -157,6 +157,10 @@ jobs:
           OPENLEPUS_RESCUE_TLS=1 moon run tools/firmware.mbtx -- rescue --efi-only
           PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" OPENLEPUS_RESCUE_TLS_TEST=1 \
             moon -C tests/e2e/host test rescue/tls_test.mbt --deny-warn
+          OPENLEPUS_RESCUE_TLS=1 OPENLEPUS_RESCUE_DHCP=1 OPENLEPUS_RESCUE_MDNS=1 \
+            moon run tools/firmware.mbtx -- rescue --efi-only
+          PATH="$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH" OPENLEPUS_RESCUE_MDNS_TEST=1 \
+            moon -C tests/e2e/host test rescue/mdns_test.mbt --deny-warn
       - &e2e-evidence
         name: Preserve failed E2E timelines
         if: failure()

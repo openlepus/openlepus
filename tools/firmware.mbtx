@@ -561,7 +561,7 @@ fn Profile::image(self : Profile) -> String {
 ///|
 fn profile(target : String, read : (String) -> String?) -> Profile raise {
   let flags = []
-  for name in ["PROBE", "DHCP", "DNS", "METRICS", "TLS", "QEMU_R3"] {
+  for name in ["PROBE", "DHCP", "DNS", "MDNS", "METRICS", "TLS", "QEMU_R3"] {
     let key = "OPENLEPUS_RESCUE_" + name
     match read(key).unwrap_or("0") {
       "" | "0" => ()
@@ -580,6 +580,10 @@ fn profile(target : String, read : (String) -> String?) -> Profile raise {
   }
   guard !flags.contains("QEMU_R3") || flags.contains("TLS") else {
     fail("The emulated board entropy source requires TLS")
+  }
+  guard !flags.contains("MDNS") ||
+    (flags.contains("DHCP") && !flags.contains("DNS")) else {
+    fail("mDNS requires isolated DHCP without unicast DNS")
   }
   guard !flags.contains("TLS") || target == "rescue" else {
     fail("TLS requires the read-only Rescue profile")
@@ -680,7 +684,13 @@ fn Payload::server(
   }
   self.cc.push("-DOPENLEPUS_RESCUE")
   let adapters = ["network"]
-  for (name, flag) in [("probe", "PROBE"), ("dhcp", "DHCP"), ("dns", "DNS")] {
+  for
+    (name, flag) in [
+      ("probe", "PROBE"),
+      ("dhcp", "DHCP"),
+      ("dns", "DNS"),
+      ("mdns", "MDNS"),
+    ] {
     if profile.flags.contains(flag) {
       // The DNS flag also applies to the installer.
       if flag != "DNS" {
@@ -693,14 +703,15 @@ fn Payload::server(
       } else {
         adapters.push(name)
       }
+      let pkg = if flag == "MDNS" { "dns" } else { name }
       steps.push(
         sh["Stage " + name] <+
-          "cp -r libs/model/service/\{name} \{out}/shared/service/",
+          "cp -r libs/model/service/\{pkg} \{out}/shared/service/",
       )
       steps.push(
         task(
           "Import " + name,
-          add_import(server + "/moon.pkg", "openlepus/model/service/" + name),
+          add_import(server + "/moon.pkg", "openlepus/model/service/" + pkg),
         ),
       )
     } else {
@@ -761,7 +772,13 @@ fn Payload::server(
     "init", "def", "inet_chksum", "ip", "mem", "memp", "netif", "pbuf", "stats",
     "sys", "tcp", "tcp_in", "tcp_out", "timeouts",
   ]
-  if profile.flags.contains("PROBE") || profile.flags.contains("DNS") {
+  let ipv4 = ["etharp", "ip4", "ip4_addr"]
+  if profile.flags.contains("MDNS") {
+    ipv4.push("igmp")
+  }
+  if profile.flags.contains("PROBE") ||
+    profile.flags.contains("DNS") ||
+    profile.flags.contains("MDNS") {
     core.push("udp")
   }
   let notices = out + "/lwip-notices"
@@ -775,7 +792,7 @@ fn Payload::server(
   for
     (folder, files) in [
       ("core", core),
-      ("core/ipv4", ["etharp", "ip4", "ip4_addr"]),
+      ("core/ipv4", ipv4),
       ("netif", ["ethernet"]),
     ] {
     for file in files {
@@ -1121,6 +1138,7 @@ async test "The DNS profile stages the same portable UDP service" {
     if key
       is ("OPENLEPUS_RESCUE_PROBE"
       | "OPENLEPUS_RESCUE_TLS"
+      | "OPENLEPUS_RESCUE_MDNS"
       | "OPENLEPUS_RESCUE_QEMU_R3") {
       None
     } else {

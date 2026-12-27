@@ -113,6 +113,9 @@ static err_t net_init(struct netif *n) {
   memcpy(n->hwaddr, snp->Mode->CurrentAddress.Addr, 6);
 #endif
   n->flags = NETIF_FLAG_BROADCAST | NETIF_FLAG_ETHARP | NETIF_FLAG_ETHERNET;
+#ifdef OPENLEPUS_RESCUE_MDNS
+  n->flags |= NETIF_FLAG_IGMP;
+#endif
   n->output = etharp_output;
   n->linkoutput = output;
   return ERR_OK;
@@ -285,11 +288,23 @@ static int open_link(void) {
     return -1;
   // Some firmware exposes an unfiltered SNP with no configurable filters.
   // Keep its defaults; a driver advertising filters must accept both modes.
-  const UINT32 filters = EFI_SIMPLE_NETWORK_RECEIVE_UNICAST |
-                         EFI_SIMPLE_NETWORK_RECEIVE_BROADCAST;
+  UINT32 filters = EFI_SIMPLE_NETWORK_RECEIVE_UNICAST |
+                   EFI_SIMPLE_NETWORK_RECEIVE_BROADCAST;
+  EFI_MAC_ADDRESS *list = NULL;
+  UINTN count_filters = 0;
+#ifdef OPENLEPUS_RESCUE_MDNS
+  EFI_MAC_ADDRESS multicast = {{1, 0, 0x5e, 0, 0, 0xfb}};
+  if (snp->Mode->ReceiveFilterMask & EFI_SIMPLE_NETWORK_RECEIVE_PROMISCUOUS_MULTICAST) {
+    filters |= EFI_SIMPLE_NETWORK_RECEIVE_PROMISCUOUS_MULTICAST;
+  } else if (snp->Mode->ReceiveFilterMask & EFI_SIMPLE_NETWORK_RECEIVE_MULTICAST) {
+    filters |= EFI_SIMPLE_NETWORK_RECEIVE_MULTICAST;
+    list = &multicast;
+    count_filters = 1;
+  }
+#endif
   if (snp->Mode->ReceiveFilterMask &&
       ((snp->Mode->ReceiveFilterMask & filters) != filters ||
-       snp->ReceiveFilters(snp, filters, 0, FALSE, 0, NULL)))
+       snp->ReceiveFilters(snp, filters, 0, FALSE, count_filters, list)))
     return -1;
   logline(L"SNP initialized\r\n");
   return 0;
@@ -332,6 +347,7 @@ void unavailable(int service) {
   if (service == 1) logline(L"DNS unavailable\r\n");
   if (service == 2) logline(L"DHCP unavailable\r\n");
   if (service == 3) logline(L"UDP probe unavailable\r\n");
+  if (service == 4) logline(L"mDNS unavailable\r\n");
 }
 #endif
 void announce_listener(void) {
