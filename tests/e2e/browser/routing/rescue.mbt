@@ -10,8 +10,7 @@ async fn rescue_page(browser : @pw.Browser) -> @pw.Page {
 }
 
 ///|
-async fn approve(page : @pw.Page, code : String) -> Unit {
-  page.locator("#approval").fill(code)
+async fn approve(page : @pw.Page) -> Unit {
   page.locator("#approve").check()
 }
 
@@ -78,7 +77,6 @@ async fn retry_install(
   browser : @pw.Browser,
   origin : String,
   receipt : Bool,
-  code : String,
 ) -> Unit {
   let page = rescue_page(browser)
   ignore(page.goto(origin + "/en"))
@@ -91,7 +89,7 @@ async fn retry_install(
     page.locator("#install:enabled").wait_for()
     page.locator("#bundle").set_input_files(file("factory.olup"))
     page.get_by_text("virt-a64 · factory").wait_for()
-    approve(page, code)
+    approve(page)
     submit_image(page, message)
   }
   attempt("received\nupdate_failed\n")
@@ -129,9 +127,8 @@ async fn rescue(
   scenario : String,
   origin : String,
 ) -> Unit {
-  let code = control("code")
   if scenario is ("payload" | "receipt") {
-    return retry_install(browser, origin, scenario == "payload", code)
+    return retry_install(browser, origin, scenario == "payload")
   }
   let repair = scenario == "recover"
   let operation = if repair { "/repair" } else { "/install" }
@@ -200,32 +197,28 @@ async fn rescue(
   let submit = page.locator("#install")
   input.set_input_files(temp("bad.olst"))
   submit.click()
-  page.get_by_text("请核对授权码和操作").wait_for()
-  approve(page, code)
+  page.get_by_text("请确认写入磁盘并重启设备").wait_for()
+  approve(page)
   submit.click()
   page.get_by_text("机型、签名或镜像内容不正确").wait_for()
   page.locator("#language").click()
   page.wait_for_url(origin + "/en")
   page.set_viewport_size(width=1024, height=768)
   page.locator("#install:enabled").wait_for()
-  let wrong = if code == "0000000000000000" {
-    "1111111111111111"
-  } else {
-    "0000000000000000"
+  for confirmed in [None, Some("no")] {
+    let headers = {
+      "Content-Type": "application/octet-stream",
+      "Origin": origin,
+    }
+    if confirmed is Some(value) {
+      headers["X-OpenLepus-Confirm"] = value
+    }
+    let denied = page
+      .request()
+      .post(origin + operation, headers~, data="0".repeat(2048))
+    assert_eq(denied.status(), 403)
+    denied.dispose()
   }
-  let denied = page
-    .request()
-    .post(
-      origin + operation,
-      headers={
-        "X-OpenLepus-Confirm": wrong,
-        "Content-Type": "application/octet-stream",
-        "Origin": origin,
-      },
-      data="0".repeat(2048),
-    )
-  assert_eq(denied.status(), 403)
-  denied.dispose()
   let observer = rescue_page(browser)
   let mut loads = 0
   ignore(
@@ -262,7 +255,7 @@ async fn rescue(
   act("close")
   act("intact")
   page.set_viewport_size(width=1024, height=440)
-  page.locator("#approval").fill("draft")
+  approve(page)
   page.locator("#language").focus()
   page.scroll_to(0, 24)
   act("write")
@@ -284,7 +277,7 @@ async fn rescue(
     }
     ignore(@string.parse_int(value))
   }
-  assert_eq(page.call_probe("approvalDraft"), ["language", 24, true])
+  assert_eq(page.call_probe("confirmationDraft"), ["language", 24, true])
   assert_eq(status(operation), 503)
   assert_true(submit.is_disabled())
   act("close")
@@ -296,7 +289,7 @@ async fn rescue(
       view.locator("h1[data-state=incomplete]").wait_for()
     }
   }
-  assert_eq(page.call_probe("approvalDraft"), ["language", 24, true])
+  assert_eq(page.call_probe("confirmationDraft"), ["language", 24, true])
   assert_eq(uploads, 0)
   page.set_viewport_size(width=1024, height=768)
   act("first")
@@ -306,7 +299,7 @@ async fn rescue(
     act("first")
   }
   input.set_input_files(temp("damaged.olup"))
-  approve(page, code)
+  approve(page)
   @async.with_task_group(group => {
     group.spawn_bg(() => {
       page
@@ -319,11 +312,11 @@ async fn rescue(
   ignore(page.reload())
   page.locator("#install:enabled").wait_for()
   input.set_input_files(temp("bad.olst"))
-  approve(page, code)
+  approve(page)
   abort_once(page, operation)
   submit.click()
   page.get_by_text("Connection lost. Check the system version.").wait_for()
-  page.locator("#approval").fill("")
+  page.locator("#approve").uncheck()
   input.set_input_files(
     file(if repair { "test-2.olup" } else { "factory.olup" }),
   )
@@ -346,7 +339,7 @@ async fn rescue(
       ),
     )
   }
-  approve(page, code)
+  approve(page)
   watch_writes(observer, "activity")
   @async.with_task_group(group => {
     if screenshots {

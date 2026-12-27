@@ -393,7 +393,6 @@ pub(all) enum FirmwareElement {
   Activity
   InstallTemplate
   MediaNote
-  Approval
   Approve
   Bundle
   Check
@@ -413,7 +412,6 @@ pub fn FirmwareElement::id(self : FirmwareElement) -> String {
     Activity => "activity"
     InstallTemplate => "install-template"
     MediaNote => "media-note"
-    Approval => "approval"
     Approve => "approve"
     Bundle => "bundle"
     Check => "check"

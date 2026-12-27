@@ -52,7 +52,7 @@ fn transfer_message(state : @rescue.Transfer) -> (String, String) {
       )
     Denied =>
       (
-        "请核对授权码和操作", "Check the authorization code and action.",
+        "请确认写入磁盘并重启设备", "Confirm the disk write and restart.",
       )
     Invalid =>
       (

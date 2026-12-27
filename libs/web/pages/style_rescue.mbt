@@ -130,17 +130,6 @@ fn writable_styles() -> @css.Stylesheet {
       Gap([Px(12)]),
       BorderTop([Px(1), Solid, Var(@design.c_border)]),
     ]),
-    Global(@css.id("approval"), [
-      MarginTop(Px(4)),
-      Width(Percent(100)),
-      @design.control_height,
-      Padding([Px(9)]),
-      Border([Px(1), Solid, Var(@design.c_control)]),
-      @design.control_radius,
-      FontSize(Px(16)),
-      Color(Var(@design.c_text)),
-      Background([Var(@design.c_page)]),
-    ]),
     Global(@css.tag(Label).has([@css.id("approve")]), [
       Display(Flex),
       AlignItems(Center),

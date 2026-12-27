@@ -61,7 +61,7 @@ let generation : Ref[Int32] = Ref(0)
 
 ///|
 fn controls() -> Unit {
-  for id in [@ui.FirmwareElement::Install, Bundle, Approval, Approve] {
+  for id in [@ui.FirmwareElement::Install, Bundle, Approve] {
     if @browser.by_id(id.id()).exists() {
       @browser.by_id(id.id()).toggle_attr(
         "disabled",
@@ -75,24 +75,6 @@ fn controls() -> Unit {
 fn lock(busy : Bool) -> Unit {
   locked.val = busy
   controls()
-}
-
-///|
-fn authorized() -> Bool {
-  if !recovery_mode.val {
-    return true
-  }
-  let code = @browser.by_id(@ui.FirmwareElement::Approval.id()).value()
-  guard @browser.by_id(@ui.FirmwareElement::Approve.id()).checked() &&
-    code.length() == 16 else {
-    return false
-  }
-  for i in 0..<code.length() {
-    if !(code[i] is ('a'..<='f') || code[i] is ('0'..<='9')) {
-      return false
-    }
-  }
-  true
 }
 
 ///|
@@ -213,7 +195,8 @@ fn start() -> Unit {
   if recovery_mode.val && !allowed.val {
     return
   }
-  guard authorized() else {
+  guard !recovery_mode.val ||
+    @browser.by_id(@ui.FirmwareElement::Approve.id()).checked() else {
     show(Denied)
     return
   }
@@ -227,11 +210,7 @@ fn start() -> Unit {
     @transport.upload(
       @browser.by_id(@ui.FirmwareElement::Bundle.id()).file(),
       path.val,
-      if recovery_mode.val {
-        @browser.by_id(@ui.FirmwareElement::Approval.id()).value()
-      } else {
-        ""
-      },
+      recovery_mode.val,
       150000,
       (loaded, total, computable) => {
         if ticket == generation.val && computable && total > 0.0 {

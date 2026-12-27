@@ -4,11 +4,13 @@ English · [简体中文](showcase_zh_CN.md) · [Short recording](../assets/demo
 
 Boot the emulated BPI-R3 from a disposable copy of a virtual SD card. UEFI serves [Web Rescue](https://rescue.local) before Linux starts. After installation the same tab opens the [router dashboard](https://router.local). The client uses DHCPv4 and mDNS on an isolated wire. Only the installed system also serves ordinary DNS. No WAN is needed once the inputs are ready.
 
+Keep the wired link isolated. Any client that can reach writable Rescue can confirm a write. Rescue verifies the package signature and checks each block before writing it.
+
 ## Prepare once
 
 Use a regular Linux account at the repository root. Follow the [toolchain](development.md#toolchain), [virtual SD prerequisites](testing.md#boot-from-a-virtual-microsd-card) and [firmware setup](firmware.md#reproduce-the-tests). Use the project's MT7986 QEMU build. Also install OpenSSL, e2fsprogs, Google Chrome Stable, NSS certutil, iproute2, BusyBox with udhcpc and nslookup, util-linux and curl. Set `OPENLEPUS_BUSYBOX` to the binary's absolute path if needed.
 
-Keep this shell open. Stop on any error. With a prepared QEMU build, export its absolute `OPENLEPUS_BUILD_DIR` and skip this block. Keep keys, codes, images and build outputs private. Never flash `qemu-only.img`.
+Keep this shell open. Stop on any error. With a prepared QEMU build, export its absolute `OPENLEPUS_BUILD_DIR` and skip this block. Keep keys, images and build outputs private. Never flash `qemu-only.img`.
 
 ```sh
 umask 077
@@ -64,13 +66,13 @@ Run `showcase_lab manual` in the same shell. Allow up to 15 minutes including bo
 
 1. Wait for Chrome to open `https://rescue.local` (English path `/en`). Check UEFI, address `10.0.2.15` and a valid HTTPS connection. **Incomplete installation** is expected on a blank card.
 2. Choose `verification/compact-1.olup` under the printed build path. Confirm the target **BPI-R3 · SD** and version **compact-1**. Stop on any mismatch.
-3. Open the adjacent `approval` file privately. Enter its value in the device authorization field. Check the disk write and restart box, then select **Install and restart** once. Decline any password save prompt.
+3. Check the box to confirm the disk write and restart. Select **Install and restart** once.
 4. Watch upload, writing and verification. Leave the tab open through reboot. The launcher renews the lease on the new subnet. Wait for automatic navigation to `https://router.local`.
 5. Check the live network overview and LAN `10.42.0.1/24`. A disconnected WAN is expected. Wait for the wired DNS confirmation in the terminal. Close the lab Chrome window so the launcher checks the disk and stops QEMU.
 
 ## Run as an agent
 
-Install browser dependencies before entering the namespace. The automated client selects the same file, reads the code privately and checks the dashboard in Chrome. No display or interactive confirmation is required.
+Install browser dependencies before entering the namespace. The automated client selects the same file, confirms the disk write and checks the dashboard in Chrome. No display or interactive confirmation is required.
 
 ```sh
 npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
@@ -78,7 +80,7 @@ moon -C tests/e2e/browser build compact --target js --deny-warn
 showcase_lab exercise
 ```
 
-Require exit status zero and these messages in order for either path. Report the revision, locale, last successful step and any failure without printing the code or private files.
+Require exit status zero and these messages in order for either path. Report the revision, locale, last successful step and any failure without printing private files.
 
 ```text
 rescue.local resolved on the wired link

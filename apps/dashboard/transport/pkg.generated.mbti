@@ -14,7 +14,7 @@ pub fn request(String, String, String, Int32, Int32, (Int32, String, String, Str
 
 pub fn set_availability(Bool) -> Unit
 
-pub fn upload(@browser.File, String, String, Int32, (Double, Double, Bool) -> Unit, (Int32, String, String, String, Bool) -> Unit) -> @browser.Resource
+pub fn upload(@browser.File, String, Bool, Int32, (Double, Double, Bool) -> Unit, (Int32, String, String, String, Bool) -> Unit) -> @browser.Resource
 
 // Errors
 

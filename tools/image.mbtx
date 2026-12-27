@@ -109,15 +109,6 @@ async fn provision(
   guard key.has_prefix("-----BEGIN PUBLIC KEY-----") else {
     fail("Expected an RSA public key")
   }
-  let approval = @fs.read_text("\{source}/approval").trim()
-  guard approval.length() == 16 &&
-    approval.iter().all(c => c is ('0'..<='9' | 'a'..<='f')) else {
-    fail("Expected per-device approval code")
-  }
-  let buf = @buffer.Buffer()
-  buf.write_bytesview(b"static const unsigned char approval[16] = {")
-  octets(buf, @utf8.encode(approval))
-  buf.write_bytesview(b"};\n")
   let pins = StringBuilder()
   if compact {
     for
@@ -136,7 +127,6 @@ async fn provision(
   } else {
     write_seed(source, "\{output}/seed.h")
   }
-  @fs.write_binary("\{output}/approval.h", buf.to_bytes(), permission=0o600)
   @fs.write_text(
     "\{output}/installer/anchor.mbt",
     "///|\nlet trust_anchor : String = \{key.escape(quote=true)}\n" +
@@ -1105,8 +1095,6 @@ fn assemble(work : String, direct : Bool) -> async () -> Unit {
         image.read_exactly(Sector),
         permission=0o600,
       )
-      let approval = random_hex(8) + "\n"
-      @fs.write_text(seed + "/approval", approval, permission=0o600)
       for name in ["device", "update.pub", "settings", "data"] {
         @fs.chmod(work + "/" + name, 0o600)
         @fs.rename(work + "/" + name, seed + "/" + name)
@@ -2049,7 +2037,7 @@ async fn main {
           @fs.mkdir(work + "/installer")
           provision(source, work, compact=true)
         })
-        (seed, ["approval.h", "installer/anchor.mbt"])
+        (seed, ["installer/anchor.mbt"])
       })
     ["provision", source, output] =>
       staged(mode, output, work => {
@@ -2057,7 +2045,7 @@ async fn main {
           @fs.mkdir(work + "/installer")
           provision(source, work)
         })
-        (seed, ["seed.h", "approval.h", "installer/anchor.mbt"])
+        (seed, ["seed.h", "installer/anchor.mbt"])
       })
     ["sign", kernel, archive, version, out, parent, format] => {
       let compact = format == "--compact"

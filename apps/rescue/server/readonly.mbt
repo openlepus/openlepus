@@ -1,10 +1,9 @@
 ///|
 fn begin_upload(
   _action : @rescue.Operation,
-  _code : Bytes,
   _length : Int32,
 ) -> Int32 {
-  1
+  -1
 }
 
 ///|

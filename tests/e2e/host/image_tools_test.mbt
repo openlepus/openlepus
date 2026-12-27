@@ -20,9 +20,7 @@ async test "provision preserves the seed and orders nonempty sectors across file
   defer @fs.remove(d, recursive=true)
   @fs.mkdir(d + "/installer")
   let key = "-----BEGIN PUBLIC KEY-----\nabc/+\n-----END PUBLIC KEY-----\n"
-  let code = "0123456789abcdef"
   @fs.write_text(d + "/update.pub", key.replace_all(old="\n", new="\r\n"))
-  @fs.write_text(d + "/approval", code + "\n")
   @fs.write_binary(d + "/device", Bytes::make(65536, 9))
   @fs.write_binary(d + "/mbr", Bytes::make(512, 254))
   for (name, size) in [("data", 16 << 20), ("settings", 32 << 20)] {
@@ -31,7 +29,7 @@ async test "provision preserves the seed and orders nonempty sectors across file
     resize(path, size - 512)
     @fs.write_binary(path, Bytes::make(512, 2), append=true)
   }
-  let paths = ["seed.h", "approval.h", "installer/anchor.mbt"]
+  let paths = ["seed.h", "installer/anchor.mbt"]
   for path in paths {
     @fs.write_text(d + "/" + path, "old")
     @fs.chmod(d + "/" + path, 0o644)
@@ -43,10 +41,6 @@ async test "provision preserves the seed and orders nonempty sectors across file
     "///|\nlet trust_anchor : String = " +
     s(key).stringify(escape_slash=false) +
     "\n",
-  )
-  assert_eq(
-    @fs.read_text(d + "/approval.h"),
-    "static const unsigned char approval[16] = {48,49,50,51,52,53,54,55,56,57,97,98,99,100,101,102};\n",
   )
   let seed = StringBuilder()
   seed.write_string(
@@ -73,10 +67,6 @@ async test "provision preserves the seed and orders nonempty sectors across file
   resize(d + "/settings", (32 << 20) - 1)
   assert_true(image_tool(args).err.contains("Unexpected size for settings"))
   assert_eq(@sha256.sum256(@fs.read_binary(d + "/seed.h")), digest)
-  @fs.write_text(d + "/approval", code.to_upper())
-  let bad = image_tool(args)
-  assert_true(bad.err.contains("Expected per-device approval code"))
-  assert_false(bad.err.contains(code.to_upper()))
   @fs.write_text(d + "/update.pub", "invalid")
   assert_true(image_tool(args).err.contains("Expected an RSA public key"))
 }

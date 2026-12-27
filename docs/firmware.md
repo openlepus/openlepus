@@ -2,6 +2,8 @@
 
 The hardware pilot starts with new boards and fresh media. These experiments exercise installation, signed A/B updates and recovery on disposable QEMU ARM64 `virt` disks with 512-byte sectors. Keep every guest isolated. Pre-boot HTTP runs on a restricted recovery network. Virtual-machine results do not qualify physical hardware or recovery after loss of an entire boot medium.
 
+On writable Web Rescue builds, check the target and version before confirming a disk write and restart. The browser sends `X-OpenLepus-Confirm: write-and-restart` on `/install` and `/repair`. This signals intent only. Any client on the recovery link can send it, so keep the link isolated. Firmware verifies the signed manifest and checks each block before writing it. Read-only builds reject both operations.
+
 ## Choose a boot path
 
 The [wired TF release target](getting-started.md) boots a fixed payload. Its recovery path uses a spare TF card. The following profiles apply to virtual disks only.

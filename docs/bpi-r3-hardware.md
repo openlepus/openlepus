@@ -100,7 +100,7 @@ or unfamiliar layouts and keep diagnostics available.
 
 Keep the GPTs, p1–p5, remaining p6, p8 and all other storage outside
 installer writes. Linux owns state in p8. Preserve identity, calibration
-and the independent Rescue image. Require local authorization, explicit
+and the independent Rescue image. Require explicit write
 confirmation and a signed manifest binding the target, lengths and
 digests. Verify each block before writing. Only a fresh installation or
 a retry matching the durable receipt is eligible. Flush and read back
@@ -182,8 +182,8 @@ image on a dedicated new TF card. Keep the original boot medium and
 switch settings for recovery. Leave the GPT at the image offsets.
 
 Open https://rescue.local on the wired LAN, choose `compact-1.olup`,
-check the target and version, enter the code from `approval` and confirm
-installation and restart. Keep power connected. After restart, allow
+check the target and version, then confirm the disk write
+and restart. Keep power connected. After restart, allow
 the 60-second lease to expire. If necessary reconnect the cable and open
 https://router.local. A closed tab can be reopened at the current origin.
 If mDNS fails after Linux boots, https://10.42.0.1 can diagnose reachability

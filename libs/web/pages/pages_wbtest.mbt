@@ -287,7 +287,8 @@ test "Rescue subscribes in both profiles and only offers operations for known me
         assert_eq(has(InstallTemplate), template)
         assert_eq(has(Provision), install)
         assert_eq(has(Repair), repair)
-        assert_eq(has(Approval), install || repair)
+        assert_eq(has(Approve), install || repair)
+        assert_false(html.contains("type=\"password\""))
         assert_eq(has(Install), install || repair)
         if install || repair {
           assert_true(

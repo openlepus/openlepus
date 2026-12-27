@@ -141,25 +141,10 @@ pub fn rescue_page(
             [
               image_picker(lang),
               el(Label, [
-                Text(
-                  if en {
-                    "Device authorization code"
-                  } else {
-                    "设备授权码"
-                  },
-                ),
-                Void(Input, [
-                  Type("password"),
-                  Id(Firmware(Approval)),
-                  Required,
-                  Disabled,
-                ]),
-              ]),
-              el(Label, [
                 Void(Input, [Type("checkbox"), Id(Firmware(Approve)), Disabled]),
                 Text(
                   if en {
-                    " I authorize this disk write and restart."
+                    " I confirm that the device will write to this disk and restart."
                   } else {
                     " 我确认写入此磁盘并重启设备。"
                   },

@@ -353,11 +353,10 @@ async test "Recovery validates confirmation and keeps completed writes locked" {
           ),
         )
         page.locator("#filename").filter(has_text="fixture.bin").wait_for()
-        page.locator("#approval").fill("invalid")
-        page.locator("#approve").check()
+        assert_eq(page.locator("#approval").count(), 0)
         page.locator("#install").click()
         assert_eq(fixture.count("posts"), 0)
-        page.locator("#approval").fill("0123456789abcdef")
+        page.locator("#approve").check()
         page.locator("#install").click()
         page
         .locator("#update-result")

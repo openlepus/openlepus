@@ -19,9 +19,6 @@ async fn main {
   .locator("#bundle")
   .set_input_files(@env.get_env_var("OPENLEPUS_PACKAGE").unwrap())
   page.locator("#image-info", has_text="BPI-R3").wait_for()
-  page
-  .locator("#approval")
-  .fill(@env.get_env_var("OPENLEPUS_APPROVAL").unwrap())
   page.locator("#approve").check()
   page.locator("#install:enabled").click()
   println("Started Compact installation")

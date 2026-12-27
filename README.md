@@ -30,14 +30,14 @@ the same entry point without a separate boot card. Physical acceptance
 of this image is pending.
 
 1. Start the isolated QEMU lab using the walkthrough below. It starts Chrome with both device certificates trusted and the WAN disconnected.
-2. Open [Web Rescue](https://rescue.local). Select the signed package, check the BPI-R3 SD target and version, enter the device code and confirm installation and restart.
+2. Open [Web Rescue](https://rescue.local). Select the signed package and check the BPI-R3 SD target and version. Check the box to confirm the disk write, then select **Install and restart**.
 3. Follow the write and verification progress. Keep the cable connected while the computer renews its lease. The browser opens the [router dashboard](https://router.local) when it becomes reachable.
 
 Both `.local` names resolve via mDNS on the wired LAN. Rescue assigns the client an address over DHCPv4 and serves the installer over HTTPS. Linux advertises `router.local` and also provides ordinary DNS.
 
 [QEMU walkthrough for people and agents](docs/showcase.md) · [Compact SD layout and recovery](docs/bpi-r3-hardware.md#compact-sd)
 
-![QEMU recording with shorter waits showing package selection, approval, restart and the router dashboard](assets/demo/rescue-en.gif)
+![QEMU recording with shorter waits showing package selection, write confirmation, restart and the router dashboard](assets/demo/rescue-en.gif)
 
 ## What the router does
 

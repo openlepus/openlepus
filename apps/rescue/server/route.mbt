@@ -60,8 +60,9 @@ fn rescue_get(path : BytesView) -> Route {
 }
 
 ///|
-fn upload_headers(req : @http_parser.Request, code : BytesView) -> Bool {
-  guard code.length() == 16 &&
+fn upload_headers(req : @http_parser.Request) -> Bool {
+  guard req.get_header(b"x-openlepus-confirm") is Some(confirm) &&
+    confirm == b"write-and-restart"[:] &&
     req.get_header(b"content-type") is Some(content_type) &&
     content_type == b"application/octet-stream"[:] &&
     req.get_header(b"origin") is Some(origin) &&
@@ -95,14 +96,13 @@ fn Session::admit(self : Session, req : @http_parser.Request) -> Route {
     MethodNotAllowed => return MethodNotAllowed
     Submit => ()
   }
-  let code = req.get_header(b"x-openlepus-confirm").unwrap_or(b""[:])
   match
     observed.val.post(
       platform,
       path,
       req.get_full_url(),
       writable=interactive(),
-      headers_ok=upload_headers(req, code),
+      headers_ok=upload_headers(req),
       size=req.get_header(b"content-length"),
     ) {
     MethodNotAllowed => MethodNotAllowed
@@ -117,12 +117,11 @@ fn Session::admit(self : Session, req : @http_parser.Request) -> Route {
         Page(english~, check=true)
       }
     Reserve(action, length) =>
-      match begin_upload(action, code.to_owned(), length) {
+      match begin_upload(action, length) {
         0 => {
           self.owns_upload = true
           Upload(length)
         }
-        1 => Forbidden
         _ => Unavailable
       }
   }

@@ -29,7 +29,7 @@ pub fn request(
 pub fn upload(
   file : @browser.File,
   path : String,
-  confirmation : String,
+  confirmed : Bool,
   timeout : Int32,
   sent : (Double, Double, Bool) -> Unit,
   received : (Int32, String, String, String, Bool) -> Unit,
@@ -37,8 +37,8 @@ pub fn upload(
   let req = @browser.request("POST", path)
   req.header("Content-Type", "application/octet-stream")
   req.header("Accept-Language", @browser.language())
-  if confirmation != "" {
-    req.header("X-OpenLepus-Confirm", confirmation)
+  if confirmed {
+    req.header("X-OpenLepus-Confirm", "write-and-restart")
   }
   req.upload(file, timeout, (n, total) => sent(n, total, total > 0), (
     res,
