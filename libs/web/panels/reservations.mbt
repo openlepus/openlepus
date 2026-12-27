@@ -14,9 +14,11 @@ pub let editor : @components.Editor[@ui.Element, @ui.Message] = @components.edit
 pub fn reservations(lang : @ui.Locale) -> View {
   editor.section(
     key => lang.text(key),
-    id=Reservations,
-    title=Reservations,
-    hint=(ReservationHint, ReservationHelp),
+    {
+      id: Reservations,
+      title: Reservations,
+      hint: (ReservationHint, ReservationHelp),
+    },
     state="absent",
     ltr=true,
   )

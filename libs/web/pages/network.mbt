@@ -66,23 +66,26 @@ fn diagnostics_card(lang : @ui.Locale, tf~ : Bool, system~ : Bool) -> View {
         ]),
         actions(
           @ui.probe_actions.map(action => {
-            button(Probe(action), t(Probe(action)))
+            button({ id: Probe(action), label: t(Probe(action)), })
           }),
         ),
         el(P, attrs=[Id(ProbeStatus), AriaLive("polite")], []),
         el(Pre, attrs=[Id(ProbeOutput), Dir("ltr"), Tabindex(0)], []),
       ]),
-      button(ListenerRefresh, t(ListenerRefresh)),
+      button({ id: ListenerRefresh, label: t(ListenerRefresh), }),
       el(P, attrs=[Id(ListenerStatus), AriaLive("polite")], []),
       el(Pre, attrs=[Id(ListenerRows), Tabindex(0)], []),
-      button(ProcessRefresh, t(ProcessRefresh)),
+      button({ id: ProcessRefresh, label: t(ProcessRefresh), }),
       el(P, attrs=[Id(ProcessStatus), AriaLive("polite")], []),
       el(Pre, attrs=[Id(ProcessRows), Tabindex(0)], []),
-      button(SpaceRefresh, t(SpaceRefresh)),
+      button({ id: SpaceRefresh, label: t(SpaceRefresh), }),
       el(P, attrs=[Id(SpaceRows), AriaLive("polite")], []),
       action_grid(
         @model.NetworkTable::all().map(table => {
-          button(@ui.Element::TableButton(table), t(TableButton(table)))
+          button({
+            id: @ui.Element::TableButton(table),
+            label: t(TableButton(table)),
+          })
         }),
       ),
       data_table(TableRows, status=TableStatus, ltr=true),
@@ -106,7 +109,7 @@ fn diagnostics_card(lang : @ui.Locale, tf~ : Bool, system~ : Bool) -> View {
           ],
         ),
         el(Div, attrs=[Inline(proc_actions)], [
-          button(ProcRead, t(ProcRead)),
+          button({ id: ProcRead, label: t(ProcRead), }),
           el(Label, [
             Void(Input, [Type("checkbox"), Id(ProcTail), Disabled]),
             Text(t(ProcTail)),
@@ -217,8 +220,11 @@ fn trial_panel(
     [
       ..fields,
       actions([
-        button(form.apply, lang.text(form.apply_label), disabled=true),
-        button(form.confirm, lang.text(Confirm), disabled=true),
+        button(
+          { id: form.apply, label: lang.text(form.apply_label), },
+          disabled=true,
+        ),
+        button({ id: form.confirm, label: lang.text(Confirm), }, disabled=true),
         feedback(form.result),
       ]),
       operation_steps(form.editor),
@@ -255,7 +261,7 @@ fn network_heading(
 ///|
 fn restart_panel(lang : @ui.Locale) -> View {
   fn pending(id : @ui.Element, label : @ui.Message) -> View {
-    button(id, lang.text(label), disabled=true)
+    button({ id, label: lang.text(label), }, disabled=true)
   }
   group([
     pending(ServiceRestartRefresh, ServiceRestartRefresh),
@@ -269,12 +275,12 @@ fn restart_panel(lang : @ui.Locale) -> View {
     ]),
     pending(ServiceRestartManager, ServiceRestartManager),
     pending(ServiceRestartNetwork, ServiceRestartNetwork),
-    confirmation(
-      ServiceRestartReview,
-      Live(ServiceRestartLabel),
-      confirm=(ServiceRestartConfirm, lang.text(ConfirmRestart)),
-      cancel=(ServiceRestartCancel, lang.text(Cancel)),
-    ),
+    confirmation({
+      id: ServiceRestartReview,
+      prompt: Live(ServiceRestartLabel),
+      confirm: { id: ServiceRestartConfirm, label: lang.text(ConfirmRestart), },
+      cancel: { id: ServiceRestartCancel, label: lang.text(Cancel), },
+    }),
     feedback(ServiceRestartFeedback),
   ])
 }

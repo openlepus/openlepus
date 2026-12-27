@@ -10,7 +10,7 @@ import {
 }
 
 // Values
-pub let dhcp : Array[@components.Field[@ui.Element, @model.DhcpStatus?, Reading]]
+pub let dhcp : @components.ReadingsProps[@ui.Element, @model.DhcpStatus?, Reading]
 
 pub fn dhcp_status() -> @html.Node[@ui.Element]
 

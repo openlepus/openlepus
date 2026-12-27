@@ -16,22 +16,22 @@ fn update_card(lang : @ui.Locale, tf~ : Bool) -> View {
           install_controls(lang)
         },
         actions([
-          button(ShowRestart, t(RestartAction), disabled=true),
-          button(ShowReset, t(Reset), disabled=true),
+          button({ id: ShowRestart, label: t(RestartAction), }, disabled=true),
+          button({ id: ShowReset, label: t(Reset), }, disabled=true),
           feedback(Firmware(UpdateResult)),
         ]),
-        confirmation(
-          RestartForm,
-          Message(t(RestartInfo)),
-          confirm=(DoRestart, t(ConfirmRestart)),
-          cancel=(CancelRestart, t(Cancel)),
-        ),
-        confirmation(
-          ResetForm,
-          TextEntry(ResetText, t(ResetInfo)),
-          confirm=(DoReset, t(Erase)),
-          cancel=(CancelReset, t(Cancel)),
-        ),
+        confirmation({
+          id: RestartForm,
+          prompt: Message(t(RestartInfo)),
+          confirm: { id: DoRestart, label: t(ConfirmRestart), },
+          cancel: { id: CancelRestart, label: t(Cancel), },
+        }),
+        confirmation({
+          id: ResetForm,
+          prompt: TextEntry(ResetText, t(ResetInfo)),
+          confirm: { id: DoReset, label: t(Erase), },
+          cancel: { id: CancelReset, label: t(Cancel), },
+        }),
         operation_steps(System),
       ],
     ),
@@ -40,14 +40,16 @@ fn update_card(lang : @ui.Locale, tf~ : Bool) -> View {
 
 ///|
 fn image_picker(lang : @ui.Locale) -> View {
-  let t = key => lang.text(key)
   @panels.upload
   .map(id => @ui.Element::Firmware(id))
   .view(
-    t(Bundle),
-    hint=t(DropUpdate),
-    filename=t(ChooseFile),
-    progress=t(UploadBar),
+    key => lang.text(key),
+    {
+      label: Bundle,
+      hint: DropUpdate,
+      filename: ChooseFile,
+      progress: UploadBar,
+    },
     disabled=true,
     required=true,
   )
@@ -63,12 +65,12 @@ fn install_controls(lang : @ui.Locale) -> Array[View] {
   let t = key => lang.text(key)
   [
     reading(UpdateHint, placeholder=t(UpdateInfo)),
-    button(DiskSample, t(DiskSample)),
+    button({ id: DiskSample, label: t(DiskSample), }),
     feedback(DiskResult),
     image_picker(lang),
     actions([
-      button(Firmware(Install), t(Install), disabled=true),
-      button(Accept, t(Accept), disabled=true),
+      button({ id: Firmware(Install), label: t(Install), }, disabled=true),
+      button({ id: Accept, label: t(Accept), }, disabled=true),
     ]),
   ]
 }

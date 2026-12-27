@@ -95,7 +95,7 @@ fn remove_reservation(i : Int32) -> Unit {
   let target : @ui.Element = if i < editor_rows.length() {
     ReservationMac(i)
   } else if access == Editable {
-    AddReservation
+    @panels.editor.add.1
   } else if i > 0 {
     ReservationMac(i - 1)
   } else {
@@ -116,11 +116,19 @@ fn bind_reservations() -> Unit {
   })
   listeners.on_clear(
     readings.network(n => n.dhcp is Some(_), present => {
-      attr(DhcpStatus, "data-state", if present { "present" } else { "absent" })
+      attr(
+        @panels.dhcp.id,
+        "data-state",
+        if present {
+          "present"
+        } else {
+          "absent"
+        },
+      )
     }),
   )
   listeners.observe(
-    @panels.dhcp,
+    @panels.dhcp.fields,
     () => readings.sample.get().map(v => v.network.bind(current_dhcp)),
     fallback=None,
     write_reading,

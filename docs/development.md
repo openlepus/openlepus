@@ -144,6 +144,8 @@ Update the affected row with the change. Distinguish individual decision contrac
 
 ## Browser checks
 
+After editing the flat binding enums in [elements.mbt](../libs/model/ui/elements.mbt) or the port variants, run `moon run apps/manager/generate_bindings` from the workspace root. Commit the regenerated match arms with their declarations.
+
 Install Node.js 22 or newer, npm and the stable Chrome channel, then run the commands below after building the manager and dashboard. The browser dependency is pinned in the [lockfile](../tests/e2e/package-lock.json). The tests start and stop their own services on loopback.
 
 Use [Playwright](../tests/e2e/browser/moon.mod) for browser operations such as viewport and navigation measurements. When an assertion needs several DOM values from one instant, register a named function in a [MoonBit probe](../tests/e2e/browser/routing/probe/observations.mbt). Build the probe before the scenario, install it before navigation and pass data through `call_probe` or `wait_for_probe`. Keep inline JavaScript out of the tests.

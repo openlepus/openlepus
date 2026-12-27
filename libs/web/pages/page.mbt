@@ -285,6 +285,9 @@ pub fn dashboard_assets(
   let trees = [Profile::Host, Guest, Router, System, Tf].map(profile => {
     let zh = profile.view(lang=ZhCN).lower(styles)
     let en = profile.view(lang=En).lower(styles)
+    let zh_ids = try! zh.binding_ids(identify=@ui.Element::id)
+    let en_ids = try! en.binding_ids(identify=@ui.Element::id)
+    guard zh_ids == en_ids else { abort("Locale changed dashboard bindings") }
     (profile, zh, en)
   })
   let sheet = dashboard_stylesheet(styles)
