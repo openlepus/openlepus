@@ -64,11 +64,7 @@ fn diagnostics_card(lang : @ui.Locale, tf~ : Bool, system~ : Bool) -> View {
           text_input(ProbeTarget, t(ProbeTarget), ltr=true),
           text_input(ProbeResolver, t(ProbeResolver), ltr=true),
         ]),
-        actions(
-          @ui.probe_actions.map(action => {
-            button({ id: Probe(action), label: t(Probe(action)), })
-          }),
-        ),
+        actions(@ui.probe_actions.map(action => @panels.probe(action).view(t))),
         el(P, attrs=[Id(ProbeStatus), AriaLive("polite")], []),
         el(Pre, attrs=[Id(ProbeOutput), Dir("ltr"), Tabindex(0)], []),
       ]),
@@ -275,12 +271,7 @@ fn restart_panel(lang : @ui.Locale) -> View {
     ]),
     pending(ServiceRestartManager, ServiceRestartManager),
     pending(ServiceRestartNetwork, ServiceRestartNetwork),
-    confirmation({
-      id: ServiceRestartReview,
-      prompt: Live(ServiceRestartLabel),
-      confirm: { id: ServiceRestartConfirm, label: lang.text(ConfirmRestart), },
-      cancel: { id: ServiceRestartCancel, label: lang.text(Cancel), },
-    }),
+    @panels.service_restart.view(key => lang.text(key)),
     feedback(ServiceRestartFeedback),
   ])
 }

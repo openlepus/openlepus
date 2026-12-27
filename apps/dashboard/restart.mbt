@@ -7,8 +7,8 @@ let observed_boot : Ref[String?] = Ref(None)
 ///|
 fn close_restart() -> Unit {
   reviewed_boot.val = None
-  attr(RestartForm, "data-state", "closed")
-  disabled(DoRestart, true)
+  attr(@panels.restart.id, "data-state", "closed")
+  disabled(@panels.restart.confirm.id, true)
 }
 
 ///|
@@ -45,26 +45,26 @@ let restart_reply : (Bool, String) -> Unit = (ok, message) => {
 fn bind_restart() -> Unit {
   ignore(
     readings.controls(access => access.restart, session => {
-      disabled(ShowRestart, session is None)
+      disabled(@panels.show_restart.id, session is None)
       close_restart()
     }),
   )
-  on_click(ShowRestart, () => {
+  on_click(@panels.show_restart.id, () => {
     guard (readings.actions)().restart is Some(session) else { return }
     reviewed_boot.val = Some(session)
-    set_value(ResetText, "")
-    attr(ResetForm, "data-state", "closed")
+    set_value(@panels.reset_text, "")
+    attr(@panels.reset.id, "data-state", "closed")
     attr(RestartResult, "data-state", "idle")
     text(RestartResult, "")
-    attr(RestartForm, "data-state", "open")
-    disabled(DoRestart, false)
-    @browser.focus(@ui.Element::CancelRestart.id())
+    attr(@panels.restart.id, "data-state", "open")
+    disabled(@panels.restart.confirm.id, false)
+    focus(@panels.restart.cancel.id)
   })
-  on_click(CancelRestart, () => {
+  on_click(@panels.restart.cancel.id, () => {
     close_restart()
-    @browser.focus(@ui.Element::ShowRestart.id())
+    focus(@panels.show_restart.id)
   })
-  on_click(DoRestart, () => {
+  on_click(@panels.restart.confirm.id, () => {
     guard reviewed_boot.val is Some(restart) &&
       (readings.actions)().restart == Some(restart) else {
       return

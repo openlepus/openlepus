@@ -1,11 +1,21 @@
 ///|
+pub let reservation_section : @components.EditorProps[@ui.Element, @ui.Message] = {
+  id: Reservations,
+  title: Reservations,
+  hint: (ReservationHint, ReservationHelp),
+}
+
+///|
+pub let mac_input : (Int32) -> @ui.Element = i => ReservationMac(i)
+
+///|
+pub let ip_input : (Int32) -> @ui.Element = i => ReservationIp(i)
+
+///|
 pub let editor : @components.Editor[@ui.Element, @ui.Message] = @components.editor(
   ReservationList,
   ReservationRow,
-  [
-    (ReservationMac, i => ReservationMac(i)),
-    (ReservationIp, i => ReservationIp(i)),
-  ],
+  [(ReservationMac, mac_input), (ReservationIp, ip_input)],
   remove=(RemoveReservation, i => RemoveReservation(i)),
   add=(AddReservation, AddReservation),
 )
@@ -14,11 +24,7 @@ pub let editor : @components.Editor[@ui.Element, @ui.Message] = @components.edit
 pub fn reservations(lang : @ui.Locale) -> View {
   editor.section(
     key => lang.text(key),
-    {
-      id: Reservations,
-      title: Reservations,
-      hint: (ReservationHint, ReservationHelp),
-    },
+    reservation_section,
     state="absent",
     ltr=true,
   )
@@ -29,14 +35,12 @@ fn reservation_rules() -> @css.Stylesheet {
   let list = selector(editor.list)
   let add = selector(editor.add.1)
   [
-    Global(selector(Reservations), [
-      BorderTop([Px(1), Solid, Var(@design.c_border)]),
-      PaddingTop(Px(12)),
-      @design.field_gap,
-    ]),
+    Global(selector(reservation_section.id), @design.separated_section),
     ..@design.editable_rows(list, add~),
     Global(
-      selector(Reservations).attr_eq("data-state", "saved").descendant(add),
+      selector(reservation_section.id)
+      .attr_eq("data-state", "saved")
+      .descendant(add),
       [Display(None)],
     ),
   ]

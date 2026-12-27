@@ -44,11 +44,6 @@ pub let dhcp : @components.ReadingsProps[
 }
 
 ///|
-pub fn dhcp_status() -> View {
-  readings(dhcp, state="absent")
-}
-
-///|
 fn dhcp_rules() -> @css.Stylesheet {
   [
     Group(

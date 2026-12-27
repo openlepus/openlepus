@@ -62,7 +62,7 @@ fn settings_card(lang : @ui.Locale) -> View {
       toggle=t(form.toggle_label),
     ),
     reading(Pool, placeholder="—"),
-    @panels.dhcp_status(),
+    @panels.dhcp.view(state="absent"),
     trial_panel(lang, form, [
       hint(t(WiredInfo)),
       checkbox(SetDhcp, t(WanDhcp)),

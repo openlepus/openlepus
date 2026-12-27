@@ -16,22 +16,12 @@ fn update_card(lang : @ui.Locale, tf~ : Bool) -> View {
           install_controls(lang)
         },
         actions([
-          button({ id: ShowRestart, label: t(RestartAction), }, disabled=true),
-          button({ id: ShowReset, label: t(Reset), }, disabled=true),
+          @panels.show_restart.view(t, disabled=true),
+          @panels.show_reset.view(t, disabled=true),
           feedback(Firmware(UpdateResult)),
         ]),
-        confirmation({
-          id: RestartForm,
-          prompt: Message(t(RestartInfo)),
-          confirm: { id: DoRestart, label: t(ConfirmRestart), },
-          cancel: { id: CancelRestart, label: t(Cancel), },
-        }),
-        confirmation({
-          id: ResetForm,
-          prompt: TextEntry(ResetText, t(ResetInfo)),
-          confirm: { id: DoReset, label: t(Erase), },
-          cancel: { id: CancelReset, label: t(Cancel), },
-        }),
+        @panels.restart.view(t),
+        @panels.reset.view(t),
         operation_steps(System),
       ],
     ),
@@ -65,12 +55,12 @@ fn install_controls(lang : @ui.Locale) -> Array[View] {
   let t = key => lang.text(key)
   [
     reading(UpdateHint, placeholder=t(UpdateInfo)),
-    button({ id: DiskSample, label: t(DiskSample), }),
+    @panels.sample_disk.view(t),
     feedback(DiskResult),
     image_picker(lang),
     actions([
-      button({ id: Firmware(Install), label: t(Install), }, disabled=true),
-      button({ id: Accept, label: t(Accept), }, disabled=true),
+      @panels.install.view(t, disabled=true),
+      @panels.accept.view(t, disabled=true),
     ]),
   ]
 }

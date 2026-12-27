@@ -3,11 +3,14 @@
 /// observed. Changing a pool count must never replace a focused input.
 let editor_rows : @components.Rows[@model.AddressReservation] = @components.rows(
   @model.MAX_RESERVATIONS,
-  trim=n => @browser.trim_rows(@ui.Element::ReservationList.id(), n),
-  read=i => { mac: value(ReservationMac(i)), address: value(ReservationIp(i)), },
+  trim=n => @browser.trim_rows(@panels.editor.list.id(), n),
+  read=i => {
+    mac: value(@panels.mac_input(i)),
+    address: value(@panels.ip_input(i)),
+  },
   write=(i, row) => {
-    set_value(ReservationMac(i), row.mac)
-    set_value(ReservationIp(i), row.address)
+    set_value(@panels.mac_input(i), row.mac)
+    set_value(@panels.ip_input(i), row.address)
   },
 )
 
@@ -23,8 +26,8 @@ fn show_reservation_plan(
   } else {
     "saved"
   }
-  attr(Reservations, "data-state", state)
-  localized(ReservationHint, () => {
+  attr(@panels.reservation_section.id, "data-state", state)
+  localized(@panels.reservation_section.hint.0, () => {
     if native {
       tr(ReservationHelp)
     } else {
@@ -93,15 +96,15 @@ fn remove_reservation(i : Int32) -> Unit {
   let access = readings.reservation_access()
   guard access != Locked && editor_rows.remove(i) else { return }
   let target : @ui.Element = if i < editor_rows.length() {
-    ReservationMac(i)
+    @panels.mac_input(i)
   } else if access == Editable {
     @panels.editor.add.1
   } else if i > 0 {
-    ReservationMac(i - 1)
+    @panels.mac_input(i - 1)
   } else {
     @ui.wired_trial.apply
   }
-  @browser.focus(target.id())
+  focus(target)
 }
 
 ///|
@@ -112,7 +115,7 @@ fn bind_reservations() -> Unit {
     guard access == Editable && editor_rows.add(new_reservation) is Some(i) else {
       return
     }
-    @browser.focus(@ui.Element::ReservationMac(i).id())
+    focus(@panels.mac_input(i))
   })
   listeners.on_clear(
     readings.network(n => n.dhcp is Some(_), present => {

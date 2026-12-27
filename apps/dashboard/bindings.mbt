@@ -52,3 +52,8 @@ fn disabled(id : @ui.Element, value : Bool) -> Unit {
 fn coordinate(id : @ui.Element, axis : String, value : Double) -> Unit {
   attr(id, axis, value.to_string())
 }
+
+///|
+fn focus(id : @ui.Element) -> Unit {
+  @browser.focus(id.id())
+}

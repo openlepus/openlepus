@@ -4,7 +4,6 @@ using @view {
   actions,
   button,
   checkbox,
-  confirmation,
   data_table,
   disclosure,
   editor_panel,

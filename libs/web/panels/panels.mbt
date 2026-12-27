@@ -1,5 +1,5 @@
 ///|
-using @components {card, field, reading, readings, split_row}
+using @components {card, field, reading, split_row}
 
 ///|
 #derive(Eq)
@@ -21,19 +21,8 @@ fn selector(id : @ui.Element) -> @css.Selector {
 
 ///|
 pub fn wired_rules() -> @css.Stylesheet {
-  let status = selector(DhcpStatus)
-  let reservations = selector(Reservations)
   [
-    Group([status, reservations], [..@design.stack(5), OverflowWrap(Anywhere)]),
-    Group([status, reservations.child(@css.tag(Span))], @design.muted_caption),
-    Group(
-      [
-        status.attr_eq("data-state", "absent"),
-        status.descendant(@css.tag(Span).empty()),
-        reservations.attr_eq("data-state", "absent"),
-      ],
-      [Display(None)],
-    ),
+    ..@design.summary_rules(selector(dhcp.id), selector(reservation_section.id)),
     ..dhcp_rules(),
     ..reservation_rules(),
   ]

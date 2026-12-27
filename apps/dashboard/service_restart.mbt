@@ -204,8 +204,8 @@ let service_ticket : Ref[Int32] = Ref(0)
 ///|
 fn close_service_review() -> Unit {
   service_review.val = None
-  attr(ServiceRestartReview, "data-state", "closed")
-  disabled(ServiceRestartConfirm, true)
+  attr(@panels.service_restart.id, "data-state", "closed")
+  disabled(@panels.service_restart.confirm.id, true)
 }
 
 ///|
@@ -236,10 +236,10 @@ fn service_operation() -> String {
 ///|
 fn open_service_review(review : ServiceReview, label : @ui.Message) -> Unit {
   service_review.val = Some(review)
-  set_label(ServiceRestartLabel, label)
-  attr(ServiceRestartReview, "data-state", "open")
-  disabled(ServiceRestartConfirm, false)
-  @browser.focus(@ui.Element::ServiceRestartCancel.id())
+  set_label(@panels.service_label, label)
+  attr(@panels.service_restart.id, "data-state", "open")
+  disabled(@panels.service_restart.confirm.id, false)
+  focus(@panels.service_restart.cancel.id)
 }
 
 ///|
@@ -332,8 +332,8 @@ fn bind_service_restart() -> Unit {
   on_click(ServiceRestartNtp, () => choose_service(Ntp))
   on_click(ServiceRestartDns, () => choose_service(LanDns))
   on_click(ServiceRestartDhcp, () => choose_service(LanDhcp))
-  on_click(ServiceRestartCancel, () => close_service_review())
-  on_click(ServiceRestartConfirm, () => {
+  on_click(@panels.service_restart.cancel.id, () => close_service_review())
+  on_click(@panels.service_restart.confirm.id, () => {
     guard service_review.val is Some(intent) else { return }
     let (path, result_path, body) = try {
       match intent {
