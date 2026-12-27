@@ -204,6 +204,7 @@ async fn respond(
   let headers : Map[@http.CaseInsensitiveString, String] = {
     "Content-Type": head.mime,
     "Cache-Control": if head.code.is_empty() &&
+      !head.mime.has_prefix("text/html") &&
       path != @model.SYSTEM_PATH &&
       path != @model.EVENTS_PATH {
       "no-cache"
