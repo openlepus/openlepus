@@ -41,10 +41,14 @@ test "the R3 uses the dedicated microSD state partition" {
   assert_true(board.media is BpiR3Sd)
   assert_eq(board.media.settings(), "/dev/mmcblk0p8")
   let part = "DEVNAME=mmcblk0p8\nPARTN=8\n"
-  assert_true(state_partition(part + "PARTNAME=state\n"))
-  assert_false(state_partition(part + "PARTNAME=state-old\n"))
-  assert_false(state_partition("DEVNAME=mmcblk1p8\nPARTN=8\nPARTNAME=state\n"))
-  assert_false(state_partition("DEVNAME=mmcblk0p8\nPARTN=1\nPARTNAME=state\n"))
+  assert_true(@linux.r3_state_partition(part + "PARTNAME=state\n"))
+  assert_false(@linux.r3_state_partition(part + "PARTNAME=state-old\n"))
+  assert_false(
+    @linux.r3_state_partition("DEVNAME=mmcblk1p8\nPARTN=8\nPARTNAME=state\n"),
+  )
+  assert_false(
+    @linux.r3_state_partition("DEVNAME=mmcblk0p8\nPARTN=1\nPARTNAME=state\n"),
+  )
 }
 
 ///|

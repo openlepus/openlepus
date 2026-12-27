@@ -2,8 +2,8 @@
 /// The controller verifies the board and its storage before using this
 /// mapping. Its children must agree on one complete WAN and LAN pair.
 pub fn wired(wan : StringView, lan : StringView, virt~ : Bool = false) -> Bool {
-  (wan, lan)
-  is (("eth0", "eth1") | ("eth1", "eth0") | ("wan", "lan0" | "br-lan")) ||
+  (wan, lan) is (("eth0", "eth1") | ("eth1", "eth0")) ||
+  r3_pair(wan, lan) ||
   (
     virt &&
     wan is ("eth0" | "eth1" | "eth2") &&
@@ -51,5 +51,5 @@ pub fn dns_worker(
   wired(wan, lan, virt~) &&
   accepts_lan(lan, uplink, virt~) &&
   (uplink is None || (uplink is Some(expected) && expected[:] == wan)) &&
-  (profile == "board" || (profile == "lab" && wan != "wan"))
+  (profile == "board" || (profile == "lab" && !r3_pair(wan, lan)))
 }

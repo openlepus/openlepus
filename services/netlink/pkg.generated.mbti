@@ -4,10 +4,13 @@ package "openlepus/services/netlink"
 import {
   "Magic486/moonnetlink/route",
   "openlepus/model",
+  "openlepus/services/linux/ports",
 }
 
 // Values
 pub async fn bring_up(String) -> Unit
+
+pub async fn check_bridge(@ports.Layout) -> Unit
 
 pub async fn clear_ipv4(String) -> Unit
 
@@ -23,7 +26,7 @@ pub async fn mutate(@openlepus/model/netlink.Mutation, UInt32) -> @openlepus/mod
 
 pub async fn observe_table(@model.NetworkTable) -> @model.NetworkTableSnapshot
 
-pub async fn prepare_r3_bridge() -> Unit
+pub async fn prepare_bridge(@ports.Layout) -> Unit
 
 pub async fn set_gateway(String, String) -> Unit
 

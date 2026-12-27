@@ -11,16 +11,13 @@ async fn stage_tf_reset() -> Unit {
   let fd = pin_tf(directory.fd())
   guard fd >= 0 else { fail("cannot pin TF volume") }
   defer ignore(@linux.close_fd(fd))
-  let sys = "/sys/class/block/mmcblk0p8"
-  let meta = @fs.read_text(sys + "/uevent").split("\n").to_array()
-  guard meta.contains("PARTNAME=state") &&
-    meta.contains("PARTN=8") &&
-    meta.contains("DEVNAME=mmcblk0p8") &&
-    @fs.read_text("/sys/class/block/mmcblk0/device/type").trim() == "SD" &&
+  let sys = @linux.R3_STATE_SYS
+  guard @linux.r3_state_partition(@fs.read_text(sys + "/uevent")) &&
+    @fs.read_text(@linux.R3_MEDIA_TYPE).trim() == "SD" &&
     @linux.state_writable(
       @fs.read_text("/proc/self/fdinfo/\{fd}"),
       @fs.read_text("/proc/self/mountinfo"),
-      device=("/dev/mmcblk0p8", @fs.read_text(sys + "/dev").trim().to_owned()),
+      device=(@linux.R3_STATE, @fs.read_text(sys + "/dev").trim().to_owned()),
     ) else {
     fail("expected writable TF state")
   }

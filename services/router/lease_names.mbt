@@ -58,13 +58,27 @@ async fn LeaseSource::name_table(
 }
 
 ///|
+fn worker_uplink() -> String? {
+  let wan = @env.get_env_var("OPENLEPUS_WAN")
+  if wan is Some(w) &&
+    @env.get_env_var("OPENLEPUS_LAN") is Some(l) &&
+    @ports.r3_pair(w, l) {
+    // The manager inherits the boot pair even after the controller has
+    // resolved a different uplink for the worker.
+    let layout = @ports.r3_layout() catch { _ => return wan }
+    return Some(layout.wan)
+  }
+  wan
+}
+
+///|
 /// Do not authorize a display-only table, a radio worker, a recycled
 /// PID, or a different role of the same multi-call executable.
 fn LeaseSource::matches_worker(
   self : LeaseSource,
   command : String,
   settings : @model.Settings,
-  uplink~ : String? = @env.get_env_var("OPENLEPUS_WAN"),
+  uplink~ : String? = worker_uplink(),
 ) -> Bool {
   let args = command.split("\u0000").to_array()
   guard args is [.., ""] else { return false }
@@ -84,7 +98,7 @@ fn LeaseSource::matches_worker(
     first == settings.first[:] &&
     last == settings.last[:]
   } else {
-    uplink != Some("wan") &&
+    !@ports.r3_uplink(uplink) &&
     args[0] == "/usr/sbin/dnsmasq" &&
     args.contains("--pid-file=/run/dhcp.pid") &&
     args.contains("--dhcp-leasefile=/run/leases") &&

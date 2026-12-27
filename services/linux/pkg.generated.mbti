@@ -2,11 +2,19 @@
 package "openlepus/services/linux"
 
 // Values
+pub const R3_MEDIA_TYPE : String = "/sys/class/block/mmcblk0/device/type"
+
+pub const R3_STATE : String = "/dev/mmcblk0p8"
+
+pub const R3_STATE_SYS : String = "/sys/class/block/mmcblk0p8"
+
 pub fn close_fd(Int32) -> Int32
 
 pub fn console_keys() -> Array[String]
 
 pub fn process_id() -> Int32
+
+pub fn r3_state_partition(String) -> Bool
 
 pub fn state_writable(String, String, device? : (String, String)) -> Bool raise
 
