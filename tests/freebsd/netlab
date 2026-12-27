@@ -22,7 +22,7 @@ ip link set br0 up
 ip -n wan addr add 198.51.100.2/24 dev eth0
 ip -n wan link set eth0 up
 ip -n wan link set lo up
-ip netns exec wan python3 -u -m http.server 80 --bind 198.51.100.2 --directory wan >wan.log 2>&1 &
+ip netns exec wan busybox httpd -f -vv -p 198.51.100.2:80 -h "$PWD/wan" >wan.log 2>&1 &
 web=$!
 echo $$ >ns.pid
 trap 'kill $web 2>/dev/null || :' EXIT
