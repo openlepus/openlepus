@@ -69,6 +69,10 @@ Sans-I/O protocols process packets, events and time. Platform adapters handle I/
 
 Many existing daemons expect a running OS with sockets, files and processes. Web Rescue needs to answer HTTP requests before Linux starts. UEFI can also give a directly connected computer an address and advertise `rescue.local` over mDNS. OpenLepus can reuse protocol decisions with firmware I/O, and builds the same Rescue server for UEFI and U-Boot. It still uses libraries such as lwIP for transport.
 
+### Why keep DHCP in Web Rescue when mDNS is available?
+
+mDNS resolves `rescue.local`. A short DHCP lease gives the connected computer an IPv4 address without relying on its support for automatic link-local addressing. Rescue leaves the default gateway and DNS server unset. The installed router provides both.
+
 ### Why do Linux services share a multi-call binary?
 
 Several services use the same MoonBit runtime, libraries and dependencies. Linking each service statically into a separate file duplicates common code. Linux normally caches those copies separately, even when the bytes match.

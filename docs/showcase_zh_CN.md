@@ -91,4 +91,4 @@ Verified installed payloads and confirmed boot
 
 ## 没有 DHCP 时能否发现设备
 
-在独立的 QEMU 实验中，UEFI 未运行 DHCP 服务。客户端静态配置 `10.0.2.47/24` 后，能将 `rescue.local` 解析为 `10.0.2.15` 并通过 HTTPS 证书校验。仅给客户端配置链路本地地址时，本次测试未能访问。mDNS 负责名称解析，客户端仍需可用地址。两端自动配置地址的验证见 [#558](https://github.com/openlepus/openlepus/issues/558)。本手册保留 DHCP。
+可以。在 [QEMU 实验](https://github.com/openlepus/openlepus/issues/558)中，固件使用固定的 IPv4 链路本地地址，Linux 客户端自动配置链路本地地址后成功访问了 `https://rescue.local`。安装完成后，测试脚本重新发起 DHCP 请求，客户端随后访问了 `https://router.local`。实验尚未验证桌面系统能否自行完成切换。本手册保留 DHCP。
