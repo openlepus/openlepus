@@ -4,7 +4,7 @@ fn responsive_rules() -> @css.Stylesheet {
     Media(MaxWidth(Px(1040)), [
       Global(@css.class_name("wrap"), [Width(Calc(Percent(100) - Px(40)))]),
       Global(@css.class_name("console"), [ColumnGap(Px(24))]),
-      Global(@panels.port_selector().child(@css.class_name("row")), [
+      Global(@panels.port_selector().child(@css.selector(@design.split_row)), [
         AlignItems(FlexStart),
         FlexDirection(Column),
         Gap([Px(3)]),
@@ -40,10 +40,10 @@ fn responsive_rules() -> @css.Stylesheet {
         Width(Px(29)),
         Height(Px(29)),
       ]),
-      Global(@css.class_name("heading").child(@css.class_name("row")), [
-        MinHeight(Px(50)),
-        Gap([Px(1), Px(8)]),
-      ]),
+      Global(
+        @css.class_name("heading").child(@css.selector(@design.split_row)),
+        [MinHeight(Px(50)), Gap([Px(1), Px(8)])],
+      ),
       Global(@css.tag(H1), [FontSize(Px(20))]),
       Group([@css.tag(H2), @css.tag(Summary)], [FontSize(Px(16)), Gap([Px(7)])]),
       Global(@css.tag(H2).descendant(@css.class_name("icon")), [
@@ -60,7 +60,7 @@ fn responsive_rules() -> @css.Stylesheet {
       ),
       Global(
         @css.class_name("dashboard").child(
-          @css.class_name("card").not([@panels.port_selector()]),
+          @css.selector(@design.card).not([@panels.port_selector()]),
         ),
         [GridColumn(Full)],
       ),
@@ -97,7 +97,7 @@ fn responsive_rules() -> @css.Stylesheet {
       Global(@css.id("leases").descendant(@css.tag(Li)), [
         Padding([Px(8), Px(0)]),
       ]),
-      Global(@css.class_name("settings"), [
+      Global(@css.selector(@design.settings_panel), [
         Padding([Px(5), Px(0)]),
         Gap([Px(1)]),
       ]),
@@ -140,7 +140,7 @@ fn responsive_rules() -> @css.Stylesheet {
         @css.class_name("resources").descendant(@css.class_name("trend")),
         [BorderTop([Px(1), Solid, Var(@design.c_border)])],
       ),
-      Global(@css.class_name("trend").child(@css.class_name("row")), [
+      Global(@css.class_name("trend").child(@css.selector(@design.split_row)), [
         FlexWrap(Wrap),
       ]),
       Global(@css.class_name("segments").descendant(@css.tag(Button)), [
@@ -165,13 +165,13 @@ fn responsive_rules() -> @css.Stylesheet {
       ]),
     ]),
     Media(MaxWidth(Px(550)), [
-      Global(@panels.port_selector().descendant(@css.class_name("row")), [
-        FlexDirection(Row),
-        AlignItems(Center),
-      ]),
+      Global(
+        @panels.port_selector().descendant(@css.selector(@design.split_row)),
+        [FlexDirection(Row), AlignItems(Center)],
+      ),
       Global(
         @panels.port_selector()
-        .descendant(@css.class_name("row"))
+        .descendant(@css.selector(@design.split_row))
         .descendant(@css.class_name("icon")),
         [Width(Px(16))],
       ),
@@ -215,15 +215,15 @@ fn responsive_rules() -> @css.Stylesheet {
         @css.universal()
         .lang(En)
         .descendant(@panels.port_selector())
-        .descendant(@css.class_name("row")),
+        .descendant(@css.selector(@design.split_row)),
         [FlexDirection(Column), AlignItems(FlexStart)],
       ),
     ]),
     Media(MaxWidth(Px(374)), [
-      Global(@panels.port_selector().descendant(@css.class_name("row")), [
-        FlexDirection(Column),
-        AlignItems(FlexStart),
-      ]),
+      Global(
+        @panels.port_selector().descendant(@css.selector(@design.split_row)),
+        [FlexDirection(Column), AlignItems(FlexStart)],
+      ),
       Global(@css.class_name("brand"), [FontSize(Px(16))]),
       Global(@css.tag(H1), [FontSize(Px(18))]),
       Global(@css.selector(@design.form_grid), [

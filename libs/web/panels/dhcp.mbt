@@ -8,7 +8,20 @@ pub let dhcp : Array[
       _ => Label(PoolUnknown)
     }
   }),
-  @components.field(LeaseStorage, status => Storage(status.map(s => s.storage))),
+  @components.field(LeaseStorage, status => {
+    match status {
+      None => Status("unknown", LeaseStorageUnknown)
+      Some({ storage, .. }) =>
+        Status(
+          if storage == Ready {
+            "ready"
+          } else {
+            "unavailable"
+          },
+          LeaseStorage(storage),
+        )
+    }
+  }),
   @components.field(PoolConflict, status => {
     if status is Some({ pool: Some({ declined, .. }), .. }) && declined > 0 {
       Label(AddressConflicts)

@@ -343,7 +343,14 @@ fn dashboard_css() -> String {
 test "inline styles share one generated class across locales and keep semantic hooks" {
   let (pages, css) = dashboard_assets()
   assert_eq(pages.length(), 10)
-  assert_eq(css.split(".u0{").count(), 2)
+  assert_eq(
+    css
+    .split(
+      ".u0{display:flex;align-items:center;justify-content:space-between;gap:8px}",
+    )
+    .count(),
+    2,
+  )
   for item in pages {
     assert_true(item.2.contains("class=\"u0\""))
     assert_false(item.2.contains(" style="))

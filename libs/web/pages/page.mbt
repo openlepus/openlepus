@@ -52,7 +52,7 @@ fn brand() -> Html {
 ///|
 fn header(lang : @ui.Locale, scope : String) -> Html {
   el(Header, [
-    div("wrap row", [
+    el(Div, attrs=[Inline(@design.split_row), Class("wrap")], [
       brand(),
       div("actions", [
         el(Span, attrs=[Inline(@design.scope_hint)], [
@@ -97,11 +97,11 @@ fn card(
   let top = if tools.is_empty() {
     heading
   } else {
-    div("row", [heading, ..tools])
+    el(Div, attrs=[Inline(@design.split_row)], [heading, ..tools])
   }
   el(
     Section,
-    attrs=[Class("card " + name), AriaLabelledby([id])],
+    attrs=[Inline(@design.card), Class(name), AriaLabelledby([id])],
     [top, ..body],
   )
 }
@@ -205,7 +205,7 @@ fn Dashboard::help_dialog(self : Dashboard) -> Html {
     Dialog,
     attrs=[Id(Help), AriaLabelledby([HelpTitle])],
     [
-      div("row", [
+      el(Div, attrs=[Inline(@design.split_row)], [
         el(H2, attrs=[Id(HelpTitle)], [Text(lang.text(Help))]),
         icon_button("x", lang.text(Close), [Commandfor(Help), Command("close")]),
       ]),

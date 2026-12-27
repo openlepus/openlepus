@@ -1,15 +1,13 @@
 ///|
 fn settings_rules() -> @css.Stylesheet {
   [
-    Global(@css.class_name("settings"), [
-      Display(Grid),
-      Gap([Px(4)]),
-      Padding([Px(10), Px(0)]),
-    ]),
+    Include(@design.settings_panel),
     ..@panels.wired_rules(),
     Group(
       [
-        @css.class_name("settings").child(@css.class_name("row")),
+        @css.selector(@design.settings_panel).child(
+          @css.selector(@design.split_row),
+        ),
         @css.class_name("radio-meta"),
       ],
       [FlexWrap(Wrap), Gap([Px(2), Px(12)])],
@@ -19,7 +17,9 @@ fn settings_rules() -> @css.Stylesheet {
       Color(Var(@design.c_sub)),
     ]),
     Global(
-      @css.class_name("settings").descendant(@css.class_name("editor-toggle")),
+      @css.selector(@design.settings_panel).descendant(
+        @css.class_name("editor-toggle"),
+      ),
       [
         Color(Var(@design.c_accent)),
         Gap([Px(4)]),
@@ -34,7 +34,7 @@ fn settings_rules() -> @css.Stylesheet {
     Group(
       [
         @css.class_name("editor-toggle").disabled(),
-        @css.class_name("settings")
+        @css.selector(@design.settings_panel)
         .has([@css.attr_eq("aria-expanded", "false")])
         .child(@css.class_name("editor")),
         @css.id("reset-form").not([@css.attr_eq("data-state", "open")]),
@@ -107,10 +107,12 @@ fn settings_rules() -> @css.Stylesheet {
         @design.control_radius,
       ],
     ),
-    Global(@css.class_name("settings").descendant(@css.class_name("actions")), [
-      Gap([Px(10)]),
-      FlexWrap(Wrap),
-    ]),
+    Global(
+      @css.selector(@design.settings_panel).descendant(
+        @css.class_name("actions"),
+      ),
+      [Gap([Px(10)]), FlexWrap(Wrap)],
+    ),
     Global(@css.class_name("editor").descendant(@css.tag(Button)), [
       Color(Var(@design.c_page)),
       Background([Var(@design.c_accent)]),
@@ -155,14 +157,14 @@ fn settings_rules() -> @css.Stylesheet {
       PaddingBottom(Px(5)),
     ]),
     Global(
-      @css.class_name("settings")
+      @css.selector(@design.settings_panel)
       .descendant(@css.class_name("actions"))
       .descendant(@css.tag(Span)),
       [Width(Percent(100)), OverflowWrap(Anywhere), Color(Var(@design.c_sub))],
     ),
     Group(
       [
-        @css.class_name("settings")
+        @css.selector(@design.settings_panel)
         .descendant(@css.class_name("actions"))
         .descendant(@css.tag(Span).empty()),
         @css.class_name("maintenance").has([@css.id("maintenance").empty()]),
@@ -179,7 +181,7 @@ fn settings_rules() -> @css.Stylesheet {
       [Display(None)],
     ),
     Global(
-      @css.class_name("settings")
+      @css.selector(@design.settings_panel)
       .has([@css.class_name("editor-toggle").disabled()])
       .descendant(@css.class_name("actions"))
       .descendant(@css.attr_eq("role", "status")),

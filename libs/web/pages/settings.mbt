@@ -6,7 +6,7 @@ fn setup_prompt(lang : @ui.Locale) -> Html {
     Section,
     attrs=[
       Id(Setup),
-      Class("row"),
+      Inline(@design.split_row),
       DataState("idle"),
       AriaLabelledby([Heading("setup")]),
     ],
@@ -59,8 +59,8 @@ fn settings_card(lang : @ui.Locale) -> Html {
       Void(Input, [Type("text"), Id(Address(field)), Dir("ltr")]),
     ])
   })
-  div("card settings", [
-    div("row", [
+  el(Div, attrs=[Inline(@design.card), Inline(@design.settings_panel)], [
+    el(Div, attrs=[Inline(@design.split_row)], [
       network_heading(
         lang.text(Wired),
         "sliders-horizontal",

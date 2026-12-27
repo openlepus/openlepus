@@ -166,10 +166,10 @@ fn traffic_rules() -> @css.Stylesheet {
       Margin([Px(12), Px(0)]),
       OverflowWrap(Anywhere),
     ]),
-    Global(@css.id("device-activity").descendant(@css.class_name("row")), [
-      FlexWrap(Wrap),
-      Gap([Px(6)]),
-    ]),
+    Global(
+      @css.id("device-activity").descendant(@css.selector(@design.split_row)),
+      [FlexWrap(Wrap), Gap([Px(6)])],
+    ),
     Global(@css.id("device-activity").descendant(@css.tag(H3)), [
       FontSize(Px(16)),
       Margin([Px(0)]),

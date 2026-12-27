@@ -18,7 +18,7 @@ fn activity_history(lang : @ui.Locale) -> Html {
     )
   }
   el(Section, attrs=[Id(Activity)], [
-    div("row", [
+    el(Div, attrs=[Inline(@design.split_row)], [
       el(H3, [Text(lang.text(ActivityTitle))]),
       el(
         Div,

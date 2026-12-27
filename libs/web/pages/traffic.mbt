@@ -129,9 +129,13 @@ fn traffic_section(lang : @ui.Locale) -> Html {
         el(Span, attrs=[Id(TrafficCursor), AriaHidden(true)], []),
       ],
     ),
-    el(Div, attrs=[Class("traffic-axis row"), Dir("ltr")], [
-      el(Span, attrs=[Id(TrafficSpan)], []),
-      el(Span, attrs=[Id(TrafficWhen)], []),
-    ]),
+    el(
+      Div,
+      attrs=[Inline(@design.split_row), Class("traffic-axis"), Dir("ltr")],
+      [
+        el(Span, attrs=[Id(TrafficSpan)], []),
+        el(Span, attrs=[Id(TrafficWhen)], []),
+      ],
+    ),
   ])
 }

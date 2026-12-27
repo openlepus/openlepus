@@ -198,21 +198,9 @@ fn write_reading(id : @ui.Element, reading : @panels.Reading) -> Unit {
       set_label(id, Traffic(rx=memory(count(rx)), tx=memory(count(tx))))
     Label(key) => set_label(id, key)
     Blank => text(id, "")
-    Storage(None) => {
-      attr(id, "data-state", "unknown")
-      set_label(id, LeaseStorageUnknown)
-    }
-    Storage(Some(state)) => {
-      attr(
-        id,
-        "data-state",
-        if state == Ready {
-          "ready"
-        } else {
-          "unavailable"
-        },
-      )
-      set_label(id, LeaseStorage(state))
+    Status(state, label) => {
+      attr(id, "data-state", state)
+      set_label(id, label)
     }
   }
 }

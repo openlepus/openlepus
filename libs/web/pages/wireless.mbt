@@ -13,7 +13,12 @@ fn wireless_card(lang : @ui.Locale, summary~ : Bool, editor~ : Bool) -> Html {
   } else {
     network_heading(lang.text(Wireless), "wifi")
   }
-  let content = [div("row", [heading, div("row radio-meta", tools)])]
+  let content = [
+    el(Div, attrs=[Inline(@design.split_row)], [
+      heading,
+      el(Div, attrs=[Inline(@design.split_row), Class("radio-meta")], tools),
+    ]),
+  ]
   if summary {
     content.append([
       el(Strong, attrs=[Id(WifiName), Dir("auto")], []),
@@ -42,5 +47,13 @@ fn wireless_card(lang : @ui.Locale, summary~ : Bool, editor~ : Bool) -> Html {
       ]),
     )
   }
-  div("card settings wireless", content)
+  el(
+    Div,
+    attrs=[
+      Inline(@design.card),
+      Inline(@design.settings_panel),
+      Class("wireless"),
+    ],
+    content,
+  )
 }

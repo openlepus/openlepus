@@ -62,7 +62,6 @@ fn dashboard_stylesheet(self : Styles) -> String {
       ]),
       Group(
         [
-          @css.class_name("row"),
           @css.class_name("brand"),
           @css.class_name("actions"),
           @css.selector(@design.scope_hint),
@@ -82,7 +81,8 @@ fn dashboard_stylesheet(self : Styles) -> String {
         ],
         [..@design.centered_row],
       ),
-      Group([@css.class_name("row"), @css.class_name("legend")], [
+      Include(@design.split_row),
+      Global(@css.class_name("legend"), [
         JustifyContent(SpaceBetween),
         @design.field_gap,
       ]),
@@ -185,11 +185,10 @@ fn dashboard_stylesheet(self : Styles) -> String {
         ZIndex(Integer(3)),
         BorderBottom([Px(1), Solid, Var(@design.c_border)]),
       ]),
-      Global(@css.class_name("heading").child(@css.class_name("row")), [
-        MinHeight(Px(66)),
-        FlexWrap(Wrap),
-        Padding([Px(7), Px(0)]),
-      ]),
+      Global(
+        @css.class_name("heading").child(@css.selector(@design.split_row)),
+        [MinHeight(Px(66)), FlexWrap(Wrap), Padding([Px(7), Px(0)])],
+      ),
       Global(@css.class_name("feed"), [
         Color(Var(@design.c_muted)),
         Gap([Px(9)]),
@@ -300,16 +299,13 @@ fn dashboard_stylesheet(self : Styles) -> String {
         ColumnGap(Clamp(Px(28), Vw(4), Px(64))),
       ]),
       Global(@css.class_name("network"), [ColumnGap(Px(0)), AlignItems(Stretch)]),
-      Global(@css.class_name("card"), [
-        MinWidth(Px(0)),
-        Padding([Px(20), Px(0)]),
-      ]),
+      Include(@design.card),
       Group(
         [
           @css.class_name("leases"),
           @css.class_name("traffic"),
-          @css.class_name("settings"),
-          @css.class_name("card").only_child(),
+          @css.selector(@design.settings_panel),
+          @css.selector(@design.card).only_child(),
           @css.id("resources"),
         ],
         [GridColumn(Full)],
@@ -327,7 +323,9 @@ fn dashboard_stylesheet(self : Styles) -> String {
       ),
       Group(
         [
-          @css.class_name("controls").descendant(@css.class_name("settings")),
+          @css.class_name("controls").descendant(
+            @css.selector(@design.settings_panel),
+          ),
           @panels.port_selector(),
           @css.class_name("leases"),
           @css.class_name("trend"),

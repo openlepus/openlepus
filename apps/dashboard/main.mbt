@@ -166,8 +166,7 @@ fn publish(sample : @model.Values?, interrupted~ : Bool) -> Unit {
     }
     if has_reading.val {
       if has(Link(Wan)) {
-        set_label(Link(Wan), LastKnown)
-        attr(Link(Wan), "data-state", "unknown")
+        write_reading(Link(Wan), Status("unknown", LastKnown))
       }
       if has(WifiState) {
         set_label(WifiState, LastKnown)

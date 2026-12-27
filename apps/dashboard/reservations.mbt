@@ -32,7 +32,6 @@ fn show_reservation_plan(
     }
   })
   editor_rows.load(rows, create=new_reservation)
-  reservation_controls(readings.reservation_access())
 }
 
 ///|
@@ -67,15 +66,13 @@ fn Readings::reservation_access(self : Readings) -> ReservationAccess {
 
 ///|
 fn reservation_controls(access : ReservationAccess) -> Unit {
-  let editable = access == Editable
-  let removable = access != Locked
-  disabled(AddReservation, !editable || editor_rows.full())
-  for i in 0..<editor_rows.length() {
-    for (_, id) in @panels.editor.inputs {
-      @browser.set_read_only(id(i).id(), !editable)
-    }
-    disabled(RemoveReservation(i), !removable)
-  }
+  @browser.editor_access(
+    @panels.editor,
+    editor_rows,
+    identify=id => id.id(),
+    editable=access == Editable,
+    removable=access != Locked,
+  )
 }
 
 ///|
@@ -95,7 +92,6 @@ fn reservation_labels(i : Int32) -> Unit {
 fn remove_reservation(i : Int32) -> Unit {
   let access = readings.reservation_access()
   guard access != Locked && editor_rows.remove(i) else { return }
-  reservation_controls(access)
   let target : @ui.Element = if i < editor_rows.length() {
     ReservationMac(i)
   } else if access == Editable {
@@ -116,7 +112,6 @@ fn bind_reservations() -> Unit {
     guard access == Editable && editor_rows.add(new_reservation) is Some(i) else {
       return
     }
-    reservation_controls(access)
     @browser.focus(@ui.Element::ReservationMac(i).id())
   })
   listeners.on_clear(
@@ -133,9 +128,10 @@ fn bind_reservations() -> Unit {
     ),
   )
   listeners.on_clear(
-    @signals.watch_immediate(() => readings.reservation_access(), (access, _) => {
-      reservation_controls(access)
-    }),
+    @signals.watch_immediate(
+      () => (readings.reservation_access(), editor_rows.length()),
+      (state, _) => reservation_controls(state.0),
+    ),
   )
 }
 

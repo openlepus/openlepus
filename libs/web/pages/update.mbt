@@ -1,8 +1,8 @@
 ///|
 fn update_card(lang : @ui.Locale, tf~ : Bool) -> Html {
   let heading = lang.text(if tf { TfActions } else { Update })
-  div("card settings", [
-    div("row", [
+  el(Div, attrs=[Inline(@design.card), Inline(@design.settings_panel)], [
+    el(Div, attrs=[Inline(@design.split_row)], [
       network_heading(heading, "upload", editor=System),
       editor_toggle(lang, System, heading),
     ]),

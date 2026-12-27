@@ -27,9 +27,9 @@ pub fn port_card(
   }
   Element(
     Div,
-    [Class("card ports"), Inline(port_style)],
+    [Inline(@design.card), Inline(port_style)],
     [
-      Element(Div, [Class("row")], [
+      Element(Div, [Inline(@design.split_row)], [
         heading(lang.text(title), symbol),
         Element(Span, [Id(Link(name))], [Text(lang.text(initial))]),
       ]),
@@ -57,7 +57,7 @@ pub fn port_rules() -> @css.Stylesheet {
       BorderInlineStart([Px(1), Solid, Var(@design.c_border)]),
       PaddingInlineStart(Clamp(Px(16), Vw(2), Px(32))),
     ]),
-    Global(card.child(@css.class_name("row")), @design.spread(6)),
+    Global(card.child(@css.selector(@design.split_row)), @design.spread(6)),
     Global(card.descendant(@css.tag(H2)), [FontSize(Px(15))]),
   ]
 }

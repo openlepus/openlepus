@@ -4,7 +4,7 @@ pub(all) enum Reading {
   Address(String)
   Counters(String, String)
   Label(@ui.Message)
-  Storage(@model.LeaseStorage?)
+  Status(String, @ui.Message)
   Blank
 }
 
