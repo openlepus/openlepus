@@ -62,9 +62,9 @@ fn Wired::rules(
     _ => { input: "", forward: "", nat: "", }
   }
   let subnet = s.port(Lan).network()
-  let discovery = if mdns && lan == "lan0" {
+  let discovery = if mdns && lan is ("lan0" | "br-lan") {
     (
-      $|iifname "lan0" ip saddr \{subnet} ip daddr { 224.0.0.251, \{s.lan} } udp dport 5353 accept
+      $|iifname "\{lan}" ip saddr \{subnet} ip daddr { 224.0.0.251, \{s.lan} } udp dport 5353 accept
     )
   } else {
     ""

@@ -371,7 +371,13 @@ test "shared profiles admit only the selected wired workers under their controll
   let provider = args => {
     select_entry(roles, args, get, () => Some(Single), provider=true)
   }
-  for (lan, wan) in [("eth0", "eth1"), ("eth1", "eth0"), ("lan0", "wan")] {
+  for
+    (lan, wan) in [
+      ("eth0", "eth1"),
+      ("eth1", "eth0"),
+      ("lan0", "wan"),
+      ("br-lan", "wan"),
+    ] {
     env["OPENLEPUS_LAN"] = lan
     env["OPENLEPUS_WAN"] = wan
     let dhcp = [

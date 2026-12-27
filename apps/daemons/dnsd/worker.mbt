@@ -137,7 +137,7 @@ pub async fn run(args : Array[String]) -> Unit {
     server => {
       @async.with_task_group(group => {
         @runtime.publish_pid(plan.pidfile)
-        if args[2] == "lan0" &&
+        if args[2] is ("lan0" | "br-lan") &&
           @env.get_env_var("OPENLEPUS_MDNS") == Some("router") {
           group.spawn_bg(no_wait=true, allow_failure=true, () => {
             announce_router(plan.listen, args[2])

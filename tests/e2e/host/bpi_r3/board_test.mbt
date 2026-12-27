@@ -145,7 +145,7 @@ async fn boot(
       stderr=Collect,
     )
     let log = capture(note=@lab.observer(group, role="board"))
-    let b : Board = { machine, log, port, group, wan, dir, }
+    let b : Board = { machine, log, port, group, wan, dir, extra_lan: ports, }
     defer @async.protect_from_cancel(() => {
       machine.stop()
       machine.child.stderr.close()
@@ -196,15 +196,12 @@ async fn boot(
         b.expect(if qmp == "" { linux } else { [..linux, watchdog_ready] }),
       )
       let ready = [
-        "BPI-R3 microSD state and switch ports ready", "routing ready wan=wan lan=lan0",
+        "BPI-R3 microSD state and switch ports ready", "routing ready wan=wan lan=br-lan",
       ]
       if fixture is ("native-manager-fault" | "native-shell-fault") {
         ready.push("FAULT-INJECT ARMED")
       }
       ignore(b.expect(ready))
-    }
-    for p in ports {
-      @socket.Tcp::connect(@socket.Addr::parse("127.0.0.1:" + p)).close()
     }
     action(b)
     b.healthy()

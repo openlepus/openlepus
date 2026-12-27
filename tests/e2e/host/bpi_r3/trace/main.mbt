@@ -87,7 +87,7 @@ fn classify(text : String) -> String? raise {
     literal in [
       "F0: 102B 0000", "F5: 0000 0000", "Verifying Hash Integrity ... sha256+ OK",
       "Starting kernel ...", "init: ready pid=1", "BPI-R3 microSD state and switch ports ready",
-      "https ready", "routing ready wan=wan lan=lan0",
+      "https ready", "routing ready wan=wan lan=br-lan",
     ] {
     if text == literal {
       return Some(literal)
@@ -129,7 +129,7 @@ fn trace(
     steps.push("identity")
   }
   steps.append([
-    "BPI-R3 microSD state and switch ports ready", "https ready", "routing ready wan=wan lan=lan0",
+    "BPI-R3 microSD state and switch ports ready", "https ready", "routing ready wan=wan lan=br-lan",
   ])
   let mut i = 0
   let mut reading = false

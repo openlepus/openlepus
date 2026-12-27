@@ -7,7 +7,7 @@ test "one cold TF trace requires ordered boot, complete loads and service readin
   ]
   let finish = [
     "Starting kernel ...", "init: ready pid=1", "BPI-R3 microSD state and switch ports ready",
-    "https ready", "routing ready wan=wan lan=lan0",
+    "https ready", "routing ready wan=wan lan=br-lan",
   ]
   fn read(n : Int32) -> String {
     "MMC read: dev # 0, block # \{n}, count 46 ... 46 blocks read: OK"

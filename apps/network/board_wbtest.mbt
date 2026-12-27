@@ -1,6 +1,12 @@
 ///|
 test "the direct board accepts only a complete explicit mapping" {
-  for (wan, lan) in [("eth0", "eth1"), ("eth1", "eth0"), ("wan", "lan0")] {
+  for
+    (wan, lan) in [
+      ("eth0", "eth1"),
+      ("eth1", "eth0"),
+      ("wan", "lan0"),
+      ("wan", "br-lan"),
+    ] {
     let ports = wired_ports(Some(wan), Some(lan))
     assert_eq(ports.wan, wan)
     assert_eq(ports.lan, lan)
@@ -295,6 +301,11 @@ test "router discovery is opt-in and restricted to the current wired subnet" {
   let initial = @model.Settings::initial()
   assert_false(wired.rules(initial, mdns=false).contains("5353"))
   let first = wired.rules(initial, mdns=true)
+  let bridged = wired_ports(Some("wan"), Some("br-lan"))
+  assert_eq(
+    bridged.rules(initial, mdns=true),
+    first.replace_all(old="lan0", new="br-lan"),
+  )
   assert_true(
     first.contains(
       "iifname \"lan0\" ip saddr 10.42.0.0/24 ip daddr { 224.0.0.251, 10.42.0.1 } udp dport 5353 accept",

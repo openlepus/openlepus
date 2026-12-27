@@ -67,7 +67,7 @@ async test "fresh TF cards initialize independently and retain their offline HTT
           identity.trim().to_owned(),
           "BPI-R3 microSD state and switch ports ready",
           "https ready",
-          "routing ready wan=wan lan=lan0",
+          "routing ready wan=wan lan=br-lan",
           "private sample " + name,
         ])
         @fs.write_text(dir + "/" + name, lines.join("\r\n"))

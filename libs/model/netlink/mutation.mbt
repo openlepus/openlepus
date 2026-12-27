@@ -3,6 +3,8 @@
 /// deadlines and reconciliation when a request's outcome is uncertain.
 #derive(Eq, Debug)
 pub(all) enum Mutation {
+  CreateLanBridge(Bytes)
+  JoinBridge(Int32, Int32)
   LinkUp(Int32)
   LinkDown(Int32)
   SetLocalMac(Int32, Bytes)
@@ -21,6 +23,8 @@ pub fn Mutation::request(
   sequence : UInt32,
 ) -> @wire.Message raise {
   let index = match self {
+    CreateLanBridge(_) => 0
+    JoinBridge(index, _) => index
     LinkUp(index)
     | LinkDown(index)
     | SetLocalMac(index, _)
@@ -29,8 +33,43 @@ pub fn Mutation::request(
     | ReplaceDefaultRoute(index, _)
     | DeleteDefaultRoute(index, _) => index
   }
-  guard index > 0 else { fail("invalid interface index") }
+  guard index > 0 || self is CreateLanBridge(_) else {
+    fail("invalid interface index")
+  }
   let (kind, flags, payload) = match self {
+    CreateLanBridge(mac) => {
+      guard mac.length() == 6 &&
+        (mac[0] & b'\x01') == 0 &&
+        mac != Bytes::make(6, 0) else {
+        fail("unicast bridge address required")
+      }
+      let info = @wire.encode_attributes([
+        { raw_kind: 1, payload: @wire.string_payload("bridge"), },
+        // IFLA_INFO_DATA: program one shared default VLAN on the switch.
+        {
+          raw_kind: 0x8002,
+          payload: @wire.encode_attributes([{ raw_kind: 7, payload: b"\x01", }]),
+        },
+      ])
+      let attrs = @wire.encode_attributes([
+        { raw_kind: 3, payload: @wire.string_payload("br-lan"), }, // IFLA_IFNAME
+        { raw_kind: 1, payload: mac, }, // IFLA_ADDRESS
+        { raw_kind: 0x8012, payload: info, }, // nested IFLA_LINKINFO
+      ])
+      (16, 0x605, Bytes::make(16, 0) + attrs)
+    }
+    JoinBridge(_, master) => {
+      guard master > 0 && master != index else { fail("invalid bridge index") }
+      let body : FixedArray[Byte] = FixedArray::make(16, 0)
+      @wire.write_u32(body, 4, index.reinterpret_as_uint())
+      let attrs = @wire.encode_attributes([
+        {
+          raw_kind: 10,
+          payload: @wire.uint_payload(master.reinterpret_as_uint()),
+        }, // IFLA_MASTER
+      ])
+      (16, 5, Bytes::from_array(body) + attrs)
+    }
     LinkUp(_) | LinkDown(_) => {
       let body : FixedArray[Byte] = FixedArray::make(16, 0)
       @wire.write_u32(body, 4, index.reinterpret_as_uint())

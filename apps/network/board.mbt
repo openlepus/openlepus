@@ -111,7 +111,10 @@ async fn prepare_bpi_r3() -> Unit {
     while !@fs.exists(state) ||
           !@fs.exists(event) ||
           !@fs.exists("/sys/class/net/wan") ||
-          !@fs.exists("/sys/class/net/lan0") {
+          !@fs.exists("/sys/class/net/lan0") ||
+          !@fs.exists("/sys/class/net/lan1") ||
+          !@fs.exists("/sys/class/net/lan2") ||
+          !@fs.exists("/sys/class/net/lan3") {
       @async.sleep(50)
     }
   })
@@ -144,6 +147,8 @@ async fn prepare_bpi_r3() -> Unit {
       "Wired device \{identity.id} certificate SHA256 \{identity.fingerprint}",
     )
   }
+  @netlink.prepare_r3_bridge()
+  @env.set_env_var("OPENLEPUS_LAN", "br-lan")
   println("BPI-R3 microSD state and switch ports ready")
 }
 
@@ -152,7 +157,8 @@ fn device_board(
   wan~ : String? = @env.get_env_var("OPENLEPUS_WAN"),
   lan~ : String? = @env.get_env_var("OPENLEPUS_LAN"),
 ) -> Board {
-  let r3 = (wan, lan) is (Some("wan"), Some("lan0"))
+  let r3 = (wan, lan) is (Some("wan"), Some("lan0" | "br-lan"))
+  let lan = if r3 { Some("br-lan") } else { lan }
   Board::wired(if r3 { BpiR3Sd } else { Direct }, () => {
     let ports = wired_ports(wan, lan, profile=@router.prepare_lan_services())
     let interfaces = @fs.readdir("/sys/class/net")

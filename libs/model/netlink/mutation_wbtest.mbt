@@ -63,6 +63,12 @@ test "mutations reject invalid interface addresses before encoding" {
   for
     change in [
       LinkUp(0),
+      CreateLanBridge(b"short"),
+      CreateLanBridge(Bytes::make(6, 0)),
+      CreateLanBridge(b"\x01abcde"),
+      JoinBridge(0, 3),
+      JoinBridge(3, 0),
+      JoinBridge(3, 3),
       SetLocalMac(1, b"short"),
       SetLocalMac(1, b"\x00abcde"),
       SetLocalMac(1, b"\x03abcde"),
@@ -152,4 +158,25 @@ test "unrelated acknowledgements cannot wait without bound" {
       _ => true
     },
   )
+}
+
+///|
+test "create an exclusive bridge with a fixed gateway MAC and attach by index" {
+  let mac = b"\x02abcde"
+  let create = CreateLanBridge(mac).request(50U)
+  assert_eq((create.header.kind, create.header.flags), (16, 0x605))
+  assert_eq(create.payload[:16].to_owned(), Bytes::make(16, 0))
+  let attrs = @wire.decode_attributes(create.payload[16:].to_owned())
+  assert_eq((attrs[0].kind(), @wire.cstring(attrs[0].payload)), (3, "br-lan"))
+  assert_eq((attrs[1].kind(), attrs[1].payload), (1, mac))
+  assert_eq(attrs[2].kind(), 18)
+  let kind = attrs[2].children()[0]
+  let data = attrs[2].children()[1]
+  assert_eq(data.kind(), 2)
+  assert_eq(data.children(), [{ raw_kind: 7, payload: b"\x01", }])
+  assert_eq((kind.kind(), @wire.cstring(kind.payload)), (1, "bridge"))
+  let join = JoinBridge(4, 9).request(51U)
+  assert_eq((join.header.kind, join.header.flags), (16, 5))
+  assert_eq(@wire.u32(join.payload, 4), 4U)
+  assert_eq(join.payload[16:].to_owned(), b"\x08\x00\x0a\x00\x09\x00\x00\x00")
 }
