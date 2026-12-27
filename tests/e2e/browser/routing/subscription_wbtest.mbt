@@ -227,3 +227,14 @@ async test "reconnecting without a snapshot cannot reset the navigation deadline
     })
   })
 }
+
+///|
+test "routing observations skip empty frames before a network update" {
+  for text in ["{}", "{\"data\":null}", "{\"data\":{}}"] {
+    assert_true(@js.is_undefined(frame_network(@js.json_parse(text))))
+  }
+  let update = @js.json_parse(
+    "{\"data\":{\"network.status\":{\"deadline\":0}}}",
+  )
+  assert_eq(frame_network(update)["deadline"].to_string(), "0")
+}

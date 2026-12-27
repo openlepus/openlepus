@@ -295,7 +295,7 @@ async fn Lab::admin(
 
 ///|
 fn frame_network(frame : @js.Any) -> @js.Any {
-  if @js.is_undefined(frame["data"]) {
+  if @js.is_undefined(frame["data"]) || @js.is_null(frame["data"]) {
     @js.undefined()
   } else {
     frame["data"]["network.status"]
