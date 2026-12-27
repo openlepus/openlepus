@@ -80,12 +80,16 @@ extern "C" fn send() -> Int32 = "transmit"
 extern "C" fn close() -> Unit = "release_peer"
 
 ///|
+let inspect_compact : Ref[(() -> @rescue.Media)?] = Ref(None)
+
+///|
 fn inspect_media(full~ : Bool = false) -> @rescue.Media {
   guard platform.block_io() else { return Unavailable }
   if platform.media(media_open()) is Some(outcome) {
     return outcome
   }
   defer media_close()
+  if inspect_compact.val is Some(check) { return check() }
   let buf = FixedArray::make(@rescue.SECTOR_BYTES, b'\x00')
   let probe = @rescue.MediaProbe::new(interactive=interactive(), full~)
   for ;; {

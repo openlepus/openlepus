@@ -334,7 +334,7 @@ jobs:
             libatomic1 libfdt1 libglib2.0-0t64 libslirp0 zlib1g \
             clang-18 lld-18 llvm-18 device-tree-compiler gdisk e2fsprogs gzip cpio libarchive-tools squashfs-tools u-boot-tools
           echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
-          digest=$(dpkg-query -W clang-18 lld-18 llvm-18 libc6 | sha256sum)
+          digest=$(dpkg-query -W clang-18 lld-18 llvm-18 libc6 | tee "$RUNNER_TEMP/kernel-tools" | sha256sum)
           echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
           dpkg-query -W clang-18 lld-18 llvm-18 libc6 device-tree-compiler > "$RUNNER_TEMP/bpi-r3-tools"
           echo "kernel=$(sha256sum "$RUNNER_TEMP/bpi-r3-tools" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
@@ -392,7 +392,7 @@ jobs:
       ARM64_TARGET: device
       E2E_PROFILE: bpi-r3-${{ matrix.profile }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - *recipes
@@ -512,6 +512,82 @@ jobs:
         if: matrix.profile != 'hardware'
         run: |
           moon run tools/e2e.mbtx -- bpi-r3-compact
+      - name: Install from the browser on an isolated MT7986 LAN
+        if: matrix.profile != 'hardware'
+        timeout-minutes: 15
+        run: |
+          umask 077
+          bash .github/ci/ubuntu-apt.sh update -qq
+          bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends busybox-static libnss3-tools iproute2
+          # Extract the mDNS client without installing or starting a host service.
+          mkdir "$RUNNER_TEMP/mdns"
+          (
+            cd "$RUNNER_TEMP/mdns"
+            apt-get download libnss-mdns avahi-daemon libavahi-core7 libavahi-common3 libdaemon0
+            for package in *.deb; do dpkg-deb -x "$package" .; done
+          )
+          moon run tools/showcase.mbtx -- prepare
+          moon run tools/showcase.mbtx -- qemu
+          moon -C tests/e2e/browser build compact --target js --deny-warn
+          # Only the disposable network and mount namespaces see this resolver.
+          # The browser, emulator and MoonBit client run as the runner user.
+          parent=$(readlink /proc/self/ns/net)
+          for scenario in exercise fault retry fallback; do
+            locale=en
+            if [[ "$scenario" == retry ]]; then locale=zh-CN; fi
+            sudo unshare --mount --net --fork --kill-child bash -euc '
+              mount -t tmpfs tmpfs /run
+              install -d -o "$1" -g "$2" /run/avahi-daemon
+              # Avahi checks the owner of its socket directory by account name.
+              # Map it to the unprivileged runner only in this private mount namespace.
+              sed "/^avahi:/d" /etc/passwd > /run/passwd
+              echo "avahi:x:$1:$2:mDNS client:/run/avahi-daemon:/usr/sbin/nologin" >> /run/passwd
+              sed "/^avahi:/d" /etc/group > /run/group
+              echo "avahi:x:$2:" >> /run/group
+              # sudo can inherit the private build umask. Only the resolver
+              # configuration and account maps are public inside the lab.
+              chmod 0644 /run/passwd /run/group
+              mount --bind /run/passwd /etc/passwd
+              mount --bind /run/group /etc/group
+              printf "[server]\nuse-ipv6=no\nenable-dbus=no\nallow-interfaces=lab0\n[publish]\ndisable-publishing=yes\n" >/run/avahi.conf
+              sed "s/^hosts:.*/hosts: files mdns4/" /etc/nsswitch.conf > /run/nsswitch.conf
+              chmod 0644 /run/avahi.conf /run/nsswitch.conf
+              mount --bind /run/nsswitch.conf /etc/nsswitch.conf
+              libs="$8/usr/lib/x86_64-linux-gnu"
+              setpriv --reuid="$1" --regid="$2" --clear-groups env LD_LIBRARY_PATH="$libs" \
+                "$8/usr/sbin/avahi-daemon" --no-drop-root --no-chroot --no-rlimits -f /run/avahi.conf >/run/mdns.log 2>&1 &
+              resolver=$!
+              trap "kill $resolver || true" EXIT
+              for i in {1..50}; do
+                kill -0 "$resolver" || { head -1 /run/mdns.log; exit 1; }
+                if test -S /run/avahi-daemon/socket; then break; fi
+                sleep 0.1
+              done
+              test -S /run/avahi-daemon/socket
+              setpriv --reuid="$1" --regid="$2" --clear-groups --inh-caps=+net_admin,+net_raw --ambient-caps=+net_admin,+net_raw \
+                env LD_LIBRARY_PATH="$libs" HOME="$3" PATH="$4" MOON_HOME="$5" OPENLEPUS_BUILD_DIR="$6" OPENLEPUS_PARENT_NET="$7" \
+                OPENLEPUS_LOCALE="${10}" moon run tools/showcase.mbtx -- "$9"
+            ' lab "$(id -u)" "$(id -g)" "$HOME" "$PATH" "$MOON_HOME" "$OPENLEPUS_BUILD_DIR" "$parent" "$RUNNER_TEMP/mdns" "$scenario" "$locale"
+          done
+      - name: Restore the independent client kernel
+        if: matrix.profile != 'hardware' && !inputs.clean_kernel
+        id: peer-kernel
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          key: *kernel-key
+          path: *kernel-path
+      - name: Build the wired client kernel on a cache miss
+        if: matrix.profile != 'hardware' && steps.peer-kernel.outputs.cache-hit != 'true'
+        run: *build-kernel
+      - name: Check DHCP options and DNS with an independent ARM64 guest
+        if: matrix.profile != 'hardware'
+        run: |
+          umask 077
+          bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends qemu-system-arm
+          peer="$OPENLEPUS_BUILD_DIR/peer"
+          mkdir -p "$peer/packages"
+          bash tools/alpine-packages.sh "$peer" "$peer/packages" busybox musl
+          moon run tools/showcase.mbtx -- peer
       - name: Exercise same-card BPI-R3 standalone U-Boot Rescue fallback
         if: matrix.profile != 'hardware'
         run: |

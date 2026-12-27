@@ -310,3 +310,25 @@ test "router discovery is opt-in and restricted to the current wired subnet" {
     lab_ports("eth1", "eth0").rules(initial, mdns=true).contains("5353"),
   )
 }
+
+///|
+test "only the matching consumed trial can confirm" {
+  let hash = Bytes::make(32, 1)
+  let id = @hex.encode(hash)
+  let tail = hash + Bytes::make(472, 0)
+  let receipt = b"OLR3SD01" + tail
+  let trial = b"OLR3TRIE" + tail
+  let good = b"OLR3GOOD" + tail
+  assert_eq(confirmation(receipt + trial, id), Some(good))
+  for
+    bad in [
+      receipt,
+      receipt + good,
+      receipt + b"OLR3PEND" + tail,
+      Bytes::make(512, 0) + trial,
+      receipt + trial + b"x",
+    ] {
+    assert_eq(confirmation(bad, id), None)
+  }
+  assert_eq(confirmation(receipt + trial, "wrong"), None)
+}

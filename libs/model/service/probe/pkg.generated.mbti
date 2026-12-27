@@ -10,9 +10,11 @@ pub const DELAY_MS : UInt32 = 200
 type Probe
 pub fn Probe::new() -> Self
 pub fn Probe::receive(Self, UInt32, BytesView) -> Bytes?
+pub fn Probe::receive_word(Self, UInt32, UInt32) -> UInt32
 pub fn Probe::reset(Self) -> Unit
 pub fn Probe::stop(Self) -> Unit
 pub fn Probe::tick(Self, UInt32) -> Bytes?
+pub fn Probe::tick_word(Self, UInt32) -> UInt32
 
 // Type aliases
 

@@ -1,0 +1,517 @@
+----
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/env",
+  "moonbitlang/core/crypto/sha256",
+  "moonbitlang/core/encoding/hex",
+  "openlepus/moonsh@0.4.0" @sh,
+}
+----
+
+///|
+async fn run(
+  cmd : String,
+  args : Array[String],
+  extra_env~ : Map[String, String] = {},
+) -> Unit {
+  ignore(
+    @process.run(cmd, args, extra_env~, accepted_exit_code=code => code == 0),
+  )
+}
+
+///|
+/// Require private, new output directories. Never reuse a device key or
+/// write a host block device. Inputs come from the TF-local Compact build.
+async fn prepare(build : String) -> Unit {
+  let provision = build + "/compact-install"
+  let tls = build + "/rescue-tls"
+  let kit = build + "/verification"
+  for path in [provision, tls, kit] {
+    @fs.mkdir(path, permission=0o700)
+  }
+  let disk = @fs.open(
+    build + "/bpi-r3/tf-local-rescue-disk/sd.img",
+    mode=ReadOnly,
+  )
+  defer disk.close()
+  let first = disk.at(64L * 1048576L).read_exactly(8)
+  guard first[:] is [0xd0, 0x0d, 0xfe, 0xed, i32be(size)] &&
+    size > 8 &&
+    size <= 16 * 1048576 else {
+    fail("invalid Compact FIT")
+  }
+  let fit = provision + "/router.fit"
+  @fs.write_binary(
+    fit,
+    disk.at(64L * 1048576L).read_exactly(size),
+    permission=0o600,
+  )
+  let seed = provision + "/router"
+  let sh = @sh.context()
+  let @sh.Cmd(enroll) = sh <+
+    "moon run apps/network/provision_tf --target llvm -- \{seed}"
+  ignore(enroll.run(stdout=ToFile(kit + "/router.pem")))
+  let state = provision + "/state"
+  run("mkfs.ext4", [
+    "-q", "-F", "-E", "lazy_itable_init=0", "-L", "state", "-d", seed, state, "32M",
+  ])
+  for field in ["uid", "gid"] {
+    run("debugfs", [
+      "-w",
+      "-R",
+      "set_inode_field /identity " + field + " 0",
+      state,
+    ])
+  }
+  let key = provision + "/signing.pem"
+  run("openssl", ["genrsa", "-out", key, "2048"])
+  run("openssl", [
+    "pkey",
+    "-in",
+    key,
+    "-pubout",
+    "-out",
+    provision + "/update.pub",
+  ])
+  run("openssl", ["rand", "-hex", "-out", provision + "/approval", "8"])
+  run("moon", [
+    "run",
+    "tools/image.mbtx",
+    "--",
+    "sign",
+    fit,
+    build + "/device-tf-local/root.sqfs",
+    "compact-1",
+    provision,
+    provision,
+    "--compact",
+  ])
+  run("openssl", [
+    "req",
+    "-x509",
+    "-newkey",
+    "ec",
+    "-pkeyopt",
+    "ec_paramgen_curve:P-256",
+    "-nodes",
+    "-subj",
+    "/CN=rescue.local",
+    "-addext",
+    "subjectAltName=DNS:rescue.local",
+    "-addext",
+    "basicConstraints=critical,CA:FALSE",
+    "-days",
+    "365",
+    "-out",
+    kit + "/rescue.pem",
+    "-keyout",
+    tls + "/key.pem",
+  ])
+  run("openssl", [
+    "x509",
+    "-in",
+    kit + "/rescue.pem",
+    "-outform",
+    "der",
+    "-out",
+    tls + "/cert.der",
+  ])
+  run("openssl", [
+    "pkey",
+    "-in",
+    tls + "/key.pem",
+    "-outform",
+    "der",
+    "-out",
+    tls + "/key.der",
+  ])
+  for name in ["approval", "compact-1.olup", "update.pub"] {
+    run("install", ["-m", "600", provision + "/" + name, kit + "/" + name])
+  }
+}
+
+///|
+async fn card(build : String, board : Bool) -> Unit {
+  let profile = if board { "mt7986" } else { "qemu_r3" }
+  let flags = {
+    "OPENLEPUS_RESCUE_DHCP": "1",
+    "OPENLEPUS_RESCUE_MDNS": "1",
+    "OPENLEPUS_RESCUE_TLS": "1",
+    "OPENLEPUS_RESCUE_COMPACT": "1",
+    "OPENLEPUS_RESCUE_QEMU_R3": if board {
+      "0"
+    } else {
+      "1"
+    },
+    "OPENLEPUS_RESCUE_MT7986": if board {
+      "1"
+    } else {
+      "0"
+    },
+  }
+  run(
+    "moon",
+    ["run", "tools/firmware.mbtx", "--", "rescue", "--efi-only", "--recovery"],
+    extra_env=flags,
+  )
+  let efi = build + "/recovery-dhcp-mdns-tls-" + profile + "-compact.efi"
+  let dest = build +
+    (if board { "/verification/bpi-r3-sd.img" } else { "/qemu-only.img" })
+  run("moon", [
+    "run",
+    "tools/image.mbtx",
+    "--",
+    "compact-card",
+    build + "/bpi-r3/tf-local-rescue-disk/sd.img",
+    efi,
+    build + "/compact-install",
+    dest,
+  ])
+  println(
+    profile + " EFI SHA256 " + @hex.encode(@sha256.sum256(@fs.read_binary(efi))),
+  )
+}
+
+///|
+async fn main {
+  guard @env.get_env_var("OPENLEPUS_BUILD_DIR") is Some(build) &&
+    build.has_prefix("/") else {
+    fail("use an absolute private build directory")
+  }
+  match @env.args()[1:] {
+    ["exercise"] => exercise(build, Clean)
+    ["fault"] => exercise(build, Fault)
+    ["retry"] => exercise(build, Retry)
+    ["fallback"] => exercise(build, Fallback)
+    ["prepare"] => prepare(build)
+    ["peer"] => peer(build)
+    ["qemu"] => card(build, false)
+    ["board"] => card(build, true)
+    _ =>
+      fail(
+        "expected prepare, qemu, peer, exercise, fault, retry, fallback or board",
+      )
+  }
+}
+
+///|
+async fn output(cmd : String, args : Array[String]) -> String {
+  @process.run(cmd, args, stdout=Collect, accepted_exit_code=c => c == 0).stdout_text()
+}
+
+///|
+async fn lease(client : String, prefix : String) -> String {
+  for _ in 0..<36 {
+    let result = @process.run(
+      client,
+      ["udhcpc", "-i", "lab0", "-s", "/bin/true", "-t", "2", "-n", "-q", "-f"],
+      stdout=Collect,
+      stderr=Collect,
+    )
+    let text = result.stdout_text() + result.stderr_text()
+    if text.split_once("lease of ") is Some((_, line)) &&
+      line.split_once(" ") is Some((addr, _)) &&
+      addr.has_prefix(prefix) {
+      return addr.to_owned()
+    }
+    @async.sleep(2000)
+  }
+  fail("DHCP lease unavailable")
+}
+
+///|
+#derive(Eq)
+priv enum Scenario {
+  Clean
+  Fault
+  Retry
+  Fallback
+}
+
+///|
+/// Only run on an empty private network created by the lab launcher.
+/// Never reconfigure an existing device. QEMU and Chrome share one isolated
+/// Ethernet segment and a private system resolver, without a default route.
+async fn exercise(build : String, scenario : Scenario) -> Unit {
+  guard @env.get_env_var("OPENLEPUS_PARENT_NET") is Some(parent) &&
+    parent.has_prefix("net:[") &&
+    output("readlink", ["/proc/self/ns/net"]).trim() != parent &&
+    output("ip", ["-o", "link", "show"]).trim().split("\n").to_array().length() ==
+    1 else {
+    fail("isolated network required")
+  }
+  let kit = build + "/verification"
+  let dir = @fs.tmpdir(prefix="compact-client-")
+  defer @fs.remove(dir, recursive=true)
+  let client = @env.get_env_var("OPENLEPUS_BUSYBOX").unwrap_or("busybox")
+  let card = dir + "/sd.img"
+  let failed = build + "/compact-install/interrupted.img"
+  let input = if scenario == Retry { failed } else { build + "/qemu-only.img" }
+  run("cp", ["--sparse=always", input, card])
+  run("truncate", ["-s", "256M", card])
+  let id = @sha256.sum256(@fs.read_binary(build + "/compact-install/manifest"))
+  let receipt = b"OLR3SD01" + id + Bytes::make(472, 0)
+  let offset = 90112L * 512L
+  let drive = match scenario {
+    Fault => {
+      let config = dir + "/blkdebug"
+      @fs.write_text(
+        config, "[inject-error]\nevent = \"write_aio\"\nsector = \"131072\"\nerrno = \"5\"\n",
+      )
+      "blkdebug:" + config + ":" + card
+    }
+    Fallback => {
+      // Start with a consumed trial and two intact payloads.
+      let disk = @fs.open(card, mode=WriteOnly)
+      defer disk.close()
+      disk.at(offset).write(receipt + b"OLR3TRIE" + id + Bytes::make(472, 0))
+      disk
+      .at(64L * 1048576L)
+      .write(@fs.read_binary(build + "/compact-install/router.fit"))
+      disk
+      .at(112L * 1048576L)
+      .write(@fs.read_binary(build + "/device-tf-local/root.sqfs"))
+      disk.sync()
+      card
+    }
+    _ => card
+  }
+  let before = output("sha256sum", [card])
+  run("ip", ["link", "set", "lo", "up"])
+  run("ip", ["tuntap", "add", "mode", "tap", "dev", "lab0"])
+  run("ip", ["link", "set", "lab0", "up"])
+  let db = dir + "/.pki/nssdb"
+  run("mkdir", ["-p", db])
+  run("certutil", ["-N", "--empty-password", "-d", "sql:" + db])
+  for (name, trust) in [("rescue", "P,,"), ("router", "P,,")] {
+    run("certutil", [
+      "-A",
+      "-d",
+      "sql:" + db,
+      "-n",
+      name,
+      "-t",
+      trust,
+      "-i",
+      kit + "/" + name + ".pem",
+    ])
+  }
+  @async.with_timeout(330000, () => {
+    @async.with_task_group(group => {
+      let vm = @process.spawn(
+        group,
+        build + "/bpi-r3/qemu/qemu-system-aarch64",
+        board_args(drive, "tap,id=lan,ifname=lab0,script=no,downscript=no"),
+        no_wait=true,
+      )
+      defer vm.cancel()
+      let rescue = lease(client, "10.0.2.")
+      run("ip", ["addr", "add", rescue + "/24", "dev", "lab0"])
+      resolve("rescue.local", "10.0.2.15")
+      if scenario == Fallback {
+        run("curl", [
+          "--fail",
+          "--silent",
+          "--max-time",
+          "15",
+          "--noproxy",
+          "*",
+          "--cacert",
+          kit + "/rescue.pem",
+          "-o",
+          "/dev/null",
+          "https://rescue.local/",
+        ])
+        assert_eq(output("sha256sum", [card]), before)
+        println("Consumed trial returned to HTTPS Rescue without writing")
+        return
+      }
+      let renewal = group.spawn(() => {
+        if scenario == Fault {
+          return
+        }
+        @async.sleep(50000)
+        let lan = lease(client, "10.42.0.")
+        run("ip", ["addr", "del", rescue + "/24", "dev", "lab0"])
+        run("ip", ["addr", "add", lan + "/24", "dev", "lab0"])
+        resolve("router.local", "10.42.0.1")
+        let dns = output(client, [
+          "nslookup", "-type=TXT", "ready.openlepus.test", "10.42.0.1",
+        ])
+        guard dns.contains("wired") else { fail("missing local DNS answer") }
+        println("Confirmed wired DNS after DHCP renewal")
+      })
+      run(
+        "node",
+        ["tests/e2e/browser/_build/js/debug/build/compact/compact.js"],
+        extra_env={
+          "HOME": dir,
+          "OPENLEPUS_WRITE_FAULT": if scenario == Fault {
+            "1"
+          } else {
+            "0"
+          },
+          "OPENLEPUS_PACKAGE": kit + "/compact-1.olup",
+          "OPENLEPUS_APPROVAL": @fs.read_text(kit + "/approval")
+          .trim()
+          .to_owned(),
+        },
+      )
+      renewal.wait()
+      let disk = @fs.open(card, mode=ReadOnly)
+      defer disk.close()
+      assert_eq(disk.at(offset).read_exactly(512), receipt)
+      if scenario == Fault {
+        assert_eq(disk.at(offset + 512L).read_exactly(512), Bytes::make(512, 0))
+        run("cp", ["--sparse=always", card, failed])
+        println("Write fault left the matching receipt without activation")
+        return
+      }
+      for
+        (pos, path) in [
+          (64L, "/compact-install/router.fit"),
+          (112L, "/device-tf-local/root.sqfs"),
+        ] {
+        let payload = @fs.read_binary(build + path)
+        guard disk.at(pos * 1048576L).read_exactly(payload.length()) == payload else {
+          fail("payload mismatch")
+        }
+      }
+      guard disk.at(90113L * 512L).read_exactly(512) ==
+        b"OLR3GOOD" + id + Bytes::make(472, 0) else {
+        fail("missing trial confirmation")
+      }
+      if scenario == Clean {
+        run("cp", [
+          "--sparse=always",
+          card,
+          build + "/compact-install/confirmed.img",
+        ])
+      }
+    })
+  })
+}
+
+///|
+/// DHCP can complete before the new mDNS owner finishes probing.
+async fn resolve(name : String, expected : String) -> Unit {
+  @async.with_timeout(25000, () => {
+    for ;; {
+      let result = @process.run("getent", ["ahostsv4", name], stdout=Collect, accepted_exit_code=c => {
+        c == 0 || c == 2
+      })
+      if result.stdout_text().has_prefix(expected + " ") {
+        println(name + " resolved on the wired link")
+        break
+      }
+      @async.sleep(1000)
+    }
+  })
+}
+
+///|
+/// Direct loopback Ethernet between the emulated switch and an independent
+/// Linux virt guest. No user-mode NAT, host resolver or host DHCP client.
+async fn peer(build : String) -> Unit {
+  let dir = build + "/peer"
+  let kernel = build + "/kernel/out"
+  let list = dir + "/client.list"
+  let image = dir + "/client.cpio"
+  @fs.write_text(
+    list,
+    (
+      #|dir /bin 0755 0 0
+      #|dir /dev 0755 0 0
+      #|dir /proc 0555 0 0
+      #|dir /lib 0755 0 0
+      #|nod /dev/console 0600 0 0 c 5 1
+      #|file /init tests/compatibility/showcase.sh 0755 0 0
+      #|slink /lib/libc.musl-aarch64.so.1 ld-musl-aarch64.so.1 0777 0 0
+      #|slink /bin/sh busybox 0777 0 0
+      #|
+    ) +
+    "file /lib/ld-musl-aarch64.so.1 " +
+    dir +
+    "/lib/ld-musl-aarch64.so.1 0755 0 0\nfile /bin/busybox " +
+    dir +
+    "/bin/busybox 0755 0 0\n",
+  )
+  run(kernel + "/usr/gen_init_cpio", ["-t", "0", "-o", image, list])
+  for
+    (source, expected) in [
+      ("/qemu-only.img", "Rescue DHCP /24 lease=60 without route or DNS"),
+      (
+        "/compact-install/confirmed.img", "Router DHCP /24 lease=3600 gateway and DNS verified",
+      ),
+    ] {
+    let card = dir + "/peer.img"
+    run("cp", ["--sparse=always", build + source, card])
+    run("truncate", ["-s", "256M", card])
+    @async.with_timeout(90000, () => {
+      @async.with_task_group(group => {
+        let vm = @process.spawn(
+          group,
+          build + "/bpi-r3/qemu/qemu-system-aarch64",
+          board_args(card, "socket,id=lan,listen=127.0.0.1:45835"),
+          no_wait=true,
+        )
+        defer vm.cancel()
+        @async.sleep(1500)
+        let log = output("qemu-system-aarch64", [
+          "-M",
+          "virt",
+          "-cpu",
+          "cortex-a57",
+          "-m",
+          "256M",
+          "-nodefaults",
+          "-display",
+          "none",
+          "-serial",
+          "stdio",
+          "-no-reboot",
+          "-kernel",
+          kernel + "/arch/arm64/boot/Image",
+          "-initrd",
+          image,
+          "-append",
+          "console=ttyAMA0 quiet",
+          "-netdev",
+          "socket,id=peer,connect=127.0.0.1:45835",
+          "-device",
+          "virtio-net-device,netdev=peer,mac=52:54:00:00:07:11",
+        ])
+        guard log.contains(expected) else { fail(log) }
+        println(expected)
+      })
+    })
+  }
+}
+
+///|
+fn board_args(drive : String, link : String) -> Array[String] {
+  [
+    "-machine",
+    "mt7986-router,flash-type=sd,ddr=ddr4,gmac0=mt7531,gmac1=none,switch-irq-gpio=66,ports=-:lan:-:-:-",
+    "-m",
+    "2048",
+    "-smp",
+    "4",
+    "-nodefaults",
+    "-no-user-config",
+    "-display",
+    "none",
+    "-serial",
+    "null",
+    "-monitor",
+    "none",
+    "-nic",
+    "none",
+    "-drive",
+    "if=sd,format=raw,file=" + drive,
+    "-netdev",
+    link,
+  ]
+}

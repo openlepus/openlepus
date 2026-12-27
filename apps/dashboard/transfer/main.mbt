@@ -135,7 +135,8 @@ fn selected(name : String, size : Int32, buffer : @browser.Buffer?) -> Unit {
     buf[i] = buffer.byte(i).to_byte()
   }
   let header = Bytes::from_array(buf[:])
-  let streaming = @rescue.StreamPlan::parse(header, size) is Some(_)
+  let compact = @rescue.StreamPlan::parse(header, size, compact=true) is Some(_)
+  let streaming = compact || @rescue.StreamPlan::parse(header, size) is Some(_)
   guard streaming || @rescue.Bundle::update(header, size) is Some(_) else {
     return
   }
@@ -154,7 +155,8 @@ fn selected(name : String, size : Int32, buffer : @browser.Buffer?) -> Unit {
     "OLST"
   }
   let label = if version.is_empty() { format } else { version }
-  text(ImageInfo, "virt-a64 · \{label} · \{(size+1023)/1024} KiB")
+  let board = if compact { "BPI-R3 · SD" } else { "virt-a64" }
+  text(ImageInfo, "\{board} · \{label} · \{(size+1023)/1024} KiB")
 }
 
 ///|

@@ -3,27 +3,13 @@
 let service_probe : @probe.Probe = @probe.Probe::new()
 
 ///|
-/// Exchange four bytes by value so neither side retains a borrowed buffer.
-/// Zero denotes no reply. AC and TM always have a nonzero prefix.
-fn probe_reply(reply : Bytes?) -> UInt32 {
-  guard reply is Some([a, b, c, d]) else { return 0U }
-  (a.to_uint() << 24) | (b.to_uint() << 16) | (c.to_uint() << 8) | d.to_uint()
-}
-
-///|
 fn probe_receive(now : UInt32, word : UInt32) -> UInt32 {
-  let bytes = Bytes::from_array([
-    (word >> 24).to_byte(),
-    (word >> 16).to_byte(),
-    (word >> 8).to_byte(),
-    word.to_byte(),
-  ])
-  probe_reply(service_probe.receive(now, bytes[:]))
+  service_probe.receive_word(now, word)
 }
 
 ///|
 fn probe_tick(now : UInt32) -> UInt32 {
-  probe_reply(service_probe.tick(now))
+  service_probe.tick_word(now)
 }
 
 ///|

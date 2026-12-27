@@ -1,0 +1,97 @@
+///|
+const COMPACT = true
+
+///|
+#borrow(record)
+extern "C" fn write_record(lba : Int32, record : Bytes) -> Int32 = "compact_record"
+
+///|
+extern "C" fn write_chunk(lba : Int32, pos : Int32, count : Int32) -> Int32 = "compact_write"
+
+///|
+fn read_record(lba : Int32) -> Bytes {
+  let buf = FixedArray::make(512, b'\x00')
+  if sector(lba, buf) == 0 {
+    Bytes::from_array(buf[:])
+  } else {
+    b""
+  }
+}
+
+///|
+fn Stream::prepare_target(
+  self : Stream,
+  cursor : @rescue.StreamCursor,
+) -> Int32 {
+  guard self.action == Install && compact_probe() == Incomplete else {
+    return 4
+  }
+  let id = digest(256, self.used - 256)
+  guard id == expected_manifest else { return 2 }
+  let receipt = read_record(90112)
+  let blank = Bytes::make(512, 0)
+  guard read_record(90113) == blank &&
+    (receipt == blank || receipt == compact_receipt()) else {
+    return 4
+  }
+  // The slot field holds the first archive sector in the incoming payload.
+  self.slot = cursor.plan.root_offset() / 512
+  if receipt == blank {
+    for base in [131072, 229376] {
+      for pos = 0; pos < 32768; pos = pos + 256 {
+        (self.pump)()
+        let out = FixedArray::make(32, b'\x00')
+        guard media_digest(base + pos, 256, out) == 0 &&
+          Bytes::from_array(out[:]) == zero_block else {
+          return 4
+        }
+      }
+    }
+  }
+  0
+}
+
+///|
+fn compact_receipt() -> Bytes {
+  b"OLR3SD01" + expected_manifest + Bytes::make(472, 0)
+}
+
+///|
+fn Stream::store_chunk(self : Stream, offset : Int32) -> Int32 {
+  if offset == 0 {
+    self.receipt_attempted = true
+    if read_record(90112) != compact_receipt() &&
+      write_record(90112, compact_receipt()) != 0 {
+      return 5
+    }
+  }
+  let first = offset / 512
+  let end = first + self.used / 512
+  let fit = first.max(1)
+  if fit < self.slot && fit < end {
+    let count = end.min(self.slot) - fit
+    let lba = 131072 + fit - 1
+    guard @rescue.CompactRegion::Fit.contains(lba, count) &&
+      write_chunk(lba, fit - first, count) == 0 else {
+      return 5
+    }
+  }
+  let root = first.max(self.slot)
+  if root < end {
+    let lba = 229376 + root - self.slot
+    guard @rescue.CompactRegion::Root.contains(lba, end - root) &&
+      write_chunk(lba, root - first, end - root) == 0 else {
+      return 5
+    }
+  }
+  0
+}
+
+///|
+fn Stream::activate(self : Stream) -> Bool {
+  self.action == Install &&
+  read_record(90112) == compact_receipt() &&
+  read_record(90113) == Bytes::make(512, 0) &&
+  write_record(90113, b"OLR3PEND" + expected_manifest + Bytes::make(472, 0)) ==
+  0
+}

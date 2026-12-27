@@ -1,5 +1,6 @@
 ----
 import {
+  "moonbitlang/core/test",
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/process",
@@ -468,6 +469,7 @@ fn Payload::installer(
   self : Payload,
   build : String,
   media : Bool,
+  compact~ : Bool = false,
 ) -> Plan raise {
   let out = self.out
   for option in ["-DOPENLEPUS_INSTALL", "-I" + out, "-Iplatform/efi/port"] {
@@ -481,16 +483,32 @@ fn Payload::installer(
     self.adapter("upload")
   }
   self.source("platform/efi/rescue/install.c", "install", extra=sha_flags(out))
+  let provision = if compact {
+    @sh.seq([
+      sh["Select Compact writer"] <+
+        "rm \{out}/installer/install.mbt \{out}/installer/direct.mbt",
+      sh["Stage Compact writer"] <+
+        "cp platform/efi/rescue/compact.mbt platform/efi/rescue/compact_store.mbt \{out}/installer/",
+      sh["Provision Compact installer"] <+
+        "moon run tools/image.mbtx -- provision-compact \{build}/compact-install \{out}",
+    ])
+  } else {
+    sh["Provision installer"] <+
+      "moon run tools/image.mbtx -- provision \{build}/direct/provision \{out}"
+  }
   @sh.seq([
     @sh.par([
-      self.hash(),
+      if compact {
+        @sh.seq([])
+      } else {
+        self.hash()
+      },
       unpack(self.cache, out, "proton_rsa"),
       unpack(self.cache, out, "proton_pki"),
       sh["Stage installer"] <+
         "cp -r apps/rescue/installer tests/media-test \{out}/",
     ]),
-    sh["Provision installer"] <+
-      "moon run tools/image.mbtx -- provision \{build}/direct/provision \{out}",
+    provision,
     task(
       "Prepare installer workspace",
       workspace(out, [
@@ -561,7 +579,10 @@ fn Profile::image(self : Profile) -> String {
 ///|
 fn profile(target : String, read : (String) -> String?) -> Profile raise {
   let flags = []
-  for name in ["PROBE", "DHCP", "DNS", "MDNS", "METRICS", "TLS", "QEMU_R3"] {
+  for
+    name in [
+      "PROBE", "DHCP", "DNS", "MDNS", "METRICS", "TLS", "QEMU_R3", "MT7986", "COMPACT",
+    ] {
     let key = "OPENLEPUS_RESCUE_" + name
     match read(key).unwrap_or("0") {
       "" | "0" => ()
@@ -578,6 +599,10 @@ fn profile(target : String, read : (String) -> String?) -> Profile raise {
   guard !flags.contains("DNS") || flags.contains("DHCP") else {
     fail("The local DNS profile requires OPENLEPUS_RESCUE_DHCP=1")
   }
+  guard !flags.contains("MT7986") ||
+    (flags.contains("TLS") && !flags.contains("QEMU_R3")) else {
+    fail("Physical MT7986 entropy requires TLS and excludes emulator registers")
+  }
   guard !flags.contains("QEMU_R3") || flags.contains("TLS") else {
     fail("The emulated board entropy source requires TLS")
   }
@@ -585,8 +610,14 @@ fn profile(target : String, read : (String) -> String?) -> Profile raise {
     (flags.contains("DHCP") && !flags.contains("DNS")) else {
     fail("mDNS requires isolated DHCP without unicast DNS")
   }
-  guard !flags.contains("TLS") || target == "rescue" else {
-    fail("TLS requires the read-only Rescue profile")
+  guard !flags.contains("COMPACT") ||
+    (flags.contains("TLS") && flags.contains("MDNS")) else {
+    fail("Compact Rescue requires HTTPS and mDNS")
+  }
+  guard !flags.contains("TLS") ||
+    target == "rescue" ||
+    (flags.contains("COMPACT") && target == "recovery") else {
+    fail("TLS requires Rescue or Compact recovery")
   }
   { target, flags, }
 }
@@ -683,6 +714,12 @@ fn Payload::server(
     )
   }
   self.cc.push("-DOPENLEPUS_RESCUE")
+  if profile.flags.contains("COMPACT") {
+    steps.push(
+      sh["Stage Compact probe"] <+
+        "cp platform/efi/rescue/compact.mbt platform/efi/rescue/compact_init.mbt \{server}/",
+    )
+  }
   let adapters = ["network"]
   for
     (name, flag) in [
@@ -823,7 +860,11 @@ fn payload(
     p.cc.push("-DOPENLEPUS_EARLY_EFI")
   }
   let target = profile.target
-  let boot = target is ("direct" | "recovery")
+  let compact = profile.flags.contains("COMPACT")
+  if compact {
+    p.cc.push("-DOPENLEPUS_RESCUE_COMPACT")
+  }
+  let boot = target is ("direct" | "recovery") && !compact
   if boot {
     p.cc.push("-fdata-sections")
   }
@@ -834,6 +875,9 @@ fn payload(
   if profile.flags.contains("DNS") {
     p.cc.push("-DOPENLEPUS_RESCUE_DNS")
   }
+  if profile.flags.contains("MT7986") {
+    p.cc.push("-DOPENLEPUS_RESCUE_MT7986")
+  }
   if profile.flags.contains("QEMU_R3") {
     p.cc.push("-DOPENLEPUS_RESCUE_QEMU_R3")
   }
@@ -841,7 +885,7 @@ fn payload(
     steps.push(p.tls(build))
   }
   if media || target == "recovery" {
-    steps.push(p.installer(build, media))
+    steps.push(p.installer(build, media, compact~))
   } else if boot {
     p.cc.push("-DOPENLEPUS_INSTALL")
     steps.push(p.hash())
@@ -1139,6 +1183,8 @@ async test "The DNS profile stages the same portable UDP service" {
       is ("OPENLEPUS_RESCUE_PROBE"
       | "OPENLEPUS_RESCUE_TLS"
       | "OPENLEPUS_RESCUE_MDNS"
+      | "OPENLEPUS_RESCUE_COMPACT"
+      | "OPENLEPUS_RESCUE_MT7986"
       | "OPENLEPUS_RESCUE_QEMU_R3") {
       None
     } else {
@@ -1159,7 +1205,7 @@ async test "The DNS profile stages the same portable UDP service" {
 
 ///|
 async test "Rescue TLS stages credentials only inside the private EFI build" {
-  for flags in [[], ["TLS"], ["TLS", "QEMU_R3"]] {
+  for flags in [[], ["TLS"], ["TLS", "QEMU_R3"], ["TLS", "MT7986"]] {
     let options : Profile = { target: "rescue", flags, }
     let graph = pipeline(EfiOnly(options), "<build>", "<stage>").inspect()
     let link = graph.find("Link EFI application")[0]
@@ -1173,5 +1219,29 @@ async test "Rescue TLS stages credentials only inside the private EFI build" {
         assert_true(link.requires(step))
       }
     }
+  }
+}
+
+///|
+test "Compact diagnostics require DHCP, mDNS and TLS" {
+  for omit in ["MDNS", "TLS", "DHCP"] {
+    ignore(
+      @test.expect_error(() => {
+        ignore(
+          profile("rescue", key => {
+            if key != "OPENLEPUS_RESCUE_" + omit &&
+              key
+              is ("OPENLEPUS_RESCUE_TLS"
+              | "OPENLEPUS_RESCUE_MDNS"
+              | "OPENLEPUS_RESCUE_DHCP"
+              | "OPENLEPUS_RESCUE_COMPACT") {
+              Some("1")
+            } else {
+              None
+            }
+          }),
+        )
+      }),
+    )
   }
 }

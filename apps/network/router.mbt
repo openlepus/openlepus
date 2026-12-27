@@ -72,6 +72,13 @@ async fn router(
     @router.publish(Storage(Wired, owner.state))
     @router.publish(Storage(Wireless, Ready))
     @router.checkpoint()
+    if board.media is BpiR3Sd &&
+      @env.get_env_var("OPENLEPUS_COMPACT_TRIAL") is Some(id) {
+      confirm_compact(id) catch {
+        err if @async.is_being_cancelled() => raise err
+        err => println("Compact confirmation unavailable: \{err}")
+      }
+    }
     println("routing ready wan=\{wan} lan=\{lan}")
     let wired_window = board.wired_window
     match board.radio {

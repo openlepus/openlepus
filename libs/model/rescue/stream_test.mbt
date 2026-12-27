@@ -136,3 +136,19 @@ test "readback checks both signed components at padded slot-relative offsets" {
   assert_eq(calls, 1)
   assert_false(cursor.verify_components((_, _, hash) => hash == kernel[:]))
 }
+
+///|
+test "Compact streams require a board-specific verifier and FIT magic" {
+  let original = stream_header()
+  let header = original[:12].to_owned() + b"bpi-r3sd" + original[20:].to_owned()
+  let length = 832 + 132096
+  let digest = Bytes::make(32, 1)
+  assert_true(@rescue.StreamPlan::parse(original, length, compact=true) is None)
+  assert_true(@rescue.StreamPlan::parse(header, length) is None)
+  let manifest = header + digest + digest
+  assert_true(@rescue.StreamCursor::new(manifest, length) is None)
+  let c = @rescue.StreamCursor::new(manifest, length, compact=true).unwrap()
+  let slot = b"OLST" + header[4:].to_owned()
+  assert_eq(c.consume(131072, digest, (slot + b"MZ00")[:]), None)
+  assert_eq(c.consume(131072, digest, (slot + b"\xd0\x0d\xfe\xed")[:]), Some(0))
+}

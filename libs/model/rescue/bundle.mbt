@@ -21,15 +21,19 @@ fn archive_sector(
 ///|
 /// OLST and OLUP share the board, dimensions and sector padding. Offsets here
 /// include the 256-byte signature of the original OLST package.
-fn Bundle::layout(header : BytesView, magic : Bytes) -> Bundle? {
+fn Bundle::layout(
+  header : BytesView,
+  magic : Bytes,
+  compact~ : Bool = false,
+) -> Bundle? {
   guard header.length() == SECTOR_BYTES &&
     header[:4] == magic[:] &&
-    header[12:20] == b"virt-a64"[:] &&
+    header[12:20] == (if compact { b"bpi-r3sd" } else { b"virt-a64" })[:] &&
     header[4:12] is [i32le(kernel), i32le(archive)] &&
     kernel > 0 &&
     kernel <= 16 * 1024 * 1024 &&
     archive > 0 &&
-    archive <= 31 * 1024 * 1024 &&
+    archive <= (if compact { 16 } else { 31 }) * 1024 * 1024 &&
     archive % SECTOR_BYTES == 0 else {
     return None
   }

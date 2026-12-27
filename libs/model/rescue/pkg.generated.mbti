@@ -234,7 +234,7 @@ pub struct StreamCursor {
 }
 pub fn StreamCursor::consume(Self, Int32, Bytes, BytesView) -> Int32?
 pub fn StreamCursor::needed(Self) -> Int32
-pub fn StreamCursor::new(Bytes, Int32) -> Self?
+pub fn StreamCursor::new(Bytes, Int32, compact? : Bool) -> Self?
 pub fn StreamCursor::readback(Self) -> Array[ComponentCheck]?
 pub fn StreamCursor::verify_components(Self, (Int32, Int32, BytesView) -> Bool raise?) -> Bool raise?
 
@@ -244,7 +244,8 @@ pub struct StreamPlan {
   prefix : Int32
   // private fields
 }
-pub fn StreamPlan::parse(Bytes, Int32) -> Self?
+pub fn StreamPlan::parse(Bytes, Int32, compact? : Bool) -> Self?
+pub fn StreamPlan::root_offset(Self) -> Int32
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Transfer {

@@ -1,7 +1,9 @@
 // Freestanding access to staged bytes and the fixed virt provisioning regions.
 #include <stdint.h>
 #include <string.h>
+#ifndef OPENLEPUS_RESCUE_COMPACT
 #include "seed.h"
+#endif
 extern unsigned char *media_read(unsigned, unsigned);
 extern int media_writable(void);
 extern int media_write(unsigned, unsigned, const unsigned char *);
@@ -10,9 +12,11 @@ extern int media_write(unsigned, unsigned, const unsigned char *);
 enum { A = 100352, B = 198656, END = 296960, CHUNK = 256 };
 static const unsigned char *bundle;
 static int length, mode, scanning;
+#ifndef OPENLEPUS_RESCUE_COMPACT
 static unsigned char receipt[512] = "OLRC-install";
 static const unsigned char marker[512] = "OLRCvirt-a64";
 static const unsigned char a[512] = "AOK!", b[512] = "BOK!";
+#endif
 
 int stage_bind(const unsigned char *data, int size) {
   mode = scanning = 0;
@@ -32,6 +36,26 @@ int stage_hash(int offset, int size, unsigned char *out) {
   return mbedtls_sha256(bundle + offset, size, out, 0);
 }
 
+#ifdef OPENLEPUS_RESCUE_COMPACT
+int compact_record(unsigned lba, const unsigned char *data) {
+  if (lba != 90112 && lba != 90113) return -1;
+  return media_write(lba, 1, data);
+}
+
+int compact_write(unsigned lba, unsigned pos, unsigned count) {
+  if (!count || count > CHUNK || pos > CHUNK - count ||
+      (pos + count) * 512 > length ||
+      !((lba >= 131072 && lba <= 163840 - count) ||
+        (lba >= 229376 && lba <= 262144 - count))) return -1;
+  const unsigned char *old = media_read(lba, count);
+  const unsigned char *data = bundle + pos * 512;
+  if (!old) return -1;
+  if (!memcmp(old, data, count * 512)) return 0;
+  for (unsigned i = 0; i < count * 512; i++)
+    if (old[i] && old[i] != data[i]) return -1;
+  return media_write(lba, count, data);
+}
+#else
 // A resumed install may only contain whole sectors of this exact image
 // and this board's seed. Unknown data anywhere vetoes the operation.
 static const unsigned char *expected(unsigned pos, unsigned *next) {
@@ -142,13 +166,22 @@ int stream_store(unsigned sector, unsigned size) {
   return 0;
 }
 
+#endif
+#endif
+
+#ifdef OPENLEPUS_RECOVERY
 // Re-read the two boot components before publishing any boot record.
 // Only the existing EFI block buffer and a SHA context are needed.
 static mbedtls_sha256_context ctx;
 static unsigned check_sector, remaining;
 int stream_check(unsigned sector, unsigned bytes) {
+#ifdef OPENLEPUS_RESCUE_COMPACT
+  if (!bytes || bytes > 16 * 1024 * 1024 ||
+      (sector != 131072 && sector != 229376)) return -1;
+#else
   if (!mode || written != payload_bytes || !bytes || sector > written / 512 ||
       bytes > written - sector * 512) return -1;
+#endif
   mbedtls_sha256_init(&ctx);
   if (mbedtls_sha256_starts(&ctx, 0)) {
     mbedtls_sha256_free(&ctx);
@@ -165,7 +198,11 @@ int stream_readback(const unsigned char *expected_hash) {
   int result = -1;
   unsigned n = remaining < CHUNK * 512 ? remaining : CHUNK * 512;
   unsigned count = (n + 511) / 512;
-  const unsigned char *data = media_read(slot + check_sector, count);
+  unsigned first = check_sector;
+#ifndef OPENLEPUS_RESCUE_COMPACT
+  first += slot;
+#endif
+  const unsigned char *data = media_read(first, count);
   if (!data || mbedtls_sha256_update(&ctx, data, n)) goto out;
   check_sector += count;
   remaining -= n;
@@ -180,6 +217,7 @@ out:
 }
 #endif
 
+#ifndef OPENLEPUS_RESCUE_COMPACT
 int media_store(int part, int lba, int size) {
   if (!mode) return -1;
 #ifdef OPENLEPUS_MEDIA_TEST
@@ -225,3 +263,4 @@ int media_store(int part, int lba, int size) {
   if (part == 7 && lba == 8) return media_write(8, 1, a);
   return -1;
 }
+#endif
