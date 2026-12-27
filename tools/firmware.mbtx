@@ -581,7 +581,7 @@ fn profile(target : String, read : (String) -> String?) -> Profile raise {
   let flags = []
   for
     name in [
-      "PROBE", "DHCP", "DNS", "MDNS", "METRICS", "TLS", "QEMU_R3", "COMPACT",
+      "PROBE", "DHCP", "DNS", "MDNS", "METRICS", "TLS", "QEMU_R3", "MT7986", "COMPACT",
     ] {
     let key = "OPENLEPUS_RESCUE_" + name
     match read(key).unwrap_or("0") {
@@ -598,6 +598,10 @@ fn profile(target : String, read : (String) -> String?) -> Profile raise {
   }
   guard !flags.contains("DNS") || flags.contains("DHCP") else {
     fail("The local DNS profile requires OPENLEPUS_RESCUE_DHCP=1")
+  }
+  guard !flags.contains("MT7986") ||
+    (flags.contains("TLS") && !flags.contains("QEMU_R3")) else {
+    fail("Physical MT7986 entropy requires TLS and excludes emulator registers")
   }
   guard !flags.contains("QEMU_R3") || flags.contains("TLS") else {
     fail("The emulated board entropy source requires TLS")
@@ -870,6 +874,9 @@ fn payload(
   ]
   if profile.flags.contains("DNS") {
     p.cc.push("-DOPENLEPUS_RESCUE_DNS")
+  }
+  if profile.flags.contains("MT7986") {
+    p.cc.push("-DOPENLEPUS_RESCUE_MT7986")
   }
   if profile.flags.contains("QEMU_R3") {
     p.cc.push("-DOPENLEPUS_RESCUE_QEMU_R3")
@@ -1177,6 +1184,7 @@ async test "The DNS profile stages the same portable UDP service" {
       | "OPENLEPUS_RESCUE_TLS"
       | "OPENLEPUS_RESCUE_MDNS"
       | "OPENLEPUS_RESCUE_COMPACT"
+      | "OPENLEPUS_RESCUE_MT7986"
       | "OPENLEPUS_RESCUE_QEMU_R3") {
       None
     } else {
@@ -1197,7 +1205,7 @@ async test "The DNS profile stages the same portable UDP service" {
 
 ///|
 async test "Rescue TLS stages credentials only inside the private EFI build" {
-  for flags in [[], ["TLS"], ["TLS", "QEMU_R3"]] {
+  for flags in [[], ["TLS"], ["TLS", "QEMU_R3"], ["TLS", "MT7986"]] {
     let options : Profile = { target: "rescue", flags, }
     let graph = pipeline(EfiOnly(options), "<build>", "<stage>").inspect()
     let link = graph.find("Link EFI application")[0]
