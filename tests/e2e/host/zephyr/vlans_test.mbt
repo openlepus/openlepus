@@ -12,13 +12,27 @@ async fn Switch::vlans(self : Switch) -> Unit {
     ignore(self.save(port, 2, (port - 1) * 10))
   }
   ignore(self.save(5, 3, 0, tags=[10, 20, 30]))
-  self.ui("vlans", cmd => {
-    assert_eq(cmd, "capacity")
-    self.boot()
-    self.check_scopes()
-    self.fill_scopes()
-    ""
-  })
+  for slot in 1..<4 {
+    let flags = match slot {
+      1 => 3
+      2 => 11
+      _ => 9
+    }
+    let trial = self.configure_scope(
+      slot,
+      servers[slot],
+      names[slot],
+      flags,
+      slot * 10,
+      100,
+      199,
+      slot * 300,
+    )
+    ignore(self.post(trial, 0, 1))
+  }
+  self.boot()
+  self.check_scopes()
+  self.fill_scopes()
   let full = self.state()
   let moved = change(full, 1)
   moved.blit_from_bytesview(24, b"\xc0\xa8\x58")

@@ -47,56 +47,55 @@ async fn Switch::auto_ip(self : Switch) -> Unit {
 ///|
 async fn Switch::network(self : Switch) -> Unit {
   ignore(self.in_band(primary, "openlepus.test"))
-  let html = self.in_band(primary, "openlepus.test", path="/")
-  assert_true(html.find(b"switch.wasm") is Some(_))
-  let wasm = self.in_band(primary, "openlepus.test", path="/switch.wasm")
   let server = ip(primary, 9)
-  let mut assigned = 0
-  self.ui("network", cmd => {
-    match cmd {
-      "wasm" => return @hex.encode(wasm)
-      "trial" => {
-        ignore(self.in_band(server, "edge.test"))
-        ignore(self.in_band(primary, "openlepus.test", allowed=false))
-      }
-      "restart" => {
-        self.boot()
-        ignore(self.in_band(server, "edge.test"))
-        let offer = self.single(dhcp_packet(1, 1, 811, seconds=150, server~))
-        assert_true(offer.length() > 61)
-        assigned = offer[61].to_int()
-        assert_true(assigned >= 120 && assigned <= 123)
-        let ack = self.single(
-          dhcp_packet(1, 3, 811, requested=assigned, seconds=150, server~),
-        )
-        assert_true(ack.length() > 284)
-        assert_eq(ack[284], 5)
-        assert_eq(ack[61].to_int(), assigned)
-        assert_true(ack.find(b"\x33\x04\x00\x00\x00\x5a") is Some(_))
-        assert_true(ack.find(b"\x06\x04" + server) is Some(_))
-        dns((_, wire) => self.single(wire), server, 1, assigned, label="edge")
-        return assigned.to_string()
-      }
-      "disabled" | "restored" => {
-        if cmd == "disabled" {
-          assert_eq(self.single(dhcp_packet(1, 1, 811, server~)), b"")
-        }
-        dns(
-          (_, wire) => self.single(wire),
-          server,
-          1,
-          assigned,
-          label="edge",
-          isolated=cmd == "disabled",
-        )
-      }
-      "auto" => self.auto_ip()
-      "leased" => ignore(self.in_band(ip(primary, 77), "edge.test"))
-      "static" => ignore(self.in_band(server, "edge.test"))
-      _ => fail(cmd)
-    }
-    ""
-  })
+  let original = self.state()
+  let invalid = change(original, 0)
+  invalid[6] = 102
+  ignore(self.state(body=Bytes::from_array(invalid), status=400))
+  let candidate = self.configure_scope(0, server, "edge", 3, 1, 120, 123, 90)
+  ignore(self.in_band(server, "edge.test"))
+  ignore(self.in_band(primary, "openlepus.test", allowed=false))
+  ignore(self.post(candidate, 0, 1))
+  self.boot()
+  ignore(self.in_band(server, "edge.test"))
+  let offer = self.single(dhcp_packet(1, 1, 811, seconds=150, server~))
+  assert_true(offer.length() > 61)
+  let assigned = offer[61].to_int()
+  assert_true(assigned >= 120 && assigned <= 123)
+  let ack = self.single(
+    dhcp_packet(1, 3, 811, requested=assigned, seconds=150, server~),
+  )
+  assert_true(ack.length() > 284)
+  assert_eq(ack[284], 5)
+  assert_eq(ack[61].to_int(), assigned)
+  assert_true(ack.find(b"\x33\x04\x00\x00\x00\x5a") is Some(_))
+  assert_true(ack.find(b"\x06\x04" + server) is Some(_))
+  dns((_, wire) => self.single(wire), server, 1, assigned, label="edge")
+  let off = change(self.state(), 0)
+  off[5] = 0
+  let disabled = self.state(body=Bytes::from_array(off))
+  assert_eq(self.single(dhcp_packet(1, 1, 811, server~)), b"")
+  dns(
+    (_, wire) => self.single(wire),
+    server,
+    1,
+    assigned,
+    label="edge",
+    isolated=true,
+  )
+  ignore(self.post(disabled, 0, 2))
+  dns((_, wire) => self.single(wire), server, 1, assigned, label="edge")
+  let auto = change(self.state(), 0)
+  auto[5] = 6
+  let automatic = self.state(body=Bytes::from_array(auto))
+  self.auto_ip()
+  @async.sleep(500)
+  ignore(self.in_band(ip(primary, 77), "edge.test"))
+  ignore(self.post(automatic, 0, 2))
+  ignore(self.in_band(server, "edge.test"))
+  let moved = change(self.state(), 0)
+  moved.blit_from_bytesview(12, @lab.word(10))
+  ignore(self.state(body=Bytes::from_array(moved)))
   ignore(self.in_band(server, "edge.test", allowed=false))
   @async.sleep(16500)
   ignore(self.in_band(server, "edge.test"))
@@ -148,4 +147,30 @@ async fn Switch::legacy_flash(self : Switch) -> Unit {
       ignore(self.state(body=Bytes::from_array(edit), status=400))
     }
   }
+}
+
+///|
+async fn Switch::configure_scope(
+  self : Switch,
+  slot : Int32,
+  server : Bytes,
+  name : String,
+  flags : Int32,
+  vlan : Int32,
+  first : Int32,
+  last : Int32,
+  ttl : Int32,
+) -> Bytes {
+  let edit = change(self.state(), slot)
+  edit[5] = flags.to_byte()
+  edit[6] = server[3]
+  edit[7] = first.to_byte()
+  edit[8] = last.to_byte()
+  edit[9] = name.length().to_byte()
+  edit.blit_from_bytesview(10, @lab.word(ttl))
+  edit.blit_from_bytesview(12, @lab.word(vlan))
+  edit.blit_from_bytesview(14, Bytes::make(10, 0))
+  edit.blit_from_bytesview(14, @utf8.encode(name))
+  edit.blit_from_bytesview(24, server[:3])
+  self.state(body=Bytes::from_array(edit))
 }

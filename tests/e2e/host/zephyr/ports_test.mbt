@@ -38,19 +38,33 @@ async fn Switch::check_ports(self : Switch, profile : String) -> Unit {
 ///|
 async fn Switch::ports(self : Switch) -> Unit {
   self.boot()
-  self.ui("ports", cmd => {
-    if cmd == "conflict" {
-      ignore(self.state(body=Bytes::make(24, 0), status=403, header=false))
-      let current = self.state()
-      assert_eq(current.length(), 5860)
-      ignore(self.post(current, 5, 2, vid=4095, status=400))
-      ignore(self.post(current, 5, 2, vid=1))
-      ignore(self.post(self.state(), 0, 2))
-    } else {
-      self.check_ports(cmd)
-    }
-    ""
-  })
+  self.check_ports("all")
+  let pending = self.post(self.state(), 1, 2, vid=77)
+  self.check_ports("none")
+  ignore(self.post(pending, 0, 2))
+  self.check_ports("all")
+  ignore(self.save(1, 2, 10))
+  self.check_ports("none")
+  ignore(self.save(2, 2, 10))
+  ignore(self.save(5, 3, 0, tags=[10, 20]))
+  self.check_ports("vlan")
+  for port in [1, 2] {
+    ignore(self.save(port, 6, 10))
+  }
+  self.check_ports("isolated")
+  ignore(self.save(1, 4, 10))
+  self.check_ports("none")
+  for port in [1, 2, 5] {
+    ignore(self.save(port, 2, 1))
+  }
+  self.check_ports("all")
+  ignore(self.state(body=Bytes::make(24, 0), status=403, header=false))
+  let current = self.state()
+  assert_eq(current.length(), 5860)
+  ignore(self.post(current, 5, 2, vid=4095, status=400))
+  let changed = self.post(current, 5, 2, vid=1)
+  ignore(self.post(changed, 0, 2))
+  ignore(self.post(current, 5, 2, vid=19, status=409))
   ignore(self.save(5, 3, 0, tags=[1]))
   self.check_ports("trunk")
   let confirmed = self.save(2, 0, 1)
@@ -72,7 +86,7 @@ async fn Switch::ports(self : Switch) -> Unit {
   self.boot()
   self.check_ports("disabled")
   ignore(self.post(trial, 0, 1, status=409))
-  self.ui("abandon", cmd => fail(cmd))
+  ignore(self.post(self.state(), 2, 2, vid=1))
   self.check_ports("trunk")
   @async.sleep(16500)
   self.check_ports("disabled")
@@ -116,7 +130,8 @@ async fn Switch::flash_recovery(self : Switch) -> Unit {
   let vm = self.vm.unwrap()
   vm.machine.child.stdin.write(b"F")
   ignore(vm.until("P6 interrupt armed", timeout=5000))
-  self.ui("interrupt", cmd => fail(cmd))
+  let interrupted = self.post(self.state(), 2, 2, vid=1)
+  ignore(self.post(interrupted, 0, 1, status=503))
   self.boot()
   self.check_ports("disabled")
 }

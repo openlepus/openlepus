@@ -63,20 +63,4 @@ target_include_directories(drivers__ethernet PRIVATE "${ZEPHYR_BASE}/drivers/eth
 zephyr_linker_sources(SECTIONS sections.ld)
 zephyr_linker_section(NAME http_resource_desc_management KVMA RAM_REGION GROUP RODATA_REGION)
 target_sources(app PRIVATE management.c flash.c lan.c)
-set(web_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../../apps/dashboard/switch")
-set(wasm "${CMAKE_CURRENT_BINARY_DIR}/switch.wasm")
-add_custom_command(OUTPUT "${wasm}"
-  COMMAND moon build apps/dashboard/switch --release --target wasm-gc --deny-warn
-  COMMAND moon run tools/optimize.mbtx --target native --
-    _build/wasm-gc/release/build/openlepus/dashboard/switch/switch.wasm "${wasm}"
-  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../../.."
-  DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/optimize.mbtx ${web_dir}/../moon.mod ${web_dir}/main.mbt ${web_dir}/browser.mbt ${web_dir}/moon.pkg VERBATIM)
-generate_inc_file_for_target(app "${wasm}" "${ZEPHYR_BINARY_DIR}/include/generated/switch.inc")
-set(switch_page "${CMAKE_CURRENT_BINARY_DIR}/switch.html")
-add_custom_command(OUTPUT "${switch_page}"
-  COMMAND moon run apps/manager/switch_page -- "${switch_page}" "${wasm}"
-  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../../.."
-  DEPENDS "${wasm}" ${web_dir}/../../manager/switch_page/main.mbt ${web_dir}/../../manager/internal/scripts/compile.mbt VERBATIM)
-generate_inc_file_for_target(app "${switch_page}" "${ZEPHYR_BINARY_DIR}/include/generated/page.inc")
 target_compile_options(subsys__net__lib__http PRIVATE -include "${CMAKE_CURRENT_SOURCE_DIR}/http_compat.h")
-generate_inc_file_for_target(app "${CMAKE_CURRENT_SOURCE_DIR}/../../../assets/brand/symbol.svg" "${ZEPHYR_BINARY_DIR}/include/generated/symbol.inc")
