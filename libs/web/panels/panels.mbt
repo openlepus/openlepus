@@ -46,7 +46,13 @@ pub let dhcp : Array[
 ]
 
 ///|
-pub let inputs : Array[(@ui.Message, (Int32) -> @ui.Element)] = [
-  (ReservationMac, i => ReservationMac(i)),
-  (ReservationIp, i => ReservationIp(i)),
-]
+pub let editor : @components.Editor[@ui.Element, @ui.Message] = @components.editor(
+  ReservationList,
+  ReservationRow,
+  [
+    (ReservationMac, i => ReservationMac(i)),
+    (ReservationIp, i => ReservationIp(i)),
+  ],
+  remove=(RemoveReservation, i => RemoveReservation(i)),
+  add=(AddReservation, AddReservation),
+)

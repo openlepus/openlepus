@@ -66,7 +66,7 @@ fn reservation_controls() -> Unit {
   let removable = can_edit_reservations(remove=true)
   disabled(AddReservation, !editable || editor_rows.full())
   for i in 0..<editor_rows.length() {
-    for (_, id) in @panels.inputs {
+    for (_, id) in @panels.editor.inputs {
       read_only(id(i).id(), !editable)
     }
     disabled(RemoveReservation(i), !removable)
@@ -75,26 +75,15 @@ fn reservation_controls() -> Unit {
 
 ///|
 fn new_reservation(i : Int32) -> Unit {
-  append_reservation(
-    @ui.Element::ReservationList.id(),
-    @ui.Element::ReservationRow.id(),
-    @ui.Element::ReservationMac(i).id(),
-    @ui.Element::ReservationIp(i).id(),
-    @ui.Element::RemoveReservation(i).id(),
-    index => remove_reservation(index),
-  )
+  @browser.append_row(@panels.editor, i, identify=id => id.id())
   reservation_labels(i)
 }
 
 ///|
 fn reservation_labels(i : Int32) -> Unit {
-  let label = fn(id : @ui.Element, key : @ui.Message) {
+  @panels.editor.labels(i, (id, key) => {
     attr(id, "aria-label", tr(ReservationField(label=tr(key), index=i + 1)))
-  }
-  for (key, id) in @panels.inputs {
-    label(id(i), key)
-  }
-  label(RemoveReservation(i), RemoveReservation)
+  })
 }
 
 ///|
@@ -117,24 +106,26 @@ fn remove_reservation(i : Int32) -> Unit {
 
 ///|
 fn bind_reservations() -> Unit {
-  on_click(AddReservation, () => {
+  listeners.keep(
+    @browser.by_id(@panels.editor.list.id()).on_remove(remove_reservation),
+  )
+  on_click(@panels.editor.add.1, () => {
     guard can_edit_reservations() && editor_rows.add(new_reservation) is Some(i) else {
       return
     }
     reservation_controls()
     focus(@ui.Element::ReservationMac(i).id())
   })
-  let paint = @components.bindings(@panels.dhcp, write_reading)
   ignore(
     readings.network(n => n.dhcp is Some(_), present => {
       attr(DhcpStatus, "data-state", if present { "present" } else { "absent" })
     }),
   )
   ignore(
-    readings.observe(
-      v => v.network.bind(current_dhcp),
-      d => paint(Some(Some(d))),
-      on_gap=() => paint(Some(None)),
+    @components.observe(
+      @panels.dhcp,
+      () => Some(readings.sample.get().bind(v => v.network.bind(current_dhcp))),
+      write_reading,
     ),
   )
   ignore(

@@ -5,15 +5,14 @@ fn mount(card : @ui.Card) -> Unit {
   match card {
     Throughput => bind_traffic()
     Interface(port) => {
-      let paint = @components.bindings(@panels.port(port), write_reading)
       if port == Wan {
         ignore(readings.timed(gateway_view, display_gateway))
       }
       ignore(
-        readings.observe(
-          values => port_view(values, port),
-          p => paint(Some(p)),
-          on_gap=() => paint(None),
+        @components.observe(
+          @panels.port(port),
+          () => readings.sample.get().bind(v => port_view(v, port)),
+          write_reading,
         ),
       )
     }

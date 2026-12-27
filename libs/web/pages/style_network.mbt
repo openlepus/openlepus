@@ -1,11 +1,7 @@
 ///|
 fn network_rules() -> @css.Stylesheet {
   [
-    Global(@css.class_name("interface"), [
-      Display(Grid),
-      Gap([Px(6)]),
-      MinWidth(Px(0)),
-    ]),
+    Global(@css.class_name("interface"), @design.stack(6)),
     Global(@css.class_name("network").child(@css.class_name("interface")), [
       GridTemplateRows([Subgrid]),
       GridRow(Span(3)),
@@ -46,7 +42,7 @@ fn network_rules() -> @css.Stylesheet {
         @css.id("lease-empty"),
         @css.id("service-health"),
       ],
-      [@design.caption, Color(Var(@design.c_sub)), OverflowWrap(Anywhere)],
+      [..@design.muted_caption, OverflowWrap(Anywhere)],
     ),
     Global(@css.class_name("interface").descendant(@css.tag(Span)), [
       WhiteSpace(PreLine),

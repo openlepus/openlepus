@@ -103,40 +103,6 @@ fn focus(id : String) -> Unit {
 }
 
 ///|
-fn append_reservation(
-  list : String,
-  template : String,
-  mac : String,
-  address : String,
-  remove : String,
-  action : (Int32) -> Unit,
-) -> Unit {
-  let parent = @browser.by_id(list)
-  let index = parent.length()
-  let row = @browser.by_id(template).clone_template()
-  row.at("input", 0).set_attr("id", mac)
-  row.at("input", 1).set_attr("id", address)
-  row.find("button").set_attr("id", remove)
-  if index == 0 && !parent.has_attr("data-bound") {
-    parent.set_attr("data-bound", "")
-    listeners.keep(
-      parent.listen("click", event => {
-        let button = event.target().closest("button")
-        if button.exists() {
-          for i in 0..<parent.length() {
-            if parent.child(i).contains(button) {
-              action(i)
-              break
-            }
-          }
-        }
-      }),
-    )
-  }
-  parent.append(row)
-}
-
-///|
 fn write_row(
   list : String,
   template : String,

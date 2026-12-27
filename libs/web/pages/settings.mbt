@@ -93,26 +93,15 @@ fn settings_card(lang : @ui.Locale) -> Html {
 
 ///|
 fn reservations(lang : @ui.Locale) -> Html {
-  el(Div, attrs=[Id(Reservations), DataState("absent")], [
-    el(Strong, [Text(lang.text(Reservations))]),
-    el(Span, attrs=[Id(ReservationHint)], [Text(lang.text(ReservationHelp))]),
-    el(Ul, attrs=[Id(ReservationList)], []),
-    el(Template, attrs=[Id(ReservationRow)], [
-      el(Li, [
-        div(
-          "fields",
-          @panels.inputs.map(column => {
-            el(Label, [
-              Text(lang.text(column.0)),
-              Void(Input, [Type("text"), Dir("ltr")]),
-            ])
-          }),
-        ),
-        el(Button, attrs=[Type("button")], [Text(lang.text(RemoveReservation))]),
+  el(
+    Div,
+    attrs=[Id(Reservations), DataState("absent")],
+    [
+      el(Strong, [Text(lang.text(Reservations))]),
+      el(Span, attrs=[Id(ReservationHint)], [Text(lang.text(ReservationHelp))]),
+      ..@panels.editor.nodes(key => lang.text(key), group=[Class("fields")], input=[
+        Dir("ltr"),
       ]),
-    ]),
-    el(Button, attrs=[Id(AddReservation), Type("button"), Disabled], [
-      Text(lang.text(AddReservation)),
-    ]),
-  ])
+    ],
+  )
 }

@@ -6,15 +6,13 @@ fn settings_rules() -> @css.Stylesheet {
       Gap([Px(4)]),
       Padding([Px(10), Px(0)]),
     ]),
-    Group([@css.id("dhcp-status"), @css.id("reservations")], [
-      Display(Grid),
-      Gap([Px(5)]),
-      MinWidth(Px(0)),
-      OverflowWrap(Anywhere),
-    ]),
+    Group(
+      [@css.id("dhcp-status"), @css.id("reservations")],
+      [..@design.stack(5), OverflowWrap(Anywhere)],
+    ),
     Group(
       [@css.id("dhcp-status"), @css.id("reservations").child(@css.tag(Span))],
-      [@design.caption, Color(Var(@design.c_sub))],
+      @design.muted_caption,
     ),
     Group(
       [
