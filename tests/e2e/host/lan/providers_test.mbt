@@ -1,0 +1,339 @@
+///|
+priv struct Census {
+  children : Map[String, Map[String, String]]
+  reference : String
+}
+
+///|
+async fn census(vm : @lab.Console) -> Census {
+  let profile = @lab.profile()
+  let names = ["init", "network", "manager", "https", "ntp"]
+  if profile != "dns" {
+    names.push("dhcp")
+  }
+  if profile != "dhcp" {
+    names.push("dns")
+  }
+  @async.with_timeout(18000, () => {
+    for ;; {
+      let children : Map[String, Map[String, String]] = Map([])
+      vm.send("snapshot")
+      for ;; {
+        let line = vm.until("^MC1 ", timeout=5000)
+        if line.has_prefix("MC1 retry") {
+          break
+        }
+        assert_false(line.has_prefix("MC1 error"))
+        let fields : Map[String, String] = Map([])
+        for part in line.split(" ") {
+          if part.split_once("=") is Some((k, v)) {
+            fields[k.to_owned()] = v.to_owned()
+          }
+        }
+        if line.has_prefix("MC1 role=") {
+          let role = fields["role"]
+          assert_true(names.contains(role) && !children.contains(role))
+          children[role] = fields
+          continue
+        }
+        if !line.has_prefix("MC1 snapshot ") {
+          continue
+        }
+        assert_eq(fields["layout"], "single")
+        assert_eq(children.length(), names.length())
+        assert_eq(children["init"]["pid"], "1")
+        if profile == "native" {
+          assert_eq(fields["dnsmasq"], "0")
+          assert_eq(fields["provider"], "0")
+        } else {
+          assert_true(
+            @string.parse_int(fields["dnsmasq"]) > 1 &&
+            @string.parse_int(fields["provider"]) > 0,
+          )
+        }
+        let mut total = 0
+        for name in names {
+          let child = children[name]
+          assert_eq(
+            child["exe"],
+            if name == "init" {
+              "/init"
+            } else {
+              "/sbin/lepus"
+            },
+          )
+          let parent = match name {
+            "init" => "0"
+            "network" | "manager" => "1"
+            _ => children["network"]["pid"]
+          }
+          assert_eq(child["ppid"], parent)
+          let uid = if name == "https" { "65534" } else { "0" }
+          assert_eq(child["uid"], uid)
+          assert_eq(child["gid"], uid)
+          assert_eq(child["nnp"], if name == "init" { "0" } else { "1" })
+          assert_true(@string.parse_int64(child["inode"]) > 0L)
+          assert_true(@string.parse_int(child["pss"]) > 0)
+          total += @string.parse_int(child["pss"])
+          assert_true(child["pid"] != fields["dnsmasq"])
+          for other in names {
+            assert_eq(child["pid"] == children[other]["pid"], name == other)
+            assert_eq(
+              child["inode"] == children[other]["inode"],
+              (name == "init") == (other == "init"),
+            )
+          }
+        }
+        assert_eq(total.to_string(), fields["total"])
+        return { children, reference: fields["dnsmasq"], }
+      }
+      @async.sleep(150)
+    }
+  })
+}
+
+///|
+fn Census::compare(
+  self : Census,
+  next : Census,
+  replaced~ : String = "",
+) -> Unit raise {
+  assert_eq(self.reference, next.reference)
+  for role, prior in self.children {
+    let after = next.children[role]
+    assert_eq(after["inode"], prior["inode"])
+    assert_eq(after["pid"] == prior["pid"], role != replaced, msg=role)
+    if role != replaced {
+      assert_eq(after["start"], prior["start"])
+    }
+  }
+}
+
+///|
+async fn Census::interrupt(
+  self : Census,
+  vm : @lab.Console,
+  role : String,
+) -> Unit {
+  let pid = self.children[role]["pid"]
+  let cmd = "kill-" + (if role == "https" { "httpd" } else { role })
+  vm.send(cmd)
+  ignore(vm.until("^init: " + cmd + " pid=" + pid + "$"))
+  ignore(vm.until("^MC1 reaped role=" + role + " pid=" + pid + "$"))
+}
+
+///|
+/// Keep the observer outside the service archive and add the disposable
+/// identity only to the final private root.
+async fn provider_args(dir : String) -> Array[String] {
+  let profile = @lab.profile()
+  assert_true(profile is ("dhcp" | "dns" | "native"))
+  let lines = []
+  let base = @fs.read_text(@lab.artifact("wired/list"))
+  let removed : Array[String] = []
+  for line in base.split("\n") {
+    match line.split(" ").to_array() {
+      ["file", name, ..] if name is ("/sbin/init" | "/router" | "/network") =>
+        removed.push(name.to_owned())
+      _ => lines.push(line.to_owned())
+    }
+  }
+  assert_eq(removed.length(), 3)
+  for name in ["/network", "/router", "/sbin/init"] {
+    assert_true(removed.contains(name))
+  }
+  @fs.write_text(dir + "/layout", "single\n")
+  let build = @lab.artifact("aarch64")
+  lines.append([
+    "file /etc/lepus-layout " + dir + "/layout 0444 0 0",
+    "file /init " + build + "/layouts/init 0755 0 0",
+    "file /sbin/lepus " + build + "/lepus-maintenance 0755 0 0",
+  ])
+  async fn archive(name : String, entries : Array[String]) -> String {
+    let path = dir + "/" + name
+    let root = @lab.artifact(".")
+    let list = (entries.join("\n") + "\n")
+      .replace_all(old="${LAB_ROOT}", new=root)
+      .replace_all(old="${OPENLEPUS_BUILD_DIR}", new=root)
+    @fs.write_text(path + ".list", list)
+    ignore(
+      @process.run(
+        @lab.artifact("kernel/out/usr/gen_init_cpio"),
+        ["-t", "0", "-o", path + ".cpio", path + ".list"],
+        cwd=@lab.root,
+        accepted_exit_code=c => c == 0,
+      ),
+    )
+    path + ".cpio"
+  }
+  let image = archive("root", lines)
+  @shared.check_provider_image(
+    @shared.open_archive(@fs.read_binary(image)),
+    @lab.load("aarch64/layouts/init"),
+    @lab.load("aarch64/lepus-maintenance"),
+  )
+  let observer = archive("observer", [
+    "file /observer " + build + "/layouts/observer 0755 0 0",
+  ])
+  let disk = @lab.pack_root(dir + "/root.sqfs", [
+    image,
+    @lab.artifact("wired/identity.cpio"),
+    observer,
+  ])
+  let args = @lab.qemu(
+    disk,
+    "OPENLEPUS_ROLE=router mac80211_hwsim.radios=0 OPENLEPUS_WAN=eth1 OPENLEPUS_LAN=eth0 OPENLEPUS_SERVICES=" +
+    profile,
+  )
+  let i = args.search("-append").unwrap() + 1
+  args[i] = args[i].replace_all(old="init=/init", new="init=/observer")
+  args.append(["-smp", @lab.router_cpus()])
+  @lab.state_disk(args, dir)
+  @lab.link(
+    args,
+    "wan",
+    "11:01",
+    "server=on,addr.type=unix,addr.path=" + dir + "/wan",
+  )
+  args
+}
+
+///|
+async test "independent workers preserve the wired lease and local DNS" {
+  @lab.isolated(timeout=90000, (group, dir) => {
+    let args = provider_args(dir)
+    let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
+    defer listener.close()
+    @lab.link(
+      args,
+      "lan",
+      "12:01",
+      "server=off,addr.type=inet,addr.host=127.0.0.1,addr.port=" +
+      listener.local_addr().port.to_string(),
+    )
+    let vm = @lab.console(group, args)
+    defer @async.protect_from_cancel(() => vm.machine.stop())
+    ignore(vm.until("^routing ready wan=eth1 lan=eth0$"))
+    let socket = listener.accept()
+    defer socket.close()
+    let link = @network.Link::new(
+      socket,
+      b"\x52\x54\x00\x00\x12\x01",
+      reference=@lab.profile() == "dns",
+    )
+    let ip = link.bind(10, "desk")
+    async fn renew() {
+      assert_eq(link.request(10, "desk", 3, Some(ip), unicast=true), ip)
+    }
+    async fn query(q : Bytes) -> Bytes {
+      @network.udp(
+        socket,
+        @network.client(10),
+        link.gateway,
+        ip,
+        @network.router_ip,
+        49156,
+        53,
+        q,
+      )
+      let r = link.receive(10, ip, 53)
+      assert_eq(@lab.u16(r, 0), @lab.u16(q, 0))
+      r
+    }
+    async fn dns() {
+      let q = @network.question(link.next_id(), "ready.openlepus.test", kind=16)
+      let r = query(q)
+      assert_eq(@lab.u16(r, 2) & 0x820f, 0x8000)
+      assert_eq(@lab.u16(r, 6), 1)
+      assert_eq(r[12:q.length()].to_owned(), q[12:].to_owned())
+      assert_eq(r[r.length() - 6:].to_owned(), b"\x05wired")
+    }
+    dns()
+    let q = @network.question(link.next_id(), "ready.openlepus.test", kind=16)
+    let double = @lab.join_bytes([
+      q[:4].to_owned(),
+      @lab.word(2),
+      q[6:].to_owned(),
+      q[12:].to_owned(),
+    ])
+    let code = @lab.u16(query(double), 2) & 0x800f
+    assert_true(code == 0x8001 || (@lab.profile() == "dhcp" && code == 0x8005))
+    let mut before = census(vm)
+    before.compare(census(vm))
+    for role in ["dhcp", "dns", "ntp"] {
+      if !before.children.contains(role) {
+        continue
+      }
+      before.interrupt(vm, role)
+      if role == "dhcp" {
+        dns()
+      } else {
+        renew()
+      }
+      let after = census(vm)
+      before.compare(after, replaced=role)
+      renew()
+      dns()
+      after.compare(census(vm))
+      before = after
+    }
+  })
+}
+
+///|
+async test "leased ARM64 client resolves over TCP on the shared executable" {
+  if @lab.profile() == "dhcp" {
+    return
+  }
+  @lab.isolated(timeout=75000, (group, dir) => {
+    let args = provider_args(dir)
+    let lan = ",addr.type=unix,addr.path=" + dir + "/lan"
+    @lab.link(args, "lan", "12:01", "server=on" + lan)
+    let vm = @lab.console(group, args)
+    defer @async.protect_from_cancel(() => vm.machine.stop())
+    ignore(vm.until("^routing ready wan=eth1 lan=eth0$"))
+    let before = census(vm)
+    let client = @lab.qemu(
+      @lab.artifact("lab.sqfs"),
+      "OPENLEPUS_ROLE=lease OPENLEPUS_STATION=verify OPENLEPUS_DNS_PROBE=verify",
+    )
+    @lab.link(client, "lan", "02:02", "server=off" + lan)
+    let peer = @lab.console(group, client)
+    defer @async.protect_from_cancel(() => peer.machine.stop())
+    ignore(peer.lease())
+    tcp_ready(peer, "wired")
+    before.compare(census(vm))
+  })
+}
+
+///|
+async test "HTTPS recovers without replacing LAN workers" {
+  if @lab.profile() != "native" {
+    return
+  }
+  @lab.isolated(timeout=60000, (group, dir) => {
+    let args = provider_args(dir)
+    let port = @lab.free_port()
+    args.append([
+      "-netdev",
+      "user,id=lan,restrict=on,net=10.42.0.0/24,hostfwd=tcp:127.0.0.1:" +
+      port +
+      "-10.42.0.1:443",
+      "-device",
+      "virtio-net-device,netdev=lan,mac=52:54:00:00:12:01",
+    ])
+    let vm = @lab.console(group, args)
+    defer @async.protect_from_cancel(() => vm.machine.stop())
+    vm.milestones([
+      "routing ready wan=eth1 lan=eth0", "OpenLepus OS  manager ready",
+    ])
+    let ca = @lab.artifact("wired/server.crt")
+    ignore(@lab.check_https(dir, port, ca, true))
+    let before = census(vm)
+    before.interrupt(vm, "https")
+    let after = census(vm)
+    before.compare(after, replaced="https")
+    ignore(@lab.check_https(dir, port, ca, true))
+    after.compare(census(vm))
+  })
+}

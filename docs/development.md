@@ -69,7 +69,7 @@ For a host task with several steps, use a standalone `.mbtx` script and [Moonsh 
 
 | Task | Script | Operations |
 | --- | --- | --- |
-| Prepare dependencies and build ARM64 programs | [build.mbtx](../tools/build.mbtx) | `root`, `fetch`, `qemu`, `qemu bpi-r3`, `kernel`, `kernel bpi-r3`, `arm64`, `arm64 device`, `arm64 layouts`, `arm64 probe`, `arm64 ntp`, `board-check` |
+| Prepare dependencies and build ARM64 programs | [build.mbtx](../tools/build.mbtx) | `root`, `fetch`, `qemu`, `qemu bpi-r3`, `kernel`, `kernel bpi-r3`, `arm64`, `arm64 device`, `arm64 observer`, `arm64 probe`, `arm64 ntp`, `board-check` |
 | Generate command metadata | [command-registry.mbtx](../tools/command-registry.mbtx) | `generate`, `check`, `links`, `archive`, `imports`, `dispatch`, `help` |
 | Build and test firmware | [firmware.mbtx](../tools/firmware.mbtx) | `loader`, `rescue`, `http`, `dns` |
 | Package releases, guests and updates | [image.mbtx](../tools/image.mbtx) | `release`, `device`, `bpi-r3`, `lab`, `factory`, `update`, `identity`, `provision`, `sign` |

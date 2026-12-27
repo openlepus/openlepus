@@ -72,14 +72,12 @@ jobs:
             bash .github/ci/ubuntu-apt.sh update -qq
             bash .github/ci/ubuntu-apt.sh install -y --no-install-recommends cpio
           fi
-          if git ls-files tests/e2e | grep -E "\.[cm]?js$" ; then
-            echo "Use MoonBit for E2E tests and helpers"
+          if git ls-files | grep -Ei "\.[cm]?js$" ; then
+            echo "Use MoonBit instead of tracked JavaScript sources"
             exit 1
           fi
-          moon run tools/service-experiments.mbtx -- check-sources tests/{service-layouts,service-layouts/lab,service-bench}/*.mjs
           clang --target=aarch64-linux-musl -Wall -Wextra -Werror -fsyntax-only tests/e2e/diagnostic-entry-guest.c
           bash .github/ci/host-tools.sh
-          moon run tools/e2e.mbtx -- bench
       - name: Check formatting and package interfaces
         run: |
           moon -C tests/e2e/tool-tests fmt --check

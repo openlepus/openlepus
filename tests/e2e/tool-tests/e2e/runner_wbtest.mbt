@@ -51,10 +51,8 @@ test "external labs keep their own working directories and unknown suites fail" 
     select("freebsd-router", ["/repo"]).moon[0][1],
     "/repo/tests/e2e/host",
   )
-  assert_eq(select("prepare-layouts", ["--native"]).moon, [
-    [
-      "run", "tools/service-experiments.mbtx", "--", "prepare-layouts", "--native",
-    ],
+  assert_eq(select("providers", []).moon, [
+    host_test(["lan/providers_test.mbt"], []),
   ])
   let rejected = try {
     ignore(select("unregistered-suite", []))
