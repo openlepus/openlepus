@@ -25,6 +25,10 @@ async fn main {
   page.locator("#approve").check()
   page.locator("#install:enabled").click()
   println("Started Compact installation")
+  if @env.get_env_var("OPENLEPUS_WRITE_FAULT") == Some("1") {
+    page.locator("#activity[data-state=update_failed]").wait_for(timeout=140000)
+    return
+  }
   page.locator("#write-progress:visible").wait_for(timeout=90000)
   page
   .locator(

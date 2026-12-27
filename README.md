@@ -22,6 +22,20 @@ OpenLepus is an open-source home router OS written in MoonBit. Connect over Ethe
 > [!WARNING]
 > The wired target has no Web login. Anyone who can reach the dashboard can administer the router. Use an isolated, trusted LAN and verify the certificate fingerprint over a trusted serial connection.
 
+## Browser installation showcase
+
+The BPI-R3 QEMU showcase starts Web Rescue before Linux. The validation
+image boots from a fresh TF card. Firmware with built-in Rescue can offer
+the same entry point without a separate boot card. Physical acceptance
+of this image is pending.
+
+1. Connect one computer to the isolated LAN and trust the two device certificates from the private kit. Keep the WAN disconnected.
+2. Open [Web Rescue](https://rescue.local). Check the BPI-R3 SD target and version, select the signed package, enter the device code and confirm installation and restart.
+3. Follow the write and verification progress. Keep the cable connected while the computer renews its lease. The browser opens the [router dashboard](https://router.local) when it becomes reachable.
+
+Rescue provides DHCPv4, mDNS and HTTPS. Linux also serves ordinary DNS.
+See the [Compact SD layout and recovery procedure](docs/bpi-r3-hardware.md#compact-sd).
+
 ## What the router does
 
 - Assign LAN addresses with DHCPv4 and resolve local lease names even when the WAN is down.
@@ -50,7 +64,7 @@ Sans-I/O protocols process packets, events and time. Platform adapters handle I/
 
 ### Why build DHCP, DNS and HTTP services?
 
-Many existing daemons expect a running OS with sockets, files and processes. Web Rescue needs to answer HTTP requests before Linux starts. UEFI can also give a directly connected computer an address and resolve `rescue.test`. OpenLepus can reuse protocol decisions with firmware I/O, and builds the same Rescue server for UEFI and U-Boot. It still uses libraries such as lwIP for transport.
+Many existing daemons expect a running OS with sockets, files and processes. Web Rescue needs to answer HTTP requests before Linux starts. UEFI can also give a directly connected computer an address and advertise `rescue.local` over mDNS. OpenLepus can reuse protocol decisions with firmware I/O, and builds the same Rescue server for UEFI and U-Boot. It still uses libraries such as lwIP for transport.
 
 ### Why do Linux services share a multi-call binary?
 

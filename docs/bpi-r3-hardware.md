@@ -82,7 +82,7 @@ The native Shell build is for isolated maintenance only. Anyone with console acc
 ### First installation on Compact media
 
 The [selection and range rules](../libs/model/rescue/compact.mbt) define
-the installer contract. Current Compact Rescue remains read-only. The
+the installer contract. Default Compact diagnostics remain read-only. The
 [virtual installer](firmware.md) uses a different disk layout.
 
 Only accept a single matching BPI-R3 SD target. Verify the board, sector
@@ -142,3 +142,51 @@ test profile, then open https://rescue.local. Verify the entire virtual card
 digest before and after each diagnostic boot. Cold boot the healthy copy
 again to check the normal path. Use ARM64 virt with the Compact profile
 without the QEMU_R3 flag to check missing and ambiguous media separately.
+
+### Browser installation on a personalized Compact card
+
+Build the TF-local device, read-only Rescue and TF-local Rescue disk as
+[above](#compact-sd). Use a new private absolute `OPENLEPUS_BUILD_DIR`
+and `umask 077`. On Linux with OpenSSL, e2fsprogs and the board tools,
+prepare one identity and signed installation package per device.
+
+```sh
+moon run tools/showcase.mbtx -- prepare
+moon run tools/showcase.mbtx -- qemu
+```
+
+The [board workflow](../.github/workflows/guest.yml) runs the isolated
+client scenarios. `exercise` installs from Chrome on an empty virtual card.
+`fault` injects a sector write failure. `retry` boots a copy of that
+interrupted card and retries the same package. `fallback` checks that an
+unconfirmed trial returns to HTTPS Rescue without a write. `peer` connects
+an independent ARM64 Linux client to each boot over a private Ethernet
+link to check DHCP options and normal DNS. The browser uses a temporary
+trust database with both site certificates, a private mDNS resolver and
+a TAP interface in a fresh network namespace. Neither client needs a WAN.
+
+After emulated acceptance, `moon run tools/showcase.mbtx -- board` builds
+`verification/bpi-r3-sd.img` for physical evaluation. Only that image
+uses the MT7986 hardware entropy adapter. The emulator exposes a different
+register layout. Never flash `qemu-only.img`. Keep the entire build private.
+The card contains TLS keys and a temporary lab MAC. Use a single isolated
+device. Distribute the EFI notices with the private kit. Exclude the
+signing key, working directories and emulator image.
+
+Verify the kit digest over a trusted channel before importing `rescue.pem`
+and `router.pem` as trusted sites in a disposable browser profile. Use an
+mDNS-capable computer with an accurate clock. Write and verify the raw
+image on a dedicated new TF card. Keep the original boot medium and
+switch settings for recovery. Leave the GPT at the image offsets.
+
+Open https://rescue.local on the wired LAN, choose `compact-1.olup`,
+check the target and version, enter the code from `approval` and confirm
+installation and restart. Keep power connected. After restart, allow
+the 60-second lease to expire. If necessary reconnect the cable and open
+https://router.local. A closed tab can be reopened at the current origin.
+If mDNS fails after Linux boots, https://10.42.0.1 can diagnose reachability
+with the same router certificate. Record a hostname failure separately.
+Never bypass a certificate error. Check the current state before retrying.
+Only a matching package with an incomplete receipt and empty selection
+can resume. Preserve the failed card and start with a fresh copy if a
+trial was consumed. Physical acceptance remains pending.
