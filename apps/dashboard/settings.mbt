@@ -50,7 +50,14 @@ fn submit(
 }
 
 ///|
-let current : Ref[@model.Settings?] = { val: None, }
+/// Last plan used to populate the form. Unsaved values stay in its inputs.
+priv struct WiredBaseline {
+  settings : @model.Settings
+  native_dhcp : Bool
+}
+
+///|
+let wired_baseline : Ref[WiredBaseline?] = Ref(None)
 
 ///|
 /// Remember a trial even if its first observation is read-only. Comparing
@@ -235,6 +242,7 @@ fn update_settings(
   native_dhcp : Bool,
   setup_lan : String?,
 ) -> Unit {
+  let current = wired_baseline.val.map(b => b.settings)
   if deadline > 0 {
     switching.val = false
     let confirmation = @model.Confirmation::from_trial(trial_id, deadline)
@@ -247,7 +255,7 @@ fn update_settings(
     if trial.val is Pending(_, previous, setup~) {
       // Another browser may have confirmed a different plan during a gap.
       // Finishing setup alone does not establish that this candidate won.
-      let outcome : @ui.Message = match (setup, previous, current.val) {
+      let outcome : @ui.Message = match (setup, previous, current) {
         (Some((_, candidate)), _, _) if setup_lan is None && candidate == s =>
           Saved
         (Some((original, _)), _, _) if setup_lan == Some(original) &&
@@ -264,13 +272,13 @@ fn update_settings(
   }
   // A stale sample can populate a new page but cannot finish an active trial
   // or overwrite edits based on the last authoritative configuration.
-  if !controlled && current.val is Some(_) {
+  if !controlled && current is Some(_) {
     return
   }
   show_setup(s.lan, setup_lan, deadline > 0)
   // Treat the wired plan as one unit (including its inactive WAN mode).
   // A reservation-only update should leave any other draft intact.
-  if current.val.map(previous => { ..previous, reservations: s.reservations, }) !=
+  if current.map(previous => { ..previous, reservations: s.reservations, }) !=
     Some(s) {
     set_label(Pool, Pool(first=s.first, last=s.last))
     for field in @ui.address_fields() {
@@ -279,11 +287,11 @@ fn update_settings(
     set_checked(SetHttp, s.allow_http)
     set_checked(SetDhcp, s.wan_mode == Dhcp)
   }
-  if reservation_provider.val != native_dhcp ||
-    current.val.map(previous => previous.reservations) != Some(s.reservations) {
+  if wired_baseline.val.map(b => b.native_dhcp) != Some(native_dhcp) ||
+    current.map(previous => previous.reservations) != Some(s.reservations) {
     show_reservation_plan(s.reservations, native_dhcp)
   }
-  current.val = Some(s)
+  wired_baseline.val = Some({ settings: s, native_dhcp, })
 }
 
 ///|

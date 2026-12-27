@@ -19,7 +19,7 @@ fn bind_setup() -> Unit {
     })
   }
   let interrupted = Ref(false)
-  ignore(
+  listeners.on_clear(
     readings.controls(
       actions => (actions.wired, readings.sample.get() is None),
       data => {

@@ -6,9 +6,9 @@ fn mount(card : @ui.Card) -> Unit {
     Throughput => bind_traffic()
     Interface(port) => {
       if port == Wan {
-        ignore(readings.timed(gateway_view, display_gateway))
+        listeners.on_clear(readings.timed(gateway_view, display_gateway))
       }
-      ignore(
+      listeners.on_clear(
         @components.observe(
           @panels.port(port),
           () => readings.sample.get().bind(v => port_view(v, port)),
@@ -22,7 +22,7 @@ fn mount(card : @ui.Card) -> Unit {
     Radio => bind_radio()
     Settings(Wired) => {
       bind_settings()
-      ignore(
+      listeners.on_clear(
         readings.network(
           net => {
             (

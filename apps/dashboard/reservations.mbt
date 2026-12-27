@@ -12,14 +12,10 @@ let editor_rows : @components.Rows[@model.AddressReservation] = @components.rows
 )
 
 ///|
-let reservation_provider : Ref[Bool] = Ref(false)
-
-///|
 fn show_reservation_plan(
   rows : Array[@model.AddressReservation],
   native : Bool,
 ) -> Unit {
-  reservation_provider.val = native
   let state = if native {
     "present"
   } else if rows.is_empty() {
@@ -36,7 +32,7 @@ fn show_reservation_plan(
     }
   })
   editor_rows.load(rows, create=new_reservation)
-  reservation_controls()
+  reservation_controls(readings.reservation_access())
 }
 
 ///|
@@ -49,21 +45,30 @@ fn reservation_draft(
 }
 
 ///|
-fn can_edit_reservations(remove~ : Bool = false) -> Bool {
-  guard (readings.actions)().wired.allows(Apply) &&
-    readings.sample.get() is Some({ network: Some(net), .. }) else {
-    return false
+#derive(Eq)
+priv enum ReservationAccess {
+  Locked
+  RemoveOnly
+  Editable
+}
+
+///|
+fn Readings::reservation_access(self : Readings) -> ReservationAccess {
+  guard (self.actions)().wired.allows(Apply) &&
+    self.sample.get() is Some({ network: Some(net), .. }) else {
+    return Locked
   }
   match net.dhcp {
-    Some(status) => status.storage == Ready
-    None => remove && !net.settings.reservations.is_empty()
+    Some({ storage: Ready, .. }) => Editable
+    None if !net.settings.reservations.is_empty() => RemoveOnly
+    _ => Locked
   }
 }
 
 ///|
-fn reservation_controls() -> Unit {
-  let editable = can_edit_reservations()
-  let removable = can_edit_reservations(remove=true)
+fn reservation_controls(access : ReservationAccess) -> Unit {
+  let editable = access == Editable
+  let removable = access != Locked
   disabled(AddReservation, !editable || editor_rows.full())
   for i in 0..<editor_rows.length() {
     for (_, id) in @panels.editor.inputs {
@@ -88,13 +93,12 @@ fn reservation_labels(i : Int32) -> Unit {
 
 ///|
 fn remove_reservation(i : Int32) -> Unit {
-  guard can_edit_reservations(remove=true) && editor_rows.remove(i) else {
-    return
-  }
-  reservation_controls()
+  let access = readings.reservation_access()
+  guard access != Locked && editor_rows.remove(i) else { return }
+  reservation_controls(access)
   let target : @ui.Element = if i < editor_rows.length() {
     ReservationMac(i)
-  } else if reservation_provider.val {
+  } else if access == Editable {
     AddReservation
   } else if i > 0 {
     ReservationMac(i - 1)
@@ -110,32 +114,29 @@ fn bind_reservations() -> Unit {
     @browser.by_id(@panels.editor.list.id()).on_remove(remove_reservation),
   )
   on_click(@panels.editor.add.1, () => {
-    guard can_edit_reservations() && editor_rows.add(new_reservation) is Some(i) else {
+    let access = readings.reservation_access()
+    guard access == Editable && editor_rows.add(new_reservation) is Some(i) else {
       return
     }
-    reservation_controls()
+    reservation_controls(access)
     focus(@ui.Element::ReservationMac(i).id())
   })
-  ignore(
+  listeners.on_clear(
     readings.network(n => n.dhcp is Some(_), present => {
       attr(DhcpStatus, "data-state", if present { "present" } else { "absent" })
     }),
   )
-  ignore(
+  listeners.on_clear(
     @components.observe(
       @panels.dhcp,
-      () => Some(readings.sample.get().bind(v => v.network.bind(current_dhcp))),
+      () => readings.sample.get().map(v => v.network.bind(current_dhcp)),
+      fallback=None,
       write_reading,
     ),
   )
-  ignore(
-    readings.network(net => net.dhcp.map(status => status.storage), _ => {
-      reservation_controls()
-    }),
-  )
-  ignore(
-    readings.controls(actions => actions.wired.allows(Apply), _ => {
-      reservation_controls()
+  listeners.on_clear(
+    @signals.watch_immediate(() => readings.reservation_access(), (access, _) => {
+      reservation_controls(access)
     }),
   )
 }

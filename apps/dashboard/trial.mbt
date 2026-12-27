@@ -11,7 +11,7 @@ fn bind_trial(
   // A failed apply can leave exactly the same public configuration. The
   // queue still ended, so its transient text must not stay on screen.
   let applying = Ref(false)
-  ignore(
+  listeners.on_clear(
     readings.controls(
       actions => {
         match form.kind {
