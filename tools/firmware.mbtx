@@ -27,12 +27,13 @@ let home : String = @env.get_env_var("MOON_HOME")
 fn fetch(
   build : String,
   target : String,
+  tls~ : Bool = false,
   standalone~ : Bool = false,
 ) -> Plan raise {
   let efi = build + "/efi"
   let cache = build + "/rescue-cache"
   let args = []
-  if target is ("direct" | "recovery" | "media-test") {
+  if tls || target is ("direct" | "recovery" | "media-test") {
     args.append([
       cache + "/mbedtls.tar.bz2",
       "8fb65fae8dcae5840f793c0a334860a411f884cc537ea290ce1c52bb64ca007a",
@@ -139,7 +140,8 @@ fn notices(
         "cp \{out}/parser/NOTICE \{dest}/HTTP-Parser.NOTICE",
     ])
   }
-  if profile.target is ("direct" | "recovery" | "media-test") {
+  if profile.flags.contains("TLS") ||
+    profile.target is ("direct" | "recovery" | "media-test") {
     steps.push(
       sh["Retain Mbed TLS license"] <+
         "cp \{out}/mbedtls/LICENSE \{dest}/Mbed-TLS.LICENSE",
@@ -559,7 +561,7 @@ fn Profile::image(self : Profile) -> String {
 ///|
 fn profile(target : String, read : (String) -> String?) -> Profile raise {
   let flags = []
-  for name in ["PROBE", "DHCP", "DNS", "METRICS"] {
+  for name in ["PROBE", "DHCP", "DNS", "METRICS", "TLS", "QEMU_R3"] {
     let key = "OPENLEPUS_RESCUE_" + name
     match read(key).unwrap_or("0") {
       "" | "0" => ()
@@ -576,7 +578,72 @@ fn profile(target : String, read : (String) -> String?) -> Profile raise {
   guard !flags.contains("DNS") || flags.contains("DHCP") else {
     fail("The local DNS profile requires OPENLEPUS_RESCUE_DHCP=1")
   }
+  guard !flags.contains("QEMU_R3") || flags.contains("TLS") else {
+    fail("The emulated board entropy source requires TLS")
+  }
+  guard !flags.contains("TLS") || target == "rescue" else {
+    fail("TLS requires the read-only Rescue profile")
+  }
   { target, flags, }
+}
+
+///|
+fn Payload::tls(self : Payload, build : String) -> Plan raise {
+  let out = self.out
+  let mb = out + "/mbedtls"
+  self.cc.push("-DOPENLEPUS_RESCUE_TLS")
+  let options = [
+    "-Iplatform/efi/port",
+    "-U_MSC_VER",
+    "-U_WIN32",
+    "-I" + mb + "/include",
+    "-Iplatform/efi/sha",
+    "-Iplatform/efi/tls",
+    "-DMBEDTLS_CONFIG_FILE=\"rescue_tls_config.h\"",
+  ]
+  for
+    name in [
+      "aes", "asn1parse", "asn1write", "bignum", "bignum_core", "bignum_mod", "bignum_mod_raw",
+      "block_cipher", "cipher", "cipher_wrap", "constant_time", "ctr_drbg", "ecdh",
+      "ecdsa", "ecp", "ecp_curves", "gcm", "md", "memory_buffer_alloc", "oid", "pk",
+      "pk_ecc", "pk_wrap", "pkparse", "platform", "platform_util", "sha256", "ssl_ciphersuites",
+      "ssl_msg", "ssl_tls", "ssl_tls12_server", "x509", "x509_crt",
+    ] {
+    self.source(mb + "/library/" + name + ".c", "tls_" + name, extra=options)
+  }
+  self.source(
+    "platform/efi/tls/server.c",
+    "tls_server",
+    extra=[..options, "-I" + out],
+  )
+  self.source("platform/efi/tls/entropy.c", "tls_entropy")
+  @sh.seq([
+    sh["Create TLS directory"] <+ "mkdir -- \{mb}",
+    sh["Unpack TLS sources"] <+
+      "tar -C \{mb} -xjf \{self.cache}/mbedtls.tar.bz2 --strip-components=1",
+    task("Stage private Rescue credentials", () => {
+      let header = StringBuilder()
+      for name in ["cert", "key"] {
+        let path = build + "/rescue-tls/" + name + ".der"
+        let file = @fs.open(path, mode=ReadOnly)
+        defer file.close()
+        let len = file.size()
+        guard len > 0 && len <= 4096 else {
+          fail("Invalid Rescue credential size")
+        }
+        header.write_string("static const unsigned char \{name}_der[] = {")
+        for byte in file.read_exactly(len.to_int()) {
+          header.write_string("\{byte.to_int()},")
+        }
+        header.write_string("};\n")
+      }
+      @fs.write_text(
+        out + "/credentials.h",
+        header.to_string(),
+        permission=0o600,
+      )
+    }),
+  ])
 }
 
 ///|
@@ -750,6 +817,12 @@ fn payload(
   if profile.flags.contains("DNS") {
     p.cc.push("-DOPENLEPUS_RESCUE_DNS")
   }
+  if profile.flags.contains("QEMU_R3") {
+    p.cc.push("-DOPENLEPUS_RESCUE_QEMU_R3")
+  }
+  if profile.flags.contains("TLS") {
+    steps.push(p.tls(build))
+  }
   if media || target == "recovery" {
     steps.push(p.installer(build, media))
   } else if boot {
@@ -807,7 +880,7 @@ fn pipeline(command : Command, build : String, stage : String) -> Plan raise {
         "mkdir -- \{stage}/shared \{stage}/lwip \{stage}/obj"
       let model = sh["Stage shared model"] <+
         "cp -r libs/model/moon.mod libs/model/rescue \{stage}/shared/"
-      fetch(build, profile.target) +
+      fetch(build, profile.target, tls=profile.flags.contains("TLS")) +
       ((dirs + model) & headers(build + "/efi")) +
       payload(build, stage, profile) +
       notices(build, stage, profile) +
@@ -1045,7 +1118,10 @@ async test "Web Rescue links each test adapter only when requested" {
 ///|
 async test "The DNS profile stages the same portable UDP service" {
   let options = profile("direct", key => {
-    if key == "OPENLEPUS_RESCUE_PROBE" {
+    if key
+      is ("OPENLEPUS_RESCUE_PROBE"
+      | "OPENLEPUS_RESCUE_TLS"
+      | "OPENLEPUS_RESCUE_QEMU_R3") {
       None
     } else {
       Some("1")
@@ -1061,4 +1137,23 @@ async test "The DNS profile stages the same portable UDP service" {
     assert_true(link.requires(graph.find(stage)[0]))
   }
   assert_true(graph.find("Compile probe").is_empty())
+}
+
+///|
+async test "Rescue TLS stages credentials only inside the private EFI build" {
+  for flags in [[], ["TLS"], ["TLS", "QEMU_R3"]] {
+    let options : Profile = { target: "rescue", flags, }
+    let graph = pipeline(EfiOnly(options), "<build>", "<stage>").inspect()
+    let link = graph.find("Link EFI application")[0]
+    for
+      name in [
+        "Compile tls_entropy", "Compile tls_server", "Stage private Rescue credentials",
+      ] {
+      let steps = graph.find(name)
+      assert_eq(steps.length(), if flags.is_empty() { 0 } else { 1 })
+      for step in steps {
+        assert_true(link.requires(step))
+      }
+    }
+  }
 }

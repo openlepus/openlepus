@@ -41,4 +41,31 @@ export OPENLEPUS_RESCUE_FIRMWARE="$firmware"
 
 `rescue` now builds an independent `.efi` application by default. `--efi-only` remains an alias for existing callers. Every application has a matching `<image>.licenses` directory; distribute both together. The [EFI notice](../platform/efi/NOTICE) records license choices and retained upstream notices. Provisioned applications use mode `0600`. Notice directories contain no provisioning data.
 
+### Read-only HTTPS Rescue in QEMU
+
+For a private test, place a matching P-256 certificate for `rescue.local`
+and its private key in `rescue-tls/cert.der` and `rescue-tls/key.der`
+under the build directory. Use a separate key for each device. Keep the
+directory and resulting application private. The [guest workflow](../.github/workflows/guest.yml)
+creates a disposable identity and tests matching, wrong-name and untrusted
+connections with an independent client.
+
+```sh
+OPENLEPUS_RESCUE_TLS=1 moon run tools/firmware.mbtx -- rescue --efi-only
+```
+
+`rescue-tls.efi` listens only on TCP 443. The [TLS adapter](../platform/efi/tls/server.c)
+uses a dedicated 512 KiB arena and Mbed TLS 3.6.6 for TLS 1.2 with
+ECDHE-ECDSA and AES-128-GCM. It runs over lwIP without requiring firmware
+TLS services. An unusable key pair or entropy source prevents startup.
+EDK II uses EFI RNG with a virtio RNG device. For the pinned BPI-R3
+**emulator only**, adding `OPENLEPUS_RESCUE_QEMU_R3=1` builds
+`rescue-tls-qemu_r3.efi`. Its random register layout belongs to the
+emulator. Never put that application on physical media.
+
+The test trusts a certificate supplied offline through a separate channel.
+A fresh browser needs a trusted identity before first contact. Do not
+bypass a certificate warning. Address overrides in the test exercise TLS
+only. This profile does not provide name discovery or installation.
+
 Use the [firmware workflow](../.github/workflows/guest.yml) and [guest tests](../tests/e2e/host/firmware/) for the current installation, signed update, rollback and interrupted repair cases. Keep keys, provisioned applications and virtual media private. Distribute firmware with its [component notices](firmware-licenses.md).

@@ -29,7 +29,11 @@
 #define TCP_MSS 1460
 #define TCP_WND 8192
 // Each embedded browser asset, including headers, fits one bounded response.
+#ifdef OPENLEPUS_RESCUE_TLS
+#define TCP_SND_BUF 17408
+#else
 #define TCP_SND_BUF 16384
+#endif
 #define MEMP_NUM_TCP_PCB 24
 #define TCP_QUEUE_OOSEQ 0
 #define SYS_LIGHTWEIGHT_PROT 0
