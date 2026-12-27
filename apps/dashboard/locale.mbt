@@ -43,7 +43,7 @@ fn change_language() -> Unit {
       }
     }
   }
-  for i in 0..<reservation_count.val {
+  for i in 0..<editor_rows.length() {
     reservation_labels(i)
   }
   if last_leases.val is Some(view) {

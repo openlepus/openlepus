@@ -7,7 +7,7 @@ fn post(
   linked : FuncRef[(Int32, String) -> Bool],
 ) -> Unit {
   requests.keep(
-    @browser.request("POST", path, body, 15000, 1048576, (
+    @transport.request("POST", path, body, 15000, 1048576, (
       status,
       message,
       code,

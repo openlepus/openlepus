@@ -1,25 +1,5 @@
 ///|
-/// A page is rendered from explicit capabilities, never from the build host's
-/// environment. No runtime readings or device-specific settings enter the page.
-pub(all) enum Profile {
-  Host
-  Guest
-  Router
-  Tf
-  System
-}
-
-///|
-pub fn Profile::filename(self : Profile, lang : @ui.Locale) -> String {
-  let name = match self {
-    Host => "host"
-    Guest => "guest"
-    Router => "router"
-    Tf => "tf"
-    System => "system"
-  }
-  "\{name}-\{lang.tag()}.html"
-}
+using @profiles {type Profile}
 
 ///|
 priv struct Dashboard {
@@ -46,13 +26,12 @@ fn icon_button(
   symbol : String,
   label : String,
   attrs : Array[Attr],
-  class_name~ : String = "icon-btn",
   theme~ : Bool = false,
 ) -> Html {
   el(
     Button,
     attrs=[
-      Class(class_name),
+      Inline(@design.icon_control),
       Type("button"),
       AriaLabel(label),
       Title(label),
@@ -76,13 +55,16 @@ fn header(lang : @ui.Locale, scope : String) -> Html {
     div("wrap row", [
       brand(),
       div("actions", [
-        el(Span, attrs=[Class("local")], [icon("shield-check"), Text(scope)]),
-        el(Span, attrs=[Class("divider")], []),
+        el(Span, attrs=[Inline(@design.scope_hint)], [
+          icon("shield-check"),
+          Text(scope),
+        ]),
+        el(Span, attrs=[Inline(@design.separator)], []),
         el(
           Button,
           attrs=[
             Id(Language),
-            Class("icon-btn"),
+            Inline(@design.icon_control),
             Type("button"),
             AriaLabel(lang.text(Language) + " · " + lang.text(SwitchLanguage)),
             Title(lang.text(SwitchLanguage)),
@@ -173,12 +155,10 @@ fn memory_card(lang : @ui.Locale) -> Html {
     lang.text(Memory),
     "memory-stick",
     tools=[
-      icon_button(
-        "info",
-        lang.text(MemoryHelp),
-        [Popovertarget(Calculation)],
-        class_name="icon-btn tip",
-      ),
+      icon_button("info", lang.text(MemoryHelp), [
+        Popovertarget(Calculation),
+        Class("tip"),
+      ]),
       el(P, attrs=[Id(Calculation), Popover], [Text(lang.text(MemoryInfo))]),
     ],
     [
@@ -281,31 +261,46 @@ fn Dashboard::view(self : Dashboard) -> Html {
 }
 
 ///|
-pub fn Profile::html(
+fn Profile::view(
   self : Profile,
   lang~ : @ui.Locale = ZhCN,
   cards? : Array[@ui.Card],
-) -> String {
+) -> Html {
   let periods = @ui.trend_windows_seconds()
-  fn view(lang : @ui.Locale) -> Html {
-    let page : Dashboard = {
-      lang,
-      cards: self.compose(cards.unwrap_or(@ui.card_library())),
-      tf: self is Tf,
-      router: cards is None && self is (Router | Tf | System),
-      scope: match self {
-        Router | Tf | System => lang.text(Admin)
-        Guest => lang.text(Guest)
-        Host => lang.text(Host)
-      },
-      periods,
-      selected: periods[0],
-    }
-    page.view()
+  let page : Dashboard = {
+    lang,
+    cards: self.compose(cards.unwrap_or(@ui.card_library())),
+    tf: self is Tf,
+    router: cards is None && self is (Router | Tf | System),
+    scope: match self {
+      Router | Tf | System => lang.text(Admin)
+      Guest => lang.text(Guest)
+      Host => lang.text(Host)
+    },
+    periods,
+    selected: periods[0],
   }
-  let out = StringBuilder()
-  out.write_string("<!doctype html>")
-  let other : @ui.Locale = if lang == En { ZhCN } else { En }
-  view(lang).write(out, alternate=Some(view(other)))
-  out.to_string()
+  page.view()
+}
+
+///|
+/// Collect both locale trees once per profile. Resolve all references before
+/// serializing either asset so the same stylesheet serves every variant.
+pub fn dashboard_assets(
+  optimize~ : Bool = true,
+) -> (Array[(Profile, @ui.Locale, String)], String) {
+  let styles : Styles = { entries: [], optimize, }
+  let trees = [Profile::Host, Guest, Router, System, Tf].map(profile => {
+    let zh = profile.view(lang=ZhCN).lower(styles)
+    let en = profile.view(lang=En).lower(styles)
+    (profile, zh, en)
+  })
+  let sheet = dashboard_stylesheet(styles)
+  let pages = []
+  for tree in trees {
+    let (profile, zh, en) = tree
+    pages.push((profile, @ui.ZhCN, zh.to_html(en, identify=@ui.Element::id)))
+    pages.push((profile, @ui.En, en.to_html(zh, identify=@ui.Element::id)))
+  }
+  (pages, sheet)
 }

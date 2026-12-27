@@ -67,11 +67,16 @@ set(web_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../../apps/dashboard/switch")
 set(wasm "${CMAKE_CURRENT_BINARY_DIR}/switch.wasm")
 add_custom_command(OUTPUT "${wasm}"
   COMMAND moon build apps/dashboard/switch --release --target wasm-gc --deny-warn
-  COMMAND ${CMAKE_COMMAND} -E copy
+  COMMAND moon run tools/optimize.mbtx --target native --
     _build/wasm-gc/release/build/openlepus/dashboard/switch/switch.wasm "${wasm}"
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../../.."
-  DEPENDS ${web_dir}/main.mbt ${web_dir}/moon.pkg VERBATIM)
+  DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/optimize.mbtx ${web_dir}/../moon.mod ${web_dir}/main.mbt ${web_dir}/moon.pkg VERBATIM)
 generate_inc_file_for_target(app "${wasm}" "${ZEPHYR_BINARY_DIR}/include/generated/switch.inc")
-generate_inc_file_for_target(app "${web_dir}/index.html" "${ZEPHYR_BINARY_DIR}/include/generated/page.inc")
+set(switch_page "${CMAKE_CURRENT_BINARY_DIR}/switch.html")
+add_custom_command(OUTPUT "${switch_page}"
+  COMMAND moon run apps/dashboard/switch/page.mbtx -- "${switch_page}"
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../../.."
+  DEPENDS "${wasm}" ${web_dir}/startup.js ${web_dir}/page.mbtx VERBATIM)
+generate_inc_file_for_target(app "${switch_page}" "${ZEPHYR_BINARY_DIR}/include/generated/page.inc")
 target_compile_options(subsys__net__lib__http PRIVATE -include "${CMAKE_CURRENT_SOURCE_DIR}/http_compat.h")
 generate_inc_file_for_target(app "${CMAKE_CURRENT_SOURCE_DIR}/../../../assets/brand/symbol.svg" "${ZEPHYR_BINARY_DIR}/include/generated/symbol.inc")

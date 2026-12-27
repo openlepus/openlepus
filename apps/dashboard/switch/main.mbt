@@ -1,6 +1,5 @@
 ///|
 fn mount(
-  page : String,
   update : FuncRef[(Int32) -> Unit],
   select : FuncRef[(Int32) -> Unit],
   submit : FuncRef[() -> Unit],
@@ -12,7 +11,19 @@ fn mount(
 fn language() -> Bool = "ui" "chinese"
 
 ///|
-fn html(id : String, markup : String) -> Unit = "ui" "html"
+fn sync_mode() -> Unit = "ui" "syncMode"
+
+///|
+fn text(id : String, value : String) -> Unit = "ui" "text"
+
+///|
+fn value(id : String, data : String) -> Unit = "ui" "value"
+
+///|
+fn render_table(id : String, data : String, empty : String) -> Unit = "ui" "table"
+
+///|
+fn socket(id : String, on : Bool, label : String) -> Unit = "ui" "socket"
 
 ///|
 fn read(offset : Int32) -> Int32 = "ui" "word"
@@ -102,52 +113,13 @@ fn select_port(p : Int32) -> Unit {
   editor.port = p
   editor.revision = revision()
   let flags = read(row(p))
-  let trunk = if (flags & 1) != 0 { "selected" } else { "" }
-  let enabled = if (flags & 2) != 0 { "checked" } else { "" }
-  let isolated = if (flags & 4) != 0 { "checked" } else { "" }
-  let native = read(row(p) + 2)
-  let tags = list(tagged(p))
-  html(
-    "editor",
-    "<h2>" +
-    t("Port ", "端口 ") +
-    p.to_string() +
-    "</h2>" +
-    "<label>" +
-    t("Mode", "端口模式") +
-    "<select id=mode><option value=a>Access</option><option value=t " +
-    trunk +
-    ">Trunk</option></select></label>" +
-    "<label>PVID<input id=pvid inputmode=numeric maxlength=4 value='" +
-    native.to_string() +
-    "'></label>" +
-    "<label id=tagfield>" +
-    t("Tagged VLANs", "带标签 VLAN") +
-    "<input id=tags maxlength=64 placeholder='10, 20' value='" +
-    tags +
-    "'></label>" +
-    "<p id=hint>" +
-    t(
-      "Use PVID 0 for tagged only. List up to 8 VLANs separated by commas.", "仅接收带标签帧时，PVID 设为 0。最多填写 8 个 VLAN，用英文逗号分隔。",
-    ) +
-    "</p>" +
-    "<label class=check><input type=checkbox id=enabled " +
-    enabled +
-    ">" +
-    t("Enable port", "启用端口") +
-    "</label>" +
-    "<label class=check><input type=checkbox id=isolated " +
-    isolated +
-    ">" +
-    t("Isolate from other isolated ports", "与其他隔离端口互相隔离") +
-    "</label>" +
-    "<button id=save type=submit>" +
-    t("Try changes", "试用更改") +
-    "</button><button id=reset type=button>" +
-    t("Reload", "重新载入") +
-    "</button>" +
-    "<p id=note role=status></p>",
-  )
+  text("port-number", p.to_string())
+  value("mode", if (flags & 1) != 0 { "t" } else { "a" })
+  value("enabled", (flags & 2).to_string())
+  value("isolated", (flags & 4).to_string())
+  value("pvid", read(row(p) + 2).to_string())
+  value("tags", list(tagged(p)))
+  text("note", "")
   mark(p)
 }
 
@@ -179,20 +151,20 @@ fn submit() -> Unit {
     for part in input("tags").split(",") {
       let id = vid(part.trim().to_owned())
       if id < 1 || id == native || ids.contains(id) || ids.length() >= 8 {
-        html("note", error)
+        text("note", error)
         return
       }
       ids.push(id)
     }
   }
   if native < 0 || (native == 0 && ids.length() == 0) {
-    html("note", error)
+    text("note", error)
     return
   }
   let flags = (if trunk { 1 } else { 0 }) +
     (if input("enabled") == "1" { 2 } else { 0 }) +
     (if input("isolated") == "1" { 4 } else { 0 })
-  html("note", t("Starting trial…", "正在启动试用…"))
+  text("note", t("Starting trial…", "正在启动试用…"))
   send(editor.revision, editor.port, flags, native, list(ids))
 }
 
@@ -209,27 +181,28 @@ fn matrix() -> Unit {
     }
   }
   ids.sort()
-  let mut rows = ""
-  for id in ids {
-    rows += "<tr><th>" + id.to_string() + "</th>"
+  let rows = ids.map(id => {
+    let cells = [id.to_string()]
     for p in 1..<6 {
-      rows += if read(row(p) + 2) == id {
-        "<td><b>U</b></td>"
-      } else if tagged(p).contains(id) {
-        "<td><strong>T</strong></td>"
-      } else {
-        "<td>·</td>"
-      }
+      cells.push(
+        if read(row(p) + 2) == id {
+          "U"
+        } else if tagged(p).contains(id) {
+          "T"
+        } else {
+          "·"
+        },
+      )
     }
-    rows += "</tr>"
-  }
-  html("matrix", rows)
+    cells
+  })
+  table("matrix", rows, "")
 }
 
 ///|
 fn update(status : Int32) -> Unit {
   if status != 200 && status != 201 {
-    html(
+    text(
       "netnote",
       if status == 409 {
         t(
@@ -239,7 +212,7 @@ fn update(status : Int32) -> Unit {
         t("Network update unavailable", "网络设置暂不可用")
       },
     )
-    html(
+    text(
       "health",
       if status == 409 {
         t("Settings changed", "配置已变化")
@@ -248,7 +221,7 @@ fn update(status : Int32) -> Unit {
       },
     )
     if editor.port != 0 {
-      html(
+      text(
         "note",
         if status == 409 {
           t(
@@ -263,8 +236,8 @@ fn update(status : Int32) -> Unit {
     }
     return
   }
-  html("health", "<i></i>" + t("Live", "实时"))
-  let mut rows = ""
+  text("health", t("Live", "实时"))
+  let rows = []
   for p in 1..<6 {
     let base = row(p)
     let flags = read(base)
@@ -272,47 +245,27 @@ fn update(status : Int32) -> Unit {
     let mode = if (flags & 1) != 0 { "Trunk" } else { "Access" }
     let on = (flags & 2) != 0
     let label = if on { mode } else { t("Disabled", "已禁用") }
-    html(
-      "socket" + id,
-      "<span class='jack " +
-      (if on { "up" } else { "" }) +
-      "'><i></i></span><b>P" +
-      id +
-      "</b><small>" +
-      label +
-      "</small>",
-    )
-    let mut values = ""
-    for n in 0..<5 {
-      values += "<td>" + number(base + 24 + n * 8) + "</td>"
-    }
-    rows += "<tr><th>P" + id + "</th>" + values + "</tr>"
+    socket("socket" + id, on, label)
+    rows.push(["P" + id, ..Array::makei(5, n => number(base + 24 + n * 8))])
   }
-  html("traffic", rows)
+  table("traffic", rows, "")
   matrix()
-  let mut entries = ""
+  let entries = []
   for i in 0..<64 {
     let offset = 324 + i * 10
     let p = read(offset)
     if p != 0 {
-      entries += "<tr><td>" +
-        mac(offset + 4) +
-        "</td><td>" +
-        read(offset + 2).to_string() +
-        "</td><td>P" +
-        p.to_string() +
-        "</td></tr>"
+      entries.push([
+        mac(offset + 4),
+        read(offset + 2).to_string(),
+        "P" + p.to_string(),
+      ])
     }
   }
-  html(
+  table(
     "fdb",
-    if entries == "" {
-      "<tr><td colspan=3>" +
-      t("No addresses learned yet", "暂无已学习的地址") +
-      "</td></tr>"
-    } else {
-      entries
-    },
+    entries,
+    t("No addresses learned yet", "暂无已学习的地址"),
   )
   let seconds = read(24)
   let pending = seconds > 0
@@ -345,7 +298,7 @@ fn update(status : Int32) -> Unit {
   }
   editor.trial = pending
   if pending {
-    html(
+    text(
       "remaining",
       (if read(152) >= 6 {
         t("Network", "网络")
@@ -356,7 +309,7 @@ fn update(status : Int32) -> Unit {
       seconds.to_string() +
       t(" s", " 秒"),
     )
-    html(
+    text(
       "warning",
       if outcome == 3 {
         t(
@@ -369,7 +322,7 @@ fn update(status : Int32) -> Unit {
       },
     )
   }
-  html(
+  text(
     "storage",
     if pending {
       ""
@@ -382,92 +335,13 @@ fn update(status : Int32) -> Unit {
     },
   )
   if status == 201 && outcome == 1 {
-    html("note", t("Saved to flash", "已保存到 Flash"))
+    text("note", t("Saved to flash", "已保存到 Flash"))
   }
 }
 
 ///|
 fn main {
-  let mut ports = ""
-  let mut heads = ""
-  for i in 1..<6 {
-    let p = i.to_string()
-    ports += "<button type=button disabled data-port='" +
-      p +
-      "' id=socket" +
-      p +
-      ">P" +
-      p +
-      "</button>"
-    heads += "<th>P" + p + "</th>"
-  }
-  let title = t("Switch", "交换机")
-  let port = t("Port", "端口")
   mount(
-    "<header><div><img src='/symbol.svg' alt=''>OpenLepus</div><nav><span id=health role=status>" +
-    t("Connecting…", "连接中…") +
-    "</span><a href='?lang=" +
-    t("zh", "en") +
-    "'>" +
-    t("简体中文", "English") +
-    "</a></nav></header>" +
-    "<main><div class=title><h1>" +
-    title +
-    "</h1><span id=active></span></div>" +
-    "<div class=grid><section><div class=panel><div class=face><b>SW–05</b><span>QEMU &nbsp; / &nbsp; ARM64</span></div><div class=ports>" +
-    ports +
-    "</div></div>" +
-    "<article><h2>" +
-    t("Port counters", "端口统计") +
-    "</h2><div class=scroll><table><thead><tr><th>" +
-    port +
-    "</th><th>" +
-    t("RX frames", "接收帧") +
-    "</th><th>" +
-    t("TX frames", "发送帧") +
-    "</th><th>" +
-    t("RX bytes", "接收字节") +
-    "</th><th>" +
-    t("TX bytes", "发送字节") +
-    "</th><th>" +
-    t("Drops", "丢弃") +
-    "</th></tr></thead><tbody id=traffic></tbody></table></div><p>" +
-    t(
-      "TX counts requested copies. Drops include filtered frames.", "发送统计按请求转发的副本计算，丢弃包含被过滤的帧。",
-    ) +
-    "</p></article>" +
-    "<article><h2>" +
-    t("VLAN membership", "VLAN 成员") +
-    "</h2><table class=vlans><thead><tr><th>VLAN</th>" +
-    heads +
-    "</tr></thead><tbody id=matrix></tbody></table><p>" +
-    t(
-      "U · Untagged (PVID)　 T · Tagged", "U · 无标签（PVID）　 T · 带标签",
-    ) +
-    "</p></article>" +
-    "<article><h2>" +
-    t("Learned addresses", "MAC 地址表") +
-    "</h2><table><thead><tr><th>MAC</th><th>VLAN</th><th>" +
-    port +
-    "</th></tr></thead><tbody id=fdb></tbody></table></article><article id=network><h2>" +
-    t("Management and services", "管理与服务") +
-    "</h2><label>" +
-    t("VLAN profile", "VLAN 配置") +
-    "<select id=scope></select></label><p id=address></p><form id=netform></form><p id=netnote role=status></p></article><article><h2>" +
-    t("DHCP leases", "DHCP 租约") +
-    "</h2><div class=scroll><table><thead><tr><th>IPv4</th><th>MAC</th><th>" +
-    t("Remaining", "剩余时间") +
-    "</th></tr></thead><tbody id=leases></tbody></table></div></article></section>" +
-    "<aside><div id=trial><strong id=remaining></strong><p id=warning></p><button id=confirm>" +
-    t("Confirm and save", "确认并保存") +
-    "</button><button id=cancel>" +
-    t("Revert", "立即回滚") +
-    "</button></div><p id=storage role=status></p><form id=editor></form><p>" +
-    t(
-      "Only confirmed settings survive a restart. Lights show administrative state.",
-      "重启后只保留已确认的配置。端口灯表示管理启用状态。",
-    ) +
-    "</p></aside></div></main>",
     status => update(status),
     p => select_port(p),
     () => submit(),
@@ -531,8 +405,8 @@ fn live_network() -> Unit {
   } else {
     ipv4(active)
   }
-  html("active", "VLAN " + read(base() + 7).to_string() + " · " + addr)
-  html(
+  text("active", "VLAN " + read(base() + 7).to_string() + " · " + addr)
+  text(
     "address",
     addr +
     (if (octet(base()) & 18) == 2 {
@@ -541,30 +415,18 @@ fn live_network() -> Unit {
       ""
     }),
   )
-  let mut rows = ""
+  let rows = []
   for i in 0..<100 {
     let at = base() + 24 + 12 * i
     if read(at) != 0 {
-      rows += "<tr><td>" +
-        ipv4(octet(at + 3)) +
-        "</td><td>" +
-        mac(at + 4) +
-        "</td><td>" +
-        read(at + 10).to_string() +
-        t(" s", " 秒") +
-        "</td></tr>"
+      rows.push([
+        ipv4(octet(at + 3)),
+        mac(at + 4),
+        read(at + 10).to_string() + t(" s", " 秒"),
+      ])
     }
   }
-  html(
-    "leases",
-    if rows == "" {
-      "<tr><td colspan=3>" +
-      t("No active leases", "暂无有效租约") +
-      "</td></tr>"
-    } else {
-      rows
-    },
-  )
+  table("leases", rows, t("No active leases", "暂无有效租约"))
 }
 
 ///|
@@ -572,87 +434,41 @@ fn load_network() -> Unit {
   editor.loaded = true
   editor.network_revision = revision()
   let flags = octet(base())
-  let mut choices = ""
   for i in 0..<4 {
     let at = 964 + 1224 * i
-    choices += "<option value=" +
-      i.to_string() +
-      (if i == editor.slot { " selected" } else { "" }) +
-      ">VLAN " +
+    text(
+      "scope-" + i.to_string(),
+      "VLAN " +
       read(at + 7).to_string() +
-      (if (octet(at) & 16) != 0 { t(" · Off", " · 未启用") } else { "" }) +
-      "</option>"
+      (if (octet(at) & 16) != 0 { t(" · Off", " · 未启用") } else { "" }),
+    )
   }
-  html("scope", choices)
-  fn field(id : String, label : String, value : String) -> String {
-    "<label>" +
-    label +
-    "<input required id=" +
-    id +
-    " value='" +
-    value +
-    "'></label>"
+  value("scope", editor.slot.to_string())
+  for
+    pair in [
+      ("enabledScope", 16),
+      ("manage", 8),
+      ("autoip", 4),
+      ("dhcp", 1),
+      ("dns", 2),
+    ] {
+    value(pair.0, ((flags ^ 24) & pair.1).to_string())
   }
-  fn check(id : String, label : String, bit : Int32) -> String {
-    "<label class=check><input type=checkbox id=" +
-    id +
-    (if ((flags ^ 24) & bit) != 0 { " checked" } else { "" }) +
-    ">" +
-    label +
-    "</label>"
-  }
-  html(
-    "netform",
-    check("enabledScope", t("Enable VLAN services", "启用 VLAN 服务"), 16) +
-    check("manage", t("Allow Web management", "允许 Web 管理"), 8) +
-    "<div class=fields>" +
-    field(
-      "lanip",
-      t("Static IPv4 /24", "静态 IPv4 /24"),
-      ipv4(octet(base() + 1)),
-    ) +
-    field("lanvid", t("VLAN ID", "VLAN ID"), read(base() + 7).to_string()) +
-    "</div>" +
-    check(
-      "autoip",
-      t("Obtain IPv4 via DHCP on P1", "通过 P1 自动获取 IPv4"),
-      4,
-    ) +
-    check("dhcp", t("DHCP server", "DHCP 服务"), 1) +
-    "<div class=fields>" +
-    field("first", t("Pool start", "起始地址"), ipv4(octet(base() + 2))) +
-    field("last", t("Pool end", "结束地址"), ipv4(octet(base() + 3))) +
-    field(
-      "ttl",
-      t("Lease (seconds)", "租期（秒）"),
-      read(base() + 5).to_string(),
-    ) +
-    field(
-      "hostname",
-      t("Host under .test", "主机名（.test）"),
-      current_name(),
-    ) +
-    "</div>" +
-    check("dns", t("Local DNS", "本地 DNS"), 2) +
-    "<p>" +
-    t(
-      "Use a distinct private /24 or 192.0.2.0/24, up to 100 leases and a lowercase label of 1–10 characters. Set port membership separately.",
-      "使用独立的私有 /24 网段或 192.0.2.0/24，地址池最多 100 个地址，主机名用 1–10 个小写字母、数字或连字符。请另行设置端口成员。",
-    ) +
-    "</p><button id=netapply>" +
-    t("Try network settings", "试用网络配置") +
-    "</button><button id=netreset type=button>" +
-    t("Reload", "重新载入") +
-    "</button>",
-  )
-  html("netnote", "")
+  value("lanip", ipv4(octet(base() + 1)))
+  value("lanvid", read(base() + 7).to_string())
+  value("first", ipv4(octet(base() + 2)))
+  value("last", ipv4(octet(base() + 3)))
+  value("ttl", read(base() + 5).to_string())
+  value("hostname", current_name())
+  sync_mode()
+  text("netnote", "")
 }
 
 ///|
 fn submit_network() -> Unit {
   let parts = input("lanip").split(".").map(p => vid(p.to_owned())).to_array()
   guard parts.length() == 4 && parts.iter().all(x => x >= 0 && x < 256) else {
-    html("netnote", t("Enter an IPv4 address.", "请输入 IPv4 地址。"))
+    text("netnote", t("Enter an IPv4 address.", "请输入 IPv4 地址。"))
     return
   }
   let subnet = parts[0].to_string() +
@@ -694,7 +510,7 @@ fn submit_network() -> Unit {
             octet(at + 22) == parts[2]
           )
         ) {
-        html(
+        text(
           "netnote",
           t(
             "VLAN ID and subnet must be unique.", "VLAN ID 和网段不能重复。",
@@ -728,7 +544,7 @@ fn submit_network() -> Unit {
     !name.has_prefix("-") &&
     !name.has_suffix("-") &&
     (flags & 5) != 5 else {
-    html(
+    text(
       "netnote",
       t(
         "Check IPv4, pool, VLAN, name and lease (8–65535 seconds).", "请检查 IP、地址池、VLAN、主机名和租期（8–65535 秒）。",
@@ -753,4 +569,11 @@ fn submit_network() -> Unit {
     addr * 256 + first,
     list(words),
   )
+}
+
+///|
+/// This compact table transport is limited to counters, addresses and fixed
+/// labels. Never pass free-form input or translated prose as a cell.
+fn table(id : String, rows : Array[Array[String]], empty : String) -> Unit {
+  render_table(id, rows.map(cells => cells.join("\t")).join("\n"), empty)
 }

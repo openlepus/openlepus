@@ -57,24 +57,20 @@ async fn template(maintenance : Bool) -> Unit {
     passwd = passwd.replace_all(old=root, new="root:x:0:0:root:/:/bin/lsh")
   }
   add("/etc/passwd", 0o100644, @utf8.encode(passwd))
-  for
-    file in [
-      "bridge.js", "transfer.js", "gateway.webp", "mark.webp", "icons.svg",
-    ] {
+  for file in ["gateway.webp", "mark.webp", "icons.svg"] {
     add(
       "/www/" + file,
       0o100644,
       @fs.read_binary(@lab.root + "/apps/dashboard/public/" + file),
     )
   }
-  for file in ["style.css", "tf-en.html", "tf-zh-CN.html"] {
+  for
+    file in [
+      "bridge.js", "transfer.js", "style.css", "tf-en.html", "tf-zh-CN.html",
+    ] {
     add("/www/" + file, 0o100644, @lab.load("pages/" + file))
   }
-  add(
-    "/www/web.wasm",
-    0o100644,
-    @lab.load("wasm-gc/release/build/openlepus/dashboard/dashboard.wasm"),
-  )
+  add("/www/web.wasm", 0o100644, @lab.load("pages/web.wasm"))
   @lab.check_catalog(
     a,
     if maintenance {

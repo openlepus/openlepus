@@ -1,7 +1,15 @@
 ///|
 /// The editor owns its input values until a different reservation plan is
 /// observed. Changing a pool count must never replace a focused input.
-let reservation_count : Ref[Int32] = Ref(0)
+let editor_rows : @components.Rows[@model.AddressReservation] = @components.rows(
+  @model.MAX_RESERVATIONS,
+  trim=n => trim_rows(@ui.Element::ReservationList.id(), n),
+  read=i => { mac: value(ReservationMac(i)), address: value(ReservationIp(i)), },
+  write=(i, row) => {
+    set_value(ReservationMac(i), row.mac)
+    set_value(ReservationIp(i), row.address)
+  },
+)
 
 ///|
 let reservation_provider : Ref[Bool] = Ref(false)
@@ -27,24 +35,17 @@ fn show_reservation_plan(
       tr(SavedReservations)
     }
   })
-  display_reservations(rows)
+  editor_rows.load(rows, create=new_reservation)
+  reservation_controls()
 }
 
 ///|
 fn reservation_draft(
   normalize~ : Bool = false,
 ) -> Array[@model.AddressReservation] {
-  Array::makei(reservation_count.val, i => {
-    let mac = value(ReservationMac(i))
-    {
-      mac: if normalize {
-        @model.mac_address(mac).unwrap_or(mac)
-      } else {
-        mac
-      },
-      address: value(ReservationIp(i)),
-    }
-  })
+  let rows = editor_rows.draft()
+  guard normalize else { return rows }
+  rows.map(r => { ..r, mac: @model.mac_address(r.mac).unwrap_or(r.mac), })
 }
 
 ///|
@@ -63,146 +64,78 @@ fn can_edit_reservations(remove~ : Bool = false) -> Bool {
 fn reservation_controls() -> Unit {
   let editable = can_edit_reservations()
   let removable = can_edit_reservations(remove=true)
-  disabled(
-    AddReservation,
-    !editable || reservation_count.val >= @model.MAX_RESERVATIONS,
-  )
-  for i in 0..<reservation_count.val {
-    read_only(@ui.Element::ReservationMac(i).id(), !editable)
-    read_only(@ui.Element::ReservationIp(i).id(), !editable)
+  disabled(AddReservation, !editable || editor_rows.full())
+  for i in 0..<editor_rows.length() {
+    for (_, id) in @panels.inputs {
+      read_only(id(i).id(), !editable)
+    }
     disabled(RemoveReservation(i), !removable)
   }
 }
 
 ///|
-fn new_reservation() -> Unit {
-  let i = reservation_count.val
-  let mac = @ui.Element::ReservationMac(i)
-  let address = @ui.Element::ReservationIp(i)
-  let remove = @ui.Element::RemoveReservation(i)
+fn new_reservation(i : Int32) -> Unit {
   append_reservation(
     @ui.Element::ReservationList.id(),
     @ui.Element::ReservationRow.id(),
-    mac.id(),
-    address.id(),
-    remove.id(),
+    @ui.Element::ReservationMac(i).id(),
+    @ui.Element::ReservationIp(i).id(),
+    @ui.Element::RemoveReservation(i).id(),
     index => remove_reservation(index),
   )
   reservation_labels(i)
-  reservation_count.val += 1
 }
 
 ///|
 fn reservation_labels(i : Int32) -> Unit {
-  for
-    (id, label) in [
-      (@ui.Element::ReservationMac(i), @ui.Message::ReservationMac),
-      (ReservationIp(i), ReservationIp),
-      (RemoveReservation(i), RemoveReservation),
-    ] {
-    attr(id, "aria-label", tr(ReservationField(label=tr(label), index=i + 1)))
+  let label = fn(id : @ui.Element, key : @ui.Message) {
+    attr(id, "aria-label", tr(ReservationField(label=tr(key), index=i + 1)))
   }
+  for (key, id) in @panels.inputs {
+    label(id(i), key)
+  }
+  label(RemoveReservation(i), RemoveReservation)
 }
 
 ///|
-fn display_reservations(rows : Array[@model.AddressReservation]) -> Unit {
-  let count = rows.length().min(@model.MAX_RESERVATIONS)
-  let list = @ui.Element::ReservationList.id()
-  trim_rows(list, count)
-  reservation_count.val = reservation_count.val.min(count)
-  while reservation_count.val < count {
-    new_reservation()
-  }
-  for i in 0..<count {
-    set_value(ReservationMac(i), rows[i].mac)
-    set_value(ReservationIp(i), rows[i].address)
-  }
-  reservation_controls()
-}
-
-///|
-fn remove_reservation(index : Int32) -> Unit {
-  guard can_edit_reservations(remove=true) &&
-    index >= 0 &&
-    index < reservation_count.val else {
+fn remove_reservation(i : Int32) -> Unit {
+  guard can_edit_reservations(remove=true) && editor_rows.remove(i) else {
     return
   }
-  let rows = reservation_draft()
-  ignore(rows.remove(index))
-  display_reservations(rows)
-  if index < rows.length() {
-    focus(@ui.Element::ReservationMac(index).id())
+  reservation_controls()
+  let target : @ui.Element = if i < editor_rows.length() {
+    ReservationMac(i)
   } else if reservation_provider.val {
-    focus(@ui.Element::AddReservation.id())
-  } else if !rows.is_empty() {
-    focus(@ui.Element::ReservationMac(index - 1).id())
+    AddReservation
+  } else if i > 0 {
+    ReservationMac(i - 1)
   } else {
-    focus(@ui.wired_trial.apply.id())
+    @ui.wired_trial.apply
   }
-}
-
-///|
-fn unknown_dhcp() -> Unit {
-  attr(LeaseStorage, "data-state", "unknown")
-  set_label(LeaseStorage, LeaseStorageUnknown)
-  set_label(DhcpPool, PoolUnknown)
-  text(PoolEmpty, "")
-  text(PoolConflict, "")
-}
-
-///|
-fn display_dhcp(status : @model.DhcpStatus?, controlled : Bool) -> Unit {
-  let state = if status is Some(_) { "present" } else { "absent" }
-  attr(DhcpStatus, "data-state", state)
-  guard status is Some({ storage, pool, }) else { return }
-  guard controlled else { return unknown_dhcp() }
-  attr(
-    LeaseStorage,
-    "data-state",
-    if storage == Ready {
-      "ready"
-    } else {
-      "unavailable"
-    },
-  )
-  set_label(LeaseStorage, LeaseStorage(storage))
-  localized(DhcpPool, () => {
-    match pool {
-      Some(usage) => tr(PoolUsage(usage))
-      None => tr(PoolUnknown)
-    }
-  })
-  localized(PoolEmpty, () => {
-    if pool is Some({ available: 0, .. }) {
-      tr(PoolEmpty)
-    } else {
-      ""
-    }
-  })
-  localized(PoolConflict, () => {
-    if pool is Some({ declined, .. }) && declined > 0 {
-      tr(AddressConflicts)
-    } else {
-      ""
-    }
-  })
+  focus(target.id())
 }
 
 ///|
 fn bind_reservations() -> Unit {
   on_click(AddReservation, () => {
-    guard can_edit_reservations() &&
-      reservation_count.val < @model.MAX_RESERVATIONS else {
+    guard can_edit_reservations() && editor_rows.add(new_reservation) is Some(i) else {
       return
     }
-    new_reservation()
     reservation_controls()
-    focus(@ui.Element::ReservationMac(reservation_count.val - 1).id())
+    focus(@ui.Element::ReservationMac(i).id())
   })
+  let paint = @components.bindings(@panels.dhcp, write_reading)
   ignore(
-    readings.network(net => (net.dhcp, net.controller == Some(Current)), data => {
-      display_dhcp(data.0, data.1)
+    readings.network(n => n.dhcp is Some(_), present => {
+      attr(DhcpStatus, "data-state", if present { "present" } else { "absent" })
     }),
+  )
+  ignore(
+    readings.observe(
+      v => v.network.bind(current_dhcp),
+      d => paint(Some(Some(d))),
+      on_gap=() => paint(Some(None)),
+    ),
   )
   ignore(
     readings.network(net => net.dhcp.map(status => status.storage), _ => {
@@ -214,4 +147,13 @@ fn bind_reservations() -> Unit {
       reservation_controls()
     }),
   )
+}
+
+///|
+fn current_dhcp(n : @model.NetworkSample) -> @model.DhcpStatus? {
+  if n.controller == Some(Current) {
+    n.dhcp
+  } else {
+    None
+  }
 }

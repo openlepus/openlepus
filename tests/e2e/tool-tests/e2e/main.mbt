@@ -14,7 +14,7 @@ fn cases(suite : String) -> Array[String] {
     "guest-quick" => ["guest", "routing"]
     "entry" => ["production-entry", "maintenance-entry"]
     "dashboard-feed" => ["subscription", "dashboard"]
-    "browser" => ["interface", "activity-ui", "reservation-ui"]
+    "browser" => ["interface", "activity-ui", "reservation-ui", "static-ui"]
     "board" => ["bpi-r3", "bpi-r3-lan"]
     "leases" =>
       ["lease-recovery", "reservation-lease", "lease-events", "activity"]
@@ -60,7 +60,21 @@ fn host_test(targets : Array[String], flags : Array[String]) -> Array[String] {
 fn plan(files : Array[String], options : ArrayView[String]) -> Plan raise {
   let moon = []
   for file in files {
-    if file is ("interface" | "activity-ui" | "reservation-ui") {
+    if file is ("interface" | "activity-ui" | "reservation-ui" | "static-ui") {
+      if file == "static-ui" {
+        let dir = @env.get_env_var("OPENLEPUS_BUILD_DIR").unwrap_or("_build")
+        moon.push([
+          "build", "apps/dashboard/switch", "--target", "wasm-gc", "--release", "--target-dir",
+          dir, "--deny-warn",
+        ])
+        moon.push([
+          "run",
+          "--deny-warn",
+          "apps/dashboard/switch/page.mbtx",
+          "--",
+          dir + "/switch.html",
+        ])
+      }
       if moon.is_empty() {
         moon.push([
           "-C", "tests/e2e/browser", "build", "ui/probe", "--target", "js", "--deny-warn",

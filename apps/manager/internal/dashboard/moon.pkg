@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/core/async/fs",
   "openlepus/manager/management",
   "openlepus/model/network_probe" @probe,
   "openlepus/model/service/dns",
@@ -12,7 +13,7 @@ import {
   "moonbitlang/core/async/io",
   "openlepus/manager/internal/artifacts",
   "openlepus/manager/internal/operations",
-  "openlepus/web/pages",
+  "openlepus/web/profiles",
   "openlepus/web/routes",
   "openlepus/model",
   "openlepus/model/rescue",
@@ -35,5 +36,9 @@ import {
   "moonbitlang/core/string",
   "moonbitlang/core/json",
 }
+
+import {
+  "openlepus/web/pages",
+} for "wbtest"
 
 supported_targets = "llvm"

@@ -4,25 +4,17 @@ package "openlepus/web/pages"
 import {
   "openlepus/model/rescue",
   "openlepus/model/ui",
+  "openlepus/web/profiles",
 }
 
 // Values
-pub fn dashboard_css() -> String
+pub fn dashboard_assets(optimize? : Bool) -> (Array[(@profiles.Profile, @ui.Locale, String)], String)
 
 pub fn rescue_page(@ui.Locale, @rescue.Media, writable? : Bool, platform? : @rescue.Platform) -> String
 
 // Errors
 
 // Types and methods
-pub(all) enum Profile {
-  Host
-  Guest
-  Router
-  Tf
-  System
-}
-pub fn Profile::filename(Self, @ui.Locale) -> String
-pub fn Profile::html(Self, lang? : @ui.Locale, cards? : Array[@ui.Card]) -> String
 
 // Type aliases
 

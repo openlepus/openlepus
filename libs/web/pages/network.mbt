@@ -22,8 +22,12 @@ fn interface_card(
         ),
         el(Span, attrs=[Id(Link(port))], [Text(lang.text(initial))]),
       ]),
-      el(Strong, attrs=[Id(Ip(port)), Dir("ltr")], [Text("—")]),
-      el(Span, attrs=[Id(Flow(port))], [Text("—")]),
+      ..@panels.port(port).map(field => {
+        match field.id {
+          Ip(_) => el(Strong, attrs=[Id(field.id), Dir("ltr")], [Text("—")])
+          _ => el(Span, attrs=[Id(field.id)], [Text("—")])
+        }
+      }),
       ..if port == Wan && inline_probe {
         [gateway_details(lang)]
       } else {
@@ -132,6 +136,12 @@ fn diagnostics_card(lang : @ui.Locale, tf~ : Bool, system~ : Bool) -> Html {
         ],
         [],
       ),
+      el(Template, [
+        el(Table, [
+          el(Thead, [el(Tr, [el(Th, [])])]),
+          el(Tbody, [el(Tr, [el(Td, [])])]),
+        ]),
+      ]),
       div("table-pages", [
         el(Button, attrs=[Type("button"), Id(TablePrevious), Disabled], [
           Text(lang.text(TablePrevious)),

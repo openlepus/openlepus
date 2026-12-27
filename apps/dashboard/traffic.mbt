@@ -152,9 +152,9 @@ fn TrafficChart::readout(
   attr(TrafficPlot, "aria-valuenow", index.to_string())
   attr(TrafficPlot, "aria-valuetext", labels.join(" · "))
   if self.held is Some(_) {
-    percent_style(
+    coordinate(
       TrafficCursor,
-      "left",
+      "data-x",
       traffic_x(points, index) * 100.0 / @ui.PLOT_WIDTH.to_double(),
     )
     text(TrafficWhen, tr(Paused) + " · " + time)

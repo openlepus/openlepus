@@ -51,7 +51,7 @@ let loading : Ref[Bool] = Ref(false)
 ///|
 fn controls() -> Unit {
   @browser.disabled(@ui.FirmwareElement::Check.id(), locked.val || checking.val)
-  @browser.set_availability(!locked.val)
+  @transport.set_availability(!locked.val)
 }
 
 ///|
@@ -145,7 +145,7 @@ fn connect() -> Unit {
           !loading.val {
           loading.val = true
           loader.keep(
-            @browser.load_recovery(10000, ok => {
+            @transport.load_recovery(10000, ok => {
               loading.val = false
               loaded.val = ok
               controls()
@@ -170,7 +170,7 @@ fn mount() -> Unit {
         checking.val = true
         controls()
         requests.keep(
-          @browser.request(
+          @transport.request(
             "POST",
             @browser.action(@ui.FirmwareElement::Check.id()),
             "",

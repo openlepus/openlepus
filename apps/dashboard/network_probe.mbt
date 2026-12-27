@@ -1,12 +1,16 @@
 ///|
 fn probe_submit(body : String, done : FuncRef[(String) -> Unit]) -> Unit {
   requests.keep(
-    @browser.request("POST", "/api/v1/diagnostics/probe", body, 6000, 131072, (
-      status,
+    @transport.request(
+      "POST",
+      "/api/v1/diagnostics/probe",
       body,
-      _,
-      _,
-    ) => done(if status >= 200 && status < 300 { body } else { "" })),
+      6000,
+      131072,
+      (status, body, _, _) => {
+        done(if status >= 200 && status < 300 { body } else { "" })
+      },
+    ),
   )
 }
 

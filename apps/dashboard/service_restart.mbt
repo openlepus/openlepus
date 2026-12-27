@@ -14,7 +14,7 @@ fn service_snapshot_request(
       network_path,
     ] {
     requests.keep(
-      @browser.request("GET", path, "", 5000, 512, (status, body, _, _) => {
+      @transport.request("GET", path, "", 5000, 512, (status, body, _, _) => {
         bodies[index] = if status >= 200 && status < 300 { body } else { "" }
         remaining.val -= 1
         if remaining.val == 0 {
@@ -36,7 +36,7 @@ fn service_submit(
 ) -> Unit {
   service_work.clear()
   service_work.keep(
-    @browser.request(
+    @transport.request(
       "POST",
       path,
       body,
@@ -91,7 +91,7 @@ fn service_poll(
     @browser.timer(400, () => {
       guard linked(ticket, "") else { return }
       service_work.keep(
-        @browser.request("POST", path, body, 1500, 1048576, (
+        @transport.request("POST", path, body, 1500, 1048576, (
           status,
           message,
           code,

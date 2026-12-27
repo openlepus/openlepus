@@ -2,6 +2,14 @@
 
 The local browser is the operator's console, including before Linux starts. On a phone, an operator should be able to check the network, try a change and recover access with one hand. The same tasks must work with a keyboard on a wide screen.
 
+## Static UI compilation
+
+The [page builder](../apps/manager/build_pages/main.mbt) lowers the English and Simplified Chinese trees for every profile together. Keep the [HTML nodes](../libs/web/pages/html.mbt) and [typed styles](../libs/web/pages/style.mbt) intact until this pass. The renderer emits the HTML, a single stylesheet and the existing packaging lists. Host pages stay outside device manifests. Rescue embeds the selected stylesheet in its fixed response. The [switch builder](../apps/dashboard/switch/page.mbtx) embeds localized templates and CSS in one file for Zephyr.
+
+Compose the [tokens and primitives](../libs/web/pages/tokens.mbt) in a style such as `[..touch_square, Color(Var(c_sub))]`. Attach it with `Inline(icon_control)`. Reuse the same style object when other nodes or responsive selectors refer to it. The [lowering pass](../libs/web/pages/inline.mbt) assigns a shared private class. Keep IDs, accessible relationships and public hooks stable. The CSS compiler can combine adjacent matching declaration blocks without reordering the cascade.
+
+The browser selects prepared templates, clones rows and binds text, form values, accessibility attributes and SVG geometry. Chart coordinates are numeric data attributes consumed by static CSS. Do not parse markup from live data, mutate stylesheets or write inline styles. Keep drafts local through projection changes. Use [panel fields](../libs/web/panels/) for selectors shared by the page and Wasm client.
+
 ## Service changes
 
 Check actual device behavior first. Compare live values with an independent observation. Distinguish missing readings from zero, stale data from current state, and command acceptance from completion. Reconnect from a snapshot and check that the browser never resends a change.
@@ -24,7 +32,7 @@ The [page renderer](../libs/web/pages/cards.mbt) composes tasks. A `Card` names 
 | Compact layout | Through 800 CSS px, use one reading column with a single 12 px inset per edge. Apply it at the page boundary. Let headers, sections, plots and forms share that edge. Pair WAN and LAN, aligning their addresses even when one label wraps. |
 | Wide layout | Keep traffic, interfaces and leases together. Place device information and actions alongside them. Preserve reading order within each task. |
 | Type | Use the local system font, tabular numerals for changing values, 14–16 px body text, at least 12 px for secondary readings and 16 px for text inputs. Keep units beside values. |
-| Color | Use the [shared palette](../libs/web/pages/style.mbt) in both themes. Blue marks actions and download, teal marks upload. Use a solid and a dashed trace, direction labels and arrows. Pair status colors with text. |
+| Color | Use the [shared palette](../libs/web/pages/tokens.mbt) in both themes. Blue marks actions and download, teal marks upload. Use a solid and a dashed trace, direction labels and arrows. Pair status colors with text. |
 | Theme | Follow the device's light or dark setting from the first paint. Remember an explicit dashboard choice in the browser. Rescue follows the device setting. |
 | Touch and keyboard | Aim for 44 × 44 CSS px targets. Include the label in a checkbox's hit area. Use native controls, visible focus and a clear path back from a dialog. Keep focused controls clear of the sticky status area. |
 | Accessible names | Start with the visible action. For repeated controls, include the section heading and keep the name in sync when the action changes. |

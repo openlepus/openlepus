@@ -9,5 +9,6 @@ preferred_target = "llvm"
 supported_targets = "llvm+wasm-gc"
 
 import {
+  "openlepus/ui@0.0.2",
   "openlepus/model@0.1.0",
 }

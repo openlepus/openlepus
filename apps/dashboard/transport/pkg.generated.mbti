@@ -1,0 +1,25 @@
+// Generated file, DON'T EDIT IT
+package "openlepus/dashboard/transport"
+
+import {
+  "openlepus/ui/browser",
+}
+
+// Values
+pub fn availability((Bool) -> Unit) -> @browser.Resource
+
+pub fn load_recovery(Int32, (Bool) -> Unit) -> @browser.Resource
+
+pub fn request(String, String, String, Int32, Int32, (Int32, String, String, String) -> Unit) -> @browser.Resource
+
+pub fn set_availability(Bool) -> Unit
+
+pub fn upload(@browser.File, String, String, Int32, (Double, Double, Bool) -> Unit, (Int32, String, String, String, Bool) -> Unit) -> @browser.Resource
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

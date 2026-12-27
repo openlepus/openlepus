@@ -30,7 +30,7 @@ async fn main {
   println("const MARK_HEADER : Bytes = \{mark_header}")
   println("const SCRIPT_HEADER : Bytes = \{script_header}")
   let root = "apps/dashboard/public"
-  let diagnostics = @fs.read_binary(root + "/diagnostics.js")
+  let diagnostics = @utf8.encode(@scripts.compile("diagnostics.js"))
   let observer = @fs.read_binary(
     @artifacts.path(
       "wasm-gc/release/build/openlepus/dashboard/diagnostics/diagnostics.wasm",
@@ -43,10 +43,12 @@ async fn main {
   println("let diagnostics : Bytes = \{diagnostics}")
   println("let observer : Bytes = \{observer}")
   // Diagnostics and recovery share the host FFI, including read-only pages.
-  let bridge = @fs.read_binary(root + @assets.TRANSFER_PATH)
+  let bridge = @utf8.encode(@scripts.compile("transfer.js"))
   guard bridge.length() <= MAX_BODY_BYTES else {
     fail("browser FFI asset too large")
   }
+  // Host probes compare the exact bytes embedded in this firmware build.
+  @fs.write_binary(@artifacts.path("rescue-transfer.js"), bridge)
   println("let bridge : Bytes = \{bridge}")
   if writable {
     let wasm = @fs.read_binary(

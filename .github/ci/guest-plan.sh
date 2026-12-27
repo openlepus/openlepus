@@ -37,7 +37,7 @@ elif [[ "$GITHUB_EVENT_NAME" == pull_request || "$GITHUB_EVENT_NAME" == merge_gr
       # Rescue embeds these assets and two Wasm modules with a 16,000-byte limit.
       apps/dashboard/public/mark.webp|apps/dashboard/public/diagnostics.js|apps/dashboard/diagnostics/*)
         selected+=(efi rescue) ;;
-      apps/dashboard/public/transfer.js|apps/dashboard/recovery/*|apps/dashboard/transfer/*)
+      apps/dashboard/public/transfer.js|apps/dashboard/recovery/*|apps/dashboard/transfer/*|apps/dashboard/transport/*|apps/manager/internal/scripts/*)
         selected+=(efi rescue install boot) ;;
       libs/web/*|libs/model/ui/*|apps/manager/rescue_pages/*|assets/*)
         selected+=(efi rescue install) ;;

@@ -21,7 +21,12 @@ priv struct Fixture {
 }
 
 ///|
-async fn prepare(root : String, lang : String, stall : Stall) -> Fixture {
+async fn prepare(
+  root : String,
+  pages : String,
+  lang : String,
+  stall : Stall,
+) -> Fixture {
   let form = if stall is (Upload | Recovery) {
     (
       #|<span id=activity></span><p id=media-note></p><progress id=write-progress hidden></progress>
@@ -57,7 +62,7 @@ async fn prepare(root : String, lang : String, stall : Stall) -> Fixture {
     $|<body><h1></h1>\{form}<script type=module src=/\{script}.js></script></body></html>
   let assets = { "/": ("text/html", @utf8.encode(html)) }
   async fn load(script : String, wasm : String) -> Unit {
-    let js = @fs.read_file("apps/dashboard/public/\{script}.js")
+    let js = @fs.read_file(pages + "/\{script}.js")
     let bytes = @fs.read_file("\{root}/\{wasm}/\{wasm}.wasm")
     assets["/\{script}.js"] = ("text/javascript", js.binary())
     assets["/\{wasm}.wasm"] = ("application/wasm", bytes.binary())
@@ -67,12 +72,12 @@ async fn prepare(root : String, lang : String, stall : Stall) -> Fixture {
       "tests/e2e/ffi-client/_build/wasm-gc/release/build/openlepus/ffi-client/ffi-client.wasm",
     )
     assets["/web.wasm"] = ("application/wasm", wasm.binary())
-    let bridge = @fs.read_file("apps/dashboard/public/bridge.js")
+    let bridge = @fs.read_file(pages + "/bridge.js")
     assets["/bridge.js"] = ("text/javascript", bridge.binary())
   } else {
     load("diagnostics", "diagnostics")
   }
-  let transfer = @fs.read_file("apps/dashboard/public/transfer.js")
+  let transfer = @fs.read_file(pages + "/transfer.js")
   assets["/transfer.js"] = ("text/javascript", transfer.binary())
   if stall is (Module | Recovery) {
     load("transfer", "recovery")
@@ -202,7 +207,7 @@ async fn Fixture::command(self : Fixture, line : String) -> String {
 
 ///|
 async fn main {
-  guard @env.args() is [_, root, lang, mode] && lang is ("en" | "zh-CN") else {
+  guard @env.args() is [_, root, pages, lang, mode] && lang is ("en" | "zh-CN") else {
     fail("expected dashboard build directory, language and stall")
   }
   let stall = match mode {
@@ -213,7 +218,7 @@ async fn main {
     "recovery" => Recovery
     _ => fail("unknown stall")
   }
-  let fixture = prepare(root, lang, stall)
+  let fixture = prepare(root, pages, lang, stall)
   let server = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
   @async.with_task_group(group => {
     group.spawn_bg(no_wait=true, () => {

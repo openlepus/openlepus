@@ -111,7 +111,7 @@ async test "Rescue changes select the affected guest profiles" {
       expected(["efi", "rescue", "smoke"]),
     )
   }
-  for path in ["recovery/main.mbt", "transfer/main.mbt"] {
+  for path in ["recovery/main.mbt", "transfer/main.mbt", "transport/host.mbt"] {
     assert_eq(
       plan(["apps/dashboard/" + path]),
       expected(["boot", "efi", "install", "rescue", "smoke"]),

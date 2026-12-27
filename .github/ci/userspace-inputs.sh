@@ -16,7 +16,7 @@ digest() {
 # A manifest edit still invalidates both keys.
 native=$(digest apps libs services \
   ':!apps/dashboard' ':!apps/rescue' ':!apps/manager/build_pages' ':!apps/manager/rescue_pages')
-web=$(digest apps/dashboard apps/manager/build_pages apps/manager/internal/artifacts \
+web=$(digest tools/optimize.mbtx apps/manager/internal/scripts apps/dashboard apps/manager/build_pages apps/manager/internal/artifacts \
   libs assets platform/linux/initramfs.list)
 echo "native=arm64-$native"
 echo "web=web-$web"

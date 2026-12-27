@@ -1,5 +1,6 @@
 import {
-  "openlepus/browser_api" @browser,
+  "openlepus/dashboard/transport",
+  "openlepus/ui/browser",
   "openlepus/model/ui",
   "openlepus/model/rescue",
   "moonbitlang/core/encoding/ascii",
@@ -15,3 +16,5 @@ options(
     },
   },
 )
+
+supported_targets = "+wasm-gc"

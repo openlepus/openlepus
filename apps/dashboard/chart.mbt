@@ -36,9 +36,9 @@ fn Chart::render(self : Chart) -> Unit {
   attr(Chart, "data-points", count.to_string())
   attr(Line, "d", plot.line)
   attr(Area, "d", plot.area)
-  percent_style(
+  coordinate(
     Latest,
-    "top",
+    "data-y",
     plot.last_y * 100.0 / @ui.PLOT_HEIGHT.to_double(),
   )
   attr(Plot, "aria-valuemax", (count - 1).to_string())
@@ -107,8 +107,8 @@ fn Chart::inspect_at(self : Chart, x : Double) -> Unit {
   }
   self.cursor = Some(x)
   let x_percent = point.x * 100.0 / @ui.PLOT_WIDTH.to_double()
-  percent_style(Cursor, "left", x_percent)
-  percent_style(Cursor, "--y", point.y * 100.0 / @ui.PLOT_HEIGHT.to_double())
+  coordinate(Cursor, "data-x", x_percent)
+  coordinate(Cursor, "data-y", point.y * 100.0 / @ui.PLOT_HEIGHT.to_double())
   attr(Cursor, "data-side", if x_percent > 50.0 { "left" } else { "right" })
   text(SampleTime, time)
   text(SampleValue, value)
