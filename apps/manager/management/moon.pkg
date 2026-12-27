@@ -12,6 +12,7 @@ import {
   "openlepus/model/ui",
   "openlepus/services/feed",
   "openlepus/web/assets",
+  "openlepus/web/profiles",
   "openlepus/web/routes",
 }
 

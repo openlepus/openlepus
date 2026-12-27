@@ -8,7 +8,7 @@ import {
   "openlepus/model",
   "openlepus/model/ui",
   "openlepus/services/feed",
-  "openlepus/web/assets",
+  "openlepus/web/profiles",
 }
 
 // Values
@@ -20,7 +20,7 @@ pub async fn batch(@feed.Hub, @model.Selection, @ui.Locale) -> ResultBody
 
 pub async fn events(@raw_fd.RawFdStream, @protocol.Call, @feed.Hub, @ui.Locale) -> Unit
 
-pub async fn guest_assets(@assets.Profile) -> Assets
+pub async fn guest_assets(@profiles.Profile) -> Assets
 
 pub fn invalid_selection() -> ResultBody
 

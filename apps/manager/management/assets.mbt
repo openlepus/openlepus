@@ -33,7 +33,7 @@ pub async fn load_assets(
 }
 
 ///|
-pub async fn guest_assets(profile : @assets.Profile) -> Assets {
+pub async fn guest_assets(profile : @profiles.Profile) -> Assets {
   load_assets(
     root="/www",
     wasm="/www/web.wasm",

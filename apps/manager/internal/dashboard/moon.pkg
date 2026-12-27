@@ -13,7 +13,7 @@ import {
   "moonbitlang/core/async/io",
   "openlepus/manager/internal/artifacts",
   "openlepus/manager/internal/operations",
-  "openlepus/web/assets",
+  "openlepus/web/profiles",
   "openlepus/web/routes",
   "openlepus/model",
   "openlepus/model/rescue",

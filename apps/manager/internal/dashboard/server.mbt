@@ -32,7 +32,7 @@ async fn listen(number : UInt16, guest~ : Bool = false) -> @http.Server {
 pub async fn run_device(sample : async () -> @model.SystemStatus) -> Unit {
   guard @router.is_router() else { fail("missing router context") }
   @router.prepare_lan_services() |> ignore
-  let profile : @assets.Profile = if @router.slot() is Some(_) {
+  let profile : @profiles.Profile = if @router.slot() is Some(_) {
     System
   } else if @router.direct_tf() {
     Tf
@@ -56,10 +56,10 @@ pub async fn run(sample : async () -> @model.SystemStatus) -> Unit {
     root="apps/dashboard/public",
     wasm=@artifacts.dashboard_wasm(),
     html=@fs.read_binary(
-      @artifacts.path("pages/" + @assets.Host.filename(ZhCN)),
+      @artifacts.path("pages/" + @profiles.Host.filename(ZhCN)),
     ),
     html_en=@fs.read_binary(
-      @artifacts.path("pages/" + @assets.Host.filename(En)),
+      @artifacts.path("pages/" + @profiles.Host.filename(En)),
     ),
     css=@fs.read_binary(@artifacts.path("pages/style.css")),
   )

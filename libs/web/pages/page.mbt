@@ -1,5 +1,5 @@
 ///|
-using @assets {type Profile}
+using @profiles {type Profile}
 
 ///|
 priv struct Dashboard {

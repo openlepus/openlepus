@@ -3,6 +3,7 @@ import {
   "openlepus/ui/html",
   "openlepus/web/panels",
   "openlepus/web/assets",
+  "openlepus/web/profiles",
   "openlepus/model",
   "openlepus/model/ui",
   "openlepus/model/rescue",
