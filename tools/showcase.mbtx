@@ -75,7 +75,6 @@ async fn prepare(build : String) -> Unit {
     "-out",
     provision + "/update.pub",
   ])
-  run("openssl", ["rand", "-hex", "-out", provision + "/approval", "8"])
   run("moon", [
     "run",
     "tools/image.mbtx",
@@ -127,7 +126,7 @@ async fn prepare(build : String) -> Unit {
     "-out",
     tls + "/key.der",
   ])
-  for name in ["approval", "compact-1.olup", "update.pub"] {
+  for name in ["compact-1.olup", "update.pub"] {
     run("install", ["-m", "600", provision + "/" + name, kit + "/" + name])
   }
 }
@@ -356,9 +355,7 @@ async fn exercise(build : String, scenario : Scenario) -> Unit {
       })
       if manual {
         let en = @env.get_env_var("OPENLEPUS_LOCALE") != Some("zh-CN")
-        println(
-          "Use " + kit + "/compact-1.olup and the adjacent approval file.",
-        )
+        println("Use " + kit + "/compact-1.olup.")
         println(
           "Close the lab browser after checking the dashboard. The lab stops after 15 minutes.",
         )
@@ -398,9 +395,6 @@ async fn exercise(build : String, scenario : Scenario) -> Unit {
               "0"
             },
             "OPENLEPUS_PACKAGE": kit + "/compact-1.olup",
-            "OPENLEPUS_APPROVAL": @fs.read_text(kit + "/approval")
-            .trim()
-            .to_owned(),
           },
         )
       }

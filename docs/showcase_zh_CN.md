@@ -4,11 +4,13 @@
 
 QEMU 模拟 BPI-R3，从虚拟 TF 卡副本启动。UEFI 先提供 [Web Rescue](https://rescue.local)，安装完成后，当前标签页自动进入[路由管理页](https://router.local)。两个阶段都通过 DHCPv4 分配地址，通过 mDNS 解析本地名称。正式系统还提供常规 DNS。准备好依赖和镜像后，全程无需连接外网。
 
+请保持有线网络隔离。任何能访问可写 Rescue 的客户端都可以确认写盘。Rescue 会验证安装包签名，并在写入每个数据块前校验其内容。
+
 ## 一次性准备
 
 在 Linux 上以普通用户进入仓库根目录。按[工具链说明](development.md#toolchain)、[虚拟 TF 卡依赖](testing.md#boot-from-a-virtual-microsd-card)和[固件说明](firmware.md#reproduce-the-tests)准备环境。使用项目构建的 MT7986 QEMU。另需 OpenSSL、e2fsprogs、Google Chrome Stable、NSS certutil、iproute2、带 udhcpc 和 nslookup 的 BusyBox、util-linux 和 curl。必要时将 `OPENLEPUS_BUSYBOX` 设为 BusyBox 绝对路径。
 
-在同一 Bash 会话执行，遇到错误就停下。已有配套 QEMU 构建目录时，导出其绝对路径到 `OPENLEPUS_BUILD_DIR`，跳过下面的构建。密钥、授权码、镜像和构建目录必须保密。严禁把 `qemu-only.img` 写入真机。
+在同一 Bash 会话执行，遇到错误就停下。已有配套 QEMU 构建目录时，导出其绝对路径到 `OPENLEPUS_BUILD_DIR`，跳过下面的构建。密钥、镜像和构建目录必须保密。严禁把 `qemu-only.img` 写入真机。
 
 ```sh
 umask 077
@@ -64,13 +66,13 @@ showcase_lab() (
 
 1. 等待 Chrome 自动打开 `https://rescue.local`。确认 HTTPS 连接有效，启动固件为 UEFI，设备地址为 `10.0.2.15`。空白安装区首次显示“发现未完成的安装”属正常现象。
 2. 点击文件选择框，在终端提示的构建目录下选择 `verification/compact-1.olup`。确认目标为 **BPI-R3 · SD**，版本为 **compact-1**。不一致时停止。
-3. 在本地私下打开同目录的 `approval` 文件，将内容填入“设备授权码”。勾选写盘并重启，只点击一次“安装并重启”。如浏览器提示保存密码，请拒绝。
+3. 勾选「我确认写入此磁盘并重启设备」，点击一次「安装并重启」。
 4. 观察上传、写入和校验进度。重启时保持标签页打开，工具会自动更新客户端租约。等待浏览器自行进入 `https://router.local`。
 5. 确认网络概览已实时更新，LAN 地址为 `10.42.0.1/24`。WAN 未连接符合预期。等终端确认有线 DNS 后关闭实验用 Chrome 窗口，工具会检查虚拟卡并停止 QEMU。
 
 ## Agent 自动验收
 
-进入隔离网络前安装浏览器依赖。自动客户端会在 Chrome 中选择同一个包、读取授权码并检查管理页，无需显示器或人工确认。
+进入隔离网络前安装浏览器依赖。自动客户端会在 Chrome 中选择同一个包、确认写盘并检查管理页，无需显示器或人工确认。
 
 ```sh
 npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
@@ -78,7 +80,7 @@ moon -C tests/e2e/browser build compact --target js --deny-warn
 showcase_lab exercise
 ```
 
-两条路径都要求命令退出码为零，且依次看到以下消息。记录提交版本、语言、最后成功的步骤及失败原因，禁止打印授权码或私有文件。
+两条路径都要求命令退出码为零，且依次看到以下消息。记录提交版本、语言、最后成功的步骤及失败原因，禁止打印私有文件。
 
 ```text
 rescue.local resolved on the wired link

@@ -1,6 +1,6 @@
 ///|
-/// Reserve requests a platform check. Only the adapter can verify the
-/// confirmation and acquire the single upload buffer.
+/// The HTTP adapter checks explicit write confirmation in headers_ok.
+/// Reserve asks it to acquire the single upload buffer.
 #derive(Eq, Debug)
 pub(all) enum Post {
   Check(english~ : Bool)

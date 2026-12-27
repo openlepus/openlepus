@@ -61,11 +61,11 @@ fn install_observations(window : @js.Any) -> Unit {
   window["uploadProgress"] = @js.from_fn0(() => {
     by_id("upload-progress")["value"]
   })
-  window["approvalDraft"] = @js.from_fn0(() => {
+  window["confirmationDraft"] = @js.from_fn0(() => {
     let sample : FixedArray[@js.Any] = [
       doc["activeElement"]["id"],
       window["scrollY"],
-      @js.any(@js.equal(by_id("approval")["value"], @js.any("draft"))),
+      by_id("approve")["checked"],
     ]
     @js.any(sample)
   })
@@ -79,10 +79,10 @@ fn install_observations(window : @js.Any) -> Unit {
       value.cast()
     }
     let title = number(rect("h1")["left"])
-    let approval = rect("#approval")
+    let confirmation = rect("label:has(#approve)")
     title <= 16.0 &&
-    number(approval["left"]) == title &&
+    number(confirmation["left"]) == title &&
     number(rect("#install")["height"]) >= 44.0 &&
-    number(approval["height"]) >= 44.0
+    number(confirmation["height"]) >= 44.0
   })
 }

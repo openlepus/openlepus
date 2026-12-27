@@ -1,6 +1,5 @@
 // One bounded EFI page allocation shared by the prefix and successive blocks.
 #include <efi.h>
-#include "approval.h"
 
 extern EFI_BOOT_SERVICES *boot_services(void);
 extern int stage_bind(const unsigned char *, int);
@@ -8,11 +7,7 @@ static EFI_PHYSICAL_ADDRESS base;
 enum { PAGES = 32 };
 static UINTN peak;
 
-int reserve_upload(const unsigned char *code, int length) {
-  unsigned mismatch = 0;
-  for (unsigned i = 0; i < 16; ++i)
-    mismatch |= code[i] ^ approval[i];
-  if (mismatch) return 1;
+int reserve_upload(int length) {
   if (base || length < 1792 || length > 48 * 1024 * 1024) return -1;
   if (boot_services()->AllocatePages(AllocateAnyPages, EfiLoaderData, PAGES, &base))
     return -1;

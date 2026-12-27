@@ -34,12 +34,12 @@ async fn prepare(
       #|<button id=arm>Arm callbacks</button><button id=release>Release callbacks</button><button id=rebind>Rebind</button><output id=result></output>
       #|<input type=file id=bundle required><button id=install>Upload</button><progress id=upload-progress></progress>
       #|<p id=filename></p><p id=image-info></p><p id=update-result></p><p id=busy></p>
-      #|<input id=approval><input type=checkbox id=approve>
+      #|<input type=checkbox id=approve>
     )
   } else if stall is Module {
     (
       #|<span id=activity></span><p id=media-note></p><progress id=write-progress></progress>
-      #|<input id=bundle disabled><input id=approval disabled><input id=approve disabled>
+      #|<input id=bundle disabled><input id=approve disabled>
       #|<button id=install disabled>Install</button><progress id=upload-progress></progress>
     )
   } else {
@@ -118,7 +118,7 @@ async fn Fixture::serve(self : Fixture, tcp : @socket.Tcp) -> Unit {
     }
     if self.stall is Recovery {
       self.valid_upload = self.valid_upload &&
-        request.headers.get("X-OpenLepus-Confirm") == Some("0123456789abcdef")
+        request.headers.get("X-OpenLepus-Confirm") == Some("write-and-restart")
       tcp.write(
         "HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\ninstalled\n",
       )

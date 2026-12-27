@@ -267,7 +267,7 @@ async fn standalone(browser : @pw.Browser, origin : String) -> Unit {
       ] {
       let r = api.post(url, data="x", headers={
         "Origin": source,
-        "X-OpenLepus-Confirm": "0000000000000000",
+        "X-OpenLepus-Confirm": "write-and-restart",
         "Content-Type": "application/octet-stream",
       })
       assert_eq(r.status(), status)

@@ -9,7 +9,6 @@ async fn Board::recover(self : Board, repair : Bool) -> Unit {
   let target = if repair { slot_b } else { slot_a }
   let before = region(self.disk, 4096, 1024)
   let untouched = region(self.disk, target, block * 2)
-  let code = @fs.read_text(image("provision/approval")).trim().to_owned()
   @fs.write_binary(self.dir + "/damaged.olup", flip(bundle, start + block + 42))
   @fs.write_binary(self.dir + "/bad.olst", Bytes::make(2048, 0))
   let mut held : @socket.Tcp? = None
@@ -17,7 +16,6 @@ async fn Board::recover(self : Board, repair : Bool) -> Unit {
   let addr = @socket.Addr::parse("127.0.0.1:" + self.rescue)
   self.browser(if repair { "recover" } else { "install" }, rescue=true, command => {
     match command {
-      "code" => return code
       "idle" => {
         let socket = @socket.Tcp::connect(addr)
         held = Some(socket)
@@ -50,8 +48,7 @@ async fn Board::recover(self : Board, repair : Bool) -> Unit {
             host +
             "\r\nOrigin: http://" +
             host +
-            "\r\nX-OpenLepus-Confirm: " +
-            code +
+            "\r\nX-OpenLepus-Confirm: write-and-restart" +
             "\r\nContent-Type: application/octet-stream\r\nContent-Length: " +
             bytes.length().to_string() +
             "\r\n\r\n",
@@ -100,9 +97,6 @@ async fn retry(payload : Bool) -> Unit {
       )
       ignore(router.until("lwIP listening"))
       b.browser(if payload { "payload" } else { "receipt" }, rescue=true, command => {
-        if command == "code" {
-          return @fs.read_text(image("provision/approval")).trim().to_owned()
-        }
         assert_eq(command, "retry")
         let receipt = region(b.disk, 5632, 512)
         if payload {
