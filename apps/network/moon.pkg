@@ -23,6 +23,7 @@ import {
   "moonbitlang/core/string",
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/types",
   "moonbitlang/core/async/http",
   "moonbitlang/core/async/os_error",
   "moonbitlang/core/async/process",
