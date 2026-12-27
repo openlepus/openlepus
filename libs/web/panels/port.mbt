@@ -3,7 +3,7 @@ pub fn port(
   name : @ui.Port,
 ) -> Array[@components.Field[@ui.Element, @model.PortStatus, Reading]] {
   [
-    field(Ip(name), p => Address(p.address), strong=true, ltr=true),
+    field(Ip(name), p => Address(p.address), ltr=true),
     field(Flow(name), p => Counters(p.rx, p.tx)),
   ]
 }
@@ -30,7 +30,10 @@ pub fn port_card(
         heading(lang.text(title), symbol),
         reading(Link(name), placeholder=lang.text(initial)),
       ]),
-      ..port(name).map(field => field.view(placeholder="—")),
+      ..port(name).map(field => {
+        let style = if field.id is Ip(_) { Some(@design.metric) } else { None }
+        field.view(placeholder="—", style?)
+      }),
       ..details,
     ],
   )

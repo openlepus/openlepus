@@ -1,10 +1,11 @@
 ///|
 fn update_card(lang : @ui.Locale, tf~ : Bool) -> View {
-  let heading = lang.text(if tf { TfActions } else { Update })
+  let t = key => lang.text(key)
+  let heading = t(if tf { TfActions } else { Update })
   settings_panel([
     settings_heading(lang, System, heading, "upload", toggle=heading),
-    reading(Release, placeholder=lang.text(VersionLoading)),
-    feedback(RestartResult, inline=true),
+    reading(Release, placeholder=t(VersionLoading)),
+    feedback(RestartResult),
     editor_panel(
       Panel(System),
       labelled_by=EditorTitle(System),
@@ -15,21 +16,21 @@ fn update_card(lang : @ui.Locale, tf~ : Bool) -> View {
           install_controls(lang)
         },
         actions([
-          button(ShowRestart, lang.text(RestartAction), disabled=true),
-          button(ShowReset, lang.text(Reset), disabled=true),
-          feedback(Firmware(UpdateResult), inline=true),
+          button(ShowRestart, t(RestartAction), disabled=true),
+          button(ShowReset, t(Reset), disabled=true),
+          feedback(Firmware(UpdateResult)),
         ]),
         confirmation(
           RestartForm,
-          Message(lang.text(RestartInfo)),
-          confirm=(DoRestart, lang.text(ConfirmRestart)),
-          cancel=(CancelRestart, lang.text(Cancel)),
+          Message(t(RestartInfo)),
+          confirm=(DoRestart, t(ConfirmRestart)),
+          cancel=(CancelRestart, t(Cancel)),
         ),
         confirmation(
           ResetForm,
-          TextEntry(ResetText, lang.text(ResetInfo)),
-          confirm=(DoReset, lang.text(Erase)),
-          cancel=(CancelReset, lang.text(Cancel)),
+          TextEntry(ResetText, t(ResetInfo)),
+          confirm=(DoReset, t(Erase)),
+          cancel=(CancelReset, t(Cancel)),
         ),
         operation_steps(System),
       ],
@@ -39,13 +40,14 @@ fn update_card(lang : @ui.Locale, tf~ : Bool) -> View {
 
 ///|
 fn image_picker(lang : @ui.Locale) -> View {
-  file_picker(
-    Firmware(Bundle),
-    lang.text(Bundle),
-    hint=lang.text(DropUpdate),
-    filename=(Firmware(Filename), lang.text(ChooseFile)),
-    info=Firmware(ImageInfo),
-    progress=(Firmware(UploadProgress), lang.text(UploadBar)),
+  let t = key => lang.text(key)
+  @panels.upload
+  .map(id => @ui.Element::Firmware(id))
+  .view(
+    t(Bundle),
+    hint=t(DropUpdate),
+    filename=t(ChooseFile),
+    progress=t(UploadBar),
     disabled=true,
     required=true,
   )
@@ -58,14 +60,15 @@ fn write_progress(lang : @ui.Locale) -> View {
 
 ///|
 fn install_controls(lang : @ui.Locale) -> Array[View] {
+  let t = key => lang.text(key)
   [
-    reading(UpdateHint, placeholder=lang.text(UpdateInfo)),
-    button(DiskSample, lang.text(DiskSample)),
+    reading(UpdateHint, placeholder=t(UpdateInfo)),
+    button(DiskSample, t(DiskSample)),
     feedback(DiskResult),
     image_picker(lang),
     actions([
-      button(Firmware(Install), lang.text(Install), disabled=true),
-      button(Accept, lang.text(Accept), disabled=true),
+      button(Firmware(Install), t(Install), disabled=true),
+      button(Accept, t(Accept), disabled=true),
     ]),
   ]
 }

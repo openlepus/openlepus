@@ -1,7 +1,6 @@
 ///|
 fn text(id : @ui.Element, value : String) -> Unit {
-  translations.remove(id.id())
-  @browser.set_text(id.id(), value)
+  labels.set_text(id.id(), value)
 }
 
 ///|

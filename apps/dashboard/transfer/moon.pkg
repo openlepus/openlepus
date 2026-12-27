@@ -1,4 +1,5 @@
 import {
+  "openlepus/web/panels",
   "openlepus/dashboard/transport",
   "openlepus/ui/browser",
   "openlepus/model/rescue",

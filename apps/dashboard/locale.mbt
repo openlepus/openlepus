@@ -13,15 +13,11 @@ fn swap_language(next : String) -> Bool {
 }
 
 ///|
-/// One presentation per field. A plain text write forgets the prior label.
-/// Retain only formatting inputs, never a device command or an input setter.
-let translations : Map[String, () -> String] = Map([])
+let labels : @browser.Labels = listeners.labels()
 
 ///|
 fn localized(id : @ui.Element, render : () -> String) -> Unit {
-  let key = id.id()
-  translations[key] = render
-  @browser.set_text(key, render())
+  labels.localized(id.id(), render)
 }
 
 ///|
@@ -35,9 +31,7 @@ fn change_language() -> Unit {
     return
   }
   locale.set(@ui.negotiate(language()))
-  for id, render in translations {
-    @browser.set_text(id, render())
-  }
+  labels.refresh()
   if has(Resources) {
     chart.render()
   }

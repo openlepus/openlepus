@@ -16,8 +16,8 @@ fn probe_submit(body : String, done : (String) -> Unit) -> Unit {
 
 ///|
 fn probe_enabled(enabled : Bool) -> Unit {
-  for button in [@ui.Element::ProbeEcho, ProbeA, ProbeAAAA] {
-    disabled(button, !enabled)
+  for action in @ui.probe_actions {
+    disabled(Probe(action), !enabled)
   }
 }
 
@@ -72,17 +72,17 @@ let probe_reply : (String) -> Unit = body => {
 }
 
 ///|
-fn start_probe(echo : Bool, ipv6 : Bool) -> Unit {
+fn start_probe(action : @ui.ProbeAction) -> Unit {
   let target = value(ProbeTarget).trim().to_owned()
   let resolver = value(ProbeResolver).trim().to_owned()
-  let request : @probe.Request = if echo {
-    Echo(target)
-  } else {
-    Resolve(
-      name=target,
-      resolver=if resolver.is_empty() { None } else { Some(resolver) },
-      ipv6~,
-    )
+  let request : @probe.Request = match action {
+    Echo => Echo(target)
+    A | AAAA =>
+      Resolve(
+        name=target,
+        resolver=if resolver.is_empty() { None } else { Some(resolver) },
+        ipv6=action == AAAA,
+      )
   }
   let body = request.encode() catch {
     _ => {
@@ -101,7 +101,7 @@ fn start_probe(echo : Bool, ipv6 : Bool) -> Unit {
 fn bind_network_probe() -> Unit {
   attr(ProbeTarget, "maxlength", "254")
   attr(ProbeResolver, "maxlength", "15")
-  on_click(ProbeEcho, () => start_probe(true, false))
-  on_click(ProbeA, () => start_probe(false, false))
-  on_click(ProbeAAAA, () => start_probe(false, true))
+  for action in @ui.probe_actions {
+    on_click(Probe(action), () => start_probe(action))
+  }
 }

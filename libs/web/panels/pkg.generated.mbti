@@ -26,6 +26,8 @@ pub fn port_selector() -> @css.Selector
 
 pub fn reservations(@ui.Locale) -> @html.Node[@ui.Element]
 
+pub let upload : @components.FilePicker[@ui.FirmwareElement]
+
 pub fn wired_rules() -> Array[@css.SheetRule]
 
 // Errors

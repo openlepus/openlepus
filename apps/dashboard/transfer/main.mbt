@@ -1,4 +1,7 @@
 ///|
+using @panels {upload}
+
+///|
 fn english() -> Bool {
   @browser.language() == "en"
 }
@@ -20,7 +23,7 @@ fn text(id : @ui.FirmwareElement, value : String) -> Unit {
 
 ///|
 fn progress(percent : Int32) -> Unit {
-  @browser.progress(@ui.FirmwareElement::UploadProgress.id(), percent)
+  @browser.progress(upload.progress.id(), percent)
 }
 
 ///|
@@ -49,7 +52,7 @@ let generation : Ref[Int32] = Ref(0)
 
 ///|
 fn controls() -> Unit {
-  for id in [@ui.FirmwareElement::Install, Bundle, Approve] {
+  for id in [@ui.FirmwareElement::Install, upload.input, Approve] {
     @browser.set_disabled(id.id(), locked.val || pending.val || !allowed.val)
   }
 }
@@ -93,14 +96,14 @@ fn show(state : @rescue.Transfer) -> Unit {
 
 ///|
 fn selected(name : String, size : Int32, buffer : @browser.Buffer?) -> Unit {
-  (present.val)(Filename, lang => {
+  (present.val)(upload.filename, lang => {
     if name.is_empty() {
       lang.choose_file()
     } else {
       name
     }
   })
-  text(ImageInfo, "")
+  text(upload.info, "")
   text(UpdateResult, "")
   progress(-1)
   guard size >= @rescue.SIGNED_HEADER_BYTES &&
@@ -134,7 +137,7 @@ fn selected(name : String, size : Int32, buffer : @browser.Buffer?) -> Unit {
   }
   let label = if version.is_empty() { format } else { version }
   let board = if compact { "BPI-R3 · SD" } else { "virt-a64" }
-  text(ImageInfo, "\{board} · \{label} · \{(size+1023)/1024} KiB")
+  text(upload.info, "\{board} · \{label} · \{(size+1023)/1024} KiB")
 }
 
 ///|
@@ -172,13 +175,12 @@ fn received(code : String, message : String, complete : Bool) -> Unit {
 
 ///|
 fn start() -> Unit {
-  guard !pending.val && @browser.valid(@ui.FirmwareElement::Bundle.id()) else {
-    return
-  }
+  guard !pending.val && @browser.valid(upload.input.id()) else { return }
   if recovery_mode.val && !allowed.val {
     return
   }
-  guard !recovery_mode.val || @browser.checked(@ui.FirmwareElement::Approve.id()) else {
+  guard !recovery_mode.val ||
+    @browser.checked(@ui.FirmwareElement::Approve.id()) else {
     show(Denied)
     return
   }
@@ -190,7 +192,7 @@ fn start() -> Unit {
   let ticket = generation.val
   uploading.keep(
     @transport.upload(
-      @browser.file(@ui.FirmwareElement::Bundle.id()),
+      @browser.file(upload.input.id()),
       path.val,
       recovery_mode.val,
       150000,
@@ -218,7 +220,7 @@ fn start() -> Unit {
 ///|
 fn mount() -> Unit {
   bindings.clear()
-  bindings.on_file(@ui.FirmwareElement::Bundle.id(), () => {
+  bindings.on_file(upload.input.id(), () => {
     guard !pending.val else { return }
     generation.val += 1
     let ticket = generation.val
@@ -226,7 +228,7 @@ fn mount() -> Unit {
     if recovery_mode.val {
       @browser.set_checked(@ui.FirmwareElement::Approve.id(), false)
     }
-    let file = @browser.file(@ui.FirmwareElement::Bundle.id())
+    let file = @browser.file(upload.input.id())
     selected(file.name(), 0, None)
     guard file.size() > 0 else { return }
     preview.keep(

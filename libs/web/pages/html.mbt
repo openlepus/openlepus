@@ -9,7 +9,6 @@ using @view {
   disclosure,
   editor_panel,
   feedback,
-  file_picker,
   form_grid,
   group,
   heading,

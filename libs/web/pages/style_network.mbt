@@ -1,4 +1,11 @@
 ///|
+fn port_caption() -> @css.Selector {
+  @panels.port_selector().descendant(
+    @css.tag(Span).not([@css.selector(@design.metric)]),
+  )
+}
+
+///|
 let proc_actions : @css.Style = [
   Display(Flex),
   AlignItems(Center),
@@ -18,16 +25,11 @@ let evidence_style : @css.Style = [
 fn network_rules() -> @css.Stylesheet {
   [
     ..@panels.port_rules(),
+    Include(@design.metric),
+    Global(@css.id("wifi-name"), @design.metric),
     Group(
       [
-        @panels.port_selector().descendant(@css.tag(Strong)),
-        @css.id("wifi-name"),
-      ],
-      @design.metric,
-    ),
-    Group(
-      [
-        @panels.port_selector().descendant(@css.tag(Span)),
+        port_caption(),
         @css.id("wifi-clients"),
         @css.id("pool"),
         @css.id("release"),
@@ -36,9 +38,7 @@ fn network_rules() -> @css.Stylesheet {
       ],
       [..@design.muted_caption, OverflowWrap(Anywhere)],
     ),
-    Global(@panels.port_selector().descendant(@css.tag(Span)), [
-      WhiteSpace(PreLine),
-    ]),
+    Global(port_caption(), [WhiteSpace(PreLine)]),
     Include(evidence_style),
     Global(@css.class_name("network").child(@css.selector(evidence_style)), [
       GridColumn(Full),
@@ -193,13 +193,21 @@ fn network_rules() -> @css.Stylesheet {
       @design.caption,
       Color(Var(@design.c_warn)),
     ]),
-    Global(@css.id("diagnostics").descendant(@css.tag(P)), [
-      Padding([Px(5), Px(0), Px(10)]),
-      Color(Var(@design.c_sub)),
-    ]),
+    Group(
+      [
+        @css.id("diagnostics").descendant(@css.tag(P)),
+        @css.id("service-restart-feedback"),
+      ],
+      [
+        Display(Block),
+        Padding([Px(5), Px(0), Px(10)]),
+        Color(Var(@design.c_sub)),
+      ],
+    ),
     Group(
       [
         @css.id("diagnostic-alert").empty(),
+        @css.id("service-restart-feedback").empty(),
         @css.id("diagnostics").descendant(@css.tag(P).empty()),
         @css.id("restart-result").empty(),
       ],

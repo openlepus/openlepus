@@ -1,4 +1,15 @@
 ///|
+#derive(Eq, Debug)
+pub(all) enum ProbeAction {
+  Echo
+  A
+  AAAA
+}
+
+///|
+pub let probe_actions : Array[ProbeAction] = [Echo, A, AAAA]
+
+///|
 /// Only the HTML serializer and the Wasm DOM adapter need to spell IDs.
 #derive(Eq, Debug)
 pub(all) enum Element {
@@ -55,9 +66,7 @@ pub(all) enum Element {
   DiagnosticAdvice
   ProbeTarget
   ProbeResolver
-  ProbeEcho
-  ProbeA
-  ProbeAAAA
+  Probe(ProbeAction)
   ProbeStatus
   ProbeOutput
   ListenerRefresh
@@ -250,9 +259,9 @@ pub fn Element::id(self : Element) -> String {
     DiagnosticAdvice => "diagnostic-advice"
     ProbeTarget => "probe-target"
     ProbeResolver => "probe-resolver"
-    ProbeEcho => "probe-echo"
-    ProbeA => "probe-a"
-    ProbeAAAA => "probe-aaaa"
+    Probe(Echo) => "probe-echo"
+    Probe(A) => "probe-a"
+    Probe(AAAA) => "probe-aaaa"
     ProbeStatus => "probe-status"
     ProbeOutput => "probe-output"
     ListenerRefresh => "listener-refresh"

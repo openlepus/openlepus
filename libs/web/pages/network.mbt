@@ -18,31 +18,33 @@ fn interface_card(
 
 ///|
 fn gateway_details(lang : @ui.Locale) -> View {
+  let t = key => lang.text(key)
   split_row(style=evidence_style, [
     reading(WanSource, placeholder="—"),
     inline_text([
-      Text(lang.text(GatewayPing) + " "),
+      Text(t(GatewayPing) + " "),
       reading(GatewayTarget, placeholder="—", ltr=true),
       Text(" · "),
-      reading(GatewayWhen, placeholder=lang.text(Reading)),
+      reading(GatewayWhen, placeholder=t(Reading)),
     ]),
     inline_text([
-      Text(lang.text(Resolver) + " "),
+      Text(t(Resolver) + " "),
       reading(WanResolver, placeholder="—", ltr=true),
     ]),
-    reading(Internet, placeholder=lang.text(InternetUnverified)),
+    reading(Internet, placeholder=t(InternetUnverified)),
   ])
 }
 
 ///|
 fn diagnostics_card(lang : @ui.Locale, tf~ : Bool, system~ : Bool) -> View {
+  let t = key => lang.text(key)
   let rows = @ui.diagnostics().map(check => {
     el(Div, [
-      el(Dt, [Text(lang.text(check.label()))]),
+      el(Dt, [Text(t(check.label()))]),
       el(Dd, attrs=[Id(DiagnosticResult(check))], [
-        Text(lang.text(CheckResult(Unknown))),
+        Text(t(CheckResult(Unknown))),
       ]),
-      el(Dd, attrs=[Id(DiagnosticAge(check))], [Text(lang.text(AgeUnknown))]),
+      el(Dd, attrs=[Id(DiagnosticAge(check))], [Text(t(AgeUnknown))]),
     ])
   })
   el(
@@ -50,66 +52,64 @@ fn diagnostics_card(lang : @ui.Locale, tf~ : Bool, system~ : Bool) -> View {
     attrs=[Id(Diagnostics)],
     [
       el(Summary, [
-        Text(lang.text(Diagnostics)),
+        Text(t(Diagnostics)),
         el(Span, attrs=[Id(DiagnosticAlert)], []),
         icon("chevron-down"),
       ]),
       el(P, attrs=[Id(DiagnosticAdvice)], []),
       el(Dl, rows),
       div("network-probe", [
-        el(H3, [Text(lang.text(ProbeTitle))]),
+        el(H3, [Text(t(ProbeTitle))]),
         form_grid([
-          text_input(ProbeTarget, lang.text(ProbeTarget), ltr=true),
-          text_input(ProbeResolver, lang.text(ProbeResolver), ltr=true),
+          text_input(ProbeTarget, t(ProbeTarget), ltr=true),
+          text_input(ProbeResolver, t(ProbeResolver), ltr=true),
         ]),
-        actions([
-          button(ProbeEcho, lang.text(ProbeEcho)),
-          button(ProbeA, lang.text(ProbeA)),
-          button(ProbeAAAA, lang.text(ProbeAAAA)),
-        ]),
+        actions(
+          @ui.probe_actions.map(action => {
+            button(Probe(action), t(Probe(action)))
+          }),
+        ),
         el(P, attrs=[Id(ProbeStatus), AriaLive("polite")], []),
         el(Pre, attrs=[Id(ProbeOutput), Dir("ltr"), Tabindex(0)], []),
       ]),
-      button(ListenerRefresh, lang.text(ListenerRefresh)),
+      button(ListenerRefresh, t(ListenerRefresh)),
       el(P, attrs=[Id(ListenerStatus), AriaLive("polite")], []),
       el(Pre, attrs=[Id(ListenerRows), Tabindex(0)], []),
-      button(ProcessRefresh, lang.text(ProcessRefresh)),
+      button(ProcessRefresh, t(ProcessRefresh)),
       el(P, attrs=[Id(ProcessStatus), AriaLive("polite")], []),
       el(Pre, attrs=[Id(ProcessRows), Tabindex(0)], []),
-      button(SpaceRefresh, lang.text(SpaceRefresh)),
+      button(SpaceRefresh, t(SpaceRefresh)),
       el(P, attrs=[Id(SpaceRows), AriaLive("polite")], []),
       action_grid(
         @model.NetworkTable::all().map(table => {
-          button(@ui.Element::TableButton(table), lang.text(TableButton(table)))
+          button(@ui.Element::TableButton(table), t(TableButton(table)))
         }),
       ),
       data_table(TableRows, status=TableStatus, ltr=true),
       pagination(
-        previous=(TablePrevious, lang.text(TablePrevious)),
-        next=(TableNext, lang.text(TableNext)),
+        previous=(TablePrevious, t(TablePrevious)),
+        next=(TableNext, t(TableNext)),
       ),
       restart_panel(lang),
       el(Div, attrs=[Class("proc-files")], [
-        el(Strong, [Text(lang.text(ProcTitle))]),
+        el(Strong, [Text(t(ProcTitle))]),
         el(
           Select,
-          attrs=[Id(ProcSource), AriaLabel(lang.text(ProcTitle))],
+          attrs=[Id(ProcSource), AriaLabel(t(ProcTitle))],
           [
             ..@model.ProcSource::all().map(source => {
               el(Option, attrs=[Value(source.key())], [
-                Text(lang.text(ProcLabel(source)) + " · " + source.path()),
+                Text(t(ProcLabel(source)) + " · " + source.path()),
               ])
             }),
-            el(Option, attrs=[Value(@model.KERNEL_KEY)], [
-              Text(lang.text(KernelTitle)),
-            ]),
+            el(Option, attrs=[Value(@model.KERNEL_KEY)], [Text(t(KernelTitle))]),
           ],
         ),
         el(Div, attrs=[Inline(proc_actions)], [
-          button(ProcRead, lang.text(ProcRead)),
+          button(ProcRead, t(ProcRead)),
           el(Label, [
             Void(Input, [Type("checkbox"), Id(ProcTail), Disabled]),
-            Text(lang.text(ProcTail)),
+            Text(t(ProcTail)),
           ]),
         ]),
         el(P, attrs=[Id(ProcStatus), AriaLive("polite")], []),
@@ -121,12 +121,12 @@ fn diagnostics_card(lang : @ui.Locale, tf~ : Bool, system~ : Bool) -> View {
           el(
             Button,
             attrs=[Type("button"), Id(OpenSystem), AriaControls(Panel(System))],
-            [Text(lang.text(if tf { TfActions } else { SystemActions }))],
+            [Text(t(if tf { TfActions } else { SystemActions }))],
           ),
           ..if tf {
             []
           } else {
-            [el(P, [Text(lang.text(RescueGuide))])]
+            [el(P, [Text(t(RescueGuide))])]
           },
         ]
       } else {
@@ -170,18 +170,19 @@ fn dns_card(lang : @ui.Locale) -> View {
 
 ///|
 fn clients_card(lang : @ui.Locale) -> View {
+  let t = key => lang.text(key)
   card(
     "leases",
-    lang.text(Leases),
+    t(Leases),
     "monitor",
     tools=[el(Span, attrs=[Id(LeaseCount)], [])],
     [
       el(Span, attrs=[Id(ServiceHealth), Role("status")], []),
       el(Div, attrs=[Inline(@design.split_row), Inline(evidence_style)], [
-        el(Span, [Text(lang.text(LeaseInfo))]),
+        el(Span, [Text(t(LeaseInfo))]),
         el(Span, attrs=[Id(LeaseWhen)], []),
       ]),
-      el(Span, attrs=[Id(LeaseEmpty)], [Text(lang.text(Reading))]),
+      el(Span, attrs=[Id(LeaseEmpty)], [Text(t(Reading))]),
       el(Ul, attrs=[Id(Leases)], []),
       el(
         Button,
@@ -191,7 +192,7 @@ fn clients_card(lang : @ui.Locale) -> View {
           AriaControls(Leases),
           AriaExpanded(false),
         ],
-        [Text(lang.text(ShowAll))],
+        [Text(t(ShowAll))],
       ),
       el(Template, attrs=[Id(LeaseRow)], [
         el(Li, [
@@ -218,7 +219,7 @@ fn trial_panel(
       actions([
         button(form.apply, lang.text(form.apply_label), disabled=true),
         button(form.confirm, lang.text(Confirm), disabled=true),
-        feedback(form.result, inline=true),
+        feedback(form.result),
       ]),
       operation_steps(form.editor),
     ],

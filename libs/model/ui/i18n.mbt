@@ -105,9 +105,7 @@ pub(all) enum Message {
   ProbeTitle
   ProbeTarget
   ProbeResolver
-  ProbeEcho
-  ProbeA
-  ProbeAAAA
+  Probe(ProbeAction)
   ProbeLoading
   ProbeUnavailable
   ProbeInvalid
@@ -657,9 +655,9 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
           "DNS 服务器 IPv4（留空使用本机）", "DNS server IPv4 (blank uses this device)",
         ),
       )
-    ProbeEcho => ("probe_echo", ("探测 IPv4", "Probe IPv4"))
-    ProbeA => ("probe_a", ("查询 A", "Query A"))
-    ProbeAAAA => ("probe_aaaa", ("查询 AAAA", "Query AAAA"))
+    Probe(Echo) => ("probe_echo", ("探测 IPv4", "Probe IPv4"))
+    Probe(A) => ("probe_a", ("查询 A", "Query A"))
+    Probe(AAAA) => ("probe_aaaa", ("查询 AAAA", "Query AAAA"))
     ProbeLoading => ("probe_loading", ("正在探测…", "Running probe…"))
     ProbeUnavailable =>
       (

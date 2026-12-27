@@ -48,25 +48,26 @@ fn setup_instructions(lang : @ui.Locale) -> View {
 
 ///|
 fn settings_card(lang : @ui.Locale) -> View {
+  let t = key => lang.text(key)
   let form = @ui.wired_trial
   let fields : Array[View] = @ui.address_fields().map(field => {
-    text_input(Address(field), lang.text(field.label()), ltr=true)
+    text_input(Address(field), t(field.label()), ltr=true)
   })
   settings_panel([
     settings_heading(
       lang,
       form.editor,
-      lang.text(Wired),
+      t(Wired),
       "sliders-horizontal",
-      toggle=lang.text(form.toggle_label),
+      toggle=t(form.toggle_label),
     ),
     reading(Pool, placeholder="—"),
     @panels.dhcp_status(),
     trial_panel(lang, form, [
-      hint(lang.text(WiredInfo)),
-      checkbox(SetDhcp, lang.text(WanDhcp)),
+      hint(t(WiredInfo)),
+      checkbox(SetDhcp, t(WanDhcp)),
       form_grid(fields),
-      checkbox(SetHttp, lang.text(AllowHttp)),
+      checkbox(SetHttp, t(AllowHttp)),
       @panels.reservations(lang),
       setup_instructions(lang),
     ]),

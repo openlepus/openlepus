@@ -16,9 +16,10 @@ fn responsive_rules() -> @css.Stylesheet {
       Global(@panels.port_selector().adjacent(@panels.port_selector()), [
         Padding([Px(16), Px(0), Px(16), Px(12)]),
       ]),
-      Global(@panels.port_selector().descendant(@css.tag(Strong)), [
-        FontSize(Px(18)),
-      ]),
+      Global(
+        @panels.port_selector().descendant(@css.selector(@design.metric)),
+        [FontSize(Px(18))],
+      ),
       Global(@css.class_name("memory").descendant(@css.tag(Dd)), [
         FontSize(Px(15)),
       ]),
@@ -194,13 +195,12 @@ fn responsive_rules() -> @css.Stylesheet {
       Global(@panels.port_selector().descendant(@css.tag(H2)), [
         FontSize(Px(14)),
       ]),
-      Global(@panels.port_selector().descendant(@css.tag(Strong)), [
-        FontSize(Clamp(Px(15), Vw(4.4), Px(20))),
-      ]),
+      Global(
+        @panels.port_selector().descendant(@css.selector(@design.metric)),
+        [FontSize(Clamp(Px(15), Vw(4.4), Px(20)))],
+      ),
       Global(@panels.port_selector(), [Gap([Px(4)])]),
-      Global(@panels.port_selector().descendant(@css.tag(Span)), [
-        FontSize(Px(12)),
-      ]),
+      Global(port_caption(), [FontSize(Px(12))]),
       Global(@css.selector(evidence_style), [FontSize(Px(12))]),
       Global(
         @panels.port_selector().has([@css.adjacent(@panels.port_selector())]),

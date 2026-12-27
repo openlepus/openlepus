@@ -34,6 +34,8 @@ pub fn negotiate(String, cookie? : String) -> Locale
 
 pub fn page_topics(Array[Card]) -> Array[@model.Topic]
 
+pub let probe_actions : Array[ProbeAction]
+
 pub fn service_lifetime(@model.NetworkService) -> UInt64
 
 pub fn trend_windows_seconds() -> Array[Int32]
@@ -184,9 +186,7 @@ pub(all) enum Element {
   DiagnosticAdvice
   ProbeTarget
   ProbeResolver
-  ProbeEcho
-  ProbeA
-  ProbeAAAA
+  Probe(ProbeAction)
   ProbeStatus
   ProbeOutput
   ListenerRefresh
@@ -400,9 +400,7 @@ pub(all) enum Message {
   ProbeTitle
   ProbeTarget
   ProbeResolver
-  ProbeEcho
-  ProbeA
-  ProbeAAAA
+  Probe(ProbeAction)
   ProbeLoading
   ProbeUnavailable
   ProbeInvalid
@@ -724,6 +722,13 @@ pub fn Message::params(Self) -> Map[String, String]
 pub(all) enum Port {
   Wan
   Lan
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ProbeAction {
+  Echo
+  A
+  AAAA
 }
 
 pub struct TrialEditor {
