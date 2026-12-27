@@ -1,0 +1,78 @@
+----
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/env",
+}
+----
+
+///|
+async fn main {
+  let args = @env.args()
+  guard args.length() == 2 && args[1].has_prefix("/") else {
+    fail("Pass the absolute path to a Spiro checkout")
+  }
+  let spiro = args[1]
+  let dir = "_build/guide"
+  @fs.mkdir(dir, recursive=true, allow_existing=true)
+  for name in ["author", "site"] {
+    let dest = dir + "/" + name
+    if @fs.exists(dest) {
+      @fs.remove(dest, recursive=true)
+    }
+    ignore(@process.run("cp", ["-R", name, dest]))
+  }
+  @fs.write_text(
+    dir + "/moon.work",
+    "members = [" + Json::string(spiro).stringify() + ", \"./author\"]\n",
+  )
+  ignore(
+    @process.run(
+      "moon",
+      ["build", "tools/spiro.mbtx", "--target", "native", "--release"],
+      cwd=spiro,
+    ),
+  )
+  let cli = spiro +
+    "/tools/_build/spiro.mbtx/native/release/build/single/single.exe"
+  for op in ["build", "check"] {
+    ignore(
+      @process.run(
+        "env",
+        [
+          "-u", "MOON_WORK", cli, op, "../site/styles", "--optimize", "--data-theme",
+          "tokens", "showcase",
+        ],
+        cwd=dir + "/author",
+      ),
+    )
+  }
+  let html = @process.run(
+    "moon",
+    ["run", ".", "--target", "native", "--deny-warn"],
+    cwd=dir + "/site",
+    extra_env={ "MOON_WORK": "off" },
+    stdout=Collect,
+  ).stdout_text()
+  guard html.contains("</html>") else { fail("Could not render the guide") }
+  @fs.write_text(
+    dir + "/index.html",
+    html
+    .replace_all(old="%CSS%", new=@fs.read_text(dir + "/site/styles/style.css"))
+    .replace_all(
+      old="%ART%",
+      new=@fs.read_text("art.svg").replace_all(
+        old="%MARK%",
+        new=@fs.read_text("../../assets/brand/symbol.svg").replace_all(
+          old="#3432E8",
+          new="#ffffff",
+        ),
+      ),
+    )
+    .replace_all(
+      old="%SYMBOL%",
+      new=@fs.read_text("../../assets/brand/symbol.svg"),
+    )
+    .replace_all(old="%JS%", new=@fs.read_text("guide.js")),
+  )
+}

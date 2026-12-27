@@ -1,0 +1,5 @@
+import {
+  "design/site/styles/showcase" @s,
+}
+
+pkgtype(kind: "executable")

@@ -1,0 +1,18 @@
+<svg width="100%" height="100%" viewBox="0 0 460 230" preserveAspectRatio="xMidYMid meet" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<defs>
+ <linearGradient id="violet" x2="1" y2=".6"><stop stop-color="#9faeff"/><stop offset=".5" stop-color="#5665fb"/><stop offset="1" stop-color="#3432e8"/></linearGradient>
+ <linearGradient id="glass" x2=".85" y2="1"><stop stop-color="#fff" stop-opacity=".9"/><stop offset=".65" stop-color="#cbd7ff" stop-opacity=".8"/><stop offset="1" stop-color="#819dff" stop-opacity=".9"/></linearGradient>
+ <linearGradient id="rim"><stop stop-color="#8797fc"/><stop offset=".5" stop-color="#edf6ff"/><stop offset="1" stop-color="#7283fc"/></linearGradient>
+ <pattern id="lines" width="72" height="36" patternUnits="userSpaceOnUse"><path d="M0 18 36 0 72 18 36 36Z" fill="none" stroke="#8792ec" stroke-width=".65" opacity=".35"/><circle cx="36" r="1.6" fill="#7c8aed"/></pattern>
+ <linearGradient id="fade"><stop stop-color="white" stop-opacity="0"/><stop offset=".45" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity=".3"/></linearGradient>
+ <mask id="mask"><rect width="460" height="230" fill="url(#fade)"/></mask>
+ <path id="tile" d="M-114 -8 -18 -56Q0 -65 18 -56L114 -8Q130 0 114 8L18 56Q0 65 -18 56L-114 8Q-130 0 -114 -8Z"/>
+</defs>
+<g mask="url(#mask)"><rect width="460" height="230" fill="url(#lines)"/><path d="M0 108 108 162 324 54 432 108 M36 18 360 180 460 130" fill="none" stroke="#7786fa"/><g fill="#5968ec" stroke="white" stroke-width="2"><circle cx="108" cy="162" r="5"/><circle cx="108" cy="54" r="5"/><circle cx="360" cy="180" r="5"/><circle cx="396" cy="90" r="4"/></g></g>
+<g transform="translate(242 79)">
+<use href="#tile" y="81" fill="#758aff" opacity=".16"/>
+<use href="#tile" y="73" fill="url(#rim)"/><use href="#tile" y="65" fill="url(#glass)" stroke="#94a6ff"/>
+<use href="#tile" y="42" fill="url(#rim)"/><use href="#tile" y="34" fill="url(#glass)" stroke="#fff" stroke-width="1.6"/>
+<use href="#tile" y="9" fill="#2928c1"/><use href="#tile" y="5" fill="#414bf3"/><use href="#tile" fill="url(#violet)" stroke="#bac8ff" stroke-width="1.4"/>
+<g transform="matrix(1 .5 -1 .5 0 -49)">%MARK%</g>
+</g></svg>
