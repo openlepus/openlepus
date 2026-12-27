@@ -114,6 +114,11 @@ pub fn Mdns::tick(self : Mdns, now_ms : UInt64) -> MdnsReply? {
 }
 
 ///|
+pub fn Mdns::next_due(self : Mdns) -> UInt64? {
+  self.due
+}
+
+///|
 pub fn Mdns::conflict(self : Mdns) -> Bool {
   self.claim is Conflict
 }

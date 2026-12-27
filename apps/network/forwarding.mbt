@@ -51,13 +51,24 @@ fn lab_radio_rules(wan : String) -> RadioRules raise {
 }
 
 ///|
-fn Wired::rules(self : Wired, s : @model.Settings) -> String raise {
+fn Wired::rules(
+  self : Wired,
+  s : @model.Settings,
+  mdns~ : Bool = @env.get_env_var("OPENLEPUS_MDNS") == Some("router"),
+) -> String raise {
   let { wan, lan, fixture, .. } = self
   let radio : RadioRules = match fixture {
     Some(lab) if lab.wireless_subnet is Some(_) => (lab.radio_rules)(wan)
     _ => { input: "", forward: "", nat: "", }
   }
   let subnet = s.port(Lan).network()
+  let discovery = if mdns && lan == "lan0" {
+    (
+      $|iifname "lan0" ip saddr \{subnet} ip daddr { 224.0.0.251, \{s.lan} } udp dport 5353 accept
+    )
+  } else {
+    ""
+  }
   let renewal = if s.wan_mode == Dhcp {
     "iifname \"\{wan}\" udp sport 67 udp dport 68 accept"
   } else {
@@ -78,6 +89,7 @@ fn Wired::rules(self : Wired, s : @model.Settings) -> String raise {
     $|  iifname "lo" accept
     $|  ct state established,related accept
     $|  \{renewal}
+    $|  \{discovery}
     $|  iifname "\{lan}" udp dport 67 accept
     $|  iifname "\{lan}" ip daddr \{s.lan} udp dport 53 accept
     $|  \{radio.input}

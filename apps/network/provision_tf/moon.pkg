@@ -1,0 +1,7 @@
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/env",
+  "openlepus/network/internal/identity",
+}
+
+pkgtype(kind: "executable")

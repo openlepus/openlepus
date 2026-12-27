@@ -288,3 +288,25 @@ async test "TF console filters link chatter without raising a quieter log level"
     assert_eq(@fs.read_text(path), if level > 6 { "6\n" } else { current })
   }
 }
+
+///|
+test "router discovery is opt-in and restricted to the current wired subnet" {
+  let wired = wired_ports(Some("wan"), Some("lan0"))
+  let initial = @model.Settings::initial()
+  assert_false(wired.rules(initial, mdns=false).contains("5353"))
+  let first = wired.rules(initial, mdns=true)
+  assert_true(
+    first.contains(
+      "iifname \"lan0\" ip saddr 10.42.0.0/24 ip daddr { 224.0.0.251, 10.42.0.1 } udp dport 5353 accept",
+    ),
+  )
+  assert_true(first.contains("ip daddr 10.42.0.1 udp dport 53 accept"))
+  let changed = wired.rules(alternative_settings(), mdns=true)
+  assert_true(
+    changed.contains("ip saddr 172.22.8.0/23 ip daddr { 224.0.0.251,"),
+  )
+  assert_false(changed.contains("10.42.0.1"))
+  assert_false(
+    lab_ports("eth1", "eth0").rules(initial, mdns=true).contains("5353"),
+  )
+}

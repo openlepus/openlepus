@@ -126,7 +126,10 @@ async fn prepare_bpi_r3() -> Unit {
       "/state",
       @fs.read_text("/proc/self/mounts"),
     )
-    let identity = @identity.load_local("/state")
+    let identity = @identity.load_local(
+      "/state",
+      mdns=@env.get_env_var("OPENLEPUS_MDNS") == Some("router"),
+    )
     for
       i, name in ["eth0", "eth1", "wan", "lan0", "lan1", "lan2", "lan3", "lan4"] {
       // The optional SFP port may fail PHY registration. Keep its slot

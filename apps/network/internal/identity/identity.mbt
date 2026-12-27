@@ -33,7 +33,7 @@ fn[S : @moonseed.Source] generate(source : S) -> Bytes raise {
 }
 
 ///|
-fn decode(record : Bytes) -> Identity raise {
+fn decode(record : Bytes, mdns~ : Bool = false) -> Identity raise {
   guard record.length() == 136 &&
     record[:8] == magic[:] &&
     record[104:] == @sha2.hash(record[:104], kind=Sha256)[:] else {
@@ -60,7 +60,14 @@ fn decode(record : Bytes) -> Identity raise {
     serial~,
     not_before=1577836800L,
     not_after=2208988800L,
-    exts={ ..@x509.Exts::empty(), san: [Ip(b"\x0a\x2a\x00\x01")], },
+    exts={
+      ..@x509.Exts::empty(),
+      san: if mdns {
+        [Ip(b"\x0a\x2a\x00\x01"), Dns("router.local")]
+      } else {
+        [Ip(b"\x0a\x2a\x00\x01")]
+      },
+    },
   )
   {
     id,
@@ -89,7 +96,7 @@ async fn read_record(path : String) -> Bytes {
 /// Called by the single network owner after validating and mounting p8.
 /// Only the explicit factory marker permits generation. A missing or
 /// damaged record is never interpreted as an uninitialized device.
-pub async fn load_local(root : String) -> Identity {
+pub async fn load_local(root : String, mdns~ : Bool = false) -> Identity {
   let path = root + "/identity"
   let directory = @fs.open(root, mode=ReadOnly)
   defer directory.close()
@@ -98,7 +105,7 @@ pub async fn load_local(root : String) -> Identity {
     let tmp = path + ".tmp"
     @fs.remove(tmp, allow_missing=true)
     let candidate = generate(@system.source)
-    ignore(decode(candidate))
+    ignore(decode(candidate, mdns~))
     @fs.write_binary(
       tmp,
       candidate,
@@ -111,9 +118,9 @@ pub async fn load_local(root : String) -> Identity {
     guard read_record(path) == candidate else {
       fail("TF identity readback failed")
     }
-    decode(candidate)
+    decode(candidate, mdns~)
   } else {
-    let identity = decode(bytes)
+    let identity = decode(bytes, mdns~)
     // A previous owner might have stopped after rename and before sync.
     directory.sync()
     identity
