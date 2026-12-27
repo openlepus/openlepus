@@ -119,3 +119,26 @@ or authorizes a reinstall.
 ## Before physical use
 
 Verify the manifest, actual sector count, GPT copies and whole-card readback. Preserve a known-good boot path. Never use the watchdog fault-injection image on hardware. A successful [emulated boot](testing.md#boot-from-a-virtual-microsd-card) cannot establish physical port mapping or cold-start reliability. Track those checks in [H1](https://github.com/openlepus/openlepus/issues/13).
+
+### Read-only HTTPS on the emulated Compact card
+
+For the MT7986 emulator only, provision a private [Rescue TLS identity](development.md)
+and build the TF-local root, Linux kernel and Compact stages as above. Set
+`OPENLEPUS_RESCUE_DHCP=1`, `OPENLEPUS_RESCUE_MDNS=1`,
+`OPENLEPUS_RESCUE_TLS=1`, `OPENLEPUS_RESCUE_QEMU_R3=1` and
+`OPENLEPUS_RESCUE_COMPACT=1` for the EFI build. Keep the Compact flag set
+for the disk build. Never transfer this emulator RNG profile to hardware.
+
+The Compact probe checks the protective MBR and both GPTs, including the
+partition arrays at their original locations in the 240 MiB image. Larger
+media work without relocating the backup GPT. The FIT and SquashFS magic
+checks identify candidate images only. They do not authorize installation.
+A missing root or failed root digest takes the independent EFI path. To
+inspect a healthy image, choose Web Rescue at the emulator boot menu.
+
+On an isolated wired link, use DHCP and an mDNS-capable OS resolver with
+no hosts overrides. Trust only the matching public certificate in a private
+test profile, then open https://rescue.local. Verify the entire virtual card
+digest before and after each diagnostic boot. Cold boot the healthy copy
+again to check the normal path. Use ARM64 virt with the Compact profile
+without the QEMU_R3 flag to check missing and ambiguous media separately.

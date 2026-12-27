@@ -1358,6 +1358,7 @@ fn r3_disk(
   local_tf~ : Bool = false,
   uboot~ : Bool = false,
   macs~ : Array[String]? = None,
+  web_rescue~ : Bool = false,
 ) -> async () -> Unit {
   () => {
     let (name, marker) = r3_disk_names(
@@ -1436,6 +1437,9 @@ fn r3_disk(
     commands.push("bootm 0x58000000")
     let fallback = if rescue || uboot {
       let recovery = []
+      if web_rescue {
+        recovery.push("setenv ethaddr 52:54:00:00:03:01")
+      }
       let executable = work +
         (if uboot { "/rescue.bin" } else { "/rescue.efi" })
       let payload = @fs.open(executable, mode=ReadOnly)
@@ -1577,8 +1581,18 @@ fn r3_pipeline(
     "/root.sqfs"
   let cache = board + "/firmware"
   let paths = [kernel, dtb, root_path]
+  let web_rescue = @env.get_env_var("OPENLEPUS_RESCUE_COMPACT") == Some("1")
+  guard !web_rescue || (compact_source is Some(_) && local_tf && rescue) else {
+    fail("Compact Web Rescue requires --tf-local --rescue --compact")
+  }
+  let efi = build +
+    (if web_rescue {
+      "/rescue-dhcp-mdns-tls-qemu_r3-compact.efi"
+    } else {
+      "/rescue.efi"
+    })
   if rescue {
-    paths.push(build + "/rescue.efi")
+    paths.push(efi)
   }
   if uboot {
     paths.push(build + "/rescue.bin")
@@ -1706,6 +1720,7 @@ fn r3_pipeline(
       local_tf~,
       uboot~,
       macs=hardware.map(r3_hardware_macs),
+      web_rescue~,
     ),
   )
   let boot = {
@@ -1781,8 +1796,7 @@ fn r3_pipeline(
     prepare &
     (sh["Stage standalone Rescue"] <+ "cp -- \{build}/rescue.bin \{work}/")
   } else if rescue {
-    prepare &
-    (sh["Stage SD Rescue EFI"] <+ "cp -- \{build}/rescue.efi \{work}/rescue.efi")
+    prepare & (sh["Stage SD Rescue EFI"] <+ "cp -- \{efi} \{work}/rescue.efi")
   } else {
     prepare
   }

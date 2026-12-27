@@ -1,9 +1,14 @@
-// Access to whole, present VirtIO media on the QEMU lab board.
+// Access to one whole, present device. The image selects the layout.
 #include <efi.h>
 extern EFI_BOOT_SERVICES *boot_services(void);
 static EFI_BLOCK_IO_PROTOCOL *disk;
 static EFI_PHYSICAL_ADDRESS buffer;
-enum { PAGES = 32, BLOCKS = PAGES * 4096 / 512, SECTORS = 145 * 2048 };
+enum { PAGES = 32, BLOCKS = PAGES * 4096 / 512 };
+#ifdef OPENLEPUS_RESCUE_COMPACT
+#define SECTORS (240 * 2048)
+#else
+#define SECTORS (145 * 2048)
+#endif
 
 int media_open(void) {
   EFI_BOOT_SERVICES *bs = boot_services();
@@ -35,7 +40,12 @@ int media_open(void) {
   bs->FreePool(list);
   if (result != 1)
     return result;
-  if (disk->Media->BlockSize != 512 || disk->Media->LastBlock != SECTORS - 1 ||
+  if (disk->Media->BlockSize != 512 ||
+#ifdef OPENLEPUS_RESCUE_COMPACT
+      disk->Media->LastBlock < SECTORS - 1 ||
+#else
+      disk->Media->LastBlock != SECTORS - 1 ||
+#endif
       disk->Media->IoAlign > 4096)
     return 3;
   // Block I/O buffers must satisfy the firmware's page alignment constraints.
@@ -57,6 +67,16 @@ int media_sector(int lba, unsigned char *dst) {
   boot_services()->CopyMem(dst, (void *)buffer, 512);
   return 0;
 }
+
+#ifdef OPENLEPUS_RESCUE_COMPACT
+extern int mbedtls_sha256(const unsigned char *, UINTN, unsigned char *, int);
+int media_digest(unsigned lba, unsigned count, unsigned char *digest) {
+  if (!disk || !count || count > BLOCKS || lba > SECTORS - count ||
+      disk->ReadBlocks(disk, disk->Media->MediaId, lba, count * 512, (void *)buffer))
+    return -1;
+  return mbedtls_sha256((void *)buffer, count * 512, digest, 0);
+}
+#endif
 
 int media_is_blank(int first) {
   static UINTN cursor;

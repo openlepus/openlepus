@@ -10,10 +10,7 @@ pub fn Locale::media_text(self : Locale, media : @rescue.Media) -> String {
     Blank => ("空白系统盘", "Blank system disk")
     Incomplete => ("发现未完成的安装", "Incomplete installation")
     Unsupported => ("不支持的磁盘布局", "Unsupported disk layout")
-    Damaged =>
-      (
-        "两个系统槽均无有效镜像头", "Neither slot has a valid image header",
-      )
+    Damaged => ("系统镜像头无效", "Invalid system image header")
     Recognized =>
       (
         "已识别系统布局，尚未验证镜像", "Layout recognized, images unverified",

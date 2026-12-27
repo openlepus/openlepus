@@ -103,10 +103,7 @@ async fn rescue_peer(port : String) -> Unit {
   defer @async.protect_from_cancel(() => allow.dispose())
   let headings = match media {
     "missing" => ["未检测到系统盘", "No system disk detected"]
-    "damaged" =>
-      [
-        "两个系统槽均无有效镜像头", "Neither slot has a valid image header",
-      ]
+    "damaged" => ["系统镜像头无效", "Invalid system image header"]
     "unverified" => ["未发现已知磁盘布局"]
     _ => fail("unknown Rescue media")
   }

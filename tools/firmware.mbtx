@@ -1,5 +1,6 @@
 ----
 import {
+  "moonbitlang/core/test",
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/process",
@@ -561,7 +562,10 @@ fn Profile::image(self : Profile) -> String {
 ///|
 fn profile(target : String, read : (String) -> String?) -> Profile raise {
   let flags = []
-  for name in ["PROBE", "DHCP", "DNS", "MDNS", "METRICS", "TLS", "QEMU_R3"] {
+  for
+    name in [
+      "PROBE", "DHCP", "DNS", "MDNS", "METRICS", "TLS", "QEMU_R3", "COMPACT",
+    ] {
     let key = "OPENLEPUS_RESCUE_" + name
     match read(key).unwrap_or("0") {
       "" | "0" => ()
@@ -584,6 +588,10 @@ fn profile(target : String, read : (String) -> String?) -> Profile raise {
   guard !flags.contains("MDNS") ||
     (flags.contains("DHCP") && !flags.contains("DNS")) else {
     fail("mDNS requires isolated DHCP without unicast DNS")
+  }
+  guard !flags.contains("COMPACT") ||
+    (flags.contains("TLS") && flags.contains("MDNS")) else {
+    fail("Compact Rescue requires HTTPS and mDNS")
   }
   guard !flags.contains("TLS") || target == "rescue" else {
     fail("TLS requires the read-only Rescue profile")
@@ -683,6 +691,13 @@ fn Payload::server(
     )
   }
   self.cc.push("-DOPENLEPUS_RESCUE")
+  if profile.flags.contains("COMPACT") {
+    self.cc.push("-DOPENLEPUS_RESCUE_COMPACT")
+    steps.push(
+      sh["Stage Compact probe"] <+
+        "cp platform/efi/rescue/compact.mbt \{server}/compact.mbt",
+    )
+  }
   let adapters = ["network"]
   for
     (name, flag) in [
@@ -1139,6 +1154,7 @@ async test "The DNS profile stages the same portable UDP service" {
       is ("OPENLEPUS_RESCUE_PROBE"
       | "OPENLEPUS_RESCUE_TLS"
       | "OPENLEPUS_RESCUE_MDNS"
+      | "OPENLEPUS_RESCUE_COMPACT"
       | "OPENLEPUS_RESCUE_QEMU_R3") {
       None
     } else {
@@ -1173,5 +1189,29 @@ async test "Rescue TLS stages credentials only inside the private EFI build" {
         assert_true(link.requires(step))
       }
     }
+  }
+}
+
+///|
+test "Compact diagnostics require DHCP, mDNS and TLS" {
+  for omit in ["MDNS", "TLS", "DHCP"] {
+    ignore(
+      @test.expect_error(() => {
+        ignore(
+          profile("rescue", key => {
+            if key != "OPENLEPUS_RESCUE_" + omit &&
+              key
+              is ("OPENLEPUS_RESCUE_TLS"
+              | "OPENLEPUS_RESCUE_MDNS"
+              | "OPENLEPUS_RESCUE_DHCP"
+              | "OPENLEPUS_RESCUE_COMPACT") {
+              Some("1")
+            } else {
+              None
+            }
+          }),
+        )
+      }),
+    )
   }
 }
