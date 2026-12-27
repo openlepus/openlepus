@@ -103,20 +103,11 @@ fn dashboard_stylesheet(self : StyleRegistry) -> String {
         .descendant(@css.tag(Img)),
         [Filter([Brightness(0), Invert(1)])],
       ),
-      Global(@css.class_name("icon"), [
-        Width(Px(19)),
-        Height(Px(19)),
-        Stroke(Paint(CurrentColor)),
-        Fill(None),
-        StrokeWidth([Number(1.85)]),
-        StrokeLinecap(Round),
-        StrokeLinejoin(Round),
-        FlexShrink(Number(0)),
-      ]),
+      Include(@design.icon),
       Group(
         [
-          @css.tag(H2).descendant(@css.class_name("icon")),
-          @css.tag(Summary).descendant(@css.class_name("icon")),
+          @css.tag(H2).descendant(@css.selector(@design.icon)),
+          @css.tag(Summary).descendant(@css.selector(@design.icon)),
         ],
         [Color(Var(@design.c_accent))],
       ),
@@ -147,7 +138,7 @@ fn dashboard_stylesheet(self : StyleRegistry) -> String {
       Group(
         [
           @css.universal().focus_visible(),
-          @css.class_name("file-picker").focus_within(),
+          @css.selector(@design.file_picker).focus_within(),
         ],
         [Outline([Px(3), Solid, Var(@design.c_accent)]), OutlineOffset(Px(2))],
       ),
@@ -173,7 +164,9 @@ fn dashboard_stylesheet(self : StyleRegistry) -> String {
         Global(@css.tag(Button).active(), [Transform([TranslateY(Px(1))])]),
       ]),
       Global(
-        @css.selector(@design.scope_hint).descendant(@css.class_name("icon")),
+        @css.selector(@design.scope_hint).descendant(
+          @css.selector(@design.icon),
+        ),
         [Width(Px(16))],
       ),
       IncludeRemaining,
@@ -277,10 +270,10 @@ fn dashboard_stylesheet(self : StyleRegistry) -> String {
         Padding([Px(0), Px(8)]),
         @design.caption,
       ]),
-      Global(@css.class_name("review").descendant(@css.class_name("icon")), [
-        Width(Px(15)),
-        Height(Px(15)),
-      ]),
+      Global(
+        @css.class_name("review").descendant(@css.selector(@design.icon)),
+        [Width(Px(15)), Height(Px(15))],
+      ),
       Group(
         [
           @css.class_name("dashboard"),
@@ -340,7 +333,7 @@ fn dashboard_stylesheet(self : StyleRegistry) -> String {
         MinHeight(Px(56)),
       ]),
       Global(
-        @css.tag(Summary).descendant(@css.class_name("icon").last_child()),
+        @css.tag(Summary).descendant(@css.selector(@design.icon).last_child()),
         [MarginInline([Auto, Px(0)])],
       ),
       Group(
@@ -348,10 +341,10 @@ fn dashboard_stylesheet(self : StyleRegistry) -> String {
           @css.tag(Details)
           .attr("open")
           .child(@css.tag(Summary))
-          .descendant(@css.class_name("icon").last_child()),
-          @css.class_name("editor-toggle")
+          .descendant(@css.selector(@design.icon).last_child()),
+          @css.selector(@design.disclosure)
           .attr_eq("aria-expanded", "true")
-          .descendant(@css.class_name("icon")),
+          .descendant(@css.selector(@design.icon)),
         ],
         [Transform([Rotate(Deg(180))])],
       ),
@@ -365,7 +358,7 @@ fn dashboard_stylesheet(self : StyleRegistry) -> String {
       ..traffic_rules(),
       ..network_rules(),
       ..settings_rules(),
-      ..transfer_rules,
+      ..@design.file_rules(),
       ..system_rules(),
       ..responsive_rules(),
       Group([@css.id("cursor"), @css.id("traffic-cursor")], [

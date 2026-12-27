@@ -218,7 +218,7 @@ fn start() -> Unit {
 ///|
 fn mount() -> Unit {
   bindings.clear()
-  bindings.on(@ui.FirmwareElement::Bundle.id(), "change", () => {
+  bindings.on_file(@ui.FirmwareElement::Bundle.id(), () => {
     guard !pending.val else { return }
     generation.val += 1
     let ticket = generation.val

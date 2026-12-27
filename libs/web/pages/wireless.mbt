@@ -6,7 +6,9 @@ fn wireless_card(lang : @ui.Locale, summary~ : Bool, editor~ : Bool) -> Html {
     tools.push(el(Span, attrs=[Id(WifiState)], [Text(lang.text(Reading))]))
   }
   if editor {
-    tools.push(editor_toggle(lang, form.editor, lang.text(form.toggle_label)))
+    tools.push(
+      editor_toggle(lang, form.editor, lang.text(form.toggle_label)).to_node(),
+    )
   }
   let heading = if editor {
     network_heading(lang.text(Wireless), "wifi", editor=form.editor)
@@ -15,7 +17,7 @@ fn wireless_card(lang : @ui.Locale, summary~ : Bool, editor~ : Bool) -> Html {
   }
   let content = [
     el(Div, attrs=[Inline(@design.split_row)], [
-      heading,
+      heading.to_node(),
       el(Div, attrs=[Inline(@design.split_row), Class("radio-meta")], tools),
     ]),
   ]

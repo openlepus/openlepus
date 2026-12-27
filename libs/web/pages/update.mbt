@@ -38,21 +38,17 @@ fn update_card(lang : @ui.Locale, tf~ : Bool) -> View {
 }
 
 ///|
-fn image_picker(lang : @ui.Locale) -> Html {
-  div("transfer", [
-    el(Label, attrs=[Class("file-picker")], [
-      el(Span, attrs=[Id(Firmware(Filename))], [Text(lang.text(ChooseFile))]),
-      Void(Input, [
-        Type("file"),
-        Id(Firmware(Bundle)),
-        Disabled,
-        Required,
-        AriaLabel(lang.text(Bundle)),
-      ]),
-    ]),
-    el(Span, attrs=[Id(Firmware(ImageInfo))], []),
-    node(@view.progress(Firmware(UploadProgress), lang.text(UploadBar))),
-  ])
+fn image_picker(lang : @ui.Locale) -> View {
+  @view.file_picker(
+    Firmware(Bundle),
+    lang.text(Bundle),
+    hint=lang.text(DropUpdate),
+    filename=(Firmware(Filename), lang.text(ChooseFile)),
+    info=Firmware(ImageInfo),
+    progress=(Firmware(UploadProgress), lang.text(UploadBar)),
+    disabled=true,
+    required=true,
+  )
 }
 
 ///|
@@ -66,7 +62,7 @@ fn install_controls(lang : @ui.Locale) -> Array[View] {
     @view.reading(UpdateHint, placeholder=lang.text(UpdateInfo)),
     @view.button(DiskSample, lang.text(DiskSample)),
     @view.feedback(DiskResult),
-    @view.from_node(image_picker(lang)),
+    image_picker(lang),
     @view.actions([
       @view.button(Firmware(Install), lang.text(Install), disabled=true),
       @view.button(Accept, lang.text(Accept), disabled=true),

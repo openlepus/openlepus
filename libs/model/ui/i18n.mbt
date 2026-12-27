@@ -304,6 +304,7 @@ pub(all) enum Message {
   TfBuild(label~ : String)
   UpdateInfo
   ChooseFile
+  DropUpdate
   Bundle
   Install
   Accept
@@ -1249,6 +1250,13 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
         (
           "选择适用于 ARM64 virt 的签名更新包，验证通过后将自动重启。",
           "Choose a signed update for ARM64 virt. The system will restart after verification.",
+        ),
+      )
+    DropUpdate =>
+      (
+        "drop_update",
+        (
+          "将更新包拖到此处，或点击选择", "Drop an update file here or click to browse",
         ),
       )
     ChooseFile =>

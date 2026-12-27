@@ -46,7 +46,7 @@ fn responsive_rules() -> @css.Stylesheet {
       ),
       Global(@css.tag(H1), [FontSize(Px(20))]),
       Group([@css.tag(H2), @css.tag(Summary)], [FontSize(Px(16)), Gap([Px(7)])]),
-      Global(@css.tag(H2).descendant(@css.class_name("icon")), [
+      Global(@css.tag(H2).descendant(@css.selector(@design.icon)), [
         Width(Px(18)),
         Height(Px(18)),
       ]),
@@ -172,7 +172,7 @@ fn responsive_rules() -> @css.Stylesheet {
       Global(
         @panels.port_selector()
         .descendant(@css.selector(@design.split_row))
-        .descendant(@css.class_name("icon")),
+        .descendant(@css.selector(@design.icon)),
         [Width(Px(16))],
       ),
       Global(@panels.port_selector().descendant(@css.tag(H2)), [Gap([Px(4)])]),

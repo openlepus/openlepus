@@ -7,7 +7,7 @@ fn interface_card(
   @panels.port_card(
     lang,
     port,
-    heading=(title, symbol) => @view.from_node(network_heading(title, symbol)),
+    heading=(title, symbol) => network_heading(title, symbol),
     details=if port == Wan && inline_probe {
       [@view.from_node(gateway_details(lang))]
     } else {
@@ -90,35 +90,23 @@ fn diagnostics_card(lang : @ui.Locale, tf~ : Bool, system~ : Bool) -> Html {
       el(Pre, attrs=[Id(ProcessRows), Tabindex(0)], []),
       node(@view.button(SpaceRefresh, lang.text(SpaceRefresh))),
       el(P, attrs=[Id(SpaceRows), AriaLive("polite")], []),
-      div(
-        "network-tables",
-        @model.NetworkTable::all().map(table => {
-          node(@view.button(TableButton(table), lang.text(TableButton(table))))
-        }),
-      ),
-      el(P, attrs=[Id(TableStatus), AriaLive("polite")], []),
-      el(
-        Div,
-        attrs=[
-          Id(TableRows),
-          Dir("ltr"),
-          Tabindex(0),
-          AriaLabelledby([TableStatus]),
-        ],
-        [],
-      ),
-      el(Template, [
-        el(Table, [
-          el(Thead, [el(Tr, [el(Th, [])])]),
-          el(Tbody, [el(Tr, [el(Td, [])])]),
-        ]),
-      ]),
-      div("table-pages", [
-        node(
-          @view.button(TablePrevious, lang.text(TablePrevious), disabled=true),
+      node(
+        @view.action_grid(
+          @model.NetworkTable::all().map(table => {
+            @view.button(
+              @ui.Element::TableButton(table),
+              lang.text(TableButton(table)),
+            )
+          }),
         ),
-        node(@view.button(TableNext, lang.text(TableNext), disabled=true)),
-      ]),
+      ),
+      node(@view.data_table(TableRows, status=TableStatus, ltr=true)),
+      node(
+        @view.pagination(
+          previous=(TablePrevious, lang.text(TablePrevious)),
+          next=(TableNext, lang.text(TableNext)),
+        ),
+      ),
       restart_panel(lang).to_node(),
       el(Div, attrs=[Class("proc-files")], [
         el(Strong, [Text(lang.text(ProcTitle))]),
@@ -261,22 +249,14 @@ fn editor_toggle(
   lang : @ui.Locale,
   editor : @ui.Editor,
   label : String,
-) -> Html {
-  el(
-    Button,
-    attrs=[
-      Type("button"),
-      Class("editor-toggle"),
-      Id(Toggle(editor)),
-      AriaLabelledby([ToggleLabel(editor), EditorTitle(editor)]),
-      Title(label),
-      AriaExpanded(false),
-      AriaControls(Panel(editor)),
-    ],
-    [
-      el(Span, attrs=[Id(ToggleLabel(editor))], [Text(lang.text(Settings))]),
-      icon("chevron-down"),
-    ],
+) -> View {
+  @view.disclosure(
+    Toggle(editor),
+    (ToggleLabel(editor), lang.text(Settings)),
+    title=label,
+    heading=EditorTitle(editor),
+    panel=Panel(editor),
+    indicator=page_symbol("chevron-down"),
   )
 }
 
@@ -285,12 +265,9 @@ fn network_heading(
   title : String,
   symbol : String,
   editor? : @ui.Editor,
-) -> Html {
-  let attrs : Array[Attribute] = match editor {
-    Some(editor) => [Id(EditorTitle(editor))]
-    None => []
-  }
-  el(H2, attrs~, [icon(symbol), Text(title)])
+) -> View {
+  let id = editor.map(id => @ui.Element::EditorTitle(id))
+  @view.heading(title, icon=page_symbol(symbol), id?)
 }
 
 ///|
@@ -329,7 +306,7 @@ fn settings_heading(
   toggle~ : String,
 ) -> View {
   @view.split_row([
-    @view.from_node(network_heading(title, symbol, editor~)),
-    @view.from_node(editor_toggle(lang, editor, toggle)),
+    network_heading(title, symbol, editor~),
+    editor_toggle(lang, editor, toggle),
   ])
 }

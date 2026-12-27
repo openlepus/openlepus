@@ -13,32 +13,13 @@ priv struct Dashboard {
 }
 
 ///|
-fn icon(name : String, theme~ : Bool = false) -> Html {
-  let attrs : Array[Attribute] = [Href("/icons.svg#" + name)]
-  if theme {
-    attrs.push(Id(ThemeIcon))
-  }
-  el(Svg, attrs=[Class("icon"), AriaHidden(true)], [el(Use, attrs~, [])])
+fn page_symbol(name : String, use_id? : @ui.Element) -> View {
+  @view.icon("/icons.svg#" + name, use_id?)
 }
 
 ///|
-fn icon_button(
-  symbol : String,
-  label : String,
-  attrs : Array[Attribute],
-  theme~ : Bool = false,
-) -> Html {
-  el(
-    Button,
-    attrs=[
-      Inline(@design.icon_control),
-      Type("button"),
-      AriaLabel(label),
-      Title(label),
-      ..attrs,
-    ],
-    [icon(symbol, theme~)],
-  )
+fn icon(name : String) -> Html {
+  page_symbol(name).to_node()
 }
 
 ///|
@@ -71,14 +52,20 @@ fn header(lang : @ui.Locale, scope : String) -> Html {
           ],
           [Text(lang.text(Language))],
         ),
-        icon_button("contrast", lang.text(Theme), theme=true, [
-          Id(Theme),
-          AriaPressed(false),
-        ]),
-        icon_button("circle-question-mark", lang.text(Help), [
-          Commandfor(Help),
-          Command("show-modal"),
-        ]),
+        node(
+          @view.icon_button(
+            Toggle(Theme, false),
+            lang.text(Theme),
+            icon=page_symbol("contrast", use_id=ThemeIcon),
+          ),
+        ),
+        node(
+          @view.icon_button(
+            ShowModal(Help),
+            lang.text(Help),
+            icon=page_symbol("circle-question-mark"),
+          ),
+        ),
       ]),
     ]),
   ])
@@ -93,7 +80,7 @@ fn card(
   body : Array[Html],
 ) -> Html {
   let id = @ui.Element::Heading(name)
-  let heading = el(H2, attrs=[Id(id)], [icon(symbol), Text(title)])
+  let heading = node(@view.heading(title, id~, icon=page_symbol(symbol)))
   let top = if tools.is_empty() {
     heading
   } else {
@@ -117,7 +104,14 @@ fn device_card(lang : @ui.Locale) -> Html {
       el(Dt, [Text(lang.text(Hostname))]),
       el(Dd, attrs=[Class("name")], [
         el(Span, attrs=[Id(Hostname), Dir("auto")], [Text("—")]),
-        icon_button("copy", lang.text(Copy), [Id(Copy), Disabled]),
+        node(
+          @view.icon_button(
+            Invoke(Copy),
+            lang.text(Copy),
+            icon=page_symbol("copy"),
+            disabled=true,
+          ),
+        ),
       ]),
       el(Dt, [Text(lang.text(Uptime))]),
       el(Dd, attrs=[Id(Uptime)], [Text("—")]),
@@ -155,10 +149,13 @@ fn memory_card(lang : @ui.Locale) -> Html {
     lang.text(Memory),
     "memory-stick",
     tools=[
-      icon_button("info", lang.text(MemoryHelp), [
-        Popovertarget(Calculation),
-        Class("tip"),
-      ]),
+      node(
+        @view.icon_button(
+          Popover(Calculation),
+          lang.text(MemoryHelp),
+          icon=page_symbol("info"),
+        ),
+      ),
       el(P, attrs=[Id(Calculation), Popover], [Text(lang.text(MemoryInfo))]),
     ],
     [
@@ -207,7 +204,13 @@ fn Dashboard::help_dialog(self : Dashboard) -> Html {
     [
       el(Div, attrs=[Inline(@design.split_row)], [
         el(H2, attrs=[Id(HelpTitle)], [Text(lang.text(Help))]),
-        icon_button("x", lang.text(Close), [Commandfor(Help), Command("close")]),
+        node(
+          @view.icon_button(
+            Close(Help),
+            lang.text(Close),
+            icon=page_symbol("x"),
+          ),
+        ),
       ]),
       el(H3, [Text(self.scope)]),
       el(P, [Text(lang.text(if self.router { NetworkInfo } else { HostInfo }))]),

@@ -187,43 +187,8 @@ fn network_rules() -> @css.Stylesheet {
       Font([Px(12), LineHeight(Number(1.5)), Family([Monospace])]),
     ]),
     Global(@css.id("probe-output").empty(), [Display(None)]),
-    Group([@css.class_name("network-tables"), @css.class_name("table-pages")], [
-      Display(Grid),
-      GridTemplateColumns([Repeat(2, [MinMax(Zero, Fr(1))])]),
-      Gap([Px(4), Px(8)]),
-    ]),
-    Group(
-      [
-        @css.class_name("network-tables").descendant(@css.tag(Button)),
-        @css.class_name("table-pages").descendant(@css.tag(Button)),
-      ],
-      [@design.control_height, Color(Var(@design.c_accent))],
-    ),
-    Group(
-      [
-        @css.id("table-rows").empty(),
-        @css.class_name("table-pages").not([
-          @css.has([@css.tag(Button).enabled()]),
-        ]),
-      ],
-      [Display(None)],
-    ),
-    Global(@css.id("table-rows"), [
-      MaxHeight(Min([Rem(24), Vh(50)])),
-      Overflow([Auto]),
-      Font([Px(12), LineHeight(Number(1.5)), Family([Monospace])]),
-    ]),
-    Global(
-      @css.id("table-rows").descendant(
-        @css.is_any([@css.tag(Th), @css.tag(Td)]),
-      ),
-      [
-        WhiteSpace(Nowrap),
-        TextAlign(Start),
-        Padding([Px(6), Px(8)]),
-        BorderTop([Px(1), Solid, Var(@design.c_border)]),
-      ],
-    ),
+    ..@design.navigation_rules(),
+    ..@design.table_rules(),
     Global(@css.id("diagnostic-alert"), [
       @design.caption,
       Color(Var(@design.c_warn)),

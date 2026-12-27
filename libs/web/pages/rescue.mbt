@@ -139,7 +139,7 @@ pub fn rescue_page(
               Id(Firmware(if repair { Repair } else { Provision })),
             ],
             [
-              image_picker(lang),
+              image_picker(lang).to_node(),
               el(Label, [
                 Void(Input, [Type("checkbox"), Id(Firmware(Approve)), Disabled]),
                 Text(
@@ -179,8 +179,5 @@ pub fn rescue_page(
       ]),
     ]),
   ])
-  let out = StringBuilder()
-  out.write_string("<!doctype html>")
-  page.write(out, identify=@ui.Element::id, colors=@design.colors)
-  out.to_string()
+  page.static_html(identify=@ui.Element::id, colors=@design.colors)
 }

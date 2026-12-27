@@ -10,7 +10,7 @@ fn traffic_rules() -> @css.Stylesheet {
       Padding([Px(0), Px(8)]),
       Gap([Px(6)]),
     ]),
-    Global(@css.id("traffic-pause").descendant(@css.class_name("icon")), [
+    Global(@css.id("traffic-pause").descendant(@css.selector(@design.icon)), [
       Width(Px(15)),
       Height(Px(15)),
     ]),
@@ -137,31 +137,13 @@ fn traffic_rules() -> @css.Stylesheet {
     ),
     Group(
       [
-        @css.class_name("steps").empty(),
         @css.id("activity-more").empty(),
         @css.id("activity-status").empty(),
         @css.id("activity-rows").empty(),
       ],
       [Display(None)],
     ),
-    Global(@css.class_name("steps"), [
-      WhiteSpace(PreLine),
-      BorderInlineStart([Px(3), Solid, Var(@design.c_accent)]),
-      Padding([Px(4), Px(10)]),
-      FontSize(Px(14)),
-      LineHeight(Number(1.6)),
-      OverflowWrap(Anywhere),
-    ]),
-    Group(
-      [
-        @css.class_name("steps").attr_eq("data-state", "warning"),
-        @css.class_name("steps").attr_eq("data-state", "error"),
-      ],
-      [BorderInlineStart([Px(3), Solid, Var(@design.c_warn)])],
-    ),
-    Global(@css.class_name("steps").attr_eq("data-state", "error"), [
-      Background([Var(@design.c_negative)]),
-    ]),
+    ..@design.operation_rules(),
     Global(@css.id("device-activity"), [
       Margin([Px(12), Px(0)]),
       OverflowWrap(Anywhere),
