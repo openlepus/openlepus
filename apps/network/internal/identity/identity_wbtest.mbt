@@ -104,12 +104,14 @@ async test "runtime publication is atomic and refuses a different live identity"
 test "router identity binds the local name and keeps the legacy certificate separate" {
   let record = generate(@system.source)
   let old = decode(record)
-  let named = decode(record,mdns=true)
+  let named = decode(record, mdns=true)
   let leaf = @x509.parse(@x509.pems(named.certificate)[0])
   assert_true(leaf.matches("10.42.0.1"))
   assert_true(leaf.matches("router.local"))
   assert_false(leaf.matches("rescue.local"))
-  assert_eq(named.fingerprint,decode(record,mdns=true).fingerprint)
-  assert_eq(named.id,old.id)
-  assert_false(@x509.parse(@x509.pems(old.certificate)[0]).matches("router.local"))
+  assert_eq(named.fingerprint, decode(record, mdns=true).fingerprint)
+  assert_eq(named.id, old.id)
+  assert_false(
+    @x509.parse(@x509.pems(old.certificate)[0]).matches("router.local"),
+  )
 }
