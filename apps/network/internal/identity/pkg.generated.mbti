@@ -2,7 +2,7 @@
 package "openlepus/network/internal/identity"
 
 // Values
-pub async fn load_local(String) -> Identity
+pub async fn load_local(String, mdns? : Bool) -> Identity
 
 // Errors
 
