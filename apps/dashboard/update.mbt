@@ -30,7 +30,7 @@ fn bind_update() -> Unit {
   if has(OpenSystem) {
     on_click(OpenSystem, () => {
       set_editor(System, true)
-      focus(@ui.Element::Panel(System).id())
+      @browser.focus(@ui.Element::Panel(System).id())
     })
   }
   on_click(Toggle(System), () => {
@@ -44,12 +44,12 @@ fn bind_update() -> Unit {
     }
     close_restart()
     attr(ResetForm, "data-state", "open")
-    focus(@ui.Element::ResetText.id())
+    @browser.focus(@ui.Element::ResetText.id())
   })
   on_click(CancelReset, () => {
     set_value(ResetText, "")
     attr(ResetForm, "data-state", "closed")
-    focus(@ui.Element::ShowReset.id())
+    @browser.focus(@ui.Element::ShowReset.id())
   })
   on_click(DoReset, () => {
     if value(ResetText) != @model.RESET_CONFIRMATION {
@@ -157,17 +157,12 @@ fn display_update(
 }
 
 ///|
-fn write_progress(id : String, percent : Int32) -> Unit {
-  @browser.by_id(id).progress(percent)
-}
-
-///|
 fn display_maintenance(
   stage : @model.Maintenance,
   fallback~ : Bool = false,
 ) -> Unit {
   localized(Maintenance, () => locale.get().maintenance_text(stage))
-  write_progress(
+  @browser.progress(
     @ui.FirmwareElement::WriteProgress.id(),
     if stage is Writing(percent~) {
       percent

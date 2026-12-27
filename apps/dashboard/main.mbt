@@ -265,7 +265,7 @@ fn main {
   active.val = Some(@subscription.Client::new(apply))
   if has(Resources) {
     topics.retain(t => t != Memory)
-    on_toggle(@ui.Element::Resources.id(), open => {
+    listeners.on_toggle(@ui.Element::Resources.id(), open => {
       if open && !topics.contains(Memory) {
         topics.push(Memory)
         client().subscribe([Memory])

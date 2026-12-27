@@ -4,7 +4,7 @@ fn bind_inspector(
   select : (Double) -> Unit,
   key : (String) -> Bool,
 ) -> Unit {
-  plot_events(id, select, key, false)
+  listeners.on_plot(id, select, key, hover=false)
 }
 
 ///|

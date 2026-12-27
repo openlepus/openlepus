@@ -56,12 +56,8 @@ fn settings_rules() -> @css.Stylesheet {
       @design.caption,
       OverflowWrap(Anywhere),
     ]),
-    Global(@css.class_name("fields"), [
-      Display(Grid),
-      GridTemplateColumns([Repeat(2, [MinMax(Zero, Fr(1))])]),
-      Gap([Px(10)]),
-    ]),
-    Global(@css.class_name("fields").descendant(@css.tag(Label)), [
+    Include(@design.form_grid),
+    Global(@css.selector(@design.form_grid).descendant(@css.tag(Label)), [
       Display(Flex),
       FlexDirection(Column),
       JustifyContent(SpaceBetween),
@@ -96,7 +92,7 @@ fn settings_rules() -> @css.Stylesheet {
     ]),
     Group(
       [
-        @css.class_name("fields").descendant(@css.tag(Input)),
+        @css.selector(@design.form_grid).descendant(@css.tag(Input)),
         @css.id("reset-text"),
       ],
       [

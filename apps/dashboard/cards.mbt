@@ -243,12 +243,9 @@ let last_leases : Ref[LeaseView?] = Ref(None)
 fn draw_leases(view : LeaseView) -> Unit {
   let leases = view.leases
   let list = @ui.Element::Leases.id()
-  trim_rows(list, leases.length())
+  @browser.trim_rows(list, leases.length())
   for i, lease in leases {
-    write_row(
-      list,
-      @ui.Element::LeaseRow.id(),
-      i,
+    @browser.write_row(list, @ui.Element::LeaseRow.id(), i, [
       if lease.name.is_empty() {
         tr(Unknown)
       } else {
@@ -257,7 +254,7 @@ fn draw_leases(view : LeaseView) -> Unit {
       lease.address,
       lease.mac,
       lease_time(lease, view),
-    )
+    ])
   }
 }
 

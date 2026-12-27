@@ -1,8 +1,6 @@
 ///|
 fn bind_language(changed : () -> Unit) -> Unit {
-  let node = @browser.by_id("language")
-  listeners.keep(node.listen("mousedown", event => event.prevent()))
-  listeners.keep(node.listen("click", _ => changed()))
+  listeners.on_click("language", changed, preserve_focus=true)
 }
 
 ///|
@@ -23,7 +21,7 @@ let translations : Map[String, () -> String] = Map([])
 fn localized(id : @ui.Element, render : () -> String) -> Unit {
   let key = id.id()
   translations[key] = render
-  dom_text(key, render())
+  @browser.set_text(key, render())
 }
 
 ///|
@@ -38,7 +36,7 @@ fn change_language() -> Unit {
   }
   locale.set(@ui.negotiate(language()))
   for id, render in translations {
-    dom_text(id, render())
+    @browser.set_text(id, render())
   }
   if has(Resources) {
     chart.render()

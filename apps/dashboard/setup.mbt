@@ -15,7 +15,7 @@ fn bind_setup() -> Unit {
       } else {
         Address(Lan)
       }
-      focus(target.id())
+      @browser.focus(target.id())
     })
   }
   let interrupted = Ref(false)

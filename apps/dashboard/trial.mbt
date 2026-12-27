@@ -75,21 +75,12 @@ fn show_review(editor : @ui.Editor, seconds : UInt64?) -> Unit {
 }
 
 ///|
-fn reveal_editor(toggle : String) -> Unit {
-  let node = @browser.by_id(toggle)
-  let panel = @browser.by_id(node.attr("aria-controls"))
-  if panel.top() + panel.height() > @browser.viewport_height() {
-    node.scroll_start()
-  }
-}
-
-///|
 fn toggle_editor(editor : @ui.Editor) -> Unit {
   let open = !expanded.contains(editor)
   set_editor(editor, open)
   // Only a local gesture should move the viewport. Another tab can
   // open a trial for review while the operator is editing elsewhere.
   if open {
-    reveal_editor(@ui.Element::Toggle(editor).id())
+    @browser.reveal_panel(@ui.Element::Toggle(editor).id())
   }
 }

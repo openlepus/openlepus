@@ -176,7 +176,7 @@ fn dashboard_stylesheet(self : Styles) -> String {
         @css.selector(@design.scope_hint).descendant(@css.class_name("icon")),
         [Width(Px(16))],
       ),
-      ..self.includes(),
+      IncludeRemaining,
       Global(@css.id("language"), [@design.caption, FontWeight(650)]),
       Global(@css.class_name("heading"), [
         Position(Sticky),

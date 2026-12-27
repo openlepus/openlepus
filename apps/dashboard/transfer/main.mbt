@@ -4,15 +4,8 @@ fn english() -> Bool {
 }
 
 ///|
-fn dom_text(id : String, value : String) -> Unit {
-  let node = @browser.by_id(id)
-  node.remove_attr("data-l-0")
-  node.set_text(value)
-}
-
-///|
 fn display(id : @ui.FirmwareElement, format : (@ui.Locale) -> String) -> Unit {
-  dom_text(id.id(), format(if english() { En } else { ZhCN }))
+  @browser.set_text(id.id(), format(if english() { En } else { ZhCN }))
 }
 
 ///|
@@ -26,13 +19,8 @@ fn text(id : @ui.FirmwareElement, value : String) -> Unit {
 }
 
 ///|
-fn dom_progress(id : String, percent : Int32) -> Unit {
-  @browser.by_id(id).progress(percent)
-}
-
-///|
 fn progress(percent : Int32) -> Unit {
-  dom_progress(@ui.FirmwareElement::UploadProgress.id(), percent)
+  @browser.progress(@ui.FirmwareElement::UploadProgress.id(), percent)
 }
 
 ///|
@@ -62,12 +50,7 @@ let generation : Ref[Int32] = Ref(0)
 ///|
 fn controls() -> Unit {
   for id in [@ui.FirmwareElement::Install, Bundle, Approve] {
-    if @browser.by_id(id.id()).exists() {
-      @browser.by_id(id.id()).toggle_attr(
-        "disabled",
-        locked.val || pending.val || !allowed.val,
-      )
-    }
+    @browser.set_disabled(id.id(), locked.val || pending.val || !allowed.val)
   }
 }
 
@@ -189,14 +172,13 @@ fn received(code : String, message : String, complete : Bool) -> Unit {
 
 ///|
 fn start() -> Unit {
-  guard !pending.val && @browser.by_id(@ui.FirmwareElement::Bundle.id()).valid() else {
+  guard !pending.val && @browser.valid(@ui.FirmwareElement::Bundle.id()) else {
     return
   }
   if recovery_mode.val && !allowed.val {
     return
   }
-  guard !recovery_mode.val ||
-    @browser.by_id(@ui.FirmwareElement::Approve.id()).checked() else {
+  guard !recovery_mode.val || @browser.checked(@ui.FirmwareElement::Approve.id()) else {
     show(Denied)
     return
   }
@@ -208,7 +190,7 @@ fn start() -> Unit {
   let ticket = generation.val
   uploading.keep(
     @transport.upload(
-      @browser.by_id(@ui.FirmwareElement::Bundle.id()).file(),
+      @browser.file(@ui.FirmwareElement::Bundle.id()),
       path.val,
       recovery_mode.val,
       150000,
@@ -236,36 +218,28 @@ fn start() -> Unit {
 ///|
 fn mount() -> Unit {
   bindings.clear()
-  bindings.keep(
-    @browser.by_id(@ui.FirmwareElement::Bundle.id()).listen("change", _ => {
-      guard !pending.val else { return }
-      generation.val += 1
-      let ticket = generation.val
-      preview.clear()
-      if recovery_mode.val {
-        @browser.by_id(@ui.FirmwareElement::Approve.id()).set_checked(false)
-      }
-      let file = @browser.by_id(@ui.FirmwareElement::Bundle.id()).file()
-      selected(file.name(), 0, None)
-      guard file.size() > 0 else { return }
-      preview.keep(
-        file.read(@rescue.SIGNATURE_BYTES, @rescue.SIGNED_HEADER_BYTES, buffer => {
-          if ticket == generation.val {
-            selected(file.name(), file.size(), Some(buffer))
-          }
-        }),
-      )
-    }),
-  )
-  bindings.keep(
-    @browser.by_id(@ui.FirmwareElement::Install.id()).listen("click", _ => {
-      start()
-    }),
-  )
-  if recovery_mode.val {
-    allowed.val = !@browser.by_id(@ui.FirmwareElement::Install.id()).has_attr(
-      "disabled",
+  bindings.on(@ui.FirmwareElement::Bundle.id(), "change", () => {
+    guard !pending.val else { return }
+    generation.val += 1
+    let ticket = generation.val
+    preview.clear()
+    if recovery_mode.val {
+      @browser.set_checked(@ui.FirmwareElement::Approve.id(), false)
+    }
+    let file = @browser.file(@ui.FirmwareElement::Bundle.id())
+    selected(file.name(), 0, None)
+    guard file.size() > 0 else { return }
+    preview.keep(
+      file.read(@rescue.SIGNATURE_BYTES, @rescue.SIGNED_HEADER_BYTES, buffer => {
+        if ticket == generation.val {
+          selected(file.name(), file.size(), Some(buffer))
+        }
+      }),
     )
+  })
+  bindings.on_click(@ui.FirmwareElement::Install.id(), start)
+  if recovery_mode.val {
+    allowed.val = !@browser.disabled(@ui.FirmwareElement::Install.id())
     bindings.keep(
       @transport.availability(enabled => {
         allowed.val = enabled

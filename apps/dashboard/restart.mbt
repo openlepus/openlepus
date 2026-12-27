@@ -58,11 +58,11 @@ fn bind_restart() -> Unit {
     text(RestartResult, "")
     attr(RestartForm, "data-state", "open")
     disabled(DoRestart, false)
-    focus(@ui.Element::CancelRestart.id())
+    @browser.focus(@ui.Element::CancelRestart.id())
   })
   on_click(CancelRestart, () => {
     close_restart()
-    focus(@ui.Element::ShowRestart.id())
+    @browser.focus(@ui.Element::ShowRestart.id())
   })
   on_click(DoRestart, () => {
     guard reviewed_boot.val is Some(restart) &&

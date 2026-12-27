@@ -166,7 +166,7 @@ fn open_service_review(review : ServiceReview, label : @ui.Message) -> Unit {
   set_label(ServiceRestartLabel, label)
   attr(ServiceRestartReview, "data-state", "open")
   disabled(ServiceRestartConfirm, false)
-  focus(@ui.Element::ServiceRestartCancel.id())
+  @browser.focus(@ui.Element::ServiceRestartCancel.id())
 }
 
 ///|

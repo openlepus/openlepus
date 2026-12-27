@@ -58,7 +58,7 @@ fn diagnostics_card(lang : @ui.Locale, tf~ : Bool, system~ : Bool) -> Html {
       el(Dl, rows),
       div("network-probe", [
         el(H3, [Text(lang.text(ProbeTitle))]),
-        div("fields", [
+        el(Div, attrs=[Inline(@design.form_grid)], [
           el(Label, [
             Text(lang.text(ProbeTarget)),
             Void(Input, [Type("text"), Id(ProbeTarget), Dir("ltr")]),

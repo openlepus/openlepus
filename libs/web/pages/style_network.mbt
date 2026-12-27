@@ -154,7 +154,9 @@ fn network_rules() -> @css.Stylesheet {
       Padding([Px(12), Px(0)]),
     ]),
     Global(
-      @css.class_name("network-probe").descendant(@css.class_name("fields")),
+      @css.class_name("network-probe").descendant(
+        @css.selector(@design.form_grid),
+      ),
       [GridTemplateColumns([MinMax(Zero, Fr(1))])],
     ),
     Global(

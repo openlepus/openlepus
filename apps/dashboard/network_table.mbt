@@ -1,11 +1,12 @@
 ///|
 fn write_table(id : String, rows : Array[Array[String]]) -> Unit {
-  @browser.by_id(id).table(rows)
+  @browser.table(id, rows)
 }
 
 ///|
 fn label_table(id : String, label : String, columns : String) -> Unit {
-  @browser.by_id(id).table_labels(
+  @browser.table_labels(
+    id,
     label,
     columns.split("\t").map(x => x.to_owned()).to_array(),
   )

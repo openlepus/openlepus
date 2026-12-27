@@ -11,7 +11,7 @@ pub fn port(
 }
 
 ///|
-let port_class = "interface"
+let port_style : @css.Style = @design.stack(6)
 
 ///|
 pub fn port_card(
@@ -27,7 +27,7 @@ pub fn port_card(
   }
   Element(
     Div,
-    [Class("card ports " + port_class)],
+    [Class("card ports"), Inline(port_style)],
     [
       Element(Div, [Class("row")], [
         heading(lang.text(title), symbol),
@@ -41,14 +41,14 @@ pub fn port_card(
 
 ///|
 pub fn port_selector() -> @css.Selector {
-  @css.class_name(port_class)
+  @css.selector(port_style)
 }
 
 ///|
 pub fn port_rules() -> @css.Stylesheet {
   let card = port_selector()
   [
-    Global(card, @design.stack(6)),
+    Include(port_style),
     Global(@css.class_name("network").child(card), [
       GridTemplateRows([Subgrid]),
       GridRow(Span(3)),

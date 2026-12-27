@@ -76,7 +76,7 @@ fn settings_card(lang : @ui.Locale) -> Html {
         Void(Input, [Type("checkbox"), Id(SetDhcp)]),
         Text(lang.text(WanDhcp)),
       ]),
-      div("fields", fields),
+      el(Div, attrs=[Inline(@design.form_grid)], fields),
       el(Label, [
         Void(Input, [Type("checkbox"), Id(SetHttp)]),
         Text(lang.text(AllowHttp)),

@@ -226,7 +226,7 @@ fn responsive_rules() -> @css.Stylesheet {
       ]),
       Global(@css.class_name("brand"), [FontSize(Px(16))]),
       Global(@css.tag(H1), [FontSize(Px(18))]),
-      Global(@css.class_name("fields"), [
+      Global(@css.selector(@design.form_grid), [
         GridTemplateColumns([MinMax(Zero, Fr(1))]),
       ]),
       Global(@css.class_name("segments").descendant(@css.tag(Button)), [

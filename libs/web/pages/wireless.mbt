@@ -24,7 +24,7 @@ fn wireless_card(lang : @ui.Locale, summary~ : Bool, editor~ : Bool) -> Html {
   if editor {
     content.push(
       trial_panel(lang, form, [
-        div("fields", [
+        el(Div, attrs=[Inline(@design.form_grid)], [
           el(Label, [
             Text(lang.text(Ssid)),
             Void(Input, [Type("text"), Id(WifiSsid)]),

@@ -11,9 +11,6 @@ pub let editor : @components.Editor[@ui.Element, @ui.Message] = @components.edit
 )
 
 ///|
-let group_class = "fields"
-
-///|
 pub fn reservations(lang : @ui.Locale) -> Html {
   Element(
     Div,
@@ -21,7 +18,7 @@ pub fn reservations(lang : @ui.Locale) -> Html {
     [
       Element(Strong, [], [Text(lang.text(Reservations))]),
       Element(Span, [Id(ReservationHint)], [Text(lang.text(ReservationHelp))]),
-      ..editor.nodes(key => lang.text(key), group=[Class(group_class)], input=[
+      ..editor.nodes(key => lang.text(key), group=[Inline(@design.form_grid)], input=[
         Dir("ltr"),
       ]),
     ],
@@ -48,7 +45,9 @@ fn reservation_rules() -> @css.Stylesheet {
       Padding([Px(6), Px(0)]),
       BorderBottom([Px(1), Solid, Var(@design.c_border)]),
     ]),
-    Global(list.descendant(@css.class_name(group_class)), [@design.columns(180)]),
+    Global(list.descendant(@css.selector(@design.form_grid)), [
+      @design.columns(180),
+    ]),
     Global(list.descendant(@css.tag(Button).enabled()), [
       Color(Var(@design.c_warn)),
       Background([Var(@design.c_page)]),
