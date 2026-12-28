@@ -2,6 +2,7 @@
 def category:
   if test("QueueAlreadyClosed|guest serial EOF") then "serial EOF"
   elif contains("missing serial output:") then "serial timeout"
+  elif contains("malformed UTF-8 input") then "malformed UTF-8"
   elif test("TimeoutError|timed out|deadline exceeded"; "i") then "timeout"
   elif contains("FAILED: udhcpc:") then "DHCP client"
   elif contains("FAILED:") then "assertion"
