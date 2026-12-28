@@ -6,4 +6,4 @@ import {
   "openlepus/model/ui",
 }
 
-supported_targets = "+wasm-gc+js"
+supported_targets = "+js"

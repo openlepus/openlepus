@@ -361,7 +361,6 @@ pub(all) enum Message {
   RecordMinutes(minutes~ : String, seconds~ : String)
   Next
   Sample(time~ : String, value~ : String)
-  LoadFailed
   LostUpdate
   Lost
   SwitchLanguage
@@ -1475,14 +1474,6 @@ fn Message::entry(self : Message) -> (String, (String, String)) {
     Next => ("next", ("等待下一次更新", "Waiting for the next reading"))
     Sample(time~, value~) =>
       ("sample", ("\{time}，已用 \{value}", "\{time}, \{value} used"))
-    LoadFailed =>
-      (
-        "load_failed",
-        (
-          "页面加载失败，请检查浏览器的 Wasm-GC 支持并重新加载",
-          "Page failed to load. Check browser support for Wasm-GC and reload.",
-        ),
-      )
     LostUpdate => ("lost_update", transfer_message(Interrupted))
     Lost =>
       (

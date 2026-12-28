@@ -47,5 +47,5 @@ moon update
 if [[ -n ${MOONBIT_SETUP_CACHE:-} && -d "$MOONBIT_SETUP_CACHE/core" ]]; then
   cp -a "$MOONBIT_SETUP_CACHE/core" "$MOON_HOME/lib/core/_build"
 else
-  moon -C "$MOON_HOME/lib/core" bundle --target llvm,wasm-gc,wasm
+  moon -C "$MOON_HOME/lib/core" bundle --target llvm,js,wasm
 fi

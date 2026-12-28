@@ -69,18 +69,17 @@ pub fn rescue_page(
         Void(Link, [Rel("icon"), Href("data:,")]),
         el(Title, [Text("OpenLepus OS · " + title)]),
         Sheet(style),
-        Void(Meta, [Name("ui-wasm-main"), Content("/diagnostics.wasm")]),
-        ..if writable {
+        ..if writable && platform.block_io() {
           [
             @html.Node::Void(Meta, [
-              Name("ui-wasm-recovery"),
-              Content("/recovery.wasm"),
+              Name("ui-module-recovery"),
+              Content("/recovery.js"),
             ]),
           ]
         } else {
           []
         },
-        el(Script, attrs=[Type("module"), Src("/diagnostics.js")], []),
+        el(Script, attrs=[Type("module"), Src("/app.js")], []),
       ],
     ),
     el(Body, [

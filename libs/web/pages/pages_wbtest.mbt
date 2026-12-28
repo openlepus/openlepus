@@ -283,11 +283,11 @@ test "Rescue subscribes in both profiles and only offers operations for known me
         assert_true(standalone.contains("data-state=\"unavailable\""))
         assert_false(standalone.contains("<button"))
         assert_false(standalone.contains("<form"))
-        assert_false(standalone.contains("/transfer.js"))
+        assert_false(standalone.contains("/recovery.js"))
         let has = (element : @ui.FirmwareElement) => {
           html.contains("id=\"\{element.id()}\"")
         }
-        assert_true(html.contains("src=\"/diagnostics.js\""))
+        assert_true(html.contains("src=\"/app.js\""))
         assert_true(has(Activity) && has(MediaNote))
         assert_eq(has(Check), media == Unverified)
         let template = writable && media == Unverified
@@ -372,13 +372,9 @@ test "Luna classes are shared across locales and coexist with semantic hooks" {
 }
 
 ///|
-test "dashboard pages declare only the selected runtime" {
-  for wasm in [true, false] {
-    let (pages, _) = dashboard_assets(wasm~)
-    for (_, _, html) in pages {
-      assert_eq(html.contains("ui-wasm-main"), wasm)
-      assert_eq(html.contains("/web.wasm"), wasm)
-      assert_true(html.contains("/bridge.js"))
-    }
+test "all dashboard variants load one application module" {
+  for (_, _, html) in dashboard_assets().0 {
+    assert_true(html.contains("/app.js"))
+    assert_false(html.contains(".wasm"))
   }
 }

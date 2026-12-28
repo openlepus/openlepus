@@ -19,7 +19,7 @@ async fn rescue_console(
       guard id > 0 &&
         id < slots.length() &&
         route >= 0 &&
-        route <= 9 &&
+        route <= 8 &&
         cmd[2] == b'\n' else {
         fail("invalid console command")
       }
@@ -86,8 +86,7 @@ async fn rescue_request(
   emit : (BytesView) -> Unit,
 ) -> Unit {
   let paths = [
-    "", "/", "/en", "/mark.webp", "/diagnostics.js", "/diagnostics.wasm", "/events",
-    "", "", "/transfer.js",
+    "", "/", "/en", "/mark.webp", "/app.js", "/recovery.js", "/events", "", "",
   ]
 
   let (host, target) = match resolver {

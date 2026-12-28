@@ -11,4 +11,4 @@ import {
   "openlepus/model/rescue",
 }
 
-supported_targets = "llvm+wasm-gc+js"
+supported_targets = "llvm+js"

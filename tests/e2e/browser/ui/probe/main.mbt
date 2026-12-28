@@ -1,5 +1,5 @@
 ///|
-/// Replace only the event stream. The real Wasm dashboard reads each
+/// Replace only the event stream. The real JS dashboard reads each
 /// frame through fetch, including cancellation and admission failures.
 fn main {
   win["inspectElement"] = @js.from_fn2(inspect_element)

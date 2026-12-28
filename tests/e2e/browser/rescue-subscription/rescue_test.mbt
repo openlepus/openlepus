@@ -136,7 +136,7 @@ async fn reconnect(
 }
 
 ///|
-/// A live event stream can outlast a stalled Wasm body.
+/// A live event stream can outlast a stalled JS body.
 async fn transfer(
   page : @playwright.Page,
   fixture : @runner.Fixture,
@@ -145,11 +145,11 @@ async fn transfer(
   freeze(page)
   @async.with_task_group(group => {
     group.spawn_bg(() => ignore(page.goto(url)))
-    ignore(page.wait_for_response("**/recovery.wasm"))
+    ignore(page.wait_for_response("**/recovery.js"))
   })
   let mut failed = false
   let failure = page.on_request_failed(r => {
-    if r.url().has_suffix("/recovery.wasm") {
+    if r.url().has_suffix("/recovery.js") {
       failed = true
     }
   })
@@ -233,7 +233,7 @@ async test "Rescue retires a stalled transfer module zh-CN" {
 }
 
 ///|
-async test "Wasm browser bindings deliver form events and release pending callbacks" {
+async test "JS browser bindings deliver form events and release pending callbacks" {
   for lang in ["en", "zh-CN"] {
     @runner.browser(
       (fixture, browser) => {
@@ -269,7 +269,7 @@ async test "Wasm browser bindings deliver form events and release pending callba
 }
 
 ///|
-async test "Wasm upload reports real byte progress and sends the selected file" {
+async test "JS upload reports real byte progress and sends the selected file" {
   for lang in ["en", "zh-CN"] {
     @runner.browser(
       (fixture, browser) => {

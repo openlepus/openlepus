@@ -87,11 +87,3 @@ fn apply() -> Unit {
     restart()
   }
 }
-
-///|
-fn resource(kind : Asset) -> Bytes {
-  match kind {
-    Bridge => bridge
-    Wasm => wasm
-  }
-}

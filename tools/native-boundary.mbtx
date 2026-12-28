@@ -40,10 +40,9 @@ async fn main {
     ],
     stdout=Collect,
   ).stdout_text()
-  // Browser imports use Wasm function references.
   let pointers = @process.run(
     "git",
-    ["grep", "-ow", "FuncRef", "--", "*.mbt", ":!apps/dashboard/**"],
+    ["grep", "-ow", "FuncRef", "--", "*.mbt"],
     stdout=Collect,
     accepted_exit_code=c => c == 0 || c == 1,
   ).stdout_text()

@@ -6,7 +6,7 @@ license = "Apache-2.0"
 
 preferred_target = "llvm"
 
-supported_targets = "llvm+wasm-gc+js"
+supported_targets = "llvm+js"
 
 import {
   "mizchi/luna@0.26.7",

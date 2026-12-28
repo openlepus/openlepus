@@ -645,7 +645,6 @@ pub(all) enum Message {
   RecordMinutes(minutes~ : String, seconds~ : String)
   Next
   Sample(time~ : String, value~ : String)
-  LoadFailed
   LostUpdate
   Lost
   SwitchLanguage

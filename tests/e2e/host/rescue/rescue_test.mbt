@@ -191,13 +191,19 @@ async fn standalone(kind : String, state : String) -> Unit {
       },
     }
     if kind == "missing" {
-      for path in ["mark.webp", "transfer.js"] {
-        let bytes = if path == "transfer.js" {
-          @lab.load("rescue-transfer.js")
+      for path in ["mark.webp", "app.js"] {
+        let bytes = if path == "app.js" {
+          @lab.load("rescue-diagnostics.js")
         } else {
           @fs.read_binary(@lab.root + "/apps/dashboard/public/" + path)
         }
-        assert_true(bytes.length() > 0 && bytes.length() <= 16000)
+        assert_true(!bytes.is_empty())
+        let wire = if path == "app.js" {
+          @lab.load("rescue-app.js.gz")
+        } else {
+          bytes
+        }
+        assert_true(wire.length() > 0 && wire.length() <= 16000)
         extra["OPENLEPUS_" + path] = @hex.encode(bytes)
       }
     }

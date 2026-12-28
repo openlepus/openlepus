@@ -22,12 +22,7 @@ fn apply() -> Unit {
 }
 
 ///|
-fn resource(kind : Asset) -> Bytes {
-  match kind {
-    Bridge => bridge
-    Wasm => b""
-  }
-}
+let recovery : Bytes = b""
 
 ///|
 fn interactive() -> Bool {

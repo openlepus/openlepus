@@ -23,7 +23,7 @@ priv struct Fixture {
 ///|
 async fn prepare(
   root : String,
-  pages : String,
+  _pages : String,
   lang : String,
   stall : Stall,
 ) -> Fixture {
@@ -56,36 +56,30 @@ async fn prepare(
   } else {
     form
   }
-  let script = if stall is Upload { "bridge" } else { "diagnostics" }
-  let entry = if stall is Upload { "web" } else { "diagnostics" }
   let html =
-    $|<!doctype html><html lang="\{lang}"><head><link rel=icon href="data:,"><meta name=ui-wasm-main content="/\{entry}.wasm"><meta name=ui-wasm-recovery content="/recovery.wasm"></head>
-    $|<body><h1></h1>\{form}<script type=module src=/\{script}.js></script></body></html>
+    $|<!doctype html><html lang="\{lang}"><head><link rel=icon href="data:,"><meta name=ui-module-recovery content="/recovery.js"></head>
+    $|<body><h1></h1>\{form}<script type=module src=/app.js></script></body></html>
   let assets = { "/": ("text/html", @utf8.encode(html)) }
-  async fn load(name : String) -> Bytes {
-    let path = if name == "web" {
-      "tests/e2e/ffi-client/_build/wasm-gc/release/build/openlepus/ffi-client/ffi-client.wasm"
-    } else {
-      root + "/" + name + "/" + name + ".wasm"
-    }
-    let bytes = @fs.read_file(path).binary()
-    assets["/" + name + ".wasm"] = ("application/wasm", bytes)
-    bytes
-  }
-  let children = if stall is (Module | Recovery) {
-    [load("recovery")]
-  } else {
-    []
-  }
-  let js = @build.adapter(
-    load(entry),
-    children~,
-    root="tests/e2e/rescue-fixture/.mooncakes/openlepus/ui",
-    shared="/transfer.js",
+  let ui = @env.get_env_var("OPENLEPUS_UI_ROOT").unwrap_or(
+    "tests/e2e/rescue-fixture/.mooncakes/openlepus/ui",
   )
-  assets["/" + script + ".js"] = ("text/javascript", @utf8.encode(js))
-  let transfer = @fs.read_file(pages + "/transfer.js")
-  assets["/transfer.js"] = ("text/javascript", transfer.binary())
+  let path = if stall is Upload {
+    "tests/e2e/ffi-client/_build/js/release/build/openlepus/ffi-client/ffi-client.js"
+  } else {
+    root + "/diagnostics/diagnostics.js"
+  }
+  assets["/app.js"] = (
+    "text/javascript",
+    @utf8.encode(@build.javascript(path, root=ui)),
+  )
+  if stall is (Module | Recovery) {
+    assets["/recovery.js"] = (
+      "text/javascript",
+      @utf8.encode(
+        @build.javascript(root + "/recovery/recovery.js", root=ui, child=true),
+      ),
+    )
+  }
   {
     stall,
     assets,
@@ -101,7 +95,7 @@ async fn prepare(
 
 ///|
 /// Use the HTTP parser for requests. Write directly to the socket so the
-/// response can stop before headers, after headers, or inside a Wasm body.
+/// response can stop before headers, after headers, or inside a JS body.
 async fn Fixture::serve(self : Fixture, tcp : @socket.Tcp) -> Unit {
   let connection = @http.ServerConnection::new(tcp)
   let request = connection.read_request()
@@ -170,7 +164,7 @@ async fn Fixture::serve(self : Fixture, tcp : @socket.Tcp) -> Unit {
   tcp.write(
     "HTTP/1.1 200 OK\r\nContent-Type: \{mime}\r\nContent-Length: \{data.length()}\r\nConnection: close\r\n\r\n",
   )
-  if request.path == "/recovery.wasm" {
+  if request.path == "/recovery.js" {
     self.loads += 1
     if self.loads == 1 && self.stall is Module {
       tcp.write(data[:8].to_owned())

@@ -43,10 +43,7 @@ async fn portable(target : String) -> Unit {
       guard pkg is { "supported-targets": Array(targets), .. } else {
         fail(name)
       }
-      assert_true(
-        targets.contains("LLVM") && targets.contains("WasmGC"),
-        msg=name,
-      )
+      assert_true(targets.contains("LLVM") && targets.contains("Js"), msg=name)
       decisions[name] = true
     }
   }
@@ -84,6 +81,6 @@ async test "llvm model decisions stay independent of adapters and presentation" 
 }
 
 ///|
-async test "wasm-gc model decisions stay independent of adapters and presentation" {
-  portable("wasm-gc")
+async test "js model decisions stay independent of adapters and presentation" {
+  portable("js")
 }

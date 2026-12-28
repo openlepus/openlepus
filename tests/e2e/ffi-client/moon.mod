@@ -2,9 +2,9 @@ name = "openlepus/ffi-client"
 
 version = "0.1.0"
 
-supported_targets = "wasm-gc"
+supported_targets = "js"
 
-preferred_target = "wasm-gc"
+preferred_target = "js"
 
 import {
   "openlepus/dashboard@0.1.0",

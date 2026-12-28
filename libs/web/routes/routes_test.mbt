@@ -4,8 +4,8 @@ fn firmware(verb : Bytes, path : String, writable~ : Bool) -> @routes.Route {
     verb[:],
     @utf8.encode(path)[:],
     mark=@utf8.encode(@assets.MARK_PATH)[:],
-    transfer=@utf8.encode(@assets.TRANSFER_PATH)[:],
-    serve_transfer=writable,
+    script=@utf8.encode(@assets.SCRIPT_PATH)[:],
+    serve_script=writable,
   )
 }
 
@@ -15,7 +15,7 @@ test "the same requests reach the shared resources or the target's own handler" 
     (path, expected) in [
       ("/", @routes.Route::Home),
       ("/mark.webp", Mark),
-      ("/transfer.js", Transfer),
+      ("/app.js", Script),
       ("/en", OtherGet),
       ("/events", OtherGet),
       ("/diagnostics.js", OtherGet),
@@ -23,13 +23,13 @@ test "the same requests reach the shared resources or the target's own handler" 
       ("/install", OtherGet),
       ("/missing", OtherGet),
       ("/mark.webp/missing", OtherGet),
-      ("/Transfer.js", OtherGet),
+      ("/Script.js", OtherGet),
     ] {
     assert_eq(@routes.dashboard(Get, path), expected)
     assert_eq(@routes.dashboard(Post, path), Submit)
     assert_eq(@routes.dashboard(Other, path), MethodNotAllowed)
     for writable in [false, true] {
-      let read : @routes.Route = if !writable && expected == Transfer {
+      let read : @routes.Route = if !writable && expected == Script {
         OtherGet
       } else {
         expected
@@ -49,7 +49,7 @@ test "Linux keeps the query while Rescue passes only the parsed read path" {
     (path, expected) in [
       ("/", @routes.Route::Home),
       ("/mark.webp", Mark),
-      ("/transfer.js", Transfer),
+      ("/app.js", Script),
     ] {
     let target = path + "?v=1"
     assert_eq(@routes.dashboard(Get, target), OtherGet)

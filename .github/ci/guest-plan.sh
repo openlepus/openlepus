@@ -34,7 +34,7 @@ elif [[ "$GITHUB_EVENT_NAME" == pull_request || "$GITHUB_EVENT_NAME" == merge_gr
       apps/rescue/*|platform/uboot/*|platform/efi/rescue/*|platform/efi/tls/*|services/firmware/*|libs/model/rescue/*)
         board=true
         selected+=(rescue boot media install efi) ;;
-      # Rescue embeds these assets and two Wasm modules with a 16,000-byte limit.
+      # Rescue embeds these assets and two JS modules with a 16,000-byte limit.
       apps/dashboard/public/mark.webp|apps/dashboard/diagnostics/*)
         selected+=(efi rescue) ;;
       apps/dashboard/recovery/*|apps/dashboard/transfer/*|apps/dashboard/transport/*|apps/manager/internal/scripts/*)

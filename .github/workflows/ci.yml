@@ -99,7 +99,7 @@ jobs:
           done
           moon run tools/command-registry.mbtx --target native --deny-warn -- check-shell services/shell/commands apps services
           moon run tools/command-registry.mbtx --target native --deny-warn -- check-shell-development services/shell/commands_development apps services
-          moon check --target llvm,wasm-gc --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
+          moon check --target llvm,js --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
           bash platform/freebsd/stage.sh
           moon run tools/e2e.mbtx -- model-imports
           git diff --exit-code -- '*.mbti'
@@ -108,9 +108,8 @@ jobs:
         run: |
           moon test tools/prove.mbtx --deny-warn
           moon run tools/prove.mbtx --target native --deny-warn -- z3
-      - name: Test LLVM and Wasm-GC and summarize MoonBit coverage
+      - name: Test LLVM and JS and summarize MoonBit coverage
         run: |
-          moon test apps/manager/internal/artifacts --release --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
           moon -C tests/service-observer test --deny-warn
           moon -C tests/e2e/rescue-fixture test --deny-warn
           moon test tools/browser.mbtx --target native --deny-warn
@@ -121,9 +120,9 @@ jobs:
           moon run tools/run.mbtx -- coverage --ci
       - name: Build services and browser client with their module defaults
         run: |
-          moon build apps/manager apps/manager/fixture apps/init/{lab,device} apps/network/{lab,device,dhcpd,dnsd,dnsfixture} apps/manager/guest apps/dashboard --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
+          moon build apps/manager apps/manager/fixture apps/init/{lab,device} apps/network/{lab,device,dhcpd,dnsd,dnsfixture} apps/manager/guest --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
           moon build apps/init/roles apps/network/{providers,providers_production,providers_development} --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
-          moon build apps/dashboard/diagnostics apps/dashboard/recovery --target wasm-gc --release --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
+          moon build apps/dashboard apps/dashboard/diagnostics apps/dashboard/recovery --target js --release --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
           moon run tools/e2e.mbtx -- entry
           moon run apps/manager/generate_bindings --target-dir "$OPENLEPUS_BUILD_DIR"
           git diff --exit-code -- libs/model/ui/elements.mbt
@@ -143,21 +142,11 @@ jobs:
           fi
       - name: Check dashboard recovery, subscriptions and responsive interactions
         run: |
-          npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
+          export OPENLEPUS_TEST_JITLESS=1
           # The upload probe uses intercepted Chrome responses and no firmware.
           moon -C tests/e2e/host test firmware/upload_probe_test.mbt --deny-warn
           moon run tools/e2e.mbtx -- dashboard-feed
           moon run tools/e2e.mbtx -- rescue-subscription
-          moon run tools/e2e.mbtx -- browser
-      - name: Verify the JS dashboard against the same browser scenarios
-        env:
-          OPENLEPUS_JS_ONLY: "1"
-        run: |
-          export PATH="$PWD/tests/e2e/node_modules/.bin:$PATH"
-          moon build apps/dashboard --target js --release --deny-warn --target-dir "$OPENLEPUS_BUILD_DIR"
-          moon run apps/manager/build_pages --target-dir "$OPENLEPUS_BUILD_DIR" -- --js
-          if grep -lE "ui-wasm|web[.]wasm" "$OPENLEPUS_BUILD_DIR"/pages/*.{html,list}; then exit 1; fi
-          moon run tools/e2e.mbtx -- dashboard-feed
           moon run tools/e2e.mbtx -- browser
       - name: Publish line coverage to Coveralls
         id: coveralls

@@ -48,7 +48,7 @@ async test "UEFI Rescue requires the matching offline trust anchor and host" {
         c == status
       })
       if status == 0 {
-        assert_true(result.stdout_text().contains("diagnostics.js"))
+        assert_true(result.stdout_text().contains("app.js"))
       }
     }
   })

@@ -48,3 +48,31 @@ runs:
       env:
         HIT: ${{ steps.packages.outputs.cache-hit }}
       run: echo "MoonBit package cache hit = ${HIT:-false}" >> "$GITHUB_STEP_SUMMARY"
+    # Remove this integration checkout when the UI package is published.
+    - name: Check out the UI candidate for dashboard integration
+      uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      with:
+        repository: openlepus/openlepus-ui
+        ref: 26513a54a89f6156f6647f57aad52f3ac71c90f5
+        path: .local/ui-next
+        persist-credentials: false
+        sparse-checkout: |
+          browser
+          compiler
+          components
+          design
+          html
+          i18n
+          reactive
+    - name: Resolve the UI candidate in the integration workspace
+      shell: bash
+      run: |
+        sed -i '/^members = \[/a\  "./.local/ui-next",' moon.work
+        sed -i '1a\  "../../../.local/ui-next",' tests/e2e/ffi-client/moon.work
+        echo "OPENLEPUS_UI_ROOT=$GITHUB_WORKSPACE/.local/ui-next" >> "$GITHUB_ENV"
+        printf 'members = [".", "../../../.local/ui-next"]\n' > tests/e2e/rescue-fixture/moon.work
+    - name: Install the pinned JS bundler
+      shell: bash
+      run: |
+        npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
+        echo "$GITHUB_WORKSPACE/tests/e2e/node_modules/.bin" >> "$GITHUB_PATH"

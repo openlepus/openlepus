@@ -6,7 +6,7 @@ OpenLepus shares MoonBit services across targets. The build selects the applicat
 
 ## Presentation
 
-The [dashboard](../apps/dashboard/) runs in the browser as Wasm-GC. It shares [typed models](../libs/model/) and validation with the device. The Web UI and [optional command line](../services/shell/) expose operations available to the caller. Maintenance commands can run directly or through the interactive `lsh` shell. The device checks access and validates requests against current state.
+The [dashboard](../apps/dashboard/) runs in the browser as MoonBit JS. It shares [typed models](../libs/model/) and validation with the device. The Web UI and [optional command line](../services/shell/) expose operations available to the caller. Maintenance commands can run directly or through the interactive `lsh` shell. The device checks access and validates requests against current state.
 
 Views subscribe to snapshots and changes. Reconnecting refreshes the view without replaying commands. A page owns drafts and language selection. The device owns configuration, deadlines and recovery.
 

@@ -8,7 +8,7 @@ The [page builder](../apps/manager/build_pages/main.mbt) lowers the English and 
 
 Compose the [tokens and primitives](../libs/web/pages/tokens.mbt) in a style such as `[..touch_square, Color(Var(c_sub))]`. Attach it with `Inline(icon_control)`. Reuse the same style object when other nodes or responsive selectors refer to it. The [lowering pass](../libs/web/pages/inline.mbt) assigns a shared private class. Keep IDs, accessible relationships and public hooks stable. The CSS compiler can combine adjacent matching declaration blocks without reordering the cascade.
 
-The browser selects prepared templates, clones rows and binds text, form values, accessibility attributes and SVG geometry. Chart coordinates are numeric data attributes consumed by static CSS. Do not parse markup from live data, mutate stylesheets or write inline styles. Keep drafts local through projection changes. Use [panel fields](../libs/web/panels/) for selectors shared by the page and Wasm client.
+The browser selects prepared templates, clones rows and binds text, form values, accessibility attributes and SVG geometry. Chart coordinates are numeric data attributes consumed by static CSS. Do not parse markup from live data, mutate stylesheets or write inline styles. Keep drafts local through projection changes. Use [panel fields](../libs/web/panels/) for selectors shared by the page and JS client.
 
 ## Service changes
 

@@ -11,7 +11,7 @@ pub(all) enum Verb {
 pub(all) enum Route {
   Home
   Mark
-  Transfer
+  Script
   OtherGet
   Submit
   MethodNotAllowed
@@ -26,8 +26,8 @@ fn[T : Eq] select(
   path : T,
   home~ : T,
   mark~ : T,
-  transfer~ : T,
-  serve_transfer~ : Bool,
+  script~ : T,
+  serve_script~ : Bool,
 ) -> Route {
   match verb {
     Other => MethodNotAllowed
@@ -37,8 +37,8 @@ fn[T : Eq] select(
         Home
       } else if path == mark {
         Mark
-      } else if serve_transfer && path == transfer {
-        Transfer
+      } else if serve_script && path == script {
+        Script
       } else {
         OtherGet
       }
@@ -52,8 +52,8 @@ pub fn dashboard(verb : Verb, target : String) -> Route {
     target,
     home="/",
     mark=@assets.MARK_PATH,
-    transfer=@assets.TRANSFER_PATH,
-    serve_transfer=true,
+    script=@assets.SCRIPT_PATH,
+    serve_script=true,
   )
 }
 
@@ -62,8 +62,8 @@ pub fn rescue(
   verb : BytesView,
   path : BytesView,
   mark~ : BytesView,
-  transfer~ : BytesView,
-  serve_transfer~ : Bool,
+  script~ : BytesView,
+  serve_script~ : Bool,
 ) -> Route {
   let parsed : Verb = if verb == b"GET"[:] {
     Get
@@ -72,5 +72,5 @@ pub fn rescue(
   } else {
     Other
   }
-  select(parsed, path, home=b"/"[:], mark~, transfer~, serve_transfer~)
+  select(parsed, path, home=b"/"[:], mark~, script~, serve_script~)
 }

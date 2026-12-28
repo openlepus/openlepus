@@ -10,7 +10,7 @@
     .client { fill: #eef0ff }
     .linux { fill: #e5f5f2 }
     .rescue { fill: #fff0dd }
-    .wasm-ink { fill: #4539be }
+    .shared-ink { fill: #4539be }
     .linux-ink { fill: #005d61 }
     .rescue-ink { fill: #8b4108 }
     .badge { fill: white; font-weight: 700; font-size: 14px; text-anchor: middle }
@@ -33,7 +33,7 @@
       .client { fill: #202947 }
       .linux { fill: #103639 }
       .rescue { fill: #412c20 }
-      .wasm-ink { fill: #c1c7ff }
+      .shared-ink { fill: #c1c7ff }
       .linux-ink { fill: #a1f0e3 }
       .rescue-ink { fill: #ffcb8b }
       .badge { fill: #14243b }
@@ -56,7 +56,7 @@
   <rect class="client" x="0" y="0" width="564" height="76" rx="13"/>
   <use href="#icon-browser" x="17" y="17" width="20" height="20" class="section-icon tone-client" aria-hidden="true"/>
   <text class="heading" x="45" y="33">交互层</text>
-  <text x="45" y="56">Web · Wasm GC</text>
+  <text x="45" y="56">Web · MoonBit JS</text>
   <path class="rule" d="M183 14V62M354 14V62"/>
   <text class="center label" x="268" y="33">管理页面</text>
   <text class="center" x="268" y="56">HTTPS · SSE</text>
@@ -110,11 +110,11 @@
   <text class="heading" x="44" y="402">可移植的 MoonBit 核心</text>
   <text class="meta" x="847" y="402">各平台共用</text>
   <rect class="card" x="17" y="417" width="410" height="86" rx="8"/>
-  <text class="center label wasm-ink" x="222" y="442">Sans-I/O 网络协议</text>
+  <text class="center label shared-ink" x="222" y="442">Sans-I/O 网络协议</text>
   <text class="center" x="222" y="465">DHCPv4 · DNS · mDNS · NTP</text>
   <text class="center" x="222" y="487">字节、事件与时间 → 动作与截止时间</text>
   <rect class="card" x="437" y="417" width="410" height="86" rx="8"/>
-  <text class="center label wasm-ink" x="642" y="442">共享模型与规则</text>
+  <text class="center label shared-ink" x="642" y="442">共享模型与规则</text>
   <text class="center" x="642" y="465">配置校验 · 设备状态 · 恢复决策</text>
   <text class="center" x="642" y="487">用 MoonBit Prove 验证关键不变量</text>
   <rect class="rescue" x="0" y="530" width="864" height="150" rx="13"/>

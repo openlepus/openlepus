@@ -1,43 +1,25 @@
 ///|
-pub async fn runtime() -> String {
-  @build.runtime()
+pub async fn dashboard() -> String {
+  @build.javascript(
+    @artifacts.path("js/release/build/openlepus/dashboard/dashboard.js"),
+    root=ui_root(),
+  )
 }
 
 ///|
-pub async fn adapter(
-  wasm : Bytes,
-  children~ : Array[Bytes] = [],
-  shared~ : String = "/transfer.js",
-) -> String {
-  @build.adapter(wasm, children~, shared~)
+/// A complete firmware response must fit the TCP send buffer.
+pub async fn firmware(name : String, child~ : Bool = false) -> Bytes {
+  let entry = @artifacts.path(
+    "js/release/build/openlepus/dashboard/\{name}/\{name}.js",
+  )
+  let path = @artifacts.path("rescue-\{name}.js")
+  @fs.write_text(path, @build.javascript(entry, child~, root=ui_root()))
+  @process.run("gzip", ["-9nc", path], stdout=Collect, accepted_exit_code=code => {
+    code == 0
+  }).stdout_binary()
 }
 
 ///|
-pub fn optimize(bytes : Bytes) -> Bytes raise {
-  @build.optimize_wasm(bytes)
-}
-
-///|
-pub async fn dashboard(wasm~ : Bool) -> String {
-  if !wasm {
-    let host = @artifacts.path("dashboard-host.js")
-    let scratch = if host.has_prefix("/") {
-      host
-    } else {
-      guard @env.current_dir() is Some(root) else {
-        fail("Cannot locate the UI build directory")
-      }
-      root + "/" + host
-    }
-    return @build.javascript(
-      @artifacts.path("js/release/build/openlepus/dashboard/dashboard.js"),
-      scratch~,
-    )
-  }
-  let path = if @env.args().contains("--deployed") {
-    @artifacts.path("pages/web.wasm")
-  } else {
-    @artifacts.dashboard_wasm()
-  }
-  adapter(@fs.read_binary(path))
+fn ui_root() -> String {
+  @env.get_env_var("OPENLEPUS_UI_ROOT").unwrap_or(".mooncakes/openlepus/ui")
 }

@@ -204,14 +204,7 @@ fn Session::respond(self : Session) -> Unit {
     }
     Events => subscribe()
     Check => reply(b"HTTP/1.0 204 No Content\r\nConnection: close\r\n\r\n", b"")
-    Diagnostics(kind) =>
-      reply(
-        kind.header(),
-        match kind {
-          Bridge => diagnostics
-          Wasm => observer
-        },
-      )
+    Diagnostics => reply(SCRIPT_HEADER, diagnostics)
     Page(english~, ..) => {
       emit_part(
         b"HTTP/1.0 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nX-Frame-Options: DENY\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
@@ -220,7 +213,7 @@ fn Session::respond(self : Session) -> Unit {
       ignore(send())
     }
     Logo => reply(MARK_HEADER, logo)
-    Asset(kind) => reply(kind.header(), resource(kind))
+    Recovery => reply(SCRIPT_HEADER, recovery)
     Forbidden =>
       reply(b"HTTP/1.0 403 Forbidden\r\nConnection: close\r\n\r\n", b"denied\n")
     TooLarge =>

@@ -191,8 +191,7 @@ fn plan(files : Array[String], options : ArrayView[String]) -> Plan raise {
         ])
       } else {
         moon.push([
-          "-C", "tests/e2e/ffi-client", "build", "--target", "wasm-gc", "--release",
-          "--deny-warn",
+          "-C", "tests/e2e/ffi-client", "build", "--target", "js", "--release", "--deny-warn",
         ])
         moon.push(["-C", "tests/e2e/rescue-fixture", "build", "--deny-warn"])
         moon.push([

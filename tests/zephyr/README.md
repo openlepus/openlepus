@@ -32,7 +32,7 @@ cc -Wall -Wextra -Werror clients.c -o "$out/clients"
 timeout -k 2 16 "$out/clients" "$out/zephyr/zephyr.elf"
 ```
 
-The [Ethernet clients](clients.c) check learning, forwarding, VLAN membership and port isolation across five independent links. Missing serial markers, unexpected frames or a timeout fail the test. The [portable switch rules](../../libs/model/switching/) also run on LLVM and Wasm-GC.
+The [Ethernet clients](clients.c) check learning, forwarding, VLAN membership and port isolation across five independent links. Missing serial markers, unexpected frames or a timeout fail the test. The [portable switch rules](../../libs/model/switching/) also run on LLVM and MoonBit JS.
 
 ## Management and recovery
 

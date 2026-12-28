@@ -2,7 +2,7 @@
 fn sample(stall : Stall) -> Fixture {
   {
     stall,
-    assets: { "/recovery.wasm": ("application/wasm", b"123456789") },
+    assets: { "/recovery.js": ("text/javascript", b"123456789") },
     events: None,
     requests: 0,
     retired: false,
@@ -31,13 +31,13 @@ async test "a stalled module sends eight bytes and the retry sends the entire bo
       server.run_forever((tcp, _) => fixture.serve(tcp))
     })
     @async.with_timeout(3000, () => {
-      let first = request(server.addr, "GET /recovery.wasm")
+      let first = request(server.addr, "GET /recovery.js")
       defer first.close()
       let header = first.read_until("\r\n\r\n").unwrap()
       assert_true(header.contains("Content-Length: 9"))
       assert_eq(first.read_exactly(8), b"12345678")
       assert_true(@async.with_timeout_opt(50, () => first.read_some()) is None)
-      let retry = request(server.addr, "GET /recovery.wasm")
+      let retry = request(server.addr, "GET /recovery.js")
       defer retry.close()
       assert_eq(retry.read_until("\r\n\r\n"), Some(header))
       assert_eq(retry.read_all().binary(), b"123456789")
