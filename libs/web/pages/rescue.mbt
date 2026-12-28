@@ -180,5 +180,5 @@ pub fn rescue_page(
     ]),
   ])
   ignore(try! page.binding_ids(identify=@ui.Element::id))
-  page.static_html(identify=@ui.Element::id, colors=@design.colors)
+  page.static_html(identify=@ui.Element::id)
 }

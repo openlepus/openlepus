@@ -135,7 +135,7 @@ test "data, accessibility attributes and text escape markup exactly once" {
   let input = "<雪&\"'>"
   let node = el(Span, attrs=[AriaLabel(input), DataState(input)], [Text(input)])
   let out = StringBuilder()
-  node.write(out, identify=@ui.Element::id, colors=@design.colors)
+  node.write(out, identify=@ui.Element::id)
   let escaped = "&lt;雪&amp;&quot;&#39;&gt;"
   assert_eq(
     out.to_string(),
@@ -329,7 +329,7 @@ fn Profile::html(
   lang~ : @ui.Locale = ZhCN,
   cards? : Array[@ui.Card],
 ) -> String {
-  let styles : StyleRegistry = { entries: [], optimize: true, }
+  let styles : StyleRegistry = { entries: [], }
   let other : @ui.Locale = if lang == En { ZhCN } else { En }
   self
   .view(lang~, cards?)
@@ -346,35 +346,24 @@ fn dashboard_css() -> String {
 }
 
 ///|
-test "inline styles share one generated class across locales and keep semantic hooks" {
+test "Luna classes are shared across locales and coexist with semantic hooks" {
   let (pages, css) = dashboard_assets()
   assert_eq(pages.length(), 10)
-  assert_eq(
-    css
-    .split(
-      ".u0{display:flex;align-items:center;justify-content:space-between;gap:8px}",
-    )
-    .count(),
-    2,
-  )
+  let classes = @css.attrs([@design.split_row]).class_name
   for item in pages {
-    assert_true(item.2.contains("class=\"u0\""))
+    assert_true(item.2.contains(classes))
     assert_false(item.2.contains(" style="))
     assert_false(item.2.contains("<style"))
   }
-  let styles : StyleRegistry = { entries: [], optimize: true, }
-  let node = el(
-    Span,
-    attrs=[Class("hint"), Inline([..@design.centered_row, @design.field_gap])],
-    [],
-  )
-  let tree = node.lower(styles)
-  assert_true(
-    tree.to_html(tree, identify=@ui.Element::id).contains("class=\"hint u0\""),
+  for name in classes.split(" ") {
+    assert_eq(css.split("." + name.to_owned() + "{").count(), 2)
+  }
+  let styles : StyleRegistry = { entries: [], }
+  let tree = el(Span, attrs=[Class("hint"), Inline(@design.split_row)], []).lower(
+    styles,
   )
   assert_true(
-    @css.compile(styles.entries).contains(
-      ".u0{display:flex;align-items:center;gap:8px",
-    ),
+    tree.to_html(tree, identify=@ui.Element::id).contains("hint " + classes),
   )
+  assert_eq(styles.compile(), @css.stylesheet([@design.split_row]))
 }

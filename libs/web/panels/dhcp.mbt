@@ -42,18 +42,3 @@ pub let dhcp : @components.ReadingsProps[
     },
   ],
 }
-
-///|
-fn dhcp_rules() -> @css.Stylesheet {
-  let summary = selector(dhcp.id)
-  [
-    Global(
-      summary.child(
-        @css.tag(Span)
-        .attr("data-state")
-        .not([@css.attr_eq("data-state", "ready")]),
-      ),
-      [Color(Var(@design.c_warn))],
-    ),
-  ]
-}

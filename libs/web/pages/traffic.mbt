@@ -131,7 +131,12 @@ fn traffic_section(lang : @ui.Locale) -> View {
     ),
     el(
       Div,
-      attrs=[Inline(@design.split_row), Class("traffic-axis"), Dir("ltr")],
+      attrs=[
+        Class("ui-split-row"),
+        Inline(@design.split_row),
+        Class("traffic-axis"),
+        Dir("ltr"),
+      ],
       [
         el(Span, attrs=[Id(TrafficSpan)], []),
         el(Span, attrs=[Id(TrafficWhen)], []),

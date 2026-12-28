@@ -14,16 +14,28 @@ fn wireless_card(lang : @ui.Locale, summary~ : Bool, editor~ : Bool) -> View {
     network_heading(lang.text(Wireless), "wifi")
   }
   let content = [
-    el(Div, attrs=[Inline(@design.split_row)], [
+    el(Div, attrs=[Class("ui-split-row"), Inline(@design.split_row)], [
       heading,
-      el(Div, attrs=[Inline(@design.split_row), Class("radio-meta")], tools),
+      el(
+        Div,
+        attrs=[
+          Class("ui-split-row"),
+          Inline(@design.split_row),
+          Class("radio-meta"),
+        ],
+        tools,
+      ),
     ]),
   ]
   if summary {
     content.append([
       el(Strong, attrs=[Id(WifiName), Dir("auto")], []),
       el(Span, attrs=[Id(WifiClients)], []),
-      el(Span, attrs=[Id(WifiWhen), Inline(evidence_style)], []),
+      el(
+        Span,
+        attrs=[Id(WifiWhen), Class("ui-evidence"), Inline(evidence_style)],
+        [],
+      ),
     ])
   }
   if editor {
@@ -41,7 +53,9 @@ fn wireless_card(lang : @ui.Locale, summary~ : Bool, editor~ : Bool) -> View {
   el(
     Div,
     attrs=[
+      Class("ui-card"),
       Inline(@design.card),
+      Class("ui-settings-panel"),
       Inline(@design.settings_panel),
       Class("wireless"),
     ],

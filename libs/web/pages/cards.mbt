@@ -133,7 +133,7 @@ fn Dashboard::status_bar(self : Dashboard) -> View {
     Div,
     attrs=[Class("heading"), Id(Status), DataState("loading")],
     [
-      el(Div, attrs=[Inline(@design.split_row)], [
+      el(Div, attrs=[Class("ui-split-row"), Inline(@design.split_row)], [
         el(H1, [
           Text(lang.text(if self.router { NetworkOverview } else { Overview })),
         ]),

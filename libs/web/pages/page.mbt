@@ -33,37 +33,43 @@ fn brand() -> View {
 ///|
 fn header(lang : @ui.Locale, scope : String) -> View {
   el(Header, [
-    el(Div, attrs=[Inline(@design.split_row), Class("wrap")], [
-      brand(),
-      actions([
-        el(Span, attrs=[Inline(@design.scope_hint)], [
-          icon("shield-check"),
-          Text(scope),
+    el(
+      Div,
+      attrs=[Class("ui-split-row"), Inline(@design.split_row), Class("wrap")],
+      [
+        brand(),
+        actions([
+          el(Span, attrs=[Class("ui-scope-hint"), Inline(@design.scope_hint)], [
+            icon("shield-check"),
+            Text(scope),
+          ]),
+          el(Span, attrs=[Class("ui-separator"), Inline(@design.separator)], []),
+          el(
+            Button,
+            attrs=[
+              Id(Language),
+              Inline(@design.icon_control),
+              Type("button"),
+              AriaLabel(
+                lang.text(Language) + " · " + lang.text(SwitchLanguage),
+              ),
+              Title(lang.text(SwitchLanguage)),
+            ],
+            [Text(lang.text(Language))],
+          ),
+          icon_button(
+            Toggle(Theme, false),
+            lang.text(Theme),
+            icon=page_symbol("contrast", use_id=ThemeIcon),
+          ),
+          icon_button(
+            ShowModal(Help),
+            lang.text(Help),
+            icon=page_symbol("circle-question-mark"),
+          ),
         ]),
-        el(Span, attrs=[Inline(@design.separator)], []),
-        el(
-          Button,
-          attrs=[
-            Id(Language),
-            Inline(@design.icon_control),
-            Type("button"),
-            AriaLabel(lang.text(Language) + " · " + lang.text(SwitchLanguage)),
-            Title(lang.text(SwitchLanguage)),
-          ],
-          [Text(lang.text(Language))],
-        ),
-        icon_button(
-          Toggle(Theme, false),
-          lang.text(Theme),
-          icon=page_symbol("contrast", use_id=ThemeIcon),
-        ),
-        icon_button(
-          ShowModal(Help),
-          lang.text(Help),
-          icon=page_symbol("circle-question-mark"),
-        ),
-      ]),
-    ]),
+      ],
+    ),
   ])
 }
 
@@ -80,11 +86,20 @@ fn card(
   let top = if tools.is_empty() {
     heading
   } else {
-    el(Div, attrs=[Inline(@design.split_row)], [heading, ..tools])
+    el(
+      Div,
+      attrs=[Class("ui-split-row"), Inline(@design.split_row)],
+      [heading, ..tools],
+    )
   }
   el(
     Section,
-    attrs=[Inline(@design.card), Class(name), AriaLabelledby([id])],
+    attrs=[
+      Class("ui-card"),
+      Inline(@design.card),
+      Class(name),
+      AriaLabelledby([id]),
+    ],
     [top, ..body],
   )
 }
@@ -194,7 +209,7 @@ fn Dashboard::help_dialog(self : Dashboard) -> View {
     Dialog,
     attrs=[Id(Help), AriaLabelledby([HelpTitle])],
     [
-      el(Div, attrs=[Inline(@design.split_row)], [
+      el(Div, attrs=[Class("ui-split-row"), Inline(@design.split_row)], [
         el(H2, attrs=[Id(HelpTitle)], [Text(lang.text(Help))]),
         icon_button(Close(Help), lang.text(Close), icon=page_symbol("x")),
       ]),
@@ -278,10 +293,8 @@ fn Profile::view(
 ///|
 /// Collect both locale trees once per profile. Resolve all references before
 /// serializing either asset so the same stylesheet serves every variant.
-pub fn dashboard_assets(
-  optimize~ : Bool = true,
-) -> (Array[(Profile, @ui.Locale, String)], String) {
-  let styles : StyleRegistry = { entries: [], optimize, }
+pub fn dashboard_assets() -> (Array[(Profile, @ui.Locale, String)], String) {
+  let styles : StyleRegistry = { entries: [], }
   let trees = [Profile::Host, Guest, Router, System, Tf].map(profile => {
     let zh = profile.view(lang=ZhCN).lower(styles)
     let en = profile.view(lang=En).lower(styles)

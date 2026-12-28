@@ -6,6 +6,7 @@ fn setup_prompt(lang : @ui.Locale) -> View {
     Section,
     attrs=[
       Id(Setup),
+      Class("ui-split-row"),
       Inline(@design.split_row),
       DataState("idle"),
       AriaLabelledby([Heading("setup")]),

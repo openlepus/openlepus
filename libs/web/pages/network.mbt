@@ -19,20 +19,28 @@ fn interface_card(
 ///|
 fn gateway_details(lang : @ui.Locale) -> View {
   let t = key => lang.text(key)
-  split_row(style=evidence_style, [
-    reading(WanSource, placeholder="—"),
-    inline_text([
-      Text(t(GatewayPing) + " "),
-      reading(GatewayTarget, placeholder="—", ltr=true),
-      Text(" · "),
-      reading(GatewayWhen, placeholder=t(Reading)),
-    ]),
-    inline_text([
-      Text(t(Resolver) + " "),
-      reading(WanResolver, placeholder="—", ltr=true),
-    ]),
-    reading(Internet, placeholder=t(InternetUnverified)),
-  ])
+  el(
+    Div,
+    attrs=[
+      Class("ui-split-row ui-evidence"),
+      Inline(@design.split_row),
+      Inline(evidence_style),
+    ],
+    [
+      reading(WanSource, placeholder="—"),
+      inline_text([
+        Text(t(GatewayPing) + " "),
+        reading(GatewayTarget, placeholder="—", ltr=true),
+        Text(" · "),
+        reading(GatewayWhen, placeholder=t(Reading)),
+      ]),
+      inline_text([
+        Text(t(Resolver) + " "),
+        reading(WanResolver, placeholder="—", ltr=true),
+      ]),
+      reading(Internet, placeholder=t(InternetUnverified)),
+    ],
+  )
 }
 
 ///|
@@ -177,10 +185,16 @@ fn clients_card(lang : @ui.Locale) -> View {
     tools=[el(Span, attrs=[Id(LeaseCount)], [])],
     [
       el(Span, attrs=[Id(ServiceHealth), Role("status")], []),
-      el(Div, attrs=[Inline(@design.split_row), Inline(evidence_style)], [
-        el(Span, [Text(t(LeaseInfo))]),
-        el(Span, attrs=[Id(LeaseWhen)], []),
-      ]),
+      el(
+        Div,
+        attrs=[
+          Class("ui-split-row"),
+          Inline(@design.split_row),
+          Class("ui-evidence"),
+          Inline(evidence_style),
+        ],
+        [el(Span, [Text(t(LeaseInfo))]), el(Span, attrs=[Id(LeaseWhen)], [])],
+      ),
       el(Span, attrs=[Id(LeaseEmpty)], [Text(t(Reading))]),
       el(Ul, attrs=[Id(Leases)], []),
       el(

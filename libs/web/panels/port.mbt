@@ -23,8 +23,9 @@ pub fn port_card(
     Wan => (Wan, Checking, "globe")
     Lan => (Lan, Local, "ethernet-port")
   }
-  card(
-    style=port_style,
+  Element(
+    Div,
+    [Class("ui-card ui-port"), Inline(@design.card), Inline(port_style)],
     [
       split_row([
         heading(lang.text(title), symbol),
@@ -37,27 +38,4 @@ pub fn port_card(
       ..details,
     ],
   )
-}
-
-///|
-pub fn port_selector() -> @css.Selector {
-  @css.selector(port_style)
-}
-
-///|
-pub fn port_rules() -> @css.Stylesheet {
-  let card = port_selector()
-  [
-    Include(port_style),
-    Global(@css.class_name("network").child(card), [
-      GridTemplateRows([Subgrid]),
-      GridRow(Span(3)),
-    ]),
-    Global(card.adjacent(card), [
-      BorderInlineStart([Px(1), Solid, Var(@design.c_border)]),
-      PaddingInlineStart(Clamp(Px(16), Vw(2), Px(32))),
-    ]),
-    Global(card.child(@css.selector(@design.split_row)), @design.spread(6)),
-    Global(card.descendant(@css.tag(H2)), [FontSize(Px(15))]),
-  ]
 }

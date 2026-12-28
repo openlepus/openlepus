@@ -1,155 +1,40 @@
 ///|
-fn rescue_styles(writable : Bool) -> @css.Stylesheet {
-  [
-    Global(@css.root(), [ColorScheme(Light)]),
-    Media(PrefersColorScheme(Dark), [Global(@css.root(), [ColorScheme(Dark)])]),
-    Global(@css.universal(), [BoxSizing(BorderBox)]),
-    Global(@css.tag(Body), [
-      Margin([Auto]),
-      Width(Min([Px(600), Percent(100) - Px(24)])),
-      Background([Var(@design.c_page)]),
-      Color(Var(@design.c_text)),
-      AccentColor(Var(@design.c_accent)),
-      Font([Px(15), LineHeight(Number(1.55)), Family([SystemUi, SansSerif])]),
-      FontVariantNumeric(TabularNums),
-      PaddingBottom(Max([Px(24), Env(SafeAreaInsetBottom)])),
-    ]),
-    Group(
-      [@css.tag(Header), @css.class_name("brand"), @css.class_name("row")],
-      [
-        Display(Flex),
-        AlignItems(Center),
-        JustifyContent(SpaceBetween),
-        @design.field_gap,
-      ],
-    ),
-    Global(@css.tag(Header), [
-      MinHeight(Px(60)),
-      BorderBottom([Px(1), Solid, Var(@design.c_border)]),
-    ]),
-    Global(@css.class_name("brand"), [
-      FontWeight(720),
-      FontSize(Px(18)),
-      LetterSpacing(Calc(Px(-55) / Number(100))),
-    ]),
-    Global(@css.class_name("brand").descendant(@css.tag(Img)), [
-      Width(Px(30)),
-      Height(Px(30)),
-    ]),
-    Media(PrefersColorScheme(Dark), [
-      Global(@css.class_name("brand").descendant(@css.tag(Img)), [
-        Filter([Brightness(0), Invert(1)]),
-      ]),
-    ]),
-    Global(@css.tag(A), [
-      Color(Var(@design.c_accent)),
-      Padding([Px(10), Px(0)]),
-      @design.control_height,
-      FontSize(Px(14)),
-    ]),
-    Group(
-      [
-        @css.universal().focus_visible(),
-        ..if writable {
-          [@css.selector(@design.file_picker).focus_within()]
-        } else {
-          []
-        },
-      ],
-      [Outline([Px(3), Solid, Var(@design.c_accent)]), OutlineOffset(Px(2))],
-    ),
-    Group([@css.tag(H1), @css.tag(Dl), @css.tag(P), @css.tag(Dd)], [
-      Margin([Px(0)]),
-    ]),
-    Global(@css.tag(Section), [Padding([Px(20), Px(0)])]),
-    Global(@css.tag(H1), [
-      MarginTop(Px(5)),
-      FontSize(Clamp(Px(22), Vw(5), Px(27))),
-      LineHeight(Number(1.3)),
-    ]),
-    Global(@css.tag(Strong), [Color(Var(@design.c_accent)), FontSize(Px(14))]),
-    Global(@css.class_name("row"), [
-      BorderTop([Px(1), Solid, Var(@design.c_border)]),
-      Padding([Px(12), Px(0)]),
-    ]),
-    Group([@css.tag(Dt), @css.tag(P)], [Color(Var(@design.c_sub))]),
-    Global(@css.tag(Dd), [FontWeight(600), OverflowWrap(Anywhere)]),
-    Global(@css.tag(P), [
-      BorderTop([Px(1), Solid, Var(@design.c_border)]),
-      Padding([Px(14), Px(0)]),
-      FontSize(Px(14)),
-    ]),
-    Global(@css.id("activity").not([@css.universal().empty()]), [
-      Display(Block),
-      MarginTop(Px(10)),
-      FontWeight(600),
-      Color(Var(@design.c_accent)),
-    ]),
-    Global(
-      @css.id("activity").is_any([
-        @css.attr_eq("data-state", "stale"),
-        @css.attr_eq("data-state", "interrupted"),
-        @css.attr_eq("data-state", "wrong_disk"),
-        @css.attr_eq("data-state", "update_failed"),
-        @css.attr_eq("data-state", "update_invalid"),
-      ]),
-      [Color(Var(@design.c_warn))],
-    ),
-    Global(@css.id("write-progress"), [
-      Width(Percent(100)),
-      AccentColor(Var(@design.c_secondary)),
-    ]),
-    Global(@css.tag(Button), [
-      MarginTop(Px(12)),
-      @design.control_height,
-      Font([Inherit]),
-      FontWeight(600),
-      Color(Var(@design.c_page)),
-      Background([Var(@design.c_accent)]),
-      Border([Zero]),
-      @design.control_radius,
-      Padding([Px(9), Px(14)]),
-      Cursor(Pointer),
-    ]),
-    Global(@css.tag(Button).disabled(), [
-      Background([Var(@design.c_soft)]),
-      Color(Var(@design.c_muted)),
-      Cursor(Default),
-    ]),
-    Media(MaxWidth(Px(480)), [Global(@css.tag(Button), [Width(Percent(100))])]),
-    ..if writable {
-      writable_styles()
-    } else {
-      []
-    },
-  ]
-}
-
-///|
-fn writable_styles() -> @css.Stylesheet {
-  [
-    ..@design.file_rules(),
-    Global(@css.class_name("operation"), [
-      Display(Grid),
-      Gap([Px(12)]),
-      BorderTop([Px(1), Solid, Var(@design.c_border)]),
-    ]),
-    Global(@css.tag(Label).has([@css.id("approve")]), [
-      Display(Flex),
-      AlignItems(Center),
-      Gap([Px(9)]),
-      @design.control_height,
-      Cursor(Pointer),
-    ]),
-    Global(@css.id("approve"), [
-      Margin([Px(0)]),
-      Width(Px(18)),
-      Height(Px(18)),
-      FlexShrink(Number(0)),
-    ]),
-    Global(@css.class_name("operation").descendant(@css.tag(Button)), [
-      Margin([Px(0)]),
-    ]),
-    Global(@css.id("update-result").empty(), [Display(None)]),
-  ]
+fn rescue_styles(writable : Bool) -> String {
+  let base =
+    #|:root{color-scheme:light}
+    #|@media (prefers-color-scheme:dark){:root{color-scheme:dark}
+    #|}
+    #|*{box-sizing:border-box}
+    #|body{margin:auto;width:min(600px,(100% - 24px));background:var(--page);color:var(--text);accent-color:var(--accent);font:15px/1.55 system-ui,sans-serif;font-variant-numeric:tabular-nums;padding-bottom:max(24px,env(safe-area-inset-bottom))}
+    #|header,.brand,.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+    #|header{min-height:60px;border-bottom:1px solid var(--border)}
+    #|.brand{font-weight:720;font-size:18px;letter-spacing:calc(-55px/100)}
+    #|.brand img{width:30px;height:30px}
+    #|@media (prefers-color-scheme:dark){.brand img{filter:brightness(0) invert(1)}
+    #|}
+    #|a{color:var(--accent);padding:10px 0px;min-height:44px;font-size:14px}
+    #|*:focus-visible,.ui-file-picker:focus-within{outline:3px solid var(--accent);outline-offset:2px}
+    #|h1,dl,p,dd{margin:0px}
+    #|section{padding:20px 0px}
+    #|h1{margin-top:5px;font-size:clamp(22px,5vw,27px);line-height:1.3}
+    #|strong{color:var(--accent);font-size:14px}
+    #|.row{border-top:1px solid var(--border);padding:12px 0px}
+    #|dt,p{color:var(--sub)}
+    #|dd{font-weight:600;overflow-wrap:anywhere}
+    #|p{border-top:1px solid var(--border);padding:14px 0px;font-size:14px}
+    #|#activity:not(*:empty){display:block;margin-top:10px;font-weight:600;color:var(--accent)}
+    #|#activity:is([data-state="stale"],[data-state="interrupted"],[data-state="wrong_disk"],[data-state="update_failed"],[data-state="update_invalid"]){color:var(--warn)}
+    #|#write-progress{width:100%;accent-color:var(--secondary)}
+    #|button{margin-top:12px;min-height:44px;font:inherit;font-weight:600;color:var(--page);background:var(--accent);border:0;border-radius:6px;padding:9px 14px;cursor:pointer}
+    #|button:disabled{background:var(--soft);color:var(--muted);cursor:default}
+    #|@media (max-width:480px){button{width:100%}
+    #|}
+  let extra =
+    #|.operation{display:grid;gap:12px;border-top:1px solid var(--border)}
+    #|label:has(#approve){display:flex;align-items:center;gap:9px;min-height:44px;cursor:pointer}
+    #|#approve{margin:0px;width:18px;height:18px;flex-shrink:0}
+    #|.operation button{margin:0px}
+    #|#update-result:empty{display:none}
+  @design.theme +
+  (if writable { base + @design.file_rules + extra } else { base })
 }

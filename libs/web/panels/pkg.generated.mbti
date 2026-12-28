@@ -5,7 +5,6 @@ import {
   "openlepus/model",
   "openlepus/model/ui",
   "openlepus/ui/components",
-  "openlepus/ui/css",
   "openlepus/ui/html",
 }
 
@@ -21,10 +20,6 @@ pub let install : @components.ButtonProps[@ui.Element, @ui.Message]
 pub fn port(@ui.Port) -> Array[@components.Field[@ui.Element, @model.PortStatus, Reading]]
 
 pub fn port_card(@ui.Locale, @ui.Port, heading~ : (String, String) -> @html.Node[@ui.Element], details~ : Array[@html.Node[@ui.Element]]) -> @html.Node[@ui.Element]
-
-pub fn port_rules() -> Array[@css.SheetRule]
-
-pub fn port_selector() -> @css.Selector
 
 pub fn probe(@ui.ProbeAction) -> @components.Action[@ui.Message, @ui.ProbeAction]
 
@@ -49,8 +44,6 @@ pub let show_reset : @components.ButtonProps[@ui.Element, @ui.Message]
 pub let show_restart : @components.ButtonProps[@ui.Element, @ui.Message]
 
 pub let upload : @components.FilePicker[@ui.FirmwareElement]
-
-pub fn wired_rules() -> Array[@css.SheetRule]
 
 // Errors
 
