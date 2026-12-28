@@ -1,16 +1,28 @@
 // SPDX-License-Identifier: Apache-2.0
 
 ///|
-extern "C" fn consume_boot_request() -> Int32 = "direct_boot_consume"
+#borrow(data)
+extern "C" fn write_sectors(lba : Int32, count : Int32, data : Bytes) -> Int32 = "media_write"
 
 ///|
-extern "C" fn checking(slot : Int32, trial : Int32) -> Unit = "direct_boot_check"
+// Direct boot consumes the whole sector. The adapter flushes and verifies it.
+fn consume_boot_request() -> Int32 {
+  write_sectors(@rescue.TRIAL_SECTOR, 1, Bytes::make(@rescue.SECTOR_BYTES, 0))
+}
 
 ///|
-extern "C" fn failed(slot : Int32) -> Unit = "direct_boot_failed"
+fn digest_text(bytes : BytesView) -> String {
+  let digits = b"0123456789abcdef"
+  let text = StringBuilder()
+  for byte in bytes {
+    text.write_char(digits[byte.to_int() >> 4].to_char())
+    text.write_char(digits[byte.to_int() & 15].to_char())
+  }
+  text.to_string()
+}
 
 ///|
-#borrow(header)
+#borrow(header, actual)
 extern "C" fn handoff(
   slot : Int32,
   trial : Int32,
@@ -19,12 +31,18 @@ extern "C" fn handoff(
   kernel : Int32,
   archive : Int32,
   header : Bytes,
+  actual : Bytes,
 ) -> Int32 = "direct_boot_start"
 
 ///|
 fn start_boot_slot(slot : Int32, trial : Int32) -> Unit {
-  checking(slot, trial)
-  defer failed(slot)
+  let name = match slot {
+    0 => "A"
+    1 => "B"
+    _ => return
+  }
+  console("OpenLepus EFI: checking slot \{name} trial=\{trial}\r\n\u0000")
+  defer console("OpenLepus EFI: failed slot \{name}\r\n\u0000")
   let start = if slot == 0 {
     @rescue.SLOT_A_SECTOR
   } else {
@@ -36,16 +54,24 @@ fn start_boot_slot(slot : Int32, trial : Int32) -> Unit {
   }
   let offset = (layout.archive_offset - @rescue.SIGNATURE_BYTES) /
     @rescue.SECTOR_BYTES
-  ignore(
-    handoff(
-      slot,
-      trial,
-      start,
-      start + offset,
-      layout.kernel,
-      layout.archive,
-      header,
-    ),
+  let actual = Bytes::make(32, 0)
+  let status = handoff(
+    slot,
+    trial,
+    start,
+    start + offset,
+    layout.kernel,
+    layout.archive,
+    header,
+    actual,
+  )
+  let (component, expected) = match status {
+    1 => ("kernel", header[32:64])
+    2 => ("archive", header[64:96])
+    _ => return
+  }
+  console(
+    "OpenLepus EFI: sha256 for \{component} \{digest_text(actual[:])} != \{digest_text(expected)}\r\n\u0000",
   )
 }
 

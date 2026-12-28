@@ -34,9 +34,6 @@ extern "C" fn deliver_packet(size : Int32) -> Unit = "deliver_packet"
 extern "C" fn begin_poll() -> Int32 = "begin_poll"
 
 ///|
-extern "C" fn announce_listener() -> Unit = "announce_listener"
-
-///|
 extern "C" fn now_ms() -> UInt32 = "sys_now"
 
 ///|

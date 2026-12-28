@@ -697,6 +697,10 @@ fn Payload::server(
   let steps : Array[Plan] = []
   if self.standalone {
     steps.push(
+      sh["Select standalone media"] <+
+        "cp platform/uboot/media.mbt \{server}/media.mbt",
+    )
+    steps.push(
       task("Select AArch64 ELF", () => {
         let path = server + "/moon.mod"
         let text = @fs.read_text(path)

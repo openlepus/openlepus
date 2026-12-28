@@ -194,9 +194,6 @@ fn packet_kind(size : Int32) -> Int32 {
 }
 
 ///|
-extern "C" fn report_unavailable(service : Int32) -> Unit = "unavailable"
-
-///|
 let start_resolver : Ref[() -> Int32] = Ref(() => 0)
 
 ///|
@@ -212,7 +209,7 @@ fn init {
   start_services.val = () => {
     let ready = (start_resolver.val)()
     if dhcp_start(seconds(), ready) != 0 {
-      report_unavailable(2)
+      console("DHCP unavailable\r\n\u0000")
     }
   }
   stop_services.val = () => {

@@ -232,7 +232,7 @@ fn init {
       1
     } else {
       ignore(dns_stop())
-      report_unavailable(1)
+      console("DNS unavailable\r\n\u0000")
       0
     }
   }

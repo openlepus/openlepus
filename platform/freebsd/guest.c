@@ -96,6 +96,3 @@ int lan_activate(unsigned subnet) {
   snprintf(cmd, sizeof cmd, "/bin/sh /activate %u >>/run/changes 2>&1", subnet);
   return system(cmd);
 }
-void lan_report(int n, int result, int actual) {
-  fprintf(stderr, "switch %d rc=%d actual=%d\n", n, result, actual);
-}

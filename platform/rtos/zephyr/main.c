@@ -118,7 +118,8 @@ int read_command(void) {
   return command;
 }
 
-void profile_done(int command) { printk("P4 profile=%c\n", command); }
+// The switch thread borrows a bounded NUL-terminated ASCII line.
+void switch_log(const char *line) { printk("%s\n", line); }
 
 // One packet per turn. Return zero on timeout, otherwise port and byte count.
 int read_frame(uint8_t *input, int cap) {
@@ -157,11 +158,4 @@ int write_frame(int port, const uint8_t *output, int size) {
   }
   net_pkt_unref(copy);
   return result;
-}
-
-void report_frame(int port, int mask, const uint32_t *counts) {
-  printk("P4 in=%d mask=%d", port, mask);
-  for (int i = 0; i < 25; ++i)
-    printk(" %u", counts[i]);
-  printk("\n");
 }

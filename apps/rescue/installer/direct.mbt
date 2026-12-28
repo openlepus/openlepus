@@ -1,24 +1,5 @@
 ///|
-extern "C" fn begin_scan(
-  action : Int32,
-  slot : Int32,
-  prefix : Int32,
-  size : Int32,
-) -> Int32 = "stream_prepare"
-
-///|
 extern "C" fn write_block(sector : Int32, size : Int32) -> Int32 = "stream_store"
-
-///|
-fn Stream::prepare_stream(
-  self : Stream,
-  action : Int32,
-  slot : Int32,
-  prefix : Int32,
-  size : Int32,
-) -> Int32 {
-  finish_scan(begin_scan(action, slot, prefix, size), size, self.pump)
-}
 
 ///|
 const COMPACT = false
@@ -33,17 +14,26 @@ fn Stream::prepare_target(
   } else {
     repair_target()
   }
+  // StreamCursor already derived the prefix from the authenticated
+  // dimensions. Check the staged extent before opening the native write gate.
+  let plan = cursor.plan
   guard (
       self.slot == @rescue.SLOT_A_SECTOR ||
       (self.action == Repair && self.slot == @rescue.SLOT_B_SECTOR)
     ) &&
-    self.prepare_stream(
-      operation_id(self.action),
-      self.slot,
-      self.used,
-      cursor.plan.payload,
-    ) ==
-    0 else {
+    self.used == plan.prefix &&
+    plan.payload > 0 &&
+    plan.payload <= @rescue.MAX_PACKAGE_BYTES &&
+    plan.payload % @rescue.SECTOR_BYTES == 0 else {
+    return 4
+  }
+  let status = begin_prepare(
+    operation_id(self.action),
+    self.slot,
+    plan.prefix,
+    plan.payload,
+  )
+  guard finish_scan(status, plan.payload, true, self.pump) == 0 else {
     return 4
   }
   0

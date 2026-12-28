@@ -18,7 +18,9 @@ fn nonce() -> UInt64 {
 extern "C" fn activate(subnet : Int32) -> Int32 = "lan_activate"
 
 ///|
-extern "C" fn report_switch(n : Int32, result : Int32, actual : Int32) -> Unit = "lan_report"
+fn report_switch(n : Int32, result : Int32, actual : Int32) -> Unit {
+  eprintln("switch \{n} rc=\{result} actual=\{actual}")
+}
 
 ///|
 fn lan_set(n : Int32) -> Int32 {

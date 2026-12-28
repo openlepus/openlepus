@@ -13,8 +13,6 @@ int reserve_upload(int length) {
     return -1;
   peak = PAGES * 4096;
   stage_bind((unsigned char *)base, PAGES * 4096);
-  extern void allow_upload(void);
-  allow_upload();
   return 0;
 }
 

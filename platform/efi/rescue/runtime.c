@@ -6,6 +6,7 @@
 #define HEAP_LIMIT (64 * 1024)
 static EFI_SYSTEM_TABLE *st;
 static EFI_HANDLE image_handle;
+void rescue_console(CHAR16 *text) { st->ConOut->OutputString(st->ConOut, text); }
 EFI_BOOT_SERVICES *boot_services(void) { return st->BootServices; }
 EFI_HANDLE application_handle(void) { return image_handle; }
 EFI_SIMPLE_TEXT_OUT_PROTOCOL *boot_console(void) { return st->ConOut; }
