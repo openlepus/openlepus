@@ -1,7 +1,11 @@
 ///|
 /// Independent Ethernet peer for QEMU's length-prefixed stream. The only
 /// host listener is an ephemeral loopback socket. No host DHCP is involved.
-let mac : Bytes = @network.client(10)
+priv struct WiredPeer {
+  mac : Bytes
+  xid : Bytes
+  dns_id : Int32
+}
 
 ///|
 let gateway : Bytes = b"\x52\x54\x00\x00\x12\x01"
@@ -13,17 +17,17 @@ let server : Bytes = @network.router_ip
 let broadcast : Bytes = @network.all
 
 ///|
-
-///|
-fn dhcp(id : Bytes, requested : Bytes?) -> Bytes {
+fn WiredPeer::dhcp(self : WiredPeer, id : Bytes, requested : Bytes?) -> Bytes {
   let options = match requested {
     None => b""
     Some(ip) => @lab.join_bytes([b"\x32\x04", ip, b"\x36\x04", server])
   }
   let msg = @lab.join_bytes([
-    b"\x01\x01\x06\x00OLP\x01\x00\x00\x80\x00",
+    b"\x01\x01\x06\x00",
+    self.xid,
+    b"\x00\x00\x80\x00",
     Bytes::make(16, 0),
-    mac,
+    self.mac,
     Bytes::make(202, 0),
     b"\x63\x82\x53\x63\x35\x01",
     if requested is None {
@@ -41,9 +45,12 @@ fn dhcp(id : Bytes, requested : Bytes?) -> Bytes {
 }
 
 ///|
-
-///|
-async fn receive(socket : @socket.Tcp, port : Int32, address? : Bytes) -> Bytes {
+async fn WiredPeer::receive(
+  self : WiredPeer,
+  socket : @socket.Tcp,
+  port : Int32,
+  address? : Bytes,
+) -> Bytes {
   @async.with_timeout(10000, () => {
     for ;; {
       let frame = @network.packet(socket)
@@ -59,9 +66,9 @@ async fn receive(socket : @socket.Tcp, port : Int32, address? : Bytes) -> Bytes 
             @lab.join_bytes([
               b"\x00\x00\x00\x2a",
               gateway,
-              mac,
+              self.mac,
               b"\x08\x06\x00\x01\x08\x00\x06\x04\x00\x02",
-              mac,
+              self.mac,
               ip,
               gateway,
               frame[28:32].to_owned(),
@@ -89,7 +96,7 @@ async fn receive(socket : @socket.Tcp, port : Int32, address? : Bytes) -> Bytes 
         },
       )
       assert_true(frame[6:12] == gateway[:] && frame[26:30] == server[:])
-      let dest = if port == 67 { broadcast } else { mac }
+      let dest = if port == 67 { broadcast } else { self.mac }
       let target = address.unwrap_or(b"\xff\xff\xff\xff")
       assert_true(frame[:6] == dest[:] && frame[30:34] == target[:])
       let n = @lab.u16(frame, offset + 4)
@@ -102,7 +109,8 @@ async fn receive(socket : @socket.Tcp, port : Int32, address? : Bytes) -> Bytes 
 }
 
 ///|
-async fn exchange(
+async fn WiredPeer::exchange(
+  self : WiredPeer,
   socket : @socket.Tcp,
   id : Bytes,
   requested : Bytes?,
@@ -110,20 +118,20 @@ async fn exchange(
   let start = @async.now()
   @network.udp(
     socket,
-    mac,
+    self.mac,
     broadcast,
     Bytes::make(4, 0),
     Bytes::make(4, 255),
     68,
     67,
-    dhcp(id, requested),
+    self.dhcp(id, requested),
   )
-  let msg = receive(socket, 67)
+  let msg = self.receive(socket, 67)
   guard msg.length() >= 240 &&
     msg[:3] == b"\x02\x01\x06"[:] &&
-    msg[4:8] == b"OLP\x01"[:] &&
+    msg[4:8] == self.xid[:] &&
     msg[236:240] == b"\x63\x82\x53\x63"[:] &&
-    msg[28:34] == mac[:] else {
+    msg[28:34] == self.mac[:] else {
     fail("unexpected BOOTP reply")
   }
   let opts = @lab.dhcp_options(msg)
@@ -166,7 +174,64 @@ async fn exchange(
 }
 
 ///|
-async fn service_client(kind : Int32) -> Unit {
+async fn WiredPeer::verify(
+  self : WiredPeer,
+  socket : @socket.Tcp,
+  prefix : Bytes,
+) -> Bytes {
+  let mac = self.mac
+  let id = @lab.join_bytes([prefix, mac])
+  let offer = self.exchange(socket, id, None)
+  let address = self.exchange(socket, id, Some(offer))
+  socket.write(
+    @lab.join_bytes([
+      b"\x00\x00\x00\x2a",
+      broadcast,
+      mac,
+      b"\x08\x06\x00\x01\x08\x00\x06\x04\x00\x01",
+      mac,
+      address,
+      Bytes::make(6, 0),
+      server,
+    ]),
+  )
+  assert_eq(self.receive(socket, 0, address~), gateway)
+  let name = b"\x05ready\x09openlepus\x04test\x00"
+  for n in [1, 2] {
+    let query = @lab.join_bytes([
+      @lab.word(self.dns_id + n),
+      @lab.word(0),
+      @lab.word(n),
+      Bytes::make(6, 0),
+      name,
+      @lab.word(16),
+      @lab.word(1),
+      if n == 1 {
+        b""
+      } else {
+        @lab.join_bytes([name, @lab.word(1), @lab.word(1)])
+      },
+    ])
+    @network.udp(socket, mac, gateway, address, server, 49156, 53, query)
+    let reply = self.receive(socket, 53, address~)
+    guard reply.length() >= 12 else { fail("short DNS response") }
+    assert_eq(@lab.u16(reply, 0), self.dns_id + n)
+    let code = reply[3].to_int() & 15
+    if n == 1 {
+      assert_eq(code, 0)
+      assert_eq(@lab.u16(reply, 6), 1)
+      assert_true(reply[:].has_suffix(b"\x05wired"))
+    } else if @lab.profile() is ("dns" | "native") {
+      assert_eq(code, 1)
+    } else {
+      assert_true(code is (1 | 5))
+    }
+  }
+  address
+}
+
+///|
+async test "wired device serves DHCP client types 1 and 255 and DNS on one link" {
   isolated((group, dir) => {
     let listener = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
     defer listener.close()
@@ -175,69 +240,19 @@ async fn service_client(kind : Int32) -> Unit {
     ready(router, "routing ready wan=eth1 lan=eth0")
     let socket = listener.accept()
     defer socket.close()
-    let id = @lab.join_bytes([
-      if kind == 1 {
-        b"\x01"
-      } else {
-        b"\xff\x00\x00\x00\x0a\x00\x03\x00\x01"
-      },
-      mac,
-    ])
-    let offer = exchange(socket, id, None)
-    let address = exchange(socket, id, Some(offer))
-    socket.write(
-      @lab.join_bytes([
-        b"\x00\x00\x00\x2a",
-        broadcast,
-        mac,
-        b"\x08\x06\x00\x01\x08\x00\x06\x04\x00\x01",
-        mac,
-        address,
-        Bytes::make(6, 0),
-        server,
-      ]),
-    )
-    assert_eq(receive(socket, 0, address~), gateway)
-    let name = b"\x05ready\x09openlepus\x04test\x00"
-    for n in [1, 2] {
-      let query = @lab.join_bytes([
-        @lab.word(0x7100 + n),
-        @lab.word(0),
-        @lab.word(n),
-        Bytes::make(6, 0),
-        name,
-        @lab.word(16),
-        @lab.word(1),
-        if n == 1 {
-          b""
-        } else {
-          @lab.join_bytes([name, @lab.word(1), @lab.word(1)])
-        },
-      ])
-      @network.udp(socket, mac, gateway, address, server, 49156, 53, query)
-      let reply = receive(socket, 53, address~)
-      guard reply.length() >= 12 else { fail("short DNS response") }
-      assert_eq(@lab.u16(reply, 0), 0x7100 + n)
-      let code = reply[3].to_int() & 15
-      if n == 1 {
-        assert_eq(code, 0)
-        assert_eq(@lab.u16(reply, 6), 1)
-        assert_true(reply[:].has_suffix(b"\x05wired"))
-      } else if @lab.profile() is ("dns" | "native") {
-        assert_eq(code, 1)
-      } else {
-        assert_true(code is (1 | 5))
-      }
+    // Complete each exchange before the next peer reads the shared stream.
+    let ethernet : WiredPeer = {
+      mac: @network.client(10),
+      xid: b"OLP\x01",
+      dns_id: 0x7100,
     }
+    let duid : WiredPeer = {
+      mac: @network.client(11),
+      xid: b"OLP\xff",
+      dns_id: 0x7200,
+    }
+    let first = ethernet.verify(socket, b"\x01")
+    let second = duid.verify(socket, b"\xff\x00\x00\x00\x0b\x00\x03\x00\x01")
+    assert_not_eq(first, second)
   })
-}
-
-///|
-async test "wired device answers DHCP client type 1 and DNS on the same link" {
-  service_client(1)
-}
-
-///|
-async test "wired device answers DHCP client type 255 and DNS on the same link" {
-  service_client(255)
 }
