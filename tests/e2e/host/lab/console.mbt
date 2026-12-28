@@ -33,7 +33,16 @@ pub async fn Console::until(
   let text = pattern[start:end].to_owned()
   guard @async.with_timeout_opt(timeout, () => {
       for ;; {
-        let line = self.lines.get()
+        let line = self.lines.get() catch {
+          @aqueue.QueueAlreadyClosed => {
+            let status = match self.machine.child.try_wait() {
+              Some(code) => code.to_string()
+              None => "pending"
+            }
+            fail("guest serial EOF before " + pattern + " (exit=\{status})")
+          }
+          err => raise err
+        }
         let matched = if prefix && suffix {
           line == text
         } else if prefix {
