@@ -22,16 +22,21 @@ let cmd : Bytes = Bytes::make(31, 0)
 let last : Ref[Int64] = Ref(-1L)
 
 ///|
+// Keep the fixture marker visible to the production archive isolation check.
+#borrow(line)
+extern "C" fn puts(line : Bytes) -> Int32 = "puts"
+
+///|
 fn checkpoint() -> Int64 {
   let n = command(cmd, cmd.length())
   if n > 0 {
     match cmd[:n] {
       b"supervisor\n" =>
         if stop_observer() {
-          println("watchdog lab: supervisor stalled")
+          ignore(puts(b"watchdog lab: supervisor stalled\x00"))
         }
       b"init\n" => {
-        println("watchdog lab: PID 1 blocked")
+        ignore(puts(b"watchdog lab: PID 1 blocked\x00"))
         for ;; {
           ignore(pause())
         }
@@ -46,7 +51,7 @@ fn checkpoint() -> Int64 {
 ///|
 fn main {
   guard start_observer() == 0 else {
-    println("watchdog lab: cannot start observer")
+    ignore(puts(b"watchdog lab: cannot start observer\x00"))
     return
   }
   @init.run_device(progress=checkpoint)
