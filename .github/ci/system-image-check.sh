@@ -9,6 +9,7 @@ moon run tools/build.mbtx -- qemu
 export PATH="$PWD/$OPENLEPUS_BUILD_DIR/qemu/bin:$PATH"
 qemu-system-aarch64 --version
 npm ci --prefix tests/e2e --ignore-scripts --no-audit --no-fund
+export PATH="$PWD/tests/e2e/node_modules/.bin:$PATH"
 
 moon run tools/build.mbtx -- kernel
 moon run tools/build.mbtx -- arm64 guest

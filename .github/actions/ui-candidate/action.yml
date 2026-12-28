@@ -1,0 +1,28 @@
+name: Use the UI candidate
+description: Resolve the reviewed JS package until its registry release.
+runs:
+  using: composite
+  steps:
+    # Remove this integration checkout when the UI package is published.
+    - name: Check out the UI candidate for dashboard integration
+      uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      with:
+        repository: openlepus/openlepus-ui
+        ref: 26513a54a89f6156f6647f57aad52f3ac71c90f5
+        path: .local/ui-next
+        persist-credentials: false
+        sparse-checkout: |
+          browser
+          compiler
+          components
+          design
+          html
+          i18n
+          reactive
+    - name: Resolve the UI candidate in the integration workspace
+      shell: bash
+      run: |
+        sed -i '/^members = \[/a\  "./.local/ui-next",' moon.work
+        sed -i '1a\  "../../../.local/ui-next",' tests/e2e/ffi-client/moon.work
+        echo "OPENLEPUS_UI_ROOT=$GITHUB_WORKSPACE/.local/ui-next" >> "$GITHUB_ENV"
+        printf 'members = [\n  ".",\n  "../../../.local/ui-next",\n]\n' > tests/e2e/rescue-fixture/moon.work
