@@ -23,9 +23,16 @@ async fn RescueGuest::peer(
   mode : String,
   probe~ : Bool = false,
 ) -> @lab.Console {
+  // Keep one ephemeral port per possible UART request in the isolated
+  // static guest. Rapid reloads expose reuse against firmware TIME_WAIT.
+  let ports = if mode == "static" {
+    " sysctl.net.ipv4.ip_local_port_range=\"40000 40031\""
+  } else {
+    ""
+  }
   let args = @lab.qemu(
     @lab.artifact("lab.sqfs"),
-    "OPENLEPUS_STATION=verify OPENLEPUS_ROLE=rescue-client mac80211_hwsim.radios=0 OPENLEPUS_RESCUE_CLIENT=" +
+    "OPENLEPUS_STATION=verify OPENLEPUS_ROLE=rescue-client\{ports} mac80211_hwsim.radios=0 OPENLEPUS_RESCUE_CLIENT=" +
     mode +
     (if probe { " OPENLEPUS_DNS_PROBE=verify" } else { "" }),
   )

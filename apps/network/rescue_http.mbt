@@ -1,4 +1,27 @@
 ///|
+#borrow(fd, value)
+extern "C" fn rescue_socket_option(
+  fd : @types.Fd,
+  level : Int32,
+  option : Int32,
+  value : Bytes,
+  size : UInt32,
+) -> Int32 = "setsockopt"
+
+///|
+const TCP_CORK = 3
+
+///|
+const IPPROTO_TCP = 6
+
+///|
+#borrow(fd)
+extern "C" fn finish_request(fd : @types.Fd, how : Int32) -> Int32 = "shutdown"
+
+///|
+const SHUT_WR = 1
+
+///|
 /// Two printable bytes and a newline per command. A slot is issued only
 /// once per boot, so a late cancel cannot close a newer connection.
 /// PID 1 gives children /dev/null on stdin. Use the console explicitly.
@@ -98,6 +121,19 @@ async fn rescue_request(
   guard tcp.local_addr().ip == @socket.IpAddr(source) else {
     fail("unexpected Rescue source address")
   }
+  // Keep the small HTTP request queued until shutdown sends it with FIN.
+  // A separate write would let fast firmware close first.
+  if route != 6 &&
+    rescue_socket_option(
+      tcp.fd(),
+      IPPROTO_TCP,
+      TCP_CORK,
+      b"\x01\x00\x00\x00",
+      4U,
+    ) !=
+    0 {
+    fail("cannot cork Rescue HTTP request")
+  }
   if route == 8 {
     tcp.write(
       @utf8.encode(
@@ -115,6 +151,12 @@ async fn rescue_request(
         "GET \{paths[route]} HTTP/1.1\r\nHost: \{host}\r\n\{value}\r\n\r\n",
       ),
     )
+  }
+  // Send FIN first on single-response requests so Linux owns TIME_WAIT.
+  // Otherwise the next ephemeral port can still belong to lwIP on the peer.
+  // The event stream stays duplex until the browser disconnects.
+  if route != 6 && finish_request(tcp.fd(), SHUT_WR) != 0 {
+    fail("cannot finish Rescue HTTP request")
   }
   let mut left = 262144
   while tcp.read() is Some(data) {

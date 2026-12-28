@@ -37,4 +37,21 @@ test "network events expose fixed labels without packet contents" {
     Bytes::make(6, 0),
   ])
   assert_eq(packet_event(frame(6, tcp)), Some("TCP SYN-ACK from HTTPS"))
+  let http_ports = []
+  fn http(src : Int32, dst : Int32, flags : Byte, data : Bytes) -> String? {
+    let segment = join_bytes([
+      word(src),
+      word(dst),
+      Bytes::make(8, 0),
+      Bytes::from_array([0x50, flags]),
+      Bytes::make(6, 0),
+      data,
+    ])
+    packet_event(frame(6, segment), http_ports~)
+  }
+  assert_eq(http(41000, 80, 2, b""), Some("TCP SYN to HTTP peer=0"))
+  assert_eq(http(80, 41000, 16, b""), Some("TCP ACK from HTTP peer=0"))
+  assert_eq(http(41000, 80, 4, b""), Some("TCP RST to HTTP peer=0"))
+  assert_eq(http(80, 41000, 16, b"payload"), None)
+  assert_eq(http(42000, 80, 2, b""), Some("TCP SYN to HTTP peer=1"))
 }
