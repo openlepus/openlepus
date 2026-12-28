@@ -1510,213 +1510,112 @@ async test "HTTPS recovery queries one operation while NTP uses the reviewed epo
 }
 
 ///|
-async test "manager recovery checks the original result and never resends the command" {
-  let role = "manager"
+async fn check_restart_recovery(role : String, lang : String) -> Unit {
   browser_slot.acquire()
   defer browser_slot.release()
   let browser = @runner.dashboard_browser()
   defer @async.protect_from_cancel(() => browser.close())
-  for lang in ["zh-CN", "en"] {
-    run_case(() => {
-      let d = dashboard(browser, lang)
-      defer @async.protect_from_cancel(() => d.close())
-      let page = d.page
-      page.set_viewport_size(width=320, height=844)
-      let intent = @js.from_entries([
-        ("owner", @js.any("boot-1")),
-        ("operation", @js.any("review-1")),
-        ("target", @js.any(role)),
-        ("epoch", @js.any("9")),
-      ])
-      let writes = []
-      let queries = []
-      ignore(
-        page.route(
-          "**/api/v1/service/restart",
-          route => respond(route, @js.from_entries([("status", @js.any(503))])),
-          on_error=e => d.errors.push(e),
-        ),
-      )
-      let other = if role == "manager" { "network" } else { "manager" }
-      ignore(
-        page.route(
-          "**/api/v1/service/" + other,
-          route => respond(route, @js.from_entries([("status", @js.any(503))])),
-          on_error=e => d.errors.push(e),
-        ),
-      )
-      ignore(
-        page.route(
-          "**/api/v1/service/" + role,
-          route => {
-            if route.request().http_method() == "GET" {
-              return respond(
-                route,
-                @js.from_entries([("json", @js.any(intent))]),
-              )
-            }
-            writes.push(@js.any(route.request().post_data_json().unwrap()))
-            d.interrupt()
+  run_case(() => {
+    let d = dashboard(browser, lang)
+    defer @async.protect_from_cancel(() => d.close())
+    let page = d.page
+    page.set_viewport_size(width=320, height=844)
+    let intent = @js.from_entries([
+      ("owner", @js.any("boot-1")),
+      ("operation", @js.any("review-1")),
+      ("target", @js.any(role)),
+      ("epoch", @js.any("9")),
+    ])
+    let writes = []
+    let queries = []
+    ignore(
+      page.route(
+        "**/api/v1/service/restart",
+        route => respond(route, @js.from_entries([("status", @js.any(503))])),
+        on_error=e => d.errors.push(e),
+      ),
+    )
+    let other = if role == "manager" { "network" } else { "manager" }
+    ignore(
+      page.route(
+        "**/api/v1/service/" + other,
+        route => respond(route, @js.from_entries([("status", @js.any(503))])),
+        on_error=e => d.errors.push(e),
+      ),
+    )
+    ignore(
+      page.route(
+        "**/api/v1/service/" + role,
+        route => {
+          if route.request().http_method() == "GET" {
+            return respond(route, @js.from_entries([("json", @js.any(intent))]))
+          }
+          writes.push(@js.any(route.request().post_data_json().unwrap()))
+          d.interrupt()
+          return route.abort()
+        },
+        on_error=e => d.errors.push(e),
+      ),
+    )
+    ignore(
+      page.route(
+        "**/api/v1/service/" + role + "/result",
+        route => {
+          queries.push(@js.any(route.request().post_data_json().unwrap()))
+          if queries.length() == 1 {
             return route.abort()
-          },
-          on_error=e => d.errors.push(e),
-        ),
-      )
-      ignore(
-        page.route(
-          "**/api/v1/service/" + role + "/result",
-          route => {
-            queries.push(@js.any(route.request().post_data_json().unwrap()))
-            if queries.length() == 1 {
-              return route.abort()
-            }
-            d.reconnect()
-            return respond(
-              route,
-              @js.from_entries([
-                ("status", @js.any(202)),
-                (
-                  "headers",
-                  @js.from_entries([
-                    ("X-OpenLepus-Code", @js.any("service_restart_done")),
-                  ]),
+          }
+          d.reconnect()
+          return respond(
+            route,
+            @js.from_entries([
+              ("status", @js.any(202)),
+              (
+                "headers",
+                @js.from_entries([
+                  ("X-OpenLepus-Code", @js.any("service_restart_done")),
+                ]),
+              ),
+              (
+                "body",
+                @js.any(
+                  if lang == "en" {
+                    "Service restarted."
+                  } else {
+                    "服务已重启"
+                  },
                 ),
-                (
-                  "body",
-                  @js.any(
-                    if lang == "en" {
-                      "Service restarted."
-                    } else {
-                      "服务已重启"
-                    },
-                  ),
-                ),
-              ]),
-            )
-          },
-          on_error=e => d.errors.push(e),
-        ),
-      )
-      page.locator("#diagnostics summary").click()
-      page.locator("#service-restart-refresh").click()
-      page.locator("#service-restart-" + role + ":enabled").click()
-      assert_true(page.locator("#service-restart-dns").is_disabled())
-      assert_true(inspect_page(page, "fits").cast())
-      page.locator("#service-restart-confirm").click()
-      page
-      .locator("#service-restart-feedback")
-      .filter(has_text=if lang == "en" { "restarted" } else { "已重启" })
-      .wait_for()
-      same(vector(writes), items([@js.any(intent)]))
-      same(vector(queries), items([@js.any(intent), @js.any(intent)]))
-      assert_true(page.locator("#service-restart-" + role).is_disabled())
-    })
-  }
+              ),
+            ]),
+          )
+        },
+        on_error=e => d.errors.push(e),
+      ),
+    )
+    page.locator("#diagnostics summary").click()
+    page.locator("#service-restart-refresh").click()
+    page.locator("#service-restart-" + role + ":enabled").click()
+    assert_true(page.locator("#service-restart-dns").is_disabled())
+    assert_true(inspect_page(page, "fits").cast())
+    page.locator("#service-restart-confirm").click()
+    page
+    .locator("#service-restart-feedback")
+    .filter(has_text=if lang == "en" { "restarted" } else { "已重启" })
+    .wait_for()
+    same(vector(writes), items([@js.any(intent)]))
+    same(vector(queries), items([@js.any(intent), @js.any(intent)]))
+    assert_true(page.locator("#service-restart-" + role).is_disabled())
+  })
+}
+
+///|
+async test "manager recovery checks the original result and never resends the command" {
+  check_restart_recovery("manager", "zh-CN")
 }
 
 ///|
 async test "network recovery checks the original result and never resends the command" {
-  let role = "network"
-  browser_slot.acquire()
-  defer browser_slot.release()
-  let browser = @runner.dashboard_browser()
-  defer @async.protect_from_cancel(() => browser.close())
-  for lang in ["zh-CN", "en"] {
-    run_case(() => {
-      let d = dashboard(browser, lang)
-      defer @async.protect_from_cancel(() => d.close())
-      let page = d.page
-      page.set_viewport_size(width=320, height=844)
-      let intent = @js.from_entries([
-        ("owner", @js.any("boot-1")),
-        ("operation", @js.any("review-1")),
-        ("target", @js.any(role)),
-        ("epoch", @js.any("9")),
-      ])
-      let writes = []
-      let queries = []
-      ignore(
-        page.route(
-          "**/api/v1/service/restart",
-          route => respond(route, @js.from_entries([("status", @js.any(503))])),
-          on_error=e => d.errors.push(e),
-        ),
-      )
-      let other = if role == "manager" { "network" } else { "manager" }
-      ignore(
-        page.route(
-          "**/api/v1/service/" + other,
-          route => respond(route, @js.from_entries([("status", @js.any(503))])),
-          on_error=e => d.errors.push(e),
-        ),
-      )
-      ignore(
-        page.route(
-          "**/api/v1/service/" + role,
-          route => {
-            if route.request().http_method() == "GET" {
-              return respond(
-                route,
-                @js.from_entries([("json", @js.any(intent))]),
-              )
-            }
-            writes.push(@js.any(route.request().post_data_json().unwrap()))
-            d.interrupt()
-            return route.abort()
-          },
-          on_error=e => d.errors.push(e),
-        ),
-      )
-      ignore(
-        page.route(
-          "**/api/v1/service/" + role + "/result",
-          route => {
-            queries.push(@js.any(route.request().post_data_json().unwrap()))
-            if queries.length() == 1 {
-              return route.abort()
-            }
-            d.reconnect()
-            return respond(
-              route,
-              @js.from_entries([
-                ("status", @js.any(202)),
-                (
-                  "headers",
-                  @js.from_entries([
-                    ("X-OpenLepus-Code", @js.any("service_restart_done")),
-                  ]),
-                ),
-                (
-                  "body",
-                  @js.any(
-                    if lang == "en" {
-                      "Service restarted."
-                    } else {
-                      "服务已重启"
-                    },
-                  ),
-                ),
-              ]),
-            )
-          },
-          on_error=e => d.errors.push(e),
-        ),
-      )
-      page.locator("#diagnostics summary").click()
-      page.locator("#service-restart-refresh").click()
-      page.locator("#service-restart-" + role + ":enabled").click()
-      assert_true(page.locator("#service-restart-dns").is_disabled())
-      assert_true(inspect_page(page, "fits").cast())
-      page.locator("#service-restart-confirm").click()
-      page
-      .locator("#service-restart-feedback")
-      .filter(has_text=if lang == "en" { "restarted" } else { "已重启" })
-      .wait_for()
-      same(vector(writes), items([@js.any(intent)]))
-      same(vector(queries), items([@js.any(intent), @js.any(intent)]))
-      assert_true(page.locator("#service-restart-" + role).is_disabled())
-    })
-  }
+  check_restart_recovery("network", "en")
 }
 
 ///|
